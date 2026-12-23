@@ -4,7 +4,7 @@ import { departures } from "./departures.ts";
 import { discoverHikes, type Heights, type HikingRoutes, stagesOfRoute } from "./hikes.ts";
 import { MotisError, type MotisPlan } from "./motis.ts";
 import { type PlanDeps, PlanError, plan } from "./plan.ts";
-import type { RtAnswer } from "./realtime.ts";
+import { type RtAnswer, readCopy } from "./realtime.ts";
 import { tourStarts } from "./tourstarts.ts";
 import { ValhallaError } from "./valhalla.ts";
 
@@ -253,7 +253,7 @@ export function createApp(deps: AppDeps): Hono {
   app.get("/internal/gtfs-rt/:id", (c) => {
     const answer = deps.realtime?.get(c.req.param("id")) ?? { status: 404 as const };
     if (answer.status !== 200) return c.body(null, answer.status, { "cache-control": "no-store" });
-    return c.body(answer.body as Uint8Array<ArrayBuffer>, 200, {
+    return c.body(readCopy(answer.file), 200, {
       "content-type": "application/x-protobuf",
       "cache-control": "no-store",
       ...(answer.lastModified && { "last-modified": answer.lastModified }),

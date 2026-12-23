@@ -1,7 +1,14 @@
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
-import { feedMessageProblem, type RtFeed, RtRelay } from "../src/realtime.ts";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
+import {
+  feedMessageProblem,
+  type RtAnswer,
+  type RtFeed,
+  RtRelay,
+  readCopy,
+} from "../src/realtime.ts";
 import { createApp } from "../src/server.ts";
 import { FakeMotis, FakeValhalla } from "./fakes.ts";
 
@@ -18,6 +25,8 @@ const FEEDS: RtFeed[] = [
   { id: "nl-3", url: "https://gtfs.openov.nl/gtfs-rt/alerts.pb" },
   { id: "de-1", url: "https://stc.traines.eu/mirror/german-delfi-gtfs-rt/latest.gtfs-sa.pbf" },
 ];
+
+const bytesOf = async (a: RtAnswer) => a.status === 200 && new Response(readCopy(a.file)).bytes();
 
 interface Call {
   url: string;
@@ -41,7 +50,10 @@ function setup(extra: Partial<ConstructorParameters<typeof RtRelay>[0]> = {}) {
     return next ? next() : ok(url.includes("alerts") ? ALERTS : TRIPS)();
   }) as typeof globalThis.fetch;
   const logs: string[] = [];
+  const dir = mkdtempSync(join(tmpdir(), "gtfs-rt-"));
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
   const relay = new RtRelay({
+    dir,
     feeds: FEEDS,
     userAgent: "OpenWebMap-test",
     fetch,
@@ -50,7 +62,7 @@ function setup(extra: Partial<ConstructorParameters<typeof RtRelay>[0]> = {}) {
     ...extra,
   });
   const tooMany = () => new Response(TOO_MANY.slice(), { status: 429 });
-  return { clock, calls, answers, relay, logs, ok, tooMany };
+  return { clock, calls, answers, relay, logs, ok, tooMany, dir };
 }
 
 /** Polls every second for `s` seconds, like start() does. */
@@ -209,7 +221,7 @@ describe("RtRelay", () => {
     await run(t, 95); // nl-1 ok at 0, nl-2 at 30, nl-3 at 60, nl-1 → 429 at 90
     const served = t.relay.get("nl-1");
     expect(served.status).toBe(200);
-    expect(served.status === 200 && [...served.body]).toEqual([...TRIPS]);
+    expect(await bytesOf(served)).toEqual(TRIPS);
     const before = t.calls.filter((c) => c.url.includes("openov")).length;
     await run(t, 55); // up to 149 s
     // 60 s after the 429 (twice the gap), not 30 s
@@ -278,7 +290,7 @@ describe("RtRelay", () => {
     t.answers.set(FEEDS[0]?.url ?? "", [t.ok(TRIPS), t.ok(broken)]);
     await run(t, 91); // nl-1 at 0 (good) and at 90 (broken)
     const served = t.relay.get("nl-1");
-    expect(served.status === 200 && [...served.body]).toEqual([...TRIPS]);
+    expect(await bytesOf(served)).toEqual(TRIPS);
     expect(t.relay.status().find((f) => f.id === "nl-1")?.error).toBe("broken entity");
   });
 
@@ -293,7 +305,7 @@ describe("RtRelay", () => {
     t.answers.set(FEEDS[0]?.url ?? "", [t.ok(TRIPS), t.ok(broken)]);
     await run(t, 91);
     const served = t.relay.get("nl-1");
-    expect(served.status === 200 && [...served.body]).toEqual([...TRIPS]);
+    expect(await bytesOf(served)).toEqual(TRIPS);
     expect(t.relay.status().find((f) => f.id === "nl-1")).toMatchObject({
       bytes: TRIPS.length,
       confirmedAgeS: 91,
@@ -323,7 +335,7 @@ describe("RtRelay", () => {
     t.answers.set(FEEDS[0]?.url ?? "", [t.ok(TRIPS), t.ok(bad)]);
     await run(t, 91);
     const served = t.relay.get("nl-1");
-    expect(served.status === 200 && [...served.body]).toEqual([...TRIPS]);
+    expect(await bytesOf(served)).toEqual(TRIPS);
     expect(t.relay.status().find((f) => f.id === "nl-1")).toMatchObject({
       bytes: TRIPS.length,
       confirmedAgeS: 91,
@@ -339,7 +351,7 @@ describe("RtRelay", () => {
     t.answers.set(FEEDS[0]?.url ?? "", [t.ok(TRIPS), t.ok(invalid)]);
     await run(t, 91); // nl-1 at 0 (good) and at 90 (invalid); now 91 s
     const served = t.relay.get("nl-1");
-    expect(served.status === 200 && [...served.body]).toEqual([...TRIPS]);
+    expect(await bytesOf(served)).toEqual(TRIPS);
     expect(t.relay.status().find((f) => f.id === "nl-1")).toMatchObject({
       served: true,
       bytes: TRIPS.length,
@@ -362,6 +374,7 @@ describe("RtRelay", () => {
     }) as typeof globalThis.fetch;
     const relay = new RtRelay({
       feeds: FEEDS,
+      dir: t.dir,
       userAgent: "x",
       fetch: fake,
       now: t.clock.now,
@@ -369,12 +382,14 @@ describe("RtRelay", () => {
     });
     relay.start();
     // the DELFI mirror hangs; OpenOV's three feeds still come one after the other
-    for (let i = 0; i < 70; i++) {
-      t.clock.advance(1);
-      await new Promise((r) => setTimeout(r, 1));
-    }
+    await vi.waitFor(
+      () => {
+        t.clock.advance(1);
+        expect(["nl-1", "nl-2", "nl-3"].map((id) => relay.get(id).status)).toEqual([200, 200, 200]);
+      },
+      { interval: 1, timeout: 20_000 },
+    );
     expect(relay.get("de-1").status).toBe(503);
-    expect(["nl-1", "nl-2", "nl-3"].map((id) => relay.get(id).status)).toEqual([200, 200, 200]);
     release();
     await relay.stop();
   });

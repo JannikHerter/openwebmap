@@ -98,14 +98,17 @@ if (values.query) {
     throw new Error("--query lat,lon[,radiusM]");
   }
   const radius = r ?? 4000;
-  store.pickupsNear(lat, lon, radius);
+  const b0 = performance.now();
+  const near = await store.near([{ lat, lon, radiusM: radius }]);
+  console.log(`\nsystems there built in ${(performance.now() - b0).toFixed(0)} ms`);
+  near.pickupsNear(lat, lon, radius);
   const q0 = performance.now();
   const n = 100;
-  let pickups = store.pickupsNear(lat, lon, radius);
-  for (let i = 1; i < n; i++) pickups = store.pickupsNear(lat, lon, radius);
+  let pickups = near.pickupsNear(lat, lon, radius);
+  for (let i = 1; i < n; i++) pickups = near.pickupsNear(lat, lon, radius);
   const ms = (performance.now() - q0) / n;
   console.log(
-    `\npickupsNear(${lat}, ${lon}, ${radius}): ${pickups.length} pickups, ${ms.toFixed(3)} ms`,
+    `pickupsNear(${lat}, ${lon}, ${radius}): ${pickups.length} pickups, ${ms.toFixed(3)} ms`,
   );
   for (const p of pickups.slice(0, 10)) {
     console.log(

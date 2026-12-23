@@ -5,6 +5,7 @@
 // - Conditional requests: If-None-Match with the ETag, else If-Modified-Since with
 //   Last-Modified; a 304 keeps the parsed data. The validators of a response are kept only
 //   once it parsed, so a broken file is fetched again in full instead of answered with 304.
+//   Many servers never answer 304: a file with the same bytes as before counts as one.
 // - Responses are capped (maxBytes) and time out (timeoutMs).
 // - File URLs from gbfs.json and redirect targets must pass feedUrlProblem() (./urls.ts: same
 //   registrable domain as the configured URL, https, no IPs); redirects are followed by hand,
@@ -12,21 +13,26 @@
 // - A failing file keeps its last good data; the error is reported per feed in status() and
 //   logged when it changes.
 //   Station/vehicle status that is too old is ignored by the store (see maxStatusAgeS).
-// - A few feeds at a time (concurrency); files of one feed are fetched one after another.
-// - After a feed changed, its system is rebuilt and swapped into the store in one step.
+// - Several feeds at a time (concurrency, at most hostConcurrency from one publisher), after
+//   the first round spread over minIntervalS; files of one feed are fetched one after another.
+// - The files of a feed that changed go to the store packed (packed.ts), in one step. The
+//   poller keeps nothing of them but the times.
 // - saveDir: every fetched file is also written to <saveDir>/<feedId>/<file>.json together
 //   with manifest.json, which GbfsStore.fromSnapshot() reads.
 
+import { hash } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { type Part, packFeed } from "./packed.ts";
 import { applyFile, FEED_FILES, type FeedFileName, parseDiscovery } from "./parse.ts";
-import { buildSystem, type GbfsStore, type SnapshotManifest } from "./store.ts";
+import type { GbfsStore, SnapshotManifest } from "./store.ts";
 import type { FeedConfig, ParsedFeed } from "./types.ts";
 import { feedUrlProblem } from "./urls.ts";
 
 export interface GbfsPollerOptions {
   feeds: FeedConfig[];
-  store: GbfsStore;
+  /** Where the feeds go: the store, or its thread (polling.ts). */
+  store: Pick<GbfsStore, "registerFeeds" | "update" | "setError">;
   userAgent: string;
   fetch?: typeof fetch;
   /** ms since epoch; default Date.now */
@@ -35,7 +41,10 @@ export interface GbfsPollerOptions {
   maxIntervalS?: number;
   timeoutMs?: number;
   maxBytes?: number;
+  /** Feeds at the same time. */
   concurrency?: number;
+  /** Of them, from the same host. */
+  hostConcurrency?: number;
   /** How often start() checks for due files. */
   tickMs?: number;
   saveDir?: string;
@@ -46,6 +55,8 @@ interface FileState {
   url: string;
   etag?: string;
   lastModified?: string;
+  /** Hash of the last good response. */
+  digest?: string;
   ttlS?: number;
   lastUpdated?: number;
   nextAt: number;
@@ -56,10 +67,13 @@ interface FileState {
 
 interface FeedState {
   cfg: FeedConfig;
+  host: string;
   discovery: FileState;
   files: Map<FeedFileName, FileState>;
+  /** The times of all files, and while the feed is updated the new files. */
   parsed: ParsedFeed;
-  busy: boolean;
+  /** Files the feed no longer has, until the store knows. */
+  gone: Set<Part>;
   /** File URLs of gbfs.json we don't fetch (see feedUrlProblem), as an error text. */
   rejected?: string;
   /** The error text last logged ("" = none). */
@@ -132,7 +146,10 @@ export class GbfsPoller {
   private readonly feeds = new Map<string, FeedState>();
   private timer: ReturnType<typeof setInterval> | undefined;
   private abort = new AbortController();
-  private running: Promise<void> | undefined;
+  /** Feeds being updated. */
+  private readonly running = new Map<FeedState, Promise<void>>();
+  /** Feeds that may still be started before the next tick, not counting new ones. */
+  private budget = 0;
 
   constructor(opts: GbfsPollerOptions) {
     this.opts = {
@@ -142,65 +159,100 @@ export class GbfsPoller {
       maxIntervalS: 3600,
       timeoutMs: 30_000,
       maxBytes: 16 * 1024 * 1024, // the largest real file is ~2.3 MB
-      concurrency: 4,
-      tickMs: 5000,
+      // 4 for today's few dozen feeds; a thousand need ~20 at 0.2–0.5 s per file
+      concurrency: Math.min(32, Math.max(4, Math.ceil(opts.feeds.length / 32))),
+      hostConcurrency: 4,
+      tickMs: 1000,
       ...opts,
     };
     for (const cfg of opts.feeds) {
       this.feeds.set(cfg.id, {
         cfg,
+        host: new URL(cfg.url).host,
         discovery: { url: cfg.url, nextAt: 0, failures: 0 },
         files: new Map(),
         parsed: {},
-        busy: false,
+        gone: new Set(),
         logged: "",
       });
     }
     opts.store.registerFeeds(opts.feeds.map((f) => f.id));
   }
 
-  /** Polls now and then every tickMs whatever is due. */
+  /** Polls whatever is due, now and every tickMs. */
   start(): void {
     if (this.timer) return;
     this.abort = new AbortController();
-    void this.tick();
-    this.timer = setInterval(() => void this.tick(), this.opts.tickMs);
+    const { tickMs, minIntervalS } = this.opts;
+    // twice what it takes to ask all of them once per minIntervalS
+    const perTick = Math.ceil((2 * this.feeds.size * tickMs) / (minIntervalS * 1000));
+    const tick = () => {
+      this.budget = perTick;
+      this.fill();
+    };
+    this.timer = setInterval(tick, tickMs);
     this.timer.unref?.();
+    tick();
   }
 
   async stop(): Promise<void> {
     if (this.timer) clearInterval(this.timer);
     this.timer = undefined;
     this.abort.abort();
-    await this.running;
+    await Promise.all(this.running.values());
   }
 
-  private tick(): Promise<void> {
-    if (this.running) return this.running;
-    this.running = this.pollDue().finally(() => {
-      this.running = undefined;
-    });
-    return this.running;
+  /** Starts due feeds as far as the budget goes, and again whenever one is done. */
+  private fill(): void {
+    if (!this.timer) return;
+    const due = this.due();
+    // (all are new at first: they don't wait)
+    const fresh = due.filter((f) => f.discovery.nextAt === 0);
+    const rest = due.filter((f) => f.discovery.nextAt !== 0).slice(0, this.budget);
+    this.budget -= this.startSome(rest);
+    this.startSome(fresh);
   }
 
   /** Updates all feeds with a due file and resolves when they are done. */
   async pollDue(): Promise<void> {
-    const now = this.opts.now();
-    const due = [...this.feeds.values()].filter((f) => !f.busy && this.isDue(f, now));
-    let next = 0;
-    const worker = async () => {
-      while (next < due.length && !this.abort.signal.aborted) {
-        const f = due[next++] as FeedState;
-        await this.updateFeed(f);
-      }
-    };
-    await Promise.all(Array.from({ length: Math.min(this.opts.concurrency, due.length) }, worker));
+    const due = this.due();
+    while (due.length && !this.abort.signal.aborted) {
+      this.startSome(due);
+      await Promise.race(this.running.values());
+    }
+    await Promise.all(this.running.values());
   }
 
-  private isDue(f: FeedState, now: number): boolean {
-    if (f.discovery.nextAt <= now) return true;
-    for (const s of f.files.values()) if (s.nextAt <= now) return true;
-    return false;
+  /** The feeds with a due file, the one waiting longest first. */
+  private due(): FeedState[] {
+    const now = this.opts.now();
+    const dueAt = (f: FeedState) =>
+      Math.min(f.discovery.nextAt, ...[...f.files.values()].map((s) => s.nextAt));
+    return [...this.feeds.values()]
+      .filter((f) => !this.running.has(f) && dueAt(f) <= now)
+      .sort((a, b) => dueAt(a) - dueAt(b));
+  }
+
+  /** Starts as many of the feeds as may run now, takes them off the list and counts them. */
+  private startSome(due: FeedState[]): number {
+    let started = 0;
+    for (let i = 0; i < due.length && this.running.size < this.opts.concurrency; ) {
+      const f = due[i] as FeedState;
+      let sameHost = 0;
+      for (const o of this.running.keys()) if (o.host === f.host) sameHost++;
+      if (sameHost >= this.opts.hostConcurrency) {
+        i++;
+        continue;
+      }
+      due.splice(i, 1);
+      started++;
+      const job = this.updateFeed(f).finally(() => {
+        this.running.delete(f);
+        this.fill();
+      });
+      this.running.set(f, job);
+    }
+    return started;
   }
 
   private schedule(s: FileState, ok: boolean): void {
@@ -346,7 +398,7 @@ export class GbfsPoller {
       for (const name of [...f.files.keys()]) {
         if (!urls.has(name)) {
           f.files.delete(name);
-          f.parsed = dropFile(f.parsed, name);
+          dropFile(f, name);
         }
       }
       for (const [name, url] of urls) {
@@ -369,7 +421,6 @@ export class GbfsPoller {
   }
 
   private async updateFeed(f: FeedState): Promise<void> {
-    f.busy = true;
     let changed = false;
     try {
       const before = f.files.size;
@@ -382,11 +433,17 @@ export class GbfsPoller {
         if (!s || s.nextAt > this.opts.now() || this.abort.signal.aborted) continue;
         try {
           const res = await this.get(s, f.cfg.url);
+          const digest = hash("sha1", res.text);
+          if (digest === s.digest) {
+            keepValidators(s, res);
+            throw new NotModified();
+          }
           const fetchedAt = this.opts.now();
           const r = applyFile(f.parsed, name, parseJson(res.text), fetchedAt);
           await this.save(f.cfg.id, name, res.text);
           keepValidators(s, res);
           f.parsed = r.feed;
+          s.digest = digest;
           s.ttlS = r.ttlS;
           s.lastUpdated = r.lastUpdated;
           s.fetchedAt = fetchedAt;
@@ -412,11 +469,16 @@ export class GbfsPoller {
           this.schedule(s, false);
         }
       }
-      if (changed) this.opts.store.setSystem(buildSystem(f.cfg.id, f.parsed));
+      if (changed) {
+        const { parts, times } = packFeed(f.parsed);
+        f.parsed = times;
+        for (const part of f.gone) parts[part] ??= null;
+        f.gone.clear();
+        this.opts.store.update(f.cfg.id, { parts, times });
+      }
     } catch (e) {
-      f.discovery.error = `build: ${errorText(e)}`;
+      f.discovery.error = `pack: ${errorText(e)}`;
     } finally {
-      f.busy = false;
       const errors = [
         ...(f.discovery.error ? [`gbfs: ${f.discovery.error}`] : []),
         ...(f.rejected ? [`gbfs: ${f.rejected}`] : []),
@@ -433,34 +495,26 @@ export class GbfsPoller {
   }
 }
 
-function dropFile(p: ParsedFeed, name: FeedFileName): ParsedFeed {
-  const next = { ...p };
-  switch (name) {
-    case "system_information":
-      delete next.systemInformation;
-      break;
-    case "vehicle_types":
-      delete next.vehicleTypes;
-      break;
-    case "station_information":
-      delete next.stationInformation;
-      break;
-    case "station_status":
-      delete next.stationStatus;
-      delete next.stationStatusAt;
-      delete next.stationStatusTtlS;
-      break;
-    case "vehicle_status":
-    case "free_bike_status":
-      delete next.vehicleStatus;
-      delete next.vehicleStatusAt;
-      delete next.vehicleStatusTtlS;
-      break;
-    case "geofencing_zones":
-      delete next.geofencingZones;
-      break;
+/** What each file becomes in a ParsedFeed. */
+const PART_OF: Record<FeedFileName, Part> = {
+  system_information: "systemInformation",
+  vehicle_types: "vehicleTypes",
+  station_information: "stationInformation",
+  station_status: "stationStatus",
+  vehicle_status: "vehicleStatus",
+  free_bike_status: "vehicleStatus",
+  geofencing_zones: "geofencingZones",
+};
+
+function dropFile(f: FeedState, name: FeedFileName): void {
+  const part = PART_OF[name];
+  f.parsed = { ...f.parsed };
+  delete f.parsed[part];
+  if (part === "stationStatus" || part === "vehicleStatus") {
+    delete f.parsed[`${part}At`];
+    delete f.parsed[`${part}TtlS`];
   }
-  return next;
+  f.gone.add(part);
 }
 
 function errorText(e: unknown): string {

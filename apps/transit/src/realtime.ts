@@ -15,9 +15,18 @@
 // - MOTIS gets the last good copy, or 503 when the publisher hasn't confirmed it for
 //   maxAgeS (no delays then, rather than old ones). A feed that is slow to change (the DE
 //   alerts mirror rewrites its file every ~10 min) stays served as long as it is confirmed.
+// - The copies are files, compressed (to a fifth: they are written again every minute), and go
+//   to MOTIS as a stream: 40 feeds are ~130 MB, and MOTIS asks for all of them at once.
 
-import { readFile } from "node:fs/promises";
+import { createReadStream, mkdirSync } from "node:fs";
+import { readFile, rename, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { pipeline, Readable } from "node:stream";
+import { promisify } from "node:util";
+import { constants, createZstdDecompress, zstdCompress } from "node:zlib";
 import { validateFeedList } from "./gbfs/poller.ts";
+
+const compress = promisify(zstdCompress);
 
 export interface RtFeed {
   id: string;
@@ -27,6 +36,8 @@ export interface RtFeed {
 export interface RtRelayOptions {
   feeds: RtFeed[];
   userAgent: string;
+  /** Folder for the copies, for this relay alone. */
+  dir: string;
   fetch?: typeof fetch;
   /** ms since epoch; default Date.now */
   now?: () => number;
@@ -40,6 +51,8 @@ export interface RtRelayOptions {
   maxAgeS?: number;
   timeoutMs?: number;
   maxBytes?: number;
+  /** Hosts asked at the same time. */
+  maxParallel?: number;
   /** How often start() checks for due feeds. */
   tickMs?: number;
   log?: (msg: string) => void;
@@ -48,7 +61,8 @@ export interface RtRelayOptions {
 interface FeedState {
   cfg: RtFeed;
   host: string;
-  body?: Uint8Array;
+  /** Size of the copy (unpacked); undefined: there is none. */
+  bytes?: number;
   etag?: string;
   lastModified?: string;
   /** Last 200 or 304 from the publisher. */
@@ -71,9 +85,14 @@ interface HostState {
   busy: boolean;
 }
 
-export type RtAnswer =
-  | { status: 200; body: Uint8Array; lastModified?: string }
-  | { status: 404 | 503 };
+export type RtAnswer = { status: 200; file: string; lastModified?: string } | { status: 404 | 503 };
+
+/** The copy in an answer's file. */
+export function readCopy(file: string): ReadableStream<Uint8Array> {
+  // (an error reaches the reader through the stream it reads)
+  const out = pipeline(createReadStream(file), createZstdDecompress(), () => {});
+  return Readable.toWeb(out) as ReadableStream<Uint8Array>;
+}
 
 /** Reads and validates the feed list: [{"id": "...", "url": "https://..."}]. */
 export async function loadRtFeedList(path: string): Promise<RtFeed[]> {
@@ -338,9 +357,11 @@ export class RtRelay {
       maxAgeS: 600,
       timeoutMs: 30_000,
       maxBytes: 64 * 1024 * 1024, // OpenOV's largest feed is ~6.5 MB
+      maxParallel: 8,
       tickMs: 1000,
       ...opts,
     };
+    mkdirSync(opts.dir, { recursive: true });
     for (const cfg of opts.feeds) {
       const host = new URL(cfg.url).host;
       this.feeds.set(cfg.id, { cfg, host, ok: 0, failed: 0, logged: "" });
@@ -375,8 +396,12 @@ export class RtRelay {
   async pollDue(): Promise<void> {
     const now = this.opts.now();
     const jobs: Promise<void>[] = [];
-    for (const [host, h] of this.hosts) {
-      if (h.busy || h.nextAt > now) continue;
+    // (the hosts that have waited longest first: maxParallel mustn't starve the last ones)
+    const due = [...this.hosts]
+      .filter(([, h]) => !h.busy && h.nextAt <= now)
+      .sort(([, a], [, b]) => a.nextAt - b.nextAt);
+    for (const [host, h] of due) {
+      if (this.running.size >= this.opts.maxParallel) break;
       const next = this.nextFeed(host, now);
       if (!next) continue;
       h.busy = true;
@@ -410,7 +435,11 @@ export class RtRelay {
         const r = await this.download(f);
         const { problem, timestamp } = feedMessageProblem(r.body);
         if (problem) throw new Error(problem);
-        f.body = r.body;
+        const file = this.fileOf(f);
+        const level = { [constants.ZSTD_c_compressionLevel]: 1 };
+        await writeFile(`${file}.tmp`, await compress(r.body, { params: level }));
+        await rename(`${file}.tmp`, file);
+        f.bytes = r.body.byteLength;
         if (r.etag) f.etag = r.etag;
         else delete f.etag;
         if (r.lastModified) f.lastModified = r.lastModified;
@@ -460,12 +489,13 @@ export class RtRelay {
       Accept: "application/x-protobuf, application/octet-stream",
     };
     // only with a copy to fall back on
-    if (f.body && f.etag) headers["If-None-Match"] = f.etag;
-    else if (f.body && f.lastModified) headers["If-Modified-Since"] = f.lastModified;
+    const copy = f.bytes !== undefined;
+    if (copy && f.etag) headers["If-None-Match"] = f.etag;
+    else if (copy && f.lastModified) headers["If-Modified-Since"] = f.lastModified;
     const signal = AbortSignal.any([this.abort.signal, AbortSignal.timeout(this.opts.timeoutMs)]);
     // our own configured URLs: redirects are followed (fetch's default limit)
     const res = await this.opts.fetch(f.cfg.url, { headers, signal });
-    if (res.status === 304 && f.body) {
+    if (res.status === 304 && copy) {
       await res.body?.cancel();
       throw new NotModified();
     }
@@ -502,13 +532,22 @@ export class RtRelay {
     };
   }
 
+  /** (validateFeedList allows only ids that are file names) */
+  private fileOf(f: FeedState): string {
+    return join(this.opts.dir, `${f.cfg.id}.pb.zst`);
+  }
+
   private answer(f: FeedState): RtAnswer {
     const now = this.opts.now();
-    if (!f.body || f.confirmedAt === undefined || now - f.confirmedAt > this.opts.maxAgeS * 1000)
+    if (
+      f.bytes === undefined ||
+      f.confirmedAt === undefined ||
+      now - f.confirmedAt > this.opts.maxAgeS * 1000
+    )
       return { status: 503 };
     return {
       status: 200,
-      body: f.body,
+      file: this.fileOf(f),
       ...(f.changedAt !== undefined && { lastModified: new Date(f.changedAt).toUTCString() }),
     };
   }
@@ -528,7 +567,7 @@ export class RtRelay {
       id: f.cfg.id,
       host: f.host,
       served: this.answer(f).status === 200,
-      bytes: f.body?.byteLength ?? 0,
+      bytes: f.bytes ?? 0,
       confirmedAgeS: age(f.confirmedAt),
       changedAgeS: age(f.changedAt),
       feedAgeS: age(f.feedTime),
