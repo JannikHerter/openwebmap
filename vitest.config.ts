@@ -13,9 +13,9 @@ class AppTestsFirst extends BaseSequencer {
   }
 }
 
-// `pnpm check` runs one test file of scripts/ at a time (scripts/dev/check.ts): without the
-// other projects' configs and the search for test files, it depends on little else.
-const only = process.env.OWM_SCRIPT_TEST;
+// `pnpm check` runs the test files of scripts/ one by one, some together (scripts/dev/check.ts):
+// without the other projects' configs and the search for test files, they depend on little else.
+const only = process.env.OWM_SCRIPT_TEST?.split(",");
 
 export default defineConfig({
   test: {
@@ -29,7 +29,7 @@ export default defineConfig({
       {
         test: {
           name: "scripts",
-          include: [only ?? "scripts/**/*.test.ts"],
+          include: only ?? ["scripts/**/*.test.ts"],
           testTimeout: 60_000,
           hookTimeout: 60_000,
         },

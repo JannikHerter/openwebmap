@@ -119,7 +119,11 @@ if (
   );
   // They talk to systemd, read .git or use the recorder themselves.
   const unrecorded = /^scripts\/dev\/test\/(heavy-lock(-job|-watchdog)?|wait|recorded)\.test\.ts$/;
-  const all = files.split("\n").filter((file) => file && existsSync(file));
+  // The big ones first: they take longest, and one that starts last keeps the check waiting.
+  const all = files
+    .split("\n")
+    .filter((file) => file && existsSync(file))
+    .sort((a, b) => statSync(b).size - statSync(a).size);
   const checks: Check[] = all
     .filter((file) => !unrecorded.test(file))
     .map((file) => ({
@@ -128,12 +132,22 @@ if (
       command: [...vitest, "scripts"],
       env: { ...process.env, OWM_SCRIPT_TEST: file },
     }));
-  await verify("the scripts' tests", checks, wide, 4);
-  const others = all.filter((file) => unrecorded.test(file));
-  const command = [...vitest, "scripts", ...others];
-  await verify(
-    "the scripts' other tests",
-    [{ name: "scripts", cwd: ".", command, recorded: false }],
-    wide,
+  const others: Check = {
+    name: "scripts",
+    cwd: ".",
+    command: [...vitest, "scripts"],
+    env: { ...process.env, OWM_SCRIPT_TEST: all.filter((file) => unrecorded.test(file)).join() },
+    recorded: false,
+  };
+  const own = ["scripts/dev", ":(glob)scripts/*.json"];
+  // Side by side: waiting for another worktree's run of one group doesn't stop the other.
+  const results = await Promise.allSettled([
+    // They only run scripts of scripts/dev. (2: prints at the end, like the others)
+    verify("the scripts' other tests", [others], () => fingerprint(own), 2),
+    verify("the scripts' tests", checks, wide, 4),
+  ]);
+  const errors = results.flatMap((result) =>
+    result.status === "rejected" ? [result.reason as unknown] : [],
   );
+  if (errors.length) throw errors.length > 1 ? new AggregateError(errors) : errors[0];
 }
