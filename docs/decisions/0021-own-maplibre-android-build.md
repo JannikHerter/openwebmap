@@ -34,7 +34,7 @@ Options looked at:
 - `apps/android/maplibre/patches` holds the patches, plain diffs against one MapLibre release, applied
   in the order of their names. `apps/android/maplibre/build.sh` builds the library from MapLibre's
   source with MapLibre's own Gradle build, and with its flags and NDK.
-- The version (`13.8.0-owm.<hash>`) is a hash of the release's commit, the patches and the build steps.
+- The version (`<release>-owm.<hash>`) is a hash of the release's commit, the patches and the build steps.
   CI (`maplibre.yml`) builds each version once and publishes it as the pre-release `maplibre-<version>` in
   this repository. Building it in every CI run would add about half an hour to each.
 - The app names the version in `gradle/libs.versions.toml` and the archive's SHA-256 in
