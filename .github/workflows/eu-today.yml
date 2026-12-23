@@ -7,10 +7,10 @@ permissions: { contents: read, actions: read }
 jobs:
   today:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 90
     env:
       GH_TOKEN: ${{ github.token }}
-      IMAGE_RUN: "51342187695"
+      IMAGE_RUN: "51385679186"
       BASE: localhost/openwebmap-motis:2.11.4-mmap
       NEW: localhost/openwebmap-motis:sparse
       MOTIS_IMAGE: localhost/openwebmap-motis:2.11.4-mmap
@@ -30,9 +30,13 @@ jobs:
           gh run download "$IMAGE_RUN" -n image -D "$RUNNER_TEMP/dl"; zstd -dc "$RUNNER_TEMP/dl/image.tar.zst" | docker load -q
       - run: |
           scripts/data/import-transit.sh build 2>&1 | tr '\r' '\n' | grep -v '^ *[a-z_]*: \[' | tail -40
-      - run: trial/today.sh
+      - run: trial/today.sh setup
+      - run: trial/today.sh plain
+      - uses: actions/upload-artifact@v7
+        with: { name: plain, path: "${{ env.W }}/logs", retention-days: 3 }
+      - run: trial/today.sh raptor
       - if: always()
-        run: tar -C "$W" --zstd -cf "$W/today.tar.zst" logs config.rt.yml config.none.yml $(cd "$W" && ls -d out/*.details out/*.json 2>/dev/null)
+        run: tar -C "$W" --zstd -cf "$W/today.tar.zst" logs out
       - if: always()
         uses: actions/upload-artifact@v7
         with: { name: today, path: "${{ env.W }}/today.tar.zst", retention-days: 3, compression-level: 0 }
