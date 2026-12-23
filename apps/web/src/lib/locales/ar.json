@@ -1101,6 +1101,7 @@
   "forecastHours": "الساعات القادمة",
   "forecastDays": "الأيام القادمة",
   "forecastSource": "توقعات محطة {station} (على بعد {distance}) · Deutscher Wetterdienst ‏(CC BY 4.0)",
+  "forecastSourceMetno": "توقعات هذه المنطقة · استنادًا إلى بيانات MET Norway ‏(CC BY 4.0)",
   "skyClear": "صافٍ",
   "skyPartly": "غائم جزئيًا",
   "skyCloudy": "غائم",

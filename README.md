@@ -38,7 +38,8 @@ An open-source, web-first alternative to Google Maps, built on OpenStreetMap, wi
   pictures from Panoramax and free spaces in car parks.
 - **Weather**: rain radar (DWD; MeteoSwiss and GeoSphere Austria in Switzerland, Liechtenstein
   and Austria) and official weather warnings (DWD, KNMI, GeoSphere Austria, MeteoLux), also
-  along your route. (KNMI needs a free API key in production: the anonymous one's quota is shared.)
+  along your route, and a forecast on every place card (DWD, and MET Norway where DWD has no
+  station near). (KNMI needs a free API key in production: the anonymous one's quota is shared.)
 - **EV charging**: live availability (NL, LU, DE, CH), the German charger register, Belgium's
   charge points and prices, filters for
   plug type and fast charging, and charging stops planned on long drives.

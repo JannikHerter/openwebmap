@@ -119,6 +119,7 @@
     <string name="followingLocation">Folgt Ihrem Standort</string>
     <string name="forecast">Wetter</string>
     <string name="forecastSource">Vorhersage: Deutscher Wetterdienst (CC BY 4.0), Station %1$s</string>
+    <string name="forecastSourceMetno">Vorhersage: auf Grundlage von Daten von MET Norway (CC BY 4.0)</string>
     <string name="fromPoint">Startpunkt</string>
     <string name="fuel">Tankstellen</string>
     <string name="gpsDenied">Kein Zugriff auf den genauen Standort: Erlauben Sie ihn für OpenWebMap in den Systemeinstellungen.</string>

@@ -1009,6 +1009,7 @@
   "forecastHours": "Next hours",
   "forecastDays": "Next days",
   "forecastSource": "Forecast for the station {station} ({distance} away) · Deutscher Wetterdienst (CC BY 4.0)",
+  "forecastSourceMetno": "Forecast for this area · Based on data from MET Norway (CC BY 4.0)",
   "skyClear": "clear",
   "skyPartly": "partly cloudy",
   "skyCloudy": "overcast",

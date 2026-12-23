@@ -78,21 +78,26 @@ time only.
 ## Forecast (DWD MOSMIX)
 
 - **Product:** MOSMIX_L, DWD's statistical point forecast: hourly values for 10 days for about
-  5,800 stations worldwide, issued four times a day (03, 09, 15, 21 UTC). One file per station,
+  5,600 stations worldwide, issued four times a day (03, 09, 15, 21 UTC). One file per station,
   `https://opendata.dwd.de/weather/local_forecasts/mos/MOSMIX_L/single_stations/<id>/kml/MOSMIX_L_LATEST_<id>.kmz`
   (a ZIP with one KML, ~17 kB; 340 kB unpacked).
 - **Licence:** DWD Open Data, GeoNutzV / CC BY 4.0, attribution "Deutscher Wetterdienst"
   (shown under the forecast with the station's name and distance).
-- **Stations:** `apps/places/src/weather/mosmix-stations.json`, the stations in and
-  around the region (45.3–55.6° N, 1.8–17.9° E: `BBOX` in the script), built from DWD's station catalogue by
+- **Stations:** `apps/places/src/weather/mosmix-stations.json`, all 5,649 of DWD's station
+  catalogue (234 kB), built by
   `node scripts/data/mosmix-stations.ts` (`[id, name, lon, lat, height m]`; positions there are
   degrees and minutes). Committed:
-  it changes rarely, and the service needs no second site at runtime. In the Netherlands,
-  Belgium and Luxembourg there are fewer stations (De Bilt, Amsterdam, Brussels,
-  Luxembourg …): a place farther than 40 km from every station gets no forecast.
+  it changes rarely, and the service needs no second site at runtime. The list has no box:
+  the service answers within the region's (`apps/places/src/region.ts`, 1.5° around it
+  included), so a new country needs nothing here. Germany, Austria, Switzerland and
+  Luxembourg have a station within 40 km everywhere, the Netherlands and Belgium but for small
+  parts (1 % and 4 % of their land), Spain for 39 % of its land, Romania 27 %, Bulgaria 16 %
+  (grids of 0.1° and 0.3°, 2026-12-23): a place farther than 40 km from every
+  station gets [MET Norway's forecast](#forecast-far-from-every-station-met-norway).
 - **How we use it:** `GET /api/places/v1/forecast?lon=&lat=` (`apps/places/src/weather/mosmix.ts`)
   takes the station best suited to the place (the next one if its file is missing), fetches
-  its file when first asked and keeps it for an hour (at most 400 stations in memory), and answers the next 24
+  its file when first asked and keeps it for an hour (at most 1,500 stations in memory, as
+  numbers, 2.5 kB each: `hours.ts`), and answers the next 24
   hours (temperature `TTT`, precipitation `RR1c`, wind `FF`, sky from the significant
   weather `ww` and cloud cover `N`) and up to 7 days (min/max, rain, the day's most notable
   weather between 07 and 21 h, Europe/Berlin dates). A value belongs to the hour before its
@@ -111,6 +116,40 @@ time only.
   On 1,529 random points the terrain picks the same station as the SRTM tiles Valhalla had
   before in 99.1 %; the rest are mostly the Rhenish open-pit mines, which SRTM (2000) shows
   up to 300 m too high (research/2026-12-elevation.md).
+
+## Forecast far from every station (MET Norway)
+
+- **Product:** Locationforecast 2.0 of the Norwegian Meteorological Institute, for any point on
+  Earth: `https://api.met.no/weatherapi/locationforecast/2.0/complete?lat=40.3&lon=-1.1&altitude=900`
+  (JSON, 60 kB, 4.6 kB gzipped; no key). Hourly for two to three days, then a value every six
+  hours, ten days in all. `complete` and not `compact`: only it has the six hours' lowest and
+  highest temperature.
+- **Licence:** "all data and products are licensed under the Norwegian Licence for Open
+  Government Data (NLOD) 2.0 and Creative Commons 4.0 BY International licences"
+  ([licence](https://api.met.no/doc/License), read 2026-12-23), credit "Based on data from MET
+  Norway". Shown under the forecast, linked to CC BY 4.0.
+- **When:** only where no MOSMIX station is within 40 km, inside the region's box, and only for
+  clients that can credit it (`&sources=dwd,metno`). An app from before this names no sources
+  and would print DWD's name under it: it gets a 404 there, as before. A station whose file is
+  missing is not replaced by MET Norway.
+- **What it is sent:** the nearest point of a 0.1° grid (up to about 7 km away) and the place's
+  height rounded to 100 m (it corrects the temperature), never the place, nothing about who
+  asks. The privacy pages say so. Outside the Nordic countries this costs nothing: MET
+  Norway's own grid there is 0.1° too, and on 12 of 12 places in Spain, Portugal, France,
+  Romania, Bulgaria, Iceland and on Norway's coast the rounded point gave the same 48 hours as
+  the exact one. Inland in the north, where its model is finer, the temperature differed by
+  0.7 °C (Røros) and 0.4 °C (Kuusamo) on average (2026-12-23).
+- **Its [terms](https://api.met.no/doc/TermsOfService)** (revision of 2026-11-05) and how
+  `apps/places/src/weather/metno.ts` keeps them: a User-Agent with a contact
+  (`PLACES_USER_AGENT`); fewer than 20 requests a second in all (ours: 5, four at a time; with
+  40 waiting the next is refused); nothing asked again before `Expires` (about 30 minutes
+  ahead), then with `If-Modified-Since`; after a 429 or 403 it is left alone for 15 minutes.
+  At most 1,500 points in memory, 2.5 kB each. While it fails, the last forecast answers for
+  up to a day.
+- **Reading it:** its rain and symbol are for the hour that follows a time stamp, MOSMIX's for
+  the hour before; ours is MOSMIX's way. The six-hour values become hours too (temperature
+  between the two, with the six hours' lowest and highest in it, a sixth of the rain each), only
+  for the days: the next 24 hours are always its hourly ones.
 
 ## Rain radar (DWD)
 

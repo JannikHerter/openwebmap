@@ -149,7 +149,7 @@ export function createApp(
     /** "Wrong data" reports about the stations' MTS-K data (§ 7 MTSKraftV). */
     fuelComplaints?: { log: Pick<ComplaintLog, "add">; limiter: NoteLimiter };
     warnings?: WarningStore;
-    /** Point forecasts (DWD MOSMIX); without it /v1/forecast answers 404. */
+    /** Point forecasts (DWD MOSMIX, MET Norway); without it /v1/forecast answers 404. */
     forecast?: Pick<ForecastService, "at">;
     notes?: {
       limiter: NoteLimiter;
@@ -622,16 +622,22 @@ export function createApp(
     return c.json({ ...res, warnings: res.warnings.filter((w) => credited.includes(w.source)) });
   });
 
-  /** Weather forecast of the nearest DWD MOSMIX station: `?lon=&lat=`. */
+  /**
+   * Weather forecast of the nearest DWD MOSMIX station, or MET Norway's where there is none:
+   * `?lon=&lat=`. A client names the publishers it can credit (`&sources=dwd,metno`); one that
+   * names none is an app that credits every forecast to DWD, so it gets only DWD's.
+   */
   app.get("/v1/forecast", async (c) => {
     const lon = Number(c.req.query("lon"));
     const lat = Number(c.req.query("lat"));
     if (!Number.isFinite(lon) || !Number.isFinite(lat) || Math.abs(lon) > 180 || Math.abs(lat) > 90)
       return c.json({ error: "lon and lat required" }, 400);
     if (!deps.forecast) return c.json({ error: "no forecast" }, 404);
-    const forecast = await deps.forecast.at(lon, lat);
-    if (!forecast) return c.json({ error: "no forecast station nearby" }, 404);
-    // DWD issues a new forecast every 6 hours; within an hour nothing changes
+    const forecast = await deps.forecast.at(lon, lat, {
+      credit: (c.req.query("sources") ?? "dwd").split(","),
+    });
+    if (!forecast) return c.json({ error: "no forecast here" }, 404);
+    // a new forecast comes every 6 hours (DWD) or hour (MET Norway)
     c.header("cache-control", "public, max-age=900");
     return c.json(forecast);
   });
