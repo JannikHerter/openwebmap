@@ -1,0 +1,34 @@
+name: Trial - patched MOTIS
+on:
+  push:
+    branches: [t3/europe-transit-trial]
+    paths: [.github/workflows/eu-build.yml]
+permissions: { contents: read, actions: read }
+concurrency: { group: eu-build, cancel-in-progress: true }
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      TREE_RUN: "51329659120"
+      GH_TOKEN: ${{ github.token }}
+      BUILD_IMAGE: ghcr.io/motis-project/docker-cpp-build@sha256:a83d26877020365e3b9c827eb2366c2e11d056b4d5e0b4c9f6075cf75342f17d
+      UPSTREAM_IMAGE: ghcr.io/motis-project/motis:2.11.4@sha256:594eff881d4319549387563a28dffb2ac48650df5422325a44a6c2f69f79e9b9
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: |
+          gh run download "$TREE_RUN" -n tree -D dl
+          sudo tar --zstd -xpf dl/tree.tar.zst && rm -r dl && ls
+          for p in trial/patches/*.patch; do echo "$p"; sudo git -c safe.directory='*' -C motis-src/motis/deps/nigiri apply "$PWD/$p"; done
+          owner=$(stat -c %u:%g motis-src/motis)
+          sudo chown -R "$owner" motis-src/motis/deps/nigiri
+          docker run --rm -u "$owner" -e HOME=/w/.home -v "$PWD/motis-src:/w" -w /w/motis --entrypoint sh "$BUILD_IMAGE" -c \
+            "git config --global --add safe.directory '*'; cmake -G Ninja -S . -B build --preset=linux-amd64-release >/dev/null && cmake --build build --target motis -j5" >build.log 2>&1 ||
+            { grep -A12 'error:\|FAILED' build.log | head -150; tail -20 build.log; exit 1; }
+          tail -2 build.log
+          mkdir ctx && cp motis-src/motis/build/motis ctx/ && printf 'FROM %s\nCOPY motis /motis\n' "$UPSTREAM_IMAGE" >ctx/Dockerfile
+          docker build -q -t localhost/openwebmap-motis:sparse ctx && docker run --rm localhost/openwebmap-motis:sparse /motis --version
+          docker save localhost/openwebmap-motis:sparse | zstd -T0 -q -o image.tar.zst; ls -la image.tar.zst
+      - uses: actions/upload-artifact@v7
+        with: { name: image, path: image.tar.zst, retention-days: 3, compression-level: 0 }
