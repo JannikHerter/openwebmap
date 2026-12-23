@@ -75,6 +75,19 @@ const PATTERNS: Array<{ re: RegExp; url: (m: RegExpExecArray) => LicensePart }> 
     }),
   },
   {
+    // the French state's open licence (IGN's aerial photos)
+    re: /\bLicence Ouverte(?: v?2\.0)?(?![\w.])/gi,
+    url: (m) => ({
+      text: m[0],
+      url: "https://www.etalab.gouv.fr/wp-content/uploads/2017/04/ETALAB-Licence-Ouverte-v2.0.pdf",
+    }),
+  },
+  {
+    // the Estonian land board's (its aerial photos)
+    re: /\bEstonian open data licence\b/gi,
+    url: (m) => ({ text: m[0], url: "https://geoportaal.maaruum.ee/opendata-licence" }),
+  },
+  {
     // opendata.swiss's terms "Open use. Must provide the source. Commercial use only with
     // permission" (the Swiss charging data, BFE)
     re: /\bOpendata BY ASK\b/gi,

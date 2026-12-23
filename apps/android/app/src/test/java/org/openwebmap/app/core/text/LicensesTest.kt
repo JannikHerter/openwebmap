@@ -58,6 +58,22 @@ class LicensesTest {
     }
 
     @Test
+    fun `knows the aerial photos' national licences`() {
+        assertEquals(
+            listOf(
+                plain("BD ORTHO® © IGN 2026 ("),
+                lic("Licence Ouverte 2.0", "https://www.etalab.gouv.fr/wp-content/uploads/2017/04/ETALAB-Licence-Ouverte-v2.0.pdf"),
+                plain(")"),
+            ),
+            licenseParts("BD ORTHO® © IGN 2026 (Licence Ouverte 2.0)"),
+        )
+        assertEquals(
+            listOf("Estonian open data licence" to "https://geoportaal.maaruum.ee/opendata-licence"),
+            urls("Estonian open data licence"),
+        )
+    }
+
+    @Test
     fun `knows the Overture places' licences`() {
         val apache = "https://www.apache.org/licenses/LICENSE-2.0"
         assertEquals(

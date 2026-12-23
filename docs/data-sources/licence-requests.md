@@ -34,6 +34,11 @@ are not kept here.
 | Redistribution terms of the MeteoAlarm feeds (Redistribution Hub: guide, SLAs) | MeteoAlarm / EUMETNET, `meteoalarm.org` | Not started: read the hub's documents first. Each national service may add terms | Weather warnings in Belgium (KMI/IRM's own data isn't open); a fallback for CH |
 | Free API key for traffic events + roadworks | Vejdirektoratet, `nap.vd.dk` | Not started; licence not found yet | Danish traffic |
 | GTFS on request + current terms | Rejseplanen Labs, `labs.rejseplanen.dk` | Not started; older terms were CC BY-ND (not usable) | Danish transit |
+| Free API key for the orthophoto WMS/WMTS | Danish Climate Data Agency, `dataforsyningen.dk` | Not started (2026-12-23) | Aerial photos of Denmark |
+| Free API key for the orthophoto WMTS | National Land Survey of Finland, `maanmittauslaitos.fi` | Not started (2026-12-23) | Aerial photos of Finland |
+| Access to the orthophoto service without its watermark (registered users), and whether a public app may use it | Državna geodetska uprava, `geoportal.dgu.hr` | Not started (2026-12-23); the licence itself is open | Aerial photos of Croatia |
+| Whether a public app may show the orthophoto service through a cache | GUGiK (`geoportal.gov.pl`), NŽT (`geoportal.lt`), LGIA (`lgia.gov.lv`), Lantmäteriet (`lantmateriet.se`) | Not started (2026-12-23); what each says now: [imagery.md](imagery.md#not-available-yet) | Aerial photos of Poland, Lithuania, Latvia, Sweden |
+| Nothing to ask, look again: the services of Slovenia (`si`, off: hangs) and Slovakia (down, terms not read) | GURS, `ipi.eprostor.gov.si`; ÚGKK, `zbgisws.skgeodesy.sk` | Checked 2026-12-23 | Aerial photos of Slovenia, Slovakia |
 
 Answered:
 
