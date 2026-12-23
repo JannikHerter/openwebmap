@@ -56,7 +56,9 @@ describe("LiveTrafficThread", { timeout: 60_000 }, () => {
     live.drop("b");
     expect(await write()).toEqual([{ edges: 1, changed: 1 }]);
     expect([read(3), read(4)]).toEqual([undefined, 60]);
-    await live.shutdown();
+    const end = live.shutdown();
+    await live.write(() => expect.unreachable()); // a write asked for too late
+    await end;
     expect(read(4)).toBeUndefined();
     expect(new WriterLock(`${tarPath}.lock`).owner()).toBeUndefined();
   });

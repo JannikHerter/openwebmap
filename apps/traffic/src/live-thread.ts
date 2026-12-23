@@ -43,9 +43,9 @@ export class LiveTrafficThread {
     if (!this.status.enabled) return;
     this.worker = new Worker(new URL("./live-worker.ts", import.meta.url), {
       workerData: data,
-      // The heap stays below 15 MB (its tables are typed arrays, outside it), but V8 would size
-      // it like the main thread's. A small young generation also frees old tables sooner.
-      resourceLimits: { maxYoungGenerationSizeMb: 8, maxOldGenerationSizeMb: 256 },
+      // the heap is small (the tables are typed arrays, outside it), and collecting it often
+      // frees replaced tables sooner
+      resourceLimits: { maxYoungGenerationSizeMb: 8 },
     });
     this.worker.on("message", (reply: LiveReply) => {
       this.status = reply.status;
@@ -57,7 +57,8 @@ export class LiveTrafficThread {
 
   private ask(body: RequestBody, transfer: ArrayBuffer[] = []): Promise<LiveReply | undefined> {
     const worker = this.worker;
-    if (!worker) return Promise.resolve(undefined);
+    // nothing after `shutdown`: the thread would open the archive again and write into it
+    if (!worker || this.ending) return Promise.resolve(undefined);
     const id = ++this.lastId;
     return new Promise((resolve) => {
       this.pending.set(id, resolve);

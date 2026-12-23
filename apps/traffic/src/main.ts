@@ -113,13 +113,15 @@ function scheduleLiveWrite() {
 let graphGeneration = 0;
 
 async function checkGraph(): Promise<void> {
+  // first: it waits for a write under way, and a swap during that must not be seen together
+  // with the old build's answer
+  const replaced = await live.fileReplaced();
   let build: string | undefined;
   try {
     build = String((await valhalla.status()).tileset_last_modified ?? "unknown");
   } catch {
     // Valhalla restarting: if the archive was replaced, stop writing until it is back
   }
-  const replaced = await live.fileReplaced();
   const changed = build !== undefined && matcher.setGraphVersion(build);
   if (!replaced && !changed) return;
   log(
