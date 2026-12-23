@@ -1,0 +1,73 @@
+name: Trial - one routing shard
+# Research only (Europe in shards): the densest 4x4 degree cell of Europe on a hosted runner,
+# to measure time, memory and disk. No secrets, no publishing. Not for main.
+on:
+  push:
+    branches: [t3/research-sharded-valhalla-graph-build]
+    paths: [.github/workflows/trial-routing-shard.yml]
+permissions:
+  contents: read
+jobs:
+  shard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    env:
+      IMAGE: ghcr.io/valhalla/valhalla-scripted:3.9.3
+      BOX: 3.5,49.5,8.5,54.5
+      EXTRACTS: >-
+        netherlands belgium luxembourg germany/nordrhein-westfalen germany/niedersachsen
+        germany/bremen germany/hessen germany/rheinland-pfalz germany/saarland
+        germany/schleswig-holstein france/nord-pas-de-calais france/champagne-ardenne france/lorraine
+    steps:
+      - name: Tools
+        run: |
+          nproc; free -m; df -h / /mnt || true
+          (sudo apt-get update -qq && sudo apt-get install -yqq osmium-tool) >/dev/null &
+          docker pull -q $IMAGE; wait
+          cat > ~/step.sh <<'SH'
+          # step.sh <name> <command...>: wall time, peak memory, lowest free disk
+          n=$1; shift; t=$(date +%s)
+          (while :; do echo "$(free -m | awk '/^Mem/{print $2-$7}') $(df -m --output=avail / | tail -1)"; sleep 1; done >/tmp/m.$n) & s=$!
+          "$@"; r=$?; kill $s
+          awk -v n=$n -v d=$(( $(date +%s)-t )) '{if($1>m)m=$1; if(l==""||$2<l)l=$2} END{printf "| %s | %d s | %d MB not available at most | %.1f GB disk free at least |\n",n,d,m,l/1000}' /tmp/m.$n | tee -a $GITHUB_STEP_SUMMARY
+          exit $r
+          SH
+          chmod +x ~/step.sh; mkdir -p ~/w/in
+      - name: Download
+        run: |
+          cd ~/w/in
+          bash ~/step.sh download bash -c 'for e in $EXTRACTS; do echo https://download.geofabrik.de/europe/$e-latest.osm.pbf; done | xargs -P 3 -n 1 curl -fsSLO --retry 4 --retry-delay 10'
+          ls -la; du -sm .
+      - name: Merge and cut
+        run: |
+          cd ~/w
+          bash ~/step.sh merge osmium merge in/*.osm.pbf -o merged.osm.pbf --no-progress
+          bash ~/step.sh cut osmium extract -s complete_ways -b $BOX merged.osm.pbf -o shard.osm.pbf --no-progress
+          ls -la; rm -rf in
+          bash ~/step.sh boundaries osmium tags-filter merged.osm.pbf r/boundary=administrative -o admin.osm.pbf --no-progress
+          rm merged.osm.pbf
+      - name: Admins, time zones, elevation
+        run: |
+          cd ~/w; mkdir -p elev
+          v() { docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/w" -v "$PWD/elev:/elev" --entrypoint "$1" $IMAGE "${@:2}"; }
+          v valhalla_build_config --mjolnir-tile-dir /w/valhalla_tiles --mjolnir-tile-extract /w/valhalla_tiles.tar \
+            --mjolnir-timezone /w/timezones.sqlite --mjolnir-admin /w/admins.sqlite --mjolnir-traffic-extract /w/traffic.tar \
+            --mjolnir-concurrency 4 --mjolnir-max-cache-size 1000000000 --additional-data-elevation /elev > valhalla.json
+          bash ~/step.sh admins docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/w" --entrypoint valhalla_build_admins $IMAGE -c /w/valhalla.json /w/admin.osm.pbf >/dev/null 2>&1; tail -1 $GITHUB_STEP_SUMMARY
+          v valhalla_build_timezones > timezones.sqlite || true; ls -la
+          IFS=, read -r x0 y0 x1 y1 <<<"$BOX"
+          bash ~/step.sh elevation docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/w" -v "$PWD/elev:/elev" --entrypoint valhalla_build_elevation $IMAGE \
+            -c /w/valhalla.json --from-bbox $BOX --parallelism 8 --decompress || true
+          du -sm elev
+      - name: Build
+        run: |
+          cd ~/w; [[ -s timezones.sqlite ]] || sed -i 's#/w/timezones.sqlite##' valhalla.json
+          run() { bash ~/step.sh "$1" docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/w" -v "$PWD/elev:/elev" --entrypoint "${@:2}"; }
+          run parse valhalla_build_tiles $IMAGE -c /w/valhalla.json -j 4 -e parsenodes /w/shard.osm.pbf > parse.log 2>&1 || { tail -30 parse.log; exit 1; }
+          run edges_tiles valhalla_build_tiles $IMAGE -c /w/valhalla.json -j 4 -s buildareas -e build /w/shard.osm.pbf > build.log 2>&1 || { tail -30 build.log; exit 1; }
+          run enhance_to_end valhalla_build_tiles $IMAGE -c /w/valhalla.json -j 4 -s enhance -e validate /w/shard.osm.pbf > enhance.log 2>&1 || { tail -30 enhance.log; exit 1; }
+          cat *.log | grep -a TIMING | tail -60
+          du -sm valhalla_tiles valhalla_tiles/[012] | tee -a $GITHUB_STEP_SUMMARY
+          tar -C valhalla_tiles -cf - 0 1 2 | bash ~/step.sh zstd zstd -T4 -3 -o tiles.tar.zst; ls -la tiles.tar.zst
+      - if: always()
+        run: cat $GITHUB_STEP_SUMMARY; df -h /; tail -3 ~/w/*.log
