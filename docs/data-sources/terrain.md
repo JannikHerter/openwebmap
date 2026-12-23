@@ -45,9 +45,12 @@ interval that isn't a multiple of 5 m needs other rules here first.
 | Archive, today's region | 2,402 MB | 1,901 MB (−20.9 %) |
 | of that z12 | 1,796 MB | 1,296 MB (−27.9 %) |
 | Download per z12 tile, mean / p90 | 65.6 / 115.2 kB | 47.3 / 75.6 kB |
+| Archive, all of Europe (-11,34.5,32,71.5) | 18.0 GB | 14.2 GB (−20.9 %) |
+| Download per z12 tile there, mean / p90 | 43.8 / 97.4 kB | 31.6 / 63.9 kB |
 
-The conversion takes about 14 minutes on a GitHub runner's 4 cores and 100 MB of memory. While it
-runs, the extract and the new file are both on the disk.
+The conversion takes about 14 minutes on a GitHub runner's 4 cores, for Europe just under 2 hours
+(6.6 CPU hours for the last 65 % of the tiles, after a kill), and about 100 MB of memory. While it runs, the extract and
+the new file are both on the disk (Europe: 32 GB).
 
 What was compared (December 2026, before → after; the reference is Mapterhorn's z14 with its
 0.125 m steps, averaged onto the z12 grid). Nine places from polder and moor to the Alps, drawn
