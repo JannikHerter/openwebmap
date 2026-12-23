@@ -1596,6 +1596,8 @@ private fun sourceName(id: String): String = when (id) {
     "miv" -> "Meten-in-Vlaanderen"
     "dgt" -> "DGT"
     "bison-fute", "bison-fute-flow" -> "Bison Futé"
+    "bordeaux-flow" -> "Bordeaux Métropole"
+    "rennes-flow" -> "Rennes Métropole"
     "digitraffic", "digitraffic-tms" -> "Fintraffic"
     "eismoinfo", "eismoinfo-flow" -> "Via Lietuva"
     "vegagerdin" -> "Vegagerðin"

@@ -84,7 +84,7 @@ export class Matcher {
   private lastSweep = Date.now();
   /** Cache keys of long-lived coordinate arrays (site tables): hashing them is not free. */
   private readonly keys = new WeakMap<Position[], { options: string; key: string }>();
-  /** `/locate` results in use (a few hundred bridge points at most, never swept). */
+  /** `/locate` results in use (bridges, stations, slow edges: some thousands at most, never swept). */
   private readonly located = new Map<string, LocatedEdge[]>();
   readonly stats = {
     cacheHits: 0,
