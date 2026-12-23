@@ -792,7 +792,7 @@ The app's MapLibre is MapLibre Native's release 13.8.1 with a few patches (ADR 0
 | `0005-symbols-upload-only-changed-letters` | the letters of hidden labels aren't written and uploaded again in every frame |
 | `0006-symbols-cheaper-placement` | choosing which labels fit, every 0.3 s, takes half the time |
 | `0007-symbols-share-draw-calls-without-overlap` | moving the zoomed-out map (zoom 5–9) is smooth: a tile's place names are one draw call for the halos and one for the letters, not two per name (as in MapLibre GL JS) |
-| `0020-android-compile-for-speed` | preparing tiles takes about half the CPU time, drawing a frame 7–16 % less: compiled for speed (`-O2`), not for the smallest code (`-Oz`). The names of its internal functions are left out, so the library is a little smaller than before all the same (arm64: 12.6 instead of 13.3 MB) |
+| `0020-android-compile-for-speed` | preparing tiles takes about half the CPU time, drawing a frame 7–16 % less: compiled for speed (`-O2`), not for the smallest code (`-Oz`). The names of its internal functions are left out, so the library is smaller than before all the same (12.4 instead of 13.2 MB for arm64, 2.4 MB less in the APK) |
 
 `0004` to `0006` are about navigation, where the map is drawn at zoom 17 from tiles made for zoom 15. On a
 Galaxy A52s (120 Hz), simulated drives out of the middle of Stuttgart went from 50–64 to 83–98 frames per
