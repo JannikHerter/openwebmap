@@ -25,10 +25,10 @@ jobs:
         with: { path: motis.tar, key: "${{ steps.c.outputs.cache-primary-key }}" }
   data:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 120
     # drafts (the kept feeds, the trial's timetables) can't be read or written with less
     permissions: { contents: write }
-    env: { TRANSIT_IMPORT_MEM: none, SEVEN: de nl be lu at ch li }
+    env: { TRANSIT_IMPORT_MEM: none, SEVEN: de nl be lu at ch li cz }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
@@ -48,17 +48,21 @@ jobs:
           mkdir -p out; echo "importing image: ${{ steps.c.outputs.cache-hit == 'true' && 'main' || 'production' }}" | tee out/summary.txt
           docker load -qi motis.tar; rm motis.tar
           read -r NEW <trial/build.run; echo "NEW=$NEW" >>"$GITHUB_ENV"
+          # what an earlier trial downloaded today: no publisher is asked for a file twice
+          gh release download trial-transit-countries -p trial-feeds.tar -O - | tar -x || echo "none kept yet"
           scripts/ci/runner-swap.sh
           ls -la data/transit/feeds | head -20
       - name: The new countries' feeds
+        env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           only="$(python3 -I - "$NEW" <<'P'
           import json, sys
-          print(*[f["id"] for f in map(json.loads, filter(str.strip, open("scripts/data/transit-feeds.jsonl"))) if f["country"] in sys.argv[1].split() and not f.get("off")])
+          print(*[f["id"] for f in map(json.loads, filter(str.strip, open("scripts/data/transit-feeds.jsonl"))) if f["country"] in [*sys.argv[1].split(), "cz"] and not f.get("off") and not f.get("waits_for")])
           P
           )"
           # (asked again only if changed: one download per feed and day at most)
           TRANSIT_ONLY_FEEDS="$only" scripts/data/download-transit.sh 2>&1 | tee out/download.log | tail -25
+          tar -cf trial-feeds.tar --exclude={de,nl,lu,ch}.gtfs.zip data/transit/feeds; ls -la trial-feeds.tar; gh release upload trial-transit-countries trial-feeds.tar --clobber; rm trial-feeds.tar
       - name: Import today's and with them
         run: |
           sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL; scripts/ci/runner-disk.sh
@@ -75,11 +79,12 @@ jobs:
           python3 -I - kept/new/config.yml kept/today/config.yml <<'P'
           import re, sys
           for f in sys.argv[1:]:
+              open(f.replace("config.yml", "config-rt.yml"), "w").write(open(f).read())
               t = open(f).read(); open(f, "w").write(re.sub(r"^      rt:\n(?:        .*\n?)+", "", t, flags=re.M))
           P
           docker run -d --name look -u "$(id -u):$(id -g)" -p 127.0.0.1:8095:8080 -v "$PWD/kept/new:/d" "$MOTIS_IMAGE" /motis server -d /d >/dev/null
           scripts/dev/wait-http.sh http://127.0.0.1:8095/api/v1/health --timeout 200 || docker logs --tail 20 look
-          timeout 300 python3 -I trial/look.py 8095 out/look.json 2>&1 | tee out/look.txt | head -150
+          timeout 600 python3 -I trial/look.py 8095 out/look.json "$NEW" 2>&1 | tee out/look.txt | head -150
           docker rm -f look >/dev/null
       - name: Keep the timetables for the measurements (a draft release, never published)
         env: { GH_TOKEN: "${{ github.token }}" }

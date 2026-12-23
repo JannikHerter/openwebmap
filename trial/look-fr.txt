@@ -1,0 +1,36 @@
+Rennes Republique > Rennes Villejean
+Bordeaux St-Jean > Bordeaux Quinconces
+Marseille St-Charles > Marseille Vieux-Port
+Lille Flandres > Roubaix
+Strasbourg gare > Strasbourg Neudorf
+Nantes gare > Nantes Commerce
+Nice aeroport > Nice Ville
+Grenoble gare > Grenoble Chavant
+Caen gare > Caen centre
+Toulouse Matabiau > Toulouse Capitole
+Lyon Part-Dieu > Lyon Bellecour
+Paris Nord > Paris Chatelet
+Annecy gare > Talloires
+Paris Gare de Lyon > Lyon Part-Dieu
+Paris Gare de Lyon > Marseille St-Charles
+Paris Nord > Lille Flandres
+Paris Est > Strasbourg gare
+Lille Flandres > Marseille St-Charles
+Bordeaux St-Jean > Toulouse Matabiau
+Strasbourg gare > Freiburg Hbf
+Strasbourg gare > Kehl
+Mulhouse > Basel SBB
+Basel SBB > Paris Gare de Lyon
+Geneve > Lyon Part-Dieu
+Geneve > Annecy gare
+Saarbruecken Hbf > Forbach
+Saarbruecken Hbf > Paris Est
+Luxembourg gare > Metz gare
+Luxembourg gare > Paris Est
+Frankfurt Hbf > Paris Est
+Berlin Hbf > Paris Nord
+Amsterdam C > Paris Nord
+Zuerich HB > Paris Gare de Lyon
+Frankfurt Hbf > Marseille St-Charles
+Praha hl.n. > Paris Est
+Colmar > Freiburg Hbf

@@ -2,7 +2,7 @@
 """look.py PORT OUT.json: what a traveller sees. Trips between named places and a day's departure boards;
 prints lines, names, colours, classes, platforms, and departures that are there twice."""
 import collections, concurrent.futures, datetime, json, math, sys, urllib.parse, urllib.request
-port, out = sys.argv[1:3]; api = f"http://127.0.0.1:{port}/api"
+port, out = sys.argv[1:3]; X = "" if len(sys.argv) < 4 or sys.argv[3] == "cz" else "-" + sys.argv[3]; api = f"http://127.0.0.1:{port}/api"
 def get(url, body=None):
     try:
         with urllib.request.urlopen(urllib.request.Request(url, data=None if body is None else json.dumps(body).encode(), headers={"content-type": "application/json"}), timeout=60) as f: return json.load(f)
@@ -13,8 +13,8 @@ def stops(p, r):
     s = get(f"{api}/v6/map/stops?min={p[0]-dy},{p[1]-dx}&max={p[0]+dy},{p[1]+dx}&grouped=false")
     return sorted(((dist(p, (x["lat"], x["lon"])), x) for x in s), key=lambda t: t[0]) if isinstance(s, list) else []
 def off(p, r=1000): return [dict(stopId=x["stopId"], duration=int(d*1.3/1.2/60+1)*60, mode="WALK") for d, x in stops(p, r) if d <= r]
-P = {k: tuple(v) for k, v in json.load(open(sys.argv[0].replace("look.py", "places.json"))).items()}
-T = [l.split(" > ") for l in open(sys.argv[0].replace("look.py", "look.txt")).read().split("\n") if " > " in l]
+P = {k: tuple(v) for k, v in json.load(open(sys.argv[0].replace("look.py", f"places{X}.json"))).items()}
+T = [l.split(" > ") for l in open(sys.argv[0].replace("look.py", f"look{X}.txt")).read().split("\n") if " > " in l]
 # a Tuesday 5 to 11 days ahead: Prague publishes metro, trams and buses for 14 days only
 day = datetime.date.today() + datetime.timedelta(days=5); day += datetime.timedelta(days=(1 - day.weekday()) % 7)
 def plan(t):
@@ -33,14 +33,14 @@ def board(name):
     s = stops(P[name], 350); seen = {}
     ids = [x["stopId"] for _, x in s][:60]
     for i in ids:
-        r = get(f"{api}/v6/stoptimes?" + urllib.parse.urlencode(dict(stopId=i, time=f"{day}T05:00:00Z", n=200, radius=0, exactRadius="true")))
+        r = get(f"{api}/v6/stoptimes?" + urllib.parse.urlencode(dict(stopId=i, time=f"{day}T05:00:00Z", n=60, radius=0, exactRadius="true")))
         if "error" in r: errors.append((name, i, r["error"]))
         for x in r.get("stopTimes", []):
             if (x["place"].get("scheduledDeparture") or "")[:10] == str(day): seen[x["tripId"]] = x
     if not ids: errors.append((name, "no stops within 350 m", ""))
     return name, list(seen.values())
 with concurrent.futures.ThreadPoolExecutor(3) as ex:
-    for name, l in ex.map(board, [l.strip() for l in open(sys.argv[0].replace("look.py", "boards.txt")) if l.strip()]):
+    for name, l in ex.map(board, [l.strip() for l in open(sys.argv[0].replace("look.py", f"boards{X}.txt")) if l.strip()]):
         B[name] = l; g = collections.defaultdict(list); feed = lambda x: x["tripId"].split("_")[2] if x["tripId"].count("_") > 1 else "?"
         for x in l: g[x["place"].get("scheduledDeparture"), x["mode"] in ("BUS", "COACH", "TRAM", "SUBWAY")].append(x)
         c = collections.Counter((feed(x), x["mode"]) for x in l)

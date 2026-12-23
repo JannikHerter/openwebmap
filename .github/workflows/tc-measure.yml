@@ -30,13 +30,15 @@ jobs:
           ls w; sudo swapoff -a; lscpu | grep Model | tee out/summary.txt; df -h / | tail -1
       - name: Ask in turns, then four clients
         run: |
+          read -r NEW _ <trial/measure.run
           args=()
           serve() { docker run -d --name "$1" --cpus 3 --memory 2g --memory-swap 2g -v "$PWD/w/$2:/data" -p "127.0.0.1:$3:8080" "localhost/motis:${{ matrix.image }}" /motis server -d /data >/dev/null
             scripts/dev/wait-http.sh "http://127.0.0.1:$3/api/v1/health" --timeout 300 >/dev/null || docker logs --tail 30 "$1"
             args+=("x-$1=$3=/sys/fs/cgroup/system.slice/docker-$(docker inspect -f '{{.Id}}' "$1").scope"); }
           serve today today 18201; serve new new 18202
           # whole weeks back, to 5 January at the latest: Prague's metro, trams and buses end there
-          cat trial/q60.txt trial/q-near.txt | awk '{ while ($6 > 1799179200) $6 -= 604800; print }' >w/q.txt
+          near=trial/q-near-$NEW.txt; [[ -f $near ]] || near=trial/q-near.txt
+          cat trial/q60.txt "$near" | awk '{ while ($6 > 1799179200) $6 -= 604800; print }' >w/q.txt
           python3 -I trial/europe.py out w/q.txt 60 "${args[@]}" 2>&1 | tee -a out/summary.txt
           for x in today new; do c=/sys/fs/cgroup/system.slice/docker-$(docker inspect -f '{{.Id}}' $x).scope; echo "$x $(awk '$1=="anon"||$1=="file"{printf "%s %d MiB ", $1, $2/1048576}' $c/memory.stat) peak $(($(cat $c/memory.peak) / 1048576)) MiB, $(grep oom_kill $c/memory.events | tr '\n' ' '), restarts $(docker inspect -f '{{.RestartCount}} {{.State.Status}}' $x)"; done | tee -a out/summary.txt
           python3 -I trial/cmp.py out/answers.json x-today x-new | tee out/compare.txt
