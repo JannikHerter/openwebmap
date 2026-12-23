@@ -309,11 +309,13 @@ days. Usable feeds and the size of their `stop_times.txt` (whole files, before t
 | today | DE 1, 4,732 · CH and LI 1, 1,768 · NL 1, 1,075 · LU 1, 33 | 4 feeds, 7.6 GB |
 | 1 | CZ 2, 182 (Prague, Brno) · SK 1, 46 · HR 1, 128 · BG 1, 62 · RS 3, 109 · LT 1, 87 · LV 2, 6 · IS 1, 29 · CY 7, 44 | 19 feeds, 0.7 GB |
 | 2 | PL 5, 348 · IE 2, 582 · SE 1, 424 · NO 1, 910 | 9 feeds, 2.3 GB |
-| 3 | FR 285, 2,865 (without Paris) | 285 feeds, 2.9 GB |
+| 3 | FR 409, about 3,900 _(estimate)_ (without Paris) | 409 feeds, 3.9 GB |
 | 4 | ES 13, 635 · IT 11, 839 · PT 3, 1,564 · FI 1, 2,204 | 28 feeds, 5.2 GB |
 | 5 | GB 12, 9,593 (buses) | 12 feeds, 9.6 GB |
 
-- **France is a group of its own:** 285 city networks for the size of one national feed. Each is one more download that can fail in the morning.
+- **France is a group of its own:** SNCF's file and those of 408 networks and operators, together less than Germany's one. Each is one more
+  download that can fail in the morning. The size is by its 49.4 million rows, at 79 bytes each as in the 285 files measured before.
+  A trial import together with today's four: [France waits in the list](data-sources/transit.md#feeds).
 - **Nothing usable yet**, because of the licence or an account: AT, BE, DK, MC, SI and others (`off` in `scripts/data/transit-feeds.jsonl`).
 - **To add a group:** its codes in `TIMETABLES`, `node scripts/data/transit-credits.ts` (the publishers the apps name), and the countries
   in the apps' coverage lists (`apps/web/src/transit/coverage.ts`, Android's `TransitCoverage.kt`). Deploy it before the next daily import: until then the server refuses the whole upload if a new

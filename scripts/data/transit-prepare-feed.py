@@ -329,11 +329,12 @@ def sncf_classes(z, keep=None):
     return of, {t: f"{route[t]}:{ty}" for t, ty in types.items() if ty != of[route[t]][0]}
 
 
-def numbers_for_headsigns(z):
-    """Whether every trip's headsign is a number, and no column has the train's number."""
-    trips = list(read_rows(z, "trips.txt"))
+def numbers_for_headsigns(z, keep=None):
+    """Whether the headsign of every trip (of `keep`) is a number, and no column has the train's
+    number."""
+    trips = [r for r in read_rows(z, "trips.txt") if r and (keep is None or r.get("trip_id") in keep)]
     return bool(trips) and all(
-        "trip_short_name" not in r and r.get("trip_headsign", "").isdecimal() for r in trips if r)
+        "trip_short_name" not in r and trim(r.get("trip_headsign", "")).isdecimal() for r in trips)
 
 
 def csv_line(row, like):
@@ -451,9 +452,10 @@ def prepare(feed, out, first_day=None, days=None, drop_agencies=(), only_agencie
             keep = others if keep is None else keep & others
         stops = stops_of(z, keep) if only_agencies and keep is not None else None
         types, moved = sncf_classes(z, keep) if rail_class == "sncf" else (None, None)
-        numbers = rail_class == "sncf" and numbers_for_headsigns(z)
-        if numbers:
-            print("    the headsigns are train numbers: trip_headsign named trip_short_name")
+        numbers = rail_class == "sncf" and numbers_for_headsigns(z, keep)
+        if rail_class == "sncf":
+            print("    the headsigns are train numbers: trip_headsign named trip_short_name" if numbers
+                  else "    not every headsign is a train number any more: trip_headsign stays")
         for name in sorted(names):
             # (a feed's files are flat; anything in a subfolder isn't GTFS and MOTIS doesn't read it)
             if "/" in name or name.startswith("."):
