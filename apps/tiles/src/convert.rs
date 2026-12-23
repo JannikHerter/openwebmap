@@ -1,0 +1,722 @@
+//! Rewrites a PMTiles archive tile by tile: in parallel, in order, with bounded memory, and
+//! after a kill or a reboot from where it was.
+//!
+//! The new archive grows in `<out>.part`: header and root directory in the first 16 kB (filled in
+//! at the end), tile data, metadata, leaf directories. There is no second copy of the tile data.
+//! `<out>.journal` gets a fixed-size record per input entry. The tile data is synced to disk before
+//! the records that point into it, so whatever the journal says is there. The directories are
+//! built from the journal at the end, then `<out>.part` is renamed to `<out>`.
+
+use crate::pmtiles::{self, Entry, HEADER_BYTES, Header, ROOT_END, Reader, directory, gzip, pad_gzip};
+use std::collections::{BTreeMap, HashMap, HashSet, hash_map::DefaultHasher};
+use std::fs::{File, OpenOptions};
+use std::hash::Hasher;
+use std::io::{BufReader, BufWriter, Read, Write};
+use std::os::unix::fs::{FileExt, MetadataExt};
+use std::path::{Path, PathBuf};
+use std::sync::{Condvar, Mutex, mpsc};
+use std::time::{Duration, Instant};
+
+pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
+
+/// Tiles read ahead of the one written next.
+const WINDOW: u64 = 256;
+/// Written tile data between two syncs: at most this much work is lost.
+const SYNC_BYTES: u64 = 256 << 20;
+const RECORD_BYTES: usize = 32;
+
+pub struct Job<'a> {
+    pub input: &'a Path,
+    pub output: &'a Path,
+    /// The new archive's metadata (JSON).
+    pub metadata: Vec<u8>,
+    /// Names what `f` does, with its version and settings: another recipe starts afresh.
+    pub recipe: &'a str,
+    pub threads: usize,
+}
+
+/// Rewrites the archive. `f` gets a tile's zoom, x, y and stored bytes (still packed) and returns
+/// the new stored bytes. Tiles of a zoom that share their bytes in the input are converted once.
+pub fn run<F>(job: &Job, reader: &Reader, f: F) -> Result<()>
+where
+    F: Fn(u8, u32, u32, &[u8]) -> Result<Vec<u8>> + Sync,
+{
+    let started = Instant::now();
+    let mut total = 0u64;
+    // the bytes used more than once, usually sea: only their results have to be remembered
+    let mut shared = HashSet::new();
+    let mut end = 0;
+    for e in split_zooms(reader) {
+        let e = e?;
+        total += 1;
+        if e.offset < end {
+            shared.insert(e.offset);
+        }
+        end = end.max(e.offset + u64::from(e.length));
+    }
+    let mut out = Writer::open(job, total)?;
+    let mut done = HashMap::new();
+    let mut entries = split_zooms(reader);
+    for i in 0..out.count {
+        let e = entries.next().ok_or("the journal has more tiles than the archive")??;
+        let r = out.record(i)?;
+        if r.entry.tile_id != e.tile_id {
+            return Err("the journal belongs to another archive: delete it".into());
+        }
+        if shared.contains(&e.offset) {
+            done.insert((e.offset, pmtiles::zoom_of(e.tile_id)), i);
+        }
+    }
+    if out.count > 0 {
+        eprintln!("resuming after {} of {total} tiles", out.count);
+    }
+
+    // Workers claim the entries in order. The writer waits for the next one in order.
+    struct Queue<I> {
+        entries: I,
+        next: u64,
+        written: u64,
+        stop: bool,
+    }
+    let first = out.count;
+    let queue = Mutex::new(Queue { entries, next: first, written: first, stop: false });
+    let room = Condvar::new();
+    enum Item {
+        Tile(Vec<u8>),
+        /// Same input bytes as an earlier tile of this zoom.
+        Again,
+    }
+    // (offset, zoom) of shared bytes a worker has taken on
+    let taken = Mutex::new(done.keys().copied().collect::<HashSet<_>>());
+    let (send, receive) = mpsc::channel::<(u64, Result<(Entry, Item)>)>();
+    let (queue, room, taken, shared, f) = (&queue, &room, &taken, &shared, &f);
+    std::thread::scope(|scope| -> Result<()> {
+        for _ in 0..job.threads.max(1) {
+            let send = send.clone();
+            scope.spawn(move || {
+                loop {
+                    let mut q = queue.lock().unwrap();
+                    while !q.stop && q.next >= q.written + WINDOW {
+                        q = room.wait(q).unwrap();
+                    }
+                    if q.stop {
+                        return;
+                    }
+                    let Some(e) = q.entries.next() else { return };
+                    let i = q.next;
+                    q.next += 1;
+                    // still under the lock: the first in order converts shared bytes
+                    let again = e.as_ref().is_ok_and(|e| {
+                        shared.contains(&e.offset)
+                            && !taken.lock().unwrap().insert((e.offset, pmtiles::zoom_of(e.tile_id)))
+                    });
+                    drop(q);
+                    // a panic in `f` must end the run, not leave the writer waiting
+                    let work = std::panic::AssertUnwindSafe(|| -> Result<(Entry, Item)> {
+                        let e = e?;
+                        if again {
+                            return Ok((e, Item::Again));
+                        }
+                        let (z, x, y) = pmtiles::zxy(e.tile_id);
+                        let tile = f(z, x, y, &reader.read(&e)?)
+                            .map_err(|err| format!("tile {z}/{x}/{y}: {err}"))?;
+                        Ok((e, Item::Tile(tile)))
+                    });
+                    let result = std::panic::catch_unwind(work)
+                        .unwrap_or_else(|_| Err("a tile's conversion crashed".into()));
+                    if send.send((i, result)).is_err() {
+                        return;
+                    }
+                }
+            });
+        }
+        drop(send);
+        let mut write = || -> Result<()> {
+            let mut waiting = BTreeMap::new();
+            let mut told = Instant::now();
+            for i in first..total {
+                let (e, item) = loop {
+                    if let Some(r) = waiting.remove(&i) {
+                        break r;
+                    }
+                    let (k, r) = receive.recv().map_err(|_| "the workers ended early")?;
+                    waiting.insert(k, r?);
+                };
+                let key = (e.offset, pmtiles::zoom_of(e.tile_id));
+                match item {
+                    Item::Tile(bytes) => {
+                        out.tile(&e, &bytes)?;
+                        if shared.contains(&e.offset) {
+                            done.insert(key, i);
+                        }
+                    }
+                    Item::Again => {
+                        let r = out.record(done[&key])?;
+                        out.push(Record {
+                            entry: Entry { offset: r.entry.offset, length: r.entry.length, ..e },
+                            hash: 0,
+                        })?;
+                    }
+                }
+                queue.lock().unwrap().written = i + 1;
+                room.notify_all();
+                if told.elapsed() > Duration::from_secs(30) {
+                    told = Instant::now();
+                    eprintln!("{} of {total} tiles, {} MB written", i + 1, out.end >> 20);
+                }
+            }
+            Ok(())
+        };
+        let result = write();
+        // what is done stays done, whatever ended the run
+        let result = result.and(out.sync());
+        queue.lock().unwrap().stop = true;
+        room.notify_all();
+        result
+    })?;
+    let bytes = out.finish(job, reader.header())?;
+    eprintln!(
+        "{}: {total} tiles, {} -> {} MB in {} s",
+        job.output.display(),
+        std::fs::metadata(job.input)?.len() >> 20,
+        bytes >> 20,
+        started.elapsed().as_secs()
+    );
+    Ok(())
+}
+
+/// The input's entries, a run that goes on into the next zoom as one per zoom.
+fn split_zooms(reader: &Reader) -> impl Iterator<Item = Result<Entry>> + Send + '_ {
+    let mut entries = reader.entries();
+    let mut rest: Option<Entry> = None;
+    std::iter::from_fn(move || {
+        let mut e = match rest.take() {
+            Some(e) => e,
+            None => match entries.next()? {
+                Ok(e) => e,
+                err => return Some(err),
+            },
+        };
+        let zoom_end = pmtiles::zoom_start(pmtiles::zoom_of(e.tile_id) + 1);
+        let here = (zoom_end - e.tile_id).min(e.run_length.into()) as u32;
+        if here < e.run_length {
+            rest = Some(Entry { tile_id: zoom_end, run_length: e.run_length - here, ..e });
+            e.run_length = here;
+        }
+        Some(Ok(e))
+    })
+}
+
+/// A journal record: an entry of the new archive, and a hash of its bytes if it wrote them.
+#[derive(Clone, Copy)]
+struct Record {
+    entry: Entry,
+    hash: u64,
+}
+
+impl Record {
+    fn pack(&self) -> [u8; RECORD_BYTES] {
+        let mut b = [0; RECORD_BYTES];
+        b[..8].copy_from_slice(&self.entry.tile_id.to_le_bytes());
+        b[8..16].copy_from_slice(&self.entry.offset.to_le_bytes());
+        b[16..20].copy_from_slice(&self.entry.length.to_le_bytes());
+        b[20..24].copy_from_slice(&self.entry.run_length.to_le_bytes());
+        b[24..].copy_from_slice(&self.hash.to_le_bytes());
+        b
+    }
+    fn unpack(b: &[u8; RECORD_BYTES]) -> Record {
+        let u64 = |at: usize| u64::from_le_bytes(b[at..at + 8].try_into().unwrap());
+        let u32 = |at: usize| u32::from_le_bytes(b[at..at + 4].try_into().unwrap());
+        Record {
+            entry: Entry { tile_id: u64(0), offset: u64(8), length: u32(16), run_length: u32(20) },
+            hash: u64(24),
+        }
+    }
+}
+
+struct Writer {
+    part: PathBuf,
+    data: File,
+    journal_path: PathBuf,
+    journal: File,
+    journal_start: u64,
+    /// Records, those not yet in the journal file included.
+    count: u64,
+    pending: Vec<Record>,
+    /// Bytes of tile data, and how many of them are synced.
+    end: u64,
+    synced: u64,
+    /// Open addressing: the hash's upper half and a record's number + 1, 0 = free. 8 bytes a
+    /// slot, the bytes themselves are compared on disk.
+    seen: Vec<u64>,
+}
+
+impl Writer {
+    fn open(job: &Job, total: u64) -> Result<Writer> {
+        let with = |ext: &str| {
+            let mut p = job.output.as_os_str().to_owned();
+            p.push(ext);
+            PathBuf::from(p)
+        };
+        let (part, journal_path) = (with(".part"), with(".journal"));
+        let m = std::fs::metadata(job.input)?;
+        let head = format!(
+            "owm-tiles 1\ninput {} bytes, {}.{}\nrecipe {}\n",
+            m.len(),
+            m.mtime(),
+            m.mtime_nsec(),
+            job.recipe
+        );
+        let mut open = OpenOptions::new();
+        open.read(true).write(true).create(true).truncate(false);
+        let (data, journal) = (open.open(&part)?, open.open(&journal_path)?);
+        journal.try_lock().map_err(|_| format!("{} is being written already", job.output.display()))?;
+        let mut old = vec![0; head.len()];
+        let same = journal.read_exact_at(&mut old, 0).is_ok() && old == head.as_bytes();
+        let mut w = Writer {
+            part,
+            data,
+            journal_path,
+            journal,
+            journal_start: head.len() as u64,
+            count: 0,
+            pending: Vec::new(),
+            end: 0,
+            synced: 0,
+            seen: vec![0; (total as usize * 4 / 3 + 1).next_power_of_two()],
+        };
+        if same {
+            w.recover()?;
+        } else {
+            w.journal.set_len(0)?;
+            w.data.set_len(0)?;
+            w.journal.write_all_at(head.as_bytes(), 0)?;
+        }
+        w.data.set_len(ROOT_END as u64 + w.end)?;
+        w.journal.set_len(w.journal_start + w.count * RECORD_BYTES as u64)?;
+        w.synced = w.end;
+        Ok(w)
+    }
+
+    /// Takes the journal's records up to the first one that isn't whole.
+    fn recover(&mut self) -> Result<()> {
+        let have = self.data.metadata()?.len().saturating_sub(ROOT_END as u64);
+        let records = (self.journal.metadata()?.len() - self.journal_start) / RECORD_BYTES as u64;
+        let mut last = None;
+        for i in 0..records {
+            let r = self.record_on_disk(i)?;
+            let end = r.entry.offset + u64::from(r.entry.length);
+            if r.entry.run_length == 0 || end > have || last.is_some_and(|l| l >= r.entry.tile_id) {
+                break;
+            }
+            last = Some(r.entry.tile_id);
+            if r.entry.offset == self.end && end > self.end {
+                self.end = end;
+                self.remember(r.hash, i);
+            }
+            self.count = i + 1;
+        }
+        Ok(())
+    }
+
+    fn record_on_disk(&self, i: u64) -> Result<Record> {
+        let mut b = [0; RECORD_BYTES];
+        self.journal.read_exact_at(&mut b, self.journal_start + i * RECORD_BYTES as u64)?;
+        Ok(Record::unpack(&b))
+    }
+
+    fn record(&self, i: u64) -> Result<Record> {
+        let on_disk = self.count - self.pending.len() as u64;
+        if i < on_disk { self.record_on_disk(i) } else { Ok(self.pending[(i - on_disk) as usize]) }
+    }
+
+    fn slots(&self, hash: u64) -> impl Iterator<Item = usize> + use<> {
+        let mask = self.seen.len() - 1;
+        (0..=mask).map(move |k| (hash as usize).wrapping_add(k) & mask)
+    }
+
+    fn remember(&mut self, hash: u64, i: u64) {
+        if let Some(slot) = self.slots(hash).find(|&s| self.seen[s] == 0) {
+            self.seen[slot] = (hash >> 32 << 32) | (i + 1);
+        }
+    }
+
+    /// Where the same bytes are already, if they are.
+    fn find(&self, hash: u64, bytes: &[u8]) -> Result<Option<u64>> {
+        for slot in self.slots(hash) {
+            let s = self.seen[slot];
+            if s == 0 {
+                break;
+            }
+            if s >> 32 != hash >> 32 {
+                continue;
+            }
+            let e = self.record((s & 0xffff_ffff) - 1)?.entry;
+            if e.length as usize == bytes.len() {
+                let mut old = vec![0; bytes.len()];
+                self.data.read_exact_at(&mut old, ROOT_END as u64 + e.offset)?;
+                if old == bytes {
+                    return Ok(Some(e.offset));
+                }
+            }
+        }
+        Ok(None)
+    }
+
+    fn tile(&mut self, e: &Entry, bytes: &[u8]) -> Result<()> {
+        if bytes.is_empty() {
+            return Err("a tile can't be empty".into());
+        }
+        let mut h = DefaultHasher::new();
+        h.write(bytes);
+        let hash = h.finish();
+        let old = self.find(hash, bytes)?;
+        let offset = old.unwrap_or(self.end);
+        if old.is_none() {
+            self.data.write_all_at(bytes, ROOT_END as u64 + self.end)?;
+            self.end += bytes.len() as u64;
+            self.remember(hash, self.count);
+        }
+        self.push(Record { entry: Entry { offset, length: bytes.len() as u32, ..*e }, hash })
+    }
+
+    fn push(&mut self, r: Record) -> Result<()> {
+        self.pending.push(r);
+        self.count += 1;
+        if self.end - self.synced >= SYNC_BYTES || self.pending.len() >= 1 << 16 {
+            self.sync()
+        } else {
+            Ok(())
+        }
+    }
+
+    /// The tile data first, then the records that point into it.
+    fn sync(&mut self) -> Result<()> {
+        self.data.sync_data()?;
+        let bytes: Vec<u8> = self.pending.iter().flat_map(Record::pack).collect();
+        let at = self.count - self.pending.len() as u64;
+        self.journal.write_all_at(&bytes, self.journal_start + at * RECORD_BYTES as u64)?;
+        self.journal.sync_data()?;
+        self.pending.clear();
+        self.synced = self.end;
+        Ok(())
+    }
+
+    /// Calls `f` with the directory entries: neighbours with the same bytes as one run.
+    fn merged(&self, mut f: impl FnMut(Entry) -> Result<()>) -> Result<()> {
+        let mut file = BufReader::new(File::open(&self.journal_path)?);
+        file.seek_relative(self.journal_start as i64)?;
+        let mut run: Option<Entry> = None;
+        let mut b = [0; RECORD_BYTES];
+        for _ in 0..self.count {
+            file.read_exact(&mut b)?;
+            let e = Record::unpack(&b).entry;
+            match &mut run {
+                Some(r)
+                    if r.offset == e.offset
+                        && r.length == e.length
+                        && r.tile_id + u64::from(r.run_length) == e.tile_id =>
+                {
+                    r.run_length += e.run_length;
+                }
+                _ => {
+                    if let Some(r) = run.replace(e) {
+                        f(r)?;
+                    }
+                }
+            }
+        }
+        run.map_or(Ok(()), f)
+    }
+
+    /// Metadata, directories and header, then the file gets its name. Returns its size.
+    fn finish(mut self, job: &Job, from: &Header) -> Result<u64> {
+        self.sync()?;
+        let (mut entries, mut addressed, mut contents, mut top) = (0u64, 0u64, 0u64, 0u64);
+        self.merged(|e| {
+            entries += 1;
+            addressed += u64::from(e.run_length);
+            // clustered: bytes seen for the first time follow those before them
+            if e.offset >= top {
+                contents += 1;
+                top = e.offset + u64::from(e.length);
+            }
+            Ok(())
+        })?;
+        let metadata = gzip(&job.metadata)?;
+        let metadata_at = ROOT_END as u64 + self.end;
+        self.data.write_all_at(&metadata, metadata_at)?;
+        let leaves_at = metadata_at + metadata.len() as u64;
+        // as go-pmtiles: everything in the root if it fits, else as few leaves as the root holds
+        let mut leaf_size = if entries < 16384 { usize::MAX } else { (entries / 3500).max(4096) as usize };
+        let (root, leaves_end) = loop {
+            let (root, end) = self.directories(leaf_size, leaves_at)?;
+            if root.len() + HEADER_BYTES <= ROOT_END {
+                break (pad_gzip(&root, ROOT_END - HEADER_BYTES)?, end);
+            }
+            leaf_size = if leaf_size == usize::MAX { 4096 } else { leaf_size + leaf_size / 5 };
+        };
+        self.data.set_len(leaves_end)?;
+        let mut h = from.clone();
+        for (at, v) in [
+            (8, HEADER_BYTES as u64),
+            (16, root.len() as u64),
+            (24, metadata_at),
+            (32, metadata.len() as u64),
+            (40, leaves_at),
+            (48, leaves_end - leaves_at),
+            (56, ROOT_END as u64),
+            (64, self.end),
+            (72, addressed),
+            (80, entries),
+            (88, contents),
+        ] {
+            h.set_u64(at, v);
+        }
+        h.0[96] = 1; // clustered
+        self.data.write_all_at(&root, HEADER_BYTES as u64)?;
+        self.data.write_all_at(&h.0, 0)?;
+        self.data.sync_all()?;
+        std::fs::rename(&self.part, job.output)?;
+        std::fs::remove_file(&self.journal_path)?;
+        Ok(leaves_end)
+    }
+
+    /// Writes the leaf directories at `at`; the packed root and where the leaves end.
+    fn directories(&self, leaf_size: usize, at: u64) -> Result<(Vec<u8>, u64)> {
+        let mut root = Vec::new();
+        let mut leaf = Vec::new();
+        let mut out = BufWriter::new(OffsetWriter { file: &self.data, at });
+        let mut end = at;
+        let mut flush = |leaf: &mut Vec<Entry>| -> Result<()> {
+            let packed = directory(leaf)?;
+            root.push(Entry {
+                tile_id: leaf[0].tile_id,
+                offset: end - at,
+                length: packed.len() as u32,
+                run_length: 0,
+            });
+            out.write_all(&packed)?;
+            end += packed.len() as u64;
+            leaf.clear();
+            Ok(())
+        };
+        self.merged(|e| {
+            leaf.push(e);
+            if leaf.len() == leaf_size { flush(&mut leaf) } else { Ok(()) }
+        })?;
+        if leaf_size == usize::MAX {
+            return Ok((directory(&leaf)?, at));
+        }
+        if !leaf.is_empty() {
+            flush(&mut leaf)?;
+        }
+        out.flush()?;
+        drop(out);
+        Ok((directory(&root)?, end))
+    }
+}
+
+struct OffsetWriter<'a> {
+    file: &'a File,
+    at: u64,
+}
+
+impl Write for OffsetWriter<'_> {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.file.write_all_at(buf, self.at)?;
+        self.at += buf.len() as u64;
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::pmtiles::{zoom_of, zoom_start, zxy};
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    struct Dir(PathBuf);
+    impl Dir {
+        fn new(name: &str) -> Dir {
+            let d = std::env::temp_dir().join(format!("owm-tiles-{name}-{}", std::process::id()));
+            std::fs::create_dir_all(&d).unwrap();
+            Dir(d)
+        }
+    }
+    impl Drop for Dir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// An archive with these tiles, its leaf directories (if any) before the tile data as go-pmtiles
+    /// writes them.
+    fn archive(path: &Path, tiles: &[(u64, u32, Vec<u8>)], leaf_size: usize) {
+        let (mut data, mut entries) = (Vec::new(), Vec::<Entry>::new());
+        for (id, run, bytes) in tiles {
+            let old = entries.iter().find(|e| data[e.offset as usize..][..e.length as usize] == bytes[..]);
+            let offset = old.map_or(data.len() as u64, |e| e.offset);
+            if old.is_none() {
+                data.extend(bytes);
+            }
+            entries.push(Entry { tile_id: *id, offset, length: bytes.len() as u32, run_length: *run });
+        }
+        let (mut leaves, mut root) = (Vec::new(), entries.clone());
+        if leaf_size > 0 {
+            root.clear();
+            for part in entries.chunks(leaf_size) {
+                let d = directory(part).unwrap();
+                root.push(Entry {
+                    tile_id: part[0].tile_id,
+                    offset: leaves.len() as u64,
+                    length: d.len() as u32,
+                    run_length: 0,
+                });
+                leaves.extend(d);
+            }
+        }
+        let root = directory(&root).unwrap();
+        let mut h = Header([0; HEADER_BYTES]);
+        h.0[..8].copy_from_slice(b"PMTiles\x03");
+        h.0[97..102].copy_from_slice(&[2, 1, 4, 0, 9]);
+        let at = 127 + root.len() as u64;
+        for (i, v) in [127, root.len() as u64, at, 0, at, leaves.len() as u64, at + leaves.len() as u64]
+            .into_iter()
+            .chain([data.len() as u64])
+            .enumerate()
+        {
+            h.set_u64(8 + 8 * i, v);
+        }
+        std::fs::write(path, [&h.0[..], &root, &leaves, &data].concat()).unwrap();
+    }
+
+    fn tiles(path: &Path) -> Vec<(u64, u32, Vec<u8>)> {
+        let r = Reader::open(path).unwrap();
+        r.entries().map(|e| e.unwrap()).map(|e| (e.tile_id, e.run_length, r.read(&e).unwrap())).collect()
+    }
+
+    fn job<'a>(input: &'a Path, output: &'a Path, recipe: &'a str) -> Job<'a> {
+        Job { input, output, metadata: br#"{"a":1}"#.to_vec(), recipe, threads: 3 }
+    }
+
+    #[test]
+    fn ids_and_coordinates_match_the_specification() {
+        for (id, want) in [
+            (0, (0, 0, 0)),
+            (1, (1, 0, 0)),
+            (2, (1, 0, 1)),
+            (3, (1, 1, 1)),
+            (4, (1, 1, 0)),
+            (5, (2, 0, 0)),
+            (19078479, (12, 3423, 1763)),
+        ] {
+            assert_eq!(zxy(id), want);
+        }
+        assert_eq!(zoom_of(zoom_start(12) - 1), 11);
+    }
+
+    #[test]
+    fn converts_in_order_with_shared_tiles_converted_once_per_zoom() {
+        let d = Dir::new("order");
+        let (input, output) = (d.0.join("in"), d.0.join("out"));
+        // sea: a run over the end of zoom 2 (ids 5-20), and again later
+        let sea = b"sea".to_vec();
+        let mut all = vec![(19, 4, sea.clone())];
+        for id in 23..5023u64 {
+            let bytes = if id % 7 == 0 { sea.clone() } else { format!("tile {id}").into_bytes() };
+            all.push((id, 1, bytes));
+        }
+        archive(&input, &all, 300);
+        let calls = AtomicU64::new(0);
+        let reader = Reader::open(&input).unwrap();
+        run(&job(&input, &output, "x"), &reader, |z, _, _, b| {
+            calls.fetch_add(1, Ordering::Relaxed);
+            // two tiles get the same bytes, neighbours too
+            let text = String::from_utf8(b.to_vec())?;
+            Ok(if b == b"sea" { format!("sea at {z}") } else { text.replace("tile 100", "tile 10") }
+                .into_bytes())
+        })
+        .unwrap();
+        // zooms 2 to 6 have sea
+        let sea_tiles = all.iter().filter(|t| t.2 == sea).count() as u64;
+        assert_eq!(calls.into_inner(), all.len() as u64 - sea_tiles + 5);
+        let expected = |id: u64| {
+            if id < 23 || id % 7 == 0 {
+                format!("sea at {}", zoom_of(id))
+            } else {
+                format!("tile {id}").replace("tile 100", "tile 10")
+            }
+        };
+        let mut next = 19;
+        for (id, run, bytes) in tiles(&output) {
+            assert_eq!(id, next);
+            for k in 0..u64::from(run) {
+                assert_eq!(String::from_utf8(bytes.clone()).unwrap(), expected(id + k), "{}", id + k);
+            }
+            next = id + u64::from(run);
+        }
+        assert_eq!(next, 5023);
+        let h = Reader::open(&output).unwrap();
+        assert_eq!(h.header().u64(72), 5004);
+        assert_eq!(h.metadata().unwrap(), br#"{"a":1}"#);
+        assert_eq!(h.header().data().0, ROOT_END as u64);
+        assert!(!d.0.join("out.part").exists() && !d.0.join("out.journal").exists());
+    }
+
+    #[test]
+    fn goes_on_after_a_failure_and_starts_afresh_for_another_recipe() {
+        let d = Dir::new("resume");
+        let (input, output) = (d.0.join("in"), d.0.join("out"));
+        let all: Vec<_> = (0..2000u64)
+            .map(|id| {
+                (id, 1, if id % 5 == 0 { b"same".to_vec() } else { vec![id as u8; 40 + id as usize % 9] })
+            })
+            .collect();
+        archive(&input, &all, 0);
+        let reader = Reader::open(&input).unwrap();
+        let calls = AtomicU64::new(0);
+        let once = |stop: u64, recipe: &str| {
+            calls.store(0, Ordering::Relaxed);
+            run(&job(&input, &output, recipe), &reader, |z, x, y, b| {
+                calls.fetch_add(1, Ordering::Relaxed);
+                if (z, x, y) == zxy(stop) { Err("stop".into()) } else { Ok(b.to_vec()) }
+            })
+        };
+        assert!(once(1501, "a").unwrap_err().to_string().contains("stop"));
+        // a record cut off by a crash
+        let journal = d.0.join("out.journal");
+        let len = std::fs::metadata(&journal).unwrap().len();
+        OpenOptions::new().write(true).open(&journal).unwrap().set_len(len - 40).unwrap();
+        once(u64::MAX / 8, "a").unwrap();
+        assert!(calls.load(Ordering::Relaxed) < 600);
+        assert_eq!(tiles(&output), all);
+        assert!(once(1501, "a").is_err());
+        once(u64::MAX / 8, "b").unwrap();
+        assert!(calls.load(Ordering::Relaxed) > 1500);
+        assert_eq!(tiles(&output), all);
+    }
+
+    #[test]
+    fn writes_leaf_directories_when_the_root_is_too_small() {
+        let d = Dir::new("leaves");
+        let (input, output) = (d.0.join("in"), d.0.join("out"));
+        // lengths and gaps that don't compress well
+        let mut seed = 1u64;
+        let mut id = 0;
+        let all: Vec<_> = (0..30_000u32)
+            .map(|k| {
+                seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+                id += 1 + (seed >> 60);
+                (id, 1, [&k.to_le_bytes()[..], &vec![1; (seed >> 56 & 63) as usize]].concat())
+            })
+            .collect();
+        archive(&input, &all, 1000);
+        run(&job(&input, &output, "a"), &Reader::open(&input).unwrap(), |_, _, _, b| Ok(b.to_vec())).unwrap();
+        assert!(Reader::open(&output).unwrap().header().leaves().1 > 0);
+        assert_eq!(tiles(&output), all);
+    }
+}
