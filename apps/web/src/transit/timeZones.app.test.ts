@@ -74,6 +74,30 @@ test("a trip into another zone leaves on one clock and arrives on the other", as
   expect(there.stops.at(-1)).toBe(later(here.stops.at(-1) ?? "", -1));
 });
 
+test("the days of the connections are the days where they leave", async () => {
+  // around midnight in Finland, while it is still the evening before in Germany
+  const plan = structuredClone(connections);
+  const times = ["2026-11-20T21:30:00Z", "2026-11-20T21:40:00Z", "2026-11-20T22:15:00Z"];
+  times.forEach((startTime, i) => {
+    Object.assign(plan.itineraries[i] ?? {}, { startTime });
+  });
+  const at = "&at=2026-11-20T22:05:00Z";
+  const here = await openPlan(plan, KOELN + at);
+  expect(here.$$(".route-date")).toHaveLength(0);
+
+  const there = await openPlan(
+    moved(plan, ({ lon, lat }) => ({ lon: lon + 18, lat: lat + 10 })),
+    `/?dir=24.9583,60.9430;24.7942,61.2199&names=A|B&mode=transit${at}`,
+  );
+  expect(there.$$(".route-date").map((el) => el.textContent)).toEqual([
+    "Freitag, 20. November",
+    "Samstag, 21. November",
+  ]);
+  const summary = there.$(".route-summary")?.textContent;
+  expect(summary).toContain("Fr., 20. Nov., 23:30 – ");
+  expect(summary).toContain("Ortszeit");
+});
+
 test("a time chosen for a trip in Portugal is that time there", async () => {
   const app = await openPlan(
     connections,

@@ -104,6 +104,7 @@ export function formatDuration(seconds: number): string {
 const TIME = { hour: HOUR, minute: "2-digit" } as const;
 const DAY_TIME = { weekday: "short", day: "numeric", month: "short", ...TIME } as const;
 const DATE = { dateStyle: "short" } as const;
+const LONG_DATE = { weekday: "long", day: "numeric", month: "long" } as const;
 const DAY_YEAR_TIME = { ...DAY_TIME, year: "numeric" } as const;
 
 const formats = new Map<unknown, Map<string | number, Intl.DateTimeFormat>>();
@@ -124,6 +125,11 @@ function dateFormat(options: Intl.DateTimeFormatOptions, timeZone?: string): Int
 /** The time on the device's clock, or on the clock of a zone (`zoneAt`). */
 export function formatTime(date: Date | number, timeZone?: string): string {
   return dateFormat(TIME, timeZone).format(date);
+}
+
+/** "Monday, November 12" / "Montag, 12. November", on the device's calendar or a zone's. */
+export function formatDate(date: Date | number, timeZone?: string): string {
+  return dateFormat(LONG_DATE, timeZone).format(date);
 }
 
 /** "Mon, Nov 12, 10:00"; with the year when it isn't this year ("until Mon, Nov 12, 2029"). */
@@ -150,13 +156,18 @@ export function formatDateTimeAt(iso: string | number, timeZone?: string): strin
   return timeZone && isElsewhere(new Date(iso), timeZone) ? t("localTime", { time }) : time;
 }
 
-/** From a departure to an arrival, each on the clock of its place: "09:00–18:40 local time". */
+/**
+ * From a departure to an arrival, each on the clock of its place: "09:00–18:40 local time".
+ * `dated`: with the day of the departure.
+ */
 export function formatSpan(
   [start, from]: [at: number, timeZone: string],
   [end, to]: [at: number, timeZone: string],
   dash = " – ",
+  dated = false,
 ): string {
-  const time = `${formatTime(start, from)}${dash}${formatTime(end, to)}`;
+  const departure = dated ? formatDateTime(start, undefined, from) : formatTime(start, from);
+  const time = `${departure}${dash}${formatTime(end, to)}`;
   return isElsewhere(start, from) || isElsewhere(end, to) ? t("localTime", { time }) : time;
 }
 
