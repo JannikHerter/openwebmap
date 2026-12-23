@@ -1029,10 +1029,11 @@ GitHub, more code on the box (the API and the artifact's zip), and a token that 
 **When the import outgrows the runner.** A public repository's standard Linux runner has
 4 vCPU, 16 GB RAM and 14 GB of SSD (checked 2026-12-09; 84 GB were free); the import needs
 5.2 GB of heap for DE + NL + LU + CH (4.7 GB without CH on 2026-12-11; 7.8 GB before the feeds were
-unpacked into folders), so
-`TRANSIT_IMPORT_MEM=13g` leaves room for growth. Austria or France each add
-their timetable to the same import. How far that goes:
-[research/2026-12-transit-import-scaling.md](research/2026-12-transit-import-scaling.md). Beyond ~13 GB: run the same three steps
+unpacked into folders). With the swap the workflow sets up, all of Europe fits into
+memory: 17.1 GB of heap, 13 min
+([data-sources/transit.md](data-sources/transit.md#import-memory), measured 2026-12-23). The
+disk is the next limit: 58 GB of unpacked feeds and 21 GB of results, with ~52 GB free. If it
+is ever too much: run the same three steps
 (`download-transit.sh`, `import-transit.sh build`, `upload-transit.sh`) on an hourly cloud
 server (`hcloud-build-server.sh`; a few cents a day, an estimate) with the same
 restricted key, or a larger GitHub runner (paid).
