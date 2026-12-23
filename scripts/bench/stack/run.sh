@@ -128,6 +128,8 @@ start() {
 disk_speed() {
   command -v fio >/dev/null || sudo apt-get install -y -qq fio >/dev/null
   local file=$1 size
+  # (the file was just written: without this its flushing is measured)
+  sync "$file"
   for size in 4k 128k; do
     fio --name=read --filename="$file" --readonly --rw=randread --bs=$size --direct=1 --ioengine=psync \
       --numjobs=4 --time_based --runtime=8 --group_reporting --output-format=json |
