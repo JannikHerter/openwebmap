@@ -619,7 +619,8 @@ Rules (`src/sources/vegagerdin.ts`):
 Rules (`src/sources/a22.ts`), from those 2,158 reports:
 - What a report says is only in its Italian text, from a small fixed vocabulary.
 - **The line runs southwards whatever the carriageway** (kilometre 0 is the Brenner), so its ends are
-  swapped for `Nord`. It cuts bends: only the ends are used ([stretches](#stretches-given-by-their-two-ends)).
+  swapped for `Nord`. It has a point per kilometre (median 4 m from the motorway, 97 % within 49 m); they
+  keep the trace off the state road beside it ([stretches](#stretches-given-by-their-two-ends)).
 - "Coda di 2 km" often fills only a part of the section it is reported for (2 of 15.9 km, 100 of 586
   queues): the section gets the average speed of 20 km/h in the queue and 110 on the rest.
 - Half of the queues end within 2 h and 95 % within 8. Two stood for weeks, so one counts for 6 h after
@@ -630,6 +631,11 @@ Rules (`src/sources/a22.ts`), from those 2,158 reports:
   traffic (sections of 10 to 130 km), works (one carriageway led over the other), weather, `uscita
   obbligatoria`.
 - Closed toilets, empty petrol pumps and speed cameras are left out.
+
+Measured with 1,682 reports on a graph of north-eastern Italy (2026-12-23), counted per direction: 68 of 83
+closures and 541 of 580 queues are placed. 11 and 23 of the rest lie in Lombardy, which that graph doesn't
+have. The 358 different stretches take 887 edges: all motorway, none for both directions. With the closures
+replayed one direction at a time, the router left the motorway in that direction only.
 
 ### Traffic reports of the police reporting offices (DE) — `bw-incidents`, `hamburg`
 
@@ -731,6 +737,11 @@ missing one, so a stretch that fails one check isn't placed:
   either it is at most 1.6 times the straight line, or 4 times on a two-way road that carries
   the number all along (hairpins up a pass);
 - at most 40 km.
+
+Some feeds also have points in between (`via`, the A22's). The trace then runs through them, and what it
+drives at either end without the road's number is cut off: an end at an interchange lies on a ramp as
+often as on the road (without this 19 of the A22's 83 closures were placed, with it 68). Each of these points
+has to lie within 40 m of what is left, and the ends within 50 m of the trace.
 
 Of the road found, only the edges that carry the number are taken, so a closure can't close a road
 it crosses. An edge at either end that the stretch barely touches (less than half of it and less
@@ -867,6 +878,9 @@ See also [the region expansion research](../research/2026-11-region-expansion.md
 | IT | Open Data Hub: A22 level of service (`lds_leggeri_desc`, 90 sections, every 5 min) | Free, slow or queued | CC0, but **noise**: "slow" in 35 % of the readings at 3 in the morning and 10 % at noon, and free flow in 19 of 25 during a reported queue (5 days, 2026-12-23). The speeds behind it aren't open |
 | IT | Open Data Hub: Province of South Tyrol (`PROVINCE_BZ`) | Closures and works on state and provincial roads | CC0; points only, the closure only in the text, many about cycle paths: display at best |
 | UK | National Highways (NTIS), NAP TDT | DATEX II | Registration |
+| UK (Wales) | Traffic Wales RSS (`traffic.wales`) | Incidents and roadworks, one point each | No registration, OGL, credit asked; 1 incident and 1 roadwork on 2026-12-23: display at best |
+| UK (Northern Ireland) | TrafficwatchNI RSS (`rss.trafficwatchni.com`) | 1,610 roadworks, incidents as text (2026-12-23) | No registration, OGL; **no coordinates**, not usable |
+| SK, RO | National access points | — | No open live feed found (2026-12-23). The EU's monitoring page has Slovakia's with "no operations running" |
 | US | 511 APIs, WZDx feed registry, NYC DOT speeds | Work zones, incidents, speeds | Mostly API key |
 
 The best index of open feeds: <https://github.com/graphhopper/open-traffic-collection>.
