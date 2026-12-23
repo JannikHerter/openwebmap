@@ -639,7 +639,7 @@
   "minutesAgo": "{n} min temu",
   "justNow": "przed chwilą",
   "hoursAgo": "{n} godz. temu",
-  "hourAbbr": "godz.",
+  "hourAbbr": "h",
   "minAbbr": "min",
   "daysAgo_one": "{n} dzień temu",
   "daysAgo_few": "{n} dni temu",

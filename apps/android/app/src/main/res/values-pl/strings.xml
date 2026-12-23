@@ -124,7 +124,7 @@
     <string name="gpsWaiting">Oczekiwanie na sygnał GPS…</string>
     <string name="home">Dom</string>
     <string name="hotel">Hotele</string>
-    <string name="hourAbbr">godz.</string>
+    <string name="hourAbbr">h</string>
     <string name="inDistance">Za %1$s: %2$s</string>
     <string name="language">Język</string>
     <string name="languageCode">pl</string>
