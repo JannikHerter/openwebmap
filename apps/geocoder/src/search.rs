@@ -376,10 +376,11 @@ fn hn_one_of_two(hn: &str, want: &str) -> Option<u8> {
     if second == want { Some(0) } else { (first == want).then_some(1) }
 }
 
-/// The readings of a rewrite whose "35/5" is one house's number: none of 35 or 5 alone.
+/// The readings of a rewrite whose "35/5" is one house's number: none of 35 or 5 alone, nor of
+/// the 3 in "3 Maja 35/5".
 fn whole_readings(q: &Words, rules: &Rules) -> Vec<(usize, String, Vec<String>)> {
     let mut r = hn_readings(q, rules);
-    r.retain(|(i, hn, _)| !is_slash_pair(q, *i) && (!is_slash_pair(q, i + 1) || hn.contains(['/', '-'])));
+    r.retain(|(i, hn, _)| !is_slash_pair(q, *i) && is_slash_pair(q, i + 1) && hn.contains(['/', '-']));
     r
 }
 

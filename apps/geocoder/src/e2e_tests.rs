@@ -678,6 +678,8 @@ fn addresses_written_other_ways() {
         street("sk", 70, "Kutina", "Hruštín", "029 52").replace(r#""12""#, r#""21/9""#),
         street("sk", 80, "Dlhá", "Hruštín", "029 52").replace(r#""12""#, r#""5""#),
         street("sk", 90, "Dlhá", "Hruštín", "029 52").replace(r#""12""#, r#""35-37""#),
+        street("sk", 100, "29. augusta", "Hruštín", "029 52").replace(r#""12""#, r#""29""#),
+        street("sk", 110, "29. augusta", "Hruštín", "029 52").replace(r#""12""#, r#""36""#),
     ]
     .join("\n")
         + "\n";
@@ -701,6 +703,7 @@ fn addresses_written_other_ways() {
     assert_eq!(first(&e, "q=ul.+Kutina+21/9,+Hruštín", false)["housenumber"], "21/9");
     // (and not the flat's number: number 35, flat 5)
     assert_eq!(first(&e, "q=ul.+Dlhá+35/5,+Hruštín", false)["housenumber"], "35-37");
+    assert_eq!(first(&e, "q=ul.+29.+augusta+36/2,+Hruštín", false)["housenumber"], "36");
     // a street called after a country, not one there
     assert_eq!(first(&e, "q=Avda.+de+Alemania", false)["name"], "Avenida de Alemania");
     let town = first(&e, "q=Atina,+Yunanistan&lang=tr", false);
