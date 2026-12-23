@@ -50,21 +50,21 @@ more to look at than this graph, so all of Europe takes longer in it (not measur
 
 | bikes, France | routes | before: median / slowest | after: median / slowest | cost after |
 | --- | --- | --- | --- | --- |
-| 0–150 km | 13 | 0.39 s / 0.67 s | 0.09 s / 0.20 s | 13 the same |
-| 150–300 km | 16 | 1.32 s / 2.40 s | 0.32 s / 0.60 s | 16 the same |
-| 300–500 km | 13 | 4.98 s / 6.13 s | 1.03 s / 1.54 s | 13 the same |
-| 500–750 km | 13 | 10.68 s / 11.69 s | 1.96 s / 3.48 s | 8 the same, 5 not asked before |
+| 0–150 km | 13 | 0.40 s / 1.00 s | 0.13 s / 0.21 s | 13 the same |
+| 150–300 km | 16 | 1.70 s / 2.36 s | 0.30 s / 0.37 s | 16 the same |
+| 300–500 km | 13 | 5.23 s / 9.71 s | 0.67 s / 1.71 s | 13 the same |
+| 500–800 km | 13 | 13.77 s / 14.25 s | 3.05 s / 4.46 s | 6 the same, 7 (over 700 km) not asked before |
 
 The four kinds of bike together, one route at a time. Riders with a speed of their own (28 km/h on a road bike), without ferries and with 2 alternatives: the
 same costs too. One core of openwebmap.org is about five times slower than the runner's (a ride of 294 km in a straight line took 14.6 s there), so expect
-about 15 s there for 740 km in a straight line (a ride of 910) and 25–30 s at the limit of 1,000 _(estimate)_.
+15–22 s there for 760 km in a straight line and 25–35 s at the limit of 1,000 _(estimate)_.
 
 | cars, France | routes | before: median / slowest | after: median / slowest | cost after |
 | --- | --- | --- | --- | --- |
-| 0–150 km | 7 | 0.06 s / 0.14 s | 0.01 s / 0.05 s | 7 the same |
-| 150–300 km | 7 | 0.10 s / 0.49 s | 0.02 s / 0.04 s | 7 the same |
-| 300–500 km | 7 | 0.15 s / 0.50 s | 0.03 s / 0.07 s | 7 the same |
-| 500–750 km | 7 | 0.10 s / 0.12 s | 0.06 s / 0.07 s | 7 the same |
+| 0–150 km | 7 | 0.07 s / 0.51 s | 0.02 s / 0.10 s | 7 the same |
+| 150–300 km | 7 | 0.13 s / 0.47 s | 0.03 s / 0.06 s | 1 better, 6 the same |
+| 300–500 km | 7 | 0.47 s / 0.51 s | 0.03 s / 0.09 s | 7 the same |
+| 500–800 km | 7 | 0.10 s / 0.18 s | 0.05 s / 0.07 s | 1 better, 6 the same |
 
 ## Seven countries, with live traffic
 
@@ -84,8 +84,8 @@ Costs of the 116 car routes compared with the exact search:
 | before | 108 (93 %) | 110 (95 %) | 114 (98 %) | +2.16 % |
 | after | 115 (99 %) | 115 | 115 | +1.28 % |
 
-The runner's graphs without live traffic, 45 car routes up to 1,500 km: 39 the best possible before (worst +3.80 %), 43 after (Helsinki → Vienna
-+3.31 %, Rome → Brussels +0.63 %).
+The runner's graphs without live traffic, 45 car routes up to 1,500 km: 36 the best possible before (worst +3.80 %), 42 after (Helsinki → Vienna
++3.31 %, Rome → Brussels +0.63 %, Nîmes → Caen +0.34 %, the last one as before).
 
 Trucks: 3 of 28 better than before, 25 the same. Bikes (all four kinds, 40 routes): all the same.
 
@@ -95,7 +95,7 @@ found a way 20 min shorter than the old one did.
 
 **Without the files** the routes and times are the old ones, a ride of 940 km is refused at once.
 
-**Memory**: serving all requests of the French comparison, the old container reached 2.0 GB and the new one 0.6 GB (its own page cache included; the
+**Memory**: serving all requests of the French comparison, the old container reached 2.5 GB and the new one 0.65 GB (its own page cache included; the
 graph and the files were in the machine's already). A search keeps some numbers per road it looks at, so fewer roads need less of it.
 
 ## Building the bounds
