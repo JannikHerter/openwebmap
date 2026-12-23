@@ -1397,7 +1397,10 @@ open class AppFlowTest : AppTest() {
         fun rides() = onMap { _, view -> (0 until view.childCount).any { view.getChildAt(it).run { this is VehicleView && isShown } } }
         fun camera() = onMap { map, _ -> map.cameraPosition.target!! }.let { LngLat(it.longitude, it.latitude) }
         fun along(meters: Double) = pointAlong(shape, cumulative(shape), meters).point
-        // (the camera is on its way to the first position when the next ones come)
+        // The next positions come while the camera is on its way back to the vehicle.
+        compose.onNodeWithTag("navOverview").performClick()
+        compose.waitUntil(15_000) { !rides() }
+        compose.onNodeWithTag("navRecenter").performClick()
         var sent = 0
         var next = SystemClock.uptimeMillis()
         compose.waitUntil(15_000) {
@@ -1407,7 +1410,7 @@ open class AppFlowTest : AppTest() {
             }
             rides()
         }
-        assertTrue("$sent positions", sent < 6)
+        assertTrue("$sent positions", sent in 2..5)
 
         val corner = shape[1]
         val course = bearingDeg(shape[0], corner)
@@ -1420,11 +1423,17 @@ open class AppFlowTest : AppTest() {
         compose.waitUntil(15_000) { distanceM(camera(), past(26.0)) < 2 }
         assertTrue(app.container.navigation.state.value!!.progress!!.onRoute)
 
-        // It stops there while the camera is elsewhere: recentring goes there, and not in a jump.
+        // Missed while the camera is elsewhere, and it stops there: recentring goes there, and not in a jump.
+        fun moveTo(at: LngLat, speedMps: Double, bearingDeg: Double?) {
+            runBlocking { phone.moveTo(at, speedMps = speedMps, bearingDeg = bearingDeg) }
+            compose.waitUntil(15_000) { app.container.navigation.state.value!!.fix!!.lngLat == at }
+            compose.waitForIdle()
+        }
+        moveTo(corner, 3.0, null)
         compose.onNodeWithTag("navOverview").performClick()
         compose.waitUntil(15_000) { !rides() }
-        runBlocking { phone.moveTo(past(25.0)) }
-        compose.waitUntil(15_000) { app.container.navigation.state.value!!.fix!!.speedMps == 0.0 }
+        moveTo(past(20.0), 3.0, course)
+        moveTo(past(25.0), 0.0, null)
         val tappedAt = SystemClock.uptimeMillis()
         compose.onNodeWithTag("navRecenter").performClick()
         compose.waitUntil(15_000) { rides() }
