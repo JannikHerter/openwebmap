@@ -74,7 +74,6 @@ describe.runIf(process.platform === "linux" && process.arch === "x64")("recorded
     rmSync(recordings, { recursive: true, force: true });
     mkdirSync(recordings);
     root = repo();
-    execFileSync("sleep", ["0.02"]); // the files are older than the run
     expect(changed()).toBeDefined();
     expect(await record(check(SCRIPT))).toBeUndefined();
     expect(changed()).toBeUndefined();
@@ -138,7 +137,6 @@ describe.runIf(process.platform === "linux" && process.arch === "x64")("recorded
       );
     const again = () => changed(check("cat node_modules/.modules.yaml"));
     install("Tue, 22 Dec 2026 19:39:37 GMT");
-    execFileSync("sleep", ["0.02"]);
     expect(await record(check("cat node_modules/.modules.yaml"))).toBeUndefined();
     root = repo();
     install("Wed, 23 Dec 2026 01:05:39 GMT");
@@ -150,14 +148,12 @@ describe.runIf(process.platform === "linux" && process.arch === "x64")("recorded
   it("ignores an Android build, but not another folder of that name", async () => {
     write("apps/android/app/x.kt");
     const walk = check("find apps src");
-    execFileSync("sleep", ["0.02"]);
     expect(await record(walk)).toBeUndefined();
     write("apps/android/app/build/reports/x.html");
     expect(changed(walk)).toBeUndefined();
     // the other way round: recorded with a build, used without one
     rmSync(recordings, { recursive: true });
     mkdirSync(recordings);
-    execFileSync("sleep", ["0.02"]);
     expect(await record(walk)).toBeUndefined();
     rmSync(join(root, "apps/android/app/build"), { recursive: true });
     expect(changed(walk)).toBeUndefined();
@@ -167,7 +163,6 @@ describe.runIf(process.platform === "linux" && process.arch === "x64")("recorded
 
   it("trusts a file beside the repo only for repos in the same folder", async () => {
     write("../beside.txt", "beside");
-    execFileSync("sleep", ["0.02"]);
     expect(await record(check("cat ../beside.txt"))).toBeUndefined();
     const again = () => changed(check("cat ../beside.txt"));
     const first = root;
@@ -303,7 +298,6 @@ describe.runIf(process.platform === "linux" && process.arch === "x64")("recorded
     execFileSync("cp", ["/bin/cat", interpreter]);
     write("bin/script", `#! ${interpreter} -\n`);
     execFileSync("chmod", ["+x", join(root, "bin/script")]);
-    execFileSync("sleep", ["0.02"]);
     expect(await record(check("bin/script"))).toBeUndefined();
     expect(changed(check("bin/script"))).toBeUndefined();
     execFileSync("cp", ["/bin/head", interpreter]);
@@ -316,7 +310,6 @@ describe.runIf(process.platform === "linux" && process.arch === "x64")("recorded
     for (let i = 0; i < 40; i++)
       writeFileSync(join(top, "recordings", `${String(i).padStart(27, "x")}.reads.gz`), "");
     write("src/a.txt", "changed");
-    execFileSync("sleep", ["0.02"]);
     expect(await record(check(SCRIPT))).toBeUndefined();
     expect(changed()).toBeUndefined();
     expect(readdirSync(recordings)).toHaveLength(30);
