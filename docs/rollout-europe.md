@@ -228,9 +228,8 @@ Example: France and Monaco (`fr`, `mc`; one extract has both). The complete chec
    Then [take a newer one](data-sources/addresses.md#a-new-release) first.
 
 2. **Decide what starts** with the country:
-   - *Timetables:* all its usable feeds come with it. France has 285 (4 today in all). To leave them out at first, set
-     `TRANSIT_COUNTRIES: "de nl be lu at ch li"` as an environment variable of the import in
-     `.github/workflows/transit-import.yml`.
+   - *Timetables:* none, until the country is also in `TIMETABLES` in `scripts/data/regions.sh`
+     ([in which order](#timetables)).
    - *Traffic:* its feeds start with the next deploy.
    - *Fuel prices:* those of France, Italy and Portugal start with the country, without a deploy (#747).
    - *Search:* a name alone can now find a namesake there. #748 keeps the own country's places in front: with all 53 countries of
@@ -239,8 +238,6 @@ Example: France and Monaco (`fr`, `mc`; one extract has both). The complete chec
 3. **Change the code**, on a branch:
    - `scripts/data/regions.sh`: add `fr` and `mc` to `SERVED`, one per line.
    - `node scripts/data/region-clients.ts` and `node scripts/data/transit-credits.ts`.
-   - Tests that name today's set, with these five countries: `apps/traffic/test/enabled.test.ts`, `apps/transit/test/server.test.ts`,
-     `apps/web/src/transit/connections.app.test.ts`, `scripts/data/test/transit-feeds.test.ts`.
    - Country names in `README.md`, `AGENTS.md`, `docs/architecture.md`, `docs/development.md`.
    - `pnpm check`, then a pull request.
 4. **Deploy** as in step 1. The traffic service has its countries built in, so it needs the new image.
@@ -261,6 +258,28 @@ Example: France and Monaco (`fr`, `mc`; one extract has both). The complete chec
 
 **Go back:** the data of step 0. `region.json` returns with
 `(. scripts/data/regions.sh; region_json 20261211 >data/tiles/region.json)` in the old commit's checkout.
+
+### Timetables
+
+A country gets its map, search and routing without its timetables: `TIMETABLES` in `scripts/data/regions.sh` lists the countries
+whose feeds are imported. A plan costs the server more CPU with every feed in the timetable, also for trips far away from it, so
+they follow one group after the other, small national feeds first. After each group, watch the plans' times and the CPU for a few
+days. Usable feeds and the size of their `stop_times.txt` (whole files, before the import's 60-day window, 2026-12-23):
+
+| Group | Country: feeds, MB of stop times | Sum |
+|---|---|---|
+| today | DE 1, 4,732 · CH and LI 1, 1,768 · NL 1, 1,075 · LU 1, 33 | 4 feeds, 7.6 GB |
+| 1 | CZ 2, 182 (Prague, Brno) · SK 1, 46 · HR 1, 128 · BG 1, 62 · RS 3, 109 · LT 1, 87 · LV 2, 6 · IS 1, 29 · CY 7, 44 | 19 feeds, 0.7 GB |
+| 2 | PL 5, 348 · IE 2, 582 · SE 1, 424 · NO 1, 910 | 9 feeds, 2.3 GB |
+| 3 | FR 285, 2,865 (without Paris) | 285 feeds, 2.9 GB |
+| 4 | ES 13, 635 · IT 11, 839 · PT 3, 1,564 · FI 1, 2,204 | 28 feeds, 5.2 GB |
+| 5 | GB 12, 9,593 (buses) | 12 feeds, 9.6 GB |
+
+- **France is a group of its own:** 285 city networks for the size of one national feed. Each is one more download that can fail in the morning.
+- **Nothing usable yet**, because of the licence or an account: AT, BE, DK, MC, SI and others (`off` in `scripts/data/transit-feeds.jsonl`).
+- **To add a group:** its codes in `TIMETABLES`, `node scripts/data/transit-credits.ts` (the publishers the apps name), and the countries
+  in the apps' coverage lists (`apps/web/src/transit/coverage.ts`, Android's `TransitCoverage.kt`). The next daily import takes them.
+- **Go back:** take the codes out again and run the import.
 
 ## 3. What fits on the server
 
@@ -331,7 +350,7 @@ without the file cache.
 
 So **the timetables are the first thing that doesn't fit**, before the disk: with many countries' feeds MOTIS needs a higher limit
 (`MOTIS_MEMORY`), taken from Valhalla's (`VALHALLA_MEMORY`), and packed timetables need it more than plain ones.
-Without new timetables (`TRANSIT_COUNTRIES`) this doesn't come up.
+Without new timetables ([`TIMETABLES`](#timetables)) this doesn't come up.
 
 ### Building
 
