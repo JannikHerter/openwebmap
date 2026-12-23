@@ -97,7 +97,10 @@ export function parseCityFlow(
 }
 
 function cityFlowSource(
-  info: Pick<TrafficSource["info"], "id" | "name" | "publisher" | "license" | "attribution" | "homepage">,
+  info: Pick<
+    TrafficSource["info"],
+    "id" | "name" | "publisher" | "license" | "attribution" | "homepage"
+  >,
   url: string,
   read: (p: Properties) => Reading | undefined,
   idKey: string,
