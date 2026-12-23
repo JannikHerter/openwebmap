@@ -19,6 +19,8 @@ libdeflater = "1"
 # keep.json, and the archive's metadata
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# terrain tiles are lossless WebP. libwebp itself, built by cc: the Rust encoders make them much larger
+libwebp-sys = "0.14"
 
 [profile.release]
 opt-level = 3

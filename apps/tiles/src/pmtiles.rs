@@ -129,6 +129,12 @@ impl Reader {
         Ok(buf)
     }
 
+    #[cfg(test)]
+    pub fn root(&self) -> Result<Vec<Entry>> {
+        let (at, len) = self.header.root();
+        self.directory(at, len as usize)
+    }
+
     fn directory(&self, at: u64, len: usize) -> Result<Vec<Entry>> {
         parse_directory(&gunzip(&self.bytes(at, len)?)?)
     }

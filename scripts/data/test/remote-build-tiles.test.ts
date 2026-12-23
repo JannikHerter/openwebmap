@@ -2,7 +2,7 @@
 // world overview and the terrain itself (tiles phase), builds the road shields' tiles from the
 // basemap (build-shields.sh), and swap-staged.sh renames them into data/tiles. Runs against a
 // stub ssh (the "serve host" is a temporary home directory on this machine), a stub pmtiles
-// (writes what it was asked for), a stub docker (the shield builder's container) and a stub
+// (writes what it was asked for), a stub docker (the shield builder's and the converter's container) and a stub
 // curl (the build list).
 import { execFile, execFileSync } from "node:child_process";
 import {
@@ -96,16 +96,18 @@ esac
 `,
   );
   stub(join(bin, "curl"), `echo '[{"key":"20261208.pmtiles","version":"4.4.0"}]'`);
-  // (the shields' builder leaves nothing: pmtiles convert makes the file; the slim basemap says
-  // what it was made from)
+  // The containers: the shields' builder leaves nothing (pmtiles convert makes the file), the
+  // converter's output says what it was made from. It fails while <command>.fails is there.
   stub(
     join(bin, "docker"),
     `echo "docker $*" >>"${join(root, "docker.log")}"
-[[ $1 == run && "$*" == *" slim "* ]] || exit 0
-[[ ! -e "${join(root, "slim.fails")}" ]] || exit 137
+[[ $1 == run && "$*" =~ \\ (slim|terrain)\\ /in/ ]] || exit 0
+[[ ! -e "${root}/\${BASH_REMATCH[1]}.fails" ]] || exit 137
 while [[ $# -gt 0 ]]; do case $1 in -v) case $2 in
-  *:/in:ro) in=\${2%%:*} ;; *:/out) out=\${2%%:*} ;; esac ;; slim) from=$2 to=$3 ;; esac; shift; done
-sed "s/^/slim /" "$in/\${from#/in/}" >"$out/\${to#/out/}"`,
+  *:/in:ro) in=\${2%%:*} ;; *:/out) out=\${2%%:*} ;; esac ;;
+  slim) from=$2 to=$3 how="s/^/slim /" ;;
+  terrain) from=$2 to=$3 how="s/new from/CONV-FRM/" ;; esac; shift; done
+sed "$how" "$in/\${from#/in/}" >"$out/\${to#/out/}"`,
   );
   mkdirSync(join(serveData(), "../infra"));
   writeFileSync(
@@ -258,7 +260,7 @@ describe("remote-build.sh, TILES_ON=serve", () => {
     expect(r.code, r.out).toBe(0);
     expect(tile("basemap.pmtiles")).toBe(NEW_BASEMAP);
     expect(tile("world-low.pmtiles")).toBe("new from https://build.protomaps.com/20261208.pmtiles");
-    expect(tile("terrain.pmtiles")).toBe("new from https://download.mapterhorn.com/planet.pmtiles");
+    expect(tile("terrain.pmtiles")).toBe("CONV-FRM https://download.mapterhorn.com/planet.pmtiles");
     // … and what the apps may show of it
     expect(JSON.parse(tile("region.json") ?? "null")).toMatchObject({
       version: "20261208",
@@ -288,6 +290,25 @@ describe("remote-build.sh, TILES_ON=serve", () => {
     expect(pmtilesCalls()).toContain(`basemap.pmtiles.tmp --bbox=${TILES_BBOX}`);
     // the fetch leaves them out (the build host's would be old)
     expect(r.out).not.toContain("include=basemap.pmtiles");
+  });
+
+  it("converts the terrain with the served version's converter and goes on after a failure", async () => {
+    writeFileSync(join(root, "terrain.fails"), "");
+    const env = { STEPS: "terrain", FORCE: "1" };
+    expect((await remoteBuild(env, ["tiles"])).code).not.toBe(0);
+    expect(tile("terrain.pmtiles")).toBe("old terrain");
+    writeFileSync(join(root, "pmtiles.log"), "");
+    rmSync(join(root, "terrain.fails"));
+    const r = await remoteBuild(env, ["tiles", "swap"]);
+    expect(r.code, r.out).toBe(0);
+    expect(pmtilesCalls()).not.toContain("mapterhorn");
+    expect(tile("terrain.pmtiles")).toMatch(/^CONV-FRM/);
+    expect(readFileSync(join(root, "docker.log"), "utf8")).toMatch(
+      /registry\.example\/owm\/tiles:abc terrain \/in\/terrain-raw-\d+\.pmtiles \/out\/terrain\.pmtiles\.tmp/,
+    );
+    expect(readdirSync(join(serveData(), "tiles/.next")).filter((f) => !f.startsWith("."))).toEqual(
+      [],
+    );
   });
 
   it("runs the tiles job again at the fetch when it failed", async () => {
@@ -344,6 +365,8 @@ describe("remote-build.sh, TILES_ON=serve", () => {
   it("replaces fresh terrain when the region grew, even if an old stage exists", async () => {
     const smaller = archive("before expansion", [2.5, 47.2, 15.1, 55.1]);
     writeFileSync(join(serveData(), "tiles/terrain.pmtiles"), smaller);
+    // (a version without the converter: the extract is used as it is)
+    rmSync(join(serveData(), "../infra/.env"));
     const args = { STEPS: "terrain" };
     const first = await remoteBuild(args, ["tiles"]);
     expect(first.code, first.out).toBe(0);

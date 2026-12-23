@@ -5,6 +5,8 @@
 #
 #   scripts/data/convert-tiles.sh slim <in.pmtiles> <out.pmtiles>   # the basemap without what no app
 #                                             # reads, by apps/tiles/keep.json (docs/map-style.md#slim-tiles)
+#   scripts/data/convert-tiles.sh terrain <in.pmtiles> <out.pmtiles>   # coarser height steps at z12
+#                                             # (docs/data-sources/terrain.md#coarser-height-steps)
 #   scripts/data/convert-tiles.sh --check   # only whether a converter is there (builds or pulls it)
 #
 # In a checkout the image is built from it. Without one (the serve host gets the scripts only)

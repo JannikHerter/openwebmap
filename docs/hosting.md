@@ -15,7 +15,7 @@ re-architecting.
 | Places service | Node process (media, imagery, radar, EV, air, live relay) | ~0.5–0.7 GB RAM ([heap cap 432 MB](#places-memory)), up to 4 GB imagery cache + image cache on disk | one (in-memory live shares) |
 | Public transport | MOTIS 2 (timetables, no street graph) | 2 GB limit with realtime (1.5 GB works, departures a little slower: [transit.md](data-sources/transit.md#opentransportdataswiss-ch)); 2.4 GB disk | more replicas |
 | Transit service | Node process (walks and shared vehicles for MOTIS' plans, via Valhalla; ADR 0012) | ~0.2 GB, up to ~0.45 GB (heap cap 256 MB, `TRANSIT_HEAP_MB`) | more replicas |
-| Terrain | one static file (~1.5 GB PMTiles) | storage only | CDN |
+| Terrain | one static file (~1.9 GB PMTiles) | storage only | CDN |
 | Gateway | Caddy | tiny | — |
 
 Sizing for DE + NL + BE + LU (measurements in `research/2026-11-cost-reduction.md`): the
@@ -555,9 +555,10 @@ on the box (which would compile Rust and bundle the app next to the running serv
 
 - **What CI does** (`.github/workflows/ci.yml`, job `publish-images`): for each commit on main that
   passed the checks (merges in quick succession: only the newest, [development.md](development.md#ci-runners)), `scripts/ci/build-images.sh` builds `geocoder`, `traffic`, `places`,
-  `transit`, `valhalla` (the upstream image with jemalloc, [Valhalla
+  `transit`, `tiles` (`owm-tiles`, the archive converter of the [tiles phase](#the-tiles-phase): no
+  service, the data scripts run it), `valhalla` (the upstream image with jemalloc, [Valhalla
   memory](#valhalla-memory)) and `gateway` (Caddy with the Caddyfile and the built web app
-  in it) and `tiles` (`owm-tiles`, no service: the data scripts run it), the gateway image is checked with `scripts/ci/smoke-gateway.sh`, and all seven are
+  in it), the gateway image is checked with `scripts/ci/smoke-gateway.sh`, and all seven are
   pushed as `ghcr.io/<owner>/<repo>/<service>:<commit id>`. Never a moving tag like
   `latest`: what runs is one known commit. (`buildcache` holds only the layers the next build
   reuses.)
@@ -1209,7 +1210,7 @@ the address registers (~2.5 GB): **~90–120 GB peak**.
 
 #### The tiles phase
 
-The basemap (~9.4 GB), the world overview (~0.6 GB) and the terrain (~1.5 GB) are not built,
+The basemap (~9.4 GB), the world overview (~0.6 GB) and the terrain (~1.9 GB) are not built,
 only cut out of Protomaps' and Mapterhorn's planet files (`pmtiles extract`); only the road
 shields' tiles (~190 MB) are built from the new basemap there (`build-shields.sh`,
 [map-style.md](map-style.md#road-shields)), as they sit on its road pieces. With
@@ -1218,9 +1219,9 @@ from the build host: on its 1 Gbit/s line that is faster than any upload, and th
 from a home machine shrinks by ~10 GB (for all of Europe it would be most of the ~100 GB).
 
 - **Same scripts as the build:** this checkout's `download.sh`, `download-terrain.sh`,
-  `regions.sh` and `build-shields.sh` are sent to `data/jobs/tile-scripts` on the serve host, so
-  the region and the tile schema check are this checkout's, whatever the serve host's own
-  checkout is. The shield builder goes along bundled with its dependencies into one file
+  `regions.sh`, `convert-tiles.sh` and `build-shields.sh` are sent to `data/jobs/tile-scripts`
+  on the serve host, so the region and the tile schema check are this checkout's, whatever the
+  serve host's own checkout is. The shield builder goes along bundled with its dependencies into one file
   (`apps/web/scripts/bundle-shield-builder.ts`, so this checkout needs `pnpm install`) and runs
   in a `node:24-bookworm-slim` container with a low CPU weight: the box has no Node.
   `TILES_REGION` (an outline file) is not sent along: use `TILES_ON=build` with it.
@@ -1232,6 +1233,11 @@ from a home machine shrinks by ~10 GB (for all of Europe it would be most of the
   basemap are there at once for a while, which the disk check counts in (~21 GB for the seven
   countries). A run cut short goes on where it was: the whole one waits in
   `data/tiles/.next/*.full.pmtiles`.
+- **The terrain gets smaller there** ([coarser height steps](data-sources/terrain.md#coarser-height-steps)):
+  `convert-tiles.sh` runs CI's `tiles` image of the version the box runs (`infra/.env`), with a
+  low CPU weight and at most 1 GB of memory. If that version has none yet, the extract is used as
+  it is. While it converts, the extract and the new file are both on the disk (the check before
+  the download counts them). After a kill or a reboot the next run goes on from there.
 - **The live services first:** it runs detached (log in `data/jobs/tiles.log`) with
   `nice -n 19` (and `ionice -c 2 -n 7`, which only works with the bfq/cfq I/O schedulers:
   openwebmap.org's disk uses `none`, there the 1 Gbit/s line caps the writes at ~125 MB/s).
