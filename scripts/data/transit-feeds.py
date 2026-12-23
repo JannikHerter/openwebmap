@@ -31,6 +31,8 @@ The list is transit-feeds.jsonl, one feed per line:
                   SNCF's stop ids (transit-prepare-feed.py, 3.)
     rail_name     the line name of the trains rail_class classes, where the file has none that
                   people know
+    trip_transfers "drop": its transfers between two trips would change the time to change for
+                  everybody (transit-prepare-feed.py, 6.)
     rt            its realtime feeds (GTFS-RT), fetched by apps/transit/src/realtime.ts
     rt_licence, rt_licence_at    their licence, which can be another one than the timetable's,
                   and its page if that isn't licence_at. Without it they aren't used
@@ -175,6 +177,8 @@ def shell():
             print("prepare", f"{f['id']}|--rail-class|{f['rail_class']}")
         if f.get("rail_name"):
             print("prepare", f"{f['id']}|--rail-name|{f['rail_name']}")
+        if f.get("trip_transfers"):
+            print("prepare", f"{f['id']}|--trip-transfers|{f['trip_transfers']}")
 
 
 def publishers():
