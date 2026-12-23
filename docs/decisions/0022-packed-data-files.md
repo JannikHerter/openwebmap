@@ -39,7 +39,7 @@ Looked at (measurements: [research](../research/2026-12-packed-data-files.md)):
     brings a `packed.erofs` of its own is refused.)
   - *Packing part by part, or a plain file whose read parts are punched out while it is packed*: works without FUSE, but
     the plain file has to arrive in step with the packing, which is the same machinery with more disk.
-- **The lower bounds for long routes (ADR 0023) are packed with the graph**, to 58 %.
+- **The lower bounds for long routes (ADR 0023) are packed with the graph**, to 59 %.
 - **The image lies in the data folder and is mounted in it** (`<dir>/packed.erofs` on
   `<dir>/packed`), with links under the files' own names. A mounted folder can be renamed, so the
   swaps, the rollbacks and the containers' bind mounts work as before. What deletes such a folder

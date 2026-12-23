@@ -164,6 +164,51 @@ As `owm`, with the serve host's layout, compose file and scripts:
 | `unpack`, then `pack` on the live timetables | MOTIS healthy after each |
 | Hard reset (no shutdown) | both images mounted before Docker started, both services answered 88 s after boot |
 
+## Packing while it downloads
+
+The monthly graph comes from a GitHub release. Unpacked first and then packed, it lies on the disk
+twice, which for Europe was the peak of the whole update. What was looked at to pack it on arrival:
+
+- `mkfs.erofs --tar=f <image> -` reads a tar from its input and packs with zstd, but it writes the
+  contents to the disk unpacked first. That saves nothing.
+- From a folder, `mkfs.erofs` opens each file once, in the order of the names, and reads it from start to
+  end. So `scripts/data/pack-stream.py` mounts a FUSE folder that shows the files of the release, and
+  each read waits for the next bytes of the download. No root needed, 24 MB of memory for `mkfs.erofs`.
+- After a read error `mkfs.erofs` 1.8.6 ends with status 0, or never. So `pack-stream.py` decides itself
+  whether everything arrived, and stops it.
+
+The graph of the seven countries with the lower bounds for long routes (ADR 0023), 15.11 GB of files and
+7.02 GB to download, with `region-update.sh map` in the VM:
+
+| | |
+|---|---|
+| Image | 7.05 GB: the graph 3.62 (43 %), the bounds 3.43 of 5.78 (59 %) |
+| Most used on the disk above the start, two chunks of the download and `traffic.tar` included | 9.86 GB |
+| Download and packing | 12.6 min |
+| Reading every file back from the image, against the release's SHA-256 | 32 s |
+| Valhalla gone | 16 s |
+
+Long routes read the bounds. The same packed graph with plain and with packed bounds, on the busy PC,
+two runs each, all costs, times and lengths the same:
+
+| | Bounds | Cold | Warm (best) | Read from the disk |
+|---|---|---|---|---|
+| Car, 12 routes from 300 km | plain | 10.0 / 7.9 s | 1.16 / 0.89 s | 625 MiB |
+| | packed | 10.0 / 7.9 s | 1.19 / 0.93 s | 607 MiB |
+| Bicycle, 3 routes of 100–320 km | plain | 14.1 / 14.4 s | 5.2 / 4.9 s | 499 MiB |
+| | packed | 12.9 / 13.5 s | 4.5 / 5.3 s | 457 MiB |
+
+What happens when it goes wrong, with Luxembourg's graph (73.5 MB, packed 37.0) in the VM:
+
+| Tried | Result |
+|---|---|
+| Killed (`SIGKILL`) while it packs, then run again | starts the graph over, live, healthy |
+| Hard reset while it packs, then run again | the same |
+| The new graph fails the health check | rolled back to the packed graph before it. The next run goes live |
+| The helper can't mount the image | the live graph stays. The next run takes the graph plain, and says so |
+| `python3-fusepy` isn't there | the graph arrives plain, and is packed before the swap as before |
+| A download that is cut, too long, or has another hash (in a container) | no image, no `.part` left, exit status 1 |
+
 ## What it doesn't solve
 
 - **The peak during a swap of something that arrives plain**: the graph from `monthly-update.sh`, and the

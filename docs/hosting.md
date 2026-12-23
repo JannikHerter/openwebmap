@@ -961,7 +961,7 @@ generation under way.
 | `layers` | our layers | 1 GB | 4 GB |
 | `terrain` | every 90 days (whole and coarsened for a while) | 4 GB | 32 GB |
 | `map`, first | basemap (whole and [slim](#the-tiles-phase) for a while), overview and shields | 25 GB | 82 GB |
-| `map`, then | the slim basemap still, and the graph with its [lower bounds](#long-routes), [packed on arrival](#packed-data-files), its traffic archive and two chunks of the download | 11 + 12 GB | 39 + 33 GB |
+| `map`, then | the slim basemap still, and the graph with its [lower bounds](#long-routes), [packed on arrival](#packed-data-files), its traffic archive and two chunks of the download | 11 + 10 GB (measured) | 39 + 34 GB |
 | the same on a host that can't pack a download | the graph and its bounds plain, then their image next to them | 11 + 22 GB | 39 + 85 GB (more than is free: they stay plain, 58) |
 | `offline` | the regions' new recipes and search files | 7 GB | 22 GB |
 

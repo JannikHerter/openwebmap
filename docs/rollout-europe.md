@@ -260,7 +260,7 @@ openwebmap.org: 337 GB of disk, of which 323 GB can be used, 16 GB of memory wit
 | Terrain | 2.4 m | 1.9 m | 5.7 e | 14.2 m | #725: Europe 18.0 → 14.2. About 20: −21 % of 7.2 (trial) |
 | Search index | 4.1 m | 4.3 e | 8 e | 17 e | without registers and new languages: 7.4 m, 15.1 m; Overture's registers of all eleven countries: +1.2 m (#735) |
 | Routing graph, packed, with `traffic.tar` | 9.2 m (plain) | 3.8 m | 9 e | 16 e | #717: 43 % of 19 (trial) and ~35 e |
-| Lower bounds for long routes, packed | – | 3.3 m | 7 e | 11.5 e | #730: plain 5.8 m, 12 and 20 e; packed 57 % |
+| Lower bounds for long routes, packed | – | 3.4 m | 7 e | 12 e | #730: plain 5.8 m, 12 and 20 e; packed 59 % m |
 | Timetables, packed | 2.3 m (plain) | 0.5 m | 3 e | 5 e | Europe plain: 21 m; packed 24 % as today's |
 | Offline regions | 7.0 m | 7 e | 11.5 e | 22 e | [scale limits](research/2026-12-scale-limits.md) |
 | Kept downloads (dumps, registers, places) | 9.6 m | 9.6 e | 13.5 e | 21.5 e | dumps: 7.5 m, 13.5 m |
@@ -280,7 +280,7 @@ openwebmap.org: 337 GB of disk, of which 323 GB can be used, 16 GB of memory wit
   | `search` | the index | 17 |
   | `terrain`, every 90 days | whole and smaller for a while (18.0 + 14.2 m) | 32 |
   | **`map`, the basemap** | whole and slim for a while (43.5 + 36.7 m), overview and shields 2 | **82** |
-  | `map`, the graph | the slim basemap 37, overview 2, the packed graph 15 and its bounds 11.5, `traffic.tar` 3, two chunks of the download 3.8 | 72 |
+  | `map`, the graph | the slim basemap 37, overview 2, the packed graph 15 and its bounds 12, `traffic.tar` 3, two chunks of the download 4 | 73 |
   | `offline` | the new regions 22, and until it is done the previous basemap | 59 |
 
 - **The graph no longer decides the peak.** It is packed while it downloads (`setup-packed-files.sh` of 2026-12-24 or later). Before that,
@@ -292,7 +292,7 @@ openwebmap.org: 337 GB of disk, of which 323 GB can be used, 16 GB of memory wit
 - **The daily timetable** needs ~47 GB more for a few minutes, for Europe: the upload and its checked copy (21 m each) and the image. By itself that is
   ~220 GB. In the same minutes as the update's peak it would be ~305 of 323: it fits, but don't start an update around 05:05 UTC.
 - **More room, if it gets tight:** delete the offline regions before the update (−22 GB while it runs, for Europe), don't keep the
-  search downloads (`SEARCH_KEEP_DUMPS=0`, −13.5), leave out the lower bounds (−11.5, and long routes are refused again). Not built yet:
+  search downloads (`SEARCH_KEEP_DUMPS=0`, −13.5), leave out the lower bounds (−12, and long routes are refused again). Not built yet:
   slimming the basemap while it downloads, as the graph is packed now. Then ~250 GB.
 
 ### Memory
