@@ -6,6 +6,7 @@ import {
   emptyStats,
   nameCase,
   OVERTURE_COUNTRIES,
+  OVERTURE_STATES,
   type OvertureCountry,
   parseRow,
   sameStreet,
@@ -35,6 +36,69 @@ const line = (c: OvertureCountry, ...args: Parameters<typeof row>) => {
 
 describe("Overture's addresses, per country", () => {
   it.each<[OvertureCountry, Parameters<typeof row>, string | undefined]>([
+    // Germany: the village in brackets or behind (or before) a comma, or a code; "Str."
+    [
+      "de",
+      ["Hauptstraße (Hohlstedt)", "40", { unit: "C", levels: "ST>Wallhausen" }],
+      "Hauptstraße 40c, Hohlstedt, Wallhausen",
+    ],
+    [
+      "de",
+      ["An den Teichen, Carum", "7", { levels: "NI>Bakum" }],
+      "An den Teichen 7, Carum, Bakum",
+    ],
+    [
+      "de",
+      ["Hinnenkamp, Burgstraße", "1", { levels: "NI>Damme, Stadt" }],
+      "Burgstraße 1, Hinnenkamp, Damme",
+    ],
+    ["de", ["Gagern, Zum Anger", "30", { levels: "MV>Gagern" }], "Zum Anger 30, , Gagern"],
+    ["de", ["Friedenstraße (NB)", "2", { levels: "HE>Wetzlar" }], "Friedenstraße 2, , Wetzlar"],
+    [
+      "de",
+      ["Berner Straße (34-56)", "40", { levels: "NI>Lemwerder" }],
+      "Berner Straße 40, , Lemwerder",
+    ],
+    [
+      "de",
+      ["Tessiner Str. (Petschow)", "3", { levels: "MV>Lieblingshof" }],
+      "Tessiner Straße 3, Petschow, Lieblingshof",
+    ],
+    [
+      "de",
+      ["Dahlienweg", "9a", { pc: "28219", levels: "HB>Stadtgemeinde Bremen" }],
+      "Dahlienweg 9a, , Bremen",
+    ],
+    [
+      "de",
+      ["Marktstraße", "3 B", { pc: "25524", levels: "SH>Itzehoe" }],
+      "Marktstraße 3b, , 25524 Itzehoe",
+    ],
+    [
+      "de",
+      ["Leerer Landstraße -Po-", "8", { levels: "NI>Aurich, Stadt" }],
+      "Leerer Landstraße 8, , Aurich",
+    ],
+    ["de", ["Moorweg-Wg-", "8", { levels: "NI>Aurich, Stadt" }], "Moorweg 8, , Aurich"],
+    ["de", ["Rathausstraße 1-33", "14", { levels: "NI>Jade" }], "Rathausstraße 14, , Jade"],
+    [
+      "de",
+      ["Bollenhagener Straße (1-79, 2-60)", "5", { levels: "NI>Jade" }],
+      "Bollenhagener Straße 5, , Jade",
+    ],
+    [
+      "de",
+      ["Winterbahn 51-63 ung.", "53", { levels: "NI>Ovelgönne" }],
+      "Winterbahn 53, , Ovelgönne",
+    ],
+    [
+      "de",
+      ["Siedenlangenbeck Nr.", "5", { levels: "ST>Kuhfelde" }],
+      "Siedenlangenbeck 5, , Kuhfelde",
+    ],
+    ["de", ["Straße des 17. Juni", "5", { levels: "TH>Uder" }], "Straße des 17. Juni 5, , Uder"],
+    ["de", ["Ortsteil Sereetz", "999", { levels: "SH>Ratekau" }], undefined],
+    ["de", ["Große Kiesau 5/", "6", { levels: "SH>Lübeck, Hansestadt" }], undefined],
     // the exponent of the number in its own column, capitals, an accent as an apostrophe
     [
       "it",
@@ -197,7 +261,20 @@ describe("a street's addresses", () => {
 // The licences ask for a source note: each country's dataset, named in the legal notice in six
 // languages and in the Android app's four, with the release of Overture that the script takes.
 describe("the source notes", () => {
-  const DATASETS: Record<OvertureCountry, string> = {
+  const DATASETS: Record<OvertureCountry, string | string[]> = {
+    // each state of it is a publisher of its own
+    de: [
+      "© GeoBasis-DE/LGB (2026), Daten geändert",
+      "GeoBasis-DE / Landesamt GeoInformation Bremen",
+      "Freie und Hansestadt Hamburg, Landesbetrieb Geoinformation und Vermessung",
+      "Hessische Verwaltung für Bodenmanagement und Geoinformation",
+      "©GeoBasis-DE/MV/CC BY 4.0 (Quelle verändert)",
+      "© GeoBasis-DE/LGLN 2026, Daten geändert",
+      "GeoBasis DE/LVGL-SL (2026)",
+      "GeoBasis-DE / LVermGeo ST",
+      "©GeoBasis-DE/LVermGeo SH/CC BY 4.0 (Quelle verändert)",
+      "GDI-Th",
+    ],
     ee: "Aadressiandmete süsteem",
     es: "scne.es",
     fi: "Ryhti",
@@ -224,6 +301,8 @@ describe("the source notes", () => {
     const text = read(file);
     expect(release).toBeDefined();
     expect(text).toContain(release);
-    for (const c of OVERTURE_COUNTRIES) expect(text).toContain(DATASETS[c]);
+    for (const c of OVERTURE_COUNTRIES)
+      for (const d of [DATASETS[c]].flat()) expect(text).toContain(d);
+    expect(DATASETS.de).toHaveLength(OVERTURE_STATES.de?.length ?? 0);
   });
 });
