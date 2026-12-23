@@ -3,6 +3,8 @@ import { join } from "node:path";
 import { inflateRawSync } from "node:zlib";
 import type { ForecastDay, ForecastHour, ForecastResponse, ForecastSky } from "@openwebmap/shared";
 import { distanceM } from "@openwebmap/shared/geo";
+import { weekHour } from "@openwebmap/shared/week";
+import { zoneAt } from "@openwebmap/shared/zone-at";
 
 /**
  * Weather forecasts for place cards: DWD MOSMIX_L, the statistical point forecast for about
@@ -184,18 +186,6 @@ const DAY_PRIORITY: ForecastSky[] = [
   "fog",
 ];
 
-const dateFmt = new Intl.DateTimeFormat("sv-SE", {
-  timeZone: "Europe/Berlin",
-  year: "numeric",
-  month: "2-digit",
-  day: "2-digit",
-});
-const hourFmt = new Intl.DateTimeFormat("en-GB", {
-  timeZone: "Europe/Berlin",
-  hour: "2-digit",
-  hourCycle: "h23",
-});
-
 const round1 = (n: number) => Math.round(n * 10) / 10;
 
 export interface ParsedForecast {
@@ -230,12 +220,12 @@ export function parseMosmix(kml: string): ParsedForecast {
   return { issued, hours };
 }
 
-/** Days (local dates) from hourly values: min, max, rain and the day's sky (07–21 h). */
-export function daysOf(hours: ForecastHour[], maxDays = 7): ForecastDay[] {
+/** Days (dates in the place's zone) from hourly values: min, max, rain and the day's sky (07–21 h). */
+export function daysOf(hours: ForecastHour[], timeZone: string, maxDays = 7): ForecastDay[] {
   const byDate = new Map<string, ForecastHour[]>();
   for (const h of hours) {
     // a value is for the hour before its time: 00:00 belongs to the day before
-    const date = dateFmt.format(new Date(Date.parse(h.time) - 1));
+    const date = weekHour(Date.parse(h.time) - 1, timeZone).date;
     const list = byDate.get(date) ?? [];
     list.push(h);
     byDate.set(date, list);
@@ -246,7 +236,7 @@ export function daysOf(hours: ForecastHour[], maxDays = 7): ForecastDay[] {
     if (list.length < 12 && days.length) continue;
     const temps = list.map((h) => h.tempC);
     const daytime = list.filter((h) => {
-      const hour = Number(hourFmt.format(new Date(h.time)));
+      const hour = weekHour(Date.parse(h.time), timeZone).hour;
       return hour >= 7 && hour <= 21;
     });
     const counts = new Map<ForecastSky, number>();
@@ -348,7 +338,7 @@ export class ForecastService {
         station: { name: s.name, distanceKm: Math.round(s.km) },
         issued: forecast.issued,
         hours: ahead.slice(0, 24),
-        days: daysOf(ahead),
+        days: daysOf(ahead, zoneAt([lon, lat])),
       };
     }
     return undefined;

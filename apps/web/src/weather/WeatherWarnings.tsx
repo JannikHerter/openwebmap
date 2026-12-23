@@ -1,9 +1,10 @@
 import type { WarningsResponse, WeatherWarning } from "@openwebmap/shared";
 import { useEffect, useState } from "react";
-import { formatDateTime } from "../lib/format.ts";
+import { formatDateTimeAt } from "../lib/format.ts";
 import { cumulative, type LngLat, pointAlong } from "../lib/geo.ts";
 import { withTimeout } from "../lib/http.ts";
 import { language, type MessageKey, t } from "../lib/i18n.ts";
+import { useZoneAt } from "../lib/zone.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { LicensedText } from "../ui/LicensedText.tsx";
 
@@ -68,11 +69,11 @@ export function samplesAlong(shape: LngLat[], n = 60): LngLat[] {
 }
 
 /** "from Wed 14:00 until Wed 20:00" for one ahead, "until 20:00" for one in force. */
-export function warningTime(w: WeatherWarning): string {
+export function warningTime(w: WeatherWarning, timeZone?: string): string {
   const parts: string[] = [];
   if (w.onset && Date.parse(w.onset) > Date.now())
-    parts.push(t("wxFrom", { time: formatDateTime(w.onset) }));
-  if (w.expires) parts.push(t("wxUntil", { time: formatDateTime(w.expires) }));
+    parts.push(t("wxFrom", { time: formatDateTimeAt(w.onset, timeZone) }));
+  if (w.expires) parts.push(t("wxUntil", { time: formatDateTimeAt(w.expires, timeZone) }));
   return parts.join(" ");
 }
 
@@ -95,7 +96,11 @@ export function WeatherWarnings({ points }: { points: LngLat[] }) {
       .catch(() => {});
     return () => controller.abort();
   }, [key]);
+  const zoneAt = useZoneAt();
   if (!warnings.length) return null;
+  // a warning doesn't say where along the route it is: with several zones, the device's clock
+  const zones = new Set(points.map(zoneAt));
+  const timeZone = zones.size === 1 ? [...zones][0] : undefined;
   return (
     <section className="weather-warnings" aria-label={t("wxWarnings")}>
       {warnings.slice(0, 3).map((w) => (
@@ -104,7 +109,9 @@ export function WeatherWarnings({ points }: { points: LngLat[] }) {
             <Icon name="warning" size={16} />
             <span>
               <strong>{warningLabel(w)}</strong>
-              {warningTime(w) ? <span className="muted"> · {warningTime(w)}</span> : null}
+              {warningTime(w, timeZone) ? (
+                <span className="muted"> · {warningTime(w, timeZone)}</span>
+              ) : null}
             </span>
           </summary>
           <WarningText warning={w} />

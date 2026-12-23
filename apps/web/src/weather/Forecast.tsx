@@ -1,10 +1,11 @@
 import type { ForecastResponse, ForecastSky } from "@openwebmap/shared";
 import { useEffect, useState } from "react";
 import { useDistances } from "../lib/DistanceSettings.tsx";
-import { HOUR } from "../lib/format.ts";
+import { formatTime } from "../lib/format.ts";
 import type { LngLat } from "../lib/geo.ts";
 import { withTimeout } from "../lib/http.ts";
 import { locale, type MessageKey, t } from "../lib/i18n.ts";
+import { useZoneAt } from "../lib/zone.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { LicensedText } from "../ui/LicensedText.tsx";
 
@@ -21,12 +22,6 @@ export const SKY: Record<ForecastSky, MessageKey> = {
   thunder: "skyThunder",
 };
 
-// the region shares one time zone: times as they are there, whatever the device's zone
-const hourFmt = new Intl.DateTimeFormat(locale, {
-  hour: HOUR,
-  minute: "2-digit",
-  timeZone: "Europe/Berlin",
-});
 const dayFmt = new Intl.DateTimeFormat(locale, { weekday: "short", timeZone: "UTC" });
 // "3 mm", in Arabic "3 مم" (a Latin "mm" would read "mm 3" there)
 const precipFmt = new Intl.NumberFormat(locale, {
@@ -47,6 +42,8 @@ export const stationName = (name: string) =>
 /** Weather of the next hours and days from the nearest DWD forecast station. */
 export function Forecast({ lngLat }: { lngLat: LngLat }) {
   const { formatDistance } = useDistances();
+  // the hours as they are there, whatever the device's zone
+  const timeZone = useZoneAt()(lngLat);
   const [forecast, setForecast] = useState<ForecastResponse>();
   const key = `${lngLat[0].toFixed(2)},${lngLat[1].toFixed(2)}`;
   // biome-ignore lint/correctness/useExhaustiveDependencies: `key` captures the position
@@ -76,7 +73,7 @@ export function Forecast({ lngLat }: { lngLat: LngLat }) {
         {hours.map((h) => (
           <li key={h.time}>
             {/* the temperature at that time (the sky and rain are of the hour before it) */}
-            <span className="muted">{hourFmt.format(Date.parse(h.time))}</span>
+            <span className="muted">{formatTime(Date.parse(h.time), timeZone)}</span>
             <Icon name={`sky-${h.sky}`} size={18} />
             <span>{temp(h.tempC)}</span>
           </li>

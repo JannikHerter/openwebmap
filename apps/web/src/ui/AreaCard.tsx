@@ -2,11 +2,12 @@ import type { ForecastResponse, TrafficSummaryResponse, WeatherWarning } from "@
 import type { Map as MapLibreMap } from "maplibre-gl";
 import { useEffect, useState } from "react";
 import { useDistances } from "../lib/DistanceSettings.tsx";
-import { formatDateTime, formatTime } from "../lib/format.ts";
+import { formatDateTimeAt, formatTimeAt } from "../lib/format.ts";
 import type { LngLat } from "../lib/geo.ts";
 import { withTimeout } from "../lib/http.ts";
 import { t, tn } from "../lib/i18n.ts";
 import { inCountries } from "../lib/region.ts";
+import { useZoneAt } from "../lib/zone.ts";
 import { useViewingLive } from "../live/LiveShare.tsx";
 import { useMap } from "../map/MapView.tsx";
 import { reverseArea } from "../search/photon.ts";
@@ -328,7 +329,7 @@ function TrafficRow({
   );
 }
 
-function WarningRow({ warnings }: { warnings: WeatherWarning[] }) {
+function WarningRow({ warnings, timeZone }: { warnings: WeatherWarning[]; timeZone: string }) {
   const [first] = warnings;
   if (!first) return null;
   return (
@@ -338,18 +339,25 @@ function WarningRow({ warnings }: { warnings: WeatherWarning[] }) {
         <strong>{warningLabel(first)}</strong>
         {/* issued ahead of its start: "from 14:00", or it reads as if in force now */}
         {first.onset && Date.parse(first.onset) > Date.now() ? (
-          <span className="muted"> · {t("wxFrom", { time: formatDateTime(first.onset) })}</span>
+          <span className="muted">
+            {" "}
+            · {t("wxFrom", { time: formatDateTimeAt(first.onset, timeZone) })}
+          </span>
         ) : null}
         {warnings.length > 1 ? (
           <span className="muted"> {tn("areaMoreWarning", warnings.length - 1)}</span>
         ) : null}
       </summary>
-      {warningTime(first) ? <p className="muted small">{warningTime(first)}</p> : null}
+      {warningTime(first, timeZone) ? (
+        <p className="muted small">{warningTime(first, timeZone)}</p>
+      ) : null}
       <WarningText warning={first} />
       {warnings.slice(1).map((w) => (
         <p key={w.id}>
           <strong>{warningLabel(w)}</strong>
-          {warningTime(w) ? <span className="muted"> · {warningTime(w)}</span> : null}
+          {warningTime(w, timeZone) ? (
+            <span className="muted"> · {warningTime(w, timeZone)}</span>
+          ) : null}
         </p>
       ))}
       {/* each publisher once: at a border the row has warnings of two */}
@@ -387,7 +395,9 @@ export function AreaCard() {
   const warnings = useWarnings(view, shown?.key);
   const summary = useTrafficSummary(view);
   const [credit, setCredit] = useState(false);
+  const zoneAt = useZoneAt();
   if (!view || !name) return null;
+  const timeZone = zoneAt(view.center);
   return (
     <section className="area-card" aria-label={t("areaCard")}>
       <div className="area-head">
@@ -403,7 +413,8 @@ export function AreaCard() {
             {temp(now.tempC)}
             <Icon name={`sky-${now.sky}`} size={20} />
             <span className="visually-hidden">
-              {t(SKY[now.sky])}, {t("areaForecastAt", { time: formatTime(new Date(now.time)) })}
+              {t(SKY[now.sky])},{" "}
+              {t("areaForecastAt", { time: formatTimeAt(Date.parse(now.time), timeZone) })}
             </span>
           </button>
         ) : null}
@@ -411,7 +422,7 @@ export function AreaCard() {
       {credit && forecast ? (
         <p className="area-credit muted small">
           {/* the next full hour's forecast (MOSMIX is hourly): at 10:01, the one for 11:00 */}
-          {formatTime(new Date(now?.time ?? forecast.issued))} ·{" "}
+          {formatTimeAt(Date.parse(now?.time ?? forecast.issued), timeZone)} ·{" "}
           <LicensedText
             text={t("forecastSource", {
               station: stationName(forecast.station.name),
@@ -420,7 +431,7 @@ export function AreaCard() {
           />
         </p>
       ) : null}
-      <WarningRow warnings={warnings} />
+      <WarningRow warnings={warnings} timeZone={timeZone} />
       {summary ? (
         <TrafficRow summary={summary} center={view.center} countrycode={shown?.countrycode} />
       ) : null}

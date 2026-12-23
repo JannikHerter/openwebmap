@@ -1,7 +1,8 @@
 import type { ParkingSite, ParkingTypical, WeeklyOccupancy } from "@openwebmap/shared";
-import { REGION_TIME_ZONE, weekHour } from "@openwebmap/shared/week";
+import { weekHour } from "@openwebmap/shared/week";
 import { useEffect, useState } from "react";
 import { locale, t } from "../lib/i18n.ts";
+import { useZoneAt } from "../lib/zone.ts";
 import { fetchTypical, hourRange, nowVsUsual } from "./parking.ts";
 
 const percentFmt = new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 0 });
@@ -18,7 +19,7 @@ const hourName = (h: number) => hourFmt.format(Date.UTC(2026, 0, 1, h));
 const sinceFmt = new Intl.DateTimeFormat(locale, {
   day: "numeric",
   month: "short",
-  timeZone: REGION_TIME_ZONE,
+  timeZone: "UTC",
 });
 
 /**
@@ -27,6 +28,7 @@ const sinceFmt = new Intl.DateTimeFormat(locale, {
  */
 export function UsualOccupancy({ site }: { site: ParkingSite }) {
   const [typical, setTypical] = useState<ParkingTypical>();
+  const timeZone = useZoneAt()(site.lngLat);
   useEffect(() => {
     setTypical(undefined);
     const controller = new AbortController();
@@ -37,9 +39,15 @@ export function UsualOccupancy({ site }: { site: ParkingSite }) {
   }, [site.id]);
 
   if (typical?.id !== site.id) return null;
-  const compare = nowVsUsual(site, typical);
+  const compare = nowVsUsual(site, typical, timeZone);
   return (
-    <OccupancyChart typical={typical} live={compare?.now} verdict={compare?.verdict} percent />
+    <OccupancyChart
+      typical={typical}
+      live={compare?.now}
+      verdict={compare?.verdict}
+      percent
+      timeZone={timeZone}
+    />
   );
 }
 
@@ -58,8 +66,8 @@ export function OccupancyChart({
   live?: number;
   verdict?: "fuller" | "emptier" | "usual";
   percent?: boolean;
-  /** The place's, the region's by default. */
-  timeZone?: string;
+  /** The place's: the hours of `typical` are its local ones. */
+  timeZone: string;
 }) {
   const today = weekHour(Date.now(), timeZone);
   const [day, setDay] = useState(today.day);

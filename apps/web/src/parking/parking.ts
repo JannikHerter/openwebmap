@@ -136,10 +136,11 @@ const UNUSUAL_POINTS = 15;
 export function nowVsUsual(
   site: ParkingSite,
   typical: ParkingTypical,
+  timeZone: string,
   now = Date.now(),
 ): { now: number; usual: number; verdict: "fuller" | "emptier" | "usual" } | undefined {
   const live = percentTaken(site);
-  const { day, hour } = weekHour(now);
+  const { day, hour } = weekHour(now, timeZone);
   const usual = typical.week[day]?.[hour];
   if (live === undefined || usual === undefined || usual === null) return undefined;
   const diff = live - usual;

@@ -1121,5 +1121,8 @@
   "transitBike": "Fiets meenemen",
   "transitBikeNote": "Alleen verbindingen die fietsen meenemen. Waar de vervoerder niets aangeeft, nemen we aan: stoptreinen, S-Bahn, metro, trams en veerboten wel, langeafstandstreinen en bussen niet. Controleer dit bij de vervoerder, ook of je een fietskaartje nodig hebt.",
   "transitParkRide": "Met de auto naar een P+R",
-  "transitParkRideNote": "Rijdt naar een P+R-parkeerplaats uit OpenStreetMap, tot ongeveer 25 minuten ver, en loopt van daar naar de halte. De auto blijft daar staan: de terugweg wordt niet gepland."
+  "transitParkRideNote": "Rijdt naar een P+R-parkeerplaats uit OpenStreetMap, tot ongeveer 25 minuten ver, en loopt van daar naar de halte. De auto blijft daar staan: de terugweg wordt niet gepland.",
+  "localTime": "{time} plaatselijke tijd",
+  "localTimeLabel": "plaatselijke tijd",
+  "localTimes": "Tijden in de plaatselijke tijd van elke halte."
 }

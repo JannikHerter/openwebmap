@@ -1,4 +1,5 @@
 import type { TrafficEvent } from "@openwebmap/shared";
+import { REGION_TIME_ZONE } from "@openwebmap/shared/week";
 import {
   memo,
   type ReactNode,
@@ -12,10 +13,17 @@ import {
 import { createPortal } from "react-dom";
 import { RouteZones } from "../lez/RouteZones.tsx";
 import { useDistances } from "../lib/DistanceSettings.tsx";
-import { formatDateTime, formatDecimal, formatDuration, formatTime } from "../lib/format.ts";
+import {
+  formatDateTimeAt,
+  formatDecimal,
+  formatDuration,
+  formatSpan,
+  formatTimeAt,
+} from "../lib/format.ts";
 import type { LngLat } from "../lib/geo.ts";
 import { locale, type MessageKey, speechLanguage, t, tn } from "../lib/i18n.ts";
 import { countryAt, expandedRegion, inCountries } from "../lib/region.ts";
+import { useZoneAt } from "../lib/zone.ts";
 import { LiveShare, LiveShareSection } from "../live/LiveShare.tsx";
 import { useMap } from "../map/MapView.tsx";
 import { withOneLanguage } from "../nav/wording.ts";
@@ -894,6 +902,9 @@ function PlannedWorks({
   incomplete: boolean;
 }) {
   const dispatch = useDispatch();
+  const zoneAt = useZoneAt();
+  const eventZone = ({ geometry }: TrafficEvent) =>
+    zoneAt((geometry.type === "Point" ? geometry.coordinates : geometry.coordinates[0]) as LngLat);
   // feeds list one site per direction or stretch: the same title and dates once in the list
   const seen = new Set<string>();
   const shown = events.filter((e) => {
@@ -951,7 +962,7 @@ function PlannedWorks({
                 {e.endsAt ? (
                   <span className="muted">
                     {" · "}
-                    {t("plannedUntil", { date: formatDateTime(e.endsAt) })}
+                    {t("plannedUntil", { date: formatDateTimeAt(e.endsAt, eventZone(e)) })}
                   </span>
                 ) : null}
               </li>
@@ -1066,9 +1077,12 @@ export function DirectionsPanel() {
   // says when, so the summary leaves "Arrival" out
   const outingRoute = state.outing && (mode === "pedestrian" || mode === "bicycle");
   const arrival =
-    route && !outingRoute
-      ? new Date((route.departAt ?? Date.now()) + route.timeS * 1000)
-      : undefined;
+    route && !outingRoute ? (route.departAt ?? Date.now()) + route.timeS * 1000 : undefined;
+  // each end on its own clock: Germany to Finland arrives on Finnish time
+  const zoneAt = useZoneAt();
+  const [startZone, endZone] = [shape?.[0], shape?.at(-1)].map((p) =>
+    p ? zoneAt(p) : REGION_TIME_ZONE,
+  ) as [string, string];
 
   // the car tab says what drives: "Truck" with truck routing on
   const modeLabel = (mode: TravelMode, label: (typeof MODES)[number]["label"]) => {
@@ -1260,8 +1274,8 @@ export function DirectionsPanel() {
                 <span className={routes.length === 1 ? "muted" : "route-summary-main one-line"}>
                   <span>
                     {route.departAt !== undefined
-                      ? `${formatTime(new Date(route.departAt))}–${formatTime(arrival)}`
-                      : t("arriveAround", { time: formatTime(arrival) })}
+                      ? formatSpan([route.departAt, startZone], [arrival, endZone], "–")
+                      : t("arriveAround", { time: formatTimeAt(arrival, endZone) })}
                   </span>
                   {/* several routes, the list scrolled away: which one Start is for. Drawn
                       before the time, left out where both don't fit on the line (the bar

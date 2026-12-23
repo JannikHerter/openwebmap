@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useDistances } from "../lib/DistanceSettings.tsx";
 import { formatDuration } from "../lib/format.ts";
 import { t } from "../lib/i18n.ts";
+import { useZoneAt } from "../lib/zone.ts";
 import { useMap } from "../map/MapView.tsx";
 import { LABELS_START_LAYER } from "../map/style.ts";
 import { useAppState, useDispatch } from "../state.tsx";
@@ -102,9 +103,10 @@ export function HikesPanel() {
   const [active, setActive] = useState<number | undefined>();
   useStagesLayer(stages, active);
   // the day of the hike: the time chosen for trips, else this morning or the next
-  const [time] = useState(() => transitTime.time ?? hikingDay(Date.now()));
-
   const at = route ? hikes?.at : homeAt;
+  const [opened] = useState(() => ({ at: Date.now(), time: transitTime.time }));
+  const timeZone = useZoneAt()(at ?? [0, 0]);
+  const time = opened.time ?? hikingDay(opened.at, timeZone);
   const range = STAGE_LENGTHS[length] ?? STAGE_LENGTHS[1];
   useEffect(() => {
     if (!at) return;

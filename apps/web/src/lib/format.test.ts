@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { formatAgo, formatDateTime, kilometres, miles } from "./format.ts";
+import {
+  formatAgo,
+  formatDateTime,
+  formatDateTimeAt,
+  formatSpan,
+  formatTimeAt,
+  isElsewhere,
+  kilometres,
+  miles,
+  sameDay,
+} from "./format.ts";
 
 const { formatDistance, formatManeuverDistance } = kilometres;
 
@@ -20,6 +30,43 @@ describe("formatDateTime", () => {
     const now = new Date("2026-11-25T12:00:00Z");
     expect(formatDateTime("2026-12-01T09:00:00Z", now)).not.toMatch(/2026/);
     expect(formatDateTime("2029-11-12T09:00:00Z", now)).toMatch(/2029/);
+  });
+});
+
+describe("times elsewhere", () => {
+  const at = Date.parse("2026-12-01T22:30:00Z");
+  const onDeviceIn = <T>(zone: string, read: () => T): T => {
+    const before = process.env.TZ;
+    process.env.TZ = zone;
+    try {
+      return read();
+    } finally {
+      process.env.TZ = before;
+    }
+  };
+
+  it("are marked only where the device's clock shows another time", () => {
+    onDeviceIn("Europe/Vienna", () => {
+      expect(isElsewhere(at, "Europe/Berlin")).toBe(false);
+      expect(isElsewhere(at, "Europe/Lisbon")).toBe(true);
+      expect(formatTimeAt(at, "Europe/Berlin")).toBe("23:30");
+      expect(formatTimeAt(at, "Europe/Lisbon")).toBe("22:30 local time");
+      expect(formatTimeAt(at, "Europe/Helsinki")).toBe("00:30 local time");
+      expect(formatDateTimeAt(at, "Europe/Helsinki")).toMatch(/Dec.* 2.*00:30 local time$/);
+      expect(formatDateTimeAt(at)).toMatch(/Dec.* 1.*23:30$/);
+    });
+  });
+
+  it("read each on the clock of its place", () => {
+    const [berlin, lisbon, helsinki] = ["Europe/Berlin", "Europe/Lisbon", "Europe/Helsinki"];
+    onDeviceIn("Europe/Berlin", () => {
+      expect(formatSpan([at - 3_600_000, berlin], [at, berlin])).toBe("22:30 – 23:30");
+      expect(formatSpan([at - 3_600_000, berlin], [at, lisbon], "–")).toBe(
+        "22:30–22:30 local time",
+      );
+      expect(sameDay([at, berlin], [at, lisbon])).toBe(true);
+      expect(sameDay([at, berlin], [at, helsinki])).toBe(false);
+    });
   });
 });
 

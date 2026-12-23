@@ -1,33 +1,24 @@
 import { useEffect, useRef, useState } from "react";
-import { HOUR } from "../lib/format.ts";
+import { formatTime } from "../lib/format.ts";
 import { locale, t } from "../lib/i18n.ts";
-import { PLACE_ZONE, placeHours, placeNow } from "../place/openingHours.ts";
-
-const date = new Intl.DateTimeFormat(locale, {
-  timeZone: PLACE_ZONE,
-  weekday: "long",
-  day: "numeric",
-  month: "short",
-});
-const time = new Intl.DateTimeFormat(locale, {
-  timeZone: PLACE_ZONE,
-  hour: HOUR,
-  minute: "2-digit",
-});
+import { placeHours, placeNow } from "../place/openingHours.ts";
 
 export function NearbyHoursDialog({
+  timeZone,
   value,
   onChange,
   onClose,
 }: {
+  /** Of the area searched: its hours are offered. */
+  timeZone: string;
   value: boolean | number;
   onChange: (value: number | false) => void;
   onClose: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
-  const [days] = useState(() => placeHours());
+  const [days] = useState(() => placeHours(timeZone));
   const [hour, setHour] = useState(() =>
-    placeNow(typeof value === "number" ? new Date(value) : undefined).getHours(),
+    placeNow(typeof value === "number" ? value : Date.now(), timeZone).getHours(),
   );
   const [day, setDay] = useState(() =>
     Math.max(
@@ -35,6 +26,12 @@ export function NearbyHoursDialog({
       days.findIndex((hours) => hours.get(hour) === value),
     ),
   );
+  const date = new Intl.DateTimeFormat(locale, {
+    timeZone,
+    weekday: "long",
+    day: "numeric",
+    month: "short",
+  });
   const options = days[day];
   // Switching to the spring clock-change day while 02:00 was selected.
   const selected = options?.has(hour) ? hour : hour + 1;
@@ -62,7 +59,7 @@ export function NearbyHoursDialog({
         <select value={selected} onChange={(e) => setHour(Number(e.target.value))}>
           {Array.from(options ?? [], ([h, ms]) => (
             <option key={h} value={h}>
-              {time.format(ms)}
+              {formatTime(ms, timeZone)}
             </option>
           ))}
         </select>

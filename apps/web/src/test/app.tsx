@@ -87,6 +87,8 @@ export interface AppOptions {
   position?: [number, number] | "denied" | null;
   /** Starts a clock at this time, which `tick()` moves: for delays and dates. */
   now?: number | string;
+  /** The device's time zone ("Europe/Berlin"). Default: the machine's. */
+  timeZone?: string;
   /** Opens the app again in the same test: with what it stored. */
   keepStorage?: boolean;
 }
@@ -98,8 +100,12 @@ let closeApp: (() => void) | undefined;
 /** Opens the app at a URL (`/?place=…#map=…`) as a fresh page. */
 export async function openApp(url = "/", options: AppOptions = {}) {
   const { stored = {}, routes = {}, mobile = false, position = [13.405, 52.52] } = options;
-  const { now, keepStorage } = options;
+  const { now, timeZone, keepStorage } = options;
   stillOpen();
+  if (timeZone) {
+    vi.stubEnv("TZ", timeZone);
+    onTestFinished(() => void vi.unstubAllEnvs());
+  }
   // a new page: modules read the URL and the storage once, when they load
   vi.resetModules();
   vi.doMock("maplibre-gl", () => fakeMapLibre);

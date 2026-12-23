@@ -21,10 +21,11 @@ import {
   type Route,
 } from "../directions/valhalla.ts";
 import { useDistances } from "../lib/DistanceSettings.tsx";
-import { formatDuration, formatTime } from "../lib/format.ts";
+import { formatDuration, formatTime, isElsewhere } from "../lib/format.ts";
 import { bboxOf, bearingDeg, cumulative, distanceM, type LngLat, pointAlong } from "../lib/geo.ts";
 import { direction, speechLanguage, t, tSpeech } from "../lib/i18n.ts";
 import { useStored, writeStored } from "../lib/storage.ts";
+import { useZoneAt } from "../lib/zone.ts";
 import { gl } from "../map/gl.ts";
 import { useMap } from "../map/MapView.tsx";
 import { BASEMAP_SOURCE, OVERLAY_SOURCE } from "../map/style.ts";
@@ -1294,8 +1295,13 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
   }, [arrived]);
 
   const next = progress?.next;
-  const eta = progress ? formatTime(new Date(Date.now() + progress.remainingS * 1000)) : "";
   const destination = waypoints[waypoints.length - 1];
+  const zoneAt = useZoneAt();
+  // on the clock of the destination: a drive to Finland arrives on Finnish time
+  const etaMs = progress ? Date.now() + progress.remainingS * 1000 : 0;
+  const etaZone = destination?.lngLat ? zoneAt(destination.lngLat) : undefined;
+  const eta = progress ? formatTime(etaMs, etaZone) : "";
+  const etaElsewhere = progress && etaZone !== undefined && isElsewhere(etaMs, etaZone);
   // Fit on entry or a new route. Position updates still move the marker and update
   // guidance, without taking the overview away or zooming on every fix.
   useEffect(() => {
@@ -1518,7 +1524,15 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
       <div className="nav-footer">
         {progress ? (
           <div className="nav-eta">
-            <strong>{eta}</strong>
+            <strong>
+              {etaElsewhere ? (
+                <>
+                  {eta} <small>{t("localTimeLabel")}</small>
+                </>
+              ) : (
+                eta
+              )}
+            </strong>
             <span>
               {formatDuration(progress.remainingS)} · {formatDistance(progress.remainingM)}
             </span>

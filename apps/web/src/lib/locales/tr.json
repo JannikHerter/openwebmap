@@ -1121,5 +1121,8 @@
   "transitBike": "Bisikletimi yanıma al",
   "transitBikeNote": "Yalnızca bisiklet taşıyan bağlantılar. İşletmecinin bilgi vermediği yerlerde bölgesel trenlerin, S-Bahn, metro, tramvay ve vapurların taşıdığını, uzun mesafe trenleri ve otobüslerin taşımadığını varsayıyoruz: işletmeciyle ve bisiklet bileti gerekip gerekmediğini kontrol edin.",
   "transitParkRide": "Arabayla P+R otoparkına git",
-  "transitParkRideNote": "OpenStreetMap’teki en fazla yaklaşık 25 dakika uzaklıktaki bir park et-devam et otoparkına gider, oradan durağa yürür. Araba orada kalır: dönüş yolu planlanmaz."
+  "transitParkRideNote": "OpenStreetMap’teki en fazla yaklaşık 25 dakika uzaklıktaki bir park et-devam et otoparkına gider, oradan durağa yürür. Araba orada kalır: dönüş yolu planlanmaz.",
+  "localTime": "{time} yerel saatle",
+  "localTimeLabel": "yerel saat",
+  "localTimes": "Saatler her durağın yerel saatidir."
 }

@@ -14,6 +14,7 @@ import {
 } from "./outing.ts";
 
 const H = 3_600_000;
+const DEVICE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 const T0 = Date.UTC(2026, 11, 12, 7, 0); // Saturday 08:00 in Germany
 
 const route = (shape: LngLat[], timeS: number, extra: Partial<Route> = {}): Route =>
@@ -82,7 +83,7 @@ describe("bestItinerary and endOfDay", () => {
     expect(bestItinerary([{ ...itinerary(T0, T0 + H), cancelled: true }], false)).toBeUndefined();
   });
   it("is 23:59 of the same local day", () => {
-    const end = new Date(endOfDay(T0));
+    const end = new Date(endOfDay(T0, DEVICE));
     expect([end.getHours(), end.getMinutes()]).toEqual([23, 59]);
     expect(end.getDate()).toBe(new Date(T0).getDate());
   });
@@ -219,7 +220,7 @@ describe("the last train during a slow Approach", () => {
     expect(asked[1]).toMatchObject({
       from: END,
       to: HOME,
-      time: endOfDay(morning),
+      time: endOfDay(morning, DEVICE),
       arriveBy: true,
     });
     expect(retries).toHaveLength(0);
@@ -231,7 +232,7 @@ describe("the last train during a slow Approach", () => {
     const plan = await result;
     expect(asked[2]?.time).toBe(plan.tourEnd);
     expect(retries).toHaveLength(2);
-    expect(plan.lastReturn?.start).toBe(endOfDay(morning) - H);
+    expect(plan.lastReturn?.start).toBe(endOfDay(morning, DEVICE) - H);
   });
 
   it("still asks at the usual time if the early last train request already failed", async () => {
@@ -239,7 +240,7 @@ describe("the last train during a slow Approach", () => {
     const result = planOuting(input, undefined, deps);
     await vi.runAllTimersAsync();
     release(itinerary(morning, morning + H));
-    expect((await result).lastReturn?.start).toBe(endOfDay(morning) - H);
+    expect((await result).lastReturn?.start).toBe(endOfDay(morning, DEVICE) - H);
     expect(asked.filter((q) => q.arriveBy)).toHaveLength(2);
   });
 
@@ -251,11 +252,11 @@ describe("the last train during a slow Approach", () => {
     release(itinerary(next, next + H));
     const plan = await result;
     expect(asked.filter((q) => q.arriveBy).map((q) => q.time)).toEqual([
-      endOfDay(morning),
-      endOfDay(next),
+      endOfDay(morning, DEVICE),
+      endOfDay(next, DEVICE),
     ]);
-    expect(retries.map((q) => q.time)).toEqual([endOfDay(next)]);
-    expect(plan.lastReturn?.start).toBe(endOfDay(next) - H);
+    expect(retries.map((q) => q.time)).toEqual([endOfDay(next, DEVICE)]);
+    expect(plan.lastReturn?.start).toBe(endOfDay(next, DEVICE) - H);
   });
 
   it("doesn't start a search home while the Approach retries with a longer walk", async () => {
@@ -283,7 +284,7 @@ describe("the last train during a slow Approach", () => {
     for (const change of [
       { approach: "parkride" as const },
       { time: { arriveBy: true, time: morning } },
-      { time: { arriveBy: false, time: endOfDay(morning) - 60_000 } },
+      { time: { arriveBy: false, time: endOfDay(morning, DEVICE) - 60_000 } },
     ]) {
       const { deps, asked, release } = holdApproach();
       const result = planOuting({ ...input, ...change }, undefined, deps);

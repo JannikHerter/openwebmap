@@ -1121,5 +1121,8 @@
   "transitBike": "Take my bike along",
   "transitBikeNote": "Only connections that carry bikes. Where the operator says nothing, we assume regional trains, S-Bahn, U-Bahn, trams and ferries take them and long-distance trains and buses don’t: check with the operator, and whether you need a bike ticket.",
   "transitParkRide": "Drive to a P+R car park",
-  "transitParkRideNote": "Drives to a park-and-ride car park from OpenStreetMap, up to about 25 minutes away, and walks from there to the stop. The car stays there: the way back isn’t planned."
+  "transitParkRideNote": "Drives to a park-and-ride car park from OpenStreetMap, up to about 25 minutes away, and walks from there to the stop. The car stays there: the way back isn’t planned.",
+  "localTime": "{time} local time",
+  "localTimeLabel": "local time",
+  "localTimes": "Times are local to each stop."
 }
