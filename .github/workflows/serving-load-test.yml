@@ -1,0 +1,166 @@
+name: Serving load test
+
+# Can one machine serve these files? Starts the whole stack with the memory limits of
+# infra/compose.16gb.yml on data that other runs built, sends routes, transit plans, searches,
+# map tiles and road matching at the same time, and reports latencies, errors, memory, disk
+# reads and OOM kills (docs/development.md#serving-load-test). By hand only: before the region
+# grows, or before a limit changes. It uploads nothing to the serve host and asks no public feed.
+#
+#   gh workflow run serving-load-test.yml -f routing=<run id>/<artifact> \
+#     -f timetable=<run id>/<artifact> -f search=<run id>/<artifact> -f countries="de nl; all"
+
+on:
+  workflow_dispatch:
+    inputs:
+      routing:
+        description: "<run id>/<artifact> with valhalla_tiles.tar, traffic.tar, valhalla.json, admins.sqlite, timezones.sqlite"
+        type: string
+        required: true
+      timetable:
+        description: "<run id>/<artifact> with MOTIS' data folder; empty: without public transport"
+        type: string
+        default: ""
+      search:
+        description: "<run id>/<artifact> with the geocoder's index; empty: without search"
+        type: string
+        default: ""
+      countries:
+        description: "Where the requests are: ISO codes or all; several sets after one another with ;"
+        type: string
+        default: all
+      requests:
+        description: "<run id>/<artifact> of an earlier load test, to send exactly its requests"
+        type: string
+        default: ""
+      motis_image:
+        description: "<run id>/<artifact> with an image (docker save, .zst); empty: the daily import's"
+        type: string
+        default: ""
+      version:
+        description: "Commit of the images; empty: the newest on this branch that has them"
+        type: string
+        default: ""
+      limits:
+        description: "Other limits than compose.16gb.yml's, e.g. MOTIS_MEMORY=3g VALHALLA_MEMORY=8.5g"
+        type: string
+        default: ""
+      rates:
+        description: "Load, in multiples of production's busiest minute"
+        type: string
+        default: "1 10 30"
+      seconds:
+        description: "Seconds per load"
+        type: string
+        default: "120"
+
+permissions:
+  contents: read
+  # the other runs' artifacts
+  actions: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  test:
+    # 4 vCPU, 16 GB like the serve host's 8 vCPU, 16 GB
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      OWM_IMAGES: ghcr.io/jannikherter/openwebmap
+      MOTIS_IMAGE: localhost/openwebmap-motis:2.11.4-mmap
+      ROUTING: ${{ inputs.routing }}
+      TIMETABLE: ${{ inputs.timetable }}
+      SEARCH: ${{ inputs.search }}
+      REQUESTS: ${{ inputs.requests }}
+      MOTIS_FROM: ${{ inputs.motis_image }}
+      COUNTRIES: ${{ inputs.countries }}
+      RATES: ${{ inputs.rates }}
+      SECONDS_PER_RATE: ${{ inputs.seconds }}
+      LIMITS: ${{ inputs.limits }}
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 100
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Room on the disk
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup \
+            /opt/hostedtoolcache/CodeQL /usr/share/swift /usr/share/miniconda /opt/microsoft /opt/google &
+          docker image prune -af >/dev/null
+          sudo swapoff -a
+          sudo rm -f /swapfile /mnt/swapfile
+          wait
+          df -h /
+      - name: Limits and images
+        run: |
+          for l in $LIMITS; do
+            [[ $l =~ ^[A-Z_]+=[0-9a-z.]+$ ]] || { echo "::error::not a limit: $l"; exit 1; }
+            echo "$l" >>"$GITHUB_ENV"
+          done
+          if [[ -z $VERSION ]]; then
+            for c in $(git rev-list --first-parent HEAD); do
+              if docker manifest inspect "$OWM_IMAGES/valhalla:$c" >/dev/null 2>&1; then VERSION=$c; break; fi
+            done
+          fi
+          [[ -n $VERSION ]] || { echo "::error::no commit with images found"; exit 1; }
+          echo "images of $VERSION"
+          echo "OWM_VERSION=$VERSION" >>"$GITHUB_ENV"
+          for s in valhalla geocoder transit traffic places gateway; do
+            docker pull -q "$OWM_IMAGES/$s:$VERSION" &
+          done
+          wait
+      - if: inputs.timetable != '' && inputs.motis_image == ''
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: motis.tar
+          key: transit-motis-${{ hashFiles('scripts/data/build-transit-motis.sh', 'scripts/data/transit-motis/*.patch') }}
+          fail-on-cache-miss: true
+      - name: Data
+        run: |
+          get() { # <run id>/<artifact> <folder>
+            [[ $1 =~ ^[0-9]+/[A-Za-z0-9._-]+$ ]] || { echo "::error::not <run id>/<artifact>: $1"; exit 1; }
+            gh run download "${1%%/*}" -n "${1#*/}" -D "$2"
+          }
+          in="$RUNNER_TEMP/in"
+          mkdir -p "$in"
+          if [[ -n $MOTIS_FROM ]]; then
+            get "$MOTIS_FROM" "$in/motis"
+            loaded="$(find "$in/motis" -name '*.zst' -exec zstd -dc {} + | docker load | sed -n 's/^Loaded image: //p' | head -1)"
+            [[ -n $loaded ]] || { echo "::error::no image in $MOTIS_FROM"; exit 1; }
+            echo "MOTIS_IMAGE=$loaded" >>"$GITHUB_ENV"
+            rm -r "$in/motis"
+          elif [[ -s motis.tar ]]; then
+            docker load -i motis.tar
+            rm motis.tar
+          fi
+          if [[ -n $REQUESTS ]]; then
+            get "$REQUESTS" "$in/requests"
+            echo "SETS_DIR=$in/requests" >>"$GITHUB_ENV"
+          fi
+          # one after another: the disk holds each packed and unpacked for a moment
+          get "$ROUTING" "$in/routing"
+          scripts/bench/stack/run.sh data "$in/routing"
+          if [[ -n $TIMETABLE ]]; then
+            get "$TIMETABLE" "$in/timetable"
+            scripts/bench/stack/run.sh data "$in/timetable"
+          fi
+          if [[ -n $SEARCH ]]; then
+            get "$SEARCH" "$in/search"
+            scripts/bench/stack/run.sh data "$in/search"
+          fi
+      - name: Load
+        run: scripts/bench/stack/run.sh test out
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: load-test
+          path: out
+          retention-days: 30

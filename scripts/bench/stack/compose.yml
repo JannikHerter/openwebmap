@@ -1,0 +1,12 @@
+# The serving load test (run.sh): the stack as on the serve host, but no service polls a public
+# feed. run.sh also blocks the containers' way out, for whatever this list misses.
+services:
+  places:
+    environment:
+      PLACES_CHARGING: "0"
+      PLACES_PARKING: "0"
+      PLACES_OCCUPANCY: "0"
+      PLACES_FUEL: "0"
+      PLACES_AIR: "0"
+      PLACES_REVIEWS_MIRROR: "0"
+      PLACES_WARNINGS: "0"

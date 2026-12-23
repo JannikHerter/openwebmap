@@ -54,7 +54,13 @@ export const MIX: Record<Kind, number> = {
  * (the November benchmark drew uniformly random trips over all four countries, a worst case
  * for the page cache: docs/research/2026-11-cost-reduction.md).
  */
-export const CITIES: Array<{ name: string; at: LngLat; weight: number }> = [
+export interface City {
+  name: string;
+  at: LngLat;
+  weight: number;
+}
+
+export const CITIES: City[] = [
   { name: "Berlin", at: [13.405, 52.52], weight: 8 },
   { name: "Hamburg", at: [9.993, 53.551], weight: 5 },
   { name: "München", at: [11.576, 48.137], weight: 5 },
@@ -123,31 +129,36 @@ export function offset(from: LngLat, minM: number, maxM: number, rand: () => num
   return [r(from[0] + (dLon * 180) / Math.PI), r(from[1] + (dLat * 180) / Math.PI)];
 }
 
-function pickCity(
+export function pickCity(
   rand: () => number,
-  filter: (c: (typeof CITIES)[number]) => boolean = () => true,
+  filter: (c: City) => boolean = () => true,
+  cities: City[] = CITIES,
 ) {
-  const pool = CITIES.filter(filter);
+  const pool = cities.filter(filter);
   const total = pool.reduce((s, c) => s + c.weight, 0);
   let x = rand() * total;
   for (const c of pool) {
     x -= c.weight;
     if (x <= 0) return c;
   }
-  return pool[pool.length - 1] ?? CITIES[0];
+  return pool[pool.length - 1] ?? cities[0];
 }
 
 /** A car trip like people search: mostly within a city or the region, some long ones. */
-export function carTrip(rand: () => number): [LngLat, LngLat] {
-  const city = pickCity(rand);
+export function carTrip(rand: () => number, cities: City[] = CITIES): [LngLat, LngLat] {
+  const city = pickCity(rand, undefined, cities);
   const from = offset(city?.at ?? [0, 0], 0, 6_000, rand);
   const r = rand();
   if (r < 0.5) return [from, offset(from, 2_000, 25_000, rand)];
   const far = r < 0.85 ? [30_000, 150_000] : [150_000, 600_000];
-  const other = pickCity(rand, (c) => {
-    const d = distanceM(c.at, city?.at ?? [0, 0]);
-    return d >= (far[0] ?? 0) && d <= (far[1] ?? 0);
-  });
+  const other = pickCity(
+    rand,
+    (c) => {
+      const d = distanceM(c.at, city?.at ?? [0, 0]);
+      return d >= (far[0] ?? 0) && d <= (far[1] ?? 0);
+    },
+    cities,
+  );
   return [from, offset(other?.at ?? from, 0, 6_000, rand)];
 }
 
@@ -177,8 +188,8 @@ export function carRoute(trip: [LngLat, LngLat], exclude?: unknown[]): BenchRequ
   };
 }
 
-export function bikeRoute(rand: () => number): BenchRequest {
-  const from = offset(pickCity(rand)?.at ?? [0, 0], 0, 5_000, rand);
+export function bikeRoute(rand: () => number, cities: City[] = CITIES): BenchRequest {
+  const from = offset(pickCity(rand, undefined, cities)?.at ?? [0, 0], 0, 5_000, rand);
   return {
     kind: "bike",
     action: "route",
@@ -193,8 +204,8 @@ export function bikeRoute(rand: () => number): BenchRequest {
   };
 }
 
-export function walkRoute(rand: () => number): BenchRequest {
-  const from = offset(pickCity(rand)?.at ?? [0, 0], 0, 4_000, rand);
+export function walkRoute(rand: () => number, cities: City[] = CITIES): BenchRequest {
+  const from = offset(pickCity(rand, undefined, cities)?.at ?? [0, 0], 0, 4_000, rand);
   return {
     kind: "walk",
     action: "route",
@@ -210,8 +221,8 @@ export function walkRoute(rand: () => number): BenchRequest {
 }
 
 /** The reach panel: one contour of 10–30 minutes by car (live), bike or on foot. */
-export function isochrone(rand: () => number): BenchRequest {
-  const at = offset(pickCity(rand)?.at ?? [0, 0], 0, 5_000, rand);
+export function isochrone(rand: () => number, cities: City[] = CITIES): BenchRequest {
+  const at = offset(pickCity(rand, undefined, cities)?.at ?? [0, 0], 0, 5_000, rand);
   const r = rand();
   const costing = r < 0.5 ? "auto" : r < 0.8 ? "bicycle" : "pedestrian";
   const minutes = [10, 15, 20, 30][Math.floor(rand() * 4)] ?? 15;
@@ -265,8 +276,8 @@ export function transitTree(rand: () => number, bike: boolean): BenchRequest {
 }
 
 /** Car times from a shared car's spot to the stations around it (sources_to_targets). */
-export function transitMatrix(rand: () => number): BenchRequest {
-  const at = offset(pickCity(rand)?.at ?? [0, 0], 0, 6_000, rand);
+export function transitMatrix(rand: () => number, cities: City[] = CITIES): BenchRequest {
+  const at = offset(pickCity(rand, undefined, cities)?.at ?? [0, 0], 0, 6_000, rand);
   const n = 5 + Math.floor(rand() * 20);
   const ll = (p: LngLat) => ({ lon: p[0], lat: p[1] });
   return {
