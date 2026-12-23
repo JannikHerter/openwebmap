@@ -82,7 +82,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 FEEDS = os.path.join(ROOT, "data/transit/feeds")
 STATE = os.path.join(FEEDS, "state.json")
-UA = "OpenWebMap-data-scripts"
+UA = "timetable-fetch/1.0"
 ID = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
 
 # The licences a feed may have, as the credits name them, with their text. A feed under another

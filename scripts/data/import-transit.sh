@@ -561,7 +561,7 @@ build() {
   local forecasts="$T/build/data/occupancy.sqlite" archive="$T/build/occupancy.zip"
   rm -f "$forecasts"
   if [[ $STREET_GRAPH != 1 && " ${CONFIG_DATASETS[*]} " == *" ch "* ]]; then
-    if ! curl -fsSL --max-filesize 250000000 --max-time 180 -A OpenWebMap-data-scripts \
+    if ! curl -fsSL --max-filesize 250000000 --max-time 180 -A timetable-fetch/1.0 \
       -o "$archive" https://data.opentransportdata.swiss/dataset/occupancy-forecast-json-dataset/permalink ||
       ! python3 -I "$ROOT/scripts/data/transit-occupancy.py" "$archive" "$forecasts" "$(TZ=Europe/Zurich date +%F)"; then
       echo "    Swiss occupancy forecasts unavailable, continuing without them" >&2
