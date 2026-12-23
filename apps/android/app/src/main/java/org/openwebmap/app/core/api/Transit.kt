@@ -564,10 +564,11 @@ internal fun tripStops(trip: MotisItinerary, departure: Departure): TripStops? {
 fun upcoming(departures: List<Departure>, nowMs: Long): List<Departure> = departures.filter { it.expected >= nowMs - 60_000 }
 
 /**
- * The timetables' publishers, named with every transit result and departure board (CC BY requires
- * it): "DELFI e.V. (CC BY 4.0) · OpenOV (CC0) · …". Null when they are too many for a line
- * (scripts/data/transit-credits.ts): then the line links to the server's page that names them,
- * [TRANSIT_CREDITS_PATH]. Port of apps/web/src/transit/sources.ts.
+ * The timetables' publishers this build knows, named with every transit result and departure board
+ * (CC BY requires it): "DELFI e.V. (CC BY 4.0) · OpenOV (CC0) · …". Null when they are too many
+ * for a line (scripts/data/transit-credits.ts). The line always links to the server's page that
+ * names all of them too, [TRANSIT_CREDITS_PATH]: its region may have grown since. Port of
+ * apps/web/src/transit/sources.ts.
  */
 fun timetableCredits(publishers: List<Pair<String, String>> = TIMETABLE_PUBLISHERS): String? =
     publishers.ifEmpty { null }?.joinToString(" · ") { (name, licence) -> "$name ($licence)" }

@@ -123,6 +123,7 @@ import org.junit.runner.RunWith
 import org.openwebmap.app.core.api.Http
 import org.openwebmap.app.core.api.HttpResponse
 import org.openwebmap.app.core.api.STREET_TILES_MIN_ZOOM
+import org.openwebmap.app.core.api.TRANSIT_CREDITS_PATH
 import org.openwebmap.app.core.model.MAX_SAVED
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.PlaceLabel
@@ -2859,6 +2860,8 @@ open class AppFlowTest : AppTest() {
         waitForTag("placeForecast")
         // the credits link their licences' texts (CC BY and CC BY-SA ask for it)
         assertTrue(licenceLinks("DELFI e.V. (CC BY 4.0)").contains("https://creativecommons.org/licenses/by/4.0/"))
+        // … and the server's list of publishers: it may have more countries than this build knows
+        assertTrue(licenceLinks("DELFI e.V. (CC BY 4.0)").any { TRANSIT_CREDITS_PATH in it })
         assertTrue(licenceLinks("Deutscher Wetterdienst (CC BY 4.0)").contains("https://creativecommons.org/licenses/by/4.0/"))
         assertTrue(licenceLinks("CC BY-SA 4.0").contains("https://creativecommons.org/licenses/by-sa/4.0/"))
         // The imported review links to this review and its licence, even in a mixed list.

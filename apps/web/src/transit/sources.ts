@@ -10,8 +10,9 @@ interface Source {
 
 /**
  * Timetable sources shown as attribution with every transit result (CC BY requires it): the
- * publishers, or when they are too many for a line (scripts/data/transit-credits.ts) the page
- * that names them (apps/transit/src/credits.ts).
+ * publishers this build knows, unless they are too many for a line
+ * (scripts/data/transit-credits.ts), and always the server's page that names all of them
+ * (apps/transit/src/credits.ts): its region may have grown since.
  */
 export function timetableSources(publishers: Source[] = TIMETABLE_PUBLISHERS): Source[] {
   const all = {
@@ -19,7 +20,8 @@ export function timetableSources(publishers: Source[] = TIMETABLE_PUBLISHERS): S
     url: `/api/transit/v1/credits?lang=${language}`,
   };
   return [
-    ...(publishers.length ? publishers : [all]),
+    ...publishers,
+    all,
     { name: "MOTIS", licence: "MIT", url: "https://github.com/motis-project/motis" },
   ];
 }

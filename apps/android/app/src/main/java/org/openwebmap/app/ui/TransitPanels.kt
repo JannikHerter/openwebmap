@@ -214,7 +214,7 @@ internal fun TransitResults(vm: AppViewModel, ui: UiState) {
 /** How many departures a board shows. */
 private const val MAX_DEPARTURE_ROWS = 8
 
-/** The link to the server's page with every publisher and licence (they don't fit in a line). */
+/** The link to the server's page with every publisher and licence of its timetables. */
 @Composable
 private fun allPublishers(): AnnotatedString {
     val app = LocalContext.current.applicationContext as OwmApp
@@ -231,7 +231,8 @@ internal fun TransitAttribution(sharing: Boolean = false, timetable: Boolean = t
     val text = buildAnnotatedString {
         if (timetable) {
             append(stringResource(R.string.timetableData) + " ")
-            append(timetableCredits()?.let { licensed(it) } ?: allPublishers())
+            timetableCredits()?.let { append(licensed("$it · ")) }
+            append(allPublishers())
             append(licensed(" · $ROUTER_CREDIT"))
         }
         if (sharing) {
