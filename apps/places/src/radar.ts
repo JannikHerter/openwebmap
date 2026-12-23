@@ -218,9 +218,9 @@ export class RadarService {
     all: new Map<string, CachedImage>(),
   };
   /** The images around the measured frames (OPERA alone). */
-  private readonly arounds = new Map<string, CachedImage>();
+  private arounds = new Map<string, CachedImage>();
   /** … and around every forecast frame: nothing measured. */
-  private unmeasured: Promise<Buffer> | undefined;
+  private unmeasured: { area: AroundArea; body: Promise<Buffer> } | undefined;
   private end = 0;
   private usedAt = 0;
   private readonly inflight = new Map<string, Promise<RadarImage>>();
@@ -234,7 +234,9 @@ export class RadarService {
   private readonly userAgent: string;
 
   private readonly foreign: { radar: ForeignRadar; outlines: RadarOutlines } | undefined;
-  private readonly opera: { radar: OperaRadar; around: AroundArea | undefined } | undefined;
+  private readonly opera: { radar: OperaRadar; around: () => AroundArea | undefined } | undefined;
+  /** The images' place around DWD's, as the last frame list has it: the region can grow. */
+  private area: AroundArea | undefined;
   private lookup: Lookup | undefined;
   private readonly drawing = new Lane();
 
@@ -242,12 +244,13 @@ export class RadarService {
     userAgent: string,
     fetchImpl: typeof fetch = globalThis.fetch,
     foreign?: { radar: ForeignRadar; outlines: RadarOutlines },
-    opera?: { radar: OperaRadar; around: AroundArea | undefined },
+    opera?: { radar: OperaRadar; around: () => AroundArea | undefined },
   ) {
     this.userAgent = userAgent;
     this.fetchImpl = fetchImpl;
     this.foreign = foreign;
     this.opera = opera;
+    this.area = opera?.around();
     // the grids and the pixel lookup (~30 MB) only while someone looks at the radar
     if (foreign || opera) setInterval(() => this.trim(), 60_000).unref();
   }
@@ -299,10 +302,20 @@ export class RadarService {
         return this.capabilities.frames;
       throw err;
     }
-    const frames = radarFrames(end, this.opera?.around);
+    this.placeAround();
+    const frames = radarFrames(end, this.area);
     this.capabilities = { at: now, frames };
     this.end = end;
     return frames;
+  }
+
+  /** The area around DWD's for today's region; images made for another one are dropped. */
+  private placeAround(): void {
+    const area = this.opera?.around();
+    if (area?.bounds.join() === this.area?.bounds.join()) return;
+    this.area = area;
+    // (a new map: an image still being made for the old area ends up in the old one)
+    this.arounds = new Map();
   }
 
   /**
@@ -347,11 +360,12 @@ export class RadarService {
    * measured. Id "forecast": the one around every forecast frame.
    */
   async around(id: string, used = true): Promise<RadarImage> {
-    const area = this.opera?.around;
-    if (!area) return { status: "unknown-frame" };
     if (used) this.usedAt = Date.now();
-    if (id === "forecast") return { status: "ok", body: await this.greyAround(area) };
+    if (id === "forecast" && this.area)
+      return { status: "ok", body: await this.greyAround(this.area) };
     await this.frames();
+    const area = this.area;
+    if (!area) return { status: "unknown-frame" };
     const frame = frameInWindow(id, this.end);
     if (!frame) return { status: "unknown-frame" };
     if (frame.forecast) return { status: "ok", body: await this.greyAround(area) };
@@ -359,8 +373,8 @@ export class RadarService {
   }
 
   private greyAround(area: AroundArea): Promise<Buffer> {
-    this.unmeasured ??= drawAround(area);
-    return this.unmeasured;
+    if (this.unmeasured?.area !== area) this.unmeasured = { area, body: drawAround(area) };
+    return this.unmeasured.body;
   }
 
   private measuredAround(
@@ -381,7 +395,17 @@ export class RadarService {
       const body = rain.pixels ? await drawAround(area, rain.pixels) : await this.greyAround(area);
       return { image: { status: "ok", body }, final: rain.complete, partial: !rain.complete };
     };
-    return this.cached(this.arounds, `around:${id}`, id, frame, used, make, true, fresh, since);
+    return this.cached(
+      this.arounds,
+      `around:${area.bounds}:${id}`,
+      id,
+      frame,
+      used,
+      make,
+      true,
+      fresh,
+      since,
+    );
   }
 
   /** OPERA's rain for a frame, left out at the deadline (`late`: true once it came after all). */

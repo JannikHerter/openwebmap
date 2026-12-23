@@ -347,27 +347,39 @@ const MAX_FILES_PER_COUNTRY = 5_000;
 const MAX_POINTS = 3_000_000;
 
 export class MeteoAlarm {
-  private readonly codesOfCountries: readonly string[];
-  private readonly countries: Country[];
+  private codesOfCountries: readonly string[] = [];
+  private countries: Country[] = [];
   private readonly userAgent: string;
   private readonly fetchImpl: typeof fetch;
   private codes: CodeAreas | undefined;
+  /** Loads the area codes again; set while they are in use (`start`). */
+  private reloadAreas: (() => void) | undefined;
   private points = 0;
   private running = 0;
   private readonly waiting: Array<() => void> = [];
 
   constructor(countries: readonly string[], userAgent: string, fetchImpl: typeof fetch = fetch) {
-    this.codesOfCountries = countries.filter((c) => !OWN_FEEDS.includes(c));
     this.userAgent = userAgent;
     this.fetchImpl = fetchImpl;
-    this.countries = membersOf(countries).map((m) => ({
-      ...m,
-      alerts: new Map(),
-      unplaced: 0,
-      nextAt: 0,
-      failures: 0,
-      busy: false,
-    }));
+    this.serve(countries);
+  }
+
+  /** The region's countries, when they change: the ones it had keep their warnings. */
+  serve(countries: readonly string[]): void {
+    this.codesOfCountries = countries.filter((c) => !OWN_FEEDS.includes(c));
+    const had = new Map(this.countries.map((c) => [c.slug, c]));
+    this.countries = membersOf(countries).map(
+      (m) =>
+        had.get(m.slug) ?? {
+          ...m,
+          alerts: new Map(),
+          unplaced: 0,
+          nextAt: 0,
+          failures: 0,
+          busy: false,
+        },
+    );
+    this.reloadAreas?.();
   }
 
   /** The warnings that haven't ended. */
@@ -487,7 +499,6 @@ export class MeteoAlarm {
   }
 
   start(codeAreas: boolean, log: (line: string) => void): void {
-    if (!this.countries.length) return;
     const poll = () => void this.poll(Date.now(), log);
     const areas = async (): Promise<void> => {
       try {
@@ -498,13 +509,16 @@ export class MeteoAlarm {
       }
     };
     if (codeAreas) {
+      this.reloadAreas = () => void areas();
       void areas();
       // the outlines change a few times a year
       setInterval(areas, 7 * 86_400_000).unref();
     }
     poll();
     setInterval(poll, 20_000).unref();
-    const summary = () => log(`MeteoAlarm: ${this.summary()}`);
+    const summary = () => {
+      if (this.countries.length) log(`MeteoAlarm: ${this.summary()}`);
+    };
     setTimeout(summary, 60_000).unref();
     setInterval(summary, 600_000).unref();
   }

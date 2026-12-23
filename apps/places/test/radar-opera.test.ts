@@ -394,7 +394,7 @@ describe("the radar with OPERA", () => {
     Object.fromEntries(Array.from({ length: 16 }, (_, i) => [i + 4, () => 6])),
   );
 
-  function service(opera = true) {
+  function service(opera = true, place = () => around) {
     const asked: string[] = [];
     const fetchImpl = (async (url: string) => {
       asked.push(url);
@@ -410,7 +410,7 @@ describe("the radar with OPERA", () => {
       "test",
       fetchImpl,
       undefined,
-      opera ? { radar: new OperaRadar("test", fetchImpl), around } : undefined,
+      opera ? { radar: new OperaRadar("test", fetchImpl), around: place } : undefined,
     );
     const app = createApp({ radar } as unknown as Parameters<typeof createApp>[0]);
     const get = async (path: string) => {
@@ -482,6 +482,25 @@ describe("the radar with OPERA", () => {
     // DWD's grid ends inside the image: grey too, not dry
     expect(look(frame.body)).toMatchObject({ middle: GREY, corner: GREY });
     expect(asked.some((u) => u.includes("OPERA@"))).toBe(false);
+  });
+
+  it("follows a region that grows while it runs, with no image of the old size", async () => {
+    let place = around;
+    const { get, whole } = service(true, () => place);
+    await get("frames");
+    expect(look((await whole("202612231200/around")).body).width).toBe(around?.width);
+    place = aroundArea({ west: -9.4, south: 35.9, east: 30, north: 60 });
+    expect(place?.bounds).not.toEqual(around?.bounds);
+    // (the frame list is asked for again after its minute)
+    vi.setSystemTime(now + 5 * 60_000);
+    await expect
+      .poll(async () => JSON.parse((await get("frames")).body.toString()).around, {
+        timeout: 50_000,
+      })
+      .toEqual({ bounds: place?.bounds });
+    const size = { width: place?.width, height: place?.height };
+    expect(look((await whole("202612231200/around")).body)).toMatchObject(size);
+    expect(look((await get("forecast/around")).body)).toMatchObject(size);
   });
 
   it("can be switched off", async () => {

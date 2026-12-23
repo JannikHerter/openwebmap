@@ -193,6 +193,21 @@ describe("polling MeteoAlarm", () => {
     expect(at(store)).toEqual([]);
   });
 
+  it("asks for a country the region gains while it runs, and keeps the others' warnings", async () => {
+    const { answers, asked, impl } = server({ [SWISS]: feedOf("ice"), ice: CAP });
+    const store = new MeteoAlarm(["de"], "test", impl);
+    await store.poll(DURING);
+    expect(asked).toEqual([]);
+    store.serve(["de", "ch"]);
+    await store.poll(DURING);
+    expect(asked).toEqual([SWISS, "ice"]);
+    answers[SWISS] = 503;
+    store.serve(["de", "ch", "no"]);
+    await store.poll(DURING + 20_000);
+    expect(asked.slice(2)).toEqual([expect.stringContaining("norway")]);
+    expect(at(store)).toEqual(["meteoalarm:ice:0"]);
+  });
+
   it("asks again a minute after a failure and keeps the last warnings meanwhile", async () => {
     const { answers, asked, impl } = server({ [SWISS]: feedOf("ice"), ice: CAP });
     const store = new MeteoAlarm(["ch"], "test", impl);

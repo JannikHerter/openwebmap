@@ -14,6 +14,12 @@ export interface Bounds {
 }
 
 let served = BUILT_IN_REGION;
+const listeners: Array<() => void> = [];
+
+/** `changed` is called whenever the region is another one than before. */
+export function onRegionChange(changed: () => void): void {
+  listeners.push(changed);
+}
 
 /** Where our detailed map is. Elsewhere isn't ours to proxy, keep or pass on. */
 export function region(): Bounds {
@@ -41,7 +47,9 @@ export const inBounds = (b: Bounds, lat: number, lon: number) =>
   lon >= b.west && lon <= b.east && lat >= b.south && lat <= b.north;
 
 export function setRegion(region: ServedRegion): void {
+  if (sameRegion(region, served)) return;
   served = region;
+  for (const changed of listeners) changed();
 }
 
 /**
@@ -64,7 +72,7 @@ export function watchRegion(file: string, log: (msg: string) => void): void {
       next = BUILT_IN_REGION;
     }
     if (sameRegion(next, served)) return;
-    served = next;
+    setRegion(next);
     log(`region: ${served.countries.join(" ")}, ${served.bounds.join(",")}`);
   };
   read();

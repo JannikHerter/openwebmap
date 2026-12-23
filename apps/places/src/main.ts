@@ -34,7 +34,7 @@ import { aroundArea } from "./radar/area.ts";
 import { ForeignRadar } from "./radar/foreign.ts";
 import { OperaRadar } from "./radar/opera.ts";
 import { type RadarOutlines, RadarService } from "./radar.ts";
-import { region, servedCountries, watchRegion } from "./region.ts";
+import { onRegionChange, region, servedCountries, watchRegion } from "./region.ts";
 import { ReviewMirror } from "./reviews.ts";
 import { createApp } from "./server.ts";
 import { refreshPanoramaxInstances } from "./street.ts";
@@ -124,6 +124,7 @@ const coverage = JSON.parse(
 // PLACES_METEOALARM_AREAS=1 also places the warnings that name their area only by a code, with
 // EUMETNET's outlines: not without its permission (docs/data-sources/licence-requests.md)
 const meteoalarm = new MeteoAlarm(servedCountries(), config.userAgent);
+onRegionChange(() => meteoalarm.serve(servedCountries()));
 const outlines = (own: boolean) =>
   Object.entries(coverage)
     .filter(([code]) => OWN_FEEDS.includes(code.slice(0, 2).toLowerCase()) === own)
@@ -187,7 +188,7 @@ const app = createApp({
       : undefined,
     // Europe's radars (EUMETNET OPERA) where those three have nothing; PLACES_RADAR_OPERA=0: not
     process.env.PLACES_RADAR_OPERA !== "0"
-      ? { radar: new OperaRadar(config.userAgent), around: aroundArea(region()) }
+      ? { radar: new OperaRadar(config.userAgent), around: () => aroundArea(region()) }
       : undefined,
   ),
   android: new AndroidReleases(config.androidRepo, config.userAgent),
