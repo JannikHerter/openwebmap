@@ -812,6 +812,10 @@ Many agents build on one machine, so `gradle.properties` is set for little CPU t
 - **CI's `android` job keeps C2 for Gradle.** Lint analyses the app inside Gradle for minutes, and
   took 1.6 to 2 times as long without it. For a full run with lint on a machine of your own:
   `./gradlew -Dorg.gradle.jvmargs="-Xmx4g -Dfile.encoding=UTF-8" :app:lintDebug …`.
+- **Idle daemons exit after 5 min**, not 30. An idle pair held up to 4 GB. The daemons' logs of 469
+  builds (8 to 23 December, desktop) say how far apart builds are: with 30 min 12% of them had to start a
+  daemon, with 10 min 23%, with 5 min 31%, with 3 min 36%. A start costs about 20 s of CPU time. In
+  return daemons idle for 16 hours instead of 52.
 
 ### Our MapLibre
 

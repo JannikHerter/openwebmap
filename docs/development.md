@@ -340,8 +340,8 @@ memory after a job releases its slot.
   Keep the serving host and other worktrees' running jobs untouched.
 - **Gradle daemons belong to every worktree**: `./gradlew --stop` stops the builds of all of
   them ("Gradle build daemon disappeared unexpectedly" elsewhere), so does `pkill java`. Stop
-  only a daemon you started, by its PID, or leave it: an idle one exits after 30 min
-  (`org.gradle.daemon.idletimeout`).
+  only a daemon you started, by its PID, or leave it: an idle one exits after 5 min
+  ([why](android.md#cheap-builds)).
 - **`/tmp` is in RAM** on many Linux desktops (tmpfs, up to half the memory). Big copies and
   build outputs belong on disk, e.g. in the worktree.
 
