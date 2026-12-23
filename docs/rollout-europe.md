@@ -43,9 +43,11 @@ ssh $box
 cd openwebmap
 sed -n 's/^OWM_VERSION=//p' infra/.env           # note it: the version to go back to
 mkdir -p data/keep/tiles
-cp -al data/valhalla data/geocoder/index data/keep/
+cp -alx data/valhalla data/geocoder/index data/keep/   # -x: not into a packed graph's mount
 ln data/tiles/*.pmtiles data/keep/tiles/
 ```
+
+Is there a `data/keep` from an earlier update? Delete it first (`rm -rf data/keep`).
 
 ### Step 1: deploy
 
@@ -107,9 +109,16 @@ more have to be uploaded (uncompressed: 18 min at 40 Mbit/s).
 | Offline regions | `tail data/logs/build-offline.log` ends without an error (1–3 h later) |
 
 - **Terrain** (#725) stays as it is: the server keeps a terrain file for 90 days, so the smaller one comes with the
-  first update after 2026-03-11. `FORCE=1` does it now, but downloads everything else again too. It saves 0.5 GB.
+  first update after 2027-03-11. `FORCE=1` does it now, but downloads everything else again too. It saves 0.5 GB.
 - **If it stops:** each part is checked with a real query and swapped back by itself. Fix the cause, then
-  `scripts/data/remote-build.sh local $box fetch swap` and `scripts/data/monthly-update.sh $box offline`.
+  go on at the upload. `STEPS` leaves out the timetables: without it, your PC's old ones would replace the server's.
+
+  ```bash
+  STEPS="download tiles terrain overture worship search routing overlays" \
+    scripts/data/remote-build.sh local $box fetch swap
+  scripts/data/monthly-update.sh $box offline
+  ```
+
 - **Single parts**, for example only the map: `STEPS="tiles" scripts/data/remote-build.sh local $box`.
 
 #### Go back after step 3
@@ -120,7 +129,12 @@ From the copies of step 0, on the server in `~/openwebmap`, only the part that i
 # routing (also needed before an older Valhalla image: that one would take 1,000 km bike rides
 # without the bounds and be busy with one for minutes)
 scripts/data/packed-files.sh drop data/valhalla-old
-cp -al data/keep/valhalla data/valhalla-old && scripts/data/build-routing.sh rollback
+cp -al data/keep/valhalla data/valhalla-old
+if [ -e data/valhalla-old/packed.erofs ]; then   # the kept graph was packed already
+  sudo /usr/local/sbin/owm-packed-files mount "$PWD/data/valhalla-old"
+fi
+ls -lL data/valhalla-old/valhalla_tiles.tar      # must show the graph (8 GB or more), or stop here
+scripts/data/build-routing.sh rollback
 
 # search (also needed before an older geocoder image: nobody tried it with the new index)
 cp -al data/keep/index data/geocoder/index.next
@@ -134,8 +148,23 @@ for f in basemap shields; do
 done
 ```
 
-Before going back to scripts from before 2026-12-23, also unpack what is packed:
-`scripts/data/packed-files.sh unpack data/valhalla data/transit/live`, then restart `valhalla`, `motis` and `traffic`.
+**Before going back to the version from before 2026-12-23** (step 1), its scripts and its places service need two things more:
+
+1. After the routing part above, still with the new scripts, because the old ones can't handle packed files:
+
+   ```bash
+   scripts/data/packed-files.sh drop data/valhalla-next        # the new graph, moved there by the rollback
+   scripts/data/packed-files.sh unpack data/valhalla data/transit/live
+   docker compose $files restart valhalla motis traffic        # $files as in step 1
+   ```
+
+2. Once the old version runs, build the offline regions again, with the old scripts (1–3 h). The old places service can't read
+   the new ones: until then, downloads for a route fail, and those of whole regions for apps up to 0.3. On your PC:
+
+   ```bash
+   git worktree add ../openwebmap-old <old commit>
+   ../openwebmap-old/scripts/data/monthly-update.sh $box offline
+   ```
 
 ### Step 4: the next timetable
 
@@ -193,7 +222,15 @@ Example: France and Monaco (`fr`, `mc`; one extract has both). The complete chec
    - Country names in `README.md`, `AGENTS.md`, `docs/architecture.md`, `docs/development.md`.
    - `pnpm check`, then a pull request.
 4. **Deploy** as in step 1. The traffic service has its countries built in, so it needs the new image.
-5. **Update the data** as in step 3 (keep the way back of step 0). `region.json` goes live with the tiles: from then on
+5. **Update the data**, after step 0, one part after the other. In step 3's parallel mode the search index would be built before
+   the new country's shops and church names are there:
+
+   ```bash
+   UPDATE_SERIAL=1 STEPS="download tiles terrain overture worship search routing overlays venues" \
+     scripts/data/monthly-update.sh $box
+   ```
+
+   If it stops: [how to go on](hosting.md#using-less-disk-during-the-update). `region.json` goes live with the tiles: from then on
    the installed apps know the country, without an app release.
 6. **Look by hand**, the health checks only ask for Berlin: a town, an address and a postcode in the new
    country, a route across the border, a long route, its road shields, a departure board the next morning.
@@ -221,7 +258,7 @@ openwebmap.org: 337 GB of disk, of which 323 GB can be used, 16 GB of memory wit
 | Routing graph, packed, with `traffic.tar` | 9.2 m (plain) | 3.8 m | 9 e | 16 e | #717: 43 % of 19 (trial) and ~35 e |
 | Lower bounds for long routes | – | 5.4 m | 12 e | 20 e | #730 |
 | Timetables, packed | 2.3 m (plain) | 0.5 m | 3 e | 5 e | Europe plain: 21 m; packed 24 % as today's |
-| Offline regions | 7.0 m, and the old graph 8.4 | 7 e | 11.5 e | 22 e | [scale limits](research/2026-12-scale-limits.md) |
+| Offline regions | 7.0 m | 7 e | 11.5 e | 22 e | [scale limits](research/2026-12-scale-limits.md) |
 | Kept downloads (dumps, registers, places) | 9.6 m | 9.6 e | 13.5 e | 21.5 e | dumps: 7.5 m, 13.5 m |
 | Caches (at most) | 0.7 m | 4.3 | 4.3 | 4.3 | imagery is capped at 4 GB |
 | System and images | 16 m | 20 e | 20 e | 20 e | |
@@ -230,6 +267,8 @@ openwebmap.org: 337 GB of disk, of which 323 GB can be used, 16 GB of memory wit
 | **Room for the swaps** (`region-update.sh`) | | ~30 e | ~65 e | ~110 e | see below |
 | **Peak during an update** | | **~100 e** | **~180 e** | **~295 e** | of 323 |
 
+- **Offline regions:** they also link the graph they were made from. Today that is the one in service, so it takes no room of
+  its own. After the next swap it would have been 8.4 GB more; the new offline regions (#717) don't need it.
 - **Room for the swaps:** the new slim basemap, the new graph plain and packed, and its lower bounds lie next to everything
   that is in service. For Europe: 37 + 2 + 35 + 3 + 20 + 15.
 - **All of Europe fits only with `region-update.sh`,** which takes one part after the other. `monthly-update.sh` stages index, terrain
@@ -240,7 +279,7 @@ openwebmap.org: 337 GB of disk, of which 323 GB can be used, 16 GB of memory wit
 
 ### Memory
 
-The limits of `infra/compose.16gb.yml` add up to 15.45 GB. No pull request changes them. "Process" is
+The limits of `infra/compose.16gb.yml` add up to 15.45 GiB (limits are in units of 2³⁰ bytes). No pull request changes them. "Process" is
 without the file cache.
 
 | Service, limit | Today: process, peak | About 20 | All of Europe | Source |
