@@ -33,8 +33,9 @@ DELFI trains on departure boards. Trips and stops come straight from MOTIS.
 ## Feeds
 
 `scripts/data/transit-feeds.jsonl` lists the feeds, one per line: country, address, licence and
-the publisher's page where it was read, credit, realtime addresses, operators to leave out
-(another feed has them), whether the import needs it (`required`) and how old its file may get.
+the publisher's page where it was read, credit, realtime addresses and their licence, operators
+to leave out (another feed has them), whether the import needs it (`required`) and how old its
+file may get.
 `transit-feeds.py`'s header explains each field. An import uses the feeds of the countries in
 `TIMETABLES` (`regions.sh`) that have no `off`. Today those are the four below. The other
 countries' feeds wait in the list: a country can be on the map without its timetables, because
@@ -46,6 +47,15 @@ our use are on. Off are, for the owner to decide: share-alike licences, Paris (I
 use" clause), feeds without a licence or with an unclear one, and conversions by third parties.
 Feeds whose file is broken at the publisher are off too.
 `at-oebb` and `be-tec` are usable but off, so that today's region imports the same as before.
+
+**Realtime has its own licence** (`rt_licence`, `rt_licence_at`): DELFI's timetable is CC BY 4.0, its
+service alerts are CC BY-SA 4.0. Addresses without one aren't used. On 2026-12-23 it was read for all
+of them but Sofia's, Metro Bilbao's and Messina's. DELFI's is on
+[Mobilithek](https://mobilithek.info/offers/747118037921857536), OpenOV's
+[licence file](https://gtfs.openov.nl/LICENSE.TXT) covers "both scheduled and real-time feed", and
+the French addresses are the publisher's own in the dataset whose licence the timetable has. Third
+parties' addresses there ("community resources": Rouen, Marseille, Chartres …) were taken out: neither
+the data nor the credit would be the publisher's.
 
 **After a change of the list** run `node scripts/data/transit-credits.ts`: it writes the
 publishers the apps name under every result (a test compares them). A new licence goes into
@@ -94,9 +104,11 @@ import would never run.
 | `lu` | [Administration des transports publics](https://data.public.lu/fr/datasets/horaires-et-arrets-des-transport-publics-gtfs/) (ATP, via data.public.lu) | All of Luxembourg: RGTR, AVL, TICE buses, CFL trains, Luxtram | CC BY 4.0 | weekly | none published openly |
 | `ch` | [opentransportdata.swiss](https://opentransportdata.swiss/en/cookbook/timetable-cookbook/gtfs/) (SBB for the Federal Office of Transport) — "Timetable {year} (GTFS2020)" | All of Switzerland and Liechtenstein: SBB and every other operator, buses, trams, boats, cable cars | [opentransportdata.swiss terms](https://opentransportdata.swiss/en/terms-of-use/): "Commercial Allowed / Reference Not Required" (credited anyway) | weekly | GTFS-RT needs a free API key (see "Not included") |
 
-Attribution: the app shows "Timetables: DELFI e.V. (CC BY 4.0) · OpenOV (CC0) · ATP
-Luxembourg (CC BY 4.0) · opentransportdata.swiss (open data) · all publishers and licences · MOTIS
-(MIT)" under every transit result and every departures list. The names come from the server: the
+Attribution: under every transit result and every departures list the app shows "Timetables:
+DELFI e.V. (CC BY 4.0) · OpenOV (CC0) · ATP Luxembourg (CC BY 4.0) · opentransportdata.swiss (open
+data) · all publishers and licences · MOTIS (MIT)", and below it "Delays and alerts: DELFI e.V.
+(CC BY-SA 4.0) · OpenOV (CC0)": the apps quote the alerts' texts, and their licence isn't the
+timetable's. The names come from the server: the
 transit service sends `credits` with every plan and departure board
 (`packages/shared/src/transit-attribution.ts`), so an installed app also names the publishers of a
 country added after it was built. They are generated from the feed list

@@ -2,7 +2,8 @@
 // page: with hundreds of feeds they don't fit under every result. The apps link to it when they
 // can't name everyone there (packages/shared/src/transit-credits.ts), and so do the legal notices.
 import { readFileSync } from "node:fs";
-import { TIMETABLE_PUBLISHERS } from "@openwebmap/shared/transit-credits";
+import { licenseUrl } from "@openwebmap/shared/licenses";
+import { REALTIME_PUBLISHERS, TIMETABLE_PUBLISHERS } from "@openwebmap/shared/transit-credits";
 
 /** A feed of the import, as scripts/data/transit-feeds.py `report` writes it (feeds.json). */
 export interface CreditedFeed {
@@ -13,6 +14,8 @@ export interface CreditedFeed {
   licenceUrl?: string | null;
   /** The day of the publisher's file (YYYY-MM-DD). */
   updated?: string;
+  /** Not the timetable but its delays and alerts. */
+  realtime?: boolean;
 }
 
 const TEXTS = {
@@ -23,6 +26,7 @@ const TEXTS = {
     publisher: "Publisher",
     licence: "Licence",
     updated: "File of",
+    realtime: "Delays and alerts",
     europe: "Across borders",
     legal: "Legal notice",
     legalPath: "/legal-notice",
@@ -34,6 +38,7 @@ const TEXTS = {
     publisher: "Herausgeber",
     licence: "Lizenz",
     updated: "Datei vom",
+    realtime: "Verspätungen und Meldungen",
     europe: "Grenzüberschreitend",
     legal: "Impressum",
     legalPath: "/impressum",
@@ -45,6 +50,7 @@ const TEXTS = {
     publisher: "Uitgever",
     licence: "Licentie",
     updated: "Bestand van",
+    realtime: "Vertragingen en meldingen",
     europe: "Grensoverschrijdend",
     legal: "Juridische kennisgeving",
     legalPath: "/nl/legal-notice",
@@ -56,6 +62,7 @@ const TEXTS = {
     publisher: "Producteur",
     licence: "Licence",
     updated: "Fichier du",
+    realtime: "Retards et alertes",
     europe: "Transfrontalier",
     legal: "Mentions légales",
     legalPath: "/fr/legal-notice",
@@ -67,6 +74,7 @@ const TEXTS = {
     publisher: "Yayıncı",
     licence: "Lisans",
     updated: "Dosya tarihi",
+    realtime: "Gecikmeler ve uyarılar",
     europe: "Sınır ötesi",
     legal: "Yasal bilgiler",
     legalPath: "/tr/legal-notice",
@@ -78,6 +86,7 @@ const TEXTS = {
     publisher: "الجهة الناشرة",
     licence: "الترخيص",
     updated: "تاريخ الملف",
+    realtime: "التأخيرات والتنبيهات",
     europe: "عبر الحدود",
     legal: "إشعار قانوني",
     legalPath: "/ar/legal-notice",
@@ -92,7 +101,16 @@ export function loadCredits(path: string): CreditedFeed[] {
   } catch {
     // (none yet)
   }
-  return TIMETABLE_PUBLISHERS.map(({ name, licence, url }) => ({ credit: name, licence, url }));
+  const row = ({ name, licence, url }: (typeof TIMETABLE_PUBLISHERS)[number]) => ({
+    credit: name,
+    licence,
+    licenceUrl: licenseUrl(licence),
+    url,
+  });
+  return [
+    ...TIMETABLE_PUBLISHERS.map(row),
+    ...REALTIME_PUBLISHERS.map((p) => ({ ...row(p), realtime: true })),
+  ];
 }
 
 const html = (text: string) => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -131,7 +149,7 @@ export function creditsPage(feeds: CreditedFeed[], wanted: string): string {
           .map((f) => {
             const when = f.updated && !Number.isNaN(Date.parse(f.updated));
             return (
-              `<tr><td><bdi>${link(f.credit, f.url)}</bdi></td><td>${link(f.licence ?? "", f.licenceUrl)}</td>` +
+              `<tr><td><bdi>${link(f.credit, f.url)}</bdi>${f.realtime ? ` (${t.realtime})` : ""}</td><td>${link(f.licence ?? "", f.licenceUrl)}</td>` +
               `<td>${when ? `<time datetime="${html(f.updated ?? "")}">${day.format(new Date(f.updated ?? ""))}</time>` : ""}</td></tr>`
             );
           }),

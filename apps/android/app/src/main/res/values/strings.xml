@@ -413,6 +413,7 @@
     <string name="thenLabel">Then</string>
     <string name="timetableData">Timetables:</string>
     <string name="timetablePublishers">all publishers and licences</string>
+    <string name="realtimeData">Delays and alerts:</string>
     <string name="to">Destination</string>
     <string name="toilets">Toilets</string>
     <string name="post">Post offices</string>

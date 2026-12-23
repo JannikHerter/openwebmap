@@ -504,14 +504,15 @@ class TransitTest {
         val api = TransitApi(http) { "en" }
         val at = LngLat(2.3732, 48.8443)
         assertEquals("DELFI e.V. (CC BY 4.0) · OpenOV (CC0) · ATP Luxembourg (CC BY 4.0) · opentransportdata.swiss (open data)", api.credits.value.timetables.line())
-        val named = """"timetables":[{"name":"SNCF","licence":"ODbL","url":"https://example.org"},{"licence":"?"}],"sharing":[{"name":"Vélib","licence":"ODbL"}]"""
+        assertEquals("DELFI e.V. (CC BY-SA 4.0) · OpenOV (CC0)", api.credits.value.realtime.line())
+        val named = """"timetables":[{"name":"SNCF","licence":"ODbL","url":"https://example.org"},{"licence":"?"}],"realtime":[],"sharing":[{"name":"Vélib","licence":"ODbL"}]"""
         http.on("/api/transit/v6/stoptimes") { ok("""{"stopTimes":[],"credits":{$named,"page":"/api/transit/v1/credits"}}""") }
         http.on("/api/transit/v6/plan") { ok("""{"itineraries":[],"direct":[],"credits":{$named,"page":"//elsewhere.example"}}""") }
         api.departures(at)
-        assertEquals(TransitCredits(listOf(Credit("SNCF", "ODbL")), listOf(Credit("Vélib", "ODbL")), "/api/transit/v1/credits"), api.credits.value)
+        assertEquals(TransitCredits(listOf(Credit("SNCF", "ODbL")), emptyList(), listOf(Credit("Vélib", "ODbL")), "/api/transit/v1/credits"), api.credits.value)
         // only a page of the server itself is linked
         api.directRentals(at, at)
-        assertEquals(TransitCredits(listOf(Credit("SNCF", "ODbL")), listOf(Credit("Vélib", "ODbL"))), api.credits.value)
+        assertEquals(TransitCredits(listOf(Credit("SNCF", "ODbL")), emptyList(), listOf(Credit("Vélib", "ODbL"))), api.credits.value)
         // another server, that doesn't name them yet
         http.on("/api/transit/v6/plan") { ok("""{"itineraries":[],"direct":[]}""") }
         api.planOnce(TransitQuery(at, at))
@@ -531,9 +532,9 @@ class TransitTest {
         for (sent in listOf("null", "[]", "7", """{"timetables":["SNCF"]}""", """{"timetables":{"name":"SNCF"}}""", """{"timetables":[null,{"name":{"a":1}},{"name":" "}]}""")) {
             assertEquals(sent, TRANSIT_CREDITS, creditsWith(sent))
         }
-        // the name counts, whatever became of the licence; without vehicles' feeds the app's own
+        // the name counts, whatever became of the licence; without realtime and vehicles' feeds the app's own
         val named = creditsWith("""{"timetables":[{"name":"SNCF","licence":{"name":"ODbL"}}],"page":7}""")
-        assertEquals(TransitCredits(listOf(Credit("SNCF", "")), TRANSIT_CREDITS.sharing), named)
+        assertEquals(TransitCredits(listOf(Credit("SNCF", "")), TRANSIT_CREDITS.realtime, TRANSIT_CREDITS.sharing), named)
         assertEquals("SNCF", named.timetables.line())
     }
 
