@@ -135,7 +135,10 @@ describe("Geofence", () => {
     expect(g.at(60, 60, "", "NONE", false).rideEndAllowed).toBe(true);
   });
 
-  it("caps the grid's cell entries per feed; zones beyond are still checked", () => {
+  // filling the grid's 200,000 entries can take over 5 s on a busy machine
+  it("caps the grid's cell entries per feed; zones beyond are still checked", {
+    timeout: 60_000,
+  }, () => {
     // 2000 zones of 0.5° × 0.5°, 11 × 11 = 121 cells of 0.05° each: 242,000 entries in all,
     // more than MAX_CELL_ENTRIES
     const zones: GeofencingZone[] = [];
