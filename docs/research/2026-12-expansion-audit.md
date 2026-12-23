@@ -187,6 +187,8 @@ Fix: derive from regions.sh (region.json above) where possible; until then, the 
 
 ### 4. One time zone, hard-coded — breaks beyond CET, M
 
+**Fixed 2026-12-23** for all of Europe: [time-zones.md](../data-sources/time-zones.md). As it was:
+
 Fine for AT, CH, FR, DK, CZ, PL (all Europe/Berlin rules). Wrong for GB, IE, PT (UTC+0),
 FI, EE, LV, LT, RO, BG, GR, CY (UTC+2) and the Canaries:
 
@@ -404,8 +406,7 @@ For country XX (examples: Austria, Switzerland). Data scripts run in the main ch
    weeks ahead.
 3. Measure: `scripts/bench/footprint.py` projection, `pmtiles extract --dry-run` for the new
    box/outline; check disk and RAM on the serve and build hosts (docs/hosting.md).
-4. Time zone: if XX isn't on Europe/Berlin's rules, fix
-   [finding 4](#4-one-time-zone-hard-coded--breaks-beyond-cet-m) first.
+4. Time zone: nothing to do in Europe ([time-zones.md](../data-sources/time-zones.md)).
 
 **1. Region definition (data)**
 
