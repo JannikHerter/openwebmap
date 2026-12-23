@@ -468,6 +468,14 @@ The process has three parts, and together they didn't fit:
   `infra/places/Dockerfile` keeps the size fixed. (For Valhalla that cost throughput, above;
   places used no more CPU.)
 
+The radar covers Europe since 2026-12-23 (EUMETNET OPERA) without needing more memory than
+before. Measured on the radar code alone, with recorded files, 13 frames made again for each of
+8 steps of 5 minutes, and the settings above (anonymous memory, sampled from outside on a busy
+machine): 290–320 MB at the peak before (four runs), 207 and 277 MB after. Frames are drawn one
+at a time now, which also shortened the longest pause of the event loop from 3.1–4.9 s to
+1.8–4.7 s. `compose.8gb.yml` turns it off, like the Swiss and Austrian layers
+(`PLACES_RADAR_OPERA=0`).
+
 The lower cap needs less live data at the peaks, or V8 stops the process: the NDW file is
 parsed while it downloads and keeps the objects of unchanged locations, the unchanged German
 register isn't parsed again after a restart (its ETag is on disk), and the parsed OCPDB sites

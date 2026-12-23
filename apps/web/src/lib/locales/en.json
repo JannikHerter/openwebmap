@@ -232,6 +232,7 @@
   "offlineUnknownNetwork": "If the browser can’t identify the network, updates may use mobile data.",
   "layerRadar": "Rain radar",
   "radarForecast": "forecast",
+  "radarForecastArea": "central Europe only",
   "radarPlay": "Play the radar",
   "radarPause": "Pause the radar",
   "radarTime": "Radar time",

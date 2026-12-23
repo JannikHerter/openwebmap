@@ -44,7 +44,7 @@ import type { ParkingStore } from "./parking.ts";
 import { parsePlaceLink, previewPage, previewZoom } from "./preview/page.ts";
 import { type LinkPreviews, PreviewBusy } from "./preview/service.ts";
 import { allowedSource, type ImageCache, UpstreamBusy, verify } from "./proxy.ts";
-import { RADAR_FOREIGN_SOURCES, type RadarService } from "./radar.ts";
+import { RADAR_FOREIGN_SOURCES, RADAR_OPERA_SOURCE, type RadarService } from "./radar.ts";
 import { REGION } from "./region.ts";
 import {
   type ReviewMirror,
@@ -805,19 +805,38 @@ export function createApp(
 
   app.get("/v1/radar/:frame{[0-9]{12}}/image", async (c) => {
     if (!deps.radar) return c.text("radar disabled", 503);
-    // the national products only for clients that credit them (older ones show DWD alone)
+    // the other products only for clients that credit them (older ones show DWD alone)
     const sources = new Set((c.req.query("sources") ?? "").split(","));
     const foreign = RADAR_FOREIGN_SOURCES.every((s) => sources.has(s));
     const result = await deps.radar
-      .image(c.req.param("frame"), true, foreign)
+      .image(c.req.param("frame"), true, foreign, sources.has(RADAR_OPERA_SOURCE))
       .catch((err: unknown) => logUpstream("radar image", err));
     if (result?.status === "unknown-frame") return c.text("no such frame", 404);
     if (result?.status !== "ok") return c.text("radar unavailable", 503);
     return c.body(new Uint8Array(result.body), 200, {
       "content-type": "image/png",
-      // a forecast frame is recomputed every few minutes; one the national products aren't
+      // a forecast frame is recomputed every few minutes; one the other products aren't
       // in yet (late, or a source down) is asked again soon
       "cache-control": `public, max-age=${result.partial ? 15 : 300}`,
+    });
+  });
+
+  /**
+   * Europe's rain around a frame's image (`around` in the frame list). `forecast` instead of an
+   * id: the image around every forecast frame, grey, as nobody forecasts there.
+   */
+  app.get("/v1/radar/:frame{[0-9]{12}|forecast}/around", async (c) => {
+    if (!deps.radar) return c.text("radar disabled", 503);
+    const id = c.req.param("frame");
+    const result = await deps.radar
+      .around(id)
+      .catch((err: unknown) => logUpstream("radar image", err));
+    if (result?.status === "unknown-frame") return c.text("no such frame", 404);
+    if (result?.status !== "ok") return c.text("radar unavailable", 503);
+    const age = id === "forecast" ? 86_400 : result.partial ? 15 : 300;
+    return c.body(new Uint8Array(result.body), 200, {
+      "content-type": "image/png",
+      "cache-control": `public, max-age=${age}`,
     });
   });
 

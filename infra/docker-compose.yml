@@ -187,6 +187,8 @@ services:
       PLACES_CHARGING_OCPDB: "${PLACES_CHARGING_OCPDB:-1}"
       # Swiss and Austrian rain drawn into the radar frames (docs/data-sources/weather.md); 0: DWD's alone
       PLACES_RADAR_FOREIGN: "${PLACES_RADAR_FOREIGN:-1}"
+      # the rest of Europe's rain, from EUMETNET OPERA (docs/data-sources/weather.md); 0: without
+      PLACES_RADAR_OPERA: "${PLACES_RADAR_OPERA:-1}"
       # Swiss live charging (docs/data-sources/charging.md#switzerland); 0 turns it off
       PLACES_CHARGING_BFE: "${PLACES_CHARGING_BFE:-1}"
       # Belgian charge points (docs/data-sources/charging.md#belgium): Eco-Movement's API token,

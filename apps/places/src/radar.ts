@@ -1,7 +1,17 @@
 import type { RadarFramesResponse } from "@openwebmap/shared";
-import { decodePng, encodePng } from "./png.ts";
-import { buildLookup, composite, type Lookup } from "./radar/composite.ts";
-import type { ForeignRadar } from "./radar/foreign.ts";
+import { decodePng, encodeIndexedAlphaPng, encodePngAsync } from "./png.ts";
+import { type Area, type AroundArea, DWD_AREA } from "./radar/area.ts";
+import {
+  buildLookup,
+  composite,
+  GREY_INDEX,
+  type Lookup,
+  NO_VALUE,
+  RAIN_PALETTE,
+} from "./radar/composite.ts";
+import type { ForeignRadar, ForeignResult } from "./radar/foreign.ts";
+import { breathe, Lane } from "./radar/lane.ts";
+import type { OperaPicture, OperaRadar } from "./radar/opera.ts";
 
 /**
  * Rain radar from DWD Open Data: the German radar composite with its two-hour nowcast
@@ -13,6 +23,10 @@ import type { ForeignRadar } from "./radar/foreign.ts";
  * Switzerland and Liechtenstein, GeoSphere Austria's nowcast (CC BY 4.0) in Austria, and both
  * where DWD has none. Only for clients that credit them (`?sources=meteoswiss,geosphere`, see
  * `RADAR_FOREIGN_SOURCES`): older ones credit DWD alone and get DWD's image as it is.
+ *
+ * The rest of Europe is EUMETNET OPERA's composite (`radar/opera.ts`): in DWD's image where none
+ * of the three measures, and in a second, coarser image around it (`around`). Again only for
+ * clients that credit it. It has no forecast: there those places are DWD's grey, "no data".
  *
  * Browsers only see our frames, each one image of the whole radar area (DWD takes seconds
  * per request, tile by tile the overlay took ~20 s to appear). Only frames in the product's
@@ -29,7 +43,6 @@ const HISTORY_MS = 60 * 60_000;
 export const RADAR_MIN_ZOOM = 4;
 /** 1 km pixels: more zoom only makes them bigger (the client's layer zoom range). */
 export const RADAR_MAX_ZOOM = 10;
-export const RADAR_BOUNDS: [number, number, number, number] = [1.5, 45.5, 18.5, 56];
 
 const CAPS_TTL_MS = 2 * 60_000;
 /** Frames of the last hour, the forecast and some slack after the product moved on. */
@@ -46,16 +59,16 @@ const FORECAST_TTL_MS = 5 * 60_000;
 /** A frame made this recently is answered at once while it is made again (a forecast). */
 const STALE_MS = 15 * 60_000;
 /**
- * Each national product doesn't hold up DWD's frame longer than this (or DWD's own download):
+ * Each other product doesn't hold up DWD's frame longer than this (or DWD's own download):
  * one that isn't there in time is left out, and the frame made again once it is.
  */
 const FOREIGN_DEADLINE_MS = 6_000;
+/** Reading one of OPERA's composites that is there takes less than this. */
+const READ_MS = 500;
 /** A frame without all products that didn't replace an older one is tried again after this. */
 const RETRY_PARTIAL_MS = 60_000;
 /** While someone looked at the radar this recently, new frames are fetched ahead. */
 const WARM_WHILE_USED_MS = 10 * 60_000;
-/** ~1 km per pixel over the area: the radar's own resolution. */
-export const RADAR_IMAGE_WIDTH = 1200;
 
 /** "2026-11-24T15:00:00.000Z" ↔ frame id "202611241500". */
 export function frameId(iso: string): string {
@@ -77,9 +90,10 @@ const STEP_MS = 5 * 60_000;
 
 /**
  * Frames on fixed quarter hours (so their ids stay the same from one update to the next),
- * plus the latest measurement as "now". The last hour and the two-hour forecast.
+ * plus the latest measurement as "now". The last hour and the two-hour forecast. `around`: the
+ * image around DWD's, when there is one.
  */
-export function radarFrames(end: number): RadarFramesResponse {
+export function radarFrames(end: number, around?: Area): RadarFramesResponse {
   const observed = Math.floor((end - NOWCAST_MS) / STEP_MS) * STEP_MS;
   const times = new Set<number>([observed]);
   const first = Math.ceil((observed - HISTORY_MS) / FRAME_STEP_MS) * FRAME_STEP_MS;
@@ -95,7 +109,8 @@ export function radarFrames(end: number): RadarFramesResponse {
     now: frameId(new Date(observed).toISOString()),
     minZoom: RADAR_MIN_ZOOM,
     maxZoom: RADAR_MAX_ZOOM,
-    bounds: RADAR_BOUNDS,
+    bounds: DWD_AREA.bounds,
+    ...(around ? { around: { bounds: around.bounds } } : {}),
   };
 }
 
@@ -120,12 +135,10 @@ const mercX = (lon: number) => (lon * 20037508.34) / 180;
 const mercY = (lat: number) =>
   (Math.log(Math.tan(((90 + lat) * Math.PI) / 360)) * 20037508.34) / Math.PI;
 
-/** The whole radar area (RADAR_BOUNDS) in Web Mercator, as the map draws it. */
+/** DWD's whole area in Web Mercator, as the map draws it. */
 export function radarImageUrl(time: string): string {
-  const [w, s, e, n] = RADAR_BOUNDS;
-  const [x0, y0, x1, y1] = [mercX(w), mercY(s), mercX(e), mercY(n)];
-  const bbox = [x0, y0, x1, y1];
-  const height = Math.round(RADAR_IMAGE_WIDTH * ((y1 - y0) / (x1 - x0)));
+  const [w, s, e, n] = DWD_AREA.bounds;
+  const bbox = [mercX(w), mercY(s), mercX(e), mercY(n)];
   const params = new URLSearchParams({
     SERVICE: "WMS",
     VERSION: "1.3.0",
@@ -134,8 +147,8 @@ export function radarImageUrl(time: string): string {
     STYLES: "",
     CRS: "EPSG:3857",
     BBOX: bbox.map((v) => v.toFixed(0)).join(","),
-    WIDTH: String(RADAR_IMAGE_WIDTH),
-    HEIGHT: String(height),
+    WIDTH: String(DWD_AREA.width),
+    HEIGHT: String(DWD_AREA.height),
     FORMAT: "image/png",
     TRANSPARENT: "true",
     TIME: time,
@@ -144,7 +157,7 @@ export function radarImageUrl(time: string): string {
 }
 
 /**
- * `partial`: the national products aren't (all) in it yet (late or failed): clients should
+ * `partial`: the other products aren't (all) in it yet (late or failed): clients should
  * ask again soon rather than keep it for the usual 5 minutes.
  */
 export type RadarImage =
@@ -156,6 +169,8 @@ export type RadarImage =
  * drawn in are only for clients that name both.
  */
 export const RADAR_FOREIGN_SOURCES = ["meteoswiss", "geosphere"];
+/** The same for OPERA, in the frames and around them. */
+export const RADAR_OPERA_SOURCE = "opera";
 
 /** `final`: kept for good (a measured frame with every source); else made again after a while. */
 interface CachedImage {
@@ -173,12 +188,39 @@ type Made = { image: RadarImage; final: boolean; partial?: boolean };
 /** Country outlines (rings of lon/lat) for the national products' areas. */
 export type RadarOutlines = Partial<Record<"CH" | "LI" | "AT", Array<Array<[number, number]>>>>;
 
+/**
+ * The image around DWD's from the class of each of its pixels (overwritten; none: nothing
+ * measured), DWD's own part left transparent: it is drawn on the same map.
+ */
+async function drawAround(area: AroundArea, pixels?: Uint8Array): Promise<Buffer> {
+  const { width, height, hole } = area;
+  const indices = pixels ?? new Uint8Array(width * height).fill(GREY_INDEX);
+  if (pixels)
+    for (let i = 0; i < indices.length; i++) if (indices[i] === NO_VALUE) indices[i] = GREY_INDEX;
+  for (let y = hole.y0; y < hole.y1; y++) indices.fill(0, y * width + hole.x0, y * width + hole.x1);
+  return encodeIndexedAlphaPng(width, height, RAIN_PALETTE, indices);
+}
+
+/** What a frame has besides DWD's data: the national products, OPERA. */
+interface Extras {
+  foreign: boolean;
+  opera: boolean;
+}
+
 export class RadarService {
   private capabilities: { at: number; frames: RadarFramesResponse } | undefined;
   /** DWD's frames as DWD sends them. */
   private readonly images = new Map<string, CachedImage>();
-  /** The frames with the national products drawn in. */
-  private readonly composites = new Map<string, CachedImage>();
+  /** The frames with other products drawn in: with the national ones, OPERA, or all. */
+  private readonly composites = {
+    foreign: new Map<string, CachedImage>(),
+    opera: new Map<string, CachedImage>(),
+    all: new Map<string, CachedImage>(),
+  };
+  /** The images around the measured frames (OPERA alone). */
+  private readonly arounds = new Map<string, CachedImage>();
+  /** … and around every forecast frame: nothing measured. */
+  private unmeasured: Promise<Buffer> | undefined;
   private end = 0;
   private usedAt = 0;
   private readonly inflight = new Map<string, Promise<RadarImage>>();
@@ -192,18 +234,22 @@ export class RadarService {
   private readonly userAgent: string;
 
   private readonly foreign: { radar: ForeignRadar; outlines: RadarOutlines } | undefined;
+  private readonly opera: { radar: OperaRadar; around: AroundArea | undefined } | undefined;
   private lookup: Lookup | undefined;
+  private readonly drawing = new Lane();
 
   constructor(
     userAgent: string,
     fetchImpl: typeof fetch = globalThis.fetch,
     foreign?: { radar: ForeignRadar; outlines: RadarOutlines },
+    opera?: { radar: OperaRadar; around: AroundArea | undefined },
   ) {
     this.userAgent = userAgent;
     this.fetchImpl = fetchImpl;
     this.foreign = foreign;
-    // the national grids and the pixel lookup (~25 MB) only while someone looks at the radar
-    if (foreign) setInterval(() => this.trim(), 60_000).unref();
+    this.opera = opera;
+    // the grids and the pixel lookup (~30 MB) only while someone looks at the radar
+    if (foreign || opera) setInterval(() => this.trim(), 60_000).unref();
   }
 
   /** Drops what only making frames needs when nobody has looked at the radar for a while. */
@@ -211,6 +257,7 @@ export class RadarService {
     if (Date.now() - this.usedAt < WARM_WHILE_USED_MS) return;
     this.lookup = undefined;
     this.foreign?.radar.clear();
+    this.opera?.radar.clear();
   }
 
   private refreshing: Promise<RadarFramesResponse> | undefined;
@@ -252,7 +299,7 @@ export class RadarService {
         return this.capabilities.frames;
       throw err;
     }
-    const frames = radarFrames(end);
+    const frames = radarFrames(end, this.opera?.around);
     this.capabilities = { at: now, frames };
     this.end = end;
     return frames;
@@ -265,14 +312,19 @@ export class RadarService {
   warm(): void {
     this.usedAt = Date.now();
     const frames = this.capabilities?.frames.frames ?? [];
-    // (with the national products whenever they are on: older Android builds that don't ask
-    // for them get DWD's frames, made on the way anyway)
-    for (const f of [...frames].reverse())
-      void this.image(f.id, false, this.foreign !== undefined).catch(() => {});
+    // (with every product that is on: older Android builds that don't ask for them get DWD's
+    // frames, made on the way anyway)
+    for (const f of [...frames].reverse()) {
+      void this.image(f.id, false, true, true).catch(() => {});
+      if (!f.forecast) void this.around(f.id, false).catch(() => {});
+    }
   }
 
-  /** `foreign`: with the national products drawn in (for a client that credits them). */
-  async image(id: string, used = true, foreign = false): Promise<RadarImage> {
+  /**
+   * `foreign`, `opera`: with the national products, OPERA's composite drawn in (for a client
+   * that credits them).
+   */
+  async image(id: string, used = true, foreign = false, opera = false): Promise<RadarImage> {
     if (used) this.usedAt = Date.now();
     await this.frames();
     const frame = frameInWindow(id, this.end);
@@ -282,23 +334,118 @@ export class RadarService {
       this.asked.set(frame.time, Date.now());
       this.dispatch();
     }
-    if (!foreign || !this.foreign) return this.dwd(id, frame, used);
-    return this.composite(id, frame, used);
+    const extras = {
+      foreign: foreign && this.foreign !== undefined,
+      opera: opera && this.opera !== undefined,
+    };
+    if (!extras.foreign && !extras.opera) return this.dwd(id, frame, used);
+    return this.composite(id, frame, extras, used);
   }
 
   /**
-   * `fresh`: made again now, whatever is cached (once a national product came in late, at
+   * The image around a frame's (radar/area.ts `aroundArea`): OPERA's rain, grey where nothing is
+   * measured. Id "forecast": the one around every forecast frame.
+   */
+  async around(id: string, used = true): Promise<RadarImage> {
+    const area = this.opera?.around;
+    if (!area) return { status: "unknown-frame" };
+    if (used) this.usedAt = Date.now();
+    if (id === "forecast") return { status: "ok", body: await this.greyAround(area) };
+    await this.frames();
+    const frame = frameInWindow(id, this.end);
+    if (!frame) return { status: "unknown-frame" };
+    if (frame.forecast) return { status: "ok", body: await this.greyAround(area) };
+    return this.measuredAround(id, frame, area, used);
+  }
+
+  private greyAround(area: AroundArea): Promise<Buffer> {
+    this.unmeasured ??= drawAround(area);
+    return this.unmeasured;
+  }
+
+  private measuredAround(
+    id: string,
+    frame: { time: string; forecast: boolean },
+    area: AroundArea,
+    used: boolean,
+    fresh = false,
+    since?: number,
+  ): Promise<RadarImage> {
+    const make = async (): Promise<Made> => {
+      const rain = await this.europe(frame, area, Date.now() + FOREIGN_DEADLINE_MS);
+      void rain.late
+        ?.then((brought) => {
+          if (brought) return this.measuredAround(id, frame, area, false, true, Date.now());
+        })
+        .catch(() => {});
+      const body = rain.pixels ? await drawAround(area, rain.pixels) : await this.greyAround(area);
+      return { image: { status: "ok", body }, final: rain.complete, partial: !rain.complete };
+    };
+    return this.cached(this.arounds, `around:${id}`, id, frame, used, make, true, fresh, since);
+  }
+
+  /** OPERA's rain for a frame, left out at the deadline (`late`: true once it came after all). */
+  private async europe(
+    frame: { time: string; forecast: boolean },
+    area: Area,
+    deadline: number,
+  ): Promise<OperaPicture & { late?: Promise<boolean> }> {
+    if (frame.forecast || !this.opera) return { complete: true };
+    const picture = this.opera.radar
+      .picture(Date.parse(frame.time), area)
+      .catch((err: unknown): OperaPicture => {
+        console.warn(`radar: OPERA ${frame.time}: ${(err as Error).message}`);
+        return { complete: false };
+      });
+    let timer: NodeJS.Timeout | undefined;
+    const cutoff = new Promise<undefined>((resolve) => {
+      // (a moment also past the deadline: one downloaded already only has to be read)
+      timer = setTimeout(() => resolve(undefined), Math.max(READ_MS, deadline - Date.now()));
+    });
+    const got = await Promise.race([picture, cutoff]).finally(() => clearTimeout(timer));
+    return got ?? { complete: false, late: picture.then((p) => p.pixels !== undefined) };
+  }
+
+  /** The other products of a frame, each left out when it isn't there by the deadline. */
+  private async layers(
+    frame: { time: string; forecast: boolean },
+    extras: Extras,
+    deadline: number,
+  ): Promise<ForeignResult> {
+    const national =
+      extras.foreign && this.foreign
+        ? this.foreign.radar.layers(Date.parse(frame.time), frame.forecast, deadline)
+        : Promise.resolve<ForeignResult>({ complete: true });
+    if (!extras.opera) return national;
+    const [layers, { pixels, complete, late }] = await Promise.all([
+      national,
+      this.europe(frame, DWD_AREA, deadline),
+    ]);
+    const all = [...(layers.late ?? []), ...(late ? [late] : [])];
+    return {
+      ...layers,
+      opera: pixels ? { pixels } : {},
+      complete: layers.complete && complete,
+      ...(all.length ? { late: all } : {}),
+    };
+  }
+
+  /**
+   * `fresh`: made again now, whatever is cached (once a product came in late, at
    * `since`: not if a frame with all of them was made after that).
    */
   private composite(
     id: string,
     frame: { time: string; forecast: boolean },
+    extras: Extras,
     used: boolean,
     fresh = false,
     since?: number,
   ) {
-    const make = () => this.render(id, frame);
-    return this.cached(this.composites, `all:${id}`, id, frame, used, make, true, fresh, since);
+    const kind = extras.foreign ? (extras.opera ? "all" : "foreign") : "opera";
+    const make = () => this.render(id, frame, extras);
+    const cache = this.composites[kind];
+    return this.cached(cache, `${kind}:${id}`, id, frame, used, make, true, fresh, since);
   }
 
   /** `stale`: a forecast frame made a few minutes ago may be answered while it is made again. */
@@ -413,21 +560,24 @@ export class RadarService {
   }
 
   /**
-   * DWD's image of the frame with the national products drawn in. Not final when one of them
+   * DWD's image of the frame with the other products drawn in. Not final when one of them
    * didn't answer, or not within FOREIGN_DEADLINE_MS (then the frame is made again as soon as
    * they are there). A failed composite serves DWD's image as it is.
    */
-  private async render(id: string, frame: { time: string; forecast: boolean }): Promise<Made> {
-    const foreign = this.foreign;
+  private async render(
+    id: string,
+    frame: { time: string; forecast: boolean },
+    extras: Extras,
+  ): Promise<Made> {
     const deadline = Date.now() + FOREIGN_DEADLINE_MS;
-    // each product left out at the deadline (ForeignRadar.layers), or all of them if layers()
-    // itself doesn't answer by then (a safety net)
-    const pending = foreign?.radar.layers(Date.parse(frame.time), frame.forecast, deadline);
-    pending?.catch(() => {});
+    // each product left out at the deadline (ForeignRadar.layers, europe), or all of them if
+    // layers() itself doesn't answer by then (a safety net)
+    const pending = this.layers(frame, extras, deadline);
+    pending.catch(() => {});
     // (not a stale DWD forecast: the composite is kept as new for 5 minutes)
     const image = await this.dwd(id, frame, true, false);
     const dwdAt = Date.now();
-    if (image.status !== "ok" || !foreign || !pending) return { image, final: false };
+    if (image.status !== "ok") return { image, final: false };
     let timer: NodeJS.Timeout | undefined;
     let layers = await Promise.race([
       pending,
@@ -436,38 +586,49 @@ export class RadarService {
       }),
     ]).finally(() => clearTimeout(timer));
     if (!layers) {
-      // too slow: DWD's frame now, the composite once the national products are there
+      // too slow: DWD's frame now, the composite once the other products are there
       // (only when they brought something: else the next request tries, not a loop)
       void pending
         .then((late) => {
-          if (!late.ch && !late.at) return;
-          return this.composite(id, frame, false, true, Date.now());
+          if (!late.ch && !late.at && !late.opera?.pixels) return;
+          return this.composite(id, frame, extras, false, true, Date.now());
         })
         .catch(() => {});
       return { image, final: false, partial: true };
     }
     // DWD's image came after the deadline: what came meanwhile is drawn in too (from memory)
     if (layers.late && dwdAt > deadline) {
-      const now = await foreign.radar
-        .layers(Date.parse(frame.time), frame.forecast, Date.now())
-        .catch(() => undefined);
+      const now = await this.layers(frame, extras, Date.now()).catch(() => undefined);
       if (now) layers = now;
     }
     // each product that comes later still: the frame made again with it
     for (const late of layers.late ?? [])
       void late
         .then((brought) => {
-          if (brought) return this.composite(id, frame, false, true, Date.now());
+          if (brought) return this.composite(id, frame, extras, false, true, Date.now());
         })
         .catch(() => {});
     const final = !frame.forecast && layers.complete;
     const partial = !layers.complete;
+    const drawn = layers;
     try {
-      const rgba = decodePng(image.body);
-      if (this.lookup?.width !== rgba.width || this.lookup.height !== rgba.height)
-        this.lookup = buildLookup(rgba.width, rgba.height, RADAR_BOUNDS, foreign.outlines);
-      if (!composite(rgba, this.lookup, layers)) return { image, final, partial };
-      return { image: { status: "ok", body: encodePng(rgba) }, final, partial };
+      // one frame at a time (~17 MB of buffers each), in steps of a few ms
+      const body = await this.drawing.run(async () => {
+        await breathe();
+        const rgba = decodePng(image.body);
+        await breathe();
+        if (this.lookup?.width !== rgba.width || this.lookup.height !== rgba.height)
+          this.lookup = buildLookup(
+            rgba.width,
+            rgba.height,
+            DWD_AREA.bounds,
+            this.foreign?.outlines ?? {},
+          );
+        const changed = composite(rgba, this.lookup, drawn);
+        await breathe();
+        return changed ? encodePngAsync(rgba) : image.body;
+      });
+      return { image: { status: "ok", body }, final, partial };
     } catch (err) {
       console.warn(`radar: composite ${frame.time}: ${(err as Error).message}`);
       return { image, final: false, partial: true };

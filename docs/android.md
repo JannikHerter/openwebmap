@@ -342,8 +342,9 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   the `:conditional` tags and the ticket links. Saved and recent places keep the tags they had
   when stored, so their prices can be older than a fresh search result.
 - **Rain radar** (layers menu): DWD's frames of the last hour and two hours of forecast, one
-  image over the radar's area (an `ImageSource` under the labels), with a time bar to pick or
-  play the frames; asked again every five minutes (web: `weather/RadarLayer.tsx`).
+  image over the radar's area (an `ImageSource` under the labels) and one of Europe's rain
+  around it, with a time bar to pick or play the frames; asked again every five minutes (web:
+  `weather/RadarLayer.tsx`).
 - **Air quality** (layers menu): a dot per measuring station in the index colour (Germany,
   Belgium; `/api/places/v1/air/stations`), faded where the reading is over two hours old, a
   legend above the radar's bar, and a tap on a dot opens what was measured there. Asked again

@@ -78,6 +78,7 @@ import org.openwebmap.app.core.model.otherFloorPois
 import org.maplibre.android.style.layers.RasterLayer
 import org.maplibre.android.style.layers.PropertyFactory.rasterFadeDuration
 import org.maplibre.android.style.layers.PropertyFactory.rasterOpacity
+import org.maplibre.android.style.layers.PropertyFactory.rasterResampling
 import org.maplibre.android.style.sources.ImageSource
 import org.maplibre.android.style.layers.Layer
 import org.maplibre.android.style.layers.LineLayer
@@ -224,12 +225,17 @@ private const val SRC_ME = "owm-me"
 private const val LAYER_ME_DOT = "owm-me-dot"
 private const val LAYER_ME_CONE = "owm-me-cone"
 private const val SRC_RADAR = "owm-radar"
+private const val SRC_RADAR_AROUND = "owm-radar-around"
 private const val SRC_AIR = "owm-air"
 private const val LAYER_AIR = "owm-air-stations"
 private const val LAYER_RADAR = "owm-radar"
+private const val LAYER_RADAR_AROUND = "owm-radar-around"
 
-/** One frame of the rain radar: an image over the radar's area (web: weather/RadarLayer.tsx). */
-data class RadarImage(val url: String, val bounds: BBox, val minZoom: Float)
+/**
+ * One frame of the rain radar: an image over DWD's area, and a coarser one of the rest of Europe
+ * `around` it (web: weather/RadarLayer.tsx).
+ */
+data class RadarImage(val url: String, val bounds: BBox, val minZoom: Float, val around: RadarImage? = null)
 private const val IMG_CONE = "owm-me-cone"
 private const val IMG_SIGNAL = "owm-sketch-signal"
 /**
@@ -862,26 +868,33 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
     }
 
     private fun syncRadar(style: Style) {
-        val image = radar
+        syncRadarImage(style, SRC_RADAR_AROUND, LAYER_RADAR_AROUND, radar?.around)
+        syncRadarImage(style, SRC_RADAR, LAYER_RADAR, radar)
+    }
+
+    private fun syncRadarImage(style: Style, sourceId: String, layerId: String, image: RadarImage?) {
         if (image == null) {
-            style.removeLayer(LAYER_RADAR)
-            style.removeSource(SRC_RADAR)
+            style.removeLayer(layerId)
+            style.removeSource(sourceId)
             return
         }
         val b = image.bounds
         // corners: top left, top right, bottom right, bottom left
         val quad = LatLngQuad(LatLng(b.north, b.west), LatLng(b.north, b.east), LatLng(b.south, b.east), LatLng(b.south, b.west))
-        val source = style.getSourceAs<ImageSource>(SRC_RADAR)
+        val source = style.getSourceAs<ImageSource>(sourceId)
         if (source != null) {
             source.setCoordinates(quad)
             source.setUri(java.net.URI(image.url))
-            style.getLayer(LAYER_RADAR)?.let { (it as RasterLayer).minZoom = image.minZoom }
+            style.getLayer(layerId)?.let { (it as RasterLayer).minZoom = image.minZoom }
             return
         }
-        style.addSource(ImageSource(SRC_RADAR, quad, java.net.URI(image.url)))
+        style.addSource(ImageSource(sourceId, quad, java.net.URI(image.url)))
         // under the labels and the air quality dots, as the web app's
-        val layer = RasterLayer(LAYER_RADAR, SRC_RADAR).withProperties(rasterOpacity(0.75f), rasterFadeDuration(0f)).apply { minZoom = image.minZoom }
-        val below = listOf(LAYER_AIR, LABELS_START_LAYER).firstOrNull { style.getLayer(it) != null }
+        val layer = RasterLayer(layerId, sourceId).withProperties(rasterOpacity(0.75f), rasterFadeDuration(0f)).apply { minZoom = image.minZoom }
+        // (its pixels end exactly at DWD's image: blended, a pale line would show there)
+        if (layerId == LAYER_RADAR_AROUND) layer.setProperties(rasterResampling(Property.RASTER_RESAMPLING_NEAREST))
+        // (DWD's image first when a refreshed list brings the one around it)
+        val below = listOf(LAYER_RADAR, LAYER_AIR, LABELS_START_LAYER).firstOrNull { style.getLayer(it) != null }
         if (below != null) style.addLayerBelow(layer, below) else style.addLayer(layer)
     }
 

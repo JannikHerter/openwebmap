@@ -119,11 +119,12 @@ time only.
   two-hour nowcast. The time dimension's end is the last forecast step, two hours after the
   last measurement.
 - **Licence:** DWD Open Data, GeoNutzV / CC BY 4.0. Attribution "Deutscher Wetterdienst"
-  (shown in the map attribution while the layer is on, with MeteoSwiss and GeoSphere Austria,
-  see below).
+  (shown in the map attribution while the layer is on, with MeteoSwiss, GeoSphere Austria and
+  EUMETNET OPERA, see below).
 - **Coverage:** Germany and the border areas of NL, BE and LU; Switzerland, Liechtenstein and
-  Austria from their own products (below). Outside all of them the image is grey with a
-  magenta coverage line — that is DWD's rendering, not an error.
+  Austria from their own products, the rest of Europe from OPERA (both below). Where none of
+  them measures the image is grey, with DWD's magenta coverage line where OPERA has nothing
+  either — that is DWD's rendering, not an error.
 - **How we use it:** `apps/places/src/radar.ts` reads the layer's own capabilities (37 KB,
   every 2 minutes) and offers 13 frames (last hour and the forecast, 15-minute steps). Each
   frame is **one image of the whole radar area** (1200 px wide, Web Mercator, ~80 KB),
@@ -165,9 +166,9 @@ DWD's colours, so the map stays one image per frame:
   Forecast frames have no MeteoSwiss (it measures only): they show GeoSphere's nowcast in
   Austria and its grid's part of Switzerland (east of 8.1° E), DWD's own forecast in the rest
   of northern Switzerland, and DWD's grey south of the Alps west of 8.1° E.
-  South of DWD's own grid (below ~45.7–45.95° N: Como, Bergamo, Trieste) the frame is
-  transparent, not grey, which reads as "no rain": outside Switzerland and Austria the two
-  aren't drawn there, so their rain ends at that line.
+  South of DWD's own grid (below ~45.7–45.95° N: Como, Bergamo, Trieste) DWD's image is
+  transparent, not grey, which reads as "no rain": with OPERA (below) the frame shows its rain
+  or grey there. Without it the rain of the two ends at that line.
 - **Credit:** the frames with the two drawn in are only for clients that name them in the
   credit line: `GET /v1/radar/<frame>/image?sources=meteoswiss,geosphere` (the web app and
   the Android app from this version). Without it (older Android builds, which credit DWD
@@ -234,6 +235,52 @@ DWD's colours, so the map stays one image per frame:
   the places container) serves DWD's frames as they are. The apps still credit MeteoSwiss and
   GeoSphere then (they don't ask the server what it draws in): more credit than needed,
   harmless for the licences.
+
+### The rest of Europe (EUMETNET OPERA)
+
+OPERA is the radar programme of the European weather services. Its composite shows the rain
+where DWD, MeteoSwiss and GeoSphere measure nothing (`apps/places/src/radar/opera.ts`).
+
+- **Product:** `RATE`, the rain rate in 1900 × 2200 cells of 2 km (Lambert azimuthal
+  equal-area, WGS84, centre 55° N 10° E), every 15 minutes, measurements only. A GeoTIFF of
+  ~1.8 MB (float32 in deflated tiles), named by its time:
+  `https://s3.r1.cloud.eumetsat.int/openradar-24h/YYYY/MM/DD/OPERA/COMP/OPERA@YYYYMMDDTHHMM@0@RATE.tiff`.
+  No key and no catalogue request, a missing file is a 404, the store keeps 24 hours. On
+  2026-12-23 the files came ~13 minutes after their time.
+- **Licence:** CC BY 4.0, credit "EUMETNET OPERA". The
+  [documentation](https://eumetnet.github.io/openradardata-documentation/1-ORD-API-overview/)
+  says: "The property rights of OPERA composite products are held by EUMETNET, which has
+  decided to distribute these products under the CC BY 4.0 license." The files name the same
+  licence. No request limit is published for the store.
+- **No data is not dry:** −9999000 is a cell no radar sees (grey on our map), NaN one that is
+  measured and dry. On 2026-12-23 Greece, Turkey, Cyprus and parts of Italy had none.
+- **Two images a frame.** DWD's frame keeps its size and its data. OPERA fills in only its
+  grey, its coverage line and the corners beyond DWD's own grid. Around it lies a second,
+  coarser image (`GET /v1/radar/<frame>/around`, its area is `around` in the frame list): as far
+  around the region as the region is wide and high, where OPERA measures
+  (`radar/area.ts`; today 1522 × 1596 px, 12° W–32° E, 37–64° N). DWD's part of it is left
+  out, so no rain is drawn twice. Both images' edges lie where MapLibre draws them (it rounds
+  corners to 1/8192 of a map tile), or a line would show between them. A small region
+  with everything around it in DWD's area (Luxembourg) has no second image.
+- **Forecast:** only where DWD and GeoSphere forecast. Around DWD's image every forecast frame
+  has the same grey image (`/v1/radar/forecast/around`), and the time bar says "central Europe
+  only".
+- **The "now" frame** is newer than OPERA's newest composite. It shows that one, at most 30
+  minutes older than the frame, until its own is out (never a newer one: the rain would move
+  backwards). The answer goes out with `max-age=15` until then. A composite still missing
+  45 minutes after its time won't come: the frame stays with the one before.
+- **Credit:** only for clients that name it, `?sources=meteoswiss,geosphere,opera`. Older
+  versions of the apps get the same bytes as before: on a recording of 2026-12-23, 26 of 26
+  images. In the new images, none of the 11.1 million pixels that DWD or a national product
+  measured changed.
+- **Requests:** one per composite, only while someone has the radar open. A missing one is
+  asked for again after 2 minutes.
+- **Reading it** (`radar/tiff.ts`, no dependency): ~0.3 s of CPU per composite on a busy
+  machine, tile by tile, inflated on zlib's threads. The composites are kept deflated (at most
+  8, ~0.2 MB each), one open at a time (4.2 MB, a byte per cell). Frames are drawn one after
+  the other, in steps, so other requests get their turn.
+- **Memory:** see [hosting.md](../hosting.md#places-memory).
+- **Off switch:** `PLACES_RADAR_OPERA=0`. Off in `compose.8gb.yml`.
 
 ## Air quality
 

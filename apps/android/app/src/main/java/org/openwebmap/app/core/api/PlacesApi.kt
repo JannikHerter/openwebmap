@@ -268,11 +268,21 @@ private data class AirStationsResponse(val stations: List<AirStation> = emptyLis
 data class RadarFrame(val id: String, val time: String = "", val forecast: Boolean = false)
 
 /**
- * A radar frame's image (web: RadarLayer.tsx `imageOf`). `sources`: the national products the
- * radar's credit names (Chrome.kt), drawn into DWD's frame only for a client that credits them.
+ * A radar frame's image (web: RadarLayer.tsx `picturesOf`). `sources`: the products the radar's
+ * credit names (Chrome.kt), drawn into DWD's frame only for a client that credits them.
+ * `forecast=1` (the server ignores it): a frame measured by now has another address than its
+ * forecast, which the cache still holds.
  */
-fun radarImageUrl(serverUrl: String, id: String): String =
-    "$serverUrl/api/places/v1/radar/$id/image?sources=meteoswiss,geosphere"
+fun radarImageUrl(serverUrl: String, frame: RadarFrame): String =
+    "$serverUrl/api/places/v1/radar/${frame.id}/image?${if (frame.forecast) "forecast=1&" else ""}sources=meteoswiss,geosphere,opera"
+
+/** The rest of Europe's rain around that image; the same grey around every forecast frame: nobody forecasts there. */
+fun radarAroundUrl(serverUrl: String, frame: RadarFrame): String =
+    "$serverUrl/api/places/v1/radar/${if (frame.forecast) "forecast" else frame.id}/around?sources=opera"
+
+/** Where the image around DWD's is: `[west, south, east, north]`. */
+@Serializable
+data class RadarAround(val bounds: List<Double> = emptyList())
 
 /** The rain radar's frames: the last hour and two hours of forecast (apps/places radar.ts). */
 @Serializable
@@ -284,6 +294,8 @@ data class RadarFrames(
     val maxZoom: Double = 22.0,
     /** west, south, east, north of the images. */
     val bounds: List<Double> = emptyList(),
+    /** The rest of Europe (null: a server without it). */
+    val around: RadarAround? = null,
 )
 
 /** Up to `n` evenly spaced points of a route, for "warnings along the route" (web: WeatherWarnings.tsx `samplesAlong`). */

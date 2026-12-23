@@ -629,6 +629,7 @@
     <string name="radarFramesLoading">Loading the rain radar…</string>
     <string name="radarNow">Now</string>
     <string name="radarForecast">forecast</string>
+    <string name="radarForecastArea">central Europe only</string>
     <string name="radarPause">Pause the radar</string>
     <string name="radarPlay">Play the radar</string>
     <string name="radarTime">Radar time</string>

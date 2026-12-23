@@ -232,6 +232,7 @@
   "offlineUnknownNetwork": "Wenn der Browser das Netz nicht erkennt, können Updates mobile Daten verbrauchen.",
   "layerRadar": "Regenradar",
   "radarForecast": "Vorhersage",
+  "radarForecastArea": "nur Mitteleuropa",
   "radarPlay": "Radar abspielen",
   "radarPause": "Radar anhalten",
   "radarTime": "Radarzeit",

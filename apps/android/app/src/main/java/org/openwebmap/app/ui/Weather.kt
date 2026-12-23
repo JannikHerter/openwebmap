@@ -279,7 +279,8 @@ private val RADAR_COLORS = listOf(0xFFB4F0FA, 0xFF5AC8FA, 0xFF2878D2, 0xFF32B432
 
 /**
  * The rain radar's time bar (web: RadarLayer.tsx): play and pause, the frame on a slider (the
- * last hour and two hours of forecast), its time, and the scale from light to heavy rain.
+ * last hour and two hours of forecast), its time, and the scale from light to heavy rain. With
+ * the rest of Europe's radars it says where the forecast is: only in DWD's area.
  */
 @Composable
 internal fun RadarBar(radar: RadarUi, onPick: (String) -> Unit, onPlay: () -> Unit, onRetry: () -> Unit) {
@@ -310,6 +311,8 @@ internal fun RadarBar(radar: RadarUi, onPick: (String) -> Unit, onPlay: () -> Un
                 val time = epochMs(current?.time)?.let { DateUtils.formatDateTime(context, it, DateUtils.FORMAT_SHOW_TIME) }.orEmpty()
                 val label = when {
                     current?.id == frames.now -> "${stringResource(R.string.radarNow)} · $time"
+                    current?.forecast == true && frames.around != null ->
+                        "$time · ${stringResource(R.string.radarForecast)}\n${stringResource(R.string.radarForecastArea)}"
                     current?.forecast == true -> "$time · ${stringResource(R.string.radarForecast)}"
                     else -> time
                 }
@@ -331,13 +334,15 @@ internal fun RadarBar(radar: RadarUi, onPick: (String) -> Unit, onPlay: () -> Un
                                 steps = (list.size - 2).coerceAtLeast(0),
                                 modifier = Modifier.weight(1f).height(28.dp).testTag("radarSlider").semantics {
                                     contentDescription = timeLabel
-                                    stateDescription = label
+                                    stateDescription = label.replace("\n", ", ")
                                 },
                             )
                             // Wrap long forecast labels to leave at least 74 dp for the slider in a 298 dp bar.
                             Text(
                                 label,
                                 Modifier.widthIn(max = 160.dp).padding(start = 8.dp).testTag("radarTime"),
+                                // (two lines also without a forecast: playing doesn't change the bar's height)
+                                minLines = if (frames.around != null) 2 else 1,
                                 style = MaterialTheme.typography.labelMedium,
                                 color = if (current?.forecast == true) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                             )
