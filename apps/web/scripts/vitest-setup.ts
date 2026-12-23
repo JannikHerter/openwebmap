@@ -29,8 +29,8 @@ interface Shared {
   /** What libraries hold as "react": the functions in it are the current file's. */
   react?: object;
   timers: NodeJS.Timeout[];
-  /** Ends the file that ran before, if it failed before its `afterAll`. */
-  endFile?: () => Promise<void>;
+  /** Ends the file that ran before, if it has no `afterAll`: none of its tests ran. */
+  endFile?: (testsRan?: boolean) => Promise<void>;
 }
 const SHARED = Symbol.for("owm.testFiles");
 const worker = globalThis as { [SHARED]?: Shared };
@@ -131,14 +131,17 @@ Object.defineProperties(navigator, {
   languages: { value: Object.freeze(["en-US"]), configurable: true },
 });
 
-shared.endFile = async () => {
+shared.endFile = async (testsRan = false) => {
   shared.endFile = undefined;
   vi.useRealTimers();
-  // a test that timed out may still be loading the app: let it finish on its own page
-  const imported = await Promise.race([
-    vi.dynamicImportSettled().then(() => true),
-    new Promise((done) => setTimeout(done, 20_000)),
-  ]);
+  // A test that timed out may still be loading the app: let it finish on its own page.
+  // (Called from the next file's setup this would wait for that setup itself.)
+  const imported =
+    !testsRan ||
+    (await Promise.race([
+      vi.dynamicImportSettled().then(() => true),
+      new Promise((done) => setTimeout(done, 20_000)),
+    ]));
   shared.timers.splice(0).forEach(clearTimeout);
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
@@ -172,4 +175,4 @@ shared.endFile = async () => {
   if (stuck.length) throw new Error(`can't undo for the next file: ${stuck.map(String)}`);
   if (!imported) throw new Error("an import never ended: the next file would share its modules");
 };
-afterAll(() => shared.endFile?.(), 60_000);
+afterAll(() => shared.endFile?.(true), 60_000);
