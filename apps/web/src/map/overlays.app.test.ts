@@ -3,10 +3,13 @@ import { expect, test } from "vitest";
 import {
   type App,
   act,
+  box,
   button,
   click,
   type FakeFeature,
+  fill,
   openApp,
+  option,
   press,
   type Routes,
   screen,
@@ -119,47 +122,74 @@ test("a click on a public transport line names it, one on a stop on the line ope
   expect($(".route-popup")).toBeNull();
 });
 
-test("an open category hides the basemap's own POIs of its kind on every map look", async () => {
+test("a list or a place found by searching quiets the basemap's own POIs on every map look", async () => {
   const COLOGNE: [number, number] = [6.9603, 50.9375];
+  const found = (type: string, name: string, id: object) => ({
+    geometry: { type: "Point", coordinates: COLOGNE },
+    properties: { ...id, osm_key: "amenity", osm_value: "restaurant", type, name },
+  });
   const routes: Routes = {
     "/api/search/*": {
       type: "FeatureCollection",
       features: [
-        {
-          geometry: { type: "Point", coordinates: COLOGNE },
-          properties: {
-            ...{ osm_type: "N", osm_id: 1, osm_key: "amenity", osm_value: "restaurant" },
-            name: "Früh",
-          },
-        },
+        found("house", "Früh", { osm_type: "N", osm_id: 1 }),
+        found("city", "Köln", { osm_type: "N", osm_id: 2 }),
+        found("other", "Päffgen", { extra: { "overture:id": "a-b" } }),
       ],
     },
   };
   const { map, $ } = await openApp(at(17, COLOGNE), { routes });
-  // the extra POI layer (offices, practices) hides the category's kinds too
-  const filters = () => ["pois", "pois_extra"].map((id) => JSON.stringify(map.getFilter(id)));
-  // the category's part of the filter: leave out the POIs of its kinds; the transit map's stops
-  const category = '["!",["in",["get","kind"],["literal",["restaurant"';
-  const transit = '["station","halt","bus_station"';
-  const both = [expect.stringContaining(category), expect.stringContaining(category)];
-  const neither = [expect.not.stringContaining(category), expect.not.stringContaining(category)];
-  expect(filters()).toEqual(neither);
+  // the part of the filter that leaves landmarks (and what else, by the case), in both layers
+  const quiet = () =>
+    ["pois", "pois_extra"].map(
+      (id) =>
+        /\["in",\["get","kind"\],\["literal",(\["(?:hospital|supermarket)"[^\]]*\])\]\]/.exec(
+          JSON.stringify(map.getFilter(id)),
+        )?.[1],
+    );
+  const landmarks = [expect.stringContaining('"station"'), expect.stringContaining('"station"')];
+  const all = [undefined, undefined];
+  const styleOfTransit = () => JSON.stringify(map.getFilter("pois")).includes('[">=",["zoom"],17]');
+  expect(quiet()).toEqual(all);
   await click(button("Restaurants"));
   await waitFor(() => expect($(".category .list-item")).not.toBeNull());
-  expect(filters()).toEqual(both);
+  expect(quiet()).toEqual(landmarks);
+  expect(quiet()[0]).not.toMatch(/bus_stop|museum/);
 
-  // the transit map's style has its own POI filter: the category's goes in again
-  expect(filters()[0]).not.toContain(transit);
+  // the transit map's style has its own POI filter: ours goes in again, and leaves the stops
   await click(button("Map layers"));
   await click(button("Public transport"));
-  await waitFor(() => expect(filters()[0]).toContain(transit));
-  expect(filters()).toEqual(both);
+  await waitFor(() => expect(styleOfTransit()).toBe(true));
+  expect(quiet()).toEqual(landmarks);
+  expect(quiet()[0]).toContain("bus_stop");
   await press("Escape");
 
-  // closed, the category leaves the transit map's filter, not the one from before
-  await click(button("Restaurants"));
-  await waitFor(() => expect(filters()).toEqual(neither));
-  expect(filters()[0]).toContain(transit);
+  // a result's card keeps the map quiet, and the place's name next to its pin
+  await click($(".category .list-item"));
+  await waitFor(() => expect($(".place-card h2")?.textContent).toBe("Früh"));
+  expect(quiet()).toEqual(landmarks);
+  expect(JSON.stringify(map.getFilter("pois"))).toContain('["==",["get","name"],"Früh"]');
+
+  // closed, ours leaves the transit map's filter, not the one from before
+  await click(button("Back"));
+  await waitFor(() => expect($(".category")).not.toBeNull());
+  await click(button("Back"));
+  await waitFor(() => expect(quiet()).toEqual(all));
+  expect(styleOfTransit()).toBe(true);
+
+  // the search: a single place, but not a town, whose places people want to see
+  const search = "Search places and addresses";
+  await fill(box(search), "Früh");
+  await click(await option(/^Früh Restaurant/));
+  await waitFor(() => expect(quiet()).toEqual(landmarks));
+  expect(quiet()[0]).toContain('"museum"'); // more than with a list
+  expect(quiet()[0]).not.toContain('"restaurant"');
+  await fill(box(search), "Köln");
+  await click(await option(/^Köln Restaurant/));
+  await waitFor(() => expect(quiet()).toEqual(all));
+  await fill(box(search), "Päffgen"); // one only Overture Maps has
+  await click(await option(/^Päffgen Restaurant/));
+  await waitFor(() => expect(quiet()).toEqual(landmarks));
 });
 
 test("a dropped pin's card shows the address its lookup found", async () => {

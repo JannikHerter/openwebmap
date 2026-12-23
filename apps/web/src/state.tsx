@@ -113,6 +113,8 @@ export interface AppState {
   /** The venue directory to restore, or a result with its venue immediately behind it. */
   directory?: DirectoryFilters;
   fromDirectory?: boolean;
+  /** This card's place was picked in the search (map/QuietPois.tsx). */
+  searched?: boolean;
   /** The place card whose tags MapInteractions is looking up (a tapped map label). */
   lookingUp?: string;
   /**
@@ -232,6 +234,7 @@ export type Action =
       fromAlongRoute?: true;
       fromNearby?: NearbyList;
       fromDirectory?: true;
+      searched?: boolean | undefined;
     }
   /** Close the card. A pending label only uncovers what was there before the tap. */
   | { type: "closePlace" }
@@ -654,6 +657,7 @@ export function reducer(state: AppState, action: Action): AppState {
         fromAlongRoute: action.fromAlongRoute ?? false,
         directory: undefined,
         fromDirectory: action.fromDirectory ?? false,
+        searched: action.searched ?? false,
         nearbyList: state.view === "category" ? action.fromNearby : undefined,
         ...(action.lookingUp ? { lookingUp: action.place.id } : {}),
       };
@@ -1114,6 +1118,7 @@ export function reducer(state: AppState, action: Action): AppState {
         nearbyList: action.snapshot.nearbyList,
         directory: action.snapshot.directory,
         fromDirectory: action.snapshot.fromDirectory ?? false,
+        searched: action.snapshot.searched ?? false,
         waypoints: action.snapshot.waypoints,
         mode: action.snapshot.mode,
         options,
