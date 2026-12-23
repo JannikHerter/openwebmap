@@ -1,0 +1,311 @@
+//! Whether two street names of a country are the same street, written differently by the
+//! official register and by OSM (for `conflate`): "CALLE PARRA" and "Carrer de la Parra",
+//! "Kolodvorska" and "Kolodvorska ulica", "VIA XXV APRILE" and "Via 25 Aprile".
+//!
+//! A name is a kind of street ("via", none: a street) and its other words without the articles
+//! and prepositions. Two names are the same when both agree: "Via Roma" isn't "Piazza Roma".
+//!
+//! Only countries in `rules` are compared this way. The seven whose registers we read
+//! ourselves compare whole names (docs/data-sources/addresses.md#pipeline).
+
+use std::collections::{HashMap, HashSet};
+use std::sync::LazyLock;
+
+use crate::text;
+
+/// How a country writes its street names and house numbers.
+pub struct Rules {
+    /// word → the kind of street it stands for, the same for its translations
+    kinds: HashMap<String, &'static str>,
+    small: HashSet<String>,
+    /// abbreviation → word ("s" → "san")
+    short: HashMap<String, String>,
+    /// "236/70": the number of the building in its town and that on its street, either will do
+    pub two_numbers: bool,
+}
+
+/// Each line: a kind and the words for it. The kind of a plain street is "street", which a
+/// name without any such word is too.
+type Kinds = &'static [(&'static str, &'static str)];
+
+const ITALIAN: Kinds = &[
+    ("street", "via"),
+    ("avenue", "viale"),
+    ("square", "piazza"),
+    ("little square", "piazzetta"),
+    ("large square", "piazzale"),
+    ("lane", "vicolo vico"),
+    ("corso", "corso"),
+    ("largo", "largo"),
+    ("road", "strada str"),
+    ("contrada", "contrada contra cda"),
+    ("place", "localita loc frazione fraz borgata regione"),
+];
+/// Spain's streets have a Spanish name in the register and often a Catalan, Galician or Basque
+/// one in OSM.
+const SPANISH: Kinds = &[
+    ("street", "calle carrer rua kalea c cl"),
+    ("avenue", "avenida avinguda etorbidea av avda"),
+    ("square", "plaza plaça praza enparantza pl pza"),
+    ("promenade", "paseo passeig pasealekua po"),
+    ("path", "camino cami camiño bidea"),
+    ("highway", "carretera estrada errepidea ctra"),
+    ("crossing", "travesia travessia travessera"),
+    ("passage", "pasaje passatge pasaxe"),
+    ("round", "ronda"),
+    ("estate", "urbanizacion urbanitzacio urb"),
+    ("place", "lugar barrio barri aldea caserio partida"),
+    ("alley", "calleja callejon carrero"),
+];
+const PORTUGUESE: Kinds = &[
+    ("street", "rua r"),
+    ("avenue", "avenida av"),
+    ("square", "praça pc"),
+    ("little square", "praceta pct"),
+    ("largo", "largo lg"),
+    ("crossing", "travessa tv"),
+    ("road", "estrada estr"),
+    ("path", "caminho cam"),
+    ("lane", "beco bc"),
+    ("alley", "calçada cc"),
+    ("dead end", "impasse imp"),
+    ("alameda", "alameda al"),
+    ("estate", "urbanização urb"),
+    ("place", "lugar lug bairro br"),
+];
+const FRENCH: Kinds = &[
+    ("street", "rue r"),
+    ("avenue", "avenue av"),
+    ("boulevard", "boulevard bd bvd"),
+    ("square", "place pl"),
+    ("path", "chemin che chem"),
+    ("road", "route rte"),
+    ("dead end", "impasse imp"),
+    ("alley", "allee allees all"),
+    ("quay", "quai"),
+    ("place", "lieudit lotissement lot hameau ham"),
+];
+const POLISH: Kinds = &[
+    ("street", "ulica ul"),
+    ("avenue", "aleja aleje al"),
+    ("square", "plac pl"),
+    ("estate", "osiedle os"),
+];
+const CZECH_SLOVAK: Kinds = &[
+    ("street", "ulice ulica ul"),
+    ("square", "namesti namestie nam"),
+    ("avenue", "trida trieda tr"),
+];
+const CROATIAN_SLOVENE: Kinds = &[
+    ("street", "ulica ul"),
+    ("road", "cesta c"),
+    ("square", "trg"),
+    ("path", "put pot"),
+    ("branch", "odvojak"),
+];
+const ESTONIAN: Kinds =
+    &[("street", "tanav tn"), ("road", "tee"), ("highway", "maantee mnt"), ("boulevard", "puiestee pst")];
+
+const SMALL: &str = "a al alla alle ai agli da dal dalla das de del della delle dei degli dello des di do dos du \
+    e el els en i in l la las le les lo los d nel na o os sulla y";
+/// (one-letter ones are initials too: `same_word`)
+const SHORT: &str = "s=san sta=santa sto=santo ste=sainte st=saint fco=francisco ntra=nuestra sra=senora \
+    dr=doctor dott=dottor dtor=doctor prof=professor pza=plaza gral=general gen=general cap=capitan \
+    cav=cavaliere ing=ingeniero f.lli=fratelli flli=fratelli mons=monsignor msr=monsignor onle=onorevole \
+    sv=svaty sw=swietego ks=ksiedza";
+
+fn build(kinds: Kinds, romance: bool, two_numbers: bool) -> Rules {
+    let key = |w: &str| text::norm_phrase(w).replace(' ', "");
+    Rules {
+        kinds: kinds.iter().flat_map(|(k, words)| words.split(' ').map(move |w| (key(w), *k))).collect(),
+        // (not elsewhere: "Primorska I" and "Primorska II" are two streets)
+        small: if romance { SMALL.split_whitespace().map(key).collect() } else { HashSet::new() },
+        short: SHORT.split_whitespace().filter_map(|p| p.split_once('=')).map(|(a, b)| (key(a), key(b))).collect(),
+        two_numbers,
+    }
+}
+
+static RULES: LazyLock<HashMap<&'static str, Rules>> = LazyLock::new(|| {
+    [
+        ("it", ITALIAN, true, false),
+        ("es", SPANISH, true, false),
+        ("pt", PORTUGUESE, true, false),
+        ("fr", FRENCH, true, false),
+        ("pl", POLISH, false, false),
+        ("cz", CZECH_SLOVAK, false, true),
+        ("sk", CZECH_SLOVAK, false, true),
+        ("hr", CROATIAN_SLOVENE, false, false),
+        ("si", CROATIAN_SLOVENE, false, false),
+        ("ee", ESTONIAN, false, false),
+        ("fi", &[], false, false),
+        ("no", &[], false, false),
+        ("is", &[], false, false),
+    ]
+    .into_iter()
+    .map(|(cc, kinds, romance, two)| (cc, build(kinds, romance, two)))
+    .collect()
+});
+
+pub fn rules(cc: &str) -> Option<&'static Rules> {
+    RULES.get(cc.to_ascii_lowercase().as_str())
+}
+
+/// A street name taken apart.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Street {
+    kind: &'static str,
+    words: Vec<String>,
+}
+
+/// "XXV" → "25" (I, V and X: nobody numbers a street's name higher).
+fn roman(w: &str) -> Option<String> {
+    if w.len() < 2 || !w.bytes().all(|b| matches!(b, b'i' | b'v' | b'x')) {
+        return None;
+    }
+    let v: Vec<i32> = w.bytes().map(|b| if b == b'i' { 1 } else if b == b'v' { 5 } else { 10 }).collect();
+    let n: i32 = (0..v.len()).map(|i| if v.get(i + 1).is_some_and(|n| *n > v[i]) { -v[i] } else { v[i] }).sum();
+    Some(n.to_string())
+}
+
+impl Rules {
+    /// The name's kind and words; None when only a kind is left ("Largo").
+    pub fn street(&self, name: &str) -> Option<Street> {
+        let words = text::words_folded(&text::fold(name), false);
+        let n = words.len();
+        // the kind is the first or the last word: "Ulica Rade Končara", "Vinogradska ulica"
+        let at = [0, n.saturating_sub(1)].into_iter().find(|&i| words.get(i).is_some_and(|w| self.kinds.contains_key(w)));
+        let kind = at.map_or("street", |i| self.kinds[&words[i]]);
+        let mut words: Vec<String> =
+            words.into_iter().enumerate().filter(|(i, _)| Some(*i) != at).map(|(_, w)| w).collect();
+        // (not the only word of a name: "Via A")
+        if words.iter().any(|w| !self.small.contains(w)) {
+            words.retain(|w| !self.small.contains(w));
+        }
+        let words: Vec<String> =
+            words.into_iter().map(|w| self.short.get(&w).cloned().or_else(|| roman(&w)).unwrap_or(w)).collect();
+        (!words.is_empty()).then_some(Street { kind, words })
+    }
+
+    /// The words of a street name to look its OSM street up by: those both spellings have.
+    pub fn search_words(&self, s: &Street) -> Vec<String> {
+        let changed = |w: &String| self.short.values().any(|v| v == w) || w.bytes().all(|b| b.is_ascii_digit());
+        s.words.iter().filter(|w| w.chars().count() > 1 && !changed(w)).cloned().collect()
+    }
+}
+
+/// The same word, or one is the other's initial ("J BENAVENTE").
+fn same_word(a: &str, b: &str) -> bool {
+    a == b || (a.chars().count() == 1 && b.starts_with(a)) || (b.chars().count() == 1 && a.starts_with(b))
+}
+
+impl Street {
+    pub fn same(&self, o: &Street) -> bool {
+        if self.kind != o.kind {
+            return false;
+        }
+        if self.words.concat() == o.words.concat() {
+            return true;
+        }
+        // with initials: the last word (the surname) in full
+        self.words.len() == o.words.len()
+            && self.words.last() == o.words.last()
+            && self.words.last().is_some_and(|w| w.chars().count() > 2)
+            && self.words.iter().zip(&o.words).all(|(a, b)| same_word(a, b))
+    }
+}
+
+/// A house number to compare: "157/E", "157 e" and "157e" are one.
+pub fn number_key(n: &str) -> String {
+    let n: Vec<char> = text::norm_housenumber(n).chars().collect();
+    (0..n.len())
+        .filter(|&i| {
+            let between = i > 0 && n[i - 1].is_ascii_digit() && n.get(i + 1).is_some_and(|c| c.is_alphabetic());
+            !(matches!(n[i], '/' | '-' | '.') && between)
+        })
+        .map(|i| n[i])
+        .collect()
+}
+
+impl Rules {
+    /// Whether `a` and `b` (`number_key`) are one house's number.
+    pub fn same_number(&self, a: &str, b: &str) -> bool {
+        if a == b {
+            return true;
+        }
+        if !self.two_numbers {
+            return false;
+        }
+        // "236/70" is also "236" and "70", but not "236/12"
+        match (a.split_once('/'), b.split_once('/')) {
+            (Some((x, y)), None) => x == b || y == b,
+            (None, Some((x, y))) => x == a || y == a,
+            _ => false,
+        }
+    }
+
+    /// The ways a street's list of numbers may have this one (as `text::norm_housenumber` writes them).
+    pub fn number_spellings(&self, n: &str) -> Vec<String> {
+        let key = number_key(n);
+        let mut out = vec![text::norm_housenumber(n), key.clone()];
+        if let Some(i) = key.find(|c: char| !c.is_ascii_digit()).filter(|&i| i > 0) {
+            if key[i..].starts_with(char::is_alphabetic) {
+                out.push(format!("{}/{}", &key[..i], &key[i..]));
+            }
+        }
+        if let Some((a, b)) = key.split_once('/').filter(|_| self.two_numbers) {
+            out.extend([a.to_string(), b.to_string()]);
+        }
+        out.dedup();
+        out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn same(cc: &str, a: &str, b: &str) -> bool {
+        let r = rules(cc).unwrap();
+        r.street(a).unwrap().same(&r.street(b).unwrap())
+    }
+
+    #[test]
+    fn finds_the_street_under_another_spelling() {
+        assert!(same("es", "Calle Parra", "Carrer de la Parra"));
+        assert!(same("es", "Avenida Catalunya", "Avinguda de Catalunya"));
+        assert!(same("es", "Calle J Benavente", "Calle Jacinto Benavente"));
+        assert!(same("hr", "Kolodvorska", "Kolodvorska ulica"));
+        assert!(same("hr", "Rade Končara", "Ulica Rade Končara"));
+        assert!(same("it", "Via XXV Aprile", "Via 25 Aprile"));
+        assert!(same("it", "Via S. Narno della Valle", "Via San Narno della Valle"));
+        assert!(same("pl", "Kwiatowa", "ulica Kwiatowa"));
+    }
+
+    #[test]
+    fn keeps_other_streets_apart() {
+        assert!(!same("it", "Via Roma", "Piazza Roma"));
+        assert!(!same("it", "Vicolo Roma", "Roma"));
+        assert!(!same("es", "Calle San Juan", "Calle Alto de San Juan"));
+        assert!(!same("it", "Via Giuseppe Verdi", "Via Giovanni Verdi"));
+        // an initial isn't enough of a name
+        assert!(!same("it", "Via A", "Via Aurelia") && !same("it", "Via A", "Via E"));
+        assert!(!same("it", "Traversa II Roma", "Traversa III Roma"));
+        assert!(!same("hr", "Primorska I", "Primorska II") && !same("hr", "Primorska I", "Primorska"));
+        // only a kind: nothing to compare
+        assert!(rules("it").unwrap().street("Largo").is_none());
+        assert!(rules("de").is_none() && rules("nl").is_none() && rules("be").is_none());
+    }
+
+    #[test]
+    fn compares_house_numbers() {
+        let it = rules("it").unwrap();
+        assert!(it.same_number(&number_key("157/E"), &number_key("157 e")));
+        assert!(!it.same_number(&number_key("15/2"), &number_key("152")));
+        assert!(!it.same_number(&number_key("15/2"), &number_key("15")));
+        let sk = rules("sk").unwrap();
+        assert!(sk.same_number("236/70", "70") && sk.same_number("236", "236/70"));
+        assert!(!sk.same_number("236/70", "236/12"));
+        assert_eq!(it.number_spellings("7A"), ["7a", "7/a"]);
+        assert_eq!(sk.number_spellings("236/70"), ["236/70", "236", "70"]);
+    }
+}

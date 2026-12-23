@@ -29,6 +29,7 @@ mod rerank;
 mod search;
 mod server;
 mod store;
+mod streets;
 mod text;
 mod venues;
 

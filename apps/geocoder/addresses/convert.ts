@@ -7,6 +7,9 @@
  *   unzip -p ch.csv.zip | node addresses/convert.ts swiss --src ch [--country li] > ch.jsonl
  *   unzip -p bev.zip ADRESSE.csv | node addresses/convert.ts bev --src at --tables DIR > at.jsonl
  *     (DIR: the zip's STRASSE.csv, GEMEINDE.csv and ORTSCHAFT.csv, unpacked)
+ *   duckdb … < overture-addresses.sql | node addresses/convert.ts overture --country it > ov-it.jsonl
+ *     (sorted by town and street, so repeated addresses are found without the key index below;
+ *     --zstd: compressed, Italy's are 5 GB; `overture --countries` lists the countries)
  *
  * Options: --latin1 (files in ISO-8859-1), --zone N (UTM zone if the file has none),
  * --city NAME (city-states: the city instead of the borough, "Berlin").
@@ -17,6 +20,16 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { DatabaseSync } from "node:sqlite";
 import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
+import { createZstdCompress } from "node:zlib";
+import {
+  cleanStreet,
+  emptyStats,
+  OVERTURE_COUNTRIES,
+  type OvertureRow,
+  parseRow,
+  sameStreet,
+} from "./overture.ts";
 import {
   type Address,
   bestParser,
@@ -34,6 +47,14 @@ function arg(name: string): string | undefined {
 }
 
 const format = process.argv[2];
+if (format === "overture") {
+  if (process.argv.includes("--countries")) {
+    console.log(OVERTURE_COUNTRIES.join(" "));
+    process.exit(0);
+  }
+  await convertOverture(arg("--country") ?? "");
+  process.exit(0);
+}
 const src = arg("--src") ?? format ?? "";
 const zone = arg("--zone");
 const city = arg("--city");
@@ -75,9 +96,53 @@ switch (format) {
   }
   default:
     console.error(
-      "usage: convert.ts hk-de|lu|best|swiss|bev --src ID [--latin1] [--zone N] [--city NAME] [--country li] [--tables DIR] < in > out.jsonl",
+      "usage: convert.ts hk-de|lu|best|swiss|bev|overture --src ID [--latin1] [--zone N] [--city NAME] [--country li] [--tables DIR] < in > out.jsonl",
     );
     process.exit(2);
+}
+
+/** Overture's rows of one country (overture-addresses.sql), a street at a time. */
+async function convertOverture(name: string): Promise<void> {
+  const country = OVERTURE_COUNTRIES.find((c) => c === name);
+  if (!country) {
+    console.error(`overture needs --country, one of ${OVERTURE_COUNTRIES.join(" ")}`);
+    process.exit(2);
+  }
+  const stats = emptyStats();
+  let street: OvertureRow[] = [];
+  let buf = "";
+  const zstd = process.argv.includes("--zstd") ? createZstdCompress() : undefined;
+  const written = zstd ? pipeline(zstd, process.stdout) : undefined;
+  const out = zstd ?? process.stdout;
+  const write = async (min: number) => {
+    if (buf.length <= min) return;
+    if (!out.write(buf)) await new Promise((r) => out.once("drain", r));
+    buf = "";
+  };
+  const flush = () => {
+    for (const a of cleanStreet(street, country, stats)) buf += `${JSON.stringify(a)}\n`;
+  };
+  const lines = createInterface({
+    input: process.stdin.setEncoding("utf8"),
+    crlfDelay: Number.POSITIVE_INFINITY,
+  });
+  for await (const line of lines) {
+    const row = parseRow(line);
+    if (street[0] && !sameStreet(street[0], row)) {
+      flush();
+      street = [];
+      await write(1 << 16);
+    }
+    street.push(row);
+  }
+  flush();
+  await write(0);
+  // (process.exit doesn't wait for a pipe)
+  if (zstd) {
+    zstd.end();
+    await written;
+  } else await new Promise((r) => process.stdout.write("", r));
+  console.error(`ov-${country}: ${JSON.stringify(stats)}`);
 }
 
 const input = process.argv.includes("--latin1")
