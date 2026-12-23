@@ -913,7 +913,7 @@
   "addPlaceFood": "Mad og drikke",
   "addPlaceOther": "Andet",
   "optional": "(valgfrit)",
-  "addPlaceHoursExample": "f.eks. man.-fre. 9-18",
+  "addPlaceHoursExample": "f.eks. man.-fre. 9–18",
   "addPlaceNote": "Andet, som kortlæggere bør vide",
   "addPlaceWhatIsIt": "Hvad er det?",
   "addPlaceHint": "Din note offentliggøres anonymt på OpenStreetMap ved knappenålen, så lokale frivillige kan tilføje stedet. Skriv ikke personlige oplysninger.",

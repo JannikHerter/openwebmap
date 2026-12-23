@@ -9,6 +9,7 @@ import { dirname, join } from "node:path";
 import {
   FOLLOWING_LANGUAGES,
   fitsEnglish,
+  isFollowing,
   type LanguageId,
 } from "../../apps/web/src/lib/languages.ts";
 import { ATTRIBUTES, CUISINES, KINDS } from "../../apps/web/src/place/osmLabels.ts";
@@ -22,6 +23,8 @@ export type AllTexts = Record<Part, Texts>;
 
 const LOCALES = "apps/web/src/lib/locales";
 const RES = "apps/android/app/src/main/res";
+/** Of the languages that may miss texts: Gradle puts those that fit into the app. */
+const TRANSLATIONS = "apps/android/app/src/main/translations";
 const KOTLIN = "apps/android/app/src/main/java/org/openwebmap/app/core/text/MoreLabels.kt";
 
 const PLURAL = /^(.+)([_#])(zero|one|two|few|many|other)$/;
@@ -81,26 +84,20 @@ export function writeStrings(english: Element[], texts: Texts, lang: string): st
   const lines: string[] = [];
   // lint asks for all of CLDR's forms, also the one for millions
   const forms = new Intl.PluralRules(lang).resolvedOptions().pluralCategories;
-  for (const { tag, name, attributes, texts: own } of english) {
+  for (const { tag, name, attributes } of english) {
     if (tag === "string") {
       if (texts[name] !== undefined)
         lines.push(`    <string name="${name}"${attributes}>${texts[name]}</string>`);
       continue;
     }
     const other = texts[`${name}#other`];
-    const items =
-      tag === "plurals"
-        ? FORMS.filter((f) => forms.includes(f as Intl.LDMLPluralRule)).map((f) => [
-            ` quantity="${f}"`,
-            texts[`${name}#${f}`] ?? other,
-          ])
-        : own.map(({ key }) => ["", texts[key]]);
-    // an incomplete list is English altogether
-    if (items.some(([, text]) => text === undefined)) continue;
+    if (tag !== "plurals" || other === undefined) continue;
     lines.push(
-      `    <${tag} name="${name}"${attributes}>`,
-      ...items.map(([quantity, text]) => `        <item${quantity}>${text}</item>`),
-      `    </${tag}>`,
+      `    <plurals name="${name}"${attributes}>`,
+      ...FORMS.filter((f) => forms.includes(f as Intl.LDMLPluralRule)).map(
+        (f) => `        <item quantity="${f}">${texts[`${name}#${f}`] ?? other}</item>`,
+      ),
+      "    </plurals>",
     );
   }
   return `<?xml version="1.0" encoding="utf-8"?>
@@ -111,10 +108,14 @@ ${lines.join("\n")}
 `;
 }
 
+/** (A "%" on its own counts too: it crashes a text with others.) */
 const arguments_ = (text: string) =>
-  (text.match(/%(?:\d+\$)?[-.\d]*[a-z]/g) ?? []).sort().join(" ");
+  (text.match(/%(?:%|(?:\d+\$)?[-.\d]*[a-z])?/g) ?? []).sort().join(" ");
 
-/** Whether an Android text asks for exactly what English does: one more would crash the app. */
+/**
+ * Whether an Android text asks for exactly what English does: one more would crash the app. The
+ * same rule as app/build.gradle.kts, which leaves the others out of the app.
+ */
 export const fitsAndroid = (english: string, text: string): boolean =>
   !!text.trim() && arguments_(english) === arguments_(text);
 
@@ -123,7 +124,8 @@ export const fitsAndroid = (english: string, text: string): boolean =>
 const json = (path: string) => JSON.parse(readFileSync(path, "utf8")) as Texts;
 
 function readAndroid(root: string, lang: string): Element[] {
-  const path = join(root, RES, lang === "en" ? "values" : `values-${lang}`, "strings.xml");
+  const folder = isFollowing(lang) ? TRANSLATIONS : RES;
+  const path = join(root, folder, lang === "en" ? "values" : `values-${lang}`, "strings.xml");
   return existsSync(path) ? parseStrings(readFileSync(path, "utf8")) : [];
 }
 
@@ -141,15 +143,18 @@ export function labelTable(lang: "en" | "de" | "fr"): Texts {
 
 const isLabel = (key: string) => /^(?:kind|cuisine|attribute|missingKind)\./.test(key);
 
-/** Addresses of the legal pages: English's, as nobody has translated those pages. */
-const NOT_TRANSLATED = new Set(["legalNoticePath", "privacyPolicyPath"]);
+/**
+ * English in every language that may miss texts: the addresses of the legal pages, which nobody
+ * has translated, and the lists of data sources, whose credits must be complete at any time.
+ */
+const isTranslated = (key: string) => !/^legalNoticePath$|^privacyPolicyPath$|\[\d+\]$/.test(key);
 
 /** The texts of English or another required language that translators see. */
 export const requiredTexts = (root: string, lang: "en" | "de" | "fr"): AllTexts => ({
   web: json(join(root, LOCALES, `${lang}.json`)),
   labels: labelTable(lang),
   android: Object.fromEntries(
-    Object.entries(androidTexts(root, lang)).filter(([key]) => !NOT_TRANSLATED.has(key)),
+    Object.entries(androidTexts(root, lang)).filter(([key]) => isTranslated(key)),
   ),
 });
 
@@ -206,7 +211,7 @@ export interface Report {
   missing: string[];
   /** The English text has changed since; the old translation is still shown. */
   changed: string[];
-  /** Asks for other placeholders than English does now: the web app shows English instead. */
+  /** Asks for other placeholders than English does now: the apps show English instead. */
   broken: string[];
   /** The app no longer has the text. */
   gone: string[];
@@ -404,7 +409,7 @@ export function applyTexts(root: string, lang: LanguageId, added: Partial<AllTex
   const lines = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
   save(join(root, LOCALES, `${lang}.json`), lines({ ...result.web, ...result.labels }));
   save(
-    join(root, RES, `values-${lang}/strings.xml`),
+    join(root, TRANSLATIONS, `values-${lang}/strings.xml`),
     writeStrings(readAndroid(root, "en"), result.android, lang),
   );
   save(sourceFile(root, lang), lines(from));

@@ -7,36 +7,13 @@
     <string name="aboutPrivacyTitle">Privatliv</string>
     <string name="aboutPrivacy">OpenWebMap kræver ingen konto og sporer dig ikke. Gemte steder og seneste destinationer bliver på denne enhed. Appen bruger kun den server, der er angivet ovenfor, til kort, søgning og ruter.</string>
     <string name="aboutMapTitle">Kort og ruter</string>
-    <string-array name="aboutData">
-        <item>Kortdata © OpenStreetMap-bidragydere (ODbL)</item>
-        <item>Kortfliser fra Protomaps</item>
-        <item>Kortstil fra OpenWebMap</item>
-        <item>Ruteberegning med Valhalla</item>
-    </string-array>
     <string name="aboutImageryTitle">Luftfotos og satellitbilleder</string>
     <string name="attrAerial">Luftfotos fra nationale og regionale kortmyndigheder</string>
     <string name="attrImagery">Satellitbilleder – Den Europæiske Union, indeholder ændrede Copernicus Sentinel-data (%1$d)</string>
     <string name="attrImagerySources">Billedkilder og licenser</string>
     <string name="aboutTraffic">Vejmyndigheder offentliggør aktuelle trafikoplysninger som åbne data.</string>
-    <string-array name="aboutTrafficSources">
-        <item>Tyskland – Autobahn GmbH, MobiData BW, Polizei Hamburg og byen Hamburg</item>
-        <item>Nederlandene – NDW</item>
-        <item>Luxembourg – CITA</item>
-        <item>Flandern – Verkeerscentrum, Meten-in-Vlaanderen og GIPOD</item>
-    </string-array>
     <string name="aboutAddressesTitle">Husnumre i søgningen</string>
     <string name="aboutAddressesIntro">Hvor OpenStreetMap mangler husnumre, konverterer OpenWebMap data fra officielle adresseregistre og føjer de manglende numre til søgeindekset.</string>
-    <string-array name="aboutAddresses" tools:ignore="TypographyDashes">
-        <item>ACT Luxembourg (CC0)</item>
-        <item>Den Flamske Region, Den Vallonske Region og Regionen Bruxelles-Hovedstaden via FPS BOSA, BeST (CC BY 4.0)</item>
-        <item>Datenquelle: LGL, www.lgl-bw.de, dl-de/by-2-0</item>
-        <item>©GeoBasis-DE / LVermGeoRP2026, dl-de/by-2-0, www.lvermgeo.rlp.de [Daten bearbeitet]</item>
-        <item>GeoSN (dl-de/by-2-0)</item>
-        <item>Geobasis NRW (dl-de/zero-2-0)</item>
-        <item>Geoportal Berlin (dl-de/zero-2-0)</item>
-        <item>© Österreichisches Adressregister, Stichtagsdaten vom 01.10.2026 (CC BY 4.0)</item>
-        <item>©swisstopo</item>
-    </string-array>
     <string name="aboutAddressLicences">De juridiske oplysninger viser datasættene og deres licenser.</string>
     <string name="aboutOvertureTitle">Steder, der endnu ikke er i OpenStreetMap</string>
     <string name="aboutOvertureIntro">Hvor OpenStreetMap endnu ikke har en butik, en læge eller et kontor, viser OpenWebMap stedet fra Overture Maps. Dette udvalg, uden de steder OpenStreetMap har, er under ODbL.</string>
@@ -817,7 +794,7 @@
     <string name="addPlaceFood">Mad og drikke</string>
     <string name="addPlaceOther">Andet</string>
     <string name="optional">(valgfrit)</string>
-    <string name="addPlaceHoursExample">f.eks. man.-fre. 9-18</string>
+    <string name="addPlaceHoursExample">f.eks. man.-fre. 9–18</string>
     <string name="addPlaceNote">Andet, som kortlæggere bør vide</string>
     <string name="addPlaceWhatIsIt">Hvad er det?</string>
     <string name="addPlaceHint">Din note offentliggøres anonymt på OpenStreetMap ved knappenålen, så lokale frivillige kan tilføje stedet. Skriv ikke personlige oplysninger.</string>

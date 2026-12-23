@@ -114,6 +114,7 @@ describe("a language that may miss texts", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.doUnmock("./locales/pl.json");
+    vi.doUnmock("./locales/pt.json");
     vi.resetModules();
   });
 
@@ -148,13 +149,13 @@ describe("a language that may miss texts", () => {
   it("counts as in Portugal, not as in Brazil", async () => {
     vi.resetModules();
     vi.stubGlobal("navigator", { languages: ["pt-PT"] });
+    vi.doMock("./locales/pt.json", () => ({
+      default: { stops_one: "{n} paragem", stops_other: "{n} paragens" },
+    }));
     const i18n = await import("./i18n.ts");
     await i18n.languageReady;
-    const texts = read("pt");
-    const filled = (key: string, n: string) => texts[key]?.replace("{n}", n);
-    expect(i18n.tn("reviewStars", 1)).toBe(filled("reviewStars_one", "1"));
-    expect(i18n.tn("reviewStars", 1.5, { n: "1,5" })).toBe(filled("reviewStars_other", "1,5"));
-    expect(i18n.tn("stops", 0)).toBe(filled("stops_other", "0"));
+    expect(i18n.tn("stops", 1)).toBe("1 paragem");
+    expect(i18n.tn("stops", 0)).toBe("0 paragens");
   });
 });
 

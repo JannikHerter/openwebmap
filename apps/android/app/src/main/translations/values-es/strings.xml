@@ -7,36 +7,13 @@
     <string name="aboutPrivacyTitle">Privacidad</string>
     <string name="aboutPrivacy">OpenWebMap no requiere ninguna cuenta y no te rastrea. Los sitios guardados y los destinos recientes se quedan en este dispositivo. La aplicación solo usa el servidor indicado arriba para los mapas, la búsqueda y las rutas.</string>
     <string name="aboutMapTitle">Mapas y rutas</string>
-    <string-array name="aboutData">
-        <item>Datos del mapa © colaboradores de OpenStreetMap (ODbL)</item>
-        <item>Teselas del mapa de Protomaps</item>
-        <item>Estilo del mapa de OpenWebMap</item>
-        <item>Cálculo de rutas con Valhalla</item>
-    </string-array>
     <string name="aboutImageryTitle">Imágenes aéreas y de satélite</string>
     <string name="attrAerial">Imágenes aéreas de organismos cartográficos nacionales y regionales</string>
     <string name="attrImagery">Imágenes de satélite: Unión Europea, contiene datos modificados de Copernicus Sentinel (%1$d)</string>
     <string name="attrImagerySources">Fuentes de imágenes y licencias</string>
     <string name="aboutTraffic">Las autoridades de carreteras publican información de tráfico en tiempo real como datos abiertos.</string>
-    <string-array name="aboutTrafficSources">
-        <item>Alemania: Autobahn GmbH, MobiData BW, Polizei Hamburg y la ciudad de Hamburgo</item>
-        <item>Países Bajos: NDW</item>
-        <item>Luxemburgo: CITA</item>
-        <item>Flandes: Verkeerscentrum, Meten-in-Vlaanderen y GIPOD</item>
-    </string-array>
     <string name="aboutAddressesTitle">Números de calle en la búsqueda</string>
     <string name="aboutAddressesIntro">Cuando faltan números de calle en OpenStreetMap, OpenWebMap convierte datos de registros oficiales de direcciones y añade los números que faltan al índice de búsqueda.</string>
-    <string-array name="aboutAddresses" tools:ignore="TypographyDashes">
-        <item>ACT Luxemburgo (CC0)</item>
-        <item>Región Flamenca, Región Valona y Región de Bruselas-Capital a través de FPS BOSA, BeST (CC BY 4.0)</item>
-        <item>Datenquelle: LGL, www.lgl-bw.de, dl-de/by-2-0</item>
-        <item>©GeoBasis-DE / LVermGeoRP2026, dl-de/by-2-0, www.lvermgeo.rlp.de [Daten bearbeitet]</item>
-        <item>GeoSN (dl-de/by-2-0)</item>
-        <item>Geobasis NRW (dl-de/zero-2-0)</item>
-        <item>Geoportal Berlin (dl-de/zero-2-0)</item>
-        <item>© Österreichisches Adressregister, Stichtagsdaten vom 01.10.2026 (CC BY 4.0)</item>
-        <item>©swisstopo</item>
-    </string-array>
     <string name="aboutAddressLicences">El aviso legal enumera los conjuntos de datos y sus licencias.</string>
     <string name="aboutOvertureTitle">Sitios que aún no están en OpenStreetMap</string>
     <string name="aboutOvertureIntro">Cuando OpenStreetMap todavía no tiene una tienda, una consulta médica o una oficina, OpenWebMap muestra el sitio de Overture Maps. Esa selección, sin los sitios que ya tiene OpenStreetMap, está bajo la licencia ODbL.</string>

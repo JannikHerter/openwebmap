@@ -81,6 +81,7 @@ if (
     "apps/places/src/region.ts",
     "apps/places/src/sources.ts",
     "apps/android/app/src/main/res",
+    "apps/android/app/src/main/translations",
     "apps/android/scripts/compare-performance.ts",
     "apps/android/scripts/core-test.sh",
     "apps/android/scripts/emulator-test.sh",

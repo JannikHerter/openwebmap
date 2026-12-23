@@ -7,36 +7,13 @@
     <string name="aboutPrivacyTitle">Ochrana soukromí</string>
     <string name="aboutPrivacy">OpenWebMap nevyžaduje účet a nesleduje vás. Uložená místa a nedávné cíle zůstávají v tomto zařízení. Pro mapy, hledání a trasy používá aplikace jen výše nastavený server.</string>
     <string name="aboutMapTitle">Mapy a trasy</string>
-    <string-array name="aboutData">
-        <item>Mapová data © přispěvatelé OpenStreetMap (ODbL)</item>
-        <item>Mapové dlaždice: Protomaps</item>
-        <item>Styl mapy: OpenWebMap</item>
-        <item>Výpočet tras: Valhalla</item>
-    </string-array>
     <string name="aboutImageryTitle">Letecké a satelitní snímky</string>
     <string name="attrAerial">Letecké snímky národních a zemských zeměměřických úřadů</string>
     <string name="attrImagery">Satelitní snímky – Evropská unie, obsahuje upravená data Copernicus Sentinel (%1$d)</string>
     <string name="attrImagerySources">Zdroje a licence snímků</string>
     <string name="aboutTraffic">Správci silnic zveřejňují informace o aktuálním provozu jako otevřená data.</string>
-    <string-array name="aboutTrafficSources">
-        <item>Německo – Autobahn GmbH, MobiData BW, Polizei Hamburg a město Hamburk</item>
-        <item>Nizozemsko – NDW</item>
-        <item>Lucembursko – CITA</item>
-        <item>Vlámsko – Verkeerscentrum, Meten-in-Vlaanderen a GIPOD</item>
-    </string-array>
     <string name="aboutAddressesTitle">Čísla domů ve vyhledávání</string>
     <string name="aboutAddressesIntro">Kde v OpenStreetMap chybí čísla domů, převádí OpenWebMap data z úředních registrů adres a chybějící čísla doplňuje do vyhledávacího indexu.</string>
-    <string-array name="aboutAddresses" tools:ignore="TypographyDashes">
-        <item>ACT Luxembourg (CC0)</item>
-        <item>Vlámský region, Valonský region a Region Brusel-hlavní město prostřednictvím FPS BOSA, BeST (CC BY 4.0)</item>
-        <item>Datenquelle: LGL, www.lgl-bw.de, dl-de/by-2-0</item>
-        <item>©GeoBasis-DE / LVermGeoRP2026, dl-de/by-2-0, www.lvermgeo.rlp.de [Daten bearbeitet]</item>
-        <item>GeoSN (dl-de/by-2-0)</item>
-        <item>Geobasis NRW (dl-de/zero-2-0)</item>
-        <item>Geoportal Berlin (dl-de/zero-2-0)</item>
-        <item>© Österreichisches Adressregister, Stichtagsdaten vom 01.10.2026 (CC BY 4.0)</item>
-        <item>©swisstopo</item>
-    </string-array>
     <string name="aboutAddressLicences">Datové sady a jejich licence jsou uvedeny v právních informacích.</string>
     <string name="aboutOvertureTitle">Místa, která v OpenStreetMap zatím nejsou</string>
     <string name="aboutOvertureIntro">Kde v OpenStreetMap zatím není některý obchod, lékař nebo kancelář, zobrazuje OpenWebMap místo z Overture Maps. Tento výběr, bez míst, která OpenStreetMap má, je pod licencí ODbL.</string>

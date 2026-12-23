@@ -2,7 +2,6 @@ import { cpSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { FOLLOWING_LANGUAGES } from "../../apps/web/src/lib/languages.ts";
 import {
   androidTexts,
   applyTexts,
@@ -19,7 +18,6 @@ import {
 
 const root = join(import.meta.dirname, "../..");
 const english = androidTexts(root, "en");
-const following = FOLLOWING_LANGUAGES.map((l) => l.id as string);
 
 describe("the Android app's texts", () => {
   // Android's lint would ask this of every language, also of those that may miss texts
@@ -34,14 +32,11 @@ describe("the Android app's texts", () => {
     }).toEqual({ missing: [], extra: [] });
   });
 
-  // A text that asks for more than the app passes crashes it. After a change of the English text:
-  // `pnpm translations clean` drops the ones of es, it, pl … that no longer fit
-  it.each(following)("%s asks for the same placeholders as English", (lang) => {
-    const wrong = Object.entries(androidTexts(root, lang)).filter(([key, text]) => {
-      const en = english[key] ?? english[key.replace(/#\w+$/, "#other")];
-      return en !== undefined && !fitsAndroid(en, text);
-    });
-    expect(wrong, "run `pnpm translations clean`").toEqual([]);
+  it("takes a translation that asks for what English does", () => {
+    expect(fitsAndroid("%1$s of %2$s", "de %2$s: %1$s")).toBe(true);
+    expect(fitsAndroid("%1$s of %2$s", "de %2$s")).toBe(false);
+    // Java reads "% d" as a number to fill in
+    expect(fitsAndroid("%1$s left", "%1$s 5 % de")).toBe(false);
   });
 });
 
@@ -97,10 +92,15 @@ describe("strings.xml", () => {
     ]);
   });
 
-  it("is written with every form the language has, and without incomplete lists", () => {
+  it("is written with every form the language has, and without lists of sources", () => {
     const out = writeStrings(
       parseStrings(xml),
-      { "places#one": "%d lugar", "places#other": "%d lugares", "list[0]": "Uno" },
+      {
+        "places#one": "%d lugar",
+        "places#other": "%d lugares",
+        "list[0]": "Uno",
+        "list[1]": "Dos",
+      },
       "es",
     );
     expect(out).toContain('<item quantity="many">%d lugares</item>');
@@ -119,6 +119,7 @@ describe("applyTexts", () => {
   const files = [
     "apps/web/src/lib/locales",
     "apps/android/app/src/main/res",
+    "apps/android/app/src/main/translations",
     "scripts/i18n/source",
   ];
   let copy = "";
@@ -129,6 +130,8 @@ describe("applyTexts", () => {
   afterAll(() => rmSync(copy, { recursive: true }));
 
   it("writes both apps' files, keeps the rest and leaves out what doesn't fit", () => {
+    // (without what other changes to the English texts have made useless by now)
+    applyTexts(copy, "es", {});
     const before = translatedTexts(copy, "es");
     const refused = applyTexts(copy, "es", {
       web: { close: "Cerrar ya", stopMoved: "sin nada", noSuchText: "x" },

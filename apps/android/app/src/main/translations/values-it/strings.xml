@@ -7,36 +7,13 @@
     <string name="aboutPrivacyTitle">Privacy</string>
     <string name="aboutPrivacy">OpenWebMap non richiede un account e non ti traccia. I luoghi salvati e le destinazioni recenti restano su questo dispositivo. Per mappe, ricerca e percorsi l\'app usa solo il server impostato sopra.</string>
     <string name="aboutMapTitle">Mappe e percorsi</string>
-    <string-array name="aboutData">
-        <item>Dati della mappa © contributori di OpenStreetMap (ODbL)</item>
-        <item>Tasselli della mappa di Protomaps</item>
-        <item>Stile della mappa di OpenWebMap</item>
-        <item>Calcolo dei percorsi con Valhalla</item>
-    </string-array>
     <string name="aboutImageryTitle">Immagini aeree e satellitari</string>
     <string name="attrAerial">Foto aeree degli enti cartografici nazionali e regionali</string>
     <string name="attrImagery">Immagini satellitari – Unione europea, contiene dati Copernicus Sentinel modificati (%1$d)</string>
     <string name="attrImagerySources">Fonti delle immagini e licenze</string>
     <string name="aboutTraffic">Gli enti stradali pubblicano le informazioni sul traffico in tempo reale come open data.</string>
-    <string-array name="aboutTrafficSources">
-        <item>Germania – Autobahn GmbH, MobiData BW, Polizei Hamburg e la città di Amburgo</item>
-        <item>Paesi Bassi – NDW</item>
-        <item>Lussemburgo – CITA</item>
-        <item>Fiandre – Verkeerscentrum, Meten-in-Vlaanderen e GIPOD</item>
-    </string-array>
     <string name="aboutAddressesTitle">Numeri civici nella ricerca</string>
     <string name="aboutAddressesIntro">Dove in OpenStreetMap mancano i numeri civici, OpenWebMap converte i dati dei registri ufficiali degli indirizzi e aggiunge i numeri mancanti all\'indice di ricerca.</string>
-    <string-array name="aboutAddresses" tools:ignore="TypographyDashes">
-        <item>ACT Lussemburgo (CC0)</item>
-        <item>Regione fiamminga, Regione vallona e Regione di Bruxelles-Capitale tramite SPF BOSA, BeST (CC BY 4.0)</item>
-        <item>Datenquelle: LGL, www.lgl-bw.de, dl-de/by-2-0</item>
-        <item>©GeoBasis-DE / LVermGeoRP2026, dl-de/by-2-0, www.lvermgeo.rlp.de [Daten bearbeitet]</item>
-        <item>GeoSN (dl-de/by-2-0)</item>
-        <item>Geobasis NRW (dl-de/zero-2-0)</item>
-        <item>Geoportal Berlin (dl-de/zero-2-0)</item>
-        <item>© Österreichisches Adressregister, Stichtagsdaten vom 01.10.2026 (CC BY 4.0)</item>
-        <item>©swisstopo</item>
-    </string-array>
     <string name="aboutAddressLicences">Le note legali elencano i set di dati e le relative licenze.</string>
     <string name="aboutOvertureTitle">Luoghi non ancora in OpenStreetMap</string>
     <string name="aboutOvertureIntro">Dove OpenStreetMap non ha ancora un negozio, uno studio medico o un ufficio, OpenWebMap mostra il luogo da Overture Maps. Questa selezione, senza i luoghi presenti in OpenStreetMap, è soggetta alla licenza ODbL.</string>

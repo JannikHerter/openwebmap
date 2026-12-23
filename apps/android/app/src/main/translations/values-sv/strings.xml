@@ -7,36 +7,13 @@
     <string name="aboutPrivacyTitle">Integritet</string>
     <string name="aboutPrivacy">OpenWebMap kräver inget konto och spårar dig inte. Sparade platser och senaste destinationer stannar på den här enheten. Appen använder bara servern som är inställd ovan för kartor, sökning och rutter.</string>
     <string name="aboutMapTitle">Kartor och rutter</string>
-    <string-array name="aboutData">
-        <item>Kartdata © OpenStreetMaps bidragsgivare (ODbL)</item>
-        <item>Kartrutor från Protomaps</item>
-        <item>Kartstil från OpenWebMap</item>
-        <item>Ruttberäkning med Valhalla</item>
-    </string-array>
     <string name="aboutImageryTitle">Flyg- och satellitbilder</string>
     <string name="attrAerial">Flygfoton från nationella och delstatliga lantmäterimyndigheter</string>
     <string name="attrImagery">Satellitbilder – Europeiska unionen, innehåller modifierade Copernicus Sentinel-data (%1$d)</string>
     <string name="attrImagerySources">Bildkällor och licenser</string>
     <string name="aboutTraffic">Väghållare publicerar trafikinformation i realtid som öppna data.</string>
-    <string-array name="aboutTrafficSources">
-        <item>Tyskland – Autobahn GmbH, MobiData BW, Polizei Hamburg och staden Hamburg</item>
-        <item>Nederländerna – NDW</item>
-        <item>Luxemburg – CITA</item>
-        <item>Flandern – Verkeerscentrum, Meten-in-Vlaanderen och GIPOD</item>
-    </string-array>
     <string name="aboutAddressesTitle">Husnummer i sökningen</string>
     <string name="aboutAddressesIntro">Där OpenStreetMap saknar husnummer omvandlar OpenWebMap data från officiella adressregister och lägger till de saknade numren i sökindexet.</string>
-    <string-array name="aboutAddresses" tools:ignore="TypographyDashes">
-        <item>ACT Luxemburg (CC0)</item>
-        <item>Regionen Flandern, regionen Vallonien och huvudstadsregionen Bryssel via FPS BOSA, BeST (CC BY 4.0)</item>
-        <item>Datenquelle: LGL, www.lgl-bw.de, dl-de/by-2-0</item>
-        <item>©GeoBasis-DE / LVermGeoRP2026, dl-de/by-2-0, www.lvermgeo.rlp.de [Daten bearbeitet]</item>
-        <item>GeoSN (dl-de/by-2-0)</item>
-        <item>Geobasis NRW (dl-de/zero-2-0)</item>
-        <item>Geoportal Berlin (dl-de/zero-2-0)</item>
-        <item>© Österreichisches Adressregister, Stichtagsdaten vom 01.10.2026 (CC BY 4.0)</item>
-        <item>©swisstopo</item>
-    </string-array>
     <string name="aboutAddressLicences">Den juridiska informationen listar datamängderna och deras licenser.</string>
     <string name="aboutOvertureTitle">Platser som inte finns i OpenStreetMap ännu</string>
     <string name="aboutOvertureIntro">Där OpenStreetMap ännu inte har en butik, en läkare eller ett kontor visar OpenWebMap platsen från Overture Maps. Det urvalet, utan platserna som OpenStreetMap har, omfattas av ODbL.</string>
