@@ -340,7 +340,7 @@ Without new timetables (`TRANSIT_COUNTRIES`) this doesn't come up.
 | Routing graph | 12 GB of memory at most e | building in a 14 GB limit, not finished yet | #723 |
 | Search index | before: 68 min on the server m; now 10 min on a runner m, not measured on the server | 35 to 50 min on a runner m, 24 GB of disk | #745 |
 | Timetables | 4.5 GB, 1 min m | 15.6–17.1 GB with swap, 8.5–13 min m | #716 |
-| Basemap, slimmed while it downloads | 10 min on 4 cores m, 11.3 GB of disk m | 39 GB of disk e | #724, #752 |
+| Basemap, slimmed while it downloads | 10 min on 4 cores m, 11.3 GB of disk m | 23 min on 4 cores m, 39 GB of disk e | #724, #752 |
 
 ## Not proven
 
