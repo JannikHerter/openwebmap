@@ -6,6 +6,7 @@
 #include "midgard/pointll.h"
 #include "proto_conversions.h"
 #include "sif/dynamiccost.h"
+#include "valhalla/valhalla.h"
 
 #include <boost/property_tree/ptree.hpp>
 #include <fcntl.h>
@@ -83,8 +84,8 @@ bool NothingCheaper(const Costing::Options& a, const Costing::Options& profile) 
 }
 
 // How much slower or faster than the profile a bike rider may be. The bounds get looser with the
-// difference and the search longer: a third more work at 1.4, but three times as much at 0.85,
-// where they can't be scaled (apps/web's valhalla.ts and Android's Router.kt know the range too).
+// difference and the search longer: 1.4 times the work at 1.4, but 2.4 times at 0.85, where they
+// can't be scaled (apps/web's valhalla.ts and Android's Router.kt know the range too).
 constexpr float kSlowestRider = 0.85f, kFastestRider = 1.4f;
 
 // A bike rider's own speed: a road takes a faster one less time, in proportion. Valhalla rounds
@@ -101,10 +102,10 @@ float Scale(const Costing& costing, const Costing::Options& profile) {
 LowerBoundsFit
 FittingFile(const std::string& directory, const Options& options, GraphReader& reader) {
   static const auto references = [] {
-    std::vector<std::pair<std::string, Costing>> all;
+    std::vector<std::pair<const LowerBoundsMetric*, Costing>> all;
     for (const auto& metric : LowerBoundsMetrics()) {
       for (const auto& profile : metric.profiles) {
-        all.emplace_back(metric.name, LowerBoundsCosting(profile));
+        all.emplace_back(&metric, LowerBoundsCosting(profile));
       }
     }
     return all;
@@ -121,7 +122,7 @@ FittingFile(const std::string& directory, const Options& options, GraphReader& r
       continue;
     }
     if (const auto scale = Scale(costing->second, reference.options()); scale > 0.f) {
-      return {LowerBoundsFile::Get(directory, metric, reader), scale};
+      return {LowerBoundsFile::Get(directory, *metric, reader), scale};
     }
   }
   return {};
@@ -218,18 +219,33 @@ uint64_t LowerBoundsFile::Fingerprint(const GraphTile& tile) {
   return hash;
 }
 
-std::shared_ptr<const LowerBoundsFile>
-LowerBoundsFile::Get(const std::string& directory, const std::string& metric, GraphReader& reader) {
+uint64_t LowerBoundsFile::Costs(const LowerBoundsMetric& metric) {
+  std::string all = std::to_string(VALHALLA_VERSION_MAJOR) + "." +
+                    std::to_string(VALHALLA_VERSION_MINOR) + "." +
+                    std::to_string(VALHALLA_VERSION_PATCH) + " " + metric.name;
+  for (const auto& profile : metric.profiles) {
+    all += std::string(" ") + profile.costing + profile.options;
+  }
+  uint64_t hash = 0xcbf29ce484222325;
+  for (const unsigned char c : all) {
+    hash = (hash ^ c) * 0x100000001b3;
+  }
+  return hash;
+}
+
+std::shared_ptr<const LowerBoundsFile> LowerBoundsFile::Get(const std::string& directory,
+                                                            const LowerBoundsMetric& metric,
+                                                            GraphReader& reader) {
   static std::mutex mutex;
   static std::unordered_map<std::string, std::shared_ptr<const LowerBoundsFile>> files;
-  const std::string path = directory + "/" + metric + ".bounds";
+  const std::string path = directory + "/" + metric.name + ".bounds";
   std::lock_guard<std::mutex> lock(mutex);
   const auto known = files.find(path);
   if (known != files.end()) {
     return known->second;
   }
   std::shared_ptr<LowerBoundsFile> file(new LowerBoundsFile());
-  const auto problem = file->Open(path, reader);
+  const auto problem = file->Open(path, metric, reader);
   if (problem.empty()) {
     LOG_INFO("Lower bounds " + path + ": " + std::to_string(file->vertices_) + " vertices");
   } else {
@@ -245,7 +261,8 @@ LowerBoundsFile::~LowerBoundsFile() {
   }
 }
 
-std::string LowerBoundsFile::Open(const std::string& path, GraphReader& reader) {
+std::string
+LowerBoundsFile::Open(const std::string& path, const LowerBoundsMetric& metric, GraphReader& reader) {
   const int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC);
   if (fd < 0) {
     return "can't be opened";
@@ -268,6 +285,9 @@ std::string LowerBoundsFile::Open(const std::string& path, GraphReader& reader) 
   const auto* header = static_cast<const Header*>(map_);
   if (header->magic != kMagic) {
     return "is no file of this version";
+  }
+  if (header->costs != Costs(metric)) {
+    return "was made for other costs";
   }
   const uint64_t expected = sizeof(Header) + header->tiles * sizeof(Tile) +
                             (header->nodes + header->vertices + 1) * sizeof(uint32_t) +

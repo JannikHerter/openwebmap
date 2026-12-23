@@ -498,7 +498,7 @@ on another machine with `scripts/data/remote-build.sh` (docs/hosting.md#updating
 Single steps: `scripts/data/import-geocoder.sh` (`import-photon.sh` for the Photon fallback),
 `scripts/data/build-routing.sh [build|swap|rollback|bounds]`. The build ends with the router's lower
 bounds for long routes ([ADR 0023](decisions/0023-lower-bounds-for-long-routes.md)), computed by our
-Valhalla image, which is compiled first if it isn't there (about ten minutes, once per version).
+Valhalla image, which is compiled first if anything in it changed (about ten minutes).
 `bounds` computes them for a graph that has none.
 
 By default the gateway on `:8080` forwards `/api/traffic` to a traffic service on the host

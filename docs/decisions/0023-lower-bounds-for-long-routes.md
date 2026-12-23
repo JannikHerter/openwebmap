@@ -1,0 +1,65 @@
+# 0023 — The router finds long routes with precomputed lower bounds
+
+Status: accepted (2026-12-23)
+
+## Context
+Valhalla looks for a route from both ends at once (A*). To search in the right direction it needs, for
+every junction, a number that is never higher than the real cost from there to the other end: a *lower
+bound*. Valhalla's own bound is the distance as the crow flies at the highest speed any road allows. That
+is far too low, so the search spreads out almost in circles and its work grows with the *area* around
+the route. Cars stopped at 1,500 km for that reason, bikes at 300 km after up to 16 s, and one such
+search holds one of the router's six threads ([hosting.md](../hosting.md#router-queue)).
+
+Live traffic and closures have to keep working on every length. That rules out the usual fast methods,
+which compute whole routes in advance.
+
+Options looked at:
+1. **Valhalla's own settings** (hierarchy limits, thresholds): faster only by looking at less, so routes get
+   worse. Bikes have no hierarchy to limit.
+2. **A contraction hierarchy or an overlay instead of Valhalla's search** (as OSRM, GraphHopper's CH/LM or
+   CRP): fastest, but turn restrictions, live speeds, closures by time, options and alternatives would all
+   have to be written again, and live speeds need the overlay computed again every few minutes.
+3. **Landmarks (ALT)**: simple, but the bounds are loose in the middle of a continent, and they need a number
+   per landmark and junction in memory.
+4. **Exact distances on the empty road network as the bound** ("CH-Potentials", Strasser and Zeitz 2021)
+   (chosen): Valhalla's search and costs stay as they are and only get a much better bound.
+
+## Decision
+- `infra/valhalla/lower-bounds` adds a program to Valhalla that computes a contraction hierarchy for a
+  finished graph (`build-routing.sh` runs it), and a patch that lets both of Valhalla's searches ask it.
+  A junction's bound is the exact cost of the way from there over the empty road network, with the
+  cheapest turn into every road. A request computes it for the junctions its search touches, each once.
+- Live traffic, closures, turn restrictions and penalties only make a way dearer than that. So the bounds hold
+  for every state of the traffic and nothing is computed again when it changes. Where a live speed is higher
+  than the road's usual one the bound can be a little too high. The search from both ends goes on for 60 s of cost
+  after the first route it finds. The one-way search (car routes with a time, under 500 km) stops at once, so there it
+  matters that the feeds almost always write slower speeds than usual.
+- **One file per kind of costs** (`LowerBoundsMetrics`): one for cars, trucks and motorcycles, whose costs
+  hardly differ on the roads of a long route, and one for each of the apps' four kinds of bike. One file for all
+  bikes would have to hold for the cheapest of them on every road, and the search looked at six times as many
+  roads with it. `apps/web`'s `valhalla.test.ts` checks that the profiles are still the ones the apps send.
+- **A request uses a file if none of its options makes a road cheaper** than in the file's profile (`NothingCheaper`):
+  avoiding motorways, tolls or ferries, a truck's size, excluded places all fit. For a rider who is faster than the
+  profile the bounds are scaled. Everything else is searched as before. Beyond the old limits
+  that would take minutes, so such a request is refused as too long (`required_beyond` in `valhalla-limits.sh`).
+- **Cars with alternatives below 1,000 km keep the search without bounds.** Alternatives are found by looking around
+  the best route, which is what the bounds save, and at that length the old search is quick.
+- A file has a fingerprint of each tile it was made from and of the costs (profiles and Valhalla's version). With
+  another graph or other costs it isn't used, and the router says so in its log.
+- The Valhalla image compiles the service from the release's source with the patch, instead of taking
+  upstream's binary. Building the graph stays with upstream's image.
+
+## Consequences
+- Measured ([2026-12-long-routes.md](../research/2026-12-long-routes.md)), before and after on one GitHub runner: Lisbon → Helsinki
+  by car 0.54 → 0.09 s, rides of 300–500 km 5.0 → 1.0 s (median) with the same cost, rides of 700–740 km in a straight line 2–3.5 s. Of 116 car
+  routes with live traffic 115 are now the cheapest possible, 108 before.
+- A few routes got dearer: Vienna → Lugano by 2.4 %, Rome → Brussels by 0.6 %. Both cross customs posts, whose fee Valhalla's graph build loses
+  on shortcuts ([customs posts](../research/2026-12-long-routes.md#found-on-the-way-customs-posts)).
+- With alternatives, long drives are hardly faster than before: looking for them is most of the work.
+- Disk: 5.4 GB for the seven countries (0.9 for cars, 1.1 for each kind of bike) next to a graph of 8.4 GB, about 20 GB
+  for all of Europe _(estimate)_. Memory: only the pages in use (60 MB after a drive of 500 km, 150 MB after a ride of 700 km).
+- A graph build takes longer: 18 min more for France on four cores.
+- Upgrading Valhalla takes longer than changing a number: the patch has to apply to the new release. The image's
+  build fails if it doesn't. `valhalla_build_lower_bounds --check` compares the bounds with the graph they
+  were made from.
+- The files are read as memory-mapped files, like the graph. They compete with it for the page cache.

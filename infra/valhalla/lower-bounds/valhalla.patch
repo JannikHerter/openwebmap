@@ -24,31 +24,10 @@ index de0c9bc..74644e5 100644
    optimized_route_action.cc
    optimizer.cc
 diff --git a/src/thor/bidirectional_astar.cc b/src/thor/bidirectional_astar.cc
-index fc211bf..ef7be91 100644
+index fc211bf..ed26e84 100644
 --- a/src/thor/bidirectional_astar.cc
 +++ b/src/thor/bidirectional_astar.cc
-@@ -37,6 +37,20 @@ constexpr float kAlternativeCostExtend = 1.2f;
- // iterations in order no to drop performance too much.
- constexpr uint32_t kAlternativeIterationsDelta = 100000;
- 
-+// The same as kThresholdDelta with the lower bounds of lower_bounds.h. The first connection is
-+// then nearly always the best one: what's left are live speeds above the bounds' speeds.
-+constexpr float kBoundsThresholdDelta = 60.0f;
-+
-+// How much more than the best route a way over small roads may cost to be an alternative.
-+constexpr float kBoundsAlternativeSmallRoads = 0.02f;
-+
-+// Alternatives need a look at the roads all around, which the bounds spare the search. Up to this
-+// distance (meters) it finds more of them without the bounds, and still quickly.
-+constexpr float kBoundsAlternativesDistance = 1000000.0f;
-+
-+// The same as kAlternativeIterationsDelta with the bounds: it is most of what the search does.
-+constexpr uint32_t kBoundsAlternativeIterationsDelta = 200000;
-+
- inline float find_percent_along(const valhalla::Location& location, const GraphId& edge_id) {
-   for (const auto& e : location.correlation().edges()) {
-     if (e.graph_id() == edge_id)
-@@ -55,7 +69,7 @@ BidirectionalAStar::BidirectionalAStar(const boost::property_tree::ptree& config
+@@ -55,7 +55,7 @@ BidirectionalAStar::BidirectionalAStar(const boost::property_tree::ptree& config
      : PathAlgorithm(config.get<uint32_t>("max_reserved_labels_count_bidir_astar",
                                           kInitialEdgeLabelCountBidirAstar),
                      config.get<bool>("clear_reserved_memory", false)),
@@ -57,24 +36,7 @@ index fc211bf..ef7be91 100644
    cost_threshold_ = 0;
    iterations_threshold_ = 0;
    desired_paths_count_ = 1;
-@@ -72,6 +86,16 @@ BidirectionalAStar::BidirectionalAStar(const boost::property_tree::ptree& config
-   alternative_iterations_delta_ =
-       config.get<uint32_t>("bidirectional_astar.alternative_iterations_delta",
-                            kAlternativeIterationsDelta);
-+  bounds_route_ = 0.f;
-+  bounds_threshold_delta_ =
-+      config.get<float>("lower_bounds.threshold_delta", kBoundsThresholdDelta);
-+  bounds_alternatives_distance_ =
-+      config.get<float>("lower_bounds.alternatives_distance", kBoundsAlternativesDistance);
-+  bounds_alternative_iterations_delta_ =
-+      config.get<uint32_t>("lower_bounds.alternative_iterations_delta",
-+                           kBoundsAlternativeIterationsDelta);
-+  bounds_alternative_small_roads_ =
-+      config.get<float>("lower_bounds.alternative_small_roads", kBoundsAlternativeSmallRoads);
- }
- 
- // Destructor
-@@ -80,6 +104,8 @@ BidirectionalAStar::~BidirectionalAStar() {
+@@ -80,6 +80,8 @@ BidirectionalAStar::~BidirectionalAStar() {
  
  // Clear the temporary information generated during path construction.
  void BidirectionalAStar::Clear() {
@@ -83,7 +45,7 @@ index fc211bf..ef7be91 100644
    auto reservation = clear_reserved_memory_ ? 0 : max_reserved_labels_count_;
    if (edgelabels_forward_.size() > reservation) {
      edgelabels_forward_.resize(reservation);
-@@ -107,6 +133,33 @@ void BidirectionalAStar::Clear() {
+@@ -107,6 +109,33 @@ void BidirectionalAStar::Clear() {
    ignore_hierarchy_limits_ = false;
  }
  
@@ -98,7 +60,7 @@ index fc211bf..ef7be91 100644
 +  if (!fit || (desired_paths_count_ > 1 && costing_->UseHierarchyLimits() &&
 +      PointLL(origin.ll().lng(), origin.ll().lat())
 +              .Distance({destination.ll().lng(), destination.ll().lat()}) <
-+          bounds_alternatives_distance_)) {
++          kBoundsAlternativesDistance)) {
 +    return;
 +  }
 +  const auto from = LowerBoundsEnds(graphreader, origin);
@@ -117,7 +79,7 @@ index fc211bf..ef7be91 100644
  // Initialize the A* heuristic and adjacency lists for both the forward
  // and reverse search.
  void BidirectionalAStar::Init(const PointLL& origll, const PointLL& destll) {
-@@ -125,9 +178,9 @@ void BidirectionalAStar::Init(const PointLL& origll, const PointLL& destll) {
+@@ -125,9 +154,9 @@ void BidirectionalAStar::Init(const PointLL& origll, const PointLL& destll) {
    const uint32_t bucketsize = costing_->UnitSize();
    const float range = kBucketCount * bucketsize;
  
@@ -129,7 +91,7 @@ index fc211bf..ef7be91 100644
    adjacencylist_reverse_.reuse(mincostr, range, bucketsize, &edgelabels_reverse_);
  
    edgestatus_forward_.clear();
-@@ -314,8 +367,11 @@ inline bool BidirectionalAStar::ExpandInner(baldr::GraphReader& graphreader,
+@@ -314,8 +343,12 @@ inline bool BidirectionalAStar::ExpandInner(baldr::GraphReader& graphreader,
    // Find the sort cost (with A* heuristic) using the lat,lng at the
    // end node of the directed edge.
    float dist = 0.0f;
@@ -137,13 +99,14 @@ index fc211bf..ef7be91 100644
 -                                           : astarheuristic_reverse_.Get(end_node_ll, dist));
 +  const float remaining = Remaining<FORWARD>(end_node_ll, meta.edge->endnode(), dist);
 +  if (remaining == std::numeric_limits<float>::infinity()) {
-+    return false; // there is no way from here to the other end
++    // There is no way from here to the other end. (The same answer as at the end of the function.)
++    return !(pred.not_thru_pruning() && meta.edge->not_thru());
 +  }
 +  float sortcost = newcost.cost + remaining + (FORWARD ? 0.f : RemainingTurn(opp_edge_id));
  
    // not_thru_pruning_ is only set to false on the 2nd pass in route_action.
    // We allow settling not_thru edges so we can connect both trees on them.
-@@ -521,6 +577,7 @@ BidirectionalAStar::GetBestPath(valhalla::Location& origin,
+@@ -521,6 +554,7 @@ BidirectionalAStar::GetBestPath(valhalla::Location& origin,
                       origin.correlation().edges(0).ll().lat());
    PointLL destination_new(destination.correlation().edges(0).ll().lng(),
                            destination.correlation().edges(0).ll().lat());
@@ -151,7 +114,7 @@ index fc211bf..ef7be91 100644
    Init(origin_new, destination_new);
  
    // we use a non varying time for all time dependent routes until we can figure out how to vary the
-@@ -727,7 +784,7 @@ BidirectionalAStar::GetBestPath(valhalla::Location& origin,
+@@ -727,7 +761,7 @@ BidirectionalAStar::GetBestPath(valhalla::Location& origin,
      // Note: If one direction is exhausted, we force search in the remaining
      // direction
      if (!forward_exhausted &&
@@ -160,7 +123,7 @@ index fc211bf..ef7be91 100644
           force_forward || reverse_exhausted)) {
        // Expand forward - set to get next edge from forward adj. list on the next pass
        expand_forward = true;
-@@ -745,6 +802,10 @@ BidirectionalAStar::GetBestPath(valhalla::Location& origin,
+@@ -745,6 +779,10 @@ BidirectionalAStar::GetBestPath(valhalla::Location& origin,
                              TravelMode::TravelMode_INT_MAX_SENTINEL_DO_NOT_USE_);
        }
  
@@ -171,7 +134,7 @@ index fc211bf..ef7be91 100644
        // Prune path if predecessor is not a through edge or if the maximum
        // number of upward transitions has been exceeded on this hierarchy level.
        if ((fwd_pred.not_thru() && fwd_pred.not_thru_pruning()) ||
-@@ -764,7 +825,8 @@ BidirectionalAStar::GetBestPath(valhalla::Location& origin,
+@@ -764,7 +802,8 @@ BidirectionalAStar::GetBestPath(valhalla::Location& origin,
            float route_lower_bound =
                edgelabels_forward_[fwd_pred.predecessor()].cost().cost +
                fwd_pred.transition_cost().cost + rev_pred.sortcost() -
@@ -181,7 +144,7 @@ index fc211bf..ef7be91 100644
            // Prune this edge if estimated lower bound cost exceeds the cost threshold.
            if (route_lower_bound > cost_threshold_) {
              continue;
-@@ -795,6 +857,10 @@ BidirectionalAStar::GetBestPath(valhalla::Location& origin,
+@@ -795,6 +834,10 @@ BidirectionalAStar::GetBestPath(valhalla::Location& origin,
                              TravelMode::TravelMode_INT_MAX_SENTINEL_DO_NOT_USE_);
        }
  
@@ -192,7 +155,7 @@ index fc211bf..ef7be91 100644
        // Prune path if predecessor is not a through edge
        if ((rev_pred.not_thru() && rev_pred.not_thru_pruning()) ||
            (!ignore_hierarchy_limits_ &&
-@@ -821,7 +887,8 @@ BidirectionalAStar::GetBestPath(valhalla::Location& origin,
+@@ -821,7 +864,8 @@ BidirectionalAStar::GetBestPath(valhalla::Location& origin,
            float route_lower_bound =
                edgelabels_reverse_[rev_pred.predecessor()].cost().cost +
                rev_pred.transition_cost().cost + fwd_pred.sortcost() -
@@ -202,7 +165,7 @@ index fc211bf..ef7be91 100644
            // Prune this edge if estimated lower bound cost exceeds the cost threshold.
            if (route_lower_bound > cost_threshold_) {
              continue;
-@@ -884,14 +951,14 @@ bool BidirectionalAStar::SetForwardConnection(GraphReader& graphreader, const BD
+@@ -884,14 +928,14 @@ bool BidirectionalAStar::SetForwardConnection(GraphReader& graphreader, const BD
    // Set thresholds to extend search
    if (cost_threshold_ == std::numeric_limits<float>::max() || c < best_connections_.front().cost) {
      if (desired_paths_count_ == 1) {
@@ -220,7 +183,7 @@ index fc211bf..ef7be91 100644
      }
    }
  
-@@ -958,14 +1025,14 @@ bool BidirectionalAStar::SetReverseConnection(GraphReader& graphreader, const BD
+@@ -958,14 +1002,14 @@ bool BidirectionalAStar::SetReverseConnection(GraphReader& graphreader, const BD
    // Set thresholds to extend search
    if (cost_threshold_ == std::numeric_limits<float>::max() || c < best_connections_.front().cost) {
      if (desired_paths_count_ == 1) {
@@ -238,7 +201,7 @@ index fc211bf..ef7be91 100644
      }
    }
  
-@@ -1045,7 +1112,11 @@ void BidirectionalAStar::SetOrigin(GraphReader& graphreader,
+@@ -1045,7 +1089,11 @@ void BidirectionalAStar::SetOrigin(GraphReader& graphreader,
      // TODO: assumes 1m/s which is a maximum penalty this could vary per costing model
      cost.cost += edge.distance();
      float dist = astarheuristic_forward_.GetDistance(nodeinfo->latlng(endtile->header()->base_ll()));
@@ -251,7 +214,7 @@ index fc211bf..ef7be91 100644
  
      // Add EdgeLabel to the adjacency list. Set the predecessor edge index
      // to invalid to indicate the origin of the path.
-@@ -1153,7 +1224,12 @@ void BidirectionalAStar::SetDestination(GraphReader& graphreader,
+@@ -1153,7 +1201,12 @@ void BidirectionalAStar::SetDestination(GraphReader& graphreader,
  
      const auto& end_node_ll = tile->get_node_ll(opp_dir_edge->endnode());
      float dist = astarheuristic_reverse_.GetDistance(end_node_ll);
@@ -357,7 +320,7 @@ index b1b882f..4c6171f 100644
        auto path_distance = static_cast<uint32_t>(directededge->length() * percent_traversed + .5f);
  
 diff --git a/valhalla/thor/bidirectional_astar.h b/valhalla/thor/bidirectional_astar.h
-index 974f618..180e6a8 100644
+index 974f618..5210c45 100644
 --- a/valhalla/thor/bidirectional_astar.h
 +++ b/valhalla/thor/bidirectional_astar.h
 @@ -6,6 +6,7 @@
@@ -368,7 +331,7 @@ index 974f618..180e6a8 100644
  #include <valhalla/thor/pathalgorithm.h>
  
  #include <boost/property_tree/ptree.hpp>
-@@ -105,6 +106,71 @@ protected:
+@@ -105,6 +106,78 @@ protected:
    AStarHeuristic astarheuristic_forward_;
    AStarHeuristic astarheuristic_reverse_;
  
@@ -377,11 +340,18 @@ index 974f618..180e6a8 100644
 +  LowerBoundsFinder bounds_finder_;
 +  LowerBounds bounds_forward_;
 +  LowerBounds bounds_reverse_;
-+  float bounds_route_;           // for the whole route
-+  float bounds_threshold_delta_; // instead of threshold_delta_
-+  float bounds_alternative_small_roads_;
-+  float bounds_alternatives_distance_;
-+  uint32_t bounds_alternative_iterations_delta_; // instead of alternative_iterations_delta_
++  float bounds_route_ = 0.f; // for the whole route
++
++  // The same as kThresholdDelta with the bounds. The first connection is then nearly always the
++  // best one: what's left are live speeds above the bounds' speeds.
++  static constexpr float kBoundsThresholdDelta = 60.f;
++  // How much more than the best route a way over small roads may cost to be an alternative.
++  static constexpr float kBoundsAlternativeSmallRoads = 0.02f;
++  // Alternatives need a look at the roads all around, which the bounds spare the search. Up to
++  // this distance (meters) it finds more of them without the bounds, and still quickly.
++  static constexpr float kBoundsAlternativesDistance = 1000000.f;
++  // The same as kAlternativeIterationsDelta with the bounds: most of what the search does.
++  static constexpr uint32_t kBoundsAlternativeIterationsDelta = 200000;
 +
 +  void InitBounds(baldr::GraphReader& graphreader,
 +                  const valhalla::Location& origin,
@@ -418,10 +388,10 @@ index 974f618..180e6a8 100644
 +  }
 +
 +  float ThresholdDelta() const {
-+    return bounds_forward_ ? bounds_threshold_delta_ : threshold_delta_;
++    return bounds_forward_ ? kBoundsThresholdDelta : threshold_delta_;
 +  }
 +  uint32_t AlternativeIterationsDelta() const {
-+    return bounds_forward_ ? bounds_alternative_iterations_delta_ : alternative_iterations_delta_;
++    return bounds_forward_ ? kBoundsAlternativeIterationsDelta : alternative_iterations_delta_;
 +  }
 +
 +  // Once a route is found the search goes on for alternatives, up to a number of edges. The
@@ -433,8 +403,8 @@ index 974f618..180e6a8 100644
 +    return bounds_forward_ && level > 0 && desired_paths_count_ > 1 && !best_connections_.empty() &&
 +           !ignore_hierarchy_limits_ && costing_->UseHierarchyLimits() &&
 +           pred.cost().secs > (level == 1 ? 1200.f : 300.f) &&
-+           sortcost > best_connections_.front().cost * (1.f + bounds_alternative_small_roads_) +
-+                          bounds_threshold_delta_;
++           sortcost > best_connections_.front().cost * (1.f + kBoundsAlternativeSmallRoads) +
++                          kBoundsThresholdDelta;
 +  }
 +
    // Vector of edge labels (requires access by index).

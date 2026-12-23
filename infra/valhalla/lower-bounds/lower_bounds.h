@@ -55,7 +55,7 @@ public:
   static constexpr float kUnitsPerSecond = 100.f;
 
   struct Header {
-    uint64_t magic, tiles, nodes, edges, vertices, arcs, unused[2];
+    uint64_t magic, tiles, nodes, edges, vertices, arcs, costs, unused;
   };
   // Where a tile's nodes and edges start in their tables, and what the tile must look like.
   struct Tile {
@@ -72,11 +72,14 @@ public:
   static uint32_t TurnCost(uint8_t code);
 
   static uint64_t Fingerprint(const baldr::GraphTile& tile);
+  // What a metric's costs come from: its profiles and Valhalla's version. A file made for others
+  // could have bounds above the real costs.
+  static uint64_t Costs(const LowerBoundsMetric& metric);
 
   // The bounds for a metric if there are any for exactly this road graph, else null. A file is
   // opened once per process and stays open.
   static std::shared_ptr<const LowerBoundsFile>
-  Get(const std::string& directory, const std::string& metric, baldr::GraphReader& reader);
+  Get(const std::string& directory, const LowerBoundsMetric& metric, baldr::GraphReader& reader);
 
   ~LowerBoundsFile();
   LowerBoundsFile(const LowerBoundsFile&) = delete;
@@ -85,7 +88,9 @@ public:
 private:
   friend class LowerBounds;
   LowerBoundsFile() = default;
-  std::string Open(const std::string& path, baldr::GraphReader& reader); // what is wrong, or ""
+  // What is wrong, or "".
+  std::string
+  Open(const std::string& path, const LowerBoundsMetric& metric, baldr::GraphReader& reader);
 
   void* map_ = nullptr;
   size_t size_ = 0;

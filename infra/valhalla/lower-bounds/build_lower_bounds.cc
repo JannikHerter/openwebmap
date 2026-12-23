@@ -138,7 +138,8 @@ void Parallel(size_t count, const std::function<void(size_t, int)>& work) {
 // ---------------------------------------------------------------- the road network
 
 struct Metric {
-  explicit Metric(const LowerBoundsMetric& metric) : name(metric.name), shortcuts(metric.shortcuts) {
+  explicit Metric(const LowerBoundsMetric& metric)
+      : source(metric), name(metric.name), shortcuts(metric.shortcuts) {
     for (const auto& profile : metric.profiles) {
       costings.push_back(sif::CostFactory{}.Create(LowerBoundsCosting(profile)));
       access |= costings.back()->access_mode();
@@ -150,6 +151,7 @@ struct Metric {
            (shortcuts || !edge->is_shortcut());
   }
 
+  const LowerBoundsMetric& source;
   std::string name;
   bool shortcuts;
   std::vector<sif::cost_ptr_t> costings;
@@ -870,7 +872,8 @@ private:
                                          turns_.size(),
                                          vertex_count_,
                                          arc_count,
-                                         {}};
+                                         LowerBoundsFile::Costs(metric_.source),
+                                         0};
     put(&header, sizeof(header));
     for (size_t t = 0; t < nodes_.tiles.size(); ++t) {
       const auto tile = readers_[0]->GetGraphTile(nodes_.tiles[t]);
@@ -920,7 +923,7 @@ private:
   // than that (they are bounds) and from every vertex one leads on with exactly that (they are
   // tight).
   void Check(const std::string& directory, const Network& network) const {
-    const auto file = LowerBoundsFile::Get(directory, metric_.name, *readers_[0]);
+    const auto file = LowerBoundsFile::Get(directory, metric_.source, *readers_[0]);
     if (!file) {
       Fail("the file can't be used");
     }

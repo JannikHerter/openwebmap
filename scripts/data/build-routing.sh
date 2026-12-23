@@ -17,7 +17,7 @@
 # VALHALLA_BUILD_STORAGE=btrfs-zstd (compress only temporary files and loose tiles on
 # Btrfs, then keep just the archives; docs/research/2026-12-routing-build-capacity.md),
 # VALHALLA_BUILD_CONTAINER (its name), VALHALLA_IMAGE (our Valhalla image with the program for
-# the lower bounds, default: the one the stack runs, built if it isn't there). 24 min for DE + NL + BE + LU with 6 threads (incl.
+# the lower bounds, default: built from this checkout). 24 min for DE + NL + BE + LU with 6 threads (incl.
 # the first elevation download); peak RAM ~10–12 GB with Valhalla's 1 GB tile cache.
 #
 # Memory (docs/research/2026-12-routing-build-scale.md): most of the build's peak is each
@@ -213,11 +213,10 @@ PY
 build_bounds() {
   local graph=$1 image=${VALHALLA_IMAGE:-} started=$SECONDS
   if [[ -z $image ]]; then
+    # always: an image from before the last change would write bounds the router refuses
+    log "building the Valhalla image (about ten minutes, seconds if nothing changed)"
+    "${COMPOSE[@]}" build valhalla || return 1
     image="$("${COMPOSE[@]}" config --images valhalla)" || return 1
-    if ! docker image inspect "$image" >/dev/null 2>&1; then
-      log "building the Valhalla image (about ten minutes)"
-      "${COMPOSE[@]}" build valhalla || return 1
-    fi
   fi
   local threads="${VALHALLA_BUILD_THREADS:-$(nproc)}" limit=()
   [[ -n ${VALHALLA_BUILD_MEMORY:-} ]] && limit=(--memory "$VALHALLA_BUILD_MEMORY" --memory-swap "$VALHALLA_BUILD_MEMORY")
@@ -226,7 +225,8 @@ build_bounds() {
   mkdir "$graph/lower-bounds.building" || return 1
   docker run --rm --user "$(id -u):$(id -g)" "${limit[@]}" -v "$graph:/custom_files" \
     --entrypoint valhalla_build_lower_bounds "$image" \
-    /custom_files/valhalla.json /custom_files/lower-bounds.building "$threads" || return 1
+    /custom_files/valhalla.json /custom_files/lower-bounds.building "$threads" ||
+    { rm -rf "$graph/lower-bounds.building"; return 1; }
   rm -rf "$graph/lower-bounds"
   mv "$graph/lower-bounds.building" "$graph/lower-bounds" || return 1
   log "lower bounds: $(du -sh "$graph/lower-bounds" | cut -f1) in $(((SECONDS - started) / 60)) min"
