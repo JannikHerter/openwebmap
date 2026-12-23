@@ -1,0 +1,31 @@
+name: Trial - reach of Nordic shortcuts
+# Research only: how far edges and shortcuts reach out of a 4x4 degree cell where roads are
+# sparse (margin of a routing shard), and what 3 GB of OSM cost on a runner. Not for main.
+on:
+  push:
+    branches: [t3/research-sharded-valhalla-graph-build]
+    paths: [.github/workflows/trial-routing-reach.yml]
+permissions:
+  contents: read
+jobs:
+  nordics:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    env:
+      IMAGE: ghcr.io/valhalla/valhalla-scripted:3.9.3
+    steps:
+      - uses: actions/checkout@v7
+        with: {persist-credentials: false}
+      - run: |
+          (sudo apt-get update -qq && sudo apt-get install -yqq osmium-tool python3-numpy) >/dev/null & docker pull -q $IMAGE; wait
+          mkdir -p ~/w/in; cd ~/w/in
+          for e in norway sweden finland; do echo https://download.geofabrik.de/europe/$e-latest.osm.pbf; done | xargs -P 3 -n 1 curl -fsSLO --retry 4 --retry-delay 10
+          ls -la; cd ..; time osmium merge in/*.pbf -o all.osm.pbf --no-progress; rm -r in
+      - run: |
+          cd ~/w; v() { docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/w" --entrypoint "$1" $IMAGE "${@:2}"; }
+          v valhalla_build_config --mjolnir-tile-dir /w/valhalla_tiles --mjolnir-tile-extract /w/valhalla_tiles.tar --mjolnir-traffic-extract /w/traffic.tar \
+            --mjolnir-timezone "" --mjolnir-admin "" --mjolnir-concurrency 4 --mjolnir-max-cache-size 1000000000 > valhalla.json
+          t=$(date +%s); v valhalla_build_tiles -c /w/valhalla.json -j 4 -e shortcuts /w/all.osm.pbf > log 2>&1 || { tail -30 log; exit 1; }
+          echo "built to shortcuts in $(( $(date +%s) - t )) s"; grep -a "level" log | tail -20; df -h /; du -sm valhalla_tiles
+          tar -C valhalla_tiles -cf t.tar 0 1
+          /usr/bin/python3 -I $GITHUB_WORKSPACE/scripts/bench/routing-shards/reach.py t.tar
