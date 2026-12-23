@@ -921,7 +921,9 @@ once the dispatch token has expired (`journalctl --user -u owm-transit-dispatch`
    dependency downloads). Every run checks four trips and their ticket links on a tiny
    local feed. Only an image that passes gets cached. After importing the real feeds, the
    runner checks the addresses in the result with the box's own `refresh-transit.sh check`,
-   so a change the box would refuse fails its pull request.
+   so a change the box would refuse fails its pull request. With hundreds of feeds the runner's
+   disk is too small for their text: `scripts/ci/runner-disk.sh` then makes room first
+   ([data-sources/transit.md](data-sources/transit.md#import-memory)).
 3. `upload-transit.sh` rsyncs `data/transit/build/data` into the box's
    `data/transit/upload/data` (yesterday's copy is rsync's basis; how much that saves isn't
    measured: OpenOV renumbers its trips every night), then `manifest.sha256` (every file's

@@ -153,7 +153,8 @@ print()' >"$out"
 # zip itself if the feed can't be unpacked: that import needs more memory, but works). Fails when
 # a feed with stay-seated transfers can't be unpacked: from the zip MOTIS gets the groups it
 # can't unroll too (the Swiss feed: an hour and 10 GB instead of a minute). Likewise one with
-# operators to leave out. Then the feed counts as broken (prepare_feeds).
+# operators to leave out. Then the feed counts as broken (prepare_feeds). Returns 28 (ENOSPC)
+# when the disk is full.
 FIRST_DAY="$(date -u +%F)"
 # Whether a feed's zip has stay-seated transfers (transfer_type 4 in transfers.txt).
 seated_transfers() { # zip
@@ -182,7 +183,7 @@ prepare_feed() { # feed id
   # on the same day reuses it)
   stamp="$(stat -c '%s %Y' "$src") $(sha1sum <"$ROOT/scripts/data/transit-prepare-feed.py" | cut -c1-12)"
   if [[ ${TRANSIT_FEED_WINDOW:-1} != 0 ]]; then stamp+=" $FIRST_DAY $DAYS"; fi
-  local options=(--first-day "$FIRST_DAY" --days "$DAYS") drop=() line
+  local options=(--first-day "$FIRST_DAY" --days "$DAYS") drop=() line rc=0
   if [[ ${TRANSIT_FEED_WINDOW:-1} == 0 ]]; then options=(); fi
   for line in "${TRANSIT_DROP_AGENCIES[@]}"; do
     if [[ ${line%%|*} == "$id" ]]; then drop+=(--drop-agency "${line#*|}"); fi
@@ -191,8 +192,11 @@ prepare_feed() { # feed id
   echo "/transit/build/feeds/$id" >"$out.path"
   if [[ -d $out && -f "$out.from" && "$(cat "$out.from")" == "$stamp" ]]; then return; fi
   rm -rf "$out" "$out.from"
-  if python3 -I "$ROOT/scripts/data/transit-prepare-feed.py" "$src" "$out" "${options[@]}" "${drop[@]}" >&2; then
+  python3 -I "$ROOT/scripts/data/transit-prepare-feed.py" "$src" "$out" "${options[@]}" "${drop[@]}" >&2 || rc=$?
+  if [[ $rc == 0 ]]; then
     echo "$stamp" >"$out.from"
+  elif [[ $rc == 28 ]]; then
+    return 28
   elif [[ ${#drop[@]} -gt 0 ]] || seated_transfers "$src"; then
     echo "    could not unpack $id, and it must not be imported from the zip (stay-seated transfers, or operators to leave out)" >&2
     return 1
@@ -208,7 +212,8 @@ prepare_feed() { # feed id
 
 # Unpacks the feeds, as many at once as there are cores (a core and up to 0.4 GB each), each
 # with its log in one piece. A feed that fails is broken (transit-feeds.py): its older file is
-# unpacked instead, or it is left out. Fails when a required one can't be replaced.
+# unpacked instead, or it is left out. Fails when a required one can't be replaced, or when
+# the disk is full.
 prepare_feeds() {
   local line id ids=() again
   for line in "${TRANSIT_FEEDS[@]}"; do
@@ -221,12 +226,14 @@ prepare_feeds() {
     for id in "${ids[@]}"; do
       while (($(jobs -rp | wc -l) >= $(nproc))); do wait -n || true; done
       {
-        prepare_feed "$id" 2>"$T/build/feeds/$id.log" || echo >"$T/build/feeds/$id.failed"
+        prepare_feed "$id" 2>"$T/build/feeds/$id.log" || echo $? >"$T/build/feeds/$id.failed"
         [[ ! -s "$T/build/feeds/$id.log" ]] || { echo "    $id:"; sed 's/^/  /' "$T/build/feeds/$id.log"; } >&2
         rm -f "$T/build/feeds/$id.log"
       } &
     done
     wait
+    # (a log or .path that couldn't be written is a full disk too, without an exit code)
+    if grep -qsx 28 "$T"/build/feeds/*.failed || disk_full "$T/build/feeds"; then no_room "unpacking the feeds"; fi
     again=()
     for id in "${ids[@]}"; do
       [[ -e "$T/build/feeds/$id.failed" ]] || continue
@@ -235,6 +242,21 @@ prepare_feeds() {
     done
     ids=("${again[@]}")
   done
+}
+
+# A full disk is no feed's fault: every feed would seem broken, one after the other.
+disk_full() { # folder
+  (($(df --output=avail -BM "$1" | tail -1 | tr -d ' M') < 200))
+}
+no_room() { # doing what
+  local said
+  said="the disk is full after $1:$(df -h --output=avail,size,target "$T/build/feeds" "$T/build" |
+    awk 'NR > 1 && !seen[$3]++ {printf " %s of %s free on %s.", $1, $2, $3}')"
+  echo "$said" >&2
+  if [[ -n ${GITHUB_ACTIONS:-} ]]; then echo "::error::$said" >&2; fi
+  # (other services may need this disk)
+  rm -rf "$T/build/feeds"/*
+  exit 1
 }
 
 # feed_broken <id> <why>: its older file comes back, or it is left out (also on the import
@@ -491,6 +513,7 @@ build() {
     grep -E '^    [a-z0-9-]+:$' "$T/build/config.yml" | tr -d ' :' | xargs echo "    datasets:"
     rm -f "$T/build/data/logs/tt.txt"
     if run_import config.yml; then break; fi
+    if disk_full "$T/build"; then no_room "the import"; fi
     [[ $KILLED == 0 ]] || { echo "the import was killed (out of memory? limit $MEM)" >&2; exit 1; }
     failed="$(feed_that_failed)"
     id="${failed%% *}"
@@ -541,8 +564,9 @@ build() {
       "$T/build/data/meta/osr.json" "$T/build/data/meta/matches.json"
   fi
   # the unpacked feeds (~6 GB for DE + NL + LU, 1.6–2.6 GB more for CH) aren't needed after the import: the server
-  # doesn't read them, and tomorrow's window differs
-  rm -rf "$T/build/feeds"
+  # doesn't read them, and tomorrow's window differs. (the folder itself stays: it may be a disk
+  # of its own, scripts/ci/runner-disk.sh)
+  rm -rf "$T/build/feeds"/*
   # the day's report, the credits page's feeds and what the monitor should alert about
   python3 -I "$ROOT/scripts/data/transit-feeds.py" report "$T/build/data" || true
   date -Is >"$T/build/data/.import-done"
