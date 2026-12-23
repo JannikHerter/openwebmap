@@ -66,6 +66,8 @@ interface Rules {
   lowerCase?: boolean;
   /** A number that stands for "none yet" ("999"). */
   noNumber?: string;
+  /** Higher ones are the register's own for buildings without a number ("9973"). */
+  highestNumber?: number;
   /** Whether the row's postcode is part of the open data. */
   postcode?(r: OvertureRow): boolean;
   /**
@@ -257,6 +259,8 @@ const RULES: Record<OvertureCountry, Rules> = {
     unit: "letter",
     lowerCase: true,
     noNumber: "999",
+    // (the highest real one is about 1500, in Cologne)
+    highestNumber: 1999,
     // (Bremen's open data are "Hauskoordinaten ohne Postleitzahlen")
     postcode: (r) => level(r, 0) !== "HB",
   },
@@ -311,6 +315,7 @@ export function overtureNumber(r: OvertureRow, rules: Rules): string | undefined
     .replace(/^0+(?=\d)/, "")
     .replace(/(?<=\d)O(?=[\dA-Z])/g, "0");
   if (!/^[1-9]/.test(n) || !NUMBER.test(n) || n === rules.noNumber) return undefined;
+  if (rules.highestNumber && Number.parseInt(n, 10) > rules.highestNumber) return undefined;
   // (a capital letter stays: Italy's "157/E" and Spain's "249A" are signs on the wall; the
   // search compares without case)
   n = n.replace(/(\d) (\p{L}{1,2})$/u, "$1$2");

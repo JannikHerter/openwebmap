@@ -16,7 +16,10 @@
 # source that fails keeps its previous conversion (with a warning), so one publisher's portal
 # being down doesn't stop the import. A source that fails and has no previous conversion is tried
 # twice more after all the others, with ADDRESSES_RETRY_WAIT_S (default 300) in between (on
-# 2026-12-23 two minutes without an answer from one portal cost a build its hour). Then it
+# 2026-12-23 two minutes without an answer from one portal cost a build its hour). A German
+# state's register then comes from Overture, whose addresses are copies of the same registers:
+# North Rhine-Westphalia's portal doesn't answer GitHub's runners at all
+# (docs/data-sources/addresses.md#a-portal-that-doesnt-answer). Any other missing source
 # fails the script (exit 1): the index would be built without its house numbers, and the
 # import can't tell (on 2026-12-11 production's index lost Berlin's that way, after the
 # publisher had moved the file into a folder of the zip). ADDRESSES_ALLOW_MISSING=1 goes on
@@ -185,10 +188,13 @@ source_one() { # id url member args
 
 # Overture's rows of one country, sorted on disk by town and street, through the converter.
 # Read from S3 without keeping a copy: only the country's parts of the files (all 19 countries'
-# are 0.9 GB). (Each step checked by hand: `set -e` doesn't apply behind the `&&` below.)
-overture_one() { # country
-  local cc=$1 id="ov-$1" release="$OVERTURE_ADDRESSES_RELEASE"
+# are 0.9 GB). With a state: only its rows, as <country>-<state>.jsonl in place of the register
+# we read ourselves. (Each step checked by hand: `set -e` doesn't apply behind the `&&` below.)
+overture_one() { # country [state]
+  local cc=$1 state=${2:-} id="ov-$1${2:+-$2}" release="$OVERTURE_ADDRESSES_RELEASE"
   local out="$DIR/jsonl/$id.jsonl.zst" work="$DIR/raw/$id" files="${OVERTURE_ADDRESSES:-}" n states
+  local -a zstd=(--zstd)
+  [[ -z $state ]] || { out="$DIR/jsonl/$cc-$state.jsonl" zstd=(); }
   if [[ ${FORCE:-0} != 1 && -s $out && "$(cat "$work/release" 2>/dev/null)" == "$release" &&
     $out -nt $CONVERT && $out -nt $OVERTURE_PARSER && $out -nt $OVERTURE_SQL ]]; then
     log "$id: conversion up to date"
@@ -208,7 +214,9 @@ overture_one() { # country
   fi
   log "$id: converting Overture's addresses ($release)"
   rm -rf "$work" && mkdir -p "$work/tmp" "$DIR/jsonl" || return 1
-  states="$(node "$CONVERT" overture --states "$cc")" || return 1
+  if [[ -n $state ]]; then states="['${state^^}']"; else
+    states="$(node "$CONVERT" overture --states "$cc")" || return 1
+  fi
   # (.output: DuckDB's messages, not what COPY writes to stdout. The box: Europe, so without
   # France's overseas departments, which are other countries of the region if any)
   {
@@ -222,7 +230,7 @@ overture_one() { # country
       "SET VARIABLE bbox = [-32.0, 27.0, 45.0, 72.0];"
     cat "$OVERTURE_SQL"
   } | "$DUCKDB" -no-agent -bail |
-    node "$CONVERT" overture --country "$cc" --zstd >"$out.part" 2>"$work/convert.log" ||
+    node "$CONVERT" overture --country "$cc" "${zstd[@]}" >"$out.part" 2>"$work/convert.log" ||
     { cat "$work/convert.log" >&2; echo "$id: conversion failed" >&2; rm -rf "$out.part" "$work/tmp"; return 1; }
   rm -rf "$work/tmp"
   cat "$work/convert.log"
@@ -270,6 +278,16 @@ for again in 1 2; do
   for s in "${missing[@]}"; do convert_source "$s" || left+=("$s"); done
   missing=("${left[@]}")
 done
+left=()
+for s in "${missing[@]}"; do
+  id=${s%%|*}
+  if [[ $id == de-* ]] && overture_one de "${id#de-}"; then
+    echo "WARNING: $id failed, Overture's copy of the register is used instead" >&2
+  else
+    left+=("$s")
+  fi
+done
+missing=("${left[@]}")
 missing=("${missing[@]%%|*}")
 failed+=("${missing[@]}")
 ((asked > 0)) || { echo "ERROR: no such source: $*" >&2; exit 1; }

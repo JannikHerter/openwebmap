@@ -1481,7 +1481,8 @@ from ~18 GB to the routing graph's ~12 GB.
   (Node, curl and unzip; `ADDRESSES_IMAGE`), as the user that owns the data, within 3 GB
   with a 2.5 GB Node heap. The converter keeps duplicate keys in a temporary SQLite
   database under `data/addresses`. A register that fails keeps its previous conversion
-  on the box. When it has none, the job fails
+  on the box. When it has none, a German state's comes from Overture
+  ([addresses.md](data-sources/addresses.md#a-portal-that-doesnt-answer)); for any other the job fails
   before the import and the live index stays, for the same reason as above: the index would
   be staged without that register's house numbers and pass the swap's check (2026-12-11:
   Berlin's, [addresses.md](data-sources/addresses.md#production)).
