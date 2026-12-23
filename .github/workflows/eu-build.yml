@@ -9,7 +9,6 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 120
-    strategy: { fail-fast: false, matrix: { target: [motis] } }
     env:
       TREE_RUN: "51329659120"
       GH_TOKEN: ${{ github.token }}
@@ -25,19 +24,17 @@ jobs:
           owner=$(stat -c %u:%g motis-src/motis)
           sudo chown -R "$owner" motis-src/motis/deps/nigiri
           docker run --rm -u "$owner" -e HOME=/w/.home -v "$PWD/motis-src:/w" -w /w/motis --entrypoint sh "$BUILD_IMAGE" -c \
-            "git config --global --add safe.directory '*'; cmake -G Ninja -S . -B build --preset=linux-amd64-release >/dev/null && cmake --build build --target ${{ matrix.target }} -j5" >build.log 2>&1 ||
+            "git config --global --add safe.directory '*'; cmake -G Ninja -S . -B build --preset=linux-amd64-release >/dev/null && cmake --build build --target motis nigiri-test -j5" >build.log 2>&1 ||
             { grep -A12 'error:\|FAILED' build.log | head -150; tail -20 build.log; exit 1; }
           tail -2 build.log
-          if [[ '${{ matrix.target }}' == nigiri-test ]]; then
-            t=$(cd motis-src/motis && find build -name nigiri-test -type f | head -1)
-            docker run --rm -u "$owner" -v "$PWD/motis-src:/w" -w /w/motis/deps/nigiri --entrypoint "/w/motis/$t" "$BUILD_IMAGE" >test.log 2>&1 || bad=1
-            grep -aE '^\[  (FAILED|PASSED)|tests ran|Failure' -A6 test.log | head -150 || true; tail -5 test.log; exit ${bad:-0}
-          fi
+          t=$(cd motis-src/motis && find build -name nigiri-test -type f | head -1)
+          docker run --rm -u "$owner" -v "$PWD/motis-src:/w" -w /w/motis/deps/nigiri --entrypoint "/w/motis/$t" "$BUILD_IMAGE" >test.log 2>&1 || bad=1
+          grep -aE '^\[  (FAILED|PASSED)|tests ran|Failure' -A6 test.log | head -150 || true; tail -5 test.log; [[ -z ${bad:-} ]]
           mkdir ctx && cp motis-src/motis/build/motis ctx/ && printf 'FROM %s\nCOPY motis /motis\n' "$UPSTREAM_IMAGE" >ctx/Dockerfile
           docker build -q -t localhost/openwebmap-motis:sparse ctx && docker run --rm localhost/openwebmap-motis:sparse /motis --version
           docker save localhost/openwebmap-motis:sparse | zstd -T0 -q -o image.tar.zst; ls -la image.tar.zst
-      - if: matrix.target == 'motis'
-        uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@v7
         with: { name: image, path: image.tar.zst, retention-days: 3, compression-level: 0 }
 # 4th build: start without the checksum
 # 5th build: madvise trial
+# 6th build: after the review

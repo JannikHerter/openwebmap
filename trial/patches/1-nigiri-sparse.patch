@@ -170,10 +170,10 @@ index 9bee7203..30e13c0b 100644
        clasz_mask_t const allowed_claszes,
 diff --git a/include/nigiri/routing/lower_bounds.h b/include/nigiri/routing/lower_bounds.h
 new file mode 100644
-index 00000000..a23cfea3
+index 00000000..c09c4c6e
 --- /dev/null
 +++ b/include/nigiri/routing/lower_bounds.h
-@@ -0,0 +1,85 @@
+@@ -0,0 +1,80 @@
 +#pragma once
 +
 +#include <cstdint>
@@ -226,11 +226,6 @@ index 00000000..a23cfea3
 +    return within(l, std::numeric_limits<int>::max());
 +  }
 +
-+  // False only if it's already certain. Doesn't extend the search.
-+  bool maybe_reachable(std::uint32_t const l) const {
-+    return zero_ || radius_ != kFinished || lb_[l] != kUnreachable;
-+  }
-+
 +  // Finishes the search.
 +  dist_t operator[](std::size_t const l) { return all()[l]; }
 +
@@ -260,7 +255,7 @@ index 00000000..a23cfea3
 +
 +}  // namespace nigiri::routing
 diff --git a/include/nigiri/routing/raptor/raptor.h b/include/nigiri/routing/raptor/raptor.h
-index e9ace0c7..4671c096 100644
+index e9ace0c7..5280e98c 100644
 --- a/include/nigiri/routing/raptor/raptor.h
 +++ b/include/nigiri/routing/raptor/raptor.h
 @@ -7,6 +7,7 @@
@@ -628,16 +623,18 @@ index e9ace0c7..4671c096 100644
                tmp_[l_idx][v] = get_best(by_transport, tmp_[l_idx][v]);
                state_.station_mark_.set(l_idx, true);
                if (is_better(by_transport, current_best)) {
-@@ -1170,7 +1217,7 @@ private:
+@@ -1170,10 +1217,6 @@ private:
          }
        }
  
 -      if (!lb_reachable(l_idx)) {
-+      if (!lb_.maybe_reachable(l_idx)) {
-         break;
-       }
- 
-@@ -1285,9 +1332,7 @@ private:
+-        break;
+-      }
+-
+       if (is_last || !(stp.can_start<SearchDir>(is_wheelchair_)) ||
+           !state_.prev_station_mark_[l_idx]) {
+         continue;
+@@ -1285,9 +1328,7 @@ private:
            assert(by_transport != std::numeric_limits<delta_t>::min() &&
                   by_transport != std::numeric_limits<delta_t>::max());
            if (is_better_loose(by_transport, time_at_dest_[k]) &&
@@ -648,7 +645,7 @@ index e9ace0c7..4671c096 100644
                within_bounds(k, l_idx, by_transport, cs)) {
              trace_upd(
                  "┊ │k={} cs={}    name={}, dbg={}, "
-@@ -1300,6 +1345,7 @@ private:
+@@ -1300,6 +1341,7 @@ private:
                  loc{tt_, stp.location_idx()});
  
              ++stats_.n_earliest_arrival_updated_by_route_;
@@ -656,7 +653,7 @@ index e9ace0c7..4671c096 100644
              tmp_[l_idx][cs] = get_best(by_transport, tmp_[l_idx][cs]);
              state_.station_mark_.set(l_idx, true);
              if (is_better(by_transport, current_best[cs])) {
-@@ -1408,8 +1454,7 @@ private:
+@@ -1408,8 +1450,7 @@ private:
          auto const ev = *it;
          auto const ev_mam = ev.mam();
  
@@ -666,7 +663,7 @@ index e9ace0c7..4671c096 100644
            trace(
                "┊ │k={}      => name={}, dbg={}, day={}={}, best_mam={}, "
                "transport_mam={}, transport_time={} => TIME AT DEST {} IS "
-@@ -1528,6 +1573,7 @@ private:
+@@ -1528,6 +1569,7 @@ private:
    std::uint32_t n_locations_, n_routes_, n_rt_transports_;
    raptor_state& state_;
    bitvec end_reachable_;
@@ -674,7 +671,7 @@ index e9ace0c7..4671c096 100644
    std::span<std::array<delta_t, Vias + 1>> tmp_;
    std::span<std::array<delta_t, Vias + 1>> best_;
    flat_matrix_view<std::array<delta_t, Vias + 1>> round_times_;
-@@ -1535,7 +1581,7 @@ private:
+@@ -1535,7 +1577,7 @@ private:
    std::array<bitvec, kMaxVias> const& is_via_;
    std::vector<std::uint16_t> const& dist_to_end_;
    hash_map<location_idx_t, std::vector<td_offset>> const& td_dist_to_end_;
@@ -1359,10 +1356,10 @@ index d82e2c5c..6d34cc5a 100644
    stats_.lower_bound_pruning_ = UseLowerBounds;
 diff --git a/test/routing/lower_bounds_test.cc b/test/routing/lower_bounds_test.cc
 new file mode 100644
-index 00000000..97e7d2d8
+index 00000000..d916ddba
 --- /dev/null
 +++ b/test/routing/lower_bounds_test.cc
-@@ -0,0 +1,147 @@
+@@ -0,0 +1,144 @@
 +#include "gtest/gtest.h"
 +
 +#include <algorithm>
@@ -1465,9 +1462,6 @@ index 00000000..97e7d2d8
 +      auto const max = limit(gen);
 +      ASSERT_EQ(expected[l] != kUnreachable && expected[l] <= max,
 +                lb.within(l, max));
-+      if (expected[l] != kUnreachable) {
-+        ASSERT_TRUE(lb.maybe_reachable(l));
-+      }
 +    }
 +    for (auto i = 0U; i != 10U; ++i) {
 +      auto const l = location(gen);
