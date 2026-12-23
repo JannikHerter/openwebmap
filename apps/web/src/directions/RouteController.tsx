@@ -113,6 +113,7 @@ export function RouteController() {
         type: "routesFailed",
         noRoute: (err instanceof RoutingError || err instanceof TransitError) && err.noRoute,
         tooFar: err instanceof RoutingError && err.tooFar,
+        limitM: err instanceof RoutingError ? err.limitM : undefined,
       });
     };
     const [pts, m, opts, when] = JSON.parse(key) as [

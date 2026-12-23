@@ -176,6 +176,8 @@ export interface AppState {
   track?: FollowedTrack;
   selectedRoute: number;
   routeStatus: RouteStatus;
+  /** With "too-far": the router's limit in metres, if it named one. */
+  tooFarM?: number;
   /** Index of the waypoint the next map click will set. */
   picking?: number;
   /**
@@ -323,7 +325,7 @@ export type Action =
    * alternatives we found ourselves. `inspecting`: a turn of the shown route is open on the map.
    */
   | { type: "routesEnriched"; routes: Route[]; inspecting?: boolean }
-  | { type: "routesFailed"; noRoute: boolean; tooFar?: boolean }
+  | { type: "routesFailed"; noRoute: boolean; tooFar?: boolean; limitM?: number }
   | {
       type: "itinerariesLoaded";
       itineraries: TransitItinerary[];
@@ -983,6 +985,7 @@ export function reducer(state: AppState, action: Action): AppState {
         // while navigating, the old route is better than nothing until a retry works
         ...(state.view === "navigating" ? {} : { routes: [], itineraries: [] }),
         routeStatus: action.tooFar ? "too-far" : action.noRoute ? "no-route" : "error",
+        tooFarM: action.limitM,
       };
     case "reroute":
       return { ...state, waypoints: action.waypoints, routeStatus: "loading" };

@@ -76,12 +76,16 @@ test("a server without the file has the region the app was built with", async ()
 });
 
 test("too far is what the server's limit says, not the app's", async () => {
-  const tooFar = () => Response.json({ error_code: 154 }, { status: 400 });
-  for (const [region, message] of [
+  // the router's own words, from a graph without lower bounds
+  const error =
+    "Path distance exceeds the max distance limit: 1500000 meters without lower bounds for these options";
+  for (const [region, answer, message] of [
     // Portugal isn't there: that is the reason, whatever the distance
-    [OURS, "No route: OpenWebMap doesn't cover this country yet (Portugal)."],
-    [EUROPE, /^Too far for this way of travelling \(at most 5000 km/],
+    [OURS, {}, "No route: OpenWebMap doesn't cover this country yet (Portugal)."],
+    [EUROPE, {}, /^Too far for this way of travelling \(at most 5000 km/],
+    [EUROPE, { error }, /^Too far for this way of travelling \(at most 1500 km/],
   ] as const) {
+    const tooFar = () => Response.json({ error_code: 154, ...answer }, { status: 400 });
     await openApp(trip(BERLIN, LISBON), {
       stored: { region },
       routes: { ...straightRoutes(tooFar), ...served(region) },

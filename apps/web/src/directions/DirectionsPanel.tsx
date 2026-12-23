@@ -1166,7 +1166,10 @@ export function DirectionsPanel() {
       {/* only street routes have a distance limit (Valhalla's error 154) */}
       {routeStatus === "too-far" && mode !== "transit" ? (
         <p className="status error" role="alert">
-          {outside ?? t("routeTooFar", { distance: formatDistance(routeLimitM(mode, options)) })}
+          {outside ??
+            t("routeTooFar", {
+              distance: formatDistance(state.tooFarM ?? routeLimitM(mode, options)),
+            })}
         </p>
       ) : null}
       {routeStatus === "no-route" ? (
