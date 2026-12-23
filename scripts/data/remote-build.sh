@@ -208,7 +208,7 @@ fi
 # A reused builder can have files from another region. Count and transfer
 # only outputs of the selected steps in update-region.sh.
 TILE_FILES=() SERVE_TILES=()
-[[ $STEPS == *" tiles "* ]] && SERVE_TILES+=(basemap.pmtiles shields.pmtiles world-low.pmtiles)
+[[ $STEPS == *" tiles "* ]] && SERVE_TILES+=(basemap.pmtiles shields.pmtiles world-low.pmtiles region.json)
 [[ $STEPS == *" terrain "* ]] && SERVE_TILES+=(terrain.pmtiles)
 if [[ $TILES_ON == build ]]; then
   TILE_FILES=("${SERVE_TILES[@]}")
@@ -493,17 +493,18 @@ export OWM_DATA=\$D TILES_OUT=\$S EXTRACT_RESERVE_GB=$(q1 "${DISK_MARGIN_GB:-5}"
 mkdir -p "\$S"; rm -f "\$S/.done" "\$S"/*.tmp
 : > "\$S/.done.tmp"
 if [ "\$(cat "\$S/.request" 2>/dev/null)" != $(tiles_request) ]; then
-  rm -f "\$S"/*.pmtiles; echo $(tiles_request) > "\$S/.request"
+  rm -f "\$S"/*.pmtiles "\$S/region.json"; echo $(tiles_request) > "\$S/.request"
 fi
 fresh() { [ -s "\$1" ] && [ -n "\$(find "\$1" -mtime -"\$2" 2>/dev/null)" ]; }
 basemap=$basemap terrain=$terrain files=()
 if [ \$basemap = 1 ]; then
-  files+=(basemap.pmtiles shields.pmtiles world-low.pmtiles)
-  if fresh "\$S/basemap.pmtiles" 7 && fresh "\$S/shields.pmtiles" 7 && fresh "\$S/world-low.pmtiles" 7; then
+  files+=(basemap.pmtiles shields.pmtiles world-low.pmtiles region.json)
+  if fresh "\$S/basemap.pmtiles" 7 && fresh "\$S/shields.pmtiles" 7 && fresh "\$S/world-low.pmtiles" 7 &&
+    fresh "\$S/region.json" 7; then
     echo '==> basemap + road shields + world overview: downloaded in the last 7 days (kept)'; basemap=0
   else
     # all from one Protomaps build, and room for them
-    rm -f "\$S/basemap.pmtiles" "\$S/shields.pmtiles" "\$S/world-low.pmtiles"
+    rm -f "\$S/basemap.pmtiles" "\$S/shields.pmtiles" "\$S/world-low.pmtiles" "\$S/region.json"
   fi
 fi
 if [ \$terrain = 1 ]; then

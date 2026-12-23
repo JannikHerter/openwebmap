@@ -12,6 +12,7 @@
     "./limits": "./src/limits.ts",
     "./polyline": "./src/polyline.ts",
     "./region": "./src/region.ts",
+    "./served-region": "./src/served-region.ts",
     "./terrain": "./src/terrain/height.ts",
     "./terrain/pmtiles": "./src/terrain/pmtiles.ts",
     "./week": "./src/week.ts",

@@ -87,7 +87,7 @@ import org.openwebmap.app.core.api.searchAlongRoute
 import org.openwebmap.app.core.api.namedStopsAhead
 import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.geo.OutsideRegion
-import org.openwebmap.app.core.geo.REGION_BOUNDS
+import org.openwebmap.app.core.geo.servedRegion
 import org.openwebmap.app.core.geo.outsideRegion
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.PIVOT_POSITION_MAX_AGE_MS
@@ -1363,6 +1363,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun setShowTraffic(show: Boolean) = c.settings.update { it.copy(showTraffic = show) }
     fun setAlwaysShowScale(always: Boolean) = c.settings.update { it.copy(alwaysShowScale = always) }
 
+    fun refreshRegion() {
+        viewModelScope.launch { c.region.refresh() }
+    }
+
     private fun syncTraffic() {
         trafficFeed.setEnabled(prefs.value.showTraffic && !c.offlineActive && _ui.value.liveView == null)
     }
@@ -1426,7 +1430,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (_ui.value.liveView == null) {
             beforeLive = viewCenter?.let { CameraCommand.JumpTo(it, viewZoom) }
                 ?: prefs.value.camera?.let { (lon, lat, zoom) -> CameraCommand.JumpTo(LngLat(lon, lat), zoom) }
-                ?: CameraCommand.Fit(REGION_BOUNDS, animate = false)
+                ?: CameraCommand.Fit(servedRegion.value.bounds, animate = false)
         }
         _ui.update { it.copy(liveView = LiveViewUi(link, if (link == null) LiveViewStatus.OTHER_SERVER else LiveViewStatus.LOADING)) }
         syncTraffic()
@@ -4075,7 +4079,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** MOTIS ignores any intermediate stops left over from driving. */
     fun transitEndpoints(): List<LngLat> = listOfNotNull(transitFrom, _ui.value.to?.lngLat)
 
-    /** The router was asked first: it can know more countries than this app. */
+    /** The router was asked first: this only says why it has no way. */
     private fun noRoute(outside: OutsideRegion?) = if (outside != null) RouteLoad.OUTSIDE_REGION else RouteLoad.NO_ROUTE
 
     private suspend fun loadTransit(start: LngLat, to: Place, s: UiState, server: String) {

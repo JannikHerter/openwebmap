@@ -99,7 +99,7 @@ import org.openwebmap.app.core.api.streetArea
 import org.openwebmap.app.core.api.radarAroundUrl
 import org.openwebmap.app.core.api.radarImageUrl
 import org.openwebmap.app.core.geo.BBox
-import org.openwebmap.app.core.geo.REGION_BOUNDS
+import org.openwebmap.app.core.geo.servedRegion
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.bboxOf
 import org.openwebmap.app.core.geo.bearingDeg
@@ -293,7 +293,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
             override fun onReady(controller: MapController) {
                 val start = vm.prefs.value.camera
                 if (start != null) controller.jumpTo(LngLat(start.first, start.second), start.third)
-                else controller.fit(REGION_BOUNDS, 0, animate = false)
+                else controller.fit(servedRegion.value.bounds, 0, animate = false)
                 mapReady(controller)
             }
 
@@ -412,6 +412,11 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
         val sketch by vm.sketch.collectAsStateWithLifecycle()
         val sharedList by vm.sharedList.collectAsStateWithLifecycle()
         val mapPrefs = if (picking) prefs.copy(baseLayer = BaseLayer.MAP, showTraffic = false, radar = false, layers = org.openwebmap.app.core.model.MapLayers()) else prefs
+        // what the server has data for: asked once the map has its style, so as not to load that twice
+        LaunchedEffect(controller, prefs.serverUrl, ui.offline) {
+            controller?.firstStyle?.await() ?: return@LaunchedEffect
+            if (!ui.offline) vm.refreshRegion()
+        }
         MapEffects(controller, ui, mapPrefs, nav, nav3d, shownFix, heading, flow, events, dark, vm.strings.language, radar, air, sketch, sharedList?.list)
         val streetServer = prefs.serverUrl.takeIf { mapPrefs.layers.streetPhotos && !ui.offline && it.isNotEmpty() }
         val streetView = photoArea.takeIf { streetServer != null && !navigating && ui.liveView == null }
@@ -956,7 +961,8 @@ private fun MapEffects(
     val route by remember(nav) { derivedStateOf { nav.value?.route } }
     val destination by remember(nav) { derivedStateOf { nav.value?.destination } }
     val navigating = route != null
-    LaunchedEffect(c, dark, prefs.baseLayer, prefs.serverUrl, language, ui.offline, ui.offlineMap, prefs.layers) {
+    val region by servedRegion.collectAsStateWithLifecycle()
+    LaunchedEffect(c, dark, prefs.baseLayer, prefs.serverUrl, language, ui.offline, ui.offlineMap, prefs.layers, region) {
         val kind = when {
             // aerial photos come from the server: offline it is the map
             prefs.baseLayer == BaseLayer.SATELLITE && !ui.offline -> if (dark) MapStyleKind.SATELLITE_DARK else MapStyleKind.SATELLITE

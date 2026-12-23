@@ -1,6 +1,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { parseRegion } from "../../../packages/shared/src/served-region.ts";
 import { type Box, countryTable, handMade, offlineRegions } from "../offline-areas.ts";
 
 const REGIONS = join(import.meta.dirname, "../regions.sh");
@@ -63,6 +64,24 @@ describe("regions.sh", () => {
     expect(lists.map((l) => l.length)).toEqual([52, 52, 48, 41]);
     expect(all.box).toBe("-24.6,34.5,46.8,71.2");
     expect(all.limit).toBe(5_000_000);
+  });
+
+  it("writes the file the apps read, which the apps take as it is", () => {
+    for (const countries of ["", "de nl be lu at ch li fr mc cz", "all"]) {
+      const text = execFileSync(
+        "bash",
+        ["-euc", 'source "$1"; region_json 20261208', "bash", REGIONS],
+        { encoding: "utf8", env: { ...process.env, OWM_COUNTRIES: countries } },
+      );
+      const json: unknown = JSON.parse(text);
+      const { codes, box, limit } = region(countries);
+      expect(json).toMatchObject({ format: 1, version: "20261208" });
+      expect(parseRegion(json)).toEqual({
+        countries: codes?.split(" "),
+        bounds: box?.split(",").map(Number),
+        roadLimitM: limit,
+      });
+    }
   });
 
   it("stops a build on a country that is unknown, listed twice or missing", () => {

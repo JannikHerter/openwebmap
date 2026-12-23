@@ -342,6 +342,9 @@ print(builds[-1]["key"] if builds else "")' "$TILE_SCHEMA_MAJOR")"
   "$DATA/bin/pmtiles" extract "https://build.protomaps.com/$build" "$TILES_OUT/world-low.pmtiles.tmp" \
     --maxzoom=8 --download-threads=4
   mv "$TILES_OUT/world-low.pmtiles.tmp" "$TILES_OUT/world-low.pmtiles"
+  # last: the apps open the map this far once it says so
+  region_json "${build%.pmtiles}" >"$TILES_OUT/region.json.tmp"
+  mv "$TILES_OUT/region.json.tmp" "$TILES_OUT/region.json"
 }
 
 # Low-emission zones for route warnings: OSM boundary=low_emission_zone (DE/BE/LU, ODbL) from

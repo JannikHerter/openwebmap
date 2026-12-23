@@ -3,7 +3,7 @@ package org.openwebmap.app.car
 import android.graphics.PointF
 import android.graphics.Rect
 import org.openwebmap.app.core.geo.BBox
-import org.openwebmap.app.core.geo.REGION_BOUNDS
+import org.openwebmap.app.core.geo.servedRegion
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.Snap
 import org.openwebmap.app.core.geo.bboxOf
@@ -230,7 +230,7 @@ class CarMap(
             // no position yet: where the phone's map was left, or the countries we have data for
             val last = settings.prefs.value.camera
             if (last != null) renderer.follow(LngLat(last.first, last.second), 0.0, last.third, 0.0, animate = false)
-            else renderer.fit(REGION_BOUNDS, animate = false)
+            else renderer.fit(servedRegion.value.bounds, animate = false)
         }
     }
 

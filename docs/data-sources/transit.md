@@ -1037,13 +1037,9 @@ never a quote (`apps/web/src/transit/fares.ts`, Android `core/api/TransitFares.k
 
 - **Country of a stop:** DELFI's stop ids are IFOPT ids with the country first (`de:05315:…`,
   `pl:…`). ATP's ids start with a country number (`0001`, `0002`, `0009` Luxembourg, `0003`
-  Belgium, `0004` France, `0005` Germany): only Luxembourg's count, the outline is too rough
-  along the Moselle (Oberbillig, across from Grevenmacher, lies inside it). Other stops by the
-  outlines in `lib/region.ts`. Those call everything outside NL, BE, LU, AT, CH and LI Germany, so a Dutch
-  feed stop there (Emmerich) stays unknown: no label rather than a wrong one. The outlines are
-  1–3 km off: 40 of OpenOV's 313 stops abroad lie inside the Dutch one (Wyler near Nijmegen,
-  Tüddern and Gangelt in the Selfkant, Kanne and Meersel-Dreef in Belgium), so a bus there gets
-  a Dutch estimate. OpenOV's `stop_ifopt` would tell, but MOTIS doesn't pass it on.
+  Belgium, `0004` France, `0005` Germany): only Luxembourg's count. Other stops by the
+  borders (`countryAt`, [the region](../architecture.md#the-region)). A German stop of the Dutch feed (Emmerich)
+  stays unknown: no label rather than a wrong one. OpenOV's `stop_ifopt` would tell, but MOTIS doesn't pass it on.
 - **NS fare units vs km:** on MOTIS' shapes units = km + 1.5 matched all four published 2026
   pairs from Schiphol (Amsterdam C 19, Leiden C 29, Den Haag C 44, Utrecht C 46). The table
   is NS' "Tarieven Consumenten 2026", valid until 2027-06-01 (the 2027 rise was put off to

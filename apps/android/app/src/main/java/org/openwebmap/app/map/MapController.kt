@@ -19,6 +19,7 @@ import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
 import com.google.gson.JsonObject
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
@@ -125,7 +126,8 @@ import org.openwebmap.app.core.api.FlowLevel
 import org.openwebmap.app.core.api.FlowSegment
 import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.geo.LngLat
-import org.openwebmap.app.core.geo.REGION_BOUNDS
+import org.openwebmap.app.core.geo.servedRegion
+import org.openwebmap.app.core.geo.styleForRegion
 import org.openwebmap.app.core.geo.Snap
 import org.openwebmap.app.core.model.CongestionLevel
 import org.openwebmap.app.core.model.CongestionSpan
@@ -152,9 +154,12 @@ private val templates = StyleTemplates()
 
 /** Both renderers use the same style, with different URLs for the bundled fonts and sprites. */
 internal fun AssetManager.baseStyle(kind: MapStyleKind, layers: MapLayers, localShields: Boolean): String =
-    templates.get(kind.asset, layers, localShields) { name ->
-        open("style/$name.json").bufferedReader().use { it.readText() }
-    }
+    styleForRegion(
+        templates.get(kind.asset, layers, localShields) { name ->
+            open("style/$name.json").bufferedReader().use { it.readText() }
+        },
+        servedRegion.value,
+    )
 
 /** The server's tile archives in a style (`pmtiles://https://…/tiles/basemap.pmtiles"`). */
 private val ARCHIVE_URL = Regex("pmtiles://(https?://[^\"?]+\\.pmtiles)\"")
@@ -354,6 +359,7 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
     // The same key can be selected again before MapLibre delivers an older callback.
     private var styleRequest = 0L
     private var styleLayers = MapLayers()
+    val firstStyle = CompletableDeferred<Unit>()
     /** The last `setStyle`, again when a tile archive on the server has a new build. */
     private var restyle: (() -> Unit)? = null
     private val onArchiveChange: () -> Unit = { mainHandler.post { restyle?.invoke() } }
@@ -389,8 +395,7 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
             isCompassEnabled = false
             isTiltGesturesEnabled = true
         }
-        // At zoom 3 a 30° trip already spans 341 dp, before the sheet and controls.
-        map.setMinZoomPreference(if (REGION_BOUNDS.east - REGION_BOUNDS.west > 30) 1.0 else 3.0)
+        syncMinZoom()
         map.setMaxZoomPreference(19.5)
         map.addOnCameraIdleListener {
             syncBackdrop()
@@ -445,7 +450,9 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
         // A signal drop alone must leave the map and guidance overlays in place.
         // A different region file or a failed shield archive still needs a new style.
         val missingShields = offlineMap == null && archives.useLocalShields(serverUrl)
-        val key = "$kind|$serverUrl|$language|$offlineMap|$missingShields|${layers.styleSelection}|${archives.generation}"
+        val region = servedRegion.value.bounds
+        syncMinZoom()
+        val key = "$region|$kind|$serverUrl|$language|$offlineMap|$missingShields|${layers.styleSelection}|${archives.generation}"
         if (key == styleKey) return
         // When opening offline, draw the signs from the roads in the cache or download.
         val localShields = offline || offlineMap != null || missingShields
@@ -474,6 +481,7 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
                 if (request != styleRequest) return@ready
                 style = loaded
                 styleLoading = false
+                firstStyle.complete(Unit)
                 styleLayers = layers
                 // Only hiking and cycling have data below z15 in overlays.pmtiles.
                 // The normal four-level prefetch would download routes and junctions
@@ -1518,6 +1526,9 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
         }
     }
 
+    /** At zoom 3 a 30° trip already spans 341 dp, before the sheet and controls. */
+    private fun syncMinZoom() = map.setMinZoomPreference(if (servedRegion.value.wide) 1.0 else 3.0)
+
     /**
      * The world overview under the regional map is only drawn while the view reaches beyond the
      * region: hidden layers make MapLibre skip its tiles (the web app's `syncBackdrop`).
@@ -1525,7 +1536,7 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
     private fun syncBackdrop() {
         val style = style ?: return
         val b = map.projection.visibleRegion.latLngBounds
-        val show = !REGION_BOUNDS.contains(BBox(b.longitudeWest, b.latitudeSouth, b.longitudeEast, b.latitudeNorth))
+        val show = !servedRegion.value.bounds.contains(BBox(b.longitudeWest, b.latitudeSouth, b.longitudeEast, b.latitudeNorth))
         if (show == backdropShown) return
         backdropShown = show
         val value = if (show) Property.VISIBLE else Property.NONE

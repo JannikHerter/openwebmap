@@ -63,9 +63,9 @@ internal fun OfflinePanel(vm: AppViewModel, ui: UiState, prefs: Prefs) {
     fun size(bytes: Long): String = Formatter.formatShortFileSize(context, bytes)
     val canStart = download == null || download?.problem != null
     @Composable
-    fun downloadName(id: String, offered: String? = null): String {
+    fun downloadName(id: String, offered: OfflineRegion? = null): String {
         val saved = installed.firstOrNull { it.id == id }
-        val default = OfflineBox.fromId(id)?.let { boxName(it) } ?: offlineRegionName(id, language, offered ?: saved?.name ?: id)
+        val default = OfflineBox.fromId(id)?.let { boxName(it) } ?: (offered ?: saved)?.displayName(language) ?: offlineRegionName(id, language)
         return saved?.localName.orEmpty().ifEmpty { default }
     }
 
@@ -112,7 +112,7 @@ internal fun OfflinePanel(vm: AppViewModel, ui: UiState, prefs: Prefs) {
                 if (it.problem == OfflineDownload.Problem.WIFI_REQUIRED) {
                     LaunchedEffect(it.region) { controls.bringIntoView() }
                 }
-                DownloadRow(it, downloadName(it.region.id, it.region.name), ::size, onCancel = vm::cancelDownload, onRetry = {
+                DownloadRow(it, downloadName(it.region.id, it.region), ::size, onCancel = vm::cancelDownload, onRetry = {
                     val box = OfflineBox.fromId(it.region.id)
                     if (box != null) vm.pickOfflineArea(box) else vm.downloadRegion(it.region)
                 })
@@ -183,7 +183,7 @@ internal fun OfflinePanel(vm: AppViewModel, ui: UiState, prefs: Prefs) {
             for ((id, bytes) in stopped) {
                 val offered = available?.firstOrNull { it.id == id }
                 val box = OfflineBox.fromId(id)
-                val name = downloadName(id, offered?.name)
+                val name = downloadName(id, offered)
                 val detail = if (offered != null) stringResource(R.string.offlineBegun, size(bytes), size(offered.bytes)) else stringResource(R.string.offlineBegunOnly, size(bytes))
                 RegionRow(name, detail, "begun-$id") {
                     IconButton(onClick = { vm.discardDownload(id) }, Modifier.testTag("discard-$id")) {

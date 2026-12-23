@@ -1,7 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { serve } from "@hono/node-server";
-import { REGION_CODES } from "@openwebmap/shared/region";
 import { terrainHeight } from "@openwebmap/shared/terrain";
 import { IrcelStore } from "./air/irceline.ts";
 import { AirQualityStore } from "./air/uba.ts";
@@ -35,7 +34,7 @@ import { aroundArea } from "./radar/area.ts";
 import { ForeignRadar } from "./radar/foreign.ts";
 import { OperaRadar } from "./radar/opera.ts";
 import { type RadarOutlines, RadarService } from "./radar.ts";
-import { REGION } from "./region.ts";
+import { region, servedCountries, watchRegion } from "./region.ts";
 import { ReviewMirror } from "./reviews.ts";
 import { createApp } from "./server.ts";
 import { refreshPanoramaxInstances } from "./street.ts";
@@ -106,6 +105,8 @@ if (process.env.PLACES_AIR !== "0") {
   air.start((msg) => console.log(`${new Date().toISOString()} ${msg}`));
   airBe.start((msg) => console.log(`${new Date().toISOString()} ${msg}`));
 }
+// the countries and the area of the map; the reviews below load what is in it
+watchRegion(config.regionFile, (msg) => console.log(`${new Date().toISOString()} ${msg}`));
 // the ground height of a place, for its weather station (ADR 0017)
 const terrain = terrainHeight(config.terrainFile);
 // a copy of the region's open reviews (Mangrove), so place cards and result lists don't each
@@ -122,7 +123,7 @@ const coverage = JSON.parse(
 // The region's other countries come from MeteoAlarm; PLACES_METEOALARM=0 leaves them out.
 // PLACES_METEOALARM_AREAS=1 also places the warnings that name their area only by a code, with
 // EUMETNET's outlines: not without its permission (docs/data-sources/licence-requests.md)
-const meteoalarm = new MeteoAlarm(REGION_CODES, config.userAgent);
+const meteoalarm = new MeteoAlarm(servedCountries(), config.userAgent);
 const outlines = (own: boolean) =>
   Object.entries(coverage)
     .filter(([code]) => OWN_FEEDS.includes(code.slice(0, 2).toLowerCase()) === own)
@@ -186,7 +187,7 @@ const app = createApp({
       : undefined,
     // Europe's radars (EUMETNET OPERA) where those three have nothing; PLACES_RADAR_OPERA=0: not
     process.env.PLACES_RADAR_OPERA !== "0"
-      ? { radar: new OperaRadar(config.userAgent), around: aroundArea(REGION) }
+      ? { radar: new OperaRadar(config.userAgent), around: aroundArea(region()) }
       : undefined,
   ),
   android: new AndroidReleases(config.androidRepo, config.userAgent),
