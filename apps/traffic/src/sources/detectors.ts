@@ -260,28 +260,38 @@ export function referenceSpeed(
 }
 
 /**
- * Writes a measured speed onto an edge, when it is a slow-down (below 85% of `freeFlowKph`, as
- * for NDW). The slowest measurement wins.
+ * Whether a measured speed is a slow-down for the router: below 85% of `freeFlowKph`, and below
+ * the speed Valhalla already plans with. That one is often far below the limit (a link road, a
+ * street in town), and a "slow-down" above it would make the road faster than without traffic.
  */
+export function isSlowDown(
+  speedKph: number,
+  freeFlowKph: number,
+  edge: { speedKph: number },
+): boolean {
+  return speedKph < freeFlowKph * 0.85 && speedKph < edge.speedKph;
+}
+
+/** Writes a measured speed onto an edge if it `isSlowDown`. The slowest measurement wins. */
 export function addSlowEdge(
   edgeSpeeds: Map<number, EdgeSpeed>,
-  edgeId: number,
+  edge: { id: number; speedKph: number },
   speedKph: number,
   freeFlowKph: number,
   origin: string,
 ): void {
-  if (!(speedKph < freeFlowKph * 0.85)) return;
-  const known = edgeSpeeds.get(edgeId);
+  if (!isSlowDown(speedKph, freeFlowKph, edge)) return;
+  const known = edgeSpeeds.get(edge.id);
   if (known && known.speedKph <= speedKph) return;
-  edgeSpeeds.set(edgeId, { speedKph: Math.max(3, speedKph), freeFlowKph, origin });
+  edgeSpeeds.set(edge.id, { speedKph: Math.max(3, speedKph), freeFlowKph, origin });
 }
 
 type MatchLike = Pick<Matcher, "cached" | "match">;
 
 /**
  * Map-matches the links and turns each detector's speed into flow segments and slow edges.
- * Only slow-downs are written to the router (below 85% of the limit, as for NDW); free flow
- * keeps Valhalla's own speeds. `itemCount` counts detectors with a current value,
+ * Only slow-downs are written to the router (`isSlowDown`); free flow keeps Valhalla's own
+ * speeds. `itemCount` counts detectors with a current value,
  * `matchedCount` those drawn on at least one matched link.
  */
 export async function detectorSnapshot(
@@ -322,7 +332,7 @@ export async function detectorSnapshot(
     if (first?.roadClass) segment.roadClass = first.roadClass;
     snapshot.flow.push(compactFlow(segment));
     for (const edge of part.edges)
-      addSlowEdge(snapshot.edgeSpeeds, edge.id, d.speedKph, referenceSpeed(edge), segment.id);
+      addSlowEdge(snapshot.edgeSpeeds, edge, d.speedKph, referenceSpeed(edge), segment.id);
   };
 
   await mapConcurrent(links, 8, async (link) => {

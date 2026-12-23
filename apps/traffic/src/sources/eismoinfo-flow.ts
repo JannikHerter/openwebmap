@@ -124,7 +124,7 @@ export async function counterSnapshot(
     for (const part of splitFlow(segment, connectedParts(match)))
       snapshot.flow.push(compactFlow(part));
     for (const edge of match.edges)
-      addSlowEdge(snapshot.edgeSpeeds, edge.id, s.speedKph, freeFlowKph, s.id);
+      addSlowEdge(snapshot.edgeSpeeds, edge, s.speedKph, freeFlowKph, s.id);
   });
   return snapshot;
 }

@@ -8,7 +8,7 @@ export interface MatchedEdge {
   id: number;
   wayId: number;
   lengthM: number;
-  /** Speed Valhalla assumes for this edge (with any live traffic already applied). */
+  /** Speed Valhalla plans with without live traffic: `match` sends no `date_time`. */
   speedKph: number;
   speedLimitKph?: number;
   roadClass?: string;

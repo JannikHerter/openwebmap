@@ -41,7 +41,8 @@ an mTLS client certificate. Once we have access, this source should move to it.
 | Licence | NDW open data, free reuse ([terms](https://docs.ndw.nu/algemeen/data-gebruiksvoorwaarden)) |
 
 Mapping: we map-match the OpenLR line (first LRP → last LRP) and apply the detector speed to
-the edges within ±400 m of the detector. Only slow-downs (< 85 % of the speed limit) are
+the edges within ±400 m of the detector. Only slow-downs (< 85 % of the speed limit,
+and below the speed Valhalla plans with anyway: on a link road that is often far below the limit) are
 written to the router.
 
 ⚠️ Only ~1,800 of the ~20,600 detector sites carry an OpenLR reference; the rest are
@@ -346,7 +347,7 @@ Rules (`src/sources/miv.ts`, the shared point-detector code in `src/sources/dete
 - Each cross-section is linked to the nearest one downstream on its carriageway (≤ 5 km). The
   link is map-matched as a two-point trace in driving direction, and each cross-section's
   speed covers the road halfway to its neighbours, at most 1.5 km each way. Only slow-downs
-  (below 85% of the limit) are written to the router, as for NDW. Values older than 15
+  (as for NDW) are written to the router. Values older than 15
   minutes are ignored (a feed that answers but stops updating must not keep a jam), and so
   is a lane more than 5 minutes older than the rest of its cross-section.
 - A link's match must pass within 10 m of both of its detectors (`MAX_SNAP_M`). Where the

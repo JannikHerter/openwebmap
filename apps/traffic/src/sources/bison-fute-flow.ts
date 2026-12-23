@@ -13,7 +13,7 @@ import {
   type XmlNode,
 } from "../xml.ts";
 import { MIN_FLOW_PER_H } from "./cita-flow.ts";
-import { MAX_VALUE_AGE_MS } from "./detectors.ts";
+import { addSlowEdge, MAX_VALUE_AGE_MS } from "./detectors.ts";
 import {
   emptySnapshot,
   flowCompactor,
@@ -152,14 +152,7 @@ export async function qtvSnapshot(
     // only slow-downs reach the router, as for the other detectors
     for (const edge of match.edges) {
       const limit = edge.speedLimitKph ?? edge.speedKph;
-      if (!(speedKph < limit * 0.85)) continue;
-      const known = snapshot.edgeSpeeds.get(edge.id);
-      if (known && known.speedKph <= speedKph) continue;
-      snapshot.edgeSpeeds.set(edge.id, {
-        speedKph: Math.max(3, speedKph),
-        freeFlowKph: limit,
-        origin: segment.id,
-      });
+      addSlowEdge(snapshot.edgeSpeeds, edge, speedKph, limit, segment.id);
     }
   });
   return snapshot;
