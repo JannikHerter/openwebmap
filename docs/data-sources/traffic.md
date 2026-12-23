@@ -513,6 +513,36 @@ Rules (`src/sources/french-cities-flow.ts`):
   of Alsace: 388 of 391 (the other 3 lie on a one-way street against its direction), 95 % within 15 m.
 - Nantes (ODbL too) isn't used: its speeds are averages of an hour.
 
+### Traffic state of Barcelona (ES) — `barcelona-flow`
+
+| | |
+|---|---|
+| Publisher | Ajuntament de Barcelona, Open Data BCN: [states](https://opendata-ajuntament.barcelona.cat/data/en/dataset/trams), [sections](https://opendata-ajuntament.barcelona.cat/data/en/dataset/transit-relacio-trams) |
+| Endpoint | `https://www.bcn.cat/transit/dades/dadestrams.dat` (`section#time#state#forecast`, 13 KB) and a CSV with the sections' names and lines. No registration |
+| Content | 534 sections of the main streets: 0 no data, 1 very fluid, 2 fluid, 3 dense, 4 very dense, 5 congested, 6 closed. No speeds |
+| Refresh | "Five minutes" (dataset page; December's archive mostly has one every 10). We poll every 5 min, the sections once a day |
+| Licence | CC BY 4.0 (dataset pages, 2026-12-23). The [terms](https://opendata-ajuntament.barcelona.cat/en/condicions-us) ask for "Source of the data: Barcelona City Council" and that changed data is marked as such |
+
+Rules (`src/sources/barcelona-flow.ts`), from the 3,438 files of 1 to 23 December 2026:
+- **The lines run in either direction; the names tell which way the traffic goes**: "Numància (Diagonal a
+  Travessera de les Corts)". Other sections show where those cross streets are. 476 of 527 sections get a
+  direction that way, the rest isn't used. Of 135 pairs of opposite sections, 125 then lie right of each other.
+  In most of the others the city's lines look swapped, not the names: they lie on the opposite carriageway.
+- A match has to follow the line: 90 % of either within 30 m of the other. Against a one-way street Valhalla
+  drives round the block instead of finding nothing.
+- 1 and 2 = `fliessend`, 3 = `dicht`, 4 = `zäh`, 5 = `stockend` (a fifth of the limit), through
+  [Hamburg's](#verkehrslage-hamburg-de--hamburg-flow) code.
+- **A slow state counts only where the street was free within the last 24 h.** Some sections are broken: one on the
+  Ronda de Dalt was "very dense" for all of December, others change between "no data" and a jam, at night too.
+  This drops 58 % of the jams between 2 and 5 h and 6 % of those between 7 and 21 h. After a restart jams are
+  missing until their street has been free once.
+- 6 isn't used: it stays for weeks where nothing is closed. Half of the states are 0.
+
+Measured on a graph of Catalonia (2026-12-23): of the 476 sections 418 find their road the way the names say.
+Turned round, 11 of the other 58 would fit, so a name or a one-way street is wrong there; they aren't used. Only
+**326 of the 418 (250 km) had a state at all** in December. Of those with one, 12 % were slow at 18 h and 2 to
+3 % at night.
+
 ### Digitraffic messages and roadworks (FI) — `digitraffic`
 
 | | |
@@ -877,7 +907,9 @@ See also [the region expansion research](../research/2026-11-region-expansion.md
 | DE (BE) | Berlin VIZ `api.viz.berlin.de/daten/baustellen_sperrungen.json` | Closures and roadworks | Still online but **not updated since 2025-07-02** (checked 2026-12-05) |
 | DE | Düsseldorf, Munich, NRW, Hessen, Bavaria | — | No open live flow found on GovData (2026-12-06): yearly counts only (Düsseldorf, BAYSIS DAUZ) |
 | ES | DGT | Closures, queues, works | ✅ written, needs Spain in the region and its licence confirmed (`dgt`) |
-| ES (Catalonia, Basque Country) | Servei Català de Trànsit, Trafikoa | Their own reports: not in the DGT's feed | Not looked at |
+| ES | Ajuntament de Barcelona | Traffic state of the main streets | ✅ written, needs Spain in the region (`barcelona-flow`) |
+| ES (Catalonia) | Servei Català de Trànsit | Closures and works, not in the DGT's feed: 127 reports, all works (2026-12-23, 22:52) | Open, but **one point per report, in the middle of its stretch**, with the kilometres as text: needs kilometre posts to place |
+| ES (Basque Country) | Trafikoa | Its own reports: not in the DGT's feed | Not looked at |
 | FR | Bison Futé | Events and 6-minute speeds of the toll-free national roads | ✅ live (`bison-fute`, `bison-fute-flow`) |
 | FR | Toll motorways (Bison Futé's other feeds) | The same for the toll operators' motorways | Credentials |
 | FR | DiaLog (traffic orders of towns and départements, transport.data.gouv.fr) | ~7,000 orders, DATEX II 3 | Licence Ouverte, but **not used: an order in force doesn't mean a closed road** (checked 2026-12-23). End dates are placeholders (a pass "closed" until 25 December had opened on 12 June; the order that lifts it is another one), hours the export can't read are dropped (5 of 13 night closures looked up in the orders themselves were published as round the clock). What passes stricter rules is 5 to 31 closures in all of France. Worth another look when orders get lifted in the feed |
