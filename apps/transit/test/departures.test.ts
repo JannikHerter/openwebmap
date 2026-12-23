@@ -177,26 +177,65 @@ describe("station departures", () => {
     expect(await board(fr, de, other)).toEqual([de, other]);
   });
 
-  it("drops no live report of a train that two files have", async () => {
-    const late = { ...swiss, realTime: true };
-    expect(await board(late, delfi)).toEqual([late]);
-    const alert = { ...delfi, alerts: [{ headerText: "Bauarbeiten" }] };
-    const [a, b] = (await board(late, alert)) as (typeof swiss)[];
-    expect([a?.tripId, b?.tripId]).toEqual([late.tripId, alert.tripId]);
+  it("keeps a delay of the listing that ends at the border, with the train's destination", async () => {
+    const late = {
+      ...swiss,
+      realTime: true,
+      place: { ...swiss.place, departure: "2026-12-29T03:56:00Z", track: "9" },
+    };
+    const once = { ...late, headsign: delfi.headsign, tripTo: delfi.tripTo };
+    expect(await board(late, delfi)).toEqual([once]);
+    expect(await board(delfi, late)).toEqual([once]);
+    // two reports: nobody knows which one is right
+    const other = { ...delfi, realTime: true };
+    expect(await board(late, other)).toEqual([late, other]);
+  });
+
+  it("moves an alert to the listing that goes further", async () => {
+    const alerts = [{ headerText: "Bauarbeiten" }];
+    const here = [{ headerText: "Lift" }];
+    const row = { ...swiss, alerts, place: { ...swiss.place, alerts: here } };
+    const place = { ...delfi.place, track: "7", scheduledTrack: "7", alerts: here };
+    expect(await board(row, delfi)).toEqual([{ ...delfi, alerts, place }]);
+  });
+
+  it("takes over a platform only where none is known", async () => {
+    const own = { ...delfi, place: { ...delfi.place, track: "4", scheduledTrack: "4" } };
+    expect(await board(swiss, own)).toEqual([own]);
+    // the changed platform comes with the planned one
+    const moved = { ...swiss, place: { ...swiss.place, track: "9" } };
+    const [once] = (await board(moved, delfi)) as (typeof swiss)[];
+    expect(once?.place).toMatchObject({ track: "9", scheduledTrack: "7" });
+  });
+
+  it("shows a train that three files have once", async () => {
+    const third = { ...swiss, tripId: "x", place: { ...swiss.place, stopId: "lu_1" } };
+    const rows = (await board(swiss, third, delfi)) as (typeof swiss)[];
+    expect(rows.map((r) => r.tripId)).toEqual([delfi.tripId]);
   });
 
   it("leaves two files' trains alone that differ in number, time, class or station", async () => {
+    const re = { ...delfi, mode: "REGIONAL_RAIL", tripShortName: "87403" };
     const s3 = { ...swiss, mode: "SUBURBAN", tripShortName: "3" };
-    const rows = [
-      swiss,
-      { ...delfi, tripShortName: "000078" },
-      { ...delfi, place: { ...delfi.place, scheduledDeparture: "2026-12-29T03:49:00Z" } },
-      { ...delfi, mode: "REGIONAL_RAIL" },
-      { ...delfi, place: { ...delfi.place, lat: 47.56 } },
-      { ...delfi, mode: "BUS" },
-      s3,
-      { ...s3, place: delfi.place },
+    const pairs = [
+      [swiss, { ...delfi, tripShortName: "000078" }],
+      [swiss, { ...delfi, place: { ...delfi.place, scheduledDeparture: "2026-12-29T03:49:00Z" } }],
+      [{ ...swiss, tripShortName: "87403" }, re],
+      [swiss, { ...delfi, place: { ...delfi.place, lat: 47.56 } }],
+      [swiss, { ...delfi, mode: "BUS" }],
+      [s3, { ...s3, place: delfi.place }],
+      // one file's two trains
+      [delfi, { ...delfi, tripId: "y" }],
     ];
-    expect(await board(...rows)).toEqual(rows);
+    for (const rows of pairs) expect(await board(...rows)).toEqual(rows);
+  });
+
+  it("merges nothing when one file has the number twice", async () => {
+    const berlin = { ...delfi, tripId: "y", headsign: "Berlin Hbf" };
+    for (const rows of [
+      [delfi, berlin, swiss],
+      [swiss, berlin, delfi],
+    ])
+      expect(await board(...rows)).toEqual(rows);
   });
 });

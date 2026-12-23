@@ -178,12 +178,17 @@ it). The legal notices link to the page too.
 - **Trains that two countries' files have.** A train across a border is in both, in one of them often only
   to the border: at Basel SBB the Swiss "ICE 76 to Basel Bad Bf" and DELFI's to Hamburg. MOTIS can't tell
   that they are one, so the service lists two files' trains once (`apps/transit/src/departures.ts`) if they
-  have the same number and leave the same station (within 500 m) within a minute. It keeps the one that goes
-  further, else the one of the file with most of the board's trains, with the other's platform if it has
-  none, and drops no live report. On 2026-12-29 at 23 stations in today's countries, Czechia and France,
-  230 of 6,531 train departures were such second listings (44 of 515 at Basel SBB, 83 of 470 in Luxembourg), and none
-  was dropped whose train wasn't still on the board. Trams and buses have no numbers to compare. Searches
-  need no such rule: in 36 in France and across its borders MOTIS offered no connection twice.
+  have the same number and class (long-distance or regional) and leave the same station (within 500 m) within
+  a minute. A regional train's number needs three digits: shorter ones are often a line's. It keeps the
+  listing with a delay or cancellation, else the one that goes further, else the one of the file with most of
+  the board's trains. That one gets the others' further destination, alerts, and platform if it has none. With
+  two live reports, or the number twice in one file, all listings stay.
+  On timetable-only boards of 2026-12-29 at 22 stations (Luxembourg, Basel, Geneva, Saarbrücken, Czechia and
+  France; not checked: NL, BE, AT, DK, SI) 230 of 6,531 train departures were such second listings (44 of 515
+  at Basel SBB, 83 of 470 in Luxembourg), and every dropped train was still on the board. Not caught: a train
+  that is regional in one file and long-distance in the other (railjets at Praha-Holešovice), and trams and
+  buses, which have no numbers. Searches need no such rule: in 36 in France and across its borders MOTIS
+  offered no connection twice.
 
 - Download URL is a "sharing" link on opendata-oepnv.de that redirects to the newest file
   (`…/datasets/delfi/<date>_fahrplaene_gesamtdeutschland_gtfs.zip`, ~590 MB zipped). No login.
