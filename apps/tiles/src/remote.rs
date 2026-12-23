@@ -19,6 +19,8 @@ const CONNECTIONS: usize = 4;
 /// Tries in a row that brought nothing before giving up, waiting longer each time.
 const TRIES: u32 = 7;
 const WAIT: Duration = Duration::from_millis(if cfg!(test) { 1 } else { 1000 });
+/// Without a byte for so long, the connection is given up.
+const SILENCE: Duration = Duration::from_millis(if cfg!(test) { 2000 } else { 60_000 });
 
 #[derive(Clone)]
 pub struct Remote(Arc<Inner>);
@@ -37,7 +39,9 @@ impl Remote {
     pub fn open(url: &str, len: usize) -> Result<(Remote, Vec<u8>)> {
         let agent = ureq::AgentBuilder::new()
             .timeout_connect(Duration::from_secs(30))
-            .timeout_read(Duration::from_secs(60))
+            .timeout_read(SILENCE)
+            // (ureq waits for the answer on a connection used before without a timeout)
+            .max_idle_connections(0)
             .user_agent("owm-tiles")
             .build();
         let inner =

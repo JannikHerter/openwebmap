@@ -756,6 +756,8 @@ mod tests {
         file: Mutex<(String, Vec<u8>)>,
         /// Bytes after which every answer is cut.
         cut: AtomicU64,
+        /// Every how many requests one gets no answer.
+        silent: AtomicU64,
         asked: Mutex<Vec<std::ops::Range<usize>>>,
     }
     impl Server {
@@ -765,6 +767,7 @@ mod tests {
                 url: format!("http://{}/a.pmtiles", listener.local_addr().unwrap()),
                 file: Mutex::new((etag.into(), file)),
                 cut: u64::MAX.into(),
+                silent: u64::MAX.into(),
                 asked: Mutex::default(),
             });
             let shared = server.clone();
@@ -776,25 +779,43 @@ mod tests {
             });
             server
         }
+        /// One connection's requests, until the client closes it.
         fn answer(&self, mut client: std::net::TcpStream) -> Option<()> {
-            let mut request = String::new();
             let mut lines = std::io::BufRead::lines(BufReader::new(client.try_clone().ok()?));
-            while let Some(Ok(line)) = lines.next().filter(|l| l.as_ref().is_ok_and(|l| !l.is_empty())) {
-                request += &(line.to_lowercase() + "\n");
+            loop {
+                let mut request = String::new();
+                while let Some(line) = lines.next()?.ok().filter(|l| !l.is_empty()) {
+                    request += &(line.to_lowercase() + "\n");
+                }
+                let field = |name: &str| request.lines().find_map(|l| l.strip_prefix(name));
+                let (from, to) = field("range: bytes=")?.split_once('-')?;
+                let range = from.parse().ok()?..to.parse::<usize>().ok()? + 1;
+                let nth = {
+                    let mut asked = self.asked.lock().unwrap();
+                    asked.push(range.clone());
+                    asked.len()
+                };
+                if nth as u64 % self.silent.load(Ordering::Relaxed) == 0 {
+                    continue;
+                }
+                let (etag, file) = self.file.lock().unwrap().clone();
+                if field("if-match: ").is_some_and(|e| e != etag) {
+                    write!(client, "HTTP/1.1 412 Changed\r\ncontent-length: 0\r\n\r\n").ok()?;
+                    continue;
+                }
+                write!(
+                    client,
+                    "HTTP/1.1 206 Part\r\netag: {etag}\r\ncontent-length: {}\r\n\r\n",
+                    range.len()
+                )
+                .ok()?;
+                let part = &file[range];
+                let cut = self.cut.load(Ordering::Relaxed).min(part.len() as u64) as usize;
+                client.write_all(&part[..cut]).ok()?;
+                if cut < part.len() {
+                    return client.shutdown(std::net::Shutdown::Both).ok();
+                }
             }
-            let field = |name: &str| request.lines().find_map(|l| l.strip_prefix(name));
-            let (from, to) = field("range: bytes=")?.split_once('-')?;
-            let range = from.parse().ok()?..to.parse::<usize>().ok()? + 1;
-            self.asked.lock().unwrap().push(range.clone());
-            let (etag, file) = self.file.lock().unwrap().clone();
-            if field("if-match: ").is_some_and(|e| e != etag) {
-                return write!(client, "HTTP/1.1 412 Changed\r\ncontent-length: 0\r\n\r\n").ok();
-            }
-            let head = format!("etag: {etag}\r\ncontent-length: {}\r\nconnection: close", range.len());
-            write!(client, "HTTP/1.1 206 Part\r\n{head}\r\n\r\n").ok()?;
-            let part = &file[range];
-            let cut = self.cut.load(Ordering::Relaxed).min(part.len() as u64);
-            client.write_all(&part[..cut as usize]).ok()
         }
         /// Requests and bytes asked for since the last call.
         fn asked(&self) -> (usize, usize) {
@@ -862,6 +883,14 @@ mod tests {
         run(&job(&output, "a"), &Reader::open_remote(&server.url, AREA).unwrap(), mark).unwrap();
         assert!(std::fs::read(&output).unwrap() == want);
         assert!(server.asked().0 > requests);
+
+        // that never come, also on a connection that brought one before: asks again
+        server.cut.store(u64::MAX, Ordering::Relaxed);
+        server.silent.store(8, Ordering::Relaxed);
+        run(&job(&output, "a"), &Reader::open_remote(&server.url, AREA).unwrap(), mark).unwrap();
+        assert!(std::fs::read(&output).unwrap() == want);
+        assert!(server.asked().0 > requests);
+        server.silent.store(u64::MAX, Ordering::Relaxed);
 
         // that bring nothing at all: gives up
         server.cut.store(0, Ordering::Relaxed);
