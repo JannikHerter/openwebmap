@@ -1,5 +1,13 @@
 import { execFile, execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
@@ -55,6 +63,32 @@ it.runIf(process.platform === "linux")(
     expect(readFileSync(join(cached(dir, key, fail), "result"), "utf8")).toBe("ok");
   },
 );
+
+it.runIf(process.platform === "linux")("removes what nobody used for hours", () => {
+  const dir = cacheDir(repo());
+  const make = (name: string) =>
+    cached(
+      dir,
+      () => name.repeat(64),
+      () => {},
+    );
+  const usedHoursAgo = (path: string, hours: number) => {
+    const then = new Date(Date.now() - hours * 3600_000);
+    utimesSync(path, then, then);
+  };
+  const [old, recent, reused] = [make("a"), make("b"), make("c")];
+  usedHoursAgo(old, 7);
+  usedHoursAgo(recent, 3);
+  usedHoursAgo(reused, 7);
+  make("c"); // using it counts
+  const added = make("d");
+  expect([old, recent, reused, added].map((path) => existsSync(path))).toEqual([
+    false,
+    true,
+    true,
+    true,
+  ]);
+});
 
 it.runIf(process.platform === "linux")(
   "concurrent processes only build the same output once",
