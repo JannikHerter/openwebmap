@@ -24,7 +24,7 @@ here="$(cd "$(dirname "$0")/../.." && pwd -P)"
 mkdir -p "$3"
 out="$(cd "$3" && pwd -P)"
 runs=${BENCH_RUNS:-10}
-bench_code=(apps/android/benchmarks apps/android/scripts/core-test.sh
+bench_code=(apps/android/benchmarks apps/android/scripts/core-test.sh apps/android/scripts/core-test
   apps/android/app/src/androidTest/java/org/openwebmap/app/RouteReplay.kt)
 
 swap() { # <checkout> <from>: each of bench_code from <from> (a checkout or a saved copy)

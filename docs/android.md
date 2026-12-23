@@ -803,6 +803,13 @@ The app's MapLibre is MapLibre Native's release 13.8.1 with a few patches (ADR 0
 | `0005-symbols-upload-only-changed-letters` | the letters of hidden labels aren't written and uploaded again in every frame |
 | `0006-symbols-cheaper-placement` | choosing which labels fit, every 0.3 s, takes half the time |
 | `0007-symbols-share-draw-calls-without-overlap` | moving the zoomed-out map (zoom 5–9) is smooth: a tile's place names are one draw call for the halos and one for the letters, not two per name (as in MapLibre GL JS) |
+| `0008-pmtiles-load-each-tile-once` | a map tile is downloaded, unpacked and prepared once instead of twice, and its download stops when the tile isn't needed any more (maplibre/maplibre-native#5192, with the tile loader's cache and network steps kept apart) |
+| `0009-pmtiles-share-directory-requests` | tiles that need the same directory of an archive wait for one download instead of starting one each |
+| `0010-fills-skip-invisible-layers` | dragging the zoomed-out map is smoother: areas that fade in further down aren't drawn while they are still transparent (as in MapLibre GL JS). They can still be queried, which finds a building's floors (`owm-indoor-hit`) |
+| `0011-expressions-read-values-in-place` | preparing a tile takes less CPU: the style's expressions read their lists and strings where they are instead of copying them for every feature |
+| `0012-symbols-less-work-per-tile` | the same: features are sorted once instead of on every insert, finished labels are moved instead of copied, a layer without labels in a tile makes nothing (that part: maplibre/maplibre-native#5130) |
+| `0021-storage-save-access-times-together` | the map appears sooner when its tiles are stored on the phone: reading a tile no longer waits until the phone has saved when the tile before it was used (backport of maplibre/maplibre-native#4748) |
+| `0024-symbols-names-keep-their-direction` | in navigation names of roads that run straight up the screen, such as the one being driven on, no longer turn over and back: a name keeps its direction until it reads more than 20° past the vertical or the zoom level changes (part of maplibre/maplibre-native#4904) |
 
 `0004` to `0006` are about navigation, where the map is drawn at zoom 17 from tiles made for zoom 15. On a
 Galaxy A52s (120 Hz), simulated drives out of the middle of Stuttgart went from 50–64 to 83–98 frames per
@@ -814,6 +821,21 @@ again, and a tilted map places labels with a new id before the hidden ones. With
 
 With `0007`, two names that lie on top of each other for a moment (while zooming, tilting or fading) both
 show their letters, as in the web app. In plain MapLibre the outline of the upper name covers the lower one.
+
+With `0008` and `0009`, opening the map over Cologne, panning and zooming (empty cache) takes about 3 MB instead
+of 5 and 93 requests instead of 119 on a 20 Mbit/s connection, and the tile workers 2.0 s of CPU time instead of
+5.6 s (Galaxy A52s, medians of three). Of the lower zoom levels only the one four below is still downloaded just in
+case, not those in between: zooming out over a slow connection (3 Mbit/s, 300 ms) shows less of the map in the
+first seconds, but all of it after 6 instead of 12.
+
+With `0010`, dragging the map over southern Germany on the same phone went from 111 to 120 frames per second at
+zoom 5 (the screen's maximum), from 91 to 97 at zoom 7 and from 95 to 109 at zoom 9.
+
+`0011` and `0012` save CPU in the threads that prepare tiles, the prepared tiles are the same byte for byte. On
+a Galaxy A52s, the tiles of a drive take 25 % less with 3D buildings and 29 % less without, those of zooming in over
+a city 15 % less (there, a quarter of the work is cutting areas into triangles). In the app, these threads used 20 %
+less CPU while zooming over Stuttgart (the whole app 7 %) and 14 % less in a simulated drive, where they are only about
+3 % of the app's CPU.
 
 Building the app needs none of this: Gradle downloads the finished library from the release
 `maplibre-<version>` of this repository, checks it against `maplibre/archive.sha256` and keeps it in
@@ -896,12 +918,33 @@ apps/android/scripts/core-test.sh app/src/test/java/org/openwebmap/app/core/nav 
 apps/android/scripts/core-test.sh                                # every core test that runs here
 ```
 
-Run the script directly. On a cache miss it queues for an [Android slot](development.md#shared-machine)
-and checks the cache again when the slot opens. A cold compile takes about 20–30 s on an
-idle machine. Cache hits skip the queue. Worktrees of one clone share compiled
-jars in the common Git directory under `owm-cache/core-test`. The key includes the source
-files, compiler and libraries, options, script and Java version. JUnit always runs against
-the current checkout's resources. The script
+Run the script directly, also in several worktrees at once. After an edit it compiles only
+what the edit affects, without queueing: about 10 s of CPU time and up to 0.5 GB with the
+tests of a class.
+
+- **What it continues from.** Worktrees of one clone share compiled classes in the common Git
+  directory under `owm-cache/core-test-classes`, one folder per set of sources. When yours
+  aren't there, the script starts from a copy of the one that differs least (in a new
+  worktree that is mostly main's) and compiles only the difference on top, through Kotlin's
+  Build Tools API as Gradle does (`scripts/core-test/CoreCompile.java`). A finished folder is
+  never written to again, and a failed compile keeps nothing. A folder holds two archives,
+  about 5 MB. Unpacked they are 2500 small files, too many to keep for each set of sources
+  (they fill up btrfs' metadata), so the script unpacks them in `/tmp` while it compiles.
+- **What it never mixes.** Compiler, libraries, options, Java version and the script itself
+  are part of the folder's name. After a change to one of them the first run compiles
+  everything.
+- **When it queues.** Compiling everything (about 60 s of CPU time, 1 GB) takes an
+  [Android slot](development.md#shared-machine). That happens when there is nothing to
+  continue from, or when more than a quarter of the code differs. A waiting run looks again
+  when it gets its slot.
+- **In doubt**, `OWM_CORE_TEST_FULL=1` compiles everything from scratch and replaces the kept
+  classes. `OWM_CORE_TEST_DEBUG=1` prints why the compiler looks at which file.
+- The 60 folders used last are kept, those of an older compiler or script for a week.
+
+On CI (`CI` is set) and without `kotlin-build-tools-impl` in Gradle's cache or a `javac`, it
+compiles everything with the plain compiler.
+
+JUnit always runs, against the current checkout's resources. The script
 compiles the test packages the chosen tests are in and `testing/`. Files
 that import Android (Robolectric tests such as `OfflineSearchTest`) or the app's other
 packages (`ui`, `data`, …) are left out, and the script names them: those run only with

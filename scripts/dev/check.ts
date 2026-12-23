@@ -78,6 +78,7 @@ if (
     "apps/android/scripts/compare-performance.ts",
     "apps/android/scripts/core-test.sh",
     "apps/android/scripts/emulator-test.sh",
+    "apps/android/scripts/core-test",
     "apps/android/scripts/light-avd.sh",
     "apps/web/scripts/build-shield-tiles.ts",
     "apps/web/scripts/bundle-shield-builder.ts",
