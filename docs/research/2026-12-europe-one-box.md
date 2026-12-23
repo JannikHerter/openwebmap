@@ -14,13 +14,13 @@ runners (4 vCPU, 16 GB), unless marked _(estimate)_.
 written. Everything else of Europe was measured, with the seven countries' graph and requests:
 
 1. **With today's limits, no.** MOTIS at 2 GB reads its timetable from the disk again and again
-   (27 GB for 110 plans and departure boards), and at 5 times today's busiest minute half of the plans in
+   (27 GB for 100 plans and departure boards), and at 5 times today's busiest minute half of the plans in
    a city take over a second, the slowest 30 s. Nothing is killed.
 2. **With 4 GB for MOTIS and 7.5 GB for Valhalla, it holds, but slower than today.** The disk is quiet, and
    up to 5 times the busiest minute every plan, departure and search is answered. But a typical plan takes
    2 to 5 times as long as today, a search 4 to 6 times.
-3. **That rest is CPU, not memory:** for the same requests MOTIS needs 5 times the CPU with Europe's
-   timetable, the geocoder 5 times with Europe's index. A bigger limit doesn't change that.
+3. **That rest is CPU, not memory:** for the same requests one at a time, MOTIS needs 5 times the CPU with
+   Europe's timetable and the geocoder 5 times with Europe's index (at 5× both about 4 times). A bigger limit doesn't change that.
 4. One at a time, routes, map tiles and departures take about as long as today. Under load routes get slower
    too (up to 1.8 times at 5×), because MOTIS and the geocoder take the cores.
 5. The gateway is killed when over a thousand requests wait, with today's data too (fixed in #746).
@@ -94,18 +94,19 @@ data. "Feeds" are the services that hold live feeds in production and don't here
 | Valhalla | 9.5 GB | process 1.3 GB (1.4) with #744, 2.6 without; cache 3.1 GB of today's graph. **Europe's graph: not measured** | **7.5 GB** |
 | MOTIS | 2 GB | process 1.1 GB (1.3) with the search patch (#751), cache 3 GB; without the patch killed at 2 GB | **4 GB** |
 | geocoder | 1,280 MB | process 0.2 GB (0.4), the rest cache; held at its limit from 10× on | 1,280 MB |
-| traffic (feeds) | 1,088 MB | 521 MB at its highest with today's feeds (#742), 550–630 MB for Europe's _(estimate, before #742)_ | 896 MB |
-| places (feeds) | 768 MB | 435 MB at its highest with three times the chargers (#720), without OPERA's rain | 640 MB |
+| traffic (feeds) | 1,088 MB | with #742 521 MB at its highest with today's feeds, 1,040 with three times as many. Europe's open feeds are 1.2–1.5 times today's _(estimate)_: ~650 MB | 896 MB, not enough for three times the feeds |
+| places (feeds) | 768 MB | 435 MB at its highest with three times the chargers (#720). The rain radar's work with OPERA comes on top: 207 and 277 MB when measured alone, so up to ~710 MB if both peak together _(estimate)_ | 768 MB |
 | transit (feeds) | 768 MB | 678 MB at its highest with 1,044 sharing systems (#727) | 768 MB |
-| gateway | 128 MB | 32 MB; killed when over a thousand requests wait, 52 MB then with #746 | 128 MB |
-| **Together** | **15.45 GB** | | **15.13 GB** |
+| gateway | 128 MB | 32 MB (75); killed when over a thousand requests wait, 52 MB with 2,000 of them and #746 | 128 MB |
+| **Together** | **15.44 GB** | | **15.25 GB** |
 
 - **Valhalla gives MOTIS its 2 GB.** In all runs it used at most 6.0 GB of its 9.5 (process and cache), with
   #744 4.8.
 - **The sum is tighter than it looks today:** openwebmap.org has 15,998 MB, which is 15.62 GB in the units of
   the limits. If every service filled its limit, today's would leave 190 MB for the system, the
-  proposal 510 MB. That is why traffic and places give back 320 MB together: they don't pay for MOTIS.
-- The proposal for MOTIS and Valhalla ran in B. Those for traffic and places come from their pull requests'
+  proposal 380 MB. That is why traffic gives back 192 MB: it doesn't pay for MOTIS. Its heap cap
+  (`TRAFFIC_HEAP_MB`, 768) has to come down with the limit, or Node may be killed before it cleans up.
+- The proposal for MOTIS and Valhalla ran in B. The one for traffic comes from its pull request's
   numbers and didn't run here.
 
 ## What this doesn't say
@@ -121,6 +122,8 @@ data. "Feeds" are the services that hold live feeds in production and don't here
 - Live speeds, realtime and shared vehicles were off: no public feed was asked. A process that does
   nothing held the memory they take (1.3 GB with the services' own). MOTIS' realtime memory isn't in the 1.1 GB.
 - The map file held random bytes, 8 GB of them.
+- **The road matchings repeated themselves:** 394 different ones, so at 5× each was sent about 7 times and
+  came from memory. The test now draws 15 times as many, which matters for Europe's larger graph.
 - **Two runs can't be compared.** The same data and requests at 10× took up to five times as long (p95) on
   an EPYC 7763 as on an EPYC 9V74
   ([51368062484](https://github.com/JannikHerter/openwebmap/actions/runs/51368062484),
@@ -129,10 +132,11 @@ data. "Feeds" are the services that hold live feeds in production and don't here
 
 ## The last step: Europe's graph
 
-Run 51338860306 builds it (artifact `graph-europe-14g`). When it is there:
+Run 51338860306 builds it (artifact `graph-europe-14g`). When it is there, on a branch that has #720, #727,
+#742 and #744 (`version=build` makes its images; on main, once they are merged, leave it out):
 
 ```bash
-gh workflow run serving-load-test.yml \
+gh workflow run serving-load-test.yml --ref <branch> -f version=build \
   -f before="51350500530/graph-seven 51350500530/timetable-seven 51337545767/index-new-seven" \
   -f routing=51338860306/graph-europe-14g -f timetable=51337300123/data \
   -f search=51337545767/index-new-europe -f motis_image=51375340112/image \
@@ -161,7 +165,7 @@ In the whole five hours: 1,608 routes, 446 lane lookups, about 5,300 road matchi
 trees, 22 each of isochrones, matrices and optimized routes. Busiest second: 14 requests. Valhalla
 used 1,159 CPU seconds, 6 % of one core. These visitors are probably mostly our own tests.
 
-"1×" is that busiest minute, every minute:
+"1×" is about that busiest minute, every minute (each action at its own maximum, so 356 requests for Valhalla instead of 297):
 
 | Stream | A minute | From |
 |---|---|---|

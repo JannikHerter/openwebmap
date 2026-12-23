@@ -12,9 +12,7 @@ export interface Usage {
   fileMB: number;
   /** counters since the container's start */
   majorFaults: number;
-  refaultMB: number;
   readMB: number;
-  reads: number;
   cpuS: number;
   /** times it was held at its limit, and processes killed there */
   atLimit: number;
@@ -34,15 +32,12 @@ function flat(text: string): Record<string, number> {
 export function parseUsage(f: { stat: string; events: string; cpu: string; io: string }): Usage {
   const stat = flat(f.stat);
   const events = flat(f.events);
-  const io = (key: string) =>
-    [...f.io.matchAll(new RegExp(`\\b${key}=(\\d+)`, "g"))].reduce((s, m) => s + Number(m[1]), 0);
+  const read = [...f.io.matchAll(/\brbytes=(\d+)/g)].reduce((s, m) => s + Number(m[1]), 0);
   return {
     anonMB: (stat.anon ?? 0) / MB,
     fileMB: (stat.file ?? 0) / MB,
     majorFaults: stat.pgmajfault ?? 0,
-    refaultMB: ((stat.workingset_refault_file ?? 0) * 4096) / MB,
-    readMB: io("rbytes") / MB,
-    reads: io("rios"),
+    readMB: read / MB,
     cpuS: (flat(f.cpu).usage_usec ?? 0) / 1e6,
     atLimit: events.max ?? 0,
     oomKills: events.oom_kill ?? 0,
@@ -125,7 +120,6 @@ export interface PhaseUsage {
       anonPeakMB: number;
       fileMB: number;
       majorFaults: number;
-      refaultMB: number;
       readMB: number;
       cpuS: number;
       atLimit: number;
@@ -156,7 +150,6 @@ export function watch(list = containers(), everyMs = 1000): () => PhaseUsage {
         anonPeakMB: 0,
         fileMB: 0,
         majorFaults: 0,
-        refaultMB: 0,
         readMB: 0,
         cpuS: 0,
         atLimit: 0,
@@ -166,14 +159,7 @@ export function watch(list = containers(), everyMs = 1000): () => PhaseUsage {
       const s = sum[c.name] as PhaseUsage["containers"][string];
       s.anonPeakMB = Math.max(s.anonPeakMB, now.anonMB);
       s.fileMB = now.fileMB;
-      for (const k of [
-        "majorFaults",
-        "refaultMB",
-        "readMB",
-        "cpuS",
-        "atLimit",
-        "oomKills",
-      ] as const)
+      for (const k of ["majorFaults", "readMB", "cpuS", "atLimit", "oomKills"] as const)
         s[k] += grown(before[k], now[k]);
       if (now.cpuS < before.cpuS) s.restarts++;
     }

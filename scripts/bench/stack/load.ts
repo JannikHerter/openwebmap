@@ -26,6 +26,8 @@ import {
   offset,
   pickCity,
   rng,
+  stretch,
+  trafficMatch,
 } from "../valhalla-requests.ts";
 import { watch } from "./cgroups.ts";
 import { citiesOf } from "./places.ts";
@@ -170,7 +172,11 @@ async function build() {
     const legs = (json as { trip?: { legs?: Array<{ shape: string }> } })?.trip?.legs;
     if (!legs) return { trip, long };
     const shape: LngLat[] = legs.flatMap((l) => decodePolyline(l.shape));
-    return { trip, long, req, follow: buildFollowUps(trip, shape, rand) };
+    const follow = buildFollowUps(trip, shape, rand);
+    // more road stretches than the other requests: 10× sends 5,300 in two minutes, and repeated
+    // ones would come from the page cache
+    if (follow.length) for (let n = 1; n < 15; n++) follow.push(trafficMatch(stretch(shape, rand)));
+    return { trip, long, req, follow };
   });
   for (const t of trips) {
     if (!t.req) {
@@ -244,7 +250,10 @@ function readPosition(file: string): Record<Stream, number> {
 async function phase(mode: "pass" | "rate") {
   if (!opts.set || !opts.out) throw new Error("--set and --out needed");
   const set = JSON.parse(readFileSync(opts.set, "utf8")) as RequestSet;
-  const streams = (Object.keys(set) as Stream[]).filter((s) => set[s].length);
+  // (a set of an earlier run may ask services that aren't there now)
+  const streams = (Object.keys(set) as Stream[]).filter(
+    (s) => set[s].length && !opts.without.split(" ").includes(s),
+  );
   const answers: PhaseResult["answers"] = [];
   const errors: Record<string, number> = {};
   let empty = 0;

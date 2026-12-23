@@ -95,18 +95,16 @@ describe("requests", () => {
 describe("container usage", () => {
   it("reads cgroup files", () => {
     const usage = parseUsage({
-      stat: "anon 104857600\nfile 209715200\npgmajfault 12\nworkingset_refault_file 256\n",
+      stat: "anon 104857600\nfile 209715200\npgmajfault 12\n",
       events: "low 0\nhigh 0\nmax 55\noom 1\noom_kill 1\n",
       cpu: "usage_usec 2500000\nuser_usec 1\n",
-      io: "8:0 rbytes=1048576 wbytes=0 rios=3 wios=0\n254:0 rbytes=2097152 wbytes=5 rios=4 wios=1\n",
+      io: "8:0 rbytes=1048576 wbytes=0\n254:0 rbytes=2097152 wbytes=5\n",
     });
     expect(usage).toEqual({
       anonMB: 100,
       fileMB: 200,
       majorFaults: 12,
-      refaultMB: 1,
       readMB: 3,
-      reads: 7,
       cpuS: 2.5,
       atLimit: 55,
       oomKills: 1,
@@ -150,7 +148,6 @@ describe("report", () => {
             anonPeakMB: 2000,
             fileMB: 10,
             majorFaults: 5,
-            refaultMB: 0,
             readMB: 7,
             cpuS: 1,
             atLimit: 3,

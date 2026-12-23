@@ -154,6 +154,8 @@ test_stack() {
   export TRAFFIC_UPSTREAM=traffic:8090 PLACES_UPSTREAM=places:8091 RATE_LIMIT_PRIVATE_CLIENTS=0
   echo 'TRAFFIC_SOURCES=none' >.env
   sudo swapoff -a
+  # (kills of the test before aren't this one's)
+  sudo dmesg -C
   # nothing the containers do reaches a public server
   local block=(DOCKER-USER -s 172.16.0.0/12 ! -d 172.16.0.0/12 -j REJECT)
   sudo iptables -I "${block[@]}"
@@ -199,11 +201,12 @@ PY
     set="$(xargs <<<"$set")" name="${set// /-}"
     start | tee -a "$out/start.txt"
     for label in cold warm; do
-      "${load[@]}" pass --set "$out/$name.json" --label "$label" --out "$out/$name.jsonl"
+      "${load[@]}" pass --set "$out/$name.json" --label "$label" --out "$out/$name.jsonl" \
+        --without "${without[*]}"
     done
     for rate in ${RATES:-1 5 10}; do
       "${load[@]}" rate --set "$out/$name.json" --label "$rate×" --out "$out/$name.jsonl" \
-        --factor "$rate" --seconds "${SECONDS_PER_RATE:-120}"
+        --factor "$rate" --seconds "${SECONDS_PER_RATE:-120}" --without "${without[*]}"
     done
     local before=()
     if [[ -s $out/before/$name.jsonl ]]; then before=(--before "$out/before/$name.jsonl"); fi

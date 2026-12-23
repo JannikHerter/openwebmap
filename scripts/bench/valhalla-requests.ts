@@ -424,9 +424,7 @@ export function buildFollowUps(
   }
   // the traffic service: a feed's road stretch, 10–40 vertices of a real road (or, with
   // --traffic-cache, the real feeds' stretches: trafficMatch)
-  const n = Math.min(shape.length - 1, 10 + Math.floor(rand() * 30));
-  const start = Math.floor(rand() * (shape.length - n));
-  out.push(trafficMatch(shape.slice(start, start + n)));
+  out.push(trafficMatch(stretch(shape, rand)));
   // heights along up to 50 km of the route
   const piece = chunk(shape, 50_000)[0];
   if (piece)
@@ -439,6 +437,13 @@ export function buildFollowUps(
 }
 
 /** The traffic service's map matching of a feed's road stretch (apps/traffic/src/valhalla.ts). */
+/** 10–40 vertices somewhere along the shape */
+export function stretch(shape: LngLat[], rand: () => number): LngLat[] {
+  const n = Math.min(shape.length - 1, 10 + Math.floor(rand() * 30));
+  const start = Math.floor(rand() * (shape.length - n));
+  return shape.slice(start, start + n);
+}
+
 export function trafficMatch(shape: LngLat[]): BenchRequest {
   return {
     kind: "traffic-match",

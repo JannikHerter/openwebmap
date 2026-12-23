@@ -113,10 +113,12 @@ jobs:
           [[ -n $VERSION ]] || { echo "::error::no commit with images found"; exit 1; }
           echo "images of $VERSION"
           echo "OWM_VERSION=$VERSION" >>"$GITHUB_ENV"
+          pulls=()
           for s in valhalla geocoder transit traffic places gateway; do
             docker pull -q "$OWM_IMAGES/$s:$VERSION" &
+            pulls+=($!)
           done
-          wait
+          for p in "${pulls[@]}"; do wait "$p"; done
       - if: inputs.motis_image == '' || inputs.before != ''
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
