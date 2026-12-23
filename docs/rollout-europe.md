@@ -257,7 +257,7 @@ openwebmap.org: 337 GB of disk, of which 323 GB can be used, 16 GB of memory wit
 |---|---|---|---|---|---|
 | Basemap | 12.6 m | 10.5 e | 23.8 e | 36.7 m | #724: Europe 43.5 → 36.7. Others: −16 to −17 % |
 | World overview, shields, our layers | 1.9 m | 1.9 e | 3.5 e | 6 e | layers grow with the OSM data |
-| Terrain | 2.4 m | 1.9 m | 5.7 e | 14 e | #725: −21 % of 7.2 (trial) and 18 |
+| Terrain | 2.4 m | 1.9 m | 5.7 e | 14.2 m | #725: Europe 18.0 → 14.2. About 20: −21 % of 7.2 (trial) |
 | Search index | 4.1 m | 4.3 e | 8 e | 17 e | without registers and new languages: 7.4 m, 15.1 m; Overture's registers of all eleven countries: +1.2 m (#735) |
 | Routing graph, packed, with `traffic.tar` | 9.2 m (plain) | 3.8 m | 9 e | 16 e | #717: 43 % of 19 (trial) and ~35 e |
 | Lower bounds for long routes | – | 5.4 m | 12 e | 20 e | #730 |
