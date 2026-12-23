@@ -8,6 +8,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.geo.REGION_ZONE
 import org.openwebmap.app.testing.FakeHttp
 import org.openwebmap.app.testing.ok
 
@@ -86,10 +87,10 @@ class ParkingTest {
 
     @Test
     fun `uses the region's local time, Monday first`() {
-        assertEquals(WeekHour(5, 14), weekHour(sat14))
+        assertEquals(WeekHour(5, 14), weekHour(sat14, REGION_ZONE))
         // summer time: 12:00 UTC is 14:00 in Berlin
-        assertEquals(WeekHour(0, 14), weekHour(java.time.Instant.parse("2026-07-06T12:00:00Z").toEpochMilli()))
-        assertEquals(0, weekHour(java.time.Instant.parse("2026-12-06T23:30:00Z").toEpochMilli()).day)
+        assertEquals(WeekHour(0, 14), weekHour(java.time.Instant.parse("2026-07-06T12:00:00Z").toEpochMilli(), REGION_ZONE))
+        assertEquals(0, weekHour(java.time.Instant.parse("2026-12-06T23:30:00Z").toEpochMilli(), REGION_ZONE).day)
     }
 
     @Test
@@ -101,6 +102,10 @@ class ParkingTest {
         // an hour without a usual value, or no live count: no verdict
         assertNull(nowVsUsual(site("a", LngLat(0.0, 0.0), 30), typical, sat14 + 3_600_000))
         assertNull(nowVsUsual(site("a", LngLat(0.0, 0.0)), typical, sat14))
+        // the hour on the car park's clock: 13:10 in Lisbon, 14:10 an hour later
+        val lisbon = site("a", LngLat(-9.14, 38.72), 30)
+        assertNull(nowVsUsual(lisbon, typical, sat14))
+        assertEquals(60, nowVsUsual(lisbon, typical, sat14 + 3_600_000)?.usual)
     }
 
     @Test

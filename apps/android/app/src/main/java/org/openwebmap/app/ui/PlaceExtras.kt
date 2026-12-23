@@ -53,13 +53,13 @@ import org.openwebmap.app.core.api.PlacePhoto
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.text.nextChange
 import org.openwebmap.app.core.text.openAt
-import org.openwebmap.app.core.text.PLACE_ZONE
 import org.openwebmap.app.core.text.foreignLanguageName
 import org.openwebmap.app.core.text.placeNow
 import org.openwebmap.app.core.text.weekAhead
 import org.openwebmap.app.core.text.hoursClock
 import org.openwebmap.app.core.text.simpleSchedule
 import java.time.LocalDate
+import java.time.ZoneId
 import java.time.format.TextStyle
 import java.util.Calendar
 import java.util.Locale
@@ -73,47 +73,43 @@ internal fun openPage(context: Context, url: String) {
 
 /** "Open now · closes 18:00" for opening hours simple enough to work out; null otherwise. */
 @Composable
-internal fun openState(hours: String): Pair<Boolean, String>? {
+internal fun openState(hours: String, zone: ZoneId): Pair<Boolean, String>? {
     val context = LocalContext.current
     val locale = LocalConfiguration.current.locales[0]
     val week = remember(hours) { simpleSchedule(hours) } ?: return null
     // on the place's clock, also for someone looking from another time zone (web: `placeNow`)
-    val now = placeNow()
+    val now = placeNow(zone)
     val open = openAt(week, now)
     val change = nextChange(week, now)
     val word = stringResource(if (open) R.string.openNow else R.string.closedNow)
     if (change == null) return open to word
     // today: the time; another day: with its name
-    val at = placeNow(change)
+    val at = placeNow(zone, change)
     val sameDay = at.get(Calendar.DAY_OF_YEAR) == now.get(Calendar.DAY_OF_YEAR) && at.get(Calendar.YEAR) == now.get(Calendar.YEAR)
-    val time = placeClock(context, change)
+    val time = clockTime(context, change, zone)
     val whenText = if (sameDay) time else "${at.getDisplayName(Calendar.DAY_OF_WEEK, Calendar.SHORT, locale)} $time"
     return open to "$word · ${stringResource(if (open) R.string.closesAt else R.string.opensAt, whenText)}"
 }
-
-/** A time of the place's clock in the phone's 12/24-hour style. */
-internal fun placeClock(context: android.content.Context, at: Long): String =
-    android.text.format.DateFormat.getTimeFormat(context).apply { timeZone = PLACE_ZONE }.format(java.util.Date(at))
 
 /**
  * The seven days from today with their opening times, today in bold (web: PlaceCard.tsx's
  * `oh-week` table); for the simple values only, as the state above it.
  */
 @Composable
-internal fun WeekHours(hours: String) {
+internal fun WeekHours(hours: String, zone: ZoneId) {
     val week = remember(hours) { simpleSchedule(hours) } ?: return
     val context = LocalContext.current
     val locale = LocalConfiguration.current.locales[0]
-    val now = placeNow()
+    val now = placeNow(zone)
     Column(Modifier.padding(start = 56.dp, end = 16.dp, bottom = 8.dp).testTag("weekHours")) {
         for (day in weekAhead(week, now)) {
             val name = (now.clone() as Calendar).apply { set(Calendar.DAY_OF_WEEK, day.dayOfWeek) }.getDisplayName(Calendar.DAY_OF_WEEK, Calendar.SHORT, locale).orEmpty()
             val ranges = day.ranges.joinToString(", ") { r ->
                 fun clock(minutes: Int) = if (minutes >= 24 * 60) hoursClock(minutes)
-                else placeClock(context, (now.clone() as Calendar).apply {
+                else clockTime(context, (now.clone() as Calendar).apply {
                     set(Calendar.HOUR_OF_DAY, minutes / 60)
                     set(Calendar.MINUTE, minutes % 60)
-                }.timeInMillis)
+                }.timeInMillis, zone)
                 "${clock(r.first)}–${clock(r.last + 1)}"
             }.ifEmpty { "–" }
             Row {

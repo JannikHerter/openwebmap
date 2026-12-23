@@ -84,6 +84,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import org.openwebmap.app.core.geo.REGION_ZONE
+import org.openwebmap.app.core.geo.zoneAt
 import org.openwebmap.app.core.text.plusCodeOf
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -103,6 +105,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.currentStateAsState
 import androidx.lifecycle.repeatOnLifecycle
+import java.time.ZoneId
 import java.util.Locale
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -703,8 +706,9 @@ private fun PlacePanel(
             )
         }
         hours?.let { value ->
+            val zone = remember(place.lngLat) { zoneAt(place.lngLat) }
             // "open now" where the hours are simple enough to work out; the value itself always
-            openState(value)?.let { (open, text) ->
+            openState(value, zone)?.let { (open, text) ->
                 Text(
                     text,
                     Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp).testTag("openState"),
@@ -723,7 +727,7 @@ private fun PlacePanel(
                 remember(value, locale, holidays, closed) { displayHours(value, locale, holidays, closed) },
                 onClick = if (simple) ({ showWeek = !showWeek }) else null,
             )
-            if (simple && showWeek) WeekHours(value)
+            if (simple && showWeek) WeekHours(value, zone)
         }
         reservation?.let { url ->
             val label = stringResource(R.string.reserveTable, url.host)
@@ -800,7 +804,7 @@ private fun PlacePanel(
                     color = MaterialTheme.colorScheme.error,
                 )
             }
-            DepartureRows(departures, place.name) { selectedDeparture = it }
+            DepartureRows(departures, place.name, zoneAt(place.lngLat)) { selectedDeparture = it }
             TransitAttribution()
         }
         // Refresh live readings only while their card is visible.
@@ -839,9 +843,9 @@ private fun PlacePanel(
         }
         if (extras?.warnings.orEmpty().isNotEmpty() || extras?.forecast != null || extras?.air != null) HorizontalDivider(Modifier.padding(top = 12.dp))
         // the weather: official warnings, the forecast, the air (as the web app's card)
-        extras?.warnings?.let { WeatherWarnings(it, language) }
+        extras?.warnings?.let { WeatherWarnings(it, language, zoneAt(place.lngLat)) }
         extras?.forecast?.let { forecast -> ForecastSection(forecast) }
-        extras?.air?.let { AirQualityRow(it, locale) }
+        extras?.air?.let { AirQualityRow(it, locale, zoneAt(place.lngLat)) }
         // the shops and services inside (web: AtThisPlace)
         extras?.inside?.let { inside ->
             HorizontalDivider(Modifier.padding(top = 12.dp))
@@ -1099,7 +1103,7 @@ private fun CategoryPanel(vm: AppViewModel, ui: UiState, fix: Fix?, server: Stri
                         extra = {
                             summary?.let { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("rowSummary")) }
                             if (detail.isNotEmpty()) Text(detail, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            if (ui.nearbyHours !is NearbyHours.At) place.tags["opening_hours"]?.let { openState(it) }?.let { (open, text) ->
+                            if (ui.nearbyHours !is NearbyHours.At) place.tags["opening_hours"]?.let { openState(it, zoneAt(place.lngLat)) }?.let { (open, text) ->
                                 Text(text, style = MaterialTheme.typography.bodyMedium, color = goodOrBad(open))
                             }
                             ui.categoryLive[place.id]?.let { LiveBadge(it) }
@@ -1199,7 +1203,7 @@ private fun CategoryFilters(vm: AppViewModel, ui: UiState) {
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            NearbyHoursChips(ui.nearbyHours, vm::setNearbyHours)
+            NearbyHoursChips(ui.nearbyHours, (ui.categoryAt ?: ui.near?.lngLat)?.let(::zoneAt) ?: REGION_ZONE, vm::setNearbyHours)
             // what the search asked for ("Pizza", "Outdoor seating"), each on or off
             val ask = ui.nearbyAsk
             if (ask != null) {
@@ -1413,9 +1417,9 @@ private fun StepsPanel(vm: AppViewModel, steps: StepsState, ui: UiState, prefs: 
                     val start = steps.departure
                     if (steps.comparing && start != null) {
                         val later = steps.later
-                        DepartureRow(start, drive.timeS, strings, selected = true)
+                        DepartureRow(drive, start, drive.timeS, strings, selected = true)
                         if (later == null) StatusRow(stringResource(R.string.loading), loading = true)
-                        else for ((departure, seconds) in later) DepartureRow(departure, seconds, strings)
+                        else for ((departure, seconds) in later) DepartureRow(drive, departure, seconds, strings)
                         Text(
                             stringResource(R.string.departureEstimatesNote), Modifier.padding(vertical = 8.dp),
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1451,12 +1455,12 @@ private fun StepsPanel(vm: AppViewModel, steps: StepsState, ui: UiState, prefs: 
 }
 
 @Composable
-private fun DepartureRow(at: Long, seconds: Double?, strings: AppStrings, selected: Boolean = false) {
+private fun DepartureRow(route: Route, at: Long, seconds: Double?, strings: AppStrings, selected: Boolean = false) {
     val context = LocalContext.current
     val color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
     Row(Modifier.fillMaxWidth().padding(vertical = 5.dp).semantics(mergeDescendants = true) {}) {
-        val span = if (seconds == null) stringResource(R.string.departAt, clockTime(context, at))
-        else clockSpan(context, at, at + (seconds * 1000).toLong())
+        val span = if (seconds == null) stringResource(R.string.departAt, localClock(context, at, route.startZone))
+        else clockSpan(context, at, route.startZone, at + (seconds * 1000).toLong(), route.endZone)
         Text(span, Modifier.weight(1f), color = color)
         Text(seconds?.let { formatDuration(it, strings) } ?: stringResource(R.string.noDepartureEstimate), color = color, fontWeight = FontWeight.Medium)
     }
@@ -1502,8 +1506,9 @@ internal fun EventDetails(event: TrafficEvent, load: Load, strings: AppStrings, 
         // texts of the road authorities' feeds: plain text, never markup
         for (line in event.description.take(8)) Text(line, style = MaterialTheme.typography.bodyMedium)
         if (event.startsAt != null || event.endsAt != null) {
+            val zone = event.geometry.points.firstOrNull()?.let(::zoneAt) ?: REGION_ZONE
             Text(
-                listOf(event.startsAt, event.endsAt).joinToString(" – ") { it?.let { iso -> eventTime(iso, locale) }.orEmpty() },
+                listOf(event.startsAt, event.endsAt).joinToString(" – ") { it?.let { iso -> eventTime(iso, locale, zone) }.orEmpty() },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -1534,9 +1539,9 @@ internal fun causeLabel(cause: EventCause): Int = when (cause) {
     EventCause.WEATHER -> R.string.causeWeather
 }
 
-/** "Fri 4 Dec, 10:00" (with the year when it is another; web: `formatDateTime`). */
-private fun eventTime(iso: String, locale: Locale): String = runCatching {
-    val at = java.time.OffsetDateTime.parse(iso).atZoneSameInstant(java.time.ZoneId.systemDefault())
+/** "Fri 4 Dec, 10:00" where it happens (with the year when it is another; web: `formatDateTime`). */
+private fun eventTime(iso: String, locale: Locale, zone: ZoneId): String = runCatching {
+    val at = java.time.OffsetDateTime.parse(iso).atZoneSameInstant(zone)
     val pattern = if (at.year == java.time.LocalDate.now().year) "EEE d MMM, HH:mm" else "EEE d MMM yyyy, HH:mm"
     at.format(java.time.format.DateTimeFormatter.ofPattern(pattern, locale))
 }.getOrDefault("")

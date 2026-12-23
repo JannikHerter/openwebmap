@@ -28,13 +28,14 @@ import androidx.compose.ui.unit.dp
 import org.openwebmap.app.R
 import org.openwebmap.app.core.model.NearbyHours
 import org.openwebmap.app.core.model.hoursOn
-import org.openwebmap.app.core.text.PLACE_ZONE
+import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 
+/** `zone`: the searched area's, the clock its hours are chosen on. */
 @Composable
-internal fun NearbyHoursChips(hours: NearbyHours?, onChange: (NearbyHours?) -> Unit) {
+internal fun NearbyHoursChips(hours: NearbyHours?, zone: ZoneId, onChange: (NearbyHours?) -> Unit) {
     val now = hours == NearbyHours.Now
     FilterChip(
         selected = now,
@@ -52,17 +53,17 @@ internal fun NearbyHoursChips(hours: NearbyHours?, onChange: (NearbyHours?) -> U
         onClick = { editing = true },
         label = {
             if (custom == null) Text(stringResource(R.string.openAt))
-            else Text(stringResource(R.string.openAtTime, custom.day.dayOfWeek.getDisplayName(TextStyle.SHORT, locale), placeClock(context, custom.millis)))
+            else Text(stringResource(R.string.openAtTime, custom.day.dayOfWeek.getDisplayName(TextStyle.SHORT, locale), clockTime(context, custom.millis, custom.zone)))
         },
         trailingIcon = { OwmIcon(R.drawable.ic_chevron_down, null, size = 16.dp) },
         modifier = Modifier.testTag("openAt"),
     )
     if (!editing) return
 
-    val start = rememberSaveable { ZonedDateTime.now(PLACE_ZONE.toZoneId()) }
+    val start = rememberSaveable { ZonedDateTime.now(zone) }
     var day by rememberSaveable { mutableStateOf(custom?.day ?: start.toLocalDate()) }
     var hour by rememberSaveable { mutableStateOf(custom?.hour ?: start.hour) }
-    val options = remember(day) { hoursOn(day) }
+    val options = remember(day, zone) { hoursOn(day, zone) }
     val selected = options.first { it.hour >= hour }
     val date = remember(locale) { DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, "EEEEdMMM"), locale) }
     AlertDialog(
@@ -81,9 +82,9 @@ internal fun NearbyHoursChips(hours: NearbyHours?, onChange: (NearbyHours?) -> U
                         )
                     }
                 }
-                HoursMenu(placeClock(context, selected.millis), "openHour") { close ->
+                HoursMenu(clockTime(context, selected.millis, zone), "openHour") { close ->
                     for (choice in options) DropdownMenuItem(
-                        text = { Text(placeClock(context, choice.millis)) },
+                        text = { Text(clockTime(context, choice.millis, zone)) },
                         onClick = { hour = choice.hour; close() },
                         modifier = Modifier.testTag("openHour_${choice.hour}"),
                     )

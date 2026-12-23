@@ -3,6 +3,7 @@ package org.openwebmap.app.core.text
 import java.time.LocalDate
 import java.time.Month
 import java.time.MonthDay
+import java.time.ZoneId
 import java.util.Calendar
 import java.util.TimeZone
 
@@ -165,14 +166,12 @@ fun nextChange(schedule: HoursSchedule, now: Calendar, days: Int = 8): Long? {
     return null
 }
 
-/** All our countries keep Central European time (with the same summer time). */
-val PLACE_ZONE: TimeZone = TimeZone.getTimeZone("Europe/Brussels")
-
 /**
  * "Now" on the place's clock: opening hours are wall-clock times of the place, also for
  * someone looking from another time zone (web: `placeNow`).
  */
-fun placeNow(nowMs: Long = System.currentTimeMillis(), zone: TimeZone = PLACE_ZONE): Calendar = Calendar.getInstance(zone).apply { timeInMillis = nowMs }
+fun placeNow(zone: ZoneId, nowMs: Long = System.currentTimeMillis()): Calendar =
+    Calendar.getInstance(TimeZone.getTimeZone(zone)).apply { timeInMillis = nowMs }
 
 /** One day of the week ahead: which (Calendar.DAY_OF_WEEK), its opening times, and whether it is today. */
 data class DayHours(val dayOfWeek: Int, val ranges: List<IntRange>, val today: Boolean)

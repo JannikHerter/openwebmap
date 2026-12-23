@@ -1002,6 +1002,8 @@
     <string name="causeObstruction">Hindernis</string>
     <string name="causeWeather">Wetter</string>
     <string name="arriveAround">Ankunft %1$s</string>
+    <string name="localTime">%1$s Ortszeit</string>
+    <string name="localTimes">Zeiten in der Ortszeit der jeweiligen Haltestelle.</string>
     <string name="chooseCategory">Eine oder mehrere Kategorien wählen.</string>
     <!-- the timeline (docs/research/2026-12-timeline.md) -->
     <string name="timeline">Zeitachse</string>

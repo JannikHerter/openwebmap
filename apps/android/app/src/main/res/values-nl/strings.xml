@@ -1002,6 +1002,8 @@
     <string name="causeObstruction">Obstakel</string>
     <string name="causeWeather">Weer</string>
     <string name="arriveAround">aankomst %1$s</string>
+    <string name="localTime">%1$s plaatselijke tijd</string>
+    <string name="localTimes">Tijden in de plaatselijke tijd van elke halte.</string>
     <string name="chooseCategory">Kies een of meer categorieën.</string>
     <!-- the timeline (docs/research/2026-12-timeline.md) -->
     <string name="timeline">Tijdlijn</string>

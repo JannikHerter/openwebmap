@@ -9,6 +9,7 @@ import org.openwebmap.app.core.api.TransitPlan
 import org.openwebmap.app.core.api.TransitQuery
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.distanceM
+import org.openwebmap.app.core.geo.zoneAt
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.core.model.RouteOptions
@@ -71,8 +72,8 @@ private const val CHECKED = 5
 private const val LATE_START_HOUR = 10
 private const val EARLY_START_HOUR = 6
 
-/** When a Tour leaves without a time chosen: now in the morning, else 08:00 (the next day after 10:00). */
-fun hikingDay(now: Long, zone: ZoneId = ZoneId.systemDefault()): Long {
+/** When a Tour leaves without a time chosen, on the clock at home: now in the morning, else 08:00 (the next day after 10:00). */
+fun hikingDay(now: Long, zone: ZoneId): Long {
     val t = Instant.ofEpochMilli(now).atZone(zone)
     if (t.hour in EARLY_START_HOUR until LATE_START_HOUR) return now
     val day = if (t.hour >= LATE_START_HOUR) t.plusDays(1) else t
@@ -145,7 +146,8 @@ class DesignFailed : Exception("no plan")
  */
 suspend fun designTour(input: DesignInput, deps: DesignDeps, unnamed: String, now: Long = System.currentTimeMillis()): DesignResult = coroutineScope {
     val found = deps.starts(input.goal.lngLat, input.options.hikeDifficulty)
-    val time = input.timeMs ?: hikingDay(now)
+    val homeZone = zoneAt(input.home)
+    val time = input.timeMs ?: hikingDay(now, homeZone)
     val arriveBy = input.arriveBy && input.timeMs != null
     val hikeOptions = input.options.copy(walkType = WalkType.HIKE, wheelchair = false)
     // DIN 33466 for the hike start → goal → end, else the flat estimate
@@ -214,7 +216,7 @@ suspend fun designTour(input: DesignInput, deps: DesignDeps, unnamed: String, no
             down = later.getOrNull() ?: return null
         }
         // home that day: the Outing plans the Return up to midnight
-        if (down.start > endOfDay(up.start)) return null
+        if (down.start > endOfDay(up.start, homeZone)) return null
         return TourSuggestion(start, end, hikeS, (down.end - up.start) / 1000.0, up.start)
     }
     // the best few; one that falls out makes room for the next

@@ -10,6 +10,8 @@ import java.util.Calendar
 import java.util.GregorianCalendar
 import java.util.TimeZone
 
+private val BERLIN = java.time.ZoneId.of("Europe/Berlin")
+
 /** Ports apps/web/src/place/simpleHours.test.ts (there checked against the opening_hours library), plus overnight ranges. */
 class SimpleHoursTest {
     private val simple = listOf(
@@ -61,7 +63,7 @@ class SimpleHoursTest {
             "Oct 28-Feb 25 Mo-Su,PH 09:00-16:30; Feb 26-Mar 24 Mo-Su,PH 09:00-18:00; " +
                 "Mar 26-Sep 22 Mo-Su,PH 09:00-18:30; Sep 23-Oct 27 Mo-Su,PH 09:00-18:00",
         )!!
-        fun berlin(time: String) = placeNow(java.time.OffsetDateTime.parse(time).toInstant().toEpochMilli())
+        fun berlin(time: String) = placeNow(BERLIN, java.time.OffsetDateTime.parse(time).toInstant().toEpochMilli())
         val morning = berlin("2026-12-20T10:35+01:00")
         val closing = berlin("2026-12-20T16:30+01:00")
         assertTrue(openAt(zoo, morning))
@@ -83,7 +85,7 @@ class SimpleHoursTest {
     fun `the next season must start inside the web parser's eight-day horizon`() {
         val hours = simpleSchedule("Jan-Mar 09:00-18:00")!!
         val opening = java.time.Instant.parse("2027-01-01T08:00:00Z").toEpochMilli()
-        val eightDaysBefore = placeNow(java.time.Instant.parse("2026-12-24T08:00:00Z").toEpochMilli())
+        val eightDaysBefore = placeNow(BERLIN, java.time.Instant.parse("2026-12-24T08:00:00Z").toEpochMilli())
         assertNull(nextChange(hours, eightDaysBefore))
         eightDaysBefore.add(Calendar.MINUTE, 1)
         assertEquals(opening, nextChange(hours, eightDaysBefore))
@@ -92,7 +94,7 @@ class SimpleHoursTest {
     @Test
     fun `a winter night runs into the first day of the next season`() {
         val hours = simpleSchedule("Oct-Mar Mo-We 18:00-02:00")!!
-        val lastNight = placeNow(java.time.Instant.parse("2027-03-31T20:00:00Z").toEpochMilli())
+        val lastNight = placeNow(BERLIN, java.time.Instant.parse("2027-03-31T20:00:00Z").toEpochMilli())
         assertEquals(java.time.Instant.parse("2027-04-01T00:00:00Z").toEpochMilli(), nextChange(hours, lastNight))
         assertEquals(listOf(0 until 120), weekAhead(hours, lastNight)[1].ranges)
     }
@@ -170,7 +172,7 @@ class SimpleHoursTest {
     @Test
     fun `the place's clock and the week from today on`() {
         // 23:30 in London is half past midnight on Saturday in Cologne
-        val now = placeNow(java.time.Instant.parse("2026-12-04T23:30:00Z").toEpochMilli())
+        val now = placeNow(BERLIN, java.time.Instant.parse("2026-12-04T23:30:00Z").toEpochMilli())
         assertEquals(Calendar.SATURDAY, now.get(Calendar.DAY_OF_WEEK))
         assertEquals(0, now.get(Calendar.HOUR_OF_DAY))
         val week = simpleSchedule("Mo-Fr 08:00-18:00; Sa 09:00-14:00")!!

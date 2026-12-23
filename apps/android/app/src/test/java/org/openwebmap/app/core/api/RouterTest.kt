@@ -34,6 +34,7 @@ import org.openwebmap.app.core.geo.ROAD_ROUTE_LIMIT_M
 import org.openwebmap.app.core.geo.decodePolyline
 import org.openwebmap.app.core.geo.encodePolyline
 import org.openwebmap.app.core.geo.lineLength
+import org.openwebmap.app.core.geo.zoneAt
 import org.openwebmap.app.core.model.BikeType
 import org.openwebmap.app.core.model.CongestionLevel
 import org.openwebmap.app.core.model.Lane
@@ -1529,9 +1530,41 @@ class RouterTest {
 
     @Test
     fun `gives local time in the region, in winter and summer, and rolls over midnight`() {
-        assertEquals("2026-12-01T08:00", valhallaDateTime(java.time.Instant.parse("2026-12-01T07:00:00Z").toEpochMilli()))
-        assertEquals("2026-07-01T09:00", valhallaDateTime(java.time.Instant.parse("2026-07-01T07:00:00Z").toEpochMilli()))
-        assertEquals("2027-01-01T00:00", valhallaDateTime(java.time.Instant.parse("2026-12-31T23:00:00Z").toEpochMilli()))
+        fun local(utc: String, at: LngLat = ehrenfeld) = valhallaDateTime(java.time.Instant.parse(utc).toEpochMilli(), zoneAt(at))
+        assertEquals("2026-12-01T08:00", local("2026-12-01T07:00:00Z"))
+        assertEquals("2026-07-01T09:00", local("2026-07-01T07:00:00Z"))
+        assertEquals("2027-01-01T00:00", local("2026-12-31T23:00:00Z"))
+        // the clocks of Portugal and Finland, also when they change
+        assertEquals("2026-12-01T07:00", local("2026-12-01T07:00:00Z", lisbon))
+        assertEquals("2026-12-01T09:00", local("2026-12-01T07:00:00Z", helsinki))
+        assertEquals("2027-03-28T00:59", local("2027-03-28T00:59:00Z", lisbon))
+        assertEquals("2027-03-28T02:00", local("2027-03-28T01:00:00Z", lisbon))
+    }
+
+    private val lisbon = LngLat(-9.14, 38.72)
+    private val helsinki = LngLat(24.94, 60.17)
+
+    @Test
+    fun `a car trip abroad leaves on the clock at its start and arrives by the one at its end`() = runTest {
+        http.on("/api/route/route") { ok(fixture("route/koeln-car.json")) }
+        val tampere = LngLat(23.76, 61.5)
+        val coimbra = LngLat(-8.42, 40.21)
+        suspend fun sent(from: LngLat, to: LngLat, arriveBy: Boolean): Pair<String, String> {
+            router.routes(listOf(from, to), TravelMode.CAR, RouteOptions(), PlannedTime(ten, arriveBy))
+            val body = routeRequests().last().json
+            return body.at("date_time", "type").text to body.at("date_time", "value").text
+        }
+        assertEquals("1" to "2026-12-10T09:00", sent(lisbon, coimbra, false))
+        assertEquals("1" to "2026-12-10T10:00", sent(ehrenfeld, messe, false))
+        assertEquals("1" to "2026-12-10T11:00", sent(helsinki, tampere, false))
+        assertEquals("2" to "2026-12-10T11:00", sent(LngLat(18.07, 59.33), helsinki, true))
+        assertEquals("2" to "2026-12-10T10:00", sent(helsinki, LngLat(18.07, 59.33), true))
+    }
+
+    @Test
+    fun `a piece of the route is timed on the clock where it begins`() {
+        fun at(p: LngLat) = departure(ten, 3600.0, p)["value"]!!.text
+        assertEquals(listOf("2026-12-10T10:00", "2026-12-10T11:00", "2026-12-10T12:00"), listOf(lisbon, ehrenfeld, helsinki).map(::at))
     }
 
     @Test
