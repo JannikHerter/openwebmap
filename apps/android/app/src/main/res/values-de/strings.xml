@@ -1089,7 +1089,7 @@
     <!-- fuel prices (web: fuel/FuelInfo.tsx, FuelComplaintDialog.tsx) -->
     <string name="fuelPrices">Spritpreise</string>
     <string name="fuelMaxPrices">Höchstpreise</string>
-    <string name="fuelMaxNote">%1$s: amtliche Höchstpreise ab %2$s. Tankstellen dürfen weniger verlangen.</string>
+    <string name="fuelMaxNote">%1$s: amtliche Höchstpreise ab %2$s – Tankstellen dürfen weniger verlangen.</string>
     <string name="fuelMaxBadge">%1$s Höchstpreis %2$s</string>
     <string name="fuelExample">Beispieldaten, keine echten Preise</string>
     <string name="fuelReportedFor">Gemeldet für %1$s</string>

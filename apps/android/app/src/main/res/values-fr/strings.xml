@@ -1091,7 +1091,7 @@
     <!-- fuel prices (web: fuel/FuelInfo.tsx, FuelComplaintDialog.tsx) -->
     <string name="fuelPrices">Prix des carburants</string>
     <string name="fuelMaxPrices">Prix maximums</string>
-    <string name="fuelMaxNote">%1$s : prix maximums officiels à partir du %2$s. Les stations peuvent vendre moins cher.</string>
+    <string name="fuelMaxNote">%1$s : prix maximums officiels à partir du %2$s – les stations peuvent vendre moins cher.</string>
     <string name="fuelMaxBadge">%1$s prix max. %2$s</string>
     <string name="fuelExample">Données d’exemple, pas de vrais prix</string>
     <string name="fuelReportedFor">Déclaré pour %1$s</string>
