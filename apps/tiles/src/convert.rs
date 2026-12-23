@@ -126,6 +126,8 @@ where
                         (Some(stream), Ok(e)) if !again => Some(stream.take(reader.place(e))),
                         _ => None,
                     };
+                    // the others would only find the stream broken off, not why
+                    q.stop |= matches!(bytes, Some(Err(_)));
                     drop(q);
                     // a panic in `f` must end the run, not leave the writer waiting
                     let work = std::panic::AssertUnwindSafe(|| -> Result<(Entry, Item)> {
@@ -877,7 +879,9 @@ mod tests {
         let last = world("")[1].last().unwrap().0;
         let once = |stop: u64| {
             let reader = Reader::open_remote(&server.url, AREA).unwrap();
-            run(&job(&output, "a"), &reader, |z, x, y, b| {
+            // (one thread before a cut: then all tiles before it are in the journal)
+            let threads = if stop == last { 1 } else { 3 };
+            run(&Job { threads, ..job(&output, "a") }, &reader, |z, x, y, b| {
                 if (z, x, y) == zxy(stop) { Err("stop".into()) } else { mark(z, x, y, b) }
             })
         };
