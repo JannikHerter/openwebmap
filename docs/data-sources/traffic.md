@@ -412,7 +412,7 @@ Rules (`src/sources/cita-flow.ts`):
 | Content | Closures, slow traffic, lane closures, works, accidents, stranded vehicles, winter equipment. State, regional and provincial roads; not Catalonia and the Basque Country, which run their own services |
 | Locations | A stretch by its two ends (`tpegLinearLocation`: WGS84, road number, kilometre points, compass direction and the way the kilometres run), or one point. No line, no text |
 | Refresh | Written every minute; we poll every 5 min |
-| Licence | @@DGT_LICENCE@@ |
+| Licence | **Not confirmed, so the source is off unless `TRAFFIC_SOURCES` names it** (`optIn`). The dataset page with the licence field answered 503 and 504 on 2026-12-23. Search results name CC BY for an older version of the feed and for the DGT's safety messages on datos.gob.es, which isn't this dataset. Once read: quote it here, set `license` and `attribution` in `dgt.ts` and remove `optIn` ([open request](licence-requests.md)) |
 
 Rules (`src/sources/dgt.ts`; placing: [stretches](#stretches-given-by-their-two-ends)):
 - `to` comes before `from` in the XML. `from` → `to` is the driving direction: `positive` stretches run

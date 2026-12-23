@@ -162,15 +162,15 @@ export function parseSituation(situation: XmlNode, now: number): Datex3Record[] 
 
 export function createDgtSource(): TrafficSource {
   return {
-    // the portal was down when its licence was to be read (docs/data-sources/traffic.md)
+    // its licence isn't confirmed: the portal was down (docs/data-sources/traffic.md)
     optIn: true,
     info: {
       id: "dgt",
       name: "DGT – incidencias de tráfico (España)",
       country: "ES",
       publisher: "Dirección General de Tráfico (DGT)",
-      license: "CC BY 4.0",
-      attribution: "Origen de los datos: Dirección General de Tráfico (CC BY 4.0)",
+      license: "Not confirmed",
+      attribution: "Origen de los datos: Dirección General de Tráfico",
       homepage: "https://nap.dgt.es/en/dataset/incidencias-dgt-datex2-v3-7",
       provides: ["events", "closures"],
       // written every minute; 5 MB of XML, 180 KB gzipped
