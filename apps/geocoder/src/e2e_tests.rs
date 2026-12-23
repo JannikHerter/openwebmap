@@ -680,6 +680,9 @@ fn addresses_written_other_ways() {
         street("sk", 90, "Dlhá", "Hruštín", "029 52").replace(r#""12""#, r#""35-37""#),
         street("sk", 100, "29. augusta", "Hruštín", "029 52").replace(r#""12""#, r#""29""#),
         street("sk", 110, "29. augusta", "Hruštín", "029 52").replace(r#""12""#, r#""36""#),
+        street("es", 120, "Carrer de Mercedes", "Barcelona", "08024").replace(r#""12""#, r#""16-14""#),
+        street("es", 130, "Carrer de Mercedes Targa", "Barcelona", "08024").replace(r#""12""#, r#""16""#),
+        street("es", 140, "Avinguda de Pedralbes", "Barcelona", "08034"),
     ]
     .join("\n")
         + "\n";
@@ -704,6 +707,9 @@ fn addresses_written_other_ways() {
     // (and not the flat's number: number 35, flat 5)
     assert_eq!(first(&e, "q=ul.+Dlhá+35/5,+Hruštín", false)["housenumber"], "35-37");
     assert_eq!(first(&e, "q=ul.+29.+augusta+36/2,+Hruštín", false)["housenumber"], "36");
+    assert_eq!(first(&e, "q=Calle+de+Mercedes+16-14,+Barcelona", false)["housenumber"], "16-14");
+    // the kind of street in the country's other language
+    assert_eq!(first(&e, "q=Avenida+de+Pedralbes+12,+Barcelona", false)["street"], "Avinguda de Pedralbes");
     // a street called after a country, not one there
     assert_eq!(first(&e, "q=Avda.+de+Alemania", false)["name"], "Avenida de Alemania");
     let town = first(&e, "q=Atina,+Yunanistan&lang=tr", false);

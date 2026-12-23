@@ -312,9 +312,11 @@ impl Rules {
                 out.push(r);
             }
         };
-        // "ul. Kutina 21/9": a house of that number before number 21, flat 9
-        let slash = (1..q.words.len()).any(|i| is_slash_pair(q, i));
-        for whole in [true, false].into_iter().filter(|w| slash || !w) {
+        // "ul. Kutina 21/9", "Calle de Mercedes 16-14": a house of that number before number 21,
+        // flat 9 (the postcode "31-000" is none)
+        let pcs = self.postcodes(q);
+        let pair = (1..q.words.len()).any(|i| is_number_pair(q, i) && !pcs.iter().any(|&(a, n)| (a..a + n).contains(&i)));
+        for whole in [true, false].into_iter().filter(|w| pair || !w) {
             let plain = self.without_extras(q, whole);
             add(plain.clone(), whole);
             let mut short = Words::default();
@@ -373,7 +375,7 @@ impl Rules {
                 i += 1;
             } else if NUMBER_WORDS.contains(&x) && i > 0 && (number_next || next.is_some_and(|n| self.is_block(n))) {
                 keep[i] = false;
-            } else if whole && is_slash_pair(&w, i + 1) {
+            } else if whole && is_number_pair(&w, i + 1) {
                 // (what is behind the number's second half)
             } else if is_hn_word(x) && i > 0 && !flat {
                 // the floor and door behind it: "12, 2. tv", "1, 3º B", "5 m. 3"
@@ -402,9 +404,9 @@ impl Rules {
     }
 }
 
-/// Whether word `i` is the second half of a number written with a slash ("35/5").
-pub fn is_slash_pair(q: &Words, i: usize) -> bool {
-    i > 0 && i < q.words.len() && q.seps[i] == '/' && is_hn_word(&q.words[i - 1]) && is_hn_word(&q.words[i])
+/// Whether word `i` is the second half of a number written with a slash or dash ("35/5", "94-90").
+pub fn is_number_pair(q: &Words, i: usize) -> bool {
+    i > 0 && i < q.words.len() && matches!(q.seps[i], '/' | '-') && is_hn_word(&q.words[i - 1]) && is_hn_word(&q.words[i])
 }
 
 /// The rows of the table for these countries, as JSON (an offline region's rules).

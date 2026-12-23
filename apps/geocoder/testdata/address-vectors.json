@@ -3000,6 +3000,154 @@
   },
   {
     "countries": "es pt it fr ad mt ee lv lt ua",
+    "in": "Calle Mayor 94-90, Vic",
+    "postcodes": [],
+    "readings": [
+      [
+        2,
+        "94/90",
+        [
+          "calle",
+          "mayor",
+          "vic"
+        ]
+      ],
+      [
+        2,
+        "94-90",
+        [
+          "calle",
+          "mayor",
+          "vic"
+        ]
+      ],
+      [
+        2,
+        "94",
+        [
+          "calle",
+          "mayor",
+          "90",
+          "vic"
+        ]
+      ],
+      [
+        3,
+        "90",
+        [
+          "calle",
+          "mayor",
+          "94",
+          "vic"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "same": {
+          "calle": [
+            "carrer",
+            "rua",
+            "kalea",
+            "c",
+            "cl"
+          ]
+        },
+        "seps": "   -,",
+        "whole": [
+          [
+            2,
+            "94/90",
+            [
+              "calle",
+              "mayor",
+              "vic"
+            ]
+          ],
+          [
+            2,
+            "94-90",
+            [
+              "calle",
+              "mayor",
+              "vic"
+            ]
+          ]
+        ],
+        "words": [
+          "calle",
+          "mayor",
+          "94",
+          "90",
+          "vic"
+        ]
+      },
+      {
+        "country": null,
+        "same": {},
+        "seps": "  -,",
+        "whole": [
+          [
+            1,
+            "94/90",
+            [
+              "mayor",
+              "vic"
+            ]
+          ],
+          [
+            1,
+            "94-90",
+            [
+              "mayor",
+              "vic"
+            ]
+          ]
+        ],
+        "words": [
+          "mayor",
+          "94",
+          "90",
+          "vic"
+        ]
+      },
+      {
+        "country": null,
+        "same": {
+          "calle": [
+            "carrer",
+            "rua",
+            "kalea",
+            "c",
+            "cl"
+          ]
+        },
+        "seps": "   ,",
+        "whole": null,
+        "words": [
+          "calle",
+          "mayor",
+          "94",
+          "vic"
+        ]
+      },
+      {
+        "country": null,
+        "same": {},
+        "seps": "  ,",
+        "whole": null,
+        "words": [
+          "mayor",
+          "94",
+          "vic"
+        ]
+      }
+    ],
+    "seps": "   -,"
+  },
+  {
+    "countries": "es pt it fr ad mt ee lv lt ua",
     "in": "Rua Augusta 24, 1100-053 Lisboa",
     "postcodes": [
       "1100 053"

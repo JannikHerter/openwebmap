@@ -124,9 +124,9 @@ internal typealias SameWords = Map<String, List<String>>
  */
 data class Rewrite(val query: QueryWords, val same: Map<String, List<String>>, val country: String? = null, val whole: Boolean = false)
 
-/** Whether word [i] is the second half of a number written with a slash ("35/5"). */
-internal fun isSlashPair(q: QueryWords, i: Int) =
-    i > 0 && i < q.words.size && q.seps[i] == '/' && isHnWord(q.words[i - 1]) && isHnWord(q.words[i])
+/** Whether word [i] is the second half of a number written with a slash or dash ("35/5", "94-90"). */
+internal fun isNumberPair(q: QueryWords, i: Int) =
+    i > 0 && i < q.words.size && q.seps[i] in "/-" && isHnWord(q.words[i - 1]) && isHnWord(q.words[i])
 
 /**
  * The rules of a region's countries together. [countryWords]: the countries' names that their
@@ -219,9 +219,11 @@ class AddressRules(private val countries: Map<String, CountryRules>, private val
             val new = w.words != typed.words || others.isNotEmpty()
             if (new && out.none { it.query.words == w.words && it.country == country && it.whole == whole }) out += Rewrite(w, others, country, whole)
         }
-        // "ul. Kutina 21/9": a house of that number before number 21, flat 9
-        val slash = q.words.indices.any { isSlashPair(q, it) }
-        for (whole in if (slash) listOf(true, false) else listOf(false)) {
+        // "ul. Kutina 21/9", "Calle de Mercedes 16-14": a house of that number before number 21,
+        // flat 9 (the postcode "31-000" is none)
+        val pcs = postcodes(q)
+        val pair = q.words.indices.any { i -> isNumberPair(q, i) && pcs.none { i in it } }
+        for (whole in if (pair) listOf(true, false) else listOf(false)) {
             val plain = withoutExtras(q, whole)
             add(plain, whole)
             val short = plain.filter { plain.words[it] !in omit }
@@ -278,7 +280,7 @@ class AddressRules(private val countries: Map<String, CountryRules>, private val
                 i++
             } else if (x in NUMBER_WORDS && i > 0 && (numberNext || (next != null && isBlock(next)))) {
                 keep[i] = false
-            } else if (whole && isSlashPair(w, i + 1)) {
+            } else if (whole && isNumberPair(w, i + 1)) {
                 // (what is behind the number's second half)
             } else if (isHnWord(x) && i > 0 && !flat) {
                 // the floor and door behind it: "12, 2. tv", "1, 3º B", "5 m. 3"

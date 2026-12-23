@@ -272,7 +272,7 @@ internal fun hnOneOfTwo(hn: String, want: String): Int? {
 
 /** The readings of a rewrite whose "35/5" is one house's number: none of 35 or 5 alone, nor of the 3 in "3 Maja 35/5". */
 internal fun wholeReadings(q: QueryWords, rules: AddressRules): List<Triple<Int, String, List<String>>> =
-    hnReadings(q, rules).filter { (i, hn, _) -> !isSlashPair(q, i) && isSlashPair(q, i + 1) && ('/' in hn || '-' in hn) }
+    hnReadings(q, rules).filter { (i, hn, _) -> !isNumberPair(q, i) && isNumberPair(q, i + 1) && ('/' in hn || '-' in hn) }
 
 /**
  * Ways to read a query with house numbers: (index of the number word, the number, the other
