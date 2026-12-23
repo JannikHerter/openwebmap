@@ -139,6 +139,8 @@ import org.openwebmap.app.data.ThemeChoice
 import org.openwebmap.app.map.VehicleView
 import org.openwebmap.app.uitest.JvmComposeRule
 import org.openwebmap.app.uitest.PICTURES
+import org.openwebmap.app.uitest.ShadowGeoJsonSource
+import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowLog
 import java.io.File
 import kotlin.math.abs
@@ -1307,6 +1309,14 @@ open class AppFlowTest : AppTest() {
         compose.waitUntil(15_000) { !rides() }
         compose.onNodeWithTag("navRecenter").performClick()
         compose.waitUntil(15_000) { rides() }
+
+        // The trip ends on the way: neither the car nor the line it has driven stays behind.
+        fun driven() = onMap { map, _ ->
+            Shadow.extract<ShadowGeoJsonSource>(map.style!!.getSource("owm-route-traveled")).shown?.features().orEmpty().size
+        }
+        assertEquals(1, driven())
+        compose.onNodeWithTag("navStop").performClick()
+        compose.waitUntil(15_000) { !rides() && driven() == 0 }
     }
 
     @Test

@@ -73,12 +73,27 @@ class RidePathTest {
         path.step(off, road, 1000, 1000)
         assertNull(path.at(1550).snap)
         assertEquals(9.0005, path.at(1550).at.lon, 1e-6)
+        // back on the route it leads onto it, without a jump, and then along it again
+        for (i in 2..4) {
+            val before = path.at(i * 1000L).at
+            path.step(on(i * 20.0), road, i * 1000L, 1000)
+            assertEquals(0.0, distanceM(before, path.at(i * 1000L).at), 0.1)
+        }
+        assertEquals(68.0, checkNotNull(path.at(4500).snap).alongM, 3.0)
         val jump = RidePath(on(0.0), road)
         jump.step(on(300.0), road, 1000, 1000)
         assertNull(jump.at(1550).snap)
         val other = RidePath(on(0.0), road)
         other.step(on(20.0), road.toList(), 1000, 1000)
         assertNull(other.at(1550).snap)
+    }
+
+    @Test
+    fun `stays on the route when a position jumps back a little`() {
+        val path = RidePath(on(100.0), road)
+        path.step(on(99.5), road, 1000, 1000)
+        path.step(on(120.0), road, 2000, 1000)
+        assertEquals(110.0, checkNotNull(path.at(2550).snap).alongM, 1.0)
     }
 
     @Test

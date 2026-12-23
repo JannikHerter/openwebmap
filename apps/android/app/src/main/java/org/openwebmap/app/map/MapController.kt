@@ -1442,9 +1442,10 @@ class MapController(
      * no `shape`: none.
      */
     fun setTraveled(shape: List<LngLat>?, snap: Snap?) {
+        val changed = shape !== driven.first
         driven = shape to snap
         // (while riding, the line ends under the vehicle: [lead])
-        if (path == null) drawTraveled(snap)
+        if (path == null || changed) drawTraveled(snap)
     }
 
     private fun drawTraveled(snap: Snap?) {
@@ -1496,6 +1497,7 @@ class MapController(
     /** Set once the camera has caught up with the vehicle: that stands still on the screen, the map moves under it. */
     private var path: RidePath? = null
     private var rodeAtMs = 0L
+    private var restDue = false
     private var driven: Pair<List<LngLat>?, Snap?> = null to null
     private val leadOn = Runnable { lead() }
     private val hideVehicle = Runnable { vehicle?.hide() }
@@ -1510,6 +1512,7 @@ class MapController(
         if (path == null) follow(to.at, to.bearing, to.zoom, to.tilt, CATCH_UP_MS) { startRiding(to, shape) }
         else {
             path.step(to, shape, now, since)
+            restDue = true
             lead()
         }
         intent = { if (this.path == null) ride(to, shape) else lead() }
@@ -1541,6 +1544,12 @@ class MapController(
         if (now < path.endMs) mainHandler.postDelayed(leadOn, LEG_MS)
     }
 
+    /** Whether a camera that came to rest is news: while riding it does between any two moves, so once per position. */
+    fun restCounts(): Boolean {
+        val path = path ?: return true
+        return (restDue || SystemClock.uptimeMillis() >= path.endMs).also { restDue = false }
+    }
+
     /** Back to the symbol on the map, where the vehicle is seen now. */
     fun stopRiding() {
         val at = path?.at(SystemClock.uptimeMillis())?.at ?: return
@@ -1555,7 +1564,7 @@ class MapController(
 
     private fun placeVehicle(durationMs: Long) {
         val (l, t, r, b) = padding.map { it.toFloat() }
-        vehicle?.place((l + map.width - r) / 2, (t + map.height - b) / 2, durationMs)
+        vehicle?.place((l - r) / 2, (t - b) / 2, durationMs)
     }
 
     /** Which way it points on the screen: up, unless the map keeps north up. */

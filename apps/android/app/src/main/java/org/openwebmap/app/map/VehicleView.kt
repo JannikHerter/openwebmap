@@ -2,6 +2,7 @@ package org.openwebmap.app.map
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.view.Gravity
 import android.view.View
 import android.view.animation.LinearInterpolator
 import android.widget.FrameLayout
@@ -21,7 +22,7 @@ class VehicleView(context: Context) : ImageView(context) {
     init {
         visibility = GONE
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT)
+        layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER)
     }
 
     fun show(next: NavigationIcon) {
@@ -37,15 +38,13 @@ class VehicleView(context: Context) : ImageView(context) {
         visibility = GONE
     }
 
-    /** Puts its middle on this spot, at once or as evenly as the camera's padding changes. */
+    /** Puts it this far from the map's middle, at once or as evenly as the camera's padding changes. */
     fun place(x: Float, y: Float, durationMs: Long) {
-        val left = x - (drawable?.intrinsicWidth ?: 0) / 2f
-        val top = y - (drawable?.intrinsicHeight ?: 0) / 2f
         if (durationMs <= 0 || visibility != VISIBLE) {
             animate().cancel()
-            translationX = left
-            translationY = top
-        } else animate().translationX(left).translationY(top).setInterpolator(linear).setDuration(durationMs).start()
+            translationX = x
+            translationY = y
+        } else animate().translationX(x).translationY(y).setInterpolator(linear).setDuration(durationMs).start()
     }
 
     /** Turns it to these degrees on the screen, the short way round. */
