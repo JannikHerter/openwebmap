@@ -498,6 +498,25 @@ describe("transit-prepare-feed.py", () => {
     );
   });
 
+  it("empties the colours of white lines, which GTFS means by no colour", () => {
+    const routes = (rows: string[]) =>
+      `route_id,route_short_name,route_type,route_color,route_text_color\n${rows.join("\n")}`;
+    const zip = feed({
+      ...FILES,
+      "routes.txt": routes([
+        "r1,1,0,ffffff,000000",
+        'r2,"2, a",3,#FFFFFF,007f7f',
+        "r3,3,3,fffffe,000000",
+        "r4,4,3,,FFFFFF",
+        "r5,5,3,FFFFFF,000000", // no line break at the end
+      ]),
+    });
+    expect(run(zip)).toContain("3 white lines");
+    expect(out("routes.txt")).toBe(
+      routes(["r1,1,0,,", 'r2,"2, a",3,,', "r3,3,3,fffffe,000000", "r4,4,3,,FFFFFF", "r5,5,3,,"]),
+    );
+  });
+
   it("classes SNCF's trains by the product in their stop ids", () => {
     const products = {
       t1: "Train TER",

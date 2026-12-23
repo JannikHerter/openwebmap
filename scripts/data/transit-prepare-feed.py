@@ -7,7 +7,7 @@
                             [--bus-class TYPE] [--headsigns none] [--trip-transfers drop]
 
 Writes the feed's files into OUT_DIR (through OUT_DIR.part, renamed when complete) and prints
-what it changed. Six reasons (docs/data-sources/transit.md#import-memory):
+what it changed. Seven reasons (docs/data-sources/transit.md#import-memory):
 
 1. **A folder, not a zip.** MOTIS (nigiri) unpacks each file of a zip into its heap, the
    whole stop_times.txt at once (4.5 GB for DELFI), next to the trips it is building from
@@ -61,6 +61,9 @@ what it changed. Six reasons (docs/data-sources/transit.md#import-memory):
    0 minutes at 365 stops of Brno's file and 231 of Prague's. Rows for the change within one stop
    are left out, and those between two stops that have a time for all trips. The other rows stay,
    for the link: between two stops MOTIS takes at least 2 minutes and the walk.
+7. **White lines.** White is what GTFS means by no colour, but some publishers write it out (all
+   of Zagreb's lines). An app would draw a white line on the map and a white badge on white. Those
+   lines' two colour columns are emptied, and the apps take their own colours.
 
 Everything else is copied byte for byte. Exit status 1 when the feed can't be read: the
 caller then imports the zip as it is, unless the zip has stay-seated transfers (from the zip
@@ -464,6 +467,30 @@ def classify_routes(src, dst, rail_class=None, types=None, rail_name=None, bus_c
     return changed
 
 
+def without_white(path):
+    """Empties the colours of the lines in a routes.txt whose colour is white; returns how many."""
+    with open(path, "rb") as src:
+        lines = src.readlines()
+    head = header(lines[0]) if lines else []
+    if "route_color" not in head:
+        return 0
+    color = head.index("route_color")
+    both = [color] + ([head.index("route_text_color")] if "route_text_color" in head else [])
+    white = 0
+    for i, line in enumerate(lines[1:], 1):
+        r = fields(line)
+        if len(r) != len(head) or r[color].strip().lstrip("#").lower() != "ffffff":
+            continue
+        for col in both:
+            r[col] = ""
+        lines[i] = csv_line(r, line) if line.endswith(b"\n") else csv_line(r, line).rstrip(b"\n")
+        white += 1
+    if white:
+        with open(path, "wb") as dst:
+            dst.writelines(lines)
+    return white
+
+
 def prepare(feed, out, first_day=None, days=None, drop_agencies=(), only_agencies=(), rail_class=None,
             rail_name=None, bus_class=None, no_headsigns=False, trip_transfers=None, drop_lines=()):
     part = out + ".part"
@@ -535,6 +562,8 @@ def prepare(feed, out, first_day=None, days=None, drop_agencies=(), only_agencie
                     lines = sorted(set(changed))
                     print(f"    {len(changed)} routes classed as long-distance: "
                           f"{', '.join(lines[:20])}{' …' if len(lines) > 20 else ''}")
+                if white := without_white(path):
+                    print(f"    {white} white lines have no colour now")
             elif (keep is not None and name in ("trips.txt", "stop_times.txt", "frequencies.txt")
                   or (moved or headsigns) and name == "trips.txt"):
                 with z.open(name) as raw, open(path, "wb") as dst:
