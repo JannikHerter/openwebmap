@@ -70,7 +70,7 @@
   rebuild; [data-sources/addresses.md](data-sources/addresses.md)) (2026-12-11)
 - France (without its overseas territories), Monaco, Denmark, Czechia and Slovenia: map,
   search, routing, offline regions, forecasts, aerial photos of France, Monaco and Czechia,
-  France's live traffic and fuel prices; no timetables of their own yet but for Prague, Brno and Plzeň
+  France's live traffic and fuel prices; timetables for France without the local transport of Paris, Lyon and Toulouse, and for Prague, Brno and Plzeň, none of their own yet for the others
   ([research/2026-12-next-countries.md](research/2026-12-next-countries.md))
   (2026-12-23, live after the next data rebuild)
 
