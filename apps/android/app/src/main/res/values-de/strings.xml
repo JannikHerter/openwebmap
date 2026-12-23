@@ -408,6 +408,8 @@
     <string name="transitShort">ÖPNV</string>
     <string name="tripDate">Datum: %1$s</string>
     <string name="tripRunning">Es läuft eine Navigation. Beenden Sie sie, um etwas anderes zu öffnen.</string>
+    <string name="chooseSharedStop">Geteilte Route · Ort %1$d von %2$d auswählen</string>
+    <string name="unsupportedLink">OpenWebMap kann diesen Link nicht öffnen. Teilen Sie Ortsnamen oder Koordinaten.</string>
     <string name="openNextTrip">Navigation beenden und neue Route öffnen?</string>
     <string name="endAndOpen">Beenden und öffnen</string>
     <string name="tryAgain">Erneut versuchen</string>

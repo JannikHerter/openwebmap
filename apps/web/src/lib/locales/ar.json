@@ -1,6 +1,8 @@
 {
   "searchPlaceholder": "ابحث عن أماكن وعناوين",
   "directions": "الاتجاهات",
+  "chooseSharedStop": "رحلة مشتركة · اختر المكان {n} من {total}",
+  "unsupportedLink": "تعذّر على OpenWebMap فتح هذا الرابط. جرّب مشاركة أسماء الأماكن أو الإحداثيات.",
   "close": "إغلاق",
   "back": "رجوع",
   "from": "نقطة البداية",

@@ -9,6 +9,7 @@ import {
 } from "./directions/valhalla.ts";
 import type { LngLat } from "./lib/geo.ts";
 import type { NavigationLink } from "./lib/incoming.ts";
+import type { TripImport } from "./lib/sharedDirections.ts";
 import { readStored, writeStored } from "./lib/storage.ts";
 import type { OutingSettings } from "./outing/outing.ts";
 import type { DirectoryFilters } from "./place/inside.ts";
@@ -136,6 +137,8 @@ export interface AppState {
   categoryOpens?: number;
   /** Cuisine and filters of the nearby list, when a search asked for them. */
   nearbyIntent?: NearbyIntent;
+  /** External directions being confirmed. Kept out of the URL and history. */
+  tripImport?: TripImport;
   waypoints: Array<Place | null>;
   /** Initial search in the destination field of a navigation link. */
   destinationQuery?: string;
@@ -253,6 +256,7 @@ export type Action =
   | { type: "showSettings" }
   | { type: "openDirections"; to?: Place; from?: Place }
   | { type: "openNavigation"; link: NavigationLink }
+  | { type: "importDirections"; trip?: TripImport }
   /** A designed Tour (outing/design.ts): start → goal → end as a hike, with an Outing. */
   /** A designed Tour or a Stage (`track`: the waymarked route it follows) as the trip. */
   | {
@@ -569,6 +573,24 @@ export function reducer(state: AppState, action: Action): AppState {
         ...(motorcycle
           ? { options: { ...options, vehicle: "motorcycle" }, beforeTour: { options, transitTime } }
           : {}),
+      };
+    }
+    case "importDirections": {
+      const { tripImport: _pending, ...rest } = state;
+      const { trip } = action;
+      if (!trip) return rest;
+      if (
+        trip === "unsupported" ||
+        !trip.stops.every((s): s is Place => !!s && typeof s !== "string")
+      )
+        return { ...rest, tripImport: trip };
+      const { outing: _outing, track: _track, ...base } = home(afterTour(rest));
+      return {
+        ...base,
+        view: "directions",
+        waypoints: trip.stops,
+        mode: trip.mode,
+        transitTime: { arriveBy: false },
       };
     }
     case "openDirections": {
@@ -1064,6 +1086,7 @@ export function reducer(state: AppState, action: Action): AppState {
         plannedTransitTime: _plannedTime,
         plannedWaypoints: _plannedStops,
         rentals: _rentals,
+        tripImport: _pending,
         place: _place,
         pendingLabel: _label,
         underLabel: _under,

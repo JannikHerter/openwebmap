@@ -1,6 +1,8 @@
 {
   "searchPlaceholder": "Zoek plaatsen en adressen",
   "directions": "Route",
+  "chooseSharedStop": "Gedeelde route · Kies plaats {n} van {total}",
+  "unsupportedLink": "OpenWebMap kan deze link niet openen. Probeer plaatsnamen of coördinaten te delen.",
   "close": "Sluiten",
   "back": "Terug",
   "from": "Start",

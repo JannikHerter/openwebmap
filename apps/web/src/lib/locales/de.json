@@ -1,6 +1,8 @@
 {
   "searchPlaceholder": "Orte und Adressen suchen",
   "directions": "Route",
+  "chooseSharedStop": "Geteilte Route · Ort {n} von {total} auswählen",
+  "unsupportedLink": "OpenWebMap kann diesen Link nicht öffnen. Teile Ortsnamen oder Koordinaten.",
   "close": "Schließen",
   "back": "Zurück",
   "from": "Start",

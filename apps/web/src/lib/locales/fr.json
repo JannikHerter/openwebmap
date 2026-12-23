@@ -1,6 +1,8 @@
 {
   "searchPlaceholder": "Rechercher un lieu ou une adresse",
   "directions": "Itinéraire",
+  "chooseSharedStop": "Trajet partagé · Choisissez le lieu {n} sur {total}",
+  "unsupportedLink": "OpenWebMap ne peut pas ouvrir ce lien. Essayez de partager des noms de lieux ou des coordonnées.",
   "close": "Fermer",
   "back": "Retour",
   "from": "Départ",
