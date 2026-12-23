@@ -31,6 +31,9 @@ fun offlineRegionName(id: String, language: String, fallback: String = id): Stri
     "luxembourg" -> countryName("LU", language)
     "oesterreich" -> countryName("AT", language)
     "schweiz-liechtenstein" -> "${countryName("CH", language)} & ${countryName("LI", language)}"
+    "danmark" -> countryName("DK", language)
+    "cesko" -> countryName("CZ", language)
+    "slovenija" -> countryName("SI", language)
     else -> fallback
 }
 

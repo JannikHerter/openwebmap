@@ -108,7 +108,7 @@ def region_countries():
         return os.environ["TRANSIT_COUNTRIES"].split()
     # (its own shell: regions.sh sets much more than the countries)
     return subprocess.run(
-        ["bash", "-ec", 'source "$1"; printf "%s\\n" "${COUNTRY_CODES[@]}"', "bash", os.path.join(HERE, "regions.sh")],
+        ["bash", "-ec", 'source "$1"; echo "$TRANSIT_COUNTRIES"', "bash", os.path.join(HERE, "regions.sh")],
         check=True, stdout=subprocess.PIPE, text=True).stdout.split()
 
 
