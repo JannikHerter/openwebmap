@@ -24,6 +24,7 @@ jobs:
           scripts/dev/wait-http.sh http://127.0.0.1:8095/api/v1/health --timeout 300 || docker logs --tail 20 look
           timeout 900 python3 -I trial/look.py 8095 out/look.json "$NEW" >out/look.txt 2>&1 || true
           timeout 600 python3 -I trial/trains.py 8095 out/trains.json "$NEW" 2>&1 | tee out/trains.txt
+          timeout 600 python3 -I trial/locals.py 8095 out/locals.json 2>&1 | tee out/locals.txt
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with: { name: look, path: out, retention-days: 1 }
