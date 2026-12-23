@@ -58,12 +58,16 @@ mount_dir() {
   [[ -f $image && ! -L $image && -d $on && ! -L $on ]] || { echo "no $image or $on" >&2; return 1; }
   if mountpoint -q "$on"; then return 0; fi
   # directio: only the unpacked pages stay in memory, not the packed ones too
-  mount -t erofs -o "$options,directio" "$image" "$on" 2>/dev/null && return 0
-  # (a kernel or file system without that: the same through a loop device)
-  loop="$(losetup --find --show --read-only --direct-io=on "$image")" || return 1
-  mount -t erofs -o "$options" "$loop" "$on" || status=1
-  # (goes with the mount, now if there is none)
-  losetup --detach "$loop"
+  if ! mount -t erofs -o "$options,directio" "$image" "$on" 2>/dev/null; then
+    # (a kernel or file system without that: the same through a loop device)
+    loop="$(losetup --find --show --read-only --direct-io=on "$image")" || return 1
+    mount -t erofs -o "$options" "$loop" "$on" || status=1
+    # (goes with the mount, now if there is none)
+    losetup --detach "$loop"
+  fi
+  # Reads where each block lies in the image (5 MB for a graph of 8 GB, half a second), or the
+  # first reads of a file would each wait for a piece of it first.
+  filefrag "$on"/* >/dev/null 2>&1 || true
   return $status
 }
 case "${1:-}" in
