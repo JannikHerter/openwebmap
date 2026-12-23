@@ -55,7 +55,9 @@ function upload(extra: Record<string, string> = {}) {
   const d = join(T(), "upload/data");
   mkdirSync(d, { recursive: true });
   const files: Record<string, string> = {
-    "config.yml": "server:\n  port: 8080\n",
+    // (feed ids may have digits)
+    "config.yml":
+      "server:\n  port: 8080\ntimetable:\n  datasets:\n    fr-3cma-2:\n      path: /transit/build/feeds/fr-3cma-2\n",
     "gbfs-feeds.json": "[]",
     "gtfsrt-feeds.json": "[]",
     ".import-done": new Date().toISOString(),

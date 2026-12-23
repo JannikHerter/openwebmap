@@ -66,7 +66,7 @@ def relay_ok(u):
 for n, line in enumerate(open(f"{d}/config.yml", encoding="utf-8"), 1):
     if not line.strip():
         continue
-    m = re.fullmatch(r" *(?:- )?([A-Za-z_-]+):(?: ([A-Za-z0-9_./:-]+))?\n?", line)
+    m = re.fullmatch(r" *(?:- )?([A-Za-z0-9_-]+):(?: ([A-Za-z0-9_./:-]+))?\n?", line)
     if not m:
         sys.exit(f"config.yml:{n}: not a plain key: value line")
     if (m[1] == "url" or "//" in (m[2] or "")) and not relay_ok(m[2] or ""):
