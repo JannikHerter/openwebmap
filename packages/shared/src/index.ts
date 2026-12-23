@@ -760,7 +760,7 @@ export interface ForecastHour {
 }
 
 export interface ForecastDay {
-  /** Local date, YYYY-MM-DD (Europe/Berlin: the region shares one time zone). */
+  /** Date on the clock of the place asked about, YYYY-MM-DD. */
   date: string;
   minC: number;
   maxC: number;
