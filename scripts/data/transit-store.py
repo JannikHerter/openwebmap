@@ -28,9 +28,9 @@ import re
 import subprocess
 import sys
 import tarfile
-import time
 import urllib.parse
 import zlib
+from datetime import datetime, timezone
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 FEEDS = os.path.join(ROOT, "data/transit/feeds")
@@ -170,7 +170,8 @@ def save():
         new = [f for f in files if f["name"] not in have]
         with concurrent.futures.ThreadPoolExecutor(4) as pool:
             list(pool.map(lambda f: upload(f["name"], f["path"]), new))
-        index = f"index-{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())}.json"
+        # (to the microsecond: GitHub refuses a name that is there already)
+        index = f"index-{datetime.now(timezone.utc):%Y%m%dT%H%M%S.%fZ}.json"
         source = os.path.join(FEEDS, ".store")
         with open(source, "w", encoding="utf-8") as f:
             json.dump({"files": [{k: v for k, v in x.items() if k != "path"} for x in files],

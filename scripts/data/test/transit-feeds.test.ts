@@ -474,6 +474,7 @@ describe("transit-store.py", { timeout: 60_000 }, () => {
         if (path === "POST /8/assets") {
           const name = url.searchParams.get("name") ?? "";
           if (failUpload && name.startsWith(failUpload)) return answer(422);
+          if (assets.some((a) => a.name === name)) return answer(422); // as GitHub does
           const body = Buffer.concat(chunks);
           uploads.push(name);
           assets.push({ id: next++, name, state: "uploaded", size: body.length, body });
