@@ -3,14 +3,16 @@
 # all services at once? (docs/development.md#serving-load-test)
 #
 #   run.sh data <dir>       puts a downloaded graph, timetable or search index into data/
-#   run.sh test <out dir>   starts the stack with what is there and sends the load
+#   run.sh test <out dir>   starts the stack with what is there, sends the load and stops it. The
+#                           results of the same requests in <out dir>/before are compared with
+#   run.sh clear            deletes the data, for the next dataset
 #
 # For a GitHub runner (.github/workflows/serving-load-test.yml): it empties the page cache, adds
 # a firewall rule and stops the stack. It refuses to run anywhere else.
 #
 # Env: OWM_VERSION, OWM_IMAGES, MOTIS_IMAGE (as for compose.images.yml), COUNTRIES ("de nl; all":
 #      sets of requests, one after another), SETS_DIR (request sets of an earlier run, reused),
-#      SECONDS_PER_RATE (120), RATES ("1 10 20"), NODE_MEMORY_MB (1307), MAP_GB (8), the
+#      SECONDS_PER_RATE (120), RATES ("1 5 10"), NODE_MEMORY_MB (1307), MAP_GB (8), the
 #      *_MEMORY limits of compose.16gb.yml
 set -euo pipefail
 [[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted ]] ||
@@ -198,20 +200,31 @@ PY
     for label in cold warm; do
       "${load[@]}" pass --set "$out/$name.json" --label "$label" --out "$out/$name.jsonl"
     done
-    for rate in ${RATES:-1 10 20}; do
+    for rate in ${RATES:-1 5 10}; do
       "${load[@]}" rate --set "$out/$name.json" --label "$rate×" --out "$out/$name.jsonl" \
         --factor "$rate" --seconds "${SECONDS_PER_RATE:-120}"
     done
-    { echo "### Requests in: $set"; echo; "${load[@]}" report --out "$out/$name.jsonl"; echo; } >>"$out/report.md"
+    local before=()
+    if [[ -s $out/before/$name.jsonl ]]; then before=(--before "$out/before/$name.jsonl"); fi
+    {
+      echo "### Requests in: $set"
+      echo
+      "${load[@]}" report --out "$out/$name.jsonl" "${before[@]}"
+      echo
+    } >>"$out/report.md"
   done
   compose logs --tail 200 >"$out/logs.txt" 2>&1
   sudo dmesg | grep -iE 'killed process|out of memory' >"$out/oom.txt" || true
-  { echo '```'; cat "$out/machine.txt"; echo "killed by the kernel:"; cat "$out/oom.txt"; echo '```'; } |
+  compose down --timeout 20 >/dev/null 2>&1
+  docker rm -f owm-ballast >/dev/null 2>&1 || true
+  { echo "## ${TITLE:-Results}"; echo '```'; cat "$out/machine.txt"; echo "killed by the kernel:"; cat "$out/oom.txt"; echo '```'; } |
     cat - "$out/report.md" >>"${GITHUB_STEP_SUMMARY:-/dev/null}"
 }
 
 case "${1:-}" in
   data) data "$2" ;;
   test) test_stack "$2" ;;
-  *) echo "usage: run.sh data <dir> | test <out>" >&2; exit 64 ;;
+  # (the services wrote some of it as other users)
+  clear) sudo rm -rf data/{valhalla,transit,geocoder,tiles,traffic,places-cache} ;;
+  *) echo "usage: run.sh data <dir> | test <out> | clear" >&2; exit 64 ;;
 esac

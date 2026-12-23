@@ -77,7 +77,8 @@ export function report(phases: Summary[]): string {
     row(["plans without a connection", ...phases.map((p) => String(p.emptyPlans))]),
     "",
     "**Per container: process at its highest / cached files at the end, MB; read from disk, MB;",
-    "major faults; times held at its limit; OOM kills (restarts)**",
+    "major faults; times held at its limit; OOM kills (restarts: a killed service starts with new",
+    "counters, the kernel's list has it)**",
     "",
     ...head(["", ...phases.map((p) => p.label)]),
   ];
@@ -114,4 +115,30 @@ export function report(phases: Summary[]): string {
     ]),
   );
   return out.join("\n");
+}
+
+/** The same requests against two datasets on the same machine: p50 and p95, before → after. */
+export function compare(before: Summary[], after: Summary[]): string {
+  const pairs = after.flatMap((a) => {
+    const b = before.find((x) => x.label === a.label);
+    return b ? [{ a, b }] : [];
+  });
+  const kinds = [
+    ...new Set(pairs.flatMap(({ a, b }) => Object.keys({ ...b.latency, ...a.latency }))),
+  ];
+  const row = (cells: string[]) => `| ${cells.join(" | ")} |`;
+  const failed = (l: Latency) => (l.failed ? ` (**${l.failed} failed**)` : "");
+  const cell = (b?: Latency, a?: Latency) =>
+    b && a
+      ? `${ms(b.p50)} → ${ms(a.p50)} / ${ms(b.p95)}${failed(b)} → ${ms(a.p95)}${failed(a)}`
+      : "–";
+  return [
+    "**p50 before → after / p95 before → after, ms**",
+    "",
+    row(["", ...pairs.map(({ a }) => a.label)]),
+    row(["", ...pairs].map(() => "---")),
+    ...kinds
+      .sort()
+      .map((k) => row([k, ...pairs.map(({ a, b }) => cell(b.latency[k], a.latency[k]))])),
+  ].join("\n");
 }

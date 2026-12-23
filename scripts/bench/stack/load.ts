@@ -12,7 +12,8 @@
 //   node scripts/bench/stack/load.ts rate --set … --label … --out … --factor 10 --seconds 120
 //       arrivals at a multiple of production's busiest minute (requests.ts PER_MINUTE), whether
 //       or not the earlier ones are answered. Goes on in the set where the last run stopped
-//   node scripts/bench/stack/load.ts report --out results.jsonl     (Markdown)
+//   node scripts/bench/stack/load.ts report --out results.jsonl [--before results.jsonl]
+//       Markdown; with --before what the same requests took in another run
 import { appendFileSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import {
@@ -28,7 +29,7 @@ import {
 } from "../valhalla-requests.ts";
 import { watch } from "./cgroups.ts";
 import { citiesOf } from "./places.ts";
-import { type PhaseResult, report, summarize } from "./report.ts";
+import { compare, type PhaseResult, report, type Summary, summarize } from "./report.ts";
 import {
   type Arrival,
   board,
@@ -61,6 +62,7 @@ const { positionals, values: opts } = parseArgs({
     factor: { type: "string", default: "1" },
     seconds: { type: "string", default: "120" },
     "tile-file": { type: "string" },
+    before: { type: "string" },
     /** streams whose service isn't there, "plan board" */
     without: { type: "string", default: "" },
   },
@@ -307,16 +309,17 @@ async function phase(mode: "pass" | "rate") {
   console.log(report([result]));
 }
 
+const readPhases = (file: string): Summary[] =>
+  readFileSync(file, "utf8")
+    .split("\n")
+    .filter(Boolean)
+    .map((l) => JSON.parse(l));
+
 const command = positionals[0];
 if (command === "build") await build();
 else if (command === "pass" || command === "rate") await phase(command);
-else if (command === "report")
-  console.log(
-    report(
-      readFileSync(opts.out ?? "", "utf8")
-        .split("\n")
-        .filter(Boolean)
-        .map((l) => JSON.parse(l)),
-    ),
-  );
-else throw new Error("build, pass, rate or report");
+else if (command === "report") {
+  const phases = readPhases(opts.out ?? "");
+  if (opts.before) console.log(`${compare(readPhases(opts.before), phases)}\n`);
+  console.log(report(phases));
+} else throw new Error("build, pass, rate or report");

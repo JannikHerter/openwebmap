@@ -28,6 +28,10 @@ on:
         description: "Where the requests are: ISO codes or all; several sets after one another with ;"
         type: string
         default: all
+      before:
+        description: "What to compare with on the same machine: graph, timetable and index like above, with spaces between. Gets the first set of countries, today's MOTIS and limits"
+        type: string
+        default: ""
       requests:
         description: "<run id>/<artifact> of an earlier load test, to send exactly its requests"
         type: string
@@ -47,11 +51,7 @@ on:
       rates:
         description: "Load, in multiples of production's busiest minute"
         type: string
-        default: "1 10 20"
-      seconds:
-        description: "Seconds per load"
-        type: string
-        default: "120"
+        default: "1 5 10"
 
 permissions:
   contents: read
@@ -66,7 +66,7 @@ jobs:
   test:
     # 4 vCPU, 16 GB like the serve host's 8 vCPU, 16 GB
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 240
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
@@ -79,7 +79,7 @@ jobs:
       MOTIS_FROM: ${{ inputs.motis_image }}
       COUNTRIES: ${{ inputs.countries }}
       RATES: ${{ inputs.rates }}
-      SECONDS_PER_RATE: ${{ inputs.seconds }}
+      BEFORE: ${{ inputs.before }}
       LIMITS: ${{ inputs.limits }}
       VERSION: ${{ inputs.version }}
     steps:
@@ -102,8 +102,7 @@ jobs:
       - name: Limits and images
         run: |
           for l in $LIMITS; do
-            [[ $l =~ ^[A-Z_]+=[0-9a-z.]+$ ]] || { echo "::error::not a limit: $l"; exit 1; }
-            echo "$l" >>"$GITHUB_ENV"
+            [[ $l =~ ^[A-Z_]+_MEMORY=[0-9a-z.]+$ ]] || { echo "::error::not a limit: $l"; exit 1; }
           done
           if [[ -z $VERSION ]]; then
             for c in $(git rev-list --first-parent HEAD); do
@@ -117,16 +116,19 @@ jobs:
             docker pull -q "$OWM_IMAGES/$s:$VERSION" &
           done
           wait
-      - if: inputs.timetable != '' && inputs.motis_image == ''
+      - if: inputs.motis_image == '' || inputs.before != ''
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: motis.tar
           key: transit-motis-${{ hashFiles('scripts/data/build-transit-motis.sh', 'scripts/data/transit-motis/*.patch') }}
           fail-on-cache-miss: true
-      - name: Data
+      - name: Tools
         run: |
-          sudo apt-get install -y -qq libarchive-tools >/dev/null
-          get() { # <run id>/<artifact> <folder>: unpacked while it comes, so the disk holds it once
+          sudo apt-get install -y -qq libarchive-tools fio >/dev/null
+          if [[ -s motis.tar ]]; then docker load -i motis.tar && rm motis.tar; fi
+          cat >"$RUNNER_TEMP/get.sh" <<'SH'
+          # get <run id>/<artifact> <folder>: unpacked while it comes, so the disk holds it once
+          get() {
             [[ $1 =~ ^[0-9]+/[A-Za-z0-9._-]+$ ]] || { echo "::error::not <run id>/<artifact>: $1"; exit 1; }
             local id
             id="$(gh api "repos/$GH_REPO/actions/runs/${1%%/*}/artifacts?name=${1#*/}" \
@@ -135,31 +137,49 @@ jobs:
             mkdir -p "$2"
             gh api "repos/$GH_REPO/actions/artifacts/$id/zip" | bsdtar -xf - -C "$2"
           }
-          in="$RUNNER_TEMP/in"
-          mkdir -p "$in"
+          # get_data <run id>/<artifact>…: side by side into data/
+          get_data() {
+            local from jobs=() in="$RUNNER_TEMP/in"
+            for from in "$@"; do
+              (get "$from" "$in/${#jobs[@]}" && scripts/bench/stack/run.sh data "$in/${#jobs[@]}") &
+              jobs+=($!)
+            done
+            for from in "${jobs[@]}"; do wait "$from"; done
+          }
+          SH
+          if [[ -n $REQUESTS ]]; then
+            source "$RUNNER_TEMP/get.sh"
+            get "$REQUESTS" "$RUNNER_TEMP/requests"
+            echo "SETS_DIR=$RUNNER_TEMP/requests" >>"$GITHUB_ENV"
+          fi
+      - name: What to compare with
+        if: inputs.before != ''
+        env:
+          TITLE: Before
+        run: |
+          source "$RUNNER_TEMP/get.sh"
+          # shellcheck disable=SC2086
+          get_data $BEFORE
+          COUNTRIES="${COUNTRIES%%;*}" scripts/bench/stack/run.sh test out/before
+          scripts/bench/stack/run.sh clear
+          # the same requests for the new data
+          if [[ -z $REQUESTS ]]; then echo "SETS_DIR=$PWD/out/before" >>"$GITHUB_ENV"; fi
+      - name: Data
+        run: |
+          source "$RUNNER_TEMP/get.sh"
           if [[ -n $MOTIS_FROM ]]; then
-            get "$MOTIS_FROM" "$in/motis"
-            loaded="$(find "$in/motis" -name '*.zst' -exec zstd -dc {} + | docker load | sed -n 's/^Loaded image: //p' | head -1)"
+            get "$MOTIS_FROM" "$RUNNER_TEMP/motis"
+            loaded="$(find "$RUNNER_TEMP/motis" -name '*.zst' -exec zstd -dc {} + | docker load | sed -n 's/^Loaded image: //p' | head -1)"
             [[ -n $loaded ]] || { echo "::error::no image in $MOTIS_FROM"; exit 1; }
             echo "MOTIS_IMAGE=$loaded" >>"$GITHUB_ENV"
-            rm -r "$in/motis"
-          elif [[ -s motis.tar ]]; then
-            docker load -i motis.tar
-            rm motis.tar
+            rm -r "$RUNNER_TEMP/motis"
           fi
-          if [[ -n $REQUESTS ]]; then
-            get "$REQUESTS" "$in/requests"
-            echo "SETS_DIR=$in/requests" >>"$GITHUB_ENV"
-          fi
-          jobs=()
-          for from in "$ROUTING" "$TIMETABLE" "$SEARCH"; do
-            [[ -n $from ]] || continue
-            (get "$from" "$in/${#jobs[@]}" && scripts/bench/stack/run.sh data "$in/${#jobs[@]}") &
-            jobs+=($!)
-          done
-          for j in "${jobs[@]}"; do wait "$j"; done
+          # shellcheck disable=SC2086
+          get_data "$ROUTING" $TIMETABLE $SEARCH
       - name: Load
-        run: scripts/bench/stack/run.sh test out
+        run: |
+          for l in $LIMITS; do export "${l?}"; done
+          scripts/bench/stack/run.sh test out
       - if: always()
         uses: actions/upload-artifact@v7
         with:

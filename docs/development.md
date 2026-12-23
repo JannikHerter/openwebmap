@@ -914,10 +914,13 @@ gh workflow run serving-load-test.yml -f countries="de nl be lu at ch li" \
 ```
 
 - **What it sends** (`scripts/bench/stack/requests.ts`): first every request once with nothing in the
-  page cache (cold) and again (warm), then arrivals at 1, 10 and 20 times production's busiest
+  page cache (cold) and again (warm), then arrivals at 1, 5 and 10 times production's busiest
   minute, whether or not the earlier ones are answered. The requests are drawn from a seed.
-  To compare two datasets, give the second run `requests=<run id>/load-test` of the first and the same
-  `countries`: it then sends exactly the same ones.
+- **Comparing with today's data:** `before="<graph> <timetable> <index>"` (artifacts as above) measures
+  those first, on the same machine and with the same requests, and the summary puts both next to each
+  other. Don't compare two runs: GitHub's runners have different CPUs. With the same data
+  and requests at 10×, some p95 were five times as high on an older one. To try other limits or another MOTIS on the requests
+  of an earlier run, pass `requests=<run id>/load-test` and the same `countries`.
 - **What it reports** (the run's summary and its artifact `load-test`): p50, p95 and p99 per kind,
   failed requests, and per container its memory, major faults, disk reads, how often it was held at
   its limit and whether it was killed. A service that doesn't start is reported, and the others are
@@ -926,8 +929,8 @@ gh workflow run serving-load-test.yml -f countries="de nl be lu at ch li" \
   vehicles. The memory those take in the Node services is held by a process that does nothing. The
   map file holds random bytes.
 - **A runner isn't the serve host:** the same 16 GB, but 4 vCPU instead of 8, shared with the load
-  generator, and another disk (the report has its speed). Memory results carry over, latencies only
-  as a comparison of two runs, and runners differ too: compare each with its own `warm` column.
+  generator, and another disk (the report has its speed). What the services hold in memory
+  carries over; latencies say something only next to `before`'s.
 
 First results: [research/2026-12-europe-one-box.md](research/2026-12-europe-one-box.md).
 

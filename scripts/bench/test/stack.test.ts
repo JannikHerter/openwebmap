@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { grown, parseHost, parseUsage } from "../stack/cgroups.ts";
 import { citiesOf, EUROPE } from "../stack/places.ts";
-import { report, summarize } from "../stack/report.ts";
+import { compare, report, summarize } from "../stack/report.ts";
 import { board, plan, schedule, tile, typedText, typing } from "../stack/requests.ts";
 import { carTrip, distanceM, rng } from "../valhalla-requests.ts";
 
@@ -168,5 +168,25 @@ describe("report", () => {
     expect(text).toContain("| motis | 2,000 / 10; 7; 5; 3; **1 (1)** |");
     expect(text).toContain("1.0 / 0.0");
     expect(text).toContain("2.0 (0.1)");
+  });
+
+  it("puts the same load on two datasets next to each other", () => {
+    const phase = (label: string, ms: number, ok = true) =>
+      summarize({
+        label,
+        startedAt: "",
+        seconds: 1,
+        answers: [{ kind: "walk", ms, ok }],
+        errors: {},
+        emptyPlans: 0,
+        generatorCpuS: 0,
+        usage: {
+          containers: {},
+          host: { availableMinMB: 0, memoryStallMs: 0, ioStallMs: 0, busyS: 0 },
+        },
+      });
+    const text = compare([phase("warm", 20), phase("30×", 1)], [phase("warm", 40, false)]);
+    expect(text).toContain("|  | warm |\n");
+    expect(text).toContain("| walk | 20 → 40 / 20 → 40 (**1 failed**) |");
   });
 });
