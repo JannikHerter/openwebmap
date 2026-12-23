@@ -9,6 +9,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -47,7 +48,8 @@ rm -rf "${root}/data/transit/live" && mv "${root}/data/transit/live$STAGED" "${r
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
-/** Leaves an upload as upload-transit.sh does: data/, then its manifest. */
+/** Leaves an upload as upload-transit.sh does: data/, then its manifest, whose time (kept by
+ * rsync) is from before the data was sent. */
 function upload(extra: Record<string, string> = {}) {
   const d = join(T(), "upload/data");
   mkdirSync(d, { recursive: true });
@@ -71,7 +73,12 @@ function upload(extra: Record<string, string> = {}) {
         "cd data && find . -type f -print0 | LC_ALL=C sort -z | xargs -0r sha256sum >../manifest.sha256",
       ],
       { cwd: join(T(), "upload") },
-      (err) => (err ? fail(err) : done()),
+      (err) => {
+        if (err) return fail(err);
+        const made = new Date(Date.now() - 600_000);
+        utimesSync(join(T(), "upload/manifest.sha256"), made, made);
+        done();
+      },
     ),
   );
 }

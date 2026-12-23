@@ -307,13 +307,11 @@ swap() {
 
 rollback() {
   [[ -d "$OLD" ]] || { echo "no $OLD" >&2; exit 1; }
-  "${COMPOSE[@]}" stop valhalla
   # (no data/valhalla after an interrupted swap: just bring the old one back and keep the
   # staged data/valhalla-next for the next try)
-  if [[ -d "$CUR" ]]; then
-    packed drop "$READY"
-    mv "$CUR" "$READY"
-  fi
+  if [[ -d "$CUR" ]]; then packed drop "$READY"; fi
+  "${COMPOSE[@]}" stop valhalla
+  if [[ -d "$CUR" ]]; then mv "$CUR" "$READY"; fi
   mv "$OLD" "$CUR"
   start_valhalla
   wait_for_valhalla
