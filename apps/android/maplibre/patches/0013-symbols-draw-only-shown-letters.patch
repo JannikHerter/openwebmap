@@ -52,10 +52,18 @@ index c2207b3..1de831a 100644
  
  using UniqueSymbolDrawableData = std::unique_ptr<SymbolDrawableData>;
 diff --git a/src/mln/renderer/buckets/symbol_bucket.cpp b/src/mln/renderer/buckets/symbol_bucket.cpp
-index 4746d7c..f193044 100644
+index 4746d7c..206752e 100644
 --- a/src/mln/renderer/buckets/symbol_bucket.cpp
 +++ b/src/mln/renderer/buckets/symbol_bucket.cpp
-@@ -192,6 +192,49 @@ void addPlacedSymbol(SymbolBucket::TriangleIndexVector& triangles, const PlacedS
+@@ -7,6 +7,7 @@
+ #include <mln/text/placement.hpp>
+ 
+ #include <algorithm>
++#include <cstring>
+ #include <utility>
+ 
+ namespace mln {
+@@ -192,6 +193,53 @@ void addPlacedSymbol(SymbolBucket::TriangleIndexVector& triangles, const PlacedS
  }
  #endif
  
@@ -71,11 +79,15 @@ index 4746d7c..f193044 100644
 +        const auto& opacities = opacityAttributeData().vector();
 +        const auto& sorted = sortedInstances().vector();
 +        gfx::VertexVectorRewriter<SymbolSortedInstance> shown(*sharedShownInstances);
++        // The 16 bits are followed by two unused bytes, which are compared too: they have to be the same each time
++        SymbolSortedInstance value;
++        std::memset(&value, 0, sizeof(value));
 +        std::size_t shownCount = 0;
 +        const auto add = [&](const std::size_t instance) {
 +            // Zero is a symbol without a place that has faded out. One that starts to fade in has a place.
 +            if (instance < opacities.size() && opacities[instance].a1[0] != 0.0f) {
-+                shown.extend(1, SymbolSortedInstance{static_cast<uint16_t>(instance)});
++                value.a1[0] = static_cast<uint16_t>(instance);
++                shown.extend(1, value);
 +                shownCount++;
 +            }
 +        };
@@ -345,10 +357,10 @@ index 6a1f857..ffb2974 100644
      ${PROJECT_SOURCE_DIR}/test/sprite/sprite_loader.test.cpp
      ${PROJECT_SOURCE_DIR}/test/sprite/sprite_parser.test.cpp
 diff --git a/test/map/map.test.cpp b/test/map/map.test.cpp
-index 6308197..0934862 100644
+index f125fe8..097e490 100644
 --- a/test/map/map.test.cpp
 +++ b/test/map/map.test.cpp
-@@ -2563,8 +2563,13 @@ TEST(Map, SymbolSortKeyMoreSymbolsThanFitASegment) {
+@@ -2575,8 +2575,13 @@ TEST(Map, SymbolSortKeyMoreSymbolsThanFitASegment) {
          const auto lower = small.render();
          small.layer->setFilter(style::Filter(gt(number(get("rank")), literal(0.5))));
          const auto upper = small.render();
@@ -364,7 +376,7 @@ index 6308197..0934862 100644
          ASSERT_EQ(part.image.size, lower.image.size);
          std::size_t missing = 0;
          std::size_t drawn = 0;
-@@ -2725,6 +2730,45 @@ TEST(Map, InvisibleFillsAppearWithTransition) {
+@@ -2737,6 +2742,45 @@ TEST(Map, InvisibleFillsAppearWithTransition) {
      EXPECT_EQ(last, std::make_pair(0, 0));
  }
  
