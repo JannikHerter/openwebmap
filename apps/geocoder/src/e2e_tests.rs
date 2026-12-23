@@ -740,13 +740,13 @@ fn hidden_street_takes_the_first_address_in_the_dump() {
     assert_eq!((p["osm_id"].as_u64(), p["housenumber"].as_str()), (Some(2), Some("2")), "{p}");
 }
 
-/// The files of an index, without the build time and tantivy's random names.
+/// The files of an index but meta.json (the build time, tantivy's random file names).
 fn files(dir: &std::path::Path) -> Vec<(String, Vec<u8>)> {
     let mut out = Vec::new();
     for sub in [dir.to_path_buf(), dir.join("tantivy")] {
         for f in fs::read_dir(&sub).unwrap().map(|f| f.unwrap().path()).filter(|f| f.is_file()) {
             let name = f.file_name().unwrap().to_string_lossy().into_owned();
-            if name != "meta.json" && !name.ends_with(".lock") {
+            if !name.ends_with(".json") && !name.ends_with(".lock") {
                 let name =
                     if sub == dir { name } else { f.extension().unwrap().to_string_lossy().into_owned() };
                 out.push((name, fs::read(&f).unwrap()));

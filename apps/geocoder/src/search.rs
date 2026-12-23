@@ -15,7 +15,7 @@ use tantivy::schema::{Field, IndexRecordOption};
 
 use crate::dump::Names;
 use crate::engine::Engine;
-use crate::once::Once;
+use crate::query::{Any, Once};
 use crate::rerank::{self, View};
 use crate::store::{self, DocRec, Info};
 use crate::text;
@@ -244,7 +244,7 @@ fn term(f: Field, s: &str) -> Box<dyn Query> {
 }
 
 fn any(qs: Vec<Box<dyn Query>>) -> Box<dyn Query> {
-    Box::new(BooleanQuery::new(qs.into_iter().map(|q| (Occur::Should, q)).collect()))
+    Box::new(Any(qs))
 }
 
 fn all(qs: Vec<Box<dyn Query>>) -> Box<dyn Query> {

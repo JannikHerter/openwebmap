@@ -39,6 +39,7 @@ use crate::brand::{self, BrandClasses, BrandStats};
 use crate::dump::{self, Config, Item, Names, Place};
 use crate::extsort::{Runs, Writer};
 use crate::names;
+use crate::scratch::Scratch;
 use crate::store::{self, DocRec, HnRec, Info, Meta, Rev};
 use crate::text;
 use crate::wire::{self, Reader};
@@ -1532,14 +1533,12 @@ impl Indexer<'_> {
     }
 
     fn text_writer(&self, name: &str) -> io::Result<SingleSegmentIndexWriter> {
-        let dir = self.tmp.join(name);
-        fs::create_dir_all(&dir)?;
         let index = Index::builder().schema(Fields::schema());
         let tokenizers = tantivy::tokenizer::TokenizerManager::default();
         tokenizers.register(TOKENIZER, TextAnalyzer::from(WhitespaceTokenizer::default()));
         index
             .tokenizers(tokenizers)
-            .single_segment_index_writer(MmapDirectory::open(&dir).map_err(other)?, self.text_mem)
+            .single_segment_index_writer(Scratch::create(&self.tmp.join(name))?, self.text_mem)
             .map_err(other)
     }
 
