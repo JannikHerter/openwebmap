@@ -10,8 +10,8 @@ jobs:
     timeout-minutes: 100
     strategy:
       fail-fast: false
-      max-parallel: 2
-      matrix: { mem: [2g, 1500m, 3g] }
+      max-parallel: 1
+      matrix: { mem: [advice] }
     env:
       GH_TOKEN: ${{ github.token }}
       DATA_RUN: "51337300123"
@@ -46,13 +46,17 @@ jobs:
         run: |
           gh run download 51343373803 -n serve-same -D "$W/ref"; tar -C "$W/ref" --zstd -xf "$W/ref/serve.tar.zst"
           cp "$W/ref/places.json" "$W/places.json"
-          m=${{ matrix.mem }}
-          for i in new base; do
-            [[ $i == base ]] && img=$BASE || img=$NEW
-            [[ $i == base && $m == 1500m ]] && continue
-            trial/serve.sh "$m-$i" "$img" "$m" || true
-            for s in local region far again; do echo "$m-$i $s vs no limit: $(scripts/data/bench-transit.py compare "$W/ref/out/same-base/$s" "$W/out/$m-$i/$s" | tail -4)"; done | tee -a "$W/logs/compare.txt"
-          done
+          # NAME LIMIT ADVICE (1 = random): what the plans touch, then the limits
+          while read -r n m adv; do
+            ENVS="${adv:+-e TT_ADVICE=$adv}" LOAD= trial/serve.sh "$n" "$NEW" "$m" || true
+            for s in local region far again; do echo "$n $s vs no limit: $(scripts/data/bench-transit.py compare "$W/ref/out/same-base/$s" "$W/out/$n/$s" | tail -4)"; done | tee -a "$W/logs/compare.txt"
+          done <<<"$RUNS"
+        env:
+          RUNS: |
+            touched 14g 1
+            2g-random 2g 1
+            3g-random 3g 1
+            3g-ahead 3g
       - if: always()
         run: tar -C "$W" --zstd -cf "$W/serve.tar.zst" out logs places.json
       - if: always()
