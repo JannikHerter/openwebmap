@@ -2,6 +2,7 @@ package org.openwebmap.app.map
 
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.Snap
+import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.model.Route
 
 /** Route metadata can change while its immutable geometry stays the same. */
@@ -47,4 +48,22 @@ internal class TraveledLine {
     private companion object {
         const val STEP = 128
     }
+}
+
+/** The spot [meters] before this one on its line. */
+internal fun Snap.back(line: List<LngLat>, meters: Double): Snap {
+    if (meters <= 0 || index !in line.indices) return this
+    var left = meters
+    var to = point
+    for (i in index downTo 0) {
+        val from = line[i]
+        val length = distanceM(from, to)
+        if (length >= left) {
+            val f = left / length
+            return copy(index = i, point = LngLat(to.lon + (from.lon - to.lon) * f, to.lat + (from.lat - to.lat) * f), alongM = alongM - meters)
+        }
+        left -= length
+        to = from
+    }
+    return copy(index = 0, point = line.first(), alongM = 0.0)
 }

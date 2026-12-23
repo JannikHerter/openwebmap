@@ -136,6 +136,7 @@ import org.openwebmap.app.ui.Fold
 import org.openwebmap.app.ui.OwmScreen
 import org.openwebmap.app.ui.OwmTheme
 import org.openwebmap.app.data.ThemeChoice
+import org.openwebmap.app.map.VehicleView
 import org.openwebmap.app.uitest.JvmComposeRule
 import org.openwebmap.app.uitest.PICTURES
 import org.robolectric.shadows.ShadowLog
@@ -1298,6 +1299,14 @@ open class AppFlowTest : AppTest() {
             }
         }
         compose.waitUntil(15_000) { isAt(ahead) }
+
+        // The car stands still on the screen meanwhile, until the camera no longer follows it.
+        fun rides() = onMap { _, view -> (0 until view.childCount).any { view.getChildAt(it).run { this is VehicleView && isShown } } }
+        assertTrue(rides())
+        compose.onNodeWithTag("navOverview").performClick()
+        compose.waitUntil(15_000) { !rides() }
+        compose.onNodeWithTag("navRecenter").performClick()
+        compose.waitUntil(15_000) { rides() }
     }
 
     @Test

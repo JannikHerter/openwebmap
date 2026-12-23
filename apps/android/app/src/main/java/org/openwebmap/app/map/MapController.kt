@@ -221,6 +221,13 @@ private const val LAYER_RADAR = "owm-radar"
 /** One frame of the rain radar: an image over the radar's area (web: weather/RadarLayer.tsx). */
 data class RadarImage(val url: String, val bounds: BBox, val minZoom: Float)
 private const val IMG_CONE = "owm-me-cone"
+
+/** The way to the vehicle before the camera rides along with it: over before the next position comes. */
+private const val CATCH_UP_MS = 600
+
+/** The camera rides in short straight moves. Each is planned a little longer than it gets, so it never stops. */
+private const val LEG_MS = 200L
+private const val LEG_PLANNED_MS = 250L
 private const val IMG_SIGNAL = "owm-sketch-signal"
 /**
  * The transit layer's badge (the style's `owm-pt-badge`): pixel ratio 2, the SDF falling over
@@ -326,7 +333,13 @@ fun NavState.navigationPuck(heading: Double? = null): MePuck? {
  * phone's map and the car's. Everything set here survives a style change (light/dark,
  * satellite): the data is kept and put back when the new style has loaded.
  */
-class MapController(private val context: Context, val map: MapLibreMap, private val archives: ArchiveVersions) {
+class MapController(
+    private val context: Context,
+    val map: MapLibreMap,
+    private val archives: ArchiveVersions,
+    /** Draws the vehicle while the camera rides along (none on the car's screen: [ride] is [follow] there). */
+    private val vehicle: VehicleView? = null,
+) {
     private val scope = MainScope()
     private var preparing: Job? = null
     private var style: Style? = null
@@ -404,6 +417,8 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
     fun destroy() {
         archives.removeListener(onArchiveChange)
         scope.cancel()
+        path = null
+        mainHandler.removeCallbacks(leadOn)
         restyle = null
         styleKey = null
         styleRequest++
@@ -1361,7 +1376,7 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
     )
 
     private fun meFeatures(style: Style): FeatureCollection {
-        val puck = me ?: return FeatureCollection.fromFeatures(emptyList())
+        val puck = me?.takeIf { path == null } ?: return FeatureCollection.fromFeatures(emptyList())
         val props = JsonObject()
         puck.bearing?.let { props.addProperty("bearing", it) }
         puck.icon?.let { icon ->
@@ -1427,9 +1442,15 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
      * no `shape`: none.
      */
     fun setTraveled(shape: List<LngLat>?, snap: Snap?) {
+        driven = shape to snap
+        // (while riding, the line ends under the vehicle: [lead])
+        if (path == null) drawTraveled(snap)
+    }
+
+    private fun drawTraveled(snap: Snap?) {
         val prefix = traveled.prefix
         val end = traveled.end
-        traveled.update(shape, snap)
+        traveled.update(driven.first, snap)
         if (prefix !== traveled.prefix) overlays[SRC_ROUTE_PREFIX]?.setGeoJson(traveledFeatures(traveled.prefix))
         if (end !== traveled.end) overlays[SRC_ROUTE_TRAVELED]?.setGeoJson(traveledFeatures(traveled.end))
     }
@@ -1452,8 +1473,97 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
     fun setMe(puck: MePuck?) {
         if (puck == me) return
         me = puck
+        if (path != null) {
+            if (puck.rides()) {
+                turnVehicle()
+                return
+            }
+            stopRiding()
+        }
+        drawMe()
+    }
+
+    private fun drawMe() {
         val loaded = style ?: return
         overlays[SRC_ME]?.setGeoJson(meFeatures(loaded))
+    }
+
+    /** With the compass beam under it, it stays on the map. */
+    private fun MePuck?.rides() = this?.icon != null && heading == null
+
+    // ---- riding along ------------------------------------------------------------------------
+
+    /** Set once the camera has caught up with the vehicle: that stands still on the screen, the map moves under it. */
+    private var path: RidePath? = null
+    private var rodeAtMs = 0L
+    private var driven: Pair<List<LngLat>?, Snap?> = null to null
+    private val leadOn = Runnable { lead() }
+    private val hideVehicle = Runnable { vehicle?.hide() }
+
+    /** Follow a vehicle at an even pace along the [shape] of its route, without a stop at each position ([RidePath]). */
+    internal fun ride(to: RideView, shape: List<LngLat>) {
+        if (vehicle == null || !me.rides()) return follow(to.at, to.bearing, to.zoom, to.tilt)
+        val now = SystemClock.uptimeMillis()
+        val since = now - rodeAtMs
+        rodeAtMs = now
+        val path = path
+        if (path == null) follow(to.at, to.bearing, to.zoom, to.tilt, CATCH_UP_MS) { startRiding(to, shape) }
+        else {
+            path.step(to, shape, now, since)
+            lead()
+        }
+        intent = { if (this.path == null) ride(to, shape) else lead() }
+        followed = intent
+    }
+
+    private fun startRiding(at: RideView, shape: List<LngLat>) {
+        val icon = me?.icon
+        if (path != null || icon == null || !me.rides()) return
+        path = RidePath(at, shape)
+        mainHandler.removeCallbacks(hideVehicle)
+        vehicle?.hide()
+        vehicle?.show(icon)
+        placeVehicle(0)
+        turnVehicle()
+        drawMe()
+    }
+
+    /** Moves the camera to where the vehicle is a moment from now, and so on until it has arrived. */
+    private fun lead() {
+        val path = path ?: return
+        mainHandler.removeCallbacks(leadOn)
+        val now = SystemClock.uptimeMillis()
+        val next = path.at(now + LEG_PLANNED_MS)
+        val position = CameraPosition.Builder().target(LatLng(next.at.lat, next.at.lon)).zoom(next.zoom).tilt(next.tilt).padding(padding)
+        next.bearing?.let { position.bearing(it) }
+        map.easeCamera(CameraUpdateFactory.newCameraPosition(position.build()), LEG_PLANNED_MS.toInt(), false)
+        drawTraveled(path.at(now + LEG_MS / 2).snap ?: driven.second)
+        if (now < path.endMs) mainHandler.postDelayed(leadOn, LEG_MS)
+    }
+
+    /** Back to the symbol on the map, where the vehicle is seen now. */
+    fun stopRiding() {
+        val at = path?.at(SystemClock.uptimeMillis())?.at ?: return
+        path = null
+        mainHandler.removeCallbacks(leadOn)
+        val puck = me
+        if (puck?.icon != null) me = puck.copy(at = at)
+        drawMe()
+        // (the symbol is on the map a few frames later)
+        mainHandler.postDelayed(hideVehicle, 80)
+    }
+
+    private fun placeVehicle(durationMs: Long) {
+        val (l, t, r, b) = padding.map { it.toFloat() }
+        vehicle?.place((l + map.width - r) / 2, (t + map.height - b) / 2, durationMs)
+    }
+
+    /** Which way it points on the screen: up, unless the map keeps north up. */
+    private fun turnVehicle() {
+        val puck = me ?: return
+        val path = path ?: return
+        puck.icon?.let { vehicle?.show(it) }
+        vehicle?.turn((puck.bearing ?: 0.0) - (path.to.bearing ?: map.cameraPosition.bearing), path.endMs - SystemClock.uptimeMillis())
     }
 
     /**
@@ -1512,6 +1622,7 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
     fun onUserMoved() {
         intent = null
         zoomStep = null
+        stopRiding()
     }
 
     /** Room the panels take from the map: the camera keeps what it shows clear of them. */
@@ -1521,7 +1632,8 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
         padding = next
         val again = intent
         if (again != null) again(false)
-        else map.moveCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().padding(padding).build()))
+        if (path != null) placeVehicle(LEG_PLANNED_MS)
+        if (again == null) map.moveCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().padding(padding).build()))
     }
 
     /**
@@ -1532,6 +1644,7 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
      */
     private fun move(position: CameraPosition.Builder, durationMs: Int, fly: Boolean = false) {
         zoomStep = null
+        stopRiding()
         val update = CameraUpdateFactory.newCameraPosition(position.padding(padding).build())
         when {
             durationMs <= 0 -> map.moveCamera(update)
@@ -1624,12 +1737,27 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
      * short: the camera goes on for the time left. A jump would skip the way to this position,
      * a stop would wait for the next one.
      */
-    fun follow(at: LngLat, bearing: Double?, zoom: Double, tilt: Double, durationMs: Int = 900) {
+    fun follow(
+        at: LngLat,
+        bearing: Double?,
+        zoom: Double,
+        tilt: Double,
+        durationMs: Int = 900,
+        onArrive: () -> Unit = {},
+    ) {
         followedUntilMs = SystemClock.uptimeMillis() + durationMs
+        val arrival = object : MapLibreMap.CancelableCallback {
+            override fun onCancel() = Unit
+            override fun onFinish() { if (intent != null && intent === followed) onArrive() }
+        }
         val go = { _: Boolean ->
             val position = CameraPosition.Builder().target(LatLng(at.lat, at.lon)).zoom(zoom).tilt(tilt)
             bearing?.let { position.bearing(it) }
-            move(position, (followedUntilMs - SystemClock.uptimeMillis()).toInt())
+            stopRiding()
+            zoomStep = null
+            val update = CameraUpdateFactory.newCameraPosition(position.padding(padding).build())
+            val left = (followedUntilMs - SystemClock.uptimeMillis()).toInt()
+            if (left > 0) map.easeCamera(update, left, arrival) else map.moveCamera(update)
         }
         followed = go
         intent = go
@@ -1638,7 +1766,8 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
 
     /** MapLibre stops the camera on every tap: on to the position it was following. */
     fun onTapped() {
-        if (intent === followed && SystemClock.uptimeMillis() < followedUntilMs) intent?.invoke(true)
+        if (path != null) lead()
+        else if (intent === followed && SystemClock.uptimeMillis() < followedUntilMs) intent?.invoke(true)
     }
 
     fun resetNorth() {

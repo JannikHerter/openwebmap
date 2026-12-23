@@ -29,6 +29,7 @@ import org.openwebmap.app.R
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.map.MapController
 import org.openwebmap.app.map.MapTap
+import org.openwebmap.app.map.VehicleView
 
 /** Absolute change in distance between the two fingers, in pixels per millisecond. */
 private fun MotionEvent.pinchSpeed(previous: MotionEvent?): Float {
@@ -77,8 +78,10 @@ fun MapSurface(events: MapEvents, modifier: Modifier = Modifier) {
             onCreate(null)
             // lets UI tests and screen readers find the map
             contentDescription = label
+            val vehicle = VehicleView(context)
+            addView(vehicle)
             getMapAsync { map ->
-                val controller = MapController(context, map, container.archiveVersions)
+                val controller = MapController(context, map, container.archiveVersions, vehicle)
                 shown[0] = controller
                 container.mapPois.add(controller)
                 map.addOnMapClickListener { latLng ->
