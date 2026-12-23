@@ -1,4 +1,4 @@
-// @vitest-environment happy-dom
+// @vitest-environment page
 import { expect, test, vi } from "vitest";
 import type { LngLat } from "../lib/geo.ts";
 import {
@@ -194,6 +194,35 @@ test("active reports arrive independently of a slow or failed comparison", async
   await comparison.resolve(new Response("", { status: 503 }));
   expect($(".route-incidents")?.textContent).toContain("A slowdown");
   expect(drive.count("reports")).toBe(2);
+});
+
+test.each([
+  // its own roads are jammed: usually they are quicker still than the router's best
+  { usualS: 900, says: "5 min slower due to traffic" },
+  // its own roads flow, but the usual way is jammed
+  { usualS: 1200, says: "2 min slower due to traffic" },
+])("a preselected alternative says what traffic costs: $says", async ({ usualS, says }) => {
+  const from: LngLat = [7, 51];
+  const to: LngLat = [7.2, 51];
+  const way = (lat: number, time: number) => ({
+    trip: straightTrip([from, to], { lines: [[from, [7.1, lat], to]], summary: { time } }),
+  });
+  // biome-ignore lint/suspicious/noExplicitAny: Valhalla's request, as the test reads it
+  const live = (body: any) => body.costing_options?.auto?.speed_types.includes("current");
+  const { $, $$ } = await openApp("/?dir=7,51;7.2,51&names=Origin|Destination&mode=auto", {
+    routes: {
+      ...straightRoutes((body) =>
+        body.exclude_locations ? way(51.03, 1200) : way(51, live(body) ? 1300 : 1080),
+      ),
+      "/api/route/trace_route": async (request) =>
+        live(await bodyOf(request)) === false
+          ? { trip: { summary: { time: usualS } } }
+          : { matchings: [] },
+    },
+  });
+  await waitFor(() => expect($(".traffic-summary")?.textContent).toBe(says));
+  expect($('.route-option[aria-pressed="true"]')?.textContent).toContain("Fastest");
+  expect($$(".route-option")[0]?.getAttribute("aria-pressed")).toBe("false");
 });
 
 test("the Start bar explains a closure only once lifting it changes the live route", async () => {

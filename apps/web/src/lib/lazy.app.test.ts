@@ -1,3 +1,4 @@
+// @vitest-environment page
 import { createElement } from "react";
 import { renderToString } from "react-dom/server";
 import { describe, expect, it } from "vitest";
@@ -33,5 +34,25 @@ describe("lazyNamed", () => {
     fail = false;
     await View.preload();
     expect(renderToString(createElement(View, { name: "c" }))).toContain("hello c");
+  });
+
+  it("asks again for a stylesheet that failed, before it loads a view", async () => {
+    const link = document.createElement("link");
+    link.rel = "stylesheet";
+    document.head.append(link);
+    link.dispatchEvent(new Event("error"));
+    let loads = 0;
+    const View = lazyNamed(async () => {
+      loads++;
+      return { Hello };
+    }, "Hello");
+    const loading = View.preload();
+    const again = document.head.querySelector("link");
+    expect(again).not.toBe(link);
+    await Promise.resolve();
+    expect(loads).toBe(0);
+    again?.dispatchEvent(new Event("load"));
+    await loading;
+    expect(loads).toBe(1);
   });
 });

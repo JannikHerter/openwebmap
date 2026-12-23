@@ -409,33 +409,36 @@ For country XX (examples: Austria, Switzerland). Data scripts run in the main ch
 
 **1. Region definition (data)**
 
-5. `scripts/data/regions.sh`: `GEOFABRIK_EXTRACTS` (Geofabrik path; add microstates
-   separately: `europe/liechtenstein`, `europe/monaco`), `PHOTON_COUNTRIES` (GraphHopper's
-   folder name from download1.graphhopper.com/public/europe/), `COUNTRY_RELATIONS` (the
-   admin_level=2 relation; e.g. AT 16239, CH 51701, LI 1155955, FR 2202162, MC 1124039,
-   DK 50046, CZ 51684, PL 49715 _(verify on openstreetmap.org)_), `TILES_BBOX` (or a
-   `TILES_REGION` outline).
-6. `scripts/data/valhalla-limits.sh`: `max_distance` if the region is wider than ~1 500 km.
+5. Add a `country` row to `scripts/data/regions.sh` and widen `TILES_BBOX`. Give the
+   lowercase ISO code, complete OSM admin_level=2 relation, Geofabrik path and, only
+   if different, Photon path. Include microstates separately. A shared dump such as
+   `europe/switzerland-liechtenstein` goes on both rows and is imported once.
+6. Check the longest journeys before changing `ROAD_ROUTE_LIMIT_M` in the same file.
+   Valhalla and both clients use it for cars, trucks and motorcycles. The limit
+   applies to the sum of straight-line legs.
 7. `scripts/data/offline-regions.tsv`: the country's offline regions.
 8. `scripts/data/mosmix-stations.ts` `BBOX`, then regenerate
    `apps/places/src/weather/mosmix-stations.json`.
 
 **2. Apps: region and countries**
 
-9. `apps/web/src/config.ts`: `REGION_BOUNDS` (= `TILES_BBOX`), `COUNTRIES_BOUNDS`, check
-   `PHONE_CAMERA_BOUNDS`.
-10. `apps/web/src/lib/region.ts`: `Country`, an outline for `countryAt`, states for holidays;
-    callers: `transit/fares.ts` (`stopCountry`), `fuel/fuel.ts`, `place/openingHours.ts`,
-    `ui/area.ts`, `transit/coverage.ts`, `directions/DirectionsPanel.tsx`. Tests:
-    `region.test.ts`.
-11. Android: `core/geo/Region.kt` (same as 9–10), `core/api/TransitFares.kt`,
-    `core/api/TransitCoverage.kt`, `core/model/TrafficSummary.kt`, `core/api/Fuel.kt`; then
-    `pnpm --filter @openwebmap/web export-native-style` (the styles carry the region
-    polygon) and commit `apps/android/app/src/main/assets/style/`.
-12. `apps/places/src/reviews.ts` `REVIEW_BOUNDS`; `apps/places/src/radar.ts`
-    `RADAR_BOUNDS` if the radar source changes.
-13. Texts: `outsideRegion` (web `lib/locales/*.json`, 6 languages; Android
-    `res/values*/strings.xml`, 4), transit coverage strings, `apps/web/index.html`, README.md,
+9. From the repository root with dependencies installed, run
+   `node scripts/data/region-clients.ts data/valhalla-next/admins.sqlite` against the
+   expanded graph. Build the image first if needed with
+   `docker build -t openwebmap/datatools:local infra/datatools`. For the seven built-in
+   countries, omit the file and Docker. The generator preserves their outlines and
+   simplifies additional country boundaries for client coverage hints only.
+10. Commit `packages/shared/src/region.ts`, `apps/web/src/lib/region-areas.ts` and
+    Android's `core/geo/RegionData.kt`. Run `pnpm --filter @openwebmap/web export-native-style`
+    and commit the updated styles in `apps/android/app/src/main/assets/style/`. Run
+    `pnpm check` and `pnpm --filter @openwebmap/web build && pnpm budgets`. Check
+    border towns and that trips across the region fit beside and above the panel.
+11. Check holidays, fuel and fares. Add countries to `TIMETABLES` in web
+    `transit/coverage.ts` and Android `core/api/TransitCoverage.kt` only when their
+    local timetables are available. Road coverage alone leaves the warning in place.
+12. The places service takes its region from the shared box. Check `RADAR_BOUNDS`
+    in `apps/places/src/radar.ts` if the radar source changes.
+13. Texts: transit coverage strings, `apps/web/index.html`, README.md,
     AGENTS.md "Current region", docs/architecture.md, docs/development.md.
 
 **3. Search**

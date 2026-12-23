@@ -48,17 +48,23 @@ function panelRect(): DOMRect | undefined {
  * Map padding that keeps content clear of the UI that covers the map: the sidebar on
  * desktop, the bottom sheet (and the search bar above it) on mobile. Measured from the DOM,
  * so it is right whatever size the sheet currently has.
+ * For fitBounds and cameraForBounds: `fitPadding`.
  */
-export function mapPadding(extra = 40): PaddingOptions {
+export function mapPadding(extra = 40, trip = false): PaddingOptions {
   const rect = panelRect();
   const vh = window.innerHeight;
+  // The draggable start marker needs its radius and a gap above the scale.
+  const scale = trip
+    ? document.querySelector(".maplibregl-ctrl-scale")?.getBoundingClientRect()
+    : undefined;
+  const aboveScale = scale?.height ? vh - scale.top + 12 : 0;
   // category chips next to the search bar (home and place views)
   const chips = document.querySelector(".search-chips .chips")?.getBoundingClientRect();
   const chipsBottom = chips && chips.height > 0 ? chips.bottom : 0;
   if (!isMobile()) {
     return {
       top: Math.max(extra, chipsBottom + 12),
-      bottom: extra,
+      bottom: Math.max(extra, aboveScale),
       // the side panel is on the inline start: the right in Arabic, the map buttons left
       ...(direction === "rtl"
         ? { left: extra + 50, right: (rect ? window.innerWidth - rect.left : 0) + extra }
@@ -79,7 +85,29 @@ export function mapPadding(extra = 40): PaddingOptions {
   const home = document.querySelector(".panel")?.classList.contains("home-panel") ?? false;
   const atTop = rect.top < vh / 3 && (rect.bottom < vh / 2 || home);
   if (atTop) return { top: Math.max(top, rect.bottom + 16), bottom: extra, left: 24, right: 24 };
-  return { top, bottom: Math.max(extra, vh - sheetTop + 16), left: 24, right: 60 };
+  // The scale sits on the sheet. Keep its clearance relative to the usual
+  // sheet height even while the user has opened a taller card.
+  const gap = Math.max(16, aboveScale - (vh - rect.top));
+  // 12 px inset, 42 px button and the pin's 15 px half-width plus a gap.
+  const side = trip ? 72 : 60;
+  return {
+    top,
+    bottom: Math.max(extra, vh - sheetTop + gap),
+    ...(direction === "rtl" ? { left: side, right: 24 } : { left: 24, right: side }),
+  };
+}
+
+/**
+ * `mapPadding` as options for fitBounds and cameraForBounds. A flight leaves its padding on the
+ * map, and they'd add this one to it: twice a phone's sheet doesn't fit the screen, and the map
+ * then doesn't move at all. So it replaces the one on the map, if there is one (not always: with
+ * `absolutePadding` MapLibre 6.19 fits a globe to the whole canvas, under the panels too).
+ */
+export function fitPadding(map: MapLibreMap, extra?: number) {
+  return {
+    padding: mapPadding(extra),
+    absolutePadding: Object.values(map.getPadding()).some(Boolean),
+  };
 }
 
 /** Show a street or transit trip clear of the directions panel. A place's flyTo
@@ -90,7 +118,7 @@ export function fitTrip(
   bounds: [number, number, number, number],
   { margin, ...options }: { duration: number; margin?: number; maxZoom?: number },
 ) {
-  const padding = mapPadding(margin);
+  const padding = mapPadding(margin, true);
   // The destination pin extends 40px above its coordinate. Leave a small gap too.
   padding.top = Math.max(padding.top ?? 0, 48);
   if (Object.values(map.getPadding()).some(Boolean))

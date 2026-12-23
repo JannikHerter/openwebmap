@@ -1,11 +1,19 @@
 import type { LezProperties } from "@openwebmap/shared";
 import { useEffect, useState } from "react";
 import type { Route, Vehicle } from "../directions/valhalla.ts";
-import { t } from "../lib/i18n.ts";
+import { locale, t } from "../lib/i18n.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { loadZones, zonesOnRoute } from "./lez.ts";
 
-function rule(z: LezProperties): string {
+function rule(z: LezProperties, route: Route): string {
+  if (z.car && route.costing === "auto") {
+    const { diesel, petrol, edited } = z.car;
+    const date = new Date(edited).toLocaleDateString(locale, {
+      dateStyle: "medium",
+      timeZone: "UTC",
+    });
+    return t("lezCarRules", { diesel: `Euro ${diesel}`, petrol: `Euro ${petrol}`, date });
+  }
   if (z.sticker === "green") return t("lezGreenSticker");
   if (z.kind === "zero_emission") return t("lezZeroEmission");
   return t("lezCheckVehicle");
@@ -32,7 +40,7 @@ export function RouteZones({ route, vehicle }: { route: Route; vehicle: Vehicle 
         <li key={z.name}>
           <Icon name="leaf" size={16} />
           <span>
-            {t("lezOnRoute", { zone: z.name })} <span className="muted">· {rule(z)}</span>
+            {t("lezOnRoute", { zone: z.name })} <span className="muted">· {rule(z, route)}</span>
             {z.url ? (
               <>
                 {" "}

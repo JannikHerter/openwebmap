@@ -1,0 +1,96 @@
+/* The measuring tool: loaded with it, after styles.css (which has its right-to-left rule). */
+
+.measure-aim {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+  pointer-events: none;
+}
+
+/* The preview marks the same spot as Enter. */
+body:has(.measure-aim) .map-crosshair {
+  display: none;
+}
+
+.measure-bar {
+  position: absolute;
+  z-index: 4;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  /* buttons wrapped to their own row stay at the end */
+  justify-content: flex-end;
+  gap: 12px;
+  background: var(--bg-elevated);
+  color: var(--fg);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 10px 14px;
+  /* centred with left: 50%, an auto width would end at the screen's middle; when narrow, the
+     buttons go to their own row and leave the hint the width */
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  flex-wrap: wrap;
+}
+
+/* the measure bar takes the offline notice's place: measuring works offline, the notice is
+   about search, routes and traffic */
+body:has(.measure-bar) .offline-notice {
+  display: none;
+}
+
+.measure-bar > div {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+}
+
+.measure-total {
+  font-size: 1.2em;
+  font-variant-numeric: tabular-nums;
+}
+
+/* beside the side panel, under the category chips: the bottom of the map has the radar bar,
+   the traffic alert, the scale and the imagery credit */
+@media (min-width: 768px) {
+  .measure-bar {
+    top: 72px;
+    bottom: auto;
+    left: calc(50% + var(--panel-width) / 2);
+    max-width: calc(100vw - var(--panel-width) - 32px);
+  }
+
+  /* a live location is watched: under its banner (one line here) */
+  body:has(.live-banner) .measure-bar {
+    top: 128px;
+  }
+}
+
+@media (width < 768px) {
+  .measure-bar {
+    /* under the search box and chips, the width of the screen (the bottom has the map
+       buttons, the radar bar and the traffic alert) */
+    top: calc(env(safe-area-inset-top) + 136px);
+    bottom: auto;
+    /* clear of the map buttons, which reach up here on a landscape phone */
+    inset-inline: 12px 64px;
+    gap: 8px;
+    padding: 8px 10px;
+    width: auto;
+    max-width: none;
+    transform: none;
+  }
+
+  .measure-bar .action {
+    padding-inline: 10px;
+  }
+
+  /* a live location is watched: under its banner (up to two lines here) */
+  body:has(.live-banner) .measure-bar {
+    top: calc(env(safe-area-inset-top) + 208px);
+  }
+}

@@ -1,4 +1,4 @@
-// @vitest-environment happy-dom
+// @vitest-environment page
 import type { StreetLink, StreetPicture } from "@openwebmap/shared";
 import { expect, test, vi } from "vitest";
 import {

@@ -23,6 +23,7 @@ import {
   walkTargets,
   wayToward,
 } from "./walk.ts";
+import "./streetViewer.css";
 
 /** WebGL viewer, loaded with the first 360° picture. */
 const SphereView = lazyNamed(() => import("./SphereView.tsx"), "default");

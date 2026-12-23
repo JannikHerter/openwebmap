@@ -3,7 +3,7 @@
  *
  * GitHub's own `/releases/latest` link skips pre-releases (all app releases so far are
  * marked as one) and the APK's file name carries the version, so no fixed link points at the
- * newest APK. This asks GitHub's API at most once an hour and redirects to it.
+ * newest APK. This looks it up in GitHub's API at most once an hour and redirects to it.
  */
 
 /** The parts of a release in GitHub's REST API (GET /repos/{repo}/releases) we read. */
@@ -41,6 +41,12 @@ export function latestApk(releases: GithubRelease[]): ApkRelease | undefined {
 const HOUR = 3_600_000;
 /** After a failed lookup, don't ask again for this long (unauthenticated: 60 requests/hour). */
 const RETRY_MS = 5 * 60_000;
+/**
+ * Other releases of the repository (our MapLibre builds) can fill whole pages before the newest
+ * app release. 100 per page is GitHub's maximum; the page limit protects the request quota.
+ */
+const PER_PAGE = 100;
+const MAX_PAGES = 10;
 
 export class AndroidReleases {
   private cached: { at: number; release: ApkRelease | undefined } | undefined;
@@ -60,12 +66,12 @@ export class AndroidReleases {
     this.now = now;
   }
 
-  /** The releases page, for when no APK is known. */
+  /** The releases page, for when no APK is known: only releases whose notes name an APK. */
   get releasesPage(): string {
-    return `https://github.com/${this.repo}/releases`;
+    return `https://github.com/${this.repo}/releases?q=apk`;
   }
 
-  /** The newest APK; the last known one while GitHub can't be reached. */
+  /** The newest APK; the last known one while GitHub can't be reached or lists none. */
   async latest(): Promise<ApkRelease | undefined> {
     const now = this.now();
     if (this.cached && now - this.cached.at < HOUR) return this.cached.release;
@@ -78,15 +84,7 @@ export class AndroidReleases {
 
   private async fetchLatest(): Promise<ApkRelease | undefined> {
     try {
-      const res = await this.fetchFn(
-        `https://api.github.com/repos/${this.repo}/releases?per_page=30`,
-        {
-          headers: { "user-agent": this.userAgent, accept: "application/vnd.github+json" },
-          signal: AbortSignal.timeout(10_000),
-        },
-      );
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const release = latestApk((await res.json()) as GithubRelease[]);
+      const release = (await this.findLatest()) ?? this.cached?.release;
       this.cached = { at: this.now(), release };
       return release;
     } catch (err) {
@@ -94,5 +92,23 @@ export class AndroidReleases {
       this.failedAt = this.now();
       return this.cached?.release;
     }
+  }
+
+  /** Reads the list (roughly newest first, not by publishing date) up to a page with an app. */
+  private async findLatest(): Promise<ApkRelease | undefined> {
+    for (let page = 1; page <= MAX_PAGES; page++) {
+      const res = await this.fetchFn(
+        `https://api.github.com/repos/${this.repo}/releases?per_page=${PER_PAGE}&page=${page}`,
+        {
+          headers: { "user-agent": this.userAgent, accept: "application/vnd.github+json" },
+          signal: AbortSignal.timeout(10_000),
+        },
+      );
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const release = latestApk((await res.json()) as GithubRelease[]);
+      if (release || !res.headers.get("link")?.includes('rel="next"')) return release;
+    }
+    console.warn(`android releases: no app in the newest ${MAX_PAGES * PER_PAGE} releases`);
+    return undefined;
   }
 }

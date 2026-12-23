@@ -1,4 +1,4 @@
-// @vitest-environment happy-dom
+// @vitest-environment page
 import type { SourceStatus, SourcesResponse } from "@openwebmap/shared";
 import { expect, test } from "vitest";
 import { button, click, openApp, screen, waitFor } from "../test/app.tsx";

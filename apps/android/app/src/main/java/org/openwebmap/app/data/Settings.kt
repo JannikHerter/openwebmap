@@ -71,6 +71,8 @@ data class Prefs(
     val rememberRecent: Boolean = true,
     /** Record a timeline of where the phone was, on this phone only (off until switched on). */
     val timeline: Boolean = false,
+    /** Name in this phone's speech engine. Null lets the app choose an offline voice. */
+    val guidanceVoice: String? = null,
     /** Ask about once a day whether a newer app is out (only builds with an update check: `AppUpdater`). */
     val updateCheck: Boolean = true,
 ) {
@@ -201,6 +203,7 @@ class Settings(context: Context) {
             parked = store.getString("parked", null)?.let { runCatching { Json.decodeFromString<ParkedCar>(it) }.getOrNull() },
             rememberRecent = store.getBoolean("rememberRecent", true),
             timeline = local.getBoolean("timeline", false),
+            guidanceVoice = local.getString("guidanceVoice", null),
             updateCheck = local.getBoolean("updateCheck", true),
         )
     }
@@ -251,6 +254,7 @@ class Settings(context: Context) {
         }
         local.edit {
             putBoolean("timeline", p.timeline)
+            putString("guidanceVoice", p.guidanceVoice)
             putString("regionUpdateServer", p.serverUrl.takeIf { p.autoUpdateRegions })
             putBoolean("updateCheck", p.updateCheck)
         }
