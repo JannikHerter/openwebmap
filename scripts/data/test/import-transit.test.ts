@@ -1,4 +1,5 @@
-// scripts/data/import-transit.sh: which feeds must not be imported from their zip.
+// scripts/data/import-transit.sh: which feeds must not be imported from their zip, and the
+// import container's memory limit.
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -59,5 +60,23 @@ describe("seated_transfers", () => {
     const broken = join(dir, "broken.zip");
     writeFileSync(broken, "not a zip");
     expect(seated(broken)).toBe(false);
+  });
+});
+
+describe("memory_limit", () => {
+  const body = script.match(/^memory_limit\(\) \{[^\n]*\n[\s\S]*?\n\}\n/m)?.[0] ?? "";
+  const limit = (mem: string) =>
+    spawnSync("bash", ["-euc", `${body}memory_limit "$1"`, "_", mem], { encoding: "utf8" });
+
+  it("limits the container, with 12 GB of swap on top", () => {
+    expect(limit("11g")).toMatchObject({ status: 0, stdout: "--memory 11g --memory-swap 23g\n" });
+  });
+
+  it("sets no limit for none", () => {
+    expect(limit("none")).toMatchObject({ status: 0, stdout: "" });
+  });
+
+  it("refuses a value it can't add the swap to", () => {
+    for (const mem of ["", "11000m", "11", "no"]) expect(limit(mem).status).toBe(1);
   });
 });
