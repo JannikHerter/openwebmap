@@ -42,6 +42,11 @@ describe("outsideTransitCoverage", () => {
     const paris: LngLat = [2.3522, 48.8566];
     expect(outsideTransitCoverage([paris])).toBeUndefined();
     expect(partialTransitCoverage([paris])).toBe("fr");
+    const kosice: LngLat = [21.2611, 48.7164];
+    const vilnius: LngLat = [25.2797, 54.6872];
+    expect(partialTransitCoverage([kosice])).toBe("sk"); // Bratislava's city transport only
+    expect(outsideTransitCoverage([vilnius])).toBeUndefined();
+    expect(partialTransitCoverage([vilnius])).toBeUndefined();
   });
 
   it("knows Austrian cities", () => {

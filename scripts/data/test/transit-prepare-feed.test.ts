@@ -498,6 +498,36 @@ describe("transit-prepare-feed.py", () => {
     );
   });
 
+  it("classes trains whose line has the train's number in its name", () => {
+    const routes = (types: number[]) =>
+      "route_id,route_short_name,route_type\n" +
+      ["EC 114", "EN 415", "ICS 11", "IC 503", "IC", "LP 3164", "RE 5"]
+        .map((name, i) => `r${i + 1},${name},${types[i]}\n`)
+        .join("");
+    run(feed({ ...FILES, "routes.txt": routes([2, 2, 2, 2, 2, 2, 2]) }));
+    // "IC" alone can be a regional network's line
+    expect(out("routes.txt")).toBe(routes([102, 105, 102, 102, 2, 2, 2]));
+  });
+
+  it("empties the colours of white lines, which GTFS means by no colour", () => {
+    const routes = (rows: string[]) =>
+      `route_id,route_short_name,route_type,route_color,route_text_color\n${rows.join("\n")}`;
+    const zip = feed({
+      ...FILES,
+      "routes.txt": routes([
+        "r1,1,0,ffffff,000000",
+        'r2,"2, a",3,#FFFFFF,007f7f',
+        "r3,3,3,fffffe,000000",
+        "r4,4,3,,FFFFFF",
+        "r5,5,3,FFFFFF,000000", // no line break at the end
+      ]),
+    });
+    expect(run(zip)).toContain("3 white lines");
+    expect(out("routes.txt")).toBe(
+      routes(["r1,1,0,,", 'r2,"2, a",3,,', "r3,3,3,fffffe,000000", "r4,4,3,,FFFFFF", "r5,5,3,,"]),
+    );
+  });
+
   it("classes SNCF's trains by the product in their stop ids", () => {
     const products = {
       t1: "Train TER",

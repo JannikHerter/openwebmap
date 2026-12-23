@@ -7,7 +7,7 @@
                             [--bus-class TYPE] [--headsigns none] [--trip-transfers drop]
 
 Writes the feed's files into OUT_DIR (through OUT_DIR.part, renamed when complete) and prints
-what it changed. Six reasons (docs/data-sources/transit.md#import-memory):
+what it changed. Seven reasons (docs/data-sources/transit.md#import-memory):
 
 1. **A folder, not a zip.** MOTIS (nigiri) unpacks each file of a zip into its heap, the
    whole stop_times.txt at once (4.5 GB for DELFI), next to the trips it is building from
@@ -22,7 +22,7 @@ what it changed. Six reasons (docs/data-sources/transit.md#import-memory):
    International's ICE, Eurostar, EuroCity, Nightjet and GoVolta, Luxembourg's has CFL's
    TGV. MOTIS takes route_type 2 as regional, so "local and regional transport only" kept
    them (an ICE between Köln and Düsseldorf from the Dutch copy of the train). Their
-   routes.txt rows get the class (CLASS) instead. Two kinds of feeds don't say it in a line's
+   routes.txt rows get the class (CLASS) instead, with a number behind the name too. Two kinds of feeds don't say it in a line's
    name (--rail-class, `rail_class` in transit-feeds.jsonl):
    - an operator's own file with nothing but such trains (Eurostar's lines are named "BEBMI ->
      FRPNO"): all its plain rail gets the route_type given. And the name (--rail-name, `rail_name`)
@@ -61,6 +61,9 @@ what it changed. Six reasons (docs/data-sources/transit.md#import-memory):
    0 minutes at 365 stops of Brno's file and 231 of Prague's. Rows for the change within one stop
    are left out, and those between two stops that have a time for all trips. The other rows stay,
    for the link: between two stops MOTIS takes at least 2 minutes and the walk.
+7. **White lines.** White is what GTFS means by no colour, but some publishers write it out (all
+   of Zagreb's lines). An app would draw a white line on the map and a white badge on white. Those
+   lines' two colour columns are emptied, and the apps take their own colours.
 
 Everything else is copied byte for byte. Exit status 1 when the feed can't be read: the
 caller then imports the zip as it is, unless the zip has stay-seated transfers (from the zip
@@ -96,6 +99,10 @@ CLASS = {
     "eurocity": "102", "eurocity direct": "102", "ec": "102", "ece": "102", "govolta": "102",
     "nightjet": "105", "nj": "105", "en": "105", "euronight": "105", "european sleeper": "105",
 }
+# the same where the name has the train's number too ("EC 114" in Slovenia's file). "IC" alone
+# isn't in CLASS: it can be a regional network's line
+NUMBERED_CLASS = {**CLASS, "ic": "102", "ics": "102"}
+NUMBERED = re.compile(r"(\D+?) ?\d+")
 # SNCF's products by the name in its stop ids → GTFS route_type, "2" for the regional ones.
 # "Train" is Ouigo's slower train on the old lines (Paris - Bordeaux)
 SNCF_CLASS = {
@@ -424,6 +431,13 @@ def filter_rows(src, dst, keep_trip, route_of=None, headsigns=None):
     return rows, kept
 
 
+def class_of(name):
+    """The route_type of a plain rail line by its name, None for a regional one."""
+    name = name.strip().lower()
+    numbered = NUMBERED.fullmatch(name)
+    return CLASS.get(name) or (NUMBERED_CLASS.get(numbered[1]) if numbered else None)
+
+
 def classify_routes(src, dst, rail_class=None, types=None, rail_name=None, bus_class=None):
     """routes.txt (binary files) with CLASS applied; returns the changed short names. Only a
     changed row is written anew, the others are copied byte for byte. `rail_class`: the
@@ -450,7 +464,7 @@ def classify_routes(src, dst, rail_class=None, types=None, rail_name=None, bus_c
             dst.write(line)
             continue
         route = r[rid]
-        classes = (types or {}).get(route) or [rail_class or CLASS.get(r[name].strip().lower()) or "2"]
+        classes = (types or {}).get(route) or [rail_class or class_of(r[name]) or "2"]
         for i, cls in enumerate(classes):
             if cls == "2" and not i:
                 # (the file's last line may have no line break, and another row can follow)
@@ -462,6 +476,30 @@ def classify_routes(src, dst, rail_class=None, types=None, rail_name=None, bus_c
                 r[name] = rail_name
             dst.write(csv_line(r, line))
     return changed
+
+
+def without_white(path):
+    """Empties the colours of the lines in a routes.txt whose colour is white; returns how many."""
+    with open(path, "rb") as src:
+        lines = src.readlines()
+    head = header(lines[0]) if lines else []
+    if "route_color" not in head:
+        return 0
+    color = head.index("route_color")
+    both = [color] + ([head.index("route_text_color")] if "route_text_color" in head else [])
+    white = 0
+    for i, line in enumerate(lines[1:], 1):
+        r = fields(line)
+        if len(r) != len(head) or r[color].strip().lstrip("#").lower() != "ffffff":
+            continue
+        for col in both:
+            r[col] = ""
+        lines[i] = csv_line(r, line) if line.endswith(b"\n") else csv_line(r, line).rstrip(b"\n")
+        white += 1
+    if white:
+        with open(path, "wb") as dst:
+            dst.writelines(lines)
+    return white
 
 
 def prepare(feed, out, first_day=None, days=None, drop_agencies=(), only_agencies=(), rail_class=None,
@@ -535,6 +573,8 @@ def prepare(feed, out, first_day=None, days=None, drop_agencies=(), only_agencie
                     lines = sorted(set(changed))
                     print(f"    {len(changed)} routes classed as long-distance: "
                           f"{', '.join(lines[:20])}{' …' if len(lines) > 20 else ''}")
+                if white := without_white(path):
+                    print(f"    {white} white lines have no colour now")
             elif (keep is not None and name in ("trips.txt", "stop_times.txt", "frequencies.txt")
                   or (moved or headsigns) and name == "trips.txt"):
                 with z.open(name) as raw, open(path, "wb") as dst:

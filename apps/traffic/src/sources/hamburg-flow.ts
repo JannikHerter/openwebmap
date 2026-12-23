@@ -57,7 +57,7 @@ const MAX_JAM_AGE_MS = 20 * 60_000;
 /** "dicht" slows only roads at least this fast (see `hamburgEdgeSpeed`). */
 const DENSE_MIN_KPH = 70;
 
-export type HamburgClass = "fliessend" | "dicht" | "zäh" | "gestaut";
+export type HamburgClass = "fliessend" | "dicht" | "zäh" | "stockend" | "gestaut";
 
 /**
  * Per class: the level drawn on the map, and the share of the free-flow speed assumed for
@@ -67,6 +67,8 @@ export const HAMBURG_CLASSES: Record<HamburgClass, { level: FlowLevel; ratio: nu
   fliessend: { level: "free", ratio: 1 },
   dicht: { level: "moderate", ratio: 0.55 },
   zäh: { level: "slow", ratio: 0.3 },
+  // not one of Hamburg's: the worst class of a city whose jams last for hours (Barcelona)
+  stockend: { level: "jam", ratio: 0.2 },
   gestaut: { level: "jam", ratio: 0.1 },
 };
 

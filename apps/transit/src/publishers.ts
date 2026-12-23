@@ -1062,6 +1062,11 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     licence: "Licence Ouverte 2.0",
     url: "https://transport.data.gouv.fr/datasets/reseauzoom-horaires-theoriques",
   },
+  {
+    name: "Družba za upravljanje javnega potniškega prometa (DUJPP), file corrected by derp-si",
+    licence: "CC BY-SA 4.0",
+    url: "https://nap.si/en/datasets_details?id=6fc3966a-5e3f-cf10-1df3-70d3af14d03d",
+  },
 ];
 
 /** The publishers of their delays and alerts, whose licence can be another one. */
