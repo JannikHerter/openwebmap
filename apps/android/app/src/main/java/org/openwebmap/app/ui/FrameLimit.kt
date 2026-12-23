@@ -1,5 +1,6 @@
 package org.openwebmap.app.ui
 
+import android.annotation.SuppressLint
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -15,6 +16,7 @@ import kotlin.math.roundToInt
 import org.maplibre.android.maps.MapView
 
 /** The phone counts as warm from this thermal status on (docs/android.md, "Sparing a warm phone"). */
+@SuppressLint("InlinedApi") // a plain number, and only Android 10 and newer report a status to compare with it
 internal const val WARM_STATUS = PowerManager.THERMAL_STATUS_LIGHT
 
 /** Cool for this long before the map draws every frame again: the phone may be warm again at once. */
