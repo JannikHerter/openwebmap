@@ -18,8 +18,9 @@ pub struct Rules {
     /// word → the kind of street it stands for, the same for its translations
     kinds: HashMap<String, &'static str>,
     small: HashSet<String>,
-    /// abbreviation → word ("s" → "san")
-    short: HashMap<String, String>,
+    /// word → the spelling that stands for it (`SAME`)
+    same: HashMap<String, String>,
+    romance: bool,
     /// "236/70": the number of the building in its town and that on its street, either will do
     pub two_numbers: bool,
 }
@@ -106,13 +107,35 @@ const CROATIAN_SLOVENE: Kinds = &[
 const ESTONIAN: Kinds =
     &[("street", "tanav tn"), ("road", "tee"), ("highway", "maantee mnt"), ("boulevard", "puiestee pst")];
 
-const SMALL: &str = "a al alla alle ai agli da dal dalla das de del della delle dei degli dello des di do dos du \
-    e el els en i in l la las le les lo los d nel na o os sulla y";
-/// (one-letter ones are initials too: `same_word`)
-const SHORT: &str = "s=san sta=santa sto=santo ste=sainte st=saint fco=francisco ntra=nuestra sra=senora \
-    dr=doctor dott=dottor dtor=doctor prof=professor pza=plaza gral=general gen=general cap=capitan \
-    cav=cavaliere ing=ingeniero f.lli=fratelli flli=fratelli mons=monsignor msr=monsignor onle=onorevole \
-    sv=svaty sw=swietego ks=ksiedza";
+/// (no one-letter words, they are initials: "Via A. Manzoni"; "d'" and "l'" go in `street`)
+const SMALL: &str = "al alla alle ai agli da dal dalla das de del della delle dei degli dello des di do dos du \
+    el els en il in la las le les lo los nel na os sulla";
+/// Spellings of one word, the first (in full) stands for all of them.
+const SAME: &[&str] = &[
+    "santa sta",
+    "santo sto",
+    "sainte ste",
+    "saint st",
+    "doctor dr dtor doutor dottor dottore dott docteur doktor doktora",
+    "doctora dra doutora dottoressa",
+    "general gral gen generale",
+    "comandante cmdt",
+    "francisco fco",
+    "maria ma",
+    "padre pe",
+    "nuestra ntra",
+    "nossa nsa",
+    "senora sra senhora",
+    "plaza pza",
+    "fratelli flli",
+    "monsignor msr mons monsignore monsenor monsenhor",
+    "onorevole onle",
+    // Catalan and Spanish: "Pi i Margall", "Pi y Margall"
+    "i y",
+];
+/// Abbreviations that are the beginning of their word, in any of the languages and cases:
+/// "ing" is "ingegner" and "ingeniero", "sv" "svateho" and "svetog".
+const BEGINNINGS: &str = "alm arq cap cav cons cor eng inf ing inz ks marq prof sv sw ten visc";
 
 fn build(kinds: Kinds, romance: bool, two_numbers: bool) -> Rules {
     let key = |w: &str| text::norm_phrase(w).replace(' ', "");
@@ -120,7 +143,11 @@ fn build(kinds: Kinds, romance: bool, two_numbers: bool) -> Rules {
         kinds: kinds.iter().flat_map(|(k, words)| words.split(' ').map(move |w| (key(w), *k))).collect(),
         // (not elsewhere: "Primorska I" and "Primorska II" are two streets)
         small: if romance { SMALL.split_whitespace().map(key).collect() } else { HashSet::new() },
-        short: SHORT.split_whitespace().filter_map(|p| p.split_once('=')).map(|(a, b)| (key(a), key(b))).collect(),
+        same: SAME
+            .iter()
+            .flat_map(|l| l.split(' ').map(|w| (key(w), l.split(' ').next().unwrap_or_default().to_string())))
+            .collect(),
+        romance,
         two_numbers,
     }
 }
@@ -170,32 +197,57 @@ fn roman(w: &str) -> Option<String> {
 impl Rules {
     /// The name's kind and words; None when only a kind is left ("Largo").
     pub fn street(&self, name: &str) -> Option<Street> {
-        let words = text::words_folded(&text::fold(name), false);
+        let mut folded = text::fold(name);
+        if self.romance {
+            folded = without_elisions(&folded);
+        }
+        let words = text::words_folded(&folded, false);
         let n = words.len();
         // the kind is the first or the last word: "Ulica Rade Končara", "Vinogradska ulica"
         let at = [0, n.saturating_sub(1)].into_iter().find(|&i| words.get(i).is_some_and(|w| self.kinds.contains_key(w)));
         let kind = at.map_or("street", |i| self.kinds[&words[i]]);
         let mut words: Vec<String> =
             words.into_iter().enumerate().filter(|(i, _)| Some(*i) != at).map(|(_, w)| w).collect();
-        // (not the only word of a name: "Via A")
+        // (not the only word of a name: "Via Dei")
         if words.iter().any(|w| !self.small.contains(w)) {
             words.retain(|w| !self.small.contains(w));
         }
         let words: Vec<String> =
-            words.into_iter().map(|w| self.short.get(&w).cloned().or_else(|| roman(&w)).unwrap_or(w)).collect();
+            words.into_iter().map(|w| self.same.get(&w).cloned().or_else(|| roman(&w)).unwrap_or(w)).collect();
         (!words.is_empty()).then_some(Street { kind, words })
     }
 
     /// The words of a street name to look its OSM street up by: those both spellings have.
     pub fn search_words(&self, s: &Street) -> Vec<String> {
-        let changed = |w: &String| self.short.values().any(|v| v == w) || w.bytes().all(|b| b.is_ascii_digit());
-        s.words.iter().filter(|w| w.chars().count() > 1 && !changed(w)).cloned().collect()
+        let last = s.words.len().saturating_sub(1);
+        let changed = |i: usize, w: &str| {
+            w.bytes().all(|b| b.is_ascii_digit())
+                || i < last
+                    && (self.same.contains_key(w) || BEGINNINGS.split(' ').any(|b| w.starts_with(b)))
+        };
+        let words = s.words.iter().enumerate();
+        words.filter(|(i, w)| w.chars().count() > 1 && !changed(*i, w)).map(|(_, w)| w.clone()).collect()
     }
 }
 
-/// The same word, or one is the other's initial ("J BENAVENTE").
+/// "dell'acqua d'azeglio" → "dell'acqua azeglio": an article or preposition of one letter.
+fn without_elisions(s: &str) -> String {
+    let c: Vec<char> = s.chars().collect();
+    let elided = |i: usize| {
+        matches!(c[i], 'd' | 'l')
+            && matches!(c.get(i + 1), Some('\'' | '’' | '`'))
+            && (i == 0 || !c[i - 1].is_alphanumeric())
+    };
+    (0..c.len()).map(|i| if elided(i) { ' ' } else { c[i] }).collect()
+}
+
+/// The same word, or one is the other's initial ("J BENAVENTE") or its abbreviation.
 fn same_word(a: &str, b: &str) -> bool {
-    a == b || (a.chars().count() == 1 && b.starts_with(a)) || (b.chars().count() == 1 && a.starts_with(b))
+    let short_of = |a: &str, b: &str| {
+        b.starts_with(a)
+            && (a.chars().count() == 1 && a.chars().all(char::is_alphabetic) || BEGINNINGS.split(' ').any(|w| w == a))
+    };
+    a == b || short_of(a, b) || short_of(b, a)
 }
 
 impl Street {
@@ -206,11 +258,11 @@ impl Street {
         if self.words.concat() == o.words.concat() {
             return true;
         }
-        // with initials: the last word (the surname) in full
+        // with initials: the last word in full, and one word that isn't short ("D João II")
         self.words.len() == o.words.len()
             && self.words.last() == o.words.last()
-            && self.words.last().is_some_and(|w| w.chars().count() > 2)
             && self.words.iter().zip(&o.words).all(|(a, b)| same_word(a, b))
+            && self.words.iter().zip(&o.words).any(|(a, b)| a == b && a.chars().count() > 2)
     }
 }
 
@@ -278,6 +330,16 @@ mod tests {
         assert!(same("hr", "Rade Končara", "Ulica Rade Končara"));
         assert!(same("it", "Via XXV Aprile", "Via 25 Aprile"));
         assert!(same("it", "Via S. Narno della Valle", "Via San Narno della Valle"));
+        // initials that are small words too, elisions, abbreviations of each language
+        assert!(same("it", "Via A. Manzoni", "Via Alessandro Manzoni"));
+        assert!(same("it", "Via Ing. Rossi", "Via Ingegner Rossi"));
+        assert!(same("it", "Via D'Azeglio", "Via Azeglio"));
+        assert!(same("es", "Carrer Església", "Carrer de l'Església"));
+        assert!(same("es", "Calle Pi y Margall", "Carrer de Pi i Margall"));
+        assert!(same("pt", "Rua S João", "Rua de São João"));
+        assert!(same("pt", "Rua D João II", "Rua Dom João II"));
+        assert!(same("pt", "Rua Dr António Sá", "Rua Doutor António Sá"));
+        assert!(same("cz", "sv. Čecha", "Svatého Čecha"));
         assert!(same("pl", "Kwiatowa", "ulica Kwiatowa"));
     }
 
@@ -287,6 +349,8 @@ mod tests {
         assert!(!same("it", "Vicolo Roma", "Roma"));
         assert!(!same("es", "Calle San Juan", "Calle Alto de San Juan"));
         assert!(!same("it", "Via Giuseppe Verdi", "Via Giovanni Verdi"));
+        assert!(!same("it", "Via A. Volta", "Via E. Volta") && !same("es", "Calle A Norte", "Calle E Norte"));
+        assert!(!same("it", "Via 2 Giugno", "Via 25 Giugno"));
         // an initial isn't enough of a name
         assert!(!same("it", "Via A", "Via Aurelia") && !same("it", "Via A", "Via E"));
         assert!(!same("it", "Traversa II Roma", "Traversa III Roma"));

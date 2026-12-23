@@ -230,8 +230,8 @@ overture_one() { # country
 asked=0 failed=() missing=()
 # the registers we read ourselves, then Overture's countries of the region (those asked for by
 # name also outside it)
-read -ra overture <<<"$(node "$CONVERT" overture --countries)"
-for cc in "${overture[@]}"; do
+overture="$(node "$CONVERT" overture --countries)"
+for cc in $overture; do
   if [[ " ${COUNTRY_CODES[*]} " == *" $cc "* || " $* " == *" ov-$cc "* ]]; then
     SOURCES+=("ov-$cc|||")
   fi
