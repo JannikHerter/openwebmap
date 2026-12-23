@@ -29,8 +29,9 @@ const JAM_MAX_MS = 6 * 3600_000;
 const OPEN_MAX_MS = 60 * 24 * 3600_000;
 /** Sections are closed for a night: 9 hours at most. Longer means certain hours, or not everyone. */
 const CLOSURE_MAX_MS = 24 * 3600_000;
-/** "nella fascia oraria 22:00 - 05:00", "mezzi > 7,5 t" */
-const LIMITED = /fascia oraria|\bmezzi\b|\d ?t\b/i;
+/** "nella fascia oraria 22:00 - 05:00", "mezzi > 7,5 t", "veicoli pesanti", "autocarri" */
+const LIMITED =
+  /fascia oraria|\bmezzi\b|\d ?t\b|tonnellat|autocarr|autotren|autoarticolat|veicoli pesanti|\btir\b|camion/i;
 const QUEUE_KPH = 20;
 /** Where the section a queue is reported for isn't queued. */
 const FREE_KPH = 110;

@@ -198,4 +198,20 @@ describe("placeStretch", () => {
     const alone = await place({}, trace([A, B], [{ fromAlong: 0.4, toAlong: 0.45 }]));
     expect("match" in alone && alone.match.edges).toHaveLength(1);
   });
+
+  it("leaves the ramp behind an interchange open when points in between make the rest certain", async () => {
+    // the last `m` metres are on an edge the stretch covers less than half of
+    const ending = (m: number, s: Partial<Stretch>) => {
+      const joint: Position = [B[0] - m / 85_300, 40];
+      return place(s, trace([A, joint, B], [{}, { toAlong: 0.45 }]));
+    };
+    const ids = async (placed: ReturnType<typeof ending>) => {
+      const p = await placed;
+      return "match" in p && p.match.edges.map((e) => e.id);
+    };
+    const via: Position[] = [[-2.99, 40]];
+    expect(await ids(ending(70, {}))).toEqual([1, 2]);
+    expect(await ids(ending(70, { via }))).toEqual([1]);
+    expect(await ids(ending(400, { via }))).toEqual([1, 2]);
+  });
 });

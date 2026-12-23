@@ -66,6 +66,11 @@ const MAX_WINDING = 4;
  * an end that lies on a junction otherwise takes the road before the junction with it.
  */
 const MIN_END_COVER_M = 60;
+/**
+ * … or this much, when points in between make the rest certain. Such a stretch runs from
+ * interchange to interchange, and the ramp behind its end joins the road within this distance.
+ */
+const INTERCHANGE_M = 300;
 
 /** "A-7", "A 7", "a7" → "A7"; "N0012" → "N12". */
 export function roadKey(ref: string): string {
@@ -145,7 +150,7 @@ export async function placeStretch(tracer: Tracer, s: Stretch): Promise<Placemen
     return rejected("length");
   if (doublesBack(trace.edges)) return rejected("doubles back");
 
-  return { match: trimmed(trace, named) };
+  return { match: trimmed(trace, named, s.via?.length ? INTERCHANGE_M : MIN_END_COVER_M) };
 }
 
 /**
@@ -204,9 +209,13 @@ function doublesBack(edges: readonly TracedEdge[]): boolean {
  * The edges that carry the road's number, so that a closure can't close a crossing road, without
  * the end ones the stretch barely touches; keeps the most covered one of all.
  */
-function trimmed(trace: TraceResult, named: (e: TracedEdge) => boolean): MatchResult {
+function trimmed(
+  trace: TraceResult,
+  named: (e: TracedEdge) => boolean,
+  minCoverM: number,
+): MatchResult {
   const onRoad = trace.edges.filter(named);
-  let kept = onRoad.filter((e) => e.toAlong - e.fromAlong >= 0.5 || e.lengthM >= MIN_END_COVER_M);
+  let kept = onRoad.filter((e) => e.toAlong - e.fromAlong >= 0.5 || e.lengthM >= minCoverM);
   if (!kept.length) kept = [onRoad.reduce((a, b) => (b.lengthM > a.lengthM ? b : a))];
   const edges = kept.map(
     ({ names: _n, fromAlong: _f, toAlong: _t, twoWay: _w, ...e }): MatchedEdge => e,
