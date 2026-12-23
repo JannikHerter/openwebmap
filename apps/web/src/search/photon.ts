@@ -714,11 +714,12 @@ export async function nativeName(place: Place, signal?: AbortSignal): Promise<st
   return found && found.name !== place.name ? found.name : undefined;
 }
 
+/** The geocoder's places only: a saved map's labels tell a tap on the map nothing new. */
 export async function searchPlaces(
   query: string,
   opts: { near?: LngLat; zoom?: number; limit?: number; signal?: AbortSignal } = {},
 ): Promise<Place[]> {
-  return (await search(query, opts)).places;
+  return (await onlineSearch(query, opts)).places;
 }
 
 interface SearchOptions {
@@ -786,6 +787,29 @@ export async function search(
   query: string,
   opts: SearchOptions = {},
 ): Promise<{ places: Place[]; brand?: BrandMatch; stores?: Place[] }> {
+  const offline = async () => {
+    const { searchSavedMaps } = await import("../offline/search.ts");
+    const places = await searchSavedMaps(
+      expandAbbreviations(query),
+      opts.near,
+      opts.limit ?? 8,
+      opts.signal,
+    );
+    return { places };
+  };
+  if (navigator.onLine === false && !hasCachedSearch(query, opts)) return offline();
+  try {
+    return await onlineSearch(query, opts);
+  } catch (error) {
+    opts.signal?.throwIfAborted();
+    const found = await offline().catch(() => undefined);
+    opts.signal?.throwIfAborted();
+    if (found?.places.length) return found;
+    throw error;
+  }
+}
+
+async function onlineSearch(query: string, opts: SearchOptions) {
   const { q, urls } = searchRequests(query, opts);
   const nearby = recentPlaces(urls.local, opts.signal);
   if (!opts.near) return { places: townCenters(await nearby) };

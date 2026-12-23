@@ -39,6 +39,7 @@ import org.openwebmap.app.data.OfflineStore
 import org.openwebmap.app.core.offline.RoutingHttp
 import org.openwebmap.app.core.offline.SearchEngine
 import org.openwebmap.app.core.offline.SearchHttp
+import org.openwebmap.app.core.offline.search.AreaSearch
 import org.openwebmap.app.core.offline.search.OfflineGeocoder
 import org.openwebmap.app.data.OfflineSearchRegions
 import org.openwebmap.app.data.mapHttpClient
@@ -207,6 +208,8 @@ class AppContainer(
         http,
         engine = OfflineGeocoder(offlineSearch).let { g -> SearchEngine(g::answer) },
         hasIndex = { offlineSearch.available().isNotEmpty() },
+        areaSearch = AreaSearch({ routeAreas.areas.value.map { it.region } }, routeAreas::mapFile),
+        connected = { connectivity.online.value },
         offlineFirst = { offlineActive },
         serverOf = { settings.serverUrl },
     )

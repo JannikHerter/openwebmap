@@ -234,7 +234,7 @@
     <string name="routeAreaAskText">Sans connexion, l\'appli pourra alors quand même contourner une route fermée ou revenir à l\'itinéraire. %1$s en données mobiles.</string>
     <string name="routeAreaNotNow">Pas maintenant</string>
     <string name="routeAreasTitle">Autour des derniers itinéraires</string>
-    <string name="routeAreasHint">Quand un trajet en voiture commence hors de vos régions, la zone autour de l\'itinéraire est téléchargée : seule en Wi-Fi, après demande en données mobiles. Elle est gardée 8 jours après son dernier trajet, trois au plus.</string>
+    <string name="routeAreasHint">Pour les trajets en voiture hors de vos régions, la zone est enregistrée automatiquement en Wi-Fi et avec votre accord sur le réseau mobile. Cherchez un lieu proche par son nom ou précisez la ville. Jusqu’à trois zones sont conservées 8 jours après leur dernier trajet.</string>
     <string name="routeArea">Zone autour d\'un itinéraire</string>
     <string name="routeAreaKept">%1$s · gardée jusqu\'au %2$s</string>
     <string name="routeAreaFailed">Interrompu. Reprend pendant le trajet dès le retour de la connexion.</string>
@@ -297,7 +297,7 @@
     <string name="saved">Enregistré</string>
     <string name="savedPlaces">Lieux enregistrés</string>
     <string name="searchError">La recherche n\'est pas disponible pour le moment.</string>
-    <string name="searchOfflineHint">Hors ligne : résultats des régions téléchargées</string>
+    <string name="searchOfflineHint">Résultats hors ligne des cartes enregistrées</string>
     <string name="searchRegionsPending">Résultats des régions téléchargées · Recherche en ligne en cours…</string>
     <string name="searchPlaceholder">Rechercher un lieu ou une adresse</string>
     <string name="searching">Recherche…</string>

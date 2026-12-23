@@ -234,7 +234,7 @@
     <string name="routeAreaAskText">Ohne Verbindung findet die App dann trotzdem einen Weg um eine Sperrung herum oder zurück zur Route. %1$s über mobile Daten.</string>
     <string name="routeAreaNotNow">Jetzt nicht</string>
     <string name="routeAreasTitle">Um letzte Routen</string>
-    <string name="routeAreasHint">Beginnt eine Fahrt mit dem Auto außerhalb deiner Regionen, wird das Gebiet um ihre Route heruntergeladen: im WLAN von selbst, mit mobilen Daten nach Rückfrage. Es bleibt 8 Tage nach seiner letzten Fahrt, höchstens drei.</string>
+    <string name="routeAreasHint">Bei Autofahrten außerhalb deiner Regionen speichert die App das Gebiet um die Route im WLAN automatisch, über mobile Daten nach Rückfrage. Suche Orte in der Nähe nach Namen oder gib die Stadt mit an. Bis zu drei Gebiete bleiben jeweils 8 Tage nach der letzten Fahrt gespeichert.</string>
     <string name="routeArea">Gebiet um eine Route</string>
     <string name="routeAreaKept">%1$s · bleibt bis %2$s</string>
     <string name="routeAreaFailed">Unterbrochen. Geht während der Fahrt weiter, sobald die Verbindung zurück ist.</string>
@@ -297,7 +297,7 @@
     <string name="saved">Gespeichert</string>
     <string name="savedPlaces">Gespeicherte Orte</string>
     <string name="searchError">Die Suche ist gerade nicht verfügbar.</string>
-    <string name="searchOfflineHint">Offline: Ergebnisse aus heruntergeladenen Regionen</string>
+    <string name="searchOfflineHint">Offline-Ergebnisse aus gespeicherten Karten</string>
     <string name="searchRegionsPending">Ergebnisse aus heruntergeladenen Regionen · Online-Suche läuft…</string>
     <string name="searchPlaceholder">Orte und Adressen suchen</string>
     <string name="searching">Suche…</string>

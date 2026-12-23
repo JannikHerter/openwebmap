@@ -34,7 +34,7 @@ export interface AreaPlan {
 }
 
 const AREAS_KEY = "offline-areas";
-const BASEMAP_URL = "/tiles/basemap.pmtiles";
+export const BASEMAP_URL = "/tiles/basemap.pmtiles";
 /** The road number shields' own tiles (style.ts `SHIELD_TILES_SOURCE`). */
 const SHIELDS_URL = "/tiles/shields.pmtiles";
 const BASEMAP_MAX_ZOOM = 15;
