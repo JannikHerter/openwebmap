@@ -58,7 +58,10 @@ PY
     python3 -I - data/transit/live/config.yml <<'PY'
 import re, sys
 text = open(sys.argv[1]).read()
-open(sys.argv[1], "w").write(re.sub(r"^      rt:\n(?:        .*\n?)+", "", text, flags=re.M))
+text = re.sub(r"^      rt:\n(?:        .*\n?)+", "", text, flags=re.M)
+# import-transit.sh's limit, whatever a trial's config had
+text = re.sub(r"(routing_max_timeout_seconds:) \d+", r"\1 20", text)
+open(sys.argv[1], "w").write(text)
 PY
     echo '[]' >data/transit/live/gbfs-feeds.json
     echo '[]' >data/transit/live/gtfsrt-feeds.json
