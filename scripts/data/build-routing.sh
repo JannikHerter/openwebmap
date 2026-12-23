@@ -73,6 +73,8 @@ BUILD_CACHE_MB=200
 BUILD_CONTAINER="${VALHALLA_BUILD_CONTAINER:-owm-valhalla-build}"
 
 log() { echo "==> $(date +%H:%M:%S) $*"; }
+# a graph's folder can have the graph packed and mounted in it (packed-files.sh)
+packed() { "$ROOT/scripts/data/packed-files.sh" "$@"; }
 
 build() {
   [[ -s "$CUR/region.osm.pbf" ]] || { echo "no $CUR/region.osm.pbf — run download.sh osm" >&2; exit 1; }
@@ -104,7 +106,7 @@ build() {
   esac
   # A failed or interrupted build can leave both tars behind. Keep them out
   # of the directory accepted by swaps and by remote-build.sh's fetch.
-  rm -rf "$READY" "$NEXT"
+  packed drop "$READY" "$NEXT"
   mkdir -p "$NEXT"
   # no copy-on-write on btrfs for the tile build (lots of rewrites)
   chattr +C "$NEXT" 2>/dev/null || true
@@ -281,8 +283,12 @@ swap() {
     { echo "staged routing graph was built for different extracts" >&2; exit 1; }
   check_admins "$READY/admins.sqlite"
   [[ -d $CUR ]] || { echo "no $CUR — check for an interrupted swap" >&2; exit 1; }
+  # Zeros except where live speeds were written: only those blocks need the disk (the file's
+  # size and what reads and maps it stay the same). Not on every file system.
+  fallocate --dig-holes "$READY/traffic.tar" 2>/dev/null || true
+  packed pack "$READY" valhalla_tiles.tar || echo "WARNING: the graph stays unpacked" >&2
   log "swapping the new graph in"
-  rm -rf "$OLD"
+  packed drop "$OLD"
   "${COMPOSE[@]}" stop valhalla
   if ! mv "$CUR" "$OLD" || ! mv "$READY" "$CUR"; then
     # Leave the rejected stage in place and bring the original graph back up.
@@ -301,13 +307,11 @@ swap() {
 
 rollback() {
   [[ -d "$OLD" ]] || { echo "no $OLD" >&2; exit 1; }
-  "${COMPOSE[@]}" stop valhalla
   # (no data/valhalla after an interrupted swap: just bring the old one back and keep the
   # staged data/valhalla-next for the next try)
-  if [[ -d "$CUR" ]]; then
-    rm -rf "$READY"
-    mv "$CUR" "$READY"
-  fi
+  if [[ -d "$CUR" ]]; then packed drop "$READY"; fi
+  "${COMPOSE[@]}" stop valhalla
+  if [[ -d "$CUR" ]]; then mv "$CUR" "$READY"; fi
   mv "$OLD" "$CUR"
   start_valhalla
   wait_for_valhalla

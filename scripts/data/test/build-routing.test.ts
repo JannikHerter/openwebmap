@@ -9,6 +9,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  statSync,
   symlinkSync,
   truncateSync,
   writeFileSync,
@@ -28,7 +29,8 @@ const calls = () =>
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "owm-build-routing-"));
   mkdirSync(join(root, "scripts/data"), { recursive: true });
-  copyFileSync(join(SCRIPTS, "build-routing.sh"), join(root, "scripts/data/build-routing.sh"));
+  for (const f of ["build-routing.sh", "packed-files.sh"])
+    copyFileSync(join(SCRIPTS, f), join(root, "scripts/data", f));
   writeFileSync(
     join(root, "scripts/data/regions.sh"),
     "GEOFABRIK_EXTRACTS=(europe/germany europe/netherlands)\nCOUNTRY_RELATIONS=(90 91)\nOVERTURE_COUNTRIES=(DE NL)\n",
@@ -242,6 +244,23 @@ describe("build-routing.sh", () => {
     expect(staged.stderr).toContain("cannot check admins.sqlite");
     expect(calls()).not.toContain("docker compose");
     expect(readFileSync(join(root, "data/valhalla/valhalla_tiles.tar"), "utf8")).toBe("live graph");
+  });
+
+  it("gives back the disk space of the traffic archive's zeros when it swaps", async () => {
+    expect((await buildRouting()).code).toBe(0);
+    const archive = Buffer.alloc(4 << 20);
+    archive.write("speeds", 2 << 20);
+    writeFileSync(join(root, "data/valhalla-next/traffic.tar"), archive);
+    // (Valhalla answers at once)
+    writeFileSync(join(root, "bin/curl"), "#!/bin/sh\n", { mode: 0o755 });
+    const r = await buildRouting({}, "swap");
+    expect(r.code, r.out).toBe(0);
+    const live = join(root, "data/valhalla/traffic.tar");
+    expect(readFileSync(live).equals(archive)).toBe(true);
+    // (a file system without holes keeps all of it)
+    writeFileSync(join(root, "probe"), archive);
+    const probe = spawnSync("fallocate", ["--dig-holes", join(root, "probe")]);
+    if (probe.status === 0) expect(statSync(live).blocks * 512).toBeLessThan(1 << 20);
   });
 
   it.each<[string, Record<string, string>]>([

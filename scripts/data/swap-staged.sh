@@ -61,6 +61,15 @@ fail() { echo "ERROR: $*" >&2; return 1; }
 run() {
   if [[ $DRY_RUN == 1 ]]; then echo "[dry-run] $*"; else "$@"; fi
 }
+# A folder can have files packed in an image that is mounted in it (packed-files.sh, on hosts
+# set up for it): it moves with the folder, and has to be unmounted before that is deleted.
+PACKED=scripts/data/packed-files.sh
+drop() {
+  local dir packed=()
+  for dir in "$@"; do if [[ -e $dir/packed.erofs ]]; then packed+=("$dir"); fi; done
+  if ((${#packed[@]})); then "$PACKED" drop "${packed[@]}" || return 1; fi
+  rm -rf "$@"
+}
 # running <service>: 0 running, 1 not running, 2 compose couldn't tell (Docker down …): then
 # nothing is swapped, or a running service would keep the old files without a check
 running() {
@@ -199,7 +208,7 @@ move_out() {
     log "data/$1 → data/$1${to#"$live"}"
     return 0
   fi
-  run rm -rf "$live.failed" || return 1
+  run drop "$live.failed" || return 1
   run mv -T "$live" "$live.failed" || return 1
   log "data/$1 → data/$1.failed"
 }
@@ -354,8 +363,12 @@ swap_dir() {
     return 1
   fi
   check="$(check_for "$service" "$up")"
-  log "data/$1${STAGED:-.next} → data/$1 ($(du -sh "$next" | cut -f1))"
-  run rm -rf "$live.old" || return 1
+  log "data/$1${STAGED:-.next} → data/$1 ($(du -shx "$next" | cut -f1))"
+  # MOTIS maps its files into memory, like Valhalla the graph (build-routing.sh packs that one)
+  if [[ $service == motis && -x $PACKED ]]; then
+    run "$PACKED" pack "$next" $(cd "$next" && ls -- *.bin 2>/dev/null) || echo "WARNING: the timetables stay unpacked" >&2
+  fi
+  run drop "$live.old" || return 1
   # X → X.old before the marker: a marker without X.old must mean a first swap (no previous
   # data), never verified data that only hadn't been moved yet
   if [[ -d $live ]]; then run mv -T "$live" "$live.old" || return 1; fi
@@ -374,7 +387,7 @@ swap_dir() {
     if [[ -n $up ]]; then remember_restart "$1" "$up" none || return 1; else run rm -f "$live.restore"; fi
     # the marker first: a cut while X.old is deleted must not roll back to half of it
     run rm -f "$live.swapping"
-    run rm -rf "$live.old"
+    run drop "$live.old"
     restart_pending "$1" || return 1
     return 0
   fi
@@ -384,7 +397,7 @@ swap_dir() {
   # shellcheck disable=SC2086 # a list of services
   if run "${COMPOSE[@]}" restart $up && healthy "$check"; then
     run rm -f "$live.swapping" "$live.restore"
-    run rm -rf "$live.old" "$live.failed"
+    run drop "$live.old" "$live.failed"
     return 0
   fi
   log "rolling back data/$1"
@@ -430,7 +443,7 @@ swap_routing() {
   log "routing graph: ${routing_swap[*]}"
   if run "${routing_swap[@]}" && healthy valhalla; then
     # the previous graph (~10 GB) is only needed until the new one has proved itself
-    run rm -rf "$DATA/valhalla-old"
+    run drop "$DATA/valhalla-old"
     return 0
   fi
   # A failed compose stop can leave all three directories untouched. Rolling

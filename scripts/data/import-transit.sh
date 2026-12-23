@@ -464,7 +464,7 @@ swap() {
   echo "==> Swapping the new transit data in (data/transit/live)"
   # staged as live.local, not live.next: that is where remote-build.sh's fetch leaves a build
   # from another machine for its own swap (live.new: what this script staged before)
-  rm -rf "$T/live.local" "$T/live.new"
+  "$ROOT/scripts/data/packed-files.sh" drop "$T/live.local" "$T/live.new"
   # reflink copy: instant on btrfs/xfs, a real copy elsewhere. The build directory stays,
   # so the next import can reuse unchanged steps.
   cp -a --reflink=auto "$T/build/data" "$T/live.local"

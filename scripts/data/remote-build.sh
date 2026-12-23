@@ -979,6 +979,8 @@ pull_dir() {
   # rsync can replace the contents of a serve-built index without changing
   # the directory inode. Retire that request under the same locks as the move.
   if [[ $name == geocoder/index.next ]]; then invalidate="rm -f jobs/search.staged; "; fi
+  # (a graph that a rollback moved back there can be packed: rsync can't go on from that)
+  target "[ ! -e $name/packed.erofs ] || ../scripts/data/packed-files.sh drop $name"
   target "${invalidate}if [ -d $name ]; then if [ -d $name.partial ]; then rm -rf $name; else mv $name $name.partial; fi; fi; mkdir -p $name.partial"
   echo "==> $src/ → data/$name"
   "${RS[@]}" --delete "$@" "$(from "$src")/" "$(to "$name.partial")/"

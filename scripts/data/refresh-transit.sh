@@ -98,6 +98,9 @@ taken=0
 if [[ $MODE == upload ]] && [[ -e $U/manifest.sha256 || -L $U/manifest.sha256 ]]; then
   rm -rf "$T/upload.sha256"
   mv -fT "$U/manifest.sha256" "$T/upload.sha256" && taken=1
+  # (now, not when the manifest was made, before the data was sent: what is written later in
+  # upload/data belongs to the next upload, see the end)
+  touch --no-dereference "$T/upload.sha256"
 fi
 
 # one transit data job at a time; download and import below run under this lock
@@ -128,23 +131,30 @@ if [[ $MODE == upload ]]; then
   staged="$T/live.upload"
   reject() { echo "the upload $*: rejected" >&2; exit 1; }
   [[ -f $T/upload.sha256 && ! -L $T/upload.sha256 ]] || reject "has a manifest that isn't a file"
-  rm -rf "$staged" "$staged.partial"
-  trap 'rm -rf "$staged.partial"' EXIT # (a rejected copy, 2 GB)
+  # (an upload that a rollback moved back there can be packed)
+  "$ROOT/scripts/data/packed-files.sh" drop "$staged"
+  # Not live.*: root mounts images in those folders, also at boot (setup-packed-files.sh), and
+  # this copy isn't checked yet. Cut off here, it must not lie under such a name.
+  copy="$T/upload.partial"
+  rm -rf "$copy"
+  trap 'rm -rf "$copy"' EXIT # (a rejected copy, 2 GB)
   # a copy, not a rename: an uploader still (or already again) writing into upload/data
   # changes neither this copy nor what the checks below saw
-  cp -a --reflink=auto "$U/data" "$staged.partial"
+  cp -a --reflink=auto "$U/data" "$copy"
   # only regular files (no links pointing out of the data), and the copy's own manifest, made
   # as upload-transit.sh makes it, must be the uploaded one byte for byte: exactly these
   # files with these contents (no path from the upload is opened)
-  [[ -z "$(find "$staged.partial" ! -type f ! -type d -print -quit)" ]] || reject "has something other than files and directories"
-  (cd "$staged.partial" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0r sha256sum) | cmp -s - "$T/upload.sha256" ||
+  [[ -z "$(find "$copy" ! -type f ! -type d -print -quit)" ]] || reject "has something other than files and directories"
+  # (an image this box didn't make is never mounted: packed-files.sh)
+  [[ ! -e $copy/packed.erofs && ! -e $copy/packed ]] || reject "has a packed image"
+  (cd "$copy" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0r sha256sum) | cmp -s - "$T/upload.sha256" ||
     reject "differs from its manifest (cut short, or a newer upload under way)"
-  [[ -f "$staged.partial/.import-done" ]] || reject "has no .import-done"
-  check_urls "$staged.partial" || reject "names feeds this box doesn't list"
+  [[ -f "$copy/.import-done" ]] || reject "has no .import-done"
+  check_urls "$copy" || reject "names feeds this box doesn't list"
   # never back to older data (an upload that waited while the box imported itself), nor to a
   # date that would hold off the next days' uploads
   # (the uploader's small files read capped: the journal and the monitor show them)
-  done_at="$(head -c 64 "$staged.partial/.import-done")"
+  done_at="$(head -c 64 "$copy/.import-done")"
   new="$(date -d "$done_at" +%s)" || reject "has an unreadable .import-done"
   ((new <= $(date +%s) + 3600)) || reject "is from the future ($done_at)"
   if [[ -f $T/live/.import-done ]] && old="$(date -d "$(cat "$T/live/.import-done")" +%s)"; then
@@ -152,13 +162,19 @@ if [[ $MODE == upload ]]; then
   fi
   # feed ids (a-z, 0-9, -) on lines of their own, or no file
   stale=""
-  if [[ -e $staged.partial/.stale-feeds ]]; then
-    stale="$(head -c 200 "$staged.partial/.stale-feeds" | paste -sd ' ')"
+  if [[ -e $copy/.stale-feeds ]]; then
+    stale="$(head -c 200 "$copy/.stale-feeds" | paste -sd ' ')"
     [[ $stale =~ ^[a-z0-9-]+( [a-z0-9-]+)*$ ]] || reject "has an unreadable .stale-feeds"
   fi
-  mv -T "$staged.partial" "$staged"
+  mv -T "$copy" "$staged"
   echo "==> upload checked: import of $done_at, from $(head -c 200 "$staged/.built-by" 2>/dev/null || echo "?")"
   STAGED=.upload "$ROOT/scripts/data/swap-staged.sh" "$ROOT" transit
+  # Live now (and packed there, packed-files.sh): the upload itself goes, unpacked it would be
+  # the largest thing here. The next one is sent whole, compressed (upload-transit.sh). Not
+  # when somebody has begun to write that already.
+  if [[ -d $U/data && ! -e $U/manifest.sha256 && -z "$(find "$U/data" -cnewer "$T/upload.sha256" -print -quit)" ]]; then
+    rm -rf "$U/data"
+  fi
   echo "==> $(date -Is) done"
   if [[ -n $stale ]]; then
     echo "    but not downloaded today, so imported with their older files: $stale" >&2
