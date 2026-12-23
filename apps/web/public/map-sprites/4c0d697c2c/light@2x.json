@@ -1,13 +1,13 @@
 {
  "capital": {
-  "x": 300,
+  "x": 750,
   "y": 400,
   "width": 24,
   "height": 24,
   "pixelRatio": 2
  },
  "oneway": {
-  "x": 352,
+  "x": 802,
   "y": 400,
   "width": 28,
   "height": 16,
@@ -1788,7 +1788,7 @@
    32
   ]
  },
- "shield-green": {
+ "shield-blue-gold": {
   "x": 50,
   "y": 400,
   "width": 48,
@@ -1813,7 +1813,7 @@
    32
   ]
  },
- "shield-outlined": {
+ "shield-blue-hex": {
   "x": 100,
   "y": 400,
   "width": 48,
@@ -1838,7 +1838,7 @@
    32
   ]
  },
- "shield-red": {
+ "shield-gold-hex": {
   "x": 150,
   "y": 400,
   "width": 48,
@@ -1863,7 +1863,7 @@
    32
   ]
  },
- "shield-white": {
+ "shield-green": {
   "x": 200,
   "y": 400,
   "width": 48,
@@ -1888,7 +1888,7 @@
    32
   ]
  },
- "shield-yellow": {
+ "shield-green-cut": {
   "x": 250,
   "y": 400,
   "width": 48,
@@ -1913,8 +1913,233 @@
    32
   ]
  },
+ "shield-green-gold": {
+  "x": 300,
+  "y": 400,
+  "width": 48,
+  "height": 36,
+  "pixelRatio": 2,
+  "stretchX": [
+   [
+    10,
+    38
+   ]
+  ],
+  "stretchY": [
+   [
+    10,
+    26
+   ]
+  ],
+  "content": [
+   6,
+   4,
+   42,
+   32
+  ]
+ },
+ "shield-green-hex": {
+  "x": 350,
+  "y": 400,
+  "width": 48,
+  "height": 36,
+  "pixelRatio": 2,
+  "stretchX": [
+   [
+    10,
+    38
+   ]
+  ],
+  "stretchY": [
+   [
+    10,
+    26
+   ]
+  ],
+  "content": [
+   6,
+   4,
+   42,
+   32
+  ]
+ },
+ "shield-orange": {
+  "x": 400,
+  "y": 400,
+  "width": 48,
+  "height": 36,
+  "pixelRatio": 2,
+  "stretchX": [
+   [
+    10,
+    38
+   ]
+  ],
+  "stretchY": [
+   [
+    10,
+    26
+   ]
+  ],
+  "content": [
+   6,
+   4,
+   42,
+   32
+  ]
+ },
+ "shield-orange-hex": {
+  "x": 450,
+  "y": 400,
+  "width": 48,
+  "height": 36,
+  "pixelRatio": 2,
+  "stretchX": [
+   [
+    10,
+    38
+   ]
+  ],
+  "stretchY": [
+   [
+    10,
+    26
+   ]
+  ],
+  "content": [
+   6,
+   4,
+   42,
+   32
+  ]
+ },
+ "shield-outlined": {
+  "x": 500,
+  "y": 400,
+  "width": 48,
+  "height": 36,
+  "pixelRatio": 2,
+  "stretchX": [
+   [
+    10,
+    38
+   ]
+  ],
+  "stretchY": [
+   [
+    10,
+    26
+   ]
+  ],
+  "content": [
+   6,
+   4,
+   42,
+   32
+  ]
+ },
+ "shield-red": {
+  "x": 550,
+  "y": 400,
+  "width": 48,
+  "height": 36,
+  "pixelRatio": 2,
+  "stretchX": [
+   [
+    10,
+    38
+   ]
+  ],
+  "stretchY": [
+   [
+    10,
+    26
+   ]
+  ],
+  "content": [
+   6,
+   4,
+   42,
+   32
+  ]
+ },
+ "shield-red-hex": {
+  "x": 600,
+  "y": 400,
+  "width": 48,
+  "height": 36,
+  "pixelRatio": 2,
+  "stretchX": [
+   [
+    10,
+    38
+   ]
+  ],
+  "stretchY": [
+   [
+    10,
+    26
+   ]
+  ],
+  "content": [
+   6,
+   4,
+   42,
+   32
+  ]
+ },
+ "shield-white": {
+  "x": 650,
+  "y": 400,
+  "width": 48,
+  "height": 36,
+  "pixelRatio": 2,
+  "stretchX": [
+   [
+    10,
+    38
+   ]
+  ],
+  "stretchY": [
+   [
+    10,
+    26
+   ]
+  ],
+  "content": [
+   6,
+   4,
+   42,
+   32
+  ]
+ },
+ "shield-yellow": {
+  "x": 700,
+  "y": 400,
+  "width": 48,
+  "height": 36,
+  "pixelRatio": 2,
+  "stretchX": [
+   [
+    10,
+    38
+   ]
+  ],
+  "stretchY": [
+   [
+    10,
+    26
+   ]
+  ],
+  "content": [
+   6,
+   4,
+   42,
+   32
+  ]
+ },
  "townspot": {
-  "x": 326,
+  "x": 776,
   "y": 400,
   "width": 24,
   "height": 24,

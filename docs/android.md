@@ -1365,7 +1365,8 @@ the app's folder on the shared storage (Android removes them with the app):
 
 - `<id>.<build>.pmtiles`, the region's map (cut from the basemap, one zoom level below the
   server's). MapLibre draws it from the file (`pmtiles://file://…`) with
-  [road shields](map-style.md#road-shields) derived from its roads. Both online and
+  [road shields](map-style.md#road-shields) derived from its roads, for the country in the
+  middle of the map and up to three around it. Both online and
   offline the app supplies the sprite and every glyph range of the style's three fonts
   (`assets/offline`, copied by `scripts/copy-offline-assets.sh`, ~6 MB in the app).
   A missing range can hold up all the labels of a map tile.

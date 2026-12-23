@@ -9,6 +9,8 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.openwebmap.app.core.model.MapLayers
+import org.openwebmap.app.core.shields.fillShieldTemplate
+import org.openwebmap.app.core.shields.withLocalShields
 
 /** Language placeholder in the exported styles (apps/web/scripts/export-native-style.ts). */
 internal const val STYLE_LANG = "name:xx"
@@ -44,43 +46,31 @@ internal val MapLayers.styleSelection get() = copy(streetPhotos = false, contour
  * own server, language, offline file and current archive versions after this step.
  */
 internal class StyleTemplates {
-    private class Template(val name: String, val layers: MapLayers, val local: Boolean, val json: String)
+    private class Template(val name: String, val layers: MapLayers, val shields: List<String>?, val json: String)
     private var last: Template? = null
 
+    /** `shields`: the countries whose shields the style works out itself, null for the ones from tiles. */
     @Synchronized
-    fun get(name: String, layers: MapLayers, local: Boolean, asset: (String) -> String): String {
+    fun get(name: String, layers: MapLayers, shields: List<String>?, asset: (String) -> String): String {
         val selection = layers.styleSelection
-        last?.let { if (it.name == name && it.layers == selection && it.local == local) return it.json }
-        val json = styleWithLayers(asset(name), selection, if (local) asset("local-shields") else null)
-        last = Template(name, selection, local, json)
+        last?.let { if (it.name == name && it.layers == selection && it.shields == shields) return it.json }
+        val json = styleWithLayers(asset(name), selection, shields?.let { fillShieldTemplate(asset("local-shields"), it) })
+        last = Template(name, selection, shields, json)
         return json
     }
-}
-
-/** A download, or a server without shields.pmtiles, reads the same shields from its roads. */
-private fun localShields(layers: JsonArray, expressions: String): JsonArray {
-    val local = Json.parseToJsonElement(expressions).jsonArray
-    val result = layers.toMutableList()
-    val first = result.indexOfFirst { it.jsonObject["source"]?.jsonPrimitive?.content == "owm-shields" }
-    check(first >= 0)
-    result.removeAll {
-        it.jsonObject["source"]?.jsonPrimitive?.content == "owm-shields" ||
-            it.jsonObject["id"]?.jsonPrimitive?.content == "backdrop-roads_shields"
-    }
-    result.addAll(first, local)
-    return JsonArray(result)
 }
 
 /**
  * The exported style (all optional layers in, each tagged with its group, see the web app's
  * scripts/export-native-style.ts) with the groups that are off taken out, the POI filter of the
- * public transport map when that is on, and the aerial photos of the chosen year.
+ * public transport map when that is on, and the aerial photos of the chosen year. With
+ * `shields`, those draw the road numbers instead of the tiles of the shields (ShieldTemplate.kt).
  */
-fun styleWithLayers(json: String, layers: MapLayers, shieldExpressions: String? = null): String {
+fun styleWithLayers(json: String, layers: MapLayers, shields: JsonArray? = null): String {
     val groups = layers.styleGroups
     val style = Json.parseToJsonElement(json).jsonObject
     val exported = style.getValue("layers").jsonArray
-    val sourceLayers = if (shieldExpressions == null) exported else localShields(exported, shieldExpressions)
+    val sourceLayers = if (shields == null) exported else withLocalShields(exported, shields)
     val kept = sourceLayers.mapNotNull { layer ->
         val metadata = layer.jsonObject["metadata"] as? JsonObject
         val group = metadata?.get("owm:layer")?.jsonPrimitive?.contentOrNull

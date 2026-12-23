@@ -175,7 +175,7 @@ need measuring.
 ## Road shields
 
 `data/tiles/shields.pmtiles` (layer `shields`, z7–15) holds the basemap's road pieces that
-show a road number shield, with each shield's text, colour and offset worked out at build
+show a road number shield, with each shield's text, look and offset worked out at build
 time from the basemap extract (`scripts/data/build-shields.sh`, run by `download.sh tiles`;
 ~190 MB, ~14 CPU minutes). It is derived from the basemap, same licence (© OpenStreetMap
 contributors, ODbL), and must be rebuilt with every new basemap: see

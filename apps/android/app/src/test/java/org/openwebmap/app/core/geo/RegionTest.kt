@@ -60,7 +60,7 @@ class RegionTest {
 
     @Test
     fun `the exported styles take the region they are shown for`() {
-        for (name in listOf("light", "dark", "satellite", "satellite-dark", "local-shields")) {
+        for (name in listOf("light", "dark", "satellite", "satellite-dark")) {
             val style = File("src/main/assets/style/$name.json").readText()
             val filled = styleForRegion(style, BUILT_IN_REGION.copy(bounds = BBox(-9.6, 35.2, 17.2, 55.1)))
             assertFalse(name, "\"owm:region\"" in filled || "\"owm:camera\"" in filled)

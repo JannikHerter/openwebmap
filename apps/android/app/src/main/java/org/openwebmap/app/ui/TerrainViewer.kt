@@ -124,7 +124,7 @@ internal fun TerrainViewer(
                     val bearing = camera?.bearing ?: controller.map.cameraPosition.bearing
                     val pitch = camera?.pitch ?: 61.0
                     TerrainClient(
-                        context.assets, app, prefs.serverUrl, kind, language, prefs.layers,
+                        context.assets, app, prefs.serverUrl, kind, language, prefs.layers, center,
                         "${center.lon},${center.lat},$zoom,$bearing,$pitch",
                         onView = { data ->
                             if (data == "moved") moved = true
