@@ -46,7 +46,10 @@ const KEEP_MS = 7 * 86400_000;
  * read still counts.)
  */
 const OUTPUT =
-  /^(dist|build|coverage|test-results|(playwright|blob)-report|all-blob-reports|\.bench|\.gradle|\.kotlin|\.idea|local\.properties|build-shield-tiles\.bundle\.mjs|\.DS_Store|__pycache__|\.vite-temp|\.vitest-cache|.*\.tsbuildinfo)$/;
+  /^(dist|coverage|test-results|(playwright|blob)-report|all-blob-reports|\.bench|\.gradle|\.kotlin|\.idea|local\.properties|build-shield-tiles\.bundle\.mjs|\.DS_Store|__pycache__|\.vite-temp|\.vitest-cache|.*\.tsbuildinfo)$/;
+/** Elsewhere a folder "build" could be source. */
+const ANDROID_BUILD = /(^|\/)apps\/android\/(.+\/)?build$/;
+const isOutput = (path: string) => OUTPUT.test(basename(path)) || ANDROID_BUILD.test(path);
 /**
  * What the checks themselves write: Vite's compiled config, how long Vitest's files took (it
  * starts with the slow ones), and what TypeScript and Python know of files they look at again.
@@ -179,7 +182,7 @@ export class Tree {
     let names: string;
     try {
       names = readdirSync(real, { withFileTypes: true })
-        .filter((e) => !OUTPUT.test(e.name))
+        .filter((e) => !isOutput(join(real, e.name)))
         .map((e) => `${e.name}\0${e.isDirectory() ? "d" : e.isSymbolicLink() ? "l" : "f"}`)
         .sort()
         .join("\0");
@@ -342,7 +345,8 @@ export function describe(
       if (OWN_OUTPUT.test(relative)) continue;
       const state = tree.state(relative, listed);
       // The search for test files walks through them where there are any.
-      if (/^d/i.test(state) && relative.split("/").some((part) => OUTPUT.test(part))) continue;
+      const folders = relative.split("/").map((_, i, all) => all.slice(0, i + 1).join("/"));
+      if (/^d/i.test(state) && folders.some(isOutput)) continue;
       lines.push(`${state}\t${relative}`);
       continue;
     }

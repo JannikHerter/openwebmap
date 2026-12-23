@@ -120,7 +120,6 @@ describe.runIf(process.platform === "linux" && process.arch === "x64")("recorded
     write("elsewhere/d.txt");
     write("infra/compose.yml");
     write("src/dist/bundle.js"); // ignored outputs
-    write("src/build/reports/x.html");
     write("src/.gradle/x.lock");
     const now = new Date();
     utimesSync(join(root, "src/a.txt"), now, now);
@@ -146,6 +145,21 @@ describe.runIf(process.platform === "linux" && process.arch === "x64")("recorded
     expect(again()).toBeUndefined();
     install("Wed, 23 Dec 2026 01:05:39 GMT", "../store");
     expect(again()).toBeDefined();
+  });
+
+  it("ignores an Android build, but not another folder of that name", async () => {
+    write("apps/android/app/x.kt");
+    const walk = check("find apps src");
+    execFileSync("sleep", ["0.02"]);
+    expect(await record(walk)).toBeUndefined();
+    write("apps/android/app/build/reports/x.html");
+    expect(changed(walk)).toBeUndefined();
+    execFileSync("sleep", ["0.02"]);
+    expect(await record(walk)).toBeUndefined();
+    rmSync(join(root, "apps/android/app/build"), { recursive: true });
+    expect(changed(walk)).toBeUndefined();
+    write("src/build/new.test.ts");
+    expect(changed(walk)).toBeDefined();
   });
 
   it("trusts a file beside the repo only for repos in the same folder", async () => {
