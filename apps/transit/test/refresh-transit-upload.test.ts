@@ -12,7 +12,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 const SCRIPTS = resolve(import.meta.dirname, "../../../scripts/data");
@@ -23,7 +23,12 @@ const T = () => join(root, "data/transit");
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "owm-refresh-"));
   mkdirSync(join(root, "scripts/data"), { recursive: true });
-  for (const f of ["refresh-transit.sh", "transit-lock.sh", "transit-feeds.sh"]) {
+  for (const f of [
+    "refresh-transit.sh",
+    "transit-lock.sh",
+    "transit-feeds.sh",
+    "packed-files.sh",
+  ]) {
     copyFileSync(join(SCRIPTS, f), join(root, "scripts/data", f));
   }
   // the swap: what swap-staged.sh does when the check passes, without docker
@@ -54,7 +59,10 @@ function upload(extra: Record<string, string> = {}) {
     ".built-by": "https://github.com/owner/repo/actions/runs/1",
     ...extra,
   };
-  for (const [name, text] of Object.entries(files)) writeFileSync(join(d, name), text);
+  for (const [name, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(d, name)), { recursive: true });
+    writeFileSync(join(d, name), text);
+  }
   return new Promise<void>((done, fail) =>
     execFile(
       "bash",
@@ -93,6 +101,26 @@ describe("refresh-transit.sh upload", { timeout: 60_000 }, () => {
     expect(r.code, r.out).toBe(0);
     expect(swapped()).toBe(true);
     expect(r.out).not.toContain("older files");
+    // live now: not kept a second time
+    expect(existsSync(join(T(), "upload/data"))).toBe(false);
+  });
+
+  it("keeps the next upload's files when it began during the swap", async () => {
+    await upload();
+    const stub = join(root, "scripts/data/swap-staged.sh");
+    const next = join(T(), "upload/data/tt.bin");
+    writeFileSync(stub, `${readFileSync(stub, "utf8")}echo next >"${next}"\n`);
+    const r = await refresh();
+    expect(r.code, r.out).toBe(0);
+    expect(readFileSync(next, "utf8")).toBe("next\n");
+  });
+
+  it.each(["packed.erofs", "packed/tt.bin"])("rejects an upload with %s in it", async (name) => {
+    await upload({ [name]: "an image from elsewhere" });
+    const r = await refresh();
+    expect(r.code, r.out).toBe(1);
+    expect(r.out).toContain("has a packed image: rejected");
+    expect(swapped()).toBe(false);
   });
 
   it("swaps an upload with feeds that weren't downloaded in, then fails naming them", async () => {
