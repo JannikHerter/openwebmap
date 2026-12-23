@@ -4,17 +4,18 @@ import type { Position } from "@openwebmap/shared";
 import { encodePolyline } from "@openwebmap/shared/polyline";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { toPositions } from "../src/polyline.ts";
-import type { Detector } from "../src/sources/detectors.ts";
 import {
   createDigitrafficTmsSource,
   parseTmsStations,
+  type StationDirection,
+  stationDirections,
   stationEdge,
-  tmsDetectors,
   tmsSnapshot,
   withoutTurned,
 } from "../src/sources/digitraffic-tms.ts";
 import type { SourceContext } from "../src/sources/types.ts";
-import type { LocatedEdge } from "../src/valhalla.ts";
+import type { Stretch } from "../src/stretch.ts";
+import type { LocatedEdge, MatchedEdge } from "../src/valhalla.ts";
 import { pollContext, stubFetch } from "./poll-context.ts";
 
 const load = (name: string) =>
@@ -62,8 +63,8 @@ describe("TMS stations", () => {
 });
 
 describe("TMS values", () => {
-  const detectors = tmsDetectors(withoutTurned(parseTmsStations(stationsJson)), dataJson);
-  const of = (id: string) => detectors.find((d) => d.id === id) as Detector;
+  const detectors = stationDirections(withoutTurned(parseTmsStations(stationsJson)), dataJson);
+  const of = (id: string) => detectors.find((d) => d.id === id) as StationDirection;
 
   it("gives each direction its speed, and the free-flow speed the feed's share implies", () => {
     // 44 km/h, 55 % of free flow
@@ -80,13 +81,13 @@ describe("TMS values", () => {
     const few = structuredClone(dataJson);
     for (const s of few.stations)
       for (const v of s.sensorValues) if (v.name.startsWith("OHITUKSET")) v.value = 24;
-    const none = tmsDetectors(parseTmsStations(stationsJson), few);
+    const none = stationDirections(parseTmsStations(stationsJson), few);
     expect(none.every((d) => d.speedKph === undefined)).toBe(true);
   });
 });
 
 describe("a station's road", () => {
-  const d: Detector = { id: "1:1", chain: "21:1", position: [24, 67], heading: [0, 1] };
+  const d = { road: "21", heading: [0, 1] as [number, number] };
 
   it("is the edge with its number that heads its way", () => {
     expect(stationEdge(d, [edge(2, 180), edge(1, 20)])?.id).toBe(1);
@@ -106,13 +107,12 @@ describe("TMS flow", () => {
     [23.8675, 67.245],
     [23.8675, 67.285],
   ];
-  const kolari = tmsDetectors(
+  const kolari = stationDirections(
     parseTmsStations(stationsJson).filter((s) => s.id === KOLARI),
     dataJson,
   );
   const matcherWith = (over: Partial<LocatedEdge>) => ({
-    cached: () => undefined,
-    match: async () => undefined,
+    place: async () => undefined,
     locate: async () => [
       edge(1, 0, { polyline: encodePolyline(way, 6), forward: true, ...over }),
       edge(2, 180, { polyline: encodePolyline(way, 6), forward: false, ...over }),
@@ -146,6 +146,46 @@ describe("TMS flow", () => {
     expect(s.edgeSpeeds.size).toBe(0);
   });
 
+  it("covers the road between two stations when it is certain, else their own edges", async () => {
+    // on the E18 in Espoo, 1.8 km apart, slow in both directions at one of them
+    const pair = stationDirections(
+      parseTmsStations(stationsJson).filter((s) => s.id === 23103 || s.id === 23117),
+      dataJson,
+    );
+    const edgeOf = (id: number): MatchedEdge => ({
+      id,
+      wayId: id,
+      lengthM: 900,
+      speedKph: 80,
+      speedLimitKph: 80,
+      roadClass: "motorway",
+      beginShapeIndex: 0,
+      endShapeIndex: 1,
+    });
+    const asked: Stretch[] = [];
+    const matcher = {
+      locate: async () => [],
+      place: async (stretch: Stretch) => {
+        asked.push(stretch);
+        const id = asked.length * 10;
+        return {
+          edges: [edgeOf(id + 1), edgeOf(id + 2)],
+          shape: [stretch.from, stretch.to],
+          lengthM: 1800,
+        };
+      },
+    };
+    const s = await tmsSnapshot(pair, matcher, NOW);
+    // one link per direction, each the way it drives, on the stations' road
+    expect(asked.map((a) => a.road)).toEqual(["1", "1"]);
+    expect(asked[1]).toMatchObject({ from: asked[0]?.to, to: asked[0]?.from });
+    expect(s).toMatchObject({ matchedCount: 4, itemCount: 4 });
+    // only the half next to the slow station is slow
+    expect(s.edgeSpeeds.size).toBe(2);
+    const unsure = await tmsSnapshot(pair, { ...matcher, place: async () => undefined }, NOW);
+    expect(unsure).toMatchObject({ matchedCount: 0, flow: [] });
+  });
+
   it("ignores old values", async () => {
     const s = await tmsSnapshot(kolari, matcherWith({}), NOW + 20 * 60_000);
     expect(s).toMatchObject({ itemCount: 0, flow: [] });
@@ -155,7 +195,7 @@ describe("TMS flow", () => {
     const { ctx, advance, logs } = pollContext("2026-12-23T12:14:00Z");
     const withLocate = {
       ...ctx,
-      matcher: { ...ctx.matcher, locate: async () => [] },
+      matcher: { locate: async () => [], place: async () => undefined },
     } as unknown as SourceContext;
     let broken = false;
     const urls = stubFetch((url) => {

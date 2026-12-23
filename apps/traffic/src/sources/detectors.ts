@@ -63,8 +63,6 @@ export interface Detector {
   /** Missing when the detector has no valid value now (no vehicles, defect). */
   speedKph?: number;
   measuredAt?: string;
-  /** The speed of free traffic here, when the feed knows it (a winter speed limit). */
-  freeFlowKph?: number;
   /** How far a link's match may pass from this detector, when not `MAX_SNAP_M`. */
   maxSnapM?: number;
 }
@@ -249,7 +247,10 @@ export function splitLink(match: MatchResult) {
   };
 }
 
-/** An edge's speed without a jam: its limit, or the feed's own free-flow speed when lower. */
+/**
+ * An edge's speed without a jam: its limit, or the free-flow speed the feed knows when that is
+ * lower (a winter speed limit).
+ */
 export function referenceSpeed(
   edge: { speedKph: number; speedLimitKph?: number },
   feedKph?: number,
@@ -281,7 +282,7 @@ type MatchLike = Pick<Matcher, "cached" | "match">;
  * Map-matches the links and turns each detector's speed into flow segments and slow edges.
  * Only slow-downs are written to the router (below 85% of the limit, as for NDW); free flow
  * keeps Valhalla's own speeds. `itemCount` counts detectors with a current value,
- * `matchedCount` those drawn on at least one matched link; `drawn` collects them.
+ * `matchedCount` those drawn on at least one matched link.
  */
 export async function detectorSnapshot(
   source: SourceId,
@@ -289,7 +290,6 @@ export async function detectorSnapshot(
   matcher: MatchLike,
   now: number,
   budget = { remaining: MATCH_BUDGET_PER_POLL },
-  drawn = new Set<string>(),
 ): Promise<SourceSnapshot & { matchErrors: number; pending: number }> {
   const snapshot = { ...emptySnapshot(), matchErrors: 0, pending: 0 };
   const compactFlow = flowCompactor();
@@ -300,15 +300,16 @@ export async function detectorSnapshot(
     return rest;
   });
   snapshot.itemCount = detectors.filter((d) => d.speedKph !== undefined).length;
+  const drawn = new Set<Detector>();
   const links = linkDetectors(detectors).filter(
     (l) => l.from.speedKph !== undefined || l.to.speedKph !== undefined,
   );
 
   const add = (d: Detector, part: { edges: MatchedEdge[]; shape: Position[] }, id: string) => {
     if (d.speedKph === undefined || !d.measuredAt || part.shape.length < 2) return;
-    drawn.add(d.id);
+    drawn.add(d);
     const first = part.edges[0];
-    const freeFlowKph = first ? referenceSpeed(first, d.freeFlowKph) : undefined;
+    const freeFlowKph = first ? (first.speedLimitKph ?? first.speedKph) : undefined;
     const segment: FlowSegment = {
       id,
       source,
@@ -321,13 +322,7 @@ export async function detectorSnapshot(
     if (first?.roadClass) segment.roadClass = first.roadClass;
     snapshot.flow.push(compactFlow(segment));
     for (const edge of part.edges)
-      addSlowEdge(
-        snapshot.edgeSpeeds,
-        edge.id,
-        d.speedKph,
-        referenceSpeed(edge, d.freeFlowKph),
-        segment.id,
-      );
+      addSlowEdge(snapshot.edgeSpeeds, edge.id, d.speedKph, referenceSpeed(edge), segment.id);
   };
 
   await mapConcurrent(links, 8, async (link) => {

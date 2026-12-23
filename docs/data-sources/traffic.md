@@ -514,9 +514,10 @@ Rules (`src/sources/digitraffic-tms.ts`):
 - A slow-down is measured against the feed's free-flow speed, or the limit if that is lower. Finland
   lowers its limits in winter, and OSM often has only the summer one: against the limit, every main
   road would be slow from October to April.
-- Stations less than 5 km apart cover the road between them like the other detectors
-  (`detectorSnapshot`). The others cover the edge they stand at, drawn up to 1.5 km each way; an edge
-  over 3 km is drawn but not slowed.
+- Stations less than 5 km apart cover the road between them, half each, when the way between them is
+  certain ([stretches given by their two ends](#stretches-given-by-their-two-ends)): without its check
+  of the road number, 31 of 448 halves followed a parallel road, with it 1 of 467. The others cover the
+  edge they stand at, drawn up to 1.5 km each way; an edge over 3 km is drawn but not slowed.
 
 ### Via Lietuva restrictions and counters (LT) — `eismoinfo`, `eismoinfo-flow`
 
@@ -716,15 +717,15 @@ Measured 2026-12-23 on a routing graph of the three countries, with the feeds of
 
 | | FI | LT | IS |
 |---|---|---|---|
-| All lines of the feed matched, as if each closed its road | 240 of 242 | 220 of 225 | 117 of 118 (every sixth) |
-| Closures in force placed | 3 of 7 | 16 of 19 | 110 of 112 |
-| Speeds placed (current directions) | 848 of 889 | 509 of 509 | – |
+| All lines of the feed matched, as if each closed its road | 240 of 242 | 219 of 225 | 118 of 118 (every sixth) |
+| Closures in force placed | 3 of 7 | 16 of 19 | 112 of 112 |
+| Speeds placed (current directions) | 851 of 889 | 509 of 509 | – |
 
-Of 4,305 km of closed carriageway, 0.13 km belongs to a road with another number (junctions).
-Of 434 test routes that ran over a closed road without live traffic, none did with it. The closures not
+Of 4,390 km of closed carriageway, 0.13 km belongs to a road with another number (junctions).
+Of 438 test routes that ran over a closed road without live traffic, none did with it. The closures not
 placed: a tunnel OSM already has as closed (Vuosaari, twice), a street drawn as a straight line 44 m
-from the road (Tampere), a phase outside its roadwork's line (Pori), three ends of roads at the
-Lithuanian border, and two short pieces in Iceland.
+from the road (Tampere), a phase outside its roadwork's line (Pori), and three ends of roads at the
+Lithuanian border.
 
 ## Observability
 
@@ -789,9 +790,9 @@ See also [the region expansion research](../research/2026-11-region-expansion.md
 | ES (Catalonia, Basque Country) | Servei Català de Trànsit, Trafikoa | Their own reports: not in the DGT's feed | Not looked at |
 | FR | Bison Futé | Events and 6-minute speeds of the toll-free national roads | ✅ written, needs France in the region (`bison-fute`, `bison-fute-flow`) |
 | FR | Toll motorways (Bison Futé's other feeds) | The same for the toll operators' motorways | Credentials |
-| FI | Digitraffic | TMS speeds, traffic messages | ✅ in use (`digitraffic`, `digitraffic-tms`) |
-| LT | Via Lietuva (eismoinfo.lt) | Restrictions, counters with speeds | ✅ in use (`eismoinfo`, `eismoinfo-flow`) |
-| IS | Vegagerðin | Road conditions, incidents | ✅ in use (`vegagerdin`) |
+| FI | Digitraffic | TMS speeds, traffic messages | ✅ written, needs Finland in the region (`digitraffic`, `digitraffic-tms`) |
+| LT | Via Lietuva (eismoinfo.lt) | Restrictions, counters with speeds | ✅ written, needs Lithuania in the region (`eismoinfo`, `eismoinfo-flow`) |
+| IS | Vegagerðin | Road conditions, incidents | ✅ written, needs Iceland in the region (`vegagerdin`) |
 | AT | ASFINAG | DATEX II, traffic message RSS | Registration |
 | UK | National Highways (NTIS), NAP TDT | DATEX II | Registration |
 | US | 511 APIs, WZDx feed registry, NYC DOT speeds | Work zones, incidents, speeds | Mostly API key |

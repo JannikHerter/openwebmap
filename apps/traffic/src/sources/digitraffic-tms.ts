@@ -2,21 +2,28 @@ import { type FlowSegment, flowLevel, type Position } from "@openwebmap/shared";
 import { decodePolyline } from "@openwebmap/shared/polyline";
 import type { Matcher } from "../matcher.ts";
 import { lineLengthM } from "../polyline.ts";
-import type { LocatedEdge } from "../valhalla.ts";
+import type { LocatedEdge, MatchedEdge } from "../valhalla.ts";
 import { MIN_FLOW_PER_H } from "./cita-flow.ts";
 import {
   addSlowEdge,
   cutLine,
   type Detector,
-  detectorSnapshot,
   type Heading,
+  linkDetectors,
   MAX_VALUE_AGE_MS,
   offsetM,
   REACH_M,
   referenceSpeed,
+  splitLink,
 } from "./detectors.ts";
 import { fetchDigitraffic } from "./digitraffic.ts";
-import { flowCompactor, mapConcurrent, type SourceSnapshot, type TrafficSource } from "./types.ts";
+import {
+  emptySnapshot,
+  flowCompactor,
+  mapConcurrent,
+  type SourceSnapshot,
+  type TrafficSource,
+} from "./types.ts";
 
 /**
  * Speeds of Fintraffic's ~500 traffic measurement stations (TMS, "LAM"; Finland), Digitraffic's
@@ -25,10 +32,10 @@ import { flowCompactor, mapConcurrent, type SourceSnapshot, type TrafficSource }
  *
  * A station is one point for both directions of its road, with a value for each. Direction 1
  * follows the road address (Digitraffic's API description), and the station's `bearing` is that
- * direction, rounded and up to 30° off (compared with the roadworks' lines on 2026-12-23). So a
- * direction's road is the edge at the station that has the station's road number and heads that
- * way (`stationEdge`): on a dual carriageway that is the right one, however close the other is.
- * Stations less than 5 km apart also cover the road between them (`detectorSnapshot`).
+ * direction, rounded and often 30° off. So a direction's road is the edge at the station that has
+ * the station's road number and heads that way (`stationEdge`): on a dual carriageway that is the
+ * right one, however close the other is. Stations less than 5 km apart also cover the road
+ * between them (`tmsSnapshot`).
  *
  * Quirks:
  * - A few bearings point the wrong way (250° on a road whose other stations have 45–85°). Such a
@@ -49,6 +56,8 @@ const SNAP_M = 40;
 const MAX_TURN_DEG = 60;
 /** An edge longer than this says too little about its other end to slow all of it. */
 const MAX_EDGE_M = 2 * REACH_M;
+/** How far apart two stations of a road can be to compare their bearings: roads turn. */
+const COMPARE_M = 60_000;
 
 interface StationFeature {
   id: number;
@@ -82,9 +91,6 @@ export function parseTmsStations(json: unknown): TmsStation[] {
   });
 }
 
-/** How far apart two stations of a road can be to compare their bearings: roads turn. */
-const COMPARE_M = 60_000;
-
 /**
  * The stations whose bearing agrees with their road's other stations nearby: between two of them
  * the road address increases one way, so both bearings lead from the one to the other, or
@@ -109,27 +115,39 @@ export function withoutTurned(stations: readonly TmsStation[]): TmsStation[] {
   });
 }
 
+/** One direction of a station. */
+export interface StationDirection extends Detector {
+  road: string;
+  /** The speed of free traffic here now: the feed knows the winter speed limits. */
+  freeFlowKph?: number;
+}
+
+type Measured = StationDirection & { speedKph: number; measuredAt: string };
+
 interface SensorValue {
   name?: string;
   value?: number;
   measuredTime?: string;
 }
 
-/** Each station's two directions as detectors, with a speed where enough vehicles passed. */
-export function tmsDetectors(stations: readonly TmsStation[], json: unknown): Detector[] {
+/** Each station's two directions, with a speed where enough vehicles passed. */
+export function stationDirections(
+  stations: readonly TmsStation[],
+  json: unknown,
+): StationDirection[] {
   const data = (json as { stations?: Array<{ id: number; sensorValues?: SensorValue[] }> } | null)
     ?.stations;
   if (!Array.isArray(data)) throw new Error("digitraffic-tms: no list of values");
   const values = new Map(data.map((s) => [s.id, s.sensorValues ?? []]));
   return stations.flatMap((s) => {
     const sensors = new Map((values.get(s.id) ?? []).map((v) => [v.name, v]));
-    return [1, 2].map((direction): Detector => {
-      const d: Detector = {
+    return [1, 2].map((direction): StationDirection => {
+      const d: StationDirection = {
         id: `${s.id}:${direction}`,
         chain: `${s.road}:${direction}`,
+        road: s.road,
         position: s.position,
         heading: headingOf(direction === 1 ? s.bearing : s.bearing + 180),
-        maxSnapM: SNAP_M,
       };
       const speedName = `KESKINOPEUS_5MIN_LIUKUVA_SUUNTA${direction}`;
       const speed = sensors.get(speedName);
@@ -145,21 +163,21 @@ export function tmsDetectors(stations: readonly TmsStation[], json: unknown): De
   });
 }
 
-/** The edge a detector measures: its road's number, driving its way, the nearest one. */
-export function stationEdge(d: Detector, near: readonly LocatedEdge[]): LocatedEdge | undefined {
-  const road = d.chain.split(":")[0] as string;
+function isCurrent(d: StationDirection, now: number): d is Measured {
+  return d.speedKph !== undefined && now - Date.parse(d.measuredAt ?? "") <= MAX_VALUE_AGE_MS;
+}
+
+/** The edge a direction measures: its road's number, driving its way, the nearest one. */
+export function stationEdge(
+  d: Pick<StationDirection, "road" | "heading">,
+  near: readonly LocatedEdge[],
+): LocatedEdge | undefined {
   const minCos = Math.cos((MAX_TURN_DEG * Math.PI) / 180);
   return near.find((e) => {
-    if (e.heading === undefined || e.use !== "road" || !e.names.includes(road)) return false;
+    if (e.heading === undefined || e.use !== "road" || !e.names.includes(d.road)) return false;
     const [east, north] = headingOf(e.heading);
     return east * d.heading[0] + north * d.heading[1] >= minCos;
   });
-}
-
-type Measured = Detector & { speedKph: number; measuredAt: string };
-
-function isCurrent(d: Detector, now: number): d is Measured {
-  return d.speedKph !== undefined && now - Date.parse(d.measuredAt ?? "") <= MAX_VALUE_AGE_MS;
 }
 
 /** The road's line around the point, in driving direction, at most `REACH_M` each way. */
@@ -171,37 +189,40 @@ function lineAround(edge: LocatedEdge): Position[] {
   return cutLine(line, Math.max(0, at - REACH_M), Math.min(total, at + REACH_M));
 }
 
+type SlowableEdge = Pick<
+  MatchedEdge,
+  "id" | "lengthM" | "speedKph" | "speedLimitKph" | "roadClass"
+>;
+
+/**
+ * Puts the current speeds on the road. Between a station and the next one downstream each covers
+ * half of the way, when the road between them is certain (`stretch.ts` checks its number: over
+ * kilometres the shortest way can be a street beside the motorway). A direction without such
+ * a link gets the edge its station stands at.
+ */
 export async function tmsSnapshot(
-  detectors: readonly Detector[],
-  matcher: Pick<Matcher, "cached" | "match" | "locate">,
+  directions: readonly StationDirection[],
+  matcher: Pick<Matcher, "place" | "locate">,
   now: number,
-): Promise<SourceSnapshot & { matchErrors: number; pending: number }> {
-  const drawn = new Set<string>();
-  const snapshot = await detectorSnapshot(
-    "digitraffic-tms",
-    detectors,
-    matcher,
-    now,
-    undefined,
-    drawn,
-  );
+): Promise<SourceSnapshot & { matchErrors: number }> {
+  const snapshot = { ...emptySnapshot(), matchErrors: 0 };
   const compactFlow = flowCompactor();
-  // most stations have no neighbour within 5 km: the edge they stand at
-  await mapConcurrent(detectors, 8, async (d) => {
-    if (drawn.has(d.id) || !isCurrent(d, now)) return;
-    let edge: LocatedEdge | undefined;
-    try {
-      edge = stationEdge(d, await matcher.locate(d.position, SNAP_M));
-    } catch {
-      snapshot.matchErrors++;
-      return;
-    }
-    const reference = referenceSpeed({ speedKph: 0, ...edge }, d.freeFlowKph);
-    const coordinates = edge ? lineAround(edge) : [];
-    if (!edge || !reference || coordinates.length < 2) return;
-    snapshot.matchedCount++;
+  const current = directions.filter((d) => isCurrent(d, now));
+  snapshot.itemCount = current.length;
+  const drawn = new Set<string>();
+
+  const add = (
+    d: StationDirection,
+    id: string,
+    edges: readonly SlowableEdge[],
+    coordinates: Position[],
+  ) => {
+    const first = edges[0];
+    if (!first || coordinates.length < 2 || !isCurrent(d, now)) return;
+    drawn.add(d.id);
+    const reference = referenceSpeed(first, d.freeFlowKph);
     const segment: FlowSegment = {
-      id: `digitraffic-tms:${d.id}`,
+      id: `digitraffic-tms:${id}`,
       source: "digitraffic-tms",
       speedKph: Math.round(d.speedKph),
       freeFlowKph: reference,
@@ -209,11 +230,43 @@ export async function tmsSnapshot(
       measuredAt: d.measuredAt,
       geometry: { type: "LineString", coordinates },
     };
-    if (edge.roadClass) segment.roadClass = edge.roadClass;
+    if (first.roadClass) segment.roadClass = first.roadClass;
     snapshot.flow.push(compactFlow(segment));
-    if ((edge.lengthM ?? Number.POSITIVE_INFINITY) <= MAX_EDGE_M)
-      addSlowEdge(snapshot.edgeSpeeds, edge.id, d.speedKph, reference, segment.id);
+    for (const e of edges) {
+      if (e.lengthM > MAX_EDGE_M) continue;
+      const free = referenceSpeed(e, d.freeFlowKph);
+      addSlowEdge(snapshot.edgeSpeeds, e.id, d.speedKph, free, segment.id);
+    }
+  };
+
+  const byId = new Map(directions.map((d) => [d.id, d]));
+  await mapConcurrent(linkDetectors(directions), 8, async (link) => {
+    const from = byId.get(link.from.id);
+    const to = byId.get(link.to.id);
+    if (!from || !to || !(isCurrent(from, now) || isCurrent(to, now))) return;
+    try {
+      const { road } = from;
+      const match = await matcher.place({ from: from.position, to: to.position, road });
+      if (!match) return;
+      const halves = splitLink(match);
+      add(from, `${from.id}>${to.id}:from`, halves.from.edges, halves.from.shape);
+      add(to, `${from.id}>${to.id}:to`, halves.to.edges, halves.to.shape);
+    } catch {
+      snapshot.matchErrors++;
+    }
   });
+  await mapConcurrent(current, 8, async (d) => {
+    if (drawn.has(d.id)) return;
+    try {
+      const edge = stationEdge(d, await matcher.locate(d.position, SNAP_M));
+      if (!edge?.speedKph || !edge.lengthM) return;
+      const { speedKph, lengthM } = edge;
+      add(d, d.id, [{ ...edge, speedKph, lengthM }], lineAround(edge));
+    } catch {
+      snapshot.matchErrors++;
+    }
+  });
+  snapshot.matchedCount = drawn.size;
   return snapshot;
 }
 
@@ -242,14 +295,12 @@ export function createDigitrafficTmsSource(): TrafficSource {
           ctx.log(`digitraffic-tms: keeping the known stations: ${(err as Error).message}`);
         }
       }
-      const detectors = tmsDetectors(stations.list, await fetchDigitraffic(`${API}/data`, ctx));
-      const { matchErrors, pending, ...result } = await tmsSnapshot(
-        detectors,
-        ctx.matcher,
-        ctx.now(),
+      const directions = stationDirections(
+        stations.list,
+        await fetchDigitraffic(`${API}/data`, ctx),
       );
+      const { matchErrors, ...result } = await tmsSnapshot(directions, ctx.matcher, ctx.now());
       if (matchErrors) ctx.log(`digitraffic-tms: ${matchErrors} map-matching requests failed`);
-      if (pending) ctx.log(`digitraffic-tms: match budget used up, ${pending} links next poll`);
       return result;
     },
   };
