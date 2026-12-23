@@ -36,15 +36,11 @@ data() {
     for f in valhalla_tiles.tar traffic.tar valhalla.json admins.sqlite timezones.sqlite; do
       take "$from" "$f" data/valhalla || { echo "no $f in the routing artifact" >&2; exit 1; }
     done
-    # a build may have kept its files elsewhere: the service's paths, and its limits
+    # serving's own settings instead of the build's (the paths are set by the image at its start)
     python3 -I - data/valhalla/valhalla.json <<'PY'
 import json, sys
 c = json.load(open(sys.argv[1]))
-at = "/custom_files/"
-c["mjolnir"].update(tile_dir=at + "valhalla_tiles", tile_extract=at + "valhalla_tiles.tar",
-                    traffic_extract=at + "traffic.tar", admin=at + "admins.sqlite",
-                    timezone=at + "timezones.sqlite", max_cache_size=1000000000,
-                    use_lru_mem_cache=False, lru_mem_cache_hard_control=False)
+c["mjolnir"].update(max_cache_size=1000000000, use_lru_mem_cache=False, lru_mem_cache_hard_control=False)
 json.dump(c, open(sys.argv[1], "w"), indent=2)
 PY
     scripts/data/valhalla-limits.sh >/dev/null
