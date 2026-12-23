@@ -1,41 +1,47 @@
-//! Index builder: streams a Photon dump (stdin), memory bounded by `--mem-mb` (external sorts),
-//! so the planet can be built on a machine with a few GB of RAM and enough temporary disk.
-//! (Outside that bound: the distinct postcodes and long house numbers, ~100 bytes each, see
-//! `strings` in step 2.)
+//! Index builder: streams a Photon dump (stdin), every phase on all threads, memory bounded by
+//! `--mem-mb` (external sorts), so all of Europe is built in minutes on a machine with 4 cores
+//! and the planet on one with a few GB of RAM. (Outside that bound, growing with the region:
+//! the distinct addresses with their names, see [`Addresses`], the distinct postcodes and long
+//! house numbers, and 16 bytes per named place with a house number.)
 //!
-//! 1. parse: named places → sorter A (streets keyed by country/city/name, the rest by a serial);
-//!    house numbers → sorter A under their street's key
-//! 2. group by key: ways of a street that touch are merged into one document, house numbers are
-//!    attached to the nearest of them (or to a hidden street made from their addr:street);
-//!    house numbers are written to hn.bin; documents → sorter B by descending importance
-//! 3. documents in importance order get ids 0, 1, 2 …: docs.bin, info.bin (first uncompressed in
-//!    the temporary directory), the tantivy index; their points and their house numbers →
-//!    sorter C by z16 cell
-//! 4. info.bin compressed with a dictionary trained on a sample of its records
-//! 5. hn.bin packed in blocks
-//! 6. rev.bin from sorter C
+//! 1. parse: named places → sorter B, a street's ways and the house numbers → sorter A under
+//!    the street's key (country/city/name)
+//! 2. group by street: ways that touch are merged into one document, house numbers are
+//!    attached to the nearest of them (or to a hidden street made from their addr:street) and
+//!    written to temporary files in the order of hn.bin; the streets → sorter B
+//! 3. sorter B is in order of descending importance: documents get ids 0, 1, 2 … → docs.bin,
+//!    info.bin (compressed with a dictionary trained on a sample), the text index; their points
+//!    → sorter C by z16 cell
+//! 4. hn.bin packed in blocks, its points → sorter C; the text index's segments merged
+//! 5. rev.bin from sorter C
+//!
+//! The threads take their work in any order, but two builds of the same dump give the same
+//! index: whatever is numbered or chosen goes by the order of the dump or of the texts, never
+//! by which thread came first.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BinaryHeap, HashMap};
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, BufRead, BufWriter, Write};
+use std::io::{self, BufReader, BufWriter, Read, Write};
 use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, Once, mpsc};
+use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Mutex, Once, mpsc};
 use std::thread;
 use std::time::Instant;
 
-use serde::{Deserialize, Serialize};
+use tantivy::directory::MmapDirectory;
+use tantivy::indexer::{SingleSegmentIndexWriter, merge_filtered_segments};
 use tantivy::schema::{Field, IndexRecordOption, NumericOptions, Schema, TextFieldIndexing, TextOptions};
 use tantivy::tokenizer::{TextAnalyzer, WhitespaceTokenizer};
-use tantivy::{Index, IndexSettings, IndexSortByField, Order, TantivyDocument};
+use tantivy::{Index, IndexSettings, TantivyDocument};
 
 use crate::brand::{self, BrandClasses, BrandStats};
 use crate::dump::{self, Config, Item, Names, Place};
-use crate::extsort::Sorter;
+use crate::extsort::{Runs, Writer};
 use crate::names;
 use crate::store::{self, DocRec, HnRec, Info, Meta, Rev};
 use crate::text;
+use crate::wire::{self, Reader};
 
 pub struct Options {
     pub out: PathBuf,
@@ -93,121 +99,199 @@ pub fn register_tokenizer(index: &Index) {
     index.tokenizers().register(TOKENIZER, TextAnalyzer::from(WhitespaceTokenizer::default()));
 }
 
+fn other(e: impl Into<Box<dyn std::error::Error + Send + Sync>>) -> io::Error {
+    io::Error::other(e)
+}
+
+/// `f(0..n)` on up to `threads` threads, the results in order; the first error ends it.
+fn par_map<T: Send>(
+    threads: usize,
+    n: usize,
+    f: impl Fn(usize) -> io::Result<T> + Sync,
+) -> io::Result<Vec<T>> {
+    let next = AtomicUsize::new(0);
+    let done: Vec<Mutex<Option<T>>> = (0..n).map(|_| Mutex::new(None)).collect();
+    thread::scope(|scope| {
+        let workers: Vec<_> = (0..threads.clamp(1, n.max(1)))
+            .map(|_| {
+                scope.spawn(|| {
+                    loop {
+                        let i = next.fetch_add(1, Ordering::Relaxed);
+                        if i >= n {
+                            return Ok(());
+                        }
+                        match f(i) {
+                            Ok(v) => *done[i].lock().unwrap() = Some(v),
+                            Err(e) => {
+                                next.store(n, Ordering::Relaxed);
+                                return Err(e);
+                            }
+                        }
+                    }
+                })
+            })
+            .collect();
+        workers.into_iter().try_for_each(|w| w.join().map_err(|_| other("a build thread panicked"))?)
+    })?;
+    Ok(done.into_iter().filter_map(|m| m.into_inner().unwrap()).collect())
+}
+
+/// Texts with ids, shared by the threads. The ids come in the order the threads ask, so they
+/// are provisional: nothing that is written may depend on them.
+#[derive(Default)]
+struct Ids(Mutex<HashMap<Box<[u8]>, u32>>);
+
+/// A thread's own view of [`Ids`], which answers most lookups without the lock.
+struct LocalIds<'a> {
+    ids: &'a Ids,
+    seen: HashMap<Box<[u8]>, u32>,
+}
+
+impl Ids {
+    fn local(&self) -> LocalIds<'_> {
+        LocalIds { ids: self, seen: HashMap::new() }
+    }
+
+    /// The texts by id.
+    fn into_list(self) -> Vec<Box<[u8]>> {
+        let map = self.0.into_inner().unwrap();
+        let mut list = vec![Box::default(); map.len()];
+        for (k, i) in map {
+            list[i as usize] = k;
+        }
+        list
+    }
+}
+
+impl LocalIds<'_> {
+    fn get(&mut self, key: &[u8]) -> u32 {
+        if let Some(&i) = self.seen.get(key) {
+            return i;
+        }
+        let mut map = self.ids.0.lock().unwrap();
+        let next = map.len() as u32;
+        let i = *map.entry(key.into()).or_insert(next);
+        drop(map);
+        if self.seen.len() >= 200_000 {
+            self.seen.clear();
+        }
+        self.seen.insert(key.into(), i);
+        i
+    }
+}
+
+/// Where a place is in the dump: line and item, 48 and 16 bits.
+fn place_id(line: u64, item: usize) -> u64 {
+    line << 16 | (item as u64).min(0xFFFF)
+}
+
+/// A place in a sort run, without its address (`addr`: provisional id) but for the street.
+fn put_place(out: &mut Vec<u8>, p: &Place, addr: u32) {
+    let put_names = |out: &mut Vec<u8>, names: &BTreeMap<String, String>| {
+        wire::put_varint(out, names.len() as u64);
+        for (k, v) in names {
+            wire::put_str(out, k);
+            wire::put_str(out, v);
+        }
+    };
+    for s in [&p.osm, &p.key, &p.value] {
+        wire::put_str(out, s);
+    }
+    out.push(store::kind_index(&p.kind));
+    out.extend_from_slice(&p.importance.to_le_bytes());
+    put_names(out, &p.names);
+    wire::put_opt_str(out, p.housenumber.as_deref());
+    // (an address part is never an empty map)
+    put_names(out, p.parts[0].as_ref().unwrap_or(&Names::new()));
+    wire::put_varint(out, p.context.len() as u64);
+    for c in &p.context {
+        wire::put_str(out, c);
+    }
+    wire::put_opt_str(out, p.postcode.as_deref());
+    wire::put_point(out, p.lon, p.lat);
+    match p.extent {
+        None => out.push(0),
+        Some([w, n, e, s]) => {
+            out.push(1);
+            wire::put_point(out, w, n);
+            wire::put_point(out, e, s);
+        }
+    }
+    put_names(out, &p.extra);
+    wire::put_varint(out, addr as u64);
+}
+
+/// The place (its address parts but the street, and its country, are in the address) and its
+/// address.
+fn read_place(r: &mut Reader) -> io::Result<(Place, u32)> {
+    let read_names = |r: &mut Reader| -> io::Result<Names> {
+        (0..r.varint()?).map(|_| Ok((r.str()?.to_string(), r.str()?.to_string()))).collect()
+    };
+    let mut p = Place {
+        osm: r.str()?.into(),
+        key: r.str()?.into(),
+        value: r.str()?.into(),
+        kind: store::kind_name(r.u8()?).into(),
+        importance: r.f64()?,
+        names: read_names(r)?,
+        housenumber: r.opt_str()?.map(str::to_string),
+        ..Default::default()
+    };
+    p.parts[0] = Some(read_names(r)?).filter(|n| !n.is_empty());
+    p.context = (0..r.varint()?).map(|_| Ok(r.str()?.to_string())).collect::<io::Result<_>>()?;
+    p.postcode = r.opt_str()?.map(str::to_string);
+    (p.lon, p.lat) = r.point()?;
+    if r.u8()? != 0 {
+        let ((w, n), (e, s)) = (r.point()?, r.point()?);
+        p.extent = Some([w, n, e, s]);
+    }
+    p.extra = read_names(r)?;
+    Ok((p, r.u32()?))
+}
+
 /// A house number on its way to hn.bin
-#[derive(Serialize, Deserialize, Clone)]
+#[derive(Clone, Debug, PartialEq)]
 struct HnTmp {
     hn: String,
     lon: f64,
     lat: f64,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pc: Option<String>,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    o: String,
-    /// the house's own locality and district (they can differ from its street's)
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    ld: Option<(Option<Names>, Option<Names>)>,
-    /// sort key of the named place that has this house number (its document)
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pk: Option<String>,
+    /// `store::enc_osm`, 0: none
+    osm: u64,
+    /// `place_id` of the named place that has this house number (its document)
+    place: Option<u64>,
+    /// the house's own locality and district (they can differ from its street's): ids + 1 of
+    /// the address parts, 0 = none
+    ld: (u32, u32),
 }
 
-/// What a parser thread makes of one dump line, ready for sorter A.
-enum Parsed {
-    Header(String),
-    Countries(Vec<(String, Names)>),
-    Place {
-        /// street key of its house numbers
-        hn_key: Option<String>,
-        /// "H…" records
-        hns: Vec<String>,
-        /// "A…" record: the address (the first in the dump per street key is kept, `AddrRank`)
-        addr: String,
-        /// sort key (None: a serial) and "P…" record of a named place
-        place: Option<(Option<String>, String)>,
-        /// a document's brand keys and its class, for `BrandStats`
-        brands: Vec<(String, String)>,
-        dropped: bool,
-        /// dump line and item number: a deterministic order (the parser threads finish in any)
-        line: u64,
-        item: usize,
-    },
-    Bad(String),
+// records of sorter A: a kind, then
+/// `AddrRank` and the address (a place without name, number and tags)
+const R_ADDRESS: u8 = b'A';
+/// a house number
+const R_HOUSE: u8 = b'H';
+/// `place_id` and the way of a street
+const R_WAY: u8 = b'P';
+
+fn put_house(out: &mut Vec<u8>, hn: &str, p: &Place, place: Option<u64>, addr: u32) {
+    out.push(R_HOUSE);
+    wire::put_str(out, hn);
+    wire::put_point(out, p.lon, p.lat);
+    wire::put_opt_str(out, p.postcode.as_deref());
+    let osm = store::enc_osm(&p.osm);
+    wire::put_varint(out, osm << 2 | osm >> 62);
+    wire::put_varint(out, place.map_or(0, |p| p + 1));
+    wire::put_varint(out, addr as u64);
 }
 
-fn parse_for_sort(line: &str, cfg: &Config, extra_names: &names::Names, line_no: u64) -> Vec<Parsed> {
-    let items = match dump::parse_line(line, cfg) {
-        Ok(i) => i,
-        Err(e) => return vec![Parsed::Bad(e.to_string())],
-    };
-    items
-        .into_iter()
-        .enumerate()
-        .filter_map(|(k, item)| match item {
-            Item::Header { data_timestamp } => Some(Parsed::Header(data_timestamp)),
-            Item::Countries(c) => Some(Parsed::Countries(c)),
-            Item::Other => None,
-            Item::Place(mut p) => {
-                extra_names.visit(&mut p, line_no, k);
-                let named = !p.names.is_empty();
-                // unnamed shops, ATMs … with an address: documents too (found by category
-                // and reverse lookups, like in Photon); plain houses stay house numbers only
-                let poi = !named
-                    && p.housenumber.is_some()
-                    && !matches!(p.key.as_str(), "building" | "place" | "entrance" | "addr");
-                let is_doc = named || poi;
-                // the document's sort key: streets by country/city/name, the rest by dump line
-                let doc_key = if is_street(&p) {
-                    p.names.get("default").map(|name| street_key(&p.country, city_name(&p), name))
-                } else {
-                    None
-                }
-                .unwrap_or_else(|| format!("u\x1f{line_no:012}-{k:03}"));
-                let mut hn_key = None;
-                let mut hns = Vec::new();
-                let mut addr = String::new();
-                let mut dropped = false;
-                if let Some(hn) = &p.housenumber {
-                    if let Some(street) = street_name(&p) {
-                        hn_key = Some(street_key(&p.country, city_name(&p), street));
-                        // one record per number of "1;3" / "1,3" lists (PhotonDocAddressSet)
-                        for one in
-                            hn.split([';', ',']).map(str::trim).filter(|s| !s.is_empty() && s.len() < 20)
-                        {
-                            let rec = HnTmp {
-                                hn: one.to_string(),
-                                lon: p.lon,
-                                lat: p.lat,
-                                pc: p.postcode.clone(),
-                                o: p.osm.clone(),
-                                ld: (p.parts[1].is_some() || p.parts[2].is_some())
-                                    .then(|| (p.parts[1].clone(), p.parts[2].clone())),
-                                // a named place at this address: the house number is that place
-                                pk: (is_doc && doc_key.starts_with('u')).then(|| doc_key.clone()),
-                            };
-                            hns.push(format!("H{}", serde_json::to_string(&rec).unwrap_or_default()));
-                        }
-                        let mut a = (*p).clone();
-                        a.names.clear();
-                        a.extra.clear();
-                        a.housenumber = None;
-                        let json = serde_json::to_string(&a).unwrap_or_default();
-                        addr = format!("A{}{json}", AddrRank::new(line_no, k).sort_prefix());
-                    } else if !named {
-                        dropped = true;
-                    }
-                }
-                let brands = if is_doc {
-                    let kv = format!("{}={}", p.key, p.value);
-                    brand::of_place(&p).into_iter().map(|b| (b, kv.clone())).collect()
-                } else {
-                    Vec::new()
-                };
-                let place = is_doc
-                    .then(|| (Some(doc_key), format!("P{}", serde_json::to_string(&p).unwrap_or_default())));
-                Some(Parsed::Place { hn_key, hns, addr, place, brands, dropped, line: line_no, item: k })
-            }
-        })
-        .collect()
+fn read_house(r: &mut Reader, addresses: &Addresses) -> io::Result<HnTmp> {
+    let hn = r.str()?.to_string();
+    let (lon, lat) = r.point()?;
+    let pc = r.opt_str()?.map(str::to_string);
+    let osm = r.varint()?;
+    let place = r.varint()?.checked_sub(1);
+    let a = &addresses.list[r.u32()? as usize].parts;
+    Ok(HnTmp { hn, lon, lat, pc, osm: osm >> 2 | osm << 62, place, ld: (a[0], a[1]) })
 }
 
 /// Which address record of a street becomes the template of its hidden streets (their names,
@@ -216,43 +300,121 @@ fn parse_for_sort(line: &str, cfg: &Config, extra_names: &names::Names, line_no:
 /// two builds of the same dump have to give the same index. (Not the address with the most
 /// `street:xx` names: those are often another street's, the one Nominatim put a house under
 /// whose own street has no way.)
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-struct AddrRank {
-    line: u64,
-    item: u32,
-}
+type AddrRank = u64;
 
-impl AddrRank {
-    /// Length of `sort_prefix`
-    const PREFIX: usize = 24;
-
-    fn new(line: u64, item: usize) -> AddrRank {
-        AddrRank { line, item: item as u32 }
-    }
-
-    /// In front of an "A…" record's JSON: the records of a group sort by rank.
-    fn sort_prefix(&self) -> String {
-        format!("{:016x}{:08x}", self.line, self.item)
-    }
+/// House numbers of a document: in the temporary file of a group partition, numbered from its
+/// start, and the street's number there.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Houses {
+    partition: u32,
+    first: u32,
+    count: u32,
+    street: u32,
 }
 
 /// A document on its way to the index
-#[derive(Serialize, Deserialize)]
-struct DocTmp {
+struct Doc {
     p: Place,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    h: Option<(u64, u32)>,
-    #[serde(default)]
+    addr: u32,
     f: u8,
+    houses: Option<Houses>,
     /// centroids of the other ways merged into this street (reverse geocoding finds them)
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pts: Vec<(f64, f64)>,
-    /// sort key of a named place with a house number: its house number records point to it
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    key: Option<String>,
-    /// its record in hnstreets.bin (a street with house numbers)
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    hs: Option<u64>,
+    /// the offline cells its house numbers are in, besides its own
+    cells: Vec<(u32, u32)>,
+}
+
+impl Doc {
+    fn new(p: Place, addr: u32) -> Doc {
+        Doc { f: flags_of(&p), p, addr, houses: None, pts: Vec::new(), cells: Vec::new() }
+    }
+
+    fn write(&self, out: &mut Vec<u8>) {
+        out.clear();
+        out.push(self.f);
+        match self.houses {
+            None => out.push(0),
+            Some(h) => {
+                out.push(1);
+                for v in [h.partition, h.first, h.count, h.street] {
+                    wire::put_varint(out, v as u64);
+                }
+            }
+        }
+        wire::put_varint(out, self.pts.len() as u64);
+        for &(lon, lat) in &self.pts {
+            wire::put_point(out, lon, lat);
+        }
+        wire::put_varint(out, self.cells.len() as u64);
+        for &(x, y) in &self.cells {
+            wire::put_varint(out, x as u64);
+            wire::put_varint(out, y as u64);
+        }
+        put_place(out, &self.p, self.addr);
+    }
+
+    fn read(b: &[u8]) -> io::Result<Doc> {
+        let mut r = Reader::new(b);
+        let f = r.u8()?;
+        let houses = match r.u8()? {
+            0 => None,
+            _ => Some(Houses { partition: r.u32()?, first: r.u32()?, count: r.u32()?, street: r.u32()? }),
+        };
+        let pts = (0..r.varint()?).map(|_| r.point()).collect::<io::Result<_>>()?;
+        let cells = (0..r.varint()?).map(|_| Ok((r.u32()?, r.u32()?))).collect::<io::Result<_>>()?;
+        let (p, addr) = read_place(&mut r)?;
+        Ok(Doc { p, addr, f, houses, pts, cells })
+    }
+}
+
+fn flags_of(p: &Place) -> u8 {
+    let mut f = 0;
+    if is_street(p) {
+        f |= store::F_STREET;
+    }
+    if p.value == "postcode" {
+        f |= store::F_POSTCODE;
+    }
+    f
+}
+
+/// Key of a document in sorter B: descending importance, then the streets by their key (`a`:
+/// group partition, `b`: number in it), then the other places by the dump (`a`: 0, `b`:
+/// `place_id`).
+fn doc_key(importance: f64, street: bool, a: u32, b: u64) -> [u8; 21] {
+    let mut k = [0u8; 21];
+    k[..8].copy_from_slice(&(u64::MAX - importance.max(0.0).to_bits()).to_be_bytes());
+    k[8] = u8::from(!street);
+    k[9..13].copy_from_slice(&a.to_be_bytes());
+    k[13..].copy_from_slice(&b.to_be_bytes());
+    k
+}
+
+/// A sample of the documents, for info.bin's dictionary and to split sorter B evenly: those
+/// with the smallest hashes of what identifies them, so the same whichever thread has them.
+#[derive(Default)]
+struct Samples(BinaryHeap<(u64, [u8; 21], Vec<u8>)>);
+
+impl Samples {
+    fn add(&mut self, id: &[u8], key: &[u8; 21], doc: &[u8]) {
+        // FNV-1a, and its high bits mixed down
+        let h =
+            id.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ *b as u64).wrapping_mul(0x100_0000_01b3));
+        let h = (h ^ h >> 32).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        if self.0.len() < INFO_SAMPLES {
+            self.0.push((h, *key, doc.to_vec()));
+        } else if self.0.peek().is_some_and(|max| h < max.0) {
+            self.0.pop();
+            self.0.push((h, *key, doc.to_vec()));
+        }
+    }
+
+    fn merge(all: impl IntoIterator<Item = Samples>) -> Samples {
+        let mut list: Vec<_> = all.into_iter().flat_map(|s| s.0).collect();
+        list.sort_unstable();
+        list.truncate(INFO_SAMPLES);
+        Samples(list.into())
+    }
 }
 
 fn street_name(p: &Place) -> Option<&str> {
@@ -263,17 +425,13 @@ fn city_name(p: &Place) -> &str {
     p.parts[3].as_ref().and_then(|n| n.get("default")).map(String::as_str).unwrap_or("")
 }
 
+/// (city and street as `norm_phrase` writes them)
 fn street_key(cc: &str, city: &str, street: &str) -> String {
-    format!("s\x1f{cc}\x1f{}\x1f{}", text::norm_phrase(city), text::norm_phrase(street))
+    format!("{cc}\x1f{city}\x1f{street}")
 }
 
 fn is_street(p: &Place) -> bool {
     p.key == "highway" || p.kind == "street"
-}
-
-fn importance_key(imp: f64, serial: u64) -> String {
-    // descending importance: smaller key first
-    format!("{:016x}{serial:012x}", u64::MAX - imp.max(0.0).to_bits())
 }
 
 fn log(start: &Instant, msg: &str) {
@@ -316,785 +474,854 @@ pub fn peak_rss_mb() -> f64 {
     rss_mb("VmHWM:")
 }
 
-pub fn build(input: impl BufRead, opts: &Options) -> io::Result<()> {
-    let start = Instant::now();
-    sample_rss();
-    if opts.out.join("meta.json").exists() {
-        return Err(io::Error::other(format!(
-            "{} already holds an index: build into a new directory",
-            opts.out.display()
-        )));
-    }
-    fs::create_dir_all(&opts.out)?;
-    fs::create_dir_all(&opts.tmp)?;
-    let mem = opts.mem_mb << 20;
-    let cfg =
-        Config { languages: opts.languages.clone(), extra_tags: opts.extra_tags.iter().cloned().collect() };
+/// `norm_phrase` of the names seen lately: most houses of a street or town follow each other.
+#[derive(Default)]
+struct NormCache(HashMap<String, String>);
 
-    let extra_names = match &opts.names {
-        Some(path) => names::Names::parse(&fs::read_to_string(path)?)?,
-        None => names::Names::default(),
-    };
-
-    // ---- 1. parse (worker threads) ----
-    let sa = Sorter::new(&opts.tmp, "a", mem / 2);
-    let workers = opts.threads.clamp(1, 16);
-    let (work_tx, work_rx) = mpsc::sync_channel::<(u64, Vec<String>)>(workers * 2);
-    let work_rx = Arc::new(Mutex::new(work_rx));
-    let (res_tx, res_rx) = mpsc::sync_channel::<Vec<Parsed>>(workers * 2);
-    type ParseOut = (Sorter, [u64; 5], BTreeMap<String, Names>, String, BrandStats);
-    let (sa, stats, countries, data_timestamp, brands) = thread::scope(|scope| -> io::Result<ParseOut> {
-        for _ in 0..workers {
-            let (rx, tx, cfg, extra_names) = (work_rx.clone(), res_tx.clone(), &cfg, &extra_names);
-            scope.spawn(move || {
-                loop {
-                    let batch = match rx.lock().unwrap().recv() {
-                        Ok(b) => b,
-                        Err(_) => break,
-                    };
-                    let (first, lines) = batch;
-                    let mut out: Vec<Parsed> = Vec::new();
-                    for (i, l) in lines.iter().enumerate() {
-                        out.extend(parse_for_sort(l, cfg, extra_names, first + i as u64));
-                    }
-                    if tx.send(out).is_err() {
-                        break;
-                    }
-                }
-            });
+impl NormCache {
+    fn get(&mut self, s: &str) -> &str {
+        if self.0.len() >= 50_000 && !self.0.contains_key(s) {
+            self.0.clear();
         }
-        drop(res_tx);
-        // the consumer owns the sorter; this thread reads the input
-        let consumer =
-            scope.spawn(move || -> io::Result<ParseOut> {
-                let mut sa = sa;
-                let mut brand_stats = BrandStats::default();
-                // the earliest address sent per street (bounded): an earlier one is sent too, so
-                // the first in the dump is always among them, whatever order they arrive in
-                let mut addr_sent: HashMap<String, AddrRank> = HashMap::new();
-                let addr_cap = (mem / 16 / 128).max(10_000);
-                let mut st = [0u64; 5]; // places, house numbers, dropped, bad, items
-                let mut countries = BTreeMap::new();
-                let mut ts = String::new();
-                for batch in res_rx {
-                    for item in batch {
-                        st[4] += 1;
-                        if st[4] % 2_000_000 == 0 {
-                            log(
-                                &start,
-                                &format!("parse: {} items, {} places, {} house numbers", st[4], st[0], st[1]),
-                            );
-                        }
-                        match item {
-                            Parsed::Bad(e) => {
-                                st[3] += 1;
-                                if st[3] <= 5 {
-                                    eprintln!("bad line: {e}");
-                                }
-                            }
-                            Parsed::Header(t) => {
-                                if ts.is_empty() || t < ts {
-                                    ts = t;
-                                }
-                            }
-                            Parsed::Countries(cs) => {
-                                for (cc, names) in cs {
-                                    countries.entry(cc).or_insert_with(Names::new).extend(names);
-                                }
-                            }
-                            Parsed::Place { hn_key, hns, addr, place, brands, dropped, line, item } => {
-                                for (b, kv) in brands {
-                                    brand_stats.add(&b, &kv);
-                                }
-                                if dropped {
-                                    st[2] += 1;
-                                }
-                                if let Some(key) = hn_key {
-                                    let addr_rank = AddrRank::new(line, item);
-                                    if addr_sent.get(&key).is_none_or(|sent| addr_rank < *sent) {
-                                        if addr_sent.len() > addr_cap {
-                                            addr_sent.clear();
-                                        }
-                                        addr_sent.insert(key.clone(), addr_rank);
-                                        sa.push(key.clone(), addr)?;
-                                    }
-                                    st[1] += hns.len() as u64;
-                                    for h in hns {
-                                        sa.push(key.clone(), h)?;
-                                    }
-                                }
-                                if let Some((key, payload)) = place {
-                                    let key = key.unwrap_or_else(|| format!("u\x1f{line:012}-{item:03}"));
-                                    sa.push(key, payload)?;
-                                    st[0] += 1;
-                                }
-                            }
-                        }
+        // (two lookups: `entry` would need a copy of the text each time)
+        if !self.0.contains_key(s) {
+            self.0.insert(s.to_string(), text::norm_phrase(s));
+        }
+        &self.0[s]
+    }
+}
+
+/// What a parser thread counts.
+#[derive(Default)]
+struct Parsed {
+    places: u64,
+    houses: u64,
+    dropped: u64,
+    bad: u64,
+    countries: Vec<(u64, String, Names)>,
+    timestamp: String,
+    brands: BrandStats,
+    samples: Samples,
+}
+
+/// The parser threads' shared state.
+struct Parse<'a> {
+    cfg: &'a Config,
+    extra_names: &'a names::Names,
+    parts: &'a Ids,
+    countries: &'a Ids,
+    addresses: &'a Ids,
+    ways_and_houses: &'a Runs,
+    docs: &'a Runs,
+    /// sort buffer of one thread for one of the two sorters
+    buffer: usize,
+    /// addresses a thread remembers to have sent
+    addr_cap: usize,
+    /// dump bytes a thread takes at once (whole lines)
+    chunk: usize,
+}
+
+struct Parser<'a> {
+    s: &'a Parse<'a>,
+    parts: LocalIds<'a>,
+    countries: LocalIds<'a>,
+    addresses: LocalIds<'a>,
+    a: Writer<'a>,
+    b: Writer<'a>,
+    norm: NormCache,
+    /// the earliest address sent per street (bounded): an earlier one is sent too, so the first
+    /// in the dump is always among them, whichever thread has it
+    addr_sent: HashMap<String, AddrRank>,
+    buf: Vec<u8>,
+    out: Parsed,
+}
+
+impl<'a> Parser<'a> {
+    fn new(s: &'a Parse<'a>) -> Parser<'a> {
+        Parser {
+            s,
+            parts: s.parts.local(),
+            countries: s.countries.local(),
+            addresses: s.addresses.local(),
+            a: s.ways_and_houses.writer(s.buffer),
+            b: s.docs.writer(s.buffer),
+            norm: NormCache::default(),
+            addr_sent: HashMap::new(),
+            buf: Vec::new(),
+            out: Parsed::default(),
+        }
+    }
+
+    fn finish(self) -> io::Result<Parsed> {
+        self.a.finish()?;
+        self.b.finish()?;
+        Ok(self.out)
+    }
+
+    /// Whole lines of the dump, the first being line `first`.
+    fn lines(&mut self, first: u64, lines: &[u8]) -> io::Result<()> {
+        let lines = lines.strip_suffix(b"\n").unwrap_or(lines);
+        let mut from = 0;
+        let ends = memchr::memchr_iter(b'\n', lines).chain([lines.len()]);
+        for (i, end) in ends.enumerate() {
+            let line = &lines[from..end];
+            from = end + 1;
+            let end = line.iter().rposition(|b| *b != b'\r').map_or(0, |i| i + 1);
+            self.line(first + i as u64, &line[..end])?;
+        }
+        Ok(())
+    }
+
+    fn line(&mut self, line_no: u64, line: &[u8]) -> io::Result<()> {
+        let bad = |out: &mut Parsed, e: &dyn std::fmt::Display| {
+            out.bad += 1;
+            if out.bad <= 3 {
+                eprintln!("bad line {}: {e}", line_no + 1);
+            }
+        };
+        let items = match std::str::from_utf8(line) {
+            Ok(l) => dump::parse_line(l, self.s.cfg),
+            Err(e) => {
+                bad(&mut self.out, &e);
+                return Ok(());
+            }
+        };
+        let items = match items {
+            Ok(i) => i,
+            Err(e) => {
+                bad(&mut self.out, &e);
+                return Ok(());
+            }
+        };
+        for (k, item) in items.into_iter().enumerate() {
+            match item {
+                Item::Other => {}
+                Item::Header { data_timestamp: t } => {
+                    if self.out.timestamp.is_empty() || t < self.out.timestamp {
+                        self.out.timestamp = t;
                     }
                 }
-                Ok((sa, st, countries, ts, brand_stats))
-            });
-        let mut n_lines = 0u64;
-        let mut n_invalid = 0u64;
-        let mut batch = Vec::with_capacity(1024);
-        let mut input = input;
-        let mut buf = Vec::new();
+                Item::Countries(c) => {
+                    self.out.countries.extend(c.into_iter().map(|(cc, names)| (line_no, cc, names)))
+                }
+                Item::Place(mut p) => {
+                    self.s.extra_names.visit(&mut p, line_no, k);
+                    self.place(*p, place_id(line_no, k))?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// The provisional id of a place's address: its parts but the street, and the country.
+    fn address(&mut self, p: &Place) -> io::Result<u32> {
+        let mut key = [0u8; 24];
+        for (slot, names) in key.chunks_mut(4).zip(&p.parts[1..]) {
+            if let Some(names) = names {
+                self.buf.clear();
+                serde_json::to_writer(&mut self.buf, names)?;
+                slot.copy_from_slice(&(self.parts.get(&self.buf) + 1).to_le_bytes());
+            }
+        }
+        key[20..].copy_from_slice(&self.countries.get(p.country.as_bytes()).to_le_bytes());
+        Ok(self.addresses.get(&key))
+    }
+
+    fn place(&mut self, mut p: Place, id: u64) -> io::Result<()> {
+        let named = !p.names.is_empty();
+        // unnamed shops, ATMs … with an address: documents too (found by category and reverse
+        // lookups, like in Photon); plain houses stay house numbers only
+        let poi = !named
+            && p.housenumber.is_some()
+            && !matches!(p.key.as_str(), "building" | "place" | "entrance" | "addr");
+        let is_doc = named || poi;
+        if !is_doc && p.housenumber.is_none() {
+            return Ok(());
+        }
+        let addr = self.address(&p)?;
+        // a street's way is merged with its others (sorter A), anything else is a document
+        let way = is_doc && is_street(&p) && p.names.contains_key("default");
+        let key = |norm: &mut NormCache, street: &str| {
+            let city = norm.get(city_name(&p)).to_string();
+            street_key(&p.country, &city, norm.get(street))
+        };
+        let houses = p.housenumber.as_deref().zip(street_name(&p));
+        let hn_key = houses.map(|(_, street)| key(&mut self.norm, street));
+        let way_key = way.then(|| key(&mut self.norm, &p.names["default"]));
+        if let (Some((hn, _)), Some(key)) = (houses, &hn_key) {
+            // a named place at this address: the house number is that place
+            let place = (is_doc && !way).then_some(id);
+            // one record per number of "1;3" / "1,3" lists (PhotonDocAddressSet)
+            for one in hn.split([';', ',']).map(str::trim).filter(|s| !s.is_empty() && s.len() < 20) {
+                self.buf.clear();
+                put_house(&mut self.buf, one, &p, place, addr);
+                self.a.push(key.as_bytes(), &self.buf)?;
+                self.out.houses += 1;
+            }
+        } else if p.housenumber.is_some() && !named {
+            self.out.dropped += 1;
+        }
+        if is_doc {
+            let kv = format!("{}={}", p.key, p.value);
+            for b in brand::of_place(&p) {
+                self.out.brands.add(&b, &kv);
+            }
+            self.out.places += 1;
+            if let Some(key) = way_key {
+                self.buf.clear();
+                self.buf.push(R_WAY);
+                wire::put_varint(&mut self.buf, id);
+                put_place(&mut self.buf, &p, addr);
+                self.a.push(key.as_bytes(), &self.buf)?;
+            }
+        }
+        if let Some(key) = hn_key {
+            if self.addr_sent.get(&key).is_none_or(|sent| id < *sent) {
+                let doc = (is_doc && !way).then(|| p.clone());
+                p.osm.clear();
+                p.names.clear();
+                p.extra.clear();
+                p.extent = None;
+                p.housenumber = None;
+                self.buf.clear();
+                self.buf.push(R_ADDRESS);
+                self.buf.extend_from_slice(&id.to_be_bytes());
+                put_place(&mut self.buf, &p, addr);
+                self.a.push(key.as_bytes(), &self.buf)?;
+                if self.addr_sent.len() >= self.s.addr_cap {
+                    self.addr_sent.clear();
+                }
+                self.addr_sent.insert(key, id);
+                return doc.map_or(Ok(()), |p| self.document(p, addr, id));
+            }
+        }
+        if is_doc && !way { self.document(p, addr, id) } else { Ok(()) }
+    }
+
+    fn document(&mut self, p: Place, addr: u32, id: u64) -> io::Result<()> {
+        let key = doc_key(p.importance, false, 0, id);
+        Doc::new(p, addr).write(&mut self.buf);
+        self.out.samples.add(&id.to_be_bytes(), &key, &self.buf);
+        self.b.push(&key, &self.buf)
+    }
+}
+
+/// Dump bytes a parser thread takes at once at most (whole lines).
+const CHUNK: usize = 4 << 20;
+
+/// Step 1: reads the dump and parses it on all threads. Returns the number of lines.
+fn parse(
+    input: impl Read,
+    shared: &Parse,
+    threads: usize,
+    start: &Instant,
+) -> io::Result<(u64, Vec<Parsed>)> {
+    let (mut input, chunk) = (input, shared.chunk);
+    let (work_tx, work_rx) = mpsc::sync_channel::<(u64, Vec<u8>)>(threads * 2);
+    // (behind an Arc of its own: when every parser has failed, sending fails too)
+    let work_rx = std::sync::Arc::new(Mutex::new(work_rx));
+    // used buffers come back: a new one costs a page fault per 4 KB
+    let (free_tx, free_rx) = mpsc::channel::<Vec<u8>>();
+    thread::scope(|scope| {
+        let workers: Vec<_> = (0..threads)
+            .map(|_| {
+                let (rx, free) = (work_rx.clone(), free_tx.clone());
+                scope.spawn(move || -> io::Result<Parsed> {
+                    let mut parser = Parser::new(shared);
+                    loop {
+                        let next = rx.lock().unwrap().recv();
+                        let Ok((first, lines)) = next else { return parser.finish() };
+                        parser.lines(first, &lines)?;
+                        let _ = free.send(lines);
+                    }
+                })
+            })
+            .collect();
+        drop((work_rx, free_tx));
+        let (mut n_lines, mut bytes, mut logged) = (0u64, 0u64, 0u64);
+        let mut rest: Vec<u8> = Vec::new();
         loop {
+            let mut buf = free_rx.try_recv().unwrap_or_default();
             buf.clear();
-            if input.read_until(b'\n', &mut buf)? == 0 {
-                break;
-            }
-            while matches!(buf.last(), Some(b'\n' | b'\r')) {
-                buf.pop();
-            }
-            n_lines += 1;
-            // a line that isn't UTF-8 counts as bad (and is not parsed); its number still counts
-            let line = match String::from_utf8(std::mem::take(&mut buf)) {
-                Ok(l) => l,
-                Err(_) => {
-                    n_invalid += 1;
-                    String::new()
+            buf.append(&mut rest);
+            // (more than a chunk only for a line that is longer)
+            let end = loop {
+                let had = buf.len();
+                let n = (&mut input)
+                    .take(chunk.saturating_sub(had).max(chunk / 4) as u64)
+                    .read_to_end(&mut buf)?;
+                bytes += n as u64;
+                if n == 0 {
+                    break None;
+                }
+                if buf.len() >= chunk
+                    && let Some(i) = memchr::memrchr(b'\n', &buf[had..])
+                {
+                    break Some(had + i + 1);
                 }
             };
-            batch.push(line);
-            if batch.len() == 1024 {
-                let first = n_lines - batch.len() as u64;
-                if work_tx.send((first, std::mem::replace(&mut batch, Vec::with_capacity(1024)))).is_err() {
-                    break;
-                }
+            if let Some(end) = end {
+                rest.extend_from_slice(&buf[end..]);
+                buf.truncate(end);
             }
-        }
-        if !batch.is_empty() {
-            let _ = work_tx.send((n_lines - batch.len() as u64, batch));
+            let first = n_lines;
+            n_lines += memchr::memchr_iter(b'\n', &buf).count() as u64;
+            n_lines += u64::from(end.is_none() && buf.last().is_some_and(|b| *b != b'\n'));
+            if !buf.is_empty() && work_tx.send((first, buf)).is_err() {
+                break; // the parsers failed: their error comes below
+            }
+            if n_lines / 10_000_000 > logged {
+                logged = n_lines / 10_000_000;
+                log(start, &format!("parse: {n_lines} lines, {} GB", bytes >> 30));
+            }
+            if end.is_none() {
+                break;
+            }
         }
         drop(work_tx);
-        let (sorter, st, c, ts, b) =
-            consumer.join().map_err(|_| io::Error::other("parser thread panicked"))??;
-        Ok((sorter, [n_lines, st[0], st[1], st[2], st[3] + n_invalid], c, ts, b))
+        let parsed = workers
+            .into_iter()
+            .map(|w| w.join().map_err(|_| other("parser thread panicked"))?)
+            .collect::<io::Result<Vec<_>>>()?;
+        Ok((n_lines, parsed))
+    })
+}
+
+/// An address: the parts of a place but its street, and its country. Many places share one.
+struct Address {
+    /// ids + 1 in parts.bin of locality, district, city, county, state (0 = none)
+    parts: [u32; 5],
+    /// id + 1 in terms.bin
+    terms: u32,
+    /// index into `Addresses.countries`
+    country: u32,
+}
+
+/// The distinct addresses of the dump, in memory: ~60 bytes each, and ~300 for each of their
+/// distinct parts (7 countries: 0.3 million addresses, 0.2 million parts).
+struct Addresses {
+    /// by the provisional id
+    list: Vec<Address>,
+    /// the names of each part as JSON, as in parts.bin
+    parts: Vec<Box<[u8]>>,
+    /// what the text index gets for a part: name words and their prefixes (`Words`)
+    words: Vec<Words>,
+    countries: Vec<Country>,
+}
+
+struct Country {
+    code: String,
+    words: Words,
+}
+
+/// The words of some names, and their prefixes, each as one text with spaces between them.
+struct Words {
+    full: Box<str>,
+    prefixes: Box<str>,
+}
+
+impl Words {
+    fn new<'a>(names: impl Iterator<Item = &'a String>) -> Words {
+        let (mut full, mut pre) = (Vec::new(), Vec::new());
+        for v in names {
+            add_words(v, &mut full, &mut pre);
+        }
+        for v in [&mut full, &mut pre] {
+            v.sort_unstable();
+            v.dedup();
+        }
+        Words { full: full.join(" ").into(), prefixes: pre.join(" ").into() }
+    }
+}
+
+/// Between step 1 and 2: gives the address parts their ids, the ones most addresses have (a
+/// country's states and counties) first, and writes parts.bin and terms.bin.
+fn number_addresses(
+    parts: Ids,
+    codes: Ids,
+    addresses: Ids,
+    countries: &BTreeMap<String, Names>,
+    opts: &Options,
+) -> io::Result<(Addresses, u64, u64)> {
+    let parts = parts.into_list();
+    let codes: Vec<String> =
+        codes.into_list().into_iter().map(|c| String::from_utf8_lossy(&c).into_owned()).collect();
+    let mut list: Vec<Address> = addresses
+        .into_list()
+        .into_iter()
+        .map(|k| {
+            let u = |i: usize| u32::from_le_bytes(k[i * 4..i * 4 + 4].try_into().unwrap());
+            Address { parts: [u(0), u(1), u(2), u(3), u(4)], terms: 0, country: u(5) }
+        })
+        .collect();
+    let mut used = vec![0u32; parts.len()];
+    for id in list.iter().flat_map(|a| a.parts).filter(|id| *id != 0) {
+        used[id as usize - 1] += 1;
+    }
+    let mut order: Vec<u32> = (0..parts.len() as u32).collect();
+    order.sort_unstable_by(|&a, &b| {
+        let (a, b) = (a as usize, b as usize);
+        used[b].cmp(&used[a]).then_with(|| parts[a].cmp(&parts[b]))
+    });
+    let mut new_id = vec![0u32; parts.len()];
+    for (new, old) in order.iter().enumerate() {
+        new_id[*old as usize] = new as u32;
+    }
+    for id in list.iter_mut().flat_map(|a| &mut a.parts).filter(|id| **id != 0) {
+        *id = new_id[*id as usize - 1] + 1;
+    }
+    let mut parts = parts;
+    let parts: Vec<Box<[u8]>> = order.iter().map(|i| std::mem::take(&mut parts[*i as usize])).collect();
+    drop((order, new_id, used));
+    let mut parts_table = Table::create(&opts.out, "parts")?;
+    for p in &parts {
+        parts_table.push(p)?;
+    }
+
+    // per part: its words for the text index, its names for the rescoring
+    let chunk = 4096;
+    let folded = par_map(opts.threads, parts.len().div_ceil(chunk), |i| {
+        parts[i * chunk..parts.len().min((i + 1) * chunk)]
+            .iter()
+            .map(|json| {
+                let names: Names = serde_json::from_slice(json)?;
+                let phrases = names.values().map(|v| text::norm_phrase(v)).collect();
+                Ok((Words::new(names.values()), phrases))
+            })
+            .collect::<io::Result<Vec<_>>>()
     })?;
-    let [n_lines, n_places, n_hn, n_dropped, n_bad] = stats;
-    log(
-        &start,
-        &format!(
-            "parsed {n_lines} lines: {n_places} named places, {n_hn} house numbers, {n_dropped} unnamed without street dropped, {n_bad} bad lines"
-        ),
-    );
-    if n_lines == 0 || n_bad as f64 > opts.max_bad_ratio * n_lines as f64 {
-        return Err(io::Error::other(format!(
-            "{n_bad} of {n_lines} input lines could not be parsed (limit {}): truncated or wrong dump?",
-            opts.max_bad_ratio
-        )));
-    }
+    let (words, phrases): (Vec<Words>, Vec<Vec<String>>) = folded.into_iter().flatten().unzip();
+    let of_country: Vec<Vec<String>> = codes
+        .iter()
+        .map(|c| {
+            let names = countries.get(c).into_iter().flat_map(|n| n.values());
+            names.map(|v| text::norm_phrase(v)).chain([c.clone()]).collect()
+        })
+        .collect();
 
-    let mut sa = sa;
-    if extra_names.len() > 0 {
-        let (n_names, mut added) = (extra_names.len(), 0u64);
-        for p in extra_names.missing() {
-            added += 1;
-            sa.push(format!("u\x1f{:012}-000", n_lines + added), format!("P{}", serde_json::to_string(&p)?))?;
+    let mut order: Vec<u32> = (0..list.len() as u32).collect();
+    order.sort_unstable_by_key(|i| {
+        let a = &list[*i as usize];
+        (&codes[a.country as usize], a.parts)
+    });
+    let terms = par_map(opts.threads, order.len().div_ceil(chunk), |i| {
+        order[i * chunk..order.len().min((i + 1) * chunk)]
+            .iter()
+            .map(|a| {
+                let a = &list[*a as usize];
+                let parts = a.parts.iter().filter(|id| **id != 0).map(|id| &phrases[*id as usize - 1]);
+                Ok(serde_json::to_string(&address_terms(parts.chain([&of_country[a.country as usize]])))?)
+            })
+            .collect::<io::Result<Vec<_>>>()
+    })?;
+    let mut terms_table = Table::create(&opts.out, "terms")?;
+    let mut ids: HashMap<String, u32> = HashMap::new();
+    for (i, t) in order.iter().zip(terms.into_iter().flatten()) {
+        if t == "[]" {
+            continue;
         }
-        log(&start, &format!("{n_names} names from other sources, {added} of them for places not in the dump"));
-    }
-
-    let brand_classes = brands.classes();
-    log(&start, &format!("{} brands with classes of their own", brand_classes.len()));
-
-    // ---- 2. group streets, write house numbers ----
-    let mut sb = Sorter::new(&opts.tmp, "b", mem / 2);
-    // fixed-size records first (patched below), packed into hn.bin at the end
-    let hn_path = opts.tmp.join("hn.tmp");
-    let mut hn_out = BufWriter::with_capacity(1 << 20, File::create(&hn_path)?);
-    let mut hn_count = 0u64;
-    // Every postcode and long house number once, however many there are (no cap on the
-    // lookups, ~100 bytes of memory each): a house number record has 24 bits for the id, which
-    // is room for the distinct ones, not for one per house number
-    let mut strings = Interner::create(&opts.out, "strings", usize::MAX)?;
-    // per house number: id + 1 of its own [locality, district] in hnparts.bin/idx, 0 = none
-    // (24 bits as well: every pair once)
-    let mut hn_parts = Interner::create(&opts.out, "hnparts", usize::MAX)?;
-    // per street with house numbers: its first house number (and, from step 3, its document)
-    let hs_path = opts.out.join("hnstreets.bin");
-    let mut hn_streets = (BufWriter::with_capacity(1 << 20, File::create(&hs_path)?), 0u64);
-    // house number index of named places (by the place's sort key), and the places' ids (step 3)
-    let mut links = Sorter::new(&opts.tmp, "d", mem / 16);
-    let mut merged = sa.finish()?;
-    let mut group_key = String::new();
-    let mut group: Vec<String> = Vec::new();
-    let mut serial2 = 0u64;
-    let (mut n_streets, mut n_hidden, mut n_register_dupes) = (0u64, 0u64, 0u64);
-    // the largest group is held in memory at once (its size doesn't depend on --mem-mb)
-    let mut largest = (0usize, 0usize, String::new());
-    loop {
-        let next = merged.next_pair()?;
-        let done = next.is_none();
-        let same = next.as_ref().is_some_and(|(k, _)| *k == group_key);
-        if !same && !group.is_empty() {
-            let bytes: usize = group.iter().map(String::len).sum();
-            if bytes > largest.1 {
-                largest = (group.len(), bytes, group_key.replace('\x1f', "/"));
+        let next = ids.len() as u32 + 1;
+        list[*i as usize].terms = match ids.get(&t) {
+            Some(id) => *id,
+            None => {
+                terms_table.push(t.as_bytes())?;
+                ids.insert(t, next);
+                next
             }
-            let docs = finish_group(
-                &group_key,
-                std::mem::take(&mut group),
-                &mut hn_out,
-                &mut hn_count,
-                &mut strings,
-                &mut hn_parts,
-                &mut hn_streets,
-                &mut links,
-                &mut n_register_dupes,
-            )?;
-            for d in docs {
-                serial2 += 1;
-                if d.f & store::F_STREET != 0 {
-                    n_streets += 1;
-                }
-                if d.f & store::F_HIDDEN != 0 {
-                    n_hidden += 1;
-                }
-                sb.push(importance_key(d.p.importance, serial2), serde_json::to_string(&d)?)?;
-            }
-        }
-        if done {
-            break;
-        }
-        let (k, p) = next.unwrap();
-        if !same {
-            group_key = k;
-        }
-        group.push(p);
+        };
     }
-    drop(merged);
-    hn_out.flush()?;
-    hn_streets.0.flush()?;
-    let n_hn_streets = hn_streets.1;
-    drop(hn_streets);
-    hn_parts.finish()?;
-    drop(hn_out);
-    log(
-        &start,
-        &format!(
-            "grouped: {serial2} documents ({n_streets} streets, {n_hidden} hidden), {hn_count} house numbers ({n_register_dupes} register duplicates dropped); largest group {} records, {} MB ({})",
-            largest.0,
-            largest.1 >> 20,
-            largest.2
-        ),
-    );
+    let countries = codes
+        .into_iter()
+        .map(|code| {
+            let names = Words::new(countries.get(&code).into_iter().flat_map(|n| n.values()));
+            let mut pre = vec![names.prefixes.into_string()];
+            text::prefixes(&code, &mut pre);
+            let words = Words {
+                full: format!("{} {code}", names.full).trim().into(),
+                prefixes: pre.join(" ").trim().into(),
+            };
+            Country { code, words }
+        })
+        .collect();
+    Ok((Addresses { list, parts, words, countries }, parts_table.finish()?, terms_table.finish()?))
+}
 
-    // ---- 3. documents in importance order ----
-    let schema = Fields::schema();
-    let fields = Fields::new(&schema);
-    let tdir = opts.out.join("tantivy");
-    if tdir.exists() {
-        fs::remove_dir_all(&tdir)?;
+/// What the rescoring compares query words with, besides names and the postcode (added when
+/// read: Info.t): address parts in all languages, the country. Sorted, without duplicates.
+/// (`parts`: the folded names of each part and of the country, with its code.)
+fn address_terms<'a>(parts: impl Iterator<Item = &'a Vec<String>>) -> Vec<&'a str> {
+    let mut out: Vec<&str> = parts.flatten().map(String::as_str).filter(|s| !s.is_empty()).collect();
+    out.sort_unstable();
+    out.dedup();
+    out
+}
+
+/// What one group partition (a range of street keys) wrote.
+struct Grouped {
+    /// its temporary file of house numbers (`HnRec`, the ids of `strings` and `ld`), how many
+    hn: PathBuf,
+    houses: u32,
+    /// (house number, `place_id` of the named place it belongs to), 12 bytes each
+    links: PathBuf,
+    /// first house number of each street
+    streets: Vec<u32>,
+    /// postcodes and long house numbers, by their id here
+    strings: Vec<String>,
+    /// own localities and districts of house numbers, by their id here
+    ld: Vec<(u32, u32)>,
+    samples: Samples,
+    docs: u64,
+    n_streets: u64,
+    n_hidden: u64,
+    register_dupes: u64,
+    /// largest group: bytes, records, key
+    largest: (usize, usize, String),
+}
+
+/// Ids in the order of the first use.
+struct Numbered<T>(HashMap<T, u32>);
+
+impl<T: std::hash::Hash + Eq> Numbered<T> {
+    fn get<Q: std::hash::Hash + Eq + ToOwned<Owned = T> + ?Sized>(&mut self, v: &Q) -> u32
+    where
+        T: std::borrow::Borrow<Q>,
+    {
+        if let Some(i) = self.0.get(v) {
+            return *i;
+        }
+        let i = self.0.len() as u32;
+        self.0.insert(v.to_owned(), i);
+        i
     }
-    fs::create_dir_all(&tdir)?;
-    let settings = IndexSettings {
-        sort_by_field: Some(IndexSortByField { field: "id".into(), order: Order::Asc }),
-        ..Default::default()
+
+    fn into_list(self) -> Vec<T> {
+        let mut list: Vec<(T, u32)> = self.0.into_iter().collect();
+        list.sort_unstable_by_key(|x| x.1);
+        list.into_iter().map(|x| x.0).collect()
+    }
+}
+
+/// Step 2 for one range of street keys.
+fn group(
+    records: &crate::extsort::Partition,
+    partition: u32,
+    addresses: &Addresses,
+    docs: &Runs,
+    buffer: usize,
+    tmp: &Path,
+) -> io::Result<Grouped> {
+    let (hn, links) = (tmp.join(format!("hn-{partition}")), tmp.join(format!("links-{partition}")));
+    let mut g = Group {
+        partition,
+        hn_out: BufWriter::with_capacity(1 << 20, File::create(&hn)?),
+        links_out: BufWriter::with_capacity(1 << 18, File::create(&links)?),
+        houses: 0,
+        streets: Vec::new(),
+        strings: Numbered(HashMap::new()),
+        ld: Numbered(HashMap::new()),
+        register_dupes: 0,
     };
-    let index =
-        Index::builder().schema(schema).settings(settings).create_in_dir(&tdir).map_err(io::Error::other)?;
-    register_tokenizer(&index);
-    let writer_mem = (mem / 3).clamp(50 << 20, 4 << 30);
-    let threads = opts.threads.clamp(1, 8);
-    let mut writer =
-        index.writer_with_num_threads::<TantivyDocument>(threads, writer_mem).map_err(io::Error::other)?;
-    writer.set_merge_policy(Box::new(tantivy::indexer::NoMergePolicy));
+    let mut b = docs.writer(buffer);
+    let mut samples = Samples::default();
+    let (mut n_docs, mut n_streets, mut n_hidden) = (0u64, 0u64, 0u64);
+    let mut largest = (0, 0, String::new());
+    let mut buf = Vec::new();
+    let mut key: Vec<u8> = Vec::new();
+    let mut recs = Records::default();
+    let mut merged = records.read()?;
+    loop {
+        let next = merged.next()?;
+        if next.is_none_or(|(k, _)| k != key) && recs.n > 0 {
+            if recs.bytes > largest.0 {
+                largest = (recs.bytes, recs.n, String::from_utf8_lossy(&key).replace('\x1f', "/"));
+            }
+            for (i, d) in g.finish(std::mem::take(&mut recs))?.into_iter().enumerate() {
+                n_streets += u64::from(d.f & store::F_STREET != 0);
+                n_hidden += u64::from(d.f & store::F_HIDDEN != 0);
+                let at = doc_key(d.p.importance, true, partition, n_docs);
+                n_docs += 1;
+                d.write(&mut buf);
+                let id = [&key[..], &(i as u32).to_be_bytes()].concat();
+                samples.add(&id, &at, &buf);
+                b.push(&at, &buf)?;
+            }
+        }
+        let Some((k, record)) = next else { break };
+        if k != key {
+            key.clear();
+            key.extend_from_slice(k);
+        }
+        recs.add(record, addresses)?;
+    }
+    b.finish()?;
+    g.hn_out.flush()?;
+    g.links_out.flush()?;
+    Ok(Grouped {
+        hn,
+        houses: g.houses,
+        links,
+        streets: g.streets,
+        strings: g.strings.into_list(),
+        ld: g.ld.into_list(),
+        samples,
+        docs: n_docs,
+        n_streets,
+        n_hidden,
+        register_dupes: g.register_dupes,
+        largest,
+    })
+}
 
-    let hn_file = OpenOptions::new().read(true).write(true).open(&hn_path)?;
-    let hs_file = OpenOptions::new().write(true).open(&hs_path)?;
-    let mut docs_out = BufWriter::with_capacity(1 << 20, File::create(opts.out.join("docs.bin"))?);
-    // info.bin's records, each to be compressed on its own (step 4; until then one zstd stream),
-    // and a sample of them for its dictionary
-    let info_raw = opts.tmp.join("info.raw.zst");
-    let mut info_out =
-        BufWriter::with_capacity(1 << 20, zstd::stream::write::Encoder::new(File::create(&info_raw)?, 1)?);
-    let sample_every = (serial2 / INFO_SAMPLES).max(1);
-    let mut samples: Vec<Vec<u8>> = Vec::new();
-    let mut info_off = 0u64;
-    // names and address terms: 1/16 of the memory budget for looking them up (about 128 bytes
-    // each); one that comes again beyond that only costs disk
-    let lookups = (mem / 16 / 128).max(10_000);
-    let mut parts = Interner::create(&opts.out, "parts", lookups)?;
-    let mut terms = Interner::create(&opts.out, "terms", lookups)?;
-    let mut kv_ids: HashMap<String, u32> = HashMap::new();
-    let mut meta = Meta { version: store::VERSION, languages: opts.languages.clone(), ..Default::default() };
-    let mut cc_ids: HashMap<String, u16> = HashMap::new();
-    let mut sc = Sorter::new(&opts.tmp, "c", mem / 4);
-    let mut place_ids = Sorter::new(&opts.tmp, "e", mem / 16);
-    let mut merged = sb.finish()?;
-    let mut id: u32 = 0;
-    let mut buf = Vec::with_capacity(64);
-    let mut hn_buf = Vec::new();
-    while let Some((_, payload)) = merged.next_pair()? {
-        let d: DocTmp = serde_json::from_str(&payload)?;
-        let p = &d.p;
-        let kv = format!("{}={}", p.key, p.value);
-        let next_kv = kv_ids.len() as u32;
-        let kv_id = *kv_ids.entry(kv.clone()).or_insert_with(|| {
-            meta.kv.push(kv);
-            next_kv
-        });
-        let next_cc = cc_ids.len() as u16;
-        let cc_id = *cc_ids.entry(p.country.clone()).or_insert_with(|| {
-            meta.country_codes.push(p.country.clone());
-            meta.country_docs.push(0);
-            meta.country_housenumbers.push(0);
-            next_cc
-        });
-        meta.country_docs[cc_id as usize] += 1;
-        let mut a = [0u32; 5];
-        for (i, slot) in a.iter_mut().enumerate() {
-            if let Some(names) = &p.parts[i + 1] {
-                *slot = parts.intern(&serde_json::to_string(names)?)? + 1;
+/// The records of one street key.
+#[derive(Default)]
+struct Records {
+    n: usize,
+    bytes: usize,
+    /// the address first in the dump, and its place there
+    template: Option<(AddrRank, Place, u32)>,
+    houses: Vec<HnTmp>,
+    /// (`place_id`, the way, its address)
+    ways: Vec<(u64, Place, u32)>,
+}
+
+impl Records {
+    fn add(&mut self, record: &[u8], addresses: &Addresses) -> io::Result<()> {
+        self.n += 1;
+        self.bytes += record.len();
+        let mut r = Reader::new(&record[1..]);
+        match record[0] {
+            R_ADDRESS => {
+                let rank = u64::from_be_bytes(r.bytes(8)?.try_into().unwrap());
+                if self.template.as_ref().is_none_or(|t| rank < t.0) {
+                    let (p, addr) = read_place(&mut r)?;
+                    self.template = Some((rank, p, addr));
+                }
+            }
+            R_HOUSE => self.houses.push(read_house(&mut r, addresses)?),
+            _ => {
+                let id = r.varint()?;
+                let (p, addr) = read_place(&mut r)?;
+                self.ways.push((id, p, addr));
             }
         }
-        let address = address_terms(p, &countries);
-        let t = if address.is_empty() { 0 } else { terms.intern(&serde_json::to_string(&address)?)? + 1 };
-        let info = Info {
-            o: p.osm.clone(),
-            k: p.key.clone(),
-            v: p.value.clone(),
-            n: p.names.clone(),
-            hn: p.housenumber.clone(),
-            s: if d.f & store::F_STREET != 0 { None } else { p.parts[0].clone() },
-            a,
-            pc: p.postcode.clone(),
-            cc: p.country.to_uppercase(),
-            x: p.extra.clone(),
-            e: p.extent,
-            h: d.h,
-            r: Vec::new(),
-            t,
-            pts: d.pts.iter().take(64).map(|&(lon, lat)| [lon as f32, lat as f32]).collect(),
-        };
-        let json = serde_json::to_vec(&info)?;
-        info_out.write_all(&json)?;
-        if id as u64 % sample_every == 0 && (samples.len() as u64) < INFO_SAMPLES {
-            samples.push(json.clone());
+        Ok(())
+    }
+
+    /// An order that doesn't depend on the threads (the runs are sorted by records with
+    /// provisional ids in them).
+    fn sort(&mut self) {
+        self.ways.sort_by(|(i, a, _), (j, b, _)| {
+            (&a.osm, &a.key, &a.value, i).cmp(&(&b.osm, &b.key, &b.value, j))
+        });
+        // (coordinates as written: the order the house numbers of an index always had)
+        let written = |v: f64| serde_json::to_string(&v).unwrap_or_default();
+        self.houses.sort_by(|a, b| {
+            a.hn.cmp(&b.hn)
+                .then_with(|| {
+                    if a.lon == b.lon { a.lon.total_cmp(&b.lon) } else { written(a.lon).cmp(&written(b.lon)) }
+                })
+                .then_with(|| {
+                    if a.lat == b.lat { a.lat.total_cmp(&b.lat) } else { written(a.lat).cmp(&written(b.lat)) }
+                })
+                .then_with(|| (&a.pc, a.osm, a.place, a.ld).cmp(&(&b.pc, b.osm, b.place, b.ld)))
+        });
+    }
+}
+
+/// Step 2's state within a range of street keys.
+struct Group {
+    partition: u32,
+    hn_out: BufWriter<File>,
+    links_out: BufWriter<File>,
+    houses: u32,
+    streets: Vec<u32>,
+    strings: Numbered<String>,
+    ld: Numbered<(u32, u32)>,
+    register_dupes: u64,
+}
+
+impl Group {
+    /// Turns the records of one street key into documents: streets merged, house numbers
+    /// attached.
+    fn finish(&mut self, mut recs: Records) -> io::Result<Vec<Doc>> {
+        recs.sort();
+        let Records { template, houses: hns, ways, .. } = recs;
+        // street ways → clusters of ways whose boxes (grown by ~300 m) touch
+        let grow = 0.003;
+        let boxes: Vec<[f64; 4]> = ways
+            .iter()
+            .map(|(_, p, _)| match p.extent {
+                Some([w, n, e, s]) => [w - grow, s - grow, e + grow, n + grow],
+                None => [p.lon - grow, p.lat - grow, p.lon + grow, p.lat + grow],
+            })
+            .collect();
+        let mut cluster: Vec<usize> = (0..ways.len()).collect();
+        fn root(c: &mut [usize], mut i: usize) -> usize {
+            while c[i] != i {
+                c[i] = c[c[i]];
+                i = c[i];
+            }
+            i
         }
-        let rec = DocRec {
-            lon: store::enc_coord(p.lon),
-            lat: store::enc_coord(p.lat),
-            importance: p.importance as f32,
-            kv: kv_id,
-            info_off,
-            info_len: json.len() as u32,
-            country: cc_id,
-            kind: store::kind_index(&p.kind),
-            flags: d.f,
-        };
-        info_off += json.len() as u64;
-        buf.clear();
-        rec.write(&mut buf);
-        docs_out.write_all(&buf)?;
-        let mut doc = index_doc(&fields, p, d.f, id, &countries, &brand_classes);
-        // reverse points: the document itself (not hidden streets) and its house numbers
-        if d.f & store::F_HIDDEN == 0 {
-            for (lon, lat) in std::iter::once((p.lon, p.lat)).chain(d.pts.iter().copied()) {
-                let (x, y) = store::tile(lon, lat, store::REV_ZOOM);
-                let (elon, elat) = (store::enc_coord(lon), store::enc_coord(lat));
-                sc.push(format!("{:08x}", store::rev_cell(x, y)), format!("{elon},{elat},{id}"))?;
+        let n = ways.len();
+        if n <= 3000 {
+            for i in 0..n {
+                for j in i + 1..n {
+                    let (a, b) = (&boxes[i], &boxes[j]);
+                    if a[0] <= b[2] && b[0] <= a[2] && a[1] <= b[3] && b[1] <= a[3] {
+                        let (ri, rj) = (root(&mut cluster, i), root(&mut cluster, j));
+                        if ri != rj {
+                            cluster[ri] = rj;
+                        }
+                    }
+                }
             }
         }
-        if let Some((first, count)) = d.h {
-            meta.country_housenumbers[cc_id as usize] += u64::from(count);
-            hn_buf.resize(count as usize * store::HN_SIZE, 0);
-            hn_file.read_exact_at(&mut hn_buf, first * store::HN_SIZE as u64)?;
-            let centre = store::tile(p.lon, p.lat, store::OFFLINE_ZOOM);
-            let mut other_cells = Vec::new();
-            for i in 0..count as usize {
-                let h = HnRec::read(&hn_buf[i * store::HN_SIZE..(i + 1) * store::HN_SIZE]);
-                let (x, y) = store::tile(store::dec_coord(h.lon), store::dec_coord(h.lat), store::REV_ZOOM);
+        let mut groups: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+        for i in 0..n {
+            let r = root(&mut cluster, i);
+            groups.entry(r).or_default().push(i);
+        }
+        let mut docs: Vec<Doc> = Vec::new();
+        let mut gbox: Vec<[f64; 4]> = Vec::new();
+        for members in groups.values() {
+            let best = *members
+                .iter()
+                .max_by(|a, b| ways[**a].1.importance.total_cmp(&ways[**b].1.importance))
+                .unwrap();
+            let mut p = ways[best].1.clone();
+            let mut bb = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
+            // the ways of a street don't all carry the same name:xx tags: keep every one
+            for &m in members {
+                for (k, v) in &ways[m].1.names {
+                    p.names.entry(k.clone()).or_insert_with(|| v.clone());
+                }
+            }
+            for &m in members {
+                let q = &ways[m].1;
+                let [w, nn, e, s] = q.extent.unwrap_or([q.lon, q.lat, q.lon, q.lat]);
+                bb = [bb[0].min(w), bb[1].min(s), bb[2].max(e), bb[3].max(nn)];
+            }
+            if members.len() > 1 && bb[2] > bb[0] && bb[3] > bb[1] {
+                p.extent = Some([bb[0], bb[3], bb[2], bb[1]]);
+            }
+            gbox.push(bb);
+            let pts =
+                members.iter().filter(|&&m| m != best).map(|&m| (ways[m].1.lon, ways[m].1.lat)).collect();
+            docs.push(Doc { pts, ..Doc::new(p, ways[best].2) });
+        }
+        // house numbers → nearest cluster within ~1.5 km, else a hidden street
+        let dist = |b: &[f64; 4], lon: f64, lat: f64| {
+            let dx = (lon - lon.clamp(b[0], b[2])) * (lat.to_radians().cos());
+            let dy = lat - lat.clamp(b[1], b[3]);
+            (dx * dx + dy * dy).sqrt() * 111.32
+        };
+        let mut assigned: Vec<Vec<HnTmp>> = vec![Vec::new(); docs.len()];
+        let mut orphans: Vec<HnTmp> = Vec::new();
+        for h in hns {
+            let best = gbox
+                .iter()
+                .enumerate()
+                .map(|(i, b)| (i, dist(b, h.lon, h.lat)))
+                .min_by(|a, b| a.1.total_cmp(&b.1));
+            match best {
+                Some((i, d)) if d <= 1.5 => assigned[i].push(h),
+                _ => orphans.push(h),
+            }
+        }
+        if !orphans.is_empty() {
+            // one hidden street per ~3 km cell of orphans
+            let mut cells: BTreeMap<(i64, i64), Vec<HnTmp>> = BTreeMap::new();
+            for h in orphans {
+                cells
+                    .entry(((h.lon / 0.04).floor() as i64, (h.lat / 0.027).floor() as i64))
+                    .or_default()
+                    .push(h);
+            }
+            for (_, list) in cells {
+                let Some((_, mut p, addr)) = template.clone() else { continue };
+                let Some(street) = p.parts[0].take() else { continue };
+                p.names = street;
+                p.key = "highway".into();
+                p.value = "residential".into();
+                p.kind = "street".into();
+                p.importance = 0.0;
+                p.postcode = list.iter().find_map(|h| h.pc.clone());
+                let (sx, sy) = list.iter().fold((0.0, 0.0), |(x, y), h| (x + h.lon, y + h.lat));
+                p.lon = sx / list.len() as f64;
+                p.lat = sy / list.len() as f64;
+                docs.push(Doc { f: store::F_STREET | store::F_HIDDEN, ..Doc::new(p, addr) });
+                assigned.push(list);
+            }
+        }
+        let mut buf = Vec::with_capacity(store::HN_SIZE);
+        for (doc, list) in docs.iter_mut().zip(assigned) {
+            if list.is_empty() {
+                continue;
+            }
+            let first = self.houses;
+            let mut list = dedupe_register(list, &mut self.register_dupes);
+            list.sort_by_cached_key(|h| text::norm_housenumber(&h.hn));
+            let centre = store::tile(doc.p.lon, doc.p.lat, store::OFFLINE_ZOOM);
+            for h in &list {
+                let mut hb = [0u8; 4];
+                if h.hn.len() <= 4 {
+                    hb[..h.hn.len()].copy_from_slice(h.hn.as_bytes());
+                } else {
+                    hb[0] = 0xFF;
+                    hb[1..4].copy_from_slice(&string_id(self.strings.get(h.hn.as_str()))?.to_le_bytes()[..3]);
+                }
+                let postcode = match &h.pc {
+                    Some(pc) => string_id(self.strings.get(pc.as_str()))?,
+                    None => u32::MAX,
+                };
+                // the house number of a named place: it points to its document (step 4)
+                if let Some(place) = h.place {
+                    self.links_out.write_all(&self.houses.to_le_bytes())?;
+                    self.links_out.write_all(&place.to_le_bytes())?;
+                }
+                let rec = HnRec {
+                    lon: store::enc_coord(h.lon),
+                    lat: store::enc_coord(h.lat),
+                    osm: if h.place.is_some() { store::HN_DOC_UNLINKED } else { h.osm },
+                    hn: hb,
+                    postcode,
+                    parts: if h.ld == (0, 0) { 0 } else { self.ld.get(&h.ld) + 1 },
+                };
+                buf.clear();
+                rec.write(&mut buf)?;
+                self.hn_out.write_all(&buf)?;
+                self.houses = self.houses.checked_add(1).filter(|n| *n < store::REV_HN).ok_or_else(|| {
+                    other("more than 2^31 house numbers: the reverse grid can't address them")
+                })?;
                 // Include named places too: their house belongs to this street even though
                 // they have no separate house-number entry in the reverse grid.
+                let (x, y) =
+                    store::tile(store::dec_coord(rec.lon), store::dec_coord(rec.lat), store::REV_ZOOM);
                 let shift = store::REV_ZOOM - store::OFFLINE_ZOOM;
                 let cell = (x >> shift, y >> shift);
                 if cell != centre {
-                    other_cells.push(cell);
-                }
-                if h.osm == store::HN_DOC_UNLINKED {
-                    continue; // a named place's: the place has its own point
-                }
-                let r = store::REV_HN | (first as u32 + i as u32);
-                sc.push(format!("{:08x}", store::rev_cell(x, y)), format!("{},{},{r}", h.lon, h.lat))?;
-            }
-            other_cells.sort_unstable();
-            other_cells.dedup();
-            for (x, y) in other_cells {
-                doc.add_text(fields.g, store::house_cell_term(x, y));
-            }
-        }
-        writer.add_document(doc).map_err(io::Error::other)?;
-        if let Some(k) = d.hs {
-            hs_file.write_all_at(&id.to_le_bytes(), k * store::HN_STREET_SIZE as u64 + 4)?;
-        }
-        if let Some(k) = &d.key {
-            place_ids.push(k.clone(), id.to_string())?;
-        }
-        id = id
-            .checked_add(1)
-            .filter(|i| *i < u32::MAX)
-            .ok_or_else(|| io::Error::other("more than 2^32 documents"))?;
-        if id % 1_000_000 == 0 {
-            log(&start, &format!("indexed {id} documents"));
-        }
-    }
-    drop(merged);
-    docs_out.flush()?;
-    drop(docs_out);
-    info_out.into_inner().map_err(|e| e.into_error())?.finish()?;
-    parts.finish()?;
-    terms.finish()?;
-    strings.finish()?;
-    // how far the capped lookups reached: past them a name or term that comes again is stored
-    // again, which only costs disk (a bigger --mem-mb raises the cap)
-    for (name, t) in [("names", &parts), ("address terms", &terms)] {
-        log(
-            &start,
-            &format!(
-                "{name}: {} stored, {} of them after the lookups were full ({lookups} strings), possibly repeats",
-                t.count, t.unchecked
-            ),
-        );
-    }
-    log(&start, &format!("indexed {id} documents; committing"));
-    writer.commit().map_err(io::Error::other)?;
-    let segments = index.searchable_segment_ids().map_err(io::Error::other)?;
-    if segments.len() > 1 {
-        log(&start, &format!("merging {} segments", segments.len()));
-        writer.merge(&segments).wait().map_err(io::Error::other)?;
-    }
-    writer.wait_merging_threads().map_err(io::Error::other)?;
-
-    // house numbers of named places → those places' documents
-    let (mut a, mut b) = (links.finish()?, place_ids.finish()?);
-    let (mut x, mut y) = (a.next_pair()?, b.next_pair()?);
-    let mut n_links = 0u64;
-    while let (Some((ka, va)), Some((kb, vb))) = (&x, &y) {
-        match ka.cmp(kb) {
-            std::cmp::Ordering::Less => x = a.next_pair()?,
-            std::cmp::Ordering::Greater => y = b.next_pair()?,
-            std::cmp::Ordering::Equal => {
-                let (i, doc) = (va.parse::<u64>().unwrap_or(u64::MAX), vb.parse::<u64>().unwrap_or(0));
-                if i < hn_count {
-                    let at = i * store::HN_SIZE as u64 + store::HN_OSM_AT as u64;
-                    hn_file.write_all_at(&store::osm40(store::HN_DOC | doc)?, at)?;
-                    n_links += 1;
-                }
-                x = a.next_pair()?; // a place can have several numbers ("1;3"): keep y
-            }
-        }
-    }
-    drop((a, b));
-    log(&start, &format!("{n_links} house numbers point to their named place"));
-
-    // ---- 4. info.bin compressed ----
-    let (raw_len, info_len) = compress_info(&opts.out, &info_raw, &samples, opts.threads, id as u64)?;
-    drop(samples);
-    fs::remove_file(&info_raw)?;
-    log(&start, &format!("info.bin: {raw_len} bytes compressed to {info_len}"));
-
-    // ---- 5. house numbers packed ----
-    drop(hn_file);
-    let hn_bytes = pack_hn(&hn_path, &opts.out, hn_count)?;
-    fs::remove_file(&hn_path)?;
-    log(&start, &format!("hn.bin: {hn_count} house numbers in {hn_bytes} bytes"));
-
-    // ---- 6. reverse grid ----
-    let mut rev_out = BufWriter::with_capacity(1 << 20, File::create(opts.out.join("rev.bin"))?);
-    let mut cells_out = BufWriter::with_capacity(1 << 20, File::create(opts.out.join("revcells.bin"))?);
-    let mut merged = sc.finish()?;
-    let (mut n_rev, mut n_cells) = (0u64, 0u64);
-    let mut cell: Vec<Rev> = Vec::new();
-    let mut cells_buf = Vec::new();
-    loop {
-        let next = merged.next_pair()?.map(|(k, v)| {
-            let mut it = v.split(',');
-            let mut num = || it.next().and_then(|s| s.parse::<i64>().ok()).unwrap_or(0);
-            Rev {
-                cell: u32::from_str_radix(&k, 16).unwrap_or(0),
-                lon: num() as i32,
-                lat: num() as i32,
-                r: num() as u32,
-            }
-        });
-        if cell.first().is_some_and(|c| next.is_none_or(|n| n.cell != c.cell)) {
-            buf.clear();
-            cells_buf.clear();
-            store::write_rev_cell(&cell, n_rev, &mut buf, &mut cells_buf)?;
-            rev_out.write_all(&buf)?;
-            cells_out.write_all(&cells_buf)?;
-            n_rev += cell.len() as u64;
-            n_cells += 1;
-            cell.clear();
-        }
-        match next {
-            Some(r) => cell.push(r),
-            None => break,
-        }
-    }
-    cells_buf.clear();
-    store::write_rev_end(n_rev, &mut cells_buf)?;
-    cells_out.write_all(&cells_buf)?;
-    rev_out.flush()?;
-    cells_out.flush()?;
-    drop(merged);
-
-    meta.docs = id as u64;
-    meta.housenumbers = hn_count;
-    meta.rev_points = n_rev;
-    meta.rev_cells = n_cells;
-    meta.hn_streets = n_hn_streets;
-    meta.offline_zoom = store::OFFLINE_ZOOM;
-    meta.parts = parts.count;
-    meta.strings = strings.count;
-    meta.countries = countries;
-    meta.data_timestamp = data_timestamp;
-    meta.built = format!(
-        "{}",
-        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
-    );
-    fs::write(opts.out.join("meta.json"), serde_json::to_vec_pretty(&meta)?)?;
-    log(
-        &start,
-        &format!(
-            "done: {id} documents, {hn_count} house numbers, {n_rev} reverse points, peak RSS {:.0} MB (own memory {} MB, mapped files {} MB)",
-            peak_rss_mb(),
-            PEAK_ANON_MB.load(Ordering::Relaxed),
-            PEAK_FILE_MB.load(Ordering::Relaxed)
-        ),
-    );
-    Ok(())
-}
-
-/// Turns one key group into documents: streets merged, house numbers attached.
-fn finish_group(
-    key: &str,
-    recs: Vec<String>,
-    hn_out: &mut BufWriter<File>,
-    hn_count: &mut u64,
-    strings: &mut Interner,
-    hn_parts: &mut Interner,
-    hn_streets: &mut (BufWriter<File>, u64),
-    links: &mut Sorter,
-    n_register_dupes: &mut u64,
-) -> io::Result<Vec<DocTmp>> {
-    let mut places: Vec<Place> = Vec::new();
-    let mut hns: Vec<HnTmp> = Vec::new();
-    let mut template: Option<Place> = None;
-    // a deterministic order (the parser threads deliver in any order); the address records
-    // come in the order of the dump, the first is the template
-    let mut recs = recs;
-    recs.sort_unstable();
-    for r in recs {
-        match r.as_bytes().first() {
-            Some(b'P') => places.push(serde_json::from_str(&r[1..])?),
-            Some(b'H') => hns.push(serde_json::from_str(&r[1..])?),
-            Some(b'A') if template.is_none() => {
-                template = Some(serde_json::from_str(&r[1 + AddrRank::PREFIX..])?)
-            }
-            _ => {}
-        }
-    }
-    let flags_of = |p: &Place| {
-        let mut f = 0;
-        if is_street(p) {
-            f |= store::F_STREET;
-        }
-        if p.value == "postcode" {
-            f |= store::F_POSTCODE;
-        }
-        f
-    };
-    if !key.starts_with("s\x1f") {
-        return Ok(places
-            .into_iter()
-            .map(|p| DocTmp {
-                f: flags_of(&p),
-                key: p.housenumber.is_some().then(|| key.to_string()),
-                p,
-                h: None,
-                pts: Vec::new(),
-                hs: None,
-            })
-            .collect());
-    }
-    // street ways → clusters of ways whose boxes (grown by ~300 m) touch
-    let grow = 0.003;
-    let boxes: Vec<[f64; 4]> = places
-        .iter()
-        .map(|p| match p.extent {
-            Some([w, n, e, s]) => [w - grow, s - grow, e + grow, n + grow],
-            None => [p.lon - grow, p.lat - grow, p.lon + grow, p.lat + grow],
-        })
-        .collect();
-    let mut cluster: Vec<usize> = (0..places.len()).collect();
-    fn root(c: &mut [usize], mut i: usize) -> usize {
-        while c[i] != i {
-            c[i] = c[c[i]];
-            i = c[i];
-        }
-        i
-    }
-    let n = places.len();
-    if n <= 3000 {
-        for i in 0..n {
-            for j in i + 1..n {
-                let (a, b) = (&boxes[i], &boxes[j]);
-                if a[0] <= b[2] && b[0] <= a[2] && a[1] <= b[3] && b[1] <= a[3] {
-                    let (ri, rj) = (root(&mut cluster, i), root(&mut cluster, j));
-                    if ri != rj {
-                        cluster[ri] = rj;
-                    }
+                    doc.cells.push(cell);
                 }
             }
-        }
-    }
-    let mut groups: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
-    for i in 0..n {
-        let r = root(&mut cluster, i);
-        groups.entry(r).or_default().push(i);
-    }
-    let mut docs: Vec<DocTmp> = Vec::new();
-    let mut gbox: Vec<[f64; 4]> = Vec::new();
-    for members in groups.values() {
-        let best =
-            *members.iter().max_by(|a, b| places[**a].importance.total_cmp(&places[**b].importance)).unwrap();
-        let mut p = places[best].clone();
-        let mut bb = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
-        // the ways of a street don't all carry the same name:xx tags: keep every one
-        for &m in members {
-            for (k, v) in &places[m].names {
-                p.names.entry(k.clone()).or_insert_with(|| v.clone());
-            }
-        }
-        for &m in members {
-            let q = &places[m];
-            let [w, nn, e, s] = q.extent.unwrap_or([q.lon, q.lat, q.lon, q.lat]);
-            bb = [bb[0].min(w), bb[1].min(s), bb[2].max(e), bb[3].max(nn)];
-        }
-        if members.len() > 1 && bb[2] > bb[0] && bb[3] > bb[1] {
-            p.extent = Some([bb[0], bb[3], bb[2], bb[1]]);
-        }
-        gbox.push(bb);
-        let pts = members.iter().filter(|&&m| m != best).map(|&m| (places[m].lon, places[m].lat)).collect();
-        docs.push(DocTmp { f: flags_of(&p), p, h: None, pts, key: None, hs: None });
-    }
-    // house numbers → nearest cluster within ~1.5 km, else a hidden street
-    let dist = |b: &[f64; 4], lon: f64, lat: f64| {
-        let dx = (lon - lon.clamp(b[0], b[2])) * (lat.to_radians().cos());
-        let dy = lat - lat.clamp(b[1], b[3]);
-        (dx * dx + dy * dy).sqrt() * 111.32
-    };
-    let mut assigned: Vec<Vec<HnTmp>> = vec![Vec::new(); docs.len()];
-    let mut orphans: Vec<HnTmp> = Vec::new();
-    for h in hns {
-        let best = gbox
-            .iter()
-            .enumerate()
-            .map(|(i, b)| (i, dist(b, h.lon, h.lat)))
-            .min_by(|a, b| a.1.total_cmp(&b.1));
-        match best {
-            Some((i, d)) if d <= 1.5 => assigned[i].push(h),
-            _ => orphans.push(h),
-        }
-    }
-    if !orphans.is_empty() {
-        // one hidden street per ~3 km cell of orphans
-        let mut cells: BTreeMap<(i64, i64), Vec<HnTmp>> = BTreeMap::new();
-        for h in orphans {
-            cells.entry(((h.lon / 0.04).floor() as i64, (h.lat / 0.027).floor() as i64)).or_default().push(h);
-        }
-        for (_, list) in cells {
-            let Some(mut p) = template.clone() else { continue };
-            let Some(street) = p.parts[0].take() else { continue };
-            p.names = street;
-            p.osm = String::new();
-            p.key = "highway".into();
-            p.value = "residential".into();
-            p.kind = "street".into();
-            p.importance = 0.0;
-            p.postcode = list.iter().find_map(|h| h.pc.clone());
-            p.extra.clear();
-            p.extent = None;
-            let (sx, sy) = list.iter().fold((0.0, 0.0), |(x, y), h| (x + h.lon, y + h.lat));
-            p.lon = sx / list.len() as f64;
-            p.lat = sy / list.len() as f64;
-            docs.push(DocTmp {
-                p,
-                h: None,
-                f: store::F_STREET | store::F_HIDDEN,
-                pts: Vec::new(),
-                key: None,
-                hs: None,
+            doc.cells.sort_unstable();
+            doc.cells.dedup();
+            doc.houses = Some(Houses {
+                partition: self.partition,
+                first,
+                count: list.len() as u32,
+                street: self.streets.len() as u32,
             });
-            assigned.push(list);
+            self.streets.push(first);
+            doc.f |= store::F_HAS_HN;
         }
+        Ok(docs)
     }
-    let mut buf = Vec::with_capacity(store::HN_SIZE);
-    for (doc, list) in docs.iter_mut().zip(assigned) {
-        if list.is_empty() {
-            continue;
-        }
-        let first = *hn_count;
-        let mut list = dedupe_register(list, n_register_dupes);
-        list.sort_by(|a, b| text::norm_housenumber(&a.hn).cmp(&text::norm_housenumber(&b.hn)));
-        if first >= 1 << 32 {
-            return Err(io::Error::other("more than 2^32 house numbers"));
-        }
-        hn_streets.0.write_all(&(first as u32).to_le_bytes())?;
-        hn_streets.0.write_all(&u32::MAX.to_le_bytes())?;
-        doc.hs = Some(hn_streets.1);
-        hn_streets.1 += 1;
-        for h in &list {
-            let mut hb = [0u8; 4];
-            if h.hn.len() <= 4 {
-                hb[..h.hn.len()].copy_from_slice(h.hn.as_bytes());
-            } else {
-                hb[0] = 0xFF;
-                hb[1..4].copy_from_slice(&string_id(strings, &h.hn)?.to_le_bytes()[..3]);
-            }
-            let pc = match &h.pc {
-                Some(pc) => string_id(strings, pc)?,
-                None => u32::MAX,
-            };
-            if *hn_count >= store::REV_HN as u64 {
-                return Err(io::Error::other(
-                    "more than 2^31 house numbers: the reverse grid can't address them",
-                ));
-            }
-            // the house number of a named place: patched to point to its document after step 3
-            if let Some(pk) = &h.pk {
-                links.push(pk.clone(), hn_count.to_string())?;
-            }
-            let parts_id = match &h.ld {
-                Some(ld) => hn_parts.intern(&serde_json::to_string(ld)?)? + 1,
-                None => 0,
-            };
-            let rec = HnRec {
-                lon: store::enc_coord(h.lon),
-                lat: store::enc_coord(h.lat),
-                osm: if h.pk.is_some() { store::HN_DOC_UNLINKED } else { store::enc_osm(&h.o) },
-                hn: hb,
-                postcode: pc,
-                parts: parts_id,
-            };
-            buf.clear();
-            rec.write(&mut buf)?;
-            hn_out.write_all(&buf)?;
-            *hn_count += 1;
-        }
-        doc.h = Some((first, list.len() as u32));
-        doc.f |= store::F_HAS_HN;
-    }
-    Ok(docs)
 }
 
 /// A house number from an address register (`geocoder conflate`): no OSM object of its own.
 fn is_register(h: &HnTmp) -> bool {
-    h.o.is_empty() && h.pk.is_none()
+    h.osm == 0 && h.place.is_none()
 }
 
 /// Drops the register house numbers of one street that OSM has too (the same number within
@@ -1128,159 +1355,385 @@ fn dedupe_register(list: Vec<HnTmp>, dropped: &mut u64) -> Vec<HnTmp> {
 }
 
 /// A strings id that fits a house number record.
-fn string_id(strings: &mut Interner, s: &str) -> io::Result<u32> {
-    let id = strings.intern(s)?;
+fn string_id(id: u32) -> io::Result<u32> {
     if id > store::HN_MAX_ID {
-        return Err(io::Error::other("more than 2^24 postcodes and long house numbers"));
+        return Err(other("more than 2^24 postcodes and long house numbers"));
     }
     Ok(id)
 }
 
-/// Records sampled from info.bin to train its dictionary, its size and the compression level
-/// (measured on DE + NL + BE + LU: level 19 is ~10 % smaller than 3; a larger dictionary
-/// gains little).
-const INFO_SAMPLES: u64 = 100_000;
+/// The house numbers of the group partitions as one list, in the order of hn.bin, with their
+/// final ids.
+struct HouseList<'a> {
+    groups: &'a [Grouped],
+    /// per partition: the final id of each of its strings, and of its localities and districts
+    strings: &'a [Vec<u32>],
+    ld: &'a [Vec<u32>],
+    /// (`place_id`, document) of the named places with a house number, sorted
+    places: &'a [(u64, u32)],
+    partition: usize,
+    file: BufReader<File>,
+    links: BufReader<File>,
+    link: Option<(u32, u64)>,
+    /// the next house number of the partition
+    at: u32,
+}
+
+impl<'a> HouseList<'a> {
+    fn open(
+        groups: &'a [Grouped],
+        strings: &'a [Vec<u32>],
+        ld: &'a [Vec<u32>],
+        places: &'a [(u64, u32)],
+        partition: usize,
+    ) -> io::Result<HouseList<'a>> {
+        let g = &groups[partition];
+        let mut list = HouseList {
+            groups,
+            strings,
+            ld,
+            places,
+            partition,
+            file: BufReader::with_capacity(1 << 20, File::open(&g.hn)?),
+            links: BufReader::with_capacity(1 << 18, File::open(&g.links)?),
+            link: None,
+            at: 0,
+        };
+        list.next_link()?;
+        Ok(list)
+    }
+
+    fn next_link(&mut self) -> io::Result<()> {
+        let mut b = [0u8; 12];
+        self.link = match self.links.read_exact(&mut b) {
+            Ok(()) => Some((
+                u32::from_le_bytes(b[..4].try_into().unwrap()),
+                u64::from_le_bytes(b[4..].try_into().unwrap()),
+            )),
+            Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => None,
+            Err(e) => return Err(e),
+        };
+        Ok(())
+    }
+
+    fn next(&mut self) -> io::Result<HnRec> {
+        while self.at >= self.groups[self.partition].houses {
+            *self = HouseList::open(self.groups, self.strings, self.ld, self.places, self.partition + 1)?;
+        }
+        let mut b = [0u8; store::HN_SIZE];
+        self.file.read_exact(&mut b)?;
+        let mut r = HnRec::read(&b);
+        let strings = &self.strings[self.partition];
+        if r.hn[0] == 0xFF {
+            let id = u32::from_le_bytes([r.hn[1], r.hn[2], r.hn[3], 0]);
+            r.hn[1..].copy_from_slice(&strings[id as usize].to_le_bytes()[..3]);
+        }
+        if r.postcode != u32::MAX {
+            r.postcode = strings[r.postcode as usize];
+        }
+        if r.parts != 0 {
+            r.parts = self.ld[self.partition][r.parts as usize - 1] + 1;
+        }
+        if let Some((_, place)) = self.link.filter(|l| l.0 == self.at) {
+            if let Ok(i) = self.places.binary_search_by_key(&place, |p| p.0) {
+                r.osm = store::HN_DOC | self.places[i].1 as u64;
+            }
+            self.next_link()?;
+        }
+        self.at += 1;
+        Ok(r)
+    }
+}
+
+/// A reverse point in sorter C: sorted by cell, then position, then target (a document before a
+/// house number, the more important document first).
+fn put_point(w: &mut Writer, lon: i32, lat: i32, target: u32) -> io::Result<()> {
+    let (x, y) = store::tile(store::dec_coord(lon), store::dec_coord(lat), store::REV_ZOOM);
+    let mut k = [0u8; 16];
+    k[..4].copy_from_slice(&store::rev_cell(x, y).to_be_bytes());
+    // (the sign bit flipped: negative numbers sort first)
+    k[4..8].copy_from_slice(&(lon ^ i32::MIN).to_be_bytes());
+    k[8..12].copy_from_slice(&(lat ^ i32::MIN).to_be_bytes());
+    k[12..].copy_from_slice(&target.to_be_bytes());
+    w.push(&k, &[])
+}
+
+fn read_point(k: &[u8]) -> Rev {
+    let u = |i: usize| u32::from_be_bytes(k[i..i + 4].try_into().unwrap());
+    Rev { cell: u(0), lon: u(4) as i32 ^ i32::MIN, lat: u(8) as i32 ^ i32::MIN, r: u(12) }
+}
+
+/// Records sampled to train info.bin's dictionary, its size and the compression level (a larger
+/// dictionary gains little; level 15 takes 60 % of 19's time for 0.2 % more bytes, measured on
+/// Luxembourg, and 12 half of 15's for 5 % more).
+const INFO_SAMPLES: usize = 40_000;
 const INFO_DICT_SIZE: usize = 112_640;
-const INFO_LEVEL: i32 = 19;
+const INFO_LEVEL: i32 = 15;
 
-/// Writes info.bin: the records of `raw` (a zstd stream of them in docs.bin's order) each
-/// compressed on its own with a dictionary trained on `samples` (none for a tiny index), without
-/// the frame's magic number; docs.bin's offsets and lengths are rewritten. Returns the raw and
-/// compressed sizes.
-fn compress_info(
-    out: &Path,
-    raw: &Path,
-    samples: &[Vec<u8>],
-    threads: usize,
-    n_docs: u64,
-) -> io::Result<(u64, u64)> {
-    use zstd::zstd_safe::{CCtx, CDict, CParameter};
-    let dict =
-        if samples.len() >= 100 { zstd::dict::from_samples(samples, INFO_DICT_SIZE).ok() } else { None };
-    let dict = dict.unwrap_or_default();
-    fs::write(out.join("info.dict"), &dict)?;
-    let cdict = (!dict.is_empty()).then(|| CDict::create(&dict, INFO_LEVEL));
-    let docs = OpenOptions::new().read(true).write(true).open(out.join("docs.bin"))?;
-    let mut raw = zstd::stream::read::Decoder::new(File::open(raw)?)?;
-    let mut info_out = BufWriter::with_capacity(1 << 20, File::create(out.join("info.bin"))?);
-    let (mut raw_len, mut off) = (0u64, 0u64);
-    let threads = threads.clamp(1, 16);
-    let zerr = |c: usize| io::Error::other(format!("zstd: {}", zstd::zstd_safe::get_error_name(c)));
-    let mut first = 0u64;
-    let mut buf = Vec::new();
-    let mut data = Vec::new();
-    while first < n_docs {
-        let n = (n_docs - first).min(1 << 16) as usize;
-        buf.resize(n * store::DOC_SIZE, 0);
-        docs.read_exact_at(&mut buf, first * store::DOC_SIZE as u64)?;
-        let mut recs: Vec<DocRec> = buf.chunks(store::DOC_SIZE).map(DocRec::read).collect();
-        let start = recs[0].info_off;
-        let end = recs[n - 1].info_off + recs[n - 1].info_len as u64;
-        if start != raw_len {
-            return Err(io::Error::other("docs.bin's records are not in info order"));
-        }
-        data.resize((end - start) as usize, 0);
-        io::Read::read_exact(&mut raw, &mut data)?;
-        raw_len += end - start;
-        let (data, cdict) = (&data, &cdict);
-        let packed: Vec<Vec<u8>> = thread::scope(|scope| {
-            let jobs: Vec<_> = recs
-                .chunks(n.div_ceil(threads))
-                .map(|chunk| {
-                    scope.spawn(move || -> io::Result<Vec<Vec<u8>>> {
-                        let mut c = CCtx::create();
-                        for p in [
-                            CParameter::ChecksumFlag(false),
-                            CParameter::DictIdFlag(false),
-                            CParameter::ContentSizeFlag(true),
-                            CParameter::CompressionLevel(INFO_LEVEL),
-                        ] {
-                            c.set_parameter(p).map_err(zerr)?;
-                        }
-                        if let Some(d) = cdict {
-                            c.ref_cdict(d).map_err(zerr)?;
-                        }
-                        let mut dst = Vec::new();
-                        chunk
-                            .iter()
-                            .map(|r| {
-                                let at = (r.info_off - start) as usize;
-                                let src = &data[at..at + r.info_len as usize];
-                                dst.clear();
-                                dst.reserve(zstd::zstd_safe::compress_bound(src.len()));
-                                c.compress2(&mut dst, src).map_err(zerr)?;
-                                if dst.get(..4) != Some(&crate::engine::ZSTD_MAGIC[..]) {
-                                    return Err(io::Error::other("zstd frame without magic number"));
-                                }
-                                Ok(dst[4..].to_vec())
-                            })
-                            .collect()
-                    })
-                })
-                .collect();
-            jobs.into_iter()
-                .map(|j| j.join().map_err(|_| io::Error::other("compression thread panicked"))?)
-                .collect::<io::Result<Vec<_>>>()
-                .map(|v| v.into_iter().flatten().collect())
-        })?;
-        buf.clear();
-        for (r, z) in recs.iter_mut().zip(&packed) {
-            info_out.write_all(z)?;
-            r.info_off = off;
-            r.info_len = z.len() as u32;
-            off += z.len() as u64;
-            r.write(&mut buf);
-        }
-        docs.write_all_at(&buf, first * store::DOC_SIZE as u64)?;
-        first += n as u64;
-    }
-    info_out.flush()?;
-    Ok((raw_len, off))
+/// Ranges of documents that are indexed on their own, each by one thread. (Not a multiple of
+/// the threads: the index doesn't depend on their number.)
+const DOC_PARTITIONS: usize = 16;
+
+/// What step 3 needs besides the documents.
+struct Indexer<'a> {
+    addresses: &'a Addresses,
+    brands: &'a BrandClasses,
+    /// first house number and first street of each group partition
+    hn_base: &'a [u64],
+    street_base: &'a [usize],
+    /// the document of each street with house numbers
+    street_docs: &'a [AtomicU32],
+    docs: &'a File,
+    dict: Option<&'a zstd::zstd_safe::CDict<'a>>,
+    points: &'a Runs,
+    point_buffer: usize,
+    /// memory for the postings of one partition; a segment is written when they fill it
+    text_mem: usize,
+    fields: Fields,
+    tmp: &'a Path,
 }
 
-/// Packs the fixed-size house number records of `tmp` into hn.bin and hnblocks.bin; returns
-/// hn.bin's size.
-fn pack_hn(tmp: &Path, out: &Path, n: u64) -> io::Result<u64> {
-    let mut input = io::BufReader::with_capacity(1 << 20, File::open(tmp)?);
-    let mut hn_out = BufWriter::with_capacity(1 << 20, File::create(out.join("hn.bin"))?);
-    let mut blocks_out = BufWriter::with_capacity(1 << 20, File::create(out.join("hnblocks.bin"))?);
-    let mut rec = [0u8; store::HN_SIZE];
-    let mut block: Vec<HnRec> = Vec::with_capacity(store::HN_BLOCK);
-    let mut buf = Vec::new();
-    let mut off = 0u64;
-    for i in 0..n {
-        io::Read::read_exact(&mut input, &mut rec)?;
-        block.push(HnRec::read(&rec));
-        if block.len() == store::HN_BLOCK || i + 1 == n {
-            buf.clear();
-            store::pack_hn_block(&block, &mut buf)?;
-            blocks_out.write_all(&off.to_le_bytes())?;
-            hn_out.write_all(&buf)?;
-            off += buf.len() as u64;
-            block.clear();
-        }
-    }
-    blocks_out.write_all(&off.to_le_bytes())?;
-    hn_out.flush()?;
-    blocks_out.flush()?;
-    Ok(off)
+/// What one range of documents wrote.
+struct Indexed {
+    base: u64,
+    docs: u64,
+    /// "key=value" and countries by their id in this range's docs.bin records
+    kv: Vec<String>,
+    countries: Vec<u32>,
+    /// documents and house numbers per country (index as `countries`)
+    counts: Vec<(u64, u64)>,
+    places: Vec<(u64, u32)>,
+    info: PathBuf,
+    info_len: u64,
+    raw_len: u64,
+    segments: Vec<Index>,
 }
 
-/// What the rescoring compares query words with, besides names and the postcode (added when
-/// read: Info.t): address parts in all languages, the country. Sorted, without duplicates.
-fn address_terms(p: &Place, countries: &BTreeMap<String, Names>) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
-    for names in p.parts[1..].iter().flatten() {
-        out.extend(names.values().map(|v| text::norm_phrase(v)));
+impl Indexer<'_> {
+    fn info(&self, d: &Doc) -> Info {
+        let (p, a) = (&d.p, &self.addresses.list[d.addr as usize]);
+        Info {
+            o: p.osm.clone(),
+            k: p.key.clone(),
+            v: p.value.clone(),
+            n: p.names.clone(),
+            hn: p.housenumber.clone(),
+            s: if d.f & store::F_STREET != 0 { None } else { p.parts[0].clone() },
+            a: a.parts,
+            pc: p.postcode.clone(),
+            cc: self.addresses.countries[a.country as usize].code.to_uppercase(),
+            x: p.extra.clone(),
+            e: p.extent,
+            h: d.houses.map(|h| (self.hn_base[h.partition as usize] + h.first as u64, h.count)),
+            r: Vec::new(),
+            t: a.terms,
+            pts: d.pts.iter().take(64).map(|&(lon, lat)| [lon as f32, lat as f32]).collect(),
+        }
     }
-    if let Some(c) = countries.get(&p.country) {
-        out.extend(c.values().map(|v| text::norm_phrase(v)));
+
+    fn text_writer(&self, name: &str) -> io::Result<SingleSegmentIndexWriter> {
+        let dir = self.tmp.join(name);
+        fs::create_dir_all(&dir)?;
+        let index = Index::builder().schema(Fields::schema());
+        let tokenizers = tantivy::tokenizer::TokenizerManager::default();
+        tokenizers.register(TOKENIZER, TextAnalyzer::from(WhitespaceTokenizer::default()));
+        index
+            .tokenizers(tokenizers)
+            .single_segment_index_writer(MmapDirectory::open(&dir).map_err(other)?, self.text_mem)
+            .map_err(other)
     }
-    out.push(p.country.clone());
-    out.retain(|s| !s.is_empty());
-    out.sort();
-    out.dedup();
-    out
+
+    /// Step 3 for one range of documents.
+    fn index(&self, records: &crate::extsort::Partition, partition: usize) -> io::Result<Indexed> {
+        use zstd::zstd_safe::{CCtx, CParameter};
+        let zerr = |c: usize| other(format!("zstd: {}", zstd::zstd_safe::get_error_name(c)));
+        let mut zstd = CCtx::create();
+        for p in [
+            CParameter::ChecksumFlag(false),
+            CParameter::DictIdFlag(false),
+            CParameter::ContentSizeFlag(true),
+            CParameter::CompressionLevel(INFO_LEVEL),
+        ] {
+            zstd.set_parameter(p).map_err(zerr)?;
+        }
+        if let Some(d) = self.dict {
+            zstd.ref_cdict(d).map_err(zerr)?;
+        }
+        let base = records.records_before()?;
+        let info = self.tmp.join(format!("info-{partition}"));
+        let mut info_out = BufWriter::with_capacity(1 << 20, File::create(&info)?);
+        let mut points = self.points.writer(self.point_buffer);
+        let mut text: Option<SingleSegmentIndexWriter> = None;
+        let mut out = Indexed {
+            base,
+            docs: 0,
+            kv: Vec::new(),
+            countries: Vec::new(),
+            counts: Vec::new(),
+            places: Vec::new(),
+            info,
+            info_len: 0,
+            raw_len: 0,
+            segments: Vec::new(),
+        };
+        let mut kv_ids = Numbered(HashMap::new());
+        let mut country_ids = Numbered(HashMap::new());
+        let (mut json, mut packed) = (Vec::new(), Vec::new());
+        let mut recs = Vec::with_capacity(1 << 20);
+        let mut recs_at = base;
+        let mut merged = records.read()?;
+        while let Some((key, record)) = merged.next()? {
+            let id = u32::try_from(base + out.docs)
+                .ok()
+                .filter(|i| *i < store::REV_HN)
+                .ok_or_else(|| other("more than 2^31 documents"))?;
+            let d = Doc::read(record)?;
+            let p = &d.p;
+            let country = country_ids.get(&self.addresses.list[d.addr as usize].country) as usize;
+            if country == out.counts.len() {
+                out.counts.push((0, 0));
+            }
+            out.counts[country].0 += 1;
+
+            json.clear();
+            serde_json::to_writer(&mut json, &self.info(&d))?;
+            packed.clear();
+            packed.reserve(zstd::zstd_safe::compress_bound(json.len()));
+            zstd.compress2(&mut packed, &json).map_err(zerr)?;
+            // the frames are stored without their magic number
+            let frame = packed
+                .strip_prefix(&crate::engine::ZSTD_MAGIC)
+                .ok_or_else(|| other("no zstd magic number"))?;
+            info_out.write_all(frame)?;
+            // (kv, country and info_off: of this range, see `finish_docs`)
+            DocRec {
+                lon: store::enc_coord(p.lon),
+                lat: store::enc_coord(p.lat),
+                importance: p.importance as f32,
+                kv: kv_ids.get(format!("{}={}", p.key, p.value).as_str()),
+                info_off: out.info_len,
+                info_len: frame.len() as u32,
+                country: u16::try_from(country).map_err(other)?,
+                kind: store::kind_index(&p.kind),
+                flags: d.f,
+            }
+            .write(&mut recs);
+            out.info_len += frame.len() as u64;
+            out.raw_len += json.len() as u64;
+            if recs.len() >= 1 << 20 {
+                self.docs.write_all_at(&recs, recs_at * store::DOC_SIZE as u64)?;
+                recs_at += (recs.len() / store::DOC_SIZE) as u64;
+                recs.clear();
+            }
+
+            // reverse points: the document itself (not hidden streets); its house numbers
+            // follow in step 4
+            if d.f & store::F_HIDDEN == 0 {
+                for (lon, lat) in std::iter::once((p.lon, p.lat)).chain(d.pts.iter().copied()) {
+                    put_point(&mut points, store::enc_coord(lon), store::enc_coord(lat), id)?;
+                }
+            }
+            if let Some(h) = d.houses {
+                out.counts[country].1 += u64::from(h.count);
+                let street = self.street_base[h.partition as usize] + h.street as usize;
+                self.street_docs[street].store(id, Ordering::Relaxed);
+            }
+            if key[8] != 0 && p.housenumber.is_some() {
+                out.places.push((u64::from_be_bytes(key[13..].try_into().unwrap()), id));
+            }
+
+            if out.docs % 256 == 0 && text.as_ref().is_some_and(|t| t.mem_usage() > self.text_mem) {
+                out.segments.extend(text.take().map(|t| t.finalize()).transpose().map_err(other)?);
+            }
+            let writer = match &mut text {
+                Some(t) => t,
+                None => text.insert(self.text_writer(&format!("text-{partition}-{}", out.segments.len()))?),
+            };
+            writer.add_document(self.text(&d, id)).map_err(other)?;
+            out.docs += 1;
+        }
+        self.docs.write_all_at(&recs, recs_at * store::DOC_SIZE as u64)?;
+        info_out.flush()?;
+        points.finish()?;
+        out.segments.extend(text.map(|t| t.finalize()).transpose().map_err(other)?);
+        out.kv = kv_ids.into_list();
+        out.countries = country_ids.into_list();
+        Ok(out)
+    }
+
+    /// What the text index gets for a document: words and prefixes with spaces between them
+    /// (a repeated one doesn't matter: the postings only say which documents have it).
+    fn text(&self, d: &Doc, id: u32) -> TantivyDocument {
+        let (f, p, address) = (&self.fields, &d.p, &self.addresses.list[d.addr as usize]);
+        let country = &self.addresses.countries[address.country as usize];
+        let (mut nf, mut n) = (Vec::new(), Vec::new());
+        for v in p.names.values() {
+            add_words(v, &mut nf, &mut n);
+        }
+        let (mut cf, mut c) = (Vec::new(), Vec::new());
+        // (a street's own name is no context)
+        if d.f & store::F_STREET == 0 {
+            for v in p.parts[0].iter().flat_map(|names| names.values()) {
+                add_words(v, &mut cf, &mut c);
+            }
+        }
+        for v in &p.context {
+            add_words(v, &mut cf, &mut c);
+        }
+        if let Some(pc) = &p.postcode {
+            add_words(pc, &mut cf, &mut c);
+            let joined = text::norm_postcode(pc);
+            text::prefixes(&joined, &mut c);
+            cf.push(joined);
+        }
+        let (mut cf, mut c) = (cf.join(" "), c.join(" "));
+        let parts = address.parts.iter().filter(|i| **i != 0).map(|i| &self.addresses.words[*i as usize - 1]);
+        for w in parts.chain([&country.words]) {
+            for (all, more) in [(&mut cf, &w.full), (&mut c, &w.prefixes)] {
+                all.push(' ');
+                all.push_str(more);
+            }
+        }
+        let clean = |s: &str| s.replace(char::is_whitespace, "_");
+        let (key, value) = (clean(&p.key), clean(&p.value));
+        let mut tags = vec![
+            format!("k:{key}"),
+            format!("v:{value}"),
+            format!("kv:{key}={value}"),
+            format!("type:{}", p.kind),
+        ];
+        for (flag, tag) in [
+            (store::F_STREET, "street"),
+            (store::F_HIDDEN, "hidden"),
+            (store::F_HAS_HN, "hn"),
+            (store::F_POSTCODE, "postcode"),
+        ] {
+            if d.f & flag != 0 {
+                tags.push(tag.into());
+            }
+        }
+        if !country.code.is_empty() {
+            tags.push(format!("cc:{}", country.code));
+        }
+        tags.extend(brand::terms(p, self.brands));
+        let mut cells: Vec<String> = store::CELL_LEVELS
+            .iter()
+            .map(|&z| {
+                let (x, y) = store::tile(p.lon, p.lat, z);
+                store::cell_term(z, x, y)
+            })
+            .collect();
+        cells.extend(d.cells.iter().map(|&(x, y)| store::house_cell_term(x, y)));
+        let mut doc = TantivyDocument::default();
+        doc.add_text(f.n, n.join(" "));
+        doc.add_text(f.nf, nf.join(" "));
+        doc.add_text(f.c, c);
+        doc.add_text(f.cf, cf);
+        doc.add_text(f.t, tags.join(" "));
+        doc.add_text(f.g, cells.join(" "));
+        doc.add_u64(f.id, id as u64);
+        doc
+    }
 }
 
 fn add_words(s: &str, full: &mut Vec<String>, pre: &mut Vec<String>) {
@@ -1290,163 +1743,524 @@ fn add_words(s: &str, full: &mut Vec<String>, pre: &mut Vec<String>) {
     }
 }
 
-fn index_doc(
-    f: &Fields,
-    p: &Place,
-    flags: u8,
-    id: u32,
-    countries: &BTreeMap<String, Names>,
-    brands: &BrandClasses,
-) -> TantivyDocument {
-    let (mut nf, mut n) = (Vec::new(), Vec::new());
-    for v in p.names.values() {
-        add_words(v, &mut nf, &mut n);
-    }
-    let (mut cf, mut c) = (Vec::new(), Vec::new());
-    let first_part = if flags & store::F_STREET != 0 { 1 } else { 0 };
-    for names in p.parts[first_part..].iter().flatten() {
-        for v in names.values() {
-            add_words(v, &mut cf, &mut c);
+/// Puts the ranges' records together: docs.bin's ids of tags and countries (in the order of
+/// their first document) and offsets, info.bin, and the counts in `meta`.
+fn finish_docs(
+    ranges: &[Indexed],
+    addresses: &Addresses,
+    docs: &File,
+    opts: &Options,
+    meta: &mut Meta,
+) -> io::Result<()> {
+    let (mut kv, mut countries) = (Numbered(HashMap::new()), Numbered(HashMap::new()));
+    let mut maps = Vec::new();
+    let mut info_base = 0u64;
+    for r in ranges {
+        let kv: Vec<u32> = r.kv.iter().map(|s| kv.get(s.as_str())).collect();
+        let cc: Vec<u32> = r.countries.iter().map(|c| countries.get(c)).collect();
+        meta.country_docs.resize(countries.0.len(), 0);
+        meta.country_housenumbers.resize(countries.0.len(), 0);
+        for (c, (docs, houses)) in cc.iter().zip(&r.counts) {
+            meta.country_docs[*c as usize] += docs;
+            meta.country_housenumbers[*c as usize] += houses;
         }
+        maps.push((kv, cc, info_base));
+        info_base += r.info_len;
     }
-    for v in &p.context {
-        add_words(v, &mut cf, &mut c);
-    }
-    if let Some(pc) = &p.postcode {
-        add_words(pc, &mut cf, &mut c);
-        let joined = text::norm_postcode(pc);
-        text::prefixes(&joined, &mut c);
-        cf.push(joined);
-    }
-    if let Some(cn) = countries.get(&p.country) {
-        for v in cn.values() {
-            add_words(v, &mut cf, &mut c);
+    meta.kv = kv.into_list();
+    meta.country_codes =
+        countries.into_list().into_iter().map(|c| addresses.countries[c as usize].code.clone()).collect();
+    par_map(opts.threads, ranges.len(), |i| {
+        let (r, (kv, cc, info_base)) = (&ranges[i], &maps[i]);
+        let (mut at, end) = (r.base, r.base + r.docs);
+        let (mut buf, mut out) = (Vec::new(), Vec::new());
+        while at < end {
+            let n = (end - at).min(1 << 15);
+            buf.resize(n as usize * store::DOC_SIZE, 0);
+            docs.read_exact_at(&mut buf, at * store::DOC_SIZE as u64)?;
+            out.clear();
+            for b in buf.chunks(store::DOC_SIZE) {
+                let d = DocRec::read(b);
+                DocRec {
+                    kv: kv[d.kv as usize],
+                    country: cc[d.country as usize] as u16,
+                    info_off: d.info_off + info_base,
+                    ..d
+                }
+                .write(&mut out);
+            }
+            docs.write_all_at(&out, at * store::DOC_SIZE as u64)?;
+            at += n;
         }
+        Ok(())
+    })?;
+    let mut info = File::create(opts.out.join("info.bin"))?;
+    for r in ranges {
+        append(&mut info, &r.info)?;
     }
-    if !p.country.is_empty() {
-        text::prefixes(&p.country, &mut c);
-        cf.push(p.country.clone());
-    }
-    for v in [&mut n, &mut nf, &mut c, &mut cf] {
-        v.sort();
-        v.dedup();
-    }
-    let clean = |s: &str| s.replace(char::is_whitespace, "_");
-    let mut tags = vec![
-        format!("k:{}", clean(&p.key)),
-        format!("v:{}", clean(&p.value)),
-        format!("kv:{}={}", clean(&p.key), clean(&p.value)),
-        format!("type:{}", p.kind),
-    ];
-    if flags & store::F_STREET != 0 {
-        tags.push("street".into());
-    }
-    if flags & store::F_HIDDEN != 0 {
-        tags.push("hidden".into());
-    }
-    if flags & store::F_HAS_HN != 0 {
-        tags.push("hn".into());
-    }
-    if flags & store::F_POSTCODE != 0 {
-        tags.push("postcode".into());
-    }
-    if !p.country.is_empty() {
-        tags.push(format!("cc:{}", p.country));
-    }
-    tags.extend(brand::terms(p, brands));
-    let mut cells = Vec::new();
-    for z in store::CELL_LEVELS {
-        let (x, y) = store::tile(p.lon, p.lat, z);
-        cells.push(store::cell_term(z, x, y));
-    }
-    let mut doc = TantivyDocument::default();
-    doc.add_text(f.n, n.join(" "));
-    doc.add_text(f.nf, nf.join(" "));
-    doc.add_text(f.c, c.join(" "));
-    doc.add_text(f.cf, cf.join(" "));
-    doc.add_text(f.t, tags.join(" "));
-    doc.add_text(f.g, cells.join(" "));
-    doc.add_u64(f.id, id as u64);
-    doc
+    Ok(())
 }
 
-/// Variable-length strings, each stored once while the lookups have room (`cap` strings;
-/// beyond it, a new string is stored again each time it comes, under a new id).
-pub struct Interner {
+/// Moves a temporary file to the end of another (the kernel copies it).
+fn append(out: &mut File, part: &Path) -> io::Result<u64> {
+    let n = io::copy(&mut File::open(part)?, out)?;
+    fs::remove_file(part)?;
+    Ok(n)
+}
+
+/// One text index of the segments of all document ranges, in the order of the documents.
+fn merge_text(segments: &[Index], dir: &Path) -> io::Result<()> {
+    let _ = fs::remove_dir_all(dir);
+    fs::create_dir_all(dir)?;
+    let mut all = Vec::new();
+    for index in segments {
+        all.extend(index.searchable_segments().map_err(other)?);
+    }
+    let filter = all.iter().map(|_| None).collect();
+    let target = MmapDirectory::open(dir).map_err(other)?;
+    if all.is_empty() {
+        Index::create(target, Fields::schema(), IndexSettings::default()).map_err(other)?;
+    } else {
+        merge_filtered_segments(&all, IndexSettings::default(), filter, target).map_err(other)?;
+    }
+    Ok(())
+}
+
+/// Step 4 for one group partition: the blocks of hn.bin that begin in it (the last one takes
+/// the first house numbers of the next partition), into files of its own; and the points of
+/// these house numbers. Returns the files and the size of the packed blocks.
+fn pack_houses(
+    mut list: HouseList,
+    base: u64,
+    total: u64,
+    points: &mut Writer,
+    tmp: &Path,
+) -> io::Result<(PathBuf, PathBuf, u64)> {
+    let block_size = store::HN_BLOCK as u64;
+    let partition = list.partition;
+    let (hn, blocks) = (tmp.join(format!("hnpacked-{partition}")), tmp.join(format!("hnblocks-{partition}")));
+    let mut hn_out = BufWriter::with_capacity(1 << 20, File::create(&hn)?);
+    let mut blocks_out = BufWriter::with_capacity(1 << 20, File::create(&blocks)?);
+    let end = base + list.groups[partition].houses as u64;
+    let mut at = base.next_multiple_of(block_size);
+    if at < end {
+        for _ in base..at {
+            list.next()?;
+        }
+    }
+    let mut block: Vec<HnRec> = Vec::with_capacity(store::HN_BLOCK);
+    let (mut buf, mut off) = (Vec::new(), 0u64);
+    while at < end {
+        block.clear();
+        for i in at..total.min(at + block_size) {
+            let r = list.next()?;
+            // (a named place has its own point)
+            if r.osm != store::HN_DOC_UNLINKED && store::hn_doc(r.osm).is_none() {
+                put_point(points, r.lon, r.lat, store::REV_HN | i as u32)?;
+            }
+            block.push(r);
+        }
+        buf.clear();
+        store::pack_hn_block(&block, &mut buf)?;
+        blocks_out.write_all(&off.to_le_bytes())?;
+        hn_out.write_all(&buf)?;
+        off += buf.len() as u64;
+        at += block_size;
+    }
+    hn_out.flush()?;
+    blocks_out.flush()?;
+    Ok((hn, blocks, off))
+}
+
+/// Step 5: rev.bin and revcells.bin. Returns the number of points and cells.
+fn write_points(points: &crate::extsort::Sorted, opts: &Options) -> io::Result<(u64, u64)> {
+    // (a cell's points are in one range)
+    let ranges = points.partitions(opts.threads * 4, 4);
+    let parts = par_map(opts.threads, ranges.len(), |i| {
+        let (rev, cells) = (opts.tmp.join(format!("rev-{i}")), opts.tmp.join(format!("revcells-{i}")));
+        let mut rev_out = BufWriter::with_capacity(1 << 20, File::create(&rev)?);
+        let mut cells_out = BufWriter::with_capacity(1 << 20, File::create(&cells)?);
+        let mut first = ranges[i].records_before()?;
+        let mut n_cells = 0u64;
+        let mut cell: Vec<Rev> = Vec::new();
+        let (mut buf, mut cells_buf) = (Vec::new(), Vec::new());
+        let mut merged = ranges[i].read()?;
+        loop {
+            let next = merged.next()?.map(|(k, _)| read_point(k));
+            if cell.first().is_some_and(|c| next.is_none_or(|n| n.cell != c.cell)) {
+                buf.clear();
+                cells_buf.clear();
+                store::write_rev_cell(&cell, first, &mut buf, &mut cells_buf)?;
+                rev_out.write_all(&buf)?;
+                cells_out.write_all(&cells_buf)?;
+                first += cell.len() as u64;
+                n_cells += 1;
+                cell.clear();
+            }
+            match next {
+                Some(r) => cell.push(r),
+                None => break,
+            }
+        }
+        rev_out.flush()?;
+        cells_out.flush()?;
+        Ok((rev, cells, first, n_cells))
+    })?;
+    let mut rev_out = File::create(opts.out.join("rev.bin"))?;
+    let mut cells_out = File::create(opts.out.join("revcells.bin"))?;
+    let (mut n_points, mut n_cells) = (0, 0);
+    for (rev, cells, end, n) in parts {
+        append(&mut rev_out, &rev)?;
+        append(&mut cells_out, &cells)?;
+        (n_points, n_cells) = (end, n_cells + n);
+    }
+    let mut end = Vec::new();
+    store::write_rev_end(n_points, &mut end)?;
+    cells_out.write_all(&end)?;
+    Ok((n_points, n_cells))
+}
+
+/// A table of variable-length records (`store::Table`), written in order.
+struct Table {
     data: BufWriter<File>,
     idx: BufWriter<File>,
     off: u64,
-    map: HashMap<String, u32>,
-    /// strings kept in `map` for looking up
-    cap: usize,
-    pub count: u64,
-    /// strings stored after the lookups were full: each may repeat an earlier one
-    pub unchecked: u64,
+    count: u64,
 }
 
-impl Interner {
-    fn create(dir: &Path, name: &str, cap: usize) -> io::Result<Interner> {
+impl Table {
+    fn create(dir: &Path, name: &str) -> io::Result<Table> {
         let mut idx = BufWriter::new(File::create(dir.join(format!("{name}.idx")))?);
         idx.write_all(&0u64.to_le_bytes())?;
-        Ok(Interner {
-            data: BufWriter::new(File::create(dir.join(format!("{name}.bin")))?),
-            idx,
-            off: 0,
-            map: HashMap::new(),
-            cap,
-            count: 0,
-            unchecked: 0,
-        })
+        let data = BufWriter::new(File::create(dir.join(format!("{name}.bin")))?);
+        Ok(Table { data, idx, off: 0, count: 0 })
     }
 
-    fn intern(&mut self, s: &str) -> io::Result<u32> {
-        if let Some(&i) = self.map.get(s) {
-            return Ok(i);
-        }
-        let i = self.count as u32;
-        self.data.write_all(s.as_bytes())?;
-        self.off += s.len() as u64;
-        self.idx.write_all(&self.off.to_le_bytes())?;
+    fn push(&mut self, record: &[u8]) -> io::Result<()> {
+        self.data.write_all(record)?;
+        self.off += record.len() as u64;
         self.count += 1;
-        if self.map.len() < self.cap {
-            self.map.insert(s.to_string(), i);
-        } else {
-            self.unchecked += 1;
-        }
-        Ok(i)
+        self.idx.write_all(&self.off.to_le_bytes())
     }
 
-    fn finish(&mut self) -> io::Result<()> {
+    /// The number of records.
+    fn finish(mut self) -> io::Result<u64> {
         self.data.flush()?;
         self.idx.flush()?;
-        self.map = HashMap::new();
-        Ok(())
+        Ok(self.count)
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+/// Writes a table of the partitions' own texts, each once, in order of their first use, and
+/// returns per partition the final id of each of its ids.
+fn merge_ids<'a, T: std::hash::Hash + Eq + ToOwned>(
+    lists: impl Iterator<Item = &'a [T]>,
+    table: &mut Table,
+    record: impl Fn(&T) -> Vec<u8>,
+) -> io::Result<Vec<Vec<u32>>>
+where
+    T: 'a,
+{
+    let mut ids: HashMap<&T, u32> = HashMap::new();
+    lists
+        .map(|list| {
+            list.iter()
+                .map(|v| {
+                    let next = ids.len() as u32;
+                    match ids.entry(v) {
+                        std::collections::hash_map::Entry::Occupied(e) => Ok(*e.get()),
+                        std::collections::hash_map::Entry::Vacant(e) => {
+                            e.insert(next);
+                            table.push(&record(v))?;
+                            string_id(next)
+                        }
+                    }
+                })
+                .collect()
+        })
+        .collect()
+}
 
-    #[test]
-    fn an_interner_without_a_cap_gives_a_string_one_id() {
-        let dir = std::env::temp_dir().join(format!("owm-interner-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        // room to look up 3 strings: the fourth and fifth get a new id each time they come
-        let mut capped = Interner::create(&dir, "capped", 3).unwrap();
-        let mut all = Interner::create(&dir, "all", usize::MAX).unwrap();
-        for round in 0..3u32 {
-            for i in 0..5u32 {
-                let s = format!("postcode {i}");
-                assert_eq!(all.intern(&s).unwrap(), i);
-                let id = capped.intern(&s).unwrap();
-                assert_eq!(id, if i < 3 || round == 0 { i } else { 3 + 2 * round + (i - 3) });
-            }
-        }
-        assert_eq!(all.count, 5);
-        assert_eq!(capped.count, 9);
-        // the six stored past the three lookups: two new ones and their four repeats
-        assert_eq!((all.unchecked, capped.unchecked), (0, 6));
-        std::fs::remove_dir_all(&dir).unwrap();
+/// The start of each part when they are put one after the other, and the end of the last.
+fn starts(sizes: impl Iterator<Item = u64>) -> Vec<u64> {
+    let mut at = 0;
+    let mut out = vec![0];
+    out.extend(sizes.map(|n| {
+        at += n;
+        at
+    }));
+    out
+}
+
+pub fn build(input: impl Read, opts: &Options) -> io::Result<()> {
+    let start = Instant::now();
+    sample_rss();
+    if opts.out.join("meta.json").exists() {
+        return Err(other(format!(
+            "{} already holds an index: build into a new directory",
+            opts.out.display()
+        )));
     }
+    fs::create_dir_all(&opts.out)?;
+    fs::create_dir_all(&opts.tmp)?;
+    let mem = opts.mem_mb << 20;
+    let threads = opts.threads.clamp(1, 64);
+    let cfg =
+        Config { languages: opts.languages.clone(), extra_tags: opts.extra_tags.iter().cloned().collect() };
+    let extra_names = match &opts.names {
+        Some(path) => names::Names::parse(&fs::read_to_string(path)?)?,
+        None => names::Names::default(),
+    };
+
+    // ---- 1. parse ----
+    let (parts, codes, addresses) = (Ids::default(), Ids::default(), Ids::default());
+    let (sa, sb) = (Runs::new(&opts.tmp, "a"), Runs::new(&opts.tmp, "b"));
+    let shared = Parse {
+        cfg: &cfg,
+        extra_names: &extra_names,
+        parts: &parts,
+        countries: &codes,
+        addresses: &addresses,
+        ways_and_houses: &sa,
+        docs: &sb,
+        buffer: mem / 4 / threads,
+        addr_cap: (mem / 16 / 128 / threads).max(10_000),
+        chunk: (mem / 16 / threads).clamp(1 << 16, CHUNK),
+    };
+    let (n_lines, parsed) = parse(input, &shared, threads, &start)?;
+    let sum = |f: fn(&Parsed) -> u64| parsed.iter().map(f).sum::<u64>();
+    let (n_places, n_houses, n_dropped, n_bad) =
+        (sum(|p| p.places), sum(|p| p.houses), sum(|p| p.dropped), sum(|p| p.bad));
+    log(
+        &start,
+        &format!(
+            "parsed {n_lines} lines: {n_places} named places, {n_houses} house numbers, {n_dropped} unnamed without street dropped, {n_bad} bad lines"
+        ),
+    );
+    if n_lines == 0 || n_bad as f64 > opts.max_bad_ratio * n_lines as f64 {
+        return Err(other(format!(
+            "{n_bad} of {n_lines} input lines could not be parsed (limit {}): truncated or wrong dump?",
+            opts.max_bad_ratio
+        )));
+    }
+    let mut parsed = parsed;
+    if extra_names.len() > 0 {
+        let shared = Parse { extra_names: &names::Names::default(), ..shared };
+        let mut parser = Parser::new(&shared);
+        let (n_names, mut added) = (extra_names.len(), 0u64);
+        for p in extra_names.missing() {
+            added += 1;
+            parser.place(p, place_id(n_lines + added, 0))?;
+        }
+        parsed.push(parser.finish()?);
+        log(
+            &start,
+            &format!("{n_names} names from other sources, {added} of them for places not in the dump"),
+        );
+    }
+    let mut data_timestamp = String::new();
+    let mut brands = BrandStats::default();
+    let mut samples = Vec::new();
+    let mut country_lines = Vec::new();
+    for p in parsed {
+        if data_timestamp.is_empty() || (!p.timestamp.is_empty() && p.timestamp < data_timestamp) {
+            data_timestamp = p.timestamp;
+        }
+        brands.merge(p.brands);
+        samples.push(p.samples);
+        country_lines.extend(p.countries);
+    }
+    // (in the order of the dump: a later line's names replace an earlier one's)
+    country_lines.sort_by_key(|(line, ..)| *line);
+    let mut countries: BTreeMap<String, Names> = BTreeMap::new();
+    for (_, cc, names) in country_lines {
+        countries.entry(cc).or_default().extend(names);
+    }
+    let brand_classes = brands.classes();
+    log(&start, &format!("{} brands with classes of their own", brand_classes.len()));
+    let (addresses, n_parts, n_terms) = number_addresses(parts, codes, addresses, &countries, opts)?;
+    log(&start, &format!("{} addresses of {n_parts} names, {n_terms} address terms", addresses.list.len()));
+
+    // ---- 2. group streets, write house numbers ----
+    let sa = sa.finish();
+    let ranges = sa.partitions(threads * 4, usize::MAX);
+    let mut groups = par_map(threads, ranges.len(), |i| {
+        group(&ranges[i], i as u32, &addresses, &sb, mem / 4 / threads, &opts.tmp)
+    })?;
+    drop(ranges);
+    drop(sa);
+    let hn_base = starts(groups.iter().map(|g| g.houses as u64));
+    let street_base: Vec<usize> =
+        starts(groups.iter().map(|g| g.streets.len() as u64)).into_iter().map(|n| n as usize).collect();
+    let (n_houses, n_hn_streets) = (hn_base[groups.len()], street_base[groups.len()]);
+    if n_houses >= store::REV_HN as u64 {
+        return Err(other("more than 2^31 house numbers: the reverse grid can't address them"));
+    }
+    samples.extend(groups.iter_mut().map(|g| std::mem::take(&mut g.samples)));
+    let samples = Samples::merge(samples);
+    let sum = |f: fn(&Grouped) -> u64| groups.iter().map(f).sum::<u64>();
+    let largest = groups.iter().map(|g| &g.largest).max().cloned().unwrap_or_default();
+    log(
+        &start,
+        &format!(
+            "grouped: {} street documents ({} streets, {} hidden), {n_houses} house numbers ({} register duplicates dropped); largest group {} records, {} MB ({})",
+            sum(|g| g.docs),
+            sum(|g| g.n_streets),
+            sum(|g| g.n_hidden),
+            sum(|g| g.register_dupes),
+            largest.1,
+            largest.0 >> 20,
+            largest.2
+        ),
+    );
+
+    // ---- 3. documents in importance order ----
+    let sb = sb.finish();
+    let sc = Runs::new(&opts.tmp, "c");
+    let street_docs: Vec<AtomicU32> = (0..n_hn_streets).map(|_| AtomicU32::new(u32::MAX)).collect();
+    let docs = OpenOptions::new().read(true).write(true).create_new(true).open(opts.out.join("docs.bin"))?;
+    let mut indexer = Indexer {
+        addresses: &addresses,
+        brands: &brand_classes,
+        hn_base: &hn_base,
+        street_base: &street_base,
+        street_docs: &street_docs,
+        docs: &docs,
+        dict: None,
+        points: &sc,
+        point_buffer: mem / 8 / threads,
+        text_mem: (mem / 3 / threads).max(15 << 20),
+        fields: Fields::new(&Fields::schema()),
+        tmp: &opts.tmp,
+    };
+    let samples = samples.0.into_sorted_vec();
+    let infos = samples
+        .iter()
+        .map(|(_, _, doc)| Ok(serde_json::to_vec(&indexer.info(&Doc::read(doc)?))?))
+        .collect::<io::Result<Vec<_>>>()?;
+    // (none for a tiny index)
+    let dict = if infos.len() >= 100 { zstd::dict::from_samples(&infos, INFO_DICT_SIZE).ok() } else { None };
+    let dict = dict.unwrap_or_default();
+    fs::write(opts.out.join("info.dict"), &dict)?;
+    let cdict = (!dict.is_empty()).then(|| zstd::zstd_safe::CDict::create(&dict, INFO_LEVEL));
+    indexer.dict = cdict.as_ref();
+    drop(infos);
+    let mut keys: Vec<Vec<u8>> = samples.iter().map(|(_, key, _)| key.to_vec()).collect();
+    drop(samples);
+    keys.sort_unstable();
+    let keys =
+        (1..DOC_PARTITIONS).filter_map(|i| keys.get(i * keys.len() / DOC_PARTITIONS).cloned()).collect();
+    let ranges = sb.split_at(keys);
+    let mut indexed = par_map(threads, ranges.len(), |i| {
+        let r = indexer.index(&ranges[i], i)?;
+        log(&start, &format!("indexed documents {} to {}", r.base, r.base + r.docs));
+        Ok(r)
+    })?;
+    drop(ranges);
+    drop(sb);
+    let n_docs: u64 = indexed.iter().map(|r| r.docs).sum();
+    let mut meta = Meta { version: store::VERSION, languages: opts.languages.clone(), ..Default::default() };
+    finish_docs(&indexed, &addresses, &docs, opts, &mut meta)?;
+    let bytes = |f: fn(&Indexed) -> u64| indexed.iter().map(f).sum::<u64>();
+    log(
+        &start,
+        &format!(
+            "indexed {n_docs} documents; info.bin: {} bytes compressed to {}",
+            bytes(|r| r.raw_len),
+            bytes(|r| r.info_len)
+        ),
+    );
+
+    // ---- 4. text index merged, house numbers packed ----
+    let mut strings_table = Table::create(&opts.out, "strings")?;
+    let strings =
+        merge_ids(groups.iter().map(|g| &g.strings[..]), &mut strings_table, |s| s.as_bytes().to_vec())?;
+    let mut ld_table = Table::create(&opts.out, "hnparts")?;
+    let ld = merge_ids(groups.iter().map(|g| &g.ld[..]), &mut ld_table, |(locality, district)| {
+        let json = |id: u32| if id == 0 { &b"null"[..] } else { &addresses.parts[id as usize - 1] };
+        [b"[", json(*locality), b",", json(*district), b"]"].concat()
+    })?;
+    ld_table.finish()?;
+    let mut hs = BufWriter::new(File::create(opts.out.join("hnstreets.bin"))?);
+    let firsts =
+        groups.iter().zip(&hn_base).flat_map(|(g, base)| g.streets.iter().map(move |f| *base as u32 + f));
+    for (first, doc) in firsts.zip(&street_docs) {
+        hs.write_all(&first.to_le_bytes())?;
+        hs.write_all(&doc.load(Ordering::Relaxed).to_le_bytes())?;
+    }
+    hs.flush()?;
+    let mut places: Vec<(u64, u32)> =
+        indexed.iter_mut().flat_map(|r| std::mem::take(&mut r.places)).collect();
+    places.sort_unstable();
+    let segments: Vec<Index> = indexed.into_iter().flat_map(|r| r.segments).collect();
+    let n_segments = segments.len();
+    let tdir = opts.out.join("tantivy");
+    // (task 0: the text index, one thread; the others: the house numbers)
+    let packed = par_map(threads, groups.len() + 1, |i| {
+        let Some(i) = i.checked_sub(1) else {
+            merge_text(&segments, &tdir)?;
+            log(&start, &format!("text index: {n_segments} segments merged"));
+            return Ok(None);
+        };
+        let list = HouseList::open(&groups, &strings, &ld, &places, i)?;
+        let mut points = sc.writer(mem / 8 / threads);
+        let packed = pack_houses(list, hn_base[i], n_houses, &mut points, &opts.tmp)?;
+        points.finish()?;
+        Ok(Some(packed))
+    })?;
+    drop(segments);
+    let mut hn_out = File::create(opts.out.join("hn.bin"))?;
+    let mut blocks_out = BufWriter::with_capacity(1 << 20, File::create(opts.out.join("hnblocks.bin"))?);
+    let mut hn_bytes = 0u64;
+    for (hn, blocks, size) in packed.into_iter().flatten() {
+        append(&mut hn_out, &hn)?;
+        for off in fs::read(&blocks)?.chunks(8) {
+            let off = hn_bytes + u64::from_le_bytes(off.try_into().unwrap());
+            blocks_out.write_all(&off.to_le_bytes())?;
+        }
+        fs::remove_file(&blocks)?;
+        hn_bytes += size;
+    }
+    blocks_out.write_all(&hn_bytes.to_le_bytes())?;
+    blocks_out.flush()?;
+    for g in &groups {
+        fs::remove_file(&g.hn)?;
+        fs::remove_file(&g.links)?;
+    }
+    log(
+        &start,
+        &format!(
+            "hn.bin: {n_houses} house numbers in {hn_bytes} bytes; {} named places have one",
+            places.len()
+        ),
+    );
+
+    // ---- 5. reverse grid ----
+    let (n_rev, n_cells) = write_points(&sc.finish(), opts)?;
+
+    meta.docs = n_docs;
+    meta.housenumbers = n_houses;
+    meta.rev_points = n_rev;
+    meta.rev_cells = n_cells;
+    meta.hn_streets = n_hn_streets as u64;
+    meta.offline_zoom = store::OFFLINE_ZOOM;
+    meta.parts = n_parts;
+    meta.strings = strings_table.finish()?;
+    meta.countries = countries;
+    meta.data_timestamp = data_timestamp;
+    meta.built = format!(
+        "{}",
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+    );
+    fs::write(opts.out.join("meta.json"), serde_json::to_vec_pretty(&meta)?)?;
+    log(
+        &start,
+        &format!(
+            "done: {n_docs} documents, {n_houses} house numbers, {n_rev} reverse points, peak RSS {:.0} MB (own memory {} MB, mapped files {} MB)",
+            peak_rss_mb(),
+            PEAK_ANON_MB.load(Ordering::Relaxed),
+            PEAK_FILE_MB.load(Ordering::Relaxed)
+        ),
+    );
+    Ok(())
 }

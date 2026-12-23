@@ -15,6 +15,7 @@ use tantivy::schema::{Field, IndexRecordOption};
 
 use crate::dump::Names;
 use crate::engine::Engine;
+use crate::once::Once;
 use crate::rerank::{self, View};
 use crate::store::{self, DocRec, Info};
 use crate::text;
@@ -533,9 +534,10 @@ impl Ctx<'_> {
         let d = auto_distance(w);
         let mut qs = vec![self.name_or_ctx(w)];
         if d > 0 {
-            qs.push(Box::new(FuzzyTermQuery::new(Term::from_field_text(f.nf, w), d, true)));
+            let word = Term::from_field_text(f.nf, w);
+            qs.push(Box::new(Once::new(FuzzyTermQuery::new(word.clone(), d, true))));
             if last && self.last_partial {
-                qs.push(Box::new(FuzzyTermQuery::new_prefix(Term::from_field_text(f.nf, w), 1, true)));
+                qs.push(Box::new(Once::new(FuzzyTermQuery::new_prefix(word, 1, true))));
             }
         }
         any(qs)
