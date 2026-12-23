@@ -218,6 +218,8 @@
   "offlineSaving": "Harita alanı kaydediliyor",
   "offlineFailed": "Alan kaydedilemedi.",
   "offlineDelete": "Sil: {name}",
+  "offlineShow": "{name} haritasının kapsadığı alanı göster",
+  "offlineOutline": "Çerçeve, {min}–{max} yakınlaştırma düzeylerinde kaydedilen alanı gösterir.",
   "offlineRename": "{name} adını değiştir",
   "offlineName": "Bu cihazdaki harita adı",
   "offlineNameHint": "“{name}” adını kullanmak için boş bırakın.",

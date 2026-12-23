@@ -3,17 +3,37 @@ package org.openwebmap.app.map
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.openwebmap.app.core.model.MapLayers
 
+/** Language placeholder in the exported styles (apps/web/scripts/export-native-style.ts). */
+internal const val STYLE_LANG = "name:xx"
+
 /**
  * Sources only the optional layers use: left out with them (nothing is fetched for them). Not
  * `owm-overlays`: the extra POIs (`pois_extra`) are always drawn from it.
  */
 private val OPTIONAL_SOURCES = setOf("owm-dem", "owm-pt", "owm-shields")
+
+/** A download preview must never fill in gaps from the network or another region. */
+internal fun previewStyle(template: String, file: String, language: String): String {
+    val style = Json.parseToJsonElement(template).jsonObject
+    val layers = style.getValue("layers").jsonArray.filter {
+        val source = it.jsonObject["source"]?.jsonPrimitive?.content
+        source == null || source == "protomaps"
+    }
+    val local = JsonObject(mapOf("type" to JsonPrimitive("vector"), "url" to JsonPrimitive("pmtiles://file://$file")))
+    val sprite = style.getValue("sprite").jsonPrimitive.content.substringAfterLast('/')
+    return JsonObject(style + mapOf(
+        "sprite" to JsonPrimitive("asset://offline/sprites/$sprite"),
+        "sources" to JsonObject(mapOf("protomaps" to local)),
+        "layers" to JsonArray(layers),
+    )).toString().replace(STYLE_LANG, "name:$language")
+}
 
 /** Only these settings require a different base style. The other overlays are added at runtime. */
 internal val MapLayers.styleSelection get() = copy(streetPhotos = false, contours = false, air = false)

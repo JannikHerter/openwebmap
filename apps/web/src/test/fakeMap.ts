@@ -791,7 +791,7 @@ export const fakeMapLibre = {
   AttributionControl: Control,
   MapMouseEvent,
   MercatorCoordinate: class {},
-  addProtocol() {},
+  addProtocol(_scheme: string, _load: Any) {},
   removeProtocol() {},
   setWorkerUrl() {},
   setWorkerCount() {},

@@ -209,6 +209,8 @@
     <string name="offlineGoOnline">Passer en ligne</string>
     <string name="offlineFailed">Le téléchargement s\'est arrêté. Touchez Télécharger pour continuer.</string>
     <string name="offlineInstalled">Sur cet appareil</string>
+    <string name="showOfflineCoverage">Afficher la zone couverte</string>
+    <string name="offlineCoverageHint">Le contour indique la zone enregistrée dans ce téléchargement.</string>
     <string name="offlineInBackground">Le téléchargement continue en arrière-plan ; un téléchargement interrompu reprend là où il s\'était arrêté.</string>
     <string name="offlineDone">Téléchargement terminé : utilisable sans connexion.</string>
     <string name="channelDownloads">Téléchargements de cartes hors ligne</string>

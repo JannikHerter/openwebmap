@@ -1,6 +1,7 @@
+import { PMTiles } from "pmtiles";
 import { readStored, writeStored } from "../lib/storage.ts";
 import { SPRITE_VERSION } from "../map/basemap/sprite-version.ts";
-import { SavingSource } from "./ranges.ts";
+import { rangeKey, SavingSource } from "./ranges.ts";
 
 export { rangeKey } from "./ranges.ts";
 
@@ -50,6 +51,21 @@ const GLYPH_RANGES = ["0-255", "256-511", "8192-8447"];
 
 export const cacheName = (id: string) => `owm-area-${id}`;
 export const archives = [BASEMAP_URL, SHIELDS_URL];
+
+/** Read just this download, even online or when a newer area overlaps it. */
+export function savedArchive(area: OfflineArea, kind: "basemap" | "shields"): PMTiles {
+  const url = kind === "basemap" ? BASEMAP_URL : SHIELDS_URL;
+  return new PMTiles({
+    getKey: () => url,
+    async getBytes(offset, length, signal) {
+      const key = rangeKey(url, `bytes=${offset}-${offset + length - 1}`);
+      const hit = await caches.match(key, { cacheName: cacheName(area.cacheId ?? area.id) });
+      signal?.throwIfAborted();
+      if (!hit) throw new Error("Missing saved map range");
+      return { data: await hit.arrayBuffer() };
+    },
+  });
+}
 
 export function tileRange(bbox: Bbox, z: number) {
   const n = 2 ** z;

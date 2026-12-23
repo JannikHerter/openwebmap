@@ -226,6 +226,8 @@
   "offlineSaving": "جارٍ حفظ منطقة الخريطة",
   "offlineFailed": "تعذّر حفظ المنطقة.",
   "offlineDelete": "حذف {name}",
+  "offlineShow": "عرض نطاق خريطة {name}",
+  "offlineOutline": "يُظهر الإطار المنطقة المحفوظة لمستويات التكبير من {min} إلى {max}.",
   "offlineRename": "إعادة تسمية {name}",
   "offlineName": "اسم الخريطة على هذا الجهاز",
   "offlineNameHint": "اترك الحقل فارغًا لاستخدام «{name}».",
