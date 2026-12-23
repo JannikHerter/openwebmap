@@ -223,14 +223,19 @@ function ride(row: StopTime): Ride | undefined {
   const line = row.routeShortName?.replace(/^\D*0*(?=\d)/, "").toLowerCase();
   const { scheduledDeparture: leaves, stopId } = row.place;
   const feed = stopId?.match(/^([^_]+)_/)?.[1];
-  const [, y, m, d, time] = row.tripId?.match(/^(\d{4})(\d\d)(\d\d)_(\d\d:\d\d)_/) ?? [];
+  const start = row.tripId
+    ?.match(/^(\d{4})(\d\d)(\d\d)_(\d\d):(\d\d)_/)
+    ?.slice(1)
+    .map(Number);
   const at = point(row.place);
   const from = point(row.tripFrom);
   const to = point(row.tripTo);
-  if (!LOCAL.has(row.mode) || !line || !leaves || !feed || !time || !at || !from || !to) return;
+  if (!LOCAL.has(row.mode) || !line || !leaves || !feed || !start || !at || !from || !to) return;
   // a loop runs both ways from the same stop at the same time: nothing here tells them apart
   if (distanceM(from, to) <= SAME_TERMINUS_M) return;
-  const starts = Date.parse(`${y}-${m}-${d}T${time}Z`);
+  const [year = 0, month = 0, day = 0, hour = 0, minute = 0] = start;
+  // (after midnight a trip of the day before starts at "24:30")
+  const starts = Date.UTC(year, month - 1, day, hour, minute);
   return {
     row,
     feed,

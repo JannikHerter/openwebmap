@@ -282,6 +282,9 @@ describe("station departures", () => {
     // the board's main file before the colour
     const more = { ...later(copy, 5), routeShortName: "8" };
     expect(await board(own, copy, more)).toEqual([copy, more]);
+    // after midnight, still the day before's timetable in one file
+    const night = { ...own, tripId: "20261228_29:00_fr-tac_1" };
+    expect(await board(night, copy)).toEqual([night]);
     // three files
     const third = {
       ...copy,
