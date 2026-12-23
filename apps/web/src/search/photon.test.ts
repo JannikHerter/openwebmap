@@ -43,26 +43,6 @@ it("writes the house number first where the country does", () => {
   expect(house("BE", "Bruxelles")).toMatchObject({ name: "Rue Haute 12" });
 });
 
-it("writes an address in its country's order", () => {
-  const at = (properties: Parameters<typeof placeFromPhoton>[0]["properties"]) => {
-    const p = placeFromPhoton({ geometry: { coordinates: [0, 0] }, properties });
-    return [p.name, p.address];
-  };
-  const house = { type: "house", housenumber: "10" };
-  expect(
-    at({
-      ...house,
-      street: "Downing Street",
-      postcode: "SW1A 2AA",
-      city: "London",
-      countrycode: "GB",
-    }),
-  ).toEqual(["10 Downing Street", "10 Downing Street, London SW1A 2AA, United Kingdom"]);
-  expect(
-    at({ ...house, street: "Calle Mayor", postcode: "28013", city: "Madrid", countrycode: "ES" }),
-  ).toEqual(["Calle Mayor 10", "Calle Mayor 10, 28013 Madrid, Spain"]);
-});
-
 describe("mergeResults (search bias)", () => {
   // Berlin, typing "Amsterdam": the biased query only returns local streets
   const biased = [
@@ -539,6 +519,26 @@ describe("queryAsAirportCode", () => {
     expect(queryAsAirportCode("Köln")).toBeUndefined();
     expect(queryAsAirportCode("Frankfurt")).toBeUndefined();
   });
+});
+
+it("writes an address in its country's order", () => {
+  const at = (properties: Parameters<typeof placeFromPhoton>[0]["properties"]) => {
+    const p = placeFromPhoton({ geometry: { coordinates: [0, 0] }, properties });
+    return [p.name, p.address];
+  };
+  const house = { type: "house", housenumber: "10" };
+  expect(
+    at({
+      ...house,
+      street: "Downing Street",
+      postcode: "SW1A 2AA",
+      city: "London",
+      countrycode: "GB",
+    }),
+  ).toEqual(["10 Downing Street", "10 Downing Street, London SW1A 2AA, United Kingdom"]);
+  expect(
+    at({ ...house, street: "Calle Mayor", postcode: "28013", city: "Madrid", countrycode: "ES" }),
+  ).toEqual(["Calle Mayor 10", "Calle Mayor 10, 28013 Madrid, Spain"]);
 });
 
 describe("nearbyPlaces", () => {

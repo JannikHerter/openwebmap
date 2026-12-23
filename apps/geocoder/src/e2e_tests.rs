@@ -653,6 +653,48 @@ fn house_whose_city_is_not_its_streets() {
     }
 }
 
+/// What `countries.json` adds, on one index of three countries: another script, a flat, a street
+/// word written apart, an abbreviation, the country in a language only towns have names in.
+#[test]
+fn addresses_written_other_ways() {
+    let place = |cc: &str, id: u64, json: &str| {
+        format!(r#"{{"type":"Place","content":[{{"place_id":{id},"object_type":"W","object_id":{id},{json},"country_code":"{cc}","centroid":[14.42,50.08]}}]}}"#)
+    };
+    let street = |cc: &str, id: u64, name: &str, city: &str, pc: &str| {
+        let house = format!(r#""osm_key":"building","osm_value":"yes","categories":["osm.building.yes"],"address_type":"house","importance":0.00001,"housenumber":"12","address":{{"street":"{name}","city":"{city}"}},"postcode":"{pc}""#);
+        let street = format!(r#""osm_key":"highway","osm_value":"residential","categories":["osm.highway.residential"],"address_type":"street","importance":0.05,"name":{{"name":"{name}"}},"address":{{"city":"{city}"}},"postcode":"{pc}""#);
+        place(cc, id, &street) + "\n" + &place(cc, id + 1, &house)
+    };
+    let dump = [
+        r#"{"type":"NominatimDumpFile","content":{"version":"0.1.0","generator":"fixture","database_version":"5.1.0","data_timestamp":"2026-11-01T00:00:00+00:00"}}"#.to_string(),
+        r#"{"type":"CountryInfo","content":[{"country_code":"gr","name":{"name":"Ελλάς","name:en":"Greece","name:tr":"Yunanistan"}},{"country_code":"dk","name":{"name":"Danmark"}},{"country_code":"es","name":{"name":"España"}}]}"#.to_string(),
+        place("gr", 1, r#""osm_key":"place","osm_value":"city","categories":["osm.place.city"],"address_type":"city","importance":0.7,"name":{"name":"Αθήνα","name:en":"Athens","name:tr":"Atina"}"#),
+        street("gr", 10, "Ερμού", "Αθήνα", "105 63"),
+        street("dk", 20, "Vesterbrogade", "København", "1620"),
+        street("es", 30, "Avenida de América", "Madrid", "28028"),
+    ]
+    .join("\n")
+        + "\n";
+    let dir = TempDir::new("europe");
+    let mut opts = options(&dir);
+    opts.place_languages = vec!["tr".into()];
+    build::build(dump.as_bytes(), &opts).unwrap();
+    let e = Engine::open(&opts.out).unwrap();
+    for (q, street) in [
+        ("Ερμού+12,+105+63+Αθήνα", "Ερμού"),
+        ("Ermou+12,+105+63+Athina", "Ερμού"),
+        ("Ermou+12,+Athina,+Yunanistan", "Ερμού"),
+        ("Vesterbrogade+12,+2.+tv,+1620+København", "Vesterbrogade"),
+        ("Vesterbro+Gade+12,+København", "Vesterbrogade"),
+        ("Avda.+de+América+12,+3º+B,+28028+Madrid", "Avenida de América"),
+    ] {
+        let p = first(&e, &format!("q={q}"), false);
+        assert_eq!((p["street"].as_str(), p["housenumber"].as_str()), (Some(street), Some("12")), "{q}");
+    }
+    let town = first(&e, "q=Atina,+Yunanistan&lang=tr", false);
+    assert_eq!((town["name"].as_str(), town["country"].as_str()), (Some("Atina"), Some("Yunanistan")));
+}
+
 /// House numbers that are a range of numbers ("8A-8C", "12-16"): found as typed, and by a
 /// number they cover that the street doesn't have on its own.
 #[test]
@@ -742,48 +784,6 @@ fn czech_addresses() {
     assert_eq!(hn("Vodickova 681, 110 00 Praha"), found("18/681"));
     assert_eq!(hn("Vodickova 19 Praha"), None);
     assert_eq!(hn("Schiesswasen 14 Waldstetten"), None);
-}
-
-/// What `countries.json` adds, on one index of three countries: another script, a flat, a street
-/// word written apart, an abbreviation, the country in a language only towns have names in.
-#[test]
-fn addresses_written_other_ways() {
-    let place = |cc: &str, id: u64, json: &str| {
-        format!(r#"{{"type":"Place","content":[{{"place_id":{id},"object_type":"W","object_id":{id},{json},"country_code":"{cc}","centroid":[14.42,50.08]}}]}}"#)
-    };
-    let street = |cc: &str, id: u64, name: &str, city: &str, pc: &str| {
-        let house = format!(r#""osm_key":"building","osm_value":"yes","categories":["osm.building.yes"],"address_type":"house","importance":0.00001,"housenumber":"12","address":{{"street":"{name}","city":"{city}"}},"postcode":"{pc}""#);
-        let street = format!(r#""osm_key":"highway","osm_value":"residential","categories":["osm.highway.residential"],"address_type":"street","importance":0.05,"name":{{"name":"{name}"}},"address":{{"city":"{city}"}},"postcode":"{pc}""#);
-        place(cc, id, &street) + "\n" + &place(cc, id + 1, &house)
-    };
-    let dump = [
-        r#"{"type":"NominatimDumpFile","content":{"version":"0.1.0","generator":"fixture","database_version":"5.1.0","data_timestamp":"2026-11-01T00:00:00+00:00"}}"#.to_string(),
-        r#"{"type":"CountryInfo","content":[{"country_code":"gr","name":{"name":"Ελλάς","name:en":"Greece","name:tr":"Yunanistan"}},{"country_code":"dk","name":{"name":"Danmark"}},{"country_code":"es","name":{"name":"España"}}]}"#.to_string(),
-        place("gr", 1, r#""osm_key":"place","osm_value":"city","categories":["osm.place.city"],"address_type":"city","importance":0.7,"name":{"name":"Αθήνα","name:en":"Athens","name:tr":"Atina"}"#),
-        street("gr", 10, "Ερμού", "Αθήνα", "105 63"),
-        street("dk", 20, "Vesterbrogade", "København", "1620"),
-        street("es", 30, "Avenida de América", "Madrid", "28028"),
-    ]
-    .join("\n")
-        + "\n";
-    let dir = TempDir::new("europe");
-    let mut opts = options(&dir);
-    opts.place_languages = vec!["tr".into()];
-    build::build(dump.as_bytes(), &opts).unwrap();
-    let e = Engine::open(&opts.out).unwrap();
-    for (q, street) in [
-        ("Ερμού+12,+105+63+Αθήνα", "Ερμού"),
-        ("Ermou+12,+105+63+Athina", "Ερμού"),
-        ("Ermou+12,+Athina,+Yunanistan", "Ερμού"),
-        ("Vesterbrogade+12,+2.+tv,+1620+København", "Vesterbrogade"),
-        ("Vesterbro+Gade+12,+København", "Vesterbrogade"),
-        ("Avda.+de+América+12,+3º+B,+28028+Madrid", "Avenida de América"),
-    ] {
-        let p = first(&e, &format!("q={q}"), false);
-        assert_eq!((p["street"].as_str(), p["housenumber"].as_str()), (Some(street), Some("12")), "{q}");
-    }
-    let town = first(&e, "q=Atina,+Yunanistan&lang=tr", false);
-    assert_eq!((town["name"].as_str(), town["country"].as_str()), (Some("Atina"), Some("Yunanistan")));
 }
 
 /// Houses whose street OSM has no way for become a hidden street, made from the address of

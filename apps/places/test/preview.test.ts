@@ -634,7 +634,6 @@ describe("link preview page", () => {
         country: "Germany",
       }),
     ).toBe("Schützenstraße, 88212 Ravensburg, Germany");
-    expect(addressLine({ street: "A", housenumber: "4", city: "B" })).toBe("A 4, B");
     expect(
       addressLine({
         street: "Downing Street",
@@ -645,6 +644,7 @@ describe("link preview page", () => {
         countrycode: "GB",
       }),
     ).toBe("10 Downing Street, London SW1A 2AA, United Kingdom");
+    expect(addressLine({ street: "A", housenumber: "4", city: "B" })).toBe("A 4, B");
     const nice = { street: "Rue Haute", housenumber: "4", city: "Nice", countrycode: "FR" };
     expect(addressLine(nice)).toBe("4 Rue Haute, Nice");
   });
