@@ -3,7 +3,8 @@
 
     transit-prepare-feed.py FEED.gtfs.zip OUT_DIR [--first-day YYYY-MM-DD --days N]
                             [--drop-agency NAME]… [--only-agency NAME]…
-                            [--rail-class TYPE|sncf] [--rail-name NAME] [--trip-transfers drop]
+                            [--rail-class TYPE|sncf] [--rail-name NAME]
+                            [--bus-class TYPE] [--headsigns none] [--trip-transfers drop]
 
 Writes the feed's files into OUT_DIR (through OUT_DIR.part, renamed when complete) and prints
 what it changed. Six reasons (docs/data-sources/transit.md#import-memory):
@@ -32,6 +33,10 @@ what it changed. Six reasons (docs/data-sources/transit.md#import-memory):
      two lines: the second one's id has the class added. The file also has every train's number
      as its headsign ("L1 to 23376"). As long as that is so, the column is named trip_short_name,
      and MOTIS gives the last stop as the direction.
+   **Coaches coded as plain buses** (route_type 3, local transport too) likewise: an operator's file
+   with nothing but coaches gets the route_type of --bus-class (`bus_class`). And where the
+   headsigns are codes ("NCE" for Nice), --headsigns none (`headsigns`) gives that column a name
+   MOTIS doesn't read, and it shows the last stop.
 4. **Stay-seated transfers that can't be unrolled.** nigiri joins the trips that stay-seated
    transfers (type 4) link into every possible chain. Where trips are listed twice and linked
    to both copies of the next one (overlapping calendars in the Swiss feed), the chains are
@@ -382,12 +387,12 @@ def csv_line(row, like):
     return out.getvalue().encode("utf-8")
 
 
-def filter_rows(src, dst, keep_trip, route_of=None, numbers=False):
+def filter_rows(src, dst, keep_trip, route_of=None, headsigns=None):
     """Copies a CSV (binary files) keeping the header and the rows whose trip_id keep_trip
     accepts, byte for byte, except the trips that change their line (`route_of`: trip_id →
-    route_id). `numbers`: the headsigns are train numbers. Returns (rows, kept)."""
+    route_id). `headsigns`: another name for that column. Returns (rows, kept)."""
     first = src.readline()
-    dst.write(first.replace(b"trip_headsign", b"trip_short_name") if numbers else first)
+    dst.write(first.replace(b"trip_headsign", headsigns) if headsigns else first)
     head = header(first)
     col = head.index("trip_id")
     rows = kept = 0
@@ -408,22 +413,28 @@ def filter_rows(src, dst, keep_trip, route_of=None, numbers=False):
     return rows, kept
 
 
-def classify_routes(src, dst, rail_class=None, types=None, rail_name=None):
+def classify_routes(src, dst, rail_class=None, types=None, rail_name=None, bus_class=None):
     """routes.txt (binary files) with CLASS applied; returns the changed short names. Only a
     changed row is written anew, the others are copied byte for byte. `rail_class`: the
-    route_type of all plain rail, `rail_name` its new short name. `types`: the route_types of a route_id's trips (sncf_classes),
-    whose row comes once for each."""
+    route_type of all plain rail, `rail_name` its new short name, `bus_class` the route_type of
+    all plain buses. `types`: the route_types of a route_id's trips (sncf_classes), whose row
+    comes once for each."""
     first = src.readline()
     dst.write(first)
     head = header(first)
     changed = []
-    if "route_short_name" not in head and not rail_class and not types:  # nothing to class
+    if "route_short_name" not in head and not rail_class and not types and not bus_class:  # nothing to class
         shutil.copyfileobj(src, dst, 1 << 20)
         return changed
     rt, rid = head.index("route_type"), head.index("route_id")
     name = head.index("route_short_name") if "route_short_name" in head else rid
     for line in src:
         r = fields(line)
+        if bus_class and len(r) == len(head) and r[rt] == "3":
+            r[rt] = bus_class
+            changed.append(r[name].strip())
+            dst.write(csv_line(r, line))
+            continue
         if len(r) != len(head) or r[rt] != "2":
             dst.write(line)
             continue
@@ -443,7 +454,7 @@ def classify_routes(src, dst, rail_class=None, types=None, rail_name=None):
 
 
 def prepare(feed, out, first_day=None, days=None, drop_agencies=(), only_agencies=(), rail_class=None,
-            rail_name=None, trip_transfers=None):
+            rail_name=None, bus_class=None, no_headsigns=False, trip_transfers=None):
     part = out + ".part"
     shutil.rmtree(part, ignore_errors=True)
     os.makedirs(part)
@@ -494,6 +505,8 @@ def prepare(feed, out, first_day=None, days=None, drop_agencies=(), only_agencie
         if rail_class == "sncf":
             print("    the headsigns are train numbers: trip_headsign named trip_short_name" if numbers
                   else "    not every headsign is a train number any more: trip_headsign stays")
+        # (a column name MOTIS doesn't know: it then shows the last stop)
+        headsigns = b"trip_short_name" if numbers else b"trip_headsign_code" if no_headsigns else None
         for name in sorted(names):
             # (a feed's files are flat; anything in a subfolder isn't GTFS and MOTIS doesn't read it)
             if "/" in name or name.startswith("."):
@@ -502,22 +515,23 @@ def prepare(feed, out, first_day=None, days=None, drop_agencies=(), only_agencie
             if name == "routes.txt":
                 with z.open(name) as raw, open(path, "wb") as dst:
                     changed = classify_routes(io.BufferedReader(raw, 1 << 20), dst,
-                                              None if types is not None else rail_class, types, rail_name)
+                                              None if types is not None else rail_class, types, rail_name, bus_class)
                 if changed and types is not None:
                     print(f"    {len(changed)} routes classed by SNCF's product, {len(moved)} trips"
                           " on a line of their own for it")
                 elif changed:
+                    lines = sorted(set(changed))
                     print(f"    {len(changed)} routes classed as long-distance: "
-                          f"{', '.join(sorted(set(changed)))}")
+                          f"{', '.join(lines[:20])}{' …' if len(lines) > 20 else ''}")
             elif (keep is not None and name in ("trips.txt", "stop_times.txt", "frequencies.txt")
-                  or (moved or numbers) and name == "trips.txt"):
+                  or (moved or headsigns) and name == "trips.txt"):
                 with z.open(name) as raw, open(path, "wb") as dst:
                     src = io.BufferedReader(raw, 1 << 20)
                     # (MOTIS trims the trip id of a frequencies row, of the others not)
                     trimmed = name == "frequencies.txt"
                     rows, kept = filter_rows(
                         src, dst, lambda t: keep is None or (trim(t) if trimmed else t) in keep,
-                        moved if name == "trips.txt" else None, numbers and name == "trips.txt")
+                        moved if name == "trips.txt" else None, headsigns if name == "trips.txt" else None)
                 if name != "frequencies.txt" or rows:
                     print(f"    {name}: {kept} of {rows} rows run in the imported days")
             elif stops is not None and (name == "stops.txt" or name == "transfers.txt" and not unrollable):
@@ -541,7 +555,8 @@ def prepare(feed, out, first_day=None, days=None, drop_agencies=(), only_agencie
                 os.remove(path + ".all")
                 print(f"    {left} transfers between two trips left out: MOTIS would take them for all trips")
     with open(__file__, "rb") as me:
-        salt = zlib.crc32(me.read() + f"{first_day} {days} {drop_agencies} {only_agencies} {rail_class} {rail_name} {trip_transfers}".encode()) % 100_000
+        salt = zlib.crc32(me.read() + f"{first_day} {days} {drop_agencies} {only_agencies} {rail_class} {rail_name}"
+                          f" {bus_class} {no_headsigns} {trip_transfers}".encode()) % 100_000
     t = os.stat(feed).st_mtime_ns + salt * 1_000_000_000
     for name in os.listdir(part):
         os.utime(os.path.join(part, name), ns=(t, t))
@@ -550,7 +565,8 @@ def prepare(feed, out, first_day=None, days=None, drop_agencies=(), only_agencie
 
 
 def main(argv):
-    args, first_day, days, drop, only, rail_class, rail_name, trip_transfers = [], None, None, [], [], None, None, None
+    args, first_day, days, drop, only, rail_class, rail_name = [], None, None, [], [], None, None
+    bus_class, no_headsigns, trip_transfers = None, False, None
     it = iter(argv)
     for a in it:
         if a == "--first-day":
@@ -565,6 +581,10 @@ def main(argv):
             rail_class = next(it)
         elif a == "--rail-name":
             rail_name = next(it)
+        elif a == "--bus-class":
+            bus_class = next(it)
+        elif a == "--headsigns" and next(it) == "none":
+            no_headsigns = True
         elif a == "--trip-transfers":
             trip_transfers = next(it)
         else:
@@ -573,7 +593,7 @@ def main(argv):
         print(__doc__, file=sys.stderr)
         return 2
     try:
-        prepare(args[0], args[1], first_day, days, drop, only, rail_class, rail_name, trip_transfers)
+        prepare(args[0], args[1], first_day, days, drop, only, rail_class, rail_name, bus_class, no_headsigns, trip_transfers)
     except (OSError, zipfile.BadZipFile, KeyError, ValueError, StopIteration, csv.Error) as e:
         print(f"    could not prepare {args[0]}: {e!r}", file=sys.stderr)
         shutil.rmtree(args[1] + ".part", ignore_errors=True)

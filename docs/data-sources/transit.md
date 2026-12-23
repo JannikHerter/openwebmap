@@ -37,21 +37,24 @@ the publisher's page where it was read, credit, realtime addresses and their lic
 to leave out (another feed has them), whether the import needs it (`required`) and how old its
 file may get.
 `transit-feeds.py`'s header explains each field. An import uses the feeds of the countries in
-`TIMETABLES` (`regions.sh`) that have no `off`. Today those are the seven below. The other
+`TIMETABLES` (`regions.sh`) that have no `off` and don't wait for an answer (`waits_for`). Today
+those are the seven below. `eu` is an entry of its own there, for the [coaches across
+borders](transit-timetable.md#coaches-across-borders). The other
 countries' feeds wait in the list: a country can be on the map without its timetables, because
 every feed makes every trip search slower
 ([order for the next ones](../rollout-europe.md#timetables)).
 
 `off` says why a feed isn't used. Only feeds whose licence was read at the publisher and allows
 our use are on. ODbL feeds are on only from France's national access point, whose conditions narrow
-the share-alike ([transit-timetable.md](transit-timetable.md#what-the-odbl-asks)). Off are other
-share-alike licences, Paris (IDFM's "compatible use" clause), feeds without a licence or with an
+the share-alike ([transit-timetable.md](transit-timetable.md#what-the-odbl-asks)), and CC BY-SA timetables
+because the credits page then puts our own rights under it too. Off are ODbL feeds from elsewhere, Paris (IDFM's "compatible use" clause), feeds without a licence or with an
 unclear one, conversions by third parties, feeds whose trips another feed has, and feeds whose file
 is broken at the publisher.
 `at-oebb` and `be-tec` are usable but off, so that today's region imports the same as before.
 
-**France waits in the list**: 409 feeds (Monaco's one is off). Tried on a GitHub runner on
-2026-12-23, together with today's four, all 413 downloaded and imported:
+**France waits in the list**: 376 feeds (Monaco's one is off), and 33 more once [a question about their
+transfer times](transit-timetable.md#files-that-wait-for-an-answer) is answered. All 409 were tried on a GitHub runner on
+2026-12-23, together with today's four. All 413 downloaded and imported:
 
 | | Today's four | With France |
 |---|---|---|
@@ -928,6 +931,7 @@ Deutschlandticket. A line's class is its GTFS `route_type`:
   the Deutschlandticket is valid (IC 56, IC 87 …) are coded as regional (106), so they stay.
   A few regional lines are coded as long-distance and are left out wrongly (SÜWEX RE 1
   as 102, RE 25 as 101; 2026-11-21 feed).
+- **FlixBus, BlaBlaCar Bus:** plain buses (3) in their own files, coaches (200) with the list's `bus_class`.
 - **NL (OpenOV), LU (ATP):** every train is plain rail (2), which MOTIS treats as regional.
   For the long-distance ones `import-transit.sh` imports the unpacked feed with a
   `routes.txt` that names their class by `route_short_name` (`transit-prepare-feed.py`): NS

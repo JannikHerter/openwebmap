@@ -87,7 +87,10 @@ describe("regions.sh", () => {
       execFileSync("bash", ["-euc", 'source "$1"; echo "$TRANSIT_COUNTRIES"', "bash", REGIONS], {
         encoding: "utf8",
         env: { PATH: process.env.PATH, ...env },
-      }).trim();
+      })
+        .trim()
+        // (the coaches across borders, which aren't a country's)
+        .replace(/ eu\b/, "");
     const today = timetables({}).split(" ");
     expect(region().codes?.split(" ")).toEqual(expect.arrayContaining(today));
     expect(timetables({ OWM_COUNTRIES: `${FIRST_SEVEN} fr mc` })).toBe(FIRST_SEVEN);

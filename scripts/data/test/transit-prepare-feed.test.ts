@@ -466,6 +466,24 @@ describe("transit-prepare-feed.py", () => {
     );
   });
 
+  it("classes an operator's coaches, and shows no codes for a direction", () => {
+    const zip = feed({
+      ...FILES,
+      "routes.txt":
+        "route_id,agency_id,route_short_name,route_long_name,route_type\n" +
+        'r1,A,Coach 1,"Nice, Lyon",3\nr2,A,FLX,,2\nr3,A,Night,,201\n',
+      "trips.txt": "route_id,service_id,trip_id,trip_headsign\nr1,now,t1,NCE\n",
+    });
+    run(zip, "--bus-class", "200", "--rail-class", "102", "--headsigns", "none");
+    expect(out("routes.txt")).toBe(
+      "route_id,agency_id,route_short_name,route_long_name,route_type\n" +
+        'r1,A,Coach 1,"Nice, Lyon",200\nr2,A,FLX,,102\nr3,A,Night,,201\n',
+    );
+    expect(out("trips.txt")).toBe(
+      "route_id,service_id,trip_id,trip_headsign_code\nr1,now,t1,NCE\n",
+    );
+  });
+
   it("classes SNCF's trains by the product in their stop ids", () => {
     const products = {
       t1: "Train TER",

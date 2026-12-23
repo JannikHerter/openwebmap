@@ -15,8 +15,8 @@ made of them (docs/data-sources/transit.md#feeds).
 
 The list is transit-feeds.jsonl, one feed per line:
     id            the MOTIS dataset (prefix of stop and trip ids) and the file's name. a-z, 0-9, -
-    country       ISO code. The region's feeds are those of the countries in regions.sh, and
-                  those of "eu" (coaches and trains across borders)
+    country       ISO code, or "eu" for coaches and trains across borders. The import takes the
+                  feeds of TIMETABLES in regions.sh, where "eu" is an entry of its own
     url           the address, or one that a resolver turns into today's (see resolve)
     licence, licence_at    its licence, and the publisher's page where it was read
     credit, credit_url     who to name (/api/transit/v1/credits, the line under every result:
@@ -25,6 +25,8 @@ The list is transit-feeds.jsonl, one feed per line:
                   last confirmed copy is older than max_age_days
     max_age_days  (7). Without `required`: the import runs without the feed, and only reports it
     drop_agencies operators left out of the import: another feed has them
+    replaces      {feed id: operators}: left out of that feed while this one is used, because
+                  this file has their trips too
     only_agencies the only operators imported: a region's collection for the networks without a
                   feed of their own. A network it names otherwise one day is missing then
     rail_class    what its plain rail (route_type 2, regional for MOTIS) is instead: a GTFS
@@ -32,12 +34,17 @@ The list is transit-feeds.jsonl, one feed per line:
                   SNCF's stop ids (transit-prepare-feed.py, 3.)
     rail_name     the line name of the trains rail_class classes, where the file has none that
                   people know
+    bus_class     the same for its plain buses (route_type 3): "200" for coaches, which are
+                  otherwise local transport
+    headsigns     "none": they are codes, MOTIS shows the last stop instead
     trip_transfers "drop": its transfers between two trips would change the time to change for
                   everybody (transit-prepare-feed.py, 6.)
     rt            its realtime feeds (GTFS-RT), fetched by apps/transit/src/realtime.ts
     rt_licence, rt_licence_at    their licence, which can be another one than the timetable's,
                   and its page if that isn't licence_at. Without it they aren't used
-    off           why it isn't used (the licence, an overlap …). A feed without it is used
+    off           why it isn't used (the licence, an overlap …)
+    waits_for     the open question it waits for (QUESTIONS below): not used until that has a yes
+                  A feed with neither is used
 
 transit-hosts.json has what one server allows, where that differs from the defaults: `downloads`
 at once (2) and `rt_gap_s`, the seconds between two realtime requests (without it a minute
@@ -98,6 +105,15 @@ LICENCES = {
     "ODbL-1.0": ("ODbL 1.0", "https://opendatacommons.org/licenses/odbl/1-0/"),
 }
 
+# Questions that feeds wait for (`waits_for`): True once the answer is yes, and all of them are used.
+QUESTIONS = {
+    # Asked at France's access point, transport.data.gouv.fr: MOTIS computes all transfer times anew,
+    # also those a file gives itself. Is that the "ajustement des temps de correspondance" which
+    # its conditions for the ODbL want published again? Waiting: the ODbL files with a
+    # transfers.txt of their own (docs/data-sources/transit-timetable.md#files-that-wait-for-an-answer)
+    "transfer-times": False,
+}
+
 # a zip must at least have these
 TABLES = {"stops.txt", "routes.txt", "trips.txt", "stop_times.txt"}
 # days of trips kept per file, from the day it was checked
@@ -137,6 +153,8 @@ def active():
         # (ids become file names and shell words, the shell's lines are split at "|")
         if not ID.fullmatch(f["id"]) or any("|" in str(v) or "\n" in str(v) for v in f.values()):
             raise SystemExit(f"{path}: {f['id']!r}: an id or text that can't be used")
+        if f.get("waits_for") and f["waits_for"] not in QUESTIONS:
+            raise SystemExit(f"{path}: {f['id']!r} waits for an unknown question")
     if len({f["id"] for f in feeds}) != len(feeds):
         raise SystemExit(f"{path}: an id twice")
     if os.environ.get("TRANSIT_ONLY_FEEDS"):
@@ -144,8 +162,9 @@ def active():
         if only - {f["id"] for f in feeds}:
             raise SystemExit(f"not on the list: {' '.join(sorted(only - {f['id'] for f in feeds}))}")
         return [f for f in feeds if f["id"] in only]
-    countries = {*region_countries(), "eu"}
-    return [f for f in feeds if f["country"] in countries and not f.get("off")]
+    countries = region_countries()
+    return [f for f in feeds
+            if f["country"] in countries and not f.get("off") and QUESTIONS.get(f.get("waits_for"), True)]
 
 
 def realtime(f):
@@ -170,7 +189,8 @@ def shell():
             gap = known.get(urllib.parse.urlparse(url).netloc, {}).get("rt_gap_s", "")
             print("rt", f"{f['id']}|{url}|{gap}")
     for f in feeds:
-        for name in f.get("drop_agencies", []):
+        others = [name for g in feeds for name in g.get("replaces", {}).get(f["id"], [])]
+        for name in f.get("drop_agencies", []) + others:
             print("prepare", f"{f['id']}|--drop-agency|{name}")
         for name in f.get("only_agencies", []):
             print("prepare", f"{f['id']}|--only-agency|{name}")
@@ -178,6 +198,10 @@ def shell():
             print("prepare", f"{f['id']}|--rail-class|{f['rail_class']}")
         if f.get("rail_name"):
             print("prepare", f"{f['id']}|--rail-name|{f['rail_name']}")
+        if f.get("bus_class"):
+            print("prepare", f"{f['id']}|--bus-class|{f['bus_class']}")
+        if f.get("headsigns"):
+            print("prepare", f"{f['id']}|--headsigns|{f['headsigns']}")
         if f.get("trip_transfers"):
             print("prepare", f"{f['id']}|--trip-transfers|{f['trip_transfers']}")
 
