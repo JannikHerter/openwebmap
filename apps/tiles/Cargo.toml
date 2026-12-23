@@ -1,0 +1,22 @@
+[package]
+name = "openwebmap-tiles"
+version = "0.1.0"
+edition = "2024"
+license = "AGPL-3.0-only"
+description = "Makes downloaded PMTiles archives smaller, tile by tile (scripts/data)"
+publish = false
+
+[[bin]]
+name = "owm-tiles"
+path = "src/main.rs"
+
+# Every dependency needs a reason (AGENTS.md):
+[dependencies]
+# the archives' directories and metadata (and vector tiles) are gzip; the pure-Rust backend
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+debug = false
