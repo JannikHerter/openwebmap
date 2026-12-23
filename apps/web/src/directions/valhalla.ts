@@ -20,12 +20,14 @@ import {
   maxAlternativeTimeS,
   pickAlternatives,
   reweighed,
+  routeChoices,
 } from "./alternatives.ts";
 import type { CarFuel } from "./fuel.ts";
 import { DEFAULT_HIKE_DIFFICULTY, type WalkType } from "./hiking.ts";
 import { isArrival } from "./maneuvers.ts";
 import { adjustMotorwayTime } from "./motorway.ts";
 import { MISSED_STOP_M, post } from "./routeDetails.ts";
+import { fetchLiveTimeS } from "./routeTraffic.ts";
 import { SharedSearch } from "./sharedSearch.ts";
 
 /** Modes Valhalla routes (street network). */
@@ -1522,13 +1524,32 @@ export async function fetchRoutes(
   let current: Route[] | undefined;
   let additional: Route[] | undefined;
   let shown = distinctVia(routes);
+  /**
+   * An alternative that is the fastest gets preselected, so it needs a time without traffic
+   * too. The best route's alone would hide a delay on an alternative that is usually quicker
+   * still; its own alone would hide the minutes lost because the usual way is jammed.
+   */
+  const compareFastest = async () => {
+    const { fastest } = routeChoices(shown);
+    const route = shown[fastest];
+    const bestS = shown[0]?.baselineTimeS;
+    if (!route || fastest === 0 || bestS === undefined || route.speedIncomplete) return;
+    // (a trip with stops has no alternatives)
+    const ownS = await fetchLiveTimeS(route.shape, costing, options, [], signal, undefined, false);
+    if (ownS === undefined || signal?.aborted) return;
+    const baselineTimeS = Math.min(bestS, ownS);
+    onEnriched(shown.map((r) => (r === route ? { ...r, baselineTimeS } : r)));
+  };
   const publish = (changed: boolean) => {
     if (signal?.aborted) return;
     if (changed) {
       shown = distinctVia([...(current ?? routes), ...(additional ?? [])]);
       onEnriched(shown);
     }
-    if (current && additional) finished(shown);
+    if (!current || !additional) return;
+    finished(shown);
+    // without an answer nothing is said about its traffic
+    compareFastest().catch(() => {});
   };
   void enriched.then((ready) => {
     current = ready;

@@ -185,7 +185,11 @@ test("a car route from a shared link has live traffic info, and guides along it"
     "/?simulate=1&dir=6.9603,50.9375;6.7735,51.2277&names=Cologne|Düsseldorf&mode=auto",
   );
   await expect(page.locator(".route-summary")).toContainText("min", { timeout: 20_000 });
-  await expect(page.locator(".traffic-summary")).toBeVisible({ timeout: 15_000 });
+  // The delay, or that none is known. Around a closure without a delay the app names the
+  // closure instead. Both rest on what the traffic service knows at this minute.
+  await expect(page.locator(".traffic-summary, .route-detour").first()).toBeVisible({
+    timeout: 15_000,
+  });
 
   await page.getByRole("button", { name: "Start", exact: true }).click();
   await expect(page.locator(".nav-instruction")).toBeVisible();

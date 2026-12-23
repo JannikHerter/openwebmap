@@ -1313,7 +1313,7 @@ export function DirectionsPanel() {
               waypoints={waypoints.filter((w): w is Place => !!w)}
             />
             <div className="route-facts">
-              {selectedRoute === 0 ? <TrafficSummary route={route} detour={!!detour} /> : null}
+              <TrafficSummary route={route} detour={!!detour} />
               {mode === "auto" &&
               routeStatus === "ready" &&
               !following &&
