@@ -370,9 +370,13 @@ def runs_out(stats, day):
     """Whether most trips end within days although the file goes on: Prague's has metro, trams and
     buses for 14 days and trains for a year. Then the publisher stopped renewing it."""
     week = [day + dt.timedelta(days=i) for i in range(3, 10)]
-    if "trips" not in stats or (week[-1] - dt.date.fromisoformat(stats["from"])).days >= len(stats["trips"]):
+    if "trips" not in stats or stats["last_day"] <= week[-1].isoformat():
+        return False  # (the whole file ends: a timetable year, whose next file comes on its first day)
+    until = (week[-1] - dt.date.fromisoformat(stats["from"])).days
+    if until >= len(stats["trips"]):
         return False  # (counted too long ago to say)
-    busiest = max(stats["trips"])
+    # (not the days after: a file of the holidays has more once they are over)
+    busiest = max(stats["trips"][:until + 1])
     return busiest >= 20 and max(trips_on(stats, d) for d in week) < busiest / 2
 
 

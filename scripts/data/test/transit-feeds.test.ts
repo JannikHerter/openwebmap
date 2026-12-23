@@ -448,6 +448,14 @@ describe("transit-feeds.py after the import", { timeout: 60_000 }, () => {
     const late = await report("2027-01-03");
     expect(late.code).toBe(1);
     expect(late.out).toContain("most trips end within days");
+    expect((await report("2027-01-08")).code).toBe(1);
+
+    // not when the whole file ends, as with the timetable year
+    files["/a.zip"] = { body: gtfs(60, "20261201", "20270105"), date: "2026-12-24" };
+    await run(["download"]);
+    Object.assign(st, state());
+    expect((await report("2027-01-04")).code).toBe(0);
+    expect((await report("2027-01-06")).code).toBe(1);
   });
 
   it("reports every problem, and calls for a look only for old required feeds or many", async () => {
