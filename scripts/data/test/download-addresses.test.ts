@@ -264,7 +264,7 @@ describe.skipIf(!existsSync(DUCKDB))("Overture's addresses", { timeout: 60_000 }
       input: `COPY (
         SELECT 'DE' AS country, 'Dorfstr.' AS street, (i + 1)::VARCHAR AS number,
           NULL::VARCHAR AS unit, NULL::VARCHAR AS postcode, NULL::VARCHAR AS postal_city,
-          [{'value': CASE WHEN i % 2 = 0 THEN 'TH' ELSE 'BW' END}, {'value': 'Uder'}] AS address_levels,
+          [{'value': CASE WHEN i % 2 = 1 THEN 'TH' ELSE 'BW' END}, {'value': 'Uder'}] AS address_levels,
           {'xmin': 10 + i / 10000, 'xmax': 10.0, 'ymin': 51.3, 'ymax': 51.3} AS bbox
         FROM range(2400) t(i)
       ) TO '${file}' (FORMAT parquet);`,
