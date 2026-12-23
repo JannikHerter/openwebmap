@@ -216,7 +216,7 @@ const traffic = process.env.OWM_TRAFFIC;
 // As many test workers as fit into the memory (scripts/test-workers.ts). Where that holds `vitest
 // run`'s default, nothing changes. (Vitest ignores this setting in the root's config, and projects
 // with different ones can't share a group: `pnpm test` runs this one after the others.)
-const byMemory = testWorkers({ total: totalmem(), free: freemem() });
+const byMemory = testWorkers({ total: totalmem(), free: freemem(), platform: process.platform });
 const workers =
   byMemory < availableParallelism() - 1
     ? { maxWorkers: byMemory, sequence: { groupOrder: 1 } }
