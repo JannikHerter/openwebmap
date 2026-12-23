@@ -467,6 +467,34 @@ Rules (`src/sources/bison-fute-flow.ts`):
 - As for the other detectors: only slow-downs reach the router, nothing older than 15 min, nothing
   below 36 vehicles an hour.
 
+### Traffic states of Bordeaux and Rennes (FR) — `bordeaux-flow`, `rennes-flow`
+
+| | `bordeaux-flow` | `rennes-flow` |
+|---|---|---|
+| Publisher | Bordeaux Métropole ([dataset](https://opendata.bordeaux-metropole.fr/explore/dataset/ci_trafi_l/)), the ring road from the DIRA | Rennes Métropole ([dataset](https://data.rennesmetropole.fr/explore/dataset/etat-du-trafic-en-temps-reel/information/)), from Autoroutes Trafic |
+| Endpoint | `/api/explore/v2.1/catalog/datasets/ci_trafi_l/exports/geojson` | the same with `etat-du-trafic-en-temps-reel`. Neither needs a registration |
+| Content | 687 segments with a state (`FLUIDE`, `DENSE`, `EMBOUTEILLE`, `INCONNU`): ring road and main streets | 2,859 segments with km/h, the number of cars and a state (`freeFlow`, `heavy`, `congested`, `unknown`) |
+| Refresh | Every few minutes | Every few minutes, 3 min old. We poll both every 5 min |
+| Licence | "Licence Ouverte" (dataset API, 2026-12-23) | "Open Database License (ODbL)" (dataset API, 2026-12-23) |
+
+Rules (`src/sources/french-cities-flow.ts`):
+- The states go through the same code as [Hamburg's](#verkehrslage-hamburg-de--hamburg-flow): free = `fliessend`,
+  dense / heavy = `dicht`, jammed / congested = `zäh`, below a fifth of the limit `gestaut`. So a dense
+  street in town is drawn and not slowed. Rennes' measured km/h replace the estimate.
+- The lines run the way the traffic drives. Checked by which carriageway they lie on: 126 of 126 on
+  Bordeaux's ring road and motorways, 93 of 95 on Rennes' national roads (the other two unclear).
+- **Rennes: a slow-down needs two cars.** 1,242 of 2,859 values rest on a single car. At full speed it shows
+  that the road is free; a slow one may be parking.
+- Readings older than 20 min are left out: some of Bordeaux's sensors stopped in 2021. When none is newer,
+  the poll fails and the last state expires.
+- **What share-alike means for Rennes** (ODbL, the licence of OSM's data, which we build on already): the
+  matched segments are a derivative database, so whoever gets them must learn the licence and may use
+  them under it. `/v1/flow` is open to everyone and names the source of each segment, `/v1/sources` its
+  licence, and the map's attribution links it. The method is this repository. Routes and the drawn
+  map are Produced Works and need only the notice. The other sources stay under their own licences:
+  they are kept apart by `source`, a collective database (ODbL § 4.5 a).
+- Nantes (ODbL too) isn't used: its speeds are averages of an hour.
+
 ### Digitraffic messages and roadworks (FI) — `digitraffic`
 
 | | |
@@ -793,6 +821,8 @@ See also [the region expansion research](../research/2026-11-region-expansion.md
 | ES (Catalonia, Basque Country) | Servei Català de Trànsit, Trafikoa | Their own reports: not in the DGT's feed | Not looked at |
 | FR | Bison Futé | Events and 6-minute speeds of the toll-free national roads | ✅ written, needs France in the region (`bison-fute`, `bison-fute-flow`) |
 | FR | Toll motorways (Bison Futé's other feeds) | The same for the toll operators' motorways | Credentials |
+| FR | Bordeaux, Rennes | Traffic states of city streets, in Rennes with km/h | ✅ written, needs France in the region (`bordeaux-flow`, `rennes-flow`) |
+| FR | Nantes "Fluidité des axes routiers" | State and speed of 889 segments | ODbL; averages of an hour, not used |
 | FI | Digitraffic | TMS speeds, traffic messages | ✅ written, needs Finland in the region (`digitraffic`, `digitraffic-tms`) |
 | LT | Via Lietuva (eismoinfo.lt) | Restrictions, counters with speeds | ✅ written, needs Lithuania in the region (`eismoinfo`, `eismoinfo-flow`) |
 | IS | Vegagerðin | Road conditions, incidents | ✅ written, needs Iceland in the region (`vegagerdin`) |
