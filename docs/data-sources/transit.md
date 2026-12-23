@@ -37,8 +37,10 @@ the publisher's page where it was read, credit, realtime addresses and their lic
 to leave out (another feed has them), whether the import needs it (`required`) and how old its
 file may get.
 `transit-feeds.py`'s header explains each field. An import uses the feeds of the countries in
-`regions.sh` that have no `off`. Today those are the four below. The other countries' feeds wait
-in the list: adding a country to the region adds its timetables.
+`TIMETABLES` (`regions.sh`) that have no `off`. Today those are the four below. The other
+countries' feeds wait in the list: a country can be on the map without its timetables, because
+every feed makes every trip search slower
+([order for the next ones](../rollout-europe.md#timetables)).
 
 `off` says why a feed isn't used. Only feeds whose licence was read at the publisher and allows
 our use are on. ODbL feeds are on only from France's national access point, whose conditions narrow

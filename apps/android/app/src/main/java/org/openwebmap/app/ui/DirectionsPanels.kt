@@ -320,7 +320,7 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
                 )
             }
             ui.routeLoad == RouteLoad.TOO_FAR ->
-                StatusRow(stringResource(R.string.routeTooFar, displayDistance(routeLimitM(prefs.mode, prefs.routeOptions), locale)))
+                StatusRow(stringResource(R.string.routeTooFar, displayDistance(ui.tooFarM ?: routeLimitM(prefs.mode, prefs.routeOptions), locale)))
             ui.routeLoad == RouteLoad.OUTSIDE_REGION ->
                 StatusRow(
                     ui.outsideCountry?.let { stringResource(R.string.outsideRegion, countryName(it, locale)) }

@@ -472,6 +472,8 @@ data class UiState(
     val routeLoad: RouteLoad = RouteLoad.IDLE,
     /** With OUTSIDE_REGION: the country without our roads, if known. */
     val outsideCountry: String? = null,
+    /** With TOO_FAR: the router's limit in metres, if it named one. */
+    val tooFarM: Double? = null,
     /** Public transport: the connections found. */
     val transitSearch: TransitSearch? = null,
     /** Direct shared rides, kept separate so Back restores the bike routes or connections. */
@@ -4514,6 +4516,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         incidents = emptyList(),
                         modeTimes = it.modeTimes + (currentMode to null),
                         outsideCountry = outside?.country,
+                        tooFarM = e.limitM,
                         routeLoad = when {
                             outside != null -> RouteLoad.OUTSIDE_REGION
                             e.tooFar -> RouteLoad.TOO_FAR

@@ -320,10 +320,14 @@ export class RoutingError extends Error {
   readonly noRoute: boolean;
   /** Longer than the router allows for this mode (e.g. walking more than 100 km). */
   readonly tooFar: boolean;
+  /** The limit the router named with it: less than `routeLimitM` while it has no lower bounds. */
+  readonly limitM: number | undefined;
   constructor(message: string, noRoute: boolean, tooFar = false) {
     super(message);
     this.noRoute = noRoute;
     this.tooFar = tooFar;
+    // "Path distance exceeds the max distance limit: 1500000 meters without lower bounds …"
+    this.limitM = (tooFar && Number(/limit: (\d+) meters/.exec(message)?.[1])) || undefined;
   }
 }
 

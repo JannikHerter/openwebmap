@@ -62,9 +62,11 @@ An open-source, web-first alternative to Google Maps, built on OpenStreetMap, wi
   and Arabic.
 
 Current coverage: 🇩🇪 Germany, 🇳🇱 the Netherlands, 🇧🇪 Belgium, 🇱🇺 Luxembourg, 🇦🇹 Austria,
-🇨🇭 Switzerland and 🇱🇮 Liechtenstein (map, search, and routing by car, bike and on foot
-everywhere; public transport except Belgium and Austria; live traffic **much better in the
-Netherlands than in Germany for now** and none yet in Austria, Switzerland and Liechtenstein,
+🇨🇭 Switzerland, 🇱🇮 Liechtenstein, 🇫🇷 France (without its overseas territories), 🇲🇨 Monaco,
+🇩🇰 Denmark, 🇨🇿 Czechia and 🇸🇮 Slovenia (map, search, and routing by car, bike and on foot
+everywhere; public transport in Germany, the Netherlands, Luxembourg, Switzerland and
+Liechtenstein; live traffic in Germany, the Netherlands, Belgium (Flanders), Luxembourg and on
+France's toll-free national roads, **much better in the Netherlands than in Germany for now**,
 see below).
 
 ## How the traffic works
