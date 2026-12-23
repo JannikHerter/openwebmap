@@ -268,8 +268,8 @@ openwebmap.org: 337 GB of disk, of which 323 GB can be used, 16 GB of memory wit
 | System and images | 16 m | 20 e | 20 e | 20 e | |
 | Left over ([step 5](#step-5-clean-up)) | 9.6 m, and the kept upload 2.3 | – | – | – | |
 | **In use** | **78 m** | **~70 e** | **~110 e** | **~175 e** | |
-| **Room for the swaps** (`region-update.sh`) | | ~25 e | ~55 e | ~85 e | see below |
-| **Peak during an update** | | **~95 e** | **~165 e** | **~260 e** | of 323 |
+| **Room for the swaps** (`region-update.sh`) | | ~21 e | ~48 e | ~73 e | see below |
+| **Peak during an update** | | **~91 e** | **~158 e** | **~250 e** | of 323 |
 
 - **Offline regions:** they also link the graph they were made from. Today that is the one in service, so it takes no room of
   its own. After the next swap it would have been 8.4 GB more; the new offline regions (#717) don't need it.
@@ -279,21 +279,21 @@ openwebmap.org: 337 GB of disk, of which 323 GB can be used, 16 GB of memory wit
   |---|---|---|
   | `search` | the index | 17 |
   | `terrain`, every 90 days | whole and smaller for a while (18.0 + 14.2 m) | 32 |
-  | **`map`, the basemap** | whole and slim for a while (43.5 + 36.7 m), overview and shields 2 | **82** |
-  | `map`, the graph | the slim basemap 37, overview 2, the packed graph 15 and its bounds 12, `traffic.tar` 3, two chunks of the download 4 | 73 |
+  | `map`, the basemap | slim from the start (36.7 m), overview and shields 2 | 39 |
+  | **`map`, the graph** | the slim basemap 37, overview 2, the packed graph 15 and its bounds 12, `traffic.tar` 3, two chunks of the download 4 | **73** |
   | `offline` | the new regions 22, and until it is done the previous basemap | 59 |
 
-- **The graph no longer decides the peak.** It is packed while it downloads (`setup-packed-files.sh` of 2026-12-24 or later). Before that,
-  35 + 20 GB of plain files lay next to the graph's image: the peak was ~295 GB. On a server that can't pack a download, Europe's graph and
+- **Nothing lies there twice but terrain.** The graph is packed while it downloads (`setup-packed-files.sh` of 2026-12-24 or later). Before that,
+  35 + 20 GB of plain files lay next to its image: the peak was ~295 GB. The basemap is slimmed while it downloads: before that, the whole one
+  (43.5 GB) lay next to the slim one, and the peak was ~260 GB. On a server that can't pack a download, Europe's graph and
   bounds arrive plain, there is no room to pack them (55 GB more), and they go live plain: 28 GB more in use, and even more at the next update.
   So make sure that it can: `scripts/data/pack-stream.py --check` prints nothing.
 - **All of Europe fits only with `region-update.sh`,** which takes one part after the other. `monthly-update.sh` stages index, terrain
   and layers as well, and copies the plain graph over: ~330 GB, too much.
 - **The daily timetable** needs ~47 GB more for a few minutes, for Europe: the upload and its checked copy (21 m each) and the image. By itself that is
-  ~220 GB. In the same minutes as the update's peak it would be ~305 of 323: it fits, but don't start an update around 05:05 UTC.
+  ~220 GB. In the same minutes as the update's peak it would be ~295 of 323: it fits, but don't start an update around 05:05 UTC.
 - **More room, if it gets tight:** delete the offline regions before the update (−22 GB while it runs, for Europe), don't keep the
-  search downloads (`SEARCH_KEEP_DUMPS=0`, −13.5), leave out the lower bounds (−12, and long routes are refused again). Not built yet:
-  slimming the basemap while it downloads, as the graph is packed now. Then ~250 GB.
+  search downloads (`SEARCH_KEEP_DUMPS=0`, −13.5), leave out the lower bounds (−12, and long routes are refused again).
 
 ### Memory
 
