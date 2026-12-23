@@ -2,6 +2,7 @@ import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
 import { useDistances } from "../lib/DistanceSettings.tsx";
 import {
   formatCount,
+  formatDate,
   formatDateTime,
   formatDuration,
   formatPrice,
@@ -379,12 +380,14 @@ function ItineraryOption({
   );
 }
 
+function sameDay(a: number, b: number) {
+  return new Date(a).toDateString() === new Date(b).toDateString();
+}
+
 /** Keep overnight departures and later pages distinguishable from the selected day. */
 function journeyTime(ms: number, anchor: number) {
   const date = new Date(ms);
-  return date.toDateString() === new Date(anchor).toDateString()
-    ? formatTime(date)
-    : formatDateTime(date.toISOString());
+  return sameDay(ms, anchor) ? formatTime(date) : formatDateTime(date.toISOString());
 }
 
 function DeparturePreview({ group }: { group: Connection }) {
@@ -928,7 +931,7 @@ export function RentalResults() {
 /** `actions`: shown after the connections, before the timetable credits (the last line). */
 export function TransitResults({ actions }: { actions?: ReactNode }) {
   const state = useAppState();
-  const { rentals, transitTime, preferredModes } = state;
+  const { rentals, transitTime, transitRequestedAt, preferredModes } = state;
   const { itineraries, selectedRoute } = rentals ?? state;
   const dispatch = useDispatch();
   const { busy, load, cursors: pages } = usePaging();
@@ -940,6 +943,10 @@ export function TransitResults({ actions }: { actions?: ReactNode }) {
     transitTime.arriveBy ? transitTime.time : undefined,
   );
   const current = groups.find((group) => group.index === selectedRoute);
+  // A search for tomorrow can also find connections that leave tonight: then every day's
+  // connections get its date. Shared vehicles always leave now.
+  const searched = transitTime.time ?? transitRequestedAt;
+  const showDates = !rentals && groups.some(({ trip }) => !sameDay(trip.start, searched));
   const modesMissing =
     !rentals &&
     preferredModes.length > 0 &&
@@ -962,8 +969,11 @@ export function TransitResults({ actions }: { actions?: ReactNode }) {
             </button>
           ) : null}
           <ul className="route-list">
-            {groups.map((group) => (
+            {groups.map((group, i) => (
               <li key={group.departures[0]?.trip.id ?? group.trip.id}>
+                {showDates && !sameDay(group.trip.start, groups[i - 1]?.trip.start ?? 0) ? (
+                  <h3 className="route-date">{formatDate(new Date(group.trip.start))}</h3>
+                ) : null}
                 <ItineraryOption
                   itinerary={group.trip}
                   everyMin={group.departures.length > 1 ? undefined : every.get(group.trip.id)}
@@ -998,7 +1008,10 @@ export function TransitResults({ actions }: { actions?: ReactNode }) {
               <strong>{formatDuration(selected.durationS)}</strong>
               <span className="muted">
                 {" · "}
-                {formatTime(new Date(selected.start))} – {formatTime(new Date(selected.end))}
+                {showDates
+                  ? formatDateTime(new Date(selected.start).toISOString())
+                  : formatTime(new Date(selected.start))}{" "}
+                – {formatTime(new Date(selected.end))}
               </span>
               <WalkWarnings itinerary={selected} />
             </div>

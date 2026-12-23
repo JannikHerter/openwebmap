@@ -113,6 +113,13 @@ export function formatTime(date: Date): string {
   return timeFmt.format(date);
 }
 
+const dateFmt = new Intl.DateTimeFormat(locale, { weekday: "long", day: "numeric", month: "long" });
+
+/** "Monday, November 12" / "Montag, 12. November". */
+export function formatDate(date: Date): string {
+  return dateFmt.format(date);
+}
+
 const dateTimeYearFmt = new Intl.DateTimeFormat(locale, {
   weekday: "short",
   day: "numeric",
