@@ -6,6 +6,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.os.Build
 import android.os.SystemClock
+import android.view.Choreographer
 import android.view.MotionEvent
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -61,7 +62,11 @@ import org.openwebmap.app.ui.routeShortcut
 import org.openwebmap.app.core.text.directionsLink
 import androidx.lifecycle.ViewModelProvider
 import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.geo.angleDiff
+import org.openwebmap.app.core.geo.bearingDeg
+import org.openwebmap.app.core.geo.cumulative
 import org.openwebmap.app.core.geo.distanceM
+import org.openwebmap.app.core.geo.pointAlong
 import org.openwebmap.app.core.model.RouteOptions
 import org.openwebmap.app.ui.Panel
 import org.openwebmap.app.ui.RouteLoad
@@ -137,12 +142,18 @@ import org.openwebmap.app.ui.Fold
 import org.openwebmap.app.ui.OwmScreen
 import org.openwebmap.app.ui.OwmTheme
 import org.openwebmap.app.data.ThemeChoice
+import org.maplibre.geojson.Point
+import org.openwebmap.app.map.VehicleView
 import org.openwebmap.app.uitest.JvmComposeRule
 import org.openwebmap.app.uitest.PICTURES
+import org.openwebmap.app.uitest.ShadowGeoJsonSource
+import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowLog
 import java.io.File
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.roundToInt
+import kotlin.math.sin
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.double
@@ -1300,22 +1311,152 @@ open class AppFlowTest : AppTest() {
         val sentAt = SystemClock.uptimeMillis()
         runBlocking { phone.moveTo(shape.first()) }
         compose.waitUntil(15_000) { isAt(shape.first()) }
-        assertTrue("the camera jumped", SystemClock.uptimeMillis() - sentAt >= 900)
+        assertTrue("the camera jumped", SystemClock.uptimeMillis() - sentAt >= 500)
+
+        // From there on the car stands still on the screen, until the camera no longer follows it.
+        fun rides() = onMap { _, view -> (0 until view.childCount).any { view.getChildAt(it).run { this is VehicleView && isShown } } }
+        compose.waitUntil(15_000) { rides() }
 
         // A tap on the way: no other position comes to set the camera going again.
         val ahead = shape.first { distanceM(shape.first(), it) > 100 }
-        runBlocking { phone.moveTo(ahead) }
-        compose.waitUntil(15_000) { app.container.navigation.state.value?.position?.let { distanceM(it, ahead) < 5 } == true }
-        assertFalse(isAt(ahead))
-        onMap { _, view ->
-            val now = SystemClock.uptimeMillis()
-            for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
-                val event = MotionEvent.obtain(now, now, action, view.width / 2f, view.height / 2f, 0)
-                view.dispatchTouchEvent(event)
-                event.recycle()
+        val way = ArrayList<LngLat>()
+        var tappedAt = 0
+        onMap { map, view ->
+            view.addOnCameraIsChangingListener {
+                map.cameraPosition.target!!.let { way += LngLat(it.longitude, it.latitude) }
+                // (all of the way passes before the test can look: each refresh of the screen comes at once here)
+                if (way.size == 5) view.post {
+                    tappedAt = way.size
+                    val now = SystemClock.uptimeMillis()
+                    for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+                        val event = MotionEvent.obtain(now, now, action, view.width / 2f, view.height / 2f, 0)
+                        view.dispatchTouchEvent(event)
+                        event.recycle()
+                    }
+                }
             }
         }
+        runBlocking { phone.moveTo(ahead) }
         compose.waitUntil(15_000) { isAt(ahead) }
+        assertTrue("tapped at $tappedAt of ${way.size}", tappedAt in 5 until way.size)
+        val steps = way.zipWithNext { from, to -> distanceM(from, to) }
+        assertTrue("the camera jumped ${steps.max()} m", steps.max() < 20)
+        compose.onNodeWithTag("navOverview").performClick()
+        compose.waitUntil(15_000) { !rides() }
+        compose.onNodeWithTag("navRecenter").performClick()
+        compose.waitUntil(15_000) { rides() }
+
+        // A finger that drags the map gets it, though the camera is set anew in every frame. Android
+        // hands out moves at the start of a frame, before the camera's turn.
+        onMap { _, view ->
+            var frames = 0
+            val drag = object : Choreographer.FrameCallback {
+                override fun doFrame(nanos: Long) {
+                    val action = when (frames++) { 0 -> MotionEvent.ACTION_DOWN; 20 -> MotionEvent.ACTION_UP; else -> MotionEvent.ACTION_MOVE }
+                    val now = SystemClock.uptimeMillis()
+                    val event = MotionEvent.obtain(now, now, action, view.width / 2f, view.height / 2f + 15 * frames, 0)
+                    view.dispatchTouchEvent(event)
+                    event.recycle()
+                    if (action != MotionEvent.ACTION_UP) Choreographer.getInstance().postFrameCallback(this)
+                }
+            }
+            var started = false
+            view.addOnCameraIsChangingListener {
+                if (!started) Choreographer.getInstance().postFrameCallback(drag)
+                started = true
+            }
+        }
+        runBlocking { phone.moveTo(shape.first { distanceM(ahead, it) > 100 && distanceM(shape[1], it) > 200 }) }
+        waitForTag("navRecenter")
+        assertFalse(rides())
+        compose.onNodeWithTag("navRecenter").performClick()
+        compose.waitUntil(15_000) { rides() }
+
+        // The trip ends on the way: neither the car nor the line it has driven stays behind.
+        fun driven() = onMap { map, _ ->
+            Shadow.extract<ShadowGeoJsonSource>(map.style!!.getSource("owm-route-traveled")).shown?.features().orEmpty().size
+        }
+        compose.waitUntil(15_000) { driven() == 1 }
+        compose.onNodeWithTag("navStop").performClick()
+        compose.waitUntil(15_000) { !rides() && driven() == 0 }
+    }
+
+    @Test
+    @RecordedOnly("moves the phone along the recorded drive")
+    fun afterArrivingTheVehicleStaysWhereItArrived() {
+        launch()
+        startGuidanceFromSearch()
+        val phone = app.container.location as FakeLocation
+        val shape = app.container.navigation.state.value!!.route.shape
+        fun rides() = onMap { _, view -> (0 until view.childCount).any { view.getChildAt(it).run { this is VehicleView && isShown } } }
+        val end = shape.last()
+        runBlocking { phone.moveTo(shape.last { distanceM(it, end) > 60 }, speedMps = 8.0) }
+        compose.waitUntil(15_000) { rides() }
+        runBlocking { phone.moveTo(end, speedMps = 8.0) }
+        waitForTag("navArrived")
+        // The banner has another height now: the camera isn't sent after the vehicle again.
+        compose.waitForIdle()
+        val seen = SystemClock.uptimeMillis()
+        compose.waitUntil(15_000) { SystemClock.uptimeMillis() > seen + 1500 }
+        assertFalse(rides())
+        val symbol = onMap { map, _ -> Shadow.extract<ShadowGeoJsonSource>(map.style!!.getSource("owm-me")).shown!!.features()!!.single().geometry() as Point }
+        assertEquals(0.0, distanceM(end, LngLat(symbol.longitude(), symbol.latitude())), 1.0)
+    }
+
+    @Test
+    @RecordedOnly("moves the phone along the recorded drive")
+    fun theVehicleRidesWithFastPositionsAndGoesStraightOnPastAMissedTurn() {
+        // (its first corner is a right angle)
+        fakeHttp().routeFixture = "route/koeln-car.json"
+        launch()
+        startGuidanceFromSearch()
+        val phone = app.container.location as FakeLocation
+        val shape = app.container.navigation.state.value!!.route.shape
+        fun rides() = onMap { _, view -> (0 until view.childCount).any { view.getChildAt(it).run { this is VehicleView && isShown } } }
+        fun camera() = onMap { map, _ -> map.cameraPosition.target!! }.let { LngLat(it.longitude, it.latitude) }
+        fun along(meters: Double) = pointAlong(shape, cumulative(shape), meters).point
+        // The next positions come while the camera is on its way back to the vehicle.
+        compose.onNodeWithTag("navOverview").performClick()
+        compose.waitUntil(15_000) { !rides() }
+        compose.onNodeWithTag("navRecenter").performClick()
+        var sent = 0
+        var next = SystemClock.uptimeMillis()
+        compose.waitUntil(15_000) {
+            if (SystemClock.uptimeMillis() >= next) {
+                runBlocking { phone.moveTo(along(5.0 + sent++), speedMps = 3.0) }
+                next += 300
+            }
+            rides()
+        }
+        assertTrue("$sent positions", sent in 2..5)
+
+        val corner = shape[1]
+        val course = bearingDeg(shape[0], corner)
+        assertEquals(90.0, angleDiff(course, bearingDeg(corner, shape[2])), 10.0)
+        fun past(meters: Double) = Math.toRadians(course).let {
+            LngLat(corner.lon + sin(it) * meters / (111_195 * cos(Math.toRadians(corner.lat))), corner.lat + cos(it) * meters / 111_195)
+        }
+        // Past it at 3 m/s. No other position comes, so it goes on for two seconds.
+        runBlocking { phone.moveTo(past(20.0), speedMps = 3.0, bearingDeg = course) }
+        compose.waitUntil(15_000) { distanceM(camera(), past(26.0)) < 2 }
+        assertTrue(app.container.navigation.state.value!!.progress!!.onRoute)
+
+        // Missed while the camera is elsewhere, and it stops there: recentring goes there, and not in a jump.
+        fun moveTo(at: LngLat, speedMps: Double, bearingDeg: Double?) {
+            runBlocking { phone.moveTo(at, speedMps = speedMps, bearingDeg = bearingDeg) }
+            compose.waitUntil(15_000) { app.container.navigation.state.value!!.fix!!.lngLat == at }
+            compose.waitForIdle()
+        }
+        moveTo(corner, 3.0, null)
+        compose.onNodeWithTag("navOverview").performClick()
+        compose.waitUntil(15_000) { !rides() }
+        moveTo(past(20.0), 3.0, course)
+        moveTo(past(25.0), 0.0, null)
+        val tappedAt = SystemClock.uptimeMillis()
+        compose.onNodeWithTag("navRecenter").performClick()
+        compose.waitUntil(15_000) { rides() }
+        assertTrue("the camera jumped", SystemClock.uptimeMillis() - tappedAt >= 500)
+        compose.waitUntil(15_000) { distanceM(camera(), past(25.0)) < 2 }
     }
 
     @Test
