@@ -62,6 +62,8 @@ import org.openwebmap.app.ui.routeShortcut
 import org.openwebmap.app.core.text.directionsLink
 import androidx.lifecycle.ViewModelProvider
 import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.geo.angleDiff
+import org.openwebmap.app.core.geo.bearingDeg
 import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.model.RouteOptions
 import org.openwebmap.app.ui.Panel
@@ -146,7 +148,9 @@ import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowLog
 import java.io.File
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.roundToInt
+import kotlin.math.sin
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.double
@@ -1377,6 +1381,42 @@ open class AppFlowTest : AppTest() {
         assertFalse(rides())
         val symbol = onMap { map, _ -> Shadow.extract<ShadowGeoJsonSource>(map.style!!.getSource("owm-me")).shown!!.features()!!.single().geometry() as Point }
         assertEquals(0.0, distanceM(end, LngLat(symbol.longitude(), symbol.latitude())), 1.0)
+    }
+
+    @Test
+    @RecordedOnly("moves the phone along the recorded drive")
+    fun theVehicleRidesWithFastPositionsAndGoesStraightOnPastAMissedTurn() {
+        launch()
+        startGuidanceFromSearch()
+        val phone = app.container.location as FakeLocation
+        val shape = app.container.navigation.state.value!!.route.shape
+        fun rides() = onMap { _, view -> (0 until view.childCount).any { view.getChildAt(it).run { this is VehicleView && isShown } } }
+        // (the camera is on its way to the first position when the next ones come)
+        var sent = 0
+        var next = SystemClock.uptimeMillis()
+        compose.waitUntil(15_000) {
+            if (SystemClock.uptimeMillis() >= next) {
+                runBlocking { phone.moveTo(shape[sent++ % 2]) }
+                next += 300
+            }
+            rides()
+        }
+        assertTrue("$sent positions", sent < 6)
+
+        val corner = (1 until shape.lastIndex).first { i ->
+            distanceM(shape[i - 1], shape[i]) > 10 && distanceM(shape[i], shape[i + 1]) > 10 &&
+                angleDiff(bearingDeg(shape[i - 1], shape[i]), bearingDeg(shape[i], shape[i + 1])) in 70.0..110.0
+        }
+        val course = bearingDeg(shape[corner - 1], shape[corner])
+        fun past(meters: Double) = shape[corner].let {
+            LngLat(it.lon + sin(Math.toRadians(course)) * meters / (111_195 * cos(Math.toRadians(it.lat))), it.lat + cos(Math.toRadians(course)) * meters / 111_195)
+        }
+        runBlocking { phone.moveTo(shape[corner], speedMps = 3.0, bearingDeg = course) }
+        runBlocking { phone.moveTo(past(20.0), speedMps = 3.0, bearingDeg = course) }
+        compose.waitUntil(15_000) { app.container.navigation.state.value!!.fix!!.lngLat == past(20.0) }
+        assertTrue(app.container.navigation.state.value!!.progress!!.onRoute)
+        // two seconds on from there, as no other position comes
+        compose.waitUntil(15_000) { onMap { map, _ -> map.cameraPosition.target!! }.let { distanceM(LngLat(it.longitude, it.latitude), past(26.0)) < 2 } }
     }
 
     @Test

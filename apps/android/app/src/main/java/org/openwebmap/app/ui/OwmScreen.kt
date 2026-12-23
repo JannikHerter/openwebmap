@@ -123,8 +123,8 @@ import org.openwebmap.app.map.MePuck
 import org.openwebmap.app.map.navigationPuck
 import org.openwebmap.app.location.declinationAt
 import org.openwebmap.app.map.RadarImage
+import org.openwebmap.app.map.MissedTurn
 import org.openwebmap.app.map.RideView
-import org.openwebmap.app.map.missesTurn
 import org.openwebmap.app.map.Sketch
 import org.openwebmap.app.map.WaypointHit
 
@@ -1090,6 +1090,7 @@ private fun MotionEffects(
         val now = SystemClock.elapsedRealtime()
         SystemClock.uptimeMillis() - (now - (nav?.fix?.elapsedMs ?: now)).coerceAtLeast(0)
     }
+    val missedTurn = remember(nav?.route) { MissedTurn() }
     // (each new position, also from the same place: the vehicle stands now)
     LaunchedEffect(c, navPosition, takenMs, nav?.route, navCamera, navigating, nav3d, northUp) {
         if (nav == null || navCamera != NavCamera.FOLLOW || nav.arrived) {
@@ -1101,12 +1102,14 @@ private fun MotionEffects(
         val shape = nav.route.shape
         // (a simulated drive is some times faster than it says)
         val speed = fix?.speedMps?.takeUnless { nav.simulated }
+        // too slow, the device's direction says nothing
+        val course = fix?.bearingDeg?.takeIf { (speed ?: 0.0) >= 3 }
         val onRoute = nav.progress?.takeIf { it.onRoute }?.snap
-        val snap = onRoute?.takeUnless { fix != null && missesTurn(fix.lngLat, it, shape, speed, fix.bearingDeg) }
+        val snap = onRoute?.takeUnless { fix != null && missedTurn.at(fix.lngLat, it, shape, course) }
         val view = RideView(
             if (snap == null && fix != null) fix.lngLat else at,
-            nav.progress?.bearingDeg ?: fix?.bearingDeg, northUp,
-            if ((fix?.speedMps ?: 0.0) > 22) 15.5 else 17.0, if (nav3d) 50.0 else 0.0, snap, takenMs, speed, fix?.bearingDeg,
+            course?.takeIf { snap == null } ?: nav.progress?.bearingDeg ?: fix?.bearingDeg, northUp,
+            if ((fix?.speedMps ?: 0.0) > 22) 15.5 else 17.0, if (nav3d) 50.0 else 0.0, snap, takenMs, speed, course,
         )
         c.ride(view, shape)
     }

@@ -176,7 +176,7 @@ class RidePathTest {
 
     @Test
     fun `after a tunnel it glides to the next position`() {
-        for ((away, speed) in listOf(40.0 to 5.0, 400.0 to 20.0)) {
+        for ((away, speed) in listOf(40.0 to 5.0, 190.0 to 20.0)) {
             val path = RidePath(on(0.0, 0), road, 0.0)
             var before = path.at(16.0)
             for (ms in 32..30_000 step 16) {
@@ -198,36 +198,74 @@ class RidePathTest {
         assertEquals(50.0, path.at(45_000.0).along, 0.5)
     }
 
+    /**
+     * Straight on past the corner (cum[1]), from 60 m and [startM] before it, at the speed [speedAt] gives for a
+     * place, positions [lateMs] late: what is seen every 16 ms, with the vehicle's real way to the north.
+     */
+    private fun straightOn(startM: Double, lateMs: Long, seconds: Int, speedAt: (Double) -> Double): List<Pair<RideFrame, Double>> {
+        val north = ArrayList<Pair<Double, Double>>()
+        var y = cum[1] - 60 - startM
+        repeat(seconds * 1000 + 1) {
+            val speed = speedAt(y - cum[1])
+            north += y to speed
+            y += speed / 1000
+        }
+        val turn = MissedTurn()
+        var path: RidePath? = null
+        var i = 0
+        return (lateMs..seconds * 1000L step 16).map { ms ->
+            if (ms - lateMs >= i * 1000L) {
+                val (meters, speed) = north[i * 1000]
+                val at = LngLat(9.0, 48.0 + meters / 111_195)
+                val course = if (speed >= 3) 0.0 else null
+                val snap = checkNotNull(snapToLine(road, at)).takeUnless { it.distanceM > 50 || turn.at(at, it, road, course) }
+                val view = RideView(snap?.point ?: at, 0.0, false, 17.0, 50.0, snap, i * 1000L, speed, course)
+                path?.fix(view, road, ms.toDouble()) ?: run { path = RidePath(view, road, ms.toDouble()) }
+                i++
+            }
+            checkNotNull(path).at(ms.toDouble()) to north[ms.toInt()].first
+        }
+    }
+
+    private val RideFrame.northM get() = (at.lat - 48.0) * 111_195
+    private val RideFrame.eastM get() = (at.lon - 9.0) * 74_400
+
     @Test
     fun `goes straight on past a missed turn`() {
-        // 48.0054 is the corner: positions go on north, the nearest spot on the route stays there
-        for ((speed, most) in listOf(14.0 to 2.6, 8.3 to 3.0, 4.0 to 4.0)) {
-            var path: RidePath? = null
-            var wrong = 0
-            var last: RideFrame? = null
-            var i = 0
-            val began = cum[1] - 60
-            for (ms in 0L..20_000L step 16) {
-                if (ms >= i * 1000L) {
-                    val north = began + i * speed
-                    val at = LngLat(9.0, 48.0 + north / 111_195)
-                    val spot = checkNotNull(snapToLine(road, at))
-                    val snap = spot.takeUnless { it.distanceM > 50 || missesTurn(at, it, road, speed, 0.0) }
-                    val view = RideView(snap?.point ?: at, 0.0, false, 17.0, 50.0, snap, i * 1000L, speed, 0.0)
-                    path?.fix(view, road, ms.toDouble()) ?: run { path = RidePath(view, road, 0.0) }
-                    i++
-                }
-                last = checkNotNull(path).at(ms.toDouble())
-                // more than a car's length into the side road
-                if ((last.at.lon - 9.0) * 74_400 > 4) wrong++
-            }
-            assertTrue("$speed m/s: ${wrong * 0.016} s", wrong * 0.016 < most)
-            assertEquals(began + 20 * speed, (checkNotNull(last).at.lat - 48.0) * 111_195, 1.0)
-            assertEquals(0.0, last.at.lon - 9.0, 1e-5)
+        for (speed in listOf(14.0, 8.3, 4.0)) for (part in 0 until 10) for (lateMs in listOf(0L, 250L)) {
+            val seen = straightOn(part * speed / 10, lateMs, 30) { speed }
+            // more than a car's length into the side road
+            val wrongS = seen.count { it.first.eastM > 4 } * 0.016
+            assertTrue("$speed m/s: $wrongS s", wrongS < 4)
+            assertEquals(seen.last().second, seen.last().first.northM, 1.0)
+            assertEquals(0.0, seen.last().first.eastM, 0.5)
         }
-        // who takes the turn doesn't miss it
-        val turned = LngLat(9.0002, 48.00545)
-        assertFalse(missesTurn(turned, checkNotNull(snapToLine(road, turned)), road, 14.0, 80.0))
+    }
+
+    @Test
+    fun `slow or standing after a missed turn it doesn't go back to the corner`() {
+        // it brakes to a stop 30 m past the corner, or crawls on from there
+        val stops = { past: Double -> if (past < 10) 10.0 else kotlin.math.sqrt((2 * 2.5 * (30 - past)).coerceAtLeast(0.0)) }
+        val crawls = { past: Double -> if (past < 10) 8.0 else 3.0 + 1.2 * kotlin.math.sin(past / 2) }
+        for (way in listOf(stops, crawls)) for (part in 0 until 5) {
+            val seen = straightOn(part * 2.0, 150, 30, way).dropWhile { it.second < cum[1] + 25 }
+            for ((frame, real) in seen) assertEquals(real, frame.northM, 8.0)
+            val back = seen.zipWithNext { a, b -> (a.first.northM - b.first.northM).coerceAtLeast(0.0) }.sum()
+            assertTrue("$back m back", back < 3)
+        }
+    }
+
+    @Test
+    fun `who takes the turn doesn't miss it`() {
+        val turn = MissedTurn()
+        // a wide bend, 10 m beside the corner of the line, then on the side road
+        val wide = LngLat(9.0 + 10 / 74_400.0, 48.0054 + 10 / 111_195.0)
+        assertFalse(turn.at(wide, checkNotNull(snapToLine(road, wide)), road, 60.0))
+        // straight on, and back to the side road
+        val past = LngLat(9.0, 48.0054 + 12 / 111_195.0)
+        assertTrue(turn.at(past, checkNotNull(snapToLine(road, past)), road, 0.0))
+        assertTrue(turn.at(past, checkNotNull(snapToLine(road, past)), road, null))
+        assertFalse(turn.at(past, checkNotNull(snapToLine(road, past)), road, 90.0))
     }
 
     @Test

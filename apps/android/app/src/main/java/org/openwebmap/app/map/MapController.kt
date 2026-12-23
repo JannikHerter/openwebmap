@@ -236,6 +236,12 @@ private const val IMG_CONE = "owm-me-cone"
 /** The way to the vehicle before the camera rides along with it: over before the next position comes. */
 private const val CATCH_UP_MS = 600
 
+/** The least time for the way to a position that comes shortly before that is over. */
+private const val SOON_MS = 200
+
+/** Farther than the map shows. */
+private const val FAR_M = 200.0
+
 /** While riding the driven line grows this often (it is laid out anew each time), and new padding takes this long. */
 private const val DRIVEN_EVERY_MS = 200L
 private const val PADDING_MS = 250.0
@@ -1561,13 +1567,15 @@ class MapController(
     internal fun ride(to: RideView, shape: List<LngLat>) {
         val bearing = if (to.northUp) 0.0 else to.heading
         if (vehicle == null || !me.rides()) return follow(to.at, bearing, to.zoom, to.tilt)
-        val path = path
         val now = SystemClock.uptimeMillis()
+        // after a long time without positions the way there is not a drive
+        if (path?.let { !it.moving && distanceM(it.at(now.toDouble()).at, to.at) > FAR_M } == true) stopRiding()
+        val path = path
         if (path == null) {
             // (a position that comes on the way there doesn't start the way anew)
             val left = if (intent != null && intent === followed) catchUpUntilMs - now else -1
-            if (left < 0) catchUpUntilMs = now + CATCH_UP_MS
-            follow(to.at, bearing, to.zoom, to.tilt, (catchUpUntilMs - now).toInt().coerceAtLeast(20)) { startRiding(to, shape) }
+            if (left <= -SOON_MS) catchUpUntilMs = now + CATCH_UP_MS
+            follow(to.at, bearing, to.zoom, to.tilt, (catchUpUntilMs - now).toInt().coerceAtLeast(SOON_MS)) { startRiding(to, shape) }
         } else {
             path.fix(to, shape, now.toDouble())
             restDue = true

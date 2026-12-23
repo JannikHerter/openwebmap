@@ -29,20 +29,27 @@ internal data class RideView(
     /** Null: not known, the way from the position before tells it. */
     val speedMps: Double?,
     /** Which way it moves, as the device says: off the route it goes on there. */
-    val courseDeg: Double?,
-) {
-    /** Too slow, the device's direction says nothing. */
-    val course: Double? get() = courseDeg?.takeIf { (speedMps ?: 0.0) >= 3 }
-}
+    val course: Double?,
+)
 
 /**
- * Whether a vehicle at [at] goes past the turn the route takes here. The route counts as left only
- * 50 m from it, and until then the nearest spot on it stays at the corner.
+ * Whether a vehicle has gone past a turn of the route. The route counts as left only 50 m from it,
+ * and until then the nearest spot on it stays at the corner. One for each route.
  */
-internal fun missesTurn(at: LngLat, snap: Snap, shape: List<LngLat>, speedMps: Double?, courseDeg: Double?): Boolean {
-    if (courseDeg == null || (speedMps ?: 0.0) < 3 || distanceM(at, snap.point) < 8) return false
-    val ahead = snap.moved(shape, 5.0).point
-    return distanceM(snap.point, ahead) > 1 && angleDiff(bearingDeg(snap.point, ahead), courseDeg) > 45
+internal class MissedTurn {
+    private var missed = false
+
+    /** The position [at], and the nearest spot on the route. */
+    fun at(at: LngLat, snap: Snap, shape: List<LngLat>, course: Double?): Boolean {
+        val ahead = snap.moved(shape, 5.0).point
+        when {
+            // as near as positions on the route are
+            distanceM(at, snap.point) < 8 -> missed = false
+            // (standing after the corner doesn't bring it back)
+            course != null && distanceM(snap.point, ahead) > 1 -> missed = angleDiff(bearingDeg(snap.point, ahead), course) > 45
+        }
+        return missed
+    }
 }
 
 /** What the camera shows at one refresh of the screen. [snap]: the spot on the route, null off it. */
