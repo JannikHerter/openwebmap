@@ -112,7 +112,7 @@ test("a Nearby pin opens its car park while the feed is pending and reuses the a
 });
 
 test("closer car parks cannot move a row under a press, and Back returns to it", async () => {
-  const { parking, badges, $, $$ } = await nearby([garage]);
+  const { parking, badges, asked, $, $$ } = await nearby([garage]);
   // rows 60 px high in a panel that scrolls
   const plain = Element.prototype.getBoundingClientRect;
   Element.prototype.getBoundingClientRect = function (this: Element) {
@@ -143,6 +143,7 @@ test("closer car parks cannot move a row under a press, and Back returns to it",
   });
   expect($(".place-card h2")?.textContent).toBe("Market P2");
   await waitFor(() => expect($(".parking-info")?.textContent).toContain("5 spaces free"));
+  const searches = asked("/api/search/reverse").length;
   await goBack();
   // now the closer ones are there, above the row that was pressed: still where it was
   await waitFor(() => expect(badges()).toHaveLength(others.length + sites.length));
@@ -151,6 +152,8 @@ test("closer car parks cannot move a row under a press, and Back returns to it",
   expect(back).toBeGreaterThan(10);
   expect($$(".category .list-item")[back]?.getBoundingClientRect().top).toBe(200);
   expect(parking.calls).toHaveLength(1);
+  // the list was there a moment ago: nothing to ask the geocoder before showing it
+  expect(asked("/api/search/reverse")).toHaveLength(searches);
 });
 
 const station = (

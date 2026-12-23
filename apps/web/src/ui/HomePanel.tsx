@@ -3,17 +3,22 @@ import { PinnedRoutes } from "../directions/PinnedRoutes.tsx";
 import { formatTime } from "../lib/format.ts";
 import type { LngLat } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
+import { lazyNamed } from "../lib/lazy.ts";
 import { useStored } from "../lib/storage.ts";
 import { LiveShare } from "../live/LiveShare.tsx";
+import { useMap } from "../map/MapView.tsx";
 import { SharedListSection, ShareListDialog, useSharedList } from "../place/SharedList.tsx";
 import { groupByList, type SavedPlace, useSaved } from "../place/saved.ts";
 import { myLocationPlace } from "../search/PlaceInput.tsx";
 import type { Place } from "../search/photon.ts";
 import { useDispatch } from "../state.tsx";
 import { AddressText } from "./AddressText.tsx";
-import { AreaCard } from "./AreaCard.tsx";
 import { categoryIcon } from "./categories.ts";
+import { ErrorBoundary } from "./ErrorBoundary.tsx";
 import { Icon } from "./Icon.tsx";
+
+// The card needs the map's view. Its country outlines can wait for the map.
+const AreaCard = lazyNamed(() => import("./AreaCard.tsx"), "AreaCard");
 
 function PlaceList({
   title,
@@ -172,6 +177,7 @@ function Shortcuts({ saved }: { saved: SavedPlace[] }) {
 }
 
 export function HomePanel() {
+  const map = useMap();
   const [saved, setSaved] = useSaved();
   const [recent, setRecent] = useStored<Place[]>("recent", []);
   /** The list whose "Share list" dialog is open ("" for the general one). */
@@ -184,7 +190,11 @@ export function HomePanel() {
     <div className="home">
       <SharedListSection />
       {/* (not under a shared list: it would grow the panel over the list's fitted dots) */}
-      {sharedList?.status === "ready" ? null : <AreaCard />}
+      {map && sharedList?.status !== "ready" ? (
+        <ErrorBoundary inline>
+          <AreaCard />
+        </ErrorBoundary>
+      ) : null}
       <Shortcuts saved={saved} />
       <PinnedRoutes />
       <ParkedCar />

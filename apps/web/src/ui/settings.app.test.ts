@@ -4,12 +4,14 @@ import {
   act,
   box,
   button,
+  change,
   click,
   fill,
   goBack,
   openApp,
   option,
   screen,
+  voice,
   waitFor,
   within,
 } from "../test/app.tsx";
@@ -27,6 +29,39 @@ async function importGpx(points: [name: string, lat: number, lon: number][]) {
   Object.defineProperty(input, "files", { configurable: true, value: [file] });
   await act(async () => void input.dispatchEvent(new Event("change", { bubbles: true })));
 }
+
+test("settings offer only offline guidance voices and keep the one chosen", async () => {
+  const group = () => within(screen.getByRole("group", { name: "Guidance voice" }));
+  const picker = () => group().getByRole<HTMLSelectElement>("combobox");
+  const online = voice("Online", "en-US", false);
+  const chris = voice("Chris", "en-US");
+  const voices = [online, voice("Anna", "de-DE"), chris, voice("Lou", "en-GB")];
+
+  const { speech } = await openApp("/");
+  await speech.load([online]);
+  await click(button("Settings"));
+  expect(group().getByText(/no offline voice for English/)).not.toBeNull();
+  expect(group().queryByRole("button", { name: "Test voice" })).toBeNull();
+  await speech.load(voices);
+  expect([...picker().options].map((o) => o.text)).toEqual([
+    "Automatic · Chris",
+    "Chris (en-US)",
+    "Lou (en-GB)",
+  ]);
+  await change(picker(), "Lou (en-GB)");
+  await click(button("Test voice"));
+  expect(speech.said).toEqual(["At the next junction, turn right."]);
+  expect(speech.voices).toEqual(["Lou"]);
+
+  const next = await openApp("/", { keepStorage: true });
+  await next.speech.load(voices);
+  await click(button("Settings"));
+  expect(picker().selectedOptions[0]?.text).toBe("Lou (en-GB)");
+  await next.speech.load([online, chris]);
+  expect(group().getByText(/Using Automatic/)).not.toBeNull();
+  await click(button("Test voice"));
+  expect(next.speech.voices).toEqual(["Chris"]);
+});
 
 test("saved places can be exported and imported as files", async () => {
   await openApp("/", {

@@ -22,8 +22,8 @@ import {
 } from "../directions/valhalla.ts";
 import { useDistances } from "../lib/DistanceSettings.tsx";
 import { formatDuration, formatTime } from "../lib/format.ts";
-import { bearingDeg, cumulative, distanceM, type LngLat, pointAlong } from "../lib/geo.ts";
-import { speechLanguage, speechLocale, t, tSpeech } from "../lib/i18n.ts";
+import { bboxOf, bearingDeg, cumulative, distanceM, type LngLat, pointAlong } from "../lib/geo.ts";
+import { direction, speechLanguage, t, tSpeech } from "../lib/i18n.ts";
 import { useStored, writeStored } from "../lib/storage.ts";
 import { gl } from "../map/gl.ts";
 import { useMap } from "../map/MapView.tsx";
@@ -38,6 +38,7 @@ import { MapControls } from "../ui/MapControls.tsx";
 import { DriveSearch } from "./DriveSearch.tsx";
 import "./drive3d.css";
 import "./steps.css";
+import "./tripBar.css";
 import { driveCamera, turnExtent, useTurnArrow } from "./drive3d.ts";
 import { gpsLost, usablePosition } from "./gps.ts";
 import { positionIcons } from "./positionIcons.ts";
@@ -61,7 +62,7 @@ import {
   shownAhead,
   worthSwitching,
 } from "./traffic.ts";
-import { useVoice, useVoiceMode, voiceModes } from "./voice.ts";
+import { speak, useVoice, useVoiceMode, voiceModes } from "./voice.ts";
 import {
   LANDMARK_FILTER,
   spokenInstruction,
@@ -135,24 +136,6 @@ function useGuidance(selected: Route | undefined): Guidance | undefined {
       selected?.passesClosure,
     ],
   );
-}
-
-/** `voice`: see `useVoice`; `null` (only online voices) means silence. */
-function speak(
-  text: string | undefined,
-  {
-    mode,
-    voice,
-  }: { mode: (typeof voiceModes)[number]["id"]; voice: SpeechSynthesisVoice | null | undefined },
-  { alert = false, interrupt = true } = {},
-) {
-  if (mode === "muted" || (mode === "alerts" && !alert)) return;
-  if (!text || voice === null || typeof speechSynthesis === "undefined") return;
-  const utterance = new SpeechSynthesisUtterance(text);
-  utterance.lang = speechLocale;
-  if (voice) utterance.voice = voice;
-  if (interrupt) speechSynthesis.cancel();
-  speechSynthesis.speak(utterance);
 }
 
 /** Something is being said right now (or the browser can't tell). */
@@ -601,6 +584,30 @@ function positionSvg(name: keyof typeof positionIcons, label: string) {
   );
 }
 
+/** Leave room for the destination pin above its point and the vehicle on either side.
+ * On a landscape phone the turn sits beside the map, the trip bar below it. */
+function overviewPadding() {
+  const banner = document.querySelector(".nav-banner")?.getBoundingClientRect();
+  const footer = document.querySelector(".nav-footer")?.getBoundingClientRect();
+  const speed = document.querySelector(".nav-speed")?.getBoundingClientRect();
+  const side = matchMedia(
+    "(max-height: 480px) and (orientation: landscape) and (min-width: 541px)",
+  ).matches;
+  const height = window.innerHeight;
+  const start = side ? (banner?.width ?? 0) + 40 : 32;
+  const end = (document.querySelector(".map-controls")?.getBoundingClientRect().width ?? 0) + 44;
+  const bottom = Math.min(
+    height - Math.min(footer?.top ?? height, speed?.top ?? height) + 32,
+    height / 2,
+  );
+  return {
+    // Even a long sign on a short screen must leave a positive area to fit.
+    top: Math.min((side ? 0 : (banner?.bottom ?? 0)) + 48, height - bottom - 48),
+    bottom,
+    ...(direction === "rtl" ? { left: end, right: start } : { left: start, right: end }),
+  };
+}
+
 export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void }) {
   const { formatDistance, formatSpokenDistance, units } = useDistances();
   const map = useMap();
@@ -618,7 +625,7 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
   fixRef.current = fix;
   const [voiceMode, setVoiceMode] = useVoiceMode();
   const mode = voiceMode.id;
-  const voice = useVoice(speechLocale);
+  const { voice } = useVoice();
   // Read when speaking, including after a route lookup. A late voice or a change of
   // mode must not repeat a turn or the arrival.
   const speech = useRef({ mode, voice });
@@ -631,7 +638,10 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
   const lastAlong = useRef<{ shape?: unknown; m?: number }>({});
   /** Where the car was when it had last moved `MOVED_M`, and in which direction it moved then. */
   const moved = useRef<{ from?: LngLat; deg?: number }>({});
-  const [following, setFollowing] = useState(true);
+  const [cameraMode, setCameraMode] = useState<"follow" | "overview" | "free">("follow");
+  const following = cameraMode === "follow";
+  // From the overview until Re-centre: the driving style hides road names and numbers.
+  const [plainMap, setPlainMap] = useState(false);
   const [northUp] = useStored("navigation-north-up", false);
   // Each trip starts tilted, or flat with north at the top.
   const [follow3d, setFollow3d] = useState(!northUp);
@@ -651,9 +661,9 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
   // With north at the top 3D only tilts the map: the driving view looks along the road.
   const immersive = motorised && follow3d && !northUp;
   useEffect(() => {
-    onDriving3d(immersive);
+    onDriving3d(immersive && !plainMap);
     return () => onDriving3d(false);
-  }, [immersive, onDriving3d]);
+  }, [immersive, plainMap, onDriving3d]);
   const incidents = useRouteIncidents(
     motorised ? selected : undefined,
     motorised ? INCIDENTS_REFRESH_MS : undefined,
@@ -699,7 +709,7 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
   useEffect(() => {
     if (!map) return;
     const pause = (e: { originalEvent?: unknown }) => {
-      if (e.originalEvent) setFollowing(false);
+      if (e.originalEvent) setCameraMode("free");
     };
     map.on("dragstart", pause);
     if (northUp) {
@@ -712,6 +722,23 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
       map.off("pitchstart", pause);
     };
   }, [map, northUp]);
+
+  // The follow camera takes a zoom back with the next position. The overview stays as the user
+  // left it, also after a reroute or a resize.
+  useEffect(() => {
+    if (!map || cameraMode !== "overview") return;
+    const leave = (e: { originalEvent?: unknown }) => {
+      if (e.originalEvent) setCameraMode("free");
+    };
+    map.on("zoomstart", leave);
+    map.on("rotatestart", leave);
+    map.on("pitchstart", leave);
+    return () => {
+      map.off("zoomstart", leave);
+      map.off("rotatestart", leave);
+      map.off("pitchstart", leave);
+    };
+  }, [map, cameraMode]);
 
   const stops = useMemo(
     () => (route && waypoints.length > 2 ? stopPositions(route, waypoints) : []),
@@ -900,7 +927,8 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
 
   // voice prompts
   useEffect(() => {
-    if (!progress?.next || !route) return;
+    // Keep the first prompt available while the browser is still loading voices.
+    if (!progress?.next || !route || !voice) return;
     // Only on the route, and not while a new one is asked for (a detour may cross the old
     // route): there the progress is the nearest spot on a road the car is not on, and its
     // next turn is not one to say on this one (the same for stops and traffic).
@@ -936,7 +964,7 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
       // into an earlier street
       speak(alert && withDistance(alert, distanceToNext, units), speech.current, { interrupt });
     }
-  }, [progress, route, fix, routeStatus, units]);
+  }, [progress, route, fix, routeStatus, voice, units]);
 
   // As on Android, warn when the only route back takes a restricted or closed road.
   useEffect(() => {
@@ -1053,9 +1081,9 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
     );
     if (!next) return;
     // Leave room for spoken turns only in full guidance. A report that is still ahead
-    // when the driver turns sound back on can still be heard.
-    if (mode === "muted" || (mode === "full" && progress.distanceToNext < 400) || speaking())
-      return;
+    // when the driver turns sound back on, or a voice loads, can still be heard.
+    if (mode === "muted" || !voice || speaking()) return;
+    if (mode === "full" && progress.distanceToNext < 400) return;
     announced.current.add(next.event.id);
     speak(
       tSpeech("trafficAhead", {
@@ -1065,7 +1093,7 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
       speech.current,
       { alert: true },
     );
-  }, [shown, progress, mode, routeStatus, fix?.accuracyM, formatSpokenDistance]);
+  }, [shown, progress, mode, voice, routeStatus, fix?.accuracyM, formatSpokenDistance]);
 
   // Now and then: would the router, with the traffic of now, take another way that is clearly
   // faster? Then switch to it (no tap needed while driving) and say so.
@@ -1268,6 +1296,33 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
   const next = progress?.next;
   const eta = progress ? formatTime(new Date(Date.now() + progress.remainingS * 1000)) : "";
   const destination = waypoints[waypoints.length - 1];
+  // Fit on entry or a new route. Position updates still move the marker and update
+  // guidance, without taking the overview away or zooming on every fix.
+  useEffect(() => {
+    if (!map || !shape || cameraMode !== "overview" || arrived) return;
+    const fit = (duration: number) => {
+      const snap = progressRef.current?.snap;
+      const onRoute = snap && snap.distanceM < OFF_ROUTE_M;
+      const ahead = onRoute ? shape.slice(snap.index + 1) : shape.slice();
+      const position = onRoute ? snap.point : fixRef.current?.lngLat;
+      if (position) ahead.push(position);
+      if (destination) ahead.push(destination.lngLat);
+      map.fitBounds(bboxOf(ahead), {
+        absolutePadding: true,
+        padding: overviewPadding(),
+        bearing: 0,
+        pitch: 0,
+        maxZoom: 16,
+        duration,
+      });
+    };
+    fit(700);
+    const resize = () => fit(0);
+    map.on("resize", resize);
+    return () => {
+      map.off("resize", resize);
+    };
+  }, [map, shape, cameraMode, destination, arrived]);
   const limit =
     details && progress && !gps.problem && progress.snap.distanceM <= OFF_ROUTE_M
       ? speedLimitAt(details.speedLimits, progress.snap.alongM)
@@ -1338,9 +1393,6 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
               </button>
             ) : null}
           </div>
-        ) : null}
-        {voice === null && mode !== "muted" ? (
-          <div className="nav-status">{t("noLocalVoice")}</div>
         ) : null}
         {routeStatus !== "ready" ? (
           <div className="nav-status" role="status">
@@ -1456,6 +1508,9 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
             {t("thenLabel")} <Icon name={maneuverIcon(progress.after.type)} size={18} />
           </div>
         ) : null}
+        {!voice && mode !== "muted" ? (
+          <div className="nav-no-voice">{t("noLocalVoice")}</div>
+        ) : null}
       </div>
 
       {!arrived ? <SpeedDisplay limit={limit} speedMps={fix?.speedMps} /> : null}
@@ -1495,9 +1550,29 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
           />
         ) : null}
         {!following ? (
-          <button type="button" className="action nav-recenter" onClick={() => setFollowing(true)}>
+          <button
+            type="button"
+            className="action nav-recenter"
+            onClick={() => {
+              setCameraMode("follow");
+              setPlainMap(false);
+            }}
+          >
             <Icon name="locate" size={16} />
             <span>{t("recenter")}</span>
+          </button>
+        ) : !arrived ? (
+          <button
+            type="button"
+            className="icon-button"
+            aria-label={t("routeOverview")}
+            title={t("routeOverview")}
+            onClick={() => {
+              setCameraMode("overview");
+              setPlainMap(true);
+            }}
+          >
+            <Icon name="directions" />
           </button>
         ) : null}
         <span className="icon-button nav-voice">
@@ -1540,7 +1615,17 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
   );
   return (
     <>
-      <MapControls navigation={{ following: following && !!fix, follow3d, setFollow3d }} />
+      <MapControls
+        navigation={{
+          following: following && !!fix,
+          follow3d,
+          setFollow3d: (on) => {
+            setFollow3d(on);
+            // tilted by the button, the overview is the user's own view too
+            setCameraMode((mode) => (mode === "overview" ? "free" : mode));
+          },
+        }}
+      />
       {overlay}
     </>
   );

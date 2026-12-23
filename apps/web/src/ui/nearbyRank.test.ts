@@ -231,11 +231,12 @@ describe("widenUntil", () => {
     expect(answer).toHaveLength(20);
   });
 
-  const cafes = () =>
+  // each test at a longitude of its own: answers are reused for five minutes
+  const cafes = (lon: number) =>
     widenUntil(
       [1, 3, 8, 20],
       (radiusKm, steps) =>
-        nearbyStep([6.951, 50.94], ["amenity:cafe"], { radiusKm, widen: { steps, minimum: 2 } }),
+        nearbyStep([lon, 50.94], ["amenity:cafe"], { radiusKm, widen: { steps, minimum: 2 } }),
       (places) => places.length,
       2,
     );
@@ -248,7 +249,7 @@ describe("widenUntil", () => {
       asked.push(`${params.get("radius")}${extended ? "+" : ""}`);
       return extended ? new Response(null, { status: 400 }) : Response.json({ features: [] });
     });
-    expect((await cafes()).km).toBe(20);
+    expect((await cafes(6.951)).km).toBe(20);
     expect(asked).toEqual(["1+", "1", "3", "8", "20"]);
   });
 
@@ -268,7 +269,7 @@ describe("widenUntil", () => {
           : { radius_km: 8, features: [cafe(1), cafe(2)] },
       );
     });
-    const { answer, km } = await cafes();
+    const { answer, km } = await cafes(6.952);
     expect(asked).toEqual(["1 → 3,8,20", "8 → 20"]);
     expect(km).toBe(8);
     expect(answer).toHaveLength(2);

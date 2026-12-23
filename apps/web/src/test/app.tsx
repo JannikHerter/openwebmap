@@ -1,4 +1,4 @@
-import { act, configure, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, configure, render, screen, waitFor } from "@testing-library/react";
 import { StrictMode } from "react";
 import { afterAll, expect, onTestFinished, vi } from "vitest";
 import { FakeMap, fakeMapLibre } from "./fakeMap.ts";
@@ -160,6 +160,7 @@ export async function openApp(url = "/", options: AppOptions = {}) {
     { stateFromUrl },
     { languageReady },
     { loadAllViews },
+    { loadGl },
   ] = await Promise.all([
     import("../App.tsx"),
     import("../state.tsx"),
@@ -168,26 +169,18 @@ export async function openApp(url = "/", options: AppOptions = {}) {
     import("../lib/url.ts"),
     import("../lib/i18n.ts"),
     import("../lib/lazy.ts"),
+    import("../map/gl.ts"),
   ]);
   // Once per file it compiles the views: not in a test's waits.
-  await Promise.all([languageReady, loadAllViews()]);
+  await Promise.all([languageReady, loadAllViews(), loadGl()]);
   // as main.tsx: a share from another app becomes the address and the trip, and a followed GPX
   // track outlives a reload (`keepStorage`)
   const link = takeShare()?.navigation;
   const track = restoredTrack();
   const state = { ...stateFromUrl(location.search), ...(track && { track }) };
-  const view = render(
-    <StrictMode>
-      <AppStateProvider initial={link ? reducer(state, { type: "openNavigation", link }) : state}>
-        <DistanceSettings>
-          <App />
-        </DistanceSettings>
-      </AppStateProvider>
-    </StrictMode>,
-  );
   closeApp = () => {
     closeApp = undefined;
-    view.unmount();
+    cleanup();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
     vi.useRealTimers();
@@ -197,8 +190,20 @@ export async function openApp(url = "/", options: AppOptions = {}) {
     // what React has scheduled still runs, and after a file's last test the window is gone
     await new Promise((done) => setImmediate(done));
   });
-  await waitFor(() => expect(FakeMap.made.some((m) => !m.removed)).toBe(true));
-  await act(async () => {});
+  // Awaited: the map's style and the views arrive after the first render, and only `act` waits
+  // until React has run their effects too (the map's listeners). On its own React puts those
+  // off on a busy machine, and a test's first click on the map went nowhere.
+  await act(async () =>
+    render(
+      <StrictMode>
+        <AppStateProvider initial={link ? reducer(state, { type: "openNavigation", link }) : state}>
+          <DistanceSettings>
+            <App />
+          </DistanceSettings>
+        </AppStateProvider>
+      </StrictMode>,
+    ),
+  );
 
   return {
     get map() {
@@ -274,15 +279,36 @@ function stubDevice(start: AppOptions["position"]) {
   };
 }
 
-/** What the app says aloud. */
+/** A voice of the browser; an online one sends what it says to its maker. */
+export const voice = (name: string, lang: string, localService = true) => ({
+  name,
+  lang,
+  voiceURI: name,
+  localService,
+  default: false,
+});
+
+/** What the app says aloud, and in which voice. The device has one offline voice, English. */
 function stubSpeech() {
   const said: string[] = [];
-  const calls = { said, cancelled: 0 };
+  let voices = [voice("Chris", "en-US")];
+  const calls = {
+    said,
+    voices: [] as (string | undefined)[],
+    cancelled: 0,
+    /** The browser's list changes, as when it loads late. */
+    load: (list: typeof voices) =>
+      act(async () => {
+        voices = list;
+        speechSynthesis.dispatchEvent(new Event("voiceschanged"));
+      }),
+  };
   vi.stubGlobal(
     "SpeechSynthesisUtterance",
     class extends EventTarget {
       text: string;
       lang = "";
+      voice: SpeechSynthesisVoice | null = null;
       constructor(text: string) {
         super();
         this.text = text;
@@ -292,8 +318,11 @@ function stubSpeech() {
   vi.stubGlobal(
     "speechSynthesis",
     Object.assign(new EventTarget(), {
-      getVoices: () => [],
-      speak: (utterance: { text: string }) => said.push(utterance.text),
+      getVoices: () => voices,
+      speak: (utterance: SpeechSynthesisUtterance) => {
+        said.push(utterance.text);
+        calls.voices.push(utterance.voice?.name);
+      },
       cancel: () => calls.cancelled++,
       speaking: false,
       pending: false,

@@ -32,7 +32,7 @@ test("the card plays the name and actual address separately with an offline voic
       },
     },
   });
-  const voices = [{ lang: "nl-NL", name: "online", localService: false }];
+  const voices = [{ lang: "nl-NL", name: "online", voiceURI: "online", localService: false }];
   const calls: string[] = [];
   const said: SpeechSynthesisUtterance[] = [];
   Object.assign(speechSynthesis, {
@@ -49,7 +49,7 @@ test("the card plays the name and actual address separately with an offline voic
     dialog.getByRole<HTMLButtonElement>("button", { name: /Play name.*Rijksmuseum/ });
   expect(name().disabled).toBe(true);
   expect(dialog.getByRole("status").textContent).toContain("offline voice");
-  voices.push({ lang: "nl-NL", name: "local", localService: true });
+  voices.push({ lang: "nl-NL", name: "local", voiceURI: "local", localService: true });
   await act(async () => void speechSynthesis.dispatchEvent(new Event("voiceschanged")));
   await click(name());
   await click(await dialog.findByRole("button", { name: /Play address.*Museumstraat 1/ }));

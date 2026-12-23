@@ -52,6 +52,11 @@ if (
   const inputs = [
     ...common,
     "apps/web/public",
+    "apps/web/src/config.ts",
+    "apps/web/src/lib/region.ts",
+    "apps/web/src/lib/region-areas.ts",
+    "apps/android/app/src/main/java/org/openwebmap/app/core/geo/RegionData.kt",
+    "apps/places/src/region.ts",
     "apps/places/src/sources.ts",
     "apps/android/app/src/main/res",
     "apps/android/scripts/compare-performance.ts",

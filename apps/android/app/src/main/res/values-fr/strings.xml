@@ -253,6 +253,7 @@
     <string name="options">Options</string>
     <string name="optionsOn">actives : %1$s</string>
     <string name="outsideRegion">Pas d\'itinéraire : OpenWebMap couvre l\'Allemagne, l\'Autriche, la Suisse, le Liechtenstein et le Benelux.</string>
+    <string name="outsideRoutingArea">Une étape se trouve hors de la zone de calcul d’itinéraires d’OpenWebMap.</string>
     <string name="parking">Parkings</string>
     <string name="pharmacy">Pharmacies</string>
     <string name="phone">Téléphone</string>
@@ -269,6 +270,7 @@
     <string name="recent">Récents</string>
     <string name="recentCleared">Lieux récents effacés</string>
     <string name="recenter">Recentrer</string>
+    <string name="routeOverview">Afficher le reste de l’itinéraire</string>
     <string name="removePlace">Supprimer %1$s</string>
     <string name="removeStop">Supprimer l\'étape</string>
     <string name="reportedBy">Source : %1$s</string>
@@ -409,6 +411,14 @@
     <string name="tryAgain">Réessayer</string>
     <string name="viaRoads">par</string>
     <string name="voiceGuidance">Guidage vocal</string>
+    <string name="guidanceVoice">Voix de guidage</string>
+    <string name="voiceAutomatic">Automatique</string>
+    <string name="voiceLanguage">Voix hors ligne en %1$s</string>
+    <string name="voiceFallback">La voix enregistrée est indisponible. La sélection est automatique.</string>
+    <string name="voiceFailed">Impossible de lire cette voix. Essayez une autre voix ou vérifiez les paramètres de synthèse vocale.</string>
+    <string name="voiceSettings">Ouvrir les paramètres système</string>
+    <string name="voiceTest">Tester la voix</string>
+    <string name="voiceSample">Au prochain carrefour, tournez à droite.</string>
     <string name="voiceFull">Instructions et alertes</string>
     <string name="voiceAlertsOnly">Alertes uniquement</string>
     <string name="voiceMuted">Son coupé</string>
@@ -892,8 +902,8 @@
     <string name="junctionsFailed">L\'itinéraire par points-nœuds n\'a pas pu être planifié pour le moment.</string>
     <string name="directionsFromHere">Itinéraire depuis ici</string>
     <string name="measureDistance">Mesurer une distance</string>
-    <string name="measureHint">Touchez la carte pour ajouter des points.</string>
-    <string name="measureMore">Touchez pour ajouter d\'autres points.</string>
+    <string name="measureHint">Faites glisser la carte pour voir la distance totale ou touchez-la pour ajouter un point.</string>
+    <string name="measureAdd">Ajouter un point</string>
     <string name="undo">Annuler</string>
     <string name="done">Terminé</string>
     <string name="reachable">Accessible en</string>
@@ -958,6 +968,7 @@
     <string name="transitPartlyBelgium">Les bus, trams et trains belges ne sont pas encore inclus : seuls les trains transfrontaliers sont affichés ici.</string>
     <string name="transitNotInAustria">Les transports en commun en Autriche ne sont pas encore disponibles : leurs horaires ne sont pas dans OpenWebMap.</string>
     <string name="transitPartlyAustria">Les bus, trams et trains autrichiens ne sont pas encore inclus : seules les lignes transfrontalières sont affichées ici.</string>
+    <string name="transitTimetablesMissing">Il manque des horaires locaux pour ce trajet. Certaines liaisons transfrontalières peuvent tout de même apparaître.</string>
     <string name="networkInternational">Itinéraire international</string>
     <string name="networkNational">Itinéraire national</string>
     <string name="networkRegional">Itinéraire régional</string>

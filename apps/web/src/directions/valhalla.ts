@@ -1,5 +1,6 @@
 import type { TrafficEvent } from "@openwebmap/shared";
 import { decodePolyline } from "@openwebmap/shared/polyline";
+import { ROAD_ROUTE_LIMIT_M } from "@openwebmap/shared/region";
 import {
   bearingDeg,
   cumulative,
@@ -10,7 +11,6 @@ import {
 } from "../lib/geo.ts";
 import { REQUEST_TIMEOUT_MS, savesData, slowConnection, withTimeout } from "../lib/http.ts";
 import { speechLocale, tSpeech } from "../lib/i18n.ts";
-import { countryAt } from "../lib/region.ts";
 import type { TransitTime } from "../state.tsx";
 import { fetchPlannedAlong } from "../traffic/api.ts";
 import { routeEventMatcher } from "../traffic/routeEvents.ts";
@@ -411,9 +411,30 @@ function routeSummary(trip: ValhallaTrip) {
   };
 }
 
+type CountryAt = typeof import("../lib/region.ts").countryAt;
+
+/** The country outlines, for trips on which the graph leaves a country blank. They grow with
+ * every country, so they aren't in the startup. Without them the route lacks its border note. */
+async function outlinesFor(trips: (ValhallaTrip | undefined)[]): Promise<CountryAt | undefined> {
+  const blank = trips.some((trip) =>
+    // `toRoute` reports an answer without legs
+    trip?.legs?.some((leg) => leg.summary?.admins?.some((a) => !a.country_code)),
+  );
+  if (!blank) return;
+  return import("../lib/region.ts").then(
+    (region) => region.countryAt,
+    () => undefined,
+  );
+}
+
 // Some graphs leave a country blank (Austria on Zürich–Bregenz). As on Android,
 // use only the more precise OSM outlines and only on stretches with no country.
-function unnamedStretchAbroad(summary: LegSummary | undefined, points: LngLat[], known: string) {
+function unnamedStretchAbroad(
+  summary: LegSummary | undefined,
+  points: LngLat[],
+  known: string,
+  countryAt: CountryAt,
+) {
   const admins = summary?.admins;
   if (!admins?.some((a) => !a.country_code)) return false;
   const crossings = summary?.admin_crossings ?? [];
@@ -433,7 +454,7 @@ function unnamedStretchAbroad(summary: LegSummary | undefined, points: LngLat[],
   return false;
 }
 
-function toRoute(trip: ValhallaTrip, id: string, costing: string): Route {
+function toRoute(trip: ValhallaTrip, id: string, costing: string, countryAt?: CountryAt): Route {
   const shape: LngLat[] = [];
   const maneuvers: Maneuver[] = [];
   // All areas visited, including trips that leave a country and come back.
@@ -449,7 +470,8 @@ function toRoute(trip: ValhallaTrip, id: string, costing: string): Route {
     const lastLeg = legIndex === trip.legs.length - 1;
     const offset = shape.length > 0 ? shape.length - 1 : 0;
     const points = appendLeg(shape, leg.shape);
-    if (known && !crossesBorder) crossesBorder = unnamedStretchAbroad(leg.summary, points, known);
+    if (known && countryAt && !crossesBorder)
+      crossesBorder = unnamedStretchAbroad(leg.summary, points, known, countryAt);
     if (!leg.maneuvers) throw new RoutingError("route missing instructions", false);
     for (const m of leg.maneuvers) {
       const maneuver: Maneuver = {
@@ -1034,7 +1056,7 @@ export async function fetchTrackRoute(
   }
   const speed = mode === "auto" && routeSpeed(mode, options);
   if (speed) await adjustMotorwayTime(data.trip, speed, false, signal);
-  return toRoute(data.trip, "track", costingFor(mode, options));
+  return toRoute(data.trip, "track", costingFor(mode, options), await outlinesFor([data.trip]));
 }
 
 /**
@@ -1230,7 +1252,8 @@ export async function fetchLiveRoute(
     },
   );
   if (!data.trip) throw new RoutingError("no route", true);
-  const route = toRoute(data.trip, `live-${Date.now()}`, costingFor(mode, options));
+  const outlines = await outlinesFor([data.trip]);
+  const route = toRoute(data.trip, `live-${Date.now()}`, costingFor(mode, options), outlines);
   // only found by ignoring the time of day or a closure: navigation never switches to such a
   // route unasked
   if (data.ignoredTime) route.timeRestricted = true;
@@ -1380,7 +1403,9 @@ export async function fetchRoutes(
     mode === "pedestrian" && options.wheelchair
       ? trips.filter((trip, i) => i === 0 || !tripHasSteps(trip))
       : trips;
-  const routes = usable.map((trip, i) => toRoute(trip, `r${i}`, costing));
+  const outlines = await outlinesFor(usable);
+  signal?.throwIfAborted();
+  const routes = usable.map((trip, i) => toRoute(trip, `r${i}`, costing, outlines));
   const marked = (route: Route): Route => {
     if (live.ignoredTime) route.timeRestricted = true;
     if (live.passesClosure) route.passesClosure = true;
@@ -1579,6 +1604,7 @@ async function moreAlternatives(
     ...exclusionSpots(best, undefined, mode).map((spot) => ask([spot])),
     ...reweighed(mode).map((weights) => ask([], weights)),
   ]);
+  const outlines = await outlinesFor(answers.map((data) => data?.trip));
   // Some probes may have finished just before the user changed the trip. Decoding
   // and comparing those long shapes would block the request they actually want.
   if (signal?.aborted) return [];
@@ -1591,7 +1617,7 @@ async function moreAlternatives(
     try {
       // wheelchair: an alternative over steps or an escalator is no alternative
       if (wheelchair && tripHasSteps(data.trip)) return [];
-      const route = toRoute(data.trip, "candidate", costing);
+      const route = toRoute(data.trip, "candidate", costing, outlines);
       if (readable(route)) return [{ ...route, trip: data.trip }];
       incomplete();
       return [];
@@ -1702,9 +1728,9 @@ async function roadsAlong(
  * straight-line distances between the waypoints.
  */
 const COSTING_LIMIT_M: Record<string, number | undefined> = {
-  auto: 1_500_000,
-  truck: 1_500_000,
-  motorcycle: 1_500_000,
+  auto: ROAD_ROUTE_LIMIT_M,
+  truck: ROAD_ROUTE_LIMIT_M,
+  motorcycle: ROAD_ROUTE_LIMIT_M,
   motor_scooter: 300_000,
   bicycle: 300_000,
   pedestrian: 300_000,
@@ -1713,7 +1739,7 @@ const COSTING_LIMIT_M: Record<string, number | undefined> = {
 /** The router's distance limit for a mode in metres ("at most 300 km as the crow flies"). */
 export function routeLimitM(mode: StreetMode, options: RouteOptions): number {
   // every costing is listed; an unknown one gets the car's limit
-  return COSTING_LIMIT_M[costingFor(mode, options)] ?? 1_500_000;
+  return COSTING_LIMIT_M[costingFor(mode, options)] ?? ROAD_ROUTE_LIMIT_M;
 }
 
 /** One trip leaving now, without alternatives or the traffic comparison. */
