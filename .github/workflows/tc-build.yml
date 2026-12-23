@@ -47,7 +47,7 @@ jobs:
         run: |
           mkdir -p out; echo "importing image: ${{ steps.c.outputs.cache-hit == 'true' && 'main' || 'production' }}" | tee out/summary.txt
           docker load -qi motis.tar; rm motis.tar
-          read -r NEW <trial/build.run; echo "NEW=$NEW" >>"$GITHUB_ENV"
+          read -r TAG NEW <trial/build.run; { echo "TAG=$TAG"; echo "NEW=$NEW"; } >>"$GITHUB_ENV" # a name, then the countries
           # what an earlier trial downloaded today: no publisher is asked for a file twice
           gh release download trial-transit-countries -p trial-feeds.tar -O - | tar -x || echo "none kept yet"
           scripts/ci/runner-swap.sh
@@ -84,15 +84,14 @@ jobs:
           P
           docker run -d --name look -u "$(id -u):$(id -g)" -p 127.0.0.1:8095:8080 -v "$PWD/kept/new:/d" "$MOTIS_IMAGE" /motis server -d /d >/dev/null
           scripts/dev/wait-http.sh http://127.0.0.1:8095/api/v1/health --timeout 200 || docker logs --tail 20 look
-          timeout 600 python3 -I trial/look.py 8095 out/look.json "$NEW" 2>&1 | tee out/look.txt | head -150
+          timeout 600 python3 -I trial/look.py 8095 out/look.json "$TAG" 2>&1 | tee out/look.txt | head -150
           docker rm -f look >/dev/null
       - name: Keep the timetables for the measurements (a draft release, never published)
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           gh release view trial-transit-countries >/dev/null 2>&1 || gh release create trial-transit-countries --draft --title "Trial data, new countries' timetables (never publish)" --notes "For .github/workflows/tc-measure.yml on t3/transit-countries-trial. Delete after the rollout."
-          set -- $NEW
-          tar -C kept -I 'zstd -T0 -6' -cf "today-$1.tar.zst" today & tar -C kept -I 'zstd -T0 -6' -cf "with-$1.tar.zst" new & wait
-          ls -la ./*.tar.zst; gh release upload trial-transit-countries "today-$1.tar.zst" "with-$1.tar.zst" --clobber
+          tar -C kept -I 'zstd -T0 -6' -cf "today-$TAG.tar.zst" today & tar -C kept -I 'zstd -T0 -6' -cf "with-$TAG.tar.zst" new & wait
+          ls -la ./*.tar.zst; gh release upload trial-transit-countries "today-$TAG.tar.zst" "with-$TAG.tar.zst" --clobber
       - if: ${{ !cancelled() }}
         run: cat out/summary.txt >>"$GITHUB_STEP_SUMMARY"
       # logs and a few answers, no timetable
