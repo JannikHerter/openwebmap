@@ -85,7 +85,7 @@ With five to seven times the runner's CPU time _(estimates)_:
 |---|---|---|
 | today, busiest minute | 0.3 | 1.5–2 |
 | Europe, today's busiest minute | 0.4–0.5 | 2–3.5 |
-| today, five times that | 1.3 | 6.5–9: full |
+| today, five times that | 1.3 | 6.5–9: nearly full or too much |
 | Europe, five times that | 1.6 | 8–11: full or too much |
 
 - A typical plan of 30–300 km would take 6–8 s instead of 2–3 s with today's data.
@@ -207,7 +207,8 @@ Highest process memory and the file cache at the end with Europe's data at 5×, 
   an EPYC 7763 as on an EPYC 9V74
   ([51368062484](https://github.com/JannikHerter/openwebmap/actions/runs/51368062484),
   [51373487050](https://github.com/JannikHerter/openwebmap/actions/runs/51373487050)).
-  So A and B can only be compared by their "today → Europe", and C not at all: its requests are others.
+  So A and B can only be compared with each other by their "today → Europe", and C not with them: its requests
+  are others.
 
 ## Running it again
 
