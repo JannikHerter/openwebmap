@@ -28,7 +28,8 @@ jobs:
           ls -la data/transit/feeds
           docker load -qi motis.tar; rm motis.tar
           gh run download "$IMAGE_RUN" -n image -D "$RUNNER_TEMP/dl"; zstd -dc "$RUNNER_TEMP/dl/image.tar.zst" | docker load -q
-      - run: scripts/data/import-transit.sh build 2>&1 | tr '\r' '\n' | grep -v '^ *[a-z_]*: \[' | tail -40
+      - run: |
+          scripts/data/import-transit.sh build 2>&1 | tr '\r' '\n' | grep -v '^ *[a-z_]*: \[' | tail -40
       - run: trial/today.sh
       - if: always()
         run: tar -C "$W" --zstd -cf "$W/today.tar.zst" logs config.rt.yml config.none.yml $(cd "$W" && ls -d out/*.details out/*.json 2>/dev/null)
