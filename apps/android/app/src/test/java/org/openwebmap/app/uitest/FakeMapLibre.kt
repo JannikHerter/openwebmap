@@ -39,6 +39,7 @@ import org.maplibre.android.style.sources.ImageSource
 import org.maplibre.android.style.sources.Source
 import org.maplibre.android.style.sources.VectorSource
 import org.maplibre.geojson.Feature
+import org.maplibre.geojson.FeatureCollection
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
 import org.robolectric.annotation.RealObject
@@ -511,6 +512,10 @@ open class ShadowSource {
 
 @Implements(GeoJsonSource::class, isInAndroidSdk = false)
 class ShadowGeoJsonSource : ShadowSource() {
+    var shown: FeatureCollection? = null
+        private set
+
+    @Implementation fun nativeSetFeatureCollection(features: FeatureCollection?) { shown = features }
     @Implementation fun initialize(id: String, options: Any?) = Peers.source(real, id)
     @Implementation fun querySourceFeatures(filter: Array<Any>?) = emptyArray<Feature>()
 }
