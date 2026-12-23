@@ -34,7 +34,7 @@ order, tiles, format). That is a sixth to a fifth of the bytes: 86.6 → 69.3 MB
 `apps/tiles`): the tool reads Protomaps' file itself, with the same few range requests as
 `pmtiles extract`, and writes only the slim archive, byte for byte what it would make of an extract.
 The shields' tiles are built from the slim one: every road they read is in it. All of Europe
-(16.4 million tiles stored): 43.5 → 36.7 GB in 22 minutes on 4 cores, with at most 0.6 GB of memory.
+(16.4 million tiles stored): 43.5 → 36.7 GB in 23 minutes on 4 cores, download included, with at most 0.7 GB of memory.
 
 - **What is kept** is in `apps/tiles/keep.json`: rules of a filter, zooms and attributes, one per
   line. `apps/web/scripts/basemap-keep.ts` works them out from every style the web app and the
