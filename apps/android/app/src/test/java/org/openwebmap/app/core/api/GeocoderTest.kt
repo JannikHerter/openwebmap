@@ -658,7 +658,7 @@ class GeocoderTest {
     private fun Request.kind() = when {
         param("osm_tag") != null -> "airports"
         param("lang") == "default" -> "native"
-        param("lon") != null -> "local"
+        param("location_bias_scale") != null -> "local"
         else -> "global"
     }
 
@@ -688,7 +688,11 @@ class GeocoderTest {
             listOf("q" to "Kölner Dom", "limit" to "8", "lang" to "en", "lon" to "4.90000", "lat" to "52.37000", "zoom" to "14", "location_bias_scale" to "0.3"),
             byKind.getValue("local").query,
         )
-        assertEquals(listOf("q" to "Kölner Dom", "limit" to "5", "lang" to "en"), byKind.getValue("global").query)
+        // the global one says only roughly where the map is: which country it shows
+        assertEquals(
+            listOf("q" to "Kölner Dom", "limit" to "5", "lang" to "en", "lon" to "4.9", "lat" to "52.4", "zoom" to "4"),
+            byKind.getValue("global").query,
+        )
         assertEquals(
             listOf("q" to "Kölner Dom", "limit" to "8", "lang" to "default", "lon" to "4.90000", "lat" to "52.37000", "zoom" to "14", "location_bias_scale" to "0.3"),
             byKind.getValue("native").query,

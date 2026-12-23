@@ -648,7 +648,13 @@ class Geocoder(
         return coroutineScope {
             val local = async { search(base + bias) }
             val global = async {
-                if (wide) bestEffort(listOf("q" to q, "limit" to "5", "lang" to lang)) else emptyList()
+                // at this zoom the position only says which country we look at, to ~10 km (see the web app)
+                val country = listOf(
+                    "lon" to "%.1f".format(Locale.ROOT, near.lon),
+                    "lat" to "%.1f".format(Locale.ROOT, near.lat),
+                    "zoom" to "4",
+                )
+                if (wide) bestEffort(listOf("q" to q, "limit" to "5", "lang" to lang) + country) else emptyList()
             }
             val native = async {
                 if (wide) bestEffort(listOf("q" to q, "limit" to limit.toString(), "lang" to "default") + bias)
