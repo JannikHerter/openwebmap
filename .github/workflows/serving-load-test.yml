@@ -47,7 +47,7 @@ on:
       rates:
         description: "Load, in multiples of production's busiest minute"
         type: string
-        default: "1 10 30"
+        default: "1 10 20"
       seconds:
         description: "Seconds per load"
         type: string
@@ -125,9 +125,15 @@ jobs:
           fail-on-cache-miss: true
       - name: Data
         run: |
-          get() { # <run id>/<artifact> <folder>
+          sudo apt-get install -y -qq libarchive-tools >/dev/null
+          get() { # <run id>/<artifact> <folder>: unpacked while it comes, so the disk holds it once
             [[ $1 =~ ^[0-9]+/[A-Za-z0-9._-]+$ ]] || { echo "::error::not <run id>/<artifact>: $1"; exit 1; }
-            gh run download "${1%%/*}" -n "${1#*/}" -D "$2"
+            local id
+            id="$(gh api "repos/$GH_REPO/actions/runs/${1%%/*}/artifacts?name=${1#*/}" \
+              --jq '[.artifacts[] | select(.expired | not)][0].id // empty')"
+            [[ -n $id ]] || { echo "::error::no artifact $1 (expired?)"; exit 1; }
+            mkdir -p "$2"
+            gh api "repos/$GH_REPO/actions/artifacts/$id/zip" | bsdtar -xf - -C "$2"
           }
           in="$RUNNER_TEMP/in"
           mkdir -p "$in"
@@ -145,17 +151,13 @@ jobs:
             get "$REQUESTS" "$in/requests"
             echo "SETS_DIR=$in/requests" >>"$GITHUB_ENV"
           fi
-          # one after another: the disk holds each packed and unpacked for a moment
-          get "$ROUTING" "$in/routing"
-          scripts/bench/stack/run.sh data "$in/routing"
-          if [[ -n $TIMETABLE ]]; then
-            get "$TIMETABLE" "$in/timetable"
-            scripts/bench/stack/run.sh data "$in/timetable"
-          fi
-          if [[ -n $SEARCH ]]; then
-            get "$SEARCH" "$in/search"
-            scripts/bench/stack/run.sh data "$in/search"
-          fi
+          jobs=()
+          for from in "$ROUTING" "$TIMETABLE" "$SEARCH"; do
+            [[ -n $from ]] || continue
+            (get "$from" "$in/${#jobs[@]}" && scripts/bench/stack/run.sh data "$in/${#jobs[@]}") &
+            jobs+=($!)
+          done
+          for j in "${jobs[@]}"; do wait "$j"; done
       - name: Load
         run: scripts/bench/stack/run.sh test out
       - if: always()

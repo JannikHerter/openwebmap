@@ -914,7 +914,7 @@ gh workflow run serving-load-test.yml -f countries="de nl be lu at ch li" \
 ```
 
 - **What it sends** (`scripts/bench/stack/requests.ts`): first every request once with nothing in the
-  page cache (cold) and again (warm), then arrivals at 1, 10 and 30 times production's busiest
+  page cache (cold) and again (warm), then arrivals at 1, 10 and 20 times production's busiest
   minute, whether or not the earlier ones are answered. The requests are drawn from a seed.
   To compare two datasets, give the second run `requests=<run id>/load-test` of the first and the same
   `countries`: it then sends exactly the same ones.

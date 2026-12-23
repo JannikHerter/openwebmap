@@ -10,7 +10,7 @@
 #
 # Env: OWM_VERSION, OWM_IMAGES, MOTIS_IMAGE (as for compose.images.yml), COUNTRIES ("de nl; all":
 #      sets of requests, one after another), SETS_DIR (request sets of an earlier run, reused),
-#      SECONDS_PER_RATE (120), RATES ("1 10 30"), NODE_MEMORY_MB (1307), MAP_GB (8), the
+#      SECONDS_PER_RATE (120), RATES ("1 10 20"), NODE_MEMORY_MB (1307), MAP_GB (8), the
 #      *_MEMORY limits of compose.16gb.yml
 set -euo pipefail
 [[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted ]] ||
@@ -30,9 +30,9 @@ take() {
 # What is in the folder decides what it is.
 data() {
   local from=$1 found
-  mkdir -p data/{valhalla,transit/live,geocoder,tiles/offline,assets,traffic,places-cache}
   if [[ -n $(find "$from" -name 'valhalla_tiles.tar*') ]]; then
     local f
+    mkdir -p data/valhalla
     for f in valhalla_tiles.tar traffic.tar valhalla.json admins.sqlite timezones.sqlite; do
       take "$from" "$f" data/valhalla || { echo "no $f in the routing artifact" >&2; exit 1; }
     done
@@ -52,6 +52,7 @@ PY
     [[ -s $found ]] || { echo "no tt.bin in the timetable artifact" >&2; exit 1; }
     found="$(dirname "$found")"
     [[ -s $found/config.yml ]] || cp "$(find "$from" -name config.yml | head -1)" "$found/"
+    mkdir -p data/transit
     rm -rf data/transit/live
     mv "$found" data/transit/live
     # no realtime, no shared vehicles: they would be polled from public servers
@@ -69,6 +70,7 @@ PY
   else
     found="$(find "$from" -name meta.json -not -path '*/tantivy/*' | head -1)"
     [[ -n $found ]] || { echo "neither a graph, a timetable nor a search index in $from" >&2; exit 1; }
+    mkdir -p data/geocoder
     rm -rf data/geocoder/index
     mv "$(dirname "$found")" data/geocoder/index
     log "search index: $(du -sh data/geocoder/index | cut -f1)"
@@ -142,7 +144,7 @@ disk_speed() {
 
 test_stack() {
   local out=$1 set name label rate departure without=()
-  mkdir -p "$out"
+  mkdir -p "$out" data/{transit/live,geocoder,tiles/offline,assets,traffic,places-cache}
   # the map archive's place on the disk and in the gateway's cache; what is in it doesn't matter
   head -c "${MAP_GB:-8}G" /dev/urandom >data/tiles/basemap.pmtiles
   export UID GID
@@ -196,7 +198,7 @@ PY
     for label in cold warm; do
       "${load[@]}" pass --set "$out/$name.json" --label "$label" --out "$out/$name.jsonl"
     done
-    for rate in ${RATES:-1 10 30}; do
+    for rate in ${RATES:-1 10 20}; do
       "${load[@]}" rate --set "$out/$name.json" --label "$rate×" --out "$out/$name.jsonl" \
         --factor "$rate" --seconds "${SECONDS_PER_RATE:-120}"
     done

@@ -79,7 +79,10 @@ const PASS: Record<Stream, number> = {
   search: 200,
   tile: 200,
 };
-/** More unanswered arrivals than this: the next ones count as failed instead of piling up. */
+/**
+ * More unanswered arrivals of one stream than this: its next ones count as failed instead of
+ * piling up. Per stream, so that one overloaded service doesn't fail the others' requests.
+ */
 const MAX_WAITING = 1000;
 
 async function send(call: Call): Promise<{ error?: string; json?: unknown }> {
@@ -243,12 +246,12 @@ async function phase(mode: "pass" | "rate") {
   const answers: PhaseResult["answers"] = [];
   const errors: Record<string, number> = {};
   let empty = 0;
-  let waiting = 0;
+  const waiting: Partial<Record<Stream, number>> = {};
   // `since`: when it should have started, so that waiting behind a busy test counts as latency
   const run = async (a: Arrival, since: number) => {
-    waiting++;
+    waiting[a.stream] = (waiting[a.stream] ?? 0) + 1;
     const results = await Promise.all(a.calls.map(send));
-    waiting--;
+    waiting[a.stream] = (waiting[a.stream] ?? 1) - 1;
     const error = results.find((r) => r.error)?.error;
     if (error) errors[`${a.kind}: ${error}`] = (errors[`${a.kind}: ${error}`] ?? 0) + 1;
     const found = results[0]?.json as { itineraries?: unknown[] } | undefined;
@@ -279,7 +282,7 @@ async function phase(mode: "pass" | "rate") {
       if (wait > 0) await new Promise((r) => setTimeout(r, wait));
       const list = set[stream];
       const a = list[position[stream]++ % list.length] as Arrival;
-      if (waiting >= MAX_WAITING) {
+      if ((waiting[stream] ?? 0) >= MAX_WAITING) {
         errors[`${a.kind}: not sent`] = (errors[`${a.kind}: not sent`] ?? 0) + 1;
         answers.push({ kind: a.kind, ms: TIMEOUT_MS, ok: false });
       } else running.push(run(a, start + at));
