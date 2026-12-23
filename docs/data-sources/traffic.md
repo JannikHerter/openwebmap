@@ -527,7 +527,7 @@ Rules (`src/sources/barcelona-flow.ts`), from the 3,438 files of 1 to 23 Decembe
 - **The lines run in either direction; the names tell which way the traffic goes**: "Numància (Diagonal a
   Travessera de les Corts)". Other sections show where those cross streets are. 476 of 527 sections get a
   direction that way, the rest isn't used. Of 135 pairs of opposite sections, 125 then lie right of each other.
-  In the others the city's lines rather look swapped than the names: they lie on the opposite carriageway.
+  In most of the others the city's lines look swapped, not the names: they lie on the opposite carriageway.
 - A match has to follow the line: 90 % of either within 30 m of the other. Against a one-way street Valhalla
   drives round the block instead of finding nothing.
 - 1 and 2 = `fliessend`, 3 = `dicht`, 4 = `zäh`, 5 = `stockend` (a fifth of the limit), through

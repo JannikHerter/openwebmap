@@ -22,7 +22,7 @@ import type { SourceContext, SourceSnapshot, TrafficSource } from "./types.ts";
  * Quirks (from the 3,438 states of 1 to 23 December 2026):
  * - The lines are drawn in either direction. Which way the traffic drives is in the names only:
  *   "Numància (Diagonal a Travessera de les Corts)", see `orientSections`.
- * - Half of the states are "no data"; 136 sections never had another one.
+ * - Half of the states are "no data"; 136 sections never had a state 1 to 5.
  * - State 6, "closed", stays for weeks where nothing is closed: not used.
  * - Some sections are broken: one was "very dense" for the whole month, others change between
  *   "no data" and a jam, at night too (`FreeSections`).
