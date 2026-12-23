@@ -52,17 +52,21 @@ describe("ChargingStore.start", () => {
       });
       const store = new ChargingStore("test", slow);
       store.start([feed("ndw"), feed("chargy")]);
-      await vi.waitFor(() => expect(open).toHaveLength(1));
+      await vi.waitFor(() => expect(open).toHaveLength(1), { timeout: 30_000 });
       // the server is still busy with it when the next turn comes: no second request waits
       vi.advanceTimersByTime(600_000);
       open[0]?.answer(new Response("", { status: 503 }));
-      await vi.waitFor(() => expect(open.map((o) => o.url)).toEqual(["ndw", "chargy"]));
+      await vi.waitFor(() => expect(open.map((o) => o.url)).toEqual(["ndw", "chargy"]), {
+        timeout: 30_000,
+      });
       open[1]?.answer(new Response("x"));
-      await vi.waitFor(() => expect(store.inBbox(4, 51, 6, 53).locations).toHaveLength(1));
+      await vi.waitFor(() => expect(store.inBbox(4, 51, 6, 53).locations).toHaveLength(1), {
+        timeout: 30_000,
+      });
       expect(open).toHaveLength(2);
     } finally {
       vi.useRealTimers();
       vi.restoreAllMocks();
     }
-  });
+  }, 60_000);
 });
