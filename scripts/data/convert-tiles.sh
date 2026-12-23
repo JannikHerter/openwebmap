@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# Rewrites a downloaded map archive into a smaller one with our converter (apps/tiles, in a
+# container). The download scripts run it. A run that was killed goes on where it was when it is
+# started again with the same input: it keeps <out>.part and <out>.journal until then.
+#
+#   scripts/data/convert-tiles.sh terrain <in.pmtiles> <out.pmtiles>
+#   scripts/data/convert-tiles.sh --check   # only whether a converter is there (builds or pulls it)
+#
+# In a checkout the image is built from it. Without one (the serve host gets the scripts only)
+# it is CI's image of the version that runs there (infra/.env next to data/).
+# TILES_IMAGE: another image. TILES_THREADS: default the cores less two, at most 8.
+# TILES_MEMORY: the container's memory cap (default 1g).
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+DATA="${OWM_DATA:-$ROOT/data}"
+threads="${TILES_THREADS:-$(($(nproc) > 10 ? 8 : $(nproc) > 2 ? $(nproc) - 2 : 1))}"
+image="${TILES_IMAGE:-}"
+
+if [[ -z $image && -f $ROOT/infra/tiles/Dockerfile ]]; then
+  image=openwebmap/tiles:local
+  docker build -q -t "$image" -f "$ROOT/infra/tiles/Dockerfile" "$ROOT/apps/tiles" >/dev/null
+elif [[ -z $image && -f $DATA/../infra/.env ]]; then
+  setting() { sed -n "s/^$1=//p" "$DATA/../infra/.env" | tail -n 1 | tr -d "\"'"; }
+  images="$(setting OWM_IMAGES)" version="$(setting OWM_VERSION)"
+  [[ -z $images || -z $version ]] || image="$images/tiles:$version"
+fi
+[[ -n $image ]] || { echo "convert-tiles: neither a checkout nor infra/.env with OWM_IMAGES and OWM_VERSION" >&2; exit 1; }
+docker image inspect "$image" >/dev/null 2>&1 || docker pull -q "$image" >/dev/null
+if [[ ${1:-} == --check ]]; then exit; fi
+
+command="${1:?usage: convert-tiles.sh <command> <in.pmtiles> <out.pmtiles>}"
+in="$(realpath "${2:?no input}")"
+out="$(realpath -m "${3:?no output}")"
+# Named, so that a stopped script stops it too. A low CPU weight and a memory cap: on the serve
+# host the live services come first.
+container="owm-tiles-$$"
+trap 'docker rm -f "$container" >/dev/null 2>&1 || true' EXIT
+docker run --rm --name "$container" --network none --cpu-shares 128 --memory "${TILES_MEMORY:-1g}" \
+  --user "$(id -u):$(id -g)" -v "$(dirname "$in"):/in:ro" -v "$(dirname "$out"):/out" \
+  "$image" "$command" "/in/$(basename "$in")" "/out/$(basename "$out")" "$threads"

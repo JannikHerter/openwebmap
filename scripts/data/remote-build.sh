@@ -458,7 +458,8 @@ EOF
 # scripts (so the region and the tile schema are this checkout's, whatever its own checkout
 # is), into data/tiles/.next. swap-staged.sh moves the files listed in .done into data/tiles.
 TILES_STAGE=tiles/.next
-TILE_SCRIPTS=(scripts/data/download.sh scripts/data/download-terrain.sh scripts/data/regions.sh)
+TILE_SCRIPTS=(scripts/data/download.sh scripts/data/download-terrain.sh scripts/data/regions.sh
+  scripts/data/convert-tiles.sh)
 # the road shields are built there from the new basemap, by the builder bundled here: the serve
 # host has no Node (build-shields.sh runs it in a container)
 if [[ " ${SERVE_TILES[*]} " == *" shields.pmtiles "* ]]; then
@@ -493,7 +494,7 @@ export OWM_DATA=\$D TILES_OUT=\$S EXTRACT_RESERVE_GB=$(q1 "${DISK_MARGIN_GB:-5}"
 mkdir -p "\$S"; rm -f "\$S/.done" "\$S"/*.tmp
 : > "\$S/.done.tmp"
 if [ "\$(cat "\$S/.request" 2>/dev/null)" != $(tiles_request) ]; then
-  rm -f "\$S"/*.pmtiles; echo $(tiles_request) > "\$S/.request"
+  rm -f "\$S"/*.pmtiles "\$S"/*.part "\$S"/*.journal; echo $(tiles_request) > "\$S/.request"
 fi
 fresh() { [ -s "\$1" ] && [ -n "\$(find "\$1" -mtime -"\$2" 2>/dev/null)" ]; }
 basemap=$basemap terrain=$terrain files=()

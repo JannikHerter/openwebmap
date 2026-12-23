@@ -31,6 +31,8 @@ apps/places              Places service (Node + Hono): photos (Commons, Panorama
 apps/geocoder            Search (/api/search): our geocoder in Rust on tantivy with Photon's HTTP
                          API (ADR 0011), built from the Photon dumps; eval/ compares it with
                          Photon per category (TypeScript).
+apps/tiles               Makes downloaded PMTiles archives smaller, tile by tile (Rust; the data
+                         scripts run it in a container, scripts/data/convert-tiles.sh).
 apps/transit             Public transport plans (/api/transit/v6/plan, Node + Hono): walks and
                          shared bikes/scooters/cars (GBFS) to and from the stops, and drives to
                          park-and-ride car parks at the start, via Valhalla, handed to MOTIS as
@@ -117,8 +119,9 @@ build, update-region) only there: through the links they change what the Docker 
 - TypeScript everywhere, strict mode, `noUncheckedIndexedAccess`. Node runs `.ts` files
   directly (type stripping), so **only erasable syntax**: no `enum`, no `namespace`, no
   constructor parameter properties. Import local files with the `.ts`/`.tsx` extension.
-- The one exception is `apps/geocoder` (Rust, ADR 0011). It builds in Docker
-  (`rust:1-slim-bookworm`, `infra/geocoder/Dockerfile`), no local toolchain needed. After a
+- The one exception is Rust: `apps/geocoder` (ADR 0011) and `apps/tiles`. They build in Docker
+  (`rust:1-slim-bookworm`, `infra/geocoder/Dockerfile`, `infra/tiles/Dockerfile`, which also runs
+  the unit tests of `apps/tiles`), no local toolchain needed. After a geocoder
   ranking change, rerun its eval against Photon: every category must stay at least as good
   (Photon's index isn't kept locally: build it first, docs/development.md#search-geocoder).
   The Android app's offline search is a port of `search.rs` (ADR 0014,

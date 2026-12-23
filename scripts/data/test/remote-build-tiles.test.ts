@@ -2,7 +2,7 @@
 // world overview and the terrain itself (tiles phase), builds the road shields' tiles from the
 // basemap (build-shields.sh), and swap-staged.sh renames them into data/tiles. Runs against a
 // stub ssh (the "serve host" is a temporary home directory on this machine), a stub pmtiles
-// (writes what it was asked for), a stub docker (the shield builder's container) and a stub
+// (writes what it was asked for), a stub docker (the shield builder's and the converter's container) and a stub
 // curl (the build list).
 import { execFile, execFileSync } from "node:child_process";
 import {
@@ -92,7 +92,19 @@ esac
 `,
   );
   stub(join(bin, "curl"), `echo '[{"key":"20261208.pmtiles","version":"4.4.0"}]'`);
-  stub(join(bin, "docker"), `echo "docker $*" >>"${join(root, "docker.log")}"`);
+  // the shield builder's container writes nothing, the terrain converter's marks its input
+  stub(
+    join(bin, "docker"),
+    `echo "docker $*" >>"${join(root, "docker.log")}"
+[[ $1 == run && $* == *" terrain /in/"* ]] || exit 0
+[[ ! -e "${join(root, "no-converter")}" ]] || exit 1
+while [[ $1 != terrain ]]; do
+  case $2 in *:/in:ro) in=\${2%:/in:ro} ;; *:/out) out=\${2%:/out} ;; esac
+  shift
+done
+sed 's/new from/CONV-FRM/' "$in/\${2##*/}" >"$out/\${3##*/}"
+`,
+  );
   stub(join(bin, "node"), NODE_BUNDLES_ONCE);
   // The serve host gives live services priority. At nice 19 even the stub downloads can
   // starve on a busy test machine. Keep the command and its exit status at normal priority.
@@ -260,6 +272,30 @@ describe("remote-build.sh, TILES_ON=serve", () => {
     expect(pmtilesCalls()).toContain(`basemap.pmtiles.tmp --bbox=${TILES_BBOX}`);
     // the fetch leaves them out (the build host's would be old)
     expect(r.out).not.toContain("include=basemap.pmtiles");
+  });
+
+  it("converts the terrain with the served version's converter and goes on after a failure", async () => {
+    mkdirSync(join(serveData(), "../infra"));
+    writeFileSync(
+      join(serveData(), "../infra/.env"),
+      "OWM_IMAGES=ghcr.io/owner/repo\nOWM_VERSION=abc\n",
+    );
+    writeFileSync(join(root, "no-converter"), "");
+    const env = { STEPS: "terrain", FORCE: "1" };
+    expect((await remoteBuild(env, ["tiles"])).code).not.toBe(0);
+    expect(tile("terrain.pmtiles")).toBe("old terrain");
+    writeFileSync(join(root, "pmtiles.log"), "");
+    rmSync(join(root, "no-converter"));
+    const r = await remoteBuild(env, ["tiles", "swap"]);
+    expect(r.code, r.out).toBe(0);
+    expect(pmtilesCalls()).not.toContain("mapterhorn");
+    expect(tile("terrain.pmtiles")).toMatch(/^CONV-FRM/);
+    expect(readFileSync(join(root, "docker.log"), "utf8")).toContain(
+      "ghcr.io/owner/repo/tiles:abc terrain /in/terrain-raw.pmtiles /out/terrain.pmtiles.tmp",
+    );
+    expect(readdirSync(join(serveData(), "tiles/.next")).filter((f) => !f.startsWith("."))).toEqual(
+      [],
+    );
   });
 
   it("runs the tiles job again at the fetch when it failed", async () => {
