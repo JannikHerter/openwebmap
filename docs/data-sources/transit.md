@@ -93,11 +93,14 @@ import would never run.
 | `ch` | [opentransportdata.swiss](https://opentransportdata.swiss/en/cookbook/timetable-cookbook/gtfs/) (SBB for the Federal Office of Transport) — "Timetable {year} (GTFS2020)" | All of Switzerland and Liechtenstein: SBB and every other operator, buses, trams, boats, cable cars | [opentransportdata.swiss terms](https://opentransportdata.swiss/en/terms-of-use/): "Commercial Allowed / Reference Not Required" (credited anyway) | weekly | GTFS-RT needs a free API key (see "Not included") |
 
 Attribution: the app shows "Timetables: DELFI e.V. (CC BY 4.0) · OpenOV (CC0) · ATP
-Luxembourg (CC BY 4.0) · opentransportdata.swiss (open data) · MOTIS (MIT)" under every transit result and every departures list
-(generated from the feed list: `scripts/data/transit-credits.ts`). With more than six publishers
-the line links to a page instead, `/api/transit/v1/credits` (`apps/transit/src/credits.ts`), which
+Luxembourg (CC BY 4.0) · opentransportdata.swiss (open data) · all publishers and licences · MOTIS
+(MIT)" under every transit result and every departures list (generated from the feed list:
+`scripts/data/transit-credits.ts`; more than six publishers aren't named in the line). "All
+publishers and licences" links to `/api/transit/v1/credits` (`apps/transit/src/credits.ts`), which
 names every feed of the running import with its licence and its file's date (the French Licence
-Ouverte asks for the date). The legal notices link to it already.
+Ouverte asks for the date). The link is always there, because an installed app only knows the
+publishers it was built with, and the server's region can grow without an update. The legal notices
+link to the page too.
 
 ### DELFI (DE)
 

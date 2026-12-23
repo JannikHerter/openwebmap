@@ -200,7 +200,8 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   and later connections). A walk of
   a step-free plan that has steps, or that the service couldn't check, says so. Plans,
   connections and departure boards name the timetables' publishers and licences
-  (`core/api/TransitCredits.kt`, generated from the feed list by `scripts/data/transit-credits.ts`). A
+  (`core/api/TransitCredits.kt`, generated from the feed list by `scripts/data/transit-credits.ts`)
+  and link to the server's page with all of them, which also has countries added after the build. A
   connection is read, not navigated. Changing an option or the mode, or the order of the
   stops (dragged, moved or optimised), keeps the routes on the screen, dimmed, until the new
   ones arrive (also while a position is waited for first).

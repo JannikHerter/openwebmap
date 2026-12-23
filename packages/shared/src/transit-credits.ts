@@ -2,8 +2,8 @@
 
 /**
  * The timetables' publishers, named with every transit result and departure board (CC BY requires
- * it). Empty when they are too many for a line: then the apps link to the page that names them
- * (/api/transit/v1/credits).
+ * it). Empty when they are too many for a line. The apps always link to the server's page that names
+ * all of them too (/api/transit/v1/credits).
  */
 export const TIMETABLE_PUBLISHERS: Array<{ name: string; licence: string; url: string }> = [
   {
