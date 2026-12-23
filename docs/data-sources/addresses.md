@@ -207,10 +207,29 @@ from OSM's house in the middle, 95 % within 60 m.
 
 The theme has fifteen of the sixteen states (Bavaria publishes no addresses). Five we read
 ourselves (above); `ov-de` has the other ten (`OVERTURE_STATES`), in use since Germany is in
-`regions.sh`. Measured on @@RUN@@ with 1,000 addresses per state, an index of Germany with the
-five registers before, the ten states added after:
+`regions.sh`. Measured on 2026-12-23 with 1,000 addresses per state, on an index of Germany's
+Photon dump and the registers of our own before, the ten states added after:
 
-@@TABLE@@
+| State | Addresses used | Covered | R@1 | House numbers added |
+|---|---|---|---|---|
+| Schleswig-Holstein | 0.95 M | 72.3 → 99.9 % | 71.6 → 98.8 % | 268,598 (28 %) |
+| Niedersachsen | 2.54 M | 87.8 → 99.8 % | 86.0 → 97.9 % | 238,460 (9 %) |
+| Thüringen | 0.62 M | 69.3 → 99.6 % | 66.7 → 95.4 % | 176,631 (28 %) |
+| Sachsen-Anhalt | 0.66 M | 85.9 → 99.5 % | 83.3 → 96.1 % | 115,482 (17 %) |
+| Hessen | 1.63 M | 95.4 → 100.0 % | 95.0 → 99.7 % | 73,631 (5 %) |
+| Brandenburg | 0.87 M | 95.7 → 99.8 % | 93.6 → 97.4 % | 46,032 (5 %) |
+| Mecklenburg-Vorpommern | 0.52 M | 93.0 → 99.9 % | 79.4 → 84.7 % | 38,552 (7 %) |
+| Bremen | 0.18 M | 80.6 → 99.8 % | 80.8 → 99.0 % | 32,179 (18 %) |
+| Hamburg | 0.28 M | 94.3 → 99.9 % | 94.2 → 99.8 % | 15,126 (5 %) |
+| Saarland | 0.33 M | 96.0 → 99.9 % | 91.1 → 94.7 % | 11,130 (3 %) |
+
+Together 1.02 M house numbers, about 24,000 of them on a street OSM lacks.
+The index of Germany grows from 1,931 to 1,954 MB (+1.2 %). Converting takes a minute (the
+compressed file: 104 MB), conflating 77 s with 1.5 GB on a runner of GitHub's.
+
+Mecklenburg-Vorpommern's R@1 is lower because the query names the cadastral district, which
+nobody knows as the town. What is first now and was right before: a town that has the address
+twice (two villages Kartlow in Mecklenburg, "Kartlow 23" in both), of which the index knew one.
 
 ### Left out
 
