@@ -54,6 +54,7 @@ same times, and MOTIS skips the import. A new download, script or window changes
 
 import csv
 import datetime as dt
+import errno
 import io
 import os
 import shutil
@@ -387,7 +388,8 @@ def main(argv):
     except (OSError, zipfile.BadZipFile, KeyError, ValueError, StopIteration, csv.Error) as e:
         print(f"    could not prepare {args[0]}: {e!r}", file=sys.stderr)
         shutil.rmtree(args[1] + ".part", ignore_errors=True)
-        return 1
+        # (a full disk is not the feed's fault: import-transit.sh stops)
+        return errno.ENOSPC if getattr(e, "errno", None) == errno.ENOSPC else 1
     return 0
 
 

@@ -39,6 +39,7 @@ on:
     paths:
       - .github/workflows/transit-import.yml
       - scripts/ci/runner-swap.sh
+      - scripts/ci/runner-disk.sh
       - scripts/ci/smoke-transit-ticketing.py
       - scripts/data/build-transit-motis.sh
       - scripts/data/download-transit.sh
@@ -170,6 +171,9 @@ jobs:
         run: scripts/data/download-transit.sh
       - name: Swap for the import
         run: scripts/ci/runner-swap.sh
+      # nothing for a few countries; for hundreds of feeds a compressed disk
+      - name: Room for the unpacked feeds
+        run: scripts/ci/runner-disk.sh
       - name: Import
         run: |
           # (without MOTIS' progress bars, as on the box)

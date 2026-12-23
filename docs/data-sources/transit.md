@@ -443,6 +443,18 @@ a memory limit and no swap. The heap is the cgroup's anonymous memory, sampled e
   busy machine, the import itself got faster by about as much. ~7 GB of disk until the
   import is done (the runner has ~84 GB free, ~52 GB with the swap file).
 
+**When the feeds don't fit on the runner's disk** (all of Europe: 58 GB of text and 21 GB of
+results, about 50 GB free next to a 32 GB swap file), the workflow's `scripts/ci/runner-disk.sh` makes
+room: it adds up the unpacked size of the downloaded zips, and only when text and result (0.4 times the
+text) don't fit, it deletes the runner's preinstalled SDKs and mounts a compressed btrfs (zstd) on
+`data/transit/build/feeds`. It is only for that throw-away machine and refuses to run elsewhere.
+On a runner on 2026-12-23, 352 of the 357 usable feeds (5.5 GB of zips, 38 GB of text, 49 GB free with
+the swap file): making room took 55 s and freed 26 GB, the feeds took 4.7 GB on the compressed disk,
+unpacking and importing them 11 min (MOTIS 5 min of it), and at least 61 GB stayed free. Today's four
+feeds fit as they are.
+A disk that fills up all the same stops the import with "the disk is full": no feed counts as broken
+for it.
+
 How this grows with more countries: [2026-12-transit-import-scaling.md](../research/2026-12-transit-import-scaling.md).
 
 ### Measurements (12 cores, 32 GB RAM, Valhalla + Photon running; 2026-11-20)
