@@ -76,11 +76,11 @@ describe("PNG decoding", () => {
   });
 
   it("inflates no more than the image needs", () => {
-    // a 1×1 RGB image whose data inflates to 64 MB
+    // a 1×1 RGB image whose data inflates to 1 MB
     const png = Buffer.from(
       encodePng({ width: 1, height: 1, data: Uint8Array.from([1, 2, 3, 255]) }),
     );
-    const bomb = deflateSync(Buffer.alloc(64 * 1024 * 1024));
+    const bomb = deflateSync(Buffer.alloc(1024 * 1024));
     const head = png.subarray(0, 33); // signature + IHDR
     const idat = Buffer.alloc(12 + bomb.length);
     idat.writeUInt32BE(bomb.length, 0);

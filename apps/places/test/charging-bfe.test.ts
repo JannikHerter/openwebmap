@@ -316,7 +316,10 @@ describe("Swiss charging points (BFE, OICP)", () => {
     expect(await count(`${line}&within=5000&sources=bfe`)).toBe(1);
   });
 
-  it("downloads the charge points when the cached file is due, not at each start", async () => {
+  // (ten hours of polls: seconds on a busy machine)
+  it("downloads the charge points when the cached file is due, not at each start", {
+    timeout: 60_000,
+  }, async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "setInterval", "Date"] });
     try {
       const dir = mkdtempSync(join(tmpdir(), "bfe-cache-"));

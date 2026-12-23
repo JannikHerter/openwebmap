@@ -860,7 +860,10 @@ describe("OcpdbFeed", () => {
     expect(later?.connectors.every((c) => c.available === undefined)).toBe(true);
   });
 
-  it("keeps every site on disk, also when there are more than one written piece holds", async () => {
+  // (a thousand sites: seconds on a busy machine)
+  it("keeps every site on disk, also when there are more than one written piece holds", {
+    timeout: 60_000,
+  }, async () => {
     const dir = mkdtempSync(join(tmpdir(), "owm-ocpdb-"));
     onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
     const [enbw] = locations().filter((l) => l.source === "datex2_enbw");

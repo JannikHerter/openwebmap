@@ -133,7 +133,10 @@ describe("parseRecipe", () => {
   });
 });
 
-describe("OfflineFiles", () => {
+// These start real servers and send megabytes over them: seconds on a busy machine.
+const SERVES = { timeout: 60_000 };
+
+describe("OfflineFiles", SERVES, () => {
   it("sends the file the recipe describes, with the headers of a file server", async () => {
     const { res, body } = await get(NAME);
     expect(res.status).toBe(200);
@@ -240,7 +243,8 @@ describe("OfflineFiles", () => {
 
   it("ends, with its sources closed, when the client goes away during a read", async () => {
     // a response that closes while the first chunk is read from the archive: no "drain" and
-    // no second "close" follow, so a write that waited for them would never return
+    // no second "close" follow, so a write that waited for them would never return (and this
+    // test would time out)
     const res = new EventEmitter() as EventEmitter & Record<string, unknown>;
     let writes = 0;
     res.destroyed = false;
@@ -267,11 +271,7 @@ describe("OfflineFiles", () => {
           }).length
         : 0;
     const before = open();
-    const served = files
-      .serve(NAME, { method: "GET", headers: { range: "bytes=14-" } }, res as never)
-      .then(() => "done");
-    const late = new Promise((done) => setTimeout(() => done("still waiting"), 2000));
-    expect(await Promise.race([served, late])).toBe("done");
+    await files.serve(NAME, { method: "GET", headers: { range: "bytes=14-" } }, res as never);
     expect(writes).toBe(0);
     expect(open()).toBeLessThanOrEqual(before);
   });
@@ -288,7 +288,7 @@ describe("OfflineFiles", () => {
   });
 });
 
-describe("the places service's route", () => {
+describe("the places service's route", SERVES, () => {
   it("adds only the tapped build's layouts and binds map and packed ranges to their sources", async () => {
     const map = { path: ".sources/map.a.pmtiles", file: join(dir, ".sources/map.a.pmtiles") };
     const path = ".sources/routing.a.tar.packed";

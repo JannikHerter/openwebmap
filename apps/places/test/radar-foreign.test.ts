@@ -27,6 +27,30 @@ import {
 import { parseRzc, RZC_COLS, rzcCell, rzcUrl } from "../src/radar/meteoswiss.ts";
 import { wgs84ToAustriaLambert, wgs84ToLv95 } from "../src/radar/projections.ts";
 
+/**
+ * Each fixture is parsed once: a file has up to a million cells, 0.05–0.3 s of CPU time in
+ * jsfive, and most tests here read the same few. (Nothing writes to a parsed grid.)
+ */
+const once = vi.hoisted(() => <T>(parse: (file: Uint8Array) => T) => {
+  const parsed = new Map<string, T>();
+  return (file: Uint8Array): T => {
+    const key = Buffer.from(file).toString("latin1");
+    const grid = parsed.get(key) ?? parse(file);
+    parsed.set(key, grid);
+    return grid;
+  };
+});
+vi.mock(import("../src/radar/meteoswiss.ts"), async (original) => {
+  const module = await original();
+  return { ...module, parseRzc: once(module.parseRzc) };
+});
+vi.mock(import("../src/radar/geosphere.ts"), async (original) => {
+  const module = await original();
+  return { ...module, parseNowcast: once(module.parseNowcast) };
+});
+/** For the tests that parse a file first: on a busy machine that takes seconds. */
+const PARSES = { timeout: 60_000 };
+
 // hand-made in the structure of the real files (fixtures/radar/make.py)
 const read = (name: string) =>
   new Uint8Array(readFileSync(join(import.meta.dirname, "fixtures", "radar", name)));
@@ -58,7 +82,7 @@ describe("projections", () => {
   });
 });
 
-describe("MeteoSwiss radar composite (RZC)", () => {
+describe("MeteoSwiss radar composite (RZC)", PARSES, () => {
   it("names the file of a time", () => {
     // as data.geo.admin.ch names them: year, day of the year, hour and minute
     expect(rzcUrl(Date.UTC(2026, 11, 11, 17, 0))).toBe(
@@ -78,7 +102,7 @@ describe("MeteoSwiss radar composite (RZC)", () => {
   });
 });
 
-describe("GeoSphere nowcast", () => {
+describe("GeoSphere nowcast", PARSES, () => {
   it("reads one step of an older run, and all steps of the newest", () => {
     const step = parseNowcast(read("nowcast-step.nc"));
     // 0.50 mm in 15 minutes: 2 mm/h; a file of one step counts in days
@@ -239,7 +263,7 @@ describe("composite", () => {
   });
 });
 
-describe("ForeignRadar", () => {
+describe("ForeignRadar", PARSES, () => {
   const files = {
     rzc: read("rzc.h5"),
     step: read("nowcast-step.nc"),

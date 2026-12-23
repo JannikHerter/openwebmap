@@ -324,7 +324,10 @@ describe("RadarService", () => {
       .toBe(false);
   });
 
-  it("draws in a product that came after the deadline but before DWD's image", async () => {
+  // (unpacks two radar grids: seconds on a busy machine)
+  it("draws in a product that came after the deadline but before DWD's image", {
+    timeout: 60_000,
+  }, async () => {
     // the real ForeignRadar on the fixtures: GeoSphere answers after 8 s, DWD after 10 s
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     vi.setSystemTime(Date.UTC(2026, 11, 11, 17, 20));

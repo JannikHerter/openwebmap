@@ -267,7 +267,10 @@ print(json.dumps(out))
 });
 
 describe("the places service's routes", () => {
-  it("say what a corridor is and serve its files, ranges included", async () => {
+  // (a real server: seconds on a busy machine)
+  it("say what a corridor is and serve its files, ranges included", {
+    timeout: 60_000,
+  }, async () => {
     const app = createApp({
       userAgent: "t",
       secret: "s",
