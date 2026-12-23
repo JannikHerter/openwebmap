@@ -1,0 +1,67 @@
+name: Trial - traffic matching graphs
+# Throwaway branch, never merged: places the reports of new traffic feeds on small graphs.
+on:
+  push:
+    branches: [t3/strasbourg-traffic-trial]
+permissions:
+  contents: read
+concurrency: { group: trial-strasbourg, cancel-in-progress: true }
+jobs:
+  graph:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: alsace, url: "https://download.geofabrik.de/europe/france/alsace-latest.osm.pbf" }
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache/restore@v5
+        id: graph
+        with:
+          path: g
+          key: trial-graph-${{ matrix.name }}-1
+      - name: Build
+        if: steps.graph.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p g && chmod 777 g
+          curl -fsSL --retry 5 --retry-all-errors --connect-timeout 20 -o g/region.osm.pbf ${{ matrix.url }}
+          ls -la g
+          docker run --rm --user "$(id -u):$(id -g)" -e use_tiles_ignore_pbf=False -e build_admins=True \
+            -e build_time_zones=True -e build_elevation=False -e traffic_name=traffic -e server_threads=4 \
+            -e serve_tiles=False -v "$PWD/g:/custom_files" ghcr.io/valhalla/valhalla-scripted:3.9.3 build_tiles | grep -v "missing way member" | tail -40
+          test -s g/valhalla_tiles.tar
+          python3 -I - <<'P'
+          import json
+          c=json.load(open('g/valhalla.json'))
+          k=c["meili"]["customizable"]
+          if "breakage_distance" not in k: k.append("breakage_distance")
+          c["meili"].setdefault("grid",{})["cache_size"]=200
+          c["service_limits"]["trace"].update(max_distance=200000,max_shape=16000,max_search_radius=100)
+          json.dump(c,open('g/valhalla.json','w'))
+          P
+          rm -rf g/region.osm.pbf g/valhalla_tiles; ls -la g
+      - uses: actions/cache/save@v5
+        if: steps.graph.outputs.cache-hit != 'true'
+        with:
+          path: g
+          key: trial-graph-${{ matrix.name }}-1
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: pnpm }
+      - run: pnpm install --frozen-lockfile --filter @openwebmap/traffic...
+      - name: Valhalla
+        run: |
+          docker run -d --name valhalla -p 8002:8002 --user "$(id -u):$(id -g)" -v "$PWD/g:/custom_files" --entrypoint valhalla_service ghcr.io/valhalla/valhalla-scripted:3.9.3 /custom_files/valhalla.json 4
+          timeout 60 bash -c 'until curl -sf localhost:8002/status; do sleep 1; done' || { docker logs valhalla; exit 1; }
+      - name: Measure
+        run: bash trial/${{ matrix.name }}.sh
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: out-${{ matrix.name }}
+          path: out
+          retention-days: 7
+          if-no-files-found: ignore
