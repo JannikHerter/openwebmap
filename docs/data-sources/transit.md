@@ -366,9 +366,23 @@ a memory limit and no swap. The heap is the cgroup's anonymous memory, sampled e
   freed memory at once (`MIMALLOC_PURGE_DELAY=0`, the release image links mimalloc):
   1.86–1.92 GB vs 1.94–1.97 GB in three pairs, −4 %, not worth a setting. Without shapes
   (`with_shapes: false`) NL needs 0.4 GB less, but plans then have no line geometry.
+- **All of Europe on the free runner (2026-12-23):** Transitous' 1,225 European feeds
+  (21.8 M trips, 4.0 M stops, 60 days, unpacked with the window; measured only, not all of
+  their licences allow using them) import in 13 min. The heap reaches 9.9 GB while the feeds
+  are read and at most 17.1 GB in `Finalizing`, `tt.bin` is 10.6 GB, the shapes 8.7 GB. The runner's
+  16 GB don't hold that, so the workflow sets up swap first: a file, with zswap in front of
+  it (`scripts/ci/runner-swap.sh`; its disk writes only ~150 MB/s). At most 10.2 GB were
+  swapped out.
+  `TRANSIT_IMPORT_MEM=none` belongs to it: with a 14 GB limit on the container and the
+  default swappiness the kernel killed the same import twice, at 6.3 and 7.6 GB of heap,
+  with 8 GB of page cache and almost no swap in use. Without a limit and with swappiness 150
+  it finished. Which of the two mattered wasn't tested.
+  **The disk isn't solved yet:** these feeds are 58 GB of text and the result 21 GB, but
+  ~52 GB are free next to the swap file. The measurement deleted the runner's preinstalled
+  SDKs and kept the feeds on a compressed btrfs (zstd: 7.8 GB). The workflow does neither.
 - Unpacking takes time and disk: 68 s for DE (381 MB peak RSS), 55–70 s for NL on this
   busy machine, the import itself got faster by about as much. ~7 GB of disk until the
-  import is done (the runner has ~84 GB free).
+  import is done (the runner has ~84 GB free, ~52 GB with the swap file).
 
 How this grows with more countries: [2026-12-transit-import-scaling.md](../research/2026-12-transit-import-scaling.md).
 
@@ -387,7 +401,7 @@ Without the street graph (2026-11-27): the whole import takes **~1 min**, peak 8
 | Re-import with new feeds, same OSM | ~3 min (osr reused) | | |
 
 The import fits next to the running services with the default container limit
-(`TRANSIT_IMPORT_MEM=11g`, +12 GB swap allowed). Disk: feeds + OSM copy + build + live ≈
+(`TRANSIT_IMPORT_MEM=11g`, +12 GB swap allowed; `none` is for the import workflow's runner). Disk: feeds + OSM copy + build + live ≈
 19 GB with the street graph, ≈ 5 GB without (the swap is a reflink copy on btrfs/xfs, a
 full copy elsewhere). A `data/transit/osm/` left from imports with the street graph (1.7 GB)
 can be deleted.

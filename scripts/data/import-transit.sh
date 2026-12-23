@@ -20,7 +20,8 @@
 # timetable takes ~1 min (plus ~10 min for the street graph with TRANSIT_STREET_GRAPH=1).
 #
 # Environment:
-#   TRANSIT_IMPORT_MEM  memory limit of the import container (default 11g, + 12g swap)
+#   TRANSIT_IMPORT_MEM  memory limit of the import container (default 11g, + 12g swap);
+#                       none: no limit, only for a machine with nothing else on it
 #   TRANSIT_RT=0        leave realtime (GTFS-RT) feeds out of the config
 #   TRANSIT_RT_RELAY=0  MOTIS fetches the realtime feeds itself instead of from the transit
 #                       service (always so with TRANSIT_STREET_GRAPH=1, which stops it)
@@ -335,6 +336,13 @@ prepare_osm() {
   echo "    $(du -h "$OSM" | cut -f1) after $(( (SECONDS - start) / 60 )) min"
 }
 
+# docker's options for a memory limit: TRANSIT_IMPORT_MEM plus 12 GB of swap, or none
+memory_limit() { # 11g | none
+  [[ $1 == none ]] && return
+  [[ $1 =~ ^[0-9]+g$ ]] || { echo "TRANSIT_IMPORT_MEM: whole GB like 11g, or none (got $1)" >&2; return 1; }
+  echo "--memory $1 --memory-swap $(( ${1%g} + 12 ))g"
+}
+
 # Runs `motis import` in a container and records its peak memory use.
 run_import() { # config file name (in data/transit/build), extra args...
   local cfg=$1
@@ -352,24 +360,28 @@ run_import() { # config file name (in data/transit/build), extra args...
   local id peakfile="$T/build/.peak-memory" anonfile="$T/build/.peak-anon"
   # (an import that dies at once mustn't report the last one's peak)
   rm -f "$peakfile" "$anonfile"
-  local start
+  local start limit
+  limit="$(memory_limit "$MEM")"
   start=$(date +%s)
-  docker run -d --name "$IMPORT_NAME" --label "org.openwebmap.transit-import=$T" -u "$(id -u):$(id -g)" \
-    --memory "$MEM" --memory-swap "$(( ${MEM%g} + 12 ))g" \
+  # shellcheck disable=SC2086 # (options, split on purpose)
+  docker run -d --name "$IMPORT_NAME" $limit --label "org.openwebmap.transit-import=$T" -u "$(id -u):$(id -g)" \
     -v "$T:/transit" "${osm_mount[@]}" -w /transit/build \
     "$MOTIS_IMAGE" /motis import -c "$cfg" -d data "$@" >/dev/null
   id="$(docker inspect -f '{{.Id}}' "$IMPORT_NAME")"
   # the container's cgroup is gone after it exits: sample its peak memory while it runs.
   # memory.peak counts the page cache of the files MOTIS reads and writes too, which the
-  # kernel drops at the limit; what the import really needs is its anonymous memory (heap),
-  # sampled from memory.stat (each second: the heap grows by ~1 GB in 10 s at most)
+  # kernel drops at the limit; what the import really needs is its anonymous memory (heap)
+  # and what of it is swapped out, sampled each second: it grows by ~1 GB in 10 s at most
   (
     cg="/sys/fs/cgroup/system.slice/docker-$id.scope"
     max=0
     while [[ -r $cg/memory.peak ]]; do
       cat "$cg/memory.peak" >"$peakfile" 2>/dev/null
-      a="$(awk '$1 == "anon" {print $2}' "$cg/memory.stat" 2>/dev/null)"
-      if [[ -n $a ]] && ((a > max)); then max=$a && echo "$max" >"$anonfile"; fi
+      # (swapcached: pages read back from swap that are still in both)
+      a="$(cat "$cg/memory.stat" "$cg/memory.swap.current" 2>/dev/null | awk '
+        $1 == "anon" {a += $2} $1 == "swapcached" {a -= $2} NF == 1 {a += $1}
+        END {printf "%.0f", a}')" || true
+      if ((a > max)); then max=$a && echo "$max" >"$anonfile"; fi
       sleep 1
     done
   ) &
@@ -384,8 +396,8 @@ run_import() { # config file name (in data/transit/build), extra args...
   peak="$(cat "$peakfile" 2>/dev/null || echo 0)"
   anon="$(cat "$anonfile" 2>/dev/null || echo 0)"
   echo "==> motis import ($cfg) exited with $code after $(( ($(date +%s) - start) / 60 )) min," \
-    "peak memory $(( peak / 1024 / 1024 )) MiB, of which heap $(( anon / 1024 / 1024 )) MiB" \
-    "(the rest is page cache)"
+    "peak memory $(( peak / 1024 / 1024 )) MiB with page cache;" \
+    "heap, swapped parts included: $(( anon / 1024 / 1024 )) MiB"
   [[ $code == 0 ]]
 }
 

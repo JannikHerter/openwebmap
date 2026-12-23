@@ -36,6 +36,7 @@ on:
   pull_request:
     paths:
       - .github/workflows/transit-import.yml
+      - scripts/ci/runner-swap.sh
       - scripts/ci/smoke-transit-ticketing.py
       - scripts/data/build-transit-motis.sh
       - scripts/data/download-transit.sh
@@ -120,10 +121,11 @@ jobs:
       # Stock 2.11.4 crashes on ticketing_type=1. Our build backports nigiri#465
       # without changing the timetable format the box reads.
       MOTIS_IMAGE: localhost/openwebmap-motis:2.11.4-mmap
-      # the runner has 16 GB; the import's heap peaks at 5.2 GB for DE + NL + LU + CH
-      # (2026-12-11, feeds unpacked: docs/data-sources/transit.md#import-memory); the rest is
-      # headroom for more countries and page cache
-      TRANSIT_IMPORT_MEM: 13g
+      # the runner has 16 GB and swap (runner-swap.sh). The import's heap peaks at 5.2 GB for
+      # DE + NL + LU + CH and at 17.1 GB for all of Europe. At a 14 GB limit on the
+      # container the kernel killed Europe's import at half of that, and nothing else runs here
+      # (docs/data-sources/transit.md#import-memory)
+      TRANSIT_IMPORT_MEM: none
     steps:
       # (actions pinned by commit in this job: it holds the key to the box)
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -189,6 +191,8 @@ jobs:
           gh cache list --ref "$GITHUB_REF" --key transit-feeds- --limit 100 --json id,key \
             --jq ".[] | select(.key != \"$KEY\") | .id" | xargs -r -n1 gh cache delete ||
             echo "::warning::older feed caches not deleted"
+      - name: Swap for the import
+        run: scripts/ci/runner-swap.sh
       - name: Import
         run: |
           # (without MOTIS' progress bars, as on the box)
