@@ -30,10 +30,11 @@ echo "==> $(wc -l <"$manifest") files, $(du -sh "$B" | cut -f1), import of $(cat
 
 ssh_cmd="${UPLOAD_SSH:-ssh} -i $(printf '%q' "$KEY") -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes"
 ssh_cmd+=" -o UserKnownHostsFile=$(printf '%q' "$KNOWN_HOSTS") -o ServerAliveInterval=30"
-# (the box's copy from yesterday is rsync's basis. No --delay-updates: its temporary directory
-# survives --delete and would fail the box's file list check; the manifest makes the upload
-# complete, not the renames. --delete removes what a cut transfer left.)
-rsync -a --delete --info=stats1 -e "$ssh_cmd" "$B/" "$TARGET:data/"
+# (compressed: the box deletes an upload once it is live, and all of it packed is smaller than
+# the changed parts of an unpacked one, 0.40 against 0.86 GB. No --delay-updates: its temporary
+# directory survives --delete and would fail the box's file list check; the manifest makes the
+# upload complete, not the renames. --delete removes what a cut transfer left.)
+rsync -az --delete --info=stats1 -e "$ssh_cmd" "$B/" "$TARGET:data/"
 # into the directory, not onto the file name: rrsync before rsync 3.5.2 can't replace an
 # existing destination file given by name (a manifest the box hasn't taken yet)
 rsync -a -e "$ssh_cmd" "$manifest" "$TARGET:./"

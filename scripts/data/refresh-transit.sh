@@ -162,6 +162,12 @@ if [[ $MODE == upload ]]; then
   mv -T "$staged.partial" "$staged"
   echo "==> upload checked: import of $done_at, from $(head -c 200 "$staged/.built-by" 2>/dev/null || echo "?")"
   STAGED=.upload "$ROOT/scripts/data/swap-staged.sh" "$ROOT" transit
+  # Live now (and packed there, packed-files.sh): the upload itself goes, unpacked it would be
+  # the largest thing here. The next one is sent whole, compressed (upload-transit.sh). Not
+  # when somebody has begun to write that already.
+  if [[ -d $U/data && ! -e $U/manifest.sha256 && -z "$(find "$U/data" -cnewer "$T/upload.sha256" -print -quit)" ]]; then
+    rm -rf "$U/data"
+  fi
   echo "==> $(date -Is) done"
   if [[ -n $stale ]]; then
     echo "    but not downloaded today, so imported with their older files: $stale" >&2

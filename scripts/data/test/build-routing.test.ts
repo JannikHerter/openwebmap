@@ -29,7 +29,8 @@ const calls = () =>
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "owm-build-routing-"));
   mkdirSync(join(root, "scripts/data"), { recursive: true });
-  copyFileSync(join(SCRIPTS, "build-routing.sh"), join(root, "scripts/data/build-routing.sh"));
+  for (const f of ["build-routing.sh", "packed-files.sh"])
+    copyFileSync(join(SCRIPTS, f), join(root, "scripts/data", f));
   writeFileSync(
     join(root, "scripts/data/regions.sh"),
     "GEOFABRIK_EXTRACTS=(europe/germany europe/netherlands)\nCOUNTRY_RELATIONS=(90 91)\nOVERTURE_COUNTRIES=(DE NL)\n",
