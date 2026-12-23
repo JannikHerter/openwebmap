@@ -1,4 +1,4 @@
-// @vitest-environment happy-dom
+// @vitest-environment page
 import type { PlaceMediaResponse } from "@openwebmap/shared";
 import { expect, test } from "vitest";
 import {
@@ -76,8 +76,9 @@ test("open now: a list of closed shops looks further for an open one (Sunday)", 
   expect(radii).toEqual(["1"]);
   await click(button("Open now"));
   await waitFor(() => expect(names(app)).toEqual(["Station Market"]));
-  // (one open is fewer than the list wants: on to the cap, as without "open now")
-  expect(radii).toEqual(["1", "1", "3", "8", "20"]);
+  // (one open is fewer than the list wants: on to the cap, as without "open now". The 1 km
+  // answer is still there from the plain list.)
+  expect(radii).toEqual(["1", "3", "8", "20"]);
 });
 
 test("nearby at Sunday 3 AM filters pins and rows, survives Back and clears", async () => {

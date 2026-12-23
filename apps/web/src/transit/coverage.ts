@@ -1,18 +1,23 @@
 import type { LngLat } from "../lib/geo.ts";
 import { type Country, countryAt } from "../lib/region.ts";
 
-/** The countries without timetables of their own yet (docs/data-sources/transit.md). */
-const UNCOVERED: ReadonlySet<Country> = new Set(["be", "at"]);
+/** Timetable feeds are independent of road imports. The Swiss feed covers Liechtenstein too. */
+const TIMETABLES: ReadonlySet<Country> = new Set(["de", "nl", "lu", "ch", "li"]);
 
 /**
- * The country of a trip that has no timetables of its own yet: Belgium's feeds need a
- * registration, Austria's an account. A trip that starts or ends there gets an explanation
- * instead of a bare "no route".
+ * Report the first waypoint without local timetables. Neighbouring countries' feeds
+ * can still supply some cross-border connections (docs/data-sources/transit.md).
  */
 export function outsideTransitCoverage(points: LngLat[]): Country | undefined {
   for (const p of points) {
     const country = countryAt(p);
-    if (UNCOVERED.has(country)) return country;
+    if (!TIMETABLES.has(country)) return country;
   }
   return undefined;
+}
+
+export function timetableNotice(country: string, partial: boolean) {
+  if (country === "be") return partial ? "transitPartlyBelgium" : "transitNotInBelgium";
+  if (country === "at") return partial ? "transitPartlyAustria" : "transitNotInAustria";
+  return "transitTimetablesMissing";
 }

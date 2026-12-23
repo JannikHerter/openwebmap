@@ -1,4 +1,4 @@
-// @vitest-environment happy-dom
+// @vitest-environment page
 import { expect, test, vi } from "vitest";
 import { takeShare } from "../lib/shareTarget.ts";
 import { transferLink } from "../lib/transfer.ts";

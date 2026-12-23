@@ -6,7 +6,7 @@ import { useMap } from "../map/MapView.tsx";
 import { LABELS_START_LAYER } from "../map/style.ts";
 import { REACH_MINUTES, useAppState, useDispatch } from "../state.tsx";
 import { Icon } from "../ui/Icon.tsx";
-import { mapPadding } from "../ui/layout.ts";
+import { fitPadding } from "../ui/layout.ts";
 import { fetchIsochrone } from "./isochrone.ts";
 
 const SOURCE = "owm-reach";
@@ -59,7 +59,12 @@ function useReachLayer(data: FeatureCollection | undefined) {
     if (!map) return;
     (map.getSource(SOURCE) as GeoJSONSource | undefined)?.setData(data ?? EMPTY);
     const bbox = data && bboxOfCollection(data);
-    if (bbox) map.fitBounds(bbox, { padding: mapPadding(), duration: 600, maxZoom: 15 });
+    if (bbox)
+      map.fitBounds(bbox, {
+        ...fitPadding(map),
+        duration: 600,
+        maxZoom: 15,
+      });
   }, [map, data]);
 }
 

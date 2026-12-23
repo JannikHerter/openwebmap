@@ -96,7 +96,15 @@ function initialStyleOptions(canvas: HTMLCanvasElement): StyleOptions {
 }
 
 /** Rebuilds the style when the colour scheme, the chosen layers or the tilt change. */
-function MapStyle({ map, driving3d }: { map: MapLibreMap; driving3d: boolean }) {
+function MapStyle({
+  map,
+  directions,
+  driving3d,
+}: {
+  map: MapLibreMap;
+  directions: boolean;
+  driving3d: boolean;
+}) {
   // the world backdrop only while the view reaches beyond the region (see style.ts)
   useEffect(() => {
     const update = () => syncBackdrop(map);
@@ -179,12 +187,16 @@ function MapStyle({ map, driving3d }: { map: MapLibreMap; driving3d: boolean }) 
     lite,
   ]);
 
+  // maxBounds constrains the whole screen, including the part behind the sidebar
+  // or sheet. Let fitTrip use that space for padding even on a region-wide trip.
+  useEffect(() => {
+    const wide = layers.globe || directions;
+    map.setMaxBounds(wide ? null : cameraBounds());
+    map.setMinZoom(wide ? 1 : null);
+  }, [map, layers.globe, directions]);
+
   // the globe when zoomed out (MapLibre switches to flat by itself as you zoom in)
   useEffect(() => {
-    // the globe shows the whole world (world overview tiles below zoom 6), so the region's
-    // camera bounds don't apply; zoomed out further than 1 it is a dot on white
-    map.setMaxBounds(layers.globe ? null : cameraBounds());
-    map.setMinZoom(layers.globe ? 1 : null);
     const apply = () => map.setProjection({ type: layers.globe ? "globe" : "mercator" });
     apply();
     map.on("style.load", apply);
@@ -350,7 +362,15 @@ export function MapFailure() {
   );
 }
 
-export function MapView({ children, driving3d }: { children?: ReactNode; driving3d: boolean }) {
+export function MapView({
+  children,
+  directions,
+  driving3d,
+}: {
+  children?: ReactNode;
+  directions: boolean;
+  driving3d: boolean;
+}) {
   const container = useRef<HTMLDivElement>(null);
   const [map, setMap] = useState<MapLibreMap | null>(null);
   const scale = useRef<maplibregl.ScaleControl>(null);
@@ -551,7 +571,7 @@ export function MapView({ children, driving3d }: { children?: ReactNode; driving
           {t("mapLoading")}
         </p>
       ) : null}
-      {map ? <MapStyle map={map} driving3d={driving3d} /> : null}
+      {map ? <MapStyle map={map} directions={directions} driving3d={driving3d} /> : null}
       {/* Children render immediately (search works before the style has loaded); map-dependent
           components get null from useMap() until then and must handle it. */}
       <FailureContext.Provider value={failure}>{children}</FailureContext.Provider>

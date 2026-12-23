@@ -9,7 +9,7 @@ import type { Place } from "../search/photon.ts";
 import { useAppState, useDispatch } from "../state.tsx";
 import { categoryIcon } from "../ui/categories.ts";
 import { Icon } from "../ui/Icon.tsx";
-import { mapPadding } from "../ui/layout.ts";
+import { fitPadding, mapPadding } from "../ui/layout.ts";
 import {
   filteredFloors,
   INSIDE_KINDS,
@@ -142,7 +142,7 @@ export function AtThisPlace({ inside }: { inside: Inside }) {
         [w, s],
         [e, n],
       ],
-      { padding: mapPadding(40) },
+      fitPadding(map),
     );
     const zoom = camera?.zoom ?? INDOOR_ZOOM;
     map.flyTo({

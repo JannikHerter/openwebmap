@@ -96,7 +96,7 @@ index b63540d..0fc057e 100644
          placement.updateBucketOpacities(*this, state, seenIds);
          placementChangesUploaded = false;
 diff --git a/src/mln/renderer/buckets/symbol_bucket.hpp b/src/mln/renderer/buckets/symbol_bucket.hpp
-index 8b0c416..29fa3d1 100644
+index 3b507c6..fc2ccc8 100644
 --- a/src/mln/renderer/buckets/symbol_bucket.hpp
 +++ b/src/mln/renderer/buckets/symbol_bucket.hpp
 @@ -280,9 +280,12 @@ public:
@@ -112,9 +112,9 @@ index 8b0c416..29fa3d1 100644
 +                        const TransformState&,
 +                        const RenderTile&,
 +                        mln::unordered_set<uint32_t>&) override;
-     bool hasTextData() const;
-     bool hasIconData() const;
-     bool hasSdfIconData() const;
+     void retainFeatureProperties(const std::string& featureId, std::shared_ptr<const PropertyMap> properties) {
+         retainedFeatureProperties.emplace(featureId, std::move(properties));
+     }
 diff --git a/src/mln/text/collision_index.cpp b/src/mln/text/collision_index.cpp
 index 570c51a..cb4ac46 100644
 --- a/src/mln/text/collision_index.cpp

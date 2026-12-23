@@ -1,51 +1,40 @@
-# Region definition shared by the data scripts.
-# A region is a list of Geofabrik extracts + Photon country dumps + country boundary
-# relations + a bounding box for tiles.
-# To add a country: append it to the four lists and widen the bbox; the apps, the places
-# service and more have copies of the region too: the checklist in
-# docs/research/2026-12-expansion-audit.md#how-to-add-a-country names every file.
-# The two download sites name some countries differently (Photon: "luxemburg",
-# "switzerland-liechtenstein", "france-monacco"; Geofabrik has Liechtenstein and Monaco on
-# their own): check both folders.
+# shellcheck shell=bash
+# Region shared by the data scripts. One row per country, in import order.
+# To expand, add a row, widen TILES_BBOX and regenerate the clients. See
+# docs/research/2026-12-expansion-audit.md#how-to-add-a-country for the checklist.
+#
+# country <ISO code> <OSM admin_level=2 relation> <Geofabrik path> [Photon path]
+# Use the complete country relation for Valhalla's admins.sqlite (e.g. NL 2323309,
+# not the European part 47796). Photon sometimes spells a name differently or
+# shares one dump between neighbours. Never import a shared dump twice.
+COUNTRY_CODES=() COUNTRY_RELATIONS=() GEOFABRIK_EXTRACTS=() PHOTON_COUNTRIES=()
+country() {
+  local photon=${4:-$3}
+  COUNTRY_CODES+=("$1")
+  COUNTRY_RELATIONS+=("$2")
+  [[ " ${GEOFABRIK_EXTRACTS[*]} " == *" $3 "* ]] || GEOFABRIK_EXTRACTS+=("$3")
+  [[ " ${PHOTON_COUNTRIES[*]} " == *" $photon "* ]] || PHOTON_COUNTRIES+=("$photon")
+}
+country de 51477   europe/germany
+country nl 2323309 europe/netherlands
+country be 52411   europe/belgium
+country lu 2171347 europe/luxembourg   europe/luxemburg
+country at 16239   europe/austria
+country ch 51701   europe/switzerland  europe/switzerland-liechtenstein
+country li 1155955 europe/liechtenstein europe/switzerland-liechtenstein
+unset -f country
 
-GEOFABRIK_EXTRACTS=(
-  "europe/germany"
-  "europe/netherlands"
-  "europe/belgium"
-  "europe/luxembourg"
-  "europe/austria"
-  "europe/switzerland"
-  "europe/liechtenstein"
-)
-# GraphHopper's download folder spells it "luxemburg", and has one dump for Switzerland and
-# Liechtenstein together
-PHOTON_COUNTRIES=(
-  "europe/germany"
-  "europe/netherlands"
-  "europe/belgium"
-  "europe/luxemburg"
-  "europe/austria"
-  "europe/switzerland-liechtenstein"
-)
-# OSM relation ids of the countries' boundaries (admin_level=2), fetched complete for
-# Valhalla's admins.sqlite (see download_boundaries in download.sh). Look them up on
-# openstreetmap.org (search the country, "boundary=administrative, admin_level=2"); for a
-# kingdom/overseas country use the admin_level=2 relation, not the mainland one.
-COUNTRY_RELATIONS=(
-  51477   # Deutschland
-  2323309 # Nederland (Koninkrijk der Nederlanden; 47796 is only the European part, level 3)
-  52411   # België / Belgique / Belgien
-  2171347 # Lëtzebuerg
-  16239   # Österreich
-  51701   # Schweiz / Suisse / Svizzera / Svizra
-  1155955 # Liechtenstein
-)
-# ISO codes of the countries, for the Overture places (build-overture.sh)
-OVERTURE_COUNTRIES=(DE NL BE LU AT CH LI)
-# west,south,east,north — also update REGION_BOUNDS in apps/web/src/config.ts and
-# apps/android/.../core/geo/Region.kt (Android refuses routes outside its copy), REGION in
-# apps/places/src/region.ts, then export-native-style (the Android styles carry the box)
+# The Overture places use the same list of ISO codes, in upper case.
+# shellcheck disable=SC2034 # read by build-overture.sh after sourcing this file
+OVERTURE_COUNTRIES=("${COUNTRY_CODES[@]^^}")
+# After changing the list or either value, run node scripts/data/region-clients.ts
+# (pass the new graph's admins.sqlite for additional countries) and export-native-style.
+# west,south,east,north — full detail rectangle, including the space between countries
 TILES_BBOX="2.5,45.8,17.2,55.1"
+# Sum of straight-line legs for cars, trucks and motorcycles. Benchmark the longest
+# trips before raising this: ordinary far-apart endpoints can already take seconds.
+# shellcheck disable=SC2034 # valhalla-limits.sh and region-clients.ts
+ROAD_ROUTE_LIMIT_M=1500000
 # Opt-in, off by default: TILES_REGION=<GeoJSON Polygon/MultiPolygon file> makes the basemap
 # and terrain extracts (download.sh tiles, download-terrain.sh) follow that outline instead
 # of the bbox, e.g. DE, NL, BE and LU + 10 km: basemap 9.4 → 7.6 GB, terrain 1.5 → 1.1 GB.

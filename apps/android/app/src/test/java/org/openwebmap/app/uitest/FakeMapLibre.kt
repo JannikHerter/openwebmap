@@ -15,6 +15,7 @@ import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.geometry.LatLngQuad
 import org.maplibre.android.maps.MapLibreMapOptions
+import org.maplibre.android.maps.RenderingStats
 import org.maplibre.android.maps.renderer.MapRenderer
 import org.maplibre.android.storage.FileSource
 import org.maplibre.android.style.layers.BackgroundLayer
@@ -184,6 +185,17 @@ class ShadowNativeMapView {
     fun nativeMoveBy(dx: Double, dy: Double, durationMs: Long) {
         val (cx, cy) = middle()
         moveTo(nativeLatLngForPixel((cx - dx).toFloat(), (cy - dy).toFloat()), -1.0, -1.0, -1.0, null, durationMs)
+        if (durationMs == 0L) frame()
+    }
+
+    /** During a finger's drag only a drawn frame makes MapLibre call its `OnCameraMoveListener`s. */
+    private fun frame() = main.post {
+        if (ReflectionHelpers.getField<Boolean>(real, "destroyed")) return@post
+        ReflectionHelpers.callInstanceMethod<Unit>(
+            real, "onDidFinishRenderingFrame",
+            ClassParameter.from(Boolean::class.javaPrimitiveType, true),
+            ClassParameter.from(RenderingStats::class.java, RenderingStats()),
+        )
     }
 
     @Implementation

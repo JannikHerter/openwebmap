@@ -112,6 +112,8 @@ export async function fetchRouteTraffic(
  * an hour), as it does for the route this time is compared with. So each piece departs when
  * the car gets there, not now: a jam 200 km ahead must not count in full here when the
  * other route gives it no weight. The pieces are timed one after the other for that.
+ *
+ * With `live` false: how long it takes without live traffic.
  */
 export async function fetchLiveTimeS(
   shape: LngLat[],
@@ -120,6 +122,7 @@ export async function fetchLiveTimeS(
   stops: number[],
   signal?: AbortSignal,
   now = Date.now(),
+  live = true,
 ): Promise<number | undefined> {
   // A turnaround matched across a stop can leave only the first leg in trip.summary.
   const chunks = chunkShape(shape, undefined, stops);
@@ -135,7 +138,7 @@ export async function fetchLiveTimeS(
         encoded_polyline: encodePolyline(points, 6),
         shape_match: "walk_or_snap",
         costing,
-        costing_options: costingOptions("auto", options, true),
+        costing_options: costingOptions("auto", options, live),
         date_time: departure(now, total),
         directions_type: "none",
       },
@@ -144,7 +147,7 @@ export async function fetchLiveTimeS(
     // A split trace puts the rest in alternates. Never compare a partial time.
     if (data?.alternates?.length) return undefined;
     const speed = routeSpeed("auto", options);
-    if (speed && data?.trip) await adjustMotorwayTime(data.trip, speed, true, signal);
+    if (speed && data?.trip) await adjustMotorwayTime(data.trip, speed, live, signal);
     if (data?.trip?.speedIncomplete) return undefined;
     const time = data?.trip?.summary?.time;
     if (typeof time !== "number") return undefined;

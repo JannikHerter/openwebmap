@@ -97,6 +97,7 @@ fun SettingsPanel(vm: AppViewModel, prefs: Prefs, requestLocation: () -> Unit = 
                 OwmIcon(R.drawable.ic_chevron_down, null, size = 20.dp)
             }
         }
+        GuidanceVoiceSetting(vm.strings.locale, prefs.guidanceVoice, vm::setGuidanceVoice)
         SwitchRow(stringResource(R.string.navigationNorthUp), prefs.navigationNorthUp, onChange = vm::setNavigationNorthUp)
         SwitchRow(stringResource(R.string.simulation), prefs.simulate, hint = stringResource(R.string.simulationHint)) { vm.setSimulate(it) }
 

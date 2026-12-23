@@ -41,8 +41,6 @@ spec = importlib.util.spec_from_file_location("ov", ${JSON.stringify(SCRIPT)})
 ov = importlib.util.module_from_spec(spec); spec.loader.exec_module(ov)
 `;
 
-// Building both archives can take over 10 s under load. The scripts project's testTimeout
-// doesn't apply to hooks, so give this setup the same minute.
 beforeAll(() => {
   dir = mkdtempSync(join(tmpdir(), "owm-offline-virtual-"));
   mkdirSync(join(dir, ".sources"));
@@ -112,7 +110,7 @@ write_map(sys.argv[3], 2, ov.gz(meta), *ov.build_directories(out, 16384 - ov.HEA
     join(dir, "plain.pmtiles"),
     join(dir, "overview.pmtiles"),
   );
-}, 60_000);
+});
 
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 

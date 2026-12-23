@@ -50,7 +50,9 @@ export default defineConfig({
     storageState: fullMapStorage(baseURL),
   },
   projects: [
-    { name: "desktop", use: { ...devices["Desktop Chrome"] } },
+    // Without the tests of the phone's layout, tagged `@phone`. (A test that skips itself here
+    // costs a browser and a page all the same.)
+    { name: "desktop", grepInvert: /@phone/, use: { ...devices["Desktop Chrome"] } },
     // Without the tests tagged `@desktop`: what they check (requests, the URL, saved data, map
     // layers, texts) is the same code in both layouts (docs/development.md#tests).
     { name: "mobile", grepInvert: /@desktop/, use: { ...devices["Pixel 7"] } },
@@ -62,6 +64,9 @@ export default defineConfig({
     ? {
         webServer: {
           command: unbundled ? "pnpm dev" : "node scripts/e2e-server.ts",
+          // the bundler's threads are of no use to the server, and starting them costs more CPU
+          // than all else it does (the build itself uses them all, scripts/e2e-server.ts)
+          env: unbundled ? {} : { ROLLDOWN_WORKER_THREADS: "1" },
           url: devUrl,
           reuseExistingServer: true,
           timeout: 180_000,

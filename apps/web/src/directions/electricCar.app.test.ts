@@ -1,4 +1,4 @@
-// @vitest-environment happy-dom
+// @vitest-environment page
 import type { ChargeLocation, ChargingResponse } from "@openwebmap/shared";
 import { decodePolyline } from "@openwebmap/shared/polyline";
 import { expect, test } from "vitest";

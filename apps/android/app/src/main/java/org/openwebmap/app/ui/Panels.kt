@@ -57,6 +57,7 @@ import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
@@ -178,6 +179,7 @@ internal fun PanelContent(
     layout: PaneLayout,
     requestLocation: () -> Unit,
     steps: StepsState?,
+    measureTarget: State<LngLat?>,
 ) {
     when (ui.panel) {
         Panel.HOME -> HomePanel(vm, saved)
@@ -205,7 +207,7 @@ internal fun PanelContent(
         Panel.OFFLINE -> OfflinePanel(vm, ui, prefs)
         Panel.OFFLINE_AREA -> Unit // its frame and controls share the map in OwmScreen
         Panel.REACH -> ui.reach?.let { ReachPanel(vm, it) }
-        Panel.MEASURE -> ui.measure?.let { MeasurePanel(vm, it) }
+        Panel.MEASURE -> ui.measure?.let { MeasurePanel(vm, it, measureTarget) }
         Panel.TRAFFIC -> TrafficPanel(vm, ui, prefs)
         Panel.LICENCES -> LicencesPanel(vm)
         Panel.TIMELINE -> ui.timeline?.let { TimelinePanel(vm, it, prefs) }

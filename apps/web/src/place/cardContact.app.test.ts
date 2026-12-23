@@ -1,4 +1,4 @@
-// @vitest-environment happy-dom
+// @vitest-environment page
 import type { PlaceMediaResponse, WarningsResponse } from "@openwebmap/shared";
 import { expect, test, vi } from "vitest";
 import { click, openApp, screen, waitFor, within } from "../test/app.tsx";

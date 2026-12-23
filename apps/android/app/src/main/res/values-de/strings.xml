@@ -253,6 +253,7 @@
     <string name="options">Optionen</string>
     <string name="optionsOn">%1$s aktiv</string>
     <string name="outsideRegion">Keine Route: OpenWebMap deckt Deutschland, Österreich, die Schweiz, Liechtenstein und die Benelux-Länder ab.</string>
+    <string name="outsideRoutingArea">Ein Stopp liegt außerhalb des Gebiets, in dem OpenWebMap Routen planen kann.</string>
     <string name="parking">Parken</string>
     <string name="pharmacy">Apotheken</string>
     <string name="phone">Telefon</string>
@@ -269,6 +270,7 @@
     <string name="recent">Zuletzt gesucht</string>
     <string name="recentCleared">Zuletzt gesuchte Orte gelöscht</string>
     <string name="recenter">Zentrieren</string>
+    <string name="routeOverview">Verbleibende Route anzeigen</string>
     <string name="removePlace">%1$s entfernen</string>
     <string name="removeStop">Zwischenstopp entfernen</string>
     <string name="reportedBy">Quelle: %1$s</string>
@@ -409,6 +411,14 @@
     <string name="tryAgain">Erneut versuchen</string>
     <string name="viaRoads">über</string>
     <string name="voiceGuidance">Sprachansagen</string>
+    <string name="guidanceVoice">Navigationsstimme</string>
+    <string name="voiceAutomatic">Automatisch</string>
+    <string name="voiceLanguage">Offline-Stimmen für %1$s</string>
+    <string name="voiceFallback">Die gespeicherte Stimme ist nicht verfügbar. Die Auswahl erfolgt automatisch.</string>
+    <string name="voiceFailed">Die Stimme konnte nicht abgespielt werden. Probieren Sie eine andere oder prüfen Sie die Einstellungen für die Sprachausgabe.</string>
+    <string name="voiceSettings">Systemeinstellungen öffnen</string>
+    <string name="voiceTest">Stimme testen</string>
+    <string name="voiceSample">An der nächsten Kreuzung rechts abbiegen.</string>
     <string name="voiceFull">Wegbeschreibung und Warnungen</string>
     <string name="voiceAlertsOnly">Nur Warnungen</string>
     <string name="voiceMuted">Stumm</string>
@@ -893,8 +903,8 @@
     <string name="junctionsFailed">Die Knotenpunkt-Route konnte gerade nicht geplant werden.</string>
     <string name="directionsFromHere">Route von hier</string>
     <string name="measureDistance">Entfernung messen</string>
-    <string name="measureHint">Tippen Sie auf die Karte, um Punkte zu setzen.</string>
-    <string name="measureMore">Tippen für weitere Punkte.</string>
+    <string name="measureHint">Karte ziehen, um die Gesamtlänge zu sehen, oder antippen, um einen Punkt zu setzen.</string>
+    <string name="measureAdd">Punkt hinzufügen</string>
     <string name="undo">Rückgängig</string>
     <string name="done">Fertig</string>
     <string name="reachable">Erreichbar in</string>
@@ -959,6 +969,7 @@
     <string name="transitPartlyBelgium">Belgische Busse, Straßenbahnen und Züge sind noch nicht enthalten: hier stehen nur grenzüberschreitende Züge.</string>
     <string name="transitNotInAustria">Öffentlicher Verkehr in Österreich ist noch nicht verfügbar: die Fahrpläne fehlen in OpenWebMap.</string>
     <string name="transitPartlyAustria">Österreichische Busse, Straßenbahnen und Züge sind noch nicht enthalten: hier stehen nur grenzüberschreitende Linien.</string>
+    <string name="transitTimetablesMissing">Für diese Fahrt fehlen lokale Fahrpläne. Einige grenzüberschreitende Verbindungen können trotzdem erscheinen.</string>
     <string name="networkInternational">Internationale Route</string>
     <string name="networkNational">Nationale Route</string>
     <string name="networkRegional">Regionale Route</string>

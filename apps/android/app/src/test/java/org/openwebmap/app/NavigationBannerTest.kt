@@ -12,10 +12,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.FontScale
 import androidx.compose.ui.test.ForcedSize
@@ -23,15 +25,20 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.then
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
+import androidx.test.espresso.Espresso
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -58,6 +65,8 @@ import org.openwebmap.app.core.nav.NavState
 import org.openwebmap.app.core.nav.Progress
 import org.openwebmap.app.core.nav.RouteStatus
 import org.openwebmap.app.core.nav.VoiceMode
+import org.openwebmap.app.core.text.DistanceUnits
+import org.openwebmap.app.core.text.formatDistance
 import org.openwebmap.app.core.text.formatDuration
 import org.openwebmap.app.core.text.tidyInstruction
 import org.openwebmap.app.core.text.withOneLanguage
@@ -65,6 +74,7 @@ import org.openwebmap.app.data.Prefs
 import org.openwebmap.app.data.ThemeChoice
 import org.openwebmap.app.ui.ArrivalRating
 import org.openwebmap.app.ui.Load
+import org.openwebmap.app.ui.LocalDistanceUnits
 import org.openwebmap.app.ui.NavEventCard
 import org.openwebmap.app.ui.NavigationMapButtons
 import org.openwebmap.app.ui.NavigationOverlay
@@ -121,6 +131,7 @@ class NavigationBannerTest {
     }
 
     private var state by mutableStateOf(driving)
+    private var units by mutableStateOf(DistanceUnits.KILOMETRES)
 
     private val layersAndCredits: @Composable () -> Unit = {
         NavigationMapButtons(
@@ -131,22 +142,24 @@ class NavigationBannerTest {
 
     private fun show(card: @Composable (Modifier) -> Unit = {}, arrival: @Composable () -> Unit = {}) = compose.setContent {
         OwmTheme(ThemeChoice.LIGHT) {
-            Box(Modifier.fillMaxSize()) {
-                NavigationOverlay(
-                    state = state,
-                    following = true,
-                    voiceUnavailable = false,
-                    layersAndCredits = layersAndCredits,
-                    layout = PaneLayout.Sheet,
-                    strings = container.strings,
-                    onRecenter = {},
-                    onVoiceMode = { state = state.copy(voiceMode = it) },
-                    onStop = {},
-                    onTopHeight = {},
-                    onBottomHeight = {},
-                    card = card,
-                    arrival = arrival,
-                )
+            CompositionLocalProvider(LocalDistanceUnits provides units) {
+                Box(Modifier.fillMaxSize()) {
+                    NavigationOverlay(
+                        state = state,
+                        following = true,
+                        voiceUnavailable = false,
+                        layersAndCredits = layersAndCredits,
+                        layout = PaneLayout.Sheet,
+                        strings = container.strings,
+                        onToggleCamera = {},
+                        onVoiceMode = { state = state.copy(voiceMode = it) },
+                        onStop = {},
+                        onTopHeight = {},
+                        onBottomHeight = {},
+                        card = card,
+                        arrival = arrival,
+                    )
+                }
             }
         }
     }
@@ -164,6 +177,51 @@ class NavigationBannerTest {
             assertEquals(choice, state.voiceMode)
             compose.onNodeWithTag("navInstruction").assertIsDisplayed()
         }
+    }
+
+    @Test
+    fun stepsFollowTheDriveAndBackReturnsToTheCurrentTurn() {
+        show()
+        val progress = driving.progress!!
+        val locale = Locale.forLanguageTag(container.strings.locale)
+        val list = compose.onNodeWithTag("navStepsList")
+        fun step(text: String) = compose.onNode(hasText(text) and hasAnyAncestor(hasTestTag("navStepsList")))
+        fun eta(tag: String) = compose.onNodeWithTag(tag).fetchSemanticsNode().config[SemanticsProperties.Text].single()
+
+        compose.onNodeWithTag("navSteps").performTouchInput { click() }
+        step(route.maneuvers.first().instruction).assertDoesNotExist()
+        step(turn).assertIsDisplayed()
+        step(formatDistance(progress.distanceToNextM, locale)).assertIsDisplayed()
+        step(formatDistance(route.maneuvers[1].lengthM, locale)).assertIsDisplayed()
+        assertEquals(eta("navEta"), eta("navStepsEta"))
+        compose.onNodeWithTag("navItinerary").keepPicture("NavigationBannerTest/drive-steps")
+        units = DistanceUnits.MILES
+        step(formatDistance(progress.distanceToNextM, locale, units)).assertIsDisplayed()
+        step(formatDistance(route.maneuvers[1].lengthM, locale, units)).assertIsDisplayed()
+        units = DistanceUnits.KILOMETRES
+
+        // Pass a turn while reading. The next one now uses the live distance.
+        state = driving.copy(progress = progress.copy(
+            nextIndex = 2, next = route.maneuvers[2], after = route.maneuvers[3], distanceToNextM = 8.0, remainingS = 60.0,
+        ))
+        step(turn).assertDoesNotExist()
+        step(formatDistance(8.0, locale)).assertIsDisplayed()
+        list.performScrollToNode(hasText(route.maneuvers.last().instruction))
+        step(route.maneuvers.last().instruction).assertIsDisplayed()
+        compose.onNodeWithTag("navStepsEta").assertIsDisplayed()
+        assertEquals(eta("navEta"), eta("navStepsEta"))
+        Espresso.pressBack()
+        list.assertDoesNotExist()
+        compose.onNodeWithTag("navInstruction").assertTextContains(route.maneuvers[2].instruction)
+
+        compose.onNodeWithTag("navSteps").performClick()
+        compose.onNodeWithContentDescription(app.getString(R.string.back)).performClick()
+        list.assertDoesNotExist()
+        compose.onNodeWithTag("navSteps").performClick()
+        state = state.copy(status = RouteStatus.REROUTING)
+        list.assertDoesNotExist()
+        compose.onNodeWithTag("navSteps").assertDoesNotExist()
+        compose.onNodeWithTag("navStatus").assertIsDisplayed()
     }
 
     @Test
@@ -323,7 +381,7 @@ class NavigationBannerTest {
                         NavigationOverlay(
                             state = state, following = following, voiceUnavailable = voiceUnavailable, layersAndCredits = layersAndCredits,
                             layout = chooseLayout(size.width.value, size.height.value, null, navigating = true),
-                            strings = container.strings, onRecenter = { following = true }, onVoiceMode = { state = state.copy(voiceMode = it) }, onStop = { stopped = true },
+                            strings = container.strings, onToggleCamera = { following = !following }, onVoiceMode = { state = state.copy(voiceMode = it) }, onStop = { stopped = true },
                             onTopHeight = {}, onBottomHeight = {},
                         )
                     }
@@ -349,8 +407,9 @@ class NavigationBannerTest {
             assertTrue("Lanes clipped at $size", bounds("navLanes").height >= 27 * dp)
             bounds("navInstruction")
             bounds("navEta")
-            for (tag in listOf("navVoice", "navStop")) {
+            for (tag in listOf("navOverview", "navSearch", "navVoice", "navStop")) {
                 val button = bounds(tag)
+                assertTrue("$tag clipped at $size", button.width >= 39 * dp && !button.overlaps(speed))
                 assertTrue("$tag at $size: $button of $window", button.height >= 39 * dp && button.bottom <= window.bottom + 1)
             }
             compose.onNodeWithTag("window").keepPicture("NavigationBannerTest/drive-$width-$fontScale")
@@ -360,10 +419,10 @@ class NavigationBannerTest {
         checkWindow(600, 380, 1.5f)
         checkWindow(640, 390, 1.5f)
         checkWindow(568, 320, 1.5f)
-        // A sign and the voice warning must not push the lanes out of view. Panning
-        // brings back Recenter without taking any width from the arrival time.
+        // A sign and the voice warning must not push the lanes out of view. Switching
+        // to overview brings back Recenter without taking width from the arrival time.
         val eta = bounds("navEta")
-        following = false
+        compose.onNodeWithTag("navOverview").performTouchInput { click() }
         voiceUnavailable = true
         val exit = turn.copy(type = 18, sign = ManeuverSign("16", listOf("A 3", "A 4"), listOf("Oberhausen", "Frankfurt")))
         state = state.copy(progress = state.progress!!.copy(next = exit))
@@ -392,7 +451,7 @@ class NavigationBannerTest {
                     NavigationOverlay(
                         state = state, following = true, voiceUnavailable = false, layersAndCredits = layersAndCredits,
                         layout = layout, strings = container.strings,
-                        onRecenter = {}, onVoiceMode = {}, onStop = {}, onTopHeight = {}, onBottomHeight = {},
+                        onToggleCamera = {}, onVoiceMode = {}, onStop = {}, onTopHeight = {}, onBottomHeight = {},
                         card = { m -> NavEventCard(long, Load.DONE, container.strings, onClose = {}, modifier = m) },
                     )
                 }
