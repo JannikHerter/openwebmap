@@ -599,7 +599,7 @@ if [[ $file == \${STUB_STALE:-} ]]; then echo stale >"\${dest#*:}"; else cp "$so
   });
 
   it("checks the disk again from the dumps, for an import of more countries than the live index holds", async () => {
-    // a sparse 400 GiB dump, fresh, so the download keeps it: format 2 asks 9x, format 3 2.5x
+    // a sparse 400 GiB dump, fresh, so the download keeps it: format 2 asks 9x, format 3 3x
     const photon = join(serveData(), "photon");
     mkdirSync(photon, { recursive: true });
     execFileSync("truncate", ["-s", "400G", join(photon, "germany.jsonl.zst")]);
@@ -615,7 +615,7 @@ if [[ $file == \${STUB_STALE:-} ]]; then echo stale >"\${dest#*:}"; else cp "$so
       return /by the dumps \((\d+) GB\) the import needs (\d+) GB/.exec(r.out)?.slice(1);
     };
     expect(await needs(2)).toEqual(["400", "3600"]);
-    expect(await needs(3)).toEqual(["400", "1000"]);
+    expect(await needs(3)).toEqual(["400", "1200"]);
     expect(build("index")).toBe("old");
   });
 

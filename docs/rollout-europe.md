@@ -67,6 +67,8 @@ docker pull "$(sed -n 's/^OWM_IMAGES=//p' infra/.env)/tiles:$(git rev-parse HEAD
   reports no problem, and the site answers a search, a car route and a public transport plan.
   `https://openwebmap.org/api/transit/v1/credits` shows the publishers. The last `docker pull` must succeed:
   `tiles` is a new package, and a new package on ghcr.io can start out private.
+- **At the first start** the traffic service packs its cache of matched places once (#742, seconds). An older version can't read
+  the packed ones: after going back it matches all places again, NDW's travel times take about 35 min (estimated).
 - **Go back:** put the old commit into `OWM_VERSION`, `git checkout <old commit>`, then the same `pull` and `up`. After
   step 3 or 4, first do ["Go back" of step 3](#go-back-after-step-3).
 - **Saxony's aerial photos** (#726): old tiles with a white line at the border would stay for 30 days. On
@@ -104,20 +106,32 @@ more have to be uploaded (uncompressed: 18 min at 40 Mbit/s).
 | Basemap (#724) | `ls -l data/tiles/basemap.pmtiles`: about 10.5 GB instead of 12.6 |
 | Shields (#729) | the Autobahn number is a hexagon, Swiss motorways are red |
 | Region (#712) | `curl -s https://openwebmap.org/tiles/region.json` names seven countries |
+| Matching in less memory (#744) | `grep -A3 '"grid"' data/valhalla/valhalla.json` has `"cache_size": 200` |
 | Lower bounds (#730) | `docker logs openwebmap-valhalla-1 2>&1 \| grep -i "lower bounds"` after a long route says `Lower bounds …: … vertices`, not `No lower bounds`; a bike ride Köln–Berlin works |
 | Packed graph (#717) | `findmnt -t erofs` lists `data/valhalla/packed`; `ls -l data/valhalla/valhalla_tiles.tar` is a link |
 | Offline regions | `tail data/logs/build-offline.log` ends without an error (1–3 h later) |
 
 - **Terrain** (#725) stays as it is: the server keeps a terrain file for 90 days, so the smaller one comes with the
   first update after 2027-03-11. `FORCE=1` does it now, but downloads everything else again too. It saves 0.5 GB.
-- **If it stops:** each part is checked with a real query and swapped back by itself. Fix the cause, then
-  go on at the upload. `STEPS` leaves out the timetables: without it, your PC's old ones would replace the server's.
+- **If it stops:** each part is checked with a real query and swapped back by itself. Fix the cause, then go on where it
+  stopped (more cases: hosting.md, just above [The tiles phase](hosting.md#the-tiles-phase)):
+  - *The build on your PC failed:* run `scripts/data/monthly-update.sh $box` again. Don't go on at the upload, it would send
+    what the PC still has from last time.
+  - *Only the search import on the server failed:*
 
-  ```bash
-  STEPS="download tiles terrain overture worship search routing overlays" \
-    scripts/data/remote-build.sh local $box fetch swap
-  scripts/data/monthly-update.sh $box offline
-  ```
+    ```bash
+    STEPS=search scripts/data/remote-build.sh local $box search swap
+    scripts/data/monthly-update.sh $box offline
+    ```
+
+  - *The build was finished, the upload or the swap stopped.* `STEPS` leaves out the timetables: without it, your PC's old
+    ones would replace the server's.
+
+    ```bash
+    STEPS="download tiles terrain overture worship search routing overlays" \
+      scripts/data/remote-build.sh local $box fetch swap
+    scripts/data/monthly-update.sh $box offline
+    ```
 
 - **Single parts**, for example only the map: `STEPS="tiles" scripts/data/remote-build.sh local $box`.
 
@@ -133,8 +147,8 @@ cp -al data/keep/valhalla data/valhalla-old
 if [ -e data/valhalla-old/packed.erofs ]; then   # the kept graph was packed already
   sudo /usr/local/sbin/owm-packed-files mount "$PWD/data/valhalla-old"
 fi
-ls -lL data/valhalla-old/valhalla_tiles.tar      # must show the graph (8 GB or more), or stop here
-scripts/data/build-routing.sh rollback
+# (only with a graph in it)
+ls -lL data/valhalla-old/valhalla_tiles.tar && scripts/data/build-routing.sh rollback
 
 # search (also needed before an older geocoder image: nobody tried it with the new index)
 cp -al data/keep/index data/geocoder/index.next
@@ -213,11 +227,13 @@ Example: France and Monaco (`fr`, `mc`; one extract has both). The complete chec
    Overture deletes the release they come from after about 60 days: after mid-February 2027 the update stops and says so.
    Then [take a newer one](data-sources/addresses.md#a-new-release) first.
 
-2. **Decide two things** that start with the country:
+2. **Decide what starts** with the country:
    - *Timetables:* all its usable feeds come with it. France has 285 (4 today in all). To leave them out at first, set
      `TRANSIT_COUNTRIES: "de nl be lu at ch li"` as an environment variable of the import in
      `.github/workflows/transit-import.yml`.
    - *Traffic:* its feeds start with the next deploy.
+   - *Search:* a name alone can now find a namesake there. With all 53 countries of Europe the first result was right for 74.0 %
+     instead of 74.8 % of 13,978 queries (#745), addresses stayed as they were. For one more country this wasn't measured.
 3. **Change the code**, on a branch:
    - `scripts/data/regions.sh`: add `fr` and `mc` to `SERVED`, one per line.
    - `node scripts/data/region-clients.ts` and `node scripts/data/transit-credits.ts`.
@@ -258,7 +274,7 @@ openwebmap.org: 337 GB of disk, of which 323 GB can be used, 16 GB of memory wit
 | Basemap | 12.6 m | 10.5 e | 23.8 e | 36.7 m | #724: Europe 43.5 → 36.7. Others: −16 to −17 % |
 | World overview, shields, our layers | 1.9 m | 1.9 e | 3.5 e | 6 e | layers grow with the OSM data |
 | Terrain | 2.4 m | 1.9 m | 5.7 e | 14.2 m | #725: Europe 18.0 → 14.2. About 20: −21 % of 7.2 (trial) |
-| Search index | 4.1 m | 4.3 e | 8 e | 17 e | without registers and new languages: 7.4 m, 15.1 m; Overture's registers of all eleven countries: +1.2 m (#735) |
+| Search index | 4.1 m | 4.3 e | 8 e | 17 e | without registers and new languages: 3.4 m, 7.4 m, 15.1 m (#745); Overture's registers of all eleven countries: +1.2 m (#735) |
 | Routing graph, packed, with `traffic.tar` | 9.2 m (plain) | 3.8 m | 9 e | 16 e | #717: 43 % of 19 (trial) and ~35 e |
 | Lower bounds for long routes, packed | – | 3.4 m | 7 e | 12 e | #730: plain 5.8 m, 12 and 20 e; packed 59 % m |
 | Timetables, packed | 2.3 m (plain) | 0.5 m | 3 e | 5 e | Europe plain: 21 m; packed 24 % as today's |
@@ -304,11 +320,11 @@ without the file cache.
 |---|---|---|---|---|
 | Valhalla, 9.5 GB | 2.6 m, 4.5 m with cache | not measured | not measured | process memory follows the requests, not the graph; the file cache it needs grows |
 | MOTIS, 2 GB | 0.4 m, at its limit m | not measured | **2 GB is too little** m: killed with 4 clients | a patch that needs 1.2 GB m isn't in this rollout |
-| Traffic, 1.09 GB | 0.49 m, 0.77 m | 0.55–0.63 e | 0.55–0.63 e | linear from the feeds known today |
+| Traffic, 1.09 GB | 0.49 m, 0.77 m; after: 0.44 m, 0.52 m in a container | not measured | not measured | #742: with three times today's feeds 0.34 instead of 0.64 on the main thread m |
 | Places, 768 MB | 0.49 m, 0.81 m | below Europe's | 0.44 m | #720, three times today's charging data; without the rain radar |
 | Transit, 768 MB | 0.24 m, 0.28 m | below Europe's | 0.53, peak 0.68 m | #727: 1,044 sharing systems, 40 realtime feeds |
-| Geocoder, 1.25 GB | 0.05 m, 0.10 m | not measured | not measured in service | |
-| Gateway, 128 MB | not measured here | same | same | doesn't depend on the region |
+| Geocoder, 1.25 GB | 0.05 m, 0.10 m | below Europe's | 0.26 m, and 0.74 of the index in the file cache m | #745, on a runner: a key press takes 11 ms (median), the first typo after a start over a second |
+| Gateway, 128 MB | 0.05 m with full queues | same | same | #746: at most 400 requests wait for Valhalla, more get a 503 at once |
 | *Data update on the server* | search import 4.3 m | 4.3 e | 4.0 m | [the search phase](hosting.md#the-search-phase) |
 
 So **the timetables are the first thing that doesn't fit**, before the disk: with many countries' feeds MOTIS needs a higher limit
@@ -320,7 +336,7 @@ Without new timetables (`TRANSIT_COUNTRIES`) this doesn't come up.
 | | Seven | All of Europe | Source |
 |---|---|---|---|
 | Routing graph | 12 GB of memory at most e | building in a 14 GB limit, not finished yet | #723 |
-| Search index | 68 min on the server m | 35 min on a runner m | |
+| Search index | before: 68 min on the server m; now 10 min on a runner m, not measured on the server | 35 to 50 min on a runner m, 24 GB of disk | #745 |
 | Timetables | 4.5 GB, 1 min m | 15.6–17.1 GB with swap, 8.5–13 min m | #716 |
 | Basemap, slimmed | | 22 min on 4 cores m, 80 GB of disk while both are there e | #724 |
 

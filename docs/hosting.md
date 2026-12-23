@@ -38,7 +38,9 @@ serving. 8 GB works with slower routing ([Smaller boxes](#smaller-boxes)).
   graph swap; on an existing graph run the script once and restart Valhalla). With 3 GB for
   Valhalla that made it ~26 % faster; with RAM to spare it costs ~5 % throughput under
   parallel load (`VALHALLA_CLEAR_RESERVED_MEMORY=0` turns it off).
-  `mjolnir.max_cache_size` doesn't matter (the tiles are read from the mmap'd tar).
+  It also limits what map matching keeps in memory (`meili.grid.cache_size`): with the default it
+  grows with the area matched, and the traffic service matches places everywhere after each new
+  graph. `mjolnir.max_cache_size` doesn't matter (the tiles are read from the mmap'd tar).
 - **Search:** ~0.1 GB process, its limit is index cache (`architecture.md`).
 - **Public transport:** MOTIS ~0.4 GB heap with realtime plus the timetable in the page
   cache: 2 GB is fine with the Swiss timetable, 1.5 GB works a little slower (departures;
@@ -46,13 +48,11 @@ serving. 8 GB works with slower routing ([Smaller boxes](#smaller-boxes)).
   ~0.45 GB while it computes plans with shared vehicles (three at a time; 512 MB limit). It asks Valhalla
   for one tree per side for walks and up to ~35 for a plan with sharing, so Valhalla's CPU
   and cache are shared with it ([data-sources/transit.md#streets](data-sources/transit.md#streets)).
-- **traffic, places, gateway:** ~1 GB together. Traffic uses ~0.55 GB (peak ~0.7 GB during the
-  NDW polls; ~145 MB live JS heap plus ~70 MB of packed match results outside it, and ~15 MB
+- **traffic, places, gateway:** ~1 GB together. Traffic uses ~0.45 GB (peak ~0.55 GB during the
+  NDW polls, recorded feeds of 2026-12-23 in a container; ~100 MB live JS heap, ~15 MB
   of shortcut lookups, `/v1/sources` → `shortcutIndex.bytes`, which grow with the edges the
-  feeds cover, not with the graph; measured before the flow sources of
-  2026-12-09: Verkehrslage Hamburg adds an estimated ~70 MB of live heap, ~20k segments and
-  their flow, and ~80 MB more while it parses its full download every 30 min; MIV and CITA
-  ~5 MB), places
+  feeds cover, not with the graph; the matches are read from SQLite, through the page cache),
+  places
   ~0.5 GB, up to ~0.7 GB during the German live charging snapshot, every 6 hours ([Places
   memory](#places-memory)); the radar's Swiss and Austrian layers while someone watches the
   radar: ~30 MB kept, dropped after 10 idle minutes (the 8 GB file turns them off,
@@ -421,6 +421,13 @@ of the three places first, then in the same queue as the others.
   2026-12-21), so a limit of 15 s would cut off the times of the longest rides. With the
   [lower bounds](#long-routes) rides take a fraction of that, but walks have none.
 - A search whose client hangs up leaves the queue, or is stopped if it runs.
+- At most 100 of these searches wait, and the gateway has at most 400 requests at Valhalla in all. The
+  next one gets a 503 at once. Each waiting request costs the gateway ~75 KB: 1,000 fitted into its
+  128 MB, 2,000 got it killed, and the map and the search with it (measured on 2026-12-23 with a
+  router that never answers; with the limit 52 MB). A load test of the whole stack killed it that way on a
+  runner with 4 cores at 20 times openwebmap.org's busiest minute. It is no protection against an
+  attack: 5,000 connections opened at once still kill the gateway. The numbers are for 128 MB: with
+  the 8 GB file's 64 MB, full queues and many large downloads together can still be too much.
 - An older app sends no mark and an older gateway ignores it: both work as before
   ([Deploying](#deploying)).
 
@@ -1381,9 +1388,8 @@ graph while the regions of before are still listed; Valhalla ~4.5 and MOTIS ~0.6
 to it (routing graph ~7.5, geocoder ~5.5, MOTIS ~2.1, tiles ~12: the tiles phase's
 downloads in `data/tiles/.next`, the fetched ones while `--delay-updates` holds both
 versions) and the previous graph stays until the new one is verified; the search phase
-needs ~16 GB of temporary files while it builds (index format 2; format 3's index is less
-than half the size and its build needs ~1 GB, an estimate from BE + LU:
-[research](research/2026-12-search-index-size.md)) and keeps the Photon dumps (~3.3 GB) and
+needs ~2 GB of temporary files next to the new index while it builds
+([research](research/2026-12-search-index-europe.md)) and keeps the Photon dumps (~3.3 GB) and
 the address registers (~2.5 GB): **~90–120 GB peak**.
 
 #### The tiles phase
@@ -1456,9 +1462,11 @@ downloads them and builds the index itself instead of an upload. Measured on the
 Photon downloads, 5 min of registers, 69 min of import at its low CPU weight (18–24 min on
 an idle desktop); the import's own memory peaked at 4.1 GB (RSS with the mapped files
 5.2 GB, its container with cache 5.5 GB). With format 3 on 2026-12-11 (dumps already
-there): 68 min of import, 4.3 GB of its own memory (RSS 5.3 GB). The
-home machine then neither downloads the dumps nor builds the index, and its peak drops from
-~18 GB to the routing graph's ~12 GB.
+there): 68 min of import, 4.3 GB of its own memory (RSS 5.3 GB). The builder of 2026-12-23 uses
+all its threads in every phase: 10.4 min and 1.7 GB of its own for all seven countries on a GitHub
+runner with 4 vCPU ([research](research/2026-12-search-index-europe.md)), not measured on the box
+yet. The home machine then neither downloads the dumps nor builds the index, and its peak drops
+from ~18 GB to the routing graph's ~12 GB.
 
 - **Same scripts, served binary.** This checkout's `import-geocoder.sh`, `check-search-index.py`,
   `download.sh`, `download-addresses.sh` (with the register parsers) and `regions.sh` go to
@@ -1483,7 +1491,7 @@ home machine then neither downloads the dumps nor builds the index, and its peak
   for format 2, whose build needed ~2.8× its index of temporary files: the temporary files,
   the new index, an OSM-only index to compare the registers with when the live one can't be
   read, dumps and registers; once the dumps are downloaded it checks again from their size,
-  2.5× them for format 3, which is what counts when the region grew since the live index
+  3× them for format 3, which is what counts when the region grew since the live index
   was built) and the memory (`SEARCH_MIN_MEM_GB`, 7 GB available). Its
   containers run with `--cpu-shares 128` (the live services have the default 1024) and in the
   idle I/O class (`ionice -c 3` inside: `nice`/`ionice` on the script wouldn't reach them,

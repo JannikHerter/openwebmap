@@ -1,14 +1,15 @@
 import { existsSync, statSync } from "node:fs";
 import {
   congestionFromRatio,
-  type EdgeLive,
   encodeTrafficSpeed,
+  MAX_CONGESTION,
+  MAX_SPEED_KPH,
   ShortcutIndex,
   type ShortcutIndexStats,
   TrafficArchive,
   tileKeyOf,
 } from "@openwebmap/valhalla-traffic";
-import type { EdgeSpeed } from "./sources/types.ts";
+import type { SpeedTable } from "./edge-speeds.ts";
 import { WriterLock } from "./writer-lock.ts";
 
 export interface LiveTrafficStatus {
@@ -42,6 +43,10 @@ export interface LiveTrafficStatus {
  * Shortcut edges get live data too, derived from their regular edges (`ShortcutIndex`):
  * bidirectional A* and the matrix route over shortcuts and read only the shortcut's own slot,
  * so without this they drive through closures (routes over `max_timedep_distance`).
+ *
+ * Every step works on the whole set of live edges at once and blocks until it is done, a few
+ * seconds the first time (shortcut lookups). The service runs it in a thread of its own
+ * (`LiveTrafficThread`).
  */
 export class LiveTrafficWriter {
   private archive: TrafficArchive | undefined;
@@ -218,8 +223,8 @@ export class LiveTrafficWriter {
     this.status.closedShortcuts = 0;
   }
 
-  /** Writes the given speeds (of regular edges). Returns the number of slots changed. */
-  apply(edgeSpeeds: ReadonlyMap<number, EdgeSpeed>): number {
+  /** Writes the given speeds (of regular edges, ids ascending). Returns the slots changed. */
+  apply(speeds: SpeedTable): number {
     const archive = this.open();
     if (!archive) return 0;
     // the extract appeared or was replaced while the archive stayed (it was missing at
@@ -228,35 +233,32 @@ export class LiveTrafficWriter {
     if (this.tilesPath && this.extractId() !== this.shortcutsFrom && !this.fileReplaced())
       this.loadShortcuts(archive);
 
-    // Keep the two speed maps separate. Duplicating the entire live map for a few
-    // shortcuts used to be the largest temporary allocation of each write.
-    const shortcutSpeeds = this.shortcuts?.shortcutSpeeds(edgeSpeeds);
-    const ids = new Float64Array(edgeSpeeds.size + (shortcutSpeeds?.size ?? 0));
-    let n = 0;
-    for (const id of edgeSpeeds.keys()) ids[n++] = id;
-    if (shortcutSpeeds) {
-      // As before, a direct measurement wins even for a shortcut id.
-      for (const id of shortcutSpeeds.keys()) if (!edgeSpeeds.has(id)) ids[n++] = id;
-    }
-    ids.subarray(0, n).sort();
-    const raws = new BigUint64Array(n);
-    const write = new Uint8Array(n);
+    // Both lists are in order of edge ids: walk them side by side, and what is written.
+    // A direct measurement wins even for a shortcut's id.
+    const { ids: direct } = speeds;
+    const shortcuts = this.shortcuts?.shortcutSpeeds(speeds);
+    const over = shortcuts?.ids ?? new Float64Array(0);
+    const ids = new Float64Array(direct.length + over.length);
+    const values = new Uint16Array(ids.length);
+    /** 1 = differs from what is in the archive */
+    const write = new Uint8Array(ids.length);
     // One representative edge (id 0) per tile is enough for its header.
     const pendingTiles = new Set<number>();
-    const previousSpeed = this.written.ascendingLookup();
-    for (let k = 0; k < n; k++) {
-      const edgeId = ids[k] as number;
-      const direct = edgeSpeeds.get(edgeId);
-      const s = direct ?? (shortcutSpeeds?.get(edgeId) as EdgeLive);
-      const freeFlow = direct?.freeFlowKph;
-      const congestion =
-        s.closed || !freeFlow ? undefined : congestionFromRatio(s.speedKph / freeFlow);
-      raws[k] = encodeTrafficSpeed({
-        speedKph: s.closed ? 0 : s.speedKph,
-        ...(congestion !== undefined ? { congestion } : {}),
-      });
-      if (previousSpeed(edgeId) !== raws[k]) {
-        write[k] = 1;
+    const previousValue = this.written.ascendingLookup();
+    let n = 0;
+    for (let i = 0, j = 0; i < direct.length || j < over.length; n++) {
+      const x = i < direct.length ? (direct[i] as number) : Number.POSITIVE_INFINITY;
+      const y = j < over.length ? (over[j] as number) : Number.POSITIVE_INFINITY;
+      const edgeId = Math.min(x, y);
+      ids[n] = edgeId;
+      values[n] =
+        x <= y
+          ? slotValue(speeds.speedKph[i] as number, speeds.freeFlowKph[i])
+          : slotValue(shortcuts?.speedKph[j] as number);
+      if (x <= y) i++;
+      if (y <= x) j++;
+      if (previousValue(edgeId) !== values[n]) {
+        write[n] = 1;
         pendingTiles.add(tileKeyOf(edgeId));
       }
     }
@@ -271,32 +273,32 @@ export class LiveTrafficWriter {
     let kept = 0;
     // counted over the edges in the archive
     const count = { edges: 0, closedEdges: 0, shortcuts: 0, closedShortcuts: 0 };
-    for (let k = 0; k < n; k++) {
+    for (let k = 0, i = 0; k < n; k++) {
       const edgeId = ids[k] as number;
-      const raw = raws[k] as bigint;
+      const value = values[k] as number;
+      while (i < direct.length && (direct[i] as number) < edgeId) i++;
       if (write[k]) {
-        if (archive.writeRaw(edgeId, raw)) {
+        if (archive.writeRaw(edgeId, slotOf(value))) {
           changed++;
           touched.add(tileKeyOf(edgeId));
         } else continue; // edge not in this graph (e.g. stale cache after a rebuild)
       }
       ids[kept] = edgeId;
-      raws[kept] = raw;
+      values[kept] = value;
       kept++;
-      const direct = edgeSpeeds.get(edgeId);
-      if (direct) {
+      if (direct[i] === edgeId) {
         count.edges++;
-        if (direct.closed) count.closedEdges++;
+        if (speeds.closed[i]) count.closedEdges++;
       } else {
         count.shortcuts++;
-        if (shortcutSpeeds?.get(edgeId)?.closed) count.closedShortcuts++;
+        if (value === CLOSED) count.closedShortcuts++;
       }
     }
-    const next = new EdgeValues(ids.subarray(0, kept), raws.subarray(0, kept));
-    const nextSpeed = next.ascendingLookup();
+    const next = new EdgeValues(ids.slice(0, kept), values.slice(0, kept));
+    const nextValue = next.ascendingLookup();
     for (let k = 0; k < this.written.size; k++) {
       const edgeId = this.written.idAt(k);
-      if (nextSpeed(edgeId) === undefined && archive.clear(edgeId)) {
+      if (nextValue(edgeId) === undefined && archive.clear(edgeId)) {
         changed++;
         touched.add(tileKeyOf(edgeId));
       }
@@ -335,19 +337,36 @@ export class LiveTrafficWriter {
 }
 
 /**
- * Raw speed values by edge id, as two sorted typed arrays: 16 bytes per edge instead of ~70
- * for a Map of bigints (this is rebuilt whole on every write anyway). Both comparisons walk the sorted
- * old and new lists in order, once per pass.
+ * What a slot of the archive says, in 13 bits: the speed in Valhalla's 2 km/h steps and the
+ * congestion. `slotOf(slotValue(…))` is what `encodeTrafficSpeed` gives for the same numbers.
+ */
+const CLOSED = MAX_CONGESTION << 7;
+
+function slotValue(speedKph: number, freeFlowKph?: number): number {
+  if (speedKph <= 0) return CLOSED;
+  const steps = Math.max(1, Math.round(Math.min(speedKph, MAX_SPEED_KPH) / 2));
+  const congestion = freeFlowKph ? congestionFromRatio(speedKph / freeFlowKph) : 0;
+  return steps | (congestion << 7);
+}
+
+function slotOf(value: number): bigint {
+  return encodeTrafficSpeed({ speedKph: (value & 0x7f) * 2, congestion: value >> 7 });
+}
+
+/**
+ * Written slot values by edge id, as two sorted typed arrays: 10 bytes per edge instead of ~70
+ * for a Map of bigints (this is rebuilt whole on every write anyway). Both comparisons walk the
+ * sorted old and new lists in order, once per pass.
  */
 export class EdgeValues {
-  static readonly empty = new EdgeValues(new Float64Array(0), new BigUint64Array(0));
+  static readonly empty = new EdgeValues(new Float64Array(0), new Uint16Array(0));
   private readonly ids: Float64Array;
-  private readonly raws: BigUint64Array;
+  private readonly values: Uint16Array;
 
-  /** `ids` sorted ascending, without duplicates; `raws[k]` belongs to `ids[k]`. */
-  constructor(ids: Float64Array, raws: BigUint64Array) {
+  /** `ids` sorted ascending, without duplicates; `values[k]` belongs to `ids[k]`. */
+  constructor(ids: Float64Array, values: Uint16Array) {
     this.ids = ids;
-    this.raws = raws;
+    this.values = values;
   }
 
   get size(): number {
@@ -359,29 +378,11 @@ export class EdgeValues {
   }
 
   /** Make a fresh cursor for one pass. Call it with nondecreasing edge ids only. */
-  ascendingLookup(): (edgeId: number) => bigint | undefined {
+  ascendingLookup(): (edgeId: number) => number | undefined {
     let k = 0;
     return (edgeId) => {
       while (k < this.ids.length && (this.ids[k] as number) < edgeId) k++;
-      return this.ids[k] === edgeId ? this.raws[k] : undefined;
+      return this.ids[k] === edgeId ? this.values[k] : undefined;
     };
   }
-}
-
-/** Merges edge speeds of several sources: closures win, otherwise the slowest speed. */
-export function mergeEdgeSpeeds(maps: Iterable<Map<number, EdgeSpeed>>): Map<number, EdgeSpeed> {
-  const merged = new Map<number, EdgeSpeed>();
-  for (const map of maps) {
-    for (const [edgeId, speed] of map) {
-      const current = merged.get(edgeId);
-      if (!current) {
-        merged.set(edgeId, speed);
-      } else if (current.closed) {
-        // keep the closure
-      } else if (speed.closed || speed.speedKph < current.speedKph) {
-        merged.set(edgeId, speed);
-      }
-    }
-  }
-  return merged;
 }

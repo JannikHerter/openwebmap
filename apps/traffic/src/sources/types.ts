@@ -1,6 +1,7 @@
 import type { FlowSegment, SourceStatus, TrafficEvent } from "@openwebmap/shared";
 import type { Matcher } from "../matcher.ts";
 import { CoordPool, type StoredCoords } from "../polyline.ts";
+import { breathe } from "../turns.ts";
 
 /** A source can assign the same speed record to several Valhalla edges. */
 export interface EdgeSpeed {
@@ -95,7 +96,10 @@ export function emptySnapshot(): SourceSnapshot {
   };
 }
 
-/** Runs `fn` over items with a fixed number of parallel workers. */
+/**
+ * Runs `fn` over items with a fixed number of parallel workers. Pauses now and then, so that
+ * 65,000 items whose matches are all cached don't hold up requests.
+ */
 export async function mapConcurrent<T, R>(
   items: readonly T[],
   concurrency: number,
@@ -105,6 +109,11 @@ export async function mapConcurrent<T, R>(
   let next = 0;
   const workers = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
     while (next < items.length) {
+      const pause = breathe();
+      if (pause) {
+        await pause;
+        continue; // the others may have taken the rest
+      }
       const index = next++;
       results[index] = await fn(items[index] as T, index);
     }

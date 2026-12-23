@@ -54,6 +54,7 @@ on:
   pull_request:
     paths:
       - .github/workflows/region-data.yml
+      - apps/geocoder/addresses/**
       - infra/datatools/**
       - scripts/ci/measure.sh
       - scripts/data/*.ts
@@ -63,8 +64,11 @@ on:
       - "!scripts/data/build-offline.sh"
       - "!scripts/data/build-imagery-coverage.sh"
       - scripts/data/download.sh
+      - scripts/data/download-addresses.sh
+      - scripts/data/duckdb.sh
       - scripts/data/filter-layer.sh
       - scripts/data/import-geocoder.sh
+      - scripts/data/overture-addresses.sql
       - scripts/data/overture-places.sql
       - scripts/data/region-plan.sh
       - scripts/data/region-release.py
