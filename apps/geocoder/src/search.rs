@@ -2747,7 +2747,7 @@ mod address_vectors {
         (
             "es pt it fr ad mt ee lv lt ua",
             &[
-                "C/ Mayor 1, 3º B, 28013 Madrid", "Avda. de Francia", "Ermou 10, Atina, Yunanistan", "5 Rue du Lac 1003 Lausanne", "Calle Mayor s/n, Madrid", "Rua Augusta 24, 1100-053 Lisboa", "Rua 17 de Setembro 2, 1º Esq., Amadora", "P.za Roma 3, 00184 Roma",
+                "C/ Mayor 1, 3º B, 28013 Madrid", "Avda. de Francia", "Ermou 10, Atina, Yunanistan", "5 Rue du Lac 1003 Lausanne", "Calle Mayor s/n, Madrid", "Plaza Mayor 3, Vic", "Rua Augusta 24, 1100-053 Lisboa", "Rua 17 de Setembro 2, 1º Esq., Amadora", "P.za Roma 3, 00184 Roma",
                 "12 bis rue de la Paix, 75002 Paris", "Carrer Major 1, AD500 Andorra la Vella", "Triq ir-Repubblika 1, Valletta VLT 1117",
                 "Sõpruse 19h/5, Tallinn", "Brīvības iela 49 k-2, Rīga, LV-1050", "Gedimino pr. 1, LT-01103 Vilnius",
                 "вул. Хрещатик 1, Київ, 01001",

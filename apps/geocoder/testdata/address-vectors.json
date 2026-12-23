@@ -1234,6 +1234,7 @@
         "country": null,
         "same": {
           "ulice": [
+            "ulica",
             "ul"
           ]
         },
@@ -2750,6 +2751,8 @@
           "c": [
             "carrer",
             "calle",
+            "rua",
+            "kalea",
             "cl"
           ]
         },
@@ -2790,6 +2793,8 @@
           "avda": [
             "avinguda",
             "avenida",
+            "etorbidea",
+            "av",
             "avd"
           ]
         },
@@ -2807,6 +2812,8 @@
           "avda": [
             "avinguda",
             "avenida",
+            "etorbidea",
+            "av",
             "avd"
           ]
         },
@@ -2890,7 +2897,26 @@
         ]
       ]
     ],
-    "rewrites": [],
+    "rewrites": [
+      {
+        "country": null,
+        "same": {
+          "ru": [
+            "r"
+          ]
+        },
+        "seps": "      ",
+        "whole": null,
+        "words": [
+          "5",
+          "ru",
+          "du",
+          "lac",
+          "1003",
+          "lausanne"
+        ]
+      }
+    ],
     "seps": "      "
   },
   {
@@ -2903,6 +2929,9 @@
         "country": null,
         "same": {
           "calle": [
+            "carrer",
+            "rua",
+            "kalea",
             "c",
             "cl"
           ]
@@ -2927,6 +2956,47 @@
       }
     ],
     "seps": "   /,"
+  },
+  {
+    "countries": "es pt it fr ad mt ee lv lt ua",
+    "in": "Plaza Mayor 3, Vic",
+    "postcodes": [],
+    "readings": [
+      [
+        2,
+        "3",
+        [
+          "plaza",
+          "mayor",
+          "vic"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "same": {
+          "plaza": [
+            "placa",
+            "praza",
+            "enparantza",
+            "pl",
+            "pza",
+            "plza",
+            "pca"
+          ]
+        },
+        "seps": "   ,",
+        "whole": null,
+        "words": [
+          "plaza",
+          "mayor",
+          "3",
+          "vic"
+        ]
+      }
+    ],
+    "seps": "   ,"
   },
   {
     "countries": "es pt it fr ad mt ee lv lt ua",
@@ -2961,6 +3031,11 @@
         "country": null,
         "same": {
           "rua": [
+            "calle",
+            "carrer",
+            "kalea",
+            "c",
+            "cl",
             "r"
           ]
         },
@@ -2968,6 +3043,19 @@
         "whole": null,
         "words": [
           "rua",
+          "augusta",
+          "24",
+          "1100",
+          "053",
+          "lisboa"
+        ]
+      },
+      {
+        "country": null,
+        "same": {},
+        "seps": "  ,- ",
+        "whole": null,
+        "words": [
           "augusta",
           "24",
           "1100",
@@ -3040,6 +3128,11 @@
         "country": null,
         "same": {
           "rua": [
+            "calle",
+            "carrer",
+            "kalea",
+            "c",
+            "cl",
             "r"
           ]
         },
@@ -3047,6 +3140,19 @@
         "whole": null,
         "words": [
           "rua",
+          "17",
+          "de",
+          "setembro",
+          "2",
+          "amadora"
+        ]
+      },
+      {
+        "country": null,
+        "same": {},
+        "seps": "    ,",
+        "whole": null,
+        "words": [
           "17",
           "de",
           "setembro",
@@ -3103,7 +3209,12 @@
         "same": {
           "pza": [
             "plaza",
+            "placa",
+            "praza",
+            "enparantza",
+            "pl",
             "plza",
+            "pca",
             "piazza",
             "pzza"
           ]
@@ -3190,7 +3301,28 @@
         ]
       ]
     ],
-    "rewrites": [],
+    "rewrites": [
+      {
+        "country": null,
+        "same": {
+          "ru": [
+            "r"
+          ]
+        },
+        "seps": "      , ",
+        "whole": null,
+        "words": [
+          "12",
+          "bis",
+          "ru",
+          "de",
+          "la",
+          "paix",
+          "75002",
+          "paris"
+        ]
+      }
+    ],
     "seps": "      , "
   },
   {
@@ -3229,7 +3361,11 @@
         "country": null,
         "same": {
           "carrer": [
-            "c"
+            "c",
+            "calle",
+            "rua",
+            "kalea",
+            "cl"
           ]
         },
         "seps": "   ,   ",

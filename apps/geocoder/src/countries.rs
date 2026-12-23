@@ -10,7 +10,10 @@
 //! - `languages`: languages spoken there whose names (`name:sv` in Finland) are searched besides
 //!   the local name and the index's own languages.
 //! - `omit`: generic street words that OSM's names leave out ("ulica Długa" is "Długa").
-//! - `same`: ways to write one word, the full one first ("boulevard bd").
+//! - `kinds`: the words for each kind of street in the country's languages and their
+//!   abbreviations ("avenida avinguda etorbidea av"): registers and people write "Avenida", OSM
+//!   "Avinguda". The first line is the plain street, which a name without any of them is too.
+//! - `same`: other ways to write one word, the full one first ("boulevard bd").
 //! - `glued`: street words written in one with the name ("Vesterbrogade").
 //! - `two_numbers`: houses have two numbers, "1234/12" (Czech conscription and street number),
 //!   and either is used alone.
@@ -40,6 +43,8 @@ struct Country {
     languages: Vec<String>,
     #[serde(default)]
     omit: Vec<String>,
+    #[serde(default)]
+    kinds: Vec<String>,
     #[serde(default)]
     same: Vec<String>,
     #[serde(default)]
@@ -203,7 +208,7 @@ impl Rules {
             r.blocks.extend(c.blocks.iter().map(fold));
             let omit: Vec<String> = c.omit.iter().map(fold).collect();
             r.omit.extend(omit.iter().cloned());
-            for group in &c.same {
+            for group in c.kinds.iter().chain(&c.same) {
                 let words: Vec<String> = group.split(' ').map(text::fold).collect();
                 if words.iter().any(|w| omit.contains(w)) {
                     r.omit.extend(words.iter().cloned());
@@ -586,7 +591,7 @@ mod tests {
     #[test]
     fn other_ways_to_write_a_word() {
         let r = Rules::of(&["fr"]).rewrites(&Words::new("bd St-Michel 5"));
-        assert_eq!(r[0].same[0], ("bd".into(), vec!["boulevard".into(), "bld".into(), "blvd".into()]));
+        assert_eq!(r[0].same[0], ("bd".into(), vec!["boulevard".into(), "bvd".into(), "bld".into(), "blvd".into()]));
         assert_eq!(r[0].same[1], ("st".into(), vec!["saint".into()]));
     }
 

@@ -16,6 +16,7 @@ data class CountryRules(
     val postcodes: List<String> = emptyList(),
     val address: String? = null,
     val omit: List<String> = emptyList(),
+    val kinds: List<String> = emptyList(),
     val same: List<String> = emptyList(),
     val glued: List<String> = emptyList(),
     val two_numbers: Boolean = false,
@@ -147,7 +148,7 @@ class AddressRules(private val countries: Map<String, CountryRules>, private val
             c.blocks.mapTo(blocks, ::fold)
             val own = c.omit.map(::fold)
             omit += own
-            for (group in c.same) {
+            for (group in c.kinds + c.same) {
                 val words = group.split(' ').map(::fold)
                 if (words.any { it in own }) omit += words
                 for (w in words) {
