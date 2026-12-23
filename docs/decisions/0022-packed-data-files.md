@@ -54,7 +54,7 @@ Looked at (measurements: [research](../research/2026-12-packed-data-files.md)):
   the same as before.
 - **The pages in use have to fit in memory**, more than before. With too little of it, so that they are read
   again and again, Valhalla takes ~15 % longer than with plain files, MOTIS up to 1.5 times as long. On the serve
-  host they fit: in 5 hours Valhalla read no page back and MOTIS 11 MB. But MOTIS is at its limit of 2 GB, so
+  host they fit: in 5.5 hours Valhalla read no page back, and MOTIS 11 MB in 7.4 hours. But MOTIS is at its limit of 2 GB, so
   give it more memory as countries are added. Watch `workingset_refault_file` in both cgroups. If it keeps
   growing, `PACK_GRAPH=0` or `PACK_TIMETABLES=0` in `infra/.env` turns packing off for that data set.
 - A swap takes longer before it stops anything: ~12 min for the graph, 2.5 min for the timetables, one

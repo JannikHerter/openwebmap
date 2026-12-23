@@ -154,6 +154,8 @@ As `owm`, with the serve host's layout, compose file and scripts:
 |---|---|
 | `setup-packed-files.sh` as root, then everything else as `owm` | works through the `sudo` rule |
 | `swap-staged.sh` with a staged timetable | packed 2149 → 519 MiB in 2.5 min, MOTIS healthy 17 s after its restart |
+| The daily upload: `upload-transit.sh` with the restricted key, then `refresh-transit.sh` | 0.40 GB sent for 2.2 GB, packed, live, the upload deleted |
+| An upload with an image in it, the refresh killed while it copied, then the boot service | only the two images of the host itself are mounted. The same upload in one piece is rejected |
 | `swap-staged.sh` with a staged graph | packed 8015 → 3455 MiB in 9.5 min, compared in 2.5 min, Valhalla gone for 25 s, the old graph deleted. `data/valhalla` 9.1 → 3.6 GB |
 | A graph that fails the health check | rolled back by itself to the packed graph before it |
 | `build-routing.sh swap`, then `rollback` | both packed graphs moved with their folders, still mounted |
