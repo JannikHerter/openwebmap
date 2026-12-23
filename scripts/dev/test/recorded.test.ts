@@ -1,7 +1,9 @@
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { once } from "node:events";
 import {
   cpSync,
+  linkSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -145,6 +147,82 @@ describe.runIf(process.platform === "linux" && process.arch === "x64")("recorded
     expect(again()).toBeUndefined();
     install("Wed, 23 Dec 2026 01:05:39 GMT", "../store");
     expect(again()).toBeDefined();
+  });
+
+  describe("with a package that all worktrees share", () => {
+    const FILE = "node_modules/lib/index.js";
+    const longAgo = new Date("2026-01-01");
+    /** Puts a file into pnpm's store, under its content's name, and returns its path there. */
+    const stored = (text: string) => {
+      const name = createHash("sha512").update(text).digest("hex");
+      const path = join(top, "store/files", name.slice(0, 2), name.slice(2));
+      mkdirSync(dirname(path), { recursive: true });
+      rmSync(path, { force: true }); // the last test may have changed it
+      writeFileSync(path, text);
+      utimesSync(path, longAgo, longAgo);
+      return path;
+    };
+    /** Records a check that reads the package's file while `meanwhile` happens. */
+    const during = async (meanwhile: string) => {
+      rmSync(join(root, "node_modules"), { recursive: true, force: true });
+      write("node_modules/.modules.yaml", JSON.stringify({ storeDir: join(top, "store") }));
+      write("node_modules/lib/package.json");
+      linkSync(stored("module one"), join(root, FILE));
+      const [installed, added] = [join(top, "installed"), join(top, "added")];
+      for (const path of [installed, added]) rmSync(path, { force: true });
+      linkSync(join(root, FILE), installed);
+      const other = stored("module two");
+      execFileSync("sleep", ["0.02"]);
+      const env = {
+        ...ENV,
+        OWM_FILE: FILE,
+        OWM_OTHER: other,
+        OWM_INSTALLED: installed,
+        OWM_ADDED: added,
+      };
+      return record(check(`cat "$OWM_FILE"; ${meanwhile}`, env));
+    };
+    const TOUCH = 'touch -d 2026-01-01 "$OWM_FILE"';
+
+    it.each([
+      ["another worktree is installed", 'ln "$OWM_FILE" "$OWM_ADDED"'],
+      ["another worktree is deleted", 'rm "$OWM_INSTALLED"'],
+    ])("keeps the recording when %s", async (_, meanwhile) => {
+      expect(await during(meanwhile)).toBeUndefined();
+    });
+
+    it.each([
+      ["changed", 'echo changed > "$OWM_FILE"'],
+      ["changed, with its old time", `echo changed > "$OWM_FILE"; ${TOUCH}`],
+      [
+        "changed to the same length, with its old time",
+        `printf 'module 1ne' > "$OWM_FILE"; ${TOUCH}`,
+      ],
+      ["replaced by another of the store", 'ln -f "$OWM_OTHER" "$OWM_FILE"'],
+      ["replaced in one step", 'ln "$OWM_OTHER" "$OWM_FILE.new"; mv "$OWM_FILE.new" "$OWM_FILE"'],
+      ["made a program", 'chmod +x "$OWM_FILE"'],
+    ])("keeps no recording when the file is %s", async (_, meanwhile) => {
+      expect(await during(meanwhile)).toMatch(/node_modules\/lib.* changed meanwhile$/);
+    });
+  });
+
+  it("stays the parent of processes whose own has ended, to be allowed to look at them", async () => {
+    const [go, back, out] = ["go-on", "back", "parent"].map((name) => join(top, name)) as [
+      string,
+      string,
+      string,
+    ];
+    execFileSync("mkfifo", [go, back]);
+    // the inner one goes on only once the one that started it has ended
+    const orphan = `read -r _ < ${go}; cat src/deep/b.txt
+      while read -r key value; do [ "$key" != PPid: ] || parent=$value; done < /proc/self/status
+      read -r name < /proc/$parent/comm; echo "$name" > ${back}`;
+    const script = `sh -c 'bash -c "$1" & ' sh "$OWM_ORPHAN"; echo > ${go}; cat ${back} > ${out}`;
+    const env = { ...ENV, OWM_ORPHAN: orphan };
+    expect(await record(check(script, env))).toBeUndefined();
+    expect(readFileSync(out, "utf8")).toBe("record-reads\n");
+    write("src/deep/b.txt", "changed");
+    expect(changed(check(script, env))).toBeDefined();
   });
 
   it("ignores an Android build, but not another folder of that name", async () => {

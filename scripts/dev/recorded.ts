@@ -109,6 +109,8 @@ export class Tree {
   readonly since: number;
   /** Folders of the repo that the check itself wrote a cache file into. */
   private written: Set<string>;
+  /** Where pnpm keeps the packages. */
+  private store: string | undefined;
 
   constructor(root: string, since = Number.POSITIVE_INFINITY, written = new Set<string>()) {
     this.root = root;
@@ -117,10 +119,34 @@ export class Tree {
   }
 
   private note(path: string, stat: Stats) {
-    if (stat.ctimeMs < this.since) return;
+    if (stat.ctimeMs < this.since || this.onlyLinked(path, stat)) return;
     // Outside the repo, others work in the same folders (the home folder, /tmp).
     if (stat.isDirectory() && (!inside(path, this.root) || this.written.has(path))) return;
     this.changed ??= path;
+  }
+
+  /**
+   * All worktrees share the files pnpm installs (hard links to its store), so installing or
+   * deleting another worktree changes their ctime. The store names a file after its content:
+   * if that still fits, the file is what was installed, whatever its times say. (Another file
+   * in its place shows in its folder's ctime.)
+   */
+  private onlyLinked(path: string, stat: Stats): boolean {
+    if (!stat.isFile() || stat.nlink < 2 || stat.mtimeMs >= this.since) return false;
+    if (!inside(path, join(this.root, "node_modules"))) return false;
+    try {
+      this.store ??= String(
+        JSON.parse(readFileSync(join(this.root, "node_modules/.modules.yaml"), "utf8")).storeDir,
+      );
+      const name = createHash("sha512").update(readFileSync(path)).digest("hex");
+      const program = stat.mode & 0o111 ? "-exec" : "";
+      const stored = lstatSync(
+        join(this.store, "files", name.slice(0, 2), name.slice(2) + program),
+      );
+      return stored.ino === stat.ino && stored.dev === stat.dev;
+    } catch {
+      return false; // not from the store, or not in the way this knows
+    }
   }
 
   /** Follows the links as the kernel does. No `stat`: nothing there. */
