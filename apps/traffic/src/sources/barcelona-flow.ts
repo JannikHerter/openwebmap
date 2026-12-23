@@ -1,5 +1,6 @@
 import type { Position } from "@openwebmap/shared";
 import { distanceM } from "@openwebmap/shared/geo";
+import type { Matcher } from "../matcher.ts";
 import { distanceToLineM } from "../polyline.ts";
 import { germanTime } from "../schedule.ts";
 import { coveredSpeeds } from "./french-cities-flow.ts";
@@ -186,6 +187,48 @@ export function barcelonaSegments(
   });
 }
 
+/** Most of a match lies this close to the section's line (the city's lines run along the kerb). */
+const MAX_OFF_M = 30;
+
+/**
+ * Whether a match follows the line, both ways round. The streets are mostly one-way: against its
+ * direction Valhalla drives round the block instead of finding nothing.
+ */
+export function follows(line: Position[], shape: Position[]): boolean {
+  const near = (points: Position[], other: Position[]) => {
+    const off = every25m(points)
+      .map((p) => distanceToLineM(p, other))
+      .sort((a, b) => a - b);
+    return (off[Math.floor(0.9 * (off.length - 1))] ?? Number.POSITIVE_INFINITY) <= MAX_OFF_M;
+  };
+  return near(line, shape) && near(shape, line);
+}
+
+function every25m(line: Position[]): Position[] {
+  return line.flatMap((a, i) => {
+    const b = line[i + 1];
+    if (!b) return [a];
+    const n = Math.max(1, Math.floor(distanceM(a, b) / 25));
+    return Array.from(
+      { length: n },
+      (_, k): Position => [a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n],
+    );
+  });
+}
+
+type SectionMatcher = Pick<Matcher, "cached" | "match">;
+
+/** The matcher, without the matches that leave the line. */
+export function followingMatcher(matcher: SectionMatcher): SectionMatcher {
+  type Match = ReturnType<Matcher["cached"]>;
+  const checked = <M extends Match>(match: M, line: Position[]) =>
+    match && !follows(line, match.shape) ? undefined : match;
+  return {
+    cached: (req) => checked(matcher.cached(req), req.coords),
+    match: async (req) => checked(await matcher.match(req), req.coords),
+  };
+}
+
 async function fetchText(url: string, ctx: SourceContext): Promise<string> {
   const res = await fetch(url, {
     headers: { "user-agent": ctx.userAgent },
@@ -233,7 +276,7 @@ export function createBarcelonaFlowSource(): TrafficSource {
       const readings: EdgeReading[] = [];
       const { matchErrors, pending, ...snapshot } = await hamburgSnapshot(
         barcelonaSegments(sections, states, stuck),
-        ctx.matcher,
+        followingMatcher(ctx.matcher),
         ctx.now(),
         undefined,
         "barcelona-flow",

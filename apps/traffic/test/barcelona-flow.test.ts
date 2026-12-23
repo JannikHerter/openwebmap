@@ -1,9 +1,12 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import type { Position } from "@openwebmap/shared";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   barcelonaSegments,
   createBarcelonaFlowSource,
+  followingMatcher,
+  follows,
   orientSections,
   parseSections,
   parseStates,
@@ -78,6 +81,38 @@ describe("Barcelona's states", () => {
     // a street can be empty all night
     expect(stuck.isStuck("516", "2", 40 * HOUR)).toBe(false);
     expect(stuck.isStuck("516", "4", 41 * HOUR)).toBe(false);
+  });
+});
+
+describe("matches", () => {
+  const line: Position[] = [
+    [2.15, 41.39],
+    [2.156, 41.39],
+  ];
+  /** The line, `m` metres further north. */
+  const beside = (m: number) => line.map(([x, y]): Position => [x, y + m / 110_540]);
+  const [a, b] = line as [Position, Position];
+
+  it("follow the section's line, not the way round the block", () => {
+    expect(follows(line, beside(20))).toBe(true);
+    expect(follows(line, beside(40))).toBe(false);
+    // there, but by the parallel street 110 m away
+    expect(follows(line, [a, [2.15, 41.391], [2.156, 41.391], b])).toBe(false);
+    // the match covers a part only, or goes on for as long again
+    expect(follows(line, [a, [2.153, 41.39]])).toBe(false);
+    expect(follows(line, [a, [2.162, 41.39]])).toBe(false);
+  });
+
+  it("are refused when they don't, from the cache too", async () => {
+    const answer = (shape: Position[]) => ({ edges: [], shape, lengthM: 500 });
+    const req = { coords: line };
+    const matcher = (match: ReturnType<typeof answer> | null) =>
+      followingMatcher({ cached: () => match, match: async () => match ?? undefined });
+    expect(matcher(answer(beside(10))).cached(req)).toBeTruthy();
+    expect(matcher(answer(beside(90))).cached(req)).toBeUndefined();
+    expect(matcher(null).cached(req)).toBeNull(); // not asked yet
+    expect(await matcher(answer(beside(10))).match(req)).toBeTruthy();
+    expect(await matcher(answer(beside(90))).match(req)).toBeUndefined();
   });
 });
 
