@@ -232,6 +232,7 @@ Example: France and Monaco (`fr`, `mc`; one extract has both). The complete chec
      `TRANSIT_COUNTRIES: "de nl be lu at ch li"` as an environment variable of the import in
      `.github/workflows/transit-import.yml`.
    - *Traffic:* its feeds start with the next deploy.
+   - *Fuel prices:* those of France, Italy and Portugal start with the country, without a deploy (#747).
    - *Search:* a name alone can now find a namesake there. With all 53 countries of Europe the first result was right for 74.0 %
      instead of 74.8 % of 13,978 queries (#745), addresses stayed as they were. For one more country this wasn't measured.
 3. **Change the code**, on a branch:

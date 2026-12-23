@@ -4,6 +4,7 @@ import type {
   FuelKind,
   FuelMaxPrices,
   FuelResponse,
+  FuelSource,
   FuelStation,
   ParkingResponse,
   PlaceMediaResponse,
@@ -30,8 +31,11 @@ import {
   FUEL_LABELS,
   fetchFuel,
   formatFuelPrice,
+  fuelLabel,
+  isFeedStation,
   maxPricesAt,
   placeFromStation,
+  reportedAt,
   sortByPrice,
 } from "../fuel/fuel.ts";
 import { useDistances } from "../lib/DistanceSettings.tsx";
@@ -472,12 +476,13 @@ function filterLabel(group: FilterGroup, value: string): string | undefined {
   return cuisineLabel(value);
 }
 
-/** Fuel prices for the stations in the list (DE: MTS-K) and the caps of BE and LU. */
+/** Fuel prices for the stations in the list and the caps of BE and LU. */
 function useFuelPrices(places: Nearby[], tap: PendingTap) {
   const stations = places.filter((p) => p.def?.id === "fuel");
   const [state, setState] = useListAnswer(stations, {
     byId: new Map<string, FuelStation>(),
     max: [] as FuelMaxPrices[],
+    sources: {} as Record<string, FuelSource>,
   });
   // biome-ignore lint/correctness/useExhaustiveDependencies: setState changes with the stations
   useEffect(() => {
@@ -490,11 +495,11 @@ function useFuelPrices(places: Nearby[], tap: PendingTap) {
         // feed stations added to the list carry their own id: theirs, and not an OSM one's
         const listed = new Set(stations.map((p) => p.id));
         const byId = assignStations(
-          stations.filter((p) => !p.id.startsWith("mtsk:")),
+          stations.filter((p) => !isFeedStation(p.id)),
           res.stations.filter((s) => !listed.has(s.id)),
         );
         for (const s of res.stations) if (listed.has(s.id)) byId.set(s.id, s);
-        setState({ byId, max: res.max });
+        setState({ byId, max: res.max, sources: res.sources ?? {} });
       })
       .catch(() => {});
     return () => controller.abort();
@@ -1029,7 +1034,7 @@ export function CategoryPanel() {
             }
           }
           if (fuelDef && fuel) {
-            // stations with prices (MTS-K) that the search index doesn't have
+            // stations with prices that the search index doesn't have
             const known = knownFor(fuelDef);
             const stations = assignStations(known, fuel.stations);
             for (const [i, p] of list.entries()) {
@@ -1160,7 +1165,10 @@ export function CategoryPanel() {
   );
   const kind = fuelKinds.includes(fuelKind) ? fuelKind : fuelKinds[0];
   const shown = cheapestFirst && kind ? sortByPrice(visible, fuel.byId, kind) : visible;
-  // the publishers of the prices the rows show: MTS-K (§ 7 MTSKraftV), Statbel, STATEC
+  // the pumps' names of the country the list is in; in general if it is in more than one
+  const priceSources = new Set(visible.map((p) => fuel.byId.get(p.id)?.source).filter(Boolean));
+  const [priceSource] = priceSources.size === 1 ? priceSources : [];
+  const listSource = priceSource ? fuel.sources[priceSource] : undefined;
   // the publishers of the rows shown (not of rows a filter hides; Android: the same): their live
   // counts, and the feeds' own stations also without a live count
   const chargingSources = visible.flatMap((p) =>
@@ -1168,11 +1176,14 @@ export function CategoryPanel() {
       (s) => s !== undefined,
     ),
   );
+  // … and of the prices: the open feeds', MTS-K (§ 7 MTSKraftV), Statbel, STATEC
   const fuelSources = kind
     ? [
         ...new Set(
           shown.flatMap((p) => {
-            if (fuel.byId.get(p.id)?.prices[kind] !== undefined) return [MTSK_SOURCE];
+            const station = fuel.byId.get(p.id);
+            if (station?.prices[kind] !== undefined)
+              return [fuel.sources[station.source]?.name ?? MTSK_SOURCE];
             const max = p.def?.id === "fuel" ? maxPricesAt(p, fuel.max) : undefined;
             return max?.prices[kind] !== undefined ? [MAX_SOURCES[max.source].name] : [];
           }),
@@ -1373,7 +1384,7 @@ export function CategoryPanel() {
               aria-pressed={k === kind}
               onClick={() => setFuelKind(k)}
             >
-              {FUEL_LABELS[k]}
+              {fuelLabel(k, undefined, listSource)}
             </button>
           ))}
           {visible.some((p) => fuel.byId.has(p.id)) ? (
@@ -1429,7 +1440,9 @@ export function CategoryPanel() {
       ) : null}
       <ul className="place-list" aria-busy={status === "adding"}>
         {shown.map((p) => {
-          const own = kind ? fuel.byId.get(p.id)?.prices[kind] : undefined;
+          const station = fuel.byId.get(p.id);
+          const own = kind ? station?.prices[kind] : undefined;
+          const source = station && fuel.sources[station.source];
           const cap =
             kind && own === undefined && p.def?.id === "fuel"
               ? maxPricesAt(p, fuel.max)?.prices[kind]
@@ -1437,7 +1450,7 @@ export function CategoryPanel() {
           const location =
             p.addr?.city ??
             p.feedAddress ??
-            (feedSourceOf(p.id) || p.id.startsWith("mtsk:") ? p.address : undefined);
+            (feedSourceOf(p.id) || isFeedStation(p.id) ? p.address : undefined);
           const detail = [
             // a chain's stores are all of one kind: where each one is tells them apart
             brand ? shortAddress(p.address) : kindLabel(p.category),
@@ -1497,7 +1510,10 @@ export function CategoryPanel() {
                   ) : null}
                   {own !== undefined && kind ? (
                     <span className="charging-badge fuel-price">
-                      {FUEL_LABELS[kind]} {formatFuelPrice(own)}
+                      {fuelLabel(kind, station, source)} {formatFuelPrice(own)}
+                      {station && source ? (
+                        <span className="muted"> {reportedAt(station, kind)}</span>
+                      ) : null}
                     </span>
                   ) : null}
                   {cap !== undefined && kind ? (

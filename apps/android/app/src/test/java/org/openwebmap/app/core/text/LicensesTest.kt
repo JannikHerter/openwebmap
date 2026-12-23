@@ -19,6 +19,13 @@ class LicensesTest {
     }
 
     @Test
+    fun `knows the fuel prices' licences`() {
+        val etalab = "https://www.etalab.gouv.fr/wp-content/uploads/2017/04/ETALAB-Licence-Ouverte-v2.0.pdf"
+        assertEquals(listOf("Licence Ouverte 2.0" to etalab), urls("prix-carburants.gouv.fr (Licence Ouverte 2.0)"))
+        assertEquals(listOf("IODL 2.0" to "https://www.dati.gov.it/iodl/2.0/"), urls("Ministero delle Imprese (IODL 2.0)"))
+    }
+
+    @Test
     fun `links each of several licences`() {
         assertEquals(
             listOf(
