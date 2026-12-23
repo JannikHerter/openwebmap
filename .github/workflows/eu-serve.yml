@@ -4,6 +4,7 @@ on:
     branches: [t3/europe-transit-trial]
     paths: [.github/workflows/eu-serve.yml]
 permissions: { contents: read, actions: read }
+concurrency: { group: eu-trial, cancel-in-progress: false }
 jobs:
   serve:
     runs-on: ubuntu-latest
