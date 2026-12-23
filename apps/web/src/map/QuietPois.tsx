@@ -20,9 +20,10 @@ function quietPois(state: AppState, transit: boolean): unknown {
     const listed = CATEGORIES.filter((c) => categories.includes(c.id)).flatMap((c) => c.kinds);
     return ["in", ["get", "kind"], ["literal", kinds.filter((k) => !listed.includes(k))]];
   }
-  // A result of a list, or a single place or address of the search ("house"). Not a town or a
-  // street: people look for those to see what is there.
-  if (view === "place" && place && (nearbyList || (searched && place.kind === "house")))
+  // A result of a list, or a single place or address of the search ("house"; Overture's places
+  // are "other"). Not a town, a street or a park: people look for those to see what is there.
+  const single = place?.kind === "house" || place?.id.startsWith("overture:");
+  if (view === "place" && place && (nearbyList || (searched && single)))
     return [
       "any",
       ["in", ["get", "kind"], ["literal", kinds]],

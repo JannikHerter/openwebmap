@@ -234,7 +234,7 @@ export type Action =
       fromAlongRoute?: true;
       fromNearby?: NearbyList;
       fromDirectory?: true;
-      searched?: true;
+      searched?: boolean | undefined;
     }
   /** Close the card. A pending label only uncovers what was there before the tap. */
   | { type: "closePlace" }

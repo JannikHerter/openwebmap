@@ -191,7 +191,7 @@ function UrlSync() {
 
 function SearchBar() {
   const state = useAppState();
-  const { view, place, anchor, areaFrom } = state;
+  const { view, place, anchor, areaFrom, searched } = state;
   const dispatch = useDispatch();
   const [recent, setRecent] = useStored<Place[]>("recent", []);
   const [saved] = useSaved();
@@ -213,9 +213,9 @@ function SearchBar() {
     if (view === "place") return closePlace();
     // A list around a place returns to that place. "Near me" has no place card.
     if (view === "category" && anchor && !anchor.isMyLocation)
-      return dispatch({ type: "showPlace", place: anchor });
+      return dispatch({ type: "showPlace", place: anchor, searched });
     if (view === "category" && areaFrom) return dispatch({ type: "backFromArea" });
-    if (view === "reach" && place) return dispatch({ type: "showPlace", place });
+    if (view === "reach" && place) return dispatch({ type: "showPlace", place, searched });
     if (view === "addPlace") return dispatch({ type: "closeAddPlace" });
     dispatch({ type: "home" });
   }

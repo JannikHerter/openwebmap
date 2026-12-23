@@ -124,14 +124,18 @@ test("a click on a public transport line names it, one on a stop on the line ope
 
 test("a list or a place found by searching quiets the basemap's own POIs on every map look", async () => {
   const COLOGNE: [number, number] = [6.9603, 50.9375];
-  const found = (type: string, osm_id: number, name: string) => ({
+  const found = (type: string, name: string, id: object) => ({
     geometry: { type: "Point", coordinates: COLOGNE },
-    properties: { osm_type: "N", osm_id, osm_key: "amenity", osm_value: "restaurant", type, name },
+    properties: { ...id, osm_key: "amenity", osm_value: "restaurant", type, name },
   });
   const routes: Routes = {
     "/api/search/*": {
       type: "FeatureCollection",
-      features: [found("house", 1, "Früh"), found("city", 2, "Köln")],
+      features: [
+        found("house", "Früh", { osm_type: "N", osm_id: 1 }),
+        found("city", "Köln", { osm_type: "N", osm_id: 2 }),
+        found("other", "Päffgen", { extra: { "overture:id": "a-b" } }),
+      ],
     },
   };
   const { map, $ } = await openApp(at(17, COLOGNE), { routes });
@@ -181,6 +185,9 @@ test("a list or a place found by searching quiets the basemap's own POIs on ever
   await fill(box(search), "Köln");
   await click(await option(/^Köln Restaurant/));
   await waitFor(() => expect(quiet()).toEqual(all));
+  await fill(box(search), "Päffgen"); // one only Overture Maps has
+  await click(await option(/^Päffgen Restaurant/));
+  await waitFor(() => expect(quiet()).toEqual(landmarks));
 });
 
 test("a dropped pin's card shows the address its lookup found", async () => {
