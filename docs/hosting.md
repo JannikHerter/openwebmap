@@ -857,7 +857,7 @@ the box starts the run and downloads the result like anybody could.
 box: region-update.sh ──start──► GitHub: region-data.yml
                                    plan ─► extracts (a job per group of countries) ─► layer-data
                                             ├─► layer: places, routes, transit, boundaries, small ─► layers
-                                            ├─► region-osm ─► routing        (all from one day's OSM data)
+                                            ├─► region-osm ─► graph ─► routing   (all from one day's OSM data; "routing": the lower bounds)
                                             └─► search (with the job "places")
                                    publish ─► release data-… (chunks + generation.json)
 box: fetch, check, swap  ◄──https──┘

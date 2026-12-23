@@ -17,6 +17,9 @@ box=owm@62.83.174.116                                         # ~/openwebmap, as
 From wave 1's code on (France, Monaco, Denmark, Czechia, Slovenia), `monthly-update.sh` builds all twelve: then take the command of
 [section 2, step 5](#2-adding-the-next-country) for step 3, and the tables' "seven countries" and sizes no longer hold.
 From wave 2's code on ([48 countries](#which-countries)) `monthly-update.sh` has no room on the server ([disk](#disk)): only `region-update.sh` does it.
+The first offline regions of so many countries take days: `build-offline.sh` asks Wikipedia for each region's texts, one request at a time
+(~2 h for Baden-Württemberg), and lists the new regions at the end. Until then the app offers the previous ones, and the previous
+basemap stays on the disk. `OFFLINE_WIKI=0` in front of `region-update.sh` leaves the texts out (a few hours _(estimate)_). The next update without it fetches them, and takes that long then.
 To renew only some countries, name them: `REGION_UPDATE_COUNTRIES="de nl …" scripts/data/region-update.sh`. The others are gone from the map then.
 
 | Step | Where | Takes | Brings into service |
@@ -320,6 +323,8 @@ For the 48, box −24.6,34.5,34.7,71.2:
 - **What limits it is the processor** ([below](#processor)), and there mostly public transport. With today's `TIMETABLES` that part stays as it is.
 - **Traffic:** Finland's, Lithuania's and Iceland's feeds start with the deploy. Spain's stays off until its licence is confirmed.
   **Fuel prices:** Italy and Portugal start with `region.json`.
+- **Not proven:** no build of the 48 has run yet. The graph alone took 3 h 34 min for all of Europe. The lower bounds are a job of their own
+  (~2.5 h _(estimate, from France's 18 min)_), because GitHub ends a job after 6 hours.
 - **Public holidays** are unknown for the United Kingdom, Iceland and some small countries: opening hours there are read as on a normal day.
 
 ### Timetables

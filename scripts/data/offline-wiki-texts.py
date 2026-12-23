@@ -39,7 +39,8 @@ DELAY_S = float(os.environ.get("WIKI_DELAY_S", "0.5"))
 LANGUAGES = {
     "de": ["de"], "at": ["de"], "ch": ["de", "fr"], "li": ["de"],
     "nl": ["nl"], "be": ["nl", "fr"], "lu": ["fr", "de"], "fr": ["fr"], "mc": ["fr"],
-    "dk": ["da"], "cz": ["cs"],
+    "dk": ["da"], "fo": ["da"], "cz": ["cs"], "pl": ["pl"], "pt": ["pt"], "se": ["sv"], "fi": ["sv"],
+    "es": ["es"], "ad": ["es", "fr"], "gi": ["es"], "it": ["it"], "sm": ["it"], "va": ["it"],
 }
 ARTICLE_LANGS = {cc: (*langs, "en") for cc, langs in LANGUAGES.items()}
 WIKIDATA_BATCH = 50
