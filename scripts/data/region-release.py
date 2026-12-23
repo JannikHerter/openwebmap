@@ -20,7 +20,8 @@ On the serve host:
       downloads the part's chunks (resuming, a wrong one again), and unpacks them into <dir>
       while it checks every file. <dir> is complete exactly when it exists. These files of
       <folder> in it go into <folder>/packed.erofs as they arrive, never to the disk as they
-      are: `packed-files.sh adopt` checks that image and puts them in their places.
+      are: `packed-files.sh adopt` checks that image and puts them in their places. Exit 4:
+      the packing failed, not the download.
   region-release.py size <generation.json> <part> [<folder> <file or pattern …>]
       the bytes a fetch needs on disk
 
@@ -400,6 +401,10 @@ class Chunks:
         return path
 
 
+class PackingFailed(OSError):
+    """This host can't pack a download after all: fetch exits 4, plain it may go."""
+
+
 class Packer:
     """Files written to this go into <folder>/packed.erofs, and never to the disk as they are
     (pack-stream.py). <folder>/packed.sha256 says what must be in it: packed-files.sh adopt."""
@@ -420,15 +425,25 @@ class Packer:
             f.flush()
             os.fsync(f.fileno())
         script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "pack-stream.py")
-        self.process = subprocess.Popen(
-            [script, os.path.join(folder, "packed.erofs"), self.listed], stdin=subprocess.PIPE
-        )
+        try:
+            self.process = subprocess.Popen(
+                [script, os.path.join(folder, "packed.erofs"), self.listed], stdin=subprocess.PIPE
+            )
+        except OSError as error:
+            raise PackingFailed(f"packing failed: {error}") from error
+
+    def write(self, block):
+        try:
+            self.process.stdin.write(block)
+        except OSError as error:  # (it ended before its input)
+            raise PackingFailed("packing failed") from error
 
     def close(self):
-        """The end of the input: is the image whole?"""
+        """The end of the input: the image is whole after this."""
         self.process.communicate()
         os.remove(self.listed)
-        return self.process.returncode == 0
+        if self.process.returncode:
+            raise PackingFailed("packing failed")
 
 
 def fetch(generation_path, name, target, inside="", *patterns):
@@ -438,6 +453,10 @@ def fetch(generation_path, name, target, inside="", *patterns):
         return
     # both name files here, and come from outside
     expected = {check_path(f["path"]): f for f in part["files"]}
+    for path in expected:
+        # (root mounts <folder>/packed.erofs: only ever one that this host made, ADR 0022)
+        if any(re.fullmatch(r"packed(\..*)?", step) for step in path.split("/")):
+            sys.exit(f"{name}: a release must not bring packed files: {path}")
     for chunk in part["chunks"]:
         if not re.fullmatch(rf"{PART.pattern}\.tar\.zst\.[0-9]{{3}}", chunk["name"]):
             sys.exit(f"unexpected chunk name: {chunk['name']!r}")
@@ -452,11 +471,11 @@ def fetch(generation_path, name, target, inside="", *patterns):
     feeder.start()
     started, total = time.time(), 0
     packed, packer = packable(part, inside, patterns), None
-    if packed:
-        folder_in = os.path.join(unpacked, check_path(inside))
-        os.makedirs(folder_in)
-        packer = Packer(folder_in, packed, inside)
     try:
+        if packed:
+            folder_in = os.path.join(unpacked, check_path(inside))
+            os.makedirs(folder_in)
+            packer = Packer(folder_in, packed, inside)
         with tarfile.open(fileobj=zstd.stdout, mode="r|", bufsize=BLOCK) as tar:
             for member in tar:
                 want = expected.pop(member.name, None)
@@ -466,7 +485,7 @@ def fetch(generation_path, name, target, inside="", *patterns):
                 if member.name in packed:
                     while block := source.read(BLOCK):
                         digest.update(block)
-                        packer.process.stdin.write(block)
+                        packer.write(block)
                 else:
                     path = os.path.join(unpacked, member.name)
                     os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -486,8 +505,8 @@ def fetch(generation_path, name, target, inside="", *patterns):
         # (to the end: zstd's own check of the last frame)
         while zstd.stdout.read(BLOCK):
             pass
-        if packer and not packer.close():
-            raise ValueError("packing failed")
+        if packer:
+            packer.close()
     except (ValueError, tarfile.TarError, OSError) as error:
         cause = chunks.error or error  # (before zstd goes: then the feeder's pipe breaks)
         zstd.kill()
@@ -495,7 +514,8 @@ def fetch(generation_path, name, target, inside="", *patterns):
         zstd.wait()
         if packer:
             packer.process.communicate()  # (it ends with its input)
-        sys.exit(f"{name}: {cause}")
+        print(f"{name}: {cause}", file=sys.stderr)
+        sys.exit(4 if isinstance(cause, PackingFailed) else 1)
     feeder.join()
     if zstd.wait() or chunks.error:
         sys.exit(f"{name}: {chunks.error or 'zstd failed'}")

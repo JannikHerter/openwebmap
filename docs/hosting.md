@@ -962,7 +962,7 @@ generation under way.
 | `terrain` | every 90 days (whole and coarsened for a while) | 4 GB | 32 GB |
 | `map`, first | basemap (whole and [slim](#the-tiles-phase) for a while), overview and shields | 25 GB | 82 GB |
 | `map`, then | the slim basemap still, and the graph with its [lower bounds](#long-routes), [packed on arrival](#packed-data-files), its traffic archive and two chunks of the download | 11 + 12 GB | 39 + 33 GB |
-| the same on a host that can't pack a download | the graph plain, then its image next to it | 11 + 19 GB | 39 + 73 GB |
+| the same on a host that can't pack a download | the graph and its bounds plain, then their image next to them | 11 + 22 GB | 39 + 85 GB (more than is free: they stay plain, 58) |
 | `offline` | the regions' new recipes and search files | 7 GB | 22 GB |
 
 (Seven countries: the box on 2026-12-23. Europe: the sizes in
@@ -1002,7 +1002,8 @@ then on the swaps pack what they are about to put into service (`scripts/data/pa
 - **The monthly graph from GitHub** (`region-update.sh`) is packed while it downloads, with its lower bounds:
   the plain files never lie on the disk (`scripts/data/pack-stream.py`). Every file is then read back from the mounted
   image and compared with the checksum in the release. A run that is cut downloads and packs the graph
-  again. Set up before 2026-12-24? Run `setup-packed-files.sh` once more: it adds `fuse3` and `python3-fusepy`.
+  again. If the packing itself fails, or the image is wrong, the update stops, the live graph stays, and the next run
+  takes the graph plain. Set up before 2026-12-24? Run `setup-packed-files.sh` once more: it adds `fuse3` and `python3-fusepy`.
   Until then the log says `can't be packed while it downloads here`, and the graph arrives plain, as before.
 - **If something fails**, the plain files stay and the swap goes on with them (`WARNING: … stays
   unpacked` in its log). A plain file only goes once its mounted copy was compared with it byte for

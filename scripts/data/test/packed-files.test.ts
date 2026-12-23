@@ -194,11 +194,15 @@ describe("packed-files.sh", () => {
     expect(readFileSync(join(dir, "graph.tar")).equals(GRAPH)).toBe(true);
     expect(readFileSync(join(dir, "bounds/road.bounds")).equals(TIMES)).toBe(true);
     expect(existsSync(join(dir, "packed.sha256"))).toBe(false);
-    // the swap finds links, and packs nothing again; a plain download has nothing to adopt
+    // the swap finds links, and packs nothing again
     const calls = log().length;
     expect(packed(["pack", dir, "graph.tar", "bounds/road.bounds"]).code).toBe(0);
-    expect(packed(["adopt", dir]).code).toBe(0);
     expect(log()).toHaveLength(calls);
+    // done already: only mounted, if it isn't. And a plain download has nothing to adopt
+    expect(packed(["adopt", dir]).code).toBe(0);
+    mkdirSync(join(root, "plain"));
+    expect(packed(["adopt", join(root, "plain")]).code).toBe(0);
+    expect(log().slice(calls)).toEqual([`mount ${dir}`]);
   });
 
   it("links nothing if a file in the image isn't the released one, or it can't be mounted", () => {

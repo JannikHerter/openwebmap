@@ -284,12 +284,14 @@ openwebmap.org: 337 GB of disk, of which 323 GB can be used, 16 GB of memory wit
   | `offline` | the new regions 22, and until it is done the previous basemap | 59 |
 
 - **The graph no longer decides the peak.** It is packed while it downloads (`setup-packed-files.sh` of 2026-12-24 or later). Before that,
-  35 + 20 GB of plain files lay next to their image: the peak was ~295 GB. A server that can't pack a download still needs that.
+  35 + 20 GB of plain files lay next to the graph's image: the peak was ~295 GB. On a server that can't pack a download, Europe's graph and
+  bounds arrive plain, there is no room to pack them (55 GB more), and they go live plain: 28 GB more in use, and even more at the next update.
+  So make sure that it can: `scripts/data/pack-stream.py --check` prints nothing.
 - **All of Europe fits only with `region-update.sh`,** which takes one part after the other. `monthly-update.sh` stages index, terrain
   and layers as well, and copies the plain graph over: ~330 GB, too much.
 - **The daily timetable** needs ~47 GB more for a few minutes, for Europe: the upload and its checked copy (21 m each) and the image. By itself that is
   ~220 GB. In the same minutes as the update's peak it would be ~305 of 323: it fits, but don't start an update around 05:05 UTC.
-- **More room, if it gets tight:** delete the offline regions before the update (−37 GB while it runs, for Europe), don't keep the
+- **More room, if it gets tight:** delete the offline regions before the update (−22 GB while it runs, for Europe), don't keep the
   search downloads (`SEARCH_KEEP_DUMPS=0`, −13.5), leave out the lower bounds (−11.5, and long routes are refused again). Not built yet:
   slimming the basemap while it downloads, as the graph is packed now. Then ~250 GB.
 

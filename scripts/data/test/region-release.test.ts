@@ -166,6 +166,15 @@ it("refuses paths that leave the folder", async () => {
     expect(r.code, bad).toBe(1);
     expect(r.out).toContain("unexpected path");
   }
+  // root mounts packed.erofs: one that comes with a release must not get there
+  for (const image of ["tiles/packed.erofs", "tiles/packed.sha256", "tiles/packed/x"]) {
+    const g = JSON.parse(readFileSync(path, "utf8"));
+    g.parts.layers.files[0].path = image;
+    writeFileSync(path, JSON.stringify(g));
+    const r = await fetchPart();
+    expect(r.code, image).toBe(1);
+    expect(r.out).toContain("must not bring packed files");
+  }
   const g = JSON.parse(readFileSync(path, "utf8"));
   g.parts.layers.files[0].path = "tiles/x";
   g.parts.layers.chunks[0].name = "../layers.tar.zst.000";
@@ -314,12 +323,17 @@ it("hands the files that are packed on arrival to pack-stream.py, not to the dis
   const part = [join(root, "generation.json"), "routing"];
   const packed = ["graph", "bounds/*.bounds", "tiles.tar"];
 
-  // a failed packing leaves nothing that looks complete
-  stub(1);
-  const failed = await run(["fetch", ...part, join(root, "got"), ...packed], {}, script);
-  expect(failed.code).toBe(1);
-  expect(failed.out).toContain("packing failed");
-  expect(existsSync(join(root, "got"))).toBe(false);
+  // a failed packing leaves nothing that looks complete, nor a hanging download: 4, not 1
+  for (const start of [
+    () => rmSync(join(root, "pack-stream.py"), { force: true }),
+    () => stub(1),
+  ]) {
+    start();
+    const failed = await run(["fetch", ...part, join(root, "got"), ...packed], {}, script);
+    expect(failed.code, failed.out).toBe(4);
+    expect(failed.out).toContain("packing failed");
+    expect(existsSync(join(root, "got"))).toBe(false);
+  }
 
   stub(0);
   const r = await run(["fetch", ...part, join(root, "got"), ...packed], {}, script);

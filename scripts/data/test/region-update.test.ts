@@ -8,6 +8,7 @@ import {
   chmodSync,
   copyFileSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -370,12 +371,7 @@ touch -d "@${MTIME}" "$t/valhalla_tiles.tar"; tar -cf "$1" -C "$t" .`,
 esac`,
   );
   const packing = { GENERATION, PACKED_FILES_HELPER: join(root, "bin/helper") };
-  const wrong = await run([], { ...packing, STUB_IMAGE: "wrong" });
-  expect(wrong.code).toBe(1);
-  expect(wrong.out).toContain("the packed graph isn't the release's");
-  expect(read("valhalla/valhalla_tiles.tar")).toBe("old graph");
-  expect(existsSync(data("valhalla-next"))).toBe(false);
-  // once more, with the health check failing first: the graph is staged by then
+  // the health check fails first: the graph stays staged
   expect((await run([], { ...packing, BROKEN: "routing" })).code).not.toBe(0);
   expect(readlinkSync(data("valhalla-next/valhalla_tiles.tar"))).toBe("packed/valhalla_tiles.tar");
   const r = await run([], packing);
@@ -383,7 +379,35 @@ esac`,
   expect(read("valhalla/valhalla_tiles.tar")).toBe(graph);
   expect(existsSync(data("valhalla/packed.sha256"))).toBe(false);
   expect(existsSync(data("valhalla-old"))).toBe(false);
+  expect(log().match(/^pack-stream$/gm)).toHaveLength(1);
+
+  // the next month's image is wrong: never live, and the run after that takes the plain graph
+  const next = "data-20270123-1200";
+  publish(next, { "valhalla-next/valhalla_tiles.tar": `newer ${graph}` });
+  const later = { ...packing, GENERATION: next };
+  const wrong = await run([], { ...later, STUB_IMAGE: "wrong" });
+  expect(wrong.code).toBe(1);
+  expect(wrong.out).toContain("isn't the release's");
+  expect(read("valhalla/valhalla_tiles.tar")).toBe(graph);
+  expect(existsSync(data("valhalla-next"))).toBe(false);
+  const plain = await run([], later);
+  expect(plain.code, plain.out).toBe(0);
+  expect(read("valhalla/valhalla_tiles.tar")).toBe(`newer ${graph}`);
+  expect(lstatSync(data("valhalla/valhalla_tiles.tar")).isSymbolicLink()).toBe(false);
   expect(log().match(/^pack-stream$/gm)).toHaveLength(2);
+});
+
+it("goes on after a cut while it deleted a wrong image", async () => {
+  publish();
+  expect((await run([], { GENERATION, BROKEN: "routing" })).code).not.toBe(0);
+  // the folder is the noted one still, but its graph is gone
+  rmSync(data("valhalla-next/valhalla_tiles.tar"));
+  const r = await run();
+  expect(r.code).toBe(1);
+  expect(r.out).toContain("Run this again");
+  const again = await run();
+  expect(again.code, again.out).toBe(0);
+  expectInService();
 });
 
 it("refuses a much smaller layer or index, unless it is wanted", async () => {

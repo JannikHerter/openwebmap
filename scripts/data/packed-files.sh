@@ -66,9 +66,7 @@ image() { # <folder> <image>: whole, and on the disk, once it has its name
   # Extended inodes keep each file's time (Valhalla's name for the graph: tileset_last_modified).
   # (setpriv: it ends with this script. After a read error it may hang)
   gently setpriv --pdeathsig TERM mkfs.erofs --quiet -zzstd,level=3 -C4096 --workers=0 --all-root -Eforce-inode-extended \
-    "$2.part" "$1" >/dev/null || { rm -f "$2.part"; return 1; }
-  sync "$2.part"
-  mv -T "$2.part" "$2"
+    "$2.part" "$1" >/dev/null && sync "$2.part" && mv -T "$2.part" "$2" || { rm -f "$2.part"; return 1; }
 }
 
 pack() {
@@ -127,9 +125,10 @@ can() {
 
 adopt() {
   local dir=$1 sum mtime name names=() file
-  [[ -f $dir/packed.sha256 ]] || return 0
+  [[ -f $dir/packed.erofs ]] || return 0
   mkdir -p "$dir/packed"
   "${helper[@]}" mount "$dir"
+  [[ -f $dir/packed.sha256 ]] || return 0 # (adopted already)
   echo "==> $(date +%H:%M:%S) checking the packed files of $dir"
   while read -r sum mtime name; do
     file="$dir/$(inside "$name")"

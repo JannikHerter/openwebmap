@@ -35,7 +35,8 @@ Looked at (measurements: [research](../research/2026-12-packed-data-files.md)):
   and compared with the SHA-256 of the release's `generation.json` before its link appears. Not chosen:
   - *An image from the build side, with its hash checked.* The hash says that the release has arrived whole, not that
     it is harmless. Root would mount a file system that a workflow made, and whoever can change that workflow or the
-    release would reach the kernel's code. Now they can only change the files in it, as before.
+    release would reach the kernel's code. Now they can only change the files in it, as before. (A release that
+    brings a `packed.erofs` of its own is refused.)
   - *Packing part by part, or a plain file whose read parts are punched out while it is packed*: works without FUSE, but
     the plain file has to arrive in step with the packing, which is the same machinery with more disk.
 - **The lower bounds for long routes (ADR 0023) are packed with the graph**, to 58 %.
@@ -52,6 +53,8 @@ Looked at (measurements: [research](../research/2026-12-packed-data-files.md)):
 - **Plain files are the fallback everywhere.** They go only after the mounted copy was compared with
   them. A host without the helper, a failed packing or a failed mount leaves them as they are. A host that
   can't pack a stream (no FUSE; it tries a few bytes first) downloads the graph plain and packs it before the swap.
+  If a stream's packing or mount fails later on, there is no plain file to go on with: the update stops with the live graph in
+  place, and its next run downloads the graph plain.
 - **`traffic.tar` stays plain** (live speeds are written into it), with holes where it is zero.
 - **The offline regions no longer need the graph** ([ADR 0018](0018-offline-regions-as-recipes.md)):
   their hard link to it can't cross into the image, and kept the previous graph on the disk.

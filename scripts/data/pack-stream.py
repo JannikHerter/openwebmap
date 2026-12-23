@@ -27,7 +27,10 @@ import sys
 import tempfile
 import threading
 
-from fusepy import FUSE, FuseOSError, Operations  # (Debian's name for the module)
+try:
+    from fusepy import FUSE, FuseOSError, Operations  # (Debian's name for the module)
+except ImportError as error:
+    sys.exit(f"pack-stream: {error} (scripts/setup-packed-files.sh installs it)")
 
 PACKED_FILES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "packed-files.sh")
 
@@ -108,10 +111,11 @@ def pack_stream(image, files, source):
     try:
         # direct_io: the reads come as mkfs.erofs makes them, none ahead, and nothing is cached twice
         FUSE(arriving, folder, foreground=True, nothreads=True, direct_io=True, ro=True, fsname="owm-pack")
-        # (over: because all is packed, or by a signal)
-        arriving.stop.set()
-        packing.join()
     finally:
+        # (over: because all is packed, by a signal, or because the folder can't be mounted)
+        arriving.stop.set()
+        if packing.ident:
+            packing.join()
         os.rmdir(folder)
     if codes != [0] or arriving.failed or arriving.waiting or source.read(1):
         for path in (image, f"{image}.part"):

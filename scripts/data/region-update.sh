@@ -111,14 +111,19 @@ serving_image() {
 # fetch_part <part> [<folder in it> <file …>]: → $RUN/<part>, complete and checked, with these
 # files packed on arrival (region-release.py fetch)
 fetch_part() {
-  local bytes
+  local bytes code=0
   if [[ ! -d $RUN/$1 ]]; then
     bytes="$(release size "$RUN/generation.json" "$@")"
     # (what an interrupted fetch left is counted twice here: gone in a moment)
     rm -rf "$RUN/$1.partial"
     need "$bytes" "the $1 download"
   fi
-  release fetch "$RUN/generation.json" "$1" "$RUN/$1" "${@:2}"
+  release fetch "$RUN/generation.json" "$1" "$RUN/$1" "${@:2}" || code=$?
+  if [[ $code == 4 ]]; then
+    touch "$RUN/$1.plain"
+    fail "packing the $1 download failed. $(plain_next)"
+  fi
+  return "$code"
 }
 
 # What this script puts where swap-staged.sh takes it from is noted in $STATE/staged-*, by its
@@ -311,6 +316,9 @@ terrain() {
 
 # the graph's large files, in the order of a release (by name)
 PACKED_GRAPH=('lower-bounds/*.bounds' valhalla_tiles.tar)
+# Packing it on arrival failed once: this generation's arrives plain ($RUN/routing.plain)
+plain_next() { echo "Run this again: the graph then arrives plain (to try packing again: rm $RUN/routing.plain)"; }
+can_pack() { [[ ! -e $RUN/routing.plain ]] && "$SCRIPTS/packed-files.sh" can "$DATA/valhalla-next"; }
 map() {
   local routing=() packing=()
   if [[ ! -s $RUN/tools/build-shield-tiles.bundle.mjs ]] && ! command -v node >/dev/null; then
@@ -329,11 +337,13 @@ map() {
   tiles_stage basemap
   if has_part routing && ! live_already valhalla-next valhalla; then
     # (packed while it downloads, where the host can: then it never lies there plain)
-    if "$SCRIPTS/packed-files.sh" can "$DATA/valhalla-next"; then packing=("${PACKED_GRAPH[@]}"); fi
+    if can_pack; then packing=("${PACKED_GRAPH[@]}"); fi
     stage routing valhalla-next valhalla-next "${packing[@]}"
-    if ! "$SCRIPTS/packed-files.sh" adopt "$DATA/valhalla-next"; then
+    # (no graph there: cut while the lines below deleted one)
+    if ! "$SCRIPTS/packed-files.sh" adopt "$DATA/valhalla-next" || [[ ! -s $DATA/valhalla-next/valhalla_tiles.tar ]]; then
+      touch "$RUN/routing.plain"
       drop "$DATA/valhalla-next"
-      fail "the packed graph isn't the release's: deleted, run this again (PACK_GRAPH=0: without packing)"
+      fail "the packed graph can't be mounted or isn't the release's: deleted. $(plain_next)"
     fi
     routing=(routing)
   fi
@@ -354,7 +364,7 @@ disk() {
   echo "$generation, $(gb "$(free)") free, $(gb $((${DISK_MARGIN_GB:-10} * GB))) kept free by every step"
   for part in search layers routing; do
     has_part "$part" || continue
-    if [[ $part == routing ]] && "$SCRIPTS/packed-files.sh" can "$DATA/valhalla-next"; then
+    if [[ $part == routing ]] && can_pack; then
       packing=(valhalla-next "${PACKED_GRAPH[@]}")
     fi
     echo "  $part: $(gb "$(release size "$RUN/generation.json" "$part" "${packing[@]}")") until the swap"
