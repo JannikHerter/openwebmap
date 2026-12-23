@@ -198,9 +198,10 @@ then every thread pays for reruns and a fix of its own.
 
 - `pnpm check` must pass — run the full command, not only the tests (Biome catches things
   Vitest doesn't).
-- Linux worktrees share successful package checks and test bundles. Keep cross-package test
-  inputs in `scripts/dev/check.ts` current when adding one. Use `OWM_CACHE=0 pnpm check` to
-  diagnose a cache issue. CI and standalone `pnpm test` always run the tests.
+- Linux worktrees share successful package checks and test bundles. `pnpm check` records which
+  files a check reads and reuses its pass until one of them changes
+  (docs/development.md#shared-machine). Use `OWM_CACHE=0 pnpm check` to diagnose a cache
+  issue. CI and standalone `pnpm test` always run the tests.
 - Web app changes: `pnpm check` runs the app tests. Run only the e2e specs your change touches here
   (`OWM_E2E_WORKERS=1 pnpm --filter @openwebmap/web test:e2e e2e/<file>.e2e.ts [-g <name>]`).
   The whole suite (desktop + mobile) is CI's `web-e2e` job (`web-e2e.yml`), against
