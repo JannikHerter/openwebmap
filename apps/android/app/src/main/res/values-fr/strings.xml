@@ -605,7 +605,6 @@
     <string name="wxDrought">sécheresse</string>
     <string name="wxIssued">émis %1$s</string>
     <string name="wxSourceMeteoalarm">Source : EUMETNET – MeteoAlarm (conditions équivalentes à CC BY 4.0)</string>
-    <string name="wxMeteoalarmDelay">Des décalages sont possibles entre ce site et le site www.meteoalarm.org. Pour les informations de vigilance les plus récentes, telles que publiées par les services météorologiques et hydrologiques nationaux participants, consultez www.meteoalarm.org.</string>
     <string name="airQuality">Qualité de l\'air</string>
     <string name="airVeryGood">Très bonne</string>
     <string name="airGood">Bonne</string>

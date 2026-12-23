@@ -106,6 +106,8 @@ repository. To send to `meteoalarm@geosphere.at`:
 >    warned area on the map, or as a file in our public source code repository? If so, under which
 >    licence and with which credit?
 > 3. Is there an address that always has the newest version of the files?
+> 4. May we show the disclaimer about time delays in the reader's language? Today it is in English
+>    for everyone, word for word as in §5.
 >
 > Until you answer, we show only the warnings that carry polygons.
 >

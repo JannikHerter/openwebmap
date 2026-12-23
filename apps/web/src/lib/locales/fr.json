@@ -952,7 +952,6 @@
   "wxDrought": "sécheresse",
   "wxIssued": "émis {time}",
   "wxSourceMeteoalarm": "Source : EUMETNET – MeteoAlarm (conditions équivalentes à CC BY 4.0)",
-  "wxMeteoalarmDelay": "Des décalages sont possibles entre ce site et le site www.meteoalarm.org. Pour les informations de vigilance les plus récentes, telles que publiées par les services météorologiques et hydrologiques nationaux participants, consultez www.meteoalarm.org.",
   "transit": "Transports",
   "transitWhen": "Quand",
   "leaveNow": "Maintenant",

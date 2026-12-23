@@ -605,7 +605,6 @@
     <string name="wxDrought">droogte</string>
     <string name="wxIssued">uitgegeven %1$s</string>
     <string name="wxSourceMeteoalarm">Bron: EUMETNET – MeteoAlarm (voorwaarden gelijkwaardig aan CC BY 4.0)</string>
-    <string name="wxMeteoalarmDelay">Vertragingen tussen deze website en de website www.meteoalarm.org zijn mogelijk. De meest actuele waarschuwingen, zoals gepubliceerd door de deelnemende nationale meteorologische en hydrologische diensten, staan op www.meteoalarm.org.</string>
     <string name="airQuality">Luchtkwaliteit</string>
     <string name="airVeryGood">Zeer goed</string>
     <string name="airGood">Goed</string>

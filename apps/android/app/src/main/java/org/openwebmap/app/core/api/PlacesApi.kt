@@ -453,8 +453,8 @@ class PlacesApi(private val http: Http, private val language: () -> String) {
 
     /**
      * Official weather warnings at these points (a place, or samples along a route): Germany's,
-     * the Netherlands', Austria's and Luxembourg's. Only of the publishers this app can credit
-     * ([WARNING_SOURCES]). None when the service has no answer.
+     * the Netherlands', Austria's and Luxembourg's, elsewhere MeteoAlarm's. Only of the publishers
+     * this app can credit ([WARNING_SOURCES]). None when the service has no answer.
      */
     suspend fun warnings(points: List<LngLat>): List<WeatherWarning> {
         if (points.isEmpty()) return emptyList()

@@ -54,7 +54,7 @@ License (CC BY 4.0), along with the following additional requirements". How we m
 | The time of issue | next to the service (`sent`) |
 | A link to www.meteoalarm.org | in the source lines |
 | At most ten minutes from MeteoAlarm to the user, five on average | polled every 4 minutes, `max-age=60`, the start screen's card asks every 4 |
-| The disclaimer about delays | in the source lines, the English one word for word |
+| The disclaimer about delays | in the source lines, word for word and so in English in every language ([asked](licence-requests.md#meteoalarms-area-outlines) whether we may translate it) |
 
 **Memory and CPU** (2026-12-23, `--max-old-space-size=432`, on a loaded machine): the real feeds of that day, all
 34 countries without a feed of their own: 69 warnings, 135 ms of CPU for the 39 feeds and 174 ms for 631 files. A

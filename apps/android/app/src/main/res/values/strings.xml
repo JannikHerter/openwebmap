@@ -617,7 +617,7 @@
     <string name="wxDrought">drought</string>
     <string name="wxIssued">issued %1$s</string>
     <string name="wxSourceMeteoalarm">Source: EUMETNET – MeteoAlarm (terms equivalent to CC BY 4.0)</string>
-    <string name="wxMeteoalarmDelay">Time delays between this website and the www.meteoalarm.org website are possible. For the most up-to-date awareness information as published by the participating National Meteorological and Hydrological Services, please refer to www.meteoalarm.org.</string>
+    <string name="wxMeteoalarmDelay" translatable="false">Time delays between this website and the www.meteoalarm.org website are possible. For the most up-to-date awareness information as published by the participating National Meteorological and Hydrological Services, please refer to www.meteoalarm.org.</string>
     <string name="airQuality">Air quality</string>
     <string name="airVeryGood">Very good</string>
     <string name="airGood">Good</string>

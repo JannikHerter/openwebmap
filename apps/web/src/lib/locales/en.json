@@ -952,7 +952,6 @@
   "wxDrought": "drought",
   "wxIssued": "issued {time}",
   "wxSourceMeteoalarm": "Source: EUMETNET – MeteoAlarm (terms equivalent to CC BY 4.0)",
-  "wxMeteoalarmDelay": "Time delays between this website and the www.meteoalarm.org website are possible. For the most up-to-date awareness information as published by the participating National Meteorological and Hydrological Services, please refer to www.meteoalarm.org.",
   "transit": "Transit",
   "transitWhen": "When",
   "leaveNow": "Leave now",

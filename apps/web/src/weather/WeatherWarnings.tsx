@@ -78,12 +78,16 @@ export function WarningIssuer({ warning: w }: { warning: WeatherWarning }) {
   );
 }
 
+/** MeteoAlarm's terms ask for exactly this sentence, so it isn't translated. */
+const METEOALARM_DISCLAIMER =
+  "Time delays between this website and the www.meteoalarm.org website are possible. For the most up-to-date awareness information as published by the participating National Meteorological and Hydrological Services, please refer to www.meteoalarm.org.";
+
 /** The publishers of these warnings, each once, and MeteoAlarm's link and disclaimer (its terms). */
 export function WarningCredits({ warnings }: { warnings: WeatherWarning[] }) {
   const lines = new Set(warnings.map(warningSource).filter(Boolean));
-  if (warnings.some((w) => w.source === "meteoalarm")) lines.add(t("wxMeteoalarmDelay"));
+  if (warnings.some((w) => w.source === "meteoalarm")) lines.add(METEOALARM_DISCLAIMER);
   return [...lines].map((line) => (
-    <p key={line} className="muted small">
+    <p key={line} className="muted small" dir="auto">
       <LicensedText text={line} />
     </p>
   ));

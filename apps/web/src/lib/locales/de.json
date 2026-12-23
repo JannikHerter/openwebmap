@@ -952,7 +952,6 @@
   "wxDrought": "Trockenheit",
   "wxIssued": "ausgegeben {time}",
   "wxSourceMeteoalarm": "Quelle: EUMETNET – MeteoAlarm (Bedingungen entsprechend CC BY 4.0)",
-  "wxMeteoalarmDelay": "Zeitliche Verzögerungen zwischen dieser Website und der Website www.meteoalarm.org sind möglich. Die aktuellsten Warnungen, wie sie die teilnehmenden nationalen meteorologischen und hydrologischen Dienste veröffentlichen, stehen auf www.meteoalarm.org.",
   "transit": "ÖPNV",
   "transitWhen": "Wann",
   "leaveNow": "Jetzt",

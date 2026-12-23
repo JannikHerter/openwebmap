@@ -952,7 +952,6 @@
   "wxDrought": "kuraklık",
   "wxIssued": "yayınlanma: {time}",
   "wxSourceMeteoalarm": "Kaynak: EUMETNET – MeteoAlarm (CC BY 4.0 ile eşdeğer koşullar)",
-  "wxMeteoalarmDelay": "Bu web sitesi ile www.meteoalarm.org sitesi arasında zaman gecikmeleri olabilir. Katılımcı ulusal meteoroloji ve hidroloji servislerinin yayımladığı en güncel uyarı bilgileri için www.meteoalarm.org adresine bakın.",
   "transit": "Toplu taşıma",
   "transitWhen": "Ne zaman",
   "leaveNow": "Şimdi yola çık",
