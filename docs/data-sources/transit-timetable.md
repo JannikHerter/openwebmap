@@ -24,7 +24,8 @@ Before the import, per file
 1. Trips that run on none of the next 60 days (and a week on either side) are left out, unless a
    stay-seated transfer names them. A file with no trip in that time stays whole.
 2. Operators that another file has are left out (`drop_agencies` in the list). Of a region's collection
-   only the networks without a file of their own are taken, with their stops (`only_agencies`).
+   only the networks without a usable file of their own are taken, with their stops
+   (`only_agencies`).
 3. Trains named ICE, TGV, Eurostar, Nightjet … that the file calls plain rail (`route_type` 2) get
    the class of a long-distance train. Two more ways (`rail_class`): all plain rail in the file of an operator
    that has only such trains, and in SNCF's file the class of the product that the stop ids name.
@@ -53,9 +54,9 @@ settings that [`import-transit.sh`](../../scripts/data/import-transit.sh) writes
    them ([transit.md](transit.md#bikes)).
 8. A trip that two files have is shown once (`merge_dupes_inter_src`) when both have the same number of
    stops, each within 600 m of the other's, at about the same times. When only one file allows boarding
-   or alighting somewhere, that file's copy stays
-   ([our patch](../../scripts/data/transit-motis/README.md#the-same-train-in-two-feeds)).
-   Otherwise it is the copy with more days.
+   or alighting somewhere, that file's copy stays, and when each allows something the other doesn't,
+   both do
+   ([our patch, and which copy stays otherwise](../../scripts/data/transit-motis/README.md#the-same-train-in-two-feeds)).
 
 While the server runs, delays, cancellations and alerts from the publishers' realtime feeds are
 applied to the copy in memory.
@@ -124,8 +125,8 @@ how many was not counted.
 
 Seven regions also publish one file with all their networks. 80 to 99 % of their trips are in the
 networks' own files, so the collections are off: loaded together they would double the trips, and
-the networks' own files have the realtime. Normandy's is on for the seven networks that have no file of
-their own (`only_agencies`), Caen above all. What only the others have is missing:
+the networks' own files have the realtime. Normandy's is on for seven networks without a usable file of
+their own (`only_agencies`), Caen above all. Saint-Lô's and Vire's own files are broken. What only the others have is missing:
 
 | Collection (`fr-agregat-…`) | Trips in own files | Only in the collection |
 |---|---|---|
@@ -138,8 +139,8 @@ their own (`only_agencies`), Caen above all. What only the others have is missin
 | `grand-est` (Licence Ouverte) | 84 % (90 % with Metz, whose own file didn't answer that day) | most of Moselle's coaches, Sélestat, the network named KEOLIS, a car-sharing service near Reims |
 
 Another collection can be switched on in the same way. Caen is the one city of size among them: its own
-file states no licence, the region's does. A network that gets a file of its own has to leave the
-collection's `only_agencies`.
+file states no licence, the region's does. When a network's own file is switched on, the
+network has to leave the collection's `only_agencies`.
 
 ## Feeds that stay off
 

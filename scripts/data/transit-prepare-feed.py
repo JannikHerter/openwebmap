@@ -87,7 +87,9 @@ SNCF_CLASS = {
     "Train TER": "2", "TramTrain": "2", "Navette": "2",
     "TGV INOUI": "101", "OUIGO": "101", "Lyria": "101", "ICE": "101",
     "INTERCITES": "102", "Train": "102", "INTERCITES de nuit": "105",
-    # coaches: a region's instead of its train, and those for holders of a TGV ticket
+    # coaches: a region's instead of its train, and those one books like a TGV. (The shuttles
+    # to the TGV stations of Meuse and Lorraine are of that kind too, but on bus lines already,
+    # and stay buses: only plain rail is classed)
     "Car TER": "3", "Car à réservation": "200",
 }
 SNCF_STOP = re.compile(r"StopPoint:OCE(.+)-\d+")
@@ -267,7 +269,9 @@ def routes_left_out(z, drop, only):
     if only and not {*only} & {*named.values()}:
         raise ValueError("none of the agencies to import is in the feed")
     ids = {i for i, name in named.items() if name in drop or (only and name not in only)}
-    return {r["route_id"] for r in read_rows(z, "routes.txt") if r.get("agency_id", "") in ids} if ids else set()
+    # (with `only` also a route whose agency isn't in the file)
+    return {r["route_id"] for r in read_rows(z, "routes.txt")
+            if (a := r.get("agency_id", "")) in ids or (only and a not in named)}
 
 
 def stops_of(z, trips):
@@ -298,7 +302,11 @@ def sncf_classes(z, keep=None):
     """SNCF's file (3. above): ({route_id: its route_types, the most frequent one first},
     {trip_id: the route_id of its class}, only of the trips that aren't on their line's first
     type). Lines that aren't plain rail are left as they are."""
-    rail = {r["route_id"] for r in read_rows(z, "routes.txt") if r.get("route_type") == "2"}
+    with z.open("routes.txt") as raw:
+        head = header(raw.readline())
+        rid, rt = head.index("route_id"), head.index("route_type")
+        # (the rows classify_routes changes)
+        rail = {r[rid] for r in map(fields, raw) if len(r) == len(head) and r[rt] == "2"}
     route = {r["trip_id"]: r["route_id"] for r in read_rows(z, "trips.txt")
              if r.get("route_id") in rail and (keep is None or r.get("trip_id") in keep)}
     types, unknown = {}, set()
@@ -374,7 +382,8 @@ def classify_routes(src, dst, rail_class=None, types=None):
         classes = (types or {}).get(route) or [rail_class or CLASS.get(r[name].strip().lower()) or "2"]
         for i, cls in enumerate(classes):
             if cls == "2" and not i:
-                dst.write(line)
+                # (the file's last line may have no line break, and another row can follow)
+                dst.write(line if line.endswith(b"\n") or len(classes) == 1 else line + b"\n")
                 continue
             r[rt], r[rid] = cls, f"{route}:{cls}" if i else route
             changed.append(r[name].strip())

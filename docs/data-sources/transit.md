@@ -73,7 +73,7 @@ What that trial found, and what became of it:
   keeps the copy that allows more (`nigiri-merge.patch`,
   [README](../../scripts/data/transit-motis/README.md#the-same-train-in-two-feeds)).
 - **Basel 5 min early** was not the timetable: SNCF's trains arrive at the same minute as in the
-  Swiss file (111 of 112 compared). But SNCF has one point for the whole station, 370 m from the
+  Swiss file (65 train numbers compared, one of them differs by 2 min on some days). But SNCF has one point for the whole station, 370 m from the
   platforms the Swiss file gives these trains, so the walk at the end differs. Where MOTIS keeps
   SNCF's copy, the walk to or from the train in Basel is that much too short.
 - **Files that time out on GitHub's runners**: Le Puy's three and Montluçon's answer elsewhere within a second.
@@ -430,7 +430,7 @@ the last + 7). MOTIS would read them into memory and keep their ids in `tt.bin`,
 use them: a quarter of DELFI's trips on 2026-12-10, 12 % of OpenOV's
 (`TRANSIT_FEED_WINDOW=0` keeps them). Calendars, stops, routes, shapes and `transfers.txt`
 stay complete (but for the stay-seated groups nigiri can't unroll, see
-[CH](#opentransportdataswiss-ch)), and the rows that are kept are copied byte for byte. Two exceptions, each
+[CH](#opentransportdataswiss-ch), and the stops of a collection's other networks, `only_agencies`), and the rows that are kept are copied byte for byte. Two exceptions, each
 with a line in the import's log: trips that a stay-seated transfer (type 4) names are kept
 whenever they run (MOTIS joins a vehicle's trips differently without them), and a feed
 none of whose trips runs in those days (next year's timetable as a feed of its own) is

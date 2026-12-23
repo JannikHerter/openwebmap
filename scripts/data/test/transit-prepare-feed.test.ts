@@ -380,12 +380,12 @@ describe("transit-prepare-feed.py", () => {
         "A,A,https://a,Europe/Berlin\nB,B,https://b,Europe/Berlin\nC,C,https://c,Europe/Berlin\n",
       "routes.txt":
         "route_id,agency_id,route_short_name,route_long_name,route_type\n" +
-        "r1,A,1,,3\nr2,B,2,,3\nr3,C,3,,3\n",
+        "r1,A,1,,3\nr2,B,2,,3\nr3,C,3,,3\nr4,,4,,3\n",
       "calendar.txt":
         "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\n" +
         "now,1,1,1,1,1,1,1,20261201,20270301\n",
       "calendar_dates.txt": "service_id,date,exception_type\n",
-      "trips.txt": "route_id,service_id,trip_id\nr1,now,t1\nr2,now,t2\nr3,now,t3\n",
+      "trips.txt": "route_id,service_id,trip_id\nr1,now,t1\nr2,now,t2\nr3,now,t3\nr4,now,t4\n",
       "stop_times.txt":
         "trip_id,arrival_time,departure_time,stop_id,stop_sequence\n" +
         "t1,08:00:00,08:00:00,a1,1\nt2,08:00:00,08:00:00,b1,1\nt3,08:00:00,08:00:00,c1,1\n",
@@ -455,7 +455,8 @@ describe("transit-prepare-feed.py", () => {
       ...FILES,
       "routes.txt":
         "route_id,agency_id,route_short_name,route_long_name,route_type\n" +
-        "K,A,K200,,2\nG,A,612B,,2\nO,A,333B,,2\nI,A,555B,,2\nT,A,T3,,0\nB,A,C1,,3\nN,A,X,,2\n",
+        "G,A,612B,,2\nO,A,333B,,2\nI,A,555B,,2\nT,A,T3,,0\nB,A,C1,,3\nN,A,X,,2\n" +
+        "S,A,short\nK,A,K200,,2", // a row that isn't whole, and no line break at the end
       "trips.txt":
         "route_id,service_id,trip_id,trip_headsign\n" +
         Object.entries(line)
@@ -472,8 +473,8 @@ describe("transit-prepare-feed.py", () => {
     );
     expect(out("routes.txt")).toBe(
       "route_id,agency_id,route_short_name,route_long_name,route_type\n" +
-        "K,A,K200,,2\nK:3,A,K200,,3\nG,A,612B,,101\nO,A,333B,,101\n" +
-        "I,A,555B,,102\nI:105,A,555B,,105\nT,A,T3,,0\nB,A,C1,,3\nN,A,X,,2\n",
+        "G,A,612B,,101\nO,A,333B,,101\nI,A,555B,,102\nI:105,A,555B,,105\n" +
+        "T,A,T3,,0\nB,A,C1,,3\nN,A,X,,2\nS,A,short\nK,A,K200,,2\nK:3,A,K200,,3\n",
     );
     const trips = out("trips.txt");
     expect(trips).toContain('K:3,now,t3,"x, y"\n');
