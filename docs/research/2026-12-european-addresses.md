@@ -22,12 +22,15 @@ index it built, "after" this branch's with its own. Recall@1 in percent: the fir
 | al | 415 | 82.9 → 98.8 | 100 → 100 | 9.1 → 92.7 | 92.5 → 92.5 | 77.3 → 97.6 |
 | bg | 476 | 60.4 → 91.9 | 100 → 100 | 84.9 → 100 | 82.5 → 82.5 | 72.7 → 93.7 |
 | cy | 470 | 79.6 → 97.1 | 97.5 → 97.5 | 40.0 → 90.9 | 77.5 → 77.5 | 73.2 → 94.0 |
+| cz | 572 | 73.3 → 98.8 | 100 → 100 | 90.9 → 100 | 80.0 → 80.0 | 79.2 → 97.4 |
+| dk | 574 | 58.0 → 99.7 | 100 → 100 | 39.2 → 100 | 86.0 → 86.0 | 65.3 → 98.6 |
 | fo | 333 | 74.0 → 100 | 100 → 100 | 61.5 → 100 | 87.5 → 87.5 | 81.4 → 98.5 |
 | fr | 1251 | 83.7 → 98.5 | 86.3 → 86.3 | 19.6 → 94.1 | 83.3 → 83.3 | 81.7 → 93.6 |
 | gb | 1010 | 61.3 → 98.1 | 100 → 100 | 16.1 → 96.8 | 88.0 → 88.0 | 70.2 → 97.4 |
 | gg | 857 | 77.0 → 99.8 | 100 → 100 | 80.0 → 100 | 93.0 → 93.0 | 84.2 → 99.1 |
 | gr | 496 | 69.3 → 99.3 | 100 → 100 | 43.0 → 93.5 | 82.5 → 82.5 | 70.4 → 97.0 |
 | hr | 382 | 82.1 → 97.5 | 96.3 → 96.3 | 13.6 → 95.5 | 80.0 → 80.0 | 80.9 → 95.3 |
+| hu | 531 | 76.3 → 96.3 | 100 → 100 | 3.7 → 98.8 | 80.0 → 80.0 | 70.1 → 95.9 |
 | ie | 401 | 67.8 → 98.7 | 100 → 100 | 9.3 → 96.3 | 95.0 → 95.0 | 69.1 → 98.3 |
 | im | 801 | 62.1 → 99.4 | 100 → 100 | 0.0 → 100 | 91.0 → 91.0 | 74.0 → 98.5 |
 | is | 412 | 68.5 → 99.5 | 98.8 → 98.8 | 22.8 → 100 | 85.0 → 85.0 | 65.8 → 98.1 |
@@ -39,13 +42,18 @@ index it built, "after" this branch's with its own. Recall@1 in percent: the fir
 | pl | 1159 | 72.8 → 97.5 | 91.5 → 91.5 | 45.8 → 94.9 | 81.0 → 81.0 | 75.3 → 94.9 |
 | pt | 427 | 77.6 → 99.3 | 100 → 100 | 26.7 → 100 | 87.5 → 87.5 | 79.2 → 98.4 |
 | si | 429 | 82.9 → 99.2 | 100 → 100 | 31.9 → 98.6 | 80.0 → 80.0 | 77.6 → 97.4 |
+| sk | 610 | 71.8 → 98.8 | 100 → 100 | 21.7 → 95.0 | 78.0 → 78.0 | 72.0 → 96.9 |
 
 France and Monaco (2,088 queries) went from 85.9 to 95.6 %, the British Isles and Poland (4,620) from 76.0 to 97.4 %, both without a
 lost query. French postcodes with their town are at 73 % before and after because the town itself comes first, not its postcode area.
 These two groups ran on GitHub's runners, with a build from before the review's last fixes (which changed none of the small countries'
 answers); their slowest queries got faster (p99 105 → 27 ms and 113 → 32 ms).
 
-**Not measured yet:** BA BY CZ DK EE ES FI GE GI HU IT LT LV MD NO RO RS RU SE SK SM TR UA VA XK. They have their row in the table, but
+Czechia, Slovakia, Denmark and Hungary (2,287 queries) went from 71.7 to 97.2 %, with 585 won and one lost, whose answer now is
+another entry of that house number in OSM, 15 m away. Addresses with one of a house's two numbers ("Nachajky 28, Krivany") went from 0 to 99 %. This run also
+showed that "ul. Kutina 21/9" answered house 10/21 next door; that is fixed (the table is from before the fix).
+
+**Not measured yet:** BA BY EE ES FI GE GI IT LT LV MD NO RO RS RU SE SM TR UA VA XK. They have their row in the table, but
 nobody has compared their real addresses before and after.
 
 What the kinds of query are (the 14 small countries):
