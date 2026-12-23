@@ -19,7 +19,9 @@ import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.maplibre.android.location.LocationIndicatorLayer
 import org.maplibre.android.style.layers.Property
+import org.maplibre.android.style.layers.PropertyValue
 import org.maplibre.geojson.LineString
 import org.openwebmap.app.core.api.FlowLevel
 import org.openwebmap.app.core.api.FlowSegment
@@ -266,6 +268,8 @@ class MapOverlaysTest {
             val area = RectF(0f, 0f, map.width, map.height)
             return map.queryRenderedFeatures(area, "owm-me-position").any { it.getStringProperty("vehicle") == icon.image }
         }
+        fun MapController.beamTo() = (map.style?.getLayer("owm-me-cone") as? LocationIndicatorLayer)
+            ?.takeIf { it.visibility.value == Property.VISIBLE }?.let { (it.bearing as PropertyValue<*>).value as? Number }?.toDouble()
         showMap {
             follow(COLOGNE, 0.0, 14.0, 0.0, durationMs = 0)
             setMe(MePuck(COLOGNE, null, null))
@@ -285,12 +289,12 @@ class MapOverlaysTest {
             assertNull(light.getImage(walk.image))
             checkNotNull(controller).setMe(MePuck(COLOGNE, null, 90.0, heading = 45.0, icon = walk))
         }
-        waitFor { shows(walk) && drawn("owm-me-cone") }
+        waitFor { shows(walk) && drawn("owm-me-cone") && beamTo() == 45.0 }
         compose.runOnUiThread { checkNotNull(controller).setStyle(MapStyleKind.DARK, "", "de") }
         // The current icon must survive a new style even without another position update.
         waitFor {
             val style = map.style
-            style != null && style !== light && style.isFullyLoaded && shows(walk) && drawn("owm-me-cone")
+            style != null && style !== light && style.isFullyLoaded && shows(walk) && drawn("owm-me-cone") && beamTo() == 45.0
         }
         compose.runOnUiThread {
             with(checkNotNull(controller)) {

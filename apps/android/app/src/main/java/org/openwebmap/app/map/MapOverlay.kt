@@ -3,6 +3,7 @@ package org.openwebmap.app.map
 import org.maplibre.android.style.layers.Layer
 import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory.visibility
+import org.maplibre.android.style.sources.GeoJsonOptions
 import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.geojson.FeatureCollection
 
@@ -10,9 +11,11 @@ import org.maplibre.geojson.FeatureCollection
  * One style's source and all the layers drawing it. MapLibre Native builds and updates a
  * tile pyramid even for empty GeoJSON if any of its layers is visible. Keep empty overlays
  * in their usual order but hidden, so panning and zooming skip those tiles entirely.
+ *
+ * [synchronous]: new data is in the next frame, not a few frames later. Only for a few features.
  */
-internal class MapOverlay(val id: String, data: FeatureCollection, private var enabled: Boolean) {
-    val source = GeoJsonSource(id, data)
+internal class MapOverlay(val id: String, data: FeatureCollection, private var enabled: Boolean, synchronous: Boolean = false) {
+    val source = GeoJsonSource(id, data, GeoJsonOptions().withSynchronousUpdate(synchronous))
     private val layers = ArrayList<Layer>()
     private var populated = !data.features().isNullOrEmpty()
     private var visible = enabled && populated
