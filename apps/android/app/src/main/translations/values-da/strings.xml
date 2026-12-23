@@ -989,7 +989,7 @@
     <string name="causeWeather">Vejr</string>
     <string name="arriveAround">ankomst %1$s</string>
     <string name="localTime">%1$s lokal tid</string>
-    <string name="localTimes">Tiderne er i lokal tid ved hvert stop.</string>
+    <string name="localTimes">Tiderne er angivet i lokal tid for hvert stop.</string>
     <string name="chooseCategory">Vælg en eller flere kategorier.</string>
     <string name="timeline">Tidslinje</string>
     <string name="timelineRecord">Registrer en tidslinje</string>
@@ -1039,7 +1039,7 @@
     </plurals>
     <string name="fuelPrices">Brændstofpriser</string>
     <string name="fuelMaxPrices">Maksimalpriser</string>
-    <string name="fuelMaxNote">%1$s: officielle maksimalpriser fra %2$s. Tankstationerne må tage mindre.</string>
+    <string name="fuelMaxNote">%1$s: officielle maksimalpriser fra %2$s – tankstationerne må gerne tage mindre.</string>
     <string name="fuelMaxBadge">%1$s makspris %2$s</string>
     <string name="fuelExample">Eksempeldata, ikke rigtige priser</string>
     <string name="fuelReportedFor">Meldt for %1$s</string>

@@ -1041,7 +1041,7 @@
     </plurals>
     <string name="fuelPrices">Prezzi dei carburanti</string>
     <string name="fuelMaxPrices">Prezzi massimi</string>
-    <string name="fuelMaxNote">%1$s: prezzi massimi ufficiali dal %2$s. I distributori possono applicare prezzi più bassi.</string>
+    <string name="fuelMaxNote">%1$s: prezzi massimi ufficiali, in vigore da: %2$s. I distributori possono applicare prezzi più bassi.</string>
     <string name="fuelMaxBadge">%1$s prezzo max. %2$s</string>
     <string name="fuelExample">Dati di esempio, non prezzi reali</string>
     <string name="fuelReportedFor">Segnalato per %1$s</string>

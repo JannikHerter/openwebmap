@@ -71,6 +71,17 @@ describe("dictionaries", () => {
       }
     });
   }
+
+  it("end no sentence with a date that has its own full stop (“8. Dez..”)", () => {
+    const wrong = LANGUAGES.flatMap(({ id, locale }) => {
+      const short = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short" });
+      if (!short.format(new Date(2026, 11, 8)).endsWith(".")) return [];
+      return Object.entries(read(id)).flatMap(([key, text]) =>
+        text.includes("{date}.") ? [`${id}: ${key}`] : [],
+      );
+    });
+    expect(wrong).toEqual([]);
+  });
 });
 
 describe("detectLanguage", () => {

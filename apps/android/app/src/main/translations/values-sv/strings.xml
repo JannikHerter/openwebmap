@@ -604,7 +604,7 @@
     <string name="radarFramesLoading">Laddar regnradarn…</string>
     <string name="radarNow">Nu</string>
     <string name="radarForecast">prognos</string>
-    <string name="radarForecastArea">endast Centraleuropa</string>
+    <string name="radarForecastArea">bara Centraleuropa</string>
     <string name="radarPause">Pausa radarn</string>
     <string name="radarPlay">Spela upp radarn</string>
     <string name="radarTime">Radartid</string>
@@ -962,7 +962,7 @@
     <string name="avoidsAClosure">Undviker en vägavstängning</string>
     <string name="avoidsClosure">Undviker en avstängning på %1$s</string>
     <string name="trafficPartlyUnknown">Trafikdata i realtid saknas för en del av rutten.</string>
-    <string name="transitNotIn">%1$s: kollektivtrafik är inte tillgänglig än, tidtabellerna finns inte i OpenWebMap.</string>
+    <string name="transitNotIn">%1$s: kollektivtrafiken är inte tillgänglig än, tidtabellerna finns inte i OpenWebMap.</string>
     <string name="transitPartlyIn">%1$s: landets egna bussar, spårvagnar och tåg är inte med än. Här visas bara linjer som korsar gränsen.</string>
     <string name="networkInternational">Internationell led</string>
     <string name="networkNational">Nationell led</string>
@@ -989,7 +989,7 @@
     <string name="causeWeather">Väder</string>
     <string name="arriveAround">framme %1$s</string>
     <string name="localTime">%1$s lokal tid</string>
-    <string name="localTimes">Tiderna är i lokal tid vid varje hållplats.</string>
+    <string name="localTimes">Tiderna anges i lokal tid för varje hållplats.</string>
     <string name="chooseCategory">Välj en eller flera kategorier.</string>
     <string name="timeline">Tidslinje</string>
     <string name="timelineRecord">Registrera en tidslinje</string>
@@ -1039,7 +1039,7 @@
     </plurals>
     <string name="fuelPrices">Bränslepriser</string>
     <string name="fuelMaxPrices">Maxpriser</string>
-    <string name="fuelMaxNote">%1$s: officiella maxpriser från %2$s. Stationerna får ta mindre betalt.</string>
+    <string name="fuelMaxNote">%1$s: officiella maxpriser från %2$s – stationerna får ta mindre betalt.</string>
     <string name="fuelMaxBadge">%1$s maxpris %2$s</string>
     <string name="fuelExample">Exempeldata, inte verkliga priser</string>
     <string name="fuelReportedFor">Rapporterat för %1$s</string>

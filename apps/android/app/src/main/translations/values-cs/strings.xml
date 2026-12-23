@@ -1043,7 +1043,7 @@
     </plurals>
     <string name="fuelPrices">Ceny paliv</string>
     <string name="fuelMaxPrices">Maximální ceny</string>
-    <string name="fuelMaxNote">%1$s: úřední maximální ceny od %2$s. Čerpací stanice mohou prodávat levněji.</string>
+    <string name="fuelMaxNote">%1$s: úřední maximální ceny od %2$s – čerpací stanice mohou prodávat levněji.</string>
     <string name="fuelMaxBadge">%1$s max. cena %2$s</string>
     <string name="fuelExample">Ukázková data, ne skutečné ceny</string>
     <string name="fuelReportedFor">Nahlášeno pro: %1$s</string>

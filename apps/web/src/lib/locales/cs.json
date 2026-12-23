@@ -877,7 +877,7 @@
   "chargingPerSession": "{price} za nabíjení",
   "fuelPrices": "Ceny paliv",
   "fuelMaxPrices": "Maximální ceny",
-  "fuelMaxNote": "{country}: úřední maximální ceny od {date}. Čerpací stanice mohou prodávat levněji.",
+  "fuelMaxNote": "{country}: úřední maximální ceny od {date} – čerpací stanice mohou prodávat levněji.",
   "fuelMaxBadge": "max. cena {price}",
   "fuelReport": "Nahlásit chybné údaje",
   "fuelReportWhat": "Co je špatně?",
