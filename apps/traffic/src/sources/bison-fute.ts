@@ -17,6 +17,7 @@ import {
   FrozenCheck,
   forEveryone,
   freshJam,
+  maybeForgotten,
   type StretchItem,
 } from "./stretches.ts";
 import { reportTime, type SourceSnapshot, type TrafficSource } from "./types.ts";
@@ -164,6 +165,8 @@ export function classifyBisonFute(
       item.stretch &&
       isClosure(r) &&
       forEveryone(r) &&
+      // (records here are kept up to date, so one nobody touches has been forgotten)
+      !maybeForgotten(r, now) &&
       r.compliance !== "advisory" &&
       !contraflow &&
       (item.stretch.both || lastsMs <= ONE_WAY_MAX_MS)

@@ -57,6 +57,21 @@ describe("placeStretch", () => {
     expect(await place({ road: undefined })).toEqual({ rejected: "no road number" });
   });
 
+  it("never takes a crossing road, and refuses a way round on one", async () => {
+    // 10 km along the road, `m` of it on another one
+    const over = (m: number) => {
+      const [from, to]: [Position, Position] = [A, [A[0] + 0.12, A[1]]];
+      const shape: Position[] = [from, [-2.94, 40], [-2.94 + m / 85_300, 40], to];
+      return placeStretch(
+        { trace: async () => trace(shape, [{}, { names: ["A-92"], roadClass: "motorway" }, {}]) },
+        { from, to, road: "N-901" },
+      );
+    };
+    const placed = await over(150);
+    expect("match" in placed && placed.match.edges.map((e) => e.id)).toEqual([1, 3]);
+    expect(await over(300)).toEqual({ rejected: "another road" });
+  });
+
   it("refuses ends that contradict the direction the feed names", async () => {
     expect(await place({ compassDeg: 270 })).toEqual({
       rejected: "direction contradicts the ends",

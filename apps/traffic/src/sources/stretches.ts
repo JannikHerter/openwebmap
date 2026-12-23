@@ -70,9 +70,15 @@ export class FrozenCheck {
   }
 }
 
-/** Not only for lorries, say. */
+/** For all vehicles and at all hours, not only for lorries or by night. */
 export const forEveryone = (r: Datex3Record) =>
-  r.vehicles.length === 0 || r.vehicles.includes("anyVehicle");
+  !r.vehicleLimits && !r.partTime && (!r.vehicles.length || r.vehicles.includes("anyVehicle"));
+
+/** A closure without an end that nobody has touched for this long may have been forgotten. */
+const FORGOTTEN_MS = 30 * 24 * 3600_000;
+
+export const maybeForgotten = (r: Datex3Record, now: number) =>
+  !r.endsAt && now - Date.parse(r.versionAt ?? "") > FORGOTTEN_MS;
 
 /** The stretches a report covers, each in driving direction. */
 export function directionsOf(s: TpegStretch): Stretch[] {

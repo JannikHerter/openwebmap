@@ -1,6 +1,6 @@
 import type { Position } from "@openwebmap/shared";
 import { distanceM } from "@openwebmap/shared/geo";
-import { distanceToLineM, hasGap, lineLengthM } from "./polyline.ts";
+import { distanceToLineM, lineLengthM } from "./polyline.ts";
 import type {
   MatchedEdge,
   MatchOptions,
@@ -46,6 +46,8 @@ export const MAX_STRETCH_M = 40_000;
 const MIN_STRETCH_M = 15;
 /** Share of the length that must carry the road's number (roundabouts often have none). */
 export const MIN_ROAD_SHARE = 0.9;
+/** … and the longest piece without it: beyond a junction, it's a way round on other roads. */
+const MAX_OTHER_ROAD_M = 200;
 /** Without kilometre points: how much longer than the straight line the road may be. */
 const MAX_DETOUR = 1.6;
 /**
@@ -103,7 +105,7 @@ export async function placeStretch(tracer: Tracer, s: Stretch): Promise<Placemen
     breakageDistanceM: Math.max(6000, chord * 2),
   });
   if (!trace?.edges.length) return rejected("no match");
-  if (hasGap(trace.shape, [s.from, s.to]) && hasJump(trace)) return rejected("gap");
+  if (hasJump(trace)) return rejected("gap");
   if (
     distanceToLineM(s.from, trace.shape) > MAX_END_OFF_M ||
     distanceToLineM(s.to, trace.shape) > MAX_END_OFF_M
@@ -114,12 +116,18 @@ export async function placeStretch(tracer: Tracer, s: Stretch): Promise<Placemen
   let onRoad = 0;
   let twoWay = 0;
   let total = 0;
+  let otherRoad = 0;
+  let longestOther = 0;
+  const named = (e: TracedEdge) => e.names.some((n) => roadKey(n) === wanted);
   for (const e of trace.edges) {
     total += e.lengthM;
-    if (e.names.some((n) => roadKey(n) === wanted)) onRoad += e.lengthM;
+    if (named(e)) onRoad += e.lengthM;
+    otherRoad = named(e) ? 0 : otherRoad + e.lengthM;
+    longestOther = Math.max(longestOther, otherRoad);
     if (e.twoWay) twoWay += e.lengthM;
   }
-  if (!(onRoad >= total * MIN_ROAD_SHARE)) return rejected("another road");
+  if (!(onRoad >= total * MIN_ROAD_SHARE) || longestOther > MAX_OTHER_ROAD_M)
+    return rejected("another road");
 
   // (a two-way road is split around traffic islands)
   const winding = onRoad >= total * 0.99 && twoWay >= total * 0.9;
@@ -128,7 +136,7 @@ export async function placeStretch(tracer: Tracer, s: Stretch): Promise<Placemen
     return rejected("length");
   if (doublesBack(trace.edges)) return rejected("doubles back");
 
-  return { match: trimmed(trace) };
+  return { match: trimmed(trace, named) };
 }
 
 /**
@@ -159,12 +167,14 @@ function doublesBack(edges: readonly TracedEdge[]): boolean {
   return new Set(edges.map((e) => e.id)).size !== edges.length;
 }
 
-/** Leaves out end edges the stretch barely touches; keeps the most covered one of all. */
-function trimmed(trace: TraceResult): MatchResult {
-  let kept = trace.edges.filter(
-    (e) => e.toAlong - e.fromAlong >= 0.5 || e.lengthM >= MIN_END_COVER_M,
-  );
-  if (!kept.length) kept = [trace.edges.reduce((a, b) => (b.lengthM > a.lengthM ? b : a))];
+/**
+ * The edges that carry the road's number, so that a closure can't close a crossing road, without
+ * the end ones the stretch barely touches; keeps the most covered one of all.
+ */
+function trimmed(trace: TraceResult, named: (e: TracedEdge) => boolean): MatchResult {
+  const onRoad = trace.edges.filter(named);
+  let kept = onRoad.filter((e) => e.toAlong - e.fromAlong >= 0.5 || e.lengthM >= MIN_END_COVER_M);
+  if (!kept.length) kept = [onRoad.reduce((a, b) => (b.lengthM > a.lengthM ? b : a))];
   const edges = kept.map(
     ({ names: _n, fromAlong: _f, toAlong: _t, twoWay: _w, ...e }): MatchedEdge => e,
   );

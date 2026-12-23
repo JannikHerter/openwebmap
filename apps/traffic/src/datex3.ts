@@ -60,6 +60,13 @@ export interface Datex3Record {
   cause?: string;
   /** Vehicle types it applies to; empty when the record names none. */
   vehicles: string[];
+  /** Only for vehicles above some weight, width, height or length. */
+  vehicleLimits?: true;
+  /**
+   * Not in force all the time, in words only ("Uniquement de nuit"), or with exceptions:
+   * `active` doesn't know when.
+   */
+  partTime?: true;
   /** The publisher ended or cancelled it, but still sends it (`lifeCycleManagement`). */
   ended?: true;
 }
@@ -185,6 +192,11 @@ export function parseDatex3Record(
       .map(textOf)
       .filter((v): v is string => !!v),
   };
+  const applies = child(record, "forVehiclesWithCharacteristicsOf");
+  if (applies?.children.some((c) => c.name.endsWith("Characteristic"))) out.vehicleLimits = true;
+  const vague = (p: XmlNode) => !child(p, "startOfPeriod") && !child(p, "endOfPeriod");
+  if (childrenNamed(spec, "validPeriod").some(vague) || child(spec, "exceptionPeriod"))
+    out.partTime = true;
   if (subtype) out.subtype = subtype;
   if (validityStatus) out.validityStatus = validityStatus;
   const versionAt = textOf(child(record, "situationRecordVersionTime"));

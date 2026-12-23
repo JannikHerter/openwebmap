@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import type { Datex3Record } from "../src/datex3.ts";
 import { classifyBisonFute, parseBisonFute } from "../src/sources/bison-fute.ts";
 import {
   lambert93ToWgs84,
@@ -13,7 +14,7 @@ import { classifyDgt, parseSituation } from "../src/sources/dgt.ts";
 import { applyStretches, FrozenCheck, type StretchItem } from "../src/sources/stretches.ts";
 import type { Stretch } from "../src/stretch.ts";
 import type { MatchResult } from "../src/valhalla.ts";
-import { streamRecords, type XmlNode } from "../src/xml.ts";
+import { descendants, streamRecords, type XmlNode } from "../src/xml.ts";
 
 const NOW = Date.parse("2026-12-23T13:14:00+01:00");
 const read = (name: string) => readFileSync(join(import.meta.dirname, "fixtures", name), "utf8");
@@ -109,9 +110,25 @@ describe("DGT situations", () => {
       701: undefined,
       801: undefined, // for lorries only
     });
+    // nobody has touched it for a month, and it has no end
+    expect(by(await dgt(NOW + 31 * 24 * 3600_000), "dgt:201").closure).toBe("soft");
     // months of works: not on a motorway
     expect(by(items, "dgt:101").sparesMotorways).toBe(true);
     expect(by(items, "dgt:201").sparesMotorways).toBeUndefined();
+  });
+
+  it("counts the opposite direction only on the same road, and for everyone", async () => {
+    const [both] = (await records("dgt-situations.xml", "situation")).map((s) =>
+      parseSituation(s, NOW),
+    );
+    const closures = (change: Partial<Datex3Record>) =>
+      classifyDgt(
+        (both ?? []).map((r) => (r.id === "102" ? { ...r, ...change } : r)),
+        NOW,
+      ).filter((i) => i.closure).length;
+    expect(closures({})).toBe(2);
+    expect(closures({ roadName: "Camino privado" })).toBe(0);
+    expect(closures({ vehicleLimits: true })).toBe(0);
   });
 
   it("slows a queue reported today, not one from 2016", async () => {
@@ -152,24 +169,42 @@ describe("Bison Futé situations", () => {
     expect(queue?.event.direction).toBe("De Brest vers Paris");
   });
 
-  it("closes a road closed both ways", async () => {
-    const [closed] = await find("N22", "Route fermée");
+  it("closes a road closed both ways, until the report has been forgotten", async () => {
+    expect((await find("N22", "Route fermée"))[0]?.closure).toBeUndefined();
+    const [closed] = await find("N22", "Route fermée", Date.parse("2026-11-20T12:00:00+01:00"));
     expect(closed?.closure).toBe("hard");
     expect(closed?.stretch?.both).toBe(true);
-    expect(closed?.sparesMotorways).toBe(true);
   });
 
-  it("leaves a road closed to lorries only open", async () => {
-    const [situation] = (await records("bison-fute-events.xml", "situation"))
-      .map((s) => parseBisonFute(s, NOW))
-      .filter((s) => s.some((r) => r.roadName === "N22" && r.subtype === "roadClosed"));
-    const only = (vehicles: string[]) =>
-      classifyBisonFute(
-        (situation ?? []).map((r) => ({ ...r, vehicles })),
-        NOW,
-      ).some((i) => i.closure);
-    expect(only(["lorry"])).toBe(false);
-    expect(only(["anyVehicle"])).toBe(true);
+  it("leaves a road open that is closed to lorries, above a weight, or by night", async () => {
+    const at = Date.parse("2026-11-20T12:00:00+01:00");
+    const node = (await records("bison-fute-events.xml", "situation")).find((s) =>
+      parseBisonFute(s, at).some((r) => r.roadName === "N22" && r.subtype === "roadClosed"),
+    ) as XmlNode;
+    const n = (name: string, children: XmlNode[] = [], text = ""): XmlNode => ({
+      name,
+      attrs: {},
+      children,
+      text,
+    });
+    const closes = (change: (record: XmlNode) => void) => {
+      const copy = structuredClone(node);
+      for (const r of copy.children) if (r.name === "situationRecord") change(r);
+      return classifyBisonFute(parseBisonFute(copy, at), at).some((i) => i.closure);
+    };
+    const only = (what: XmlNode) => (r: XmlNode) =>
+      r.children.push(n("forVehiclesWithCharacteristicsOf", [what]));
+    expect(closes(() => {})).toBe(true);
+    expect(closes(only(n("vehicleType", [], "anyVehicle")))).toBe(true);
+    expect(closes(only(n("vehicleType", [], "lorry")))).toBe(false);
+    expect(closes(only(n("grossWeightCharacteristic")))).toBe(false);
+    const nights = n("validPeriod", [n("periodName", [], "Uniquement de nuit")]);
+    expect(
+      closes((r) => {
+        const spec = descendants(r, "validityTimeSpecification")[0];
+        spec?.children.push(nights);
+      }),
+    ).toBe(false);
   });
 
   it("slows a queue for two hours after the last word on it", async () => {

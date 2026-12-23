@@ -1,5 +1,6 @@
 import type { TrafficEvent } from "@openwebmap/shared";
 import { type Datex3Record, parseDatex3Record } from "../datex3.ts";
+import { roadKey } from "../stretch.ts";
 import { childrenNamed, fetchStream, streamRecords, type XmlNode } from "../xml.ts";
 import { BLOCKING_TYPES } from "./ndw-closures.ts";
 import { days, durationMs, jamSpeedKph, kindOf, rampOnly } from "./situations.ts";
@@ -8,6 +9,7 @@ import {
   FrozenCheck,
   forEveryone,
   freshJam,
+  maybeForgotten,
   type StretchItem,
 } from "./stretches.ts";
 import { reportTime, type SourceSnapshot, type TrafficSource } from "./types.ts";
@@ -84,6 +86,13 @@ const MEASURES = new Set([
 const isClosure = (r: Datex3Record) =>
   r.type === "RoadOrCarriagewayOrLaneManagement" && BLOCKING_TYPES.has(r.subtype ?? "");
 
+/** On the same road, at kilometres that overlap. */
+function sameRoad(a: Datex3Record, b: Datex3Record): boolean {
+  if (!a.roadName || !b.roadName || roadKey(a.roadName) !== roadKey(b.roadName)) return false;
+  const [p, q] = [a.stretch?.km, b.stretch?.km];
+  return !p || !q || (Math.min(...p) < Math.max(...q) && Math.min(...q) < Math.max(...p));
+}
+
 /**
  * Whether the records of a situation say that nobody gets through on this closure's stretch:
  * the whole road is closed, or each direction in a record of its own; a single direction only
@@ -97,6 +106,8 @@ function closesRoad(r: Datex3Record, situation: readonly Datex3Record[], now: nu
       o !== r &&
       o.active &&
       isClosure(o) &&
+      forEveryone(o) &&
+      sameRoad(o, r) &&
       (o.stretch?.both || (!!o.stretch?.side && o.stretch.side !== r.stretch?.side)),
   );
   if (opposite) return true;
@@ -142,7 +153,7 @@ export function classifyDgt(situation: readonly Datex3Record[], now: number): St
     if (r.stretch && !ramp) item.stretch = r.stretch;
     const lastsMs = durationMs(r, now);
     if (item.stretch && closesRoad(r, records, now)) {
-      const closure = lastsMs > HARD_MAX_MS ? "soft" : "hard";
+      const closure = lastsMs > HARD_MAX_MS || maybeForgotten(r, now) ? "soft" : "hard";
       if (r.active) item.closure = closure;
       else if (closure === "hard") item.closesLater = true;
       if (lastsMs > ONE_WAY_MAX_MS) item.sparesMotorways = true;
