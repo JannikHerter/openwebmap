@@ -156,6 +156,8 @@ export function parseSituation(situation: XmlNode, now: number): Datex3Record[] 
 
 export function createDgtSource(): TrafficSource {
   return {
+    // the portal was down when its licence was to be read (docs/data-sources/traffic.md)
+    optIn: true,
     info: {
       id: "dgt",
       name: "DGT – incidencias de tráfico (España)",

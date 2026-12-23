@@ -44,6 +44,43 @@ describe("Matcher", () => {
     expect(matcher.stats).toMatchObject({ matched: 1, cacheHits: 1 });
   });
 
+  it("places a stretch once, keeps the answer over a restart and forgets it with the graph", async () => {
+    const stretch = { from: coords[0] as Position, to: coords[1] as Position, road: "A-7" };
+    const edge = { id: 7, wayId: 1, lengthM: 1112, speedKph: 90, beginShapeIndex: 0 };
+    const traced = {
+      ...result(1112),
+      edges: [{ ...edge, endShapeIndex: 1, names: ["A 7"], fromAlong: 0, toAlong: 1 }],
+    };
+    let traces = 0;
+    const valhalla = {
+      trace: async () => {
+        traces++;
+        return traced;
+      },
+    } as unknown as ValhallaClient;
+    const file = join(dir, "stretches.sqlite");
+    const first = new Matcher(valhalla, file);
+    first.setGraphVersion("one");
+    expect((await first.place(stretch))?.edges.map((e) => e.id)).toEqual([7]);
+    // a stretch that can't be placed is remembered too
+    expect(await first.place({ ...stretch, road: "N-340" })).toBeUndefined();
+    expect(await first.place({ ...stretch, road: "N-340" })).toBeUndefined();
+    first.close();
+    expect(traces).toBe(2);
+
+    const again = new Matcher(valhalla, file);
+    try {
+      again.setGraphVersion("one");
+      expect((await again.place(stretch))?.edges.map((e) => e.id)).toEqual([7]);
+      expect(traces).toBe(2);
+      again.setGraphVersion("two");
+      await again.place(stretch);
+      expect(traces).toBe(3);
+    } finally {
+      again.close();
+    }
+  });
+
   it("uses the same key and only unpacks a prepared site for a cold lookup or a miss", async () => {
     const pool = new CoordPool();
     const options = Object.freeze({ searchRadiusM: 30, breakageDistanceM: 8000 });

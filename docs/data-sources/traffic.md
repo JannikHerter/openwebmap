@@ -402,6 +402,62 @@ Rules (`src/sources/cita-flow.ts`):
   The feed gives `measurementOrCalculationPeriod` 3600 for the flow, so the threshold still
   needs a look at night-time data. A standstill (no vehicles) gives no value, as for `miv`.
 
+### DGT (ES) — `dgt`
+
+| | |
+|---|---|
+| Publisher | Dirección General de Tráfico, national access point ([dataset](https://nap.dgt.es/en/dataset/incidencias-dgt-datex2-v3-7)) |
+| Endpoint | `https://nap.dgt.es/datex2/v3/dgt/SituationPublication/datex2_v37.xml` (5.3 MB, 180 KB gzipped). No registration |
+| Format | DATEX II v3.7 `SituationPublication` with Spanish extensions |
+| Content | Closures, slow traffic, lane closures, works, accidents, stranded vehicles, winter equipment. State, regional and provincial roads; not Catalonia and the Basque Country, which run their own services |
+| Locations | A stretch by its two ends (`tpegLinearLocation`: WGS84, road number, kilometre points, compass direction and the way the kilometres run), or one point. No line, no text |
+| Refresh | Written every minute; we poll every 5 min |
+| Licence | @@DGT_LICENCE@@ |
+
+Rules (`src/sources/dgt.ts`; placing: [stretches](#stretches-given-by-their-two-ends)):
+- `to` comes before `from` in the XML. `from` → `to` is the driving direction: `positive` stretches run
+  with the kilometres and `negative` ones against them in all 454 records of 2026-12-23.
+- **A closed carriageway isn't a closed road.** Works on a dual carriageway close one side and lead its
+  traffic over the other; only the situation's other records say so
+  (`useOfSpecifiedLanesOrCarriagewaysAllowed`, lanes closed opposite). A `carriagewayClosures`
+  closes the road in routing when the opposite direction is closed too, or when it stands alone and
+  lasts at most 30 days. `roadClosed` always does.
+- What lasts longer than 30 days isn't applied where the stretch is mostly motorway: nobody closes a
+  motorway for months without leading its traffic past, and the records don't say how. After a
+  year a closure is a penalty instead of a barrier (nobody ended it).
+- Closures for some vehicles only (`heavyVehicle`) and on slip roads are shown, not applied.
+- Slow traffic is a speed of 40 km/h until 4 h after its report. The feed doesn't update a queue: one
+  of 2016 was still in it.
+
+### Bison Futé (FR) — `bison-fute`, `bison-fute-flow`
+
+| | |
+|---|---|
+| Publisher | Bison Futé for the national road directorates (DIR) ([page](https://www.bison-fute.gouv.fr/donnees-sur-la-circulation-du.html)) |
+| Endpoints | `https://tipi.bison-fute.gouv.fr/bison-fute-ouvert/publicationsDIR/`: events `Evenementiel-DIR/grt/RRN/content.xml` (1.6 MB, 85 KB gzipped); speeds `QTV-DIR/qtvDir.xml` + stations `QTV-DIR/refDir.csv`. No registration |
+| Format | DATEX II v2: `SituationPublication` in a SOAP envelope, `MeasuredDataPublication` |
+| Content | Closures, queues with their length, works, accidents, winter roads; speed and flow of 1,364 counting stations. National roads and motorways **without tolls** only: the toll operators' data needs credentials |
+| Locations | Events as for the DGT, with the road number as `linkName` of either end. Stations: start and end in Lambert 93 |
+| Refresh | @@FR_REFRESH@@ |
+| Licence | Licence Ouverte 2.0: "accessibles sans restrictions à des conditions relevant de la licence 'opendata.fr'", linking Etalab's v2.0 (read 2026-12-23) |
+
+Rules (`src/sources/bison-fute.ts`):
+- The records use v3's names, so the v3 reader reads them. Ended records stay in the file
+  (`lifeCycleManagement/end`): dropped. Comments of type `internalNote` aren't shown.
+- Closures: as for the DGT. A `contraflow` in the situation means its traffic runs on the other
+  carriageway.
+- `closedPermanentlyForTheWinter` (Iseran, Mont-Cenis, …) is a point on the pass: shown, not applied.
+- A queue's `queueLength` is its length along the road, which checks the match like kilometre points do.
+
+Rules (`src/sources/bison-fute-flow.ts`):
+- The table's header has one column more than its rows, so columns are counted from the end.
+- **Start and end follow the road's reference points, not the traffic.** The letter after the reference
+  point is the carriageway: `D` drives with rising points, `G` against them. Where the compass column is
+  clear it agrees with that for 428 of 430 stretches (2026-12-23).
+- Used: stations with two different ends (514 of 1,364). 221 have the same point twice and 629 none.
+- As for the other detectors: only slow-downs reach the router, nothing older than 15 min, nothing
+  below 36 vehicles an hour.
+
 ### Traffic reports of the police reporting offices (DE) — `bw-incidents`, `hamburg`
 
 The Landesmeldestellen of the police write the traffic reports radio stations read out
@@ -462,6 +518,7 @@ reconstituted travel times) measure free-flowing traffic on the same edges.
 | OpenLR | We use the LRP coordinates as a trace (good enough for NDW). A real decoder (bearing, FRC) would be more precise | ✅ partial |
 | ALERT-C / TMC location codes | Needs the national location table (NL: VILD, open; DE: BASt LCL, CC BY 4.0 since checked 2026-12-05, direct download) | ❌ next (VILD) |
 | Measurement-site tables | Matched once per site, cached | ✅ used |
+| The two ends of a stretch with its road number (TPEG `tpegLinearLocation`, station tables) | [The road between them](#stretches-given-by-their-two-ends), checked | ✅ used |
 
 Matching yields regular edges only. The writer adds the shortcut edges over them (closed if
 one of their edges is, otherwise with the speed that keeps their travel time): Valhalla's
@@ -483,6 +540,42 @@ geometry. Edge ids change with every graph build, so the service watches for reb
 (every 30 s: Valhalla's `tileset_last_modified`, and whether `traffic.tar` was replaced on
 disk). On a change it clears the cache, drops all live edge speeds, resets the new archive
 and re-polls every source.
+
+### Stretches given by their two ends
+
+Some feeds draw no line: a report has a first and a last point, often kilometres apart (median
+1.7 km, up to 67 km in Spain's), with the road's number and a direction. `src/stretch.ts` lets
+Valhalla find the road between them (`trace_attributes` with the two points) and then checks the
+answer against everything else the report says. A closure on the wrong road is worse than a
+missing one, so a stretch that fails one check isn't placed:
+
+- the points aren't against the stated compass direction (otherwise the report contradicts itself);
+- both ends are at most 40 m from the road found, and it is driven without a gap or a U-turn;
+- at least 90 % of its length carries the road's number in OSM;
+- its length fits the kilometre points or the stated queue length (± 250 m ± 15 %); without
+  either it is at most 1.6 times the straight line;
+- at most 40 km.
+
+An edge at either end that the stretch barely touches (less than half of it and less than 60 m) isn't
+taken, so a closure doesn't close the junction before it.
+
+Measured on @@STRETCH_NUMBERS@@
+
+Most of what isn't placed: the shortest way between the ends leaves the road (a service road,
+the old road next to it, a bus carriageway), or OSM gives the road another number. A report that isn't
+placed is still on the map, as a point.
+
+This needs `breakage_distance` in Valhalla's `meili.customizable` (`scripts/data/valhalla-limits.sh`
+sets it): without it every stretch over about 2 km fails to match.
+
+### Which sources run
+
+A source is polled only when its country (`info.country`) is one of the map data's
+(`packages/shared/src/region.ts`): the closures of a country without roads in the graph would
+cost polls and memory and match nothing. `TRAFFIC_COUNTRIES=ES,FR` overrides the list, for a trial graph.
+A source marked `optIn` (its licence isn't confirmed) never runs by itself. Naming a source in
+`TRAFFIC_SOURCES` starts it in any case; `all` can stand next to names
+(`TRAFFIC_SOURCES=all,dgt`).
 
 ## Observability
 
