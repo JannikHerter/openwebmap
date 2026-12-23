@@ -167,6 +167,10 @@ prepare_feed() { # feed id
   # on the same day reuses it)
   stamp="$(stat -c '%s %Y' "$src") $(sha1sum <"$ROOT/scripts/data/transit-prepare-feed.py" | cut -c1-12)"
   if [[ ${TRANSIT_FEED_WINDOW:-1} != 0 ]]; then stamp+=" $FIRST_DAY $DAYS"; fi
+  # DELFI gives nearly every change 180 s, whatever the stop: too long between two buses
+  local fixes=()
+  if [[ $id == de ]]; then fixes=(--filler-transfer 180); fi
+  stamp+=" ${fixes[*]}"
   if [[ -d $out && -f "$out.from" && "$(cat "$out.from")" == "$stamp" ]]; then
     echo "/transit/build/feeds/$id"
     return
@@ -175,7 +179,7 @@ prepare_feed() { # feed id
   local window=(--first-day "$FIRST_DAY" --days "$DAYS")
   if [[ ${TRANSIT_FEED_WINDOW:-1} == 0 ]]; then window=(); fi
   # (errexit doesn't reach into the $(…) this runs in: the status is checked here)
-  if python3 -I "$ROOT/scripts/data/transit-prepare-feed.py" "$src" "$out" "${window[@]}" >&2; then
+  if python3 -I "$ROOT/scripts/data/transit-prepare-feed.py" "$src" "$out" "${window[@]}" "${fixes[@]}" >&2; then
     echo "$stamp" >"$out.from"
     echo "/transit/build/feeds/$id"
   elif seated_transfers "$src"; then

@@ -69,6 +69,17 @@ Luxembourg (CC BY 4.0) · opentransportdata.swiss (open data) · MOTIS (MIT)" un
 - `route_color` is set for only 773 of 30,269 routes (2026-11-16 feed); other lines get a
   colour per vehicle class (`DEFAULT_LINE_COLORS` in `apps/web/src/transit/motis.ts`).
 - 113k stops have a `platform_code` → "Pl. 4" in the UI.
+- **Time to change:** three quarters of the rows from a stop to itself in `transfers.txt` say
+  180 s, a filler whatever the stop. MOTIS takes it as the least time a change needs, so a
+  change of 2 minutes between two village buses was never offered, only the trip an hour
+  earlier or with two more changes. The import (`transit-prepare-feed.py --filler-transfer`)
+  makes it 120 s between poles only buses call at, at most 72 m apart; trains, trams, other
+  times and times for certain lines stay. Compared with Baden-Württemberg's own planner
+  (EFA-BW), door to door on a school day (2027-01-11, 88 random pairs of stops 8–50 km apart,
+  timetable of 2026-12-19): of the 347 connections it offered, the app had none as good (2 min
+  tolerance) for 51 before and 42 after. EFA changes buses within 1 min there too:
+  that would have found a few more, but without delays for German buses (Realtime, below)
+  the app couldn't say when such a change is missed.
 - **Realtime:** DELFI's official GTFS-RT is only on [Mobilithek](https://mobilithek.info)
   (free registration, contract). We use the public mirror
   `stc.traines.eu/mirror/german-delfi-gtfs-rt/latest.original.gtfs-sa.pbf` that Transitous also
@@ -322,7 +333,8 @@ the last + 7). MOTIS would read them into memory and keep their ids in `tt.bin`,
 use them: a quarter of DELFI's trips on 2026-12-10, 12 % of OpenOV's
 (`TRANSIT_FEED_WINDOW=0` keeps them). Calendars, stops, routes, shapes and `transfers.txt`
 stay complete (but for the stay-seated groups nigiri can't unroll, see
-[CH](#opentransportdataswiss-ch)), and the rows that are kept are copied byte for byte. Two exceptions, each
+[CH](#opentransportdataswiss-ch), and DELFI's filler times to change, see
+[DE](#delfi-de)), and the rows that are kept are copied byte for byte. Two exceptions, each
 with a line in the import's log: trips that a stay-seated transfer (type 4) names are kept
 whenever they run (MOTIS joins a vehicle's trips differently without them), and a feed
 none of whose trips runs in those days (next year's timetable as a feed of its own) is
@@ -1092,6 +1104,12 @@ Without upkeep the prices stop showing on their own (see "Dates"), they don't tu
   straight lines between their stops. MOTIS could compute missing shapes from OSM
   (`timetable.route_shapes`), at the cost of a much longer import.
 - **Belgium:** see "Not included".
+- **Walks between two stops while changing** only up to 100 m as the crow flies
+  (`link_stop_distance`), or where the feed lists them. EFA-BW also walks farther, on the
+  street network. A longer `link_stop_distance` would find more (300 m: 12 of the 42
+  connections still missed in the comparison under [DE](#delfi-de)), but MOTIS would
+  send people straight across rivers and railways and treat stops that far apart as one. It
+  needs walks from Valhalla.
 - **Via points** are ignored for public transport (start → destination only).
 - **Step-free:** only the walks to and from the stops (see Streets); transfers, stations and
   vehicles are not checked.
