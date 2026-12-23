@@ -234,7 +234,7 @@
     <string name="routeAreaAskText">Zonder verbinding vindt de app dan toch een weg om een afsluiting heen of terug naar de route. %1$s via mobiele data.</string>
     <string name="routeAreaNotNow">Niet nu</string>
     <string name="routeAreasTitle">Rond recente routes</string>
-    <string name="routeAreasHint">Begint een autorit buiten je regio\'s, dan wordt het gebied rond de route gedownload: op wifi vanzelf, met mobiele data na het vragen. Het blijft 8 dagen na de laatste rit, hooguit drie.</string>
+    <string name="routeAreasHint">Bij autoritten buiten je regio\'s bewaart de app het gebied rond de route automatisch via wifi en met je toestemming via mobiele data. Zoek op naam naar plekken in de buurt of vermeld de plaatsnaam. De app bewaart maximaal drie gebieden tot 8 dagen na de laatste rit.</string>
     <string name="routeArea">Gebied rond een route</string>
     <string name="routeAreaKept">%1$s · blijft tot %2$s</string>
     <string name="routeAreaFailed">Onderbroken. Gaat tijdens de rit verder zodra de verbinding terug is.</string>
@@ -297,7 +297,7 @@
     <string name="saved">Opgeslagen</string>
     <string name="savedPlaces">Opgeslagen plaatsen</string>
     <string name="searchError">Zoeken is nu niet beschikbaar.</string>
-    <string name="searchOfflineHint">Offline: resultaten uit gedownloade regio\'s</string>
+    <string name="searchOfflineHint">Offline resultaten uit opgeslagen kaarten</string>
     <string name="searchRegionsPending">Resultaten uit gedownloade regio\'s · Online zoeken gaat door…</string>
     <string name="searchPlaceholder">Zoek plaatsen en adressen</string>
     <string name="searching">Zoeken…</string>
@@ -824,6 +824,8 @@
     <string name="editOsm">Verbeter deze plek op OpenStreetMap</string>
     <string name="addPhoto">Foto toevoegen op MapComplete</string>
     <string name="features">Kenmerken</string>
+    <string name="accessPrivate">Alleen toegang met toestemming.</string>
+    <string name="accessNoPublic">Geen toegang voor publiek.</string>
     <string name="accessibility">Toegankelijkheid</string>
     <string name="wheelchairYes">Rolstoeltoegankelijk</string>
     <string name="wheelchairLimited">Beperkt rolstoeltoegankelijk</string>

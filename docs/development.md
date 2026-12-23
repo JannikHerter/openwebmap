@@ -165,7 +165,9 @@ memory after a job releases its slot.
     are never recorded (`unrecorded` there). Only those lists need care: add what such a test
     reads from another workspace.
   - A file changed during a run: the pass isn't kept, or the run fails and needs a repeat on
-    stable files. Two processes asking for the same share one run.
+    stable files. Installing or deleting another worktree doesn't count, although the packages'
+    files are shared (hard links): they are compared with pnpm's store. Two processes asking for
+    the same share one run.
   - Run `OWM_CACHE=0 pnpm check` for fresh checks. CI and `pnpm test` always run everything.
   - The cache lives under the clone's common Git directory in `owm-cache/recorded`, with at most
     30 files per check (about 50 checks) of up to 0.1 MB. TypeScript's incremental state stays

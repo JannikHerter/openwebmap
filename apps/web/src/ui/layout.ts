@@ -48,6 +48,7 @@ function panelRect(): DOMRect | undefined {
  * Map padding that keeps content clear of the UI that covers the map: the sidebar on
  * desktop, the bottom sheet (and the search bar above it) on mobile. Measured from the DOM,
  * so it is right whatever size the sheet currently has.
+ * For fitBounds and cameraForBounds: `fitPadding`.
  */
 export function mapPadding(extra = 40, trip = false): PaddingOptions {
   const rect = panelRect();
@@ -93,6 +94,19 @@ export function mapPadding(extra = 40, trip = false): PaddingOptions {
     top,
     bottom: Math.max(extra, vh - sheetTop + gap),
     ...(direction === "rtl" ? { left: side, right: 24 } : { left: 24, right: side }),
+  };
+}
+
+/**
+ * `mapPadding` as options for fitBounds and cameraForBounds. A flight leaves its padding on the
+ * map, and they'd add this one to it: twice a phone's sheet doesn't fit the screen, and the map
+ * then doesn't move at all. So it replaces the one on the map, if there is one (not always: with
+ * `absolutePadding` MapLibre 6.19 fits a globe to the whole canvas, under the panels too).
+ */
+export function fitPadding(map: MapLibreMap, extra?: number) {
+  return {
+    padding: mapPadding(extra),
+    absolutePadding: Object.values(map.getPadding()).some(Boolean),
   };
 }
 

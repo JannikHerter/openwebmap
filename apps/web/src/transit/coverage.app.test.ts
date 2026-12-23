@@ -1,6 +1,6 @@
 // @vitest-environment page
 import { expect, test } from "vitest";
-import { click, openApp, screen, waitFor } from "../test/app.tsx";
+import { box, button, click, openApp, option, screen, waitFor } from "../test/app.tsx";
 import { driveRoutes } from "../test/drive.ts";
 import connections from "./fixtures/plan-koeln-duesseldorf.json" with { type: "json" };
 
@@ -33,4 +33,31 @@ test("step-free walks are asked for, kept in the link and explained", async () =
   await waitFor(() => expect(profiles().at(-1)).toBe("WHEELCHAIR"));
   await waitFor(() => expect($(".itinerary-option")).not.toBeNull());
   expect(new URLSearchParams(location.search).get("wc")).toBe("1");
+});
+
+test("the Belgian warning follows a refreshed start and ignores a skipped stop", async () => {
+  let plan: Response | object = connections;
+  const { $, asked, device } = await openApp(
+    "/?dir=;4.3415,50.895;9.524,47.1395&names=|Atomium|Vaduz&mode=transit",
+    { position: [4.3517, 50.8503], routes: { ...driveRoutes, [PLAN]: () => plan } },
+  );
+  await click(box("Start"));
+  await click(await option("Your location"));
+  const warning = () => screen.queryByText(/Belgian buses, trams and trains aren't included yet/);
+  await waitFor(() => expect($(".itinerary-option")).not.toBeNull());
+  expect(warning()).not.toBeNull();
+
+  // from Schaan to Vaduz: the Atomium, which Transit skips, is the only Belgian point left
+  await device.move([9.5091, 47.1666]);
+  await click(button("Refresh route"));
+  await waitFor(() =>
+    expect(asked(PLAN).at(-1)?.searchParams.get("fromPlace")).toBe("47.166600,9.509100"),
+  );
+  await waitFor(() => expect(button("Refresh route").getAttribute("aria-busy")).toBe("false"));
+  expect($(".itinerary-option")).not.toBeNull();
+  expect(warning()).toBeNull();
+
+  plan = new Response("", { status: 404 });
+  await click(button("Refresh route"));
+  expect(await screen.findByText("No route found.")).toBeTruthy();
 });

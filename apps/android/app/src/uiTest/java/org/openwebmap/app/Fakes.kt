@@ -161,7 +161,7 @@ class FakeHttp(private val context: Context) : Http {
             path.startsWith("/api/places/v1/live/") ->
                 liveShared?.let { """{"iv":"${it.iv}","data":"${it.data}"}""" } ?: return HttpResponse(404, "")
             path == "/api/transit/v6/plan" && ("directModes" to "RENTAL") in query -> fixture("direct-rentals.json")
-            path == "/api/transit/v6/plan" -> fixture(transitPlan)
+            path == "/api/transit/v6/plan" -> if (noTransitRoute) return HttpResponse(404, "") else fixture(transitPlan)
             // where Tours to a goal start: two stops an hour and a half's hike from it
             path == "/api/transit/v1/tour-starts" ->
                 """{"stops":[{"id":"a","name":"Köln West","lat":50.94,"lon":6.93,"timeS":5400},{"id":"b","name":"Köln Süd","lat":50.92,"lon":6.94,"timeS":6000}],"carParks":[]}"""
@@ -240,6 +240,9 @@ class FakeHttp(private val context: Context) : Http {
 
     /** The parameters of each transit plan asked for, in order. */
     val planQueries = java.util.concurrent.CopyOnWriteArrayList<Map<String, String>>()
+
+    @Volatile
+    var noTransitRoute = false
 
     /** What was asked of the router, in order (the JSON bodies). */
     val routeRequests = java.util.concurrent.CopyOnWriteArrayList<String>()

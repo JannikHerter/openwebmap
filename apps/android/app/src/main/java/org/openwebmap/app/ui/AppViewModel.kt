@@ -2148,8 +2148,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val card = known ?: shown
         showPlace(card, moveMap = false)
         resolveCard(card, updateSaved = true) {
+            // A route area only finds this same label of the map again, without its kind (nor an
+            // OSM id or address): the card and its bookmark stay as they are.
+            val found = c.geocoder.searchPlaces(name, at, 17.0, 5).filter { it.osmId != null || it.address != null }
             // A nearby café is not the station that was tapped.
-            resolveTapped(name, shown, c.geocoder.searchPlaces(name, at, 17.0, 5))
+            resolveTapped(name, shown, found)
         }
     }
 

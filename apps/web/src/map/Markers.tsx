@@ -2,7 +2,7 @@ import type * as maplibregl from "maplibre-gl";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { LngLat } from "../lib/geo.ts";
 import { useAppState, useDispatch } from "../state.tsx";
-import { mapPadding, useSheetHeight } from "../ui/layout.ts";
+import { fitPadding, mapPadding, useSheetHeight } from "../ui/layout.ts";
 import { gl } from "./gl.ts";
 import { routePin } from "./MapInteractions.tsx";
 import { prepareView, useMap } from "./MapView.tsx";
@@ -98,20 +98,19 @@ export function Markers() {
     if (lastFlown.current !== place.id) {
       const duration = lastFlown.current === undefined && linked === place.id ? 0 : 800;
       lastFlown.current = place.id;
-      const padding = mapPadding(40);
       if (place.bbox && place.bbox[2] - place.bbox[0] > 0.01) {
         map.fitBounds(
           [
             [place.bbox[0], place.bbox[1]],
             [place.bbox[2], place.bbox[3]],
           ],
-          { padding, duration, maxZoom: 15 },
+          { ...fitPadding(map), duration, maxZoom: 15 },
           TO_PIN,
         );
       } else if (!map.getBounds().contains(place.lngLat) || map.getZoom() < 14) {
         const zoom = Math.max(map.getZoom(), 16);
         prepareView(place.lngLat, zoom);
-        map.flyTo({ center: place.lngLat, zoom, padding, duration }, TO_PIN);
+        map.flyTo({ center: place.lngLat, zoom, padding: mapPadding(40), duration }, TO_PIN);
       }
     }
   }, [map, view, place, pendingLabel, anchor, linked, addPlace, dispatch]);

@@ -211,6 +211,11 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
 - **Offline** (`public/sw.js`, `src/offline`): a service worker keeps the app shell and
   answers basemap range requests from areas saved in the Cache API (one cache per area; a
   range is stored as a 200 under a URL containing it). Live data is never cached.
+  When offline or the geocoder fails, name search (`search.ts`) reads town and POI labels
+  directly from each saved view's cache. The first search reads one zoom level per view (up to
+  zoom 14, less for wide views) and later searches reuse those labels in memory. This also
+  works for existing saves. The web app saves views manually, without Android's automatic
+  route downloads or local router.
   Areas saved months apart can hold different versions of the archive, whose byte ranges don't
   fit together: the worker answers with one version, and the map reads a tile that version
   lacks from another one, with that version's own index (`savedTiles.ts`).

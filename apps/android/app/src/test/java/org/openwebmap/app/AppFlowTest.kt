@@ -557,6 +557,21 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    fun castleCardShowsVisitorAccessAndItsSource() {
+        launch()
+        val model = vm()
+        val castle = Place(
+            "R1252853", "Vaduz Castle", LngLat(9.5245157, 47.1395686),
+            address = "Fürst-Franz-Josef-Strasse 150, 9490 Vaduz, Liechtenstein",
+            category = "historic=castle", tags = mapOf("access" to "private"),
+        )
+        compose.runOnIdle { model.showPlace(castle) }
+        waitForTag("placePanel")
+        scrollToInSheet(hasText(app.getString(R.string.accessPrivate))).assert(hasText("OpenStreetMap")).assertHasClickAction()
+        saveScreen("visitor-access")
+    }
+
+    @Test
     @RecordedOnly("the museum directory")
     fun searchInsideAVenueKeepsItsFiltersWhenReturningFromAResult() {
         launch()
@@ -2581,6 +2596,33 @@ open class AppFlowTest : AppTest() {
         tap("directionsButton")
         waitForTag("directionsPanel")
         assertFalse(Panel.RENTALS in model.ui.value.stack)
+    }
+
+    @Test
+    fun transitCoverageFollowsTheRequestedLocationAcrossTripsAndRefreshes() {
+        val phone = app.container.location as FakeLocation
+        runBlocking { phone.moveTo(LngLat(4.3517, 50.8503)) } // Brussels
+        launch()
+        val model = vm()
+        compose.runOnIdle { model.directionsTo(Place("atomium", "Atomium", LngLat(4.3415, 50.895))) }
+        waitForTag("route-0")
+        tap("mode-TRANSIT")
+        waitForTag("transitPartlyUncovered")
+
+        // The last drive started in Belgium. The new transit trip stays in Liechtenstein.
+        runBlocking { phone.moveTo(LngLat(9.5091, 47.1666)) }
+        compose.runOnIdle { model.directionsTo(Place("castle", "Schloss Vaduz", LngLat(9.524, 47.1395))) }
+        waitForText("Schloss Vaduz")
+        waitForTag("itinerary-0")
+        assertEquals("47.166600,9.509100", fakeHttp().planQueries.last()["fromPlace"])
+        assertEquals(0, shown("transitPartlyUncovered"))
+
+        // A refresh can return no plan at all. Its explanation still belongs to the new origin.
+        val refresh = compose.onNodeWithContentDescription(app.getString(R.string.refreshRoute))
+        fakeHttp().noTransitRoute = true
+        runBlocking { phone.moveTo(LngLat(9.7471, 47.5031)) } // Bregenz
+        refresh.performClick()
+        waitForText(app.getString(R.string.transitNotInAustria))
     }
 
     @Test
