@@ -808,6 +808,7 @@ The app's MapLibre is MapLibre Native's release 13.8.1 with a few patches (ADR 0
 | `0010-fills-skip-invisible-layers` | dragging the zoomed-out map is smoother: areas that fade in further down aren't drawn while they are still transparent (as in MapLibre GL JS). They can still be queried, which finds a building's floors (`owm-indoor-hit`) |
 | `0011-expressions-read-values-in-place` | preparing a tile takes less CPU: the style's expressions read their lists and strings where they are instead of copying them for every feature |
 | `0012-symbols-less-work-per-tile` | the same: features are sorted once instead of on every insert, finished labels are moved instead of copied, a layer without labels in a tile makes nothing (that part: maplibre/maplibre-native#5130) |
+| `0013-symbols-draw-only-shown-letters` | the graphics chip no longer works through the letters of hidden labels in every frame, in a city most of them (94 %) |
 | `0021-storage-save-access-times-together` | the map appears sooner when its tiles are stored on the phone: reading a tile no longer waits until the phone has saved when the tile before it was used (backport of maplibre/maplibre-native#4748) |
 | `0024-symbols-names-keep-their-direction` | in navigation names of roads that run straight up the screen, such as the one being driven on, no longer turn over and back: a name keeps its direction until it reads more than 20° past the vertical or the zoom level changes (part of maplibre/maplibre-native#4904) |
 
@@ -818,6 +819,12 @@ the map was fast before too (ADR 0021's drive is measured there). The drives sho
 same places. When two labels of equal rank want the same spot, now and then a different one gets it than in
 plain MapLibre: there, labels with the same text close together can swap their ids when a tile is matched
 again, and a tilted map places labels with a new id before the hidden ones. With `0004` labels keep their ids.
+
+`0013` helps where labels are dense: tiles for zoom 15 carry many more than find a place. On the same phone,
+drives through Stuttgart need 31 % less work of the graphics chip per frame (4.2 → 2.9 million clock cycles;
+7.8 → 5.9 ms, at a lower clock), and 37 % less with the map seen from straight above. On the motorway, with
+few labels, it is 3 %. Leaving out the roads, areas and buildings beside the screen was measured too: it saves
+7 to 19 % at best, with every triangle checked, so there is no patch for it.
 
 With `0007`, two names that lie on top of each other for a moment (while zooming, tilting or fading) both
 show their letters, as in the web app. In plain MapLibre the outline of the upper name covers the lower one.
