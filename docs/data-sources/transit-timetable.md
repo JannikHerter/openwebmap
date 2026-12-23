@@ -25,7 +25,7 @@ Before the import, per file
 1. Trips that run on none of the next 60 days (and a week on either side) are left out, unless a
    stay-seated transfer names them. A file with no trip in that time stays whole.
 2. Operators that another file has are left out (`drop_agencies` in the list, or `replaces` in the other
-   file's line), or one line of an operator (`replaces_lines`: Strasbourg's tram D from Germany's file). Of a region's collection
+   file's line), or one line of an operator (`replaces_lines`: three trams across the border). Of a region's collection
    only the networks without a usable file of their own are taken, with their stops
    (`only_agencies`).
 3. Trains named ICE, TGV, Eurostar, Nightjet … that the file calls plain rail (`route_type` 2) get
