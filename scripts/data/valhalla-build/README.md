@@ -2,10 +2,13 @@
 
 `scripts/data/build-routing.sh` builds graphs with an image of its own:
 `scripts/data/build-routing-valhalla.sh` compiles `valhalla_build_tiles` from Valhalla 3.9.3
-with `build.patch` and puts it into the upstream image. The graphs are the same as upstream's. The
-service has an image of its own with another patch (`infra/valhalla`, lower bounds for long
-routes, [ADR 0023](../../../docs/decisions/0023-lower-bounds-for-long-routes.md)): it reads the
-finished graph and doesn't touch how one is built. `VALHALLA_BUILD_IMAGE=upstream` builds without the patch.
+with two patches and puts it into the upstream image. The service has an image of its own with
+another patch (`infra/valhalla`, lower bounds for long routes,
+[ADR 0023](../../../docs/decisions/0023-lower-bounds-for-long-routes.md)): it reads the finished
+graph and doesn't touch how one is built. `VALHALLA_BUILD_IMAGE=upstream` builds without the patches.
+
+- `build.patch` makes large builds fast with little memory. It doesn't change the graph.
+- `border-control.patch` changes the graph: customs posts stay out of shortcuts (below).
 
 ## The problem
 
@@ -16,7 +19,7 @@ order of the OSM way ids, so by age: neighbouring streets lie gigabytes apart. W
 fit into memory nobody notices. Once they don't, nearly every edge of every tile costs a
 disk read, and the kernel reads some more around each.
 
-## What the patch does
+## What build.patch does
 
 1. **Ways in map order** (`pbfgraphparser.cc`, `OrderWaysSpatially`). After the nodes are
    parsed, the ways are renumbered by the tile of their first node and, within it, along a
@@ -34,6 +37,31 @@ disk read, and the kernel reads some more around each.
 5. Two switches, off by default: `VALHALLA_EXTRACT_MOVE=1` deletes each loose tile once it is in
    the archive (build-routing.sh sets it), `VALHALLA_RELEASE_INPUT=1` empties the OSM file once it
    is parsed (`VALHALLA_BUILD_RELEASE_OSM=1`, for disposable machines).
+
+## What border-control.patch does
+
+Passing a customs post (`barrier=border_control`) costs 600 seconds, which Valhalla adds at the
+post's node. For long routes it searches on shortcuts, single edges that replace a chain of
+edges. Gates and toll booths always end a shortcut, customs posts didn't: inside one their cost
+was missing, so the search preferred a crossing whose ten minutes it only saw afterwards. The
+patch adds them to the nodes a shortcut can't contain (`NodeInfo::can_contract`).
+
+It matters where Valhalla searches from both ends: car routes above 500 km (shorter ones are
+searched with the time of day, without shortcuts) and requests without a time. Measured around
+Lake Constance (157 posts, 25 towns, two samples of 110 routes, no time given) against the best
+possible route:
+
+| Dearer than the best route | Before | After |
+|---|---:|---:|
+| Car, on average | 2.0 % / 2.2 % | 0.9 % / 1.1 % |
+| Car, routes more than 5 % dearer | 18 / 21 | 6 / 9 |
+| Truck, on average | 2.8 % / 3.1 % | 1.1 % / 1.6 % |
+
+Most of what is left comes from Valhalla leaving out small roads far from both ends: on a graph
+without any shortcuts it finds a route of the same cost for 93 of the 110 pairs, and one at most
+1.8 % cheaper for the others. The patch makes a few routes worse: 3 of 110 car routes in each
+sample, by up to 9 %, no truck route. All routes that
+changed had a post on them, and with a fee of 0 none changes.
 
 ## Limits
 
@@ -59,9 +87,10 @@ same version, the script refuses otherwise. To move the patch:
 git clone --recurse-submodules --branch <version> https://github.com/valhalla/valhalla.git && cd valhalla
 git apply --3way <this folder>/build.patch     # fix conflicts, then:
 git diff HEAD >…/scripts/data/valhalla-build/build.patch
+git commit -am build && git apply --3way <this folder>/border-control.patch     # the same again
 ```
 
-Then check that the graph is still upstream's: build a country with each
+Then check that the graph is still upstream's with build.patch alone: build a country with each
 (`scripts/bench/valhalla-build/run.sh`, `IMAGE=` selects the image) and compare the tiles
 (`scripts/bench/valhalla-tiles.py diff`) and the answers (`scripts/bench/valhalla-compare.py`).
 Two upstream builds differ in a few tiles as well

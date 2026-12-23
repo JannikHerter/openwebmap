@@ -623,8 +623,8 @@ Valhalla. The Vite dev server sends `/api/transit` through the gateway; `OWM_TRA
 
 - **Large builds** — [cache and disk options, measurements and trade-offs](research/2026-12-routing-build-capacity.md).
   `build-routing.sh` builds with [our patched `valhalla_build_tiles`](../scripts/data/valhalla-build/README.md),
-  compiled on the first run (~6 min on a runner): the same graph, but the build reads its temporary
-  files in map order, so one much larger than the memory doesn't thrash.
+  compiled on the first run (~6 min on a runner): it reads its temporary files in map order, so a
+  graph much larger than the memory doesn't thrash, and long routes count the wait at customs posts.
   `VALHALLA_BUILD_IMAGE=upstream` builds without it, `VALHALLA_BUILD_RELEASE_OSM=1` frees the OSM
   extract once it is parsed (for disposable machines, not with `update-region.sh`).
   The normal build keeps its 200 MB soft tile cache. `VALHALLA_BUILD_HARD_CACHE=1` evicts

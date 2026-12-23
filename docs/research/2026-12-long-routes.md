@@ -129,4 +129,4 @@ city bike's for a ride of 700 km, 590 MB for 8 of them.
 
 Valhalla's build lets shortcuts run across border posts, whose fee (600 s in its costs) is then lost, so both routers
 may choose a wrong crossing: Vienna → Lugano came out 2.4 % dearer than before, Rome → Brussels 0.6 % (0.3 % by truck), others better by as much. `NodeInfo::can_contract()`
-keeps gates and toll booths out of shortcuts, but not `NodeType::kBorderControl`. That is a flaw in the graph, for the graph's build to fix.
+keeps gates and toll booths out of shortcuts, but not `NodeType::kBorderControl`. That was a flaw in the graph: ours are built with [border-control.patch](../../scripts/data/valhalla-build/README.md) now. The routes above weren't measured again with it.

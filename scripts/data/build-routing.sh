@@ -36,9 +36,10 @@
 # peak at the end.
 #
 # The graph is built by our patched valhalla_build_tiles (build-routing-valhalla.sh compiles its
-# image once, scripts/data/valhalla-build/README.md): it makes the same graph, but reads its
+# image once, scripts/data/valhalla-build/README.md): it reads its
 # temporary files in map order instead of at random, keeps no second copy of them and deletes
-# the large ones as soon as nothing reads them any more. It matters once the graph is larger than the memory.
+# the large ones as soon as nothing reads them any more. It matters once the graph is larger
+# than the memory. Customs posts stay out of shortcuts, so long routes count the wait there.
 #
 # Lower bounds (infra/valhalla/lower-bounds, ADR 0023): files next to the graph that let the
 # router find long routes quickly. They belong to exactly this graph, so they are built with

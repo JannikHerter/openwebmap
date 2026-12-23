@@ -47,14 +47,14 @@ Options looked at:
 - A file has a fingerprint of each tile it was made from and of the costs (profiles and Valhalla's version). With
   another graph or other costs it isn't used, and the router says so in its log.
 - The Valhalla image compiles the service from the release's source with the patch, instead of taking
-  upstream's binary. Building the graph stays with upstream's image.
+  upstream's binary. Building the graph stays apart, with an image and patches of its own (scripts/data/valhalla-build).
 
 ## Consequences
 - Measured ([2026-12-long-routes.md](../research/2026-12-long-routes.md)), before and after on one GitHub runner: Lisbon → Helsinki
   by car 0.54 → 0.09 s, rides of 300–500 km 5.0 → 1.0 s (median) with the same cost, rides of 700–740 km in a straight line 2–3.5 s. Of 116 car
   routes with live traffic 115 are now the cheapest possible, 108 before.
-- A few routes got dearer: Vienna → Lugano by 2.4 %, Rome → Brussels by 0.6 %. Both cross customs posts, whose fee Valhalla's graph build loses
-  on shortcuts ([customs posts](../research/2026-12-long-routes.md#found-on-the-way-customs-posts)).
+- A few routes got dearer: Vienna → Lugano by 2.4 %, Rome → Brussels by 0.6 %. Both cross customs posts, whose fee Valhalla's graph build lost
+  on shortcuts ([customs posts](../research/2026-12-long-routes.md#found-on-the-way-customs-posts)). Graphs built with `border-control.patch` keep it.
 - With alternatives, long drives are hardly faster than before: looking for them is most of the work.
 - Disk: 5.4 GB for the seven countries (0.9 for cars, 1.1 for each kind of bike) next to a graph of 8.4 GB, about 20 GB
   for all of Europe _(estimate)_. Memory: only the pages in use (60 MB after a drive of 500 km, 150 MB after a ride of 700 km).

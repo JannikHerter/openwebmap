@@ -102,7 +102,8 @@ files of tens of GB. While they fit into memory that costs nothing. Belgium with
 `build-routing.sh` now builds with [our patched `valhalla_build_tiles`](../../scripts/data/valhalla-build/README.md),
 which numbers the ways in map order first and deletes the large temporary files after their last reader.
 
-**The same graph.** Belgium, on one GitHub runner, two builds each: the patched graph differs from
+**The same graph** (`build.patch` alone; `border-control.patch` changes the shortcuts on
+purpose). Belgium, on one GitHub runner, two builds each: the patched graph differs from
 upstream's in 49 of 138 tiles, two upstream builds differ in the same 49, in the
 [sections known to vary](2026-12-routing-build-scale.md#valhalla-393-is-not-deterministic).
 0 of 700 requests are answered differently, also with the patched build limited to 700 MB.
