@@ -786,7 +786,7 @@ export function ItineraryDetails({ itinerary }: { itinerary: TransitItinerary })
 
 function Credits({ credits }: { credits: Credit[] }) {
   return credits.map((c, i) => (
-    <Fragment key={c.name}>
+    <Fragment key={`${c.name} ${c.licence}`}>
       {i > 0 ? " · " : ""}
       {c.url ? (
         <a href={c.url} target="_blank" rel="noopener noreferrer">
