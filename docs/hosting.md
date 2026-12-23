@@ -538,7 +538,7 @@ on the box (which would compile Rust and bundle the app next to the running serv
   passed the checks (merges in quick succession: only the newest, [development.md](development.md#ci-runners)), `scripts/ci/build-images.sh` builds `geocoder`, `traffic`, `places`,
   `transit`, `valhalla` (the upstream image with jemalloc, [Valhalla
   memory](#valhalla-memory)) and `gateway` (Caddy with the Caddyfile and the built web app
-  in it), the gateway image is checked with `scripts/ci/smoke-gateway.sh`, and all six are
+  in it) and `tiles` (`owm-tiles`, no service: the data scripts run it), the gateway image is checked with `scripts/ci/smoke-gateway.sh`, and all seven are
   pushed as `ghcr.io/<owner>/<repo>/<service>:<commit id>`. Never a moving tag like
   `latest`: what runs is one known commit. (`buildcache` holds only the layers the next build
   reuses.)
@@ -1150,6 +1150,14 @@ from a home machine shrinks by ~10 GB (for all of Europe it would be most of the
   (`apps/web/scripts/bundle-shield-builder.ts`, so this checkout needs `pnpm install`) and runs
   in a `node:24-bookworm-slim` container with a low CPU weight: the box has no Node.
   `TILES_REGION` (an outline file) is not sent along: use `TILES_ON=build` with it.
+- **The basemap made smaller:** `convert-tiles.sh` and the rules (`apps/tiles/keep.json`) go along
+  too and leave out of the new basemap what no app reads ([map-style.md](map-style.md#slim-tiles)),
+  after the shields are built. It runs in the `tiles` image of the version in the box's
+  `infra/.env` (else `TILES_IMAGE`), with a low CPU weight and 1 GB at most. The job stops before
+  the download if there is no such image: deploy first, or `SLIM_BASEMAP=0`. The whole and the slim
+  basemap are there at once for a while, which the disk check counts in (~21 GB for the seven
+  countries). A run cut short goes on where it was: the whole one waits in
+  `data/tiles/.next/*.full.pmtiles`.
 - **The live services first:** it runs detached (log in `data/jobs/tiles.log`) with
   `nice -n 19` (and `ionice -c 2 -n 7`, which only works with the bfq/cfq I/O schedulers:
   openwebmap.org's disk uses `none`, there the 1 Gbit/s line caps the writes at ~125 MB/s).

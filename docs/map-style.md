@@ -23,6 +23,40 @@ The tiles are Protomaps' schema **v4** (`version` in the PMTiles metadata);
 version can rename kinds and layers: check this style against it before raising
 `TILE_SCHEMA_MAJOR`.
 
+## Slim tiles
+
+`data/tiles/basemap.pmtiles` has less in it than Protomaps': the layers, features, attributes and
+ids that no version of our apps reads are left out, everything else is as it was (geometries,
+order, tiles, format). That is a sixth to a fifth of the bytes: 86.6 → 69.3 MB around Köln,
+258 → 214 MB around Luxembourg, and a quarter off the heaviest tenth of Köln's zoom 15 tiles.
+`download.sh tiles` does it after every extract (`scripts/data/convert-tiles.sh slim`,
+Rust, `apps/tiles`). The shields' tiles are built from the whole extract before.
+
+- **What is kept** is in `apps/tiles/keep.json`: rules of a filter, zooms and attributes, one per
+  line. `apps/web/scripts/basemap-keep.ts` works them out from every style the web app and the
+  Android app can build, from the styles of **every Android version released** (installed apps read
+  the same archive; the rules of `android-<version>` are never taken out) and from the code that
+  opens tiles itself: the link preview (`PREVIEW_READS`), the search in saved maps, spoken
+  landmarks, clicks and 3D buildings (`CLICKED`).
+- **How** `owm-tiles` decides: a feature stays if a rule takes it, or might (`within` isn't worked
+  out). It keeps the attributes those rules read, and what the filters need to answer as before:
+  every filter is asked again on the cut feature.
+- Tiles of zoom 14 are the deepest of a downloaded region and of zoom 15 the deepest online: they
+  are drawn at every zoom further in, so what those zooms need stays in them.
+- **Ids** cost a tenth of a town's tile. POIs keep theirs (`setFeatureState`), buildings only near a
+  building part and at a tile's edge. So `feature.id` is `undefined` for most buildings.
+- `world-low.pmtiles` is left as it is.
+
+**When a change needs something new** (a layer, a kind, an attribute, a lower zoom), a test fails
+until `pnpm --filter @openwebmap/web basemap-keep` has written the new list. The tiles on the server
+don't have it until they are built again with that list: **build and swap in new tiles first, then
+deploy the change**, or let the style do without for a month. The archive says which rules made it
+(`openwebmap:slim` in its metadata, `pmtiles show`). Without a new list nothing needs a rebuild.
+
+`node apps/web/scripts/compare-slim.ts <full> <slim>` checks an archive against the one it was made
+from with MapLibre's own evaluator: the same features for every layer of every style, the same value
+for every property. `--styles=<dir>` adds the styles of a released app.
+
 ## POIs
 
 Each kind in `POI_KINDS` (361 of them) has a **POI category**, which sets the circle and label
@@ -234,6 +268,8 @@ the CPU draws the map.
    the shields' tiles, `scripts/data/build-shields.sh` (main checkout; in a worktree
    `node apps/web/scripts/build-shield-tiles.ts <basemap> <out.mbtiles>` + `OWM_TILES`): the
    web map reads the values from them, the tests only compare the two layer sets.
+   A layer, kind or attribute the style didn't use before: `basemap-keep`, and new tiles before
+   the deploy ([Slim tiles](#slim-tiles)).
 4. `pnpm check`, then compare the reference views with a run from before the change:
 
    ```bash
