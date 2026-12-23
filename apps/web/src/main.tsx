@@ -53,7 +53,9 @@ if (!share?.own) {
     const state = withTrack(stateFromUrl(window.location.search));
     const initial = share?.navigation
       ? reducer(state, { type: "openNavigation", link: share.navigation })
-      : state;
+      : share?.trip
+        ? reducer(state, { type: "importDirections", trip: share.trip })
+        : state;
     createRoot(root).render(
       <StrictMode>
         <AppStateProvider initial={initial}>

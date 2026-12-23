@@ -37,6 +37,7 @@ import { optionsQuery, planTransit } from "../transit/motis.ts";
 import {
   RentalResults,
   TransitDateTime,
+  TransitModes,
   TransitOptions,
   TransitResults,
   TransitWhen,
@@ -450,7 +451,7 @@ function MissedStop({
   );
 }
 
-type Extra = "options" | "tools";
+type Extra = "options" | "tools" | "modes";
 
 /**
  * Departure time, Options and Trip tools as one row of buttons under the stops; the one opened
@@ -461,7 +462,7 @@ function RouteToolbar({ mode, options }: { mode: TravelMode; options: RouteOptio
   const panelId = useId();
   const tools = mode !== "transit";
   const state = useAppState();
-  const { outing, fewerTransfers, waypoints, transitTime } = state;
+  const { outing, fewerTransfers, preferredModes, waypoints, transitTime } = state;
   const dispatch = useDispatch();
   const canRent =
     !options.wheelchair &&
@@ -471,7 +472,7 @@ function RouteToolbar({ mode, options }: { mode: TravelMode; options: RouteOptio
       (mode === "transit" && !options.bikeOnBoard && transitTime.time === undefined));
   // the clock matters for public transport, for traffic on the road and for an Outing
   const timed = mode === "transit" || mode === "auto" || outing !== undefined;
-  const shown = open === "tools" && !tools ? undefined : open;
+  const shown = (open === "tools" && !tools) || (open === "modes" && tools) ? undefined : open;
   // Trip tools stay mounted once opened: a typed junction list or a running request survives
   // a look at the options
   const [toolsMounted, setToolsMounted] = useState(false);
@@ -510,7 +511,9 @@ function RouteToolbar({ mode, options }: { mode: TravelMode; options: RouteOptio
       <div className="route-toolbar">
         {timed ? <TransitWhen /> : null}
         {chip("options", t("options"), count)}
-        {tools ? chip("tools", t("tripTools")) : null}
+        {tools
+          ? chip("tools", t("tripTools"))
+          : chip("modes", t("transitModes"), preferredModes.length)}
         {canRent ? (
           <button
             type="button"
@@ -528,6 +531,11 @@ function RouteToolbar({ mode, options }: { mode: TravelMode; options: RouteOptio
         <p className="status error" role="alert">
           {t("truckDimensionsInvalid")}
         </p>
+      ) : null}
+      {shown === "modes" ? (
+        <section className="route-extra" id={panelId} aria-label={t("transitModes")}>
+          <TransitModes />
+        </section>
       ) : null}
       {shown === "options" ? (
         <section className="route-extra" id={panelId} aria-label={t("options")}>

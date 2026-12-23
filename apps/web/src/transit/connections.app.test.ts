@@ -73,6 +73,39 @@ test("fewer transfers puts direct trains first without losing the earlier arriva
   expect(asked(PLAN)).toHaveLength(before);
 });
 
+test("trips using a preferred mode come first, also after a reload", async () => {
+  // one of the recorded direct trips by metro
+  const metroTrip = (plan: typeof connections) => {
+    Object.assign(leg(plan.itineraries[1]?.legs, 1), { mode: "SUBWAY", displayName: "U5" });
+  };
+  const first = await openPlan(metroTrip);
+  const line = (n: number) => first.row(n).querySelector(".line-chip")?.textContent;
+  expect(line(0)).toBe("RB 48");
+  const before = first.asked(PLAN).length;
+  await click(button(/^Modes/));
+  await click(button("Metro"));
+  expect([line(0), line(1)]).toEqual(["U 5", "RB 48"]);
+  expect(first.pressed()).toEqual([true, false, false]);
+  expect(first.rides()).toEqual([expect.stringContaining("U 5")]);
+  // no trip by bus: the timetable's order again, with the open trip still open
+  await click(button("Metro"));
+  await click(button("Bus"));
+  expect(screen.queryByText(/Showing alternatives/)).not.toBeNull();
+  expect(line(0)).toBe("RB 48");
+  expect(first.pressed()).toEqual([false, true, false]);
+  expect(first.asked(PLAN)).toHaveLength(before);
+  await click(button("Metro"));
+
+  const plan = structuredClone(connections);
+  metroTrip(plan);
+  const again = await openApp(KOELN_DUESSELDORF, {
+    keepStorage: true,
+    routes: { ...driveRoutes, [PLAN]: plan },
+  });
+  await waitFor(() => expect(again.$(".itinerary-option .line-chip")?.textContent).toBe("U 5"));
+  expect(again.$(".itinerary-option")?.getAttribute("aria-pressed")).toBe("true");
+});
+
 test("a seat forecast stays with its departure when switching connections", async () => {
   // As in the Android UI test, give just the first ride a synthetic forecast.
   const { row, rides } = await openPlan((plan) => {

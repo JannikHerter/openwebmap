@@ -426,7 +426,10 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   start and there is no position to make it the destination. Under the mode tabs one row of pill
   chips, each opening its card below (one at a time): "When" by car and public transport (a
   menu: leave now, depart at, arrive by; then a date chip), "Options" (its count when some are
-  on; the chips wrap inside the card, none is out of sight) and "Trip tools".
+  on; the chips wrap inside the card, none is out of sight) and "Trip tools". On public
+  transport the third chip is "Modes". The phone puts trips using any preferred mode
+  (metro, tram, train or bus) first, keeping mixed trips and alternatives in the results.
+  The choice stays on the phone and leaves the plan request unchanged.
 - **Undo**: removing a saved place from the list, or clearing the recent places, can be taken
   back from the snackbar.
 - **Tapping the map** (as the web app's `map/MapInteractions.tsx`): a labelled place opens its
@@ -753,6 +756,14 @@ over a custom scheme (`owm://`: browsers and messengers don't make it clickable,
 apps can claim it). A self-hoster who builds the app for their server sets
 `-Powm.serverUrl` and `OWM_ANDROID_CERT_SHA256` to their own key's fingerprint
 (`keytool -printcert -jarfile app-release.apk`).
+
+You can also share an explicit Google Maps directions URL (`https://www.google.com/maps/dir/?api=1&…`)
+as text to OpenWebMap. The app reads `origin` (current location if omitted), up to eight
+`waypoints` separated by `|`, and `destination` in order. Coordinates are latitude, longitude.
+For each name, pick a match in the usual search or edit the words. Back cancels the import.
+Directions opens in the requested mode (driving by default, walking, bicycling or transit).
+Transit only supports two endpoints. The app does not register for Google domains, follow
+links or send the URL to search. Only the place names go through the normal search path.
 
 ## Building and running
 

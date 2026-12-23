@@ -221,6 +221,8 @@
     <string name="offlineGoOnline">Go online</string>
     <string name="offlineFailed">The download stopped. Tap Download to go on.</string>
     <string name="offlineInstalled">On this phone</string>
+    <string name="showOfflineCoverage">Show map coverage</string>
+    <string name="offlineCoverageHint">The outline shows the area saved in this download.</string>
     <string name="offlineInBackground">A download goes on with the app in the background; one that was cut off goes on where it stopped.</string>
     <string name="offlineDone">Downloaded: ready for use without a connection.</string>
     <string name="channelDownloads">Offline map downloads</string>
@@ -419,6 +421,8 @@
     <string name="transitShort">Transit</string>
     <string name="tripDate">Date: %1$s</string>
     <string name="tripRunning">A trip is running. End it to open something else.</string>
+    <string name="chooseSharedStop">Shared trip · Choose place %1$d of %2$d</string>
+    <string name="unsupportedLink">OpenWebMap can\'t open this link. Try sharing place names or coordinates.</string>
     <string name="openNextTrip">End this trip and open the new route?</string>
     <string name="endAndOpen">End and open</string>
     <string name="tryAgain">Try again</string>
@@ -743,6 +747,9 @@
     <string name="terrainUnavailable">3D terrain unavailable. Showing the tilted map.</string>
     <string name="layerTerrain">Terrain</string>
     <string name="layerTransit">Public transport</string>
+    <string name="transitModes">Modes</string>
+    <string name="transitModesNote">Show trips that use any selected mode first.</string>
+    <string name="transitModesUnavailable">No trips in these results use your preferred modes. Showing alternatives.</string>
     <string name="ptRail">Train</string>
     <string name="ptSuburban">Suburban rail</string>
     <string name="ptSubway">Metro</string>

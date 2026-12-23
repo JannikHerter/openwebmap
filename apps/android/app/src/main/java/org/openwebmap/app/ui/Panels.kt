@@ -422,6 +422,9 @@ private fun SearchPanel(vm: AppViewModel, ui: UiState, saved: Places, fix: Fix?)
         vm.choose(place)
     }
     Column {
+        ui.sharedDirections?.let { trip ->
+            trip.next?.let { SectionTitle(stringResource(R.string.chooseSharedStop, it + 1, trip.stops.size)) }
+        }
         SearchField(vm, ui.query, ui.searchTarget, ui.near)
         HorizontalDivider()
         val list = rememberLazyListState()

@@ -35,6 +35,7 @@ import { TrafficLayer } from "./traffic/TrafficLayer.tsx";
 import { TransitLayer } from "./transit/TransitLayer.tsx";
 import { CategoryChips } from "./ui/CategoryChips.tsx";
 import { categoryIcon } from "./ui/categories.ts";
+import { DirectionsImport } from "./ui/DirectionsImport.tsx";
 import { ErrorBoundary } from "./ui/ErrorBoundary.tsx";
 import { HomePanel } from "./ui/HomePanel.tsx";
 import { Icon } from "./ui/Icon.tsx";
@@ -559,7 +560,7 @@ function Panel({
 }
 
 export function App() {
-  const { view, trafficVisible, measure, report, mode } = useAppState();
+  const { view, trafficVisible, measure, report, mode, tripImport } = useAppState();
   /** The 3D driving view is on: streets at their real width, with markings (`Navigation` says). */
   const [driving3d, setDriving3d] = useState(false);
   const watchingLive = useViewingLive();
@@ -633,6 +634,7 @@ export function App() {
           <RoutePopups />
           <LiveViewer />
           <TransferImport />
+          {tripImport ? <DirectionsImport trip={tripImport} /> : null}
           {/* Start the requested trip before the panel asks for times for the other modes. */}
           <RouteController />
           {/* inside MapView so panels can use the map (search bias, nearby categories) */}

@@ -209,6 +209,8 @@
     <string name="offlineGoOnline">Online gaan</string>
     <string name="offlineFailed">De download is gestopt. Tik op Downloaden om verder te gaan.</string>
     <string name="offlineInstalled">Op dit toestel</string>
+    <string name="showOfflineCoverage">Kaartgebied tonen</string>
+    <string name="offlineCoverageHint">De omlijning geeft het gebied van deze download aan.</string>
     <string name="offlineInBackground">Een download gaat ook op de achtergrond door; een afgebroken download gaat verder waar hij was gebleven.</string>
     <string name="offlineDone">Gedownload: ook zonder verbinding te gebruiken.</string>
     <string name="channelDownloads">Downloads van offline kaarten</string>
@@ -407,6 +409,8 @@
     <string name="transitShort">OV</string>
     <string name="tripDate">Datum: %1$s</string>
     <string name="tripRunning">Er loopt een navigatie. Beëindig die om iets anders te openen.</string>
+    <string name="chooseSharedStop">Gedeelde route · Kies plaats %1$d van %2$d</string>
+    <string name="unsupportedLink">OpenWebMap kan deze link niet openen. Probeer plaatsnamen of coördinaten te delen.</string>
     <string name="openNextTrip">Navigatie stoppen en de nieuwe route openen?</string>
     <string name="endAndOpen">Stoppen en openen</string>
     <string name="tryAgain">Opnieuw proberen</string>
@@ -731,6 +735,9 @@
     <string name="terrainUnavailable">3D-reliëf is niet beschikbaar. De kaart wordt gekanteld weergegeven.</string>
     <string name="layerTerrain">Reliëf</string>
     <string name="layerTransit">Openbaar vervoer</string>
+    <string name="transitModes">Vervoermiddelen</string>
+    <string name="transitModesNote">Toon eerst reizen met minstens één van de gekozen vervoermiddelen.</string>
+    <string name="transitModesUnavailable">Geen van deze reizen gebruikt je favoriete vervoermiddelen. Dit zijn de alternatieven.</string>
     <string name="ptRail">Trein</string>
     <string name="ptSuburban">Voorstadstrein</string>
     <string name="ptSubway">Metro</string>

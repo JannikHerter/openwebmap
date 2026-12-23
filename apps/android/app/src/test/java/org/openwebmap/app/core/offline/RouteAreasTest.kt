@@ -40,7 +40,7 @@ class RouteAreasTest {
     fun `cells are named as the server names them`() {
         // (apps/places/src/offline-corridor.ts cellsName of the same three points)
         assertEquals("b3fz-h313-h8ko", cellsName(listOf(cellAt(luxembourg), cellAt(ehingen), cellAt(LngLat(-0.1, -0.1)))))
-        val box = cellBox(cellAt(ehingen))
+        val box = OfflineRegion(cells = listOf(cellAt(ehingen))).coverageBoxes().single()
         assertEquals(9.75, box.west, 1e-9)
         assertEquals(48.25, box.south, 1e-9)
         assertEquals(10.0, box.east, 1e-9)
@@ -62,7 +62,7 @@ class RouteAreasTest {
         val long = listOf(LngLat(6.0, 48.3), LngLat(14.0, 48.3))
         val cells = cellsAlong(long, max = 10)
         assertTrue(cells.size <= 10)
-        assertTrue(cells.all { cellBox(it).east < 9.0 })
+        assertTrue(OfflineRegion(cells = cells).coverageBoxes().all { it.east < 9.0 })
         assertEquals(cells.sorted(), cells)
     }
 
@@ -76,6 +76,8 @@ class RouteAreasTest {
         assertEquals(listOf(a, b), area.cells)
         assertTrue(area.contains(ehingen))
         assertFalse(area.contains(LngLat(10.1, 48.3)))
+        assertEquals(listOf(BBox(9.75, 48.25, 10.0, 48.5), BBox(10.0, 48.5, 10.25, 48.75)), area.coverageBoxes())
+        assertEquals(listOf(area.bounds), area.copy(cells = emptyList()).coverageBoxes())
         assertEquals(areaId(listOf(a, b)), area.id)
         assertTrue(isRegionId(area.id))
     }
@@ -121,13 +123,6 @@ class RouteAreasTest {
         )!!
         assertFalse(list.single().isArea)
         assertTrue(list.single().contains(ehingen))
-    }
-
-    /** A cell's box (the server's `cellBox`). */
-    private fun cellBox(id: Int): BBox {
-        val west = (id % 1440) * CELL_DEG - 180
-        val south = (id / 1440) * CELL_DEG - 90
-        return BBox(west, south, west + CELL_DEG, south + CELL_DEG)
     }
 
     private fun info() = AreaInfo(built = "0123456789abcdef", bbox = listOf(9.75, 48.25, 10.25, 48.75), mapBytes = 10, routingBytes = 20, routingGzBytes = 8)

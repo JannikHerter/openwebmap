@@ -645,13 +645,19 @@ internal val REGIONAL_MODES = listOf(
 fun quickestS(plan: TransitPlan): Double? = plan.itineraries.minOfOrNull { it.durationS }
 
 /** Keep the planner's order for paging and for switching the preference off again. */
-data class TransitSearch(val plan: TransitPlan, val time: Long, val arriveBy: Boolean, val fewerTransfers: Boolean) {
+data class TransitSearch(
+    val plan: TransitPlan,
+    val time: Long,
+    val arriveBy: Boolean,
+    val fewerTransfers: Boolean,
+    val preferredModes: Set<VehicleKind> = emptySet(),
+) {
     // MOTIS uses whole minutes. "Leave now" at 14:54:30 includes a trip starting at 14:54.
     private fun minute(ms: Long) = ms / 60_000
 
     // Earlier/later pages can include trips outside the requested time. A rental for the
     // whole way also has zero transfers, but isn't a direct public transport connection.
-    val results = if (!fewerTransfers) plan else plan.copy(
+    private val ordered = if (!fewerTransfers) plan else plan.copy(
         itineraries = plan.itineraries.sortedWith(compareBy(
             { it.cancelled },
             { if (arriveBy) minute(it.end) > minute(time) else minute(it.start) < minute(time) },
@@ -659,6 +665,18 @@ data class TransitSearch(val plan: TransitPlan, val time: Long, val arriveBy: Bo
             { it.transfers },
         )),
     )
+
+    private fun usesPreferredMode(trip: TransitItinerary) = !trip.cancelled &&
+        (!arriveBy || minute(trip.end) <= minute(time)) && trip.legs.any { it.vehicle in preferredModes }
+
+    // Trips using a preferred mode come first, in the order above. A transitModes filter in
+    // the request would lose mixed trips and alternatives.
+    val results = if (preferredModes.isEmpty()) ordered else ordered.copy(
+        itineraries = ordered.itineraries.partition(::usesPreferredMode).let { (preferred, others) -> preferred + others },
+    )
+
+    /** Only alternatives were found. */
+    val preferredModesMissing = preferredModes.isNotEmpty() && plan.itineraries.isNotEmpty() && plan.itineraries.none(::usesPreferredMode)
 }
 
 /** Marks our cursors of a plan with long walks: its pages need the same limits. */

@@ -1461,7 +1461,8 @@ details[open] > summary:not(.plain)::after {
   margin-top: 10px;
 }
 
-.route-toolbar {
+.route-toolbar,
+.transit-modes {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -3702,6 +3703,21 @@ details[open] > summary:not(.plain)::after {
   margin-block-start: 12px;
 }
 
+.directions-import {
+  width: 100%;
+}
+
+.directions-import .place-results {
+  position: static;
+  text-align: start;
+  box-shadow: none;
+  max-height: min(45dvh, 360px);
+}
+
+.directions-import .action {
+  margin-block-start: 12px;
+}
+
 .qr-code {
   width: 240px;
   max-width: 100%;
@@ -3915,8 +3931,28 @@ details[open] > summary:not(.plain)::after {
   border-top: 1px solid var(--border);
 }
 
-.offline-areas li > span {
+.offline-show {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   flex: 1;
+  min-inline-size: 0;
+  gap: 8px;
+  padding: 6px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.offline-show:hover {
+  background: var(--bg-hover);
+}
+
+.offline-show .icon {
+  color: var(--accent);
 }
 
 .offline-notice {

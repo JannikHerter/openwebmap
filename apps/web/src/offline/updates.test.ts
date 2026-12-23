@@ -126,6 +126,17 @@ it("respects a deletion and a rename during a transfer", async () => {
   expect(mark).toHaveBeenCalledTimes(2);
 });
 
+it("opens the preview from an area's replacement, not from the cache it replaced", async () => {
+  setup();
+  await run();
+  const [area] = offline.readAreas();
+  if (!area) throw new Error("no area");
+  await expect(offline.savedArchive(area, "basemap").getHeader()).rejects.toThrow("Missing");
+  expect(caches.match).toHaveBeenLastCalledWith(expect.any(String), {
+    cacheName: `owm-area-${area.cacheId}`,
+  });
+});
+
 it("updates the other areas when one is deleted before its turn", async () => {
   const { save, remove, mark } = setup();
   save.mockImplementationOnce(async (_name, _box, _plan, _progress, _signal, update) => {
