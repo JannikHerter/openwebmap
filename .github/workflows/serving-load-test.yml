@@ -41,7 +41,7 @@ on:
         type: string
         default: ""
       version:
-        description: "Commit of the images; empty: the newest on this branch that has them"
+        description: "Commit of the images; empty: the newest on this branch that has them; build: built here from this branch (20 min), for the new data only"
         type: string
         default: ""
       limits:
@@ -104,7 +104,8 @@ jobs:
           for l in $LIMITS; do
             [[ $l =~ ^[A-Z_]+_MEMORY=[0-9a-z.]+$ ]] || { echo "::error::not a limit: $l"; exit 1; }
           done
-          if [[ -z $VERSION ]]; then
+          if [[ -z $VERSION || $VERSION == build ]]; then
+            VERSION=
             for c in $(git rev-list --first-parent HEAD); do
               if docker manifest inspect "$OWM_IMAGES/valhalla:$c" >/dev/null 2>&1; then VERSION=$c; break; fi
             done
@@ -164,6 +165,12 @@ jobs:
           scripts/bench/stack/run.sh clear
           # the same requests for the new data
           if [[ -z $REQUESTS ]]; then echo "SETS_DIR=$PWD/out/before" >>"$GITHUB_ENV"; fi
+      - name: This branch's images
+        if: inputs.version == 'build'
+        run: |
+          scripts/ci/build-images.sh "$OWM_IMAGES" "$GITHUB_SHA"
+          docker builder prune -af | tail -1
+          echo "OWM_VERSION=$GITHUB_SHA" >>"$GITHUB_ENV"
       - name: Data
         run: |
           source "$RUNNER_TEMP/get.sh"
