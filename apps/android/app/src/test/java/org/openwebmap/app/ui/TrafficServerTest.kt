@@ -194,7 +194,9 @@ class TrafficServerTest {
         assertFalse(Panel.EVENT in vm.ui.value.stack)
         assertNull(vm.ui.value.trafficSources)
         assertNull(vm.ui.value.trafficCountries)
-        http.on("/api/route/route") { ok(fixture("route/koeln-car.json")) }
+        // (the recorded legs have no summary)
+        val german = """"summary":{"admins":[{"country_code":"DE"}]},"maneuvers":"""
+        http.on("/api/route/route") { ok(fixture("route/koeln-car.json").replaceFirst(""""maneuvers":""", german)) }
         val trip = listOf(LngLat(6.96, 50.94), LngLat(6.94, 50.93))
         val route = runBlocking { app.container.router.routes(trip, TravelMode.CAR, RouteOptions()).first() }
         assertEquals(route.timeS, route.baselineTimeS)
