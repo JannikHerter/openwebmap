@@ -199,7 +199,9 @@ function readRequests(): BenchRequest[] {
  */
 function trafficShapes(path: string, n: number, rand: () => number): LngLat[][] {
   const db = new DatabaseSync(path, { readOnly: true });
-  const rows = db.prepare("SELECT result FROM packed WHERE result IS NOT NULL").all() as Array<{
+  const rows = db
+    .prepare("SELECT result FROM packed WHERE typeof(result) = 'blob'")
+    .all() as Array<{
     result: Uint8Array;
   }>;
   db.close();
