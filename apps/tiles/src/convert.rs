@@ -84,7 +84,13 @@ where
         stop: bool,
     }
     let first = out.count;
-    let stream = reader.stream(split_zooms(reader).skip(first as usize))?;
+    // (without the tiles nobody will take: the workers skip bytes this zoom has already)
+    let mut have: HashSet<_> = done.keys().copied().collect();
+    let stream = reader.stream(split_zooms(reader).skip(first as usize).filter(|e| {
+        !e.as_ref().is_ok_and(|e| {
+            shared.contains(&e.offset) && !have.insert((e.offset, pmtiles::zoom_of(e.tile_id)))
+        })
+    }))?;
     let queue = Mutex::new(Queue { entries, stream, next: first, written: first, stop: false });
     let room = Condvar::new();
     enum Item {
@@ -857,30 +863,35 @@ mod tests {
         let output = d.0.join("direct");
         let server = Server::new("\"one\"", whole);
         let last = world("")[1].last().unwrap().0;
-        let once = |stop: u64, then: &(dyn Fn() + Sync)| {
+        let once = |stop: u64| {
             let reader = Reader::open_remote(&server.url, AREA).unwrap();
             run(&job(&output, "a"), &reader, |z, x, y, b| {
-                if (z, x, y) == zxy(stop) {
-                    then();
-                    return Err("stop".into());
-                }
-                mark(z, x, y, b)
+                if (z, x, y) == zxy(stop) { Err("stop".into()) } else { mark(z, x, y, b) }
             })
         };
-        assert!(once(last, &|| ()).unwrap_err().to_string().contains("stop"));
+        assert!(once(last).unwrap_err().to_string().contains("stop"));
         let (_, first) = server.asked();
-        once(u64::MAX / 8, &|| ()).unwrap();
-        assert!(std::fs::read(&output).unwrap() == want);
-        assert!(server.asked().1 < first);
+        // killed after any tile: the next one may be sea that is there already
+        let [part, journal] = ["direct.part", "direct.journal"].map(|f| d.0.join(f));
+        let kept = [&part, &journal].map(|f| std::fs::read(f).unwrap());
+        let tiles = world("")[1].len();
+        for n in 0..tiles {
+            std::fs::write(&part, &kept[0]).unwrap();
+            std::fs::write(&journal, &kept[1][..kept[1].len() - n * RECORD_BYTES]).unwrap();
+            server.asked();
+            once(u64::MAX / 8).unwrap_or_else(|e| panic!("{n} tiles before the end: {e}"));
+            assert!(std::fs::read(&output).unwrap() == want, "{n} tiles before the end");
+            assert!(n > tiles / 2 || server.asked().1 < first);
+        }
 
         // changed while it is read
-        assert!(once(last, &|| ()).is_err());
+        assert!(once(last).is_err());
         let reader = Reader::open_remote(&server.url, AREA).unwrap();
         *server.file.lock().unwrap() = ("\"two\"".into(), whole2);
         let e = run(&job(&output, "a"), &reader, mark).unwrap_err().to_string();
         assert!(e.contains("has changed meanwhile"), "{e}");
         // the next run doesn't mix the two
-        once(u64::MAX / 8, &|| ()).unwrap();
+        once(u64::MAX / 8).unwrap();
         assert!(std::fs::read(&output).unwrap() == want2);
     }
 }
