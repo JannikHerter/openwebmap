@@ -209,6 +209,8 @@
     <string name="offlineGoOnline">Passer en ligne</string>
     <string name="offlineFailed">Le téléchargement s\'est arrêté. Touchez Télécharger pour continuer.</string>
     <string name="offlineInstalled">Sur cet appareil</string>
+    <string name="showOfflineCoverage">Afficher la zone couverte</string>
+    <string name="offlineCoverageHint">Le contour indique la zone enregistrée dans ce téléchargement.</string>
     <string name="offlineInBackground">Le téléchargement continue en arrière-plan ; un téléchargement interrompu reprend là où il s\'était arrêté.</string>
     <string name="offlineDone">Téléchargement terminé : utilisable sans connexion.</string>
     <string name="channelDownloads">Téléchargements de cartes hors ligne</string>
@@ -234,7 +236,7 @@
     <string name="routeAreaAskText">Sans connexion, l\'appli pourra alors quand même contourner une route fermée ou revenir à l\'itinéraire. %1$s en données mobiles.</string>
     <string name="routeAreaNotNow">Pas maintenant</string>
     <string name="routeAreasTitle">Autour des derniers itinéraires</string>
-    <string name="routeAreasHint">Quand un trajet en voiture commence hors de vos régions, la zone autour de l\'itinéraire est téléchargée : seule en Wi-Fi, après demande en données mobiles. Elle est gardée 8 jours après son dernier trajet, trois au plus.</string>
+    <string name="routeAreasHint">Pour les trajets en voiture hors de vos régions, la zone est enregistrée automatiquement en Wi-Fi et avec votre accord sur le réseau mobile. Cherchez un lieu proche par son nom ou précisez la ville. Jusqu’à trois zones sont conservées 8 jours après leur dernier trajet.</string>
     <string name="routeArea">Zone autour d\'un itinéraire</string>
     <string name="routeAreaKept">%1$s · gardée jusqu\'au %2$s</string>
     <string name="routeAreaFailed">Interrompu. Reprend pendant le trajet dès le retour de la connexion.</string>
@@ -297,7 +299,7 @@
     <string name="saved">Enregistré</string>
     <string name="savedPlaces">Lieux enregistrés</string>
     <string name="searchError">La recherche n\'est pas disponible pour le moment.</string>
-    <string name="searchOfflineHint">Hors ligne : résultats des régions téléchargées</string>
+    <string name="searchOfflineHint">Résultats hors ligne des cartes enregistrées</string>
     <string name="searchRegionsPending">Résultats des régions téléchargées · Recherche en ligne en cours…</string>
     <string name="searchPlaceholder">Rechercher un lieu ou une adresse</string>
     <string name="searching">Recherche…</string>
@@ -349,6 +351,7 @@
     <string name="noDepartureEstimate">Indisponible</string>
     <string name="stopNavigation">Terminer</string>
     <string name="stopNumber">Étape %1$s</string>
+    <string name="legDurationFrom">%1$s depuis %2$s</string>
     <string name="stopReached">Étape atteinte : %1$s</string>
     <string name="stopsBetween">%1$s arrêts</string>
     <string name="stopsBetweenOne">1 arrêt</string>
@@ -406,6 +409,8 @@
     <string name="transitShort">Transports</string>
     <string name="tripDate">Date : %1$s</string>
     <string name="tripRunning">Une navigation est en cours. Terminez-la pour ouvrir autre chose.</string>
+    <string name="chooseSharedStop">Trajet partagé · Choisissez le lieu %1$d sur %2$d</string>
+    <string name="unsupportedLink">OpenWebMap ne peut pas ouvrir ce lien. Essayez de partager des noms de lieux ou des coordonnées.</string>
     <string name="openNextTrip">Terminer la navigation et ouvrir le nouvel itinéraire ?</string>
     <string name="endAndOpen">Terminer et ouvrir</string>
     <string name="tryAgain">Réessayer</string>
@@ -730,6 +735,9 @@
     <string name="terrainUnavailable">Relief 3D indisponible. Affichage de la carte inclinée.</string>
     <string name="layerTerrain">Relief</string>
     <string name="layerTransit">Transports en commun</string>
+    <string name="transitModes">Modes</string>
+    <string name="transitModesNote">Afficher en premier les trajets qui utilisent au moins un des modes sélectionnés.</string>
+    <string name="transitModesUnavailable">Aucun de ces trajets n’utilise vos modes préférés. Voici d’autres possibilités.</string>
     <string name="ptRail">Train</string>
     <string name="ptSuburban">Train de banlieue</string>
     <string name="ptSubway">Métro</string>
@@ -825,6 +833,8 @@
     <string name="editOsm">Améliorer ce lieu sur OpenStreetMap</string>
     <string name="addPhoto">Ajouter une photo sur MapComplete</string>
     <string name="features">Caractéristiques</string>
+    <string name="accessPrivate">Accès privé sur autorisation.</string>
+    <string name="accessNoPublic">Accès interdit au public.</string>
     <string name="accessibility">Accessibilité</string>
     <string name="wheelchairYes">Accessible en fauteuil roulant</string>
     <string name="wheelchairLimited">Accès limité en fauteuil roulant</string>

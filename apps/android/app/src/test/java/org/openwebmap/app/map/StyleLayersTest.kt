@@ -20,6 +20,20 @@ class StyleLayersTest {
     private fun sources(json: String) = Json.parseToJsonElement(json).jsonObject.getValue("sources").jsonObject.keys
 
     @Test
+    fun `a coverage preview uses only the chosen local map and bundled assets`() {
+        for (name in listOf("light", "dark")) {
+            val base = styleWithLayers(asset(name), MapLayers(), asset("local-shields"))
+            val preview = previewStyle(base, "/maps/area.pmtiles", "nl")
+            assertEquals(setOf("protomaps"), sources(preview))
+            assertTrue(preview.contains("pmtiles://file:///maps/area.pmtiles"))
+            assertTrue(preview.contains("asset://offline/sprites/$name"))
+            assertFalse(preview.contains("https://"))
+            assertTrue("places_locality" in ids(preview))
+            assertFalse("pois_extra" in ids(preview))
+        }
+    }
+
+    @Test
     fun `a second map shares the template until the theme, style layers or shield source changes`() {
         val cache = StyleTemplates()
         val first = cache.get("light", MapLayers(), false, ::asset)

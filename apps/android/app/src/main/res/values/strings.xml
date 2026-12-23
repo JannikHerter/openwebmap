@@ -221,6 +221,8 @@
     <string name="offlineGoOnline">Go online</string>
     <string name="offlineFailed">The download stopped. Tap Download to go on.</string>
     <string name="offlineInstalled">On this phone</string>
+    <string name="showOfflineCoverage">Show map coverage</string>
+    <string name="offlineCoverageHint">The outline shows the area saved in this download.</string>
     <string name="offlineInBackground">A download goes on with the app in the background; one that was cut off goes on where it stopped.</string>
     <string name="offlineDone">Downloaded: ready for use without a connection.</string>
     <string name="channelDownloads">Offline map downloads</string>
@@ -246,7 +248,7 @@
     <string name="routeAreaAskText">Without a connection, the app can then still find a way round a closure, or back to the route. %1$s over mobile data.</string>
     <string name="routeAreaNotNow">Not now</string>
     <string name="routeAreasTitle">Around recent routes</string>
-    <string name="routeAreasHint">When a trip by car starts outside your regions, the area around its route is downloaded: by itself on Wi-Fi, after asking on mobile data. Kept for 8 days after its last trip, three at most.</string>
+    <string name="routeAreasHint">For drives outside your regions, the app saves the route area automatically on Wi-Fi and asks first on mobile data. Search nearby places by name or include the town. Up to three areas stay for 8 days after their last trip.</string>
     <string name="routeArea">Area around a route</string>
     <string name="routeAreaKept">%1$s · kept until %2$s</string>
     <string name="routeAreaFailed">Interrupted. It goes on during the trip once the connection is back.</string>
@@ -309,7 +311,7 @@
     <string name="saved">Saved</string>
     <string name="savedPlaces">Saved places</string>
     <string name="searchError">Search is not available right now.</string>
-    <string name="searchOfflineHint">Offline: results from downloaded regions</string>
+    <string name="searchOfflineHint">Offline results from saved maps</string>
     <string name="searchRegionsPending">Results from downloaded regions · Still searching online…</string>
     <string name="searchPlaceholder">Search places and addresses</string>
     <string name="searching">Searching…</string>
@@ -361,6 +363,7 @@
     <string name="noDepartureEstimate">No estimate</string>
     <string name="stopNavigation">End</string>
     <string name="stopNumber">Stop %1$s</string>
+    <string name="legDurationFrom">%1$s from %2$s</string>
     <string name="stopReached">Stop reached: %1$s</string>
     <string name="stopsBetween">%1$s stops</string>
     <string name="stopsBetweenOne">1 stop</string>
@@ -418,6 +421,8 @@
     <string name="transitShort">Transit</string>
     <string name="tripDate">Date: %1$s</string>
     <string name="tripRunning">A trip is running. End it to open something else.</string>
+    <string name="chooseSharedStop">Shared trip · Choose place %1$d of %2$d</string>
+    <string name="unsupportedLink">OpenWebMap can\'t open this link. Try sharing place names or coordinates.</string>
     <string name="openNextTrip">End this trip and open the new route?</string>
     <string name="endAndOpen">End and open</string>
     <string name="tryAgain">Try again</string>
@@ -742,6 +747,9 @@
     <string name="terrainUnavailable">3D terrain unavailable. Showing the tilted map.</string>
     <string name="layerTerrain">Terrain</string>
     <string name="layerTransit">Public transport</string>
+    <string name="transitModes">Modes</string>
+    <string name="transitModesNote">Show trips that use any selected mode first.</string>
+    <string name="transitModesUnavailable">No trips in these results use your preferred modes. Showing alternatives.</string>
     <string name="ptRail">Train</string>
     <string name="ptSuburban">Suburban rail</string>
     <string name="ptSubway">Metro</string>
@@ -837,6 +845,8 @@
     <string name="editOsm">Improve this place on OpenStreetMap</string>
     <string name="addPhoto">Add a photo on MapComplete</string>
     <string name="features">Features</string>
+    <string name="accessPrivate">Private access. Permission required.</string>
+    <string name="accessNoPublic">No public access.</string>
     <string name="accessibility">Accessibility</string>
     <string name="wheelchairYes">Wheelchair accessible</string>
     <string name="wheelchairLimited">Limited wheelchair access</string>

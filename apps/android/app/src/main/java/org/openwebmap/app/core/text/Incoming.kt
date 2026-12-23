@@ -11,8 +11,8 @@ import java.net.URLDecoder
 
 /*
  * What another app hands over: a `geo:` link, a `google.navigation:` link (what Android Auto
- * and assistants send to navigation apps) or a shared text or link. Either a spot on the map,
- * or words to search for. A port of the web app's lib/incoming.ts.
+ * and assistants send to navigation apps) or a shared text or link. Based on the web app's
+ * lib/incoming.ts.
  */
 
 /** Motorized two-wheelers use a vehicle option on the driving tab. */
@@ -24,6 +24,12 @@ sealed interface Incoming {
     /** A navigation mode asks for directions. Without one, show the place or search results. */
     data class Spot(val lngLat: LngLat, val name: String? = null, val navigation: NavigationMode? = null) : Incoming
     data class Query(val query: String, val navigation: NavigationMode? = null) : Incoming
+    data object UnsupportedLink : Incoming
+
+    /** Coordinates are already places. The user picks a match for each name in stop order. */
+    data class SharedDirections(val stops: List<Place?>, val names: Map<Int, String>, val mode: String) : Incoming {
+        val next: Int? get() = names.keys.minOrNull()
+    }
 
     /** Someone's live location (`<server>/?live=…#k=…`); `link` null: a link of another server. */
     data class Live(val link: LiveLink?) : Incoming
@@ -240,11 +246,51 @@ fun coordinatesInLink(link: String): LngLat? {
     return null
 }
 
-private val URL_IN_TEXT = Regex("\\bhttps?://\\S+", RegexOption.IGNORE_CASE)
+private val URL_IN_TEXT = Regex("https?://\\S+", RegexOption.IGNORE_CASE)
+// Includes /maps/dir/A/B/@lat,lon,14z, which has no documented fields: unsupported, where the
+// map centre it ends with would otherwise pass for the shared spot.
+private val MAPS_DIRECTIONS = Regex("""https?://(?:(?:www|maps)\.)?google\.[a-z]{2,3}(?:\.[a-z]{2})?/maps/dir(?:[/?#].*)?""", RegexOption.IGNORE_CASE)
+
+/** The phone's directions editor allows this many intermediate stops. */
+const val MAX_VIA_STOPS = 8
+
+/** Read the explicit directions fields locally. Never turn a broken trip into a single pin. */
+private fun sharedDirections(link: String): Incoming {
+    val params = queryParams(link.substringBefore('#').substringAfter('?', ""))
+    val mode = when (params["travelmode"]) {
+        "driving", null -> "auto"
+        "walking" -> "pedestrian"
+        "bicycling" -> "bicycle"
+        "transit" -> "transit"
+        else -> return Incoming.UnsupportedLink
+    }
+    val via = params["waypoints"]?.split('|').orEmpty()
+    // The transit planner only uses the two endpoints.
+    if (via.size > MAX_VIA_STOPS || (mode == "transit" && via.isNotEmpty())) return Incoming.UnsupportedLink
+    val destination = params["destination"] ?: return Incoming.UnsupportedLink
+    val names = mutableMapOf<Int, String>()
+    val stops = (listOf(params["origin"]) + via + destination).mapIndexed { i, raw ->
+        val value = raw?.trim() ?: return@mapIndexed null // omitted origin: current location
+        if (value.length !in 1..200 || URL_IN_TEXT.containsMatchIn(value)) return Incoming.UnsupportedLink
+        val pair = value.split(',')
+        val lat = number(pair.getOrNull(0))
+        val lon = number(pair.getOrNull(1))
+        if (pair.size == 2 && lat != null && lon != null) {
+            val at = LngLat(lon, lat)
+            if (!at.isValid) return Incoming.UnsupportedLink
+            Place(id = "pin:$lon,$lat", name = value, lngLat = at, isPin = true)
+        } else {
+            names[i] = value
+            null
+        }
+    }
+    return Incoming.SharedDirections(stops, names, mode)
+}
 
 /** A shared title, text and link, as a share intent carries them. */
 fun parseShared(title: String, text: String, link: String = ""): Incoming? {
     val links = (listOf(link) + URL_IN_TEXT.findAll(text).map { it.value }).filter { it.isNotEmpty() }
+    links.firstOrNull(MAPS_DIRECTIONS::matches)?.let { return sharedDirections(it) }
     val words = URL_IN_TEXT.replace(text, " ")
     // the first line is the name in what map apps share ("Kölner Dom\nDomkloster 4, …\nhttps://…")
     val firstLine = words.lines().map { it.trim() }.firstOrNull { it.isNotEmpty() }.orEmpty()
@@ -264,8 +310,9 @@ fun parseShared(title: String, text: String, link: String = ""): Incoming? {
         plusCodeSpot(plus.code)?.let { return Incoming.Spot(it, label.ifEmpty { null }) }
     }
     if (text.trim().startsWith("geo:", ignoreCase = true)) return parseGeoUri(text.trim())
-    // only a link we can't read (a short link): shown in the search box, which says "no
-    // results", rather than an app that opens as if nothing was shared
-    val query = firstLine.ifEmpty { title.trim() }.ifEmpty { links.firstOrNull().orEmpty() }.take(200)
-    return if (query.isNotEmpty()) Incoming.Query(query) else null
+    // A caption can be searched. An unreadable link (including one repeated as the subject)
+    // stays on the device.
+    val query = firstLine.ifEmpty { URL_IN_TEXT.replace(title, " ").trim() }.take(200)
+    if (query.isNotEmpty()) return Incoming.Query(query)
+    return if (links.isNotEmpty() || URL_IN_TEXT.containsMatchIn(title)) Incoming.UnsupportedLink else null
 }

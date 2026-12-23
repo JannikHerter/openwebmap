@@ -2,6 +2,7 @@ package org.openwebmap.app.uitest
 
 import android.content.Context
 import android.graphics.PointF
+import android.graphics.RectF
 import android.os.Handler
 import android.os.Looper
 import android.view.View
@@ -313,6 +314,10 @@ class ShadowNativeMapView {
             output[i + 1] = p.y.toDouble() * ratio
         }
     }
+
+    /** The old kind of markers, which MapLibre looks for under every tap: the app has none. */
+    @Implementation fun nativeQueryPointAnnotations(rect: RectF) = LongArray(0)
+    @Implementation fun nativeQueryShapeAnnotations(rect: RectF) = LongArray(0)
 
     // ---- style ----------------------------------------------------------------------------------
 

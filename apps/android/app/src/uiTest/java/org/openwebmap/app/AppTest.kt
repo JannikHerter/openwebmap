@@ -219,9 +219,9 @@ abstract class AppTest {
     protected fun fakeHttp() = app.container.http as FakeHttp
 
     /** Keeps a picture of the layout, to look at after the test ([screens]). */
-    protected fun saveScreen(name: String) {
+    protected fun saveScreen(name: String, tag: String = "root") {
         val dir = screens ?: return
-        val screen = settledScreen(name) { compose.onNodeWithTag("root").captureToImage().asAndroidBitmap() }
+        val screen = settledScreen(name) { compose.onNodeWithTag(tag).captureToImage().asAndroidBitmap() }
         dir.mkdirs()
         File(dir, "$name.png").outputStream().use { screen.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }

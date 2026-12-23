@@ -101,6 +101,7 @@ import org.maplibre.geojson.Feature
 import org.maplibre.geojson.MultiPolygon
 import android.os.Looper
 import android.os.Handler
+import android.os.SystemClock
 import org.maplibre.geojson.FeatureCollection
 import org.maplibre.geojson.LineString
 import org.maplibre.geojson.Point
@@ -159,7 +160,6 @@ internal fun withArchiveTokens(json: String, token: (String) -> String): String 
         val url = m.groupValues[1]
         "pmtiles://$url?$ARCHIVE_TOKEN=${token(url)}\""
     }
-internal const val STYLE_LANG = "name:xx"
 
 /** Layer that our overlays (traffic, routes) are inserted below, so labels stay readable. */
 private const val LABELS_START_LAYER = "water_waterway_label"
@@ -1614,15 +1614,31 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
         go(animate)
     }
 
-    /** Follow the position from above or from behind it along the route. */
+    /** The [intent] of [follow] and when its move is over (`uptimeMillis`). */
+    private var followed: ((animate: Boolean) -> Unit)? = null
+    private var followedUntilMs = 0L
+
+    /**
+     * Follow the position from above or from behind it along the route. What comes in between
+     * (the turn banner grows or shrinks with the same fix, a tap) doesn't cut the way there
+     * short: the camera goes on for the time left. A jump would skip the way to this position,
+     * a stop would wait for the next one.
+     */
     fun follow(at: LngLat, bearing: Double?, zoom: Double, tilt: Double, durationMs: Int = 900) {
-        val go = { animate: Boolean ->
+        followedUntilMs = SystemClock.uptimeMillis() + durationMs
+        val go = { _: Boolean ->
             val position = CameraPosition.Builder().target(LatLng(at.lat, at.lon)).zoom(zoom).tilt(tilt)
             bearing?.let { position.bearing(it) }
-            move(position, if (animate) durationMs else 0)
+            move(position, (followedUntilMs - SystemClock.uptimeMillis()).toInt())
         }
+        followed = go
         intent = go
         go(true)
+    }
+
+    /** MapLibre stops the camera on every tap: on to the position it was following. */
+    fun onTapped() {
+        if (intent === followed && SystemClock.uptimeMillis() < followedUntilMs) intent?.invoke(true)
     }
 
     fun resetNorth() {

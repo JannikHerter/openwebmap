@@ -197,9 +197,14 @@ export async function openApp(url = "/", options: AppOptions = {}) {
   await Promise.all([languageReady, loadAllViews(), loadGl()]);
   // as main.tsx: a share from another app becomes the address and the trip, and a followed GPX
   // track outlives a reload (`keepStorage`)
-  const link = takeShare()?.navigation;
+  const share = takeShare();
   const track = restoredTrack();
   const state = { ...stateFromUrl(location.search), ...(track && { track }) };
+  const initial = share?.navigation
+    ? reducer(state, { type: "openNavigation", link: share.navigation })
+    : share?.trip
+      ? reducer(state, { type: "importDirections", trip: share.trip })
+      : state;
   closeApp = () => {
     closeApp = undefined;
     cleanup();
@@ -218,7 +223,7 @@ export async function openApp(url = "/", options: AppOptions = {}) {
   await act(async () =>
     render(
       <StrictMode>
-        <AppStateProvider initial={link ? reducer(state, { type: "openNavigation", link }) : state}>
+        <AppStateProvider initial={initial}>
           <DistanceSettings>
             <App />
           </DistanceSettings>

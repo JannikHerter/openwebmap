@@ -9,11 +9,13 @@ import {
 } from "react";
 import type { LngLat } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
+import { ownLink, parseShared } from "../lib/incoming.ts";
 import { isViewingLive } from "../live/LiveShare.tsx";
 import { currentView } from "../map/MapView.tsx";
 import { routePosition } from "../nav/gps.ts";
 import { kindLabel } from "../place/osmLabels.ts";
 import type { SavedPlace } from "../place/saved.ts";
+import { useDispatch } from "../state.tsx";
 import { AddressText } from "../ui/AddressText.tsx";
 import { CATEGORIES, categoryIcon } from "../ui/categories.ts";
 import { Icon } from "../ui/Icon.tsx";
@@ -48,6 +50,8 @@ interface Props {
   trailing?: ReactNode;
   onFocusChange?: (focused: boolean) => void;
   ariaLabel?: string;
+  /** Extra detail about the chosen place, hidden while editing a new query. */
+  description?: string | undefined;
   /**
    * If set, a query naming a category offers the nearby list first: "Apotheke" → "Pharmacies ·
    * Nearby", "pizza in Köln open now" → "Pizza · Restaurants · Open now · Near Köln". `anchor`:
@@ -157,12 +161,14 @@ export function PlaceInput({
   trailing,
   onFocusChange,
   ariaLabel,
+  description,
   onCategory,
   onBrand,
   initialQuery,
   floating,
   onAddMissing,
 }: Props) {
+  const dispatch = useDispatch();
   const [text, setText] = useState(value?.name ?? "");
   const [results, setResults] = useState<Place[]>([]);
   const [brand, setBrand] = useState<BrandMatch | undefined>();
@@ -215,6 +221,7 @@ export function PlaceInput({
   const wantsIntent = !!onCategory;
   const parsed = useMemo(() => parseQuery(text), [text]);
   const matchesValue = text.trim() === value?.name;
+  const detail = matchesValue ? description : undefined;
 
   /** When the last search went out and whether we're batching a burst of keys. */
   const lastSent = useRef<number | undefined>(undefined);
@@ -557,6 +564,7 @@ export function PlaceInput({
           // a Latin name or a coordinate in its own direction (in Arabic: its start shows)
           dir="auto"
           aria-label={ariaLabel ?? placeholder}
+          aria-describedby={detail ? `${listId}-detail` : undefined}
           aria-expanded={open}
           aria-controls={listId}
           aria-autocomplete="list"
@@ -567,6 +575,33 @@ export function PlaceInput({
           autoFocus={autoFocus}
           onChange={(e) => {
             choice.current++;
+            // Handle a pasted link before the typeahead can send it to the geocoder.
+            if (/https?:\/\//i.test(e.target.value)) {
+              const own = ownLink(e.target.value, "", window.location.origin);
+              if (own) {
+                // a full load, like opening it (shareTarget.ts)
+                window.history.pushState(null, "", own);
+                window.location.reload();
+                return;
+              }
+              const shared = parseShared("", e.target.value, "");
+              if (shared && "trip" in shared) {
+                dispatch({ type: "importDirections", trip: shared.trip });
+                return;
+              }
+              if (shared && "lngLat" in shared) {
+                const [lon, lat] = shared.lngLat;
+                void choose({
+                  id: `pin:${lon},${lat}`,
+                  name: shared.name ?? `${lat}, ${lon}`,
+                  lngLat: shared.lngLat,
+                  isPin: true,
+                });
+                return;
+              }
+              setText(shared?.query ?? "");
+              return;
+            }
             // Pasting or accepting an autofill suggestion enters a whole query at once.
             const edit = e.nativeEvent as InputEvent;
             if (
@@ -631,6 +666,11 @@ export function PlaceInput({
             }
           }}
         />
+        {detail ? (
+          <span id={`${listId}-detail`} className="leg-duration">
+            {detail}
+          </span>
+        ) : null}
         {trailing}
       </div>
       {location === "waiting" ? (

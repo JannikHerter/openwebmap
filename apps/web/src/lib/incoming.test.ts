@@ -121,10 +121,38 @@ describe("parseShared", () => {
     expect(parseShared("", "", "")).toBeUndefined();
   });
 
-  it("puts a link it can't read in the search box", () => {
+  it("keeps unreadable links out of search", () => {
     expect(parseShared("", "", "https://maps.app.goo.gl/AbC")).toEqual({
-      query: "https://maps.app.goo.gl/AbC",
+      trip: "unsupported",
     });
+  });
+
+  it("reads ordered stops before interpreting a coordinate destination as a single pin", () => {
+    const url =
+      "https://www.google.com/maps/dir/?api=1&waypoints=Zoo+Berlin%7C52.51%2C13.37&destination=52.52,13.41&travelmode=bicycling#private";
+    expect(parseShared("", `Bike trip\n${url}`, "")).toMatchObject({
+      trip: {
+        mode: "bicycle",
+        stops: [null, "Zoo Berlin", { lngLat: [13.37, 52.51] }, { lngLat: [13.41, 52.52] }],
+      },
+    });
+  });
+
+  it("rejects incomplete or unsupported trips instead of dropping a stop or searching a URL", () => {
+    for (const fields of [
+      "origin=Berlin",
+      "destination=Berlin&waypoints=A%7C%7CB",
+      "destination=52.52,13.41&waypoints=91,10",
+      "destination=Berlin&waypoints=A&travelmode=transit",
+      "destination=https%3A%2F%2Fexample.org",
+      "destination=Berlin&travelmode=unknown",
+    ]) {
+      const link = `https://www.google.com/maps/dir/?api=1&${fields}`;
+      expect(parseShared(link, link, "")).toEqual({ trip: "unsupported" });
+    }
+    // the browser's address of a trip: not a pin at the centre of its map
+    const path = "https://www.google.de/maps/dir/Bonn/Berlin+Zoo/@52.51,13.37,14z/data=!3e2";
+    expect(parseShared("", path, "")).toEqual({ trip: "unsupported" });
   });
 });
 
@@ -147,6 +175,18 @@ describe("addressForShare", () => {
   it("leaves a start URL without a share alone", () => {
     expect(addressForShare(`${app}/?place=6.9,50.9#map=12/50.9/6.9`)).toBeUndefined();
     expect(addressForShare(`${app}/#k=secret`)).toBeUndefined();
+  });
+
+  it("passes the trip to the app without putting the link or names in the address", () => {
+    const url =
+      "https://www.google.com/maps/dir/?api=1&destination=Berlin&travelmode=transit#private";
+    for (const payload of [`?${share(url)}`, `#${share("", url)}`]) {
+      expect(addressForShare(`${app}/${payload}`)).toEqual({
+        address: "/",
+        own: false,
+        trip: { mode: "transit", stops: [null, "Berlin"] },
+      });
+    }
   });
 
   it("makes a shared spot ?place= and shared words ?q=, from the fragment or the query", () => {
@@ -174,8 +214,6 @@ describe("addressForShare", () => {
     expect(address(`${app}/#${share("", `${app}/#import=places`)}`)).toBe("/#import=places");
     // another site's link, or a page of ours that isn't the app: an ordinary share
     expect(address(`${app}/#${share("Look https://other.test/?live=a#k=b")}`)).toBe("/?q=Look");
-    expect(address(`${app}/#${share(`${app}/embed?place=6.9,50.9`)}`)).toBe(
-      `/?q=${encodeURIComponent(`${app}/embed?place=6.9,50.9`)}`,
-    );
+    expect(address(`${app}/#${share(`${app}/embed?place=6.9,50.9`)}`)).toBe("/");
   });
 });

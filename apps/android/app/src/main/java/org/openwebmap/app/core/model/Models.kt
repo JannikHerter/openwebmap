@@ -239,6 +239,8 @@ data class Route(
     val speedIncomplete: Boolean = false,
     /** Before choosing a different road to distinguish this label from an earlier route's. */
     internal val originalVia: List<String>? = null,
+    /** Travel seconds from each waypoint to the next, in order. A missing time keeps its slot. */
+    val legTimesS: List<Double?> = emptyList(),
 ) {
     /** Seconds the live traffic costs on this route, if known and worth saying (≥ 1 min). */
     val trafficDelayS: Double?

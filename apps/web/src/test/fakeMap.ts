@@ -150,6 +150,11 @@ export class FakeMap extends Evented {
   /** The camera moves the app asked for, newest last. */
   moves: { kind: string; options: Any }[] = [];
   removed = false;
+  /** Moves take their `duration` (for tests with a clock); else they arrive at once. */
+  animates = false;
+  private landing: ReturnType<typeof setTimeout> | undefined;
+  private endMove: (() => void) | undefined;
+  private zooms = false;
   style: Any = new Style();
   width = 1024;
   height = 768;
@@ -414,11 +419,22 @@ export class FakeMap extends Evented {
     );
   }
 
-  // camera: every move arrives at once (`data`: what the app adds to its events)
+  // camera (`data`: what the app adds to its events)
   private move(kind: string, options: Any, data?: Any) {
     this.moves.push({ kind, options });
+    this.stop();
+    // as in MapLibre, a jump and a new size tell of a move too, but the map isn't moving then
+    if (kind !== "jumpTo") this.endMove = () => this.fire("moveend", data);
+    // a flight zooms out and in on the way, also when it ends at the zoom it began at
+    this.zooms = kind === "flyTo" || (options.zoom ?? this.zoom) !== this.zoom;
     this.fire("movestart", data);
     this.fire("zoomstart", data);
+    if (this.animates && this.endMove && options.duration)
+      this.landing = setTimeout(() => this.arrive(options, data), options.duration);
+    else this.arrive(options, data);
+    return this;
+  }
+  private arrive(options: Any, data?: Any) {
     if (options.center) this.center = LngLat.convert(options.center);
     if (options.zoom !== undefined) this.zoom = options.zoom;
     if (options.bearing !== undefined) this.bearing = options.bearing;
@@ -433,15 +449,22 @@ export class FakeMap extends Evented {
       this.fire("pitchend");
     }
     this.fire("zoomend", data);
+    this.endMove = undefined;
     this.fire("moveend", data);
     this.settle();
-    return this;
   }
   jumpTo = (options: Any, data?: Any) => this.move("jumpTo", options, data);
   easeTo = (options: Any, data?: Any) => this.move("easeTo", options, data);
   flyTo = (options: Any, data?: Any) => this.move("flyTo", options, data);
   panBy = () => this;
-  stop = () => this;
+  /** Ends a move where it is: for these tests, where it began. */
+  stop() {
+    const end = this.endMove;
+    clearTimeout(this.landing);
+    this.endMove = undefined;
+    end?.();
+    return this;
+  }
   zoomIn = (_?: Any, data?: Any) => this.move("zoomIn", { zoom: this.zoom + 1 }, data);
   zoomOut = (_?: Any, data?: Any) => this.move("zoomOut", { zoom: this.zoom - 1 }, data);
   setCenter = (center: Any) => this.move("jumpTo", { center });
@@ -457,10 +480,10 @@ export class FakeMap extends Evented {
     );
     return { center: box.getCenter(), zoom: Math.min(fit, options.maxZoom ?? 22), bearing: 0 };
   }
-  fitBounds(bounds: Any, options: Any = {}) {
+  fitBounds(bounds: Any, options: Any = {}, data?: Any) {
     const camera = this.cameraForBounds(bounds, options);
     this.moves.push({ kind: "fitBounds", options: { bounds, ...options } });
-    return this.move("fitted", { ...options, ...camera });
+    return this.move("fitted", { ...options, ...camera }, data);
   }
   getCenter = () => this.center;
   getZoom = () => this.zoom;
@@ -472,8 +495,8 @@ export class FakeMap extends Evented {
     return this;
   }
   getVerticalFieldOfView = () => 36.87;
-  isMoving = () => false;
-  isZooming = () => false;
+  isMoving = () => !!this.endMove;
+  isZooming = () => this.isMoving() && this.zooms;
   isRotating = () => false;
   isEasing = () => false;
   setMaxBounds() {}
@@ -518,7 +541,10 @@ export class FakeMap extends Evented {
   }
   _resizeInternal() {}
   resize() {
+    const still = !this.isMoving();
+    if (still) this.fire("movestart");
     this.fire("resize");
+    if (still) this.fire("moveend");
     return this;
   }
   addControl(control: Any, corner = "top-right") {
@@ -765,7 +791,7 @@ export const fakeMapLibre = {
   AttributionControl: Control,
   MapMouseEvent,
   MercatorCoordinate: class {},
-  addProtocol() {},
+  addProtocol(_scheme: string, _load: Any) {},
   removeProtocol() {},
   setWorkerUrl() {},
   setWorkerCount() {},

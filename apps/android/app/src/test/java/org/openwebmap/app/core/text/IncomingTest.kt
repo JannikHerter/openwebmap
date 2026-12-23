@@ -196,10 +196,48 @@ class IncomingTest {
     }
 
     @Test
-    fun `puts a link it can't read in the search box`() {
-        assertEquals(Incoming.Query("https://maps.app.goo.gl/AbC"), parseShared("", "", "https://maps.app.goo.gl/AbC"))
+    fun `searches words but never sends an unreadable link to search`() {
+        val short = "https://maps.app.goo.gl/AbC"
+        assertEquals(Incoming.UnsupportedLink, parseShared("", "", short))
+        assertEquals(Incoming.UnsupportedLink, parseShared(short, short))
         assertEquals(Incoming.Query("Dom Köln"), parseShared("", "Dom Köln", ""))
         assertEquals(Incoming.Query("Reiseziel"), parseShared("Reiseziel", "", ""))
+    }
+
+    private val directions = "https://www.google.com/maps/dir/?api=1"
+
+    @Test
+    fun `the shared Berlin walk keeps all three names in trip order`() {
+        val link = "$directions&origin=Alexanderplatz%2C%20Berlin&destination=Berlin%20Zoo" +
+            "&waypoints=Brandenburg%20Gate%2C%20Berlin&travelmode=walking"
+        val trip = parseShared("Walk", "Berlin\n$link") as Incoming.SharedDirections
+        assertEquals("pedestrian", trip.mode)
+        assertEquals(mapOf(0 to "Alexanderplatz, Berlin", 1 to "Brandenburg Gate, Berlin", 2 to "Berlin Zoo"), trip.names)
+    }
+
+    @Test
+    fun `the current location and coordinate stops need no search even with a coordinate destination`() {
+        val trip = parseShared("", "$directions&waypoints=Zoo+Berlin%7C52.51%2C13.37&destination=52.52,13.41&travelmode=bicycling#private") as Incoming.SharedDirections
+        assertEquals("bicycle", trip.mode)
+        assertEquals(mapOf(1 to "Zoo Berlin"), trip.names)
+        assertEquals(listOf(null, null, LngLat(13.37, 52.51), LngLat(13.41, 52.52)), trip.stops.map { it?.lngLat })
+        for ((mode, expected) in listOf("transit" to "transit", "driving" to "auto")) {
+            assertEquals(expected, (parseShared("", "$directions&destination=Berlin&travelmode=$mode") as Incoming.SharedDirections).mode)
+        }
+    }
+
+    @Test
+    fun `unusable directions do not search the URL or silently lose stops`() {
+        for (fields in listOf(
+            "origin=Berlin", "destination=Berlin&waypoints=A%7C%7CB", "destination=52.52,13.41&waypoints=91,10",
+            "destination=Berlin&waypoints=A&travelmode=transit", "destination=Berlin&travelmode=unknown",
+            "destination=Berlin&waypoints=" + (1..9).joinToString("|"), "destination=https%3A%2F%2Fexample.org",
+        )) {
+            assertEquals(fields, Incoming.UnsupportedLink, parseShared("", "$directions&$fields"))
+        }
+        // the browser's address of a trip: not a pin at the centre of its map
+        val path = "https://www.google.de/maps/dir/Bonn/Berlin+Zoo/@52.51,13.37,14z/data=!3e2"
+        assertEquals(Incoming.UnsupportedLink, parseShared("", path))
     }
 
     @Test

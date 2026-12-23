@@ -197,7 +197,7 @@ internal fun PanelContent(
         Panel.CATEGORY -> CategoryPanel(vm, ui, fix, prefs.serverUrl)
         Panel.DIRECTIONS -> DirectionsPanel(vm, ui, prefs, requestLocation)
         Panel.RENTALS -> RentalsPanel(vm, ui)
-        Panel.STEPS -> steps?.let { StepsPanel(vm, it, ui, prefs) }
+        Panel.STEPS -> steps?.let { StepsPanel(vm, it, ui, prefs, legLabels(ui, vm.strings)) }
         Panel.TRANSIT_TRIP -> ui.itinerary?.let { trip ->
             key(trip) { TransitTripPanel(vm, trip, ui) }
         }
@@ -422,6 +422,9 @@ private fun SearchPanel(vm: AppViewModel, ui: UiState, saved: Places, fix: Fix?)
         vm.choose(place)
     }
     Column {
+        ui.sharedDirections?.let { trip ->
+            trip.next?.let { SectionTitle(stringResource(R.string.chooseSharedStop, it + 1, trip.stops.size)) }
+        }
         SearchField(vm, ui.query, ui.searchTarget, ui.near)
         HorizontalDivider()
         val list = rememberLazyListState()
@@ -1347,7 +1350,7 @@ internal fun LoadLaterDepartures(vm: AppViewModel, steps: StepsState, ui: UiStat
 }
 
 @Composable
-private fun StepsPanel(vm: AppViewModel, steps: StepsState, ui: UiState, prefs: Prefs) {
+private fun StepsPanel(vm: AppViewModel, steps: StepsState, ui: UiState, prefs: Prefs, legs: List<LegLabel>) {
     val strings = vm.strings
     val locale = Locale.forLanguageTag(strings.locale)
     val route = steps.route
@@ -1432,10 +1435,12 @@ private fun StepsPanel(vm: AppViewModel, steps: StepsState, ui: UiState, prefs: 
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     OwmIcon(maneuverIcon(m.type), null, size = 26.dp)
-                    Text(
-                        tidyInstruction(withOneLanguage(m.instruction, m.streetNames, strings.language), strings.language),
-                        Modifier.weight(1f).padding(horizontal = 16.dp),
-                    )
+                    val leg = if (m.isArrival) legs.getOrNull((m.stop ?: legs.size) - 1) else null
+                    val instruction = tidyInstruction(withOneLanguage(m.instruction, m.streetNames, strings.language), strings.language)
+                    Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
+                        Text(if (leg == null) instruction else "${instruction.removeSuffix(".")} · ${leg.destination}")
+                        leg?.durationFrom?.let { Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge) }
+                    }
                     if (m.lengthM > 0) Text(displayDistance(m.lengthM, locale), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
                     if (mapped) OwmIcon(R.drawable.ic_chevron_right, null, Modifier.padding(start = 4.dp), size = 18.dp)
                 }

@@ -5,6 +5,7 @@ import kotlin.math.abs
 import kotlin.math.hypot
 import org.openwebmap.app.map.WaypointHit
 import android.view.ViewConfiguration
+import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.HapticFeedbackConstants
 import android.os.SystemClock
@@ -67,7 +68,6 @@ private class WaypointDrag {
 @Composable
 fun MapSurface(events: MapEvents, modifier: Modifier = Modifier, followingDrive: Boolean = false) {
     val context = LocalContext.current
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
     val current = rememberUpdatedState(events)
     val label = stringResource(R.string.map)
     val container = (context.applicationContext as OwmApp).container
@@ -123,11 +123,17 @@ fun MapSurface(events: MapEvents, modifier: Modifier = Modifier, followingDrive:
                 // Hold the tap to the same limit from where the fingers landed.
                 val tap = map.gesturesManager.multiFingerTapGestureDetector
                 val landed = PointF()
+                // Not on every finger lifted: after a drag or the second tap of a double tap the
+                // camera is the user's. (posted: once MapLibre has handled the tap)
+                val taps = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
+                    override fun onSingleTapUp(e: MotionEvent) = post { controller.onTapped() }
+                })
                 setOnTouchListener { _, e ->
                     when (e.actionMasked) {
                         MotionEvent.ACTION_DOWN -> limit[0]?.touched = true
                         MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> limit[0]?.touched = false
                     }
+                    taps.onTouchEvent(e)
                     if (e.actionMasked == MotionEvent.ACTION_DOWN) {
                         scale.spanSinceStartThreshold = initialSpan
                         tap.isEnabled = true
@@ -189,6 +195,16 @@ fun MapSurface(events: MapEvents, modifier: Modifier = Modifier, followingDrive:
         }
     }
     LaunchedEffect(mapView, followingDrive) { limit[0]?.following = followingDrive }
+    MapViewLifecycle(mapView) {
+        shown[0]?.let(container.mapPois::remove)
+        shown[0]?.destroy()
+    }
+    AndroidView(factory = { mapView }, modifier = modifier)
+}
+
+@Composable
+internal fun MapViewLifecycle(mapView: MapView, release: () -> Unit = {}) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle, mapView) {
         var started = false
         var resumed = false
@@ -215,13 +231,11 @@ fun MapSurface(events: MapEvents, modifier: Modifier = Modifier, followingDrive:
         }
         lifecycle.addObserver(observer)
         onDispose {
-            shown[0]?.let(container.mapPois::remove)
-            shown[0]?.destroy()
+            release()
             lifecycle.removeObserver(observer)
             if (resumed) mapView.onPause()
             if (started) mapView.onStop()
             mapView.onDestroy()
         }
     }
-    AndroidView(factory = { mapView }, modifier = modifier)
 }

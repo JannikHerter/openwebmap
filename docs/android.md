@@ -426,7 +426,10 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   start and there is no position to make it the destination. Under the mode tabs one row of pill
   chips, each opening its card below (one at a time): "When" by car and public transport (a
   menu: leave now, depart at, arrive by; then a date chip), "Options" (its count when some are
-  on; the chips wrap inside the card, none is out of sight) and "Trip tools".
+  on; the chips wrap inside the card, none is out of sight) and "Trip tools". On public
+  transport the third chip is "Modes". The phone puts trips using any preferred mode
+  (metro, tram, train or bus) first, keeping mixed trips and alternatives in the results.
+  The choice stays on the phone and leaves the plan request unchanged.
 - **Undo**: removing a saved place from the list, or clearing the recent places, can be taken
   back from the snackbar.
 - **Tapping the map** (as the web app's `map/MapInteractions.tsx`): a labelled place opens its
@@ -754,6 +757,14 @@ apps can claim it). A self-hoster who builds the app for their server sets
 `-Powm.serverUrl` and `OWM_ANDROID_CERT_SHA256` to their own key's fingerprint
 (`keytool -printcert -jarfile app-release.apk`).
 
+You can also share an explicit Google Maps directions URL (`https://www.google.com/maps/dir/?api=1&…`)
+as text to OpenWebMap. The app reads `origin` (current location if omitted), up to eight
+`waypoints` separated by `|`, and `destination` in order. Coordinates are latitude, longitude.
+For each name, pick a match in the usual search or edit the words. Back cancels the import.
+Directions opens in the requested mode (driving by default, walking, bicycling or transit).
+Transit only supports two endpoints. The app does not register for Google domains, follow
+links or send the URL to search. Only the place names go through the normal search path.
+
 ## Building and running
 
 Needs the Android SDK (platform 37.2, as the SDK manager lists it: `platforms;android-37.2`;
@@ -811,7 +822,14 @@ The app's MapLibre is MapLibre Native's release 13.8.1 with a few patches (ADR 0
 | `0005-symbols-upload-only-changed-letters` | the letters of hidden labels aren't written and uploaded again in every frame |
 | `0006-symbols-cheaper-placement` | choosing which labels fit, every 0.3 s, takes half the time |
 | `0007-symbols-share-draw-calls-without-overlap` | moving the zoomed-out map (zoom 5–9) is smooth: a tile's place names are one draw call for the halos and one for the letters, not two per name (as in MapLibre GL JS) |
+| `0008-pmtiles-load-each-tile-once` | a map tile is downloaded, unpacked and prepared once instead of twice, and its download stops when the tile isn't needed any more (maplibre/maplibre-native#5192, with the tile loader's cache and network steps kept apart) |
+| `0009-pmtiles-share-directory-requests` | tiles that need the same directory of an archive wait for one download instead of starting one each |
+| `0010-fills-skip-invisible-layers` | dragging the zoomed-out map is smoother: areas that fade in further down aren't drawn while they are still transparent (as in MapLibre GL JS). They can still be queried, which finds a building's floors (`owm-indoor-hit`) |
+| `0011-expressions-read-values-in-place` | preparing a tile takes less CPU: the style's expressions read their lists and strings where they are instead of copying them for every feature |
+| `0012-symbols-less-work-per-tile` | the same: features are sorted once instead of on every insert, finished labels are moved instead of copied, a layer without labels in a tile makes nothing (that part: maplibre/maplibre-native#5130) |
+| `0021-storage-save-access-times-together` | the map appears sooner when its tiles are stored on the phone: reading a tile no longer waits until the phone has saved when the tile before it was used (backport of maplibre/maplibre-native#4748) |
 | `0023-android-even-frame-limit` | a frame limit (`setMaximumFps`) moves the map in even steps (maplibre/maplibre-native#4617): during navigation it draws every second refresh of a 120 Hz screen |
+| `0024-symbols-names-keep-their-direction` | in navigation names of roads that run straight up the screen, such as the one being driven on, no longer turn over and back: a name keeps its direction until it reads more than 20° past the vertical or the zoom level changes (part of maplibre/maplibre-native#4904) |
 
 `0004` to `0006` are about navigation, where the map is drawn at zoom 17 from tiles made for zoom 15. On a
 Galaxy A52s (120 Hz), simulated drives out of the middle of Stuttgart went from 50–64 to 83–98 frames per
@@ -823,6 +841,21 @@ again, and a tilted map places labels with a new id before the hidden ones. With
 
 With `0007`, two names that lie on top of each other for a moment (while zooming, tilting or fading) both
 show their letters, as in the web app. In plain MapLibre the outline of the upper name covers the lower one.
+
+With `0008` and `0009`, opening the map over Cologne, panning and zooming (empty cache) takes about 3 MB instead
+of 5 and 93 requests instead of 119 on a 20 Mbit/s connection, and the tile workers 2.0 s of CPU time instead of
+5.6 s (Galaxy A52s, medians of three). Of the lower zoom levels only the one four below is still downloaded just in
+case, not those in between: zooming out over a slow connection (3 Mbit/s, 300 ms) shows less of the map in the
+first seconds, but all of it after 6 instead of 12.
+
+With `0010`, dragging the map over southern Germany on the same phone went from 111 to 120 frames per second at
+zoom 5 (the screen's maximum), from 91 to 97 at zoom 7 and from 95 to 109 at zoom 9.
+
+`0011` and `0012` save CPU in the threads that prepare tiles, the prepared tiles are the same byte for byte. On
+a Galaxy A52s, the tiles of a drive take 25 % less with 3D buildings and 29 % less without, those of zooming in over
+a city 15 % less (there, a quarter of the work is cutting areas into triangles). In the app, these threads used 20 %
+less CPU while zooming over Stuttgart (the whole app 7 %) and 14 % less in a simulated drive, where they are only about
+3 % of the app's CPU.
 
 `0023` is for a phone that gets warm on a drive, see [Sparing a warm phone](#sparing-a-warm-phone).
 
@@ -1495,8 +1528,9 @@ something that is no FeatureCollection, or an error other than its 400 with a me
 then by the phone first for a minute. The phone searches all downloaded regions together and
 shows each place once. Names, addresses with house numbers, categories around a place, the
 address of a pin, a tapped label and typos (a wrong first letter too) work; results say
-"Offline: results from downloaded regions". Offline without a region: the usual error, and a
-link to Offline maps. A place card offline shows what the index has: name, kind, address,
+"Offline results from saved maps". [Areas around routes](#areas-around-routes) can also
+answer name searches. Without a download that can answer, a failed search offers a link
+to Offline maps. A place card offline shows what the index has: name, kind, address,
 position, its details (opening hours, phone, …) and Wikipedia's first sentences; no photos
 or reviews.
 
@@ -1606,7 +1640,19 @@ that is some 2,500 km; a longer route gets the area of its first part). The serv
   download begun on Wi-Fi asks for the rest once the phone is on mobile data. The trip's
   first route decides the area: a reroute doesn't make another one.
 
-Not with areas: offline search (areas have no index) and public transport. The car's
+**Finding places by name.** With no connection, the phone also looks in these areas'
+existing map files. It reads town labels at zoom 9 along the route, then named points in
+the 5 × 5 zoom-14 tiles around the search position and a town named in the query. So
+“Marienplatz München” works even with the map on Nürnberg. Only points in the downloaded
+cells count. Use the local spelling of the town name. The phone keeps recently read
+labels in memory and needs no extra download,
+including for areas already saved. Try moving the map closer or including the town name.
+This is limited to map labels. Addresses, reverse lookup and category search still need a
+region's search index for offline use (`core/offline/search/AreaSearch.kt`). With only a
+route map and a connection, the configured server still answers queries the map cannot,
+even with the offline switch on.
+
+Public transport still needs a connection. The car's
 "No offline map here" goes by the area's cells, not its box: on a diagonal route, much of the
 box has no map.
 

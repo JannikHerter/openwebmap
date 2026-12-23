@@ -13,7 +13,11 @@ interface Edge {
 export interface TimedTrip {
   speedIncomplete?: boolean;
   summary: { time: number; has_highway?: boolean };
-  legs: { shape: string; maneuvers?: { length: number; time: number }[] }[];
+  legs: {
+    shape: string;
+    summary?: { time?: number };
+    maneuvers?: { length: number; time: number }[];
+  }[];
 }
 
 /**
@@ -114,6 +118,7 @@ export async function adjustMotorwayTime(
         edge.length * 3600 * (1 / speed - 1 / normal),
       );
       if (m) m.time += delta;
+      if (leg.summary?.time !== undefined) leg.summary.time += delta;
       trip.summary.time += delta;
     }
   }

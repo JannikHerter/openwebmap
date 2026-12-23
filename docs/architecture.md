@@ -211,6 +211,11 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
 - **Offline** (`public/sw.js`, `src/offline`): a service worker keeps the app shell and
   answers basemap range requests from areas saved in the Cache API (one cache per area; a
   range is stored as a 200 under a URL containing it). Live data is never cached.
+  When offline or the geocoder fails, name search (`search.ts`) reads town and POI labels
+  directly from each saved view's cache. The first search reads one zoom level per view (up to
+  zoom 14, less for wide views) and later searches reuse those labels in memory. This also
+  works for existing saves. The web app saves views manually, without Android's automatic
+  route downloads or local router.
   Areas saved months apart can hold different versions of the archive, whose byte ranges don't
   fit together: the worker answers with one version, and the map reads a tile that version
   lacks from another one, with that version's own index (`savedTiles.ts`).
@@ -261,7 +266,10 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   app opens as that link, other text is searched), handles `geo:` links (`/?geo=`), and has
   shortcuts to directions and traffic. The service worker moves a share from the query into
   the fragment without a request: a shared private link's fragment (a live location's key)
-  must not reach the server.
+  must not reach the server. An explicit Google Maps directions link (`/maps/dir/?api=1&…`)
+  can also be pasted into search on desktop or mobile. Both entry points read the stops
+  and travel mode locally. Each named stop goes through the usual place picker. The link
+  itself is never fetched or sent to search, even if it is too short to identify a trip.
 - **Embeddable map** (`/embed`: `embed.html`, `src/embed/`, [ADR 0016](decisions/0016-embeddable-map.md)):
   a page of its own for other websites' `<iframe>`s, with the app's link parameters (a place,
   or a trip with its line in `shape`) and a "View larger map" link. MapLibre and the style

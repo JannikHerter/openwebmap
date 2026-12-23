@@ -1,0 +1,100 @@
+{
+  "itineraries": [
+    {
+      "startTime": "2026-12-20T10:54:00Z",
+      "endTime": "2026-12-20T11:05:00Z",
+      "duration": 660,
+      "legs": [
+        {
+          "mode": "WALK",
+          "duration": 240,
+          "from": {
+            "lat": 52.5219,
+            "lon": 13.4132
+          },
+          "to": {
+            "lat": 52.521589,
+            "lon": 13.411356999999999
+          }
+        },
+        {
+          "mode": "SUBURBAN",
+          "displayName": "S5",
+          "startTime": "2026-12-20T10:58:00Z",
+          "endTime": "2026-12-20T11:04:00Z",
+          "duration": 360,
+          "from": {
+            "name": "S+U Alexanderplatz Bhf (Berlin)",
+            "lat": 52.521589,
+            "lon": 13.411356999999999
+          },
+          "to": {
+            "name": "S+U Berlin Hauptbahnhof",
+            "lat": 52.525261,
+            "lon": 13.369313
+          }
+        },
+        {
+          "mode": "WALK",
+          "duration": 60,
+          "from": {
+            "lat": 52.525261,
+            "lon": 13.369313
+          },
+          "to": {
+            "lat": 52.5251,
+            "lon": 13.3694
+          }
+        }
+      ]
+    },
+    {
+      "startTime": "2026-12-20T10:57:00Z",
+      "endTime": "2026-12-20T11:08:00Z",
+      "duration": 660,
+      "legs": [
+        {
+          "mode": "WALK",
+          "duration": 60,
+          "from": {
+            "lat": 52.5219,
+            "lon": 13.4132
+          },
+          "to": {
+            "lat": 52.521488,
+            "lon": 13.413583000000001
+          }
+        },
+        {
+          "mode": "SUBWAY",
+          "displayName": "U5",
+          "startTime": "2026-12-20T10:58:00Z",
+          "endTime": "2026-12-20T11:06:00Z",
+          "duration": 480,
+          "from": {
+            "name": "S+U Alexanderplatz Bhf (Berlin)",
+            "lat": 52.521488,
+            "lon": 13.413583000000001
+          },
+          "to": {
+            "name": "S+U Berlin Hauptbahnhof",
+            "lat": 52.525290000000005,
+            "lon": 13.37026
+          }
+        },
+        {
+          "mode": "WALK",
+          "duration": 120,
+          "from": {
+            "lat": 52.525290000000005,
+            "lon": 13.37026
+          },
+          "to": {
+            "lat": 52.5251,
+            "lon": 13.3694
+          }
+        }
+      ]
+    }
+  ]
+}
