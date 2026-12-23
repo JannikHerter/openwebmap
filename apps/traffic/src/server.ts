@@ -8,7 +8,7 @@ import { type Context, Hono } from "hono";
 import { compress } from "hono/compress";
 import { etag } from "hono/etag";
 import { LineIndex } from "./along.ts";
-import type { LiveTrafficWriter } from "./live-traffic.ts";
+import type { LiveTrafficStatus } from "./live-traffic.ts";
 import type { Matcher } from "./matcher.ts";
 import { acceptsGzip, type CachedBody, ResponseCache } from "./response-cache.ts";
 import { flowPrecision, type TrafficState } from "./state.ts";
@@ -50,7 +50,7 @@ const MAX_CLOSING_WITHIN_M = 5_000;
 
 export function createApp(deps: {
   state: TrafficState;
-  live: LiveTrafficWriter;
+  live: { readonly status: LiveTrafficStatus };
   matcher: Matcher;
   limits?: { requests: RateLimiter; sources: RateLimiter };
   cache?: ResponseCache;
@@ -91,7 +91,7 @@ export function createApp(deps: {
     const body: SourcesResponse & {
       matcher: typeof matcher.stats;
       liveTrafficError?: string;
-      shortcutIndex?: LiveTrafficWriter["status"]["shortcutIndex"];
+      shortcutIndex?: LiveTrafficStatus["shortcutIndex"];
       shortcutIndexError?: string;
       memory: { usage: NodeJS.MemoryUsage; heap: HeapInfo };
     } = {

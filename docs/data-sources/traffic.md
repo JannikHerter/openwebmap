@@ -683,7 +683,8 @@ the same edges, for all 8.7 M edges of levels 0 and 1
 (`docs/research/2026-12-traffic-scaling.md`).
 
 Map-matching results are cached in `data/traffic/match-cache.sqlite` keyed by the input
-geometry. Edge ids change with every graph build, so the service watches for rebuilds
+geometry, packed into a few hundred bytes each (`packed-match.ts`), and read from there on every
+poll: the service keeps none in memory. Edge ids change with every graph build, so the service watches for rebuilds
 (every 30 s: Valhalla's `tileset_last_modified`, and whether `traffic.tar` was replaced on
 disk). On a change it clears the cache, drops all live edge speeds, resets the new archive
 and re-polls every source.

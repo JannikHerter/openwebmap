@@ -683,11 +683,12 @@ fi
 # The same check again from the dumps, now that they are here: an import of many more
 # countries than the live index holds is sized by them. On the four countries (3.4 GB of
 # dumps) format 3's files peak at 1.3x the dumps with the index in them, plus 0.8x for an
-# OSM-only index: 2.5x asked for; format 2's at 9x (docs/research/2026-12-search-index-size.md).
+# OSM-only index, for all of Europe (13.5 GB of dumps) at 1.7x and 1.1x: 3x asked for
+# (docs/research/2026-12-search-index-europe.md); format 2's at 9x.
 # Only the configured inputs are imported. Other caches already reduce df's available space.
 dumps=\$(cd "\$GEOCODER_DUMPS" && du -scbl -- "\${PHOTON_INPUTS[@]}" | tail -n 1 | cut -f1)
 if [ "\${fmt:-2}" -ge 3 ]; then
-  need=\$((\${dumps:-0} * 5 / 2 + ${DISK_MARGIN_GB:-5} * G))
+  need=\$((\${dumps:-0} * 3 + ${DISK_MARGIN_GB:-5} * G))
 else
   need=\$((\${dumps:-0} * 9 + ${DISK_MARGIN_GB:-5} * G))
 fi
@@ -1003,9 +1004,10 @@ pull_dir() {
   if [[ $name == geocoder/index.next ]]; then invalidate="rm -f jobs/search.staged; "; fi
   # (a graph that a rollback moved back there can be packed: rsync can't go on from that)
   target "[ ! -e $name/packed.erofs ] || ../scripts/data/packed-files.sh drop $name"
-  target "${invalidate}if [ -d $name ]; then if [ -d $name.partial ]; then rm -rf $name; else mv $name $name.partial; fi; fi; mkdir -p $name.partial"
+  target "${invalidate}if [ -d $name ]; then if [ -d $name.partial ]; then rm -rf $name; else mv $name $name.partial; fi; fi; mkdir -p $name.partial; rm -f $name.partial/packed.*"
   echo "==> $src/ → data/$name"
-  "${RS[@]}" --delete "$@" "$(from "$src")/" "$(to "$name.partial")/"
+  # (root mounts <folder>/packed.erofs: only ever one that this host made, ADR 0022)
+  "${RS[@]}" --delete --exclude='/packed' --exclude='/packed.*' "$@" "$(from "$src")/" "$(to "$name.partial")/"
   target "mv -T $name.partial $name"
 }
 FETCH

@@ -379,7 +379,7 @@ touch -d "@${MTIME}" "$t/valhalla_tiles.tar"; tar -cf "$1" -C "$t" .`,
     "bin/helper",
     `case $1 in
   mount) tar -xf "$2/packed.erofs" -C "$2/packed" ;;
-  unmount) rm -rf "$2/packed"; mkdir "$2/packed" ;;
+  unmount) [[ ! $STUB_CUT ]] || exit 1; rm -rf "$2/packed"; mkdir "$2/packed" ;;
 esac`,
   );
   const packing = { GENERATION, PACKED_FILES_HELPER: join(root, "bin/helper") };
@@ -397,13 +397,16 @@ esac`,
   const next = "data-20270123-1200";
   publish(next, { "valhalla-next/valhalla_tiles.tar": `newer ${graph}` });
   const later = { ...packing, GENERATION: next };
-  const wrong = await run([], { ...later, STUB_IMAGE: "wrong" });
+  // (cut while it deletes that one: what is left has another name, no run takes it for a graph)
+  const wrong = await run([], { ...later, STUB_IMAGE: "wrong", STUB_CUT: "1" });
   expect(wrong.code).toBe(1);
+  expect(existsSync(data("valhalla-next.deleted/packed.erofs"))).toBe(true);
   expect(wrong.out).toContain("isn't the release's");
   expect(read("valhalla/valhalla_tiles.tar")).toBe(graph);
   expect(existsSync(data("valhalla-next"))).toBe(false);
   const plain = await run([], later);
   expect(plain.code, plain.out).toBe(0);
+  expect(existsSync(data("valhalla-next.deleted"))).toBe(false);
   expect(read("valhalla/valhalla_tiles.tar")).toBe(`newer ${graph}`);
   expect(lstatSync(data("valhalla/valhalla_tiles.tar")).isSymbolicLink()).toBe(false);
   expect(log().match(/^pack-stream$/gm)).toHaveLength(2);

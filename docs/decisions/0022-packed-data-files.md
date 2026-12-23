@@ -4,7 +4,7 @@ Status: accepted (2026-12-23)
 
 ## Context
 Valhalla and MOTIS map their data into memory: the routing graph (`valhalla_tiles.tar`, 8.4 GB
-for seven countries, ~42 GB for Europe _(estimate)_) and the timetables (`*.bin`, 2.25 GB, 10–15 GB
+for seven countries, ~35 GB for Europe _(estimate)_) and the timetables (`*.bin`, 2.25 GB, 10–15 GB
 _(estimate)_). An update needs the new version next to the old one. Both pack well, to 43 % and
 24 %, but ext4 can't compress, and neither service reads packed files. The aim is all of Europe on
 the 320 GB disk there is.
@@ -62,7 +62,7 @@ Looked at (measurements: [research](../research/2026-12-packed-data-files.md)):
 ## Consequences
 - Disk on the serve host: the graph 8.4 → 3.6 GB, the timetables 2.25 → 0.54 GB, the kept upload 2.2 GB
   → none, `traffic.tar` 0.76 → 0.22 GB. After a graph update the previous graph (8.4 GB) no longer stays
-  until the offline regions are built again. For Europe the graph is ~18 instead of ~42 GB _(estimate)_.
+  until the offline regions are built again. For Europe the graph is ~15 instead of ~35 GB _(estimate)_.
 - With `region-update.sh` a new graph needs the disk for its image and two chunks of the download (3.8 GB). With
   `monthly-update.sh`, which copies the plain graph over, the live one, the staged plain one and its image lie there for
   ~12 min. So does a daily timetable: its upload, the checked copy and the image.

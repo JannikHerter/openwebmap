@@ -15,7 +15,6 @@ import {
   type TrafficSummaryResponse,
 } from "@openwebmap/shared";
 import type { LineIndex } from "./along.ts";
-import { mergeEdgeSpeeds } from "./live-traffic.ts";
 import {
   type Coords,
   coordsBBox,
@@ -25,7 +24,7 @@ import {
   toCoords,
   toPositions,
 } from "./polyline.ts";
-import type { EdgeSpeed, SnapshotFlow, SourceSnapshot, TrafficSource } from "./sources/types.ts";
+import type { SnapshotFlow, SourceSnapshot, TrafficSource } from "./sources/types.ts";
 
 /** An event as the state keeps it: its geometry compact (see `Coords`). */
 interface StoredEvent {
@@ -38,8 +37,6 @@ interface StoredEvent {
 interface SourceState {
   source: TrafficSource;
   status: SourceStatus;
-  /** Per-edge speeds of the last snapshot (until it expires). */
-  edgeSpeeds?: Map<number, EdgeSpeed>;
   snapshotAt?: number;
   events: StoredEvent[];
   eventBoxes: Boxes;
@@ -258,7 +255,10 @@ function centralBox(bbox: BBox, [lon, lat]: readonly [number, number]): BBox {
  */
 const LAYOUT_CLOSURES: ReadonlySet<string> = new Set(["cita"]);
 
-/** In-memory view of everything the sources currently report. */
+/**
+ * In-memory view of everything the sources currently report, for the API. Their speeds per edge
+ * go to the thread that writes them for the router instead (`LiveTrafficThread`).
+ */
 export class TrafficState {
   private readonly sources = new Map<string, SourceState>();
   /** Short numeric ids for flow segments, stable within an epoch. */
@@ -314,7 +314,6 @@ export class TrafficState {
       events.push(stored);
     }
     // the snapshot itself is not kept: its events hold their geometry as Position[]
-    s.edgeSpeeds = snapshot.edgeSpeeds;
     s.snapshotAt = at;
     s.events = events;
     s.eventBoxes = boxesOf(events, s.eventBoxes);
@@ -334,13 +333,14 @@ export class TrafficState {
     delete s.status.lastError;
   }
 
-  /** Drops data of sources that failed to update for too long. */
-  expire(now: number): void {
+  /** Drops data of sources that failed to update for too long, and returns their ids. */
+  expire(now: number): string[] {
+    const expired: string[] = [];
     for (const s of this.sources.values()) {
       const maxAge = s.status.pollIntervalS * 1000 * 4;
       if (s.snapshotAt !== undefined && now - s.snapshotAt > maxAge) {
-        delete s.edgeSpeeds;
         delete s.snapshotAt;
+        expired.push(s.source.info.id);
         s.events = [];
         s.eventBoxes = NO_BOXES;
         if (s.flow.length) {
@@ -351,20 +351,7 @@ export class TrafficState {
         s.flowBoxes = NO_BOXES;
       }
     }
-  }
-
-  /**
-   * Forgets all per-edge speeds (keeps events for display). After a graph rebuild the edge
-   * ids of the current snapshots point at unrelated roads; the next polls match again.
-   */
-  dropEdgeSpeeds(): void {
-    for (const s of this.sources.values()) if (s.edgeSpeeds) s.edgeSpeeds = new Map();
-  }
-
-  edgeSpeeds(): Map<number, EdgeSpeed> {
-    const maps: Array<Map<number, EdgeSpeed>> = [];
-    for (const s of this.sources.values()) if (s.edgeSpeeds) maps.push(s.edgeSpeeds);
-    return mergeEdgeSpeeds(maps);
+    return expired;
   }
 
   statuses(): SourceStatus[] {

@@ -326,7 +326,8 @@ map() {
   if [[ ! -s $RUN/tools/build-shield-tiles.bundle.mjs ]] && ! command -v node >/dev/null; then
     fail "the road shields need the builder from the part \"layers\": run the step layers first"
   fi
-  drop "$DATA/valhalla-old.deleted" # (a swap cut while it deleted the previous graph)
+  # (a swap cut while it deleted the previous graph, a run cut while it deleted a wrong one)
+  drop "$DATA/valhalla-old.deleted" "$DATA/valhalla-next.deleted"
   # A swap cut before the new graph's health check passed: swap-staged.sh deletes the previous
   # one only after it. Back to that (Valhalla may be stopped, or without our limits), then the
   # whole swap again.
@@ -339,10 +340,11 @@ map() {
     # (packed while it downloads, where the host can: then it never lies there plain)
     if can_pack; then packing=("${PACKED_GRAPH[@]}"); fi
     stage routing valhalla-next valhalla-next "${packing[@]}"
-    # (no graph there: cut while the lines below deleted one)
     if ! "$SCRIPTS/packed-files.sh" adopt "$DATA/valhalla-next" || [[ ! -s $DATA/valhalla-next/valhalla_tiles.tar ]]; then
       touch "$RUN/routing.plain"
-      drop "$DATA/valhalla-next"
+      # (renamed first: after a cut the next run must not take what is left of it for a graph)
+      mv -T "$DATA/valhalla-next" "$DATA/valhalla-next.deleted"
+      drop "$DATA/valhalla-next.deleted"
       fail "the packed graph can't be mounted or isn't the release's: deleted. $(plain_next)"
     fi
     routing=(routing)

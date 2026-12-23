@@ -32,6 +32,9 @@ flate2 = { version = "1", default-features = false, features = ["rust_backend"] 
 # (~6x less temporary disk); C libzstd, built by cc like the bundled SQLite
 zstd = { version = "0.13", default-features = false, features = ["zdict_builder"] }
 
+# finding the line ends of the dump (446 GB of JSON for Europe); a dependency of tantivy anyway
+memchr = "2"
+
 [profile.release]
 opt-level = 3
 lto = "thin"

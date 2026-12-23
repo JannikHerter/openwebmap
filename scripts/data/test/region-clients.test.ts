@@ -56,6 +56,7 @@ it("uses the chosen driving limit in the real Valhalla config and leaves other l
       bicycle: 300000,
     });
     expect(limits.trace.max_distance).toBe(200000);
+    expect(JSON.parse(updated).meili.grid.cache_size).toBe(200);
     writeFileSync(config, "ROAD_ROUTE_LIMIT_M=-1\n");
     expect(() => execFileSync("bash", [script], { stdio: "pipe" })).toThrow("must be positive");
     expect(readFileSync(json, "utf8")).toBe(updated);

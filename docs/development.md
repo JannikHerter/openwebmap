@@ -27,10 +27,10 @@ scripts/data/download.sh
 # 2. Build the search index (our geocoder, apps/geocoder) from the Photon dumps, plus the
 #    house numbers of the official address registers if downloaded first (optional, ~760 MB,
 #    docs/data-sources/addresses.md: scripts/data/download-addresses.sh; without a live
-#    index the import then builds an OSM-only index first to compare them with, +18 min;
+#    index the import then builds an OSM-only index first to compare them with, +10 min;
 #    Austria's register only once its record date is in the source notes, so after BEV's next
 #    date a first run fails until they are updated, or skips it with ADDRESSES_ALLOW_MISSING=1):
-#    18–24 min, own memory ~4 GB (GEOCODER_MEM_MB=2500), ~16 GB temporary disk, index 5.8 GB;
+#    ~10 min on 4 cores, own memory ~2 GB (GEOCODER_MEM_MB=2500), index ~3.5 GB;
 #    checks the new index, swaps it in and keeps the previous one as data/geocoder/index.old.
 #    (The Photon fallback: PHOTON_HEAP=8g scripts/data/import-photon.sh, ~55 min.)
 scripts/data/import-geocoder.sh
@@ -478,7 +478,7 @@ all steps in parallel (2026-11-20):
 | routing graph | 21 min | 8 threads, incl. rebuilding `admins.sqlite` for the new countries |
 | routing graph + elevation | 24 min | 6 threads, alone; first elevation download (94 tiles, 2.3 GB) took 9 of them |
 | Photon | ~55 min | 44.8M documents at ~13.7k/s (before the own geocoder) |
-| geocoder | ~22 min | 44.8M dump lines → 7.0M documents + 35.6M house numbers, 5 parser threads (2026-11-26) |
+| geocoder | ~10 min | 51.7M dump lines → 8.6M documents + 40.5M house numbers, on a GitHub runner with 4 vCPU (2026-12-23) |
 
 With Photon the whole update took as long as its import (~55 min, one after the other it
 was ~80 min). The script keeps the machine from suspending while it runs

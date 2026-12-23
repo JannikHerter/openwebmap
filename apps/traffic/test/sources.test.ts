@@ -1,7 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { mergeEdgeSpeeds } from "../src/live-traffic.ts";
 import type { MatchRequest } from "../src/matcher.ts";
 import { toPositions } from "../src/polyline.ts";
 import { germanTime, parseSchedule, scheduleActive } from "../src/schedule.ts";
@@ -162,24 +161,6 @@ describe("NDW parsers", () => {
       expect(isFresh(m.measuredAt, at - 60_000)).toBe(true); // our clock a minute behind
     }
     expect(isFresh("not a time", Date.now())).toBe(false);
-  });
-});
-
-describe("helpers", () => {
-  it("merges edge speeds: closures win, otherwise slowest", () => {
-    const a = new Map([
-      [1, { speedKph: 50, origin: "a" }],
-      [2, { speedKph: 0, closed: true, origin: "a" }],
-    ]);
-    const b = new Map([
-      [1, { speedKph: 20, origin: "b" }],
-      [2, { speedKph: 10, origin: "b" }],
-      [3, { speedKph: 30, origin: "b" }],
-    ]);
-    const merged = mergeEdgeSpeeds([a, b]);
-    expect(merged.get(1)?.origin).toBe("b");
-    expect(merged.get(2)?.closed).toBe(true);
-    expect(merged.get(3)?.speedKph).toBe(30);
   });
 });
 

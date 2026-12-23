@@ -3,7 +3,7 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync, type StatementSync } from "node:sqlite";
 import type { Position } from "@openwebmap/shared";
-import { type PackedMatch, packMatch, unpackMatch } from "./packed-match.ts";
+import { packMatch, unpackMatch } from "./packed-match.ts";
 import { type CoordPool, hasGap, lineLengthM, type StoredCoords, toPositions } from "./polyline.ts";
 import { placeStretch, type Stretch, stretchKey } from "./stretch.ts";
 import type { LocatedEdge, MatchOptions, MatchResult, ValhallaClient } from "./valhalla.ts";
@@ -16,21 +16,6 @@ const LOCATE_VERSION = 1;
 const STRETCH_VERSION = 1;
 /** Failed matches are retried after this long (e.g. after the routing graph was updated). */
 const FAILED_TTL_MS = 24 * 3600_000;
-/** Matches nobody asked for this long are dropped from memory (SQLite keeps them). */
-const MEMORY_TTL_MS = 3600_000;
-const SWEEP_EVERY_MS = 10 * 60_000;
-
-/**
- * A cache entry in memory: a match (packed, or as is when it can't be packed exactly), or "no
- * match" since `failedAt` (Infinity: a cached match that fails today's checks, never retried).
- */
-type MemoryEntry =
-  | { packed: PackedMatch; usedAt: number }
-  | { result: MatchResult; usedAt: number }
-  | { failedAt: number; usedAt: number };
-
-/** Read only when needed: a prepared site unpacks its points on each access. */
-type Line = Pick<MatchRequest, "coords">;
 
 export interface MatchRequest {
   coords: Position[];
@@ -40,9 +25,9 @@ export interface MatchRequest {
 }
 
 /**
- * A location kept for many polls. Cache hits need only the key. Unpack the input points
- * on a miss, or when checking a result loaded from SQLite. The caller shares immutable
- * options across the table and owns a new coordinate pool for each load.
+ * A location kept for many polls. Cache hits need only the key, a miss unpacks the input
+ * points. The caller shares immutable options across the table and owns a new coordinate pool
+ * for each load.
  */
 export class PreparedMatch implements MatchRequest {
   readonly key: string;
@@ -64,7 +49,9 @@ export class PreparedMatch implements MatchRequest {
 
 /**
  * Map-matching with a persistent cache. Geometries of traffic locations rarely change, so
- * each one is matched once and the result (edge ids + shape) is stored in SQLite.
+ * each one is matched once and the result (edge ids + shape) is stored in SQLite, packed
+ * (`packMatch`). The sources ask for the same ~90,000 locations every poll and get them from
+ * there: a few microseconds each, and only the system's page cache holds them.
  */
 export class Matcher {
   private readonly db: DatabaseSync;
@@ -76,12 +63,6 @@ export class Matcher {
   /** Bumped when the graph changes: a match started before then is for the old graph. */
   private generation = 0;
   private readonly waiting: Array<() => void> = [];
-  /**
-   * The matches in use, in memory: the sources ask for the same ~60k locations every poll,
-   * and reading and parsing them from SQLite each time was most of a poll's work.
-   */
-  private readonly memory = new Map<string, MemoryEntry>();
-  private lastSweep = Date.now();
   /** Cache keys of long-lived coordinate arrays (site tables): hashing them is not free. */
   private readonly keys = new WeakMap<Position[], { options: string; key: string }>();
   /** `/locate` results in use (bridges, stations, slow edges: some thousands at most, never swept). */
@@ -105,9 +86,12 @@ export class Matcher {
     this.db = new DatabaseSync(cachePath);
     this.db.exec(`
       PRAGMA journal_mode = WAL;
-      CREATE TABLE IF NOT EXISTS matches (
+      -- no fsync per match: a power cut costs the last matches at most, not the file
+      PRAGMA synchronous = NORMAL;
+      -- result: packMatch's bytes, as JSON text what can't be packed, NULL = no match
+      CREATE TABLE IF NOT EXISTS packed (
         key TEXT PRIMARY KEY,
-        result TEXT,
+        result BLOB,
         created_at INTEGER NOT NULL
       );
       CREATE TABLE IF NOT EXISTS locates (
@@ -117,14 +101,35 @@ export class Matcher {
       );
       CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
     `);
-    this.getStmt = this.db.prepare("SELECT result, created_at FROM matches WHERE key = ?");
+    this.packOldMatches();
+    this.getStmt = this.db.prepare("SELECT result, created_at FROM packed WHERE key = ?");
     this.putStmt = this.db.prepare(
-      "INSERT OR REPLACE INTO matches (key, result, created_at) VALUES (?, ?, ?)",
+      "INSERT OR REPLACE INTO packed (key, result, created_at) VALUES (?, ?, ?)",
     );
     this.getLocateStmt = this.db.prepare("SELECT result FROM locates WHERE key = ?");
     this.putLocateStmt = this.db.prepare(
       "INSERT OR REPLACE INTO locates (key, result, created_at) VALUES (?, ?, ?)",
     );
+  }
+
+  /**
+   * Versions from before "packed" kept JSON in a table "matches". Packed at the first start, in
+   * one go (a few seconds). Where that table is, such a version ran last: what "packed" holds
+   * may be from a graph before.
+   */
+  private packOldMatches(): void {
+    const old = this.db.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'matches'").get();
+    if (!old) return;
+    this.db.exec("BEGIN; DELETE FROM packed");
+    const put = this.db.prepare("INSERT INTO packed (key, result, created_at) VALUES (?, ?, ?)");
+    const rows = this.db.prepare("SELECT key, result, created_at FROM matches").iterate();
+    for (const { key, result, created_at } of rows as Iterable<{
+      key: string;
+      result: string | null;
+      created_at: number;
+    }>)
+      put.run(key, result && (packMatch(JSON.parse(result)) ?? result), created_at);
+    this.db.exec("DROP TABLE matches; COMMIT");
   }
 
   static keyFor(req: MatchRequest): string {
@@ -143,51 +148,20 @@ export class Matcher {
 
   /** Returns a cached result without contacting Valhalla (undefined = not cached / failed). */
   cached(req: MatchRequest): MatchResult | undefined | null {
-    return this.lookup(this.key(req), req);
+    return this.lookup(this.key(req));
   }
 
-  private lookup(key: string, line: Line | undefined): MatchResult | undefined | null {
-    const now = Date.now();
-    if (now - this.lastSweep > SWEEP_EVERY_MS) this.sweep(now);
-    let entry = this.memory.get(key);
-    if (!entry) {
-      entry = this.load(key, line);
-      if (!entry) return null;
-      this.memory.set(key, entry);
-    }
-    entry.usedAt = now;
-    if ("packed" in entry) return unpackMatch(entry.packed);
-    // a copy each time, as unpacking gives: callers may keep or change what they get
-    if ("result" in entry) return structuredClone(entry.result);
-    return now - entry.failedAt > FAILED_TTL_MS ? null : undefined;
-  }
-
-  /** The SQLite row of a key as a memory entry (undefined = not cached). */
-  private load(key: string, line: Line | undefined): MemoryEntry | undefined {
-    const row = this.getStmt.get(key) as { result: string | null; created_at: number } | undefined;
-    if (!row) return undefined;
-    if (row.result === null) return { failedAt: row.created_at, usedAt: 0 };
-    const result = JSON.parse(row.result) as MatchResult;
-    // cached before the gap check existed: treat as no match (no full re-match needed)
-    // (stretches have no line to compare with; they were checked when they were placed)
-    if (line && hasGap(result.shape, line.coords))
-      return { failedAt: Number.POSITIVE_INFINITY, usedAt: 0 };
-    return this.entryOf(result);
-  }
-
-  private entryOf(result: MatchResult): MemoryEntry {
-    const packed = packMatch(result);
-    return packed ? { packed, usedAt: 0 } : { result, usedAt: 0 };
-  }
-
-  private sweep(now: number): void {
-    this.lastSweep = now;
-    for (const [key, entry] of this.memory)
-      if (now - entry.usedAt > MEMORY_TTL_MS) this.memory.delete(key);
+  private lookup(key: string): MatchResult | undefined | null {
+    const row = this.getStmt.get(key) as
+      | { result: Uint8Array | string | null; created_at: number }
+      | undefined;
+    if (!row) return null;
+    if (row.result === null) return Date.now() - row.created_at > FAILED_TTL_MS ? null : undefined;
+    return typeof row.result === "string" ? JSON.parse(row.result) : unpackMatch(row.result);
   }
 
   async match(req: MatchRequest): Promise<MatchResult | undefined> {
-    return this.resolve(this.key(req), req, async () => {
+    return this.resolve(this.key(req), async () => {
       const { coords, options, expectedLengthM } = req;
       const result = await this.valhalla.match(coords, options);
       return result && { result, accepted: this.plausible(coords, expectedLengthM, result) };
@@ -200,7 +174,7 @@ export class Matcher {
    */
   async place(stretch: Stretch): Promise<MatchResult | undefined> {
     const key = `stretch${STRETCH_VERSION}|${stretchKey(stretch)}`;
-    return this.resolve(key, undefined, async () => {
+    return this.resolve(key, async () => {
       const placed = await placeStretch(this.valhalla, stretch);
       return "match" in placed ? { result: placed.match, accepted: true } : undefined;
     });
@@ -209,10 +183,9 @@ export class Matcher {
   /** The cached answer for a key, or `ask`'s (one of `concurrency` at a time), then cached. */
   private async resolve(
     key: string,
-    line: Line | undefined,
     ask: () => Promise<{ result: MatchResult; accepted: boolean } | undefined>,
   ): Promise<MatchResult | undefined> {
-    const cached = this.lookup(key, line);
+    const cached = this.lookup(key);
     if (cached !== null) {
       this.stats.cacheHits++;
       return cached;
@@ -228,11 +201,8 @@ export class Matcher {
       if (answer && !accepted) this.stats.rejected++;
       if (accepted) this.stats.matched++;
       else this.stats.failed++;
-      const at = Date.now();
-      this.putStmt.run(key, accepted ? JSON.stringify(accepted) : null, at);
-      const entry = accepted ? this.entryOf(accepted) : { failedAt: at, usedAt: 0 };
-      entry.usedAt = at;
-      this.memory.set(key, entry);
+      const stored = accepted ? (packMatch(accepted) ?? JSON.stringify(accepted)) : null;
+      this.putStmt.run(key, stored, Date.now());
       return accepted;
     } catch (err) {
       // Valhalla unavailable etc. — don't cache, try again next cycle
@@ -292,9 +262,8 @@ export class Matcher {
       | undefined;
     if (row?.value === version) return false;
     this.generation++;
-    this.memory.clear();
     this.located.clear();
-    this.db.exec("DELETE FROM matches; DELETE FROM locates");
+    this.db.exec("DELETE FROM packed; DELETE FROM locates");
     this.db.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES ('graph', ?)").run(version);
     return row !== undefined;
   }

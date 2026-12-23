@@ -40,6 +40,12 @@ sl["trace"].update(max_distance=200_000, max_shape=16_000, max_search_radius=100
 custom = c["meili"]["customizable"]
 if "breakage_distance" not in custom:
     custom.append("breakage_distance")
+# Map matching keeps an index of the roads in every 0.05° cell it has touched, per thread, and
+# empties it only above this many cells: by default 100,240, so practically never. The traffic
+# service matches places all over the map after each new graph. 7,600 of them, mostly Dutch: 2.7 GB
+# of process memory and still growing, 0.9 GB with 200 cells and the same matches, for 10 to 30 %
+# more CPU time while matching (six threads, 2026-12-23).
+c["meili"].setdefault("grid", {})["cache_size"] = 200
 sl["isochrone"].update(max_contours=2, max_time_contour=60, max_distance=25_000)
 sl["max_alternates"] = 2
 # The lower bounds for long routes (build-routing.sh, ADR 0023). A route they don't fit (none

@@ -86,12 +86,22 @@ impl BrandStats {
         *self.counts.entry(brand_key.to_string()).or_default().entry(kv.to_string()).or_default() += 1;
     }
 
+    /// Adds the counts of another parser thread.
+    pub fn merge(&mut self, other: BrandStats) {
+        for (brand, kvs) in other.counts {
+            let own = self.counts.entry(brand).or_default();
+            for (kv, n) in kvs {
+                *own.entry(kv).or_default() += n;
+            }
+        }
+    }
+
     /// The classes of each brand with enough documents.
     ///
     /// The kept strings are copies made by the calling thread, and all of the counts are
-    /// dropped: they were allocated by the parser's consumer thread, between its sort buffers,
-    /// and a few of them kept alive would keep that thread's freed memory from going back to
-    /// the system (measured: +300 MB peak RSS on NL+BE+LU when the counted strings were kept).
+    /// dropped: they were allocated by the parser threads, between their sort buffers, and a
+    /// few of them kept alive would keep those threads' freed memory from going back to the
+    /// system (measured: +300 MB peak RSS on NL+BE+LU when the counted strings were kept).
     pub fn classes(self) -> BrandClasses {
         let mut out = HashMap::new();
         for (brand, kvs) in &self.counts {

@@ -30,6 +30,7 @@ index it built, "after" this branch's with its own. Recall@1 in percent: the fir
 | fo | 333 | 74.0 → 100 | 100 → 100 | 61.5 → 100 | 87.5 → 87.5 | 81.4 → 98.5 |
 | fr | 1251 | 83.7 → 98.5 | 86.3 → 86.3 | 19.6 → 94.1 | 83.3 → 83.3 | 81.7 → 93.6 |
 | gb | 1010 | 61.3 → 98.1 | 100 → 100 | 16.1 → 96.8 | 88.0 → 88.0 | 70.2 → 97.4 |
+| ge | 384 | 96.9 → 96.9 | 100 → 100 | 61.5 → 100 | 82.5 → 82.5 | 86.5 → 96.9 |
 | gg | 857 | 77.0 → 99.8 | 100 → 100 | 80.0 → 100 | 93.0 → 93.0 | 84.2 → 99.1 |
 | gi | 416 | 94.6 → 98.2 | – | – | 98.8 → 98.8 | 95.4 → 98.3 |
 | gr | 496 | 69.3 → 99.3 | 100 → 100 | 43.0 → 93.5 | 82.5 → 82.5 | 70.4 → 97.0 |
@@ -38,19 +39,27 @@ index it built, "after" this branch's with its own. Recall@1 in percent: the fir
 | ie | 401 | 67.8 → 98.7 | 100 → 100 | 9.3 → 96.3 | 95.0 → 95.0 | 69.1 → 98.3 |
 | im | 801 | 62.1 → 99.4 | 100 → 100 | 0.0 → 100 | 91.0 → 91.0 | 74.0 → 98.5 |
 | is | 412 | 68.5 → 99.5 | 98.8 → 98.8 | 22.8 → 100 | 85.0 → 85.0 | 65.8 → 98.1 |
+| it | 821 | 60.9 → 83.8 | 95.0 → 95.0 | 52.4 → 100 | 86.3 → 86.3 | 69.8 → 86.6 |
 | je | 793 | 65.1 → 98.6 | 100 → 100 | – | 92.0 → 92.0 | 77.3 → 98.1 |
 | lt | 418 | 83.8 → 93.3 | 100 → 100 | 15.5 → 100 | 67.5 → 67.5 | 75.8 → 93.1 |
 | lv | 546 | 94.4 → 98.4 | 100 → 100 | 23.6 → 100 | 97.5 → 97.5 | 81.7 → 98.9 |
 | mc | 837 | 91.4 → 99.3 | 100 → 100 | 66.7 → 100 | 96.0 → 96.0 | 92.1 → 98.7 |
+| md | 465 | 77.5 → 97.5 | 100 → 100 | 21.5 → 80.0 | 67.5 → 67.5 | 72.7 → 92.9 |
 | me | 411 | 81.3 → 98.8 | 98.8 → 98.8 | 3.9 → 98.0 | 90.0 → 90.0 | 75.9 → 97.8 |
 | mk | 444 | 70.1 → 91.0 | 100 → 100 | 68.8 → 98.8 | 90.0 → 90.0 | 77.0 → 93.9 |
 | mt | 459 | 93.9 → 99.6 | 100 → 100 | 38.9 → 99.1 | 87.5 → 87.5 | 81.5 → 98.5 |
 | no | 413 | 57.1 → 100 | 100 → 100 | 23.1 → 92.3 | 95.0 → 95.0 | 68.0 → 99.3 |
 | pl | 1159 | 72.8 → 97.5 | 91.5 → 91.5 | 45.8 → 94.9 | 81.0 → 81.0 | 75.3 → 94.9 |
 | pt | 427 | 77.6 → 99.3 | 100 → 100 | 26.7 → 100 | 87.5 → 87.5 | 79.2 → 98.4 |
+| ro | 443 | 74.3 → 97.1 | 100 → 100 | 2.3 → 93.0 | 85.0 → 85.0 | 72.9 → 96.2 |
+| rs | 499 | 75.9 → 93.8 | 93.8 → 93.8 | 61.0 → 84.7 | 62.5 → 62.5 | 76.0 → 90.2 |
 | se | 428 | 76.8 → 98.6 | 100 → 100 | 17.9 → 100 | 92.5 → 92.5 | 78.7 → 98.4 |
 | si | 429 | 82.9 → 99.2 | 100 → 100 | 31.9 → 98.6 | 80.0 → 80.0 | 77.6 → 97.4 |
 | sk | 610 | 71.8 → 98.8 | 100 → 100 | 21.7 → 95.0 | 78.0 → 78.0 | 72.0 → 96.9 |
+| sm | 454 | 77.4 → 100 | 95.0 → 95.0 | – | 91.3 → 91.3 | 80.6 → 98.2 |
+| tr | 436 | 65.4 → 82.1 | 100 → 100 | 1.3 → 88.2 | 90.0 → 90.0 | 62.8 → 87.2 |
+| ua | 504 | 57.6 → 84.1 | 100 → 100 | 48.9 → 69.1 | 80.0 → 80.0 | 64.5 → 83.5 |
+| va | 114 | 86.7 → 93.3 | – | 52.6 → 100 | 96.3 → 96.3 | 87.7 → 96.5 |
 
 France and Monaco (2,088 queries) went from 85.9 to 95.6 %, the British Isles and Poland (4,620) from 76.0 to 97.4 %, both without a
 lost query. French postcodes with their town are at 73 % before and after because the town itself comes first, not its postcode area.
@@ -69,7 +78,16 @@ The Baltic states, Norway, Sweden and Finland (2,615 queries): none lost, 574 wo
 ("Svegane 62, H0201, Os") hid the house, 0 of 40. It is in Norway's row now (`flats`), and the table has Norway measured again with it
 (40 of 40, none of the 413 lost). What is left in Lithuania is mostly villages whose houses have no street: "Rokoniai g. 9" isn't written there.
 
-**Not measured yet:** BA BY GE IT MD RO RS RU SM TR UA VA XK. They have their row in the table, but
+Italy, San Marino and the Vatican (1,389 queries): none lost, 228 won. The table has them without the lists of street words (see below).
+
+Romania, Moldova, Serbia, Ukraine, Turkey and Georgia (2,731 queries): none lost, 510 won. Two gaps are left:
+
+- Turkey's numbered streets ("1974 Sokak 22, 07160 Antalya"): 27 of 60 are right, of the other Turkish addresses 158 of 164. The answer is
+  often the same house number in another numbered street.
+- Ukrainian addresses in Latin letters: 1 of 40. The index has Ukraine's official spelling ("vulytsia"), the queries are in the
+  older BGN one ("vulytsya"). Queries in the official spelling were not measured.
+
+**Not measured yet:** BA BY RU XK. They have their row in the table, but
 nobody has compared their real addresses before and after.
 
 What the kinds of query are (the 14 small countries):
@@ -119,7 +137,10 @@ Bizkaia and on the Harju and Tartu counties, with the same index for both progra
 | all kinds of queries there | 3,878 | 95.2 | 97.4 |
 | addresses of Estonia's register (70.6 % of them are in OSM) | 524 | 65.8 | 67.9 |
 
-None of the 3,878 is lost. Half of the gain in Barcelona is the house numbers: its registers' "94-90" was cut to 94 as soon as a
+In Friuli (Italy) "localita Cima Sappada 129" for a "Borgata …" or "Frazione …" went from 0 to 98.7 % (150 queries), all 1,552 queries there
+from 85.5 to 95.4 %.
+
+None of the 3,878 or the 1,552 is lost. Half of the gain in Barcelona is the house numbers: its registers' "94-90" was cut to 94 as soon as a
 word had to be read another way.
 
 ## Which languages an index of Europe needs

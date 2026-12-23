@@ -3,22 +3,20 @@
 # dumps that download.sh fetched (data/photon/*.jsonl.zst), then swaps it in atomically and
 # restarts the geocoder container.
 #
-# DE + NL + BE + LU (2026-12-09): 18–24 min (69 min on the 8 vCPU serve host with
-# GEOCODER_NICE=1), own memory (RssAnon) peaks at ~4 GB with the defaults (~1.6x
-# GEOCODER_MEM_MB; the container limit also fills with page cache, which is reclaimable, and
-# VmHWM counts mapped index files too), ~16 GB temporary disk, index 5.7 GB (index format 2;
-# format 3 is ~43 % of that and needs ~0.3x its size of temporary files, measured on BE + LU:
-# docs/research/2026-12-search-index-size.md; docs/architecture.md, "Geocoding"). The buffers
-# are fractions of GEOCODER_MEM_MB, so memory should stay there for bigger regions too, but
-# for one table that grows with the region: every distinct postcode and long house number is
-# kept to look it up (~100 bytes each; 0.5 million for these four countries, some millions
-# for Europe). The planet has not been built yet.
+# All seven countries (2026-12-23, OSM only, a GitHub runner with 4 vCPU): 10.4 min with the
+# default memory, of which 1.7 GB was its own (RssAnon; the container limit also fills with page
+# cache, which is reclaimable, and VmHWM counts mapped index files too), index 3.4 GB. All of
+# Europe: 34.5 min with GEOCODER_MEM_MB=6000 (4 GB of its own), 50 min with the default on a slower
+# runner (2.3 GB), ~9 GB of temporary files next to the 15 GB index. The buffers are fractions of
+# GEOCODER_MEM_MB; what grows with the region is the table of distinct addresses with their names
+# (1.8 million for Europe).
+# docs/research/2026-12-search-index-europe.md; docs/architecture.md, "Geocoding".
 #
 # House numbers OSM lacks come from the official address registers (data/addresses/jsonl,
 # made by download-addresses.sh; docs/data-sources/addresses.md): `geocoder conflate` compares
 # them with the live index (read only) and the build adds the rest. Without a usable live index
 # (the first import, a fresh build host, an older index format) an index of the OSM dumps alone
-# is built first to compare with (+~18 min), and so is one when the live index has no OSM house
+# is built first to compare with (+~10 min), and so is one when the live index has no OSM house
 # near a register's sample (its country's dump not imported yet, `covers_registers`).
 # Conflating ~5 M addresses takes a few minutes.
 #
@@ -48,7 +46,7 @@
 #      data/overture/search/places.jsonl; empty: none), GEOCODER_NAMES (the church names,
 #      default data/worship/names/names.jsonl; empty: none). For a test build next to the live
 #      one: GEOCODER_DIR (default data/geocoder; the running geocoder is left alone then, and
-#      with no index there the registers are compared with an OSM-only base, +~18 min) and
+#      with no index there the registers are compared with an OSM-only base, +~10 min) and
 #      GEOCODER_IMAGE (an image built beforehand; the compose build is skipped then).
 #      GEOCODER_STAGE=1: build and check the new index, then leave it in
 #      $GEOCODER_DIR/index.next (the name swap-staged.sh swaps in) instead of swapping it in
@@ -191,7 +189,7 @@ if [[ -n $ADDR && -d $ADDR ]]; then
   done
 fi
 # an image from before the register house numbers can't compare them with the index: say so
-# now, not after an ~18 min build
+# now, not after a ~10 min build
 # (its usage text lists the commands; --help exits with 2)
 if ((${#registers[@]} > 0)) &&
   [[ "$(docker run --rm --entrypoint geocoder "$IMAGE" --help 2>&1 || true)" != *conflate* ]]; then
