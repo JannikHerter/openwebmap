@@ -16,7 +16,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       DATA_RUN: "51337300123"
-      IMAGE_RUN: "51363907721"
+      IMAGE_RUN: "51375340112"
       FEEDS_RUN: "51329538855"
       BASE: localhost/openwebmap-motis:2.11.4-mmap
       NEW: localhost/openwebmap-motis:sparse
