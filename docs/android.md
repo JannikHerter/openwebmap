@@ -444,10 +444,12 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   measuring, drag the map to preview the total distance to the target. "Add point" fixes
   that point on the dashed line. Tapping the map adds a point directly. Undo removes the
   last point and Done returns to the pin.
-- **Street photos** (Panoramax, through the places service; the web app's `street/`): the
-  layers menu's "Street photos" draws blue lines where there are photos (from zoom 10, the
-  photos as dots from 17; not offline), and every card has a "Street photos" chip. A tap on a
-  line, or the chip, opens the nearest photo full screen (`PlacesApi.streetPicture`): a
+- **Street photos** (Panoramax and Wikimedia Commons through the places service, online):
+  the layer shows Panoramax sequences as blue lines from zoom 10. From zoom 16, dots
+  near the map centre open individual photos and rings open panoramas, even without
+  a sequence. The [search limits](data-sources/places.md) can hide some photos in dense
+  areas. Guidance pauses these searches. Only the chosen image is downloaded. A tap on a
+  line or the place card's "Street photos" chip opens the nearest photo full screen (`PlacesApi.streetPicture`): a
   panorama scrolls sideways, prev/next walk along the sequence, the author, licence and a link
   to the photo below. The invisible wide line that takes the taps is drawn with a tiny alpha:
   MapLibre Native doesn't render a line of alpha 0, and doesn't find it in

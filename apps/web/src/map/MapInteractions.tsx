@@ -47,6 +47,9 @@ export const OVERLAY_LAYERS = [
   // they open the street photo viewer / the route's popup themselves
   "owm-street-sequences",
   "owm-street-pictures",
+  "owm-street-picture-hit",
+  "owm-street-tile-pictures",
+  "owm-street-tile-picture-hit",
   "owm-street-hit",
   "owm-routes-hiking",
   "owm-routes-cycling",

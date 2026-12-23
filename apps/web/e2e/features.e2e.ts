@@ -347,6 +347,69 @@ const PANO_PNG = Buffer.from(
   "base64",
 );
 
+/** Coverage tile 15/17437/11371 with one flat picture at 11.5751, 48.1373 and no sequence. */
+const STREET_TILE = Buffer.from(
+  "GpQBeAIKCHBpY3R1cmVzEhESBgAAAQECAhgBIgUJ7CWsOxoCaWQaDmZpcnN0X3NlcXVlbmNlGgR0eXBlIiYKJDAwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwOSImCiQwMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMDEiBgoEZmxhdCiAIA==",
+  "base64",
+);
+
+// (the search around the map's centre, and which photo a click opens: src/street/street.app.test.ts)
+test("street photos: a click hits the dots drawn from the search and from the coverage tiles", {
+  tag: "@desktop",
+}, async ({ page }) => {
+  await page.addInitScript(() =>
+    localStorage.setItem("owm:map-layers", JSON.stringify({ streetPhotos: true })),
+  );
+  const picture = (collection: string, id: string, lngLat: [number, number], author: string) => ({
+    ...{ collection, id, lngLat, author, panorama: false, url: "/test-pano.png" },
+    ...{ license: "CC BY-SA 4.0", source: "Panoramax", sourceUrl: "https://example.org/pic" },
+  });
+  const searched = picture("sequence", "8", [11.5754, 48.1371], "Searched");
+  const inTile = picture(
+    "00000000-0000-4000-8000-000000000001",
+    "00000000-0000-4000-8000-000000000009",
+    [11.5751, 48.1373],
+    "In the tile",
+  );
+  await page.route("**/test-pano.png", (route) =>
+    route.fulfill({ contentType: "image/png", body: PANO_PNG }),
+  );
+  await page.route("**/api/places/v1/street/tiles/**", (route) =>
+    route.request().url().endsWith("/15/17437/11371")
+      ? route.fulfill({ contentType: "application/x-protobuf", body: STREET_TILE })
+      : route.fulfill({ status: 204 }),
+  );
+  await page.route("**/api/places/v1/street/viewpoints?*", (route) =>
+    route.fulfill({ json: { pictures: [searched] } }),
+  );
+  await page.route(`**/api/places/v1/street/${inTile.collection}/${inTile.id}`, (route) =>
+    route.fulfill({ json: { picture: inTile } }),
+  );
+  await page.goto("/#map=17.5/48.1372/11.57525");
+  const dialog = page.getByRole("dialog", { name: "Street photos" });
+  for (const [{ lngLat, author }, layer] of [
+    [searched, "owm-street-pictures"],
+    [inTile, "owm-street-tile-pictures"],
+  ] as const) {
+    // the map follows the open photo: back to where both dots are in view
+    await jumpTo(page, { center: [11.57525, 48.1372], zoom: 17.5 });
+    await page.waitForFunction((id) => {
+      const map = (window as unknown as { __owmMap: import("maplibre-gl").Map }).__owmMap;
+      return map.getLayer(id) && map.queryRenderedFeatures({ layers: [id] }).length === 1;
+    }, layer);
+    const { x, y } = await page.evaluate((at) => {
+      const map = (window as unknown as { __owmMap: import("maplibre-gl").Map }).__owmMap;
+      const point = map.project(at);
+      const box = map.getCanvas().getBoundingClientRect();
+      return { x: box.left + point.x, y: box.top + point.y };
+    }, lngLat);
+    await page.mouse.click(x, y);
+    await expect(dialog).toContainText(`© ${author}`);
+    await dialog.getByRole("button", { name: "Close" }).click();
+    await expect(dialog).toBeHidden();
+  }
+});
+
 // (walking, dates, credits and what is fetched ahead: src/street/street.app.test.ts)
 test("street photos: a 360° picture is drawn with WebGL, and one walks on by its arrow", {
   tag: "@desktop",

@@ -1,5 +1,7 @@
 import type { StreetLink, StreetPicture, StreetPictureRef } from "@openwebmap/shared";
 import { distanceM } from "@openwebmap/shared/geo";
+import { licenseUrl } from "@openwebmap/shared/licenses";
+import { commonsSearch } from "./media.ts";
 import { allowedSource, allowFederatedHosts, proxyUrl } from "./proxy.ts";
 import { formatLicense, openLicense } from "./sources.ts";
 import { commonsPanoramas } from "./street-commons.ts";
@@ -221,7 +223,7 @@ export interface StreetDeps {
 
 export class StreetPictures {
   private readonly cache = new Map<string, { at: number; value: StreetPicture | null }>();
-  private readonly fetchJson: (url: string) => Promise<unknown>;
+  private readonly fetchJson: (url: string, timeout?: number) => Promise<unknown>;
   private readonly imageUrl: (src: string) => string;
   private readonly warm: ((src: string) => void) | undefined;
 
@@ -230,14 +232,69 @@ export class StreetPictures {
     this.imageUrl = (src) => proxyUrl(deps.publicPrefix, deps.secret, src);
     this.fetchJson =
       deps.fetchJson ??
-      (async (url) => {
+      (async (url, timeout = 15_000) => {
         const res = await fetch(url, {
           headers: { "user-agent": deps.userAgent, accept: "application/json" },
-          signal: AbortSignal.timeout(15_000),
+          signal: AbortSignal.timeout(timeout),
         });
         if (!res.ok) throw new Error(`${url} -> HTTP ${res.status}`);
         return res.json();
       });
+  }
+
+  private readonly views = new Map<string, { until: number; pictures: Promise<StreetPicture[]> }>();
+
+  /**
+   * Individual dots near the map centre. The vector tiles have no licence or image URL,
+   * and no Commons photos. Keep the signed pictures so opening a dot needs no new search.
+   * Snapped centres share one request per source, including while it is in flight.
+   */
+  viewpoints(lon: number, lat: number, close: boolean): Promise<StreetPicture[]> {
+    const grid = close ? 2000 : 1000;
+    const x = Math.round(lon * grid) / grid;
+    const y = Math.round(lat * grid) / grid;
+    // Narrow the box at high zoom so dense sequences don't exhaust the result limit.
+    const radius = close ? 70 : 180;
+    const key = `${x},${y},${radius}`;
+    const hit = this.views.get(key);
+    if (hit && Date.now() < hit.until) return hit.pictures;
+    // Leave time for the other source's answer before the phone's request times out.
+    const fetchJson = (url: string) => this.fetchJson(url, 8000);
+    const panoramax = fetchJson(
+      `${API}/search?bbox=${bboxAround(x, y, radius)}&limit=${SEARCH_LIMIT}`,
+    ).then((json) =>
+      ((json as { features?: PanoramaxItem[] }).features ?? []).flatMap(
+        (f) => parseStreetItem(f, this.imageUrl) ?? [],
+      ),
+    );
+    const commons = commonsPanoramas((url) => commonsSearch(url, fetchJson), x, y, this.imageUrl, [
+      radius,
+    ]);
+    const view = {
+      until: Date.now() + TTL_MS,
+      pictures: Promise.allSettled([panoramax, commons]).then((answers) => {
+        const pictures = answers
+          .flatMap((a) => (a.status === "fulfilled" ? a.value : []))
+          .filter(
+            (p) =>
+              p.license &&
+              (licenseUrl(p.license)?.startsWith("https://creativecommons.org/") ||
+                /^(etalab-2\.0|Public domain)$/i.test(p.license)) &&
+              p.lngLat.every(Number.isFinite) &&
+              distanceM(p.lngLat, [x, y]) <= radius,
+          );
+        if (answers.some((a) => a.status === "rejected")) {
+          view.until = Date.now() + 60_000;
+          if (!pictures.length) throw new Error("street sources unavailable");
+        }
+        return pictures;
+      }),
+    };
+    // These entries hold up to 100 Panoramax and 50 Commons pictures each.
+    this.views.delete(key);
+    if (this.views.size >= 128) this.views.delete(this.views.keys().next().value as string);
+    this.views.set(key, view);
+    return view.pictures;
   }
 
   /**

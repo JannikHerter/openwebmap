@@ -416,7 +416,7 @@
   "shortcutClose": "Fermer une fiche, une bulle ou une boîte de dialogue",
   "shortcutHelp": "Afficher cette liste",
   "streetPhotos": "Photos de rue",
-  "streetPhotosHint": "Les lignes bleues montrent où il y a des photos de rue : cliquez sur l'une d'elles pour regarder autour.",
+  "streetPhotosHint": "Les lignes bleues indiquent les photos de rue. Zoomez et sélectionnez un point pour une photo ou un cercle pour un panorama.",
   "streetPhotosZoomIn": "Zoomez pour voir où il y a des photos de rue.",
   "streetPhotosHere": "Photos de rue ici",
   "streetLoading": "Recherche de photos…",
