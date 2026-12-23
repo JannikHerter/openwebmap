@@ -75,6 +75,19 @@ const PATTERNS: Array<{ re: RegExp; url: (m: RegExpExecArray) => LicensePart }> 
     }),
   },
   {
+    // France's (Etalab), "Licence Ouverte / Open Licence 2.0": the national address base
+    re: /\bLicence Ouverte(?: \/ Open Licence)? (?:v(?:ersion )?)?2\.0(?![\w.])/gi,
+    url: (m) => ({
+      text: m[0],
+      url: "https://github.com/etalab/licence-ouverte/blob/master/LO.md",
+    }),
+  },
+  {
+    // Croatia's open licence: its address register
+    re: /\bOtvorena dozvola\b/gi,
+    url: (m) => ({ text: m[0], url: "https://data.gov.hr/otvorena-dozvola" }),
+  },
+  {
     // opendata.swiss's terms "Open use. Must provide the source. Commercial use only with
     // permission" (the Swiss charging data, BFE)
     re: /\bOpendata BY ASK\b/gi,
