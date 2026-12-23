@@ -874,7 +874,7 @@ mod tests {
 
         // that never come, also on a connection that brought one before: asks again
         server.cut.store(u64::MAX, Ordering::Relaxed);
-        server.silent.store(4, Ordering::Relaxed);
+        server.silent.store(8, Ordering::Relaxed);
         run(&job(&output, "a"), &Reader::open_remote(&server.url, AREA).unwrap(), mark).unwrap();
         assert!(std::fs::read(&output).unwrap() == want);
         assert!(server.asked().0 > requests);

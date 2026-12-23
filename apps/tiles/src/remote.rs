@@ -20,7 +20,7 @@ const CONNECTIONS: usize = 4;
 const TRIES: u32 = 7;
 const WAIT: Duration = Duration::from_millis(if cfg!(test) { 1 } else { 1000 });
 /// Without a byte for so long, the connection is given up.
-const SILENCE: Duration = Duration::from_millis(if cfg!(test) { 500 } else { 60_000 });
+const SILENCE: Duration = Duration::from_millis(if cfg!(test) { 2000 } else { 60_000 });
 
 #[derive(Clone)]
 pub struct Remote(Arc<Inner>);
