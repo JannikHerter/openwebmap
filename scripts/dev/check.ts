@@ -124,17 +124,30 @@ if (
     .split("\n")
     .filter((file) => file && existsSync(file))
     .sort((a, b) => statSync(b).size - statSync(a).size);
-  const others = all.filter((file) => unrecorded.test(file));
-  const checks: Check[] = [
-    { name: "scripts", cwd: ".", command: [...vitest, "scripts", ...others], recorded: false },
-    ...all
-      .filter((file) => !unrecorded.test(file))
-      .map((file) => ({
-        name: file,
-        cwd: ".",
-        command: [...vitest, "scripts"],
-        env: { ...process.env, OWM_SCRIPT_TEST: file },
-      })),
-  ];
-  await verify("the scripts' tests", checks, wide, 4);
+  const checks: Check[] = all
+    .filter((file) => !unrecorded.test(file))
+    .map((file) => ({
+      name: file,
+      cwd: ".",
+      command: [...vitest, "scripts"],
+      env: { ...process.env, OWM_SCRIPT_TEST: file },
+    }));
+  const others: Check = {
+    name: "scripts",
+    cwd: ".",
+    command: [...vitest, "scripts"],
+    env: { ...process.env, OWM_SCRIPT_TEST: all.filter((file) => unrecorded.test(file)).join() },
+    recorded: false,
+  };
+  const own = ["scripts/dev", ":(glob)scripts/*.json"];
+  // Side by side, always started in this order: two worktrees can't wait for each other's locks.
+  const results = await Promise.allSettled([
+    // They only run scripts of scripts/dev. (2: prints at the end, like the others)
+    verify("the scripts' other tests", [others], () => fingerprint(own), 2),
+    verify("the scripts' tests", checks, wide, 4),
+  ]);
+  const errors = results.flatMap((result) =>
+    result.status === "rejected" ? [result.reason as unknown] : [],
+  );
+  if (errors.length) throw errors.length > 1 ? new AggregateError(errors) : errors[0];
 }
