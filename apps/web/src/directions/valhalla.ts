@@ -702,8 +702,9 @@ function dateTime(when: TransitTime | undefined, waypoints: LngLat[]) {
  * From this far on (straight line) a bike or walking search can need longer than the usual
  * deadline: Valhalla has no road hierarchy for either, so the work grows with the area. One
  * ride at a time on openwebmap.org (2026-12-21): 3 s for 130 km, 7 to 13 s for 150 to 255 km,
- * 13 to 16 s for 294 km (the router's limit is 300 km), and longer while others search. The
- * usual deadline ended those rides with "Try again", or left the Bike tab without its time.
+ * 13 to 16 s for 294 km, and longer while others search. The usual deadline ended those rides
+ * with "Try again", or left the Bike tab without its time. With the router's lower bounds
+ * (ADR 0023) a ride takes a fraction of that, but may be three times as far.
  */
 const SLOW_SEARCH_M = 100_000;
 /** The longest ride took 16 s alone: nearly three times that. */
@@ -1624,7 +1625,7 @@ async function moreAlternatives(
   incomplete: () => void,
 ): Promise<Array<Route & { trip: ValhallaTrip }>> {
   const best = listed[0];
-  if (!best) return [];
+  if (!best || (mode === "bicycle" && lineLength(waypoints) > FAR_RIDE_M)) return [];
   const wheelchair = mode === "pedestrian" && options.wheelchair;
   // wheelchair: steps the best route couldn't go round (withoutSteps tried); a probe that
   // doesn't avoid them won't either
@@ -1771,12 +1772,23 @@ async function roadsAlong(
  */
 const COSTING_LIMIT_M: Record<string, number | undefined> = {
   motor_scooter: 300_000,
-  bicycle: 300_000,
+  bicycle: 1_000_000,
   pedestrian: 300_000,
 };
+/**
+ * A ride beyond this is a search of seconds even with the router's lower bounds (ADR 0023), so
+ * only someone who opens the Bike tab gets one, without the extra searches for alternatives. The
+ * router refuses it when the bounds don't fit (`required_beyond` in valhalla-limits.sh): they
+ * are made for Valhalla's speeds of the four bikes (km/h) and help from 0.85 to 1.4 times that.
+ */
+const FAR_RIDE_M = 300_000;
+const BIKE_KPH: Record<BikeType, number> = { city: 18, ebike: 22, road: 25, mountain: 16 };
 
 /** The router's distance limit for a mode in metres ("at most 300 km as the crow flies"). */
 export function routeLimitM(mode: StreetMode, options: RouteOptions): number {
+  const usual = BIKE_KPH[options.bikeType] ?? BIKE_KPH.city;
+  const speed = (mode === "bicycle" && routeSpeed(mode, options)) || usual;
+  if (speed < 0.85 * usual || speed > 1.4 * usual) return FAR_RIDE_M;
   return COSTING_LIMIT_M[costingFor(mode, options)] ?? servedRegion().roadLimitM;
 }
 
@@ -1844,7 +1856,7 @@ export async function fetchDepartureDuration(
 
 /**
  * From this far on (straight line) the router needs a third of a second and more for a ride,
- * up to 16 s on openwebmap.org (`SLOW_SEARCH_M`). Then the Bike tab's time comes with its whole
+ * up to several on openwebmap.org (`SLOW_SEARCH_M`). Then the Bike tab's time comes with its whole
  * route, so opening the tab doesn't search again. Nearer, the search takes about 0.1 s and the
  * 3 to 15 kB more would be spent on every trip across town. Not for walks: with alternatives
  * their search takes up to four times as long, and the tab's time would wait for it.
@@ -1864,6 +1876,7 @@ export async function fetchModeDuration(
   // Beyond the router's limit for this mode it answers 400 anyway.
   const distanceM = lineLength(waypoints);
   if (distanceM > routeLimitM(mode, options)) return null;
+  if (mode === "bicycle" && distanceM > FAR_RIDE_M) return null;
   const ask = (detail: "summary" | "alternates", signal?: AbortSignal) =>
     request(
       waypoints,

@@ -363,6 +363,28 @@ To see it on the box, as the user the stack runs as:
 `grep Anonymous /proc/$(pgrep -o valhalla_serv)/smaps_rollup`. To run Valhalla with glibc
 again, set `LD_PRELOAD: ""` in its environment.
 
+### Long routes
+
+Next to the routing graph lie files with *lower bounds* (`data/valhalla/lower-bounds/*.bounds`,
+[ADR 0023](decisions/0023-lower-bounds-for-long-routes.md)): with them the router finds long
+drives and rides quickly. `build-routing.sh` computes them at the end of each graph build, and they
+are staged, swapped and rolled back with the graph's folder.
+
+- They fit exactly one graph. The router checks this when a request first needs a file, and
+  says so in its log: `Lower bounds …: 32649071 vertices` or `No lower bounds, long routes will be slow: …`.
+- Without them (or with an upstream image) everything works as before 2026-12-23, within the old lengths:
+  the router refuses longer trips (`required_beyond` in `valhalla-limits.sh`), and the apps
+  say that the trip is too far, with the limit that holds with bounds.
+- They also fit only the costs they were made for. After a change to the profiles in `lower_bounds.cc` or a
+  new Valhalla version, build them again (`build-routing.sh bounds`) before the new image goes out.
+- For a graph that has none: `scripts/data/build-routing.sh bounds`, then Valhalla restarts.
+  Not on a serving box, it needs the cores for a while: 18 min for France on 4 cores, about an
+  hour for the seven countries on two busy ones, 4 GB of memory.
+- Disk and memory: 5.4 GB for the seven countries, about 20 GB for all of Europe _(estimate)_. A drive
+  of 500 km reads 60 MB of them, a ride of 700 km 150 MB, and rides and drives all over the seven
+  countries 0.6 GB per file. They are memory-mapped like the graph and count towards the
+  container's limit only as page cache.
+
 ### Router queue
 
 Bike and walking routes have no road hierarchy in Valhalla, so a long one takes seconds
@@ -394,9 +416,10 @@ of the three places first, then in the same queue as the others.
   there: with 1, a lone cyclist's extra searches over 100 km would run one after another, and the
   last ones could miss the 45 s. Far searches can then keep both places, as they could before.
 - The clients wait up to 45 s instead of 15 s, because the time in the queue comes on top. The
-  gateway lets a search run just as long: near the 300 km limit one takes about 15 s on
+  gateway lets a search run just as long: a ride of 300 km took about 15 s on
   openwebmap.org with nobody else there (Basel–Frankfurt by bike: 14.6 and 16.4 s on
-  2026-12-21), so a limit of 15 s would cut off the times of the longest rides.
+  2026-12-21), so a limit of 15 s would cut off the times of the longest rides. With the
+  [lower bounds](#long-routes) rides take a fraction of that, but walks have none.
 - A search whose client hangs up leaves the queue, or is stopped if it runs.
 - An older app sends no mark and an older gateway ignores it: both work as before
   ([Deploying](#deploying)).
@@ -598,6 +621,11 @@ on the box (which would compile Rust and bundle the app next to the running serv
   four long searches run at once, for Valhalla's new default of six threads ([Router
   queue](#router-queue)). Remove the line, or set `VALHALLA_BACKGROUND_SEARCHES` with it (2 for
   four threads): otherwise one person's searches can still hold every thread, as before.
+- **The lower bounds for long routes** (since 2026-12-23, [Long routes](#long-routes)): the new
+  Valhalla image first, then a graph with bounds, whose swap also sets the new limits. In the other
+  order the old image would take rides of 1,000 km without bounds and be busy with one for minutes.
+  Until the graph is there the router refuses the same trips as before, but the apps then name
+  the new limit ("at most 1,000 km" for a ride of 400 km).
 - **The gateway and the apps for the router queue** can go out in any order; the box first is
   better. The web app is in the gateway's image, so both change together. A browser tab or an
   Android app from before sends no mark: its hidden searches still go straight to the router, as
@@ -745,8 +773,9 @@ of the static files is the answer.
   IPv6 visitor reaches the gateway as the Docker bridge's address (below), and behind a proxy
   the gateway doesn't trust every visitor has the proxy's address.
 - Valhalla `service_limits`: run `scripts/data/valhalla-limits.sh` after the first graph
-  build (defaults allow 5,000 km car routes with 20 stops; we set 1,500 km / 10 stops for today's countries, 300 km
-  by bike and on foot, measured as the crow flies). The apps read the limit
+  build (defaults allow 5,000 km car routes with 20 stops; we set 5,000 km / 10 stops, 1,000 km
+  by bike and 300 km on foot, measured as the crow flies; without the [lower bounds](#long-routes)
+  the router still refuses drives over 1,500 km and rides over 300 km). The apps read the limit
   for cars from the server ([region.json](architecture.md#the-region)) and keep a copy of the others
   (`valhalla.ts`, `Router.kt`), to name them and to skip requests beyond them; a box set up
   before 2026-12-10 still refuses walks over 100 km: run the script again and restart Valhalla.

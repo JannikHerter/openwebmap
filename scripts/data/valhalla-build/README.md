@@ -2,8 +2,10 @@
 
 `scripts/data/build-routing.sh` builds graphs with an image of its own:
 `scripts/data/build-routing-valhalla.sh` compiles `valhalla_build_tiles` from Valhalla 3.9.3
-with `build.patch` and puts it into the upstream image. The service keeps running upstream's
-image, the graphs are the same. `VALHALLA_BUILD_IMAGE=upstream` builds without the patch.
+with `build.patch` and puts it into the upstream image. The graphs are the same as upstream's. The
+service has an image of its own with another patch (`infra/valhalla`, lower bounds for long
+routes, [ADR 0023](../../../docs/decisions/0023-lower-bounds-for-long-routes.md)): it reads the
+finished graph and doesn't touch how one is built. `VALHALLA_BUILD_IMAGE=upstream` builds without the patch.
 
 ## The problem
 

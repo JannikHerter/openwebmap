@@ -132,7 +132,7 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
 - **The other tabs' times** come from a search of their own per tab, normally without the turns
   (`directions_type: none`, 1–5 kB). With the car tab open, a bike trip of 20 km or more (straight
   line) is asked for in full instead, exactly as the Bike tab asks when it opens: the router
-  takes 0.3 to 16 s for it, and opening the tab then uses that answer, or joins the search while
+  takes 0.3 s to a few seconds for it, and opening the tab then uses that answer, or joins the search while
   it runs (`sharedSearch.ts`, `fetchModeDuration`). A search over 40 km may still be queued at
   the gateway, so the opened tab then also asks without queueing, takes the first answer and
   cancels the other search (`openTabRide`). The answer stays as long as the tab shows
@@ -151,12 +151,13 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   line may take 45 s instead of the 15 s other routes have: the opened route, a tab's or place
   card's time and the extra alternatives alike (`routeTimeoutMs` in `valhalla.ts`; Android marks the
   request with `SlowSearch`, and `OkHttpApi` sends it with that deadline for the call and for
-  the read, whose 10 s ended every route that took longer). Alone on openwebmap.org a ride near
-  the router's limit of 300 km needs 13 to 16 s, and longer while others search (`hosting.md`,
+  the read, whose 10 s ended every route that took longer). Alone on openwebmap.org a ride of
+  300 km needed 13 to 16 s before the router had lower bounds for bikes ([ADR 0023](decisions/0023-lower-bounds-for-long-routes.md)), and longer while others search (`hosting.md`,
   "Speed of the cores"), so 15 s ended it with "Try again" or left the Bike tab without its
   time. Nearer trips and all car routes keep 15 s, so a lost connection shows as soon as ever.
   Only what nobody waits for (a tab's time, an extra alternative) gets 45 s from 40 km on, because
-  it may queue at the gateway first. Android marks that with `BackgroundSearch` instead, and sends
+  it may queue at the gateway first. A ride beyond 300 km (the limit is 1,000) is only asked for by
+  the opened Bike tab: the tab shows no time before, and there are no extra alternatives. Android marks that with `BackgroundSearch` instead, and sends
   it in slots of its own, so that it can't keep the opened ride waiting on the phone either.
 - **Public transport** (`src/transit`) is a fourth travel mode: `motis.ts` calls MOTIS'
   `/plan` and `/stoptimes` (typed against a hand-written subset of its OpenAPI) and converts
@@ -661,12 +662,12 @@ time, the country names — is small), but that is a design bound, not a measure
 ### The region
 
 Which countries a server has is one list, `SERVED` in `scripts/data/regions.sh`. Its table has
-every European country's inputs and box; the downloads, the map's box, the router's distance limit
+every European country's inputs and box; the downloads, the map's box
 and the offline regions follow from it. The apps learn it from the server:
 
 ```json
 {"format":1,"version":"20261208","countries":["de","nl","be","lu","at","ch","li"],
- "bounds":[2.5,45.8,17.2,55.1],"roadLimitM":1500000}
+ "bounds":[2.5,45.8,17.2,55.1],"roadLimitM":5000000}
 ```
 
 - `region_json` (regions.sh) writes `/tiles/region.json` as the last file of a tile build, and
@@ -681,7 +682,8 @@ and the offline regions follow from it. The apps learn it from the server:
   it connects. A change applies to the open map. The embed asks too, but keeps nothing.
 - `bounds` is where the detailed map is: the world overview is drawn only outside it, and the camera
   stays near it. `countries` explains a missing route ("OpenWebMap doesn't cover this country
-  yet"): the router is asked first. `roadLimitM` is Valhalla's limit for cars.
+  yet"): the router is asked first. `roadLimitM` is Valhalla's limit for cars
+  (`ROAD_ROUTE_LIMIT_M` in regions.sh, the same for every set of countries).
 - The places service reads the same file from its tiles mount (`PLACES_REGION_FILE`, every 10
   minutes) for what it proxies, keeps and passes on.
 
@@ -709,7 +711,10 @@ cacheable by any CDN; no tile server process.
 4. The writer sets those edges, and the shortcuts over them, to "closed" (speed 0) in
    `traffic.tar`.
 5. The next `/route` request with `date_time.type = 0` avoids the closure, whether Valhalla
-   uses its time-dependent A* (under 500 km) or bidirectional A* (over shortcuts).
+   uses its time-dependent A* (under 500 km) or bidirectional A* (over shortcuts). Both look
+   first where the way over the empty network is shortest, by the lower bounds that
+   `build-routing.sh` computes for each graph ([ADR 0023](decisions/0023-lower-bounds-for-long-routes.md)).
+   The costs that decide are the live ones.
 6. The web app shows the closure (with source + age) and lists it under "traffic reports
    along this route" if a route still uses the road.
 

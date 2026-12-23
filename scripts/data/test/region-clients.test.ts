@@ -45,7 +45,16 @@ it("uses the chosen driving limit in the real Valhalla config and leaves other l
     const updated = readFileSync(json, "utf8");
     const limits = JSON.parse(updated).service_limits;
     for (const mode of modes.slice(0, 3)) expect(limits[mode].max_distance).toBe(2500000);
-    for (const mode of modes.slice(3, 6)) expect(limits[mode].max_distance).toBe(300000);
+    expect(limits.bicycle.max_distance).toBe(1000000);
+    for (const mode of ["motor_scooter", "pedestrian"])
+      expect(limits[mode].max_distance).toBe(300000);
+    // without lower bounds the router takes no longer trips than before it had any (ADR 0023)
+    expect(JSON.parse(updated).thor.lower_bounds.required_beyond).toEqual({
+      auto: 1500000,
+      truck: 1500000,
+      motorcycle: 1500000,
+      bicycle: 300000,
+    });
     expect(limits.trace.max_distance).toBe(200000);
     writeFileSync(config, "ROAD_ROUTE_LIMIT_M=-1\n");
     expect(() => execFileSync("bash", [script], { stdio: "pipe" })).toThrow("must be positive");

@@ -4,7 +4,7 @@
 # To add a country, add a line here, run `node scripts/data/region-clients.ts` and
 # `node scripts/data/transit-credits.ts` (the values new apps start with, tests compare them)
 # and update the data (docs/research/2026-12-expansion-audit.md#how-to-add-a-country).
-# Everything else follows from the table below: the map's box, the downloads, the road limit,
+# Everything else follows from the table below: the map's box, the downloads,
 # the offline regions and data/tiles/region.json, which tells the apps and the places service.
 # The daily timetables (transit-feeds.jsonl) and the traffic feeds of the country start with it
 # too. In import order.
@@ -94,7 +94,6 @@ xk 2088990 kosovo                       kosovo                    20.0,41.8,21.8
 # without editing the list, for tests and checks: set it for every script of a build or for none.
 eval "$(LC_ALL=C awk -v served="${OWM_COUNTRIES:-$SERVED}" '
   function once(list, item) { return index(" " list " ", " " item " ") ? list : list " " item }
-  function rad(degrees) { return degrees * atan2(0, -1) / 180 }
   NF == 5 { table[$1] = $0; every = every " " $1 }
   END {
     n = split(served == "all" ? every : served, codes, /[ \t\n]+/)
@@ -116,19 +115,16 @@ eval "$(LC_ALL=C awk -v served="${OWM_COUNTRIES:-$SERVED}" '
     printf "GEOFABRIK_EXTRACTS=(%s) PHOTON_COUNTRIES=(%s)\n", extracts, dumps
     # west,south,east,north: the full detail rectangle, including the space between countries
     printf "TILES_BBOX=%.1f,%.1f,%.1f,%.1f\n", w, s, e, north
-    # the box from corner to corner, in whole 100 km
-    a = sin(rad(north - s) / 2) ^ 2 + cos(rad(s)) * cos(rad(north)) * sin(rad(e - w) / 2) ^ 2
-    km = 2 * 6371 * atan2(sqrt(a), sqrt(1 - a))
-    km = (int(km / 100) + 1) * 100
-    printf "ROAD_ROUTE_LIMIT_M=%d\n", (km < 1500 ? 1500 : km > 5000 ? 5000 : km) * 1000
   }' <<<"$EUROPE_TABLE")"
 
 # The Overture places use the same list of ISO codes, in upper case.
 # shellcheck disable=SC2034 # read by build-overture.sh after sourcing this file
 OVERTURE_COUNTRIES=("${COUNTRY_CODES[@]^^}")
-# ROAD_ROUTE_LIMIT_M above is the longest car, truck and motorcycle trip Valhalla accepts
-# (valhalla-limits.sh), as the sum of the straight lines between its stops: long enough to
-# cross the box, at most Valhalla's own 5,000 km. Set it here to choose another one.
+# Sum of straight-line legs for cars, trucks and motorcycles, for any set of countries (Lisbon
+# to Helsinki: 3,360 km). The router's lower bounds make these fast (build-routing.sh, ADR 0023);
+# without them valhalla-limits.sh stops at 1,500 km.
+# shellcheck disable=SC2034 # valhalla-limits.sh, region-clients.ts and region_json
+ROAD_ROUTE_LIMIT_M=5000000
 # Opt-in, off by default: TILES_REGION=<GeoJSON Polygon/MultiPolygon file> makes the basemap
 # and terrain extracts (download.sh tiles, download-terrain.sh) follow that outline instead
 # of the bbox, e.g. DE, NL, BE and LU + 10 km: basemap 9.4 → 7.6 GB, terrain 1.5 → 1.1 GB.

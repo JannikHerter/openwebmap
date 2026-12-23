@@ -82,6 +82,9 @@ case "$1" in
     out=$(echo "$*" | sed -n 's/.* -v \\([^ ]*\\):\\/custom_files .*/\\1/p')
     case "$*" in
       *"--entrypoint valhalla_build_admins"*) admins; exit "$STUB_ADMINS_EXIT" ;;
+      *"--entrypoint valhalla_build_lower_bounds"*)
+        echo bounds >"$out/lower-bounds.building/road.bounds"
+        exit "\${STUB_BOUNDS_EXIT:-0}" ;;
       *"--name owm-valhalla-build"*)
         cp "$out/valhalla.json" "$out/build.json"
         [ "$STUB_RESET_CACHE" != 1 ] || echo '{"mjolnir":{"max_cache_size":200000000}}' >"$out/valhalla.json"
@@ -115,6 +118,7 @@ function buildRouting(
           STUB_CODES: "DE NL",
           STUB_BOUNDARIES_EXIT: "0",
           STUB_ADMINS_EXIT: "0",
+          VALHALLA_IMAGE: "example/our-valhalla:1",
           ...env,
         },
         timeout: 30_000,
@@ -146,7 +150,7 @@ describe("build-routing.sh", () => {
     expect(config("valhalla.json")).toEqual({ max_cache_size: 1_000_000_000 });
   });
 
-  it("builds with the patched image, everything else with upstream's", async () => {
+  it("builds with the patched image, the bounds with the service's, the rest with upstream's", async () => {
     const r = await buildRouting();
     expect(r.code, r.out).toBe(0);
     const runs = calls().match(/^docker run .*$/gm) ?? [];
@@ -154,7 +158,9 @@ describe("build-routing.sh", () => {
     expect(build).toHaveLength(1);
     expect(build[0]).toContain("--entrypoint bash localhost/valhalla-build:test -c");
     expect(build[0]).toContain("-e VALHALLA_EXTRACT_MOVE=1 -e VALHALLA_RELEASE_INPUT=0 ");
-    const others = runs.filter((run) => run !== build[0]);
+    const others = runs.filter(
+      (run) => run !== build[0] && !run.includes("--entrypoint valhalla_build_lower_bounds"),
+    );
     expect(others.length).toBeGreaterThan(0);
     for (const run of others) expect(run).toContain("example/valhalla:1");
   });
@@ -165,6 +171,33 @@ describe("build-routing.sh", () => {
     expect(calls()).not.toContain("compiled");
     expect(calls()).toContain("--entrypoint bash example/valhalla:1 -c");
     expect(existsSync(join(root, "data/valhalla-next/valhalla_tiles"))).toBe(false);
+  });
+
+  it("computes the lower bounds with our image and publishes them with the graph", async () => {
+    const r = await buildRouting();
+    expect(r.code, r.out).toBe(0);
+    expect(calls()).toContain(
+      "--entrypoint valhalla_build_lower_bounds example/our-valhalla:1 /custom_files/valhalla.json /custom_files/lower-bounds.building",
+    );
+    const next = join(root, "data/valhalla-next");
+    expect(readFileSync(join(next, "lower-bounds/road.bounds"), "utf8")).toBe("bounds\n");
+    expect(existsSync(join(next, "lower-bounds.building"))).toBe(false);
+  });
+
+  it("still publishes the graph when the lower bounds fail, and can compute them later", async () => {
+    const failed = await buildRouting({ STUB_BOUNDS_EXIT: "137" });
+    expect(failed.code, failed.out).toBe(0);
+    expect(failed.out).toContain("WARNING: no lower bounds");
+    const bounds = join(root, "data/valhalla-next/lower-bounds/road.bounds");
+    expect(existsSync(bounds)).toBe(false);
+    // half a set never replaces a whole one
+    expect((await buildRouting({ STUB_BOUNDS_EXIT: "137" }, "bounds")).code).not.toBe(0);
+    expect(existsSync(bounds)).toBe(false);
+    const later = await buildRouting({}, "bounds");
+    expect(later.code, later.out).toBe(0);
+    expect(existsSync(bounds)).toBe(true);
+    // for the finished build only: the stack isn't touched
+    expect(calls()).not.toContain("docker compose");
   });
 
   it("can evict tiles on insert while building and restores all serving defaults", async () => {

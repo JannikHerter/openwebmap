@@ -3,4 +3,4 @@ package org.openwebmap.app.core.geo
 
 val REGION_CODES = setOf("de", "nl", "be", "lu", "at", "ch", "li")
 val REGION_BOUNDS = BBox(2.5, 45.8, 17.2, 55.1)
-internal const val ROAD_ROUTE_LIMIT_M = 1500000.0
+internal const val ROAD_ROUTE_LIMIT_M = 5000000.0

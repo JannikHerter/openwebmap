@@ -428,9 +428,10 @@ For country XX (examples: Austria, Switzerland). Data scripts run in the main ch
    box, the downloads and the offline regions follow. Add microstates by their own codes.
    `OWM_COUNTRIES="de nl fr" bash -c 'source scripts/data/regions.sh; echo $TILES_BBOX'`
    previews another set.
-6. `ROAD_ROUTE_LIMIT_M` grows with the box (its diagonal, 1,500 to 5,000 km). Valhalla and
-   both clients use it for cars, trucks and motorcycles, for the sum of the straight-line
-   legs. Check the longest journeys on the new graph before publishing it.
+6. The longest drive is 5,000 km for any set of countries (`ROAD_ROUTE_LIMIT_M`, the sum of the
+   straight-line legs), as long as the graph has its lower bounds (`build-routing.sh`,
+   [ADR 0023](../decisions/0023-lower-bounds-for-long-routes.md)). Check the longest journeys on
+   the new graph before publishing it.
 7. Offline regions are in `scripts/data/offline-regions.tsv` for every country in the table;
    `build-offline.sh` builds those of the countries we serve. `offline-areas.ts` writes them
    again from Geofabrik's index (only after a change of the table or of Geofabrik's parts).

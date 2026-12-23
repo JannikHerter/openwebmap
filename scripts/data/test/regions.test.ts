@@ -41,14 +41,13 @@ describe("regions.sh", () => {
         "europe/germany europe/netherlands europe/belgium europe/luxemburg europe/austria europe/switzerland-liechtenstein",
       overture: "DE NL BE LU AT CH LI",
       box: "2.5,45.8,17.2,55.1",
-      limit: 1_500_000,
+      limit: 5_000_000,
     });
   });
 
-  it("takes a country more from its line alone: inputs, box and limit follow", () => {
+  it("takes a country more from its line alone: inputs and box follow", () => {
     const more = region("de nl be lu at ch li fr mc cz");
     expect(more.box).toBe("-5.2,41.3,18.9,55.1");
-    expect(more.limit).toBe(2_400_000);
     expect(more.relations).toMatch(/ 1155955 2202162 1124039 51684$/);
     // France's dump has Monaco, its extract doesn't
     expect(more.extracts).toMatch(/ europe\/france europe\/monaco europe\/czech-republic$/);
@@ -63,7 +62,6 @@ describe("regions.sh", () => {
     for (const list of lists) expect(new Set(list).size).toBe(list.length);
     expect(lists.map((l) => l.length)).toEqual([52, 52, 48, 41]);
     expect(all.box).toBe("-24.6,34.5,46.8,71.2");
-    expect(all.limit).toBe(5_000_000);
   });
 
   it("writes the file the apps read, which the apps take as it is", () => {
