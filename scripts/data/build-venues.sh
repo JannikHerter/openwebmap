@@ -41,7 +41,9 @@ echo "==> outlines"
 run osmium export filtered.osm.pbf -c /scripts/venues-export.json --geometry-types=polygon \
   -f geojsonseq -x print_record_separator=false -o venues.geojsonl --overwrite
 venue_count=$(wc -l <"$OUT/venues.geojsonl")
-((venue_count > 1000)) || { echo "only $venue_count venues: not swapped in" >&2; exit 1; }
+# far fewer than a country has (Luxembourg: 277): something went wrong
+source "$ROOT/scripts/data/regions.sh"
+((venue_count > 100 * ${#COUNTRY_CODES[@]})) || { echo "only $venue_count venues: not swapped in" >&2; exit 1; }
 mv "$OUT/venues.geojsonl" "$DATA/geocoder/venues.geojsonl"
 rm -f "$OUT"/*.osm.pbf
 ls -la "$DATA/geocoder/venues.geojsonl"
