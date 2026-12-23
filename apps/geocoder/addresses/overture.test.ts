@@ -79,7 +79,18 @@ describe("Overture's addresses, per country", () => {
       ["Leerer Landstraße -Po-", "8", { levels: "NI>Aurich, Stadt" }],
       "Leerer Landstraße 8, , Aurich",
     ],
+    ["de", ["Moorweg-Wg-", "8", { levels: "NI>Aurich, Stadt" }], "Moorweg 8, , Aurich"],
     ["de", ["Rathausstraße 1-33", "14", { levels: "NI>Jade" }], "Rathausstraße 14, , Jade"],
+    [
+      "de",
+      ["Bollenhagener Straße (1-79, 2-60)", "5", { levels: "NI>Jade" }],
+      "Bollenhagener Straße 5, , Jade",
+    ],
+    [
+      "de",
+      ["Winterbahn 51-63 ung.", "53", { levels: "NI>Ovelgönne" }],
+      "Winterbahn 53, , Ovelgönne",
+    ],
     [
       "de",
       ["Siedenlangenbeck Nr.", "5", { levels: "ST>Kuhfelde" }],

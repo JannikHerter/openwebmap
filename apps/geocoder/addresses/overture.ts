@@ -217,7 +217,7 @@ function croatianStreet(s: string): LocalNames {
 function germanStreet(s: string, town: string): { street: string; village?: string } | undefined {
   if (/\d\s*\/$/.test(s)) return undefined;
   const name = expandStreet(s.replace(/\.\(/, ". (")).replace(
-    / (?:Nr\.|-[\p{L}\d]+-|\d+[a-z]?(?: ?[-,] ?\d+[a-z]?)+(?: (?:un)?ger\.)?)$/u,
+    /(?: (?:Nr\.|-[\p{L}\d]+-|\d+[a-z]?(?: ?[-,] ?\d+[a-z]?)+(?: (?:ung|(?:un)?ger)\.)?)|(?<=\p{Ll})-\p{Lu}\p{Ll}-)$/u,
     "",
   );
   const inBrackets = /\(([^()]*)\)$/.exec(name)?.[1] ?? "";
