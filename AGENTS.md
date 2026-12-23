@@ -259,8 +259,8 @@ have finished on the last commit**, and explain or fix each failure: they aren't
 GitHub would let you. Before that, run the specs your change touches yourself, and don't set the
 label to get an early look (docs/development.md#ci-runners).
 
-Main requires the `check`, `geocoder`, `android` and `images` jobs of `ci.yml` to pass, not
-an up-to-date branch. If main changed the code your PR builds on since its CI ran,
+Main requires the `check`, `geocoder`, `android`, `images` and `budgets` jobs of `ci.yml` to
+pass, not an up-to-date branch. If main changed the code your PR builds on since its CI ran,
 `gh pr update-branch <n>` and wait for CI before merging. While main is red, merge nothing
 but its fix. Never `--admin` (docs/development.md#merging).
 
