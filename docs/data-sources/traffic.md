@@ -519,7 +519,7 @@ Rules (`src/sources/digitraffic-tms.ts`):
   road would be slow from October to April.
 - Stations less than 5 km apart cover the road between them, half each, when the way between them is
   certain ([stretches given by their two ends](#stretches-given-by-their-two-ends)): without its check
-  of the road number, 31 of 448 halves followed a parallel road, with it 1 of 467. The others cover the
+  of the road number, 31 of 448 halves followed a parallel road, with it 1 of 465. The others cover the
   edge they stand at, drawn up to 1.5 km each way; an edge over 3 km is drawn but not slowed.
 
 ### Via Lietuva restrictions and counters (LT) — `eismoinfo`, `eismoinfo-flow`
