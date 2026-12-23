@@ -1,0 +1,107 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [[-1.651561, 48.044886], [-1.649943, 48.044774], [-1.64887, 48.0447]]
+      },
+      "properties": {
+        "datetime": "2026-12-23T13:13:00+01:00",
+        "predefinedlocationreference": "10273_D",
+        "averagevehiclespeed": 82,
+        "trafficstatus": "freeFlow",
+        "denomination": "Route départementale 34",
+        "vitesse_maxi": 70,
+        "vehicleprobemeasurement": 1
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [[-1.647817, 48.111212], [-1.647817, 48.111212], [-1.646423, 48.111557]]
+      },
+      "properties": {
+        "datetime": "2026-12-23T13:13:00+01:00",
+        "predefinedlocationreference": "1601768",
+        "averagevehiclespeed": 24,
+        "trafficstatus": "heavy",
+        "denomination": "Avenue François Château",
+        "vitesse_maxi": 50,
+        "vehicleprobemeasurement": 2
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [[-1.699397, 48.063001], [-1.699512, 48.062707]]
+      },
+      "properties": {
+        "datetime": "2026-12-23T13:13:00+01:00",
+        "predefinedlocationreference": "11654",
+        "averagevehiclespeed": 12,
+        "trafficstatus": "congested",
+        "denomination": "Route départementale 837",
+        "vitesse_maxi": 70,
+        "vehicleprobemeasurement": 3
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [[-1.6318, 48.0789], [-1.632168, 48.078358]]
+      },
+      "properties": {
+        "datetime": "2026-12-23T13:13:00+01:00",
+        "predefinedlocationreference": "1675_G",
+        "averagevehiclespeed": 6,
+        "trafficstatus": "congested",
+        "denomination": "Rue des Loges",
+        "vitesse_maxi": 30,
+        "vehicleprobemeasurement": 1
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [[-1.658554, 48.1384], [-1.658541, 48.138517]]
+      },
+      "properties": {
+        "datetime": "2026-12-23T13:13:00+01:00",
+        "predefinedlocationreference": "1602158_D",
+        "averagevehiclespeed": 2,
+        "trafficstatus": "congested",
+        "denomination": "Avenue Général George S. Patton",
+        "vitesse_maxi": 50,
+        "vehicleprobemeasurement": 1
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [-1.793986, 48.080679],
+          [-1.794039, 48.080692],
+          [-1.794095, 48.0807],
+          [-1.794151, 48.080704],
+          [-1.794208, 48.080704]
+        ]
+      },
+      "properties": {
+        "datetime": "2026-12-23T13:13:00+01:00",
+        "predefinedlocationreference": "13516",
+        "averagevehiclespeed": 80,
+        "trafficstatus": "unknown",
+        "denomination": "Rond-point",
+        "vitesse_maxi": 80,
+        "vehicleprobemeasurement": 0
+      }
+    }
+  ]
+}

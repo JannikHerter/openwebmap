@@ -19,6 +19,13 @@ class LicensesTest {
     }
 
     @Test
+    fun `knows the fuel prices' licences`() {
+        val etalab = "https://www.etalab.gouv.fr/wp-content/uploads/2017/04/ETALAB-Licence-Ouverte-v2.0.pdf"
+        assertEquals(listOf("Licence Ouverte 2.0" to etalab), urls("prix-carburants.gouv.fr (Licence Ouverte 2.0)"))
+        assertEquals(listOf("IODL 2.0" to "https://www.dati.gov.it/iodl/2.0/"), urls("Ministero delle Imprese (IODL 2.0)"))
+    }
+
+    @Test
     fun `links each of several licences`() {
         assertEquals(
             listOf(
@@ -41,6 +48,14 @@ class LicensesTest {
         assertEquals(listOf("CC BY-SA 2.5 nl" to "https://creativecommons.org/licenses/by-sa/2.5/nl/"), urls("CC BY-SA 2.5 nl"))
         assertEquals(listOf("CC-BY 4.0" to by4), urls("Creative Commons Namensnennung - 4.0 International (CC-BY 4.0)"))
         assertEquals(listOf("CC 0 1.0" to "https://creativecommons.org/publicdomain/zero/1.0/"), urls("CC 0 1.0"))
+        assertEquals(
+            listOf(
+                "Licence Ouverte 2.0" to "https://www.etalab.gouv.fr/wp-content/uploads/2017/04/ETALAB-Licence-Ouverte-v2.0.pdf",
+                "OGL 3.0" to "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/",
+                "NLOD 2.0" to "https://data.norge.no/nlod/en/2.0",
+            ),
+            urls("Naolib (Licence Ouverte 2.0) · DfT (OGL 3.0) · Entur (NLOD 2.0)"),
+        )
         assertEquals(listOf("dl-de/by-2-0" to "https://www.govdata.de/dl-de/by-2-0"), urls("dl-de/by-2-0"))
         assertEquals("https://www.govdata.de/dl-de/by-2-0", urls("Datenlizenz Deutschland – Namensnennung – 2.0").single().second)
         assertEquals("https://www.govdata.de/dl-de/zero-2-0", urls("dl-de/zero-2-0").single().second)
@@ -58,6 +73,38 @@ class LicensesTest {
     }
 
     @Test
+    fun `links MeteoAlarm's site, as its terms ask`() {
+        assertEquals(
+            listOf(plain("Please refer to "), lic("www.meteoalarm.org", "https://meteoalarm.org/en/live/"), plain(".")),
+            licenseParts("Please refer to www.meteoalarm.org."),
+        )
+    }
+
+    @Test
+    fun `knows the aerial photos' national licences`() {
+        assertEquals(
+            listOf(
+                plain("BD ORTHO® © IGN 2026 ("),
+                lic("Licence Ouverte 2.0", "https://www.etalab.gouv.fr/wp-content/uploads/2017/04/ETALAB-Licence-Ouverte-v2.0.pdf"),
+                plain(")"),
+            ),
+            licenseParts("BD ORTHO® © IGN 2026 (Licence Ouverte 2.0)"),
+        )
+        assertEquals(
+            listOf("Estonian open data licence" to "https://geoportaal.maaruum.ee/opendata-licence"),
+            urls("Estonian open data licence"),
+        )
+    }
+
+    @Test
+    fun `knows the address registers' licences`() {
+        val ouverte = "https://www.etalab.gouv.fr/wp-content/uploads/2017/04/ETALAB-Licence-Ouverte-v2.0.pdf"
+        assertEquals(listOf("Licence Ouverte 2.0" to ouverte), urls("adresse.data.gouv.fr (Licence Ouverte 2.0)"))
+        assertEquals(listOf("Licence Ouverte / Open Licence version 2.0" to ouverte), urls("Licence Ouverte / Open Licence version 2.0"))
+        assertEquals(listOf("Otvorena dozvola" to "https://data.gov.hr/otvorena-dozvola"), urls("Adrese INSPIRE (Otvorena dozvola)"))
+    }
+
+    @Test
     fun `knows the Overture places' licences`() {
         val apache = "https://www.apache.org/licenses/LICENSE-2.0"
         assertEquals(
@@ -66,6 +113,10 @@ class LicensesTest {
         )
         assertEquals(listOf("Apache License, Version 2.0" to apache), urls("Apache License, Version 2.0"))
         assertEquals(listOf("CDLA-Permissive-2.0" to "https://cdla.dev/permissive-2-0/"), urls("CDLA-Permissive-2.0"))
+        assertEquals(
+            listOf("Licence Ouverte 2.0" to "https://www.etalab.gouv.fr/wp-content/uploads/2017/04/ETALAB-Licence-Ouverte-v2.0.pdf"),
+            urls("Bison Futé / DIR (Licence Ouverte 2.0)"),
+        )
         assertEquals(listOf("ODbL 1.0" to "https://opendatacommons.org/licenses/odbl/1-0/"), urls("ODbL 1.0"))
         assertEquals(
             listOf(plain("That selection is under the "), lic("ODbL", "https://opendatacommons.org/licenses/odbl/1-0/"), plain(".")),

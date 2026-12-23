@@ -75,6 +75,8 @@ export type Routes = Record<string, Handler>;
 /** Nothing found, no feeds: for the requests a test isn't about. */
 const NOTHING: Routes = {
   "/api/search/*": { type: "FeatureCollection", features: [] },
+  // a server with older tiles: the region the app was built with
+  "/tiles/region.json": () => new Response(null, { status: 204 }),
 };
 
 export interface AppOptions {
@@ -87,6 +89,8 @@ export interface AppOptions {
   position?: [number, number] | "denied" | null;
   /** Starts a clock at this time, which `tick()` moves: for delays and dates. */
   now?: number | string;
+  /** The device's time zone ("Europe/Berlin"). Default: the machine's. */
+  timeZone?: string;
   /** Opens the app again in the same test: with what it stored. */
   keepStorage?: boolean;
 }
@@ -98,8 +102,12 @@ let closeApp: (() => void) | undefined;
 /** Opens the app at a URL (`/?place=…#map=…`) as a fresh page. */
 export async function openApp(url = "/", options: AppOptions = {}) {
   const { stored = {}, routes = {}, mobile = false, position = [13.405, 52.52] } = options;
-  const { now, keepStorage } = options;
+  const { now, timeZone, keepStorage } = options;
   stillOpen();
+  if (timeZone) {
+    vi.stubEnv("TZ", timeZone);
+    onTestFinished(() => void vi.unstubAllEnvs());
+  }
   // a new page: modules read the URL and the storage once, when they load
   vi.resetModules();
   vi.doMock("maplibre-gl", () => fakeMapLibre);

@@ -1,23 +1,24 @@
 import type { ForecastResponse, TrafficSummaryResponse, WeatherWarning } from "@openwebmap/shared";
 import type { Map as MapLibreMap } from "maplibre-gl";
-import { useEffect, useState } from "react";
-import { useDistances } from "../lib/DistanceSettings.tsx";
-import { formatDateTime, formatTime } from "../lib/format.ts";
+import { Fragment, useEffect, useState } from "react";
+import { formatDateTimeAt, formatTimeAt } from "../lib/format.ts";
 import type { LngLat } from "../lib/geo.ts";
 import { withTimeout } from "../lib/http.ts";
 import { t, tn } from "../lib/i18n.ts";
 import { inCountries } from "../lib/region.ts";
+import { useZoneAt } from "../lib/zone.ts";
 import { useViewingLive } from "../live/LiveShare.tsx";
 import { useMap } from "../map/MapView.tsx";
 import { reverseArea } from "../search/photon.ts";
 import { useDispatch } from "../state.tsx";
 import { fetchSummary } from "../traffic/api.ts";
-import { SKY, stationName, temp } from "../weather/Forecast.tsx";
+import { FORECAST_SOURCES, ForecastSource, SKY, temp } from "../weather/Forecast.tsx";
 import {
   fetchWarnings,
+  WarningCredits,
+  WarningIssuer,
   WarningText,
   warningLabel,
-  warningSource,
   warningTime,
 } from "../weather/WeatherWarnings.tsx";
 import {
@@ -37,7 +38,6 @@ import {
   warningsPoint,
 } from "./area.ts";
 import { Icon } from "./Icon.tsx";
-import { LicensedText } from "./LicensedText.tsx";
 
 export interface View {
   center: LngLat;
@@ -54,8 +54,11 @@ const TRAFFIC_REFRESH_MS = 120_000;
  * (max-age 900): a shorter interval would get the same answer.
  */
 const FORECAST_REFRESH_MS = 900_000;
-/** Warnings issued or ended meanwhile: the places service polls DWD every 5 minutes. */
-const WARNINGS_REFRESH_MS = 300_000;
+/**
+ * Warnings issued or ended meanwhile: the places service polls DWD every 5 minutes, MeteoAlarm
+ * every 4, whose warnings may reach the user ten minutes late at most (its terms).
+ */
+const WARNINGS_REFRESH_MS = 240_000;
 
 /** Counts up every `ms` while the page is visible, and when it is shown again. */
 function useRefresh(ms: number): number {
@@ -185,7 +188,7 @@ function useForecast(view: View | undefined): ForecastResponse | undefined {
   useEffect(() => {
     if (!point) return;
     const controller = new AbortController();
-    fetch(`/api/places/v1/forecast?lat=${point[1]}&lon=${point[0]}`, {
+    fetch(`/api/places/v1/forecast?lat=${point[1]}&lon=${point[0]}${FORECAST_SOURCES}`, {
       signal: withTimeout(controller.signal),
     })
       .then((r) => (r.ok ? (r.json() as Promise<ForecastResponse>) : undefined))
@@ -289,15 +292,13 @@ const LEVEL_TEXT = {
 
 function TrafficRow({
   summary,
-  center,
   countrycode,
 }: {
   summary: TrafficSummaryResponse;
-  center: LngLat;
   countrycode?: string;
 }) {
   const dispatch = useDispatch();
-  const flow = flowAt(summary, center, countrycode);
+  const flow = flowAt(summary, countrycode);
   const level = trafficLevel(flow);
   const reports = reportCounts(summary);
   // measured speeds say how busy it is; without them only what was reported, and that it is
@@ -328,7 +329,7 @@ function TrafficRow({
   );
 }
 
-function WarningRow({ warnings }: { warnings: WeatherWarning[] }) {
+function WarningRow({ warnings, timeZone }: { warnings: WeatherWarning[]; timeZone: string }) {
   const [first] = warnings;
   if (!first) return null;
   return (
@@ -338,26 +339,35 @@ function WarningRow({ warnings }: { warnings: WeatherWarning[] }) {
         <strong>{warningLabel(first)}</strong>
         {/* issued ahead of its start: "from 14:00", or it reads as if in force now */}
         {first.onset && Date.parse(first.onset) > Date.now() ? (
-          <span className="muted"> · {t("wxFrom", { time: formatDateTime(first.onset) })}</span>
+          <span className="muted">
+            {" "}
+            · {t("wxFrom", { time: formatDateTimeAt(first.onset, timeZone) })}
+          </span>
         ) : null}
+        <WarningIssuer warning={first} timeZone={timeZone} />
         {warnings.length > 1 ? (
           <span className="muted"> {tn("areaMoreWarning", warnings.length - 1)}</span>
         ) : null}
       </summary>
-      {warningTime(first) ? <p className="muted small">{warningTime(first)}</p> : null}
+      {warningTime(first, timeZone) ? (
+        <p className="muted small">{warningTime(first, timeZone)}</p>
+      ) : null}
       <WarningText warning={first} />
       {warnings.slice(1).map((w) => (
-        <p key={w.id}>
-          <strong>{warningLabel(w)}</strong>
-          {warningTime(w) ? <span className="muted"> · {warningTime(w)}</span> : null}
-        </p>
+        <Fragment key={w.id}>
+          <p>
+            <strong>{warningLabel(w)}</strong>
+            {warningTime(w, timeZone) ? (
+              <span className="muted"> · {warningTime(w, timeZone)}</span>
+            ) : null}
+            <WarningIssuer warning={w} timeZone={timeZone} />
+          </p>
+          {/* (its terms: our translated type only together with the original) */}
+          {w.source === "meteoalarm" ? <WarningText warning={w} /> : null}
+        </Fragment>
       ))}
       {/* each publisher once: at a border the row has warnings of two */}
-      {[...new Set(warnings.map(warningSource))].filter(Boolean).map((source) => (
-        <p key={source} className="muted small">
-          <LicensedText text={source} />
-        </p>
-      ))}
+      <WarningCredits warnings={warnings} />
     </details>
   );
 }
@@ -369,7 +379,6 @@ function WarningRow({ warnings }: { warnings: WeatherWarning[] }) {
  * country and outside the region (no data there).
  */
 export function AreaCard() {
-  const { formatDistance } = useDistances();
   const map = useMap();
   // watching someone's live location: no request may name the area in view (ADR 0009), also
   // not the sharer's area just after closing it
@@ -387,13 +396,15 @@ export function AreaCard() {
   const warnings = useWarnings(view, shown?.key);
   const summary = useTrafficSummary(view);
   const [credit, setCredit] = useState(false);
+  const zoneAt = useZoneAt();
   if (!view || !name) return null;
+  const timeZone = zoneAt(view.center);
   return (
     <section className="area-card" aria-label={t("areaCard")}>
       <div className="area-head">
         <h2 className="area-name">{name}</h2>
         {forecast && now ? (
-          // a tap shows the station and DWD's attribution, as under every forecast (CC BY 4.0)
+          // a tap shows whose forecast it is, as under every forecast (CC BY 4.0)
           <button
             type="button"
             className="area-weather"
@@ -403,27 +414,21 @@ export function AreaCard() {
             {temp(now.tempC)}
             <Icon name={`sky-${now.sky}`} size={20} />
             <span className="visually-hidden">
-              {t(SKY[now.sky])}, {t("areaForecastAt", { time: formatTime(new Date(now.time)) })}
+              {t(SKY[now.sky])},{" "}
+              {t("areaForecastAt", { time: formatTimeAt(Date.parse(now.time), timeZone) })}
             </span>
           </button>
         ) : null}
       </div>
       {credit && forecast ? (
         <p className="area-credit muted small">
-          {/* the next full hour's forecast (MOSMIX is hourly): at 10:01, the one for 11:00 */}
-          {formatTime(new Date(now?.time ?? forecast.issued))} ·{" "}
-          <LicensedText
-            text={t("forecastSource", {
-              station: stationName(forecast.station.name),
-              distance: formatDistance(forecast.station.distanceKm * 1000),
-            })}
-          />
+          {/* the next full hour's forecast (they are hourly): at 10:01, the one for 11:00 */}
+          {formatTimeAt(Date.parse(now?.time ?? forecast.issued), timeZone)} ·{" "}
+          <ForecastSource forecast={forecast} />
         </p>
       ) : null}
-      <WarningRow warnings={warnings} />
-      {summary ? (
-        <TrafficRow summary={summary} center={view.center} countrycode={shown?.countrycode} />
-      ) : null}
+      <WarningRow warnings={warnings} timeZone={timeZone} />
+      {summary ? <TrafficRow summary={summary} countrycode={shown?.countrycode} /> : null}
     </section>
   );
 }

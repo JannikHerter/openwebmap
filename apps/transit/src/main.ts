@@ -1,17 +1,21 @@
 import { existsSync, watchFile } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { serve } from "@hono/node-server";
 import { RateLimiter } from "@openwebmap/shared/limits";
 import { terrainHeight } from "@openwebmap/shared/terrain";
 import { config } from "./config.ts";
+import { loadCredits } from "./credits.ts";
 import { loadStationExits } from "./exits.ts";
-import { GbfsPoller, loadFeedList } from "./gbfs/poller.ts";
+import { loadFeedList } from "./gbfs/poller.ts";
+import { pollInWorker } from "./gbfs/polling.ts";
 import { GbfsStore } from "./gbfs/store.ts";
 import { groundHeights } from "./heights.ts";
 import { HikingRoutes } from "./hikes.ts";
 import { Motis } from "./motis.ts";
 import { loadOccupancy } from "./occupancy.ts";
 import { CarParks } from "./parkride.ts";
-import { loadRtFeedList, RtRelay } from "./realtime.ts";
+import { loadRtFeedList, loadRtHostGaps, RtRelay } from "./realtime.ts";
 import { RentalPlanner } from "./rental.ts";
 import { type AppDeps, createApp } from "./server.ts";
 import { Limiter, Valhalla } from "./valhalla.ts";
@@ -37,7 +41,7 @@ if (config.gbfsSnapshot) {
 } else if (existsSync(config.gbfsFeeds)) {
   const feeds = await loadFeedList(config.gbfsFeeds);
   store = new GbfsStore();
-  new GbfsPoller({ feeds, store, userAgent: config.userAgent, log }).start();
+  pollInWorker({ feeds, store, userAgent: config.userAgent, log });
   log(`GBFS: polling ${feeds.length} feeds`);
 } else log(`GBFS: no feed list at ${config.gbfsFeeds}, no shared vehicles`);
 
@@ -65,7 +69,11 @@ if (config.rtFeeds && existsSync(config.rtFeeds)) {
     realtime = new RtRelay({
       feeds,
       userAgent: config.userAgent,
+      // (in the container the same after every restart: nothing piles up)
+      dir: join(tmpdir(), `owm-gtfs-rt-${process.pid}`),
       hostGapS: config.rtHostGapS,
+      // written next to the list (scripts/data/import-transit.sh)
+      hostGaps: await loadRtHostGaps(join(dirname(config.rtFeeds), "gtfsrt-hosts.json")),
       log,
     });
     realtime.start();
@@ -78,7 +86,11 @@ else log("GTFS-RT: no relay (TRANSIT_RT_FEEDS_FILE not set)");
 const stationExits = await loadStationExits(config.stationExits);
 log(`station exits: ${stationExits.size} platforms from ${config.stationExits}`);
 
+const credits = loadCredits(config.credits);
+log(`credits: ${credits.length} timetables from ${config.credits}`);
+
 const deps: AppDeps = {
+  credits,
   addOccupancy: loadOccupancy(config.occupancy, log),
   motis,
   valhalla,

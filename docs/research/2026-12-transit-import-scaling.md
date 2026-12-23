@@ -15,6 +15,11 @@ counts page cache, which the kernel drops at the limit. Timings on this machine 
 `bin/cmp.sh` two servers + `bench-transit.py direct` + compare, `bin/phases.py` heap per
 import phase).
 
+> **Update 2026-12-23:** measured instead of estimated. All of Europe (1,225 feeds) imports
+> into the free runner's memory in 13 min with swap: 17.1 GB of heap, `tt.bin` 10.6 GB
+> ([data-sources/transit.md](../data-sources/transit.md#import-memory)). So point 4's cloud
+> server isn't needed for the memory. The workflow's disk doesn't hold the feeds yet.
+
 ## Short answer
 
 1. **The import's peak was a zip artefact.** MOTIS (nigiri) unpacks each file of a zipped

@@ -22,6 +22,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import org.openwebmap.app.R
+import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.geo.zoneAt
+import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.core.outing.ApproachMode
 import org.openwebmap.app.core.outing.OutingLeg
 import org.openwebmap.app.core.outing.OutingPlan
@@ -68,7 +71,7 @@ internal fun OutingCard(vm: AppViewModel, ui: UiState) {
                     if (outing.approach == ApproachMode.PARK_RIDE && plan.parking == null) Status(stringResource(R.string.outingParkRideNone))
                     if (ui.route?.mode == TravelMode.BIKE && outing.approach != ApproachMode.CAR) Status(stringResource(R.string.transitBikeNote))
                     val start = ui.outingStart
-                    Timeline(vm, plan, outing.approach, if (start?.isMyLocation == true) stringResource(R.string.outingYourLocation) else start?.name)
+                    Timeline(vm, plan, outing.approach, ui.route, start?.lngLat, if (start?.isMyLocation == true) stringResource(R.string.outingYourLocation) else start?.name)
                 }
                 OutingStatus.IDLE -> Unit
             }
@@ -136,34 +139,37 @@ private fun Part(icon: Int, text: String) = Row(verticalAlignment = Alignment.Ce
 
 /** The Outing's timeline: Approach, Tour, Return, the last Return home and the whole day. */
 @Composable
-private fun Timeline(vm: AppViewModel, plan: OutingPlan, approach: ApproachMode, fromName: String?) {
+private fun Timeline(vm: AppViewModel, plan: OutingPlan, approach: ApproachMode, tour: Route?, home: LngLat?, fromName: String?) {
     val context = LocalContext.current
-    fun time(ms: Long) = clockTime(context, ms)
+    // each on the clock of its place: at home, where the Tour starts, where it ends
+    fun time(ms: Long, at: LngLat?) = at?.let { localClock(context, ms, zoneAt(it)) } ?: clockTime(context, ms)
+    val tourStart = tour?.shape?.firstOrNull() ?: home
+    val tourEnd = tour?.shape?.lastOrNull() ?: home
     val duration = { s: Double -> formatDuration(s, vm.strings) }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Step(time(plan.approach.start), stringResource(R.string.outingApproach), "outingApproach") {
+        Step(time(plan.approach.start, home), stringResource(R.string.outingApproach), "outingApproach") {
             fromName?.let { Muted(stringResource(R.string.outingFromPlace, it)) }
             LegLine(vm, plan.approach, back = false)
             if (plan.parking != null) Muted(stringResource(R.string.outingParkAt, plan.parking.name))
             else if (approach == ApproachMode.CAR) Muted(stringResource(R.string.outingParkNearStart))
         }
-        Step(time(plan.tourStart), stringResource(R.string.outingTour), "outingTour") {
+        Step(time(plan.tourStart, tourStart), stringResource(R.string.outingTour), "outingTour") {
             Text(
                 stringResource(if (plan.tourDin) R.string.outingTourDin else R.string.outingTourTime, duration(plan.tourS)),
                 style = MaterialTheme.typography.bodyMedium,
             )
-            Muted(stringResource(R.string.outingTourEnds, time(plan.tourEnd)))
+            Muted(stringResource(R.string.outingTourEnds, time(plan.tourEnd, tourEnd)))
         }
         val ret = plan.ret
-        Step(ret?.let { time(it.start) } ?: "–", stringResource(R.string.outingReturn), "outingReturn") {
+        Step(ret?.let { time(it.start, tourEnd) } ?: "–", stringResource(R.string.outingReturn), "outingReturn") {
             if (ret != null) {
                 LegLine(vm, ret, back = true)
-                Muted(stringResource(R.string.outingHomeAt, time(ret.end)))
+                Muted(stringResource(R.string.outingHomeAt, time(ret.end, home)))
             } else {
                 Text(stringResource(R.string.outingNoReturn), style = MaterialTheme.typography.bodyMedium)
             }
             plan.lastReturn?.let {
-                Muted(stringResource(if (approach == ApproachMode.CAR || plan.parking != null) R.string.outingLastToCar else R.string.outingLastReturn, time(it.start)))
+                Muted(stringResource(if (approach == ApproachMode.CAR || plan.parking != null) R.string.outingLastToCar else R.string.outingLastReturn, time(it.start, tourEnd)))
             }
         }
         if (plan.late) {

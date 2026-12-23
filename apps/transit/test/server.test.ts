@@ -1,4 +1,5 @@
 import { RateLimiter } from "@openwebmap/shared/limits";
+import { parseTransitCredits, type TransitCredits } from "@openwebmap/shared/transit-attribution";
 import { describe, expect, it } from "vitest";
 import { createApp } from "../src/server.ts";
 import { FakeMotis, FakeValhalla } from "./fakes.ts";
@@ -23,6 +24,15 @@ describe("server", () => {
     expect((await plan(a, "1.1.1.1", "&directModes=RENTAL")).status).toBe(429);
     expect((await plan(a, "1.1.1.1")).status).toBe(429);
     expect((await plan(a, "2.2.2.2")).status).toBe(200);
+  });
+
+  it("names the publishers with a plan", async () => {
+    const answer = await (await plan(app(), "1.1.1.1")).json();
+    const { credits } = answer as { credits: TransitCredits };
+    expect(credits.timetables).toContainEqual(
+      expect.objectContaining({ name: "DELFI e.V.", licence: "CC BY 4.0" }),
+    );
+    expect(parseTransitCredits(credits)).toEqual(credits);
   });
 
   it("answers 400 for places that aren't coordinates, and only GET plans", async () => {

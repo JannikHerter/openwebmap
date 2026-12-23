@@ -141,12 +141,20 @@ describe("fetchLiveTimeS", () => {
 
 describe("departure", () => {
   const now = Date.parse("2026-12-03T07:00:00Z");
-  it("is now within the first half minute, else the minute the car gets there", () => {
-    expect(departure(now, 0)).toEqual({ type: 0 });
-    expect(departure(now, 29)).toEqual({ type: 0 });
-    expect(departure(now, 30)).toEqual({ type: 1, value: "2026-12-03T08:01" });
-    expect(departure(now, 89)).toEqual({ type: 1, value: "2026-12-03T08:01" });
+  const COLOGNE: LngLat = [6.96, 50.94];
+  it("is now within the first half minute, else the minute the car gets there", async () => {
+    expect(await departure(now, 0, COLOGNE)).toEqual({ type: 0 });
+    expect(await departure(now, 29, COLOGNE)).toEqual({ type: 0 });
+    expect(await departure(now, 30, COLOGNE)).toEqual({ type: 1, value: "2026-12-03T08:01" });
+    expect(await departure(now, 89, COLOGNE)).toEqual({ type: 1, value: "2026-12-03T08:01" });
     // German local time, also across midnight
-    expect(departure(now, 17 * 3600)).toEqual({ type: 1, value: "2026-12-04T01:00" });
+    expect(await departure(now, 17 * 3600, COLOGNE)).toEqual({
+      type: 1,
+      value: "2026-12-04T01:00",
+    });
+  });
+  it("is on the clock where the piece begins", async () => {
+    expect(await departure(now, 3600, [-9.14, 38.72])).toMatchObject({ value: "2026-12-03T08:00" });
+    expect(await departure(now, 3600, [24.94, 60.17])).toMatchObject({ value: "2026-12-03T10:00" });
   });
 });

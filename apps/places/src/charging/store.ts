@@ -12,42 +12,49 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
-import { createGunzip } from "node:zlib";
+import { createGunzip, gunzipSync } from "node:zlib";
 import type { ChargeLocation, ChargingResponse } from "@openwebmap/shared";
 import { sameOperator } from "./ocpdb.ts";
+import { cellId, cellX, cellY, PackedLocations } from "./packed.ts";
 import {
   BnetzaParser,
   DotNlParser,
   type FeedLocation,
-  parseBnetzaBytes,
+  type OnLocation,
+  type PieceParser,
   parseChargy,
-  parseDotNlGzip,
 } from "./parse.ts";
 
 /**
- * Live charging data in memory, refreshed in the background (feeds are small: NL ~5 MB gz,
- * LU ~0.7 MB). Lookups by bbox use a 0.05° grid.
+ * Live charging data in memory, refreshed in the background. Each source's locations are packed
+ * outside the JS heap (`PackedLocations`), searched by 0.05° cells.
  */
 
-const CELL = 0.05;
-const cellKey = (lon: number, lat: number) => `${Math.floor(lon / CELL)}:${Math.floor(lat / CELL)}`;
-
-interface Feed {
+interface FeedFile {
   source: ChargeLocation["source"];
   url: string;
   /** The current file's address, when it changes with each release (read from `url`). */
   resolve?: (page: string) => string | undefined;
-  parse: (body: Buffer) => FeedLocation[];
-  /**
-   * For big files: the same parse, fed piece by piece, so neither the download nor the cached
-   * file has to be in memory at once. `known`: the source's locations so far.
-   */
-  parser?: (known: FeedLocation[]) => { push(chunk: Uint8Array): void; end(): FeedLocation[] };
-  /** The file is gzipped, and `parser` takes it unpacked (`parse` as it is). */
-  gzip?: boolean;
   /** Seconds between fetches (the feeds update every few minutes). */
   everyS: number;
 }
+
+/** A small file, parsed in one go. */
+interface SmallFeed extends FeedFile {
+  parse: (body: Buffer) => FeedLocation[];
+}
+
+/**
+ * A big file, parsed piece by piece: neither the download nor the cached file has to be in
+ * memory at once.
+ */
+interface BigFeed extends FeedFile {
+  parser: (onLocation: OnLocation) => PieceParser;
+  /** The file is gzipped; `parser` takes it unpacked. */
+  gzip?: boolean;
+}
+
+type Feed = SmallFeed | BigFeed;
 
 /** Pieces of a file read for a `parser`. */
 const READ_CHUNK = 1 << 20;
@@ -57,8 +64,7 @@ export const FEEDS: Feed[] = [
     source: "ndw",
     url: "https://opendata.ndw.nu/charging_point_locations.geojson.gz",
     // 5 MB gzipped, 37 MB of JSON: unpacked and parsed feature by feature as it arrives
-    parse: (body) => parseDotNlGzip(body),
-    parser: (known) => new DotNlParser(known),
+    parser: (onLocation) => new DotNlParser(onLocation),
     gzip: true,
     everyS: 300,
   },
@@ -77,17 +83,20 @@ export const FEEDS: Feed[] = [
     url: "https://www.bundesnetzagentur.de/DE/Fachthemen/ElektrizitaetundGas/E-Mobilitaet/Ladesaeulenkarte/start.html",
     resolve: (page) =>
       /https:\/\/data\.bundesnetzagentur\.de\/[^"]*Ladesaeulenregister[^"]*\.csv/.exec(page)?.[0],
-    parse: (body) => parseBnetzaBytes(body),
-    parser: () => new BnetzaParser(),
+    parser: (onLocation) => new BnetzaParser(onLocation),
     everyS: 86_400,
   },
 ];
 
+/** A location a search looks at, and its distance (in the search's unit). */
+interface Found {
+  locations: PackedLocations;
+  row: number;
+  d: number;
+}
+
 export class ChargingStore {
-  private bySource = new Map<ChargeLocation["source"], FeedLocation[]>();
-  /** Charge point ids (`evseKey`) per live source, to leave out their register entries. */
-  private liveEvses = new Map<ChargeLocation["source"], Map<string, FeedLocation>>();
-  private grid = new Map<string, FeedLocation[]>();
+  private bySource = new Map<ChargeLocation["source"], PackedLocations>();
   private fetched: ChargingResponse["fetched"] = {};
   private etags = new Map<string, string>();
 
@@ -113,12 +122,18 @@ export class ChargingStore {
     const mtime = statSync(file).mtime;
     if (Date.now() - mtime.getTime() > maxAgeMs) return false;
     try {
-      // a gzipped file is unpacked in one go here: zlib reads pieces only asynchronously
-      const locations =
-        feed.parser && !feed.gzip
-          ? readInPieces(file, feed.parser([]))
-          : feed.parse(readFileSync(file));
-      if (!locations.length) return false;
+      const locations = new PackedLocations();
+      if ("parser" in feed) {
+        const parser = feed.parser((loc) => locations.add(loc));
+        // a gzipped file is unpacked in one go here: zlib reads pieces only asynchronously. The
+        // output buffer is one piece with room to spare (only the part used takes memory):
+        // zlib's usual 16 kB pieces add up to the file a second time
+        if (feed.gzip) parser.push(gunzipSync(readFileSync(file), { chunkSize: 64 << 20 }));
+        else readInPieces(file, (piece) => parser.push(piece));
+        parser.end();
+      } else for (const loc of feed.parse(readFileSync(file))) locations.add(loc);
+      if (!locations.added) return false;
+      locations.seal();
       this.set(feed.source, locations, mtime);
       this.loadEtag(file);
       return true;
@@ -146,37 +161,23 @@ export class ChargingStore {
     }
   }
 
-  /**
-   * Replaces a source's locations. `evseIds`: the charge points a live source covers, with
-   * their location, for `registerDuplicates`.
-   */
+  /** Replaces a source's locations. */
   set(
     source: ChargeLocation["source"],
-    locations: FeedLocation[],
+    locations: PackedLocations | FeedLocation[],
     at = new Date(),
-    evseIds?: Map<string, FeedLocation>,
   ): void {
-    this.bySource.set(source, locations);
-    if (evseIds) this.liveEvses.set(source, evseIds);
+    this.bySource.set(source, Array.isArray(locations) ? PackedLocations.of(locations) : locations);
     this.fetched[source] = at.toISOString();
-    if (source === "bnetza" || source === "ocpdb") this.hidden = this.registerDuplicates();
-    this.grid = new Map();
-    for (const list of this.bySource.values())
-      for (const loc of list) {
-        if (this.hidden.has(loc)) continue;
-        const key = cellKey(loc.lngLat[0], loc.lngLat[1]);
-        const cell = this.grid.get(key);
-        if (cell) cell.push(loc);
-        else this.grid.set(key, [loc]);
-      }
+    if (source === "bnetza" || source === "ocpdb") this.hideRegisterDuplicates();
   }
 
-  /** Register entries left out: a live feed has them. */
-  private hidden = new Set<FeedLocation>();
+  /** 1 for each register entry left out, by its number: a live feed has it. */
+  private hidden = new Uint8Array(0);
 
   /** How many register entries are left out (for logs and tests). */
   get hiddenRegister(): number {
-    return this.hidden.size;
+    return this.hidden.reduce((n, v) => n + v, 0);
   }
 
   /**
@@ -189,49 +190,39 @@ export class ChargingStore {
    * entry with DC charging isn't hidden behind live locations without it (a fast charger next
    * to another operator's AC one, or a feed that lists the register's CCS points as AC).
    */
-  private registerDuplicates(): Set<FeedLocation> {
-    const out = new Set<FeedLocation>();
+  private hideRegisterDuplicates(): void {
     const register = this.bySource.get("bnetza");
     const live = this.bySource.get("ocpdb");
-    if (!register?.length || !live?.length) return out;
-    const ids = this.liveEvses.get("ocpdb");
-    const FINE = 0.001; // ~110 m north–south, ~70 m east–west: neighbours cover 50 m
-    const key = (x: number, y: number) => `${x}:${y}`;
-    const fine = new Map<string, FeedLocation[]>();
-    for (const l of live) {
-      const k = key(Math.floor(l.lngLat[0] / FINE), Math.floor(l.lngLat[1] / FINE));
-      const cell = fine.get(k);
-      if (cell) cell.push(l);
-      else fine.set(k, [l]);
-    }
-    for (const r of register) {
-      const dc = r.connectors.some((c) => c.dc);
-      const [lon, lat] = r.lngLat;
+    this.hidden = new Uint8Array(register?.added ?? 0);
+    if (!register || !live) return;
+    for (const r of register.order) {
+      const dc = register.dc(r);
+      const lon = register.lon(r);
+      const lat = register.lat(r);
       const kx = 111_320 * Math.cos((lat * Math.PI) / 180);
-      const metres = (l: FeedLocation) =>
-        Math.hypot((l.lngLat[0] - lon) * kx, (l.lngLat[1] - lat) * 110_540);
-      const byId = ids && r.evseIds?.split(",").map((id) => ids.get(id));
+      const ky = 110_540;
+      const metres = (l: number) => Math.hypot((live.lon(l) - lon) * kx, (live.lat(l) - lat) * ky);
+      const byId = register.evseIdsOf(r)?.map((id) => live.rowOfEvse(id));
       if (
-        byId?.every((l) => l && metres(l) <= 1000) &&
-        (!dc || byId.some((l) => l?.connectors.some((c) => c.dc)))
+        byId?.every((l) => l !== undefined && metres(l) <= 1000) &&
+        (!dc || byId.some((l) => l !== undefined && live.dc(l)))
       ) {
-        out.add(r);
+        this.hidden[r] = 1;
         continue;
       }
-      const x0 = Math.floor(lon / FINE);
-      const y0 = Math.floor(lat / FINE);
-      search: for (let x = x0 - 1; x <= x0 + 1; x++)
-        for (let y = y0 - 1; y <= y0 + 1; y++)
-          for (const l of fine.get(key(x, y)) ?? []) {
-            if (dc && !l.connectors.some((c) => c.dc)) continue;
-            const d = metres(l);
-            if (d <= 15 || (d <= 50 && sameOperator(r.operator, l.operator))) {
-              out.add(r);
-              break search;
-            }
+      const near = (l: number) => {
+        if (Math.abs(live.lat(l) - lat) * ky > 51 || (dc && !live.dc(l))) return false;
+        const d = metres(l);
+        return d <= 15 || (d <= 50 && sameOperator(register.operator(r), live.operator(l)));
+      };
+      const [padX, padY] = [51 / kx, 51 / ky];
+      search: for (let x = cellX(lon - padX); x <= cellX(lon + padX); x++)
+        for (let y = cellY(lat - padY); y <= cellY(lat + padY); y++)
+          if (live.inCell(cellId(x, y)).some(near)) {
+            this.hidden[r] = 1;
+            break search;
           }
     }
-    return out;
   }
 
   /** A source's data changed in place (live states): now is its fetch time. */
@@ -239,12 +230,38 @@ export class ChargingStore {
     this.fetched[source] = at.toISOString();
   }
 
+  /** Visits the locations in a cell from the publishers wanted (all when undefined). */
+  private eachInCell(
+    x: number,
+    y: number,
+    sources: ReadonlySet<string> | undefined,
+    visit: (locations: PackedLocations, row: number) => void,
+  ): void {
+    const cell = cellId(x, y);
+    for (const [source, locations] of this.bySource) {
+      if (sources && !sources.has(source)) continue;
+      for (const row of locations.inCell(cell))
+        if (source !== "bnetza" || !this.hidden[row]) visit(locations, row);
+    }
+  }
+
+  /** The answer as JSON: the locations are kept as JSON, so none is parsed for it. */
+  private answer(found: Found[]): string {
+    const locations = found.map((f) => f.locations.json(f.row)).join(",");
+    return `{"locations":[${locations}],"fetched":${JSON.stringify(this.fetched)}}`;
+  }
+
   /**
    * Locations in the box, at most `limit` (dense Dutch cities have thousands in a small box).
    * When capped, keep the nearest to `near` or the box centre. Only include sites with a
    * connector at least `minKw` fast and from the requested publishers (all when undefined).
    */
-  inBbox(
+  inBbox(...query: Parameters<ChargingStore["inBboxJson"]>): ChargingResponse {
+    return JSON.parse(this.inBboxJson(...query));
+  }
+
+  /** `inBbox` as JSON (a `ChargingResponse`). */
+  inBboxJson(
     w: number,
     s: number,
     e: number,
@@ -253,37 +270,39 @@ export class ChargingStore {
     minKw = 0,
     sources?: ReadonlySet<string>,
     near?: readonly [number, number],
-  ): ChargingResponse {
-    const found: Array<{ loc: FeedLocation; d: number }> = [];
+  ): string {
+    const found: Found[] = [];
     const [cx, cy] = near ?? [(w + e) / 2, (s + n) / 2];
     const kx = Math.cos((cy * Math.PI) / 180);
-    for (let x = Math.floor(w / CELL); x <= Math.floor(e / CELL); x++)
-      for (let y = Math.floor(s / CELL); y <= Math.floor(n / CELL); y++)
-        for (const loc of this.grid.get(`${x}:${y}`) ?? []) {
-          const [lon, lat] = loc.lngLat;
-          if (lon < w || lon > e || lat < s || lat > n) continue;
-          if (sources && !sources.has(loc.source)) continue;
-          if (minKw > 0 && !loc.connectors.some((c) => c.powerKw >= minKw)) continue;
-          found.push({ loc, d: ((lon - cx) * kx) ** 2 + (lat - cy) ** 2 });
-        }
+    for (let x = cellX(w); x <= cellX(e); x++)
+      for (let y = cellY(s); y <= cellY(n); y++)
+        this.eachInCell(x, y, sources, (locations, row) => {
+          const lon = locations.lon(row);
+          const lat = locations.lat(row);
+          if (lon < w || lon > e || lat < s || lat > n) return;
+          if (minKw > 0 && locations.kw(row) < minKw) return;
+          found.push({ locations, row, d: ((lon - cx) * kx) ** 2 + (lat - cy) ** 2 });
+        });
     if (found.length > limit) found.sort((a, b) => a.d - b.d);
-    return {
-      locations: found.slice(0, limit).map((f) => publicLocation(f.loc)),
-      fetched: { ...this.fetched },
-    };
+    return this.answer(found.slice(0, limit));
   }
 
   /**
    * Chargers within `withinM` of a line (a stretch of a route), nearest to the line first:
    * one lookup instead of one bbox per few km. Only the grid cells near the line are read.
    */
-  along(
+  along(...query: Parameters<ChargingStore["alongJson"]>): ChargingResponse {
+    return JSON.parse(this.alongJson(...query));
+  }
+
+  /** `along` as JSON (a `ChargingResponse`). */
+  alongJson(
     line: Array<[number, number]>,
     withinM: number,
     minKw = 0,
     limit = 300,
     sources?: ReadonlySet<string>,
-  ): ChargingResponse {
+  ): string {
     const lat0 = ((line[0]?.[1] ?? 50) * Math.PI) / 180;
     const kx = 111_320 * Math.cos(lat0);
     const ky = 110_540;
@@ -291,26 +310,33 @@ export class ChargingStore {
     const padLat = withinM / ky;
     // Only segments whose padded box touches a charger's cell can be within range.
     // Keep occupied cells in first-visit order for distance ties, even on a loop.
-    const cells = new Map<FeedLocation[], number[]>();
+    const cells = new Map<number, { inside: Found[]; segments: number[] }>();
     for (let i = 0; i < line.length; i++) {
       const a = line[i] as [number, number];
       const b = line[i + 1] ?? a;
       // Longitude padding can span the whole world near the poles.
-      const west = Math.floor(Math.max(-180, Math.min(a[0], b[0]) - padLon) / CELL);
-      const east = Math.floor(Math.min(180, Math.max(a[0], b[0]) + padLon) / CELL);
-      const south = Math.floor((Math.min(a[1], b[1]) - padLat) / CELL);
-      const north = Math.floor((Math.max(a[1], b[1]) + padLat) / CELL);
+      const west = cellX(Math.min(a[0], b[0]) - padLon);
+      const east = cellX(Math.max(a[0], b[0]) + padLon);
+      const south = cellY(Math.min(a[1], b[1]) - padLat);
+      const north = cellY(Math.max(a[1], b[1]) + padLat);
       for (let x = west; x <= east; x++)
         for (let y = south; y <= north; y++) {
-          const cell = this.grid.get(`${x}:${y}`);
-          if (!cell) continue;
-          const segments = cells.get(cell);
-          if (segments) segments.push(i);
-          else cells.set(cell, [i]);
+          const id = cellId(x, y);
+          let cell = cells.get(id);
+          if (!cell) {
+            const inside: Found[] = [];
+            this.eachInCell(x, y, sources, (locations, row) => {
+              if (minKw > 0 && locations.kw(row) < minKw) return;
+              inside.push({ locations, row, d: 0 });
+            });
+            cell = { inside, segments: [] };
+            cells.set(id, cell);
+          }
+          if (cell.inside.length) cell.segments.push(i);
         }
     }
     // distance to the line in a local plane (metres), good enough for a few km
-    const toLine = ([lon, lat]: [number, number], segments: number[]) => {
+    const toLine = (lon: number, lat: number, segments: number[]) => {
       let best = Number.POSITIVE_INFINITY;
       for (const i of segments) {
         const a = line[i] as [number, number];
@@ -325,19 +351,14 @@ export class ChargingStore {
       }
       return best;
     };
-    const found: Array<{ loc: FeedLocation; d: number }> = [];
-    for (const [cell, segments] of cells)
-      for (const loc of cell) {
-        if (sources && !sources.has(loc.source)) continue;
-        if (minKw > 0 && !loc.connectors.some((c) => c.powerKw >= minKw)) continue;
-        const d = toLine(loc.lngLat, segments);
-        if (d <= withinM) found.push({ loc, d });
+    const found: Found[] = [];
+    for (const { inside, segments } of cells.values())
+      for (const f of inside) {
+        f.d = toLine(f.locations.lon(f.row), f.locations.lat(f.row), segments);
+        if (f.d <= withinM) found.push(f);
       }
     found.sort((a, b) => a.d - b.d);
-    return {
-      locations: found.slice(0, limit).map((f) => publicLocation(f.loc)),
-      fetched: { ...this.fetched },
-    };
+    return this.answer(found.slice(0, limit));
   }
 
   async refresh(feed: Feed): Promise<void> {
@@ -360,15 +381,15 @@ export class ChargingStore {
     }
     if (!res.ok) throw new Error(`${feed.source}: HTTP ${res.status}`);
     const file = this.cacheFile(feed);
+    const locations = new PackedLocations();
     let saved = false;
     // the cache is a convenience: a read-only or full disk must not cost the fresh data
-    if (feed.parser && res.body) {
+    if ("parser" in feed) {
       // parsed as it arrives and written to the cache next to it; kept only if it parses
-      const parser = feed.parser(this.bySource.get(feed.source) ?? []);
+      const parser = feed.parser((loc) => locations.add(loc));
       const part = file ? CachePart.open(file) : undefined;
-      let locations: FeedLocation[];
       try {
-        const body = res.body;
+        const body = res.body ?? [];
         const download = async function* () {
           for await (const chunk of body) {
             part?.write(chunk);
@@ -380,18 +401,20 @@ export class ChargingStore {
         };
         if (feed.gzip) await pipeline(download, createGunzip(), parse);
         else await parse(download());
-        locations = parser.end();
-        if (!locations.length) throw new Error(`${feed.source}: no locations parsed`);
+        parser.end();
+        if (!locations.added) throw new Error(`${feed.source}: no locations parsed`);
       } catch (err) {
         part?.discard();
         throw err;
       }
+      locations.seal();
       this.set(feed.source, locations);
       saved = part?.commit() ?? false;
     } else {
       const body = Buffer.from(await res.arrayBuffer());
-      const locations = feed.parse(body);
-      if (!locations.length) throw new Error(`${feed.source}: no locations parsed`);
+      for (const loc of feed.parse(body)) locations.add(loc);
+      if (!locations.added) throw new Error(`${feed.source}: no locations parsed`);
+      locations.seal();
       this.set(feed.source, locations);
       const part = file ? CachePart.open(file) : undefined;
       part?.write(body);
@@ -402,55 +425,53 @@ export class ChargingStore {
     if (file && saved) this.saveEtag(file, url, newTag);
   }
 
-  /** Polls every feed on its own schedule; errors keep the previous data. */
+  /**
+   * Polls every feed on its own schedule; errors keep the previous data. One download at a time:
+   * two big files parsed at once add up at the start of the service, when all are due.
+   */
   start(feeds = FEEDS): void {
+    let last = Promise.resolve();
     for (const feed of feeds) {
-      if (this.loadCached(feed))
-        console.log(
-          `${new Date().toISOString()} charging ${feed.source}: ${this.bySource.get(feed.source)?.length ?? 0} locations from cache`,
-        );
-      const run = () =>
-        this.refresh(feed)
-          .then(() =>
-            console.log(
-              `${new Date().toISOString()} charging ${feed.source}: ${this.bySource.get(feed.source)?.length ?? 0} locations`,
-            ),
-          )
+      const log = (msg: string) =>
+        console.log(`${new Date().toISOString()} charging ${feed.source}: ${msg}`);
+      const count = () => this.bySource.get(feed.source)?.added ?? 0;
+      if (this.loadCached(feed)) log(`${count()} locations from cache`);
+      let waiting = false;
+      const run = () => {
+        // a slow server holds up the others: no second turn in the queue meanwhile
+        if (waiting) return;
+        waiting = true;
+        last = last
+          .then(() => this.refresh(feed))
+          .then(() => log(`${count()} locations`))
           .catch((err: unknown) =>
             console.warn(
               `${new Date().toISOString()} charging ${feed.source} failed: ${String(err)}`,
             ),
-          );
-      void run();
+          )
+          .finally(() => {
+            waiting = false;
+          });
+      };
+      run();
       setInterval(run, feed.everyS * 1000).unref();
     }
   }
 }
 
-/** A location without the store's own fields. */
-function publicLocation(loc: FeedLocation): ChargeLocation {
-  if (loc.evseIds === undefined) return loc;
-  const { evseIds: _evseIds, ...rest } = loc;
-  return rest;
-}
-
-/** Feeds a file to a parser in pieces of 1 MB. */
-function readInPieces(
-  file: string,
-  parser: { push(chunk: Uint8Array): void; end(): FeedLocation[] },
-): FeedLocation[] {
+/** Reads a file in pieces of 1 MB; each is only valid during its call. */
+export function readInPieces(file: string, onPiece: (piece: Buffer) => void): void {
   const fd = openSync(file, "r");
   try {
     const buf = Buffer.alloc(READ_CHUNK);
     for (;;) {
       const n = readSync(fd, buf, 0, READ_CHUNK, null);
       if (n === 0) break;
-      parser.push(buf.subarray(0, n));
+      onPiece(buf.subarray(0, n));
     }
   } finally {
     closeSync(fd);
   }
-  return parser.end();
 }
 
 /**

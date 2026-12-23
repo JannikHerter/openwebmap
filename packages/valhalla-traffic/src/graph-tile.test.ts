@@ -50,6 +50,16 @@ describe("PagedFile", () => {
     expect(() => file.u32(4096)).toThrow(/past the end/);
   });
 
+  it("reads on after its pages were released, from the file again", () => {
+    const file = new PagedFile(fd, 64, 2);
+    file.u32(0);
+    file.u32(64);
+    file.release();
+    expect(file.u32(4)).toBe(data.readUInt32LE(4));
+    expect(file.u8(65)).toBe(data[65]);
+    expect(file.reads).toBe(4);
+  });
+
   it("reads a tile in the middle of the file like one in a buffer", () => {
     const key = encodeGraphId({ level: 1, tileId: 51305, id: 0 });
     const tile = graphTile(key, [

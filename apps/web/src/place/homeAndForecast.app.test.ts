@@ -39,6 +39,7 @@ test("a place card shows the weather forecast of the station near it", async () 
   const { $, $$, asked } = await openApp(CATHEDRAL, {
     routes: {
       "/api/places/v1/forecast": {
+        source: "dwd",
         station: { name: "KOELN/BONN", distanceKm: 12 },
         issued: "2026-03-10T09:00:00Z",
         hours: Array.from({ length: 24 }, (_, i) => ({
@@ -54,7 +55,9 @@ test("a place card shows the weather forecast of the station near it", async () 
     },
   });
   await waitFor(() => expect($(".forecast summary")?.textContent).toContain("Weather"));
-  expect(asked("/api/places/v1/forecast")[0]?.search).toBe("?lat=50.9410&lon=6.9580");
+  expect(asked("/api/places/v1/forecast")[0]?.search).toBe(
+    "?lat=50.9410&lon=6.9580&sources=dwd,metno",
+  );
   expect($(".forecast summary")?.textContent).toMatch(/8°.*rain/);
   // every third hour of the next day
   expect($$(".forecast-hours li")).toHaveLength(8);
@@ -63,4 +66,21 @@ test("a place card shows the weather forecast of the station near it", async () 
     "Wedclear14° 2°",
   ]);
   expect($(".forecast")?.textContent).toMatch(/Deutscher Wetterdienst/);
+});
+
+test("far from every DWD station the forecast is credited to MET Norway", async () => {
+  const { $ } = await openApp(CATHEDRAL, {
+    routes: {
+      "/api/places/v1/forecast": {
+        source: "metno",
+        issued: "2026-12-23T11:19:01Z",
+        hours: [{ time: "2026-12-23T13:00:00Z", tempC: 6.8, sky: "cloudy" }],
+        days: [],
+      } satisfies ForecastResponse,
+    },
+  });
+  await waitFor(() => expect($(".forecast summary")?.textContent).toContain("7°"));
+  expect($(".forecast > p")?.textContent).toMatch(/MET Norway \(CC BY 4\.0\)/);
+  expect($(".forecast")?.textContent).not.toMatch(/Wetterdienst/);
+  expect($(".forecast > p a")?.getAttribute("href")).toMatch(/licenses\/by\/4\.0/);
 });

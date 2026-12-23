@@ -47,13 +47,21 @@ type Upstream =
        * (docs/data-sources/imagery.md#several-tiles-in-one-request).
        */
       blocksFrom?: number;
+      /** Other layers from a tile zoom on, where the service has its sharpest photos apart. */
+      closeUp?: { from: number; layers: string };
+      /**
+       * What its transparent PNGs paint around the photos, as a line along their edge (or,
+       * France, all over where it has none): the cache makes it transparent (png.ts
+       * `clearCollar`), or it would show at the borders and hide the neighbours' photos.
+       */
+      collar?: "white" | "black";
     };
 
 export interface ImagerySource extends ImagerySourceInfo {
   /** Coverage: region codes in imagery-coverage.json (ISO 3166-2 / 3166-1). */
   regions: string[];
   upstream: Upstream;
-  /** Off by default (e.g. licence not confirmed); enable with IMAGERY_ENABLE=id,id. */
+  /** Off by default, and why (e.g. licence not confirmed); enable with IMAGERY_ENABLE=id,id. */
   disabled?: string;
 }
 
@@ -308,6 +316,7 @@ export const IMAGERY_SOURCES: ImagerySource[] = [
       kind: "wms",
       url: "https://geodienste.sachsen.de/wms_geosn_dop-rgb/guest",
       layers: "sn_dop_020",
+      collar: "white",
       blocksFrom: ORTHO_MIN_ZOOM,
     },
   },
@@ -402,6 +411,107 @@ export const IMAGERY_SOURCES: ImagerySource[] = [
       url: "https://geoservices.bayern.de/od/wms/dop/v1/dop40",
       layers: "by_dop40c",
       blocksFrom: ORTHO_MIN_ZOOM,
+    },
+  },
+  // Whole countries, their coverage cut at the coast (scripts/data/imagery-coverage-land.ts).
+  // None has blocksFrom yet: larger images weren't compared with single tiles.
+  {
+    id: "cz",
+    regions: ["CZ"],
+    name: "ČÚZK",
+    // the photos' year, not today's (also France's)
+    attribution: "Ortofoto: © ČÚZK, 2026 (CC BY 4.0)",
+    license: "CC BY 4.0",
+    licenseUrl: CC_BY,
+    url: "https://cuzk.gov.cz/Predpisy/Podminky-poskytovani-prostor-dat-a-sitovych-sluzeb/Podminky-poskytovani-prostorovych-dat-CUZK.aspx",
+    upstream: {
+      kind: "wms",
+      url: "https://ags.cuzk.gov.cz/arcgis1/services/ORTOFOTO/MapServer/WMSServer",
+      layers: "0",
+    },
+  },
+  {
+    id: "si",
+    regions: ["SI"],
+    name: "Geodetska uprava Republike Slovenije",
+    attribution:
+      "Surveying and Mapping Authority of the Republic of Slovenia, orthophoto, {year} (CC BY 4.0)",
+    license: "CC BY 4.0",
+    licenseUrl: CC_BY,
+    url: "https://www.e-prostor.gov.si/fileadmin/struktura/EGP/General_terms.pdf",
+    disabled: "the service left 5 of 8 requests without an answer (2026-12-23)",
+    upstream: {
+      kind: "wms",
+      url: "https://ipi.eprostor.gov.si/wms-si-gurs-dts/wms",
+      layers: "SI.GURS.ZPDZ:DOF025_3857",
+      collar: "white",
+    },
+  },
+  {
+    id: "ee",
+    regions: ["EE"],
+    name: "Maa- ja Ruumiamet",
+    attribution:
+      "Orthophoto {year}, Republic of Estonia Land and Spatial Development Board (Estonian open data licence)",
+    license: "Estonian open data licence",
+    licenseUrl: "https://geoportaal.maaruum.ee/opendata-licence",
+    url: "https://geoportaal.maaruum.ee/eng/Spatial-Data/Orthophotos-p309.html",
+    upstream: {
+      kind: "wms",
+      url: "https://inspire.geoportaal.ee/geoserver/OI_ortofoto/wms",
+      layers: "OI.OrthoimageCoverage",
+    },
+  },
+  // The photos of the next three go on beyond the border to the end of their sheets, so they
+  // lie below their neighbours' that are cut at it; the newest first.
+  {
+    id: "es",
+    regions: ["ES"],
+    name: "Instituto Geográfico Nacional (PNOA)",
+    // "CC BY 4.0 scne.es" is the wording the service asks for
+    attribution: "PNOA CC BY 4.0 scne.es",
+    license: "CC BY 4.0",
+    licenseUrl: CC_BY,
+    url: "https://www.ign.es/resources/licencia/Condiciones_licenciaUso_IGN.pdf",
+    upstream: {
+      kind: "wms",
+      url: "https://www.ign.es/wms-inspire/pnoa-ma",
+      layers: "OI.OrthoimageCoverage",
+      collar: "black",
+    },
+  },
+  {
+    id: "pt",
+    regions: ["PT"],
+    name: "Direção-Geral do Território",
+    attribution: "Ortofotos 2018: Direção-Geral do Território (CC BY 4.0)",
+    license: "CC BY 4.0",
+    licenseUrl: CC_BY,
+    url: "https://dados.gov.pt/datasets/ortofotos-25-cm-portugal-continental-2018",
+    upstream: {
+      kind: "wms",
+      url: "https://geo.dgterritorio.gov.pt/wms/ortos2018",
+      layers: "Ortos2018-RGB",
+      collar: "black",
+    },
+  },
+  {
+    id: "fr",
+    regions: ["FR", "MC"],
+    name: "IGN France",
+    attribution: "BD ORTHO® © IGN 2026 (Licence Ouverte 2.0)",
+    license: "Licence Ouverte 2.0",
+    licenseUrl:
+      "https://www.etalab.gouv.fr/wp-content/uploads/2017/04/ETALAB-Licence-Ouverte-v2.0.pdf",
+    url: "https://cartes.gouv.fr/rechercher-une-donnee/dataset/IGNF_BD-ORTHO",
+    upstream: {
+      kind: "wms",
+      url: "https://data.geopf.fr/wms-r/wms",
+      // the other layer has satellite images and a painted sea abroad at z12, this one is
+      // blurry at z19
+      layers: "ORTHOIMAGERY.ORTHOPHOTOS.BDORTHO",
+      closeUp: { from: 19, layers: "ORTHOIMAGERY.ORTHOPHOTOS" },
+      collar: "white",
     },
   },
 ];
@@ -598,9 +708,10 @@ const BORDER_MARGIN_DEG = 0.005;
  * each transparent outside its photos, so they are stacked into one tile and their photos
  * meet at the border; at the region's edge the map shows beside them instead of white (also
  * where the tile's centre is outside every area). A city state is drawn over the state
- * around it, as in IMAGERY_SOURCES' order. Sources that only send JPEG (nl, lu: a WMTS of JPEG tiles, white where they have
- * no photos) can't be stacked: at their borders the tile still comes from the publisher of
- * its centre, as one layer (transparent where it can be, so the map shows instead of white).
+ * around it, as in IMAGERY_SOURCES' order. Sources that only send JPEG (nl, lu, ch, at: a WMTS
+ * of JPEG tiles, white where they have no photos) can't be stacked: a tile whose centre is
+ * theirs is theirs alone; any other tile that touches them leaves them out, and the map shows
+ * in their part.
  */
 export function tileLayers(
   sources: ResolvedSource[],
@@ -626,11 +737,13 @@ export function tileLayers(
       break;
     }
   }
-  if (inside && centre) return [{ source: centre, transparent: false }];
-  const layers = touching.map((r) => r.source);
-  if (layers.length > 0 && layers.every(canBeTransparent))
-    return layers.reverse().map((source) => ({ source, transparent: true }));
-  return centre ? [{ source: centre, transparent: canBeTransparent(centre) }] : [];
+  if (centre && (inside || !canBeTransparent(centre)))
+    return [{ source: centre, transparent: false }];
+  return touching
+    .map((r) => r.source)
+    .filter(canBeTransparent)
+    .reverse()
+    .map((source) => ({ source, transparent: true }));
 }
 
 type Box = [number, number, number, number];
@@ -695,8 +808,8 @@ function segmentInBox(
 /**
  * Upstream URL of a tile. Only built from our own source list (no user input but z/x/y).
  * `transparent` asks a WMS for a PNG that is transparent where it has no photos (every
- * WMS here does that), instead of a JPEG filled with white there. A WMS can send `cols` ×
- * `rows` tiles as one image, from this tile on to the right and down.
+ * WMS here does that, but see `collar`), instead of a JPEG filled with white there. A WMS can
+ * send `cols` × `rows` tiles as one image, from this tile on to the right and down.
  */
 export function upstreamUrl(
   source: ImagerySource,
@@ -721,7 +834,7 @@ export function upstreamUrl(
     SERVICE: "WMS",
     VERSION: "1.3.0",
     REQUEST: "GetMap",
-    LAYERS: up.layers,
+    LAYERS: up.closeUp && z >= up.closeUp.from ? up.closeUp.layers : up.layers,
     STYLES: "",
     CRS: "EPSG:3857",
     BBOX: bbox,
@@ -810,7 +923,9 @@ function photosInView(
     there.push(src);
     if (src.rings.some((r) => containsBox(r, near))) break;
   }
-  if (there.length > 1) for (const src of there) found.add(src);
+  // (a single one only if it is in the view itself: an island between the samples)
+  if (there.length > 1 || there[0]?.rings.some((r) => touchesBox(r, bbox)))
+    for (const src of there) found.add(src);
   return sources.filter((src) => found.has(src)).map((r) => r.source);
 }
 

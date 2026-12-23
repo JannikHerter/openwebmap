@@ -42,15 +42,34 @@ function serially(step) {
 
 const rangeKey = (url, range) => `${url}?owm-range=${encodeURIComponent(range)}`;
 
+/** The files of the languages that aren't in the page's list of app files, by language. */
+const LANGUAGE_FILES = /<script type="application\/json" id="owm-language-files">([^<]*)<\/script>/;
+
+function languageFiles(html) {
+  const list = LANGUAGE_FILES.exec(html)?.[1];
+  return list ? Object.entries(JSON.parse(list)) : [];
+}
+
+/** Of those, the ones this device uses: it has loaded that language in the cached release. */
+async function usedLanguageFiles(html) {
+  const page = await caches.match("/", { cacheName: SHELL_CACHE });
+  const files = new Map(languageFiles(html));
+  const used = [];
+  for (const [lang, file] of page ? languageFiles(await page.text()) : [])
+    if (files.has(lang) && (await caches.match(file))) used.push(files.get(lang));
+  return used;
+}
+
 /**
  * The bundle files a page needs. With an area saved for offline use, all of them (the build
  * lists every file, views loaded on first use included); otherwise only what the page loads at
  * start: a first visit shouldn't download every view (the rest is cached when opened).
  */
-async function assetsOf(html) {
+async function assetsOf(release) {
+  const html = release.replace(LANGUAGE_FILES, "");
   const all = [...new Set(html.match(APP_FILE) ?? [])];
   const offline = (await caches.keys()).some((name) => name.startsWith("owm-area-"));
-  if (offline) return all;
+  if (offline) return [...all, ...(await usedLanguageFiles(release))];
   const page = html.replace(
     /<script type="application\/json" id="owm-app-files">[^<]*<\/script>/,
     "",

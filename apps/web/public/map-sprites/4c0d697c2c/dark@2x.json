@@ -1,0 +1,2148 @@
+{
+ "capital": {
+  "x": 750,
+  "y": 400,
+  "width": 24,
+  "height": 24,
+  "pixelRatio": 2
+ },
+ "oneway": {
+  "x": 802,
+  "y": 400,
+  "width": 28,
+  "height": 16,
+  "pixelRatio": 2
+ },
+ "poi:culture:carto:amenity/arts_centre": {
+  "x": 0,
+  "y": 0,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:culture:carto:amenity/fountain": {
+  "x": 40,
+  "y": 0,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:culture:carto:historic/archaeological_site": {
+  "x": 80,
+  "y": 0,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:culture:carto:historic/city_gate": {
+  "x": 120,
+  "y": 0,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:culture:carto:historic/fort": {
+  "x": 160,
+  "y": 0,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:culture:carto:historic/manor": {
+  "x": 200,
+  "y": 0,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:culture:carto:historic/memorial": {
+  "x": 240,
+  "y": 0,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:culture:carto:leisure/amusement_arcade": {
+  "x": 280,
+  "y": 0,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:culture:carto:leisure/dance": {
+  "x": 320,
+  "y": 0,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:culture:carto:tourism/artwork": {
+  "x": 360,
+  "y": 0,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:culture:maki:amusement-park": {
+  "x": 400,
+  "y": 0,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:culture:maki:aquarium": {
+  "x": 440,
+  "y": 0,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:culture:maki:art-gallery": {
+  "x": 480,
+  "y": 0,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:culture:maki:attraction": {
+  "x": 520,
+  "y": 0,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:culture:maki:bowling-alley": {
+  "x": 560,
+  "y": 0,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:culture:maki:casino": {
+  "x": 600,
+  "y": 0,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:culture:maki:castle": {
+  "x": 640,
+  "y": 0,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:culture:maki:cinema": {
+  "x": 680,
+  "y": 0,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:culture:maki:information": {
+  "x": 720,
+  "y": 0,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:culture:maki:monument": {
+  "x": 760,
+  "y": 0,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:culture:maki:museum": {
+  "x": 800,
+  "y": 0,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:culture:maki:music": {
+  "x": 840,
+  "y": 0,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:culture:maki:nightclub": {
+  "x": 880,
+  "y": 0,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:culture:maki:place-of-worship": {
+  "x": 920,
+  "y": 0,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:culture:maki:religious-buddhist": {
+  "x": 960,
+  "y": 0,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:culture:maki:religious-christian": {
+  "x": 0,
+  "y": 40,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:culture:maki:religious-jewish": {
+  "x": 40,
+  "y": 40,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:culture:maki:religious-muslim": {
+  "x": 80,
+  "y": 40,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:culture:maki:theatre": {
+  "x": 120,
+  "y": 40,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:culture:maki:town-hall": {
+  "x": 160,
+  "y": 40,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:culture:maki:viewpoint": {
+  "x": 200,
+  "y": 40,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:culture:maki:zoo": {
+  "x": 240,
+  "y": 40,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:culture:temaki:dice": {
+  "x": 280,
+  "y": 40,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:culture:temaki:hinduism": {
+  "x": 320,
+  "y": 40,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:culture:temaki:ruins": {
+  "x": 360,
+  "y": 40,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:education:carto:leisure/dance": {
+  "x": 400,
+  "y": 40,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:education:maki:car": {
+  "x": 440,
+  "y": 40,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:education:maki:college": {
+  "x": 480,
+  "y": 40,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:education:maki:library": {
+  "x": 520,
+  "y": 40,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:education:maki:music": {
+  "x": 560,
+  "y": 40,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:education:maki:school": {
+  "x": 600,
+  "y": 40,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:education:temaki:playhouse": {
+  "x": 640,
+  "y": 40,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:food:maki:bar": {
+  "x": 680,
+  "y": 40,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:food:maki:beer": {
+  "x": 720,
+  "y": 40,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:food:maki:cafe": {
+  "x": 760,
+  "y": 40,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:food:maki:fast-food": {
+  "x": 800,
+  "y": 40,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:food:maki:ice-cream": {
+  "x": 840,
+  "y": 40,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:food:maki:restaurant": {
+  "x": 880,
+  "y": 40,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:food:maki:restaurant-bbq": {
+  "x": 920,
+  "y": 40,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:food:maki:restaurant-noodle": {
+  "x": 960,
+  "y": 40,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:food:maki:restaurant-pizza": {
+  "x": 0,
+  "y": 80,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:food:maki:restaurant-seafood": {
+  "x": 40,
+  "y": 80,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:food:maki:restaurant-sushi": {
+  "x": 80,
+  "y": 80,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:food:temaki:vertical_rotisserie": {
+  "x": 120,
+  "y": 80,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:health:carto:shop/medical_supply": {
+  "x": 160,
+  "y": 80,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:health:maki:blood-bank": {
+  "x": 200,
+  "y": 80,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:health:maki:dentist": {
+  "x": 240,
+  "y": 80,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:health:maki:doctor": {
+  "x": 280,
+  "y": 80,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:health:maki:hospital": {
+  "x": 320,
+  "y": 80,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:health:maki:optician": {
+  "x": 360,
+  "y": 80,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:health:maki:pharmacy": {
+  "x": 400,
+  "y": 80,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:health:maki:veterinary": {
+  "x": 440,
+  "y": 80,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:health:temaki:hearing_aid": {
+  "x": 480,
+  "y": 80,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:health:temaki:physiotherapist": {
+  "x": 520,
+  "y": 80,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:health:temaki:social_facility": {
+  "x": 560,
+  "y": 80,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:lodging:carto:tourism/alpinehut": {
+  "x": 600,
+  "y": 80,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:lodging:carto:tourism/apartment": {
+  "x": 640,
+  "y": 80,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:lodging:carto:tourism/caravan_park": {
+  "x": 680,
+  "y": 80,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:lodging:carto:tourism/chalet": {
+  "x": 720,
+  "y": 80,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:lodging:carto:tourism/guest_house": {
+  "x": 760,
+  "y": 80,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:lodging:carto:tourism/hostel": {
+  "x": 800,
+  "y": 80,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:lodging:carto:tourism/motel": {
+  "x": 840,
+  "y": 80,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:lodging:carto:tourism/wilderness_hut": {
+  "x": 880,
+  "y": 80,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:lodging:maki:campsite": {
+  "x": 920,
+  "y": 80,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:lodging:maki:lodging": {
+  "x": 960,
+  "y": 80,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:nature:carto:leisure/miniature_golf": {
+  "x": 0,
+  "y": 120,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:nature:carto:leisure/sauna": {
+  "x": 40,
+  "y": 120,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:nature:carto:leisure/water_park": {
+  "x": 80,
+  "y": 120,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:nature:carto:natural/cave": {
+  "x": 120,
+  "y": 120,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:nature:carto:natural/spring": {
+  "x": 160,
+  "y": 120,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:nature:maki:baseball": {
+  "x": 200,
+  "y": 120,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:nature:maki:basketball": {
+  "x": 240,
+  "y": 120,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:nature:maki:beach": {
+  "x": 280,
+  "y": 120,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:nature:maki:cemetery": {
+  "x": 320,
+  "y": 120,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:nature:maki:dog-park": {
+  "x": 360,
+  "y": 120,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:nature:maki:fitness-centre": {
+  "x": 400,
+  "y": 120,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:nature:maki:garden": {
+  "x": 440,
+  "y": 120,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:nature:maki:golf": {
+  "x": 480,
+  "y": 120,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:nature:maki:harbor": {
+  "x": 520,
+  "y": 120,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:nature:maki:horse-riding": {
+  "x": 560,
+  "y": 120,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:nature:maki:mountain": {
+  "x": 600,
+  "y": 120,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:nature:maki:park": {
+  "x": 640,
+  "y": 120,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:nature:maki:picnic-site": {
+  "x": 680,
+  "y": 120,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:nature:maki:pitch": {
+  "x": 720,
+  "y": 120,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:nature:maki:playground": {
+  "x": 760,
+  "y": 120,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:nature:maki:skateboard": {
+  "x": 800,
+  "y": 120,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:nature:maki:soccer": {
+  "x": 840,
+  "y": 120,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:nature:maki:stadium": {
+  "x": 880,
+  "y": 120,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:nature:maki:swimming": {
+  "x": 920,
+  "y": 120,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:nature:maki:table-tennis": {
+  "x": 960,
+  "y": 120,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:nature:maki:tennis": {
+  "x": 0,
+  "y": 160,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:nature:maki:volleyball": {
+  "x": 40,
+  "y": 160,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:nature:maki:waterfall": {
+  "x": 80,
+  "y": 160,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:nature:temaki:ice_skating": {
+  "x": 120,
+  "y": 160,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:public:carto:amenity/community_centre": {
+  "x": 160,
+  "y": 160,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:public:maki:drinking-water": {
+  "x": 200,
+  "y": 160,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:public:maki:embassy": {
+  "x": 240,
+  "y": 160,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:public:maki:fire-station": {
+  "x": 280,
+  "y": 160,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:public:maki:place-of-worship": {
+  "x": 320,
+  "y": 160,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:public:maki:police": {
+  "x": 360,
+  "y": 160,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:public:maki:prison": {
+  "x": 400,
+  "y": 160,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:public:maki:ranger-station": {
+  "x": 440,
+  "y": 160,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:public:maki:recycling": {
+  "x": 480,
+  "y": 160,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:public:maki:toilet": {
+  "x": 520,
+  "y": 160,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:public:maki:town-hall": {
+  "x": 560,
+  "y": 160,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:public:temaki:courthouse": {
+  "x": 600,
+  "y": 160,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:public:temaki:social_facility": {
+  "x": 640,
+  "y": 160,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:services:carto:amenity/bureau_de_change": {
+  "x": 680,
+  "y": 160,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:services:carto:shop/bookmaker": {
+  "x": 720,
+  "y": 160,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:services:carto:shop/copyshop": {
+  "x": 760,
+  "y": 160,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:services:carto:shop/hairdresser": {
+  "x": 800,
+  "y": 160,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:services:carto:shop/massage": {
+  "x": 840,
+  "y": 160,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:services:carto:shop/photo": {
+  "x": 880,
+  "y": 160,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:services:carto:shop/travel_agency": {
+  "x": 920,
+  "y": 160,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:services:maki:alcohol-shop": {
+  "x": 960,
+  "y": 160,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:services:maki:bank": {
+  "x": 0,
+  "y": 200,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:services:maki:beer": {
+  "x": 40,
+  "y": 200,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:services:maki:cemetery": {
+  "x": 80,
+  "y": 200,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:services:maki:dog-park": {
+  "x": 120,
+  "y": 200,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:services:maki:jewelry-store": {
+  "x": 160,
+  "y": 200,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:services:maki:laundry": {
+  "x": 200,
+  "y": 200,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:services:maki:mobile-phone": {
+  "x": 240,
+  "y": 200,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:services:maki:paint": {
+  "x": 280,
+  "y": 200,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:services:maki:post": {
+  "x": 320,
+  "y": 200,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:services:maki:restaurant": {
+  "x": 360,
+  "y": 200,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:services:maki:watch": {
+  "x": 400,
+  "y": 200,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:services:temaki:accounting": {
+  "x": 440,
+  "y": 200,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:services:temaki:anvil": {
+  "x": 480,
+  "y": 200,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:services:temaki:atm": {
+  "x": 520,
+  "y": 200,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:services:temaki:beauty_salon": {
+  "x": 560,
+  "y": 200,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:services:temaki:briefcase": {
+  "x": 600,
+  "y": 200,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:services:temaki:briefcase_shield": {
+  "x": 640,
+  "y": 200,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:services:temaki:bulb": {
+  "x": 680,
+  "y": 200,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:services:temaki:hammer_shoe": {
+  "x": 720,
+  "y": 200,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:services:temaki:lawyer": {
+  "x": 760,
+  "y": 200,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:services:temaki:lock": {
+  "x": 800,
+  "y": 200,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:services:temaki:money_hand": {
+  "x": 840,
+  "y": 200,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:services:temaki:needle_and_spool": {
+  "x": 880,
+  "y": 200,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:services:temaki:pet_grooming": {
+  "x": 920,
+  "y": 200,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:services:temaki:plant": {
+  "x": 960,
+  "y": 200,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:services:temaki:plumber": {
+  "x": 0,
+  "y": 240,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:services:temaki:real_estate_agency": {
+  "x": 40,
+  "y": 240,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:services:temaki:storage_rental": {
+  "x": 80,
+  "y": 240,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:services:temaki:tanning": {
+  "x": 120,
+  "y": 240,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:services:temaki:tattoo_machine": {
+  "x": 160,
+  "y": 240,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:services:temaki:toolbox": {
+  "x": 200,
+  "y": 240,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:services:temaki:tools": {
+  "x": 240,
+  "y": 240,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:services:temaki:truck": {
+  "x": 280,
+  "y": 240,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:services:temaki:window": {
+  "x": 320,
+  "y": 240,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:shopping:carto:shop/art": {
+  "x": 360,
+  "y": 240,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:shopping:carto:shop/bag": {
+  "x": 400,
+  "y": 240,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:shopping:carto:shop/bed": {
+  "x": 440,
+  "y": 240,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:shopping:carto:shop/beverages": {
+  "x": 480,
+  "y": 240,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:shopping:carto:shop/butcher": {
+  "x": 520,
+  "y": 240,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:shopping:carto:shop/car": {
+  "x": 560,
+  "y": 240,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:shopping:carto:shop/car_parts": {
+  "x": 600,
+  "y": 240,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:shopping:carto:shop/carpet": {
+  "x": 640,
+  "y": 240,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:shopping:carto:shop/charity": {
+  "x": 680,
+  "y": 240,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:shopping:carto:shop/chemist": {
+  "x": 720,
+  "y": 240,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:shopping:carto:shop/coffee": {
+  "x": 760,
+  "y": 240,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:shopping:carto:shop/computer": {
+  "x": 800,
+  "y": 240,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:shopping:carto:shop/deli": {
+  "x": 840,
+  "y": 240,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:shopping:carto:shop/department_store": {
+  "x": 880,
+  "y": 240,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:shopping:carto:shop/diy": {
+  "x": 920,
+  "y": 240,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:shopping:carto:shop/electronics": {
+  "x": 960,
+  "y": 240,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:shopping:carto:shop/fabric": {
+  "x": 0,
+  "y": 280,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:shopping:carto:shop/greengrocer": {
+  "x": 40,
+  "y": 280,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:shopping:carto:shop/hifi": {
+  "x": 80,
+  "y": 280,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:shopping:carto:shop/houseware": {
+  "x": 120,
+  "y": 280,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:shopping:carto:shop/interior_decoration": {
+  "x": 160,
+  "y": 280,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:shopping:carto:shop/marketplace": {
+  "x": 200,
+  "y": 280,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:shopping:carto:shop/motorcycle": {
+  "x": 240,
+  "y": 280,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:shopping:carto:shop/music": {
+  "x": 280,
+  "y": 280,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:shopping:carto:shop/musical_instrument": {
+  "x": 320,
+  "y": 280,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:shopping:carto:shop/newsagent": {
+  "x": 360,
+  "y": 280,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:shopping:carto:shop/outdoor": {
+  "x": 400,
+  "y": 280,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:shopping:carto:shop/paint": {
+  "x": 440,
+  "y": 280,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:shopping:carto:shop/perfumery": {
+  "x": 480,
+  "y": 280,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:shopping:carto:shop/pet": {
+  "x": 520,
+  "y": 280,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:shopping:carto:shop/photo": {
+  "x": 560,
+  "y": 280,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:shopping:carto:shop/seafood": {
+  "x": 600,
+  "y": 280,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:shopping:carto:shop/second_hand": {
+  "x": 640,
+  "y": 280,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:shopping:carto:shop/sports": {
+  "x": 680,
+  "y": 280,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:shopping:carto:shop/stationery": {
+  "x": 720,
+  "y": 280,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:shopping:carto:shop/supermarket": {
+  "x": 760,
+  "y": 280,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:shopping:carto:shop/tea": {
+  "x": 800,
+  "y": 280,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:shopping:carto:shop/ticket": {
+  "x": 840,
+  "y": 280,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:shopping:carto:shop/tobacco": {
+  "x": 880,
+  "y": 280,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:shopping:carto:shop/toys": {
+  "x": 920,
+  "y": 280,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:shopping:carto:shop/trade": {
+  "x": 960,
+  "y": 280,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:shopping:carto:shop/tyres": {
+  "x": 0,
+  "y": 320,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:shopping:carto:shop/variety_store": {
+  "x": 40,
+  "y": 320,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:shopping:carto:shop/video_games": {
+  "x": 80,
+  "y": 320,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:shopping:maki:alcohol-shop": {
+  "x": 120,
+  "y": 320,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:shopping:maki:bakery": {
+  "x": 160,
+  "y": 320,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:shopping:maki:bicycle": {
+  "x": 200,
+  "y": 320,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:shopping:maki:clothing-store": {
+  "x": 240,
+  "y": 320,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:shopping:maki:confectionery": {
+  "x": 280,
+  "y": 320,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:shopping:maki:convenience": {
+  "x": 320,
+  "y": 320,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:shopping:maki:florist": {
+  "x": 360,
+  "y": 320,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:shopping:maki:furniture": {
+  "x": 400,
+  "y": 320,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:shopping:maki:garden-centre": {
+  "x": 440,
+  "y": 320,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:shopping:maki:gift": {
+  "x": 480,
+  "y": 320,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:shopping:maki:hardware": {
+  "x": 520,
+  "y": 320,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:shopping:maki:jewelry-store": {
+  "x": 560,
+  "y": 320,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:shopping:maki:mobile-phone": {
+  "x": 600,
+  "y": 320,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:shopping:maki:optician": {
+  "x": 640,
+  "y": 320,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:shopping:maki:shoe": {
+  "x": 680,
+  "y": 320,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:shopping:maki:shop": {
+  "x": 720,
+  "y": 320,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:shopping:maki:watch": {
+  "x": 760,
+  "y": 320,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:shopping:temaki:book_store": {
+  "x": 800,
+  "y": 320,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:shopping:temaki:chocolate": {
+  "x": 840,
+  "y": 320,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:shopping:temaki:curtains": {
+  "x": 880,
+  "y": 320,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:shopping:temaki:desk_lamp": {
+  "x": 920,
+  "y": 320,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:shopping:temaki:dice": {
+  "x": 960,
+  "y": 320,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:shopping:temaki:fashion_accessories": {
+  "x": 0,
+  "y": 360,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:shopping:temaki:kitchen_sink": {
+  "x": 40,
+  "y": 360,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:shopping:temaki:lipstick": {
+  "x": 80,
+  "y": 360,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:shopping:temaki:needle_and_spool": {
+  "x": 120,
+  "y": 360,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:shopping:temaki:portrait_framed": {
+  "x": 160,
+  "y": 360,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:shopping:temaki:shopping_mall": {
+  "x": 200,
+  "y": 360,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:shopping:temaki:spice_bottle": {
+  "x": 240,
+  "y": 360,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:shopping:temaki:vase": {
+  "x": 280,
+  "y": 360,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:transport:carto:amenity/vehicle_inspection": {
+  "x": 320,
+  "y": 360,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:transport:carto:shop/motorcycle_repair": {
+  "x": 360,
+  "y": 360,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:transport:maki:airport": {
+  "x": 400,
+  "y": 360,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:transport:maki:bicycle-share": {
+  "x": 440,
+  "y": 360,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:transport:maki:bus": {
+  "x": 480,
+  "y": 360,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:transport:maki:car-rental": {
+  "x": 520,
+  "y": 360,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:transport:maki:car-repair": {
+  "x": 560,
+  "y": 360,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:transport:maki:charging-station": {
+  "x": 600,
+  "y": 360,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:transport:maki:ferry": {
+  "x": 640,
+  "y": 360,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:transport:maki:fuel": {
+  "x": 680,
+  "y": 360,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:transport:maki:parking": {
+  "x": 720,
+  "y": 360,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:transport:maki:rail": {
+  "x": 760,
+  "y": 360,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:transport:maki:rail-light": {
+  "x": 800,
+  "y": 360,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:transport:maki:taxi": {
+  "x": 840,
+  "y": 360,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:transport:temaki:boat_rental": {
+  "x": 880,
+  "y": 360,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:transport:temaki:car_pool": {
+  "x": 920,
+  "y": 360,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "poi:transport:temaki:car_wash": {
+  "x": 960,
+  "y": 360,
+  "width": 38,
+  "height": 38,
+  "pixelRatio": 2
+ },
+ "shield-blue": {
+  "x": 0,
+  "y": 400,
+  "width": 48,
+  "height": 36,
+  "pixelRatio": 2,
+  "stretchX": [
+   [
+    10,
+    38
+   ]
+  ],
+  "stretchY": [
+   [
+    10,
+    26
+   ]
+  ],
+  "content": [
+   6,
+   4,
+   42,
+   32
+  ]
+ },
+ "shield-blue-gold": {
+  "x": 50,
+  "y": 400,
+  "width": 48,
+  "height": 36,
+  "pixelRatio": 2,
+  "stretchX": [
+   [
+    10,
+    38
+   ]
+  ],
+  "stretchY": [
+   [
+    10,
+    26
+   ]
+  ],
+  "content": [
+   6,
+   4,
+   42,
+   32
+  ]
+ },
+ "shield-blue-hex": {
+  "x": 100,
+  "y": 400,
+  "width": 48,
+  "height": 36,
+  "pixelRatio": 2,
+  "stretchX": [
+   [
+    10,
+    38
+   ]
+  ],
+  "stretchY": [
+   [
+    10,
+    26
+   ]
+  ],
+  "content": [
+   6,
+   4,
+   42,
+   32
+  ]
+ },
+ "shield-gold-hex": {
+  "x": 150,
+  "y": 400,
+  "width": 48,
+  "height": 36,
+  "pixelRatio": 2,
+  "stretchX": [
+   [
+    10,
+    38
+   ]
+  ],
+  "stretchY": [
+   [
+    10,
+    26
+   ]
+  ],
+  "content": [
+   6,
+   4,
+   42,
+   32
+  ]
+ },
+ "shield-green": {
+  "x": 200,
+  "y": 400,
+  "width": 48,
+  "height": 36,
+  "pixelRatio": 2,
+  "stretchX": [
+   [
+    10,
+    38
+   ]
+  ],
+  "stretchY": [
+   [
+    10,
+    26
+   ]
+  ],
+  "content": [
+   6,
+   4,
+   42,
+   32
+  ]
+ },
+ "shield-green-cut": {
+  "x": 250,
+  "y": 400,
+  "width": 48,
+  "height": 36,
+  "pixelRatio": 2,
+  "stretchX": [
+   [
+    10,
+    38
+   ]
+  ],
+  "stretchY": [
+   [
+    10,
+    26
+   ]
+  ],
+  "content": [
+   6,
+   4,
+   42,
+   32
+  ]
+ },
+ "shield-green-gold": {
+  "x": 300,
+  "y": 400,
+  "width": 48,
+  "height": 36,
+  "pixelRatio": 2,
+  "stretchX": [
+   [
+    10,
+    38
+   ]
+  ],
+  "stretchY": [
+   [
+    10,
+    26
+   ]
+  ],
+  "content": [
+   6,
+   4,
+   42,
+   32
+  ]
+ },
+ "shield-green-hex": {
+  "x": 350,
+  "y": 400,
+  "width": 48,
+  "height": 36,
+  "pixelRatio": 2,
+  "stretchX": [
+   [
+    10,
+    38
+   ]
+  ],
+  "stretchY": [
+   [
+    10,
+    26
+   ]
+  ],
+  "content": [
+   6,
+   4,
+   42,
+   32
+  ]
+ },
+ "shield-orange": {
+  "x": 400,
+  "y": 400,
+  "width": 48,
+  "height": 36,
+  "pixelRatio": 2,
+  "stretchX": [
+   [
+    10,
+    38
+   ]
+  ],
+  "stretchY": [
+   [
+    10,
+    26
+   ]
+  ],
+  "content": [
+   6,
+   4,
+   42,
+   32
+  ]
+ },
+ "shield-orange-hex": {
+  "x": 450,
+  "y": 400,
+  "width": 48,
+  "height": 36,
+  "pixelRatio": 2,
+  "stretchX": [
+   [
+    10,
+    38
+   ]
+  ],
+  "stretchY": [
+   [
+    10,
+    26
+   ]
+  ],
+  "content": [
+   6,
+   4,
+   42,
+   32
+  ]
+ },
+ "shield-outlined": {
+  "x": 500,
+  "y": 400,
+  "width": 48,
+  "height": 36,
+  "pixelRatio": 2,
+  "stretchX": [
+   [
+    10,
+    38
+   ]
+  ],
+  "stretchY": [
+   [
+    10,
+    26
+   ]
+  ],
+  "content": [
+   6,
+   4,
+   42,
+   32
+  ]
+ },
+ "shield-red": {
+  "x": 550,
+  "y": 400,
+  "width": 48,
+  "height": 36,
+  "pixelRatio": 2,
+  "stretchX": [
+   [
+    10,
+    38
+   ]
+  ],
+  "stretchY": [
+   [
+    10,
+    26
+   ]
+  ],
+  "content": [
+   6,
+   4,
+   42,
+   32
+  ]
+ },
+ "shield-red-hex": {
+  "x": 600,
+  "y": 400,
+  "width": 48,
+  "height": 36,
+  "pixelRatio": 2,
+  "stretchX": [
+   [
+    10,
+    38
+   ]
+  ],
+  "stretchY": [
+   [
+    10,
+    26
+   ]
+  ],
+  "content": [
+   6,
+   4,
+   42,
+   32
+  ]
+ },
+ "shield-white": {
+  "x": 650,
+  "y": 400,
+  "width": 48,
+  "height": 36,
+  "pixelRatio": 2,
+  "stretchX": [
+   [
+    10,
+    38
+   ]
+  ],
+  "stretchY": [
+   [
+    10,
+    26
+   ]
+  ],
+  "content": [
+   6,
+   4,
+   42,
+   32
+  ]
+ },
+ "shield-yellow": {
+  "x": 700,
+  "y": 400,
+  "width": 48,
+  "height": 36,
+  "pixelRatio": 2,
+  "stretchX": [
+   [
+    10,
+    38
+   ]
+  ],
+  "stretchY": [
+   [
+    10,
+    26
+   ]
+  ],
+  "content": [
+   6,
+   4,
+   42,
+   32
+  ]
+ },
+ "townspot": {
+  "x": 776,
+  "y": 400,
+  "width": 24,
+  "height": 24,
+  "pixelRatio": 2
+ }
+}

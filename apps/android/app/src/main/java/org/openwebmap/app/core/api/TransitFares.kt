@@ -1,6 +1,5 @@
 package org.openwebmap.app.core.api
 
-import org.openwebmap.app.core.geo.COUNTRIES_BOUNDS
 import org.openwebmap.app.core.geo.countryAt
 import org.openwebmap.app.core.geo.lineLength
 import kotlin.math.roundToInt
@@ -52,16 +51,15 @@ private val SLOID_DE = Regex("^ch_(?:Parent)?ch:1:sloid:11\\d{5}(?::|_|$)")
 
 /**
  * The country a stop is in: from DELFI's IFOPT ids ("de_de:05315:11201", "de_pl:…"), ATP's ids
- * (Luxembourg's outline is too rough for the Moselle villages), else the rough outlines, which
- * call everything outside NL, BE, LU, AT, CH and LI Germany: a stop of the Dutch feed there
- * (Emmerich) is left unknown.
+ * (the Moselle villages are too close to the border), else where it stands, but a stop of another
+ * feed in Germany (Emmerich in the Dutch one) is left unknown: the Deutschlandticket may not be
+ * valid on that line.
  */
 fun stopCountry(stop: TransitStop): String? {
     if (SLOID_DE.containsMatchIn(stop.stopId.orEmpty())) return "de"
     IFOPT.find(stop.stopId.orEmpty())?.groupValues?.get(1)?.lowercase()?.let { return it.takeIf { c -> c in setOf("de", "nl", "be", "lu") } }
     ATP.find(stop.stopId.orEmpty())?.groupValues?.get(1)?.let { return if (it in setOf("1", "2", "9")) "lu" else null }
     UIC.find(stop.stopId.orEmpty())?.groupValues?.get(1)?.let { return UIC_COUNTRIES[it] }
-    if (!COUNTRIES_BOUNDS.contains(stop.lngLat)) return null
     val country = countryAt(stop.lngLat)
     return if (country == "de" && stop.stopId != null) null else country
 }

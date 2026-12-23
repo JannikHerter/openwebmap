@@ -34,6 +34,7 @@ import org.openwebmap.app.core.geo.ROAD_ROUTE_LIMIT_M
 import org.openwebmap.app.core.geo.decodePolyline
 import org.openwebmap.app.core.geo.encodePolyline
 import org.openwebmap.app.core.geo.lineLength
+import org.openwebmap.app.core.geo.zoneAt
 import org.openwebmap.app.core.model.BikeType
 import org.openwebmap.app.core.model.CongestionLevel
 import org.openwebmap.app.core.model.Lane
@@ -572,7 +573,7 @@ class RouterTest {
             return toRoute(VTrip(listOf(leg)), "r", TravelMode.CAR) { "" }.crossesBorder
         }
         assertTrue(crosses(simbach, braunau))
-        // A point on the wrong side of the simplified outline in a named stretch isn't evidence.
+        // A named stretch is where the router says, however close to the border.
         assertFalse(crosses(braunau, simbach))
     }
 
@@ -1529,9 +1530,41 @@ class RouterTest {
 
     @Test
     fun `gives local time in the region, in winter and summer, and rolls over midnight`() {
-        assertEquals("2026-12-01T08:00", valhallaDateTime(java.time.Instant.parse("2026-12-01T07:00:00Z").toEpochMilli()))
-        assertEquals("2026-07-01T09:00", valhallaDateTime(java.time.Instant.parse("2026-07-01T07:00:00Z").toEpochMilli()))
-        assertEquals("2027-01-01T00:00", valhallaDateTime(java.time.Instant.parse("2026-12-31T23:00:00Z").toEpochMilli()))
+        fun local(utc: String, at: LngLat = ehrenfeld) = valhallaDateTime(java.time.Instant.parse(utc).toEpochMilli(), zoneAt(at))
+        assertEquals("2026-12-01T08:00", local("2026-12-01T07:00:00Z"))
+        assertEquals("2026-07-01T09:00", local("2026-07-01T07:00:00Z"))
+        assertEquals("2027-01-01T00:00", local("2026-12-31T23:00:00Z"))
+        // the clocks of Portugal and Finland, also when they change
+        assertEquals("2026-12-01T07:00", local("2026-12-01T07:00:00Z", lisbon))
+        assertEquals("2026-12-01T09:00", local("2026-12-01T07:00:00Z", helsinki))
+        assertEquals("2027-03-28T00:59", local("2027-03-28T00:59:00Z", lisbon))
+        assertEquals("2027-03-28T02:00", local("2027-03-28T01:00:00Z", lisbon))
+    }
+
+    private val lisbon = LngLat(-9.14, 38.72)
+    private val helsinki = LngLat(24.94, 60.17)
+
+    @Test
+    fun `a car trip abroad leaves on the clock at its start and arrives by the one at its end`() = runTest {
+        http.on("/api/route/route") { ok(fixture("route/koeln-car.json")) }
+        val tampere = LngLat(23.76, 61.5)
+        val coimbra = LngLat(-8.42, 40.21)
+        suspend fun sent(from: LngLat, to: LngLat, arriveBy: Boolean): Pair<String?, String?> {
+            router.routes(listOf(from, to), TravelMode.CAR, RouteOptions(), PlannedTime(ten, arriveBy))
+            val body = routeRequests().last().json
+            return body.at("date_time", "type").text to body.at("date_time", "value").text
+        }
+        assertEquals("1" to "2026-12-10T09:00", sent(lisbon, coimbra, false))
+        assertEquals("1" to "2026-12-10T10:00", sent(ehrenfeld, messe, false))
+        assertEquals("1" to "2026-12-10T11:00", sent(helsinki, tampere, false))
+        assertEquals("2" to "2026-12-10T11:00", sent(LngLat(18.07, 59.33), helsinki, true))
+        assertEquals("2" to "2026-12-10T10:00", sent(helsinki, LngLat(18.07, 59.33), true))
+    }
+
+    @Test
+    fun `a piece of the route is timed on the clock where it begins`() {
+        fun at(p: LngLat) = departure(ten, 3600.0, p)["value"]!!.text
+        assertEquals(listOf("2026-12-10T10:00", "2026-12-10T11:00", "2026-12-10T12:00"), listOf(lisbon, ehrenfeld, helsinki).map(::at))
     }
 
     @Test
@@ -2142,21 +2175,38 @@ class RouterTest {
     @Test
     fun `the limit of each vehicle (valhalla-limits_sh)`() {
         assertEquals(300_000.0, routeLimitM(TravelMode.WALK, RouteOptions()), 0.0)
-        assertEquals(300_000.0, routeLimitM(TravelMode.BIKE, RouteOptions()), 0.0)
+        assertEquals(1_000_000.0, routeLimitM(TravelMode.BIKE, RouteOptions()), 0.0)
         for (vehicle in listOf(Vehicle.CAR, Vehicle.TRUCK, Vehicle.MOTORCYCLE)) {
             assertEquals(ROAD_ROUTE_LIMIT_M, routeLimitM(TravelMode.CAR, RouteOptions(vehicle = vehicle)), 0.0)
         }
         assertEquals(300_000.0, routeLimitM(TravelMode.CAR, RouteOptions(vehicle = Vehicle.SCOOTER)), 0.0)
+        // a rider's own speed: far from the bike's usual one the router has no lower bounds
+        fun ride(bike: BikeType, kph: Double) =
+            routeLimitM(TravelMode.BIKE, RouteOptions(bikeType = bike, speeds = mapOf(TravelMode.BIKE to kph)))
+        for ((bike, kph) in listOf(BikeType.ROAD to 28.0, BikeType.CITY to 16.0, BikeType.CITY to 25.0)) {
+            assertEquals(1_000_000.0, ride(bike, kph), 0.0)
+        }
+        for ((bike, kph) in listOf(BikeType.ROAD to 40.0, BikeType.CITY to 15.0, BikeType.MOUNTAIN to 25.0)) {
+            assertEquals(300_000.0, ride(bike, kph), 0.0)
+        }
     }
 
     @Test
-    fun `a bike trip may be 300 km, a car trip any length`() = runTest {
+    fun `a bike trip may be 1,000 km, a car trip any length`() = runTest {
         http.on("/api/route/route") { ok(fixture("route/koeln-bike.json")) }
         val amsterdam = LngLat(4.9, 52.37)
         val berlin = LngLat(13.4, 52.52)
+        val lisbon = LngLat(-9.14, 38.71)
         assertEquals(1, router.routes(listOf(dom, amsterdam), TravelMode.BIKE, RouteOptions()).size)
-        assertTrue(failure { router.routes(listOf(dom, berlin), TravelMode.BIKE, RouteOptions()) }.tooFar)
-        assertEquals(1, router.routes(listOf(dom, berlin), TravelMode.CAR, RouteOptions()).size)
+        val far = router.routes(listOf(dom, berlin), TravelMode.BIKE, RouteOptions())
+        assertEquals(1, far.size)
+        assertTrue(failure { router.routes(listOf(dom, lisbon), TravelMode.BIKE, RouteOptions()) }.tooFar)
+        assertEquals(1, router.routes(listOf(dom, lisbon), TravelMode.CAR, RouteOptions()).size)
+        // nobody asked for such a ride yet, and it is a search of seconds: no tab time, no probes
+        http.requests.clear()
+        assertNull(router.modeDurations(listOf(dom, berlin), RouteOptions(), TravelMode.CAR)[TravelMode.BIKE])
+        assertEquals(emptyList<Route>(), router.moreAlternatives(far, listOf(dom, berlin), RouteOptions()))
+        assertEquals(emptyList<Request>(), http.requests.filter { "bicycle" in it.toString() })
     }
 
     @Test
@@ -2321,12 +2371,13 @@ class RouterTest {
 
     @Test
     fun `a piece departs now within the first half minute, else the minute the car gets there`() {
-        assertEquals("""{"type":0}""", departure(eight, 0.0).toString())
-        assertEquals("""{"type":0}""", departure(eight, 29.0).toString())
-        assertEquals("""{"type":1,"value":"2026-12-03T08:01"}""", departure(eight, 30.0).toString())
-        assertEquals("""{"type":1,"value":"2026-12-03T08:01"}""", departure(eight, 89.0).toString())
+        fun after(s: Double) = departure(eight, s, ehrenfeld).toString()
+        assertEquals("""{"type":0}""", after(0.0))
+        assertEquals("""{"type":0}""", after(29.0))
+        assertEquals("""{"type":1,"value":"2026-12-03T08:01"}""", after(30.0))
+        assertEquals("""{"type":1,"value":"2026-12-03T08:01"}""", after(89.0))
         // German local time, also across midnight
-        assertEquals("""{"type":1,"value":"2026-12-04T01:00"}""", departure(eight, 17 * 3600.0).toString())
+        assertEquals("""{"type":1,"value":"2026-12-04T01:00"}""", after(17 * 3600.0))
     }
 
     @Test

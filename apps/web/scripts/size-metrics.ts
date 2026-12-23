@@ -9,7 +9,8 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { brotliCompressSync, constants } from "node:zlib";
-import { buildStyle, type StyleOptions } from "../src/map/style.ts";
+import { BASEMAP_SOURCE, buildStyle, type StyleOptions } from "../src/map/style.ts";
+import { fillShieldTemplate, shieldTemplate, withLocalShields } from "./native-shields.ts";
 
 export type Metrics = Record<string, number>;
 
@@ -105,11 +106,15 @@ export function styleMetrics(): Metrics {
     // not the machine's language
     lang: "en",
   };
+  // as many countries as the app fills in at once (other sets of four are up to ~11 % more)
+  const local = fillShieldTemplate(
+    shieldTemplate(BASEMAP_SOURCE, (value) => value),
+    ["de", "fr", "be", "ch"],
+  );
   const all = { ...light, hiking: true, cycling: true, indoor: true, transit: true };
   return {
     "map.style.bytes": JSON.stringify(buildStyle(light)).length,
-    "map.style.android.bytes": JSON.stringify(buildStyle({ ...light, shields: "expressions" }))
-      .length,
+    "map.style.android.bytes": JSON.stringify(withLocalShields(buildStyle(light), local)).length,
     "map.style.layers": buildStyle(light).layers.length,
     "map.style.layers.all": buildStyle(all).layers.length,
   };

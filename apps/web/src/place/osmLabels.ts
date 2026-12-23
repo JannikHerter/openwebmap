@@ -1,18 +1,18 @@
-import { type LanguageId, language } from "../lib/i18n.ts";
+import { label, language, type RequiredLanguageId } from "../lib/i18n.ts";
 import type { Place } from "../search/photon.ts";
 
 /**
  * Human labels for OSM tag values (place types, cuisines) and place attributes.
  * Kept out of the UI dictionaries because there are many and they are data, not UI copy.
- * Every entry names all UI languages (a missing one is a type error). Unknown values fall back
- * to a humanized form of the raw value in English and are left out in the other languages (an
- * English word in a German list looks broken).
+ * Every entry names the required languages (a missing one is a type error); the others have
+ * theirs in locales/<lang>.json ("kind.cafe", "cuisine.pizza", "attribute.vegan"). Unknown
+ * values fall back to a humanized form of the raw value in English and are left out in the other
+ * languages (an English word in a German list looks broken).
  */
 
-type Lang = LanguageId;
-const lang: Lang = language;
+type Lang = RequiredLanguageId;
 
-const KINDS: Record<string, Record<Lang, string>> = {
+export const KINDS: Record<string, Record<Lang, string>> = {
   restaurant: {
     en: "Restaurant",
     de: "Restaurant",
@@ -816,7 +816,7 @@ const KINDS: Record<string, Record<Lang, string>> = {
   },
 };
 
-const CUISINES: Record<string, Record<Lang, string>> = {
+export const CUISINES: Record<string, Record<Lang, string>> = {
   regional: {
     en: "Regional",
     de: "Regional",
@@ -989,7 +989,7 @@ const CUISINES: Record<string, Record<Lang, string>> = {
   },
 };
 
-const ATTRIBUTES = {
+export const ATTRIBUTES = {
   vegetarian: {
     en: "Vegetarian options",
     de: "Vegetarische Gerichte",
@@ -1162,10 +1162,10 @@ function humanize(value: string): string {
 export function kindLabel(category: string | undefined): string | undefined {
   const value = category?.split("=")[1];
   if (!value || value === "yes") return undefined;
-  const known = KINDS[value]?.[lang];
-  if (known) return known;
+  const known = KINDS[value];
+  if (known) return label(known, `kind.${value}`);
   // boundary=political, place=… etc. say nothing useful; other languages get no raw English
-  if (lang !== "en" || /^(political|administrative|yes|no)$/.test(value)) return undefined;
+  if (language !== "en" || /^(political|administrative|yes|no)$/.test(value)) return undefined;
   return humanize(value);
 }
 
@@ -1177,7 +1177,7 @@ export function cuisineLabel(cuisine: string | undefined): string | undefined {
     .map((c) => c.trim())
     .filter(Boolean)
     .slice(0, 3)
-    .map((c) => CUISINES[c]?.[lang] ?? humanize(c))
+    .map((c) => (CUISINES[c] ? label(CUISINES[c], `cuisine.${c}`) : humanize(c)))
     .join(", ");
 }
 
@@ -1194,7 +1194,7 @@ export function placeAttributes(
 ): Attribute[] {
   const out: Attribute[] = [];
   const add = (key: keyof typeof ATTRIBUTES, icon: string) =>
-    out.push({ key, icon, label: ATTRIBUTES[key][lang] });
+    out.push({ key, icon, label: label(ATTRIBUTES[key], `attribute.${key}`) });
   const yes = (v: string | undefined) => v === "yes" || v === "limited" || v === "designated";
 
   if (tags["diet:vegan"] === "only") add("veganOnly", "leaf");

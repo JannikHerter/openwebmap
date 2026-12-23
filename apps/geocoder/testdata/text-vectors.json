@@ -3,6 +3,7 @@
     "fold": "koln",
     "housenumber": "köln",
     "in": "Köln",
+    "latin": null,
     "phrase": "koln",
     "postcode": "köln",
     "query_words": [
@@ -16,6 +17,7 @@
     "fold": "koln",
     "housenumber": "koeln",
     "in": "Koeln",
+    "latin": null,
     "phrase": "koln",
     "postcode": "koeln",
     "query_words": [
@@ -29,6 +31,7 @@
     "fold": "munchen",
     "housenumber": "münchen",
     "in": "München",
+    "latin": null,
     "phrase": "munchen",
     "postcode": "münchen",
     "query_words": [
@@ -42,6 +45,7 @@
     "fold": "munchen",
     "housenumber": "muenchen",
     "in": "Muenchen",
+    "latin": null,
     "phrase": "munchen",
     "postcode": "muenchen",
     "query_words": [
@@ -55,6 +59,7 @@
     "fold": "strasse",
     "housenumber": "straße",
     "in": "Straße",
+    "latin": null,
     "phrase": "strasse",
     "postcode": "straße",
     "query_words": [
@@ -68,6 +73,7 @@
     "fold": "bauer",
     "housenumber": "bauer",
     "in": "Bauer",
+    "latin": null,
     "phrase": "bauer",
     "postcode": "bauer",
     "query_words": [
@@ -81,6 +87,7 @@
     "fold": "brussel",
     "housenumber": "brüssel",
     "in": "Brüssel",
+    "latin": null,
     "phrase": "brussel",
     "postcode": "brüssel",
     "query_words": [
@@ -94,6 +101,7 @@
     "fold": "liege",
     "housenumber": "liège",
     "in": "Liège",
+    "latin": null,
     "phrase": "liege",
     "postcode": "liège",
     "query_words": [
@@ -107,6 +115,7 @@
     "fold": "zurich",
     "housenumber": "zürich",
     "in": "Zürich",
+    "latin": null,
     "phrase": "zurich",
     "postcode": "zürich",
     "query_words": [
@@ -120,6 +129,7 @@
     "fold": "zurich",
     "housenumber": "zuerich",
     "in": "Zuerich",
+    "latin": null,
     "phrase": "zurich",
     "postcode": "zuerich",
     "query_words": [
@@ -133,6 +143,7 @@
     "fold": "दिल्ली",
     "housenumber": "दिल्ली",
     "in": "दिल्ली",
+    "latin": null,
     "phrase": "दिल्ली",
     "postcode": "दिलली",
     "query_words": [
@@ -146,6 +157,7 @@
     "fold": "नई दिल्ली",
     "housenumber": "नईदिल्ली",
     "in": "नई दिल्ली",
+    "latin": null,
     "phrase": "नई दिल्ली",
     "postcode": "नईदिलली",
     "query_words": [
@@ -161,6 +173,7 @@
     "fold": "กรุงเทพ",
     "housenumber": "กรุงเทพ",
     "in": "กรุงเทพ",
+    "latin": null,
     "phrase": "กรุงเทพ",
     "postcode": "กรุงเทพ",
     "query_words": [
@@ -174,6 +187,7 @@
     "fold": "ガス",
     "housenumber": "ガス",
     "in": "ガス",
+    "latin": null,
     "phrase": "ガ ス",
     "postcode": "ガス",
     "query_words": [
@@ -189,6 +203,7 @@
     "fold": "カス",
     "housenumber": "カス",
     "in": "カス",
+    "latin": null,
     "phrase": "カ ス",
     "postcode": "カス",
     "query_words": [
@@ -204,6 +219,7 @@
     "fold": "서울",
     "housenumber": "서울",
     "in": "서울",
+    "latin": null,
     "phrase": "서 울",
     "postcode": "서울",
     "query_words": [
@@ -219,6 +235,7 @@
     "fold": "서울역",
     "housenumber": "서울역",
     "in": "서울역",
+    "latin": null,
     "phrase": "서 울 역",
     "postcode": "서울역",
     "query_words": [
@@ -236,6 +253,7 @@
     "fold": "𠀋𠀍",
     "housenumber": "𠀋𠀍",
     "in": "𠀋𠀍",
+    "latin": null,
     "phrase": "𠀋 𠀍",
     "postcode": "𠀋𠀍",
     "query_words": [
@@ -249,8 +267,9 @@
   },
   {
     "fold": "αθηνα",
-    "housenumber": "αθήνα",
+    "housenumber": "athina",
     "in": "Αθήνα",
+    "latin": "athina",
     "phrase": "αθηνα",
     "postcode": "αθήνα",
     "query_words": [
@@ -262,8 +281,9 @@
   },
   {
     "fold": "иошкар",
-    "housenumber": "йошкар",
+    "housenumber": "yoshkar",
     "in": "Йошкар",
+    "latin": "yoshkar",
     "phrase": "иошкар",
     "postcode": "йошкар",
     "query_words": [
@@ -275,8 +295,9 @@
   },
   {
     "fold": "иошкар",
-    "housenumber": "иошкар",
+    "housenumber": "ioshkar",
     "in": "Иошкар",
+    "latin": "ioshkar",
     "phrase": "иошкар",
     "postcode": "иошкар",
     "query_words": [
@@ -290,6 +311,7 @@
     "fold": "cafe",
     "housenumber": "café",
     "in": "Café",
+    "latin": null,
     "phrase": "cafe",
     "postcode": "cafe",
     "query_words": [
@@ -303,6 +325,7 @@
     "fold": "saint-denis",
     "housenumber": "saint-denis",
     "in": "Saint-Denis",
+    "latin": null,
     "phrase": "saint denis",
     "postcode": "saintdenis",
     "query_words": [
@@ -319,6 +342,7 @@
     "fold": "hauptstr. 5, koln",
     "housenumber": "hauptstr.5,köln",
     "in": "Hauptstr. 5, Köln",
+    "latin": null,
     "phrase": "hauptstr 5 koln",
     "postcode": "hauptstr5köln",
     "query_words": [
@@ -336,6 +360,7 @@
     "fold": "st.-johann",
     "housenumber": "st.-johann",
     "in": "St.-Johann",
+    "latin": null,
     "phrase": "st johann",
     "postcode": "stjohann",
     "query_words": [
@@ -351,6 +376,7 @@
     "fold": "sankt-johann",
     "housenumber": "sankt-johann",
     "in": "Sankt-Johann",
+    "latin": null,
     "phrase": "sankt johann",
     "postcode": "sanktjohann",
     "query_words": [
@@ -367,6 +393,7 @@
     "fold": "'s-hertogenbosch",
     "housenumber": "'s-hertogenbosch",
     "in": "'s-Hertogenbosch",
+    "latin": null,
     "phrase": "s hertogenbosch",
     "postcode": "shertogenbosch",
     "query_words": [
@@ -383,6 +410,7 @@
     "fold": "1012 ab",
     "housenumber": "1012ab",
     "in": "1012 AB",
+    "latin": null,
     "phrase": "1012 ab",
     "postcode": "1012ab",
     "query_words": [
@@ -398,6 +426,7 @@
     "fold": "東京駅",
     "housenumber": "東京駅",
     "in": "東京駅",
+    "latin": null,
     "phrase": "東 京 駅",
     "postcode": "東京駅",
     "query_words": [
@@ -415,6 +444,7 @@
     "fold": "  ,; ",
     "housenumber": ",;",
     "in": "  ,; ",
+    "latin": null,
     "phrase": "",
     "postcode": "",
     "query_words": [],
@@ -424,6 +454,7 @@
     "fold": "ru de la loi - wetstraat",
     "housenumber": "ruedelaloi-wetstraat",
     "in": "Rue de la Loi - Wetstraat",
+    "latin": null,
     "phrase": "ru de la loi wetstraat",
     "postcode": "ruedelaloiwetstraat",
     "query_words": [
@@ -445,6 +476,7 @@
     "fold": "aroskobing",
     "housenumber": "ærøskøbing",
     "in": "Ærøskøbing",
+    "latin": null,
     "phrase": "aroskobing",
     "postcode": "ærøskøbing",
     "query_words": [
@@ -458,6 +490,7 @@
     "fold": "ouvre",
     "housenumber": "œuvre",
     "in": "Œuvre",
+    "latin": null,
     "phrase": "ouvre",
     "postcode": "œuvre",
     "query_words": [
@@ -471,6 +504,7 @@
     "fold": "dakovo",
     "housenumber": "đakovo",
     "in": "Đakovo",
+    "latin": null,
     "phrase": "dakovo",
     "postcode": "đakovo",
     "query_words": [
@@ -484,6 +518,7 @@
     "fold": "lodz",
     "housenumber": "łódź",
     "in": "Łódź",
+    "latin": null,
     "phrase": "lodz",
     "postcode": "łódź",
     "query_words": [
@@ -497,6 +532,7 @@
     "fold": "istanbul",
     "housenumber": "i̇stanbul",
     "in": "İstanbul",
+    "latin": null,
     "phrase": "istanbul",
     "postcode": "i̇stanbul",
     "query_words": [
@@ -510,6 +546,7 @@
     "fold": "1⁄2 mond",
     "housenumber": "½mond",
     "in": "½ Mond",
+    "latin": null,
     "phrase": "1 2 mond",
     "postcode": "½mond",
     "query_words": [
@@ -527,6 +564,7 @@
     "fold": "cafe krone",
     "housenumber": "cafékrone",
     "in": "Café Krone",
+    "latin": null,
     "phrase": "cafe krone",
     "postcode": "cafékrone",
     "query_words": [
@@ -542,6 +580,7 @@
     "fold": "backerei muller",
     "housenumber": "bäckereimüller",
     "in": "Bäckerei Müller",
+    "latin": null,
     "phrase": "backerei muller",
     "postcode": "bäckereimüller",
     "query_words": [
@@ -557,6 +596,7 @@
     "fold": "metzgerei schafer & sohne",
     "housenumber": "metzgereischäfer&söhne",
     "in": "Metzgerei Schäfer & Söhne",
+    "latin": null,
     "phrase": "metzgerei schafer sohne",
     "postcode": "metzgereischäfersöhne",
     "query_words": [
@@ -574,6 +614,7 @@
     "fold": "hauptstrasse 12a",
     "housenumber": "hauptstraße12a",
     "in": "Hauptstraße 12a",
+    "latin": null,
     "phrase": "hauptstrasse 12a",
     "postcode": "hauptstraße12a",
     "query_words": [
@@ -589,6 +630,7 @@
     "fold": "am weiher 3/1",
     "housenumber": "amweiher3/1",
     "in": "Am Weiher 3/1",
+    "latin": null,
     "phrase": "am weiher 3 1",
     "postcode": "amweiher31",
     "query_words": [
@@ -609,6 +651,7 @@
     "fold": "strasse des 17. juni",
     "housenumber": "straßedes17.juni",
     "in": "Straße des 17. Juni",
+    "latin": null,
     "phrase": "strasse des 17 juni",
     "postcode": "straßedes17juni",
     "query_words": [
@@ -628,6 +671,7 @@
     "fold": "d'artagnan",
     "housenumber": "d'artagnan",
     "in": "D'Artagnan",
+    "latin": null,
     "phrase": "d artagnan",
     "postcode": "dartagnan",
     "query_words": [
@@ -644,6 +688,7 @@
     "fold": "l'isle-adam",
     "housenumber": "l'isle-adam",
     "in": "l'Isle-Adam",
+    "latin": null,
     "phrase": "l isle adam",
     "postcode": "lisleadam",
     "query_words": [
@@ -662,6 +707,7 @@
     "fold": "gross-gerau",
     "housenumber": "groß-gerau",
     "in": "Groß-Gerau",
+    "latin": null,
     "phrase": "gross gerau",
     "postcode": "großgerau",
     "query_words": [
@@ -678,6 +724,7 @@
     "fold": "sankt peter-ording",
     "housenumber": "sanktpeter-ording",
     "in": "Sankt Peter-Ording",
+    "latin": null,
     "phrase": "sankt peter ording",
     "postcode": "sanktpeterording",
     "query_words": [
@@ -696,6 +743,7 @@
     "fold": "aue",
     "housenumber": "aue",
     "in": "Aue",
+    "latin": null,
     "phrase": "aue",
     "postcode": "aue",
     "query_words": [
@@ -709,6 +757,7 @@
     "fold": "queue",
     "housenumber": "queue",
     "in": "Queue",
+    "latin": null,
     "phrase": "queue",
     "postcode": "queue",
     "query_words": [
@@ -722,6 +771,7 @@
     "fold": "haus eule",
     "housenumber": "hauseule",
     "in": "Haus Eule",
+    "latin": null,
     "phrase": "haus eule",
     "postcode": "hauseule",
     "query_words": [
@@ -737,6 +787,7 @@
     "fold": "bayreuth",
     "housenumber": "bayreuth",
     "in": "Bayreuth",
+    "latin": null,
     "phrase": "bayreuth",
     "postcode": "bayreuth",
     "query_words": [
@@ -750,6 +801,7 @@
     "fold": "russelsheim",
     "housenumber": "ruesselsheim",
     "in": "Ruesselsheim",
+    "latin": null,
     "phrase": "russelsheim",
     "postcode": "ruesselsheim",
     "query_words": [
@@ -763,6 +815,7 @@
     "fold": "aoa",
     "housenumber": "æøå",
     "in": "ÆØÅ",
+    "latin": null,
     "phrase": "aoa",
     "postcode": "æøå",
     "query_words": [
@@ -776,6 +829,7 @@
     "fold": "fi ligature",
     "housenumber": "ﬁligature",
     "in": "ﬁ ligature",
+    "latin": null,
     "phrase": "fi ligature",
     "postcode": "ﬁligature",
     "query_words": [
@@ -791,6 +845,7 @@
     "fold": "xii",
     "housenumber": "ⅻ",
     "in": "Ⅻ",
+    "latin": null,
     "phrase": "xii",
     "postcode": "ⅻ",
     "query_words": [
@@ -804,6 +859,7 @@
     "fold": "x2",
     "housenumber": "x²",
     "in": "x²",
+    "latin": null,
     "phrase": "x2",
     "postcode": "x²",
     "query_words": [
@@ -817,6 +873,7 @@
     "fold": "muhlstrasse 1 1⁄2",
     "housenumber": "mühlstraße1½",
     "in": "Mühlstraße 1 ½",
+    "latin": null,
     "phrase": "muhlstrasse 1 1 2",
     "postcode": "mühlstraße1½",
     "query_words": [
@@ -836,6 +893,7 @@
     "fold": "a–b",
     "housenumber": "a–b",
     "in": "A–B",
+    "latin": null,
     "phrase": "a b",
     "postcode": "ab",
     "query_words": [
@@ -851,6 +909,7 @@
     "fold": "st. georgen im schwarzwald",
     "housenumber": "st.georgenimschwarzwald",
     "in": "St. Georgen im Schwarzwald",
+    "latin": null,
     "phrase": "st georgen im schwarzwald",
     "postcode": "stgeorgenimschwarzwald",
     "query_words": [
@@ -870,6 +929,7 @@
     "fold": "72525 munsingen",
     "housenumber": "72525münsingen",
     "in": "72525 Münsingen",
+    "latin": null,
     "phrase": "72525 munsingen",
     "postcode": "72525münsingen",
     "query_words": [
@@ -885,6 +945,7 @@
     "fold": "dzemal",
     "housenumber": "ǆemal",
     "in": "ǅemal",
+    "latin": null,
     "phrase": "dzemal",
     "postcode": "ǆemal",
     "query_words": [
@@ -895,9 +956,208 @@
     ]
   },
   {
+    "fold": "thingvellir",
+    "housenumber": "þingvellir",
+    "in": "Þingvellir",
+    "latin": null,
+    "phrase": "thingvellir",
+    "postcode": "þingvellir",
+    "query_words": [
+      "thingvellir"
+    ],
+    "words": [
+      "thingvellir"
+    ]
+  },
+  {
+    "fold": "seydisfjordur",
+    "housenumber": "seyðisfjörður",
+    "in": "Seyðisfjörður",
+    "latin": null,
+    "phrase": "seydisfjordur",
+    "postcode": "seyðisfjörður",
+    "query_words": [
+      "seydisfjordur"
+    ],
+    "words": [
+      "seydisfjordur"
+    ]
+  },
+  {
+    "fold": "hal qormi",
+    "housenumber": "ħalqormi",
+    "in": "Ħal Qormi",
+    "latin": null,
+    "phrase": "hal qormi",
+    "postcode": "ħalqormi",
+    "query_words": [
+      "hal",
+      "qormi"
+    ],
+    "words": [
+      "hal",
+      "qormi"
+    ]
+  },
+  {
+    "fold": "αθηνασ αθηνασ",
+    "housenumber": "athinasathinas",
+    "in": "Αθήνας ΑΘΗΝΑΣ",
+    "latin": "athinas athinas",
+    "phrase": "αθηνασ αθηνασ",
+    "postcode": "αθήναςαθηνασ",
+    "query_words": [
+      "αθηνασ",
+      "αθηνασ"
+    ],
+    "words": [
+      "αθηνασ",
+      "αθηνασ"
+    ]
+  },
+  {
+    "fold": "гонти",
+    "housenumber": "gonti",
+    "in": "Ґонти",
+    "latin": "gonti",
+    "phrase": "гонти",
+    "postcode": "ґонти",
+    "query_words": [
+      "гонти"
+    ],
+    "words": [
+      "гонти"
+    ]
+  },
+  {
+    "fold": "avinguda del parallel",
+    "housenumber": "avingudadelparal·lel",
+    "in": "Avinguda del Paral·lel",
+    "latin": null,
+    "phrase": "avinguda del parallel",
+    "postcode": "avingudadelparallel",
+    "query_words": [
+      "avinguda",
+      "del",
+      "parallel"
+    ],
+    "words": [
+      "avinguda",
+      "del",
+      "parallel"
+    ]
+  },
+  {
+    "fold": "47а",
+    "housenumber": "47a",
+    "in": "47А",
+    "latin": "47a",
+    "phrase": "47а",
+    "postcode": "47а",
+    "query_words": [
+      "47а"
+    ],
+    "words": [
+      "47а"
+    ]
+  },
+  {
+    "fold": "бл. 62",
+    "housenumber": "bl.62",
+    "in": "бл. 62",
+    "latin": "bl. 62",
+    "phrase": "бл 62",
+    "postcode": "бл62",
+    "query_words": [
+      "бл",
+      "62"
+    ],
+    "words": [
+      "бл",
+      "62"
+    ]
+  },
+  {
+    "fold": "12β",
+    "housenumber": "12v",
+    "in": "12Β",
+    "latin": "12v",
+    "phrase": "12β",
+    "postcode": "12β",
+    "query_words": [
+      "12β"
+    ],
+    "words": [
+      "12β"
+    ]
+  },
+  {
+    "fold": "μποτσαρη αυτη ευβοια ευζωνων",
+    "housenumber": "botsariaytievvoiaevzonon",
+    "in": "Μπότσαρη Αϋτή Εύβοια Ευζώνων",
+    "latin": "botsari ayti evvoia evzonon",
+    "phrase": "μποτσαρη αυτη ευβοια ευζωνων",
+    "postcode": "μπότσαρηαϋτήεύβοιαευζώνων",
+    "query_words": [
+      "μποτσαρη",
+      "αυτη",
+      "ευβοια",
+      "ευζωνων"
+    ],
+    "words": [
+      "μποτσαρη",
+      "αυτη",
+      "ευβοια",
+      "ευζωνων"
+    ]
+  },
+  {
+    "fold": "његошева",
+    "housenumber": "njegoseva",
+    "in": "Његошева",
+    "latin": "njegoseva",
+    "phrase": "његошева",
+    "postcode": "његошева",
+    "query_words": [
+      "његошева"
+    ],
+    "words": [
+      "његошева"
+    ]
+  },
+  {
+    "fold": "хрещатик",
+    "housenumber": "khreshchatik",
+    "in": "Хрещатик",
+    "latin": "khreshchatik",
+    "phrase": "хрещатик",
+    "postcode": "хрещатик",
+    "query_words": [
+      "хрещатик"
+    ],
+    "words": [
+      "хрещатик"
+    ]
+  },
+  {
+    "fold": "თბილისი",
+    "housenumber": "tbilisi",
+    "in": "თბილისი",
+    "latin": "tbilisi",
+    "phrase": "თბილისი",
+    "postcode": "თბილისი",
+    "query_words": [
+      "თბილისი"
+    ],
+    "words": [
+      "თბილისი"
+    ]
+  },
+  {
     "fold": "ss",
     "housenumber": "ß",
     "in": "ß",
+    "latin": null,
     "phrase": "ss",
     "postcode": "ß",
     "query_words": [
@@ -911,6 +1171,7 @@
     "fold": "ss",
     "housenumber": "ß",
     "in": "ẞ",
+    "latin": null,
     "phrase": "ss",
     "postcode": "ß",
     "query_words": [
@@ -924,6 +1185,7 @@
     "fold": "ijsselmeer",
     "housenumber": "ijsselmeer",
     "in": "Ijsselmeer",
+    "latin": null,
     "phrase": "ijsselmeer",
     "postcode": "ijsselmeer",
     "query_words": [
@@ -937,6 +1199,7 @@
     "fold": "ijsselmeer",
     "housenumber": "ijsselmeer",
     "in": "IJsselmeer",
+    "latin": null,
     "phrase": "ijsselmeer",
     "postcode": "ijsselmeer",
     "query_words": [
@@ -950,6 +1213,7 @@
     "fold": "hotel-dieu",
     "housenumber": "hôtel-dieu",
     "in": "Hôtel-Dieu",
+    "latin": null,
     "phrase": "hotel dieu",
     "postcode": "hôteldieu",
     "query_words": [
@@ -966,6 +1230,7 @@
     "fold": "naive cafe",
     "housenumber": "naïvecafé",
     "in": "naïve café",
+    "latin": null,
     "phrase": "naive cafe",
     "postcode": "naïvecafé",
     "query_words": [
@@ -979,8 +1244,9 @@
   },
   {
     "fold": "ооо «ромашка»",
-    "housenumber": "ооо«ромашка»",
+    "housenumber": "ooo«romashka»",
     "in": "ООО «Ромашка»",
+    "latin": "ooo «romashka»",
     "phrase": "ооо ромашка",
     "postcode": "оооромашка",
     "query_words": [

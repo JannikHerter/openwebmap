@@ -35,7 +35,7 @@ export async function fetchOccupancy(
 export function occupancyForCard(venue: VenueOccupancy, hours: string | undefined, now: number) {
   const { timeZone } = venue;
   const schedule = hours ? simpleSchedule(hours) : undefined;
-  const open = (at: number) => !schedule || openAt(schedule, placeNow(new Date(at), timeZone));
+  const open = (at: number) => !schedule || openAt(schedule, placeNow(at, timeZone));
   const at = Date.parse(venue.live?.updated ?? "");
   const fresh = venue.live && now >= at && now < Date.parse(venue.live.until);
   const live = fresh && open(now) && open(at) ? venue.live : undefined;

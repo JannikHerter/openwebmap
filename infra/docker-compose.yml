@@ -174,6 +174,8 @@ services:
       # the terrain archive the map's hillshade uses (a directory mount, so that a terrain
       # update's new file is seen); Valhalla's /height only where it has no height
       PLACES_TERRAIN_FILE: "/srv/tiles/terrain.pmtiles"
+      # the countries and the area of the map (region_json in scripts/data/regions.sh)
+      PLACES_REGION_FILE: "/srv/tiles/region.json"
       PLACES_VALHALLA_URL: "http://valhalla:8002"
       # shared place links' previews in messengers (apps/places/src/preview): the map image is
       # drawn from the basemap with the map's font, the address comes from the geocoder
@@ -187,6 +189,14 @@ services:
       PLACES_CHARGING_OCPDB: "${PLACES_CHARGING_OCPDB:-1}"
       # Swiss and Austrian rain drawn into the radar frames (docs/data-sources/weather.md); 0: DWD's alone
       PLACES_RADAR_FOREIGN: "${PLACES_RADAR_FOREIGN:-1}"
+      # weather warnings of the countries without a feed of their own here, from MeteoAlarm
+      # (docs/data-sources/weather.md#meteoalarm); 0 leaves them out
+      PLACES_METEOALARM: "${PLACES_METEOALARM:-1}"
+      # 1: also place the warnings that name their area only by a code (Belgium's), with
+      # EUMETNET's outlines. Only with its permission (docs/data-sources/licence-requests.md)
+      PLACES_METEOALARM_AREAS: "${PLACES_METEOALARM_AREAS:-0}"
+      # the rest of Europe's rain, from EUMETNET OPERA (docs/data-sources/weather.md); 0: without
+      PLACES_RADAR_OPERA: "${PLACES_RADAR_OPERA:-1}"
       # Swiss live charging (docs/data-sources/charging.md#switzerland); 0 turns it off
       PLACES_CHARGING_BFE: "${PLACES_CHARGING_BFE:-1}"
       # Belgian charge points (docs/data-sources/charging.md#belgium): Eco-Movement's API token,
@@ -195,11 +205,9 @@ services:
       # what the data publishers see; they ask for a way to contact the operator (MobiData BW:
       # an address). Empty: the project's page on GitHub
       PLACES_USER_AGENT: "${PLACES_USER_AGENT:-}"
-      # V8 heap cap (MB). Live heap ~210 MB, mostly the charging feeds, ~300 MB while the
-      # German live charging snapshot downloads (every 6 h). Garbage fills the heap up to the
-      # cap, and up to ~240 MB come on top of it: at 512 the container went over its 768 MB and
-      # was killed (docs/hosting.md#places-memory)
-      NODE_OPTIONS: "--max-old-space-size=${PLACES_HEAP_MB:-432}"
+      # V8 heap cap (MB), and a smaller space for new objects: without it V8 lets ~130 MB of
+      # garbage pile up before it looks (docs/hosting.md#places-memory)
+      NODE_OPTIONS: "--max-old-space-size=${PLACES_HEAP_MB:-432} --max-semi-space-size=16"
     volumes:
       - ../data/places-cache:/data/places-cache
       # the map data, read-only, at the path the gateway has it
@@ -271,6 +279,7 @@ services:
       TRANSIT_GBFS_FEEDS_FILE: "/transit/live/gbfs-feeds.json"
       TRANSIT_STATION_EXITS_FILE: "/transit/live/station-exits.json"
       TRANSIT_OCCUPANCY_FILE: "/transit/live/occupancy.sqlite"
+      TRANSIT_CREDITS_FILE: "/transit/live/feeds.json"
       # park-and-ride and hiking car parks (import-transit.sh)
       # from the region build with the overlays (build-overlays.sh), reloaded when it changes
       TRANSIT_CARPARKS_FILE: "/tiles/carparks.json"

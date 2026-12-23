@@ -21,19 +21,30 @@ sample() {
     sleep 0.2
   done
 }
+# the disk space of the build at its fullest (allocated blocks: files are freed bit by bit)
+sample_disk() {
+  local max=0 now
+  while :; do
+    now=$(du -s --block-size=1 --exclude='*.sqlite' /w 2>/dev/null | cut -f1)
+    ((${now:-0} > max)) && max=$now
+    echo "max_disk=$max" > "$out.disk"
+    sleep 1
+  done
+}
 sample & sp=$!
+sample_disk & dp=$!
 t0=$(date +%s.%N)
 "$@" > "$log" 2>&1; rc=$?
 t1=$(date +%s.%N)
-kill $sp 2>/dev/null; wait $sp 2>/dev/null
+kill $sp $dp 2>/dev/null; wait $sp $dp 2>/dev/null
 {
   echo "rc=$rc"
   echo "wall_s=$(echo "$t1 $t0" | awk '{printf "%.1f", $1-$2}')"
   echo "memory_peak=$(cat $cg/memory.peak)"
-  cat "$out.sample"
+  cat "$out.sample" "$out.disk"
   awk '{print "cpu_" $1 "=" $2}' $cg/cpu.stat | grep -E "usage_usec|user_usec|system_usec"
   awk '{for(i=2;i<=NF;i++){split($i,a,"="); s[a[1]]+=a[2]}} END{print "io_rbytes=" s["rbytes"]+0; print "io_wbytes=" s["wbytes"]+0}' $cg/io.stat
   grep -E "^(oom|oom_kill|max) " $cg/memory.events | awk '{print "events_" $1 "=" $2}'
 } > "$out"
-rm -f "$out.sample"
+rm -f "$out.sample" "$out.disk"
 exit $rc

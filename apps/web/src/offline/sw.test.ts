@@ -134,6 +134,45 @@ const page = (release: string) =>
   `<script type="application/json" id="owm-app-files">["/assets/view-${release}.js",` +
   `"/map-sprites/${release}/dark@2x.png"]</script>`;
 
+describe("languages that aren't in the list of app files", () => {
+  const release = (name: string) =>
+    page(name) +
+    `<script type="application/json" id="owm-language-files">` +
+    `{"es":"/assets/es-${name}.js","pl":"/assets/pl-${name}.js"}</script>`;
+  const release2 = {
+    "/": release("new"),
+    "/manifest.webmanifest": "",
+    "/icon.svg": "",
+    "/icon-192.png": "",
+    "/assets/index-new.js": "",
+    "/assets/view-new.js": "",
+    "/map-sprites/new/dark@2x.png": "",
+    "/assets/es-new.js": "",
+    "/assets/pl-new.js": "",
+  };
+
+  const update = async (used: string[], area = true) => {
+    const shell = new MemoryCache();
+    shell.entries.set("/", new Response(release("old")));
+    for (const file of used) shell.entries.set(file, new Response(""));
+    const caches = new Map([[SHELL, shell]]);
+    if (area) caches.set("owm-area-1", new MemoryCache());
+    files = release2;
+    await worker(caches)();
+    expect(await (await shell.match("/"))?.text()).toBe(release("new"));
+    return [...shell.entries.keys()].filter((file) => /\/(es|pl)-new/.test(file));
+  };
+
+  it("a new release brings only the language this device uses", async () => {
+    expect(await update(["/assets/pl-old.js"])).toEqual(["/assets/pl-new.js"]);
+    expect(await update([])).toEqual([]);
+  });
+
+  it("and none without a saved area", async () => {
+    expect(await update(["/assets/pl-old.js"], false)).toEqual([]);
+  });
+});
+
 describe("the service worker's install", () => {
   const complete = {
     "/manifest.webmanifest": "",

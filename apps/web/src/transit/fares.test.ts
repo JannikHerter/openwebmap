@@ -1,10 +1,14 @@
-import { REGION_CODES } from "@openwebmap/shared/region";
+import { countryAt } from "@openwebmap/shared/countries";
 import { describe, expect, it } from "vitest";
 import type { LngLat } from "../lib/geo.ts";
-import { itineraryFare, nsFareCents, stopCountry } from "./fares.ts";
+import * as fares from "./fares.ts";
 import { frequencies } from "./frequency.ts";
 import { departureGroups } from "./journeyDepartures.ts";
 import type { MotisMode, TransitItinerary, TransitLeg, TransitStop, VehicleKind } from "./motis.ts";
+
+const { nsFareCents } = fares;
+const stopCountry = (s: Parameters<typeof fares.stopCountry>[0]) => fares.stopCountry(s, countryAt);
+const itineraryFare = (it: TransitItinerary) => fares.itineraryFare(it, countryAt);
 
 const stop = (name: string, lngLat: LngLat, stopId?: string): TransitStop => ({
   name,
@@ -82,7 +86,7 @@ const emmerich = stop("Emmerich", [6.242, 51.83], "nl_9999");
 const luxGare = stop("Luxembourg, Gare Centrale", [6.134, 49.6], "lu_000200405060");
 const kirchberg = stop("Luxexpo", [6.177, 49.632], "lu_000200403003");
 const trier = stop("Trier Hbf", [6.652, 49.757], "lu_000500000001");
-// across the Moselle from Grevenmacher, inside Luxembourg's rough outline
+// across the Moselle from Grevenmacher: Luxembourg's operator, a German stop
 const oberbillig = stop("Oberbillig, Kirche", [6.505, 49.71], "lu_000500000053");
 
 describe("stopCountry", () => {
@@ -117,17 +121,17 @@ describe("stopCountry", () => {
       stopCountry({ stopId: "ch_ch:1:sloid:7000:3:5", lngLat: [7.589, 47.547] }),
     ).toBeUndefined();
   });
-  it("uses the outlines for other feeds, but no guess of Germany from them", () => {
+  it("uses the borders for other feeds, but no German fare from them", () => {
     expect(stopCountry(amsterdam)).toBe("nl");
     expect(stopCountry(luxGare)).toBe("lu");
-    // The German fallback for these stops is too uncertain for a fare.
+    // Another feed's stops in Germany: the Deutschlandticket may not be valid on its lines.
     expect(stopCountry(emmerich)).toBeUndefined();
     expect(stopCountry(trier)).toBeUndefined();
-    // Only assign a cross-border stop to France once there is a French outline.
-    const countries: readonly string[] = REGION_CODES;
-    expect(stopCountry({ stopId: "lu_1", lngLat: [6.17, 49.36] })).toBe(
-      countries.includes("fr") ? "fr" : undefined, // Thionville
-    );
+    expect(stopCountry({ stopId: "lu_1", lngLat: [6.17, 49.36] })).toBe("fr"); // Thionville
+  });
+  it("says nothing about them until the borders are loaded", () => {
+    expect(fares.stopCountry(amsterdam)).toBeUndefined();
+    expect(fares.stopCountry(berlinHbf)).toBe("de");
   });
   it("takes Luxembourg from ATP's ids, not the outline", () => {
     expect(stopCountry(oberbillig)).toBeUndefined();

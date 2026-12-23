@@ -21,9 +21,11 @@ function radar(count: number): RadarFramesResponse {
     bounds: [1.5, 45.5, 18.5, 56],
   };
 }
-/** The image of a frame, naming the national products it credits: they're drawn in only then. */
-const image = (id: string) =>
-  `http://localhost:5173/api/places/v1/radar/${id}/image?sources=meteoswiss,geosphere`;
+const API = "http://localhost:5173/api/places/v1/radar";
+/** The image of a frame, naming the products it credits: they're drawn in only then. */
+const image = (id: string) => `${API}/${id}/image?sources=meteoswiss,geosphere,opera`;
+/** A forecast's: another address, as the same frame is measured later. */
+const forecast = (id: string) => image(id).replace("?", "?forecast=1&");
 
 test("rain radar shows one DWD image per frame with a time slider", async () => {
   const app = await openApp("/#map=8/51.0/7.0", { routes: { [FRAMES]: radar(13) } });
@@ -46,7 +48,7 @@ test("rain radar shows one DWD image per frame with a time slider", async () => 
   const credit = document.createElement("div");
   credit.innerHTML = source().attribution;
   expect(credit.textContent).toContain(
-    "Deutscher Wetterdienst (CC BY 4.0), MeteoSwiss (CC BY 4.0), GeoSphere Austria (CC BY 4.0)",
+    "Deutscher Wetterdienst (CC BY 4.0), MeteoSwiss (CC BY 4.0), GeoSphere Austria (CC BY 4.0), EUMETNET OPERA (CC BY 4.0)",
   );
   expect(credit.querySelector("a")?.href).toBe("https://creativecommons.org/licenses/by/4.0/");
 
@@ -54,7 +56,10 @@ test("rain radar shows one DWD image per frame with a time slider", async () => 
   expect(time()).toContain("Now");
   await fill(slider, slider.max);
   expect(time()).toContain("forecast");
-  await waitFor(() => expect(source().url).toBe(image("202611241700")));
+  await waitFor(() => expect(source().url).toBe(forecast("202611241700")));
+  // a server without the rest of Europe: no image around, and no word about where the forecast is
+  expect(app.map.getSource("owm-radar-around")).toBeUndefined();
+  expect(time()).toBe(slider.getAttribute("aria-valuetext"));
   await fill(slider, "4");
   expect(time()).toContain("Now");
   await waitFor(() => expect(source().url).toBe(image("202611241500")));
@@ -62,6 +67,35 @@ test("rain radar shows one DWD image per frame with a time slider", async () => 
   await waitFor(() => expect(source()).toBeUndefined());
   expect(app.map.getLayer("owm-radar")).toBeUndefined();
   expect(screen.queryByRole("slider", { name: "Radar time" })).toBeNull();
+});
+
+test("rain radar shows the rest of Europe around DWD's image, and says where the forecast is", async () => {
+  const around: [number, number, number, number] = [-12.2, 36.5, 31.9, 64.4];
+  const app = await openApp("/#map=5/48.0/2.0", {
+    routes: { [FRAMES]: { ...radar(13), around: { bounds: around } } },
+  });
+  const url = () => app.map.getSource("owm-radar-around")?.url;
+  await click(button("Map layers"));
+  await click(button("Rain radar"));
+  await waitFor(() => expect(url()).toBe(`${API}/202611241500/around?sources=opera`));
+  expect(app.map.getSource("owm-radar-around").coordinates[0]).toEqual([-12.2, 64.4]);
+  // both under the labels, and its pixels end where DWD's image starts
+  const ids = app.map.getStyle().layers.map((l: { id: string }) => l.id);
+  expect(ids.indexOf("owm-radar")).toBe(ids.indexOf("owm-radar-around") + 1);
+  expect(app.map.getLayer("owm-radar-around").paint["raster-resampling"]).toBe("nearest");
+
+  // nobody forecasts there: one grey image around all forecast frames, and the time says so
+  const slider = screen.getByRole<HTMLInputElement>("slider", { name: "Radar time" });
+  expect(app.$(".radar-time")?.textContent).not.toContain("central Europe");
+  await fill(slider, slider.max);
+  await waitFor(() => expect(url()).toBe(`${API}/forecast/around?sources=opera`));
+  expect(app.map.getSource("owm-radar").url).toBe(forecast("202611241700"));
+  expect(app.$(".radar-time")?.textContent).toContain("central Europe only");
+  expect(slider.getAttribute("aria-valuetext")).toContain("forecast, central Europe only");
+
+  await click(button("Rain radar"));
+  await waitFor(() => expect(url()).toBeUndefined());
+  expect(app.map.getLayer("owm-radar-around")).toBeUndefined();
 });
 
 test("rain radar asks again for a frame that loaded slowly", async () => {

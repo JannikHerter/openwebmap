@@ -32,7 +32,8 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
 
 - **MapLibre GL JS** renders the vector basemap. Tiles come from a single
   [PMTiles](https://docs.protomaps.com/pmtiles/) file via HTTP range requests (and the road
-  shields from `shields.pmtiles`, worked out from it ahead of time); the style is
+  shields from `shields.pmtiles`, worked out from it ahead of time); it holds only what our
+  apps read ([map-style.md](map-style.md#slim-tiles), `apps/tiles`); the style is
   our own (`src/map/basemap/`, [map-style.md](map-style.md), ADR 0015), with its own sprite of
   POI icons and road shields (light/dark follow the OS setting, or the choice in the
   settings, `src/lib/theme.ts`). MapLibre (~300 kB
@@ -131,7 +132,7 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
 - **The other tabs' times** come from a search of their own per tab, normally without the turns
   (`directions_type: none`, 1–5 kB). With the car tab open, a bike trip of 20 km or more (straight
   line) is asked for in full instead, exactly as the Bike tab asks when it opens: the router
-  takes 0.3 to 16 s for it, and opening the tab then uses that answer, or joins the search while
+  takes 0.3 s to a few seconds for it, and opening the tab then uses that answer, or joins the search while
   it runs (`sharedSearch.ts`, `fetchModeDuration`). A search over 40 km may still be queued at
   the gateway, so the opened tab then also asks without queueing, takes the first answer and
   cancels the other search (`openTabRide`). The answer stays as long as the tab shows
@@ -150,12 +151,13 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   line may take 45 s instead of the 15 s other routes have: the opened route, a tab's or place
   card's time and the extra alternatives alike (`routeTimeoutMs` in `valhalla.ts`; Android marks the
   request with `SlowSearch`, and `OkHttpApi` sends it with that deadline for the call and for
-  the read, whose 10 s ended every route that took longer). Alone on openwebmap.org a ride near
-  the router's limit of 300 km needs 13 to 16 s, and longer while others search (`hosting.md`,
+  the read, whose 10 s ended every route that took longer). Alone on openwebmap.org a ride of
+  300 km needed 13 to 16 s before the router had lower bounds for bikes ([ADR 0023](decisions/0023-lower-bounds-for-long-routes.md)), and longer while others search (`hosting.md`,
   "Speed of the cores"), so 15 s ended it with "Try again" or left the Bike tab without its
   time. Nearer trips and all car routes keep 15 s, so a lost connection shows as soon as ever.
   Only what nobody waits for (a tab's time, an extra alternative) gets 45 s from 40 km on, because
-  it may queue at the gateway first. Android marks that with `BackgroundSearch` instead, and sends
+  it may queue at the gateway first. A ride beyond 300 km (the limit is 1,000) is only asked for by
+  the opened Bike tab: the tab shows no time before, and there are no extra alternatives. Android marks that with `BackgroundSearch` instead, and sends
   it in slots of its own, so that it can't keep the opened ride waiting on the phone either.
 - **Public transport** (`src/transit`) is a fourth travel mode: `motis.ts` calls MOTIS'
   `/plan` and `/stoptimes` (typed against a hand-written subset of its OpenAPI) and converts
@@ -259,7 +261,8 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   overlap tile reads, 16 more can wait, and requests for the same image share one drawing.
   The worker exits after a minute idle. The service keeps the last 64 images keyed by the
   basemap file and the view. People and search engines get the app as before.
-- **Languages**: English, German, Dutch, French, Turkish and Arabic (`src/lib/i18n.ts`, one
+- **Languages**: English, German, Dutch, French, Turkish and Arabic, and seven that may miss a
+  text ([i18n.md](i18n.md#languages-that-may-miss-texts)) (`src/lib/i18n.ts`, one
   JSON file per language in `src/lib/locales/`, loaded
   at startup; right-to-left layout for Arabic). Map labels, search, Valhalla's instructions
   and the voice follow the UI language where they have it ([i18n.md](i18n.md)).
@@ -305,9 +308,15 @@ A small Node process, designed to run as a **single instance per routing graph**
    matches are rejected: shorter than 0.6× or longer than 1.6× the expected length.
 3. **State** (`src/state.ts`) keeps the latest snapshot of every source; stale snapshots
    expire after 4 missed polls.
-4. **Live traffic writer** (`src/live-traffic.ts`) merges the per-edge speeds of all sources
+   Long loops of a poll (XML, 65,000 cached matches) let requests in every ~10 ms
+   (`src/turns.ts`).
+4. **Live traffic writer** (`src/live-traffic.ts`) runs in a thread of its own
+   (`src/live-thread.ts` starts `src/live-worker.ts`): each write works on all live edges at
+   once, which held up every request for 0.4 to 1 s, and for 3 to 10 s after a start. The
+   thread keeps the sources' speeds (typed columns, `src/edge-speeds.ts`), merges them
    (closures win, otherwise the slowest speed) and writes only changed slots into
-   `traffic.tar` via `packages/valhalla-traffic`. It writes the **shortcut edges** too:
+   `traffic.tar` via `packages/valhalla-traffic`. If it dies, the process ends and is started
+   again. It writes the **shortcut edges** too:
    Valhalla's bidirectional A* (car routes over `max_timedep_distance`, 500 km) and its
    matrix route over shortcuts, which stand for a chain of regular edges on levels 0 and 1,
    and read only the shortcut's own slot. A shortcut is closed when one of its edges is,
@@ -319,7 +328,7 @@ A small Node process, designed to run as a **single instance per routing graph**
    `GetShortcut`), then that shortcut's recovery. So it costs what the feeds cover, not what
    the graph has: ~15 MB for the ~120 k edges with live data in DE+NL+BE+LU (a full index of
    all 724 k shortcuts over 6.7 M edges was 56 MB and 10–20 s at every start, and would grow
-   with every country). The first write after a start looks up all edges (~5 s, blocking);
+   with every country). The first write after a start looks up all edges (2 to 5 s);
    later writes only new ones. As a sanity check it is skipped when the tile extract and
    `traffic.tar` disagree on a tile's edge count (a mismatched pair of builds).
    On startup the writer resets what a crashed predecessor left in the archive. It reads only
@@ -361,7 +370,9 @@ the GBFS feeds, `src/gbfs/`), and gives MOTIS the times to the stops as offsets 
 - `src/access.ts`, `src/tree.ts`: walking trees, placing stops on them, paths.
 - `src/rental.ts`: walk → vehicle → ride → return → walk, start side, destination side,
   whole trip.
-- `src/gbfs/`: GBFS v1–v3 parsers, poller, store with spatial queries and geofencing.
+- `src/gbfs/`: GBFS v1–v3 parsers, poller (a worker thread), store with spatial queries and
+  geofencing. It keeps every system compressed and builds those a plan comes near
+  ([memory](data-sources/transit.md#bike-and-scooter-sharing-gbfs)).
 
 ### Geocoding (`apps/geocoder`)
 
@@ -385,9 +396,18 @@ are Nominatim's:
   Wikidata item has no article (and no translations). About 230 places in DE/NL/BE/LU.
 
 - Named places, streets and postcodes are documents of a tantivy index: edge n-grams and whole
-  words of all names (default, de/nl/en/fr, alt/old/…) and of the address (street for POIs,
+  words of all names (default, de/nl/en/fr, alt/old/…; more languages below) and of the address (street for POIs,
   district, city, county, state, postcode, country), tags (`kv:amenity=cafe`, type, flags)
   and map cells at z4/7/10/12/14. Unnamed shops, ATMs … with an address are documents too.
+- Names in more languages: every place has its local name and `LANGUAGES` (de, nl, en, fr), plus
+  the other languages spoken in its country (`languages` in `countries.json`: Swedish in
+  Finland, Catalan in Spain). Towns, regions, countries and well-known places (importance from
+  0.3) also have `PLACE_LANGUAGES` (`import-geocoder.sh`), the languages of Europe and of the
+  apps: people look up "Kopenhaga" and "Viyana", but not a Danish bakery in Polish. A country's
+  names in those languages aren't in its places' addresses (they would make the index a sixth bigger):
+  the search takes "Yunanistan" off the end of a query and looks in Greece. Names in
+  Greek, Cyrillic or Georgian letters get a Latin spelling (`translit.rs`, name key `latn`,
+  never shown), so "Ermou" finds "Ερμού".
 - House numbers are no text documents (in Photon they are 80 % of the index): they are
   records in `hn.bin`, grouped under their street and looked up by number once the street
   matched. A street whose houses name it but that has no named way of its own becomes a
@@ -415,8 +435,9 @@ are Nominatim's:
   Format version 3 (2026-12): 43 % of version 2's size with the same answers
   ([research/2026-12-search-index-size.md](research/2026-12-search-index-size.md)); the
   geocoder still reads version 2 indexes.
-- House numbers OSM lacks can come from the official address registers (LU, BE, German
-  states; `docs/data-sources/addresses.md`): `geocoder conflate` skips what the index already
+- House numbers OSM lacks can come from the official address registers (LU, BE, AT, CH,
+  LI and five German states from the publishers, ten more and further countries through Overture's `addresses`
+  theme; `docs/data-sources/addresses.md`): `geocoder conflate` skips what the index already
   has and writes the rest as dump lines under the address of the OSM street they belong to;
   the build reads them after the dumps and drops a register number its street has from OSM.
   They have no OSM id, and conflate doesn't count them, so the next import (which compares
@@ -432,11 +453,14 @@ are Nominatim's:
 - A house number of a named place or of an unnamed shop (a café with an address) points to
   that place's document instead of carrying its own OSM id: an address search returns the
   café, once, as Photon does.
-- The build streams the dumps through external sorts; the sort buffers, the indexing heap
-  and the string tables are fractions of `GEOCODER_MEM_MB`, so memory is bounded (measured
-  below; parsing runs on several threads). The documents don't depend on the order the
-  threads finish in: two builds of the same dumps with the same memory setting give the same
-  index files, with any number of threads (but for the build time in `meta.json` and the
+- The build streams the dumps through external sorts, every phase on all threads: parsing,
+  merging the streets, the documents (records, dictionary compression and text index in one
+  pass) and the reverse grid each work on ranges of the sorted records side by side
+  (`build.rs`). The sort buffers and the indexing heap are fractions of `GEOCODER_MEM_MB`;
+  what grows with the region is the distinct addresses with their names
+  ([research/2026-12-search-index-europe.md](research/2026-12-search-index-europe.md)). Two
+  builds of the same dumps give the same index files, with any number of threads and any
+  memory setting (but for the build time in `meta.json` and the
   names of tantivy's files). A hidden street takes its names and address from the first of
   its houses in the dump. It fails on a truncated or broken dump (more than
   0.1 % unparseable or non-UTF-8 lines) and never writes into an existing index.
@@ -463,6 +487,8 @@ whose global matches are fewer than asked for skips its per-cell variants (they 
 anything), which keeps full addresses fast. A name too common for the global cut
 ("Bahnhofstraße": thousands) with fewer than three matches in those cells is looked up in
 wider blocks around the point (±15, ±40, ±60, ±110, ±300 km) until the nearest few are in.
+The country at the map's centre (that of the nearest place or house) has a pool of its own: however
+many countries the index has, their better-known places can't crowd out this one's.
 Scoring is
 Photon's in two steps: a selection score (BM25-like text + importance + location, weighted
 like Photon's function score) keeps `limit × 1.5` candidates, which are ranked by text match,
@@ -470,18 +496,59 @@ Photon's reranker (ported), importance and its location-bias formula. A query th
 place's own name (the one on the map, "Museumsinsel") is as exact for the reranker as its name
 in the request language ("Museum Island"), only a tie goes to the name in the request language
 (the city of Tournai before its district, "Dornick" in German, which would otherwise stand for
-both; from nearby, the district's nearer centre still wins). Typos: like Photon's lenient retry
+both; from nearby, the district's nearer centre still wins); another name typed whole counts more
+than the start of this one ("Avenue Clemenceau" of "Avenue Clemenceau - Clemenceaulaan").
+
+An index of many countries needs four more rules, none of them about single places or countries:
+
+- **Importance is levelled between countries.** It comes from Wikipedia, and the median village has
+  0.56 in France, 0.52 in Spain, 0.23 in Germany, because bots wrote articles about every French
+  village in dozens of languages. Where the median is above 0.37 (that of Switzerland, the highest
+  without them), it counts as 0.37, and a place 0.12 above it, a city, keeps its own. Computed when
+  the index is opened, so the index format is the same.
+- **A place abroad loses up to 0.3 of its location score**, in full from 100 km on. Zoomed out, a
+  "Saint-Denis" 200 km away counts as nearly as near as the one 20 km away.
+- **A short name typed in full, far away** ("Ton", a village in Italy, from Cologne) loses up to 0.5
+  while the word may go on ("Tongasse"): in part from 600 km, in full from 900 km on.
+- **Well-known places lose nothing for being abroad or far away** (less from importance 0.45, nothing
+  from 0.6): "Lissabon" is found from anywhere. The two best-known places of exactly the typed name are
+  always ranked, from importance 0.5 on, however many streets around the map are called so.
+
+At zoom 4 and below a position gives no location score. It says the country (places abroad lose
+0.25, well-known ones nothing) and how far away a short name is (the third rule). The apps ask their
+"anywhere" request that way, with the map's centre to 0.1°.
+
+Typos: like Photon's lenient retry
 (fuzzy words, one word may be missing), when nothing matched every word with a good name match,
 wherever it is (near the map is no criterion: on a wide view it is the whole region); a typo
 result is reranked as if the query had been typed right, corrected by one of its names at a
 time ("brandenburgr tor" by "Brandenburger Tor", not by the closest words of all names:
-"brandenburg" from "Brandenburg Gate").
+"brandenburg" from "Brandenburg Gate"). Two things keep them affordable on an index of Europe. A last
+word of three or four letters still being typed fits hundreds of thousands of words one edit
+away ("tor": 283,000), so it is compared with the names of the places the other words found
+(up to 4,000, then the word list after all). And of "at least two of three words" only the two
+rarest are read, the common one is asked about their places (`at_least.rs`).
 A street typed as one word after a stem ending in "-er" ("rastatterstraße", "bremerheerstraße";
 the abbreviation "rastatterstr" too, in the last word or when nothing near the map matched as
 typed) is searched written apart as well ("Rastatter Straße", as German writes streets named
 after a place; the two words next to each other in the name, a complete street word as a whole
 word, the last word as a prefix like every last word); those results rank 0.2 below the same
 name as typed.
+How addresses are written differs by country and is one table, `src/countries.json`, a row per
+country: postcode patterns ("999 99", "a99 xxxx", "lv-9999"; their parts are no house numbers),
+abbreviations ("bd" = "boulevard"), the words for each kind of street in the country's
+languages (`kinds`: "Avenida" finds Barcelona's "Avinguda"), generic street words OSM leaves out ("ulica Długa" is
+"Długa"), street words written in one with the name ("Vesterbrogade"), houses with two numbers
+("1234/12", either is used alone), blocks ("бл. 62"), flats' own numbers (Norway's "H0201") and the order of the parts. Only the rows of
+the countries in the index apply, so adding a country can't change what "110 00" means in a
+region without Czechia. The query is searched as typed first. Only when nothing matched well, or
+no house was found for a house number, is it searched in other words (`Rules::rewrites`): in Latin letters, without the
+flat ("Długa 5 m. 3", "Vesterbrogade 12, 2. tv"; "21/9" and "16-14" are tried as one house's number before
+number 21 and 16), "no." and "s/n" and with either way to write
+an abbreviation, without the generic street word, and with the street word joined to the name;
+these results rank 0.2 below the same match as typed. An offline region's file has the rows of its
+countries, so the Android port has no table of its own
+(`testdata/address-vectors.json` compares the two).
 While a word is being typed (no trailing space) it counts as a prefix even where it is a
 whole word ("Haupt" in "Landpension Haupt" is no better than in "Hauptstraße"); names that
 start with the query get a selection bonus like Photon's `name.prefix` field, a name that is
@@ -581,7 +648,7 @@ limit, Photon 1.3 with 4 GB heap and no limit):
 | typing round (up to 4 parallel requests), 1 client, p50 / p95 / p99 | 12.6 / 32.1 / 48.3 ms | 3.9 / 15.1 / 33.9 ms |
 | `/reverse` and nearby (`osm_tag`), 1 client, p95 | 9.8 / 9.4 ms | 4.6 / 6.0 ms |
 | throughput, 8 clients | 413 req/s | 1,905 req/s (2,450–2,630 when its index stays in the page cache) |
-| build (DE+NL+BE+LU) | ~55 min, 8 GB heap | 18–24 min, own memory 3.5–4.0 GB (`GEOCODER_MEM_MB=2500`; VmHWM, which counts mapped files too, 3.8–5.3 GB), ~16 GB temporary disk (format 2; format 3: ~0.3× its index, measured on BE + LU) |
+| build (DE+NL+BE+LU; the builder before 2026-12-23, now see `import-geocoder.sh`) | ~55 min, 8 GB heap | 18–24 min, own memory 3.5–4.0 GB (`GEOCODER_MEM_MB=2500`; VmHWM, which counts mapped files too, 3.8–5.3 GB), ~16 GB temporary disk (format 2; format 3: ~0.3× its index, measured on BE + LU) |
 
 Recall (R@1 / R@5, %), same queries and hit rules, tuning set | holdout:
 
@@ -609,16 +676,16 @@ warm-up pass after a cold start. **Planet** (not built yet; extrapolated from Ph
 planet index, ×6.5, for format 2): ~36 GB index, ~2.5 h build on 5 threads, ~140 GB disk while
 building; format 3 should take less than half of the index and a fifth of that disk
 ([research/2026-12-search-index-size.md](research/2026-12-search-index-size.md)).
-Its memory should stay near the measured ~1.5× `GEOCODER_MEM_MB` (the sort buffers, the
-indexing heap and the string tables are fractions of it; what isn't — one street's houses at a
-time, the country names — is small), but that is a design bound, not a measurement.
+**All of Europe** is measured (2026-12-23, from GraphHopper's Europe dump, Russia included): 39.7 M
+documents, 114 M house numbers, a 15 GB index, built on GitHub runners in 34.5 min (4 GB of its own memory)
+and 50 min (2.3 GB, a slower machine) ([research/2026-12-search-index-europe.md](research/2026-12-search-index-europe.md)).
 
 ### Map layers: aerial imagery and terrain
 
 - **Satellite**: open orthophotos of the national/state mapping agencies, fetched and cached
   by the places service (`/v1/imagery/{z}/{x}/{y}`, ADR 0008, `data-sources/imagery.md`).
   The web app draws them under translucent roads and light labels (hybrid style).
-- **Terrain**: a Mapterhorn PMTiles extract (`data/tiles/terrain.pmtiles`, z0–12, 1.5 GB):
+- **Terrain**: a Mapterhorn PMTiles extract (`data/tiles/terrain.pmtiles`, z0–12, 1.9 GB):
   hillshade, 3D relief while tilted, and contour lines computed in the browser
   (maplibre-contour, lazy-loaded). See `data-sources/terrain.md`. The places service reads
   ground heights from it too (the weather card's station), so the serve host keeps no
@@ -626,9 +693,48 @@ time, the country names — is small), but that is a design bound, not a measure
 - **Rain radar**: the DWD composite with its two-hour nowcast, proxied and cached by the
   places service (`/v1/radar/…`, `data-sources/weather.md`), with a time slider. In
   Switzerland, Liechtenstein and Austria the places service draws MeteoSwiss's radar and
-  GeoSphere Austria's nowcast into DWD's frames (for clients that credit them).
+  GeoSphere Austria's nowcast into DWD's frames (for clients that credit them). The rest of
+  Europe is EUMETNET OPERA's composite, in a second, coarser image around DWD's; it has no
+  forecast.
 - The layer choice is kept in `localStorage`; the style is rebuilt from one options object
   (`map/style.ts`), and our overlays (traffic, routes, radar) are carried over.
+
+### The region
+
+Which countries a server has is one list, `SERVED` in `scripts/data/regions.sh`. Its table has
+every European country's inputs and box; the downloads, the map's box
+and the offline regions follow from it. The apps learn it from the server:
+
+```json
+{"format":1,"version":"20261208","countries":["de","nl","be","lu","at","ch","li"],
+ "bounds":[2.5,45.8,17.2,55.1],"roadLimitM":5000000}
+```
+
+- `region_json` (regions.sh) writes `/tiles/region.json` as the last file of a tile build, and
+  `swap` renames it in after the tiles. A local `update-region.sh` publishes the tiles before the
+  new routing graph is ready: until then a new country has a map and "No route found". The gateway serves it with `no-cache`, and answers 204 while there is
+  none.
+- The web app (`src/lib/servedRegion.ts`) and the Android app (`core/api/RegionStore.kt`) start
+  with what this server said last time, or with the values they were built with
+  (`packages/shared/src/region.ts` and `RegionData.kt`, generated by
+  `scripts/data/region-clients.ts`). They ask once per start and never wait for the answer: the
+  web app after the first map is drawn, the phone once the map's style is loaded, the car when
+  it connects. A change applies to the open map. The embed asks too, but keeps nothing.
+- `bounds` is where the detailed map is: the world overview is drawn only outside it, and the camera
+  stays near it. `countries` explains a missing route ("OpenWebMap doesn't cover this country
+  yet"): the router is asked first. `roadLimitM` is Valhalla's limit for cars
+  (`ROAD_ROUTE_LIMIT_M` in regions.sh, the same for every set of countries).
+- The places service reads the same file from its tiles mount (`PLACES_REGION_FILE`, every 10
+  minutes) for what it proxies, keeps and passes on.
+
+**Which country a point is in** doesn't depend on the server: `countryAt`
+(`packages/shared/src/countries.ts`, `core/geo/Countries.kt` on Android) has the borders of 52
+countries and territories in 69 kB of text (`borders.ts`, from OpenStreetMap by
+`scripts/data/country-borders.ts`), territorial waters included. More than 500 m from a border it
+agreed with OpenStreetMap's exact lines at all 5,020 test points, between 300 and 500 m at all but
+one of 2,487. Outside these countries it answers nothing. The web app loads the borders only when
+something needs them. What names its country itself goes first: a search result, the
+router's `admins`, a stop's id.
 
 ### Basemap: Protomaps PMTiles
 
@@ -645,7 +751,10 @@ cacheable by any CDN; no tile server process.
 4. The writer sets those edges, and the shortcuts over them, to "closed" (speed 0) in
    `traffic.tar`.
 5. The next `/route` request with `date_time.type = 0` avoids the closure, whether Valhalla
-   uses its time-dependent A* (under 500 km) or bidirectional A* (over shortcuts).
+   uses its time-dependent A* (under 500 km) or bidirectional A* (over shortcuts). Both look
+   first where the way over the empty network is shortest, by the lower bounds that
+   `build-routing.sh` computes for each graph ([ADR 0023](decisions/0023-lower-bounds-for-long-routes.md)).
+   The costs that decide are the live ones.
 6. The web app shows the closure (with source + age) and lists it under "traffic reports
    along this route" if a route still uses the road.
 

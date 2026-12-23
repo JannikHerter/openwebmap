@@ -342,5 +342,5 @@ describe("Swiss charging points (BFE, OICP)", () => {
     } finally {
       vi.useRealTimers();
     }
-  });
+  }, 60_000); // (ten hours of polls, each with its files)
 });

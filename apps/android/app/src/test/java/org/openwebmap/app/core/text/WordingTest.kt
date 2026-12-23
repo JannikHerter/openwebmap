@@ -56,6 +56,16 @@ class WordingTest {
         assertEquals("Turn right. Then, in 100 feet, turn left.", spokenInstruction(joined, miles))
         assertEquals("Then, in less than 30 feet, turn left.", spokenInstruction("Then, in less than 10 meters, turn left.", miles))
         assertEquals(joined, spokenInstruction(joined, english))
+        // the same joint in Valhalla's Spanish, Italian and Polish
+        assertEquals("Después, en 100 feet, Gire.", spokenInstruction("Después, en 30 metros, Gire.", miles))
+        assertEquals("poi, tra 100 feet , Svolta.", spokenInstruction("poi, tra 30 metri , Svolta.", miles))
+        assertEquals("Następnie za 100 feet: Skręć.", spokenInstruction("Następnie za 30 m: Skręć.", miles))
+        assertEquals("za mniej niż 30 feet: Skręć.", spokenInstruction("za mniej niż 10 metrów: Skręć.", miles))
+        // … Portuguese, Czech, Danish and Swedish
+        assertEquals("Depois, em 100 feet, Vire.", spokenInstruction("Depois, em 30 metros, Vire.", miles))
+        assertEquals("Poté za 100 feet, Odbočte.", spokenInstruction("Poté za 30 metrů, Odbočte.", miles))
+        assertEquals("Derefter, om 100 feet, Drej.", spokenInstruction("Derefter, om 30 meter, Drej.", miles))
+        assertEquals("Därefter, i mindre än 30 feet, Sväng.", spokenInstruction("Därefter, i mindre än 10 meter, Sväng.", miles))
     }
 
     // ---- street names in one language ----

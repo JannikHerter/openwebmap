@@ -4,11 +4,19 @@
  * format translation platforms such as Weblate edit); English is part of the bundle, the
  * others load at startup (`languageReady`), so each visitor downloads only their own.
  *
- * Add a language: a JSON file with every key of en.json, an entry in LANGUAGES and in LOADERS.
- * A missing key is a type error (LOADERS), the plural forms a language needs are checked by
- * i18n.test.ts.
+ * Add a language: docs/i18n.md#adding-a-language. In the languages of REQUIRED_LANGUAGES a
+ * missing key is a type error (LOADERS) and i18n.test.ts checks the plural forms; the others may
+ * miss a text, which is then English.
  */
+import {
+  type FollowingLanguageId,
+  LANGUAGES,
+  type LanguageId,
+  type RequiredLanguageId,
+} from "./languages.ts";
 import en from "./locales/en.json" with { type: "json" };
+
+export { LANGUAGES, type LanguageId, type RequiredLanguageId };
 
 type EnKey = keyof typeof en;
 
@@ -28,39 +36,31 @@ export type MessageKey = Exclude<EnKey, `${PluralKey}_${PluralCategory}`>;
 export type Dictionary = Record<EnKey, string> &
   Partial<Record<`${PluralKey}_${Exclude<PluralCategory, "one" | "other">}`, string>>;
 
-/** UI languages, each named in its own language. */
-export const LANGUAGES = [
-  { id: "en", name: "English", locale: "en-US" },
-  { id: "de", name: "Deutsch", locale: "de-DE" },
-  { id: "nl", name: "Nederlands", locale: "nl-NL" },
-  { id: "fr", name: "Français", locale: "fr-FR" },
-  { id: "tr", name: "Türkçe", locale: "tr-TR" },
-  // Latin digits: route numbers, Valhalla's text and the map show them (docs/i18n.md#arabic).
-  // Valhalla has no Arabic instructions: they and the voice stay English (`speechLanguage`).
-  { id: "ar", name: "العربية", locale: "ar-u-nu-latn", dir: "rtl", narration: "en" },
-] as const satisfies ReadonlyArray<{
-  id: string;
-  name: string;
-  /** BCP-47 tag for number/date formatting and, without `narration`, Valhalla and the voice. */
-  locale: string;
-  dir?: "rtl";
-  /** The language of route instructions and the voice when Valhalla doesn't have this one. */
-  narration?: string;
-}>;
-
-export type LanguageId = (typeof LANGUAGES)[number]["id"];
 type Language = (typeof LANGUAGES)[number] & {
   dir?: "rtl";
   narration?: LanguageId;
 };
 
-/** One file (chunk) per language, loaded on startup: a missing key is a type error here. */
-const LOADERS: Record<Exclude<LanguageId, "en">, () => Promise<{ default: Dictionary }>> = {
+/** One file (chunk) per language, loaded on startup. */
+const LOADERS: Record<
+  // a missing key is a type error here
+  Exclude<RequiredLanguageId, "en">,
+  () => Promise<{ default: Dictionary }>
+> &
+  // may miss keys (English instead); also has the labels of osmLabels.ts and missingPlace.ts
+  Record<FollowingLanguageId, () => Promise<{ default: Record<string, string> }>> = {
   de: () => import("./locales/de.json"),
   nl: () => import("./locales/nl.json"),
   fr: () => import("./locales/fr.json"),
   tr: () => import("./locales/tr.json"),
   ar: () => import("./locales/ar.json"),
+  es: () => import("./locales/es.json"),
+  it: () => import("./locales/it.json"),
+  pl: () => import("./locales/pl.json"),
+  pt: () => import("./locales/pt.json"),
+  cs: () => import("./locales/cs.json"),
+  da: () => import("./locales/da.json"),
+  sv: () => import("./locales/sv.json"),
 };
 
 const LANGUAGE_KEY = "owm:language";
@@ -126,7 +126,9 @@ export const speechLanguage: LanguageId = current.narration ?? current.id;
 /** BCP-47 tag for Valhalla's `directions_options.language` and the voice. */
 export const speechLocale: string = languageOf(speechLanguage)?.locale ?? "en-US";
 
-let dict: Dictionary = en;
+type Texts = Record<string, string>;
+
+let dict: Texts = en;
 let ready = language === "en";
 
 /**
@@ -148,12 +150,12 @@ async function loadLanguage(): Promise<void> {
 
 let warned = false;
 
-function lookup(d: Dictionary, key: string): string {
+function lookup(d: Texts, key: string): string {
   if (!ready && !warned && import.meta.env?.DEV) {
     warned = true;
     console.warn(`t("${key}") before languageReady: call it inside a function, not at import`);
   }
-  return (d as Record<string, string>)[key] ?? (en as Record<string, string>)[key] ?? key;
+  return d[key] ?? (en as Texts)[key] ?? key;
 }
 
 function fill(text: string, params?: Record<string, string | number>): string {
@@ -169,15 +171,15 @@ export function t(key: MessageKey, params?: Record<string, string | number>): st
 
 const pluralRules = new Map<string, Intl.PluralRules>();
 
-/** The plural form for `n` in a language, falling back to `_other`. */
-function plural(d: Dictionary, lang: string, key: PluralKey, n: number): string {
-  let rules = pluralRules.get(lang);
+/** The plural form for `n` in a language (by its locale), falling back to `_other`, and to English without one. */
+function plural(d: Texts, tag: string, key: PluralKey, n: number): string {
+  if (d !== en && d[`${key}_other`] === undefined) return plural(en, "en", key, n);
+  let rules = pluralRules.get(tag);
   if (!rules) {
-    rules = new Intl.PluralRules(lang);
-    pluralRules.set(lang, rules);
+    rules = new Intl.PluralRules(tag);
+    pluralRules.set(tag, rules);
   }
-  const forms = d as Record<string, string>;
-  return forms[`${key}_${rules.select(n)}`] ?? lookup(d, `${key}_other`);
+  return d[`${key}_${rules.select(n)}`] ?? lookup(d, `${key}_other`);
 }
 
 /**
@@ -185,7 +187,18 @@ function plural(d: Dictionary, lang: string, key: PluralKey, n: number): string 
  * "2 przystanki" / "5 przystanków". `{n}` in the text is replaced by `n` unless `params` has it.
  */
 export function tn(key: PluralKey, n: number, params?: Record<string, string | number>): string {
-  return fill(plural(dict, language, key, n), { n, ...params });
+  return fill(plural(dict, locale, key, n), { n, ...params });
+}
+
+/**
+ * One of a table's labels (place types, cuisines …) in the UI language. The tables name the
+ * required languages; the others have theirs in their dictionary, under `key`.
+ */
+export function label(
+  labels: Record<RequiredLanguageId, string>,
+  key: `${"kind" | "cuisine" | "attribute" | "missingKind"}.${string}`,
+): string {
+  return (labels as Texts)[language] ?? dict[key] ?? labels.en;
 }
 
 /** `t` for what the voice says and Valhalla-adjacent text, in `speechLanguage`. */

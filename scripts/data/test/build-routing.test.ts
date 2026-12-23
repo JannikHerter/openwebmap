@@ -9,6 +9,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  statSync,
   symlinkSync,
   truncateSync,
   writeFileSync,
@@ -28,7 +29,8 @@ const calls = () =>
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "owm-build-routing-"));
   mkdirSync(join(root, "scripts/data"), { recursive: true });
-  copyFileSync(join(SCRIPTS, "build-routing.sh"), join(root, "scripts/data/build-routing.sh"));
+  for (const f of ["build-routing.sh", "packed-files.sh"])
+    copyFileSync(join(SCRIPTS, f), join(root, "scripts/data", f));
   writeFileSync(
     join(root, "scripts/data/regions.sh"),
     "GEOFABRIK_EXTRACTS=(europe/germany europe/netherlands)\nCOUNTRY_RELATIONS=(90 91)\nOVERTURE_COUNTRIES=(DE NL)\n",
@@ -39,6 +41,12 @@ beforeEach(() => {
     {
       mode: 0o755,
     },
+  );
+  // compiles the patched image, prints its name
+  writeFileSync(
+    join(root, "scripts/data/build-routing-valhalla.sh"),
+    `#!/bin/sh\necho compiled >>"${root}/calls.log"\necho localhost/valhalla-build:test\n`,
+    { mode: 0o755 },
   );
   mkdirSync(join(root, "infra/valhalla"), { recursive: true });
   writeFileSync(join(root, "infra/valhalla/Dockerfile"), "ARG BASE=example/valhalla:1\n");
@@ -74,6 +82,9 @@ case "$1" in
     out=$(echo "$*" | sed -n 's/.* -v \\([^ ]*\\):\\/custom_files .*/\\1/p')
     case "$*" in
       *"--entrypoint valhalla_build_admins"*) admins; exit "$STUB_ADMINS_EXIT" ;;
+      *"--entrypoint valhalla_build_lower_bounds"*)
+        echo bounds >"$out/lower-bounds.building/road.bounds"
+        exit "\${STUB_BOUNDS_EXIT:-0}" ;;
       *"--name owm-valhalla-build"*)
         cp "$out/valhalla.json" "$out/build.json"
         [ "$STUB_RESET_CACHE" != 1 ] || echo '{"mjolnir":{"max_cache_size":200000000}}' >"$out/valhalla.json"
@@ -107,6 +118,7 @@ function buildRouting(
           STUB_CODES: "DE NL",
           STUB_BOUNDARIES_EXIT: "0",
           STUB_ADMINS_EXIT: "0",
+          VALHALLA_IMAGE: "example/our-valhalla:1",
           ...env,
         },
         timeout: 30_000,
@@ -129,7 +141,7 @@ describe("build-routing.sh", () => {
       "tiles\n",
     );
     expect(readFileSync(join(root, "data/valhalla/valhalla_tiles.tar"), "utf8")).toBe("live graph");
-    expect(existsSync(join(root, "data/valhalla-next/valhalla_tiles/loose.gph"))).toBe(true);
+    expect(existsSync(join(root, "data/valhalla-next/valhalla_tiles"))).toBe(false);
     expect(readFileSync(join(root, "data/valhalla-next/region.inputs"), "utf8")).toBe(
       `${inputs}\n`,
     );
@@ -138,12 +150,64 @@ describe("build-routing.sh", () => {
     expect(config("valhalla.json")).toEqual({ max_cache_size: 1_000_000_000 });
   });
 
+  it("builds with the patched image, the bounds with the service's, the rest with upstream's", async () => {
+    const r = await buildRouting();
+    expect(r.code, r.out).toBe(0);
+    const runs = calls().match(/^docker run .*$/gm) ?? [];
+    const build = runs.filter((run) => run.includes("--name owm-valhalla-build"));
+    expect(build).toHaveLength(1);
+    expect(build[0]).toContain("--entrypoint bash localhost/valhalla-build:test -c");
+    expect(build[0]).toContain("-e VALHALLA_EXTRACT_MOVE=1 -e VALHALLA_RELEASE_INPUT=0 ");
+    const others = runs.filter(
+      (run) => run !== build[0] && !run.includes("--entrypoint valhalla_build_lower_bounds"),
+    );
+    expect(others.length).toBeGreaterThan(0);
+    for (const run of others) expect(run).toContain("example/valhalla:1");
+  });
+
+  it("can build with upstream's image, without compiling ours", async () => {
+    const r = await buildRouting({ VALHALLA_BUILD_IMAGE: "upstream" });
+    expect(r.code, r.out).toBe(0);
+    expect(calls()).not.toContain("compiled");
+    expect(calls()).toContain("--entrypoint bash example/valhalla:1 -c");
+    expect(existsSync(join(root, "data/valhalla-next/valhalla_tiles"))).toBe(false);
+  });
+
+  it("computes the lower bounds with our image and publishes them with the graph", async () => {
+    const r = await buildRouting();
+    expect(r.code, r.out).toBe(0);
+    expect(calls()).toContain(
+      "--entrypoint valhalla_build_lower_bounds example/our-valhalla:1 /custom_files/valhalla.json /custom_files/lower-bounds.building",
+    );
+    const next = join(root, "data/valhalla-next");
+    expect(readFileSync(join(next, "lower-bounds/road.bounds"), "utf8")).toBe("bounds\n");
+    expect(existsSync(join(next, "lower-bounds.building"))).toBe(false);
+  });
+
+  it("still publishes the graph when the lower bounds fail, and can compute them later", async () => {
+    const failed = await buildRouting({ STUB_BOUNDS_EXIT: "137" });
+    expect(failed.code, failed.out).toBe(0);
+    expect(failed.out).toContain("WARNING: no lower bounds");
+    const bounds = join(root, "data/valhalla-next/lower-bounds/road.bounds");
+    expect(existsSync(bounds)).toBe(false);
+    // half a set never replaces a whole one
+    expect((await buildRouting({ STUB_BOUNDS_EXIT: "137" }, "bounds")).code).not.toBe(0);
+    expect(existsSync(bounds)).toBe(false);
+    const later = await buildRouting({}, "bounds");
+    expect(later.code, later.out).toBe(0);
+    expect(existsSync(bounds)).toBe(true);
+    // for the finished build only: the stack isn't touched
+    expect(calls()).not.toContain("docker compose");
+  });
+
   it("can evict tiles on insert while building and restores all serving defaults", async () => {
     const r = await buildRouting({
       VALHALLA_BUILD_HARD_CACHE: "1",
       VALHALLA_BUILD_CACHE_MB: "160",
+      VALHALLA_BUILD_RELEASE_OSM: "1",
     });
     expect(r.code, r.out).toBe(0);
+    expect(calls()).toContain("-e VALHALLA_RELEASE_INPUT=1 ");
     expect(config("build.json")).toEqual({
       max_cache_size: 160_000_000,
       use_lru_mem_cache: true,
@@ -166,6 +230,9 @@ describe("build-routing.sh", () => {
       { VALHALLA_BUILD_HARD_CACHE: "1", VALHALLA_BUILD_CACHE_MB: "0" },
       { VALHALLA_BUILD_CACHE_MB: "200m" },
       { VALHALLA_BUILD_STORAGE: "btrfs-zstd" },
+      { VALHALLA_BUILD_IMAGE: "other" },
+      { VALHALLA_BUILD_RELEASE_OSM: "yes" },
+      { VALHALLA_BUILD_RELEASE_OSM: "1", VALHALLA_BUILD_IMAGE: "upstream" },
     ];
     for (const options of invalid) {
       const r = await buildRouting(options);
@@ -205,21 +272,6 @@ describe("build-routing.sh", () => {
     expect(readFileSync(join(root, "data/valhalla/valhalla_tiles.tar"), "utf8")).toBe("live graph");
   });
 
-  it("checks the selected relation for the single-country development workflow", async () => {
-    writeFileSync(
-      join(root, "scripts/data/regions.sh"),
-      "GEOFABRIK_EXTRACTS=(europe/netherlands)\nCOUNTRY_RELATIONS=(91)\nOVERTURE_COUNTRIES=(DE NL)\n",
-    );
-    writeFileSync(join(root, "data/valhalla/region.inputs"), "netherlands-latest.osm.pbf");
-    mkdirSync(join(root, "data/osm/boundaries"), { recursive: true });
-    writeFileSync(
-      join(root, "data/osm/boundaries/relation-91.osm"),
-      '<osm><relation id="91"><tag k="ISO3166-1" v="NL"/></relation></osm>',
-    );
-    const r = await buildRouting({ STUB_CODES: "NL" });
-    expect(r.code, r.out).toBe(0);
-  });
-
   it("keeps an interrupted or stale staged build out of a manual swap", async () => {
     const result = await buildRouting();
     expect(result.code, result.out).toBe(0);
@@ -242,6 +294,23 @@ describe("build-routing.sh", () => {
     expect(staged.stderr).toContain("cannot check admins.sqlite");
     expect(calls()).not.toContain("docker compose");
     expect(readFileSync(join(root, "data/valhalla/valhalla_tiles.tar"), "utf8")).toBe("live graph");
+  });
+
+  it("gives back the disk space of the traffic archive's zeros when it swaps", async () => {
+    expect((await buildRouting()).code).toBe(0);
+    const archive = Buffer.alloc(4 << 20);
+    archive.write("speeds", 2 << 20);
+    writeFileSync(join(root, "data/valhalla-next/traffic.tar"), archive);
+    // (Valhalla answers at once)
+    writeFileSync(join(root, "bin/curl"), "#!/bin/sh\n", { mode: 0o755 });
+    const r = await buildRouting({}, "swap");
+    expect(r.code, r.out).toBe(0);
+    const live = join(root, "data/valhalla/traffic.tar");
+    expect(readFileSync(live).equals(archive)).toBe(true);
+    // (a file system without holes keeps all of it)
+    writeFileSync(join(root, "probe"), archive);
+    const probe = spawnSync("fallocate", ["--dig-holes", join(root, "probe")]);
+    if (probe.status === 0) expect(statSync(live).blocks * 512).toBeLessThan(1 << 20);
   });
 
   it.each<[string, Record<string, string>]>([

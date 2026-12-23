@@ -17,7 +17,7 @@ import kotlin.math.roundToInt
 /*
  * What the places service knows about a spot (/api/places/v1, contract:
  * packages/shared/src/index.ts): photos and a description (Wikimedia Commons, Wikipedia,
- * Panoramax, through our own server: ADR 0005) and the weather forecast (DWD). A port of the
+ * Panoramax, through our own server: ADR 0005) and the weather forecast (DWD, MET Norway). A port of the
  * web app's place/PlaceMedia.tsx and weather/Forecast.tsx requests.
  */
 
@@ -145,9 +145,16 @@ data class ForecastDay(
     val sky: String = "cloudy",
 )
 
-/** DWD's point forecast of the nearest forecast station. */
+/**
+ * The publishers of forecasts this app credits (PlaceExtras.kt): the service leaves out the
+ * others (web: Forecast.tsx `FORECAST_SOURCES`).
+ */
+private const val FORECAST_SOURCES = "dwd,metno"
+
+/** The point forecast of the nearest DWD station, or MET Norway's where none is near (no [station]). */
 @Serializable
 data class Forecast(
+    val source: String = "dwd",
     val station: ForecastStation = ForecastStation(),
     val hours: List<ForecastHour> = emptyList(),
     val days: List<ForecastDay> = emptyList(),
@@ -187,18 +194,18 @@ fun isTransitStop(place: Place): Boolean {
 
 /** A publisher's texts of a warning in another language. */
 @Serializable
-data class WarningText(val headline: String = "", val description: String? = null)
+data class WarningText(val headline: String = "", val description: String? = null, val instruction: String? = null)
 
 /**
  * The warning publishers this app credits (ui/Weather.kt `warningSourceRes`): the service
  * sends only theirs, so a publisher added later never shows under another one's credit.
  */
-val WARNING_SOURCES = listOf("dwd", "knmi", "geosphere", "meteolux")
+val WARNING_SOURCES = listOf("dwd", "knmi", "geosphere", "meteolux", "meteoalarm")
 
 /**
- * An official weather warning (Deutscher Wetterdienst, KNMI, GeoSphere Austria, MeteoLux):
+ * An official weather warning (Deutscher Wetterdienst, KNMI, GeoSphere Austria, MeteoLux; elsewhere MeteoAlarm):
  * packages/shared `WeatherWarning`.
- * `group`: DWD's EC_GROUP (WIND, RAIN, FROST, …); `severity`: moderate, severe, extreme.
+ * `group`: DWD's EC_GROUP (WIND, RAIN, FROST, …) and MeteoAlarm's; `severity`: moderate, severe, extreme.
  */
 @Serializable
 data class WeatherWarning(
@@ -211,17 +218,24 @@ data class WeatherWarning(
     val instruction: String? = null,
     val onset: String? = null,
     val expires: String? = null,
-    /** dwd, knmi, geosphere or meteolux. */
+    /** dwd, knmi, geosphere, meteolux or meteoalarm. */
     val source: String = "dwd",
+    /** MeteoAlarm: the national service and the time of issue, which its terms ask to show. */
+    val issuer: String? = null,
+    val issued: String? = null,
     /** The language of the texts ("de" for DWD; "nl" and "en" for KNMI; "fr" for MeteoLux). */
     val lang: String? = null,
     val translations: Map<String, WarningText> = emptyMap(),
 ) {
-    /** The publisher's texts in `language`, if there are any (else only the type is shown). */
+    /**
+     * The publisher's texts in `language`, if there are any (else only the type is shown).
+     * MeteoAlarm's (whose terms ask for the original next to our translated type) else in
+     * English, or in the service's own language.
+     */
     fun textIn(language: String): WarningText? {
-        val own = (lang ?: "de") == language
-        val text = if (own) WarningText(headline, description) else translations[language]
-        return text?.takeIf { it.headline.isNotEmpty() }
+        val own = lang ?: "de"
+        fun text(l: String) = (if (l == own) WarningText(headline, description, instruction) else translations[l])?.takeIf { it.headline.isNotEmpty() }
+        return text(language) ?: if (source == "meteoalarm") text("en") ?: text(own) else null
     }
 }
 
@@ -268,11 +282,21 @@ private data class AirStationsResponse(val stations: List<AirStation> = emptyLis
 data class RadarFrame(val id: String, val time: String = "", val forecast: Boolean = false)
 
 /**
- * A radar frame's image (web: RadarLayer.tsx `imageOf`). `sources`: the national products the
- * radar's credit names (Chrome.kt), drawn into DWD's frame only for a client that credits them.
+ * A radar frame's image (web: RadarLayer.tsx `picturesOf`). `sources`: the products the radar's
+ * credit names (Chrome.kt), drawn into DWD's frame only for a client that credits them.
+ * `forecast=1` (the server ignores it): a frame measured by now has another address than its
+ * forecast, which the cache still holds.
  */
-fun radarImageUrl(serverUrl: String, id: String): String =
-    "$serverUrl/api/places/v1/radar/$id/image?sources=meteoswiss,geosphere"
+fun radarImageUrl(serverUrl: String, frame: RadarFrame): String =
+    "$serverUrl/api/places/v1/radar/${frame.id}/image?${if (frame.forecast) "forecast=1&" else ""}sources=meteoswiss,geosphere,opera"
+
+/** The rest of Europe's rain around that image; the same grey around every forecast frame: nobody forecasts there. */
+fun radarAroundUrl(serverUrl: String, frame: RadarFrame): String =
+    "$serverUrl/api/places/v1/radar/${if (frame.forecast) "forecast" else frame.id}/around?sources=opera"
+
+/** Where the image around DWD's is: `[west, south, east, north]`. */
+@Serializable
+data class RadarAround(val bounds: List<Double> = emptyList())
 
 /** The rain radar's frames: the last hour and two hours of forecast (apps/places radar.ts). */
 @Serializable
@@ -284,6 +308,8 @@ data class RadarFrames(
     val maxZoom: Double = 22.0,
     /** west, south, east, north of the images. */
     val bounds: List<Double> = emptyList(),
+    /** The rest of Europe (null: a server without it). */
+    val around: RadarAround? = null,
 )
 
 /** Up to `n` evenly spaced points of a route, for "warnings along the route" (web: WeatherWarnings.tsx `samplesAlong`). */
@@ -446,8 +472,8 @@ class PlacesApi(private val http: Http, private val language: () -> String) {
 
     /**
      * Official weather warnings at these points (a place, or samples along a route): Germany's,
-     * the Netherlands', Austria's and Luxembourg's. Only of the publishers this app can credit
-     * ([WARNING_SOURCES]). None when the service has no answer.
+     * the Netherlands', Austria's and Luxembourg's, elsewhere MeteoAlarm's. Only of the publishers
+     * this app can credit ([WARNING_SOURCES]). None when the service has no answer.
      */
     suspend fun warnings(points: List<LngLat>): List<WeatherWarning> {
         if (points.isEmpty()) return emptyList()
@@ -472,7 +498,10 @@ class PlacesApi(private val http: Http, private val language: () -> String) {
 
     /** The weather of the next days at a spot; null when there is none to be had. */
     suspend fun forecast(at: LngLat): Forecast? =
-        get<Forecast>("/api/places/v1/forecast", listOf("lat" to coord(at.lat, WEATHER_DIGITS), "lon" to coord(at.lon, WEATHER_DIGITS)))?.takeIf { it.hours.isNotEmpty() }
+        get<Forecast>(
+            "/api/places/v1/forecast",
+            listOf("lat" to coord(at.lat, WEATHER_DIGITS), "lon" to coord(at.lon, WEATHER_DIGITS), "sources" to FORECAST_SOURCES),
+        )?.takeIf { it.hours.isNotEmpty() }
 
     /** Only metadata. The viewer fetches the signed image of the selected dot. */
     suspend fun streetViewpoints(area: StreetArea, server: String): List<StreetPicture>? {

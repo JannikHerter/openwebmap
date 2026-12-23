@@ -10,11 +10,14 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.openwebmap.app.core.model.MapLayers
+import org.openwebmap.app.core.shields.fillShieldTemplate
 import java.io.File
 
 /** The exported styles' optional layers, taken out or left in as the layers say. */
 class StyleLayersTest {
     private fun asset(name: String) = File("src/main/assets/style/$name.json").readText()
+
+    private fun shields(vararg countries: String) = fillShieldTemplate(asset("local-shields"), countries.toList())
 
     private fun ids(json: String) = Json.parseToJsonElement(json).jsonObject.getValue("layers").jsonArray.map { it.jsonObject.getValue("id").jsonPrimitive.content }
     private fun sources(json: String) = Json.parseToJsonElement(json).jsonObject.getValue("sources").jsonObject.keys
@@ -22,7 +25,7 @@ class StyleLayersTest {
     @Test
     fun `a coverage preview uses only the chosen local map and bundled assets`() {
         for (name in listOf("light", "dark")) {
-            val base = styleWithLayers(asset(name), MapLayers(), asset("local-shields"))
+            val base = styleWithLayers(asset(name), MapLayers(), shields("de"))
             val preview = previewStyle(base, "/maps/area.pmtiles", "nl")
             assertEquals(setOf("protomaps"), sources(preview))
             assertTrue(preview.contains("pmtiles://file:///maps/area.pmtiles"))
@@ -36,21 +39,24 @@ class StyleLayersTest {
     @Test
     fun `a second map shares the template until the theme, style layers or shield source changes`() {
         val cache = StyleTemplates()
-        val first = cache.get("light", MapLayers(), false, ::asset)
+        val first = cache.get("light", MapLayers(), null, ::asset)
         val overlays = MapLayers(contours = true, streetPhotos = true, air = true)
-        assertSame(first, cache.get("light", overlays, false) { error("reread $it") })
-        assertEquals(styleWithLayers(asset("dark"), overlays), cache.get("dark", overlays, false, ::asset))
+        assertSame(first, cache.get("light", overlays, null) { error("reread $it") })
+        assertEquals(styleWithLayers(asset("dark"), overlays), cache.get("dark", overlays, null, ::asset))
         val terrain = overlays.copy(terrain = true)
-        val online = cache.get("dark", terrain, false, ::asset)
+        val online = cache.get("dark", terrain, null, ::asset)
         assertTrue("owm-dem" in sources(online))
-        val local = cache.get("dark", terrain, true, ::asset)
+        val local = cache.get("dark", terrain, listOf("de"), ::asset)
         assertFalse("owm-shields" in sources(local))
-        assertEquals(online, cache.get("dark", terrain, false, ::asset))
+        assertSame(local, cache.get("dark", terrain, listOf("de")) { error("reread $it") })
+        // in another country
+        assertTrue("roads_shields_fr" in ids(cache.get("dark", terrain, listOf("fr"), ::asset)))
+        assertEquals(online, cache.get("dark", terrain, null, ::asset))
     }
 
     @Test
     fun `precomputed shields online and the same place in the layer order without their tiles`() {
-        val local = asset("local-shields")
+        val local = shields("de", "at")
         val options = MapLayers(transit = true, cycling = true)
         for (name in listOf("light", "dark", "satellite", "satellite-dark")) {
             val online = styleWithLayers(asset(name), options)
@@ -63,7 +69,9 @@ class StyleLayersTest {
             assertTrue("roads_shields_1" !in after && "roads_shields_de" in after)
             assertEquals(1, after.count { it == "backdrop-roads_shields" })
             assertEquals(before.filterNot { "roads_shields" in it }, after.filterNot { "roads_shields" in it })
-            assertEquals(before.indexOf("roads_shields_3"), after.indexOf("roads_shields_de_3"))
+            // right above the world overview's, as the ones from tiles
+            assertEquals(after.indexOf("backdrop-roads_shields") + 1, after.indexOf("roads_shields_de_3"))
+            assertEquals(before.indexOf("backdrop-roads_shields") + 1, before.indexOf("roads_shields"))
             assertEquals("asset://offline/fonts/{fontstack}/{range}.pbf", Json.parseToJsonElement(online).jsonObject.getValue("glyphs").jsonPrimitive.content)
         }
     }

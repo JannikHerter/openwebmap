@@ -21,7 +21,10 @@ import org.openwebmap.app.core.offline.search.SEARCH_INDEX_FORMATS
  * /tiles/offline/regions.json.
  */
 
-/** Country downloads in scripts/data/offline-regions.tsv. A partial download may have only its id. */
+/**
+ * Whole countries of scripts/data/offline-regions.tsv, for a list from before `OfflineRegion.country`
+ * and a partial download, which may have only its id.
+ */
 fun offlineRegionName(id: String, language: String, fallback: String = id): String = when (id) {
     "nederland" -> countryName("NL", language)
     "belgie" -> countryName("BE", language)
@@ -67,6 +70,8 @@ data class OfflineRegion(
     val cells: List<Int> = emptyList(),
     /** User label in the phone's manifest only. Empty keeps the region or route area's default. */
     val localName: String = "",
+    /** The countries it is all of ("ch,li"): their names in the app's language are its name. */
+    val country: String = "",
 ) {
     /** The download as stored on the phone, including the latest name even if edited mid-update. */
     fun asInstalled(previous: OfflineRegion?) = copy(
@@ -77,7 +82,9 @@ data class OfflineRegion(
     /** The area around a route, not a region of the server's list. */
     val isArea: Boolean get() = cells.isNotEmpty()
 
-    fun displayName(language: String): String = offlineRegionName(id, language, name)
+    fun displayName(language: String): String =
+        if (country.isEmpty()) offlineRegionName(id, language, name)
+        else country.split(',').joinToString(" & ") { countryName(it.uppercase(), language) }
 
     /**
      * What its files are called, on the server and on the phone: `<files>.pmtiles`,

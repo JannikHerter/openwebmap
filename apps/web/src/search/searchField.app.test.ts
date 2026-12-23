@@ -43,7 +43,8 @@ const searchRoute = (answer: (query: string) => string | Promise<string>): Route
     return { features: name ? [{ geometry, properties: { name } }] : [] };
   },
 });
-const isLocal = (params: URLSearchParams) => params.has("lon") && params.get("lang") === "en";
+const isLocal = (params: URLSearchParams) =>
+  params.has("location_bias_scale") && params.get("lang") === "en";
 const queries = ({ asked }: App) =>
   asked("/api/search/api").flatMap(({ searchParams }) =>
     isLocal(searchParams) ? [searchParams.get("q")] : [],

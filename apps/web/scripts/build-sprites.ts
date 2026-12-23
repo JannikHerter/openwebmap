@@ -21,7 +21,8 @@ import {
   type Palette,
   POI_COLORS,
   type PoiCategory,
-  SHIELD_COLORS,
+  SHIELD_LOOKS,
+  type ShieldLook,
   WARM_LIGHT,
 } from "../src/map/basemap/palette.ts";
 import { DETAIL_ICONS, POI_KINDS, poiSprite, poiSprites } from "../src/map/basemap/pois.ts";
@@ -79,8 +80,21 @@ function poiItem(id: string, icon: string, color: string, ring: string): Item {
   };
 }
 
-function shieldItem(id: string, color: keyof typeof SHIELD_COLORS): Item {
-  const c = SHIELD_COLORS[color];
+/** A shield's shape, `d` px inside the image's edge (palette.ts SHIELD_LOOKS). */
+function shieldShape(shape: string | undefined, w: number, h: number, d: number): string {
+  const [r, b] = [w - d, h - d];
+  const outline = {
+    // the edges rise by 2 px to the middle, which the text's height leaves free at the sides
+    hex: `M${d} ${d + 2}L${w / 2} ${d}L${r} ${d + 2}V${b - 2}L${w / 2} ${b}L${d} ${b - 2}Z`,
+    cut: `M${d} ${d + 4}L${d + 4} ${d}H${r - 4}L${r} ${d + 4}V${b - 4}L${r - 4} ${b}H${d + 4}L${d} ${b - 4}Z`,
+  }[shape ?? ""];
+  if (outline) return `<path d="${outline}" stroke-linejoin="round"/>`;
+  return `<rect x="${d}" y="${d}" width="${r - d}" height="${b - d}" rx="${4 - d}"/>`;
+}
+
+function shieldItem(id: string, look: ShieldLook): Item {
+  const c = SHIELD_LOOKS[look];
+  const shape = "shape" in c ? c.shape : undefined;
   const w = 24;
   const h = 18;
   return {
@@ -92,10 +106,10 @@ function shieldItem(id: string, color: keyof typeof SHIELD_COLORS): Item {
     stretch: { x: [5, 19], y: [5, 13], content: [3, 2, 21, 16] },
     svg: (r) => {
       // a thin dark rim around light borders, so white shields stand out on light roads
-      const rim = c.border === "#ffffff" ? "rgba(0,0,0,0.45)" : "none";
+      const rim = c.border === c.text && c.text < "#8" ? "none" : "rgba(0,0,0,0.45)";
       return `<svg xmlns="http://www.w3.org/2000/svg" width="${w * r}" height="${h * r}" viewBox="0 0 ${w} ${h}">
-<rect x="0.5" y="0.5" width="${w - 1}" height="${h - 1}" rx="3.5" fill="${rim}"/>
-<rect x="1" y="1" width="${w - 2}" height="${h - 2}" rx="3" fill="${c.fill}" stroke="${c.border}" stroke-width="1"/></svg>`;
+<g fill="${rim}">${shieldShape(shape, w, h, 0.5)}</g>
+<g fill="${c.fill}" stroke="${c.border}" stroke-width="1">${shieldShape(shape, w, h, 1)}</g></svg>`;
     },
   };
 }
@@ -131,7 +145,7 @@ function items(look: "light" | "dark"): Item[] {
   const ring = look === "dark" ? "#14161a" : "#ffffff";
   return [
     ...poiSprites().map((s) => poiItem(s.id, s.icon, colors[s.category], ring)),
-    ...shieldSprites().map((s) => shieldItem(s.id, s.color)),
+    ...shieldSprites().map((s) => shieldItem(s.id, s.look)),
     ...extras(palette),
   ];
 }

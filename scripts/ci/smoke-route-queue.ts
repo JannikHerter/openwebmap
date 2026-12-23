@@ -4,8 +4,8 @@
  * (`X-Owm-Lane: background`, infra/caddy/Caddyfile) with the real Caddyfile in front of a
  * stand-in for Valhalla that answers when told to: only so many (two here) reach the router at
  * once, those over 100 km (`background-far`) leave a place to the shorter ones, everybody
- * else's route passes them, and one whose client hangs up or stops reading makes room for the
- * next.
+ * else's route passes them, one whose client hangs up or stops reading makes room for the next,
+ * and only so many may wait.
  *
  *   node scripts/ci/smoke-route-queue.ts [<Caddy image>]   (smoke-gateway.sh runs it)
  */
@@ -194,6 +194,32 @@ try {
       (await Promise.all(after)).every((c) => c === 200),
     );
     for (const socket of phones) socket.destroy();
+  }
+
+  // more than the gateway's memory holds: the ones too many hear it at once. (Caddy looks at the
+  // count before it raises it, so one or two more can get in.)
+  for (const { lane, limit } of [
+    { lane: "background", limit: 100 },
+    { lane: undefined, limit: 400 },
+  ]) {
+    const codes: number[] = [];
+    for (let i = 0; i < limit + 10; i++)
+      ask(`long-many${i}-${lane}`, lane).then((code) => {
+        codes.push(code);
+        changed();
+      });
+    await until(`one refused (${lane})`, () => codes.length > 0);
+    const early = codes.every((c) => c === 503); // nothing has been answered yet
+    while (codes.length < limit + 10) {
+      for (const id of [...open.keys()]) answer(id);
+      await until("the others", () => open.size > 0 || codes.length === limit + 10);
+    }
+    const answered = codes.filter((c) => c === 200).length;
+    const refused = codes.filter((c) => c === 503).length;
+    check(
+      `${limit} may wait (${lane ?? "somebody waits"}), the next get a 503 at once`,
+      early && answered >= limit && answered + refused === limit + 10,
+    );
   }
 } catch (err) {
   failed.push(String(err));

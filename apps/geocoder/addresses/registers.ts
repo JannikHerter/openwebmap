@@ -8,7 +8,10 @@
  * datum-shifted).
  */
 
-export type AddressCountry = "de" | "nl" | "be" | "lu" | "at" | "ch" | "li";
+import type { OvertureCountry } from "./overture.ts";
+
+/** The countries with a register of their own here, and those we take from Overture. */
+export type AddressCountry = "de" | "nl" | "be" | "lu" | "at" | "ch" | "li" | OvertureCountry;
 
 /** Street or place names per language; `default` is the one people use locally. */
 export interface LocalNames {
@@ -16,6 +19,9 @@ export interface LocalNames {
   de?: string;
   fr?: string;
   nl?: string;
+  /** Istria's streets have a Croatian and an Italian name */
+  hr?: string;
+  it?: string;
 }
 
 export interface Address {

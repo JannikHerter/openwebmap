@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { FuelMaxPrices, FuelResponse, FuelStation } from "@openwebmap/shared";
+import type { FuelMaxPrices, FuelResponse, FuelSource, FuelStation } from "@openwebmap/shared";
+import { FUEL_FEEDS, type FuelFeed } from "./feeds.ts";
 import { joinStations, parseFuelPrices, parsePetrolStations } from "./mtsk.ts";
 import {
   localDay,
@@ -10,15 +11,19 @@ import {
   STATEC_ACCEPT,
   STATEC_FLOWS,
 } from "./official.ts";
+import { PackedStations } from "./packed.ts";
 
 /** Statbel and STATEC change once a (working) day: every 3 hours is plenty. */
 const OFFICIAL_EVERY_MS = 3 * 3600_000;
 /** LUSTAT answers HTTP 500 now and then: a failed refresh is tried again sooner. */
 const RETRY_MS = 10 * 60_000;
+/** How often to look whether a feed is due, or a country is new in the region. */
+const LOOK_EVERY_MS = 60_000;
 
 /**
- * Fuel prices: official maximum prices (BE, LU) and, once we are an approved MTS-K consumer
- * information service, every German station's own prices.
+ * Fuel prices: official maximum prices (BE, LU), every station's own prices where the state
+ * publishes them (feeds.ts) and, once we are an approved MTS-K consumer information service,
+ * every German station's.
  */
 export class FuelStore {
   private readonly userAgent: string;
@@ -30,16 +35,28 @@ export class FuelStore {
   private parsedFor = "";
   private max: FuelMaxPrices[] = [];
   private stations: FuelStation[] = [];
+  /** The open feeds of the countries we serve, and when each is asked next. */
+  private readonly packed = new Map<string, PackedStations>();
+  private readonly due = new Map<string, number>();
+  private readonly served: () => readonly string[];
+  private readonly feeds: readonly FuelFeed[];
 
-  constructor(userAgent: string, fetchImpl: typeof fetch = fetch) {
+  constructor(
+    userAgent: string,
+    fetchImpl: typeof fetch = fetch,
+    served: () => readonly string[] = () => [],
+    feeds: readonly FuelFeed[] = FUEL_FEEDS,
+  ) {
     this.userAgent = userAgent;
     this.fetchImpl = fetchImpl;
+    this.served = served;
+    this.feeds = feeds;
   }
 
-  private async get(url: string, accept: string): Promise<Response> {
+  private async get(url: string, accept: string, timeoutMs = 30_000): Promise<Response> {
     const res = await this.fetchImpl(url, {
       headers: { "user-agent": this.userAgent, accept },
-      signal: AbortSignal.timeout(30_000),
+      signal: AbortSignal.timeout(timeoutMs),
     });
     if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
     return res;
@@ -67,6 +84,37 @@ export class FuelStore {
     });
     this.parsedFor = "";
     if (failed.length) throw new Error(failed.join("; "));
+  }
+
+  /**
+   * The open feeds that are due, one after the other so that only one file is in memory at a
+   * time. A country that has left the region is dropped, a new one loaded. A failed feed keeps
+   * its last prices.
+   */
+  async refreshFeeds(log: (msg: string) => void, now = Date.now()): Promise<void> {
+    for (const feed of this.feeds) {
+      if (!this.served().includes(feed.country)) {
+        this.packed.delete(feed.id);
+        this.due.delete(feed.id);
+        continue;
+      }
+      if (now < (this.due.get(feed.id) ?? 0)) continue;
+      try {
+        const files: Buffer[] = [];
+        for (const url of feed.urls)
+          files.push(Buffer.from(await (await this.get(url, "*/*", 120_000)).arrayBuffer()));
+        const packed = new PackedStations(feed, feed.read(files));
+        // a maintenance page, half a file: not a country with hardly any stations
+        if (packed.count < (this.packed.get(feed.id)?.count ?? 2) / 2)
+          throw new Error(`only ${packed.count} stations with prices`);
+        this.packed.set(feed.id, packed);
+        this.due.set(feed.id, now + feed.everyMs);
+        log(`fuel ${feed.id}: ${packed.count} stations, ${Math.round(packed.bytes / 1024)} kB`);
+      } catch (err) {
+        this.due.set(feed.id, now + RETRY_MS);
+        log(`fuel ${feed.id} failed: ${String(err)}`);
+      }
+    }
   }
 
   /** The caps that apply today. */
@@ -105,11 +153,20 @@ export class FuelStore {
     return this.stations.find((s) => s.id === id)?.source;
   }
 
-  inBbox(w: number, s: number, e: number, n: number): FuelResponse {
+  /** `credits`: the open feeds' stations too, with their publishers in `sources`. */
+  inBbox(w: number, s: number, e: number, n: number, credits = false): FuelResponse {
     const stations = this.stations.filter(
       ({ lngLat: [x, y] }) => x >= w && x <= e && y >= s && y <= n,
     );
-    return { stations, max: this.maxPrices() };
+    if (!credits) return { stations, max: this.maxPrices() };
+    const sources: Record<string, FuelSource> = {};
+    for (const feed of this.feeds) {
+      const found = this.packed.get(feed.id)?.inBbox(w, s, e, n);
+      if (!found?.length) continue;
+      stations.push(...found);
+      sources[feed.id] = feed.source;
+    }
+    return { stations, sources, max: this.maxPrices() };
   }
 
   start(log: (msg: string) => void): void {
@@ -132,5 +189,15 @@ export class FuelStore {
     void lu();
     setInterval(be, OFFICIAL_EVERY_MS).unref();
     setInterval(lu, OFFICIAL_EVERY_MS).unref();
+    let busy = false;
+    const feeds = async () => {
+      if (busy) return;
+      busy = true;
+      await this.refreshFeeds(log).finally(() => {
+        busy = false;
+      });
+    };
+    void feeds();
+    setInterval(() => void feeds(), LOOK_EVERY_MS).unref();
   }
 }

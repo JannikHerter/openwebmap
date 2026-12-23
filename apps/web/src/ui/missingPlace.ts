@@ -1,4 +1,4 @@
-import { type LanguageId, language } from "../lib/i18n.ts";
+import { label, type RequiredLanguageId } from "../lib/i18n.ts";
 import { parseMenuLink } from "./reportNote.ts";
 
 /**
@@ -15,7 +15,8 @@ export interface MissingKind {
   group: KindGroup;
   /** The tags a mapper would set (OSM wiki); none for "something else". */
   tags: Array<[string, string]>;
-  label: Record<LanguageId, string>;
+  /** In the required languages; the others' are in locales/<lang>.json ("missingKind.bakery"). */
+  label: Record<RequiredLanguageId, string>;
 }
 
 /** Common kinds of places people miss, in the order of the picker. */
@@ -356,7 +357,7 @@ export const MISSING_KINDS: MissingKind[] = [
 ];
 
 export function kindName(kind: MissingKind): string {
-  return kind.label[language];
+  return label(kind.label, `missingKind.${kind.id}`);
 }
 
 /** The longest each field takes: together they stay under the service's 1000 characters. */
@@ -430,7 +431,7 @@ export function missingPlaceNoteText(place: MissingPlace, labels: MissingNoteLab
   const phone = parsePhone(place.phone);
   const told = [
     `${labels.title}: ${name}`,
-    place.kind.tags.length ? `${labels.kind}: ${place.kind.label[language]}` : undefined,
+    place.kind.tags.length ? `${labels.kind}: ${kindName(place.kind)}` : undefined,
     hours ? `${labels.hours}: ${hours}` : undefined,
     note || undefined,
   ];

@@ -17,9 +17,9 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.openwebmap.app.core.api.HttpResponse
+import org.openwebmap.app.core.geo.BUILT_IN_REGION
 import org.openwebmap.app.core.geo.LngLat
-import org.openwebmap.app.core.geo.REGION_BOUNDS
-import org.openwebmap.app.core.geo.expandedRegion
+import org.openwebmap.app.core.geo.setServedRegion
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.RouteOptions
 import org.openwebmap.app.car.RecordingRenderer.Camera
@@ -329,14 +329,20 @@ class RoutePreviewScreenTest : CarTest() {
     }
 
     @Test
-    fun `a destination outside the region is refused without asking the router`() {
-        val beyond = Place(id = "test:outside", name = "Outside", lngLat = LngLat(REGION_BOUNDS.west - 1, 48.8566))
-        assertEquals(
-            if (expandedRegion) "A stop is outside the area where OpenWebMap can plan routes."
-            else "No route: OpenWebMap covers Germany, Austria, Switzerland, Liechtenstein and the Benelux countries.",
-            preview(Target.Known(beyond), asks = false).problem(),
-        )
-        assertTrue(http.requests.isEmpty())
+    fun `a destination the router has no road to is explained by its country`() {
+        // beyond the distance limit too: the router isn't asked
+        val far = Place(id = "test:outside", name = "Kyiv", lngLat = LngLat(30.52, 50.45))
+        setServedRegion(BUILT_IN_REGION.copy(roadLimitM = 1_500_000.0))
+        try {
+            assertEquals("No route: OpenWebMap doesn't cover this country yet (Ukraine).", preview(Target.Known(far), asks = false).problem())
+        } finally {
+            setServedRegion(BUILT_IN_REGION)
+        }
+        http.routeAnswer = HttpResponse(400, """{"error_code":442,"error":"No path could be found for input"}""")
+        val near = Place(id = "test:near", name = "Paris", lngLat = LngLat(2.35, 48.8566))
+        assertEquals("No route: OpenWebMap doesn't cover this country yet (France).", preview(Target.Known(near)).problem())
+        val sea = Place(id = "test:sea", name = "Sea", lngLat = LngLat(-8.0, 46.5))
+        assertEquals("A stop is outside the area where OpenWebMap can plan routes.", preview(Target.Known(sea)).problem())
     }
 
     @Test

@@ -21,6 +21,15 @@
 	response_buffers 4MiB
 }
 
+# A waiting request costs the gateway ~75 KB, one in the queue twice that, and its container has
+# 128 MB: 1,000 waiting routes fit, 2,000 got it killed, and the map and the search with it. So
+# there is a limit, and the next ones get a 503 at once instead of a timeout after 45 s
+# (docs/hosting.md#router-queue). The count is per address: far and other background searches
+# together.
+(waitingBackground) {
+	unhealthy_request_count 100
+}
+
 # The places for all searches nobody is waiting for (@farSearch and @backgroundSearch below).
 # Only the gateway itself can reach this.
 http://:8003 {
@@ -117,6 +126,7 @@ http://:8080 {$OWM_SITE} {
 		uri strip_prefix /api/route
 		reverse_proxy 127.0.0.1:8003 {
 			import wholeSearch
+			import waitingBackground
 			transport http {
 				max_conns_per_host {$VALHALLA_FAR_SEARCHES:3}
 				response_header_timeout 45s
@@ -129,7 +139,9 @@ http://:8080 {$OWM_SITE} {
 	}
 	handle @backgroundSearch {
 		uri strip_prefix /api/route
-		reverse_proxy 127.0.0.1:8003
+		reverse_proxy 127.0.0.1:8003 {
+			import waitingBackground
+		}
 	}
 	@route path /api/route/route /api/route/status /api/route/trace_attributes /api/route/trace_route /api/route/optimized_route /api/route/isochrone /api/route/sources_to_targets
 	handle @route {
@@ -137,6 +149,8 @@ http://:8080 {$OWM_SITE} {
 		reverse_proxy {$VALHALLA_UPSTREAM:valhalla:8002} {
 			# Valhalla sends "Access-Control-Allow-Origin: *" itself
 			header_down -Access-Control-Allow-Origin
+			# more than this at Valhalla, the ones above included: 503 at once
+			unhealthy_request_count 400
 		}
 	}
 
@@ -214,8 +228,9 @@ http://:8080 {$OWM_SITE} {
 	}
 	# Park-and-ride and hiking car parks near a point, where a Tour to a goal can start, and
 	# hikes by public transport (the transit service, OSM data; per-client limits there).
-	# MOTIS' one-to-all, which hikes ask, stays inside: its limits are set for that
-	@transitService path /api/transit/v1/carparks /api/transit/v1/tour-starts /api/transit/v1/hikes /api/transit/v1/hikes/route
+	# MOTIS' one-to-all, which hikes ask, stays inside: its limits are set for that. And the
+	# page naming the timetables' publishers
+	@transitService path /api/transit/v1/credits /api/transit/v1/carparks /api/transit/v1/tour-starts /api/transit/v1/hikes /api/transit/v1/hikes/route
 	handle @transitService {
 		uri replace /api/transit/ /api/ 1
 		reverse_proxy {$TRANSIT_PLAN_UPSTREAM} {
@@ -255,8 +270,18 @@ http://:8080 {$OWM_SITE} {
 		# … and so does what the area around a route is made of now (its files are of one build)
 		@corridorInfo path_regexp ^/offline/corridor/[^/]+\.json$
 		header @corridorInfo Cache-Control "no-cache"
+		# the region (region_json in scripts/data/regions.sh): asked for at every start, and a data
+		# build can add countries. A server with older tiles has none: not an error, the apps
+		# then use the region they were built with
+		@region path /region.json
+		header @region Cache-Control "no-cache"
+		@noRegion {
+			path /region.json
+			not file
+		}
+		respond @noRegion 204
 		@tiles {
-			not path /offline/regions.json
+			not path /region.json /offline/regions.json
 			not path_regexp ^/offline/corridor/[^/]+\.json$
 		}
 		header @tiles Cache-Control "public, max-age=86400"

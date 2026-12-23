@@ -2,10 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import { formatTime } from "../lib/format.ts";
 import type { LngLat } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
+import { useZoneAt } from "../lib/zone.ts";
 import { namesOnePlace } from "../place/saved.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { type Departure, fetchDepartures, fetchTripStops } from "./motis.ts";
-import { LineChip, TransitAttribution, trackLabel } from "./TransitPanel.tsx";
+import { LineChip, LocalTimesNote, TransitAttribution, trackLabel } from "./TransitPanel.tsx";
 import "./tripStops.css";
 
 const REFRESH_MS = 60_000;
@@ -16,11 +17,11 @@ type State =
   | { status: "ready"; departures: Departure[] };
 
 /** "in 4 min" for the next few minutes, else the clock time. */
-function when(d: Departure, now: number): string {
+function when(d: Departure, now: number, timeZone: string): string {
   const min = Math.round((d.expected - now) / 60_000);
   if (min <= 0) return t("nowLabel");
   if (min < 10) return t("inMinutes", { min });
-  return formatTime(new Date(d.expected));
+  return formatTime(d.expected, timeZone);
 }
 
 /** Next departures at a stop/station (place card), refreshed every minute. */
@@ -29,6 +30,7 @@ export function Departures({ lngLat, cardName = "" }: { lngLat: LngLat; cardName
   const [selected, setSelected] = useState<Departure>();
   const [now, setNow] = useState(Date.now());
   const key = lngLat.join(",");
+  const timeZone = useZoneAt()(lngLat);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: `key` stands for lngLat
   useEffect(() => {
@@ -74,6 +76,7 @@ export function Departures({ lngLat, cardName = "" }: { lngLat: LngLat; cardName
       ) : null}
       {state.status === "ready" && state.departures.length ? (
         <>
+          <LocalTimesNote times={state.departures.map((d) => [d.expected, timeZone])} />
           <ul className="departure-list">
             {state.departures.map((d) => {
               const late = d.delayMin !== undefined && d.delayMin >= 2;
@@ -83,9 +86,9 @@ export function Departures({ lngLat, cardName = "" }: { lngLat: LngLat; cardName
                     <span
                       className={`departure-time${d.realTime ? (late ? " late" : " on-time") : ""}`}
                     >
-                      {when(d, now)}
+                      {when(d, now, timeZone)}
                       {late ? (
-                        <span className="scheduled muted">{formatTime(new Date(d.scheduled))}</span>
+                        <span className="scheduled muted">{formatTime(d.scheduled, timeZone)}</span>
                       ) : null}
                     </span>
                     <LineChip leg={d} />
@@ -123,6 +126,7 @@ function TripStops({ departure, onClose }: { departure: Departure; onClose: () =
   const [trip, setTrip] = useState<Trip>();
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const zoneAt = useZoneAt();
   const [earlier, setEarlier] = useState(false);
   useEffect(() => {
     if (!ref.current?.open) ref.current?.showModal();
@@ -191,6 +195,11 @@ function TripStops({ departure, onClose }: { departure: Departure; onClose: () =
         ) : null}
         {trip ? (
           <>
+            <LocalTimesNote
+              times={trip.calls.flatMap((call) =>
+                call.time === undefined ? [] : [[call.time, zoneAt(call.lngLat)]],
+              )}
+            />
             {trip.boarding > 0 ? (
               <button
                 type="button"
@@ -205,6 +214,7 @@ function TripStops({ departure, onClose }: { departure: Departure; onClose: () =
               {trip.calls.map((call, i) => {
                 if (!earlier && i < trip.boarding) return null;
                 const boarding = i === trip.boarding;
+                const timeZone = zoneAt(call.lngLat);
                 return (
                   <li
                     key={`${call.stopId}|${call.departure.scheduled ?? call.arrival.scheduled}`}
@@ -230,10 +240,10 @@ function TripStops({ departure, onClose }: { departure: Departure; onClose: () =
                         <div key={kind} className="small">
                           {t(kind)}
                           {arr !== undefined ? (
-                            <> · {t("tripArrival", { time: formatTime(new Date(arr)) })}</>
+                            <> · {t("tripArrival", { time: formatTime(arr, timeZone) })}</>
                           ) : null}
                           {dep !== undefined ? (
-                            <> · {t("tripDeparture", { time: formatTime(new Date(dep)) })}</>
+                            <> · {t("tripDeparture", { time: formatTime(dep, timeZone) })}</>
                           ) : null}
                         </div>
                       );

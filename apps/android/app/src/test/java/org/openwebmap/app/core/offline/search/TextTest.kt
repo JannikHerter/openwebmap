@@ -3,6 +3,7 @@ package org.openwebmap.app.core.offline.search
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
@@ -27,6 +28,7 @@ class TextTest {
             assertEquals(input, v["phrase"]!!.jsonPrimitive.content, normPhrase(input))
             assertEquals(input, v["housenumber"]!!.jsonPrimitive.content, normHousenumber(input))
             assertEquals(input, v["postcode"]!!.jsonPrimitive.content, normPostcode(input))
+            assertEquals(input, v["latin"]!!.jsonPrimitive.contentOrNull, latin(input))
         }
     }
 
