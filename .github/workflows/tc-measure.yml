@@ -6,14 +6,25 @@ on:
 permissions: { contents: read }
 defaults: { run: { shell: bash } }
 jobs:
+  # a third line in measure.run: only these comparisons
+  which:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs: { images: "${{ steps.i.outputs.images }}" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - id: i
+        run: l="$(sed -n 3p trial/measure.run)"; echo "images=$(jq -cn --arg l "${l:-production faster step}" '$l | split(" ")')" >>"$GITHUB_OUTPUT"
   ask:
+    needs: which
     runs-on: ubuntu-latest
     timeout-minutes: 75
     permissions: { contents: write, actions: read }
     strategy:
       fail-fast: false
       # step: production's image with today's timetable against the faster one with the new timetable
-      matrix: { image: [production, faster, step] }
+      matrix: { image: "${{ fromJSON(needs.which.outputs.images) }}" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
@@ -49,10 +60,11 @@ jobs:
           cat trial/q60.txt "$near" | awk '{ while ($6 > 1799179200) $6 -= 604800; print }' >w/q.txt
           # (realtime comes once a minute: two rounds of it before the first question)
           [[ -z $RT ]] || { sleep 130; for x in today new; do docker logs "$x" 2>&1 | grep -ci 'rt update\|gtfsrt\|trip_resolve' || true; docker logs --tail 12 "$x" 2>&1 | cut -c1-300; done; }
-          python3 -I trial/europe.py out w/q.txt 60 "${args[@]}" 2>&1 | tee -a out/summary.txt
+          LOAD=3 python3 -I trial/europe.py out w/q.txt 60 "${args[@]}" 2>&1 | tee -a out/summary.txt
           for x in today new; do c=/sys/fs/cgroup/system.slice/docker-$(docker inspect -f '{{.Id}}' $x).scope; echo "$x $(awk '$1=="anon"||$1=="file"{printf "%s %d MiB ", $1, $2/1048576}' $c/memory.stat) peak $(($(cat $c/memory.peak) / 1048576)) MiB, $(grep oom_kill $c/memory.events | tr '\n' ' '), restarts $(docker inspect -f '{{.RestartCount}} {{.State.Status}}' $x)"; done | tee -a out/summary.txt
           python3 -I trial/cmp.py out/answers.json x-today x-new | tee out/compare.txt
-          cat out/summary.txt out/compare.txt >>"$GITHUB_STEP_SUMMARY"
+          python3 -I trial/lost.py w/q.txt 18201 18202 2>&1 | tee out/lost.txt
+          cat out/summary.txt out/compare.txt out/lost.txt >>"$GITHUB_STEP_SUMMARY"
       # answers to a few hundred questions, no timetable
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

@@ -81,8 +81,12 @@ for a in range(len(servers)):
     for b in range(a + 1, len(servers)):
         x, y = servers[a][0], servers[b][0]
         if x.split("-")[0] == y.split("-")[0]: print(f"{x} / {y}: {sum(res[x, k][3] == res[y, k][3] for k in order)} of {len(order)} answers identical; differ: {[k for k in order if res[x, k][3] != res[y, k][3]][:8]}")
-for name, port, cg in servers if os.environ.get('LOAD', '1') == '1' else []:
+late = {s[0]: {} for s in servers}
+for name, port, cg in servers * int(os.environ.get('LOAD', '1')):
     c = used(cg); t0 = time.perf_counter()
     with concurrent.futures.ThreadPoolExecutor(4) as ex: r = list(ex.map(lambda k: (k, *get(*req[name, k])), order))
     el = time.perf_counter() - t0; t = [x[1] * 1000 for x in r]
     print(f"4 clients {name:12} p50 {p(t,.5):6.0f} p95 {p(t,.95):6.0f} max {max(t):6.0f} ms, over 3 s {sum(x > 3000 for x in t)}, all in {el:.1f} s, CPU {used(cg) - c:.1f} s, errors {sum(x[2] != 200 for x in r)}, same as alone {sum(clean(x[3]) == res[name, x[0]][3] for x in r)} of {len(r)}")
+    for z in r: late[name].setdefault(z[0], []).append(z[1] * 1000)
+for name, l in late.items():   # is the slowest one the same every time?
+    if l: print(f"slowest with 4 clients, {name}: " + "; ".join(f"{k} {'/'.join(f'{t:.0f}' for t in v)} (alone {res[name, k][0] * 1000:.0f})" for k, v in sorted(l.items(), key=lambda z: -max(z[1]))[:6]))
