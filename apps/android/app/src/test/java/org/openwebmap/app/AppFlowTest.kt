@@ -5,6 +5,7 @@ import android.app.Instrumentation
 import android.content.Intent
 import android.graphics.Bitmap
 import android.os.Build
+import android.os.PowerManager
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.ViewGroup
@@ -140,6 +141,7 @@ import org.openwebmap.app.map.VehicleView
 import org.openwebmap.app.uitest.JvmComposeRule
 import org.openwebmap.app.uitest.PICTURES
 import org.openwebmap.app.uitest.ShadowGeoJsonSource
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowLog
 import java.io.File
@@ -1285,14 +1287,47 @@ open class AppFlowTest : AppTest() {
         val sentAt = SystemClock.uptimeMillis()
         runBlocking { phone.moveTo(shape.first()) }
         compose.waitUntil(15_000) { isAt(shape.first()) }
-        assertTrue("the camera jumped", SystemClock.uptimeMillis() - sentAt >= 500)
-
-        // From there on the car stands still on the screen, until the camera no longer follows it.
-        fun rides() = onMap { _, view -> (0 until view.childCount).any { view.getChildAt(it).run { this is VehicleView && isShown } } }
-        compose.waitUntil(15_000) { rides() }
+        assertTrue("the camera jumped", SystemClock.uptimeMillis() - sentAt >= 900)
 
         // A tap on the way: no other position comes to set the camera going again.
         val ahead = shape.first { distanceM(shape.first(), it) > 100 }
+        runBlocking { phone.moveTo(ahead) }
+        compose.waitUntil(15_000) { app.container.navigation.state.value?.position?.let { distanceM(it, ahead) < 5 } == true }
+        assertFalse(isAt(ahead))
+        onMap { _, view ->
+            val now = SystemClock.uptimeMillis()
+            for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+                val event = MotionEvent.obtain(now, now, action, view.width / 2f, view.height / 2f, 0)
+                view.dispatchTouchEvent(event)
+                event.recycle()
+            }
+        }
+        compose.waitUntil(15_000) { isAt(ahead) }
+    }
+
+    @Test
+    @RecordedOnly("moves the phone along the recorded drive")
+    fun onAWarmPhoneTheCameraRidesAlongAtAnEvenPace() {
+        launch()
+        startGuidanceFromSearch()
+        val phone = app.container.location as FakeLocation
+        val shape = app.container.navigation.state.value!!.route.shape
+        fun isAt(point: LngLat) = onMap { map, _ -> map.cameraPosition.target!! }.let { distanceM(LngLat(it.longitude, it.latitude), point) < 5 }
+        compose.waitUntil(15_000) { isAt(COLOGNE) }
+
+        fun rides() = onMap { _, view -> (0 until view.childCount).any { view.getChildAt(it).run { this is VehicleView && isShown } } }
+        runBlocking { phone.moveTo(shape.first()) }
+        compose.waitUntil(15_000) { isAt(shape.first()) }
+        assertFalse(rides())
+
+        // The phone gets warm on the way: from the next position on the car stands still on the screen.
+        onMap { _, view -> shadowOf(view.renderView.display).setRefreshRate(120f) }
+        shadowOf(app.getSystemService(PowerManager::class.java)).setCurrentThermalStatus(PowerManager.THERMAL_STATUS_LIGHT)
+        runBlocking { phone.moveTo(shape[1]) }
+        compose.waitUntil(15_000) { rides() }
+
+        // A tap on the way: no other position comes to set the camera going again.
+        val ahead = shape.first { distanceM(shape[1], it) > 100 }
         val way = ArrayList<LngLat>()
         var tappedAt = 0
         onMap { map, view ->

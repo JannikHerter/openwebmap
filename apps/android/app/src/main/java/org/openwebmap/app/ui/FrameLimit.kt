@@ -72,6 +72,9 @@ internal class FrameLimit(
             field = value
             apply()
         }
+    /** Whether the drive on the screen has fewer frames now (also while a finger on the map gets all of them). */
+    var active = false
+        private set
     private val sparing = Sparing()
     private var limit: Int? = null
     private val main = Handler(Looper.getMainLooper())
@@ -80,7 +83,9 @@ internal class FrameLimit(
     private fun apply() {
         val display = view.renderView.display ?: return
         val now = nowMs()
-        val next = followingFrameLimit(display.refreshRate, following, touched, sparing.on(now))
+        val spare = sparing.on(now)
+        active = followingFrameLimit(display.refreshRate, following, touched = false, spare) != null
+        val next = followingFrameLimit(display.refreshRate, following, touched, spare)
         main.removeCallbacks(again)
         sparing.waitMs(now)?.takeIf { it > 0 }?.let { main.postDelayed(again, it) }
         if (next == limit) return
@@ -114,7 +119,7 @@ internal class FrameLimit(
             sparing.thermal(status, nowMs())
             apply()
         }
-        if (heat != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) power.addThermalStatusListener(context.mainExecutor, heat)
+        if (heat != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) power.addThermalStatusListener(heat)
         apply()
         return {
             context.unregisterReceiver(saver)

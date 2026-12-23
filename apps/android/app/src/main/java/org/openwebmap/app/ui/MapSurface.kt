@@ -85,7 +85,7 @@ fun MapSurface(events: MapEvents, modifier: Modifier = Modifier, followingDrive:
             val vehicle = VehicleView(context)
             addView(vehicle)
             getMapAsync { map ->
-                val controller = MapController(context, map, container.archiveVersions, vehicle)
+                val controller = MapController(context, map, container.archiveVersions, vehicle) { limit[0]?.active == true }
                 shown[0] = controller
                 container.mapPois.add(controller)
                 map.addOnMapClickListener { latLng ->

@@ -340,6 +340,8 @@ class MapController(
     private val archives: ArchiveVersions,
     /** Draws the vehicle while the camera rides along (none on the car's screen: [ride] is [follow] there). */
     private val vehicle: VehicleView? = null,
+    /** Whether to ride along now: only the map with fewer frames needs it (ui/FrameLimit.kt). */
+    private val steady: () -> Boolean = { false },
 ) {
     private val scope = MainScope()
     private var preparing: Job? = null
@@ -1511,7 +1513,7 @@ class MapController(
 
     /** Follow a vehicle at an even pace along the [shape] of its route, without a stop at each position ([RidePath]). */
     internal fun ride(to: RideView, shape: List<LngLat>) {
-        if (vehicle == null || !me.rides()) return follow(to.at, to.bearing, to.zoom, to.tilt)
+        if (vehicle == null || !steady() || !me.rides()) return follow(to.at, to.bearing, to.zoom, to.tilt)
         val now = SystemClock.uptimeMillis()
         val since = now - rodeAtMs
         rodeAtMs = now
