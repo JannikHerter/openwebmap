@@ -170,10 +170,10 @@ index 9bee7203..30e13c0b 100644
        clasz_mask_t const allowed_claszes,
 diff --git a/include/nigiri/routing/lower_bounds.h b/include/nigiri/routing/lower_bounds.h
 new file mode 100644
-index 00000000..c09c4c6e
+index 00000000..60ef1877
 --- /dev/null
 +++ b/include/nigiri/routing/lower_bounds.h
-@@ -0,0 +1,80 @@
+@@ -0,0 +1,79 @@
 +#pragma once
 +
 +#include <cstdint>
@@ -210,21 +210,20 @@ index 00000000..c09c4c6e
 +            bitvec_map<location_idx_t> const* has_rt,
 +            vecvec<location_idx_t, footpath> const* rt_lb_graph);
 +
-+  // Reachable with a lower bound of at most `max` minutes?
-+  bool within(std::uint32_t const l, int const max) {
-+    if (zero_) {
-+      return max >= 0;
-+    }
-+    if (lb_[l] == kUnreachable && max > radius_) {
-+      extend(l, max);
-+    }
-+    // Not settled: the lower bound is > radius_ >= max (or unreachable).
-+    return lb_[l] != kUnreachable && lb_[l] <= max;
++  // Reachable with a lower bound of at most `max` (< kUnreachable) minutes?
++  // If so, it is settled and get() returns it.
++  [[gnu::always_inline]] bool within(std::uint32_t const l, int const max) {
++    // Not settled: the lower bound is > radius_ (or unreachable).
++    return lb_[l] <= max || (max > radius_ && extend(l, max));
 +  }
 +
-+  bool is_reachable(std::uint32_t const l) {
-+    return within(l, std::numeric_limits<int>::max());
++  [[gnu::always_inline]] bool is_reachable(std::uint32_t const l) {
++    return lb_[l] != kUnreachable ||
++           (radius_ != kFinished && extend(l, kFinished));
 +  }
++
++  // Only after within() or is_reachable() returned true for l.
++  dist_t get(std::uint32_t const l) const { return lb_[l]; }
 +
 +  // Finishes the search.
 +  dist_t operator[](std::size_t const l) { return all()[l]; }
@@ -238,12 +237,12 @@ index 00000000..c09c4c6e
 +  // Settles the next closest locations. All of them settled: kFinished.
 +  void advance();
 +
-+  // Continues until l is settled or everything up to `max` is.
-+  void extend(std::uint32_t l, int max);
++  // Continues until l is settled or everything up to `max` is. Returns the
++  // answer of within().
++  [[gnu::noinline]] bool extend(std::uint32_t l, int max);
 +  void settle(location_idx_t, dist_t);
 +
-+  bool zero_{true};
-+  int radius_{-1};  // all lower bounds <= radius_ are final
++  int radius_{kFinished};  // all lower bounds <= radius_ are final
 +  timetable const* tt_{nullptr};
 +  vecvec<location_idx_t, footpath> const* graph_{nullptr};
 +  bitvec_map<location_idx_t> const* has_rt_{nullptr};
@@ -255,7 +254,7 @@ index 00000000..c09c4c6e
 +
 +}  // namespace nigiri::routing
 diff --git a/include/nigiri/routing/raptor/raptor.h b/include/nigiri/routing/raptor/raptor.h
-index e9ace0c7..5280e98c 100644
+index e9ace0c7..79ac26e5 100644
 --- a/include/nigiri/routing/raptor/raptor.h
 +++ b/include/nigiri/routing/raptor/raptor.h
 @@ -7,6 +7,7 @@
@@ -437,14 +436,33 @@ index e9ace0c7..5280e98c 100644
        is_dest_.for_each_set_bit([&](std::uint64_t const i) {
          update_time_at_dest(k, best_[i][Vias]);
        });
-@@ -427,24 +448,51 @@ private:
+@@ -367,6 +388,8 @@ struct raptor {
+         }();
+       }
+ 
++      touch_marked();
++
+       if (!any_marked) {
+         trace_print_state_after_round();
+         break;
+@@ -382,6 +405,7 @@ struct raptor {
+       update_intermodal_footpaths(k);
+       update_footpaths(k);
+       update_td_offsets(k);
++      touch_marked();
+ 
+       trace_print_state_after_round();
+     }
+@@ -427,24 +451,80 @@ private:
      return tt_.internal_interval_days().from_ + as_int(base_) * date::days{1};
    }
  
 -  std::uint16_t get_lb(std::uint32_t const i) const {
 +  // Can the destination be reached from location i, being there at t, not
 +  // after (kBwd: before) time_at_dest?
-+  bool within_lb(std::uint32_t const i, int const t, int const time_at_dest) {
++  [[gnu::always_inline]] bool within_lb(std::uint32_t const i,
++                                        int const t,
++                                        int const time_at_dest) {
      if constexpr (kUseLowerBounds) {
 -      assert(i < lb_.size());
 -      return lb_[i];
@@ -461,7 +479,7 @@ index e9ace0c7..5280e98c 100644
 +    return kUseLowerBounds ? lb_.all()[i] : 0U;
 +  }
 +
-+  bool lb_reachable(std::uint32_t const i) {
++  [[gnu::always_inline]] bool lb_reachable(std::uint32_t const i) {
      if constexpr (kUseLowerBounds) {
 -      assert(i < lb_.size());
 -      return lb_[i] != kUnreachable;
@@ -484,19 +502,46 @@ index e9ace0c7..5280e98c 100644
 +    touched_.set(i / raptor_state::labels::kBlockSize, true);
 +  }
 +
++  // Labels are mostly written together with the station's mark. Cheaper once per
++  // round than with every write.
++  void touch_marked() {
++    static_assert(raptor_state::labels::kBlockSize ==
++                  sizeof(bitvec::block_t) * 8U);
++    auto const& marks = state_.station_mark_.blocks_;
++    for (auto i = std::size_t{0U}; i != marks.size(); ++i) {
++      if (marks[i] != 0U) {
++        touched_.set(i, true);
++      }
++    }
++  }
++
++  // Calls fn(from, to) for each run of touched blocks. In a search that reaches
++  // everything, that's one loop over all labels.
 +  template <typename Fn>
 +  void for_each_touched(Fn&& fn) {
 +    constexpr auto const kBlockSize = raptor_state::labels::kBlockSize;
++    auto from = std::size_t{0U};
++    auto to = std::size_t{0U};
++    auto const flush = [&]() {
++      if (from != to) {
++        fn(from * kBlockSize,
++           std::min(to * kBlockSize, std::size_t{n_locations_}));
++      }
++    };
 +    touched_.for_each_set_bit([&](std::uint64_t const block) {
-+      auto const from = static_cast<std::size_t>(block) * kBlockSize;
-+      fn(from, std::min(from + kBlockSize, std::size_t{n_locations_}));
++      if (block != to) {
++        flush();
++        from = block;
++      }
++      to = block + 1U;
 +    });
++    flush();
 +  }
 +
    // For ping: comparison has to be <= instead of < so cells with equal arrival
    // times are still populated. Otherwise, the ping bounds are too strict for
    // pong to still find all optimal journeys.
-@@ -720,9 +768,8 @@ private:
+@@ -720,9 +800,8 @@ private:
  
          if (is_better(fp_target_time, best_[i][target_v]) &&
              is_better_loose(fp_target_time, time_at_dest_[k])) {
@@ -508,7 +553,7 @@ index e9ace0c7..5280e98c 100644
              ++stats_.fp_update_prevented_by_lower_bound_;
              continue;
            }
-@@ -783,8 +830,7 @@ private:
+@@ -783,8 +862,7 @@ private:
                v != Vias && is_via_[v][static_cast<bitvec::size_type>(i)];
            auto const start_v = start_is_via ? v + 1 : v;
  
@@ -518,7 +563,7 @@ index e9ace0c7..5280e98c 100644
            auto const target_v = target_is_via ? start_v + 1 : start_v;
            auto stay = 0_minutes;
            if (start_is_via) {
-@@ -801,15 +847,14 @@ private:
+@@ -801,15 +879,14 @@ private:
  
            if (bounds_last_k_ == 0U &&
                is_better(fp_target_time, best_[target][target_v])) {
@@ -536,15 +581,7 @@ index e9ace0c7..5280e98c 100644
                ++stats_.fp_update_prevented_by_lower_bound_;
                trace_upd(
                    "┊ ├k={} *** LB NO UPD: (from={}, tmp={}) --{}--> (to={}, "
-@@ -836,6 +881,7 @@ private:
-                 to_unix(fp_target_time), v, target_v, stay);
- 
-             ++stats_.n_earliest_arrival_updated_by_footpath_;
-+            touch(target);
-             round_times_[k][target][target_v] = fp_target_time;
-             best_[target][target_v] = fp_target_time;
-             state_.station_mark_.set(target, true);
-@@ -893,8 +939,7 @@ private:
+@@ -893,8 +970,7 @@ private:
                    v != Vias && is_via_[v][static_cast<bitvec::size_type>(i)];
                auto const start_v = start_is_via ? v + 1 : v;
  
@@ -554,7 +591,7 @@ index e9ace0c7..5280e98c 100644
                auto const target_v = target_is_via ? start_v + 1 : start_v;
                auto stay = 0_minutes;
                if (start_is_via) {
-@@ -909,15 +954,14 @@ private:
+@@ -909,15 +985,14 @@ private:
  
                if (bounds_last_k_ == 0U &&
                    is_better(fp_target_time, best_[target][target_v])) {
@@ -572,15 +609,7 @@ index e9ace0c7..5280e98c 100644
                    ++stats_.fp_update_prevented_by_lower_bound_;
                    trace_upd(
                        "┊ ├k={} *** LB NO TD FP UPD: (from={}, tmp={}) --{}--> "
-@@ -945,6 +989,7 @@ private:
-                     v, target_v, stay);
- 
-                 ++stats_.n_earliest_arrival_updated_by_footpath_;
-+                touch(target);
-                 round_times_[k][target][target_v] = fp_target_time;
-                 best_[target][target_v] = fp_target_time;
-                 state_.station_mark_.set(target, true);
-@@ -1006,6 +1051,7 @@ private:
+@@ -1006,6 +1081,7 @@ private:
                  to_unix(best_[kIntermodalTarget][Vias]), to_unix(end_time));
  
              if (is_better_loose(end_time, time_at_dest_[k])) {
@@ -588,7 +617,7 @@ index e9ace0c7..5280e98c 100644
                round_times_[k][kIntermodalTarget][Vias] = end_time;
                best_[kIntermodalTarget][Vias] = end_time;
                update_time_at_dest(k, end_time);
-@@ -1033,6 +1079,7 @@ private:
+@@ -1033,6 +1109,7 @@ private:
              to_unix(best_[kIntermodalTarget][Vias]), to_unix(end_time));
  
          if (is_better_loose(end_time, time_at_dest_[k])) {
@@ -596,7 +625,7 @@ index e9ace0c7..5280e98c 100644
            round_times_[k][kIntermodalTarget][Vias] = end_time;
            best_[kIntermodalTarget][Vias] = end_time;
            update_time_at_dest(k, end_time);
-@@ -1057,6 +1104,7 @@ private:
+@@ -1057,6 +1134,7 @@ private:
  
            if (is_better_loose(end_time, time_at_dest_[k]) &&
                is_better(end_time, best_[kIntermodalTarget][Vias])) {
@@ -604,26 +633,19 @@ index e9ace0c7..5280e98c 100644
              round_times_[k][kIntermodalTarget][Vias] = end_time;
              best_[kIntermodalTarget][Vias] = end_time;
              update_time_at_dest(k, end_time);
-@@ -1143,9 +1191,7 @@ private:
+@@ -1142,10 +1220,7 @@ private:
+             auto current_best = get_best(round_times_[k - 1][l_idx][v],
                                           tmp_[l_idx][v], best_[l_idx][v]);
  
-             if (is_better_loose(by_transport, time_at_dest_[k]) &&
+-            if (is_better_loose(by_transport, time_at_dest_[k]) &&
 -                lb_reachable(l_idx) &&
 -                is_better_loose(by_transport + dir(get_lb(l_idx)),
 -                                time_at_dest_[k]) &&
-+                within_lb(l_idx, by_transport, time_at_dest_[k]) &&
++            if (within_lb(l_idx, by_transport, time_at_dest_[k]) &&
                  within_bounds(k, l_idx, by_transport, v)) {
                trace_upd(
                    "┊ │k={}    RT | name={}, dbg={}, "
-@@ -1159,6 +1205,7 @@ private:
-                   loc{tt_, stp.location_idx()});
- 
-               ++stats_.n_earliest_arrival_updated_by_route_;
-+              touch(l_idx);
-               tmp_[l_idx][v] = get_best(by_transport, tmp_[l_idx][v]);
-               state_.station_mark_.set(l_idx, true);
-               if (is_better(by_transport, current_best)) {
-@@ -1170,10 +1217,6 @@ private:
+@@ -1170,10 +1245,6 @@ private:
          }
        }
  
@@ -634,36 +656,42 @@ index e9ace0c7..5280e98c 100644
        if (is_last || !(stp.can_start<SearchDir>(is_wheelchair_)) ||
            !state_.prev_station_mark_[l_idx]) {
          continue;
-@@ -1285,9 +1328,7 @@ private:
+@@ -1284,10 +1355,7 @@ private:
+ 
            assert(by_transport != std::numeric_limits<delta_t>::min() &&
                   by_transport != std::numeric_limits<delta_t>::max());
-           if (is_better_loose(by_transport, time_at_dest_[k]) &&
+-          if (is_better_loose(by_transport, time_at_dest_[k]) &&
 -              lb_reachable(l_idx) &&
 -              is_better_loose(by_transport + dir(get_lb(l_idx)),
 -                              time_at_dest_[k]) &&
-+              within_lb(l_idx, by_transport, time_at_dest_[k]) &&
++          if (within_lb(l_idx, by_transport, time_at_dest_[k]) &&
                within_bounds(k, l_idx, by_transport, cs)) {
              trace_upd(
                  "┊ │k={} cs={}    name={}, dbg={}, "
-@@ -1300,6 +1341,7 @@ private:
-                 loc{tt_, stp.location_idx()});
+@@ -1373,6 +1441,13 @@ private:
+                                    location_idx_t const l) {
+     ++stats_.n_earliest_trip_calls_;
  
-             ++stats_.n_earliest_arrival_updated_by_route_;
-+            touch(l_idx);
-             tmp_[l_idx][cs] = get_best(by_transport, tmp_[l_idx][cs]);
-             state_.station_mark_.set(l_idx, true);
-             if (is_better(by_transport, current_best[cs])) {
-@@ -1408,8 +1450,7 @@ private:
++    // Too late already without waiting: so is every departure.
++    if (!within_lb(to_idx(l), to_delta(day_at_stop, mam_at_stop.count()),
++                   time_at_dest_[k])) {
++      return {transport_idx_t::invalid(), day_idx_t::invalid()};
++    }
++    auto const lb = kUseLowerBounds ? static_cast<int>(lb_.get(to_idx(l))) : 0;
++
+     auto const event_times = tt_.event_times_at_stop(
+         r, stop_idx, kFwd ? event_type::kDep : event_type::kArr);
+ 
+@@ -1408,7 +1483,7 @@ private:
          auto const ev = *it;
          auto const ev_mam = ev.mam();
  
 -        if (!is_better_loose(to_delta(day, ev_mam) + dir(get_lb(to_idx(l))),
--                             time_at_dest_[k])) {
-+        if (!within_lb(to_idx(l), to_delta(day, ev_mam), time_at_dest_[k])) {
++        if (!is_better_loose(to_delta(day, ev_mam) + dir(lb),
+                              time_at_dest_[k])) {
            trace(
                "┊ │k={}      => name={}, dbg={}, day={}={}, best_mam={}, "
-               "transport_mam={}, transport_time={} => TIME AT DEST {} IS "
-@@ -1528,6 +1569,7 @@ private:
+@@ -1528,6 +1603,7 @@ private:
    std::uint32_t n_locations_, n_routes_, n_rt_transports_;
    raptor_state& state_;
    bitvec end_reachable_;
@@ -671,7 +699,7 @@ index e9ace0c7..5280e98c 100644
    std::span<std::array<delta_t, Vias + 1>> tmp_;
    std::span<std::array<delta_t, Vias + 1>> best_;
    flat_matrix_view<std::array<delta_t, Vias + 1>> round_times_;
-@@ -1535,7 +1577,7 @@ private:
+@@ -1535,7 +1611,7 @@ private:
    std::array<bitvec, kMaxVias> const& is_via_;
    std::vector<std::uint16_t> const& dist_to_end_;
    hash_map<location_idx_t, std::vector<td_offset>> const& td_dist_to_end_;
@@ -1070,7 +1098,7 @@ index 2df56788..7b45f5aa 100644
    for (auto i = 0U; i != tt.n_locations(); ++i) {
 diff --git a/src/routing/lower_bounds.cc b/src/routing/lower_bounds.cc
 new file mode 100644
-index 00000000..417df916
+index 00000000..53e6c634
 --- /dev/null
 +++ b/src/routing/lower_bounds.cc
 @@ -0,0 +1,83 @@
@@ -1085,7 +1113,7 @@ index 00000000..417df916
 +namespace nigiri::routing {
 +
 +void lower_bounds::init_zero(std::size_t const n_locations) {
-+  zero_ = true;
++  radius_ = kFinished;
 +  lb_.assign(n_locations, 0U);
 +}
 +
@@ -1094,7 +1122,6 @@ index 00000000..417df916
 +                        vecvec<location_idx_t, footpath> const& lb_graph,
 +                        bitvec_map<location_idx_t> const* has_rt,
 +                        vecvec<location_idx_t, footpath> const* rt_lb_graph) {
-+  zero_ = false;
 +  radius_ = -1;
 +  tt_ = &tt;
 +  graph_ = &lb_graph;
@@ -1139,18 +1166,19 @@ index 00000000..417df916
 +  radius_ = d;
 +}
 +
-+void lower_bounds::extend(std::uint32_t const l, int const max) {
++bool lower_bounds::extend(std::uint32_t const l, int const max) {
 +  while (radius_ < max && lb_[l] == kUnreachable) {
 +    if (!pq_.empty() && static_cast<int>(pq_.top().d_) > max) {
 +      radius_ = static_cast<int>(pq_.top().d_) - 1;
-+      return;
++      return false;
 +    }
 +    advance();
 +  }
++  return lb_[l] != kUnreachable && lb_[l] <= max;
 +}
 +
 +std::vector<lower_bounds::dist_t> const& lower_bounds::all() {
-+  while (!zero_ && radius_ != kFinished) {
++  while (radius_ != kFinished) {
 +    advance();
 +  }
 +  return lb_;
