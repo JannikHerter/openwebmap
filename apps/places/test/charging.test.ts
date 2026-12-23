@@ -1,7 +1,7 @@
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { dutchAddress, parseChargy, parseDotNl } from "../src/charging/parse.ts";
 import { ChargingStore } from "../src/charging/store.ts";
 
@@ -113,6 +113,7 @@ describe("charging feeds (real, trimmed samples)", () => {
   it("keeps the last good download and loads it after a restart", async () => {
     const kml = fixture("chargy.kml");
     const dir = mkdtempSync(join(tmpdir(), "owm-charging-"));
+    onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
     const fakeFetch = (async () => new Response(kml, { status: 200 })) as unknown as typeof fetch;
     const feed = {
       source: "chargy" as const,

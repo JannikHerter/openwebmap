@@ -35,7 +35,9 @@ CREATE TABLE licensed AS SELECT unnest(['meta', 'BrightQuery', 'Microsoft', 'Fou
 CREATE TABLE categories AS
 SELECT * FROM read_csv(getvariable('categories'), header = true, all_varchar = true);
 
--- 1. The region's places Overture is sure of and that are open
+-- 1. The region's places Overture is sure of and that are open. Below 0.8 OSM confirms the
+--    fewest, and all of Foursquare's have 0.77
+--    (docs/data-sources/overture-places.md#the-confidence-limit)
 CREATE TABLE candidates AS
 SELECT id, names.primary AS name, brand.wikidata AS brand_wikidata,
        bbox.xmin AS lon, bbox.ymin AS lat, taxonomy.hierarchy AS hierarchy, confidence,
@@ -52,7 +54,7 @@ FROM read_parquet(getvariable('places'))
 WHERE bbox.xmin BETWEEN getvariable('bbox')[1] AND getvariable('bbox')[3]
   AND bbox.ymin BETWEEN getvariable('bbox')[2] AND getvariable('bbox')[4]
   AND list_contains(getvariable('countries'), addresses[1].country)
-  AND confidence >= 0.77
+  AND confidence >= 0.8
   AND coalesce(operating_status, 'open') = 'open'
   AND names.primary IS NOT NULL AND taxonomy.hierarchy IS NOT NULL;
 

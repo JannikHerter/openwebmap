@@ -28,10 +28,9 @@ OUT="$DATA/overture"
 WORK="$DATA/overture-build"
 IMAGE="openwebmap/datatools:local"
 # The release we take, not simply the latest: a release can change a source's data a lot
-# (2026-12-16.0: Foursquare's places in our region ×4, all at the confidence our threshold lets
-# through), and someone looks at a new one before it goes on the map
-# (docs/data-sources/overture-places.md#a-new-release)
-RELEASE="2026-11-18.0"
+# (2026-12-16.0: Foursquare's places in our region ×4), and someone looks at a new one before
+# it goes on the map (docs/data-sources/overture-places.md#a-new-release)
+RELEASE="2026-12-16.0"
 DUCKDB_VERSION="2.0.1"
 DUCKDB_SHA256="b676268be4d39e4e41a904442c9796c9914e645cc085c7505f048f2c992b5eca"
 # the arm64 build of the same version, only for CI (scripts/ci/install-test-tools.sh)

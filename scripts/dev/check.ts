@@ -27,6 +27,7 @@ if (
     "infra",
     ":(glob)apps/*/*.ts",
     ":(glob)apps/*/*.json",
+    "apps/web/scripts/test-workers.ts",
     "apps/web/scripts/vitest-setup.ts",
     "apps/web/src/map/basemap/sprite-version.ts",
   ];

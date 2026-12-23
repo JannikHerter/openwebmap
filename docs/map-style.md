@@ -242,10 +242,9 @@ the CPU draws the map.
    They go to `data/style-reference/<label>/` (13 views + live traffic, light/dark,
    desktop/mobile).
 5. `pnpm --filter @openwebmap/web perf` against the old style for anything that adds layers or
-   large expressions, and `bench` (`--only=load,jump`, development.md#measuring-speed) for
-   how long the first view takes. It measures frame times, not how long the workers take to lay out a
-   tile: for an expensive expression, also open a dense area (Köln at zoom 12) and see that
-   the map finishes loading.
+   large expressions, and `speed` (`--only=load,jump`, development.md#is-my-build-slower) for
+   how long the first view takes and how much more the workers have to do. `perf` measures frame
+   times, not how long the workers take to lay out a tile.
 
 The style must stay valid (`validateStyleMin`, tested) and within its budgets: 140 kB for the
 web map, 681 kB for the Android app's, and its layer counts (`map.style.*` in
