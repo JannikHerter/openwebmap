@@ -1,0 +1,244 @@
+import type { Position } from "@openwebmap/shared";
+import { distanceM } from "@openwebmap/shared/geo";
+import { distanceToLineM } from "../polyline.ts";
+import { germanTime } from "../schedule.ts";
+import { coveredSpeeds } from "./french-cities-flow.ts";
+import {
+  type EdgeReading,
+  type HamburgClass,
+  type HamburgSegment,
+  hamburgSnapshot,
+  segmentKey,
+} from "./hamburg-flow.ts";
+import type { SourceContext, SourceSnapshot, TrafficSource } from "./types.ts";
+
+/**
+ * The traffic state of Barcelona's main streets: 534 sections, a new state every 5 minutes, open
+ * data of the city (CC BY 4.0), no registration.
+ * https://opendata-ajuntament.barcelona.cat/data/en/dataset/trams
+ * https://opendata-ajuntament.barcelona.cat/data/en/dataset/transit-relacio-trams
+ *
+ * Quirks (from the 3,438 states of 1 to 23 December 2026):
+ * - The lines are drawn in either direction. Which way the traffic drives is in the names only:
+ *   "Numància (Diagonal a Travessera de les Corts)", see `orientSections`.
+ * - 41 % of the states are "no data"; 157 sections never have one.
+ * - State 6, "closed", stays for weeks where nothing is closed: not used.
+ * - A section can hang: one was "very dense" day and night for the whole month, while no real jam
+ *   lasted longer than 12 hours (`StuckSections`).
+ */
+
+const STATES_URL = "https://www.bcn.cat/transit/dades/dadestrams.dat";
+const SECTIONS_URL =
+  "https://opendata-ajuntament.barcelona.cat/data/dataset/1090983a-1c40-4609-8620-14ad49aae3ab/resource/1d6c814c-70ef-4147-aa16-a49ddb952f72/download/transit_relacio_trams.csv";
+/** The sections change about once a year. */
+const SECTIONS_MAX_AGE_MS = 24 * 3600_000;
+const MAX_AGE_MS = 20 * 60_000;
+const STUCK_MS = 12 * 3600_000;
+
+/** 1 very fluid, 2 fluid, 3 dense, 4 very dense, 5 congested (0 no data, 6 closed: not used). */
+const STATES: Record<string, HamburgClass> = {
+  1: "fliessend",
+  2: "fliessend",
+  3: "dicht",
+  4: "zäh",
+  5: "stockend",
+};
+
+export interface Section {
+  id: string;
+  line: Position[];
+}
+
+interface NamedSection extends Section {
+  street: string;
+  from: string;
+  to: string;
+}
+
+const GENERIC =
+  /\b(?:av|avinguda|c|carrer|pl|placa|pg|passeig|ctra|carretera|rda|ronda|gran via|de|del|dels|la|les|els|el|d|l)\b/g;
+
+/** "Pl. Joan Carles I" and "Pl Joan Carles I", "Travessera de les Corts" and "Trav. Les Corts". */
+function nameKey(name: string): string {
+  const plain = name
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+  return plain.replace(GENERIC, " ").replace(/\s+/g, " ").trim() || plain;
+}
+
+/** `Tram,Descripció,Coordenades`: `1,"Diagonal (Ronda de Dalt a Doctor Marañón)","lon,lat,…"`. */
+export function parseSections(csv: string): NamedSection[] {
+  const out: NamedSection[] = [];
+  for (const row of csv.split("\n")) {
+    const [, id, name, coordinates] =
+      /^(\d+),"([^"]*)","([\d.,\s-]+)"\s*$/.exec(row.replace(/\r$/, "")) ?? [];
+    const [, street, from, to] = /^(.*?)\s*\((.*?) (?:a|-) (.*)\)$/.exec(name ?? "") ?? [];
+    if (!id || !coordinates || !street || !from || !to) continue;
+    const n = coordinates.split(",").map(Number);
+    const line: Position[] = [];
+    for (let i = 0; i + 1 < n.length; i += 2) {
+      const at: Position = [n[i] as number, n[i + 1] as number];
+      if (at.every(Number.isFinite)) line.push(at);
+    }
+    if (line.length < 2) continue;
+    out.push({ id, line, street: nameKey(street), from: nameKey(from), to: nameKey(to) });
+  }
+  return out;
+}
+
+/** The name fits one end better than the other by this much, over both ends. */
+const MIN_CLEAR_M = 150;
+const FAR_M = 1000;
+
+/**
+ * Turns every line the way the traffic drives. A section goes from one cross street to another,
+ * and other sections tell where those are: the ones on that street, and the ones that start or
+ * end there. Left out: sections whose ends stay unclear (45 of 527).
+ */
+export function orientSections(sections: readonly NamedSection[]): Section[] {
+  const byStreet = new Map<string, NamedSection[]>();
+  const byEnd = new Map<string, NamedSection[]>();
+  const add = (map: typeof byEnd, name: string, s: NamedSection) =>
+    map.set(name, [...(map.get(name) ?? []), s]);
+  for (const s of sections) {
+    add(byStreet, s.street, s);
+    add(byEnd, s.from, s);
+    add(byEnd, s.to, s);
+  }
+
+  const away = (p: Position, name: string, of: NamedSection): number => {
+    let best = FAR_M;
+    for (const s of byStreet.get(name) ?? [])
+      if (s !== of) best = Math.min(best, distanceToLineM(p, s.line));
+    for (const s of byEnd.get(name) ?? []) {
+      // (the same stretch the other way has both names at both ends)
+      const twin =
+        s.street === of.street &&
+        ((s.from === of.from && s.to === of.to) || (s.from === of.to && s.to === of.from));
+      if (!twin)
+        best = Math.min(
+          best,
+          distanceM(p, s.line[0] as Position),
+          distanceM(p, s.line.at(-1) as Position),
+        );
+    }
+    return best;
+  };
+  return sections.flatMap((s) => {
+    const [first, last] = [s.line[0] as Position, s.line.at(-1) as Position];
+    const asDrawn = away(first, s.from, s) + away(last, s.to, s);
+    const turned = away(last, s.from, s) + away(first, s.to, s);
+    if (Math.abs(asDrawn - turned) < MIN_CLEAR_M) return [];
+    return { id: s.id, line: asDrawn < turned ? s.line : s.line.toReversed() };
+  });
+}
+
+/** `section#yyyymmddhhmmss#state#forecast`, in Barcelona's local time. */
+export function parseStates(
+  text: string,
+  now: number,
+): Array<{ id: string; state: string; at: number }> {
+  return [...text.matchAll(/^(\d+)#(\d{4})(\d\d)(\d\d)(\d\d)(\d\d)\d\d#(\d)#\d\s*$/gm)].flatMap(
+    ([, id, y, mo, d, h, mi, state]) => {
+      // (Spain's mainland and Germany keep the same time)
+      const at = germanTime(Number(y), Number(mo), Number(d), Number(h), Number(mi));
+      return id && state && Math.abs(now - at) <= MAX_AGE_MS ? { id, state, at } : [];
+    },
+  );
+}
+
+/** Finds the sections that have reported the same jam for longer than any real one lasts. */
+export class StuckSections {
+  private readonly since = new Map<string, { state: string; at: number }>();
+
+  isStuck(id: string, state: string, at: number): boolean {
+    const known = this.since.get(id);
+    if (known?.state === state) return Number(state) >= 3 && at - known.at > STUCK_MS;
+    this.since.set(id, { state, at });
+    return false;
+  }
+}
+
+export function barcelonaSegments(
+  sections: ReadonlyMap<string, Section>,
+  states: ReturnType<typeof parseStates>,
+  stuck: StuckSections,
+): HamburgSegment[] {
+  return states.flatMap(({ id, state, at }) => {
+    const hangs = stuck.isStuck(id, state, at);
+    const section = sections.get(id);
+    const known = STATES[state];
+    if (!section || !known || hangs) return [];
+    return {
+      key: segmentKey(section.line),
+      id: `barcelona-flow:${id}`,
+      line: section.line,
+      state: known,
+      measuredAt: new Date(at).toISOString(),
+    };
+  });
+}
+
+async function fetchText(url: string, ctx: SourceContext): Promise<string> {
+  const res = await fetch(url, {
+    headers: { "user-agent": ctx.userAgent },
+    signal: AbortSignal.timeout(60_000),
+  });
+  if (!res.ok) throw new Error(`GET ${url} -> HTTP ${res.status}`);
+  return res.text();
+}
+
+export function createBarcelonaFlowSource(): TrafficSource {
+  let sections: ReadonlyMap<string, Section> = new Map();
+  let loadedAt = Number.NEGATIVE_INFINITY;
+  const stuck = new StuckSections();
+
+  async function loadSections(ctx: SourceContext): Promise<void> {
+    if (ctx.now() - loadedAt < SECTIONS_MAX_AGE_MS) return;
+    try {
+      const loaded = orientSections(parseSections(await fetchText(SECTIONS_URL, ctx)));
+      if (!loaded.length) throw new Error("no sections in the file");
+      sections = new Map(loaded.map((s) => [s.id, s]));
+      loadedAt = ctx.now();
+    } catch (err) {
+      if (!sections.size) throw err;
+      ctx.log(`barcelona-flow: keeping the old sections: ${(err as Error).message}`);
+    }
+  }
+
+  return {
+    info: {
+      id: "barcelona-flow",
+      name: "Barcelona – estat del trànsit",
+      country: "ES",
+      publisher: "Ajuntament de Barcelona",
+      license: "CC BY 4.0",
+      attribution: "Ajuntament de Barcelona, Open Data BCN (CC BY 4.0)",
+      homepage: "https://opendata-ajuntament.barcelona.cat/data/en/dataset/trams",
+      provides: ["flow"],
+      pollIntervalS: 300,
+    },
+    async poll(ctx): Promise<SourceSnapshot> {
+      await loadSections(ctx);
+      const states = parseStates(await fetchText(STATES_URL, ctx), ctx.now());
+      // a file that is no longer written must not look like a city without traffic
+      if (!states.length) throw new Error("barcelona-flow: no current states");
+      const readings: EdgeReading[] = [];
+      const { matchErrors, pending, ...snapshot } = await hamburgSnapshot(
+        barcelonaSegments(sections, states, stuck),
+        ctx.matcher,
+        ctx.now(),
+        undefined,
+        "barcelona-flow",
+        readings,
+      );
+      snapshot.edgeSpeeds = await coveredSpeeds(readings, ctx.matcher);
+      if (matchErrors) ctx.log(`barcelona-flow: ${matchErrors} map-matching requests failed`);
+      if (pending) ctx.log(`barcelona-flow: match budget used up, ${pending} sections next poll`);
+      return snapshot;
+    },
+  };
+}

@@ -42,7 +42,8 @@ export type SourceId =
   | "eismoinfo"
   | "eismoinfo-flow"
   | "vegagerdin"
-  | "a22";
+  | "a22"
+  | "barcelona-flow";
 
 export type TrafficEventKind =
   | "closure"
