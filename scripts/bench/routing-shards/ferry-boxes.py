@@ -7,9 +7,9 @@ for `osmium extract -p`.
 A ferry can end hundreds of kilometres outside a shard. Its far harbour then lacks the other
 roads, and mjolnir would build shortcuts through it that the whole graph doesn't have. With this
 area cut out once and merged into every shard, each ferry's ends look the same everywhere."""
-import json, sys
+import json, os, sys
 
-STEP = 0.05  # degrees: every end gets 3x3 squares, so at least 5.5 km north and south
+STEP = float(os.environ.get("STEP", 0.05))  # degrees: every end gets 3x3 squares, so at least one STEP on each side
 nodes, ends = {}, set()
 for line in sys.stdin:
     f = line.split()

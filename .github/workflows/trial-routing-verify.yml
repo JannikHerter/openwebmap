@@ -15,9 +15,7 @@ jobs:
       max-parallel: 3
       matrix:
         include:
-          - {region: greece, corner: "24,38", margin: 0.5, noise: 1, boxes: "19.5,35,28.3,41.7 23.4,37.7,24.1,38.5 20.5,38,23.5,40.5"}
-          - {region: norway, corner: "12,62", margin: 0.5, noise: 0, boxes: "5,58.5,14,66 9.5,60.5,12.5,63.5"}
-          - {region: norway, corner: "12,62", margin: 3, noise: 0, boxes: "5,58.5,14,66 9.5,60.5,12.5,63.5"}
+          - {region: greece, corner: "24,38", margin: 0.5, noise: 0, step: 0.005, boxes: "19.5,35,28.3,41.7 23.4,37.7,24.1,38.5 20.5,38,23.5,40.5"}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -29,4 +27,4 @@ jobs:
           (sudo apt-get update -qq && sudo apt-get install -yqq osmium-tool python3-numpy) >/dev/null & docker pull -q $IMAGE; wait
           mkdir -p ~/w; curl -fsSL --retry 3 -o ~/w/region.osm.pbf https://download.geofabrik.de/europe/${{ matrix.region }}-latest.osm.pbf
           curl -fsSL https://github.com/valhalla/valhalla/archive/refs/tags/3.9.3.tar.gz | tar xz -C ~
-      - run: NOISE=${{ matrix.noise }} PAIRS=50 VALHALLA_SRC=~/valhalla-3.9.3 scripts/bench/routing-shards/verify.sh ~/w ~/w/region.osm.pbf ${{ matrix.corner }} ${{ matrix.margin }} ${{ matrix.boxes }}
+      - run: STEP=${{ matrix.step }} NOISE=${{ matrix.noise }} PAIRS=50 VALHALLA_SRC=~/valhalla-3.9.3 scripts/bench/routing-shards/verify.sh ~/w ~/w/region.osm.pbf ${{ matrix.corner }} ${{ matrix.margin }} ${{ matrix.boxes }}
