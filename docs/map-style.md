@@ -29,8 +29,10 @@ version can rename kinds and layers: check this style against it before raising
 ids that no version of our apps reads are left out, everything else is as it was (geometries,
 order, tiles, format). That is a sixth to a fifth of the bytes: 86.6 → 69.3 MB around Köln,
 258 → 214 MB around Luxembourg, and a quarter off the heaviest tenth of Köln's zoom 15 tiles.
-`download.sh tiles` does it after every extract (`scripts/data/convert-tiles.sh slim`,
-Rust, `apps/tiles`). The shields' tiles are built from the whole extract before. All of Europe
+`download.sh tiles` does it while it downloads (`scripts/data/convert-tiles.sh slim <url>`, Rust,
+`apps/tiles`): the tool reads Protomaps' file itself, with the same few range requests as
+`pmtiles extract`, and writes only the slim archive, byte for byte what it would make of an extract.
+The shields' tiles are built from the slim one: every road they read is in it. All of Europe
 (16.4 million tiles stored): 43.5 → 36.7 GB in 22 minutes on 4 cores, with at most 0.6 GB of memory.
 
 - **What is kept** is in `apps/tiles/keep.json`: rules of a filter, zooms and attributes, one per
