@@ -187,6 +187,12 @@ services:
       PLACES_CHARGING_OCPDB: "${PLACES_CHARGING_OCPDB:-1}"
       # Swiss and Austrian rain drawn into the radar frames (docs/data-sources/weather.md); 0: DWD's alone
       PLACES_RADAR_FOREIGN: "${PLACES_RADAR_FOREIGN:-1}"
+      # weather warnings of the countries without a feed of their own here, from MeteoAlarm
+      # (docs/data-sources/weather.md#meteoalarm); 0 leaves them out
+      PLACES_METEOALARM: "${PLACES_METEOALARM:-1}"
+      # 1: also place the warnings that name their area only by a code (Belgium's), with
+      # EUMETNET's outlines. Only with its permission (docs/data-sources/licence-requests.md)
+      PLACES_METEOALARM_AREAS: "${PLACES_METEOALARM_AREAS:-0}"
       # Swiss live charging (docs/data-sources/charging.md#switzerland); 0 turns it off
       PLACES_CHARGING_BFE: "${PLACES_CHARGING_BFE:-1}"
       # Belgian charge points (docs/data-sources/charging.md#belgium): Eco-Movement's API token,

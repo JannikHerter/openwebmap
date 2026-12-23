@@ -58,6 +58,14 @@ class LicensesTest {
     }
 
     @Test
+    fun `links MeteoAlarm's site, as its terms ask`() {
+        assertEquals(
+            listOf(plain("Please refer to "), lic("www.meteoalarm.org", "https://meteoalarm.org/en/live/"), plain(".")),
+            licenseParts("Please refer to www.meteoalarm.org."),
+        )
+    }
+
+    @Test
     fun `knows the Overture places' licences`() {
         val apache = "https://www.apache.org/licenses/LICENSE-2.0"
         assertEquals(

@@ -598,7 +598,7 @@ export function createApp(
   });
 
   /**
-   * Official weather warnings (DWD, KNMI, GeoSphere, MeteoLux) at points:
+   * Official weather warnings (DWD, KNMI, GeoSphere, MeteoLux; elsewhere MeteoAlarm) at points:
    * `?points=lon,lat;lon,lat…` (≤ 200 points, e.g. a place or samples along a route). A client
    * names the publishers it can credit (`&sources=dwd,knmi,…`); one that names none is an app
    * from before GeoSphere and MeteoLux, which would show their warnings under DWD's credit:
@@ -618,7 +618,8 @@ export function createApp(
     if (!deps.warnings) return c.json({ warnings: [] });
     const credited = (c.req.query("sources") ?? "dwd,knmi").split(",");
     const res = deps.warnings.at(points);
-    c.header("cache-control", "public, max-age=120");
+    // (MeteoAlarm's terms: at most ten minutes from its feeds to the user, five on average)
+    c.header("cache-control", "public, max-age=60");
     return c.json({ ...res, warnings: res.warnings.filter((w) => credited.includes(w.source)) });
   });
 

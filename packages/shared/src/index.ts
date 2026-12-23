@@ -648,7 +648,10 @@ export type WarningSeverity = "moderate" | "severe" | "extreme";
 
 export interface WeatherWarning {
   id: string;
-  /** DWD EC_GROUP, e.g. WIND, RAIN, FROST, SNOWFALL, THUNDERSTORM, FOG, HEAT … */
+  /**
+   * DWD EC_GROUP, e.g. WIND, RAIN, FROST, SNOWFALL, THUNDERSTORM, FOG, HEAT …; MeteoAlarm also
+   * SNOW_ICE, FLOOD, COASTAL, MARINE, AVALANCHE, FIRE, DROUGHT.
+   */
   group: string;
   severity: WarningSeverity;
   /** Official headline (German for DWD); "" when the publisher sends no text. */
@@ -657,14 +660,23 @@ export interface WeatherWarning {
   instruction?: string;
   onset?: string;
   expires?: string;
-  source: "dwd" | "knmi" | "geosphere" | "meteolux";
+  source: "dwd" | "knmi" | "geosphere" | "meteolux" | "meteoalarm";
+  /**
+   * MeteoAlarm: the national service that issued it, and when. Its terms ask to show both with
+   * every warning, with a link to meteoalarm.org and its disclaimer (docs/data-sources/weather.md).
+   */
+  issuer?: string;
+  issued?: string;
   /**
    * Texts in the language they're in ("de" for DWD; "nl" and "en" for KNMI; "fr" for MeteoLux,
-   * with German and English as translations). GeoSphere's have none: headline "".
+   * with German and English as translations). GeoSphere's have none: headline "". MeteoAlarm's
+   * in the country's language, nearly always with English as a translation.
    */
   lang?: string;
   /** The same texts in other languages, where the publisher provides them. */
-  translations?: Partial<Record<string, { headline: string; description?: string }>>;
+  translations?: Partial<
+    Record<string, { headline: string; description?: string; instruction?: string }>
+  >;
 }
 
 // --- Air quality (apps/places /v1/air) ----------------------------------------------------

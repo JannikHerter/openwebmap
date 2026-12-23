@@ -57,6 +57,8 @@ private val PATTERNS: List<Pair<Regex, (MatchResult) -> LicensePart.Licence>> = 
     Regex("""\bOpendata BY ASK\b""", I) to { m -> LicensePart.Licence(m.value, "https://opendata.swiss/en/terms-of-use#terms_by_ask") },
     // not a licence: a dataset whose terms ask for its title linked (BFE)
     Regex("""\bLadestationen für Elektroautos\b""") to { m -> LicensePart.Licence(m.value, "https://opendata.swiss/de/dataset/ladestationen-fuer-elektroautos") },
+    // not a licence either: MeteoAlarm's terms ask for this link with its warnings
+    Regex("""\bwww\.meteoalarm\.org\b""") to { m -> LicensePart.Licence(m.value, "https://meteoalarm.org/en/live/") },
 )
 
 /**

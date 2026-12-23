@@ -1,7 +1,7 @@
 # Weather warnings, forecasts and air quality
 
 Place cards and routes show official severe-weather warnings ("Severe weather warning: icy
-roads · until Sat 08:00"). The places service polls the feed every 5 minutes and answers
+roads · until Sat 08:00"). The places service polls the feeds every 4 to 10 minutes and answers
 `GET /api/places/v1/warnings?points=lon,lat;…` with 1–200 points (a place, or up to 60
 samples along a route). Browsers never contact the weather services.
 
@@ -12,8 +12,57 @@ samples along a route). Browsers never contact the weather services.
 | DE | NINA (BBK, `warnung.bund.de/api31`: civil protection alerts, MoWaS/KATWARN/BIWAPP) | **not authorised** | ❌ not included — BBK (2026-12-09): there is no official free interface; `api31` only exists for warnung.bund.de, is undocumented, unauthorised and will change, and part of its data isn't free of copyright. A direct MoWaS connection is only for "Warnmultiplikatoren" that push every warning to people within 60–120 s with a wake-up alert, which a map isn't. They suggest pointing to the NINA app ([licence-requests.md](licence-requests.md)) |
 | AT | GeoSphere Austria Warn API `warnungen.zamg.at/wsapp/api/getWarnstatus` (one feature per warning, merged municipality areas in EPSG:31287, no texts) | CC BY 4.0 (data.hub.geosphere.at, dataset `warnungen-v1`, EU high-value dataset), attribution "GeoSphere Austria" | ✅ |
 | LU | MeteoLux API `metapi.ana.lu/api/v1/metweb/warnings` (per point: the warnings of its region, texts in fr/de/en/lb) | CC0 (stated by the API; the same warnings are a data.public.lu high-value dataset) | ✅ |
-| BE | KMI/IRM | not open; MeteoAlarm's feeds carry its warnings, terms not read yet ([licence-requests.md](licence-requests.md)) | ❌ |
-| CH, LI | MeteoSwiss | OGD since 2025, no warnings API found (2026-12-11) | ❌ |
+| CH, LI | MeteoSwiss, through [MeteoAlarm](#meteoalarm) (it has no warnings API of its own, 2026-12-11) | terms equivalent to CC BY 4.0, with conditions | ✅ |
+| BE | KMI/IRM, through [MeteoAlarm](#meteoalarm) (its own data isn't open) | same | ⏸ polled, but its areas are codes: shown once EUMETNET allows its outlines ([licence-requests.md](licence-requests.md#meteoalarms-area-outlines)) |
+| 32 more countries, when they join the region | MeteoAlarm | same | ✅ where the warning has a polygon, ⏸ where its area is a code |
+
+### MeteoAlarm
+
+EUMETNET's MeteoAlarm passes on the warnings of 38 European services in one format. We use it for
+the region's countries we have no feed of their own for (`REGION_CODES` minus DE, NL, AT and LU:
+a new country in `regions.sh` is polled without a change here).
+
+- **Feeds:** `https://feeds.meteoalarm.org/feeds/meteoalarm-legacy-atom-<country>` (Atom) every
+  4 minutes; each entry links a CAP 1.2 file (~8 KB), which is read once while the feed names
+  it. The JSON API has the same in 69 MB per poll, so we don't use it. A country that fails is
+  asked again after 1, 2 and 4 minutes and keeps its last warnings; one with many files doesn't
+  hold up the others (8 requests at once, 4 per country).
+- **Which:** `awareness_level` 2 to 4 (yellow, orange, red), public and actual, until `expires`
+  (the feeds still name ended ones: on 2026-12-23 that was 416 of 631 files). A file that another
+  one's `references` replace is dropped, also when the new one is green (an early end).
+- **Areas:** polygons ("lat,lon", swapped) from NO, SE, CH (with Liechtenstein), GB, EE, SI,
+  UA, AD, partly FR and LV. The others name an area code (`EMMA_ID`, `NUTS2`, `NUTS3`, …). Its outlines are
+  a file of EUMETNET's whose use the terms don't grant, so those warnings are **left out** (and
+  counted in the log: "without an outline: belgium 4"). `PLACES_METEOALARM_AREAS=1` places them:
+  the service then reads the file from the publisher at start and weekly, keeps the region's
+  outlines in memory (simplified to 200 m) and never passes them on. Only with permission.
+- **At borders:** a place in a country with a feed of its own keeps to it, also where a
+  neighbour's area reaches across (`imagery-coverage.json`'s outlines, ~300 m).
+- **Languages:** the service's own and, of the others in the file, the apps' six. A card shows
+  the UI language's text, else English, else the service's own.
+- **Not used:** `altitude`/`ceiling` (a Swiss warning may hold only below 800 m; its text says so).
+
+**Terms** ([§5](https://meteoalarm.org/en/live/page/terms-and-conditions), last updated
+2024-03-15, read 2026-12-23): "All Information on the MeteoAlarm Website may be used and
+redistributed under terms equivalent to the Creative Commons Attribution 4.0 International
+License (CC BY 4.0), along with the following additional requirements". How we meet them:
+
+| Requirement | Here |
+|---|---|
+| Modified information only together with the original | our translated type above the service's own text, uncut |
+| Several countries: source "EUMETNET – MeteoAlarm"; one country: the national service's name | both, with every warning (the service by MeteoAlarm's list of providers, as a file's `senderName` may be a forecaster's name) |
+| The time of issue | next to the service (`sent`) |
+| A link to www.meteoalarm.org | in the source lines |
+| At most ten minutes from MeteoAlarm to the user, five on average | polled every 4 minutes, `max-age=60`, the start screen's card asks every 4 |
+| The disclaimer about delays | in the source lines, word for word and so in English in every language ([asked](licence-requests.md#meteoalarms-area-outlines) whether we may translate it) |
+
+**Memory and CPU** (2026-12-23, `--max-old-space-size=432`, on a loaded machine): the real feeds of that day, all
+34 countries without a feed of their own: 69 warnings, 135 ms of CPU for the 39 feeds and 174 ms for 631 files. A
+stormy day over all of Europe at once (4,000 warnings with the largest polygons recorded, a
+fifth of them replaced at every poll): 20 MB kept, at most 105 MB with the garbage of a poll,
+~2.3 s of CPU per poll; with the outlines on, 6,924 warnings: 29 MB. A route's 60 points against
+all of them: 16 ms. What is kept from a file must be a copy: V8's substrings keep the whole file
+(it was 200 MB before that). Bounds: 5,000 files a country, 3 million points in all.
 
 ### GeoSphere Austria (AT)
 
@@ -56,7 +105,7 @@ light snow) are left out as noise. The colours don't line up across borders: DWD
 is "moderate" (shown). So at the German–Austrian border a yellow warning shows on the
 Austrian side and not on the German one. The publisher's texts are shown when they are in the UI
 language — DWD's in German, KNMI's in Dutch and English, MeteoLux's in French, German and
-English (GeoSphere sends none); otherwise the card shows the translated warning type and
+English (GeoSphere sends none, MeteoAlarm's always show); otherwise the card shows the translated warning type and
 time only.
 
 ### KNMI (NL)

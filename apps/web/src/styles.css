@@ -5195,6 +5195,12 @@ details[open] > summary:not(.plain)::after {
   margin: 6px 0 0;
 }
 
+/* MeteoAlarm's texts are lists, one point per line */
+.weather-warning .meteoalarm,
+.area-warning .meteoalarm {
+  white-space: pre-line;
+}
+
 .weather-warning .small {
   font-size: 0.8em;
 }
@@ -5265,6 +5271,7 @@ details[open] > summary:not(.plain)::after {
 
 .area-warning summary {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
   align-items: center;
   cursor: pointer;

@@ -1,6 +1,7 @@
 import type { WarningSeverity, WarningsResponse, WeatherWarning } from "@openwebmap/shared";
 import { type Area, areaOf, inArea, type Ring } from "./areas.ts";
 import { GEOSPHERE_WARNINGS_URL, parseGeosphere } from "./geosphere.ts";
+import type { MeteoAlarm } from "./meteoalarm.ts";
 import {
   METEOLUX_LANGS,
   METEOLUX_POINTS,
@@ -9,6 +10,7 @@ import {
   parseMeteolux,
   type Vigilance,
 } from "./meteolux.ts";
+import { inShape, type Shape } from "./shapes.ts";
 
 /**
  * Official severe-weather warnings for Germany from DWD Open Data (GeoServer WFS, merged
@@ -135,6 +137,9 @@ export function mergeChains(
       w.description ?? "",
       w.instruction ?? "",
       w.translations ?? {},
+      // (MeteoAlarm's are shown with their time of issue)
+      w.issuer ?? "",
+      w.issued ?? "",
       where(w),
     ]);
   const start = (w: WeatherWarning) => (w.onset ? Date.parse(w.onset) : Number.NEGATIVE_INFINITY);
@@ -201,6 +206,29 @@ export function parseKnmi(json: { warnings?: KnmiWarning[] }): Area[] {
   return out;
 }
 
+/**
+ * MeteoAlarm's warnings of the countries without a feed of their own here. `own`: the outlines
+ * of the countries with one, whose places keep to it (a neighbour's area may reach across the
+ * border); `asked`: outlines of the others, for a place right at the border, which both
+ * simplified outlines may contain.
+ */
+export interface Neighbours {
+  store: MeteoAlarm;
+  own: Shape[];
+  asked: Shape[];
+}
+
+function pointsBox(points: Array<[number, number]>): Shape["bbox"] {
+  const box: Shape["bbox"] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const [x, y] of points) {
+    box[0] = Math.min(box[0], x);
+    box[1] = Math.min(box[1], y);
+    box[2] = Math.max(box[2], x);
+    box[3] = Math.max(box[3], y);
+  }
+  return box;
+}
+
 export class WarningStore {
   private areas: Area[] = [];
   private knmi: Area[] = [];
@@ -221,10 +249,18 @@ export class WarningStore {
   /** Luxembourg's outline, which MeteoLux's two warning regions divide. */
   private readonly luxembourg: Ring[];
 
-  constructor(userAgent: string, fetchImpl: typeof fetch = fetch, luxembourg: Ring[] = []) {
+  private readonly neighbours: Neighbours | undefined;
+
+  constructor(
+    userAgent: string,
+    fetchImpl: typeof fetch = fetch,
+    luxembourg: Ring[] = [],
+    neighbours?: Neighbours,
+  ) {
     this.userAgent = userAgent;
     this.fetchImpl = fetchImpl;
     this.luxembourg = luxembourg;
+    this.neighbours = neighbours;
   }
 
   set(areas: Area[], at = new Date()): void {
@@ -245,6 +281,26 @@ export class WarningStore {
         found.set(area.warning.id, area.warning);
         covers.set(area.warning, cover);
       }
+    }
+    if (this.neighbours) {
+      const { store, own, asked } = this.neighbours;
+      const within = (pt: [number, number], outlines: Shape[]) =>
+        outlines.some((shape) => inShape(pt, shape));
+      const open = points.map((pt) => !within(pt, own) || within(pt, asked));
+      // most of a stormy Europe is nowhere near the points
+      const [w, s, e, n] = pointsBox(points.filter((_, i) => open[i]));
+      const near = ({ bbox }: Shape) =>
+        bbox[0] <= e && bbox[2] >= w && bbox[1] <= n && bbox[3] >= s;
+      if (open.includes(true))
+        for (const { warning, shapes } of store.warnings(now)) {
+          if (!shapes.some(near)) continue;
+          const cover = points
+            .map((pt, i) => (open[i] && shapes.some((s) => inShape(pt, s)) ? "1" : "0"))
+            .join("");
+          if (!cover.includes("1")) continue;
+          found.set(warning.id, warning);
+          covers.set(warning, cover);
+        }
     }
     const time = (iso: string | undefined, none: number) => (iso ? Date.parse(iso) : none);
     const warnings = mergeChains([...found.values()], (w) => covers.get(w) ?? "").sort(

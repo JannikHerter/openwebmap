@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { serve } from "@hono/node-server";
+import { REGION_CODES } from "@openwebmap/shared/region";
 import { terrainHeight } from "@openwebmap/shared/terrain";
 import { IrcelStore } from "./air/irceline.ts";
 import { AirQualityStore } from "./air/uba.ts";
@@ -37,7 +38,9 @@ import { createApp } from "./server.ts";
 import { refreshPanoramaxInstances } from "./street.ts";
 import { WarningStore } from "./weather/dwd.ts";
 import { MetnoForecasts } from "./weather/metno.ts";
+import { MeteoAlarm, OWN_FEEDS } from "./weather/meteoalarm.ts";
 import { ForecastService, firstHeight, valhallaHeight } from "./weather/mosmix.ts";
+import { shapeOf } from "./weather/shapes.ts";
 
 const images = new ImageCache(config.cacheDir, config.cacheMaxBytes, config.userAgent);
 void images.prune().catch(() => {});
@@ -112,8 +115,27 @@ const coverage = JSON.parse(
 ) as Coverage;
 // official weather warnings (DE: DWD, NL: KNMI, AT: GeoSphere, LU: MeteoLux, whose two
 // regions divide the country's outline); PLACES_WARNINGS=0 disables polling
-const warnings = new WarningStore(config.userAgent, fetch, coverage.LU ?? []);
-if (process.env.PLACES_WARNINGS !== "0") warnings.start();
+//
+// The region's other countries come from MeteoAlarm; PLACES_METEOALARM=0 leaves them out.
+// PLACES_METEOALARM_AREAS=1 also places the warnings that name their area only by a code, with
+// EUMETNET's outlines: not without its permission (docs/data-sources/licence-requests.md)
+const meteoalarm = new MeteoAlarm(REGION_CODES, config.userAgent);
+const outlines = (own: boolean) =>
+  Object.entries(coverage)
+    .filter(([code]) => OWN_FEEDS.includes(code.slice(0, 2).toLowerCase()) === own)
+    .flatMap(([, rings]) => rings.map((ring) => shapeOf([[Float32Array.from(ring.flat())]])));
+const warnings = new WarningStore(config.userAgent, fetch, coverage.LU ?? [], {
+  store: meteoalarm,
+  own: outlines(true),
+  asked: outlines(false),
+});
+if (process.env.PLACES_WARNINGS !== "0") {
+  warnings.start();
+  if (process.env.PLACES_METEOALARM !== "0")
+    meteoalarm.start(process.env.PLACES_METEOALARM_AREAS === "1", (msg) =>
+      console.log(`${new Date().toISOString()} ${msg}`),
+    );
+}
 const tiles = new TileCache({
   dir: join(config.cacheDir, "imagery"),
   maxBytes: config.imagery.cacheMaxBytes,

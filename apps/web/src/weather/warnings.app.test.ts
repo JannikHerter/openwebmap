@@ -39,6 +39,62 @@ test("a route shows the warnings along it, asked for at 60 points and not its wh
   expect(points.at(-1)?.[59]).toMatch(/^9\.21\d+,48\.49\d+$/);
 });
 
+/** A warning of MeteoSwiss through MeteoAlarm, with markup in a text. */
+const meteoalarm = {
+  id: "meteoalarm:x:0",
+  group: "SNOW_ICE",
+  severity: "moderate",
+  headline: "Strassenglättegefahr",
+  lang: "de",
+  translations: {
+    en: {
+      headline: "Danger of road icing",
+      description: "- <b>slippery</b> icy roads",
+      instruction: "Stay informed.",
+    },
+  },
+  expires: "2099-01-01T08:00:00Z",
+  source: "meteoalarm",
+  issuer: "MeteoSwiss",
+  issued: "2098-12-31T11:31:33Z",
+} satisfies WarningsResponse["warnings"][number];
+
+test("a warning from MeteoAlarm names its service, time of issue, link and disclaimer", async () => {
+  const { asked } = await openApp("/?place=7.447,46.948&name=Bern", {
+    routes: { [WARNINGS]: { warnings: [meteoalarm] } satisfies WarningsResponse },
+  });
+  const card = await screen.findByRole("region", { name: "Weather warnings" });
+  expect(asked(WARNINGS).at(-1)?.searchParams.get("sources")).toContain("meteoalarm");
+  // both without opening it
+  const row = card.querySelector("summary");
+  expect(row?.textContent).toMatch(
+    /Weather warning: snow or ice · until .*MeteoSwiss, issued .*20/,
+  );
+  expect(card.textContent).toContain("Danger of road icing");
+  // the feed's texts are text
+  expect(card.textContent).toContain("- <b>slippery</b> icy roads");
+  expect(card.textContent).toContain("Stay informed.");
+  expect(card.textContent).toContain("Source: EUMETNET – MeteoAlarm");
+  expect(card.textContent).toContain(
+    "Time delays between this website and the www.meteoalarm.org website are possible.",
+  );
+  const links = [...card.querySelectorAll("a")].map((a) => [a.textContent, a.href]);
+  expect(links).toEqual([
+    ["CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/"],
+    ["www.meteoalarm.org", "https://meteoalarm.org/en/live/"],
+    ["www.meteoalarm.org", "https://meteoalarm.org/en/live/"],
+  ]);
+});
+
+test("a MeteoAlarm warning without the UI's language or English shows its own text", async () => {
+  const { translations: _, ...only } = meteoalarm;
+  await openApp("/?place=7.447,46.948&name=Bern", {
+    routes: { [WARNINGS]: { warnings: [only] } satisfies WarningsResponse },
+  });
+  const text = await screen.findByText("Strassenglättegefahr");
+  expect(text.parentElement?.lang).toBe("de");
+});
+
 test("a place card shows the air quality at the nearest station, credited", async () => {
   const { $ } = await openApp(DOM, {
     routes: {
