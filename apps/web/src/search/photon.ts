@@ -759,7 +759,20 @@ function searchRequests(query: string, opts: SearchOptions): { q: string; urls: 
   const length = query.trim().length;
   const urls = {
     local: photonUrl(biased),
-    global: length >= 3 ? photonUrl(new URLSearchParams({ ...base, limit: "5" })) : undefined,
+    // At this zoom the position only says which country we look at: "Freiburg" is the German one
+    // on a map of Germany. To ~10 km, so that a moved map finds the answer in the cache.
+    global:
+      length >= 3
+        ? photonUrl(
+            new URLSearchParams({
+              ...base,
+              limit: "5",
+              lon: opts.near[0].toFixed(1),
+              lat: opts.near[1].toFixed(1),
+              zoom: "4",
+            }),
+          )
+        : undefined,
     // Biased like the local query: far landmarks still come first by their exact name
     // ("Kölner Dom" from Amsterdam), and local places are found by their own name too.
     native:

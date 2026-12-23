@@ -487,6 +487,8 @@ whose global matches are fewer than asked for skips its per-cell variants (they 
 anything), which keeps full addresses fast. A name too common for the global cut
 ("Bahnhofstraße": thousands) with fewer than three matches in those cells is looked up in
 wider blocks around the point (±15, ±40, ±60, ±110, ±300 km) until the nearest few are in.
+The country at the map's centre (that of the nearest place or house) has a pool of its own: however
+many countries the index has, their better-known places can't crowd out this one's.
 Scoring is
 Photon's in two steps: a selection score (BM25-like text + importance + location, weighted
 like Photon's function score) keeps `limit × 1.5` candidates, which are ranked by text match,
@@ -494,12 +496,38 @@ Photon's reranker (ported), importance and its location-bias formula. A query th
 place's own name (the one on the map, "Museumsinsel") is as exact for the reranker as its name
 in the request language ("Museum Island"), only a tie goes to the name in the request language
 (the city of Tournai before its district, "Dornick" in German, which would otherwise stand for
-both; from nearby, the district's nearer centre still wins). Typos: like Photon's lenient retry
+both; from nearby, the district's nearer centre still wins); another name typed whole counts more
+than the start of this one ("Avenue Clemenceau" of "Avenue Clemenceau - Clemenceaulaan").
+
+An index of many countries needs four more rules, none of them about single places or countries:
+
+- **Importance is levelled between countries.** It comes from Wikipedia, and the median village has
+  0.56 in France, 0.52 in Spain, 0.23 in Germany, because bots wrote articles about every French
+  village in dozens of languages. Where the median is above 0.37 (that of Switzerland, the highest
+  without them), it counts as 0.37, and a place 0.12 above it, a city, keeps its own. Computed when
+  the index is opened, so the index format is the same.
+- **A place abroad loses up to 0.3 of its location score**, in full from 100 km on. Zoomed out, a
+  "Saint-Denis" 200 km away counts as nearly as near as the one 20 km away.
+- **A short name typed in full, far away** ("Ton", a village in Italy, from Cologne) loses up to 0.5
+  while the word may go on ("Tongasse"): in part from 600 km, in full from 900 km on.
+- **Well-known places lose nothing for being abroad or far away** (less from importance 0.45, nothing
+  from 0.6): "Lissabon" is found from anywhere. The two best-known places of exactly the typed name are
+  always ranked, from importance 0.5 on, however many streets around the map are called so.
+
+At zoom 4 and below a position gives no location score. It says the country (places abroad lose
+0.25, well-known ones nothing) and how far away a short name is (the third rule). The apps ask their
+"anywhere" request that way, with the map's centre to 0.1°.
+
+Typos: like Photon's lenient retry
 (fuzzy words, one word may be missing), when nothing matched every word with a good name match,
 wherever it is (near the map is no criterion: on a wide view it is the whole region); a typo
 result is reranked as if the query had been typed right, corrected by one of its names at a
 time ("brandenburgr tor" by "Brandenburger Tor", not by the closest words of all names:
-"brandenburg" from "Brandenburg Gate").
+"brandenburg" from "Brandenburg Gate"). Two things keep them affordable on an index of Europe. A last
+word of three or four letters still being typed fits hundreds of thousands of words one edit
+away ("tor": 283,000), so it is compared with the names of the places the other words found
+(up to 4,000, then the word list after all). And of "at least two of three words" only the two
+rarest are read, the common one is asked about their places (`at_least.rs`).
 A street typed as one word after a stem ending in "-er" ("rastatterstraße", "bremerheerstraße";
 the abbreviation "rastatterstr" too, in the last word or when nothing near the map matched as
 typed) is searched written apart as well ("Rastatter Straße", as German writes streets named

@@ -251,7 +251,7 @@ class SearchHttpTest {
     fun `the server answers the main query late and fails the others - its answer alone, not mixed with the phone's`() = runTest {
         asked.clear()
         http.on("/api/search/api") { r ->
-            if (r.param("lon") != null && r.param("lang") != "default") {
+            if (r.param("location_bias_scale") != null && r.param("lang") != "default") {
                 delay(1000)
                 ok(SERVER)
             } else {
@@ -271,7 +271,7 @@ class SearchHttpTest {
     @Test
     fun `the main query fails - the phone's answer, without waiting for the side queries`() = runTest {
         http.on("/api/search/api") { r ->
-            if (r.param("lon") != null && r.param("lang") != "default") {
+            if (r.param("location_bias_scale") != null && r.param("lang") != "default") {
                 throw ApiException("no connection")
             } else {
                 delay(4000)

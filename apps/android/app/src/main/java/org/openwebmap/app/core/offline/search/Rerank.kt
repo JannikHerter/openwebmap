@@ -130,6 +130,9 @@ fun rerank(q: RerankQuery, r: View): Double {
             // as the name in the request language, or a station named only "Museumsinsel"
             // would be a better match
             if (r.local != null && r.local == query) return W.LOCAL_EXACT
+            // … or one of its other names, whole ("Avenue Clemenceau" for "Avenue Clemenceau -
+            // Clemenceaulaan", its name in French), before the start of this one
+            if (query in r.secondary || query in r.others) return 0.95
             if (name.startsWith(query)) {
                 if (name.getOrNull(query.length) == ' ') return 0.9
                 if (!q.full) return 0.8
