@@ -315,6 +315,57 @@ describe("transit-prepare-feed.py", () => {
     expect(log).toContain("trips.txt: 4 of 7 rows run in the imported days");
   });
 
+  it("shortens a filler time to change between bus poles close together, and nothing else", () => {
+    const head =
+      "from_stop_id,to_stop_id,transfer_type,min_transfer_time,from_route_id,to_route_id\n";
+    // b1, b2: two poles of a bus stop (45 m apart), b3 230 m on; r1: a platform with a bus pole's
+    // distance to b1 (its train doesn't run in the window); m: buses and a tram; x: not in stops
+    const row = (a: string, b: string, s = "180", rest = ",") => `"${a}","${b}",2,${s},${rest}\n`;
+    const short = [
+      ["b1", "b1"],
+      ["b1", "b2"],
+      ["b2", "b1"],
+    ] as const;
+    const others =
+      row("b1", "b3") + // too far for a minute's walk
+      row("b1", "r1") + // to the train
+      row("r1", "r1") +
+      row("m", "m") +
+      row("b1", "x") +
+      row("b3", "b3", "300") + // a time of its own
+      row("b2", "b2", "180", "bus,bus") + // for certain lines
+      '"b2","b2",1,,,\n'; // a guaranteed change
+    const files = {
+      "routes.txt":
+        "route_id,route_short_name,route_type\nbus,1,3\ncoach,2,715\ntrain,RE,106\ntram,3,0\n",
+      "calendar.txt": FILES["calendar.txt"],
+      "trips.txt":
+        "route_id,service_id,trip_id\nbus,now,t1\ncoach,now,t2\ntrain,later,t3\ntram,now,t4\n",
+      "stop_times.txt":
+        "trip_id,stop_headsign,stop_id\n" +
+        't1,"a, b","b1"\nt1,,"b3"\nt1,,"m"\nt2,,"b2"\nt3,"a, b","r1"\nt4,,"m"\n',
+      "stops.txt":
+        "stop_id,stop_lat,stop_lon\n" +
+        "b1,50,7\nb2,50.0004,7\nb3,50.0025,7\nr1,50.0003,7\nm,50.1,7\n",
+      "transfers.txt": head + short.map(([a, b]) => row(a, b)).join("") + others,
+    };
+    const zip = feed(files);
+    const changed = `${head + short.map(([a, b]) => `${a},${b},2,120,,\n`).join("")}${others}`;
+    const window = ["--first-day", "2026-12-10", "--days", "10"];
+    expect(run(zip, ...window, "--filler-transfer", "180")).toContain(
+      "3 changes between buses take 120 s instead of the filler 180",
+    );
+    expect(out("transfers.txt")).toBe(changed);
+    expect(out("stop_times.txt")).not.toContain("t3");
+    // the same without a window, whose stop times are copied whole
+    run(zip, "--filler-transfer", "180");
+    expect(out("transfers.txt")).toBe(changed);
+    expect(out("stop_times.txt")).toBe(files["stop_times.txt"]);
+    // only for the feeds it is asked for
+    run(zip, ...window);
+    expect(out("transfers.txt")).toBe(files["transfers.txt"]);
+  });
+
   it("gives the files the same times again for the same download and window (MOTIS hashes them)", () => {
     const zip = feed(FILES);
     const times = () =>

@@ -189,11 +189,15 @@ prepare_feed() { # feed id
   for line in "${TRANSIT_DROP_AGENCIES[@]}"; do
     if [[ ${line%%|*} == "$id" ]]; then drop+=(--drop-agency "${line#*|}"); fi
   done
-  stamp+="${drop[*]}"
+  # DELFI gives nearly every change 180 s, whatever the stop: too long between two buses
+  local fixes=()
+  if [[ $id == de ]]; then fixes=(--filler-transfer 180); fi
+  stamp+="${drop[*]} ${fixes[*]}"
   echo "/transit/build/feeds/$id" >"$out.path"
   if [[ -d $out && -f "$out.from" && "$(cat "$out.from")" == "$stamp" ]]; then return; fi
   rm -rf "$out" "$out.from"
-  python3 -I "$ROOT/scripts/data/transit-prepare-feed.py" "$src" "$out" "${options[@]}" "${drop[@]}" >&2 || rc=$?
+  python3 -I "$ROOT/scripts/data/transit-prepare-feed.py" "$src" "$out" \
+    "${options[@]}" "${drop[@]}" "${fixes[@]}" >&2 || rc=$?
   if [[ $rc == 0 ]]; then
     echo "$stamp" >"$out.from"
   elif [[ $rc == 28 ]]; then
