@@ -127,9 +127,9 @@ source_one() { # id url member args
   fi
   # a download that doesn't convert (a portal's maintenance page sent with 200) is not kept,
   # so the next run tries again instead of keeping it for MAX_AGE_DAYS
-  bad() { echo "$id: $1" >&2; rm -f "$out.part" "$file"; return 1; }
+  bad() { echo "$id: $1" >&2; changed[$id]=1; rm -f "$out.part" "$file"; return 1; }
   local current=0
-  [[ -s $out && $out -nt $file && $out -nt $CONVERT && $out -nt $PARSERS ]] && current=1
+  [[ -s $out && $out -nt $file && $out -nt $CONVERT && $out -nt $PARSERS ]] && ! overture_copy "$id" && current=1
   if [[ $id == at ]]; then
     # An empty date would match the prefix of every source note, even for a cached conversion.
     stichtag=$(bev_date "$file") || { bad "no record date in Aktualitaetsstand.txt"; return 1; }
@@ -252,7 +252,8 @@ convert_source() { # one line of SOURCES
 overture_copy() { [[ $(head -n 1 "$DIR/jsonl/$1.jsonl" 2>/dev/null) == *'"src":"ov-'* ]]; }
 
 asked=0 failed=() missing=() copies=()
-declare -A unreachable=() # sources whose last download failed
+# sources whose last download failed, and those that sent a file that doesn't convert
+declare -A unreachable=() changed=()
 # the registers we read ourselves, then Overture's countries of the region (those asked for by
 # name also outside it)
 overture="$(node "$CONVERT" overture --countries)"
@@ -287,7 +288,7 @@ done
 left=()
 for s in "${missing[@]}"; do
   id=${s%%|*}
-  if [[ $id == de-* && -n ${unreachable[$id]:-} ]] && overture_one de "${id#de-}"; then
+  if [[ $id == de-* && -n ${unreachable[$id]:-} && -z ${changed[$id]:-} ]] && overture_one de "${id#de-}"; then
     copies+=("$id")
   elif overture_copy "$id"; then
     echo "WARNING: $id failed, Overture's copy from before stays in use" >&2
@@ -302,9 +303,10 @@ failed+=("${missing[@]}")
 ((asked > 0)) || { echo "ERROR: no such source: $*" >&2; exit 1; }
 ((${#failed[@]} == 0)) || echo "WARNING: failed: ${failed[*]}" >&2
 if ((${#copies[@]} > 0)); then
-  # (::warning:: shows it on the run's page of GitHub Actions)
+  # (::warning:: shows it on the run's page of GitHub Actions. On stdout: it has to start a line,
+  # and the progress of another download may stand on stderr)
   echo "${GITHUB_ACTIONS:+::warning::}WARNING: can't be downloaded, Overture's copy of the register" \
-    "is used instead: ${copies[*]}" >&2
+    "is used instead: ${copies[*]}"
 fi
 # Rheinland-Pfalz's source note names the year of the download (docs/data-sources/addresses.md)
 rp="$DIR/raw/de-rp/HAUSKOORDINATEN_RP.zip"

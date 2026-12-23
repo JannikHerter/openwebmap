@@ -305,8 +305,9 @@ describe.skipIf(!existsSync(DUCKDB))("Overture's addresses", { timeout: 60_000 }
 
   it("takes a German state's register from Overture when its portal doesn't answer", async () => {
     const overture = germany();
-    const r = await download(overture);
+    const r = await download({ ...overture, GITHUB_ACTIONS: "true" });
     expect(r.code, r.out).toBe(0);
+    expect(r.out).toMatch(/^::warning::WARNING: can't be downloaded/m);
     expect(r.out).toContain("Overture's copy of the register is used instead: de-be");
     const from = () => JSON.parse(readFileSync(jsonl(), "utf8").split("\n")[0] ?? "");
     expect(lines(jsonl())).toBe(1200);
@@ -331,6 +332,9 @@ describe.skipIf(!existsSync(DUCKDB))("Overture's addresses", { timeout: 60_000 }
 
   it("fails when a German state's download doesn't convert, although Overture has a copy", async () => {
     serve("HKO_EPSG25833/addresses.txt", houses(1200));
+    // (nor when the portal is gone at the next attempts)
+    writeFileSync(join(root, "bin/sleep"), `#!/bin/bash\nrm -rf "${root}/served"\n`);
+    chmodSync(join(root, "bin/sleep"), 0o755);
     const r = await download(germany());
     expect(r.code, r.out).toBe(1);
     expect(r.out).toContain("ERROR: no conversion of: de-be");
