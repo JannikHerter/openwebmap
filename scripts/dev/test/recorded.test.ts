@@ -119,7 +119,8 @@ describe.runIf(process.platform === "linux" && process.arch === "x64")("recorded
     write("src/deep/new.txt");
     write("elsewhere/d.txt");
     write("infra/compose.yml");
-    write("src/dist/bundle.js"); // an ignored output
+    write("src/dist/bundle.js"); // ignored outputs
+    write("src/.gradle/x.lock");
     const now = new Date();
     utimesSync(join(root, "src/a.txt"), now, now);
     expect(changed()).toBeUndefined();
@@ -127,6 +128,41 @@ describe.runIf(process.platform === "linux" && process.arch === "x64")("recorded
     expect(changed()).toBeUndefined();
     write("src/a.txt", "changed");
     expect(changed()).toBeDefined();
+  });
+
+  it("stays valid in a worktree with the same packages, installed at another time", async () => {
+    const install = (time: string, folder = ".pnpm") =>
+      write(
+        "node_modules/.modules.yaml",
+        JSON.stringify({ layoutVersion: 5, prunedAt: time, virtualStoreDir: folder }, null, 2),
+      );
+    const again = () => changed(check("cat node_modules/.modules.yaml"));
+    install("Tue, 22 Dec 2026 19:39:37 GMT");
+    execFileSync("sleep", ["0.02"]);
+    expect(await record(check("cat node_modules/.modules.yaml"))).toBeUndefined();
+    root = repo();
+    install("Wed, 23 Dec 2026 01:05:39 GMT");
+    expect(again()).toBeUndefined();
+    install("Wed, 23 Dec 2026 01:05:39 GMT", "../store");
+    expect(again()).toBeDefined();
+  });
+
+  it("ignores an Android build, but not another folder of that name", async () => {
+    write("apps/android/app/x.kt");
+    const walk = check("find apps src");
+    execFileSync("sleep", ["0.02"]);
+    expect(await record(walk)).toBeUndefined();
+    write("apps/android/app/build/reports/x.html");
+    expect(changed(walk)).toBeUndefined();
+    // the other way round: recorded with a build, used without one
+    rmSync(recordings, { recursive: true });
+    mkdirSync(recordings);
+    execFileSync("sleep", ["0.02"]);
+    expect(await record(walk)).toBeUndefined();
+    rmSync(join(root, "apps/android/app/build"), { recursive: true });
+    expect(changed(walk)).toBeUndefined();
+    write("src/build/new.test.ts");
+    expect(changed(walk)).toBeDefined();
   });
 
   it("trusts a file beside the repo only for repos in the same folder", async () => {

@@ -26,7 +26,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { basename, delimiter, dirname, join, normalize } from "node:path";
+import { basename, delimiter, dirname, join, normalize, relative } from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
 
 const hash = (data: string | Buffer) =>
@@ -40,9 +40,15 @@ const VERSION = hash(readFileSync(import.meta.filename, "utf8") + readFileSync(S
 const KEEP = 30;
 const KEEP_MS = 7 * 86400_000;
 
-/** What git ignores and no check reads: a folder with one of these counts as the same. */
+/**
+ * What git ignores: a folder with one of these counts as the same, or a worktree with an Android
+ * build couldn't use another's passes. (A file that a check really reads still counts.)
+ */
 const OUTPUT =
-  /^(dist|coverage|test-results|(playwright|blob)-report|all-blob-reports|\.bench|\.DS_Store|__pycache__|\.vite-temp|\.vitest-cache|.*\.tsbuildinfo)$/;
+  /^(dist|coverage|test-results|(playwright|blob)-report|all-blob-reports|\.bench|\.gradle|\.kotlin|\.idea|local\.properties|build-shield-tiles\.bundle\.mjs|\.DS_Store|__pycache__|\.vite-temp|\.vitest-cache|.*\.tsbuildinfo)$/;
+/** Elsewhere a folder "build" could be source. (Paths are relative to the repo.) */
+const ANDROID_BUILD = /^apps\/android\/(.+\/)?build$/;
+const isOutput = (path: string) => OUTPUT.test(basename(path)) || ANDROID_BUILD.test(path);
 /**
  * What the checks themselves write: Vite's compiled config, how long Vitest's files took (it
  * starts with the slow ones), and what TypeScript and Python know of files they look at again.
@@ -50,6 +56,10 @@ const OUTPUT =
 const OWN_FOLDERS = ["node_modules/.vite-temp", "node_modules/.vite/vitest"];
 const OWN_OUTPUT =
   /(^|\/)(node_modules\/\.vite(-temp|\/vitest)(\/|$)|__pycache__(\/|$)|[^/]+\.tsbuildinfo$)/;
+
+/** Vite reads where pnpm keeps the packages. The time of the install differs per worktree. */
+const INSTALLED = /\/node_modules\/\.modules\.yaml$/;
+const INSTALL_TIME = /^ *"prunedAt": "[^"]*",?$/m;
 
 /** The state of the machine, not of files. */
 const MACHINE = /^\/(proc|sys|dev)(\/|$)/;
@@ -155,7 +165,8 @@ export class Tree {
       content = `${stat.size}-${stat.mtimeMs}-${stat.ino}`;
     else
       try {
-        content = hash(readFileSync(real));
+        const data = readFileSync(real);
+        content = hash(INSTALLED.test(real) ? data.toString().replace(INSTALL_TIME, "") : data);
         if (this.since < Number.POSITIVE_INFINITY) this.note(real, lstatSync(real));
       } catch (err) {
         content = String((err as NodeJS.ErrnoException).code);
@@ -170,7 +181,7 @@ export class Tree {
     let names: string;
     try {
       names = readdirSync(real, { withFileTypes: true })
-        .filter((e) => !OUTPUT.test(e.name))
+        .filter((e) => !isOutput(relative(this.root, join(real, e.name))))
         .map((e) => `${e.name}\0${e.isDirectory() ? "d" : e.isSymbolicLink() ? "l" : "f"}`)
         .sort()
         .join("\0");
@@ -325,16 +336,17 @@ export function describe(
         continue;
     }
     if (inside(file, root)) {
-      const relative = file.slice(root.length + 1) || ".";
-      if (relative.startsWith(".git/") || (relative === ".git" && listed)) {
-        cannot(`it reads ${relative}`);
+      const inRepo = file.slice(root.length + 1) || ".";
+      if (inRepo.startsWith(".git/") || (inRepo === ".git" && listed)) {
+        cannot(`it reads ${inRepo}`);
         continue;
       }
-      if (OWN_OUTPUT.test(relative)) continue;
-      const state = tree.state(relative, listed);
+      if (OWN_OUTPUT.test(inRepo)) continue;
+      const state = tree.state(inRepo, listed);
       // The search for test files walks through them where there are any.
-      if (/^d/i.test(state) && relative.split("/").some((part) => OUTPUT.test(part))) continue;
-      lines.push(`${state}\t${relative}`);
+      const folders = inRepo.split("/").map((_, i, all) => all.slice(0, i + 1).join("/"));
+      if (/^d/i.test(state) && folders.some(isOutput)) continue;
+      lines.push(`${state}\t${inRepo}`);
       continue;
     }
     if (tmps.has(file)) {
