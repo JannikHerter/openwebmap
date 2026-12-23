@@ -146,12 +146,14 @@ WHERE d < 200 AND (
 UNION
 -- A listing can have the right address and a point kilometres away. Match without the
 -- grid only on the full website, postcode, street and number, and an OSM name or brand.
--- Overture sometimes gives a range where OSM has its first number ("5-9" and "5").
+-- Overture sometimes gives a range where OSM has its first number ("5-9" and "5"), and the
+-- number first in France, Monaco and Luxembourg ("5 Rue Haute", "5, Rue Haute").
 SELECT o.id FROM ov o JOIN osm m
   ON rtrim(o.website, '/') = rtrim(m.website, '/')
  AND o.address.postcode = m.postcode
  AND (o.address.freeform = m.street_address
-      OR regexp_replace(o.address.freeform, ' ([0-9]+)-[0-9]+$', ' \1') = m.street_address)
+      OR regexp_replace(o.address.freeform, ' ([0-9]+)-[0-9]+$', ' \1') = m.street_address
+      OR regexp_replace(o.address.freeform, '^([0-9]+(?: ?(?:[a-z]|bis|ter|quater))?),? (.+)$', '\2 \1', 'i') = m.street_address)
 WHERE o.folded <> '' AND (list_contains(m.folded_names, o.folded) OR o.folded = norm(m.brand));
 
 -- 4. Overture's own doubles: its sources describe one place twice now and then (the same

@@ -72,6 +72,16 @@ fun fold(s: String): String {
                 'đ'.code, 'Đ'.code -> out.append('d')
                 'ł'.code, 'Ł'.code -> out.append('l')
                 'ı'.code -> out.append('i')
+                'ð'.code, 'Ð'.code -> out.append('d')
+                'þ'.code, 'Þ'.code -> out.append("th")
+                'ħ'.code, 'Ħ'.code -> out.append('h')
+                'ŋ'.code, 'Ŋ'.code -> out.append('n')
+                'ŧ'.code, 'Ŧ'.code -> out.append('t')
+                // Greek's sigma at the end of a word, Ukrainian's second г
+                'ς'.code -> out.append('σ')
+                'ґ'.code, 'Ґ'.code -> out.append('г')
+                // Catalan's "Paral·lel"
+                '·'.code -> Unit
                 else -> if (c < 0x80) out.append(Character.toLowerCase(c.toChar())) else out.append(lowercase(c))
             }
         }
@@ -146,9 +156,16 @@ fun wordsFolded(s: String, joined: Boolean): List<String> {
 /** Words of a raw text (folds first). */
 fun words(s: String): List<String> = wordsFolded(fold(s), true)
 
-/** House numbers compare without spaces and case: "12 a" = "12A". */
-fun normHousenumber(s: String): String = if (s.all { it in '0'..'9' }) s else buildString {
-    s.codePoints().forEach { c -> if (!Character.isWhitespace(c) && !isRustWhitespace(c)) append(lowercase(c)) }
+/**
+ * House numbers compare without spaces and case, and their letters in any script: "12 a" =
+ * "12A" = "12А" (Cyrillic).
+ */
+fun normHousenumber(s: String): String {
+    if (s.all { it in '0'..'9' }) return s
+    val lower = buildString {
+        s.codePoints().forEach { c -> if (!Character.isWhitespace(c) && !isRustWhitespace(c)) append(lowercase(c)) }
+    }
+    return latin(lower) ?: lower
 }
 
 /** Postcodes compare without spaces and dashes: "1012 AB" = "1012ab". */

@@ -15,19 +15,25 @@
 ```bash
 pnpm install
 
-# 1. Download data for the region in scripts/data/regions.sh (DE, NL, BE, LU, AT, CH, LI).
-#    ~20 GB (incl. 1.5 GB terrain), and the OSM extracts are merged with osmium (in a container).
-#    The road shields' own tiles are built from the basemap right after it (build-shields.sh,
-#    ~14 CPU minutes); a data/tiles from before 2026-12-10 gets them with scripts/data/build-shields.sh.
+# 1. Download data for the region in scripts/data/regions.sh (DE, NL, BE, LU, AT, CH, LI, FR,
+#    MC, DK, CZ, SI).
+#    ~50 GB (incl. 5.5 GB terrain), and the OSM extracts are merged with osmium (in a container).
+#    What no app reads is left out of the basemap while it downloads (convert-tiles.sh,
+#    map-style.md#slim-tiles; ~25 CPU minutes, the tool is built in Docker the first time).
+#    SLIM_BASEMAP=0 keeps all of it. The road shields' own tiles are built from the basemap right
+#    after it (build-shields.sh, ~14 CPU minutes); a data/tiles from before 2026-12-10 gets them
+#    with scripts/data/build-shields.sh.
 scripts/data/download.sh
 
 # 2. Build the search index (our geocoder, apps/geocoder) from the Photon dumps, plus the
-#    house numbers of the official address registers if downloaded first (optional, ~760 MB,
+#    house numbers of the official address registers if downloaded first (optional, ~1.1 GB,
 #    docs/data-sources/addresses.md: scripts/data/download-addresses.sh; without a live
-#    index the import then builds an OSM-only index first to compare them with, +18 min;
+#    index the import then builds an OSM-only index first to compare them with, +10 min;
 #    Austria's register only once its record date is in the source notes, so after BEV's next
-#    date a first run fails until they are updated, or skips it with ADDRESSES_ALLOW_MISSING=1):
-#    18–24 min, own memory ~4 GB (GEOCODER_MEM_MB=2500), ~16 GB temporary disk, index 5.8 GB;
+#    date a first run fails until they are updated, or skips it with ADDRESSES_ALLOW_MISSING=1;
+#    likewise ten German states' once Overture has deleted the pinned release, ~60 days
+#    after it: docs/data-sources/addresses.md#a-new-release):
+#    ~10 min on 4 cores, own memory ~2 GB (GEOCODER_MEM_MB=2500), index ~3.5 GB;
 #    checks the new index, swaps it in and keeps the previous one as data/geocoder/index.old.
 #    (The Photon fallback: PHOTON_HEAP=8g scripts/data/import-photon.sh, ~55 min.)
 scripts/data/import-geocoder.sh
@@ -475,7 +481,7 @@ all steps in parallel (2026-11-20):
 | routing graph | 21 min | 8 threads, incl. rebuilding `admins.sqlite` for the new countries |
 | routing graph + elevation | 24 min | 6 threads, alone; first elevation download (94 tiles, 2.3 GB) took 9 of them |
 | Photon | ~55 min | 44.8M documents at ~13.7k/s (before the own geocoder) |
-| geocoder | ~22 min | 44.8M dump lines → 7.0M documents + 35.6M house numbers, 5 parser threads (2026-11-26) |
+| geocoder | ~10 min | 51.7M dump lines → 8.6M documents + 40.5M house numbers, on a GitHub runner with 4 vCPU (2026-12-23) |
 
 With Photon the whole update took as long as its import (~55 min, one after the other it
 was ~80 min). The script keeps the machine from suspending while it runs
@@ -496,7 +502,10 @@ On a 32 GB machine that fits; on a smaller one add swap/zram as a safety net (e.
 other: `STEPS="tiles search" …` then `STEPS=routing …`. On a serving box, run the whole update
 on another machine with `scripts/data/remote-build.sh` (docs/hosting.md#updating-data).
 Single steps: `scripts/data/import-geocoder.sh` (`import-photon.sh` for the Photon fallback),
-`scripts/data/build-routing.sh [build|swap|rollback]`.
+`scripts/data/build-routing.sh [build|swap|rollback|bounds]`. The build ends with the router's lower
+bounds for long routes ([ADR 0023](decisions/0023-lower-bounds-for-long-routes.md)), computed by our
+Valhalla image, which is compiled first if anything in it changed (about ten minutes).
+`bounds` computes them for a graph that has none.
 
 By default the gateway on `:8080` forwards `/api/traffic` to a traffic service on the host
 (`pnpm dev:traffic`). To run it in Docker instead (as in production):
@@ -547,6 +556,17 @@ node apps/geocoder/eval/landmarks.ts --out data/geocoder-eval/landmarks.jsonl
 node apps/geocoder/eval/run.ts --queries data/geocoder-eval/landmarks.jsonl --engine new=http://localhost:2322
 ```
 
+With an index of many countries, their well-known places must be found from far away, though the
+places around the map come before unknown ones abroad: `gen-far.ts` asks a running geocoder for the
+best-known towns and sights of some countries and writes queries for them from cities at least 200 km
+away ("Lissabon" on a map of Cologne), whole and while typing. The names must stay found with and
+without the index of the other countries' places:
+
+```bash
+node apps/geocoder/eval/gen-far.ts --url http://localhost:2322 --countries pt,es,it,pl,gr \
+  --out data/geocoder-eval/far.jsonl
+```
+
 Before expanding the region, sample the local Photon dumps with `zstd` installed.
 The sampler reads each configured file once and samples Switzerland and
 Liechtenstein separately from their shared dump. Compare both indexes on the
@@ -568,6 +588,21 @@ country and category and inspect any losses. Keep the four-country suite above
 for its other categories, including reverse lookup. Keep queries and reports
 local because they include addresses and coordinates.
 
+A new country's addresses are a row in `apps/geocoder/src/countries.json` (each field is explained
+in `countries.rs`): postcode patterns, the languages spoken there beside German, Dutch, English
+and French, the order of an address, abbreviations and street words. The order also goes into
+`packages/shared/src/addresses.ts` and Android's `core/text/AddressOrder.kt` when it isn't
+"street number, postcode city" (a test compares the web's with the table). Rewrite the vectors the
+Android port is checked with (`GEOCODER_WRITE_VECTORS=1 cargo test`), then ask for real
+addresses of the country's dump, typed the ways people there write them:
+
+```bash
+node apps/geocoder/eval/gen-europe.ts --dumps data/photon --files czech-republic,portugal \
+  --out data/geocoder-eval/europe.jsonl
+node apps/geocoder/eval/run.ts --queries data/geocoder-eval/europe.jsonl \
+  --engine old=http://localhost:2322 --engine new=http://localhost:2325 --by-country --by-variant
+```
+
 Weights can be tried without rebuilding: `GEOCODER_WEIGHTS="text_idf=0.6,fuzzy=0.5"` in the
 container's environment (names in `apps/geocoder/src/search.rs`, `Weights`).
 
@@ -578,7 +613,7 @@ the dev web app instead of the gateway's: `OWM_GEOCODER=http://127.0.0.1:2325 pn
 ### Public transport
 
 `scripts/data/download-transit.sh` fetches the timetables listed in
-`scripts/data/transit-feeds.sh`, `scripts/data/import-transit.sh` builds MOTIS' data in
+`scripts/data/transit-feeds.jsonl` for the region's countries, `scripts/data/import-transit.sh` builds MOTIS' data in
 `data/transit/build` and swaps it into `data/transit/live` (the `motis` container reads it,
 API on `127.0.0.1:8095`, via the gateway at `/api/transit/v6/*`). Re-run both daily
 (`scripts/data/refresh-transit.sh` does both, and imports only when a feed changed;
@@ -602,6 +637,11 @@ Valhalla. The Vite dev server sends `/api/transit` through the gateway; `OWM_TRA
 ### Routing graph extras
 
 - **Large builds** — [cache and disk options, measurements and trade-offs](research/2026-12-routing-build-capacity.md).
+  `build-routing.sh` builds with [our patched `valhalla_build_tiles`](../scripts/data/valhalla-build/README.md),
+  compiled on the first run (~6 min on a runner): it reads its temporary files in map order, so a
+  graph much larger than the memory doesn't thrash, and long routes count the wait at customs posts.
+  `VALHALLA_BUILD_IMAGE=upstream` builds without it, `VALHALLA_BUILD_RELEASE_OSM=1` frees the OSM
+  extract once it is parsed (for disposable machines, not with `update-region.sh`).
   The normal build keeps its 200 MB soft tile cache. `VALHALLA_BUILD_HARD_CACHE=1` evicts
   older tiles on insertion. `VALHALLA_BUILD_STORAGE=btrfs-zstd` compresses temporary files
   and removes loose tiles after validation. Both options apply only to the build.
@@ -640,6 +680,8 @@ Valhalla. The Vite dev server sends `/api/transit` through the gateway; `OWM_TRA
   `?simulate=offroute` leaves the route once to test rerouting.
 - Right-click (long-press on touch) on the map — directions from/to here, what's here.
 - `TRAFFIC_SOURCES=autobahn pnpm dev:traffic` — only run some sources.
+- `TRAFFIC_COUNTRIES=ES,FR pnpm dev:traffic` — the sources of other countries, for a trial graph
+  ([which sources run](data-sources/traffic.md#which-sources-run)).
 - `TRAFFIC_PORT=18090 TRAFFIC_TAR=off pnpm dev:traffic`, then
   `OWM_TRAFFIC=http://127.0.0.1:18090 pnpm dev:web` — try a traffic service change in the web
   app next to the stack's own service (in a worktree: no lock, nothing written to the router).
@@ -949,7 +991,7 @@ that has numbers).
 |---|---|
 | `web.initial.js`, `web.initial.css` | what the app's page loads before anything else (its scripts, preloads and stylesheets, MapLibre and its worker included), in Brotli as the gateway sends it |
 | `web.initial.files` | the number of those files: requests before the map can start |
-| `web.app.total` | all the app's files: every view, every language, the sprite (the service worker keeps them all once an area is saved for offline use) |
+| `web.app.total` | all the app's files: every view, the languages every text needs, the sprite (the service worker keeps them all once an area is saved for offline use). The languages that may miss texts aren't in it: a device keeps only those it uses (docs/i18n.md#languages-that-may-miss-texts) |
 | `web.embed.initial` | the embedded map's page (`embed.html`), which should load none of the app's UI |
 | `map.style.bytes`, `map.style.android.bytes` | the style MapLibre parses and compiles in every worker, the web map's and the Android app's (docs/map-style.md) |
 | `map.style.layers`, `map.style.layers.all` | the style's layers, by default and with every map layer switched on |

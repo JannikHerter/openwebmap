@@ -1,24 +1,35 @@
-import type { FuelKind, FuelMaxPrices, FuelResponse, FuelStation } from "@openwebmap/shared";
-import { distanceM, type LngLat } from "../lib/geo.ts";
+import type {
+  FuelKind,
+  FuelMaxPrices,
+  FuelResponse,
+  FuelSource,
+  FuelStation,
+} from "@openwebmap/shared";
+import { HOUR } from "../lib/format.ts";
+import { distanceM } from "../lib/geo.ts";
 import { withTimeout } from "../lib/http.ts";
 import { locale } from "../lib/i18n.ts";
-import { countryAt } from "../lib/region.ts";
+import { kindLabel } from "../place/osmLabels.ts";
 import type { Place } from "../search/photon.ts";
 
 /** The fuels a driver picks between, in the order the chips show them. */
-export const FUEL_KINDS: FuelKind[] = ["e10", "e5", "diesel", "super98", "lpg"];
+export const FUEL_KINDS: FuelKind[] = ["e10", "e5", "diesel", "super98", "lpg", "e85"];
 
-/** Names on the pumps (the same in all four languages). */
+/** Names on the pumps in Germany and the Benelux; the open feeds bring their countries' own. */
 export const FUEL_LABELS: Record<FuelKind, string> = {
   e10: "Super E10",
   e5: "Super E5",
   super98: "Super Plus 98",
   diesel: "Diesel",
   lpg: "LPG",
+  e85: "E85",
 };
 
+/** A station only the feeds know: its place carries the feed's id. */
+export const isFeedStation = (id: string) => /^(mtsk|fuel):/.test(id);
+
 export function isFuelStation(place: Place): boolean {
-  return place.category === "amenity=fuel" || place.id.startsWith("mtsk:");
+  return place.category === "amenity=fuel" || isFeedStation(place.id);
 }
 
 const priceFmt = new Intl.NumberFormat(locale, {
@@ -29,6 +40,27 @@ const priceFmt = new Intl.NumberFormat(locale, {
 /** 1.789 → "1.789 €" / "1,789 €" (pump prices have three decimals). */
 export function formatFuelPrice(price: number): string {
   return `${priceFmt.format(price)} €`;
+}
+
+/** "Gazole", "Benzina (servito)": a fuel as the pumps of a station's country name it. */
+export function fuelLabel(kind: FuelKind, station?: FuelStation, source?: FuelSource): string {
+  const name = source?.names?.[kind] ?? FUEL_LABELS[kind];
+  return source?.served && station?.served?.includes(kind) ? `${name} (${source.served})` : name;
+}
+
+const clockFmt = new Intl.DateTimeFormat(locale, {
+  day: "numeric",
+  month: "short",
+  hour: HOUR,
+  minute: "2-digit",
+  timeZone: "UTC",
+});
+
+/** When the station reported a price, on its own clock: "Dec 18, 10:08 AM". */
+export function reportedAt(station: FuelStation, kind: FuelKind): string {
+  // "2026-12-18T10:08+01:00": the clock is there to read, whatever zone the reader is in
+  const time = Date.parse(`${(station.times?.[kind] ?? station.updated ?? "").slice(0, 16)}Z`);
+  return Number.isNaN(time) ? "" : clockFmt.format(time);
 }
 
 /** The stations with prices and the maximum prices in a box. Throws when the request fails. */
@@ -52,7 +84,7 @@ export async function fetchFuel(
     };
   }
   const bbox = [w, s, e, n].map((v) => v.toFixed(5)).join(",");
-  const request = fetch(`/api/places/v1/fuel?bbox=${bbox}`, {
+  const request = fetch(`/api/places/v1/fuel?bbox=${bbox}&credits=1`, {
     signal: withTimeout(signal),
   }).then(async (res) => {
     // a failed refresh throws like a dropped connection: the card keeps what it showed
@@ -88,7 +120,8 @@ function sameBrand(place: Place, station: FuelStation): boolean {
 /**
  * Feed stations for a list of OSM stations, each to at most one: within `nearM`, or within
  * `brandM` under the same brand (MTS-K places a station by its address, OSM by its forecourt).
- * Closest pairs first, a brand match counting as closer.
+ * Closest pairs first, a brand match counting as closer. A feed that names neither station nor
+ * brand (France) gets 100 m: docs/data-sources/fuel.md#matching.
  */
 export function assignStations(
   places: Array<Pick<Place, "id" | "name" | "lngLat" | "tags">>,
@@ -101,7 +134,7 @@ export function assignStations(
     for (const station of stations) {
       const d = distanceM(place.lngLat, station.lngLat);
       const brand = sameBrand(place as Place, station);
-      if (d > (brand ? brandM : nearM)) continue;
+      if (d > (brand ? brandM : station.name ? nearM : 100)) continue;
       pairs.push({ place: place.id, station, score: d - (brand ? 1000 : 0) });
     }
   pairs.sort((a, b) => a.score - b.score);
@@ -119,27 +152,24 @@ export function assignStations(
 export function placeFromStation(station: FuelStation): Place {
   return {
     id: station.id,
-    name: station.name,
+    name: station.name || (kindLabel("amenity=fuel") ?? ""),
     lngLat: [station.lngLat[0], station.lngLat[1]],
     category: "amenity=fuel",
-    // the feed is the German MTS-K: its stations are in Germany, even next to a border
-    country: "de",
+    // the German MTS-K names no country: its stations are in Germany, even next to a border
+    country: station.country ?? "de",
     ...(station.brand ? { tags: { brand: station.brand } } : {}),
     ...(station.address ? { address: station.address } : {}),
   };
 }
 
 /**
- * The official maximum prices where the place is (BE, LU), if any. The search index's country
- * comes first: our outlines are 1–3 km off, and border towns (Martelange, Rodange, Aachen) are
- * where most stations of a fuel-tourism strip stand.
+ * The official maximum prices where the place is (BE, LU), if any.
  */
 export function maxPricesAt(
-  place: Pick<Place, "lngLat" | "country">,
+  place: Pick<Place, "country">,
   max: FuelMaxPrices[],
 ): FuelMaxPrices | undefined {
-  const country = place.country ?? countryAt(place.lngLat);
-  return max.find((m) => m.country === country);
+  return max.find((m) => m.country === place.country);
 }
 
 /**

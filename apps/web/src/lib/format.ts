@@ -21,14 +21,6 @@ export function formatCount(n: number): string {
 }
 /** "09:00" in German and Dutch, "9:00 AM" in English (not "09:00 AM"). */
 export const HOUR: "numeric" | "2-digit" = locale.startsWith("en") ? "numeric" : "2-digit";
-const timeFmt = new Intl.DateTimeFormat(locale, { hour: HOUR, minute: "2-digit" });
-const dateTimeFmt = new Intl.DateTimeFormat(locale, {
-  weekday: "short",
-  day: "numeric",
-  month: "short",
-  hour: HOUR,
-  minute: "2-digit",
-});
 
 export type DistanceUnits = "kilometres" | "miles";
 
@@ -109,23 +101,83 @@ export function formatDuration(seconds: number): string {
   return m ? `${h} ${unit} ${m} ${min}` : `${h} ${unit}`;
 }
 
-export function formatTime(date: Date): string {
-  return timeFmt.format(date);
+const TIME = { hour: HOUR, minute: "2-digit" } as const;
+const DAY_TIME = { weekday: "short", day: "numeric", month: "short", ...TIME } as const;
+const DATE = { dateStyle: "short" } as const;
+const LONG_DATE = { weekday: "long", day: "numeric", month: "long" } as const;
+const DAY_YEAR_TIME = { ...DAY_TIME, year: "numeric" } as const;
+
+const formats = new Map<unknown, Map<string | number, Intl.DateTimeFormat>>();
+/** One formatter per kind and zone (the device's without one): making one is slow. */
+function dateFormat(options: Intl.DateTimeFormatOptions, timeZone?: string): Intl.DateTimeFormat {
+  const byZone = formats.get(options) ?? new Map<string | number, Intl.DateTimeFormat>();
+  formats.set(options, byZone);
+  // a formatter keeps the zone it was made in, a phone on a ferry doesn't
+  const key = timeZone ?? new Date().getTimezoneOffset();
+  let format = byZone.get(key);
+  if (!format) {
+    format = new Intl.DateTimeFormat(locale, { ...options, ...(timeZone && { timeZone }) });
+    byZone.set(key, format);
+  }
+  return format;
 }
 
-const dateTimeYearFmt = new Intl.DateTimeFormat(locale, {
-  weekday: "short",
-  day: "numeric",
-  month: "short",
-  year: "numeric",
-  hour: HOUR,
-  minute: "2-digit",
-});
+/** The time on the device's clock, or on the clock of a zone (`zoneAt`). */
+export function formatTime(date: Date | number, timeZone?: string): string {
+  return dateFormat(TIME, timeZone).format(date);
+}
+
+/** "Monday, November 12" / "Montag, 12. November", on the device's calendar or a zone's. */
+export function formatDate(date: Date | number, timeZone?: string): string {
+  return dateFormat(LONG_DATE, timeZone).format(date);
+}
 
 /** "Mon, Nov 12, 10:00"; with the year when it isn't this year ("until Mon, Nov 12, 2029"). */
-export function formatDateTime(iso: string, now = new Date()): string {
+export function formatDateTime(iso: string | number, now = new Date(), timeZone?: string): string {
   const date = new Date(iso);
-  return (date.getFullYear() === now.getFullYear() ? dateTimeFmt : dateTimeYearFmt).format(date);
+  const thisYear = date.getFullYear() === now.getFullYear();
+  return dateFormat(thisYear ? DAY_TIME : DAY_YEAR_TIME, timeZone).format(date);
+}
+
+/** Whether the clocks of a zone show another time than the device's at that moment. */
+export function isElsewhere(at: Date | number, timeZone: string): boolean {
+  return formatDateTime(+at, new Date(at), timeZone) !== formatDateTime(+at, new Date(at));
+}
+
+/** The time where it happens: "18:40", and "18:40 local time" where the device's clock differs. */
+export function formatTimeAt(at: Date | number, timeZone: string): string {
+  const time = formatTime(at, timeZone);
+  return isElsewhere(at, timeZone) ? t("localTime", { time }) : time;
+}
+
+/** `formatDateTime` where it happens (unknown: on the device's clock), marked like `formatTimeAt`. */
+export function formatDateTimeAt(iso: string | number, timeZone?: string): string {
+  const time = formatDateTime(iso, undefined, timeZone);
+  return timeZone && isElsewhere(new Date(iso), timeZone) ? t("localTime", { time }) : time;
+}
+
+/**
+ * From a departure to an arrival, each on the clock of its place: "09:00–18:40 local time".
+ * `dated`: with the day of the departure.
+ */
+export function formatSpan(
+  [start, from]: [at: number, timeZone: string],
+  [end, to]: [at: number, timeZone: string],
+  dash = " – ",
+  dated = false,
+): string {
+  const departure = dated ? formatDateTime(start, undefined, from) : formatTime(start, from);
+  const time = `${departure}${dash}${formatTime(end, to)}`;
+  return isElsewhere(start, from) || isElsewhere(end, to) ? t("localTime", { time }) : time;
+}
+
+/** Whether two moments, each on the clock of its place, fall on the same date. */
+export function sameDay(
+  [a, zoneA]: [at: number, timeZone?: string],
+  [b, zoneB]: [at: number, timeZone?: string],
+): boolean {
+  const day = (at: number, timeZone?: string) => dateFormat(DATE, timeZone).format(at);
+  return day(a, zoneA) === day(b, zoneB);
 }
 
 export function formatAgo(iso: string, now = Date.now()): string {

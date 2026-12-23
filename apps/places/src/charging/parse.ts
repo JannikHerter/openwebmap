@@ -1,5 +1,5 @@
-import { gunzipSync } from "node:zlib";
 import type { ChargeConnectors, ChargeLocation, PlugType } from "@openwebmap/shared";
+import { KeyIndex, Texts } from "./packed.ts";
 
 /**
  * Parsers for live EV charging feeds (pure; fixtures in test/fixtures):
@@ -70,49 +70,38 @@ export function parseDotNl(fc: { features?: DotNlFeature[] }): ChargeLocation[] 
   return out;
 }
 
+/** Takes a parser's locations, one by one. */
+export type OnLocation = (loc: FeedLocation) => void;
+
+/** A parser fed with a file's bytes piece by piece. */
+export interface PieceParser {
+  push(chunk: Uint8Array): void;
+  end(): void;
+}
+
 /**
  * `parseDotNl(JSON.parse(text))` for the unpacked file as it is read or downloaded, without the
- * whole document in memory at once: each feature is parsed on its own (the 37 MB string and its
- * full object tree took ~200 MB every five minutes).
- *
- * `known`: the locations of the file before. Most are the same five minutes later; those are
- * kept instead of their new copies, or all 90,000 are in memory twice (~50 MB) at each refresh.
+ * whole document in memory at once: each feature is parsed and handed out on its own (the 37 MB
+ * string and its full object tree took ~200 MB every five minutes).
  */
-export class DotNlParser {
-  private readonly out: ChargeLocation[] = [];
-  private readonly known: Map<string, ChargeLocation>;
+export class DotNlParser implements PieceParser {
   private i = 0;
-  private readonly features = new JsonArrayItems("features", (text) => {
-    const loc = parseDotNlFeature(JSON.parse(text) as DotNlFeature, this.i++);
-    if (!loc) return;
-    const old = this.known.get(loc.id);
-    // (the same parser wrote both: equal locations have their keys in the same order)
-    this.out.push(old && JSON.stringify(old) === JSON.stringify(loc) ? old : loc);
-  });
+  private readonly features: JsonArrayItems;
 
-  constructor(known: ChargeLocation[] = []) {
-    this.known = new Map(known.map((l) => [l.id, l]));
+  constructor(onLocation: OnLocation) {
+    this.features = new JsonArrayItems("features", (text) => {
+      const loc = parseDotNlFeature(JSON.parse(text) as DotNlFeature, this.i++);
+      if (loc) onLocation(loc);
+    });
   }
 
   push(chunk: Uint8Array): void {
     this.features.push(chunk);
   }
 
-  end(): ChargeLocation[] {
+  end(): void {
     this.features.end();
-    return this.out;
   }
-}
-
-/**
- * The DOT-NL file as saved, gzipped. The output buffer is one piece with room to spare (only
- * the part used takes memory): zlib's usual 16 kB pieces add up to the file a second time, and
- * the allocator kept ~60 MB of them for good.
- */
-export function parseDotNlGzip(gz: Uint8Array): ChargeLocation[] {
-  const parser = new DotNlParser();
-  parser.push(gunzipSync(gz, { chunkSize: 64 << 20 }));
-  return parser.end();
 }
 
 /** One feature of the DOT-NL file (`i`: its index, for the id of features without one). */
@@ -371,31 +360,34 @@ export class CsvRows {
     let row = this.row;
     let field = this.field;
     let quoted = this.quoted;
+    // plain characters are taken as one piece up to the next one that means something
+    let plain = i;
     for (; i < text.length; i++) {
       const ch = text[i];
+      if (quoted ? ch !== '"' : ch !== sep && ch !== '"' && ch !== "\n" && ch !== "\r") continue;
+      if (i > plain) field += text.slice(plain, i);
       if (quoted) {
-        if (ch === '"') {
-          if (i + 1 === text.length) this.quoteAtEnd = true;
-          else if (text[i + 1] === '"') {
-            field += '"';
-            i++;
-          } else quoted = false;
-        } else field += ch;
+        if (i + 1 === text.length) this.quoteAtEnd = true;
+        else if (text[i + 1] === '"') {
+          field += '"';
+          i++;
+        } else quoted = false;
       } else if (ch === '"') quoted = true;
-      else if (ch === sep) {
+      else {
         row.push(field);
         field = "";
-      } else if (ch === "\n" || ch === "\r") {
-        if (ch === "\r") {
-          if (i + 1 === text.length) this.crAtEnd = true;
-          else if (text[i + 1] === "\n") i++;
+        if (ch !== sep) {
+          if (ch === "\r") {
+            if (i + 1 === text.length) this.crAtEnd = true;
+            else if (text[i + 1] === "\n") i++;
+          }
+          this.onRow(row);
+          row = [];
         }
-        row.push(field);
-        this.onRow(row);
-        row = [];
-        field = "";
-      } else field += ch;
+      }
+      plain = i + 1;
     }
+    if (plain < text.length) field += text.slice(plain);
     this.row = row;
     this.field = field;
     this.quoted = quoted;
@@ -430,31 +422,42 @@ function bnetzaPlug(text: string): { plug: ChargeConnectors["plug"]; dc: boolean
  * no live availability. Columns: 0 id, 1 operator, 8–12 address, 15/16 lat/lon (decimal
  * comma), then per charge point (up to 6) plug types, power, EVSE id, public key.
  */
-export function parseBnetza(text: string): ChargeLocation[] {
-  const parser = new BnetzaParser();
-  parser.push(text);
-  return parser.end();
-}
-
-/** The register's bytes as downloaded (`BnetzaParser`'s decoding, in one piece). */
-export function parseBnetzaBytes(bytes: Uint8Array): ChargeLocation[] {
-  const parser = new BnetzaParser();
-  parser.push(bytes);
-  return parser.end();
+export function parseBnetza(file: string | Uint8Array): FeedLocation[] {
+  const out: FeedLocation[] = [];
+  const parser = new BnetzaParser((loc) => out.push(loc));
+  parser.push(file);
+  parser.end();
+  return out;
 }
 
 /**
  * `parseBnetza` for the register as it is read or downloaded (~60 MB): rows are
- * parsed as they come, the whole text is never one string.
+ * parsed as they come, the whole text is never one string. The locations come at the end: which
+ * rows count and which are one site shows only then. Until then the ~95,000 rows are JSON
+ * outside the heap (as objects they took it to 150 MB), next to the little that decides.
  */
-export class BnetzaParser {
-  private readonly out: Array<FeedLocation & { postcode?: string }> = [];
+export class BnetzaParser implements PieceParser {
+  private readonly onLocation: OnLocation;
+  private readonly rows = new Texts();
+  private readonly outlines: Outline[] = [];
   private readonly csv = new CsvRows((row) => {
-    const loc = bnetzaRow(row);
-    if (loc) this.out.push(loc);
+    const parsed = bnetzaRow(row);
+    if (!parsed) return;
+    const { postcode, ...loc } = parsed;
+    this.rows.push(JSON.stringify(loc));
+    this.outlines.push({
+      row: this.outlines.length,
+      lngLat: loc.lngLat,
+      ...(loc.address ? { address: detached(loc.address) } : {}),
+      ...(postcode ? { postcode: detached(postcode) } : {}),
+    });
   });
   private readonly prefix: number[] = [];
   private decoder?: TextDecoder;
+
+  constructor(onLocation: OnLocation) {
+    this.onLocation = onLocation;
+  }
 
   /** Text, or the file's bytes. */
   push(chunk: string | Uint8Array): void {
@@ -477,13 +480,57 @@ export class BnetzaParser {
     this.csv.push(this.decoder.decode(chunk, { stream: true }));
   }
 
-  end(): FeedLocation[] {
+  end(): void {
     const rest = this.decoder?.decode();
     if (rest) this.csv.push(rest);
     this.csv.end();
-    return mergeSameSite(dropStacked(dropMisplaced(this.out)));
+    const kept = dropStacked(dropMisplaced(this.outlines));
+    // the rows of a possible site, each naming the next one
+    const keys = new Texts();
+    for (const { row } of kept) keys.push(siteKey(this.row(row)));
+    const last = new KeyIndex(kept.length, (i) => keys.get(i));
+    const next = new Uint32Array(kept.length);
+    const isFirst = new Uint8Array(kept.length);
+    kept.forEach((_, i) => {
+      const before = last.get(keys.get(i));
+      if (before === undefined) isFirst[i] = 1;
+      else next[before] = i;
+      last.set(keys.get(i), i);
+    });
+    // the sites come in the order of their first rows
+    const merged = new Map<number, FeedLocation>();
+    kept.forEach((_, first) => {
+      if (isFirst[first]) {
+        const same: Array<FeedLocation & { i: number }> = [];
+        let i = first;
+        do {
+          same.push({ ...this.row((kept[i] as Outline).row), i });
+          i = next[i] as number;
+        } while (i);
+        for (const { i: at, ...site } of mergeSameSite(same)) merged.set(at, site);
+      }
+      const site = merged.get(first);
+      if (!site) return;
+      merged.delete(first);
+      this.onLocation(site);
+    });
+  }
+
+  private row(i: number): FeedLocation {
+    return JSON.parse(this.rows.get(i)) as FeedLocation;
   }
 }
+
+/** What decides whether a register row counts. */
+interface Outline {
+  row: number;
+  lngLat: [number, number];
+  address?: string;
+  postcode?: string;
+}
+
+/** A copy of a string cut out of a bigger one, which it would keep in memory. */
+const detached = (text: string) => Buffer.from(text).toString();
 
 function bnetzaRow(row: string[]): (FeedLocation & { postcode?: string }) | undefined {
   const id = row[0]?.trim();
@@ -546,9 +593,9 @@ const streetOf = (address: string | undefined) =>
  * operator gave no position (Berlin: 13.4049, 52.52; 34 Olympiapark chargers on Munich's
  * Marienplatz). Those coordinates are left out.
  */
-export function dropStacked<T extends ChargeLocation>(list: T[]): T[] {
+export function dropStacked<T extends Pick<ChargeLocation, "lngLat" | "address">>(list: T[]): T[] {
   const streets = new Map<string, Set<string>>();
-  const key = (l: ChargeLocation) => `${l.lngLat[0].toFixed(4)},${l.lngLat[1].toFixed(4)}`;
+  const key = (l: T) => `${l.lngLat[0].toFixed(4)},${l.lngLat[1].toFixed(4)}`;
   for (const l of list) {
     const k = key(l);
     const set = streets.get(k) ?? new Set();
@@ -558,16 +605,20 @@ export function dropStacked<T extends ChargeLocation>(list: T[]): T[] {
   return list.filter((l) => (streets.get(key(l))?.size ?? 0) < 3);
 }
 
+/** Rows with another operator or address are never one site. */
+const siteKey = (l: ChargeLocation) =>
+  `${l.operator ?? ""}|${(l.address ?? "").toLowerCase().replace(/\s+/g, " ")}`;
+
 /**
  * The register has a row per charging device: "Wallbox 1" … "Wallbox 7" of one car park are
  * one place to charge. Rows of the same operator at the same address (within 50 m) become
  * one location with all their points.
  */
-export function mergeSameSite(list: FeedLocation[]): FeedLocation[] {
-  const sites = new Map<string, FeedLocation[]>();
-  const out: FeedLocation[] = [];
+export function mergeSameSite<T extends FeedLocation>(list: T[]): T[] {
+  const sites = new Map<string, T[]>();
+  const out: T[] = [];
   for (const l of list) {
-    const k = `${l.operator ?? ""}|${(l.address ?? "").toLowerCase().replace(/\s+/g, " ")}`;
+    const k = siteKey(l);
     const candidates = sites.get(k) ?? [];
     const near = candidates.find(
       (c) =>
@@ -629,8 +680,10 @@ export function looksLikePerson(text: string): boolean {
  */
 const MISPLACED_M = 15_000;
 
-export function dropMisplaced(list: Array<FeedLocation & { postcode?: string }>): FeedLocation[] {
-  const byCode = new Map<string, Array<FeedLocation & { postcode?: string }>>();
+export function dropMisplaced<T extends { lngLat: [number, number]; postcode?: string }>(
+  list: T[],
+): Array<Omit<T, "postcode">> {
+  const byCode = new Map<string, T[]>();
   for (const loc of list) {
     if (!loc.postcode) continue;
     const group = byCode.get(loc.postcode);
@@ -641,14 +694,13 @@ export function dropMisplaced(list: Array<FeedLocation & { postcode?: string }>)
     const s = [...xs].sort((a, b) => a - b);
     return s[Math.floor(s.length / 2)] ?? 0;
   };
-  const bad = new Set<FeedLocation>();
+  const bad = new Set<T>();
   for (const group of byCode.values()) {
     if (group.length < 5) continue;
     const lon = median(group.map((l) => l.lngLat[0]));
     const lat = median(group.map((l) => l.lngLat[1]));
     const kx = Math.cos((lat * Math.PI) / 180);
-    const dist = (l: ChargeLocation) =>
-      Math.hypot((l.lngLat[0] - lon) * kx, l.lngLat[1] - lat) * 111_320;
+    const dist = (l: T) => Math.hypot((l.lngLat[0] - lon) * kx, l.lngLat[1] - lat) * 111_320;
     for (const l of group) if (dist(l) > MISPLACED_M) bad.add(l);
   }
   return list.filter((l) => !bad.has(l)).map(({ postcode: _postcode, ...loc }) => loc);

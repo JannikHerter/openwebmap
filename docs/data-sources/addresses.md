@@ -39,10 +39,10 @@ the registers (`geocoder conflate` against the live index, then `geocoder build`
   build's own memory (RssAnon) peaks at 3.5 GB with the OSM dumps alone and 4.0 GB with the
   registers, both while indexing; pages of memory-mapped files (tantivy's segments, which the
   kernel drops under pressure) add up to 1.2–1.3 GB. The "peak RSS 5.3 GB" of the first test
-  build was VmHWM, which counts both; it now logs them apart. The difference is not the 3 %
-  more house numbers themselves: each external sort keeps up to its limit in memory before it
-  writes a run (`extsort.rs`; half of `GEOCODER_MEM_MB` while grouping, a quarter while
-  indexing), so how full the buffers are at a given moment shifts with the input size, by up
+  build was VmHWM, which counts both; it now logs them apart. The difference was not the 3 %
+  more house numbers themselves: each external sort kept up to its limit in memory before it
+  wrote a run (`extsort.rs`; then half of `GEOCODER_MEM_MB` while grouping, a quarter while
+  indexing), so how full the buffers were at a given moment shifted with the input size, by up
   to a few hundred MB either way. 4.0 GB stays below the build container's 6 GB limit, whose
   rest is page cache.
 - The geocoder eval (holdout2 and holdout3, 3,177 queries each) is **identical** to the live
@@ -124,13 +124,8 @@ for (dl-de/by-2.0 and CC BY 4.0: name the publisher, the licence, link the data)
 | `de-rp` | Rheinland-Pfalz | LVermGeo RP, Hauskoordinaten | `geobasis-rlp.de/data/hk/current/zip/HAUSKOORDINATEN_RP.zip` | dl-de/by-2.0 | 1,404,183 | no postcodes |
 | `de-sn` | Sachsen | GeoSN, Hauskoordinaten | `geodaten.sachsen.de/downloadbereich-hauskoordinaten-4172.html` (link to `hk_sn_ascii.zip`, quarterly) | dl-de/by-2.0 | 990,962 | UTM zone 33; with postcodes and postal town names |
 | `de-be` | Berlin | Geoportal Berlin, Hauskoordinaten | `gdi.berlin.de/data/adressen_berlin/atom/HKO_EPSG25833.zip` | dl-de/zero-2.0 | 394,860 | `gmd` is the borough: city = "Berlin", locality = Ortsteil; since 2026-12-09 the files sit in a folder of the zip (`HKO_EPSG25833/adressen-be.txt`) |
-| (not yet) | Bremen | LGB Bremen, ALKIS Gebäudeadressen | shapefile | CC BY 4.0 | ~176,000 | needs a shapefile reader |
-| (not yet) | Thüringen | TLBG, Hauskoordinaten | `geoportal.geoportal-th.de/hausko_umr/HK-TH.zip` | CC BY 4.0 | ~620,000 | portal under maintenance on 2026-12-06 |
-| (not yet) | Hessen, Schleswig-Holstein | HVBG; LVermGeo SH | HK-DE downloads | dl-de/by-2.0; CC BY 4.0 | ~1.6 M; ~955,000 | same format, not downloaded yet |
-| (not yet) | Niedersachsen | LGLN, ALKIS per district | 45 GeoPackages | CC BY 4.0 | | needs GeoPackage reading |
-| (not yet) | Brandenburg, Mecklenburg-Vorpommern, Hamburg, Saarland | INSPIRE WFS / OGC API only | | dl-de/by-2.0 | | paged services, no file; Brandenburg switched its house-coordinate download off in 10/2026 |
+| `ov-de` | Bremen, Thüringen, Hessen, Schleswig-Holstein, Niedersachsen, Brandenburg, Mecklenburg-Vorpommern, Hamburg, Saarland, Sachsen-Anhalt | through [Overture](#germanys-other-states) | | see [Licences](#licences) | 8.6 M | |
 | — | Bayern | no open house coordinates (sold) | | | | OSM only |
-| — | Sachsen-Anhalt | open file without postcodes, full data on request only | | dl-de/by-2.0 | ~660,000 | |
 | `at` | Austria | BEV, "Adresse Relationale Tabellen – Stichtagsdaten" | `data.bev.gv.at/download/Adressregister/Adresse_Relationale_Tabellen_Stichtagsdaten.zip` (118 MB, a new record date each April and October) | CC BY 4.0 | 2,509,144 | relational: ADRESSE.csv with the streets, municipalities and localities of STRASSE/GEMEINDE/ORTSCHAFT.csv; MGI Gauss-Krüger in three zones (EPSG:31254–31256, converted with EPSG:1618's shift); parcel-number addresses skipped; locality as `loc` |
 | `ch`, `li` | Switzerland, Liechtenstein | swisstopo, "Amtliches Verzeichnis der Gebäudeadressen" (STAC collection `ch.swisstopo.amtliches-gebaeudeadressverzeichnis`) | `data.geo.admin.ch/ch.swisstopo.amtliches-gebaeudeadressverzeichnis/amtliches-gebaeudeadressverzeichnis_{ch,li}/…_2056.csv.zip` (144 MB / 0.4 MB, daily) | swisstopo OGD terms (free use, source required) | 2,468,017 / 12,733 | LV95 (swisstopo's approximate formulas, within 3 m of GDAL); only `ADR_STATUS=real`; town = the postal locality ("4054 Basel"); street names in the local language; no sub-numbers ("14.1") or other numbers with a dot |
 | `nl` | Netherlands | Kadaster, BAG | national extract `service.pdok.nl/kadaster/bag-adressen/atom/downloads/lvbag-extract-nl.zip` (3.7 GB XML, monthly); OGC API `api.pdok.nl/kadaster/bag/ogc/v2` | CC0 | ~9.9 M | OSM NL imported the BAG; only measured with an API sample (`sample-bag.ts`) |
@@ -161,12 +156,218 @@ the publishers don't offer directly.
   the old date);
   swisstopo: "©swisstopo", the office and the dataset, its OGD terms linked.
 - `import-geocoder.sh` takes every `*.jsonl` in `data/addresses/jsonl`: a source dropped from
-  `download-addresses.sh` must have its file deleted there too.
+  `download-addresses.sh` must have its file deleted there too. Of Overture's
+  (`ov-<country>.jsonl.zst`) it takes those of the countries in `regions.sh`.
 - **Mixing with OSM (ODbL)**: the index is a derivative database of OSM; adding CC BY / dl-de
   data to it is allowed (they ask only for attribution, ODbL adds no restriction they forbid).
   We don't contribute the register data to OSM itself (that would need the OSMF's
   compatibility process). The offline search files for Android contain the data as well, so
   the same attribution goes there.
+
+## Overture
+
+The countries beyond the seven above, and ten German states, come from one place: the `addresses` theme of
+[Overture Maps](https://docs.overturemaps.org/guides/addresses/), which collects the official
+registers (most through OpenAddresses) into one GeoParquet layout. One integration instead of
+a parser per country: `download-addresses.sh` writes `ov-<country>.jsonl.zst` for each country
+of `regions.sh` that `apps/geocoder/addresses/overture.ts` has rules for. The seven countries
+above keep their own registers (fresher, with postcodes and localities Overture lacks).
+
+"Covered" and "R@1" are measured with `coverage.ts` on 1,000 addresses drawn from each register
+(a house of the number near the point; the house as the first answer to "street number town"),
+in an index of the country's Photon dump alone and then with the register added:
+
+| Country | Addresses used | Covered, OSM alone → with the register | R@1 | House numbers added | Index |
+|---|---|---|---|---|---|
+| France | 25.11 M | 44.5 → 99.0 % | 42.8 → 95.0 % | 13.18 M | 1,868 → 2,194 MB |
+| Italy | 23.73 M | 16.4 → 98.9 % | 16.7 → 96.8 % | 19.84 M | 797 → 1,214 MB |
+| Spain | 14.65 M | 15.2 → 99.8 % | 6.9 → 77.7 % | 12.65 M | 769 → 1,074 MB |
+| Portugal | 2.47 M | 15.9 → 99.8 % | 12.4 → 86.9 % | 2.04 M | 177 → 245 MB |
+| Croatia | 1.68 M | 13.0 → 99.8 % | 12.1 → 92.7 % | 1.43 M | 59 → 90 MB |
+| Slovenia | 0.58 M | 75.5 → 99.9 % | 74.4 → 95.5 % | 0.15 M | 36 → 40 MB |
+| Estonia | 0.29 M | 76.9 → 96.9 % | 24.2 → 33.3 % | 0.06 M | +1.6 MB |
+| Iceland | 0.11 M | 85.1 → 99.4 % | 75.4 → 86.6 % | 0.015 M | 19.9 → 20.4 MB |
+| Finland | 1.92 M | 41.4 → 97.4 % | 36.6 → 79.0 % | 1.09 M | 192 → 226 MB |
+| Poland | 8.63 M | 94.6 → 99.6 % | 85.3 → 89.2 % | 0.49 M | 634 → 649 MB |
+| Slovakia | 1.70 M | 91.4 → 99.2 % | 78.7 → 85.6 % | 0.13 M | 124 → 128 MB |
+
+Together 51 M house numbers and 1.2 GB of index (Europe from OSM alone: 114 M and 15.1 GB).
+
+Spain's and Estonia's R@1 asks in the register's words ("Calle Muntaner 7 Sitges", "Kalda tänav
+66"), where OSM and people say "Carrer Muntaner" and "Kalda 66": the houses are there under
+OSM's name of the street (Estonia without "tänav": 72.6 → 90.1 %).
+
+The houses OSM has already are still found: of those among 3,000 drawn addresses (IT 393, ES 132, FR 1,315,
+PT 247, HR 324, SI 2,214, SK 2,397, FI 1,235, PL 2,644, EE 773), at most 1 % (Estonia: 1.9 %)
+have another first answer than before for "street number, town", most of them another OSM object
+of the same address or a second street of the name in the town. The register's point is 1–9 m
+from OSM's house in the middle, 95 % within 60 m.
+
+### Germany's other states
+
+The theme has fifteen of the sixteen states (Bavaria publishes no addresses). Five we read
+ourselves (above); `ov-de` has the other ten (`OVERTURE_STATES`), in use since Germany is in
+`regions.sh`. Measured on 2026-12-23 with 1,000 addresses per state, on an index of Germany's
+Photon dump and the registers of our own before, the ten states added after:
+
+| State | Addresses used | Covered | R@1 | House numbers added |
+|---|---|---|---|---|
+| Schleswig-Holstein | 0.95 M | 72.3 → 99.9 % | 71.6 → 98.8 % | 268,598 (28 %) |
+| Niedersachsen | 2.54 M | 87.8 → 99.8 % | 86.0 → 97.9 % | 238,460 (9 %) |
+| Thüringen | 0.62 M | 69.3 → 99.6 % | 66.7 → 95.4 % | 176,631 (28 %) |
+| Sachsen-Anhalt | 0.66 M | 85.9 → 99.4 % | 83.3 → 96.0 % | 115,482 (17 %) |
+| Hessen | 1.63 M | 95.4 → 100.0 % | 95.0 → 99.7 % | 73,631 (5 %) |
+| Brandenburg | 0.87 M | 95.7 → 99.8 % | 93.6 → 97.4 % | 46,032 (5 %) |
+| Mecklenburg-Vorpommern | 0.52 M | 93.0 → 99.9 % | 79.4 → 84.7 % | 38,552 (7 %) |
+| Bremen | 0.18 M | 80.6 → 99.8 % | 80.8 → 99.0 % | 32,179 (18 %) |
+| Hamburg | 0.28 M | 94.3 → 99.9 % | 94.2 → 99.8 % | 15,126 (5 %) |
+| Saarland | 0.33 M | 96.0 → 99.9 % | 91.1 → 94.7 % | 11,130 (3 %) |
+
+Together 1.02 M house numbers, about 24,000 of them on a street OSM lacks.
+The index of Germany grows from 1,942 to 1,959 MB (+0.9 %), its build takes as long as before. Converting takes a minute (the
+compressed file: 104 MB), conflating 77 s with 1.5 GB on a runner of GitHub's.
+
+Mecklenburg-Vorpommern's R@1 is lower because the query names the cadastral district, which
+nobody knows as the town.
+
+Of 1,000 addresses each in the five other states, none is lost from the index; three first
+answers changed ("Rosenweg 4 Elsdorf" is in North Rhine-Westphalia and now also in Lower
+Saxony), and ten of the 10,000 above, mostly for the same reason (two villages Kartlow with a
+"Kartlow 23"). Of the eval's 4,197 German queries one got worse: "2A, Hamburg", a building of
+that name.
+
+### Left out
+
+| Country | Covered by OSM alone | Why |
+|---|---|---|
+| Faroe Islands | 100.0 % | 7 of 26,487 addresses were new |
+| Latvia | 99.9 % | 135 of 323,683 were new |
+| Denmark | 99.7 % | 2,881 of 2.6 M were new; its terms also ask for the agency's name on the front page of a service that names other sources there |
+| Norway | 99.5 % | 7,168 of 2.6 M were new |
+| Serbia | 96.7 % | 76,852 of 2.5 M were new |
+| Czechia | 87.9 % | a village numbers its houses and its holiday cottages apart ("45", "ev. 45"), and Overture's rows don't say which: of 121 addresses that seemed to be missing, a third of those looked at stand in OSM as "ev. 45", and 48 of 2,697 houses OSM has got another first answer, most of them an address of the same number 1–3 km away |
+| Lithuania | 93.6 % | towns in the genitive ("Plikių" for Plikiai): 64,915 addresses would show a town's name nobody writes |
+
+### Size and time
+
+One runner of GitHub's (4 cores), per country, one after the other:
+
+| | Convert | Conflate | Build before → with the register |
+|---|---|---|---|
+| France | 103 s, 1.7 GB | 7 min, 1.8 GB | 14 min 25 s → 20 min 42 s, 6.2 → 5.9 GB |
+| Italy | 82–120 s, 1.6 GB | 5–7 min, 1.2 GB | 5 min 40 s → 7–10 min, 6.2 → 5.7–6.1 GB |
+| Spain | 49–71 s, 1.6 GB | 3.5–4.5 min, 1.2 GB | 6 min 44 s → 6–9 min, 6.2 → 6.0–6.2 GB |
+| Portugal | 10–18 s, 1.5 GB | 26–44 s, 0.6 GB | 61 s → 68–112 s, 1.7 → 1.8–2.1 GB |
+| Poland | 48 s, 1.6 GB | 61 s, 1.0 GB | 4 min 24 s → 6 min 48 s, 4.3 → 4.4 GB |
+| Finland | 14 s, 1.3 GB | 16 s, 0.5 GB | 1 min 21 s → 2 min 3 s, 2.2 → 2.4 GB |
+| Croatia | 5–9 s, 0.7 GB | 8–15 s, 0.2 GB | 20 s → 24–44 s, 0.7 → 0.8–0.9 GB |
+
+(Two runs where there are two numbers: one runner is up to 1.8x as fast as another. Peak RSS;
+the build with `--mem-mb 4000`.) The converted file of Italy is 3.17 GB, 262 MB
+compressed as we keep it (France 333 MB). DuckDB sorts on up to 4.0 GB of disk (Italy; Spain 2.8 GB), which are
+free again before the import. An import needs free, beyond what the dumps ask, about three
+times the compressed files (`remote-build.sh` checks it): their part of the index (1.6x), the
+conflated lines (1x) and temporary files.
+
+### What the converter does
+
+`scripts/data/overture-addresses.sql` (DuckDB) reads one country's rows from Overture's bucket
+and sorts them by town and street, on disk beyond `OVERTURE_ADDRESSES_MEMORY` (1.5 GB).
+`convert.ts overture` then holds one street at a time, whatever the size of the country, and
+writes compressed `Address` JSONL. The columns are the same for all countries, what stands in
+them is not. The rules per country:
+
+- **Names in capitals** (Italy, Spain, Portugal; towns in Finland) are written as
+  people do: "VIA XX SETTEMBRE" → "Via XX Settembre", "LOCALITA' CIPRESSINO" → "Località
+  Cipressino". Portugal's abbreviated types are spelled out ("TV" → "Travessa"), Spain's
+  article is put back in front ("CALLE PRADO DEL" → "Calle del Prado"). The Balearic Islands'
+  part of Spain's register says "PUERTO" for every street ("PUERTO MAJOR" is Carrer Major).
+- **The number in another column**: Italy's and Spain's letters ("157" + "E"), Saxony-Anhalt's
+  and Saarland's. Germany's letters are written small ("40c"). A flat in that
+  column is left out, so its house is written once.
+- **Not an address somebody can look for**: no number ("S-N"), a farm's name as a number
+  (Estonia), Spain's cadastral sectors and plots ("DISEMINADOS", "PARCELA 12").
+- **Villages without street names** (Slovakia, Poland): the number belongs to the
+  village, which stands in for the street, as in OSM's `addr:place`.
+- **The village in the street's name** (Germany): "Hauptstraße (Hohlstedt)", "An den Teichen,
+  Carum" become the street and the locality; codes and number ranges in brackets go. Lübeck's
+  courtyards ("Große Kiesau 5/") and the number 999 (none yet) are left out. In Mecklenburg-Vorpommern the "town" is the
+  cadastral district; it shows only on the 0.4 % of addresses whose street OSM lacks.
+- **Repeated**: the same number of a street within 150 m is one house (a flat, an entrance).
+- **Guessed points**: a point that four or more numbers of a street share is the street's, not
+  a house's. Those are left out: the search then shows the street, which is honest.
+
+### Where it contradicts OSM
+
+OSM wins. `geocoder conflate` drops a register's address when OSM has that number on the
+street within 1.5 km, whatever the register's point says, and when any OSM house with that
+number stands within 30 m, whatever the register's street is called. For these countries the
+street names are compared by their parts (`apps/geocoder/src/streets.rs`), since the registers
+spell them differently from OSM: "Kolodvorska" is "Kolodvorska ulica", "Via XXV Aprile" is "Via
+25 Aprile", "Calle Parra" is "Carrer de la Parra", "Rua S João" is "Rua de São João", "Via A.
+Manzoni" is "Via Alessandro Manzoni", but "Via Roma" isn't "Piazza Roma". Without
+it, a register's street would stand next to OSM's as a second one. House numbers likewise:
+"157/E" is "157e", Slovakia's "236/70" is also "236" or "70". The seven countries above are
+compared by whole names, as before.
+
+### Licences
+
+Read at the publishers on 2026-12-23. The legal notice pages and the Android about screen name
+every source, the release and the day Overture collected it (`overture.test.ts` fails when one
+is missing).
+
+CC BY 4.0: Italy (Istat and Agenzia delle Entrate, ANNCSU), Spain ("CC BY 4.0 scne.es"),
+Portugal, Slovenia, Finland. CC0: Estonia, Slovakia. Licence Ouverte 2.0:
+France (Base Adresse Nationale). The others have terms of their own:
+
+- **Germany's states**, each at its publisher:
+  - Brandenburg: "Alle digitalen Geobasisdaten des Landes Brandenburg sind Open Data"
+    ([LGB](https://geobasis-bb.de/lgb/de/geodaten/kosten-lizenzen/)); dl-de/by-2-0, "© GeoBasis-DE/LGB"
+    (Verordnung GVBl. II/2020 Nr. 2, § 3).
+  - Bremen: "Adressdaten (Hauskoordinaten ohne Postleitzahlen)" are open data, for which "gilt an
+    Stelle der AGNB die Lizenz Creative Commons BY 4.0" (so without the postcodes; [decree of 2024-05-22](https://geo.bremen.de/sixcms/media.php/13/2024-05-22_Verf%C3%BCgung_BetroffeneGeobasisdaten_DVO_hvD.pdf)).
+  - Hamburg: "Datenlizenz Deutschland Namensnennung 2.0", Freie und Hansestadt Hamburg,
+    Landesbetrieb Geoinformation und Vermessung ([record](https://suche.transparenz.hamburg.de/dataset/alkis-adressen-hamburg6)).
+  - Hesse: "Jede Nutzung der Geobasisdaten … ist ohne Einschränkung oder Bedingung erlaubt"
+    ([HVBG](https://hvbg.hessen.de/open-data), which lists "Georeferenzierte Gebäudeadresse");
+    the name dl-de/zero-2-0 is from Overture's list.
+  - Mecklenburg-Vorpommern: all downloads without a price are CC BY 4.0; the note
+    "©GeoBasis-DE/MV/CC BY 4.0 (Quelle verändert)" ([terms](https://laiv.geodaten-mv.de/afgvk/Sonstiges/Nutzungsbedingungen)).
+  - Lower Saxony: open data "können unter den Bedingungen der Lizenz „Creative Commons“
+    (CC-BY 4.0) kostenfrei intern und extern genutzt werden", "© GeoBasis-DE/LGLN Jahr, Daten
+    geändert" ([AGNB, no. 7](https://www.lgln.niedersachsen.de/download/59483/Allgemeine_Geschaefts-_und_Nutzungsbedingungen_AGNB_.pdf)).
+    A use whose note isn't next to the data, like ours, must be reported to them (no. 7.2: "ist
+    die Nutzung der Geodaten dem LGLN anzuzeigen"): the operator has to, not done yet.
+  - Saarland: dl-de/by-2-0, "© GeoBasis DE/LVGL-SL (Jahr)" (the dataset's metadata).
+  - Saxony-Anhalt: the free data (among them "Gebäudereferenzen", which these are: without
+    postcodes) are dl-de/by-2-0 ([open data](https://www.lvermgeo.sachsen-anhalt.de/de/gdp-open-data.html)).
+  - Schleswig-Holstein: CC BY 4.0, "©GeoBasis-DE/LVermGeo SH/CC BY 4.0 (Quelle verändert)"
+    ([terms](https://geodaten.schleswig-holstein.de/gaialight-sh/_apps/dladownload/lizenz.html)).
+  - Thuringia: "Lizenz: Creative Commons BY 4.0 … Namensnennung: © GDI-Th" ([record](https://geomis.geoportal-th.de/geonetwork/srv/api/records/666deaca-27ec-4fdf-91b0-253bff94b738));
+    Overture's list still says dl-de/by-2-0.
+- **Portugal** (INE, "Base Nacional de Moradas", [record in the national geodata
+  catalogue](https://snig.dgterritorio.gov.pt/rndg/srv/por/catalog.search#/metadata/1b772914-e3e9-4663-8557-a6aef5aa596a)):
+  "Acesso público sem restrições", "Licença de utilização - CC-BY-4.0".
+- **Croatia** (Državna geodetska uprava, Otvorena dozvola, Narodne novine 67/2017 no. 1577):
+  "Informacije i metapodaci mogu se koristiti u komercijalnu i nekomercijalnu svrhu …
+  prilagođavati i povezivati s vlastitim podacima i podacima trećih osoba". Asks for the source,
+  its date, a link, and that changes are named.
+- **Iceland** (HMS, Staðfangaskrá, the dataset's metadata): "ótímabundna heimild til varanlegrar
+  notkunar", also commercially, also to "setja þær saman við aðrar upplýsingar". The note:
+  "Byggir á upplýsingum frá HMS", and "Byggt á gögnum frá Byggðastofnun."
+- **Poland** (GUGiK, Państwowy Rejestr Granic, geoportal.gov.pl): "Dane PRG są dostępne
+  bezpłatnie i do dowolnego wykorzystania." By law too: Prawo geodezyjne i kartograficzne, art.
+  40a ust. 2 pkt 1 lit. a (free), art. 40c ust. 3 (name the source).
+
+### A new release
+
+`OVERTURE_ADDRESSES_RELEASE` in `download-addresses.sh` pins the release, because the source
+notes name it. Overture's bucket keeps a release for about 60 days. A host that has converted it
+keeps using its conversion after that; a new host can't make one any more, and the script fails
+and names the releases that are there. To take a new one: change the release there and in the
+ten source notes (and the day in Overture's
+[attribution list](https://docs.overturemaps.org/attribution/#addresses)), check that list for
+changed licences, run the script and compare the counts it prints with the ones above.
 
 ## Pipeline
 
@@ -218,10 +419,10 @@ web app and Android already handle that (`photon.ts`: id from the coordinates).
   house OSM deleted or renumbered since the last import is still skipped as "OSM has it", and
   the register's copy comes back with the next import. Without a usable live index (the first
   import, a fresh `remote-build.sh` build host, an older index format, or one without a
-  register's country: the first 2,000 addresses of each register are conflated with it first,
+  register's country: 2,000 random addresses of each register are conflated with it first,
   and a country of which none is an OSM house nearby, as AT and CH before their dumps were
   imported, would otherwise be added whole) it builds an OSM-only index first and conflates
-  against that (+~18 min). `GEOCODER_ADDRESSES=` (empty) builds
+  against that (+~10 min). `GEOCODER_ADDRESSES=` (empty) builds
   without registers. `update-region.sh` runs `download-addresses.sh` in its search step; when
   that fails (a register without a conversion, see above), the step fails before the import
   and the live index stays.

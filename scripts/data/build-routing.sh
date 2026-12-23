@@ -7,6 +7,8 @@
 #   SWAP=0 scripts/data/build-routing.sh     build only; swap later with: ... swap
 #   scripts/data/build-routing.sh swap       swap a finished build in
 #   scripts/data/build-routing.sh rollback   go back to data/valhalla-old
+#   scripts/data/build-routing.sh bounds     (re)build only the lower bounds: for the finished
+#                                            build if there is one, else for the current graph
 #
 # Env: VALHALLA_BUILD_THREADS (default: all cores), BUILD_ELEVATION=0 to build without
 # elevation, VALHALLA_BUILD_CACHE_MB (tile cache per thread, default 200),
@@ -14,7 +16,11 @@
 # VALHALLA_BUILD_MEMORY (a memory limit for the build container, e.g. 8g; default none),
 # VALHALLA_BUILD_STORAGE=btrfs-zstd (compress only temporary files and loose tiles on
 # Btrfs, then keep just the archives; docs/research/2026-12-routing-build-capacity.md),
-# VALHALLA_BUILD_CONTAINER (its name). 24 min for DE + NL + BE + LU with 6 threads (incl.
+# VALHALLA_BUILD_IMAGE=upstream (build with the unpatched image, see below),
+# VALHALLA_BUILD_RELEASE_OSM=1 (empties region.osm.pbf once it is parsed, for a disposable
+# machine with a small disk; nothing else may need it, run download.sh osm before the next build),
+# VALHALLA_BUILD_CONTAINER (its name), VALHALLA_IMAGE (our Valhalla image with the program for
+# the lower bounds, default: built from this checkout). 24 min for DE + NL + BE + LU with 6 threads (incl.
 # the first elevation download); peak RAM ~10–12 GB with Valhalla's 1 GB tile cache.
 #
 # Memory (docs/research/2026-12-routing-build-scale.md): most of the build's peak is each
@@ -28,6 +34,18 @@
 # memory and tiles in active use. A container memory limit also makes the kernel
 # write back memory-mapped temporary files under pressure. The container prints its
 # peak at the end.
+#
+# The graph is built by our patched valhalla_build_tiles (build-routing-valhalla.sh compiles its
+# image once, scripts/data/valhalla-build/README.md): it reads its
+# temporary files in map order instead of at random, keeps no second copy of them and deletes
+# the large ones as soon as nothing reads them any more. It matters once the graph is larger
+# than the memory. Customs posts stay out of shortcuts, so long routes count the wait there.
+#
+# Lower bounds (infra/valhalla/lower-bounds, ADR 0023): files next to the graph that let the
+# router find long routes quickly. They belong to exactly this graph, so they are built with
+# it and swapped with it. Without them the router works as before, and refuses the routes that
+# would take it minutes (valhalla-limits.sh). So a failure here is only a warning: fix it, then
+# run `build-routing.sh bounds`.
 #
 # Elevation (SRTM-based Skadi tiles, 1°×1°, from the public AWS "elevation-tiles-prod"
 # bucket) is stored in data/valhalla-elevation, outside the graph directory, so it survives
@@ -73,6 +91,8 @@ BUILD_CACHE_MB=200
 BUILD_CONTAINER="${VALHALLA_BUILD_CONTAINER:-owm-valhalla-build}"
 
 log() { echo "==> $(date +%H:%M:%S) $*"; }
+# a graph's folder can have the graph packed and mounted in it (packed-files.sh)
+packed() { "$ROOT/scripts/data/packed-files.sh" "$@"; }
 
 build() {
   [[ -s "$CUR/region.osm.pbf" ]] || { echo "no $CUR/region.osm.pbf — run download.sh osm" >&2; exit 1; }
@@ -82,6 +102,15 @@ build() {
     echo "region.inputs is missing or disagrees with regions.sh — run scripts/data/download.sh osm" >&2
     exit 1
   fi
+  local variant="${VALHALLA_BUILD_IMAGE:-patched}" build_image="$IMAGE"
+  case "$variant" in
+    patched | upstream) ;;
+    *) echo "VALHALLA_BUILD_IMAGE must be patched or upstream" >&2; exit 1 ;;
+  esac
+  local release_osm="${VALHALLA_BUILD_RELEASE_OSM:-0}"
+  [[ $release_osm == [01] ]] || { echo "VALHALLA_BUILD_RELEASE_OSM must be 0 or 1" >&2; exit 1; }
+  [[ $release_osm == 0 || $variant == patched ]] ||
+    { echo "VALHALLA_BUILD_RELEASE_OSM needs the patched image" >&2; exit 1; }
   local cache_mb="${VALHALLA_BUILD_CACHE_MB:-$BUILD_CACHE_MB}"
   local hard_cache="${VALHALLA_BUILD_HARD_CACHE:-0}" cache_options=""
   [[ $cache_mb =~ ^(0|[1-9][0-9]{0,11})$ ]] || { echo "VALHALLA_BUILD_CACHE_MB must be a whole number of MB" >&2; exit 1; }
@@ -102,9 +131,10 @@ build() {
       fi ;;
     *) echo "VALHALLA_BUILD_STORAGE must be plain or btrfs-zstd" >&2; exit 1 ;;
   esac
+  [[ $variant == upstream ]] || build_image="$("$ROOT/scripts/data/build-routing-valhalla.sh")"
   # A failed or interrupted build can leave both tars behind. Keep them out
   # of the directory accepted by swaps and by remote-build.sh's fetch.
-  rm -rf "$READY" "$NEXT"
+  packed drop "$READY" "$NEXT"
   mkdir -p "$NEXT"
   # no copy-on-write on btrfs for the tile build (lots of rewrites)
   chattr +C "$NEXT" 2>/dev/null || true
@@ -158,7 +188,8 @@ build() {
   docker run --name "$BUILD_CONTAINER" --user "$(id -u):$(id -g)" "${limit[@]}" \
     -e use_tiles_ignore_pbf=False -e build_admins=True -e build_time_zones=True \
     -e build_elevation="$elev_env" -e traffic_name=traffic -e server_threads="$threads" \
-    -e serve_tiles=False -v "$NEXT:/custom_files" "${elevation[@]}" --entrypoint bash "$IMAGE" -c '
+    -e serve_tiles=False -e VALHALLA_EXTRACT_MOVE=1 -e VALHALLA_RELEASE_INPUT="$release_osm" \
+    -v "$NEXT:/custom_files" "${elevation[@]}" --entrypoint bash "$build_image" -c '
       /valhalla/scripts/docker-entrypoint.sh build_tiles; code=$?
       cg=/sys/fs/cgroup
       echo "==> build container: memory peak $(($(cat $cg/memory.peak 2>/dev/null || echo 0) >> 20)) MB (page cache included)," \
@@ -189,13 +220,53 @@ with open(sys.argv[1] + ".part", "w") as f:
 os.replace(sys.argv[1] + ".part", sys.argv[1])
 PY
   echo "$admins_stamp" >"$NEXT/admins.regions"
-  # The router uses the tar. The upload already leaves out this second copy of the tiles.
-  if [[ $storage == btrfs-zstd ]]; then rm -rf "$NEXT/valhalla_tiles"; fi
+  # The router uses the tar. The patched build moved the tiles into it, upstream's copied them.
+  rm -rf "$NEXT/valhalla_tiles"
   if [[ $elev_env == True ]]; then
     log "elevation: $(find "$ELEVATION/" -name '*.hgt' | wc -l) tiles, $(du -sh "$ELEVATION/" | cut -f1)"
   fi
+  build_bounds "$NEXT" || echo "WARNING: no lower bounds, long routes won't work — fix it, then run $0 bounds" >&2
   mv -T "$NEXT" "$READY"
   log "graph built in $(((SECONDS - started) / 60)) min"
+}
+
+# <graph directory>/lower-bounds, whole or not at all. The files that are there stay in use
+# until the new ones are complete.
+build_bounds() {
+  local graph=$1 image=${VALHALLA_IMAGE:-} started=$SECONDS
+  if [[ -z $image ]]; then
+    # always: an image from before the last change would write bounds the router refuses
+    log "building the Valhalla image (about ten minutes, seconds if nothing changed)"
+    "${COMPOSE[@]}" build valhalla || return 1
+    image="$("${COMPOSE[@]}" config --images valhalla)" || return 1
+  fi
+  local threads="${VALHALLA_BUILD_THREADS:-$(nproc)}" limit=()
+  [[ -n ${VALHALLA_BUILD_MEMORY:-} ]] && limit=(--memory "$VALHALLA_BUILD_MEMORY" --memory-swap "$VALHALLA_BUILD_MEMORY")
+  log "computing the lower bounds for long routes"
+  rm -rf "$graph/lower-bounds.building"
+  mkdir "$graph/lower-bounds.building" || return 1
+  docker run --rm --user "$(id -u):$(id -g)" "${limit[@]}" -v "$graph:/custom_files" \
+    --entrypoint valhalla_build_lower_bounds "$image" \
+    /custom_files/valhalla.json /custom_files/lower-bounds.building "$threads" ||
+    { rm -rf "$graph/lower-bounds.building"; return 1; }
+  rm -rf "$graph/lower-bounds"
+  mv "$graph/lower-bounds.building" "$graph/lower-bounds" || return 1
+  log "lower bounds: $(du -sh "$graph/lower-bounds" | cut -f1) in $(((SECONDS - started) / 60)) min"
+}
+
+# For a graph that is there already.
+bounds() {
+  if [[ -s "$READY/valhalla_tiles.tar" ]]; then
+    build_bounds "$READY"
+    return
+  fi
+  [[ -s "$CUR/valhalla_tiles.tar" ]] || { echo "no graph in $CUR" >&2; exit 1; }
+  build_bounds "$CUR"
+  "$ROOT/scripts/data/valhalla-limits.sh"
+  if [[ -n "$("${COMPOSE[@]}" ps -q valhalla 2>/dev/null)" ]]; then
+    "${COMPOSE[@]}" restart valhalla
+    wait_for_valhalla
+  fi
 }
 
 # admins.sqlite from the region's boundaries + complete country relations (see header)
@@ -218,20 +289,11 @@ build_admins() {
 # Missing countries get the wrong driving side, access defaults and border crossings.
 # Neighbours can be present too, so counting country polygons isn't sufficient.
 check_admins() {
-  python3 -I - "$1" "$DATA/osm/boundaries" "${COUNTRY_RELATIONS[*]}" "${OVERTURE_COUNTRIES[@]}" <<'PY'
+  python3 -I - "$1" "${COUNTRY_RELATIONS[*]}" "${OVERTURE_COUNTRIES[@]}" <<'PY'
 import sqlite3, sys
 from pathlib import Path
 
-path, boundaries, relations, *expected = sys.argv[1:]
-if len(relations.split()) == 1 and len(expected) > 1:
-    # dev-routing.yml selects one extract and relation, leaving the full ISO
-    # list in regions.sh. Use that relation's own code from the cached XML.
-    import xml.etree.ElementTree as ET
-    root = ET.parse(Path(boundaries) / f"relation-{relations}.osm")
-    tag = root.find(f"relation[@id='{relations}']/tag[@k='ISO3166-1']")
-    if tag is None or tag.get("v") not in expected:
-        sys.exit(f"missing or unexpected country code for relation {relations}")
-    expected = [tag.get("v")]
+path, relations, *expected = sys.argv[1:]
 if not expected or len(set(expected)) != len(relations.split()):
     sys.exit("check country codes and relations in regions.sh")
 try:
@@ -281,8 +343,14 @@ swap() {
     { echo "staged routing graph was built for different extracts" >&2; exit 1; }
   check_admins "$READY/admins.sqlite"
   [[ -d $CUR ]] || { echo "no $CUR — check for an interrupted swap" >&2; exit 1; }
+  # Zeros except where live speeds were written: only those blocks need the disk (the file's
+  # size and what reads and maps it stay the same). Not on every file system.
+  fallocate --dig-holes "$READY/traffic.tar" 2>/dev/null || true
+  # (links already if they were packed while they were downloaded: nothing to do)
+  local bounds=("$READY"/lower-bounds/*.bounds)
+  packed pack "$READY" valhalla_tiles.tar "${bounds[@]#"$READY/"}" || echo "WARNING: the graph stays unpacked" >&2
   log "swapping the new graph in"
-  rm -rf "$OLD"
+  packed drop "$OLD"
   "${COMPOSE[@]}" stop valhalla
   if ! mv "$CUR" "$OLD" || ! mv "$READY" "$CUR"; then
     # Leave the rejected stage in place and bring the original graph back up.
@@ -301,13 +369,11 @@ swap() {
 
 rollback() {
   [[ -d "$OLD" ]] || { echo "no $OLD" >&2; exit 1; }
-  "${COMPOSE[@]}" stop valhalla
   # (no data/valhalla after an interrupted swap: just bring the old one back and keep the
   # staged data/valhalla-next for the next try)
-  if [[ -d "$CUR" ]]; then
-    rm -rf "$READY"
-    mv "$CUR" "$READY"
-  fi
+  if [[ -d "$CUR" ]]; then packed drop "$READY"; fi
+  "${COMPOSE[@]}" stop valhalla
+  if [[ -d "$CUR" ]]; then mv "$CUR" "$READY"; fi
   mv "$OLD" "$CUR"
   start_valhalla
   wait_for_valhalla
@@ -324,5 +390,6 @@ case "${1:-build}" in
     ;;
   swap) swap ;;
   rollback) rollback ;;
-  *) echo "usage: $0 [build|swap|rollback]" >&2; exit 1 ;;
+  bounds) bounds ;;
+  *) echo "usage: $0 [build|swap|rollback|bounds]" >&2; exit 1 ;;
 esac

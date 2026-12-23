@@ -1,7 +1,6 @@
 import type { TrafficSummaryResponse } from "@openwebmap/shared";
 import type { LngLat } from "../lib/geo.ts";
 import { tn } from "../lib/i18n.ts";
-import { countryAt } from "../lib/region.ts";
 import { snapToGrid } from "../traffic/grid.ts";
 
 /**
@@ -154,16 +153,14 @@ const UNMEASURED: Flow = { segments: 0, moderate: 0, slow: 0, jam: 0, closed: 0 
  * view would otherwise read "Traffic flowing · From live speed measurements" though none of
  * their own roads is measured, and Liège would be as busy as Antwerp at the edge of the view
  * (only the Netherlands, Flanders, Luxembourg's motorways and Hamburg publish live speeds).
- * The country of the name shown (`countrycode` of the reverse geocode) where known: right at
- * the border the rough outline of `countryAt` puts Selfkant in the Netherlands.
+ * The country is that of the name shown (`countrycode` of the reverse geocode).
  */
 export const flowAt = (
   summary: Pick<TrafficSummaryResponse, "flowAtCenter">,
-  center: LngLat,
   countrycode?: string,
 ): Flow =>
   // (a traffic service older than `flowAtCenter` sends none)
-  summary.flowAtCenter?.[countrycode?.toLowerCase() || countryAt(center)] ?? UNMEASURED;
+  summary.flowAtCenter?.[countrycode?.toLowerCase() ?? ""] ?? UNMEASURED;
 
 /**
  * How the traffic is, going by measured road segments (`flowAt`): the share of them slow or

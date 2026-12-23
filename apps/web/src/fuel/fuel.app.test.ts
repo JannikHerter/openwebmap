@@ -112,6 +112,82 @@ test("gas stations show their prices, sort by the cheapest and take reports of w
   expect(sent).toEqual([{ station: stations[0]?.id, type: "wrongPriceDiesel", price: 1.639 }]);
 });
 
+test("a country's open station prices come with its pump names, times and publisher", async () => {
+  const fr = (id: number, rest: Partial<FuelStation>): FuelStation => ({
+    id: `fuel:fr:${id}`,
+    name: "",
+    lngLat: [3.304, 48.18763],
+    country: "fr",
+    prices: {},
+    source: "fr",
+    ...rest,
+  });
+  const answer: FuelResponse = {
+    stations: [
+      fr(89100001, {
+        address: "84 ROUTE DE MAILLOT, 89100 SENS",
+        prices: { diesel: 1.899, e10: 1.889, e85: 0.869 },
+        updated: "2026-12-18T10:08+01:00",
+        times: { e85: "2026-11-10T09:49+01:00" },
+      }),
+      fr(89100002, {
+        address: "2 RUE DE LYON, 89100 SENS",
+        lngLat: [3.31, 48.19],
+        prices: { e10: 1.859 },
+        updated: "2026-12-17T09:34+01:00",
+      }),
+    ],
+    sources: {
+      fr: {
+        name: "prix-carburants.gouv.fr (Licence Ouverte 2.0)",
+        url: "https://www.prix-carburants.gouv.fr/rubrique/opendata/",
+        names: { e10: "SP95-E10", diesel: "Gazole" },
+      },
+    },
+    max,
+  };
+  const { $, $$, requests } = await openApp("/#map=15/48.1876/3.3040", {
+    routes: {
+      "/api/search/*": found(osm(3, "TotalEnergies", [3.3042, 48.1877], "FR")),
+      [FUEL]: answer,
+    },
+  });
+  await click(button("Gas stations"));
+  const prices = () => $$(".category .fuel-price").map((el) => el.textContent);
+  await waitFor(() =>
+    expect(prices()).toEqual([
+      "SP95-E10 1.889 € Dec 18, 10:08 AM",
+      "SP95-E10 1.859 € Dec 17, 9:34 AM",
+    ]),
+  );
+  // without this older apps would get them, and credit MTS-K
+  expect(requests.some((r) => r.url.includes(FUEL) && r.url.includes("credits=1"))).toBe(true);
+  expect($(".category .fuel-source")?.textContent).toContain("prix-carburants.gouv.fr");
+  expect($(".category .fuel-source")?.textContent).not.toContain("MTS-K");
+  expect($$(".category .list-item").map((el) => el.textContent)[1]).toContain("Gas station");
+  await click(button("Gazole"));
+  expect(prices()).toEqual(["Gazole 1.899 € Dec 18, 10:08 AM"]);
+
+  await click($$(".category .list-item").find((el) => el.textContent?.includes("TotalEnergies")));
+  await waitFor(() => expect($(".fuel-info")).not.toBeNull());
+  const card = $(".fuel-info") as HTMLElement;
+  expect([...card.querySelectorAll("li")].map((li) => li.textContent)).toEqual([
+    "SP95-E10 Dec 18, 10:08 AM1.889 €",
+    "Gazole Dec 18, 10:08 AM1.899 €",
+    "E85 Nov 10, 9:49 AM0.869 €",
+  ]);
+  expect(card.textContent).toContain("Reported for 84 ROUTE DE MAILLOT, 89100 SENS");
+  const links = within(card).getAllByRole<HTMLAnchorElement>("link");
+  expect(links.map((a) => a.href)).toEqual(
+    expect.arrayContaining([
+      "https://www.prix-carburants.gouv.fr/rubrique/opendata/",
+      expect.stringMatching(/Licence-Ouverte-v2\.0\.pdf$/),
+    ]),
+  );
+  // reports go to MTS-K, which has nothing to do with these
+  expect(within(card).queryByRole("button", { name: "Report wrong data" })).toBeNull();
+});
+
 test("Belgian gas stations show the official maximum prices", async () => {
   const { $, $$ } = await openApp("/#map=15/50.8466/4.3528", {
     routes: {
@@ -132,7 +208,7 @@ test("Belgian gas stations show the official maximum prices", async () => {
   await waitFor(() => expect($(".fuel-info")).not.toBeNull());
   const card = $(".fuel-info") as HTMLElement;
   expect(card.textContent).toContain("Maximum prices");
-  expect(card.textContent).toContain("Official maximum prices in Belgium from Dec 5");
+  expect(card.textContent).toContain("Belgium: official maximum prices from Dec 5");
   expect(card.textContent).toMatch(/Diesel.*2\.223 €/);
   // the source's page and its licence, each a link
   const links = within(card).getAllByRole<HTMLAnchorElement>("link");

@@ -34,18 +34,16 @@ const match: MatchResult = {
 
 describe("packed matches", () => {
   it("unpack to the same result, keys and all", () => {
-    const packed = packMatch(match);
-    expect(packed).toBeDefined();
-    const back = unpackMatch(packed as NonNullable<typeof packed>);
+    const packed = packMatch(match) as Uint8Array;
+    const back = unpackMatch(packed);
     expect(back).toStrictEqual(match);
     expect(JSON.stringify(back)).toBe(JSON.stringify(match));
     // fresh objects each time: callers may keep them
-    expect(unpackMatch(packed as NonNullable<typeof packed>).shape).not.toBe(back.shape);
-  });
-
-  it("take much less memory than the objects", () => {
-    const packed = packMatch(match);
-    expect(packed?.buf.byteLength).toBe(3 * 56 + match.shape.length * 8);
+    expect(unpackMatch(packed).shape).not.toBe(back.shape);
+    // wherever the bytes lie
+    const moved = new Uint8Array(packed.length + 3);
+    moved.set(packed, 3);
+    expect(unpackMatch(moved.subarray(3))).toStrictEqual(match);
   });
 
   it("refuse what they couldn't give back exactly", () => {

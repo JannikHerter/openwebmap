@@ -44,7 +44,7 @@ test("every shield of a road with two or three numbers is drawn", {
     ["primary", "B 312;B 1;B 27"],
   ].map(([detail, ref]) => {
     const road = { kind: "major_road", kind_detail: detail as string, ref: ref as string };
-    return { ...road, ...shieldProps("DE", road, 15) };
+    return { ...road, ...shieldProps("de", road, 15) };
   });
   const placed = await page.evaluate(async (roads) => {
     const map = (window as unknown as { __owmMap: DevMap }).__owmMap;

@@ -24,15 +24,19 @@ import type { RegionLayout } from "../src/offline-layout.ts";
 import { createApp } from "../src/server.ts";
 
 // A recipe as scripts/data/offline-virtual.py writes it: a JSON line, then its own bytes.
-function recipe(sources: Array<{ path: string; file: string }>, parts: number[], own: Buffer) {
+function recipe(
+  sources: Array<{ path: string; file: string; gzip?: true }>,
+  parts: number[],
+  own: Buffer,
+) {
   const size = parts.reduce((sum, v, i) => (i % 3 === 2 ? sum + v : sum), 0);
   const head = {
-    format: 1,
+    format: sources.some((s) => s.gzip) ? 2 : 1,
     size,
-    sources: sources.map(({ path, file }) => {
+    sources: sources.map(({ path, file, gzip }) => {
       const st = statSync(file, { bigint: true });
       // whole milliseconds of the nanoseconds, as Python's st_mtime_ns // 1_000_000
-      return { path, size: Number(st.size), mtimeMs: Number(st.mtimeNs / 1_000_000n) };
+      return { path, size: Number(st.size), mtimeMs: Number(st.mtimeNs / 1_000_000n), gzip };
     }),
     parts,
   };
@@ -129,11 +133,23 @@ describe("parseRecipe", () => {
     expect(() => parseRecipe(line({ size: 4, parts: [-2, 0, 3] }))).toThrow(/3 bytes/);
     expect(() => parseRecipe(line({ size: 3, parts: [-1, 0, 3] }))).toThrow(/out of bounds/);
     expect(() => parseRecipe(line({ size: 3, parts: [0, 0, 3] }))).toThrow(/out of bounds/);
-    expect(() => parseRecipe(line({ format: 2, size: 0, parts: [] }))).toThrow(/format/);
+    expect(() => parseRecipe(line({ format: 3, size: 0, parts: [] }))).toThrow(/format/);
+    // a part of a packed source has the length it unpacks to, more than the source's own
+    const sources = [{ path: "x", size: 10, mtimeMs: 0, gzip: true }];
+    expect(() =>
+      parseRecipe(line({ format: 2, sources, size: 99, parts: [0, 5, 99] })),
+    ).not.toThrow();
+    expect(() => parseRecipe(line({ format: 2, sources, size: 99, parts: [0, 11, 99] }))).toThrow(
+      /out of bounds/,
+    );
+    expect(() => parseRecipe(line({ sources, size: 99, parts: [0, 5, 99] }))).toThrow(/format/);
   });
 });
 
-describe("OfflineFiles", () => {
+// These start real servers and send megabytes over them: seconds on a busy machine.
+const SERVES = { timeout: 60_000 };
+
+describe("OfflineFiles", SERVES, () => {
   it("sends the file the recipe describes, with the headers of a file server", async () => {
     const { res, body } = await get(NAME);
     expect(res.status).toBe(200);
@@ -174,6 +190,41 @@ describe("OfflineFiles", () => {
     const end = await get(NAME, { Range: `bytes=${expected.length}-` });
     expect(end.res.status).toBe(416);
     expect(end.res.headers.get("content-range")).toBe(`bytes */${expected.length}`);
+  });
+
+  it("unpacks a packed source's members while it sends them", async () => {
+    // members of 1 MB, as offline-virtual.py's of 4: two parts of two members and one of one
+    const members = [0, 1, 2, 3].map((i) => gzipSync(source.subarray(i << 19, (i + 2) << 19)));
+    const at = members.map((_, i) => Buffer.concat(members.slice(0, i)).length);
+    const path = ".sources/routing.b.tar.packed";
+    writeFileSync(join(dir, path), Buffer.concat(members));
+    const [two, one] = [2 << 20, 1 << 20];
+    const parts = [0, at[2], two, 0, at[0], one, -1, 0, own.length];
+    const whole = Buffer.concat([
+      source.subarray(2 << 19, 4 << 19),
+      source.subarray(3 << 19, 5 << 19),
+      source.subarray(0, one),
+      own,
+    ]);
+    const name = "saarland.20261210T000000Zabcdef01.routing.tar";
+    writeFileSync(
+      join(dir, `${name}.virtual`),
+      recipe([{ path, file: join(dir, path), gzip: true }], parts as number[], own),
+    );
+    const { res, body } = await get(name);
+    expect(res.headers.get("content-length")).toBe(String(whole.length));
+    expect(body.equals(whole)).toBe(true);
+    for (const [a, b] of [
+      [0, 0],
+      [one - 5, one + 5],
+      [two - 5, two + 5],
+      [two + one - 1, whole.length - 1],
+      [1_234_567, 3_000_000],
+    ] as Array<[number, number]>) {
+      const range = await get(name, { Range: `bytes=${a}-${b}` });
+      expect(range.res.status).toBe(206);
+      expect(range.body.equals(whole.subarray(a, b + 1))).toBe(true);
+    }
   });
 
   it("sends the whole file for a range of another version (If-Range), and 304 for its own ETag", async () => {
@@ -240,7 +291,8 @@ describe("OfflineFiles", () => {
 
   it("ends, with its sources closed, when the client goes away during a read", async () => {
     // a response that closes while the first chunk is read from the archive: no "drain" and
-    // no second "close" follow, so a write that waited for them would never return
+    // no second "close" follow, so a write that waited for them would never return (and this
+    // test would time out)
     const res = new EventEmitter() as EventEmitter & Record<string, unknown>;
     let writes = 0;
     res.destroyed = false;
@@ -267,11 +319,7 @@ describe("OfflineFiles", () => {
           }).length
         : 0;
     const before = open();
-    const served = files
-      .serve(NAME, { method: "GET", headers: { range: "bytes=14-" } }, res as never)
-      .then(() => "done");
-    const late = new Promise((done) => setTimeout(() => done("still waiting"), 2000));
-    expect(await Promise.race([served, late])).toBe("done");
+    await files.serve(NAME, { method: "GET", headers: { range: "bytes=14-" } }, res as never);
     expect(writes).toBe(0);
     expect(open()).toBeLessThanOrEqual(before);
   });
@@ -288,7 +336,7 @@ describe("OfflineFiles", () => {
   });
 });
 
-describe("the places service's route", () => {
+describe("the places service's route", SERVES, () => {
   it("adds only the tapped build's layouts and binds map and packed ranges to their sources", async () => {
     const map = { path: ".sources/map.a.pmtiles", file: join(dir, ".sources/map.a.pmtiles") };
     const path = ".sources/routing.a.tar.packed";

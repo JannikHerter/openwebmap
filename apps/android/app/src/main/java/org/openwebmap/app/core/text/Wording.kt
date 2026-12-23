@@ -189,7 +189,7 @@ fun withDistance(text: String, metres: Double, strings: AppStrings): String {
 // Valhalla can join two turns: "Turn right. Then, in 30 meters, turn left."
 // Only replace distances introduced by a preposition, leaving route numbers alone.
 private val spokenMetres = Regex(
-    """\b((?:in|over|dans)\s+(?:(?:less than|weniger als|minder dan|moins de)\s+)?)(\d+)\s+(?:meters?|metres?|metern|mètres?)\b""",
+    """\b((?:in|over|dans|en|tra|za|em|om|i)\s+(?:(?:less than|weniger als|minder dan|moins de|menos de|meno di|mniej niż|méně než|mindre end|mindre än)\s+)?)(\d+)\s+(?:meters?|metres?|metern|mètres?|metros|metri|metrów|metrů|m)(?!\p{L})""",
     RegexOption.IGNORE_CASE,
 )
 

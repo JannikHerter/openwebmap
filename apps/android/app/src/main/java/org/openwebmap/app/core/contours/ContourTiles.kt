@@ -15,7 +15,10 @@ import kotlin.math.min
  * averaged onto the grid, then marching squares ([generateIsolines]).
  */
 
-/** Contour interval [minor, major] in metres per zoom (web: contours.ts `THRESHOLDS`). */
+/**
+ * Contour interval [minor, major] in metres per zoom (web: contourTiles.ts `thresholds`).
+ * Multiples of 5 m only: elsewhere the terrain archive isn't exact on flat land.
+ */
 val CONTOUR_THRESHOLDS: Map<Int, List<Double>> = mapOf(
     11 to listOf(50.0, 250.0),
     12 to listOf(20.0, 100.0),

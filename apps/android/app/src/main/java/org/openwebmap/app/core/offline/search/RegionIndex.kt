@@ -308,9 +308,15 @@ internal fun IndexDb.wikiInCell(lon: Double, lat: Double, matches: (DocJson) -> 
 class RegionIndex(private val db: IndexDb) {
     val format: Int
     val region: String
+    /** Languages every place has names in. */
     val languages: List<String>
+    /** More languages, of towns, regions, countries and well-known places. */
+    private val placeLanguages: List<String>
     /** country code (lower case) → names */
     val countries: Map<String, Map<String, String>>
+
+    /** How the region's countries write addresses. */
+    val rules: AddressRules
     /** kv id → key, value */
     val kvKey: Array<String>
     val kvValue: Array<String>
@@ -355,6 +361,8 @@ class RegionIndex(private val db: IndexDb) {
             region = meta["region"].orEmpty()
             languages = json.decodeFromString<List<String>>(meta["languages"] ?: "[]")
             countries = json.decodeFromString<Map<String, Map<String, String>>>(meta["countries"] ?: "{}")
+            placeLanguages = json.decodeFromString<List<String>>(meta["place_languages"] ?: "[]")
+            rules = AddressRules.parse(meta["address_rules"], meta["country_words"])
             val kv = json.decodeFromString<List<String>>(meta["kv"] ?: "[]")
             kvKey = Array(kv.size) { kv[it].substringBefore('=') }
             kvValue = Array(kv.size) { kv[it].substringAfter('=', "") }
@@ -574,6 +582,15 @@ class RegionIndex(private val db: IndexDb) {
         db.query("SELECT n FROM nw WHERE w = ? AND k = 0", arrayOf(w)) { it.long(0).toInt() }.firstOrNull() ?: 0
 
     fun ctxWord(w: String): IntArray = postings("SELECT p FROM cw WHERE w = ? ORDER BY k", arrayOf(w))
+
+    /** Whether names in this language are in the index, at least the towns'. */
+    fun hasLanguage(l: String) = l in languages || l in placeLanguages
+
+    /** The country's names that its places are found by (countries.rs `indexed_names`). */
+    fun indexedCountryNames(cc: String): Collection<String> {
+        val own = rules.languages(cc)
+        return countries[cc].orEmpty().filterKeys { it !in placeLanguages || it in languages || it in own }.values
+    }
 
     fun ctxWordCount(w: String): Int =
         db.query("SELECT n FROM cw WHERE w = ? AND k = 0", arrayOf(w)) { it.long(0).toInt() }.firstOrNull() ?: 0

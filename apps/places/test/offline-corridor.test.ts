@@ -24,6 +24,7 @@ import {
   cellAt,
   cellsName,
   OfflineCorridors,
+  type PackedIndex,
   parseCells,
   routingTiles,
 } from "../src/offline-corridor.ts";
@@ -124,9 +125,9 @@ open(sys.argv[1], "wb").write(ov.write_header(h) + root + meta + leaves + data)
   );
   // A retried transfer can replace the archive but keep its size and timestamp.
   // Once cleanup removes the first link, corridors must find the replacement.
-  function replaceArchive(file: string, kind: string) {
-    const path = join(dir, file);
-    const pin = () => tool("source", path, join(dir, ".sources"), kind);
+  function replaceMap() {
+    const path = join(dir, "basemap.pmtiles");
+    const pin = () => tool("source", path, join(dir, ".sources"), "map");
     utimesSync(path, 100, 100);
     const old = pin();
     rmSync(path);
@@ -138,11 +139,20 @@ open(sys.argv[1], "wb").write(ov.write_header(h) + root + meta + leaves + data)
     expect(pin()).toBe(fresh);
     return fresh;
   }
-  const routing = replaceArchive("valhalla_tiles.tar", "routing");
-  tool("store", routing);
+  // an older graph's store is there too, packed later than the newest one's
+  const graph = join(dir, "valhalla_tiles.tar");
+  const routing = tool("source", graph, join(dir, ".sources"), "routing");
+  tool("store", graph, routing);
+  const older = join(dir, ".sources/routing.0a.tar.packed");
+  const idx = JSON.parse(readFileSync(`${routing}.packed.idx`, "utf8")) as PackedIndex;
+  writeFileSync(older, "older");
+  writeFileSync(
+    `${older}.idx`,
+    JSON.stringify({ tar: { size: 1, mtimeMs: idx.tar.mtimeMs - 1 }, tiles: {} }),
+  );
   tool("routing", routing, BBOX, join(dir, "lu.routing.tar.virtual"));
   tool("write", join(dir, "lu.routing.tar.virtual"), join(dir, "lu.routing.tar"));
-  const map = replaceArchive("basemap.pmtiles", "map");
+  const map = replaceMap();
   tool("map", map, BBOX, "7", join(dir, "lu.pmtiles.virtual"));
   tool("write", join(dir, "lu.pmtiles.virtual"), join(dir, "lu.pmtiles"));
 }, 60_000);
@@ -267,7 +277,10 @@ print(json.dumps(out))
 });
 
 describe("the places service's routes", () => {
-  it("say what a corridor is and serve its files, ranges included", async () => {
+  // (a real server: seconds on a busy machine)
+  it("say what a corridor is and serve its files, ranges included", {
+    timeout: 60_000,
+  }, async () => {
     const app = createApp({
       userAgent: "t",
       secret: "s",

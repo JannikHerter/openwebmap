@@ -1,29 +1,75 @@
 /**
- * Road number shields (ADR 0015, docs/map-style.md#shields). Every road number gets a shield
+ * Road number shields (ADR 0015, docs/map-style.md#road-shields). Every road number gets a shield
  * coloured after its country and network, as on the road signs; each network tier appears from
  * its own zoom (motorways first, local roads last). A road with several numbers shows up to
  * three shields side by side; in Belgium, where the signs show E numbers first, the E shield
  * comes first. Elsewhere E numbers show only zoomed out (to zoom 10), where they help find the
  * way across countries; closer in, the national number is the one on the signs.
  *
- * The country comes from the road's position (`within` the outlines in countries.ts): the
- * number alone doesn't tell, `A12` exists in Germany, the Netherlands and Belgium. Roads
- * outside the four countries, or crossing a border, get the neutral shield.
+ * The number alone doesn't tell the country (`A12` exists in Germany, the Netherlands and
+ * Belgium), so what a number looks like is a row per country (shield-table.ts). This file turns a
+ * row into MapLibre expressions. They are too large for a style with all of Europe in it: the
+ * build of the shields' own tiles evaluates them (shield-values.ts), and the web map only draws
+ * the results (`shieldTileLayers`). The Android app takes the expressions of the few countries it
+ * needs when it has no such tiles (scripts/native-shields.ts).
  *
  * Protomaps gives every road its `ref` ("B 10;B 14"), and E numbers of route relations as
  * `network_N = e-road` + `shield_text_N`.
  */
-import type { ExpressionSpecification, FilterSpecification, LayerSpecification } from "maplibre-gl";
-import { COUNTRY_OUTLINES, type Country } from "./countries.ts";
-import { type Box, COUNTRY_BOXES } from "./country-boxes.ts";
-import { SHIELD_COLORS, type ShieldColor } from "./palette.ts";
+import type {
+  ExpressionSpecification,
+  FilterSpecification,
+  LayerSpecification,
+  SymbolLayerSpecification,
+} from "maplibre-gl";
+import { SHIELD_LOOKS, type ShieldLook } from "./palette.ts";
 
-export type ShieldCountry = Country | "other";
+/**
+ * Which numbers look how: `[letters, look, from zoom, only if]`.
+ * - letters: before the digits, several separated by a space ("A S"); "" for a number without
+ *   letters, "*" for every number
+ * - only if: `digits` at most so many (letters after them count too, "N34z" has three), `first`
+ *   the first digit is one of these, `road` the road's class is one of these, separated by a
+ *   space ("trunk primary")
+ */
+export type ShieldRule = readonly [
+  letters: string,
+  look: ShieldLook,
+  zoom: 6 | 9 | 11 | 13,
+  when?: { digits?: number; first?: string; road?: string },
+];
+
+export interface ShieldRow {
+  /** The first that fits counts. A number that fits none is neutral, from zoom 13. */
+  rules: readonly ShieldRule[];
+  /**
+   * E numbers: "first" before the national number at every zoom, "none" if the signs don't have
+   * them, "last" after the national number at every zoom. Left out: after it to zoom 10, then
+   * only on roads without another number.
+   */
+  e?: "first" | "none" | "last";
+  /** The numbers are written with a hyphen ("N-340"). Elsewhere "KT-01" isn't a road number. */
+  hyphen?: boolean;
+  /** Where the colours are from. */
+  source: readonly string[];
+  /** What the sources don't say, for the docs. */
+  unsourced?: string;
+}
+
+/** Where no country's row applies: one plain shield, by road class. */
+export const NEUTRAL: ShieldRow = {
+  rules: [
+    ["*", "white", 6, { road: "motorway trunk" }],
+    ["*", "white", 9, { road: "primary" }],
+    ["*", "white", 11, { road: "secondary" }],
+  ],
+  e: "last",
+  source: [],
+};
 
 type E = ExpressionSpecification;
 const v = (name: string): E => ["var", name];
 const DETAIL: E = ["get", "kind_detail"];
-const MOTORWAY = ["motorway", "motorway_link", "trunk", "trunk_link"];
 
 /** Text size of the shields; widths below are in ems of it. */
 const TEXT_SIZE = 10;
@@ -46,12 +92,12 @@ const CHAR_EM = SHIELD_CHAR_EM;
 const GAP_EM = 0.6;
 
 /**
- * Each road number becomes one string, its "key": a zoom code, a colour code and the shield's
- * text ("6bA8": from zoom 6, blue, "A8"). The slots and the zoom tiers then only move strings
+ * Each road number becomes one string, its "key": a zoom code, a look code and the shield's
+ * text ("6aA8": from zoom 6, blue, "A8"). The slots and the zoom tiers then only move strings
  * around.
  *
- * Zoom codes compare as strings: "6" < "9" < "b" (zoom 11) < "d" (13) < "z" (never). Colour
- * codes are the first letter of the shield colour.
+ * Zoom codes compare as strings: "6" < "9" < "b" (zoom 11) < "d" (13) < "z" (never). Look
+ * codes are one letter per look.
  *
  * Cost: MapLibre evaluates a `var` by evaluating its bound expression again, every time (a
  * `let` only saves writing it out). So each step below reads the road's properties, which is
@@ -69,9 +115,14 @@ const ZOOM_CODES: [number, string][] = [
   [11, "b"],
   [13, "d"],
 ];
-/** From this zoom code on, E numbers give way to the national numbers (not in Belgium). */
+/** From this zoom code on, E numbers give way to the national numbers (`ShieldRow.e`). */
 const E_UNTIL = "b";
-const COLOR_CODES = Object.keys(SHIELD_COLORS) as ShieldColor[];
+const LOOKS = Object.keys(SHIELD_LOOKS) as ShieldLook[];
+const lookCode = (look: ShieldLook) => String.fromCharCode(97 + LOOKS.indexOf(look));
+const keyCode = (zoom: number, look: ShieldLook) =>
+  `${(ZOOM_CODES.find(([z]) => z === zoom) as [number, string])[1]}${lookCode(look)}`;
+/** For what isn't a road number: never. */
+const NO_SHIELD = `z${lookCode("white")}`;
 const DIGITS = "0123456789";
 /** Whether `s` (one character) is a digit; "" counts, as `in` finds the empty string. */
 const digit = (s: E): E => ["in", s, DIGITS];
@@ -104,18 +155,25 @@ function display(t: E): E {
 
 /**
  * Letters of a road number before its digits, with or without a space ("A8", "B 312" → "B",
- * "St 2240" → "St"; three capitals for the Bavarian district roads, "HAS 23" → "HAS"); ""
- * for none ("Am Bach": a name, "Ast 9 A 10": a motorway exit). Reads the number, not its
- * shield text: that one is more expensive to read (a `var` isn't cached).
+ * "St 2240" → "St"; three capitals for the Bavarian district roads, "HAS 23" → "HAS", or three
+ * letters a rule names, "DEx12" → "DEx"), or a hyphen where the country writes one ("N-340" →
+ * "N"); "" for none ("Am Bach": a name, "Ast 9 A 10": a motorway exit). Reads the number, not
+ * its shield text: that one is more expensive to read (a `var` isn't cached).
  */
-function prefixOf(t: E): E {
+function prefixOf(t: E, { rules, hyphen }: ShieldRow): E {
   const c = (i: number) => v(`c${i}`);
+  const separator = (i: number): E =>
+    hyphen ? ["in", c(i), ["literal", [" ", "-"]]] : ["==", c(i), " "];
   // a digit at `i`, or a space and a digit
   const number = (i: number): E => [
     "any",
     digit(c(i)),
-    ["all", ["==", c(i), " "], digit(i < 3 ? c(i + 1) : at(t, i + 1))],
+    ["all", separator(i), digit(i < 3 ? c(i + 1) : at(t, i + 1))],
   ];
+  const capital: E = ["!=", ["downcase", c(2)], c(2)];
+  const named = rules
+    .flatMap(([letters]) => letters.split(" "))
+    .filter((l) => l.length === 3 && l[2] === l[2]?.toLowerCase());
   return [
     "let",
     "c1",
@@ -135,7 +193,7 @@ function prefixOf(t: E): E {
         ["!=", c(3), ""],
         number(3),
         // the third a capital letter ("HAS", not "Ast" or "KT-")
-        ["!=", ["downcase", c(2)], c(2)],
+        named.length ? ["any", capital, ["in", ["slice", t, 0, 3], ["literal", named]]] : capital,
       ],
       ["slice", t, 0, 3],
       "",
@@ -144,65 +202,86 @@ function prefixOf(t: E): E {
 }
 
 /**
- * Zoom and colour code of road number `t`, by country and network. Lengths are of the shield
+ * Zoom and look code of road number `t`, by a country's rules. Lengths are of the shield
  * text, counted on `t` (cheaper to read than the text): one more if `t` has a space, which
- * the text loses (a space that stays, "N9 A", counts as lost: no such road here).
+ * the text loses (a space that stays, "N9 A", counts as lost: no such road here), or a hyphen,
+ * which isn't a digit.
  */
-function codes(country: ShieldCountry, t: E): E {
-  const spaced = (n: number): E => ["case", ["in", " ", t], n + 1, n];
-  // a number without letters keeps the country's default; a name gets no shield
-  const bare = (fallback: E | string): E => ["case", digit(at(t, 0)), fallback, "zw"];
-  // N1–N99 are national roads in NL and BE, three digits regional; counted by length, so a
-  // suffix counts as a digit ("N34z": regional, from zoom 11)
-  const short = (national: string, regional: string): E => [
+function codes(row: ShieldRow, t: E): E {
+  const { rules, e, hyphen } = row;
+  const spaced = (n: number): E => [
     "case",
-    ["<=", ["length", t], spaced(3)],
-    national,
-    regional,
+    hyphen ? ["any", ["in", " ", t], ["in", "-", t]] : ["in", " ", t],
+    n + 1,
+    n,
   ];
-  const byDetail: E = [
-    "match",
-    DETAIL,
-    MOTORWAY,
-    "6w",
-    ["primary", "primary_link"],
-    "9w",
-    ["secondary", "secondary_link"],
-    "bw",
-    "dw",
-  ];
-  const rules: Record<ShieldCountry, unknown[]> = {
-    // Zeichen 405 (Autobahn: white on blue), 406 (Bundesstraße: black on yellow). L/K have no
-    // number plates: neutral. In the Augsburg district Kreisstraßen also start with "A".
-    DE: [
-      "A",
-      ["case", ["in", DETAIL, ["literal", MOTORWAY]], "6b", "dw"],
-      "B",
-      "9y",
-      ["L", "S", "St"],
-      "bw",
-      "",
-      bare("dw"),
-      "dw",
-    ],
-    NL: ["A", "6r", "N", short("9y", "by"), "S", "do", "", bare("dw"), "dw"],
-    BE: ["A", "6o", "N", short("9b", "bb"), ["R", "B"], "bo", "", bare("dw"), "dw"],
-    LU: ["A", "6b", "B", "9b", "N", "9r", "CR", "dy", "", bare("dw"), "dw"],
-    other: ["", bare(byDetail), byDetail],
+  /** The rules for the numbers with these letters: the first that fits. */
+  const first = (letters: string): E | string => {
+    const own = rules.filter(
+      ([of]) => of === "*" || of === letters || (letters && of.split(" ").includes(letters)),
+    );
+    const all = own.findIndex(([, , , when]) => !when);
+    const [, look, zoom] = own[all] ?? (["*", "white", 13] as const);
+    const rest = keyCode(zoom, look);
+    const some = all < 0 ? own : own.slice(0, all);
+    if (some.length === 0) return rest;
+    const classes = (road: string) => road.split(" ").flatMap((c) => [c, `${c}_link`]);
+    // only by road class: shorter, and one lookup
+    if (some.every(([, , , when]) => when?.road && !when.digits && !when.first)) {
+      const seen = new Set<string>();
+      const out: unknown[] = [];
+      for (const [, look, zoom, when] of some) {
+        const fresh = classes(when?.road ?? "").filter((c) => !seen.has(c));
+        for (const c of fresh) seen.add(c);
+        if (fresh.length) out.push(fresh, keyCode(zoom, look));
+      }
+      return ["match", DETAIL, ...out, rest] as unknown as E;
+    }
+    const cases: unknown[] = [];
+    for (const [, look, zoom, when = {}] of some) {
+      const only: unknown[] = [];
+      if (when.digits) only.push(["<=", ["length", t], spaced(letters.length + when.digits)]);
+      if (when.first) only.push(["in", at(t, letters.length), when.first]);
+      if (when.road) only.push(["in", DETAIL, ["literal", classes(when.road)]]);
+      cases.push(only.length === 1 ? only[0] : ["all", ...only], keyCode(zoom, look));
+    }
+    return ["case", ...cases, rest] as unknown as E;
   };
+  // letters with the same rules share a branch; "0" stands for a number without letters
+  const others = JSON.stringify(first("*"));
+  const branches = new Map<string, string[]>();
+  for (const letters of new Set(["", ...rules.flatMap(([of]) => of.split(" "))])) {
+    const json = JSON.stringify(first(letters));
+    if (letters !== "*" && json !== others)
+      branches.set(json, [...(branches.get(json) ?? []), letters || "0"]);
+  }
   return [
     "case",
     // too long for a shield ("Ortsumgehung Nord")
     [">", ["length", t], spaced(9)],
-    "zw",
-    ["match", prefixOf(t), "E", "6g", ...rules[country]],
+    NO_SHIELD,
+    [
+      "match",
+      ["case", digit(at(t, 0)), "0", prefixOf(t, row)],
+      ...(e === "none" ? [] : ["E", E_KEY]),
+      ...[...branches].flatMap(([json, letters]) => [
+        letters.length === 1 ? letters[0] : letters,
+        JSON.parse(json),
+      ]),
+      "",
+      NO_SHIELD,
+      JSON.parse(others),
+    ],
   ] as unknown as E;
 }
 
 /** The key of road number `t` with shield text `d`; "" for none. */
-function keyOf(country: ShieldCountry, t: E, d: E): E {
-  return ["case", ["==", t, ""], "", ["concat", codes(country, t), d]];
+function keyOf(row: ShieldRow, t: E, d: E): E {
+  return ["let", "t", t, ["case", ["==", v("t"), ""], "", ["concat", codes(row, v("t")), d]]];
 }
+
+/** An E number is white on green everywhere, from zoom 6. */
+const E_KEY = keyCode(6, "green");
 
 /** Whether road number `t` is an E number ("E 52", "E40"). */
 const isE = (t: E): E => [
@@ -263,7 +342,7 @@ const REPEATED: E = [
 const RELATIONS = [1, 2, 3, 4];
 
 /**
- * The E number of route relation `i` as a part of `es` ("6gE52;"), "" if it is none or the
+ * The E number of route relation `i` as a part of `es` ("6fE52;"), "" if it is none or the
  * ref has it already, written the same; other repeats ("E 52" and "E52") are left to
  * `byZoom`.
  */
@@ -278,7 +357,7 @@ function relationE(i: number): E {
       // ";<n0>;<ref>;", bound in `byZoom`
       ["!", ["in", ["concat", ";", text, ";"], v("all")]],
     ],
-    ["concat", "6g", text, ";"],
+    ["concat", E_KEY, text, ";"],
     "",
   ];
 }
@@ -307,20 +386,20 @@ const IS_E_VARS = ["isE0", "isE1", "isE2", "isE3"];
  * `body(list)` at each zoom: `list` holds the keys of the shields shown at that zoom, in
  * order, ";"-separated, without gaps (a "K 1;B 10" road shows only B 10 below zoom 12,
  * centred, not after an empty slot). The road's numbers other than E numbers come first,
- * then up to two E numbers (from the numbers, else the route relations); in Belgium the E
- * numbers first, and outside the four countries too (one shield: the E number if there is no
- * other). From zoom 11 the E numbers show in Germany, the Netherlands and Luxembourg only on
- * roads without another number. A number shows once ("B 1;B1"). A road with one number and
+ * then up to two E numbers (from the numbers, else the route relations), unless the
+ * country's row says otherwise (`e`). From zoom 11 the E numbers show only on roads without
+ * another number. A number shows once ("B 1;B1"). A road with one number and
  * nothing else (most of them) takes a short way.
  */
-function byZoom(country: ShieldCountry, body: (list: E) => E): E {
+function byZoom(row: ShieldRow, body: (list: E) => E): E {
+  const signed = row.e !== "none";
   const n = (i: number) => v(NUMBER_VARS[i] as string);
   const d = (i: number) => v(TEXT_VARS[i] as string);
   const k = (i: number) => v(`k${i}`);
   const e = (i: number) => v(IS_E_VARS[i] as string);
-  // the E numbers in order, each "6gE52;", repeats included (`twoE` skips them)
+  // the E numbers in order, each "6fE52;", repeats included (`twoE` skips them)
   const eParts: E[] = [
-    ...NUMBER_VARS.map((_, i): E => ["case", e(i), ["concat", "6g", d(i), ";"], ""]),
+    ...NUMBER_VARS.map((_, i): E => ["case", e(i), ["concat", E_KEY, d(i), ";"], ""]),
     ...RELATIONS.map(relationE),
   ];
   // the first two different E numbers ("E52;E52;E40" from the ref and two relations)
@@ -344,7 +423,7 @@ function byZoom(country: ShieldCountry, body: (list: E) => E): E {
         part(3),
         "",
       ],
-      country === "BE"
+      row.e === "first"
         ? [
             "case",
             ["==", v("second"), ""],
@@ -373,17 +452,19 @@ function byZoom(country: ShieldCountry, body: (list: E) => E): E {
         (_, i): E => ["case", ["<=", v(`z${i}`), z], ["concat", v(`m${i}`), ";"], ""],
       ),
     ];
-    const local = z >= E_UNTIL && ["DE", "NL", "LU"].includes(country);
+    const local = z >= E_UNTIL && !row.e;
     return [
       "case",
       // one number: the ref's first is the ref
       v("single"),
       ["case", ["<=", v("zk"), z], k(1), ""],
-      country === "BE"
-        ? ["concat", v("e2"), others]
-        : local
-          ? ["case", v("other"), others, v("e2")]
-          : ["concat", others, v("e2")],
+      !signed
+        ? others
+        : row.e === "first"
+          ? ["concat", v("e2"), others]
+          : local
+            ? ["case", v("other"), others, v("e2")]
+            : ["concat", others, v("e2")],
     ];
   };
   const steps: unknown[] = ["step", ["zoom"], ["let", "list", listAt("6"), body(v("list"))]];
@@ -415,26 +496,24 @@ function byZoom(country: ShieldCountry, body: (list: E) => E): E {
         display(v("n2")),
         "d3",
         display(v("n3")),
-        ...NUMBER_VARS.flatMap((_, i) => [IS_E_VARS[i], isE(n(i))]),
+        ...NUMBER_VARS.flatMap((_, i) => [IS_E_VARS[i], signed ? isE(n(i)) : false]),
         [
           "let",
-          ...NUMBER_VARS.flatMap((_, i) => [`k${i}`, keyOf(country, n(i), d(i))]),
+          ...NUMBER_VARS.flatMap((_, i) => [`k${i}`, keyOf(row, n(i), d(i))]),
           "repeated",
           REPEATED,
-          "es",
-          ["concat", ...eParts],
+          ...(signed ? ["es", ["concat", ...eParts]] : []),
           [
             "let",
             "single",
             [
               "all",
               ["!", ["in", ";", REF]],
-              ...RELATIONS.map((i) => ["!=", ["get", `network_${i}`], "e-road"]),
+              ...(signed ? RELATIONS.map((i) => ["!=", ["get", `network_${i}`], "e-road"]) : []),
               ["any", ["==", v("n0"), ""], v("repeated")],
             ],
-            "e2",
-            twoE,
-            ...(["DE", "NL", "LU"].includes(country) ? ["other", hasOther] : []),
+            ...(signed ? ["e2", twoE] : []),
+            ...(row.e ? [] : ["other", hasOther]),
             // the keys of the numbers other than E numbers
             ...NUMBER_VARS.flatMap((_, i) => [
               `m${i}`,
@@ -461,22 +540,47 @@ function byZoom(country: ShieldCountry, body: (list: E) => E): E {
 /** Shield `slot` (0–2) of `list`, "" for none. */
 const slotOf = (list: E, slot: number): E => ["at", slot, ["split", ["concat", list, ";;;"], ";"]];
 
-/** `value(color)` for each shield colour, by the colour code of `key`; `none` for no shield. */
-function byColor(key: E, value: (color: ShieldColor) => unknown, none: unknown): E {
-  // colours with the same value share a branch, and those with `none`'s value take none's
+/** The looks a row can give a number: only those need a branch. */
+const looksOf = (row: ShieldRow): ShieldLook[] => [
+  ...new Set<ShieldLook>([
+    ...row.rules.map(([, look]) => look),
+    "white",
+    ...(row.e === "none" ? [] : (["green"] as const)),
+  ]),
+];
+
+/**
+ * `value(look)` for each of the row's looks, by the look code of the key in `shown`; `none` for
+ * no shield.
+ */
+function byLook(row: ShieldRow, value: (look: ShieldLook) => string, none: string): E {
+  // looks with the same value share a branch, and those with `none`'s value take none's
   const groups = new Map<string, string[]>();
-  for (const color of COLOR_CODES) {
-    const json = JSON.stringify(value(color));
-    if (json !== JSON.stringify(none)) groups.set(json, [...(groups.get(json) ?? []), color]);
-  }
-  const out: unknown[] = ["match", ["slice", key, 1, 2]];
-  for (const [json, colors] of groups) {
-    const codes = colors.map((c) => c.slice(0, 1));
-    out.push(codes.length === 1 ? codes[0] : codes, JSON.parse(json));
-  }
-  out.push(none);
-  return out as unknown as E;
+  for (const look of looksOf(row))
+    if (value(look) !== none)
+      groups.set(value(look), [...(groups.get(value(look)) ?? []), lookCode(look)]);
+  return [
+    "match",
+    ["slice", v("shown"), 1, 2],
+    ...[...groups].flatMap(([out, looks]) => [looks.length === 1 ? looks[0] : looks, out]),
+    none,
+  ] as unknown as E;
 }
+
+/** The colour of the number on the shield, and the shield's image. */
+const textColor = (row: ShieldRow) =>
+  byLook(row, (look) => SHIELD_LOOKS[look].text, SHIELD_LOOKS.white.text);
+const image = (row: ShieldRow) => byLook(row, (look) => `shield-${look}`, "");
+
+/**
+ * What a row changes in the expressions of `shieldLayers`; everything else is the same for all
+ * rows with the same `e`. The Android app ships it once (scripts/native-shields.ts).
+ */
+export const rowParts = (row: ShieldRow) => ({
+  codes: codes(row, v("t")),
+  textColor: textColor(row),
+  image: image(row),
+});
 
 /** `[x, 0]` for a number `x` (ems): `interpolate` may output arrays, and its input be any number. */
 function xOffset(x: E): E {
@@ -513,74 +617,12 @@ function offset(list: E, slot: number): E {
   return xOffset(x[slot] as E);
 }
 
-/** Every country's outline in one geometry, for "outside all of them". */
-const ALL_COUNTRIES = {
-  type: "MultiPolygon",
-  coordinates: Object.values(COUNTRY_OUTLINES).flatMap((c) => c.coordinates),
-} as const;
-
-const rectangles = (boxes: Box[]) => ({
-  type: "MultiPolygon",
-  coordinates: boxes.map(([w, s, e, n]) => [
-    [
-      [w, s],
-      [e, s],
-      [e, n],
-      [w, n],
-      [w, s],
-    ],
-  ]),
-});
-const BOXES = Object.values(COUNTRY_BOXES);
-/** Around all four countries, and the rectangles inside them. */
-const ALL_BOUNDS = rectangles([
-  [
-    Math.min(...BOXES.map((b) => b.bounds[0])),
-    Math.min(...BOXES.map((b) => b.bounds[1])),
-    Math.max(...BOXES.map((b) => b.bounds[2])),
-    Math.max(...BOXES.map((b) => b.bounds[3])),
-  ],
-]);
-const ALL_INNER = rectangles(BOXES.flatMap((b) => b.inner));
-
-/**
- * Whether a road is in `country` (wholly: MapLibre's `within` for lines). The outline is the
- * answer, but asking it is slow: MapLibre reprojects all its vertices and tests every road
- * segment against every edge, for each road of each tile in each shield layer. So the bounding
- * box says no first, and a few rectangles inside the outline say yes (country-boxes.ts);
- * only roads near a border get to the outline.
- */
-export function where(country: ShieldCountry): FilterSpecification {
-  if (country === "other")
-    return [
-      "any",
-      ["!", ["within", ALL_BOUNDS]],
-      ["all", ["!", ["within", ALL_INNER]], ["!", ["within", ALL_COUNTRIES]]],
-    ] as unknown as FilterSpecification;
-  const { inner, bounds } = COUNTRY_BOXES[country];
-  return [
-    "all",
-    ["within", rectangles([bounds])],
-    ["any", ["within", rectangles(inner)], ["within", COUNTRY_OUTLINES[country]]],
-  ] as unknown as FilterSpecification;
-}
-
-export const SHIELD_COUNTRIES: readonly ShieldCountry[] = ["DE", "NL", "BE", "LU", "other"];
-
 /** The layer of the shields' own tiles (scripts/build-shield-tiles.ts), and its first zoom. */
 export const SHIELD_TILE_LAYER = "shields";
 export const SHIELD_TILE_MIN_ZOOM = 6;
 
-/** Layer id of a country's shield slot; the neutral ones are plain `roads_shields`. */
-export function shieldLayerId(country: ShieldCountry, slot: number): string {
-  const base = country === "other" ? "roads_shields" : `roads_shields_${country.toLowerCase()}`;
-  return slot === 0 ? base : `${base}_${slot + 1}`;
-}
-
-/** Shields side by side per road; outside our four countries only the first. */
-export function shieldSlots(country: ShieldCountry): number[] {
-  return country === "other" ? [0] : [0, 1, 2];
-}
+/** Shields side by side per road; without a country's row only the first. */
+export const shieldSlots = (row: ShieldRow): number[] => (row === NEUTRAL ? [0] : [0, 1, 2]);
 
 /**
  * Room kept free around a shield (`icon-padding`), so that the same road's shields keep apart:
@@ -646,43 +688,32 @@ function shieldLayout(
 }
 
 /** Where a slot sits in its group, for `spacing`. */
-const groupSide = (country: ShieldCountry, slot: number) =>
-  shieldSlots(country).length === 1
-    ? "alone"
-    : slot === 0
-      ? "first"
-      : slot === 2
-        ? "last"
-        : "middle";
+const groupSide = (row: ShieldRow, slot: number) =>
+  shieldSlots(row).length === 1 ? "alone" : slot === 0 ? "first" : slot === 2 ? "last" : "middle";
 
 /**
- * The shield layers that work everything out from the basemap's roads (`within` for the
- * country, expressions for the numbers): one per country and slot. The Android app's style
- * uses them; the web map reads the same shields from their own tiles (`shieldTileLayers`),
- * which scripts/build-shield-tiles.ts makes by evaluating these. `countries: false` leaves
- * out the outline filter, for the neutral layer drawn from the world overview outside the
- * region (style.ts `withBackdrop`), where every road is outside our countries.
+ * The layers that work a country's shields out from the basemap's roads, one per slot (`id`,
+ * `id_2`, `id_3`), whichever country the road is in. The build of the shields' own tiles
+ * evaluates them; the Android app draws them, each with a filter for the country.
  */
 export function shieldLayers(
   source: string,
-  { only, countries = true }: { only?: ShieldCountry; countries?: boolean } = {},
-): LayerSpecification[] {
-  const out: LayerSpecification[] = [];
-  for (const country of only ? [only] : SHIELD_COUNTRIES) {
-    const single = shieldSlots(country).length === 1;
-    // the first shield on top: higher layers are placed first and win collisions
-    for (const slot of shieldSlots(country).toReversed()) {
+  row: ShieldRow,
+  id = "roads_shields",
+): SymbolLayerSpecification[] {
+  const single = shieldSlots(row).length === 1;
+  // the first shield on top: higher layers are placed first and win collisions
+  return shieldSlots(row)
+    .toReversed()
+    .map((slot) => {
       const shield = (body: (shown: E, list: E) => E): E =>
-        byZoom(
-          country,
-          (list) => ["let", "shown", slotOf(list, slot), body(v("shown"), list)] as E,
-        );
-      out.push({
-        id: shieldLayerId(country, slot),
+        byZoom(row, (list) => ["let", "shown", slotOf(list, slot), body(v("shown"), list)] as E);
+      return {
+        id: slot === 0 ? id : `${id}_${slot + 1}`,
         type: "symbol",
         source,
         "source-layer": "roads",
-        minzoom: 6,
+        minzoom: SHIELD_TILE_MIN_ZOOM,
         // only roads with enough numbers for this slot; whether the shield shows at this zoom
         // is decided in the layout (an empty text without an icon draws nothing)
         filter: [
@@ -690,55 +721,49 @@ export function shieldLayers(
           ["in", ["get", "kind"], ["literal", ["highway", "major_road", "minor_road"]]],
           ["any", ["has", "ref"], ["has", "shield_text"]],
           ["<", slot, NUMBER_COUNT],
-          ...(countries ? [where(country)] : []),
         ] as FilterSpecification,
         layout: shieldLayout(
-          groupSide(country, slot),
+          groupSide(row, slot),
           shield(
             (shown) =>
-              [
-                "format",
-                ["slice", shown, 2],
-                {
-                  "text-color": byColor(
-                    shown,
-                    (color) => SHIELD_COLORS[color].text,
-                    SHIELD_COLORS.white.text,
-                  ),
-                },
-              ] as unknown as E,
+              ["format", ["slice", shown, 2], { "text-color": textColor(row) }] as unknown as E,
           ),
           single ? undefined : shield((_, list) => offset(list, slot)),
-          shield((shown) => byColor(shown, (color) => `shield-${color}`, "")),
+          shield(() => image(row)),
         ),
-      } as LayerSpecification);
-    }
-  }
-  return out;
+      } as SymbolLayerSpecification;
+    });
 }
 
 /**
  * The same shields from their own tiles (data/tiles/shields.pmtiles, built from the basemap
  * by scripts/build-shield-tiles.ts): the basemap's road pieces that show a shield at the
- * tile's zoom, with each slot's text, colour and offset worked out at build time by
- * evaluating `shieldLayers`. Here only lookups: one layer per slot for all four countries
- * (a road is in one), and one for the neutral shields outside them, which keep more room on
- * their sides. Same order of placement within a country as `shieldLayers`: the neutral
- * shields first, then slot 1, 2, 3.
+ * tile's zoom, with each slot's text, look and offset worked out at build time by evaluating
+ * `shieldLayers` with the row of the road's country. Here only lookups: one layer per slot for
+ * all countries (a road is in one), and one for the neutral shields outside them, which keep
+ * more room on their sides. The neutral shields are placed first, then slot 1, 2, 3.
  */
 export function shieldTileLayers(source: string): LayerSpecification[] {
-  const textColor = (color: E): E =>
-    [
-      "match",
-      color,
-      ...Object.entries(SHIELD_COLORS)
-        .filter(([, c]) => c.text !== SHIELD_COLORS.white.text)
-        .flatMap(([name, c]) => [name, c.text]),
-      SHIELD_COLORS.white.text,
-    ] as unknown as E;
+  // looks by the colour of their text, the most common one (white) as the default
+  const texts = new Map<string, ShieldLook[]>();
+  for (const look of LOOKS) {
+    const { text } = SHIELD_LOOKS[look];
+    if (text !== SHIELD_LOOKS.blue.text) texts.set(text, [...(texts.get(text) ?? []), look]);
+  }
   const layer = (id: string, slot: number, side: Parameters<typeof shieldLayout>[0]) => {
     const n = slot + 1;
+    // `look` only where it isn't one of the six that `color` had from the start (the neutral
+    // shield and the E numbers' are)
     const color: E = ["get", `color${n}`];
+    const look: E = side === "alone" ? color : ["coalesce", ["get", `look${n}`], color];
+    const textColor = [
+      "match",
+      look,
+      ...(side === "alone"
+        ? ["white", SHIELD_LOOKS.white.text]
+        : [...texts].flatMap(([text, looks]) => [looks.length === 1 ? looks[0] : looks, text])),
+      SHIELD_LOOKS.blue.text,
+    ];
     return {
       id,
       type: "symbol",
@@ -753,9 +778,9 @@ export function shieldTileLayers(source: string): LayerSpecification[] {
             : ["has", `text${n}`],
       layout: shieldLayout(
         side,
-        ["format", ["get", `text${n}`], { "text-color": textColor(color) }],
+        ["format", ["get", `text${n}`], { "text-color": textColor }] as unknown as E,
         side === "alone" ? undefined : xOffset(["coalesce", ["get", `offset${n}`], 0]),
-        ["concat", "shield-", color],
+        ["concat", "shield-", look],
       ),
     } as LayerSpecification;
   };
@@ -772,10 +797,7 @@ export function shieldTileLayerId(slot: number | "alone"): string {
   return slot === "alone" ? "roads_shields" : `roads_shields_${slot + 1}`;
 }
 
-/** The shield images the sprite builder draws (stretchable, one per colour). */
-export function shieldSprites(): { id: string; color: ShieldColor }[] {
-  return (Object.keys(SHIELD_COLORS) as ShieldColor[]).map((color) => ({
-    id: `shield-${color}`,
-    color,
-  }));
+/** The shield images the sprite builder draws (stretchable, one per look). */
+export function shieldSprites(): { id: string; look: ShieldLook }[] {
+  return LOOKS.map((look) => ({ id: `shield-${look}`, look }));
 }

@@ -1,0 +1,468 @@
+// scripts/data/region-update.sh: a generation from a release goes into service part by part,
+// each only after its checks, and an interrupted or refused update can go on. The real script,
+// region-release.py and swap-staged.sh, against an HTTP server that plays GitHub, a stub
+// docker (compose says everything runs) and stub downloads, on a temporary data folder.
+import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  readlinkSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { zstdCompressSync } from "node:zlib";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+
+// a whole update is some fifty processes
+vi.setConfig({ testTimeout: 180_000 });
+
+const SCRIPTS = resolve(import.meta.dirname, "..");
+const GENERATION = "data-20261223-1200";
+const INPUTS = "belgium-latest.osm.pbf luxembourg-latest.osm.pbf";
+
+let root = "";
+let url = "";
+let server: Server;
+const data = (path = "") => join(root, "data", path);
+const read = (path: string) => readFileSync(data(path), "utf8");
+const log = () => (existsSync(join(root, "log")) ? readFileSync(join(root, "log"), "utf8") : "");
+const write = (path: string, content: string) => {
+  mkdirSync(join(root, path, ".."), { recursive: true });
+  writeFileSync(join(root, path), content);
+};
+const script = (path: string, body: string) => {
+  write(path, `#!/bin/bash\n${body}`);
+  chmodSync(join(root, path), 0o755);
+};
+
+const meta = (docs: number) =>
+  JSON.stringify({ docs, housenumbers: 0, country_codes: ["be", "lu"] });
+
+const sha = (b: Buffer) => createHash("sha256").update(b).digest("hex");
+const MTIME = Math.floor(Date.now() / 1000);
+/** A tar header and the file, as region-release.py packs it. */
+function tarEntry(name: string, content: Buffer) {
+  const h = Buffer.alloc(512);
+  h.write(name, 0);
+  h.write("0000644\0", 100);
+  h.write("0000000\0", 108);
+  h.write("0000000\0", 116);
+  h.write(`${content.length.toString(8).padStart(11, "0")}\0`, 124);
+  h.write(`${MTIME.toString(8).padStart(11, "0")}\0`, 136);
+  h.write("        ", 148);
+  h.write("0", 156);
+  h.write("ustar  \0", 257);
+  const sum = h.reduce((a, b) => a + b, 0);
+  h.write(`${sum.toString(8).padStart(6, "0")}\0 `, 148);
+  return Buffer.concat([h, content, Buffer.alloc((512 - (content.length % 512)) % 512)]);
+}
+
+/** Publishes a generation; `change` replaces files in it. */
+function publish(name = GENERATION, change: Record<string, string> = {}) {
+  const parts: Record<string, Record<string, string>> = {
+    layers: {
+      "tiles/overlays.pmtiles": "new overlays",
+      "tiles/junctions-cycling.json": "[1]",
+      "tiles/junctions-hiking.json": "[2]",
+      "tiles/junctions/cycling-10-1.json": "new cell",
+      "tiles/lez.geojson": "new zones",
+      "tiles/lez.geojson.br": "new zones, small",
+      "geocoder/venues.geojsonl": "venues",
+      "tools/build-shield-tiles.bundle.mjs": "bundle",
+    },
+    routing: {
+      "valhalla-next/valhalla_tiles.tar": "new graph",
+      "valhalla-next/traffic.tar": "traffic",
+      "valhalla-next/region.inputs": INPUTS,
+    },
+    search: { "geocoder/index/meta.json": meta(1000), "geocoder/index/data": "new index" },
+  };
+  const described: Record<string, unknown> = {};
+  mkdirSync(join(root, "web", name), { recursive: true });
+  for (const [part, files] of Object.entries(parts)) {
+    const list = [];
+    const tar = [];
+    for (const [path, original] of Object.entries(files)) {
+      const content = Buffer.from(change[path] ?? original);
+      list.push({ path, size: content.length, mtime: MTIME, sha256: sha(content) });
+      tar.push(tarEntry(path, content));
+    }
+    const chunk = zstdCompressSync(Buffer.concat([...tar, Buffer.alloc(1024)]));
+    writeFileSync(join(root, "web", name, `${part}.tar.zst.000`), chunk);
+    described[part] = {
+      files: list,
+      chunks: [{ name: `${part}.tar.zst.000`, size: chunk.length, sha256: sha(chunk) }],
+    };
+  }
+  const about = {
+    ...{ format: 1, generation: name, countries: "be lu", bbox: "2.5,49.4,6.6,51.6" },
+    ...{ routing_inputs: INPUTS, basemap_build: "20261223.pmtiles", parts: described },
+  };
+  writeFileSync(join(root, "web", name, "generation.json"), JSON.stringify(about));
+}
+
+function run(args: string[] = [], env: Record<string, string> = {}) {
+  return new Promise<{ code: number; out: string }>((done) => {
+    execFile(
+      // (a process group of its own: $CUT kills all of it, and must not kill Vitest)
+      "setsid",
+      ["--wait", "bash", join(root, "scripts/data/region-update.sh"), ...args],
+      {
+        env: {
+          PATH: `${root}/bin:${process.env.PATH}`,
+          HOME: root,
+          GITHUB_API: url,
+          RELEASE_URL: `${url}/web`,
+          POLL_S: "0.01",
+          DISK_MARGIN_GB: "0",
+          HEALTH_TIMEOUT: "0",
+          ...env,
+        },
+      },
+      (error, out, err) => done({ code: error ? Number(error.code) : 0, out: out + err }),
+    );
+  });
+}
+
+beforeEach(async () => {
+  root = mkdtempSync(join(tmpdir(), "owm-update-"));
+  for (const f of [
+    ...["region-update.sh", "region-release.py", "swap-staged.sh", "check-search-index.py"],
+    ...["regions.sh", "packed-files.sh"],
+  ]) {
+    mkdirSync(join(root, "scripts/data"), { recursive: true });
+    copyFileSync(join(SCRIPTS, f), join(root, "scripts/data", f));
+  }
+  write(
+    ".config/openwebmap/region-update.env",
+    "REGION_UPDATE_TOKEN=secret\nREGION_UPDATE_REPO=owner/map\n",
+  );
+  write("infra/.env", "OWM_IMAGES=ghcr.io/owner/map\nOWM_VERSION=abc\n");
+  // in service: last month's
+  write("data/geocoder/index/meta.json", meta(1000));
+  write("data/geocoder/index/data", "old index");
+  write("data/valhalla/valhalla_tiles.tar", "old graph");
+  write("data/tiles/overlays.pmtiles", "old overlays");
+  write("data/tiles/basemap.pmtiles", "old basemap");
+  write("data/tiles/junctions/cycling-9-9.json", "old cell");
+  const lastMonth = Date.now() / 1000 - 30 * 86400;
+  utimesSync(data("tiles/junctions/cycling-9-9.json"), lastMonth, lastMonth);
+  mkdirSync(data("assets"));
+  const LOG = `echo "$(basename "$0") $*" >>"${root}/log"`;
+  script(
+    "scripts/data/download.sh",
+    `${LOG}
+if [[ $1 == basemap-build ]]; then [[ $BASEMAP_BUILD != gone ]] && echo "\${BASEMAP_BUILD:-newest}"; exit; fi
+[[ -s $SHIELDS_BUNDLE ]] || exit 1
+echo "$1 $BASEMAP_BUILD $TILES_BBOX$REGION_BBOX" >>"${root}/log"
+echo "converter $TILES_IMAGE" >>"${root}/log"
+echo "goes on from $(cat "$TILES_OUT/basemap.slim.pmtiles.part" 2>/dev/null)" >>"${root}/log"
+[[ $BROKEN != tiles ]] || { echo half >"$TILES_OUT/basemap.slim.pmtiles.part"; exit 1; }
+for f in basemap shields world-low; do echo "new $f" >"$TILES_OUT/$f.pmtiles"; done
+echo "$REGION_COUNTRIES" >"$TILES_OUT/region.json"`,
+  );
+  script(
+    "scripts/data/download-terrain.sh",
+    `${LOG}
+if [[ $1 == --check ]]; then exit 0; fi
+echo "new terrain" >"$TILES_OUT/terrain.pmtiles"`,
+  );
+  script(
+    "scripts/data/build-routing.sh",
+    `${LOG}
+cd "${root}/data"
+if [[ $1 == swap ]]; then mv valhalla valhalla-old; mv valhalla-next valhalla
+else mv valhalla valhalla-next; mv valhalla-old valhalla; fi`,
+  );
+  script("scripts/data/build-offline.sh", LOG);
+  // every service runs; what is restarted goes to the log
+  script(
+    "bin/docker",
+    `case "$*" in
+  *" ps -q "*) echo "id-\${!#}" ;;
+  *inspect*) echo ghcr.io/owner/map/geocoder:abc ;;
+  *) all="$*"; echo "docker \${all##*yml }" >>"${root}/log" ;;
+esac`,
+  );
+  // health checks: $BROKEN fails, $CUT kills the whole update; downloads are the real curl's
+  script(
+    "bin/curl",
+    `case "$CUT $*" in
+  search*127.0.0.1:2322* | routing*127.0.0.1:8002*) kill -9 0 ;;
+esac
+case "$*" in
+  *${"127.0.0.1:2322"}*) [[ $BROKEN != search ]] && echo '{"features":[{}]}' ;;
+  *127.0.0.1:8002*) [[ $BROKEN != routing ]] && echo '{"trip":1}' ;;
+  *) echo "GET \${!#}" >>"${root}/log"; exec /usr/bin/curl "$@" ;;
+esac`,
+  );
+  server = createServer((req, res) => {
+    const path = (req.url ?? "").split("?")[0] ?? "";
+    let body = "";
+    req.on("data", (d) => (body += d));
+    req.on("end", () => {
+      if (path.startsWith("/web/")) {
+        const file = join(root, path);
+        return existsSync(file) ? res.end(readFileSync(file)) : res.writeHead(404).end();
+      }
+      if (path.endsWith("/dispatches")) {
+        const { inputs } = JSON.parse(body);
+        writeFileSync(join(root, "log"), `${log()}dispatch ${JSON.stringify(inputs)}\n`);
+        publish(inputs.generation);
+        return res.end(JSON.stringify({ workflow_run_id: 7 }));
+      }
+      if (path.endsWith("/actions/runs/7"))
+        return res.end('{"status": "completed", "conclusion": "failure", "html_url": ""}');
+      const tag = /releases\/tags\/(.*)/.exec(path)?.[1];
+      const file = join(root, "web", tag ?? "none", "generation.json");
+      if (!existsSync(file)) return res.writeHead(404).end("{}");
+      const assets = [{ name: "generation.json", size: statSync(file).size }];
+      return res.end(JSON.stringify({ assets }));
+    });
+  });
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+});
+afterEach(async () => {
+  server.closeAllConnections();
+  await new Promise((done) => server.close(done));
+  rmSync(root, { recursive: true, force: true });
+});
+
+/** The new files are in service, and no staged or old ones are left on the disk. */
+function expectInService() {
+  expect(read("geocoder/index/data")).toBe("new index");
+  expect(read("valhalla/valhalla_tiles.tar")).toBe("new graph");
+  expect(read("tiles/overlays.pmtiles")).toBe("new overlays");
+  expect(read("tiles/basemap.pmtiles")).toBe("new basemap\n");
+  expect(read("tiles/region.json")).toBe("be lu\n");
+  expect(read("tiles/terrain.pmtiles")).toBe("new terrain\n");
+  expect(read("tiles/lez.geojson.br")).toBe("new zones, small");
+  expect(read("geocoder/venues.geojsonl")).toBe("venues");
+  // the new cells stay, the previous build's go
+  expect(readdirSync(data("tiles/junctions"))).toEqual(["cycling-10-1.json"]);
+  for (const gone of ["geocoder/index.old", "geocoder/index.next", "valhalla-old", "valhalla-next"])
+    expect(existsSync(data(gone)), gone).toBe(false);
+}
+
+it("starts a run and puts all of it into service, one part after the other", async () => {
+  const r = await run();
+  expect(r.code, r.out).toBe(0);
+  expectInService();
+  expect(r.out).not.toContain("secret");
+  const lines = log().trim().split("\n");
+  expect(lines[0]).toMatch(
+    /^dispatch {"generation":"data-\d{8}-\d{4}","geocoder_image":"ghcr.io\/owner\/map\/geocoder:abc"}$/,
+  );
+  // each part is fetched only after the one before it is in service
+  const order = lines.map((l) => l.replace(/^GET .*\//, "GET "));
+  const at = (what: string) => order.findIndex((l) => l.startsWith(what));
+  const steps = ["GET search", "docker restart geocoder", "GET layers"];
+  const all = [
+    ...steps,
+    "tiles 20261223",
+    "GET routing",
+    "build-routing.sh swap",
+    "build-offline.sh",
+  ].map(at);
+  expect(all).toEqual([...all].sort((a, b) => a - b));
+  expect(all).not.toContain(-1);
+  // the box compiles nothing: the converter is the running version's
+  expect(lines).toContain("converter ghcr.io/owner/map/tiles:abc");
+  // done: the next call starts a new one
+  expect(existsSync(data("jobs/region-update/current"))).toBe(false);
+});
+
+it("goes back to the previous index when the new one fails, and stops there", async () => {
+  publish();
+  const r = await run([], { GENERATION, BROKEN: "search" });
+  expect(r.code).not.toBe(0);
+  expect(read("geocoder/index/data")).toBe("old index");
+  expect(read("tiles/overlays.pmtiles")).toBe("old overlays");
+  expect(read("valhalla/valhalla_tiles.tar")).toBe("old graph");
+  // and goes on from there once that is repaired, with the index it has already
+  writeFileSync(join(root, "log"), "");
+  const again = await run();
+  expect(again.code, again.out).toBe(0);
+  expectInService();
+  expect(log()).not.toContain("search.tar.zst");
+});
+
+it("goes on after the graph's health check failed, without the finished parts", async () => {
+  publish();
+  const r = await run([], { GENERATION, BROKEN: "routing" });
+  expect(r.code).not.toBe(0);
+  expect(read("valhalla/valhalla_tiles.tar")).toBe("old graph");
+  expect(read("geocoder/index/data")).toBe("new index");
+  writeFileSync(join(root, "log"), "");
+  const again = await run();
+  expect(again.code, again.out).toBe(0);
+  expectInService();
+  // the graph was still staged, the basemap in place: nothing is downloaded again
+  expect(log()).not.toMatch(/^GET/m);
+});
+
+it("leaves a basemap that was cut short for download.sh to go on with", async () => {
+  publish();
+  expect((await run([], { GENERATION, BROKEN: "tiles" })).code).not.toBe(0);
+  expect(log()).not.toContain("goes on from half");
+  const again = await run();
+  expect(again.code, again.out).toBe(0);
+  expect(log()).toContain("goes on from half");
+  expectInService();
+});
+
+it("does a swap again that was cut before its health check passed", async () => {
+  publish();
+  // killed (a reboot) at the check, with the new data in place and unverified
+  const cut = (service: string) => run([], { GENERATION, CUT: service });
+  const again = async () => {
+    writeFileSync(join(root, "log"), "");
+    return run([], { GENERATION });
+  };
+  await cut("search");
+  expect(read("geocoder/index/data")).toBe("new index");
+  expect(existsSync(data("geocoder/index.old"))).toBe(true);
+  await cut("routing");
+  // (the cut index went back and in again, without a download)
+  expect(log().match(/GET .*search\.tar\.zst/g)).toHaveLength(1);
+  expect(read("valhalla/valhalla_tiles.tar")).toBe("new graph");
+  expect(existsSync(data("valhalla-old"))).toBe(true);
+  const r = await again();
+  expect(r.code, r.out).toBe(0);
+  expectInService();
+  expect(log()).toMatch(/build-routing\.sh rollback\n(.*\n)*build-routing\.sh swap/);
+  expect(log()).not.toContain("routing.tar.zst");
+});
+
+it("forgets a run that failed for good: the next call starts another", async () => {
+  await run(["start"]);
+  const current = read("jobs/region-update/current").trim();
+  rmSync(join(root, "web", current), { recursive: true });
+  const r = await run([], { RERUNS: "0" });
+  expect(r.out).toContain("the run ended with failure");
+  expect(r.code).not.toBe(0);
+  expect(existsSync(data("jobs/region-update/current"))).toBe(false);
+  // a release that doesn't exist (a typo, or deleted since) isn't waited for either
+  const typo = await run([], { GENERATION: "data-20261232-1200" });
+  expect(typo.out).toContain("has no published release data-20261232-1200");
+  expect(typo.code).not.toBe(0);
+  expect(existsSync(data("jobs/region-update/current"))).toBe(false);
+});
+
+it("packs the graph while it downloads on a host that can, and drops a wrong image", async () => {
+  const graph = "new graph ".repeat(200_000);
+  publish(GENERATION, { "valhalla-next/valhalla_tiles.tar": graph });
+  // stand-ins for pack-stream.py and the root helper: the image is a tar (packed-files.test.ts)
+  script(
+    "scripts/data/pack-stream.py",
+    `[[ $1 != --check ]] || exit 0
+echo "pack-stream" >>"${root}/log"
+t=$(mktemp -d "${root}/XXXX"); cat >"$t/valhalla_tiles.tar"
+[[ $STUB_IMAGE != wrong ]] || echo X >>"$t/valhalla_tiles.tar"
+touch -d "@${MTIME}" "$t/valhalla_tiles.tar"; tar -cf "$1" -C "$t" .`,
+  );
+  script(
+    "bin/helper",
+    `case $1 in
+  mount) tar -xf "$2/packed.erofs" -C "$2/packed" ;;
+  unmount) [[ ! $STUB_CUT ]] || exit 1; rm -rf "$2/packed"; mkdir "$2/packed" ;;
+esac`,
+  );
+  const packing = { GENERATION, PACKED_FILES_HELPER: join(root, "bin/helper") };
+  // the health check fails first: the graph stays staged
+  expect((await run([], { ...packing, BROKEN: "routing" })).code).not.toBe(0);
+  expect(readlinkSync(data("valhalla-next/valhalla_tiles.tar"))).toBe("packed/valhalla_tiles.tar");
+  const r = await run([], packing);
+  expect(r.code, r.out).toBe(0);
+  expect(read("valhalla/valhalla_tiles.tar")).toBe(graph);
+  expect(existsSync(data("valhalla/packed.sha256"))).toBe(false);
+  expect(existsSync(data("valhalla-old"))).toBe(false);
+  expect(log().match(/^pack-stream$/gm)).toHaveLength(1);
+
+  // the next month's image is wrong: never live, and the run after that takes the plain graph
+  const next = "data-20270123-1200";
+  publish(next, { "valhalla-next/valhalla_tiles.tar": `newer ${graph}` });
+  const later = { ...packing, GENERATION: next };
+  // (cut while it deletes that one: what is left has another name, no run takes it for a graph)
+  const wrong = await run([], { ...later, STUB_IMAGE: "wrong", STUB_CUT: "1" });
+  expect(wrong.code).toBe(1);
+  expect(existsSync(data("valhalla-next.deleted/packed.erofs"))).toBe(true);
+  expect(wrong.out).toContain("isn't the release's");
+  expect(read("valhalla/valhalla_tiles.tar")).toBe(graph);
+  expect(existsSync(data("valhalla-next"))).toBe(false);
+  const plain = await run([], later);
+  expect(plain.code, plain.out).toBe(0);
+  expect(existsSync(data("valhalla-next.deleted"))).toBe(false);
+  expect(read("valhalla/valhalla_tiles.tar")).toBe(`newer ${graph}`);
+  expect(lstatSync(data("valhalla/valhalla_tiles.tar")).isSymbolicLink()).toBe(false);
+  expect(log().match(/^pack-stream$/gm)).toHaveLength(2);
+});
+
+it("goes on after a cut while it deleted a wrong image", async () => {
+  publish();
+  expect((await run([], { GENERATION, BROKEN: "routing" })).code).not.toBe(0);
+  // the folder is the noted one still, but its graph is gone
+  rmSync(data("valhalla-next/valhalla_tiles.tar"));
+  const r = await run();
+  expect(r.code).toBe(1);
+  expect(r.out).toContain("Run this again");
+  const again = await run();
+  expect(again.code, again.out).toBe(0);
+  expectInService();
+});
+
+it("refuses a much smaller layer or index, unless it is wanted", async () => {
+  publish(GENERATION, { "tiles/overlays.pmtiles": "small" });
+  const r = await run([], { GENERATION });
+  expect(r.code).toBe(1);
+  expect(r.out).toContain("overlays.pmtiles: 5 bytes, the live one 12");
+  expect(read("tiles/overlays.pmtiles")).toBe("old overlays");
+  const wanted = await run([], { ALLOW_SHRINK: "1" });
+  expect(wanted.code, wanted.out).toBe(0);
+  expect(read("tiles/overlays.pmtiles")).toBe("small");
+  // the index, on a generation of its own
+  publish("data-2", { "geocoder/index/meta.json": meta(500) });
+  const index = await run([], { GENERATION: "data-2" });
+  expect(index.code).toBe(1);
+  expect(index.out).toContain("500 documents");
+  expect(JSON.parse(read("geocoder/index/meta.json")).docs).toBe(1000);
+});
+
+it("checks the disk before it downloads a part", async () => {
+  publish();
+  const r = await run([], { GENERATION, DISK_MARGIN_GB: "1000000" });
+  expect(r.code).toBe(1);
+  expect(r.out).toContain("not enough disk for the search download");
+  expect(log()).not.toMatch(/^GET/m);
+});
+
+it("leaves another job's stage alone", async () => {
+  publish();
+  write("data/geocoder/index.next/data", "built here");
+  const r = await run([], { GENERATION });
+  expect(r.code).toBe(1);
+  expect(r.out).toContain("data/geocoder/index.next is there, and not from this script");
+  expect(read("geocoder/index.next/data")).toBe("built here");
+});
+
+it("needs a token to start a run, and one update at a time", async () => {
+  write(".config/openwebmap/region-update.env", "REGION_UPDATE_REPO=owner/map\n");
+  const r = await run();
+  expect(r.code).toBe(1);
+  expect(r.out).toContain("no REGION_UPDATE_TOKEN");
+  expect((await run(["swap"])).out).toContain("unknown step: swap");
+});

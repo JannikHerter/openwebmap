@@ -22,6 +22,7 @@
         <item>Niederlande – NDW</item>
         <item>Luxemburg – CITA</item>
         <item>Flandern – Verkeerscentrum, Meten-in-Vlaanderen und GIPOD</item>
+        <item>Frankreich – Bison Futé, Bordeaux Métropole und Rennes Métropole</item>
     </string-array>
     <string name="aboutAddressesTitle">Hausnummern in der Suche</string>
     <string name="aboutAddressesIntro">OpenWebMap bereitet Daten aus amtlichen Adressverzeichnissen für die Suche auf. Damit ergänzt die App Hausnummern, die in OpenStreetMap fehlen.</string>
@@ -36,6 +37,28 @@
         <item>Geoportal Berlin (dl-de/zero-2-0)</item>
         <item>© Österreichisches Adressregister, Stichtagsdaten vom 01.10.2026 (CC BY 4.0)</item>
         <item>©swisstopo</item>
+        <item>Weitere Bundesländer und Länder der Karte über Overture Maps, Ausgabe 2026-12-16.0:</item>
+        <item>Brandenburg: © GeoBasis-DE/LGB (2026), Daten geändert, Georeferenzierte Adresse (dl-de/by-2-0)</item>
+        <item>Bremen: © GeoBasis-DE / Landesamt GeoInformation Bremen, Hauskoordinaten (CC BY 4.0)</item>
+        <item>Hamburg: Freie und Hansestadt Hamburg, Landesbetrieb Geoinformation und Vermessung, ALKIS Adressen (dl-de/by-2-0)</item>
+        <item>Hessen: Hessische Verwaltung für Bodenmanagement und Geoinformation, Hauskoordinaten (dl-de/zero-2-0)</item>
+        <item>Mecklenburg-Vorpommern: ©GeoBasis-DE/MV/CC BY 4.0 (Quelle verändert), Hauskoordinaten (CC BY 4.0)</item>
+        <item>Niedersachsen: © GeoBasis-DE/LGLN 2026, Daten geändert, ALKIS (CC BY 4.0)</item>
+        <item>Saarland: © GeoBasis DE/LVGL-SL (2026), Adressen Hauskoordinaten (dl-de/by-2-0)</item>
+        <item>Sachsen-Anhalt: © GeoBasis-DE / LVermGeo ST, Gebäudereferenzen (dl-de/by-2-0)</item>
+        <item>Schleswig-Holstein: ©GeoBasis-DE/LVermGeo SH/CC BY 4.0 (Quelle verändert), Hauskoordinaten (CC BY 4.0)</item>
+        <item>Thüringen: © GDI-Th, Hauskoordinaten (CC BY 4.0)</item>
+        <item>Maa- ja Ruumiamet, Aadressiandmete süsteem (ADS) (CC0 1.0)</item>
+        <item>Syke, Rakennetun ympäristön tietojärjestelmä (Ryhti), osoitteet (CC BY 4.0)</item>
+        <item>adresse.data.gouv.fr, Base Adresse Nationale (Licence Ouverte 2.0)</item>
+        <item>Byggir á upplýsingum frá HMS, Staðfangaskrá (Leiðbeiningar um endurnot opinberra upplýsinga). Byggt á gögnum frá Byggðastofnun</item>
+        <item>Istat, Agenzia delle Entrate, ANNCSU (CC BY 4.0)</item>
+        <item>Državna geodetska uprava, Adrese INSPIRE (Otvorena dozvola)</item>
+        <item>Główny Urząd Geodezji i Kartografii, Państwowy Rejestr Granic</item>
+        <item>Instituto Nacional de Estatística – Portugal, Base Nacional de Moradas (CC BY 4.0)</item>
+        <item>Ministerstvo vnútra Slovenskej republiky, Register adries (CC0 1.0)</item>
+        <item>Geodetska uprava Republike Slovenije (GURS), Register naslovov (CC BY 4.0)</item>
+        <item>Instituto Geográfico Nacional, Direcciones, Centro de Descargas del CNIG (CC BY 4.0 scne.es)</item>
     </string-array>
     <string name="aboutAddressLicences">Im Impressum finden Sie die Datensätze und ihre Lizenzen.</string>
     <string name="aboutOvertureTitle">Orte, die noch nicht in OpenStreetMap sind</string>
@@ -119,6 +142,7 @@
     <string name="followingLocation">Folgt Ihrem Standort</string>
     <string name="forecast">Wetter</string>
     <string name="forecastSource">Vorhersage: Deutscher Wetterdienst (CC BY 4.0), Station %1$s</string>
+    <string name="forecastSourceMetno">Vorhersage: auf Grundlage von Daten von MET Norway (CC BY 4.0)</string>
     <string name="fromPoint">Startpunkt</string>
     <string name="fuel">Tankstellen</string>
     <string name="gpsDenied">Kein Zugriff auf den genauen Standort: Erlauben Sie ihn für OpenWebMap in den Systemeinstellungen.</string>
@@ -254,7 +278,7 @@
     <string name="opensAt">öffnet um %1$s</string>
     <string name="options">Optionen</string>
     <string name="optionsOn">%1$s aktiv</string>
-    <string name="outsideRegion">Keine Route: OpenWebMap deckt Deutschland, Österreich, die Schweiz, Liechtenstein und die Benelux-Länder ab.</string>
+    <string name="outsideRegion">Keine Route: OpenWebMap deckt dieses Land noch nicht ab (%1$s).</string>
     <string name="outsideRoutingArea">Ein Stopp liegt außerhalb des Gebiets, in dem OpenWebMap Routen planen kann.</string>
     <string name="parking">Parken</string>
     <string name="pharmacy">Apotheken</string>
@@ -376,6 +400,8 @@
     <string name="themeSystem">Wie das System</string>
     <string name="thenLabel">Dann</string>
     <string name="timetableData">Fahrplandaten:</string>
+    <string name="timetablePublishers">alle Herausgeber und Lizenzen</string>
+    <string name="realtimeData">Verspätungen und Meldungen:</string>
     <string name="to">Ziel</string>
     <string name="toilets">Toiletten</string>
     <string name="post">Post</string>
@@ -596,6 +622,15 @@
     <string name="wxSourceKnmi">Quelle: KNMI (CC BY 4.0)</string>
     <string name="wxSourceGeosphere">Quelle: GeoSphere Austria (CC BY 4.0)</string>
     <string name="wxSourceMeteolux">Quelle: MeteoLux (CC0)</string>
+    <string name="wxSnowIce">Schnee oder Glätte</string>
+    <string name="wxFlood">Überschwemmung</string>
+    <string name="wxCoastal">Gefahr an der Küste</string>
+    <string name="wxMarine">Gefahr auf See</string>
+    <string name="wxAvalanche">Lawinen</string>
+    <string name="wxFire">Waldbrandgefahr</string>
+    <string name="wxDrought">Trockenheit</string>
+    <string name="wxIssued">ausgegeben %1$s</string>
+    <string name="wxSourceMeteoalarm">Quelle: EUMETNET – MeteoAlarm (Bedingungen entsprechend CC BY 4.0)</string>
     <string name="airQuality">Luftqualität</string>
     <string name="airVeryGood">Sehr gut</string>
     <string name="airGood">Gut</string>
@@ -617,6 +652,7 @@
     <string name="radarFramesLoading">Regenradar wird geladen…</string>
     <string name="radarNow">Jetzt</string>
     <string name="radarForecast">Vorhersage</string>
+    <string name="radarForecastArea">nur Mitteleuropa</string>
     <string name="radarPause">Radar anhalten</string>
     <string name="radarPlay">Radar abspielen</string>
     <string name="radarTime">Radarzeit</string>
@@ -974,11 +1010,8 @@
     <string name="avoidsAClosure">Umfährt eine Straßensperrung</string>
     <string name="avoidsClosure">Umfährt eine Sperrung auf %1$s</string>
     <string name="trafficPartlyUnknown">Für einen Teil dieser Route gibt es keine Live-Verkehrsdaten.</string>
-    <string name="transitNotInBelgium">Öffentlicher Verkehr in Belgien ist noch nicht verfügbar: die Fahrpläne fehlen in OpenWebMap.</string>
-    <string name="transitPartlyBelgium">Belgische Busse, Straßenbahnen und Züge sind noch nicht enthalten: hier stehen nur grenzüberschreitende Züge.</string>
-    <string name="transitNotInAustria">Öffentlicher Verkehr in Österreich ist noch nicht verfügbar: die Fahrpläne fehlen in OpenWebMap.</string>
-    <string name="transitPartlyAustria">Österreichische Busse, Straßenbahnen und Züge sind noch nicht enthalten: hier stehen nur grenzüberschreitende Linien.</string>
-    <string name="transitTimetablesMissing">Für diese Fahrt fehlen lokale Fahrpläne. Einige grenzüberschreitende Verbindungen können trotzdem erscheinen.</string>
+    <string name="transitNotIn">%1$s: Öffentlicher Verkehr ist noch nicht verfügbar, die Fahrpläne fehlen in OpenWebMap.</string>
+    <string name="transitPartlyIn">%1$s: Busse, Straßenbahnen und Züge im Land sind noch nicht enthalten. Hier stehen nur grenzüberschreitende Linien.</string>
     <string name="networkInternational">Internationale Route</string>
     <string name="networkNational">Nationale Route</string>
     <string name="networkRegional">Regionale Route</string>
@@ -1003,6 +1036,8 @@
     <string name="causeObstruction">Hindernis</string>
     <string name="causeWeather">Wetter</string>
     <string name="arriveAround">Ankunft %1$s</string>
+    <string name="localTime">%1$s Ortszeit</string>
+    <string name="localTimes">Zeiten in der Ortszeit der jeweiligen Haltestelle.</string>
     <string name="chooseCategory">Eine oder mehrere Kategorien wählen.</string>
     <!-- the timeline (docs/research/2026-12-timeline.md) -->
     <string name="timeline">Zeitachse</string>
@@ -1054,8 +1089,7 @@
     <!-- fuel prices (web: fuel/FuelInfo.tsx, FuelComplaintDialog.tsx) -->
     <string name="fuelPrices">Spritpreise</string>
     <string name="fuelMaxPrices">Höchstpreise</string>
-    <string name="fuelMaxNoteBe">Amtliche Höchstpreise in Belgien ab %1$s. Tankstellen dürfen weniger verlangen.</string>
-    <string name="fuelMaxNoteLu">Amtliche Höchstpreise in Luxemburg ab %1$s. Tankstellen dürfen weniger verlangen.</string>
+    <string name="fuelMaxNote">%1$s: amtliche Höchstpreise ab %2$s. Tankstellen dürfen weniger verlangen.</string>
     <string name="fuelMaxBadge">%1$s Höchstpreis %2$s</string>
     <string name="fuelExample">Beispieldaten, keine echten Preise</string>
     <string name="fuelReportedFor">Gemeldet für %1$s</string>

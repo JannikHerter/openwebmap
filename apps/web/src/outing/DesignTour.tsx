@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
-import { formatDateTime, formatDuration } from "../lib/format.ts";
+import { formatDateTimeAt, formatDuration } from "../lib/format.ts";
 import { t } from "../lib/i18n.ts";
+import { useZoneAt } from "../lib/zone.ts";
 import type { Place } from "../search/photon.ts";
 import { useAppState, useDispatch } from "../state.tsx";
 import { Icon } from "../ui/Icon.tsx";
@@ -32,6 +33,7 @@ export function DesignTour({ goal, onClose }: { goal: Place; onClose: () => void
   const [suggestions, setSuggestions] = useState<TourSuggestion[]>([]);
   const [starts, setStarts] = useState(0);
   const homeAt = home.place?.lngLat;
+  const zoneAt = useZoneAt();
   const { transitTime, options } = state;
 
   useEffect(() => {
@@ -122,7 +124,7 @@ export function DesignTour({ goal, onClose }: { goal: Place; onClose: () => void
                   {t("designTourTimes", {
                     hike: formatDuration(s.hikeS),
                     total: formatDuration(s.totalS),
-                    leave: formatDateTime(new Date(s.leave).toISOString()),
+                    leave: formatDateTimeAt(s.leave, homeAt && zoneAt(homeAt)),
                   })}
                 </span>
               </button>

@@ -69,9 +69,55 @@ abstract class TerrainAssets : DefaultTask() {
     }
 }
 
+/**
+ * The languages that may miss texts (docs/i18n.md#languages-that-may-miss-texts), without the
+ * texts that no longer fit the English ones: a branch that changes or removes a text needn't touch
+ * them, and none can break the build or, by asking for more than the app passes, crash it.
+ */
+abstract class FittingTranslations : DefaultTask() {
+    @get:InputFile @get:PathSensitive(PathSensitivity.NONE) abstract val english: RegularFileProperty
+    @get:InputDirectory @get:PathSensitive(PathSensitivity.RELATIVE) abstract val translations: DirectoryProperty
+    @get:OutputDirectory abstract val output: DirectoryProperty
+
+    /** A string or plurals as written, and its texts by plural form ("other" for a string). */
+    private class Entry(val tag: String, val xml: String, val texts: Map<String, String>)
+
+    private fun entries(file: File): Map<String, Entry> =
+        Regex("""<(string|plurals) name="(\w+)"([^>]*)>([\s\S]*?)</\1>""")
+            .findAll(file.readText().replace(Regex("<!--[\\s\\S]*?-->"), ""))
+            .filter { "translatable=\"false\"" !in it.groupValues[3] }
+            .associate { found ->
+                val (tag, name, _, body) = found.destructured
+                val items = Regex("""<item quantity="(\w+)">([\s\S]*?)</item>""").findAll(body)
+                name to Entry(tag, found.value, if (tag == "string") mapOf("other" to body) else items.associate { it.groupValues[1] to it.groupValues[2] })
+            }
+
+    /** What a text asks for: "%1$s", "%d". A "%" on its own counts too: it crashes a text with others. */
+    private fun asks(text: String) = Regex("""%(?:%|(?:\d+\$)?[-.\d]*[a-z])?""").findAll(text).map { it.value }.sorted().toList()
+
+    private fun fits(english: Entry?, own: Entry) = english != null && english.tag == own.tag && "other" in own.texts &&
+        own.texts.all { (form, text) -> asks(text) == asks(english.texts[form] ?: english.texts.getValue("other")) }
+
+    @TaskAction fun filter() {
+        val wanted = entries(english.get().asFile)
+        val out = output.get().asFile.apply { deleteRecursively() }
+        for (folder in translations.get().asFile.listFiles { f -> f.isDirectory }.orEmpty()) {
+            val fitting = entries(folder.resolve("strings.xml")).filter { (name, own) -> fits(wanted[name], own) }
+            out.resolve(folder.name).apply { mkdirs() }.resolve("strings.xml").writeText(
+                fitting.values.joinToString("\n", "<resources xmlns:tools=\"http://schemas.android.com/tools\">\n", "\n</resources>\n") { it.xml },
+            )
+        }
+    }
+}
+
 androidComponents.onVariants { variant ->
     val assets = tasks.register<TerrainAssets>("${variant.name}TerrainAssets") { renderer.from(terrainRenderer) }
     variant.sources.assets?.addGeneratedSourceDirectory(assets, TerrainAssets::output)
+    val fitting = tasks.register<FittingTranslations>("${variant.name}Translations") {
+        english = file("src/main/res/values/strings.xml")
+        translations = file("src/main/translations")
+    }
+    variant.sources.res?.addGeneratedSourceDirectory(fitting, FittingTranslations::output)
 }
 
 android {
@@ -84,8 +130,8 @@ android {
         applicationId = "org.openwebmap.app"
         minSdk = 26
         targetSdk = 37
-        versionCode = 9
-        versionName = "0.8.0"
+        versionCode = 10
+        versionName = "0.9.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("boolean", "UPDATER", updater.toString())
         // The routing engine for offline use (Valhalla) comes with native code for four
@@ -166,6 +212,9 @@ android {
         // android.util.Log is fine here (Timber only comes along with MapLibre); new versions
         // are a matter for dependency updates, not for every build
         disable += setOf("LogNotTimber", "AndroidGradlePluginVersion", "NewerVersionAvailable", "GradleDependency")
+        // some languages may miss texts (docs/i18n.md): scripts/i18n/translations.test.ts checks
+        // that the others are complete
+        disable += setOf("MissingTranslation", "ExtraTranslation")
         warningsAsErrors = true
     }
 

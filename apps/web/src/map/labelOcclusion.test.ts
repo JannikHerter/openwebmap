@@ -86,6 +86,16 @@ describe("isOccluded", () => {
     const neighbour = box(6, 50, 2, 58, 8, 99);
     expect(isOccluded(anchor, [neighbour, church], () => [neighbour], everything)).toBe(true);
   });
+
+  it("tells buildings without an id apart by their shape (most have none in the tiles)", () => {
+    const { id: _, ...house } = own;
+    const again = (b: Omit<Hit, "id">): Hit => structuredClone({ ...b, id: undefined });
+    const next = { ...again(house), polygons: square(10, 0, 20, 10) };
+    expect(isOccluded(anchor, [again(house)], () => [again(house)], everything)).toBe(false);
+    expect(isOccluded(anchor, [again(house)], () => [again(next)], everything)).toBe(true);
+    // one with an id beside it is another one
+    expect(isOccluded(anchor, [again(house)], () => [{ ...next, id: 3 }], everything)).toBe(true);
+  });
 });
 
 describe("lineHitsBlock", () => {

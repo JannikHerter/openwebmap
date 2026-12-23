@@ -3,10 +3,11 @@ import { licenseParts, licenseUrl } from "@openwebmap/shared/licenses";
 import type * as maplibregl from "maplibre-gl";
 import type { GeoJSONSource, MapLayerMouseEvent } from "maplibre-gl";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { formatTime } from "../lib/format.ts";
+import { formatTime, formatTimeAt } from "../lib/format.ts";
 import { withTimeout } from "../lib/http.ts";
 import { type MessageKey, t } from "../lib/i18n.ts";
 import { isDark } from "../lib/theme.ts";
+import { zoneAt } from "../lib/zone.ts";
 import { gl } from "../map/gl.ts";
 import { useMapLayers } from "../map/layers.ts";
 import { useMap } from "../map/MapView.tsx";
@@ -44,7 +45,13 @@ function stationPopup(s: AirStation): HTMLElement {
   head.append(el("strong", undefined, t(AIR_LEVELS[s.index] ?? "airModerate")));
   root.append(head);
   root.append(el("div", undefined, s.name));
-  root.append(el("div", "muted", t("airMeasuredAt", { time: formatTime(new Date(s.measuredAt)) })));
+  root.append(
+    el(
+      "div",
+      "muted",
+      t("airMeasuredAt", { time: formatTimeAt(Date.parse(s.measuredAt), zoneAt([s.lon, s.lat])) }),
+    ),
+  );
   if (s.components.length)
     root.append(
       el("div", "muted", s.components.map((c) => `${c.code} ${c.value} ${c.unit}`).join(" · ")),

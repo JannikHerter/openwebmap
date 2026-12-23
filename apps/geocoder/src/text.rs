@@ -56,6 +56,16 @@ pub fn fold(s: &str) -> String {
                 'đ' | 'Đ' => out.push('d'),
                 'ł' | 'Ł' => out.push('l'),
                 'ı' => out.push('i'),
+                'ð' | 'Ð' => out.push('d'),
+                'þ' | 'Þ' => out.push_str("th"),
+                'ħ' | 'Ħ' => out.push('h'),
+                'ŋ' | 'Ŋ' => out.push('n'),
+                'ŧ' | 'Ŧ' => out.push('t'),
+                // Greek's sigma at the end of a word, Ukrainian's second г
+                'ς' => out.push('σ'),
+                'ґ' | 'Ґ' => out.push('г'),
+                // Catalan's "Paral·lel"
+                '·' => {}
                 _ => {
                     for l in c.to_lowercase() {
                         out.push(l);
@@ -184,9 +194,11 @@ pub fn prefix_term(word: &str) -> &str {
     }
 }
 
-/// House numbers compare without spaces and case: "12 a" = "12A".
+/// House numbers compare without spaces and case, and their letters in any script: "12 a" =
+/// "12A" = "12А" (Cyrillic).
 pub fn norm_housenumber(s: &str) -> String {
-    s.chars().filter(|c| !c.is_whitespace()).flat_map(char::to_lowercase).collect()
+    let lower: String = s.chars().filter(|c| !c.is_whitespace()).flat_map(char::to_lowercase).collect();
+    if lower.is_ascii() { lower } else { crate::translit::latin(&lower, "").unwrap_or(lower) }
 }
 
 /// Postcodes compare without spaces and dashes: "1012 AB" = "1012ab".
@@ -324,6 +336,8 @@ mod vectors {
         "Straße des 17. Juni", "D'Artagnan", "l'Isle-Adam", "Groß-Gerau", "Sankt Peter-Ording",
         "Aue", "Queue", "Haus Eule", "Bayreuth", "Ruesselsheim", "ÆØÅ", "ﬁ ligature", "Ⅻ",
         "x²", "Mühlstraße 1 ½", "A–B", "St. Georgen im Schwarzwald", "72525 Münsingen", "ǅemal",
+        "Þingvellir", "Seyðisfjörður", "Ħal Qormi", "Αθήνας ΑΘΗΝΑΣ", "Ґонти", "Avinguda del Paral·lel",
+        "47А", "бл. 62", "12Β", "Μπότσαρη Αϋτή Εύβοια Ευζώνων", "Његошева", "Хрещатик", "თბილისი",
         "ß", "ẞ", "Ijsselmeer", "IJsselmeer", "Hôtel-Dieu", "naïve café", "ООО «Ромашка»",
     ];
 
@@ -340,6 +354,7 @@ mod vectors {
                         "phrase": norm_phrase(s),
                         "housenumber": norm_housenumber(s),
                         "postcode": norm_postcode(s),
+                        "latin": crate::translit::latin(s, ""),
                     })
                 })
                 .collect(),

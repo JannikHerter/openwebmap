@@ -29,6 +29,7 @@ use memmap2::Mmap;
 use serde::{Deserialize, Serialize};
 
 use crate::dump::Names;
+use crate::wire::{get_varint, put_varint};
 
 /// 2: house parts (hnparts.*), merged-way points, house numbers of named places point to them
 /// 3: compressed info.bin (info.dict), rescoring terms interned (terms.*), 23-byte house numbers
@@ -245,9 +246,6 @@ impl HnRec {
     }
 }
 
-/// Offset of the OSM id in an hn.bin record (patched when a named place's id is known).
-pub const HN_OSM_AT: usize = 8;
-
 /// Hn.osm in 40 bits: type (2 bits), HN_DOC (1 bit), id (37 bits: OSM ids up to 137 billion;
 /// in 2026 nodes are at 14 billion).
 pub fn osm40(v: u64) -> io::Result<[u8; 5]> {
@@ -279,27 +277,6 @@ const P_OSM: u8 = 2;
 const P_PC: u8 = 4;
 /// parts follow (u24), else the previous record's
 const P_PARTS: u8 = 8;
-
-fn put_varint(out: &mut Vec<u8>, mut v: u64) {
-    while v >= 0x80 {
-        out.push(v as u8 | 0x80);
-        v >>= 7;
-    }
-    out.push(v as u8);
-}
-
-fn get_varint(b: &[u8], at: &mut usize) -> Option<u64> {
-    let mut v = 0u64;
-    for shift in (0..64).step_by(7) {
-        let x = *b.get(*at)?;
-        *at += 1;
-        v |= ((x & 0x7F) as u64) << shift;
-        if x < 0x80 {
-            return Some(v);
-        }
-    }
-    None
-}
 
 fn zigzag(v: i64) -> u64 {
     ((v << 1) ^ (v >> 63)) as u64
@@ -560,7 +537,11 @@ pub fn house_cell_term(x: u32, y: u32) -> String {
 #[derive(Serialize, Deserialize, Default, Debug)]
 pub struct Meta {
     pub version: u32,
+    /// languages every place has names in
     pub languages: Vec<String>,
+    /// more languages, of towns, regions, countries and well-known places
+    #[serde(default)]
+    pub place_languages: Vec<String>,
     /// country code → names
     pub countries: BTreeMap<String, Names>,
     /// DocRec.country → country code

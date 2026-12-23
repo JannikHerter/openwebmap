@@ -122,6 +122,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -150,6 +151,7 @@ import org.openwebmap.app.uitest.ShadowGeoJsonSource
 import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowLog
 import java.io.File
+import java.util.TimeZone
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.roundToInt
@@ -176,6 +178,15 @@ open class AppFlowTest : AppTest() {
 
     // (the map is blank)
     override val screens = File(PICTURES, javaClass.simpleName)
+
+    // the phone is in Cologne, its clock too: elsewhere every time would say "local time"
+    private val machineZone = TimeZone.getDefault()
+
+    @Before
+    fun clockOfCologne() = TimeZone.setDefault(TimeZone.getTimeZone("Europe/Berlin"))
+
+    @After
+    fun clockOfTheMachine() = TimeZone.setDefault(machineZone)
 
     /** What the app's coroutines throw is only logged (OwmApp's `unexpected`): it fails the test. */
     @After
@@ -1712,6 +1723,25 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    fun openFuelPricesComeWithTheirPumpNamesTimesAndPublisher() {
+        launch()
+        fakeHttp().fuelPrices = """{"stations":[{"id":"fuel:fr:1","name":"","address":"84 ROUTE DE MAILLOT, 89100 SENS","lngLat":[6.96215,50.93139],"country":"fr",
+            "prices":{"e10":1.889,"diesel":1.899},"updated":"2026-12-18T10:08+01:00","times":{"e10":"2026-12-17T09:34+01:00"},"source":"fr"}],
+            "sources":{"fr":{"name":"prix-carburants.gouv.fr (Licence Ouverte 2.0)","url":"https://www.prix-carburants.gouv.fr","names":{"e10":"SP95-E10","diesel":"Gazole"}}},"max":[]}"""
+        val station = Place("way/196328598", "Total", LngLat(6.96215, 50.93139), category = "amenity=fuel")
+        val model = vm()
+        compose.runOnIdle { model.showPlace(station) }
+        waitForTag("fuelInfo")
+        compose.onNodeWithText("SP95-E10").assertExists()
+        compose.onNodeWithText("Gazole").assertExists()
+        compose.onNodeWithText("09:34", substring = true).assertExists()
+        val links = licenceLinks("prix-carburants.gouv.fr")
+        assertTrue("$links", "https://www.prix-carburants.gouv.fr" in links && links.any { it.endsWith("Licence-Ouverte-v2.0.pdf") })
+        // the reports are for MTS-K's stations
+        compose.onNodeWithTag("fuelReport").assertDoesNotExist()
+    }
+
+    @Test
     fun fuelReportKeepsThePriceInView() {
         launch()
         val station = Place("way/196328598", "Total", LngLat(6.96215, 50.93139), category = "amenity=fuel")
@@ -2004,8 +2034,10 @@ open class AppFlowTest : AppTest() {
         // around the phone (in Cologne), never the sharer: the server isn't told where they are
         assertTrue(searches.any { it["limit"] == "1" && "lat" in it })
         for (asked in searches.filter { "lat" in it || "lon" in it }) {
-            assertEquals(COLOGNE.lat, asked["lat"]!!.toDouble(), 1e-3)
-            assertEquals(COLOGNE.lon, asked["lon"]!!.toDouble(), 1e-3)
+            // (the search for places anywhere rounds it to 0.1°)
+            val near = if (asked["zoom"] == "4") 0.051 else 1e-3
+            assertEquals(COLOGNE.lat, asked["lat"]!!.toDouble(), near)
+            assertEquals(COLOGNE.lon, asked["lon"]!!.toDouble(), near)
         }
     }
 
@@ -2865,7 +2897,7 @@ open class AppFlowTest : AppTest() {
         fakeHttp().noTransitRoute = true
         runBlocking { phone.moveTo(LngLat(9.7471, 47.5031)) } // Bregenz
         refresh.performClick()
-        waitForText(app.getString(R.string.transitNotInAustria))
+        waitForText(app.getString(R.string.transitNotIn, "Austria"))
     }
 
     @Test
@@ -2999,7 +3031,12 @@ open class AppFlowTest : AppTest() {
         waitForTag("placePhotos")
         waitForTag("placeForecast")
         // the credits link their licences' texts (CC BY and CC BY-SA ask for it)
-        assertTrue(licenceLinks("DELFI e.V. (CC BY 4.0)").contains("https://creativecommons.org/licenses/by/4.0/"))
+        val timetables = licenceLinks("DELFI e.V. (CC BY 4.0) · SNCF (ODbL)")
+        assertTrue(timetables.contains("https://creativecommons.org/licenses/by/4.0/"))
+        assertTrue("$timetables", timetables.any { it.endsWith("/api/transit/v1/credits?lang=en") })
+        // the alerts' licence isn't the timetable's
+        val alerts = licenceLinks("${app.getString(R.string.realtimeData)} DELFI e.V. (CC BY-SA 4.0)")
+        assertTrue("$alerts", alerts.contains("https://creativecommons.org/licenses/by-sa/4.0/"))
         assertTrue(licenceLinks("Deutscher Wetterdienst (CC BY 4.0)").contains("https://creativecommons.org/licenses/by/4.0/"))
         assertTrue(licenceLinks("CC BY-SA 4.0").contains("https://creativecommons.org/licenses/by-sa/4.0/"))
         // The imported review links to this review and its licence, even in a mixed list.
@@ -3131,6 +3168,28 @@ open class AppFlowTest : AppTest() {
         waitForTag("placeForecast")
         // The label resolved to exactly the same coordinates. Keep the first requests.
         assertEquals(listOf("air", "forecast", "warnings"), fakeHttp().weatherRequests.sorted())
+    }
+
+    /** MeteoAlarm's terms: the service and the time of issue, a link and its disclaimer. */
+    @Test
+    fun aMeteoAlarmWarningIsCredited() {
+        fakeHttp().warnings = """{"warnings":[{"id":"meteoalarm:x:0","group":"SNOW_ICE","severity":"moderate",
+            "headline":"Privel da vias glischas","lang":"rm","source":"meteoalarm","issuer":"MeteoSwiss",
+            "issued":"2026-12-21T19:52:13Z","translations":{"en":{"headline":"Danger of road icing",
+            "description":"<b>slippery</b> icy roads","instruction":"Stay informed."}}}]}"""
+        launch()
+        lateinit var vm: AppViewModel
+        scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { vm.onPoiTapped("Tram Rudolfplatz", TRAM_STOP) }
+        waitForTag("weatherWarning")
+        waitForText(app.getString(R.string.wxSnowIce))
+        waitForText("MeteoSwiss, ")
+        tap("weatherWarning")
+        waitForText("Danger of road icing")
+        waitForText("<b>slippery</b> icy roads")
+        waitForText("Stay informed.")
+        waitForText(app.getString(R.string.wxSourceMeteoalarm))
+        waitForText(app.getString(R.string.wxMeteoalarmDelay))
     }
 
     @Test

@@ -283,6 +283,20 @@ class GeocoderTest {
     }
 
     @Test
+    fun `a French house number means that address in either order`() {
+        val lyon = SearchView(LngLat(4.83, 45.76), 10.0)
+        val station = at("N1", "Place Bellecour", 4.832, 45.757, "railway=station", "Q1", address = "69002 Lyon")
+        val house = at("N2", "1 bis Place Bellecour", 4.833, 45.758, "place=house", address = "1 bis Place Bellecour, 69002 Lyon")
+        for (q in listOf("1 bis place Bellecour, Lyon", "1bis Place Bellecour", "Place Bellecour 1 bis")) {
+            assertEquals(q, "N2", mergeResults(listOf(station, house), listOf(station), q, 8, lyon)[0].id)
+        }
+        // a name that starts with a number is none: the well-known place stays before the near one
+        val pub = at("N3", "3 Fonteinen", 4.831, 45.761, "amenity=pub", address = "Lyon")
+        val brewery = at("N4", "3 Fonteinen", 4.3, 50.76, "craft=brewery", "Q2", address = "Beersel")
+        assertEquals(listOf("N4", "N3"), ids(mergeResults(listOf(pub, brewery), emptyList(), "3 Fonteinen", 8, lyon)))
+    }
+
+    @Test
     fun `Schiphol is the airport, Frankfurt the city and then its airport`() {
         val amsterdam = SearchView(LngLat(4.9, 52.37), 10.0)
         val hamlet = at("R1", "Schiphol", 4.76, 52.31, kind = "district")
@@ -576,6 +590,7 @@ class GeocoderTest {
     @Test
     fun `composes an address from what is there, without repeating the name`() {
         assertEquals("Hauptstraße 5, 10115 Berlin", formatAddress(PhotonProperties(street = "Hauptstraße", housenumber = "5", postcode = "10115", city = "Berlin"), "de"))
+        assertEquals("12 Rue Haute, 59000 Lille, Frankreich", formatAddress(PhotonProperties(street = "Rue Haute", housenumber = "12", postcode = "59000", city = "Lille", countrycode = "FR"), "de"))
         // a village without streets: with county and state
         assertEquals(
             "Kleinkleckersdorf, Kreis Nirgendwo, Bayern, Deutschland",
@@ -643,7 +658,7 @@ class GeocoderTest {
     private fun Request.kind() = when {
         param("osm_tag") != null -> "airports"
         param("lang") == "default" -> "native"
-        param("lon") != null -> "local"
+        param("location_bias_scale") != null -> "local"
         else -> "global"
     }
 
@@ -673,7 +688,11 @@ class GeocoderTest {
             listOf("q" to "Kölner Dom", "limit" to "8", "lang" to "en", "lon" to "4.90000", "lat" to "52.37000", "zoom" to "14", "location_bias_scale" to "0.3"),
             byKind.getValue("local").query,
         )
-        assertEquals(listOf("q" to "Kölner Dom", "limit" to "5", "lang" to "en"), byKind.getValue("global").query)
+        // the global one says only roughly where the map is: which country it shows
+        assertEquals(
+            listOf("q" to "Kölner Dom", "limit" to "5", "lang" to "en", "lon" to "4.9", "lat" to "52.4", "zoom" to "4"),
+            byKind.getValue("global").query,
+        )
         assertEquals(
             listOf("q" to "Kölner Dom", "limit" to "8", "lang" to "default", "lon" to "4.90000", "lat" to "52.37000", "zoom" to "14", "location_bias_scale" to "0.3"),
             byKind.getValue("native").query,
@@ -794,11 +813,11 @@ class GeocoderTest {
     @Test
     fun `a language the index does not have is asked as default`() = runTest {
         http.on("/api/search/api", ::koelnerDom)
-        language = "es"
+        language = "tr"
         geocoder.searchPlaces("Kölner Dom")
         geocoder.reverse(amsterdam)
         assertEquals(listOf("default", "default"), http.requests.map { it.param("lang") })
-        for (known in listOf("de", "nl", "en", "fr")) {
+        for (known in listOf("de", "nl", "en", "fr", "es", "pl")) {
             language = known
             http.requests.clear()
             geocoder.searchPlaces("Kölner Dom")
@@ -911,6 +930,14 @@ class GeocoderTest {
         assertEquals(listOf(3.7248), found.places.map { it.lngLat.lon })
         // and knows it is a museum too
         assertEquals(listOf("tourism=museum"), found.places.single().otherCategories)
+    }
+
+    @Test
+    fun `a French place called by its address is in the list, one named with a number not`() = runTest {
+        fun feature(id: Int, name: String, number: String = "12") =
+            """{"type":"Feature","geometry":{"type":"Point","coordinates":[3.06,50.63]},"properties":{$name"street":"Rue Haute","housenumber":"$number","countrycode":"FR","osm_type":"N","osm_id":$id,"osm_key":"shop","osm_value":"bakery"}}"""
+        http.on("/api/search/reverse") { ok("""{"type":"FeatureCollection","features":[${feature(1, "")},${feature(2, "\"name\":\"7\",")},${feature(3, "", "12;14")}]}""") }
+        assertEquals(listOf("12 Rue Haute", "12 / 14 Rue Haute"), geocoder.findNearby(LngLat(3.06, 50.63), listOf("shop:bakery"), 1.0, 50).places.map { it.name })
     }
 
     @Test

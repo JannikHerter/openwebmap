@@ -10,9 +10,11 @@ use tantivy::directory::error::{DeleteError, LockError, OpenReadError, OpenWrite
 use tantivy::directory::{
     Directory, DirectoryLock, FileHandle, Lock, MmapDirectory, WatchCallback, WatchHandle, WritePtr,
 };
+use tantivy::fastfield::Column;
 use tantivy::query::{EnableScoring, Query};
 use tantivy::{DocSet, Index, IndexReader, ReloadPolicy, Searcher, TERMINATED};
 
+use crate::countries::{Rules, country_words};
 use crate::build::{Fields, register_tokenizer};
 use crate::dump::Names;
 use crate::store::{self, DocRec, Hn, HnRec, Info, Meta, Rev, Table};
@@ -32,6 +34,10 @@ thread_local! {
 pub struct Engine {
     pub fields: Fields,
     reader: IndexReader,
+    /// The ids of each segment's documents. Kept open: opening the column decodes a header per 512
+    /// documents of the index, which was most of the work of a search on a large one (it reads
+    /// candidates with 8 to 25 queries).
+    ids: Vec<Column<u64>>,
     docs: Mmap,
     info: Mmap,
     /// info.bin's dictionary (None: compressed without one, e.g. a tiny index)
@@ -52,9 +58,73 @@ pub struct Engine {
     pub strings: Table,
     pub meta: Meta,
     pub n_docs: u32,
+    /// how addresses are written in the countries of this index
+    pub rules: Rules,
+    /// per country code: the importance of its median village (0: few villages)
+    villages: Vec<f64>,
+    /// per `Meta.kv`: a settlement or a part of one
+    settlements: Vec<bool>,
     /// venue outlines for /inside (venues.rs); empty unless the server loaded a file
     pub venues: crate::venues::Venues,
 }
+
+/// The median village's importance in the countries where it is highest without bots' articles
+/// (0.37 in Switzerland, 0.34 in the Netherlands).
+const VILLAGE: f64 = 0.37;
+/// This much above its country's median village a place is a city, whose importance is its own.
+const CITY: f64 = 0.12;
+
+fn level_importance(imp: f64, median: f64) -> f64 {
+    if imp <= median {
+        imp * VILLAGE / median
+    } else {
+        imp - (median - VILLAGE) * (1.0 - (imp - median) / CITY).max(0.0)
+    }
+}
+
+/// The importance of each country's median village (documents are in importance order).
+fn median_villages(searcher: &Searcher, f: &Fields, meta: &Meta, docs: &[u8]) -> Vec<f64> {
+    use tantivy::query::{BooleanQuery, TermQuery};
+    use tantivy::{Term, schema::IndexRecordOption};
+    let term = |t: &str| -> Box<dyn Query> {
+        Box::new(TermQuery::new(Term::from_field_text(f.t, t), IndexRecordOption::Basic))
+    };
+    let median = |cc: &str| -> Option<f64> {
+        let q = BooleanQuery::intersection(vec![term("kv:place=village"), term(&format!("cc:{cc}"))]);
+        let weight = q.weight(EnableScoring::disabled_from_searcher(searcher)).ok()?;
+        let mut ids: Vec<u64> = Vec::new();
+        for seg in searcher.segment_readers() {
+            let column = seg.fast_fields().u64("id").ok()?;
+            let mut scorer = weight.scorer(seg, 1.0).ok()?;
+            while scorer.doc() != TERMINATED {
+                ids.extend(column.first(scorer.doc()));
+                scorer.advance();
+            }
+        }
+        ids.sort_unstable();
+        // (too few to say anything: San Marino, Monaco)
+        let id = *ids.get(ids.len() / 2).filter(|_| ids.len() >= 30)? as usize;
+        Some(DocRec::read(docs.get(id * store::DOC_SIZE..(id + 1) * store::DOC_SIZE)?).importance as f64)
+    };
+    meta.country_codes.iter().map(|cc| median(cc).unwrap_or(0.0)).collect()
+}
+
+/// Kinds of `place` whose importance follows how many languages have an article of each village.
+const SETTLEMENTS: [&str; 13] = [
+    "place=city",
+    "place=town",
+    "place=village",
+    "place=hamlet",
+    "place=isolated_dwelling",
+    "place=farm",
+    "place=locality",
+    "place=municipality",
+    "place=borough",
+    "place=suburb",
+    "place=quarter",
+    "place=neighbourhood",
+    "boundary=administrative",
+];
 
 impl Engine {
     pub fn open(dir: &Path) -> io::Result<Engine> {
@@ -153,13 +223,22 @@ impl Engine {
                 )));
             }
         }
+        let villages = median_villages(&reader.searcher(), &fields, &meta, &docs);
         let indexed: u64 = reader.searcher().segment_readers().iter().map(|s| s.num_docs() as u64).sum();
         if indexed != meta.docs {
             return Err(bad(format!("the text index has {indexed} documents, docs.bin {}", meta.docs)));
         }
+        let ids = reader
+            .searcher()
+            .segment_readers()
+            .iter()
+            .map(|s| s.fast_fields().u64("id"))
+            .collect::<tantivy::Result<_>>()
+            .map_err(io::Error::other)?;
         Ok(Engine {
             fields,
             reader,
+            ids,
             hn,
             hn_blocks,
             hn_streets,
@@ -178,6 +257,9 @@ impl Engine {
             strings: Table::open(dir, "strings")?,
             docs,
             info,
+            villages,
+            settlements: meta.kv.iter().map(|kv| SETTLEMENTS.contains(&kv.as_str())).collect(),
+            rules: Rules::of(&meta.country_codes).with_country_words(country_words(&meta)),
             meta,
             n_docs,
             venues: Default::default(),
@@ -209,6 +291,23 @@ impl Engine {
         };
         info.r = store::rescoring_terms(terms, info.pc.as_deref());
         Some(info)
+    }
+
+    /// A document's names only.
+    pub fn names(&self, d: &DocRec) -> Option<Names> {
+        #[derive(serde::Deserialize)]
+        struct Named {
+            #[serde(default)]
+            n: Names,
+        }
+        let at = usize::try_from(d.info_off).ok()?;
+        let bytes = self.info.get(at..at.checked_add(d.info_len as usize)?)?;
+        let named: Named = if self.v2 {
+            serde_json::from_slice(bytes).ok()?
+        } else {
+            serde_json::from_slice(&self.inflate(bytes)?).ok()?
+        };
+        Some(named.n)
     }
 
     /// One info.bin record: a zstd frame without its magic number.
@@ -417,6 +516,22 @@ impl Engine {
         self.meta.country_codes.get(d.country as usize).map(String::as_str).unwrap_or("")
     }
 
+    /// A document's importance, comparable between countries.
+    ///
+    /// Nominatim's comes from Wikipedia (articles, languages, links), and some countries' villages
+    /// have an article in dozens of languages, written by bots: the median village has 0.56 in France,
+    /// 0.52 in Spain and 0.49 in Hungary, as much as a town in Germany, whose median village has
+    /// 0.23. In a country whose median village is above `VILLAGE`, that one counts as `VILLAGE`,
+    /// smaller places less in proportion; from `CITY` above it on nothing changes.
+    pub fn importance(&self, d: &DocRec) -> f64 {
+        let imp = d.importance as f64;
+        let median = self.villages.get(d.country as usize).copied().unwrap_or(0.0);
+        if median <= VILLAGE || !self.settlements.get(d.kv as usize).is_some_and(|s| *s) {
+            return imp;
+        }
+        level_importance(imp, median)
+    }
+
     /// Ids (= importance ranks) of the first `k` documents matching `query`, most important first.
     pub fn first_k(&self, searcher: &Searcher, query: &dyn Query, k: usize) -> Vec<u32> {
         let mut out = Vec::new();
@@ -424,9 +539,8 @@ impl Engine {
             return out;
         };
         let segs = searcher.segment_readers();
-        for seg in segs {
+        for (seg, ids) in segs.iter().zip(&self.ids) {
             let Ok(mut scorer) = weight.scorer(seg, 1.0) else { continue };
-            let Ok(ids) = seg.fast_fields().u64("id") else { continue };
             let mut n = 0;
             let mut doc = scorer.doc();
             while doc != TERMINATED && n < k {
@@ -442,6 +556,41 @@ impl Engine {
             out.truncate(k);
         }
         out
+    }
+
+    /// `first_k` of the documents that also match `also` or pass `check`, which is asked for one
+    /// document after the other. None once `check` gives none.
+    pub fn first_k_checked(
+        &self,
+        searcher: &Searcher,
+        query: &dyn Query,
+        also: &dyn Query,
+        k: usize,
+        check: &mut dyn FnMut(u32) -> Option<bool>,
+    ) -> Option<Vec<u32>> {
+        let scoring = EnableScoring::disabled_from_searcher(searcher);
+        let (weight, also) = (query.weight(scoring).ok()?, also.weight(scoring).ok()?);
+        let mut out = Vec::new();
+        for (seg, ids) in searcher.segment_readers().iter().zip(&self.ids) {
+            let (mut scorer, mut also) = (weight.scorer(seg, 1.0).ok()?, also.scorer(seg, 1.0).ok()?);
+            let mut n = 0;
+            let mut doc = scorer.doc();
+            while doc != TERMINATED && n < k {
+                if let Some(id) = ids.first(doc) {
+                    if also.doc() < doc {
+                        also.seek(doc);
+                    }
+                    if also.doc() == doc || check(id as u32)? {
+                        out.push(id as u32);
+                        n += 1;
+                    }
+                }
+                doc = scorer.advance();
+            }
+        }
+        out.sort_unstable();
+        out.truncate(k);
+        Some(out)
     }
 
     /// Prints where the text index's bytes are: per field its terms, postings (documents per

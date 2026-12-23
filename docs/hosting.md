@@ -14,8 +14,8 @@ re-architecting.
 | Traffic service | Node process | ~0.6 GB RAM (heap cap 768 MB) | one per graph (see below) |
 | Places service | Node process (media, imagery, radar, EV, air, live relay) | ~0.5–0.7 GB RAM ([heap cap 432 MB](#places-memory)), up to 4 GB imagery cache + image cache on disk | one (in-memory live shares) |
 | Public transport | MOTIS 2 (timetables, no street graph) | 2 GB limit with realtime (1.5 GB works, departures a little slower: [transit.md](data-sources/transit.md#opentransportdataswiss-ch)); 2.4 GB disk | more replicas |
-| Transit service | Node process (walks and shared vehicles for MOTIS' plans, via Valhalla; ADR 0012) | ~0.2 GB, up to ~0.45 GB (heap cap 256 MB, `TRANSIT_HEAP_MB`) | more replicas |
-| Terrain | one static file (~1.5 GB PMTiles) | storage only | CDN |
+| Transit service | Node process (walks and shared vehicles for MOTIS' plans, via Valhalla; ADR 0012) | ~0.2 GB, up to ~0.45 GB, ~0.7 GB with all of Europe's sharing systems (heap cap 256 MB, `TRANSIT_HEAP_MB`) | more replicas |
+| Terrain | one static file (~1.9 GB PMTiles) | storage only | CDN |
 | Gateway | Caddy | tiny | — |
 
 Sizing for DE + NL + BE + LU (measurements in `research/2026-11-cost-reduction.md`): the
@@ -38,7 +38,9 @@ serving. 8 GB works with slower routing ([Smaller boxes](#smaller-boxes)).
   graph swap; on an existing graph run the script once and restart Valhalla). With 3 GB for
   Valhalla that made it ~26 % faster; with RAM to spare it costs ~5 % throughput under
   parallel load (`VALHALLA_CLEAR_RESERVED_MEMORY=0` turns it off).
-  `mjolnir.max_cache_size` doesn't matter (the tiles are read from the mmap'd tar).
+  It also limits what map matching keeps in memory (`meili.grid.cache_size`): with the default it
+  grows with the area matched, and the traffic service matches places everywhere after each new
+  graph. `mjolnir.max_cache_size` doesn't matter (the tiles are read from the mmap'd tar).
 - **Search:** ~0.1 GB process, its limit is index cache (`architecture.md`).
 - **Public transport:** MOTIS ~0.4 GB heap with realtime plus the timetable in the page
   cache: 2 GB is fine with the Swiss timetable, 1.5 GB works a little slower (departures;
@@ -46,13 +48,11 @@ serving. 8 GB works with slower routing ([Smaller boxes](#smaller-boxes)).
   ~0.45 GB while it computes plans with shared vehicles (three at a time; 512 MB limit). It asks Valhalla
   for one tree per side for walks and up to ~35 for a plan with sharing, so Valhalla's CPU
   and cache are shared with it ([data-sources/transit.md#streets](data-sources/transit.md#streets)).
-- **traffic, places, gateway:** ~1 GB together. Traffic uses ~0.55 GB (peak ~0.7 GB during the
-  NDW polls; ~145 MB live JS heap plus ~70 MB of packed match results outside it, and ~15 MB
+- **traffic, places, gateway:** ~1 GB together. Traffic uses ~0.45 GB (peak ~0.55 GB during the
+  NDW polls, recorded feeds of 2026-12-23 in a container; ~100 MB live JS heap, ~15 MB
   of shortcut lookups, `/v1/sources` → `shortcutIndex.bytes`, which grow with the edges the
-  feeds cover, not with the graph; measured before the flow sources of
-  2026-12-09: Verkehrslage Hamburg adds an estimated ~70 MB of live heap, ~20k segments and
-  their flow, and ~80 MB more while it parses its full download every 30 min; MIV and CITA
-  ~5 MB), places
+  feeds cover, not with the graph; the matches are read from SQLite, through the page cache),
+  places
   ~0.5 GB, up to ~0.7 GB during the German live charging snapshot, every 6 hours ([Places
   memory](#places-memory)); the radar's Swiss and Austrian layers while someone watches the
   radar: ~30 MB kept, dropped after 10 idle minutes (the 8 GB file turns them off,
@@ -70,13 +70,13 @@ serving. 8 GB works with slower routing ([Smaller boxes](#smaller-boxes)).
     Much tighter and the polls get expensive (traffic: 384 MB doubled the CPU of a poll,
     256 MB made it ~8×); too small and V8 stops the process (traffic then resets its live
     traffic until the next polls).
-    Places' cap doesn't follow the rule: it is set by its snapshot and its container limit
+    Places' cap doesn't follow the rule: most of its data is outside the heap
     ([Places memory](#places-memory)).
   - The live heap of traffic is in `/v1/sources` (`memory.heap.used_heap_size`, after a poll;
     `heap_size_limit` is the cap). It grows with the number of matched locations and flow
-    segments: raise the cap when adding countries or another NDW-sized source. For places
-    it grows with the charging feeds (~75 MB for NL, LU and the German register, ~110 MB more
-    for German live charging; the 8 GB file turns that off, `PLACES_CHARGING_OCPDB=0`).
+    segments: raise the cap when adding countries or another NDW-sized source. Places
+    keeps the charging feeds outside the heap: ~55 MB for all of them, the live states of
+    Germany's 147,000 charge points included.
   - A container memory limit should leave room above the cap: traffic ~1090 MB, places ~770 MB.
     Before the flow sources openwebmap.org's traffic container already reached its old 832 MB
     limit (3,491 reclaims at the limit in four days, no OOM; research/2026-12-server-limits.md).
@@ -363,6 +363,28 @@ To see it on the box, as the user the stack runs as:
 `grep Anonymous /proc/$(pgrep -o valhalla_serv)/smaps_rollup`. To run Valhalla with glibc
 again, set `LD_PRELOAD: ""` in its environment.
 
+### Long routes
+
+Next to the routing graph lie files with *lower bounds* (`data/valhalla/lower-bounds/*.bounds`,
+[ADR 0023](decisions/0023-lower-bounds-for-long-routes.md)): with them the router finds long
+drives and rides quickly. `build-routing.sh` computes them at the end of each graph build, and they
+are staged, swapped and rolled back with the graph's folder.
+
+- They fit exactly one graph. The router checks this when a request first needs a file, and
+  says so in its log: `Lower bounds …: 32649071 vertices` or `No lower bounds, long routes will be slow: …`.
+- Without them (or with an upstream image) everything works as before 2026-12-23, within the old lengths:
+  the router refuses longer trips (`required_beyond` in `valhalla-limits.sh`), and the apps
+  say that the trip is too far, with the limit the router names in its answer.
+- They also fit only the costs they were made for. After a change to the profiles in `lower_bounds.cc` or a
+  new Valhalla version, build them again (`build-routing.sh bounds`) before the new image goes out.
+- For a graph that has none: `scripts/data/build-routing.sh bounds`, then Valhalla restarts.
+  Not on a serving box, it needs the cores for a while: 18–23 min for France on 4 cores, about an
+  hour for the seven countries on two busy ones, 4 GB of memory.
+- Disk and memory: 5.8 GB for the seven countries (3.4 packed), about 20 GB for all of Europe _(estimate)_. A drive
+  of 500 km reads 60 MB of them, a ride of 700 km 150 MB, and rides and drives all over the seven
+  countries 0.6 GB per file. They are memory-mapped like the graph and count towards the
+  container's limit only as page cache.
+
 ### Router queue
 
 Bike and walking routes have no road hierarchy in Valhalla, so a long one takes seconds
@@ -394,10 +416,18 @@ of the three places first, then in the same queue as the others.
   there: with 1, a lone cyclist's extra searches over 100 km would run one after another, and the
   last ones could miss the 45 s. Far searches can then keep both places, as they could before.
 - The clients wait up to 45 s instead of 15 s, because the time in the queue comes on top. The
-  gateway lets a search run just as long: near the 300 km limit one takes about 15 s on
+  gateway lets a search run just as long: a ride of 300 km took about 15 s on
   openwebmap.org with nobody else there (Basel–Frankfurt by bike: 14.6 and 16.4 s on
-  2026-12-21), so a limit of 15 s would cut off the times of the longest rides.
+  2026-12-21), so a limit of 15 s would cut off the times of the longest rides. With the
+  [lower bounds](#long-routes) rides take a fraction of that, but walks have none.
 - A search whose client hangs up leaves the queue, or is stopped if it runs.
+- At most 100 of these searches wait, and the gateway has at most 400 requests at Valhalla in all. The
+  next one gets a 503 at once. Each waiting request costs the gateway ~75 KB: 1,000 fitted into its
+  128 MB, 2,000 got it killed, and the map and the search with it (measured on 2026-12-23 with a
+  router that never answers; with the limit 52 MB). A load test of the whole stack killed it that way on a
+  runner with 4 cores at 20 times openwebmap.org's busiest minute. It is no protection against an
+  attack: 5,000 connections opened at once still kill the gateway. The numbers are for 128 MB: with
+  the 8 GB file's 64 MB, full queues and many large downloads together can still be too much.
 - An older app sends no mark and an older gateway ignores it: both work as before
   ([Deploying](#deploying)).
 
@@ -468,29 +498,47 @@ The process has three parts, and together they didn't fit:
   `infra/places/Dockerfile` keeps the size fixed. (For Valhalla that cost throughput, above;
   places used no more CPU.)
 
-The lower cap needs less live data at the peaks, or V8 stops the process: the NDW file is
-parsed while it downloads and keeps the objects of unchanged locations, the unchanged German
-register isn't parsed again after a restart (its ETag is on disk), and the parsed OCPDB sites
-have no spare array slots.
+The radar covers Europe since 2026-12-23 (EUMETNET OPERA) without needing more memory than
+before. Measured on the radar code alone, with recorded files, 13 frames made again for each of
+8 steps of 5 minutes, and the settings above (anonymous memory, sampled from outside on a busy
+machine): 290–320 MB at the peak before (four runs), 207 and 277 MB after. Frames are drawn one
+at a time now, which also shortened the longest pause of the event loop from 3.1–4.9 s to
+1.8–4.7 s. `compose.8gb.yml` turns it off, like the Swiss and Austrian layers
+(`PLACES_RADAR_OPERA=0`).
 
-Measured with production's feed files in a container with 768 MB and no swap, clock 15 times
-faster, two snapshots in 31 minutes, and visitors who load the whole radar animation every
-15 s, ten map views of chargers and car parks a second and a link preview a second. Peak of
-anonymous memory after the first minute:
+Since 2026-12-23 the charging data, until then ~185 of the ~230 MB of live heap, is packed
+outside the heap (`apps/places/src/charging/packed.ts`):
 
-| | Cap | Peak | |
+- each location is its JSON text, with the phrases all texts share shortened to a byte, plus
+  its position and power in typed arrays. A map view filters by the arrays and joins the texts
+  of its at most 500 locations; nothing is parsed;
+- the German charge points' states are a table (`ocpdb-sites.ts`): a poll changes a number,
+  and a site's free counts are written into its text when somebody asks for it;
+- the files are parsed as they arrive, straight into that form. The German register's rows
+  wait as text until its end. The Dutch, Luxembourg and German register files are downloaded
+  one after the other; the German live states, Switzerland and Eco-Movement keep timers of
+  their own;
+- `--max-semi-space-size=16`: V8 let new objects take ~130 MB before it looked for garbage.
+
+Measured in a container with 768 MB, 2 CPUs and the feeds of 2026-12-23. "Three times" is every
+feed three times, the copies moved to other places: 677,000 locations, 442,000 charge points
+with a state.
+
+| Charging alone | Feeds | Kept (heap + buffers) | Peak RSS while every feed is refreshed |
 |---|---|---|---|
-| Before | 512 | 733 MB | killed after 4 min |
-| Code changes and cap only | 432 | 724 MB | killed after 2 min |
-| malloc setting and cap only | 432 | 688 MB | |
-| | 400 | 687 MB | V8 out of heap in the second snapshot |
-| All three | 400 | 641 MB | |
-| | **432** | **667 MB** | |
+| objects | today's | 205 MB | 547 MB |
+| **packed** | today's | **55 MB** | **279 MB** |
+| objects | three times | 620 MB | out of heap at the cap of 432 MB |
+| **packed** | three times | **169 MB** | **435 MB** |
 
-The cap has a lower bound too: without visitors the service ran out of heap at 320 MB and not
-at 352. When the charging data grows (it is ~210 MB of live heap, twice the OCPDB's share
-during a snapshot), raise `PLACES_HEAP_MB` and `PLACES_MEMORY` together, the limit ~310 MB
-above the cap.
+The answers are the same bytes (map views, chargers along a route, twelve recorded polls and a
+snapshot in between), and cost a quarter less CPU (0.58 instead of 0.80 ms a map view). The
+whole service, started with production's caches, held 42 MB of heap and 45 MB of buffers
+after 75 s instead of 228 MB of heap.
+
+In the service come on top: ~45 MB of other live heap, more than half of it the copy of the
+region's reviews (24 MB), and the radar images while someone watches them (up to ~110 MB). So
+the limit of 768 MB has room for about three times today's charging data.
 
 To see it on the box: `docker stats`, and `docker inspect -f '{{.RestartCount}}'` of the
 places container. A kill is in the host's `journalctl -k | grep -i oom`.
@@ -512,7 +560,8 @@ updates without automatic reboots, and Docker from Docker's repository with
 cloud-init, which would reset it) and turns on lingering for `owm`, so its systemd user
 timers run with nobody logged in. Safe to run again. Everything after that runs as `owm`;
 the daily timetable refresh is then `scripts/data/install-transit-timer.sh` plus the
-memory drop-in ([Updating data](#updating-data)).
+memory drop-in ([Updating data](#updating-data)). With the checkout there, one more step as root
+keeps the largest files packed: [Packed data files](#packed-data-files).
 
 If netcup's image install didn't take the ssh key (keys saved under "SSH Keys" in the panel
 only apply to installs that offer them): Access → Set Root Password sets a password through
@@ -531,14 +580,17 @@ after 2 min; no manual step (Docker and the containers start by themselves:
 
 ## Deploying
 
+The changes of 2026-12-23 need a few steps in a certain order, once: [rollout-europe.md](rollout-europe.md).
+
 Our own services and the web app reach the box as **images that CI built**, not as builds
 on the box (which would compile Rust and bundle the app next to the running services).
 
 - **What CI does** (`.github/workflows/ci.yml`, job `publish-images`): for each commit on main that
   passed the checks (merges in quick succession: only the newest, [development.md](development.md#ci-runners)), `scripts/ci/build-images.sh` builds `geocoder`, `traffic`, `places`,
-  `transit`, `valhalla` (the upstream image with jemalloc, [Valhalla
+  `transit`, `tiles` (`owm-tiles`, the archive converter of the [tiles phase](#the-tiles-phase): no
+  service, the data scripts run it), `valhalla` (compiled with our patch for [long routes](#long-routes), with jemalloc, [Valhalla
   memory](#valhalla-memory)) and `gateway` (Caddy with the Caddyfile and the built web app
-  in it), the gateway image is checked with `scripts/ci/smoke-gateway.sh`, and all six are
+  in it), the gateway image is checked with `scripts/ci/smoke-gateway.sh`, and all seven are
   pushed as `ghcr.io/<owner>/<repo>/<service>:<commit id>`. Never a moving tag like
   `latest`: what runs is one known commit. (`buildcache` holds only the layers the next build
   reuses.)
@@ -578,6 +630,11 @@ on the box (which would compile Rust and bundle the app next to the running serv
   four long searches run at once, for Valhalla's new default of six threads ([Router
   queue](#router-queue)). Remove the line, or set `VALHALLA_BACKGROUND_SEARCHES` with it (2 for
   four threads): otherwise one person's searches can still hold every thread, as before.
+- **The lower bounds for long routes** (since 2026-12-23, [Long routes](#long-routes)): the new
+  Valhalla image first, then a graph with bounds, whose swap also sets the new limits. In the other
+  order the old image would take rides of 1,000 km without bounds and be busy with one for minutes.
+  Until the graph is there the router refuses the same trips as before, but the apps then name
+  the new limit ("at most 1,000 km" for a ride of 400 km).
 - **The gateway and the apps for the router queue** can go out in any order; the box first is
   better. The web app is in the gateway's image, so both change together. A browser tab or an
   Android app from before sends no mark: its hidden searches still go straight to the router, as
@@ -611,7 +668,8 @@ on the box (which would compile Rust and bundle the app next to the running serv
   a new search import with the old image, with search down until it is swapped in. Before
   going back past the offline regions' recipes (ADR 0018), build the regions as files
   (`OFFLINE_FILES=1 scripts/data/build-offline.sh`): the older gateway answers 404 for a
-  recipe. And if a traffic service from before 2026-12 is killed in the middle of a write,
+  recipe. Before going back past the packed data files (ADR 0022), unpack them
+  ([Packed data files](#packed-data-files)). And if a traffic service from before 2026-12 is killed in the middle of a write,
   swap in a graph build before the newer one starts on that `traffic.tar` again: its reset
   would skip the tiles the old writer hadn't stamped yet
   (docs/research/2026-12-traffic-scaling.md).
@@ -724,9 +782,11 @@ of the static files is the answer.
   IPv6 visitor reaches the gateway as the Docker bridge's address (below), and behind a proxy
   the gateway doesn't trust every visitor has the proxy's address.
 - Valhalla `service_limits`: run `scripts/data/valhalla-limits.sh` after the first graph
-  build (defaults allow 5,000 km car routes with 20 stops; we set 1,500 km / 10 stops, 300 km
-  by bike and on foot, measured as the crow flies). The web and Android apps keep a copy of these
-  limits (`valhalla.ts`, `Router.kt`) to name them and to skip requests beyond them; a box set up
+  build (defaults allow 5,000 km car routes with 20 stops; we set 5,000 km / 10 stops, 1,000 km
+  by bike and 300 km on foot, measured as the crow flies; without the [lower bounds](#long-routes)
+  the router still refuses drives over 1,500 km and rides over 300 km). The apps read the limit
+  for cars from the server ([region.json](architecture.md#the-region)) and keep a copy of the others
+  (`valhalla.ts`, `Router.kt`), to name them and to skip requests beyond them; a box set up
   before 2026-12-10 still refuses walks over 100 km: run the script again and restart Valhalla.
   It also lets requests set map matching's `breakage_distance`, which the traffic service
   needs for feed lines with points several km apart (a box set up before 2026-12-03: run it
@@ -748,6 +808,9 @@ of the static files is the answer.
 ## Updating data
 
 ### The monthly update
+
+(There is also a way without your own machine, not in use yet:
+[region data from GitHub Actions](#region-data-from-github-actions).)
 
 On openwebmap.org (since 2026-12-05) the routing graph and map overlays are built on your
 own machine and pushed to the box; the box downloads the basemap and terrain itself, builds
@@ -782,6 +845,195 @@ scripts/data/monthly-update.sh owm@62.83.174.116
    rest with `nice`, so the live services come first. It uses the geocoder image the box
    serves with (from `infra/.env`). Phones offer "Update" for each region once its new
    build is listed. Only this step again: `... monthly-update.sh owm@62.83.174.116 offline`.
+
+#### Region data from GitHub Actions
+
+The same update without your own machine: GitHub's free runners build the map layers, the
+routing graph and the search index, and the box fetches the finished files, checks them and
+swaps them in. Nothing goes through your PC or its upload, and GitHub gets no key to the box:
+the box starts the run and downloads the result like anybody could.
+
+```
+box: region-update.sh ──start──► GitHub: region-data.yml
+                                   plan ─► extracts (a job per group of countries) ─► layer-data
+                                            ├─► layer: places, routes, transit, boundaries, small ─► layers
+                                            ├─► region-osm ─► routing        (all from one day's OSM data)
+                                            └─► search (with the job "places")
+                                   publish ─► release data-… (chunks + generation.json)
+box: fetch, check, swap  ◄──https──┘
+     search → layers → terrain → basemap + graph → offline regions
+```
+
+- **One generation.** The job `plan` picks the newest day of which Geofabrik has every
+  country (it keeps dated files for a week), and every job takes that day's files. The
+  release's `generation.json` names the day, the commit, the countries, the Protomaps build
+  for the basemap, and every file with its size and SHA-256.
+- **Each part by itself.** What a job made is kept, so a failed one runs again alone. The box
+  does that twice, by hand it is "Re-run failed jobs". The release stays a draft until every
+  part is in it. The next one deletes all but the newest two.
+- **On the box** `region-update.sh` takes one part after the other: check the disk, download
+  (in chunks of 1.9 GB, a dropped connection resumes), check every file, swap with `swap-staged.sh` and
+  its health checks, delete the previous version. A failed check puts the previous version back
+  and stops the update there. Running it again goes on at that part. It refuses layers below
+  80 % of the live ones and an index with less than 90 % of a country's documents
+  (`ALLOW_SHRINK=1` accepts them).
+- **The basemap and the terrain** come straight from Protomaps and Mapterhorn, as in
+  [the tiles phase](#the-tiles-phase). The road shields are built on the box from the new
+  basemap (a container without network, with the script from the release).
+
+**Setup** (once, as `owm` on the box):
+
+1. A fine-grained token (GitHub → Settings → Developer settings → Fine-grained tokens) for this
+   repository only, with the one permission "Actions: Read and write" and an expiry date you
+   put in your calendar. The one from the [transit imports](#transit-imports-from-github-actions)
+   (step 6) has exactly that and works here too. In `~/.config/openwebmap/region-update.env`:
+
+   ```
+   REGION_UPDATE_TOKEN=github_pat_…
+   ```
+
+2. `scripts/data/install-region-timer.sh` (a systemd user unit; needs `python3`, `zstd` and
+   `curl`, which the box has).
+3. The first run by hand, in the evening: `systemctl --user start --no-block owm-region-update`.
+   Follow it with `journalctl --user -fu owm-region-update`. The run on GitHub is in the
+   repository's Actions tab.
+4. When that went well: `scripts/data/install-region-timer.sh enable` runs it on the 3rd of
+   every month. Leave this out to start each update yourself.
+
+The checkout on the box must know the countries (`regions.sh`): deploy first, then update.
+
+**Interrupted?** Start the unit again: finished parts are kept, the one it was at is downloaded
+again unless it was complete, and a swap that was cut before its health check is taken back and
+done again. Do it soon after a reboot, the timer doesn't by itself: a cut in the middle of the
+graph's swap can leave Valhalla stopped until then. When the run on GitHub failed for good
+(after two restarts of its failed jobs), the update stops and the next start begins a new run.
+
+**Back to the previous data.** While a part's health check runs, `swap-staged.sh` goes back by
+itself. Later, fetch the release before (they are at `/releases` on GitHub):
+
+```bash
+GENERATION=data-20261203-2004 ALLOW_SHRINK=1 scripts/data/region-update.sh
+```
+
+**What the token can do**: start, cancel and delete this repository's workflow runs and
+caches and turn workflows off. No code, no secrets. The run it starts is main's workflow.
+Whoever can push to `main` decides what the box fetches, as with its service images. The
+release jobs run with write access to the repository's contents, on files the other jobs made;
+those jobs can only read.
+
+**GitHub's limits and terms** (docs.github.com, read on 2026-12-23):
+
+| | Limit | What we use |
+|---|---|---|
+| [Release files](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases) | "Each file included in a release must be under 2 GiB." "Up to 1000 release assets may be associated with a single release." "There is no limit on the total size of a release, nor bandwidth usage." | chunks of 1.9 GB |
+| [Jobs](https://docs.github.com/en/actions/reference/limits) | "Each job in a workflow can run for up to 6 hours of execution time." 20 jobs at once for the account, CI included | at most 3 at once (`max-parallel`); Belgium and Luxembourg: 64 job minutes, the longest job 19 min. The layers of all of Europe: 4.5 job hours, the longest job 40 min, 5.5 GB of RAM at most (routing and search come on top) |
+| Runner | 4 vCPU, 16 GB of RAM; "Use of the standard GitHub-hosted runners is free and unlimited on public repositories." | the same |
+
+**A risk, accepted by the owner on 2026-12-23.** The
+[terms for Actions](https://docs.github.com/en/site-policy/github-terms/github-terms-for-additional-products-and-features#actions)
+don't clearly allow this, nor the daily timetable import. They rule out "any activity that
+places a burden on our servers, where that burden is disproportionate to the benefits provided
+to users (for example, don't use Actions as a content delivery network or as part of a
+serverless application)" and "any other activity unrelated to the production, testing,
+deployment, or publication of the software project associated with the repository". And they
+say: "You may only access and use GitHub Actions to develop and test your application(s)."
+Building the data this project publishes with its own scripts, once a month, and fetching it
+once can be read as production and deployment of the project. GitHub may read it otherwise,
+and names the consequences: "termination of jobs, restrictions in your ability to use GitHub
+Actions, disabling of repositories …, or in some cases, suspension or termination of your
+GitHub account". For release files, the
+[acceptable use policies](https://docs.github.com/en/site-policy/acceptable-use-policies/github-acceptable-use-policies#9-excessive-service-use)
+allow it to "throttle your file hosting, or otherwise limit your activity" when usage is
+"significantly excessive in relation to other users of similar features".
+
+So keep it small: monthly, not daily, one server fetching, never phones or other servers. The
+way back is `monthly-update.sh`, which needs nothing of this. To be sure, ask GitHub's
+support before a run for all of Europe.
+
+**Geofabrik refuses some runners.** A part of GitHub's x86 runners is on AWS (`Region: us-west-2`
+in the log's "Set up job"), and Geofabrik refuses every connection from there (9 of 9 jobs on
+2026-12-23, none on Azure). So everything that asks Geofabrik (`plan`, `extracts`,
+`region-osm`) runs on arm64 runners, which were all on Azure so far. If that changes, such a
+job ends within a minute, and `region-update.sh` starts it again, twice at most.
+
+##### Disk during an update
+
+Every part exists twice only from its download to its swap, and `region-update.sh` checks the
+space before each (`DISK_MARGIN_GB=10` stays free). `region-update.sh disk` prints it for the
+generation under way.
+
+| Step | Downloaded before the swap | Seven countries | Europe _(estimate)_ |
+|---|---|---|---|
+| `search` | the index | 4 GB | 17 GB |
+| `layers` | our layers | 1 GB | 4 GB, measured (3.8 GB) |
+| `terrain` | every 90 days (whole and coarsened for a while) | 4 GB | 32 GB |
+| `map`, first | basemap ([slimmed while it downloads](#the-tiles-phase)), overview and shields | 11 GB | 39 GB |
+| `map`, then | the same still, and the graph with its [lower bounds](#long-routes), [packed on arrival](#packed-data-files), its traffic archive and two chunks of the download | 11 + 10 GB (measured) | 39 + 34 GB |
+| the same on a host that can't pack a download | the graph and its bounds plain, then their image next to them | 11 + 22 GB | 39 + 85 GB (more than is free: they stay plain, 58) |
+| `offline` | the regions' new recipes and search files | 7 GB | 22 GB |
+
+(Seven countries: the box on 2026-12-23. Europe: the sizes in
+[rollout-europe.md](rollout-europe.md#3-what-fits-on-the-server).)
+
+The peak is in `map`, while the graph arrives next to the new basemap and both live ones: for Europe ~250 of
+the 323 GB that can be used _(estimate)_. The Android app's offline regions are recipes that read the
+basemap they were made from through a hard link, so the previous one stays until `offline` has
+listed the new regions. Taken all at once, as `remote-build.sh` stages them, it would be ~330 GB.
+The sum, part by part, and what to leave out if it gets too tight:
+[rollout-europe.md](rollout-europe.md#3-what-fits-on-the-server).
+
+#### Packed data files
+
+The routing graph and the timetables are large files that Valhalla and MOTIS map into memory.
+They pack well, but ext4 can't compress. A Debian 13 host can keep them packed all the same
+([ADR 0022](decisions/0022-packed-data-files.md)): in an EROFS image, a read-only file system in
+one file, whose parts the kernel unpacks when they are read. The graph then takes 43 % of its
+size (3.6 instead of 8.4 GB), the timetables 24 % (0.54 instead of 2.25 GB).
+
+Set it up once, as root, in the serving checkout:
+
+```bash
+ssh root@<server> 'cd /home/owm/openwebmap && scripts/setup-packed-files.sh'
+```
+
+It installs `erofs-utils`, `fuse3` and `python3-fusepy`, a small helper that may only mount and unmount these images, a `sudo`
+rule for it, and `owm-packed-files.service`, which mounts them at boot before Docker starts. From
+then on the swaps pack what they are about to put into service (`scripts/data/packed-files.sh`):
+
+- **What it looks like**: `data/valhalla/packed.erofs` is mounted on `data/valhalla/packed`, and
+  `valhalla_tiles.tar` is a link to `packed/valhalla_tiles.tar`. The same in `data/transit/live`
+  for the `*.bin` files. The containers need no change.
+- **When**: before anything is stopped. Packing takes one core at low priority and 24 MB of memory:
+  2.5 min for the timetables, ~12 min for the graph. It needs the unpacked size free on the disk
+  for that time.
+- **The monthly graph from GitHub** (`region-update.sh`) is packed while it downloads, with its lower bounds:
+  the plain files never lie on the disk (`scripts/data/pack-stream.py`). Every file is then read back from the mounted
+  image and compared with the checksum in the release. A run that is cut downloads and packs the graph
+  again. If the packing itself fails, or the image is wrong, the update stops, the live graph stays, and the next run
+  takes the graph plain. Set up before 2026-12-24? Run `setup-packed-files.sh` once more: it adds `fuse3` and `python3-fusepy`.
+  Until then the log says `can't be packed while it downloads here`, and the graph arrives plain, as before.
+- **If something fails**, the plain files stay and the swap goes on with them (`WARNING: … stays
+  unpacked` in its log). A plain file only goes once its mounted copy was compared with it byte for
+  byte. A host that isn't set up keeps plain files.
+- **Choose per data set** in `infra/.env`: `PACK_GRAPH=0` or `PACK_TIMETABLES=0` keeps that one plain
+  from the next swap on (`unpack`, below, for the live files). Packed costs no speed as long as the
+  pages in use fit in the service's memory limit. If they don't, plain files are faster: MOTIS with half
+  the memory it needs took 1.5 times as long packed, Valhalla 15 % longer
+  ([measurements](research/2026-12-packed-data-files.md)). So with the timetables of many countries
+  and a tight limit for MOTIS, raise the limit or set `PACK_TIMETABLES=0`, if the disk has room for them
+  (4 times the size). Too tight means that `workingset_refault_file` in the container's
+  `memory.stat` keeps growing.
+- **After a reboot** the service mounts them. If Valhalla or MOTIS don't find their files, look at
+  `systemctl status owm-packed-files` and `findmnt -t erofs`.
+- **Delete such a folder** with `scripts/data/packed-files.sh drop <dir>`. `rm -rf` stops at the
+  mounted part.
+- **Plain files again**: `scripts/data/packed-files.sh unpack data/valhalla data/transit/live`, then
+  restart Valhalla, MOTIS and the traffic service. Do this before going back to a version from
+  before 2026-12-23, whose swaps can't delete a folder with a mount in it. Without
+  a kernel that mounts it: `fsck.erofs --extract=<new dir> packed.erofs`.
+
+`traffic.tar` stays a plain file, because live speeds are written into it. It is nearly all zeros,
+so the swap turns those into holes: 222 of 765 MB remain on the disk. That needs no setup.
 
 #### Using less disk during the update
 
@@ -830,7 +1082,7 @@ reminder comes at 35 days. The box's data before the first run: map and routing 
 | Search index | monthly | the search import script (atomic swap), after `scripts/data/download-addresses.sh` for the register house numbers (`update-region.sh` runs both; with `remote-build.sh` on the serve host itself: [the search phase](#the-search-phase)) |
 | Routing graph | monthly | `scripts/data/download.sh osm && scripts/data/build-routing.sh` (builds next to the live graph, then swaps and restarts Valhalla and the traffic container, whose bind mount would otherwise keep the old directory; the traffic service then re-matches its feeds against the new graph by itself) |
 | Public transport | **daily** | Dutch delays need that day's timetable (OpenOV renumbers its trips every night), and an import covers 60 days: `scripts/data/refresh-transit.sh` (downloads what changed, imports only then), on GitHub Actions with `TRANSIT_REFRESH=upload`, else on the box: `scripts/data/install-transit-timer.sh` (see below) |
-| Offline regions of the Android app | after every new map or routing graph | `scripts/data/build-offline.sh` on the serving box, after the swap: it needs `data/tiles/basemap.pmtiles` and `data/valhalla/valhalla_tiles.tar` (what `remote-build.sh` brings over) on the file system of `data/tiles` (the map and routing files are recipes reading them through hard links in `data/tiles/offline/.sources`, served by the places service, [ADR 0018](decisions/0018-offline-regions-as-recipes.md); `OFFLINE_FILES=1` writes copies instead: run it that way before going back to a version from before the recipes, whose gateway answers 404 for them), plus Docker (the geocoder's image cuts each region's search index from `data/geocoder/index`) and outgoing requests to Wikidata and Wikipedia for the places' texts (cached in `data/offline-wiki/`; the first run takes hours, set `WIKI_USER_AGENT` to a contact of yours, `OFFLINE_WIKI=0` leaves the texts out; `SEARCH_ONLY=1` only adds a search index to the listed builds that have none, `PACK_ONLY=1` only the packed routing tiles the app downloads, [android.md](android.md#packed-routing-tiles)) ([android.md](android.md#offline)) |
+| Offline regions of the Android app | after every new map or routing graph | `scripts/data/build-offline.sh` on the serving box, after the swap: it needs `data/tiles/basemap.pmtiles` and `data/valhalla/valhalla_tiles.tar` (what `remote-build.sh` brings over). The basemap has to be on the file system of `data/tiles/offline`: the map and routing files are recipes, which read the map through a hard link in `data/tiles/offline/.sources` and the routing tiles from a packed copy there. The places service serves them (deploy it before these scripts: one from before 2026-12-23 answers 404 for the unpacked `.routing.tar` and offers no route corridors; [ADR 0018](decisions/0018-offline-regions-as-recipes.md); `OFFLINE_FILES=1` writes copies instead: run it that way before going back to a version from before the recipes, whose gateway answers 404 for them), plus Docker (the geocoder's image cuts each region's search index from `data/geocoder/index`) and outgoing requests to Wikidata and Wikipedia for the places' texts (cached in `data/offline-wiki/`; the first run takes hours, set `WIKI_USER_AGENT` to a contact of yours, `OFFLINE_WIKI=0` leaves the texts out; `SEARCH_ONLY=1` only adds a search index to the listed builds that have none, `PACK_ONLY=1` only the packed routing tiles the app downloads, [android.md](android.md#packed-routing-tiles)) ([android.md](android.md#offline)) |
 
 **The daily transit refresh** has two modes, chosen with `TRANSIT_REFRESH` in `infra/.env`.
 `install-transit-timer.sh` reads it and writes it into the service, so the service and what
@@ -903,15 +1155,17 @@ monitor's grace (until 07:00 UTC) is what catches a day without an upload, for i
 once the dispatch token has expired (`journalctl --user -u owm-transit-dispatch`: HTTP 401). On a runner (2026-12-09, nothing cached): downloads 51 s, import
 1.5 min with an 8.2 GB peak (zipped feeds, page cache included), 84 GB of disk free (more than the 14 GB GitHub promises); the whole run ~3.5 min.
 
-1. It restores the feed files of the last run from the Actions cache, with the publishers'
-   file times, so `download-transit.sh` asks with `If-Modified-Since` as the box did: DELFI's
-   636 MB come again only when DELFI publishes a new file (304 on most days), OpenOV's
-   ~270 MB daily. A changed set of feeds is cached under a new key and the older entries are
-   deleted once the new one is listed (one ~0.93 GB entry of the repository's 10 GB). Pull
-   requests only restore it. A week without a run lets the cache expire, and so does the
-   repository going over 10 GB of caches (on 2026-12-11 the Android jobs' Gradle caches
-   pushed it out): the next run downloads everything once, and a feed whose server is down
-   then has no older file, which fails the run before the import.
+1. It restores the last good file of every feed from the **draft release** `transit-feeds`
+   (`transit-store.py`), with the publishers' file times and ETags, so `download-transit.sh`
+   asks only for newer files: DELFI's 636 MB come again only when DELFI publishes a new file,
+   OpenOV's ~270 MB daily. After the upload the run stores what changed. A release has no
+   limit on its total size and doesn't expire. The Actions cache, used until December 2026,
+   has 10 GB for the whole repository, and the Android jobs' Gradle caches pushed the feeds
+   out on 2026-12-11. A draft is visible only to people who can write to the repository, so
+   the feeds aren't republished: **don't publish it**. If it is deleted, the next run downloads
+   every feed again. Pull requests don't use it (a fork's token can't see drafts) and download
+   every feed. Which files are accepted, what happens to a feed that breaks the import and
+   when a run fails: [data-sources/transit.md#feeds](data-sources/transit.md#feeds).
 2. `import-transit.sh build` with the [GTFS ticketing fix](data-sources/transit.md#import).
    Before downloading feeds, the runner restores the MOTIS image from the Actions cache
    (keyed by `build-transit-motis.sh` and the patches) or builds it on a miss. A cold build
@@ -919,19 +1173,23 @@ once the dispatch token has expired (`journalctl --user -u owm-transit-dispatch`
    dependency downloads). Every run checks four trips and their ticket links on a tiny
    local feed. Only an image that passes gets cached. After importing the real feeds, the
    runner checks the addresses in the result with the box's own `refresh-transit.sh check`,
-   so a change the box would refuse fails its pull request.
+   so a change the box would refuse fails its pull request. With hundreds of feeds the runner's
+   disk is too small for their text: `scripts/ci/runner-disk.sh` then makes room first
+   ([data-sources/transit.md](data-sources/transit.md#import-memory)).
 3. `upload-transit.sh` rsyncs `data/transit/build/data` into the box's
-   `data/transit/upload/data` (yesterday's copy is rsync's basis; how much that saves isn't
-   measured: OpenOV renumbers its trips every night), then `manifest.sha256` (every file's
-   SHA-256). A feed whose download failed is in the import with its older file (from the
-   cache), so one publisher's outage doesn't hold the other countries back: the import lists
-   it in `.stale-feeds`, and the run fails after the upload.
+   `data/transit/upload/data`, compressed (0.40 GB of 2.27 on 2026-12-23), then
+   `manifest.sha256` (every file's SHA-256). The box deletes the upload once it is live: until
+   2026-12 it kept it as rsync's basis, which took 2.2 GB there and still sent 0.86 GB a day
+   (OpenOV renumbers its trips every night). A feed that failed is in the import with its older
+   file, so one publisher's outage doesn't hold the other countries back. When somebody should
+   look (a required feed too old, many failures at once), the import names the feeds in
+   `.stale-feeds`, and the run fails after the upload.
 
 On the box, `owm-transit-upload.path` starts `owm-transit-refresh` when a manifest is waiting
 (also after a reboot). The refresh takes the manifest out of the upload directory, copies the
-data to `data/transit/live.upload`, accepts it only if the copy holds exactly the files the
+data to `data/transit/upload.partial`, accepts it (as `live.upload`) only if the copy holds exactly the files the
 manifest lists with those contents (regular files only), and only if its MOTIS config and
-feed lists name no address that the box's own `transit-feeds.sh` doesn't list (or the
+feed lists name no address that the box's own `transit-feeds.jsonl` doesn't list (or the
 transit service's realtime relay), and only if it is newer than the live data; then it
 swaps it in like its own import. The copy (2.4 GB with the Swiss timetable; a full copy on the box's ext4, no reflinks) is what makes a new upload arriving meanwhile
 harmless. In this mode the box doesn't import: a day without an upload is a day without a run, and
@@ -939,8 +1197,8 @@ the refresh check on healthchecks.io (cron `0 5 * * *`, grace 2 h) alerts. So do
 import (the workflow fails and uploads nothing), a rejected upload and a failed swap (the
 run exits with an error); yesterday's data stays live in each case. An upload whose
 `.stale-feeds` names feeds is swapped in, and then the run exits with an error that names
-them, like an import on the box with a failed download: the other countries are fresh, and
-the monitor alerts all the same. A pull request that changes
+them, like an import on the box: the other countries are fresh, and the monitor alerts all the
+same. The import's report on single feeds is in the box's log too, and so in the monitor's. A pull request that changes
 the import scripts runs the import too, without the upload. A run from the Actions tab
 (`workflow_dispatch` on main) uploads as well.
 
@@ -1029,10 +1287,11 @@ GitHub, more code on the box (the API and the artifact's zip), and a token that 
 **When the import outgrows the runner.** A public repository's standard Linux runner has
 4 vCPU, 16 GB RAM and 14 GB of SSD (checked 2026-12-09; 84 GB were free); the import needs
 5.2 GB of heap for DE + NL + LU + CH (4.7 GB without CH on 2026-12-11; 7.8 GB before the feeds were
-unpacked into folders), so
-`TRANSIT_IMPORT_MEM=13g` leaves room for growth. Austria or France each add
-their timetable to the same import. How far that goes:
-[research/2026-12-transit-import-scaling.md](research/2026-12-transit-import-scaling.md). Beyond ~13 GB: run the same three steps
+unpacked into folders). With the swap the workflow sets up, all of Europe fits into
+memory: 17.1 GB of heap, 13 min
+([data-sources/transit.md](data-sources/transit.md#import-memory), measured 2026-12-23). The
+disk is the next limit: 58 GB of unpacked feeds and 21 GB of results, with ~52 GB free. If it
+is ever too much: run the same three steps
 (`download-transit.sh`, `import-transit.sh build`, `upload-transit.sh`) on an hourly cloud
 server (`hcloud-build-server.sh`; a few cents a day, an estimate) with the same
 restricted key, or a larger GitHub runner (paid).
@@ -1123,19 +1382,19 @@ reachable from the serve host over ssh (except with `local`, below). With `TILES
 the serve host also needs python3, curl and `data/bin/pmtiles` (downloaded from GitHub if
 missing). **Disk on the serve host:** live data ~35–50 GB
 (Valhalla ~10, geocoder ~5.5, MOTIS ~2.1, tiles ~12, places caches up to ~4, feeds ~1, the
-offline regions ~5: their search indexes and the packed graph, plus the previous map and graph
-while the regions of before are still listed; the Photon fallback adds ~15 if kept); an update stages ~27 GB next
+offline regions ~5: their search indexes and the packed graph, plus the previous map and packed
+graph while the regions of before are still listed; Valhalla ~4.5 and MOTIS ~0.6 with
+[packed data files](#packed-data-files); the Photon fallback adds ~15 if kept); an update stages ~27 GB next
 to it (routing graph ~7.5, geocoder ~5.5, MOTIS ~2.1, tiles ~12: the tiles phase's
 downloads in `data/tiles/.next`, the fetched ones while `--delay-updates` holds both
 versions) and the previous graph stays until the new one is verified; the search phase
-needs ~16 GB of temporary files while it builds (index format 2; format 3's index is less
-than half the size and its build needs ~1 GB, an estimate from BE + LU:
-[research](research/2026-12-search-index-size.md)) and keeps the Photon dumps (~3.3 GB) and
+needs ~2 GB of temporary files next to the new index while it builds
+([research](research/2026-12-search-index-europe.md)) and keeps the Photon dumps (~3.3 GB) and
 the address registers (~2.5 GB): **~90–120 GB peak**.
 
 #### The tiles phase
 
-The basemap (~9.4 GB), the world overview (~0.6 GB) and the terrain (~1.5 GB) are not built,
+The basemap (~9.4 GB), the world overview (~0.6 GB) and the terrain (~1.9 GB) are not built,
 only cut out of Protomaps' and Mapterhorn's planet files (`pmtiles extract`); only the road
 shields' tiles (~190 MB) are built from the new basemap there (`build-shields.sh`,
 [map-style.md](map-style.md#road-shields)), as they sit on its road pieces. With
@@ -1144,12 +1403,25 @@ from the build host: on its 1 Gbit/s line that is faster than any upload, and th
 from a home machine shrinks by ~10 GB (for all of Europe it would be most of the ~100 GB).
 
 - **Same scripts as the build:** this checkout's `download.sh`, `download-terrain.sh`,
-  `regions.sh` and `build-shields.sh` are sent to `data/jobs/tile-scripts` on the serve host, so
-  the region and the tile schema check are this checkout's, whatever the serve host's own
-  checkout is. The shield builder goes along bundled with its dependencies into one file
+  `regions.sh`, `convert-tiles.sh` and `build-shields.sh` are sent to `data/jobs/tile-scripts`
+  on the serve host, so the region and the tile schema check are this checkout's, whatever the
+  serve host's own checkout is. The shield builder goes along bundled with its dependencies into one file
   (`apps/web/scripts/bundle-shield-builder.ts`, so this checkout needs `pnpm install`) and runs
   in a `node:24-bookworm-slim` container with a low CPU weight: the box has no Node.
   `TILES_REGION` (an outline file) is not sent along: use `TILES_ON=build` with it.
+- **The basemap made smaller:** `convert-tiles.sh` and the rules (`apps/tiles/keep.json`) go along
+  too and leave out of the new basemap what no app reads ([map-style.md](map-style.md#slim-tiles))
+  while it is downloaded. It runs in the `tiles` image of the version in the box's
+  `infra/.env` (else `TILES_IMAGE`), with a low CPU weight and 1 GB at most. The job stops before
+  the download if there is no such image: deploy first, or `SLIM_BASEMAP=0`. The whole
+  basemap is never on the disk, only the slim one as it grows (`basemap.slim.pmtiles.part` in
+  `data/tiles/.next`). A run cut short goes on from there, with the same Protomaps build as long as
+  they have it.
+- **The terrain gets smaller there** ([coarser height steps](data-sources/terrain.md#coarser-height-steps)):
+  `convert-tiles.sh` runs CI's `tiles` image of the version the box runs (`infra/.env`), with a
+  low CPU weight and at most 1 GB of memory. If that version has none yet, the extract is used as
+  it is. While it converts, the extract and the new file are both on the disk (the check before
+  the download counts them). After a kill or a reboot the next run goes on from there.
 - **The live services first:** it runs detached (log in `data/jobs/tiles.log`) with
   `nice -n 19` (and `ionice -c 2 -n 7`, which only works with the bfq/cfq I/O schedulers:
   openwebmap.org's disk uses `none`, there the 1 Gbit/s line caps the writes at ~125 MB/s).
@@ -1190,9 +1462,11 @@ downloads them and builds the index itself instead of an upload. Measured on the
 Photon downloads, 5 min of registers, 69 min of import at its low CPU weight (18–24 min on
 an idle desktop); the import's own memory peaked at 4.1 GB (RSS with the mapped files
 5.2 GB, its container with cache 5.5 GB). With format 3 on 2026-12-11 (dumps already
-there): 68 min of import, 4.3 GB of its own memory (RSS 5.3 GB). The
-home machine then neither downloads the dumps nor builds the index, and its peak drops from
-~18 GB to the routing graph's ~12 GB.
+there): 68 min of import, 4.3 GB of its own memory (RSS 5.3 GB). The builder of 2026-12-23 uses
+all its threads in every phase: 10.4 min and 1.7 GB of its own for all seven countries on a GitHub
+runner with 4 vCPU ([research](research/2026-12-search-index-europe.md)), not measured on the box
+yet. The home machine then neither downloads the dumps nor builds the index, and its peak drops
+from ~18 GB to the routing graph's ~12 GB.
 
 - **Same scripts, served binary.** This checkout's `import-geocoder.sh`, `check-search-index.py`,
   `download.sh`, `download-addresses.sh` (with the register parsers) and `regions.sh` go to
@@ -1217,7 +1491,7 @@ home machine then neither downloads the dumps nor builds the index, and its peak
   for format 2, whose build needed ~2.8× its index of temporary files: the temporary files,
   the new index, an OSM-only index to compare the registers with when the live one can't be
   read, dumps and registers; once the dumps are downloaded it checks again from their size,
-  2.5× them for format 3, which is what counts when the region grew since the live index
+  3× them for format 3, which is what counts when the region grew since the live index
   was built) and the memory (`SEARCH_MIN_MEM_GB`, 7 GB available). Its
   containers run with `--cpu-shares 128` (the live services have the default 1024) and in the
   idle I/O class (`ionice -c 3` inside: `nice`/`ionice` on the script wouldn't reach them,
@@ -1322,8 +1596,11 @@ terrain and elevation tiles already in your `data/`.
 - **Restarts:** the build and the transfer run detached and survive a closed terminal, not a
   reboot (`update-region.sh` keeps the machine from suspending while it builds; the
   transfer doesn't). An interrupted build has to run again (`... local <serve-host>`); after
-  a finished build, start at the transfer (`... local <serve-host> fetch swap`), and rsync
-  resumes where it stopped.
+  a finished build, start at the transfer, and rsync resumes where it stopped:
+  `STEPS='download tiles terrain overture worship search routing overlays'
+  scripts/data/remote-build.sh local <serve-host> fetch swap`. The `STEPS` are
+  `monthly-update.sh`'s: without them `transit` is in it too, and an old import on this
+  machine would replace the box's daily timetables.
 
 **A new serve host** also needs the map fonts once (the sprite is part of the web app):
 `scripts/data/download.sh assets` (a git clone into `data/assets`, served under

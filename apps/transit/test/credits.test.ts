@@ -1,0 +1,77 @@
+// The page naming the timetables' publishers (src/credits.ts).
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { REALTIME_PUBLISHERS, TIMETABLE_PUBLISHERS } from "@openwebmap/shared/transit-credits";
+import { expect, it } from "vitest";
+import { type CreditedFeed, creditsPage, loadCredits } from "../src/credits.ts";
+import { type AppDeps, createApp } from "../src/server.ts";
+
+const FEEDS: CreditedFeed[] = [
+  {
+    country: "fr",
+    credit: 'Ville <script>alert("x")</script>',
+    url: "javascript:alert(1)",
+    licence: "Licence Ouverte 2.0",
+    licenceUrl: "https://www.etalab.gouv.fr/licence-ouverte-open-licence/",
+    updated: "2026-12-20",
+  },
+  { country: "de", credit: "DELFI e.V.", url: "https://a.example/?a=1&b=2", licence: "CC BY 4.0" },
+  { country: "de", credit: "DELFI e.V.", url: "https://a.example/?a=1&b=2", licence: "CC BY 4.0" },
+  { country: "de", credit: "DELFI e.V.", licence: "CC BY-SA 4.0", realtime: true },
+  { country: "eu", credit: "Flix", licence: "ODbL" },
+];
+
+it("names every publisher once, by country, with licence and date, and trusts no text", () => {
+  const page = creditsPage(FEEDS, "de");
+  expect([...page.matchAll(/<h2>(.*?)<\/h2>/g)].map((m) => m[1])).toEqual([
+    "Deutschland",
+    "Frankreich",
+    "Grenzüberschreitend",
+  ]);
+  // the timetable, and the alerts under a licence of their own
+  expect(page.match(/DELFI e\.V\./g)).toHaveLength(2);
+  expect(page).toContain("<bdi>DELFI e.V.</bdi> (Verspätungen und Meldungen)</td><td>CC BY-SA 4.0");
+  expect(page).toContain('href="https://a.example/?a=1&#38;b=2"');
+  expect(page).toContain('<time datetime="2026-12-20">20.12.2026</time>');
+  expect(page).not.toContain("<script>");
+  expect(page).not.toContain("javascript:");
+});
+
+it("says how the timetable is made, and that ODbL databases stay under the ODbL", () => {
+  const odbl = 'href="https://opendatacommons.org/licenses/odbl/1-0/"';
+  for (const lang of ["en", "de", "nl", "fr", "tr", "ar"]) {
+    expect(creditsPage(FEEDS, lang), lang).toContain(odbl);
+    const without = creditsPage(FEEDS.slice(0, 3), lang);
+    expect(without, lang).not.toContain(odbl);
+    expect(without, lang).toContain("/docs/data-sources/transit-timetable.md");
+  }
+});
+
+it("speaks the language asked for, then the browser's", async () => {
+  const app = createApp({ credits: FEEDS } as AppDeps);
+  const ask = async (query: string, header = "") => {
+    const res = await app.request(`/api/v1/credits${query}`, {
+      headers: { "accept-language": header },
+    });
+    expect(res.headers.get("content-type")).toMatch(/^text\/html/);
+    return (await res.text()).match(/<html[^>]*>/)?.[0];
+  };
+  expect(await ask("?lang=ar", "de")).toBe('<html lang="ar" dir="rtl">');
+  expect(await ask("", "es-AR,nl;q=0.8,en;q=0.5")).toBe('<html lang="nl">');
+  expect(await ask("?lang=xx")).toBe('<html lang="en">');
+});
+
+it("reads the running import's list, and names the build's publishers without one", () => {
+  const dir = mkdtempSync(join(tmpdir(), "owm-credits-"));
+  try {
+    const file = join(dir, "feeds.json");
+    expect(loadCredits(file).map((f) => f.credit)).toEqual(
+      [...TIMETABLE_PUBLISHERS, ...REALTIME_PUBLISHERS].map((p) => p.name),
+    );
+    writeFileSync(file, JSON.stringify(FEEDS));
+    expect(loadCredits(file)).toEqual(FEEDS);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

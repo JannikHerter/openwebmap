@@ -103,9 +103,13 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import org.openwebmap.app.core.geo.zoneAt
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Calendar
-import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -123,8 +127,8 @@ import org.openwebmap.app.core.api.outsideTransitCoverage
 import org.openwebmap.app.core.api.routeEnergy
 import org.openwebmap.app.core.api.routeLimitM
 import org.openwebmap.app.core.api.missedStop
+import org.openwebmap.app.core.geo.countryName
 import org.openwebmap.app.core.geo.cumulative
-import org.openwebmap.app.core.geo.expandedRegion
 import org.openwebmap.app.core.geo.pointAlong
 import org.openwebmap.app.core.model.BikeType
 import org.openwebmap.app.core.model.CarFuel
@@ -145,25 +149,6 @@ import org.openwebmap.app.core.text.eventTitle
 import org.openwebmap.app.core.text.formatDuration
 import org.openwebmap.app.data.Prefs
 import org.openwebmap.app.map.Sketch
-
-/** The time of day as the device shows times (12 or 24 hours). */
-internal fun clockTime(context: Context, at: Long): String = DateFormat.getTimeFormat(context).format(Date(at))
-
-/**
- * "17:50 – 18:26", with the day in front when it is not today's ("Mon 05:57 – 08:42"): the
- * next connection from a village may be the day after tomorrow's.
- */
-internal fun clockSpan(context: Context, start: Long, end: Long? = null, now: Long = System.currentTimeMillis()): String {
-    val span = clockTime(context, start) + (end?.let { " – ${clockTime(context, it)}" } ?: "")
-    val day = Calendar.getInstance().apply { timeInMillis = start }
-    val today = Calendar.getInstance().apply { timeInMillis = now }
-    val sameDay = day.get(Calendar.YEAR) == today.get(Calendar.YEAR) && day.get(Calendar.DAY_OF_YEAR) == today.get(Calendar.DAY_OF_YEAR)
-    if (sameDay) return span
-    val weekday = day.getDisplayName(Calendar.DAY_OF_WEEK, Calendar.SHORT, Locale.getDefault()).orEmpty()
-    // further than a week away the weekday alone would be the wrong one's
-    val far = kotlin.math.abs(start - now) > 6 * 24 * 3_600_000L
-    return if (far) "${DateFormat.getMediumDateFormat(context).format(Date(start))} $span" else "$weekday $span"
-}
 
 @Composable
 internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, requestLocation: () -> Unit) {
@@ -248,7 +233,12 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
         ) {
             // a car trip can be planned ahead too (the roadworks then, the usual traffic)
             // an Outing's time is its Approach's
-            if (prefs.transit || prefs.mode == TravelMode.CAR || ui.outing != null) WhenChip(ui.tripTime, ui.arriveBy, onTime = vm::setTripTime)
+            if (prefs.transit || prefs.mode == TravelMode.CAR || ui.outing != null) WhenChip(
+                ui.tripTime, ui.arriveBy,
+                // the clock of the place the time is about: the start's, or for an arrival the destination's
+                zoneOf = { arriveBy -> (if (arriveBy) ui.to else ui.from)?.lngLat?.let(::zoneAt) ?: ZoneId.systemDefault() },
+                onTime = vm::setTripTime,
+            )
             OptionsChip(count = activeOptions(prefs), open = card == DirectionsCard.OPTIONS) { toggle(DirectionsCard.OPTIONS) }
             if (prefs.transit) {
                 val count = prefs.preferredModes.size
@@ -300,13 +290,7 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
                 val uncovered = outsideTransitCoverage(vm.transitEndpoints())
                 if (uncovered != null) {
                     Text(
-                        stringResource(
-                            when (uncovered) {
-                                "be" -> R.string.transitPartlyBelgium
-                                "at" -> R.string.transitPartlyAustria
-                                else -> R.string.transitTimetablesMissing
-                            },
-                        ),
+                        stringResource(R.string.transitPartlyIn, countryName(uncovered, locale)),
                         Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("transitPartlyUncovered"),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -331,21 +315,17 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
             ui.routeLoad == RouteLoad.NO_ROUTE -> {
                 val uncovered = if (prefs.transit) outsideTransitCoverage(vm.transitEndpoints()) else null
                 StatusRow(
-                    stringResource(
-                        when {
-                            uncovered == "be" -> R.string.transitNotInBelgium
-                            uncovered == "at" -> R.string.transitNotInAustria
-                            uncovered != null -> R.string.transitTimetablesMissing
-                            prefs.transit -> R.string.transitNone
-                            else -> R.string.noRoute
-                        },
-                    ),
+                    if (uncovered != null) stringResource(R.string.transitNotIn, countryName(uncovered, locale))
+                    else stringResource(if (prefs.transit) R.string.transitNone else R.string.noRoute),
                 )
             }
             ui.routeLoad == RouteLoad.TOO_FAR ->
-                StatusRow(stringResource(R.string.routeTooFar, displayDistance(routeLimitM(prefs.mode, prefs.routeOptions), locale)))
+                StatusRow(stringResource(R.string.routeTooFar, displayDistance(ui.tooFarM ?: routeLimitM(prefs.mode, prefs.routeOptions), locale)))
             ui.routeLoad == RouteLoad.OUTSIDE_REGION ->
-                StatusRow(stringResource(if (expandedRegion) R.string.outsideRoutingArea else R.string.outsideRegion))
+                StatusRow(
+                    ui.outsideCountry?.let { stringResource(R.string.outsideRegion, countryName(it, locale)) }
+                        ?: stringResource(R.string.outsideRoutingArea),
+                )
             ui.routeLoad == RouteLoad.ERROR ->
                 StatusRow(stringResource(if (prefs.transit) R.string.transitError else R.string.routeError), onRetry = { vm.loadRoutes() })
             else -> StatusRow(
@@ -579,15 +559,16 @@ private fun TransitOptions(vm: AppViewModel, prefs: Prefs) {
  * with a menu, and the day beside it once a time is chosen.
  */
 @Composable
-private fun WhenChip(time: Long?, arriveBy: Boolean, onTime: (Long?, Boolean) -> Unit) {
+private fun WhenChip(time: Long?, arriveBy: Boolean, zoneOf: (Boolean) -> ZoneId, onTime: (Long?, Boolean) -> Unit) {
     val context = LocalContext.current
+    val zone = zoneOf(arriveBy)
     var menu by remember { mutableStateOf(false) }
     Box {
         DisclosureChip(
             label = when {
                 time == null -> stringResource(R.string.leaveNow)
-                arriveBy -> stringResource(R.string.arriveBy, clockTime(context, time))
-                else -> stringResource(R.string.departAt, clockTime(context, time))
+                arriveBy -> stringResource(R.string.arriveBy, localClock(context, time, zone))
+                else -> stringResource(R.string.departAt, localClock(context, time, zone))
             },
             open = menu,
             onClick = { menu = !menu },
@@ -602,20 +583,20 @@ private fun WhenChip(time: Long?, arriveBy: Boolean, onTime: (Long?, Boolean) ->
             }
             WhenItem(stringResource(R.string.departLabel), time != null && !arriveBy, "timeDepart") {
                 menu = false
-                pickTime(context, time) { onTime(it, false) }
+                pickTime(context, time, zoneOf(false)) { onTime(it, false) }
             }
             WhenItem(stringResource(R.string.arriveLabel), time != null && arriveBy, "timeArrive") {
                 menu = false
-                pickTime(context, time) { onTime(it, true) }
+                pickTime(context, time, zoneOf(true)) { onTime(it, true) }
             }
         }
     }
     if (time != null) {
         val locale = LocalLocale.current.platformLocale
-        val dateLabel = stringResource(R.string.tripDate, DateFormat.getMediumDateFormat(context).format(Date(time)))
+        val dateLabel = stringResource(R.string.tripDate, mediumDate(context, time, zone))
         AssistChip(
-            onClick = { pickDate(context, time) { onTime(it, arriveBy) } },
-            label = { Text(DateFormat.format(DateFormat.getBestDateTimePattern(locale, "EEEMMMd"), time).toString()) },
+            onClick = { pickDate(context, time, zone) { onTime(it, arriveBy) } },
+            label = { Text(Instant.ofEpochMilli(time).atZone(zone).format(DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, "EEEMMMd"), locale))) },
             leadingIcon = { OwmIcon(R.drawable.ic_calendar, null, size = 18.dp) },
             shape = CircleShape,
             modifier = Modifier.testTag("tripDate").semantics {
@@ -1073,9 +1054,9 @@ private fun ModeLabel(icon: Int, name: String, chosen: Boolean, time: String?) {
     }
 }
 
-/** The system's clock dialog; the day stays the one of `current` (today without one). */
-private fun pickTime(context: Context, current: Long?, onPicked: (Long) -> Unit) {
-    val at = Calendar.getInstance().apply { current?.let { timeInMillis = it } }
+/** The system's clock dialog, on the clocks of a zone; the day stays the one of `current` (today without one). */
+private fun pickTime(context: Context, current: Long?, zone: ZoneId, onPicked: (Long) -> Unit) {
+    val at = Calendar.getInstance(TimeZone.getTimeZone(zone)).apply { current?.let { timeInMillis = it } }
     TimePickerDialog(
         context,
         { _, hour, minute ->
@@ -1091,8 +1072,8 @@ private fun pickTime(context: Context, current: Long?, onPicked: (Long) -> Unit)
     ).show()
 }
 
-private fun pickDate(context: Context, current: Long, onPicked: (Long) -> Unit) {
-    val at = Calendar.getInstance().apply { timeInMillis = current }
+private fun pickDate(context: Context, current: Long, zone: ZoneId, onPicked: (Long) -> Unit) {
+    val at = Calendar.getInstance(TimeZone.getTimeZone(zone)).apply { timeInMillis = current }
     DatePickerDialog(
         context,
         { _, year, month, day ->
@@ -1336,8 +1317,8 @@ private fun RouteCard(
                 val context = LocalContext.current
                 val at = route.departAt
                 if (at != null || arrives) Text(
-                    if (at != null) clockSpan(context, at, at + (route.timeS * 1000).toLong())
-                    else stringResource(R.string.arriveAround, clockTime(context, System.currentTimeMillis() + (route.timeS * 1000).toLong())),
+                    if (at != null) clockSpan(context, at, route.startZone, at + (route.timeS * 1000).toLong(), route.endZone)
+                    else stringResource(R.string.arriveAround, localClock(context, System.currentTimeMillis() + (route.timeS * 1000).toLong(), route.endZone)),
                     Modifier.testTag("routeClock"),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1561,7 +1542,7 @@ internal fun DirectionsFooter(vm: AppViewModel, ui: UiState, prefs: Prefs) {
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 12.dp).routeDim(dim)) {
                     // a trip planned ahead arrives after its own departure, not after now
-                    val arrival = clockTime(context, (route.departAt ?: System.currentTimeMillis()) + (route.timeS * 1000).toLong())
+                    val arrival = localClock(context, (route.departAt ?: System.currentTimeMillis()) + (route.timeS * 1000).toLong(), route.endZone)
                     // one line, as the web app's: the time first, then how far and when it arrives
                     Row(Modifier.fillMaxWidth().testTag("routeSummary").semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.Bottom) {
                         Text(

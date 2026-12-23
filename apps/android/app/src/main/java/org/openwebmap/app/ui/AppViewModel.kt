@@ -86,10 +86,11 @@ import org.openwebmap.app.core.api.insertIndex
 import org.openwebmap.app.core.api.searchAlongRoute
 import org.openwebmap.app.core.api.namedStopsAhead
 import org.openwebmap.app.core.geo.BBox
-import org.openwebmap.app.core.geo.COUNTRIES_BOUNDS
+import org.openwebmap.app.core.geo.OutsideRegion
+import org.openwebmap.app.core.geo.servedRegion
+import org.openwebmap.app.core.geo.outsideRegion
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.PIVOT_POSITION_MAX_AGE_MS
-import org.openwebmap.app.core.geo.REGION_BOUNDS
 import org.openwebmap.app.core.geo.bboxOf
 import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.geo.searchPivot
@@ -118,10 +119,12 @@ import org.openwebmap.app.core.api.ChargeLocation
 import org.openwebmap.app.core.api.ComplaintResult
 import org.openwebmap.app.core.api.FUEL_MAX_SOURCES
 import org.openwebmap.app.core.api.FuelMaxPrices
+import org.openwebmap.app.core.api.FuelSource
 import org.openwebmap.app.core.api.FuelStation
 import org.openwebmap.app.core.api.ParkSpot
 import org.openwebmap.app.core.api.MTSK_SOURCE
 import org.openwebmap.app.core.api.assignStations
+import org.openwebmap.app.core.api.isFeedStation
 import org.openwebmap.app.core.api.isFuelStation
 import org.openwebmap.app.core.api.listFuelKind
 import org.openwebmap.app.core.api.maxPricesAt
@@ -199,6 +202,7 @@ import org.openwebmap.app.core.trip.rankMeetingPlaces
 import org.openwebmap.app.core.trip.roundTripPoints
 import org.openwebmap.app.core.text.parseTrack
 import org.openwebmap.app.core.geo.lineLength
+import org.openwebmap.app.core.geo.zoneAt
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -340,6 +344,8 @@ data class TourDesign(
     val suggestions: List<TourSuggestion> = emptyList(),
     /** Starts found near the goal (with none of them a connection there and back: says so). */
     val starts: Int = 0,
+    /** Where the trips leave: their times are on the clock there. */
+    val home: LngLat? = null,
 )
 
 /** Stages being asked, there, or why not (no home known, failed, the service has no hiking routes). */
@@ -464,6 +470,10 @@ data class UiState(
     val selectedRoute: Int = 0,
     /** `LOADING` with routes: the ones on the screen are being replaced (options changed). */
     val routeLoad: RouteLoad = RouteLoad.IDLE,
+    /** With OUTSIDE_REGION: the country without our roads, if known. */
+    val outsideCountry: String? = null,
+    /** With TOO_FAR: the router's limit in metres, if it named one. */
+    val tooFarM: Double? = null,
     /** Public transport: the connections found. */
     val transitSearch: TransitSearch? = null,
     /** Direct shared rides, kept separate so Back restores the bike routes or connections. */
@@ -608,7 +618,7 @@ data class UiState(
     val categoryFilterBase: List<Place>
         get() = if (nearbyHours == null && chargerFilters.isEmpty()) categoryPlaces
         else {
-            val at = nearbyHours?.clock()
+            val at = nearbyHours?.at()
             categoryPlaces.filter { p ->
                 (at == null || p.isOpenAt(at)) &&
                     // the plug filters are the charging stations': the other kinds stay
@@ -649,8 +659,14 @@ enum class LiveStart { IDLE, STARTING, FAILED, NO_LOCATION }
  */
 data class LiveCount(val free: Int, val total: Int?, val parking: Boolean, val source: String? = null)
 
-/** A gas station's price in the list: its own (MTS-K), or the country's maximum price (`max`). */
-data class FuelBadge(val kind: String, val price: Double, val max: Boolean, val source: String)
+/**
+ * A gas station's price in the list: its own (`station`'s, with its publisher `feed` unless it
+ * is MTS-K), or the country's maximum price (`max`).
+ */
+data class FuelBadge(
+    val kind: String, val price: Double, val max: Boolean, val source: String,
+    val station: FuelStation? = null, val feed: FuelSource? = null,
+)
 
 /**
  * A charging station's, car park's or gas station's live state on its card, asked for again
@@ -665,6 +681,8 @@ data class PlaceLive(
     /** How busy another place is, where its operator publishes counts. */
     val occupancy: VenueOccupancy? = null,
     val fuel: FuelStation? = null,
+    /** Who publishes `fuel`; none for MTS-K's. */
+    val fuelSource: FuelSource? = null,
     val fuelMax: FuelMaxPrices? = null,
 )
 
@@ -1357,6 +1375,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun setShowTraffic(show: Boolean) = c.settings.update { it.copy(showTraffic = show) }
     fun setAlwaysShowScale(always: Boolean) = c.settings.update { it.copy(alwaysShowScale = always) }
 
+    fun refreshRegion() {
+        viewModelScope.launch { c.region.refresh() }
+    }
+
     private fun syncTraffic() {
         trafficFeed.setEnabled(prefs.value.showTraffic && !c.offlineActive && _ui.value.liveView == null)
     }
@@ -1420,7 +1442,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (_ui.value.liveView == null) {
             beforeLive = viewCenter?.let { CameraCommand.JumpTo(it, viewZoom) }
                 ?: prefs.value.camera?.let { (lon, lat, zoom) -> CameraCommand.JumpTo(LngLat(lon, lat), zoom) }
-                ?: CameraCommand.Fit(COUNTRIES_BOUNDS, animate = false)
+                ?: CameraCommand.Fit(servedRegion.value.bounds, animate = false)
         }
         _ui.update { it.copy(liveView = LiveViewUi(link, if (link == null) LiveViewStatus.OTHER_SERVER else LiveViewStatus.LOADING)) }
         syncTraffic()
@@ -2348,7 +2370,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val state = _ui.value
                 val (answer, feedRadiusKm) = c.computeForServer(server) {
                     val ask = state.nearbyAsk
-                    val at = state.nearbyHours?.clock()
+                    val at = state.nearbyHours?.at()
                     c.geocoder.nearbyPlaces(
                         categories, center, radiusKm, ask?.activeCuisine, ask?.activeFilters.orEmpty(),
                         hasIndex = c.offlineSearch.available().isNotEmpty(),
@@ -2457,12 +2479,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         if (fuel != null) {
-            // stations with prices (MTS-K) that the search index doesn't have
+            // stations with prices that the search index doesn't have
             val feed = fuel.await()
             val matched = assignStations(places.filter { fuelRow(it, categories) }, feed).values.map { it.id }.toSet()
             for (station in feed) {
                 if (station.id in matched || distanceM(center, station.at) > radiusKm * 1000) continue
-                added += placeFromStation(station)
+                added += placeFromStation(station, strings.language)
             }
         }
         val found = if (added.isEmpty()) places else (places + added).sortedBy { distanceM(center, it.lngLat) }
@@ -2550,15 +2572,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (res != null) {
             // feed stations added to the list carry their own id: theirs, and not an OSM one's
             val listed = stations.map { it.id }.toSet()
-            val byId = HashMap(assignStations(stations.filter { !it.id.startsWith("mtsk:") }, res.stations.filter { it.id !in listed }))
+            val byId = HashMap(assignStations(stations.filter { !isFeedStation(it.id) }, res.stations.filter { it.id !in listed }))
             for (s in res.stations) if (s.id in listed) byId[s.id] = s
             val caps = stations.associate { it.id to maxPricesAt(it, res.max) }
             val kind = listFuelKind(byId.values.map { it.prices } + caps.values.mapNotNull { it?.prices })
             if (kind != null) for (p in stations) {
-                val own = byId[p.id]?.prices?.get(kind)
+                val station = byId[p.id]
+                val own = station?.prices?.get(kind)
                 val cap = caps[p.id]?.prices?.get(kind)
                 when {
-                    own != null -> fuel[p.id] = FuelBadge(kind, own, max = false, source = MTSK_SOURCE)
+                    own != null -> {
+                        val feed = res.sources[station.source]
+                        fuel[p.id] = FuelBadge(kind, own, max = false, source = feed?.name ?: MTSK_SOURCE, station = station, feed = feed)
+                    }
                     cap != null -> fuel[p.id] = FuelBadge(kind, cap, max = true, source = caps[p.id]?.source?.let { FUEL_MAX_SOURCES[it] ?: it } ?: "")
                 }
             }
@@ -2627,8 +2653,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             isFuelStation(place) -> {
                 // no answer: the card keeps the prices it shows (and an open report its text)
                 val res = c.fuel.inBox(boxAround(place.lngLat, 200.0)) ?: return
+                val station = if (isFeedStation(place.id)) res.stations.firstOrNull { it.id == place.id } else assignStations(listOf(place), res.stations)[place.id]
                 PlaceLive(
-                    fuel = if (place.id.startsWith("mtsk:")) res.stations.firstOrNull { it.id == place.id } else assignStations(listOf(place), res.stations)[place.id],
+                    fuel = station,
+                    fuelSource = station?.let { res.sources[it.source] },
                     fuelMax = maxPricesAt(place, res.max),
                 )
             }
@@ -3415,6 +3443,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val home = c.places.places.value.saved.firstOrNull { it.label == PlaceLabel.HOME }?.place?.lngLat
                 ?: c.location.awaitRecentFix(15_000)?.lngLat
                 ?: return@launch done(OutingStatus.NO_START)
+            _ui.update { u -> u.copy(tourDesign = u.tourDesign?.copy(home = home)) }
             val s = _ui.value
             // a Tour is a hike: the hiking level chosen counts, a wheelchair doesn't hike up
             val input = DesignInput(goal, home, approach, s.tripTime, s.arriveBy, routing.copy(wheelchair = false), prefs.value.regionalOnly)
@@ -3456,7 +3485,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * else this morning or the next.
      */
     fun showHikes(route: HikesRoute? = null) {
-        _ui.update { it.copy(hikes = HikesUi(timeMs = it.tripTime ?: hikingDay(System.currentTimeMillis()), route = route)) }
+        // this morning where the trip or the route begins
+        val start = route?.at ?: c.places.places.value.saved.firstOrNull { it.label == PlaceLabel.HOME }?.place?.lngLat
+        val zone = start?.let(::zoneAt) ?: java.time.ZoneId.systemDefault()
+        _ui.update { it.copy(hikes = HikesUi(timeMs = it.tripTime ?: hikingDay(System.currentTimeMillis(), zone), route = route)) }
         push(Panel.HIKES)
         loadHikes()
     }
@@ -4065,6 +4097,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** MOTIS ignores any intermediate stops left over from driving. */
     fun transitEndpoints(): List<LngLat> = listOfNotNull(transitFrom, _ui.value.to?.lngLat)
 
+    /** The router was asked first: this only says why it has no way. */
+    private fun noRoute(outside: OutsideRegion?) = if (outside != null) RouteLoad.OUTSIDE_REGION else RouteLoad.NO_ROUTE
+
     private suspend fun loadTransit(start: LngLat, to: Place, s: UiState, server: String) {
         transitFrom = start
         try {
@@ -4073,16 +4108,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val plan = c.computeForServer(server) { c.transit.plan(query) }
             val found = plan.itineraries.isNotEmpty() || plan.walk != null
             val quickest = quickestS(plan)
+            val outside = if (found) null else outsideRegion(transitEndpoints())
             _ui.update {
                 it.copy(
                     transitSearch = TransitSearch(plan, time, s.arriveBy, prefs.value.fewerTransfers, prefs.value.preferredModes),
-                    routeServer = server, routeLoad = if (found) RouteLoad.READY else RouteLoad.NO_ROUTE,
+                    routeServer = server, routeLoad = if (found) RouteLoad.READY else noRoute(outside), outsideCountry = outside?.country,
                     modeTimes = if (quickest != null) it.modeTimes + (TRANSIT_TAB to quickest) else if (!found) it.modeTimes + (TRANSIT_TAB to null) else it.modeTimes,
                 )
             }
             if (found) fitTransit()
         } catch (e: TransitException) {
-            _ui.update { it.copy(transitSearch = null, routeLoad = if (e.noRoute) RouteLoad.NO_ROUTE else RouteLoad.ERROR, modeTimes = it.modeTimes + (TRANSIT_TAB to null)) }
+            val outside = if (e.noRoute) outsideRegion(transitEndpoints()) else null
+            _ui.update { it.copy(transitSearch = null, routeLoad = if (e.noRoute) noRoute(outside) else RouteLoad.ERROR, outsideCountry = outside?.country, modeTimes = it.modeTimes + (TRANSIT_TAB to null)) }
         }
     }
 
@@ -4375,13 +4412,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 if (!c.location.hasPermission) _locationRequests.trySend(Unit)
                 return@launch
             }
-            // the router has no roads beyond the region: say so rather than "too far"
-            if (!REGION_BOUNDS.contains(start) || !REGION_BOUNDS.contains(to.lngLat)) {
-                modeComparison = null
-                _ui.update { it.copy(routes = emptyList(), incidents = emptyList(), routeLoad = RouteLoad.OUTSIDE_REGION) }
-                clearModeTimes()
-                return@launch
-            }
             val currentMode = if (transit) TRANSIT_TAB else mode.name
             val waypoints = listOf(start) + s.via.map { it.lngLat } + to.lngLat
             c.ensureServer(server)
@@ -4478,12 +4508,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 ) comparison.plans[mode] = ModeComparison.Plan(preview.routes, bounds, bike?.requestedAt ?: requestedAt)
             } catch (e: RoutingException) {
                 modeComparison = null
+                // the router has no roads beyond the region: say so rather than "too far"
+                val outside = if (e.tooFar || e.noRoute) outsideRegion(waypoints) else null
                 _ui.update {
                     it.copy(
                         routes = emptyList(),
                         incidents = emptyList(),
                         modeTimes = it.modeTimes + (currentMode to null),
+                        outsideCountry = outside?.country,
+                        tooFarM = e.limitM,
                         routeLoad = when {
+                            outside != null -> RouteLoad.OUTSIDE_REGION
                             e.tooFar -> RouteLoad.TOO_FAR
                             e.noRoute -> RouteLoad.NO_ROUTE
                             else -> RouteLoad.ERROR

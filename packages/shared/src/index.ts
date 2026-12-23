@@ -31,7 +31,17 @@ export type SourceId =
   | "hamburg"
   | "hamburg-flow"
   | "miv"
-  | "cita-flow";
+  | "cita-flow"
+  | "dgt"
+  | "bison-fute"
+  | "bison-fute-flow"
+  | "bordeaux-flow"
+  | "rennes-flow"
+  | "digitraffic"
+  | "digitraffic-tms"
+  | "eismoinfo"
+  | "eismoinfo-flow"
+  | "vegagerdin";
 
 export type TrafficEventKind =
   | "closure"
@@ -574,27 +584,58 @@ export interface VenueOccupancy {
 
 /**
  * e5: Super 95 E5, e10: Super 95 E10, super98: Super Plus 98, diesel: road diesel (B7),
- * lpg: autogas. Germany's market transparency unit (MTS-K) reports e5, e10 and diesel.
+ * lpg: autogas, e85: ethanol (France). Germany's market transparency unit (MTS-K) reports
+ * e5, e10 and diesel.
  */
-export type FuelKind = "e5" | "e10" | "super98" | "diesel" | "lpg";
+export type FuelKind = "e5" | "e10" | "super98" | "diesel" | "lpg" | "e85";
 
 /** Prices in €/l including VAT, as published (3 decimals). */
 export type FuelPrices = Partial<Record<FuelKind, number>>;
 
-/** One station's own prices (DE: MTS-K, once we are an approved consumer information service). */
+/**
+ * One station's own prices (FR, IT, PT: the state's open data; DE: MTS-K, once we are an
+ * approved consumer information service).
+ */
 export interface FuelStation {
-  /** "mtsk:<the station's MTS-K UUID>". */
+  /** "mtsk:<the station's MTS-K UUID>", "fuel:<feed>:<the publisher's number>". */
   id: string;
+  /** Empty where the feed names no stations (France). */
   name: string;
   brand?: string;
   /** "Mehringdamm 12, 10961 Berlin": the station's master data, shown with its prices. */
   address?: string;
   lngLat: Position;
   prices: FuelPrices;
-  /** When the station last changed a price (ISO). */
+  /** ISO code in lower case; missing for MTS-K's, all of them German. */
+  country?: string;
+  /**
+   * When the station last changed a price (ISO). The open feeds' times are the station's own
+   * clock with its offset: "2026-12-18T10:08+01:00".
+   */
   updated?: string;
-  /** mtsk: live data; example: the development fixture, never real prices. */
-  source: "mtsk" | "example";
+  /** The prices reported earlier than `updated`, each with its time. */
+  times?: Partial<Record<FuelKind, string>>;
+  /** Fuels only sold with service, at this price (Italy); the others are self-service. */
+  served?: FuelKind[];
+  /**
+   * mtsk: live data; example: the development fixture, never real prices; the others are in
+   * the answer's `sources`.
+   */
+  source: string;
+}
+
+/**
+ * Who publishes a country's station prices, as the apps show it. It comes with the answer, so
+ * a further country needs no update of the apps.
+ */
+export interface FuelSource {
+  /** The publisher, with the licence's name if there is one. */
+  name: string;
+  url: string;
+  /** What the pumps there call the fuels ("Gazole"); FUEL_LABELS where one is missing. */
+  names?: Partial<Record<FuelKind, string>>;
+  /** What they call a price with service ("servito"). */
+  served?: string;
 }
 
 /** A country's official maximum pump prices (BE, LU): stations may sell for less, not more. */
@@ -609,6 +650,11 @@ export interface FuelMaxPrices {
 
 export interface FuelResponse {
   stations: FuelStation[];
+  /**
+   * The publishers of `stations`, by `source`. Those are only sent to a client that says it
+   * credits them from here (`&credits=1`): older apps would name MTS-K.
+   */
+  sources?: Record<string, FuelSource>;
   /** Every country's maximum prices we know (two small entries): the client picks by place. */
   max: FuelMaxPrices[];
 }
@@ -645,7 +691,10 @@ export type WarningSeverity = "moderate" | "severe" | "extreme";
 
 export interface WeatherWarning {
   id: string;
-  /** DWD EC_GROUP, e.g. WIND, RAIN, FROST, SNOWFALL, THUNDERSTORM, FOG, HEAT … */
+  /**
+   * DWD EC_GROUP, e.g. WIND, RAIN, FROST, SNOWFALL, THUNDERSTORM, FOG, HEAT …; MeteoAlarm also
+   * SNOW_ICE, FLOOD, COASTAL, MARINE, AVALANCHE, FIRE, DROUGHT.
+   */
   group: string;
   severity: WarningSeverity;
   /** Official headline (German for DWD); "" when the publisher sends no text. */
@@ -654,14 +703,23 @@ export interface WeatherWarning {
   instruction?: string;
   onset?: string;
   expires?: string;
-  source: "dwd" | "knmi" | "geosphere" | "meteolux";
+  source: "dwd" | "knmi" | "geosphere" | "meteolux" | "meteoalarm";
+  /**
+   * MeteoAlarm: the national service that issued it, and when. Its terms ask to show both with
+   * every warning, with a link to meteoalarm.org and its disclaimer (docs/data-sources/weather.md).
+   */
+  issuer?: string;
+  issued?: string;
   /**
    * Texts in the language they're in ("de" for DWD; "nl" and "en" for KNMI; "fr" for MeteoLux,
-   * with German and English as translations). GeoSphere's have none: headline "".
+   * with German and English as translations). GeoSphere's have none: headline "". MeteoAlarm's
+   * in the country's language, nearly always with English as a translation.
    */
   lang?: string;
   /** The same texts in other languages, where the publisher provides them. */
-  translations?: Partial<Record<string, { headline: string; description?: string }>>;
+  translations?: Partial<
+    Record<string, { headline: string; description?: string; instruction?: string }>
+  >;
 }
 
 // --- Air quality (apps/places /v1/air) ----------------------------------------------------
@@ -723,7 +781,13 @@ export interface RadarFramesResponse {
   now: string;
   minZoom: number;
   maxZoom: number;
+  /** The area of a frame's image: DWD's composite, and the only one with a forecast. */
   bounds: [number, number, number, number];
+  /**
+   * The rest of Europe's radars (EUMETNET OPERA) in a second, coarser image that leaves `bounds`
+   * out: `/v1/radar/<id>/around`, for forecast frames `/v1/radar/forecast/around` ("no data").
+   */
+  around?: { bounds: [number, number, number, number] };
 }
 
 export interface WarningsResponse {
@@ -733,7 +797,7 @@ export interface WarningsResponse {
 
 // --- weather forecast (/api/places/v1/forecast) ------------------------------------------
 
-/** What the sky does in an hour or a day, for an icon and a word (from DWD's `ww` codes). */
+/** What the sky does in an hour or a day, for an icon and a word (from DWD's `ww` codes, MET Norway's symbols). */
 export type ForecastSky =
   | "clear"
   | "partly"
@@ -749,7 +813,7 @@ export type ForecastSky =
 export interface ForecastHour {
   /**
    * ISO time of the values: the temperature at that time; precipitation and the sky are of
-   * the hour before it (MOSMIX `RR1c`, `ww`).
+   * the hour before it (as MOSMIX's `RR1c`, `ww`).
    */
   time: string;
   tempC: number;
@@ -760,7 +824,7 @@ export interface ForecastHour {
 }
 
 export interface ForecastDay {
-  /** Local date, YYYY-MM-DD (Europe/Berlin: the region shares one time zone). */
+  /** Date on the clock of the place asked about, YYYY-MM-DD. */
   date: string;
   minC: number;
   maxC: number;
@@ -768,10 +832,15 @@ export interface ForecastDay {
   sky: ForecastSky;
 }
 
-/** DWD MOSMIX point forecast of the nearest forecast station. */
-export interface ForecastResponse {
-  station: { name: string; distanceKm: number };
-  /** When DWD issued the forecast (ISO). */
+/**
+ * The point forecast of the nearest DWD station (MOSMIX), or MET Norway's for the place where no
+ * station is near. MET Norway's goes only to clients that name it (`&sources=dwd,metno`).
+ */
+export type ForecastResponse = ForecastValues &
+  ({ source: "dwd"; station: { name: string; distanceKm: number } } | { source: "metno" });
+
+export interface ForecastValues {
+  /** When the publisher issued the forecast (ISO). */
   issued: string;
   /** The next 24 hours. */
   hours: ForecastHour[];

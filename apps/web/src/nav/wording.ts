@@ -86,6 +86,10 @@ export function withDistance(
   return tSpeech("inDistance", { distance, text: rest });
 }
 
+/** "in 30 meters", "in less than 10 meters" in Valhalla's languages (its locales' verbal_multi_cue). */
+const METRES_AHEAD =
+  /\b((?:in|over|dans|en|tra|za|em|om|i)\s+)(?:(less than|weniger als|minder dan|moins de|menos de|meno di|mniej niż|méně než|mindre end|mindre än)\s+)?(\d+)\s+(?:meters?|metres?|metern|mètres?|metros|metri|metrów|metrů|m)(?!\p{L})/giu;
+
 /** Valhalla may join two turns with a distance inside the spoken instruction. */
 export function spokenInstruction(text: string, units: DistanceUnits): string {
   if (units === "kilometres") return text;
@@ -100,10 +104,7 @@ export function spokenInstruction(text: string, units: DistanceUnits): string {
       (_, n, ten, under) => distance(n ?? ten, under),
     );
   }
-  return text.replace(
-    /\b((?:in|over|dans)\s+)(?:(less than|weniger als|minder dan|moins de)\s+)?(\d+)\s+(?:meters?|metres?|metern|mètres?)\b/gi,
-    (_, prefix, under, n) => prefix + distance(n, under),
-  );
+  return text.replace(METRES_AHEAD, (_, prefix, under, n) => prefix + distance(n, under));
 }
 
 /**

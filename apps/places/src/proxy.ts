@@ -64,7 +64,7 @@ export function allowedSource(src: string): boolean {
 }
 
 /** The body, or undefined (and the download stopped) once it passes `max` bytes. */
-async function readCapped(res: Response, max: number): Promise<Buffer | undefined> {
+export async function readCapped(res: Response, max: number): Promise<Buffer | undefined> {
   if (Number(res.headers.get("content-length") ?? 0) > max) {
     await res.body?.cancel();
     return undefined;
@@ -178,6 +178,8 @@ export class ImageCache {
       if (hit) return { body: hit[0], contentType: hit[1] };
       let pending = this.inflight.get(key);
       if (!pending) {
+        // gone while the disk was read: don't take a turn from those still waiting
+        signal?.throwIfAborted();
         const waitMs = this.takeTurn(host, kind);
         if (waitMs > 0) {
           // (the browser would let the step wait for the request made ahead of it)

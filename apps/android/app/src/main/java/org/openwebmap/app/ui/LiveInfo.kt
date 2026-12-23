@@ -45,7 +45,6 @@ import org.openwebmap.app.R
 import org.openwebmap.app.core.api.ChargeLocation
 import org.openwebmap.app.core.api.ChargePrice
 import org.openwebmap.app.core.api.PARKING_SOURCES
-import org.openwebmap.app.core.api.REGION_ZONE
 import org.openwebmap.app.core.api.ParkingSite
 import org.openwebmap.app.core.api.ParkingTypical
 import org.openwebmap.app.core.api.VenueOccupancy
@@ -56,6 +55,7 @@ import org.openwebmap.app.core.api.freeLabel
 import org.openwebmap.app.core.api.hourRange
 import org.openwebmap.app.core.api.nowVsUsual
 import org.openwebmap.app.core.api.weekHour
+import org.openwebmap.app.core.geo.zoneAt
 import java.text.NumberFormat
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -245,7 +245,7 @@ fun ParkingInfo(site: ParkingSite, nowMs: Long, typical: ParkingTypical? = null)
         }
         typical?.let {
             val comparison = nowVsUsual(site, it, nowMs)
-            UsualOccupancy(it, nowMs, comparison?.now, comparison?.verdict, percent = true)
+            UsualOccupancy(it, nowMs, comparison?.now, comparison?.verdict, percent = true, zone = zoneAt(site.at))
         }
     }
 }
@@ -273,7 +273,7 @@ fun VenueBusyness(venue: VenueOccupancy, nowMs: Long) {
 
 /** One scale across weekdays. Counts of people can exceed 100 and have no capacity denominator. */
 @Composable
-private fun UsualOccupancy(typical: WeeklyOccupancy, nowMs: Long, live: Int?, verdict: Usual?, percent: Boolean, zone: ZoneId = REGION_ZONE) {
+private fun UsualOccupancy(typical: WeeklyOccupancy, nowMs: Long, live: Int?, verdict: Usual?, percent: Boolean, zone: ZoneId) {
     val range = hourRange(typical) ?: return
     val locale = LocalConfiguration.current.locales[0]
     val today = weekHour(nowMs, zone)

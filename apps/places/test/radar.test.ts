@@ -75,6 +75,8 @@ describe("radar frames", () => {
 describe("RadarService", () => {
   const png = Buffer.from([0x89, 0x50, 0x4e, 0x47]);
   const end = new Date(Date.now() + 2 * 3600_000).toISOString().slice(0, 16);
+  /** A frame with every product. */
+  const whole = { status: "ok", partial: false };
   const fake = () => {
     const calls: string[] = [];
     const fetchImpl = (async (url: string) => {
@@ -324,7 +326,10 @@ describe("RadarService", () => {
       .toBe(false);
   });
 
-  it("draws in a product that came after the deadline but before DWD's image", async () => {
+  // (unpacks two radar grids: seconds on a busy machine)
+  it("draws in a product that came after the deadline but before DWD's image", {
+    timeout: 60_000,
+  }, async () => {
     // the real ForeignRadar on the fixtures: GeoSphere answers after 8 s, DWD after 10 s
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     vi.setSystemTime(Date.UTC(2026, 11, 11, 17, 20));
@@ -400,8 +405,9 @@ describe("RadarService", () => {
     await service.image(now, true, true); // starts the re-make (the old frame answered)
     await vi.advanceTimersByTimeAsync(40_000);
     // not joined to the running re-make (which had no GeoSphere): one more after it, not two
+    // (drawing a frame takes real time: zlib's threads)
+    await expect.poll(async () => await service.image(now, true, true)).toMatchObject(whole);
     expect(calls).toBe(3);
-    expect(await service.image(now, true, true)).toMatchObject({ partial: false });
     vi.useRealTimers();
   });
 
@@ -436,10 +442,12 @@ describe("RadarService", () => {
     const { frames } = await service.frames();
     const id = frames.find((f) => f.forecast)?.id ?? "";
     expect(await service.image(id, true, true)).toMatchObject({ partial: true });
-    await vi.advanceTimersByTimeAsync(20_000);
+    await vi.advanceTimersByTimeAsync(8_000);
+    await expect.poll(() => calls).toBe(2);
+    await vi.advanceTimersByTimeAsync(12_000);
     // the first make, one for MeteoSwiss, one for GeoSphere: not a second one for it
+    await expect.poll(async () => await service.image(id, true, true)).toMatchObject(whole);
     expect(calls).toBe(3);
-    expect(await service.image(id, true, true)).toMatchObject({ partial: false });
     vi.useRealTimers();
   });
 

@@ -2,9 +2,10 @@
 """Unpacks a GTFS feed for the MOTIS import (scripts/data/import-transit.sh).
 
     transit-prepare-feed.py FEED.gtfs.zip OUT_DIR [--first-day YYYY-MM-DD --days N]
+                            [--drop-agency NAME]…
 
 Writes the feed's files into OUT_DIR (through OUT_DIR.part, renamed when complete) and prints
-what it changed. Four reasons (docs/data-sources/transit.md#import-memory):
+what it changed. Five reasons (docs/data-sources/transit.md#import-memory):
 
 1. **A folder, not a zip.** MOTIS (nigiri) unpacks each file of a zip into its heap, the
    whole stop_times.txt at once (4.5 GB for DELFI), next to the trips it is building from
@@ -32,6 +33,8 @@ what it changed. Four reasons (docs/data-sources/transit.md#import-memory):
    SEATED_MAX_CHAINS chains, or a cycle, are all left out (Swiss feed of 2026-12-11: 12 of
    230,474 groups, 1,401 of 339,743 rows; their trips all have a block_id, which MOTIS joins
    too).
+5. **Operators another feed has** (--drop-agency, `drop_agencies` in transit-feeds.jsonl): the
+   trips on the routes of the agencies with that name are left out.
 
 Everything else is copied byte for byte. Exit status 1 when the feed can't be read: the
 caller then imports the zip as it is, unless the zip has stay-seated transfers (from the zip
@@ -51,6 +54,7 @@ same times, and MOTIS skips the import. A new download, script or window changes
 
 import csv
 import datetime as dt
+import errno
 import io
 import os
 import shutil
@@ -232,6 +236,12 @@ def active_services(z, names, lo, hi):
     return {k for k, v in days.items() if v}
 
 
+def routes_of(z, agencies):
+    """The route_ids of the agencies with one of these names."""
+    ids = {r.get("agency_id", "") for r in read_rows(z, "agency.txt") if trim(r.get("agency_name", "")) in agencies}
+    return {r["route_id"] for r in read_rows(z, "routes.txt") if r.get("agency_id", "") in ids} if ids else set()
+
+
 def filter_rows(src, dst, keep_trip):
     """Copies a CSV (binary files) keeping the header and the rows whose trip_id keep_trip
     accepts, byte for byte. Returns (rows, kept)."""
@@ -276,7 +286,7 @@ def classify_routes(src, dst):
     return changed
 
 
-def prepare(feed, out, first_day=None, days=None):
+def prepare(feed, out, first_day=None, days=None, drop_agencies=()):
     part = out + ".part"
     shutil.rmtree(part, ignore_errors=True)
     os.makedirs(part)
@@ -284,6 +294,11 @@ def prepare(feed, out, first_day=None, days=None):
         names = {i.filename for i in z.infolist() if not i.is_dir()}
         unrollable = unrollable_seated(z) if "transfers.txt" in names else set()
         keep = None
+        dropped = routes_of(z, drop_agencies) if drop_agencies else set()
+        others = {r["trip_id"] for r in read_rows(z, "trips.txt")
+                  if "trip_id" in r and r.get("route_id") not in dropped} if dropped else None
+        if dropped:
+            print(f"    {len(dropped)} routes of {', '.join(drop_agencies)} left out: another feed has them")
         if first_day is not None and "trips.txt" in names:
             lo = first_day - dt.timedelta(days=MARGIN_DAYS)
             hi = first_day + dt.timedelta(days=days + MARGIN_DAYS)
@@ -313,6 +328,8 @@ def prepare(feed, out, first_day=None, days=None):
                     print(f"    {len(seated - keep)} trips outside the imported days kept:"
                           " stay-seated transfers name them")
                     keep |= seated
+        if others is not None:
+            keep = others if keep is None else keep & others
         for name in sorted(names):
             # (a feed's files are flat; anything in a subfolder isn't GTFS and MOTIS doesn't read it)
             if "/" in name or name.startswith("."):
@@ -343,7 +360,7 @@ def prepare(feed, out, first_day=None, days=None):
                 with z.open(name) as src, open(path, "wb") as dst:
                     shutil.copyfileobj(src, dst, 1 << 20)
     with open(__file__, "rb") as me:
-        salt = zlib.crc32(me.read() + f"{first_day} {days}".encode()) % 100_000
+        salt = zlib.crc32(me.read() + f"{first_day} {days} {drop_agencies}".encode()) % 100_000
     t = os.stat(feed).st_mtime_ns + salt * 1_000_000_000
     for name in os.listdir(part):
         os.utime(os.path.join(part, name), ns=(t, t))
@@ -352,24 +369,27 @@ def prepare(feed, out, first_day=None, days=None):
 
 
 def main(argv):
-    args, first_day, days = [], None, None
+    args, first_day, days, drop = [], None, None, []
     it = iter(argv)
     for a in it:
         if a == "--first-day":
             first_day = dt.date.fromisoformat(next(it))
         elif a == "--days":
             days = int(next(it))
+        elif a == "--drop-agency":
+            drop.append(next(it))
         else:
             args.append(a)
     if len(args) != 2 or (first_day is None) != (days is None):
         print(__doc__, file=sys.stderr)
         return 2
     try:
-        prepare(args[0], args[1], first_day, days)
+        prepare(args[0], args[1], first_day, days, drop)
     except (OSError, zipfile.BadZipFile, KeyError, ValueError, StopIteration, csv.Error) as e:
         print(f"    could not prepare {args[0]}: {e!r}", file=sys.stderr)
         shutil.rmtree(args[1] + ".part", ignore_errors=True)
-        return 1
+        # (a full disk is not the feed's fault: import-transit.sh stops)
+        return errno.ENOSPC if getattr(e, "errno", None) == errno.ENOSPC else 1
     return 0
 
 

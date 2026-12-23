@@ -6,7 +6,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.openwebmap.app.core.geo.COUNTRIES_BOUNDS
+import org.openwebmap.app.core.geo.REGION_BOUNDS
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.model.Fix
 import org.openwebmap.app.core.model.TravelMode
@@ -39,7 +39,7 @@ class CarMapTest : CarTest() {
     @Test
     fun `without a position the map shows where the phone left off, or the countries`() {
         renderer.ready()
-        assertEquals(Camera.Fit(COUNTRIES_BOUNDS), renderer.camera)
+        assertEquals(Camera.Fit(REGION_BOUNDS), renderer.camera)
 
         container.settings.update { it.copy(camera = Triple(6.9, 50.9, 12.0)) }
         renderer.ready()

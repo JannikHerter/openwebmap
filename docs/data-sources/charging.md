@@ -3,7 +3,7 @@
 Place cards of charging stations and the "Charging" nearby list show **live availability**
 per plug ("CCS · 150 kW DC · 2 of 4 free") and, where the operator publishes it, the
 **ad-hoc price** ("Without a contract: €0.79/kWh"). The places service
-(`apps/places/src/charging`) polls the feeds, keeps them in memory (a 0.05° grid) and answers
+(`apps/places/src/charging`) polls the feeds, keeps them in memory (packed, in 0.05° cells: [hosting.md](../hosting.md#places-memory)) and answers
 `GET /api/places/v1/charging?bbox=w,s,e,n`. The bbox is at most 0.25 square degrees, so the
 endpoint is no bulk download. The app matches an OSM charging station to the nearest feed
 location within 60 m. Browsers never contact the operators.
@@ -64,7 +64,7 @@ What `apps/places/src/charging/ocpdb.ts` + `ocpdb-feed.ts` do:
   e-clearing.net, ~100 sites on 2026-12-09) are shown once: a live one with prices first. A
   later site that shares only some of them keeps its own and has no state for the shared ones
   (the polls update the first). It is kept on disk
-  (`charging-ocpdb.json`, 38 MB, written in pieces to save memory) and saved again every 15 minutes; where a status poll
+  (`charging-ocpdb.json`, 38 MB, written in pieces to save memory and to answer requests in between) and saved again every 15 minutes; where a status poll
   brought a newer state during the download, that one is kept.
 - **States**, every minute: `/v1/evses?source_uids=…&modified_since=…&sorted_by=last_updated&limit=499`,
   the charge points the OCPDB **changed** since the last poll (the filter exists since OCPDB

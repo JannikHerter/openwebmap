@@ -131,3 +131,13 @@ the main bundle, cached by the service worker afterwards). Twenty languages woul
   per-key fallback to English. That only changes if community translators arrive.
 - The place types and the legal pages are translated too. The German privacy policy stays
   the binding one.
+
+## Decisions (2026-12-23)
+
+- The countries being added bring their languages: Spanish, Italian, Polish, Portuguese, Czech,
+  Danish and Swedish, on the web and in the Android app, as machine translations with an AI
+  proofreader each. No native speaker has read them.
+- These seven may miss a text, which is then in English: the strict check for thirteen languages
+  would have made every change to the apps more expensive. The six of today stay strict
+  ([i18n.md](../i18n.md#languages-that-may-miss-texts)).
+- Their legal pages aren't translated: the app links to the English ones.

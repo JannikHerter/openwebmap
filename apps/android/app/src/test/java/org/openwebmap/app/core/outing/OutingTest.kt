@@ -44,6 +44,8 @@ class OutingTest {
     )
 
     private val home = LngLat(6.9583, 50.9413)
+    /** The clock at home. */
+    private val berlin = ZoneId.of("Europe/Berlin")
     private val start = LngLat(6.4166, 50.5397)
     private val end = LngLat(6.5, 50.6)
     private val tour = route(listOf(start, end), 3 * 3600.0, lengthM = 12_000.0, elevation = ElevationProfile(emptyList(), emptyList(), 600, 400))
@@ -70,7 +72,6 @@ class OutingTest {
         assertEquals(t0 + 2 * h, bestItinerary(its, false)?.end)
         assertEquals(t0 + 2 * h, bestItinerary(its, true)?.start)
         assertNull(bestItinerary(listOf(itinerary(t0, t0 + h).copy(cancelled = true)), false))
-        val berlin = ZoneId.of("Europe/Berlin")
         val endOfDay = Instant.ofEpochMilli(endOfDay(t0, berlin)).atZone(berlin)
         assertEquals(listOf(23, 59, 12), listOf(endOfDay.hour, endOfDay.minute, endOfDay.dayOfMonth))
         // 23:30 UTC is already the 13th in Berlin: that day ends then
@@ -125,7 +126,7 @@ class OutingTest {
         assertTrue(plan.late)
     }
 
-    private val morning = LocalDate.of(2026, 10, 24).atTime(8, 0).atZone(ZoneId.systemDefault())
+    private val morning = LocalDate.of(2026, 10, 24).atTime(8, 0).atZone(berlin)
     private val day = morning.toInstant().toEpochMilli()
 
     private inner class SlowApproach(val retry: String? = null) : OutingDeps by Fakes({ emptyList() }, emptyMap()) {
@@ -161,7 +162,7 @@ class OutingTest {
         val result = async { planOuting(input(ApproachMode.TRANSIT, day), deps) }
         testScheduler.advanceUntilIdle()
         assertEquals(2, deps.asked.size)
-        assertEquals(TransitQuery(end, home, endOfDay(day), true), deps.asked.last())
+        assertEquals(TransitQuery(end, home, endOfDay(day, berlin), true), deps.asked.last())
         assertTrue(deps.retries.isEmpty())
         deps.outward.complete(itinerary(day, day + h))
         testScheduler.advanceUntilIdle()
@@ -171,7 +172,7 @@ class OutingTest {
         val plan = result.await()
         assertEquals(plan.tourEnd, deps.asked.last().time)
         assertEquals(2, deps.retries.size)
-        assertEquals(endOfDay(day) - h, plan.lastReturn?.start)
+        assertEquals(endOfDay(day, berlin) - h, plan.lastReturn?.start)
     }
 
     @Test
@@ -180,7 +181,7 @@ class OutingTest {
         val result = async { planOuting(input(ApproachMode.TRANSIT, day), deps) }
         testScheduler.advanceUntilIdle()
         deps.outward.complete(itinerary(day, day + h))
-        assertEquals(endOfDay(day) - h, result.await().lastReturn?.start)
+        assertEquals(endOfDay(day, berlin) - h, result.await().lastReturn?.start)
         assertEquals(2, deps.asked.count { it.arriveBy })
     }
 
@@ -192,9 +193,9 @@ class OutingTest {
         val next = morning.plusDays(1).toInstant().toEpochMilli()
         deps.outward.complete(itinerary(next, next + h))
         val plan = result.await()
-        assertEquals(listOf(endOfDay(day), endOfDay(next)), deps.asked.filter { it.arriveBy }.map { it.time })
-        assertEquals(listOf(endOfDay(next)), deps.retries.map { it.time })
-        assertEquals(endOfDay(next) - h, plan.lastReturn?.start)
+        assertEquals(listOf(endOfDay(day, berlin), endOfDay(next, berlin)), deps.asked.filter { it.arriveBy }.map { it.time })
+        assertEquals(listOf(endOfDay(next, berlin)), deps.retries.map { it.time })
+        assertEquals(endOfDay(next, berlin) - h, plan.lastReturn?.start)
     }
 
     @Test
@@ -225,7 +226,7 @@ class OutingTest {
         for (trip in listOf(
             input(ApproachMode.PARK_RIDE, day),
             input(ApproachMode.TRANSIT, day, arriveBy = true),
-            input(ApproachMode.TRANSIT, endOfDay(day) - 60_000),
+            input(ApproachMode.TRANSIT, endOfDay(day, berlin) - 60_000),
         )) {
             val deps = SlowApproach()
             val result = async { runCatching { planOuting(trip, deps) } }

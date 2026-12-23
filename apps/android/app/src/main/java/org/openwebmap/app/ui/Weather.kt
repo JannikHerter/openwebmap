@@ -44,6 +44,8 @@ import androidx.compose.ui.unit.dp
 import org.openwebmap.app.R
 import org.openwebmap.app.core.api.AirQuality
 import org.openwebmap.app.core.api.AirStation
+import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.geo.zoneAt
 import org.openwebmap.app.core.model.isOldReading
 import org.openwebmap.app.core.model.newestReading
 import androidx.compose.foundation.border
@@ -52,6 +54,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.ui.draw.alpha
 import org.openwebmap.app.core.api.WeatherWarning
 import java.time.Instant
+import java.time.ZoneId
 import java.util.Locale
 
 /** The kind of weather a warning is about (DWD's EC_GROUP; web: WeatherWarnings.tsx `GROUPS`). */
@@ -64,6 +67,14 @@ private fun groupWord(group: String): Int = when (group) {
     "THUNDERSTORM", "HAIL" -> R.string.wxThunderstorm
     "FOG" -> R.string.wxFog
     "HEAT", "UV" -> R.string.wxHeat
+    // MeteoAlarm's own
+    "SNOW_ICE" -> R.string.wxSnowIce
+    "FLOOD" -> R.string.wxFlood
+    "COASTAL" -> R.string.wxCoastal
+    "MARINE" -> R.string.wxMarine
+    "AVALANCHE" -> R.string.wxAvalanche
+    "FIRE" -> R.string.wxFire
+    "DROUGHT" -> R.string.wxDrought
     else -> R.string.wxOther
 }
 
@@ -73,15 +84,23 @@ private fun severityWord(severity: String): Int = when (severity) {
     else -> R.string.wxModerate
 }
 
+/** "Wed 14:00" */
+private const val WARNING_TIME = DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_SHOW_WEEKDAY or DateUtils.FORMAT_ABBREV_WEEKDAY
+
+/** "Dec 23, 14:00": some were issued days ago. */
+private const val ISSUE_TIME = DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_ALL
+
 private fun epochMs(iso: String?): Long? = iso?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() }
 
 /**
  * Official weather warnings at a place or along a route, from Germany (Deutscher Wetterdienst),
- * the Netherlands (KNMI), Austria (GeoSphere) and Luxembourg (MeteoLux); each opens to the publisher's texts when they are in the UI
- * language, else only the translated type shows (web: WeatherWarnings.tsx). At most three.
+ * the Netherlands (KNMI), Austria (GeoSphere) and Luxembourg (MeteoLux), elsewhere from
+ * the national services through MeteoAlarm; each opens to the publisher's texts when they are in
+ * the UI language, else only the translated type shows ([WeatherWarning.textIn]; web:
+ * WeatherWarnings.tsx). At most three.
  */
 @Composable
-internal fun WeatherWarnings(warnings: List<WeatherWarning>, language: String) {
+internal fun WeatherWarnings(warnings: List<WeatherWarning>, language: String, zone: ZoneId? = null) {
     if (warnings.isEmpty()) return
     val context = LocalContext.current
     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp).testTag("weatherWarnings")) {
@@ -95,11 +114,10 @@ internal fun WeatherWarnings(warnings: List<WeatherWarning>, language: String) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     OwmIcon(R.drawable.ic_warning, null, size = 18.dp, tint = color)
                     // (web: warningTime) "from Wed 14:00 until Wed 20:00" for one ahead
-                    val format = DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_SHOW_WEEKDAY or DateUtils.FORMAT_ABBREV_WEEKDAY
                     val from = epochMs(w.onset)?.takeIf { it > System.currentTimeMillis() }?.let {
-                        stringResource(R.string.wxFrom, DateUtils.formatDateTime(context, it, format))
+                        stringResource(R.string.wxFrom, localDateTime(context, it, WARNING_TIME, zone))
                     }
-                    val to = epochMs(w.expires)?.let { stringResource(R.string.wxUntil, DateUtils.formatDateTime(context, it, format)) }
+                    val to = epochMs(w.expires)?.let { stringResource(R.string.wxUntil, localDateTime(context, it, WARNING_TIME, zone)) }
                     val until = listOfNotNull(from, to).joinToString(" ").let { if (it.isEmpty()) "" else " · $it" }
                     Text(
                         "${stringResource(severityWord(w.severity))}: ${stringResource(groupWord(w.group))}$until",
@@ -109,16 +127,26 @@ internal fun WeatherWarnings(warnings: List<WeatherWarning>, language: String) {
                         color = color,
                     )
                 }
+                // MeteoAlarm's terms: the service and the time of issue wherever its warning shows
+                if (w.issuer != null) {
+                    epochMs(w.issued)?.let {
+                        Text(
+                            "${w.issuer}, ${stringResource(R.string.wxIssued, localDateTime(context, it, ISSUE_TIME, zone))}",
+                            Modifier.padding(start = 26.dp),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
                 if (open) {
                     // texts from a feed: plain text, never markup
                     w.textIn(language)?.let { text ->
                         Text(text.headline, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyMedium)
                         text.description?.let { Text(it, Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodyMedium) }
-                        if ((w.lang ?: "de") == language) {
-                            w.instruction?.let { Text(it, Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                        }
+                        text.instruction?.let { Text(it, Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     }
-                    warningSourceRes(w.source)?.let { res ->
+                    // (and its link and disclaimer)
+                    for (res in listOfNotNull(warningSourceRes(w.source), R.string.wxMeteoalarmDelay.takeIf { w.source == "meteoalarm" })) {
                         Text(
                             licensed(stringResource(res)),
                             Modifier.padding(top = 2.dp),
@@ -227,7 +255,7 @@ internal fun AirStationDialog(station: AirStation, onDismiss: () -> Unit) {
                 Text(station.name, fontWeight = FontWeight.SemiBold)
                 val muted = MaterialTheme.colorScheme.onSurfaceVariant
                 epochMs(station.measuredAt)?.let {
-                    Text(stringResource(R.string.airMeasuredAt, DateUtils.formatDateTime(context, it, DateUtils.FORMAT_SHOW_TIME)), color = muted)
+                    Text(stringResource(R.string.airMeasuredAt, localDateTime(context, it, DateUtils.FORMAT_SHOW_TIME, zoneAt(LngLat(station.lon, station.lat)))), color = muted)
                 }
                 if (station.components.isNotEmpty()) Text(componentsText(station.components), color = muted)
                 Text(licensed(airSource(station.source, station.license)), style = MaterialTheme.typography.bodySmall, color = muted)
@@ -239,7 +267,7 @@ internal fun AirStationDialog(station: AirStation, onDismiss: () -> Unit) {
 
 /** "Air quality: Good" from the nearest measuring station; opens to the values and the source (web: AirQualityInfo.tsx). */
 @Composable
-internal fun AirQualityRow(air: AirQuality, locale: Locale) {
+internal fun AirQualityRow(air: AirQuality, locale: Locale, zone: ZoneId) {
     val context = LocalContext.current
     var open by remember { mutableStateOf(false) }
     Column(
@@ -248,7 +276,7 @@ internal fun AirQualityRow(air: AirQuality, locale: Locale) {
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(12.dp).background(AIR_COLORS.getOrElse(air.index) { AIR_COLORS[2] }, CircleShape))
-            val time = epochMs(air.measuredAt)?.let { " · " + DateUtils.formatDateTime(context, it, DateUtils.FORMAT_SHOW_TIME) }.orEmpty()
+            val time = epochMs(air.measuredAt)?.let { " · " + localDateTime(context, it, DateUtils.FORMAT_SHOW_TIME, zone) }.orEmpty()
             Text(
                 "${stringResource(R.string.airQuality)}: ${stringResource(AIR_LEVELS.getOrElse(air.index) { R.string.airModerate })}$time",
                 Modifier.padding(start = 8.dp),
@@ -279,7 +307,8 @@ private val RADAR_COLORS = listOf(0xFFB4F0FA, 0xFF5AC8FA, 0xFF2878D2, 0xFF32B432
 
 /**
  * The rain radar's time bar (web: RadarLayer.tsx): play and pause, the frame on a slider (the
- * last hour and two hours of forecast), its time, and the scale from light to heavy rain.
+ * last hour and two hours of forecast), its time, and the scale from light to heavy rain. With
+ * the rest of Europe's radars it says where the forecast is: only in DWD's area.
  */
 @Composable
 internal fun RadarBar(radar: RadarUi, onPick: (String) -> Unit, onPlay: () -> Unit, onRetry: () -> Unit) {
@@ -310,6 +339,8 @@ internal fun RadarBar(radar: RadarUi, onPick: (String) -> Unit, onPlay: () -> Un
                 val time = epochMs(current?.time)?.let { DateUtils.formatDateTime(context, it, DateUtils.FORMAT_SHOW_TIME) }.orEmpty()
                 val label = when {
                     current?.id == frames.now -> "${stringResource(R.string.radarNow)} · $time"
+                    current?.forecast == true && frames.around != null ->
+                        "$time · ${stringResource(R.string.radarForecast)}\n${stringResource(R.string.radarForecastArea)}"
                     current?.forecast == true -> "$time · ${stringResource(R.string.radarForecast)}"
                     else -> time
                 }
@@ -331,13 +362,15 @@ internal fun RadarBar(radar: RadarUi, onPick: (String) -> Unit, onPlay: () -> Un
                                 steps = (list.size - 2).coerceAtLeast(0),
                                 modifier = Modifier.weight(1f).height(28.dp).testTag("radarSlider").semantics {
                                     contentDescription = timeLabel
-                                    stateDescription = label
+                                    stateDescription = label.replace("\n", ", ")
                                 },
                             )
                             // Wrap long forecast labels to leave at least 74 dp for the slider in a 298 dp bar.
                             Text(
                                 label,
                                 Modifier.widthIn(max = 160.dp).padding(start = 8.dp).testTag("radarTime"),
+                                // (two lines also without a forecast: playing doesn't change the bar's height)
+                                minLines = if (frames.around != null) 2 else 1,
                                 style = MaterialTheme.typography.labelMedium,
                                 color = if (current?.forecast == true) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                             )
@@ -368,5 +401,6 @@ fun warningSourceRes(source: String): Int? = when (source) {
     "knmi" -> R.string.wxSourceKnmi
     "geosphere" -> R.string.wxSourceGeosphere
     "meteolux" -> R.string.wxSourceMeteolux
+    "meteoalarm" -> R.string.wxSourceMeteoalarm
     else -> null
 }

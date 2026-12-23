@@ -3,29 +3,27 @@ import {
   closeSync,
   existsSync,
   openSync,
-  readFileSync,
+  readSync,
   renameSync,
   statSync,
 } from "node:fs";
 import { join } from "node:path";
+import { setImmediate as nextTurn } from "node:timers/promises";
 import type { ChargePrice } from "@openwebmap/shared";
 import {
   evseState,
-  forgetStates,
   OCPDB_BASE,
-  type OcpdbEvse,
   type OcpdbSite,
   type OcpdbSource,
-  type OcpdbState,
   openSources,
   parseOcpdbLocation,
   parseOcpdbTariffs,
   type RawEvse,
   type RawLocation,
-  recount,
 } from "./ocpdb.ts";
-import { evseKey } from "./parse.ts";
-import type { ChargingStore } from "./store.ts";
+import { OcpdbSites } from "./ocpdb-sites.ts";
+import { evseKey, JsonArrayItems } from "./parse.ts";
+import { type ChargingStore, readInPieces } from "./store.ts";
 
 /**
  * Polls MobiData BW's OCPDB (see ocpdb.ts) politely:
@@ -86,32 +84,35 @@ interface Page<T> {
   total_count?: number;
 }
 
-interface Cache {
+/** The cache file without its sites, which follow as the last key. */
+interface CacheHead {
   at: string;
   sources: OcpdbSource[];
-  sites: OcpdbSite[];
   /** `OcpdbFeed.seenTo` and `snapshotAt`; both missing in files from before 2026-12-18. */
   cursor?: number;
   snapshotAt?: number;
 }
 
-/** What the polls find a charge point by: the OCPDB's record, or its EVSE id in an old cache. */
-const pollKey = (e: OcpdbEvse) => e.uid ?? e.id;
+const SITES_KEY = '"sites":[';
 
-/** Puts a state in place of an earlier one; says whether the status changed. */
-function setState(e: OcpdbEvse, state: OcpdbState): boolean {
-  const changed = e.status !== state.status;
-  // no `delete`: it makes V8 keep each of the ~145,000 objects as a (bigger) hash table
-  e.status = state.status;
-  e.at = state.at;
-  e.modified = state.modified;
-  return changed;
+/** The cache file's start, up to its sites (a few kB: a few dozen sources). */
+function readHead(file: string): CacheHead | undefined {
+  const start = Buffer.alloc(1 << 20);
+  const fd = openSync(file, "r");
+  let read: number;
+  try {
+    read = readSync(fd, start, 0, start.length, 0);
+  } finally {
+    closeSync(fd);
+  }
+  // no text in the file contains it: its quotes would be escaped
+  const end = start.subarray(0, read).indexOf(SITES_KEY);
+  if (end < 0) return undefined;
+  return JSON.parse(`${start.toString("utf8", 0, end)}${SITES_KEY}]}`) as CacheHead;
 }
 
 export class OcpdbFeed {
-  private sites: OcpdbSite[] = [];
-  /** `pollKey` → the charge point and its site. */
-  private points = new Map<string, { site: OcpdbSite; evse: OcpdbEvse }>();
+  private sites = new OcpdbSites();
   private sources: OcpdbSource[] = [];
   /** The newest change a poll has seen (the OCPDB's time, epoch seconds). */
   private newest = 0;
@@ -122,6 +123,8 @@ export class OcpdbFeed {
   private snapshotting = false;
   private polling = false;
   private savedAt = 0;
+  /** The last save, done or still writing. */
+  private saving: Promise<void> = Promise.resolve();
   /** When the next bulk request may go out (ms). */
   private nextBulkAt = 0;
 
@@ -157,7 +160,7 @@ export class OcpdbFeed {
 
   /** Charge points with a known state (for tests and logs). */
   get size(): { sites: number; evses: number } {
-    return { sites: this.sites.length, evses: this.points.size };
+    return { sites: this.sites.order.length, evses: this.sites.points };
   }
 
   private request(path: string): Promise<Response> {
@@ -238,8 +241,10 @@ export class OcpdbFeed {
             tariffs.set(id, price);
         },
       );
-      const sites: OcpdbSite[] = [];
-      const stopped: OcpdbSite[] = [];
+      const sites = new OcpdbSites();
+      // of a site two hubs carry, a live one with prices wins
+      const ranks: number[] = [];
+      const stopped: number[] = [];
       for (const source of sources) {
         const quiet = Date.now() - Date.parse(source.realtimeAt ?? "") > STOPPED_MS;
         await this.each<RawLocation>(
@@ -247,81 +252,50 @@ export class OcpdbFeed {
           (items) => {
             for (const r of items) {
               const site = parseOcpdbLocation(r, source, tariffs);
-              if (site) sites.push(site);
-              if (site && quiet) stopped.push(site);
+              if (!site) continue;
+              if (quiet) stopped.push(sites.added);
+              ranks.push((quiet ? 0 : 2) + (site.loc.connectors.some((c) => c.price) ? 1 : 0));
+              sites.addSite(site);
             }
           },
         );
       }
-      if (!sites.length) throw new Error("ocpdb: no locations");
-      // of a site two hubs carry, a live one with prices wins
-      const quietSites = new Set(stopped);
-      const rank = (s: OcpdbSite) =>
-        (quietSites.has(s) ? 0 : 2) + (s.loc.connectors.some((c) => c.price) ? 1 : 0);
-      sites.sort((a, b) => rank(b) - rank(a));
-      this.replace(sources, sites, new Date(), Math.floor(startedAt / 1000));
+      if (!sites.added) throw new Error("ocpdb: no locations");
+      const ranked = Uint32Array.from(ranks.keys()).sort(
+        (a, b) => (ranks[b] as number) - (ranks[a] as number) || a - b,
+      );
+      this.replace(sources, sites, ranked, new Date(), Math.floor(startedAt / 1000));
       this.snapshotAt = startedAt;
       // after the merge with the old states. They stay forgotten until the next snapshot:
       // single reports after a source restarts would read as "0 of 4 free"
-      for (const site of stopped) forgetStates(site);
-      this.save();
+      for (const site of stopped) sites.forgetStates(site);
+      await this.save();
     } finally {
       this.snapshotting = false;
     }
   }
 
-  /**
-   * New sites in place of the old ones. The download takes up to two hours: where a status poll
-   * meanwhile brought a newer state than the page had, that one is kept.
-   */
-  private replace(sources: OcpdbSource[], all: OcpdbSite[], at: Date, seenTo: number): void {
-    const old = this.points;
+  /** New sites in place of the old ones (`OcpdbSites.settle`). */
+  private replace(
+    sources: OcpdbSource[],
+    sites: OcpdbSites,
+    ranked: Uint32Array,
+    at: Date,
+    seenTo: number,
+  ): void {
+    sites.settle(ranked, this.sites);
     this.sources = sources;
-    this.points = new Map();
-    const byId = new Map<string, OcpdbSite["loc"]>();
-    const sites: OcpdbSite[] = [];
-    for (const site of all) {
-      // the same charge points through two hubs (Eco-Movement and e-clearing.net, ~100 sites):
-      // one pin; a charge point id belongs to the first site that has it, and the polls only
-      // update that one, so a later site that shares some keeps no state for them
-      const ids = site.evses.flatMap((e) => (e.id ? [e.id] : []));
-      if (ids.length && ids.every((id) => byId.has(id))) continue;
-      sites.push(site);
-      let merged = false;
-      for (const evse of site.evses) {
-        if (evse.id && byId.has(evse.id)) {
-          setState(evse, {});
-          merged = true;
-          continue;
-        }
-        if (evse.id) byId.set(evse.id, site.loc);
-        const key = pollKey(evse);
-        if (!key) continue;
-        this.points.set(key, { site, evse });
-        const before = (old.get(key) ?? old.get(evse.id))?.evse;
-        if (before?.modified && before.modified > (evse.modified ?? 0)) {
-          setState(evse, before);
-          merged = true;
-        }
-      }
-      if (merged) recount(site);
-    }
     this.sites = sites;
     // the next poll gets all changes since the download began: polls meanwhile left out the
     // points that are new in it
     this.seenTo = seenTo;
     this.newest ||= seenTo;
-    this.store.set(
-      "ocpdb",
-      sites.map((s) => s.loc),
-      at,
-      byId,
-    );
+    this.store.set("ocpdb", sites, at);
   }
 
   /** Applies what changed at the OCPDB since shortly before the last poll. */
   async poll(): Promise<number> {
-    if (this.polling || !this.sites.length) return 0;
+    if (this.polling || !this.sites.added) return 0;
     this.polling = true;
     try {
       const now = Math.floor(Date.now() / 1000);
@@ -335,7 +309,7 @@ export class OcpdbFeed {
       // unless a snapshot came in meanwhile
       if (deep && this.seenTo === seenTo) this.seenTo = now;
       this.store.touch("ocpdb");
-      if (changed && Date.now() - this.savedAt > 15 * 60_000) this.save();
+      if (changed && Date.now() - this.savedAt > 15 * 60_000) await this.save();
       return changed;
     } finally {
       this.polling = false;
@@ -360,19 +334,17 @@ export class OcpdbFeed {
       const res = await this.request(`${query}${after ? `&last_updated_since=${iso(after)}` : ""}`);
       if (!res.ok) throw new Error(`ocpdb status poll: HTTP ${res.status}`);
       const { items = [] } = (await res.json()) as Page<RawEvse>;
-      const touched = new Set<OcpdbSite>();
       for (const raw of items) {
         const state = evseState(raw);
         newest = Math.max(newest, state.modified ?? 0);
-        const hit = this.points.get(raw.uid ?? "") ?? this.points.get(evseKey(raw.evse_id ?? ""));
-        if (!hit || hit.site.stopped) continue;
+        const sites = this.sites;
+        const point = sites.point(raw.uid ?? "") ?? sites.point(evseKey(raw.evse_id ?? ""));
+        if (point === undefined || sites.stopped(point)) continue;
         // a page of a running snapshot can be newer (the windows overlap)
-        if ((hit.evse.modified ?? 0) > (state.modified ?? 0)) continue;
-        if (setState(hit.evse, state)) changed++;
-        touched.add(hit.site);
+        if (sites.modified(point) > (state.modified ?? 0)) continue;
+        // the store has the same sites: they change in place
+        if (sites.setState(point, state)) changed++;
       }
-      // the store's grid holds the same location objects: they change in place
-      for (const site of touched) recount(site);
       if (items.length < STATUS_PAGE) {
         // a change from during a long walk can have been on a page before the ones left
         this.newest = Math.max(this.newest, Math.min(newest, startedAt));
@@ -389,10 +361,16 @@ export class OcpdbFeed {
     return this.cacheDir ? join(this.cacheDir, "charging-ocpdb.json") : undefined;
   }
 
-  private save(): void {
+  private save(): Promise<void> {
+    this.saving = this.saving.then(() => this.write());
+    return this.saving;
+  }
+
+  private async write(): Promise<void> {
     const file = this.cacheFile();
     if (!file) return;
-    const head: Omit<Cache, "sites"> = {
+    const sites = this.sites;
+    const head: CacheHead = {
       at: new Date().toISOString(),
       sources: this.sources,
       cursor: this.seenTo,
@@ -400,13 +378,16 @@ export class OcpdbFeed {
     };
     this.savedAt = Date.now();
     try {
-      // in pieces: the 38 MB as one string took 150 to 230 MB more memory at each save
+      // in pieces: the 38 MB as one string took 150 to 230 MB more memory at each save. Requests
+      // are answered between them; a state that a poll changes meanwhile is newer than `cursor`
       const fd = openSync(`${file}.part`, "w");
       try {
-        appendFileSync(fd, `${JSON.stringify(head).slice(0, -1)},"sites":[`);
-        for (let i = 0; i < this.sites.length; i += 500) {
-          const part = JSON.stringify(this.sites.slice(i, i + 500)).slice(1, -1);
-          appendFileSync(fd, `${i ? "," : ""}${part}`);
+        appendFileSync(fd, `${JSON.stringify(head).slice(0, -1)},${SITES_KEY}`);
+        for (let i = 0; i < sites.order.length; i += 500) {
+          const rows = sites.order.subarray(i, i + 500);
+          const part = Array.from(rows, (row) => sites.siteJson(row));
+          appendFileSync(fd, `${i ? "," : ""}${part.join(",")}`);
+          await nextTurn();
         }
         appendFileSync(fd, "]}");
       } finally {
@@ -425,18 +406,21 @@ export class OcpdbFeed {
     try {
       const mtime = statSync(file).mtime;
       if (Date.now() - mtime.getTime() > maxAgeMs) return false;
-      const cache = JSON.parse(readFileSync(file, "utf8")) as Cache;
-      if (!cache.sites?.length) return false;
-      // files from before the cursor have time prices 60 times too high (2026-12-15 to -18)
-      if (!cache.cursor)
-        for (const { loc } of cache.sites)
-          for (const c of loc.connectors) if (c.price?.minute) delete c.price;
-      this.replace(
-        cache.sources,
-        cache.sites,
-        mtime,
-        cache.cursor ?? Math.floor(Date.parse(cache.at) / 1000),
-      );
+      const cache = readHead(file);
+      if (!cache) return false;
+      const sites = new OcpdbSites();
+      const items = new JsonArrayItems("sites", (text) => {
+        const site = JSON.parse(text) as OcpdbSite;
+        // files from before the cursor have time prices 60 times too high (2026-12-15 to -18)
+        if (!cache.cursor) for (const c of site.loc.connectors) if (c.price?.minute) delete c.price;
+        sites.addSite(site);
+      });
+      readInPieces(file, (piece) => items.push(piece));
+      items.end();
+      if (!sites.added) return false;
+      const order = Uint32Array.from({ length: sites.added }, (_, row) => row);
+      const seenTo = cache.cursor ?? Math.floor(Date.parse(cache.at) / 1000);
+      this.replace(cache.sources, sites, order, mtime, seenTo);
       this.snapshotAt = cache.snapshotAt ?? 0;
       return true;
     } catch {

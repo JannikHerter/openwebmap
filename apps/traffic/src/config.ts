@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
+import { REGION_CODES } from "@openwebmap/shared/region";
 
 function env(name: string, fallback: string): string {
   const value = process.env[name];
@@ -39,8 +40,10 @@ export const config = {
   ),
   /** Where the map-matching cache (SQLite) and snapshots are stored. */
   stateDir: env("TRAFFIC_STATE_DIR", resolve(repoRoot, "data/traffic")),
-  /** Comma-separated source ids, or "all". */
+  /** "all" (of the region's countries) and/or source ids, comma-separated (`enabled.ts`). */
   sources: env("TRAFFIC_SOURCES", "all"),
+  /** Countries whose sources run: the map data's, or a list of ISO codes for a trial graph. */
+  countries: env("TRAFFIC_COUNTRIES", REGION_CODES.join(",")).split(","),
   /** Parallel map-matching requests sent to Valhalla. */
   matchConcurrency: envNumber("TRAFFIC_MATCH_CONCURRENCY", 6),
   userAgent: env(

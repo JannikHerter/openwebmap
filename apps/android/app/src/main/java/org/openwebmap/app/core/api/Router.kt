@@ -33,17 +33,18 @@ import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 import org.openwebmap.app.core.geo.LineIndex
 import org.openwebmap.app.core.geo.LngLat
-import org.openwebmap.app.core.geo.ROAD_ROUTE_LIMIT_M
+import org.openwebmap.app.core.geo.servedRegion
 import org.openwebmap.app.core.geo.bearingDeg
 import org.openwebmap.app.core.geo.chunkShape
+import org.openwebmap.app.core.geo.countryAt
 import org.openwebmap.app.core.geo.cumulative
 import org.openwebmap.app.core.geo.decodePolyline
 import org.openwebmap.app.core.geo.densify
 import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.geo.encodePolyline
-import org.openwebmap.app.core.geo.insideOtherCountry
 import org.openwebmap.app.core.geo.lineLength
 import org.openwebmap.app.core.geo.pointAlong
+import org.openwebmap.app.core.geo.zoneAt
 import org.openwebmap.app.core.model.BikeType
 import org.openwebmap.app.core.model.CongestionLevel
 import org.openwebmap.app.core.model.CongestionSpan
@@ -177,7 +178,13 @@ class RoutingException(
     /** Longer than the router allows for this mode (e.g. walking more than 100 km). */
     val tooFar: Boolean = false,
     cause: Throwable? = null,
-) : Exception(message, cause)
+) : Exception(message, cause) {
+    /** The limit the router named with it: less than `routeLimitM` while it has no lower bounds. */
+    // "Path distance exceeds the max distance limit: 1500000 meters without lower bounds …"
+    val limitM: Double? = if (tooFar) TOO_FAR_LIMIT.find(message)?.groupValues?.get(1)?.toDouble() else null
+}
+
+private val TOO_FAR_LIMIT = Regex("limit: (\\d+) meters")
 
 private fun toSign(sign: VSign?): ManeuverSign? {
     if (sign == null) return null
@@ -248,27 +255,32 @@ internal fun validatedRoute(response: HttpResponse, summaryOnly: Boolean = false
     ValidatedRouteResponse(response, decoded)
 }.getOrNull()
 
-/** Valhalla lists all areas visited on each leg, including a trip out of a country and back. */
-private fun VTrip.crossesBorder(): Boolean {
-    val codes = legs.flatMap { it.summary?.admins.orEmpty() }.map { it.country_code.lowercase() }
-    val first = codes.firstOrNull { it.isNotBlank() } ?: return false
-    if (codes.any { it.isNotBlank() && it != first }) return true
+/** Points looked up on a stretch without a country. */
+private const val STRETCH_SAMPLES = 40
 
-    // Some graphs leave a country blank (Austria on Zürich–Bregenz). Only check
-    // the unnamed stretches against the outlines, never override a known country.
-    return legs.any { leg ->
-        val summary = leg.summary ?: return@any false
-        if (summary.admins.none { it.country_code.isBlank() }) return@any false
+/**
+ * The countries of the route: Valhalla lists all areas visited on each leg, including a trip out
+ * of a country and back. Some graphs leave a country blank (Austria on Zürich–Bregenz): those
+ * stretches are looked up in the borders. A stretch is in one country, so the one most of it is
+ * in: right at a border a few points can come out on the wrong side.
+ */
+private fun VTrip.countries(): Set<String> = buildSet {
+    for (leg in legs) {
+        val summary = leg.summary ?: continue
+        summary.admins.mapNotNullTo(this) { it.country_code.lowercase().ifBlank { null } }
+        if (summary.admins.none { it.country_code.isBlank() }) continue
         val crossings = summary.admin_crossings
-        (0..crossings.size).any { i ->
+        for (i in 0..crossings.size) {
             val entry = crossings.getOrNull(i - 1)
             val exit = crossings.getOrNull(i)
             val admin = entry?.to_admin_index ?: exit?.from_admin_index ?: 0
+            if (summary.admins.getOrNull(admin)?.country_code?.isBlank() != true) continue
             val start = entry?.end_shape_index ?: 0
             val end = exit?.begin_shape_index ?: leg.points.lastIndex
-            summary.admins.getOrNull(admin)?.country_code?.isBlank() == true &&
-                start in leg.points.indices && end in leg.points.indices &&
-                (start..end).any { insideOtherCountry(leg.points[it], first) }
+            if (start !in leg.points.indices || end !in start..leg.points.lastIndex) continue
+            val step = maxOf(1, (end - start) / STRETCH_SAMPLES)
+            (start..end step step).mapNotNull { countryAt(leg.points[it]) }
+                .groupingBy { it }.eachCount().maxByOrNull { it.value }?.let { add(it.key) }
         }
     }
 }
@@ -276,6 +288,7 @@ private fun VTrip.crossesBorder(): Boolean {
 internal fun toRoute(trip: VTrip, id: String, mode: TravelMode, costing: String = mode.costing, arriveAtStop: (Int) -> String): Route {
     val shape = ArrayList<LngLat>()
     val maneuvers = ArrayList<Maneuver>()
+    val countries = trip.countries()
     trip.legs.forEachIndexed { legIndex, leg ->
         val lastLeg = legIndex == trip.legs.size - 1
         val offset = if (shape.isNotEmpty()) shape.size - 1 else 0
@@ -322,7 +335,8 @@ internal fun toRoute(trip: VTrip, id: String, mode: TravelMode, costing: String 
         hasToll = trip.summary.has_toll,
         hasHighway = trip.summary.has_highway,
         hasFerry = trip.summary.has_ferry,
-        crossesBorder = trip.crossesBorder(),
+        crossesBorder = countries.size > 1,
+        countries = countries,
         via = via,
         roads = roads,
         elevation = toElevation(trip),
@@ -751,21 +765,20 @@ fun speedLimitAt(spans: List<SpeedLimitSpan>, alongM: Double): SpeedLimit {
 }
 
 /**
- * Valhalla's `date_time` for a piece of a route reached `afterS` from now: whole minutes of
- * German local time (Valhalla reads it as local time; all our countries share one zone).
- * Within the first half minute "now" is exact. (Web: routeTraffic.ts, departure.)
+ * Valhalla's `date_time` for a piece of a route that begins at `from`, reached `afterS` from
+ * now, on the clock there. Valhalla takes whole minutes; within the first half minute "now" is
+ * exact. (Web: routeTraffic.ts, departure.)
  */
-internal fun departure(nowMs: Long, afterS: Double): JsonObject = buildJsonObject {
+internal fun departure(nowMs: Long, afterS: Double, from: LngLat): JsonObject = buildJsonObject {
     if (afterS < 30) {
         put("type", 0)
     } else {
         val atMs = Math.round((nowMs + afterS * 1000) / 60_000.0) * 60_000
         put("type", 1)
-        put("value", VALHALLA_TIME.format(Instant.ofEpochMilli(atMs).atZone(GERMANY)))
+        put("value", valhallaDateTime(atMs, zoneAt(from)))
     }
 }
 
-private val GERMANY = ZoneId.of("Europe/Berlin")
 private val VALHALLA_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm")
 
 /** Intermediate stops, relative to the first vertex of the shape we are tracing. */
@@ -786,20 +799,33 @@ private fun tripTime(body: String): Double? = runCatching {
 /** Valhalla's "exact route match failed" (edge walk) error. */
 private const val EDGE_WALK_FAILED = 443
 
-/** Valhalla's `max_distance` per costing (scripts/data/valhalla-limits.sh), straight line. */
+/**
+ * Valhalla's `max_distance` per costing (scripts/data/valhalla-limits.sh), straight line. Cars,
+ * trucks and motorcycles: the server's (`ServedRegion.roadLimitM`).
+ */
 private val COSTING_LIMIT_M = mapOf(
-    "auto" to ROAD_ROUTE_LIMIT_M,
-    "truck" to ROAD_ROUTE_LIMIT_M,
-    "motorcycle" to ROAD_ROUTE_LIMIT_M,
     "motor_scooter" to 300_000.0,
-    "bicycle" to 300_000.0,
+    "bicycle" to 1_000_000.0,
     "pedestrian" to 300_000.0,
 )
 
+/**
+ * A ride beyond this is a search of seconds even with the router's lower bounds (ADR 0023), so
+ * only someone who opens the Bike tab gets one, without the extra searches for alternatives. The
+ * router refuses it when the bounds don't fit (`required_beyond` in valhalla-limits.sh): they
+ * are made for Valhalla's speeds of the four bikes (km/h) and help from 0.85 to 1.4 times that
+ * (web: valhalla.ts).
+ */
+private const val FAR_RIDE_M = 300_000.0
+private val BIKE_KPH = mapOf(BikeType.CITY to 18, BikeType.EBIKE to 22, BikeType.ROAD to 25, BikeType.MOUNTAIN to 16)
+
 /** The router's distance limit for a mode in metres ("at most 300 km as the crow flies"). */
-fun routeLimitM(mode: TravelMode, options: RouteOptions): Double =
-    // every costing is listed; an unknown one gets the car's limit
-    COSTING_LIMIT_M[costingFor(mode, options)] ?: ROAD_ROUTE_LIMIT_M
+fun routeLimitM(mode: TravelMode, options: RouteOptions): Double {
+    val usual = BIKE_KPH.getValue(options.bikeType)
+    val speed = options.routeSpeed(mode)
+    if (mode == TravelMode.BIKE && speed != null && (speed < 0.85 * usual || speed > 1.4 * usual)) return FAR_RIDE_M
+    return COSTING_LIMIT_M[costingFor(mode, options)] ?: servedRegion.value.roadLimitM
+}
 
 /**
  * From this far on (straight line) a bike or walking search can take the router seconds (web:
@@ -826,8 +852,11 @@ data class PlannedTime(val atMs: Long, val arriveBy: Boolean = false)
 /** Both of these options would require extra lookups for each departure. */
 fun RouteOptions.canCompareDepartures(): Boolean = !avoidPlanned && routeSpeed(TravelMode.CAR) == null
 
-/** Valhalla reads `date_time` as local time at the start of the route: all of our countries share one zone. */
-internal fun valhallaDateTime(ms: Long): String = VALHALLA_TIME.format(Instant.ofEpochMilli(ms).atZone(GERMANY))
+/**
+ * Valhalla reads `date_time` as local time without a zone: at the start for a departure, at the
+ * destination for an arrival, whatever zone the phone is in.
+ */
+internal fun valhallaDateTime(ms: Long, zone: ZoneId): String = VALHALLA_TIME.format(Instant.ofEpochMilli(ms).atZone(zone))
 
 /**
  * Spots along a scheduled closure for `exclude_locations`, in its driving direction: a
@@ -1043,7 +1072,7 @@ class Router(
                         put("type", 0)
                     } else {
                         put("type", if (planned.arriveBy) 2 else 1)
-                        put("value", valhallaDateTime(planned.atMs))
+                        put("value", valhallaDateTime(planned.atMs, zoneAt(if (planned.arriveBy) waypoints.last() else waypoints.first())))
                     }
                 }
             }
@@ -1658,7 +1687,7 @@ class Router(
         TravelMode.entries.filter { it != skip }.map { m ->
             m to async {
                 // beyond the router's limit for this mode it answers 400 anyway: don't ask
-                val time = if (straight > routeLimitM(m, options)) null
+                val time = if (straight > routeLimitM(m, options) || m == TravelMode.BIKE && straight > FAR_RIDE_M) null
                 else try {
                     // a trip planned ahead: as its car route is asked (no live traffic then)
                     val carPlanned = planned?.takeIf { m == TravelMode.CAR }
@@ -1727,6 +1756,7 @@ class Router(
         if (!mayHaveAlternatives(listed, waypoints, options, planned)) return@coroutineScope
         val best = listed.single()
         val mode = best.mode
+        if (mode == TravelMode.BIKE && lineLength(waypoints) > FAR_RIDE_M) return@coroutineScope
         val wheelchair = mode == TravelMode.WALK && options.wheelchair
         // wheelchair: steps the best route couldn't go round (withoutSteps tried); a probe that
         // doesn't avoid them won't either
@@ -2196,7 +2226,7 @@ class Router(
                 put("shape_match", "walk_or_snap")
                 put("costing", costingFor(mode, options))
                 put("costing_options", costingOptions(mode, options, live = true))
-                put("date_time", departure(nowMs, total))
+                put("date_time", departure(nowMs, total, points.first()))
                 put("directions_type", "none")
             }
             val res = try {

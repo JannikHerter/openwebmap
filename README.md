@@ -37,8 +37,10 @@ An open-source, web-first alternative to Google Maps, built on OpenStreetMap, wi
   (Mangrove: read and write, signed on your device, no account), air quality, street-level
   pictures from Panoramax and free spaces in car parks.
 - **Weather**: rain radar (DWD; MeteoSwiss and GeoSphere Austria in Switzerland, Liechtenstein
-  and Austria) and official weather warnings (DWD, KNMI, GeoSphere Austria, MeteoLux), also
-  along your route. (KNMI needs a free API key in production: the anonymous one's quota is shared.)
+  and Austria; EUMETNET OPERA in the rest of Europe) and official weather warnings (DWD, KNMI,
+  GeoSphere Austria, MeteoLux; MeteoSwiss through EUMETNET's MeteoAlarm), also along your route,
+  and a forecast on every place card (DWD, and MET Norway where DWD has no station near). (KNMI
+  needs a free API key in production: the anonymous one's quota is shared.)
 - **EV charging**: live availability (NL, LU, DE, CH), the German charger register, Belgium's
   charge points and prices, filters for
   plug type and fast charging, and charging stops planned on long drives.
@@ -55,13 +57,16 @@ An open-source, web-first alternative to Google Maps, built on OpenStreetMap, wi
 - **Private by design**: no account; saved places and history stay in your browser (move
   them to another device with a QR code). All map data, photos and feeds come through our
   own servers, so your browser talks to no one else.
-- **Languages**: English, German, Dutch, French, Turkish and Arabic (right-to-left); the
-  Android app in the first four.
+- **Languages**: English, German, Dutch, French, Turkish, Arabic (right-to-left), Spanish,
+  Italian, Polish, Portuguese, Czech, Danish and Swedish; the Android app has all but Turkish
+  and Arabic.
 
 Current coverage: 🇩🇪 Germany, 🇳🇱 the Netherlands, 🇧🇪 Belgium, 🇱🇺 Luxembourg, 🇦🇹 Austria,
-🇨🇭 Switzerland and 🇱🇮 Liechtenstein (map, search, and routing by car, bike and on foot
-everywhere; public transport except Belgium and Austria; live traffic **much better in the
-Netherlands than in Germany for now** and none yet in Austria, Switzerland and Liechtenstein,
+🇨🇭 Switzerland, 🇱🇮 Liechtenstein, 🇫🇷 France (without its overseas territories), 🇲🇨 Monaco,
+🇩🇰 Denmark, 🇨🇿 Czechia and 🇸🇮 Slovenia (map, search, and routing by car, bike and on foot
+everywhere; public transport in Germany, the Netherlands, Luxembourg, Switzerland and
+Liechtenstein; live traffic in Germany, the Netherlands, Belgium (Flanders), Luxembourg and on
+France's toll-free national roads, **much better in the Netherlands than in Germany for now**,
 see below).
 
 ## How the traffic works

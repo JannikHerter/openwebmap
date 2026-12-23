@@ -1,10 +1,10 @@
 /**
  * Builds the road number shields' own tiles (data/tiles/shields.pmtiles) from the basemap
  * archive: per tile, the basemap's road pieces that show a shield at that zoom, with the same
- * geometry, and for each shield slot its text, colour and offset, worked out here by
- * evaluating the shield layers' expressions (src/map/basemap/shields.ts) with MapLibre's own
- * evaluator, `within` included. The web map's shield layers then only read these properties
- * (`shieldTileLayers`): the expressions (~525 kB of the style) are parsed once, here, not by
+ * geometry, and for each shield slot its text, look and offset, worked out here by evaluating
+ * the expressions of the road's country (src/map/basemap/shield-table.ts) with MapLibre's own
+ * evaluator. The web map's shield layers then only read these properties
+ * (`shieldTileLayers`): the expressions are parsed once, here, not by
  * every MapLibre worker before it lays out the first tile, and not evaluated per road and tile
  * while the map loads (docs/map-style.md#road-shields).
  *
@@ -196,7 +196,7 @@ export function shieldTile(
     const props = f.properties as Record<string, string | number | boolean>;
     if (props.ref === undefined && props.shield_text === undefined) continue;
     const geometry = f.loadGeometry();
-    const shield: ShieldTileProps | undefined = evaluate(props, f.type, geometry, roads.extent, {
+    const shield: ShieldTileProps | undefined = evaluate(props, geometry, roads.extent, {
       z,
       x,
       y,
@@ -403,7 +403,7 @@ async function main() {
   const totalTiles = [...perZoom.values()].reduce((a, b) => a + b, 0);
   const seconds = (performance.now() - started) / 1000;
   console.error(
-    `done in ${seconds.toFixed(1)} s with ${threads} threads, peak memory ${(process.resourceUsage().maxRSS / 1024).toFixed(0)} MB: ${read} tiles read; roads: ${totals.evaluated} evaluated, ${totals.memoized} remembered, ${totals.noCountry} in no country's layers (no shield, as in the style)`,
+    `done in ${seconds.toFixed(1)} s with ${threads} threads, peak memory ${(process.resourceUsage().maxRSS / 1024).toFixed(0)} MB: ${read} tiles read; roads: ${totals.evaluated} evaluated, ${totals.memoized} remembered, ${totals.noCountry} outside the known countries (neutral)`,
   );
   for (const [z, s] of [...stats].sort(([a], [b]) => a - b)) {
     const line = `z${z}: ${s.tiles} tiles, ${s.features} features, ${(s.bytes / 1e6).toFixed(1)} MB`;

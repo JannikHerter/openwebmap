@@ -13,21 +13,25 @@
 # data/research/valhalla-build, git-ignored), with admins.sqlite, timezones.sqlite and
 # default_speeds.json copied from $OWM_DATA/valhalla and the elevation tiles of
 # $OWM_DATA/valhalla-elevation mounted read-only (a tile missing there is not downloaded:
-# its edges get no elevation). Never writes to $OWM_DATA. Run it through
+# its edges get no elevation). Never writes to $OWM_DATA (but see FETCH_ELEV and FREE_PBF). Run it through
 # scripts/dev/heavy-lock.sh --profile research on a shared machine.
 #
-# Env: CONFIG_EXTRA='{"mjolnir":{"max_cache_size":200000000}}' merged into the config;
+# Env: IMAGE="$(scripts/data/build-routing-valhalla.sh)" measures our patched build instead of upstream's;
+#      CONFIG_EXTRA='{"mjolnir":{"max_cache_size":200000000}}' merged into the config;
 #      STAGES="initialize parseways ..." only these stages, no extract; KEEP_BINS=1 keeps the
 #      temporary files (no cleanup stage), KEEP_TILES=1 the loose tiles; ELEV=0 no elevation;
+#      FREE_PBF=1 empties <pbf> (the original!) once its nodes are read, for a small disk;
+#      FETCH_ELEV=1 downloads the elevation tiles missing in $OWM_DATA before their stage;
 #      REUSE=1 runs STAGES again on a kept build (metrics named <stage>-j<threads>[-LABEL],
 #      with CONFIG_EXTRA in a config of its own; only build and enhance can run again on a
-#      finished tile set, hierarchy aborts).
+#      finished tile set, hierarchy aborts; with our patched build only enhance: it deletes
+#      the temporary files build reads).
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 DATA="${OWM_DATA:-$ROOT/data}"
 OUT="${OUT:-$ROOT/data/research/valhalla-build}"
-IMAGE=ghcr.io/valhalla/valhalla-scripted:3.9.3
+IMAGE="${IMAGE:-ghcr.io/valhalla/valhalla-scripted:3.9.3}"
 [[ $# -ge 4 ]] || { sed -n '2,/^set -euo/p' "$0" | sed '$d; s/^# \{0,1\}//' >&2; exit 64; }
 name=$1 pbf=$(realpath "$2") j=$3 cap=$4 mode=${5:-split}
 W=$OUT/$name
@@ -80,7 +84,7 @@ run() {
   docker rm -f "$c" >/dev/null 2>&1 || true
   echo "$(date +%T) $name $label" >&2
   local rc=0
-  docker run --rm --name "$c" --memory "$cap" --memory-swap "$cap" --cpu-shares 512 --user "$(id -u):$(id -g)" \
+  docker run --rm --name "$c" --memory "$cap" --memory-swap "$cap" --cpu-shares 512 -e VALHALLA_EXTRACT_MOVE --user "$(id -u):$(id -g)" \
     -v "$W:/w" -v "$(dirname "$pbf"):/in:ro" -v "$DATA/valhalla-elevation:/elev:ro" -v "$HERE:/bench:ro" \
     --entrypoint /bench/stage.sh "$IMAGE" "/w/metrics/$label.txt" "/w/logs/$label.log" nice -n 10 "$@" || rc=$?
   echo "disk_bytes=$(du -sb --exclude=admins.sqlite --exclude=timezones.sqlite "$W" | cut -f1)" >>"$W/metrics/$label.txt"
@@ -95,7 +99,15 @@ else
   stages=(initialize parseways parserelations parseareaways parsenodes buildareas constructedges build enhance filter transit bss hierarchy shortcuts elevation restrictions validate cleanup)
   [[ ${KEEP_BINS:-0} == 1 ]] && unset 'stages[-1]'
   [[ -n ${STAGES:-} ]] && read -ra stages <<<"$STAGES"
-  for s in "${stages[@]}"; do run "$s" "${tiles[@]}" -s "$s" -e "$s" "$in"; done
+  for s in "${stages[@]}"; do
+    if [[ $s == elevation && ${FETCH_ELEV:-0} == 1 ]]; then
+      docker run --rm --user "$(id -u):$(id -g)" -v "$W:/w" -v "$DATA/valhalla-elevation:/elev" \
+        --entrypoint valhalla_build_elevation "$IMAGE" -t -d -p 16 -c "/w/$cfg" -o /elev >"$W/logs/fetch-elevation.log" 2>&1
+    fi
+    run "$s" "${tiles[@]}" -s "$s" -e "$s" "$in"
+    # (nothing reads the OSM file after its nodes: the later stages only want a path)
+    if [[ $s == parsenodes && ${FREE_PBF:-0} == 1 ]]; then : >"$pbf"; fi
+  done
 fi
 if [[ -n ${STAGES:-} ]]; then
   echo "$(date +%T) $name done (stages: $STAGES)" >&2

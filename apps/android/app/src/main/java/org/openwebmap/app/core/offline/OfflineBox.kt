@@ -3,7 +3,7 @@ package org.openwebmap.app.core.offline
 import kotlinx.serialization.json.Json
 import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.geo.LngLat
-import org.openwebmap.app.core.geo.REGION_BOUNDS
+import org.openwebmap.app.core.geo.servedRegion
 import kotlin.math.roundToInt
 
 /** A rectangle of whole corridor cells. Its id also identifies a stopped download after a restart. */
@@ -22,8 +22,9 @@ data class OfflineBox private constructor(val bounds: BBox, val columns: Int, va
 
     /** Edge cells can extend beyond the data. Never add a row or column wholly outside it. */
     val supported: Boolean get() = with(bounds) {
-        west + CELL_DEG > REGION_BOUNDS.west && south + CELL_DEG > REGION_BOUNDS.south &&
-            east - CELL_DEG < REGION_BOUNDS.east && north - CELL_DEG < REGION_BOUNDS.north
+        val region = servedRegion.value.bounds
+        west + CELL_DEG > region.west && south + CELL_DEG > region.south &&
+            east - CELL_DEG < region.east && north - CELL_DEG < region.north
     }
 
     /** A full rectangle can use the regular region store and its lifetime. Only route strips need a cell mask. */
@@ -53,7 +54,7 @@ data class OfflineBox private constructor(val bounds: BBox, val columns: Int, va
             val west = (first % CELL_COLS) * CELL_DEG - 180
             val south = (first / CELL_COLS) * CELL_DEG - 90
             val center = LngLat(west + columns * CELL_DEG / 2, south + rows * CELL_DEG / 2)
-            return around(center, columns, rows).takeIf { it.supported && it.id == id }
+            return around(center, columns, rows).takeIf { it.id == id }
         }
     }
 }

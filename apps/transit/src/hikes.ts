@@ -1,5 +1,8 @@
 import { createHash, randomBytes } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { closeSync, fstatSync, openSync, readFileSync, readSync } from "node:fs";
+import { copyFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { setImmediate } from "node:timers/promises";
 import { encodePolyline } from "@openwebmap/shared/polyline";
 import { TtlCache } from "./cache.ts";
@@ -131,38 +134,69 @@ export function decodeCoords(encoded: string): Float32Array {
   return out;
 }
 
-/**
- * New builds put each route on its own line inside the same JSON array. Keep the UTF-8 bytes
- * outside V8's heap and parse one row at a time: the whole string plus all decoded routes
- * no longer fit in 256 MB during a reload. Old files have no line breaks.
- */
 type Rows = Pick<HikingRouteRow[], "length" | "at">;
-function routeRows(data: Buffer): Rows {
+
+/** Closes a file when nothing uses its rows any more: a request may outlast a reload. */
+const unused = new FinalizationRegistry<number>(closeSync);
+
+/**
+ * The routes of a file. New builds put each route on its own line inside the same JSON array:
+ * those stay on disk, and only the rows needed are read and parsed (all of them, 26 MB for
+ * seven countries, are a good part of what the service may use). From a copy that is ours
+ * alone: a new region is written into the same file. Old files have no line breaks.
+ */
+async function routeRows(file: string): Promise<Rows> {
+  const copy = join(tmpdir(), `owm-hiking-routes-${randomBytes(8).toString("hex")}`);
+  let fd: number;
+  try {
+    await copyFile(file, copy);
+    fd = openSync(copy, "r");
+  } finally {
+    await rm(copy, { force: true }); // the open file stays readable
+  }
+  const read = (from: number, to: number) => {
+    const b = Buffer.allocUnsafe(to - from);
+    return b.subarray(0, readSync(fd, b, 0, b.length, from));
+  };
   const header = '{"routes":[\n';
   const footer = "\n]}";
-  const end = data.length - footer.length;
-  if (data.toString("utf8", 0, header.length) !== header || data.toString("utf8", end) !== footer) {
-    const parsed = JSON.parse(data.toString()) as { routes?: HikingRouteRow[] };
-    return Array.isArray(parsed.routes) ? parsed.routes : [];
+  const size = fstatSync(fd).size;
+  const end = size - footer.length;
+  if (
+    end < header.length ||
+    read(0, header.length).toString() !== header ||
+    read(end, size).toString() !== footer
+  ) {
+    try {
+      const parsed = JSON.parse(readFileSync(fd, "utf8")) as { routes?: HikingRouteRow[] };
+      return Array.isArray(parsed.routes) ? parsed.routes : [];
+    } finally {
+      closeSync(fd);
+    }
   }
-  const separator = ",\n";
-  const offsets: number[] = [];
-  for (let i = header.length; i < end; ) {
-    offsets.push(i);
-    const next = data.indexOf(separator, i);
-    if (next === -1) break;
-    i = next + separator.length;
+  // where each row starts: after a line break (JSON has none inside a string)
+  const starts: number[] = [];
+  const step = 1 << 20;
+  for (let from = header.length - 1; from < end; from += step) {
+    const block = read(from, Math.min(from + step, end));
+    for (let i = block.indexOf(10); i !== -1; i = block.indexOf(10, i + 1))
+      starts.push(from + i + 1);
+    await setImmediate();
   }
-  return {
+  if (end === header.length) starts.pop(); // no routes, an empty line
+  const offsets = Float64Array.from(starts);
+  const rows: Rows = {
     length: offsets.length,
     at(i) {
       const start = offsets[i];
       if (start === undefined) return;
       const next = offsets[i + 1];
-      const stop = next === undefined ? end : next - separator.length;
-      return JSON.parse(data.toString("utf8", start, stop)) as HikingRouteRow;
+      const stop = next === undefined ? end : next - ",\n".length;
+      return JSON.parse(read(start, stop).toString()) as HikingRouteRow;
     },
   };
+  unused.register(rows, fd);
+  return rows;
 }
 
 /** A 16 × 16 block of 0.01° cells. Even at the poles there are fewer than 4096 block rows. */
@@ -477,7 +511,7 @@ export class HikingRoutes {
     log: (message: string) => void = console.error,
   ): Promise<HikingRoutes> {
     try {
-      const rows = routeRows(await readFile(file));
+      const rows = await routeRows(file);
       const build = buildGrid(rows);
       for (;;) {
         const step = build.next();

@@ -19,6 +19,7 @@ import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
 import com.google.gson.JsonObject
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
@@ -78,6 +79,7 @@ import org.openwebmap.app.core.model.otherFloorPois
 import org.maplibre.android.style.layers.RasterLayer
 import org.maplibre.android.style.layers.PropertyFactory.rasterFadeDuration
 import org.maplibre.android.style.layers.PropertyFactory.rasterOpacity
+import org.maplibre.android.style.layers.PropertyFactory.rasterResampling
 import org.maplibre.android.style.sources.ImageSource
 import org.maplibre.android.style.layers.Layer
 import org.maplibre.android.style.layers.LineLayer
@@ -125,14 +127,16 @@ import org.openwebmap.app.core.api.FlowLevel
 import org.openwebmap.app.core.api.FlowSegment
 import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.geo.LngLat
-import org.openwebmap.app.core.geo.REGION_BOUNDS
+import org.openwebmap.app.core.geo.countryAt
+import org.openwebmap.app.core.geo.servedRegion
+import org.openwebmap.app.core.geo.styleForRegion
 import org.openwebmap.app.core.geo.Snap
-import org.openwebmap.app.core.geo.expandedRegion
 import org.openwebmap.app.core.model.CongestionLevel
 import org.openwebmap.app.core.model.CongestionSpan
 import org.openwebmap.app.core.model.EventGeometry
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.Route
+import org.openwebmap.app.core.shields.shieldCountriesAround
 import org.openwebmap.app.core.model.TrafficEvent
 import org.openwebmap.app.core.model.TrafficEventKind
 import kotlin.math.PI
@@ -151,11 +155,17 @@ internal const val STYLE_ORIGIN = "https://owm.invalid"
 private val SPRITE_URL = Regex("${Regex.escape(STYLE_ORIGIN)}/map-sprites/[0-9a-f]+/")
 private val templates = StyleTemplates()
 
-/** Both renderers use the same style, with different URLs for the bundled fonts and sprites. */
-internal fun AssetManager.baseStyle(kind: MapStyleKind, layers: MapLayers, localShields: Boolean): String =
-    templates.get(kind.asset, layers, localShields) { name ->
-        open("style/$name.json").bufferedReader().use { it.readText() }
-    }
+/**
+ * Both renderers use the same style, with different URLs for the bundled fonts and sprites.
+ * `localShields`: null for the shields' own tiles, else the countries to work them out for.
+ */
+internal fun AssetManager.baseStyle(kind: MapStyleKind, layers: MapLayers, localShields: List<String>?): String =
+    styleForRegion(
+        templates.get(kind.asset, layers, localShields) { name ->
+            open("style/$name.json").bufferedReader().use { it.readText() }
+        },
+        servedRegion.value,
+    )
 
 /** The server's tile archives in a style (`pmtiles://https://…/tiles/basemap.pmtiles"`). */
 private val ARCHIVE_URL = Regex("pmtiles://(https?://[^\"?]+\\.pmtiles)\"")
@@ -225,12 +235,17 @@ private const val SRC_ME = "owm-me"
 private const val LAYER_ME_DOT = "owm-me-dot"
 private const val LAYER_ME_CONE = "owm-me-cone"
 private const val SRC_RADAR = "owm-radar"
+private const val SRC_RADAR_AROUND = "owm-radar-around"
 private const val SRC_AIR = "owm-air"
 private const val LAYER_AIR = "owm-air-stations"
 private const val LAYER_RADAR = "owm-radar"
+private const val LAYER_RADAR_AROUND = "owm-radar-around"
 
-/** One frame of the rain radar: an image over the radar's area (web: weather/RadarLayer.tsx). */
-data class RadarImage(val url: String, val bounds: BBox, val minZoom: Float)
+/**
+ * One frame of the rain radar: an image over DWD's area, and a coarser one of the rest of Europe
+ * `around` it (web: weather/RadarLayer.tsx).
+ */
+data class RadarImage(val url: String, val bounds: BBox, val minZoom: Float, val around: RadarImage? = null)
 private const val IMG_CONE = "owm-me-cone"
 
 /** The way to the vehicle before the camera rides along with it: over before the next position comes. */
@@ -369,6 +384,7 @@ class MapController(
     // The same key can be selected again before MapLibre delivers an older callback.
     private var styleRequest = 0L
     private var styleLayers = MapLayers()
+    val firstStyle = CompletableDeferred<Unit>()
     /** The last `setStyle`, again when a tile archive on the server has a new build. */
     private var restyle: (() -> Unit)? = null
     private val onArchiveChange: () -> Unit = { mainHandler.post { restyle?.invoke() } }
@@ -395,6 +411,8 @@ class MapController(
     private var trafficVisible = true
     private var backdropShown = false
     private var buildingsShown = false
+    /** The countries whose shields the style works out itself; null: it reads them from tiles. */
+    private var shieldsFor: List<String>? = null
 
     init {
         map.uiSettings.apply {
@@ -404,14 +422,14 @@ class MapController(
             isCompassEnabled = false
             isTiltGesturesEnabled = true
         }
-        // At zoom 3 a 30° trip already spans 341 dp, before the sheet and controls.
-        map.setMinZoomPreference(if (expandedRegion) 1.0 else 3.0)
+        syncMinZoom()
         map.setMaxZoomPreference(19.5)
         map.addOnCameraIdleListener {
             rested = restCounts()
             if (rested) {
                 syncBackdrop()
                 syncBuildings()
+                syncShields()
             }
         }
         archives.onChange(onArchiveChange)
@@ -465,10 +483,13 @@ class MapController(
         // A signal drop alone must leave the map and guidance overlays in place.
         // A different region file or a failed shield archive still needs a new style.
         val missingShields = offlineMap == null && archives.useLocalShields(serverUrl)
-        val key = "$kind|$serverUrl|$language|$offlineMap|$missingShields|${layers.styleSelection}|${archives.generation}"
+        val region = servedRegion.value.bounds
+        syncMinZoom()
+        val key = "$region|$kind|$serverUrl|$language|$offlineMap|$missingShields|${layers.styleSelection}|${archives.generation}"
         if (key == styleKey) return
         // When opening offline, draw the signs from the roads in the cache or download.
-        val localShields = offline || offlineMap != null || missingShields
+        val localShields = if (offline || offlineMap != null || missingShields) shieldCountriesAround(center, style?.let { visibleBounds }) else null
+        shieldsFor = localShields
         preparing?.cancel()
         val request = ++styleRequest
         styleKey = key
@@ -494,6 +515,7 @@ class MapController(
                 if (request != styleRequest) return@ready
                 style = loaded
                 styleLoading = false
+                firstStyle.complete(Unit)
                 styleLayers = layers
                 // Only hiking and cycling have data below z15 in overlays.pmtiles.
                 // The normal four-level prefetch would download routes and junctions
@@ -515,12 +537,13 @@ class MapController(
                 if (contourTiles != null) syncContours(loaded)
                 syncBackdrop()
                 syncBuildings()
+                syncShields()
             }
         }
     }
 
     private fun prepareStyle(
-        kind: MapStyleKind, serverUrl: String, language: String, offlineMap: String?, layers: MapLayers, localShields: Boolean,
+        kind: MapStyleKind, serverUrl: String, language: String, offlineMap: String?, layers: MapLayers, localShields: List<String>?,
     ): String {
         var json = context.assets.baseStyle(kind, layers, localShields)
             // The sprite always from the app: the one its styles were exported with. The server
@@ -887,26 +910,34 @@ class MapController(
     }
 
     private fun syncRadar(style: Style) {
-        val image = radar
+        syncRadarImage(style, SRC_RADAR_AROUND, LAYER_RADAR_AROUND, radar?.around)
+        syncRadarImage(style, SRC_RADAR, LAYER_RADAR, radar)
+    }
+
+    private fun syncRadarImage(style: Style, sourceId: String, layerId: String, image: RadarImage?) {
         if (image == null) {
-            style.removeLayer(LAYER_RADAR)
-            style.removeSource(SRC_RADAR)
+            style.removeLayer(layerId)
+            style.removeSource(sourceId)
             return
         }
         val b = image.bounds
         // corners: top left, top right, bottom right, bottom left
         val quad = LatLngQuad(LatLng(b.north, b.west), LatLng(b.north, b.east), LatLng(b.south, b.east), LatLng(b.south, b.west))
-        val source = style.getSourceAs<ImageSource>(SRC_RADAR)
+        val source = style.getSourceAs<ImageSource>(sourceId)
         if (source != null) {
             source.setCoordinates(quad)
-            source.setUri(java.net.URI(image.url))
-            style.getLayer(LAYER_RADAR)?.let { (it as RasterLayer).minZoom = image.minZoom }
+            // (the one around every forecast frame is the same: not loaded again at each step)
+            if (source.uri != image.url) source.setUri(java.net.URI(image.url))
+            style.getLayer(layerId)?.let { (it as RasterLayer).minZoom = image.minZoom }
             return
         }
-        style.addSource(ImageSource(SRC_RADAR, quad, java.net.URI(image.url)))
+        style.addSource(ImageSource(sourceId, quad, java.net.URI(image.url)))
         // under the labels and the air quality dots, as the web app's
-        val layer = RasterLayer(LAYER_RADAR, SRC_RADAR).withProperties(rasterOpacity(0.75f), rasterFadeDuration(0f)).apply { minZoom = image.minZoom }
-        val below = listOf(LAYER_AIR, LABELS_START_LAYER).firstOrNull { style.getLayer(it) != null }
+        val layer = RasterLayer(layerId, sourceId).withProperties(rasterOpacity(0.75f), rasterFadeDuration(0f)).apply { minZoom = image.minZoom }
+        // (its pixels end exactly at DWD's image: blended, a pale line would show there)
+        if (layerId == LAYER_RADAR_AROUND) layer.setProperties(rasterResampling(Property.RASTER_RESAMPLING_NEAREST))
+        // (DWD's image first when a refreshed list brings the one around it)
+        val below = listOf(LAYER_RADAR, LAYER_AIR, LABELS_START_LAYER).firstOrNull { style.getLayer(it) != null }
         if (below != null) style.addLayerBelow(layer, below) else style.addLayer(layer)
     }
 
@@ -1545,6 +1576,9 @@ class MapController(
         }
     }
 
+    /** At zoom 3 a 30° trip already spans 341 dp, before the sheet and controls. */
+    private fun syncMinZoom() = map.setMinZoomPreference(if (servedRegion.value.wide) 1.0 else 3.0)
+
     /** With the compass beam under it, it stays on the map. */
     private fun MePuck?.rides() = this?.icon != null && heading == null
 
@@ -1665,12 +1699,23 @@ class MapController(
      */
     private fun syncBackdrop() {
         val style = style ?: return
-        val b = map.projection.visibleRegion.latLngBounds
-        val show = !REGION_BOUNDS.contains(BBox(b.longitudeWest, b.latitudeSouth, b.longitudeEast, b.latitudeNorth))
+        val show = !servedRegion.value.bounds.contains(visibleBounds)
         if (show == backdropShown) return
         backdropShown = show
         val value = if (show) Property.VISIBLE else Property.NONE
         for (layer in style.layers) if (layer.id.startsWith("backdrop-")) layer.setProperties(visibility(value))
+    }
+
+    /**
+     * Shields worked out by the style are only right in the few countries it was made for: in
+     * another one, the style again for there.
+     */
+    private fun syncShields() {
+        val countries = shieldsFor ?: return
+        val here = countryAt(center) ?: return
+        if (styleLoading || here in countries) return
+        styleKey = null
+        restyle?.invoke()
     }
 
     /** Extruded buildings only while the map is tilted (flat, the outlines are enough). */

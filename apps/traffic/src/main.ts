@@ -1,14 +1,23 @@
 import { join } from "node:path";
 import { serve } from "@hono/node-server";
 import { config } from "./config.ts";
-import { LiveTrafficWriter } from "./live-traffic.ts";
+import { enabledSources } from "./enabled.ts";
+import { LiveTrafficThread } from "./live-thread.ts";
 import { Matcher } from "./matcher.ts";
 import { createApp } from "./server.ts";
 import { createAutobahnSource } from "./sources/autobahn.ts";
+import { createBisonFuteSource } from "./sources/bison-fute.ts";
+import { createBisonFuteFlowSource } from "./sources/bison-fute-flow.ts";
 import { createBwIncidentsSource } from "./sources/bw-incidents.ts";
 import { createBwRoadworksSource } from "./sources/bw-roadworks.ts";
 import { createCitaSource } from "./sources/cita.ts";
 import { createCitaFlowSource } from "./sources/cita-flow.ts";
+import { createDgtSource } from "./sources/dgt.ts";
+import { createDigitrafficSource } from "./sources/digitraffic.ts";
+import { createDigitrafficTmsSource } from "./sources/digitraffic-tms.ts";
+import { createEismoinfoSource } from "./sources/eismoinfo.ts";
+import { createEismoinfoFlowSource } from "./sources/eismoinfo-flow.ts";
+import { createBordeauxFlowSource, createRennesFlowSource } from "./sources/french-cities-flow.ts";
 import { createGipodSource } from "./sources/gipod.ts";
 import { createHamburgSource } from "./sources/hamburg.ts";
 import { createHamburgFlowSource } from "./sources/hamburg-flow.ts";
@@ -17,6 +26,7 @@ import { createNdwSpeedSource, createNdwTravelTimeSource } from "./sources/ndw.t
 import { createNdwBridgesSource } from "./sources/ndw-bridges.ts";
 import { createNdwClosuresSource } from "./sources/ndw-closures.ts";
 import type { SourceContext, TrafficSource } from "./sources/types.ts";
+import { createVegagerdinSource } from "./sources/vegagerdin.ts";
 import { createVerkeerscentrumSource } from "./sources/verkeerscentrum.ts";
 import { TrafficState } from "./state.ts";
 import { ValhallaClient } from "./valhalla.ts";
@@ -38,31 +48,50 @@ const allSources: TrafficSource[] = [
   createHamburgFlowSource(),
   createMivSource(),
   createCitaFlowSource(),
+  createDgtSource(),
+  createBisonFuteSource(),
+  createBisonFuteFlowSource(),
+  createBordeauxFlowSource(),
+  createRennesFlowSource(),
+  createDigitrafficSource(),
+  createDigitrafficTmsSource(),
+  createEismoinfoSource(),
+  createEismoinfoFlowSource(),
+  createVegagerdinSource(),
 ];
-// "all" = every source, or a list of ids
-const wanted = config.sources.split(",").map((s) => s.trim());
-const enabled = allSources.filter((s) => wanted.includes("all") || wanted.includes(s.info.id));
+const enabled = enabledSources(allSources, config.sources, config.countries);
 
 const valhalla = new ValhallaClient(config.valhallaUrl, config.userAgent);
+const live = new LiveTrafficThread(
+  {
+    tarPath: config.trafficTar,
+    tilesPath: config.valhallaTiles,
+    sources: enabled.map((s) => s.info.id),
+  },
+  (err) => {
+    log(`fatal: the live traffic thread failed: ${err.stack ?? err.message}`);
+    process.exit(1);
+  },
+);
+const state = new TrafficState();
+for (const source of enabled) state.register(source);
+
+// Take the writer lock and reset the archive *before* anything else, so leftovers of a
+// crashed previous run are gone even if no feed can be polled right now.
+try {
+  await live.init();
+} catch (err) {
+  log(`fatal: ${(err as Error).message}`);
+  process.exit(1);
+}
+// after the lock: it may convert the cache, which a service that runs already is using
 const matcher = new Matcher(
   valhalla,
   join(config.stateDir, "match-cache.sqlite"),
   config.matchConcurrency,
 );
-const live = new LiveTrafficWriter(config.trafficTar, config.valhallaTiles);
-const state = new TrafficState();
-for (const source of enabled) state.register(source);
-
 const ctx: SourceContext = { userAgent: config.userAgent, matcher, log, now: Date.now };
 
-// Take the writer lock and reset the archive *before* anything else, so leftovers of a
-// crashed previous run are gone even if no feed can be polled right now.
-try {
-  live.init();
-} catch (err) {
-  log(`fatal: ${(err as Error).message}`);
-  process.exit(1);
-}
 if (live.status.shortcutIndex) {
   const s = live.status.shortcutIndex;
   log(`live traffic: shortcut lookup on ${s.tiles} level 0/1 tiles, opened in ${s.openMs} ms`);
@@ -78,14 +107,14 @@ if (live.status.lastReset) {
 
 /** Expires stale sources and writes the merged speeds into traffic.tar. */
 function syncLiveTraffic() {
-  state.expire(Date.now());
-  const speeds = state.edgeSpeeds();
-  const changed = live.apply(speeds);
-  if (live.status.error) log(`live traffic: ${live.status.error}`);
-  else if (changed)
-    log(
-      `live traffic: ${speeds.size} edges (${live.status.closedEdges} closed), ${live.status.shortcutsWithTraffic} shortcuts (${live.status.closedShortcuts} closed), ${changed} changed`,
-    );
+  for (const source of state.expire(Date.now())) live.drop(source);
+  return live.write(({ edges, changed }) => {
+    if (live.status.error) log(`live traffic: ${live.status.error}`);
+    else if (changed)
+      log(
+        `live traffic: ${edges} edges (${live.status.closedEdges} closed), ${live.status.shortcutsWithTraffic} shortcuts (${live.status.closedShortcuts} closed), ${changed} changed`,
+      );
+  });
 }
 
 let writeTimer: NodeJS.Timeout | undefined;
@@ -103,13 +132,15 @@ function scheduleLiveWrite() {
 let graphGeneration = 0;
 
 async function checkGraph(): Promise<void> {
+  // first: it waits for a write under way, and a swap during that must not be seen together
+  // with the old build's answer
+  const replaced = await live.fileReplaced();
   let build: string | undefined;
   try {
     build = String((await valhalla.status()).tileset_last_modified ?? "unknown");
   } catch {
     // Valhalla restarting: if the archive was replaced, stop writing until it is back
   }
-  const replaced = live.fileReplaced();
   const changed = build !== undefined && matcher.setGraphVersion(build);
   if (!replaced && !changed) return;
   log(
@@ -124,17 +155,19 @@ async function checkGraph(): Promise<void> {
   // that comes up next counts as a change (and triggers a re-poll)
   if (build === undefined) matcher.setGraphVersion(`pending-${Date.now()}`);
   graphGeneration++;
-  state.dropEdgeSpeeds();
-  live.reopen();
+  await live.reopen();
   if (changed) for (const source of enabled) repoll(source);
 }
 
 // Safety net independent of poll success: during a network outage every poll fails, but
 // expired snapshots (and their closures) must still be removed from the router.
+let checking = false;
 setInterval(async () => {
-  live.heartbeat();
+  if (checking) return; // the thread is still busy with the last round's requests
+  checking = true;
   await checkGraph();
-  syncLiveTraffic();
+  await syncLiveTraffic();
+  checking = false;
 }, 30_000).unref();
 
 const timers = new Map<string, NodeJS.Timeout>();
@@ -159,6 +192,7 @@ async function runSource(source: TrafficSource) {
     stale = generation !== graphGeneration;
     if (stale) snapshot.edgeSpeeds = new Map();
     state.update(source.info.id, snapshot, Date.now());
+    live.set(source.info.id, snapshot.edgeSpeeds);
     log(
       `${source.info.id}: ${snapshot.itemCount} items, ${snapshot.matchedCount} matched, ` +
         `${snapshot.edgeSpeeds.size} edges in ${((Date.now() - started) / 1000).toFixed(1)}s`,
@@ -202,10 +236,9 @@ const server = serve({ fetch: app.fetch, port: config.port, hostname: config.hos
 await waitForValhalla();
 for (const source of enabled) void runSource(source);
 
-function shutdown() {
+async function shutdown() {
   log("shutting down — clearing live traffic written by this process");
-  live.clearAll();
-  live.close();
+  await live.shutdown();
   matcher.close();
   server.close();
   process.exit(0);

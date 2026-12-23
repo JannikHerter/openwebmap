@@ -12,6 +12,13 @@ describe("licenseParts", () => {
     ]);
   });
 
+  it("knows the fuel prices' licences", () => {
+    expect(licenseUrl("Licence Ouverte 2.0")).toBe(
+      "https://www.etalab.gouv.fr/wp-content/uploads/2017/04/ETALAB-Licence-Ouverte-v2.0.pdf",
+    );
+    expect(licenseUrl("IODL 2.0")).toBe("https://www.dati.gov.it/iodl/2.0/");
+  });
+
   it("links each of several licences", () => {
     expect(licenseParts("via MobiData BW (DL-DE-BY-2.0, CC BY 4.0, CC0)")).toEqual([
       "via MobiData BW (",
@@ -47,6 +54,14 @@ describe("licenseParts", () => {
       "https://www.govdata.de/dl-de/by-2-0",
     );
     expect(urls("dl-de/zero-2-0")[0]?.[1]).toBe("https://www.govdata.de/dl-de/zero-2-0");
+    expect(urls("Naolib (Licence Ouverte 2.0) · DfT (OGL 3.0) · Entur (NLOD 2.0)")).toEqual([
+      [
+        "Licence Ouverte 2.0",
+        "https://www.etalab.gouv.fr/wp-content/uploads/2017/04/ETALAB-Licence-Ouverte-v2.0.pdf",
+      ],
+      ["OGL 3.0", "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/"],
+      ["NLOD 2.0", "https://data.norge.no/nlod/en/2.0"],
+    ]);
     expect(urls("Mobiliteitsbedrijf Gent (Modellicentie Gratis Hergebruik)")).toEqual([
       [
         "Modellicentie Gratis Hergebruik",
@@ -64,6 +79,36 @@ describe("licenseParts", () => {
     ]);
   });
 
+  it("links MeteoAlarm's site, as its terms ask", () => {
+    expect(licenseParts("Please refer to www.meteoalarm.org.")).toEqual([
+      "Please refer to ",
+      { text: "www.meteoalarm.org", url: "https://meteoalarm.org/en/live/" },
+      ".",
+    ]);
+  });
+
+  it("knows the aerial photos' national licences", () => {
+    expect(licenseParts("BD ORTHO® © IGN 2026 (Licence Ouverte 2.0)")).toEqual([
+      "BD ORTHO® © IGN 2026 (",
+      {
+        text: "Licence Ouverte 2.0",
+        url: "https://www.etalab.gouv.fr/wp-content/uploads/2017/04/ETALAB-Licence-Ouverte-v2.0.pdf",
+      },
+      ")",
+    ]);
+    expect(licenseUrl("Estonian open data licence")).toBe(
+      "https://geoportaal.maaruum.ee/opendata-licence",
+    );
+  });
+
+  it("knows the address registers' licences", () => {
+    const url =
+      "https://www.etalab.gouv.fr/wp-content/uploads/2017/04/ETALAB-Licence-Ouverte-v2.0.pdf";
+    for (const name of ["Licence Ouverte 2.0", "Licence Ouverte / Open Licence version 2.0"])
+      expect(licenseParts(`adresse.data.gouv.fr (${name})`)[1]).toEqual({ text: name, url });
+    expect(licenseUrl("Otvorena dozvola")).toBe("https://data.gov.hr/otvorena-dozvola");
+  });
+
   it("knows the Overture places' licences", () => {
     expect(licenseParts("Overture Maps Foundation, Foursquare (Apache-2.0)")).toEqual([
       "Overture Maps Foundation, Foursquare (",
@@ -75,6 +120,9 @@ describe("licenseParts", () => {
     );
     expect(licenseUrl("CDLA-Permissive-2.0")).toBe("https://cdla.dev/permissive-2-0/");
     expect(licenseUrl("ODbL")).toBe("https://opendatacommons.org/licenses/odbl/1-0/");
+    expect(licenseUrl("Licence Ouverte 2.0")).toBe(
+      "https://www.etalab.gouv.fr/wp-content/uploads/2017/04/ETALAB-Licence-Ouverte-v2.0.pdf",
+    );
     expect(licenseUrl("ODbL 1.0")).toBe("https://opendatacommons.org/licenses/odbl/1-0/");
     expect(licenseParts("That selection is under the ODbL.")).toEqual([
       "That selection is under the ",

@@ -41,17 +41,26 @@ const WEEKDAYS: Record<string, number> = {
   samstag: 6,
 };
 
-const partsFormatter = new Intl.DateTimeFormat("en-US", {
-  timeZone: TZ,
-  hourCycle: "h23",
-  year: "numeric",
-  month: "2-digit",
-  day: "2-digit",
-  hour: "2-digit",
-  minute: "2-digit",
-  second: "2-digit",
-  weekday: "short",
-});
+const formatters = new Map<string, Intl.DateTimeFormat>();
+
+function partsFormatter(timeZone: string): Intl.DateTimeFormat {
+  let f = formatters.get(timeZone);
+  if (!f) {
+    f = new Intl.DateTimeFormat("en-US", {
+      timeZone,
+      hourCycle: "h23",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      weekday: "short",
+    });
+    formatters.set(timeZone, f);
+  }
+  return f;
+}
 
 interface LocalParts {
   year: number;
@@ -64,9 +73,10 @@ interface LocalParts {
 
 const SHORT_WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
-export function localParts(t: number): LocalParts {
+/** The wall clock at `t`, German time unless another zone is given. */
+export function localParts(t: number, timeZone = TZ): LocalParts {
   const p: Record<string, string> = {};
-  for (const part of partsFormatter.formatToParts(new Date(t))) p[part.type] = part.value;
+  for (const part of partsFormatter(timeZone).formatToParts(new Date(t))) p[part.type] = part.value;
   return {
     year: Number(p.year),
     month: Number(p.month),

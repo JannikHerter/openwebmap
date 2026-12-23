@@ -1,3 +1,4 @@
+import type { CountryAt } from "../lib/region.ts";
 import { itineraryFare } from "./fares.ts";
 import {
   REGIONAL_MODES,
@@ -13,7 +14,7 @@ function station(stop: TransitStop) {
   return id?.replace(/^(de_de:\d{5}:\d+)(?:_G|:\d+(?::\d+)?)$/, "$1");
 }
 
-function directRide(trip: TransitItinerary) {
+function directRide(trip: TransitItinerary, countryAt?: CountryAt) {
   if (trip.cancelled || trip.transfers || trip.legs.some((l) => l.steps || l.stepsUnchecked))
     return;
   const rides = trip.legs.filter((l) => l.kind !== "walk");
@@ -33,7 +34,7 @@ function directRide(trip: TransitItinerary) {
   const from = station(ride.from);
   const to = station(ride.to);
   if (!from?.trim() || !to?.trim() || from === to) return;
-  return { ride, key: JSON.stringify([from, to, ride.vehicle, itineraryFare(trip)]) };
+  return { ride, key: JSON.stringify([from, to, ride.vehicle, itineraryFare(trip, countryAt)]) };
 }
 
 type Choice = { trip: TransitItinerary; index: number };
@@ -47,11 +48,12 @@ export function departureGroups(
   rows: [index: number, trip: TransitItinerary][],
   selected: number,
   deadline?: number,
+  countryAt?: CountryAt,
 ): Connection[] {
   const results: Connection[] = [];
   const groups = new Map<string, Connection>();
   for (const [index, trip] of rows) {
-    const direct = directRide(trip);
+    const direct = directRide(trip, countryAt);
     let group = direct && groups.get(direct.key);
     if (!group) {
       group = { trip, index, departures: [] };

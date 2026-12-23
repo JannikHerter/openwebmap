@@ -10,9 +10,11 @@
 #           this checkout lists) and swaps the copy in like an import (swap-staged.sh: a
 #           plan as the health check, else the previous data back). Run by
 #           owm-transit-upload.path whenever a manifest arrives (without one: an error).
-#           An upload whose .stale-feeds names feeds the uploader couldn't download (in it
-#           with their older files) is swapped in, and then the run fails, as an import
-#           with a failed download does: the monitor alerts.
+#
+# A feed that couldn't be downloaded or imported is in the data with its older file, or left
+# out: that alone doesn't fail the run. It does once a required feed's file is too old, or many
+# feeds fail at once (.stale-feeds in the data, transit-feeds.py report): the data goes live all
+# the same, then the run fails and the monitor alerts, with the report at the end of the log.
 #
 # Why daily: OpenOV rebuilds the Dutch timetable every night with new trip ids. With a copy a
 # few days old, MOTIS matches only ~40 % of the Dutch realtime updates instead of ~95 %
@@ -45,7 +47,8 @@ MODE="${MODE:-import}"
 # refused, so no address can hide in it.
 check_urls() {
   source "$ROOT/scripts/data/transit-feeds.sh"
-  { printf 'rt %s\n' "${TRANSIT_RT_FEEDS[@]}"; printf 'gbfs %s\n' "${TRANSIT_GBFS_FEEDS[@]}"; } | cut -d'|' -f1,2 |
+  # (a region can have no realtime feed: then no "rt" line, not an empty one)
+  { [[ ${#TRANSIT_RT_FEEDS[@]} == 0 ]] || printf 'rt %s\n' "${TRANSIT_RT_FEEDS[@]}"; printf 'gbfs %s\n' "${TRANSIT_GBFS_FEEDS[@]}"; } | cut -d'|' -f1,2 |
     python3 -I -c '
 import json, re, sys
 d, relay = sys.argv[1], re.escape(sys.argv[2])
@@ -59,11 +62,11 @@ for line in sys.stdin:
         name = f"{name}-{count[name]}"
     allowed[kind].add((name, url))
 def relay_ok(u):
-    return re.fullmatch(relay + r"/internal/gtfs-rt/[a-z]+-[0-9]+", u)
+    return re.fullmatch(relay + r"/internal/gtfs-rt/[a-z0-9]+(-[a-z0-9]+)*-[0-9]+", u)
 for n, line in enumerate(open(f"{d}/config.yml", encoding="utf-8"), 1):
     if not line.strip():
         continue
-    m = re.fullmatch(r" *(?:- )?([A-Za-z_-]+):(?: ([A-Za-z0-9_./:-]+))?\n?", line)
+    m = re.fullmatch(r" *(?:- )?([A-Za-z0-9_-]+):(?: ([A-Za-z0-9_./:-]+))?\n?", line)
     if not m:
         sys.exit(f"config.yml:{n}: not a plain key: value line")
     if (m[1] == "url" or "//" in (m[2] or "")) and not relay_ok(m[2] or ""):
@@ -98,6 +101,9 @@ taken=0
 if [[ $MODE == upload ]] && [[ -e $U/manifest.sha256 || -L $U/manifest.sha256 ]]; then
   rm -rf "$T/upload.sha256"
   mv -fT "$U/manifest.sha256" "$T/upload.sha256" && taken=1
+  # (now, not when the manifest was made, before the data was sent: what is written later in
+  # upload/data belongs to the next upload, see the end)
+  touch --no-dereference "$T/upload.sha256"
 fi
 
 # one transit data job at a time; download and import below run under this lock
@@ -128,48 +134,67 @@ if [[ $MODE == upload ]]; then
   staged="$T/live.upload"
   reject() { echo "the upload $*: rejected" >&2; exit 1; }
   [[ -f $T/upload.sha256 && ! -L $T/upload.sha256 ]] || reject "has a manifest that isn't a file"
-  rm -rf "$staged" "$staged.partial"
-  trap 'rm -rf "$staged.partial"' EXIT # (a rejected copy, 2 GB)
+  # (an upload that a rollback moved back there can be packed)
+  "$ROOT/scripts/data/packed-files.sh" drop "$staged"
+  # Not live.*: root mounts images in those folders, also at boot (setup-packed-files.sh), and
+  # this copy isn't checked yet. Cut off here, it must not lie under such a name.
+  copy="$T/upload.partial"
+  rm -rf "$copy"
+  trap 'rm -rf "$copy"' EXIT # (a rejected copy, 2 GB)
   # a copy, not a rename: an uploader still (or already again) writing into upload/data
   # changes neither this copy nor what the checks below saw
-  cp -a --reflink=auto "$U/data" "$staged.partial"
+  cp -a --reflink=auto "$U/data" "$copy"
   # only regular files (no links pointing out of the data), and the copy's own manifest, made
   # as upload-transit.sh makes it, must be the uploaded one byte for byte: exactly these
   # files with these contents (no path from the upload is opened)
-  [[ -z "$(find "$staged.partial" ! -type f ! -type d -print -quit)" ]] || reject "has something other than files and directories"
-  (cd "$staged.partial" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0r sha256sum) | cmp -s - "$T/upload.sha256" ||
+  [[ -z "$(find "$copy" ! -type f ! -type d -print -quit)" ]] || reject "has something other than files and directories"
+  # (an image this box didn't make is never mounted: packed-files.sh)
+  [[ ! -e $copy/packed.erofs && ! -e $copy/packed ]] || reject "has a packed image"
+  (cd "$copy" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0r sha256sum) | cmp -s - "$T/upload.sha256" ||
     reject "differs from its manifest (cut short, or a newer upload under way)"
-  [[ -f "$staged.partial/.import-done" ]] || reject "has no .import-done"
-  check_urls "$staged.partial" || reject "names feeds this box doesn't list"
+  [[ -f "$copy/.import-done" ]] || reject "has no .import-done"
+  check_urls "$copy" || reject "names feeds this box doesn't list"
   # never back to older data (an upload that waited while the box imported itself), nor to a
   # date that would hold off the next days' uploads
   # (the uploader's small files read capped: the journal and the monitor show them)
-  done_at="$(head -c 64 "$staged.partial/.import-done")"
+  done_at="$(head -c 64 "$copy/.import-done")"
   new="$(date -d "$done_at" +%s)" || reject "has an unreadable .import-done"
   ((new <= $(date +%s) + 3600)) || reject "is from the future ($done_at)"
   if [[ -f $T/live/.import-done ]] && old="$(date -d "$(cat "$T/live/.import-done")" +%s)"; then
     ((new > old)) || reject "is not newer than the live data ($(cat "$T/live/.import-done"))"
   fi
-  # feed ids (a-z, 0-9, -) on lines of their own, or no file
+  # feed ids (a-z, 0-9, -) on lines of their own, or no file (hundreds of feeds: 64 KB)
   stale=""
-  if [[ -e $staged.partial/.stale-feeds ]]; then
-    stale="$(head -c 200 "$staged.partial/.stale-feeds" | paste -sd ' ')"
+  if [[ -e $copy/.stale-feeds ]]; then
+    stale="$(head -c 65536 "$copy/.stale-feeds" | paste -sd ' ')"
     [[ $stale =~ ^[a-z0-9-]+( [a-z0-9-]+)*$ ]] || reject "has an unreadable .stale-feeds"
   fi
-  mv -T "$staged.partial" "$staged"
+  # the import's report for this log, and so for the monitor, which gets its last 40 lines
+  # (text from outside: capped, and nothing but printable characters)
+  report=""
+  if [[ -f $copy/report.md ]]; then
+    report="$(head -c 4000 "$copy/report.md" | LC_ALL=C tr -cd '\n -~' | head -n 25)"
+  fi
+  mv -T "$copy" "$staged"
   echo "==> upload checked: import of $done_at, from $(head -c 200 "$staged/.built-by" 2>/dev/null || echo "?")"
   STAGED=.upload "$ROOT/scripts/data/swap-staged.sh" "$ROOT" transit
+  # Live now (and packed there, packed-files.sh): the upload itself goes, unpacked it would be
+  # the largest thing here. The next one is sent whole, compressed (upload-transit.sh). Not
+  # when somebody has begun to write that already.
+  if [[ -d $U/data && ! -e $U/manifest.sha256 && -z "$(find "$U/data" -cnewer "$T/upload.sha256" -print -quit)" ]]; then
+    rm -rf "$U/data"
+  fi
+  [[ -z $report ]] || printf '%s\n' "$report"
   echo "==> $(date -Is) done"
   if [[ -n $stale ]]; then
-    echo "    but not downloaded today, so imported with their older files: $stale" >&2
+    # (the monitor gets the last 40 lines)
+    echo "    but these feeds need a look (too old, or many failed at once): ${stale:0:1500}" >&2
     exit 1
   fi
   exit 0
 fi
 
-download_ok=1
-"$ROOT/scripts/data/download-transit.sh" || download_ok=0
-[[ $download_ok == 1 ]] || echo "    some downloads failed: importing with the older files of those" >&2
+"$ROOT/scripts/data/download-transit.sh"
 
 # the feed files the live data was built from (import-transit.sh writes .feeds)
 done_file="$T/live/.import-done"
@@ -179,7 +204,9 @@ if [[ "${FORCE_IMPORT:-0}" != 1 && $repair == 0 && -f $done_file && -f "$T/live/
   old=$(find "$done_file" -mtime "+$((max_age - 1))" | wc -l)
   if [[ $now_feeds == "$(cat "$T/live/.feeds")" && $old == 0 ]]; then
     echo "==> no feed changed since the last import ($(cat "$done_file")): nothing to do"
-    exit $((1 - download_ok))
+    # (exit 1 when somebody should look)
+    python3 -I "$ROOT/scripts/data/transit-feeds.py" report || exit 1
+    exit 0
   fi
 fi
 
@@ -191,4 +218,4 @@ else
   "$ROOT/scripts/data/import-transit.sh" 2>&1 | stdbuf -oL tr '\r' '\n' | sed -u 's/\x1b\[[0-9;]*[A-Za-z]//g; /^ *[a-z_]*: \[/d; /^$/d'
 fi
 echo "==> $(date -Is) done"
-exit $((1 - download_ok))
+python3 -I "$ROOT/scripts/data/transit-feeds.py" report || exit 1

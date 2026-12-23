@@ -25,10 +25,11 @@ class View(
     val local: String? = null,
 )
 
-class RerankQuery(raw: String) {
-    val norm: String = normPhrase(raw)
-    val multiTerm: Boolean = raw.contains(',')
-    val full: Boolean = raw.endsWith(' ')
+class RerankQuery private constructor(val norm: String, val multiTerm: Boolean, val full: Boolean) {
+    constructor(raw: String) : this(normPhrase(raw), raw.contains(','), raw.endsWith(' '))
+
+    /** The same query in other words (folded). */
+    fun with(norm: String) = RerankQuery(norm, multiTerm, full)
 }
 
 private fun len(s: String): Double = s.codePointCount(0, s.length).toDouble()
@@ -129,6 +130,9 @@ fun rerank(q: RerankQuery, r: View): Double {
             // as the name in the request language, or a station named only "Museumsinsel"
             // would be a better match
             if (r.local != null && r.local == query) return W.LOCAL_EXACT
+            // … or one of its other names, whole ("Avenue Clemenceau" for "Avenue Clemenceau -
+            // Clemenceaulaan", its name in French), before the start of this one
+            if (query in r.secondary || query in r.others) return 0.95
             if (name.startsWith(query)) {
                 if (name.getOrNull(query.length) == ' ') return 0.9
                 if (!q.full) return 0.8

@@ -16,6 +16,7 @@
     "bench": "node scripts/bench.ts",
     "speed": "../../scripts/dev/own-network.sh node scripts/speed.ts",
     "export-native-style": "node scripts/export-native-style.ts",
+    "basemap-keep": "node scripts/basemap-keep.ts",
     "export-native-icons": "node scripts/export-native-icons.ts",
     "build-sprites": "node scripts/build-sprites.ts",
     "reference-views": "node scripts/reference-views.ts",
@@ -46,7 +47,6 @@
     "@vitejs/plugin-react": "6.3.0",
     "happy-dom": "21.0.4",
     "lightningcss": "1.33.0",
-    "polygon-clipping": "0.15.7",
     "vite": "8.3.8"
   }
 }

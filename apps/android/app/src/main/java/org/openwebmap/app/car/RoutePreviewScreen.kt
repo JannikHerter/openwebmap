@@ -3,7 +3,6 @@ package org.openwebmap.app.car
 import androidx.car.app.Screen
 import org.openwebmap.app.core.text.formatDuration
 import org.openwebmap.app.core.nav.stopsAlong
-import org.openwebmap.app.core.geo.lineLength
 import org.openwebmap.app.core.api.rangeCovers
 import org.openwebmap.app.core.api.fastestRouteIndex
 import org.openwebmap.app.core.api.shortestRouteIndex
@@ -37,8 +36,10 @@ import org.openwebmap.app.awaitDrawn
 import org.openwebmap.app.location.awaitRecentFix
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.api.RoutingException
-import org.openwebmap.app.core.geo.REGION_BOUNDS
-import org.openwebmap.app.core.geo.expandedRegion
+import org.openwebmap.app.core.geo.OutsideRegion
+import org.openwebmap.app.core.geo.countryName
+import org.openwebmap.app.core.geo.lineLength
+import org.openwebmap.app.core.geo.outsideRegion
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.core.model.RouteOptions
@@ -92,7 +93,7 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
             fun chargingWanted(index: Int) =
                 charging.getOrNull(index)?.needsMore == true && !(noteFor === routes[index] && final)
         }
-        data class Failed(val problem: Problem) : State
+        data class Failed(val problem: Problem, val outside: OutsideRegion? = null) : State
     }
 
     private val container = env.container
@@ -148,8 +149,6 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
             return State.Failed(Problem.ERROR)
         } ?: return State.Failed(Problem.NO_MATCH)
         destination = to
-        // the router has no roads beyond the region: say so rather than "too far" (as the phone does)
-        if (!REGION_BOUNDS.contains(here) || !REGION_BOUNDS.contains(to.lngLat)) return State.Failed(Problem.OUTSIDE_REGION)
         return routesTo(here, emptyList(), to, container.settings.prefs.value.routing, server)
     }
 
@@ -184,12 +183,16 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
             env.map.showPreview(preview.routes, selected, to, stops)
             preview
         } catch (e: RoutingException) {
+            // the router has no roads beyond the region: say so rather than "too far" (as the phone does)
+            val outside = if (e.tooFar || e.noRoute) outsideRegion(listOf(here, to.lngLat)) else null
             State.Failed(
                 when {
+                    outside != null -> Problem.OUTSIDE_REGION
                     e.tooFar -> Problem.TOO_FAR
                     e.noRoute -> Problem.NO_ROUTE
                     else -> Problem.ERROR
                 },
+                outside,
             )
         }
     }
@@ -320,12 +323,15 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
                 val message = when (s.problem) {
                     Problem.NO_POSITION -> R.string.locationUnavailable
                     Problem.NO_MATCH -> R.string.noResults
-                    Problem.OUTSIDE_REGION -> if (expandedRegion) R.string.outsideRoutingArea else R.string.outsideRegion
+                    Problem.OUTSIDE_REGION -> R.string.outsideRoutingArea
                     Problem.NO_ROUTE -> R.string.noRoute
                     Problem.TOO_FAR -> R.string.carRouteTooFar
                     Problem.ERROR -> R.string.routeError
                 }
-                template.setItemList(ItemList.Builder().setNoItemsMessage(carContext.getString(message)).build())
+                val text = s.outside?.country?.let {
+                    carContext.getString(R.string.outsideRegion, countryName(it, env.locale))
+                } ?: carContext.getString(message)
+                template.setItemList(ItemList.Builder().setNoItemsMessage(text).build())
                 // the template wants its button also when there is nothing to start
                 template.setNavigateAction(
                     Action.Builder().setTitle(carContext.getString(R.string.tryAgain)).setOnClickListener(::load).build(),

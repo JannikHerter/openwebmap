@@ -1,6 +1,7 @@
 package org.openwebmap.app.core.api
 
 import kotlinx.serialization.Serializable
+import org.openwebmap.app.core.geo.REGION_ZONE
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.text.openAt
 import org.openwebmap.app.core.text.placeNow
@@ -9,7 +10,6 @@ import java.time.DayOfWeek
 import java.time.Instant
 import java.time.ZoneId
 import java.time.temporal.TemporalAdjusters
-import java.util.TimeZone
 
 /*
  * How busy a place is, from the counts its operator publishes (`/v1/occupancy`). A port of the
@@ -88,12 +88,11 @@ class OccupancyApi(private val http: Http, private val nowMs: () -> Long = Syste
 /** Sensors can count outside public hours: known closures are left out, and old readings. */
 fun VenueOccupancy.forCard(place: Place, now: Long): VenueOccupancy? {
     val hours = place.tags["opening_hours"]?.let(::simpleSchedule)
-    val clock = TimeZone.getTimeZone(zone)
     val fresh = live?.takeIf {
         val at = epochMs(it.updated) ?: return@takeIf false
         val until = epochMs(it.until) ?: return@takeIf false
         it.count >= 0 && now in at until until &&
-            (hours == null || (openAt(hours, placeNow(now, clock)) && openAt(hours, placeNow(at, clock))))
+            (hours == null || (openAt(hours, placeNow(zone, now)) && openAt(hours, placeNow(zone, at))))
     }
     val chart = typical?.takeIf { it.week.size == 7 && it.week.all { row -> row.size == 24 } }?.let {
         // Hours can depend on the season: each weekday's are those of its next date.

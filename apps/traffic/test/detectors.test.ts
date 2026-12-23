@@ -160,6 +160,21 @@ describe("detectorSnapshot", () => {
     expect(snapshot.edgeSpeeds.get(100)).toMatchObject({ speedKph: 40, origin: "miv:a>b:from" });
   });
 
+  it("never makes a road faster than Valhalla plans with", async () => {
+    // 120 allowed, but Valhalla plans with 60 (a slip road), 90 and 100
+    const match = straightMatch(0, 2000, 500);
+    [60, 90, 100].forEach((kph, i) => {
+      (match.edges[i] as MatchedEdge).speedKph = kph;
+    });
+    const snapshot = await detectorSnapshot(
+      "miv",
+      [detector("a", 0, NORTH, 90), detector("b", 2000, NORTH, 90)],
+      matcher(new Map([[0, match]])),
+      NOW,
+    );
+    expect([...snapshot.edgeSpeeds.keys()]).toEqual([102, 103]);
+  });
+
   it("covers at most REACH_M from each detector on a long link", async () => {
     const a = detector("a", 0, NORTH, 20);
     const b = detector("b", 4000, NORTH, 20);

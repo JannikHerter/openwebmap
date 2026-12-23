@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, renameSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ChargeConnectors, ChargePrice, PlugType } from "@openwebmap/shared";
+import { PackedLocations } from "./packed.ts";
 import type { FeedLocation } from "./parse.ts";
 import type { ChargingStore } from "./store.ts";
 
@@ -314,16 +315,16 @@ export class EcoMovementFeed {
       if (Date.now() - mtime.getTime() > CACHE_MAX_AGE_MS) return false;
       const locations = JSON.parse(readFileSync(f, "utf8")) as FeedLocation[];
       if (!Array.isArray(locations) || !locations.length) return false;
-      this.publish(locations, mtime.getTime());
+      this.publish(PackedLocations.of(locations), mtime.getTime());
       return true;
     } catch {
       return false;
     }
   }
 
-  private publish(locations: FeedLocation[], at: number): void {
+  private publish(locations: PackedLocations, at: number): void {
     this.at = at;
-    this.count = locations.length;
+    this.count = locations.added;
     this.store.set("ecomovement", locations, new Date(at));
   }
 
@@ -347,28 +348,30 @@ export class EcoMovementFeed {
 
   /** All pages; the store gets them only when the walk is complete. */
   async refresh(): Promise<void> {
-    const all: FeedLocation[] = [];
+    const all = new PackedLocations();
     let url: string | undefined = `${ECOMOVEMENT_URL}?limit=1000`;
     for (let n = 0; url; n++) {
       if (n >= MAX_PAGES) throw new Error(`more than ${MAX_PAGES} pages`);
       if (n) await sleep(this.gapMs);
       const res = await this.page(url);
       if (!res.ok) throw new Error(`page ${n + 1}: HTTP ${res.status}`);
-      all.push(...parseEcoMovement((await res.json()) as EcoMovementPage));
+      for (const loc of parseEcoMovement((await res.json()) as EcoMovementPage)) all.add(loc);
       url = nextPage(res.headers.get("link"));
     }
-    if (!all.length) throw new Error("no locations parsed");
+    if (!all.added) throw new Error("no locations parsed");
+    all.seal();
     const at = Date.now();
     this.publish(all, at);
     this.save(all, at);
   }
 
-  private save(locations: FeedLocation[], at: number): void {
+  private save(locations: PackedLocations, at: number): void {
     const f = this.file();
     if (!f) return;
     // the cache is a convenience: a read-only or full disk mustn't cost the fresh data
     try {
-      writeFileSync(`${f}.part`, JSON.stringify(locations));
+      const texts = Array.from(locations.order, (row) => locations.json(row));
+      writeFileSync(`${f}.part`, `[${texts.join(",")}]`);
       utimesSync(`${f}.part`, new Date(at), new Date(at));
       renameSync(`${f}.part`, f);
     } catch {

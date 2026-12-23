@@ -1,0 +1,589 @@
+// scripts/data/transit-feeds.py and transit-store.py: the list of public transport feeds, their
+// daily download from a server of this test, what happens to a file that breaks the import, the
+// daily report, and the store that keeps the last good copies (a GitHub of this test).
+import { execFile, execFileSync } from "node:child_process";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { clientCredits, FILES, publishers } from "../transit-credits.ts";
+
+const SCRIPTS = resolve(import.meta.dirname, "..");
+const TODAY = "2026-12-23";
+
+interface Feed {
+  id: string;
+  country: string;
+  url: string;
+  licence?: string;
+  licence_at?: string;
+  credit?: string;
+  credit_url?: string;
+  required?: boolean;
+  max_age_days?: number;
+  drop_agencies?: string[];
+  rt?: string[];
+  rt_licence?: string;
+  rt_licence_at?: string;
+  off?: string;
+}
+
+const python = (code: string, ...args: string[]) =>
+  execFileSync("python3", ["-I", "-c", code, ...args], { encoding: "utf8" });
+
+describe("transit-feeds.jsonl", () => {
+  const feeds = readFileSync(join(SCRIPTS, "transit-feeds.jsonl"), "utf8")
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line) as Feed);
+
+  it("names the licence, its page and the credit of every feed that is on", () => {
+    const licences = JSON.parse(
+      python(
+        "import json, runpy, sys; print(json.dumps(list(runpy.run_path(sys.argv[1])['LICENCES'])))",
+        join(SCRIPTS, "transit-feeds.py"),
+      ),
+    ) as string[];
+    const on = feeds.filter((f) => !f.off);
+    expect(on.length).toBeGreaterThan(300);
+    for (const f of on) {
+      expect(licences, f.id).toContain(f.licence);
+      expect(f.licence_at, f.id).toMatch(/^https?:\/\//);
+      expect(f.credit, f.id).toBeTruthy();
+      for (const url of f.rt ?? []) expect(url, f.id).toMatch(/^https?:\/\//);
+      if (f.rt_licence) expect(licences, f.id).toContain(f.rt_licence);
+      // share-alike: ODbL only with the French access point's conditions, CC BY-SA not before the
+      // credits page names the licence of our own rights (docs/data-sources/transit-timetable.md)
+      if (f.licence?.startsWith("ODbL"))
+        expect(f.licence_at, f.id).toMatch(/^https:\/\/transport\.data\.gouv\.fr\/datasets\//);
+      expect(f.licence, f.id).not.toMatch(/BY-SA/);
+    }
+    // no key or token in an address
+    for (const f of feeds) {
+      expect([f.url, ...(f.rt ?? [])].join(" "), f.id).not.toMatch(/(api_?key|token|apikey)=/i);
+    }
+  });
+
+  it("gives today's region the four feeds it always had", () => {
+    const sh = execFileSync(
+      "bash",
+      [
+        "-c",
+        `source "$1/transit-feeds.sh"; printf '%s\\n' "\${TRANSIT_FEEDS[@]%%|*}" "\${TRANSIT_RT_FEEDS[@]%%|*}" "drop \${#TRANSIT_DROP_AGENCIES[@]}"`,
+        "_",
+        SCRIPTS,
+      ],
+      { encoding: "utf8", env: { PATH: process.env.PATH } },
+    );
+    expect(sh.trim().split("\n")).toEqual("de nl lu ch de nl nl nl".split(" ").concat("drop 0"));
+    for (const id of ["de", "nl", "lu", "ch"]) {
+      expect(feeds.find((f) => f.id === id)?.required, id).toBe(true);
+    }
+  });
+});
+
+it("uses a feed's realtime only once its own licence was read", async () => {
+  const rt = ["https://a.example/rt.pb"];
+  list({ id: "a", rt }, { id: "b", rt, rt_licence: "?" }, { id: "c", rt, rt_licence: "CC0-1.0" });
+  const { out } = await run(["shell"]);
+  expect(out.split("\n").filter((l) => l.startsWith("rt "))).toEqual([
+    "rt c|https://a.example/rt.pb|",
+  ]);
+});
+
+describe("transit-credits.ts", () => {
+  it("keeps the publishers in the apps in step with the list", () => {
+    const { ts, kt } = clientCredits(publishers());
+    expect(readFileSync(FILES.ts, "utf8")).toBe(ts);
+    expect(readFileSync(FILES.kt, "utf8")).toBe(kt);
+  });
+
+  it("leaves them to the page once they don't fit into a line", () => {
+    const many = publishers("de fr gb");
+    expect(many.timetables.length).toBeGreaterThan(100);
+    const { ts, kt } = clientCredits(many);
+    expect(ts).toContain(
+      "TIMETABLE_PUBLISHERS: Array<{ name: string; licence: string; url: string }> = [];",
+    );
+    expect(kt).toContain("listOf()");
+  });
+});
+
+/** A GTFS zip: `trips` trips on every day of `from` to `to` (YYYYMMDD). */
+function gtfs(trips: number, from = "20261201", to = "20270301", files = {}): Buffer {
+  const all: Record<string, string> = {
+    "agency.txt": "agency_id,agency_name,agency_url,agency_timezone\nA,A,https://a,Europe/Berlin\n",
+    "stops.txt": "stop_id,stop_name,stop_lat,stop_lon\ns1,A,50,8\ns2,B,50.1,8\n",
+    "routes.txt": "route_id,agency_id,route_short_name,route_type\nr,A,1,3\n",
+    "calendar.txt":
+      "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\n" +
+      `d,1,1,1,1,1,1,1,${from},${to}\n`,
+    "trips.txt": `route_id,service_id,trip_id\n${Array.from({ length: trips }, (_, i) => `r,d,t${i}\n`).join("")}`,
+    "stop_times.txt":
+      "trip_id,arrival_time,departure_time,stop_id,stop_sequence\nt0,8:00:00,8:00:00,s1,1\nt0,8:10:00,8:10:00,s2,2\n",
+    ...files,
+  };
+  return execFileSync(
+    "python3",
+    [
+      "-I",
+      "-c",
+      "import json, sys, zipfile\n" +
+        "with zipfile.ZipFile(sys.stdout.buffer, 'w', zipfile.ZIP_DEFLATED) as z:\n" +
+        "    for n, t in json.load(sys.stdin).items():\n" +
+        "        if t is not None: z.writestr(zipfile.ZipInfo(n), t)",
+    ],
+    { input: JSON.stringify(all) },
+  );
+}
+
+let root = "";
+let server: Server;
+let host = "";
+/** What the server has: path → file, its date and tag. No entry: 404. */
+let files: Record<string, { body: Buffer; date?: string; etag?: string }> = {};
+let asked: { path: string; ims?: string; etag?: string }[] = [];
+/** Set: requests wait for it. */
+let gate: Promise<void> | undefined;
+let open = 0;
+let mostOpen = 0;
+
+const feedDir = () => join(root, "data/transit/feeds");
+const zipPath = (id: string) => join(feedDir(), `${id}.gtfs.zip`);
+const state = () => JSON.parse(readFileSync(join(feedDir(), "state.json"), "utf8"));
+
+function list(...feeds: Partial<Feed>[]) {
+  const lines = feeds.map((f) =>
+    JSON.stringify({
+      country: "de",
+      url: `${host}/${f.id}.zip`,
+      credit: `${f.id} & Co`,
+      licence: "CC-BY-4.0",
+      ...f,
+    }),
+  );
+  writeFileSync(join(root, "scripts/data/transit-feeds.jsonl"), `${lines.join("\n")}\n`);
+}
+
+function run(args: string[], env: Record<string, string> = {}, script = "transit-feeds.py") {
+  return new Promise<{ code: number; out: string }>((done) =>
+    execFile(
+      "python3",
+      ["-I", join(root, "scripts/data", script), ...args],
+      { env: { PATH: process.env.PATH ?? "", OWM_TODAY: TODAY, TRANSIT_COUNTRIES: "de", ...env } },
+      (err, stdout, stderr) =>
+        done({ code: err ? ((err as { code?: number }).code ?? 1) : 0, out: stdout + stderr }),
+    ),
+  );
+}
+
+beforeEach(async () => {
+  root = mkdtempSync(join(tmpdir(), "owm-transit-feeds-"));
+  mkdirSync(join(root, "scripts/data"), { recursive: true });
+  for (const f of ["transit-feeds.py", "transit-store.py", "transit-hosts.json"]) {
+    copyFileSync(join(SCRIPTS, f), join(root, "scripts/data", f));
+  }
+  files = {};
+  asked = [];
+  gate = undefined;
+  open = mostOpen = 0;
+  server = createServer(async (req, res) => {
+    const path = req.url ?? "";
+    asked.push({
+      path,
+      ims: req.headers["if-modified-since"],
+      etag: req.headers["if-none-match"] as string | undefined,
+    });
+    mostOpen = Math.max(mostOpen, ++open);
+    await gate;
+    open--;
+    const f = files[path];
+    if (!f) return res.writeHead(404).end();
+    if (f.etag && req.headers["if-none-match"] === f.etag) return res.writeHead(304).end();
+    res.writeHead(200, {
+      "content-length": f.body.length,
+      ...(f.date && { "last-modified": new Date(f.date).toUTCString() }),
+      ...(f.etag && { etag: f.etag }),
+    });
+    res.end(f.body);
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  host = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+});
+afterEach(async () => {
+  server.closeAllConnections();
+  await new Promise((r) => server.close(r));
+  rmSync(root, { recursive: true, force: true });
+});
+
+describe("transit-feeds.py download", { timeout: 60_000 }, () => {
+  it("downloads a feed once, then asks only for a newer one", async () => {
+    list({ id: "a" });
+    files["/a.zip"] = { body: gtfs(30), date: "2026-12-20", etag: '"1"' };
+    const first = await run(["download"]);
+    expect(first.code, first.out).toBe(0);
+    expect(first.out).toContain("a: new");
+    expect(state().a).toMatchObject({ date: "2026-12-20", last_day: "2027-03-01", etag: '"1"' });
+    expect(state().a.trips[0]).toBe(30);
+    // the publisher's file time, which the import's records use
+    expect(statSync(zipPath("a")).mtimeMs).toBe(Date.parse("2026-12-20"));
+
+    expect((await run(["download"])).out).toContain("a: not modified");
+    expect(asked[1]).toMatchObject({ etag: '"1"', ims: "Sun, 20 Dec 2026 00:00:00 GMT" });
+    // a server that knows neither: the same bytes aren't a new file
+    files["/a.zip"] = { body: files["/a.zip"]?.body as Buffer, date: "2026-12-23" };
+    expect((await run(["download"])).out).toContain("a: the same file again");
+    expect(statSync(zipPath("a")).mtimeMs).toBe(Date.parse("2026-12-20"));
+    // another address: the file there is new, whatever its date
+    files["/a2.zip"] = { body: gtfs(31), date: "2026-12-01", etag: '"1"' };
+    list({ id: "a", url: `${host}/a2.zip` });
+    expect((await run(["download"])).out).toContain("a: new");
+    expect(asked.at(-1)).toEqual({ path: "/a2.zip", ims: undefined, etag: undefined });
+  });
+
+  it("keeps the older file when the new one is damaged, expired or collapsed", async () => {
+    list({ id: "a" }, { id: "b" });
+    const good = gtfs(30);
+    files["/a.zip"] = files["/b.zip"] = { body: good };
+    await run(["download"]);
+    const cases: [Buffer, string][] = [
+      [good.subarray(0, good.length - 200), "unreadable"],
+      [Buffer.from("<html>Wartung</html>"), "unreadable"],
+      [gtfs(30, "20261201", "20270301", { "stop_times.txt": null }), "stop_times.txt missing"],
+      [gtfs(30, "20261201", "20261222"), "expired on 2026-12-22"],
+      [gtfs(30, "20261225"), "starts on 2026-12-25, the older file has 30 trips on 2026-12-23"],
+      [gtfs(14), "collapsed: 14 trips"],
+    ];
+    for (const [body, why] of cases) {
+      files["/a.zip"] = { body };
+      const r = await run(["download"]);
+      expect(r.code, r.out).toBe(0);
+      expect(r.out).toContain(why);
+      expect(r.out).toContain("b: the same file again");
+      expect(readFileSync(zipPath("a")).equals(good)).toBe(true);
+      expect(state().a.error).toContain(why);
+    }
+    delete files["/a.zip"];
+    expect((await run(["download"])).out).toContain("a: FAILED: download: curl: (22)");
+    // no service on a holiday
+    const holiday = "service_id,date,exception_type\nd,20261224,2\n";
+    files["/a.zip"] = { body: gtfs(30, "20261201", "20270301", { "calendar_dates.txt": holiday }) };
+    expect((await run(["download"])).out).toContain("a: new");
+    // half of it is still fine, and FORCE=1 takes the rest
+    files["/a.zip"] = { body: gtfs(15) };
+    expect((await run(["download"])).out).toContain("a: new");
+    expect(state().a.error).toBeUndefined();
+    files["/a.zip"] = { body: gtfs(3) };
+    expect((await run(["download"], { FORCE: "1" })).out).toContain("a: new");
+    expect(readdirSync(feedDir()).filter((f) => /part|head/.test(f))).toEqual([]);
+  });
+
+  it("asks one server for two files at a time and gives up when the time is over", async () => {
+    const ids = ["a", "b", "c", "d", "e"];
+    list(...ids.map((id) => ({ id })));
+    const body = gtfs(3);
+    for (const id of ids) files[`/${id}.zip`] = { body };
+    let release = () => {};
+    gate = new Promise((r) => {
+      release = r;
+    });
+    const running = run(["download"]);
+    await expect.poll(() => open, { timeout: 30_000 }).toBe(2);
+    release();
+    expect((await running).out).toContain("5 feeds: 5 up to date, 0 failed");
+    expect(mostOpen).toBe(2);
+    const late = await run(["download"], { TRANSIT_DOWNLOAD_MINUTES: "0" });
+    expect(late.code).toBe(0);
+    expect(late.out).toContain("5 feeds: 0 up to date, 5 failed");
+    expect(asked.length).toBe(5);
+  });
+
+  it("finds today's address: timetable year, a portal's newest file, a directory", async () => {
+    const at = (day: string, url: string) =>
+      python(
+        "import os, runpy, sys\nos.environ['OWM_TODAY'] = sys.argv[2]\n" +
+          "print(runpy.run_path(sys.argv[1])['resolve'](sys.argv[3]))",
+        join(SCRIPTS, "transit-feeds.py"),
+        day,
+        url,
+      ).trim();
+    // the Sunday after the second Saturday of December
+    for (const [day, year] of [
+      ["2026-01-05", 2026],
+      ["2026-12-12", 2026],
+      ["2026-12-13", 2027],
+      ["2027-12-11", 2027],
+      ["2027-12-12", 2028],
+      // December starts on a Saturday, then on a Sunday
+      ["2029-12-08", 2029],
+      ["2029-12-09", 2030],
+      ["2030-12-14", 2030],
+      ["2030-12-15", 2031],
+    ] as const) {
+      expect(at(day, "https://x/fp{timetable_year}.zip"), day).toBe(`https://x/fp${year}.zip`);
+    }
+    list(
+      { id: "a", url: `ckan:${host}#set` },
+      { id: "b", url: `index:${host}/{year}/{month}/#b_[0-9]+\\.zip` },
+    );
+    const resources = [
+      { url: `${host}/new.zip`, format: "GTFS", last_modified: "2026-12-02" },
+      { url: `${host}/old.zip`, format: "GTFS", last_modified: "2026-11-02" },
+      { url: `${host}/doc.pdf`, format: "PDF", last_modified: "2026-12-20" },
+    ];
+    files["/api/3/action/package_show?id=set"] = {
+      body: Buffer.from(JSON.stringify({ result: { resources } })),
+    };
+    // (no folder for December yet)
+    files["/2026/11/"] = {
+      body: Buffer.from('<a href="b_1.zip"><a href="b_3.zip"><a href="b_2.zip"><a href="c_9.zip">'),
+    };
+    files["/new.zip"] = files["/2026/11/b_3.zip"] = { body: gtfs(3) };
+    expect((await run(["download"])).out).toContain("2 up to date, 0 failed");
+  });
+});
+
+describe("transit-feeds.py after the import", { timeout: 60_000 }, () => {
+  it("brings the last import's file back for one that breaks the import, for a week", async () => {
+    list({ id: "a", required: true }, { id: "b" });
+    const good = gtfs(30);
+    files["/a.zip"] = files["/b.zip"] = { body: good };
+    await run(["download"]);
+    await run(["imported"]);
+    // two downloads without an import in between: the file to go back to is the imported one
+    files["/a.zip"] = { body: gtfs(31) };
+    await run(["download"]);
+    const bad = gtfs(32);
+    files["/a.zip"] = { body: bad };
+    await run(["download"]);
+    const r = await run(["broken", "a", "bad time zone"]);
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toContain("back to the file before");
+    expect(readFileSync(zipPath("a")).equals(good)).toBe(true);
+    const report = await run(["report"]);
+    expect(report.code, report.out).toBe(0);
+    expect(report.out).toContain("| a | file of");
+    expect(report.out).toContain("import: bad time zone");
+
+    await run(["imported"]);
+    expect((await run(["download"])).out).toContain("still the file that broke the import");
+    expect((await run(["download"], { OWM_TODAY: "2026-12-30" })).out).toContain("a: new");
+  });
+
+  it("leaves out a feed without an older file, unless it is required", async () => {
+    list({ id: "a", required: true }, { id: "b" });
+    files["/a.zip"] = files["/b.zip"] = { body: gtfs(30) };
+    await run(["download"]);
+    const b = await run(["broken", "b", "why"]);
+    expect(b.code, b.out).toBe(0);
+    expect(existsSync(zipPath("b"))).toBe(false);
+    const a = await run(["broken", "a", "why"]);
+    expect(a.code, a.out).toBe(1);
+    expect(existsSync(zipPath("a"))).toBe(true);
+  });
+
+  it("reports every problem, and calls for a look only for old required feeds or many", async () => {
+    const ids = Array.from({ length: 8 }, (_, i) => `x${i}`);
+    const rt = { rt: ["https://a/rt.pb"], rt_licence: "CC-BY-SA-4.0", rt_licence_at: "https://a/" };
+    list({ id: "a", required: true, max_age_days: 3, ...rt }, ...ids.map((id) => ({ id })));
+    const body = gtfs(30);
+    for (const id of ["a", ...ids]) files[`/${id}.zip`] = { body, date: "2026-12-20" };
+    await run(["download"]);
+    const out = join(root, "out");
+    mkdirSync(out);
+    const report = (day = TODAY) => run(["report", out], { OWM_TODAY: day });
+    const ok = await report();
+    expect(ok.code, ok.out).toBe(0);
+    expect(ok.out).toContain("9 of 9 feeds imported, 0 failed today");
+    expect(existsSync(join(out, ".stale-feeds"))).toBe(false);
+    const credits = JSON.parse(readFileSync(join(out, "feeds.json"), "utf8"));
+    expect(credits.at(-1)).toMatchObject({ id: "a", realtime: true, licence: "CC BY-SA 4.0" });
+    expect(credits[0]).toEqual({
+      id: "a",
+      country: "de",
+      credit: "a & Co",
+      url: null,
+      licence: "CC BY 4.0",
+      licenceUrl: "https://creativecommons.org/licenses/by/4.0/",
+      updated: "2026-12-20",
+    });
+
+    // three that fail are the day's normal, four of nine aren't
+    for (const id of ids.slice(0, 3)) delete files[`/${id}.zip`];
+    await run(["download"]);
+    const three = await report();
+    expect(three.code, three.out).toBe(0);
+    expect(three.out).toContain("| x2 | file of 2026-12-20");
+    delete files["/x3.zip"];
+    await run(["download"]);
+    expect((await report()).code).toBe(1);
+    expect(readFileSync(join(out, ".stale-feeds"), "utf8")).toBe("x0\nx1\nx2\nx3\n");
+
+    // the required one alone: only once its last confirmed copy is too old
+    for (const id of ids) files[`/${id}.zip`] = { body, date: "2026-12-20" };
+    delete files["/a.zip"];
+    await run(["download"]);
+    const st = state();
+    st.a.checked = "2026-12-20T05:00:00+00:00";
+    writeFileSync(join(feedDir(), "state.json"), JSON.stringify(st));
+    expect((await report("2026-12-23")).code).toBe(0);
+    expect(existsSync(join(out, ".stale-feeds"))).toBe(false);
+    expect((await report("2026-12-24")).code).toBe(1);
+    expect(readFileSync(join(out, ".stale-feeds"), "utf8")).toBe("a\n");
+  });
+});
+
+describe("transit-store.py", { timeout: 60_000 }, () => {
+  /** The parts of GitHub's API for releases the store uses. */
+  interface Asset {
+    id: number;
+    name: string;
+    state: string;
+    size: number;
+    body: Buffer;
+  }
+  let assets: Asset[] = [];
+  let releases: { id: number; name: string; draft: boolean }[] = [];
+  let uploads: string[] = [];
+  let failUpload = "";
+  let github: Server;
+  let api = "";
+  let next = 1;
+  beforeEach(async () => {
+    assets = [];
+    releases = [{ id: 7, name: "transit-feeds", draft: false }];
+    uploads = [];
+    failUpload = "";
+    github = createServer((req, res) => {
+      const chunks: Buffer[] = [];
+      req.on("data", (c) => chunks.push(c));
+      req.on("end", () => {
+        const url = new URL(req.url ?? "", "http://x");
+        const answer = (status: number, body: unknown = "") =>
+          res
+            .writeHead(status)
+            .end(typeof body === "string" || body instanceof Buffer ? body : JSON.stringify(body));
+        if (req.headers.authorization !== "Bearer secret") return answer(401);
+        const path = `${req.method} ${url.pathname.replace("/repos/o/r/releases", "")}`;
+        const one = path.match(/^(GET|DELETE) \/assets\/(\d+)$/);
+        if (path === "GET ") return answer(200, releases);
+        if (path === "POST ") {
+          const made = { id: 8, ...JSON.parse(Buffer.concat(chunks).toString()) };
+          releases.push(made);
+          return answer(201, made);
+        }
+        if (path === "GET /8/assets") {
+          const page = Number(url.searchParams.get("page"));
+          return answer(
+            200,
+            assets.slice((page - 1) * 100, page * 100).map(({ body: _, ...a }) => a),
+          );
+        }
+        if (path === "POST /8/assets") {
+          const name = url.searchParams.get("name") ?? "";
+          if (failUpload && name.startsWith(failUpload)) return answer(422);
+          if (assets.some((a) => a.name === name)) return answer(422); // as GitHub does
+          const body = Buffer.concat(chunks);
+          uploads.push(name);
+          assets.push({ id: next++, name, state: "uploaded", size: body.length, body });
+          return answer(201, {});
+        }
+        const asset = assets.find((a) => one && a.id === Number(one[2]));
+        if (!asset) return answer(404);
+        if (one?.[1] === "DELETE") {
+          assets = assets.filter((a) => a !== asset);
+          return answer(204);
+        }
+        return answer(200, asset.body);
+      });
+    });
+    await new Promise<void>((r) => github.listen(0, "127.0.0.1", r));
+    api = `http://127.0.0.1:${(github.address() as AddressInfo).port}`;
+  });
+  afterEach(async () => {
+    github.closeAllConnections();
+    await new Promise((r) => github.close(r));
+  });
+  const store = (command: string) =>
+    run(
+      [command],
+      {
+        GITHUB_API_URL: api,
+        GITHUB_UPLOAD_URL: api,
+        GITHUB_REPOSITORY: "o/r",
+        GH_TOKEN: "secret",
+        TRANSIT_STORE_RETRIES: "0",
+      },
+      "transit-store.py",
+    );
+
+  it("gives every file back with its time, uploads only what changed, survives a cut save", async () => {
+    mkdirSync(feedDir(), { recursive: true });
+    const write = (id: string, body: Buffer, day: string) => {
+      writeFileSync(zipPath(id), body);
+      utimesSync(zipPath(id), new Date(day), new Date(day));
+    };
+    // (a feed that isn't used any more isn't kept)
+    list({ id: "big" }, { id: "small-1" }, { id: "small-2" }, { id: "unused", off: "why" });
+    write("unused", Buffer.from("x"), "2026-12-01");
+    const big = Buffer.alloc(8_000_001, "x");
+    write("big", big, "2026-12-01");
+    write("small-1", Buffer.from("one"), "2026-12-02");
+    write("small-2", Buffer.from("two"), "2026-12-03");
+    writeFileSync(
+      join(feedDir(), "state.json"),
+      JSON.stringify({ big: { etag: '"1"' }, gone: { error: "x" } }),
+    );
+    expect((await store("restore")).out).toContain("the store is empty");
+    const saved = await store("save");
+    expect(saved.code, saved.out).toBe(0);
+    expect(releases[1]).toMatchObject({ draft: true, name: "transit-feeds" });
+
+    const restored = async () => {
+      rmSync(feedDir(), { recursive: true });
+      const r = await store("restore");
+      expect(r.code, r.out).toBe(0);
+      return readdirSync(feedDir()).sort();
+    };
+    expect(await restored()).toEqual([
+      "big.gtfs.zip",
+      "small-1.gtfs.zip",
+      "small-2.gtfs.zip",
+      "state.json",
+    ]);
+    expect(readFileSync(zipPath("big")).equals(big)).toBe(true);
+    expect(readFileSync(zipPath("small-2"), "utf8")).toBe("two");
+    expect(statSync(zipPath("big")).mtimeMs).toBe(Date.parse("2026-12-01"));
+    expect(statSync(zipPath("small-1")).mtimeMs).toBe(Date.parse("2026-12-02"));
+    expect(state()).toEqual({ big: { etag: '"1"' } });
+
+    // only small-1's archive and the index are new; the old ones go
+    uploads = [];
+    const count = assets.length;
+    write("small-1", Buffer.from("changed"), "2026-12-04");
+    expect((await store("save")).code).toBe(0);
+    expect(uploads.map((n) => n.split(/[-.]/)[0])).toEqual(["small", "index"]);
+    expect(assets.length).toBe(count);
+
+    // a save that dies before its index: the last one still stands
+    write("small-1", Buffer.from("again"), "2026-12-05");
+    failUpload = "index";
+    expect((await store("save")).code).not.toBe(0);
+    await restored();
+    expect(readFileSync(zipPath("small-1"), "utf8")).toBe("changed");
+  });
+});

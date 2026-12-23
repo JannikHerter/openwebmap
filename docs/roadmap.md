@@ -38,7 +38,8 @@
   (Deutschlandticket) on the web and Android (2026-12-04)
 - Fuel prices: official maximum prices in Belgium and Luxembourg on station cards and in the
   gas station list; German station prices prepared for the MTS-K feed
-  ([data-sources/fuel.md](data-sources/fuel.md)) (2026-12-06)
+  ([data-sources/fuel.md](data-sources/fuel.md)) (2026-12-06). Every station's own prices in
+  France, Italy and Portugal, once these countries are in the region (2026-12-23)
 - Measured traffic flow beyond the Netherlands: Verkehrslage Hamburg (city-wide, and the
   motorways of the north), loop detector speeds of Flanders (Meten-in-Vlaanderen) and
   Luxembourg (CITA) (2026-12-09)
@@ -51,15 +52,26 @@
   GeoSphere Austria's nowcast drawn into DWD's frames
   ([data-sources/weather.md](data-sources/weather.md#switzerland-liechtenstein-and-austria))
   (2026-12-11)
+- Rain radar in the rest of Europe: EUMETNET OPERA's composite around and between them, without
+  a forecast
+  ([data-sources/weather.md](data-sources/weather.md#the-rest-of-europe-eumetnet-opera))
+  (2026-12-23)
 - Public transport in Switzerland and Liechtenstein: the national timetable
   (opentransportdata.swiss), with the timetable year chosen by date
   ([data-sources/transit.md](data-sources/transit.md#opentransportdataswiss-ch)) (2026-12-11)
 - Live charging in Switzerland (BFE), weather warnings in Austria (GeoSphere) and Luxembourg
   (MeteoLux); what each country still lacks and where to get it:
   [research/2026-12-country-gaps.md](research/2026-12-country-gaps.md) (2026-12-11)
+- Weather warnings in Switzerland and Liechtenstein, and in any country that joins the region,
+  from EUMETNET's MeteoAlarm; Belgium's wait for its answer about the area outlines
+  ([data-sources/weather.md](data-sources/weather.md#meteoalarm)) (2026-12-23)
 - House numbers from the official registers of Austria (BEV), Switzerland and Liechtenstein
   (swisstopo), where OSM lacks them (~13 % in CH, 6.5 % in AT; live after the next data
   rebuild; [data-sources/addresses.md](data-sources/addresses.md)) (2026-12-11)
+- France (without its overseas territories), Monaco, Denmark, Czechia and Slovenia: map,
+  search, routing, offline regions, forecasts, aerial photos of France, Monaco and Czechia,
+  France's live traffic and fuel prices; no timetables of their own yet ([research/2026-12-next-countries.md](research/2026-12-next-countries.md))
+  (2026-12-23, live after the next data rebuild)
 
 Feature gap analysis and the next batches: [research/2026-11-feature-gap.md](research/2026-11-feature-gap.md)
 

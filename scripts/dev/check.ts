@@ -68,11 +68,7 @@ if (
   const inputs = [
     ...common,
     "apps/web/public",
-    "apps/web/src/config.ts",
-    "apps/web/src/lib/region.ts",
-    "apps/web/src/lib/region-areas.ts",
     "apps/android/app/src/main/java/org/openwebmap/app/core/geo/RegionData.kt",
-    "apps/places/src/region.ts",
     "apps/places/src/sources.ts",
     "apps/android/app/src/main/res",
     "apps/android/scripts/compare-performance.ts",
@@ -90,11 +86,19 @@ if (
     // download-addresses.sh runs the real converter and its register parsers.
     "apps/geocoder/addresses/convert.ts",
     "apps/geocoder/addresses/registers.ts",
+    "apps/geocoder/addresses/overture.ts",
     // the Overture categories are POI kinds of the map's, and the apps' sources the SQL's
     "apps/web/src/map/basemap/pois.ts",
     "apps/web/src/place/overture.ts",
     "apps/android/app/src/main/java/org/openwebmap/app/core/place/Overture.kt",
     "apps/web/src/map/basemap/palette.ts",
+    // the translations' tables: both apps' texts, and what is generated from them
+    "apps/web/src/lib/languages.ts",
+    "apps/web/src/lib/locales",
+    "apps/web/src/place/osmLabels.ts",
+    "apps/web/src/ui/missingPlace.ts",
+    "apps/android/app/src/main/java/org/openwebmap/app/core/text",
+    "apps/android/app/src/main/translations",
   ];
   const wide = () => {
     const tools = ["data/bin/pmtiles", "data/bin/duckdb"].map((path) => {
