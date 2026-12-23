@@ -1,6 +1,7 @@
 import { pipeline, Readable } from "node:stream";
 import { createGunzip } from "node:zlib";
 import { SaxesParser } from "saxes";
+import { breathe } from "./turns.ts";
 
 /**
  * Minimal streaming XML helper for large DATEX II files.
@@ -34,6 +35,9 @@ const localName = (name: string): string => {
   const i = name.indexOf(":");
   return i === -1 ? name : name.slice(i + 1);
 };
+
+/** How much is parsed before requests may get a turn (a few milliseconds). */
+const PIECE_BYTES = 64 * 1024;
 
 export async function streamRecords(
   input: AsyncIterable<Uint8Array | string>,
@@ -77,7 +81,13 @@ export async function streamRecords(
 
   const decoder = new TextDecoder();
   for await (const chunk of input) {
-    parser.write(typeof chunk === "string" ? chunk : decoder.decode(chunk, { stream: true }));
+    if (typeof chunk === "string") parser.write(chunk);
+    // a file that isn't gzipped comes in one piece
+    else
+      for (let at = 0; at < chunk.length && !error; at += PIECE_BYTES) {
+        await breathe();
+        parser.write(decoder.decode(chunk.subarray(at, at + PIECE_BYTES), { stream: true }));
+      }
     if (error) throw error;
   }
   parser.close();

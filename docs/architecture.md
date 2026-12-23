@@ -308,9 +308,15 @@ A small Node process, designed to run as a **single instance per routing graph**
    matches are rejected: shorter than 0.6× or longer than 1.6× the expected length.
 3. **State** (`src/state.ts`) keeps the latest snapshot of every source; stale snapshots
    expire after 4 missed polls.
-4. **Live traffic writer** (`src/live-traffic.ts`) merges the per-edge speeds of all sources
+   Long loops of a poll (XML, 65,000 cached matches) let requests in every ~10 ms
+   (`src/turns.ts`).
+4. **Live traffic writer** (`src/live-traffic.ts`) runs in a thread of its own
+   (`src/live-thread.ts` starts `src/live-worker.ts`): each write works on all live edges at
+   once, which held up every request for 0.4 to 1 s, and for 3 to 10 s after a start. The
+   thread keeps the sources' speeds (typed columns, `src/edge-speeds.ts`), merges them
    (closures win, otherwise the slowest speed) and writes only changed slots into
-   `traffic.tar` via `packages/valhalla-traffic`. It writes the **shortcut edges** too:
+   `traffic.tar` via `packages/valhalla-traffic`. If it dies, the process ends and is started
+   again. It writes the **shortcut edges** too:
    Valhalla's bidirectional A* (car routes over `max_timedep_distance`, 500 km) and its
    matrix route over shortcuts, which stand for a chain of regular edges on levels 0 and 1,
    and read only the shortcut's own slot. A shortcut is closed when one of its edges is,
@@ -322,7 +328,7 @@ A small Node process, designed to run as a **single instance per routing graph**
    `GetShortcut`), then that shortcut's recovery. So it costs what the feeds cover, not what
    the graph has: ~15 MB for the ~120 k edges with live data in DE+NL+BE+LU (a full index of
    all 724 k shortcuts over 6.7 M edges was 56 MB and 10–20 s at every start, and would grow
-   with every country). The first write after a start looks up all edges (~5 s, blocking);
+   with every country). The first write after a start looks up all edges (2 to 5 s);
    later writes only new ones. As a sanity check it is skipped when the tile extract and
    `traffic.tar` disagree on a tile's edge count (a mismatched pair of builds).
    On startup the writer resets what a crashed predecessor left in the archive. It reads only
