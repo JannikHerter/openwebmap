@@ -1,0 +1,20 @@
+name: Trial - Europe feeds
+on:
+  push:
+    branches: [t3/europe-transit-trial]
+    paths: [.github/workflows/eu-feeds.yml]
+permissions: { contents: read }
+jobs:
+  feeds:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: df -h; free -g; swapon --show; nproc; lscpu | grep Model
+      - run: python3 -I trial/fetch.py https://api.transitous.org/gtfs/ "$RUNNER_TEMP/raw" "$RUNNER_TEMP/prepared" 2026-12-23 60
+      - run: du -sh "$RUNNER_TEMP/raw" "$RUNNER_TEMP/prepared"; df -h /
+      - uses: actions/upload-artifact@v7
+        with: { name: prepared, path: "${{ runner.temp }}/prepared", retention-days: 1, compression-level: 0 }
+      - uses: actions/upload-artifact@v7
+        with: { name: raw, path: "${{ runner.temp }}/raw", retention-days: 1, compression-level: 0 }
