@@ -26,7 +26,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { basename, delimiter, dirname, join } from "node:path";
+import { basename, delimiter, dirname, join, normalize } from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
 
 const hash = (data: string | Buffer) =>
@@ -231,6 +231,9 @@ export class Tree {
   }
 }
 
+/** How the reasons end that say nothing about the check, only about this run. */
+const MEANWHILE = "meanwhile";
+
 /** A line per thing the check looked at: its state, a tab, its name. */
 type Lines = string[];
 
@@ -252,6 +255,7 @@ export function describe(
   const bins = new Set((path ?? "").split(delimiter));
   const seen = new Map<string, boolean>();
   const made = new Set<string>();
+  const targets = new Set<string>();
   // its own servers: a port, or a socket's path
   const own = new Set(
     records.filter((r) => r[0] === "l").map((r) => r.slice(1).replace(/^[\d.a-f:]+:(?=\d+$)/, ":")),
@@ -268,6 +272,10 @@ export function describe(
       if (nobody || own.has(name.replace(LOOPBACK, ""))) continue;
       return `it talks to another program (${name})`;
     }
+    if (kind === "s") {
+      targets.add(normalize(name));
+      continue;
+    }
     // "a//b", "a/./b", "a/" (not "..": that depends on links)
     const clean = name.replace(/\/(\.?\/)+/g, "/").replace(/(.)\/\.?$/, "$1");
     if (kind === "w") made.add(clean);
@@ -282,6 +290,12 @@ export function describe(
     }
     return false;
   };
+  // What it reads through a link of its own, gone by now, has another name in the list.
+  for (const target of targets) {
+    if (MACHINE.test(target) || temporary(target)) continue;
+    if (tree.find(target).stat?.isDirectory()) return `it makes a link to ${target}`;
+    if (!seen.has(target)) seen.set(target, false);
+  }
 
   const lines: Lines = [];
   const above = new Set<string>();
@@ -321,7 +335,8 @@ export function describe(
       // looked for in every folder above the repo, which other worktrees have others of
       if (inside(root, dirname(missing)) && !tree.above(basename(missing))) {
         above.add(basename(missing));
-        continue;
+        // (~/.npmrc, also for a worktree elsewhere)
+        if (dirname(missing) !== home) continue;
       }
     }
     let shared = root;
@@ -333,7 +348,7 @@ export function describe(
   if (beside) lines.push(`in\t${dirname(root)}`);
   for (const name of above) lines.push(`above\t${name}`);
   for (const name of tools) lines.push(`tool ${tree.tool(name, path)}\t${name}`);
-  if (tree.changed) return `${tree.changed} changed meanwhile`;
+  if (tree.changed) return `${tree.changed} changed ${MEANWHILE}`;
   // What changes most first: a recording that doesn't fit is put aside after a few files.
   const rank = (line: string) => {
     const file = line.slice(line.indexOf("\t") + 1);
@@ -561,7 +576,7 @@ export async function record(
     for (const record of records)
       if (record[0] === "w" && inside(record.slice(1), root) && OWN_OUTPUT.test(record))
         written.add(dirname(record.slice(1)));
-    if (written.size && names(root) !== before) return "files came or went meanwhile";
+    if (written.size && names(root) !== before) return `files came or went ${MEANWHILE}`;
     const lines = describe(records, new Tree(root, since, written), env.pass.PATH);
     if (typeof lines === "string") return lines;
     const text = `${head(check, env.key)}\n${lines.join("\n")}`;
@@ -637,13 +652,19 @@ export function verifier(root: string, cache: string) {
       if (tools && check.recorded !== false) {
         const problem = await record(check, folder(check), root, tools, quiet);
         if (!problem) return;
+        if (problem !== NO_RECORDER) unchanged();
+        // (the lists may not have that file: this pass counts for now only)
+        if (problem.endsWith(MEANWHILE))
+          return console.log(`${check.name} runs again next time: ${problem}`);
         console.log(`${check.name}: any change in the shared folders counts, as ${problem}`);
-        if (problem !== NO_RECORDER) {
-          unchanged();
-          return keep(folder(check), `${first}.key`, "");
-        }
+        if (problem !== NO_RECORDER) return keep(folder(check), `${first}.key`, "");
       }
-      const result = await run(check.command, check.cwd, check.env ?? process.env, quiet);
+      const result = await run(
+        check.command,
+        join(root, check.cwd),
+        check.env ?? process.env,
+        quiet,
+      );
       if (result.code !== 0) throw failed(check, result);
       unchanged();
       keep(folder(check), `${first}.key`, "");
@@ -651,6 +672,7 @@ export function verifier(root: string, cache: string) {
 
     await locked(join(cache, "recorded", `${hash(group)}-${first}.lock`), async (waited) => {
       if (waited) {
+        unchanged();
         tree = new Tree(root);
         todo = waiting();
       }

@@ -14,8 +14,12 @@
  * lets through. The list doesn't depend on the library: what doesn't go through it (static
  * programs, calls inside the C library, a cleared environment) is stopped as described.
  *
+ * One difference for the programs: a signal can end a stopped call with EINTR, also one like
+ * stat(), which never ends so otherwise. Only with a handler without SA_RESTART.
+ *
  * OUT: NUL-separated records. "r<path>" looked at, "o<path>" opened, "w<path>" made, changed
- * or removed. "c<path>" or "c<host>:<port>" connected to, "l…" listened there. "!<reason>":
+ * or removed. "s<path>" where a new symbolic link leads. "c<path>" or "c<host>:<port>"
+ * connected to, "l…" listened there. "!<reason>":
  * something happened that can't be followed, don't trust the list. The last record is "."
  * (without it the list is cut off). Exit code: CMD's, or 125 when the recorder itself failed.
  */
@@ -217,7 +221,7 @@ _Static_assert(SYS_statx == 332, "statx");
 #define SECCOMP_IOCTL_NOTIF_SET_FLAGS SECCOMP_IOW(4, __u64)
 #endif
 
-enum { READ = 'r', OPEN = 'o', WRITE = 'w', EXEC = 'x', CONNECT = 'c', LISTEN = 'l', STOP = '!' };
+enum { READ = 'r', OPEN = 'o', WRITE = 'w', EXEC = 'x', LINK = 's', CONNECT = 'c', LISTEN = 'l', STOP = '!' };
 
 /* A system call with a path: which argument is the folder it starts from (-1: the working
  * directory), and which the path. Calls with two paths have two lines. */
@@ -297,6 +301,8 @@ static const struct call {
     {465 /* listxattrat */, -1, -1, STOP},
     {466 /* removexattrat */, -1, -1, STOP},
     {467 /* open_tree_attr */, -1, -1, STOP},
+    {468 /* file_getattr */, -1, -1, STOP},
+    {469 /* file_setattr */, -1, -1, STOP},
 };
 #define N_CALLS (sizeof CALLS / sizeof *CALLS)
 
@@ -381,6 +387,14 @@ static void note_interpreter(const char *script) {
   }
 }
 
+/* After a failed look at a process. If it was killed meanwhile, the call never happens. */
+static void unseen(const struct seccomp_notif *req) {
+  if (errno == EFAULT) return; /* the call fails too */
+  __u64 id = req->id;
+  if (ioctl(listener, SECCOMP_IOCTL_NOTIF_ID_VALID, &id) == 0)
+    lost("system call %d of process %d, which can't be looked at", req->data.nr, req->pid);
+}
+
 static void handle(const struct seccomp_notif *req) {
   if (req->data.arch != AUDIT_ARCH_X86_64 || req->data.nr < 0 || (req->data.nr & 0x40000000)) {
     lost("a program with 32-bit system calls");
@@ -398,7 +412,8 @@ static void handle(const struct seccomp_notif *req) {
       memset(&to, 0, sizeof to);
       size_t size = req->data.args[2] < sizeof to ? req->data.args[2] : sizeof to;
       struct iovec local = {&to, size}, remote = {(void *)(uintptr_t)req->data.args[1], size};
-      if (process_vm_readv(req->pid, &local, 1, &remote, 1, 0) >= 2) note_address(CONNECT, &to);
+      if (process_vm_readv(req->pid, &local, 1, &remote, 1, 0) < 0) unseen(req);
+      else note_address(CONNECT, &to);
       continue;
     }
     if (c->kind == LISTEN) {
@@ -416,10 +431,8 @@ static void handle(const struct seccomp_notif *req) {
     }
     char path[PATH_MAX + 1], full[2 * PATH_MAX + 8], link[64];
     int got = read_string(req->pid, req->data.args[c->path], path, sizeof path);
-    if (got < 0) { /* killed meanwhile: the call never happens */
-      __u64 id = req->id;
-      if (ioctl(listener, SECCOMP_IOCTL_NOTIF_ID_VALID, &id) == 0)
-        lost("can't read the memory of process %d", req->pid);
+    if (got < 0) {
+      unseen(req);
       continue;
     }
     if (!got || !path[0]) continue; /* "": the call is about an open file */
@@ -428,7 +441,10 @@ static void handle(const struct seccomp_notif *req) {
       uint64_t flags = req->data.args[c->path + 1];
       if (c->nr == SYS_openat2) {
         struct iovec local = {&flags, 8}, remote = {(void *)(uintptr_t)flags, 8};
-        if (process_vm_readv(req->pid, &local, 1, &remote, 1, 0) != 8) continue;
+        if (process_vm_readv(req->pid, &local, 1, &remote, 1, 0) != 8) {
+          unseen(req);
+          continue;
+        }
       }
       if (flags & (O_CREAT | O_TRUNC) || (flags & O_ACCMODE) != O_RDONLY) kind = WRITE;
       else if (flags & O_PATH) kind = READ;
@@ -452,6 +468,15 @@ static void handle(const struct seccomp_notif *req) {
     if (!strcmp(full, library) || !strcmp(full, table_file)) continue;
     note(kind == EXEC ? READ : kind, full);
     if (kind == EXEC) note_interpreter(full);
+    if (c->nr == SYS_symlink || c->nr == SYS_symlinkat) {
+      got = read_string(req->pid, req->data.args[0], path, sizeof path);
+      if (got < 0) unseen(req);
+      if (got < 1) continue;
+      char target[3 * PATH_MAX + 16];
+      int folder = path[0] == '/' ? 0 : strrchr(full, '/') + 1 - full;
+      snprintf(target, sizeof target, "%.*s%s", folder, full, path);
+      note(LINK, target);
+    }
   }
 }
 

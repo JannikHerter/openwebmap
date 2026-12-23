@@ -5,6 +5,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  readFileSync,
   realpathSync,
   renameSync,
   rmSync,
@@ -24,6 +25,7 @@ import {
   recorder,
   record as recordIn,
   Tree,
+  verifier,
 } from "../recorded.ts";
 
 // The recorder can't run inside itself: check.ts leaves this file out of the recorded ones.
@@ -172,6 +174,30 @@ describe.runIf(process.platform === "linux" && process.arch === "x64")("recorded
     expect(await record(check(`ls ${tmpdir()} >/dev/null`))).toMatch(/^it lists/);
     const namespaces = check("unshare -rm true || true");
     expect(await record(namespaces)).toMatch(/^system call/);
+  });
+
+  it("counts what it reads through a link of its own", async () => {
+    const through = (target: string, file: string) =>
+      check(`t=$(mktemp -d); ln -s "$PWD/${target}" $t/x; cat $t/${file}; rm -r $t`);
+    expect(await record(through("src/a.txt", "x"))).toBeUndefined();
+    expect(changed(through("src/a.txt", "x"))).toBeUndefined();
+    write("src/a.txt", "changed");
+    expect(changed(through("src/a.txt", "x"))).toBeDefined();
+    expect(await record(through("src", "x/a.txt"))).toBe(`it makes a link to ${root}/src`);
+  });
+
+  it("keeps no pass if a file changes that the lists don't have", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const run = (script: string) =>
+      verifier(root, join(top, "cache"))("group", [{ ...check(script), name: "one" }], () => "");
+    const script = `cat src/a.txt; [ -e ${top}/ran ] || echo no > src/a.txt; echo >> ${top}/ran`;
+    const runs = () => readFileSync(join(top, "ran"), "utf8").length;
+    await run(script);
+    await run(script);
+    expect(runs()).toBe(2);
+    await run(script);
+    expect(runs()).toBe(2);
+    vi.restoreAllMocks();
   });
 
   it("knows its own servers from others", async () => {

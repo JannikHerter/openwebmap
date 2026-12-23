@@ -19,8 +19,17 @@ if (
   run("pnpm", "test");
 } else {
   // All projects import from packages/. A few tests also use files from outside
-  // their workspace (e.g. the web style export and places' map palette).
-  const common = ["packages", "scripts", "infra"];
+  // their workspace (e.g. the web style export and places' map palette). Vitest loads the
+  // configs of all projects.
+  const common = [
+    "packages",
+    "scripts",
+    "infra",
+    ":(glob)apps/*/*.ts",
+    ":(glob)apps/*/*.json",
+    "apps/web/scripts/vitest-setup.ts",
+    "apps/web/src/map/basemap/sprite-version.ts",
+  ];
   // Which files a check reads is recorded (recorded.ts). These lists count where that fails.
   const verify = verifier(process.cwd(), cacheDir());
   // Vitest's module cache would hide which files a transform read.
@@ -67,7 +76,11 @@ if (
     "apps/android/app/src/main/res",
     "apps/android/scripts/compare-performance.ts",
     "apps/android/scripts/core-test.sh",
+    "apps/android/scripts/emulator-test.sh",
     "apps/android/scripts/light-avd.sh",
+    "apps/web/scripts/build-shield-tiles.ts",
+    "apps/web/scripts/bundle-shield-builder.ts",
+    "apps/web/scripts/size-metrics.ts",
     // android-perf's verdict, on the web job's
     "apps/android/scripts/host-bench-verdict.ts",
     "apps/android/scripts/host-bench-compare.ts",
