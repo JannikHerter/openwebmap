@@ -8,6 +8,7 @@ import {
   createRennesFlowSource,
   parseCityFlow,
   rennesReading,
+  strasbourgReading,
 } from "../src/sources/french-cities-flow.ts";
 import type { SourceContext } from "../src/sources/types.ts";
 import type { LocatedEdge, MatchedEdge } from "../src/valhalla.ts";
@@ -17,6 +18,7 @@ const load = (name: string) =>
   JSON.parse(readFileSync(join(import.meta.dirname, "fixtures", name), "utf8"));
 const bordeaux = load("bordeaux-flow.json");
 const rennes = load("rennes-flow.json");
+const strasbourg = load("strasbourg-flow.json");
 const NOW = "2026-12-23T12:21:00Z";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -50,6 +52,42 @@ describe("city traffic states", () => {
     const alone = structuredClone(rennes);
     for (const f of alone.features) f.properties.vehicleprobemeasurement = 1;
     expect(parse(alone)).toEqual([["rennes-flow:10273_D", "fliessend", 82]]);
+  });
+
+  const inStrasbourg = (change: (p: Record<string, unknown>) => void = () => {}) => {
+    const json = structuredClone(strasbourg);
+    for (const f of json.features) change(f.properties);
+    const now = Date.parse("2026-12-23T22:02:00Z");
+    return parseCityFlow(json, strasbourgReading, "strasbourg-flow", "ident", now).map((s) => [
+      Number(s.id.split(":")[1]),
+      s.state,
+    ]);
+  };
+
+  it("reads Strasbourg's states, without silent detectors and cycle paths", () => {
+    // left out: 13 (free) and 17 (dense) send nothing, 226, 654, 264 and 741 are cycle paths
+    // (741 has no name that says so), 102 has no line, 1133 and 347: see below
+    expect(inStrasbourg()).toEqual([
+      [18, "fliessend"],
+      [14, "dicht"],
+    ]);
+  });
+
+  it("doesn't take a cycle counter in Strasbourg for a free road when nobody cycles", () => {
+    const quiet = inStrasbourg((p) => {
+      if (p.ident === 741) Object.assign(p, { debit: 0, debitlisse: 0 });
+    });
+    expect(quiet.map(([id]) => id)).toEqual([18, 14]);
+  });
+
+  it("believes a jam in Strasbourg only where vehicles drive", () => {
+    const saturated = (debit: number, debitlisse: number) =>
+      inStrasbourg((p) => {
+        if (p.ident === 347) Object.assign(p, { debit, debitlisse });
+      }).find(([id]) => id === 347);
+    expect(saturated(12, 400)).toEqual([347, "zäh"]);
+    expect(saturated(2, 44)).toBeUndefined(); // as published: one car a minute, waiting
+    expect(saturated(0, 400)).toBeUndefined(); // began to hang a few minutes ago
   });
 });
 

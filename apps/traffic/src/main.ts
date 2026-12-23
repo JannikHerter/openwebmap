@@ -19,7 +19,11 @@ import { createDigitrafficSource } from "./sources/digitraffic.ts";
 import { createDigitrafficTmsSource } from "./sources/digitraffic-tms.ts";
 import { createEismoinfoSource } from "./sources/eismoinfo.ts";
 import { createEismoinfoFlowSource } from "./sources/eismoinfo-flow.ts";
-import { createBordeauxFlowSource, createRennesFlowSource } from "./sources/french-cities-flow.ts";
+import {
+  createBordeauxFlowSource,
+  createRennesFlowSource,
+  createStrasbourgFlowSource,
+} from "./sources/french-cities-flow.ts";
 import { createGipodSource } from "./sources/gipod.ts";
 import { createHamburgSource } from "./sources/hamburg.ts";
 import { createHamburgFlowSource } from "./sources/hamburg-flow.ts";
@@ -55,6 +59,7 @@ const allSources: TrafficSource[] = [
   createBisonFuteFlowSource(),
   createBordeauxFlowSource(),
   createRennesFlowSource(),
+  createStrasbourgFlowSource(),
   createDigitrafficSource(),
   createDigitrafficTmsSource(),
   createEismoinfoSource(),
