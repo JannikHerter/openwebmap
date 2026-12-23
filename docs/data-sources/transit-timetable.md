@@ -34,6 +34,9 @@ Before the import, per file
    and "Milano Centrale/Paris-Gare-de-Lyon". SNCF's file has the train numbers in the column for the
    direction (`trip_headsign`): that column is named `trip_short_name`, and MOTIS shows the last stop.
 4. Stay-seated transfers that link trips in more than 10,000 ways, or in a circle, are left out.
+   So are, in files where the list says so (`trip_transfers`), transfers between two single trips:
+   MOTIS would apply their time to everybody at the stop. Where such a row is the only link between two
+   stops it stays.
 
 Everything else is copied byte for byte: stops, their names and coordinates, times.
 

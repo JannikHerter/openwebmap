@@ -6,12 +6,7 @@ package org.openwebmap.app.core.api
  * it). Empty when they are too many for a line. The apps always link to the server's page that names
  * all of them too (/api/transit/v1/credits).
  */
-val TIMETABLE_PUBLISHERS: List<Pair<String, String>> = listOf(
-    "DELFI e.V." to "CC BY 4.0",
-    "OpenOV" to "CC0",
-    "ATP Luxembourg" to "CC BY 4.0",
-    "opentransportdata.swiss" to "open data",
-)
+val TIMETABLE_PUBLISHERS: List<Pair<String, String>> = listOf()
 
 /** The publishers of their delays and alerts, whose licence can be another one. */
 val REALTIME_PUBLISHERS: List<Pair<String, String>> = listOf(

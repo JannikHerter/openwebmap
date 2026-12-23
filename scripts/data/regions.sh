@@ -27,7 +27,7 @@ si
 # one after the other (docs/rollout-europe.md#timetables), then run transit-credits.ts and add
 # them to TIMETABLES in the apps (transit/coverage.ts, TransitCoverage.kt).
 # TRANSIT_COUNTRIES="de fr" previews another set.
-TIMETABLES="de nl be lu at ch li"
+TIMETABLES="de nl be lu at ch li cz"
 # Every country of Europe that Geofabrik and Photon have, one per line:
 #
 #   ISO code | OSM relation | Geofabrik extract | Photon dump | west,south,east,north

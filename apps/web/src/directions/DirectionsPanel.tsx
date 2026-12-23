@@ -40,7 +40,7 @@ import {
 import { fetchSources } from "../traffic/api.ts";
 import { causeLabel, eventTitle } from "../traffic/labels.ts";
 import { useRouteIncidents } from "../traffic/useRouteIncidents.ts";
-import { outsideTransitCoverage } from "../transit/coverage.ts";
+import { outsideTransitCoverage, partialTransitCoverage } from "../transit/coverage.ts";
 import { optionsQuery, planTransit } from "../transit/motis.ts";
 import {
   RentalResults,
@@ -1056,6 +1056,10 @@ export function DirectionsPanel() {
   const stopsAt = tripStops.flatMap((w) => (w ? [w.lngLat] : []));
   const uncovered =
     mode === "transit" && countryAt ? outsideTransitCoverage(stopsAt, countryAt) : undefined;
+  const partly =
+    mode === "transit" && countryAt && !uncovered
+      ? partialTransitCoverage(stopsAt, countryAt)
+      : undefined;
   // the router has no roads beyond the region: say so rather than "too far"
   const unserved = noRoute ? unservedCountry(stopsAt, countryAt) : undefined;
   const outside = unserved
@@ -1197,6 +1201,12 @@ export function DirectionsPanel() {
         <p className="fact info">
           <Icon name="info" size={16} />
           <span>{t("transitPartlyIn", { country: nameOf(uncovered) })}</span>
+        </p>
+      ) : null}
+      {partly && (routeStatus === "ready" || routeStatus === "no-route") ? (
+        <p className="fact info">
+          <Icon name="info" size={16} />
+          <span>{t("transitIncomplete", { country: nameOf(partly) })}</span>
         </p>
       ) : null}
       {mode === "transit" ? (

@@ -3,7 +3,7 @@
 // can't name everyone there (packages/shared/src/transit-credits.ts), and so do the legal notices.
 import { readFileSync } from "node:fs";
 import { licenseParts, licenseUrl } from "@openwebmap/shared/licenses";
-import { REALTIME_PUBLISHERS, TIMETABLE_PUBLISHERS } from "@openwebmap/shared/transit-credits";
+import { REALTIME, TIMETABLES } from "./publishers.ts";
 
 /** A feed of the import, as scripts/data/transit-feeds.py `report` writes it (feeds.json). */
 export interface CreditedFeed {
@@ -117,16 +117,13 @@ export function loadCredits(path: string): CreditedFeed[] {
   } catch {
     // (none yet)
   }
-  const row = ({ name, licence, url }: (typeof TIMETABLE_PUBLISHERS)[number]) => ({
+  const row = ({ name, licence, url }: (typeof TIMETABLES)[number]) => ({
     credit: name,
     licence,
     licenceUrl: licenseUrl(licence),
     url,
   });
-  return [
-    ...TIMETABLE_PUBLISHERS.map(row),
-    ...REALTIME_PUBLISHERS.map((p) => ({ ...row(p), realtime: true })),
-  ];
+  return [...TIMETABLES.map(row), ...REALTIME.map((p) => ({ ...row(p), realtime: true }))];
 }
 
 const html = (text: string) => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
