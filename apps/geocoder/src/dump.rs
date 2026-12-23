@@ -14,7 +14,7 @@ use crate::text;
 
 // The dump's JSON as it is read: texts are borrowed from the line, and what the index doesn't
 // use (most of an address: the city's name in a hundred languages) is skipped without a copy.
-// A line has ~2 KB and Europe ~180 million of them, so this is where the build's time goes.
+// A line has ~2 KB and Europe 161 million of them, so this is where the build's time goes.
 
 #[derive(Deserialize)]
 struct PlaceLine<'a> {

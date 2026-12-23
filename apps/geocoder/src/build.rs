@@ -2083,8 +2083,13 @@ pub fn build(input: impl Read, opts: &Options) -> io::Result<()> {
     // ---- 2. group streets, write house numbers ----
     let sa = sa.finish();
     let ranges = sa.partitions(threads * 4, usize::MAX);
-    let mut groups = par_map(threads, ranges.len(), |i| {
-        group(&ranges[i], i as u32, &addresses, &sb, mem / 4 / threads, &opts.tmp)
+    // (merged range by range: a sample is ~15 MB)
+    let samples = Mutex::new(Samples::merge(samples));
+    let groups = par_map(threads, ranges.len(), |i| {
+        let mut g = group(&ranges[i], i as u32, &addresses, &sb, mem / 4 / threads, &opts.tmp)?;
+        let mut all = samples.lock().unwrap();
+        *all = Samples::merge([std::mem::take(&mut *all), std::mem::take(&mut g.samples)]);
+        Ok(g)
     })?;
     drop(ranges);
     drop(sa);
@@ -2095,8 +2100,6 @@ pub fn build(input: impl Read, opts: &Options) -> io::Result<()> {
     if n_houses >= store::REV_HN as u64 {
         return Err(other("more than 2^31 house numbers: the reverse grid can't address them"));
     }
-    samples.extend(groups.iter_mut().map(|g| std::mem::take(&mut g.samples)));
-    let samples = Samples::merge(samples);
     let sum = |f: fn(&Grouped) -> u64| groups.iter().map(f).sum::<u64>();
     let largest = groups.iter().map(|g| &g.largest).max().cloned().unwrap_or_default();
     log(
@@ -2128,11 +2131,12 @@ pub fn build(input: impl Read, opts: &Options) -> io::Result<()> {
         dict: None,
         points: &sc,
         point_buffer: mem / 8 / threads,
-        text_mem: (mem / 3 / threads).max(15 << 20),
+        // (tantivy's writer addresses at most 4 GB)
+        text_mem: (mem / 3 / threads).clamp(15 << 20, 3 << 30),
         fields: Fields::new(&Fields::schema()),
         tmp: &opts.tmp,
     };
-    let samples = samples.0.into_sorted_vec();
+    let samples = samples.into_inner().unwrap().0.into_sorted_vec();
     let infos = samples
         .iter()
         .map(|(_, _, doc)| Ok(serde_json::to_vec(&indexer.info(&Doc::read(doc)?))?))
