@@ -1,0 +1,21 @@
+name: Trial - timetables of new countries, one copy of the realtime feeds
+on:
+  push:
+    branches: [t3/transit-countries-trial]
+    paths: [trial/rt.run]
+permissions: { contents: read }
+defaults: { run: { shell: bash } }
+jobs:
+  rt:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          read -r NEW <trial/rt.run
+          gh release download trial-transit-countries -p "with-$NEW.tar.zst" -O - | zstd -dc | tar -x new/gtfsrt-feeds.json
+          python3 -I trial/rt.py fetch new/gtfsrt-feeds.json rt | tee -a "$GITHUB_STEP_SUMMARY"
+          tar -cf "rt-$NEW.tar" rt; gh release upload trial-transit-countries "rt-$NEW.tar" --clobber
