@@ -803,10 +803,10 @@ plain MapLibre: there, labels with the same text close together can swap their i
 again, and a tilted map places labels with a new id before the hidden ones. With `0004` labels keep their ids.
 
 `0013` helps where labels are dense: tiles for zoom 15 carry many more than find a place. On the same phone,
-drives through Stuttgart need 31 % less work of the graphics chip per frame (7.8 → 5.9 ms), and 37 % less with
-the map seen from straight above. On the motorway, with few labels, it is 3 %. Leaving out the roads, areas and
-buildings beside the screen was measured too: it saves 7 to 19 % at best, with every triangle checked, so there
-is no patch for it.
+drives through Stuttgart need 31 % less work of the graphics chip per frame (4.2 → 2.9 million clock cycles;
+7.8 → 5.9 ms, at a lower clock), and 37 % less with the map seen from straight above. On the motorway, with
+few labels, it is 3 %. Leaving out the roads, areas and buildings beside the screen was measured too: it saves
+7 to 19 % at best, with every triangle checked, so there is no patch for it.
 
 With `0007`, two names that lie on top of each other for a moment (while zooming, tilting or fading) both
 show their letters, as in the web app. In plain MapLibre the outline of the upper name covers the lower one.

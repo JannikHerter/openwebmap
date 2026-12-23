@@ -317,6 +317,21 @@ index 988c434..b2713b1 100644
      static_cast<Bucket&>(bucket).check(SYM_GUARD_LOC);
  
      const auto retainedData = retainedQueryData.find(bucket.bucketInstanceId);
+diff --git a/src/mln/vulkan/drawable.cpp b/src/mln/vulkan/drawable.cpp
+index e710ea3..b8019bb 100644
+--- a/src/mln/vulkan/drawable.cpp
++++ b/src/mln/vulkan/drawable.cpp
+@@ -265,7 +265,9 @@ void Drawable::upload(gfx::UploadPass& uploadPass_) {
+         // clear dirty flag
+         instanceAttributes->visitAttributes([](gfx::VertexAttribute& attrib) { attrib.setDirty(false); });
+ 
+-        if (impl->instanceBindings != instanceBindings_) {
++        // Buffers are compared by address. A drawable that was disabled for a while may have missed several
++        // replacements, and the new buffer can be where the old one was, so bind again without an update time.
++        if (!attributeUpdateTime || impl->instanceBindings != instanceBindings_) {
+             impl->instanceBindings = std::move(instanceBindings_);
+ 
+             const auto& shaderImpl = static_cast<const mln::vulkan::ShaderProgram&>(*shader);
 diff --git a/test/CMakeLists.txt b/test/CMakeLists.txt
 index 6f462ec..36103fd 100644
 --- a/test/CMakeLists.txt
