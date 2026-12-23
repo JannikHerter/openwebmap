@@ -636,9 +636,9 @@ Rules (`src/sources/a22.ts`), from those 2,158 reports:
 Measured with 1,682 reports on a graph of north-eastern Italy (2026-12-23), counted per direction: 68 of 83
 closures and 541 of 580 queues are placed. 11 and 23 of the rest lie in Lombardy, which that graph doesn't
 have. The 358 different stretches take 887 edges: all motorway, none for both directions. Replayed one at a
-time through the service, 14 closures sent a trip from before them to after them off the motorway (8 to 40 min
-longer), and the other direction stayed open. In one of them (Trento Nord – Trento Sud) the ramp back onto the
-motorway counts as closed too: the stretch ends 68 m into the edge behind it.
+time through the service, 14 closures (12 different stretches) sent a trip from before them to after them off
+the motorway (8 to 40 min longer), and the other direction stayed open. After one of them (Trento Nord – Trento
+Sud) the router doesn't use the next ramp back, probably because the stretch ends 68 m into the edge behind it.
 
 ### Traffic reports of the police reporting offices (DE) — `bw-incidents`, `hamburg`
 
