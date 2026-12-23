@@ -2,7 +2,7 @@
 // page: with hundreds of feeds they don't fit under every result. The apps link to it when they
 // can't name everyone there (packages/shared/src/transit-credits.ts), and so do the legal notices.
 import { readFileSync } from "node:fs";
-import { licenseUrl } from "@openwebmap/shared/licenses";
+import { licenseParts, licenseUrl } from "@openwebmap/shared/licenses";
 import { REALTIME_PUBLISHERS, TIMETABLE_PUBLISHERS } from "@openwebmap/shared/transit-credits";
 
 /** A feed of the import, as scripts/data/transit-feeds.py `report` writes it (feeds.json). */
@@ -23,6 +23,8 @@ const TEXTS = {
     title: "Timetables",
     intro:
       "Public transport timetables in OpenWebMap come from these publishers. We join them into one timetable, leave out trips outside the next weeks, and add transfers between stops (changed data).",
+    method: "How we make this timetable, and how to build the same",
+    odbl: "The databases under the ODbL are available under that licence, and so are our changes to them.",
     publisher: "Publisher",
     licence: "Licence",
     updated: "File of",
@@ -35,6 +37,8 @@ const TEXTS = {
     title: "Fahrpläne",
     intro:
       "Die Fahrpläne in OpenWebMap stammen von diesen Stellen. Wir fügen sie zu einem Fahrplan zusammen, lassen Fahrten außerhalb der nächsten Wochen weg und ergänzen Umstiege zwischen Haltestellen (veränderte Daten).",
+    method: "Wie wir diesen Fahrplan erstellen und wie man denselben baut",
+    odbl: "Die Datenbanken unter der ODbL sind unter dieser Lizenz verfügbar, ebenso unsere Änderungen daran.",
     publisher: "Herausgeber",
     licence: "Lizenz",
     updated: "Datei vom",
@@ -47,6 +51,8 @@ const TEXTS = {
     title: "Dienstregelingen",
     intro:
       "De dienstregelingen in OpenWebMap komen van deze uitgevers. We voegen ze samen tot één dienstregeling, laten ritten buiten de komende weken weg en voegen overstappen tussen haltes toe (gewijzigde gegevens).",
+    method: "Hoe we deze dienstregeling maken en hoe je dezelfde bouwt",
+    odbl: "De databases onder de ODbL zijn onder die licentie beschikbaar, net als onze wijzigingen erin.",
     publisher: "Uitgever",
     licence: "Licentie",
     updated: "Bestand van",
@@ -59,6 +65,8 @@ const TEXTS = {
     title: "Horaires",
     intro:
       "Les horaires des transports publics dans OpenWebMap viennent de ces producteurs. Nous les réunissons en un seul horaire, retirons les courses hors des prochaines semaines et ajoutons des correspondances entre arrêts (données modifiées).",
+    method: "Comment nous construisons cet horaire, et comment refaire le même",
+    odbl: "Les bases de données sous ODbL sont disponibles sous cette licence, tout comme nos modifications.",
     publisher: "Producteur",
     licence: "Licence",
     updated: "Fichier du",
@@ -71,6 +79,8 @@ const TEXTS = {
     title: "Tarifeler",
     intro:
       "OpenWebMap'teki toplu taşıma tarifeleri bu yayıncılardan gelir. Onları tek bir tarifede birleştirir, önümüzdeki haftaların dışındaki seferleri çıkarır ve duraklar arası aktarmaları ekleriz (değiştirilmiş veriler).",
+    method: "Bu tarifeyi nasıl oluşturuyoruz ve aynısı nasıl oluşturulur",
+    odbl: "ODbL kapsamındaki veritabanları ve bunlarda yaptığımız değişiklikler bu lisansla kullanılabilir.",
     publisher: "Yayıncı",
     licence: "Lisans",
     updated: "Dosya tarihi",
@@ -83,6 +93,8 @@ const TEXTS = {
     title: "جداول المواعيد",
     intro:
       "تأتي جداول مواعيد النقل العام في OpenWebMap من هذه الجهات الناشرة. نجمعها في جدول واحد، ونحذف الرحلات الواقعة خارج الأسابيع القادمة، ونضيف التنقلات بين المحطات (بيانات معدّلة).",
+    method: "كيف نُعدّ هذا الجدول وكيف يمكن إنشاء الجدول نفسه",
+    odbl: "قواعد البيانات الخاضعة لترخيص ODbL متاحة بموجب هذا الترخيص، وكذلك تعديلاتنا عليها.",
     publisher: "الجهة الناشرة",
     licence: "الترخيص",
     updated: "تاريخ الملف",
@@ -92,6 +104,10 @@ const TEXTS = {
     legalPath: "/ar/legal-notice",
   },
 } as const;
+
+/** How the merged timetable is made: the ODbL asks for "the method of making the alterations" (4.6 b). */
+const METHOD =
+  "https://github.com/JannikHerter/openwebmap/blob/main/docs/data-sources/transit-timetable.md";
 
 /** The feeds of the running import; those of the build when it doesn't say (an older import). */
 export function loadCredits(path: string): CreditedFeed[] {
@@ -120,6 +136,12 @@ const link = (text: string, url?: string | null) =>
     ? `<a href="${html(url)}" rel="noopener noreferrer">${html(text)}</a>`
     : html(text);
 
+/** A text of ours, its licence names linked. */
+const licensed = (text: string) =>
+  licenseParts(text)
+    .map((p) => (typeof p === "string" ? html(p) : link(p.text, p.url)))
+    .join("");
+
 /** The page in the first of our languages in `wanted` ("de-CH", an Accept-Language header …). */
 export function creditsPage(feeds: CreditedFeed[], wanted: string): string {
   const lang = wanted
@@ -138,6 +160,7 @@ export function creditsPage(feeds: CreditedFeed[], wanted: string): string {
       code === "EU" ? t.europe : /^[A-Z]{2}$/.test(code) ? (region.of(code) ?? code) : "";
     groups.set(name, [...(groups.get(name) ?? []), f]);
   }
+  const odbl = feeds.some((f) => f.licence?.startsWith("ODbL"));
   const compare = new Intl.Collator(locale).compare;
   const sections = [...groups]
     .sort(([a], [b]) => compare(a, b))
@@ -173,7 +196,7 @@ export function creditsPage(feeds: CreditedFeed[], wanted: string): string {
 <nav><a href="${t.legalPath}">${t.legal}</a></nav></header>
 <main>
 <h1>${t.title}</h1>
-<p>${t.intro}</p>
+<p>${t.intro} ${link(t.method, METHOD)}.${odbl ? ` ${licensed(t.odbl)}` : ""}</p>
 ${sections.join("\n")}
 </main>
 </body>

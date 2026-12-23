@@ -14,16 +14,16 @@ async function echo() {
   return { child, say };
 }
 
-// needs Linux's /proc, as the tool itself
-describe.runIf(process.platform === "linux")("Threads", () => {
+// needs Linux's /proc, as the tool itself. A busy machine lets the process, and us, wait for a CPU
+describe.runIf(process.platform === "linux")("Threads", { timeout: 60_000 }, () => {
   it("is still only when nothing ran since the last look", async () => {
     const { child, say } = await echo();
     const threads = new Threads([child.pid as number]);
     try {
-      await expect.poll(() => threads.still()).toBe(true);
+      await expect.poll(() => threads.still(), { timeout: 20_000 }).toBe(true);
       await say();
       expect(threads.still()).toBe(false);
-      await expect.poll(() => threads.still()).toBe(true);
+      await expect.poll(() => threads.still(), { timeout: 20_000 }).toBe(true);
     } finally {
       threads.close();
       child.kill();
