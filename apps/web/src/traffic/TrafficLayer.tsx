@@ -63,6 +63,8 @@ const SOURCE_NAMES: Record<string, string> = {
   dgt: "Dirección General de Tráfico (DGT)",
   "bison-fute": "Bison Futé (DIR)",
   "bison-fute-flow": "Bison Futé (DIR)",
+  "bordeaux-flow": "Bordeaux Métropole",
+  "rennes-flow": "Rennes Métropole",
   digitraffic: "Fintraffic (Digitraffic)",
   "digitraffic-tms": "Fintraffic (Digitraffic)",
   eismoinfo: "Via Lietuva (eismoinfo.lt)",

@@ -35,6 +35,8 @@ export type SourceId =
   | "dgt"
   | "bison-fute"
   | "bison-fute-flow"
+  | "bordeaux-flow"
+  | "rennes-flow"
   | "digitraffic"
   | "digitraffic-tms"
   | "eismoinfo"

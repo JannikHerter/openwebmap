@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { FlowLevel, FlowSegment, Position } from "@openwebmap/shared";
+import type { FlowLevel, FlowSegment, Position, SourceId } from "@openwebmap/shared";
 import type { Matcher } from "../matcher.ts";
 import { lineLengthM } from "../polyline.ts";
 import { connectedParts, type MatchedEdge, type MatchResult, splitFlow } from "../valhalla.ts";
@@ -77,6 +77,8 @@ export interface HamburgSegment {
   id: string;
   line: Position[];
   state: HamburgClass;
+  /** Measured speed (other cities' feeds); without it the middle of the class's range counts. */
+  speedKph?: number;
   /** ISO time (UTC) of the state. */
   measuredAt: string;
 }
@@ -202,12 +204,13 @@ export function hamburgEdgeSpeed(
   state: HamburgClass,
   edge: MatchedEdge,
   origin: string,
+  measuredKph?: number,
 ): EdgeSpeed | undefined {
   const { ratio } = HAMBURG_CLASSES[state];
   if (ratio >= 1 || edge.speedKph <= 0) return undefined;
   const reference = edge.speedLimitKph ?? edge.speedKph;
   if (state === "dicht" && reference < DENSE_MIN_KPH) return undefined;
-  const estimate = ratio * reference;
+  const estimate = measuredKph ?? ratio * reference;
   if (estimate >= edge.speedKph * 0.85) return undefined;
   return { speedKph: Math.max(3, estimate), freeFlowKph: edge.speedKph, origin };
 }
@@ -225,6 +228,7 @@ export async function hamburgSnapshot(
   matcher: MatchLike,
   now: number,
   budget = { remaining: MATCH_BUDGET_PER_POLL },
+  source: SourceId = "hamburg-flow",
 ): Promise<SourceSnapshot & { matchErrors: number; pending: number }> {
   const snapshot = { ...emptySnapshot(), matchErrors: 0, pending: 0 };
   const compactFlow = flowCompactor();
@@ -265,9 +269,9 @@ export async function hamburgSnapshot(
     const id = s.id;
     const segment: FlowSegment = {
       id,
-      source: "hamburg-flow",
+      source,
       // the feed has only the class: the middle of its range (an estimate, see HAMBURG_CLASSES)
-      speedKph: Math.round((freeFlowKph ?? 50) * ratio),
+      speedKph: Math.round(s.speedKph ?? (freeFlowKph ?? 50) * ratio),
       level,
       measuredAt: s.measuredAt,
       geometry: { type: "LineString", coordinates: match.shape },
@@ -277,7 +281,7 @@ export async function hamburgSnapshot(
     for (const part of splitFlow(segment, connectedParts(match)))
       snapshot.flow.push(compactFlow(part));
     for (const edge of match.edges) {
-      const speed = hamburgEdgeSpeed(s.state, edge, id);
+      const speed = hamburgEdgeSpeed(s.state, edge, id, s.speedKph);
       const known = snapshot.edgeSpeeds.get(edge.id);
       if (speed && !(known && known.speedKph <= speed.speedKph))
         snapshot.edgeSpeeds.set(edge.id, speed);
