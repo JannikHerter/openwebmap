@@ -14,6 +14,7 @@ import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.geometry.LatLngQuad
+import org.maplibre.android.location.LocationIndicatorLayer
 import org.maplibre.android.maps.MapLibreMapOptions
 import org.maplibre.android.maps.renderer.MapRenderer
 import org.maplibre.android.storage.FileSource
@@ -476,6 +477,11 @@ class ShadowHeatmapLayer : ShadowLayer() {
 @Implements(FillExtrusionLayer::class, isInAndroidSdk = false)
 class ShadowFillExtrusionLayer : ShadowLayer() {
     @Implementation fun initialize(id: String, source: String) = Peers.layer(real, id)
+}
+
+@Implements(LocationIndicatorLayer::class, isInAndroidSdk = false)
+class ShadowLocationIndicatorLayer : ShadowLayer() {
+    @Implementation fun initialize(id: String) = Peers.layer(real, id)
 }
 
 @Implements(Source::class, isInAndroidSdk = false)
