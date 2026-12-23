@@ -3,6 +3,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   utimesSync,
@@ -77,11 +78,14 @@ it.runIf(process.platform === "linux")("removes what nobody used for hours", () 
     utimesSync(path, then, then);
   };
   const [old, recent, reused] = [make("a"), make("b"), make("c")];
-  usedHoursAgo(old, 7);
+  const killed = join(dir, ".building-killed");
+  mkdirSync(killed);
+  for (const path of [old, killed]) usedHoursAgo(path, 7);
   usedHoursAgo(recent, 3);
   usedHoursAgo(reused, 7);
   make("c"); // using it counts
   const added = make("d");
+  expect(readdirSync(dir).filter((name) => name.startsWith("."))).toEqual([]);
   expect([old, recent, reused, added].map((path) => existsSync(path))).toEqual([
     false,
     true,

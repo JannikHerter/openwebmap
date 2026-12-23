@@ -124,11 +124,19 @@ export function cached(dir: string, key: () => string, build: (out: string) => v
     // Discard outputs nobody used lately (KEEP_MS) on a miss. Keep lock files so waiters always
     // lock the same inode.
     for (const name of readdirSync(dir)) {
-      if (!/^[a-f0-9]{64}$/.test(name)) continue;
+      // (the folders with a dot: what killed runs left)
+      if (!/^([a-f0-9]{64}$|\.(building|removing)-)/.test(name)) continue;
       const path = join(dir, name);
       const modified = statSync(path, { throwIfNoEntry: false })?.mtimeMs;
-      if (modified && Date.now() - modified > KEEP_MS)
-        rmSync(path, { recursive: true, force: true });
+      if (!modified || Date.now() - modified <= KEEP_MS) continue;
+      // Renamed first: if this is cut off halfway, the rest doesn't pass for an output.
+      const gone = join(dir, `.removing-${process.pid}-${name.slice(-64)}`);
+      try {
+        renameSync(path, gone);
+      } catch {
+        continue; // another process was faster
+      }
+      rmSync(gone, { recursive: true, force: true });
     }
     return entry;
   } finally {
