@@ -548,6 +548,8 @@ const CITIES: { name: string; country: Country; lon: number; lat: number; lang: 
   { name: "Luxembourg", country: "lu", lon: 6.13, lat: 49.611, lang: "fr" },
 ];
 
+export { CITIES };
+
 /** Per-country shares of a category's queries (DE is most of the data; small countries ≥ 15 %). */
 const SHARE: Record<Country, number> = { de: 0.45, nl: 0.2, be: 0.2, lu: 0.15 };
 const MULTI_SHARE: Record<Country, number> = { de: 0.2, nl: 0.15, be: 0.45, lu: 0.2 };

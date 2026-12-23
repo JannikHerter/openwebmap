@@ -1034,3 +1034,100 @@ fn a_former_name_is_no_exact_match() {
     assert_eq!(ids(ulm), [765314227, 11530303329]);
     assert_eq!(ids(tubingen), [11530303329, 765314227]);
 }
+
+/// One place of a dump: country, id, key=value, importance, name, position.
+fn dumped(cc: &str, id: usize, kv: &str, importance: f64, name: &str, at: (f64, f64)) -> String {
+    let (k, v) = kv.split_once('=').unwrap();
+    let c = serde_json::json!({
+        "place_id": id, "object_type": "N", "object_id": id, "osm_key": k, "osm_value": v,
+        "categories": [format!("osm.{k}.{v}")],
+        "address_type": if k == "place" { "city" } else { "other" },
+        "importance": importance, "name": { "name": name }, "country_code": cc, "centroid": [at.0, at.1],
+    });
+    format!(r#"{{"type":"Place","content":[{c}]}}"#)
+}
+
+fn index_of(name: &str, places: Vec<String>) -> (TempDir, Engine) {
+    let dir = TempDir::new(name);
+    let opts = options(&dir);
+    let input: Vec<String> = std::iter::once(FIXTURE.trim_end().to_string()).chain(places).collect();
+    build::build(input.join("\n").as_bytes(), &opts).unwrap();
+    let e = Engine::open(&opts.out).unwrap();
+    (dir, e)
+}
+
+fn ids(e: &Engine, query: &str) -> Vec<u64> {
+    features(e, query, false).iter().filter_map(|f| f["properties"]["osm_id"].as_u64()).collect()
+}
+
+/// More countries in the index don't take a country's own places away from who looks at it.
+#[test]
+fn places_of_other_countries() {
+    let koeln = (6.9578, 50.9384);
+    let mut places = vec![
+        // the same name twice, the one abroad better known; from the map's centre 119 and 128 km
+        dumped("de", 1, "place=village", 0.2, "Altheim", (7.2, 52.0)),
+        dumped("fr", 2, "place=village", 0.45, "Altheim", (6.6, 49.8)),
+        // far away: a village whose name something near starts with, and a famous city
+        dumped("it", 3, "place=village", 0.35, "Ton", (14.0, 41.5)),
+        dumped("de", 4, "highway=residential", 0.05, "Tongasse", (6.97, 50.95)),
+        dumped("pl", 5, "place=city", 0.72, "Krakau", (19.94, 50.06)),
+        // a school in Berlin, less important than those of all others
+        dumped("de", 6, "amenity=school", 0.01, "Europaschule", (13.39, 52.52)),
+    ];
+    // villages with an article in dozens of languages
+    places.extend((0..40).map(|i| {
+        dumped("fr", 100 + i, "place=village", 0.5 + i as f64 * 0.003, &format!("Village {i}"), (2.0 + i as f64 * 0.05, 47.0))
+    }));
+    places.push(dumped("fr", 200, "place=city", 0.75, "Lutèce", (2.35, 48.85)));
+    places.push(dumped("fr", 201, "tourism=museum", 0.5, "Musée", (2.35, 48.85)));
+    places.extend((0..80).map(|i| dumped("fr", 300 + i, "amenity=school", 0.1, "Europaschule", (3.0 + i as f64 * 0.03, 43.5))));
+    places.extend((0..40).map(|i| {
+        dumped("de", 400 + i, "highway=bus_stop", 0.0, "Krakau", (koeln.0 + 0.05 + i as f64 * 0.02, koeln.1))
+    }));
+    let (_dir, e) = index_of("countries", places);
+
+    // what makes importances comparable
+    let importance = |q: &str| {
+        let f = features(&e, &format!("{q}&debug=1&limit=1"), false);
+        let debug = f[0]["properties"]["_debug"].as_str().unwrap().to_string();
+        debug.split("importance ").nth(1).unwrap().split(' ').next().unwrap().parse::<f64>().unwrap()
+    };
+    assert!((importance("q=Village+19") - 0.37).abs() < 0.001, "the median village");
+    assert!((importance("q=Village+5") - 0.515 * 0.37 / 0.557).abs() < 0.001, "a smaller one");
+    assert!((importance("q=Lutece") - 0.75).abs() < 0.001, "a city keeps its own");
+    assert!((importance("q=Musee") - 0.5).abs() < 0.001, "so does what is no settlement");
+    assert!((importance("q=Altheim&countrycode=de") - 0.2).abs() < 0.001, "and a country with few villages");
+
+    let at = |(lon, lat): (f64, f64), zoom: u8| format!("&lon={lon}&lat={lat}&zoom={zoom}&location_bias_scale=0.3");
+    // zoomed out, the one in the country at the map's centre
+    assert_eq!(ids(&e, &format!("q=Altheim{}", at(koeln, 8)))[0], 1);
+    // at zoom 4 a position says only the country
+    assert_eq!(ids(&e, &format!("q=Altheim{}", at(koeln, 4)))[0], 1);
+    assert_eq!(ids(&e, &format!("q=Altheim{}", at((2.35, 48.85), 4)))[0], 2);
+    assert_eq!(ids(&e, "q=Altheim")[0], 2, "without one, the best known");
+
+    // "Ton" may go on; from the village itself it is the village
+    assert_eq!(ids(&e, &format!("q=Ton{}", at(koeln, 14)))[0], 4);
+    assert_eq!(ids(&e, &format!("q=Ton{}", at((14.0, 41.6), 14)))[0], 3);
+    // a famous place is found whatever is called so near the map
+    assert!(ids(&e, &format!("q=Krakau{}&limit=5", at(koeln, 14))).contains(&5));
+    // the country's own are candidates, though 80 more important ones fill the search's lists
+    assert_eq!(ids(&e, &format!("q=Europaschule{}", at(koeln, 4)))[0], 6);
+}
+
+/// The typo search compares a short last word with the names the other words found, and goes back
+/// to the word list when there are too many of them.
+#[test]
+fn typo_next_to_a_short_word() {
+    let mut places = vec![
+        dumped("de", 1, "tourism=attraction", 0.6, "Brandenburger Tor", (13.3777, 52.5163)),
+        dumped("de", 2, "tourism=attraction", 0.001, "Glockenturm Tor", (13.0, 52.0)),
+    ];
+    places.extend((0..4100).map(|i| dumped("de", 10 + i, "man_made=tower", 0.1, "Glockenturm", (8.0 + i as f64 * 0.001, 50.0))));
+    let (_dir, e) = index_of("typed-word", places);
+    for q in ["Brandenburgr+Tor", "Brandenburgr+Tro", "Brandenburgr+To", "Das+Brandenburgr+Tor"] {
+        assert_eq!(ids(&e, &format!("q={q}")).first(), Some(&1), "{q}");
+    }
+    assert_eq!(ids(&e, "q=Glocknturm+Tor").first(), Some(&2));
+}

@@ -547,6 +547,17 @@ node apps/geocoder/eval/landmarks.ts --out data/geocoder-eval/landmarks.jsonl
 node apps/geocoder/eval/run.ts --queries data/geocoder-eval/landmarks.jsonl --engine new=http://localhost:2322
 ```
 
+With an index of many countries, their well-known places must be found from far away, though the
+places around the map come before unknown ones abroad: `gen-far.ts` asks a running geocoder for the
+best-known towns and sights of some countries and writes queries for them from cities at least 200 km
+away ("Lissabon" on a map of Cologne), whole and while typing. The names must stay found with and
+without the index of the other countries' places:
+
+```bash
+node apps/geocoder/eval/gen-far.ts --url http://localhost:2322 --countries pt,es,it,pl,gr \
+  --out data/geocoder-eval/far.jsonl
+```
+
 Before expanding the region, sample the local Photon dumps with `zstd` installed.
 The sampler reads each configured file once and samples Switzerland and
 Liechtenstein separately from their shared dump. Compare both indexes on the
