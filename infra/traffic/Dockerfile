@@ -21,6 +21,9 @@ ENV NODE_ENV=production
 # often that a poll costs up to twice the CPU (384 MB: 2x, 256 MB: 8x).
 # Compose sets it from TRAFFIC_HEAP_MB (docs/hosting.md: cap ≈ 3.5 × the live heap).
 ENV NODE_OPTIONS=--max-old-space-size=512
+# Two malloc arenas instead of up to eight per core: with the writer's thread every arena keeps
+# freed memory of its own (docs/research/2026-12-traffic-scaling.md).
+ENV MALLOC_ARENA_MAX=2
 EXPOSE 8090
 # Node runs the TypeScript sources directly (type stripping), no build step needed.
 CMD ["node", "apps/traffic/src/main.ts"]

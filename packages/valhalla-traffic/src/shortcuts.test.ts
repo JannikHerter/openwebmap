@@ -160,7 +160,7 @@ describe("ShortcutIndex", () => {
 
   it("closes the extract with the index", () => {
     let closed = 0;
-    new ShortcutIndex([TILE], motorway(), () => closed++).close();
+    new ShortcutIndex([TILE], motorway(), { close: () => closed++, release: () => {} }).close();
     expect(closed).toBe(1);
   });
 

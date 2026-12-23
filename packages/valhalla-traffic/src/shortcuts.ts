@@ -178,7 +178,7 @@ export class ShortcutIndex {
   private readonly tileOf: TileLookup;
   private readonly keys: number[];
   private readonly edgeCounts: number[];
-  private readonly release: () => void;
+  private readonly file: { close: () => void; release: () => void };
   /** The regular edges seen so far: those with live data, and all edges of the shortcuts. */
   private readonly edges = new IdTable();
   /** By edge: the number of the shortcut over it, UNKNOWN, NONE, or SEVERAL and below. */
@@ -199,12 +199,17 @@ export class ShortcutIndex {
   /**
    * @param tileKeys  the tiles of the graph (only levels 0 and 1 are used)
    * @param tileOf    tiles by key
-   * @param release   called by `close()` (closes the extract)
+   * @param file      the extract the tiles are read from: `close()` closes it, and what it keeps
+   *                  in memory is released after the lookups of each `shortcutSpeeds`
    */
-  constructor(tileKeys: Iterable<number>, tileOf: TileLookup, release: () => void = () => {}) {
+  constructor(
+    tileKeys: Iterable<number>,
+    tileOf: TileLookup,
+    file = { close: () => {}, release: () => {} },
+  ) {
     const t0 = performance.now();
     this.tileOf = tileOf;
-    this.release = release;
+    this.file = file;
     this.keys = [];
     this.edgeCounts = [];
     for (const key of tileKeys) {
@@ -255,7 +260,7 @@ export class ShortcutIndex {
       const index = new ShortcutIndex(
         [...entries.keys()].sort((a, b) => a - b),
         tileOf,
-        () => closeSync(fd),
+        { close: () => closeSync(fd), release: () => file.release() },
       );
       index.stats.openMs = Math.round(performance.now() - t0);
       return index;
@@ -267,7 +272,7 @@ export class ShortcutIndex {
 
   /** Closes the tile extract. */
   close(): void {
-    this.release();
+    this.file.close();
   }
 
   /** The level 0/1 tiles and their number of edges (to check them against traffic.tar). */
@@ -349,6 +354,7 @@ export class ShortcutIndex {
       this.stats.edgesLookedUp++;
       if (found.length) this.stats.edgesCovered++;
     }
+    this.file.release();
     this.stats.bytes =
       this.edges.bytes +
       this.shortcuts.bytes +

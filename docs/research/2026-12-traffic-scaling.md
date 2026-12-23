@@ -198,9 +198,15 @@ at 3×; only the tile headers' times differ) and so were the answers of eight `/
 Longer than 100 ms at a time remain: parsing Hamburg's 22 MB JSON and building answers
 for a view of a whole country (kept after the first request).
 
+A thread has a heap and malloc arenas of its own: at first the process held 70 MB more. Two
+arenas for the whole process, a small young generation, and giving back the pages of the graph
+after each lookup took that away. In a container with production's limits, three pairs of runs
+side by side: 587 MB anonymous memory after GC before, 599 after; at most 645 and 671 MB. Two runs
+of the same code differ by up to 100 MB.
+
 Looked at and left:
 
-- glibc `MALLOC_ARENA_MAX=2`: RSS after GC 566 MB against 503–521 MB without (worse).
+- glibc `MALLOC_ARENA_MAX=2` without the thread: RSS after GC 566 MB against 503–521 MB without (worse).
   With `MALLOC_MMAP_THRESHOLD_=131072 MALLOC_TRIM_THRESHOLD_=131072` added: 482 MB, peak
   RSS 538 against 547–570 MB: −20 to −40 MB, about the spread between the two control runs.
 - The `/v1` response caches (not measured here; ~24 MB of finished answers per

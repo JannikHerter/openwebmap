@@ -41,7 +41,12 @@ export class LiveTrafficThread {
       closedShortcuts: 0,
     };
     if (!this.status.enabled) return;
-    this.worker = new Worker(new URL("./live-worker.ts", import.meta.url), { workerData: data });
+    this.worker = new Worker(new URL("./live-worker.ts", import.meta.url), {
+      workerData: data,
+      // The heap stays below 15 MB (its tables are typed arrays, outside it), but V8 would size
+      // it like the main thread's. A small young generation also frees old tables sooner.
+      resourceLimits: { maxYoungGenerationSizeMb: 8, maxOldGenerationSizeMb: 256 },
+    });
     this.worker.on("message", (reply: LiveReply) => {
       this.status = reply.status;
       this.pending.get(reply.id)?.(reply);

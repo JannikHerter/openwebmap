@@ -178,14 +178,14 @@ export class DirectedEdge {
  * A large file (Valhalla's tile extract, 7 GB) read through a fixed number of pages that
  * are reused, least recently used first: memory stays at `pages × pageBytes` however many
  * tiles are read. (Allocating a buffer per tile lets freed ones pile up until a later GC,
- * several hundred MB for the shortcut index.)
+ * several hundred MB for the shortcut index.) `release` gives the pages back until the next read.
  */
 export class PagedFile implements Bytes {
   private readonly fd: number;
   private readonly pageBytes: number;
   /** Each slot's buffer, cut to what the file had there (the last page is shorter). */
   private readonly slots: Buffer[] = [];
-  private readonly full: Buffer[] = [];
+  private readonly full: (Buffer | undefined)[] = [];
   private readonly slotPage: number[] = [];
   private readonly slotUsed: number[] = [];
   private readonly slotOf = new Map<number, number>();
@@ -200,12 +200,22 @@ export class PagedFile implements Bytes {
     if (pageBytes % 4 !== 0) throw new Error("page size must be a multiple of 4");
     this.fd = fd;
     this.pageBytes = pageBytes;
-    for (let i = 0; i < pages; i++) {
-      this.full.push(Buffer.alloc(pageBytes));
-      this.slots.push(Buffer.alloc(0));
-      this.slotPage.push(-1);
-      this.slotUsed.push(0);
+    this.slots.length = pages;
+    this.release();
+  }
+
+  /** Forgets every page and gives its memory back. */
+  release(): void {
+    const none = Buffer.alloc(0);
+    for (let i = 0; i < this.slots.length; i++) {
+      this.full[i] = undefined;
+      this.slots[i] = none;
+      this.slotPage[i] = -1;
+      this.slotUsed[i] = 0;
     }
+    this.slotOf.clear();
+    this.current = none;
+    this.currentStart = 0;
   }
 
   u32(pos: number): number {
@@ -230,7 +240,8 @@ export class PagedFile implements Bytes {
       for (let i = 1; i < this.slots.length; i++)
         if ((this.slotUsed[i] as number) < (this.slotUsed[slot] as number)) slot = i;
       this.slotOf.delete(this.slotPage[slot] as number);
-      const buffer = this.full[slot] as Buffer;
+      const buffer = this.full[slot] ?? Buffer.alloc(this.pageBytes);
+      this.full[slot] = buffer;
       const read = readSync(this.fd, buffer, 0, this.pageBytes, page * this.pageBytes);
       this.reads++;
       this.slotPage[slot] = page;
