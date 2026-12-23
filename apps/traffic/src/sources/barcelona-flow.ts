@@ -264,7 +264,8 @@ export function createBarcelonaFlowSource(): TrafficSource {
       country: "ES",
       publisher: "Ajuntament de Barcelona",
       license: "CC BY 4.0",
-      attribution: "Ajuntament de Barcelona, Open Data BCN (CC BY 4.0)",
+      // (the wording the terms ask for; km/h and directions are ours)
+      attribution: "Source of the data: Barcelona City Council (CC BY 4.0), modified",
       homepage: "https://opendata-ajuntament.barcelona.cat/data/en/dataset/trams",
       provides: ["flow"],
       pollIntervalS: 300,
