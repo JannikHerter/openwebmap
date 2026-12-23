@@ -21,8 +21,10 @@
 #   offline  the Android app's regions of them (build-offline.sh; it also frees the previous
 #            basemap and graph, which the recipes of the old regions hold)
 #
-# Interrupted (a reboot, a full disk, a failed check)? Run it again: finished steps are kept,
-# downloads resume at the chunk they were at.
+# Interrupted (a reboot, a full disk, a failed check)? Run it again: finished steps are kept.
+# A part whose download was cut comes again (its unpacked chunks are gone: disk is scarcer than
+# traffic), a dropped connection only resumes. A run on GitHub that failed for good is
+# forgotten: the next call starts another.
 #
 # Settings: ~/.config/openwebmap/region-update.env (mode 600; REGION_UPDATE_CONF: another path):
 #   REGION_UPDATE_TOKEN=github_pat_…  fine-grained, this repository only, Actions: read and
@@ -167,27 +169,38 @@ start() {
 }
 
 wait_for_it() {
-  [[ -s $RUN/generation.json ]] || release wait "$repo" "$generation" "$RUN/state.json" "$RUN/generation.json"
+  local code=0
+  [[ ! -s $RUN/generation.json ]] || return 0
+  release wait "$repo" "$generation" "$RUN/state.json" "$RUN/generation.json" || code=$?
+  # (the run is over without a release, or there is none of that name: the next call starts one)
+  if [[ $code == 3 ]]; then rm -f "$STATE/current"; fi
+  return "$code"
 }
 
 search() {
   has_part search || { log "search: not part of $generation"; return 0; }
   if ! live_already geocoder/index.next geocoder/index; then
-    # one that failed its health check: this generation's again (the check may have been the
-    # server's fault), an earlier one's only takes room
-    if noted geocoder/index.next geocoder/index.failed && [[ ! -e $DATA/geocoder/index.next ]]; then
-      mv -T "$DATA/geocoder/index.failed" "$DATA/geocoder/index.next"
-    elif ours geocoder/index.next geocoder/index.failed; then
-      rm -rf "$DATA/geocoder/index.failed"
+    # (cut before its health check passed: swap-staged.sh takes the index back out and swaps
+    # it again, there is nothing to download)
+    if ! noted geocoder/index.next geocoder/index; then
+      # one that failed its health check: this generation's again (the check may have been the
+      # server's fault), an earlier one's only takes room
+      if noted geocoder/index.next geocoder/index.failed && [[ ! -e $DATA/geocoder/index.next ]]; then
+        mv -T "$DATA/geocoder/index.failed" "$DATA/geocoder/index.next"
+      elif ours geocoder/index.next geocoder/index.failed; then
+        rm -rf "$DATA/geocoder/index.failed"
+      fi
+      stage search geocoder/index geocoder/index.next
+      # fewer documents than 90 % of the live index's, in one country or in all: refused
+      GEOCODER_ALLOW_SHRINK="${ALLOW_SHRINK:-0}" python3 -I "$SCRIPTS/check-search-index.py" \
+        "$DATA/geocoder/index.next/meta.json" "$DATA/geocoder/index/meta.json" ${COUNTRIES} >/dev/null
     fi
-    stage search geocoder/index geocoder/index.next
-    # fewer documents than 90 % of the live index's, in one country or in all: refused
-    GEOCODER_ALLOW_SHRINK="${ALLOW_SHRINK:-0}" python3 -I "$SCRIPTS/check-search-index.py" \
-      "$DATA/geocoder/index.next/meta.json" "$DATA/geocoder/index/meta.json" ${COUNTRIES} >/dev/null
     # (a leftover of remote-build.sh: which index the serve host built itself)
     rm -f "$DATA/jobs/search.staged"
     swap SEARCH_DATA=geocoder/index SEARCH_SERVICE=geocoder REQUIRE_SEARCH=1 STAGED_SEARCH_ON=build \
       GEOCODER_ALLOW_SHRINK="${ALLOW_SHRINK:-0}" bash "$SCRIPTS/swap-staged.sh" "$ROOT" search
+  else
+    rm -rf "$DATA/geocoder/index.old" # (cut while swap-staged.sh deleted it)
   fi
 }
 
@@ -279,8 +292,7 @@ terrain() {
     log "terrain: the served one is younger than ${TERRAIN_DAYS:-90} days (kept)"
     return 0
   fi
-  need "$(size "$live")" "the terrain (at least the served one's size)"
-  tiles_stage terrain
+  tiles_stage terrain # (checks the disk itself, once the size is known)
   swap STAGED_TILES_REQUEST="$generation-terrain" bash "$SCRIPTS/swap-staged.sh" "$ROOT" staged-tiles
 }
 
@@ -288,6 +300,14 @@ map() {
   local routing=()
   if [[ ! -s $RUN/tools/build-shield-tiles.bundle.mjs ]] && ! command -v node >/dev/null; then
     fail "the road shields need the builder from the part \"layers\": run the step layers first"
+  fi
+  rm -rf "$DATA/valhalla-old.deleted" # (a swap cut while it deleted the previous graph)
+  # A swap cut before the new graph's health check passed: swap-staged.sh deletes the previous
+  # one only after it. Back to that (Valhalla may be stopped, or without our limits), then the
+  # whole swap again.
+  if ours valhalla-next valhalla && [[ -d $DATA/valhalla-old ]]; then
+    log "the graph's swap was cut before its health check: back to the previous one, then again"
+    bash "$SCRIPTS/build-routing.sh" rollback
   fi
   if has_part routing && ! live_already valhalla-next valhalla; then
     # the graph's size is known, the basemap's before its download (extract_fits)

@@ -119,8 +119,9 @@ function publish(name = GENERATION, change: Record<string, string> = {}) {
 function run(args: string[] = [], env: Record<string, string> = {}) {
   return new Promise<{ code: number; out: string }>((done) => {
     execFile(
-      "bash",
-      [join(root, "scripts/data/region-update.sh"), ...args],
+      // (a process group of its own: $CUT kills all of it, and must not kill Vitest)
+      "setsid",
+      ["--wait", "bash", join(root, "scripts/data/region-update.sh"), ...args],
       {
         env: {
           PATH: `${root}/bin:${process.env.PATH}`,
@@ -193,10 +194,13 @@ else mv valhalla valhalla-next; mv valhalla-old valhalla; fi`,
   *) all="$*"; echo "docker \${all##*yml }" >>"${root}/log" ;;
 esac`,
   );
-  // health checks: $BROKEN fails; downloads are the real curl's
+  // health checks: $BROKEN fails, $CUT kills the whole update; downloads are the real curl's
   script(
     "bin/curl",
-    `case "$*" in
+    `case "$CUT $*" in
+  search*127.0.0.1:2322* | routing*127.0.0.1:8002*) kill -9 0 ;;
+esac
+case "$*" in
   *${"127.0.0.1:2322"}*) [[ $BROKEN != search ]] && echo '{"features":[{}]}' ;;
   *127.0.0.1:8002*) [[ $BROKEN != routing ]] && echo '{"trip":1}' ;;
   *) echo "GET \${!#}" >>"${root}/log"; exec /usr/bin/curl "$@" ;;
@@ -217,6 +221,8 @@ esac`,
         publish(inputs.generation);
         return res.end(JSON.stringify({ workflow_run_id: 7 }));
       }
+      if (path.endsWith("/actions/runs/7"))
+        return res.end('{"status": "completed", "conclusion": "failure", "html_url": ""}');
       const tag = /releases\/tags\/(.*)/.exec(path)?.[1];
       const file = join(root, "web", tag ?? "none", "generation.json");
       if (!existsSync(file)) return res.writeHead(404).end("{}");
@@ -295,6 +301,44 @@ it("goes on after the graph's health check failed, without the finished parts", 
   expectInService();
   // the graph was still staged, the basemap in place: nothing is downloaded again
   expect(log()).not.toMatch(/^GET/m);
+});
+
+it("does a swap again that was cut before its health check passed", async () => {
+  publish();
+  // killed (a reboot) at the check, with the new data in place and unverified
+  const cut = (service: string) => run([], { GENERATION, CUT: service });
+  const again = async () => {
+    writeFileSync(join(root, "log"), "");
+    return run([], { GENERATION });
+  };
+  await cut("search");
+  expect(read("geocoder/index/data")).toBe("new index");
+  expect(existsSync(data("geocoder/index.old"))).toBe(true);
+  await cut("routing");
+  // (the cut index went back and in again, without a download)
+  expect(log().match(/GET .*search\.tar\.zst/g)).toHaveLength(1);
+  expect(read("valhalla/valhalla_tiles.tar")).toBe("new graph");
+  expect(existsSync(data("valhalla-old"))).toBe(true);
+  const r = await again();
+  expect(r.code, r.out).toBe(0);
+  expectInService();
+  expect(log()).toMatch(/build-routing\.sh rollback\n(.*\n)*build-routing\.sh swap/);
+  expect(log()).not.toContain("routing.tar.zst");
+});
+
+it("forgets a run that failed for good: the next call starts another", async () => {
+  await run(["start"]);
+  const current = read("jobs/region-update/current").trim();
+  rmSync(join(root, "web", current), { recursive: true });
+  const r = await run([], { RERUNS: "0" });
+  expect(r.out).toContain("the run ended with failure");
+  expect(r.code).not.toBe(0);
+  expect(existsSync(data("jobs/region-update/current"))).toBe(false);
+  // a release that doesn't exist (a typo, or deleted since) isn't waited for either
+  const typo = await run([], { GENERATION: "data-20261232-1200" });
+  expect(typo.out).toContain("has no published release data-20261232-1200");
+  expect(typo.code).not.toBe(0);
+  expect(existsSync(data("jobs/region-update/current"))).toBe(false);
 });
 
 it("refuses a much smaller layer or index, unless it is wanted", async () => {

@@ -215,12 +215,9 @@ def start(repo, generation, state, inputs):
         sys.exit("no GITHUB_TOKEN: can't start the workflow")
     body = {"ref": os.environ.get("WORKFLOW_REF", "main")}
     body["inputs"] = {"generation": generation, **dict(i.split("=", 1) for i in inputs)}
-    # remembered first: started again after a cut here, `wait` finds the run by its name
-    write_json(state, {"run": None, "reruns": 0})
     try:
         answer = request(f"{API}/repos/{repo}/actions/workflows/{WORKFLOW}/dispatches", body)
     except urllib.error.HTTPError as error:
-        os.remove(state)
         # 401: the token expired or was revoked; 403/404: it may not write this repository's Actions
         sys.exit(f"dispatch refused (HTTP {error.code}): {error.read()[:300].decode(errors='replace')}")
     write_json(state, {"run": answer.get("workflow_run_id"), "reruns": 0})
@@ -236,6 +233,9 @@ def wait(repo, generation, state_path, out):
         try:
             if published(repo, generation, out):
                 return
+            if not os.path.exists(state_path):  # (GENERATION=…: no run of ours will publish it)
+                log(f"{repo} has no published release {generation}")
+                sys.exit(3)
             if token:
                 with open(state_path) as f:
                     state = json.load(f)
@@ -286,7 +286,8 @@ def follow(repo, state):
     if run["conclusion"] == "success":
         return "run done, waiting for its release"
     if run["conclusion"] == "cancelled" or state["reruns"] >= int(os.environ.get("RERUNS", 2)):
-        sys.exit(f"the run ended with {run['conclusion']}: {run['html_url']}")
+        log(f"the run ended with {run['conclusion']}: {run['html_url']}")
+        sys.exit(3)  # (region-update.sh: nothing more to wait for)
     # what has finished stays: only the failed jobs, and those that needed them, run again
     request(f"{API}/repos/{repo}/actions/runs/{state['run']}/rerun-failed-jobs", {})
     state["reruns"] += 1
@@ -384,6 +385,11 @@ def fetch(generation_path, name, target):
     if os.path.isdir(target):
         log(f"{name}: fetched already ({target})")
         return
+    # both name files here, and come from outside
+    expected = {check_path(f["path"]): f for f in part["files"]}
+    for chunk in part["chunks"]:
+        if not re.fullmatch(rf"{PART.pattern}\.tar\.zst\.[0-9]{{3}}", chunk["name"]):
+            sys.exit(f"unexpected chunk name: {chunk['name']!r}")
     folder = f"{target}.chunks"
     unpacked = f"{target}.partial"
     shutil.rmtree(unpacked, ignore_errors=True)
@@ -393,7 +399,6 @@ def fetch(generation_path, name, target):
     zstd = subprocess.Popen(["zstd", "-dqc"], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
     feeder = threading.Thread(target=chunks.feed, args=(zstd.stdin,))
     feeder.start()
-    expected = {check_path(f["path"]): f for f in part["files"]}
     started, total = time.time(), 0
     try:
         with tarfile.open(fileobj=zstd.stdout, mode="r|", bufsize=BLOCK) as tar:

@@ -17,7 +17,7 @@ run-name: Region data ${{ inputs.generation }}
 
 on:
   workflow_dispatch:
-    inputs: &inputs
+    inputs:
       generation:
         description: "Name of the release (data-…); empty: made from the date"
         type: string
@@ -50,8 +50,6 @@ on:
         description: "Publish the release (off: only build)"
         type: boolean
         default: true
-  workflow_call:
-    inputs: *inputs
   # a change to the builds is tried on Luxembourg, without a release
   pull_request:
     paths:
@@ -409,12 +407,12 @@ jobs:
             gh run download "$GITHUB_RUN_ID" --name "part-$part" --dir part
             cp "part/$part.json" described/
             (cd part && jq -r '.chunks[] | "\(.sha256)  \(.name)"' "$part.json" | sha256sum -c --quiet)
-            # a job run again: what is there with the right size stays
-            have="$(gh release view "$GENERATION" --json assets --jq '.assets[] | "\(.name) \(.size)"')"
-            for chunk in "part/$part".tar.zst.*; do
-              grep -qxF "$(basename "$chunk") $(stat -c %s "$chunk")" <<<"$have" && continue
-              gh release upload "$GENERATION" "$chunk" --clobber
-            done
+            # a job run again: the very same chunks stay
+            have="$(gh release view "$GENERATION" --json assets --jq '.assets[] | "\(.name) \(.digest)"')"
+            while read -r chunk; do
+              grep -qxF "$chunk" <<<"$have" && continue
+              gh release upload "$GENERATION" "part/${chunk% *}" --clobber
+            done < <(jq -r '.chunks[] | "\(.name) sha256:\(.sha256)"' "part/$part.json")
           done
           rm -rf part
       - name: Describe and publish it
@@ -433,7 +431,7 @@ jobs:
           gh release upload "$GENERATION" generation.json --clobber
           gh release edit "$GENERATION" --draft=false --prerelease --latest=false
       # the newest two stay: the one in service and the one before it, to go back to
-      # (region-update.sh fetch <generation>); drafts of runs that never finished go after a week
+      # (GENERATION=data-… region-update.sh); drafts of runs that never finished go after a week
       - name: Delete old generations
         run: |
           week="$(date -u -d '7 days ago' +%FT%TZ)"

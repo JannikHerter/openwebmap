@@ -165,6 +165,11 @@ it("refuses paths that leave the folder", async () => {
     expect(r.code, bad).toBe(1);
     expect(r.out).toContain("unexpected path");
   }
+  const g = JSON.parse(readFileSync(path, "utf8"));
+  g.parts.layers.files[0].path = "tiles/x";
+  g.parts.layers.chunks[0].name = "../layers.tar.zst.000";
+  writeFileSync(path, JSON.stringify(g));
+  expect((await fetchPart()).out).toContain("unexpected chunk name");
 });
 
 it("starts the workflow, runs its failed jobs again and waits for the release", async () => {
@@ -251,11 +256,11 @@ it("gives up when the jobs keep failing, and says which run", async () => {
   };
   const args = ["wait", REPO, GENERATION, state, join(root, "g.json")];
   const r = await run(args, { GITHUB_TOKEN: "secret" });
-  expect(r.code).toBe(1);
+  expect(r.code).toBe(3);
   expect(r.out).toContain("the run ended with failure: https://example.org/7");
 });
 
-it("finds the run by its name after a cut between starting and noting it", async () => {
+it("finds the run by its name if the answer to the start didn't say it", async () => {
   const state = join(root, "state.json");
   writeFileSync(state, JSON.stringify({ run: null, reruns: 2 }));
   answer = (req, res) => {

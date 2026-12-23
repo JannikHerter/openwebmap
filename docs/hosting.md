@@ -812,7 +812,7 @@ box: fetch, check, swap  ◄──https──┘
   does that twice, by hand it is "Re-run failed jobs". The release stays a draft until every
   part is in it. The next one deletes all but the newest two.
 - **On the box** `region-update.sh` takes one part after the other: check the disk, download
-  (in chunks of 1.9 GB, a cut one resumes), check every file, swap with `swap-staged.sh` and
+  (in chunks of 1.9 GB, a dropped connection resumes), check every file, swap with `swap-staged.sh` and
   its health checks, delete the previous version. A failed check puts the previous version back
   and stops the update there. Running it again goes on at that part. It refuses layers below
   80 % of the live ones and an index with less than 90 % of a country's documents
@@ -842,8 +842,11 @@ box: fetch, check, swap  ◄──https──┘
 
 The checkout on the box must know the countries (`regions.sh`): deploy first, then update.
 
-**Interrupted?** Start the unit again, it goes on where it was. Also after a reboot: the timer
-doesn't do that by itself.
+**Interrupted?** Start the unit again: finished parts are kept, the one it was at is downloaded
+again unless it was complete, and a swap that was cut before its health check is taken back and
+done again. Do it soon after a reboot, the timer doesn't by itself: a cut in the middle of the
+graph's swap can leave Valhalla stopped until then. When the run on GitHub failed for good
+(after two restarts of its failed jobs), the update stops and the next start begins a new run.
 
 **Back to the previous data.** While a part's health check runs, `swap-staged.sh` goes back by
 itself. Later, fetch the release before (they are at `/releases` on GitHub):
