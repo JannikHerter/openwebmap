@@ -119,8 +119,11 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   ([hosting.md](hosting.md#router-queue)). For driving, the web app, Android and Android
   Auto mark the fastest and shortest routes shown. The fastest is preselected using the
   final estimates, including the driver's motorway speed. Ties use the other measure,
-  then router order. The list keeps that order because only the router's first route has
-  a traffic comparison. A later update to the road labels leaves the driver's choice alone.
+  then router order. The list keeps the router's order: its first route is the one compared
+  with the best route without traffic. When an alternative is the fastest, the web app also
+  times that one's own roads without traffic (`trace_route`) and compares it with the quicker
+  of the two, so the preselected route has a traffic line as well. A later update to the road
+  labels leaves the driver's choice alone.
   `node apps/web/scripts/alternatives-compare.ts [--mode=bicycle|pedestrian]` compares both on
   a few trips.
 - **The other tabs' times** come from a search of their own per tab, normally without the turns
