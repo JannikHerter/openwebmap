@@ -7,7 +7,7 @@
  * looked at as a whole (`cleanStreet`) and only one street is in memory at a time. Pure
  * functions, no I/O (convert.ts reads and writes).
  */
-import type { Address, LocalNames } from "./registers.ts";
+import { type Address, expandStreet, type LocalNames, stripQualifier } from "./registers.ts";
 
 /** One row of the theme, the columns as overture-addresses.sql writes them (tab separated). */
 export interface OvertureRow {
@@ -27,6 +27,7 @@ export interface OvertureRow {
  * left out, and why: docs/data-sources/addresses.md#left-out.
  */
 export const OVERTURE_COUNTRIES = [
+  "de",
   "ee",
   "es",
   "fi",
@@ -41,6 +42,14 @@ export const OVERTURE_COUNTRIES = [
 ] as const;
 export type OvertureCountry = (typeof OVERTURE_COUNTRIES)[number];
 
+/**
+ * Countries we take only some states of (the first of `levels`). Germany: those whose registers
+ * we don't read ourselves (registers.ts, `hkDeParser`); Bavaria publishes none.
+ */
+export const OVERTURE_STATES: Partial<Record<OvertureCountry, string[]>> = {
+  de: ["BB", "HB", "HE", "HH", "MV", "NI", "SH", "SL", "ST", "TH"],
+};
+
 interface Place {
   city: string;
   /** village or district within it */
@@ -50,9 +59,11 @@ interface Place {
 interface Rules {
   place(r: OvertureRow): Place;
   /** the street as people write it; undefined: no street to look for */
-  street?(s: string): LocalNames | undefined;
+  street?(s: string, r: OvertureRow): LocalNames | undefined;
   /** `unit` holds a letter that belongs to the house number ("157" + "E"), not a flat. */
   unit?: "letter";
+  /** The number's letter is written small ("14c"). */
+  lowerCase?: boolean;
   /**
    * Villages without street names number their houses per village: those addresses get the
    * village as their street, as OSM's addr:place. Without it they are left out.
@@ -192,11 +203,52 @@ function croatianStreet(s: string): LocalNames {
   return it && more === undefined ? { default: name, hr, it } : { default: name };
 }
 
+/**
+ * Germany's states tell streets of one name apart by the village in brackets or behind a comma:
+ * "Hauptstraße (Hohlstedt)", "An den Teichen, Carum", but "Gagern, Zum Anger" in Gagern and
+ * "Hinnenkamp, Burgstraße". What the brackets hold can also be a code ("(NB)") or the numbers
+ * "(34-56)". Lübeck's "Große Kiesau 5/" are the houses in the courtyard of number 5.
+ */
+function germanStreet(s: string, town: string): { street: string; village?: string } | undefined {
+  if (/\d\s*\/$/.test(s)) return undefined;
+  const name = expandStreet(s.replace(/\.\(/, ". ("));
+  const inBrackets = /\(([^()]*)\)$/.exec(name)?.[1] ?? "";
+  const street = stripQualifier(name);
+  const [, a = "", b = ""] = /^([^,\d]+), ?([^,\d]+)$/.exec(street) ?? [];
+  const isStreet = (n: string) =>
+    /(straße|weg|platz|allee|ring|gasse|damm|ufer)$/i.test(n) ||
+    /^(Am|An|Auf|Im|In|Zu[mr]) /.test(n);
+  if (a && b) {
+    return a === town || (isStreet(b) && !isStreet(a))
+      ? { street: b, village: a }
+      : { street: a, village: b };
+  }
+  return /^\p{Lu}\p{Ll}{2}[^,\d]*$/u.test(inBrackets) && !/^Block /.test(inBrackets)
+    ? { street, village: inBrackets }
+    : { street };
+}
+
+/** "Buxtehude, Hansestadt", "Norden,St.", "Stadtgemeinde Bremen" → the town's name. */
+const germanTown = (s: string) => s.replace(/,.*$/, "").replace(/^Stadtgemeinde /, "");
+
 /** Estonian place names, without the kind of place behind them. */
 const stripKind = (s: string) =>
   s.replace(/\s+(küla|linn|linnaosa|alevik|alev|vald|väikekoht|aiandusühistu|suvilaühistu)$/u, "");
 
 const RULES: Record<OvertureCountry, Rules> = {
+  de: {
+    place: (r) => {
+      const city = germanTown(last(r));
+      return town(city, germanStreet(squeeze(r.street), city)?.village);
+    },
+    street: (s, r) => {
+      const name = germanStreet(s, germanTown(last(r)))?.street;
+      return name ? { default: name } : undefined;
+    },
+    // (Saxony-Anhalt's are capitals: "14" + "C", on the sign and in OSM "14c")
+    unit: "letter",
+    lowerCase: true,
+  },
   // without a street there is a farm's name in `number`
   // ("Dirhami küla / Derhamn", "Pürksi küla / Birkas,Pürksi keskus": with its Swedish name)
   ee: { place: (r) => town(stripKind(last(r).replace(/\s*[/,].*$/, ""))) },
@@ -253,7 +305,7 @@ export function overtureNumber(r: OvertureRow, rules: Rules): string | undefined
   n = n.replace(/(\d) (\p{L}{1,2})$/u, "$1$2");
   const unit = squeeze(r.unit);
   if (rules.unit === "letter" && /^\d+$/.test(n)) {
-    if (/^\p{L}$/u.test(unit)) return `${n}${unit}`;
+    if (/^\p{L}$/u.test(unit)) return `${n}${rules.lowerCase ? unit.toLowerCase() : unit}`;
     if (/^(bis|ter|quater)$/i.test(unit)) return `${n} ${unit.toLowerCase()}`;
   }
   return n;
@@ -306,7 +358,7 @@ export function cleanStreet(
   const raw = squeeze(first.street);
   const village = place.loc ?? place.city;
   const names = raw
-    ? (rules.street ?? ((s: string) => ({ default: s })))(raw)
+    ? (rules.street ?? ((s: string) => ({ default: s })))(raw, first)
     : rules.villages && village
       ? { default: village }
       : undefined;

@@ -185,7 +185,7 @@ source_one() { # id url member args
 # are 0.9 GB). (Each step checked by hand: `set -e` doesn't apply behind the `&&` below.)
 overture_one() { # country
   local cc=$1 id="ov-$1" release="$OVERTURE_ADDRESSES_RELEASE"
-  local out="$DIR/jsonl/$id.jsonl.zst" work="$DIR/raw/$id" files="${OVERTURE_ADDRESSES:-}" n
+  local out="$DIR/jsonl/$id.jsonl.zst" work="$DIR/raw/$id" files="${OVERTURE_ADDRESSES:-}" n states
   if [[ ${FORCE:-0} != 1 && -s $out && "$(cat "$work/release" 2>/dev/null)" == "$release" &&
     $out -nt $CONVERT && $out -nt $OVERTURE_PARSER && $out -nt $OVERTURE_SQL ]]; then
     log "$id: conversion up to date"
@@ -205,6 +205,7 @@ overture_one() { # country
   fi
   log "$id: converting Overture's addresses ($release)"
   rm -rf "$work" && mkdir -p "$work/tmp" "$DIR/jsonl" || return 1
+  states="$(node "$CONVERT" overture --states "$cc")" || return 1
   # (.output: DuckDB's messages, not what COPY writes to stdout. The box: Europe, so without
   # France's overseas departments, which are other countries of the region if any)
   {
@@ -214,6 +215,7 @@ overture_one() { # country
       "SET temp_directory = '$work/tmp';" \
       "SET VARIABLE files = '$files';" \
       "SET VARIABLE country = '${cc^^}';" \
+      "SET VARIABLE states = $states::VARCHAR[];" \
       "SET VARIABLE bbox = [-32.0, 27.0, 45.0, 72.0];"
     cat "$OVERTURE_SQL"
   } | "$DUCKDB" -no-agent -bail |
