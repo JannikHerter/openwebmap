@@ -220,20 +220,11 @@ build_admins() {
 # Missing countries get the wrong driving side, access defaults and border crossings.
 # Neighbours can be present too, so counting country polygons isn't sufficient.
 check_admins() {
-  python3 -I - "$1" "$DATA/osm/boundaries" "${COUNTRY_RELATIONS[*]}" "${OVERTURE_COUNTRIES[@]}" <<'PY'
+  python3 -I - "$1" "${COUNTRY_RELATIONS[*]}" "${OVERTURE_COUNTRIES[@]}" <<'PY'
 import sqlite3, sys
 from pathlib import Path
 
-path, boundaries, relations, *expected = sys.argv[1:]
-if len(relations.split()) == 1 and len(expected) > 1:
-    # dev-routing.yml selects one extract and relation, leaving the full ISO
-    # list in regions.sh. Use that relation's own code from the cached XML.
-    import xml.etree.ElementTree as ET
-    root = ET.parse(Path(boundaries) / f"relation-{relations}.osm")
-    tag = root.find(f"relation[@id='{relations}']/tag[@k='ISO3166-1']")
-    if tag is None or tag.get("v") not in expected:
-        sys.exit(f"missing or unexpected country code for relation {relations}")
-    expected = [tag.get("v")]
+path, relations, *expected = sys.argv[1:]
 if not expected or len(set(expected)) != len(relations.split()):
     sys.exit("check country codes and relations in regions.sh")
 try:

@@ -1,0 +1,139 @@
+import { execFileSync, spawnSync } from "node:child_process";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { type Box, countryTable, handMade, offlineRegions } from "../offline-areas.ts";
+
+const REGIONS = join(import.meta.dirname, "../regions.sh");
+/** What the scripts get from regions.sh, for another set of countries than ours. */
+function region(countries?: string) {
+  const text = execFileSync(
+    "bash",
+    [
+      "-euc",
+      `source "$1"; printf '%s\\n' "\${COUNTRY_CODES[*]}" "\${COUNTRY_RELATIONS[*]}" \\
+       "\${GEOFABRIK_EXTRACTS[*]}" "\${PHOTON_COUNTRIES[*]}" "\${OVERTURE_COUNTRIES[*]}" \\
+       "$TILES_BBOX" "$ROAD_ROUTE_LIMIT_M"`,
+      "bash",
+      REGIONS,
+    ],
+    {
+      encoding: "utf8",
+      env: { ...process.env, OWM_COUNTRIES: countries ?? "" },
+    },
+  );
+  const [codes, relations, extracts, dumps, overture, box, limit] = text.trim().split("\n");
+  return { codes, relations, extracts, dumps, overture, box, limit: Number(limit) };
+}
+
+const FIRST_SEVEN = "de nl be lu at ch li";
+const table = countryTable();
+const holds = (a: Box, b: Box) => a[0] <= b[0] && a[1] <= b[1] && a[2] >= b[2] && a[3] >= b[3];
+
+describe("regions.sh", () => {
+  it("gives the first seven countries the inputs, box and limit they always had", () => {
+    expect(region(FIRST_SEVEN)).toEqual({
+      codes: "de nl be lu at ch li",
+      relations: "51477 2323309 52411 2171347 16239 51701 1155955",
+      extracts:
+        "europe/germany europe/netherlands europe/belgium europe/luxembourg europe/austria europe/switzerland europe/liechtenstein",
+      dumps:
+        "europe/germany europe/netherlands europe/belgium europe/luxemburg europe/austria europe/switzerland-liechtenstein",
+      overture: "DE NL BE LU AT CH LI",
+      box: "2.5,45.8,17.2,55.1",
+      limit: 1_500_000,
+    });
+  });
+
+  it("takes a country more from its line alone: inputs, box and limit follow", () => {
+    const more = region("de nl be lu at ch li fr mc cz");
+    expect(more.box).toBe("-5.2,41.3,18.9,55.1");
+    expect(more.limit).toBe(2_400_000);
+    expect(more.relations).toMatch(/ 1155955 2202162 1124039 51684$/);
+    // France's dump has Monaco, its extract doesn't
+    expect(more.extracts).toMatch(/ europe\/france europe\/monaco europe\/czech-republic$/);
+    expect(more.dumps).toMatch(/ europe\/france-monacco europe\/czech-republic$/);
+  });
+
+  it("can serve all of Europe, each shared extract and dump once", () => {
+    const all = region("all");
+    const lists = [all.codes, all.relations, all.extracts, all.dumps].map(
+      (l) => l?.split(" ") ?? [],
+    );
+    for (const list of lists) expect(new Set(list).size).toBe(list.length);
+    expect(lists.map((l) => l.length)).toEqual([52, 52, 48, 41]);
+    expect(all.box).toBe("-24.6,34.5,46.8,71.2");
+    expect(all.limit).toBe(5_000_000);
+  });
+
+  it("stops a build on a country that is unknown, listed twice or missing", () => {
+    for (const [countries, message] of [
+      ["de xx", "not in EUROPE_TABLE: xx"],
+      ["de nl de", "listed twice: de"],
+      [" ", "no country"],
+    ]) {
+      const run = spawnSync("bash", ["-ec", `source "${REGIONS}"; echo built`], {
+        env: { ...process.env, OWM_COUNTRIES: countries },
+        encoding: "utf8",
+      });
+      expect(run.stderr).toContain(message);
+      expect(run.stdout).toBe("");
+      expect(run.status).not.toBe(0);
+    }
+  });
+
+  it("has plausible rows", () => {
+    expect(table.map((c) => c.code)).toEqual(table.map((c) => c.code).toSorted());
+    for (const { code, box } of table) {
+      const [w, s, e, n] = box;
+      expect([code, w < e && s < n && holds([-25, 34, 47, 72], box)]).toEqual([code, true]);
+    }
+  });
+});
+
+describe("offline-regions.tsv", () => {
+  const rows = offlineRegions();
+
+  it("offers every country, a small one whole", () => {
+    for (const { code, box } of table) {
+      const own = rows.filter((r) => r.countries.includes(code));
+      expect([code, own.length > 0]).toEqual([code, true]);
+      const whole = own.find((r) => r.whole?.includes(code));
+      if (whole) expect([code, holds(whole.box, box)]).toEqual([code, true]);
+    }
+  });
+
+  it("has valid ids, once each, and boxes on the 0.1° grid", () => {
+    expect(new Set(rows.map((r) => r.id)).size).toBe(rows.length);
+    for (const { id, box, countries } of rows) {
+      expect(id).toMatch(/^[a-z0-9][a-z0-9-]{0,63}$/);
+      expect([id, box.every((v) => Number(v.toFixed(1)) === v)]).toEqual([id, true]);
+      expect(box[0] < box[2] && box[1] < box[3]).toBe(true);
+      for (const code of countries) expect(table.some((c) => c.code === code)).toBe(true);
+    }
+  });
+
+  it("keeps the regions phones have: ids and boxes of the first seven countries", () => {
+    const ours = new Set(FIRST_SEVEN.split(" "));
+    const served = rows.filter((r) => r.countries.some((c) => ours.has(c)));
+    expect(served).toEqual(handMade().filter((r) => r.countries.some((c) => ours.has(c))));
+    expect(served.map((r) => r.id)).toEqual([
+      "baden-wuerttemberg",
+      "bayern",
+      "berlin-brandenburg",
+      "hessen",
+      "mecklenburg-vorpommern",
+      "niedersachsen-bremen",
+      "nordrhein-westfalen",
+      "rheinland-pfalz-saarland",
+      "sachsen",
+      "sachsen-anhalt",
+      "schleswig-holstein-hamburg",
+      "thueringen",
+      "nederland",
+      "belgie",
+      "luxembourg",
+      "oesterreich",
+      "schweiz-liechtenstein",
+    ]);
+  });
+});

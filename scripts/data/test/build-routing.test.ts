@@ -207,21 +207,6 @@ describe("build-routing.sh", () => {
     expect(readFileSync(join(root, "data/valhalla/valhalla_tiles.tar"), "utf8")).toBe("live graph");
   });
 
-  it("checks the selected relation for the single-country development workflow", async () => {
-    writeFileSync(
-      join(root, "scripts/data/regions.sh"),
-      "GEOFABRIK_EXTRACTS=(europe/netherlands)\nCOUNTRY_RELATIONS=(91)\nOVERTURE_COUNTRIES=(DE NL)\n",
-    );
-    writeFileSync(join(root, "data/valhalla/region.inputs"), "netherlands-latest.osm.pbf");
-    mkdirSync(join(root, "data/osm/boundaries"), { recursive: true });
-    writeFileSync(
-      join(root, "data/osm/boundaries/relation-91.osm"),
-      '<osm><relation id="91"><tag k="ISO3166-1" v="NL"/></relation></osm>',
-    );
-    const r = await buildRouting({ STUB_CODES: "NL" });
-    expect(r.code, r.out).toBe(0);
-  });
-
   it("keeps an interrupted or stale staged build out of a manual swap", async () => {
     const result = await buildRouting();
     expect(result.code, result.out).toBe(0);

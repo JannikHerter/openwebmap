@@ -409,14 +409,17 @@ For country XX (examples: Austria, Switzerland). Data scripts run in the main ch
 
 **1. Region definition (data)**
 
-5. Add a `country` row to `scripts/data/regions.sh` and widen `TILES_BBOX`. Give the
-   lowercase ISO code, complete OSM admin_level=2 relation, Geofabrik path and, only
-   if different, Photon path. Include microstates separately. A shared dump such as
-   `europe/switzerland-liechtenstein` goes on both rows and is imported once.
-6. Check the longest journeys before changing `ROAD_ROUTE_LIMIT_M` in the same file.
-   Valhalla and both clients use it for cars, trucks and motorcycles. The limit
-   applies to the sum of straight-line legs.
-7. `scripts/data/offline-regions.tsv`: the country's offline regions.
+5. Add the country's code to `SERVED` in `scripts/data/regions.sh`. Its table has every
+   European country's OSM relation, Geofabrik extract, Photon dump and box, so the map's
+   box, the downloads and the offline regions follow. Add microstates by their own codes.
+   `OWM_COUNTRIES="de nl fr" bash -c 'source scripts/data/regions.sh; echo $TILES_BBOX'`
+   previews another set.
+6. `ROAD_ROUTE_LIMIT_M` grows with the box (its diagonal, 1,500 to 5,000 km). Valhalla and
+   both clients use it for cars, trucks and motorcycles, for the sum of the straight-line
+   legs. Check the longest journeys on the new graph before publishing it.
+7. Offline regions are in `scripts/data/offline-regions.tsv` for every country in the table;
+   `build-offline.sh` builds those of the countries we serve. `offline-areas.ts` writes them
+   again from Geofabrik's index (only after a change of the table or of Geofabrik's parts).
 8. `scripts/data/mosmix-stations.ts` `BBOX`, then regenerate
    `apps/places/src/weather/mosmix-stations.json`.
 

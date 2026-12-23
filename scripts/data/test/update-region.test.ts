@@ -122,6 +122,7 @@ it("sends this month's offline region definitions even with an older checkout on
     "offline-virtual.py",
     "offline-wiki-texts.py",
     "pack-routing.py",
+    "regions.sh",
   ])
     writeFileSync(join(scripts, name), "current");
   writeFileSync(

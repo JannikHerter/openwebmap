@@ -1,40 +1,132 @@
 # shellcheck shell=bash
-# Region shared by the data scripts. One row per country, in import order.
-# To expand, add a row, widen TILES_BBOX and regenerate the clients. See
-# docs/research/2026-12-expansion-audit.md#how-to-add-a-country for the checklist.
+# Region shared by the data scripts.
 #
-# country <ISO code> <OSM admin_level=2 relation> <Geofabrik path> [Photon path]
-# Use the complete country relation for Valhalla's admins.sqlite (e.g. NL 2323309,
-# not the European part 47796). Photon sometimes spells a name differently or
-# shares one dump between neighbours. Never import a shared dump twice.
-COUNTRY_CODES=() COUNTRY_RELATIONS=() GEOFABRIK_EXTRACTS=() PHOTON_COUNTRIES=()
-country() {
-  local photon=${4:-$3}
-  COUNTRY_CODES+=("$1")
-  COUNTRY_RELATIONS+=("$2")
-  [[ " ${GEOFABRIK_EXTRACTS[*]} " == *" $3 "* ]] || GEOFABRIK_EXTRACTS+=("$3")
-  [[ " ${PHOTON_COUNTRIES[*]} " == *" $photon "* ]] || PHOTON_COUNTRIES+=("$photon")
-}
-country de 51477   europe/germany
-country nl 2323309 europe/netherlands
-country be 52411   europe/belgium
-country lu 2171347 europe/luxembourg   europe/luxemburg
-country at 16239   europe/austria
-country ch 51701   europe/switzerland  europe/switzerland-liechtenstein
-country li 1155955 europe/liechtenstein europe/switzerland-liechtenstein
-unset -f country
+# To add a country, add a line here, run `node scripts/data/region-clients.ts` (the values new
+# apps start with, a test compares them) and update the data (docs/research/
+# 2026-12-expansion-audit.md#how-to-add-a-country). Everything else follows from the table below: the map's box, the
+# downloads, the road limit, the offline regions and data/tiles/region.json, which tells the
+# apps and the places service. In import order.
+SERVED="
+de
+nl
+be
+lu
+at
+ch
+li
+"
+# Every country of Europe that Geofabrik and Photon have, one per line:
+#
+#   ISO code | OSM relation | Geofabrik extract | Photon dump | west,south,east,north
+#
+# - The relation is the complete admin_level=2 one, for Valhalla's admins.sqlite (e.g. NL
+#   2323309, not the European part 47796). XK is OSM's (and Overture's) code for Kosovo.
+# - Extracts and dumps are below /europe/ of their servers, which spell some names differently.
+#   One can serve several countries (Italy's has San Marino and the Vatican, Spain's Gibraltar):
+#   it is on each one's row and imported once. Ireland's extract has Northern Ireland too.
+# - The box is the land in Europe, rounded out to 0.1°. It leaves out what neither the extract nor a
+#   map of Europe has: the Canaries, French and Dutch overseas territories, Svalbard and Jan
+#   Mayen, and also the Azores, Madeira and Rockall (their roads are in the graph, but the box
+#   would be half ocean).
+# - Not here: Kaliningrad (Photon has it only in the 1.5 GB dump of all of Russia, and its border
+#   relation is Russia's). Belarus, Türkiye and Georgia are on both servers' Europe pages.
+#   Armenia and Azerbaijan aren't.
+#
+# Checked on 2026-12-23 against Overpass, Geofabrik's index and the dumps themselves.
+# scripts/data/test/regions.test.ts checks the table.
+EUROPE_TABLE="
+ad 9407    andorra                      andorra                   1.4,42.4,1.8,42.7
+al 53292   albania                      albania                   19.2,39.6,21.1,42.7
+at 16239   austria                      austria                   9.5,46.3,17.2,49.1
+ba 2528142 bosnia-herzegovina           bosnia-herzegovina        15.7,42.5,19.7,45.3
+be 52411   belgium                      belgium                   2.5,49.4,6.5,51.6
+bg 186382  bulgaria                     bulgaria                  22.3,41.2,28.7,44.3
+by 59065   belarus                      belarus                   23.1,51.2,32.8,56.2
+ch 51701   switzerland                  switzerland-liechtenstein 5.9,45.8,10.5,47.9
+cy 307787  cyprus                       cyprus                    32.2,34.5,34.7,35.8
+cz 51684   czech-republic               czech-republic            12.0,48.5,18.9,51.1
+de 51477   germany                      germany                   5.8,47.2,15.1,55.1
+dk 50046   denmark                      denmark                   8.0,54.5,15.3,57.8
+ee 79510   estonia                      baltics                   21.7,57.5,28.3,59.9
+es 1311341 spain                        spain                     -9.4,35.2,4.4,43.9
+fi 54224   finland                      finland                   19.1,59.5,31.6,70.1
+fo 52939   faroe-islands                iceland-faroe             -7.7,61.3,-6.2,62.4
+fr 2202162 france                       france-monacco            -5.2,41.3,9.6,51.1
+gb 62149   united-kingdom               british-islands           -8.7,49.8,1.8,60.9
+ge 28699   georgia                      georgia                   39.9,41.0,46.8,43.6
+gg 270009  guernsey-jersey              british-islands           -2.7,49.4,-2.1,49.8
+gi 1278736 spain                        spain                     -5.4,36.1,-5.3,36.2
+gr 192307  greece                       greece                    19.3,34.7,29.7,41.8
+hr 214885  croatia                      croatia                   13.4,42.3,19.5,46.6
+hu 21335   hungary                      hungary                   16.1,45.7,22.9,48.6
+ie 62273   ireland-and-northern-ireland ireland                   -10.7,51.4,-5.9,55.5
+im 62269   isle-of-man                  british-islands           -4.9,54.0,-4.3,54.5
+is 299133  iceland                      iceland-faroe             -24.6,63.2,-13.4,66.6
+it 365331  italy                        italy                     6.6,35.4,18.6,47.1
+je 367988  guernsey-jersey              british-islands           -2.3,49.0,-1.9,49.3
+li 1155955 liechtenstein                switzerland-liechtenstein 9.4,47.0,9.7,47.3
+lt 72596   lithuania                    baltics                   20.9,53.8,26.9,56.5
+lu 2171347 luxembourg                   luxemburg                 5.7,49.4,6.6,50.2
+lv 72594   latvia                       baltics                   20.9,55.6,28.3,58.1
+mc 1124039 monaco                       france-monacco            7.4,43.7,7.5,43.8
+md 58974   moldova                      moldova                   26.6,45.4,30.2,48.5
+me 53296   montenegro                   montenegro                18.4,41.8,20.4,43.6
+mk 53293   macedonia                    macedonia                 20.4,40.8,23.1,42.4
+mt 365307  malta                        malta                     14.1,35.7,14.6,36.1
+nl 2323309 netherlands                  netherlands               3.3,50.7,7.3,53.6
+no 2978650 norway                       norway                    4.4,57.9,31.2,71.2
+pl 49715   poland                       poland                    14.1,48.9,24.2,54.9
+pt 295480  portugal                     portugal                  -9.6,36.9,-6.1,42.2
+ro 90689   romania                      romania                   20.2,43.6,29.8,48.3
+rs 1741311 serbia                       serbia                    18.8,42.2,23.1,46.2
+se 52822   sweden                       sweden                    10.9,55.3,24.2,69.1
+si 218657  slovenia                     slovenia                  13.3,45.4,16.7,46.9
+sk 14296   slovakia                     slovakia                  16.8,47.7,22.6,49.7
+sm 54624   italy                        italy                     12.4,43.8,12.6,44.0
+tr 174737  turkey                       turkey                    25.6,35.8,44.9,42.2
+ua 60199   ukraine                      ukraine                   22.1,44.3,40.3,52.4
+va 36989   italy                        italy                     12.4,41.9,12.5,42.0
+xk 2088990 kosovo                       kosovo                    20.0,41.8,21.8,43.3
+"
+# Everything the other scripts read. OWM_COUNTRIES="de fr" (or "all") previews another set
+# without editing the list, for tests and checks: set it for every script of a build or for none.
+eval "$(LC_ALL=C awk -v served="${OWM_COUNTRIES:-$SERVED}" '
+  function once(list, item) { return index(" " list " ", " " item " ") ? list : list " " item }
+  function rad(degrees) { return degrees * atan2(0, -1) / 180 }
+  NF == 5 { table[$1] = $0; every = every " " $1 }
+  END {
+    n = split(served == "all" ? every : served, codes, /[ \t\n]+/)
+    w = s = 999; e = north = -999
+    for (i = 1; i <= n; i++) {
+      if (codes[i] == "") continue
+      if (!(codes[i] in table) || codes[i] in seen) {
+        print "regions.sh: " (codes[i] in seen ? "listed twice" : "not in EUROPE_TABLE") ": " codes[i] | "cat >&2"
+        print "false"; exit
+      }
+      seen[codes[i]]; split(table[codes[i]], c, " "); split(c[5], box, ",")
+      iso = iso " " c[1]; relations = relations " " c[2]
+      extracts = once(extracts, "europe/" c[3]); dumps = once(dumps, "europe/" c[4])
+      if (box[1] + 0 < w) w = box[1] + 0; if (box[2] + 0 < s) s = box[2] + 0
+      if (box[3] + 0 > e) e = box[3] + 0; if (box[4] + 0 > north) north = box[4] + 0
+    }
+    if (iso == "") { print "regions.sh: no country" | "cat >&2"; print "false"; exit }
+    printf "COUNTRY_CODES=(%s) COUNTRY_RELATIONS=(%s)\n", iso, relations
+    printf "GEOFABRIK_EXTRACTS=(%s) PHOTON_COUNTRIES=(%s)\n", extracts, dumps
+    # west,south,east,north: the full detail rectangle, including the space between countries
+    printf "TILES_BBOX=%.1f,%.1f,%.1f,%.1f\n", w, s, e, north
+    # the box from corner to corner, in whole 100 km
+    a = sin(rad(north - s) / 2) ^ 2 + cos(rad(s)) * cos(rad(north)) * sin(rad(e - w) / 2) ^ 2
+    km = 2 * 6371 * atan2(sqrt(a), sqrt(1 - a))
+    km = (int(km / 100) + 1) * 100
+    printf "ROAD_ROUTE_LIMIT_M=%d\n", (km < 1500 ? 1500 : km > 5000 ? 5000 : km) * 1000
+  }' <<<"$EUROPE_TABLE")"
 
 # The Overture places use the same list of ISO codes, in upper case.
 # shellcheck disable=SC2034 # read by build-overture.sh after sourcing this file
 OVERTURE_COUNTRIES=("${COUNTRY_CODES[@]^^}")
-# After changing the list or either value, run node scripts/data/region-clients.ts
-# (pass the new graph's admins.sqlite for additional countries) and export-native-style.
-# west,south,east,north — full detail rectangle, including the space between countries
-TILES_BBOX="2.5,45.8,17.2,55.1"
-# Sum of straight-line legs for cars, trucks and motorcycles. Benchmark the longest
-# trips before raising this: ordinary far-apart endpoints can already take seconds.
-# shellcheck disable=SC2034 # valhalla-limits.sh and region-clients.ts
-ROAD_ROUTE_LIMIT_M=1500000
+# ROAD_ROUTE_LIMIT_M above is the longest car, truck and motorcycle trip Valhalla accepts
+# (valhalla-limits.sh), as the sum of the straight lines between its stops: long enough to
+# cross the box, at most Valhalla's own 5,000 km. Set it here to choose another one.
 # Opt-in, off by default: TILES_REGION=<GeoJSON Polygon/MultiPolygon file> makes the basemap
 # and terrain extracts (download.sh tiles, download-terrain.sh) follow that outline instead
 # of the bbox, e.g. DE, NL, BE and LU + 10 km: basemap 9.4 → 7.6 GB, terrain 1.5 → 1.1 GB.
