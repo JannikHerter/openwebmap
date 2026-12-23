@@ -113,9 +113,10 @@ function italianStreet(s: string): LocalNames {
 
 /**
  * Spain's cadastre names scattered houses by sector ("DISEMINADOS SECTOR NUM 1" 2146) or
- * plot ("POLIGONO 5 PARCELA 12"): nobody's address. "ALDEA, ALAMEDA EMBERNIEGO" has the
- * type twice, "CALLEJA, LA FUENTE" with a comma, "CALLE PRADO DEL" and "CALLE VIRGEN (DE LA)" the
- * article behind the name.
+ * plot ("POLIGONO 5 PARCELA 12"): nobody's address. A type may be one of two ("CALLEJA,
+ * CALLEJON SAN ROQUE"): the first is taken. "CALLE PRADO DEL", "CALLE VIRGEN (DE LA)" and "CASERIO
+ * SAHUCO, EL" have the article behind the name. The Balearic Islands' "PUERTO MAJOR" is Carrer
+ * Major: the type stands there for every street and nowhere else.
  */
 function spanishStreet(s: string): LocalNames | undefined {
   if (/^(DISEMINADOS?|EXTRARRADIO|TERRENOS|SOLAR)\b/iu.test(s) || /\bPARCELAS?\s+\d/iu.test(s))
@@ -123,9 +124,16 @@ function spanishStreet(s: string): LocalNames | undefined {
   return {
     default: nameCase(
       s
-        .replace(/^(?:ALDEA|LUGAR), (?=\p{L})/u, "")
+        .replace(/^PUERTO (?=\p{L})/u, "CARRER ")
+        .replace(/^(\p{L}+), \p{L}{5,} (?=.)/u, "$1 ")
         .replace(/^(\p{L}+),/u, "$1")
-        .replace(/^(\p{L}+) (.+?) \(?(DE LAS?|DE LOS|DEL?|LAS?|LOS|EL)\)?$/u, "$1 $3 $2"),
+        // (Galicia: "LUGAR OUTEIRO, O - PQ PIÑEIRO")
+        .replace(/^(\p{L}+) ([^,]+), ?(D?[OA]S?)(?= - |$)/u, "$1 $3 $2")
+        .replace(
+          /^(\p{L}+) (.+?)(?: |, ?)\(?(DE LAS?|DE LOS|DELS?|DE|LAS?|LOS|EL|ELS|LES)\)?$/u,
+          "$1 $3 $2",
+        )
+        .replace(/,$/, ""),
     ),
   };
 }

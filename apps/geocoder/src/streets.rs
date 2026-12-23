@@ -261,6 +261,15 @@ impl Street {
         if self.words.concat() == o.words.concat() {
             return true;
         }
+        // the surname first: "Via Battisti Cesare"
+        let sorted = |s: &Street| {
+            let mut w = s.words.clone();
+            w.sort_unstable();
+            w
+        };
+        if self.words.len() == o.words.len() && sorted(self) == sorted(o) {
+            return true;
+        }
         // with initials: the last word in full, and one word that isn't short ("D João II")
         self.words.len() == o.words.len()
             && self.words.last() == o.words.last()
@@ -337,6 +346,7 @@ mod tests {
         assert!(same("it", "Via A. Manzoni", "Via Alessandro Manzoni"));
         assert!(same("it", "Via Ing. Rossi", "Via Ingegner Rossi"));
         assert!(same("it", "Via D'Azeglio", "Via Azeglio"));
+        assert!(same("it", "Via Battisti Cesare", "Via Cesare Battisti"));
         assert!(same("es", "Carrer Església", "Carrer de l'Església"));
         assert!(same("es", "Calle Pi y Margall", "Carrer de Pi i Margall"));
         assert!(same("es", "Calle Ntra Sra del Pilar", "Calle Nuestra Señora del Pilar"));
