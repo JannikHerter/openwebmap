@@ -213,7 +213,7 @@ impl Rules {
                 if words.iter().any(|w| omit.contains(w)) {
                     r.omit.extend(words.iter().cloned());
                 }
-                for w in &words {
+                for w in words.iter().filter(|_| words.len() > 1) {
                     let others = r.same.entry(w.clone()).or_default();
                     for o in words.iter().filter(|o| *o != w) {
                         if !others.contains(o) {

@@ -682,8 +682,12 @@ class OfflineSearch(val index: RegionIndex) {
         fun missing() = !strong || (house && hits0.none { it.target.isHn })
         if (missing()) {
             val others = listOfNotNull(latin(raw)?.let { Rewrite(QueryWords.of(it), emptyMap()) }) + index.rules.rewrites(typed)
+            // a house "11/3" somewhere doesn't end the search for number 11, flat 3 of the street
+            // typed: the scores decide, and between equals the whole number
+            var enough = strong
+            var foundHouse = hits0.any { it.target.isHn }
             for (r in others) {
-                if (!missing()) break
+                if (enough && (!house || foundHouse)) break
                 val rraw = r.query.words.joinToString(" ") + if (lastPartial) "" else " "
                 // "5 m. 3," without the flat: the number isn't being typed any more
                 val partial = lastPartial && r.query.words.lastOrNull() == words.last()
@@ -691,9 +695,14 @@ class OfflineSearch(val index: RegionIndex) {
                 val (rfound, rreadings) = gather(p, rctx, false, includes, hasBias, cells)
                 val rq = RerankQuery((if (q.multiTerm) "," else "") + rraw)
                 val scored = score(p, rctx, rq, rfound, rreadings, bias, false, false)
-                val more = scored.hits.filter { h -> hits0.none { it.target == h.target } }
-                for (h in more) h.score -= W.SPLIT
-                strong = strong || scored.strong
+                val found = if (r.whole) scored.hits.filter { it.target.isHn } else scored.hits
+                val more = found.filter { h -> hits0.none { it.target == h.target } }
+                for (h in more) h.score -= if (r.whole) W.SPLIT - 0.05 else W.SPLIT
+                strong = strong || (scored.strong && found.isNotEmpty())
+                if (!r.whole) {
+                    enough = enough || scored.strong
+                    foundHouse = foundHouse || found.any { it.target.isHn }
+                }
                 seen += rfound.keys
                 hits0 = (hits0 + more).sortedWith(compareByDescending<Hit> { it.score }.thenBy { it.target })
             }

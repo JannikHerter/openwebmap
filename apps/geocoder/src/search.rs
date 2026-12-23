@@ -931,8 +931,12 @@ pub fn search(e: &Engine, p: &SearchParams) -> Vec<Hit> {
         if let Some(l) = translit::latin(raw, "") {
             others.insert(0, Rewrite { words: Words::new(&l), same: Vec::new(), country: None, whole: false });
         }
+        // a house "11/3" somewhere doesn't end the search for number 11, flat 3 of the street
+        // typed: the scores decide, and between equals the whole number
+        let is_house = |h: &Hit| matches!(h.target, Target::Hn(_));
+        let (mut enough, mut found_house) = (strong, hits.iter().any(is_house));
         for r in others {
-            if !missing(&hits, strong) || past_deadline() {
+            if (enough && (!house || found_house)) || past_deadline() {
                 break;
             }
             let rraw = r.words.words.join(" ") + if ctx.last_partial { "" } else { " " };
@@ -954,14 +958,22 @@ pub fn search(e: &Engine, p: &SearchParams) -> Vec<Hit> {
             };
             let (rfound, rreadings) = gather(&rctx, p, &searcher, false);
             let rq = rerank::Query::new(&format!("{}{rraw}", if q.multi_term { "," } else { "" }));
-            let scored = score(e, p, &rctx, &rq, &rfound, &rreadings, bias.as_ref(), false, false);
+            let mut scored = score(e, p, &rctx, &rq, &rfound, &rreadings, bias.as_ref(), false, false);
+            if r.whole {
+                scored.hits.retain(is_house);
+                scored.strong &= !scored.hits.is_empty();
+            } else {
+                enough |= scored.strong;
+                found_house |= scored.hits.iter().any(is_house);
+            }
+            let less = weights().split - if r.whole { 0.05 } else { 0.0 };
             for mut h in scored.hits {
                 if hits.iter().any(|x| x.target == h.target) {
                     continue;
                 }
-                h.score -= weights().split;
+                h.score -= less;
                 if let Some(d) = &mut h.debug {
-                    d.push_str(&format!("; in other words: {rraw:?} - {}", weights().split));
+                    d.push_str(&format!("; in other words: {rraw:?} - {less}"));
                 }
                 hits.push(h);
             }

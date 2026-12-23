@@ -151,7 +151,7 @@ class AddressRules(private val countries: Map<String, CountryRules>, private val
             for (group in c.kinds + c.same) {
                 val words = group.split(' ').map(::fold)
                 if (words.any { it in own }) omit += words
-                for (w in words) {
+                if (words.size > 1) for (w in words) {
                     val others = same.getOrPut(w) { ArrayList() }
                     for (o in words) if (o != w && o !in others) others += o
                 }
