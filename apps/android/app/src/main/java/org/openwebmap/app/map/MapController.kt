@@ -884,7 +884,8 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
         val source = style.getSourceAs<ImageSource>(sourceId)
         if (source != null) {
             source.setCoordinates(quad)
-            source.setUri(java.net.URI(image.url))
+            // (the one around every forecast frame is the same: not loaded again at each step)
+            if (source.uri != image.url) source.setUri(java.net.URI(image.url))
             style.getLayer(layerId)?.let { (it as RasterLayer).minZoom = image.minZoom }
             return
         }

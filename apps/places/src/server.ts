@@ -833,10 +833,10 @@ export function createApp(
       .catch((err: unknown) => logUpstream("radar image", err));
     if (result?.status === "unknown-frame") return c.text("no such frame", 404);
     if (result?.status !== "ok") return c.text("radar unavailable", 503);
-    const age = id === "forecast" ? 86_400 : result.partial ? 15 : 300;
     return c.body(new Uint8Array(result.body), 200, {
       "content-type": "image/png",
-      "cache-control": `public, max-age=${age}`,
+      // (the forecast's too: its area changes with the region)
+      "cache-control": `public, max-age=${result.partial ? 15 : 300}`,
     });
   });
 

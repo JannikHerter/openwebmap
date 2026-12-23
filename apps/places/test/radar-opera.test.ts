@@ -476,7 +476,7 @@ describe("the radar with OPERA", () => {
     const { asked, get } = service();
     const wide = await get("forecast/around");
     expect(look(wide.body)).toMatchObject({ middle: [0, 0, 0, 0], corner: GREY, left: GREY });
-    expect(wide.cache).toBe("public, max-age=86400");
+    expect(wide.cache).toBe("public, max-age=300");
     expect((await get("202612231300/around")).body.equals(wide.body)).toBe(true);
     const frame = await get("202612231300/image?sources=meteoswiss,geosphere,opera");
     // DWD's grid ends inside the image: grey too, not dry

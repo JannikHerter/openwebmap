@@ -78,6 +78,8 @@ const unpack = promisify(inflateRaw) as (
   o: { maxOutputLength: number },
 ) => Promise<Buffer>;
 
+const NO_DATA = -9_999_000;
+
 /**
  * The colour class of every cell of a RATE file: −9999000 is no data (no radar sees the cell),
  * NaN is measured and dry. Tile by tile (2 MB each): inflated on zlib's threads, then ~3 ms of
@@ -94,10 +96,13 @@ export async function parseOpera(body: Uint8Array): Promise<RainClasses> {
     lat !== LAT0 ||
     lon !== LON0 ||
     east !== FALSE_EAST ||
-    north !== FALSE_NORTH
+    north !== FALSE_NORTH ||
+    tiff.noData !== NO_DATA
   )
-    throw new Error(`OPERA: unexpected grid ${tiff.width}×${tiff.height}, ${tiff.projection}`);
-  const { tileWidth, tileHeight, samples, noData = Number.NaN } = tiff;
+    throw new Error(
+      `OPERA: unexpected grid ${tiff.width}×${tiff.height}, ${tiff.projection}, no data ${tiff.noData}`,
+    );
+  const { tileWidth, tileHeight, samples } = tiff;
   const across = Math.ceil(OPERA_COLS / tileWidth);
   const bytes = tileWidth * tileHeight * samples * 4;
   const out = new Uint8Array(OPERA_COLS * OPERA_ROWS).fill(NO_VALUE);
@@ -118,7 +123,7 @@ export async function parseOpera(body: Uint8Array): Promise<RainClasses> {
       let p = y * tileWidth * samples;
       for (let x = 0; x < cols; x++, o++, p += samples) {
         const rate = v[p] as number;
-        if (rate !== noData) out[o] = Number.isNaN(rate) ? 0 : rainClass(rate);
+        if (rate !== NO_DATA) out[o] = Number.isNaN(rate) ? 0 : rainClass(rate);
       }
     }
     await breathe();
