@@ -61,12 +61,15 @@ export function placeHours(timeZone: string, now = Date.now()) {
   const hour = 3_600_000;
   const today = placeParts(now, timeZone).day;
   const days: Map<number, number>[] = [];
+  let day: number | undefined;
   for (let at = Math.floor(now / hour) * hour - 24 * hour; ; at += hour) {
     const p = placeParts(at, timeZone);
     if (!days.length && p.day !== today) continue;
-    if (p.hour === 0) {
+    // not at hour 0: the Azores skip it in spring and have two in autumn
+    if (p.day !== day) {
       if (days.length === 7) return days;
       days.push(new Map());
+      day = p.day;
     }
     days.at(-1)?.set(p.hour ?? 0, at);
   }

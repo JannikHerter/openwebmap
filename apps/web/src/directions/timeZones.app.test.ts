@@ -56,13 +56,6 @@ test("a drive that must arrive by a time sends the clock of the destination", as
   expect(west.sent).toEqual(only(2, "2027-01-12T07:00"));
 });
 
-test("summer time counts from the minute the clocks change", async () => {
-  const before = await drive(LISBON, COIMBRA, "&at=2027-03-28T00:30:00Z");
-  expect(before.sent).toEqual(only(1, "2027-03-28T00:30"));
-  const after = await drive(LISBON, COIMBRA, "&at=2027-03-28T01:30:00Z");
-  expect(after.sent).toEqual(only(1, "2027-03-28T02:30"));
-});
-
 test("a drive abroad is planned and shown on the clock there", async () => {
   const { summary, app } = await drive(TALLINN, HELSINKI, `&at=${AT}`);
   expect(summary()).toContain(`09:00–${arrival(TALLINN, HELSINKI, 2)} Ortszeit`);

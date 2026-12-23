@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { formatDateTime, formatDuration, formatTime, sameDay } from "../lib/format.ts";
+import { formatDateTime, formatDuration, formatTime, isElsewhere, sameDay } from "../lib/format.ts";
 import { t } from "../lib/i18n.ts";
 import { useZoneAt } from "../lib/zone.ts";
 import { useAppState } from "../state.tsx";
@@ -73,12 +73,12 @@ export function DepartureComparison({ route }: { route: Route }) {
           const seconds = index === 0 ? route.timeS : estimate;
           const departure: Clock = [at, startZone];
           const arrival: Clock = [at + (seconds ?? 0) * 1000, endZone];
+          const shown = seconds != null ? [departure, arrival] : [departure];
+          const time = shown.map((c, i) => clock(c, i ? departure : [Date.now()])).join(" – ");
+          const elsewhere = shown.some(([ms, zone]) => zone && isElsewhere(ms, zone));
           return (
             <div key={at}>
-              <dt>
-                {clock(departure, [Date.now()])}
-                {seconds != null ? <> – {clock(arrival, departure)}</> : null}
-              </dt>
+              <dt>{elsewhere ? t("localTime", { time }) : time}</dt>
               <dd>
                 {seconds === undefined
                   ? t("loading")

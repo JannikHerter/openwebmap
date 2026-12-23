@@ -25,6 +25,8 @@ describe("datetime-local helpers", () => {
       expect(fromLocalInput(local, zone)).toBe(at);
     }
     expect(fromLocalInput("tomorrow", "Europe/Lisbon")).toBeUndefined();
+    // typing 2026
+    expect(fromLocalInput("0202-11-20T08:15", "Europe/Berlin")).toBeUndefined();
   });
 
   it("knows the days the clocks change", () => {

@@ -28,9 +28,10 @@ export function toLocalInput(ms: number, timeZone?: string): string {
 /**
  * "2026-11-20T08:15" (local time) → epoch ms; undefined for empty/invalid input. Like `Date`, it
  * takes the first of two in autumn, and the time an hour later for one the spring skips.
+ * While a year is typed the field says "0202": not a time yet.
  */
 export function fromLocalInput(value: string, timeZone?: string): number | undefined {
-  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(value);
+  const m = /^([1-9]\d{3})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(value);
   if (!m) return undefined;
   const [, y, mo, d, h, mi] = m.map(Number) as [number, number, number, number, number, number];
   const wall = Date.UTC(y, mo - 1, d, h, mi);

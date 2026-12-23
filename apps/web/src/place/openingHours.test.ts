@@ -123,6 +123,10 @@ describe("the week the clocks change", () => {
     const helsinki = placeHours("Europe/Helsinki", saturday)[0];
     expect([...(helsinki?.keys() ?? [])].slice(0, 5)).toEqual([0, 1, 2, 4, 5]);
     expect(helsinki?.get(0)).toBe(Date.parse("2027-03-27T22:00Z"));
+    // the Azores skip midnight: that Sunday starts at 01:00
+    const azores = placeHours("Atlantic/Azores", Date.parse("2027-03-27T12:00Z"));
+    expect([...(azores[1]?.keys() ?? [])].slice(0, 2)).toEqual([1, 2]);
+    expect(azores[1]?.get(1)).toBe(Date.parse("2027-03-28T01:00Z"));
   });
 
   it("lists seven different days", async () => {

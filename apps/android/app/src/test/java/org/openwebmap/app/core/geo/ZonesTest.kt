@@ -63,6 +63,12 @@ class ZonesTest {
     }
 
     @Test
+    fun `a name the phone's time zones don't have yet breaks nothing`() {
+        assertEquals(ZoneId.of("Europe/London"), zoneNamed("Europe/London"))
+        assertEquals(REGION_ZONE, zoneNamed("Europe/Atlantis"))
+    }
+
+    @Test
     fun `a time is elsewhere's only where the phone's clock shows another`() {
         val at = Instant.parse("2026-12-01T22:30:00Z").toEpochMilli()
         val vienna = ZoneId.of("Europe/Vienna")

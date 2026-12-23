@@ -84,7 +84,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import org.openwebmap.app.core.api.parseTime
 import org.openwebmap.app.core.geo.REGION_ZONE
+import org.openwebmap.app.core.geo.isElsewhere
 import org.openwebmap.app.core.geo.zoneAt
 import org.openwebmap.app.core.text.plusCodeOf
 import androidx.compose.ui.res.stringResource
@@ -1507,8 +1509,10 @@ internal fun EventDetails(event: TrafficEvent, load: Load, strings: AppStrings, 
         for (line in event.description.take(8)) Text(line, style = MaterialTheme.typography.bodyMedium)
         if (event.startsAt != null || event.endsAt != null) {
             val zone = event.geometry.points.firstOrNull()?.let(::zoneAt) ?: REGION_ZONE
+            val ends = listOf(event.startsAt, event.endsAt)
+            val times = ends.joinToString(" – ") { it?.let { iso -> eventTime(iso, locale, zone) }.orEmpty() }
             Text(
-                listOf(event.startsAt, event.endsAt).joinToString(" – ") { it?.let { iso -> eventTime(iso, locale, zone) }.orEmpty() },
+                if (ends.any { iso -> parseTime(iso)?.let { isElsewhere(it, zone) } == true }) stringResource(R.string.localTime, times) else times,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

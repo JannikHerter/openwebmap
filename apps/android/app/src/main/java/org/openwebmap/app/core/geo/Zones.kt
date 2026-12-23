@@ -33,7 +33,7 @@ private class Border(val left: ZoneId?, val right: ZoneId?, val lons: DoubleArra
 
 private val borders: List<Border> by lazy {
     val rows = ZONE_BORDERS.flatMap { it.split("\n") }
-    val zones = rows[0].split(" ").map(ZoneId::of)
+    val zones = rows[0].split(" ").map(::zoneNamed)
     rows.drop(1).flatMap { row ->
         val (left, right) = List(2) { zones.getOrNull(row[it] - 'A') }
         val (lons, lats) = decodeBorder(row)
@@ -64,7 +64,10 @@ fun zoneAt(p: LngLat): ZoneId {
     return if (letter in 'A'..'Z') gridZones[letter - 'A'] else zoneByBorders(p)
 }
 
-private val gridZones by lazy { GRID_ZONES.map(ZoneId::of) }
+private val gridZones by lazy { GRID_ZONES.map(::zoneNamed) }
+
+/** An old Android doesn't know the newest names (America/Nuuk is from 2020): the others must still work. */
+internal fun zoneNamed(name: String): ZoneId = runCatching { ZoneId.of(name) }.getOrDefault(REGION_ZONE)
 
 /**
  * Straight north of the point is a first border, and the point is on that border's south side.
