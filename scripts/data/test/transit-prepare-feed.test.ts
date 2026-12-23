@@ -389,6 +389,20 @@ describe("transit-prepare-feed.py", () => {
     rmSync(join(dir, "out"), { recursive: true });
     run(zip, "--drop-agency", "Flixbus GmbH", "--first-day", "2026-12-10", "--days", "10");
     expect(out("trips.txt")).toContain("r2,now,t2");
+    // one line of an operator, not another operator's of that name
+    rmSync(join(dir, "out"), { recursive: true });
+    run(
+      zip,
+      "--drop-line",
+      "FLX@FlixBus",
+      "--drop-line",
+      "1@FlixBus",
+      "--first-day",
+      "2026-12-10",
+      "--days",
+      "10",
+    );
+    expect(out("trips.txt")).toBe("route_id,service_id,trip_id\nr1,now,t1\n");
   });
 
   it("imports only the named operators of a collection", () => {

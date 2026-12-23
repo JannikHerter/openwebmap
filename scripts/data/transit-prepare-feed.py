@@ -2,7 +2,7 @@
 """Unpacks a GTFS feed for the MOTIS import (scripts/data/import-transit.sh).
 
     transit-prepare-feed.py FEED.gtfs.zip OUT_DIR [--first-day YYYY-MM-DD --days N]
-                            [--drop-agency NAME]… [--only-agency NAME]…
+                            [--drop-agency NAME]… [--drop-line LINE@NAME]… [--only-agency NAME]…
                             [--rail-class TYPE|sncf] [--rail-name NAME]
                             [--bus-class TYPE] [--headsigns none] [--trip-transfers drop]
 
@@ -50,7 +50,8 @@ what it changed. Six reasons (docs/data-sources/transit.md#import-memory):
    230,474 groups, 1,401 of 339,743 rows; their trips all have a block_id, which MOTIS joins
    too).
 5. **Operators another feed has** (--drop-agency, `drop_agencies` in transit-feeds.jsonl): the
-   trips on the routes of the agencies with that name are left out. Or the other way round
+   trips on the routes of the agencies with that name are left out. Or only one line of an
+   operator (--drop-line, `replaces_lines`): a tram across the border. Or the other way round
    (--only-agency, `only_agencies`): of a region's collection only the networks without a feed
    of their own, and only the stops of those (the others would stand next to the same stops of
    the networks' own feeds, and MOTIS links stops that are near each other).
@@ -307,8 +308,9 @@ def active_services(z, names, lo, hi):
     return {k for k, v in days.items() if v}
 
 
-def routes_left_out(z, drop, only):
-    """The route_ids of the agencies named in `drop`, and with `only` those of all the others."""
+def routes_left_out(z, drop, only, lines=()):
+    """The route_ids of the agencies named in `drop` and of the `lines` ("LINE@agency"), and with `only`
+    those of all the other agencies."""
     named = {r.get("agency_id", ""): trim(r.get("agency_name", "")) for r in read_rows(z, "agency.txt")}
     if missing := {*drop, *only} - {*named.values()}:
         print(f"    no agency is named {', '.join(sorted(missing))} any more: see its line in transit-feeds.jsonl")
@@ -316,8 +318,17 @@ def routes_left_out(z, drop, only):
         raise ValueError("none of the agencies to import is in the feed")
     ids = {i for i, name in named.items() if name in drop or (only and name not in only)}
     # (with `only` also a route whose agency isn't in the file)
-    return {r["route_id"] for r in read_rows(z, "routes.txt")
-            if (a := r.get("agency_id", "")) in ids or (only and a not in named)}
+    left, found = set(), set()
+    for r in read_rows(z, "routes.txt"):
+        agency = r.get("agency_id", "")
+        line = f"{trim(r.get('route_short_name', ''))}@{named.get(agency)}"
+        if line in lines:
+            found.add(line)
+        if agency in ids or line in lines or (only and agency not in named):
+            left.add(r["route_id"])
+    if missing := {*lines} - found:
+        print(f"    no line is {', '.join(sorted(missing))} any more: see `replaces_lines` in transit-feeds.jsonl")
+    return left
 
 
 def stops_of(z, trips):
@@ -454,7 +465,7 @@ def classify_routes(src, dst, rail_class=None, types=None, rail_name=None, bus_c
 
 
 def prepare(feed, out, first_day=None, days=None, drop_agencies=(), only_agencies=(), rail_class=None,
-            rail_name=None, bus_class=None, no_headsigns=False, trip_transfers=None):
+            rail_name=None, bus_class=None, no_headsigns=False, trip_transfers=None, drop_lines=()):
     part = out + ".part"
     shutil.rmtree(part, ignore_errors=True)
     os.makedirs(part)
@@ -462,11 +473,12 @@ def prepare(feed, out, first_day=None, days=None, drop_agencies=(), only_agencie
         names = {i.filename for i in z.infolist() if not i.is_dir()}
         unrollable = unrollable_seated(z) if "transfers.txt" in names else set()
         keep = None
-        dropped = routes_left_out(z, drop_agencies, only_agencies) if drop_agencies or only_agencies else set()
+        dropped = (routes_left_out(z, drop_agencies, only_agencies, drop_lines)
+                   if drop_agencies or only_agencies or drop_lines else set())
         others = {r["trip_id"] for r in read_rows(z, "trips.txt")
                   if "trip_id" in r and r.get("route_id") not in dropped} if dropped else None
         if dropped:
-            of = f"other agencies than {', '.join(only_agencies)}" if only_agencies else ", ".join(drop_agencies)
+            of = f"other agencies than {', '.join(only_agencies)}" if only_agencies else ", ".join([*drop_agencies, *drop_lines])
             print(f"    {len(dropped)} routes of {of} left out: another feed has them")
         if first_day is not None and "trips.txt" in names:
             lo = first_day - dt.timedelta(days=MARGIN_DAYS)
@@ -556,7 +568,7 @@ def prepare(feed, out, first_day=None, days=None, drop_agencies=(), only_agencie
                 print(f"    {left} transfers between two trips left out: MOTIS would take them for all trips")
     with open(__file__, "rb") as me:
         salt = zlib.crc32(me.read() + f"{first_day} {days} {drop_agencies} {only_agencies} {rail_class} {rail_name}"
-                          f" {bus_class} {no_headsigns} {trip_transfers}".encode()) % 100_000
+                          f" {bus_class} {no_headsigns} {trip_transfers} {drop_lines}".encode()) % 100_000
     t = os.stat(feed).st_mtime_ns + salt * 1_000_000_000
     for name in os.listdir(part):
         os.utime(os.path.join(part, name), ns=(t, t))
@@ -566,7 +578,7 @@ def prepare(feed, out, first_day=None, days=None, drop_agencies=(), only_agencie
 
 def main(argv):
     args, first_day, days, drop, only, rail_class, rail_name = [], None, None, [], [], None, None
-    bus_class, no_headsigns, trip_transfers = None, False, None
+    bus_class, no_headsigns, trip_transfers, lines = None, False, None, []
     it = iter(argv)
     for a in it:
         if a == "--first-day":
@@ -575,6 +587,8 @@ def main(argv):
             days = int(next(it))
         elif a == "--drop-agency":
             drop.append(next(it))
+        elif a == "--drop-line":
+            lines.append(next(it))
         elif a == "--only-agency":
             only.append(next(it))
         elif a == "--rail-class":
@@ -593,7 +607,8 @@ def main(argv):
         print(__doc__, file=sys.stderr)
         return 2
     try:
-        prepare(args[0], args[1], first_day, days, drop, only, rail_class, rail_name, bus_class, no_headsigns, trip_transfers)
+        prepare(args[0], args[1], first_day, days, drop, only, rail_class, rail_name, bus_class, no_headsigns,
+                trip_transfers, lines)
     except (OSError, zipfile.BadZipFile, KeyError, ValueError, StopIteration, csv.Error) as e:
         print(f"    could not prepare {args[0]}: {e!r}", file=sys.stderr)
         shutil.rmtree(args[1] + ".part", ignore_errors=True)

@@ -38,6 +38,7 @@ interface Feed {
   drop_agencies?: string[];
   only_agencies?: string[];
   replaces?: Record<string, string[]>;
+  replaces_lines?: Record<string, string[]>;
   rail_class?: string;
   rail_name?: string;
   trip_transfers?: "drop";
@@ -101,7 +102,7 @@ describe("transit-feeds.jsonl", () => {
     // (France's 376 files and their realtime apart)
     const ids = sh.trim().split("\n");
     expect(ids.filter((id) => !id.startsWith("fr-"))).toEqual(
-      "de nl lu ch cz-brno cz-pid cz-pmdp de nl nl nl".split(" ").concat("prepare 20"),
+      "de nl lu ch cz-brno cz-pid cz-pmdp de nl nl nl".split(" ").concat("prepare 21"),
     );
     expect(ids.filter((id) => id.startsWith("fr-")).length).toBeGreaterThan(300);
     for (const id of ["de", "nl", "lu", "ch"]) {
@@ -113,7 +114,14 @@ describe("transit-feeds.jsonl", () => {
 it("takes the coaches across borders only where the countries have eu, as coaches", async () => {
   list(
     { id: "a" },
-    { id: "c", country: "eu", bus_class: "200", headsigns: "none", replaces: { a: ["C-de"] } },
+    {
+      id: "c",
+      country: "eu",
+      bus_class: "200",
+      headsigns: "none",
+      replaces: { a: ["C-de"] },
+      replaces_lines: { a: ["D@Kehl"] },
+    },
   );
   const without = (await run(["shell"])).out;
   expect(without).toContain("feed a|");
@@ -121,7 +129,7 @@ it("takes the coaches across borders only where the countries have eu, as coache
   const { out } = await run(["shell"], { TRANSIT_COUNTRIES: "de eu" });
   expect(out).toMatch(/^feed c\|/m);
   // whose trips the country's own file then leaves out
-  expect(out).toMatch(/^prepare a\|--drop-agency\|C-de$/m);
+  expect(out).toMatch(/^prepare a\|--drop-agency\|C-de\nprepare a\|--drop-line\|D@Kehl$/m);
   expect(out).toMatch(/^prepare c\|--bus-class\|200\nprepare c\|--headsigns\|none$/m);
 });
 
