@@ -5,6 +5,7 @@ import { enabledSources } from "./enabled.ts";
 import { LiveTrafficThread } from "./live-thread.ts";
 import { Matcher } from "./matcher.ts";
 import { createApp } from "./server.ts";
+import { createA22Source } from "./sources/a22.ts";
 import { createAutobahnSource } from "./sources/autobahn.ts";
 import { createBisonFuteSource } from "./sources/bison-fute.ts";
 import { createBisonFuteFlowSource } from "./sources/bison-fute-flow.ts";
@@ -58,6 +59,7 @@ const allSources: TrafficSource[] = [
   createEismoinfoSource(),
   createEismoinfoFlowSource(),
   createVegagerdinSource(),
+  createA22Source(),
 ];
 const enabled = enabledSources(allSources, config.sources, config.countries);
 
