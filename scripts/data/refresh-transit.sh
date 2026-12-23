@@ -10,9 +10,11 @@
 #           this checkout lists) and swaps the copy in like an import (swap-staged.sh: a
 #           plan as the health check, else the previous data back). Run by
 #           owm-transit-upload.path whenever a manifest arrives (without one: an error).
-#           An upload whose .stale-feeds names feeds the uploader couldn't download (in it
-#           with their older files) is swapped in, and then the run fails, as an import
-#           with a failed download does: the monitor alerts.
+#
+# A feed that couldn't be downloaded or imported is in the data with its older file, or left
+# out: that alone doesn't fail the run. It does once a required feed's file is too old, or many
+# feeds fail at once (.stale-feeds in the data, transit-feeds.py report): the data goes live all
+# the same, then the run fails and the monitor alerts, with the report at the end of the log.
 #
 # Why daily: OpenOV rebuilds the Dutch timetable every night with new trip ids. With a copy a
 # few days old, MOTIS matches only ~40 % of the Dutch realtime updates instead of ~95 %
@@ -45,7 +47,8 @@ MODE="${MODE:-import}"
 # refused, so no address can hide in it.
 check_urls() {
   source "$ROOT/scripts/data/transit-feeds.sh"
-  { printf 'rt %s\n' "${TRANSIT_RT_FEEDS[@]}"; printf 'gbfs %s\n' "${TRANSIT_GBFS_FEEDS[@]}"; } | cut -d'|' -f1,2 |
+  # (a region can have no realtime feed: then no "rt" line, not an empty one)
+  { [[ ${#TRANSIT_RT_FEEDS[@]} == 0 ]] || printf 'rt %s\n' "${TRANSIT_RT_FEEDS[@]}"; printf 'gbfs %s\n' "${TRANSIT_GBFS_FEEDS[@]}"; } | cut -d'|' -f1,2 |
     python3 -I -c '
 import json, re, sys
 d, relay = sys.argv[1], re.escape(sys.argv[2])
@@ -59,7 +62,7 @@ for line in sys.stdin:
         name = f"{name}-{count[name]}"
     allowed[kind].add((name, url))
 def relay_ok(u):
-    return re.fullmatch(relay + r"/internal/gtfs-rt/[a-z]+-[0-9]+", u)
+    return re.fullmatch(relay + r"/internal/gtfs-rt/[a-z0-9]+(-[a-z0-9]+)*-[0-9]+", u)
 for n, line in enumerate(open(f"{d}/config.yml", encoding="utf-8"), 1):
     if not line.strip():
         continue
@@ -160,11 +163,17 @@ if [[ $MODE == upload ]]; then
   if [[ -f $T/live/.import-done ]] && old="$(date -d "$(cat "$T/live/.import-done")" +%s)"; then
     ((new > old)) || reject "is not newer than the live data ($(cat "$T/live/.import-done"))"
   fi
-  # feed ids (a-z, 0-9, -) on lines of their own, or no file
+  # feed ids (a-z, 0-9, -) on lines of their own, or no file (hundreds of feeds: 64 KB)
   stale=""
   if [[ -e $copy/.stale-feeds ]]; then
-    stale="$(head -c 200 "$copy/.stale-feeds" | paste -sd ' ')"
+    stale="$(head -c 65536 "$copy/.stale-feeds" | paste -sd ' ')"
     [[ $stale =~ ^[a-z0-9-]+( [a-z0-9-]+)*$ ]] || reject "has an unreadable .stale-feeds"
+  fi
+  # the import's report for this log, and so for the monitor, which gets its last 40 lines
+  # (text from outside: capped, and nothing but printable characters)
+  report=""
+  if [[ -f $copy/report.md ]]; then
+    report="$(head -c 4000 "$copy/report.md" | LC_ALL=C tr -cd '\n -~' | head -n 25)"
   fi
   mv -T "$copy" "$staged"
   echo "==> upload checked: import of $done_at, from $(head -c 200 "$staged/.built-by" 2>/dev/null || echo "?")"
@@ -175,17 +184,17 @@ if [[ $MODE == upload ]]; then
   if [[ -d $U/data && ! -e $U/manifest.sha256 && -z "$(find "$U/data" -cnewer "$T/upload.sha256" -print -quit)" ]]; then
     rm -rf "$U/data"
   fi
+  [[ -z $report ]] || printf '%s\n' "$report"
   echo "==> $(date -Is) done"
   if [[ -n $stale ]]; then
-    echo "    but not downloaded today, so imported with their older files: $stale" >&2
+    # (the monitor gets the last 40 lines)
+    echo "    but these feeds need a look (too old, or many failed at once): ${stale:0:1500}" >&2
     exit 1
   fi
   exit 0
 fi
 
-download_ok=1
-"$ROOT/scripts/data/download-transit.sh" || download_ok=0
-[[ $download_ok == 1 ]] || echo "    some downloads failed: importing with the older files of those" >&2
+"$ROOT/scripts/data/download-transit.sh"
 
 # the feed files the live data was built from (import-transit.sh writes .feeds)
 done_file="$T/live/.import-done"
@@ -195,7 +204,9 @@ if [[ "${FORCE_IMPORT:-0}" != 1 && $repair == 0 && -f $done_file && -f "$T/live/
   old=$(find "$done_file" -mtime "+$((max_age - 1))" | wc -l)
   if [[ $now_feeds == "$(cat "$T/live/.feeds")" && $old == 0 ]]; then
     echo "==> no feed changed since the last import ($(cat "$done_file")): nothing to do"
-    exit $((1 - download_ok))
+    # (exit 1 when somebody should look)
+    python3 -I "$ROOT/scripts/data/transit-feeds.py" report || exit 1
+    exit 0
   fi
 fi
 
@@ -207,4 +218,4 @@ else
   "$ROOT/scripts/data/import-transit.sh" 2>&1 | stdbuf -oL tr '\r' '\n' | sed -u 's/\x1b\[[0-9;]*[A-Za-z]//g; /^ *[a-z_]*: \[/d; /^$/d'
 fi
 echo "==> $(date -Is) done"
-exit $((1 - download_ok))
+python3 -I "$ROOT/scripts/data/transit-feeds.py" report || exit 1

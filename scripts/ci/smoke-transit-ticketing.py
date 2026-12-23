@@ -53,9 +53,12 @@ with tempfile.TemporaryDirectory() as work:
     # lock and container, so this never touches a real import or reads a live feed.
     scripts = Path(work, "scripts/data")
     scripts.mkdir(parents=True)
-    for name in ("import-transit.sh", "transit-lock.sh", "transit-prepare-feed.py"):
+    for name in ("import-transit.sh", "transit-lock.sh", "transit-prepare-feed.py", "transit-feeds.sh",
+                 "transit-feeds.py", "transit-hosts.json"):
         shutil.copy(Path(__file__).resolve().parents[1] / "data" / name, scripts)
-    (scripts / "transit-feeds.sh").write_text("TRANSIT_FEEDS=(test)\n")
+    # (required: a crash must stop this import, not leave the feed out)
+    (scripts / "transit-feeds.jsonl").write_text(
+        '{"id": "test", "country": "de", "url": "https://example.com", "required": true}\n')
     transit = Path(work, "data/transit")
     (transit / "feeds").mkdir(parents=True)
     with zipfile.ZipFile(transit / "feeds/test.gtfs.zip", "w") as z:
@@ -65,7 +68,7 @@ with tempfile.TemporaryDirectory() as work:
     image = os.environ["MOTIS_IMAGE"]
     subprocess.run([scripts / "import-transit.sh", "build"], check=True, env={
         **os.environ, "TRANSIT_IMPORT_CONTAINER": f"owm-ticketing-{os.getpid()}",
-        "TRANSIT_RT": "0", "TRANSIT_GBFS": "0", "TRANSIT_STREET_GRAPH": "0",
+        "TRANSIT_ONLY_FEEDS": "test", "TRANSIT_RT": "0", "TRANSIT_GBFS": "0", "TRANSIT_STREET_GRAPH": "0",
     })
 
     build = transit / "build"

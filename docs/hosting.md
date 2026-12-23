@@ -971,15 +971,17 @@ monitor's grace (until 07:00 UTC) is what catches a day without an upload, for i
 once the dispatch token has expired (`journalctl --user -u owm-transit-dispatch`: HTTP 401). On a runner (2026-12-09, nothing cached): downloads 51 s, import
 1.5 min with an 8.2 GB peak (zipped feeds, page cache included), 84 GB of disk free (more than the 14 GB GitHub promises); the whole run ~3.5 min.
 
-1. It restores the feed files of the last run from the Actions cache, with the publishers'
-   file times, so `download-transit.sh` asks with `If-Modified-Since` as the box did: DELFI's
-   636 MB come again only when DELFI publishes a new file (304 on most days), OpenOV's
-   ~270 MB daily. A changed set of feeds is cached under a new key and the older entries are
-   deleted once the new one is listed (one ~0.93 GB entry of the repository's 10 GB). Pull
-   requests only restore it. A week without a run lets the cache expire, and so does the
-   repository going over 10 GB of caches (on 2026-12-11 the Android jobs' Gradle caches
-   pushed it out): the next run downloads everything once, and a feed whose server is down
-   then has no older file, which fails the run before the import.
+1. It restores the last good file of every feed from the **draft release** `transit-feeds`
+   (`transit-store.py`), with the publishers' file times and ETags, so `download-transit.sh`
+   asks only for newer files: DELFI's 636 MB come again only when DELFI publishes a new file,
+   OpenOV's ~270 MB daily. After the upload the run stores what changed. A release has no
+   limit on its total size and doesn't expire. The Actions cache, used until December 2026,
+   has 10 GB for the whole repository, and the Android jobs' Gradle caches pushed the feeds
+   out on 2026-12-11. A draft is visible only to people who can write to the repository, so
+   the feeds aren't republished: **don't publish it**. If it is deleted, the next run downloads
+   every feed again. Pull requests don't use it (a fork's token can't see drafts) and download
+   every feed. Which files are accepted, what happens to a feed that breaks the import and
+   when a run fails: [data-sources/transit.md#feeds](data-sources/transit.md#feeds).
 2. `import-transit.sh build` with the [GTFS ticketing fix](data-sources/transit.md#import).
    Before downloading feeds, the runner restores the MOTIS image from the Actions cache
    (keyed by `build-transit-motis.sh` and the patches) or builds it on a miss. A cold build
@@ -992,15 +994,16 @@ once the dispatch token has expired (`journalctl --user -u owm-transit-dispatch`
    `data/transit/upload/data`, compressed (0.40 GB of 2.27 on 2026-12-23), then
    `manifest.sha256` (every file's SHA-256). The box deletes the upload once it is live: until
    2026-12 it kept it as rsync's basis, which took 2.2 GB there and still sent 0.86 GB a day
-   (OpenOV renumbers its trips every night). A feed whose download failed is in the import with its older file (from the
-   cache), so one publisher's outage doesn't hold the other countries back: the import lists
-   it in `.stale-feeds`, and the run fails after the upload.
+   (OpenOV renumbers its trips every night). A feed that failed is in the import with its older
+   file, so one publisher's outage doesn't hold the other countries back. When somebody should
+   look (a required feed too old, many failures at once), the import names the feeds in
+   `.stale-feeds`, and the run fails after the upload.
 
 On the box, `owm-transit-upload.path` starts `owm-transit-refresh` when a manifest is waiting
 (also after a reboot). The refresh takes the manifest out of the upload directory, copies the
 data to `data/transit/upload.partial`, accepts it (as `live.upload`) only if the copy holds exactly the files the
 manifest lists with those contents (regular files only), and only if its MOTIS config and
-feed lists name no address that the box's own `transit-feeds.sh` doesn't list (or the
+feed lists name no address that the box's own `transit-feeds.jsonl` doesn't list (or the
 transit service's realtime relay), and only if it is newer than the live data; then it
 swaps it in like its own import. The copy (2.4 GB with the Swiss timetable; a full copy on the box's ext4, no reflinks) is what makes a new upload arriving meanwhile
 harmless. In this mode the box doesn't import: a day without an upload is a day without a run, and
@@ -1008,8 +1011,8 @@ the refresh check on healthchecks.io (cron `0 5 * * *`, grace 2 h) alerts. So do
 import (the workflow fails and uploads nothing), a rejected upload and a failed swap (the
 run exits with an error); yesterday's data stays live in each case. An upload whose
 `.stale-feeds` names feeds is swapped in, and then the run exits with an error that names
-them, like an import on the box with a failed download: the other countries are fresh, and
-the monitor alerts all the same. A pull request that changes
+them, like an import on the box: the other countries are fresh, and the monitor alerts all the
+same. The import's report on single feeds is in the box's log too, and so in the monitor's. A pull request that changes
 the import scripts runs the import too, without the upload. A run from the Actions tab
 (`workflow_dispatch` on main) uploads as well.
 

@@ -47,6 +47,14 @@ describe("licenseParts", () => {
       "https://www.govdata.de/dl-de/by-2-0",
     );
     expect(urls("dl-de/zero-2-0")[0]?.[1]).toBe("https://www.govdata.de/dl-de/zero-2-0");
+    expect(urls("Naolib (Licence Ouverte 2.0) · DfT (OGL 3.0) · Entur (NLOD 2.0)")).toEqual([
+      [
+        "Licence Ouverte 2.0",
+        "https://www.etalab.gouv.fr/wp-content/uploads/2017/04/ETALAB-Licence-Ouverte-v2.0.pdf",
+      ],
+      ["OGL 3.0", "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/"],
+      ["NLOD 2.0", "https://data.norge.no/nlod/en/2.0"],
+    ]);
     expect(urls("Mobiliteitsbedrijf Gent (Modellicentie Gratis Hergebruik)")).toEqual([
       [
         "Modellicentie Gratis Hergebruik",

@@ -5,7 +5,7 @@ Public transport directions and departures come from a self-hosted
 [ADR 0007](../decisions/0007-motis-for-public-transport.md)) that imports **GTFS** timetables
 and applies **GTFS-RT** realtime feeds (fetched for it by the transit service, see
 [Realtime](#realtime)). Only feeds that need **no registration, API key or signed
-licence agreement** are used; the feed list is `scripts/data/transit-feeds.sh`, based on
+licence agreement** are used; the list is `scripts/data/transit-feeds.jsonl` ([Feeds](#feeds)), based on
 [Transitous' feed configs](https://github.com/public-transport/transitous/tree/main/feeds).
 
 ```bash
@@ -30,6 +30,59 @@ DELFI trains on departure boards. Trips and stops come straight from MOTIS.
 > after OpenOV's nightly upload (05:00 UTC) as a systemd user timer on the machine it is run
 > on (each serving host needs its own, see `hosting.md#updating-data`).
 
+## Feeds
+
+`scripts/data/transit-feeds.jsonl` lists the feeds, one per line: country, address, licence and
+the publisher's page where it was read, credit, realtime addresses, operators to leave out
+(another feed has them), whether the import needs it (`required`) and how old its file may get.
+`transit-feeds.py`'s header explains each field. An import uses the feeds of the countries in
+`regions.sh` that have no `off`. Today those are the four below. The other countries' feeds wait
+in the list: adding a country to the region adds its timetables.
+
+`off` says why a feed isn't used. Only feeds whose licence was read at the publisher and allows
+our use are on. Off are, for the owner to decide: share-alike licences, Paris (IDFM's "compatible
+use" clause), feeds without a licence or with an unclear one, and conversions by third parties.
+Feeds whose file is broken at the publisher are off too.
+`at-oebb` and `be-tec` are usable but off, so that today's region imports the same as before.
+
+**After a change of the list** run `node scripts/data/transit-credits.ts`: it writes the
+publishers the apps name under every result (a test compares them). A new licence goes into
+`LICENCES` in `transit-feeds.py` once someone has read it.
+
+**Addresses that change.** `{timetable_year}` in an address is the European timetable year that
+runs today. `data.public.lu:DATASET` and `ckan:https://PORTAL#DATASET` take a dataset's newest
+zip, `index:https://…/{year}/{month}/#REGEX` the last matching name in a web directory.
+
+**Download** (`download-transit.sh`): 8 files at once, 2 per server (`transit-hosts.json` for a
+server that allows less or more), at most 60 min in all. It asks with ETag and
+If-Modified-Since. A new file is unpacked once to check it and replaces the older one only if it
+is complete, hasn't expired, has started by today and tomorrow where the older file has trips, and has
+at least half the older file's trips on its busiest day of the next two weeks. `FORCE=1` takes a
+file that really shrank.
+
+**A file that breaks the import** (`import-transit.sh`): MOTIS' log names the feed. Its file of
+the last import comes back, or the feed is left out, and the import runs again, up to 10 times.
+The same file is tried again after a week. A `required` feed without an older file stops the
+import. So does a container that didn't start or was killed (out of memory, Docker): that isn't a
+feed's fault.
+
+**The report** (`transit-feeds.py report`): every feed that failed, with the file used instead.
+It ends up on the workflow run's page and in the box's log. It calls for a look (exit 1, the
+monitor alerts) only when a `required` feed is missing, has ended or was last confirmed longer
+ago than its `max_age_days` (the Dutch 1, the other three 3), or when more than 5 % of the feeds
+and more than three failed at once. Until December 2026 any failed download alerted.
+
+**Measured on a GitHub runner** (2026-12-23, 4 vCPU, 16 GB, the unchanged MOTIS with a 13 GB
+limit): all 363 feeds that were on, 23 countries, 5.9 GB zipped. Downloaded in 6:45 min (353 of
+them), a second time right after in 4:39 min, stored in 2:16 min and restored in 24 s. 352 were
+imported in 6 min with 6.3 GB of heap, after one that MOTIS can't read had been left out. Some
+publishers don't answer GitHub's machines though they answer elsewhere: Latvia's (HTTP 403),
+Piedmont's and Le Puy's (timeouts). Such a feed must not be `required`: without a first file the
+import would never run.
+
+**Between the runs** the workflow keeps the last good files in a draft release
+(`transit-store.py`, [hosting.md](../hosting.md#transit-imports-from-github-actions)).
+
 ## In use
 
 | Feed id | Publisher | Coverage | Licence | Static refresh | Realtime |
@@ -41,8 +94,10 @@ DELFI trains on departure boards. Trips and stops come straight from MOTIS.
 
 Attribution: the app shows "Timetables: DELFI e.V. (CC BY 4.0) · OpenOV (CC0) · ATP
 Luxembourg (CC BY 4.0) · opentransportdata.swiss (open data) · MOTIS (MIT)" under every transit result and every departures list
-(`apps/web/src/transit/sources.ts` and, for the Android app, `TRANSIT_SOURCES` in
-`apps/android/.../core/api/Transit.kt` — keep both in sync with the feed list).
+(generated from the feed list: `scripts/data/transit-credits.ts`). With more than six publishers
+the line links to a page instead, `/api/transit/v1/credits` (`apps/transit/src/credits.ts`), which
+names every feed of the running import with its licence and its file's date (the French Licence
+Ouverte asks for the date). The legal notices link to it already.
 
 ### DELFI (DE)
 
@@ -105,7 +160,7 @@ Luxembourg (CC BY 4.0) · opentransportdata.swiss (open data) · MOTIS (MIT)" un
 ### ATP (LU)
 
 - data.public.lu lists one resource per weekly upload; the script takes the newest
-  (`data.public.lu:` URLs in `transit-feeds.sh` are resolved through the dataset API).
+  (`data.public.lu:` addresses, see [Feeds](#feeds)).
 - mobiliteit.lu has realtime departure boards, but only through an API that needs a key
   (see "Not included").
 
@@ -117,7 +172,7 @@ Luxembourg (CC BY 4.0) · opentransportdata.swiss (open data) · MOTIS (MIT)" un
   the new year's trips for those days; 2027's from 13 December 2026 to 11 December 2027).
   The 2027 file was there on 10 December 2026, three days before the change (how early it
   comes in other years isn't known). `download-transit.sh` takes the year that runs today
-  (`opentransportdata.swiss:` URLs with `{year}`, through the dataset's `permalink`, which
+  (`{timetable_year}` in the dataset's `permalink`, which
   redirects to the newest upload) and downloads a new address even when its file is older
   than the last one.
 - **Known gap before the change:** while the old year's file is imported, days after its
@@ -155,14 +210,12 @@ Luxembourg (CC BY 4.0) · opentransportdata.swiss (open data) · MOTIS (MIT)" un
   MOTIS ships a nigiri with the fix, the step can go; nigiri's own limit isn't free either
   (where it stops, it adds the group's trips singly and doesn't join their block), so compare
   the plans before dropping it.
-- **When the Swiss file can't be prepared** (`transit-prepare-feed.py` fails on it), the import
-  stops with an error instead of importing the zip (an hour and 10 GB, see above) and the
-  live timetable stays the last day's, for every country (and NL's realtime matches fewer trips
-  each day: OpenOV gives its trips new ids every night, ~40 % after a few days instead of
-  ~95 %). The import workflow fails and the box's monitor alerts. To import the others
-  meanwhile, take the `ch` line out of `scripts/data/transit-feeds.sh` until the script reads
-  the file again. (Not done automatically on purpose: that would drop a whole country from
-  the live data until someone looks.)
+- **When the Swiss file can't be prepared** (`transit-prepare-feed.py` fails on it), it isn't
+  imported from the zip (an hour and 10 GB, see above): the file of the last import is used
+  again, and the report names it ([Feeds](#feeds)). Without an older file the import stops, and
+  the live timetable stays the last day's for every country, because the feed is `required`:
+  leaving it out would drop a whole country until someone looks. To import the others
+  meanwhile, give the `ch` line in `scripts/data/transit-feeds.jsonl` an `off`.
 - **Cost of adding CH to DE + NL + LU** (2026-12-11): the CI import took 1 min at a peak of 5.9 GB (heap
   5.2 GB; without CH 4.7 GB) and wrote 2.4 GB (without CH 2.0 GB; `tt.bin` 1.7 instead of
   1.3 GB; the 2027 file is smaller, 301 instead of 384 MB of CH). Served by the patched image
@@ -434,11 +487,16 @@ Centraal came and went from one minute to the next. OpenOV publishes no limit; p
 two of three answered.
 
 The transit service instead
-- asks each publisher **one feed at a time**, at least 30 s apart (`TRANSIT_RT_HOST_GAP_S`
-  in the shell or `infra/.env`),
-  twice as long after an error and doubling up to 5 min; each feed at most once a minute,
-  the one asked least recently first;
-- sends conditional requests (ETag / Last-Modified) and caps responses at 64 MiB;
+- asks each publisher **one feed at a time**, the one asked least recently first, each feed at
+  most once a minute. The gap between two requests is the publisher's own where one is known
+  (`rt_gap_s` in `scripts/data/transit-hosts.json`: OpenOV 30 s). Elsewhere it is a minute
+  divided by the number of the publisher's feeds, at most 30 s (`TRANSIT_RT_HOST_GAP_S` in the
+  shell or `infra/.env`). With one gap of 30 s for all, 40 feeds behind one address would each
+  be 20 min old;
+- waits longer after errors, doubling up to 5 min: for the one feed that failed, and for the
+  whole publisher after a 429 or when half its feeds (at least three) fail in a row;
+- sends conditional requests (ETag / Last-Modified), caps a response at 64 MiB and all copies
+  together at 128 MiB, and fetches at most 8 at once;
 - replaces its copy only with a well-formed GTFS-RT message (header with
   `gtfs_realtime_version`; each entity with an id and well-formed trip update, vehicle,
   alert … messages that have the fields the schema marks `required`, over which MOTIS would

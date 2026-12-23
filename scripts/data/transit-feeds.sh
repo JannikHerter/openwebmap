@@ -1,37 +1,31 @@
-# Public transport feeds for the region (sourced by download-transit.sh and import-transit.sh).
-# Only feeds that need NO registration, API key or signed licence agreement are listed here;
-# the others are documented in docs/data-sources/transit.md ("Not included").
+# shellcheck shell=bash
+# Public transport feeds for the region, sourced by import-transit.sh and refresh-transit.sh.
+# The timetables are in transit-feeds.jsonl (transit-feeds.py says how to read it, and
+# docs/data-sources/transit.md#feeds how to add one).
 #
-# One line per static GTFS feed:  id | download URL | licence | publisher
-# The id becomes the MOTIS dataset tag (prefix of stop/trip ids in API responses, e.g.
-# "de_de:05315:11201") and the file name data/transit/feeds/<id>.gtfs.zip.
-# A URL starting with "data.public.lu:" is a data.public.lu dataset slug: the newest
-# resource of that dataset is downloaded. "opentransportdata.swiss:<dataset>" names a Swiss
-# dataset with "{year}" for the timetable year that runs today (download-transit.sh).
-TRANSIT_FEEDS=(
-  # Germany: DELFI e.V. nationwide timetable (all public transport incl. DB long-distance)
-  "de|https://www.opendata-oepnv.de/ht/de/datensaetze/sharing?tx_vrrkit_view%5Bsharing%5D=eyJkYXRhc2V0IjoiZGV1dHNjaGxhbmR3ZWl0ZS1zb2xsZmFocnBsYW5kYXRlbi1ndGZzIn0|CC-BY-4.0|DELFI e.V."
-  # Netherlands: OpenOV (all Dutch public transport incl. NS and cross-border trains)
-  "nl|https://gtfs.openov.nl/gtfs-rt/gtfs-openov-nl.zip|CC0-1.0|OpenOV"
-  # Luxembourg: Administration des transports publics (all buses, CFL trains, Luxtram)
-  "lu|data.public.lu:horaires-et-arrets-des-transport-publics-gtfs|CC-BY-4.0|Administration des transports publics (ATP)"
-  # Switzerland and Liechtenstein: the national timetable (SBB for the Federal Office of
-  # Transport, all operators, LIEmobil's buses too). One file per timetable year; terms
-  # "Commercial Allowed / Reference Not Required" (opentransportdata.swiss terms of use)
-  "ch|opentransportdata.swiss:timetable-{year}-gtfs2020|opentransportdata.swiss|opentransportdata.swiss (SBB, BAV/OFT)"
-)
-
-# Realtime (GTFS-RT):  feed id | URL | licence. The transit service fetches them (one at a time
-# per publisher, apps/transit/src/realtime.ts) and MOTIS reads them from it every minute.
-# Set TRANSIT_RT=0 when importing to leave realtime out.
-TRANSIT_RT_FEEDS=(
-  "nl|https://gtfs.openov.nl/gtfs-rt/tripUpdates.pb|CC0-1.0"
-  "nl|https://gtfs.openov.nl/gtfs-rt/trainUpdates.pb|CC0-1.0"
-  "nl|https://gtfs.openov.nl/gtfs-rt/alerts.pb|CC0-1.0"
-  # DELFI's GTFS-RT is only published on Mobilithek (registration). This is a public mirror
-  # run by a community member for Transitous; matches the DELFI static feed.
-  "de|https://stc.traines.eu/mirror/german-delfi-gtfs-rt/latest.original.gtfs-sa.pbf|CC-BY-SA-4.0"
-)
+# TRANSIT_FEEDS          "id|url|licence|credit" of each timetable in use. The id becomes the
+#                        MOTIS dataset tag (prefix of stop/trip ids in API responses, e.g.
+#                        "de_de:05315:11201") and the file data/transit/feeds/<id>.gtfs.zip
+# TRANSIT_RT_FEEDS       "id|url|gap" of each realtime feed (GTFS-RT). The transit service
+#                        fetches them (one at a time per publisher, apps/transit/src/realtime.ts;
+#                        gap: seconds between two requests, empty for its default) and MOTIS
+#                        reads them from it every minute. TRANSIT_RT=0 when importing leaves
+#                        realtime out.
+# TRANSIT_DROP_AGENCIES  "id|agency name" to leave out of a feed: another one has them
+TRANSIT_FEEDS=() TRANSIT_RT_FEEDS=() TRANSIT_DROP_AGENCIES=()
+transit_feeds() {
+  local lines kind rest
+  lines="$(python3 -I "$(dirname "${BASH_SOURCE[0]}")/transit-feeds.py" shell)" || return 1
+  while read -r kind rest; do
+    case "$kind" in
+      feed) TRANSIT_FEEDS+=("$rest") ;;
+      rt) TRANSIT_RT_FEEDS+=("$rest") ;;
+      drop) TRANSIT_DROP_AGENCIES+=("$rest") ;;
+    esac
+  done <<<"$lines"
+}
+transit_feeds || { echo "cannot read the list of public transport feeds" >&2; exit 1; }
+unset -f transit_feeds
 
 # Shared bikes, scooters and cars (GBFS), polled by the transit service (apps/transit) for
 # rental legs (import-transit.sh writes them to data/transit/live/gbfs-feeds.json):

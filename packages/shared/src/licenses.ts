@@ -74,8 +74,20 @@ const PATTERNS: Array<{ re: RegExp; url: (m: RegExpExecArray) => LicensePart }> 
       url: "https://data.vlaanderen.be/id/licentie/modellicentie-gratis-hergebruik/v1.0",
     }),
   },
+  // the timetables' (scripts/data/transit-feeds.py): the UK's and Norway's
   {
-    // the French state's open licence (Bison Futé's traffic data)
+    re: /\bOGL 3\.0(?![\w.])/g,
+    url: (m) => ({
+      text: m[0],
+      url: "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/",
+    }),
+  },
+  {
+    re: /\bNLOD 2\.0(?![\w.])/g,
+    url: (m) => ({ text: m[0], url: "https://data.norge.no/nlod/en/2.0" }),
+  },
+  {
+    // the French state's open licence (Bison Futé's traffic data, French timetables)
     re: /\bLicence Ouverte(?: v?2\.0)?(?![\w.])/gi,
     url: (m) => ({
       text: m[0],

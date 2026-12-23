@@ -47,6 +47,7 @@ function setup(extra: Partial<ConstructorParameters<typeof RtRelay>[0]> = {}) {
     fetch,
     now: clock.now,
     log: (m) => logs.push(m),
+    hostGaps: { "gtfs.openov.nl": 30 },
     ...extra,
   });
   const tooMany = () => new Response(TOO_MANY.slice(), { status: 429 });
@@ -183,7 +184,7 @@ describe("feedMessageProblem", () => {
 });
 
 describe("RtRelay", () => {
-  it("asks each publisher one feed at a time, hostGapS apart", async () => {
+  it("asks each publisher one feed at a time, its gap apart", async () => {
     const t = setup();
     await run(t, 95);
     const openov = t.calls.filter((c) => c.url.includes("openov"));
@@ -261,14 +262,70 @@ describe("RtRelay", () => {
     expect(t.relay.get("nope").status).toBe(404);
   });
 
+  it("spares every publisher when an older import doesn't name their gaps", async () => {
+    const t = setup({ hostGaps: undefined });
+    await run(t, 300);
+    const at = t.calls.filter((c) => c.url.includes("openov")).map((c) => c.at);
+    const gaps = at.slice(1).map((x, i) => (x - (at[i] ?? 0)) / 1000);
+    expect(Math.min(...gaps)).toBeGreaterThanOrEqual(30);
+  });
+
   it("doesn't let a failing feed starve the others of its publisher", async () => {
-    const t = setup({ hostGapS: 10 });
+    const t = setup({ hostGaps: { "gtfs.openov.nl": 10 } });
     t.answers.set(FEEDS[0]?.url ?? "", [() => new Response("gone", { status: 404 })]);
     await run(t, 300);
     const counts = (name: string) => t.calls.filter((c) => c.url.endsWith(name)).length;
     expect(counts("trainUpdates.pb")).toBeGreaterThanOrEqual(3);
     expect(counts("alerts.pb")).toBeGreaterThanOrEqual(3);
     expect(t.relay.get("nl-1").status).toBe(503);
+  });
+
+  // 40 operators behind one proxy, as France's: with one gap of 30 s for every publisher the
+  // copies were 20 minutes old
+  const proxied = Array.from({ length: 40 }, (_, i) => ({
+    id: `fr-${i}`,
+    url: `https://proxy.example/${i}`,
+  }));
+
+  it("asks a publisher of many feeds for each of them every minute, some of them broken", async () => {
+    const t = setup({ feeds: proxied });
+    // ten in a row fail, two hang behind the proxy (its 504)
+    for (const f of proxied.slice(3, 13))
+      t.answers.set(f.url, [() => new Response("", { status: f.id === "fr-4" ? 504 : 404 })]);
+    await run(t, 600);
+    for (const f of proxied) {
+      const calls = t.calls.filter((c) => c.url === f.url).length;
+      const works = t.relay.get(f.id).status === 200;
+      expect([f.id, works]).toEqual([f.id, !proxied.slice(3, 13).includes(f)]);
+      // (polled once a second here, so the gap of 1.5 s takes 2: a round is 80 s, not 60)
+      if (works) expect(calls).toBeGreaterThanOrEqual(8);
+      else expect(calls).toBeLessThanOrEqual(5);
+    }
+    // one at a time, and never two within a second
+    const at = t.calls.map((c) => c.at);
+    expect(new Set(at).size).toBe(at.length);
+  });
+
+  it("waits longer when the publisher says too many, or most of its feeds fail", async () => {
+    const down = setup({ feeds: proxied });
+    for (const f of proxied) down.answers.set(f.url, [() => new Response("", { status: 502 })]);
+    await run(down, 600);
+    // 20 in a row, then one in 5 minutes
+    expect(down.calls.length).toBeLessThanOrEqual(23);
+    const refused = setup({ feeds: proxied });
+    for (const f of proxied) refused.answers.set(f.url, [refused.tooMany]);
+    await run(refused, 600);
+    expect(refused.calls.length).toBeLessThanOrEqual(5);
+  });
+
+  it("keeps all copies together under maxTotalBytes", async () => {
+    const t = setup({ feeds: proxied, maxTotalBytes: 5 * TRIPS.length });
+    await run(t, 300);
+    const served = t.relay.status().filter((f) => f.served);
+    expect(served.length).toBe(5);
+    // those that have a copy still get new ones
+    expect(served.every((f) => f.ok > 1)).toBe(true);
+    expect(t.relay.status().find((f) => !f.served)?.error).toContain("all feeds together");
   });
 
   it("keeps serving the good copy when a 200 has a broken entity", async () => {
@@ -379,7 +436,7 @@ describe("RtRelay", () => {
     await relay.stop();
   });
 
-  it("keeps minIntervalS per feed and hostGapS per host after errors too", async () => {
+  it("keeps minIntervalS per feed and the gap per host after errors too", async () => {
     // a short gap: after a 429 the same feed waits minIntervalS, not 2 × 5 s
     const t = setup({ hostGapS: 5 });
     t.answers.set(FEEDS[3]?.url ?? "", [t.tooMany]);
@@ -388,7 +445,7 @@ describe("RtRelay", () => {
     const gaps = delfi.slice(1).map((at, i) => (at - (delfi[i] ?? 0)) / 1000);
     expect(Math.min(...gaps)).toBeGreaterThanOrEqual(60);
     // a long gap: the backoff after an error doesn't undercut it (maxBackoffS 300 < 600)
-    const u = setup({ hostGapS: 600 });
+    const u = setup({ hostGaps: { "stc.traines.eu": 600 } });
     u.answers.set(FEEDS[3]?.url ?? "", [u.tooMany]);
     await run(u, 1300);
     const slow = u.calls.filter((c) => c.url.includes("traines")).map((c) => c.at);

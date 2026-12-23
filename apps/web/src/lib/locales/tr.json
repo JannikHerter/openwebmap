@@ -986,6 +986,7 @@
   "driveTo": "{place} konumuna {duration} araba",
   "transferMin": "Aktarma: {min} dk",
   "timetableData": "Tarifeler:",
+  "timetablePublishers": "tüm yayıncılar ve lisanslar",
   "transitNoStops": "Toplu taşıma güzergâhları başlangıçtan varış noktasına gider; ara duraklar dikkate alınmaz.",
   "earlierConnections": "Daha erken bağlantılar",
   "laterConnections": "Daha geç bağlantılar",

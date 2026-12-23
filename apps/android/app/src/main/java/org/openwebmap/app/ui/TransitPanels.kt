@@ -11,7 +11,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Spacer
-import org.openwebmap.app.core.api.transitCredits
+import org.openwebmap.app.core.api.timetableCredits
 import org.openwebmap.app.core.api.sharingCredits
 import org.openwebmap.app.core.api.rentalKind
 import org.openwebmap.app.core.api.RentalKind
@@ -46,6 +46,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import org.openwebmap.app.core.api.TRANSIT_CREDITS_PATH
+import org.openwebmap.app.core.api.ROUTER_CREDIT
+import org.openwebmap.app.OwmApp
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -210,15 +216,33 @@ internal fun TransitResults(vm: AppViewModel, ui: UiState) {
 /** How many departures a board shows. */
 private const val MAX_DEPARTURE_ROWS = 8
 
+/** The link to the server's page with every publisher and licence (they don't fit in a line). */
+@Composable
+private fun allPublishers(): AnnotatedString {
+    val app = LocalContext.current.applicationContext as OwmApp
+    val language = LocalConfiguration.current.locales[0].language
+    return licensed(
+        stringResource(R.string.timetablePublishers),
+        app.container.settings.serverUrl.trimEnd('/') + TRANSIT_CREDITS_PATH + language,
+    )
+}
+
 /** Whose timetables these are: under every plan, connection and departure board. */
 @Composable
 internal fun TransitAttribution(sharing: Boolean = false, timetable: Boolean = true) {
-    val sources = buildList {
-        if (timetable) add("${stringResource(R.string.timetableData)} ${transitCredits()}")
-        if (sharing) add("${stringResource(R.string.sharingData)} ${sharingCredits()}")
+    val text = buildAnnotatedString {
+        if (timetable) {
+            append(stringResource(R.string.timetableData) + " ")
+            append(timetableCredits()?.let { licensed(it) } ?: allPublishers())
+            append(licensed(" · $ROUTER_CREDIT"))
+        }
+        if (sharing) {
+            if (timetable) append("\n")
+            append(licensed("${stringResource(R.string.sharingData)} ${sharingCredits()}"))
+        }
     }
     Text(
-        licensed(sources.joinToString("\n")),
+        text,
         Modifier.padding(horizontal = 16.dp, vertical = 8.dp).testTag("transitAttribution"),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,

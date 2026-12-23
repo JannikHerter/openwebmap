@@ -15,6 +15,7 @@
     "./served-region": "./src/served-region.ts",
     "./terrain": "./src/terrain/height.ts",
     "./terrain/pmtiles": "./src/terrain/pmtiles.ts",
+    "./transit-credits": "./src/transit-credits.ts",
     "./week": "./src/week.ts",
     "./zone": "./src/zone.ts",
     "./zone-at": "./src/zone-at.ts"

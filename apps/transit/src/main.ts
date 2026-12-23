@@ -1,8 +1,10 @@
 import { existsSync, watchFile } from "node:fs";
+import { dirname, join } from "node:path";
 import { serve } from "@hono/node-server";
 import { RateLimiter } from "@openwebmap/shared/limits";
 import { terrainHeight } from "@openwebmap/shared/terrain";
 import { config } from "./config.ts";
+import { loadCredits } from "./credits.ts";
 import { loadStationExits } from "./exits.ts";
 import { GbfsPoller, loadFeedList } from "./gbfs/poller.ts";
 import { GbfsStore } from "./gbfs/store.ts";
@@ -11,7 +13,7 @@ import { HikingRoutes } from "./hikes.ts";
 import { Motis } from "./motis.ts";
 import { loadOccupancy } from "./occupancy.ts";
 import { CarParks } from "./parkride.ts";
-import { loadRtFeedList, RtRelay } from "./realtime.ts";
+import { loadRtFeedList, loadRtHostGaps, RtRelay } from "./realtime.ts";
 import { RentalPlanner } from "./rental.ts";
 import { type AppDeps, createApp } from "./server.ts";
 import { Limiter, Valhalla } from "./valhalla.ts";
@@ -66,6 +68,8 @@ if (config.rtFeeds && existsSync(config.rtFeeds)) {
       feeds,
       userAgent: config.userAgent,
       hostGapS: config.rtHostGapS,
+      // written next to the list (scripts/data/import-transit.sh)
+      hostGaps: await loadRtHostGaps(join(dirname(config.rtFeeds), "gtfsrt-hosts.json")),
       log,
     });
     realtime.start();
@@ -78,7 +82,11 @@ else log("GTFS-RT: no relay (TRANSIT_RT_FEEDS_FILE not set)");
 const stationExits = await loadStationExits(config.stationExits);
 log(`station exits: ${stationExits.size} platforms from ${config.stationExits}`);
 
+const credits = loadCredits(config.credits);
+log(`credits: ${credits.length} timetables from ${config.credits}`);
+
 const deps: AppDeps = {
+  credits,
   addOccupancy: loadOccupancy(config.occupancy, log),
   motis,
   valhalla,

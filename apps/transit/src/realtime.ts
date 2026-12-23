@@ -5,11 +5,15 @@
 // them (an HTML page), which MOTIS reads as a broken feed: that feed's delays are gone until
 // the next minute's fetch works. MOTIS fetches the feeds from here instead:
 //
-// - The feeds of one host are fetched one after another, at least hostGapS apart, longer
-//   after an error (doubling up to maxBackoffS); each feed at most every minIntervalS, even
-//   after an error. Of the
-//   feeds that are due, the one asked least recently goes first, so a failing feed can't
-//   starve the others.
+// - The feeds of one host are fetched one after another, each at most every minIntervalS. The
+//   gap between two of them is the publisher's (hostGaps, scripts/data/transit-hosts.json:
+//   OpenOV refuses more than one in 30 s). A host without one gets minIntervalS shared among
+//   its feeds, at most hostGapS: the 132 of France's proxy are all a minute or two old, not an
+//   hour. Of the feeds that are due, the one asked least recently goes first.
+// - After an error the feed waits longer (doubling up to maxBackoffS). The whole host does
+//   when it says "too many requests" or when most of its feeds fail in a row: one operator's
+//   broken feed doesn't hold up the others behind the same proxy.
+// - All copies together stay under maxTotalBytes, and maxParallel hosts are asked at once.
 // - Conditional requests (If-None-Match / If-Modified-Since); a 304 confirms the copy.
 // - A response replaces the copy only when it is a GTFS-RT FeedMessage (feedMessageProblem).
 // - MOTIS gets the last good copy, or 503 when the publisher hasn't confirmed it for
@@ -32,14 +36,23 @@ export interface RtRelayOptions {
   now?: () => number;
   /** A feed is fetched at most this often. */
   minIntervalS?: number;
-  /** Between two requests to the same host. */
+  /** Between two requests to the same host, at most (a host with many feeds: less). */
   hostGapS?: number;
+  /**
+   * The gap of single hosts, by host name. Undefined (an import from before the list): every
+   * host gets hostGapS, for one of them may need it.
+   */
+  hostGaps?: Record<string, number> | undefined;
   /** Longest pause for a host after errors in a row. */
   maxBackoffS?: number;
   /** A copy the publisher hasn't confirmed (200 or 304) for this long isn't served. */
   maxAgeS?: number;
   timeoutMs?: number;
   maxBytes?: number;
+  /** All copies together: a feed that would go over it keeps its older copy. */
+  maxTotalBytes?: number;
+  /** Hosts asked at the same time. */
+  maxParallel?: number;
   /** How often start() checks for due feeds. */
   tickMs?: number;
   log?: (msg: string) => void;
@@ -58,6 +71,9 @@ interface FeedState {
   /** The copy's header timestamp (ms). */
   feedTime?: number;
   attemptedAt?: number;
+  /** Not asked before this, after errors in a row (`failures`). */
+  nextAt: number;
+  failures: number;
   error?: string;
   ok: number;
   failed: number;
@@ -66,6 +82,10 @@ interface FeedState {
 }
 
 interface HostState {
+  feeds: FeedState[];
+  gapS: number;
+  /** Whether the gap is the publisher's own: then it counts from the end of a request. */
+  ownGap: boolean;
   nextAt: number;
   failures: number;
   busy: boolean;
@@ -79,6 +99,25 @@ export type RtAnswer =
 export async function loadRtFeedList(path: string): Promise<RtFeed[]> {
   return validateFeedList(JSON.parse(await readFile(path, "utf8")));
 }
+
+/** Reads the publishers' gaps: {"gtfs.openov.nl": 30} (undefined without the file). */
+export async function loadRtHostGaps(path: string): Promise<Record<string, number> | undefined> {
+  let json: unknown;
+  try {
+    json = JSON.parse(await readFile(path, "utf8"));
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw e;
+  }
+  const gaps = Object.entries(json ?? {});
+  for (const [host, gap] of gaps)
+    if (typeof gap !== "number" || !(gap >= MIN_GAP_S))
+      throw new Error(`realtime gaps: ${host}: expected at least ${MIN_GAP_S} s`);
+  return Object.fromEntries(gaps);
+}
+
+/** Never less between two requests to one host. */
+const MIN_GAP_S = 0.2;
 
 /** Where the varint read by readVarint ends (scratch: no allocation per field). */
 let after = 0;
@@ -318,15 +357,23 @@ export function feedMessageProblem(buf: Uint8Array): { problem?: string; timesta
 }
 
 class NotModified {}
+/** The host refuses us, not this feed only. */
+class TooMany extends Error {}
+/** The feed's copy doesn't fit in maxTotalBytes: not the host's fault. */
+class NoRoom extends Error {}
 
 export class RtRelay {
-  private readonly opts: Required<Omit<RtRelayOptions, "log">> & Pick<RtRelayOptions, "log">;
+  private readonly opts: Required<Omit<RtRelayOptions, "log" | "hostGaps">> &
+    Pick<RtRelayOptions, "log" | "hostGaps">;
   private readonly feeds = new Map<string, FeedState>();
   private readonly hosts = new Map<string, HostState>();
   private timer: ReturnType<typeof setInterval> | undefined;
   private abort = new AbortController();
   /** Requests under way (one per host at most), for stop(). */
   private readonly running = new Set<Promise<void>>();
+  /** Bytes of the copies kept, and of the responses being read. */
+  private kept = 0;
+  private loading = 0;
 
   constructor(opts: RtRelayOptions) {
     this.opts = {
@@ -338,13 +385,32 @@ export class RtRelay {
       maxAgeS: 600,
       timeoutMs: 30_000,
       maxBytes: 64 * 1024 * 1024, // OpenOV's largest feed is ~6.5 MB
+      maxTotalBytes: 128 * 1024 * 1024,
+      maxParallel: 8,
       tickMs: 1000,
       ...opts,
     };
     for (const cfg of opts.feeds) {
       const host = new URL(cfg.url).host;
-      this.feeds.set(cfg.id, { cfg, host, ok: 0, failed: 0, logged: "" });
-      if (!this.hosts.has(host)) this.hosts.set(host, { nextAt: 0, failures: 0, busy: false });
+      const feed = { cfg, host, nextAt: 0, failures: 0, ok: 0, failed: 0, logged: "" };
+      this.feeds.set(cfg.id, feed);
+      const h = this.hosts.get(host);
+      if (h) h.feeds.push(feed);
+      else
+        this.hosts.set(host, {
+          feeds: [feed],
+          gapS: 0,
+          ownGap: false,
+          nextAt: 0,
+          failures: 0,
+          busy: false,
+        });
+    }
+    const { hostGaps, hostGapS, minIntervalS } = this.opts;
+    for (const [host, h] of this.hosts) {
+      const own = hostGaps ? hostGaps[host] : hostGapS;
+      h.ownGap = own !== undefined;
+      h.gapS = own ?? Math.max(MIN_GAP_S, Math.min(hostGapS, minIntervalS / h.feeds.length));
     }
   }
 
@@ -375,14 +441,22 @@ export class RtRelay {
   async pollDue(): Promise<void> {
     const now = this.opts.now();
     const jobs: Promise<void>[] = [];
-    for (const [host, h] of this.hosts) {
-      if (h.busy || h.nextAt > now) continue;
-      const next = this.nextFeed(host, now);
+    // (the hosts that have waited longest first: maxParallel mustn't starve the last ones)
+    const due = [...this.hosts.values()]
+      .filter((h) => !h.busy && h.nextAt <= now)
+      .sort((a, b) => a.nextAt - b.nextAt);
+    for (const h of due) {
+      if (this.running.size >= this.opts.maxParallel) break;
+      const next = this.nextFeed(h, now);
       if (!next) continue;
       h.busy = true;
       const job = this.update(next, h).finally(() => {
         h.busy = false;
         this.running.delete(job);
+        // a gap shorter than the tick: don't wait for the next one
+        const wait = h.nextAt - this.opts.now();
+        if (this.timer && wait < this.opts.tickMs)
+          setTimeout(() => this.timer && this.tick(), Math.max(0, wait)).unref?.();
       });
       this.running.add(job);
       jobs.push(job);
@@ -390,10 +464,10 @@ export class RtRelay {
     await Promise.all(jobs);
   }
 
-  private nextFeed(host: string, now: number): FeedState | undefined {
+  private nextFeed(h: HostState, now: number): FeedState | undefined {
     let best: FeedState | undefined;
-    for (const f of this.feeds.values()) {
-      if (f.host !== host) continue;
+    for (const f of h.feeds) {
+      if (f.nextAt > now) continue;
       // a feed asked less than minIntervalS ago isn't due, whatever the answer was
       if (f.attemptedAt !== undefined && now - f.attemptedAt < this.opts.minIntervalS * 1000)
         continue;
@@ -403,13 +477,15 @@ export class RtRelay {
   }
 
   private async update(f: FeedState, h: HostState): Promise<void> {
-    const { hostGapS, maxBackoffS } = this.opts;
-    f.attemptedAt = this.opts.now();
+    const { hostGapS, maxBackoffS, minIntervalS } = this.opts;
+    const started = this.opts.now();
+    f.attemptedAt = started;
     try {
       try {
         const r = await this.download(f);
         const { problem, timestamp } = feedMessageProblem(r.body);
         if (problem) throw new Error(problem);
+        this.kept += r.body.byteLength - (f.body?.byteLength ?? 0);
         f.body = r.body;
         if (r.etag) f.etag = r.etag;
         else delete f.etag;
@@ -424,16 +500,23 @@ export class RtRelay {
       f.confirmedAt = this.opts.now();
       f.ok++;
       delete f.error;
+      f.failures = 0;
       h.failures = 0;
-      h.nextAt = this.opts.now() + hostGapS * 1000;
+      h.nextAt = (h.ownGap ? this.opts.now() : started) + h.gapS * 1000;
     } catch (e) {
       if (this.abort.signal.aborted) return;
       f.failed++;
       f.error = e instanceof Error ? e.message : String(e);
-      h.failures++;
+      if (!(e instanceof NoRoom)) h.failures++;
+      const now = this.opts.now();
+      const longer = (s: number, n: number) => Math.min(maxBackoffS, s * 2 ** n);
+      const refused = e instanceof TooMany || h.failures >= Math.max(3, h.feeds.length / 2);
       // (never less than the gap itself, even when that is above maxBackoffS)
-      const waitS = Math.max(hostGapS, Math.min(maxBackoffS, hostGapS * 2 ** h.failures));
-      h.nextAt = this.opts.now() + waitS * 1000;
+      const waitS = refused
+        ? Math.max(h.gapS, longer(Math.max(h.gapS, hostGapS), h.failures))
+        : h.gapS;
+      h.nextAt = now + waitS * 1000;
+      if (!refused) f.nextAt = now + longer(minIntervalS, f.failures++) * 1000;
     }
     this.logChange(f);
   }
@@ -471,7 +554,7 @@ export class RtRelay {
     }
     if (!res.ok) {
       await res.body?.cancel();
-      throw new Error(`HTTP ${res.status}`);
+      throw new (res.status === 429 ? TooMany : Error)(`HTTP ${res.status}`);
     }
     const max = this.opts.maxBytes;
     if (Number(res.headers.get("content-length") ?? 0) > max) {
@@ -480,18 +563,25 @@ export class RtRelay {
     }
     const chunks: Uint8Array[] = [];
     let total = 0;
-    if (res.body) {
-      const reader = res.body.getReader();
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        total += value.byteLength;
-        if (total > max) {
-          await reader.cancel();
-          throw new Error(`response larger than ${max} bytes`);
+    try {
+      if (res.body) {
+        const reader = res.body.getReader();
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          total += value.byteLength;
+          this.loading += value.byteLength;
+          const others = this.kept + this.loading - (f.body?.byteLength ?? 0);
+          if (total > max || others > this.opts.maxTotalBytes) {
+            await reader.cancel();
+            if (total > max) throw new Error(`response larger than ${max} bytes`);
+            throw new NoRoom(`all feeds together larger than ${this.opts.maxTotalBytes} bytes`);
+          }
+          chunks.push(value);
         }
-        chunks.push(value);
       }
+    } finally {
+      this.loading -= total;
     }
     const etag = res.headers.get("etag");
     const lastModified = res.headers.get("last-modified");

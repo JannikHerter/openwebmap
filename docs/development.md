@@ -578,7 +578,7 @@ the dev web app instead of the gateway's: `OWM_GEOCODER=http://127.0.0.1:2325 pn
 ### Public transport
 
 `scripts/data/download-transit.sh` fetches the timetables listed in
-`scripts/data/transit-feeds.sh`, `scripts/data/import-transit.sh` builds MOTIS' data in
+`scripts/data/transit-feeds.jsonl` for the region's countries, `scripts/data/import-transit.sh` builds MOTIS' data in
 `data/transit/build` and swaps it into `data/transit/live` (the `motis` container reads it,
 API on `127.0.0.1:8095`, via the gateway at `/api/transit/v6/*`). Re-run both daily
 (`scripts/data/refresh-transit.sh` does both, and imports only when a feed changed;
