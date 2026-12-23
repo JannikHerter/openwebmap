@@ -2,8 +2,9 @@
 // also after a cut or a broken download, and the workflow is started and followed through
 // GitHub's API. Against a small HTTP server that plays GitHub (API and release assets).
 import { execFile, execFileSync } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import {
+  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -49,11 +50,11 @@ afterEach(async () => {
   rmSync(root, { recursive: true, force: true });
 });
 
-function run(args: string[], env: Record<string, string> = {}) {
+function run(args: string[], env: Record<string, string> = {}, script = SCRIPT) {
   return new Promise<{ code: number; out: string }>((done) => {
     execFile(
       "python3",
-      ["-I", SCRIPT, ...args],
+      ["-I", script, ...args],
       {
         env: {
           PATH: process.env.PATH ?? "",
@@ -286,4 +287,56 @@ it("packs no odd names", async () => {
   const r = await run(["pack", "layers", data(), join(root, "release"), "tiles"]);
   expect(r.code).toBe(1);
   expect(r.out).toContain("unexpected path");
+});
+
+it("hands the files that are packed on arrival to pack-stream.py, not to the disk", async () => {
+  mkdirSync(data("graph/bounds"), { recursive: true });
+  const [bounds, tiles] = [randomBytes(1 << 20), randomBytes(3 << 20)];
+  writeFileSync(data("graph/bounds/road.bounds"), bounds);
+  writeFileSync(data("graph/bounds/small.bounds"), "small");
+  writeFileSync(data("graph/config.json"), "{}");
+  writeFileSync(data("graph/tiles.tar"), tiles);
+  const out = join(root, "release");
+  await run(["pack", "routing", data(), out, "graph"]);
+  await run(["seal", out, join(out, "generation.json"), "routing", `generation=${GENERATION}`]);
+  const described = JSON.parse(readFileSync(join(out, "generation.json"), "utf8"));
+  writeFileSync(join(root, "generation.json"), JSON.stringify({ ...described, url }));
+  answer = serveAssets;
+  // the real one needs FUSE; this one writes down what it gets
+  const script = join(root, "region-release.py");
+  copyFileSync(SCRIPT, script);
+  const stub = (exit: number) =>
+    writeFileSync(
+      join(root, "pack-stream.py"),
+      `#!/bin/bash\ncat >"$1"; cp "$2" "${root}/list"; exit ${exit}\n`,
+      { mode: 0o755 },
+    );
+  const part = [join(root, "generation.json"), "routing"];
+  const packed = ["graph", "bounds/*.bounds", "tiles.tar"];
+
+  // a failed packing leaves nothing that looks complete
+  stub(1);
+  const failed = await run(["fetch", ...part, join(root, "got"), ...packed], {}, script);
+  expect(failed.code).toBe(1);
+  expect(failed.out).toContain("packing failed");
+  expect(existsSync(join(root, "got"))).toBe(false);
+
+  stub(0);
+  const r = await run(["fetch", ...part, join(root, "got"), ...packed], {}, script);
+  expect(r.code, r.out).toBe(0);
+  const got = join(root, "got/graph");
+  expect(readdirSync(got, { recursive: true }).sort()).toEqual(
+    ["bounds", "bounds/small.bounds", "config.json", "packed.erofs", "packed.sha256"].sort(),
+  );
+  expect(readFileSync(join(got, "packed.erofs")).equals(Buffer.concat([bounds, tiles]))).toBe(true);
+  const time = (f: string) => Math.floor(statSync(data(`graph/${f}`)).mtimeMs / 1000);
+  expect(JSON.parse(readFileSync(join(root, "list"), "utf8"))).toEqual([
+    { name: "bounds.road.bounds", size: bounds.length, mtime: time("bounds/road.bounds") },
+    { name: "tiles.tar", size: tiles.length, mtime: time("tiles.tar") },
+  ]);
+  const sha = (b: Buffer) => createHash("sha256").update(b).digest("hex");
+  expect(readFileSync(join(got, "packed.sha256"), "utf8")).toBe(
+    `${sha(bounds)} ${time("bounds/road.bounds")} bounds/road.bounds\n` +
+      `${sha(tiles)} ${time("tiles.tar")} tiles.tar\n`,
+  );
 });

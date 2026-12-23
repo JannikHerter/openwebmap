@@ -346,7 +346,9 @@ swap() {
   # Zeros except where live speeds were written: only those blocks need the disk (the file's
   # size and what reads and maps it stay the same). Not on every file system.
   fallocate --dig-holes "$READY/traffic.tar" 2>/dev/null || true
-  packed pack "$READY" valhalla_tiles.tar || echo "WARNING: the graph stays unpacked" >&2
+  # (links already if they were packed while they were downloaded: nothing to do)
+  local bounds=("$READY"/lower-bounds/*.bounds)
+  packed pack "$READY" valhalla_tiles.tar "${bounds[@]#"$READY/"}" || echo "WARNING: the graph stays unpacked" >&2
   log "swapping the new graph in"
   packed drop "$OLD"
   "${COMPOSE[@]}" stop valhalla

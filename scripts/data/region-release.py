@@ -16,10 +16,13 @@ On the serve host:
       starts the workflow through GitHub's API and remembers the run
   region-release.py wait <repo> <generation> <state.json> <generation.json>
       until the release is published; failed jobs are run again (RERUNS, default 2)
-  region-release.py fetch <generation.json> <part> <dir>
+  region-release.py fetch <generation.json> <part> <dir> [<folder> <file or pattern …>]
       downloads the part's chunks (resuming, a wrong one again), and unpacks them into <dir>
-      while it checks every file. <dir> is complete exactly when it exists.
-  region-release.py size <generation.json> <part>   the bytes a fetch needs on disk
+      while it checks every file. <dir> is complete exactly when it exists. These files of
+      <folder> in it go into <folder>/packed.erofs as they arrive, never to the disk as they
+      are: `packed-files.sh adopt` checks that image and puts them in their places.
+  region-release.py size <generation.json> <part> [<folder> <file or pattern …>]
+      the bytes a fetch needs on disk
 
 Environment: GITHUB_TOKEN (start, and wait's reruns: "Actions: read and write" on this
 repository only; without it wait only polls), POLL_S (wait: 300, one or two requests each), RERUNS,
@@ -27,6 +30,7 @@ WAIT_HOURS (24), KEEP_CHUNKS=1 (don't delete chunks while unpacking: a fetch cut
 downloads nothing twice), GITHUB_API and RELEASE_URL (tests).
 """
 
+import fnmatch
 import hashlib
 import json
 import os
@@ -98,7 +102,8 @@ def pack(part, data, out, paths):
         full = os.path.join(data, f)
         if os.path.islink(full) or not os.path.isfile(full):
             sys.exit(f"{part}: {f} is no regular file")
-        listed.append({"path": f, "size": os.path.getsize(full), "sha256": sha256(full)})
+        about = {"size": os.path.getsize(full), "mtime": int(os.path.getmtime(full))}
+        listed.append({"path": f, **about, "sha256": sha256(full)})
     os.makedirs(out, exist_ok=True)
     # (level 3: the routing graph to 41 %, ~1 GB/s on four cores)
     zstd = subprocess.Popen(
@@ -302,9 +307,24 @@ def load(path, part):
     return generation, generation["parts"][part]
 
 
-def needed(part):
+def packable(part, folder, patterns):
+    """The part's files that go into <folder>/packed.erofs as they arrive, by path. Large ones
+    only, as in packed-files.sh. (A generation from before the times were listed has none.)"""
+    wanted = [f"{folder}/{pattern}" for pattern in patterns]
+    return {
+        f["path"]: f
+        for f in part["files"]
+        if f["size"] >= 1 << 20 and "mtime" in f and any(fnmatch.fnmatchcase(f["path"], w) for w in wanted)
+    }
+
+
+def needed(part, folder="", *patterns):
     """What a fetch needs on disk: the files, and two chunks (one unpacked, one on its way)."""
-    return sum(f["size"] for f in part["files"]) + 2 * max(c["size"] for c in part["chunks"])
+    packed = sum(f["size"] for f in packable(part, folder, patterns).values())
+    chunks = [c["size"] for c in part["chunks"]]
+    # (the image is a little larger than the same files in the release: 43 % of the graph, not 41 %)
+    image = min(packed, sum(chunks) * 6 // 5)
+    return sum(f["size"] for f in part["files"]) - packed + image + 2 * max(chunks)
 
 
 def download(url, chunk, folder):
@@ -380,7 +400,38 @@ class Chunks:
         return path
 
 
-def fetch(generation_path, name, target):
+class Packer:
+    """Files written to this go into <folder>/packed.erofs, and never to the disk as they are
+    (pack-stream.py). <folder>/packed.sha256 says what must be in it: packed-files.sh adopt."""
+
+    def __init__(self, folder, files, inside):
+        self.listed = os.path.join(folder, "packed.list")
+        names = {path: path.removeprefix(f"{inside}/") for path in files}
+        with open(self.listed, "w") as f:
+            json.dump(
+                [
+                    {"name": names[p].replace("/", "."), "size": files[p]["size"], "mtime": files[p]["mtime"]}
+                    for p in files
+                ],
+                f,
+            )
+        with open(os.path.join(folder, "packed.sha256"), "w") as f:
+            f.writelines(f"{files[p]['sha256']} {files[p]['mtime']} {names[p]}\n" for p in files)
+            f.flush()
+            os.fsync(f.fileno())
+        script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "pack-stream.py")
+        self.process = subprocess.Popen(
+            [script, os.path.join(folder, "packed.erofs"), self.listed], stdin=subprocess.PIPE
+        )
+
+    def close(self):
+        """The end of the input: is the image whole?"""
+        self.process.communicate()
+        os.remove(self.listed)
+        return self.process.returncode == 0
+
+
+def fetch(generation_path, name, target, inside="", *patterns):
     generation, part = load(generation_path, name)
     if os.path.isdir(target):
         log(f"{name}: fetched already ({target})")
@@ -400,36 +451,51 @@ def fetch(generation_path, name, target):
     feeder = threading.Thread(target=chunks.feed, args=(zstd.stdin,))
     feeder.start()
     started, total = time.time(), 0
+    packed, packer = packable(part, inside, patterns), None
+    if packed:
+        folder_in = os.path.join(unpacked, check_path(inside))
+        os.makedirs(folder_in)
+        packer = Packer(folder_in, packed, inside)
     try:
         with tarfile.open(fileobj=zstd.stdout, mode="r|", bufsize=BLOCK) as tar:
             for member in tar:
                 want = expected.pop(member.name, None)
                 if not want or not member.isreg() or member.size != want["size"]:
                     raise ValueError(f"unexpected file in the archive: {member.name!r}")
-                path = os.path.join(unpacked, member.name)
-                os.makedirs(os.path.dirname(path), exist_ok=True)
                 digest, source = hashlib.sha256(), tar.extractfile(member)
-                with open(path, "xb") as f:
+                if member.name in packed:
                     while block := source.read(BLOCK):
                         digest.update(block)
-                        f.write(block)
-                    # (on the disk before <dir> gets its name: complete after a power cut too)
-                    f.flush()
-                    os.fsync(f.fileno())
+                        packer.process.stdin.write(block)
+                else:
+                    path = os.path.join(unpacked, member.name)
+                    os.makedirs(os.path.dirname(path), exist_ok=True)
+                    with open(path, "xb") as f:
+                        while block := source.read(BLOCK):
+                            digest.update(block)
+                            f.write(block)
+                        # (on the disk before <dir> gets its name: complete after a power cut too)
+                        f.flush()
+                        os.fsync(f.fileno())
+                    os.utime(path, (member.mtime, member.mtime))
                 if digest.hexdigest() != want["sha256"]:
                     raise ValueError(f"{member.name} differs from its checksum")
-                os.utime(path, (member.mtime, member.mtime))
                 total += member.size
         if expected:
             raise ValueError(f"missing in the archive: {', '.join(sorted(expected)[:5])}")
         # (to the end: zstd's own check of the last frame)
         while zstd.stdout.read(BLOCK):
             pass
+        if packer and not packer.close():
+            raise ValueError("packing failed")
     except (ValueError, tarfile.TarError, OSError) as error:
+        cause = chunks.error or error  # (before zstd goes: then the feeder's pipe breaks)
         zstd.kill()
         feeder.join()
         zstd.wait()
-        sys.exit(f"{name}: {chunks.error or error}")
+        if packer:
+            packer.process.communicate()  # (it ends with its input)
+        sys.exit(f"{name}: {cause}")
     feeder.join()
     if zstd.wait() or chunks.error:
         sys.exit(f"{name}: {chunks.error or 'zstd failed'}")
@@ -451,7 +517,7 @@ def main(command, *args):
     elif command == "fetch":
         fetch(*args)
     elif command == "size":
-        print(needed(load(*args)[1]))
+        print(needed(load(*args[:2])[1], *args[2:]))
     else:
         sys.exit(__doc__)
 

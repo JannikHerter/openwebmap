@@ -2,6 +2,7 @@
 // (scripts/setup-packed-files.sh): the "image" is a tar, "mounting" unpacks it. What they
 // stand in for was tried on a Debian 13 host (docs/research/2026-12-packed-data-files.md).
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   copyFileSync,
   existsSync,
@@ -145,6 +146,77 @@ describe("packed-files.sh", () => {
     expect(isLink("graph.tar")).toBe(false);
     expect(readFileSync(join(dir, "graph.tar")).equals(GRAPH)).toBe(true);
     expect(statSync(join(dir, "graph.tar")).mtimeMs).toBe(1_796_000_000_000);
+  });
+
+  it("packs files in subfolders too, and makes plain ones of them again", () => {
+    mkdirSync(join(dir, "bounds"));
+    writeFileSync(join(dir, "bounds/road.bounds"), TIMES);
+    const r = packed(["pack", dir, "graph.tar", "bounds/road.bounds"]);
+    expect(r.code, r.out).toBe(0);
+    expect(readlinkSync(join(dir, "bounds/road.bounds"))).toBe("../packed/bounds.road.bounds");
+    expect(readFileSync(join(dir, "bounds/road.bounds")).equals(TIMES)).toBe(true);
+    expect(packed(["unpack", dir]).code).toBe(0);
+    expect(isLink("bounds/road.bounds") || isLink("graph.tar")).toBe(false);
+    expect(readFileSync(join(dir, "bounds/road.bounds")).equals(TIMES)).toBe(true);
+    expect(existsSync(join(dir, "packed.erofs"))).toBe(false);
+  });
+
+  // what region-release.py leaves when the files were packed while they were downloaded
+  const downloaded = (times = TIMES) => {
+    const files = { "bounds/road.bounds": times, "graph.tar": GRAPH };
+    const source = join(root, "source");
+    mkdirSync(source);
+    let list = "";
+    for (const [name, content] of Object.entries(files)) {
+      const inside = join(source, name.replace("/", "."));
+      writeFileSync(inside, content);
+      utimesSync(inside, 1_796_000_000, 1_796_000_000);
+      const sum = createHash("sha256").update(name === "graph.tar" ? GRAPH : TIMES);
+      list += `${sum.digest("hex")} 1796000000 ${name}\n`;
+    }
+    unlinkSync(join(dir, "graph.tar"));
+    expect(packed(["image", source, join(dir, "packed.erofs")]).code).toBe(0);
+    writeFileSync(join(dir, "packed.sha256"), list);
+  };
+
+  it("puts the files of a downloaded image in their places once they are checked", () => {
+    downloaded();
+    // cut after the first link: once more
+    for (const cut of [true, false]) {
+      const list = readFileSync(join(dir, "packed.sha256"));
+      const r = packed(["adopt", dir]);
+      expect(r.code, r.out).toBe(0);
+      if (cut) {
+        writeFileSync(join(dir, "packed.sha256"), list);
+        unlinkSync(join(dir, "graph.tar"));
+      }
+    }
+    expect(readFileSync(join(dir, "graph.tar")).equals(GRAPH)).toBe(true);
+    expect(readFileSync(join(dir, "bounds/road.bounds")).equals(TIMES)).toBe(true);
+    expect(existsSync(join(dir, "packed.sha256"))).toBe(false);
+    // the swap finds links, and packs nothing again; a plain download has nothing to adopt
+    const calls = log().length;
+    expect(packed(["pack", dir, "graph.tar", "bounds/road.bounds"]).code).toBe(0);
+    expect(packed(["adopt", dir]).code).toBe(0);
+    expect(log()).toHaveLength(calls);
+  });
+
+  it("links nothing if a file in the image isn't the released one, or it can't be mounted", () => {
+    downloaded(Buffer.alloc(2 << 20, "tames "));
+    expect(packed(["adopt", dir], { STUB_HELPER: "mount" }).code).not.toBe(0);
+    const r = packed(["adopt", dir]);
+    expect(r.code).toBe(1);
+    expect(r.out).toContain("isn't the release's bounds/road.bounds");
+    expect(existsSync(join(dir, "graph.tar")) || existsSync(join(dir, "bounds"))).toBe(false);
+    expect(existsSync(join(dir, "packed.sha256"))).toBe(true);
+  });
+
+  it("only packs a download on arrival where the host is set up and wants it", () => {
+    const next = join(root, "valhalla-next");
+    const can = (env: Record<string, string>) => packed(["can", next], env);
+    expect(can({ PACKED_FILES_HELPER: "" }).code).toBe(1);
+    expect(can({ STUB_HELPER: "check" }).code).toBe(1);
+    expect(can({ PACK_GRAPH: "0" }).code).toBe(1);
   });
 
   it("unmounts a folder before it deletes it, and keeps it if that fails", () => {

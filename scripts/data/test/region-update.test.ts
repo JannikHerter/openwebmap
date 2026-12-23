@@ -12,6 +12,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  readlinkSync,
   rmSync,
   statSync,
   utimesSync,
@@ -50,6 +51,7 @@ const meta = (docs: number) =>
   JSON.stringify({ docs, housenumbers: 0, country_codes: ["be", "lu"] });
 
 const sha = (b: Buffer) => createHash("sha256").update(b).digest("hex");
+const MTIME = Math.floor(Date.now() / 1000);
 /** A tar header and the file, as region-release.py packs it. */
 function tarEntry(name: string, content: Buffer) {
   const h = Buffer.alloc(512);
@@ -58,12 +60,7 @@ function tarEntry(name: string, content: Buffer) {
   h.write("0000000\0", 108);
   h.write("0000000\0", 116);
   h.write(`${content.length.toString(8).padStart(11, "0")}\0`, 124);
-  h.write(
-    `${Math.floor(Date.now() / 1000)
-      .toString(8)
-      .padStart(11, "0")}\0`,
-    136,
-  );
+  h.write(`${MTIME.toString(8).padStart(11, "0")}\0`, 136);
   h.write("        ", 148);
   h.write("0", 156);
   h.write("ustar  \0", 257);
@@ -99,7 +96,7 @@ function publish(name = GENERATION, change: Record<string, string> = {}) {
     const tar = [];
     for (const [path, original] of Object.entries(files)) {
       const content = Buffer.from(change[path] ?? original);
-      list.push({ path, size: content.length, sha256: sha(content) });
+      list.push({ path, size: content.length, mtime: MTIME, sha256: sha(content) });
       tar.push(tarEntry(path, content));
     }
     const chunk = zstdCompressSync(Buffer.concat([...tar, Buffer.alloc(1024)]));
@@ -351,6 +348,42 @@ it("forgets a run that failed for good: the next call starts another", async () 
   expect(typo.out).toContain("has no published release data-20261232-1200");
   expect(typo.code).not.toBe(0);
   expect(existsSync(data("jobs/region-update/current"))).toBe(false);
+});
+
+it("packs the graph while it downloads on a host that can, and drops a wrong image", async () => {
+  const graph = "new graph ".repeat(200_000);
+  publish(GENERATION, { "valhalla-next/valhalla_tiles.tar": graph });
+  // stand-ins for pack-stream.py and the root helper: the image is a tar (packed-files.test.ts)
+  script(
+    "scripts/data/pack-stream.py",
+    `[[ $1 != --check ]] || exit 0
+echo "pack-stream" >>"${root}/log"
+t=$(mktemp -d "${root}/XXXX"); cat >"$t/valhalla_tiles.tar"
+[[ $STUB_IMAGE != wrong ]] || echo X >>"$t/valhalla_tiles.tar"
+touch -d "@${MTIME}" "$t/valhalla_tiles.tar"; tar -cf "$1" -C "$t" .`,
+  );
+  script(
+    "bin/helper",
+    `case $1 in
+  mount) tar -xf "$2/packed.erofs" -C "$2/packed" ;;
+  unmount) rm -rf "$2/packed"; mkdir "$2/packed" ;;
+esac`,
+  );
+  const packing = { GENERATION, PACKED_FILES_HELPER: join(root, "bin/helper") };
+  const wrong = await run([], { ...packing, STUB_IMAGE: "wrong" });
+  expect(wrong.code).toBe(1);
+  expect(wrong.out).toContain("the packed graph isn't the release's");
+  expect(read("valhalla/valhalla_tiles.tar")).toBe("old graph");
+  expect(existsSync(data("valhalla-next"))).toBe(false);
+  // once more, with the health check failing first: the graph is staged by then
+  expect((await run([], { ...packing, BROKEN: "routing" })).code).not.toBe(0);
+  expect(readlinkSync(data("valhalla-next/valhalla_tiles.tar"))).toBe("packed/valhalla_tiles.tar");
+  const r = await run([], packing);
+  expect(r.code, r.out).toBe(0);
+  expect(read("valhalla/valhalla_tiles.tar")).toBe(graph);
+  expect(existsSync(data("valhalla/packed.sha256"))).toBe(false);
+  expect(existsSync(data("valhalla-old"))).toBe(false);
+  expect(log().match(/^pack-stream$/gm)).toHaveLength(2);
 });
 
 it("refuses a much smaller layer or index, unless it is wanted", async () => {

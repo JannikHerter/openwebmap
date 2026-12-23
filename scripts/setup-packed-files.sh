@@ -7,7 +7,8 @@
 #
 # Nothing is packed by it: the next swap of a routing graph or a timetable packs the new files
 # (scripts/data/packed-files.sh). It installs
-#   - erofs-utils (mkfs.erofs, which packs)
+#   - erofs-utils (mkfs.erofs, which packs), and fuse3 with python3-fusepy, with which the monthly
+#     update packs the graph while it downloads (scripts/data/pack-stream.py)
 #   - /usr/local/sbin/owm-packed-files, which mounts and unmounts <dir>/packed.erofs on
 #     <dir>/packed for the graph's and the timetables' folders in this checkout's data/,
 #     read-only, and does nothing else
@@ -30,10 +31,10 @@ if ! modprobe erofs || ! grep -qw erofs /proc/filesystems; then
   echo "this kernel has no EROFS: the data files stay as they are" >&2
   exit 1
 fi
-command -v mkfs.erofs >/dev/null || {
+if ! { command -v mkfs.erofs && command -v fusermount3 && python3 -I -c 'import fusepy'; } >/dev/null 2>&1; then
   apt-get update -q
-  DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends erofs-utils
-}
+  DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends erofs-utils fuse3 python3-fusepy
+fi
 
 helper=/usr/local/sbin/owm-packed-files
 {

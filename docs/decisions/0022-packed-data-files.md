@@ -27,6 +27,18 @@ Looked at (measurements: [research](../research/2026-12-packed-data-files.md)):
   a packed file (rsync compresses it to the same size), one script does it for every way the data can
   arrive, and root never mounts an image that came from outside: the key of the daily timetable upload
   must not reach the kernel's file system code.
+- **The monthly graph is packed while it downloads** (`region-update.sh`, `scripts/data/pack-stream.py`), so the
+  plain one never lies on the disk. The server still makes the image itself. mkfs.erofs can't read a
+  stream: a tar on its input it writes to the disk unpacked first. But it opens each file once and reads it from
+  start to end. So a small FUSE folder looks as if the files were there, and a read in it waits for the next bytes of
+  the download. There is no plain file left to compare with, so the image is mounted and every file in it read back
+  and compared with the SHA-256 of the release's `generation.json` before its link appears. Not chosen:
+  - *An image from the build side, with its hash checked.* The hash says that the release has arrived whole, not that
+    it is harmless. Root would mount a file system that a workflow made, and whoever can change that workflow or the
+    release would reach the kernel's code. Now they can only change the files in it, as before.
+  - *Packing part by part, or a plain file whose read parts are punched out while it is packed*: works without FUSE, but
+    the plain file has to arrive in step with the packing, which is the same machinery with more disk.
+- **The lower bounds for long routes (ADR 0023) are packed with the graph**, to 58 %.
 - **The image lies in the data folder and is mounted in it** (`<dir>/packed.erofs` on
   `<dir>/packed`), with links under the files' own names. A mounted folder can be renamed, so the
   swaps, the rollbacks and the containers' bind mounts work as before. What deletes such a folder
@@ -38,7 +50,8 @@ Looked at (measurements: [research](../research/2026-12-packed-data-files.md)):
   unmounts these images in the graph's and the timetables' folders, nothing else, and `owm` may run it
   through `sudo`. A systemd service runs it at boot, before Docker.
 - **Plain files are the fallback everywhere.** They go only after the mounted copy was compared with
-  them. A host without the helper, a failed packing or a failed mount leaves them as they are.
+  them. A host without the helper, a failed packing or a failed mount leaves them as they are. A host that
+  can't pack a stream (no FUSE; it tries a few bytes first) downloads the graph plain and packs it before the swap.
 - **`traffic.tar` stays plain** (live speeds are written into it), with holes where it is zero.
 - **The offline regions no longer need the graph** ([ADR 0018](0018-offline-regions-as-recipes.md)):
   their hard link to it can't cross into the image, and kept the previous graph on the disk.
@@ -47,8 +60,9 @@ Looked at (measurements: [research](../research/2026-12-packed-data-files.md)):
 - Disk on the serve host: the graph 8.4 → 3.6 GB, the timetables 2.25 → 0.54 GB, the kept upload 2.2 GB
   → none, `traffic.tar` 0.76 → 0.22 GB. After a graph update the previous graph (8.4 GB) no longer stays
   until the offline regions are built again. For Europe the graph is ~18 instead of ~42 GB _(estimate)_.
-- The peak hardly changes: during the swap of a graph, the live one, the staged plain one and its image
-  lie there for ~12 min.
+- With `region-update.sh` a new graph needs the disk for its image and two chunks of the download (3.8 GB). With
+  `monthly-update.sh`, which copies the plain graph over, the live one, the staged plain one and its image lie there for
+  ~12 min. So does a daily timetable: its upload, the checked copy and the image.
 - The first read of a part after a restart takes the kernel longer: it unpacks 128 KiB around the page
   for ~0.15 ms, and reads half as much from the disk. The first pass of test requests took 5–6 % longer, later ones
   the same as before.

@@ -960,16 +960,18 @@ generation under way.
 | `search` | the index | 4 GB | 24 GB |
 | `layers` | our layers | 1 GB | 6 GB |
 | `terrain` | every 90 days | 2 GB | 18 GB |
-| `map` | basemap (whole and [slim](#the-tiles-phase) for a while), overview and shields; the graph with its traffic archive and [lower bounds](#long-routes) | 22 + 14 GB | 85 + 58 GB |
+| `map`, first | basemap (whole and [slim](#the-tiles-phase) for a while), overview and shields | 25 GB | 82 GB |
+| `map`, then | the slim basemap still, and the graph with its [lower bounds](#long-routes), [packed on arrival](#packed-data-files), its traffic archive and two chunks of the download | 11 + 12 GB | 39 + 33 GB |
+| the same on a host that can't pack a download | the graph plain, then its image next to it | 11 + 19 GB | 39 + 73 GB |
 | `offline` | the regions' new recipes and search files | 7 GB | 30 GB |
 
 (Seven countries: the box on 2026-12-23. Europe: the sizes of
 [scale-limits](research/2026-12-scale-limits.md) in today's formats.)
 
-The peak is at the end of `map`: the Android app's offline regions are recipes that read the
-basemap and the graph they were made from through hard links, so the previous ones stay until
-`offline` has listed the new regions. For Europe that is ~295 of the 323 GB that can be used: it fits,
-with little to spare. Taken all at once, as `remote-build.sh` stages them, it would be ~330 GB.
+The peak is in `map`, while the basemap is there whole and slim, next to the live one: for Europe ~260 of
+the 323 GB that can be used _(estimate)_. The Android app's offline regions are recipes that read the
+basemap they were made from through a hard link, so the previous one stays until `offline` has
+listed the new regions. Taken all at once, as `remote-build.sh` stages them, it would be ~330 GB.
 The sum, part by part, and what to leave out if it gets too tight:
 [rollout-europe.md](rollout-europe.md#3-what-fits-on-the-server).
 
@@ -987,16 +989,21 @@ Set it up once, as root, in the serving checkout:
 ssh root@<server> 'cd /home/owm/openwebmap && scripts/setup-packed-files.sh'
 ```
 
-It installs `erofs-utils`, a small helper that may only mount and unmount these images, a `sudo`
+It installs `erofs-utils`, `fuse3` and `python3-fusepy`, a small helper that may only mount and unmount these images, a `sudo`
 rule for it, and `owm-packed-files.service`, which mounts them at boot before Docker starts. From
 then on the swaps pack what they are about to put into service (`scripts/data/packed-files.sh`):
 
 - **What it looks like**: `data/valhalla/packed.erofs` is mounted on `data/valhalla/packed`, and
   `valhalla_tiles.tar` is a link to `packed/valhalla_tiles.tar`. The same in `data/transit/live`
   for the `*.bin` files. The containers need no change.
-- **When**: before anything is stopped. Packing takes one core at low priority and 14 MB of memory:
+- **When**: before anything is stopped. Packing takes one core at low priority and 24 MB of memory:
   2.5 min for the timetables, ~12 min for the graph. It needs the unpacked size free on the disk
   for that time.
+- **The monthly graph from GitHub** (`region-update.sh`) is packed while it downloads, with its lower bounds:
+  the plain files never lie on the disk (`scripts/data/pack-stream.py`). Every file is then read back from the mounted
+  image and compared with the checksum in the release. A run that is cut downloads and packs the graph
+  again. Set up before 2026-12-24? Run `setup-packed-files.sh` once more: it adds `fuse3` and `python3-fusepy`.
+  Until then the log says `can't be packed while it downloads here`, and the graph arrives plain, as before.
 - **If something fails**, the plain files stay and the swap goes on with them (`WARNING: … stays
   unpacked` in its log). A plain file only goes once its mounted copy was compared with it byte for
   byte. A host that isn't set up keeps plain files.
