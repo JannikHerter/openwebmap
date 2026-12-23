@@ -3,6 +3,8 @@ import { join } from "node:path";
 import { inflateRawSync } from "node:zlib";
 import type { ForecastDay, ForecastHour, ForecastResponse, ForecastSky } from "@openwebmap/shared";
 import { distanceM } from "@openwebmap/shared/geo";
+import { weekHour } from "@openwebmap/shared/week";
+import { zoneAt } from "@openwebmap/shared/zone-at";
 import { regionWithMargin } from "../region.ts";
 import { type PackedForecast, type ParsedForecast, packForecast, unpackForecast } from "./hours.ts";
 import type { MetnoForecasts } from "./metno.ts";
@@ -194,18 +196,6 @@ const DAY_PRIORITY: ForecastSky[] = [
   "fog",
 ];
 
-const dateFmt = new Intl.DateTimeFormat("sv-SE", {
-  timeZone: "Europe/Berlin",
-  year: "numeric",
-  month: "2-digit",
-  day: "2-digit",
-});
-const hourFmt = new Intl.DateTimeFormat("en-GB", {
-  timeZone: "Europe/Berlin",
-  hour: "2-digit",
-  hourCycle: "h23",
-});
-
 const round1 = (n: number) => Math.round(n * 10) / 10;
 
 /** The hourly forecast in a MOSMIX KML. */
@@ -235,12 +225,12 @@ export function parseMosmix(kml: string): ParsedForecast {
   return { issued, hours };
 }
 
-/** Days (local dates) from hourly values: min, max, rain and the day's sky (07–21 h). */
-export function daysOf(hours: ForecastHour[], maxDays = 7): ForecastDay[] {
+/** Days (dates in the place's zone) from hourly values: min, max, rain and the day's sky (07–21 h). */
+export function daysOf(hours: ForecastHour[], timeZone: string, maxDays = 7): ForecastDay[] {
   const byDate = new Map<string, ForecastHour[]>();
   for (const h of hours) {
     // a value is for the hour before its time: 00:00 belongs to the day before
-    const date = dateFmt.format(new Date(Date.parse(h.time) - 1));
+    const date = weekHour(Date.parse(h.time) - 1, timeZone).date;
     const list = byDate.get(date) ?? [];
     list.push(h);
     byDate.set(date, list);
@@ -251,7 +241,7 @@ export function daysOf(hours: ForecastHour[], maxDays = 7): ForecastDay[] {
     if (list.length < 12 && days.length) continue;
     const temps = list.map((h) => h.tempC);
     const daytime = list.filter((h) => {
-      const hour = Number(hourFmt.format(new Date(h.time)));
+      const hour = weekHour(Date.parse(h.time), timeZone).hour;
       return hour >= 7 && hour <= 21;
     });
     const counts = new Map<ForecastSky, number>();
@@ -358,10 +348,11 @@ export class ForecastService {
     if (lon < AREA.west || lon > AREA.east || lat < AREA.south || lat > AREA.north)
       return undefined;
     const placeM = await this.heightAt?.(lon, lat);
+    const timeZone = zoneAt([lon, lat]);
     const near = nearestStations(lon, lat, 3, MAX_STATION_KM, allStations(), placeM);
     for (const s of near) {
       // a failure is logged by `station`, once
-      const answer = answerOf(await this.station(s.id).catch(() => undefined), now);
+      const answer = answerOf(await this.station(s.id).catch(() => undefined), timeZone, now);
       if (answer)
         return {
           source: "dwd",
@@ -370,14 +361,14 @@ export class ForecastService {
         };
     }
     if (near.length || !credit.includes("metno")) return undefined;
-    const answer = answerOf(await this.metno?.at(lon, lat, placeM), now);
+    const answer = answerOf(await this.metno?.at(lon, lat, placeM), timeZone, now);
     return answer && { source: "metno", ...answer };
   }
 }
 
-/** What is ahead of a forecast; undefined when nothing is. */
-function answerOf(forecast: ParsedForecast | undefined, now: number) {
+/** What is ahead of a forecast, its days by the place's clock; undefined when nothing is. */
+function answerOf(forecast: ParsedForecast | undefined, timeZone: string, now: number) {
   const ahead = forecast?.hours.filter((h) => Date.parse(h.time) > now);
   if (!forecast || !ahead?.length) return undefined;
-  return { issued: forecast.issued, hours: ahead.slice(0, 24), days: daysOf(ahead) };
+  return { issued: forecast.issued, hours: ahead.slice(0, 24), days: daysOf(ahead, timeZone) };
 }

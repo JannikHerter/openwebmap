@@ -1028,6 +1028,8 @@
     <string name="causeObstruction">Obstruction</string>
     <string name="causeWeather">Weather</string>
     <string name="arriveAround">arrive %1$s</string>
+    <string name="localTime">%1$s local time</string>
+    <string name="localTimes">Times are local to each stop.</string>
     <string name="chooseCategory">Choose one or more categories.</string>
     <!-- the timeline (docs/research/2026-12-timeline.md) -->
     <string name="timeline">Timeline</string>

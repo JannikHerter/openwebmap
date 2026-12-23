@@ -72,7 +72,7 @@ export class OccupancyStore {
             count: last.count,
             ...(last.level ? { level: last.level } : {}),
           };
-        const typical = this.history.typical(key, now, timeZone);
+        const typical = this.history.typical(key, timeZone, now);
         if (!live && !typical) continue;
         venues[osm] = {
           source,

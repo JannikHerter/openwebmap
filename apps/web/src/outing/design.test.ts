@@ -8,6 +8,7 @@ import { type DesignDeps, designTour, hikingDay, type StartDto, spread } from ".
 
 const H = 3_600_000;
 const M = 60;
+const DEVICE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 const T0 = Date.UTC(2026, 11, 12, 7, 0);
 const HOME: LngLat = [10.0, 52.0];
 const GOAL: Place = { id: "peak", name: "Brocken", lngLat: [10.6156, 51.7991] };
@@ -63,9 +64,9 @@ const input = (approach: "transit" | "car", time: TransitTime = { arriveBy: fals
 describe("hikingDay", () => {
   it("starts now in the morning, else at 08:00 (the next day after 10:00)", () => {
     const at = (day: number, h: number, m = 0) => new Date(2026, 11, day, h, m).getTime();
-    expect(hikingDay(at(12, 7, 30))).toBe(at(12, 7, 30));
-    expect(hikingDay(at(12, 18, 20))).toBe(at(13, 8));
-    expect(hikingDay(at(12, 0, 30))).toBe(at(12, 8));
+    expect(hikingDay(at(12, 7, 30), DEVICE)).toBe(at(12, 7, 30));
+    expect(hikingDay(at(12, 18, 20), DEVICE)).toBe(at(13, 8));
+    expect(hikingDay(at(12, 0, 30), DEVICE)).toBe(at(12, 8));
   });
 });
 

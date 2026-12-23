@@ -11,6 +11,7 @@ import {
 } from "../lib/geo.ts";
 import { REQUEST_TIMEOUT_MS, savesData, slowConnection, withTimeout } from "../lib/http.ts";
 import { speechLocale, tSpeech } from "../lib/i18n.ts";
+import { loadZones } from "../lib/zone.ts";
 import type { TransitTime } from "../state.tsx";
 import { fetchPlannedAlong } from "../traffic/api.ts";
 import { routeEventMatcher } from "../traffic/routeEvents.ts";
@@ -661,12 +662,12 @@ const NEARBY = {
 };
 
 /**
- * Valhalla reads `date_time` as local time at the start of the route. All countries we
- * cover share one time zone, whatever zone the browser is in.
+ * Valhalla reads `date_time` as local time without a zone: at the start for a departure, at the
+ * destination for an arrival, whatever zone the browser is in.
  */
-export function valhallaDateTime(ms: number): string {
+export function valhallaDateTime(ms: number, timeZone: string): string {
   return new Intl.DateTimeFormat("sv-SE", {
-    timeZone: "Europe/Berlin",
+    timeZone,
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
@@ -679,9 +680,16 @@ export function valhallaDateTime(ms: number): string {
 }
 
 /** type 0 = leave now (live and time-dependent speeds), 1 = depart at, 2 = arrive by. */
-function dateTime(when: TransitTime | undefined) {
-  if (when?.time === undefined) return { type: 0 };
-  return { type: when.arriveBy ? 2 : 1, value: valhallaDateTime(when.time) };
+function dateTime(when: TransitTime | undefined, waypoints: LngLat[]) {
+  const { time, arriveBy } = when ?? {};
+  if (time === undefined) return { type: 0 };
+  const place = (arriveBy ? waypoints.at(-1) : waypoints[0]) as LngLat;
+  const zones = loadZones([place]);
+  const on = (zoneAt: (p: LngLat) => string) => ({
+    type: arriveBy ? 2 : 1,
+    value: valhallaDateTime(time, zoneAt(place)),
+  });
+  return zones instanceof Promise ? zones.then(on) : on(zones);
 }
 
 /**
@@ -739,6 +747,9 @@ async function request(
       ...extra.weights,
       ...(extra.throughClosures && { ignore_closures: true }),
     };
+  const time = mode === "auto" && timed ? dateTime(when, waypoints) : undefined;
+  // no wait where there is nothing to wait for: the shown route is asked for first
+  const date_time = time instanceof Promise ? await time : time;
   const body = {
     locations: waypoints.map(([lon, lat], i) => ({
       lon,
@@ -766,7 +777,7 @@ async function request(
     (detail === "alternates" || (detail === "summary" && extra.throughClosures))
       ? { alternates: 2 }
       : {}),
-    ...(mode === "auto" && timed ? { date_time: dateTime(when) } : {}),
+    ...(date_time ? { date_time } : {}),
     // hills matter for bikes and on foot: elevation profile in the route details
     ...(mode !== "auto" && (detail === "alternates" || extra.elevation)
       ? { elevation_interval: ELEVATION_INTERVAL_M }

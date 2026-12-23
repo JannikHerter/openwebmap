@@ -51,7 +51,7 @@ describe("MOSMIX", () => {
 
   it("sums up days in local time", () => {
     const f = parseMosmix(unzipFirst(kmz).toString("latin1"));
-    const days = daysOf(f.hours);
+    const days = daysOf(f.hours, "Europe/Berlin");
     expect(days).toHaveLength(7);
     expect(days[0]?.date).toBe("2026-11-27");
     for (const d of days) expect(d.maxC).toBeGreaterThanOrEqual(d.minC);

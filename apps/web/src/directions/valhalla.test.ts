@@ -251,11 +251,28 @@ describe("climb", () => {
 
 describe("valhallaDateTime", () => {
   it("gives local time in the region, in winter and summer", () => {
-    expect(valhallaDateTime(Date.parse("2026-12-01T07:00:00Z"))).toBe("2026-12-01T08:00");
-    expect(valhallaDateTime(Date.parse("2026-07-01T07:00:00Z"))).toBe("2026-07-01T09:00");
+    expect(valhallaDateTime(Date.parse("2026-12-01T07:00:00Z"), "Europe/Berlin")).toBe(
+      "2026-12-01T08:00",
+    );
+    expect(valhallaDateTime(Date.parse("2026-07-01T07:00:00Z"), "Europe/Berlin")).toBe(
+      "2026-07-01T09:00",
+    );
+  });
+  it("gives the time on the clocks of another zone, also on the days they change", () => {
+    const at = Date.parse("2026-12-01T07:00:00Z");
+    expect(valhallaDateTime(at, "Europe/Lisbon")).toBe("2026-12-01T07:00");
+    expect(valhallaDateTime(at, "Europe/Helsinki")).toBe("2026-12-01T09:00");
+    expect(valhallaDateTime(Date.parse("2027-03-28T00:59Z"), "Europe/Lisbon")).toBe(
+      "2027-03-28T00:59",
+    );
+    expect(valhallaDateTime(Date.parse("2027-03-28T01:00Z"), "Europe/Lisbon")).toBe(
+      "2027-03-28T02:00",
+    );
   });
   it("writes midnight as 00:00 and rolls over the date", () => {
-    expect(valhallaDateTime(Date.parse("2026-12-31T23:00:00Z"))).toBe("2027-01-01T00:00");
+    expect(valhallaDateTime(Date.parse("2026-12-31T23:00:00Z"), "Europe/Berlin")).toBe(
+      "2027-01-01T00:00",
+    );
   });
 });
 

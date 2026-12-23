@@ -44,6 +44,7 @@ import org.openwebmap.app.core.geo.encodePolyline
 import org.openwebmap.app.core.geo.insideOtherCountry
 import org.openwebmap.app.core.geo.lineLength
 import org.openwebmap.app.core.geo.pointAlong
+import org.openwebmap.app.core.geo.zoneAt
 import org.openwebmap.app.core.model.BikeType
 import org.openwebmap.app.core.model.CongestionLevel
 import org.openwebmap.app.core.model.CongestionSpan
@@ -751,21 +752,20 @@ fun speedLimitAt(spans: List<SpeedLimitSpan>, alongM: Double): SpeedLimit {
 }
 
 /**
- * Valhalla's `date_time` for a piece of a route reached `afterS` from now: whole minutes of
- * German local time (Valhalla reads it as local time; all our countries share one zone).
- * Within the first half minute "now" is exact. (Web: routeTraffic.ts, departure.)
+ * Valhalla's `date_time` for a piece of a route that begins at `from`, reached `afterS` from
+ * now, on the clock there. Valhalla takes whole minutes; within the first half minute "now" is
+ * exact. (Web: routeTraffic.ts, departure.)
  */
-internal fun departure(nowMs: Long, afterS: Double): JsonObject = buildJsonObject {
+internal fun departure(nowMs: Long, afterS: Double, from: LngLat): JsonObject = buildJsonObject {
     if (afterS < 30) {
         put("type", 0)
     } else {
         val atMs = Math.round((nowMs + afterS * 1000) / 60_000.0) * 60_000
         put("type", 1)
-        put("value", VALHALLA_TIME.format(Instant.ofEpochMilli(atMs).atZone(GERMANY)))
+        put("value", valhallaDateTime(atMs, zoneAt(from)))
     }
 }
 
-private val GERMANY = ZoneId.of("Europe/Berlin")
 private val VALHALLA_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm")
 
 /** Intermediate stops, relative to the first vertex of the shape we are tracing. */
@@ -826,8 +826,11 @@ data class PlannedTime(val atMs: Long, val arriveBy: Boolean = false)
 /** Both of these options would require extra lookups for each departure. */
 fun RouteOptions.canCompareDepartures(): Boolean = !avoidPlanned && routeSpeed(TravelMode.CAR) == null
 
-/** Valhalla reads `date_time` as local time at the start of the route: all of our countries share one zone. */
-internal fun valhallaDateTime(ms: Long): String = VALHALLA_TIME.format(Instant.ofEpochMilli(ms).atZone(GERMANY))
+/**
+ * Valhalla reads `date_time` as local time without a zone: at the start for a departure, at the
+ * destination for an arrival, whatever zone the phone is in.
+ */
+internal fun valhallaDateTime(ms: Long, zone: ZoneId): String = VALHALLA_TIME.format(Instant.ofEpochMilli(ms).atZone(zone))
 
 /**
  * Spots along a scheduled closure for `exclude_locations`, in its driving direction: a
@@ -1043,7 +1046,7 @@ class Router(
                         put("type", 0)
                     } else {
                         put("type", if (planned.arriveBy) 2 else 1)
-                        put("value", valhallaDateTime(planned.atMs))
+                        put("value", valhallaDateTime(planned.atMs, zoneAt(if (planned.arriveBy) waypoints.last() else waypoints.first())))
                     }
                 }
             }
@@ -2196,7 +2199,7 @@ class Router(
                 put("shape_match", "walk_or_snap")
                 put("costing", costingFor(mode, options))
                 put("costing_options", costingOptions(mode, options, live = true))
-                put("date_time", departure(nowMs, total))
+                put("date_time", departure(nowMs, total, points.first()))
                 put("directions_type", "none")
             }
             val res = try {

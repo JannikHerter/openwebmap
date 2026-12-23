@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import type { ParkingSite, WeeklyOccupancy } from "@openwebmap/shared";
 import { weekHour } from "@openwebmap/shared/week";
+import { zoneAt } from "@openwebmap/shared/zone-at";
 
 /**
  * "Usually busy", learnt from the live counts the operators publish (no visitor data).
@@ -72,15 +73,20 @@ export class OccupancyHistory {
 
   /** One live count per site (sites without a usable count are skipped). */
   record(sites: ParkingSite[], now = Date.now()): void {
-    const time = weekHour(now);
+    // the hour on the clock of each site, and one conversion per zone
+    const times = new Map<string, ReturnType<typeof weekHour>>();
     for (const site of sites) {
       const share = shareTaken(site);
-      if (share !== undefined) this.recordValue(site.id, share, time);
+      if (share === undefined) continue;
+      const zone = zoneAt(site.lngLat);
+      const time = times.get(zone) ?? weekHour(now, zone);
+      times.set(zone, time);
+      this.recordValue(site.id, share, time);
     }
   }
 
   /** A count of people, in the hour it was taken on the venue's own clock. */
-  recordCount(id: string, count: number, timestamp: number, timeZone?: string): void {
+  recordCount(id: string, count: number, timestamp: number, timeZone: string): void {
     if ((this.sites.get(id)?.lastReading ?? 0) >= timestamp) return;
     this.recordValue(id, count, weekHour(timestamp, timeZone), timestamp);
   }
@@ -119,7 +125,7 @@ export class OccupancyHistory {
     this.dirty = true;
   }
 
-  typical(id: string, now = Date.now(), timeZone?: string): WeeklyOccupancy | undefined {
+  typical(id: string, timeZone: string, now = Date.now()): WeeklyOccupancy | undefined {
     const entry = this.sites.get(id);
     if (!entry) return undefined;
     const today = weekHour(now, timeZone).date;

@@ -1133,5 +1133,8 @@
   "transitBike": "Emporter mon vélo",
   "transitBikeNote": "Uniquement les trajets qui acceptent les vélos. Là où l’exploitant ne dit rien, nous supposons que les trains régionaux, S-Bahn, métros, tramways et bateaux les acceptent, mais pas les grandes lignes ni les bus : vérifiez auprès de l’exploitant, et s’il faut un billet vélo.",
   "transitParkRide": "En voiture jusqu’à un parking relais",
-  "transitParkRideNote": "Roule jusqu’à un parking relais d’OpenStreetMap, à 25 minutes environ au plus, puis rejoint l’arrêt à pied. La voiture y reste : le retour n’est pas planifié."
+  "transitParkRideNote": "Roule jusqu’à un parking relais d’OpenStreetMap, à 25 minutes environ au plus, puis rejoint l’arrêt à pied. La voiture y reste : le retour n’est pas planifié.",
+  "localTime": "{time}, heure locale",
+  "localTimeLabel": "heure locale",
+  "localTimes": "Horaires à l’heure locale de chaque arrêt."
 }

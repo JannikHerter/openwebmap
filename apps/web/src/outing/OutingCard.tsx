@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import type { Route, RouteOptions, StreetMode } from "../directions/valhalla.ts";
-import { formatDuration, formatTime } from "../lib/format.ts";
+import { formatDuration, formatTimeAt } from "../lib/format.ts";
 import type { LngLat } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
+import { useZoneAt } from "../lib/zone.ts";
 import { useMap } from "../map/MapView.tsx";
 import { updateOverlay } from "../map/overlay.ts";
 import { LABELS_START_LAYER } from "../map/style.ts";
@@ -20,8 +21,6 @@ import {
   type OutingSettings,
   planOuting,
 } from "./outing.ts";
-
-const time = (ms: number) => formatTime(new Date(ms));
 
 const APPROACH_LABEL = {
   transit: "outingByTransit",
@@ -79,17 +78,25 @@ function Timeline({
   plan,
   route,
   approach,
+  home,
   homeName,
 }: {
+  home: LngLat;
   plan: OutingPlan;
   route: Route;
   approach: ApproachMode;
   homeName: string;
 }) {
+  const zoneAt = useZoneAt();
+  // each time on the clock of its place
+  const at = (place: LngLat) => (ms: number) => formatTimeAt(ms, zoneAt(place));
+  const atHome = at(home);
+  const atStart = at(route.shape[0] ?? home);
+  const atEnd = at(route.shape.at(-1) ?? home);
   return (
     <ol className="outing-timeline">
       <li>
-        <span className="outing-time">{time(plan.approach.start)}</span>
+        <span className="outing-time">{atHome(plan.approach.start)}</span>
         <div>
           <strong>{t("outingApproach")}</strong>
           <span className="muted"> · {t("outingFromPlace", { place: homeName })}</span>
@@ -104,7 +111,7 @@ function Timeline({
         </div>
       </li>
       <li>
-        <span className="outing-time">{time(plan.tourStart)}</span>
+        <span className="outing-time">{atStart(plan.tourStart)}</span>
         <div>
           {plan.tourDin ? (
             <>
@@ -121,11 +128,11 @@ function Timeline({
               <div>{t("outingTourTime", { duration: formatDuration(plan.tourS) })}</div>
             </>
           )}
-          <div className="muted">{t("outingTourEnds", { time: time(plan.tourEnd) })}</div>
+          <div className="muted">{t("outingTourEnds", { time: atEnd(plan.tourEnd) })}</div>
         </div>
       </li>
       <li>
-        <span className="outing-time">{plan.ret ? time(plan.ret.start) : "–"}</span>
+        <span className="outing-time">{plan.ret ? atEnd(plan.ret.start) : "–"}</span>
         <div>
           <strong>{t("outingReturn")}</strong>
           {plan.ret ? (
@@ -133,7 +140,7 @@ function Timeline({
               <div>
                 <LegLine leg={plan.ret} back />
               </div>
-              <div className="muted">{t("outingHomeAt", { time: time(plan.ret.end) })}</div>
+              <div className="muted">{t("outingHomeAt", { time: atHome(plan.ret.end) })}</div>
             </>
           ) : (
             <div>{t("outingNoReturn")}</div>
@@ -141,7 +148,7 @@ function Timeline({
           {plan.lastReturn ? (
             <div className="muted">
               {t(approach === "car" || plan.parking ? "outingLastToCar" : "outingLastReturn", {
-                time: time(plan.lastReturn.start),
+                time: atEnd(plan.lastReturn.start),
               })}
             </div>
           ) : null}
@@ -273,8 +280,14 @@ export function OutingCard({
       {plan && status === "done" && mode === "bicycle" && outing.approach !== "car" ? (
         <p className="muted">{t("transitBikeNote")}</p>
       ) : null}
-      {plan && status === "done" ? (
-        <Timeline plan={plan} route={route} approach={outing.approach} homeName={homeName} />
+      {plan && homeAt && status === "done" ? (
+        <Timeline
+          home={homeAt}
+          plan={plan}
+          route={route}
+          approach={outing.approach}
+          homeName={homeName}
+        />
       ) : null}
     </section>
   );

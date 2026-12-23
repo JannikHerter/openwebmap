@@ -13,6 +13,7 @@ import org.openwebmap.app.core.api.TransitPlan
 import org.openwebmap.app.core.api.TransitQuery
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.distanceM
+import org.openwebmap.app.core.geo.zoneAt
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.core.model.RouteOptions
@@ -115,8 +116,8 @@ fun bestItinerary(itineraries: List<TransitItinerary>, arriveBy: Boolean): Trans
     return if (arriveBy) usable.maxByOrNull { it.start } else usable.minByOrNull { it.end }
 }
 
-/** The end of the local day `ms` falls on (23:59): "the last connection home that day" (web: the same). */
-fun endOfDay(ms: Long, zone: ZoneId = ZoneId.systemDefault()): Long =
+/** The end of the day `ms` falls on in a zone (23:59): "the last connection home that day" (web: the same). */
+fun endOfDay(ms: Long, zone: ZoneId): Long =
     Instant.ofEpochMilli(ms).atZone(zone).withHour(23).withMinute(59).withSecond(0).withNano(0).toInstant().toEpochMilli()
 
 /** The requests an Outing needs (AppViewModel: the transit service, the router, the geocoder). */
@@ -192,6 +193,7 @@ suspend fun planOuting(input: OutingInput, deps: OutingDeps, now: Long = System.
     val (tourS, tourDin) = tourDuration(input.tour, input.options.wheelchair)
     val tourMs = (tourS * 1000).roundToLong()
     val time = input.timeMs ?: now
+    val homeZone = zoneAt(input.home)
     val arriveBy = input.arriveBy && input.timeMs != null
     val walking = RouteOptions(wheelchair = input.options.wheelchair)
     // between the car and a bike Tour it is ridden
@@ -201,7 +203,7 @@ suspend fun planOuting(input: OutingInput, deps: OutingDeps, now: Long = System.
 
     if (input.approach != ApproachMode.CAR) {
         val parkRide = input.approach == ApproachMode.PARK_RIDE
-        val expectedEnd = endOfDay(time)
+        val expectedEnd = endOfDay(time, homeZone)
         val firstTry = CompletableDeferred<Unit>()
         val outward = async {
             try {
@@ -235,7 +237,7 @@ suspend fun planOuting(input: OutingInput, deps: OutingDeps, now: Long = System.
         }
         val backTo = parking?.lngLat ?: input.home
         // the day of the Outing is the day it starts: a connection the next morning is no way back
-        val dayEnd = endOfDay(approach.start)
+        val dayEnd = endOfDay(approach.start, homeZone)
         // If this already failed when the Approach arrives, do the ordinary lookup.
         val failedEarly = pending?.isCompleted == true && pending.await().isFailure
         val usePending = parking == null && dayEnd == expectedEnd && !failedEarly
@@ -289,7 +291,7 @@ suspend fun planOuting(input: OutingInput, deps: OutingDeps, now: Long = System.
     val tourEnd = tourStart + tourMs
 
     // back to the car: walk when it is close or quicker, else public transport
-    val dayEnd = endOfDay(start)
+    val dayEnd = endOfDay(start, homeZone)
     val toCar = distanceM(tourTo, car)
     var lastBack: OutingLeg? = null
     val back: OutingLeg? = when {

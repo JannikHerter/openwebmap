@@ -1,5 +1,5 @@
 // @vitest-environment page
-import { expect, test } from "vitest";
+import { expect, onTestFinished, test, vi } from "vitest";
 import { type AppOptions, change, click, openApp, screen, waitFor } from "../test/app.tsx";
 import { driveRoutes } from "../test/drive.ts";
 import connections from "./fixtures/plan-koeln-duesseldorf.json" with { type: "json" };
@@ -89,7 +89,9 @@ test("local and regional transport only holds for every plan, a reload and a sha
 });
 
 test("a shared transit link restores mode and 'arrive by' time", async () => {
-  // next Monday 08:30 local time
+  vi.stubEnv("TZ", "Europe/Berlin");
+  onTestFinished(() => void vi.unstubAllEnvs());
+  // next Monday 08:30 in Düsseldorf
   const at = new Date();
   at.setDate(at.getDate() + ((8 - at.getDay()) % 7 || 7));
   at.setHours(8, 30, 0, 0);

@@ -149,7 +149,7 @@ time only.
   numbers, 2.5 kB each: `hours.ts`), and answers the next 24
   hours (temperature `TTT`, precipitation `RR1c`, wind `FF`, sky from the significant
   weather `ww` and cloud cover `N`) and up to 7 days (min/max, rain, the day's most notable
-  weather between 07 and 21 h, Europe/Berlin dates). A value belongs to the hour before its
+  weather between 07 and 21 h, dates on the place's clock, [time-zones.md](time-zones.md)). A value belongs to the hour before its
   time stamp. Place cards show it under "Weather".
 - **Which station:** the nearest, unless it lies far above or below the place. Many stations
   are on summits (Brocken 1,142 m, Großer Arber 1,446 m, Hornisgrinde 1,119 m …), and a summit

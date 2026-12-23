@@ -4,6 +4,7 @@ import kotlinx.serialization.Serializable
 import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.distanceM
+import org.openwebmap.app.core.geo.zoneAt
 import java.time.Instant
 import java.time.ZoneId
 
@@ -171,13 +172,10 @@ fun freeLabel(site: ParkingSite): FreeSpaces? {
 }
 
 
-/** The region's time zone: DE, NL, BE and LU share it (packages/shared week.ts). */
-internal val REGION_ZONE: ZoneId = ZoneId.of("Europe/Berlin")
-
-/** Weekday (0 = Monday) and hour (0–23) in local time, the region's by default (web: shared `weekHour`). */
+/** Weekday (0 = Monday) and hour (0–23) on the clocks of a zone (web: shared `weekHour`). */
 data class WeekHour(val day: Int, val hour: Int)
 
-fun weekHour(ms: Long, zone: ZoneId = REGION_ZONE): WeekHour {
+fun weekHour(ms: Long, zone: ZoneId): WeekHour {
     val t = Instant.ofEpochMilli(ms).atZone(zone)
     return WeekHour(t.dayOfWeek.value - 1, t.hour)
 }
@@ -201,7 +199,7 @@ private const val UNUSUAL_POINTS = 15
 /** Right now against the usual for this hour (web: `nowVsUsual`); null without both. */
 fun nowVsUsual(site: ParkingSite, typical: ParkingTypical, nowMs: Long): NowVsUsual? {
     val live = percentTaken(site) ?: return null
-    val (day, hour) = weekHour(nowMs)
+    val (day, hour) = weekHour(nowMs, zoneAt(site.at))
     val usual = typical.week.getOrNull(day)?.getOrNull(hour) ?: return null
     val diff = live - usual
     val verdict = when {

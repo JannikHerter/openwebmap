@@ -2,6 +2,8 @@ import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ParkingResponse, ParkingSite, ParkingTypical } from "@openwebmap/shared";
 import { distanceM } from "@openwebmap/shared/geo";
+import { REGION_TIME_ZONE } from "@openwebmap/shared/week";
+import { zoneAt } from "@openwebmap/shared/zone-at";
 import type { OccupancyHistory } from "./occupancy-history.ts";
 
 /**
@@ -400,7 +402,9 @@ export class ParkingStore {
 
   /** How full a car park usually is, from the counts recorded so far. */
   typical(id: string): ParkingTypical | undefined {
-    return this.history?.typical(id);
+    const site = [this.de, this.gent, this.nl].flat().find((s) => s.id === id);
+    // (a car park the feeds have dropped is only asked for from an old card)
+    return this.history?.typical(id, site ? zoneAt(site.lngLat) : REGION_TIME_ZONE);
   }
 
   /**

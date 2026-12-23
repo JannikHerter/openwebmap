@@ -199,6 +199,7 @@ import org.openwebmap.app.core.trip.rankMeetingPlaces
 import org.openwebmap.app.core.trip.roundTripPoints
 import org.openwebmap.app.core.text.parseTrack
 import org.openwebmap.app.core.geo.lineLength
+import org.openwebmap.app.core.geo.zoneAt
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -340,6 +341,8 @@ data class TourDesign(
     val suggestions: List<TourSuggestion> = emptyList(),
     /** Starts found near the goal (with none of them a connection there and back: says so). */
     val starts: Int = 0,
+    /** Where the trips leave: their times are on the clock there. */
+    val home: LngLat? = null,
 )
 
 /** Stages being asked, there, or why not (no home known, failed, the service has no hiking routes). */
@@ -608,7 +611,7 @@ data class UiState(
     val categoryFilterBase: List<Place>
         get() = if (nearbyHours == null && chargerFilters.isEmpty()) categoryPlaces
         else {
-            val at = nearbyHours?.clock()
+            val at = nearbyHours?.at()
             categoryPlaces.filter { p ->
                 (at == null || p.isOpenAt(at)) &&
                     // the plug filters are the charging stations': the other kinds stay
@@ -2348,7 +2351,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val state = _ui.value
                 val (answer, feedRadiusKm) = c.computeForServer(server) {
                     val ask = state.nearbyAsk
-                    val at = state.nearbyHours?.clock()
+                    val at = state.nearbyHours?.at()
                     c.geocoder.nearbyPlaces(
                         categories, center, radiusKm, ask?.activeCuisine, ask?.activeFilters.orEmpty(),
                         hasIndex = c.offlineSearch.available().isNotEmpty(),
@@ -3415,6 +3418,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val home = c.places.places.value.saved.firstOrNull { it.label == PlaceLabel.HOME }?.place?.lngLat
                 ?: c.location.awaitRecentFix(15_000)?.lngLat
                 ?: return@launch done(OutingStatus.NO_START)
+            _ui.update { u -> u.copy(tourDesign = u.tourDesign?.copy(home = home)) }
             val s = _ui.value
             // a Tour is a hike: the hiking level chosen counts, a wheelchair doesn't hike up
             val input = DesignInput(goal, home, approach, s.tripTime, s.arriveBy, routing.copy(wheelchair = false), prefs.value.regionalOnly)
@@ -3456,7 +3460,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * else this morning or the next.
      */
     fun showHikes(route: HikesRoute? = null) {
-        _ui.update { it.copy(hikes = HikesUi(timeMs = it.tripTime ?: hikingDay(System.currentTimeMillis()), route = route)) }
+        // this morning where the trip or the route begins
+        val start = route?.at ?: c.places.places.value.saved.firstOrNull { it.label == PlaceLabel.HOME }?.place?.lngLat
+        val zone = start?.let(::zoneAt) ?: java.time.ZoneId.systemDefault()
+        _ui.update { it.copy(hikes = HikesUi(timeMs = it.tripTime ?: hikingDay(System.currentTimeMillis(), zone), route = route)) }
         push(Panel.HIKES)
         loadHikes()
     }

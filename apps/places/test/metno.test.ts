@@ -39,7 +39,7 @@ describe("MET Norway's forecast", () => {
     const evening = hours.filter((h) => h.time > "2027-01-01T18:01");
     expect(evening.map((h) => h.precipMm)).toEqual(Array(6).fill(0.05));
     // a week of whole days
-    expect(daysOf(hours)).toHaveLength(7);
+    expect(daysOf(hours, "Europe/Oslo")).toHaveLength(7);
   });
 
   it("names the sky from MET Norway's symbols", () => {

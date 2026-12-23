@@ -2,6 +2,7 @@ import { HOUR } from "../lib/format.ts";
 import type { LngLat } from "../lib/geo.ts";
 import { locale } from "../lib/i18n.ts";
 import { countryAt, germanStateCode } from "../lib/region.ts";
+import { loadZones } from "../lib/zone.ts";
 import { nextChange, openAt, simpleSchedule, type WeekSchedule } from "./simpleHours.ts";
 
 /** Where a place is, for its public and school holidays: country, and the state if known. */
@@ -34,38 +35,41 @@ export interface OpeningInfo {
   week: Array<{ label: string; ranges: string; today: boolean }>;
 }
 
-/** All our countries keep Central European time (with the same summer time). */
-export const PLACE_ZONE = "Europe/Brussels";
-const zoneFormat = (timeZone: string) =>
-  new Intl.DateTimeFormat("en-US", {
-    timeZone,
-    hourCycle: "h23",
-    year: "numeric",
-    month: "numeric",
-    day: "numeric",
-    hour: "numeric",
-    minute: "numeric",
-    second: "numeric",
-  });
-const regionParts = zoneFormat(PLACE_ZONE);
+const zoneFormats = new Map<string, Intl.DateTimeFormat>();
 
-function placeParts(at: Date | number, timeZone = PLACE_ZONE) {
-  const zoneParts = timeZone === PLACE_ZONE ? regionParts : zoneFormat(timeZone);
-  return Object.fromEntries(zoneParts.formatToParts(at).map((x) => [x.type, Number(x.value)]));
+function placeParts(at: Date | number, timeZone: string) {
+  let format = zoneFormats.get(timeZone);
+  if (!format) {
+    format = new Intl.DateTimeFormat("en-US", {
+      timeZone,
+      hourCycle: "h23",
+      year: "numeric",
+      month: "numeric",
+      day: "numeric",
+      hour: "numeric",
+      minute: "numeric",
+      second: "numeric",
+    });
+    zoneFormats.set(timeZone, format);
+  }
+  return Object.fromEntries(format.formatToParts(at).map((x) => [x.type, Number(x.value)]));
 }
 
 /** Seven local days, each mapping its wall-clock hours to instants for evaluateOpenStates.
  * Walk real hours to skip the spring gap and offer the repeated autumn hour just once. */
-export function placeHours(now = Date.now()) {
+export function placeHours(timeZone: string, now = Date.now()) {
   const hour = 3_600_000;
-  const today = placeParts(now).day;
+  const today = placeParts(now, timeZone).day;
   const days: Map<number, number>[] = [];
+  let day: number | undefined;
   for (let at = Math.floor(now / hour) * hour - 24 * hour; ; at += hour) {
-    const p = placeParts(at);
+    const p = placeParts(at, timeZone);
     if (!days.length && p.day !== today) continue;
-    if (p.hour === 0) {
+    // not at hour 0: the Azores skip it in spring and have two in autumn
+    if (p.day !== day) {
       if (days.length === 7) return days;
       days.push(new Map());
+      day = p.day;
     }
     days.at(-1)?.set(p.hour ?? 0, at);
   }
@@ -76,7 +80,7 @@ export function placeHours(now = Date.now()) {
  * are wall-clock times of the place, also for someone planning from another time zone.
  * Times derived from it (the next change, the week) are shown as the place's local time.
  */
-export function placeNow(now = new Date(), timeZone = PLACE_ZONE): Date {
+export function placeNow(now: Date | number, timeZone: string): Date {
   const p = placeParts(now, timeZone);
   return new Date(
     p.year ?? 0,
@@ -134,8 +138,9 @@ export async function evaluateOpeningHours(
   lngLat: LngLat,
   region?: HolidayRegion,
 ): Promise<OpeningInfo | undefined> {
+  const zoneAt = await loadZones([lngLat]);
   const simple = simpleSchedule(value);
-  if (simple) return simpleInfo(simple, placeNow());
+  if (simple) return simpleInfo(simple, placeNow(Date.now(), zoneAt(lngLat)));
   const OpeningHours = await loadParser();
   let oh: InstanceType<typeof OpeningHours>;
   try {
@@ -151,7 +156,7 @@ export async function evaluateOpeningHours(
     return undefined;
   }
 
-  const now = placeNow();
+  const now = placeNow(Date.now(), zoneAt(lngLat));
   const stateString = oh.getStateString(now, true);
   const info: OpeningInfo = {
     state: stateString === "open" ? "open" : stateString === "closed" ? "closed" : "unknown",
@@ -196,7 +201,15 @@ export async function evaluateOpenStates(
   at = new Date(),
   onPending?: (known: Map<string, OpenState>) => void,
 ): Promise<Map<string, OpenState>> {
-  const now = placeNow(at);
+  const zones = loadZones(items.map((item) => item.lngLat));
+  const zoneAt = zones instanceof Promise ? await zones : zones;
+  const clocks = new Map<string, Date>();
+  const nowAt = (lngLat: LngLat) => {
+    const zone = zoneAt(lngLat);
+    const now = clocks.get(zone) ?? placeNow(at, zone);
+    clocks.set(zone, now);
+    return now;
+  };
   const out = new Map<string, OpenState>();
   // most values are simple: only load the library for the others
   const rest: typeof items = [];
@@ -206,6 +219,7 @@ export async function evaluateOpenStates(
       rest.push(item);
       continue;
     }
+    const now = nowAt(item.lngLat);
     const state: OpenState = { state: openAt(week, now) ? "open" : "closed" };
     const next = nextChange(week, now);
     if (next) state.nextChange = next;
@@ -216,8 +230,9 @@ export async function evaluateOpenStates(
   // Offline or an old tab after a deploy: the simple schedules still hold.
   const OpeningHours = await loadParser().catch(() => undefined);
   if (!OpeningHours) return out;
-  const horizon = new Date(now.getTime() + 8 * 86_400_000);
   for (const item of rest) {
+    const now = nowAt(item.lngLat);
+    const horizon = new Date(now.getTime() + 8 * 86_400_000);
     try {
       const oh = new OpeningHours(
         item.value,

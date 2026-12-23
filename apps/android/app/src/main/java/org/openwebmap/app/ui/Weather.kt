@@ -44,6 +44,8 @@ import androidx.compose.ui.unit.dp
 import org.openwebmap.app.R
 import org.openwebmap.app.core.api.AirQuality
 import org.openwebmap.app.core.api.AirStation
+import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.geo.zoneAt
 import org.openwebmap.app.core.model.isOldReading
 import org.openwebmap.app.core.model.newestReading
 import androidx.compose.foundation.border
@@ -52,6 +54,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.ui.draw.alpha
 import org.openwebmap.app.core.api.WeatherWarning
 import java.time.Instant
+import java.time.ZoneId
 import java.util.Locale
 
 /** The kind of weather a warning is about (DWD's EC_GROUP; web: WeatherWarnings.tsx `GROUPS`). */
@@ -97,7 +100,7 @@ private fun epochMs(iso: String?): Long? = iso?.let { runCatching { Instant.pars
  * WeatherWarnings.tsx). At most three.
  */
 @Composable
-internal fun WeatherWarnings(warnings: List<WeatherWarning>, language: String) {
+internal fun WeatherWarnings(warnings: List<WeatherWarning>, language: String, zone: ZoneId? = null) {
     if (warnings.isEmpty()) return
     val context = LocalContext.current
     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp).testTag("weatherWarnings")) {
@@ -112,9 +115,9 @@ internal fun WeatherWarnings(warnings: List<WeatherWarning>, language: String) {
                     OwmIcon(R.drawable.ic_warning, null, size = 18.dp, tint = color)
                     // (web: warningTime) "from Wed 14:00 until Wed 20:00" for one ahead
                     val from = epochMs(w.onset)?.takeIf { it > System.currentTimeMillis() }?.let {
-                        stringResource(R.string.wxFrom, DateUtils.formatDateTime(context, it, WARNING_TIME))
+                        stringResource(R.string.wxFrom, localDateTime(context, it, WARNING_TIME, zone))
                     }
-                    val to = epochMs(w.expires)?.let { stringResource(R.string.wxUntil, DateUtils.formatDateTime(context, it, WARNING_TIME)) }
+                    val to = epochMs(w.expires)?.let { stringResource(R.string.wxUntil, localDateTime(context, it, WARNING_TIME, zone)) }
                     val until = listOfNotNull(from, to).joinToString(" ").let { if (it.isEmpty()) "" else " · $it" }
                     Text(
                         "${stringResource(severityWord(w.severity))}: ${stringResource(groupWord(w.group))}$until",
@@ -128,7 +131,7 @@ internal fun WeatherWarnings(warnings: List<WeatherWarning>, language: String) {
                 if (w.issuer != null) {
                     epochMs(w.issued)?.let {
                         Text(
-                            "${w.issuer}, ${stringResource(R.string.wxIssued, DateUtils.formatDateTime(context, it, ISSUE_TIME))}",
+                            "${w.issuer}, ${stringResource(R.string.wxIssued, localDateTime(context, it, ISSUE_TIME, zone))}",
                             Modifier.padding(start = 26.dp),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -252,7 +255,7 @@ internal fun AirStationDialog(station: AirStation, onDismiss: () -> Unit) {
                 Text(station.name, fontWeight = FontWeight.SemiBold)
                 val muted = MaterialTheme.colorScheme.onSurfaceVariant
                 epochMs(station.measuredAt)?.let {
-                    Text(stringResource(R.string.airMeasuredAt, DateUtils.formatDateTime(context, it, DateUtils.FORMAT_SHOW_TIME)), color = muted)
+                    Text(stringResource(R.string.airMeasuredAt, localDateTime(context, it, DateUtils.FORMAT_SHOW_TIME, zoneAt(LngLat(station.lon, station.lat)))), color = muted)
                 }
                 if (station.components.isNotEmpty()) Text(componentsText(station.components), color = muted)
                 Text(licensed(airSource(station.source, station.license)), style = MaterialTheme.typography.bodySmall, color = muted)
@@ -264,7 +267,7 @@ internal fun AirStationDialog(station: AirStation, onDismiss: () -> Unit) {
 
 /** "Air quality: Good" from the nearest measuring station; opens to the values and the source (web: AirQualityInfo.tsx). */
 @Composable
-internal fun AirQualityRow(air: AirQuality, locale: Locale) {
+internal fun AirQualityRow(air: AirQuality, locale: Locale, zone: ZoneId) {
     val context = LocalContext.current
     var open by remember { mutableStateOf(false) }
     Column(
@@ -273,7 +276,7 @@ internal fun AirQualityRow(air: AirQuality, locale: Locale) {
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(12.dp).background(AIR_COLORS.getOrElse(air.index) { AIR_COLORS[2] }, CircleShape))
-            val time = epochMs(air.measuredAt)?.let { " · " + DateUtils.formatDateTime(context, it, DateUtils.FORMAT_SHOW_TIME) }.orEmpty()
+            val time = epochMs(air.measuredAt)?.let { " · " + localDateTime(context, it, DateUtils.FORMAT_SHOW_TIME, zone) }.orEmpty()
             Text(
                 "${stringResource(R.string.airQuality)}: ${stringResource(AIR_LEVELS.getOrElse(air.index) { R.string.airModerate })}$time",
                 Modifier.padding(start = 8.dp),

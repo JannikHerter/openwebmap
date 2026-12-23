@@ -8,6 +8,7 @@ import type {
   ParkingResponse,
   PlaceMediaResponse,
 } from "@openwebmap/shared";
+import { REGION_TIME_ZONE } from "@openwebmap/shared/week";
 import type { GeoJSONSource, MapLayerMouseEvent, Map as MapLibreMap } from "maplibre-gl";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { chargingSourcesLine } from "../charging/ChargingInfo.tsx";
@@ -41,13 +42,14 @@ import { language, locale, type MessageKey, t, tn } from "../lib/i18n.ts";
 import { lazyNamed } from "../lib/lazy.ts";
 import { useStored } from "../lib/storage.ts";
 import type { HistorySnapshot } from "../lib/url.ts";
+import { useZoneAt } from "../lib/zone.ts";
 import { isViewingLive } from "../live/LiveShare.tsx";
 import { trafficReportAt } from "../map/MapInteractions.tsx";
 import { useMap } from "../map/MapView.tsx";
 import { assignSites, fetchParking, freeLabel, sameCarPark } from "../parking/parking.ts";
 import { keepFeedForCard, listFeed, nearbyBox } from "../place/nearbyFeed.ts";
 import { OpenLine } from "../place/OpenLine.tsx";
-import { evaluateOpenStates, type OpenState, PLACE_ZONE } from "../place/openingHours.ts";
+import { evaluateOpenStates, type OpenState } from "../place/openingHours.ts";
 import { cuisineLabel, kindLabel } from "../place/osmLabels.ts";
 import { hotelStarsLabel, ratingBadge, useReviewSummaries } from "../place/ratings.ts";
 import {
@@ -139,12 +141,13 @@ type PendingTap = ReturnType<typeof usePendingTap>;
 
 const NearbyHoursDialog = lazyNamed(() => import("./NearbyHoursDialog.tsx"), "NearbyHoursDialog");
 const NO_STATES = new Map<string, OpenState>();
-const openTime = new Intl.DateTimeFormat(locale, {
-  timeZone: PLACE_ZONE,
-  weekday: "short",
-  hour: HOUR,
-  minute: "2-digit",
-});
+const openTime = (at: number, timeZone: string) =>
+  new Intl.DateTimeFormat(locale, {
+    timeZone,
+    weekday: "short",
+    hour: HOUR,
+    minute: "2-digit",
+  }).format(at);
 
 /** Open or closed at `at` (else now), for the places with opening hours. */
 function openStatesOf(
@@ -589,6 +592,8 @@ export function CategoryPanel() {
   const [hours, setHours] = useState(saved?.openOnly ?? !!nearbyIntent?.filters.includes("open"));
   const openOnly = hours !== false;
   const at = typeof hours === "number" ? hours : undefined;
+  const zoneAt = useZoneAt();
+  const areaZone = center ? zoneAt(center) : REGION_TIME_ZONE;
   // Never show yesterday's matches as "open now" while the next lookup is in flight.
   const [evaluated, setEvaluated] = useState<{
     at: number | undefined;
@@ -1255,7 +1260,7 @@ export function CategoryPanel() {
               onClick={() => setEditingHours(true)}
             >
               <Icon name="calendar" size={16} />
-              {at === undefined ? t("openAt") : t("openAtTime", { time: openTime.format(at) })}
+              {at === undefined ? t("openAt") : t("openAtTime", { time: openTime(at, areaZone) })}
             </button>
             {nearbyIntent?.cuisine ? (
               <button
@@ -1289,6 +1294,7 @@ export function CategoryPanel() {
       />
       {editingHours ? (
         <NearbyHoursDialog
+          timeZone={areaZone}
           value={hours}
           onChange={(value) => {
             setHours(value);

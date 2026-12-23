@@ -1133,5 +1133,8 @@
   "transitBike": "Fahrrad mitnehmen",
   "transitBikeNote": "Nur Verbindungen, die Fahrräder mitnehmen. Wo der Betreiber nichts angibt, nehmen wir an: Regionalzüge, S-Bahn, U-Bahn, Straßenbahnen und Fähren ja, Fernzüge und Busse nein. Prüfe das beim Betreiber, auch ob du eine Fahrradkarte brauchst.",
   "transitParkRide": "Mit dem Auto zum P+R-Parkplatz",
-  "transitParkRideNote": "Fährt zu einem Park-and-ride-Parkplatz aus OpenStreetMap, höchstens etwa 25 Minuten entfernt, und geht von dort zu Fuß zur Haltestelle. Das Auto bleibt dort stehen: Der Rückweg wird nicht geplant."
+  "transitParkRideNote": "Fährt zu einem Park-and-ride-Parkplatz aus OpenStreetMap, höchstens etwa 25 Minuten entfernt, und geht von dort zu Fuß zur Haltestelle. Das Auto bleibt dort stehen: Der Rückweg wird nicht geplant.",
+  "localTime": "{time} Ortszeit",
+  "localTimeLabel": "Ortszeit",
+  "localTimes": "Zeiten in der Ortszeit der jeweiligen Haltestelle."
 }
