@@ -453,11 +453,14 @@ are Nominatim's:
 - A house number of a named place or of an unnamed shop (a café with an address) points to
   that place's document instead of carrying its own OSM id: an address search returns the
   café, once, as Photon does.
-- The build streams the dumps through external sorts; the sort buffers, the indexing heap
-  and the string tables are fractions of `GEOCODER_MEM_MB`, so memory is bounded (measured
-  below; parsing runs on several threads). The documents don't depend on the order the
-  threads finish in: two builds of the same dumps with the same memory setting give the same
-  index files, with any number of threads (but for the build time in `meta.json` and the
+- The build streams the dumps through external sorts, every phase on all threads: parsing,
+  merging the streets, the documents (records, dictionary compression and text index in one
+  pass) and the reverse grid each work on ranges of the sorted records side by side
+  (`build.rs`). The sort buffers and the indexing heap are fractions of `GEOCODER_MEM_MB`;
+  what grows with the region is the distinct addresses with their names
+  ([research/2026-12-search-index-europe.md](research/2026-12-search-index-europe.md)). Two
+  builds of the same dumps give the same index files, with any number of threads and any
+  memory setting (but for the build time in `meta.json` and the
   names of tantivy's files). A hidden street takes its names and address from the first of
   its houses in the dump. It fails on a truncated or broken dump (more than
   0.1 % unparseable or non-UTF-8 lines) and never writes into an existing index.
@@ -645,9 +648,9 @@ warm-up pass after a cold start. **Planet** (not built yet; extrapolated from Ph
 planet index, ×6.5, for format 2): ~36 GB index, ~2.5 h build on 5 threads, ~140 GB disk while
 building; format 3 should take less than half of the index and a fifth of that disk
 ([research/2026-12-search-index-size.md](research/2026-12-search-index-size.md)).
-Its memory should stay near the measured ~1.5× `GEOCODER_MEM_MB` (the sort buffers, the
-indexing heap and the string tables are fractions of it; what isn't — one street's houses at a
-time, the country names — is small), but that is a design bound, not a measurement.
+**All of Europe** is measured (2026-12-23, from GraphHopper's Europe dump, Russia included): 39.7 M
+documents, 114 M house numbers, a 15 GB index, built on GitHub runners in 34.5 min (4 GB of its own memory)
+and 50 min (2.3 GB, a slower machine) ([research/2026-12-search-index-europe.md](research/2026-12-search-index-europe.md)).
 
 ### Map layers: aerial imagery and terrain
 

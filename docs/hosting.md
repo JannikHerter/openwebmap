@@ -1380,9 +1380,8 @@ graph while the regions of before are still listed; Valhalla ~4.5 and MOTIS ~0.6
 to it (routing graph ~7.5, geocoder ~5.5, MOTIS ~2.1, tiles ~12: the tiles phase's
 downloads in `data/tiles/.next`, the fetched ones while `--delay-updates` holds both
 versions) and the previous graph stays until the new one is verified; the search phase
-needs ~16 GB of temporary files while it builds (index format 2; format 3's index is less
-than half the size and its build needs ~1 GB, an estimate from BE + LU:
-[research](research/2026-12-search-index-size.md)) and keeps the Photon dumps (~3.3 GB) and
+needs ~2 GB of temporary files next to the new index while it builds
+([research](research/2026-12-search-index-europe.md)) and keeps the Photon dumps (~3.3 GB) and
 the address registers (~2.5 GB): **~90–120 GB peak**.
 
 #### The tiles phase
@@ -1455,9 +1454,11 @@ downloads them and builds the index itself instead of an upload. Measured on the
 Photon downloads, 5 min of registers, 69 min of import at its low CPU weight (18–24 min on
 an idle desktop); the import's own memory peaked at 4.1 GB (RSS with the mapped files
 5.2 GB, its container with cache 5.5 GB). With format 3 on 2026-12-11 (dumps already
-there): 68 min of import, 4.3 GB of its own memory (RSS 5.3 GB). The
-home machine then neither downloads the dumps nor builds the index, and its peak drops from
-~18 GB to the routing graph's ~12 GB.
+there): 68 min of import, 4.3 GB of its own memory (RSS 5.3 GB). The builder of 2026-12-23 uses
+all its threads in every phase: 10.4 min and 1.7 GB of its own for all seven countries on a GitHub
+runner with 4 vCPU ([research](research/2026-12-search-index-europe.md)), not measured on the box
+yet. The home machine then neither downloads the dumps nor builds the index, and its peak drops
+from ~18 GB to the routing graph's ~12 GB.
 
 - **Same scripts, served binary.** This checkout's `import-geocoder.sh`, `check-search-index.py`,
   `download.sh`, `download-addresses.sh` (with the register parsers) and `regions.sh` go to
@@ -1482,7 +1483,7 @@ home machine then neither downloads the dumps nor builds the index, and its peak
   for format 2, whose build needed ~2.8× its index of temporary files: the temporary files,
   the new index, an OSM-only index to compare the registers with when the live one can't be
   read, dumps and registers; once the dumps are downloaded it checks again from their size,
-  2.5× them for format 3, which is what counts when the region grew since the live index
+  3× them for format 3, which is what counts when the region grew since the live index
   was built) and the memory (`SEARCH_MIN_MEM_GB`, 7 GB available). Its
   containers run with `--cpu-shares 128` (the live services have the default 1024) and in the
   idle I/O class (`ionice -c 3` inside: `nice`/`ionice` on the script wouldn't reach them,

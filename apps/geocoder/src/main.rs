@@ -26,7 +26,9 @@ mod extsort;
 mod format;
 mod names;
 mod offline;
+mod query;
 mod rerank;
+mod scratch;
 mod search;
 mod server;
 mod store;
@@ -34,6 +36,7 @@ mod streets;
 mod text;
 mod translit;
 mod venues;
+mod wire;
 
 use std::io::{self, BufReader};
 use std::path::PathBuf;
@@ -109,7 +112,7 @@ fn main() -> io::Result<()> {
                 names: arg(&args, "--names").map(PathBuf::from),
             };
             let stdin = io::stdin();
-            build::build(BufReader::with_capacity(1 << 20, stdin.lock()), &opts)?;
+            build::build(stdin.lock(), &opts)?;
             let _ = std::fs::remove_dir_all(&opts.tmp);
             Ok(())
         }

@@ -2,71 +2,305 @@
 //! object per line: a header, `CountryInfo` lines and `Place` lines. Mirrors what Photon 1.3
 //! keeps from each place (NominatimPlaceDocument, NameMap, PhotonDoc.addAddresses).
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::borrow::Cow;
+use std::collections::{BTreeMap, HashSet};
+use std::fmt;
 
-use serde::de::IgnoredAny;
-use serde::{Deserialize, Serialize};
+use serde::de::{self, DeserializeSeed, IgnoredAny, MapAccess, SeqAccess, Visitor, value};
+use serde::{Deserialize, Deserializer};
 use serde_json::Value;
 
 use crate::{countries, text, translit};
 
+// The dump's JSON as it is read: texts are borrowed from the line, and what the index doesn't
+// use (most of an address: the city's name in a hundred languages) is skipped without a copy.
+// A line has ~2 KB and Europe 161 million of them, so this is where the build's time goes.
+
 #[derive(Deserialize)]
-struct PlaceLine {
-    content: OneOrMany<PlaceJson>,
+struct PlaceLine<'a> {
+    #[serde(borrow)]
+    content: OneOrMany<PlaceJson<'a>>,
 }
 
 #[derive(Deserialize)]
-struct CountryLine {
-    content: Vec<CountryJson>,
+struct CountryLine<'a> {
+    #[serde(borrow)]
+    content: Vec<CountryJson<'a>>,
+}
+
+/// A list, or a single object in its place.
+struct OneOrMany<T>(Vec<T>);
+
+impl<'de, T: Deserialize<'de>> Deserialize<'de> for OneOrMany<T> {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct V<T>(std::marker::PhantomData<T>);
+        impl<'de, T: Deserialize<'de>> Visitor<'de> for V<T> {
+            type Value = OneOrMany<T>;
+            fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+                f.write_str("an object or a list of objects")
+            }
+            fn visit_seq<A: SeqAccess<'de>>(self, mut a: A) -> Result<Self::Value, A::Error> {
+                let mut out = Vec::with_capacity(1);
+                while let Some(v) = a.next_element()? {
+                    out.push(v);
+                }
+                Ok(OneOrMany(out))
+            }
+            fn visit_map<A: MapAccess<'de>>(self, a: A) -> Result<Self::Value, A::Error> {
+                Ok(OneOrMany(vec![T::deserialize(value::MapAccessDeserializer::new(a))?]))
+            }
+        }
+        d.deserialize_any(V(std::marker::PhantomData))
+    }
 }
 
 #[derive(Deserialize)]
-#[serde(untagged)]
-enum OneOrMany<T> {
-    Many(Vec<T>),
-    One(T),
-}
-
-#[derive(Deserialize)]
-struct PlaceJson {
-    object_type: Option<String>,
+struct PlaceJson<'a> {
+    #[serde(borrow)]
+    object_type: Option<Text<'a>>,
     object_id: Option<u64>,
-    osm_key: Option<String>,
-    osm_value: Option<String>,
-    categories: Option<Vec<String>>,
-    address_type: Option<String>,
+    #[serde(borrow)]
+    osm_key: Option<Text<'a>>,
+    #[serde(borrow)]
+    osm_value: Option<Text<'a>>,
+    #[serde(borrow)]
+    categories: Option<Vec<Text<'a>>>,
+    #[serde(borrow)]
+    address_type: Option<Text<'a>>,
     rank_address: Option<u32>,
     importance: Option<f64>,
-    name: Option<HashMap<String, String>>,
-    housenumber: Option<String>,
-    address: Option<HashMap<String, StrOrList>>,
-    postcode: Option<String>,
-    country_code: Option<String>,
+    #[serde(borrow)]
+    name: Option<Texts<'a>>,
+    #[serde(borrow)]
+    housenumber: Option<Text<'a>>,
+    #[serde(borrow)]
+    address: Option<AddressJson<'a>>,
+    #[serde(borrow)]
+    postcode: Option<Text<'a>>,
+    #[serde(borrow)]
+    country_code: Option<Text<'a>>,
     centroid: Option<[f64; 2]>,
     bbox: Option<[f64; 4]>,
-    extra: Option<HashMap<String, Value>>,
+    #[serde(borrow)]
+    extra: Option<Extra<'a>>,
     #[allow(dead_code)]
     geometry: Option<IgnoredAny>,
 }
 
 #[derive(Deserialize)]
-#[serde(untagged)]
-enum StrOrList {
-    One(String),
-    Many(Vec<String>),
+struct CountryJson<'a> {
+    #[serde(borrow)]
+    country_code: Text<'a>,
+    #[serde(borrow)]
+    name: Texts<'a>,
 }
 
-#[derive(Deserialize)]
-struct CountryJson {
-    country_code: String,
-    name: HashMap<String, String>,
+/// A text, borrowed from the line unless it has escapes. (serde deserializes a `Cow` inside an
+/// option, list or map as an owned one.)
+struct Text<'a>(Cow<'a, str>);
+
+impl std::ops::Deref for Text<'_> {
+    type Target = str;
+    fn deref(&self) -> &str {
+        &self.0
+    }
+}
+
+impl<'de: 'a, 'a> Deserialize<'de> for Text<'a> {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct V;
+        impl<'de> Visitor<'de> for V {
+            type Value = Text<'de>;
+            fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+                f.write_str("a string")
+            }
+            fn visit_borrowed_str<E: de::Error>(self, s: &'de str) -> Result<Self::Value, E> {
+                Ok(Text(Cow::Borrowed(s)))
+            }
+            fn visit_str<E: de::Error>(self, s: &str) -> Result<Self::Value, E> {
+                Ok(Text(Cow::Owned(s.to_string())))
+            }
+        }
+        d.deserialize_str(V)
+    }
+}
+
+/// An object of texts (names by their OSM key).
+#[derive(Default)]
+struct Texts<'a>(Vec<(Cow<'a, str>, Cow<'a, str>)>);
+
+impl Texts<'_> {
+    /// (a repeated key: the last counts)
+    fn get(&self, key: &str) -> Option<&str> {
+        self.0.iter().rev().find(|(k, _)| k == key).map(|(_, v)| &**v)
+    }
+}
+
+impl<'de: 'a, 'a> Deserialize<'de> for Texts<'a> {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct V;
+        impl<'de> Visitor<'de> for V {
+            type Value = Texts<'de>;
+            fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+                f.write_str("an object of strings")
+            }
+            fn visit_map<A: MapAccess<'de>>(self, mut a: A) -> Result<Self::Value, A::Error> {
+                let mut out = Vec::new();
+                while let Some((k, v)) = a.next_entry::<Text, Text>()? {
+                    out.push((k.0, v.0));
+                }
+                Ok(Texts(out))
+            }
+        }
+        d.deserialize_map(V)
+    }
+}
+
+/// The entries of an address that the index can use (see `convert`), a list as one entry per
+/// text.
+struct AddressJson<'a>(Vec<(Cow<'a, str>, Cow<'a, str>)>);
+
+/// Whether an address key is used at all; which languages are is up to `convert`.
+fn is_address_key(key: &str) -> bool {
+    let base = key.split_once(':').map_or(key, |(b, _)| b);
+    base == "postcode" || part_index(base).is_some() || is_context_key(base)
+}
+
+impl<'de: 'a, 'a> Deserialize<'de> for AddressJson<'a> {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct V;
+        /// one text or a list of them, under the key
+        struct Values<'de, 'v>(Cow<'de, str>, &'v mut Vec<(Cow<'de, str>, Cow<'de, str>)>);
+        impl<'de> Visitor<'de> for V {
+            type Value = AddressJson<'de>;
+            fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+                f.write_str("an object of strings and lists of strings")
+            }
+            fn visit_map<A: MapAccess<'de>>(self, mut a: A) -> Result<Self::Value, A::Error> {
+                let mut out = Vec::with_capacity(16);
+                while let Some(k) = a.next_key::<Text>()? {
+                    if is_address_key(&k.0) {
+                        a.next_value_seed(Values(k.0, &mut out))?;
+                    } else {
+                        a.next_value::<IgnoredAny>()?;
+                    }
+                }
+                Ok(AddressJson(out))
+            }
+        }
+        impl<'de> DeserializeSeed<'de> for Values<'de, '_> {
+            type Value = ();
+            fn deserialize<D: Deserializer<'de>>(self, d: D) -> Result<(), D::Error> {
+                d.deserialize_any(self)
+            }
+        }
+        impl<'de> Visitor<'de> for Values<'de, '_> {
+            type Value = ();
+            fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+                f.write_str("a string or a list of strings")
+            }
+            fn visit_borrowed_str<E: de::Error>(self, s: &'de str) -> Result<(), E> {
+                self.1.push((self.0, Cow::Borrowed(s)));
+                Ok(())
+            }
+            fn visit_str<E: de::Error>(self, s: &str) -> Result<(), E> {
+                self.1.push((self.0, Cow::Owned(s.to_string())));
+                Ok(())
+            }
+            fn visit_seq<A: SeqAccess<'de>>(self, mut a: A) -> Result<(), A::Error> {
+                while let Some(v) = a.next_element::<Text>()? {
+                    self.1.push((self.0.clone(), v.0));
+                }
+                Ok(())
+            }
+        }
+        d.deserialize_map(V)
+    }
+}
+
+/// The other tags of a place: almost always texts.
+struct Extra<'a>(Vec<(Cow<'a, str>, ExtraValue<'a>)>);
+
+enum ExtraValue<'a> {
+    Text(Cow<'a, str>),
+    Other(Value),
+}
+
+impl Extra<'_> {
+    /// the text of a tag
+    fn text(&self, key: &str) -> Option<&str> {
+        match &self.0.iter().rev().find(|(k, _)| k == key)?.1 {
+            ExtraValue::Text(s) => Some(s),
+            ExtraValue::Other(_) => None,
+        }
+    }
+}
+
+impl<'de: 'a, 'a> Deserialize<'de> for Extra<'a> {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct V;
+        impl<'de> Visitor<'de> for V {
+            type Value = Extra<'de>;
+            fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+                f.write_str("an object")
+            }
+            fn visit_map<A: MapAccess<'de>>(self, mut a: A) -> Result<Self::Value, A::Error> {
+                let mut out = Vec::new();
+                while let Some(k) = a.next_key::<Text>()? {
+                    out.push((k.0, a.next_value()?));
+                }
+                Ok(Extra(out))
+            }
+        }
+        d.deserialize_map(V)
+    }
+}
+
+impl<'de: 'a, 'a> Deserialize<'de> for ExtraValue<'a> {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct V;
+        impl<'de> Visitor<'de> for V {
+            type Value = ExtraValue<'de>;
+            fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+                f.write_str("a value")
+            }
+            fn visit_borrowed_str<E: de::Error>(self, s: &'de str) -> Result<Self::Value, E> {
+                Ok(ExtraValue::Text(Cow::Borrowed(s)))
+            }
+            fn visit_str<E: de::Error>(self, s: &str) -> Result<Self::Value, E> {
+                Ok(ExtraValue::Text(Cow::Owned(s.to_string())))
+            }
+            fn visit_unit<E: de::Error>(self) -> Result<Self::Value, E> {
+                Ok(ExtraValue::Other(Value::Null))
+            }
+            fn visit_bool<E: de::Error>(self, v: bool) -> Result<Self::Value, E> {
+                Ok(ExtraValue::Other(v.into()))
+            }
+            fn visit_i64<E: de::Error>(self, v: i64) -> Result<Self::Value, E> {
+                Ok(ExtraValue::Other(v.into()))
+            }
+            fn visit_u64<E: de::Error>(self, v: u64) -> Result<Self::Value, E> {
+                Ok(ExtraValue::Other(v.into()))
+            }
+            fn visit_f64<E: de::Error>(self, v: f64) -> Result<Self::Value, E> {
+                Ok(ExtraValue::Other(v.into()))
+            }
+            fn visit_seq<A: SeqAccess<'de>>(self, a: A) -> Result<Self::Value, A::Error> {
+                Value::deserialize(value::SeqAccessDeserializer::new(a)).map(ExtraValue::Other)
+            }
+            fn visit_map<A: MapAccess<'de>>(self, a: A) -> Result<Self::Value, A::Error> {
+                Value::deserialize(value::MapAccessDeserializer::new(a)).map(ExtraValue::Other)
+            }
+        }
+        d.deserialize_any(V)
+    }
 }
 
 /// Localized names: "default", a language code, or one of Photon's extra name kinds
 /// ("alt", "int", "loc", "old", "reg", "housename").
 pub type Names = BTreeMap<String, String>;
 
-#[derive(Debug, Default, Clone, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone)]
 pub struct Place {
     /// "N123", "W5", "R7"; empty for postcodes and other objects without an OSM id
     pub osm: String,
@@ -89,7 +323,6 @@ pub struct Place {
     /// Photon's extent order: [min lon, max lat, max lon, min lat]
     pub extent: Option<[f64; 4]>,
     pub extra: BTreeMap<String, String>,
-    pub categories: Vec<String>,
 }
 
 pub enum Item {
@@ -161,11 +394,11 @@ fn object_kind(addr_type: Option<&str>, rank: Option<u32>) -> &'static str {
 }
 
 /// NameMap.makeForPlace: default name, configured languages and the extra name kinds.
-fn make_names<'a>(src: &HashMap<String, String>, languages: impl Iterator<Item = &'a String>) -> Names {
+fn make_names<'a>(src: &Texts, languages: impl Iterator<Item = &'a String>) -> Names {
     let mut names = Names::new();
     let mut set = |field: &str, keys: &[&str]| {
         for k in keys {
-            if let Some(v) = src.get(*k) {
+            if let Some(v) = src.get(k) {
                 let v = v.trim();
                 if !v.is_empty() {
                     names.insert(field.to_string(), v.to_string());
@@ -189,9 +422,9 @@ fn make_names<'a>(src: &HashMap<String, String>, languages: impl Iterator<Item =
 
 /// Adds the Latin spelling of a name in Greek, Cyrillic or Georgian letters, as `latn`: a name
 /// to find the place by (never shown: no language of its own, `search::localized`).
-fn add_latin(names: &mut Names, own: Option<&String>, cc: &str) {
+fn add_latin(names: &mut Names, own: Option<&str>, cc: &str) {
     let Some(latin) = names.get("default").and_then(|n| translit::latin(n, cc)) else { return };
-    let latin = own.cloned().unwrap_or(latin);
+    let latin = own.map(str::to_string).unwrap_or(latin);
     let folded = text::fold(&latin);
     if !names.values().any(|n| text::fold(n) == folded) {
         names.insert("latn".into(), latin);
@@ -215,11 +448,7 @@ pub fn parse_line(line: &str, cfg: &Config) -> Result<Vec<Item>, serde_json::Err
     match line_type(line) {
         "Place" => {
             let l: PlaceLine = serde_json::from_str(line)?;
-            let docs = match l.content {
-                OneOrMany::Many(v) => v,
-                OneOrMany::One(d) => vec![d],
-            };
-            Ok(docs.into_iter().map(|d| Item::Place(Box::new(convert(d, cfg)))).collect())
+            Ok(l.content.0.into_iter().map(|d| Item::Place(Box::new(convert(d, cfg)))).collect())
         }
         "CountryInfo" => {
             let l: CountryLine = serde_json::from_str(line)?;
@@ -245,10 +474,11 @@ const NO_IMPORTANCE: f64 = 0.001;
 
 /// Name translations (`name:xx` keys) of a place; a regional variant (`name:de-CH`) counts as one
 /// of its own, as in the medians below.
-fn name_languages(names: &HashMap<String, String>) -> usize {
+fn name_languages(names: &Texts) -> usize {
     names
-        .keys()
-        .filter(|k| {
+        .0
+        .iter()
+        .filter(|(k, _)| {
             k.strip_prefix("name:").is_some_and(|l| {
                 let base = l.split('-').next().unwrap_or(l);
                 (2..=3).contains(&base.len()) && base.bytes().all(|b| b.is_ascii_lowercase())
@@ -332,8 +562,8 @@ fn translations_of_another_street(street: &str, translations: &[String], other: 
 /// among them (`building=gate`, `tourism=attraction` in the dump of a week before). A lookup of
 /// sights (osm_tag=historic:castle) then misses them. `historic=building` and `=heritage` say
 /// that the building is old, not what it is, as in venues.rs; `yes` is no class in Nominatim.
-fn class_beside_building(extra: &HashMap<String, Value>) -> Option<(&'static str, String)> {
-    let tag = |k: &str| extra.get(k).and_then(Value::as_str).map(str::trim).filter(|v| !v.is_empty());
+fn class_beside_building(extra: &Extra) -> Option<(&'static str, String)> {
+    let tag = |k: &str| extra.text(k).map(str::trim).filter(|v| !v.is_empty());
     let telling = |v: &&str| !matches!(*v, "yes" | "no" | "building" | "heritage");
     if let Some(v) = tag("historic").filter(telling) {
         return Some(("historic", v.into()));
@@ -345,24 +575,22 @@ fn class_beside_building(extra: &HashMap<String, Value>) -> Option<(&'static str
 }
 
 fn convert(d: PlaceJson, cfg: &Config) -> Place {
-    let linked = d
-        .extra
-        .as_ref()
-        .is_some_and(|x| ["wikidata", "wikipedia"].iter().any(|k| x.get(*k).is_some_and(|v| v.is_string())));
+    let linked =
+        d.extra.as_ref().is_some_and(|x| ["wikidata", "wikipedia"].iter().any(|k| x.text(k).is_some()));
     let languages = d.name.as_ref().map(name_languages).unwrap_or(0);
     let importance = d.importance.filter(|i| i.is_finite()).unwrap_or(0.0).max(0.0);
     let kind = object_kind(d.address_type.as_deref(), d.rank_address);
-    let country = d.country_code.unwrap_or_default().to_lowercase();
+    let country = d.country_code.map(|c| c.to_lowercase()).unwrap_or_default();
     let own = countries::languages(&country);
     let known = importance >= KNOWN_IMPORTANCE || matches!(kind, "city" | "county" | "state" | "country");
     let more: &[String] = if known { &cfg.place_languages } else { &[] };
     let mut p = Place {
         osm: match (&d.object_type, d.object_id) {
-            (Some(t), Some(id)) => format!("{t}{id}"),
+            (Some(t), Some(id)) => format!("{}{id}", t.0),
             _ => String::new(),
         },
-        key: d.osm_key.unwrap_or_else(|| "place".into()),
-        value: d.osm_value.unwrap_or_else(|| "yes".into()),
+        key: d.osm_key.map_or_else(|| "place".into(), |s| s.0.into_owned()),
+        value: d.osm_value.map_or_else(|| "yes".into(), |s| s.0.into_owned()),
         kind: kind.to_string(),
         importance: repaired_importance(importance, linked, languages),
         names: d
@@ -393,7 +621,6 @@ fn convert(d: PlaceJson, cfg: &Config) -> Place {
     {
         p.names.insert("joined".into(), text::norm_postcode(n));
     }
-    p.categories = d.categories.unwrap_or_default();
     if let Some([lon, lat]) = d.centroid {
         p.lon = lon;
         p.lat = lat;
@@ -412,51 +639,45 @@ fn convert(d: PlaceJson, cfg: &Config) -> Place {
         // `translations_of_another_street`)
         let (mut street_names, mut other): (Vec<String>, Vec<String>) = Default::default();
         // deterministic order: plain keys before language variants
-        let mut entries: Vec<(String, String)> = Vec::new();
-        for (k, v) in addr {
-            match v {
-                StrOrList::One(s) => entries.push((k, s)),
-                StrOrList::Many(l) => entries.extend(l.into_iter().map(|s| (k.clone(), s))),
-            }
-        }
-        entries.sort();
+        let mut entries = addr.0;
+        entries.sort_unstable();
         for (key, value) in entries {
-            let value = value.trim().to_string();
+            let value = value.trim();
             if value.is_empty() {
                 continue;
             }
             if key == "postcode" {
-                p.postcode.get_or_insert(value);
+                p.postcode.get_or_insert_with(|| value.to_string());
                 continue;
             }
             let (base, lang) = match key.split_once(':') {
                 Some((b, l)) => (b, Some(l)),
-                None => (key.as_str(), None),
+                None => (&*key, None),
             };
             if let Some(i) = part_index(base) {
                 if i == 0 && lang.is_some() {
-                    street_names.push(value.clone());
+                    street_names.push(value.to_string());
                 }
                 match lang {
                     None => {
                         if parts[i].contains_key("default") {
-                            p.context.push(value);
+                            p.context.push(value.to_string());
                         } else {
-                            parts[i].insert("default".into(), value);
+                            parts[i].insert("default".into(), value.to_string());
                         }
                     }
                     Some(l) if cfg.languages.iter().chain(own).any(|x| x == l) => {
-                        parts[i].entry(l.to_string()).or_insert(value);
+                        parts[i].entry(l.to_string()).or_insert_with(|| value.to_string());
                     }
                     _ => {}
                 }
             } else if is_context_key(base) {
                 if key == "other" {
-                    other.push(value.clone());
+                    other.push(value.to_string());
                 }
                 // ContextMap.addNameFromPrefix: default and configured languages only
                 if lang.is_none_or(|l| cfg.languages.iter().chain(own).any(|x| x == l)) {
-                    p.context.push(value);
+                    p.context.push(value.to_string());
                 }
             }
         }
@@ -496,7 +717,7 @@ fn convert(d: PlaceJson, cfg: &Config) -> Place {
             p.key = k.into();
             p.value = v;
         }
-        let aerodrome_tag = extra.get("aeroway").and_then(Value::as_str) == Some("aerodrome");
+        let aerodrome_tag = extra.text("aeroway") == Some("aerodrome");
         // an airport mapped on a place's area (Luxembourg Airport: place=locality) is the
         // airport: found by the apps' airport lookup (osm_tag=aeroway:aerodrome), with its card
         if p.key == "place" && aerodrome_tag {
@@ -507,7 +728,7 @@ fn convert(d: PlaceJson, cfg: &Config) -> Place {
         // match and rank like any name but are never shown as one (`search::localized`)
         if p.key == "aeroway" && p.value == "aerodrome" {
             for k in ["iata", "icao"] {
-                if let Some(Value::String(c)) = extra.get(k) {
+                if let Some(c) = extra.text(k) {
                     let c = c.trim();
                     if (3..=4).contains(&c.len()) && c.chars().all(|ch| ch.is_ascii_alphanumeric()) {
                         p.names.insert(k.to_string(), c.to_ascii_uppercase());
@@ -515,14 +736,14 @@ fn convert(d: PlaceJson, cfg: &Config) -> Place {
                 }
             }
         }
-        for (k, v) in extra {
-            if cfg.extra_tags.contains(&k) {
+        for (k, v) in extra.0 {
+            if cfg.extra_tags.contains(&*k) {
                 let s = match v {
-                    Value::String(s) => s,
-                    Value::Null => continue,
-                    other => other.to_string(),
+                    ExtraValue::Text(s) => s.into_owned(),
+                    ExtraValue::Other(Value::Null) => continue,
+                    ExtraValue::Other(v) => v.to_string(),
                 };
-                p.extra.insert(k, s);
+                p.extra.insert(k.into_owned(), s);
             }
         }
     }

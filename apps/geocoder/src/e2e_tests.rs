@@ -868,7 +868,7 @@ fn czech_addresses() {
 
 /// Houses whose street OSM has no way for become a hidden street, made from the address of
 /// the first of them in the dump, also when the parser threads deliver a later one first: they
-/// take 1024 lines each, the first batch here is slow to parse and the second has one line.
+/// take a few MB of whole lines each, and the second house is in the last, short one.
 #[test]
 fn hidden_street_takes_the_first_address_in_the_dump() {
     let house = |id: u64, hn: &str, de: &str| {
@@ -899,6 +899,67 @@ fn hidden_street_takes_the_first_address_in_the_dump() {
     // both houses are found by it
     let p = first(&e, "q=Bahnhofstra%C3%9Fe+2+Wiltz&lang=de", false);
     assert_eq!((p["osm_id"].as_u64(), p["housenumber"].as_str()), (Some(2), Some("2")), "{p}");
+}
+
+/// The files of an index but meta.json (the build time, tantivy's random file names).
+fn files(dir: &std::path::Path) -> Vec<(String, Vec<u8>)> {
+    let mut out = Vec::new();
+    for sub in [dir.to_path_buf(), dir.join("tantivy")] {
+        for f in fs::read_dir(&sub).unwrap().map(|f| f.unwrap().path()).filter(|f| f.is_file()) {
+            let name = f.file_name().unwrap().to_string_lossy().into_owned();
+            if !name.ends_with(".json") && !name.ends_with(".lock") {
+                let name =
+                    if sub == dir { name } else { f.extension().unwrap().to_string_lossy().into_owned() };
+                out.push((name, fs::read(&f).unwrap()));
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+/// The same bytes with any number of threads and any memory (however many sort runs, group
+/// ranges and text segments that gives).
+#[test]
+fn one_index_for_any_threads_and_memory() {
+    let place = |i: u32| {
+        let (street, city) = (i * 7 % 131, i * 13 % 17);
+        let (lon, lat) = (6.0 + city as f64 * 0.1 + (i % 29) as f64 * 1e-4, 50.0 + (i % 31) as f64 * 1e-4);
+        let named = match i % 4 {
+            0 => format!(
+                r#""osm_key":"highway","osm_value":"residential","address_type":"street","name":{{"name":"Straße {street}"}}"#
+            ),
+            1 => format!(
+                r#""osm_key":"amenity","osm_value":"cafe","address_type":"house","housenumber":"{}","name":{{"name":"Café {}","name:fr":"Au {}"}}"#,
+                i % 40,
+                i % 97,
+                i % 53
+            ),
+            _ => format!(
+                r#""osm_key":"building","osm_value":"yes","address_type":"house","housenumber":"{}{}""#,
+                i % 57,
+                ["", "a", "-59 bis"][i as usize % 3]
+            ),
+        };
+        format!(
+            r#"{{"type":"Place","content":[{{"place_id":{i},"object_type":"W","object_id":{i},{named},"importance":{},"address":{{"street":"Straße {street}","city":"Stadt {city}","state":"Land"}},"postcode":"{}","centroid":[{lon},{lat}],"country_code":"de"}}]}}"#,
+            [0.1, 0.00001, 0.3][i as usize % 3],
+            10000 + city
+        )
+    };
+    let dump: String = (1..9000).map(|i| place(i) + "\n").collect();
+    let index = |threads: usize, mem_mb: usize| {
+        let dir = TempDir::new(&format!("same-{threads}-{mem_mb}"));
+        let opts = build::Options { threads, mem_mb, ..options(&dir) };
+        build::build(dump.as_bytes(), &opts).unwrap();
+        files(&opts.out)
+    };
+    let (one, many) = (index(1, 256), index(5, 1));
+    assert!(one.iter().find(|f| f.0 == "hn.bin").is_some_and(|f| f.1.len() > 10_000));
+    for (a, b) in one.iter().zip(&many) {
+        assert!(a == b, "{} and {} differ", a.0, b.0);
+    }
+    assert_eq!(one.len(), many.len());
 }
 
 /// Names from other sources (`--names`): for a chapel the dump has without one, and for one it
