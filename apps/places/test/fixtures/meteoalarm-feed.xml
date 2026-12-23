@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- MeteoAlarm's Atom feed of Switzerland (feeds.meteoalarm.org, 2026-12-23), trimmed: a real entry with its polygon thinned out; the code entries and the foreign link are added by hand in the feed's structure. Source: MeteoSwiss, EUMETNET – MeteoAlarm. -->
+<feed xmlns="http://www.w3.org/2005/Atom" xmlns:cap="urn:oasis:names:tc:emergency:cap:1.2">
+  <link type="application/atom+xml" rel="self" href="https://feeds.meteoalarm.org/feeds/meteoalarm-legacy-atom-switzerland"/>
+  <title>MeteoAlarm - Alerting Europe for Extreme Weather</title>
+  <entry>
+    <cap:polygon>47.27,9.47 47.05,9.47 47.05,9.64 47.27,9.6 47.27,9.47</cap:polygon>
+    <link title="Liechtenstein" href="https://meteoalarm.org?polygon=94034c9c2576,0,0,0" hreflang="en"/>
+    <cap:areaDesc>Liechtenstein</cap:areaDesc>
+    <cap:event>Danger of road icing</cap:event>
+    <cap:sent>2026-12-21T19:52:13+00:00</cap:sent>
+    <cap:expires>2026-12-22T07:00:00+00:00</cap:expires>
+    <cap:severity>Moderate</cap:severity>
+    <link type="application/cap+xml" href="https://feeds.meteoalarm.org/api/v1/warnings/feeds-switzerland/ice"/>
+  </entry>
+  <entry>
+    <cap:geocode><valueName>EMMA_ID</valueName><value>XX001</value></cap:geocode>
+    <cap:expires>2026-12-22T07:00:00+00:00</cap:expires>
+    <cap:severity>Severe</cap:severity>
+    <link type="application/cap+xml" href="https://feeds.meteoalarm.org/api/v1/warnings/feeds-switzerland/coded"/>
+  </entry>
+  <entry>
+    <cap:geocode><valueName>EMMA_ID</valueName><value>XX002</value></cap:geocode>
+    <cap:expires>2026-12-22T09:00:00+00:00</cap:expires>
+    <cap:severity>Severe</cap:severity>
+    <link type="application/cap+xml" href="https://feeds.meteoalarm.org/api/v1/warnings/feeds-switzerland/coded"/>
+  </entry>
+  <entry>
+    <cap:polygon>47.27,9.47 47.05,9.47 47.05,9.64 47.27,9.47</cap:polygon>
+    <cap:expires>2026-12-22T07:00:00+00:00</cap:expires>
+    <link type="application/cap+xml" href="https://example.org/api/v1/warnings/feeds-switzerland/elsewhere"/>
+  </entry>
+</feed>

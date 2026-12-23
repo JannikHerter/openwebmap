@@ -89,6 +89,11 @@ const PATTERNS: Array<{ re: RegExp; url: (m: RegExpExecArray) => LicensePart }> 
       url: "https://opendata.swiss/de/dataset/ladestationen-fuer-elektroautos",
     }),
   },
+  {
+    // not a licence either: MeteoAlarm's terms ask for this link with its warnings
+    re: /\bwww\.meteoalarm\.org\b/g,
+    url: (m) => ({ text: m[0], url: "https://meteoalarm.org/en/live/" }),
+  },
 ];
 
 /**

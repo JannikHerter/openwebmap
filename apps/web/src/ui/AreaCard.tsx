@@ -1,6 +1,6 @@
 import type { ForecastResponse, TrafficSummaryResponse, WeatherWarning } from "@openwebmap/shared";
 import type { Map as MapLibreMap } from "maplibre-gl";
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { useDistances } from "../lib/DistanceSettings.tsx";
 import { formatDateTime, formatTime } from "../lib/format.ts";
 import type { LngLat } from "../lib/geo.ts";
@@ -15,9 +15,10 @@ import { fetchSummary } from "../traffic/api.ts";
 import { SKY, stationName, temp } from "../weather/Forecast.tsx";
 import {
   fetchWarnings,
+  WarningCredits,
+  WarningIssuer,
   WarningText,
   warningLabel,
-  warningSource,
   warningTime,
 } from "../weather/WeatherWarnings.tsx";
 import {
@@ -54,8 +55,11 @@ const TRAFFIC_REFRESH_MS = 120_000;
  * (max-age 900): a shorter interval would get the same answer.
  */
 const FORECAST_REFRESH_MS = 900_000;
-/** Warnings issued or ended meanwhile: the places service polls DWD every 5 minutes. */
-const WARNINGS_REFRESH_MS = 300_000;
+/**
+ * Warnings issued or ended meanwhile: the places service polls DWD every 5 minutes, MeteoAlarm
+ * every 4, whose warnings may reach the user ten minutes late at most (its terms).
+ */
+const WARNINGS_REFRESH_MS = 240_000;
 
 /** Counts up every `ms` while the page is visible, and when it is shown again. */
 function useRefresh(ms: number): number {
@@ -340,6 +344,7 @@ function WarningRow({ warnings }: { warnings: WeatherWarning[] }) {
         {first.onset && Date.parse(first.onset) > Date.now() ? (
           <span className="muted"> · {t("wxFrom", { time: formatDateTime(first.onset) })}</span>
         ) : null}
+        <WarningIssuer warning={first} />
         {warnings.length > 1 ? (
           <span className="muted"> {tn("areaMoreWarning", warnings.length - 1)}</span>
         ) : null}
@@ -347,17 +352,18 @@ function WarningRow({ warnings }: { warnings: WeatherWarning[] }) {
       {warningTime(first) ? <p className="muted small">{warningTime(first)}</p> : null}
       <WarningText warning={first} />
       {warnings.slice(1).map((w) => (
-        <p key={w.id}>
-          <strong>{warningLabel(w)}</strong>
-          {warningTime(w) ? <span className="muted"> · {warningTime(w)}</span> : null}
-        </p>
+        <Fragment key={w.id}>
+          <p>
+            <strong>{warningLabel(w)}</strong>
+            {warningTime(w) ? <span className="muted"> · {warningTime(w)}</span> : null}
+            <WarningIssuer warning={w} />
+          </p>
+          {/* (its terms: our translated type only together with the original) */}
+          {w.source === "meteoalarm" ? <WarningText warning={w} /> : null}
+        </Fragment>
       ))}
       {/* each publisher once: at a border the row has warnings of two */}
-      {[...new Set(warnings.map(warningSource))].filter(Boolean).map((source) => (
-        <p key={source} className="muted small">
-          <LicensedText text={source} />
-        </p>
-      ))}
+      <WarningCredits warnings={warnings} />
     </details>
   );
 }

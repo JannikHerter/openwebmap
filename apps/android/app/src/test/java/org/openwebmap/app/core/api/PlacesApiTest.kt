@@ -163,6 +163,12 @@ class PlacesApiTest {
         assertEquals("Severe gusts", warnings[1].textIn("en")?.headline)
         assertEquals("Zware windstoten", warnings[1].textIn("nl")?.headline)
         assertEquals(null, warnings[1].textIn("fr"))
+        // MeteoAlarm's terms ask for the original: in English, else in the service's language
+        val swiss = warnings[1].copy(source = "meteoalarm", lang = "de", instruction = "Drinnen bleiben")
+        assertEquals("Severe gusts", swiss.textIn("fr")?.headline)
+        assertEquals("Drinnen bleiben", swiss.textIn("de")?.instruction)
+        assertEquals("Zware windstoten", swiss.copy(translations = emptyMap()).textIn("fr")?.headline)
+        assertTrue(http.to("/api/places/v1/warnings").single().param("sources")!!.split(",").contains("meteoalarm"))
         // no points, no question; no answer, no warnings
         http.requests.clear()
         assertEquals(emptyList<WeatherWarning>(), api.warnings(emptyList()))

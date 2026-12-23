@@ -66,6 +66,10 @@ class FakeHttp(private val context: Context) : Http {
     @Volatile
     var reviews: String? = null
 
+    /** The weather service's answer about warnings; without one there are none. */
+    @Volatile
+    var warnings: String? = null
+
     /** While set, a car park's usual chart (`/v1/parking/typical`) waits for it. */
     @Volatile
     var typicalHeld: kotlinx.coroutines.CompletableDeferred<Unit>? = null
@@ -191,6 +195,7 @@ class FakeHttp(private val context: Context) : Http {
                 ]}
             """.trimIndent()
             path == "/api/places/v1/forecast" -> fixture("forecast.json")
+            path == "/api/places/v1/warnings" && warnings != null -> warnings!!
             // A measurement and forecast so the map shows the radar controls.
             path == "/api/places/v1/radar/frames" ->
                 """{"frames":[{"id":"202611201745","time":"2026-11-20T17:45:00Z"},{"id":"202611201800","time":"2026-11-20T18:00:00Z","forecast":true}],"now":"202611201745","bounds":[1,45,17,56]}"""

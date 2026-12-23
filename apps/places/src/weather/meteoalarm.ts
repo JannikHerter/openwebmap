@@ -1,0 +1,514 @@
+import type { WarningSeverity, WeatherWarning } from "@openwebmap/shared";
+import { readCapped } from "../proxy.ts";
+import { type CodeAreas, loadCodeAreas } from "./meteoalarm-areas.ts";
+import { type Shape, shapeOf } from "./shapes.ts";
+import { childrenOf, parseXml, textOf, type XmlNode } from "./xml.ts";
+
+/**
+ * Official weather warnings of Europe's national services from MeteoAlarm (EUMETNET): an Atom
+ * feed per country names the warnings in force, each a CAP 1.2 file. Licence: "terms
+ * equivalent to CC BY 4.0" with conditions the apps keep (service, time of issue, link and
+ * disclaimer; docs/data-sources/weather.md#meteoalarm). Texts are untrusted (shown as text).
+ */
+
+const FEEDS = "https://feeds.meteoalarm.org";
+
+interface Member {
+  slug: string;
+  /**
+   * The service as MeteoAlarm lists it (its "Our Warning Providers"); a CAP file's own sender
+   * may be a forecaster's name. Undefined where a country has several: the file's sender then.
+   */
+  service?: string;
+}
+
+/** MeteoAlarm's feeds by country. Liechtenstein's warnings are in MeteoSwiss's. */
+export const METEOALARM_MEMBERS: Record<string, Member> = {
+  ad: { slug: "andorra", service: "Servei Meteorològic Nacional" },
+  at: { slug: "austria", service: "GeoSphere Austria" },
+  ba: { slug: "bosnia-herzegovina" },
+  be: { slug: "belgium", service: "IRM/KMI" },
+  bg: { slug: "bulgaria", service: "NIMH" },
+  ch: { slug: "switzerland", service: "MeteoSwiss" },
+  cy: { slug: "cyprus", service: "Cyprus Department of Meteorology" },
+  cz: { slug: "czechia", service: "Czech Hydrometeorological Institute (CHMI)" },
+  de: { slug: "germany", service: "Deutscher Wetterdienst" },
+  dk: { slug: "denmark", service: "Danmarks Meteorologiske Institut (DMI)" },
+  ee: { slug: "estonia", service: "Estonian Environment Agency" },
+  es: { slug: "spain", service: "Agencia Estatal de Meteorología (AEMET)" },
+  fi: { slug: "finland", service: "Finnish Meteorological Institute (FMI)" },
+  fr: { slug: "france", service: "Météo-France" },
+  gb: { slug: "united-kingdom" },
+  gr: { slug: "greece", service: "Hellenic National Meteorological Service (HNMS)" },
+  hr: { slug: "croatia", service: "Državni hidrometeorološki zavod (DHMZ)" },
+  hu: { slug: "hungary", service: "HungaroMet" },
+  ie: { slug: "ireland", service: "Met Éireann" },
+  is: { slug: "iceland", service: "Icelandic Meteorological Office" },
+  it: { slug: "italy", service: "Servizio Meteorologico dell’Aeronautica Militare" },
+  li: { slug: "switzerland", service: "MeteoSwiss" },
+  lt: { slug: "lithuania", service: "Lietuvos hidrometeorologijos tarnyba (LHMT)" },
+  lu: { slug: "luxembourg", service: "MeteoLux" },
+  lv: { slug: "latvia", service: "Latvijas Vides, ģeoloģijas un meteoroloģijas centrs (LVĢMC)" },
+  md: { slug: "moldova", service: "Autoritatea de Meteorologie și Monitoring de Mediu" },
+  me: { slug: "montenegro", service: "Zavod za hidrometeorologiju i seizmologiju" },
+  mk: {
+    slug: "republic-of-north-macedonia",
+    service: "Hydrometeorological Service of Republic of North Macedonia",
+  },
+  mt: { slug: "malta", service: "Malta Meteorological Office" },
+  nl: { slug: "netherlands", service: "KNMI" },
+  no: { slug: "norway" },
+  pl: { slug: "poland", service: "IMGW-PIB" },
+  pt: { slug: "portugal", service: "Instituto Português do Mar e da Atmosfera (IPMA)" },
+  ro: { slug: "romania", service: "Administrația Națională de Meteorologie" },
+  rs: { slug: "serbia", service: "Republički hidrometeorološki zavod Srbije" },
+  se: { slug: "sweden", service: "SMHI" },
+  si: { slug: "slovenia", service: "Agencija Republike Slovenije za okolje (ARSO)" },
+  sk: { slug: "slovakia", service: "Slovenský hydrometeorologický ústav (SHMÚ)" },
+  ua: { slug: "ukraine", service: "Ukrainian Hydrometeorological Center" },
+};
+
+/** Countries whose own service we ask directly (dwd.ts): their answers stay as they are. */
+export const OWN_FEEDS = ["de", "nl", "at", "lu"];
+
+/** The feeds to poll for the region's countries, each once. */
+export function membersOf(countries: readonly string[]): Member[] {
+  const bySlug = new Map<string, Member>();
+  for (const code of countries) {
+    const member = METEOALARM_MEMBERS[code];
+    if (member && !OWN_FEEDS.includes(code)) bySlug.set(member.slug, member);
+  }
+  return [...bySlug.values()];
+}
+
+/** MeteoAlarm's awareness levels 2 yellow, 3 orange, 4 red; 1 (green) ends a warning early. */
+const LEVELS: Record<string, WarningSeverity> = { 2: "moderate", 3: "severe", 4: "extreme" };
+
+/** MeteoAlarm's awareness types (CAP profile v2.0, 2.2.17). */
+const TYPES: Record<string, string> = {
+  1: "WIND",
+  2: "SNOW_ICE",
+  3: "THUNDERSTORM",
+  4: "FOG",
+  5: "HEAT",
+  6: "FROST",
+  7: "COASTAL",
+  8: "FIRE",
+  9: "AVALANCHE",
+  10: "RAIN",
+  12: "FLOOD",
+  13: "FLOOD",
+  14: "MARINE",
+  15: "DROUGHT",
+};
+
+/** The apps' languages: a warning keeps its own language and these. */
+const KEPT_LANGS = ["en", "de", "nl", "fr", "tr", "ar"];
+
+/** A warning file named by a country's feed. */
+export interface FeedEntry {
+  url: string;
+  expires: number;
+  /** Severe and extreme ones are fetched first. */
+  urgent: boolean;
+  polygon: boolean;
+  /** "EMMA_ID:BE001", where the area is only a code. */
+  codes: string[];
+}
+
+/**
+ * A copy of what is kept from a file. V8 makes a substring a view of the string it was cut
+ * from, so a stored URL would keep its whole feed (megabytes) in memory, an identifier its
+ * whole file (measured: 50 KB a warning instead of 3).
+ */
+const kept = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
+
+const codesOf = (node: XmlNode) =>
+  childrenOf(node, "geocode").map((g) => `${textOf(g, "valueName")}:${textOf(g, "value")}`);
+
+/** A country's Atom feed: one entry per warning file (the feed has one per area). */
+export function parseFeed(xml: string): FeedEntry[] {
+  const feed = childrenOf(parseXml(xml), "feed")[0];
+  if (!feed) throw new Error("no Atom feed");
+  const byUrl = new Map<string, FeedEntry>();
+  for (const e of childrenOf(feed, "entry")) {
+    const url = childrenOf(e, "link").find((l) => l.attrs.type === "application/cap+xml")?.attrs
+      .href;
+    // only MeteoAlarm's own files: the feed can't send us elsewhere
+    if (!url?.startsWith(`${FEEDS}/api/v1/warnings/`)) continue;
+    const entry = byUrl.get(url) ?? {
+      url: kept(url),
+      expires: 0,
+      urgent: false,
+      polygon: false,
+      codes: [],
+    };
+    const expires = Date.parse(textOf(e, "expires") ?? "");
+    entry.expires = Math.max(entry.expires, Number.isNaN(expires) ? Infinity : expires);
+    entry.urgent ||= /^(Severe|Extreme)$/.test(textOf(e, "severity") ?? "");
+    entry.polygon ||= childrenOf(e, "polygon").length > 0;
+    entry.codes.push(...codesOf(e));
+    byUrl.set(url, entry);
+  }
+  return [...byUrl.values()];
+}
+
+/** "46.8,10.1 47.3,9.9 …" (CAP: latitude first) as a flat lon/lat ring. */
+export function parsePolygon(text: string): Float32Array | undefined {
+  const pairs = text.trim().split(/\s+/);
+  if (pairs.length < 4) return undefined;
+  const ring = new Float32Array(pairs.length * 2);
+  for (const [i, pair] of pairs.entries()) {
+    const [lat, lon, extra] = pair.split(",");
+    const x = Number(lon || Number.NaN);
+    const y = Number(lat || Number.NaN);
+    if (extra !== undefined || !(Math.abs(x) <= 180) || !(Math.abs(y) <= 90)) return undefined;
+    ring[2 * i] = x;
+    ring[2 * i + 1] = y;
+  }
+  return ring;
+}
+
+/** A warning with the areas it holds for. */
+export interface Warned {
+  warning: WeatherWarning;
+  /** undefined: until the feed drops it. */
+  expires?: number;
+  shapes: Shape[];
+}
+
+export interface Alert {
+  identifier: string;
+  /** Identifiers of the warnings this one replaces or ends. */
+  replaces: string[];
+  warnings: Warned[];
+  /** Areas that couldn't be placed (a code without its outline, a broken polygon). */
+  unplaced: number;
+}
+
+const iso = (time: string | undefined) => {
+  const ms = Date.parse(time ?? "");
+  return Number.isNaN(ms) ? undefined : new Date(ms).toISOString();
+};
+
+/** An info block's areas: polygons, or (a file may ask for them) the outlines of its codes. */
+function placed(info: XmlNode, codes: CodeAreas | undefined, usePolygon: boolean) {
+  const shapes: Shape[] = [];
+  const key: string[] = [];
+  let unplaced = 0;
+  for (const area of childrenOf(info, "area")) {
+    const texts = childrenOf(area, "polygon").map((p) => p.text.trim());
+    const ids = codesOf(area);
+    if (texts.length && (usePolygon || !ids.length)) {
+      key.push(...texts);
+      const rings = texts.map(parsePolygon).filter((r) => r !== undefined);
+      if (rings.length < texts.length) unplaced++;
+      if (rings.length) shapes.push(shapeOf(rings.map((r) => [r])));
+      continue;
+    }
+    key.push(ids.join());
+    // the same area under several codes: the first one known
+    const shape = ids.map((id) => codes?.get(id)).find((s) => s !== undefined);
+    if (shape) shapes.push(shape);
+    else unplaced++;
+  }
+  return { shapes, key: key.join(" "), unplaced };
+}
+
+/**
+ * A CAP file's warnings: one per level, type, time and area, with the texts of the info blocks
+ * that say the same in other languages. Files that aren't a public warning in force (a test,
+ * a cancellation) and green ones have none, but still say what they replace.
+ */
+export function parseCap(
+  xml: string,
+  id: string,
+  service: string | undefined,
+  codes?: CodeAreas,
+): Alert {
+  const alert = childrenOf(parseXml(xml), "alert")[0];
+  if (!alert) throw new Error("no CAP alert");
+  const out: Alert = {
+    identifier: kept(textOf(alert, "identifier") ?? ""),
+    // "sender,identifier,sent …", in some files with spaces after the commas
+    replaces: kept((textOf(alert, "references") ?? "").split(/[\s,]+/).filter(Boolean)),
+    warnings: [],
+    unplaced: 0,
+  };
+  const issued = iso(textOf(alert, "sent"));
+  const type = textOf(alert, "msgType");
+  if (textOf(alert, "status") !== "Actual" || (type !== "Alert" && type !== "Update") || !issued)
+    return out;
+  if ((textOf(alert, "scope") ?? "Public") !== "Public") return out;
+
+  interface Group {
+    severity: WarningSeverity;
+    group: string;
+    onset: string | undefined;
+    expires: string | undefined;
+    area: ReturnType<typeof placed>;
+    infos: { info: XmlNode; lang: string }[];
+  }
+  const groups = new Map<string, Group>();
+  for (const info of childrenOf(alert, "info")) {
+    const parameter = (name: string) => {
+      const found = childrenOf(info, "parameter").find((p) => textOf(p, "valueName") === name);
+      return found ? textOf(found, "value") : undefined;
+    };
+    /** "2; yellow; Moderate" → "2" */
+    const code = (name: string) => parameter(name)?.split(";")[0]?.trim() ?? "";
+    const severity = LEVELS[code("awareness_level")];
+    if (!severity) continue;
+    const group = TYPES[code("awareness_type")] ?? "OTHER";
+    const usePolygon = parameter("use_polygon_over_geocode")?.toLowerCase() !== "false";
+    const area = placed(info, codes, usePolygon);
+    const onset = iso(textOf(info, "onset")) ?? iso(textOf(info, "effective"));
+    const expires = iso(textOf(info, "expires"));
+    const lang = (textOf(info, "language") ?? "en").toLowerCase();
+    // the same twice in one language: two warnings
+    let key = JSON.stringify([severity, group, onset, expires, area.key]);
+    while (groups.get(key)?.infos.some((g) => g.lang === lang)) key += "+";
+    const known = groups.get(key);
+    if (known) known.infos.push({ info, lang });
+    else groups.set(key, { severity, group, onset, expires, area, infos: [{ info, lang }] });
+  }
+
+  for (const { severity, group, onset, expires, area, infos } of groups.values()) {
+    out.unplaced += area.unplaced;
+    if (!area.shapes.length) continue;
+    const primary = (lang: string) => lang.split("-")[0] as string;
+    // the service's own language first; English is its translation
+    const own = infos.find((i) => primary(i.lang) !== "en") ?? infos[0];
+    if (!own) continue;
+    const texts = (info: XmlNode) => {
+      // (generous: MeteoAlarm asks for the texts unchanged; the longest seen has 507)
+      const cut = (name: string, max: number) => textOf(info, name)?.slice(0, max);
+      const headline = cut("headline", 500) ?? cut("event", 500) ?? "";
+      const description = cut("description", 5000);
+      const instruction = cut("instruction", 5000);
+      return {
+        headline,
+        ...(description ? { description } : {}),
+        ...(instruction ? { instruction } : {}),
+      };
+    };
+    const translations: NonNullable<WeatherWarning["translations"]> = {};
+    for (const { info, lang } of infos) {
+      const code = primary(lang);
+      if (code !== primary(own.lang) && KEPT_LANGS.includes(code))
+        translations[code] ??= texts(info);
+    }
+    const english = infos.find((i) => primary(i.lang) === "en") ?? own;
+    const warning: WeatherWarning = {
+      id: `meteoalarm:${id}:${out.warnings.length}`,
+      group,
+      severity,
+      ...texts(own.info),
+      source: "meteoalarm",
+      issuer: service ?? textOf(english.info, "senderName") ?? "",
+      issued,
+      lang: primary(own.lang),
+      ...(Object.keys(translations).length ? { translations } : {}),
+      ...(onset ? { onset } : {}),
+      ...(expires ? { expires } : {}),
+    };
+    out.warnings.push({
+      warning: kept(warning),
+      ...(expires ? { expires: Date.parse(expires) } : {}),
+      shapes: area.shapes,
+    });
+  }
+  return out;
+}
+
+interface Country extends Member {
+  /** By file URL: every file is read once while the feed names it. */
+  alerts: Map<string, Alert>;
+  /** Warnings the feed names that couldn't be placed (only a code). */
+  unplaced: number;
+  nextAt: number;
+  failures: number;
+  busy: boolean;
+}
+
+/**
+ * At most ten minutes, five on average, from MeteoAlarm to our users (its terms): each country
+ * is asked every 4 minutes, after a failure again after 1, 2 and 4.
+ */
+const POLL_MS = 240_000;
+const RETRY_MS = 60_000;
+/** Requests at once: in all, and for one country's files, so that a stormy one leaves room. */
+const REQUESTS = 8;
+const REQUESTS_PER_COUNTRY = 4;
+const MAX_FEED_BYTES = 30_000_000;
+const MAX_CAP_BYTES = 4_000_000;
+/** Bounds what a feed gone wrong can put in memory; all of Europe on a stormy day is far below. */
+const MAX_FILES_PER_COUNTRY = 5_000;
+const MAX_POINTS = 3_000_000;
+
+export class MeteoAlarm {
+  private readonly codesOfCountries: readonly string[];
+  private readonly countries: Country[];
+  private readonly userAgent: string;
+  private readonly fetchImpl: typeof fetch;
+  private codes: CodeAreas | undefined;
+  private points = 0;
+  private running = 0;
+  private readonly waiting: Array<() => void> = [];
+
+  constructor(countries: readonly string[], userAgent: string, fetchImpl: typeof fetch = fetch) {
+    this.codesOfCountries = countries.filter((c) => !OWN_FEEDS.includes(c));
+    this.userAgent = userAgent;
+    this.fetchImpl = fetchImpl;
+    this.countries = membersOf(countries).map((m) => ({
+      ...m,
+      alerts: new Map(),
+      unplaced: 0,
+      nextAt: 0,
+      failures: 0,
+      busy: false,
+    }));
+  }
+
+  /** The warnings that haven't ended. */
+  *warnings(now: number): Generator<Warned> {
+    for (const country of this.countries)
+      for (const alert of country.alerts.values())
+        for (const w of alert.warnings) if (w.expires === undefined || w.expires >= now) yield w;
+  }
+
+  private async get(url: string, max: number): Promise<string> {
+    if (this.running >= REQUESTS) await new Promise<void>((resolve) => this.waiting.push(resolve));
+    else this.running++;
+    try {
+      const res = await this.fetchImpl(url, {
+        headers: { "user-agent": this.userAgent },
+        signal: AbortSignal.timeout(30_000),
+        redirect: "error",
+      });
+      if (!res.ok) {
+        await res.body?.cancel();
+        throw new Error(`HTTP ${res.status}`);
+      }
+      const body = await readCapped(res, max);
+      if (!body) throw new Error("too large");
+      return body.toString("utf8");
+    } finally {
+      // the next one waiting takes over this place
+      const next = this.waiting.shift();
+      if (next) next();
+      else this.running--;
+    }
+  }
+
+  /** One country's feed and its files not read yet; what the feed no longer names goes. */
+  private async refresh(country: Country, now: number): Promise<void> {
+    const entries = parseFeed(
+      await this.get(`${FEEDS}/feeds/meteoalarm-legacy-atom-${country.slug}`, MAX_FEED_BYTES),
+    );
+    const errors: string[] = [];
+    if (entries.length > MAX_FILES_PER_COUNTRY) errors.push(`${entries.length} files are too many`);
+    const listed = entries
+      .sort((a, b) => Number(b.urgent) - Number(a.urgent))
+      .slice(0, MAX_FILES_PER_COUNTRY);
+    let unplaced = 0;
+    const missing = listed.filter((e) => {
+      if (e.expires < now || country.alerts.has(e.url)) return false;
+      if (e.polygon || e.codes.some((c) => this.codes?.has(c))) return true;
+      unplaced++;
+      return false;
+    });
+    const read = async ({ url }: FeedEntry) => {
+      if (this.points > MAX_POINTS) throw new Error("too many areas in memory");
+      const id = url.slice(url.lastIndexOf("/") + 1);
+      const alert = parseCap(await this.get(url, MAX_CAP_BYTES), id, country.service, this.codes);
+      country.alerts.set(url, alert);
+      this.points += pointsOf(alert);
+    };
+    const queue = missing.values();
+    await Promise.all(
+      Array.from({ length: REQUESTS_PER_COUNTRY }, async () => {
+        for (const entry of queue)
+          await read(entry).catch((err: unknown) => errors.push(`${entry.url}: ${String(err)}`));
+      }),
+    );
+
+    const urls = new Set(listed.map((e) => e.url));
+    for (const url of country.alerts.keys()) if (!urls.has(url)) country.alerts.delete(url);
+    const replaced = new Set(
+      [...country.alerts.values()].flatMap((a) => a.replaces.filter((id) => id !== a.identifier)),
+    );
+    for (const alert of country.alerts.values()) {
+      // (kept without its warnings, so that its file isn't read again)
+      if (replaced.has(alert.identifier)) alert.warnings = [];
+      else alert.warnings = alert.warnings.filter((w) => !w.expires || w.expires >= now);
+      unplaced += alert.unplaced;
+    }
+    country.unplaced = unplaced;
+    this.points = 0;
+    for (const c of this.countries) for (const a of c.alerts.values()) this.points += pointsOf(a);
+    if (errors.length)
+      throw new Error(`${errors.length} of ${listed.length} files not read, e.g. ${errors[0]}`);
+  }
+
+  /** Asks the countries that are due, each on its own: a stormy one doesn't hold up the rest. */
+  async poll(now = Date.now(), log: (line: string) => void = () => {}): Promise<void> {
+    await Promise.all(
+      this.countries.map(async (country) => {
+        if (country.busy || country.nextAt > now) return;
+        country.busy = true;
+        try {
+          await this.refresh(country, now);
+          country.failures = 0;
+          country.nextAt = now + POLL_MS;
+        } catch (err) {
+          // (what was read is shown, and the last warnings stay when the feed didn't answer)
+          country.nextAt = now + Math.min(POLL_MS, RETRY_MS * 2 ** country.failures++);
+          log(`MeteoAlarm ${country.slug} failed: ${String(err)}`);
+        } finally {
+          country.busy = false;
+        }
+      }),
+    );
+  }
+
+  /** "69 warnings from 2 feeds, without an outline: belgium 4" */
+  summary(now = Date.now()): string {
+    const unplaced = this.countries.filter((c) => c.unplaced).map((c) => `${c.slug} ${c.unplaced}`);
+    return `${[...this.warnings(now)].length} warnings from ${this.countries.length} feeds${
+      unplaced.length ? `, without an outline: ${unplaced.join(", ")}` : ""
+    }`;
+  }
+
+  /** The outlines of the region's area codes (meteoalarm-areas.ts; only with permission). */
+  async loadAreas(): Promise<number> {
+    this.codes = await loadCodeAreas(this.codesOfCountries, this.userAgent, this.fetchImpl);
+    return this.codes.size;
+  }
+
+  start(codeAreas: boolean, log: (line: string) => void): void {
+    if (!this.countries.length) return;
+    const poll = () => void this.poll(Date.now(), log);
+    const areas = async (): Promise<void> => {
+      try {
+        log(`MeteoAlarm: ${await this.loadAreas()} area codes`);
+      } catch (err) {
+        log(`MeteoAlarm area outlines failed: ${String(err)}`);
+        setTimeout(areas, 600_000).unref();
+      }
+    };
+    if (codeAreas) {
+      void areas();
+      // the outlines change a few times a year
+      setInterval(areas, 7 * 86_400_000).unref();
+    }
+    poll();
+    setInterval(poll, 20_000).unref();
+    const summary = () => log(`MeteoAlarm: ${this.summary()}`);
+    setTimeout(summary, 60_000).unref();
+    setInterval(summary, 600_000).unref();
+  }
+}
+
+const pointsOf = (alert: Alert) =>
+  alert.warnings.reduce((n, w) => n + w.shapes.reduce((m, s) => m + s.points, 0), 0);

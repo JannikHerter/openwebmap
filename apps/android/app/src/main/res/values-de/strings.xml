@@ -596,6 +596,16 @@
     <string name="wxSourceKnmi">Quelle: KNMI (CC BY 4.0)</string>
     <string name="wxSourceGeosphere">Quelle: GeoSphere Austria (CC BY 4.0)</string>
     <string name="wxSourceMeteolux">Quelle: MeteoLux (CC0)</string>
+    <string name="wxSnowIce">Schnee oder Glätte</string>
+    <string name="wxFlood">Überschwemmung</string>
+    <string name="wxCoastal">Gefahr an der Küste</string>
+    <string name="wxMarine">Gefahr auf See</string>
+    <string name="wxAvalanche">Lawinen</string>
+    <string name="wxFire">Waldbrandgefahr</string>
+    <string name="wxDrought">Trockenheit</string>
+    <string name="wxIssued">ausgegeben %1$s</string>
+    <string name="wxSourceMeteoalarm">Quelle: EUMETNET – MeteoAlarm (Bedingungen entsprechend CC BY 4.0)</string>
+    <string name="wxMeteoalarmDelay">Zeitliche Verzögerungen zwischen dieser Website und der Website www.meteoalarm.org sind möglich. Die aktuellsten Warnungen, wie sie die teilnehmenden nationalen meteorologischen und hydrologischen Dienste veröffentlichen, stehen auf www.meteoalarm.org.</string>
     <string name="airQuality">Luftqualität</string>
     <string name="airVeryGood">Sehr gut</string>
     <string name="airGood">Gut</string>

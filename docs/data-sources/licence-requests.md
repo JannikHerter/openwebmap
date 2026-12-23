@@ -30,8 +30,8 @@ are not kept here.
 | Reuse terms of the Spritpreisrechner API (`api.e-control.at/sprit/1.0`): public, no key, no licence stated | E-Control, `support@spritpreisrechner.at` | Not started | Fuel prices per station in Austria (research/2026-12-country-gaps.md) |
 | A live interface and licence for Austria's air quality measurements | Umweltbundesamt (AT), `umweltbundesamt.at` | Not started: current values are on its map, no documented API or licence found (2026-12-11) | Air quality in Austria |
 | A live interface and licence for NABEL's hourly values (and, through Cercl'Air, the cantons' networks) | BAFU, `bafu.admin.ch` | Not started: query page and "current situation" tables only; the station list is on opendata.swiss | Air quality in Switzerland |
-| Whether a warnings API exists yet (announced for Q2 2026 at the earliest) | MeteoSwiss, `opendatadocs.meteoswiss.ch` | Not started: check the docs first, ask if nothing is there | Weather warnings in Switzerland and Liechtenstein |
-| Redistribution terms of the MeteoAlarm feeds (Redistribution Hub: guide, SLAs) | MeteoAlarm / EUMETNET, `meteoalarm.org` | Not started: read the hub's documents first. Each national service may add terms | Weather warnings in Belgium (KMI/IRM's own data isn't open); a fallback for CH |
+| Whether a warnings API exists yet (announced for Q2 2026 at the earliest) | MeteoSwiss, `opendatadocs.meteoswiss.ch` | Not needed now: its warnings come through MeteoAlarm since 2026-12-23 ([weather.md](weather.md#meteoalarm)) | Swiss warnings from the source |
+| Using the area outlines (geocodes file) of the Redistribution Hub | MeteoAlarm / EUMETNET, `meteoalarm@geosphere.at` | **To send**, text [below](#meteoalarms-area-outlines). The warnings' own terms are clear and met | Weather warnings in Belgium, and in about 25 other countries whose warnings name their area by a code |
 | Free API key for traffic events + roadworks | Vejdirektoratet, `nap.vd.dk` | Not started; licence not found yet | Danish traffic |
 | GTFS on request + current terms | Rejseplanen Labs, `labs.rejseplanen.dk` | Not started; older terms were CC BY-ND (not usable) | Danish transit |
 
@@ -76,6 +76,43 @@ Settled without asking:
 
 - **BASt LCL / ECL** (the German ALERT-C location table) is now CC BY 4.0, a direct download
   listed on Mobilithek (`715244494674382848`), no ordering. The old "no passing on" terms are gone.
+
+## MeteoAlarm's area outlines
+
+Read on 2026-12-23: the terms' §5 lets everyone use and pass on the "Information" (the warnings).
+The outlines behind their area codes are "downloadable data", so "Content", which §4 says "is
+owned by EUMETNET" with a licence for the MeteoAlarm Participants only. The Redistribution Hub
+offers the file "for redistributors interested in redistributing warnings", but neither it nor
+the Redistribution Guide v1.0 says what one may do with it. Until there is an answer the code is
+there and off (`PLACES_METEOALARM_AREAS`, weather.md#meteoalarm), and nothing derived from the file is in the
+repository. To send to `meteoalarm@geosphere.at`:
+
+> **Subject: Use of the MeteoAlarm geocodes file by a redistributor (OpenWebMap)**
+>
+> Dear MeteoAlarm team,
+>
+> OpenWebMap (https://openwebmap.org) is a free, open-source map of Europe. We show the warnings
+> from your Atom/CAP feeds at a place or along a route, with "EUMETNET – MeteoAlarm", the national
+> service, the time of issue, the link and the disclaimer of your Terms and Conditions (§5).
+>
+> Many warnings name their area only by a code (EMMA_ID, NUTS). To know whether a place is inside,
+> we would need the files "Geocodes" and "Geocodes Aliases" of your Redistribution Hub. §5 covers
+> the warnings, and §4 says that other content, including downloadable data, is owned by EUMETNET.
+> So we ask before using them:
+>
+> 1. May our server download the two files and use them, in memory only, to decide which warnings
+>    apply to a place? The outlines themselves would not be passed on.
+> 2. May we also pass on the outlines, or a simplified version of them, for example to draw a
+>    warned area on the map, or as a file in our public source code repository? If so, under which
+>    licence and with which credit?
+> 3. Is there an address that always has the newest version of the files?
+>
+> Until you answer, we show only the warnings that carry polygons.
+>
+> Kind regards
+
+If the answer to 1 is yes: set `PLACES_METEOALARM_AREAS=1` in the server's `.env` and restart
+places. (3 matters because the file's name has its date: `meteoalarm-areas.ts`.)
 
 ## Mobilithek
 

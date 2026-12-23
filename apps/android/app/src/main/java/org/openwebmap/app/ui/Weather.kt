@@ -64,6 +64,14 @@ private fun groupWord(group: String): Int = when (group) {
     "THUNDERSTORM", "HAIL" -> R.string.wxThunderstorm
     "FOG" -> R.string.wxFog
     "HEAT", "UV" -> R.string.wxHeat
+    // MeteoAlarm's own
+    "SNOW_ICE" -> R.string.wxSnowIce
+    "FLOOD" -> R.string.wxFlood
+    "COASTAL" -> R.string.wxCoastal
+    "MARINE" -> R.string.wxMarine
+    "AVALANCHE" -> R.string.wxAvalanche
+    "FIRE" -> R.string.wxFire
+    "DROUGHT" -> R.string.wxDrought
     else -> R.string.wxOther
 }
 
@@ -73,12 +81,20 @@ private fun severityWord(severity: String): Int = when (severity) {
     else -> R.string.wxModerate
 }
 
+/** "Wed 14:00" */
+private const val WARNING_TIME = DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_SHOW_WEEKDAY or DateUtils.FORMAT_ABBREV_WEEKDAY
+
+/** "Dec 23, 14:00": some were issued days ago. */
+private const val ISSUE_TIME = DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_ALL
+
 private fun epochMs(iso: String?): Long? = iso?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() }
 
 /**
  * Official weather warnings at a place or along a route, from Germany (Deutscher Wetterdienst),
- * the Netherlands (KNMI), Austria (GeoSphere) and Luxembourg (MeteoLux); each opens to the publisher's texts when they are in the UI
- * language, else only the translated type shows (web: WeatherWarnings.tsx). At most three.
+ * the Netherlands (KNMI), Austria (GeoSphere) and Luxembourg (MeteoLux), elsewhere from
+ * the national services through MeteoAlarm; each opens to the publisher's texts when they are in
+ * the UI language, else only the translated type shows ([WeatherWarning.textIn]; web:
+ * WeatherWarnings.tsx). At most three.
  */
 @Composable
 internal fun WeatherWarnings(warnings: List<WeatherWarning>, language: String) {
@@ -95,11 +111,10 @@ internal fun WeatherWarnings(warnings: List<WeatherWarning>, language: String) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     OwmIcon(R.drawable.ic_warning, null, size = 18.dp, tint = color)
                     // (web: warningTime) "from Wed 14:00 until Wed 20:00" for one ahead
-                    val format = DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_SHOW_WEEKDAY or DateUtils.FORMAT_ABBREV_WEEKDAY
                     val from = epochMs(w.onset)?.takeIf { it > System.currentTimeMillis() }?.let {
-                        stringResource(R.string.wxFrom, DateUtils.formatDateTime(context, it, format))
+                        stringResource(R.string.wxFrom, DateUtils.formatDateTime(context, it, WARNING_TIME))
                     }
-                    val to = epochMs(w.expires)?.let { stringResource(R.string.wxUntil, DateUtils.formatDateTime(context, it, format)) }
+                    val to = epochMs(w.expires)?.let { stringResource(R.string.wxUntil, DateUtils.formatDateTime(context, it, WARNING_TIME)) }
                     val until = listOfNotNull(from, to).joinToString(" ").let { if (it.isEmpty()) "" else " · $it" }
                     Text(
                         "${stringResource(severityWord(w.severity))}: ${stringResource(groupWord(w.group))}$until",
@@ -109,16 +124,26 @@ internal fun WeatherWarnings(warnings: List<WeatherWarning>, language: String) {
                         color = color,
                     )
                 }
+                // MeteoAlarm's terms: the service and the time of issue wherever its warning shows
+                if (w.issuer != null) {
+                    epochMs(w.issued)?.let {
+                        Text(
+                            "${w.issuer}, ${stringResource(R.string.wxIssued, DateUtils.formatDateTime(context, it, ISSUE_TIME))}",
+                            Modifier.padding(start = 26.dp),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
                 if (open) {
                     // texts from a feed: plain text, never markup
                     w.textIn(language)?.let { text ->
                         Text(text.headline, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyMedium)
                         text.description?.let { Text(it, Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodyMedium) }
-                        if ((w.lang ?: "de") == language) {
-                            w.instruction?.let { Text(it, Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                        }
+                        text.instruction?.let { Text(it, Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     }
-                    warningSourceRes(w.source)?.let { res ->
+                    // (and its link and disclaimer)
+                    for (res in listOfNotNull(warningSourceRes(w.source), R.string.wxMeteoalarmDelay.takeIf { w.source == "meteoalarm" })) {
                         Text(
                             licensed(stringResource(res)),
                             Modifier.padding(top = 2.dp),
@@ -368,5 +393,6 @@ fun warningSourceRes(source: String): Int? = when (source) {
     "knmi" -> R.string.wxSourceKnmi
     "geosphere" -> R.string.wxSourceGeosphere
     "meteolux" -> R.string.wxSourceMeteolux
+    "meteoalarm" -> R.string.wxSourceMeteoalarm
     else -> null
 }

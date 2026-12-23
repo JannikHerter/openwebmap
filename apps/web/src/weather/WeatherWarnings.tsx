@@ -20,6 +20,14 @@ const GROUPS: Record<string, MessageKey> = {
   HEAT: "wxHeat",
   UV: "wxHeat",
   THAW: "wxRain",
+  // MeteoAlarm's own
+  SNOW_ICE: "wxSnowIce",
+  FLOOD: "wxFlood",
+  COASTAL: "wxCoastal",
+  MARINE: "wxMarine",
+  AVALANCHE: "wxAvalanche",
+  FIRE: "wxFire",
+  DROUGHT: "wxDrought",
 };
 
 const SEVERITY: Record<WeatherWarning["severity"], MessageKey> = {
@@ -47,13 +55,39 @@ const SOURCES: Record<WeatherWarning["source"], MessageKey> = {
   knmi: "wxSourceKnmi",
   geosphere: "wxSourceGeosphere",
   meteolux: "wxSourceMeteolux",
+  meteoalarm: "wxSourceMeteoalarm",
 };
 
 /** "Source: KNMI (CC BY 4.0)": the publisher and its licence ("" for one this app doesn't know). */
-export const warningSource = (w: WeatherWarning) => {
+const warningSource = (w: WeatherWarning) => {
   const key = SOURCES[w.source] as MessageKey | undefined;
   return key ? t(key) : "";
 };
+
+/**
+ * " · MeteoSwiss, issued Wed 12:31": MeteoAlarm's terms ask for the national service and the
+ * time of issue wherever a warning of its is shown.
+ */
+export function WarningIssuer({ warning: w }: { warning: WeatherWarning }) {
+  if (!w.issuer || !w.issued) return null;
+  return (
+    <span className="muted">
+      {" · "}
+      <bdi>{w.issuer}</bdi>, {t("wxIssued", { time: formatDateTime(w.issued) })}
+    </span>
+  );
+}
+
+/** The publishers of these warnings, each once, and MeteoAlarm's link and disclaimer (its terms). */
+export function WarningCredits({ warnings }: { warnings: WeatherWarning[] }) {
+  const lines = new Set(warnings.map(warningSource).filter(Boolean));
+  if (warnings.some((w) => w.source === "meteoalarm")) lines.add(t("wxMeteoalarmDelay"));
+  return [...lines].map((line) => (
+    <p key={line} className="muted small">
+      <LicensedText text={line} />
+    </p>
+  ));
+}
 
 /** "Severe weather warning: icy roads", in the UI language. */
 export const warningLabel = (w: WeatherWarning) =>
@@ -78,9 +112,10 @@ export function warningTime(w: WeatherWarning): string {
 
 /**
  * Official weather warnings at a place or along a route, from Germany (Deutscher Wetterdienst),
- * the Netherlands (KNMI), Austria (GeoSphere) and Luxembourg (MeteoLux). The publisher's texts
- * are shown when they are in the UI language (DWD: German; KNMI: Dutch and English; MeteoLux:
- * French, German and English; GeoSphere sends none); otherwise only the translated type.
+ * the Netherlands (KNMI), Austria (GeoSphere) and Luxembourg (MeteoLux), elsewhere from the
+ * national services through MeteoAlarm. The publisher's texts are shown when they are in the UI
+ * language (DWD: German; KNMI: Dutch and English; MeteoLux: French, German and English;
+ * GeoSphere sends none; MeteoAlarm: always, see WarningText); otherwise only the translated type.
  */
 export function WeatherWarnings({ points }: { points: LngLat[] }) {
   const [warnings, setWarnings] = useState<WeatherWarning[]>([]);
@@ -105,29 +140,35 @@ export function WeatherWarnings({ points }: { points: LngLat[] }) {
             <span>
               <strong>{warningLabel(w)}</strong>
               {warningTime(w) ? <span className="muted"> · {warningTime(w)}</span> : null}
+              <WarningIssuer warning={w} />
             </span>
           </summary>
           <WarningText warning={w} />
-          {warningSource(w) ? (
-            <p className="muted small">
-              <LicensedText text={warningSource(w)} />
-            </p>
-          ) : null}
+          <WarningCredits warnings={[w]} />
         </details>
       ))}
     </section>
   );
 }
 
+/**
+ * The publisher's texts, in the UI language if it has them. MeteoAlarm's (whose terms ask for the
+ * original next to our translated type) else in English, or in the service's own language.
+ */
 export function WarningText({ warning: w }: { warning: WeatherWarning }) {
-  const own = (w.lang ?? "de") === language;
-  const text = own ? w : w.translations?.[language];
+  const own = w.lang ?? "de";
+  const textIn = (lang: string) => (lang === own ? w : w.translations?.[lang]);
+  const lang =
+    w.source === "meteoalarm"
+      ? ([language, "en"].find((l) => textIn(l)?.headline) ?? own)
+      : language;
+  const text = textIn(lang);
   if (!text?.headline) return null;
   return (
-    <>
+    <div lang={lang} dir="auto" className={w.source}>
       <p>{text.headline}</p>
       {text.description ? <p>{text.description}</p> : null}
-      {own && w.instruction ? <p className="muted">{w.instruction}</p> : null}
-    </>
+      {text.instruction ? <p className="muted">{text.instruction}</p> : null}
+    </div>
   );
 }

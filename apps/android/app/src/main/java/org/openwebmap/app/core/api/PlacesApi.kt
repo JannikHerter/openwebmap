@@ -187,18 +187,18 @@ fun isTransitStop(place: Place): Boolean {
 
 /** A publisher's texts of a warning in another language. */
 @Serializable
-data class WarningText(val headline: String = "", val description: String? = null)
+data class WarningText(val headline: String = "", val description: String? = null, val instruction: String? = null)
 
 /**
  * The warning publishers this app credits (ui/Weather.kt `warningSourceRes`): the service
  * sends only theirs, so a publisher added later never shows under another one's credit.
  */
-val WARNING_SOURCES = listOf("dwd", "knmi", "geosphere", "meteolux")
+val WARNING_SOURCES = listOf("dwd", "knmi", "geosphere", "meteolux", "meteoalarm")
 
 /**
- * An official weather warning (Deutscher Wetterdienst, KNMI, GeoSphere Austria, MeteoLux):
+ * An official weather warning (Deutscher Wetterdienst, KNMI, GeoSphere Austria, MeteoLux; elsewhere MeteoAlarm):
  * packages/shared `WeatherWarning`.
- * `group`: DWD's EC_GROUP (WIND, RAIN, FROST, …); `severity`: moderate, severe, extreme.
+ * `group`: DWD's EC_GROUP (WIND, RAIN, FROST, …) and MeteoAlarm's; `severity`: moderate, severe, extreme.
  */
 @Serializable
 data class WeatherWarning(
@@ -211,17 +211,24 @@ data class WeatherWarning(
     val instruction: String? = null,
     val onset: String? = null,
     val expires: String? = null,
-    /** dwd, knmi, geosphere or meteolux. */
+    /** dwd, knmi, geosphere, meteolux or meteoalarm. */
     val source: String = "dwd",
+    /** MeteoAlarm: the national service and the time of issue, which its terms ask to show. */
+    val issuer: String? = null,
+    val issued: String? = null,
     /** The language of the texts ("de" for DWD; "nl" and "en" for KNMI; "fr" for MeteoLux). */
     val lang: String? = null,
     val translations: Map<String, WarningText> = emptyMap(),
 ) {
-    /** The publisher's texts in `language`, if there are any (else only the type is shown). */
+    /**
+     * The publisher's texts in `language`, if there are any (else only the type is shown).
+     * MeteoAlarm's (whose terms ask for the original next to our translated type) else in
+     * English, or in the service's own language.
+     */
     fun textIn(language: String): WarningText? {
-        val own = (lang ?: "de") == language
-        val text = if (own) WarningText(headline, description) else translations[language]
-        return text?.takeIf { it.headline.isNotEmpty() }
+        val own = lang ?: "de"
+        fun text(l: String) = (if (l == own) WarningText(headline, description, instruction) else translations[l])?.takeIf { it.headline.isNotEmpty() }
+        return text(language) ?: if (source == "meteoalarm") text("en") ?: text(own) else null
     }
 }
 

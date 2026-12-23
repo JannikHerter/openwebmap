@@ -57,6 +57,9 @@
 - Live charging in Switzerland (BFE), weather warnings in Austria (GeoSphere) and Luxembourg
   (MeteoLux); what each country still lacks and where to get it:
   [research/2026-12-country-gaps.md](research/2026-12-country-gaps.md) (2026-12-11)
+- Weather warnings in Switzerland and Liechtenstein, and in any country that joins the region,
+  from EUMETNET's MeteoAlarm; Belgium's wait for its answer about the area outlines
+  ([data-sources/weather.md](data-sources/weather.md#meteoalarm)) (2026-12-23)
 - House numbers from the official registers of Austria (BEV), Switzerland and Liechtenstein
   (swisstopo), where OSM lacks them (~13 % in CH, 6.5 % in AT; live after the next data
   rebuild; [data-sources/addresses.md](data-sources/addresses.md)) (2026-12-11)

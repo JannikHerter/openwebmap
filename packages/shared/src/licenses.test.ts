@@ -64,6 +64,14 @@ describe("licenseParts", () => {
     ]);
   });
 
+  it("links MeteoAlarm's site, as its terms ask", () => {
+    expect(licenseParts("Please refer to www.meteoalarm.org.")).toEqual([
+      "Please refer to ",
+      { text: "www.meteoalarm.org", url: "https://meteoalarm.org/en/live/" },
+      ".",
+    ]);
+  });
+
   it("knows the Overture places' licences", () => {
     expect(licenseParts("Overture Maps Foundation, Foursquare (Apache-2.0)")).toEqual([
       "Overture Maps Foundation, Foursquare (",

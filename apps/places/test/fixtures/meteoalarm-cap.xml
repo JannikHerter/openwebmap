@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes" ?>
+<!-- A CAP file of MeteoSwiss from MeteoAlarm (feeds.meteoalarm.org, 2026-12-21), trimmed: three of its five languages, the polygon thinned out. Source: MeteoSwiss, EUMETNET – MeteoAlarm. -->
+<alert xmlns="urn:oasis:names:tc:emergency:cap:1.2">
+  <identifier>2.49.0.0.756.0.CH.2612212052179ba7123d6d6ade9a71e3</identifier>
+  <sender>meteoalarm.cap@meteoswiss.ch</sender>
+  <sent>2026-12-21T20:52:13+01:00</sent>
+  <status>Actual</status>
+  <msgType>Alert</msgType>
+  <scope>Public</scope>
+  <code>MCP:v2.0</code>
+  <info>
+    <language>en</language>
+    <category>Met</category>
+    <event>Danger of road icing</event>
+    <severity>Moderate</severity>
+    <onset>2026-12-21T20:30:00+00:00</onset>
+    <expires>2026-12-22T05:00:00+00:00</expires>
+    <senderName>MeteoSwiss</senderName>
+    <headline>Danger of road icing</headline>
+    <description>- Type of the danger: danger of slippery icy roads</description>
+    <instruction>Stay informed of the driving conditions before and during the journey (e.g. via radio, by calling the 163 telephone service, through television or online media).</instruction>
+    <parameter><valueName>awareness_level</valueName><value>2; yellow; Moderate</value></parameter>
+    <parameter><valueName>awareness_type</valueName><value>2; snow-ice</value></parameter>
+    <area>
+      <areaDesc>Liechtenstein</areaDesc>
+      <polygon>47.27,9.47 47.05,9.47 47.05,9.64 47.27,9.6 47.27,9.47</polygon>
+    </area>
+  </info>
+  <info>
+    <language>de</language>
+    <category>Met</category>
+    <event>Strassenglättegefahr</event>
+    <severity>Moderate</severity>
+    <onset>2026-12-21T20:30:00+00:00</onset>
+    <expires>2026-12-22T05:00:00+00:00</expires>
+    <senderName>MeteoSwiss</senderName>
+    <headline>Strassenglättegefahr</headline>
+    <description>- Art der Gefahr: Eisglättegefahr durch überfrierende Nässe</description>
+    <instruction>Informationen zur Verkehrslage einholen (z.B. über Radio, Telefon 163, Fernsehen oder Online-Medien).</instruction>
+    <parameter><valueName>awareness_level</valueName><value>2; yellow; Moderate</value></parameter>
+    <parameter><valueName>awareness_type</valueName><value>2; snow-ice</value></parameter>
+    <area>
+      <areaDesc>Liechtenstein</areaDesc>
+      <polygon>47.27,9.47 47.05,9.47 47.05,9.64 47.27,9.6 47.27,9.47</polygon>
+    </area>
+  </info>
+  <info>
+    <language>rm</language>
+    <category>Met</category>
+    <event>Privel da vias glischas</event>
+    <severity>Moderate</severity>
+    <onset>2026-12-21T20:30:00+00:00</onset>
+    <expires>2026-12-22T05:00:00+00:00</expires>
+    <senderName>MeteoSwiss</senderName>
+    <headline>Privel da vias glischas</headline>
+    <parameter><valueName>awareness_level</valueName><value>2; yellow; Moderate</value></parameter>
+    <parameter><valueName>awareness_type</valueName><value>2; snow-ice</value></parameter>
+    <area>
+      <areaDesc>Liechtenstein</areaDesc>
+      <polygon>47.27,9.47 47.05,9.47 47.05,9.64 47.27,9.6 47.27,9.47</polygon>
+    </area>
+  </info>
+</alert>

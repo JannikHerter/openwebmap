@@ -2974,6 +2974,28 @@ open class AppFlowTest : AppTest() {
         assertEquals(listOf("air", "forecast", "warnings"), fakeHttp().weatherRequests.sorted())
     }
 
+    /** MeteoAlarm's terms: the service and the time of issue, a link and its disclaimer. */
+    @Test
+    fun aMeteoAlarmWarningIsCredited() {
+        fakeHttp().warnings = """{"warnings":[{"id":"meteoalarm:x:0","group":"SNOW_ICE","severity":"moderate",
+            "headline":"Privel da vias glischas","lang":"rm","source":"meteoalarm","issuer":"MeteoSwiss",
+            "issued":"2026-12-21T19:52:13Z","translations":{"en":{"headline":"Danger of road icing",
+            "description":"<b>slippery</b> icy roads","instruction":"Stay informed."}}}]}"""
+        launch()
+        lateinit var vm: AppViewModel
+        scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { vm.onPoiTapped("Tram Rudolfplatz", TRAM_STOP) }
+        waitForTag("weatherWarning")
+        waitForText(app.getString(R.string.wxSnowIce))
+        waitForText("MeteoSwiss, ")
+        tap("weatherWarning")
+        waitForText("Danger of road icing")
+        waitForText("<b>slippery</b> icy roads")
+        waitForText("Stay informed.")
+        waitForText(app.getString(R.string.wxSourceMeteoalarm))
+        waitForText(app.getString(R.string.wxMeteoalarmDelay))
+    }
+
     @Test
     fun streetPhotoHintsLeaveTheReachableAreaClear() {
         app.container.settings.update { it.copy(camera = Triple(COLOGNE.lon, COLOGNE.lat, 13.0)) }
