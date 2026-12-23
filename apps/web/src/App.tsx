@@ -21,6 +21,7 @@ import { MapKeyboard } from "./map/MapKeyboard.tsx";
 import { currentView, MapFailure, MapView, useMap } from "./map/MapView.tsx";
 import { Markers } from "./map/Markers.tsx";
 import { focusReturn } from "./map/mapA11y.ts";
+import { QuietPois } from "./map/QuietPois.tsx";
 import { RoutePopups } from "./map/RoutePopups.tsx";
 import { OfflineNotice } from "./offline/OfflineMaps.tsx";
 import { kindLabel } from "./place/osmLabels.ts";
@@ -190,7 +191,7 @@ function UrlSync() {
 
 function SearchBar() {
   const state = useAppState();
-  const { view, place, anchor, areaFrom } = state;
+  const { view, place, anchor, areaFrom, searched } = state;
   const dispatch = useDispatch();
   const [recent, setRecent] = useStored<Place[]>("recent", []);
   const [saved] = useSaved();
@@ -212,9 +213,9 @@ function SearchBar() {
     if (view === "place") return closePlace();
     // A list around a place returns to that place. "Near me" has no place card.
     if (view === "category" && anchor && !anchor.isMyLocation)
-      return dispatch({ type: "showPlace", place: anchor });
+      return dispatch({ type: "showPlace", place: anchor, searched });
     if (view === "category" && areaFrom) return dispatch({ type: "backFromArea" });
-    if (view === "reach" && place) return dispatch({ type: "showPlace", place });
+    if (view === "reach" && place) return dispatch({ type: "showPlace", place, searched });
     if (view === "addPlace") return dispatch({ type: "closeAddPlace" });
     dispatch({ type: "home" });
   }
@@ -310,7 +311,7 @@ function SearchBar() {
           if (readStored("remember-recent", true)) {
             setRecent((prev) => [p, ...prev.filter((r) => r.id !== p.id)].slice(0, 20));
           }
-          dispatch({ type: "showPlace", place: p });
+          dispatch({ type: "showPlace", place: p, searched: true });
         }}
         // around the place the query named ("in Köln") or the user ("near me"), else the
         // selected place if one is open, else the map centre
@@ -615,6 +616,7 @@ export function App() {
           <PlaceOutline />
           <SharedListMarkers />
           <Markers />
+          <QuietPois />
           <MapInteractions />
           <MapKeyboard />
           {view !== "navigating" ? <MapControls /> : null}
