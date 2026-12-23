@@ -106,7 +106,7 @@ export function styleMetrics(): Metrics {
     // not the machine's language
     lang: "en",
   };
-  // as many countries as the app fills in at once (the largest set, FR ES PT IT, is 4 % more)
+  // as many countries as the app fills in at once (other sets of four are up to ~11 % more)
   const local = fillShieldTemplate(
     shieldTemplate(BASEMAP_SOURCE, (value) => value),
     ["de", "fr", "be", "ch"],

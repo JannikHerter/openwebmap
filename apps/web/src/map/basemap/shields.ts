@@ -156,9 +156,9 @@ function display(t: E): E {
 /**
  * Letters of a road number before its digits, with or without a space ("A8", "B 312" → "B",
  * "St 2240" → "St"; three capitals for the Bavarian district roads, "HAS 23" → "HAS", or three
- * letters a rule names, "DEx12" → "DEx"), or a hyphen where the country writes one ("N-340" → "N"); "" for none ("Am Bach": a name,
- * "Ast 9 A 10": a motorway exit). Reads the number, not its shield text: that one is more
- * expensive to read (a `var` isn't cached).
+ * letters a rule names, "DEx12" → "DEx"), or a hyphen where the country writes one ("N-340" →
+ * "N"); "" for none ("Am Bach": a name, "Ast 9 A 10": a motorway exit). Reads the number, not
+ * its shield text: that one is more expensive to read (a `var` isn't cached).
  */
 function prefixOf(t: E, { rules, hyphen }: ShieldRow): E {
   const c = (i: number) => v(`c${i}`);

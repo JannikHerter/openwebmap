@@ -291,8 +291,8 @@ The style must stay valid (`validateStyleMin`, tested) and within its budgets: 1
 web map, 681 kB for the Android app's, and its layer counts (`map.style.*` in
 `scripts/ci/perf-budgets.json`, CI's `budgets` job, development.md#performance-budgets). It is built
 in the browser, not downloaded, so the size is what MapLibre parses and compiles, once per
-worker. The Android figure is the style with the shields of DE, FR, BE and CH filled in; the
-largest set of four, FR, ES, PT and IT, is 4 % more.
+worker. The Android figure is the style with the shields of DE, FR, BE and CH filled in;
+other sets of four are up to ~11 % more.
 
 The web map lays out its tiles in up to four workers (half the cores, `gl.ts`): MapLibre 6
 uses one outside Safari, and every tile then waits for the one before. In Zen on 12 cores,
