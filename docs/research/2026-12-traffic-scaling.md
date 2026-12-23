@@ -221,9 +221,21 @@ one after the other):
 The matches were in memory because parsing their JSON from SQLite was most of a poll. SQLite now
 holds the packed form (54.9 MB instead of 144.7; all 89,414 matches equal after unpacking), and the
 service reads it on every poll: 8 µs of CPU per match instead of 1.5 from memory, 0.6 s per round
-of all sources. The first start packs an old cache: 1.6 s of CPU, 150 MB written. In the container: 458 MB of anonymous memory after GC (587 before both
-changes, 599 with the thread alone), at most 543 (645, 671). It grows with the feeds' flow and
-speeds now, no longer with the matches.
+of all sources. The first start packs an old cache: 1.6 s of CPU, 150 MB written.
+
+In the container, on average of two runs: 440 MB of anonymous memory after GC (587 before both
+changes, 599 with the thread alone), at most 521 (645, 671). With the feeds three times over the
+main thread keeps 342 MB of heap and buffers instead of 637. `traffic.tar` and eight `/v1` answers
+are the same, also at 3×. What is left grows with the feeds' flow segments and speeds, no longer
+with the matches.
+
+The map itself costs next to nothing: opening and resetting an empty `traffic.tar` with five times
+the tiles (7,420, 3.8 GB, made up from today's) took 79 ms of CPU instead of 20 and 2 MB more.
+
+After a new graph every place is matched again. All recorded feeds against a Valhalla of their own
+(2 cores) with an empty cache: every closure and roadworks source was done after 16 s, the detectors
+after a poll or two. Only NDW's 65,657 travel times take ~35 min _(estimate: 4,000 per poll, one
+every 2 min)_. So matches aren't carried over to the new graph.
 
 Looked at and left:
 
