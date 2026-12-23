@@ -9,7 +9,12 @@ export default defineConfig({
       // processes, which a busy machine (other worktrees' builds) slows down a lot: room for
       // that (a test that hangs still fails, after a minute)
       {
-        test: { name: "scripts", include: ["scripts/**/*.test.ts"], testTimeout: 60_000 },
+        test: {
+          name: "scripts",
+          include: ["scripts/**/*.test.ts"],
+          testTimeout: 60_000,
+          hookTimeout: 60_000,
+        },
       },
     ],
   },

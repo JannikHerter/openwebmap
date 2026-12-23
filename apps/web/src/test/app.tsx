@@ -26,7 +26,7 @@ configure({
   // the whole page as text would bury the message
   getElementError: (message) => new Error(message?.split("\n\nIgnored nodes:")[0] ?? ""),
 });
-vi.setConfig({ testTimeout: 60_000 });
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
 
 /**
  * Timers a view leaves behind ("Copied" goes after 2 s, also in a dialog closed by then) are
