@@ -632,9 +632,9 @@ on the box (which would compile Rust and bundle the app next to the running serv
   four threads): otherwise one person's searches can still hold every thread, as before.
 - **The lower bounds for long routes** (since 2026-12-23, [Long routes](#long-routes)): the new
   Valhalla image first, then a graph with bounds, whose swap also sets the new limits. In the other
-  order the old image would take rides of 450 km without bounds and be busy with one for up to 40 s.
-  Until the graph is there the router refuses the same trips as before, but the apps then name
-  the new limit ("at most 450 km" for a ride of 400 km).
+  order the old image would take rides of 450 km without bounds and be busy with one for a minute or so _(estimate)_.
+  Until the graph is there the router refuses the same trips as before. The apps then name the router's
+  limit of 300 km for a ride of 400, and the new one of 450 for a ride beyond that.
 - **The gateway and the apps for the router queue** can go out in any order; the box first is
   better. The web app is in the gateway's image, so both change together. A browser tab or an
   Android app from before sends no mark: its hidden searches still go straight to the router, as

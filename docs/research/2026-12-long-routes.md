@@ -126,13 +126,15 @@ multiplied by how much slower openwebmap.org was for nine routes that both had a
 | 900 km | 24 | 6.5 / 11.8 s | 5.1 / 9.2 s | 23 / 40 s | 20 / 31 s |
 | 990 km | 21 | 6.7 / 20.2 s | 5.5 / 16.0 s | 25 / 65 s | 22 / 55 s |
 
-- **Right after a restart**, with nothing of the graph in memory, a ride of 400 km took 5–8 s on the runner, and one of
-  500 km 10–16 s.
-- **A rider just slow enough for the bounds** (0.86 of the usual speed) waits up to twice as long: 400–450 km took up to
-  4.6 s on the runner when asked again, so up to 18 s there.
+- **Right after a restart**, with nothing of the graph in memory, a ride of 400 km took 5–8 s on the runner (about
+  19–25 s on openwebmap.org), one of 500 km 10–16 s (37–47 s).
+- **A rider just slow enough for the bounds** (0.86 of the usual speed) waits two to three times as long: of three
+  pairs per distance the slowest at 400–450 km took 5.7 s on the runner, 4.6 s when asked again. That is up to 20 and 18 s on
+  openwebmap.org, more than the 15 s. Accepted: the apps wait 45 s for them.
 - **Cars and trucks need no lower limit**: the longest drives in the graph (Skagen–Biarritz, 1,794 km) take 0.4–0.7 s on the
   runner with 2 alternatives once their part of the graph is in memory, about 2 s on openwebmap.org. The first
-  time the disk decides: up to 9 s on the runner.
+  time the disk decides: up to 9 s on the runner (Skagen–Biarritz), where most took under 2 s. The apps give up on a drive after
+  15 s, so on openwebmap.org such a first request can fail, and the next one works.
 
 ## Building the bounds
 
