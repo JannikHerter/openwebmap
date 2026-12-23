@@ -260,17 +260,29 @@ export function describe(
   const own = new Set(
     records.filter((r) => r[0] === "l").map((r) => r.slice(1).replace(/^[\d.a-f:]+:(?=\d+$)/, ":")),
   );
+  // The first thing that can't be recorded. (What changed meanwhile counts more: look on.)
+  let problem: string | undefined;
+  const cannot = (reason: string) => {
+    problem ??= reason;
+  };
   for (const record of records.slice(0, -2)) {
     const kind = record[0];
     const name = record.slice(1);
-    if (kind === "!") return name;
-    if (name.includes("\n")) return "a file name with a line break";
+    if (kind === "!") {
+      cannot(name);
+      continue;
+    }
+    if (name.includes("\n")) {
+      cannot("it reads a file with a line break in its name");
+      continue;
+    }
     if (kind === "l") continue;
     if (kind === "c") {
       // port 0: the C library looks which address it would come from
       const nobody = name.endsWith(":0") || SYSTEM_SOCKET.test(name);
-      if (nobody || own.has(name.replace(LOOPBACK, ""))) continue;
-      return `it talks to another program (${name})`;
+      if (!nobody && !own.has(name.replace(LOOPBACK, "")))
+        cannot(`it talks to another program (${name})`);
+      continue;
     }
     if (kind === "s") {
       targets.add(normalize(name));
@@ -282,8 +294,10 @@ export function describe(
     seen.set(clean, seen.get(clean) || kind !== "r");
   }
   const temporary = (file: string) => {
-    const stat = lstatSync(file, { throwIfNoEntry: false });
-    if (stat && stat.ctimeMs < tree.since) return false; // from before
+    try {
+      const stat = lstatSync(file, { throwIfNoEntry: false });
+      if (stat && stat.ctimeMs < tree.since) return false; // from before
+    } catch {} // no right to look, or a circle of links
     for (const dir of tmps) {
       if (!inside(file, dir)) continue;
       for (let at = file; at !== dir; at = dirname(at)) if (made.has(at)) return true;
@@ -293,7 +307,7 @@ export function describe(
   // What it reads through a link of its own, gone by now, has another name in the list.
   for (const target of targets) {
     if (MACHINE.test(target) || temporary(target)) continue;
-    if (tree.find(target).stat?.isDirectory()) return `it makes a link to ${target}`;
+    if (tree.find(target).stat?.isDirectory()) cannot(`it makes a link to ${target}`);
     if (!seen.has(target)) seen.set(target, false);
   }
 
@@ -301,6 +315,7 @@ export function describe(
   const above = new Set<string>();
   let beside = false;
   for (const [file, listed] of seen) {
+    if (/^\/proc\/.+\/(cwd|root)\//.test(file)) cannot(`it reads ${file}`);
     if (MACHINE.test(file)) continue;
     if (bins.has(dirname(file))) {
       const name = basename(file);
@@ -311,8 +326,10 @@ export function describe(
     }
     if (inside(file, root)) {
       const relative = file.slice(root.length + 1) || ".";
-      if (relative.startsWith(".git/")) return `it reads ${relative}`;
-      if (relative === ".git" && listed) return "it reads .git";
+      if (relative.startsWith(".git/") || (relative === ".git" && listed)) {
+        cannot(`it reads ${relative}`);
+        continue;
+      }
       if (OWN_OUTPUT.test(relative)) continue;
       const state = tree.state(relative, listed);
       // The search for test files walks through them where there are any.
@@ -321,12 +338,12 @@ export function describe(
       continue;
     }
     if (tmps.has(file)) {
-      if (listed && !made.has(file)) return `it lists ${file}`;
+      if (listed && !made.has(file)) cannot(`it lists ${file}`);
       continue;
     }
     if (temporary(file)) continue;
     if (inside(root, file)) {
-      if (listed) return `it lists ${file}`;
+      if (listed) cannot(`it lists ${file}`);
       continue; // a folder the repo is in
     }
     if (!tree.find(file).stat) {
@@ -349,6 +366,7 @@ export function describe(
   for (const name of above) lines.push(`above\t${name}`);
   for (const name of tools) lines.push(`tool ${tree.tool(name, path)}\t${name}`);
   if (tree.changed) return `${tree.changed} changed ${MEANWHILE}`;
+  if (problem) return problem;
   // What changes most first: a recording that doesn't fit is put aside after a few files.
   const rank = (line: string) => {
     const file = line.slice(line.indexOf("\t") + 1);

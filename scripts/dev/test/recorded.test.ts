@@ -66,7 +66,7 @@ describe.runIf(process.platform === "linux" && process.arch === "x64")("recorded
   // that a program of its own reads
   const SCRIPT = `
     read -r a < src/a.txt; for f in src/*.txt; do :; done; [ ! -e src/config ] || exit 1
-    [ ! -e ../above.json ] || exit 1
+    [ ! -e ../above.json ] || exit 1; [ ! -e /root/x ]
     cat link/c.txt >/dev/null; bin/tool >/dev/null; t=$(mktemp); echo x > "$t"; cat "$t"; rm "$t"`;
 
   beforeEach(async () => {
@@ -161,6 +161,7 @@ describe.runIf(process.platform === "linux" && process.arch === "x64")("recorded
     for (const change of [
       "echo more >> src/a.txt",
       "touch src/deep/x; ls src/deep; rm src/deep/x",
+      "echo more >> src/a.txt; cat .git/HEAD", // (which can't be recorded either)
       "cp src/a.txt src/t; mv src/t src/a.txt",
     ]) {
       const script = `cat src/a.txt; ${change}`;
@@ -172,6 +173,7 @@ describe.runIf(process.platform === "linux" && process.arch === "x64")("recorded
   it("says why a run can't be recorded", async () => {
     expect(await record(check("cat .git/HEAD"))).toBe("it reads .git/HEAD");
     expect(await record(check(`ls ${tmpdir()} >/dev/null`))).toMatch(/^it lists/);
+    expect(await record(check("cat /proc/self/cwd/src/a.txt"))).toMatch(/^it reads \/proc/);
     const namespaces = check("unshare -rm true || true");
     expect(await record(namespaces)).toMatch(/^system call/);
   });
