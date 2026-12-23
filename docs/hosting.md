@@ -573,13 +573,15 @@ after 2 min; no manual step (Docker and the containers start by themselves:
 
 ## Deploying
 
+The changes of 2026-12-23 need a few steps in a certain order, once: [rollout-europe.md](rollout-europe.md).
+
 Our own services and the web app reach the box as **images that CI built**, not as builds
 on the box (which would compile Rust and bundle the app next to the running services).
 
 - **What CI does** (`.github/workflows/ci.yml`, job `publish-images`): for each commit on main that
   passed the checks (merges in quick succession: only the newest, [development.md](development.md#ci-runners)), `scripts/ci/build-images.sh` builds `geocoder`, `traffic`, `places`,
   `transit`, `tiles` (`owm-tiles`, the archive converter of the [tiles phase](#the-tiles-phase): no
-  service, the data scripts run it), `valhalla` (the upstream image with jemalloc, [Valhalla
+  service, the data scripts run it), `valhalla` (compiled with our patch for [long routes](#long-routes), with jemalloc, [Valhalla
   memory](#valhalla-memory)) and `gateway` (Caddy with the Caddyfile and the built web app
   in it), the gateway image is checked with `scripts/ci/smoke-gateway.sh`, and all seven are
   pushed as `ghcr.io/<owner>/<repo>/<service>:<commit id>`. Never a moving tag like
@@ -966,12 +968,10 @@ generation under way.
 
 The peak is at the end of `map`: the Android app's offline regions are recipes that read the
 basemap and the graph they were made from through hard links, so the previous ones stay until
-`offline` has listed the new regions. For Europe, with ~155 GB of data in service and ~20 GB for
-the system, images and timetables, that is 155 + 20 + 83 + 30 = ~290 of the 314 GB: it fits,
-with little to spare. Taken all at once, as `remote-build.sh` stages them, it would be ~340 GB.
-If it gets too tight, delete the offline regions before the update
-(`data/tiles/offline`, phones keep what they have): the previous basemap and graph then go with
-their swap, and the peak is ~230 GB.
+`offline` has listed the new regions. For Europe that is ~295 of the 323 GB that can be used: it fits,
+with little to spare. Taken all at once, as `remote-build.sh` stages them, it would be ~330 GB.
+The sum, part by part, and what to leave out if it gets too tight:
+[rollout-europe.md](rollout-europe.md#3-what-fits-on-the-server).
 
 #### Packed data files
 

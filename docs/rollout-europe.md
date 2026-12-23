@@ -1,0 +1,276 @@
+# Rolling out the Europe changes (December 2026)
+
+About 25 pull requests of 2026-12-23 make room for more countries on the same server. Several need
+more than a deploy, and in a certain order. This page is that order for openwebmap.org, then how to
+add a country, then what fits on the server.
+
+Nothing here has run on the server yet. Each step was tried by its own pull request, elsewhere
+([what isn't proven](#not-proven)).
+
+```bash
+# your PC, main checkout, no other thread using its data/   |   server
+box=owm@62.83.174.116                                         # ~/openwebmap, as owm
+```
+
+## 1. The rollout for today's seven countries
+
+| Step | Where | Takes | Brings into service |
+|---|---|---|---|
+| [0 Keep a way back](#step-0-keep-a-way-back) | server | 1 min | |
+| [1 Deploy](#step-1-deploy) | server | 5 min | every PR's code |
+| [2 Allow packed files](#step-2-allow-packed-files) | server, as root | 1 min | #717 |
+| [3 Data update](#step-3-data-update) | your PC | an evening | #717, #722, #724, #728, #729, #730, and #712's `region.json` |
+| [4 The next timetable](#step-4-the-next-timetable) | by itself, 05:05 UTC | | #717, #721 |
+| [5 Clean up](#step-5-clean-up) | server | after a few good days | |
+
+**Why this order.** Images before data, always: the data update uses the images that run on the
+server (it slims the basemap with the `tiles` image, builds the index with the geocoder's), and the
+new graph comes with limits that only the new Valhalla can handle. The new places service has to be
+there before the scripts that write the new offline regions. The other way round is harmless: every
+new image works with today's data. Step 2 comes before step 3 because files are packed
+during a swap.
+
+Between step 1 and step 3 two texts are ahead of the data: the apps say "at most 1,000 km" for a bike ride
+of 400 km that the router still refuses, and road shields keep their old look.
+
+### Step 0: keep a way back
+
+The updates delete the previous version once the new one passed its check. These hard links keep it.
+They take no room until step 3, then about 26 GB (228 GB are free).
+
+```bash
+ssh $box
+cd openwebmap
+sed -n 's/^OWM_VERSION=//p' infra/.env           # note it: the version to go back to
+mkdir -p data/keep/tiles
+cp -al data/valhalla data/geocoder/index data/keep/
+ln data/tiles/*.pmtiles data/keep/tiles/
+```
+
+### Step 1: deploy
+
+Merge, then wait until the `publish-images` job of main's newest commit is green (the `tiles` image is
+new, all seven must be there).
+
+```bash
+git pull
+sed -i "s/^OWM_VERSION=.*/OWM_VERSION=$(git rev-parse HEAD)/" infra/.env
+files="-f infra/docker-compose.yml -f infra/compose.16gb.yml -f infra/compose.images.yml -f infra/compose.tls.yml"
+docker compose $files --profile traffic --profile apps pull
+docker compose $files --profile traffic --profile apps up -d --no-build
+docker pull "$(sed -n 's/^OWM_IMAGES=//p' infra/.env)/tiles:$(git rev-parse HEAD)"   # step 3 needs it
+```
+
+- **It worked when** `docker ps` shows the new commit behind every image but MOTIS, `scripts/monitor/check.sh dry`
+  reports no problem, and the site answers a search, a car route and a public transport plan.
+  `https://openwebmap.org/api/transit/v1/credits` shows the publishers. The last `docker pull` must succeed:
+  `tiles` is a new package, and a new package on ghcr.io can start out private.
+- **Go back:** put the old commit into `OWM_VERSION`, `git checkout <old commit>`, then the same `pull` and `up`. After
+  step 3 or 4, first do ["Go back" of step 3](#go-back-after-step-3).
+- **Saxony's aerial photos** (#726): old tiles with a white line at the border would stay for 30 days. On
+  2026-12-23 there were none in the cache. If there are by then:
+  `rm -rf data/places-cache/imagery/de-sn; rm -f data/places-cache/imagery/stacked/*de-sn*`.
+
+### Step 2: allow packed files
+
+```bash
+ssh root@62.83.174.116 'cd /home/owm/openwebmap && scripts/setup-packed-files.sh'
+```
+
+- **It worked when** the last line is `==> ready: the next swap of a routing graph or timetable packs it`. Nothing is packed yet.
+- **Go back:** the commands are at the top of `scripts/setup-packed-files.sh`. To pack only one of the two: `PACK_GRAPH=0` or
+  `PACK_TIMETABLES=0` in `infra/.env`.
+
+### Step 3: data update
+
+On your PC, in the main checkout, after `git pull && pnpm install`. This one command does everything
+the pull requests ask for: new index, new basemap with shields, new graph with lower bounds, offline
+regions.
+
+```bash
+DRY_RUN=1 scripts/data/monthly-update.sh $box     # look first
+scripts/data/monthly-update.sh $box
+```
+
+It takes longer than last month: the PC compiles Valhalla twice (once for the graph build of #723,
+once for the lower bounds of #730, ~10 min each and only the first time), the lower bounds take about an hour, and 5.4 GB
+more have to be uploaded (uncompressed: 18 min at 40 Mbit/s).
+
+| What changed | It worked when (on the server) |
+|---|---|
+| Search index (#722, #728) | the site finds "Ginevra" in Italian |
+| Basemap (#724) | `ls -l data/tiles/basemap.pmtiles`: about 10.5 GB instead of 12.6 |
+| Shields (#729) | the Autobahn number is a hexagon, Swiss motorways are red |
+| Region (#712) | `curl -s https://openwebmap.org/tiles/region.json` names seven countries |
+| Lower bounds (#730) | `docker logs openwebmap-valhalla-1 2>&1 \| grep -i "lower bounds"` after a long route says `Lower bounds …: … vertices`, not `No lower bounds`; a bike ride Köln–Berlin works |
+| Packed graph (#717) | `findmnt -t erofs` lists `data/valhalla/packed`; `ls -l data/valhalla/valhalla_tiles.tar` is a link |
+| Offline regions | `tail data/logs/build-offline.log` ends without an error (1–3 h later) |
+
+- **Terrain** (#725) stays as it is: the server keeps a terrain file for 90 days, so the smaller one comes with the
+  first update after 2026-03-11. `FORCE=1` does it now, but downloads everything else again too. It saves 0.5 GB.
+- **If it stops:** each part is checked with a real query and swapped back by itself. Fix the cause, then
+  `scripts/data/remote-build.sh local $box fetch swap` and `scripts/data/monthly-update.sh $box offline`.
+- **Single parts**, for example only the map: `STEPS="tiles" scripts/data/remote-build.sh local $box`.
+
+#### Go back after step 3
+
+From the copies of step 0, on the server in `~/openwebmap`, only the part that is bad:
+
+```bash
+# routing (also needed before an older Valhalla image: that one would take 1,000 km bike rides
+# without the bounds and be busy with one for minutes)
+scripts/data/packed-files.sh drop data/valhalla-old
+cp -al data/keep/valhalla data/valhalla-old && scripts/data/build-routing.sh rollback
+
+# search (also needed before an older geocoder image: nobody tried it with the new index)
+cp -al data/keep/index data/geocoder/index.next
+SEARCH_DATA=geocoder/index SEARCH_SERVICE=geocoder REQUIRE_SEARCH=1 \
+  bash scripts/data/swap-staged.sh "$PWD" search
+
+# map: basemap and shields belong together
+for f in basemap shields; do
+  ln -f data/keep/tiles/$f.pmtiles data/tiles/.$f.back
+  mv -fT data/tiles/.$f.back data/tiles/$f.pmtiles
+done
+```
+
+Before going back to scripts from before 2026-12-23, also unpack what is packed:
+`scripts/data/packed-files.sh unpack data/valhalla data/transit/live`, then restart `valhalla`, `motis` and `traffic`.
+
+### Step 4: the next timetable
+
+Nothing to do. The import runs on GitHub at 05:05 UTC with main's scripts (#716, #721), and the
+server packs what it gets (#717). To see it earlier: Actions → "Transit import" → Run workflow.
+
+- **It worked when** `journalctl --user -u owm-transit-refresh -n 50` ends without an error, `findmnt -t erofs` also lists
+  `data/transit/live/packed`, and `data/transit/upload/data` is gone. The run's page on GitHub has a report on each feed.
+- **New:** a single failed download no longer alerts on the same day, only a file that is too old (3 days, NL 1 day).
+- **Don't publish** the draft release `transit-feeds`: the import keeps the publishers' files there.
+- **Go back:** a failed check keeps yesterday's timetable by itself. `PACK_TIMETABLES=0` in `infra/.env` keeps the next one plain.
+
+### Step 5: clean up
+
+After a few good days, on the server. The first line ends the way back of step 0.
+
+```bash
+rm -rf data/keep                              # ~26 GB
+rm -rf data/geocoder/index.v2                 # 6.2 GB, the index format before December
+rm -rf data/transit/build data/transit/feeds  # 3.4 GB, from imports on the server until 2026-12-10
+```
+
+`transit/build` and `transit/feeds` are only written by imports on the server itself. With `TRANSIT_REFRESH=import` they
+would be needed again. `docker image prune -a` frees up to 8 GB more (old versions can be pulled again).
+
+### Later: updates without your PC
+
+`scripts/data/region-update.sh` (#732) lets GitHub build the data and the server fetch it
+([setup](hosting.md#region-data-from-github-actions)). It isn't part of this rollout. First decide whether GitHub's
+terms allow it, the quotes are there.
+
+## 2. Adding the next country
+
+Example: France and Monaco (`fr`, `mc`; one extract has both). The complete checklist with the optional parts
+(registers, holidays, imagery) is in the
+[expansion audit](research/2026-12-expansion-audit.md#how-to-add-a-country).
+
+1. **See what it costs**, without changing anything. Then compare with [the budget](#3-what-fits-on-the-server).
+
+   ```bash
+   OWM_COUNTRIES="de nl be lu at ch li fr mc" bash -c \
+     '. scripts/data/regions.sh; echo "$TILES_BBOX"; echo "${GEOFABRIK_EXTRACTS[@]}"'
+   ```
+
+2. **Decide two things** that start with the country:
+   - *Timetables:* all its usable feeds come with it. France has 285 (4 today in all). To leave them out at first, set
+     `TRANSIT_COUNTRIES: "de nl be lu at ch li"` as an environment variable of the import in
+     `.github/workflows/transit-import.yml`.
+   - *Traffic:* its feeds start with the next deploy.
+3. **Change the code**, on a branch:
+   - `scripts/data/regions.sh`: add `fr` and `mc` to `SERVED`, one per line.
+   - `node scripts/data/region-clients.ts` and `node scripts/data/transit-credits.ts`.
+   - Tests that name today's set, with these five countries: `apps/traffic/test/enabled.test.ts`, `apps/transit/test/server.test.ts`,
+     `apps/web/src/transit/connections.app.test.ts`, `scripts/data/test/transit-feeds.test.ts`.
+   - Country names in `README.md`, `AGENTS.md`, `docs/architecture.md`, `docs/development.md`.
+   - `pnpm check`, then a pull request.
+4. **Deploy** as in step 1. The traffic service has its countries built in, so it needs the new image.
+5. **Update the data** as in step 3 (keep the way back of step 0). `region.json` goes live with the tiles: from then on
+   the installed apps know the country, without an app release.
+6. **Look by hand**, the health checks only ask for Berlin: a town, an address and a postcode in the new
+   country, a route across the border, a long route, its road shields, a departure board the next morning.
+7. **Watch the memory for a day:** `docker stats --no-stream`, and
+   `grep workingset_refault_file` in the `memory.stat` of MOTIS and Valhalla. If it keeps growing, the limit is too small.
+
+**Go back:** the data of step 0. `region.json` returns with
+`(. scripts/data/regions.sh; region_json 20261211 >data/tiles/region.json)` in the old commit's checkout.
+
+## 3. What fits on the server
+
+openwebmap.org: 337 GB of disk, of which 323 GB can be used, 16 GB of memory without swap. All in GB (10⁹ bytes).
+**m** = measured, **e** = estimated, by the note below the table. "About 20" is the set of the
+[trial of 2026-12-20](https://github.com/JannikHerter/openwebmap/blob/t3/expand-coverage-twenty-countries/docs/research/2026-12-twenty-country-trial.md)
+(today's seven, FR, MC, PL, CZ, SK, HU, DK, SI, HR, BA, RS, ME, AD).
+
+### Disk
+
+| | Today, before | Seven, after | About 20 | All of Europe | Source |
+|---|---|---|---|---|---|
+| Basemap | 12.6 m | 10.5 e | 23.8 e | 36.7 m | #724: Europe 43.5 → 36.7. Others: −16 to −17 % |
+| World overview, shields, our layers | 1.9 m | 1.9 e | 3.5 e | 6 e | layers grow with the OSM data |
+| Terrain | 2.4 m | 1.9 m | 5.7 e | 14 e | #725: −21 % of 7.2 (trial) and 18 |
+| Search index | 4.1 m | 4.3 e | 8 e | 17 e | without registers and new languages: 7.4 m, 15.1 m |
+| Routing graph, packed, with `traffic.tar` | 9.2 m (plain) | 3.8 m | 9 e | 16 e | #717: 43 % of 19 (trial) and ~35 e |
+| Lower bounds for long routes | – | 5.4 m | 12 e | 20 e | #730 |
+| Timetables, packed | 2.3 m (plain) | 0.5 m | 3 e | 5 e | Europe plain: 21 m; packed 24 % as today's |
+| Offline regions | 7.0 m, and the old graph 8.4 | 7 e | 11.5 e | 22 e | [scale limits](research/2026-12-scale-limits.md) |
+| Kept downloads (dumps, registers, places) | 9.6 m | 9.6 e | 13.5 e | 21.5 e | dumps: 7.5 m, 13.5 m |
+| Caches (at most) | 0.7 m | 4.3 | 4.3 | 4.3 | imagery is capped at 4 GB |
+| System and images | 16 m | 20 e | 20 e | 20 e | |
+| Left over ([step 5](#step-5-clean-up)) | 9.6 m, and the kept upload 2.3 | – | – | – | |
+| **In use** | **78 m** | **~70 e** | **~115 e** | **~185 e** | |
+| **Room for the swaps** (`region-update.sh`) | | ~30 e | ~65 e | ~110 e | see below |
+| **Peak during an update** | | **~100 e** | **~180 e** | **~295 e** | of 323 |
+
+- **Room for the swaps:** the new slim basemap, the new graph plain and packed, and its lower bounds lie next to everything
+  that is in service. For Europe: 37 + 2 + 35 + 3 + 20 + 15.
+- **All of Europe fits only with `region-update.sh`,** which takes one part after the other. `monthly-update.sh` stages index, terrain
+  and layers as well, about 35 GB more: ~330 GB, too much. Even so only ~28 GB stay free, and the scripts keep 10 of them.
+  Packing needs the plain graph's size (35 GB) free once more; if it isn't, the graph stays plain with a warning and takes 20 GB more.
+- **More room, if it gets tight:** delete the offline regions before the update (−37 GB while it runs, for Europe), don't keep the
+  search downloads (`SEARCH_KEEP_DUMPS=0`, −13.5), leave out the lower bounds (−20, and long routes are refused again).
+
+### Memory
+
+The limits of `infra/compose.16gb.yml` add up to 15.45 GB. No pull request changes them. "Process" is
+without the file cache.
+
+| Service, limit | Today: process, peak | About 20 | All of Europe | Source |
+|---|---|---|---|---|
+| Valhalla, 9.5 GB | 2.6 m, 4.5 m with cache | not measured | not measured | process memory follows the requests, not the graph; the file cache it needs grows |
+| MOTIS, 2 GB | 0.4 m, at its limit m | not measured | **2 GB is too little** m: killed with 4 clients | a patch that needs 1.2 GB m isn't in this rollout |
+| Traffic, 1.09 GB | 0.49 m, 0.77 m | 0.55–0.63 e | 0.55–0.63 e | linear from the feeds known today |
+| Places, 768 MB | 0.49 m, 0.81 m | below Europe's | 0.44 m | #720, three times today's charging data; without the rain radar |
+| Transit, 768 MB | 0.24 m, 0.28 m | below Europe's | 0.53, peak 0.68 m | #727: 1,044 sharing systems, 40 realtime feeds |
+| Geocoder, 1.25 GB | 0.05 m, 0.10 m | not measured | not measured in service | |
+| Gateway, 128 MB | not measured here | same | same | doesn't depend on the region |
+| *Data update on the server* | search import 4.3 m | 4.3 e | 4.0 m | [the search phase](hosting.md#the-search-phase) |
+
+So **the timetables are the first thing that doesn't fit**, before the disk: with many countries' feeds MOTIS needs a higher limit
+(`MOTIS_MEMORY`), taken from Valhalla's (`VALHALLA_MEMORY`), and packed timetables need it more than plain ones.
+Without new timetables (`TRANSIT_COUNTRIES`) this doesn't come up.
+
+### Building
+
+| | Seven | All of Europe | Source |
+|---|---|---|---|
+| Routing graph | 12 GB of memory at most e | building in a 14 GB limit, not finished yet | #723 |
+| Search index | 68 min on the server m | 35 min on a runner m | |
+| Timetables | 4.5 GB, 1 min m | 15.6–17.1 GB with swap, 8.5–13 min m | #716 |
+| Basemap, slimmed | | 22 min on 4 cores m, 80 GB of disk while both are there e | #724 |
+
+## Not proven
+
+- None of these steps has run on the server, and the pull requests' data was never swapped in together. The commands of
+  "Go back after step 3" weren't tried in this combination.
+- How long step 3 takes: the graph with lower bounds was never built for seven countries on this PC in one go.
+- All of Europe's routing graph doesn't exist yet. Its size (35 GB) and everything that follows from it are projections.
+- Twenty countries were never served with these changes.
