@@ -40,7 +40,14 @@ keep their bytes.
 Every contour line is at a multiple of 5 m, and no pixel changes its side of one. So a new contour
 interval that isn't a multiple of 5 m needs other rules here first.
 
-SIZES
+| Measured 2026-12-23 | Mapterhorn's | Coarser steps |
+|---|---|---|
+| Archive, today's region | 2,402 MB | 1,901 MB (−20.9 %) |
+| of that z12 | 1,796 MB | 1,296 MB (−27.9 %) |
+| Download per z12 tile, mean / p90 | 65.6 / 115.2 kB | 47.3 / 75.6 kB |
+
+The conversion takes about 14 minutes on a GitHub runner's 4 cores and 100 MB of memory. While it
+runs, the extract and the new file are both on the disk.
 
 What was compared (December 2026, before → after; the reference is Mapterhorn's z14 with its
 0.125 m steps, averaged onto the z12 grid). Nine places from polder and moor to the Alps, drawn
@@ -52,6 +59,7 @@ with our style at zooms 12.5–16; five areas for the heights:
 | 3D relief with hillshade and contours | below 1.2 % of the pixels by more than 8 of 255 (the contour lines, by less than a pixel) |
 | Contours, flat land (z14) | the same lines: as far from the reference as before (moor 0.8 px, Rhine plain 0.4 → 0.5 px, median) |
 | Contours, hills (z14) | median 0.09 → 0.13 px from the reference in Luxembourg, 0.01 → 0.09 px in the Black Forest |
+| Contours, shape (z14) | as many short pieces and specks as before (710 → 712 in nine places, 740 in the reference), single ones come and go; in hills the lines bend a little more (Luxembourg 7.3 → 9.7 rad per 100 px, Black Forest 5.6 → 6.7, Alps 6.8 → 7.2) |
 | Climb of hikes (transit service) | 300 real routes: total +0.04 to +0.16 % in hills and mountains, +49 m on 662 km in the north German plain, +28 m on 663 km in Holland; per route median 0–2 m, at most 25 m; walking time at most 2.1 % |
 | Climb of bike routes (same code) | 75 real routes: total −0.5 to +0.4 % in hills and mountains, +29 m on 452 km and +5 m on 460 km in the plains; per route at most 17 m |
 | Climb on very flat walks | about 1 m more in 8 km (21 → 22 m), the rule ignores steps below 5 m |
