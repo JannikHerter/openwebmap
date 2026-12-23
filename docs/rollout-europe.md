@@ -30,8 +30,8 @@ there before the scripts that write the new offline regions. The other way round
 new image works with today's data. Step 2 comes before step 3 because files are packed
 during a swap.
 
-Between step 1 and step 3 two texts are ahead of the data: the apps say "at most 1,000 km" for a bike ride
-of 400 km that the router still refuses, and road shields keep their old look.
+Between step 1 and step 3 road shields keep their old look, and the router still refuses rides over 300 km and drives over
+1,500 km. Apps from before wave 1 (France, Monaco, Denmark, Czechia, Slovenia) name the new limits, 1,000 and 5,000 km, when it does.
 
 ### Step 0: keep a way back
 

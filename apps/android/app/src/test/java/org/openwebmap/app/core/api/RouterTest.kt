@@ -2154,7 +2154,7 @@ class RouterTest {
         val e = failure { router.routes(listOf(dom, rheinpark), TravelMode.WALK, RouteOptions()) }
         assertTrue(e.tooFar)
         assertFalse(e.noRoute)
-        assertEquals("Path distance exceeds the max distance limit: 100000 meters", e.message)
+        assertEquals(100_000.0, e.limitM)
     }
 
     @Test
