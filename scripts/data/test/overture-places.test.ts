@@ -103,6 +103,16 @@ const PLACES: Fixture[] = [
     freeform: "Hauptstraße 5-9",
     dataset: "Foursquare",
   },
+  // the same with the number first, as in France and Luxembourg
+  {
+    id: "ov-misplaced-french",
+    name: "Auto Rouge",
+    at: [6.958, 50.931],
+    hierarchy: ["auto_dealer"],
+    website: "https://example.org/rouge",
+    freeform: "12 bis, Rue Haute",
+    dataset: "Foursquare",
+  },
   {
     id: "ov-branch",
     name: "Auto Blau",
@@ -255,6 +265,16 @@ const OSM = [
       "addr:postcode": "50667",
       "addr:street": "Hauptstraße",
       "addr:housenumber": "5",
+    },
+  }),
+  osmPlace({
+    geometry: { type: "Point", coordinates: [7.03, 50.931] },
+    properties: {
+      name: "Auto Rouge",
+      website: "https://example.org/rouge",
+      "addr:postcode": "50667",
+      "addr:street": "Rue Haute",
+      "addr:housenumber": "12 bis",
     },
   }),
   // 197 and 209 m east. With cells 0.0033 degrees wide both are two columns away.
@@ -449,7 +469,7 @@ describe.skipIf(!existsSync(DUCKDB))("overture-places.sql", () => {
     expect(csv[0]).toBe("dataset,candidates,in_osm,doubles,added,search_only");
     expect(csv).toContain("meta,15,6,2,7,1");
     expect(csv).toContain("BrightQuery,1,0,0,1,0");
-    expect(csv).toContain("Foursquare,2,1,0,1,0");
+    expect(csv).toContain("Foursquare,3,2,0,1,0");
     expect(csv).toContain("NewSource,1,0,0,0,0");
   });
 });

@@ -178,7 +178,13 @@ class RoutingException(
     /** Longer than the router allows for this mode (e.g. walking more than 100 km). */
     val tooFar: Boolean = false,
     cause: Throwable? = null,
-) : Exception(message, cause)
+) : Exception(message, cause) {
+    /** The limit the router named with it: less than `routeLimitM` while it has no lower bounds. */
+    // "Path distance exceeds the max distance limit: 1500000 meters without lower bounds …"
+    val limitM: Double? = if (tooFar) TOO_FAR_LIMIT.find(message)?.groupValues?.get(1)?.toDouble() else null
+}
+
+private val TOO_FAR_LIMIT = Regex("limit: (\\d+) meters")
 
 private fun toSign(sign: VSign?): ManeuverSign? {
     if (sign == null) return null

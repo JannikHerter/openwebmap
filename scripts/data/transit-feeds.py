@@ -34,7 +34,7 @@ at once (2) and `rt_gap_s`, the seconds between two realtime requests (without i
 shared among the server's feeds, see apps/transit/src/realtime.ts).
 
 Environment:
-    TRANSIT_COUNTRIES         countries instead of those of regions.sh ("de nl")
+    TRANSIT_COUNTRIES         countries instead of TIMETABLES in regions.sh ("de nl")
     TRANSIT_ONLY_FEEDS        exactly these feeds, also ones that are off (for trials)
     TRANSIT_FEEDS_FILE        another list
     TRANSIT_DOWNLOAD_MINUTES  the whole download's time (60); what isn't done by then keeps its
@@ -114,7 +114,7 @@ def region_countries():
         return os.environ["TRANSIT_COUNTRIES"].split()
     # (its own shell: regions.sh sets much more than the countries)
     return subprocess.run(
-        ["bash", "-ec", 'source "$1"; printf "%s\\n" "${COUNTRY_CODES[@]}"', "bash", os.path.join(HERE, "regions.sh")],
+        ["bash", "-ec", 'source "$1"; echo "$TRANSIT_COUNTRIES"', "bash", os.path.join(HERE, "regions.sh")],
         check=True, stdout=subprocess.PIPE, text=True).stdout.split()
 
 

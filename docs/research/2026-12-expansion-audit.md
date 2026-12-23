@@ -469,6 +469,8 @@ For country XX (examples: Austria, Switzerland). Data scripts run in the main ch
 17. Address register (optional): parser in `apps/geocoder/addresses/registers.ts` + test +
     fixture, a line in `download-addresses.sh` `SOURCES`, docs/data-sources/addresses.md,
     the legal notice (6 languages) and Android `aboutAddresses` (4).
+    Church names (`scripts/data/build-worship-names.sh`): one Wikidata query per country, with its
+    languages. FR, MC, DK, CZ and SI have none yet.
 18. Eval: `apps/geocoder/eval/gen.ts` (`FILES`, `MAIN_LANG`/`langAt`, `CITIES`) and
     `eval/common.ts` `COUNTRIES`; regenerate the query set, run it against Photon.
 
@@ -489,9 +491,9 @@ For country XX (examples: Austria, Switzerland). Data scripts run in the main ch
     (`traffic/TrafficLayer.tsx`), Android `aboutTraffic`, legal notice.
 23. Places feeds (charging, parking, fuel, air, warnings): one store each in `apps/places/src`,
     registered in `main.ts`, attribution in the UI and the legal notice.
-24. Transit: the country's timetables in `scripts/data/transit-feeds.jsonl` come with its line in
-    regions.sh, every one that isn't `off` (France has 285: look at the import's size first, or
-    set `TRANSIT_COUNTRIES`). Sharing feeds (GBFS): `transit-feeds.sh`. docs/data-sources/transit.md, fares (`transit/fares.ts`, `TransitFares.kt`),
+24. Transit: the country's timetables in `scripts/data/transit-feeds.jsonl` come with its code in
+    `TIMETABLES` (regions.sh), every one that isn't `off`
+    ([which country when](../rollout-europe.md#timetables)). Sharing feeds (GBFS): `transit-feeds.sh`. docs/data-sources/transit.md, fares (`transit/fares.ts`, `TransitFares.kt`),
     the transit import memory (`.github/workflows/transit-import.yml`, `TRANSIT_IMPORT_MEM`).
 
 **6. Hosting and checks**

@@ -6,8 +6,8 @@
 # and update the data (docs/research/2026-12-expansion-audit.md#how-to-add-a-country).
 # Everything else follows from the table below: the map's box, the downloads,
 # the offline regions and data/tiles/region.json, which tells the apps and the places service.
-# The daily timetables (transit-feeds.jsonl) and the traffic feeds of the country start with it
-# too. In import order.
+# The country's traffic feeds start with it too, its timetables don't (TIMETABLES below).
+# In import order.
 SERVED="
 de
 nl
@@ -16,7 +16,18 @@ lu
 at
 ch
 li
+fr
+mc
+dk
+cz
+si
 "
+# The served countries whose timetables (transit-feeds.jsonl) the daily import takes. A list of its
+# own, because every feed makes every trip search slower, also the ones elsewhere: add countries
+# one after the other (docs/rollout-europe.md#timetables), then run transit-credits.ts and add
+# them to TIMETABLES in the apps (transit/coverage.ts, TransitCoverage.kt).
+# TRANSIT_COUNTRIES="de fr" previews another set.
+TIMETABLES="de nl be lu at ch li"
 # Every country of Europe that Geofabrik and Photon have, one per line:
 #
 #   ISO code | OSM relation | Geofabrik extract | Photon dump | west,south,east,north
@@ -120,6 +131,13 @@ eval "$(LC_ALL=C awk -v served="${OWM_COUNTRIES:-${REGION_COUNTRIES:-$SERVED}}" 
     printf "TILES_BBOX=%.1f,%.1f,%.1f,%.1f\n", w, s, e, north
   }' <<<"$EUROPE_TABLE")"
 TILES_BBOX="${REGION_BBOX:-$TILES_BBOX}"
+if [[ -z ${TRANSIT_COUNTRIES:-} ]]; then
+  TRANSIT_COUNTRIES=""
+  for code in $TIMETABLES; do
+    [[ " ${COUNTRY_CODES[*]} " != *" $code "* ]] || TRANSIT_COUNTRIES+="${TRANSIT_COUNTRIES:+ }$code"
+  done
+  unset code
+fi
 
 # The Overture places use the same list of ISO codes, in upper case.
 # shellcheck disable=SC2034 # read by build-overture.sh after sourcing this file

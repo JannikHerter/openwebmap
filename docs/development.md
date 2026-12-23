@@ -15,8 +15,9 @@
 ```bash
 pnpm install
 
-# 1. Download data for the region in scripts/data/regions.sh (DE, NL, BE, LU, AT, CH, LI).
-#    ~20 GB (incl. 1.9 GB terrain), and the OSM extracts are merged with osmium (in a container).
+# 1. Download data for the region in scripts/data/regions.sh (DE, NL, BE, LU, AT, CH, LI, FR,
+#    MC, DK, CZ, SI).
+#    ~50 GB (incl. 5.5 GB terrain), and the OSM extracts are merged with osmium (in a container).
 #    What no app reads is left out of the basemap while it downloads (convert-tiles.sh,
 #    map-style.md#slim-tiles; ~25 CPU minutes, the tool is built in Docker the first time).
 #    SLIM_BASEMAP=0 keeps all of it. The road shields' own tiles are built from the basemap right

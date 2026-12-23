@@ -374,7 +374,7 @@ are staged, swapped and rolled back with the graph's folder.
   says so in its log: `Lower bounds …: 32649071 vertices` or `No lower bounds, long routes will be slow: …`.
 - Without them (or with an upstream image) everything works as before 2026-12-23, within the old lengths:
   the router refuses longer trips (`required_beyond` in `valhalla-limits.sh`), and the apps
-  say that the trip is too far, with the limit that holds with bounds.
+  say that the trip is too far, with the limit the router names in its answer.
 - They also fit only the costs they were made for. After a change to the profiles in `lower_bounds.cc` or a
   new Valhalla version, build them again (`build-routing.sh bounds`) before the new image goes out.
 - For a graph that has none: `scripts/data/build-routing.sh bounds`, then Valhalla restarts.
