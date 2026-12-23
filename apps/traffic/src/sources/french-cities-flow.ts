@@ -25,14 +25,14 @@ import {
  * - **Bordeaux** (`bordeaux-flow`): 687 segments with a state only: the ring road and the main streets.
  * - **Rennes** (`rennes-flow`): 2,859 segments with km/h from floating cars (Autoroutes Trafic),
  *   the number of cars and the state, 3 minutes old.
- * - **Strasbourg** (`strasbourg-flow`): 396 road segments of the city's traffic control (SIRAC) with a
- *   state, the vehicles counted and how long the detectors were occupied, every 3 minutes.
+ * - **Strasbourg** (`strasbourg-flow`): about 390 segments of the city's traffic control (SIRAC) with
+ *   a state, the vehicles counted and how long the detectors were occupied.
  */
 
 const exportUrl = (portal: string, dataset: string) =>
   `https://${portal}/api/explore/v2.1/catalog/datasets/${dataset}/exports/geojson`;
 
-/** Both are updated within minutes; what is older is a sensor that stopped. */
+/** All are updated within minutes; what is older is a sensor that stopped. */
 const MAX_AGE_MS = 20 * 60_000;
 /**
  * Rennes: one car at full speed shows that a road is free, one slow car may be parking. Half of
@@ -72,17 +72,26 @@ export function rennesReading(p: Properties): Reading | undefined {
 }
 
 /**
- * One of Strasbourg's features. A detector that sends nothing has the state "dense" and the rate
- * -1 (18 of the 21 "dense" ones on 2026-12-23, 22:54), and one that hangs is occupied all the time
- * without a vehicle in half an hour: neither is a slow-down. `vitessebrp` isn't documented (it
- * is computed, never above 50), so not used. "Cyclistes …" and
- * "Cyc. …" are cycle paths.
+ * Vehicles an hour below which Strasbourg's detectors don't tell a jam: someone parked on one, or
+ * waits on it for a green light.
+ */
+const MIN_FLOW_FOR_JAM = 100;
+
+/**
+ * One of Strasbourg's features; undefined for
+ * - a detector that sends nothing: its rate is -1, its state "dense" or free all the same;
+ * - a cycle path: "Cyclistes …" or "Cyc. …", and some without a telling name. They count, but
+ *   have no speed (`vitessebrp`), which every road with a count has;
+ * - a slow-down where hardly anything drives: nothing in the last minutes, or too little over
+ *   the last half hour (`debitlisse`, vehicles an hour). A detector that hangs looks like that.
  */
 export function strasbourgReading(p: Properties): Reading | undefined {
   const states: Record<string, HamburgClass> = { 1: "fliessend", 2: "dicht", 3: "zäh" };
   const state = states[String(p.etat)];
-  if (!state || !(Number(p.taux ?? -1) >= 0) || /^cyc/i.test(String(p.name))) return undefined;
-  if (state !== "fliessend" && !(Number(p.debitlisse) > 0)) return undefined;
+  const flow = Number(p.debitlisse);
+  if (!state || !(Number(p.taux ?? -1) >= 0)) return undefined;
+  if (/^cy/i.test(String(p.name)) || (flow > 0 && !(Number(p.vitessebrp) > 0))) return undefined;
+  if (state !== "fliessend" && !(Number(p.debit) > 0 && flow >= MIN_FLOW_FOR_JAM)) return undefined;
   return { state, at: p.ts };
 }
 

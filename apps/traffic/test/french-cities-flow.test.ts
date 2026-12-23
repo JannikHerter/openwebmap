@@ -54,24 +54,33 @@ describe("city traffic states", () => {
     expect(parse(alone)).toEqual([["rennes-flow:10273_D", "fliessend", 82]]);
   });
 
-  it("reads Strasbourg's states, without detectors that send nothing or hang", () => {
-    const parse = (json: unknown) =>
-      parseCityFlow(
-        json,
-        strasbourgReading,
-        "strasbourg-flow",
-        "ident",
-        Date.parse("2026-12-23T22:02:00Z"),
-      ).map((x) => [x.id, x.state]);
-    expect(parse(strasbourg)).toEqual([
-      ["strasbourg-flow:18", "fliessend"],
-      ["strasbourg-flow:14", "dicht"],
-      ["strasbourg-flow:347", "zäh"],
-      // 17: "dense" with the rate -1; 1133: saturated without a vehicle; two cycle paths; no line
+  const inStrasbourg = (change: (p: Record<string, unknown>) => void = () => {}) => {
+    const json = structuredClone(strasbourg);
+    for (const f of json.features) change(f.properties);
+    const now = Date.parse("2026-12-23T22:02:00Z");
+    return parseCityFlow(json, strasbourgReading, "strasbourg-flow", "ident", now).map((s) => [
+      Number(s.id.split(":")[1]),
+      s.state,
     ]);
-    const quiet = structuredClone(strasbourg);
-    for (const f of quiet.features) f.properties.debitlisse = 0;
-    expect(parse(quiet)).toEqual([["strasbourg-flow:18", "fliessend"]]); // an empty street
+  };
+
+  it("reads Strasbourg's states, without silent detectors and cycle paths", () => {
+    // left out: 13 (free) and 17 (dense) send nothing, 226, 654, 264 and 741 are cycle paths
+    // (741 has no name that says so), 102 has no line, 1133 and 347: see below
+    expect(inStrasbourg()).toEqual([
+      [18, "fliessend"],
+      [14, "dicht"],
+    ]);
+  });
+
+  it("believes a jam in Strasbourg only where vehicles drive", () => {
+    const saturated = (debit: number, debitlisse: number) =>
+      inStrasbourg((p) => {
+        if (p.ident === 347) Object.assign(p, { debit, debitlisse });
+      }).find(([id]) => id === 347);
+    expect(saturated(12, 400)).toEqual([347, "zäh"]);
+    expect(saturated(2, 44)).toBeUndefined(); // as published: one car a minute, waiting
+    expect(saturated(0, 400)).toBeUndefined(); // began to hang a few minutes ago
   });
 });
 

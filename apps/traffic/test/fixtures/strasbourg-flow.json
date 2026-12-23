@@ -164,6 +164,72 @@
         "etatexp": 0,
         "dmajetatexp": "2026-12-09T14:26:13+00:00"
       }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "coordinates": [[7.7144888974, 48.5721230447], [7.7162163737, 48.5726821723]],
+        "type": "LineString"
+      },
+      "properties": {
+        "ident": 13,
+        "name": "Schirmeck13 - Entree Ville",
+        "etat": 1,
+        "debit": 0,
+        "taux": -1,
+        "debitlisse": 0,
+        "tauxlisse": -1,
+        "vitessebrp": 0.0,
+        "ts": "2026-12-23T21:54:30+00:00",
+        "etatexp": 0,
+        "dmajetatexp": "2026-12-09T14:26:13+00:00"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "coordinates": [
+          [7.7707766669, 48.5717589611],
+          [7.771133546, 48.5724041353],
+          [7.771337871, 48.5729157114],
+          [7.771538385, 48.5733922422],
+          [7.7716265367, 48.5739093876]
+        ],
+        "type": "LineString"
+      },
+      "properties": {
+        "ident": 264,
+        "name": "Cylistes A.Kastler->Quai des Belges",
+        "etat": 1,
+        "debit": 0,
+        "taux": 0,
+        "debitlisse": 12,
+        "tauxlisse": 0,
+        "vitessebrp": 0.0,
+        "ts": "2026-12-23T21:54:30+00:00",
+        "etatexp": 0,
+        "dmajetatexp": "2026-12-09T14:26:13+00:00"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "coordinates": [[7.7527781036, 48.564087443], [7.7527192298, 48.5644925061]],
+        "type": "LineString"
+      },
+      "properties": {
+        "ident": 741,
+        "name": "PM741",
+        "etat": 1,
+        "debit": 0,
+        "taux": 0,
+        "debitlisse": 28,
+        "tauxlisse": 0,
+        "vitessebrp": 0.0,
+        "ts": "2026-12-23T21:54:30+00:00",
+        "etatexp": 0,
+        "dmajetatexp": "2026-12-09T14:26:13+00:00"
+      }
     }
   ]
 }
