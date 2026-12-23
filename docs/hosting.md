@@ -926,7 +926,7 @@ those jobs can only read.
 | | Limit | What we use |
 |---|---|---|
 | [Release files](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases) | "Each file included in a release must be under 2 GiB." "Up to 1000 release assets may be associated with a single release." "There is no limit on the total size of a release, nor bandwidth usage." | chunks of 1.9 GB |
-| [Jobs](https://docs.github.com/en/actions/reference/limits) | "Each job in a workflow can run for up to 6 hours of execution time." 20 jobs at once for the account, CI included | at most 3 at once (`max-parallel`); Belgium and Luxembourg: 64 job minutes, the longest job 19 min |
+| [Jobs](https://docs.github.com/en/actions/reference/limits) | "Each job in a workflow can run for up to 6 hours of execution time." 20 jobs at once for the account, CI included | at most 3 at once (`max-parallel`); Belgium and Luxembourg: 64 job minutes, the longest job 19 min. The layers of all of Europe: 4.5 job hours, the longest job 40 min, 5.5 GB of RAM at most (routing and search come on top) |
 | Runner | 4 vCPU, 16 GB of RAM; "Use of the standard GitHub-hosted runners is free and unlimited on public repositories." | the same |
 
 **A risk to decide on.** The
@@ -965,7 +965,7 @@ generation under way.
 | Step | Downloaded before the swap | Seven countries | Europe _(estimate)_ |
 |---|---|---|---|
 | `search` | the index | 4 GB | 24 GB |
-| `layers` | our layers | 1 GB | 6 GB |
+| `layers` | our layers | 1 GB | 4 GB, measured (3.8 GB) |
 | `terrain` | every 90 days | 2 GB | 18 GB |
 | `map` | basemap (whole and [slim](#the-tiles-phase) for a while), overview and shields; the graph with its traffic archive and [lower bounds](#long-routes) | 22 + 14 GB | 85 + 58 GB |
 | `offline` | the regions' new recipes and search files | 7 GB | 30 GB |
@@ -1588,8 +1588,11 @@ terrain and elevation tiles already in your `data/`.
 - **Restarts:** the build and the transfer run detached and survive a closed terminal, not a
   reboot (`update-region.sh` keeps the machine from suspending while it builds; the
   transfer doesn't). An interrupted build has to run again (`... local <serve-host>`); after
-  a finished build, start at the transfer (`... local <serve-host> fetch swap`), and rsync
-  resumes where it stopped.
+  a finished build, start at the transfer, and rsync resumes where it stopped:
+  `STEPS='download tiles terrain overture worship search routing overlays'
+  scripts/data/remote-build.sh local <serve-host> fetch swap`. The `STEPS` are
+  `monthly-update.sh`'s: without them `transit` is in it too, and an old import on this
+  machine would replace the box's daily timetables.
 
 **A new serve host** also needs the map fonts once (the sprite is part of the web app):
 `scripts/data/download.sh assets` (a git clone into `data/assets`, served under

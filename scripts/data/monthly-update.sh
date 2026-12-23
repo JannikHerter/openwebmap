@@ -19,9 +19,12 @@
 #   scripts/data/monthly-update.sh owm@maps.example.org offline   # only step 2
 #
 # Interrupted (a reboot here)? Run it again: remote-build.sh picks up its detached jobs and
-# rsync resumes. After a finished build, `scripts/data/remote-build.sh local <serve-host>
-# fetch swap` continues at the upload, then `... offline` here. For a serial expansion,
-# resume after the build with `places search tiles fetch swap` and the same STEPS.
+# rsync resumes. After a finished build, this continues at the upload, then `... offline` here:
+#   STEPS='download tiles terrain overture worship search routing overlays' \
+#     scripts/data/remote-build.sh local <serve-host> fetch swap
+# (With the STEPS: remote-build.sh's own default has `transit` too, and would put an old import
+# from here over the box's daily timetables.) For a serial expansion, resume after the build
+# with `places search tiles fetch swap` and the same STEPS.
 #
 # Env: MIN_FREE_GB (the build's peak: 12, 18 with parallel SEARCH_ON=build; stop the local stack if
 #      short, docker compose -f infra/docker-compose.yml stop), STEPS (default: download tiles
