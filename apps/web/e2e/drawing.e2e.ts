@@ -131,37 +131,34 @@ test.describe(() => {
       [6.94, 50.945],
       [6.98, 50.945],
     ];
-    await page.route(
-      (url) => /^\/api\/traffic\/v1\/(flow\/(shapes|speeds)|events)$/.test(url.pathname),
-      (route) => {
-        const { pathname } = new URL(route.request().url());
-        const json = pathname.endsWith("shapes")
-          ? {
-              epoch: "e2e",
-              precision: 5,
-              sources: ["autobahn"],
-              features: [[1, 0, encodePolyline(line, 5)]],
-            }
-          : pathname.endsWith("speeds")
-            ? { epoch: "e2e", speeds: [[1, 20, 100, 2]], measuredAt: {} }
-            : {
-                type: "FeatureCollection",
-                features: [
-                  {
-                    type: "Feature",
-                    geometry: { type: "Point", coordinates: [6.96, 50.935] },
-                    properties: {
-                      id: "autobahn:e2e",
-                      kind: "jam",
-                      active: true,
-                      source: "autobahn",
-                    },
+    await page.route(/\/api\/traffic\/v1\/(flow\/(shapes|speeds)|events)(\?|$)/, (route) => {
+      const { pathname } = new URL(route.request().url());
+      const json = pathname.endsWith("shapes")
+        ? {
+            epoch: "e2e",
+            precision: 5,
+            sources: ["autobahn"],
+            features: [[1, 0, encodePolyline(line, 5)]],
+          }
+        : pathname.endsWith("speeds")
+          ? { epoch: "e2e", speeds: [[1, 20, 100, 2]], measuredAt: {} }
+          : {
+              type: "FeatureCollection",
+              features: [
+                {
+                  type: "Feature",
+                  geometry: { type: "Point", coordinates: [6.96, 50.935] },
+                  properties: {
+                    id: "autobahn:e2e",
+                    kind: "jam",
+                    active: true,
+                    source: "autobahn",
                   },
-                ],
-              };
-        return route.fulfill({ json });
-      },
-    );
+                },
+              ],
+            };
+      return route.fulfill({ json });
+    });
     // room for the route beside the panel, or the map zooms out until the reports hide
     await page.setViewportSize({ width: 1280, height: 720 });
     await page.goto("/?dir=6.9411,50.9367;6.9800,50.9400&mode=auto");

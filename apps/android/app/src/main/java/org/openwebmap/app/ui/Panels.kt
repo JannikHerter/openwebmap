@@ -57,6 +57,7 @@ import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
@@ -147,6 +148,7 @@ import org.openwebmap.app.core.place.admission
 import org.openwebmap.app.core.place.cardAddress
 import org.openwebmap.app.core.place.cardPhones
 import org.openwebmap.app.core.place.dialDigits
+import org.openwebmap.app.core.place.reservationUrl
 import org.openwebmap.app.core.text.menuUrl
 import org.openwebmap.app.core.text.servesFood
 import org.openwebmap.app.core.text.AppStrings
@@ -177,6 +179,7 @@ internal fun PanelContent(
     layout: PaneLayout,
     requestLocation: () -> Unit,
     steps: StepsState?,
+    measureTarget: State<LngLat?>,
 ) {
     when (ui.panel) {
         Panel.HOME -> HomePanel(vm, saved)
@@ -204,7 +207,7 @@ internal fun PanelContent(
         Panel.OFFLINE -> OfflinePanel(vm, ui, prefs)
         Panel.OFFLINE_AREA -> Unit // its frame and controls share the map in OwmScreen
         Panel.REACH -> ui.reach?.let { ReachPanel(vm, it) }
-        Panel.MEASURE -> ui.measure?.let { MeasurePanel(vm, it) }
+        Panel.MEASURE -> ui.measure?.let { MeasurePanel(vm, it, measureTarget) }
         Panel.TRAFFIC -> TrafficPanel(vm, ui, prefs)
         Panel.LICENCES -> LicencesPanel(vm)
         Panel.TIMELINE -> ui.timeline?.let { TimelinePanel(vm, it, prefs) }
@@ -653,7 +656,8 @@ private fun PlacePanel(
             }
         }
         // what kind of place, its kitchen, and what it offers (web: osmLabels.ts)
-        PlaceKind(place, language)
+        val reservation = remember(place) { reservationUrl(place) }
+        PlaceKind(place, language, hasReservationLink = reservation != null)
         PlaceActions(vm, place, entry, tour != null, serverUrl)
         // "Hike up here": the Tours proposed to this goal (another card's are not shown here)
         if (tour != null) DesignTourCard(vm, tour)
@@ -717,6 +721,12 @@ private fun PlacePanel(
                 onClick = if (simple) ({ showWeek = !showWeek }) else null,
             )
             if (simple && showWeek) WeekHours(value)
+        }
+        reservation?.let { url ->
+            val label = stringResource(R.string.reserveTable, url.host)
+            DetailRow(R.drawable.ic_calendar, label, label, Modifier.testTag("reserveTable")) {
+                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url.toString().toUri())) }
+            }
         }
         for (number in phones.numbers) {
             val formatted = remember(number, locale) { displayPhone(number, locale.country.ifEmpty { "DE" }) }

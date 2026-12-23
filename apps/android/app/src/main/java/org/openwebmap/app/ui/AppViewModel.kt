@@ -390,6 +390,8 @@ data class ModeTimeTrip(
     val phoneGraphs: List<String>,
 )
 
+enum class NavCamera { FOLLOW, OVERVIEW, FREE }
+
 data class UiState(
     /** The panels opened on top of each other; the last is shown, "back" drops it. */
     val stack: List<Panel> = listOf(Panel.HOME),
@@ -529,8 +531,8 @@ data class UiState(
     val navEventLoad: Load = Load.IDLE,
     /** The map keeps the device's position in the middle. */
     val following: Boolean = false,
-    /** While navigating: the camera follows the trip (false after the user moved the map). */
-    val navFollowing: Boolean = true,
+    /** A gesture takes the camera out of both following and route overview. */
+    val navCamera: NavCamera = NavCamera.FOLLOW,
     /** Directions opened after arrival, waiting for permission to end the trip on screen. */
     val nextTrip: Incoming.Directions? = null,
     /** The sheet is folded down to its title, to see more map (phones). */
@@ -1263,12 +1265,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         movedByUser = nav.value == null
         userGestures += 1
         _ui.update {
-            if (nav.value != null) it.copy(navFollowing = false, liveView = it.liveView?.copy(following = false))
+            if (nav.value != null) it.copy(navCamera = NavCamera.FREE, liveView = it.liveView?.copy(following = false))
             else it.copy(following = false, liveView = it.liveView?.copy(following = false))
         }
     }
 
-    fun recenter() = _ui.update { it.copy(navFollowing = true) }
+    fun toggleNavCamera() = _ui.update {
+        it.copy(navCamera = if (it.navCamera == NavCamera.FOLLOW) NavCamera.OVERVIEW else NavCamera.FOLLOW)
+    }
 
     /** "Show my location": centre on it and keep following until the map is moved. */
     fun locate() {
@@ -4004,15 +4008,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Where the connections on the screen start (the position, or the chosen start). */
+    /** The requested start (position or chosen place), even when there was no connection. */
     private var transitFrom: LngLat? = null
 
+    /** MOTIS ignores any intermediate stops left over from driving. */
+    fun transitEndpoints(): List<LngLat> = listOfNotNull(transitFrom, _ui.value.to?.lngLat)
+
     private suspend fun loadTransit(start: LngLat, to: Place, s: UiState, server: String) {
+        transitFrom = start
         try {
             val time = s.tripTime ?: now()
             val query = TransitQuery(start, to.lngLat, s.tripTime, s.arriveBy, wheelchair = routing.wheelchair, sharing = routing.sharing, regionalOnly = prefs.value.regionalOnly, bike = routing.bikeOnBoard, parkRide = routing.parkRide)
             val plan = c.computeForServer(server) { c.transit.plan(query) }
-            transitFrom = start
             val found = plan.itineraries.isNotEmpty() || plan.walk != null
             val quickest = quickestS(plan)
             _ui.update {
@@ -4561,6 +4568,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun setSimulate(simulate: Boolean) = c.settings.update { it.copy(simulate = simulate) }
     fun setRememberRecent(on: Boolean) = c.settings.update { it.copy(rememberRecent = on) }
 
+    fun setGuidanceVoice(name: String?) = c.settings.update { it.copy(guidanceVoice = name) }
     fun setNavigationNorthUp(on: Boolean) = c.settings.update { it.copy(navigationNorthUp = on) }
 
     /** Saves the server address if it is one (and says so); false for one that is not. */
@@ -4603,6 +4611,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 // Android Auto can start guidance while the phone still has its planner.
                 if (arrived != null) modeComparison = null
                 if (arrived != true) dismissNextTrip()
+                // Trips ended by the notification or car don't pass through home().
+                if (arrived == null) _ui.update { it.copy(navCamera = NavCamera.FOLLOW) }
             }
         }
     }

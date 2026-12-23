@@ -1,4 +1,4 @@
-// @vitest-environment happy-dom
+// @vitest-environment page
 import type { AirQualityResponse, WarningsResponse } from "@openwebmap/shared";
 import { expect, test } from "vitest";
 import { openApp, screen, waitFor } from "../test/app.tsx";
