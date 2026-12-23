@@ -752,6 +752,14 @@ Slowdowns built into a copy of the app on purpose, compared 1,000 times each
 - when exactly a request left. One of the page's `fetch` counts from the instruction that sent
   it. One from a worker counts from when that worker got its work, one of the HTML parser or an
   `import()` from the start of the task.
+- a short script that blocks the start of `<head>` (tried: about 50 ms), in `load`. The browser
+  asks for the app's files before it runs, so it falls into the wait for the network. It shows in
+  `reload`.
+- which request goes first. The simulated network shares the bandwidth equally between the
+  answers under way, without priorities, so a change to what is loaded first can come out bigger
+  or smaller than on a real line. Example: any inline script with content at the end of `<head>`,
+  even `0`, makes Chrome hold back the low-priority preloads of MapLibre. `speed` says the search
+  box is there 184 ms earlier, a real clock said 17 ms. Check such a result with `bench`.
 
 The ms are those of the simulated device. They are for comparing builds, not for quoting as what
 users see.
