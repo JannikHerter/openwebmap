@@ -621,6 +621,33 @@ details[open] > summary:not(.plain)::after {
   color: var(--accent);
 }
 
+/* "Add street number" under a street: a pill below its name (search/streetNumber.ts) */
+.place-results > div.result-add-number {
+  align-items: center;
+  gap: 6px;
+  width: fit-content;
+  min-height: 32px;
+  margin-block: 2px 8px;
+  margin-inline-start: 46px;
+  padding-block: 0;
+  padding-inline: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 0.87em;
+  color: var(--accent);
+}
+
+.place-results > div.result-add-number .icon {
+  margin-block-start: 0;
+  color: var(--accent);
+}
+
+@media (pointer: coarse) {
+  .place-results > div.result-add-number {
+    min-height: 40px;
+  }
+}
+
 .result-name {
   display: block;
   font-weight: 500;

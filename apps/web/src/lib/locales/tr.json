@@ -898,6 +898,7 @@
   "reportView": "Notu görüntüle",
   "reportFailed": "Not gönderilemedi. Lütfen daha sonra tekrar deneyin.",
   "reportTooMany": "Kısa sürede buradan çok fazla not gönderildi. Lütfen daha sonra tekrar deneyin.",
+  "addStreetNumber": "Kapı numarası ekle",
   "addPlaceTitle": "Eksik bir yer ekle",
   "addPlaceMissing": "Bulamadınız mı? Eksik bir yer ekleyin",
   "addPlaceHere": "Buraya bir yer ekle",
