@@ -435,8 +435,9 @@ For country XX (examples: Austria, Switzerland). Data scripts run in the main ch
 7. Offline regions are in `scripts/data/offline-regions.tsv` for every country in the table;
    `build-offline.sh` builds those of the countries we serve. `offline-areas.ts` writes them
    again from Geofabrik's index (only after a change of the table or of Geofabrik's parts).
-8. `scripts/data/mosmix-stations.ts` `BBOX`, then regenerate
-   `apps/places/src/weather/mosmix-stations.json`.
+8. Weather: nothing to do. The forecast's stations are the whole world's, and the warnings of a
+   country without a feed of its own come from MeteoAlarm if its service sends outlines
+   ([weather.md](../data-sources/weather.md)).
 
 **2. Apps: region and countries**
 
@@ -445,7 +446,8 @@ For country XX (examples: Austria, Switzerland). Data scripts run in the main ch
    the places service read it from the server. Which country a point is in, they know for all of
    Europe (`packages/shared/src/borders.ts`).
 10. In the same commit as the new line, renew the values the apps start with before a server
-    has answered: `node scripts/data/region-clients.ts` (a test fails while they are stale).
+    has answered: `node scripts/data/region-clients.ts` and `node scripts/data/transit-credits.ts`
+    (tests fail while they are stale).
     Installed apps don't need them. Check border towns and that trips across the region fit beside and above the panel.
 11. Check holidays, fuel and fares. Add countries to `TIMETABLES` in web
     `transit/coverage.ts` and Android `core/api/TransitCoverage.kt` only when their
@@ -459,10 +461,11 @@ For country XX (examples: Austria, Switzerland). Data scripts run in the main ch
 14. Languages: `scripts/data/import-geocoder.sh` `LANGUAGES`, `apps/geocoder/src/main.rs`
     default, `scripts/data/import-photon.sh`, `apps/web/src/search/photon.ts` `photonLang`,
     Android `core/api/Geocoder.kt` `SEARCH_LANGUAGES`.
-15. Postcode and house number formats: `apps/geocoder/src/search.rs` (`is_postcode_word`,
-    `is_hn_word`, `STREET_WORDS`) and `OfflineSearch.kt`, with tests in both.
-16. Address formatting: `apps/web/src/search/photon.ts` `formatAddress`, Android
-    `core/api/Geocoder.kt`.
+15. Postcodes, house numbers, street words and the order of an address: the country's row in
+    `apps/geocoder/src/countries.json` (53 countries are there). Android's offline search gets
+    the rows with the region files.
+16. The order of a shown address: `packages/shared/src/addresses.ts` and Android
+    `core/text/AddressOrder.kt`.
 17. Address register (optional): parser in `apps/geocoder/addresses/registers.ts` + test +
     fixture, a line in `download-addresses.sh` `SOURCES`, docs/data-sources/addresses.md,
     the legal notice (6 languages) and Android `aboutAddresses` (4).
@@ -487,8 +490,9 @@ For country XX (examples: Austria, Switzerland). Data scripts run in the main ch
     (`traffic/TrafficLayer.tsx`), Android `aboutTraffic`, legal notice.
 23. Places feeds (charging, parking, fuel, air, warnings): one store each in `apps/places/src`,
     registered in `main.ts`, attribution in the UI and the legal notice.
-24. Transit: `scripts/data/transit-feeds.sh` (static, GTFS-RT with the host's rate limit,
-    GBFS), docs/data-sources/transit.md, fares (`transit/fares.ts`, `TransitFares.kt`),
+24. Transit: the country's timetables in `scripts/data/transit-feeds.jsonl` come with its line in
+    regions.sh, every one that isn't `off` (France has 285: look at the import's size first, or
+    set `TRANSIT_COUNTRIES`). Sharing feeds (GBFS): `transit-feeds.sh`. docs/data-sources/transit.md, fares (`transit/fares.ts`, `TransitFares.kt`),
     the transit import memory (`.github/workflows/transit-import.yml`, `TRANSIT_IMPORT_MEM`).
 
 **6. Hosting and checks**

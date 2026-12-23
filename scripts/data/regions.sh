@@ -1,11 +1,13 @@
 # shellcheck shell=bash
 # Region shared by the data scripts.
 #
-# To add a country, add a line here, run `node scripts/data/region-clients.ts` (the values new
-# apps start with, a test compares them) and update the data (docs/research/
-# 2026-12-expansion-audit.md#how-to-add-a-country). Everything else follows from the table below: the map's box, the
-# downloads, the road limit, the offline regions and data/tiles/region.json, which tells the
-# apps and the places service. In import order.
+# To add a country, add a line here, run `node scripts/data/region-clients.ts` and
+# `node scripts/data/transit-credits.ts` (the values new apps start with, tests compare them)
+# and update the data (docs/research/2026-12-expansion-audit.md#how-to-add-a-country).
+# Everything else follows from the table below: the map's box, the downloads, the road limit,
+# the offline regions and data/tiles/region.json, which tells the apps and the places service.
+# The daily timetables (transit-feeds.jsonl) and the traffic feeds of the country start with it
+# too. In import order.
 SERVED="
 de
 nl
