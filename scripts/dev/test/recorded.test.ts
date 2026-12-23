@@ -238,6 +238,28 @@ describe.runIf(process.platform === "linux" && process.arch === "x64")("recorded
     vi.restoreAllMocks();
   });
 
+  it("shares a run with a process that asks at the same time, and runs others meanwhile", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const file = (name: string) => join(top, name);
+    execFileSync("mkfifo", [file("go")]);
+    const verify = () => {
+      const run = verifier(root, join(top, "cache"));
+      return (name: string, script: string) =>
+        run(name, [{ ...check(script), name, recorded: false }], () => "");
+    };
+    const [one, two] = [verify(), verify()];
+    // The first run ends only once the second process has run its other check. (If this hangs,
+    // the wait for a lock blocks the whole process.)
+    const shared = `echo >> ${file("shared")}; read -r _ < ${file("go")}`;
+    await Promise.all([
+      one("shared", shared),
+      two("shared", shared),
+      two("other", `echo > ${file("go")}`),
+    ]);
+    expect(readFileSync(file("shared"), "utf8")).toBe("\n");
+    vi.restoreAllMocks();
+  });
+
   it("knows its own servers from others", async () => {
     const talk = (to: string, before = "") =>
       check(

@@ -140,7 +140,7 @@ if (
     recorded: false,
   };
   const own = ["scripts/dev", ":(glob)scripts/*.json"];
-  // Side by side, always started in this order: two worktrees can't wait for each other's locks.
+  // Side by side: waiting for another worktree's run of one group doesn't stop the other.
   const results = await Promise.allSettled([
     // They only run scripts of scripts/dev. (2: prints at the end, like the others)
     verify("the scripts' other tests", [others], () => fingerprint(own), 2),

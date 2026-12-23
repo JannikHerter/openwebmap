@@ -5,6 +5,7 @@
  */
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
+import { once } from "node:events";
 import {
   accessSync,
   closeSync,
@@ -624,7 +625,11 @@ async function locked(path: string, job: (waited: boolean) => Promise<void>) {
   try {
     const stdio = ["ignore", "inherit", "inherit", fd] as const;
     const free = spawnSync("flock", ["-n", "3"], { stdio: [...stdio] }).status === 0;
-    if (!free) execFileSync("flock", ["3"], { stdio: [...stdio] });
+    if (!free) {
+      // (not in sync: another group's checks may be running in this process)
+      const [code] = await once(spawn("flock", ["3"], { stdio: [...stdio] }), "close");
+      if (code !== 0) throw new Error(`flock failed (${code})`);
+    }
     await job(!free);
   } finally {
     // Who waits for it gets the removed file's lock, who comes later finds the recording.
