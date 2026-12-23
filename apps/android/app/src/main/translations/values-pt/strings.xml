@@ -1041,7 +1041,7 @@
     </plurals>
     <string name="fuelPrices">Preços dos combustíveis</string>
     <string name="fuelMaxPrices">Preços máximos</string>
-    <string name="fuelMaxNote">%1$s: preços máximos oficiais a partir de %2$s. Os postos podem cobrar menos.</string>
+    <string name="fuelMaxNote">%1$s: preços máximos oficiais a partir de %2$s – os postos podem cobrar menos.</string>
     <string name="fuelMaxBadge">%1$s preço máx. %2$s</string>
     <string name="fuelExample">Dados de exemplo, não são preços reais</string>
     <string name="fuelReportedFor">Comunicado para: %1$s</string>

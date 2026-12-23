@@ -11,6 +11,8 @@ const files = readdirSync(dir)
   .filter((f) => f.endsWith(".json"))
   .map((f) => f.replace(/\.json$/, ""));
 
+/** The texts whose {date} is a day and short month (`formatDay` in fuel/FuelInfo.tsx). */
+const SHORT_DATE_KEYS = ["fuelMaxNote"];
 const CATEGORIES = ["zero", "one", "two", "few", "many", "other"];
 const pluralBase = (key: string) => {
   const m = /^(.+)_(zero|one|two|few|many|other)$/.exec(key);
@@ -76,8 +78,9 @@ describe("dictionaries", () => {
     const wrong = LANGUAGES.flatMap(({ id, locale }) => {
       const short = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short" });
       if (!short.format(new Date(2026, 11, 8)).endsWith(".")) return [];
-      return Object.entries(read(id)).flatMap(([key, text]) =>
-        text.includes("{date}.") ? [`${id}: ${key}`] : [],
+      const dict = read(id);
+      return SHORT_DATE_KEYS.filter((key) => dict[key]?.includes("{date}.")).map(
+        (key) => `${id}: ${key}`,
       );
     });
     expect(wrong).toEqual([]);

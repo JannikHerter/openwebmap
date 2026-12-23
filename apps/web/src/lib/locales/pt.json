@@ -857,7 +857,7 @@
   "chargingPerSession": "{price} por sessão",
   "fuelPrices": "Preços dos combustíveis",
   "fuelMaxPrices": "Preços máximos",
-  "fuelMaxNote": "{country}: preços máximos oficiais a partir de {date}. Os postos podem cobrar menos.",
+  "fuelMaxNote": "{country}: preços máximos oficiais a partir de {date} – os postos podem cobrar menos.",
   "fuelMaxBadge": "preço máx. {price}",
   "fuelReport": "Comunicar dados errados",
   "fuelReportWhat": "O que está errado?",
