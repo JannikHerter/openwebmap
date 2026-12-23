@@ -1,4 +1,5 @@
 import type { TrafficEvent } from "@openwebmap/shared";
+import type { Datex3Record } from "../datex3.ts";
 import type { Matcher } from "../matcher.ts";
 import type { Stretch } from "../stretch.ts";
 import type { TpegStretch } from "../tpeg.ts";
@@ -37,12 +38,41 @@ export interface StretchItem {
   jamKph?: number;
 }
 
-/** A queue nobody has reported on for this long is taken to be over: the feeds forget some. */
-const JAM_MAX_MS = 4 * 3600_000;
-
-export function freshJam(versionAt: string | undefined, now: number): boolean {
-  return now - Date.parse(versionAt ?? "") <= JAM_MAX_MS;
+/** Whether a queue was reported on lately: the feeds forget to end some. */
+export function freshJam(versionAt: string | undefined, now: number, maxMs: number): boolean {
+  return now - Date.parse(versionAt ?? "") <= maxMs;
 }
+
+/** Nothing new in a whole country for this long: the publisher's file is frozen. */
+const FROZEN_MS = 24 * 3600_000;
+
+/**
+ * Fails a poll whose newest record is old, so the last reports expire like those of a server
+ * that doesn't answer, instead of keeping roads closed for as long as the file is served.
+ */
+export class FrozenCheck {
+  private newest = Number.NEGATIVE_INFINITY;
+
+  see(records: readonly Datex3Record[]): void {
+    for (const r of records) {
+      const at = Date.parse(r.versionAt ?? "");
+      if (at > this.newest) this.newest = at;
+    }
+  }
+
+  verify(now: number): void {
+    if (now - this.newest > FROZEN_MS)
+      throw new Error(
+        Number.isFinite(this.newest)
+          ? `nothing new in the feed since ${new Date(this.newest).toISOString()}`
+          : "no dated records in the feed",
+      );
+  }
+}
+
+/** Not only for lorries, say. */
+export const forEveryone = (r: Datex3Record) =>
+  r.vehicles.length === 0 || r.vehicles.includes("anyVehicle");
 
 /** The stretches a report covers, each in driving direction. */
 export function directionsOf(s: TpegStretch): Stretch[] {

@@ -12,7 +12,13 @@ import {
 } from "../xml.ts";
 import { BLOCKING_TYPES } from "./ndw-closures.ts";
 import { days, durationMs, jamSpeedKph, kindOf } from "./situations.ts";
-import { applyStretches, freshJam, type StretchItem } from "./stretches.ts";
+import {
+  applyStretches,
+  FrozenCheck,
+  forEveryone,
+  freshJam,
+  type StretchItem,
+} from "./stretches.ts";
 import { reportTime, type SourceSnapshot, type TrafficSource } from "./types.ts";
 
 /**
@@ -40,6 +46,11 @@ const URL =
 const ONE_WAY_MAX_MS = days(30);
 /** … and a closure older than this gets a penalty only. */
 const HARD_MAX_MS = days(365);
+/**
+ * Queues are updated while they last: in the file of 2026-12-23 the last word on each was at
+ * most 93 min older than the file, which itself is up to an hour old.
+ */
+const JAM_MAX_MS = 2 * 3600_000;
 
 /** Fallback titles; the app shows the translated `measure` where there is one. */
 const TITLES: Record<string, string> = {
@@ -152,6 +163,7 @@ export function classifyBisonFute(
     if (
       item.stretch &&
       isClosure(r) &&
+      forEveryone(r) &&
       r.compliance !== "advisory" &&
       !contraflow &&
       (item.stretch.both || lastsMs <= ONE_WAY_MAX_MS)
@@ -161,7 +173,7 @@ export function classifyBisonFute(
       else if (closure === "hard") item.closesLater = true;
       if (lastsMs > ONE_WAY_MAX_MS) item.sparesMotorways = true;
     }
-    const jamKph = r.active && freshJam(r.versionAt, now) ? jamSpeedKph(r) : undefined;
+    const jamKph = r.active && freshJam(r.versionAt, now, JAM_MAX_MS) ? jamSpeedKph(r) : undefined;
     if (item.stretch && jamKph !== undefined) item.jamKph = jamKph;
     out.push(item);
   }
@@ -179,16 +191,20 @@ export function createBisonFuteSource(): TrafficSource {
       attribution: "Bison Futé / DIR (Licence Ouverte 2.0)",
       homepage: "https://www.bison-fute.gouv.fr/donnees-sur-la-circulation-du.html",
       provides: ["events", "closures"],
-      // 1.6 MB of XML, 85 KB gzipped
-      pollIntervalS: 300,
+      // the file is written once an hour; 1.6 MB of XML, 85 KB gzipped
+      pollIntervalS: 600,
     },
     async poll(ctx): Promise<SourceSnapshot> {
       const now = ctx.now();
       const items: StretchItem[] = [];
+      const frozen = new FrozenCheck();
       const stream = await fetchStream(URL, { userAgent: ctx.userAgent });
       await streamRecords(stream, "situation", (situation) => {
-        items.push(...classifyBisonFute(parseBisonFute(situation, now), now));
+        const records = parseBisonFute(situation, now);
+        frozen.see(records);
+        items.push(...classifyBisonFute(records, now));
       });
+      frozen.verify(now);
       return applyStretches(items, ctx, "bison-fute");
     },
   };

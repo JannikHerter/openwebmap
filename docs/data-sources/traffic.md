@@ -448,6 +448,10 @@ Rules (`src/sources/bison-fute.ts`):
   carriageway.
 - `closedPermanentlyForTheWinter` (Iseran, Mont-Cenis, …) is a point on the pass: shown, not applied.
 - A queue's `queueLength` is its length along the road, which checks the match like kilometre points do.
+- Queues are updated while they last (at most 93 min before the file was written, 2026-12-23): one counts
+  for 2 h after its last update.
+- When no record is newer than a day the file is frozen: the poll fails and the last reports expire
+  (the same for the DGT).
 
 Rules (`src/sources/bison-fute-flow.ts`):
 - The table's header has one column more than its rows, so columns are counted from the end.
@@ -574,7 +578,7 @@ roads), per direction:
 Of the placed ones, 64 were looked at on a map (16 closures, 16 queues, 16 French events, 16 stations):
 all follow the named road from end to end. In Spain the length found is 0.95 to 1.05 times the one from the
 kilometre points (5th to 95th percentile), and reports for both directions never share an
-edge (157 pairs). With the service running on the recorded Spanish feed, a route with live traffic
+edge (162 pairs, both countries). With the service running on the recorded Spanish feed, a route with live traffic
 avoids 67 of the 68 closures applied; the other one is on a dead end.
 
 Most of what isn't placed: the shortest way between the ends leaves the road (a service road,

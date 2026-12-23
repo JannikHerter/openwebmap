@@ -10,7 +10,7 @@ import {
   qtvSnapshot,
 } from "../src/sources/bison-fute-flow.ts";
 import { classifyDgt, parseSituation } from "../src/sources/dgt.ts";
-import { applyStretches, type StretchItem } from "../src/sources/stretches.ts";
+import { applyStretches, FrozenCheck, type StretchItem } from "../src/sources/stretches.ts";
 import type { Stretch } from "../src/stretch.ts";
 import type { MatchResult } from "../src/valhalla.ts";
 import { streamRecords, type XmlNode } from "../src/xml.ts";
@@ -131,13 +131,15 @@ describe("DGT situations", () => {
 });
 
 describe("Bison Futé situations", () => {
-  const find = async (road: string, subtype: string) => {
-    const items = await bisonFute();
+  /** When the file was written, nearly an hour before `NOW`. */
+  const WRITTEN = Date.parse("2026-12-23T12:24:33+01:00");
+  const find = async (road: string, subtype: string, now = NOW) => {
+    const items = await bisonFute(now);
     return items.filter((i) => i.event.road === road && i.event.title.includes(subtype));
   };
 
   it("reads a queue with its length along the road", async () => {
-    const [queue] = await find("N12", "Bouchon");
+    const [queue] = await find("N12", "Bouchon", WRITTEN);
     expect(queue?.stretch).toMatchObject({
       road: "N12",
       compassDeg: 90,
@@ -155,6 +157,26 @@ describe("Bison Futé situations", () => {
     expect(closed?.closure).toBe("hard");
     expect(closed?.stretch?.both).toBe(true);
     expect(closed?.sparesMotorways).toBe(true);
+  });
+
+  it("leaves a road closed to lorries only open", async () => {
+    const [situation] = (await records("bison-fute-events.xml", "situation"))
+      .map((s) => parseBisonFute(s, NOW))
+      .filter((s) => s.some((r) => r.roadName === "N22" && r.subtype === "roadClosed"));
+    const only = (vehicles: string[]) =>
+      classifyBisonFute(
+        (situation ?? []).map((r) => ({ ...r, vehicles })),
+        NOW,
+      ).some((i) => i.closure);
+    expect(only(["lorry"])).toBe(false);
+    expect(only(["anyVehicle"])).toBe(true);
+  });
+
+  it("slows a queue for two hours after the last word on it", async () => {
+    // (its last update was at 10:56:24)
+    const jam = async (now: number) => (await find("N12", "Bouchon", now))[0]?.jamKph;
+    expect(await jam(Date.parse("2026-12-23T12:56:00+01:00"))).toBe(20);
+    expect(await jam(Date.parse("2026-12-23T12:57:00+01:00"))).toBeUndefined();
   });
 
   it("leaves open: one way for months, a ramp, a mountain pass given as a point", async () => {
@@ -179,6 +201,17 @@ describe("Bison Futé situations", () => {
     expect(texts.some((t) => /La mesure est obligatoire|Point particulier|CEI /.test(t))).toBe(
       false,
     );
+  });
+});
+
+describe("FrozenCheck", () => {
+  it("fails a poll of a file nobody has written to for a day", async () => {
+    const check = new FrozenCheck();
+    expect(() => check.verify(NOW)).toThrow("no dated records");
+    for (const s of await records("bison-fute-events.xml", "situation"))
+      check.see(parseBisonFute(s, NOW));
+    expect(() => check.verify(NOW)).not.toThrow();
+    expect(() => check.verify(NOW + 25 * 3600_000)).toThrow("nothing new in the feed since 2026-");
   });
 });
 

@@ -3,7 +3,13 @@ import { type Datex3Record, parseDatex3Record } from "../datex3.ts";
 import { childrenNamed, fetchStream, streamRecords, type XmlNode } from "../xml.ts";
 import { BLOCKING_TYPES } from "./ndw-closures.ts";
 import { days, durationMs, jamSpeedKph, kindOf, rampOnly } from "./situations.ts";
-import { applyStretches, freshJam, type StretchItem } from "./stretches.ts";
+import {
+  applyStretches,
+  FrozenCheck,
+  forEveryone,
+  freshJam,
+  type StretchItem,
+} from "./stretches.ts";
 import { reportTime, type SourceSnapshot, type TrafficSource } from "./types.ts";
 
 /**
@@ -30,6 +36,8 @@ const URL = "https://nap.dgt.es/datex2/v3/dgt/SituationPublication/datex2_v37.xm
 const ONE_WAY_MAX_MS = days(30);
 /** Closures that last longer than this get a penalty instead (records nobody ended). */
 const HARD_MAX_MS = days(365);
+/** Queues are never updated, so this counts from the first report. */
+const JAM_MAX_MS = 4 * 3600_000;
 
 /** Fallback titles; the app shows the translated `measure` where there is one. */
 const TITLES: Record<string, string> = {
@@ -75,8 +83,6 @@ const MEASURES = new Set([
 
 const isClosure = (r: Datex3Record) =>
   r.type === "RoadOrCarriagewayOrLaneManagement" && BLOCKING_TYPES.has(r.subtype ?? "");
-const forEveryone = (r: Datex3Record) =>
-  r.vehicles.length === 0 || r.vehicles.includes("anyVehicle");
 
 /**
  * Whether the records of a situation say that nobody gets through on this closure's stretch:
@@ -141,7 +147,7 @@ export function classifyDgt(situation: readonly Datex3Record[], now: number): St
       else if (closure === "hard") item.closesLater = true;
       if (lastsMs > ONE_WAY_MAX_MS) item.sparesMotorways = true;
     }
-    const jamKph = r.active && freshJam(r.versionAt, now) ? jamSpeedKph(r) : undefined;
+    const jamKph = r.active && freshJam(r.versionAt, now, JAM_MAX_MS) ? jamSpeedKph(r) : undefined;
     if (item.stretch && jamKph !== undefined) item.jamKph = jamKph;
     out.push(item);
   }
@@ -173,10 +179,14 @@ export function createDgtSource(): TrafficSource {
     async poll(ctx): Promise<SourceSnapshot> {
       const now = ctx.now();
       const items: StretchItem[] = [];
+      const frozen = new FrozenCheck();
       const stream = await fetchStream(URL, { userAgent: ctx.userAgent });
       await streamRecords(stream, "situation", (situation) => {
-        items.push(...classifyDgt(parseSituation(situation, now), now));
+        const records = parseSituation(situation, now);
+        frozen.see(records);
+        items.push(...classifyDgt(records, now));
       });
+      frozen.verify(now);
       return applyStretches(items, ctx, "dgt");
     },
   };
