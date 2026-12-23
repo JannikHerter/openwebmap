@@ -1,8 +1,5 @@
 name: Trial - nigiri tests
-on:
-  push:
-    branches: [t3/europe-transit-trial]
-    paths: [.github/workflows/eu-nigiri-test.yml, trial/patches/**]
+on: workflow_dispatch
 permissions: { contents: read }
 concurrency: { group: nigiri-test, cancel-in-progress: true }
 jobs:
