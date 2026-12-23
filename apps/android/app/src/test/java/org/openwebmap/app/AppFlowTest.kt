@@ -2840,7 +2840,9 @@ open class AppFlowTest : AppTest() {
         waitForTag("placePhotos")
         waitForTag("placeForecast")
         // the credits link their licences' texts (CC BY and CC BY-SA ask for it)
-        assertTrue(licenceLinks("DELFI e.V. (CC BY 4.0)").contains("https://creativecommons.org/licenses/by/4.0/"))
+        val timetables = licenceLinks("DELFI e.V. (CC BY 4.0) · SNCF (ODbL)")
+        assertTrue(timetables.contains("https://creativecommons.org/licenses/by/4.0/"))
+        assertTrue("$timetables", timetables.any { it.endsWith("/api/transit/v1/credits?lang=en") })
         assertTrue(licenceLinks("Deutscher Wetterdienst (CC BY 4.0)").contains("https://creativecommons.org/licenses/by/4.0/"))
         assertTrue(licenceLinks("CC BY-SA 4.0").contains("https://creativecommons.org/licenses/by-sa/4.0/"))
         // The imported review links to this review and its licence, even in a mixed list.

@@ -1,5 +1,8 @@
 package org.openwebmap.app.core.api
 
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.distanceM
@@ -109,6 +112,7 @@ internal data class MotisPlanResponse(
     val direct: List<MotisItinerary> = emptyList(),
     val previousPageCursor: String? = null,
     val nextPageCursor: String? = null,
+    val credits: TransitCredits? = null,
 )
 
 @Serializable
@@ -132,6 +136,7 @@ internal data class MotisStopTime(
 internal data class MotisStopTimesResponse(
     val stopTimes: List<MotisStopTime> = emptyList(),
     val place: MotisPlace = MotisPlace(),
+    val credits: TransitCredits? = null,
 )
 
 // ---- What the app shows ------------------------------------------------------------------
@@ -563,31 +568,54 @@ internal fun tripStops(trip: MotisItinerary, departure: Departure): TripStops? {
  */
 fun upcoming(departures: List<Departure>, nowMs: Long): List<Departure> = departures.filter { it.expected >= nowMs - 60_000 }
 
+@Serializable
+data class Credit(val name: String = "", val licence: String = "")
+
 /**
- * Timetable sources, named with every transit result and departure board (CC BY requires it).
- * Port of apps/web/src/transit/sources.ts: keep in sync with it (and the feed list).
+ * Whose data public transport answers are made of (web: @openwebmap/shared/transit-attribution).
+ * The transit service sends it with every plan and departure board, so the app names the
+ * publishers of countries added after it was built.
  */
-val TRANSIT_SOURCES: List<Pair<String, String>> = listOf(
-    "DELFI e.V." to "CC BY 4.0",
-    "OpenOV" to "CC0",
-    "ATP Luxembourg" to "CC BY 4.0",
-    "opentransportdata.swiss" to "open data",
-    "MOTIS" to "MIT",
+@Serializable
+data class TransitCredits(
+    val timetables: List<Credit> = emptyList(),
+    /** Shared bikes and scooters (GBFS), named when a connection uses one. */
+    val sharing: List<Credit> = emptyList(),
+    /** A page of the server that names all publishers, when they are too many for a line. */
+    val page: String? = null,
 )
+
+/** For a server that doesn't send its credits yet (web: `TRANSIT_CREDITS`). */
+val TRANSIT_CREDITS = TransitCredits(
+    timetables = listOf(
+        Credit("DELFI e.V.", "CC BY 4.0"),
+        Credit("OpenOV", "CC0"),
+        Credit("ATP Luxembourg", "CC BY 4.0"),
+        Credit("opentransportdata.swiss", "open data"),
+    ),
+    sharing = listOf(
+        Credit("MobiData BW", "DL-DE-BY-2.0"),
+        Credit("nextbike", "CC0"),
+        Credit("JCDecaux", "Licence Ouverte"),
+        Credit("Donkey Republic", "CC0"),
+        Credit("esel.ac", "CC BY 4.0"),
+    ),
+)
+
+/** The router, named after the timetables. */
+val ROUTER_CREDIT = Credit("MOTIS", "MIT")
 
 /** "DELFI e.V. (CC BY 4.0) · OpenOV (CC0) · …" */
-fun transitCredits(): String = TRANSIT_SOURCES.joinToString(" · ") { (name, licence) -> "$name ($licence)" }
+fun List<Credit>.line(): String = joinToString(" · ") { "${it.name} (${it.licence})" }
 
-/** The shared vehicles' feeds (GBFS) of the transit service (web: transit/sources.ts `SHARING_SOURCES`). */
-val SHARING_SOURCES: List<Pair<String, String>> = listOf(
-    "MobiData BW" to "DL-DE-BY-2.0",
-    "nextbike" to "CC0",
-    "JCDecaux" to "Licence Ouverte",
-    "Donkey Republic" to "CC0",
-    "esel.ac" to "CC BY 4.0",
-)
-
-fun sharingCredits(): String = SHARING_SOURCES.joinToString(" · ") { (name, licence) -> "$name ($licence)" }
+/** An answer's credits, or the app's own when it names nobody. */
+internal fun creditsOf(sent: TransitCredits?): TransitCredits {
+    // a path on the server, not an address elsewhere
+    val page = sent?.page?.takeIf { Regex("/[\\w.-][\\w/.-]*").matches(it) }
+    val timetables = sent?.timetables.orEmpty().filter { it.name.isNotBlank() }
+    if (sent == null || (timetables.isEmpty() && page == null)) return TRANSIT_CREDITS
+    return TransitCredits(timetables, sent.sharing.filter { it.name.isNotBlank() }, page)
+}
 
 /** What kind of shared vehicle a rental leg rides (web: TransitPanel's RentalLegView). */
 enum class RentalKind { BIKE, SCOOTER, CAR }
@@ -726,6 +754,15 @@ internal fun planQuery(query: TransitQuery, language: String): List<Pair<String,
 }
 
 class TransitApi(private val http: Http, private val language: () -> String) {
+    private val _credits = MutableStateFlow(TRANSIT_CREDITS)
+
+    /** Whose timetables and shared vehicles the last answer was made of. */
+    val credits: StateFlow<TransitCredits> = _credits.asStateFlow()
+
+    private fun keep(sent: TransitCredits?) {
+        _credits.value = creditsOf(sent)
+    }
+
     private suspend inline fun <reified T> get(path: String, query: List<Pair<String, String>>): T {
         val res = try {
             http.get(path, query)
@@ -768,7 +805,7 @@ class TransitApi(private val http: Http, private val language: () -> String) {
 
     /** One request, without [plan]'s second try with long walks (web: motis.ts `planOnce`). */
     suspend fun planOnce(q: TransitQuery): TransitPlan =
-        parsePlan(get<MotisPlanResponse>("/api/transit/v6/plan", planQuery(q, language())))
+        parsePlan(get<MotisPlanResponse>("/api/transit/v6/plan", planQuery(q, language())).also { keep(it.credits) })
 
     /**
      * Leave now, by shared bike or scooter. Empty access modes skip timetable routing while
@@ -784,6 +821,7 @@ class TransitApi(private val http: Http, private val language: () -> String) {
                 "directModes" to "RENTAL", "maxDirectTime" to "3600",
             ),
         )
+        keep(answer.credits)
         val rides = answer.direct.filter { trip ->
             val ride = trip.legs.singleOrNull { it.mode == "RENTAL" }
             ride?.rental?.formFactor in setOf("BICYCLE", "CARGO_BICYCLE", "SCOOTER_STANDING", "SCOOTER_SEATED") &&
@@ -839,6 +877,7 @@ class TransitApi(private val http: Http, private val language: () -> String) {
             "/api/transit/v6/stoptimes",
             listOf("center" to latLon(at), "radius" to "150", "n" to n.toString(), "language" to language()),
         )
+        keep(res.credits)
         val departures = parseDepartures(res)
         return DepartureBoard(departures.firstOrNull()?.stopName.orEmpty(), departures)
     }

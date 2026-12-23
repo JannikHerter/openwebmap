@@ -21,6 +21,27 @@ test("public transport in Belgium says why there is no connection, or not all of
   ).toBeTruthy();
 });
 
+test("the server names the timetables' publishers, also ones the app wasn't built with", async () => {
+  const credits = {
+    timetables: [
+      { name: "SNCF", licence: "CC BY 4.0", url: "https://sncf.example/" },
+      { name: "No address", licence: "CC0", url: "javascript:alert(1)" },
+    ],
+    sharing: [],
+    page: "/api/transit/v1/credits",
+  };
+  await openApp("/?dir=6.9583,50.9413;6.7942,51.2199&names=A|B&mode=transit", {
+    routes: { ...driveRoutes, [PLAN]: { ...connections, credits } },
+  });
+  const line = (await screen.findByRole("link", { name: "SNCF" })).closest("p");
+  expect(line?.textContent).toBe(
+    "Timetables: SNCF (CC BY 4.0) · all publishers and licences · MOTIS (MIT)",
+  );
+  expect(
+    screen.getByRole<HTMLAnchorElement>("link", { name: "all publishers and licences" }).href,
+  ).toBe("http://localhost:5173/api/transit/v1/credits?lang=en");
+});
+
 test("step-free walks are asked for, kept in the link and explained", async () => {
   const { $, asked } = await openApp(
     "/?dir=6.9583,50.9413;6.7942,51.2199&names=Kölner Dom|Düsseldorf Hbf&mode=transit",

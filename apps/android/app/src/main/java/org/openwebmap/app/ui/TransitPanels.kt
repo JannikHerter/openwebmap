@@ -11,8 +11,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Spacer
-import org.openwebmap.app.core.api.transitCredits
-import org.openwebmap.app.core.api.sharingCredits
+import org.openwebmap.app.core.api.ROUTER_CREDIT
+import org.openwebmap.app.core.api.line
 import org.openwebmap.app.core.api.rentalKind
 import org.openwebmap.app.core.api.RentalKind
 import android.content.Intent
@@ -49,6 +49,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
@@ -57,8 +58,10 @@ import androidx.compose.ui.window.Dialog
 import androidx.core.graphics.toColorInt
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
+import org.openwebmap.app.OwmApp
 import org.openwebmap.app.R
 import org.openwebmap.app.core.api.DEPARTURES_REFRESH_MS
 import org.openwebmap.app.core.api.Departure
@@ -208,15 +211,34 @@ internal fun TransitResults(vm: AppViewModel, ui: UiState) {
 /** How many departures a board shows. */
 private const val MAX_DEPARTURE_ROWS = 8
 
-/** Whose timetables these are: under every plan, connection and departure board. */
+/** Whose timetables these are, as the server says: under every plan, connection and departure board. */
 @Composable
 internal fun TransitAttribution(sharing: Boolean = false, timetable: Boolean = true) {
-    val sources = buildList {
-        if (timetable) add("${stringResource(R.string.timetableData)} ${transitCredits()}")
-        if (sharing) add("${stringResource(R.string.sharingData)} ${sharingCredits()}")
+    val container = (LocalContext.current.applicationContext as OwmApp).container
+    val credits by container.transit.credits.collectAsStateWithLifecycle()
+    val publishers = credits.page?.let { page ->
+        licensed(
+            stringResource(R.string.timetablePublishers),
+            "${container.settings.serverUrl.trimEnd('/')}$page?lang=${container.strings.language}",
+        )
+    }
+    val text = buildAnnotatedString {
+        if (timetable) {
+            append(stringResource(R.string.timetableData) + " ")
+            if (credits.timetables.isNotEmpty()) append(licensed(credits.timetables.line() + " · "))
+            if (publishers != null) {
+                append(publishers)
+                append(" · ")
+            }
+            append(licensed(listOf(ROUTER_CREDIT).line()))
+        }
+        if (sharing) {
+            if (timetable) append("\n")
+            append(licensed("${stringResource(R.string.sharingData)} ${credits.sharing.line()}"))
+        }
     }
     Text(
-        licensed(sources.joinToString("\n")),
+        text,
         Modifier.padding(horizontal = 16.dp, vertical = 8.dp).testTag("transitAttribution"),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,

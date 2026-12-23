@@ -40,9 +40,14 @@ DELFI trains on departure boards. Trips and stops come straight from MOTIS.
 | `ch` | [opentransportdata.swiss](https://opentransportdata.swiss/en/cookbook/timetable-cookbook/gtfs/) (SBB for the Federal Office of Transport) — "Timetable {year} (GTFS2020)" | All of Switzerland and Liechtenstein: SBB and every other operator, buses, trams, boats, cable cars | [opentransportdata.swiss terms](https://opentransportdata.swiss/en/terms-of-use/): "Commercial Allowed / Reference Not Required" (credited anyway) | weekly | GTFS-RT needs a free API key (see "Not included") |
 
 Attribution: the app shows "Timetables: DELFI e.V. (CC BY 4.0) · OpenOV (CC0) · ATP
-Luxembourg (CC BY 4.0) · opentransportdata.swiss (open data) · MOTIS (MIT)" under every transit result and every departures list
-(`apps/web/src/transit/sources.ts` and, for the Android app, `TRANSIT_SOURCES` in
-`apps/android/.../core/api/Transit.kt` — keep both in sync with the feed list).
+Luxembourg (CC BY 4.0) · opentransportdata.swiss (open data) · MOTIS (MIT)" under every transit result and every departures list.
+The names come from the server: the transit service sends `credits` with every plan and
+departure board (`packages/shared/src/transit-attribution.ts`), so an installed app also names
+the publishers of a country added after it was built. Keep `transit-credits.ts` next to it in
+sync with the feed list. The Android app's own copy (`TRANSIT_CREDITS` in
+`apps/android/.../core/api/Transit.kt`) is only for a server that doesn't send any yet. With
+`credits.page` (a path on the server) the line also links a page that names everyone, for more
+publishers than fit in a line.
 
 ### DELFI (DE)
 
@@ -490,7 +495,8 @@ remaining battery ranges or prices.
 - **Not included:** the operators' own feeds of Lime (own terms), Dott and Zeus (no licence
   stated) outside Baden-Württemberg, and De Lijn's Blue-bike (no licence stated).
 - Attribution of the sharing operators is shown under results that use them
-  (`SHARING_SOURCES` in `apps/web/src/transit/sources.ts`).
+  (`sharing` in `packages/shared/src/transit-attribution.ts`, sent with the answers like the
+  timetables' publishers).
 
 ## Memory
 
