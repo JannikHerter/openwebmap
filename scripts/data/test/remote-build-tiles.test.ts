@@ -101,9 +101,8 @@ esac
     `echo "docker $*" >>"${join(root, "docker.log")}"
 [[ $1 == run && "$*" == *" slim "* ]] || exit 0
 [[ ! -e "${join(root, "slim.fails")}" ]] || exit 137
-while [[ $# -gt 0 ]]; do case $1 in -v) case $2 in
-  *:/in:ro) in=\${2%%:*} ;; *:/out) out=\${2%%:*} ;; esac ;; slim) from=$2 to=$3 ;; esac; shift; done
-sed "s/^/slim /" "$in/\${from#/in/}" >"$out/\${to#/out/}"`,
+while [[ $# -gt 0 ]]; do case $1 in -v) [[ $2 != *:/out ]] || out=\${2%%:*} ;; slim) from=$2 to=$3 ;; esac; shift; done
+echo "slim new from $from" >"$out/\${to#/out/}"`,
   );
   mkdirSync(join(serveData(), "../infra"));
   writeFileSync(
@@ -262,7 +261,7 @@ describe("remote-build.sh, TILES_ON=serve", () => {
     expect(tile("shields.pmtiles")).toBe("converted shields.mbtiles");
     const docker = readFileSync(join(root, "docker.log"), "utf8");
     expect(docker).toMatch(
-      /-v \S+\/tiles\/\.next\/basemap\.pmtiles\.tmp:\/in\/basemap\.pmtiles:ro/,
+      /-v \S+\/tiles\/\.next\/basemap\.slim\.pmtiles:\/in\/basemap\.pmtiles:ro/,
     );
     expect(docker).toMatch(
       /-v \S+\/build-shield-tiles\.bundle\.mjs:\/owm\/build-shield-tiles\.mjs:ro/,
@@ -293,18 +292,34 @@ describe("remote-build.sh, TILES_ON=serve", () => {
     expect(tile("basemap.pmtiles")).toBe(NEW_BASEMAP);
   });
 
-  it("goes on with the downloaded basemap when making it smaller was cut short", async () => {
+  it("goes on with the same build after a cut, as long as Protomaps has it", async () => {
+    const builds = (...days: string[]) =>
+      stub(
+        join(root, "bin/curl"),
+        `echo '${JSON.stringify(days.map((d) => ({ key: `${d}.pmtiles`, version: "4.4.0" })))}'`,
+      );
     writeFileSync(join(root, "slim.fails"), "");
     expect((await remoteBuild({ STEPS: "tiles" }, ["tiles"])).code).not.toBe(0);
     expect(tile(".next/basemap.pmtiles")).toBeUndefined();
     rmSync(join(root, "slim.fails"));
-    writeFileSync(join(root, "pmtiles.log"), "");
+    builds("20261208", "20261209");
     const r = await remoteBuild({ STEPS: "tiles" }, ["tiles", "swap"]);
     expect(r.code, r.out).toBe(0);
-    expect(pmtilesCalls()).not.toContain("basemap.pmtiles.tmp --bbox");
     expect(tile("basemap.pmtiles")).toBe(NEW_BASEMAP);
     expect(tile("shields.pmtiles")).toBe("converted shields.mbtiles");
-    expect(tile(".next/basemap.full.pmtiles")).toBeUndefined();
+    expect(readdirSync(join(serveData(), "tiles/.next")).filter((f) => !f.startsWith("."))).toEqual(
+      [],
+    );
+    // the whole basemap was never there
+    expect(pmtilesCalls()).not.toMatch(/^pmtiles extract(?!.*--dry-run).*--bbox/m);
+
+    writeFileSync(join(root, "slim.fails"), "");
+    expect((await remoteBuild({ STEPS: "tiles" }, ["tiles"])).code).not.toBe(0);
+    rmSync(join(root, "slim.fails"));
+    builds("20261210");
+    const later = await remoteBuild({ STEPS: "tiles" }, ["tiles", "swap"]);
+    expect(later.code, later.out).toBe(0);
+    expect(tile("basemap.pmtiles")).toBe(NEW_BASEMAP.replace("20261208", "20261210"));
   });
 
   it("says before the download that the served version has no tool to make it smaller", async () => {

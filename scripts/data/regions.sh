@@ -55,7 +55,8 @@ tiles_area() {
 # the archive's directories) says its size, which must fit into <dir>'s free disk with
 # EXTRACT_RESERVE_GB left over (+5 %: the size is rounded and leaves out the archive's
 # header and directories). EXTRACT_COPY_PERCENT: a rewritten copy that lies next to the extract
-# for a while, in percent of it. Needs DATA (data/bin/pmtiles).
+# for a while, in percent of it. EXTRACT_HAVE: a file that is a part of it already. Needs DATA
+# (data/bin/pmtiles).
 extract_fits() {
   [[ -n ${EXTRACT_RESERVE_GB:-} ]] || return 0
   local dir=$1 out size bytes avail
@@ -68,6 +69,7 @@ extract_fits() {
     m["B"] = 1; m["kB"] = 1e3; m["MB"] = 1e6; m["GB"] = 1e9; m["TB"] = 1e12; printf "%.0f", n * m[u] * 1.05 }')"
   bytes=$((bytes * (100 + ${EXTRACT_COPY_PERCENT:-0}) / 100))
   avail="$(df -B1 --output=avail "$dir" | tail -n 1)"
+  [[ ! -f ${EXTRACT_HAVE:-} ]] || bytes=$((bytes - $(stat -c %s "$EXTRACT_HAVE")))
   echo "==> disk: the extract is $size${EXTRACT_COPY_PERCENT:+ (+$EXTRACT_COPY_PERCENT % while it is rewritten)}, $((avail / 1024 ** 3)) GB free in $dir (keeping $EXTRACT_RESERVE_GB GB)"
   if ((bytes + EXTRACT_RESERVE_GB * 1024 ** 3 > avail)); then
     echo "not enough disk for it: delete e.g. data/valhalla-old or an old *.failed, or lower EXTRACT_RESERVE_GB (DISK_MARGIN_GB)" >&2
