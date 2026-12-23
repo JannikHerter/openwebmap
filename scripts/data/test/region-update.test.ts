@@ -169,6 +169,8 @@ if [[ $1 == basemap-build ]]; then [[ $BASEMAP_BUILD != gone ]] && echo "\${BASE
 [[ -s $SHIELDS_BUNDLE ]] || exit 1
 echo "$1 $BASEMAP_BUILD $TILES_BBOX$REGION_BBOX" >>"${root}/log"
 echo "converter $TILES_IMAGE" >>"${root}/log"
+echo "goes on from $(cat "$TILES_OUT/basemap.slim.pmtiles.part" 2>/dev/null)" >>"${root}/log"
+[[ $BROKEN != tiles ]] || { echo half >"$TILES_OUT/basemap.slim.pmtiles.part"; exit 1; }
 for f in basemap shields world-low; do echo "new $f" >"$TILES_OUT/$f.pmtiles"; done
 echo "$REGION_COUNTRIES" >"$TILES_OUT/region.json"`,
   );
@@ -311,6 +313,16 @@ it("goes on after the graph's health check failed, without the finished parts", 
   expectInService();
   // the graph was still staged, the basemap in place: nothing is downloaded again
   expect(log()).not.toMatch(/^GET/m);
+});
+
+it("leaves a basemap that was cut short for download.sh to go on with", async () => {
+  publish();
+  expect((await run([], { GENERATION, BROKEN: "tiles" })).code).not.toBe(0);
+  expect(log()).not.toContain("goes on from half");
+  const again = await run();
+  expect(again.code, again.out).toBe(0);
+  expect(log()).toContain("goes on from half");
+  expectInService();
 });
 
 it("does a swap again that was cut before its health check passed", async () => {

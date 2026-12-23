@@ -69,8 +69,8 @@
   (swisstopo), where OSM lacks them (~13 % in CH, 6.5 % in AT; live after the next data
   rebuild; [data-sources/addresses.md](data-sources/addresses.md)) (2026-12-11)
 - France (without its overseas territories), Monaco, Denmark, Czechia and Slovenia: map,
-  search, routing, offline regions, forecasts; no live traffic and no timetables of their own
-  yet ([research/2026-12-next-countries.md](research/2026-12-next-countries.md))
+  search, routing, offline regions, forecasts, aerial photos of France, Monaco and Czechia,
+  France's live traffic and fuel prices; no timetables of their own yet ([research/2026-12-next-countries.md](research/2026-12-next-countries.md))
   (2026-12-23, live after the next data rebuild)
 
 Feature gap analysis and the next batches: [research/2026-11-feature-gap.md](research/2026-11-feature-gap.md)

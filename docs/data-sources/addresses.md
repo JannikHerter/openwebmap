@@ -124,13 +124,8 @@ for (dl-de/by-2.0 and CC BY 4.0: name the publisher, the licence, link the data)
 | `de-rp` | Rheinland-Pfalz | LVermGeo RP, Hauskoordinaten | `geobasis-rlp.de/data/hk/current/zip/HAUSKOORDINATEN_RP.zip` | dl-de/by-2.0 | 1,404,183 | no postcodes |
 | `de-sn` | Sachsen | GeoSN, Hauskoordinaten | `geodaten.sachsen.de/downloadbereich-hauskoordinaten-4172.html` (link to `hk_sn_ascii.zip`, quarterly) | dl-de/by-2.0 | 990,962 | UTM zone 33; with postcodes and postal town names |
 | `de-be` | Berlin | Geoportal Berlin, Hauskoordinaten | `gdi.berlin.de/data/adressen_berlin/atom/HKO_EPSG25833.zip` | dl-de/zero-2.0 | 394,860 | `gmd` is the borough: city = "Berlin", locality = Ortsteil; since 2026-12-09 the files sit in a folder of the zip (`HKO_EPSG25833/adressen-be.txt`) |
-| (not yet) | Bremen | LGB Bremen, ALKIS Gebäudeadressen | shapefile | CC BY 4.0 | ~176,000 | needs a shapefile reader |
-| (not yet) | Thüringen | TLBG, Hauskoordinaten | `geoportal.geoportal-th.de/hausko_umr/HK-TH.zip` | CC BY 4.0 | ~620,000 | portal under maintenance on 2026-12-06 |
-| (not yet) | Hessen, Schleswig-Holstein | HVBG; LVermGeo SH | HK-DE downloads | dl-de/by-2.0; CC BY 4.0 | ~1.6 M; ~955,000 | same format, not downloaded yet |
-| (not yet) | Niedersachsen | LGLN, ALKIS per district | 45 GeoPackages | CC BY 4.0 | | needs GeoPackage reading |
-| (not yet) | Brandenburg, Mecklenburg-Vorpommern, Hamburg, Saarland | INSPIRE WFS / OGC API only | | dl-de/by-2.0 | | paged services, no file; Brandenburg switched its house-coordinate download off in 10/2026 |
+| `ov-de` | Bremen, Thüringen, Hessen, Schleswig-Holstein, Niedersachsen, Brandenburg, Mecklenburg-Vorpommern, Hamburg, Saarland, Sachsen-Anhalt | through [Overture](#germanys-other-states) | | see [Licences](#licences) | 8.6 M | |
 | — | Bayern | no open house coordinates (sold) | | | | OSM only |
-| — | Sachsen-Anhalt | open file without postcodes, full data on request only | | dl-de/by-2.0 | ~660,000 | |
 | `at` | Austria | BEV, "Adresse Relationale Tabellen – Stichtagsdaten" | `data.bev.gv.at/download/Adressregister/Adresse_Relationale_Tabellen_Stichtagsdaten.zip` (118 MB, a new record date each April and October) | CC BY 4.0 | 2,509,144 | relational: ADRESSE.csv with the streets, municipalities and localities of STRASSE/GEMEINDE/ORTSCHAFT.csv; MGI Gauss-Krüger in three zones (EPSG:31254–31256, converted with EPSG:1618's shift); parcel-number addresses skipped; locality as `loc` |
 | `ch`, `li` | Switzerland, Liechtenstein | swisstopo, "Amtliches Verzeichnis der Gebäudeadressen" (STAC collection `ch.swisstopo.amtliches-gebaeudeadressverzeichnis`) | `data.geo.admin.ch/ch.swisstopo.amtliches-gebaeudeadressverzeichnis/amtliches-gebaeudeadressverzeichnis_{ch,li}/…_2056.csv.zip` (144 MB / 0.4 MB, daily) | swisstopo OGD terms (free use, source required) | 2,468,017 / 12,733 | LV95 (swisstopo's approximate formulas, within 3 m of GDAL); only `ADR_STATUS=real`; town = the postal locality ("4054 Basel"); street names in the local language; no sub-numbers ("14.1") or other numbers with a dot |
 | `nl` | Netherlands | Kadaster, BAG | national extract `service.pdok.nl/kadaster/bag-adressen/atom/downloads/lvbag-extract-nl.zip` (3.7 GB XML, monthly); OGC API `api.pdok.nl/kadaster/bag/ogc/v2` | CC0 | ~9.9 M | OSM NL imported the BAG; only measured with an API sample (`sample-bag.ts`) |
@@ -171,7 +166,7 @@ the publishers don't offer directly.
 
 ## Overture
 
-The countries beyond the seven above come from one place: the `addresses` theme of
+The countries beyond the seven above, and ten German states, come from one place: the `addresses` theme of
 [Overture Maps](https://docs.overturemaps.org/guides/addresses/), which collects the official
 registers (most through OpenAddresses) into one GeoParquet layout. One integration instead of
 a parser per country: `download-addresses.sh` writes `ov-<country>.jsonl.zst` for each country
@@ -208,6 +203,39 @@ have another first answer than before for "street number, town", most of them an
 of the same address or a second street of the name in the town. The register's point is 1–9 m
 from OSM's house in the middle, 95 % within 60 m.
 
+### Germany's other states
+
+The theme has fifteen of the sixteen states (Bavaria publishes no addresses). Five we read
+ourselves (above); `ov-de` has the other ten (`OVERTURE_STATES`), in use since Germany is in
+`regions.sh`. Measured on 2026-12-23 with 1,000 addresses per state, on an index of Germany's
+Photon dump and the registers of our own before, the ten states added after:
+
+| State | Addresses used | Covered | R@1 | House numbers added |
+|---|---|---|---|---|
+| Schleswig-Holstein | 0.95 M | 72.3 → 99.9 % | 71.6 → 98.8 % | 268,598 (28 %) |
+| Niedersachsen | 2.54 M | 87.8 → 99.8 % | 86.0 → 97.9 % | 238,460 (9 %) |
+| Thüringen | 0.62 M | 69.3 → 99.6 % | 66.7 → 95.4 % | 176,631 (28 %) |
+| Sachsen-Anhalt | 0.66 M | 85.9 → 99.4 % | 83.3 → 96.0 % | 115,482 (17 %) |
+| Hessen | 1.63 M | 95.4 → 100.0 % | 95.0 → 99.7 % | 73,631 (5 %) |
+| Brandenburg | 0.87 M | 95.7 → 99.8 % | 93.6 → 97.4 % | 46,032 (5 %) |
+| Mecklenburg-Vorpommern | 0.52 M | 93.0 → 99.9 % | 79.4 → 84.7 % | 38,552 (7 %) |
+| Bremen | 0.18 M | 80.6 → 99.8 % | 80.8 → 99.0 % | 32,179 (18 %) |
+| Hamburg | 0.28 M | 94.3 → 99.9 % | 94.2 → 99.8 % | 15,126 (5 %) |
+| Saarland | 0.33 M | 96.0 → 99.9 % | 91.1 → 94.7 % | 11,130 (3 %) |
+
+Together 1.02 M house numbers, about 24,000 of them on a street OSM lacks.
+The index of Germany grows from 1,942 to 1,959 MB (+0.9 %), its build takes as long as before. Converting takes a minute (the
+compressed file: 104 MB), conflating 77 s with 1.5 GB on a runner of GitHub's.
+
+Mecklenburg-Vorpommern's R@1 is lower because the query names the cadastral district, which
+nobody knows as the town.
+
+Of 1,000 addresses each in the five other states, none is lost from the index; three first
+answers changed ("Rosenweg 4 Elsdorf" is in North Rhine-Westphalia and now also in Lower
+Saxony), and ten of the 10,000 above, mostly for the same reason (two villages Kartlow with a
+"Kartlow 23"). Of the eval's 4,197 German queries one got worse: "2A, Hamburg", a building of
+that name.
+
 ### Left out
 
 | Country | Covered by OSM alone | Why |
@@ -219,7 +247,6 @@ from OSM's house in the middle, 95 % within 60 m.
 | Serbia | 96.7 % | 76,852 of 2.5 M were new |
 | Czechia | 87.9 % | a village numbers its houses and its holiday cottages apart ("45", "ev. 45"), and Overture's rows don't say which: of 121 addresses that seemed to be missing, a third of those looked at stand in OSM as "ev. 45", and 48 of 2,697 houses OSM has got another first answer, most of them an address of the same number 1–3 km away |
 | Lithuania | 93.6 % | towns in the genitive ("Plikių" for Plikiai): 64,915 addresses would show a town's name nobody writes |
-| Germany | not measured | the theme has the ten states we have no register of; left for later |
 
 ### Size and time
 
@@ -255,12 +282,17 @@ them is not. The rules per country:
   Cipressino". Portugal's abbreviated types are spelled out ("TV" → "Travessa"), Spain's
   article is put back in front ("CALLE PRADO DEL" → "Calle del Prado"). The Balearic Islands'
   part of Spain's register says "PUERTO" for every street ("PUERTO MAJOR" is Carrer Major).
-- **The number in another column**: Italy's and Spain's letters ("157" + "E"). A flat in that
+- **The number in another column**: Italy's and Spain's letters ("157" + "E"), Saxony-Anhalt's
+  and Saarland's. Germany's letters are written small ("40c"). A flat in that
   column is left out, so its house is written once.
 - **Not an address somebody can look for**: no number ("S-N"), a farm's name as a number
   (Estonia), Spain's cadastral sectors and plots ("DISEMINADOS", "PARCELA 12").
 - **Villages without street names** (Slovakia, Poland): the number belongs to the
   village, which stands in for the street, as in OSM's `addr:place`.
+- **The village in the street's name** (Germany): "Hauptstraße (Hohlstedt)", "An den Teichen,
+  Carum" become the street and the locality; codes and number ranges in brackets go. Lübeck's
+  courtyards ("Große Kiesau 5/") and the number 999 (none yet) are left out. In Mecklenburg-Vorpommern the "town" is the
+  cadastral district; it shows only on the 0.4 % of addresses whose street OSM lacks.
 - **Repeated**: the same number of a street within 150 m is one house (a flat, an entrance).
 - **Guessed points**: a point that four or more numbers of a street share is the street's, not
   a house's. Those are left out: the search then shows the street, which is honest.
@@ -288,6 +320,31 @@ CC BY 4.0: Italy (Istat and Agenzia delle Entrate, ANNCSU), Spain ("CC BY 4.0 sc
 Portugal, Slovenia, Finland. CC0: Estonia, Slovakia. Licence Ouverte 2.0:
 France (Base Adresse Nationale). The others have terms of their own:
 
+- **Germany's states**, each at its publisher:
+  - Brandenburg: "Alle digitalen Geobasisdaten des Landes Brandenburg sind Open Data"
+    ([LGB](https://geobasis-bb.de/lgb/de/geodaten/kosten-lizenzen/)); dl-de/by-2-0, "© GeoBasis-DE/LGB"
+    (Verordnung GVBl. II/2020 Nr. 2, § 3).
+  - Bremen: "Adressdaten (Hauskoordinaten ohne Postleitzahlen)" are open data, for which "gilt an
+    Stelle der AGNB die Lizenz Creative Commons BY 4.0" (so without the postcodes; [decree of 2024-05-22](https://geo.bremen.de/sixcms/media.php/13/2024-05-22_Verf%C3%BCgung_BetroffeneGeobasisdaten_DVO_hvD.pdf)).
+  - Hamburg: "Datenlizenz Deutschland Namensnennung 2.0", Freie und Hansestadt Hamburg,
+    Landesbetrieb Geoinformation und Vermessung ([record](https://suche.transparenz.hamburg.de/dataset/alkis-adressen-hamburg6)).
+  - Hesse: "Jede Nutzung der Geobasisdaten … ist ohne Einschränkung oder Bedingung erlaubt"
+    ([HVBG](https://hvbg.hessen.de/open-data), which lists "Georeferenzierte Gebäudeadresse");
+    the name dl-de/zero-2-0 is from Overture's list.
+  - Mecklenburg-Vorpommern: all downloads without a price are CC BY 4.0; the note
+    "©GeoBasis-DE/MV/CC BY 4.0 (Quelle verändert)" ([terms](https://laiv.geodaten-mv.de/afgvk/Sonstiges/Nutzungsbedingungen)).
+  - Lower Saxony: open data "können unter den Bedingungen der Lizenz „Creative Commons“
+    (CC-BY 4.0) kostenfrei intern und extern genutzt werden", "© GeoBasis-DE/LGLN Jahr, Daten
+    geändert" ([AGNB, no. 7](https://www.lgln.niedersachsen.de/download/59483/Allgemeine_Geschaefts-_und_Nutzungsbedingungen_AGNB_.pdf)).
+    A use whose note isn't next to the data, like ours, must be reported to them (no. 7.2: "ist
+    die Nutzung der Geodaten dem LGLN anzuzeigen"): the operator has to, not done yet.
+  - Saarland: dl-de/by-2-0, "© GeoBasis DE/LVGL-SL (Jahr)" (the dataset's metadata).
+  - Saxony-Anhalt: the free data (among them "Gebäudereferenzen", which these are: without
+    postcodes) are dl-de/by-2-0 ([open data](https://www.lvermgeo.sachsen-anhalt.de/de/gdp-open-data.html)).
+  - Schleswig-Holstein: CC BY 4.0, "©GeoBasis-DE/LVermGeo SH/CC BY 4.0 (Quelle verändert)"
+    ([terms](https://geodaten.schleswig-holstein.de/gaialight-sh/_apps/dladownload/lizenz.html)).
+  - Thuringia: "Lizenz: Creative Commons BY 4.0 … Namensnennung: © GDI-Th" ([record](https://geomis.geoportal-th.de/geonetwork/srv/api/records/666deaca-27ec-4fdf-91b0-253bff94b738));
+    Overture's list still says dl-de/by-2-0.
 - **Portugal** (INE, "Base Nacional de Moradas", [record in the national geodata
   catalogue](https://snig.dgterritorio.gov.pt/rndg/srv/por/catalog.search#/metadata/1b772914-e3e9-4663-8557-a6aef5aa596a)):
   "Acesso público sem restrições", "Licença de utilização - CC-BY-4.0".

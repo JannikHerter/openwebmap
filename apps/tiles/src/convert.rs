@@ -8,11 +8,12 @@
 //! built from the journal at the end, then `<out>.part` is renamed to `<out>`.
 
 use crate::pmtiles::{self, Entry, HEADER_BYTES, Header, ROOT_END, Reader, directory, gzip, pad_gzip};
+use crate::remote::Stream;
 use std::collections::{BTreeMap, HashMap, HashSet, hash_map::DefaultHasher};
 use std::fs::{File, OpenOptions};
 use std::hash::Hasher;
 use std::io::{BufReader, BufWriter, Read, Write};
-use std::os::unix::fs::{FileExt, MetadataExt};
+use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Condvar, Mutex, mpsc};
 use std::time::{Duration, Instant};
@@ -27,7 +28,6 @@ const SYNC_TIME: Duration = Duration::from_secs(30);
 const RECORD_BYTES: usize = 32;
 
 pub struct Job<'a> {
-    pub input: &'a Path,
     pub output: &'a Path,
     /// The new archive's metadata (JSON).
     pub metadata: Vec<u8>,
@@ -46,16 +46,18 @@ where
     let mut total = 0u64;
     // the bytes used more than once, usually sea: only their results have to be remembered
     let mut shared = HashSet::new();
-    let mut end = 0;
+    let (mut end, mut size) = (0, 0);
     for e in split_zooms(reader) {
         let e = e?;
         total += 1;
         if e.offset < end {
             shared.insert(e.offset);
+        } else {
+            size += u64::from(e.length);
         }
         end = end.max(e.offset + u64::from(e.length));
     }
-    let mut out = Writer::open(job, total)?;
+    let mut out = Writer::open(job, &reader.identity, total)?;
     let mut done = HashMap::new();
     let mut entries = split_zooms(reader);
     for i in 0..out.count {
@@ -75,12 +77,21 @@ where
     // Workers claim the entries in order. The writer waits for the next one in order.
     struct Queue<I> {
         entries: I,
+        /// The tiles' bytes if they come from a server, in the order of the entries.
+        stream: Option<Stream>,
         next: u64,
         written: u64,
         stop: bool,
     }
     let first = out.count;
-    let queue = Mutex::new(Queue { entries, next: first, written: first, stop: false });
+    // (without the tiles nobody will take: the workers skip bytes this zoom has already)
+    let mut have: HashSet<_> = done.keys().copied().collect();
+    let stream = reader.stream(split_zooms(reader).skip(first as usize).filter(|e| {
+        !e.as_ref().is_ok_and(|e| {
+            shared.contains(&e.offset) && !have.insert((e.offset, pmtiles::zoom_of(e.tile_id)))
+        })
+    }))?;
+    let queue = Mutex::new(Queue { entries, stream, next: first, written: first, stop: false });
     let room = Condvar::new();
     enum Item {
         Tile(Vec<u8>),
@@ -111,6 +122,12 @@ where
                         shared.contains(&e.offset)
                             && !taken.lock().unwrap().insert((e.offset, pmtiles::zoom_of(e.tile_id)))
                     });
+                    let bytes = match (&mut q.stream, &e) {
+                        (Some(stream), Ok(e)) if !again => Some(stream.take(reader.place(e))),
+                        _ => None,
+                    };
+                    // the others would only find the stream broken off, not why
+                    q.stop |= matches!(bytes, Some(Err(_)));
                     drop(q);
                     // a panic in `f` must end the run, not leave the writer waiting
                     let work = std::panic::AssertUnwindSafe(|| -> Result<(Entry, Item)> {
@@ -119,8 +136,8 @@ where
                             return Ok((e, Item::Again));
                         }
                         let (z, x, y) = pmtiles::zxy(e.tile_id);
-                        let tile = f(z, x, y, &reader.read(&e)?)
-                            .map_err(|err| format!("tile {z}/{x}/{y}: {err}"))?;
+                        let bytes = bytes.unwrap_or_else(|| reader.read(&e))?;
+                        let tile = f(z, x, y, &bytes).map_err(|err| format!("tile {z}/{x}/{y}: {err}"))?;
                         Ok((e, Item::Tile(tile)))
                     });
                     let result = std::panic::catch_unwind(work)
@@ -176,13 +193,11 @@ where
         result
     })?;
     let bytes = out.finish(job, reader.header())?;
-    eprintln!(
-        "{}: {total} tiles, {} -> {} MB in {} s",
-        job.output.display(),
-        std::fs::metadata(job.input)?.len() >> 20,
-        bytes >> 20,
-        started.elapsed().as_secs()
-    );
+    let seconds = started.elapsed().as_secs();
+    eprintln!("{}: {total} tiles, {} -> {} MB in {seconds} s", job.output.display(), size >> 20, bytes >> 20);
+    if let Some((requests, bytes)) = reader.traffic() {
+        eprintln!("received {} MB with {requests} requests", bytes >> 20);
+    }
     Ok(())
 }
 
@@ -254,21 +269,14 @@ struct Writer {
 }
 
 impl Writer {
-    fn open(job: &Job, total: u64) -> Result<Writer> {
+    fn open(job: &Job, input: &str, total: u64) -> Result<Writer> {
         let with = |ext: &str| {
             let mut p = job.output.as_os_str().to_owned();
             p.push(ext);
             PathBuf::from(p)
         };
         let (part, journal_path) = (with(".part"), with(".journal"));
-        let m = std::fs::metadata(job.input)?;
-        let head = format!(
-            "owm-tiles 1\ninput {} bytes, {}.{}\nrecipe {}\n",
-            m.len(),
-            m.mtime(),
-            m.mtime_nsec(),
-            job.recipe
-        );
+        let head = format!("owm-tiles 1\ninput {input}\nrecipe {}\n", job.recipe);
         let mut open = OpenOptions::new();
         open.read(true).write(true).create(true).truncate(false);
         let (data, journal) = (open.open(&part)?, open.open(&journal_path)?);
@@ -601,7 +609,7 @@ mod tests {
         let root = directory(&root).unwrap();
         let mut h = Header([0; HEADER_BYTES]);
         h.0[..8].copy_from_slice(b"PMTiles\x03");
-        h.0[97..102].copy_from_slice(&[2, 1, 4, 0, 9]);
+        h.0[96..102].copy_from_slice(&[1, 2, 1, 4, 0, 9]);
         let at = 127 + root.len() as u64;
         for (i, v) in [127, root.len() as u64, at, 0, at, leaves.len() as u64, at + leaves.len() as u64]
             .into_iter()
@@ -618,8 +626,8 @@ mod tests {
         r.entries().map(|e| e.unwrap()).map(|e| (e.tile_id, e.run_length, r.read(&e).unwrap())).collect()
     }
 
-    fn job<'a>(input: &'a Path, output: &'a Path, recipe: &'a str) -> Job<'a> {
-        Job { input, output, metadata: br#"{"a":1}"#.to_vec(), recipe, threads: 3 }
+    fn job<'a>(output: &'a Path, recipe: &'a str) -> Job<'a> {
+        Job { output, metadata: br#"{"a":1}"#.to_vec(), recipe, threads: 3 }
     }
 
     #[test]
@@ -652,7 +660,7 @@ mod tests {
         archive(&input, &all, 300);
         let calls = AtomicU64::new(0);
         let reader = Reader::open(&input).unwrap();
-        run(&job(&input, &output, "x"), &reader, |z, _, _, b| {
+        run(&job(&output, "x"), &reader, |z, _, _, b| {
             calls.fetch_add(1, Ordering::Relaxed);
             // two tiles get the same bytes, neighbours too
             let text = String::from_utf8(b.to_vec())?;
@@ -700,7 +708,7 @@ mod tests {
         let calls = AtomicU64::new(0);
         let once = |stop: u64, recipe: &str| {
             calls.store(0, Ordering::Relaxed);
-            run(&job(&input, &output, recipe), &reader, |z, x, y, b| {
+            run(&job(&output, recipe), &reader, |z, x, y, b| {
                 calls.fetch_add(1, Ordering::Relaxed);
                 if (z, x, y) == zxy(stop) { Err("stop".into()) } else { Ok(b.to_vec()) }
             })
@@ -734,11 +742,201 @@ mod tests {
             })
             .collect();
         archive(&input, &all, 1000);
-        run(&job(&input, &output, "a"), &Reader::open(&input).unwrap(), |_, _, _, b| Ok(b.to_vec())).unwrap();
+        run(&job(&output, "a"), &Reader::open(&input).unwrap(), |_, _, _, b| Ok(b.to_vec())).unwrap();
         let reader = Reader::open(&output).unwrap();
         assert!(reader.header().leaves().1 > 0);
         // a client has the first tiles' entries with the root
         assert!(reader.root().unwrap()[..500].iter().all(|e| e.run_length > 0));
         assert_eq!(tiles(&output), all);
+    }
+
+    /// A server for one file that answers range requests as Protomaps' does.
+    struct Server {
+        url: String,
+        file: Mutex<(String, Vec<u8>)>,
+        /// Bytes after which every answer is cut.
+        cut: AtomicU64,
+        /// Every how many requests one gets no answer.
+        silent: AtomicU64,
+        asked: Mutex<Vec<std::ops::Range<usize>>>,
+    }
+    impl Server {
+        fn new(etag: &str, file: Vec<u8>) -> std::sync::Arc<Server> {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let server = std::sync::Arc::new(Server {
+                url: format!("http://{}/a.pmtiles", listener.local_addr().unwrap()),
+                file: Mutex::new((etag.into(), file)),
+                cut: u64::MAX.into(),
+                silent: u64::MAX.into(),
+                asked: Mutex::default(),
+            });
+            let shared = server.clone();
+            std::thread::spawn(move || {
+                for client in listener.incoming() {
+                    let server = shared.clone();
+                    std::thread::spawn(move || server.answer(client.unwrap()));
+                }
+            });
+            server
+        }
+        /// One connection's requests, until the client closes it.
+        fn answer(&self, mut client: std::net::TcpStream) -> Option<()> {
+            let mut lines = std::io::BufRead::lines(BufReader::new(client.try_clone().ok()?));
+            loop {
+                let mut request = String::new();
+                while let Some(line) = lines.next()?.ok().filter(|l| !l.is_empty()) {
+                    request += &(line.to_lowercase() + "\n");
+                }
+                let field = |name: &str| request.lines().find_map(|l| l.strip_prefix(name));
+                let (from, to) = field("range: bytes=")?.split_once('-')?;
+                let range = from.parse().ok()?..to.parse::<usize>().ok()? + 1;
+                let nth = {
+                    let mut asked = self.asked.lock().unwrap();
+                    asked.push(range.clone());
+                    asked.len()
+                };
+                if nth as u64 % self.silent.load(Ordering::Relaxed) == 0 {
+                    continue;
+                }
+                let (etag, file) = self.file.lock().unwrap().clone();
+                if field("if-match: ").is_some_and(|e| e != etag) {
+                    write!(client, "HTTP/1.1 412 Changed\r\ncontent-length: 0\r\n\r\n").ok()?;
+                    continue;
+                }
+                write!(
+                    client,
+                    "HTTP/1.1 206 Part\r\netag: {etag}\r\ncontent-length: {}\r\n\r\n",
+                    range.len()
+                )
+                .ok()?;
+                let part = &file[range];
+                let cut = self.cut.load(Ordering::Relaxed).min(part.len() as u64) as usize;
+                client.write_all(&part[..cut]).ok()?;
+                if cut < part.len() {
+                    return client.shutdown(std::net::Shutdown::Both).ok();
+                }
+            }
+        }
+        /// Requests and bytes asked for since the last call.
+        fn asked(&self) -> (usize, usize) {
+            let asked = std::mem::take(&mut *self.asked.lock().unwrap());
+            (asked.len(), asked.iter().map(|r| r.len()).sum())
+        }
+    }
+
+    const AREA: pmtiles::Area = [-10., 40., 20., 60.];
+
+    /// Zooms 0 to 6 with sea all over, and what an extract of `AREA` has of it.
+    fn world(text: &str) -> [Vec<(u64, u32, Vec<u8>)>; 2] {
+        let all: Vec<_> = (0..zoom_start(7))
+            .map(|id| {
+                (id, 1, if id % 7 == 3 { b"sea".to_vec() } else { format!("{text} {id}").repeat(9).into() })
+            })
+            .collect();
+        let touches = |id: u64| {
+            let (z, x, y) = zxy(id);
+            let n = f64::from(1u32 << z);
+            let lon = |x: u32| f64::from(x) / n * 360. - 180.;
+            let lat =
+                |y: u32| (std::f64::consts::PI * (1. - 2. * f64::from(y) / n)).sinh().atan().to_degrees();
+            let [w, s, e, north] = AREA;
+            lon(x) <= e && lon(x + 1) > w && lat(y) >= s && lat(y + 1) < north
+        };
+        let part = all.iter().filter(|t| touches(t.0)).cloned().collect();
+        [all, part]
+    }
+
+    fn mark(_: u8, _: u32, _: u32, b: &[u8]) -> Result<Vec<u8>> {
+        Ok([b"new ", b].concat())
+    }
+
+    /// The remote file and what the way over an extract makes of it.
+    fn both_ways(d: &Dir, text: &str) -> (Vec<u8>, Vec<u8>) {
+        let [all, part] = world(text);
+        let (whole, extract, output) = (d.0.join("whole"), d.0.join("extract"), d.0.join("two"));
+        archive(&whole, &all, 300);
+        archive(&extract, &part, 0);
+        let mut bytes = std::fs::read(&extract).unwrap();
+        for (i, v) in [-10., 40., 20., 60.].into_iter().enumerate() {
+            bytes[102 + 4 * i..][..4].copy_from_slice(&((v * 1e7) as i32).to_le_bytes());
+        }
+        bytes[119..123].copy_from_slice(&50_000_000i32.to_le_bytes());
+        bytes[123..127].copy_from_slice(&500_000_000i32.to_le_bytes());
+        std::fs::write(&extract, bytes).unwrap();
+        run(&job(&output, "a"), &Reader::open(&extract).unwrap(), mark).unwrap();
+        (std::fs::read(whole).unwrap(), std::fs::read(output).unwrap())
+    }
+
+    #[test]
+    fn an_area_from_a_server_becomes_the_same_as_over_an_extract() {
+        let d = Dir::new("remote");
+        let (whole, want) = both_ways(&d, "tile");
+        let (size, output) = (whole.len(), d.0.join("direct"));
+        let server = Server::new("\"one\"", whole);
+        run(&job(&output, "a"), &Reader::open_remote(&server.url, AREA).unwrap(), mark).unwrap();
+        assert!(std::fs::read(&output).unwrap() == want);
+        let (requests, bytes) = server.asked();
+        assert!(requests < 40 && bytes < size / 2, "{requests} requests, {bytes} of {size} bytes");
+
+        // answers that break off: goes on from the byte reached
+        server.cut.store(2000, Ordering::Relaxed);
+        run(&job(&output, "a"), &Reader::open_remote(&server.url, AREA).unwrap(), mark).unwrap();
+        assert!(std::fs::read(&output).unwrap() == want);
+        assert!(server.asked().0 > requests);
+
+        // that never come, also on a connection that brought one before: asks again
+        server.cut.store(u64::MAX, Ordering::Relaxed);
+        server.silent.store(8, Ordering::Relaxed);
+        run(&job(&output, "a"), &Reader::open_remote(&server.url, AREA).unwrap(), mark).unwrap();
+        assert!(std::fs::read(&output).unwrap() == want);
+        assert!(server.asked().0 > requests);
+        server.silent.store(u64::MAX, Ordering::Relaxed);
+
+        // that bring nothing at all: gives up
+        server.cut.store(0, Ordering::Relaxed);
+        assert!(Reader::open_remote(&server.url, AREA).is_err());
+        assert_eq!(server.asked().0, 7);
+    }
+
+    #[test]
+    fn a_cut_run_goes_on_from_the_server_and_a_changed_file_starts_afresh() {
+        let d = Dir::new("changed");
+        let (whole, want) = both_ways(&d, "tile");
+        let (whole2, want2) = both_ways(&d, "town");
+        let output = d.0.join("direct");
+        let server = Server::new("\"one\"", whole);
+        let last = world("")[1].last().unwrap().0;
+        let once = |stop: u64| {
+            let reader = Reader::open_remote(&server.url, AREA).unwrap();
+            // (one thread before a cut: then all tiles before it are in the journal)
+            let threads = if stop == last { 1 } else { 3 };
+            run(&Job { threads, ..job(&output, "a") }, &reader, |z, x, y, b| {
+                if (z, x, y) == zxy(stop) { Err("stop".into()) } else { mark(z, x, y, b) }
+            })
+        };
+        assert!(once(last).unwrap_err().to_string().contains("stop"));
+        let (_, first) = server.asked();
+        // killed after any tile: the next one may be sea that is there already
+        let [part, journal] = ["direct.part", "direct.journal"].map(|f| d.0.join(f));
+        let kept = [&part, &journal].map(|f| std::fs::read(f).unwrap());
+        let tiles = world("")[1].len();
+        for n in 0..tiles {
+            std::fs::write(&part, &kept[0]).unwrap();
+            std::fs::write(&journal, &kept[1][..kept[1].len() - n * RECORD_BYTES]).unwrap();
+            server.asked();
+            once(u64::MAX / 8).unwrap_or_else(|e| panic!("{n} tiles before the end: {e}"));
+            assert!(std::fs::read(&output).unwrap() == want, "{n} tiles before the end");
+            assert!(n > tiles / 2 || server.asked().1 < first);
+        }
+
+        // changed while it is read
+        assert!(once(last).is_err());
+        let reader = Reader::open_remote(&server.url, AREA).unwrap();
+        *server.file.lock().unwrap() = ("\"two\"".into(), whole2);
+        let e = run(&job(&output, "a"), &reader, mark).unwrap_err().to_string();
+        assert!(e.contains("has changed meanwhile"), "{e}");
+        // the next run doesn't mix the two
+        once(u64::MAX / 8).unwrap();
+        assert!(std::fs::read(&output).unwrap() == want2);
     }
 }

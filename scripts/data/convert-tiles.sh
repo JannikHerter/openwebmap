@@ -5,6 +5,8 @@
 #
 #   scripts/data/convert-tiles.sh slim <in.pmtiles> <out.pmtiles>   # the basemap without what no app
 #                                             # reads, by apps/tiles/keep.json (docs/map-style.md#slim-tiles)
+#   scripts/data/convert-tiles.sh slim <url> <out.pmtiles> <west,south,east,north>
+#                                             # the same, read from a server while it is rewritten
 #   scripts/data/convert-tiles.sh terrain <in.pmtiles> <out.pmtiles>   # coarser height steps at z12
 #                                             # (docs/data-sources/terrain.md#coarser-height-steps)
 #   scripts/data/convert-tiles.sh --check   # only whether a converter is there (builds or pulls it)
@@ -32,16 +34,22 @@ docker image inspect "$image" >/dev/null 2>&1 || docker pull -q "$image" >/dev/n
 if [[ ${1:-} == --check ]]; then exit; fi
 
 command="${1:?usage: convert-tiles.sh <command> <in.pmtiles> <out.pmtiles>}"
-in="$(realpath "${2:?no input}")"
+in="${2:?no input}"
 out="$(realpath -m "${3:?no output}")"
 # Named, so that a stopped script stops it too. A low CPU weight and a memory cap: on the serve
 # host the live services come first.
 container="owm-tiles-$$"
-mounts=() options=()
+options=()
+if [[ $in == http*://* ]]; then
+  mounts=()
+else
+  in="$(realpath "$in")"
+  mounts=(--network none -v "$(dirname "$in"):/in:ro") in="/in/$(basename "$in")"
+fi
 if [[ $command == slim ]]; then
-  mounts=(-v "$ROOT/apps/tiles/keep.json:/keep.json:ro") options=(/keep.json)
+  mounts+=(-v "$ROOT/apps/tiles/keep.json:/keep.json:ro") options=(/keep.json "${@:4}")
 fi
 trap 'docker rm -f "$container" >/dev/null 2>&1 || true' EXIT
-docker run --rm --name "$container" --network none --cpu-shares 128 --memory "${TILES_MEMORY:-1g}" \
-  --user "$(id -u):$(id -g)" -v "$(dirname "$in"):/in:ro" -v "$(dirname "$out"):/out" "${mounts[@]}" \
-  "$image" "$command" "/in/$(basename "$in")" "/out/$(basename "$out")" "$threads" "${options[@]}"
+docker run --rm --name "$container" --cpu-shares 128 --memory "${TILES_MEMORY:-1g}" \
+  --user "$(id -u):$(id -g)" -v "$(dirname "$out"):/out" "${mounts[@]}" \
+  "$image" "$command" "$in" "/out/$(basename "$out")" "$threads" "${options[@]}"

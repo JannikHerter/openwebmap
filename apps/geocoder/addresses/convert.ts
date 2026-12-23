@@ -9,7 +9,8 @@
  *     (DIR: the zip's STRASSE.csv, GEMEINDE.csv and ORTSCHAFT.csv, unpacked)
  *   duckdb … < overture-addresses.sql | node addresses/convert.ts overture --country it > ov-it.jsonl
  *     (sorted by town and street, so repeated addresses are found without the key index below;
- *     --zstd: compressed, Italy's are 5 GB; `overture --countries` lists the countries)
+ *     --zstd: compressed, Italy's are 5 GB; `overture --countries` lists the countries,
+ *     `overture --states de` those of its states we take)
  *
  * Options: --latin1 (files in ISO-8859-1), --zone N (UTM zone if the file has none),
  * --city NAME (city-states: the city instead of the borough, "Berlin").
@@ -26,6 +27,8 @@ import {
   cleanStreet,
   emptyStats,
   OVERTURE_COUNTRIES,
+  OVERTURE_STATES,
+  type OvertureCountry,
   type OvertureRow,
   parseRow,
   sameStreet,
@@ -50,6 +53,13 @@ const format = process.argv[2];
 if (format === "overture") {
   if (process.argv.includes("--countries")) {
     console.log(OVERTURE_COUNTRIES.join(" "));
+    process.exit(0);
+  }
+  const states = arg("--states");
+  if (states) {
+    // as a list in SQL
+    const list = OVERTURE_STATES[states as OvertureCountry] ?? [];
+    console.log(`[${list.map((s) => `'${s}'`).join(", ")}]`);
     process.exit(0);
   }
   await convertOverture(arg("--country") ?? "");

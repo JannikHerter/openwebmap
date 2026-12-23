@@ -424,33 +424,21 @@ download_tiles() {
   build="$(basemap_build)"
   area="$(tiles_area)"
   mkdir -p "$TILES_OUT"
-  # what is made from the extract below: fail now rather than after it
+  # what is needed after the download: fail now rather than then
   "$ROOT/scripts/data/build-shields.sh" --check
-  if [[ ${SLIM_BASEMAP:-1} != 0 ]] && ! "$ROOT/scripts/data/convert-tiles.sh" --check; then
-    echo "nothing here makes the basemap smaller: deploy a version that has it first, name an image (TILES_IMAGE), or keep the whole basemap (SLIM_BASEMAP=0)" >&2
-    exit 1
-  fi
-  # The whole extract and the shields built from it wait as *.full.* until the slim one is done:
-  # a run cut short goes on from there, and shields and basemap are swapped in together.
-  local full="$TILES_OUT/basemap.full.pmtiles" made="$TILES_OUT/basemap.full.txt"
-  local shields="$TILES_OUT/shields.full.pmtiles" tmp="$TILES_OUT/basemap.pmtiles.tmp"
-  if fresh "$full" && [[ -s $shields && $(sed 1d "$made" 2>/dev/null) == "$area" ]] &&
-    [[ -z ${BASEMAP_BUILD:-} || $(head -n 1 "$made") == "$build" ]]; then
-    build="$(head -n 1 "$made")"
-    echo "==> Basemap extract from Protomaps build $build (kept from a run cut short)"
-  else
-    extract_basemap
-  fi
+  local tmp="$TILES_OUT/basemap.pmtiles.tmp" slim="$TILES_OUT/basemap.slim.pmtiles"
   if [[ ${SLIM_BASEMAP:-1} == 0 ]]; then
-    mv "$full" "$tmp"
+    extract_basemap
   else
-    echo "==> Basemap without what no app reads (convert-tiles.sh slim)"
-    "$ROOT/scripts/data/convert-tiles.sh" slim "$full" "$tmp"
-    "$DATA/bin/pmtiles" verify "$tmp"
+    slim_basemap
+    tmp="$slim"
   fi
-  mv "$shields" "$TILES_OUT/shields.pmtiles"
+  # the road shields' own tiles, from this basemap: they sit on its road pieces
+  echo "==> Road shields (build-shields.sh)"
+  "$ROOT/scripts/data/build-shields.sh" "$tmp" "$TILES_OUT/shields.pmtiles.tmp"
+  mv "$TILES_OUT/shields.pmtiles.tmp" "$TILES_OUT/shields.pmtiles"
   mv "$tmp" "$TILES_OUT/basemap.pmtiles"
-  rm -f "$full" "$made" "$tmp".*
+  rm -f "$slim" "$slim".*
   # the whole world at zoom 0–8 (~560 MB: towns, main roads, rivers): drawn beyond the region
   # and on the globe. Zoom 9 would be 1.6 GB, 7 190 MB; the browser only loads tiles in view.
   echo "==> World overview (zoom 0–8)"
@@ -463,27 +451,58 @@ download_tiles() {
   mv "$TILES_OUT/region.json.tmp" "$TILES_OUT/region.json"
 }
 
-# download_tiles' $build of $area as $full, and the road shields from it as $shields
+# download_tiles' $build of $area as $slim, without what no app reads. The tiles are rewritten as
+# they come in: the whole extract never lies on the disk. Cut short, the next run goes on from
+# there, with the same build as long as Protomaps has it (<slim>.from).
+slim_basemap() {
+  if ! "$ROOT/scripts/data/convert-tiles.sh" --check; then
+    echo "nothing here makes the basemap smaller: deploy a version that has it first, name an image (TILES_IMAGE), or keep the whole basemap (SLIM_BASEMAP=0)" >&2
+    exit 1
+  fi
+  local old
+  old="$(head -n 1 "$slim.from" 2>/dev/null || true)"
+  if fresh "$slim.from" && [[ $(sed 1d "$slim.from") == "$area" ]] &&
+    [[ -z ${BASEMAP_BUILD:-} || $old == "$build" ]] && BASEMAP_BUILD="$old" basemap_build >/dev/null 2>&1; then
+    build="$old"
+    echo "==> Basemap from Protomaps build $build: goes on where a run was cut short"
+  else
+    rm -f "$slim" "$slim".*
+    printf '%s\n' "$build" "$area" >"$slim.from"
+    echo "==> Basemap from Protomaps build $build (${area#--}), without what no app reads"
+  fi
+  if [[ -s $slim ]]; then
+    : # only what follows was cut short
+  elif [[ -n $TILES_REGION ]]; then
+    # an outline: only pmtiles can cut that, so the whole extract first
+    EXTRACT_COPY_PERCENT=90 extract_basemap
+    "$ROOT/scripts/data/convert-tiles.sh" slim "$tmp" "$slim"
+    rm -f "$tmp"
+  else
+    # (asks for room for the whole extract: a sixth more than the slim one takes)
+    EXTRACT_HAVE="$slim.part" extract_fits "$TILES_OUT" "https://build.protomaps.com/$build" "$tmp" "$area"
+    "$ROOT/scripts/data/convert-tiles.sh" slim "https://build.protomaps.com/$build" "$slim" "${area#--bbox=}"
+  fi
+  "$DATA/bin/pmtiles" verify "$slim" || { rm -f "$slim"; exit 1; }
+  check_schema "$slim"
+}
+
+# download_tiles' $build of $area as $tmp, whole
 extract_basemap() {
-  rm -f "$full" "$made" "$shields" "$tmp" "$tmp".*
   echo "==> Basemap extract from Protomaps build $build (${area#--})"
-  # (with room for the slim one next to it)
-  EXTRACT_COPY_PERCENT=$([[ ${SLIM_BASEMAP:-1} == 0 ]] || echo 90) \
-    extract_fits "$TILES_OUT" "https://build.protomaps.com/$build" "$tmp" "$area"
+  extract_fits "$TILES_OUT" "https://build.protomaps.com/$build" "$tmp" "$area"
   "$DATA/bin/pmtiles" extract "https://build.protomaps.com/$build" "$tmp" \
     "$area" --download-threads=8
-  # and what the extract says itself, in case the list was wrong
-  schema="$("$DATA/bin/pmtiles" show "$tmp" | awk '$1 == "version" { print $2 }')"
+  check_schema "$tmp"
+}
+
+# what the archive says itself, in case the list was wrong
+check_schema() {
+  schema="$("$DATA/bin/pmtiles" show "$1" | awk '$1 == "version" { print $2 }')"
   if [[ "${schema%%.*}" != "$TILE_SCHEMA_MAJOR" ]]; then
-    rm -f "$tmp"
+    rm -f "$1"
     echo "Protomaps build $build has tile schema ${schema:-unknown}, the map style is written for v$TILE_SCHEMA_MAJOR: check docs/map-style.md first" >&2
     exit 1
   fi
-  # the road shields' own tiles, from this extract: they sit on its road pieces
-  echo "==> Road shields (build-shields.sh)"
-  "$ROOT/scripts/data/build-shields.sh" "$tmp" "$shields"
-  printf '%s\n' "$build" "$area" >"$made"
-  mv "$tmp" "$full"
 }
 
 # Low-emission zones for route warnings: OSM boundary=low_emission_zone (DE/BE/LU, ODbL) from

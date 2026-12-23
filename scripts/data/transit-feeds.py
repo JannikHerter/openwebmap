@@ -32,7 +32,7 @@ at once (2) and `rt_gap_s`, the seconds between two realtime requests (without i
 shared among the server's feeds, see apps/transit/src/realtime.ts).
 
 Environment:
-    TRANSIT_COUNTRIES         countries instead of those of regions.sh ("de nl")
+    TRANSIT_COUNTRIES         countries instead of TIMETABLES in regions.sh ("de nl")
     TRANSIT_ONLY_FEEDS        exactly these feeds, also ones that are off (for trials)
     TRANSIT_FEEDS_FILE        another list
     TRANSIT_DOWNLOAD_MINUTES  the whole download's time (60); what isn't done by then keeps its

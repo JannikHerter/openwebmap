@@ -261,6 +261,23 @@ describe.skipIf(!existsSync(DUCKDB))("Overture's addresses", { timeout: 60_000 }
     expect(some.out).toContain("ov-hr: conversion up to date");
   });
 
+  it("takes only the German states whose registers we don't read ourselves", async () => {
+    release(1);
+    const file = join(root, "de.parquet");
+    execFileSync(DUCKDB, ["-no-agent", "-bail"], {
+      input: `COPY (
+        SELECT 'DE' AS country, 'Dorfstr.' AS street, (i + 1)::VARCHAR AS number,
+          NULL::VARCHAR AS unit, NULL::VARCHAR AS postcode, NULL::VARCHAR AS postal_city,
+          [{'value': CASE WHEN i % 2 = 1 THEN 'TH' ELSE 'BW' END}, {'value': 'Uder'}] AS address_levels,
+          {'xmin': 10 + i / 10000, 'xmax': 10.0, 'ymin': 51.3, 'ymax': 51.3} AS bbox
+        FROM range(2400) t(i)
+      ) TO '${file}' (FORMAT parquet);`,
+    });
+    const r = await download({ OVERTURE_ADDRESSES: file }, "ov-de");
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toContain("ov-de: 1200 addresses");
+  });
+
   it("keeps the previous conversion when the files can't be read or hold too little", async () => {
     expect((await download(release(1200), "ov-hr")).code).toBe(0);
     for (const env of [{ OVERTURE_ADDRESSES: join(root, "none.parquet") }, release(5)]) {

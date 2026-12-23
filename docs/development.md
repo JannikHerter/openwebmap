@@ -18,18 +18,21 @@ pnpm install
 # 1. Download data for the region in scripts/data/regions.sh (DE, NL, BE, LU, AT, CH, LI, FR,
 #    MC, DK, CZ, SI).
 #    ~50 GB (incl. 5.5 GB terrain), and the OSM extracts are merged with osmium (in a container).
-#    The road shields' own tiles are built from the basemap right after it (build-shields.sh,
-#    ~14 CPU minutes); a data/tiles from before 2026-12-10 gets them with scripts/data/build-shields.sh.
-#    Then what no app reads is left out of the basemap (convert-tiles.sh, map-style.md#slim-tiles;
-#    ~25 CPU minutes, the tool is built in Docker the first time). SLIM_BASEMAP=0 keeps all of it.
+#    What no app reads is left out of the basemap while it downloads (convert-tiles.sh,
+#    map-style.md#slim-tiles; ~25 CPU minutes, the tool is built in Docker the first time).
+#    SLIM_BASEMAP=0 keeps all of it. The road shields' own tiles are built from the basemap right
+#    after it (build-shields.sh, ~14 CPU minutes); a data/tiles from before 2026-12-10 gets them
+#    with scripts/data/build-shields.sh.
 scripts/data/download.sh
 
 # 2. Build the search index (our geocoder, apps/geocoder) from the Photon dumps, plus the
-#    house numbers of the official address registers if downloaded first (optional, ~760 MB,
+#    house numbers of the official address registers if downloaded first (optional, ~1.1 GB,
 #    docs/data-sources/addresses.md: scripts/data/download-addresses.sh; without a live
 #    index the import then builds an OSM-only index first to compare them with, +10 min;
 #    Austria's register only once its record date is in the source notes, so after BEV's next
-#    date a first run fails until they are updated, or skips it with ADDRESSES_ALLOW_MISSING=1):
+#    date a first run fails until they are updated, or skips it with ADDRESSES_ALLOW_MISSING=1;
+#    likewise ten German states' once Overture has deleted the pinned release, ~60 days
+#    after it: docs/data-sources/addresses.md#a-new-release):
 #    ~10 min on 4 cores, own memory ~2 GB (GEOCODER_MEM_MB=2500), index ~3.5 GB;
 #    checks the new index, swaps it in and keeps the previous one as data/geocoder/index.old.
 #    (The Photon fallback: PHOTON_HEAP=8g scripts/data/import-photon.sh, ~55 min.)

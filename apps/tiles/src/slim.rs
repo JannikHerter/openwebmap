@@ -83,26 +83,20 @@ impl LayerRules {
 }
 
 /// `keep`: the rules' file (keep.json)
-pub fn run(input: &Path, output: &Path, threads: usize, keep: &Path) -> Result<()> {
+pub fn run(reader: &Reader, output: &Path, threads: usize, keep: &Path) -> Result<()> {
     let keep = std::fs::read_to_string(keep).map_err(|e| format!("{}: {e}", keep.display()))?;
     let slimmer = Slimmer::new(&keep)?;
-    let reader = Reader::open(input)?;
     if reader.header().0[98..100] != [2, 1] {
-        return Err(format!("{}: not gzipped vector tiles", input.display()).into());
+        return Err("not gzipped vector tiles".into());
     }
     let mut hash = DefaultHasher::new();
     hash.write(keep.as_bytes());
     // the version: count it up when the same rules give other bytes
     let recipe = format!("slim 1, rules {:016x}", hash.finish());
-    let job = Job {
-        input,
-        output,
-        metadata: slimmer.metadata(&reader.metadata()?, &recipe)?,
-        recipe: &recipe,
-        threads,
-    };
+    let job =
+        Job { output, metadata: slimmer.metadata(&reader.metadata()?, &recipe)?, recipe: &recipe, threads };
     thread_local!(static TOOLS: RefCell<Tools> = RefCell::new(Tools::default()));
-    convert::run(&job, &reader, |z, _, _, stored| {
+    convert::run(&job, reader, |z, _, _, stored| {
         TOOLS.with_borrow_mut(|t| {
             let tile = t.unpack(stored)?;
             let slim = slimmer.slim(z, &tile, &mut t.memory)?;

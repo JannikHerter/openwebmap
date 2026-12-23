@@ -4,6 +4,7 @@ import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
 import { useDistances } from "../lib/DistanceSettings.tsx";
 import {
   formatCount,
+  formatDate,
   formatDateTime,
   formatDuration,
   formatPrice,
@@ -124,6 +125,12 @@ export function TransitWhen() {
   );
 }
 
+/** The place whose clock the chosen time is on: the start for a departure, else the destination. */
+function useTimedPlace() {
+  const { transitTime, waypoints } = useAppState();
+  return transitTime.arriveBy ? waypoints.at(-1) : waypoints[0];
+}
+
 /** The date and time for "depart at" / "arrive by" (nothing for "leave now"). */
 export function TransitDateTime() {
   const { transitTime, set } = useTransitTime();
@@ -131,10 +138,8 @@ export function TransitDateTime() {
   const ref = useRef<HTMLInputElement>(null);
   const again = useRef(false);
   const shown = transitTime.time !== undefined;
-  const { waypoints } = useAppState();
   const zoneAt = useZoneAt();
-  // on the clock of the place it is about: the start for a departure, else the destination
-  const place = transitTime.arriveBy ? waypoints.at(-1) : waypoints[0];
+  const place = useTimedPlace();
   const timeZone = place ? zoneAt(place.lngLat) : undefined;
   /** Shown from the start (a shared link with a time): nothing to bring into view. */
   const fromStart = useRef(shown);
@@ -1025,7 +1030,7 @@ export function RentalResults() {
 /** `actions`: shown after the connections, before the timetable credits (the last line). */
 export function TransitResults({ actions }: { actions?: ReactNode }) {
   const state = useAppState();
-  const { rentals, transitTime, preferredModes } = state;
+  const { rentals, transitTime, transitRequestedAt, preferredModes } = state;
   const { itineraries, selectedRoute } = rentals ?? state;
   const dispatch = useDispatch();
   const zoneAt = useZoneAt();
@@ -1040,6 +1045,18 @@ export function TransitResults({ actions }: { actions?: ReactNode }) {
     countryAt,
   );
   const current = groups.find((group) => group.index === selectedRoute);
+  // A search for tomorrow can also find connections that leave tonight: then every day's
+  // connections get its date. Shared vehicles always leave now. A day is the one at the place:
+  // where a connection leaves, and for the search the one the time field shows.
+  const place = useTimedPlace();
+  const searched = transitTime.time ?? transitRequestedAt;
+  const searchZone = place ? zoneAt(place.lngLat) : undefined;
+  const departures = groups.map(({ trip }) => endsOf(trip, zoneAt)[0]);
+  const showDates = !rentals && departures.some((at) => !sameDay(at, [searched, searchZone]));
+  const days = departures.map((at, i) => {
+    const before = departures[i - 1];
+    return showDates && !(before && sameDay(at, before)) ? formatDate(...at) : undefined;
+  });
   const modesMissing =
     !rentals &&
     preferredModes.length > 0 &&
@@ -1062,8 +1079,9 @@ export function TransitResults({ actions }: { actions?: ReactNode }) {
             </button>
           ) : null}
           <ul className="route-list">
-            {groups.map((group) => (
+            {groups.map((group, i) => (
               <li key={group.departures[0]?.trip.id ?? group.trip.id}>
+                {days[i] ? <h3 className="route-date">{days[i]}</h3> : null}
                 <ItineraryOption
                   itinerary={group.trip}
                   everyMin={group.departures.length > 1 ? undefined : every.get(group.trip.id)}
@@ -1098,7 +1116,7 @@ export function TransitResults({ actions }: { actions?: ReactNode }) {
               <strong>{formatDuration(selected.durationS)}</strong>
               <span className="muted">
                 {" · "}
-                {formatSpan(...endsOf(selected, zoneAt))}
+                {formatSpan(...endsOf(selected, zoneAt), undefined, showDates)}
               </span>
               <WalkWarnings itinerary={selected} />
             </div>

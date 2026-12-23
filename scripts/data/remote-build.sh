@@ -502,7 +502,7 @@ export OWM_DATA=\$D TILES_OUT=\$S EXTRACT_RESERVE_GB=$(q1 "${DISK_MARGIN_GB:-5}"
 mkdir -p "\$S"; rm -f "\$S/.done" "\$S"/*.tmp
 : > "\$S/.done.tmp"
 if [ "\$(cat "\$S/.request" 2>/dev/null)" != $(tiles_request) ]; then
-  rm -f "\$S"/*.pmtiles "\$S"/*.part "\$S"/*.journal "\$S/region.json"; echo $(tiles_request) > "\$S/.request"
+  rm -f "\$S"/*.pmtiles "\$S"/*.part "\$S"/*.journal "\$S"/*.from "\$S/region.json"; echo $(tiles_request) > "\$S/.request"
 fi
 fresh() { [ -s "\$1" ] && [ -n "\$(find "\$1" -mtime -"\$2" 2>/dev/null)" ]; }
 basemap=$basemap terrain=$terrain files=()
@@ -512,8 +512,8 @@ if [ \$basemap = 1 ]; then
     fresh "\$S/region.json" 7; then
     echo '==> basemap + road shields + world overview: downloaded in the last 7 days (kept)'; basemap=0
   else
-    # all from one Protomaps build, and room for them (what waits to be made smaller stays as
-    # *.full.*: download.sh goes on from there)
+    # all from one Protomaps build, and room for them (what a run left unfinished stays as
+    # basemap.slim.pmtiles.*: download.sh goes on from there)
     rm -f "\$S/basemap.pmtiles" "\$S/shields.pmtiles" "\$S/world-low.pmtiles" "\$S/region.json"
   fi
 fi

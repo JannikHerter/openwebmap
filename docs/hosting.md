@@ -967,15 +967,15 @@ generation under way.
 | `search` | the index | 4 GB | 17 GB |
 | `layers` | our layers | 1 GB | 4 GB, measured (3.8 GB) |
 | `terrain` | every 90 days (whole and coarsened for a while) | 4 GB | 32 GB |
-| `map`, first | basemap (whole and [slim](#the-tiles-phase) for a while), overview and shields | 25 GB | 82 GB |
-| `map`, then | the slim basemap still, and the graph with its [lower bounds](#long-routes), [packed on arrival](#packed-data-files), its traffic archive and two chunks of the download | 11 + 10 GB (measured) | 39 + 34 GB |
+| `map`, first | basemap ([slimmed while it downloads](#the-tiles-phase)), overview and shields | 11 GB | 39 GB |
+| `map`, then | the same still, and the graph with its [lower bounds](#long-routes), [packed on arrival](#packed-data-files), its traffic archive and two chunks of the download | 11 + 10 GB (measured) | 39 + 34 GB |
 | the same on a host that can't pack a download | the graph and its bounds plain, then their image next to them | 11 + 22 GB | 39 + 85 GB (more than is free: they stay plain, 58) |
 | `offline` | the regions' new recipes and search files | 7 GB | 22 GB |
 
 (Seven countries: the box on 2026-12-23. Europe: the sizes in
 [rollout-europe.md](rollout-europe.md#3-what-fits-on-the-server).)
 
-The peak is in `map`, while the basemap is there whole and slim, next to the live one: for Europe ~260 of
+The peak is in `map`, while the graph arrives next to the new basemap and both live ones: for Europe ~250 of
 the 323 GB that can be used _(estimate)_. The Android app's offline regions are recipes that read the
 basemap they were made from through a hard link, so the previous one stays until `offline` has
 listed the new regions. Taken all at once, as `remote-build.sh` stages them, it would be ~330 GB.
@@ -1410,13 +1410,13 @@ from a home machine shrinks by ~10 GB (for all of Europe it would be most of the
   in a `node:24-bookworm-slim` container with a low CPU weight: the box has no Node.
   `TILES_REGION` (an outline file) is not sent along: use `TILES_ON=build` with it.
 - **The basemap made smaller:** `convert-tiles.sh` and the rules (`apps/tiles/keep.json`) go along
-  too and leave out of the new basemap what no app reads ([map-style.md](map-style.md#slim-tiles)),
-  after the shields are built. It runs in the `tiles` image of the version in the box's
+  too and leave out of the new basemap what no app reads ([map-style.md](map-style.md#slim-tiles))
+  while it is downloaded. It runs in the `tiles` image of the version in the box's
   `infra/.env` (else `TILES_IMAGE`), with a low CPU weight and 1 GB at most. The job stops before
-  the download if there is no such image: deploy first, or `SLIM_BASEMAP=0`. The whole and the slim
-  basemap are there at once for a while, which the disk check counts in (~21 GB for the seven
-  countries). A run cut short goes on where it was: the whole one waits in
-  `data/tiles/.next/*.full.pmtiles`.
+  the download if there is no such image: deploy first, or `SLIM_BASEMAP=0`. The whole
+  basemap is never on the disk, only the slim one as it grows (`basemap.slim.pmtiles.part` in
+  `data/tiles/.next`). A run cut short goes on from there, with the same Protomaps build as long as
+  they have it.
 - **The terrain gets smaller there** ([coarser height steps](data-sources/terrain.md#coarser-height-steps)):
   `convert-tiles.sh` runs CI's `tiles` image of the version the box runs (`infra/.env`), with a
   low CPU weight and at most 1 GB of memory. If that version has none yet, the extract is used as

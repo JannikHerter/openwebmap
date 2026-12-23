@@ -274,7 +274,7 @@ layers() {
 # tiles_stage <"terrain" | "basemap">: data/tiles/.next, swap-staged.sh's staged-tiles
 STAGE="$DATA/tiles/.next"
 tiles_stage() {
-  local what=$1 files=(terrain.pmtiles) build
+  local what=$1 files=(terrain.pmtiles) keep=() build
   local -x OWM_DATA="$DATA" TILES_OUT="$STAGE" EXTRACT_RESERVE_GB="${DISK_MARGIN_GB:-10}"
   # the converter of the version that runs here: convert-tiles.sh would compile one in a checkout
   local -x TILES_IMAGE="${TILES_IMAGE:-}"
@@ -286,7 +286,9 @@ tiles_stage() {
   flock -s 6
   if [[ $(cat "$STAGE/.request" 2>/dev/null) != "$generation-$what" || ! -s $STAGE/.done ]]; then
     mkdir -p "$STAGE"
-    find "$STAGE" -maxdepth 1 -type f -delete
+    # (download.sh goes on with a basemap cut short, if it is this build and area)
+    [[ $what != basemap ]] || keep=(! -name 'basemap.slim.pmtiles*')
+    find "$STAGE" -maxdepth 1 -type f "${keep[@]}" -delete
     if [[ $what == basemap ]]; then
       # (region.json last: the apps open the map as far as it says)
       files=(basemap.pmtiles shields.pmtiles world-low.pmtiles region.json)
@@ -333,8 +335,6 @@ map() {
     log "the graph's swap was cut before its health check: back to the previous one, then again"
     bash "$SCRIPTS/build-routing.sh" rollback
   fi
-  # The basemap first: it is there twice until the slim one is done (download.sh tiles), and
-  # that room is free again for the graph.
   tiles_stage basemap
   if has_part routing && ! live_already valhalla-next valhalla; then
     # (packed while it downloads, where the host can: then it never lies there plain)
