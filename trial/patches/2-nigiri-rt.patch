@@ -1,8 +1,8 @@
 diff --git a/include/nigiri/rt/rt_timetable.h b/include/nigiri/rt/rt_timetable.h
-index bd61f05d..82b21693 100644
+index bd61f05d..dbff399e 100644
 --- a/include/nigiri/rt/rt_timetable.h
 +++ b/include/nigiri/rt/rt_timetable.h
-@@ -39,6 +39,24 @@ using change_callback_t =
+@@ -39,6 +39,32 @@ using change_callback_t =
                         std::optional<bool> const in_out_allowed,
                         std::optional<duration_t> const delay)>;
  
@@ -10,6 +10,14 @@ index bd61f05d..82b21693 100644
 +// updates. It stores only the changes: the static timetable has an entry per
 +// trip, copying all of them for every update takes a lot of memory.
 +struct rt_traffic_days {
++  // Without changes. The static timetable has to outlive this.
++  void init(vector_map<transport_idx_t, bitfield_idx_t> const& s) {
++    static_ = &s;
++    is_changed_ = {};
++    is_changed_.resize(s.size());
++    changes_ = {};
++  }
++
 +  bitfield_idx_t operator[](transport_idx_t const t) const {
 +    return is_changed_[t] ? changes_.at(t) : (*static_)[t];
 +  }
@@ -27,7 +35,7 @@ index bd61f05d..82b21693 100644
  // General note:
  // - To deactivate bits for static transports that are updated with delays,
  //   rerouting (incl. track changes) or cancellations (without changing the
-@@ -249,9 +267,7 @@ struct rt_timetable {
+@@ -249,9 +275,7 @@ struct rt_timetable {
    array<vecvec<location_idx_t, td_footpath>, kNProfiles> td_footpaths_in_;
  
    // Updated transport traffic days from the static timetable.
@@ -68,17 +76,15 @@ index a71be0fb..88a3f74f 100644
          rt_transport_bikes_allowed_{
              to_device(rtt.rt_transport_flags_[kBikesAllowed].blocks_)},
 diff --git a/src/rt/create_rt_timetable.cc b/src/rt/create_rt_timetable.cc
-index 9f8fb10b..529585b3 100644
+index 9f8fb10b..1ff990c9 100644
 --- a/src/rt/create_rt_timetable.cc
 +++ b/src/rt/create_rt_timetable.cc
-@@ -16,7 +16,9 @@ rt_timetable create_rt_timetable(timetable const& tt,
+@@ -16,7 +16,7 @@ rt_timetable create_rt_timetable(timetable const& tt,
  
    auto rtt = rt_timetable{};
    rtt.tt_ = &tt;
 -  rtt.transport_traffic_days_ = tt.transport_traffic_days_;
-+  rtt.transport_traffic_days_.static_ = &tt.transport_traffic_days_;
-+  rtt.transport_traffic_days_.is_changed_.resize(
-+      tt.transport_traffic_days_.size());
++  rtt.transport_traffic_days_.init(tt.transport_traffic_days_);
    rtt.base_day_ = base_day;
    rtt.base_day_idx_ = tt.day_idx(rtt.base_day_);
    // resize for later memory accesses
@@ -104,12 +110,25 @@ index 05b5b963..a1c6ffec 100644
  
      for (auto i = r.stop_range_.from_; i != r.stop_range_.to_; ++i) {
        dispatch_stop_change(r, i, event_type::kArr, std::nullopt, false);
+diff --git a/test/rt/gtfsrt_resolve_trip_test.cc b/test/rt/gtfsrt_resolve_trip_test.cc
+index a3f461b8..2855693d 100644
+--- a/test/rt/gtfsrt_resolve_trip_test.cc
++++ b/test/rt/gtfsrt_resolve_trip_test.cc
+@@ -244,7 +244,7 @@ TEST(rt, gtfs_rt_update) {
+   // Create empty RT timetable.
+   auto rtt = rt_timetable{};
+   rtt.tt_ = &tt;
+-  rtt.transport_traffic_days_ = tt.transport_traffic_days_;
++  rtt.transport_traffic_days_.init(tt.transport_traffic_days_);
+   rtt.base_day_ = date::sys_days{2019_y / May / 3};
+   rtt.base_day_idx_ = tt.day_idx(rtt.base_day_);
+   rtt.location_rt_transports_[location_idx_t{tt.n_locations() - 1U}];
 diff --git a/test/rt/rt_traffic_days_test.cc b/test/rt/rt_traffic_days_test.cc
 new file mode 100644
-index 00000000..5efe9fb6
+index 00000000..47203d73
 --- /dev/null
 +++ b/test/rt/rt_traffic_days_test.cc
-@@ -0,0 +1,29 @@
+@@ -0,0 +1,28 @@
 +#include "gtest/gtest.h"
 +
 +#include "nigiri/rt/rt_timetable.h"
@@ -123,8 +142,7 @@ index 00000000..5efe9fb6
 +  }
 +
 +  auto days = rt_traffic_days{};
-+  days.static_ = &s;
-+  days.is_changed_.resize(s.size());
++  days.init(s);
 +  days.set(transport_idx_t{7U}, bitfield_idx_t{1000U});
 +  days.set(transport_idx_t{99U}, bitfield_idx_t{1001U});
 +  days.set(transport_idx_t{7U}, bitfield_idx_t{1002U});
