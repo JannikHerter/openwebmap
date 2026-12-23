@@ -19,7 +19,7 @@ box=owm@62.83.174.116                                         # ~/openwebmap, as
 | [0 Keep a way back](#step-0-keep-a-way-back) | server | 1 min | |
 | [1 Deploy](#step-1-deploy) | server | 5 min | every PR's code |
 | [2 Allow packed files](#step-2-allow-packed-files) | server, as root | 1 min | #717 |
-| [3 Data update](#step-3-data-update) | your PC | an evening | #717, #722, #724, #728, #729, #730, and #712's `region.json` |
+| [3 Data update](#step-3-data-update) | your PC | an evening | #717, #722, #724, #728, #729, #730, #733, and #712's `region.json` |
 | [4 The next timetable](#step-4-the-next-timetable) | by itself, 05:05 UTC | | #717, #721 |
 | [5 Clean up](#step-5-clean-up) | server | after a few good days | |
 
