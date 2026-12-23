@@ -67,7 +67,7 @@ describe("city traffic states", () => {
       ["strasbourg-flow:18", "fliessend"],
       ["strasbourg-flow:14", "dicht"],
       ["strasbourg-flow:347", "zäh"],
-      // 17: "dense" with the rate -1; 1133: saturated without a vehicle; a cycle path; no line
+      // 17: "dense" with the rate -1; 1133: saturated without a vehicle; two cycle paths; no line
     ]);
     const quiet = structuredClone(strasbourg);
     for (const f of quiet.features) f.properties.debitlisse = 0;

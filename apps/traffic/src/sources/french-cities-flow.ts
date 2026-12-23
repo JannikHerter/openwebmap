@@ -25,7 +25,7 @@ import {
  * - **Bordeaux** (`bordeaux-flow`): 687 segments with a state only: the ring road and the main streets.
  * - **Rennes** (`rennes-flow`): 2,859 segments with km/h from floating cars (Autoroutes Trafic),
  *   the number of cars and the state, 3 minutes old.
- * - **Strasbourg** (`strasbourg-flow`): 430 segments of the city's traffic control (SIRAC) with a
+ * - **Strasbourg** (`strasbourg-flow`): 396 road segments of the city's traffic control (SIRAC) with a
  *   state, the vehicles counted and how long the detectors were occupied, every 3 minutes.
  */
 
@@ -75,12 +75,13 @@ export function rennesReading(p: Properties): Reading | undefined {
  * One of Strasbourg's features. A detector that sends nothing has the state "dense" and the rate
  * -1 (18 of the 21 "dense" ones on 2026-12-23, 22:54), and one that hangs is occupied all the time
  * without a vehicle in half an hour: neither is a slow-down. `vitessebrp` isn't documented (it
- * is computed, never above 50), so not used. "Cycl…" are cycle paths.
+ * is computed, never above 50), so not used. "Cyclistes …" and
+ * "Cyc. …" are cycle paths.
  */
 export function strasbourgReading(p: Properties): Reading | undefined {
   const states: Record<string, HamburgClass> = { 1: "fliessend", 2: "dicht", 3: "zäh" };
   const state = states[String(p.etat)];
-  if (!state || !(Number(p.taux ?? -1) >= 0) || /^cycl/i.test(String(p.name))) return undefined;
+  if (!state || !(Number(p.taux ?? -1) >= 0) || /^cyc/i.test(String(p.name))) return undefined;
   if (state !== "fliessend" && !(Number(p.debitlisse) > 0)) return undefined;
   return { state, at: p.ts };
 }

@@ -144,6 +144,26 @@
         "etatexp": 0,
         "dmajetatexp": "2026-12-09T14:26:13+00:00"
       }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "coordinates": [[7.7858568668, 48.5699077076], [7.7844458829, 48.5699023604]],
+        "type": "LineString"
+      },
+      "properties": {
+        "ident": 654,
+        "name": "Cyc.Montée Rhin Napoléon->Av.Rhin",
+        "etat": 1,
+        "debit": 0,
+        "taux": 0,
+        "debitlisse": 0,
+        "tauxlisse": 0,
+        "vitessebrp": 0.0,
+        "ts": "2026-12-23T21:54:30+00:00",
+        "etatexp": 0,
+        "dmajetatexp": "2026-12-09T14:26:13+00:00"
+      }
     }
   ]
 }
