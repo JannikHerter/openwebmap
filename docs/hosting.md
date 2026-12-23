@@ -380,7 +380,7 @@ are staged, swapped and rolled back with the graph's folder.
 - For a graph that has none: `scripts/data/build-routing.sh bounds`, then Valhalla restarts.
   Not on a serving box, it needs the cores for a while: 18–23 min for France on 4 cores, about an
   hour for the seven countries on two busy ones, 4 GB of memory.
-- Disk and memory: 5.4 GB for the seven countries, about 20 GB for all of Europe _(estimate)_. A drive
+- Disk and memory: 5.8 GB for the seven countries (3.4 packed), about 20 GB for all of Europe _(estimate)_. A drive
   of 500 km reads 60 MB of them, a ride of 700 km 150 MB, and rides and drives all over the seven
   countries 0.6 GB per file. They are memory-mapped like the graph and count towards the
   container's limit only as page cache.

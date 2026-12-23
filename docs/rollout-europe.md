@@ -97,8 +97,8 @@ scripts/data/monthly-update.sh $box
 ```
 
 It takes longer than last month: the PC compiles Valhalla twice (once for the graph build of #723,
-once for the lower bounds of #730, ~10 min each and only the first time), the lower bounds take about an hour, and 5.4 GB
-more have to be uploaded (uncompressed: 18 min at 40 Mbit/s).
+once for the lower bounds of #730, ~10 min each and only the first time), the lower bounds take about an hour, and 5.8 GB
+more have to be uploaded (uncompressed: 19 min at 40 Mbit/s).
 
 | What changed | It worked when (on the server) |
 |---|---|
@@ -308,7 +308,7 @@ openwebmap.org: 337 GB of disk, of which 323 GB can be used, 16 GB of memory wit
 - **All of Europe fits only with `region-update.sh`,** which takes one part after the other. `monthly-update.sh` stages index, terrain
   and layers as well, and copies the plain graph over: ~330 GB, too much.
 - **The daily timetable** needs ~47 GB more for a few minutes, for Europe: the upload and its checked copy (21 m each) and the image. By itself that is
-  ~220 GB. In the same minutes as the update's peak it would be ~305 of 323: it fits, but don't start an update around 05:05 UTC.
+  ~220 GB. In the same minutes as the update's peak it would be ~305 of 323: it fits, but the `map` step shouldn't run around 05:05 UTC.
 - **More room, if it gets tight:** delete the offline regions before the update (−22 GB while it runs, for Europe), don't keep the
   search downloads (`SEARCH_KEEP_DUMPS=0`, −13.5), leave out the lower bounds (−12, and long routes are refused again). Not built yet:
   slimming the basemap while it downloads, as the graph is packed now. Then ~250 GB.
