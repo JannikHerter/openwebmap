@@ -57,6 +57,28 @@ describe("placeStretch", () => {
     expect(await place({ road: undefined })).toEqual({ rejected: "no road number" });
   });
 
+  it("cuts off the ramps at the ends when points in between are on the road", async () => {
+    const mid: Position = [-2.99, 40];
+    const shape: Position[] = [A, [-2.995, 40], mid, [-2.985, 40], B];
+    const ramps = trace(shape, [{ names: ["Exit 7"] }, {}, {}, { names: [] }]);
+    expect(await place({}, ramps)).toEqual({ rejected: "another road" });
+    const placed = await place({ via: [mid] }, ramps);
+    if (!("match" in placed)) throw new Error(placed.rejected);
+    expect(placed.match.edges.map((e) => [e.id, e.beginShapeIndex, e.endShapeIndex])).toEqual([
+      [2, 0, 1],
+      [3, 1, 2],
+    ]);
+    expect(placed.match.shape).toEqual(shape.slice(1, 4));
+
+    // the point in between is on the other road, or nothing is on the wanted one
+    expect(await place({ via: [[-2.998, 40]] }, ramps)).toEqual({ rejected: "another road" });
+    expect(await place({ via: [mid], road: "N-902" }, ramps)).toEqual({
+      rejected: "another road",
+    });
+    // … or the ramps are most of it
+    expect(await place({ via: [mid], lengthM: 1700 }, ramps)).toEqual({ rejected: "length" });
+  });
+
   it("never takes a crossing road, and refuses a way round on one", async () => {
     // 10 km along the road, `m` of it on another one
     const over = (m: number) => {
