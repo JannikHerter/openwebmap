@@ -38,6 +38,16 @@ it("names every publisher once, by country, with licence and date, and trusts no
   expect(page).not.toContain("javascript:");
 });
 
+it("says how the timetable is made, and that ODbL databases stay under the ODbL", () => {
+  const odbl = 'href="https://opendatacommons.org/licenses/odbl/1-0/"';
+  for (const lang of ["en", "de", "nl", "fr", "tr", "ar"]) {
+    expect(creditsPage(FEEDS, lang), lang).toContain(odbl);
+    const without = creditsPage(FEEDS.slice(0, 3), lang);
+    expect(without, lang).not.toContain(odbl);
+    expect(without, lang).toContain("/docs/data-sources/transit-timetable.md");
+  }
+});
+
 it("speaks the language asked for, then the browser's", async () => {
   const app = createApp({ credits: FEEDS } as AppDeps);
   const ask = async (query: string, header = "") => {

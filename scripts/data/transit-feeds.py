@@ -83,6 +83,9 @@ LICENCES = {
     "Straeto-open-data": ("Strætó open data", "https://www.straeto.is/en/open-data"),
     "CRTM-open-data": ("CRTM", "https://www.crtm.es/licencia-de-uso"),
     "opentransportdata.swiss": ("open data", "https://opentransportdata.swiss/en/terms-of-use/"),
+    # share-alike: only France's access point limits that to what our import does
+    # (docs/data-sources/transit-timetable.md)
+    "ODbL-1.0": ("ODbL 1.0", "https://opendatacommons.org/licenses/odbl/1-0/"),
 }
 
 # a zip must at least have these
