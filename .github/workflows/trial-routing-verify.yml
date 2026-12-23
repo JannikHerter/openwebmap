@@ -1,0 +1,23 @@
+name: Trial - stitched graph against the whole one
+# Research only: scripts/bench/routing-shards/verify.sh on Greece, cut at 24E 38N (Athens, with
+# the Aegean's ferries across all borders). Not for main.
+on:
+  push:
+    branches: [t3/research-sharded-valhalla-graph-build]
+    paths: [.github/workflows/trial-routing-verify.yml]
+permissions:
+  contents: read
+jobs:
+  greece:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      IMAGE: ghcr.io/valhalla/valhalla-scripted:3.9.3
+    steps:
+      - uses: actions/checkout@v7
+        with: {persist-credentials: false}
+      - run: |
+          (sudo apt-get update -qq && sudo apt-get install -yqq osmium-tool python3-numpy) >/dev/null & docker pull -q $IMAGE; wait
+          mkdir -p ~/w; curl -fsSL -o ~/w/region.osm.pbf https://download.geofabrik.de/europe/greece-latest.osm.pbf
+          curl -fsSL https://github.com/valhalla/valhalla/archive/refs/tags/3.9.3.tar.gz | tar xz -C ~
+      - run: VALHALLA_SRC=~/valhalla-3.9.3 scripts/bench/routing-shards/verify.sh ~/w ~/w/region.osm.pbf 24,38 0.5 19.5,35,28.3,41.7
