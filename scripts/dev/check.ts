@@ -91,6 +91,13 @@ if (
     "apps/web/src/place/overture.ts",
     "apps/android/app/src/main/java/org/openwebmap/app/core/place/Overture.kt",
     "apps/web/src/map/basemap/palette.ts",
+    // the translations' tables: both apps' texts, and what is generated from them
+    "apps/web/src/lib/languages.ts",
+    "apps/web/src/lib/locales",
+    "apps/web/src/place/osmLabels.ts",
+    "apps/web/src/ui/missingPlace.ts",
+    "apps/android/app/src/main/java/org/openwebmap/app/core/text",
+    "apps/android/app/src/main/translations",
   ];
   const wide = () => {
     const tools = ["data/bin/pmtiles", "data/bin/duckdb"].map((path) => {

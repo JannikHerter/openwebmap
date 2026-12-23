@@ -809,11 +809,11 @@ class GeocoderTest {
     @Test
     fun `a language the index does not have is asked as default`() = runTest {
         http.on("/api/search/api", ::koelnerDom)
-        language = "es"
+        language = "tr"
         geocoder.searchPlaces("Kölner Dom")
         geocoder.reverse(amsterdam)
         assertEquals(listOf("default", "default"), http.requests.map { it.param("lang") })
-        for (known in listOf("de", "nl", "en", "fr")) {
+        for (known in listOf("de", "nl", "en", "fr", "es", "pl")) {
             language = known
             http.requests.clear()
             geocoder.searchPlaces("Kölner Dom")

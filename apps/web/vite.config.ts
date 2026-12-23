@@ -11,8 +11,9 @@ import { Features } from "lightningcss";
 import { defineConfig, type HtmlTagDescriptor, type Plugin } from "vite";
 import { REGION_CODES } from "../../packages/shared/src/region.ts";
 import { checkoutEndpoint, devPort, previewPort } from "./dev-server.ts";
-import { compactDictionaries } from "./dictionaries.ts";
+import { compactDictionaries, dictionaryLanguage } from "./dictionaries.ts";
 import { testWorkers } from "./scripts/test-workers.ts";
+import { isFollowing } from "./src/lib/languages.ts";
 import { SPRITE_VERSION } from "./src/map/basemap/sprite-version.ts";
 import { thirdPartyLicenses } from "./third-party-licenses.ts";
 
@@ -89,15 +90,29 @@ function listAppFiles(): Plugin {
             ["json", "png"].map((ext) => `/map-sprites/${SPRITE_VERSION}/${look}${scale}.${ext}`),
           ),
         );
+        // The dictionaries of the languages.ts FOLLOWING_LANGUAGES: listed apart, only the ones a
+        // device uses are kept for offline use.
+        const languages: Record<string, string> = {};
+        for (const f of Object.values(ctx.bundle ?? {})) {
+          const lang = f.type === "chunk" && dictionaryLanguage(f.facadeModuleId);
+          if (lang && isFollowing(lang)) languages[lang] = `/${f.fileName}`;
+        }
         const files = Object.values(ctx.bundle ?? {})
           // not the embed's own files (embed.html's entry and its stylesheet)
           .filter(
             (f) => f.fileName.startsWith("assets/") && !f.fileName.startsWith("assets/embed-"),
           )
           .map((f) => `/${f.fileName}`)
+          .filter((file) => !Object.values(languages).includes(file))
           .concat(sprite)
           .sort();
         return [
+          {
+            tag: "script",
+            attrs: { type: "application/json", id: "owm-language-files" },
+            children: JSON.stringify(languages),
+            injectTo: "body",
+          },
           {
             tag: "script",
             attrs: { type: "application/json", id: "owm-app-files" },

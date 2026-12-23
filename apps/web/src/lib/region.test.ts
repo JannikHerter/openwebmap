@@ -15,10 +15,12 @@ describe("unservedCountry", () => {
 });
 
 describe("germanStateCode", () => {
-  it("reads state names in German, English and Dutch", () => {
+  it("reads state names in the languages the search answers in", () => {
     expect(germanStateCode("Nordrhein-Westfalen")).toBe("DE-NW");
     expect(germanStateCode("North Rhine-Westphalia")).toBe("DE-NW");
     expect(germanStateCode("Beieren")).toBe("DE-BY");
+    for (const saxony of ["Saxe", "Sajonia", "Sassonia", "Saksonia", "Saxónia", "Sasko"])
+      expect(germanStateCode(saxony)).toBe("DE-SN");
     expect(germanStateCode("Noord-Holland")).toBeUndefined();
   });
 });

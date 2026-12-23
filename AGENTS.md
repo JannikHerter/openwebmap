@@ -74,6 +74,7 @@ pnpm dev:traffic        # traffic service on :8090 with file watching
 pnpm dev:places         # places service on :8091 with file watching
 pnpm dev:transit        # transit service on :8096 (needs Valhalla :8002 and MOTIS :8095)
 pnpm infra:up           # Valhalla, geocoder, MOTIS, transit service, gateway in Docker
+pnpm translations       # what the languages that may miss texts miss (docs/i18n.md)
 pnpm --filter @openwebmap/web test:e2e     # Playwright e2e (needs the running stack)
 pnpm --filter @openwebmap/web screenshot <url> <out.png> [--mobile] [--dark]
 pnpm --filter @openwebmap/web speed [<A> <B>] [--only=load]   # is my build slower than main, and where? Counted, right on a busy machine too (docs/development.md#is-my-build-slower)
@@ -135,7 +136,8 @@ build, update-region) only there: through the links they change what the Docker 
 - The other exception is `apps/android` (Kotlin, ADR 0013). Its `core/` package follows the web
   app's modules file by file (each file names its original): change search ranking,
   navigation rules or the traffic checks in both, and port the test with it. Its lint treats
-  warnings as errors. Strings live in `res/values*/strings.xml` in all four languages.
+  warnings as errors. Strings live in `res/values*/strings.xml`: a new one needs English, German,
+  Dutch and French.
 - Formatting/linting is Biome. Don't add ESLint/Prettier.
 - Keep dependencies few. Every new dependency needs a reason (bundle size matters for the web
   app; the traffic service should stay small).
@@ -158,7 +160,9 @@ build, update-region) only there: through the links they change what the Docker 
 - UI strings go through `t()` (`tn()` for counts) in `apps/web/src/lib/i18n.ts`, with the texts
   in `apps/web/src/lib/locales/<lang>.json` (English, German, Dutch, French, Turkish,
   Arabic) — the `Dictionary` type makes a missing translation a type error, so a new text
-  needs all six (machine translation is fine, docs/i18n.md). The legal pages exist in all six
+  needs all six (machine translation is fine, docs/i18n.md). Leave the other languages (es it pl
+  pt cs da sv, web and Android) alone: a text they miss is English there, and `pnpm translations`
+  lists it (docs/i18n.md#languages-that-may-miss-texts). The legal pages exist in all six
   languages too (`apps/web/public`, German is binding): change them together. New CSS uses
   logical properties (`inset-inline-start`, not `left`): Arabic is right-to-left.
 
