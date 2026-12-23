@@ -12,7 +12,7 @@
 #           owm-transit-upload.path whenever a manifest arrives (without one: an error).
 #
 # A feed that couldn't be downloaded or imported is in the data with its older file, or left
-# out: that alone doesn't fail the run. It does once a required feed's file is too old, or many
+# out: that alone doesn't fail the run. It does once a watched feed's file is too old or runs out, or many
 # feeds fail at once (.stale-feeds in the data, transit-feeds.py report): the data goes live all
 # the same, then the run fails and the monitor alerts, with the report at the end of the log.
 #

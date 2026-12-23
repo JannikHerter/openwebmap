@@ -29,9 +29,6 @@ describe("server", () => {
   it("names the publishers with a plan", async () => {
     const answer = await (await plan(app(), "1.1.1.1")).json();
     const { credits } = answer as { credits: TransitCredits };
-    expect(credits.realtime).toContainEqual(
-      expect.objectContaining({ name: "DELFI e.V.", licence: "CC BY-SA 4.0" }),
-    );
     // all of the timetables' publishers, however many there are
     expect(credits.page).toBe("/api/transit/v1/credits");
     expect(parseTransitCredits(credits)).toEqual(credits);

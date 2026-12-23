@@ -6,7 +6,7 @@ name: Transit import
 # yesterday's data stays live, and the box's refresh monitor reports the missing run. A feed
 # whose new file can't be downloaded or breaks the import comes from its last good file (kept in
 # a draft release: scripts/data/transit-store.py), or is left out: the run's summary and the
-# box's log name it. Only when a required feed's file is too old, or many feeds fail at once,
+# box's log name it. Only when a watched feed's file is too old or runs out, or many feeds fail at once,
 # does the box report the run as failed after swapping it in, and so does this run.
 #
 # Setup (docs/hosting.md#updating-data): the repository variables TRANSIT_UPLOAD_TARGET
