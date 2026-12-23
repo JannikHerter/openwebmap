@@ -130,8 +130,8 @@ android {
         applicationId = "org.openwebmap.app"
         minSdk = 26
         targetSdk = 37
-        versionCode = 9
-        versionName = "0.8.0"
+        versionCode = 10
+        versionName = "0.9.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("boolean", "UPDATER", updater.toString())
         // The routing engine for offline use (Valhalla) comes with native code for four
