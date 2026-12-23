@@ -143,6 +143,10 @@ shared.endFile = async (testsRan = false) => {
       new Promise((done) => setTimeout(done, 20_000)),
     ]));
   shared.timers.splice(0).forEach(clearTimeout);
+  // A promise may still set state later. React ignores that in an unmounted component, but first
+  // reads the update's priority from `window.event`, unless one is set: 32, its default.
+  const dom = require.cache[require.resolve("react-dom")]?.exports;
+  if (dom) dom.__DOM_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE.p = 32;
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
