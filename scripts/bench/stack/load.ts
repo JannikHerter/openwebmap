@@ -83,7 +83,7 @@ const PASS: Record<Stream, number> = {
  * More unanswered arrivals of one stream than this: its next ones count as failed instead of
  * piling up. Per stream, so that one overloaded service doesn't fail the others' requests.
  */
-const MAX_WAITING = 1000;
+const MAX_WAITING = 300;
 
 async function send(call: Call): Promise<{ error?: string; json?: unknown }> {
   try {
