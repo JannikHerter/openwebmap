@@ -91,3 +91,40 @@ their geometry and distance across the five builds. In the first pair nine car
 or truck costs changed and four bicycle times differed by a second. Running the
 enhancement pass eight times per setting on identical input reproduced the
 variation in stop-sign flags under both settings.
+
+## Building in map order (23 December)
+
+**Why it read 15 TB.** The build stage goes tile by tile, but `ways.bin`, `edges.bin` and
+`edge_shapes.bin` are in the order of the OSM way ids, so each edge of a tile is somewhere else in
+files of tens of GB. While they fit into memory that costs nothing. Belgium with 500 MB of memory
+(1.3 GB of files, 2 threads) had read 384 GB when it was stopped at about 60 % of the tiles.
+
+`build-routing.sh` now builds with [our patched `valhalla_build_tiles`](../../scripts/data/valhalla-build/README.md),
+which numbers the ways in map order first and deletes the large temporary files after their last reader.
+
+**The same graph.** Belgium, on one GitHub runner, two builds each: the patched graph differs from
+upstream's in 49 of 138 tiles, two upstream builds differ in the same 49, in the
+[sections known to vary](2026-12-routing-build-scale.md#valhalla-393-is-not-deterministic).
+0 of 700 requests are answered differently, also with the patched build limited to 700 MB.
+With enough memory it costs no time (334–338 against 337 CPU seconds) and the disk peak falls
+from 1.94 to 1.27 GB.
+
+**Germany** (4.9 GB of OSM data, 13.5 GB of temporary files), both on one GitHub runner,
+4 threads, limit 2 GB, up to the build stage:
+
+| | Upstream | Patched |
+|---|---:|---:|
+| Build stage | 738 s | 132 s |
+| Read in the build stage | 293 GB | 25 GB |
+| `parsenodes`, which now also orders the ways | 317 s | 419 s |
+| All stages up to there | 25.7 min | 17.1 min |
+| Highest disk use, without the OSM file | 19.2 GB | 14.9 GB |
+
+The rest is parsing the OSM file, which stays as it was. With 3 GB instead of 2, upstream's build
+stage read 105 GB (patched 18 GB): how much the patch saves depends on how far the files exceed
+the memory. All stages with 3 GB, without elevation, took 23.4 min patched, and the disk peak of
+all stages was 21.3 GB upstream (in `validate`) and 14.8 GB patched. Times from different runners
+don't compare: the same `parseways` took 1,158 CPU seconds on one and 1,894 on another.
+
+A 50 MB tile cache with 2 threads makes `enhance` load the same tiles over and over (Belgium:
+1,240 s instead of 9 s, upstream was no faster). Leave `VALHALLA_BUILD_CACHE_MB` at 200.

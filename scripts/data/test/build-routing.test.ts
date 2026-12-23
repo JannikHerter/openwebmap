@@ -42,6 +42,12 @@ beforeEach(() => {
       mode: 0o755,
     },
   );
+  // compiles the patched image, prints its name
+  writeFileSync(
+    join(root, "scripts/data/build-routing-valhalla.sh"),
+    `#!/bin/sh\necho compiled >>"${root}/calls.log"\necho localhost/valhalla-build:test\n`,
+    { mode: 0o755 },
+  );
   mkdirSync(join(root, "infra/valhalla"), { recursive: true });
   writeFileSync(join(root, "infra/valhalla/Dockerfile"), "ARG BASE=example/valhalla:1\n");
   mkdirSync(join(root, "data/valhalla"), { recursive: true });
@@ -131,7 +137,7 @@ describe("build-routing.sh", () => {
       "tiles\n",
     );
     expect(readFileSync(join(root, "data/valhalla/valhalla_tiles.tar"), "utf8")).toBe("live graph");
-    expect(existsSync(join(root, "data/valhalla-next/valhalla_tiles/loose.gph"))).toBe(true);
+    expect(existsSync(join(root, "data/valhalla-next/valhalla_tiles"))).toBe(false);
     expect(readFileSync(join(root, "data/valhalla-next/region.inputs"), "utf8")).toBe(
       `${inputs}\n`,
     );
@@ -140,12 +146,35 @@ describe("build-routing.sh", () => {
     expect(config("valhalla.json")).toEqual({ max_cache_size: 1_000_000_000 });
   });
 
+  it("builds with the patched image, everything else with upstream's", async () => {
+    const r = await buildRouting();
+    expect(r.code, r.out).toBe(0);
+    const runs = calls().match(/^docker run .*$/gm) ?? [];
+    const build = runs.filter((run) => run.includes("--name owm-valhalla-build"));
+    expect(build).toHaveLength(1);
+    expect(build[0]).toContain("--entrypoint bash localhost/valhalla-build:test -c");
+    expect(build[0]).toContain("-e VALHALLA_EXTRACT_MOVE=1 -e VALHALLA_RELEASE_INPUT=0 ");
+    const others = runs.filter((run) => run !== build[0]);
+    expect(others.length).toBeGreaterThan(0);
+    for (const run of others) expect(run).toContain("example/valhalla:1");
+  });
+
+  it("can build with upstream's image, without compiling ours", async () => {
+    const r = await buildRouting({ VALHALLA_BUILD_IMAGE: "upstream" });
+    expect(r.code, r.out).toBe(0);
+    expect(calls()).not.toContain("compiled");
+    expect(calls()).toContain("--entrypoint bash example/valhalla:1 -c");
+    expect(existsSync(join(root, "data/valhalla-next/valhalla_tiles"))).toBe(false);
+  });
+
   it("can evict tiles on insert while building and restores all serving defaults", async () => {
     const r = await buildRouting({
       VALHALLA_BUILD_HARD_CACHE: "1",
       VALHALLA_BUILD_CACHE_MB: "160",
+      VALHALLA_BUILD_RELEASE_OSM: "1",
     });
     expect(r.code, r.out).toBe(0);
+    expect(calls()).toContain("-e VALHALLA_RELEASE_INPUT=1 ");
     expect(config("build.json")).toEqual({
       max_cache_size: 160_000_000,
       use_lru_mem_cache: true,
@@ -168,6 +197,9 @@ describe("build-routing.sh", () => {
       { VALHALLA_BUILD_HARD_CACHE: "1", VALHALLA_BUILD_CACHE_MB: "0" },
       { VALHALLA_BUILD_CACHE_MB: "200m" },
       { VALHALLA_BUILD_STORAGE: "btrfs-zstd" },
+      { VALHALLA_BUILD_IMAGE: "other" },
+      { VALHALLA_BUILD_RELEASE_OSM: "yes" },
+      { VALHALLA_BUILD_RELEASE_OSM: "1", VALHALLA_BUILD_IMAGE: "upstream" },
     ];
     for (const options of invalid) {
       const r = await buildRouting(options);

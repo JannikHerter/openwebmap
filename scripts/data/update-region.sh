@@ -62,6 +62,9 @@ if [[ -z "${SEARCH_IMPORT:-}" ]]; then
   SEARCH_IMPORT="$ROOT/scripts/data/import-photon.sh"
   [[ -x "$ROOT/scripts/data/import-geocoder.sh" ]] && SEARCH_IMPORT="$ROOT/scripts/data/import-geocoder.sh"
 fi
+# (most other steps read region.osm.pbf too, some of them after routing)
+[[ ${VALHALLA_BUILD_RELEASE_OSM:-0} == 0 ]] ||
+  { echo "VALHALLA_BUILD_RELEASE_OSM=1 empties region.osm.pbf, only for build-routing.sh by itself" >&2; exit 1; }
 # Leave some cores to Photon/OpenSearch while both build
 THREADS_PARALLEL=$(($(nproc) > 6 ? $(nproc) - 4 : $(nproc)))
 

@@ -14,6 +14,9 @@
 # VALHALLA_BUILD_MEMORY (a memory limit for the build container, e.g. 8g; default none),
 # VALHALLA_BUILD_STORAGE=btrfs-zstd (compress only temporary files and loose tiles on
 # Btrfs, then keep just the archives; docs/research/2026-12-routing-build-capacity.md),
+# VALHALLA_BUILD_IMAGE=upstream (build with the unpatched image, see below),
+# VALHALLA_BUILD_RELEASE_OSM=1 (empties region.osm.pbf once it is parsed, for a disposable
+# machine with a small disk; nothing else may need it, run download.sh osm before the next build),
 # VALHALLA_BUILD_CONTAINER (its name). 24 min for DE + NL + BE + LU with 6 threads (incl.
 # the first elevation download); peak RAM ~10–12 GB with Valhalla's 1 GB tile cache.
 #
@@ -28,6 +31,11 @@
 # memory and tiles in active use. A container memory limit also makes the kernel
 # write back memory-mapped temporary files under pressure. The container prints its
 # peak at the end.
+#
+# The graph is built by our patched valhalla_build_tiles (build-routing-valhalla.sh compiles its
+# image once, scripts/data/valhalla-build/README.md): it makes the same graph, but reads its
+# temporary files in map order instead of at random, keeps no second copy of them and deletes
+# the large ones as soon as nothing reads them any more. It matters once the graph is larger than the memory.
 #
 # Elevation (SRTM-based Skadi tiles, 1°×1°, from the public AWS "elevation-tiles-prod"
 # bucket) is stored in data/valhalla-elevation, outside the graph directory, so it survives
@@ -84,6 +92,15 @@ build() {
     echo "region.inputs is missing or disagrees with regions.sh — run scripts/data/download.sh osm" >&2
     exit 1
   fi
+  local variant="${VALHALLA_BUILD_IMAGE:-patched}" build_image="$IMAGE"
+  case "$variant" in
+    patched | upstream) ;;
+    *) echo "VALHALLA_BUILD_IMAGE must be patched or upstream" >&2; exit 1 ;;
+  esac
+  local release_osm="${VALHALLA_BUILD_RELEASE_OSM:-0}"
+  [[ $release_osm == [01] ]] || { echo "VALHALLA_BUILD_RELEASE_OSM must be 0 or 1" >&2; exit 1; }
+  [[ $release_osm == 0 || $variant == patched ]] ||
+    { echo "VALHALLA_BUILD_RELEASE_OSM needs the patched image" >&2; exit 1; }
   local cache_mb="${VALHALLA_BUILD_CACHE_MB:-$BUILD_CACHE_MB}"
   local hard_cache="${VALHALLA_BUILD_HARD_CACHE:-0}" cache_options=""
   [[ $cache_mb =~ ^(0|[1-9][0-9]{0,11})$ ]] || { echo "VALHALLA_BUILD_CACHE_MB must be a whole number of MB" >&2; exit 1; }
@@ -104,6 +121,7 @@ build() {
       fi ;;
     *) echo "VALHALLA_BUILD_STORAGE must be plain or btrfs-zstd" >&2; exit 1 ;;
   esac
+  [[ $variant == upstream ]] || build_image="$("$ROOT/scripts/data/build-routing-valhalla.sh")"
   # A failed or interrupted build can leave both tars behind. Keep them out
   # of the directory accepted by swaps and by remote-build.sh's fetch.
   packed drop "$READY" "$NEXT"
@@ -160,7 +178,8 @@ build() {
   docker run --name "$BUILD_CONTAINER" --user "$(id -u):$(id -g)" "${limit[@]}" \
     -e use_tiles_ignore_pbf=False -e build_admins=True -e build_time_zones=True \
     -e build_elevation="$elev_env" -e traffic_name=traffic -e server_threads="$threads" \
-    -e serve_tiles=False -v "$NEXT:/custom_files" "${elevation[@]}" --entrypoint bash "$IMAGE" -c '
+    -e serve_tiles=False -e VALHALLA_EXTRACT_MOVE=1 -e VALHALLA_RELEASE_INPUT="$release_osm" \
+    -v "$NEXT:/custom_files" "${elevation[@]}" --entrypoint bash "$build_image" -c '
       /valhalla/scripts/docker-entrypoint.sh build_tiles; code=$?
       cg=/sys/fs/cgroup
       echo "==> build container: memory peak $(($(cat $cg/memory.peak 2>/dev/null || echo 0) >> 20)) MB (page cache included)," \
@@ -191,8 +210,8 @@ with open(sys.argv[1] + ".part", "w") as f:
 os.replace(sys.argv[1] + ".part", sys.argv[1])
 PY
   echo "$admins_stamp" >"$NEXT/admins.regions"
-  # The router uses the tar. The upload already leaves out this second copy of the tiles.
-  if [[ $storage == btrfs-zstd ]]; then rm -rf "$NEXT/valhalla_tiles"; fi
+  # The router uses the tar. The patched build moved the tiles into it, upstream's copied them.
+  rm -rf "$NEXT/valhalla_tiles"
   if [[ $elev_env == True ]]; then
     log "elevation: $(find "$ELEVATION/" -name '*.hgt' | wc -l) tiles, $(du -sh "$ELEVATION/" | cut -f1)"
   fi
