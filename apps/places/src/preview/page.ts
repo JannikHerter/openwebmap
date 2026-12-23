@@ -56,15 +56,21 @@ export interface Address {
   postcode?: string;
   city?: string;
   country?: string;
+  countrycode?: string;
   osm_type?: string;
   osm_id?: number;
   /** [west, north, east, south] */
   extent?: [number, number, number, number];
 }
 
-/** "Schützenstraße 4, 88212 Ravensburg, Germany", from what the address has. */
+/**
+ * "Schützenstraße 4, 88212 Ravensburg, Germany", from what the address has; "4 Rue Haute" in
+ * France and Monaco, as in the web app (`streetLine`).
+ */
 export function addressLine(a: Address): string {
-  const street = [a.street, a.housenumber].filter(Boolean).join(" ");
+  const numberFirst = /^(fr|mc)$/i.test(a.countrycode ?? "");
+  const line = numberFirst ? [a.housenumber, a.street] : [a.street, a.housenumber];
+  const street = line.filter(Boolean).join(" ");
   const town = [a.postcode, a.city].filter(Boolean).join(" ");
   return [street, town, a.country].filter(Boolean).join(", ");
 }

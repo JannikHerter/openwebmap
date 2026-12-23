@@ -22,6 +22,16 @@ class HouseNumberRangeTest {
     }
 
     @Test
+    fun `a French bis belongs to the number`() {
+        val r = hnReadings(w("12 bis Place Carnot, Paris"))
+        assertEquals("12bis", r[0].second)
+        assertEquals(listOf("place", "carnot", "paris"), r[0].third)
+        assertEquals("12ter", hnReadings(w("Rue Haute 12 ter"))[0].second)
+        // … or to the place
+        assertTrue(hnReadings(w("Hoofdstraat 12 Ter Apel")).any { it.second == "12" && "ter" in it.third })
+    }
+
+    @Test
     fun `a range covers its ends and the numbers between them`() {
         assertTrue(hnRangeCovers("8a-8c", "8a"))
         assertTrue(hnRangeCovers("8a-8c", "8b"))

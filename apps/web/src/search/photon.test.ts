@@ -407,6 +407,34 @@ describe("station names", () => {
     expect(ids.slice(0, 3)).toEqual(["N2", "N3", "N1"]);
   });
 
+  it("a French house number means that address in either order", () => {
+    const lyon = { center: [4.83, 45.76] as [number, number], radiusKm: 10 };
+    const station = at("N1", "Place Bellecour", [4.832, 45.757], {
+      category: "railway=station",
+      address: "69002 Lyon",
+      tags: { wikidata: "Q1" },
+    });
+    const house = at("N2", "1 bis Place Bellecour", [4.833, 45.758], {
+      category: "place=house",
+      address: "1 bis Place Bellecour, 69002 Lyon",
+    });
+    for (const q of [
+      "1 bis place Bellecour, Lyon",
+      "1bis Place Bellecour",
+      "Place Bellecour 1 bis",
+    ])
+      expect(mergeResults([station, house], [station], q, 8, lyon)[0]?.id, q).toBe("N2");
+    // a name that starts with a number is none: the well-known place stays before the near one
+    const pub = at("N3", "3 Fonteinen", [4.831, 45.761], { address: "Lyon" });
+    const brewery = at("N4", "3 Fonteinen", [4.3, 50.76], {
+      address: "Beersel",
+      category: "craft=brewery",
+      tags: { wikidata: "Q2" },
+    });
+    const names = mergeResults([pub, brewery], [], "3 Fonteinen", 8, lyon).map((p) => p.id);
+    expect(names).toEqual(["N4", "N3"]);
+  });
+
   it("'Schiphol' is the airport; 'Frankfurt' the city, then its airport", () => {
     const amsterdam = { center: [4.9, 52.37] as [number, number], radiusKm: 10 };
     const hamlet = { ...at("R1", "Schiphol", [4.76, 52.31]), kind: "district" };
@@ -514,6 +542,28 @@ describe("nearbyPlaces", () => {
     const found = await nearbyPlaces([13.4, 52.5], [...tags, "tourism:t0"], { radiusKm: 1 });
     expect(asked).toEqual([MAX_OSM_TAGS, 4]);
     expect(found.map((p) => p.name)).toEqual(["Near", "Far"]);
+  });
+
+  it("keeps a French place called by its address, not one named with a number", async () => {
+    const feature = (id: number, properties: object) => ({
+      type: "Feature",
+      geometry: { type: "Point", coordinates: [3.06, 50.63] },
+      properties: {
+        osm_type: "N",
+        osm_id: id,
+        osm_key: "shop",
+        osm_value: "bakery",
+        ...properties,
+      },
+    });
+    const address = { street: "Rue Haute", housenumber: "12", countrycode: "FR" };
+    const features = [feature(1, address), feature(2, { ...address, name: "7" })];
+    vi.stubGlobal(
+      "fetch",
+      async () => new Response(JSON.stringify({ type: "FeatureCollection", features })),
+    );
+    const found = await nearbyPlaces([3.06, 50.63], ["shop:bakery"], { radiusKm: 1 });
+    expect(found.map((p) => p.name)).toEqual(["12 Rue Haute"]);
   });
 
   it("gives a place the index has twice once (a list's rows are keyed by it)", async () => {

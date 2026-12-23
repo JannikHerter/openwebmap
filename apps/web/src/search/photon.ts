@@ -605,15 +605,18 @@ export function queryAsAirportCode(query: string): string | undefined {
  * "Alexanderplatz 1", "Damrak 1, Amsterdam": someone typing a house number wants that
  * address, not the station or canal of the street's name that Photon ranks first. Results at
  * exactly that address come first (the address itself before shops in it), near before far.
+ * French ones are "1 Place Bellecour", however they are typed; a name that only starts with a
+ * number ("3 Fonteinen") is no address.
  */
 function addressFirst(places: Place[], query: string, near: (p: Place) => boolean): Place[] {
-  const m = /^(.*\D)\s+(\d+\s?[a-z]?)\s*(?:,.*)?$/i.exec(query.trim());
-  if (!m?.[1] || !m[2]) return places;
-  const target = normalize(`${m[1].trim()} ${m[2].replace(/\s+/g, "")}`);
-  const at = (p: Place) =>
-    normalize(p.name) === target || normalize((p.address ?? "").split(",")[0] ?? "") === target;
-  const rank = (p: Place) =>
-    (p.category === "place=house" || normalize(p.name) === target ? 0 : 1) + (near(p) ? 0 : 2);
+  const key = (s = "") => normalize(s).replace(/\s/g, "");
+  const typed = (query.split(",")[0] ?? "").trim();
+  const m = /^(.*\D)\s+(\d+\s?(?:[a-z]|bis|ter|quater)?)$/i.exec(typed);
+  if (!m && !/^\d+\s?(?:[a-z]|bis|ter|quater)?\s+\D/i.test(typed)) return places;
+  const targets = [key(typed), ...(m ? [key(`${m[2]}${m[1]}`)] : [])];
+  const named = (p: Place) => !!m && targets.includes(key(p.name));
+  const at = (p: Place) => named(p) || targets.includes(key(p.address?.split(",")[0]));
+  const rank = (p: Place) => (p.category === "place=house" || named(p) ? 0 : 1) + (near(p) ? 0 : 2);
   const hits = places.filter(at).sort((a, b) => rank(a) - rank(b));
   return hits.length ? [...hits, ...places.filter((p) => !at(p))] : places;
 }
@@ -1018,7 +1021,11 @@ export async function nearbyStep(
       .slice(0, limit);
   const km = answers[0]?.radiusKm;
   return {
-    answer: places.filter((p) => p.name && !/^-?\d/.test(p.name)),
+    // (a place without a name is called by its address, "12 Rue Haute")
+    answer: places.filter(
+      (p) =>
+        p.name && (!/^-?\d/.test(p.name) || p.name === `${p.addr?.housenumber} ${p.addr?.street}`),
+    ),
     km: km === radius || (km !== undefined && widen?.steps.includes(km)) ? km : undefined,
     full: places.length >= limit || answers.some((a) => a.places.length >= limit),
   };

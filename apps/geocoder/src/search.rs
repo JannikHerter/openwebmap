@@ -408,11 +408,12 @@ fn hn_readings(words: &[String]) -> Vec<(usize, String, Vec<String>)> {
         if !is_hn_word(w) {
             continue;
         }
-        // "12 a" (both readings: in "69 's-Gravenzande" the "s" belongs to the place)
+        // "12 a", French "12 bis" (both readings: in "69 's-Gravenzande" the "s" belongs to the
+        // place, in "12 Ter Apel" the "ter")
         let mut variants = Vec::new();
         if let Some(next) = words.get(i + 1) {
-            if next.chars().count() == 1
-                && next.chars().all(|c| c.is_alphabetic())
+            if (next.chars().count() == 1 && next.chars().all(|c| c.is_alphabetic())
+                || ["bis", "ter", "quater"].contains(&next.as_str()))
                 && w.chars().all(|c| c.is_ascii_digit())
             {
                 variants.push((format!("{w}{next}"), vec![i, i + 1]));
@@ -2430,6 +2431,11 @@ mod tests {
         let r = hn_readings(&w("Hauptstraße 12 a"));
         assert_eq!(r[0].1, "12a");
         assert!(r.iter().any(|x| x.1 == "12" && x.2.contains(&"a".to_string())));
+        let r = hn_readings(&w("12 bis Place Carnot, Paris"));
+        assert_eq!((r[0].1.as_str(), r[0].2.join(" ")), ("12bis", "place carnot paris".to_string()));
+        assert_eq!(hn_readings(&w("Rue Haute 12 ter"))[0].1, "12ter");
+        let r = hn_readings(&w("Hoofdstraat 12 Ter Apel"));
+        assert!(r.iter().any(|x| x.1 == "12" && x.2.contains(&"ter".to_string())));
         let r = hn_readings(&w("Kasteeleplein 69 's-Gravenzande"));
         assert!(r.iter().any(|x| x.1 == "69" && x.2.contains(&"gravenzande".to_string())));
         assert!(hn_readings(&w("10115")).is_empty());

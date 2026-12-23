@@ -283,6 +283,20 @@ class GeocoderTest {
     }
 
     @Test
+    fun `a French house number means that address in either order`() {
+        val lyon = SearchView(LngLat(4.83, 45.76), 10.0)
+        val station = at("N1", "Place Bellecour", 4.832, 45.757, "railway=station", "Q1", address = "69002 Lyon")
+        val house = at("N2", "1 bis Place Bellecour", 4.833, 45.758, "place=house", address = "1 bis Place Bellecour, 69002 Lyon")
+        for (q in listOf("1 bis place Bellecour, Lyon", "1bis Place Bellecour", "Place Bellecour 1 bis")) {
+            assertEquals(q, "N2", mergeResults(listOf(station, house), listOf(station), q, 8, lyon)[0].id)
+        }
+        // a name that starts with a number is none: the well-known place stays before the near one
+        val pub = at("N3", "3 Fonteinen", 4.831, 45.761, "amenity=pub", address = "Lyon")
+        val brewery = at("N4", "3 Fonteinen", 4.3, 50.76, "craft=brewery", "Q2", address = "Beersel")
+        assertEquals(listOf("N4", "N3"), ids(mergeResults(listOf(pub, brewery), emptyList(), "3 Fonteinen", 8, lyon)))
+    }
+
+    @Test
     fun `Schiphol is the airport, Frankfurt the city and then its airport`() {
         val amsterdam = SearchView(LngLat(4.9, 52.37), 10.0)
         val hamlet = at("R1", "Schiphol", 4.76, 52.31, kind = "district")
@@ -912,6 +926,14 @@ class GeocoderTest {
         assertEquals(listOf(3.7248), found.places.map { it.lngLat.lon })
         // and knows it is a museum too
         assertEquals(listOf("tourism=museum"), found.places.single().otherCategories)
+    }
+
+    @Test
+    fun `a French place called by its address is in the list, one named with a number not`() = runTest {
+        fun feature(id: Int, name: String) =
+            """{"type":"Feature","geometry":{"type":"Point","coordinates":[3.06,50.63]},"properties":{$name"street":"Rue Haute","housenumber":"12","countrycode":"FR","osm_type":"N","osm_id":$id,"osm_key":"shop","osm_value":"bakery"}}"""
+        http.on("/api/search/reverse") { ok("""{"type":"FeatureCollection","features":[${feature(1, "")},${feature(2, "\"name\":\"7\",")}]}""") }
+        assertEquals(listOf("12 Rue Haute"), geocoder.findNearby(LngLat(3.06, 50.63), listOf("shop:bakery"), 1.0, 50).places.map { it.name })
     }
 
     @Test

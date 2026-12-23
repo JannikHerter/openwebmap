@@ -635,6 +635,8 @@ describe("link preview page", () => {
       }),
     ).toBe("Schützenstraße, 88212 Ravensburg, Germany");
     expect(addressLine({ street: "A", housenumber: "4", city: "B" })).toBe("A 4, B");
+    const nice = { street: "Rue Haute", housenumber: "4", city: "Nice", countrycode: "FR" };
+    expect(addressLine(nice)).toBe("4 Rue Haute, Nice");
   });
 
   it("zooms to the place's extent when the geocoder found the place itself", () => {

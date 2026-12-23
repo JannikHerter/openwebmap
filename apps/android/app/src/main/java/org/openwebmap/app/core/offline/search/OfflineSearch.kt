@@ -283,10 +283,10 @@ internal fun hnReadings(words: List<String>): List<Triple<Int, String, List<Stri
     for ((i, w) in words.withIndex()) {
         if (!isHnWord(w)) continue
         val variants = ArrayList<Pair<String, Set<Int>>>()
+        // "12 a", French "12 bis" (both readings: in "12 Ter Apel" the "ter" belongs to the place)
         words.getOrNull(i + 1)?.let { next ->
-            if (next.codePointCount(0, next.length) == 1 && next.codePoints().allMatch { Character.isAlphabetic(it) } &&
-                isAsciiDigits(w)
-            ) {
+            val letter = next.codePointCount(0, next.length) == 1 && next.codePoints().allMatch { Character.isAlphabetic(it) }
+            if ((letter || next == "bis" || next == "ter" || next == "quater") && isAsciiDigits(w)) {
                 variants += "$w$next" to setOf(i, i + 1)
             }
         }
