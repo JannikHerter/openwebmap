@@ -1187,8 +1187,10 @@ once the dispatch token has expired (`journalctl --user -u owm-transit-dispatch`
 4. After the upload it asks the box's own Valhalla (the public `/api/route`) for the
    [walks between stops](data-sources/transit.md#walks-between-stops) this import lacked, two
    requests at a time for at most 15 min, and keeps them in the Actions cache (`transit-walks-…`)
-   for the next import. It takes the first few days to collect them all, then
-   seconds a day. A lost cache starts over, an unreachable box only skips a day. Runs on
+   for the next import. It takes the first few days to collect them all (some 25 requests a
+   second), then seconds a day. A rate limit on `/api/route` ([below](#protecting-the-free-service))
+   ends the day's round early: leave out requests with the user agent
+   `OpenWebMap-data-scripts` until it is done. A lost cache starts over, an unreachable box only skips a day. Runs on
    main only, not for pull requests.
 
 On the box, `owm-transit-upload.path` starts `owm-transit-refresh` when a manifest is waiting

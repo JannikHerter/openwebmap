@@ -89,13 +89,23 @@ describe("transit-walks.py", () => {
     ]);
   });
 
-  it("asks for nothing it knows, but again for walks from three months ago", async () => {
+  it("asks for nothing it knows, but again for old walks, and sooner where there was no way", async () => {
     const r = await run(
-      [`${A} ${B} 150 ${TODAY - 91}`, `${B} ${C} 150 ${TODAY - 5}`],
+      [`${A} ${B} 150 ${TODAY - 91}`, `${A} ${C} 0 ${TODAY - 8}`, `${B} ${C} 150 ${TODAY - 8}`],
       [`${B} ${C}`],
     );
-    expect(asked).toHaveLength(1);
-    expect(r.walks).toEqual([`${A} ${B} 200 ${TODAY}`, `${B} ${C} 150 ${TODAY - 5}`]);
+    expect(asked).toEqual([{ from: A, to: [C, B] }]);
+    expect(r.walks).toEqual([
+      `${A} ${B} 200 ${TODAY}`,
+      `${A} ${C} 200 ${TODAY}`,
+      `${B} ${C} 150 ${TODAY - 8}`,
+    ]);
+  });
+
+  it("doesn't ask for each pair of a stop outside Valhalla's map", async () => {
+    const r = await run([], [`${ISLAND} ${A}`, `${ISLAND} ${B}`, `${ISLAND} ${C}`]);
+    expect(asked).toHaveLength(2);
+    expect(r.walks).toHaveLength(3);
   });
 
   it("leaves the walks as they are when Valhalla doesn't answer", async () => {

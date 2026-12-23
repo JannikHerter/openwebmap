@@ -92,6 +92,21 @@ describe("withoutPointlessWalks", () => {
     expect((await compare(trips, [], 15)).asked).toMatchObject({ time: iso(15) });
   });
 
+  it("searches twice when the long walks are too far apart for one search window", async () => {
+    const windows: Array<[string | null, string | null]> = [];
+    const day = [trip("a", 20, 80, 8), trip("b", 60, 99, 8), trip("c", 800, 860, 8)];
+    const late = trip("late", 799, 860, 2);
+    const shown = await withoutPointlessWalks(day, new URLSearchParams(), undefined, async (q) => {
+      windows.push([q.get("time"), q.get("searchWindow")]);
+      return { itineraries: [late] };
+    });
+    expect(windows).toEqual([
+      [iso(20), String(41 * 60)],
+      [iso(792), String(9 * 60)],
+    ]);
+    expect(shown).toEqual([...day.slice(0, 2), late]);
+  });
+
   it("brings back only what the page may show", async () => {
     const walk = trip("walk", 2, 60, 8);
     // left before the time asked for, or on the page before this one

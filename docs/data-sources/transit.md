@@ -866,7 +866,8 @@ So the import adds walks with their time over real streets, from Valhalla:
    `data/transit/build/walks-wanted.txt`.
 3. After the import `transit-walks.py` asks Valhalla for those pairs, for the **next** import
    (a new stop gets its walks a day later). So an import needs no Valhalla. Pairs without a way
-   are remembered as such. After 90 days a walk is asked for again.
+   are remembered as such. A walk is asked for again after 90 days, a pair without a way after 7:
+   a new country's timetables may come before its streets.
 
 The walks are in nigiri's second set of footpaths, the foot profile. The transit service asks for it
 with `useRoutedTransfers=true`. Without our patch, or without any known walks, that set is
@@ -1300,7 +1301,8 @@ Without upkeep the prices stop showing on their own (see "Dates"), they don't tu
   list a longer one ([Walks between stops](#walks-between-stops)). Stops at most 100 m apart are
   still linked as the crow flies (`link_stop_distance`), whatever is between them: in
   Baden-Württemberg 542 of 57,724 such pairs are more than 400 s apart by street. Wheelchair
-  plans, hikes and Tours only have these and the feeds' links.
+  plans, hikes and Tours only have these and the feeds' links. A change the feed forbids
+  (`transfer_type` 3, none in today's four feeds) isn't known to MOTIS and may get a walk.
 - **Via points** are ignored for public transport (start → destination only).
 - **Step-free:** only the walks to and from the stops (see Streets); transfers, stations and
   vehicles are not checked.

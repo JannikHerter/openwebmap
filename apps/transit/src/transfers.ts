@@ -23,6 +23,8 @@ const MIN_M = 50;
 const LONG_S = 6 * 60;
 /** A way this much longer than MOTIS' time isn't the one meant (one through a station). */
 const SLACK_S = 60;
+/** MOTIS refuses a search window of 12 hours (plan_max_search_window_minutes). */
+const MAX_WINDOW_MIN = 700;
 
 /** Ways between stops (public places, no one's start or destination), shared by all plans. */
 const ways = new TtlCache<{ way: Way | undefined }>(2000, 10 * 60_000);
@@ -87,18 +89,29 @@ export async function withoutPointlessWalks(
   const from = arriveBy ? 0 : (asked ?? Math.min(...all.map((t) => t.start)));
   const until = arriveBy ? (asked ?? Math.max(...all.map((t) => t.end))) : Number.MAX_VALUE;
   // a nicer trip leaves earlier by fewer minutes than the walks are long
-  const start = Math.max(from, Math.min(...far.map((t) => t.start - t.walk)));
-  const end = Math.max(...far.map((t) => t.start)) + 1;
-  const q = new URLSearchParams(query);
-  q.delete("pageCursor");
-  q.set("arriveBy", "false");
-  q.set("time", new Date(start * 60_000).toISOString());
-  q.set("searchWindow", String(Math.ceil(end - start) * 60));
-  // (only this window, however few there are)
-  q.set("numItineraries", "0");
-  const plain = (await search(q)).itineraries
-    .map(summary)
-    .filter((p) => p.start >= from && p.end <= until);
+  const windows: Array<{ start: number; end: number }> = [];
+  for (const t of [...far].sort((a, b) => a.start - b.start)) {
+    const w = windows.at(-1);
+    const start = Math.max(from, Math.min(t.start - t.walk, w?.start ?? t.start));
+    if (w && t.start + 1 - start <= MAX_WINDOW_MIN) Object.assign(w, { start, end: t.start + 1 });
+    else windows.push({ start: Math.max(from, t.start - t.walk), end: t.start + 1 });
+  }
+  const found = await Promise.all(
+    windows.map(({ start, end }) => {
+      const q = new URLSearchParams(query);
+      q.delete("pageCursor");
+      q.set("arriveBy", "false");
+      q.set("time", new Date(start * 60_000).toISOString());
+      q.set("searchWindow", String(Math.ceil(end - start) * 60));
+      // (only this window, however few there are)
+      q.set("numItineraries", "0");
+      return search(q);
+    }),
+  );
+  // (two windows may overlap by a walk)
+  const plain = [
+    ...new Map(found.flatMap((r) => r.itineraries.map(summary)).map((p) => [p.key, p])).values(),
+  ].filter((p) => p.start >= from && p.end <= until);
 
   const kept = all.filter(
     (t) =>

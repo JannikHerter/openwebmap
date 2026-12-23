@@ -226,8 +226,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: python3 -I scripts/data/transit-store.py save
       # asks our own server for the walks this import lacked, for tomorrow's: after the upload,
-      # so that doesn't wait. A few requests a second for a quarter of an hour in the first
-      # days, then a few seconds a day. (Pull requests don't ask it)
+      # so that doesn't wait. Two at a time (some 25 a second) for a quarter of an hour in the
+      # first days, then a few seconds a day. (Pull requests don't ask it)
       - id: walks
         if: ${{ !cancelled() && steps.imported.outcome == 'success' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
         env:

@@ -6,7 +6,9 @@
 The import (our MOTIS, transit-motis/nigiri.walks.patch) links stops of different places with
 the walks in WALKS and writes the pairs it lacks to WANTED. This adds them to WALKS for the
 next import, and with the time left asks again for the oldest ones (REFRESH_DAYS): paths and
-bridges change. A pair without a way is kept as 0 s, so nobody asks for it every day.
+bridges change. A pair without a way is kept as 0 s, so nobody asks for it every day, only
+after RETRY_DAYS: Valhalla says the same of places outside its map, and a country's timetables
+may come before its streets.
 docs/data-sources/transit.md#walks-between-stops
 
 WALKS has one line per pair: "lat lng lat lng seconds day", positions in 1e-5 degrees, the
@@ -31,6 +33,7 @@ import urllib.parse
 # as apps/transit walks (TRANSIT_WALK_SPEED) and nigiri.walks.patch expects
 SPEED = 1.2
 REFRESH_DAYS = 90
+RETRY_DAYS = 7
 # Valhalla's limit for pedestrian matrices is 100 pairs
 MAX_TARGETS = 50
 # that many requests in a row without an answer: Valhalla is down or refuses us
@@ -107,8 +110,10 @@ class Valhalla:
             "costing_options": {"pedestrian": {"walking_speed": SPEED * 3.6}},
         })
         if status == 400 and answer.get("error_code") in NO_WAY:
-            # one place without a way fails the whole request
-            return [0] if len(targets) == 1 else [self.walks(source, [t])[0] for t in targets]
+            # one place without a way fails the whole request: the source itself, or a target
+            if len(targets) == 1 or self.walks(source, [source]) == [0]:
+                return [0] * len(targets)
+            return [self.walks(source, [t])[0] for t in targets]
         if status != 200:
             raise OSError(f"HTTP {status}: {str(answer)[:200]}")
         # a stop is placed on the nearest street, and the way to that street isn't counted
@@ -168,12 +173,11 @@ def main():
         wanted = [w for w in (tuple(int(x) for x in line.split()) for line in f) if w not in known]
     valhalla = Valhalla(a.url)
     new = ask(valhalla, wanted, known, today, until, a.parallel)
-    old = sorted((day, pair) for pair, (_, day) in known.items() if day <= today - REFRESH_DAYS)
-    again = 0
-    if old and new == len(wanted):
-        # (a day's share, so that they don't all come due on one day again)
-        share = old[: max(1000, len(known) // 30)]
-        again = ask(valhalla, [pair for _, pair in share], known, today, until, a.parallel)
+    no_way = [pair for pair, (s, day) in known.items() if s == 0 and day <= today - RETRY_DAYS]
+    old = sorted((day, pair) for pair, (s, day) in known.items() if s and day <= today - REFRESH_DAYS)
+    # (a day's share, so that they don't all come due on one day again)
+    share = [pair for _, pair in old[: max(1000, len(known) // 30)]]
+    again = ask(valhalla, no_way + share, known, today, until, a.parallel)
     if new or again:
         write_known(a.walks, known)
     print(f"    walks between stops: {new} of {len(wanted)} new ones, {again} asked again, {len(known)} known")
