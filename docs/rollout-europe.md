@@ -1,6 +1,6 @@
 # Rolling out the Europe changes (December 2026)
 
-About 25 pull requests of 2026-12-23 make room for more countries on the same server. Several need
+About 30 pull requests of 2026-12-23 make room for more countries on the same server. Several need
 more than a deploy, and in a certain order. This page is that order for openwebmap.org, then how to
 add a country, then what fits on the server.
 
@@ -209,6 +209,10 @@ Example: France and Monaco (`fr`, `mc`; one extract has both). The complete chec
      '. scripts/data/regions.sh; echo "$TILES_BBOX"; echo "${GEOFABRIK_EXTRACTS[@]}"'
    ```
 
+   Eleven countries (FR, IT, ES, PT, HR, SI, EE, IS, FI, PL, SK) also bring their official house numbers by themselves (#735).
+   Overture deletes the release they come from after about 60 days: after mid-February 2027 the update stops and says so.
+   Then [take a newer one](data-sources/addresses.md#a-new-release) first.
+
 2. **Decide two things** that start with the country:
    - *Timetables:* all its usable feeds come with it. France has 285 (4 today in all). To leave them out at first, set
      `TRANSIT_COUNTRIES: "de nl be lu at ch li"` as an environment variable of the import in
@@ -254,7 +258,7 @@ openwebmap.org: 337 GB of disk, of which 323 GB can be used, 16 GB of memory wit
 | Basemap | 12.6 m | 10.5 e | 23.8 e | 36.7 m | #724: Europe 43.5 → 36.7. Others: −16 to −17 % |
 | World overview, shields, our layers | 1.9 m | 1.9 e | 3.5 e | 6 e | layers grow with the OSM data |
 | Terrain | 2.4 m | 1.9 m | 5.7 e | 14 e | #725: −21 % of 7.2 (trial) and 18 |
-| Search index | 4.1 m | 4.3 e | 8 e | 17 e | without registers and new languages: 7.4 m, 15.1 m |
+| Search index | 4.1 m | 4.3 e | 8 e | 17 e | without registers and new languages: 7.4 m, 15.1 m; Overture's registers of all eleven countries: +1.2 m (#735) |
 | Routing graph, packed, with `traffic.tar` | 9.2 m (plain) | 3.8 m | 9 e | 16 e | #717: 43 % of 19 (trial) and ~35 e |
 | Lower bounds for long routes | – | 5.4 m | 12 e | 20 e | #730 |
 | Timetables, packed | 2.3 m (plain) | 0.5 m | 3 e | 5 e | Europe plain: 21 m; packed 24 % as today's |
