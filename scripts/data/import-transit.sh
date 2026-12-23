@@ -401,19 +401,20 @@ prepare_osm() {
       else
         mv /out/.filtered.osm.pbf /out/transit.osm.pbf.part
       fi
-      rm /out/.broken-ways.txt'
-  mv "$T/osm/transit.osm.pbf.part" "$OSM"
+      rm /out/.broken-ways.txt' || exit 1
+  mv "$T/osm/transit.osm.pbf.part" "$OSM" || exit 1
   echo "    $(du -h "$OSM" | cut -f1) after $(( (SECONDS - start) / 60 )) min"
 }
 
 # Runs `motis import` in a container and records its peak memory use.
+# (errexit is off in here and in prepare_osm, build() calls this in an `if`: `|| exit 1` where
+# a failure isn't the import's)
 run_import() { # config file name (in data/transit/build), extra args...
   local cfg=$1
   shift
   local osm_mount=()
   if [[ $STREET_GRAPH == 1 ]]; then
-    # (|| exit: errexit is off in here, build() calls this in an `if`)
-    prepare_osm || exit 1
+    prepare_osm
     osm_mount=(-v "$OSM:/osm/region.osm.pbf:ro")
   fi
   # (under the lock, any import container is a leftover: a killed run's, the timer's after
