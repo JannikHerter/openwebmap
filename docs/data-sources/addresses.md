@@ -215,7 +215,7 @@ Photon dump and the registers of our own before, the ten states added after:
 | Schleswig-Holstein | 0.95 M | 72.3 → 99.9 % | 71.6 → 98.8 % | 268,598 (28 %) |
 | Niedersachsen | 2.54 M | 87.8 → 99.8 % | 86.0 → 97.9 % | 238,460 (9 %) |
 | Thüringen | 0.62 M | 69.3 → 99.6 % | 66.7 → 95.4 % | 176,631 (28 %) |
-| Sachsen-Anhalt | 0.66 M | 85.9 → 99.5 % | 83.3 → 96.1 % | 115,482 (17 %) |
+| Sachsen-Anhalt | 0.66 M | 85.9 → 99.4 % | 83.3 → 96.0 % | 115,482 (17 %) |
 | Hessen | 1.63 M | 95.4 → 100.0 % | 95.0 → 99.7 % | 73,631 (5 %) |
 | Brandenburg | 0.87 M | 95.7 → 99.8 % | 93.6 → 97.4 % | 46,032 (5 %) |
 | Mecklenburg-Vorpommern | 0.52 M | 93.0 → 99.9 % | 79.4 → 84.7 % | 38,552 (7 %) |
@@ -224,12 +224,17 @@ Photon dump and the registers of our own before, the ten states added after:
 | Saarland | 0.33 M | 96.0 → 99.9 % | 91.1 → 94.7 % | 11,130 (3 %) |
 
 Together 1.02 M house numbers, about 24,000 of them on a street OSM lacks.
-The index of Germany grows from 1,931 to 1,954 MB (+1.2 %). Converting takes a minute (the
+The index of Germany grows from 1,942 to 1,959 MB (+0.9 %), its build takes as long as before. Converting takes a minute (the
 compressed file: 104 MB), conflating 77 s with 1.5 GB on a runner of GitHub's.
 
 Mecklenburg-Vorpommern's R@1 is lower because the query names the cadastral district, which
-nobody knows as the town. What is first now and was right before: a town that has the address
-twice (two villages Kartlow in Mecklenburg, "Kartlow 23" in both), of which the index knew one.
+nobody knows as the town.
+
+Of 1,000 addresses each in the five other states, none is lost from the index; three first
+answers changed ("Rosenweg 4 Elsdorf" is in North Rhine-Westphalia and now also in Lower
+Saxony), and ten of the 10,000 above, mostly for the same reason (two villages Kartlow with a
+"Kartlow 23"). Of the eval's 4,197 German queries one got worse: "2A, Hamburg", a building of
+that name.
 
 ### Left out
 
