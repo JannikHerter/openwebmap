@@ -646,10 +646,16 @@ export async function record(
     const out = join(tmp, "reads");
     // now, if they are missing: the folders they are in mustn't change during the run
     for (const folder of OWN_FOLDERS) mkdirSync(join(root, folder), { recursive: true });
-    const before = names(root);
     // the file system's clock, which can be some milliseconds behind
-    writeFileSync(out, "");
-    const since = statSync(out).ctimeMs;
+    const now = () => {
+      writeFileSync(out, "");
+      return statSync(out).ctimeMs;
+    };
+    const made = now();
+    const before = names(root);
+    // It moves in steps of up to 10 ms: at the same time, those folders would count as changed.
+    let since = now();
+    while (since === made) since = now();
     const result = await run([program, out, library, ...command], join(root, cwd), env.pass, quiet);
     if (result.code === 125) return NO_RECORDER;
     if (result.code !== 0) throw failed(check, result);

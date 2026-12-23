@@ -780,7 +780,7 @@ key: `zipalign -f 4 app-release-unsigned.apk owm.apk && apksigner sign --ks
 
 ### Our MapLibre
 
-The app's MapLibre is MapLibre Native's release 13.8.0 with a few patches (ADR 0021). They are in
+The app's MapLibre is MapLibre Native's release 13.8.1 with a few patches (ADR 0021). They are in
 `maplibre/patches`, applied in the order of their names:
 
 | Patch | What it does |

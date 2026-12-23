@@ -9,7 +9,7 @@ import { useAppState, useDispatch } from "../state.tsx";
 import { AddressText } from "../ui/AddressText.tsx";
 import { categoryIcon } from "../ui/categories.ts";
 import { Icon } from "../ui/Icon.tsx";
-import { mapPadding } from "../ui/layout.ts";
+import { fitPadding } from "../ui/layout.ts";
 import { QrCode } from "../ui/QrDialog.tsx";
 import { type SavedPlace, useSaved } from "./saved.ts";
 import {
@@ -262,7 +262,11 @@ export function SharedListMarkers() {
         [w, s],
         [e, n],
       ],
-      { padding: mapPadding(60), maxZoom: Math.max(map.getZoom(), 15), duration: 0 },
+      {
+        ...fitPadding(map, 60),
+        maxZoom: Math.max(map.getZoom(), 15),
+        duration: 0,
+      },
     );
   }, [map, list, fromLink]);
 

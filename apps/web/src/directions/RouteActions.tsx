@@ -30,6 +30,7 @@ async function snapshotRoute(
     padding: map.getPadding(),
   };
   const [w, s, e, n] = bboxOf(route.shape);
+  map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 });
   map.fitBounds(
     [
       [w, s],
@@ -37,7 +38,6 @@ async function snapshotRoute(
     ],
     { padding: 40, duration: 0, bearing: 0, pitch: 0 },
   );
-  map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 });
   await new Promise<void>((resolve) => {
     const timer = setTimeout(resolve, 3000);
     map.once("idle", () => {

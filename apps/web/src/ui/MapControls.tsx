@@ -94,6 +94,8 @@ export function MapControls({
         get padding() {
           return mapPadding();
         },
+        // not added to the one a flight left on the map (see fitPadding)
+        absolutePadding: true,
       },
       trackUserLocation: true,
       showAccuracyCircle: true,
