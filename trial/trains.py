@@ -4,6 +4,7 @@
 import collections, datetime, json, re, sys, urllib.parse, urllib.request
 port, out = sys.argv[1:3]; api = f"http://127.0.0.1:{port}/api"
 day = datetime.date.today() + datetime.timedelta(days=5); day += datetime.timedelta(days=(1 - day.weekday()) % 7)
+if sys.argv[-1] == "g1": day = datetime.date(2027, 1, 5)  # Bratislava's file starts on 1 January
 X = "" if len(sys.argv) < 4 or sys.argv[3] == "cz" else "-" + sys.argv[3]
 P = json.load(open(sys.argv[0].replace("trains.py", f"places{X}.json")))
 S = [l.strip() for l in open(sys.argv[0].replace("trains.py", f"boards{X}.txt")) if l.strip()] if X else ["Praha hl.n.", "Praha Holesovice", "Kolin", "Beroun", "Kutna Hora", "Karlstejn", "Brno hl.n.", "Breclav", "Plzen hl.n.", "Usti n.L.", "Decin"]

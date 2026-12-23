@@ -17,6 +17,7 @@ P = {k: tuple(v) for k, v in json.load(open(sys.argv[0].replace("look.py", f"pla
 T = [l.split(" > ") for l in open(sys.argv[0].replace("look.py", f"look{X}.txt")).read().split("\n") if " > " in l]
 # a Tuesday 5 to 11 days ahead: Prague publishes metro, trams and buses for 14 days only
 day = datetime.date.today() + datetime.timedelta(days=5); day += datetime.timedelta(days=(1 - day.weekday()) % 7)
+if sys.argv[-1] == "g1": day = datetime.date(2027, 1, 5)  # Bratislava's file starts on 1 January
 def plan(t):
     a, b = P[t[0]], P[t[1]]
     q = dict(fromPlace=f"{a[0]},{a[1]}", toPlace=f"{b[0]},{b[1]}", time=f"{day}T07:00:00Z", numItineraries="5", searchWindow="3600", detailedTransfers="false", joinInterlinedLegs="false", directModes="", maxPreTransitTime="1200", maxPostTransitTime="1200")
