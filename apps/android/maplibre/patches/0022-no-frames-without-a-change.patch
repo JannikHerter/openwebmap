@@ -1,0 +1,297 @@
+No frames without a change: symbol placement and transitions
+
+Two things kept the map drawing at full speed for up to 300 ms after any small change. A location dot
+or a compass that moves a few times a second kept it drawing all the time.
+
+Placement: each frame that didn't place the symbols marked the placement as out of date, whatever the
+frame was drawn for, only to place the same symbols at the same spots later. Now a placement is out of
+date only when something it depends on changed: the symbols or their layers, the camera, the size, the
+debug option for collision boxes, or tiles that are held until their symbols have faded out. MapLibre
+GL JS does the same (`_placementInputsChanged`). Open upstream: maplibre/maplibre-native#4722 does it
+only for maps without any symbols.
+
+Transitions: a change of one paint property started a transition for each paint property of the layer,
+from its value to the same value. Now only for those whose value changed.
+
+Map.InvalidUTF8InTile waited for one of these extra frames.
+
+diff --git a/src/mln/renderer/render_orchestrator.cpp b/src/mln/renderer/render_orchestrator.cpp
+index d10660d..77abffe 100644
+--- a/src/mln/renderer/render_orchestrator.cpp
++++ b/src/mln/renderer/render_orchestrator.cpp
+@@ -566,10 +566,21 @@ std::unique_ptr<RenderTree> RenderOrchestrator::createRenderTree(
+             placementUpdatePeriodOverride = std::optional<Duration>(Milliseconds(30));
+         }
+ 
+-        renderTreeParameters->placementChanged = !placementController.placementIsRecent(
+-            updateParameters->timePoint,
+-            static_cast<float>(updateParameters->transformState.getZoom()),
+-            placementUpdatePeriodOverride);
++        // Placing the same symbols for the same camera again gives the same result. Without this check each frame,
++        // whatever it was drawn for, asked for more frames until the next placement. (MapLibre GL JS has it too.)
++        if (!placementController.isPlacementStale() &&
++            (symbolBucketsChanged ||
++             placementController.getPlacement()->inputsChanged(*updateParameters, layersNeedPlacement) ||
++             // The tiles held until their symbols have faded out count placements.
++             std::ranges::any_of(renderSources, [](const auto& entry) { return entry.second->hasFadingTiles(); }))) {
++            placementController.setPlacementStale();
++        }
++
++        renderTreeParameters->placementChanged = placementController.isPlacementStale() &&
++                                                 !placementController.placementIsRecent(
++                                                     updateParameters->timePoint,
++                                                     static_cast<float>(updateParameters->transformState.getZoom()),
++                                                     placementUpdatePeriodOverride);
+         symbolBucketsChanged |= renderTreeParameters->placementChanged;
+         if (renderTreeParameters->placementChanged) {
+             Mutable<Placement> placement = Placement::create(updateParameters, placementController.getPlacement());
+@@ -579,8 +590,6 @@ std::unique_ptr<RenderTree> RenderOrchestrator::createRenderTree(
+             for (const auto& entry : renderSources) {
+                 entry.second->updateFadingTiles();
+             }
+-        } else {
+-            placementController.setPlacementStale();
+         }
+         renderTreeParameters->symbolFadeChange = placementController.getPlacement()->symbolFadeChange(
+             updateParameters->timePoint);
+diff --git a/src/mln/renderer/tile_pyramid.cpp b/src/mln/renderer/tile_pyramid.cpp
+index a457812..ef93a0b 100644
+--- a/src/mln/renderer/tile_pyramid.cpp
++++ b/src/mln/renderer/tile_pyramid.cpp
+@@ -447,6 +447,12 @@ void TilePyramid::addRenderTile(const UnwrappedTileID& tileID, Tile& tile) {
+     renderedTiles.emplace(tileID, tile);
+ }
+ 
++bool TilePyramid::hasFadingTiles() const {
++    // Also those that no placement has seen since they are held.
++    return fadingTiles ||
++           std::ranges::any_of(renderedTiles, [](const auto& entry) { return entry.second.get().holdForFade(); });
++}
++
+ void TilePyramid::updateFadingTiles() {
+     fadingTiles = false;
+     for (auto& entry : renderedTiles) {
+diff --git a/src/mln/renderer/tile_pyramid.hpp b/src/mln/renderer/tile_pyramid.hpp
+index 56eda6a..9dd6e92 100644
+--- a/src/mln/renderer/tile_pyramid.hpp
++++ b/src/mln/renderer/tile_pyramid.hpp
+@@ -71,7 +71,7 @@ public:
+     void clearAll();
+ 
+     void updateFadingTiles();
+-    bool hasFadingTiles() const { return fadingTiles; }
++    bool hasFadingTiles() const;
+ 
+ private:
+     void addRenderTile(const UnwrappedTileID& tileID, Tile& tile);
+diff --git a/src/mln/style/properties.hpp b/src/mln/style/properties.hpp
+index bd82208..47d7670 100644
+--- a/src/mln/style/properties.hpp
++++ b/src/mln/style/properties.hpp
+@@ -30,7 +30,9 @@ public:
+     Transitioning(Value value_, Transitioning<Value> prior_, const TransitionOptions& transition, TimePoint now)
+         : value(std::move(value_)) {
+         // Still modes render at TimePoint::max(): nothing to transition, and the sums below would overflow.
+-        if (transition.isDefined() && now != TimePoint::max()) {
++        // A change of one property makes new transitions for all of its layer: those from a value to itself would only
++        // ask for frames.
++        if (transition.isDefined() && now != TimePoint::max() && (prior_.hasTransition() || prior_.value != value)) {
+             begin = now + transition.delay.value_or(Duration::zero());
+             end = begin + transition.duration.value_or(Duration::zero());
+             prior = {std::move(prior_)};
+diff --git a/src/mln/text/placement.cpp b/src/mln/text/placement.cpp
+index 988c434..11ddfe2 100644
+--- a/src/mln/text/placement.cpp
++++ b/src/mln/text/placement.cpp
+@@ -10,6 +10,7 @@
+ #include <mln/util/instrumentation.hpp>
+ #include <mln/util/math.hpp>
+ 
++#include <algorithm>
+ #include <list>
+ #include <utility>
+ 
+@@ -205,9 +206,25 @@ void Placement::placeLayers(const RenderLayerReferences& layers) {
+         mln::unordered_set<uint32_t> seenCrossTileIDs;
+         placeLayer(*it, seenCrossTileIDs);
+     }
++    placedLayers.reserve(layers.size());
++    for (const RenderLayer& layer : layers) {
++        placedLayers.push_back(layer.getID());
++    }
+     commit();
+ }
+ 
++bool Placement::inputsChanged(const UpdateParameters& now, const RenderLayerReferences& layers) const {
++    if (!updateParameters) return true;
++
++    // Whatever placement can see of the camera is in the projection matrix or the size.
++    const TransformState& placed = updateParameters->transformState;
++    const TransformState& current = now.transformState;
++    return placed.getSize() != current.getSize() || placed.getProjectionMatrix() != current.getProjectionMatrix() ||
++           showCollisionBoxes != static_cast<bool>(now.debugOptions & MapDebugOptions::Collision) ||
++           !std::ranges::equal(
++               placedLayers, layers, [](const std::string& id, const RenderLayer& layer) { return id == layer.getID(); });
++}
++
+ void Placement::placeLayer(const RenderLayer& layer, mln::unordered_set<uint32_t>& seenCrossTileIDs) {
+     for (const BucketPlacementData& data : layer.getPlacementData()) {
+         Bucket& bucket = data.bucket;
+diff --git a/src/mln/text/placement.hpp b/src/mln/text/placement.hpp
+index 881d214..11b82cf 100644
+--- a/src/mln/text/placement.hpp
++++ b/src/mln/text/placement.hpp
+@@ -101,6 +101,8 @@ public:
+     void setPlacement(Immutable<Placement>);
+     const Immutable<Placement>& getPlacement() const { return placement; }
+     void setPlacementStale() { stale = true; }
++    /// Something changed since the last placement that it doesn't show yet.
++    bool isPlacementStale() const { return stale; }
+     bool placementIsRecent(TimePoint now, float zoom, std::optional<Duration> periodOverride = std::nullopt) const;
+     bool hasTransitions(TimePoint now) const;
+ 
+@@ -132,6 +134,9 @@ public:
+ 
+     const CollisionIndex& getCollisionIndex() const;
+     TimePoint getCommitTime() const { return commitTime; }
++    /// Whether placing these layers now could give another result than this placement, as far as the camera, the map's
++    /// options and the layers tell. Changes of the symbols themselves come from the CrossTileSymbolIndex.
++    bool inputsChanged(const UpdateParameters&, const RenderLayerReferences&) const;
+     Duration getUpdatePeriod(float zoom) const;
+ 
+     float zoomAdjustment(float zoom) const;
+@@ -183,6 +188,7 @@ protected:
+     bool isTiltedView() const;
+ 
+     std::shared_ptr<const UpdateParameters> updateParameters;
++    std::vector<std::string> placedLayers;
+     CollisionIndex collisionIndex;
+ 
+     style::TransitionOptions transitionOptions;
+diff --git a/test/map/map.test.cpp b/test/map/map.test.cpp
+index 0d6b67a..d4a9c6a 100644
+--- a/test/map/map.test.cpp
++++ b/test/map/map.test.cpp
+@@ -28,6 +28,7 @@
+ #include <mln/style/image.hpp>
+ #include <mln/style/layers/background_layer.hpp>
+ #include <mln/style/layers/background_layer.hpp>
++#include <mln/style/layers/circle_layer.hpp>
+ #include <mln/style/layers/fill_layer.hpp>
+ #include <mln/style/layers/line_layer.hpp>
+ #include <mln/style/layers/location_indicator_layer.hpp>
+@@ -1867,12 +1868,11 @@ TEST(Map, InvalidUTF8InTile) {
+       }]
+     })STYLE");
+ 
+-    test.observer.didFinishLoadingMapCallback = [&]() {
+-        test.observer.didFinishRenderingFrameCallback = [&](MapObserver::RenderFrameStatus status) {
+-            if (!status.needsRepaint) {
+-                test.runLoop.stop();
+-            }
+-        };
++    // The frame that completes the map can be the last one.
++    test.observer.didFinishRenderingFrameCallback = [&](MapObserver::RenderFrameStatus status) {
++        if (status.mode == MapObserver::RenderMode::Full && !status.needsRepaint) {
++            test.runLoop.stop();
++        }
+     };
+ 
+     test.runLoop.run();
+@@ -2356,6 +2356,70 @@ TEST(Map, LocationIndicatorAccuracyColorsTransition) {
+     EXPECT_GT(countGreenPixels(result), 0u) << "The accuracy border should finish transitioning to green";
+ }
+ 
++TEST(Map, SymbolsArePlacedAgainOnlyAfterAChange) {
++    MapTest<> test{1, MapMode::Continuous};
++    test.map.getStyle().loadJSON(R"STYLE({
++      "version": 8,
++      "transition": {"duration": 0},
++      "sources": {
++        "symbols": {"type": "geojson", "data": {"type": "Point", "coordinates": [0, 0]}},
++        "circle": {"type": "geojson", "data": {"type": "Point", "coordinates": [1, 1]}}
++      },
++      "layers": [
++        {"id": "circle", "type": "circle", "source": "circle"},
++        {"id": "first", "type": "symbol", "source": "symbols", "layout": {"icon-image": "icon"}},
++        {"id": "second", "type": "symbol", "source": "symbols", "layout": {"icon-image": "icon"}}
++      ]
++    })STYLE");
++    test.map.getStyle().addImage(std::make_unique<style::Image>("icon", PremultipliedImage({8, 8}), 1.0f));
++    test.map.jumpTo(CameraOptions().withCenter(LatLng{0, 0}).withZoom(3));
++
++    // Draws until the map comes to rest, after a placement if one is expected. Returns the number of placements.
++    const auto placementsUntilIdle = [&](bool expectPlacement) {
++        int placements = 0;
++        bool done = false;
++        util::Timer timeout;
++        timeout.start(std::chrono::seconds(30), Duration::zero(), [&] {
++            ADD_FAILURE() << "The map didn't come to rest" << (expectPlacement ? " after a placement" : "");
++            done = true;
++            test.runLoop.stop();
++        });
++        test.observer.didFinishRenderingFrameCallback = [&](MapObserver::RenderFrameStatus status) {
++            placements += status.placementChanged;
++            if (status.mode == MapObserver::RenderMode::Full && !status.needsRepaint &&
++                (placements > 0 || !expectPlacement)) {
++                done = true;
++                test.runLoop.stop();
++            }
++        };
++        // A second stop() of the previous round can end a run early.
++        while (!done) test.runLoop.run();
++        test.observer.didFinishRenderingFrameCallback = {};
++        return placements;
++    };
++
++    placementsUntilIdle(true);
++
++    // A change that has nothing to do with symbols needs no placement, however recent the last one is.
++    static_cast<CircleLayer*>(test.map.getStyle().getLayer("circle"))->setCircleColor(Color::red());
++    EXPECT_EQ(0, placementsUntilIdle(false));
++
++    // Changes of the symbols, their layers and the camera do.
++    static_cast<GeoJSONSource*>(test.map.getStyle().getSource("symbols"))
++        ->setGeoJSON(Geometry<double>{Point<double>{5, 5}});
++    placementsUntilIdle(true);
++
++    test.map.getStyle().getLayer("second")->setVisibility(VisibilityType::None);
++    placementsUntilIdle(true);
++
++    test.map.jumpTo(CameraOptions().withBearing(30.0));
++    placementsUntilIdle(true);
++
++    // The tiles of another zoom level replace these, which are held until their symbols have faded out.
++    test.map.jumpTo(CameraOptions().withZoom(5));
++    placementsUntilIdle(true);
++}
++
+ TEST(Map, RenderingStatisticsTrackDrawsAcrossFrames) {
+     MapTest<> test;
+     test.map.getStyle().loadJSON(R"({"version":8,"sources":{"points":{"type":"geojson","data":{
+diff --git a/test/style/properties.test.cpp b/test/style/properties.test.cpp
+index 3c0532c..d690e8a 100644
+--- a/test/style/properties.test.cpp
++++ b/test/style/properties.test.cpp
+@@ -75,6 +75,21 @@ TEST(TransitioningPropertyValue, EvaluateTransitionedConstantWithDelay) {
+     ASSERT_FLOAT_EQ(1.0f, evaluate(t1, 2500ms));
+ }
+ 
++TEST(TransitioningPropertyValue, NoTransitionToTheSameValue) {
++    TransitionOptions transition;
++    transition.duration = {1000ms};
++
++    using Property = Transitioning<PropertyValue<float>>;
++    const Property t0{PropertyValue<float>(0.0f)};
++
++    EXPECT_FALSE((Property{PropertyValue<float>(0.0f), t0, transition, TimePoint::min()}.hasTransition()));
++
++    // One that is under way goes on.
++    const Property t1{PropertyValue<float>(1.0f), t0, transition, TimePoint::min()};
++    EXPECT_TRUE(t1.hasTransition());
++    EXPECT_TRUE((Property{PropertyValue<float>(1.0f), t1, transition, TimePoint::min()}.hasTransition()));
++}
++
+ TEST(TransitioningDataDrivenPropertyValue, Evaluate) {
+     TransitionOptions transition;
+     transition.delay = {1000ms};

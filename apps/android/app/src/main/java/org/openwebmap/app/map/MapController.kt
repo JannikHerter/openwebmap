@@ -33,6 +33,11 @@ import okhttp3.Call
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.geometry.LatLngBounds
+import org.maplibre.android.location.LocationIndicatorLayer
+import org.maplibre.android.location.LocationPropertyFactory.bearing
+import org.maplibre.android.location.LocationPropertyFactory.bearingImage
+import org.maplibre.android.location.LocationPropertyFactory.location
+import org.maplibre.android.location.LocationPropertyFactory.perspectiveCompensation
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.expressions.Expression
@@ -96,6 +101,7 @@ import org.maplibre.android.style.layers.PropertyFactory.lineOpacity
 import org.maplibre.android.style.layers.PropertyFactory.lineWidth
 import org.maplibre.android.style.layers.PropertyFactory.visibility
 import org.maplibre.android.style.layers.SymbolLayer
+import org.maplibre.android.style.layers.TransitionOptions
 import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.geojson.Feature
 import org.maplibre.geojson.MultiPolygon
@@ -213,6 +219,7 @@ private const val SRC_MARKERS = "owm-markers"
 private const val SRC_SKETCH = "owm-sketch"
 private const val SRC_ME = "owm-me"
 private const val LAYER_ME_DOT = "owm-me-dot"
+private const val LAYER_ME_CONE = "owm-me-cone"
 private const val SRC_RADAR = "owm-radar"
 private const val SRC_AIR = "owm-air"
 private const val LAYER_AIR = "owm-air-stations"
@@ -302,7 +309,10 @@ data class MePuck(
     val bearing: Double?,
     val heading: Double? = null,
     val icon: NavigationIcon? = null,
-)
+) {
+    /** The radius of the circle around the dot; null: too precise for one to show, or navigating. */
+    val circleM: Double? get() = accuracyM?.takeIf { it > 15 && bearing == null }
+}
 
 fun NavState.navigationPuck(heading: Double? = null): MePuck? {
     val at = position ?: return null
@@ -356,6 +366,7 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
     private var dragged: Pair<WaypointHit, LngLat>? = null
     private var sketch: List<Sketch> = emptyList()
     private var me: MePuck? = null
+    private var beam: LocationIndicatorLayer? = null
     private val navigationIcons = HashSet<NavigationIcon>()
     private var trafficVisible = true
     private var backdropShown = false
@@ -854,8 +865,8 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
     }
 
     private fun addOverlays(style: Style) {
-        fun overlay(id: String, data: FeatureCollection, enabled: Boolean = true): MapOverlay =
-            MapOverlay(id, data, enabled).also {
+        fun overlay(id: String, data: FeatureCollection, enabled: Boolean = true, synchronous: Boolean = false): MapOverlay =
+            MapOverlay(id, data, enabled, synchronous).also {
                 overlays[id] = it
                 style.addSource(it.source)
             }
@@ -1113,7 +1124,8 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
         style.addImage(IMG_TRANSIT_BADGE, transitBadge(), true)
         navigationIcons.clear()
         style.addImage(IMG_CONE, coneBitmap())
-        val puck = overlay(SRC_ME, meFeatures(style))
+        // at once, so that the dot moves together with the beam, which is no feature
+        val puck = overlay(SRC_ME, meFeatures(style), synchronous = true)
         puck.above(
             CircleLayer("owm-me-accuracy", SRC_ME).withProperties(
                 circleColor("#3b82f6"),
@@ -1124,16 +1136,17 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
             ).withFilter(Expression.has("r0")),
         )
         // the way the phone points: under the dot, flat on the map
-        puck.above(
-            SymbolLayer("owm-me-cone", SRC_ME).withProperties(
-                iconImage(IMG_CONE),
-                iconRotate(get("heading")),
-                iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP),
-                iconPitchAlignment(Property.ICON_PITCH_ALIGNMENT_MAP),
-                iconAllowOverlap(true),
-                iconIgnorePlacement(true),
-            ).withFilter(Expression.has("heading")),
-        )
+        // The compass turns it many times a second. As a symbol, each turn made MapLibre place
+        // every label of the map again, and draw it at full speed until that was done.
+        beam = LocationIndicatorLayer(LAYER_ME_CONE).also {
+            val atOnce = TransitionOptions(0, 0)
+            it.setBearingTransition(atOnce)
+            it.setLocationTransition(atOnce)
+            // half of the perspective, as for symbols that lie on the map
+            it.setProperties(bearingImage(IMG_CONE), perspectiveCompensation(0.5f))
+            style.addLayer(it)
+        }
+        syncBeam()
         puck.above(
             CircleLayer(LAYER_ME_DOT, SRC_ME).withProperties(
                 circleColor("#2563eb"),
@@ -1370,8 +1383,7 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
             if (navigationIcons.add(icon)) style.addImage(icon.image, navigationBitmap(icon.drawable))
             props.addProperty("vehicle", icon.image)
         }
-        puck.heading?.let { props.addProperty("heading", it) }
-        puck.accuracyM?.takeIf { it > 15 && puck.bearing == null }?.let { accuracy ->
+        puck.circleM?.let { accuracy ->
             // pixels per metre at zoom 0 at this latitude (512 px tiles)
             val perMetre = 512 / (2 * PI * 6_378_137 * cos(puck.at.lat * PI / 180))
             props.addProperty("r0", accuracy * perMetre)
@@ -1451,9 +1463,25 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
 
     fun setMe(puck: MePuck?) {
         if (puck == me) return
+        val before = me
         me = puck
         val loaded = style ?: return
+        syncBeam()
+        // At rest the compass and the accuracy still change: nothing to draw but the beam.
+        if (puck?.copy(heading = null, accuracyM = puck.circleM) == before?.copy(heading = null, accuracyM = before.circleM)) return
         overlays[SRC_ME]?.setGeoJson(meFeatures(loaded))
+    }
+
+    /** Turns the beam to where the phone points, at the position; hidden while that isn't known. */
+    private fun syncBeam() {
+        val beam = beam ?: return
+        val puck = me
+        val heading = puck?.heading
+        if (puck == null || heading == null) {
+            beam.setProperties(visibility(Property.NONE))
+        } else {
+            beam.setProperties(visibility(Property.VISIBLE), location(arrayOf(puck.at.lat, puck.at.lon, 0.0)), bearing(heading))
+        }
     }
 
     /**
