@@ -231,7 +231,7 @@ class Stitcher:
             tiles, inv = np.unique(a & U(0x1FFFFFF), return_inverse=True)
             return np.array([self.owner(u) for u in tiles.tolist()])[inv]
 
-        key = lambda x: ((x & 7), (x >> 3) & 0x3FFFFF, x >> 25)
+        key = lambda x: (-(x & 7), (x >> 3) & 0x3FFFFF, x >> 25)
         new_ids, new_cir, changed = [], [], False
         for i in range(25):
             rows = []
