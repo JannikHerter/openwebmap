@@ -6,6 +6,7 @@ import {
   emptyStats,
   nameCase,
   OVERTURE_COUNTRIES,
+  OVERTURE_STATES,
   type OvertureCountry,
   parseRow,
   sameStreet,
@@ -35,6 +36,40 @@ const line = (c: OvertureCountry, ...args: Parameters<typeof row>) => {
 
 describe("Overture's addresses, per country", () => {
   it.each<[OvertureCountry, Parameters<typeof row>, string | undefined]>([
+    // Germany: the village in brackets or behind (or before) a comma, or a code; "Str."
+    [
+      "de",
+      ["Hauptstraße (Hohlstedt)", "40", { unit: "C", levels: "ST>Wallhausen" }],
+      "Hauptstraße 40c, Hohlstedt, Wallhausen",
+    ],
+    [
+      "de",
+      ["An den Teichen, Carum", "7", { levels: "NI>Bakum" }],
+      "An den Teichen 7, Carum, Bakum",
+    ],
+    [
+      "de",
+      ["Hinnenkamp, Burgstraße", "1", { levels: "NI>Damme, Stadt" }],
+      "Burgstraße 1, Hinnenkamp, Damme",
+    ],
+    ["de", ["Gagern, Zum Anger", "30", { levels: "MV>Gagern" }], "Zum Anger 30, , Gagern"],
+    ["de", ["Friedenstraße (NB)", "2", { levels: "HE>Wetzlar" }], "Friedenstraße 2, , Wetzlar"],
+    [
+      "de",
+      ["Berner Straße (34-56)", "40", { levels: "NI>Lemwerder" }],
+      "Berner Straße 40, , Lemwerder",
+    ],
+    [
+      "de",
+      ["Tessiner Str. (Petschow)", "3", { levels: "MV>Lieblingshof" }],
+      "Tessiner Straße 3, Petschow, Lieblingshof",
+    ],
+    [
+      "de",
+      ["Dahlienweg", "9a", { pc: "28219", levels: "HB>Stadtgemeinde Bremen" }],
+      "Dahlienweg 9a, , 28219 Bremen",
+    ],
+    ["de", ["Große Kiesau 5/", "6", { levels: "SH>Lübeck, Hansestadt" }], undefined],
     // the exponent of the number in its own column, capitals, an accent as an apostrophe
     [
       "it",
@@ -197,7 +232,20 @@ describe("a street's addresses", () => {
 // The licences ask for a source note: each country's dataset, named in the legal notice in six
 // languages and in the Android app's four, with the release of Overture that the script takes.
 describe("the source notes", () => {
-  const DATASETS: Record<OvertureCountry, string> = {
+  const DATASETS: Record<OvertureCountry, string | string[]> = {
+    // each state of it is a publisher of its own
+    de: [
+      "GeoBasis-DE/LGB (2026)",
+      "GeoBasis-DE / Landesamt GeoInformation Bremen",
+      "Freie und Hansestadt Hamburg, Landesbetrieb Geoinformation und Vermessung",
+      "Hessische Verwaltung für Bodenmanagement und Geoinformation",
+      "GeoBasis-DE/MV",
+      "GeoBasis-DE/LGLN 2026",
+      "GeoBasis DE/LVGL-SL (2026)",
+      "GeoBasis-DE / LVermGeo ST",
+      "GeoBasis-DE/LVermGeo SH",
+      "GDI-Th",
+    ],
     ee: "Aadressiandmete süsteem",
     es: "scne.es",
     fi: "Ryhti",
@@ -224,6 +272,8 @@ describe("the source notes", () => {
     const text = read(file);
     expect(release).toBeDefined();
     expect(text).toContain(release);
-    for (const c of OVERTURE_COUNTRIES) expect(text).toContain(DATASETS[c]);
+    for (const c of OVERTURE_COUNTRIES)
+      for (const d of [DATASETS[c]].flat()) expect(text).toContain(d);
+    expect(DATASETS.de).toHaveLength(OVERTURE_STATES.de?.length ?? 0);
   });
 });

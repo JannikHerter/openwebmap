@@ -8,7 +8,8 @@
 #
 # The countries whose registers we don't read ourselves come from Overture Maps' `addresses`
 # theme, all in one format (docs/data-sources/addresses.md#overture): as ov-<country>.jsonl.zst,
-# for the countries of regions.sh that the converter has rules for.
+# for the countries of regions.sh that the converter has rules for, and the German states that
+# aren't in the list below (ov-de).
 #
 # ~760 MB of downloads, ~2.8 GB converted, ~4 min. A file younger than ADDRESSES_MAX_AGE_DAYS
 # (default 30; the German states publish quarterly, BOSA and Luxembourg weekly) is kept. A

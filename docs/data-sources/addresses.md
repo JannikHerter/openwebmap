@@ -208,6 +208,15 @@ have another first answer than before for "street number, town", most of them an
 of the same address or a second street of the name in the town. The register's point is 1–9 m
 from OSM's house in the middle, 95 % within 60 m.
 
+### Germany's other states
+
+The theme has fifteen of the sixteen states (Bavaria publishes no addresses). Five we read
+ourselves (above); `ov-de` has the other ten (`OVERTURE_STATES`), in use since Germany is in
+`regions.sh`. Measured on @@RUN@@ with 1,000 addresses per state, an index of Germany with the
+five registers before, the ten states added after:
+
+@@TABLE@@
+
 ### Left out
 
 | Country | Covered by OSM alone | Why |
@@ -219,7 +228,6 @@ from OSM's house in the middle, 95 % within 60 m.
 | Serbia | 96.7 % | 76,852 of 2.5 M were new |
 | Czechia | 87.9 % | a village numbers its houses and its holiday cottages apart ("45", "ev. 45"), and Overture's rows don't say which: of 121 addresses that seemed to be missing, a third of those looked at stand in OSM as "ev. 45", and 48 of 2,697 houses OSM has got another first answer, most of them an address of the same number 1–3 km away |
 | Lithuania | 93.6 % | towns in the genitive ("Plikių" for Plikiai): 64,915 addresses would show a town's name nobody writes |
-| Germany | not measured | the theme has the ten states we have no register of; left for later |
 
 ### Size and time
 
@@ -255,12 +263,17 @@ them is not. The rules per country:
   Cipressino". Portugal's abbreviated types are spelled out ("TV" → "Travessa"), Spain's
   article is put back in front ("CALLE PRADO DEL" → "Calle del Prado"). The Balearic Islands'
   part of Spain's register says "PUERTO" for every street ("PUERTO MAJOR" is Carrer Major).
-- **The number in another column**: Italy's and Spain's letters ("157" + "E"). A flat in that
+- **The number in another column**: Italy's and Spain's letters ("157" + "E"), Saxony-Anhalt's
+  and Saarland's, there written small ("40c"). A flat in that
   column is left out, so its house is written once.
 - **Not an address somebody can look for**: no number ("S-N"), a farm's name as a number
   (Estonia), Spain's cadastral sectors and plots ("DISEMINADOS", "PARCELA 12").
 - **Villages without street names** (Slovakia, Poland): the number belongs to the
   village, which stands in for the street, as in OSM's `addr:place`.
+- **The village in the street's name** (Germany): "Hauptstraße (Hohlstedt)", "An den Teichen,
+  Carum" become the street and the locality; codes and number ranges in brackets go. Lübeck's
+  courtyards ("Große Kiesau 5/") are left out. In Mecklenburg-Vorpommern the "town" is the
+  cadastral district; it shows only on the 0.4 % of addresses whose street OSM lacks.
 - **Repeated**: the same number of a street within 150 m is one house (a flat, an entrance).
 - **Guessed points**: a point that four or more numbers of a street share is the street's, not
   a house's. Those are left out: the search then shows the street, which is honest.
@@ -288,6 +301,28 @@ CC BY 4.0: Italy (Istat and Agenzia delle Entrate, ANNCSU), Spain ("CC BY 4.0 sc
 Portugal, Slovenia, Finland. CC0: Estonia, Slovakia. Licence Ouverte 2.0:
 France (Base Adresse Nationale). The others have terms of their own:
 
+- **Germany's states**, each at its publisher:
+  - Brandenburg: "Alle digitalen Geobasisdaten des Landes Brandenburg sind Open Data"
+    ([LGB](https://geobasis-bb.de/lgb/de/geodaten/kosten-lizenzen/)); dl-de/by-2-0, "© GeoBasis-DE/LGB"
+    (Verordnung GVBl. II/2020 Nr. 2, § 3).
+  - Bremen: "Adressdaten (Hauskoordinaten ohne Postleitzahlen)" are open data, for which "gilt an
+    Stelle der AGNB die Lizenz Creative Commons BY 4.0" ([decree of 2024-05-22](https://geo.bremen.de/sixcms/media.php/13/2024-05-22_Verf%C3%BCgung_BetroffeneGeobasisdaten_DVO_hvD.pdf)).
+  - Hamburg: "Datenlizenz Deutschland Namensnennung 2.0", Freie und Hansestadt Hamburg,
+    Landesbetrieb Geoinformation und Vermessung ([record](https://suche.transparenz.hamburg.de/dataset/alkis-adressen-hamburg6)).
+  - Hesse: "Jede Nutzung der Geobasisdaten … ist ohne Einschränkung oder Bedingung erlaubt"
+    ([HVBG](https://hvbg.hessen.de/open-data), which lists "Georeferenzierte Gebäudeadresse").
+  - Mecklenburg-Vorpommern: all downloads without a price are CC BY 4.0; the note
+    "©GeoBasis-DE/MV/CC BY 4.0 (Quelle verändert)" ([terms](https://laiv.geodaten-mv.de/afgvk/Sonstiges/Nutzungsbedingungen)).
+  - Lower Saxony: open data "können unter den Bedingungen der Lizenz „Creative Commons“
+    (CC-BY 4.0) kostenfrei intern und extern genutzt werden", "© GeoBasis-DE/LGLN Jahr, Daten
+    geändert" ([AGNB, no. 7](https://www.lgln.niedersachsen.de/download/59483/Allgemeine_Geschaefts-_und_Nutzungsbedingungen_AGNB_.pdf)).
+  - Saarland: dl-de/by-2-0, "© GeoBasis DE/LVGL-SL (Jahr)" (the dataset's metadata).
+  - Saxony-Anhalt: the free data (among them "Gebäudereferenzen", which these are: without
+    postcodes) are dl-de/by-2-0 ([open data](https://www.lvermgeo.sachsen-anhalt.de/de/gdp-open-data.html)).
+  - Schleswig-Holstein: CC BY 4.0, "©GeoBasis-DE/LVermGeo SH/CC BY 4.0 (Quelle verändert)"
+    ([terms](https://geodaten.schleswig-holstein.de/gaialight-sh/_apps/dladownload/lizenz.html)).
+  - Thuringia: "Lizenz: Creative Commons BY 4.0 … Namensnennung: © GDI-Th" ([record](https://geomis.geoportal-th.de/geonetwork/srv/api/records/666deaca-27ec-4fdf-91b0-253bff94b738));
+    Overture's list still says dl-de/by-2-0.
 - **Portugal** (INE, "Base Nacional de Moradas", [record in the national geodata
   catalogue](https://snig.dgterritorio.gov.pt/rndg/srv/por/catalog.search#/metadata/1b772914-e3e9-4663-8557-a6aef5aa596a)):
   "Acesso público sem restrições", "Licença de utilização - CC-BY-4.0".
