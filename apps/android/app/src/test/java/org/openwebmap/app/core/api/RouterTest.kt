@@ -2142,21 +2142,38 @@ class RouterTest {
     @Test
     fun `the limit of each vehicle (valhalla-limits_sh)`() {
         assertEquals(300_000.0, routeLimitM(TravelMode.WALK, RouteOptions()), 0.0)
-        assertEquals(300_000.0, routeLimitM(TravelMode.BIKE, RouteOptions()), 0.0)
+        assertEquals(1_000_000.0, routeLimitM(TravelMode.BIKE, RouteOptions()), 0.0)
         for (vehicle in listOf(Vehicle.CAR, Vehicle.TRUCK, Vehicle.MOTORCYCLE)) {
             assertEquals(ROAD_ROUTE_LIMIT_M, routeLimitM(TravelMode.CAR, RouteOptions(vehicle = vehicle)), 0.0)
         }
         assertEquals(300_000.0, routeLimitM(TravelMode.CAR, RouteOptions(vehicle = Vehicle.SCOOTER)), 0.0)
+        // a rider's own speed: far from the bike's usual one the router has no lower bounds
+        fun ride(bike: BikeType, kph: Double) =
+            routeLimitM(TravelMode.BIKE, RouteOptions(bikeType = bike, speeds = mapOf(TravelMode.BIKE to kph)))
+        for ((bike, kph) in listOf(BikeType.ROAD to 28.0, BikeType.CITY to 16.0, BikeType.CITY to 25.0)) {
+            assertEquals(1_000_000.0, ride(bike, kph), 0.0)
+        }
+        for ((bike, kph) in listOf(BikeType.ROAD to 40.0, BikeType.CITY to 15.0, BikeType.MOUNTAIN to 25.0)) {
+            assertEquals(300_000.0, ride(bike, kph), 0.0)
+        }
     }
 
     @Test
-    fun `a bike trip may be 300 km, a car trip any length`() = runTest {
+    fun `a bike trip may be 1,000 km, a car trip any length`() = runTest {
         http.on("/api/route/route") { ok(fixture("route/koeln-bike.json")) }
         val amsterdam = LngLat(4.9, 52.37)
         val berlin = LngLat(13.4, 52.52)
+        val lisbon = LngLat(-9.14, 38.71)
         assertEquals(1, router.routes(listOf(dom, amsterdam), TravelMode.BIKE, RouteOptions()).size)
-        assertTrue(failure { router.routes(listOf(dom, berlin), TravelMode.BIKE, RouteOptions()) }.tooFar)
-        assertEquals(1, router.routes(listOf(dom, berlin), TravelMode.CAR, RouteOptions()).size)
+        val far = router.routes(listOf(dom, berlin), TravelMode.BIKE, RouteOptions())
+        assertEquals(1, far.size)
+        assertTrue(failure { router.routes(listOf(dom, lisbon), TravelMode.BIKE, RouteOptions()) }.tooFar)
+        assertEquals(1, router.routes(listOf(dom, lisbon), TravelMode.CAR, RouteOptions()).size)
+        // nobody asked for such a ride yet, and it is a search of seconds: no tab time, no probes
+        http.requests.clear()
+        assertNull(router.modeDurations(listOf(dom, berlin), RouteOptions(), TravelMode.CAR)[TravelMode.BIKE])
+        assertEquals(emptyList<Route>(), router.moreAlternatives(far, listOf(dom, berlin), RouteOptions()))
+        assertEquals(emptyList<Request>(), http.requests.filter { "bicycle" in it.toString() })
     }
 
     @Test

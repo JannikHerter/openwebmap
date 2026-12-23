@@ -496,7 +496,10 @@ On a 32 GB machine that fits; on a smaller one add swap/zram as a safety net (e.
 other: `STEPS="tiles search" …` then `STEPS=routing …`. On a serving box, run the whole update
 on another machine with `scripts/data/remote-build.sh` (docs/hosting.md#updating-data).
 Single steps: `scripts/data/import-geocoder.sh` (`import-photon.sh` for the Photon fallback),
-`scripts/data/build-routing.sh [build|swap|rollback]`.
+`scripts/data/build-routing.sh [build|swap|rollback|bounds]`. The build ends with the router's lower
+bounds for long routes ([ADR 0023](decisions/0023-lower-bounds-for-long-routes.md)), computed by our
+Valhalla image, which is compiled first if it isn't there (about ten minutes, once per version).
+`bounds` computes them for a graph that has none.
 
 By default the gateway on `:8080` forwards `/api/traffic` to a traffic service on the host
 (`pnpm dev:traffic`). To run it in Docker instead (as in production):

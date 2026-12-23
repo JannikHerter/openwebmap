@@ -12,6 +12,7 @@ on:
   pull_request:
     paths:
       - .github/workflows/dev-routing.yml
+      - infra/valhalla/**
 permissions:
   contents: read
 
@@ -40,6 +41,14 @@ jobs:
           cd data/valhalla-next
           du -h valhalla_tiles.tar traffic.tar
           for file in valhalla.json admins.sqlite timezones.sqlite; do test -s "$file"; done
+          ls -l lower-bounds
+          test "$(ls lower-bounds/*.bounds | wc -l)" = 5
+      - name: Compare the lower bounds with the graph (ADR 0023)
+        run: |
+          mkdir check
+          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/data/valhalla-next:/custom_files:ro" -v "$PWD/check:/check" \
+            --entrypoint valhalla_build_lower_bounds "$(docker compose -f infra/docker-compose.yml config --images valhalla)" \
+            --check /custom_files/valhalla.json /check 4 road bicycle-city
       - uses: actions/upload-artifact@v7
         with:
           name: routing-${{ env.COUNTRY }}
@@ -49,5 +58,6 @@ jobs:
             data/valhalla-next/valhalla.json
             data/valhalla-next/admins.sqlite
             data/valhalla-next/timezones.sqlite
+            data/valhalla-next/lower-bounds
           retention-days: 1
           if-no-files-found: error

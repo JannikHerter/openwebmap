@@ -3,5 +3,5 @@ package org.openwebmap.app.core.geo
 
 val REGION_BOUNDS = BBox(2.5, 45.8, 17.2, 55.1)
 val COUNTRIES_BOUNDS = BBox(2.54, 45.82, 17.16, 55.06)
-internal const val ROAD_ROUTE_LIMIT_M = 1500000.0
+internal const val ROAD_ROUTE_LIMIT_M = 5000000.0
 internal val ADDITIONAL_AREAS = listOf<CountryArea>()

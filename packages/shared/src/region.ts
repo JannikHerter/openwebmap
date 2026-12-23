@@ -2,4 +2,4 @@
 export const REGION_CODES = ["de", "nl", "be", "lu", "at", "ch", "li"] as const;
 export const REGION_BOX = [2.5, 45.8, 17.2, 55.1] as const;
 export const INITIAL_BOX = [2.54, 45.82, 17.16, 55.06] as const;
-export const ROAD_ROUTE_LIMIT_M = 1500000;
+export const ROAD_ROUTE_LIMIT_M = 5000000;

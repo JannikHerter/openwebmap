@@ -21,10 +21,11 @@ c = json.load(open(path))
 sl = c["service_limits"]
 for costing in ("auto", "truck", "motorcycle"):
     sl[costing].update(max_distance=road_limit, max_locations=10)
-sl["bicycle"].update(max_distance=300_000, max_locations=10)
-# Walking as far as cycling: a walk costs Valhalla about half of a bike route of the same
-# distance (benchmark 2026-12-10, 22 city pairs up to 255 km: at most 5 s and 0.6 GB per
-# walk; the bike up to 8 s). Keep apps/web valhalla.ts and the Android Router.kt in step.
+# With the lower bounds (below) a ride of 1,000 km takes about as long as one of 300 km did.
+sl["bicycle"].update(max_distance=1_000_000, max_locations=10)
+# Walks have no lower bounds: 300 km cost Valhalla about half of what a bike route did without
+# them (benchmark 2026-12-10, 22 city pairs up to 255 km: at most 5 s and 0.6 GB per walk; the
+# bike up to 8 s). Keep apps/web valhalla.ts and the Android Router.kt in step.
 sl["pedestrian"].update(max_distance=300_000, max_locations=10)
 sl["motor_scooter"].update(max_distance=300_000, max_locations=10)
 # Matrices (sources_to_targets, optimized_route): the app needs at most 6×6 stops
@@ -41,6 +42,13 @@ if "breakage_distance" not in custom:
     custom.append("breakage_distance")
 sl["isochrone"].update(max_contours=2, max_time_contour=60, max_distance=25_000)
 sl["max_alternates"] = 2
+# The lower bounds for long routes (build-routing.sh, ADR 0023). A route they don't fit (none
+# built yet, a bike rider's own speed far from the profile's, a ride weighed another way for an
+# alternative) may only be as long as before them: over all stops as the crow flies, in meters.
+c["thor"]["lower_bounds"] = {
+    "directory": "/custom_files/lower-bounds",
+    "required_beyond": {"auto": 1_500_000, "truck": 1_500_000, "motorcycle": 1_500_000, "bicycle": 300_000},
+}
 # Free the per-thread search memory (edge labels, reserved for up to millions of labels per
 # algorithm) after each request instead of keeping it: a long-running Valhalla otherwise
 # holds 1-2.7 GB of anonymous memory that it never uses again, which squeezes out the tile

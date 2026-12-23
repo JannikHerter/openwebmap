@@ -7,6 +7,8 @@
 #   SWAP=0 scripts/data/build-routing.sh     build only; swap later with: ... swap
 #   scripts/data/build-routing.sh swap       swap a finished build in
 #   scripts/data/build-routing.sh rollback   go back to data/valhalla-old
+#   scripts/data/build-routing.sh bounds     (re)build only the lower bounds: for the finished
+#                                            build if there is one, else for the current graph
 #
 # Env: VALHALLA_BUILD_THREADS (default: all cores), BUILD_ELEVATION=0 to build without
 # elevation, VALHALLA_BUILD_CACHE_MB (tile cache per thread, default 200),
@@ -14,7 +16,8 @@
 # VALHALLA_BUILD_MEMORY (a memory limit for the build container, e.g. 8g; default none),
 # VALHALLA_BUILD_STORAGE=btrfs-zstd (compress only temporary files and loose tiles on
 # Btrfs, then keep just the archives; docs/research/2026-12-routing-build-capacity.md),
-# VALHALLA_BUILD_CONTAINER (its name). 24 min for DE + NL + BE + LU with 6 threads (incl.
+# VALHALLA_BUILD_CONTAINER (its name), VALHALLA_IMAGE (our Valhalla image with the program for
+# the lower bounds, default: the one the stack runs, built if it isn't there). 24 min for DE + NL + BE + LU with 6 threads (incl.
 # the first elevation download); peak RAM ~10–12 GB with Valhalla's 1 GB tile cache.
 #
 # Memory (docs/research/2026-12-routing-build-scale.md): most of the build's peak is each
@@ -28,6 +31,12 @@
 # memory and tiles in active use. A container memory limit also makes the kernel
 # write back memory-mapped temporary files under pressure. The container prints its
 # peak at the end.
+#
+# Lower bounds (infra/valhalla/lower-bounds, ADR 0023): files next to the graph that let the
+# router find long routes quickly. They belong to exactly this graph, so they are built with
+# it and swapped with it. Without them the router works as before, and refuses the routes that
+# would take it minutes (valhalla-limits.sh). So a failure here is only a warning: fix it, then
+# run `build-routing.sh bounds`.
 #
 # Elevation (SRTM-based Skadi tiles, 1°×1°, from the public AWS "elevation-tiles-prod"
 # bucket) is stored in data/valhalla-elevation, outside the graph directory, so it survives
@@ -194,8 +203,48 @@ PY
   if [[ $elev_env == True ]]; then
     log "elevation: $(find "$ELEVATION/" -name '*.hgt' | wc -l) tiles, $(du -sh "$ELEVATION/" | cut -f1)"
   fi
+  build_bounds "$NEXT" || echo "WARNING: no lower bounds, long routes won't work — fix it, then run $0 bounds" >&2
   mv -T "$NEXT" "$READY"
   log "graph built in $(((SECONDS - started) / 60)) min"
+}
+
+# <graph directory>/lower-bounds, whole or not at all. The files that are there stay in use
+# until the new ones are complete.
+build_bounds() {
+  local graph=$1 image=${VALHALLA_IMAGE:-} started=$SECONDS
+  if [[ -z $image ]]; then
+    image="$("${COMPOSE[@]}" config --images valhalla)" || return 1
+    if ! docker image inspect "$image" >/dev/null 2>&1; then
+      log "building the Valhalla image (about ten minutes)"
+      "${COMPOSE[@]}" build valhalla || return 1
+    fi
+  fi
+  local threads="${VALHALLA_BUILD_THREADS:-$(nproc)}" limit=()
+  [[ -n ${VALHALLA_BUILD_MEMORY:-} ]] && limit=(--memory "$VALHALLA_BUILD_MEMORY" --memory-swap "$VALHALLA_BUILD_MEMORY")
+  log "computing the lower bounds for long routes"
+  rm -rf "$graph/lower-bounds.building"
+  mkdir "$graph/lower-bounds.building" || return 1
+  docker run --rm --user "$(id -u):$(id -g)" "${limit[@]}" -v "$graph:/custom_files" \
+    --entrypoint valhalla_build_lower_bounds "$image" \
+    /custom_files/valhalla.json /custom_files/lower-bounds.building "$threads" || return 1
+  rm -rf "$graph/lower-bounds"
+  mv "$graph/lower-bounds.building" "$graph/lower-bounds" || return 1
+  log "lower bounds: $(du -sh "$graph/lower-bounds" | cut -f1) in $(((SECONDS - started) / 60)) min"
+}
+
+# For a graph that is there already.
+bounds() {
+  if [[ -s "$READY/valhalla_tiles.tar" ]]; then
+    build_bounds "$READY"
+    return
+  fi
+  [[ -s "$CUR/valhalla_tiles.tar" ]] || { echo "no graph in $CUR" >&2; exit 1; }
+  build_bounds "$CUR"
+  "$ROOT/scripts/data/valhalla-limits.sh"
+  if [[ -n "$("${COMPOSE[@]}" ps -q valhalla 2>/dev/null)" ]]; then
+    "${COMPOSE[@]}" restart valhalla
+    wait_for_valhalla
+  fi
 }
 
 # admins.sqlite from the region's boundaries + complete country relations (see header)
@@ -324,5 +373,6 @@ case "${1:-build}" in
     ;;
   swap) swap ;;
   rollback) rollback ;;
-  *) echo "usage: $0 [build|swap|rollback]" >&2; exit 1 ;;
+  bounds) bounds ;;
+  *) echo "usage: $0 [build|swap|rollback|bounds]" >&2; exit 1 ;;
 esac

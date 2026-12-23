@@ -31,10 +31,11 @@ OVERTURE_COUNTRIES=("${COUNTRY_CODES[@]^^}")
 # (pass the new graph's admins.sqlite for additional countries) and export-native-style.
 # west,south,east,north — full detail rectangle, including the space between countries
 TILES_BBOX="2.5,45.8,17.2,55.1"
-# Sum of straight-line legs for cars, trucks and motorcycles. Benchmark the longest
-# trips before raising this: ordinary far-apart endpoints can already take seconds.
+# Sum of straight-line legs for cars, trucks and motorcycles (Lisbon to Helsinki: 3,360 km).
+# The router's lower bounds make these fast (build-routing.sh, ADR 0023); without them
+# valhalla-limits.sh stops at 1,500 km.
 # shellcheck disable=SC2034 # valhalla-limits.sh and region-clients.ts
-ROAD_ROUTE_LIMIT_M=1500000
+ROAD_ROUTE_LIMIT_M=5000000
 # Opt-in, off by default: TILES_REGION=<GeoJSON Polygon/MultiPolygon file> makes the basemap
 # and terrain extracts (download.sh tiles, download-terrain.sh) follow that outline instead
 # of the bbox, e.g. DE, NL, BE and LU + 10 km: basemap 9.4 → 7.6 GB, terrain 1.5 → 1.1 GB.

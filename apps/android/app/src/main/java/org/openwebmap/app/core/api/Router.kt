@@ -792,14 +792,28 @@ private val COSTING_LIMIT_M = mapOf(
     "truck" to ROAD_ROUTE_LIMIT_M,
     "motorcycle" to ROAD_ROUTE_LIMIT_M,
     "motor_scooter" to 300_000.0,
-    "bicycle" to 300_000.0,
+    "bicycle" to 1_000_000.0,
     "pedestrian" to 300_000.0,
 )
 
+/**
+ * A ride beyond this is a search of seconds even with the router's lower bounds (ADR 0023), so
+ * only someone who opens the Bike tab gets one, without the extra searches for alternatives. The
+ * router refuses it when the bounds don't fit (`required_beyond` in valhalla-limits.sh): they
+ * are made for Valhalla's speeds of the four bikes (km/h) and help from 0.85 to 1.4 times that
+ * (web: valhalla.ts).
+ */
+private const val FAR_RIDE_M = 300_000.0
+private val BIKE_KPH = mapOf(BikeType.CITY to 18, BikeType.EBIKE to 22, BikeType.ROAD to 25, BikeType.MOUNTAIN to 16)
+
 /** The router's distance limit for a mode in metres ("at most 300 km as the crow flies"). */
-fun routeLimitM(mode: TravelMode, options: RouteOptions): Double =
+fun routeLimitM(mode: TravelMode, options: RouteOptions): Double {
+    val usual = BIKE_KPH.getValue(options.bikeType)
+    val speed = options.routeSpeed(mode)
+    if (mode == TravelMode.BIKE && speed != null && (speed < 0.85 * usual || speed > 1.4 * usual)) return FAR_RIDE_M
     // every costing is listed; an unknown one gets the car's limit
-    COSTING_LIMIT_M[costingFor(mode, options)] ?: ROAD_ROUTE_LIMIT_M
+    return COSTING_LIMIT_M[costingFor(mode, options)] ?: ROAD_ROUTE_LIMIT_M
+}
 
 /**
  * From this far on (straight line) a bike or walking search can take the router seconds (web:
@@ -1658,7 +1672,7 @@ class Router(
         TravelMode.entries.filter { it != skip }.map { m ->
             m to async {
                 // beyond the router's limit for this mode it answers 400 anyway: don't ask
-                val time = if (straight > routeLimitM(m, options)) null
+                val time = if (straight > routeLimitM(m, options) || m == TravelMode.BIKE && straight > FAR_RIDE_M) null
                 else try {
                     // a trip planned ahead: as its car route is asked (no live traffic then)
                     val carPlanned = planned?.takeIf { m == TravelMode.CAR }
@@ -1727,6 +1741,7 @@ class Router(
         if (!mayHaveAlternatives(listed, waypoints, options, planned)) return@coroutineScope
         val best = listed.single()
         val mode = best.mode
+        if (mode == TravelMode.BIKE && lineLength(waypoints) > FAR_RIDE_M) return@coroutineScope
         val wheelchair = mode == TravelMode.WALK && options.wheelchair
         // wheelchair: steps the best route couldn't go round (withoutSteps tried); a probe that
         // doesn't avoid them won't either
