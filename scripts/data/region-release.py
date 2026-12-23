@@ -457,6 +457,9 @@ def fetch(generation_path, name, target, inside="", *patterns):
         # (root mounts <folder>/packed.erofs: only ever one that this host made, ADR 0022)
         if any(re.fullmatch(r"packed(\..*)?", step) for step in path.split("/")):
             sys.exit(f"{name}: a release must not bring packed files: {path}")
+        # (it goes into the list that packed-files.sh reads line by line)
+        if type(expected[path].get("mtime", 0)) is not int:
+            sys.exit(f"{name}: unexpected time of {path}: {expected[path]['mtime']!r}")
     for chunk in part["chunks"]:
         if not re.fullmatch(rf"{PART.pattern}\.tar\.zst\.[0-9]{{3}}", chunk["name"]):
             sys.exit(f"unexpected chunk name: {chunk['name']!r}")

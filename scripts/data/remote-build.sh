@@ -1004,9 +1004,10 @@ pull_dir() {
   if [[ $name == geocoder/index.next ]]; then invalidate="rm -f jobs/search.staged; "; fi
   # (a graph that a rollback moved back there can be packed: rsync can't go on from that)
   target "[ ! -e $name/packed.erofs ] || ../scripts/data/packed-files.sh drop $name"
-  target "${invalidate}if [ -d $name ]; then if [ -d $name.partial ]; then rm -rf $name; else mv $name $name.partial; fi; fi; mkdir -p $name.partial"
+  target "${invalidate}if [ -d $name ]; then if [ -d $name.partial ]; then rm -rf $name; else mv $name $name.partial; fi; fi; mkdir -p $name.partial; rm -f $name.partial/packed.*"
   echo "==> $src/ → data/$name"
-  "${RS[@]}" --delete "$@" "$(from "$src")/" "$(to "$name.partial")/"
+  # (root mounts <folder>/packed.erofs: only ever one that this host made, ADR 0022)
+  "${RS[@]}" --delete --exclude='/packed' --exclude='/packed.*' "$@" "$(from "$src")/" "$(to "$name.partial")/"
   target "mv -T $name.partial $name"
 }
 FETCH

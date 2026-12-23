@@ -175,6 +175,14 @@ it("refuses paths that leave the folder", async () => {
     expect(r.code, image).toBe(1);
     expect(r.out).toContain("must not bring packed files");
   }
+  // the times go into a list that is read line by line
+  const timed = JSON.parse(readFileSync(path, "utf8"));
+  timed.parts.layers.files[0].path = "tiles/x";
+  timed.parts.layers.files[0].mtime = "1\nabc 1 ../../evil";
+  writeFileSync(path, JSON.stringify(timed));
+  expect((await fetchPart()).out).toContain("unexpected time of tiles/x");
+  delete timed.parts.layers.files[0].mtime;
+  writeFileSync(path, JSON.stringify(timed));
   const g = JSON.parse(readFileSync(path, "utf8"));
   g.parts.layers.files[0].path = "tiles/x";
   g.parts.layers.chunks[0].name = "../layers.tar.zst.000";

@@ -29,8 +29,8 @@ const TIMES = Buffer.alloc(2 << 20, "times ");
 let root = "";
 let dir = "";
 const log = () => readFileSync(join(root, "calls"), "utf8").trim().split("\n");
-function packed(args: string[], env: Record<string, string> = {}) {
-  const r = spawnSync("bash", [SCRIPT, ...args], {
+function packed(args: string[], env: Record<string, string> = {}, script = SCRIPT) {
+  const r = spawnSync("bash", [script, ...args], {
     encoding: "utf8",
     env: {
       PATH: `${join(root, "bin")}:${process.env.PATH ?? ""}`,
@@ -217,10 +217,24 @@ describe("packed-files.sh", () => {
 
   it("only packs a download on arrival where the host is set up and wants it", () => {
     const next = join(root, "valhalla-next");
-    const can = (env: Record<string, string>) => packed(["can", next], env);
+    // (a copy next to a stand-in for pack-stream.py: not every machine has FUSE for Python)
+    const scripts = join(root, "scripts/data");
+    mkdirSync(scripts, { recursive: true });
+    copyFileSync(SCRIPT, join(scripts, "packed-files.sh"));
+    writeFileSync(
+      join(scripts, "pack-stream.py"),
+      "#!/bin/bash\n[[ $1 == --check && ! $NO_FUSE ]]",
+      {
+        mode: 0o755,
+      },
+    );
+    const can = (env: Record<string, string>) =>
+      packed(["can", next], env, join(scripts, "packed-files.sh"));
+    expect(can({})).toEqual({ code: 0, out: "" });
     expect(can({ PACKED_FILES_HELPER: "" }).code).toBe(1);
     expect(can({ STUB_HELPER: "check" }).code).toBe(1);
     expect(can({ PACK_GRAPH: "0" }).code).toBe(1);
+    expect(can({ NO_FUSE: "1" }).code).toBe(1);
   });
 
   it("unmounts a folder before it deletes it, and keeps it if that fails", () => {

@@ -1,7 +1,7 @@
 # The memory-mapped data files, packed on the disk (2026-12-23)
 
 Valhalla's routing graph and MOTIS' timetable files are mapped into memory, so they lie unpacked on
-the disk, although they pack to less than half. For Europe that would be ~42 GB of graph and
+the disk, although they pack to less than half. For Europe that would be ~35 GB of graph and
 10–15 GB of timetables _(estimates)_. Can they lie there packed, with the same answers and at the same
 speed? What was decided: [ADR 0022](../decisions/0022-packed-data-files.md).
 
@@ -217,7 +217,7 @@ What happens when it goes wrong, with Luxembourg's graph (73.5 MB, packed 37.0) 
 - **The peak during a swap of something that arrives plain**: the graph from `monthly-update.sh`, and the
   daily timetables. The serve host packs right before the swap, so for that time the staged files lie
   there plain and packed. The graph from `region-update.sh` no longer does
-  ([below](#packing-while-it-downloads)).
+  ([above](#packing-while-it-downloads)).
 - **The timetables could be packed from the upload the same way**, without the checked copy: 21 GB less for
   Europe for some minutes a day. Not done, because the peak is elsewhere (the monthly basemap).
 - **The packed tiles of the offline regions** (`.sources/<graph>.tar.packed`, 41 % of the graph) are

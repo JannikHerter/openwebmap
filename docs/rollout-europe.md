@@ -302,7 +302,7 @@ openwebmap.org: 337 GB of disk, of which 323 GB can be used, 16 GB of memory wit
 - **The graph no longer decides the peak.** It is packed while it downloads (`setup-packed-files.sh` of 2026-12-24 or later). Before that,
   35 + 20 GB of plain files lay next to the graph's image: the peak was ~295 GB. On a server that can't pack a download, Europe's graph and
   bounds arrive plain, there is no room to pack them (55 GB more), and they go live plain: 28 GB more in use, and even more at the next update.
-  So make sure that it can: `scripts/data/pack-stream.py --check` prints nothing.
+  So make sure that it can: `scripts/data/packed-files.sh can data/valhalla-next` prints nothing.
 - **All of Europe fits only with `region-update.sh`,** which takes one part after the other. `monthly-update.sh` stages index, terrain
   and layers as well, and copies the plain graph over: ~330 GB, too much.
 - **The daily timetable** needs ~47 GB more for a few minutes, for Europe: the upload and its checked copy (21 m each) and the image. By itself that is
