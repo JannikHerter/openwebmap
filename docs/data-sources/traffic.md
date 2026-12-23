@@ -438,7 +438,7 @@ Rules (`src/sources/dgt.ts`; placing: [stretches](#stretches-given-by-their-two-
 | Format | DATEX II v2: `SituationPublication` in a SOAP envelope, `MeasuredDataPublication` |
 | Content | Closures, queues with their length, works, accidents, winter roads; speed and flow of 1,364 counting stations. National roads and motorways **without tolls** only: the toll operators' data needs credentials |
 | Locations | Events as for the DGT, with the road number as `linkName` of either end. Stations: start and end in Lambert 93 |
-| Refresh | @@FR_REFRESH@@ |
+| Refresh | Events: the file is written once an hour (12:24:33, 13:24:33, 14:24:33 on 2026-12-23); polled every 10 min. Speeds: a new file every 6 min; polled as often |
 | Licence | Licence Ouverte 2.0: "accessibles sans restrictions à des conditions relevant de la licence 'opendata.fr'", linking Etalab's v2.0 (read 2026-12-23) |
 
 Rules (`src/sources/bison-fute.ts`):
@@ -565,21 +565,22 @@ missing one, so a stretch that fails one check isn't placed:
 An edge at either end that the stretch barely touches (less than half of it and less than 60 m) isn't
 taken, so a closure doesn't close the junction before it.
 
-Measured on the feeds of 2026-12-23 (Spain without the Canary Islands; France on a graph of its main
-roads), per direction:
+Measured on the feeds of 2026-12-23 (Spain without the Canary Islands, and France), per direction:
 
 | | Spain | France |
 |---|---|---|
 | Closures | 98 of 135 (73 %) | 3 of 4 |
 | Queues | 57 of 72 (79 %) | 13 of 13 |
-| All events | 596 of 784 (76 %) | 250 of 274 (91 %) |
-| Counting stations | – | 442 of 465 (95 %) |
+| All events | 596 of 784 (76 %) | 229 of 274 (84 %) |
+| Counting stations | – | 437 of 465 (94 %) |
 
-Of the placed ones, 64 were looked at on a map (16 closures, 16 queues, 16 French events, 16 stations):
-all follow the named road from end to end. In Spain the length found is 0.95 to 1.05 times the one from the
-kilometre points (5th to 95th percentile), and reports for both directions never share an
-edge (162 pairs, both countries). With the service running on the recorded Spanish feed, a route with live traffic
-avoids 67 of the 68 closures applied; the other one is on a dead end.
+Of the placed ones, 64 were looked at on a map (16 closures, 16 queues, 16 French events, 16
+stations): all follow the named road from end to end. In Spain the length found is 0.95 to 1.05
+times the one from the kilometre points (5th to 95th percentile), and reports for both
+directions never share an edge (120 pairs). A graph with only France's main roads places 21
+more event directions and 5 more stations; none of the others lies elsewhere there, so more
+roads cost matches, not correctness. With the service running on the recorded Spanish feed, a
+route with live traffic avoids 67 of the 68 closures applied; the other one is on a dead end.
 
 Most of what isn't placed: the shortest way between the ends leaves the road (a service road,
 the old road next to it, a bus carriageway), or OSM gives the road another number. A report that isn't
