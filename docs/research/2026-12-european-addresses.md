@@ -24,10 +24,12 @@ index it built, "after" this branch's with its own. Recall@1 in percent: the fir
 | cy | 470 | 79.6 → 97.1 | 97.5 → 97.5 | 40.0 → 90.9 | 77.5 → 77.5 | 73.2 → 94.0 |
 | cz | 572 | 73.3 → 98.8 | 100 → 100 | 90.9 → 100 | 80.0 → 80.0 | 79.2 → 97.4 |
 | dk | 574 | 58.0 → 99.7 | 100 → 100 | 39.2 → 100 | 86.0 → 86.0 | 65.3 → 98.6 |
+| es | 742 | 87.7 → 98.1 | 96.9 → 96.9 | 31.8 → 95.5 | 88.8 → 88.8 | 88.1 → 96.8 |
 | fo | 333 | 74.0 → 100 | 100 → 100 | 61.5 → 100 | 87.5 → 87.5 | 81.4 → 98.5 |
 | fr | 1251 | 83.7 → 98.5 | 86.3 → 86.3 | 19.6 → 94.1 | 83.3 → 83.3 | 81.7 → 93.6 |
 | gb | 1010 | 61.3 → 98.1 | 100 → 100 | 16.1 → 96.8 | 88.0 → 88.0 | 70.2 → 97.4 |
 | gg | 857 | 77.0 → 99.8 | 100 → 100 | 80.0 → 100 | 93.0 → 93.0 | 84.2 → 99.1 |
+| gi | 416 | 94.6 → 98.2 | – | – | 98.8 → 98.8 | 95.4 → 98.3 |
 | gr | 496 | 69.3 → 99.3 | 100 → 100 | 43.0 → 93.5 | 82.5 → 82.5 | 70.4 → 97.0 |
 | hr | 382 | 82.1 → 97.5 | 96.3 → 96.3 | 13.6 → 95.5 | 80.0 → 80.0 | 80.9 → 95.3 |
 | hu | 531 | 76.3 → 96.3 | 100 → 100 | 3.7 → 98.8 | 80.0 → 80.0 | 70.1 → 95.9 |
@@ -51,10 +53,13 @@ answers); their slowest queries got faster (p99 105 → 27 ms and 113 → 32 ms)
 
 Czechia, Slovakia, Denmark and Hungary (2,287 queries) went from 71.7 to 97.2 %, with 585 won and one lost, whose answer now is
 another entry of that house number in OSM, 15 m away. Addresses with one of a house's two numbers ("Nachajky 28, Krivany") went from 0 to 99 %. This run also
-showed a mistake that is still open: "ul. Kutina 21/9" answers house 10/21 next door, because without its "ul." the query is only
-searched as number 21, flat 9 ("Kutina 21/9" is right).
+showed a mistake: "ul. Kutina 21/9" answered house 10/21 next door, because without its "ul." the query was only searched as
+number 21, flat 9. Now "21/9" (and "16-14") is tried as one house's number first; the table is from before that.
 
-**Not measured yet:** BA BY EE ES FI GE GI IT LT LV MD NO RO RS RU SE SM TR UA VA XK. They have their row in the table, but
+Spain and Gibraltar (1,158 queries) went from 90.8 to 97.3 %, with 78 won and two lost: one address in Gibraltar whose house number
+in OSM is "1 Alectoris Lane".
+
+**Not measured yet:** BA BY EE FI GE IT LT LV MD NO RO RS RU SE SM TR UA VA XK. They have their row in the table, but
 nobody has compared their real addresses before and after.
 
 What the kinds of query are (the 14 small countries):
@@ -89,6 +94,23 @@ understood no longer needs the typo-tolerant search, the expensive one.
 
 **The phone's offline search** (region file 19–24.2° E, 37.6–43.4° N: Albania, North Macedonia, parts of Greece, Bulgaria and
 Montenegro; 1,340 queries, `OfflineEvalServer`): no query that the server gets right and the phone doesn't, 2 the other way round.
+
+## Street words in two languages
+
+Spain's register writes "Calle", "Avenida", "Plaza" where OSM has the sign's "Carrer", "Avinguda", "Plaça" or the Basque "kalea";
+Estonia's writes "Kalda tänav" where OSM has "Kalda". The words for each kind of street are one list per country (`kinds` in
+`countries.json`), for the search and for comparing the registers with OSM. Measured on Barcelona, the Maresme, A Coruña and
+Bizkaia and on the Harju and Tartu counties, with the same index for both programs:
+
+| queries | | without the lists | with |
+|---|---:|---:|---:|
+| Spanish addresses with the street word in the other language ("calle de Fonteta 47, Barcelona") | 200 | 66.0 | 98.0 |
+| Estonian addresses with "tänav" or "tn" | 200 | 94.0 | 100 |
+| all kinds of queries there | 3,878 | 95.2 | 97.4 |
+| addresses of Estonia's register (70.6 % of them are in OSM) | 524 | 65.8 | 67.9 |
+
+None of the 3,878 is lost. Half of the gain in Barcelona is the house numbers: its registers' "94-90" was cut to 94 as soon as a
+word had to be read another way.
 
 ## Which languages an index of Europe needs
 
