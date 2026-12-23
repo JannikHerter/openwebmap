@@ -119,21 +119,22 @@ if (
   );
   // They talk to systemd, read .git or use the recorder themselves.
   const unrecorded = /^scripts\/dev\/test\/(heavy-lock(-job|-watchdog)?|wait|recorded)\.test\.ts$/;
-  const all = files.split("\n").filter((file) => file && existsSync(file));
-  const checks: Check[] = all
-    .filter((file) => !unrecorded.test(file))
-    .map((file) => ({
-      name: file,
-      cwd: ".",
-      command: [...vitest, "scripts"],
-      env: { ...process.env, OWM_SCRIPT_TEST: file },
-    }));
-  await verify("the scripts' tests", checks, wide, 4);
+  // The big ones first: they take longest, and one that starts last keeps the check waiting.
+  const all = files
+    .split("\n")
+    .filter((file) => file && existsSync(file))
+    .sort((a, b) => statSync(b).size - statSync(a).size);
   const others = all.filter((file) => unrecorded.test(file));
-  const command = [...vitest, "scripts", ...others];
-  await verify(
-    "the scripts' other tests",
-    [{ name: "scripts", cwd: ".", command, recorded: false }],
-    wide,
-  );
+  const checks: Check[] = [
+    { name: "scripts", cwd: ".", command: [...vitest, "scripts", ...others], recorded: false },
+    ...all
+      .filter((file) => !unrecorded.test(file))
+      .map((file) => ({
+        name: file,
+        cwd: ".",
+        command: [...vitest, "scripts"],
+        env: { ...process.env, OWM_SCRIPT_TEST: file },
+      })),
+  ];
+  await verify("the scripts' tests", checks, wide, 4);
 }
