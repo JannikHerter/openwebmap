@@ -182,6 +182,8 @@ pub struct Rewrite {
     pub same: Vec<(String, Vec<String>)>,
     /// only places in this country, which the query named ("Lizbon, Portekiz")
     pub country: Option<String>,
+    /// "35/5" is one house's number, not number 35 (or 5) with a flat
+    pub whole: bool,
 }
 
 impl Rules {
@@ -298,23 +300,24 @@ impl Rules {
             }
             out
         };
-        let mut add = |w: Words| {
-            let r = Rewrite { same: same(&w), words: w, country: country.clone() };
+        let mut add = |w: Words, whole: bool| {
+            let r = Rewrite { same: same(&w), words: w, country: country.clone(), whole };
             let new = r.words.words != typed.words || !r.same.is_empty();
-            if new && !out.iter().any(|x| x.words.words == r.words.words && x.country == r.country) {
+            if new && !out.iter().any(|x| x.words.words == r.words.words && x.country == r.country && x.whole == whole) {
                 out.push(r);
             }
         };
         // "ul. Kutina 21/9": a house of that number before number 21, flat 9
-        for slash in [true, false] {
-            let plain = self.without_extras(q, slash);
-            add(plain.clone());
+        let slash = (1..q.words.len()).any(|i| is_slash_pair(q, i));
+        for whole in [true, false].into_iter().filter(|w| slash || !w) {
+            let plain = self.without_extras(q, whole);
+            add(plain.clone(), whole);
             let mut short = Words::default();
             for (w, s) in plain.words.iter().zip(&plain.seps).filter(|(w, _)| !self.omit.contains(*w)) {
                 short.push(w.clone(), *s);
             }
             if short.words.iter().any(|w| w.chars().count() > 1 && w.chars().all(char::is_alphabetic)) {
-                add(short);
+                add(short, whole);
             }
             let mut glued = Words::default();
             for (i, (w, s)) in plain.words.iter().zip(&plain.seps).enumerate() {
@@ -324,13 +327,13 @@ impl Rules {
                     _ => glued.push(w.clone(), *s),
                 }
             }
-            add(glued);
+            add(glued, whole);
         }
     }
 
     /// Without what an address says besides street, house number, postcode and town; with
-    /// `slash`, "12/3" stays the house's number.
-    fn without_extras(&self, q: &Words, slash: bool) -> Words {
+    /// `whole`, "12/3" stays the house's number.
+    fn without_extras(&self, q: &Words, whole: bool) -> Words {
         // abbreviations split at a dot, dash or slash in one: "P.za", "b-dul", "s/n"
         let mut w = Words::default();
         for (x, s) in q.words.iter().zip(&q.seps) {
@@ -365,7 +368,7 @@ impl Rules {
                 i += 1;
             } else if NUMBER_WORDS.contains(&x) && i > 0 && (number_next || next.is_some_and(|n| self.is_block(n))) {
                 keep[i] = false;
-            } else if slash && next.is_some_and(is_hn_word) && w.seps[i + 1] == '/' {
+            } else if whole && is_slash_pair(&w, i + 1) {
                 // (what is behind the number's second half)
             } else if is_hn_word(x) && i > 0 && !flat {
                 // the floor and door behind it: "12, 2. tv", "1, 3º B", "5 m. 3"
@@ -392,6 +395,11 @@ impl Rules {
         }
         out
     }
+}
+
+/// Whether word `i` is the second half of a number written with a slash ("35/5").
+pub fn is_slash_pair(q: &Words, i: usize) -> bool {
+    i > 0 && i < q.words.len() && q.seps[i] == '/' && is_hn_word(&q.words[i - 1]) && is_hn_word(&q.words[i])
 }
 
 /// The rows of the table for these countries, as JSON (an offline region's rules).
