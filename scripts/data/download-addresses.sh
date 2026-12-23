@@ -6,6 +6,10 @@
 #   scripts/data/download-addresses.sh          all sources
 #   scripts/data/download-addresses.sh lu de-bw only these
 #
+# The countries whose registers we don't read ourselves come from Overture Maps' `addresses`
+# theme, all in one format (docs/data-sources/addresses.md#overture): as ov-<country>.jsonl.zst,
+# for the countries of regions.sh that the converter has rules for.
+#
 # ~760 MB of downloads, ~2.8 GB converted, ~4 min. A file younger than ADDRESSES_MAX_AGE_DAYS
 # (default 30; the German states publish quarterly, BOSA and Luxembourg weekly) is kept. A
 # source that fails keeps its previous conversion (with a warning), so one publisher's portal
@@ -17,7 +21,9 @@
 #
 # Env: ADDRESSES_DIR (default data/addresses), ADDRESSES_MAX_AGE_DAYS, FORCE=1 (download
 #      everything again), ADDRESSES_ALLOW_MISSING=1 (exit 0 although a source has no
-#      conversion: the import then builds the index without it)
+#      conversion: the import then builds the index without it), OVERTURE_ADDRESSES (the
+#      theme's files, a parquet glob; default the release's on S3), OVERTURE_ADDRESSES_MEMORY
+#      (DuckDB's limit, default 1500MB; it sorts on disk beyond that)
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -28,6 +34,15 @@ export SQLITE_TMPDIR="$DIR"
 MAX_AGE_DAYS="${ADDRESSES_MAX_AGE_DAYS:-30}"
 CONVERT="$ROOT/apps/geocoder/addresses/convert.ts"
 PARSERS="$ROOT/apps/geocoder/addresses/registers.ts"
+OVERTURE_SQL="$ROOT/scripts/data/overture-addresses.sql"
+OVERTURE_PARSER="$ROOT/apps/geocoder/addresses/overture.ts"
+# The release we take. The source notes name it, so it changes together with them (a test
+# compares them), after a look at what changed (docs/data-sources/addresses.md#a-new-release)
+OVERTURE_ADDRESSES_RELEASE="2026-12-16.0"
+# shellcheck source=regions.sh
+source "$ROOT/scripts/data/regions.sh"
+# shellcheck source=duckdb.sh
+source "$ROOT/scripts/data/duckdb.sh"
 command -v unzip >/dev/null || { echo "ERROR: unzip is missing (most registers are zip files)" >&2; exit 1; }
 # a stalled portal must not hold up the update: give up below 10 kB/s for 2 minutes
 CURL=(curl -fL --retry 3 --max-redirs 5 --connect-timeout 30 --speed-limit 10000 --speed-time 120)
@@ -165,14 +180,73 @@ source_one() { # id url member args
   log "$id: $n addresses"
 }
 
+# Overture's rows of one country, sorted on disk by town and street, through the converter.
+# Read from S3 without keeping a copy: only the country's parts of the files (all 19 countries'
+# are 0.9 GB). (Each step checked by hand: `set -e` doesn't apply behind the `&&` below.)
+overture_one() { # country
+  local cc=$1 id="ov-$1" release="$OVERTURE_ADDRESSES_RELEASE"
+  local out="$DIR/jsonl/$id.jsonl.zst" work="$DIR/raw/$id" files="${OVERTURE_ADDRESSES:-}" n
+  if [[ ${FORCE:-0} != 1 && -s $out && "$(cat "$work/release" 2>/dev/null)" == "$release" &&
+    $out -nt $CONVERT && $out -nt $OVERTURE_PARSER && $out -nt $OVERTURE_SQL ]]; then
+    log "$id: conversion up to date"
+    return 0
+  fi
+  # (beside the addresses where only their folder is there: remote-build.sh's container)
+  install_duckdb "${ADDRESSES_DIR:-$ROOT/data}/bin" || return 1
+  if [[ -z $files ]]; then
+    local releases
+    releases="$(overture_releases)" || { echo "$id: Overture's bucket doesn't answer" >&2; return 1; }
+    if ! grep -qxF "$release" <<<"$releases"; then
+      echo "$id: Overture release $release isn't on S3 any more (there: $(tr '\n' ' ' <<<"$releases"))." \
+        "Take a newer one: docs/data-sources/addresses.md#a-new-release" >&2
+      return 1
+    fi
+    files="s3://overturemaps-us-west-2/release/$release/theme=addresses/type=address/*"
+  fi
+  log "$id: converting Overture's addresses ($release)"
+  rm -rf "$work" && mkdir -p "$work/tmp" "$DIR/jsonl" || return 1
+  # (.output: DuckDB's messages, not what COPY writes to stdout. The box: Europe, so without
+  # France's overseas departments, which are other countries of the region if any)
+  {
+    [[ $files != s3://* ]] || echo "$OVERTURE_S3_SQL"
+    printf '%s\n' ".output /dev/null" \
+      "SET memory_limit = '${OVERTURE_ADDRESSES_MEMORY:-1500MB}';" \
+      "SET temp_directory = '$work/tmp';" \
+      "SET VARIABLE files = '$files';" \
+      "SET VARIABLE country = '${cc^^}';" \
+      "SET VARIABLE bbox = [-32.0, 27.0, 45.0, 72.0];"
+    cat "$OVERTURE_SQL"
+  } | "$DUCKDB" -no-agent -bail |
+    node "$CONVERT" overture --country "$cc" --zstd >"$out.part" 2>"$work/convert.log" ||
+    { cat "$work/convert.log" >&2; echo "$id: conversion failed" >&2; rm -rf "$out.part" "$work/tmp"; return 1; }
+  rm -rf "$work/tmp"
+  cat "$work/convert.log"
+  n=$(sed -n 's/.*"written":\([0-9]*\).*/\1/p' "$work/convert.log")
+  ((${n:-0} >= 1000)) || { echo "$id: only ${n:-0} addresses converted" >&2; rm -f "$out.part"; return 1; }
+  mv "$out.part" "$out" && echo "$release" >"$work/release" || return 1
+  log "$id: $n addresses"
+}
+
 asked=0 failed=() missing=()
+# the registers we read ourselves, then Overture's countries of the region (those asked for by
+# name also outside it)
+read -ra overture <<<"$(node "$CONVERT" overture --countries)"
+for cc in "${overture[@]}"; do
+  if [[ " ${COUNTRY_CODES[*]} " == *" $cc "* || " $* " == *" ov-$cc "* ]]; then
+    SOURCES+=("ov-$cc|||")
+  fi
+done
 for s in "${SOURCES[@]}"; do
   IFS='|' read -r id url member args <<<"$s"
   if [[ $# -gt 0 && " $* " != *" $id "* ]]; then continue; fi
   asked=$((asked + 1))
-  source_one "$id" "$url" "$member" "$args" && continue
+  if [[ $id == ov-* ]]; then
+    overture_one "${id#ov-}" && continue
+  else
+    source_one "$id" "$url" "$member" "$args" && continue
+  fi
   failed+=("$id")
-  if [[ -s $DIR/jsonl/$id.jsonl ]]; then
+  if [[ -s $DIR/jsonl/$id.jsonl || -s $DIR/jsonl/$id.jsonl.zst ]]; then
     echo "WARNING: $id failed, its previous conversion stays in use" >&2
   else
     missing+=("$id")

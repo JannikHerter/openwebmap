@@ -343,4 +343,20 @@ describe("import-geocoder.sh", () => {
     expect(read("state/calls.log")).toContain("conflate --index /data/index");
     expect(build("index.next")).toBe("new");
   });
+
+  it("takes Overture's addresses of the region's countries only", async () => {
+    const dir = join(root, "data/addresses/jsonl");
+    mkdirSync(dir, { recursive: true });
+    // Italy: of an earlier import with more countries
+    for (const f of ["lu.jsonl", "ov-ch.jsonl.zst", "ov-it.jsonl.zst"])
+      writeFileSync(join(dir, f), "x");
+    const r = await importGeocoder({
+      GEOCODER_STAGE: "1",
+      GEOCODER_IMAGE: "x",
+      STUB_CONFLATE: "1",
+    });
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toContain("conflating 2 address registers");
+    expect(read("state/calls.log")).toContain(" geocoder lu.jsonl ov-ch.jsonl.zst\n");
+  });
 });

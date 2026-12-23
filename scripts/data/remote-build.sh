@@ -584,7 +584,8 @@ wait_tiles() {
 # data/geocoder/index.next for swap-staged.sh
 SEARCH_INPUTS=(scripts/data/import-geocoder.sh
   scripts/data/check-search-index.py scripts/data/download.sh scripts/data/download-addresses.sh
-  scripts/data/regions.sh apps/geocoder/addresses/convert.ts apps/geocoder/addresses/registers.ts)
+  scripts/data/regions.sh scripts/data/duckdb.sh scripts/data/overture-addresses.sql
+  apps/geocoder/addresses/{convert,registers,overture}.ts)
 SEARCH_FILES=("${SEARCH_INPUTS[@]}"
   apps/web/public/{,ar/,fr/,nl/,tr/}legal-notice.html apps/web/public/impressum.html
   apps/android/app/src/main/res/values{,-de,-fr,-nl}/strings.xml)
@@ -708,6 +709,16 @@ else
     -e ADDRESSES_ALLOW_MISSING=$(q1 "${ADDRESSES_ALLOW_MISSING:-0}") \\
     $(q1 "${ADDRESSES_IMAGE:-node:24-bookworm}") ionice -c 3 bash /owm/scripts/data/download-addresses.sh || rc=\$?
   [ \$rc = 0 ] || echo 'ERROR: address registers failed (see above): no index built, the live one stays' >&2
+  # The disk a third time, with Overture's addresses: where OSM has few house numbers (Italy,
+  # Spain) the dumps don't tell the index's size. Their part of the index, the conflated lines
+  # and the temporary files take 3x the files (docs/data-sources/addresses.md#size-and-time)
+  ov=\$(du -cbl -- "\$D"/addresses/jsonl/ov-*.jsonl.zst 2>/dev/null | tail -n 1 | cut -f1 || true)
+  if [ \$rc = 0 ] && [ "\${ov:-0}" -gt 0 ]; then
+    need=\$((need + ov * 3))
+    avail=\$(df -B1 --output=avail "\$D/geocoder" | tail -1)
+    echo "==> disk: with Overture's addresses the import needs \$((need / G)) GB, \$((avail / G)) GB free"
+    [ \$need -le \$avail ] || { echo 'not enough disk on the serve host for these addresses (DISK_MARGIN_GB): no index built, the live one stays' >&2; rc=1; }
+  fi
 fi
 [ \$rc != 0 ] || env GEOCODER_STAGE=1 GEOCODER_NICE=1 GEOCODER_IMAGE="\$image" "\${addresses[@]}" ${SEARCH_BUILD_ENV:-} \\
   "\${low[@]}" bash "\$X/scripts/data/import-geocoder.sh" || rc=\$?

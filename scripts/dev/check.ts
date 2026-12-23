@@ -90,6 +90,7 @@ if (
     // download-addresses.sh runs the real converter and its register parsers.
     "apps/geocoder/addresses/convert.ts",
     "apps/geocoder/addresses/registers.ts",
+    "apps/geocoder/addresses/overture.ts",
     // the Overture categories are POI kinds of the map's, and the apps' sources the SQL's
     "apps/web/src/map/basemap/pois.ts",
     "apps/web/src/place/overture.ts",
