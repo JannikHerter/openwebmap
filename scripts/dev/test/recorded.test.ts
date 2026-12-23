@@ -154,6 +154,9 @@ describe.runIf(process.platform === "linux" && process.arch === "x64")("recorded
     expect(await record(walk)).toBeUndefined();
     write("apps/android/app/build/reports/x.html");
     expect(changed(walk)).toBeUndefined();
+    // the other way round: recorded with a build, used without one
+    rmSync(recordings, { recursive: true });
+    mkdirSync(recordings);
     execFileSync("sleep", ["0.02"]);
     expect(await record(walk)).toBeUndefined();
     rmSync(join(root, "apps/android/app/build"), { recursive: true });

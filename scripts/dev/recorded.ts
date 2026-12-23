@@ -26,7 +26,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { basename, delimiter, dirname, join, normalize } from "node:path";
+import { basename, delimiter, dirname, join, normalize, relative } from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
 
 const hash = (data: string | Buffer) =>
@@ -41,14 +41,13 @@ const KEEP = 30;
 const KEEP_MS = 7 * 86400_000;
 
 /**
- * What git ignores and no check looks for: a folder with one of these counts as the same, or a
- * worktree with an Android build couldn't use another's passes. (A file in it that a check does
- * read still counts.)
+ * What git ignores: a folder with one of these counts as the same, or a worktree with an Android
+ * build couldn't use another's passes. (A file that a check really reads still counts.)
  */
 const OUTPUT =
   /^(dist|coverage|test-results|(playwright|blob)-report|all-blob-reports|\.bench|\.gradle|\.kotlin|\.idea|local\.properties|build-shield-tiles\.bundle\.mjs|\.DS_Store|__pycache__|\.vite-temp|\.vitest-cache|.*\.tsbuildinfo)$/;
-/** Elsewhere a folder "build" could be source. */
-const ANDROID_BUILD = /(^|\/)apps\/android\/(.+\/)?build$/;
+/** Elsewhere a folder "build" could be source. (Paths are relative to the repo.) */
+const ANDROID_BUILD = /^apps\/android\/(.+\/)?build$/;
 const isOutput = (path: string) => OUTPUT.test(basename(path)) || ANDROID_BUILD.test(path);
 /**
  * What the checks themselves write: Vite's compiled config, how long Vitest's files took (it
@@ -182,7 +181,7 @@ export class Tree {
     let names: string;
     try {
       names = readdirSync(real, { withFileTypes: true })
-        .filter((e) => !isOutput(join(real, e.name)))
+        .filter((e) => !isOutput(relative(this.root, join(real, e.name))))
         .map((e) => `${e.name}\0${e.isDirectory() ? "d" : e.isSymbolicLink() ? "l" : "f"}`)
         .sort()
         .join("\0");
@@ -337,17 +336,17 @@ export function describe(
         continue;
     }
     if (inside(file, root)) {
-      const relative = file.slice(root.length + 1) || ".";
-      if (relative.startsWith(".git/") || (relative === ".git" && listed)) {
-        cannot(`it reads ${relative}`);
+      const inRepo = file.slice(root.length + 1) || ".";
+      if (inRepo.startsWith(".git/") || (inRepo === ".git" && listed)) {
+        cannot(`it reads ${inRepo}`);
         continue;
       }
-      if (OWN_OUTPUT.test(relative)) continue;
-      const state = tree.state(relative, listed);
+      if (OWN_OUTPUT.test(inRepo)) continue;
+      const state = tree.state(inRepo, listed);
       // The search for test files walks through them where there are any.
-      const folders = relative.split("/").map((_, i, all) => all.slice(0, i + 1).join("/"));
+      const folders = inRepo.split("/").map((_, i, all) => all.slice(0, i + 1).join("/"));
       if (/^d/i.test(state) && folders.some(isOutput)) continue;
-      lines.push(`${state}\t${relative}`);
+      lines.push(`${state}\t${inRepo}`);
       continue;
     }
     if (tmps.has(file)) {
