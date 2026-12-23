@@ -744,6 +744,9 @@
     <string name="terrainUnavailable">3D terrain unavailable. Showing the tilted map.</string>
     <string name="layerTerrain">Terrain</string>
     <string name="layerTransit">Public transport</string>
+    <string name="transitModes">Modes</string>
+    <string name="transitModesNote">Show trips that use any selected mode first.</string>
+    <string name="transitModesUnavailable">No trips in these results use your preferred modes. Showing alternatives.</string>
     <string name="ptRail">Train</string>
     <string name="ptSuburban">Suburban rail</string>
     <string name="ptSubway">Metro</string>

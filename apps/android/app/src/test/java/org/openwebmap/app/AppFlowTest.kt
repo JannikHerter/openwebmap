@@ -2627,6 +2627,30 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    fun preferredMetroMovesTheU5AheadOfTheS5InBerlin() {
+        fakeHttp().transitPlan = "transit-berlin-metro.json"
+        launch()
+        val vm = vm()
+        scenario!!.onActivity {
+            vm.openDirections(Place("alex", "Alexanderplatz", LngLat(13.4132, 52.5219)), Place("hbf", "Berlin Hbf", LngLat(13.3694, 52.5251)))
+        }
+        tap("mode-TRANSIT")
+        waitForTag("itinerary-0")
+        val first = compose.onNodeWithTag("itinerary-0")
+        first.assertTextContains("S 5")
+        tap("transitModes")
+        tap("prefer-SUBWAY")
+        first.assertTextContains("U 5")
+        compose.onNodeWithTag("itinerary-1").assertTextContains("S 5")
+        saveScreen("transit-metro")
+        tap("prefer-SUBWAY")
+        first.assertTextContains("S 5")
+        tap("prefer-BUS")
+        waitForText(app.getString(R.string.transitModesUnavailable))
+        first.assertTextContains("S 5")
+    }
+
+    @Test
     fun publicTransportListsConnectionsAndOpensOne() {
         launch()
         searchAndChoose("Rudolfplatz")

@@ -79,6 +79,7 @@ import org.openwebmap.app.core.api.TransitPlan
 import org.openwebmap.app.core.api.preferredTrip
 import org.openwebmap.app.core.api.TransitQuery
 import org.openwebmap.app.core.api.TransitSearch
+import org.openwebmap.app.core.api.VehicleKind
 import org.openwebmap.app.core.api.fastestRouteIndex
 import org.openwebmap.app.core.api.insertIndex
 import org.openwebmap.app.core.api.searchAlongRoute
@@ -3083,6 +3084,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         fitTransit()
     }
 
+    fun togglePreferredMode(mode: VehicleKind) {
+        c.settings.update { it.copy(preferredModes = if (mode in it.preferredModes) it.preferredModes - mode else it.preferredModes + mode) }
+        _ui.update { it.copy(transitSearch = it.transitSearch?.copy(preferredModes = prefs.value.preferredModes)) }
+        fitTransit()
+    }
+
     /**
      * A bike or walking trip by junction numbers: routed junction to junction, then followed
      * like a GPX track, so it can have more junctions than a trip has stops (web: JunctionRoute).
@@ -4027,7 +4034,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val quickest = quickestS(plan)
             _ui.update {
                 it.copy(
-                    transitSearch = TransitSearch(plan, time, s.arriveBy, prefs.value.fewerTransfers),
+                    transitSearch = TransitSearch(plan, time, s.arriveBy, prefs.value.fewerTransfers, prefs.value.preferredModes),
                     routeServer = server, routeLoad = if (found) RouteLoad.READY else RouteLoad.NO_ROUTE,
                     modeTimes = if (quickest != null) it.modeTimes + (TRANSIT_TAB to quickest) else if (!found) it.modeTimes + (TRANSIT_TAB to null) else it.modeTimes,
                 )

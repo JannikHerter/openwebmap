@@ -732,6 +732,9 @@
     <string name="terrainUnavailable">Relief 3D indisponible. Affichage de la carte inclinée.</string>
     <string name="layerTerrain">Relief</string>
     <string name="layerTransit">Transports en commun</string>
+    <string name="transitModes">Modes</string>
+    <string name="transitModesNote">Afficher en premier les trajets qui utilisent au moins un des modes sélectionnés.</string>
+    <string name="transitModesUnavailable">Aucun de ces trajets n’utilise vos modes préférés. Voici d’autres possibilités.</string>
     <string name="ptRail">Train</string>
     <string name="ptSuburban">Train de banlieue</string>
     <string name="ptSubway">Métro</string>

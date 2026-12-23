@@ -252,6 +252,27 @@ class TransitTest {
     }
 
     @Test
+    fun `preferred modes promote mixed trips without hiding alternatives or promoting unusable trips`() {
+        val (change, direct, later) = plan("plan-koeln-duesseldorf").itineraries
+        val ride = change.legs.first { it.kind == LegKind.TRANSIT }
+        val metro = change.copy(legs = listOf(ride, ride.copy(vehicle = VehicleKind.SUBWAY)))
+        val bus = later.copy(legs = listOf(ride.copy(vehicle = VehicleKind.BUS)))
+        val cancelled = metro.copy(cancelled = true)
+        val plan = TransitPlan(listOf(direct, cancelled, metro, bus))
+        val modes = setOf(VehicleKind.SUBWAY, VehicleKind.BUS)
+        val search = TransitSearch(plan, change.start, arriveBy = false, fewerTransfers = false, preferredModes = modes)
+        assertEquals(listOf(metro, bus, direct, cancelled), search.results.itineraries)
+        assertEquals(listOf(metro, direct, cancelled, bus), search.copy(time = metro.end, arriveBy = true).results.itineraries)
+        assertFalse(search.preferredModesMissing)
+        val tram = search.copy(preferredModes = setOf(VehicleKind.TRAM))
+        assertEquals(plan, tram.results)
+        assertTrue(tram.preferredModesMissing)
+        assertEquals(plan, search.copy(preferredModes = emptySet()).results)
+        // With "fewer transfers" on too, it orders the trips within both groups.
+        assertEquals(listOf(bus, metro, direct, cancelled), search.copy(fewerTransfers = true).results.itineraries)
+    }
+
+    @Test
     fun `asks the gateway for a plan`() {
         val q = planQuery(
             TransitQuery(LngLat(6.9583, 50.943), LngLat(6.7942, 51.2199), time = ms("2026-11-23T07:30:00Z"), arriveBy = true),

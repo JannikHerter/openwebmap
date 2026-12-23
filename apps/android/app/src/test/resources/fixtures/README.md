@@ -50,6 +50,10 @@ their main stations, Marienplatz and a hotel by Frankfurt station at zoom 14.
 © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright)
 ([ODbL](https://opendatacommons.org/licenses/odbl/1-0/)).
 
+`androidTest/assets/fixtures/transit-berlin-metro.json` keeps the first S5 and U5 trips from
+OpenWebMap’s `/api/transit/v6/plan` for Berlin Alexanderplatz → Hauptbahnhof on 2026-12-20
+at 10:53 UTC, trimmed to compare modes. Timetable by DELFI e.V. ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).
+
 `offline/tuebingen-mitte.search.sqlite` is a region search index (ADR 0014), cut on 2026-12-02
 by `geocoder offline --bbox 9.045,48.515,9.065,48.525 --region tuebingen-mitte` from the search
 index of the Photon dumps of 2026-11-15 (Tübingen's old town, 1,521 places), with Wikipedia's

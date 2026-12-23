@@ -732,6 +732,9 @@
     <string name="terrainUnavailable">3D-Gelände nicht verfügbar. Die Karte wird geneigt angezeigt.</string>
     <string name="layerTerrain">Gelände</string>
     <string name="layerTransit">Öffentlicher Verkehr</string>
+    <string name="transitModes">Verkehrsmittel</string>
+    <string name="transitModesNote">Verbindungen mit mindestens einem ausgewählten Verkehrsmittel zuerst anzeigen.</string>
+    <string name="transitModesUnavailable">Keine der gefundenen Verbindungen nutzt deine bevorzugten Verkehrsmittel. Hier sind Alternativen.</string>
     <string name="ptRail">Zug</string>
     <string name="ptSuburban">S-Bahn</string>
     <string name="ptSubway">U-Bahn</string>

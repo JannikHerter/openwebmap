@@ -32,6 +32,7 @@ import {
   type TransitStop,
   type VehicleKind,
 } from "./motis.ts";
+import { MODE_KEY, MODES, usesPreferredMode } from "./preferences.ts";
 import { SHARING_SOURCES, TRANSIT_SOURCES } from "./sources.ts";
 import { fromLocalInput, minutesBetween, toLocalInput } from "./time.ts";
 
@@ -51,6 +52,39 @@ export function trackLabel(track: string, vehicle: VehicleKind | undefined): str
 }
 
 type When = "now" | "depart" | "arrive";
+
+export function TransitModes() {
+  const { preferredModes } = useAppState();
+  const dispatch = useDispatch();
+  return (
+    <>
+      <p>{t("transitModesNote")}</p>
+      <div className="transit-modes">
+        {MODES.map(([mode, label]) => {
+          const active = preferredModes.includes(mode);
+          return (
+            <button
+              type="button"
+              key={mode}
+              className={active ? "chip-button active" : "chip-button"}
+              aria-pressed={active}
+              onClick={() => {
+                const modes = active
+                  ? preferredModes.filter((m) => m !== mode)
+                  : [...preferredModes, mode];
+                writeStored(MODE_KEY, modes);
+                dispatch({ type: "setPreferredModes", modes });
+              }}
+            >
+              <Icon name={VEHICLE_ICON[mode]} size={16} />
+              {t(label)}
+            </button>
+          );
+        })}
+      </div>
+    </>
+  );
+}
 
 /** "Leave now / Depart at / Arrive by" + date and time. */
 function useTransitTime() {
@@ -894,7 +928,7 @@ export function RentalResults() {
 /** `actions`: shown after the connections, before the timetable credits (the last line). */
 export function TransitResults({ actions }: { actions?: ReactNode }) {
   const state = useAppState();
-  const { rentals, transitTime } = state;
+  const { rentals, transitTime, preferredModes } = state;
   const { itineraries, selectedRoute } = rentals ?? state;
   const dispatch = useDispatch();
   const { busy, load, cursors: pages } = usePaging();
@@ -906,12 +940,17 @@ export function TransitResults({ actions }: { actions?: ReactNode }) {
     transitTime.arriveBy ? transitTime.time : undefined,
   );
   const current = groups.find((group) => group.index === selectedRoute);
+  const modesMissing =
+    !rentals &&
+    preferredModes.length > 0 &&
+    !itineraries.some((it) => usesPreferredMode(it, state));
   const every = frequencies(itineraries);
   const fare = selected ? itineraryFare(selected) : undefined;
   return (
     <div className="transit-results">
       {itineraries.length ? (
         <>
+          {modesMissing ? <p role="status">{t("transitModesUnavailable")}</p> : null}
           {cursors?.earlier ? (
             <button
               type="button"
