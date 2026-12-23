@@ -38,7 +38,7 @@ to leave out (another feed has them), whether the import needs it (`required`) a
 file may get.
 `transit-feeds.py`'s header explains each field. An import uses the feeds of the countries in
 `TIMETABLES` (`regions.sh`) that have no `off` and don't wait for an answer (`waits_for`). Today
-those are the seven below. `eu` is an entry of its own there, for the [coaches across
+those are the ones below. `eu` is an entry of its own there, for the [coaches across
 borders](transit-timetable.md#coaches-across-borders). The other
 countries' feeds wait in the list: a country can be on the map without its timetables, because
 every feed makes every trip search slower
@@ -52,7 +52,7 @@ unclear one, conversions by third parties, feeds whose trips another feed has, a
 is broken at the publisher.
 `at-oebb` and `be-tec` are usable but off, so that today's region imports the same as before.
 
-**France waits in the list**: 376 feeds (Monaco's one is off), and 33 more once [a question about their
+**France**: 376 feeds are on (Monaco's one is off), and 33 more once [a question about their
 transfer times](transit-timetable.md#files-that-wait-for-an-answer) is answered. All 409 were tried on a GitHub runner on
 2026-12-23, together with today's four. All 413 downloaded and imported:
 
@@ -155,6 +155,7 @@ import would never run.
 | `ch` | [opentransportdata.swiss](https://opentransportdata.swiss/en/cookbook/timetable-cookbook/gtfs/) (SBB for the Federal Office of Transport) — "Timetable {year} (GTFS2020)" | All of Switzerland and Liechtenstein: SBB and every other operator, buses, trams, boats, cable cars | [opentransportdata.swiss terms](https://opentransportdata.swiss/en/terms-of-use/): "Commercial Allowed / Reference Not Required" (credited anyway) | weekly | GTFS-RT needs a free API key (see "Not included") |
 | `cz-pid` | [PID](https://pid.cz/o-systemu/opendata/) (Pražská integrovaná doprava, ROPID) | Prague and Central Bohemia: metro, trams, buses, ferries, and the trains of its tariff area | CC BY | daily | open to read, but its documentation asks for a key (see "Not included") |
 | `cz-brno` | [KORDIS JMK, Data Brno](https://data.brno.cz/datasets/379d2e9a7907460c8ca7fda1f3e84328/about) | Brno and South Moravia (IDS JMK): trams, trolleybuses, buses, boats, trains | CC BY | weekly | vehicle positions only, no delays |
+| `fr-…` (376 feeds) | SNCF and 375 networks and operators, from [transport.data.gouv.fr](https://transport.data.gouv.fr) | France in part: [below](#france-fr) | Licence Ouverte 2.0 (269), ODbL 1.0 (107) | by the publisher, some daily | GTFS-RT of 138 feeds, 246 addresses |
 | `cz-pmdp` | [PMDP](https://opendata.plzen.eu/public/opendata/detail/187) | Plzeň's trams, trolleybuses and buses | CC BY 4.0 | when it changes | none found |
 
 Attribution: under every transit result and every departures list the app shows "Timetables:
@@ -370,6 +371,24 @@ downloaded daily, and the import's report calls for a look when most of its trip
   Prague's file has the part in its tariff area. The two copies end at different stations, so MOTIS doesn't
   merge them. DELFI's can't be left out: they are the ones that go on.
 - **Plzeň's file** has no headsigns (MOTIS shows the last stop), no line colours and no platforms.
+
+### France (FR)
+
+**France is covered in part**, and the apps say so under every result there (`PARTLY`, as for Czechia).
+
+- **There:** SNCF's trains in the whole country (TGV, Ouigo, Intercités, TER), Eurostar, Trenitalia and Renfe; the
+  city networks of Marseille, Lille, Bordeaux, Nice, Nantes, Strasbourg, Rennes, Montpellier, Grenoble, Caen and about 300
+  others; most regional coaches; some ferries.
+- **Missing:** the local transport of **Paris** and its region (metro, RER, Transilien, trams, buses:
+  the licence's "compatible use" clause, the owner decides), of **Lyon** (the open file is a changed copy from a third party, the
+  operator's own asks for a login) and of **Toulouse** (waits for [the answer about transfer
+  times](transit-timetable.md#files-that-wait-for-an-answer), with 32 smaller files). 17 files have no licence.
+- **Files that end soon.** Of 375 files downloaded on 2026-12-23 one ended within a week, 66 more within two (mostly
+  on 31 December or in early January), 271 went on for over three months. Without a new file from its publisher such a network drops out.
+- **Names.** SNCF's file has line codes for the TGVs ("601A", "631B"); the train number is shown beside them.
+- **Tram D between Strasbourg and Kehl** is in DELFI's file too, with other times (up to 5 min apart on 2026-12-29), so
+  it stood on the boards twice. The operator's own file counts: `replaces_lines` in its line of the list leaves DELFI's copy out.
+  Trains across the border are also in two files, see [DELFI](#delfi-de).
 
 ### Occupancy forecasts at departure
 
