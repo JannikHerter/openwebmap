@@ -7,6 +7,7 @@ import { visibleCentre } from "../map/MapKeyboard.tsx";
 import { useMap } from "../map/MapView.tsx";
 import { useAppState, useDispatch } from "../state.tsx";
 import { useSheetHeight } from "../ui/layout.ts";
+import "./measureTool.css";
 
 const SOURCE = "owm-measure";
 
