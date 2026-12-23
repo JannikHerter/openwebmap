@@ -166,10 +166,11 @@ As `owm`, with the serve host's layout, compose file and scripts:
 
 ## What it doesn't solve
 
-- **The peak during the graph's swap.** The serve host packs right before the swap, so for ~10 min the
-  staged graph lies there plain and packed. For Europe that is 18 + 42 + 18 GB with the live one,
-  hardly less than the 42 + 42 before _(estimates)_. The rest of the time it is 18 instead of 42, and
-  the previous graph no longer stays until the offline regions are built again. Packing the monthly
-  graph on the build machine would lower the peak too. It needs hashes instead of a comparison.
+- **The peak during a swap of something that arrives plain**: the graph from `monthly-update.sh`, and the
+  daily timetables. The serve host packs right before the swap, so for that time the staged files lie
+  there plain and packed. The graph from `region-update.sh` no longer does
+  ([below](#packing-while-it-downloads)).
+- **The timetables could be packed from the upload the same way**, without the checked copy: 21 GB less for
+  Europe for some minutes a day. Not done, because the peak is elsewhere (the monthly basemap).
 - **The packed tiles of the offline regions** (`.sources/<graph>.tar.packed`, 41 % of the graph) are
   still a second packed copy. Making them on request needs their sizes and hashes beforehand.

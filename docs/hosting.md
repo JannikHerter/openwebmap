@@ -957,16 +957,16 @@ generation under way.
 
 | Step | Downloaded before the swap | Seven countries | Europe _(estimate)_ |
 |---|---|---|---|
-| `search` | the index | 4 GB | 24 GB |
-| `layers` | our layers | 1 GB | 6 GB |
-| `terrain` | every 90 days | 2 GB | 18 GB |
+| `search` | the index | 4 GB | 17 GB |
+| `layers` | our layers | 1 GB | 4 GB |
+| `terrain` | every 90 days (whole and coarsened for a while) | 4 GB | 32 GB |
 | `map`, first | basemap (whole and [slim](#the-tiles-phase) for a while), overview and shields | 25 GB | 82 GB |
 | `map`, then | the slim basemap still, and the graph with its [lower bounds](#long-routes), [packed on arrival](#packed-data-files), its traffic archive and two chunks of the download | 11 + 12 GB | 39 + 33 GB |
 | the same on a host that can't pack a download | the graph plain, then its image next to it | 11 + 19 GB | 39 + 73 GB |
-| `offline` | the regions' new recipes and search files | 7 GB | 30 GB |
+| `offline` | the regions' new recipes and search files | 7 GB | 22 GB |
 
-(Seven countries: the box on 2026-12-23. Europe: the sizes of
-[scale-limits](research/2026-12-scale-limits.md) in today's formats.)
+(Seven countries: the box on 2026-12-23. Europe: the sizes in
+[rollout-europe.md](rollout-europe.md#3-what-fits-on-the-server).)
 
 The peak is in `map`, while the basemap is there whole and slim, next to the live one: for Europe ~260 of
 the 323 GB that can be used _(estimate)_. The Android app's offline regions are recipes that read the
