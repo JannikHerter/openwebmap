@@ -8,7 +8,8 @@ made of them (docs/data-sources/transit.md#feeds).
     transit-feeds.py broken ID WHY      the import failed on this feed's file: puts the file of
                                         the last import back, or sets the feed aside
     transit-feeds.py imported           the import worked: the files of the one before can go
-    transit-feeds.py required           exit 1 when a required feed has no file at all
+    transit-feeds.py required           exit 1 when a required feed has no file at all: the
+                                        import stops, or it would leave out a country
     transit-feeds.py report [DIR]       the daily report; exit 1 when somebody should look.
                                         With DIR also for the box and the apps (see report)
 
@@ -20,7 +21,7 @@ The list is transit-feeds.jsonl, one feed per line:
     licence, licence_at    its licence, and the publisher's page where it was read
     credit, credit_url     who to name (/api/transit/v1/credits, the line under every result:
                   run transit-credits.ts after a change)
-    required      the daily import doesn't run without it, and is reported as failed once its
+    required      the import doesn't run without it, and is reported as failed once its
                   last confirmed copy is older than max_age_days
     drop_agencies operators left out of the import: another feed has them
     rt            its realtime feeds (GTFS-RT), fetched by apps/transit/src/realtime.ts
@@ -261,7 +262,7 @@ def gtfs_date(s):
 
 
 def check(path, first):
-    """{"from", "trips": trips on each of the next HORIZON days, "last_day"} of a GTFS zip.
+    """{"from", "trips": trips on each of the next HORIZON days, "first_day", "last_day"} of a GTFS zip.
     Reads every byte (a zip's checksums find a damaged file here, not in the import)."""
     with zipfile.ZipFile(path) as z:
         names = {i.filename for i in z.infolist()}
@@ -269,7 +270,7 @@ def check(path, first):
         if missing or not names & {"calendar.txt", "calendar_dates.txt"}:
             raise Bad(f"no complete timetable: {', '.join(sorted(missing)) or 'calendar.txt'} missing")
         # each service's days: bit i is the day `first` + i
-        masks, last = collections.defaultdict(int), {}
+        masks, last, start = collections.defaultdict(int), {}, {}
         if "calendar.txt" in names:
             for r in rows(z, "calendar.txt"):
                 if not r.get("service_id"):
@@ -278,7 +279,7 @@ def check(path, first):
                 on = [r.get(d, "0").strip() == "1" for d in
                       ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")]
                 if a <= b and any(on):
-                    last[r["service_id"]] = b
+                    last[r["service_id"]], start[r["service_id"]] = b, a
                 for i in range(max(0, (a - first).days), min(HORIZON, (b - first).days + 1)):
                     if on[(first + dt.timedelta(days=i)).weekday()]:
                         masks[r["service_id"]] |= 1 << i
@@ -291,6 +292,7 @@ def check(path, first):
                 i = (d - first).days
                 if r["exception_type"].strip() == "1":
                     last[r["service_id"]] = max(d, last.get(r["service_id"], d))
+                    start[r["service_id"]] = min(d, start.get(r["service_id"], d))
                     if 0 <= i < HORIZON:
                         masks[r["service_id"]] |= 1 << i
                 elif 0 <= i < HORIZON:
@@ -314,7 +316,8 @@ def check(path, first):
     end = max((last[s] for s in trips if s in last), default=None)
     if end is None:
         raise Bad("none of its trips has a day")
-    return {"from": first.isoformat(), "trips": days, "last_day": end.isoformat()}
+    return {"from": first.isoformat(), "trips": days, "first_day": min(start[s] for s in trips if s in start).isoformat(),
+            "last_day": end.isoformat()}
 
 
 def trips_on(stats, day):
@@ -328,9 +331,10 @@ def refuse(new, old, day):
         return f"expired on {new['last_day']}"
     if not old or old["last_day"] < day.isoformat() or os.environ.get("FORCE") == "1":
         return None
+    # (a day without trips inside its time is the publisher's word: no service on 25 December)
     for d in (day, day + dt.timedelta(days=1)):
-        if trips_on(old, d) and not trips_on(new, d):
-            return f"no trips on {d}, the older file has {trips_on(old, d)}"
+        if trips_on(old, d) and new["first_day"] > d.isoformat():
+            return f"starts on {new['first_day']}, the older file has {trips_on(old, d)} trips on {d}"
     span = [day + dt.timedelta(days=i) for i in range(COMPARE_DAYS)]
     was, now = (max(trips_on(s, d) for d in span) for s in (old, new))
     # (a handful of trips halves easily)
@@ -500,7 +504,8 @@ def imported():
 def required():
     missing = [f["id"] for f in active() if f.get("required") and not os.path.exists(zip_of(f["id"]))]
     if missing:
-        print(f"no file of a required feed: {' '.join(missing)}", file=sys.stderr)
+        print(f"no file of a required feed: {' '.join(missing)} (TRANSIT_COUNTRIES or TRANSIT_ONLY_FEEDS imports fewer)",
+              file=sys.stderr)
     return 1 if missing else 0
 
 

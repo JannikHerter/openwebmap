@@ -125,7 +125,10 @@ def restore():
 
 
 def save():
-    feeds = sorted(n.removesuffix(".gtfs.zip") for n in os.listdir(FEEDS) if n.endswith(".gtfs.zip"))
+    listed = subprocess.run([sys.executable, "-I", os.path.join(os.path.dirname(os.path.abspath(__file__)), "transit-feeds.py"),
+                             "shell"], check=True, stdout=subprocess.PIPE, text=True).stdout
+    # (only feeds in use: one switched off would be restored and stored every day)
+    feeds = [f for f in re.findall(r"^feed ([^|]+)", listed, re.M) if os.path.exists(os.path.join(FEEDS, f"{f}.gtfs.zip"))]
     with open(os.path.join(FEEDS, "state.json"), encoding="utf-8") as f:
         state = json.load(f)
     path = {f: os.path.join(FEEDS, f"{f}.gtfs.zip") for f in feeds}

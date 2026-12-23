@@ -55,14 +55,15 @@ zip, `index:https://…/{year}/{month}/#REGEX` the last matching name in a web d
 **Download** (`download-transit.sh`): 8 files at once, 2 per server (`transit-hosts.json` for a
 server that allows less or more), at most 60 min in all. It asks with ETag and
 If-Modified-Since. A new file is unpacked once to check it and replaces the older one only if it
-is complete, hasn't expired, has trips today and tomorrow where the older file has some, and has
+is complete, hasn't expired, has started by today and tomorrow where the older file has trips, and has
 at least half the older file's trips on its busiest day of the next two weeks. `FORCE=1` takes a
 file that really shrank.
 
 **A file that breaks the import** (`import-transit.sh`): MOTIS' log names the feed. Its file of
 the last import comes back, or the feed is left out, and the import runs again, up to 10 times.
 The same file is tried again after a week. A `required` feed without an older file stops the
-import, and so does running out of memory, which isn't a feed's fault.
+import. So does a container that didn't start or was killed (out of memory, Docker): that isn't a
+feed's fault.
 
 **The report** (`transit-feeds.py report`): every feed that failed, with the file used instead.
 It ends up on the workflow run's page and in the box's log. It calls for a look (exit 1, the

@@ -262,6 +262,14 @@ describe("RtRelay", () => {
     expect(t.relay.get("nope").status).toBe(404);
   });
 
+  it("spares every publisher when an older import doesn't name their gaps", async () => {
+    const t = setup({ hostGaps: undefined });
+    await run(t, 300);
+    const at = t.calls.filter((c) => c.url.includes("openov")).map((c) => c.at);
+    const gaps = at.slice(1).map((x, i) => (x - (at[i] ?? 0)) / 1000);
+    expect(Math.min(...gaps)).toBeGreaterThanOrEqual(30);
+  });
+
   it("doesn't let a failing feed starve the others of its publisher", async () => {
     const t = setup({ hostGaps: { "gtfs.openov.nl": 10 } });
     t.answers.set(FEEDS[0]?.url ?? "", [() => new Response("gone", { status: 404 })]);

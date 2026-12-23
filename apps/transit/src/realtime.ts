@@ -38,8 +38,11 @@ export interface RtRelayOptions {
   minIntervalS?: number;
   /** Between two requests to the same host, at most (a host with many feeds: less). */
   hostGapS?: number;
-  /** The gap of single hosts, by host name. */
-  hostGaps?: Record<string, number>;
+  /**
+   * The gap of single hosts, by host name. Undefined (an import from before the list): every
+   * host gets hostGapS, for one of them may need it.
+   */
+  hostGaps?: Record<string, number> | undefined;
   /** Longest pause for a host after errors in a row. */
   maxBackoffS?: number;
   /** A copy the publisher hasn't confirmed (200 or 304) for this long isn't served. */
@@ -97,13 +100,13 @@ export async function loadRtFeedList(path: string): Promise<RtFeed[]> {
   return validateFeedList(JSON.parse(await readFile(path, "utf8")));
 }
 
-/** Reads the publishers' gaps: {"gtfs.openov.nl": 30} (none without the file). */
-export async function loadRtHostGaps(path: string): Promise<Record<string, number>> {
+/** Reads the publishers' gaps: {"gtfs.openov.nl": 30} (undefined without the file). */
+export async function loadRtHostGaps(path: string): Promise<Record<string, number> | undefined> {
   let json: unknown;
   try {
     json = JSON.parse(await readFile(path, "utf8"));
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === "ENOENT") return {};
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return undefined;
     throw e;
   }
   const gaps = Object.entries(json ?? {});
@@ -360,7 +363,8 @@ class TooMany extends Error {}
 class NoRoom extends Error {}
 
 export class RtRelay {
-  private readonly opts: Required<Omit<RtRelayOptions, "log">> & Pick<RtRelayOptions, "log">;
+  private readonly opts: Required<Omit<RtRelayOptions, "log" | "hostGaps">> &
+    Pick<RtRelayOptions, "log" | "hostGaps">;
   private readonly feeds = new Map<string, FeedState>();
   private readonly hosts = new Map<string, HostState>();
   private timer: ReturnType<typeof setInterval> | undefined;
@@ -383,7 +387,6 @@ export class RtRelay {
       maxBytes: 64 * 1024 * 1024, // OpenOV's largest feed is ~6.5 MB
       maxTotalBytes: 128 * 1024 * 1024,
       maxParallel: 8,
-      hostGaps: {},
       tickMs: 1000,
       ...opts,
     };
@@ -405,7 +408,7 @@ export class RtRelay {
     }
     const { hostGaps, hostGapS, minIntervalS } = this.opts;
     for (const [host, h] of this.hosts) {
-      const own = hostGaps[host];
+      const own = hostGaps ? hostGaps[host] : hostGapS;
       h.ownGap = own !== undefined;
       h.gapS = own ?? Math.max(MIN_GAP_S, Math.min(hostGapS, minIntervalS / h.feeds.length));
     }

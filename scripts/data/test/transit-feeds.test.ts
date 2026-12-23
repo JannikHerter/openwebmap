@@ -246,7 +246,7 @@ describe("transit-feeds.py download", { timeout: 60_000 }, () => {
       [Buffer.from("<html>Wartung</html>"), "unreadable"],
       [gtfs(30, "20261201", "20270301", { "stop_times.txt": null }), "stop_times.txt missing"],
       [gtfs(30, "20261201", "20261222"), "expired on 2026-12-22"],
-      [gtfs(30, "20261225"), "no trips on 2026-12-23, the older file has 30"],
+      [gtfs(30, "20261225"), "starts on 2026-12-25, the older file has 30 trips on 2026-12-23"],
       [gtfs(14), "collapsed: 14 trips"],
     ];
     for (const [body, why] of cases) {
@@ -260,6 +260,10 @@ describe("transit-feeds.py download", { timeout: 60_000 }, () => {
     }
     delete files["/a.zip"];
     expect((await run(["download"])).out).toContain("a: FAILED: download: curl: (22)");
+    // no service on a holiday
+    const holiday = "service_id,date,exception_type\nd,20261224,2\n";
+    files["/a.zip"] = { body: gtfs(30, "20261201", "20270301", { "calendar_dates.txt": holiday }) };
+    expect((await run(["download"])).out).toContain("a: new");
     // half of it is still fine, and FORCE=1 takes the rest
     files["/a.zip"] = { body: gtfs(15) };
     expect((await run(["download"])).out).toContain("a: new");
@@ -510,6 +514,9 @@ describe("transit-store.py", { timeout: 60_000 }, () => {
       writeFileSync(zipPath(id), body);
       utimesSync(zipPath(id), new Date(day), new Date(day));
     };
+    // (a feed that isn't used any more isn't kept)
+    list({ id: "big" }, { id: "small-1" }, { id: "small-2" }, { id: "unused", off: "why" });
+    write("unused", Buffer.from("x"), "2026-12-01");
     const big = Buffer.alloc(8_000_001, "x");
     write("big", big, "2026-12-01");
     write("small-1", Buffer.from("one"), "2026-12-02");

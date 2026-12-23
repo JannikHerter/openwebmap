@@ -412,7 +412,8 @@ run_import() { # config file name (in data/transit/build), extra args...
   shift
   local osm_mount=()
   if [[ $STREET_GRAPH == 1 ]]; then
-    prepare_osm
+    # (|| exit: errexit is off in here, build() calls this in an `if`)
+    prepare_osm || exit 1
     osm_mount=(-v "$OSM:/osm/region.osm.pbf:ro")
   fi
   # (under the lock, any import container is a leftover: a killed run's, the timer's after
@@ -428,7 +429,8 @@ run_import() { # config file name (in data/transit/build), extra args...
   docker run -d --name "$IMPORT_NAME" --label "org.openwebmap.transit-import=$T" -u "$(id -u):$(id -g)" \
     --memory "$MEM" --memory-swap "$(( ${MEM%g} + 12 ))g" \
     -v "$T:/transit" "${osm_mount[@]}" -w /transit/build \
-    "$MOTIS_IMAGE" /motis import -c "$cfg" -d data "$@" >/dev/null
+    "$MOTIS_IMAGE" /motis import -c "$cfg" -d data "$@" >/dev/null ||
+    { echo "the import container didn't start" >&2; exit 1; }
   id="$(docker inspect -f '{{.Id}}' "$IMPORT_NAME")"
   # the container's cgroup is gone after it exits: sample its peak memory while it runs.
   # memory.peak counts the page cache of the files MOTIS reads and writes too, which the
@@ -449,7 +451,10 @@ run_import() { # config file name (in data/transit/build), extra args...
   local logs=$!
   local code
   code="$(docker wait "$IMPORT_NAME")"
-  OUT_OF_MEMORY="$(docker inspect -f '{{.State.OOMKilled}}' "$IMPORT_NAME")"
+  # ended from outside (out of memory, Docker or the machine stopping): no feed's fault
+  KILLED=0
+  if [[ ! $code =~ ^[0-9]+$ || $code == 12[5-7] || $code == 137 || $code == 143 ||
+    "$(docker inspect -f '{{.State.OOMKilled}}' "$IMPORT_NAME")" != false ]]; then KILLED=1; fi
   kill $logs $sampler 2>/dev/null || true
   docker rm "$IMPORT_NAME" >/dev/null
   local peak anon
@@ -477,6 +482,7 @@ build() {
   # doesn't take the lock) makes the record older than the import, never newer, so the next
   # refresh imports again instead of skipping
   local feeds_used failed id new tries=0
+  python3 -I "$ROOT/scripts/data/transit-feeds.py" required || exit 1
   while true; do
     feeds_used="$(cd "$T/feeds" && stat -c '%n %s %Y' -- *.gtfs.zip 2>/dev/null || true)"
     prepare_feeds
@@ -484,8 +490,7 @@ build() {
     grep -E '^    [a-z0-9-]+:$' "$T/build/config.yml" | tr -d ' :' | xargs echo "    datasets:"
     rm -f "$T/build/data/logs/tt.txt"
     if run_import config.yml; then break; fi
-    # (out of memory isn't the fault of the feed being read)
-    [[ $OUT_OF_MEMORY != true ]] || { echo "the import ran out of memory ($MEM)" >&2; exit 1; }
+    [[ $KILLED == 0 ]] || { echo "the import was killed (out of memory? limit $MEM)" >&2; exit 1; }
     failed="$(feed_that_failed)"
     id="${failed%% *}"
     if [[ -z $id ]]; then
