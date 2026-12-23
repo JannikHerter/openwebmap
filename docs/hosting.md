@@ -48,13 +48,11 @@ serving. 8 GB works with slower routing ([Smaller boxes](#smaller-boxes)).
   ~0.45 GB while it computes plans with shared vehicles (three at a time; 512 MB limit). It asks Valhalla
   for one tree per side for walks and up to ~35 for a plan with sharing, so Valhalla's CPU
   and cache are shared with it ([data-sources/transit.md#streets](data-sources/transit.md#streets)).
-- **traffic, places, gateway:** ~1 GB together. Traffic uses ~0.55 GB (peak ~0.7 GB during the
-  NDW polls; ~145 MB live JS heap plus ~70 MB of packed match results outside it, and ~15 MB
+- **traffic, places, gateway:** ~1 GB together. Traffic uses ~0.45 GB (peak ~0.55 GB during the
+  NDW polls, recorded feeds of 2026-12-23 in a container; ~100 MB live JS heap, ~15 MB
   of shortcut lookups, `/v1/sources` → `shortcutIndex.bytes`, which grow with the edges the
-  feeds cover, not with the graph; measured before the flow sources of
-  2026-12-09: Verkehrslage Hamburg adds an estimated ~70 MB of live heap, ~20k segments and
-  their flow, and ~80 MB more while it parses its full download every 30 min; MIV and CITA
-  ~5 MB), places
+  feeds cover, not with the graph; the matches are read from SQLite, through the page cache),
+  places
   ~0.5 GB, up to ~0.7 GB during the German live charging snapshot, every 6 hours ([Places
   memory](#places-memory)); the radar's Swiss and Austrian layers while someone watches the
   radar: ~30 MB kept, dropped after 10 idle minutes (the 8 GB file turns them off,

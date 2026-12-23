@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import type { Position } from "@openwebmap/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Matcher, PreparedMatch } from "../src/matcher.ts";
@@ -83,7 +84,7 @@ describe("Matcher", () => {
     }
   });
 
-  it("uses the same key and only unpacks a prepared site for a cold lookup or a miss", async () => {
+  it("uses the same key and only unpacks a prepared site for a miss", async () => {
     const pool = new CoordPool();
     const options = Object.freeze({ searchRadiusM: 30, breakageDistanceM: 8000 });
     const raw = { coords, options, expectedLengthM: 1100 };
@@ -98,9 +99,7 @@ describe("Matcher", () => {
     const again = new Matcher({} as ValhallaClient, join(dir, "cache.sqlite"));
     try {
       expect(again.cached(site)).toStrictEqual(result(1112));
-      expect(get).toHaveBeenCalledTimes(1); // check the saved shape against the input
-      expect(again.cached(site)).toStrictEqual(result(1112));
-      expect(get).toHaveBeenCalledTimes(1);
+      expect(get).not.toHaveBeenCalled();
     } finally {
       again.close();
       get.mockRestore();
@@ -180,7 +179,7 @@ describe("Matcher", () => {
     expect(matcher.cached({ coords })).toBeNull();
   });
 
-  it("answers repeats from memory, and from SQLite after a restart or a long pause", async () => {
+  it("answers repeats with fresh objects, also after a restart", async () => {
     const shaped = (): MatchResult => ({
       edges: [
         {
@@ -207,17 +206,9 @@ describe("Matcher", () => {
     const again = new Matcher({} as ValhallaClient, join(dir, "cache.sqlite"));
     expect(again.cached({ coords })).toStrictEqual(shaped());
     again.close();
-    // unused for hours: dropped from memory, still in SQLite
-    vi.useFakeTimers({ now: Date.now() + 3 * 3600_000, toFake: ["Date"] });
-    try {
-      expect(matcher.cached({ coords })).toStrictEqual(shaped());
-      expect(calls).toBe(1);
-    } finally {
-      vi.useRealTimers();
-    }
   });
 
-  it("retries a failed match after a day, in memory as in SQLite", async () => {
+  it("retries a failed match after a day", async () => {
     answer = async () => undefined;
     expect(await matcher.match({ coords })).toBeUndefined();
     expect(matcher.cached({ coords })).toBeUndefined();
@@ -248,6 +239,25 @@ describe("Matcher", () => {
     expect(a).toStrictEqual(odd());
     a?.shape.push([0, 0]);
     expect(matcher.cached({ coords })).toStrictEqual(odd());
+  });
+
+  it("takes over the JSON of versions from before matches were packed", async () => {
+    const other = { coords: [coords[0], [6.8, 50.9]] as Position[] };
+    await matcher.match({ coords }); // left by a graph from before such a version ran again
+    matcher.close();
+    const file = join(dir, "cache.sqlite");
+    const db = new DatabaseSync(file);
+    db.exec("CREATE TABLE matches (key TEXT PRIMARY KEY, result TEXT, created_at INTEGER)");
+    const put = db.prepare("INSERT INTO matches VALUES (?, ?, ?)");
+    put.run(Matcher.keyFor(other), JSON.stringify(result(1500)), 1);
+    put.run("failed", null, 5);
+    db.close();
+    for (let start = 0; start < 2; start++) {
+      matcher = new Matcher({} as ValhallaClient, file);
+      expect(matcher.cached(other)).toStrictEqual(result(1500));
+      expect(matcher.cached({ coords })).toBeNull();
+      if (!start) matcher.close();
+    }
   });
 
   it("keys a request by its coordinates and options", () => {

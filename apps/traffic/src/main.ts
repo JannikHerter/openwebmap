@@ -62,11 +62,6 @@ const allSources: TrafficSource[] = [
 const enabled = enabledSources(allSources, config.sources, config.countries);
 
 const valhalla = new ValhallaClient(config.valhallaUrl, config.userAgent);
-const matcher = new Matcher(
-  valhalla,
-  join(config.stateDir, "match-cache.sqlite"),
-  config.matchConcurrency,
-);
 const live = new LiveTrafficThread(
   {
     tarPath: config.trafficTar,
@@ -81,8 +76,6 @@ const live = new LiveTrafficThread(
 const state = new TrafficState();
 for (const source of enabled) state.register(source);
 
-const ctx: SourceContext = { userAgent: config.userAgent, matcher, log, now: Date.now };
-
 // Take the writer lock and reset the archive *before* anything else, so leftovers of a
 // crashed previous run are gone even if no feed can be polled right now.
 try {
@@ -91,6 +84,14 @@ try {
   log(`fatal: ${(err as Error).message}`);
   process.exit(1);
 }
+// after the lock: it may convert the cache, which a service that runs already is using
+const matcher = new Matcher(
+  valhalla,
+  join(config.stateDir, "match-cache.sqlite"),
+  config.matchConcurrency,
+);
+const ctx: SourceContext = { userAgent: config.userAgent, matcher, log, now: Date.now };
+
 if (live.status.shortcutIndex) {
   const s = live.status.shortcutIndex;
   log(`live traffic: shortcut lookup on ${s.tiles} level 0/1 tiles, opened in ${s.openMs} ms`);

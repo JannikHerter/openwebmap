@@ -26,6 +26,7 @@ import { appendFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } f
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { parseArgs } from "node:util";
+import { unpackMatch } from "../../apps/traffic/src/packed-match.ts";
 import { type Memory, readMemory } from "./valhalla-memory.ts";
 import {
   type BenchRequest,
@@ -198,14 +199,13 @@ function readRequests(): BenchRequest[] {
  */
 function trafficShapes(path: string, n: number, rand: () => number): LngLat[][] {
   const db = new DatabaseSync(path, { readOnly: true });
-  const rows = db.prepare("SELECT result FROM matches WHERE result IS NOT NULL").all() as Array<{
-    result: string;
+  const rows = db
+    .prepare("SELECT result FROM packed WHERE typeof(result) = 'blob'")
+    .all() as Array<{
+    result: Uint8Array;
   }>;
   db.close();
-  const shapes = rows
-    .map((r) => (JSON.parse(r.result) as { shape?: LngLat[]; lengthM?: number } | null) ?? {})
-    .filter((m): m is { shape: LngLat[]; lengthM: number } => (m.shape?.length ?? 0) >= 2)
-    .map((m) => ({ shape: m.shape, lengthM: m.lengthM ?? 0 }));
+  const shapes = rows.map((r) => unpackMatch(r.result)).filter((m) => m.shape.length >= 2);
   const longest = [...shapes].sort((a, b) => b.lengthM - a.lengthM).slice(0, 5);
   const sample = Array.from({ length: Math.max(0, n - 5) }, () => {
     return shapes[Math.floor(rand() * shapes.length)];
