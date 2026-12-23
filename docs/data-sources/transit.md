@@ -388,7 +388,7 @@ downloaded daily, and the import's report calls for a look when most of its trip
 - **Names.** SNCF's file has line codes for the TGVs ("601A", "631B"); the train number is shown beside them.
 - **Local lines across the border** are often in both countries' files. All local lines near the border were
   compared with Germany's, Switzerland's, Luxembourg's and the Dutch file on 2026-12-24 (two days, up to 1,971 French
-  lines a day). Nearly all run at the same minutes in both, and MOTIS joins those it recognises. Two did not, and stood on the boards
+  lines a day). Nearly all run at the same minutes in both: MOTIS joins some, and the boards list the others once. Two did not, and stood on the boards
   twice with different times: Strasbourg's tram D (DELFI's copy) and Basel's tram 3 to Saint-Louis (Distribus' copy, 5 min
   late). A third, the Saarbahn to Sarreguemines, is "T34" in SNCF's file with two stops only. The operator's own
   file counts: its line in the list leaves out the other copy (`replaces_lines`).
