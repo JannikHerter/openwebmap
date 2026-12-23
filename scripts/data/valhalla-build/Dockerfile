@@ -1,5 +1,6 @@
 # Valhalla for building routing graphs: the upstream image with a valhalla_build_tiles that reads
-# and writes its temporary files in map order (build.patch, README.md). Everything else, and
+# and writes its temporary files in map order (build.patch) and keeps customs posts out of
+# shortcuts (border-control.patch, README.md). Everything else, and
 # the service, stays upstream's.
 #   scripts/data/build-routing-valhalla.sh
 ARG BASE
@@ -12,8 +13,8 @@ ARG COMMIT
 WORKDIR /src/valhalla
 RUN git init -q . && git fetch -q --depth 1 https://github.com/valhalla/valhalla.git "$COMMIT" \
   && git checkout -q FETCH_HEAD && git submodule update --init --depth 1 -q
-COPY build.patch /src/
-RUN git apply --index /src/build.patch
+COPY *.patch /src/
+RUN git apply --index /src/build.patch && git apply --index /src/border-control.patch
 ARG JOBS=4
 RUN cmake -B build -DCMAKE_BUILD_TYPE=Release -DENABLE_TESTS=Off -DENABLE_SERVICES=Off \
     -DENABLE_PYTHON_BINDINGS=Off -DENABLE_GEOTIFF=Off -DENABLE_SINGLE_FILES_WERROR=Off \

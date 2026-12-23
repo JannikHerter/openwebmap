@@ -1,0 +1,21 @@
+diff --git a/valhalla/baldr/nodeinfo.h b/valhalla/baldr/nodeinfo.h
+index 89a0faf..40443f3 100644
+--- a/valhalla/baldr/nodeinfo.h
++++ b/valhalla/baldr/nodeinfo.h
+@@ -215,12 +215,14 @@ public:
+ 
+   /**
+    * Evaluates a basic set of conditions to determine if this node is eligible for contraction.
+-   * @return true if the node has at least 2 edges and does not represent a fork, gate or toll booth.
++   * @return true if the node has at least 2 edges and does not represent a fork, gate, toll booth or
++   *         border control (a shortcut has no node to pay their cost at).
+    */
+   bool can_contract() const {
+     return edge_count() >= 2 && intersection() != IntersectionType::kFork &&
+            type() != NodeType::kGate && type() != NodeType::kTollBooth &&
+-           type() != NodeType::kTollGantry && type() != NodeType::kSumpBuster;
++           type() != NodeType::kTollGantry && type() != NodeType::kSumpBuster &&
++           type() != NodeType::kBorderControl;
+   }
+ 
+   /**

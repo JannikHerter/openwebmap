@@ -20,7 +20,7 @@ VERSION=3.9.3
 COMMIT=5c7f918e61306521d79cc4496d40c19c5305fa4b
 [[ $BASE == *":$VERSION" ]] ||
   { echo "infra/valhalla/Dockerfile uses $BASE, the build patch is for $VERSION (scripts/data/valhalla-build/README.md)" >&2; exit 1; }
-hash="$({ echo "$BASE $COMMIT"; cat "$SRC/Dockerfile" "$SRC/build.patch"; } | sha256sum | cut -c1-12)"
+hash="$({ echo "$BASE $COMMIT"; cat "$SRC/Dockerfile" "$SRC"/*.patch; } | sha256sum | cut -c1-12)"
 IMAGE="localhost/openwebmap-valhalla-build:$VERSION-$hash"
 
 case "${1:-build}" in

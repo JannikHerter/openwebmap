@@ -33,9 +33,10 @@
 # peak at the end.
 #
 # The graph is built by our patched valhalla_build_tiles (build-routing-valhalla.sh compiles its
-# image once, scripts/data/valhalla-build/README.md): it makes the same graph, but reads its
+# image once, scripts/data/valhalla-build/README.md): it reads its
 # temporary files in map order instead of at random, keeps no second copy of them and deletes
-# the large ones as soon as nothing reads them any more. It matters once the graph is larger than the memory.
+# the large ones as soon as nothing reads them any more. It matters once the graph is larger
+# than the memory. Customs posts stay out of shortcuts, so long routes count the wait there.
 #
 # Elevation (SRTM-based Skadi tiles, 1°×1°, from the public AWS "elevation-tiles-prod"
 # bucket) is stored in data/valhalla-elevation, outside the graph directory, so it survives
