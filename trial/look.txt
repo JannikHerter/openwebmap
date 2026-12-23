@@ -1,0 +1,41 @@
+Praha hl.n. > Praha Dejvice
+Praha Andel > Praha Holesovice
+Praha letiste > Praha hl.n.
+Praha hl.n. > Kutna Hora
+Praha hl.n. > Karlstejn
+Praha hl.n. > Mlada Boleslav
+Beroun > Pribram
+Kolin > Praha letiste
+Brno hl.n. > Brno Bystrc
+Brno letiste > Brno Kralovo Pole
+Brno hl.n. > Mikulov
+Brno hl.n. > Znojmo
+Hodonin > Breclav
+Plzen hl.n. > Plzen Bory
+Plzen Slovany > Plzen hl.n.
+Praha hl.n. > Brno hl.n.
+Praha hl.n. > Plzen hl.n.
+Praha hl.n. > Olomouc
+Praha hl.n. > Ostrava
+Praha hl.n. > Ceske Budejovice
+Praha hl.n. > Karlovy Vary
+Praha hl.n. > Decin
+Praha hl.n. > Pardubice
+Praha hl.n. > Usti n.L.
+Dresden Hbf > Praha hl.n.
+Praha Andel > Dresden Hbf
+Berlin Hbf > Praha hl.n.
+Hamburg Hbf > Praha hl.n.
+Muenchen Hbf > Praha hl.n.
+Regensburg Hbf > Plzen hl.n.
+Bad Schandau > Decin
+Zittau > Liberec
+Nuernberg Hbf > Cheb
+Berlin Hbf > Brno hl.n.
+Wien Hbf > Praha hl.n.
+Wien Hbf > Brno hl.n.
+Zuerich HB > Praha hl.n.
+Furth im Wald > Plzen hl.n.
+Dresden Hbf > Goerlitz
+Passau Hbf > Regensburg Hbf
+Dresden Hbf > Wien Hbf
