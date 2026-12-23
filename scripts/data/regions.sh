@@ -142,6 +142,16 @@ tiles_area() {
     echo "--bbox=$TILES_BBOX"
   fi
 }
+# region_json <version>: what the apps and the places service need to know about the region
+# (packages/shared/src/served-region.ts), served as /tiles/region.json. download.sh writes it
+# after the tiles. For tiles from before December 2026, in the checkout:
+#   (. scripts/data/regions.sh; region_json 20261208 > data/tiles/region.json)
+region_json() {
+  local list
+  printf -v list '"%s",' "${COUNTRY_CODES[@]}"
+  printf '{"format":1,"version":"%s","countries":[%s],"bounds":[%s],"roadLimitM":%d}\n' \
+    "$1" "${list%,}" "$TILES_BBOX" "$ROAD_ROUTE_LIMIT_M"
+}
 # extract_fits <dir> <pmtiles extract arguments…>: only with EXTRACT_RESERVE_GB set
 # (remote-build.sh's tiles phase on the serve host): a dry run of the extract (it reads only
 # the archive's directories) says its size, which must fit into <dir>'s free disk with

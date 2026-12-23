@@ -1,9 +1,12 @@
 // @vitest-environment page
 import { encodePolyline } from "@openwebmap/shared/polyline";
+import { BUILT_IN_REGION, REGION_PATH } from "@openwebmap/shared/served-region";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { LABELS_START_LAYER } from "../map/style.ts";
 import { act, screen, waitFor } from "../test/app.tsx";
 import { FakeMap, fakeMapLibre } from "../test/fakeMap.ts";
+
+const EUROPE = [-24, 34, 46, 71];
 
 /** The embeddable map (/embed): a page of its own, without the app (so not `openApp`). */
 async function openEmbed(url: string, { dark = false, storage = true } = {}) {
@@ -17,7 +20,11 @@ async function openEmbed(url: string, { dark = false, storage = true } = {}) {
   document.documentElement.removeAttribute("data-theme");
   const scheme = Object.assign(new EventTarget(), { matches: dark });
   vi.stubGlobal("matchMedia", () => scheme);
-  const fetched = vi.fn(async () => new Response("", { status: 503 }));
+  const fetched = vi.fn(async (url: string) =>
+    url === REGION_PATH
+      ? Response.json({ ...BUILT_IN_REGION, bounds: EUROPE })
+      : new Response("", { status: 503 }),
+  );
   vi.stubGlobal("fetch", fetched);
   const stored = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
   onTestFinished(() => {
@@ -74,6 +81,8 @@ test("a place: its pin, its name, links into the app, and nothing stored", async
   // opens where the visitor looks
   map.jumpTo({ center: [6.97, 50.95], zoom: 13 });
   expect(href("View larger map").hash).toMatch(/^#map=13(\.0+)?\/50\.950*\/6\.970*$/);
+  // the server's region holds here too, without being kept
+  await waitFor(() => expect(map.maxBounds?.getEast()).toBeGreaterThan(46));
   expect(localStorage).toHaveLength(0);
 });
 
@@ -90,7 +99,7 @@ test("a route draws the line from its link without asking the router", async () 
   // the app fits the whole trip itself, wherever the visitor looks
   map.jumpTo({ zoom: 13 });
   expect(href("View larger map").hash).toBe("");
-  expect(fetched).not.toHaveBeenCalled();
+  expect(fetched.mock.calls.filter(([url]) => url !== REGION_PATH)).toEqual([]);
 });
 
 test("the route stays below the labels when the visitor's colour scheme changes", async () => {

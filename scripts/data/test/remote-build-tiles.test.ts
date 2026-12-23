@@ -242,6 +242,11 @@ describe("remote-build.sh, TILES_ON=serve", () => {
     expect(tile("basemap.pmtiles")).toBe("new from https://build.protomaps.com/20261208.pmtiles");
     expect(tile("world-low.pmtiles")).toBe("new from https://build.protomaps.com/20261208.pmtiles");
     expect(tile("terrain.pmtiles")).toBe("new from https://download.mapterhorn.com/planet.pmtiles");
+    // … and what the apps may show of it
+    expect(JSON.parse(tile("region.json") ?? "null")).toMatchObject({
+      version: "20261208",
+      bounds,
+    });
     expect(tile("overlays.pmtiles")).toBe("old overlays");
     // the road shields from the new basemap, by the builder sent along, in a Node container
     expect(tile("shields.pmtiles")).toBe("converted shields.mbtiles");

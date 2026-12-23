@@ -53,6 +53,9 @@ Effort: **S** a few lines, **M** a day or two with tests, **L** a project of its
    registers, aerial imagery, fares, road shields. The [checklist](#how-to-add-a-country)
    lists them. EU-wide sources exist for warnings and air quality.
 
+_(2026-12-23: 1, 2, 3, 6 and 9 are fixed for any set of European countries. The server says
+what it has, see [region.json](../architecture.md#the-region) and the checklist.)_
+
 Two bugs that exist today, unrelated to new countries, are listed
 [at the end](#bugs-found-on-the-way).
 
@@ -96,6 +99,10 @@ test in every reader. An outline is worth it when it is also what the apps use f
 "inside the region" (finding 8).
 
 ### What the apps need for several boxes or an outline
+
+_(2026-12-23: built for one box: `region_json` in regions.sh, without `outline`, `inner` and
+`firstView`. For an outline, add its polygon to the file: the apps skip fields they don't know.
+Then `regionPolygon` in the web app's `style.ts` and `styleForRegion` on Android take it.)_
 
 Today each app compiles the box in. Proposal: the data scripts write
 `data/tiles/region.json` next to `basemap.pmtiles`, from the same `TILES_REGION`/`TILES_BBOX`
@@ -425,24 +432,19 @@ For country XX (examples: Austria, Switzerland). Data scripts run in the main ch
 
 **2. Apps: region and countries**
 
-9. From the repository root with dependencies installed, run
-   `node scripts/data/region-clients.ts data/valhalla-next/admins.sqlite` against the
-   expanded graph. Build the image first if needed with
-   `docker build -t openwebmap/datatools:local infra/datatools`. For the seven built-in
-   countries, omit the file and Docker. The generator preserves their outlines and
-   simplifies additional country boundaries for client coverage hints only.
-10. Commit `packages/shared/src/region.ts`, `apps/web/src/lib/region-areas.ts` and
-    Android's `core/geo/RegionData.kt`. Run `pnpm --filter @openwebmap/web export-native-style`
-    and commit the updated styles in `apps/android/app/src/main/assets/style/`. Run
-    `pnpm check` and `pnpm --filter @openwebmap/web build && pnpm budgets`. Check
-    border towns and that trips across the region fit beside and above the panel.
+9. Nothing has to change for the apps to know the country: `download.sh tiles` writes
+   `data/tiles/region.json` (countries, box, route limit) and the web app, the Android app and
+   the places service read it from the server. Which country a point is in, they know for all of
+   Europe (`packages/shared/src/borders.ts`).
+10. In the same commit as the new line, renew the values the apps start with before a server
+    has answered: `node scripts/data/region-clients.ts` (a test fails while they are stale).
+    Installed apps don't need them. Check border towns and that trips across the region fit beside and above the panel.
 11. Check holidays, fuel and fares. Add countries to `TIMETABLES` in web
     `transit/coverage.ts` and Android `core/api/TransitCoverage.kt` only when their
     local timetables are available. Road coverage alone leaves the warning in place.
-12. The places service takes its region from the shared box. Check `RADAR_BOUNDS`
+12. The places service takes its region from region.json too. Check `RADAR_BOUNDS`
     in `apps/places/src/radar.ts` if the radar source changes.
-13. Texts: transit coverage strings, `apps/web/index.html`, README.md,
-    AGENTS.md "Current region", docs/architecture.md, docs/development.md.
+13. Texts: README.md, AGENTS.md "Current region", docs/architecture.md, docs/development.md.
 
 **3. Search**
 
@@ -492,9 +494,9 @@ For country XX (examples: Austria, Switzerland). Data scripts run in the main ch
 
 **7. Deploy order**
 
-28. Data build and swap (routing, search, tiles, terrain, overlays, offline), then the web
-    app (its box must not be wider than the tiles it gets), then the Android release with
-    the new styles.
+28. Data build and swap (routing, search, tiles, terrain, overlays, offline). The apps follow
+    by themselves: region.json is swapped in with the tiles, open web apps read it at their next
+    start. The web app and the Android release can come before or after.
 
 ## Bugs found on the way
 

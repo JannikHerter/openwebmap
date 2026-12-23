@@ -3,6 +3,7 @@ package org.openwebmap.app
 import android.app.Application
 import android.content.Context
 import android.util.Log
+import androidx.core.content.edit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineDispatcher
@@ -121,6 +122,11 @@ class AppContainer(
     val settings = Settings(context)
     val strings = AndroidStrings(context, settings)
     val http: Http = httpOverride ?: OkHttpApi { settings.serverUrl }
+
+    /** What the server has data for (`servedRegion`). */
+    val region = context.getSharedPreferences("region", Context.MODE_PRIVATE).let { store ->
+        org.openwebmap.app.core.api.RegionStore(http, { store.getString("served", null) }) { store.edit { putString("served", it) } }
+    }
 
     /** The builds of the server's tile archives the maps read (see `ArchiveVersions`). */
     val archiveVersions: ArchiveVersions by lazy { ArchiveVersions.of(context) }

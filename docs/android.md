@@ -176,7 +176,8 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   - `pnpm --filter @openwebmap/web export-native-style` → `app/src/main/assets/style/*.json`
     (run after changing `apps/web/src/map/style.ts` or `src/map/basemap/`; a test
     in `pnpm test` fails while they are stale). The app replaces `https://owm.invalid` with its
-    server and `name:xx` with the label language.
+    server, `name:xx` with the label language, and `"owm:region"` and `"owm:camera"` with the
+    server's region (`core/geo/ServedRegion.kt`, [the region](architecture.md#the-region)).
   - `pnpm --filter @openwebmap/web export-native-icons` → `app/src/main/res/drawable/ic_*.xml`
     (the list of icons is in the script).
 - **Texts** are Android string resources in English, German, Dutch and French
@@ -464,11 +465,11 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   categories (no chip). A category list with fewer than three places widens its
   radius up to 25 km.
 - **What a route says about traffic and coverage** (`core/model/TrafficSummary.kt`,
-  `core/api/TransitCoverage.kt`, `countryAt` in `core/geo/Region.kt`; the web app's
+  `core/api/TransitCoverage.kt`, `countryAt` in `core/geo/Countries.kt`; the web app's
   `DirectionsPanel.tsx`, `transit/coverage.ts`, `lib/region.ts`): under a car route the delay,
   or "No delays known" only where a working traffic feed covers every country the route
   crosses (else "No live traffic data for part of this route"); a public transport trip that
-  starts or ends in Belgium says that the Belgian timetables are missing. The mode tabs say
+  starts or ends in a country without timetables here says so. The mode tabs say
   how long the trip takes each way ("–": no route; the quickest connection of the next half
   hour for public transport; web: `useModeDurations`, `fetchModeDuration`), and a route
   leaving now says when it arrives. With "avoid

@@ -1,9 +1,10 @@
 import "maplibre-gl/dist/maplibre-gl.css";
 import "./embed.css";
 import type { ErrorEvent, MapLibreEvent, Map as MapLibreMap } from "maplibre-gl";
-import { PHONE_CAMERA_BOUNDS, REGION_BOUNDS } from "../config.ts";
+import { phoneCameraBounds, regionBounds } from "../config.ts";
 import { bboxOf, type LngLat } from "../lib/geo.ts";
 import { direction, language, languageReady, t } from "../lib/i18n.ts";
+import { onRegionChange, refreshRegion } from "../lib/servedRegion.ts";
 import { loadGl } from "../map/gl.ts";
 import { pmtilesTile } from "../map/pmtiles.ts";
 import {
@@ -179,7 +180,7 @@ function startCamera(c: EmbedContent) {
       fitBoundsOptions: { padding: { top: 70, bottom: 48, left: 30, right: 30 }, maxZoom: 16 },
     };
   }
-  return { bounds: REGION_BOUNDS, fitBoundsOptions: { padding: 10 } };
+  return { bounds: regionBounds(), fitBoundsOptions: { padding: 10 } };
 }
 
 async function start() {
@@ -196,9 +197,9 @@ async function start() {
       container,
       ...startCamera(content),
       ...(ratio !== undefined ? { pixelRatio: ratio } : {}),
-      // the wide bounds: in a 600×450 frame the desktop ones (CAMERA_BOUNDS) stop zooming out
+      // the wide bounds: in a 600×450 frame the desktop ones (desktopCameraBounds) stop zooming out
       // before a Flensburg → Konstanz route fits
-      maxBounds: PHONE_CAMERA_BOUNDS,
+      maxBounds: phoneCameraBounds(),
       attributionControl: { compact: true },
       // scrolling the host page goes on over the map: zoom with Ctrl, move with two fingers
       cooperativeGestures: true,
@@ -254,6 +255,12 @@ async function start() {
   map.once("style.load", () => onMove());
   map.once("idle", () => {
     container.dataset.ready = "true";
+    void refreshRegion({ keep: false });
+  });
+  onRegionChange(() => {
+    map.setMaxBounds(phoneCameraBounds());
+    restyle?.();
+    syncBackdrop(map);
   });
 
   if (content.kind === "place") {

@@ -8,11 +8,11 @@ data class OutsideRegion(val country: String?)
 /**
  * Why these stops may have no route (web: DirectionsPanel.tsx, region.ts `unservedCountry`): the
  * first country we have no roads of, or a stop beyond the region's box. Only for explaining the
- * router's answer: the server can have more countries than this app knows.
+ * router's answer.
  */
-fun outsideRegion(stops: List<LngLat>): OutsideRegion? =
-    stops.firstNotNullOfOrNull { p -> countryAt(p)?.takeIf { it !in REGION_CODES } }?.let(::OutsideRegion)
-        ?: OutsideRegion(null).takeIf { stops.any { !REGION_BOUNDS.contains(it) } }
+fun outsideRegion(stops: List<LngLat>, region: ServedRegion = servedRegion.value): OutsideRegion? =
+    stops.firstNotNullOfOrNull { p -> countryAt(p)?.takeIf { it !in region.countries } }?.let(::OutsideRegion)
+        ?: OutsideRegion(null).takeIf { stops.any { !region.bounds.contains(it) } }
 
 /** "France", in the app's language. */
 fun countryName(code: String, language: Locale): String =

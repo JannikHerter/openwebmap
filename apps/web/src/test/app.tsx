@@ -75,6 +75,8 @@ export type Routes = Record<string, Handler>;
 /** Nothing found, no feeds: for the requests a test isn't about. */
 const NOTHING: Routes = {
   "/api/search/*": { type: "FeatureCollection", features: [] },
+  // a server with older tiles: the region the app was built with
+  "/tiles/region.json": () => new Response(null, { status: 204 }),
 };
 
 export interface AppOptions {

@@ -16,7 +16,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import org.openwebmap.app.core.api.ApiException
 import org.openwebmap.app.core.api.Http
 import org.openwebmap.app.core.geo.LngLat
-import org.openwebmap.app.core.geo.REGION_BOUNDS
+import org.openwebmap.app.core.geo.servedRegion
 import org.openwebmap.app.core.geo.distanceM
 import java.util.Locale
 import kotlin.math.floor
@@ -155,7 +155,7 @@ class JunctionNetworks(private val http: Http, private val serverOf: () -> Strin
             val x = floor(near.lon * 2).toInt()
             val y = floor(near.lat * 2).toInt()
             val tile = "$network-$x-$y"
-            if (cached?.coverage?.tile != tile && REGION_BOUNDS.contains(near)) {
+            if (cached?.coverage?.tile != tile && servedRegion.value.bounds.contains(near)) {
                 val file = local(server, tile, LngLat((x + 0.5) / 2, (y + 0.5) / 2))
                 ensureCurrent(server)
                 if (file != null) {

@@ -724,9 +724,10 @@ of the static files is the answer.
   IPv6 visitor reaches the gateway as the Docker bridge's address (below), and behind a proxy
   the gateway doesn't trust every visitor has the proxy's address.
 - Valhalla `service_limits`: run `scripts/data/valhalla-limits.sh` after the first graph
-  build (defaults allow 5,000 km car routes with 20 stops; we set 1,500 km / 10 stops, 300 km
-  by bike and on foot, measured as the crow flies). The web and Android apps keep a copy of these
-  limits (`valhalla.ts`, `Router.kt`) to name them and to skip requests beyond them; a box set up
+  build (defaults allow 5,000 km car routes with 20 stops; we set 1,500 km / 10 stops for today's countries, 300 km
+  by bike and on foot, measured as the crow flies). The apps read the limit
+  for cars from the server ([region.json](architecture.md#the-region)) and keep a copy of the others
+  (`valhalla.ts`, `Router.kt`), to name them and to skip requests beyond them; a box set up
   before 2026-12-10 still refuses walks over 100 km: run the script again and restart Valhalla.
   It also lets requests set map matching's `breakage_distance`, which the traffic service
   needs for feed lines with points several km apart (a box set up before 2026-12-03: run it

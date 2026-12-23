@@ -255,8 +255,18 @@ http://:8080 {$OWM_SITE} {
 		# … and so does what the area around a route is made of now (its files are of one build)
 		@corridorInfo path_regexp ^/offline/corridor/[^/]+\.json$
 		header @corridorInfo Cache-Control "no-cache"
+		# the region (region_json in scripts/data/regions.sh): asked for at every start, and a data
+		# build can add countries. A server with older tiles has none: not an error, the apps
+		# then use the region they were built with
+		@region path /region.json
+		header @region Cache-Control "no-cache"
+		@noRegion {
+			path /region.json
+			not file
+		}
+		respond @noRegion 204
 		@tiles {
-			not path /offline/regions.json
+			not path /region.json /offline/regions.json
 			not path_regexp ^/offline/corridor/[^/]+\.json$
 		}
 		header @tiles Cache-Control "public, max-age=86400"

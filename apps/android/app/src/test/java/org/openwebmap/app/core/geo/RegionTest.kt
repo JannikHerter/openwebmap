@@ -1,13 +1,22 @@
 package org.openwebmap.app.core.geo
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 import java.util.Locale
 
 /** Port of packages/shared/src/countries.test.ts and apps/web/src/lib/region.test.ts. */
 class RegionTest {
+    /** region.json as scripts/data/regions.sh writes it for these countries ("": ours). */
+    private fun regionJson(countries: String): String {
+        val build = ProcessBuilder("bash", "-euc", "source ../../../scripts/data/regions.sh; region_json 20270101")
+        build.environment()["OWM_COUNTRIES"] = countries
+        return build.start().inputStream.bufferedReader().use { it.readText() }
+    }
+
     @Test
     fun `countryAt knows capitals and towns at borders all over Europe`() {
         val towns = File("../../../packages/shared/src/fixtures/towns.tsv").readLines().filter { it.isNotEmpty() }.map { it.split("\t") }
@@ -30,6 +39,34 @@ class RegionTest {
         assertEquals(OutsideRegion("ua"), outsideRegion(listOf(berlin, kyiv)))
         assertEquals(OutsideRegion(null), outsideRegion(listOf(berlin, LngLat(-74.0, 40.7))))
         assertNull(outsideRegion(listOf(berlin)))
+    }
+
+    @Test
+    fun `reads the region the data scripts write, for three more countries and all of Europe`() {
+        assertEquals(BUILT_IN_REGION, parseRegion(regionJson("")))
+        val more = parseRegion(regionJson("de nl be lu at ch li fr es pt"))!!
+        val europe = parseRegion(regionJson("all"))!!
+        assertEquals(KNOWN_COUNTRIES, europe.countries)
+        val (berlin, lisbon, warsaw) = listOf(LngLat(13.4, 52.52), LngLat(-9.14, 38.72), LngLat(21.01, 52.23))
+        assertEquals(OutsideRegion("pt"), outsideRegion(listOf(berlin, lisbon)))
+        assertNull(outsideRegion(listOf(berlin, lisbon), more))
+        assertEquals(OutsideRegion("pl"), outsideRegion(listOf(berlin, warsaw), more))
+        assertNull(outsideRegion(listOf(berlin, warsaw, lisbon), europe))
+        assertTrue(distanceM(berlin, lisbon) in BUILT_IN_REGION.roadLimitM..more.roadLimitM)
+        for (broken in listOf("", "<html>", "{}", regionJson("").replace("\"de\"", "\"DE\""), regionJson("").replace("55.1", "5.1"))) {
+            assertNull(broken, parseRegion(broken))
+        }
+    }
+
+    @Test
+    fun `the exported styles take the region they are shown for`() {
+        for (name in listOf("light", "dark", "satellite", "satellite-dark", "local-shields")) {
+            val style = File("src/main/assets/style/$name.json").readText()
+            val filled = styleForRegion(style, BUILT_IN_REGION.copy(bounds = BBox(-9.6, 35.2, 17.2, 55.1)))
+            assertFalse(name, "\"owm:region\"" in filled || "\"owm:camera\"" in filled)
+            assertTrue(name, """["within",{"type":"Polygon","coordinates":[[[-9.6,35.2],[17.2,35.2],[17.2,55.1],[-9.6,55.1],[-9.6,35.2]]]}]""" in filled)
+            if ("satellite" in name) assertTrue(name, """"bounds":[-10.6,34.2,18.2,56.1]""" in filled)
+        }
     }
 
     @Test

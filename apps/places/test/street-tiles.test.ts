@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { REGION } from "../src/region.ts";
+import { region } from "../src/region.ts";
 import { inRegion, StreetTiles } from "../src/street-tiles.ts";
 
 describe("street photo tiles", () => {
   it("serves only our region and zooms", async () => {
     // z12 Cologne, the tile at the west edge and the one just outside it
-    const west = Math.floor(((REGION.west + 180) / 360) * 2 ** 12);
+    const west = Math.floor(((region().west + 180) / 360) * 2 ** 12);
     expect(inRegion(12, 2124, 1372)).toBe(true);
     expect(inRegion(12, west, 1372)).toBe(true);
     expect(inRegion(12, west - 1, 1372)).toBe(false);

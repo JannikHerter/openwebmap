@@ -32,6 +32,7 @@ import { LinkPreviews } from "./preview/service.ts";
 import { ImageCache } from "./proxy.ts";
 import { ForeignRadar } from "./radar/foreign.ts";
 import { type RadarOutlines, RadarService } from "./radar.ts";
+import { watchRegion } from "./region.ts";
 import { ReviewMirror } from "./reviews.ts";
 import { createApp } from "./server.ts";
 import { refreshPanoramaxInstances } from "./street.ts";
@@ -99,6 +100,8 @@ if (process.env.PLACES_AIR !== "0") {
   air.start((msg) => console.log(`${new Date().toISOString()} ${msg}`));
   airBe.start((msg) => console.log(`${new Date().toISOString()} ${msg}`));
 }
+// the countries and the area of the map; the reviews below load what is in it
+watchRegion(config.regionFile, (msg) => console.log(`${new Date().toISOString()} ${msg}`));
 // the ground height of a place, for its weather station (ADR 0017)
 const terrain = terrainHeight(config.terrainFile);
 // a copy of the region's open reviews (Mangrove), so place cards and result lists don't each

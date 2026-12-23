@@ -1,6 +1,5 @@
 import type { TrafficEvent } from "@openwebmap/shared";
 import { decodePolyline } from "@openwebmap/shared/polyline";
-import { ROAD_ROUTE_LIMIT_M } from "@openwebmap/shared/region";
 import {
   bearingDeg,
   cumulative,
@@ -12,6 +11,7 @@ import {
 import { REQUEST_TIMEOUT_MS, savesData, slowConnection, withTimeout } from "../lib/http.ts";
 import { speechLocale, tSpeech } from "../lib/i18n.ts";
 import { type CountryAt, loadCountryAt } from "../lib/region.ts";
+import { servedRegion } from "../lib/servedRegion.ts";
 import type { TransitTime } from "../state.tsx";
 import { fetchPlannedAlong } from "../traffic/api.ts";
 import { routeEventMatcher } from "../traffic/routeEvents.ts";
@@ -1756,12 +1756,9 @@ async function roadsAlong(
 
 /**
  * Valhalla's `max_distance` per costing (scripts/data/valhalla-limits.sh): the sum of the
- * straight-line distances between the waypoints.
+ * straight-line distances between the waypoints. Cars, trucks and motorcycles have the region's.
  */
 const COSTING_LIMIT_M: Record<string, number | undefined> = {
-  auto: ROAD_ROUTE_LIMIT_M,
-  truck: ROAD_ROUTE_LIMIT_M,
-  motorcycle: ROAD_ROUTE_LIMIT_M,
   motor_scooter: 300_000,
   bicycle: 300_000,
   pedestrian: 300_000,
@@ -1769,8 +1766,7 @@ const COSTING_LIMIT_M: Record<string, number | undefined> = {
 
 /** The router's distance limit for a mode in metres ("at most 300 km as the crow flies"). */
 export function routeLimitM(mode: StreetMode, options: RouteOptions): number {
-  // every costing is listed; an unknown one gets the car's limit
-  return COSTING_LIMIT_M[costingFor(mode, options)] ?? ROAD_ROUTE_LIMIT_M;
+  return COSTING_LIMIT_M[costingFor(mode, options)] ?? servedRegion().roadLimitM;
 }
 
 /** One trip leaving now, without alternatives or the traffic comparison. */

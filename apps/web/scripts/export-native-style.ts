@@ -6,7 +6,8 @@
  *   pnpm --filter @openwebmap/web export-native-style --check  # fail if the files are stale
  *
  * Run it after changing map/style.ts or map/basemap/. The app replaces
- * `https://owm.invalid` with its server and `name:xx` with the label language at runtime.
+ * `https://owm.invalid` with its server, `name:xx` with the label language and `"owm:region"` and
+ * `"owm:camera"` with the server's region at runtime (core/geo/ServedRegion.kt).
  *
  * Leave out the web app's feature-state rule for the labels behind 3D buildings (the app
  * doesn't look for them) and the HTML of the attributions (the app shows credits in its own
@@ -20,8 +21,9 @@
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import type { LayerSpecification, StyleSpecification } from "maplibre-gl";
+import { desktopCameraBounds } from "../src/config.ts";
 import { POI_LAYERS } from "../src/map/basemap/pois.ts";
-import { buildStyle, HILLSHADE_LAYER, type StyleOptions } from "../src/map/style.ts";
+import { buildStyle, HILLSHADE_LAYER, regionPolygon, type StyleOptions } from "../src/map/style.ts";
 
 /** Replaced by the app with the server it talks to. */
 export const ORIGIN = "https://owm.invalid";
@@ -143,8 +145,16 @@ export const STYLES: Record<string, StyleOptions> = {
   "satellite-dark": { ...base, base: "satellite", dark: true },
 };
 
+/** As the file has it: without the region this build was made for. */
+function withoutRegion(value: unknown): string {
+  const camera = JSON.stringify(desktopCameraBounds().flat());
+  return `${JSON.stringify(value)
+    .replaceAll(JSON.stringify(regionPolygon()), '"owm:region"')
+    .replaceAll(`"bounds":${camera}`, '"bounds":"owm:camera"')}\n`;
+}
+
 export function nativeStyle(options: StyleOptions): string {
-  return `${JSON.stringify(forNative(withOptionalLayers(options)))}\n`;
+  return withoutRegion(forNative(withOptionalLayers(options)));
 }
 
 /**
@@ -160,7 +170,7 @@ export function nativeAssets(): Record<string, string> {
   const shields = local.layers.filter(
     (layer) => layer.id.startsWith("roads_shields") || layer.id === "backdrop-roads_shields",
   );
-  return { ...assets, "local-shields": `${JSON.stringify(shields)}\n` };
+  return { ...assets, "local-shields": withoutRegion(shields) };
 }
 
 /**

@@ -183,6 +183,7 @@ export class FakeMap extends Evented {
       : options;
     this.center = LngLat.convert(start.center);
     this.zoom = start.zoom;
+    if (options.maxBounds) this.setMaxBounds(options.maxBounds);
     this.bearing = options.bearing ?? 0;
     this.pitch = options.pitch ?? 0;
     this.canvas.className = "maplibregl-canvas";
@@ -499,7 +500,10 @@ export class FakeMap extends Evented {
   isZooming = () => this.isMoving() && this.zooms;
   isRotating = () => false;
   isEasing = () => false;
-  setMaxBounds() {}
+  maxBounds?: LngLatBounds;
+  setMaxBounds(bounds?: Any) {
+    this.maxBounds = bounds ? new LngLatBounds(bounds) : undefined;
+  }
   setMinZoom() {}
   setMaxZoom() {}
   getMinZoom = () => 0;

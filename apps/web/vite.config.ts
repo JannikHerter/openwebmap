@@ -9,6 +9,7 @@ import { brotliCompress, constants } from "node:zlib";
 import react from "@vitejs/plugin-react";
 import { Features } from "lightningcss";
 import { defineConfig, type HtmlTagDescriptor, type Plugin } from "vite";
+import { REGION_CODES } from "../../packages/shared/src/region.ts";
 import { checkoutEndpoint, devPort, previewPort } from "./dev-server.ts";
 import { compactDictionaries } from "./dictionaries.ts";
 import { testWorkers } from "./scripts/test-workers.ts";
@@ -106,6 +107,17 @@ function listAppFiles(): Plugin {
         ];
       },
     },
+  };
+}
+
+/** The countries of the text for visitors without JavaScript (and search engines). */
+function coveredCountries(): Plugin {
+  const name = new Intl.DisplayNames("en", { type: "region" });
+  const names = REGION_CODES.map((code) => name.of(code.toUpperCase()) ?? code);
+  return {
+    name: "owm-covered-countries",
+    transformIndexHtml: (html) =>
+      html.replace("<!--countries-->", new Intl.ListFormat("en").format(names)),
   };
 }
 
@@ -257,6 +269,7 @@ export default defineConfig({
   plugins: [
     react(),
     compactDictionaries(),
+    coveredCountries(),
     parallelDownloads(),
     listAppFiles(),
     thirdPartyLicenses(),

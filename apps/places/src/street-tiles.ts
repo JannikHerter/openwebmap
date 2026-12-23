@@ -1,5 +1,5 @@
 import { validTile } from "./imagery.ts";
-import { REGION } from "./region.ts";
+import { region } from "./region.ts";
 
 /**
  * Where street-level pictures exist: Panoramax's own vector tiles (sequences and pictures),
@@ -24,12 +24,8 @@ const lat = (y: number, z: number) =>
 
 export function inRegion(z: number, x: number, y: number): boolean {
   if (!validTile(z, x, y)) return false;
-  return (
-    lon(x + 1, z) > REGION.west &&
-    lon(x, z) < REGION.east &&
-    lat(y + 1, z) < REGION.north &&
-    lat(y, z) > REGION.south
-  );
+  const { west, south, east, north } = region();
+  return lon(x + 1, z) > west && lon(x, z) < east && lat(y + 1, z) < north && lat(y, z) > south;
 }
 
 export type StreetTile = { status: "ok"; body: Uint8Array } | { status: "none" | "error" };

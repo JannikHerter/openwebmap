@@ -1,8 +1,8 @@
 import type { countryAt as CountryLookup } from "@openwebmap/shared/countries";
-import { REGION_CODES } from "@openwebmap/shared/region";
 import { useEffect, useState } from "react";
-import { REGION_BOUNDS } from "../config.ts";
+import { regionBounds } from "../config.ts";
 import type { LngLat } from "./geo.ts";
+import { servedRegion } from "./servedRegion.ts";
 
 /** ISO code in lower case; undefined at sea and outside the countries whose borders we have. */
 export type CountryAt = typeof CountryLookup;
@@ -45,13 +45,13 @@ export function useCountryAt(needed: boolean): CountryAt | undefined {
 
 /** The map box also contains some places across the border without a routable road. */
 export function inCountries([lon, lat]: LngLat): boolean {
-  const [[w, s], [e, n]] = REGION_BOUNDS;
+  const [[w, s], [e, n]] = regionBounds();
   return lon >= w && lon <= e && lat >= s && lat <= n;
 }
 
 /** The first country at these points that OpenWebMap has no roads of. */
 export function unservedCountry(points: LngLat[], countryAt?: CountryAt): string | undefined {
-  const served: readonly string[] = REGION_CODES;
+  const served = servedRegion().countries;
   return points.map((p) => countryAt?.(p)).find((c) => c && !served.includes(c));
 }
 
