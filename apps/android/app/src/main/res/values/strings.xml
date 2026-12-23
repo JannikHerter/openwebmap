@@ -363,6 +363,7 @@
     <string name="noDepartureEstimate">No estimate</string>
     <string name="stopNavigation">End</string>
     <string name="stopNumber">Stop %1$s</string>
+    <string name="legDurationFrom">%1$s from %2$s</string>
     <string name="stopReached">Stop reached: %1$s</string>
     <string name="stopsBetween">%1$s stops</string>
     <string name="stopsBetweenOne">1 stop</string>

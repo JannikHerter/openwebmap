@@ -523,6 +523,34 @@ details[open] > summary:not(.plain)::after {
   text-overflow: ellipsis;
 }
 
+.leg-duration {
+  color: var(--accent);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+/* Keep the whole field clickable and the rows the same height while dragging. */
+.place-input-field:has(.leg-duration) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.place-input-field:has(.leg-duration) input {
+  grid-area: 1 / 1;
+  width: 100%;
+  padding-block: 1px 17px;
+}
+
+.place-input-field .leg-duration {
+  grid-area: 1 / 1;
+  align-self: end;
+  margin: 0 6px 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
 .place-results {
   position: absolute;
   z-index: 10;
@@ -2040,7 +2068,9 @@ details[open] > summary:not(.plain)::after {
   overflow-wrap: anywhere;
 }
 
-.maneuvers .muted {
+.maneuvers .muted,
+.maneuvers .arrival,
+.maneuvers .leg-duration {
   display: block;
 }
 

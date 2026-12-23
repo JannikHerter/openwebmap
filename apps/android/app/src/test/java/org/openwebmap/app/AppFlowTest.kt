@@ -2415,6 +2415,29 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    @RecordedOnly("the recorded walk through Brandenburg Gate")
+    fun eachStopShowsTheTimeFromThePreviousPlaceInDirectionsAndSteps() {
+        fakeHttp().routeFixture = "route/berlin-walk-stop.json"
+        val trip = "https://openwebmap.org/?dir=13.4136358,52.5219814;13.3777034,52.5162699;13.3392306,52.5084494" +
+            "&names=Alexanderplatz%7CBrandenburg%20Gate%7CBerlin%20Zoo&mode=pedestrian"
+        launch(Intent(Intent.ACTION_VIEW, Uri.parse(trip)).setClass(app, MainActivity::class.java))
+        waitForTag("route-0")
+        val minutes = app.container.strings.minAbbr
+        val first = app.getString(R.string.legDurationFrom, "35 $minutes", "Alexanderplatz")
+        val second = app.getString(R.string.legDurationFrom, "42 $minutes", "Brandenburg Gate")
+        scrollToInSheet("stopField-0").assert(hasText("Brandenburg Gate") and hasText(first))
+        scrollToInSheet("toField").assert(hasText("Berlin Zoo") and hasText(second))
+        saveScreen("walk-leg-times")
+        tap("stepsButton")
+        waitForTag("steps")
+        compose.onNodeWithTag("steps").performScrollToNode(hasText(first))
+        compose.onNodeWithText("· Brandenburg Gate", substring = true).assertIsDisplayed()
+        compose.onNodeWithTag("steps").performScrollToNode(hasText(second))
+        compose.onNodeWithText("· Berlin Zoo", substring = true).assertIsDisplayed()
+        saveScreen("walk-arrivals")
+    }
+
+    @Test
     fun aStopOnTheWayIsAskedOfTheRouterAndCanBeTakenOutAgain() {
         launch()
         searchAndChoose("Rudolfplatz")

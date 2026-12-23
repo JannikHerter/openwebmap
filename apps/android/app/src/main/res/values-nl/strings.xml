@@ -351,6 +351,7 @@
     <string name="noDepartureEstimate">Geen schatting</string>
     <string name="stopNavigation">Stoppen</string>
     <string name="stopNumber">Tussenstop %1$s</string>
+    <string name="legDurationFrom">%1$s vanaf %2$s</string>
     <string name="stopReached">Tussenstop bereikt: %1$s</string>
     <string name="stopsBetween">%1$s haltes</string>
     <string name="stopsBetweenOne">1 halte</string>

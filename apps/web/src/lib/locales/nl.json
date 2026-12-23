@@ -343,6 +343,7 @@
   "destinationRight": "rechts",
   "destinationLeft": "links",
   "arriveAtStop": "Aankomst bij tussenstop {n}",
+  "legDurationFrom": "{duration} vanaf {from}",
   "wheelchairSteps": "Geen drempelvrije weg gevonden: deze route heeft trappen of een roltrap.",
   "recenter": "Centreren",
   "routeOverview": "Resterende route tonen",

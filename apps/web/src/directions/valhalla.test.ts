@@ -1576,6 +1576,7 @@ describe("personal route speeds", () => {
           legs: [
             {
               shape: "??okhB?",
+              summary: { length: 6, time },
               maneuvers: [
                 { length: 2, time: 75, begin_shape_index: 0, end_shape_index: 1 },
                 { length: 4, time: time - 75, begin_shape_index: 1, end_shape_index: 1 },
@@ -1594,6 +1595,7 @@ describe("personal route speeds", () => {
       options,
     );
     expect(route?.maneuvers.map((m) => m.timeS)).toEqual([59, 180]);
+    expect(route?.legTimesS).toEqual([239]);
     expect(route?.timeS).toBe(239);
     expect(route?.baselineTimeS).toBe(187);
     for (const other of [

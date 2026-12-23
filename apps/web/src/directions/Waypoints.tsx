@@ -17,11 +17,16 @@ interface Drag {
   pitch: number;
 }
 
+export interface LegLabel {
+  destination: string;
+  durationFrom?: string;
+}
+
 /**
  * Start, stops and destination. Each row has a handle to drag it to another place in the
  * order (mouse, touch or pen); on the keyboard the handle moves its stop with ↑ and ↓.
  */
-export function Waypoints({ optimize }: { optimize: React.ReactNode }) {
+export function Waypoints({ optimize, legs }: { optimize: React.ReactNode; legs: LegLabel[] }) {
   const state = useAppState();
   const { waypoints, mode, picking } = state;
   const dispatch = useDispatch();
@@ -317,6 +322,7 @@ export function Waypoints({ optimize }: { optimize: React.ReactNode }) {
               choiceKey={rowVersions[i] ?? 0}
               placeholder={label}
               ariaLabel={label}
+              description={drag ? undefined : legs[i - 1]?.durationFrom}
               allowMyLocation
               // the panel is only as tall as its fields: the list goes past its bottom edge
               floating

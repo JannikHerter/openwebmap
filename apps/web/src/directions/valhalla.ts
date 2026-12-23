@@ -182,6 +182,8 @@ export interface Route {
   maneuvers: Maneuver[];
   lengthM: number;
   timeS: number;
+  /** One slot per leg, even when a summary is missing. */
+  legTimesS?: Array<number | undefined>;
   /** Duration without live traffic, if it could be computed. */
   baselineTimeS?: number;
   /** A stretch could not be timed at the personal speed. Don't compare for traffic or rerouting. */
@@ -262,6 +264,7 @@ interface SignElement {
 
 interface LegSummary {
   length: number;
+  time?: number;
   admins?: { country_code: string }[];
   admin_crossings?: {
     from_admin_index: number;
@@ -530,6 +533,7 @@ function toRoute(trip: ValhallaTrip, id: string, costing: string, countryAt?: Co
     maneuvers,
     lengthM: trip.summary.length * 1000,
     timeS: trip.summary.time,
+    legTimesS: trip.legs.map(({ summary }) => summary?.time),
     ...(trip.speedIncomplete && { speedIncomplete: true }),
     hasToll: !!trip.summary.has_toll,
     crossesBorder,

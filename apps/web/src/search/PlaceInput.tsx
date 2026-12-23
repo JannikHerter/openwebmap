@@ -50,6 +50,8 @@ interface Props {
   trailing?: ReactNode;
   onFocusChange?: (focused: boolean) => void;
   ariaLabel?: string;
+  /** Extra detail about the chosen place, hidden while editing a new query. */
+  description?: string | undefined;
   /**
    * If set, a query naming a category offers the nearby list first: "Apotheke" → "Pharmacies ·
    * Nearby", "pizza in Köln open now" → "Pizza · Restaurants · Open now · Near Köln". `anchor`:
@@ -159,6 +161,7 @@ export function PlaceInput({
   trailing,
   onFocusChange,
   ariaLabel,
+  description,
   onCategory,
   onBrand,
   initialQuery,
@@ -218,6 +221,7 @@ export function PlaceInput({
   const wantsIntent = !!onCategory;
   const parsed = useMemo(() => parseQuery(text), [text]);
   const matchesValue = text.trim() === value?.name;
+  const detail = matchesValue ? description : undefined;
 
   /** When the last search went out and whether we're batching a burst of keys. */
   const lastSent = useRef<number | undefined>(undefined);
@@ -560,6 +564,7 @@ export function PlaceInput({
           // a Latin name or a coordinate in its own direction (in Arabic: its start shows)
           dir="auto"
           aria-label={ariaLabel ?? placeholder}
+          aria-describedby={detail ? `${listId}-detail` : undefined}
           aria-expanded={open}
           aria-controls={listId}
           aria-autocomplete="list"
@@ -661,6 +666,11 @@ export function PlaceInput({
             }
           }}
         />
+        {detail ? (
+          <span id={`${listId}-detail`} className="leg-duration">
+            {detail}
+          </span>
+        ) : null}
         {trailing}
       </div>
       {location === "waiting" ? (

@@ -351,6 +351,7 @@
     <string name="noDepartureEstimate">Keine Schätzung</string>
     <string name="stopNavigation">Beenden</string>
     <string name="stopNumber">Zwischenstopp %1$s</string>
+    <string name="legDurationFrom">%1$s ab %2$s</string>
     <string name="stopReached">Zwischenziel erreicht: %1$s</string>
     <string name="stopsBetween">%1$s Halte</string>
     <string name="stopsBetweenOne">1 Halt</string>
