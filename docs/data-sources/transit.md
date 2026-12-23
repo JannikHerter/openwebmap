@@ -498,8 +498,11 @@ The transit service instead
   be 20 min old;
 - waits longer after errors, doubling up to 5 min: for the one feed that failed, and for the
   whole publisher after a 429 or when half its feeds (at least three) fail in a row;
-- sends conditional requests (ETag / Last-Modified), caps a response at 64 MiB and all copies
-  together at 128 MiB, and fetches at most 8 at once;
+- sends conditional requests (ETag / Last-Modified) and caps a response at 64 MiB;
+- asks at most 8 publishers at the same moment, those that have waited longest first: the
+  bodies being downloaded are what it holds in memory, at most 128 MiB together;
+- keeps its copies as compressed files in the container's `/tmp` (about a fifth of the size)
+  and streams them to MOTIS, which asks for all of them at once;
 - replaces its copy only with a well-formed GTFS-RT message (header with
   `gtfs_realtime_version`; each entity with an id and well-formed trip update, vehicle,
   alert … messages that have the fields the schema marks `required`, over which MOTIS would
@@ -559,6 +562,15 @@ remaining battery ranges or prices.
   when its status is too old). Feeds are untrusted: the files a feed lists (and redirects)
   must be https on the feed's own domain, never an IP address or internal host; responses
   are capped at 16 MiB; implausible timestamps, coordinates and station areas are dropped.
+- **Memory.** Europe has about a thousand systems, ~0.8 MB each as objects. So the poller, in
+  a thread of its own, packs each parsed file (JSON, zstd), and the store keeps only those
+  bytes (~50 KB per system) with the 0.05° cells that have stations or vehicles
+  (`src/gbfs/packed.ts`). A plan opens the systems within its reach (`GbfsStore.near`): they
+  are built from the packed files in slices of 5 ms and stay built in a cache of bounded size
+  (`MAX_BUILT_BYTES`), where a system is rebuilt right after each of its polls.
+- **Polling.** The first round starts at once, later ones spread over the interval; at most 4
+  requests to one host at a time. A file with the same bytes as last time counts as
+  unchanged, also from publishers without conditional requests.
 - If a MobiData BW feed returns 404, check the
   [GBFS manifest](https://api.mobidata-bw.de/sharing/gbfs/v3/manifest.json) and
   [change log](https://mobidata-bw.de/pages/breaking-changes) for renames and removals.
@@ -1031,7 +1043,8 @@ home reaches, cut into Stages between two stops, or the Stages of one route pick
   `node:http`, not `fetch` (Node 24's undici fails an assertion that ends the process when a
   large answer ends with the connection, as MOTIS' do: no Content-Length), and its stops are
   parsed one by one as they arrive, keeping only id, name and position.
-- **Memory.** The service keeps `TRANSIT_MEMORY=768m` and a 256 MiB V8 heap. With the
+- **Memory.** The service keeps `TRANSIT_MEMORY=768m` and a 256 MiB V8 heap. The routes stay
+  on disk (a private copy; one row is read at a time), only their grid is in memory. With the
   earlier index it started at 344 MB and three 2–3 h discoveries at once took it to
   430 MB. The terrain lookups added ~85 MB
   (RSS after 900 route lookups with Stages, stable after the first 300: 437 against 353 MB

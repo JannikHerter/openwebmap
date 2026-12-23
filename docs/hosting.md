@@ -14,7 +14,7 @@ re-architecting.
 | Traffic service | Node process | ~0.6 GB RAM (heap cap 768 MB) | one per graph (see below) |
 | Places service | Node process (media, imagery, radar, EV, air, live relay) | ~0.5–0.7 GB RAM ([heap cap 432 MB](#places-memory)), up to 4 GB imagery cache + image cache on disk | one (in-memory live shares) |
 | Public transport | MOTIS 2 (timetables, no street graph) | 2 GB limit with realtime (1.5 GB works, departures a little slower: [transit.md](data-sources/transit.md#opentransportdataswiss-ch)); 2.4 GB disk | more replicas |
-| Transit service | Node process (walks and shared vehicles for MOTIS' plans, via Valhalla; ADR 0012) | ~0.2 GB, up to ~0.45 GB (heap cap 256 MB, `TRANSIT_HEAP_MB`) | more replicas |
+| Transit service | Node process (walks and shared vehicles for MOTIS' plans, via Valhalla; ADR 0012) | ~0.2 GB, up to ~0.45 GB, ~0.7 GB with all of Europe's sharing systems (heap cap 256 MB, `TRANSIT_HEAP_MB`) | more replicas |
 | Terrain | one static file (~1.9 GB PMTiles) | storage only | CDN |
 | Gateway | Caddy | tiny | — |
 

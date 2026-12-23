@@ -362,7 +362,9 @@ the GBFS feeds, `src/gbfs/`), and gives MOTIS the times to the stops as offsets 
 - `src/access.ts`, `src/tree.ts`: walking trees, placing stops on them, paths.
 - `src/rental.ts`: walk → vehicle → ride → return → walk, start side, destination side,
   whole trip.
-- `src/gbfs/`: GBFS v1–v3 parsers, poller, store with spatial queries and geofencing.
+- `src/gbfs/`: GBFS v1–v3 parsers, poller (a worker thread), store with spatial queries and
+  geofencing. It keeps every system compressed and builds those a plan comes near
+  ([memory](data-sources/transit.md#bike-and-scooter-sharing-gbfs)).
 
 ### Geocoding (`apps/geocoder`)
 

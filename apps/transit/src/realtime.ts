@@ -13,15 +13,25 @@
 // - After an error the feed waits longer (doubling up to maxBackoffS). The whole host does
 //   when it says "too many requests" or when most of its feeds fail in a row: one operator's
 //   broken feed doesn't hold up the others behind the same proxy.
-// - All copies together stay under maxTotalBytes, and maxParallel hosts are asked at once.
+// - maxParallel hosts are asked at once, and their responses stay under maxLoadingBytes together:
+//   they are what is held in memory.
 // - Conditional requests (If-None-Match / If-Modified-Since); a 304 confirms the copy.
 // - A response replaces the copy only when it is a GTFS-RT FeedMessage (feedMessageProblem).
 // - MOTIS gets the last good copy, or 503 when the publisher hasn't confirmed it for
 //   maxAgeS (no delays then, rather than old ones). A feed that is slow to change (the DE
 //   alerts mirror rewrites its file every ~10 min) stays served as long as it is confirmed.
+// - The copies are files, compressed (to a fifth: they are written again every minute), and go
+//   to MOTIS as a stream: 40 feeds are ~130 MB, and MOTIS asks for all of them at once.
 
-import { readFile } from "node:fs/promises";
+import { createReadStream, mkdirSync } from "node:fs";
+import { readFile, rename, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { pipeline, Readable } from "node:stream";
+import { promisify } from "node:util";
+import { constants, createZstdDecompress, zstdCompress } from "node:zlib";
 import { validateFeedList } from "./gbfs/poller.ts";
+
+const compress = promisify(zstdCompress);
 
 export interface RtFeed {
   id: string;
@@ -31,6 +41,8 @@ export interface RtFeed {
 export interface RtRelayOptions {
   feeds: RtFeed[];
   userAgent: string;
+  /** Folder for the copies, for this relay alone. */
+  dir: string;
   fetch?: typeof fetch;
   /** ms since epoch; default Date.now */
   now?: () => number;
@@ -49,8 +61,8 @@ export interface RtRelayOptions {
   maxAgeS?: number;
   timeoutMs?: number;
   maxBytes?: number;
-  /** All copies together: a feed that would go over it keeps its older copy. */
-  maxTotalBytes?: number;
+  /** The responses being downloaded, all together: a feed that would go over it tries again later. */
+  maxLoadingBytes?: number;
   /** Hosts asked at the same time. */
   maxParallel?: number;
   /** How often start() checks for due feeds. */
@@ -61,7 +73,8 @@ export interface RtRelayOptions {
 interface FeedState {
   cfg: RtFeed;
   host: string;
-  body?: Uint8Array;
+  /** Size of the copy (unpacked); undefined: there is none. */
+  bytes?: number;
   etag?: string;
   lastModified?: string;
   /** Last 200 or 304 from the publisher. */
@@ -91,9 +104,14 @@ interface HostState {
   busy: boolean;
 }
 
-export type RtAnswer =
-  | { status: 200; body: Uint8Array; lastModified?: string }
-  | { status: 404 | 503 };
+export type RtAnswer = { status: 200; file: string; lastModified?: string } | { status: 404 | 503 };
+
+/** The copy in an answer's file. */
+export function readCopy(file: string): ReadableStream<Uint8Array> {
+  // (an error reaches the reader through the stream it reads)
+  const out = pipeline(createReadStream(file), createZstdDecompress(), () => {});
+  return Readable.toWeb(out) as ReadableStream<Uint8Array>;
+}
 
 /** Reads and validates the feed list: [{"id": "...", "url": "https://..."}]. */
 export async function loadRtFeedList(path: string): Promise<RtFeed[]> {
@@ -359,7 +377,7 @@ export function feedMessageProblem(buf: Uint8Array): { problem?: string; timesta
 class NotModified {}
 /** The host refuses us, not this feed only. */
 class TooMany extends Error {}
-/** The feed's copy doesn't fit in maxTotalBytes: not the host's fault. */
+/** The response doesn't fit in maxLoadingBytes: not the host's fault. */
 class NoRoom extends Error {}
 
 export class RtRelay {
@@ -371,8 +389,7 @@ export class RtRelay {
   private abort = new AbortController();
   /** Requests under way (one per host at most), for stop(). */
   private readonly running = new Set<Promise<void>>();
-  /** Bytes of the copies kept, and of the responses being read. */
-  private kept = 0;
+  /** Bytes of the responses being read. */
   private loading = 0;
 
   constructor(opts: RtRelayOptions) {
@@ -385,11 +402,12 @@ export class RtRelay {
       maxAgeS: 600,
       timeoutMs: 30_000,
       maxBytes: 64 * 1024 * 1024, // OpenOV's largest feed is ~6.5 MB
-      maxTotalBytes: 128 * 1024 * 1024,
+      maxLoadingBytes: 128 * 1024 * 1024,
       maxParallel: 8,
       tickMs: 1000,
       ...opts,
     };
+    mkdirSync(opts.dir, { recursive: true });
     for (const cfg of opts.feeds) {
       const host = new URL(cfg.url).host;
       const feed = { cfg, host, nextAt: 0, failures: 0, ok: 0, failed: 0, logged: "" };
@@ -485,8 +503,11 @@ export class RtRelay {
         const r = await this.download(f);
         const { problem, timestamp } = feedMessageProblem(r.body);
         if (problem) throw new Error(problem);
-        this.kept += r.body.byteLength - (f.body?.byteLength ?? 0);
-        f.body = r.body;
+        const file = this.fileOf(f);
+        const level = { [constants.ZSTD_c_compressionLevel]: 1 };
+        await writeFile(`${file}.tmp`, await compress(r.body, { params: level }));
+        await rename(`${file}.tmp`, file);
+        f.bytes = r.body.byteLength;
         if (r.etag) f.etag = r.etag;
         else delete f.etag;
         if (r.lastModified) f.lastModified = r.lastModified;
@@ -543,12 +564,13 @@ export class RtRelay {
       Accept: "application/x-protobuf, application/octet-stream",
     };
     // only with a copy to fall back on
-    if (f.body && f.etag) headers["If-None-Match"] = f.etag;
-    else if (f.body && f.lastModified) headers["If-Modified-Since"] = f.lastModified;
+    const copy = f.bytes !== undefined;
+    if (copy && f.etag) headers["If-None-Match"] = f.etag;
+    else if (copy && f.lastModified) headers["If-Modified-Since"] = f.lastModified;
     const signal = AbortSignal.any([this.abort.signal, AbortSignal.timeout(this.opts.timeoutMs)]);
     // our own configured URLs: redirects are followed (fetch's default limit)
     const res = await this.opts.fetch(f.cfg.url, { headers, signal });
-    if (res.status === 304 && f.body) {
+    if (res.status === 304 && copy) {
       await res.body?.cancel();
       throw new NotModified();
     }
@@ -571,11 +593,12 @@ export class RtRelay {
           if (done) break;
           total += value.byteLength;
           this.loading += value.byteLength;
-          const others = this.kept + this.loading - (f.body?.byteLength ?? 0);
-          if (total > max || others > this.opts.maxTotalBytes) {
+          if (total > max || this.loading > this.opts.maxLoadingBytes) {
             await reader.cancel();
             if (total > max) throw new Error(`response larger than ${max} bytes`);
-            throw new NoRoom(`all feeds together larger than ${this.opts.maxTotalBytes} bytes`);
+            throw new NoRoom(
+              `the downloads under way larger than ${this.opts.maxLoadingBytes} bytes together`,
+            );
           }
           chunks.push(value);
         }
@@ -592,13 +615,22 @@ export class RtRelay {
     };
   }
 
+  /** (validateFeedList allows only ids that are file names) */
+  private fileOf(f: FeedState): string {
+    return join(this.opts.dir, `${f.cfg.id}.pb.zst`);
+  }
+
   private answer(f: FeedState): RtAnswer {
     const now = this.opts.now();
-    if (!f.body || f.confirmedAt === undefined || now - f.confirmedAt > this.opts.maxAgeS * 1000)
+    if (
+      f.bytes === undefined ||
+      f.confirmedAt === undefined ||
+      now - f.confirmedAt > this.opts.maxAgeS * 1000
+    )
       return { status: 503 };
     return {
       status: 200,
-      body: f.body,
+      file: this.fileOf(f),
       ...(f.changedAt !== undefined && { lastModified: new Date(f.changedAt).toUTCString() }),
     };
   }
@@ -618,7 +650,7 @@ export class RtRelay {
       id: f.cfg.id,
       host: f.host,
       served: this.answer(f).status === 200,
-      bytes: f.body?.byteLength ?? 0,
+      bytes: f.bytes ?? 0,
       confirmedAgeS: age(f.confirmedAt),
       changedAgeS: age(f.changedAt),
       feedAgeS: age(f.feedTime),
