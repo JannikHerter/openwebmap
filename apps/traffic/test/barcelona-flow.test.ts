@@ -62,6 +62,10 @@ describe("Barcelona's states", () => {
     const at = Date.parse(NOW);
     const all = new Map([..."0123456"].map((s) => [s, { ...section, id: s }]));
     const states = [..."0123456"].map((s) => ({ id: s, state: s, at }));
+    expect(barcelonaSegments(all, states, new FreeSections()).map((s) => s.id)).toEqual([
+      "barcelona-flow:1",
+      "barcelona-flow:2",
+    ]);
     const free = new FreeSections();
     for (const { id } of states) free.believes(id, "1", at - HOUR);
     const segments = barcelonaSegments(all, states, free);
@@ -140,6 +144,48 @@ describe("the source", () => {
     csv = "";
     expect((await source.poll(ctx)).itemCount).toBe(2);
     expect(logs).toEqual(["barcelona-flow: keeping the old sections: no sections in the file"]);
+    // … and asks again an hour later, not with every poll
+    asked.length = 0;
+    advance(5 * 60_000);
+    await source.poll(ctx);
+    expect(asked).toHaveLength(1);
+    advance(HOUR);
+    await source.poll(ctx);
+    expect(asked).toHaveLength(3);
+  });
+
+  it("slows a jammed street once it was free, and only where the match follows it", async () => {
+    const { ctx, advance, now } = pollContext(NOW);
+    let [state, off, edgeM] = [4, 0, 500];
+    const edge = { id: 1, wayId: 1, speedKph: 40, speedLimitKph: 50, roadClass: "secondary" };
+    Object.assign(ctx.matcher, {
+      cached: () => null,
+      match: async ({ coords }: { coords: Position[] }) => ({
+        shape: coords.map(([x, y]) => [x, y + off]),
+        edges: [{ ...edge, lengthM: 500, beginShapeIndex: 0, endShapeIndex: coords.length - 1 }],
+        lengthM: 500,
+      }),
+      locate: async () => [{ id: 1, lengthM: edgeM }],
+    });
+    stubFetch((url) => {
+      const local = new Date(now() + HOUR).toISOString().replace(/\D/g, "").slice(0, 14);
+      return new Response(url.endsWith(".csv") ? SECTIONS : `7#${local}#${state}#0`);
+    });
+    const source = createBarcelonaFlowSource();
+    const poll = async () => {
+      advance(5 * 60_000);
+      const { edgeSpeeds, flow } = await source.poll(ctx);
+      return [flow.length, Math.round(edgeSpeeds.get(1)?.speedKph ?? 0)];
+    };
+    expect(await poll()).toEqual([0, 0]); // jammed since the start: broken, for all we know
+    state = 1;
+    expect(await poll()).toEqual([1, 0]);
+    state = 4;
+    expect(await poll()).toEqual([1, 15]);
+    edgeM = 5000; // the section is a tenth of the edge
+    expect((await poll())[1]).toBe(0);
+    [edgeM, off] = [500, 0.001];
+    expect(await poll()).toEqual([0, 0]); // a street 110 m away
   });
 
   it("fails when the file is no longer written", async () => {

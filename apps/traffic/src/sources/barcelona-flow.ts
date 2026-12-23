@@ -22,7 +22,7 @@ import type { SourceContext, SourceSnapshot, TrafficSource } from "./types.ts";
  * Quirks (from the 3,438 states of 1 to 23 December 2026):
  * - The lines are drawn in either direction. Which way the traffic drives is in the names only:
  *   "Numància (Diagonal a Travessera de les Corts)", see `orientSections`.
- * - 41 % of the states are "no data"; 157 sections never have one.
+ * - Half of the states are "no data"; 136 sections never had another one.
  * - State 6, "closed", stays for weeks where nothing is closed: not used.
  * - Some sections are broken: one was "very dense" for the whole month, others change between
  *   "no data" and a jam, at night too (`FreeSections`).
@@ -33,6 +33,8 @@ const SECTIONS_URL =
   "https://opendata-ajuntament.barcelona.cat/data/dataset/1090983a-1c40-4609-8620-14ad49aae3ab/resource/1d6c814c-70ef-4147-aa16-a49ddb952f72/download/transit_relacio_trams.csv";
 /** The sections change about once a year. */
 const SECTIONS_MAX_AGE_MS = 24 * 3600_000;
+/** … and after a failed download the old ones do for another hour. */
+const SECTIONS_RETRY_MS = 3600_000;
 const MAX_AGE_MS = 20 * 60_000;
 const FREE_WITHIN_MS = 24 * 3600_000;
 
@@ -97,7 +99,7 @@ const FAR_M = 1000;
 /**
  * Turns every line the way the traffic drives. A section goes from one cross street to another,
  * and other sections tell where those are: the ones on that street, and the ones that start or
- * end there. Left out: sections whose ends stay unclear (47 of 527), and three pairs with the
+ * end there. Left out: sections whose ends stay unclear (45 of 527), and three pairs with the
  * same name twice, where one of the two must run the other way.
  */
 export function orientSections(sections: readonly NamedSection[]): Section[] {
@@ -148,7 +150,8 @@ export function parseStates(
 ): Array<{ id: string; state: string; at: number }> {
   return [...text.matchAll(/^(\d+)#(\d{4})(\d\d)(\d\d)(\d\d)(\d\d)\d\d#(\d)#\d\s*$/gm)].flatMap(
     ([, id, y, mo, d, h, mi, state]) => {
-      // (Spain's mainland and Germany keep the same time)
+      // (Spain's mainland and Germany keep the same time; in the hour that comes twice when the
+      // clocks go back, the first one is taken for the second, and the poll fails)
       const at = germanTime(Number(y), Number(mo), Number(d), Number(h), Number(mi));
       return id && state && Math.abs(now - at) <= MAX_AGE_MS ? { id, state, at } : [];
     },
@@ -253,6 +256,7 @@ export function createBarcelonaFlowSource(): TrafficSource {
       loadedAt = ctx.now();
     } catch (err) {
       if (!sections.size) throw err;
+      loadedAt = ctx.now() - SECTIONS_MAX_AGE_MS + SECTIONS_RETRY_MS;
       ctx.log(`barcelona-flow: keeping the old sections: ${(err as Error).message}`);
     }
   }

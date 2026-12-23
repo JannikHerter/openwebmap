@@ -508,15 +508,16 @@ Rules (`src/sources/french-cities-flow.ts`):
 | | |
 |---|---|
 | Publisher | Ajuntament de Barcelona, Open Data BCN: [states](https://opendata-ajuntament.barcelona.cat/data/en/dataset/trams), [sections](https://opendata-ajuntament.barcelona.cat/data/en/dataset/transit-relacio-trams) |
-| Endpoint | `https://www.bcn.cat/transit/dades/dadestrams.dat` (`section#time#state#forecast`, 15 KB) and a CSV with the sections' names and lines. No registration |
+| Endpoint | `https://www.bcn.cat/transit/dades/dadestrams.dat` (`section#time#state#forecast`, 13 KB) and a CSV with the sections' names and lines. No registration |
 | Content | 534 sections of the main streets: 0 no data, 1 very fluid, 2 fluid, 3 dense, 4 very dense, 5 congested, 6 closed. No speeds |
-| Refresh | Every 5 min, and so do we; the sections once a day |
+| Refresh | "Five minutes" (dataset page; December's archive mostly has one every 10). We poll every 5 min, the sections once a day |
 | Licence | CC BY 4.0 (dataset pages, 2026-12-23). The [terms](https://opendata-ajuntament.barcelona.cat/en/condicions-us) ask for "Source of the data: Barcelona City Council" and that changed data is marked as such |
 
 Rules (`src/sources/barcelona-flow.ts`), from the 3,438 files of 1 to 23 December 2026:
 - **The lines run in either direction; the names tell which way the traffic goes**: "Numància (Diagonal a
-  Travessera de les Corts)". Other sections show where those cross streets are. 480 of 527 sections get a
+  Travessera de les Corts)". Other sections show where those cross streets are. 476 of 527 sections get a
   direction that way, the rest isn't used. Of 135 pairs of opposite sections, 125 then lie right of each other.
+  In the others the city's lines rather look swapped than the names: they lie on the opposite carriageway.
 - A match has to follow the line: 90 % of either within 30 m of the other. Against a one-way street Valhalla
   drives round the block instead of finding nothing.
 - 1 and 2 = `fliessend`, 3 = `dicht`, 4 = `zäh`, 5 = `stockend` (a fifth of the limit), through
@@ -525,11 +526,12 @@ Rules (`src/sources/barcelona-flow.ts`), from the 3,438 files of 1 to 23 Decembe
   Ronda de Dalt was "very dense" for all of December, others change between "no data" and a jam, at night too.
   This drops 58 % of the jams between 2 and 5 h and 6 % of those between 7 and 21 h. After a restart jams are
   missing until their street has been free once.
-- 6 isn't used: it stays for weeks where nothing is closed. 41 % of the states are 0.
+- 6 isn't used: it stays for weeks where nothing is closed. Half of the states are 0.
 
-Measured on a graph of Catalonia (2026-12-23): of the 480 sections 418 (312 km) find their road the way the names
-say. Turned round, 11 of the other 62 would fit, so a name or a one-way street is wrong there; they aren't used.
-In December 12 % of these sections were slow at 18 h and 2 % at night.
+Measured on a graph of Catalonia (2026-12-23): of the 476 sections 418 find their road the way the names say.
+Turned round, 11 of the other 58 would fit, so a name or a one-way street is wrong there; they aren't used. Only
+**326 of the 418 (250 km) had a state at all** in December. Of those with one, 12 % were slow at 18 h and 2 to
+3 % at night.
 
 ### Digitraffic messages and roadworks (FI) — `digitraffic`
 
