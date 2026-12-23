@@ -8,7 +8,7 @@ the **Overture Maps Foundation**'s places theme, without the ones OSM has (ADR 0
 |---|---|
 | Publisher | Overture Maps Foundation, https://overturemaps.org |
 | Data | the places theme, `s3://overturemaps-us-west-2/release/<release>/theme=places/type=place/*` (GeoParquet, public, read anonymously; ~1 GB read for our region) |
-| Refresh | monthly releases; `build-overture.sh` takes the one in its `RELEASE` (2026-11-18.0), which a person moves on after a look at the new one ([below](#a-new-release)), once a month with the other data (`update-region.sh` step `overture`) |
+| Refresh | monthly releases; `build-overture.sh` takes the one in its `RELEASE` (2026-12-16.0), which a person moves on after a look at the new one ([below](#a-new-release)), once a month with the other data (`update-region.sh` step `overture`) |
 | Licence | per source: CDLA-Permissive-2.0 (Meta, Microsoft, BrightQuery, Uberall, PinMeTo, Krick, DAC, OpenTravel …), Apache-2.0 (Foursquare), CC0 1.0 (All the Places); what we publish is ODbL (below) |
 | Attribution | map: "© OpenStreetMap, Overture Maps Foundation" (the overlays source); place card: "Overture Maps Foundation · <source> (<licence>)"; legal notice and the Android app's About: the sources, the licences, the Foursquare NOTICE (`apps/web/public/foursquare-places-notice.txt`; the app links it on GitHub) |
 
@@ -51,8 +51,8 @@ What we checked (2026-12), with the texts it rests on:
 
 1. **DuckDB** (command line tool, pinned version and checksum, into `data/bin/duckdb`) reads
    the release's places straight from S3: the region's box, an address in one of our
-   countries (`OVERTURE_COUNTRIES` in `regions.sh`), Overture's `confidence` ≥ 0.77, not
-   closed, with a name and a category.
+   countries (`OVERTURE_COUNTRIES` in `regions.sh`), Overture's `confidence` ≥ 0.8
+   ([why](#the-confidence-limit)), not closed, with a name and a category.
 2. **Category → OSM tag** (`scripts/data/overture-categories.ts`, ~280 rows): the deepest
    category of a place's taxonomy that the table lists, as `key=value` (and a cuisine for
    the icon). Hospitals are dropped (too important for a guess), and so are holiday flats,
@@ -184,20 +184,17 @@ middle would catch them.
 
 The build takes the release in `RELEASE` (`build-overture.sh`), not the latest. A release
 can change a source's data a lot: in 2026-12-16.0 Foursquare's places in our region grew
-from 380k to 1.46M, of any category (around Ehingen 221 → 1,031), all with the one
-confidence Overture gives every Foursquare place, 0.77, which our threshold lets through.
-Most of the new ones are real local businesses from directory-style listings ("Bader Jürgen
-Schreinerei"), but with more wrong categories (a mosque association as a country club, a
-pharmacy with a hairdresser's website). Taking the latest release would have put them on the
-map unseen.
+from 380k to 1.46M, of any category (around Ehingen 221 → 1,031). Taking the latest release
+would have put them on the map unseen.
 
 The log names a newer release when there is one. To take it:
 
 1. Build with `OVERTURE_RELEASE=<new> scripts/data/build-overture.sh` and compare
    `data/overture/stats.csv` with the table under Numbers below: a source that grew or shrank
    by more than a few percent changed its data.
-2. Look at a sample of such a source's new places (name, category, address) and decide whether
-   the threshold or the category table needs a change for it.
+2. Look at a sample of such a source's new places (name, category, address) and at how many of
+   its pharmacies and restaurants OSM has ([below](#the-confidence-limit)), and decide whether
+   the limit or the category table needs a change for it.
 3. Put the release into `RELEASE`, with the new numbers here, in a pull request.
 
 Step 1 replaces the places in `data/overture`, which the next search import and overlays build
@@ -209,18 +206,56 @@ months after its date: look at each new one within a month. Once `RELEASE` is go
 fails with a message saying so, and the last places stay (STALE above) until a newer one is
 taken.
 
-## Numbers (release 2026-11-18.0, OSM extract 2026-12-11)
+## The confidence limit
+
+OSM has nearly all pharmacies and most restaurants of our region, so a source whose
+pharmacies OSM mostly lacks lists many that are gone, or in the wrong place. The share OSM
+has, by Overture's confidence (release 2026-12-16.0, OSM extract 2026-12-11):
+
+| Confidence | Source | Pharmacies OSM has | Restaurants OSM has | Places of our kinds |
+|---|---|---:|---:|---:|
+| 0.77–0.80 | BrightQuery | 14 % | 12 % | 27,699 |
+| 0.77 | Foursquare (all its places) | 47 % | 26 % | 1,106,096 |
+| 0.77–0.80 | Meta | 51 % | 31 % | 36,506 |
+| 0.80–0.90 | BrightQuery | 84 % | 60 % | 325,699 |
+| 0.80–0.90 | Meta | 59 % | 36 % | 181,127 |
+| 0.80–0.90 | Microsoft | 56 % | 36 % | 95,615 |
+| 0.90–0.98 | BrightQuery | 55 % | 36 % | 452,002 |
+| 0.90–0.98 | Meta, Microsoft | 75–76 % | 44–51 % | 495,719 |
+| ≥ 0.98 | BrightQuery, Meta, Microsoft | 76–93 % | 51–81 % | 1,016,690 |
+
+So the limit is 0.8 (0.77 until release 2026-11-18.0). It leaves out 64k places of Meta and
+BrightQuery and all of Foursquare's, which have one confidence, 0.77. The 262k of them that were already in 2026-11-18.0
+are better than the new ones (58 % of the pharmacies, 35 % of the restaurants), about as good
+as the weakest we keep, but nothing in the release tells them from the new ones: of the new
+ones with a website OSM has 36 % of the pharmacies, of those without 40 %, and of those another
+source is sure of (the same phone number nearby) 45 %. Foursquare stays in the list of checked
+sources: saved places and links name it, and a later release may tell its places apart.
+
+The confidence of a place can change between releases: 230k BrightQuery places of our kinds
+went from a flat 0.5 in 2026-11-18.0 to 0.8 or more in 2026-12-16.0, among them 16,600
+doctors OSM lacks. They are as good as BrightQuery's others: OSM has 76 % of the pharmacies
+in both.
+
+## Numbers (release 2026-12-16.0, OSM extract 2026-12-11)
 
 | Source | Places of our kinds | Already in OSM | Overture's doubles | Added |
 |---|---:|---:|---:|---:|
-| Meta | 800,867 | 443,249 | 2,724 | 354,894 |
-| BrightQuery | 597,517 | 204,387 | 242 | 392,888 |
-| Microsoft | 264,572 | 103,444 | 651 | 160,477 |
-| Foursquare | 181,653 | 49,033 | 641 | 131,979 |
-| Uberall | 66,494 | 31,192 | 298 | 35,004 |
-| All the Places | 33,530 | 18,708 | 140 | 14,682 |
-| Krick, PinMeTo, DAC, OpenTravel | 7,333 | 3,450 | 4 | 3,879 |
-| **All** | **1,951,966** | **853,463** | **4,700** | **1,093,803** |
+| BrightQuery | 1,198,812 | 291,684 | 849 | 906,279 |
+| Meta | 955,718 | 482,127 | 3,538 | 470,053 |
+| Microsoft | 412,322 | 123,095 | 967 | 288,260 |
+| Uberall | 89,197 | 39,586 | 252 | 49,359 |
+| All the Places | 36,229 | 20,358 | 149 | 15,722 |
+| Krick, PinMeTo, DAC, OpenTravel | 11,104 | 4,251 | 9 | 6,844 |
+| **All** | **2,703,382** | **961,101** | **5,764** | **1,736,517** |
+
+291,467 of them are search only. With 2026-11-18.0 and the limit at 0.77 it was 1,724,967, of
+other kinds: 200,557 Foursquare places went, hardly any of them replaced by another source's.
+Doctors grew by 35 % (43,582 → 58,649), Overture's bakeries shrank by 41 % (13,570 → 8,052),
+supermarkets and banks by a quarter, cafés by 17 %, restaurants by 6 % (OSM's own stay). Only
+Germany has more places than before (+5 %), the Netherlands 7 % and Belgium 9 % fewer.
+
+The rest was measured with 2026-11-18.0, before the firms and trades (1,093,803 places added).
 
 Comparing OSM's other names (`old_name`, `alt_name` …, not only `name`) took out 4,900 more
 places in all (1,098,703 → 1,093,803 on the same inputs), 25 in Köln centre (4,460 → 4,435).
