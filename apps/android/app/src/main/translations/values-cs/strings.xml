@@ -94,6 +94,7 @@
     <string name="followingLocation">Mapa sleduje vaši polohu</string>
     <string name="forecast">Počasí</string>
     <string name="forecastSource">Předpověď: Deutscher Wetterdienst (CC BY 4.0), stanice %1$s</string>
+    <string name="forecastSourceMetno">Předpověď: na základě dat MET Norway (CC BY 4.0)</string>
     <string name="fromPoint">Výchozí bod</string>
     <string name="fuel">Čerpací stanice</string>
     <string name="gpsDenied">Přístup k přesné poloze je vypnutý: povolte ho pro OpenWebMap v nastavení systému.</string>
@@ -229,6 +230,7 @@
     <string name="opensAt">otevírá %1$s</string>
     <string name="options">Možnosti</string>
     <string name="optionsOn">zapnuto: %1$s</string>
+    <string name="outsideRegion">Žádná trasa: OpenWebMap tuto zemi zatím nepokrývá (%1$s).</string>
     <string name="outsideRoutingArea">Některý bod trasy leží mimo oblast, ve které OpenWebMap umí plánovat trasy.</string>
     <string name="parking">Parkování</string>
     <string name="pharmacy">Lékárny</string>
@@ -350,6 +352,8 @@
     <string name="themeSystem">Podle systému</string>
     <string name="thenLabel">Potom</string>
     <string name="timetableData">Jízdní řády:</string>
+    <string name="timetablePublishers">všichni poskytovatelé a licence</string>
+    <string name="realtimeData">Zpoždění a upozornění:</string>
     <string name="to">Cíl</string>
     <string name="toilets">Toalety</string>
     <string name="post">Pošty</string>
@@ -570,6 +574,15 @@
     <string name="wxSourceKnmi">Zdroj: KNMI (CC BY 4.0)</string>
     <string name="wxSourceGeosphere">Zdroj: GeoSphere Austria (CC BY 4.0)</string>
     <string name="wxSourceMeteolux">Zdroj: MeteoLux (CC0)</string>
+    <string name="wxSnowIce">sníh nebo náledí</string>
+    <string name="wxFlood">povodně</string>
+    <string name="wxCoastal">nebezpečí na pobřeží</string>
+    <string name="wxMarine">nebezpečí na moři</string>
+    <string name="wxAvalanche">laviny</string>
+    <string name="wxFire">riziko lesních požárů</string>
+    <string name="wxDrought">sucho</string>
+    <string name="wxIssued">vydáno: %1$s</string>
+    <string name="wxSourceMeteoalarm">Zdroj: EUMETNET – MeteoAlarm (podmínky rovnocenné s CC BY 4.0)</string>
     <string name="airQuality">Kvalita ovzduší</string>
     <string name="airVeryGood">Velmi dobrá</string>
     <string name="airGood">Dobrá</string>
@@ -591,6 +604,7 @@
     <string name="radarFramesLoading">Načítání srážkového radaru…</string>
     <string name="radarNow">Teď</string>
     <string name="radarForecast">předpověď</string>
+    <string name="radarForecastArea">jen střední Evropa</string>
     <string name="radarPause">Pozastavit radar</string>
     <string name="radarPlay">Přehrát radar</string>
     <string name="radarTime">Čas radaru</string>
@@ -950,6 +964,8 @@
     <string name="avoidsAClosure">Objíždí uzavírku</string>
     <string name="avoidsClosure">Objíždí uzavírku: %1$s</string>
     <string name="trafficPartlyUnknown">Pro část této trasy nejsou aktuální dopravní data.</string>
+    <string name="transitNotIn">%1$s: veřejná doprava zatím není k dispozici, její jízdní řády v OpenWebMap chybí.</string>
+    <string name="transitPartlyIn">%1$s: vnitrostátní autobusy, tramvaje a vlaky zatím nejsou zahrnuty. Zobrazují se tu jen linky, které překračují hranice.</string>
     <string name="networkInternational">Mezinárodní trasa</string>
     <string name="networkNational">Národní trasa</string>
     <string name="networkRegional">Regionální trasa</string>
@@ -974,6 +990,8 @@
     <string name="causeObstruction">Překážka</string>
     <string name="causeWeather">Počasí</string>
     <string name="arriveAround">příjezd %1$s</string>
+    <string name="localTime">%1$s místního času</string>
+    <string name="localTimes">Časy jsou uvedeny v místním čase každé zastávky.</string>
     <string name="chooseCategory">Vyberte jednu nebo více kategorií.</string>
     <string name="timeline">Časová osa</string>
     <string name="timelineRecord">Zaznamenávat časovou osu</string>
@@ -1025,6 +1043,7 @@
     </plurals>
     <string name="fuelPrices">Ceny paliv</string>
     <string name="fuelMaxPrices">Maximální ceny</string>
+    <string name="fuelMaxNote">%1$s: úřední maximální ceny od %2$s. Čerpací stanice mohou prodávat levněji.</string>
     <string name="fuelMaxBadge">%1$s max. cena %2$s</string>
     <string name="fuelExample">Ukázková data, ne skutečné ceny</string>
     <string name="fuelReportedFor">Nahlášeno pro: %1$s</string>

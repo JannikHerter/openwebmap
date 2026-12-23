@@ -94,6 +94,7 @@
     <string name="followingLocation">Följer din plats</string>
     <string name="forecast">Väder</string>
     <string name="forecastSource">Prognos: Deutscher Wetterdienst (CC BY 4.0), station %1$s</string>
+    <string name="forecastSourceMetno">Prognos: baserad på data från MET Norway (CC BY 4.0)</string>
     <string name="fromPoint">Startpunkt</string>
     <string name="fuel">Bensinstationer</string>
     <string name="gpsDenied">Åtkomst till exakt plats är avstängd: tillåt den för OpenWebMap i systeminställningarna.</string>
@@ -229,6 +230,7 @@
     <string name="opensAt">öppnar %1$s</string>
     <string name="options">Alternativ</string>
     <string name="optionsOn">Aktiva: %1$s</string>
+    <string name="outsideRegion">Ingen rutt: OpenWebMap täcker inte det här landet än (%1$s).</string>
     <string name="outsideRoutingArea">Ett stopp ligger utanför området där OpenWebMap kan planera rutter.</string>
     <string name="parking">Parkering</string>
     <string name="pharmacy">Apotek</string>
@@ -350,6 +352,8 @@
     <string name="themeSystem">Som systemet</string>
     <string name="thenLabel">Sedan</string>
     <string name="timetableData">Tidtabeller:</string>
+    <string name="timetablePublishers">alla utgivare och licenser</string>
+    <string name="realtimeData">Förseningar och meddelanden:</string>
     <string name="to">Destination</string>
     <string name="toilets">Toaletter</string>
     <string name="post">Postkontor</string>
@@ -570,6 +574,15 @@
     <string name="wxSourceKnmi">Källa: KNMI (CC BY 4.0)</string>
     <string name="wxSourceGeosphere">Källa: GeoSphere Austria (CC BY 4.0)</string>
     <string name="wxSourceMeteolux">Källa: MeteoLux (CC0)</string>
+    <string name="wxSnowIce">snö eller ishalka</string>
+    <string name="wxFlood">översvämning</string>
+    <string name="wxCoastal">fara vid kusten</string>
+    <string name="wxMarine">fara till sjöss</string>
+    <string name="wxAvalanche">laviner</string>
+    <string name="wxFire">risk för skogsbrand</string>
+    <string name="wxDrought">torka</string>
+    <string name="wxIssued">utfärdad %1$s</string>
+    <string name="wxSourceMeteoalarm">Källa: EUMETNET – MeteoAlarm (villkor likvärdiga med CC BY 4.0)</string>
     <string name="airQuality">Luftkvalitet</string>
     <string name="airVeryGood">Mycket bra</string>
     <string name="airGood">Bra</string>
@@ -591,6 +604,7 @@
     <string name="radarFramesLoading">Laddar regnradarn…</string>
     <string name="radarNow">Nu</string>
     <string name="radarForecast">prognos</string>
+    <string name="radarForecastArea">endast Centraleuropa</string>
     <string name="radarPause">Pausa radarn</string>
     <string name="radarPlay">Spela upp radarn</string>
     <string name="radarTime">Radartid</string>
@@ -948,6 +962,8 @@
     <string name="avoidsAClosure">Undviker en vägavstängning</string>
     <string name="avoidsClosure">Undviker en avstängning på %1$s</string>
     <string name="trafficPartlyUnknown">Trafikdata i realtid saknas för en del av rutten.</string>
+    <string name="transitNotIn">%1$s: kollektivtrafik är inte tillgänglig än, tidtabellerna finns inte i OpenWebMap.</string>
+    <string name="transitPartlyIn">%1$s: landets egna bussar, spårvagnar och tåg är inte med än. Här visas bara linjer som korsar gränsen.</string>
     <string name="networkInternational">Internationell led</string>
     <string name="networkNational">Nationell led</string>
     <string name="networkRegional">Regional led</string>
@@ -972,6 +988,8 @@
     <string name="causeObstruction">Hinder</string>
     <string name="causeWeather">Väder</string>
     <string name="arriveAround">framme %1$s</string>
+    <string name="localTime">%1$s lokal tid</string>
+    <string name="localTimes">Tiderna är i lokal tid vid varje hållplats.</string>
     <string name="chooseCategory">Välj en eller flera kategorier.</string>
     <string name="timeline">Tidslinje</string>
     <string name="timelineRecord">Registrera en tidslinje</string>
@@ -1021,6 +1039,7 @@
     </plurals>
     <string name="fuelPrices">Bränslepriser</string>
     <string name="fuelMaxPrices">Maxpriser</string>
+    <string name="fuelMaxNote">%1$s: officiella maxpriser från %2$s. Stationerna får ta mindre betalt.</string>
     <string name="fuelMaxBadge">%1$s maxpris %2$s</string>
     <string name="fuelExample">Exempeldata, inte verkliga priser</string>
     <string name="fuelReportedFor">Rapporterat för %1$s</string>
