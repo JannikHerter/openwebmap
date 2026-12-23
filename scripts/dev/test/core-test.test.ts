@@ -1,71 +1,150 @@
 import { execFileSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it } from "vitest";
+import { afterEach, expect, it } from "vitest";
 
-it("a temporary checkout change during compilation cannot enter the shared Kotlin jar", () => {
+const main = "app/src/main/java/org/openwebmap/app/core";
+const tests = "app/src/test/java/org/openwebmap/app";
+const folders: string[] = [];
+
+afterEach(() => {
+  for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true });
+});
+
+/** A checkout with one class of core/ and its test, and stand-ins for the JDK's tools. */
+function checkout(java: string) {
   const root = mkdtempSync(join(tmpdir(), "owm-core-"));
-  try {
-    execFileSync("git", ["init", "-q", root]);
-    const main = "app/src/main/java/org/openwebmap/app/core";
-    const tests = "app/src/test/java/org/openwebmap/app";
-    for (const dir of ["scripts", "gradle", main, `${tests}/core`, `${tests}/testing`]) {
-      mkdirSync(join(root, dir), { recursive: true });
-    }
-    const script = "scripts/core-test.sh";
-    copyFileSync(new URL(`../../../apps/android/${script}`, import.meta.url), join(root, script));
-    writeFileSync(join(root, main, "Example.kt"), "class Example");
-    const source = join(root, tests, "core/ExampleTest.kt");
-    writeFileSync(source, "package example\n@Test fun first() {}\n@Test fun second() {}\n");
-    writeFileSync(
-      join(root, "gradle/libs.versions.toml"),
-      ["kotlin", "kotlinxCoroutines", "kotlinxSerialization", "junit", "okhttp"]
-        .map((key) => `${key} = "1"`)
-        .join("\n"),
-    );
-    const stub = (name: string, body: string) =>
-      writeFileSync(join(root, name), `#!/bin/bash\nset -eu\n${body}\n`, { mode: 0o755 });
-    // Empty local jars and POMs. Keep real source discovery.
-    stub(
-      "find",
-      'if [[ $1 == "$GRADLE_USER_HOME"/caches/* ]]; then echo /dev/null; else exec /usr/bin/find "$@"; fi',
-    );
-    // Hide the second test only while reading the compiler inputs. The fake jar lists the tests.
-    stub(
-      "java",
-      `case "$*" in
-      *-version) exit 0 ;;
-      *JUnitCore*)
-        while [[ $1 != -cp ]]; do shift; done
-        cat "\${2%%:*}" ;;
-      *K2JVMCompiler*)
-        while [[ $1 != -d ]]; do shift; done
-        mv "$SOURCE" "$SOURCE.saved"
-        head -n 2 "$SOURCE.saved" > "$SOURCE"
-        grep -h @Test "\${@:3}" > "$2"
-        mv "$SOURCE.saved" "$SOURCE" ;;
-      *) exit 1 ;;
-    esac`,
-    );
-    const run = () =>
-      execFileSync("bash", [script, "ExampleTest"], {
-        cwd: root,
-        encoding: "utf8",
-        env: {
-          ...process.env,
-          PATH: `${root}:${process.env.PATH}`,
-          GRADLE_USER_HOME: root,
-          SOURCE: source,
-          OWM_HEAVY_LOCKED: "1",
-        },
-      });
-    const first = run();
-    const cached = run();
-    expect(cached).toContain("reusing compiled Kotlin");
-    expect(first).toContain("@Test fun second()");
-    expect(cached).toContain("@Test fun second()");
-  } finally {
-    rmSync(root, { recursive: true, force: true });
+  folders.push(root);
+  execFileSync("git", ["init", "-q", root]);
+  for (const dir of ["scripts", "gradle", main, `${tests}/core`, `${tests}/testing`]) {
+    mkdirSync(join(root, dir), { recursive: true });
   }
+  const write = (file: string, text: string) => writeFileSync(join(root, file), text);
+  for (const file of ["core-test.sh", "core-test"]) {
+    cpSync(
+      new URL(`../../../apps/android/scripts/${file}`, import.meta.url),
+      join(root, "scripts", file),
+      {
+        recursive: true,
+      },
+    );
+  }
+  write(`${main}/Example.kt`, "class Example");
+  write(
+    `${tests}/core/ExampleTest.kt`,
+    "package example\n@Test fun first() {}\n@Test fun second() {}\n",
+  );
+  write(
+    "gradle/libs.versions.toml",
+    ["kotlin", "kotlinxCoroutines", "kotlinxSerialization", "junit", "okhttp"]
+      .map((key) => `${key} = "1"`)
+      .join("\n"),
+  );
+  const stub = (name: string, body: string) =>
+    writeFileSync(join(root, name), `#!/bin/bash\nset -eu\n${body}\n`, { mode: 0o755 });
+  // Empty local jars and POMs. Keep real source discovery.
+  stub(
+    "find",
+    'if [[ $1 == "$GRADLE_USER_HOME"/caches/* ]]; then echo /dev/null; else exec /usr/bin/find "$@"; fi',
+  );
+  stub("javac", ":");
+  stub("jar", ': >"$2"');
+  stub("java", `case "$*" in *-version) exit 0 ;; esac\n${java}`);
+  const run = (env: Record<string, string>, ...args: string[]) =>
+    execFileSync("bash", ["scripts/core-test.sh", ...args], {
+      cwd: root,
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        PATH: `${root}:${process.env.PATH}`,
+        GRADLE_USER_HOME: root,
+        OWM_HEAVY_LOCKED: "1",
+        OWM_CORE_TEST_FULL: "",
+        ...env,
+      },
+    });
+  return { root, write, run };
+}
+
+it("a temporary checkout change during compilation cannot enter the shared classes", () => {
+  // Hide the second test only while reading the compiler inputs. The fake class lists the tests.
+  const { root, run } = checkout(`case "$*" in
+    *JUnitCore*)
+      while [[ $1 != -cp ]]; do shift; done
+      cat "\${2%%:*}" ;;
+    *K2JVMCompiler*)
+      while [[ $1 != -d ]]; do shift; done
+      mv "$SOURCE" "$SOURCE.saved"
+      head -n 2 "$SOURCE.saved" > "$SOURCE"
+      grep -h @Test "\${@:3}" > "$2"
+      mv "$SOURCE.saved" "$SOURCE" ;;
+    *) exit 1 ;;
+  esac`);
+  const env = { CI: "true", SOURCE: join(root, tests, "core/ExampleTest.kt") };
+  const first = run(env, "ExampleTest");
+  const cached = run(env, "ExampleTest");
+  expect(cached).toContain("reusing compiled Kotlin");
+  expect(first).toContain("@Test fun second()");
+  expect(cached).toContain("@Test fun second()");
+});
+
+it("continues from the classes that differ least, and leaves those as they were", () => {
+  // A line per source as its class, new ones only for the changed sources when it continues.
+  const { root, write, run } = checkout(`case "$*" in
+    *JUnitCore*)
+      while [[ $1 != -cp ]]; do shift; done
+      sort "\${2%%:*}" ;;
+    *CoreCompile*)
+      while [[ $1 != CoreCompile ]]; do shift; done
+      cd "$2"
+      list=sources
+      : > classes
+      if [[ -d seed ]]; then
+        list=changed
+        grep -vFf <(cat changed removed) seed/classes.jar > classes || true
+      fi
+      while read -r f; do sed "s|^|./$f:|" "$f"; done < $list >> classes
+      mv classes state/classes.jar
+      : > state/ic.zip
+      [[ \${BROKEN:-} != 1 || ! -d seed ]] || exit 2
+      ! grep -rq "syntax error" app || exit 1 ;;
+    *) exit 1 ;;
+  esac`);
+  const env = { CI: "" };
+  const filler = "// a line that makes this file the bigger one\n".repeat(100);
+  write(`${main}/Filler.kt`, filler);
+  const first = run(env);
+  expect(first).toContain("compiling 2 files of core/");
+
+  // another version of the big file: far from what follows
+  write(`${main}/Filler.kt`, `${filler}// other\n`);
+  run(env);
+  write(`${main}/Filler.kt`, filler);
+
+  // an edit, a new and a removed file
+  write(`${main}/Example.kt`, `class Edited ${"// long".repeat(300)}`);
+  write(`${main}/New.kt`, "class New");
+  const edited = run(env);
+  expect(edited).toContain("compiling 2 changed and 0 removed files");
+  expect(edited).toContain("Example.kt:class Edited");
+  unlinkSync(join(root, main, "New.kt"));
+  const removed = run(env);
+  expect(removed).toContain("compiling 0 changed and 1 removed files");
+  expect(removed).not.toContain("class New");
+
+  // errors keep nothing, and the first classes are still what they were
+  write(`${main}/Example.kt`, "syntax error");
+  expect(() => run(env)).toThrow(/compile failed/);
+  expect(() => run(env)).toThrow(/compile failed/);
+  write(`${main}/Example.kt`, "class Example");
+  const back = run(env);
+  expect(back).toContain("reusing compiled Kotlin");
+  expect(back.slice(back.indexOf("./"))).toBe(first.slice(first.indexOf("./")));
+
+  // an incremental compiler that breaks (not: finds errors) is followed by a full compile
+  write(`${main}/Example.kt`, "class Last");
+  const broken = run({ ...env, BROKEN: "1" });
+  expect(broken).toContain("compiling 2 files of core/");
+  expect(broken).toContain("Example.kt:class Last");
 });
