@@ -278,8 +278,8 @@ with the same answer, which looks the value up in a hash table.
 
 **The areas that fade in have no `minzoom` on purpose** (`landuse_park`, `_farm`, `_residential`,
 `_industrial`, `_commercial`), although their tiles are laid out while they are still transparent.
-Until a tile is loaded, one from further out stands in for it, on Android always the one four zooms
-up. A `minzoom` takes the areas out of that tile, so they show up late: starting them one or two
+Until a tile is loaded, one from further out stands in for it, on Android often the one four zooms
+up (if it is stored on the phone, since patch `0008`). A `minzoom` takes the areas out of that tile, so they show up late: starting them one or two
 zooms below their fade, the first look near Paris at zoom 11.9 differed in 76 % of the pixels. Low
 enough for no first look to change (four below the fade), it leaves out 0–2 % of the fills. What
 did cost was drawing them while transparent: our MapLibre for Android leaves that out (patch `0010`,
