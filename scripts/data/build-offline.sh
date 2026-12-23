@@ -21,10 +21,10 @@
 # The maps and the routing files are recipes, not copies (ADR 0018, scripts/data/offline-virtual.py):
 # `<file>.virtual` says which bytes of the main archives make the file, and the gateway has the
 # places service assemble it on request, byte for byte the file. They cost a few hundred kB and
-# a second or two per region. The archives they read are hard links in data/tiles/offline/.sources
-# (the routing tiles' also packed there once per graph, for the .routing.tar.gz): after the
-# monthly update renamed new archives into place, they keep the old ones for the builds still
-# listed, until this script lists new builds and removes them. OFFLINE_FILES=1 writes the files
+# a second or two per region. The archives they read are in data/tiles/offline/.sources: hard links
+# to the maps, and the routing tiles, packed once per graph. After the monthly update renamed new
+# archives into place, they stay for the builds still listed, until this script lists new builds
+# and removes them. OFFLINE_FILES=1 writes the files
 # themselves instead, as before (a gateway without the places service; 2.3x the routing graph).
 #
 # <build> is the time of the build and a random part (20261128T130623Z3f9a1c0b: no two
@@ -59,7 +59,8 @@
 # serves them with the map, as /tiles/offline/ (data/tiles is its /tiles). Needs python3,
 # Docker (the geocoder's image cuts the search index), the search index
 # (scripts/data/import-geocoder.sh), and the routing graph as one archive
-# (data/valhalla/valhalla_tiles.tar) on the file system of data/tiles (for the hard links).
+# (data/valhalla/valhalla_tiles.tar). The maps are on the file system of data/tiles/offline (for
+# the hard links), the graph can be on another one (packed-files.sh).
 #
 # The Wikipedia texts are fetched through Wikimedia's APIs, one request at a time, and kept in
 # data/offline-wiki/cache.sqlite: the first build of a large region takes hours (Baden-Württemberg:
@@ -283,8 +284,8 @@ PY
   exit 0
 fi
 
-# the main archives the builds are cut from, linked (named after their size and time: the
-# same link for the same archive), and the routing tiles packed once beside theirs
+# the main archives the builds are cut from, named after their size and time (the same name for
+# the same archive): the maps linked, the routing graph's tiles packed once
 ROUTING_SRC=$(OFFLINE_FILES=$OFFLINE_FILES python3 "$scripts/offline-virtual.py" source "$TILES_TAR" "$OUT/.sources" routing)
 MAP_SRC=$(OFFLINE_FILES=$OFFLINE_FILES python3 "$scripts/offline-virtual.py" source "$BASEMAP" "$OUT/.sources" map)
 POIS_SRC=""
@@ -293,7 +294,7 @@ POIS_SRC=""
 # packing the whole graph first would cost one region's build its 2.9 GB and 15 minutes)
 if [[ $OFFLINE_FILES == 0 ]] && [[ ! -s $ROUTING_SRC.packed || ! -s $ROUTING_SRC.packed.idx ]]; then
   echo "==> packing the routing tiles of $(basename "$ROUTING_SRC") once for all regions"
-  nice -n 10 python3 "$scripts/offline-virtual.py" store "$ROUTING_SRC"
+  nice -n 10 python3 "$scripts/offline-virtual.py" store "$TILES_TAR" "$ROUTING_SRC"
 fi
 export ROUTING_SRC MAP_SRC POIS_SRC
 
@@ -348,7 +349,7 @@ check_search_source
 
 # the list for the app: the newest complete build of each region, how large, and from when;
 # then away with the builds it no longer names
-# (the archives of this run stay linked, also when no build was made of them; with
+# (the archives of this run stay, also when no build was made of them; with
 # OFFLINE_FILES=1 nothing needs them)
 keep_sources=("$ROUTING_SRC" "$MAP_SRC" ${POIS_SRC:+"$POIS_SRC"})
 [[ $OFFLINE_FILES == 0 ]] || keep_sources=()
@@ -459,13 +460,16 @@ for path in glob.glob(f"{out}/*"):
         removed += 1
 # the main archives no listed build is cut from any more (an older graph or map, kept for the
 # builds of before: they go now, and their space with them); those of this run stay
-used = {os.path.abspath(p) for p in sources_now}
+used = {os.path.abspath(p) for p in sources_now if p.endswith(".pmtiles")}
 for name in keep:
     if name.endswith(".virtual") and os.path.isfile(f"{out}/{name}"):
         with open(f"{out}/{name}", "rb") as f:
             used |= {os.path.abspath(os.path.join(out, s["path"])) for s in json.loads(f.readline())["sources"]}
-# (a store is the tar's name and .packed, with its index beside it)
-used |= {p + ".packed" for p in used} | {p + ".packed.idx" for p in used} | {p + ".idx" for p in used}
+# (a store is the graph's name and .packed, with its index beside it. The graph itself is only
+# needed by recipes from before they read the store: without them its hard link goes, which would
+# keep the old graph on the disk after the next swap)
+used |= {os.path.abspath(p) + ".packed" for p in sources_now if not p.endswith(".pmtiles")}
+used |= {p + ".idx" for p in used}
 for path in glob.glob(f"{out}/.sources/*"):
     if os.path.abspath(path) not in used:
         os.remove(path)

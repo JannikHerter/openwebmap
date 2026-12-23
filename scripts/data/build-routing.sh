@@ -281,6 +281,9 @@ swap() {
     { echo "staged routing graph was built for different extracts" >&2; exit 1; }
   check_admins "$READY/admins.sqlite"
   [[ -d $CUR ]] || { echo "no $CUR — check for an interrupted swap" >&2; exit 1; }
+  # Zeros except where live speeds were written: only those blocks need the disk (the file's
+  # size and what reads and maps it stay the same). Not on every file system.
+  fallocate --dig-holes "$READY/traffic.tar" 2>/dev/null || true
   log "swapping the new graph in"
   rm -rf "$OLD"
   "${COMPOSE[@]}" stop valhalla
