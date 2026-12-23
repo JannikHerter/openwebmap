@@ -100,6 +100,27 @@ describe("transit-prepare-feed.py", () => {
     expect(existsSync(join(dir, "out.part"))).toBe(false);
   });
 
+  it("classes and names DELFI's long-distance trains without a line (DRF) by their operator", () => {
+    const head =
+      '"route_id","agency_id","route_short_name","route_long_name","route_type","route_color"\n';
+    const same =
+      '"r3",3,"DRB","",106,""\n' + // the regional ones
+      '"r4",1,"RE1","",106,""\n' +
+      '"r5",1,"DRF","",3,""\n'; // a bus
+    const log = run(
+      feed({
+        ...FILES,
+        "agency.txt": '"agency_id","agency_name"\n1,"European Sleeper"\n2,"WESTbahn"\n3,"Molli"\n',
+        "routes.txt": `${head}"r1",1,"DRF","",106,""\n"r2",2,"DRF","",106,""\n${same}"r6",9,"DRF","",106,""\n`,
+      }),
+    );
+    expect(log).toContain("3 routes classed as long-distance: DRF, European Sleeper, WESTbahn");
+    // (r6's operator isn't in agency.txt: it keeps its name)
+    expect(out("routes.txt")).toBe(
+      `${head}r1,1,European Sleeper,,105,\nr2,2,WESTbahn,,102,\n${same}r6,9,DRF,,102,\n`,
+    );
+  });
+
   it("keeps only the trips with a day in the window (± 7 days), their rows byte for byte", () => {
     const zip = feed(FILES);
     const log = run(zip, "--first-day", "2026-12-10", "--days", "10");
