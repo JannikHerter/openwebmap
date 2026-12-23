@@ -344,6 +344,11 @@ apps say so under every result there (`PARTLY` in `apps/web/src/transit/coverage
 `TransitCoverage.kt`). Trains are in it as far as the two regions' tariffs reach, and those across the
 border that DELFI has. No national long-distance trains or coaches.
 
+**Prague's metro, trams, buses and ferries are there for 14 days only**, its trains to the end of the
+timetable year (file of 2026-12-23: until 2027-01-05). A search for a later day finds trains and coaches, but
+no metro. So the notice in the apps says "some only for the next two weeks", and the file has to be
+downloaded daily. Brno's reaches four months ahead, Plzeň's six.
+
 - **Licences**, read at the publishers on 2026-12-23. Prague: "Data, která lze stáhnout přímo zde z webu,
   jsou … opatřena licencí CC-BY", naming the author and any changes. Brno: "CC BY". Plzeň: "Data jsou
   opatřena licencí CC_BY. Data lze šířit dále, je potřeba uvést autora dat a případné změny".

@@ -83,7 +83,7 @@
   "placeVoiceError": "Can’t play this text. Check that your browser has an offline voice for this language.",
   "transitNotIn": "{country}: public transport is not available yet, its timetables are not in OpenWebMap.",
   "transitPartlyIn": "{country}: local buses, trams and trains aren't included yet. Only lines crossing the border are shown here.",
-  "transitIncomplete": "{country}: only the timetables of some regions and cities are included so far. Connections may be missing.",
+  "transitIncomplete": "{country}: only the timetables of some regions and cities are included so far, some only for the next two weeks. Connections may be missing.",
   "routeError": "Routing is not available right now.",
   "transitError": "Public transport planning is not available right now.",
   "fastest": "Fastest",

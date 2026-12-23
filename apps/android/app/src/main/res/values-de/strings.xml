@@ -1012,7 +1012,7 @@
     <string name="trafficPartlyUnknown">Für einen Teil dieser Route gibt es keine Live-Verkehrsdaten.</string>
     <string name="transitNotIn">%1$s: Öffentlicher Verkehr ist noch nicht verfügbar, die Fahrpläne fehlen in OpenWebMap.</string>
     <string name="transitPartlyIn">%1$s: Busse, Straßenbahnen und Züge im Land sind noch nicht enthalten. Hier stehen nur grenzüberschreitende Linien.</string>
-    <string name="transitIncomplete">%1$s: Bisher sind nur die Fahrpläne einiger Regionen und Städte enthalten. Verbindungen können fehlen.</string>
+    <string name="transitIncomplete">%1$s: Bisher sind nur die Fahrpläne einiger Regionen und Städte enthalten, manche nur für die nächsten zwei Wochen. Verbindungen können fehlen.</string>
     <string name="networkInternational">Internationale Route</string>
     <string name="networkNational">Nationale Route</string>
     <string name="networkRegional">Regionale Route</string>
