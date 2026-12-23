@@ -49,6 +49,12 @@ export const MIN_ROAD_SHARE = 0.9;
 /** Without kilometre points: how much longer than the straight line the road may be. */
 const MAX_DETOUR = 1.6;
 /**
+ * … and a two-way road that carries the number all along: hairpins up a pass. Not on a dual
+ * carriageway, where a trace can turn at the next junction and come back on the other side
+ * under the same number.
+ */
+const MAX_WINDING = 4;
+/**
  * An edge at either end counts only when the stretch covers at least this much of it, or half:
  * an end that lies on a junction otherwise takes the road before the junction with it.
  */
@@ -104,18 +110,23 @@ export async function placeStretch(tracer: Tracer, s: Stretch): Promise<Placemen
   )
     return rejected("ends off the road");
 
-  const lengthM = lineLengthM(trace.shape);
-  if (!plausibleLength(lengthM, chord, s.lengthM)) return rejected("length");
-  if (doublesBack(trace.edges)) return rejected("doubles back");
-
   const wanted = roadKey(s.road);
   let onRoad = 0;
+  let twoWay = 0;
   let total = 0;
   for (const e of trace.edges) {
     total += e.lengthM;
     if (e.names.some((n) => roadKey(n) === wanted)) onRoad += e.lengthM;
+    if (e.twoWay) twoWay += e.lengthM;
   }
   if (!(onRoad >= total * MIN_ROAD_SHARE)) return rejected("another road");
+
+  // (a two-way road is split around traffic islands)
+  const winding = onRoad >= total * 0.99 && twoWay >= total * 0.9;
+  const lengthM = lineLengthM(trace.shape);
+  if (!plausibleLength(lengthM, chord, s.lengthM, winding ? MAX_WINDING : MAX_DETOUR))
+    return rejected("length");
+  if (doublesBack(trace.edges)) return rejected("doubles back");
 
   return { match: trimmed(trace) };
 }
@@ -125,8 +136,13 @@ export async function placeStretch(tracer: Tracer, s: Stretch): Promise<Placemen
  * their numbers when a road is straightened, so 15 % on top. Without them the straight line is
  * all there is to compare with.
  */
-export function plausibleLength(lengthM: number, chordM: number, statedM?: number): boolean {
-  if (statedM === undefined) return lengthM <= chordM * MAX_DETOUR + 100;
+export function plausibleLength(
+  lengthM: number,
+  chordM: number,
+  statedM?: number,
+  maxDetour = MAX_DETOUR,
+): boolean {
+  if (statedM === undefined) return lengthM <= chordM * maxDetour + 100;
   return Math.abs(lengthM - statedM) <= 250 + 0.15 * statedM;
 }
 
@@ -149,6 +165,8 @@ function trimmed(trace: TraceResult): MatchResult {
     (e) => e.toAlong - e.fromAlong >= 0.5 || e.lengthM >= MIN_END_COVER_M,
   );
   if (!kept.length) kept = [trace.edges.reduce((a, b) => (b.lengthM > a.lengthM ? b : a))];
-  const edges = kept.map(({ names: _n, fromAlong: _f, toAlong: _t, ...e }): MatchedEdge => e);
+  const edges = kept.map(
+    ({ names: _n, fromAlong: _f, toAlong: _t, twoWay: _w, ...e }): MatchedEdge => e,
+  );
   return { edges, shape: trace.shape, lengthM: lineLengthM(trace.shape) };
 }

@@ -30,6 +30,8 @@ export interface TracedEdge extends MatchedEdge {
   /** The part of the edge the trace covers, 0 = its start, 1 = its end (`lengthM` is its length). */
   fromAlong: number;
   toAlong: number;
+  /** One road for both directions, not a carriageway or a one-way street. */
+  twoWay: boolean;
 }
 
 export interface TraceResult extends Omit<MatchResult, "edges"> {
@@ -57,6 +59,7 @@ interface TraceAttributesEdge {
   names?: string[];
   source_percent_along?: number;
   target_percent_along?: number;
+  traversability?: string;
 }
 
 interface TraceAttributesResponse {
@@ -111,6 +114,7 @@ const TRACED_ATTRIBUTES = [
   "edge.names",
   "edge.source_percent_along",
   "edge.target_percent_along",
+  "edge.traversability",
 ];
 
 export class ValhallaClient {
@@ -136,12 +140,13 @@ export class ValhallaClient {
     return this.traceAttributes(coords, options, EDGE_ATTRIBUTES, () => ({}));
   }
 
-  /** Like `match`, with each edge's names and the part of it the trace covers. */
+  /** Like `match`, with what `placeStretch` checks: names, the covered part, two-way or not. */
   async trace(coords: Position[], options: MatchOptions = {}): Promise<TraceResult | undefined> {
     return this.traceAttributes(coords, options, TRACED_ATTRIBUTES, (e) => ({
       names: e.names ?? [],
       fromAlong: e.source_percent_along ?? 0,
       toAlong: e.target_percent_along ?? 1,
+      twoWay: e.traversability === "both",
     }));
   }
 

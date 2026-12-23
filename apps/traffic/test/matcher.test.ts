@@ -49,7 +49,9 @@ describe("Matcher", () => {
     const edge = { id: 7, wayId: 1, lengthM: 1112, speedKph: 90, beginShapeIndex: 0 };
     const traced = {
       ...result(1112),
-      edges: [{ ...edge, endShapeIndex: 1, names: ["A 7"], fromAlong: 0, toAlong: 1 }],
+      edges: [
+        { ...edge, endShapeIndex: 1, names: ["A 7"], fromAlong: 0, toAlong: 1, twoWay: true },
+      ],
     };
     let traces = 0;
     const valhalla = {

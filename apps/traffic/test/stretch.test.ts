@@ -25,6 +25,7 @@ function trace(shape: Position[], edges: Array<Partial<TracedEdge>>): TraceResul
       names: ["N-901"],
       fromAlong: 0,
       toAlong: 1,
+      twoWay: false,
       ...e,
     })),
   };
@@ -64,6 +65,21 @@ describe("placeStretch", () => {
     expect(await place({ compassDeg: 180 })).toHaveProperty("match");
     expect(opposed(350, 10)).toBe(false);
     expect(opposed(-170, 10)).toBe(true);
+  });
+
+  it("takes hairpins on a two-way road, but no long way round on a dual carriageway", async () => {
+    const shape: Position[] = [A, [-2.99, 40.02], B];
+    const bends = (e: Partial<TracedEdge>) => trace(shape, [e, e]);
+    expect(await place({}, bends({ twoWay: true }))).toHaveProperty("match");
+    expect(await place({}, bends({}))).toEqual({ rejected: "length" });
+    // … split around a traffic island
+    const island = trace(
+      [A, [-2.9995, 40], ...shape.slice(1)],
+      [{}, { twoWay: true }, { twoWay: true }],
+    );
+    expect(await place({}, island)).toHaveProperty("match");
+    // the kilometre points decide where there are some
+    expect(await place({ lengthM: AB_M }, bends({ twoWay: true }))).toEqual({ rejected: "length" });
   });
 
   it("refuses a length the kilometre points rule out", async () => {

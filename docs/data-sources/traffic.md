@@ -454,7 +454,8 @@ Rules (`src/sources/bison-fute-flow.ts`):
 - **Start and end follow the road's reference points, not the traffic.** The letter after the reference
   point is the carriageway: `D` drives with rising points, `G` against them. Where the compass column is
   clear it agrees with that for 428 of 430 stretches (2026-12-23).
-- Used: stations with two different ends (514 of 1,364). 221 have the same point twice and 629 none.
+- Used: stations with two different ends and one carriageway letter (465 of 1,364). 221 have the same
+  point twice and 629 none.
 - As for the other detectors: only slow-downs reach the router, nothing older than 15 min, nothing
   below 36 vehicles an hour.
 
@@ -553,13 +554,28 @@ missing one, so a stretch that fails one check isn't placed:
 - both ends are at most 40 m from the road found, and it is driven without a gap or a U-turn;
 - at least 90 % of its length carries the road's number in OSM;
 - its length fits the kilometre points or the stated queue length (± 250 m ± 15 %); without
-  either it is at most 1.6 times the straight line;
+  either it is at most 1.6 times the straight line, or 4 times on a two-way road that carries
+  the number all along (hairpins up a pass);
 - at most 40 km.
 
 An edge at either end that the stretch barely touches (less than half of it and less than 60 m) isn't
 taken, so a closure doesn't close the junction before it.
 
-Measured on @@STRETCH_NUMBERS@@
+Measured on the feeds of 2026-12-23 (Spain without the Canary Islands; France on a graph of its main
+roads), per direction:
+
+| | Spain | France |
+|---|---|---|
+| Closures | 98 of 135 (73 %) | 3 of 4 |
+| Queues | 57 of 72 (79 %) | 13 of 13 |
+| All events | 596 of 784 (76 %) | 250 of 274 (91 %) |
+| Counting stations | – | 442 of 465 (95 %) |
+
+Of the placed ones, 64 were looked at on a map (16 closures, 16 queues, 16 French events, 16 stations):
+all follow the named road from end to end. In Spain the length found is 0.95 to 1.05 times the one from the
+kilometre points (5th to 95th percentile), and reports for both directions never share an
+edge (157 pairs). With the service running on the recorded Spanish feed, a route with live traffic
+avoids 67 of the 68 closures applied; the other one is on a dead end.
 
 Most of what isn't placed: the shortest way between the ends leaves the road (a service road,
 the old road next to it, a bus carriageway), or OSM gives the road another number. A report that isn't
@@ -637,7 +653,10 @@ See also [the region expansion research](../research/2026-11-region-expansion.md
 | DE (BE) | Berlin VIZ `api.viz.berlin.de/daten/baustellen_sperrungen.json` | Closures and roadworks | Still online but **not updated since 2025-07-02** (checked 2026-12-05) |
 | DE | Düsseldorf, Munich, NRW, Hessen, Bavaria | — | No open live flow found on GovData (2026-12-06): yearly counts only (Düsseldorf, BAYSIS DAUZ) |
 | FI | Digitraffic | TMS speeds, traffic messages | Open, CC BY 4.0 |
-| FR | transport.data.gouv.fr | Speeds on national roads (6 min), events | Open |
+| ES | DGT | Closures, queues, works | ✅ written, needs Spain in the region and its licence confirmed (`dgt`) |
+| ES (Catalonia, Basque Country) | Servei Català de Trànsit, Trafikoa | Their own reports: not in the DGT's feed | Not looked at |
+| FR | Bison Futé | Events and 6-minute speeds of the toll-free national roads | ✅ written, needs France in the region (`bison-fute`, `bison-fute-flow`) |
+| FR | Toll motorways (Bison Futé's other feeds) | The same for the toll operators' motorways | Credentials |
 | AT | ASFINAG | DATEX II, traffic message RSS | Registration |
 | UK | National Highways (NTIS), NAP TDT | DATEX II | Registration |
 | US | 511 APIs, WZDx feed registry, NYC DOT speeds | Work zones, incidents, speeds | Mostly API key |
