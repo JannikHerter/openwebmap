@@ -218,6 +218,10 @@ internal fun isPostcodeWord(w: String): Boolean {
 
 private fun isAsciiDigits(w: String) = w.all { it in '0'..'9' }
 
+/** The halves of a Czech postcode, "110 00" */
+private fun isSplitPostcode(w: String, next: String?) =
+    w.length == 3 && isAsciiDigits(w) && next?.length == 2 && isAsciiDigits(next)
+
 /**
  * The house number word `next` can end a range of numbers that starts with `w` ("8a" "8c",
  * "12" "14a", "5a" "c"), one with letters: two numbers without are read like "15-17".
@@ -308,6 +312,8 @@ internal fun hnReadings(words: List<String>): List<Triple<Int, String, List<Stri
                 if (isPostcodeWord(rest[k])) {
                     val n = rest.getOrNull(k + 1)
                     if (n != null && n.length == 2 && n.all { Character.isLetter(it) }) k++
+                } else if (isSplitPostcode(rest[k], rest.getOrNull(k + 1))) {
+                    k++
                 } else {
                     noPc += rest[k]
                 }
@@ -1145,12 +1151,15 @@ class OfflineSearch(val index: RegionIndex) {
     /**
      * Index of a house number range in a street's numbers that covers the house number `want`
      * (normalized; `hnRangeCovers`): for a number the street has no house of its own for
-     * (`findHn`), the house of a range ("8B" in "8A-8C"). Reads the numbers from the start.
+     * (`findHn`), the house of a range ("8B" in "8A-8C"). A Czech house has two numbers,
+     * "681/18": 18 along the street, else 681 in the town. Reads the numbers from the start.
      */
-    fun findHnRange(street: Int, want: String): Int? {
+    fun findHnRange(street: Int, want: String, czech: Boolean): Int? {
         hnNumber(want) ?: return null
         val list = index.housenumbers(street)
-        return list.indices.firstOrNull { hnRangeCovers(normHousenumber(list[it].text), want) }
+        fun find(matches: (String) -> Boolean) = list.indices.firstOrNull { matches(normHousenumber(list[it].text)) }
+        val own = if (czech) find { '/' in it && it.substringAfter('/') == want } ?: find { '/' in it && it.substringBefore('/') == want } else null
+        return own ?: find { hnRangeCovers(it, want) }
     }
 
     private fun score(
@@ -1257,7 +1266,7 @@ class OfflineSearch(val index: RegionIndex) {
                 // the street's 12, not the "10-14" that covers 12a)
                 for ((n, want) in hnWanted) {
                     if (n in done) continue
-                    his += findHnRange(id, want) ?: continue
+                    his += findHnRange(id, want, info.countryCode == "CZ") ?: continue
                     done += n
                 }
                 for (i in his.distinct().sorted()) {

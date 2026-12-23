@@ -576,6 +576,7 @@ class GeocoderTest {
     @Test
     fun `composes an address from what is there, without repeating the name`() {
         assertEquals("Hauptstraße 5, 10115 Berlin", formatAddress(PhotonProperties(street = "Hauptstraße", housenumber = "5", postcode = "10115", city = "Berlin"), "de"))
+        assertEquals("12 Rue Haute, 59000 Lille, Frankreich", formatAddress(PhotonProperties(street = "Rue Haute", housenumber = "12", postcode = "59000", city = "Lille", countrycode = "FR"), "de"))
         // a village without streets: with county and state
         assertEquals(
             "Kleinkleckersdorf, Kreis Nirgendwo, Bayern, Deutschland",

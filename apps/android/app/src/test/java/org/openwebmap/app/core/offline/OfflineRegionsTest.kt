@@ -49,6 +49,8 @@ class OfflineRegionsTest {
         assertEquals("Luxemburg", offlineRegionName("luxembourg", "de"))
         assertEquals("Österreich", offlineRegionName("oesterreich", "de"))
         assertEquals("Schweiz & Liechtenstein", offlineRegionName("schweiz-liechtenstein", "de"))
+        assertEquals("Dänemark", offlineRegionName("danmark", "de"))
+        assertEquals("Slowenien", offlineRegionName("slovenija", "de"))
         assertEquals("Köln", koeln.displayName("fr"))
         assertEquals("koeln", offlineRegionName("koeln", "de"))
     }

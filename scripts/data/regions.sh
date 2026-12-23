@@ -22,6 +22,11 @@ country lu 2171347 europe/luxembourg   europe/luxemburg
 country at 16239   europe/austria
 country ch 51701   europe/switzerland  europe/switzerland-liechtenstein
 country li 1155955 europe/liechtenstein europe/switzerland-liechtenstein
+country fr 2202162 europe/france       europe/france-monacco
+country mc 1124039 europe/monaco       europe/france-monacco
+country dk 50046   europe/denmark
+country cz 51684   europe/czech-republic
+country si 218657  europe/slovenia
 unset -f country
 
 # The Overture places use the same list of ISO codes, in upper case.
@@ -30,11 +35,11 @@ OVERTURE_COUNTRIES=("${COUNTRY_CODES[@]^^}")
 # After changing the list or either value, run node scripts/data/region-clients.ts
 # (pass the new graph's admins.sqlite for additional countries) and export-native-style.
 # west,south,east,north — full detail rectangle, including the space between countries
-TILES_BBOX="2.5,45.8,17.2,55.1"
+TILES_BBOX="-5.5,41.2,18.9,58.0"
 # Sum of straight-line legs for cars, trucks and motorcycles. Benchmark the longest
 # trips before raising this: ordinary far-apart endpoints can already take seconds.
 # shellcheck disable=SC2034 # valhalla-limits.sh and region-clients.ts
-ROAD_ROUTE_LIMIT_M=1500000
+ROAD_ROUTE_LIMIT_M=2000000
 # Opt-in, off by default: TILES_REGION=<GeoJSON Polygon/MultiPolygon file> makes the basemap
 # and terrain extracts (download.sh tiles, download-terrain.sh) follow that outline instead
 # of the bbox, e.g. DE, NL, BE and LU + 10 km: basemap 9.4 → 7.6 GB, terrain 1.5 → 1.1 GB.

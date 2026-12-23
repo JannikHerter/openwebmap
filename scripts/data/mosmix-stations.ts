@@ -9,7 +9,7 @@ const CATALOGUE =
   "https://www.dwd.de/DE/leistungen/met_verfahren_mosmix/mosmix_stationskatalog.cfg?view=nasPublication&nn=16102";
 // the region's countries with ~50 km around (a place near the border may be nearest to a station
 // abroad)
-const BBOX = { west: 1.8, south: 45.3, east: 17.9, north: 55.6 };
+const BBOX = { west: -6.2, south: 40.7, east: 19.7, north: 58.5 };
 
 const dm = (text: string) => {
   const v = Number(text);

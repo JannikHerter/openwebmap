@@ -32,8 +32,10 @@ are not kept here.
 | A live interface and licence for NABEL's hourly values (and, through Cercl'Air, the cantons' networks) | BAFU, `bafu.admin.ch` | Not started: query page and "current situation" tables only; the station list is on opendata.swiss | Air quality in Switzerland |
 | Whether a warnings API exists yet (announced for Q2 2026 at the earliest) | MeteoSwiss, `opendatadocs.meteoswiss.ch` | Not started: check the docs first, ask if nothing is there | Weather warnings in Switzerland and Liechtenstein |
 | Redistribution terms of the MeteoAlarm feeds (Redistribution Hub: guide, SLAs) | MeteoAlarm / EUMETNET, `meteoalarm.org` | Not started: read the hub's documents first. Each national service may add terms | Weather warnings in Belgium (KMI/IRM's own data isn't open); a fallback for CH |
-| Free API key for traffic events + roadworks | Vejdirektoratet, `nap.vd.dk` | Not started; licence not found yet | Danish traffic |
-| GTFS on request + current terms | Rejseplanen Labs, `labs.rejseplanen.dk` | Not started; older terms were CC BY-ND (not usable) | Danish transit |
+| Free API key for traffic events + roadworks | Vejdirektoratet, `nap.vd.dk` | Not started. Licence checked 2026-12-22: [CC BY 4.0](https://du-portal-ui.dataudveksler.app.vd.dk/data/416/overview) (state roads, every 60 s) | Danish traffic |
+| GTFS on request | Rejseplanen Labs, `labs.rejseplanen.dk` | Not started. The government catalogue lists it as [CC BY 4.0](https://datavejviser-indtastning.digst.govcloud.dk/dataset/rejseplanen-gtfs) (2026-12-22; older terms were CC BY-ND): check that Labs says the same | Danish transit |
+| Signed terms of use, then a subscription | ŘSD (Czech roads), `mobilitydata@rsd.cz`, [registr.dopravniinfo.cz](https://registr.dopravniinfo.cz/en/providers/cz-ndic/) | Not started. Terms v1.0.2 read 2026-12-22: free, also commercial, as part of our product. Raw data only passed on with written consent (our API's event texts need a look), revocable at any time | Czech traffic: events of the whole country as a [pull snapshot](https://registr.dopravniinfo.cz/en/sources/cz-ndic_d2-common-pull/). Measured speeds are push-only |
+| Account; licence of the traffic datasets | Slovenia's access point, [nap.si](https://www.nap.si/en/datasets) | Not started. The national GTFS is [CC BY-SA 4.0](https://nap.si/en/datasets_details?id=6fc3966a-5e3f-cf10-1df3-70d3af14d03d); the traffic licence isn't confirmed | Slovenian traffic and transit |
 
 Answered:
 

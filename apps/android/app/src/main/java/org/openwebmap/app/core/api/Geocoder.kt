@@ -112,12 +112,18 @@ private fun joined(a: String?, b: String?): String = when {
     else -> "$a $b"
 }
 
+/** "Hauptstraße 5", but "5 Rue de Rivoli" in France and Monaco. */
+private fun streetLine(p: PhotonProperties): String = when (p.countrycode?.lowercase(Locale.ROOT)) {
+    "fr", "mc" -> joined(p.housenumber, p.street)
+    else -> joined(p.street, p.housenumber)
+}
+
 internal fun formatAddress(p: PhotonProperties, language: String, nearStreet: (String) -> String = { "near $it" }): String {
     val parts = ArrayList<String>(5)
     fun add(part: String?) {
         if (!part.isNullOrEmpty() && part != p.name && part !in parts) parts += part
     }
-    add(if (isNearStreet(p)) nearStreet(p.street!!) else joined(p.street, p.housenumber))
+    add(if (isNearStreet(p)) nearStreet(p.street!!) else streetLine(p))
     add(joined(p.postcode, p.city ?: p.locality ?: p.district))
     if (p.city == null && p.street == null) {
         add(p.county)
@@ -137,7 +143,7 @@ internal fun placeFromPhoton(f: PhotonFeature, language: String, nearStreet: (St
     val lat = f.geometry.coordinates.getOrNull(1) ?: return null
     val name = tidyName(
         p.name
-            ?: joined(p.street, p.housenumber).ifEmpty { null }
+            ?: streetLine(p).ifEmpty { null }
             ?: p.city ?: p.country ?: "?",
     )
     val osmType = p.osm_type?.let { OSM_TYPES[it] }

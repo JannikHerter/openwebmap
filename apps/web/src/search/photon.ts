@@ -95,10 +95,14 @@ export function countryName(code: string | undefined): string | undefined {
 export const isNearStreet = (p: { type?: string; street?: string; housenumber?: string }) =>
   p.type === "house" && !!p.street && !p.housenumber;
 
+/** "Hauptstraße 5", but "5 Rue de Rivoli" in France and Monaco. */
+function streetLine({ street, housenumber, countrycode }: PhotonProperties): string {
+  const numberFirst = /^(fr|mc)$/i.test(countrycode ?? "");
+  return (numberFirst ? [housenumber, street] : [street, housenumber]).filter(Boolean).join(" ");
+}
+
 export function formatAddress(p: PhotonProperties, includeName = false): string {
-  const street = isNearStreet(p)
-    ? t("nearStreet", { street: p.street ?? "" })
-    : [p.street, p.housenumber].filter(Boolean).join(" ");
+  const street = isNearStreet(p) ? t("nearStreet", { street: p.street ?? "" }) : streetLine(p);
   const city = [p.postcode, p.city ?? p.locality ?? p.district].filter(Boolean).join(" ");
   const parts = [includeName ? p.name : undefined, street, city];
   if (!p.city && !p.street) parts.push(p.county, p.state);
@@ -112,9 +116,7 @@ export const tidyName = (name: string) => name.replace(/\s*;\s*/g, " / ").trim()
 
 export function placeFromPhoton(f: PhotonResponse["features"][number]): Place {
   const p = f.properties;
-  const name = tidyName(
-    p.name ?? ([p.street, p.housenumber].filter(Boolean).join(" ") || p.city || p.country || "?"),
-  );
+  const name = tidyName(p.name ?? (streetLine(p) || p.city || p.country || "?"));
   // (an Overture place by its own id: stays the same bookmark when the data is rebuilt)
   const overture = p.extra?.["overture:id"];
   const place: Place = {

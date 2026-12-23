@@ -94,6 +94,9 @@ class OfflineSearchTest {
         assertTrue(hnReadings(years).any { it.second == "22a" && "1945" in it.third })
         val postcode = listOf("rue", "du", "9", "mai", "1944", "50b", "5880", "hesperange")
         assertTrue(hnReadings(postcode).any { it.second == "50b" && "1944" in it.third })
+        // a Czech postcode is written in two halves
+        val czech = listOf("masarykova", "5", "602", "00", "brno")
+        assertTrue(hnReadings(czech).any { it.second == "5" && it.third == listOf("masarykova", "brno") })
     }
 
     @Test

@@ -12,6 +12,7 @@ import {
   nearbyPlaces,
   nearStores,
   type Place,
+  placeFromPhoton,
   queryAsAirportCode,
   search,
 } from "./photon.ts";
@@ -29,6 +30,17 @@ it("compares the local name with the title on the card, including a shared link'
   expect(cardLocalName({ ...zoo, name: " ZOO  berlin " })).toBeUndefined();
   expect(cardLocalName({ ...zoo, name: "Zurich", localName: "Zürich" })).toBeUndefined();
   expect(cardLocalName({ ...zoo, localName: " " })).toBeUndefined();
+});
+
+it("writes the house number first in France and Monaco only", () => {
+  const house = (countrycode: string, city: string) => {
+    const properties = { type: "house", street: "Rue Haute", housenumber: "12", city, countrycode };
+    return placeFromPhoton({ geometry: { coordinates: [2, 49] }, properties });
+  };
+  expect(house("FR", "Lille")).toMatchObject({ name: "12 Rue Haute" });
+  expect(house("FR", "Lille").addr).toMatchObject({ street: "Rue Haute", housenumber: "12" });
+  expect(house("MC", "Monaco")).toMatchObject({ name: "12 Rue Haute" });
+  expect(house("BE", "Bruxelles")).toMatchObject({ name: "Rue Haute 12" });
 });
 
 describe("mergeResults (search bias)", () => {

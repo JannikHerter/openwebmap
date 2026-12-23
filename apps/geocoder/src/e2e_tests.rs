@@ -705,6 +705,44 @@ fn house_number_ranges() {
     assert_eq!(hn("Letzebuergerstrooss 13 Frisange").1, None);
 }
 
+/// Czech addresses: two house numbers ("681/18", people type either), postcodes in two halves.
+/// Elsewhere "14/1" is another house than 14.
+#[test]
+fn czech_addresses() {
+    let place = |cc: &str, id: u64, json: String| {
+        format!(r#"{{"type":"Place","content":[{{"place_id":{id},"object_type":"W","object_id":{id},{json},"country_code":"{cc}"}}]}}"#)
+    };
+    let street = |cc: &str, id: u64, name: &str, city: &str, pc: &str| {
+        place(cc, id, format!(r#""osm_key":"highway","osm_value":"residential","categories":["osm.highway.residential"],"address_type":"street","importance":0.05,"name":{{"name":"{name}"}},"address":{{"city":"{city}"}},"postcode":"{pc}","centroid":[14.42,50.08]"#))
+    };
+    let house = |cc: &str, id: u64, hn: &str, name: &str, city: &str, pc: &str| {
+        place(cc, id, format!(r#""osm_key":"building","osm_value":"yes","categories":["osm.building.yes"],"address_type":"house","importance":0.00001,"housenumber":"{hn}","address":{{"street":"{name}","city":"{city}"}},"postcode":"{pc}","centroid":[14.42,50.08]"#))
+    };
+    let dump = [
+        r#"{"type":"NominatimDumpFile","content":{"version":"0.1.0","generator":"fixture","database_version":"5.1.0","data_timestamp":"2026-11-01T00:00:00+00:00"}}"#.to_string(),
+        r#"{"type":"CountryInfo","content":[{"country_code":"cz","name":{"name":"Česko"}},{"country_code":"de","name":{"name":"Deutschland"}}]}"#.to_string(),
+        street("cz", 1, "Vodičkova", "Praha", "116 47"),
+        house("cz", 10, "18/681", "Vodičkova", "Praha", "110 00"),
+        house("cz", 11, "681/18", "Vodičkova", "Praha", "110 00"),
+        street("de", 2, "Schießwasen", "Waldstetten", "73550"),
+        house("de", 20, "14/1", "Schießwasen", "Waldstetten", "73550"),
+    ]
+    .join("\n")
+        + "\n";
+    let dir = TempDir::new("czech");
+    let opts = options(&dir);
+    build::build(dump.as_bytes(), &opts).unwrap();
+    let e = Engine::open(&opts.out).unwrap();
+    let hn = |q: &str| first(&e, &format!("q={}", q.replace(' ', "+")), false)["housenumber"].as_str().map(str::to_string);
+    let found = |hn: &str| Some(hn.to_string());
+    assert_eq!(hn("Vodickova 681/18, 110 00 Praha"), found("681/18"));
+    // the number along the street before the one in the town
+    assert_eq!(hn("Vodickova 18 Praha"), found("681/18"));
+    assert_eq!(hn("Vodickova 681, 110 00 Praha"), found("18/681"));
+    assert_eq!(hn("Vodickova 19 Praha"), None);
+    assert_eq!(hn("Schiesswasen 14 Waldstetten"), None);
+}
+
 /// Houses whose street OSM has no way for become a hidden street, made from the address of
 /// the first of them in the dump, also when the parser threads deliver a later one first: they
 /// take 1024 lines each, the first batch here is slow to parse and the second has one line.

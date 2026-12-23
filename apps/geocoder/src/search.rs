@@ -269,6 +269,12 @@ fn is_postcode_word(w: &str) -> bool {
             || (digits == 4 && rest.len() == 2 && rest.chars().all(|c| c.is_ascii_alphabetic())))
 }
 
+/// The halves of a Czech postcode, "110 00"
+fn is_split_postcode(w: &str, next: Option<&String>) -> bool {
+    let digits = |s: &str, n: usize| s.len() == n && s.bytes().all(|b| b.is_ascii_digit());
+    digits(w, 3) && next.is_some_and(|n| digits(n, 2))
+}
+
 /// Street words that German writes apart after a place's adjective ("Rastatter Straße",
 /// "Berliner Platz", "Frankfurter Allee"), folded.
 const STREET_WORDS: [&str; 11] = [
@@ -445,6 +451,8 @@ fn hn_readings(words: &[String]) -> Vec<(usize, String, Vec<String>)> {
                     if rest.get(k + 1).is_some_and(|n| n.len() == 2 && n.chars().all(|c| c.is_alphabetic())) {
                         k += 1;
                     }
+                } else if is_split_postcode(&rest[k], rest.get(k + 1)) {
+                    k += 1;
                 } else {
                     no_pc.push(rest[k].clone());
                 }
@@ -1538,7 +1546,7 @@ fn score(
                 // the street's 12, not the "10-14" that covers 12a)
                 for (n, want) in &hn_wanted {
                     if !done.contains(n) {
-                        if let Some(i) = find_hn_range(e, first, count, want) {
+                        if let Some(i) = find_hn_range(e, first, count, want, info.cc == "CZ") {
                             his.push(i);
                             done.push(*n);
                         }
@@ -1823,10 +1831,18 @@ pub fn find_hn(e: &Engine, first: u64, count: u32, want: &str) -> Option<u64> {
 
 /// Index of a house number range in a street's block that covers the house number `want`
 /// (normalized; `hn_range_covers`): for a number the street has no house of its own for
-/// (`find_hn`), the house of a range ("8B" in "8A-8C"). Reads the block from the start.
-fn find_hn_range(e: &Engine, first: u64, count: u32, want: &str) -> Option<u64> {
+/// (`find_hn`), the house of a range ("8B" in "8A-8C"). A Czech house has two numbers,
+/// "681/18": 18 along the street, else 681 in the town. Reads the block from the start.
+fn find_hn_range(e: &Engine, first: u64, count: u32, want: &str, czech: bool) -> Option<u64> {
     hn_number(want)?;
-    (first..first + count as u64).find(|i| e.hn_norm(*i).is_some_and(|t| hn_range_covers(&t, want)))
+    let find = |is: &dyn Fn(&str) -> bool| {
+        (first..first + count as u64).find(|i| e.hn_norm(*i).is_some_and(|t| is(&t)))
+    };
+    let half = |second: bool| {
+        find(&|t| t.split_once('/').is_some_and(|(a, b)| want == if second { b } else { a }))
+    };
+    let own = if czech { half(true).or_else(|| half(false)) } else { None };
+    own.or_else(|| find(&|t| hn_range_covers(t, want)))
 }
 
 /// Some of these names (normalized) appear in the query as whole words, and not just because

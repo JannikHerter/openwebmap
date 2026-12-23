@@ -10,7 +10,7 @@ Its differentiator is **live traffic from public open-data feeds**: road-authori
 and fed into the router, so routes avoid closures and jams.
 
 Current region: **Germany, Netherlands, Belgium, Luxembourg, Austria, Switzerland,
-Liechtenstein** (see `scripts/data/regions.sh`).
+Liechtenstein, France, Monaco, Denmark, Czechia, Slovenia** (see `scripts/data/regions.sh`).
 
 ## Repository layout
 
