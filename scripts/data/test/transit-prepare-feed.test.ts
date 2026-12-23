@@ -467,7 +467,9 @@ describe("transit-prepare-feed.py", () => {
           .map(([t, p]) => `${t},08:00:00,08:00:00,StopPoint:OCE${p}-87686006,0\n`)
           .join(""),
     });
-    run(zip, "--rail-class", "sncf", "--first-day", "2026-12-10", "--days", "10");
+    expect(run(zip, "--rail-class", "sncf", "--first-day", "2026-12-10", "--days", "10")).toContain(
+      "taken as regional: Produit nouveau",
+    );
     expect(out("routes.txt")).toBe(
       "route_id,agency_id,route_short_name,route_long_name,route_type\n" +
         "K,A,K200,,2\nK:3,A,K200,,3\nG,A,612B,,101\nO,A,333B,,101\n" +

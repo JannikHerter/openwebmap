@@ -81,9 +81,10 @@ CLASS = {
     "eurocity": "102", "eurocity direct": "102", "ec": "102", "ece": "102", "govolta": "102",
     "nightjet": "105", "nj": "105", "en": "105", "euronight": "105", "european sleeper": "105",
 }
-# SNCF's products by the name in its stop ids → GTFS route_type. The others (Train TER, TramTrain,
-# Navette) keep theirs. "Train" is Ouigo's slower train on the old lines (Paris - Bordeaux)
+# SNCF's products by the name in its stop ids → GTFS route_type, "2" for the regional ones.
+# "Train" is Ouigo's slower train on the old lines (Paris - Bordeaux)
 SNCF_CLASS = {
+    "Train TER": "2", "TramTrain": "2", "Navette": "2",
     "TGV INOUI": "101", "OUIGO": "101", "Lyria": "101", "ICE": "101",
     "INTERCITES": "102", "Train": "102", "INTERCITES de nuit": "105",
     # coaches: a region's instead of its train, and those for holders of a TGV ticket
@@ -300,12 +301,16 @@ def sncf_classes(z, keep=None):
     rail = {r["route_id"] for r in read_rows(z, "routes.txt") if r.get("route_type") == "2"}
     route = {r["trip_id"]: r["route_id"] for r in read_rows(z, "trips.txt")
              if r.get("route_id") in rail and (keep is None or r.get("trip_id") in keep)}
-    types = {}
+    types, unknown = {}, set()
     for r in read_rows(z, "stop_times.txt"):
         t = r.get("trip_id")
         if t in route and t not in types:
             product = SNCF_STOP.fullmatch(r.get("stop_id", ""))
             types[t] = SNCF_CLASS.get(product[1], "2") if product else "2"
+            if not product or product[1] not in SNCF_CLASS:
+                unknown.add(product[1] if product else r.get("stop_id", ""))
+    if unknown:
+        print(f"    SNCF products without a class (SNCF_CLASS), taken as regional: {', '.join(sorted(unknown)[:5])}")
     count = collections.defaultdict(collections.Counter)
     for t, ty in types.items():
         count[route[t]][ty] += 1
@@ -422,7 +427,7 @@ def prepare(feed, out, first_day=None, days=None, drop_agencies=(), only_agencie
                     keep |= seated
         if others is not None:
             keep = others if keep is None else keep & others
-        stops = stops_of(z, keep) if only_agencies else None
+        stops = stops_of(z, keep) if only_agencies and keep is not None else None
         types, moved = sncf_classes(z, keep) if rail_class == "sncf" else (None, None)
         for name in sorted(names):
             # (a feed's files are flat; anything in a subfolder isn't GTFS and MOTIS doesn't read it)
