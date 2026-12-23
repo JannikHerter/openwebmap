@@ -1,0 +1,31 @@
+name: Trial - Europe import
+on:
+  push:
+    branches: [t3/europe-transit-trial]
+    paths: [.github/workflows/eu-import.yml]
+permissions: { contents: read, actions: read }
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    env:
+      FEEDS_RUN: "51329538855"
+      SWAP_GB: 32
+      GH_TOKEN: ${{ github.token }}
+      IMAGE: localhost/openwebmap-motis:2.11.4-mmap
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: echo "W=$RUNNER_TEMP/w" >>"$GITHUB_ENV"
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: motis.tar, key: transit-motis-670beb3ca1f79cf0f8daa4ef9f553bdc5093471f8324a050f5a64be41c8bdb26, fail-on-cache-miss: true }
+      - run: docker load -i motis.tar && trial/setup.sh
+      - run: NAME=base MEM=14g SWAP=46g FEEDS_DIR=/feeds OUT="$W/run" trial/import.sh
+      - if: always()
+        run: df -h /; free -m; tail -40 "$W/run/log.txt" | cut -c1-300; mkdir -p "$W/logs"; cp "$W"/run/{log.txt,mem.tsv,summary.txt,config.yml,feeds.tsv} "$W"/run/data/{timing.txt,timetable_metrics.json} "$W/logs/" || true
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: { name: logs, path: "${{ env.W }}/logs", retention-days: 3 }
+      - run: ls -la "$W/run/data"; tar -C "$W/run" -cf - data config.yml | zstd -T0 -3 -q -o "$W/data.tar.zst"; ls -la "$W/data.tar.zst"
+      - uses: actions/upload-artifact@v7
+        with: { name: data, path: "${{ env.W }}/data.tar.zst", retention-days: 1, compression-level: 0 }
