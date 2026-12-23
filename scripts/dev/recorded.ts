@@ -51,6 +51,10 @@ const OWN_FOLDERS = ["node_modules/.vite-temp", "node_modules/.vite/vitest"];
 const OWN_OUTPUT =
   /(^|\/)(node_modules\/\.vite(-temp|\/vitest)(\/|$)|__pycache__(\/|$)|[^/]+\.tsbuildinfo$)/;
 
+/** Vite reads where pnpm keeps the packages. The time of the install differs per worktree. */
+const INSTALLED = /\/node_modules\/\.modules\.yaml$/;
+const INSTALL_TIME = /^ *"prunedAt": "[^"]*",?$/m;
+
 /** The state of the machine, not of files. */
 const MACHINE = /^\/(proc|sys|dev)(\/|$)/;
 /** This machine, as the address in front of a port. */
@@ -155,7 +159,8 @@ export class Tree {
       content = `${stat.size}-${stat.mtimeMs}-${stat.ino}`;
     else
       try {
-        content = hash(readFileSync(real));
+        const data = readFileSync(real);
+        content = hash(INSTALLED.test(real) ? data.toString().replace(INSTALL_TIME, "") : data);
         if (this.since < Number.POSITIVE_INFINITY) this.note(real, lstatSync(real));
       } catch (err) {
         content = String((err as NodeJS.ErrnoException).code);

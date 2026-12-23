@@ -129,6 +129,23 @@ describe.runIf(process.platform === "linux" && process.arch === "x64")("recorded
     expect(changed()).toBeDefined();
   });
 
+  it("stays valid in a worktree with the same packages, installed at another time", async () => {
+    const install = (time: string, folder = ".pnpm") =>
+      write(
+        "node_modules/.modules.yaml",
+        JSON.stringify({ layoutVersion: 5, prunedAt: time, virtualStoreDir: folder }, null, 2),
+      );
+    const again = () => changed(check("cat node_modules/.modules.yaml"));
+    install("Tue, 22 Dec 2026 19:39:37 GMT");
+    execFileSync("sleep", ["0.02"]);
+    expect(await record(check("cat node_modules/.modules.yaml"))).toBeUndefined();
+    root = repo();
+    install("Wed, 23 Dec 2026 01:05:39 GMT");
+    expect(again()).toBeUndefined();
+    install("Wed, 23 Dec 2026 01:05:39 GMT", "../store");
+    expect(again()).toBeDefined();
+  });
+
   it("trusts a file beside the repo only for repos in the same folder", async () => {
     write("../beside.txt", "beside");
     execFileSync("sleep", ["0.02"]);
