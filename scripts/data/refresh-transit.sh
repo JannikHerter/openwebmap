@@ -128,7 +128,8 @@ if [[ $MODE == upload ]]; then
   staged="$T/live.upload"
   reject() { echo "the upload $*: rejected" >&2; exit 1; }
   [[ -f $T/upload.sha256 && ! -L $T/upload.sha256 ]] || reject "has a manifest that isn't a file"
-  rm -rf "$staged" "$staged.partial"
+  # (an upload that a rollback moved back there can be packed)
+  "$ROOT/scripts/data/packed-files.sh" drop "$staged" "$staged.partial"
   trap 'rm -rf "$staged.partial"' EXIT # (a rejected copy, 2 GB)
   # a copy, not a rename: an uploader still (or already again) writing into upload/data
   # changes neither this copy nor what the checks below saw
@@ -137,6 +138,8 @@ if [[ $MODE == upload ]]; then
   # as upload-transit.sh makes it, must be the uploaded one byte for byte: exactly these
   # files with these contents (no path from the upload is opened)
   [[ -z "$(find "$staged.partial" ! -type f ! -type d -print -quit)" ]] || reject "has something other than files and directories"
+  # (an image this box didn't make is never mounted: packed-files.sh)
+  [[ ! -e $staged.partial/packed.erofs && ! -e $staged.partial/packed ]] || reject "has a packed image"
   (cd "$staged.partial" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0r sha256sum) | cmp -s - "$T/upload.sha256" ||
     reject "differs from its manifest (cut short, or a newer upload under way)"
   [[ -f "$staged.partial/.import-done" ]] || reject "has no .import-done"
