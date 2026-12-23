@@ -789,6 +789,30 @@ The release build is minified (R8). To try one without a release key, sign it wi
 key: `zipalign -f 4 app-release-unsigned.apk owm.apk && apksigner sign --ks
 ~/.android/debug.keystore --ks-pass pass:android owm.apk`.
 
+### Cheap builds
+
+Many agents build on one machine, so `gradle.properties` is set for little CPU time and memory:
+
+- **C1 and the serial collector** for Gradle and the Kotlin compiler. Java's optimising compiler
+  (C2) and its parallel collector work on threads of their own, for a gain that a build of a
+  minute doesn't live to see. Medians of 3 runs in turns (2026-12-23, desktop with 12 threads), with new
+  daemons / with the daemons of the build before:
+
+  | One UI test or core test after | CPU s before | CPU s now | peak memory before | now |
+  |---|---|---|---|---|
+  | an edit in `ui/` | 86 / 37 | 38 / 16 | 2.2 / 2.5 GB | 1.7 / 1.9 GB |
+  | an edit in `core/` | 90 / 35 | 33 / 12 | 1.8 / 2.2 GB | 1.5 / 1.6 GB |
+  | both | 106 / 56 | 50 / 22 | 2.5 / 3.0 GB | 1.8 / 1.9 GB |
+  | nothing built yet, no build cache | 366 | 146 | 3.7 GB | 2.7 GB |
+
+  It holds for daemons that live long, too: the eighth edit in a row took 29 s before and 16 s now. A
+  release build takes half the CPU time (890 and 427 s) in the same 2.5 min. Only a build that
+  compiles everything takes longer on the clock when the machine is idle (103 and 121 s).
+  The APKs are the same byte for byte, debug and release, and the same tests pass.
+- **CI's `android` job keeps C2 for Gradle.** Lint analyses the app inside Gradle for minutes, and
+  took 1.6 to 2 times as long without it. For a full run with lint on a machine of your own:
+  `./gradlew -Dorg.gradle.jvmargs="-Xmx4g -Dfile.encoding=UTF-8" :app:lintDebug …`.
+
 ### Our MapLibre
 
 The app's MapLibre is MapLibre Native's release 13.8.1 with a few patches (ADR 0021). They are in
