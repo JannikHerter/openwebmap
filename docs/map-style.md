@@ -133,7 +133,7 @@ and gets no shield.
   | DE | A blue hexagon (only on motorways and trunks: Augsburg's district roads are "A" too); B yellow | [StVO Anlage 3](https://www.gesetze-im-internet.de/stvo_2013/anlage_3.html) (Zeichen 405, 406) | L, St, S, K |
   | DK | 1–2 digits yellow; 3 digits white, black border | [BEK 425/2023](https://www.retsinformation.dk/eli/lta/2023/425) | O (ring roads) |
   | EE | 1–2 digits: main roads red, others yellow | Americana, [Wikipedia](https://en.wikipedia.org/wiki/Road_signs_in_Estonia) (652a, 652b) | 3 digits and more |
-  | ES | motorways blue; N red; the regions' roads orange, green or yellow by class | [OSM wiki](https://wiki.openstreetmap.org/wiki/ES:Normalización), [Wikipedia](https://en.wikipedia.org/wiki/Road_signs_in_Spain) | |
+  | ES | motorways blue; N red; the regions' roads orange, green or yellow by class. A letter after the hyphen (Extremadura's "EX-A1") reads as a name: no shield | [OSM wiki](https://wiki.openstreetmap.org/wiki/ES:Normalización), [Wikipedia](https://en.wikipedia.org/wiki/Road_signs_in_Spain) | |
   | FI | 1–39 red; 40–99 yellow; 3 digits white, black border; 4 and more blue | Americana, [Wikipedia](https://en.wikipedia.org/wiki/Road_signs_in_Finland) | |
   | FO | white, black border | Americana | |
   | FR, MC | A, N red; D yellow; M (métropoles) blue; C white, black border | Americana, [Wikipedia](https://en.wikipedia.org/wiki/Roads_in_France) | |
@@ -291,7 +291,8 @@ The style must stay valid (`validateStyleMin`, tested) and within its budgets: 1
 web map, 681 kB for the Android app's, and its layer counts (`map.style.*` in
 `scripts/ci/perf-budgets.json`, CI's `budgets` job, development.md#performance-budgets). It is built
 in the browser, not downloaded, so the size is what MapLibre parses and compiles, once per
-worker. The Android figure is the style with the shields of four countries filled in.
+worker. The Android figure is the style with the shields of DE, FR, BE and CH filled in; the
+largest set of four, FR, ES, PT and IT, is 4 % more.
 
 The web map lays out its tiles in up to four workers (half the cores, `gl.ts`): MapLibre 6
 uses one outside Safari, and every tile then waits for the one before. In Zen on 12 cores,

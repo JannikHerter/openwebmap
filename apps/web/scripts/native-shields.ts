@@ -347,9 +347,6 @@ export function shieldTemplate(source: string, native: <T>(value: T) => T): Shie
   };
 }
 
-/** How many countries the app fills in at most (Kotlin: `SHIELD_SEATS`). */
-export const SHIELD_SEATS = 4;
-
 /** The layers for these countries, neutral shields everywhere else (Kotlin: ShieldTemplate.kt). */
 export function fillShieldTemplate(
   template: ShieldTemplate,

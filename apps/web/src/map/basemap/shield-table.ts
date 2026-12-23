@@ -63,6 +63,8 @@ const ITALY: ShieldRow = {
     ["A", "green-cut", 6],
     ["SS", "blue", 9],
     ["SP", "blue", 9, { road: "trunk primary" }],
+    ["SP", "blue", 11, { road: "secondary" }],
+    ["SP", "blue", 13],
     ["SR", "white", 9, { road: "trunk primary" }],
     ["SR", "white", 11],
   ],
@@ -111,8 +113,9 @@ export const SHIELD_TABLE: Readonly<Record<string, ShieldRow>> = {
     source: [AMERICANA, wiki("Road_signs_in_Belgium")],
   },
   bg: {
+    // both scripts
     rules: [
-      ["A", "green", 6],
+      ["A А", "green", 6],
       ["", "blue", 9, { digits: 2 }],
       ["", "blue", 11],
     ],
@@ -287,7 +290,8 @@ export const SHIELD_TABLE: Readonly<Record<string, ShieldRow>> = {
     unsourced: "R",
   },
   mk: {
-    rules: [["A", "green-hex", 6], ...BY_CLASS],
+    // both scripts
+    rules: [["A А", "green-hex", 6], ...BY_CLASS],
     source: [AMERICANA],
     unsourced: "R",
   },

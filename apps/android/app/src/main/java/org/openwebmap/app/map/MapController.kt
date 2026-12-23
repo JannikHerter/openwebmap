@@ -457,7 +457,7 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
         val key = "$region|$kind|$serverUrl|$language|$offlineMap|$missingShields|${layers.styleSelection}|${archives.generation}"
         if (key == styleKey) return
         // When opening offline, draw the signs from the roads in the cache or download.
-        val localShields = if (offline || offlineMap != null || missingShields) shieldCountriesAround(center, style?.let { visibleBox() }) else null
+        val localShields = if (offline || offlineMap != null || missingShields) shieldCountriesAround(center, style?.let { visibleBounds }) else null
         shieldsFor = localShields
         preparing?.cancel()
         val request = ++styleRequest
@@ -1531,16 +1531,11 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
      */
     private fun syncBackdrop() {
         val style = style ?: return
-        val show = !servedRegion.value.bounds.contains(visibleBox())
+        val show = !servedRegion.value.bounds.contains(visibleBounds)
         if (show == backdropShown) return
         backdropShown = show
         val value = if (show) Property.VISIBLE else Property.NONE
         for (layer in style.layers) if (layer.id.startsWith("backdrop-")) layer.setProperties(visibility(value))
-    }
-
-    private fun visibleBox(): BBox {
-        val b = map.projection.visibleRegion.latLngBounds
-        return BBox(b.longitudeWest, b.latitudeSouth, b.longitudeEast, b.latitudeNorth)
     }
 
     /**

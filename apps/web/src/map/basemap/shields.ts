@@ -155,12 +155,12 @@ function display(t: E): E {
 
 /**
  * Letters of a road number before its digits, with or without a space ("A8", "B 312" → "B",
- * "St 2240" → "St"; three capitals for the Bavarian district roads, "HAS 23" → "HAS"), or a
- * hyphen where the country writes one ("N-340" → "N"); "" for none ("Am Bach": a name,
+ * "St 2240" → "St"; three capitals for the Bavarian district roads, "HAS 23" → "HAS", or three
+ * letters a rule names, "DEx12" → "DEx"), or a hyphen where the country writes one ("N-340" → "N"); "" for none ("Am Bach": a name,
  * "Ast 9 A 10": a motorway exit). Reads the number, not its shield text: that one is more
  * expensive to read (a `var` isn't cached).
  */
-function prefixOf(t: E, hyphen: boolean): E {
+function prefixOf(t: E, { rules, hyphen }: ShieldRow): E {
   const c = (i: number) => v(`c${i}`);
   const separator = (i: number): E =>
     hyphen ? ["in", c(i), ["literal", [" ", "-"]]] : ["==", c(i), " "];
@@ -170,6 +170,10 @@ function prefixOf(t: E, hyphen: boolean): E {
     digit(c(i)),
     ["all", separator(i), digit(i < 3 ? c(i + 1) : at(t, i + 1))],
   ];
+  const capital: E = ["!=", ["downcase", c(2)], c(2)];
+  const named = rules
+    .flatMap(([letters]) => letters.split(" "))
+    .filter((l) => l.length === 3 && l[2] === l[2]?.toLowerCase());
   return [
     "let",
     "c1",
@@ -189,7 +193,7 @@ function prefixOf(t: E, hyphen: boolean): E {
         ["!=", c(3), ""],
         number(3),
         // the third a capital letter ("HAS", not "Ast" or "KT-")
-        ["!=", ["downcase", c(2)], c(2)],
+        named.length ? ["any", capital, ["in", ["slice", t, 0, 3], ["literal", named]]] : capital,
       ],
       ["slice", t, 0, 3],
       "",
@@ -203,7 +207,8 @@ function prefixOf(t: E, hyphen: boolean): E {
  * the text loses (a space that stays, "N9 A", counts as lost: no such road here), or a hyphen,
  * which isn't a digit.
  */
-function codes({ rules, e, hyphen = false }: ShieldRow, t: E): E {
+function codes(row: ShieldRow, t: E): E {
+  const { rules, e, hyphen } = row;
   const spaced = (n: number): E => [
     "case",
     hyphen ? ["any", ["in", " ", t], ["in", "-", t]] : ["in", " ", t],
@@ -257,7 +262,7 @@ function codes({ rules, e, hyphen = false }: ShieldRow, t: E): E {
     NO_SHIELD,
     [
       "match",
-      ["case", digit(at(t, 0)), "0", prefixOf(t, hyphen)],
+      ["case", digit(at(t, 0)), "0", prefixOf(t, row)],
       ...(e === "none" ? [] : ["E", E_KEY]),
       ...[...branches].flatMap(([json, letters]) => [
         letters.length === 1 ? letters[0] : letters,

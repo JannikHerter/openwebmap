@@ -783,6 +783,9 @@ describe("road shields", () => {
     ["it", "motorway", "A14", "green-cut", 6],
     ["it", "trunk", "SS3bis", "blue", 9],
     ["it", "primary", "SP17", "blue", 9],
+    ["it", "secondary", "SP12", "blue", 11],
+    ["it", "tertiary", "SP12", "blue", 13],
+    ["bg", "motorway", "А1", "green", 6],
     ["me", "motorway", "A-1", "green", 6],
     ["hr", "secondary", "3009", "yellow", 11],
     ["si", "primary", "4", "yellow", 9],
@@ -814,6 +817,7 @@ describe("road shields", () => {
     ["lt", "primary", "141", "yellow", 9],
     ["lt", "secondary", "1907", "blue", 11],
     ["ro", "secondary", "DJ679", "blue", 11],
+    ["ro", "motorway", "DEx 12", "red", 6],
     ["xk", "motorway", "R 7", "green-hex", 6],
     ["xk", "secondary", "R-105", "white", 11],
   ];
