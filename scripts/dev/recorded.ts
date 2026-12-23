@@ -40,9 +40,13 @@ const VERSION = hash(readFileSync(import.meta.filename, "utf8") + readFileSync(S
 const KEEP = 30;
 const KEEP_MS = 7 * 86400_000;
 
-/** What git ignores and no check reads: a folder with one of these counts as the same. */
+/**
+ * What git ignores and no check looks for: a folder with one of these counts as the same, or a
+ * worktree with an Android build couldn't use another's passes. (A file in it that a check does
+ * read still counts.)
+ */
 const OUTPUT =
-  /^(dist|coverage|test-results|(playwright|blob)-report|all-blob-reports|\.bench|\.DS_Store|__pycache__|\.vite-temp|\.vitest-cache|.*\.tsbuildinfo)$/;
+  /^(dist|build|coverage|test-results|(playwright|blob)-report|all-blob-reports|\.bench|\.gradle|\.kotlin|\.idea|local\.properties|build-shield-tiles\.bundle\.mjs|\.DS_Store|__pycache__|\.vite-temp|\.vitest-cache|.*\.tsbuildinfo)$/;
 /**
  * What the checks themselves write: Vite's compiled config, how long Vitest's files took (it
  * starts with the slow ones), and what TypeScript and Python know of files they look at again.

@@ -119,7 +119,9 @@ describe.runIf(process.platform === "linux" && process.arch === "x64")("recorded
     write("src/deep/new.txt");
     write("elsewhere/d.txt");
     write("infra/compose.yml");
-    write("src/dist/bundle.js"); // an ignored output
+    write("src/dist/bundle.js"); // ignored outputs
+    write("src/build/reports/x.html");
+    write("src/.gradle/x.lock");
     const now = new Date();
     utimesSync(join(root, "src/a.txt"), now, now);
     expect(changed()).toBeUndefined();
