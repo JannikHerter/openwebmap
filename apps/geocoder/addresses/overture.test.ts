@@ -79,17 +79,6 @@ describe("Overture's addresses, per country", () => {
       ["Impasse des Oliviers", "141e", { pc: "30380", levels: "Saint-Christol-lez-Alès" }],
       "Impasse des Oliviers 141e, , 30380 Saint-Christol-lez-Alès",
     ],
-    // the building's number and the orientation number; a village without street names
-    [
-      "cz",
-      ["Plzeňská", "163", { unit: "33", pc: "32200", city: "Křimice", levels: "Plzeň" }],
-      "Plzeňská 163/33, Křimice, 322 00 Plzeň",
-    ],
-    [
-      "cz",
-      ["", "12", { pc: "26203", city: "Lipiny", levels: "Nový Knín" }],
-      "Lipiny 12, , 262 03 Nový Knín",
-    ],
     [
       "sk",
       ["Suvorovova", "524/6", { pc: "97271", levels: "Trenčiansky>Nováky>Nováky" }],
@@ -116,11 +105,6 @@ describe("Overture's addresses, per country", () => {
       "fi",
       ["Jäniskalliontie", "6", { pc: "18300", levels: "HEINOLA KK" }],
       "Jäniskalliontie 6, , 18300 Heinola",
-    ],
-    [
-      "no",
-      ["Sjuvasshallen", "17", { pc: "3623", city: "LAMPELAND", levels: "FLESBERG" }],
-      "Sjuvasshallen 17, , 3623 Lampeland",
     ],
     [
       "si",
@@ -207,7 +191,6 @@ describe("a street's addresses", () => {
 // languages and in the Android app's four, with the release of Overture that the script takes.
 describe("the source notes", () => {
   const DATASETS: Record<OvertureCountry, string> = {
-    cz: "RÚIAN",
     ee: "Aadressiandmete süsteem",
     es: "scne.es",
     fi: "Ryhti",
@@ -215,7 +198,6 @@ describe("the source notes", () => {
     hr: "Adrese INSPIRE",
     is: "Staðfangaskrá",
     it: "ANNCSU",
-    no: "Matrikkelen",
     pl: "Państwowy Rejestr Granic",
     pt: "Base Nacional de Moradas",
     si: "Register naslovov",

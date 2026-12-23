@@ -92,10 +92,10 @@ const POLISH: Kinds = &[
     ("square", "plac pl"),
     ("estate", "osiedle os"),
 ];
-const CZECH_SLOVAK: Kinds = &[
-    ("street", "ulice ulica ul"),
-    ("square", "namesti namestie nam"),
-    ("avenue", "trida trieda tr"),
+const SLOVAK: Kinds = &[
+    ("street", "ulica ul"),
+    ("square", "namestie nam"),
+    ("avenue", "trieda tr"),
 ];
 const CROATIAN_SLOVENE: Kinds = &[
     ("street", "ulica ul"),
@@ -159,13 +159,11 @@ static RULES: LazyLock<HashMap<&'static str, Rules>> = LazyLock::new(|| {
         ("pt", PORTUGUESE, true, false),
         ("fr", FRENCH, true, false),
         ("pl", POLISH, false, false),
-        ("cz", CZECH_SLOVAK, false, true),
-        ("sk", CZECH_SLOVAK, false, true),
+        ("sk", SLOVAK, false, true),
         ("hr", CROATIAN_SLOVENE, false, false),
         ("si", CROATIAN_SLOVENE, false, false),
         ("ee", ESTONIAN, false, false),
         ("fi", &[], false, false),
-        ("no", &[], false, false),
         ("is", &[], false, false),
     ]
     .into_iter()
@@ -339,7 +337,7 @@ mod tests {
         assert!(same("pt", "Rua S João", "Rua de São João"));
         assert!(same("pt", "Rua D João II", "Rua Dom João II"));
         assert!(same("pt", "Rua Dr António Sá", "Rua Doutor António Sá"));
-        assert!(same("cz", "sv. Čecha", "Svatého Čecha"));
+        assert!(same("hr", "Ulica sv. Nikole", "Ulica svetog Nikole"));
         assert!(same("pl", "Kwiatowa", "ulica Kwiatowa"));
     }
 

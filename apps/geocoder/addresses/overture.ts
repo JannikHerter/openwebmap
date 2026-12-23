@@ -27,7 +27,6 @@ export interface OvertureRow {
  * left out, and why: docs/data-sources/addresses.md#left-out.
  */
 export const OVERTURE_COUNTRIES = [
-  "cz",
   "ee",
   "es",
   "fi",
@@ -35,7 +34,6 @@ export const OVERTURE_COUNTRIES = [
   "hr",
   "is",
   "it",
-  "no",
   "pl",
   "pt",
   "si",
@@ -53,11 +51,8 @@ interface Rules {
   place(r: OvertureRow): Place;
   /** the street as people write it; undefined: no street to look for */
   street?(s: string): LocalNames | undefined;
-  /**
-   * What `unit` holds: a letter that belongs to the house number ("157" + "E"), the
-   * orientation number (Czechia's "1109" + "36" is written "1109/36"), or a flat (left out).
-   */
-  unit?: "letter" | "orientation";
+  /** `unit` holds a letter that belongs to the house number ("157" + "E"), not a flat. */
+  unit?: "letter";
   /**
    * Villages without street names number their houses per village: those addresses get the
    * village as their street, as OSM's addr:place. Without it they are left out.
@@ -188,11 +183,6 @@ const stripKind = (s: string) =>
   s.replace(/\s+(küla|linn|linnaosa|alevik|alev|vald|väikekoht|aiandusühistu|suvilaühistu)$/u, "");
 
 const RULES: Record<OvertureCountry, Rules> = {
-  cz: {
-    place: (r) => town(level(r, 0), r.postalCity),
-    unit: "orientation",
-    villages: true,
-  },
   // without a street there is a farm's name in `number`
   // ("Dirhami küla / Derhamn", "Pürksi küla / Birkas,Pürksi keskus": with its Swedish name)
   ee: { place: (r) => town(stripKind(last(r).replace(/\s*[/,].*$/, ""))) },
@@ -208,7 +198,6 @@ const RULES: Record<OvertureCountry, Rules> = {
   // "Selfoss, dreifbýli" (the countryside around it)
   is: { place: (r) => town(last(r).replace(/,.*$/, "")), unit: "letter" },
   it: { place: (r) => town(last(r)), street: italianStreet, unit: "letter" },
-  no: { place: (r) => town(nameCase(r.postalCity || last(r))) },
   // (the municipality, `levels[1]`, is another place than the village the number belongs to)
   pl: {
     place: (r) => town(level(r, 2)),
@@ -252,8 +241,6 @@ export function overtureNumber(r: OvertureRow, rules: Rules): string | undefined
     if (/^\p{L}$/u.test(unit)) return `${n}${unit}`;
     if (/^(bis|ter|quater)$/i.test(unit)) return `${n} ${unit.toLowerCase()}`;
   }
-  if (rules.unit === "orientation" && /^\d{1,4}\p{L}?$/u.test(unit) && /^\d+$/.test(n))
-    return `${n}/${unit}`;
   return n;
 }
 
@@ -361,7 +348,7 @@ function postcode(country: OvertureCountry, raw: string): string | undefined {
   const pc = raw.trim();
   if (!/^\d[\d-]{2,7}$/.test(pc)) return undefined;
   // "110 00", as OSM and the post write it
-  if (country === "cz" || country === "sk") return pc.replace(/^(\d{3})(\d{2})$/, "$1 $2");
+  if (country === "sk") return pc.replace(/^(\d{3})(\d{2})$/, "$1 $2");
   return pc;
 }
 

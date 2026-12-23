@@ -191,6 +191,8 @@ in an index of the country's Photon dump alone and then with the register added:
 | Slovenia | 0.58 M | 75.5 → 99.9 % | 74.4 → 95.5 % | 0.15 M | 36 → 40 MB |
 | Estonia | 0.29 M | 76.9 → 96.9 % | 24.2 → 33.3 % | 0.06 M | +1.6 MB |
 | Iceland | 0.11 M | 85.1 → 99.4 % | 75.4 → 86.6 % | 0.015 M | 19.9 → 20.4 MB |
+| Finland | 1.92 M | 41.4 → 97.4 % | 36.6 → 79.0 % | 1.09 M | 192 → 226 MB |
+| Poland | 8.63 M | 94.6 → 99.6 % | 85.3 → 89.2 % | 0.49 M | 634 → 649 MB |
 | Slovakia | 1.70 M | 91.4 → 99.2 % | 78.7 → 85.6 % | 0.13 M | 124 → 128 MB |
 @@MORE@@
 
@@ -211,7 +213,9 @@ middle, 95 % within 53 m.
 | Faroe Islands | 100.0 % | 7 of 26,487 addresses were new |
 | Latvia | 99.9 % | 135 of 323,683 were new |
 | Denmark | 99.7 % | 2,881 of 2.6 M were new; its terms also ask for the agency's name on the front page of a service that names other sources there |
+| Norway | 99.5 % | 7,168 of 2.6 M were new |
 | Serbia | 96.7 % | 76,852 of 2.5 M were new |
+| Czechia | 87.9 % | a village numbers its houses and its holiday cottages apart ("45", "ev. 45"), and Overture's rows don't say which: of 121 addresses that seemed to be missing, a third of those looked at stand in OSM as "ev. 45", and 48 of 2,697 houses OSM has got another first answer, most of them an address of the same number 1–3 km away |
 | Lithuania | 93.6 % | towns in the genitive ("Plikių" for Plikiai): 64,915 addresses would show a town's name nobody writes |
 | Germany | not measured | the theme has the ten states we have no register of; left for later |
 
@@ -241,16 +245,15 @@ and sorts them by town and street, on disk beyond `OVERTURE_ADDRESSES_MEMORY` (1
 writes compressed `Address` JSONL. The columns are the same for all countries, what stands in
 them is not. The rules per country:
 
-- **Names in capitals** (Italy, Spain, Portugal; towns in Finland and Norway) are written as
+- **Names in capitals** (Italy, Spain, Portugal; towns in Finland) are written as
   people do: "VIA XX SETTEMBRE" → "Via XX Settembre", "LOCALITA' CIPRESSINO" → "Località
   Cipressino". Portugal's abbreviated types are spelled out ("TV" → "Travessa"), Spain's
   article is put back in front ("CALLE PRADO DEL" → "Calle del Prado").
-- **The number in another column**: Italy's and Spain's letters ("157" + "E"), Czechia's
-  orientation number ("1109" + "36" → "1109/36"). A flat in that column is left out, so its
-  house is written once.
+- **The number in another column**: Italy's and Spain's letters ("157" + "E"). A flat in that
+  column is left out, so its house is written once.
 - **Not an address somebody can look for**: no number ("S-N"), a farm's name as a number
   (Estonia), Spain's cadastral sectors and plots ("DISEMINADOS", "PARCELA 12").
-- **Villages without street names** (Czechia, Slovakia, Poland): the number belongs to the
+- **Villages without street names** (Slovakia, Poland): the number belongs to the
   village, which stands in for the street, as in OSM's `addr:place`.
 - **Repeated**: the same number of a street within 150 m is one house (a flat, an entrance).
 - **Guessed points**: a point that four or more numbers of a street share is the street's, not
@@ -263,7 +266,8 @@ street within 1.5 km, whatever the register's point says, and when any OSM house
 number stands within 30 m, whatever the register's street is called. For these countries the
 street names are compared by their parts (`apps/geocoder/src/streets.rs`), since the registers
 spell them differently from OSM: "Kolodvorska" is "Kolodvorska ulica", "Via XXV Aprile" is "Via
-25 Aprile", "Calle Parra" is "Carrer de la Parra", but "Via Roma" isn't "Piazza Roma". Without
+25 Aprile", "Calle Parra" is "Carrer de la Parra", "Rua S João" is "Rua de São João", "Via A.
+Manzoni" is "Via Alessandro Manzoni", but "Via Roma" isn't "Piazza Roma". Without
 it, a register's street would stand next to OSM's as a second one. House numbers likewise:
 "157/E" is "157e", Slovakia's "236/70" is also "236" or "70". The seven countries above are
 compared by whole names, as before.
@@ -275,7 +279,7 @@ every source, the release and the day Overture collected it (`overture.test.ts` 
 is missing).
 
 CC BY 4.0: Italy (Istat and Agenzia delle Entrate, ANNCSU), Spain ("CC BY 4.0 scne.es"),
-Portugal, Slovenia, Czechia, Finland, Norway. CC0: Estonia, Slovakia. Licence Ouverte 2.0:
+Portugal, Slovenia, Finland. CC0: Estonia, Slovakia. Licence Ouverte 2.0:
 France (Base Adresse Nationale). The others have terms of their own:
 
 - **Portugal** (INE, "Base Nacional de Moradas", [record in the national geodata

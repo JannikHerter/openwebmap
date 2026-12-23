@@ -44,12 +44,10 @@
         <item>adresse.data.gouv.fr, Base Adresse Nationale (Licence Ouverte 2.0)</item>
         <item>Byggir á upplýsingum frá HMS, Staðfangaskrá (Leiðbeiningar um endurnot opinberra upplýsinga). Byggt á gögnum frá Byggðastofnun</item>
         <item>Istat, Agenzia delle Entrate, ANNCSU (CC BY 4.0)</item>
-        <item>© Kartverket, Matrikkelen – Adresse (CC BY 4.0)</item>
         <item>Główny Urząd Geodezji i Kartografii, Państwowy Rejestr Granic</item>
         <item>Instituto Nacional de Estatística – Portugal, Base Nacional de Moradas (CC BY 4.0)</item>
         <item>Ministerstvo vnútra Slovenskej republiky, Register adries (CC0 1.0)</item>
         <item>Geodetska uprava Republike Slovenije (GURS), Register naslovov (CC BY 4.0)</item>
-        <item>Český úřad zeměměřický a katastrální (ČÚZK), RÚIAN (CC BY 4.0)</item>
     </string-array>
     <string name="aboutAddressLicences">Les mentions légales répertorient les jeux de données et leurs licences.</string>
     <string name="aboutOvertureTitle">Lieux pas encore dans OpenStreetMap</string>
