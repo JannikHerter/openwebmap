@@ -27,6 +27,7 @@ The list is transit-feeds.jsonl, one feed per line:
     drop_agencies operators left out of the import: another feed has them
     replaces      {feed id: operators}: left out of that feed while this one is used, because
                   this file has their trips too
+    replaces_lines {feed id: ["LINE@operator"]}: the same for one line of an operator
     only_agencies the only operators imported: a region's collection for the networks without a
                   feed of their own. A network it names otherwise one day is missing then
     rail_class    what its plain rail (route_type 2, regional for MOTIS) is instead: a GTFS
@@ -192,6 +193,8 @@ def shell():
         others = [name for g in feeds for name in g.get("replaces", {}).get(f["id"], [])]
         for name in f.get("drop_agencies", []) + others:
             print("prepare", f"{f['id']}|--drop-agency|{name}")
+        for line in [line for g in feeds for line in g.get("replaces_lines", {}).get(f["id"], [])]:
+            print("prepare", f"{f['id']}|--drop-line|{line}")
         for name in f.get("only_agencies", []):
             print("prepare", f"{f['id']}|--only-agency|{name}")
         if f.get("rail_class"):
