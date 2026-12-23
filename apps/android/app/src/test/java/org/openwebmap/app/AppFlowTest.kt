@@ -136,8 +136,11 @@ import org.openwebmap.app.ui.Fold
 import org.openwebmap.app.ui.OwmScreen
 import org.openwebmap.app.ui.OwmTheme
 import org.openwebmap.app.data.ThemeChoice
+import org.openwebmap.app.map.VehicleView
 import org.openwebmap.app.uitest.JvmComposeRule
 import org.openwebmap.app.uitest.PICTURES
+import org.openwebmap.app.uitest.ShadowGeoJsonSource
+import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowLog
 import java.io.File
 import kotlin.math.abs
@@ -1282,22 +1285,48 @@ open class AppFlowTest : AppTest() {
         val sentAt = SystemClock.uptimeMillis()
         runBlocking { phone.moveTo(shape.first()) }
         compose.waitUntil(15_000) { isAt(shape.first()) }
-        assertTrue("the camera jumped", SystemClock.uptimeMillis() - sentAt >= 900)
+        assertTrue("the camera jumped", SystemClock.uptimeMillis() - sentAt >= 500)
+
+        // From there on the car stands still on the screen, until the camera no longer follows it.
+        fun rides() = onMap { _, view -> (0 until view.childCount).any { view.getChildAt(it).run { this is VehicleView && isShown } } }
+        compose.waitUntil(15_000) { rides() }
 
         // A tap on the way: no other position comes to set the camera going again.
         val ahead = shape.first { distanceM(shape.first(), it) > 100 }
-        runBlocking { phone.moveTo(ahead) }
-        compose.waitUntil(15_000) { app.container.navigation.state.value?.position?.let { distanceM(it, ahead) < 5 } == true }
-        assertFalse(isAt(ahead))
-        onMap { _, view ->
-            val now = SystemClock.uptimeMillis()
-            for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
-                val event = MotionEvent.obtain(now, now, action, view.width / 2f, view.height / 2f, 0)
-                view.dispatchTouchEvent(event)
-                event.recycle()
+        val way = ArrayList<LngLat>()
+        var tappedAt = 0
+        onMap { map, view ->
+            view.addOnCameraIsChangingListener {
+                map.cameraPosition.target!!.let { way += LngLat(it.longitude, it.latitude) }
+                // (all of the way passes before the test can look: each refresh of the screen comes at once here)
+                if (way.size == 5) view.post {
+                    tappedAt = way.size
+                    val now = SystemClock.uptimeMillis()
+                    for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+                        val event = MotionEvent.obtain(now, now, action, view.width / 2f, view.height / 2f, 0)
+                        view.dispatchTouchEvent(event)
+                        event.recycle()
+                    }
+                }
             }
         }
+        runBlocking { phone.moveTo(ahead) }
         compose.waitUntil(15_000) { isAt(ahead) }
+        assertTrue("tapped at $tappedAt of ${way.size}", tappedAt in 5 until way.size)
+        val steps = way.zipWithNext { from, to -> distanceM(from, to) }
+        assertTrue("the camera jumped ${steps.max()} m", steps.max() < 20)
+        compose.onNodeWithTag("navOverview").performClick()
+        compose.waitUntil(15_000) { !rides() }
+        compose.onNodeWithTag("navRecenter").performClick()
+        compose.waitUntil(15_000) { rides() }
+
+        // The trip ends on the way: neither the car nor the line it has driven stays behind.
+        fun driven() = onMap { map, _ ->
+            Shadow.extract<ShadowGeoJsonSource>(map.style!!.getSource("owm-route-traveled")).shown?.features().orEmpty().size
+        }
+        compose.waitUntil(15_000) { driven() == 1 }
+        compose.onNodeWithTag("navStop").performClick()
+        compose.waitUntil(15_000) { !rides() && driven() == 0 }
     }
 
     @Test

@@ -120,6 +120,7 @@ import org.openwebmap.app.map.MePuck
 import org.openwebmap.app.map.navigationPuck
 import org.openwebmap.app.location.declinationAt
 import org.openwebmap.app.map.RadarImage
+import org.openwebmap.app.map.RideView
 import org.openwebmap.app.map.Sketch
 import org.openwebmap.app.map.WaypointHit
 
@@ -1066,12 +1067,15 @@ private fun MotionEffects(
         c.fit(bboxOf(ahead + listOfNotNull(navPosition, nav.destination?.lngLat)), margin)
     }
     LaunchedEffect(c, navPosition, navCamera, navigating, nav3d, northUp) {
-        if (nav == null || navCamera != NavCamera.FOLLOW) return@LaunchedEffect
+        if (nav == null || navCamera != NavCamera.FOLLOW || nav.arrived) {
+            c.stopRiding()
+            return@LaunchedEffect
+        }
         val at = navPosition ?: return@LaunchedEffect
-        if (nav.arrived) return@LaunchedEffect
         val fast = (nav.fix?.speedMps ?: 0.0) > 22
         val bearing = if (northUp) 0.0 else nav.progress?.bearingDeg
-        c.follow(at, bearing, if (fast) 15.5 else 17.0, if (nav3d) 50.0 else 0.0)
+        val snap = nav.progress?.takeIf { it.onRoute }?.snap
+        c.ride(RideView(at, bearing, if (fast) 15.5 else 17.0, if (nav3d) 50.0 else 0.0, snap), nav.route.shape)
     }
     LaunchedEffect(c, navigating) {
         // back from navigation: flat and north up again
