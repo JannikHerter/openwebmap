@@ -232,6 +232,7 @@
   "offlineUnknownNetwork": "Als de browser het netwerk niet herkent, kunnen updates mobiele data gebruiken.",
   "layerRadar": "Buienradar",
   "radarForecast": "verwachting",
+  "radarForecastArea": "alleen Midden-Europa",
   "radarPlay": "Radar afspelen",
   "radarPause": "Radar pauzeren",
   "radarTime": "Radartijd",

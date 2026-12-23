@@ -1,4 +1,5 @@
-import { crc32, deflateSync, inflateSync } from "node:zlib";
+import { promisify } from "node:util";
+import { crc32, deflate, deflateSync, inflateSync } from "node:zlib";
 
 /**
  * Just enough PNG to stack aerial tiles of neighbouring publishers (imagery.ts `tileLayers`):
@@ -68,6 +69,9 @@ export function decodePng(body: Uint8Array, size?: number): Rgba {
   const raw = inflateSync(Buffer.concat(idat), { maxOutputLength: (stride + 1) * height });
   if (raw.length < (stride + 1) * height) throw new PngError("image data too short");
   const rows = unfilter(raw, stride, height, bpp);
+  // (RGBA already, as DWD's radar frames are)
+  if (type === 6 && depth === 8)
+    return { width, height, data: new Uint8Array(rows.buffer, rows.byteOffset, rows.length) };
 
   const out = new Uint8Array(width * height * 4);
   const maxValue = 2 ** depth - 1;
@@ -112,39 +116,30 @@ export function decodePng(body: Uint8Array, size?: number): Rgba {
   return { width, height, data: out };
 }
 
+/** In place (`raw` is overwritten): a row moves to the front, never past one still to be read. */
 function unfilter(raw: Buffer, stride: number, height: number, bpp: number): Buffer {
-  const out = Buffer.alloc(stride * height);
+  const out = raw.subarray(0, stride * height);
   for (let y = 0; y < height; y++) {
     const filter = raw[y * (stride + 1)];
     const src = y * (stride + 1) + 1;
     const dst = y * stride;
-    for (let i = 0; i < stride; i++) {
-      const v = raw[src + i] ?? 0;
-      const a = i >= bpp ? (out[dst + i - bpp] ?? 0) : 0;
-      const b = y > 0 ? (out[dst - stride + i] ?? 0) : 0;
-      const c = y > 0 && i >= bpp ? (out[dst - stride + i - bpp] ?? 0) : 0;
-      let p: number;
-      switch (filter) {
-        case 0:
-          p = 0;
-          break;
-        case 1:
-          p = a;
-          break;
-        case 2:
-          p = b;
-          break;
-        case 3:
-          p = (a + b) >> 1;
-          break;
-        case 4:
-          p = paeth(a, b, c);
-          break;
-        default:
-          throw new PngError(`bad filter ${filter}`);
+    const end = dst + stride;
+    raw.copy(out, dst, src, src + stride);
+    // (a loop per filter: a radar frame has 5.6 M bytes. The first row has zeros above it.)
+    if (filter === 0 || (filter === 2 && y === 0)) continue;
+    const at = (i: number) => out[i] as number;
+    if (filter === 1) {
+      for (let i = dst + bpp; i < end; i++) out[i] = at(i) + at(i - bpp);
+    } else if (filter === 2) {
+      for (let i = dst; i < end; i++) out[i] = at(i) + at(i - stride);
+    } else if (filter === 3 || filter === 4) {
+      for (let i = dst; i < end; i++) {
+        const a = i >= dst + bpp ? at(i - bpp) : 0;
+        const b = y > 0 ? at(i - stride) : 0;
+        const c = y > 0 && i >= dst + bpp ? at(i - stride - bpp) : 0;
+        out[i] = at(i) + (filter === 3 ? (a + b) >> 1 : paeth(a, b, c));
       }
-      out[dst + i] = (v + p) & 255;
-    }
+    } else throw new PngError(`bad filter ${filter}`);
   }
   return out;
 }
@@ -162,7 +157,18 @@ function paeth(a: number, b: number, c: number): number {
  * are mostly from palette PNGs (Baden-Württemberg's, Rheinland-Pfalz's), which filters make
  * 40 % larger, and true-colour photos only gain ~10 % from them (at twice the time).
  */
-export function encodePng({ width, height, data }: Rgba): Buffer {
+export function encodePng(image: Rgba): Buffer {
+  const { head, rows } = plainRows(image);
+  return assemble([head], deflateSync(rows, { level: 6 }));
+}
+
+/** The same bytes, deflated on zlib's threads instead of the event loop: for big images. */
+export async function encodePngAsync(image: Rgba): Promise<Buffer> {
+  const { head, rows } = plainRows(image);
+  return assemble([head], await deflateAsync(rows, { level: 6 }));
+}
+
+function plainRows({ width, height, data }: Rgba): { head: Buffer; rows: Buffer } {
   let opaque = true;
   for (let i = 3; i < data.length; i += 4) {
     if (data[i] !== 255) {
@@ -171,27 +177,36 @@ export function encodePng({ width, height, data }: Rgba): Buffer {
     }
   }
   const stride = width * (opaque ? 3 : 4);
-  const filtered = Buffer.alloc((stride + 1) * height); // filter byte 0 starts each row
+  const rows = Buffer.alloc((stride + 1) * height); // filter byte 0 starts each row
   for (let y = 0, o = 0; y < height; y++) {
     o++;
-    for (let p = y * width * 4, end = p + width * 4; p < end; p += 4) {
-      filtered[o++] = data[p] ?? 0;
-      filtered[o++] = data[p + 1] ?? 0;
-      filtered[o++] = data[p + 2] ?? 0;
-      if (!opaque) filtered[o++] = data[p + 3] ?? 0;
+    const end = (y + 1) * width * 4;
+    if (!opaque) {
+      rows.set(data.subarray(y * width * 4, end), o);
+      o += stride;
+      continue;
+    }
+    for (let p = y * width * 4; p < end; p += 4) {
+      rows[o++] = data[p] ?? 0;
+      rows[o++] = data[p + 1] ?? 0;
+      rows[o++] = data[p + 2] ?? 0;
     }
   }
+  return { head: header(width, height, opaque ? 2 : 6), rows };
+}
+
+/** IHDR: 8 bits a sample, not interlaced. */
+function header(width: number, height: number, type: number): Buffer {
   const ihdr = Buffer.alloc(13);
   ihdr.writeUInt32BE(width, 0);
   ihdr.writeUInt32BE(height, 4);
   ihdr[8] = 8;
-  ihdr[9] = opaque ? 2 : 6;
-  return Buffer.concat([
-    SIGNATURE,
-    chunk("IHDR", ihdr),
-    chunk("IDAT", deflateSync(filtered, { level: 6 })),
-    chunk("IEND", Buffer.alloc(0)),
-  ]);
+  ihdr[9] = type;
+  return chunk("IHDR", ihdr);
+}
+
+function assemble(before: Buffer[], idat: Buffer): Buffer {
+  return Buffer.concat([SIGNATURE, ...before, chunk("IDAT", idat), chunk("IEND", Buffer.alloc(0))]);
 }
 
 /** A palette image (8-bit indices into `palette`, RGB triples) → PNG. */
@@ -201,21 +216,39 @@ export function encodeIndexedPng(
   palette: Uint8Array,
   indices: Uint8Array,
 ): Buffer {
+  return assemble(
+    [header(width, height, 3), chunk("PLTE", Buffer.from(palette))],
+    deflateSync(indexedRows(width, height, indices), { level: 9 }),
+  );
+}
+
+function indexedRows(width: number, height: number, indices: Uint8Array): Buffer {
   const rows = Buffer.alloc((width + 1) * height);
   for (let y = 0; y < height; y++)
     rows.set(indices.subarray(y * width, (y + 1) * width), y * (width + 1) + 1);
-  const ihdr = Buffer.alloc(13);
-  ihdr.writeUInt32BE(width, 0);
-  ihdr.writeUInt32BE(height, 4);
-  ihdr[8] = 8;
-  ihdr[9] = 3;
-  return Buffer.concat([
-    SIGNATURE,
-    chunk("IHDR", ihdr),
-    chunk("PLTE", Buffer.from(palette)),
-    chunk("IDAT", deflateSync(rows, { level: 9 })),
-    chunk("IEND", Buffer.alloc(0)),
-  ]);
+  return rows;
+}
+
+const deflateAsync = promisify(deflate) as (b: Uint8Array, o: { level: number }) => Promise<Buffer>;
+
+/** As encodeIndexedPng, with a palette of RGBA quadruples and off the event loop. */
+export async function encodeIndexedAlphaPng(
+  width: number,
+  height: number,
+  rgba: Uint8Array,
+  indices: Uint8Array,
+): Promise<Buffer> {
+  const colours = rgba.length / 4;
+  const palette = Buffer.alloc(colours * 3);
+  const alpha = Buffer.alloc(colours);
+  for (let i = 0; i < colours; i++) {
+    palette.set(rgba.subarray(i * 4, i * 4 + 3), i * 3);
+    alpha[i] = rgba[i * 4 + 3] ?? 0;
+  }
+  return assemble(
+    [header(width, height, 3), chunk("PLTE", palette), chunk("tRNS", alpha)],
+    await deflateAsync(indexedRows(width, height, indices), { level: 6 }),
+  );
 }
 
 function chunk(kind: string, data: Buffer): Buffer {

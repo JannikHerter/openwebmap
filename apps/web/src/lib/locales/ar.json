@@ -240,6 +240,7 @@
   "offlineUnknownNetwork": "قد تستخدم التحديثات بيانات الجوّال إذا تعذّر على المتصفح تحديد نوع الشبكة.",
   "layerRadar": "رادار الأمطار",
   "radarForecast": "توقعات",
+  "radarForecastArea": "وسط أوروبا فقط",
   "radarPlay": "تشغيل الرادار",
   "radarPause": "إيقاف الرادار مؤقتًا",
   "radarTime": "وقت الرادار",

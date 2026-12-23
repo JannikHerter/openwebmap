@@ -627,6 +627,7 @@
     <string name="radarFramesLoading">Chargement du radar de pluie…</string>
     <string name="radarNow">Maintenant</string>
     <string name="radarForecast">prévision</string>
+    <string name="radarForecastArea">Europe centrale uniquement</string>
     <string name="radarPause">Mettre le radar en pause</string>
     <string name="radarPlay">Lancer le radar</string>
     <string name="radarTime">Heure du radar</string>

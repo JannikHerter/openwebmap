@@ -627,6 +627,7 @@
     <string name="radarFramesLoading">Regenradar wird geladen…</string>
     <string name="radarNow">Jetzt</string>
     <string name="radarForecast">Vorhersage</string>
+    <string name="radarForecastArea">nur Mitteleuropa</string>
     <string name="radarPause">Radar anhalten</string>
     <string name="radarPlay">Radar abspielen</string>
     <string name="radarTime">Radarzeit</string>

@@ -627,6 +627,7 @@
     <string name="radarFramesLoading">Buienradar wordt geladen…</string>
     <string name="radarNow">Nu</string>
     <string name="radarForecast">verwachting</string>
+    <string name="radarForecastArea">alleen Midden-Europa</string>
     <string name="radarPause">Radar pauzeren</string>
     <string name="radarPlay">Radar afspelen</string>
     <string name="radarTime">Radartijd</string>

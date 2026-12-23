@@ -51,6 +51,10 @@
   GeoSphere Austria's nowcast drawn into DWD's frames
   ([data-sources/weather.md](data-sources/weather.md#switzerland-liechtenstein-and-austria))
   (2026-12-11)
+- Rain radar in the rest of Europe: EUMETNET OPERA's composite around and between them, without
+  a forecast
+  ([data-sources/weather.md](data-sources/weather.md#the-rest-of-europe-eumetnet-opera))
+  (2026-12-23)
 - Public transport in Switzerland and Liechtenstein: the national timetable
   (opentransportdata.swiss), with the timetable year chosen by date
   ([data-sources/transit.md](data-sources/transit.md#opentransportdataswiss-ch)) (2026-12-11)

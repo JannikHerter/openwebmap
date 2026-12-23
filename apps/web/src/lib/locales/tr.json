@@ -232,6 +232,7 @@
   "offlineUnknownNetwork": "Tarayıcı ağı tanıyamazsa güncellemeler mobil veri kullanabilir.",
   "layerRadar": "Yağmur radarı",
   "radarForecast": "tahmin",
+  "radarForecastArea": "yalnızca Orta Avrupa",
   "radarPlay": "Radarı oynat",
   "radarPause": "Radarı duraklat",
   "radarTime": "Radar saati",

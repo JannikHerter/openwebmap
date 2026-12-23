@@ -232,6 +232,7 @@
   "offlineUnknownNetwork": "Si le navigateur ne reconnaît pas le réseau, les mises à jour peuvent utiliser des données mobiles.",
   "layerRadar": "Radar de pluie",
   "radarForecast": "prévision",
+  "radarForecastArea": "Europe centrale uniquement",
   "radarPlay": "Lancer le radar",
   "radarPause": "Mettre le radar en pause",
   "radarTime": "Heure du radar",

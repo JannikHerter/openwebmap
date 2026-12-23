@@ -220,11 +220,19 @@ class PlacesApiTest {
         assertNull(api.radarFrames())
         http.on("/api/places/v1/radar/frames") { HttpResponse(502, "") }
         assertNull(api.radarFrames())
-        // the image names the national products the credit line shows
-        assertEquals(
-            "https://example.org/api/places/v1/radar/202612111500/image?sources=meteoswiss,geosphere",
-            radarImageUrl("https://example.org", "202612111500"),
-        )
+        // a server with the rest of Europe says where that image is
+        assertNull(frames.around)
+        http.on("/api/places/v1/radar/frames") { ok("""{"frames":[{"id":"1"}],"now":"1","bounds":[1,2,3,4],"around":{"bounds":[0,1,4,5]}}""") }
+        assertEquals(listOf(0.0, 1.0, 4.0, 5.0), api.radarFrames()?.around?.bounds)
+        // the image names the products the credit line shows
+        val measured = RadarFrame("202612111500")
+        val radar = "https://example.org/api/places/v1/radar"
+        assertEquals("$radar/202612111500/image?sources=meteoswiss,geosphere,opera", radarImageUrl("https://example.org", measured))
+        assertEquals("$radar/202612111500/around?sources=opera", radarAroundUrl("https://example.org", measured))
+        // a forecast has another address than the measurement of the same time later
+        val forecast = measured.copy(forecast = true)
+        assertEquals("$radar/202612111500/image?forecast=1&sources=meteoswiss,geosphere,opera", radarImageUrl("https://example.org", forecast))
+        assertEquals("$radar/forecast/around?sources=opera", radarAroundUrl("https://example.org", forecast))
     }
 
     @Test

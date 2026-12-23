@@ -738,7 +738,13 @@ export interface RadarFramesResponse {
   now: string;
   minZoom: number;
   maxZoom: number;
+  /** The area of a frame's image: DWD's composite, and the only one with a forecast. */
   bounds: [number, number, number, number];
+  /**
+   * The rest of Europe's radars (EUMETNET OPERA) in a second, coarser image that leaves `bounds`
+   * out: `/v1/radar/<id>/around`, for forecast frames `/v1/radar/forecast/around` ("no data").
+   */
+  around?: { bounds: [number, number, number, number] };
 }
 
 export interface WarningsResponse {

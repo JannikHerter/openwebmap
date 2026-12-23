@@ -4075,7 +4075,16 @@ details[open] > summary:not(.plain)::after {
 }
 
 .radar-time.forecast {
+  /* (not the place card's .forecast margin, which made the bar jump while playing) */
+  margin: 0;
   color: var(--fg-muted);
+}
+
+/* where the forecast is: on a line of its own, so that the slider keeps its width */
+.radar-area {
+  display: block;
+  font-size: 0.85em;
+  line-height: 1.2;
 }
 
 /* centred between the side panel and the map buttons; from 1220px, when there is room,

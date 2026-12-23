@@ -96,6 +96,7 @@ import org.openwebmap.app.core.api.ImageryNote
 import org.openwebmap.app.core.api.STREET_TILES_MIN_ZOOM
 import org.openwebmap.app.core.api.StreetArea
 import org.openwebmap.app.core.api.streetArea
+import org.openwebmap.app.core.api.radarAroundUrl
 import org.openwebmap.app.core.api.radarImageUrl
 import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.geo.COUNTRIES_BOUNDS
@@ -1000,17 +1001,23 @@ private fun MapEffects(
     LaunchedEffect(c, air, prefs.layers.air, ui.offline) {
         c.setAirStations(if (prefs.layers.air && !ui.offline) air.stations.orEmpty() else null, air.atMs)
     }
-    // the rain radar's frame (web: RadarLayer.tsx: one image over the radar's area)
+    // the rain radar's frame (web: RadarLayer.tsx: an image over DWD's area, one around it)
     val radarFrame = radar.frame
     LaunchedEffect(c, radarFrame, radar.frames, prefs.serverUrl, prefs.radar) {
         val frames = radar.frames
         c.setRadar(
             if (!prefs.radar || radarFrame == null || frames == null) null
-            else RadarImage(
-                radarImageUrl(prefs.serverUrl, radarFrame.id),
-                BBox(frames.bounds[0], frames.bounds[1], frames.bounds[2], frames.bounds[3]),
-                frames.minZoom.toFloat(),
-            ),
+            else {
+                val minZoom = frames.minZoom.toFloat()
+                fun box(b: List<Double>) = BBox(b[0], b[1], b[2], b[3])
+                val around = frames.around?.bounds?.takeIf { it.size == 4 }
+                RadarImage(
+                    radarImageUrl(prefs.serverUrl, radarFrame),
+                    box(frames.bounds),
+                    minZoom,
+                    around?.let { RadarImage(radarAroundUrl(prefs.serverUrl, radarFrame), box(it), minZoom) },
+                )
+            },
         )
     }
     val liveName = stringResource(R.string.liveLocation)

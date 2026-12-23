@@ -31,8 +31,11 @@ import { OfflineFiles } from "./offline-files.ts";
 import { ParkingStore } from "./parking.ts";
 import { LinkPreviews } from "./preview/service.ts";
 import { ImageCache } from "./proxy.ts";
+import { aroundArea } from "./radar/area.ts";
 import { ForeignRadar } from "./radar/foreign.ts";
+import { OperaRadar } from "./radar/opera.ts";
 import { type RadarOutlines, RadarService } from "./radar.ts";
+import { REGION } from "./region.ts";
 import { ReviewMirror } from "./reviews.ts";
 import { createApp } from "./server.ts";
 import { refreshPanoramaxInstances } from "./street.ts";
@@ -180,6 +183,10 @@ const app = createApp({
           radar: new ForeignRadar(config.userAgent),
           outlines: { CH: coverage.CH, LI: coverage.LI, AT: coverage.AT } as RadarOutlines,
         }
+      : undefined,
+    // Europe's radars (EUMETNET OPERA) where those three have nothing; PLACES_RADAR_OPERA=0: not
+    process.env.PLACES_RADAR_OPERA !== "0"
+      ? { radar: new OperaRadar(config.userAgent), around: aroundArea(REGION) }
       : undefined,
   ),
   android: new AndroidReleases(config.androidRepo, config.userAgent),
