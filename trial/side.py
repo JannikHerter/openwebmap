@@ -1,5 +1,5 @@
 """side.py BENCH DATA OUT DEPARTURE|- PORT_OLD PORT_NEW FEED…: bench-transit.py direct against two servers, one request at a time, taking turns."""
-import importlib.util as u, sys, threading, contextlib, io
+import importlib.util as u, json, os, sys, threading
 bench, data, out, now, old, new, *feeds = sys.argv[1:]
 lock = threading.Lock()
 def run(name, port):
@@ -9,10 +9,9 @@ def run(name, port):
     def one(url):
         with lock: return get(url)
     b.get = one
-    b.direct(f"http://127.0.0.1:{port}/api", f"{out}/{name}", data, feeds, raptor=True)
+    b.direct(f"http://127.0.0.1:{port}/api", f"{out}/{name}", data, feeds, per_feed=int(os.environ["PER_FEED"]), raptor=os.environ["RAPTOR"] == "1")
 ts = [threading.Thread(target=run, args=a) for a in (("old", old), ("new", new))]
 [t.start() for t in ts]; [t.join() for t in ts]
-import json
 a, b = (json.load(open(f"{out}/{n}/_times.json"))["times"] for n in ("old", "new"))
 for kind in ("plan-", "stop-", "trip-", "all-"):
     ks = [k for k in a if k.startswith(kind) and k in b]
