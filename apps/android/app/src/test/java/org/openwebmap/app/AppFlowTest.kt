@@ -116,6 +116,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -140,6 +141,7 @@ import org.openwebmap.app.uitest.JvmComposeRule
 import org.openwebmap.app.uitest.PICTURES
 import org.robolectric.shadows.ShadowLog
 import java.io.File
+import java.util.TimeZone
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.serialization.encodeToString
@@ -166,6 +168,15 @@ open class AppFlowTest : AppTest() {
     override val screens = File(PICTURES, javaClass.simpleName)
 
     /** What the app's coroutines throw is only logged (OwmApp's `unexpected`): it fails the test. */
+    // the phone is in Cologne, its clock too: elsewhere every time would say "local time"
+    private val machineZone = TimeZone.getDefault()
+
+    @Before
+    fun clockOfCologne() = TimeZone.setDefault(TimeZone.getTimeZone("Europe/Berlin"))
+
+    @After
+    fun clockOfTheMachine() = TimeZone.setDefault(machineZone)
+
     @After
     fun nothingUnexpected() {
         val errors = ShadowLog.getLogsForTag("OpenWebMap").filter { it.type == Log.ERROR }
