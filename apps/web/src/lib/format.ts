@@ -106,15 +106,17 @@ const DAY_TIME = { weekday: "short", day: "numeric", month: "short", ...TIME } a
 const DATE = { dateStyle: "short" } as const;
 const DAY_YEAR_TIME = { ...DAY_TIME, year: "numeric" } as const;
 
-const formats = new Map<unknown, Map<string | undefined, Intl.DateTimeFormat>>();
+const formats = new Map<unknown, Map<string | number, Intl.DateTimeFormat>>();
 /** One formatter per kind and zone (the device's without one): making one is slow. */
 function dateFormat(options: Intl.DateTimeFormatOptions, timeZone?: string): Intl.DateTimeFormat {
-  const byZone = formats.get(options) ?? new Map<string | undefined, Intl.DateTimeFormat>();
+  const byZone = formats.get(options) ?? new Map<string | number, Intl.DateTimeFormat>();
   formats.set(options, byZone);
-  let format = byZone.get(timeZone);
+  // a formatter keeps the zone it was made in, a phone on a ferry doesn't
+  const key = timeZone ?? new Date().getTimezoneOffset();
+  let format = byZone.get(key);
   if (!format) {
     format = new Intl.DateTimeFormat(locale, { ...options, ...(timeZone && { timeZone }) });
-    byZone.set(timeZone, format);
+    byZone.set(key, format);
   }
   return format;
 }

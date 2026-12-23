@@ -33,10 +33,9 @@ export function zoneAt(p: LngLat): string {
   return exact?.(p) ?? zoneOfSquare(p)?.zone ?? REGION_TIME_ZONE;
 }
 
-/** `zoneAt`, once it is certain for all of these points. */
-export async function loadZones(points: LngLat[]): Promise<(p: LngLat) => string> {
-  if (!points.every(known)) await loadBorders();
-  return zoneAt;
+/** `zoneAt`, once it is certain for all of these points: mostly at once, without a promise. */
+export function loadZones(points: LngLat[]): typeof zoneAt | Promise<typeof zoneAt> {
+  return points.every(known) ? zoneAt : loadBorders().then(() => zoneAt);
 }
 
 function subscribe(listener: () => void) {

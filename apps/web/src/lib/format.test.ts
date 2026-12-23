@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   formatAgo,
   formatDateTime,
@@ -35,38 +35,43 @@ describe("formatDateTime", () => {
 
 describe("times elsewhere", () => {
   const at = Date.parse("2026-12-01T22:30:00Z");
-  const onDeviceIn = <T>(zone: string, read: () => T): T => {
-    const before = process.env.TZ;
-    process.env.TZ = zone;
-    try {
-      return read();
-    } finally {
-      process.env.TZ = before;
-    }
-  };
+  afterEach(() => vi.unstubAllEnvs());
+  // the machine's English may say "11:30 PM"
+  const h24 = (text: string) =>
+    text.replace(
+      /(\d+):(\d\d)\s([AP])M/g,
+      (_, h, m, half) =>
+        `${String((Number(h) % 12) + (half === "P" ? 12 : 0)).padStart(2, "0")}:${m}`,
+    );
 
   it("are marked only where the device's clock shows another time", () => {
-    onDeviceIn("Europe/Vienna", () => {
-      expect(isElsewhere(at, "Europe/Berlin")).toBe(false);
-      expect(isElsewhere(at, "Europe/Lisbon")).toBe(true);
-      expect(formatTimeAt(at, "Europe/Berlin")).toBe("23:30");
-      expect(formatTimeAt(at, "Europe/Lisbon")).toBe("22:30 local time");
-      expect(formatTimeAt(at, "Europe/Helsinki")).toBe("00:30 local time");
-      expect(formatDateTimeAt(at, "Europe/Helsinki")).toMatch(/Dec.* 2.*00:30 local time$/);
-      expect(formatDateTimeAt(at)).toMatch(/Dec.* 1.*23:30$/);
-    });
+    vi.stubEnv("TZ", "Europe/Vienna");
+    expect(isElsewhere(at, "Europe/Berlin")).toBe(false);
+    expect(isElsewhere(at, "Europe/Lisbon")).toBe(true);
+    expect(h24(formatTimeAt(at, "Europe/Berlin"))).toBe("23:30");
+    expect(h24(formatTimeAt(at, "Europe/Lisbon"))).toBe("22:30 local time");
+    expect(h24(formatTimeAt(at, "Europe/Helsinki"))).toBe("00:30 local time");
+    expect(h24(formatDateTimeAt(at, "Europe/Helsinki"))).toMatch(/Dec.* 2.*00:30 local time$/);
+    expect(h24(formatDateTimeAt(at))).toMatch(/Dec.* 1.*23:30$/);
+  });
+
+  it("follow the device into another zone", () => {
+    vi.stubEnv("TZ", "Europe/Berlin");
+    expect(h24(formatTimeAt(at, "Europe/Helsinki"))).toBe("00:30 local time");
+    vi.stubEnv("TZ", "Europe/Helsinki");
+    expect(h24(formatTimeAt(at, "Europe/Helsinki"))).toBe("00:30");
+    expect(h24(formatTimeAt(at, "Europe/Berlin"))).toBe("23:30 local time");
   });
 
   it("read each on the clock of its place", () => {
     const [berlin, lisbon, helsinki] = ["Europe/Berlin", "Europe/Lisbon", "Europe/Helsinki"];
-    onDeviceIn("Europe/Berlin", () => {
-      expect(formatSpan([at - 3_600_000, berlin], [at, berlin])).toBe("22:30 – 23:30");
-      expect(formatSpan([at - 3_600_000, berlin], [at, lisbon], "–")).toBe(
-        "22:30–22:30 local time",
-      );
-      expect(sameDay([at, berlin], [at, lisbon])).toBe(true);
-      expect(sameDay([at, berlin], [at, helsinki])).toBe(false);
-    });
+    vi.stubEnv("TZ", "Europe/Berlin");
+    expect(h24(formatSpan([at - 3_600_000, berlin], [at, berlin]))).toBe("22:30 – 23:30");
+    expect(h24(formatSpan([at - 3_600_000, berlin], [at, lisbon], "–"))).toBe(
+      "22:30–22:30 local time",
+    );
+    expect(sameDay([at, berlin], [at, lisbon])).toBe(true);
+    expect(sameDay([at, berlin], [at, helsinki])).toBe(false);
   });
 });
 

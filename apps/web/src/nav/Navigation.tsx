@@ -1,5 +1,5 @@
 import type * as maplibregl from "maplibre-gl";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { routeChoices } from "../directions/alternatives.ts";
 import { isArrival, maneuverIcon } from "../directions/maneuvers.ts";
@@ -379,7 +379,7 @@ function NavigationSteps({
   nextIndex,
   distanceToNext,
   eta,
-}: Pick<Route, "maneuvers"> & { nextIndex: number; distanceToNext: number; eta: string }) {
+}: Pick<Route, "maneuvers"> & { nextIndex: number; distanceToNext: number; eta: ReactNode }) {
   const { formatDistance, formatManeuverDistance } = useDistances();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDialogElement>(null);
@@ -1300,8 +1300,15 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
   // on the clock of the destination: a drive to Finland arrives on Finnish time
   const etaMs = progress ? Date.now() + progress.remainingS * 1000 : 0;
   const etaZone = destination?.lngLat ? zoneAt(destination.lngLat) : undefined;
-  const eta = progress ? formatTime(etaMs, etaZone) : "";
-  const etaElsewhere = progress && etaZone !== undefined && isElsewhere(etaMs, etaZone);
+  const etaTime = progress ? formatTime(etaMs, etaZone) : "";
+  const eta =
+    progress && etaZone && isElsewhere(etaMs, etaZone) ? (
+      <>
+        {etaTime} <small>{t("localTimeLabel")}</small>
+      </>
+    ) : (
+      etaTime
+    );
   // Fit on entry or a new route. Position updates still move the marker and update
   // guidance, without taking the overview away or zooming on every fix.
   useEffect(() => {
@@ -1524,15 +1531,7 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
       <div className="nav-footer">
         {progress ? (
           <div className="nav-eta">
-            <strong>
-              {etaElsewhere ? (
-                <>
-                  {eta} <small>{t("localTimeLabel")}</small>
-                </>
-              ) : (
-                eta
-              )}
-            </strong>
+            <strong>{eta}</strong>
             <span>
               {formatDuration(progress.remainingS)} · {formatDistance(progress.remainingM)}
             </span>

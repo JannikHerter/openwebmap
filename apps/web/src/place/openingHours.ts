@@ -198,7 +198,8 @@ export async function evaluateOpenStates(
   at = new Date(),
   onPending?: (known: Map<string, OpenState>) => void,
 ): Promise<Map<string, OpenState>> {
-  const zoneAt = await loadZones(items.map((item) => item.lngLat));
+  const zones = loadZones(items.map((item) => item.lngLat));
+  const zoneAt = zones instanceof Promise ? await zones : zones;
   const clocks = new Map<string, Date>();
   const nowAt = (lngLat: LngLat) => {
     const zone = zoneAt(lngLat);

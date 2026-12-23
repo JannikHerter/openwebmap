@@ -680,11 +680,16 @@ export function valhallaDateTime(ms: number, timeZone: string): string {
 }
 
 /** type 0 = leave now (live and time-dependent speeds), 1 = depart at, 2 = arrive by. */
-async function dateTime(when: TransitTime | undefined, waypoints: LngLat[]) {
-  if (when?.time === undefined) return { type: 0 };
-  const place = (when.arriveBy ? waypoints.at(-1) : waypoints[0]) as LngLat;
-  const zoneAt = await loadZones([place]);
-  return { type: when.arriveBy ? 2 : 1, value: valhallaDateTime(when.time, zoneAt(place)) };
+function dateTime(when: TransitTime | undefined, waypoints: LngLat[]) {
+  const { time, arriveBy } = when ?? {};
+  if (time === undefined) return { type: 0 };
+  const place = (arriveBy ? waypoints.at(-1) : waypoints[0]) as LngLat;
+  const zones = loadZones([place]);
+  const on = (zoneAt: (p: LngLat) => string) => ({
+    type: arriveBy ? 2 : 1,
+    value: valhallaDateTime(time, zoneAt(place)),
+  });
+  return zones instanceof Promise ? zones.then(on) : on(zones);
 }
 
 /**
@@ -742,6 +747,9 @@ async function request(
       ...extra.weights,
       ...(extra.throughClosures && { ignore_closures: true }),
     };
+  const time = mode === "auto" && timed ? dateTime(when, waypoints) : undefined;
+  // no wait where there is nothing to wait for: the shown route is asked for first
+  const date_time = time instanceof Promise ? await time : time;
   const body = {
     locations: waypoints.map(([lon, lat], i) => ({
       lon,
@@ -769,7 +777,7 @@ async function request(
     (detail === "alternates" || (detail === "summary" && extra.throughClosures))
       ? { alternates: 2 }
       : {}),
-    ...(mode === "auto" && timed ? { date_time: await dateTime(when, waypoints) } : {}),
+    ...(date_time ? { date_time } : {}),
     // hills matter for bikes and on foot: elevation profile in the route details
     ...(mode !== "auto" && (detail === "alternates" || extra.elevation)
       ? { elevation_interval: ELEVATION_INTERVAL_M }
