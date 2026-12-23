@@ -178,6 +178,8 @@ export class ImageCache {
       if (hit) return { body: hit[0], contentType: hit[1] };
       let pending = this.inflight.get(key);
       if (!pending) {
+        // gone while the disk was read: don't take a turn from those still waiting
+        signal?.throwIfAborted();
         const waitMs = this.takeTurn(host, kind);
         if (waitMs > 0) {
           // (the browser would let the step wait for the request made ahead of it)
