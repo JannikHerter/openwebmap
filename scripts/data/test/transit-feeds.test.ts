@@ -38,6 +38,7 @@ interface Feed {
   drop_agencies?: string[];
   only_agencies?: string[];
   rail_class?: string;
+  rail_name?: string;
   rt?: string[];
   rt_licence?: string;
   rt_licence_at?: string;
@@ -66,6 +67,8 @@ describe("transit-feeds.jsonl", () => {
       expect(licences, f.id).toContain(f.licence);
       expect(f.licence_at, f.id).toMatch(/^https?:\/\//);
       expect(f.credit, f.id).toBeTruthy();
+      // a name for all its plain rail: only where that is all of one kind
+      if (f.rail_name) expect(f.rail_class, f.id).toMatch(/^1\d\d$/);
       for (const url of f.rt ?? []) expect(url, f.id).toMatch(/^https?:\/\//);
       if (f.rt_licence) expect(licences, f.id).toContain(f.rt_licence);
       // share-alike: ODbL only with the French access point's conditions, CC BY-SA not before the

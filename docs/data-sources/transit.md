@@ -50,20 +50,20 @@ unclear one, conversions by third parties, feeds whose trips another feed has, a
 is broken at the publisher.
 `at-oebb` and `be-tec` are usable but off, so that today's region imports the same as before.
 
-**France waits in the list**: 408 feeds with Monaco's, 140 of them ODbL. Tried on a GitHub runner on
-2026-12-23 (with three more, overseas, that are off since), against and together with today's four:
+**France waits in the list**: 409 feeds with Monaco's. Tried on a GitHub runner on
+2026-12-23, together with today's four, all 413 downloaded and imported:
 
-| | Today's four | France | Both |
-|---|---|---|---|
-| Import | 152 s | 92 s | 241 s |
-| Heap of the import | 4.4 GB | 0.9 GB | 4.4 GB |
-| Result on disk | 2.2 GB | 1.9 GB | 4.0 GB |
-| MOTIS' memory after 94 searches | 399 MiB | 288 MiB | 483 MiB |
+| | Today's four | With France |
+|---|---|---|
+| Import | 168 s | 254 s |
+| Heap of the import | 4.4 GB | 4.4 GB |
+| Result on disk | 2.2 GB | 4.0 GB |
 
-42 searches in and between French cities all found trips. Of 42 in today's countries 38 gave the same
-answer with France. The other 4 got another connection in the list or SNCF's name for the same train,
-and no slower first ones. The 10 across the border found trips too, but Mulhouse–Basel lost a TGV.
-What that trial found, and what became of it:
+All 42 searches in and between French cities and 12 in the networks named below found trips. So did 26 across
+the border and 12 for local transport only, those without a TGV, Eurostar or Trenitalia train. Of 80
+in today's countries 73 gave the same answer with France, the others got one more connection, a train
+1 min earlier or another name for it. Our changes alone, without France: the same answer to all 172.
+What an earlier trial that day and this one found, and what became of it:
 
 - **Trains' classes.** SNCF, Eurostar, Trenitalia and Renfe call their long-distance trains plain rail,
   which MOTIS takes for regional. The list's `rail_class` says what they are: high-speed for all of
@@ -74,10 +74,18 @@ What that trial found, and what became of it:
   2027-01-16, SNCF's doesn't. MOTIS joined the two and kept the copy with more days, SNCF's. Our build
   keeps the copy that allows more (`nigiri-merge.patch`,
   [README](../../scripts/data/transit-motis/README.md#the-same-train-in-two-feeds)).
+- **Names.** Where two files have a train, MOTIS shows the name of one, and "Eurostar" became "NLAMA ->
+  FRPNO". `rail_name` gives Eurostar's and Trenitalia's trains a name. SBB's trains at Geneva became
+  "R53" of "CFF": SNCF's file has them and TMR's too, and both operators are left out there, because
+  the Swiss file has all of their trains (compared stop by stop; a few differ by minutes on days with
+  works). SNCF's trains went "to 23376", their number, and now go to their last stop. These changes
+  came after the trial and were tried in an import of the Swiss, SNCF's and Eurostar's files. SNCF's own
+  names for its TGVs are line codes ("612B"), also in the Swiss file.
 - **Basel 5 min early** was not the timetable: SNCF's trains arrive at the same minute as in the
-  Swiss file (65 train numbers compared, one of them differs by 2 min on some days). But SNCF has one point for the whole station, 370 m from the
-  platforms the Swiss file gives these trains, so the walk at the end differs. Where MOTIS keeps
-  SNCF's copy, the walk to or from the train in Basel is that much too short.
+  Swiss file (65 train numbers compared, one of them differs by 2 min on some days). But SNCF has one
+  point for the whole station, 370 m from the platforms the Swiss file gives these trains, so the walk
+  at the end differs. Where MOTIS keeps SNCF's copy, the walk to or from the train in Basel is that
+  much too short.
 - **Files that time out on GitHub's runners**: Le Puy's three and Montluçon's answer elsewhere within a second.
   They come from the access point's own copies now (`saved:`, below). Moulins' connection was
   reset only once.
@@ -432,7 +440,9 @@ the last + 7). MOTIS would read them into memory and keep their ids in `tt.bin`,
 use them: a quarter of DELFI's trips on 2026-12-10, 12 % of OpenOV's
 (`TRANSIT_FEED_WINDOW=0` keeps them). Calendars, stops, routes, shapes and `transfers.txt`
 stay complete (but for the stay-seated groups nigiri can't unroll, see
-[CH](#opentransportdataswiss-ch), and the stops of a collection's other networks, `only_agencies`), and the rows that are kept are copied byte for byte. Two exceptions, each
+[CH](#opentransportdataswiss-ch), and the stops of a collection's other networks, `only_agencies`),
+and the rows that are kept are copied byte for byte, but for the class and name of trains
+([what we change](transit-timetable.md#what-we-change)). Two exceptions, each
 with a line in the import's log: trips that a stay-seated transfer (type 4) names are kept
 whenever they run (MOTIS joins a vehicle's trips differently without them), and a feed
 none of whose trips runs in those days (next year's timetable as a feed of its own) is

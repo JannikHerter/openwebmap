@@ -29,10 +29,13 @@ Before the import, per file
 3. Trains named ICE, TGV, Eurostar, Nightjet … that the file calls plain rail (`route_type` 2) get
    the class of a long-distance train. Two more ways (`rail_class`): all plain rail in the file of an operator
    that has only such trains, and in SNCF's file the class of the product that the stop ids name.
-   There a line with trains of two classes, or trains and coaches, becomes two lines.
+   There a line with trains of two classes, or trains and coaches, becomes two lines. Eurostar's and
+   Trenitalia's trains get those names for a line name too (`rail_name`): the files have "NLAMA -> FRPNO"
+   and "Milano Centrale/Paris-Gare-de-Lyon". SNCF's file has the train numbers in the column for the
+   direction (`trip_headsign`): that column is named `trip_short_name`, and MOTIS shows the last stop.
 4. Stay-seated transfers that link trips in more than 10,000 ways, or in a circle, are left out.
 
-Everything else is copied byte for byte: stops, names, coordinates, times.
+Everything else is copied byte for byte: stops, their names and coordinates, times.
 
 In the import ([MOTIS](https://github.com/motis-project/motis) 2.11.4, open source, with the
 settings that [`import-transit.sh`](../../scripts/data/import-transit.sh) writes; its loader is
@@ -78,7 +81,7 @@ countries, `TRANSIT_ONLY_FEEDS="fr-star fr-tag"` exactly these files. More in
 ## What the ODbL asks
 
 140 French files are under the [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). They are
-on since 2026-12-23 and used as soon as France is one of the region's countries. The owner decided
+on since 2026-12-23 and used as soon as France's timetables are (`TIMETABLES` in `regions.sh`). The owner decided
 that, for ODbL files published at France's national access point, transport.data.gouv.fr. This is our
 reading of the texts, not legal advice.
 

@@ -29,6 +29,8 @@ The list is transit-feeds.jsonl, one feed per line:
     rail_class    what its plain rail (route_type 2, regional for MOTIS) is instead: a GTFS
                   route_type for all of it ("101": high-speed), or "sncf": by the product in
                   SNCF's stop ids (transit-prepare-feed.py, 3.)
+    rail_name     the line name of the trains rail_class classes, where the file has none that
+                  people know
     rt            its realtime feeds (GTFS-RT), fetched by apps/transit/src/realtime.ts
     rt_licence, rt_licence_at    their licence, which can be another one than the timetable's,
                   and its page if that isn't licence_at. Without it they aren't used
@@ -171,6 +173,8 @@ def shell():
             print("prepare", f"{f['id']}|--only-agency|{name}")
         if f.get("rail_class"):
             print("prepare", f"{f['id']}|--rail-class|{f['rail_class']}")
+        if f.get("rail_name"):
+            print("prepare", f"{f['id']}|--rail-name|{f['rail_name']}")
 
 
 def publishers():
