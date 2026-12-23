@@ -31,6 +31,7 @@ interface Rules {
   postcodes: string[];
   address?: string;
   omit?: string[];
+  kinds?: string[];
   same?: string[];
   glued?: string[];
   two_numbers?: boolean;
@@ -107,14 +108,25 @@ export function plainLatin(s: string): string {
 /** "Boulevard Ney" → "Bd Ney": the first word that has an abbreviation, abbreviated. */
 export function abbreviated(name: string, rules: Rules): string | undefined {
   const words = name.split(" ");
-  for (const group of rules.same ?? []) {
-    const [full, ...short] = group.split(" ");
+  for (const group of [...(rules.kinds ?? []), ...(rules.same ?? [])]) {
+    const [full = "", ...others] = group.split(" ");
+    // ("carrer" is no abbreviation of "calle")
+    const short = others.filter((o) => o[0] === full[0] && o.length * 1.5 < full.length + 1);
     const i = words.findIndex((w) => plainLatin(w).toLowerCase() === full);
     if (i < 0 || !short[0] || words.length < 2) continue;
     words[i] = `${short[0]}.`;
     return words.join(" ");
   }
   return undefined;
+}
+
+/** "Avinguda Diagonal" → "Avenida Diagonal", as Spain's register writes it. */
+export function otherLanguage(name: string, rules: Rules): string | undefined {
+  const [first = "", ...rest] = name.split(" ");
+  const word = plainLatin(first).toLowerCase();
+  const group = rules.kinds?.find((g) => g.split(" ").includes(word))?.split(" ");
+  if (!group?.[0] || !rest.length || group[0] === word || word.length < 4) return undefined;
+  return [group[0], ...rest].join(" ");
 }
 
 /** "Vesterbrogade" → "Vesterbro gade". */
@@ -160,6 +172,10 @@ const ADDRESSES: Record<string, (d: DumpPlace, r: Rules, cc: string) => string |
       : undefined,
   abbreviated: (d, r) => {
     const s = abbreviated(street(d), r);
+    return s && city(d) ? `${s} ${d.housenumber}, ${city(d)}` : undefined;
+  },
+  other_language: (d, r) => {
+    const s = otherLanguage(street(d), r);
     return s && city(d) ? `${s} ${d.housenumber}, ${city(d)}` : undefined;
   },
   written_apart: (d, r) => {

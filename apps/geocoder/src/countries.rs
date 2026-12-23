@@ -10,11 +10,15 @@
 //! - `languages`: languages spoken there whose names (`name:sv` in Finland) are searched besides
 //!   the local name and the index's own languages.
 //! - `omit`: generic street words that OSM's names leave out ("ulica Długa" is "Długa").
-//! - `same`: ways to write one word, the full one first ("boulevard bd").
+//! - `kinds`: the words for each kind of street in the country's languages and their
+//!   abbreviations ("avenida avinguda etorbidea av"): registers and people write "Avenida", OSM
+//!   "Avinguda". The first line is the plain street, which a name without any of them is too.
+//! - `same`: other ways to write one word, the full one first ("boulevard bd").
 //! - `glued`: street words written in one with the name ("Vesterbrogade").
 //! - `two_numbers`: houses have two numbers, "1234/12" (Czech conscription and street number),
 //!   and either is used alone.
 //! - `blocks`: words that are part of a house number ("бл. 62").
+//! - `flats`: patterns, as for postcodes, of a flat's own number (Norway's "H0201": 2nd floor, 1st door).
 //!
 //! Only the rows of the countries in the index apply, so a country's rules can't change another
 //! region's answers.
@@ -41,6 +45,8 @@ struct Country {
     #[serde(default)]
     omit: Vec<String>,
     #[serde(default)]
+    kinds: Vec<String>,
+    #[serde(default)]
     same: Vec<String>,
     #[serde(default)]
     glued: Vec<String>,
@@ -48,6 +54,8 @@ struct Country {
     two_numbers: bool,
     #[serde(default)]
     blocks: Vec<String>,
+    #[serde(default)]
+    flats: Vec<String>,
 }
 
 fn table() -> &'static BTreeMap<String, Country> {
@@ -171,6 +179,7 @@ pub struct Rules {
     same: HashMap<String, Vec<String>>,
     glued: HashSet<String>,
     blocks: HashSet<String>,
+    flats: Vec<String>,
     /// `country_words`
     countries: BTreeMap<String, String>,
 }
@@ -182,6 +191,8 @@ pub struct Rewrite {
     pub same: Vec<(String, Vec<String>)>,
     /// only places in this country, which the query named ("Lizbon, Portekiz")
     pub country: Option<String>,
+    /// "35/5" is one house's number, not number 35 (or 5) with a flat
+    pub whole: bool,
 }
 
 impl Rules {
@@ -199,14 +210,15 @@ impl Rules {
             let fold = |w: &String| text::fold(w);
             r.glued.extend(c.glued.iter().map(fold));
             r.blocks.extend(c.blocks.iter().map(fold));
+            r.flats.extend(c.flats.iter().cloned());
             let omit: Vec<String> = c.omit.iter().map(fold).collect();
             r.omit.extend(omit.iter().cloned());
-            for group in &c.same {
+            for group in c.kinds.iter().chain(&c.same) {
                 let words: Vec<String> = group.split(' ').map(text::fold).collect();
                 if words.iter().any(|w| omit.contains(w)) {
                     r.omit.extend(words.iter().cloned());
                 }
-                for w in &words {
+                for w in words.iter().filter(|_| words.len() > 1) {
                     let others = r.same.entry(w.clone()).or_default();
                     for o in words.iter().filter(|o| *o != w) {
                         if !others.contains(o) {
@@ -289,7 +301,6 @@ impl Rules {
     }
 
     fn rewrites_in(&self, typed: &Words, q: &Words, country: Option<String>, out: &mut Vec<Rewrite>) {
-        let plain = self.without_extras(q);
         let same = |w: &Words| -> Vec<(String, Vec<String>)> {
             let mut out: Vec<(String, Vec<String>)> = Vec::new();
             for x in &w.words {
@@ -299,34 +310,42 @@ impl Rules {
             }
             out
         };
-        let mut add = |w: Words| {
-            let r = Rewrite { same: same(&w), words: w, country: country.clone() };
+        let mut add = |w: Words, whole: bool| {
+            let r = Rewrite { same: same(&w), words: w, country: country.clone(), whole };
             let new = r.words.words != typed.words || !r.same.is_empty();
-            if new && !out.iter().any(|x| x.words.words == r.words.words && x.country == r.country) {
+            if new && !out.iter().any(|x| x.words.words == r.words.words && x.country == r.country && x.whole == whole) {
                 out.push(r);
             }
         };
-        add(plain.clone());
-        let mut short = Words::default();
-        for (w, s) in plain.words.iter().zip(&plain.seps).filter(|(w, _)| !self.omit.contains(*w)) {
-            short.push(w.clone(), *s);
-        }
-        if short.words.iter().any(|w| w.chars().count() > 1 && w.chars().all(char::is_alphabetic)) {
-            add(short);
-        }
-        let mut glued = Words::default();
-        for (i, (w, s)) in plain.words.iter().zip(&plain.seps).enumerate() {
-            let before = i > 0 && plain.words[i - 1].chars().all(char::is_alphabetic);
-            match glued.words.last_mut() {
-                Some(last) if before && *s == ' ' && self.glued.contains(w) => last.push_str(w),
-                _ => glued.push(w.clone(), *s),
+        // "ul. Kutina 21/9", "Calle de Mercedes 16-14": a house of that number before number 21,
+        // flat 9 (the postcode "31-000" is none)
+        let pcs = self.postcodes(q);
+        let pair = (1..q.words.len()).any(|i| is_number_pair(q, i) && !pcs.iter().any(|&(a, n)| (a..a + n).contains(&i)));
+        for whole in [true, false].into_iter().filter(|w| pair || !w) {
+            let plain = self.without_extras(q, whole);
+            add(plain.clone(), whole);
+            let mut short = Words::default();
+            for (w, s) in plain.words.iter().zip(&plain.seps).filter(|(w, _)| !self.omit.contains(*w)) {
+                short.push(w.clone(), *s);
             }
+            if short.words.iter().any(|w| w.chars().count() > 1 && w.chars().all(char::is_alphabetic)) {
+                add(short, whole);
+            }
+            let mut glued = Words::default();
+            for (i, (w, s)) in plain.words.iter().zip(&plain.seps).enumerate() {
+                let before = i > 0 && plain.words[i - 1].chars().all(char::is_alphabetic);
+                match glued.words.last_mut() {
+                    Some(last) if before && *s == ' ' && self.glued.contains(w) => last.push_str(w),
+                    _ => glued.push(w.clone(), *s),
+                }
+            }
+            add(glued, whole);
         }
-        add(glued);
     }
 
-    /// Without what an address says besides street, house number, postcode and town.
-    fn without_extras(&self, q: &Words) -> Words {
+    /// Without what an address says besides street, house number, postcode and town; with
+    /// `whole`, "12/3" stays the house's number.
+    fn without_extras(&self, q: &Words, whole: bool) -> Words {
         // abbreviations split at a dot, dash or slash in one: "P.za", "b-dul", "s/n"
         let mut w = Words::default();
         for (x, s) in q.words.iter().zip(&q.seps) {
@@ -353,7 +372,10 @@ impl Rules {
             let number_next = next.is_some_and(digit) && !in_pc(i + 1);
             if in_pc(i) {
                 // (never a flat's number)
-            } else if (x == "sn" && !q.words.iter().any(|y| y == "sn")) || x == "snc" {
+            } else if (x == "sn" && !q.words.iter().any(|y| y == "sn"))
+                || x == "snc"
+                || (i > 0 && self.flats.iter().any(|p| Pattern::part_matches(p, x)))
+            {
                 keep[i] = false;
             } else if UNIT_WORDS.contains(&x) && number_next {
                 keep[i] = false;
@@ -361,6 +383,8 @@ impl Rules {
                 i += 1;
             } else if NUMBER_WORDS.contains(&x) && i > 0 && (number_next || next.is_some_and(|n| self.is_block(n))) {
                 keep[i] = false;
+            } else if whole && is_number_pair(&w, i + 1) {
+                // (what is behind the number's second half)
             } else if is_hn_word(x) && i > 0 && !flat {
                 // the floor and door behind it: "12, 2. tv", "1, 3º B", "5 m. 3"
                 let end = (i + 1..w.words.len())
@@ -386,6 +410,11 @@ impl Rules {
         }
         out
     }
+}
+
+/// Whether word `i` is the second half of a number written with a slash or dash ("35/5", "94-90").
+pub fn is_number_pair(q: &Words, i: usize) -> bool {
+    i > 0 && i < q.words.len() && matches!(q.seps[i], '/' | '-') && is_hn_word(&q.words[i - 1]) && is_hn_word(&q.words[i])
 }
 
 /// The rows of the table for these countries, as JSON (an offline region's rules).
@@ -555,6 +584,7 @@ mod tests {
         assert_eq!(rewritten("Calle Mayor 1, 3º B, 28013 Madrid")[0], "calle mayor 1 28013 madrid");
         assert_eq!(rewritten("Rua 17 de Setembro 2, 1º Esq., Amadora")[0], "rua 17 de setembro 2 amadora");
         assert_eq!(rewritten("Calle Mayor s/n, Madrid")[0], "calle mayor madrid");
+        assert_eq!(rewritten("Storgata 12, H0201, 2406 Elverum")[0], "storgata 12 2406 elverum");
         assert_eq!(rewritten("Flat 3, 12 High Street, London")[0], "12 high street london");
         assert_eq!(rewritten("Hlavná č. 12")[0], "hlavna 12");
         assert_eq!(rewritten("P.za Roma 3")[0], "pza roma 3");
@@ -572,7 +602,7 @@ mod tests {
     #[test]
     fn other_ways_to_write_a_word() {
         let r = Rules::of(&["fr"]).rewrites(&Words::new("bd St-Michel 5"));
-        assert_eq!(r[0].same[0], ("bd".into(), vec!["boulevard".into(), "bld".into(), "blvd".into()]));
+        assert_eq!(r[0].same[0], ("bd".into(), vec!["boulevard".into(), "bvd".into(), "bld".into(), "blvd".into()]));
         assert_eq!(r[0].same[1], ("st".into(), vec!["saint".into()]));
     }
 

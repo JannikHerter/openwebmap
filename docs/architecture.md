@@ -498,13 +498,15 @@ word, the last word as a prefix like every last word); those results rank 0.2 be
 name as typed.
 How addresses are written differs by country and is one table, `src/countries.json`, a row per
 country: postcode patterns ("999 99", "a99 xxxx", "lv-9999"; their parts are no house numbers),
-abbreviations ("bd" = "boulevard"), generic street words OSM leaves out ("ulica Długa" is
+abbreviations ("bd" = "boulevard"), the words for each kind of street in the country's
+languages (`kinds`: "Avenida" finds Barcelona's "Avinguda"), generic street words OSM leaves out ("ulica Długa" is
 "Długa"), street words written in one with the name ("Vesterbrogade"), houses with two numbers
-("1234/12", either is used alone), blocks ("бл. 62") and the order of the parts. Only the rows of
+("1234/12", either is used alone), blocks ("бл. 62"), flats' own numbers (Norway's "H0201") and the order of the parts. Only the rows of
 the countries in the index apply, so adding a country can't change what "110 00" means in a
 region without Czechia. The query is searched as typed first. Only when nothing matched well, or
 no house was found for a house number, is it searched in other words (`Rules::rewrites`): in Latin letters, without the
-flat ("Długa 5 m. 3", "Vesterbrogade 12, 2. tv"), "no." and "s/n" and with either way to write
+flat ("Długa 5 m. 3", "Vesterbrogade 12, 2. tv"; "21/9" and "16-14" are tried as one house's number before
+number 21 and 16), "no." and "s/n" and with either way to write
 an abbreviation, without the generic street word, and with the street word joined to the name;
 these results rank 0.2 below the same match as typed. An offline region's file has the rows of its
 countries, so the Android port has no table of its own

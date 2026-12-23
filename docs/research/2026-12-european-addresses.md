@@ -24,10 +24,14 @@ index it built, "after" this branch's with its own. Recall@1 in percent: the fir
 | cy | 470 | 79.6 → 97.1 | 97.5 → 97.5 | 40.0 → 90.9 | 77.5 → 77.5 | 73.2 → 94.0 |
 | cz | 572 | 73.3 → 98.8 | 100 → 100 | 90.9 → 100 | 80.0 → 80.0 | 79.2 → 97.4 |
 | dk | 574 | 58.0 → 99.7 | 100 → 100 | 39.2 → 100 | 86.0 → 86.0 | 65.3 → 98.6 |
+| ee | 425 | 65.4 → 96.3 | 100 → 100 | 7.7 → 100 | 82.5 → 82.5 | 64.7 → 96.2 |
+| es | 742 | 87.7 → 98.1 | 96.9 → 96.9 | 31.8 → 95.5 | 88.8 → 88.8 | 88.1 → 96.8 |
+| fi | 385 | 80.0 → 100 | 100 → 100 | 4.6 → 98.5 | 95.0 → 95.0 | 73.0 → 99.2 |
 | fo | 333 | 74.0 → 100 | 100 → 100 | 61.5 → 100 | 87.5 → 87.5 | 81.4 → 98.5 |
 | fr | 1251 | 83.7 → 98.5 | 86.3 → 86.3 | 19.6 → 94.1 | 83.3 → 83.3 | 81.7 → 93.6 |
 | gb | 1010 | 61.3 → 98.1 | 100 → 100 | 16.1 → 96.8 | 88.0 → 88.0 | 70.2 → 97.4 |
 | gg | 857 | 77.0 → 99.8 | 100 → 100 | 80.0 → 100 | 93.0 → 93.0 | 84.2 → 99.1 |
+| gi | 416 | 94.6 → 98.2 | – | – | 98.8 → 98.8 | 95.4 → 98.3 |
 | gr | 496 | 69.3 → 99.3 | 100 → 100 | 43.0 → 93.5 | 82.5 → 82.5 | 70.4 → 97.0 |
 | hr | 382 | 82.1 → 97.5 | 96.3 → 96.3 | 13.6 → 95.5 | 80.0 → 80.0 | 80.9 → 95.3 |
 | hu | 531 | 76.3 → 96.3 | 100 → 100 | 3.7 → 98.8 | 80.0 → 80.0 | 70.1 → 95.9 |
@@ -35,12 +39,16 @@ index it built, "after" this branch's with its own. Recall@1 in percent: the fir
 | im | 801 | 62.1 → 99.4 | 100 → 100 | 0.0 → 100 | 91.0 → 91.0 | 74.0 → 98.5 |
 | is | 412 | 68.5 → 99.5 | 98.8 → 98.8 | 22.8 → 100 | 85.0 → 85.0 | 65.8 → 98.1 |
 | je | 793 | 65.1 → 98.6 | 100 → 100 | – | 92.0 → 92.0 | 77.3 → 98.1 |
+| lt | 418 | 83.8 → 93.3 | 100 → 100 | 15.5 → 100 | 67.5 → 67.5 | 75.8 → 93.1 |
+| lv | 546 | 94.4 → 98.4 | 100 → 100 | 23.6 → 100 | 97.5 → 97.5 | 81.7 → 98.9 |
 | mc | 837 | 91.4 → 99.3 | 100 → 100 | 66.7 → 100 | 96.0 → 96.0 | 92.1 → 98.7 |
 | me | 411 | 81.3 → 98.8 | 98.8 → 98.8 | 3.9 → 98.0 | 90.0 → 90.0 | 75.9 → 97.8 |
 | mk | 444 | 70.1 → 91.0 | 100 → 100 | 68.8 → 98.8 | 90.0 → 90.0 | 77.0 → 93.9 |
 | mt | 459 | 93.9 → 99.6 | 100 → 100 | 38.9 → 99.1 | 87.5 → 87.5 | 81.5 → 98.5 |
+| no | 413 | 57.1 → 100 | 100 → 100 | 23.1 → 92.3 | 95.0 → 95.0 | 68.0 → 99.3 |
 | pl | 1159 | 72.8 → 97.5 | 91.5 → 91.5 | 45.8 → 94.9 | 81.0 → 81.0 | 75.3 → 94.9 |
 | pt | 427 | 77.6 → 99.3 | 100 → 100 | 26.7 → 100 | 87.5 → 87.5 | 79.2 → 98.4 |
+| se | 428 | 76.8 → 98.6 | 100 → 100 | 17.9 → 100 | 92.5 → 92.5 | 78.7 → 98.4 |
 | si | 429 | 82.9 → 99.2 | 100 → 100 | 31.9 → 98.6 | 80.0 → 80.0 | 77.6 → 97.4 |
 | sk | 610 | 71.8 → 98.8 | 100 → 100 | 21.7 → 95.0 | 78.0 → 78.0 | 72.0 → 96.9 |
 
@@ -51,10 +59,17 @@ answers); their slowest queries got faster (p99 105 → 27 ms and 113 → 32 ms)
 
 Czechia, Slovakia, Denmark and Hungary (2,287 queries) went from 71.7 to 97.2 %, with 585 won and one lost, whose answer now is
 another entry of that house number in OSM, 15 m away. Addresses with one of a house's two numbers ("Nachajky 28, Krivany") went from 0 to 99 %. This run also
-showed a mistake that is still open: "ul. Kutina 21/9" answers house 10/21 next door, because without its "ul." the query is only
-searched as number 21, flat 9 ("Kutina 21/9" is right).
+showed a mistake: "ul. Kutina 21/9" answered house 10/21 next door, because without its "ul." the query was only searched as
+number 21, flat 9. Now "21/9" (and "16-14") is tried as one house's number first; the table is from before that.
 
-**Not measured yet:** BA BY EE ES FI GE GI IT LT LV MD NO RO RS RU SE SM TR UA VA XK. They have their row in the table, but
+Spain and Gibraltar (1,158 queries) went from 90.8 to 97.3 %, with 78 won and two lost: one address in Gibraltar whose house number
+in OSM is "1 Alectoris Lane".
+
+The Baltic states, Norway, Sweden and Finland (2,615 queries): none lost, 574 won. This run showed that a Norwegian dwelling number
+("Svegane 62, H0201, Os") hid the house, 0 of 40. It is in Norway's row now (`flats`), and the table has Norway measured again with it
+(40 of 40, none of the 413 lost). What is left in Lithuania is mostly villages whose houses have no street: "Rokoniai g. 9" isn't written there.
+
+**Not measured yet:** BA BY GE IT MD RO RS RU SM TR UA VA XK. They have their row in the table, but
 nobody has compared their real addresses before and after.
 
 What the kinds of query are (the 14 small countries):
@@ -89,6 +104,23 @@ understood no longer needs the typo-tolerant search, the expensive one.
 
 **The phone's offline search** (region file 19–24.2° E, 37.6–43.4° N: Albania, North Macedonia, parts of Greece, Bulgaria and
 Montenegro; 1,340 queries, `OfflineEvalServer`): no query that the server gets right and the phone doesn't, 2 the other way round.
+
+## Street words in two languages
+
+Spain's register writes "Calle", "Avenida", "Plaza" where OSM has the sign's "Carrer", "Avinguda", "Plaça" or the Basque "kalea";
+Estonia's writes "Kalda tänav" where OSM has "Kalda". The words for each kind of street are one list per country (`kinds` in
+`countries.json`), for the search and for comparing the registers with OSM. Measured on Barcelona, the Maresme, A Coruña and
+Bizkaia and on the Harju and Tartu counties, with the same index for both programs:
+
+| queries | | without the lists | with |
+|---|---:|---:|---:|
+| Spanish addresses with the street word in the other language ("calle de Fonteta 47, Barcelona") | 200 | 66.0 | 98.0 |
+| Estonian addresses with "tänav" or "tn" | 200 | 94.0 | 100 |
+| all kinds of queries there | 3,878 | 95.2 | 97.4 |
+| addresses of Estonia's register (70.6 % of them are in OSM) | 524 | 65.8 | 67.9 |
+
+None of the 3,878 is lost. Half of the gain in Barcelona is the house numbers: its registers' "94-90" was cut to 94 as soon as a
+word had to be read another way.
 
 ## Which languages an index of Europe needs
 

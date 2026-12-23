@@ -149,6 +149,7 @@
         "country": null,
         "same": {},
         "seps": "    ",
+        "whole": null,
         "words": [
           "strasse",
           "7",
@@ -499,6 +500,7 @@
         "country": null,
         "same": {},
         "seps": "   ",
+        "whole": null,
         "words": [
           "munzgasse",
           "9",
@@ -590,6 +592,7 @@
           ]
         },
         "seps": "    , ",
+        "whole": null,
         "words": [
           "bd",
           "de",
@@ -819,7 +822,61 @@
       {
         "country": null,
         "same": {},
+        "seps": "  //, ",
+        "whole": [
+          [
+            1,
+            "12/3",
+            [
+              "mariahilferstrasse",
+              "5",
+              "1060",
+              "wien"
+            ]
+          ],
+          [
+            1,
+            "12/3",
+            [
+              "mariahilferstrasse",
+              "5",
+              "wien"
+            ]
+          ],
+          [
+            1,
+            "12-3",
+            [
+              "mariahilferstrasse",
+              "5",
+              "1060",
+              "wien"
+            ]
+          ],
+          [
+            1,
+            "12-3",
+            [
+              "mariahilferstrasse",
+              "5",
+              "wien"
+            ]
+          ]
+        ],
+        "words": [
+          "mariahilferstrasse",
+          "12",
+          "3",
+          "5",
+          "1060",
+          "wien"
+        ]
+      },
+      {
+        "country": null,
+        "same": {},
         "seps": "   , ",
+        "whole": null,
         "words": [
           "mariahilfer",
           "strasse",
@@ -832,6 +889,7 @@
         "country": null,
         "same": {},
         "seps": "  , ",
+        "whole": null,
         "words": [
           "mariahilferstrasse",
           "12",
@@ -876,6 +934,7 @@
         "country": null,
         "same": {},
         "seps": "  ",
+        "whole": null,
         "words": [
           "hauptstrasse",
           "8a"
@@ -912,6 +971,7 @@
         "country": null,
         "same": {},
         "seps": "   ",
+        "whole": null,
         "words": [
           "hauptstrasse",
           "12",
@@ -937,6 +997,7 @@
           ]
         },
         "seps": "  ",
+        "whole": null,
         "words": [
           "st",
           "gallen"
@@ -1118,6 +1179,7 @@
         "country": null,
         "same": {},
         "seps": "  ,   ",
+        "whole": null,
         "words": [
           "vinohradska",
           "1234",
@@ -1172,10 +1234,12 @@
         "country": null,
         "same": {
           "ulice": [
+            "ulica",
             "ul"
           ]
         },
         "seps": "   , ",
+        "whole": null,
         "words": [
           "ulice",
           "vinohradska",
@@ -1188,6 +1252,7 @@
         "country": null,
         "same": {},
         "seps": "  , ",
+        "whole": null,
         "words": [
           "vinohradska",
           "12",
@@ -1231,6 +1296,7 @@
         "country": null,
         "same": {},
         "seps": "  ,  ",
+        "whole": null,
         "words": [
           "hlavna",
           "12",
@@ -1270,6 +1336,7 @@
         "country": null,
         "same": {},
         "seps": " . ",
+        "whole": null,
         "words": [
           "lhota",
           "ev",
@@ -1397,6 +1464,7 @@
           ]
         },
         "seps": "   ,- ",
+        "whole": null,
         "words": [
           "ul",
           "dluga",
@@ -1410,6 +1478,7 @@
         "country": null,
         "same": {},
         "seps": "  ,- ",
+        "whole": null,
         "words": [
           "dluga",
           "5",
@@ -1420,6 +1489,330 @@
       }
     ],
     "seps": "     ,- "
+  },
+  {
+    "countries": "cz sk pl hu ro bg gr",
+    "in": "ul. Kutina 21/9, Hruštín",
+    "postcodes": [],
+    "readings": [
+      [
+        2,
+        "21/9",
+        [
+          "ul",
+          "kutina",
+          "hrustin"
+        ]
+      ],
+      [
+        2,
+        "21-9",
+        [
+          "ul",
+          "kutina",
+          "hrustin"
+        ]
+      ],
+      [
+        2,
+        "21",
+        [
+          "ul",
+          "kutina",
+          "hrustin"
+        ]
+      ],
+      [
+        2,
+        "21",
+        [
+          "ul",
+          "kutina",
+          "9",
+          "hrustin"
+        ]
+      ],
+      [
+        3,
+        "9",
+        [
+          "ul",
+          "kutina",
+          "21",
+          "hrustin"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "same": {
+          "ul": [
+            "ulitsa",
+            "ulice",
+            "ulica"
+          ]
+        },
+        "seps": "   /,",
+        "whole": [
+          [
+            2,
+            "21/9",
+            [
+              "ul",
+              "kutina",
+              "hrustin"
+            ]
+          ],
+          [
+            2,
+            "21-9",
+            [
+              "ul",
+              "kutina",
+              "hrustin"
+            ]
+          ]
+        ],
+        "words": [
+          "ul",
+          "kutina",
+          "21",
+          "9",
+          "hrustin"
+        ]
+      },
+      {
+        "country": null,
+        "same": {},
+        "seps": "  /,",
+        "whole": [
+          [
+            1,
+            "21/9",
+            [
+              "kutina",
+              "hrustin"
+            ]
+          ],
+          [
+            1,
+            "21-9",
+            [
+              "kutina",
+              "hrustin"
+            ]
+          ]
+        ],
+        "words": [
+          "kutina",
+          "21",
+          "9",
+          "hrustin"
+        ]
+      },
+      {
+        "country": null,
+        "same": {
+          "ul": [
+            "ulitsa",
+            "ulice",
+            "ulica"
+          ]
+        },
+        "seps": "   ,",
+        "whole": null,
+        "words": [
+          "ul",
+          "kutina",
+          "21",
+          "hrustin"
+        ]
+      },
+      {
+        "country": null,
+        "same": {},
+        "seps": "  ,",
+        "whole": null,
+        "words": [
+          "kutina",
+          "21",
+          "hrustin"
+        ]
+      }
+    ],
+    "seps": "   /,"
+  },
+  {
+    "countries": "cz sk pl hu ro bg gr",
+    "in": "ul. Polna 35/1 m. 2",
+    "postcodes": [],
+    "readings": [
+      [
+        2,
+        "35/1",
+        [
+          "ul",
+          "polna",
+          "m",
+          "2"
+        ]
+      ],
+      [
+        2,
+        "35-1",
+        [
+          "ul",
+          "polna",
+          "m",
+          "2"
+        ]
+      ],
+      [
+        2,
+        "35",
+        [
+          "ul",
+          "polna",
+          "m",
+          "2"
+        ]
+      ],
+      [
+        2,
+        "35",
+        [
+          "ul",
+          "polna",
+          "1",
+          "m",
+          "2"
+        ]
+      ],
+      [
+        3,
+        "1m",
+        [
+          "ul",
+          "polna",
+          "35",
+          "2"
+        ]
+      ],
+      [
+        3,
+        "1",
+        [
+          "ul",
+          "polna",
+          "35",
+          "m",
+          "2"
+        ]
+      ],
+      [
+        5,
+        "2",
+        [
+          "ul",
+          "polna",
+          "35",
+          "1",
+          "m"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "same": {
+          "ul": [
+            "ulitsa",
+            "ulice",
+            "ulica"
+          ]
+        },
+        "seps": "   /",
+        "whole": [
+          [
+            2,
+            "35/1",
+            [
+              "ul",
+              "polna"
+            ]
+          ],
+          [
+            2,
+            "35-1",
+            [
+              "ul",
+              "polna"
+            ]
+          ]
+        ],
+        "words": [
+          "ul",
+          "polna",
+          "35",
+          "1"
+        ]
+      },
+      {
+        "country": null,
+        "same": {},
+        "seps": "  /",
+        "whole": [
+          [
+            1,
+            "35/1",
+            [
+              "polna"
+            ]
+          ],
+          [
+            1,
+            "35-1",
+            [
+              "polna"
+            ]
+          ]
+        ],
+        "words": [
+          "polna",
+          "35",
+          "1"
+        ]
+      },
+      {
+        "country": null,
+        "same": {
+          "ul": [
+            "ulitsa",
+            "ulice",
+            "ulica"
+          ]
+        },
+        "seps": "   ",
+        "whole": null,
+        "words": [
+          "ul",
+          "polna",
+          "35"
+        ]
+      },
+      {
+        "country": null,
+        "same": {},
+        "seps": "  ",
+        "whole": null,
+        "words": [
+          "polna",
+          "35"
+        ]
+      }
+    ],
+    "seps": "   /  "
   },
   {
     "countries": "cz sk pl hu ro bg gr",
@@ -1527,6 +1920,7 @@
           ]
         },
         "seps": "   /, ",
+        "whole": null,
         "words": [
           "fo",
           "u",
@@ -1578,6 +1972,7 @@
           ]
         },
         "seps": "   ,",
+        "whole": null,
         "words": [
           "str",
           "lunga",
@@ -1589,6 +1984,7 @@
         "country": null,
         "same": {},
         "seps": "  ,",
+        "whole": null,
         "words": [
           "lunga",
           "12",
@@ -1670,6 +2066,7 @@
           ]
         },
         "seps": "   , ",
+        "whole": null,
         "words": [
           "ул",
           "витоша",
@@ -1682,6 +2079,7 @@
         "country": null,
         "same": {},
         "seps": "  , ",
+        "whole": null,
         "words": [
           "витоша",
           "10",
@@ -1748,6 +2146,7 @@
           ]
         },
         "seps": "   ",
+        "whole": null,
         "words": [
           "bdul",
           "unirii",
@@ -1862,6 +2261,7 @@
         "country": null,
         "same": {},
         "seps": ",  ,  ",
+        "whole": null,
         "words": [
           "10",
           "downing",
@@ -1909,6 +2309,7 @@
           ]
         },
         "seps": "    ",
+        "whole": null,
         "words": [
           "10",
           "downing",
@@ -2063,6 +2464,7 @@
         "country": null,
         "same": {},
         "seps": "   , ",
+        "whole": null,
         "words": [
           "vesterbro",
           "gade",
@@ -2075,6 +2477,7 @@
         "country": null,
         "same": {},
         "seps": "  , ",
+        "whole": null,
         "words": [
           "vesterbrogade",
           "12",
@@ -2206,6 +2609,7 @@
           ]
         },
         "seps": "   ",
+        "whole": null,
         "words": [
           "gl",
           "kongevej",
@@ -2231,6 +2635,59 @@
     ],
     "rewrites": [],
     "seps": "  ,"
+  },
+  {
+    "countries": "gb ie dk se no fi is fo",
+    "in": "Storgata 12, H0201, 2406 Elverum",
+    "postcodes": [
+      "2406"
+    ],
+    "readings": [
+      [
+        1,
+        "12",
+        [
+          "storgata",
+          "h0201",
+          "2406",
+          "elverum"
+        ]
+      ],
+      [
+        1,
+        "12",
+        [
+          "storgata",
+          "h0201",
+          "elverum"
+        ]
+      ],
+      [
+        3,
+        "2406",
+        [
+          "storgata",
+          "12",
+          "h0201",
+          "elverum"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "same": {},
+        "seps": "  , ",
+        "whole": null,
+        "words": [
+          "storgata",
+          "12",
+          "2406",
+          "elverum"
+        ]
+      }
+    ],
+    "seps": "  ,, "
   },
   {
     "countries": "es pt it fr ad mt ee lv lt ua",
@@ -2347,10 +2804,13 @@
           "c": [
             "carrer",
             "calle",
+            "rua",
+            "kalea",
             "cl"
           ]
         },
         "seps": "   , ",
+        "whole": null,
         "words": [
           "c",
           "mayor",
@@ -2363,6 +2823,7 @@
         "country": null,
         "same": {},
         "seps": "  , ",
+        "whole": null,
         "words": [
           "mayor",
           "1",
@@ -2385,10 +2846,13 @@
           "avda": [
             "avinguda",
             "avenida",
+            "etorbidea",
+            "av",
             "avd"
           ]
         },
         "seps": "   ",
+        "whole": null,
         "words": [
           "avda",
           "de",
@@ -2401,10 +2865,13 @@
           "avda": [
             "avinguda",
             "avenida",
+            "etorbidea",
+            "av",
             "avd"
           ]
         },
         "seps": "  ",
+        "whole": null,
         "words": [
           "avda",
           "de"
@@ -2433,6 +2900,7 @@
         "country": "gr",
         "same": {},
         "seps": "  ,",
+        "whole": null,
         "words": [
           "ermou",
           "10",
@@ -2482,7 +2950,26 @@
         ]
       ]
     ],
-    "rewrites": [],
+    "rewrites": [
+      {
+        "country": null,
+        "same": {
+          "ru": [
+            "r"
+          ]
+        },
+        "seps": "      ",
+        "whole": null,
+        "words": [
+          "5",
+          "ru",
+          "du",
+          "lac",
+          "1003",
+          "lausanne"
+        ]
+      }
+    ],
     "seps": "      "
   },
   {
@@ -2495,11 +2982,15 @@
         "country": null,
         "same": {
           "calle": [
+            "carrer",
+            "rua",
+            "kalea",
             "c",
             "cl"
           ]
         },
         "seps": "  ,",
+        "whole": null,
         "words": [
           "calle",
           "mayor",
@@ -2510,6 +3001,7 @@
         "country": null,
         "same": {},
         "seps": " ,",
+        "whole": null,
         "words": [
           "mayor",
           "madrid"
@@ -2517,6 +3009,195 @@
       }
     ],
     "seps": "   /,"
+  },
+  {
+    "countries": "es pt it fr ad mt ee lv lt ua",
+    "in": "Plaza Mayor 3, Vic",
+    "postcodes": [],
+    "readings": [
+      [
+        2,
+        "3",
+        [
+          "plaza",
+          "mayor",
+          "vic"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "same": {
+          "plaza": [
+            "placa",
+            "praza",
+            "enparantza",
+            "pl",
+            "pza",
+            "plza",
+            "pca"
+          ]
+        },
+        "seps": "   ,",
+        "whole": null,
+        "words": [
+          "plaza",
+          "mayor",
+          "3",
+          "vic"
+        ]
+      }
+    ],
+    "seps": "   ,"
+  },
+  {
+    "countries": "es pt it fr ad mt ee lv lt ua",
+    "in": "Calle Mayor 94-90, Vic",
+    "postcodes": [],
+    "readings": [
+      [
+        2,
+        "94/90",
+        [
+          "calle",
+          "mayor",
+          "vic"
+        ]
+      ],
+      [
+        2,
+        "94-90",
+        [
+          "calle",
+          "mayor",
+          "vic"
+        ]
+      ],
+      [
+        2,
+        "94",
+        [
+          "calle",
+          "mayor",
+          "90",
+          "vic"
+        ]
+      ],
+      [
+        3,
+        "90",
+        [
+          "calle",
+          "mayor",
+          "94",
+          "vic"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "same": {
+          "calle": [
+            "carrer",
+            "rua",
+            "kalea",
+            "c",
+            "cl"
+          ]
+        },
+        "seps": "   -,",
+        "whole": [
+          [
+            2,
+            "94/90",
+            [
+              "calle",
+              "mayor",
+              "vic"
+            ]
+          ],
+          [
+            2,
+            "94-90",
+            [
+              "calle",
+              "mayor",
+              "vic"
+            ]
+          ]
+        ],
+        "words": [
+          "calle",
+          "mayor",
+          "94",
+          "90",
+          "vic"
+        ]
+      },
+      {
+        "country": null,
+        "same": {},
+        "seps": "  -,",
+        "whole": [
+          [
+            1,
+            "94/90",
+            [
+              "mayor",
+              "vic"
+            ]
+          ],
+          [
+            1,
+            "94-90",
+            [
+              "mayor",
+              "vic"
+            ]
+          ]
+        ],
+        "words": [
+          "mayor",
+          "94",
+          "90",
+          "vic"
+        ]
+      },
+      {
+        "country": null,
+        "same": {
+          "calle": [
+            "carrer",
+            "rua",
+            "kalea",
+            "c",
+            "cl"
+          ]
+        },
+        "seps": "   ,",
+        "whole": null,
+        "words": [
+          "calle",
+          "mayor",
+          "94",
+          "vic"
+        ]
+      },
+      {
+        "country": null,
+        "same": {},
+        "seps": "  ,",
+        "whole": null,
+        "words": [
+          "mayor",
+          "94",
+          "vic"
+        ]
+      }
+    ],
+    "seps": "   -,"
   },
   {
     "countries": "es pt it fr ad mt ee lv lt ua",
@@ -2551,12 +3232,31 @@
         "country": null,
         "same": {
           "rua": [
+            "calle",
+            "carrer",
+            "kalea",
+            "c",
+            "cl",
             "r"
           ]
         },
         "seps": "   ,- ",
+        "whole": null,
         "words": [
           "rua",
+          "augusta",
+          "24",
+          "1100",
+          "053",
+          "lisboa"
+        ]
+      },
+      {
+        "country": null,
+        "same": {},
+        "seps": "  ,- ",
+        "whole": null,
+        "words": [
           "augusta",
           "24",
           "1100",
@@ -2629,12 +3329,31 @@
         "country": null,
         "same": {
           "rua": [
+            "calle",
+            "carrer",
+            "kalea",
+            "c",
+            "cl",
             "r"
           ]
         },
         "seps": "     ,",
+        "whole": null,
         "words": [
           "rua",
+          "17",
+          "de",
+          "setembro",
+          "2",
+          "amadora"
+        ]
+      },
+      {
+        "country": null,
+        "same": {},
+        "seps": "    ,",
+        "whole": null,
+        "words": [
           "17",
           "de",
           "setembro",
@@ -2691,12 +3410,18 @@
         "same": {
           "pza": [
             "plaza",
+            "placa",
+            "praza",
+            "enparantza",
+            "pl",
             "plza",
+            "pca",
             "piazza",
             "pzza"
           ]
         },
         "seps": "   , ",
+        "whole": null,
         "words": [
           "pza",
           "roma",
@@ -2777,7 +3502,28 @@
         ]
       ]
     ],
-    "rewrites": [],
+    "rewrites": [
+      {
+        "country": null,
+        "same": {
+          "ru": [
+            "r"
+          ]
+        },
+        "seps": "      , ",
+        "whole": null,
+        "words": [
+          "12",
+          "bis",
+          "ru",
+          "de",
+          "la",
+          "paix",
+          "75002",
+          "paris"
+        ]
+      }
+    ],
     "seps": "      , "
   },
   {
@@ -2816,10 +3562,15 @@
         "country": null,
         "same": {
           "carrer": [
-            "c"
+            "c",
+            "calle",
+            "rua",
+            "kalea",
+            "cl"
           ]
         },
         "seps": "   ,   ",
+        "whole": null,
         "words": [
           "carrer",
           "major",
@@ -2834,6 +3585,7 @@
         "country": null,
         "same": {},
         "seps": "  ,   ",
+        "whole": null,
         "words": [
           "major",
           "1",
@@ -2885,6 +3637,7 @@
           ]
         },
         "seps": "  - ,  ",
+        "whole": null,
         "words": [
           "triq",
           "ir",
@@ -2951,6 +3704,7 @@
         "country": null,
         "same": {},
         "seps": "  ,",
+        "whole": null,
         "words": [
           "sopruse",
           "19h",
@@ -3067,6 +3821,7 @@
           ]
         },
         "seps": "   ,,-",
+        "whole": null,
         "words": [
           "brivibas",
           "iela",
@@ -3117,6 +3872,7 @@
           ]
         },
         "seps": "   ,- ",
+        "whole": null,
         "words": [
           "gedimino",
           "pr",
@@ -3175,6 +3931,7 @@
           ]
         },
         "seps": "   ,,",
+        "whole": null,
         "words": [
           "вул",
           "хрещатик",
@@ -3187,6 +3944,7 @@
         "country": null,
         "same": {},
         "seps": "  ,,",
+        "whole": null,
         "words": [
           "хрещатик",
           "1",

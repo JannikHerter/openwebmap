@@ -270,6 +270,10 @@ internal fun hnOneOfTwo(hn: String, want: String): Int? {
     }
 }
 
+/** The readings of a rewrite whose "35/5" is one house's number: none of 35 or 5 alone, nor of the 3 in "3 Maja 35/5". */
+internal fun wholeReadings(q: QueryWords, rules: AddressRules): List<Triple<Int, String, List<String>>> =
+    hnReadings(q, rules).filter { (i, hn, _) -> !isNumberPair(q, i) && isNumberPair(q, i + 1) && ('/' in hn || '-' in hn) }
+
 /**
  * Ways to read a query with house numbers: (index of the number word, the number, the other
  * words). [rules]: the postcodes and house numbers of the region's countries. (search.rs `hn_readings`)
@@ -678,18 +682,27 @@ class OfflineSearch(val index: RegionIndex) {
         fun missing() = !strong || (house && hits0.none { it.target.isHn })
         if (missing()) {
             val others = listOfNotNull(latin(raw)?.let { Rewrite(QueryWords.of(it), emptyMap()) }) + index.rules.rewrites(typed)
+            // a house "11/3" somewhere doesn't end the search for number 11, flat 3 of the street
+            // typed: the scores decide, and between equals the whole number
+            var enough = strong
+            var foundHouse = hits0.any { it.target.isHn }
             for (r in others) {
-                if (!missing()) break
+                if (enough && (!house || foundHouse)) break
                 val rraw = r.query.words.joinToString(" ") + if (lastPartial) "" else " "
                 // "5 m. 3," without the flat: the number isn't being typed any more
                 val partial = lastPartial && r.query.words.lastOrNull() == words.last()
-                val rctx = Ctx(r.query, partial, if (partial) 1 else 0, emptyList(), Sets(r.same), r.same, r.country)
+                val rctx = Ctx(r.query, partial, if (partial) 1 else 0, emptyList(), Sets(r.same), r.same, r.country, r.whole)
                 val (rfound, rreadings) = gather(p, rctx, false, includes, hasBias, cells)
                 val rq = RerankQuery((if (q.multiTerm) "," else "") + rraw)
                 val scored = score(p, rctx, rq, rfound, rreadings, bias, false, false)
-                val more = scored.hits.filter { h -> hits0.none { it.target == h.target } }
-                for (h in more) h.score -= W.SPLIT
-                strong = strong || scored.strong
+                val found = if (r.whole) scored.hits.filter { it.target.isHn } else scored.hits
+                val more = found.filter { h -> hits0.none { it.target == h.target } }
+                for (h in more) h.score -= if (r.whole) W.SPLIT - 0.05 else W.SPLIT
+                strong = strong || (scored.strong && found.isNotEmpty())
+                if (!r.whole) {
+                    enough = enough || scored.strong
+                    foundHouse = foundHouse || found.any { it.target.isHn }
+                }
                 seen += rfound.keys
                 hits0 = (hits0 + more).sortedWith(compareByDescending<Hit> { it.score }.thenBy { it.target })
             }
@@ -762,7 +775,7 @@ class OfflineSearch(val index: RegionIndex) {
             addFound(found, pool(ids, false), 5, 3, false)
         }
         // streets for "street number" readings (hidden streets too)
-        val readings = hnReadings(ctx.query, index.rules)
+        val readings = if (ctx.whole) wholeReadings(ctx.query, index.rules) else hnReadings(ctx.query, index.rules)
         val asked = HashSet<Pair<Int, List<String>>>()
         for ((i, _, rest) in readings) {
             // ("18/2" and "18-2" are numbers of the same streets)
@@ -871,6 +884,8 @@ class OfflineSearch(val index: RegionIndex) {
         val same: SameWords = emptyMap(),
         /** only places in this country, which the query named */
         val country: String? = null,
+        /** `Rewrite.whole` */
+        val whole: Boolean = false,
     ) {
         val words: List<String> get() = query.words
 
