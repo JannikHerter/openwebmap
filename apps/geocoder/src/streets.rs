@@ -118,7 +118,7 @@ const SAME: &[&str] = &[
     "saint st",
     "doctor dr dtor doutor dottor dottore dott docteur doktor doktora",
     "doctora dra doutora dottoressa",
-    "general gral gen generale",
+    "general gral gen generale generala",
     "comandante cmdt",
     "marques mq",
     "frei fr",
@@ -149,7 +149,7 @@ fn build(kinds: Kinds, romance: bool, two_numbers: bool) -> Rules {
         small: if romance { SMALL.split_whitespace().map(key).collect() } else { HashSet::new() },
         same: SAME
             .iter()
-            .flat_map(|l| l.split(' ').map(|w| (key(w), l.split(' ').next().unwrap_or_default().to_string())))
+            .flat_map(|l| l.split(' ').map(|w| (key(w), key(l.split(' ').next().unwrap_or_default()))))
             .collect(),
         romance,
         two_numbers,
@@ -249,7 +249,8 @@ fn same_word(a: &str, b: &str) -> bool {
         b.starts_with(a)
             && (a.chars().count() == 1 && a.chars().all(char::is_alphabetic) || BEGINNINGS.split(' ').any(|w| w == a))
     };
-    a == b || short_of(a, b) || short_of(b, a)
+    // ("Via I Maggio"; only here, since an "I." may be an initial too)
+    a == b || short_of(a, b) || short_of(b, a) || matches!((a, b), ("1", "i") | ("i", "1"))
 }
 
 impl Street {
@@ -338,12 +339,26 @@ mod tests {
         assert!(same("it", "Via D'Azeglio", "Via Azeglio"));
         assert!(same("es", "Carrer Església", "Carrer de l'Església"));
         assert!(same("es", "Calle Pi y Margall", "Carrer de Pi i Margall"));
+        assert!(same("es", "Calle Ntra Sra del Pilar", "Calle Nuestra Señora del Pilar"));
+        assert!(same("it", "Via I Maggio", "Via 1 Maggio") && same("it", "Via I Maggio", "Via Primo Maggio"));
         assert!(same("pt", "Rua S João", "Rua de São João"));
         assert!(same("pt", "Rua D João II", "Rua Dom João II"));
         assert!(same("pt", "Rua 1 de Maio", "Rua 1º de Maio") && same("pt", "Rua 1 Maio", "Rua Primeiro de Maio"));
         assert!(same("pt", "Rua Dr António Sá", "Rua Doutor António Sá"));
         assert!(same("hr", "Ulica sv. Nikole", "Ulica svetog Nikole"));
         assert!(same("pl", "Kwiatowa", "ulica Kwiatowa"));
+    }
+
+    #[test]
+    fn looks_a_street_up_by_the_words_of_every_spelling() {
+        let words = |cc: &str, name: &str| {
+            let r = rules(cc).unwrap();
+            r.search_words(&r.street(name).unwrap())
+        };
+        assert_eq!(words("es", "Calle Ntra Sra del Pilar"), ["pilar"]);
+        assert_eq!(words("es", "Calle Nuestra Señora del Pilar"), ["pilar"]);
+        assert_eq!(words("it", "Via Gen. A. Manzoni"), ["manzoni"]);
+        assert_eq!(words("it", "Via Genova"), ["genova"]);
     }
 
     #[test]
