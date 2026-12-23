@@ -573,7 +573,7 @@ class RouterTest {
             return toRoute(VTrip(listOf(leg)), "r", TravelMode.CAR) { "" }.crossesBorder
         }
         assertTrue(crosses(simbach, braunau))
-        // A point on the wrong side of the simplified outline in a named stretch isn't evidence.
+        // A named stretch is where the router says, however close to the border.
         assertFalse(crosses(braunau, simbach))
     }
 

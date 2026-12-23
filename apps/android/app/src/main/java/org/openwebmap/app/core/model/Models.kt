@@ -197,6 +197,8 @@ data class Route(
     val hasHighway: Boolean = false,
     val hasFerry: Boolean = false,
     val crossesBorder: Boolean = false,
+    /** The countries it goes through ("de"); empty when the router doesn't say. */
+    val countries: Set<String> = emptySet(),
     /** The most important street names along the route, for "via ..." labels. */
     val via: List<String> = emptyList(),
     /** Metres along each named road ("B31" → 21000), to tell similar routes apart. */

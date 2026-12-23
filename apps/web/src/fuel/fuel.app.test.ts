@@ -132,7 +132,7 @@ test("Belgian gas stations show the official maximum prices", async () => {
   await waitFor(() => expect($(".fuel-info")).not.toBeNull());
   const card = $(".fuel-info") as HTMLElement;
   expect(card.textContent).toContain("Maximum prices");
-  expect(card.textContent).toContain("Official maximum prices in Belgium from Dec 5");
+  expect(card.textContent).toContain("Belgium: official maximum prices from Dec 5");
   expect(card.textContent).toMatch(/Diesel.*2\.223 €/);
   // the source's page and its licence, each a link
   const links = within(card).getAllByRole<HTMLAnchorElement>("link");

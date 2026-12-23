@@ -2735,7 +2735,7 @@ open class AppFlowTest : AppTest() {
         fakeHttp().noTransitRoute = true
         runBlocking { phone.moveTo(LngLat(9.7471, 47.5031)) } // Bregenz
         refresh.performClick()
-        waitForText(app.getString(R.string.transitNotInAustria))
+        waitForText(app.getString(R.string.transitNotIn, "Austria"))
     }
 
     @Test

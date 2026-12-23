@@ -255,7 +255,7 @@
     <string name="opensAt">opent om %1$s</string>
     <string name="options">Opties</string>
     <string name="optionsOn">%1$s actief</string>
-    <string name="outsideRegion">Geen route: OpenWebMap dekt Duitsland, Oostenrijk, Zwitserland, Liechtenstein en de Benelux.</string>
+    <string name="outsideRegion">Geen route: OpenWebMap dekt dit land nog niet (%1$s).</string>
     <string name="outsideRoutingArea">Een tussenstop of eindpunt valt buiten het gebied waar OpenWebMap routes kan plannen.</string>
     <string name="parking">Parkeren</string>
     <string name="pharmacy">Apotheken</string>
@@ -985,11 +985,8 @@
     <string name="avoidsAClosure">Vermijdt een wegafsluiting</string>
     <string name="avoidsClosure">Vermijdt een afsluiting op %1$s</string>
     <string name="trafficPartlyUnknown">Voor een deel van deze route zijn er geen live verkeersgegevens.</string>
-    <string name="transitNotInBelgium">Openbaar vervoer in België is nog niet beschikbaar: de dienstregelingen ontbreken in OpenWebMap.</string>
-    <string name="transitPartlyBelgium">Belgische bussen, trams en treinen zijn nog niet opgenomen: hier staan alleen grensoverschrijdende treinen.</string>
-    <string name="transitNotInAustria">Openbaar vervoer in Oostenrijk is nog niet beschikbaar: de dienstregelingen ontbreken in OpenWebMap.</string>
-    <string name="transitPartlyAustria">Oostenrijkse bussen, trams en treinen zijn nog niet opgenomen: hier staan alleen grensoverschrijdende lijnen.</string>
-    <string name="transitTimetablesMissing">Voor deze reis ontbreken lokale dienstregelingen. Sommige internationale verbindingen kunnen wel zichtbaar zijn.</string>
+    <string name="transitNotIn">%1$s: openbaar vervoer is nog niet beschikbaar, de dienstregelingen ontbreken in OpenWebMap.</string>
+    <string name="transitPartlyIn">%1$s: binnenlandse bussen, trams en treinen zijn nog niet opgenomen. Hier staan alleen grensoverschrijdende lijnen.</string>
     <string name="networkInternational">Internationale route</string>
     <string name="networkNational">Landelijke route</string>
     <string name="networkRegional">Regionale route</string>
@@ -1067,8 +1064,7 @@
     <!-- fuel prices (web: fuel/FuelInfo.tsx, FuelComplaintDialog.tsx) -->
     <string name="fuelPrices">Brandstofprijzen</string>
     <string name="fuelMaxPrices">Maximumprijzen</string>
-    <string name="fuelMaxNoteBe">Officiële maximumprijzen in België vanaf %1$s. Tankstations mogen minder vragen.</string>
-    <string name="fuelMaxNoteLu">Officiële maximumprijzen in Luxemburg vanaf %1$s. Tankstations mogen minder vragen.</string>
+    <string name="fuelMaxNote">%1$s: officiële maximumprijzen vanaf %2$s. Tankstations mogen minder vragen.</string>
     <string name="fuelMaxBadge">%1$s maximumprijs %2$s</string>
     <string name="fuelExample">Voorbeeldgegevens, geen echte prijzen</string>
     <string name="fuelReportedFor">Gemeld voor %1$s</string>

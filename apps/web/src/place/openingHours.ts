@@ -1,7 +1,7 @@
 import { HOUR } from "../lib/format.ts";
 import type { LngLat } from "../lib/geo.ts";
 import { locale } from "../lib/i18n.ts";
-import { countryAt, germanStateCode } from "../lib/region.ts";
+import { germanStateCode, loadCountryAt } from "../lib/region.ts";
 import { loadZones } from "../lib/zone.ts";
 import { nextChange, openAt, simpleSchedule, type WeekSchedule } from "./simpleHours.ts";
 
@@ -12,8 +12,8 @@ export interface HolidayRegion {
 }
 
 /** The location object the parser wants (Nominatim's shape). */
-function nominatim(lngLat: LngLat, region: HolidayRegion = {}) {
-  const country = region.country ?? countryAt(lngLat);
+async function nominatim(lngLat: LngLat, region: HolidayRegion = {}) {
+  const country = region.country ?? (await loadCountryAt())?.(lngLat);
   const iso = country === "de" ? germanStateCode(region.state) : undefined;
   return {
     lat: String(lngLat[1]),
@@ -21,7 +21,7 @@ function nominatim(lngLat: LngLat, region: HolidayRegion = {}) {
     address: {
       // the parser has no holidays for Liechtenstein (a "PH" rule would fail): Austria's are
       // the closest (15 August, the Catholic feast days)
-      country_code: country === "li" ? "at" : country,
+      ...(country ? { country_code: country === "li" ? "at" : country } : {}),
       ...(iso ? { "ISO3166-2-lvl4": iso } : {}),
     },
   };
@@ -129,6 +129,50 @@ async function loadParser() {
   return parser.default;
 }
 
+/** The value without its rules for public and school holidays. */
+export const withoutHolidays = (value: string) =>
+  value
+    // "Mo-Sa 09:00-20:00, PH off": a rule of its own after a comma
+    .replace(/((?:\d|off|closed|open|"))\s*,\s*(?=(?:PH|SH)\b)/g, "$1; ")
+    .split(";")
+    // "Mo-Sa,PH,SH 09:00-20:00": some of several days
+    .map((rule) =>
+      rule.replace(/(\w)(?:\s*,\s*(?:PH|SH)\b)+/g, "$1").replace(/\b(?:PH|SH)\s*,\s*/g, ""),
+    )
+    .filter((rule) => !/\b(?:PH|SH)\b/.test(rule))
+    .join(";");
+
+/**
+ * The parsed hours. The library knows the holidays of most countries, not of all (none of the
+ * United Kingdom's without its part, none of Iceland's; school holidays of a few). A value that
+ * needs unknown ones is read without those rules: right on all other days.
+ */
+async function parseHours(
+  OpeningHours: Awaited<ReturnType<typeof loadParser>>,
+  value: string,
+  now: Date,
+  lngLat: LngLat,
+  region?: HolidayRegion,
+) {
+  const place = await nominatim(lngLat, region);
+  const parse = (text: string) => {
+    const oh = new OpeningHours(
+      text,
+      place as never,
+      { locale: locale.split("-")[0] ?? "en", mode: 0 } as never,
+    );
+    // (the calendar is looked up only now)
+    oh.getStateString(now, true);
+    return oh;
+  };
+  if (!/\b(?:PH|SH)\b/.test(value)) return parse(value);
+  try {
+    return parse(value);
+  } catch {
+    return parse(withoutHolidays(value));
+  }
+}
+
 /**
  * Evaluates an OSM `opening_hours` value. Simple values are read here; for the rest the parser
  * library (~1 MB, with holiday calendars) is loaded, only when a place needs it.
@@ -142,21 +186,9 @@ export async function evaluateOpeningHours(
   const simple = simpleSchedule(value);
   if (simple) return simpleInfo(simple, placeNow(Date.now(), zoneAt(lngLat)));
   const OpeningHours = await loadParser();
-  let oh: InstanceType<typeof OpeningHours>;
-  try {
-    oh = new OpeningHours(
-      value,
-      nominatim(lngLat, region) as never,
-      {
-        locale: locale.split("-")[0] ?? "en",
-        mode: 0,
-      } as never,
-    );
-  } catch {
-    return undefined;
-  }
-
   const now = placeNow(Date.now(), zoneAt(lngLat));
+  const oh = await parseHours(OpeningHours, value, now, lngLat, region).catch(() => undefined);
+  if (!oh) return undefined;
   const stateString = oh.getStateString(now, true);
   const info: OpeningInfo = {
     state: stateString === "open" ? "open" : stateString === "closed" ? "closed" : "unknown",
@@ -234,14 +266,7 @@ export async function evaluateOpenStates(
     const now = nowAt(item.lngLat);
     const horizon = new Date(now.getTime() + 8 * 86_400_000);
     try {
-      const oh = new OpeningHours(
-        item.value,
-        nominatim(item.lngLat, item.region) as never,
-        {
-          locale: locale.split("-")[0] ?? "en",
-          mode: 0,
-        } as never,
-      );
+      const oh = await parseHours(OpeningHours, item.value, now, item.lngLat, item.region);
       const s = oh.getStateString(now, true);
       const state: OpenState = {
         state: s === "open" ? "open" : s === "closed" ? "closed" : "unknown",

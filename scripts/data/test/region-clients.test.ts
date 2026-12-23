@@ -3,100 +3,13 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { REGION } from "../../../apps/places/src/region.ts";
-import { countryLookup } from "../../../apps/web/src/lib/region.ts";
-import { ADDITIONAL_AREAS } from "../../../apps/web/src/lib/region-areas.ts";
-import type { Position } from "../../../packages/shared/src/index.ts";
-import {
-  INITIAL_BOX,
-  REGION_BOX,
-  REGION_CODES,
-  ROAD_ROUTE_LIMIT_M,
-} from "../../../packages/shared/src/region.ts";
-import { clientRegion, countryAreas, readRegion } from "../region-clients.ts";
+import { CLIENT_FILES, clientRegion, readRegion } from "../region-clients.ts";
 
 it("keeps places, web and Android settings in step with regions.sh", () => {
-  const region = readRegion();
-  expect(region).toEqual({
-    countries: REGION_CODES,
-    bounds: REGION_BOX,
-    roadLimit: ROAD_ROUTE_LIMIT_M,
-  });
-  expect([REGION.west, REGION.south, REGION.east, REGION.north]).toEqual(region.bounds);
-  const android = join(
-    import.meta.dirname,
-    "../../../apps/android/app/src/main/java/org/openwebmap/app/core/geo/RegionData.kt",
-  );
-  const { kt, view } = clientRegion(region, ADDITIONAL_AREAS);
-  expect(INITIAL_BOX).toEqual(view);
-  expect(readFileSync(android, "utf8")).toBe(kt);
-});
-
-const region = {
-  countries: ["de", "nl", "be", "lu", "at", "ch", "li", "fr"],
-  bounds: [2.5, 45.8, 17.2, 55.1] as [number, number, number, number],
-  roadLimit: 2500000,
-};
-const square = (x: number, y: number, d = 1): Position[] => [
-  [x, y],
-  [x + d, y],
-  [x + d, y + d],
-  [x, y + d],
-  [x, y],
-];
-
-it("writes the same new islands, holes, boxes and driving limit for both apps", () => {
-  const areas = countryAreas(region, {
-    features: [
-      {
-        properties: { iso_code: "FR" },
-        geometry: {
-          type: "MultiPolygon",
-          coordinates: [
-            [square(4.0004, 47), square(4.4, 47.4, 0.0002)],
-            [square(5.1, 47, 0.0002)],
-            [square(-52, 4)],
-          ],
-        },
-      },
-      {
-        properties: { iso_code: "OTHER" },
-        geometry: { type: "Polygon", coordinates: [square(4, 47)] },
-      },
-    ],
-  });
-  const { ts, kt } = clientRegion(region, areas);
-  const lookup = countryLookup(areas);
-  expect(areas).toHaveLength(2);
-  expect(lookup([4.0001, 47.5])).toBe("fr"); // the encoded outline begins at 4.000
-  expect(lookup([4.4001, 47.4001])).toBeUndefined();
-  expect(lookup([5.1001, 47.0001])).toBe("fr");
-  expect(kt).toContain('CountryArea("fr",');
-  for (const [, , lines] of areas) {
-    for (const [precision, line] of lines)
-      expect(kt).toContain(`${precision} to ${JSON.stringify(line)}`);
-  }
-  expect(ts).toContain("ROAD_ROUTE_LIMIT_M = 2500000;");
-  expect(kt).toContain("ROAD_ROUTE_LIMIT_M = 2500000.0");
-});
-
-it("refuses incomplete or malformed outlines, country lists and limits", () => {
-  expect(() => countryAreas(region)).toThrow("No outline for fr");
-  expect(() =>
-    countryAreas(region, {
-      features: [
-        {
-          properties: { iso_code: "FR" },
-          geometry: { type: "Polygon", coordinates: [square(5, 47).slice(1)] },
-        },
-      ],
-    }),
-  ).toThrow("boundary ring");
-  expect(() => countryAreas({ ...region, countries: [...region.countries, "de"] })).toThrow(
-    "country list",
-  );
-  expect(() => countryAreas({ ...region, bounds: [20, 1, -1, 50] })).toThrow("TILES_BBOX");
-  expect(() => countryAreas({ ...region, roadLimit: 0 })).toThrow("ROAD_ROUTE_LIMIT_M");
+  const { ts, kt } = clientRegion(readRegion());
+  // else: node scripts/data/region-clients.ts
+  expect(readFileSync(CLIENT_FILES.ts, "utf8")).toBe(ts);
+  expect(readFileSync(CLIENT_FILES.kt, "utf8")).toBe(kt);
 });
 
 it("uses the chosen driving limit in the real Valhalla config and leaves other limits in place", () => {

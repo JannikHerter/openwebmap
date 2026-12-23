@@ -12,6 +12,7 @@ import {
   sameDay,
 } from "../lib/format.ts";
 import { t, tn } from "../lib/i18n.ts";
+import { useCountryAt } from "../lib/region.ts";
 import { writeStored } from "../lib/storage.ts";
 import { useZoneAt } from "../lib/zone.ts";
 import {
@@ -358,7 +359,7 @@ function ItineraryOption({
   const zoneAt = useZoneAt();
   const first = firstTransit(itinerary);
   const ride = !first && itinerary.legs.find((l) => l.rental);
-  const fare = itineraryFare(itinerary);
+  const fare = itineraryFare(itinerary, useCountryAt(true));
   return (
     <button
       type="button"
@@ -1006,10 +1007,12 @@ export function TransitResults({ actions }: { actions?: ReactNode }) {
   const { busy, load, cursors: pages } = usePaging();
   const cursors = rentals ? undefined : pages;
   const selected = itineraries[selectedRoute];
+  const countryAt = useCountryAt(true);
   const groups = departureGroups(
     rentals ? [...itineraries.entries()] : transitOrder(state),
     selectedRoute,
     transitTime.arriveBy ? transitTime.time : undefined,
+    countryAt,
   );
   const current = groups.find((group) => group.index === selectedRoute);
   const modesMissing =
@@ -1017,7 +1020,7 @@ export function TransitResults({ actions }: { actions?: ReactNode }) {
     preferredModes.length > 0 &&
     !itineraries.some((it) => usesPreferredMode(it, state));
   const every = frequencies(itineraries);
-  const fare = selected ? itineraryFare(selected) : undefined;
+  const fare = selected ? itineraryFare(selected, countryAt) : undefined;
   return (
     <div className="transit-results">
       {itineraries.length ? (

@@ -2,8 +2,9 @@ import type { FuelMaxPrices, FuelPrices, FuelStation } from "@openwebmap/shared"
 import { useEffect, useState } from "react";
 import { formatAgo } from "../lib/format.ts";
 import { locale, t } from "../lib/i18n.ts";
+import { loadCountryAt } from "../lib/region.ts";
 import { cardFeed } from "../place/nearbyFeed.ts";
-import type { Place } from "../search/photon.ts";
+import { countryName, type Place } from "../search/photon.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { LicensedText } from "../ui/LicensedText.tsx";
 import { FuelComplaintDialog } from "./FuelComplaintDialog.tsx";
@@ -66,13 +67,18 @@ export function FuelInfo({ place }: { place: Place }) {
     const controller = new AbortController();
     const load = () =>
       cardFeed(place.lngLat, fetchFuel, 200, controller.signal)
-        .then((res) => {
+        .then(async (res) => {
           setStation(
             place.id.startsWith("mtsk:")
               ? res.stations.find((s) => s.id === place.id)
               : assignStations([place], res.stations).get(place.id),
           );
-          setMax(maxPricesAt(place, res.max));
+          // the search index's country comes first: most stations of a fuel-tourism strip stand
+          // right at a border (Martelange, Rodange)
+          const country =
+            place.country ?? (res.max.length && (await loadCountryAt())?.(place.lngLat));
+          if (!controller.signal.aborted)
+            setMax(country ? maxPricesAt({ country }, res.max) : undefined);
         })
         .catch(() => {});
     void load();
@@ -123,7 +129,8 @@ export function FuelInfo({ place }: { place: Place }) {
         </h3>
         <PriceRows prices={max.prices} />
         <p className="muted small">
-          {t(max.country === "be" ? "fuelMaxNoteBe" : "fuelMaxNoteLu", {
+          {t("fuelMaxNote", {
+            country: countryName(max.country) ?? max.country.toUpperCase(),
             date: formatDay(max.validFrom),
           })}{" "}
           {t("chargingSource")}: <LicensedText text={source.name} href={source.url} />

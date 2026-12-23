@@ -10,13 +10,15 @@ test("public transport in Belgium says why there is no connection, or not all of
   const BRUSSELS_ANTWERP =
     "/?dir=4.3517,50.8503;4.4025,51.2194&names=Brussels|Antwerp&mode=transit";
   await openApp(BRUSSELS_ANTWERP, { routes: driveRoutes });
-  expect(await screen.findByText(/Public transport in Belgium is not available yet/)).toBeTruthy();
+  expect(await screen.findByText(/Belgium: public transport is not available yet/)).toBeTruthy();
   // only cross-border trains from the neighbours' timetables
   const { $ } = await openApp(BRUSSELS_ANTWERP, {
     routes: { ...driveRoutes, [PLAN]: connections },
   });
   await waitFor(() => expect($(".itinerary-option")).not.toBeNull());
-  expect(screen.getByText(/Belgian buses, trams and trains aren't included yet/)).toBeTruthy();
+  expect(
+    await screen.findByText(/Belgium: local buses, trams and trains aren't included yet/),
+  ).toBeTruthy();
 });
 
 test("step-free walks are asked for, kept in the link and explained", async () => {
@@ -43,9 +45,10 @@ test("the Belgian warning follows a refreshed start and ignores a skipped stop",
   );
   await click(box("Start"));
   await click(await option("Your location"));
-  const warning = () => screen.queryByText(/Belgian buses, trams and trains aren't included yet/);
+  const warning = () =>
+    screen.queryByText(/Belgium: local buses, trams and trains aren't included yet/);
   await waitFor(() => expect($(".itinerary-option")).not.toBeNull());
-  expect(warning()).not.toBeNull();
+  await waitFor(() => expect(warning()).not.toBeNull());
 
   // from Schaan to Vaduz: the Atomium, which Transit skips, is the only Belgian point left
   await device.move([9.5091, 47.1666]);

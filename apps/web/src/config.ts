@@ -1,5 +1,5 @@
 // CI measures the style from a bare checkout without workspace links.
-import { INITIAL_BOX, REGION_BOX } from "../../../packages/shared/src/region.ts";
+import { REGION_BOX } from "../../../packages/shared/src/region.ts";
 
 type Corners = [[number, number], [number, number]];
 
@@ -29,6 +29,3 @@ export const PHONE_CAMERA_BOUNDS: Corners = [
   [Math.min(-20, west - (east - west)), Math.max(-85, Math.min(25, south - (north - south)))],
   [Math.max(35, east + (east - west)), Math.min(85, Math.max(70, north + (north - south)))],
 ];
-
-/** The countries themselves: the first view of a new visitor. */
-export const COUNTRIES_BOUNDS = corners(INITIAL_BOX);

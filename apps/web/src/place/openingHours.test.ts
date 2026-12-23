@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { evaluateOpenStates, type OpenState, placeHours } from "./openingHours.ts";
+import { evaluateOpenStates, type OpenState, placeHours, withoutHolidays } from "./openingHours.ts";
 
 const hours = "Mo-Su 09:00-18:00; PH off";
 const amsterdam: [number, number] = [4.9041, 52.3676];
@@ -166,4 +166,23 @@ describe("the week the clocks change", () => {
     expect(await open("Mo-Fr 10:00-18:00")).toEqual(["helsinki"]);
     expect(await open("Mo-Fr 09:00-18:00; PH off")).toEqual(["cologne", "helsinki"]);
   });
+});
+
+describe("opening hours where the library knows no holidays", () => {
+  it("reads the rest of the value", async () => {
+    const at = "2027-04-27T12:00:00+02:00";
+    const london: [number, number] = [-0.1276, 51.5072];
+    expect(await state(london, at)).toBe("open");
+    // at sea, or without the borders: no country
+    expect(await state([4, 56], at)).toBe("open");
+  });
+  it.each([
+    ["Mo-Fr 08:00-18:00; PH off", "Mo-Fr 08:00-18:00"],
+    ["Mo-Sa,PH 09:00-20:00", "Mo-Sa 09:00-20:00"],
+    ["Mo-Su,PH,SH 10:00-18:00", "Mo-Su 10:00-18:00"],
+    ["PH,Su off; Mo-Sa 10:00-14:00", "Su off; Mo-Sa 10:00-14:00"],
+    ["Mo-Sa 09:00-20:00, PH off", "Mo-Sa 09:00-20:00"],
+    ["Mo-Fr 10:00-18:00; SH Mo-Fr 09:00-20:00; Su off", "Mo-Fr 10:00-18:00; Su off"],
+    ["Mo-Fr 10:00-18:00", "Mo-Fr 10:00-18:00"],
+  ])("%s", (value, rest) => expect(withoutHolidays(value)).toBe(rest));
 });
