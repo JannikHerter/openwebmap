@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { REGION } from "../src/region.ts";
+import { region } from "../src/region.ts";
 import { packForecast, unpackForecast } from "../src/weather/hours.ts";
 import {
   daysOf,
@@ -207,7 +207,7 @@ describe("MOSMIX", () => {
     // near stations whose files are missing: DWD's business, not MET Norway's
     expect(await service.at(6.958, 50.941, { now, credit })).toBeUndefined();
     // outside our map
-    expect(await service.at(REGION.west - 5, 40, { now, credit })).toBeUndefined();
+    expect(await service.at(region().west - 5, 40, { now, credit })).toBeUndefined();
     expect(asked).toEqual([]);
 
     const f = await service.at(...sea, { now, credit });

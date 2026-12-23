@@ -5,7 +5,7 @@ import type { ForecastDay, ForecastHour, ForecastResponse, ForecastSky } from "@
 import { distanceM } from "@openwebmap/shared/geo";
 import { weekHour } from "@openwebmap/shared/week";
 import { zoneAt } from "@openwebmap/shared/zone-at";
-import { regionWithMargin } from "../region.ts";
+import { inBounds, regionWithMargin } from "../region.ts";
 import { type PackedForecast, type ParsedForecast, packForecast, unpackForecast } from "./hours.ts";
 import type { MetnoForecasts } from "./metno.ts";
 
@@ -81,7 +81,7 @@ export function nearestStations(
 }
 
 /** Forecasts are for the map we serve, and places just across its edge. */
-const AREA = regionWithMargin(1.5);
+const MARGIN = 1.5;
 
 /** The ground height at a point (metres), or undefined if unknown. */
 export type HeightAt = (lon: number, lat: number) => Promise<number | undefined>;
@@ -345,8 +345,7 @@ export class ForecastService {
     lat: number,
     { credit = ["dwd"], now = Date.now() }: { credit?: string[]; now?: number } = {},
   ): Promise<ForecastResponse | undefined> {
-    if (lon < AREA.west || lon > AREA.east || lat < AREA.south || lat > AREA.north)
-      return undefined;
+    if (!inBounds(regionWithMargin(MARGIN), lat, lon)) return undefined;
     const placeM = await this.heightAt?.(lon, lat);
     const timeZone = zoneAt([lon, lat]);
     const near = nearestStations(lon, lat, 3, MAX_STATION_KM, allStations(), placeM);
