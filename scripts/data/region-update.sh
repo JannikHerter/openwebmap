@@ -108,16 +108,22 @@ serving_image() {
   [[ -z $id ]] || docker inspect --format '{{.Config.Image}}' "$id"
 }
 
-# fetch_part <part>: → $RUN/<part>, complete and checked
+# fetch_part <part> [<folder in it> <file …>]: → $RUN/<part>, complete and checked, with these
+# files packed on arrival (region-release.py fetch)
 fetch_part() {
-  local bytes
+  local bytes code=0
   if [[ ! -d $RUN/$1 ]]; then
-    bytes="$(release size "$RUN/generation.json" "$1")"
+    bytes="$(release size "$RUN/generation.json" "$@")"
     # (what an interrupted fetch left is counted twice here: gone in a moment)
     rm -rf "$RUN/$1.partial"
     need "$bytes" "the $1 download"
   fi
-  release fetch "$RUN/generation.json" "$1" "$RUN/$1"
+  release fetch "$RUN/generation.json" "$1" "$RUN/$1" "${@:2}" || code=$?
+  if [[ $code == 4 ]]; then
+    touch "$RUN/$1.plain"
+    fail "packing the $1 download failed. $(plain_next)"
+  fi
+  return "$code"
 }
 
 # What this script puts where swap-staged.sh takes it from is noted in $STATE/staged-*, by its
@@ -141,13 +147,16 @@ clear_stage() {
   log "data/$1: left from an update that failed, deleting it"
   drop "${DATA:?}/$1"
 }
-# stage <part> <path in it> <stage>: fetched and renamed to where swap-staged.sh wants it
+# stage <part> <path in it> <stage> [<file …>]: fetched and renamed to where swap-staged.sh wants
+# it, with these files packed on arrival
 stage() {
+  local arriving=()
+  (($# < 4)) || arriving=("$2" "${@:4}")
   noted "$3" "$3" && return 0
   clear_stage "$3"
   # (cut after the rename below, or its stage was deleted: from the start)
   [[ -e $RUN/$1/$2 ]] || rm -rf "${RUN:?}/$1"
-  fetch_part "$1"
+  fetch_part "$1" "${arriving[@]}"
   mkdir -p "$(dirname "$DATA/$3")"
   # (noted first: a cut between the two must not leave a stage nobody knows)
   echo "$(stat -c %i "$RUN/$1/$2") $generation" >"$(note "$3")"
@@ -305,12 +314,18 @@ terrain() {
   swap STAGED_TILES_REQUEST="$generation-terrain" bash "$SCRIPTS/swap-staged.sh" "$ROOT" staged-tiles
 }
 
+# the graph's large files, in the order of a release (by name)
+PACKED_GRAPH=('lower-bounds/*.bounds' valhalla_tiles.tar)
+# Packing it on arrival failed once: this generation's arrives plain ($RUN/routing.plain)
+plain_next() { echo "Run this again: the graph then arrives plain (to try packing again: rm $RUN/routing.plain)"; }
+can_pack() { [[ ! -e $RUN/routing.plain ]] && "$SCRIPTS/packed-files.sh" can "$DATA/valhalla-next"; }
 map() {
-  local routing=()
+  local routing=() packing=()
   if [[ ! -s $RUN/tools/build-shield-tiles.bundle.mjs ]] && ! command -v node >/dev/null; then
     fail "the road shields need the builder from the part \"layers\": run the step layers first"
   fi
-  drop "$DATA/valhalla-old.deleted" # (a swap cut while it deleted the previous graph)
+  # (a swap cut while it deleted the previous graph, a run cut while it deleted a wrong one)
+  drop "$DATA/valhalla-old.deleted" "$DATA/valhalla-next.deleted"
   # A swap cut before the new graph's health check passed: swap-staged.sh deletes the previous
   # one only after it. Back to that (Valhalla may be stopped, or without our limits), then the
   # whole swap again.
@@ -319,10 +334,19 @@ map() {
     bash "$SCRIPTS/build-routing.sh" rollback
   fi
   # The basemap first: it is there twice until the slim one is done (download.sh tiles), and
-  # that room is free again for the graph, which is packed next to the plain one.
+  # that room is free again for the graph.
   tiles_stage basemap
   if has_part routing && ! live_already valhalla-next valhalla; then
-    stage routing valhalla-next valhalla-next
+    # (packed while it downloads, where the host can: then it never lies there plain)
+    if can_pack; then packing=("${PACKED_GRAPH[@]}"); fi
+    stage routing valhalla-next valhalla-next "${packing[@]}"
+    if ! "$SCRIPTS/packed-files.sh" adopt "$DATA/valhalla-next" || [[ ! -s $DATA/valhalla-next/valhalla_tiles.tar ]]; then
+      touch "$RUN/routing.plain"
+      # (renamed first: after a cut the next run must not take what is left of it for a graph)
+      mv -T "$DATA/valhalla-next" "$DATA/valhalla-next.deleted"
+      drop "$DATA/valhalla-next.deleted"
+      fail "the packed graph can't be mounted or isn't the release's: deleted. $(plain_next)"
+    fi
     routing=(routing)
   fi
   swap STAGED_TILES_REQUEST="$generation-basemap" STAGED_ROUTING_INPUTS="$(field routing_inputs)" \
@@ -337,12 +361,15 @@ offline() {
 }
 
 disk() {
-  local part old
+  local part old packing=()
   [[ -s $RUN/generation.json ]] || fail "no published generation under way (GENERATION=data-… for one)"
   echo "$generation, $(gb "$(free)") free, $(gb $((${DISK_MARGIN_GB:-10} * GB))) kept free by every step"
   for part in search layers routing; do
     has_part "$part" || continue
-    echo "  $part: $(gb "$(release size "$RUN/generation.json" "$part")") until the swap"
+    if [[ $part == routing ]] && can_pack; then
+      packing=(valhalla-next "${PACKED_GRAPH[@]}")
+    fi
+    echo "  $part: $(gb "$(release size "$RUN/generation.json" "$part" "${packing[@]}")") until the swap"
   done
   old="$(size "$DATA/tiles/basemap.pmtiles")"
   echo "  basemap: about the served one's $(gb "$old") (measured before its download)"

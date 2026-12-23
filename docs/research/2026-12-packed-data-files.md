@@ -1,7 +1,7 @@
 # The memory-mapped data files, packed on the disk (2026-12-23)
 
 Valhalla's routing graph and MOTIS' timetable files are mapped into memory, so they lie unpacked on
-the disk, although they pack to less than half. For Europe that would be ~42 GB of graph and
+the disk, although they pack to less than half. For Europe that would be ~35 GB of graph and
 10–15 GB of timetables _(estimates)_. Can they lie there packed, with the same answers and at the same
 speed? What was decided: [ADR 0022](../decisions/0022-packed-data-files.md).
 
@@ -164,12 +164,61 @@ As `owm`, with the serve host's layout, compose file and scripts:
 | `unpack`, then `pack` on the live timetables | MOTIS healthy after each |
 | Hard reset (no shutdown) | both images mounted before Docker started, both services answered 88 s after boot |
 
+## Packing while it downloads
+
+The monthly graph comes from a GitHub release. Unpacked first and then packed, it lies on the disk
+twice, which for Europe was the peak of the whole update. What was looked at to pack it on arrival:
+
+- `mkfs.erofs --tar=f <image> -` reads a tar from its input and packs with zstd, but it writes the
+  contents to the disk unpacked first. That saves nothing.
+- From a folder, `mkfs.erofs` opens each file once, in the order of the names, and reads it from start to
+  end. So `scripts/data/pack-stream.py` mounts a FUSE folder that shows the files of the release, and
+  each read waits for the next bytes of the download. No root needed, 24 MB of memory for `mkfs.erofs`.
+- After a read error `mkfs.erofs` 1.8.6 ends with status 0, or never. So `pack-stream.py` decides itself
+  whether everything arrived, and stops it.
+
+The graph of the seven countries with the lower bounds for long routes (ADR 0023), 15.11 GB of files and
+7.02 GB to download, with `region-update.sh map` in the VM:
+
+| | Plain first, then the graph packed (bounds stay plain) | Packed on arrival, bounds too |
+|---|---|---|
+| Most used on the disk above the start, chunks of the download and `traffic.tar` included | 17.99 GB | 9.86 GB |
+| In the end | graph 3.62, bounds 5.78 GB | one image of 7.05 GB: graph 3.62 (43 %), bounds 3.43 (59 %) |
+| Download and packing | 1.5 + 6 min | 12.6 min |
+| Reading every file back from the image, against the release's SHA-256 | (compared with the plain file, in the 6 min) | 32 s |
+| Valhalla gone | 17 s | 16 s |
+
+It takes longer because one core packs the bounds as well. For Europe's ~55 GB that is about 50 min
+_(estimate)_, while the old graph still answers.
+
+Long routes read the bounds. The same packed graph with plain and with packed bounds, on the busy PC,
+two runs each, all costs, times and lengths the same:
+
+| | Bounds | Cold | Warm (best) | Read from the disk |
+|---|---|---|---|---|
+| Car, 12 routes from 300 km | plain | 10.0 / 7.9 s | 1.16 / 0.89 s | 625 MiB |
+| | packed | 10.0 / 7.9 s | 1.19 / 0.93 s | 607 MiB |
+| Bicycle, 3 routes of 100–320 km | plain | 14.1 / 14.4 s | 5.2 / 4.9 s | 499 MiB |
+| | packed | 12.9 / 13.5 s | 4.5 / 5.3 s | 457 MiB |
+
+What happens when it goes wrong, with Luxembourg's graph (73.5 MB, packed 37.0) in the VM:
+
+| Tried | Result |
+|---|---|
+| Killed (`SIGKILL`) while it packs, then run again | starts the graph over, live, healthy |
+| Hard reset while it packs, then run again | the same |
+| The new graph fails the health check | rolled back to the packed graph before it. The next run goes live |
+| The helper can't mount the image | the live graph stays. The next run takes the graph plain, and says so |
+| `python3-fusepy` isn't there | the graph arrives plain, and is packed before the swap as before |
+| A download that is cut, too long, or has another hash (in a container) | no image, no `.part` left, exit status 1 |
+
 ## What it doesn't solve
 
-- **The peak during the graph's swap.** The serve host packs right before the swap, so for ~10 min the
-  staged graph lies there plain and packed. For Europe that is 18 + 42 + 18 GB with the live one,
-  hardly less than the 42 + 42 before _(estimates)_. The rest of the time it is 18 instead of 42, and
-  the previous graph no longer stays until the offline regions are built again. Packing the monthly
-  graph on the build machine would lower the peak too. It needs hashes instead of a comparison.
+- **The peak during a swap of something that arrives plain**: the graph from `monthly-update.sh`, and the
+  daily timetables. The serve host packs right before the swap, so for that time the staged files lie
+  there plain and packed. The graph from `region-update.sh` no longer does
+  ([above](#packing-while-it-downloads)).
+- **The timetables could be packed from the upload the same way**, without the checked copy: 21 GB less for
+  Europe for some minutes a day. Not done, because the peak is elsewhere (the monthly basemap).
 - **The packed tiles of the offline regions** (`.sources/<graph>.tar.packed`, 41 % of the graph) are
   still a second packed copy. Making them on request needs their sizes and hashes beforehand.
