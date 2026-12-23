@@ -809,6 +809,7 @@ The app's MapLibre is MapLibre Native's release 13.8.1 with a few patches (ADR 0
 | `0011-expressions-read-values-in-place` | preparing a tile takes less CPU: the style's expressions read their lists and strings where they are instead of copying them for every feature |
 | `0012-symbols-less-work-per-tile` | the same: features are sorted once instead of on every insert, finished labels are moved instead of copied, a layer without labels in a tile makes nothing (that part: maplibre/maplibre-native#5130) |
 | `0013-symbols-draw-only-shown-letters` | the graphics chip no longer works through the letters of hidden labels in every frame, in a city most of them (94 %) |
+| `0020-android-compile-for-speed` | preparing tiles takes about half the CPU time, drawing a frame 7–16 % less: compiled for speed (`-O2`), not for the smallest code (`-Oz`). The names of its internal functions are left out, so the library is smaller than before all the same (12.4 instead of 13.2 MB for arm64, 2.4 MB less in the APK) |
 | `0021-storage-save-access-times-together` | the map appears sooner when its tiles are stored on the phone: reading a tile no longer waits until the phone has saved when the tile before it was used (backport of maplibre/maplibre-native#4748) |
 | `0024-symbols-names-keep-their-direction` | in navigation names of roads that run straight up the screen, such as the one being driven on, no longer turn over and back: a name keeps its direction until it reads more than 20° past the vertical or the zoom level changes (part of maplibre/maplibre-native#4904) |
 
@@ -843,6 +844,12 @@ a Galaxy A52s, the tiles of a drive take 25 % less with 3D buildings and 29 % le
 a city 15 % less (there, a quarter of the work is cutting areas into triangles). In the app, these threads used 20 %
 less CPU while zooming over Stuttgart (the whole app 7 %) and 14 % less in a simulated drive, where they are only about
 3 % of the app's CPU.
+
+`0020` changes only MapLibre's build files. On the A52s, five alternating runs (13.8.0 with `0001` to `0007` and
+the patch that loads each tile once): the tile workers' CPU time went from 355 to 178 ms at the app's start,
+from 2.7 to 1.6 s in 7 s of zooming in and out, and from 1.2 to 0.6 s in 9 s of a simulated drive through
+Stuttgart, which ran at 96 instead of 84 frames per second. `-O3` was only 1 % faster than `-O2`, and a build
+guided by a recorded profile at best 6 %.
 
 Building the app needs none of this: Gradle downloads the finished library from the release
 `maplibre-<version>` of this repository, checks it against `maplibre/archive.sha256` and keeps it in
@@ -887,7 +894,8 @@ has. If one no longer applies, `build.sh source` stops at it. Then measure again
 for: the start, new terrain, zooming, the simulated drive (ADR 0021 has the numbers of 13.8.0).
 
 **Crashes in native code:** the release also has `symbols-<version>.tar.gz`, the same libraries with
-their symbols, for `ndk-stack` and simpleperf.
+their symbols, for `ndk-stack` and simpleperf. The app's own copy has none: in a crash report from a phone,
+MapLibre's functions are only addresses until you run it through `ndk-stack`.
 
 ## Tests
 
