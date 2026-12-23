@@ -1,0 +1,37 @@
+name: Trial - today's feeds
+on:
+  push:
+    branches: [t3/europe-transit-trial]
+    paths: [.github/workflows/eu-today.yml]
+permissions: { contents: read, actions: read }
+jobs:
+  today:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      GH_TOKEN: ${{ github.token }}
+      IMAGE_RUN: "51342187695"
+      BASE: localhost/openwebmap-motis:2.11.4-mmap
+      NEW: localhost/openwebmap-motis:sparse
+      MOTIS_IMAGE: localhost/openwebmap-motis:2.11.4-mmap
+      TRANSIT_RT_RELAY: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: motis.tar, key: transit-motis-670beb3ca1f79cf0f8daa4ef9f553bdc5093471f8324a050f5a64be41c8bdb26, fail-on-cache-miss: true }
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: data/transit/feeds, key: transit-feeds-none, restore-keys: transit-feeds- }
+      - name: Setup
+        run: |
+          echo "W=$RUNNER_TEMP/w" >>"$GITHUB_ENV"; mkdir -p "$RUNNER_TEMP/w"
+          ls -la data/transit/feeds
+          docker load -qi motis.tar; rm motis.tar
+          gh run download "$IMAGE_RUN" -n image -D "$RUNNER_TEMP/dl"; zstd -dc "$RUNNER_TEMP/dl/image.tar.zst" | docker load -q
+      - run: scripts/data/import-transit.sh build 2>&1 | tr '\r' '\n' | grep -v '^ *[a-z_]*: \[' | tail -40
+      - run: trial/today.sh
+      - if: always()
+        run: tar -C "$W" --zstd -cf "$W/today.tar.zst" logs config.rt.yml config.none.yml $(cd "$W" && ls -d out/*.details out/*.json 2>/dev/null)
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: { name: today, path: "${{ env.W }}/today.tar.zst", retention-days: 3, compression-level: 0 }
