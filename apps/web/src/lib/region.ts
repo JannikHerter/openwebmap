@@ -164,30 +164,53 @@ export function countryAt(p: LngLat): Country {
 }
 
 /**
- * German states by their names in German, English and Dutch (search results come in the UI
+ * German states by their names in the languages the search answers in (results come in the UI
  * language) → ISO 3166-2 code. Regional holidays (Corpus Christi, Reformation Day …) depend
  * on the state.
  */
 const DE_STATES: Record<string, string> = {};
-for (const [code, ...names] of [
-  ["BW", "Baden-Württemberg"],
-  ["BY", "Bayern", "Bavaria", "Beieren"],
-  ["BE", "Berlin", "Berlijn"],
-  ["BB", "Brandenburg"],
-  ["HB", "Bremen"],
-  ["HH", "Hamburg"],
-  ["HE", "Hessen", "Hesse"],
-  ["MV", "Mecklenburg-Vorpommern", "Mecklenburg-Western Pomerania", "Mecklenburg-Voor-Pommeren"],
-  ["NI", "Niedersachsen", "Lower Saxony", "Nedersaksen"],
-  ["NW", "Nordrhein-Westfalen", "North Rhine-Westphalia", "Noordrijn-Westfalen"],
-  ["RP", "Rheinland-Pfalz", "Rhineland-Palatinate", "Rijnland-Palts"],
-  ["SL", "Saarland"],
-  ["SN", "Sachsen", "Saxony", "Saksen"],
-  ["ST", "Sachsen-Anhalt", "Saxony-Anhalt", "Saksen-Anhalt"],
-  ["SH", "Schleswig-Holstein", "Sleeswijk-Holstein"],
-  ["TH", "Thüringen", "Thuringia"],
+// German, then those that differ: English, Dutch, French, Spanish, Italian, Polish, Portuguese,
+// Czech, Danish, Swedish
+for (const [code, names] of [
+  [
+    "BW",
+    "Baden-Württemberg|Bade-Wurtemberg|Baden-Wurtemberg|Badenia-Wirtembergia|Bade-Vurtemberga|Bádensko-Württembersko",
+  ],
+  ["BY", "Bayern|Bavaria|Beieren|Bavière|Baviera|Bawaria|Bavorsko"],
+  ["BE", "Berlin|Berlijn|Berlín|Berlino|Berlim"],
+  ["BB", "Brandenburg|Brandebourg|Brandeburgo|Brandenburgia|Brandemburgo|Braniborsko"],
+  ["HB", "Bremen|Brême|Brema|Brémy"],
+  ["HH", "Hamburg|Hambourg|Hamburgo|Amburgo|Hamburk"],
+  ["HE", "Hessen|Hesse|Assia|Hesja|Hesensko"],
+  [
+    "MV",
+    "Mecklenburg-Vorpommern|Mecklenburg-Western Pomerania|Mecklenburg-Voor-Pommeren|Mecklembourg-Poméranie-Occidentale|Mecklemburgo-Pomerania Occidental|Meclemburgo-Pomerania Anteriore|Meklemburgia-Pomorze Przednie|Meclemburgo-Pomerânia Ocidental|Meklenbursko-Přední Pomořansko",
+  ],
+  [
+    "NI",
+    "Niedersachsen|Lower Saxony|Nedersaksen|Basse-Saxe|Baja Sajonia|Bassa Sassonia|Dolna Saksonia|Baixa Saxónia|Dolní Sasko",
+  ],
+  [
+    "NW",
+    "Nordrhein-Westfalen|North Rhine-Westphalia|Noordrijn-Westfalen|Rhénanie-du-Nord-Westphalie|Renania del Norte-Westfalia|Renania Settentrionale-Vestfalia|Nadrenia Północna-Westfalia|Renânia do Norte-Vestfália|Severní Porýní-Vestfálsko",
+  ],
+  [
+    "RP",
+    "Rheinland-Pfalz|Rhineland-Palatinate|Rijnland-Palts|Rhénanie-Palatinat|Renania-Palatinado|Renania-Palatinato|Nadrenia-Palatynat|Renânia-Palatinado|Porýní-Falc",
+  ],
+  ["SL", "Saarland|Sarre|Saara|Sársko"],
+  ["SN", "Sachsen|Saxony|Saksen|Saxe|Sajonia|Sassonia|Saksonia|Saxónia|Sasko"],
+  [
+    "ST",
+    "Sachsen-Anhalt|Saxony-Anhalt|Saksen-Anhalt|Saxe-Anhalt|Sajonia-Anhalt|Sassonia-Anhalt|Saksonia-Anhalt|Saxónia-Anhalt|Sasko-Anhaltsko",
+  ],
+  [
+    "SH",
+    "Schleswig-Holstein|Sleeswijk-Holstein|Szlezwik-Holsztyn|Eslésvico-Holsácia|Šlesvicko-Holštýnsko|Slesvig-Holsten",
+  ],
+  ["TH", "Thüringen|Thuringia|Thuringe|Turingia|Turyngia|Turíngia|Durynsko"],
 ] as const)
-  for (const name of names) DE_STATES[name.toLowerCase()] = code;
+  for (const name of names.split("|")) DE_STATES[name.toLowerCase()] = code;
 
 /** ISO 3166-2 code of a German state name ("North Rhine-Westphalia" → "DE-NW"). */
 export function germanStateCode(name: string | undefined): string | undefined {
