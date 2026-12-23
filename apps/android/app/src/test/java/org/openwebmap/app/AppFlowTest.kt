@@ -168,7 +168,6 @@ open class AppFlowTest : AppTest() {
     // (the map is blank)
     override val screens = File(PICTURES, javaClass.simpleName)
 
-    /** What the app's coroutines throw is only logged (OwmApp's `unexpected`): it fails the test. */
     // the phone is in Cologne, its clock too: elsewhere every time would say "local time"
     private val machineZone = TimeZone.getDefault()
 
@@ -178,6 +177,7 @@ open class AppFlowTest : AppTest() {
     @After
     fun clockOfTheMachine() = TimeZone.setDefault(machineZone)
 
+    /** What the app's coroutines throw is only logged (OwmApp's `unexpected`): it fails the test. */
     @After
     fun nothingUnexpected() {
         val errors = ShadowLog.getLogsForTag("OpenWebMap").filter { it.type == Log.ERROR }
