@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import kotlin.math.roundToInt
 import org.maplibre.android.maps.MapView
@@ -58,10 +59,7 @@ internal class Sparing {
 }
 
 /** Keeps the map view at [followingFrameLimit], and listens to the phone for it. */
-internal class FrameLimit(
-    private val view: MapView,
-    private val nowMs: () -> Long = { android.os.SystemClock.elapsedRealtime() },
-) {
+internal class FrameLimit(private val view: MapView) {
     var following = false
         set(value) {
             field = value
@@ -82,7 +80,7 @@ internal class FrameLimit(
 
     private fun apply() {
         val display = view.renderView.display ?: return
-        val now = nowMs()
+        val now = SystemClock.elapsedRealtime()
         val spare = sparing.on(now)
         active = followingFrameLimit(display.refreshRate, following, touched = false, spare) != null
         val next = followingFrameLimit(display.refreshRate, following, touched, spare)
@@ -116,7 +114,7 @@ internal class FrameLimit(
         displays.registerDisplayListener(screen, main)
         // (it tells the status now, too)
         val heat = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) null else PowerManager.OnThermalStatusChangedListener { status ->
-            sparing.thermal(status, nowMs())
+            sparing.thermal(status, SystemClock.elapsedRealtime())
             apply()
         }
         if (heat != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) power.addThermalStatusListener(heat)

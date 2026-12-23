@@ -34,6 +34,7 @@ class VehicleView(context: Context) : ImageView(context) {
 
     fun hide() {
         animate().cancel()
+        rotation = turned
         visibility = GONE
     }
 

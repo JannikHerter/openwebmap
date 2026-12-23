@@ -389,8 +389,11 @@ class MapController(
         map.setMinZoomPreference(if (expandedRegion) 1.0 else 3.0)
         map.setMaxZoomPreference(19.5)
         map.addOnCameraIdleListener {
-            syncBackdrop()
-            syncBuildings()
+            rested = restCounts()
+            if (rested) {
+                syncBackdrop()
+                syncBuildings()
+            }
         }
         archives.onChange(onArchiveChange)
     }
@@ -1548,6 +1551,12 @@ class MapController(
      */
     private fun lead(ms: Double) {
         val path = path ?: return
+        // A finger that moves the map gets it: setting the camera now would hide that from MapLibre's listeners.
+        if (map.gesturesManager.run {
+                moveGestureDetector.isInProgress || standardScaleGestureDetector.isInProgress ||
+                    rotateGestureDetector.isInProgress || shoveGestureDetector.isInProgress
+            }
+        ) return leadOn()
         val view = path.at(ms)
         val share = ((ms - paddingAtMs) / PADDING_MS).coerceIn(0.0, 1.0)
         val room = DoubleArray(4) { paddingBefore[it] + (padding[it] - paddingBefore[it]) * share }
@@ -1569,8 +1578,11 @@ class MapController(
         frames.postFrameCallback(onFrame)
     }
 
-    /** Whether a camera that came to rest is news: while riding it does in every frame, so once per position. */
-    fun restCounts(): Boolean {
+    /** Whether the camera's last rest is news: while riding it rests in every frame, so once per position. */
+    var rested = true
+        private set
+
+    private fun restCounts(): Boolean {
         val path = path ?: return true
         return (restDue || SystemClock.uptimeMillis() >= path.endMs).also { restDue = false }
     }

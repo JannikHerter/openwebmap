@@ -7,6 +7,7 @@ import android.graphics.Bitmap
 import android.os.Build
 import android.os.PowerManager
 import android.os.SystemClock
+import android.view.Choreographer
 import android.view.MotionEvent
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -1352,6 +1353,32 @@ open class AppFlowTest : AppTest() {
         assertTrue("the camera jumped ${steps.max()} m", steps.max() < 20)
         compose.onNodeWithTag("navOverview").performClick()
         compose.waitUntil(15_000) { !rides() }
+        compose.onNodeWithTag("navRecenter").performClick()
+        compose.waitUntil(15_000) { rides() }
+
+        // A finger that drags the map gets it, though the camera is set anew in every frame. Android
+        // hands out moves at the start of a frame, before the camera's turn.
+        onMap { _, view ->
+            var frames = 0
+            val drag = object : Choreographer.FrameCallback {
+                override fun doFrame(nanos: Long) {
+                    val action = when (frames++) { 0 -> MotionEvent.ACTION_DOWN; 20 -> MotionEvent.ACTION_UP; else -> MotionEvent.ACTION_MOVE }
+                    val now = SystemClock.uptimeMillis()
+                    val event = MotionEvent.obtain(now, now, action, view.width / 2f, view.height / 2f + 15 * frames, 0)
+                    view.dispatchTouchEvent(event)
+                    event.recycle()
+                    if (action != MotionEvent.ACTION_UP) Choreographer.getInstance().postFrameCallback(this)
+                }
+            }
+            var started = false
+            view.addOnCameraIsChangingListener {
+                if (!started) Choreographer.getInstance().postFrameCallback(drag)
+                started = true
+            }
+        }
+        runBlocking { phone.moveTo(shape.first { distanceM(ahead, it) > 100 && distanceM(shape[1], it) > 200 }) }
+        waitForTag("navRecenter")
+        assertFalse(rides())
         compose.onNodeWithTag("navRecenter").performClick()
         compose.waitUntil(15_000) { rides() }
 
