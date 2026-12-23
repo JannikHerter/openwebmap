@@ -467,6 +467,104 @@ Rules (`src/sources/bison-fute-flow.ts`):
 - As for the other detectors: only slow-downs reach the router, nothing older than 15 min, nothing
   below 36 vehicles an hour.
 
+### Digitraffic messages and roadworks (FI) — `digitraffic`
+
+| | |
+|---|---|
+| Publisher | Fintraffic ([Digitraffic road traffic](https://www.digitraffic.fi/en/road-traffic/)) |
+| Endpoint | `https://tie.digitraffic.fi/api/traffic-message/v1/messages?situationType=…` (`TRAFFIC_ANNOUNCEMENT`, `ROAD_WORK`). No registration, but callers name themselves in a `Digitraffic-User` header |
+| Format | GeoJSON, one feature per situation; texts in Finnish. The same situations as the DATEX II feed, and easier to read: all four of its `roadClosed` records are here |
+| Content | 11 announcements (accidents, closures, ferries) and 270 roadworks on 2026-12-23 |
+| Locations | Points and lines on the road, plus road addresses (road, section, metres) |
+| Refresh | Announcements within the minute, we poll every 3 min; roadworks every 15 min |
+| Licence | CC BY 4.0: "Fintraffic's open data is licensed under the Creative Commons 4.0 By license" ([terms](https://www.digitraffic.fi/en/terms-of-service/), read 2026-12-23) |
+
+Rules (`src/sources/digitraffic.ts`):
+- An announcement closes its road only with the fixed text "Tie on suljettu liikenteeltä" (road closed to
+  traffic), and not while it is an unconfirmed observation.
+- A roadwork has phases with their own time, working hours, restrictions **and stretch**, but only the
+  whole roadwork has a line. The phase's stretch is cut out of it by its road address. If it lies
+  outside the line, the closure is shown and not applied.
+- Night-time working hours mean open by day. Outside daytime hours the road is avoided, not closed: a
+  bridge that is being rebuilt isn't there in the evening either.
+- Lines don't tell the driving direction: the two carriageways are drawn the same way. See
+  [lines without a direction](#lines-without-a-driving-direction).
+- A fresh accident is a point. It closes the road there only if that road carries the report's number
+  and is one road for both directions; on a dual carriageway the report doesn't say which side.
+- **Gap:** ferries that aren't running ("Lauttaliikenne on keskeytetty") are shown, but the router still uses
+  the ferry.
+
+### Digitraffic measurement stations (FI) — `digitraffic-tms`
+
+| | |
+|---|---|
+| Publisher | Fintraffic, as above; same licence |
+| Endpoints | `https://tie.digitraffic.fi/api/tms/v1/stations` (loaded once a day) and `…/stations/data` |
+| Content | 5-minute mean speed, vehicles per hour and share of the free-flow speed, per direction, at ~500 stations |
+| Locations | One point for both directions, with a `bearing` |
+| Refresh | Every minute; we poll every 5 min |
+
+Rules (`src/sources/digitraffic-tms.ts`):
+- Direction 1 follows the road address and `bearing` is that direction, roughly: within 30° of the road at
+  83 % of the stations. The road is the edge at the station with the station's road number that
+  heads that way.
+- **Some bearings are turned around.** Between two stations of a road both bearings must lead the same way:
+  1,573 pairs do, 138 don't. The 12 stations most of their neighbours contradict are left out; their
+  jams would be on the other carriageway. A station without neighbours can't be checked (57).
+- A slow-down is measured against the feed's free-flow speed, or the limit if that is lower. Finland
+  lowers its limits in winter, and OSM often has only the summer one: against the limit, every main
+  road would be slow from October to April.
+- Stations less than 5 km apart cover the road between them like the other detectors
+  (`detectorSnapshot`). The others cover the edge they stand at, drawn up to 1.5 km each way; an edge
+  over 3 km is drawn but not slowed.
+
+### Via Lietuva restrictions and counters (LT) — `eismoinfo`, `eismoinfo-flow`
+
+| | `eismoinfo` | `eismoinfo-flow` |
+|---|---|---|
+| Publisher | AB Via Lietuva, the state road authority ([dataset](https://data.gov.lt/datasets/1250/)) | the same ([dataset](https://data.gov.lt/datasets/1249/)) |
+| Endpoint | `https://restrictions.eismoinfo.lt/`, JSON, no registration | `https://eismoinfo.lt/traffic-intensity-service`, JSON, no registration |
+| Content | 225 roadworks, damages and closures (2026-12-23) | 888 counters: mean speed and vehicles of 15 minutes per direction |
+| Locations | A polyline "lat lon lat lon …" on the road | Start and end of the ~1 km the counter stands for, in LKS-94 (EPSG:3346) |
+| Refresh | A few times a day; we poll every 10 min | Every 15 min; we poll every 10 min |
+| Licence | CC BY 4.0 ("Licencija Creative Commons Attribution 4.0") | CC BY 4.0, the same words |
+
+Rules (`src/sources/eismoinfo.ts`, `src/sources/eismoinfo-flow.ts`):
+- **`roadClosed` often isn't.** Next to a speed or width limit it is a closed lane or a phase of the works,
+  and traffic runs. Only a record with nothing but `roadClosed` for all vehicles and both directions
+  closes the road, and not if its text mentions traffic lights, alternating traffic or dates of its own.
+- Closed border crossings to Belarus and Russia stay for years: applied, however long. The road authority
+  itself closes them.
+- The texts carry the contractor's phone number: removed.
+- Counters: start → end follows the road's kilometres; `FORWARD` drives that way, `BACKWARD` against it.
+- A third of the counters don't measure speed and send 0. Nothing older than 45 minutes and nothing below
+  36 vehicles an hour is used.
+- The feed's limits are the road class's, not the place's (90 at a counter in a village). Slow is
+  below 85 % of the lowest limit there is: the feed's two and OSM's along the stretch.
+
+### Vegagerðin road conditions (IS) — `vegagerdin`
+
+| | |
+|---|---|
+| Publisher | Vegagerðin, the Icelandic Road and Coastal Administration ([DATEX II services](https://www.vegagerdin.is/vegagerdin/gagnasafn/vefthjonustur/datex-ii)) |
+| Endpoints | `https://datex.vegagerdin.is/situationpublication3_1/{RoadConditionService,SituationService}/pullsnapshotdata`, lines: `…/predefinedlocationspublication3_1/PredefinedLocationsPublicationService/pullsnapshotdata` (4.4 MB, once a day). No registration |
+| Format | DATEX II v3.1, texts in Icelandic and English |
+| Content | The winter state of ~590 stretches of road; ~60 incidents and works as points |
+| Locations | A reference to one of 708 stretches, whose lines are in ISN93 (EPSG:3057) |
+| Refresh | Within the minute, but an answer takes the server 7–9 s; we poll every 5 min |
+| Licence | CC BY 4.0: "All IRCA data made available for reuse is licensed under the international Creative Commons Attribution 4.0 International licence (CC BY 4.0)" ([terms](https://www.vegagerdin.is/vegagerdin/gagnasafn/vefthjonustur/terms-and-conditions), read 2026-12-23). The attribution names the licensor, the dataset, the licence and the time of download: the traffic panel shows it as the source's last update |
+
+Rules (`src/sources/vegagerdin.ts`):
+- **`closedPermanentlyForTheWinter` doesn't mean closed.** Its text is "Ekki í þjónustu", not serviced. 73
+  stretches have it, among them streets in the middle of Reykjavík and the road to Gullfoss. Ignored.
+- `roadClosed` closes the road when its text is "Ófært" (impassable) or "Lokað" (closed). Five of 116 are
+  axle weight limits.
+- A highland road is closed from October to June, and its record starts with this morning's inspection.
+  So the age of a record says nothing, and there is no end time: applied while it is in the feed, but
+  not to trips planned ahead (a drive in July must not avoid it).
+- Of the other states only extremely slippery and heavy going are shown. In winter two of three
+  stretches are slippery somewhere.
+
 ### Traffic reports of the police reporting offices (DE) — `bw-incidents`, `hamburg`
 
 The Landesmeldestellen of the police write the traffic reports radio stations read out
@@ -604,6 +702,30 @@ A source marked `optIn` (its licence isn't confirmed) never runs by itself. Nami
 `TRAFFIC_SOURCES` starts it in any case; `all` can stand next to names
 (`TRAFFIC_SOURCES=all,dgt`).
 
+### Lines without a driving direction
+
+The lines of `digitraffic`, `eismoinfo` and `vegagerdin` lie on the road, but nothing says which way they run.
+The other sources close the line's own direction, and the way back only on the same OSM way. That
+fails when a dual carriageway is drawn along one side. With `maxSnapM`, `closureEdges` matches the line
+both ways and closes the edges that stay near it (12 m for Finland and Lithuania, 25 m for
+Iceland's tracks): both directions of a road, one carriageway of two. An edge that leaves the line
+is left out, and so is a match's end that only touches the junction (< 30 m), otherwise a side road's
+closure would close the main road up to its next junction.
+
+Measured 2026-12-23 on a routing graph of the three countries, with the feeds of that noon:
+
+| | FI | LT | IS |
+|---|---|---|---|
+| All lines of the feed matched, as if each closed its road | 240 of 242 | 220 of 225 | 117 of 118 (every sixth) |
+| Closures in force placed | 3 of 7 | 16 of 19 | 110 of 112 |
+| Speeds placed (current directions) | 848 of 889 | 509 of 509 | – |
+
+Of 4,305 km of closed carriageway, 0.13 km belongs to a road with another number (junctions).
+Of 434 test routes that ran over a closed road without live traffic, none did with it. The closures not
+placed: a tunnel OSM already has as closed (Vuosaari, twice), a street drawn as a straight line 44 m
+from the road (Tampere), a phase outside its roadwork's line (Pori), three ends of roads at the
+Lithuanian border, and two short pieces in Iceland.
+
 ## Observability
 
 `/v1/sources` reports per source `matchedCount`, `unmatchedCount` and `unmatchedSample`
@@ -663,11 +785,13 @@ See also [the region expansion research](../research/2026-11-region-expansion.md
 | DE (BY) | Munich "Baustellen – temporäre Einschränkungen" (geoportal.muenchen.de WFS) | ~2,700 works + ~2,600 parking bans, **polygons**, closure only in the text | Open, dl-de/by-2-0; display only at best |
 | DE (BE) | Berlin VIZ `api.viz.berlin.de/daten/baustellen_sperrungen.json` | Closures and roadworks | Still online but **not updated since 2025-07-02** (checked 2026-12-05) |
 | DE | Düsseldorf, Munich, NRW, Hessen, Bavaria | — | No open live flow found on GovData (2026-12-06): yearly counts only (Düsseldorf, BAYSIS DAUZ) |
-| FI | Digitraffic | TMS speeds, traffic messages | Open, CC BY 4.0 |
 | ES | DGT | Closures, queues, works | ✅ written, needs Spain in the region and its licence confirmed (`dgt`) |
 | ES (Catalonia, Basque Country) | Servei Català de Trànsit, Trafikoa | Their own reports: not in the DGT's feed | Not looked at |
 | FR | Bison Futé | Events and 6-minute speeds of the toll-free national roads | ✅ written, needs France in the region (`bison-fute`, `bison-fute-flow`) |
 | FR | Toll motorways (Bison Futé's other feeds) | The same for the toll operators' motorways | Credentials |
+| FI | Digitraffic | TMS speeds, traffic messages | ✅ in use (`digitraffic`, `digitraffic-tms`) |
+| LT | Via Lietuva (eismoinfo.lt) | Restrictions, counters with speeds | ✅ in use (`eismoinfo`, `eismoinfo-flow`) |
+| IS | Vegagerðin | Road conditions, incidents | ✅ in use (`vegagerdin`) |
 | AT | ASFINAG | DATEX II, traffic message RSS | Registration |
 | UK | National Highways (NTIS), NAP TDT | DATEX II | Registration |
 | US | 511 APIs, WZDx feed registry, NYC DOT speeds | Work zones, incidents, speeds | Mostly API key |
