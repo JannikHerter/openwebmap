@@ -31,6 +31,7 @@ use tantivy::tokenizer::{TextAnalyzer, WhitespaceTokenizer};
 use tantivy::{Index, IndexSettings, IndexSortByField, Order, TantivyDocument};
 
 use crate::brand::{self, BrandClasses, BrandStats};
+use crate::countries::indexed_names;
 use crate::dump::{self, Config, Item, Names, Place};
 use crate::extsort::Sorter;
 use crate::names;
@@ -43,6 +44,8 @@ pub struct Options {
     pub mem_mb: usize,
     pub threads: usize,
     pub languages: Vec<String>,
+    /// more languages for towns, regions, countries and well-known places
+    pub place_languages: Vec<String>,
     pub extra_tags: Vec<String>,
     /// fail when more than this share of the input lines can't be parsed (truncated dump)
     pub max_bad_ratio: f64,
@@ -328,8 +331,11 @@ pub fn build(input: impl BufRead, opts: &Options) -> io::Result<()> {
     fs::create_dir_all(&opts.out)?;
     fs::create_dir_all(&opts.tmp)?;
     let mem = opts.mem_mb << 20;
-    let cfg =
-        Config { languages: opts.languages.clone(), extra_tags: opts.extra_tags.iter().cloned().collect() };
+    let cfg = Config {
+        languages: opts.languages.clone(),
+        place_languages: opts.place_languages.clone(),
+        extra_tags: opts.extra_tags.iter().cloned().collect(),
+    };
 
     let extra_names = match &opts.names {
         Some(path) => names::Names::parse(&fs::read_to_string(path)?)?,
@@ -619,7 +625,17 @@ pub fn build(input: impl BufRead, opts: &Options) -> io::Result<()> {
     let mut parts = Interner::create(&opts.out, "parts", lookups)?;
     let mut terms = Interner::create(&opts.out, "terms", lookups)?;
     let mut kv_ids: HashMap<String, u32> = HashMap::new();
-    let mut meta = Meta { version: store::VERSION, languages: opts.languages.clone(), ..Default::default() };
+    let mut meta = Meta {
+        version: store::VERSION,
+        languages: opts.languages.clone(),
+        place_languages: opts.place_languages.clone(),
+        countries,
+        ..Default::default()
+    };
+    // (names for the documents: a country's in all languages in each of them would be a sixth
+    // of the index, `Rules::rewrites` understands the others)
+    let countries: BTreeMap<String, Names> =
+        meta.countries.iter().map(|(cc, n)| (cc.clone(), indexed_names(&meta, cc, n))).collect();
     let mut cc_ids: HashMap<String, u16> = HashMap::new();
     let mut sc = Sorter::new(&opts.tmp, "c", mem / 4);
     let mut place_ids = Sorter::new(&opts.tmp, "e", mem / 16);
@@ -850,7 +866,6 @@ pub fn build(input: impl BufRead, opts: &Options) -> io::Result<()> {
     meta.offline_zoom = store::OFFLINE_ZOOM;
     meta.parts = parts.count;
     meta.strings = strings.count;
-    meta.countries = countries;
     meta.data_timestamp = data_timestamp;
     meta.built = format!(
         "{}",

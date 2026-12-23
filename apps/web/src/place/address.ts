@@ -1,4 +1,5 @@
 import type { PlaceContact } from "@openwebmap/shared";
+import { streetLine, townLine } from "@openwebmap/shared/addresses";
 import { countryName, type Place } from "../search/photon.ts";
 
 /** What the card shows as the place's address, and where it comes from. */
@@ -37,7 +38,7 @@ export function pronunciation(place: Place, contact?: PlaceContact) {
   const { street, housenumber } = place.addr ?? {};
   const address =
     street && housenumber
-      ? `${street} ${housenumber}`
+      ? streetLine(place.country, street, housenumber)
       : addressIsGuess(place)
         ? contact?.address?.trim()
         : undefined;
@@ -63,8 +64,9 @@ export function cardAddress(place: Place, contact?: PlaceContact): CardAddress |
     const has = (s: string) => rest.includes(s.toLocaleLowerCase());
     // "Museumstraat 1" + "1071XX Amsterdam"; "Hachmannplatz 16, 20099 Hamburg" as it is. Not
     // the geocoder's postcode: it is the nearest street's (1071 CZ for the Rijksmuseum)
-    if (!POSTCODE.test(wikidata) && !(city && has(city)))
-      parts.push([contact.postcode, city].filter(Boolean).join(" "));
+    const postcode = contact.postcode;
+    if (!POSTCODE.test(wikidata) && !(postcode && has(postcode)) && !(city && has(city)))
+      parts.push(townLine(place.country, postcode, city));
     const country = countryName(place.country);
     if (country && !has(country)) parts.push(country);
     return {

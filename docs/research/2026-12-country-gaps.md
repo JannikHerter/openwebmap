@@ -112,10 +112,8 @@ Most of these are already in `licence-requests.md`. Nothing here needs a contrac
   timetables. Hand-written rules, M each (Klimaticket, Halbtax/GA).
 - **Austrian IG-L zones** don't fit the LEZ model's `sticker?: "green"`; they are mostly
   speed limits and truck bans. Low priority.
-- **Italian in search** (`--languages de,nl,en,fr` in `import-geocoder.sh`,
-  `import-photon.sh`, `photon.ts`, Android `SEARCH_LANGUAGES`): Ticino's `name` is Italian
-  already, so places are found, but `name:it` ("Zurigo", "Ginevra") isn't indexed. Small,
-  but it grows the index: measure.
+- **Italian in search**: done (2026-12-23, [European addresses](2026-12-european-addresses.md)):
+  every place has its country's languages (Italian in Switzerland), towns have all of Europe's.
 - **Liechtenstein's holidays**: the parser has none, AT's are used.
 
 ## Suggested order

@@ -16,6 +16,8 @@ import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.PlaceAddr
 import org.openwebmap.app.core.model.isCarCharger
+import org.openwebmap.app.core.text.streetLine
+import org.openwebmap.app.core.text.townLine
 import java.text.Normalizer
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
@@ -106,19 +108,13 @@ internal fun countryName(code: String, language: String): String {
     return if (language in SEARCH_LANGUAGES) countryNames.computeIfAbsent(code to language) { localized() } else localized()
 }
 
-private fun joined(a: String?, b: String?): String = when {
-    a == null -> b.orEmpty()
-    b == null -> a
-    else -> "$a $b"
-}
-
 internal fun formatAddress(p: PhotonProperties, language: String, nearStreet: (String) -> String = { "near $it" }): String {
     val parts = ArrayList<String>(5)
     fun add(part: String?) {
         if (!part.isNullOrEmpty() && part != p.name && part !in parts) parts += part
     }
-    add(if (isNearStreet(p)) nearStreet(p.street!!) else joined(p.street, p.housenumber))
-    add(joined(p.postcode, p.city ?: p.locality ?: p.district))
+    add(if (isNearStreet(p)) nearStreet(p.street!!) else streetLine(p.countrycode, p.street, p.housenumber))
+    add(townLine(p.countrycode, p.postcode, p.city ?: p.locality ?: p.district))
     if (p.city == null && p.street == null) {
         add(p.county)
         add(p.state)
@@ -137,7 +133,7 @@ internal fun placeFromPhoton(f: PhotonFeature, language: String, nearStreet: (St
     val lat = f.geometry.coordinates.getOrNull(1) ?: return null
     val name = tidyName(
         p.name
-            ?: joined(p.street, p.housenumber).ifEmpty { null }
+            ?: streetLine(p.countrycode, p.street, p.housenumber).ifEmpty { null }
             ?: p.city ?: p.country ?: "?",
     )
     val osmType = p.osm_type?.let { OSM_TYPES[it] }
@@ -488,20 +484,26 @@ private val AIRPORT_CODE = Regex("^(?=.*[a-z])[a-z0-9]{3,4}$", RegexOption.IGNOR
  */
 fun queryAsAirportCode(query: String): String? = query.trim().takeIf { AIRPORT_CODE.matches(it) }?.uppercase()
 
-private val HOUSE_NUMBER_QUERY = Regex("^(.*\\D)\\s+(\\d+\\s?[a-z]?)\\s*(?:,.*)?$", RegexOption.IGNORE_CASE)
+private val HOUSE_NUMBER_LAST = Regex("^(.*\\D)\\s+(\\d+\\s?(?:[a-z]|bis|ter|quater)?)$", RegexOption.IGNORE_CASE)
+private val HOUSE_NUMBER_FIRST = Regex("^\\d+\\s?(?:[a-z]|bis|ter|quater)?\\s+\\D", RegexOption.IGNORE_CASE)
 
 /**
  * "Alexanderplatz 1", "Damrak 1, Amsterdam": someone typing a house number wants that
  * address, not the station or canal of the street's name. Results at exactly that address come
- * first (the address itself before shops in it), near before far.
+ * first (the address itself before shops in it), near before far. French ones are "1 Place
+ * Bellecour", however they are typed; a name that only starts with a number ("3 Fonteinen") is
+ * no address.
  */
 private fun addressFirst(places: List<Place>, query: String, near: (Place) -> Boolean): List<Place> {
-    val m = HOUSE_NUMBER_QUERY.find(query.trim()) ?: return places
-    val target = normalize("${m.groupValues[1].trim()} ${m.groupValues[2].replace(SPACES, "")}")
-    fun at(p: Place) = normalize(p.name) == target ||
-        normalize((p.address ?: "").substringBefore(",")) == target
+    fun key(s: String) = normalize(s).replace(SPACES, "")
+    val typed = query.substringBefore(",").trim()
+    val m = HOUSE_NUMBER_LAST.find(typed)
+    if (m == null && !HOUSE_NUMBER_FIRST.containsMatchIn(typed)) return places
+    val targets = listOfNotNull(key(typed), m?.let { key(it.groupValues[2] + it.groupValues[1]) })
+    fun named(p: Place) = m != null && key(p.name) in targets
+    fun at(p: Place) = named(p) || key((p.address ?: "").substringBefore(",")) in targets
     fun rank(p: Place) =
-        (if (p.category == "place=house" || normalize(p.name) == target) 0 else 1) + (if (near(p)) 0 else 2)
+        (if (p.category == "place=house" || named(p)) 0 else 1) + (if (near(p)) 0 else 2)
     val hits = places.filter(::at).sortedBy(::rank)
     return if (hits.isEmpty()) places else hits + places.filterNot(::at)
 }
@@ -808,7 +810,11 @@ class Geocoder(
         val unique = byId.values.toList()
         val places = if (answers.size == 1) unique else unique.sortedBy { distanceM(center, it.lngLat) }.take(limit)
         val found = Found(
-            places.filter { it.name.isNotEmpty() && !STARTS_WITH_NUMBER.containsMatchIn(it.name) },
+            // (a place without a name is called by its address, "12 Rue Haute")
+            places.filter {
+                it.name.isNotEmpty() &&
+                    (!STARTS_WITH_NUMBER.containsMatchIn(it.name) || it.name == tidyName("${it.addr?.housenumber} ${it.addr?.street}"))
+            },
             answers.any { it.first.fromPhone },
             nearbyLimitReached = unique.size >= limit || answers.any { it.first.places.size >= limit },
         )

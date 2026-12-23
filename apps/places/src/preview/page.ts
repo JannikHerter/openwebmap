@@ -1,3 +1,4 @@
+import { streetLine, townLine } from "@openwebmap/shared/addresses";
 import { IMAGE_HEIGHT, IMAGE_WIDTH, MAX_ZOOM, project } from "./map-image.ts";
 
 /**
@@ -56,16 +57,17 @@ export interface Address {
   postcode?: string;
   city?: string;
   country?: string;
+  countrycode?: string;
   osm_type?: string;
   osm_id?: number;
   /** [west, north, east, south] */
   extent?: [number, number, number, number];
 }
 
-/** "Schützenstraße 4, 88212 Ravensburg, Germany", from what the address has. */
+/** "Schützenstraße 4, 88212 Ravensburg, Germany", from what the address has, in its country's order. */
 export function addressLine(a: Address): string {
-  const street = [a.street, a.housenumber].filter(Boolean).join(" ");
-  const town = [a.postcode, a.city].filter(Boolean).join(" ");
+  const street = streetLine(a.countrycode, a.street, a.housenumber);
+  const town = townLine(a.countrycode, a.postcode, a.city);
   return [street, town, a.country].filter(Boolean).join(", ");
 }
 

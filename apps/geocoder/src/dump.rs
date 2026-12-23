@@ -8,7 +8,7 @@ use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::text;
+use crate::{countries, text, translit};
 
 #[derive(Deserialize)]
 struct PlaceLine {
@@ -100,7 +100,11 @@ pub enum Item {
 }
 
 pub struct Config {
+    /// languages of the names of every place (and of a country's own: `countries::languages`)
     pub languages: Vec<String>,
+    /// more languages for the names of towns, regions, countries and well-known places
+    /// ("Kopenhaga", "Viyana"): what people look up in another country
+    pub place_languages: Vec<String>,
     pub extra_tags: HashSet<String>,
 }
 
@@ -157,7 +161,7 @@ fn object_kind(addr_type: Option<&str>, rank: Option<u32>) -> &'static str {
 }
 
 /// NameMap.makeForPlace: default name, configured languages and the extra name kinds.
-fn make_names(src: &HashMap<String, String>, languages: &[String]) -> Names {
+fn make_names<'a>(src: &HashMap<String, String>, languages: impl Iterator<Item = &'a String>) -> Names {
     let mut names = Names::new();
     let mut set = |field: &str, keys: &[&str]| {
         for k in keys {
@@ -181,6 +185,17 @@ fn make_names(src: &HashMap<String, String>, languages: &[String]) -> Names {
     set("reg", &["_place_reg_name", "reg_name"]);
     set("housename", &["addr:housename"]);
     names
+}
+
+/// Adds the Latin spelling of a name in Greek, Cyrillic or Georgian letters, as `latn`: a name
+/// to find the place by (never shown: no language of its own, `search::localized`).
+fn add_latin(names: &mut Names, own: Option<&String>, cc: &str) {
+    let Some(latin) = names.get("default").and_then(|n| translit::latin(n, cc)) else { return };
+    let latin = own.cloned().unwrap_or(latin);
+    let folded = text::fold(&latin);
+    if !names.values().any(|n| text::fold(n) == folded) {
+        names.insert("latn".into(), latin);
+    }
 }
 
 /// The `"type"` of a dump line, read from its first bytes (Photon writes it first).
@@ -211,7 +226,7 @@ pub fn parse_line(line: &str, cfg: &Config) -> Result<Vec<Item>, serde_json::Err
             Ok(vec![Item::Countries(
                 l.content
                     .into_iter()
-                    .map(|c| (c.country_code.to_lowercase(), make_names(&c.name, &cfg.languages)))
+                    .map(|c| (c.country_code.to_lowercase(), make_names(&c.name, cfg.languages.iter().chain(&cfg.place_languages))))
                     .collect(),
             )])
         }
@@ -241,6 +256,9 @@ fn name_languages(names: &HashMap<String, String>) -> usize {
         })
         .count()
 }
+
+/// From here on a place is known abroad, by its names in the languages there ("Torre Eiffel").
+const KNOWN_IMPORTANCE: f64 = 0.3;
 
 /// Importance for a well-known place that Nominatim left without one. Its importance table only
 /// holds Wikidata items of certain place types, so landmarks of other types get none: the
@@ -333,6 +351,11 @@ fn convert(d: PlaceJson, cfg: &Config) -> Place {
         .is_some_and(|x| ["wikidata", "wikipedia"].iter().any(|k| x.get(*k).is_some_and(|v| v.is_string())));
     let languages = d.name.as_ref().map(name_languages).unwrap_or(0);
     let importance = d.importance.filter(|i| i.is_finite()).unwrap_or(0.0).max(0.0);
+    let kind = object_kind(d.address_type.as_deref(), d.rank_address);
+    let country = d.country_code.unwrap_or_default().to_lowercase();
+    let own = countries::languages(&country);
+    let known = importance >= KNOWN_IMPORTANCE || matches!(kind, "city" | "county" | "state" | "country");
+    let more: &[String] = if known { &cfg.place_languages } else { &[] };
     let mut p = Place {
         osm: match (&d.object_type, d.object_id) {
             (Some(t), Some(id)) => format!("{t}{id}"),
@@ -340,14 +363,20 @@ fn convert(d: PlaceJson, cfg: &Config) -> Place {
         },
         key: d.osm_key.unwrap_or_else(|| "place".into()),
         value: d.osm_value.unwrap_or_else(|| "yes".into()),
-        kind: object_kind(d.address_type.as_deref(), d.rank_address).to_string(),
+        kind: kind.to_string(),
         importance: repaired_importance(importance, linked, languages),
-        names: d.name.as_ref().map(|n| make_names(n, &cfg.languages)).unwrap_or_default(),
+        names: d
+            .name
+            .as_ref()
+            .map(|n| make_names(n, cfg.languages.iter().chain(own).chain(more)))
+            .unwrap_or_default(),
         housenumber: d.housenumber.map(|h| h.trim().to_string()).filter(|h| !h.is_empty()),
         postcode: d.postcode.map(|p| p.trim().to_string()).filter(|p| !p.is_empty()),
-        country: d.country_code.unwrap_or_default().to_lowercase(),
+        country,
         ..Default::default()
     };
+    // (Serbian names often come with their Latin spelling)
+    add_latin(&mut p.names, d.name.as_ref().and_then(|n| n.get("name:sr-Latn")), &p.country);
     if p.key == "place" && p.value == "yes" {
         // Photon: tag from the first "osm.key.value" category
         if let Some(c) = d.categories.iter().flatten().find(|c| c.starts_with("osm.") && c.len() > 4) {
@@ -357,6 +386,12 @@ fn convert(d: PlaceJson, cfg: &Config) -> Place {
                 p.value = it.next().unwrap_or("yes").to_string();
             }
         }
+    }
+    // a postcode of several parts is found written in one too ("11000" for "110 00")
+    if p.value == "postcode"
+        && let Some(n) = p.names.get("default").filter(|n| n.contains([' ', '-']))
+    {
+        p.names.insert("joined".into(), text::norm_postcode(n));
     }
     p.categories = d.categories.unwrap_or_default();
     if let Some([lon, lat]) = d.centroid {
@@ -410,7 +445,7 @@ fn convert(d: PlaceJson, cfg: &Config) -> Place {
                             parts[i].insert("default".into(), value);
                         }
                     }
-                    Some(l) if cfg.languages.iter().any(|x| x == l) => {
+                    Some(l) if cfg.languages.iter().chain(own).any(|x| x == l) => {
                         parts[i].entry(l.to_string()).or_insert(value);
                     }
                     _ => {}
@@ -420,7 +455,7 @@ fn convert(d: PlaceJson, cfg: &Config) -> Place {
                     other.push(value.clone());
                 }
                 // ContextMap.addNameFromPrefix: default and configured languages only
-                if lang.is_none_or(|l| cfg.languages.iter().any(|x| x == l)) {
+                if lang.is_none_or(|l| cfg.languages.iter().chain(own).any(|x| x == l)) {
                     p.context.push(value);
                 }
             }
@@ -439,8 +474,11 @@ fn convert(d: PlaceJson, cfg: &Config) -> Place {
                 }
             }
         }
-        for (i, names) in parts.into_iter().enumerate() {
+        let latin: Vec<String> = p.context.iter().filter_map(|n| translit::latin(n, &p.country)).collect();
+        p.context.extend(latin);
+        for (i, mut names) in parts.into_iter().enumerate() {
             if !names.is_empty() {
+                add_latin(&mut names, None, &p.country);
                 p.parts[i] = Some(names);
             }
         }
@@ -498,6 +536,7 @@ mod tests {
     fn cfg() -> Config {
         Config {
             languages: vec!["de".into(), "nl".into(), "en".into(), "fr".into()],
+            place_languages: vec!["pl".into(), "tr".into()],
             extra_tags: ["wikidata", "opening_hours"].iter().map(|s| s.to_string()).collect(),
         }
     }
@@ -682,6 +721,26 @@ mod tests {
         // no link (a café called Atomium in many scripts), or few names (a Stolperstein)
         assert_eq!(place("7.7e-5", names, r#""website":"x""#), 7.7e-5);
         assert_eq!(place("7.7e-5", r#","name:en":"A","name:fr":"A","name:prefix":"A","name:etymology":"A""#, wd), 7.7e-5);
+    }
+
+    #[test]
+    fn names_in_other_scripts_get_a_latin_spelling() {
+        let line = r#"{"type":"Place","content":[{"object_type":"W","object_id":1,"osm_key":"highway","osm_value":"residential","categories":[],"address_type":"street","name":{"name":"Ερμού"},"address":{"city":"Αθήνα","city:en":"Athens","other":["Πλάκα"]},"postcode":"105 63","country_code":"gr","centroid":[23.7,37.9]}]}"#;
+        let Item::Place(p) = &parse_line(line, &cfg()).unwrap()[0] else { panic!() };
+        assert_eq!(p.names["latn"], "ermou");
+        assert_eq!(p.parts[3].as_ref().unwrap()["latn"], "athina");
+        assert!(p.context.contains(&"plaka".to_string()));
+        // the one in the dump first; none where a name has it already
+        let place = |cc: &str, names: &str| {
+            let line = format!(
+                r#"{{"type":"Place","content":[{{"osm_key":"place","osm_value":"town","categories":[],"name":{names},"country_code":"{cc}","centroid":[20.4,44.8]}}]}}"#
+            );
+            let Item::Place(p) = parse_line(&line, &cfg()).unwrap().remove(0) else { panic!() };
+            p.names
+        };
+        assert_eq!(place("rs", r#"{"name":"Врање","name:sr-Latn":"Vranje"}"#)["latn"], "Vranje");
+        assert!(!place("bg", r#"{"name":"Варна","name:en":"Varna"}"#).contains_key("latn"));
+        assert!(!place("de", r#"{"name":"Köln"}"#).contains_key("latn"));
     }
 
     #[test]

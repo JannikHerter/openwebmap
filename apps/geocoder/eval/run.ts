@@ -6,7 +6,7 @@
  *   node apps/geocoder/eval/run.ts --queries data/geocoder-eval/queries.jsonl \
  *     --engine photon=http://localhost:2322 --engine new=http://localhost:2400 \
  *     [--concurrency 4] [--timeout 10000] [--out data/geocoder-eval/report.json] \
- *     [--category address,postcode] [--max-queries 500] [--by-country] \
+ *     [--category address,postcode] [--max-queries 500] [--by-country [--by-variant]] \
  *     [--show-misses <category|all>] [--max-misses 25]
  *
  *   node apps/geocoder/eval/run.ts --report data/geocoder-eval/report.json --show-misses typo
@@ -371,7 +371,11 @@ async function main(): Promise<void> {
           (a, b) => order.indexOf(a.country) - order.indexOf(b.country),
         ),
       },
-      (r) => [r.country, `  ${r.country}/${r.category}`],
+      (r) => [
+        r.country,
+        `  ${r.country}/${r.category}`,
+        ...(args.has("by-variant") ? [`    ${r.country}/${r.category}/${r.variant}`] : []),
+      ],
       "country",
     );
   }

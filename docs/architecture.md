@@ -385,9 +385,18 @@ are Nominatim's:
   Wikidata item has no article (and no translations). About 230 places in DE/NL/BE/LU.
 
 - Named places, streets and postcodes are documents of a tantivy index: edge n-grams and whole
-  words of all names (default, de/nl/en/fr, alt/old/…) and of the address (street for POIs,
+  words of all names (default, de/nl/en/fr, alt/old/…; more languages below) and of the address (street for POIs,
   district, city, county, state, postcode, country), tags (`kv:amenity=cafe`, type, flags)
   and map cells at z4/7/10/12/14. Unnamed shops, ATMs … with an address are documents too.
+- Names in more languages: every place has its local name and `LANGUAGES` (de, nl, en, fr), plus
+  the other languages spoken in its country (`languages` in `countries.json`: Swedish in
+  Finland, Catalan in Spain). Towns, regions, countries and well-known places (importance from
+  0.3) also have `PLACE_LANGUAGES` (`import-geocoder.sh`), the languages of Europe and of the
+  apps: people look up "Kopenhaga" and "Viyana", but not a Danish bakery in Polish. A country's
+  names in those languages aren't in its places' addresses (they would make the index a sixth bigger):
+  the search takes "Yunanistan" off the end of a query and looks in Greece. Names in
+  Greek, Cyrillic or Georgian letters get a Latin spelling (`translit.rs`, name key `latn`,
+  never shown), so "Ermou" finds "Ερμού".
 - House numbers are no text documents (in Photon they are 80 % of the index): they are
   records in `hn.bin`, grouped under their street and looked up by number once the street
   matched. A street whose houses name it but that has no named way of its own becomes a
@@ -482,6 +491,19 @@ typed) is searched written apart as well ("Rastatter Straße", as German writes 
 after a place; the two words next to each other in the name, a complete street word as a whole
 word, the last word as a prefix like every last word); those results rank 0.2 below the same
 name as typed.
+How addresses are written differs by country and is one table, `src/countries.json`, a row per
+country: postcode patterns ("999 99", "a99 xxxx", "lv-9999"; their parts are no house numbers),
+abbreviations ("bd" = "boulevard"), generic street words OSM leaves out ("ulica Długa" is
+"Długa"), street words written in one with the name ("Vesterbrogade"), houses with two numbers
+("1234/12", either is used alone), blocks ("бл. 62") and the order of the parts. Only the rows of
+the countries in the index apply, so adding a country can't change what "110 00" means in a
+region without Czechia. The query is searched as typed first. Only when nothing matched well, or
+no house was found for a house number, is it searched in other words (`Rules::rewrites`): in Latin letters, without the
+flat ("Długa 5 m. 3", "Vesterbrogade 12, 2. tv"), "no." and "s/n" and with either way to write
+an abbreviation, without the generic street word, and with the street word joined to the name;
+these results rank 0.2 below the same match as typed. An offline region's file has the rows of its
+countries, so the Android port has no table of its own
+(`testdata/address-vectors.json` compares the two).
 While a word is being typed (no trailing space) it counts as a prefix even where it is a
 whole word ("Haupt" in "Landpension Haupt" is no better than in "Hauptstraße"); names that
 start with the query get a selection bonus like Photon's `name.prefix` field, a name that is

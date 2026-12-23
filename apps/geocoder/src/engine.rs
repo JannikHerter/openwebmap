@@ -13,6 +13,7 @@ use tantivy::directory::{
 use tantivy::query::{EnableScoring, Query};
 use tantivy::{DocSet, Index, IndexReader, ReloadPolicy, Searcher, TERMINATED};
 
+use crate::countries::{Rules, country_words};
 use crate::build::{Fields, register_tokenizer};
 use crate::dump::Names;
 use crate::store::{self, DocRec, Hn, HnRec, Info, Meta, Rev, Table};
@@ -52,6 +53,8 @@ pub struct Engine {
     pub strings: Table,
     pub meta: Meta,
     pub n_docs: u32,
+    /// how addresses are written in the countries of this index
+    pub rules: Rules,
     /// venue outlines for /inside (venues.rs); empty unless the server loaded a file
     pub venues: crate::venues::Venues,
 }
@@ -178,6 +181,7 @@ impl Engine {
             strings: Table::open(dir, "strings")?,
             docs,
             info,
+            rules: Rules::of(&meta.country_codes).with_country_words(country_words(&meta)),
             meta,
             n_docs,
             venues: Default::default(),

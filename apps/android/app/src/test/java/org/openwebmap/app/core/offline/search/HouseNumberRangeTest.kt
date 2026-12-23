@@ -7,18 +7,28 @@ import org.junit.Test
 
 /** House numbers that are a range of numbers ("8A-8C"), as search.rs reads them. */
 class HouseNumberRangeTest {
-    private fun w(s: String) = wordsFolded(fold(s), false)
+    private fun hnReadings(s: String) = hnReadings(QueryWords.of(s), AddressRules.BEFORE)
 
     @Test
     fun `a range with letters is read as one number`() {
-        val r = hnReadings(w("Lëtzebuergerstrooss 8A-8C, Frisange"))
+        val r = hnReadings("Lëtzebuergerstrooss 8A-8C, Frisange")
         assertEquals("8a-8c", r[0].second)
         assertEquals(listOf("letzeburgerstrooss", "frisange"), r[0].third)
-        assertEquals("12-14a", hnReadings(w("Hauptstraße 12-14a Köln"))[0].second)
-        assertEquals("5a-c", hnReadings(w("Hauptstraße 5a-c Köln"))[0].second)
+        assertEquals("12-14a", hnReadings("Hauptstraße 12-14a Köln")[0].second)
+        assertEquals("5a-c", hnReadings("Hauptstraße 5a-c Köln")[0].second)
         // … but not a letter after a number without one ("12 a"), nor a postcode
-        assertEquals("12a", hnReadings(w("Hauptstraße 12 a"))[0].second)
-        assertFalse(hnReadings(w("Hauptstraße 12a 50667 Köln")).any { '-' in it.second })
+        assertEquals("12a", hnReadings("Hauptstraße 12 a")[0].second)
+        assertFalse(hnReadings("Hauptstraße 12a 50667 Köln").any { '-' in it.second })
+    }
+
+    @Test
+    fun `a French bis belongs to the number`() {
+        val r = hnReadings("12 bis Place Carnot, Paris")
+        assertEquals("12bis", r[0].second)
+        assertEquals(listOf("place", "carnot", "paris"), r[0].third)
+        assertEquals("12ter", hnReadings("Rue Haute 12 ter")[0].second)
+        // … or to the place
+        assertTrue(hnReadings("Hoofdstraat 12 Ter Apel").any { it.second == "12" && "ter" in it.third })
     }
 
     @Test

@@ -126,6 +126,18 @@ describe("cardAddress", () => {
     );
   });
 
+  it("writes the town and postcode in the country's order", () => {
+    const museum = { ...rijksmuseum, addr: { city: "London" }, country: "gb" };
+    const text = (address: string) =>
+      cardAddress(museum, contact({ address, postcode: "WC1B 3DG" }))?.text;
+    expect(text("Great Russell Street")).toBe(
+      "Great Russell Street, London WC1B 3DG, United Kingdom",
+    );
+    expect(text("Great Russell Street, WC1B 3DG")).toBe(
+      "Great Russell Street, WC1B 3DG, United Kingdom",
+    );
+  });
+
   it("doesn't mistake a house number for a postcode", () => {
     expect(
       cardAddress(rijksmuseum, contact({ address: "Chaussée de Waterloo 1151", postcode: "1180" }))

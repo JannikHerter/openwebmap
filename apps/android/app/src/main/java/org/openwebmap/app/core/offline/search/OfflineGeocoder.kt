@@ -90,7 +90,7 @@ class OfflineGeocoder(private val regions: SearchEngines) {
 
     private fun lang(engines: List<OfflineSearch>, p: Params): String {
         val l = p.get("lang") ?: return "default"
-        return if (l == "default" || engines.any { l in it.index.languages }) l else "default"
+        return if (l == "default" || engines.any { it.index.hasLanguage(l) }) l else "default"
     }
 
     private fun tags(p: Params): List<TagFilter> =
