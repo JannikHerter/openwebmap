@@ -23,7 +23,7 @@
 import { hash } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { type Part, packFeed } from "./packed.ts";
+import { PARTS, type Part, packFeed } from "./packed.ts";
 import { applyFile, FEED_FILES, type FeedFileName, parseDiscovery } from "./parse.ts";
 import type { GbfsStore, SnapshotManifest } from "./store.ts";
 import type { FeedConfig, ParsedFeed } from "./types.ts";
@@ -72,7 +72,10 @@ interface FeedState {
   files: Map<FeedFileName, FileState>;
   /** The times of all files, and while the feed is updated the new files. */
   parsed: ParsedFeed;
-  /** Files the feed no longer has, until the store knows. */
+  /**
+   * Files the feed no longer has, until the store knows. At first any: the store may still have
+   * them from a poller before this one.
+   */
   gone: Set<Part>;
   /** File URLs of gbfs.json we don't fetch (see feedUrlProblem), as an error text. */
   rejected?: string;
@@ -159,8 +162,8 @@ export class GbfsPoller {
       maxIntervalS: 3600,
       timeoutMs: 30_000,
       maxBytes: 16 * 1024 * 1024, // the largest real file is ~2.3 MB
-      // 4 for today's few dozen feeds; a thousand need ~20 at 0.2–0.5 s per file
-      concurrency: Math.min(32, Math.max(4, Math.ceil(opts.feeds.length / 32))),
+      // a thousand feeds need ~20 at 0.2–0.5 s per file; always more than one host may take
+      concurrency: Math.min(32, Math.max(8, Math.ceil(opts.feeds.length / 32))),
       hostConcurrency: 4,
       tickMs: 1000,
       ...opts,
@@ -172,7 +175,7 @@ export class GbfsPoller {
         discovery: { url: cfg.url, nextAt: 0, failures: 0 },
         files: new Map(),
         parsed: {},
-        gone: new Set(),
+        gone: new Set(PARTS),
         logged: "",
       });
     }
@@ -205,12 +208,10 @@ export class GbfsPoller {
   /** Starts due feeds as far as the budget goes, and again whenever one is done. */
   private fill(): void {
     if (!this.timer) return;
-    const due = this.due();
-    // (all are new at first: they don't wait)
-    const fresh = due.filter((f) => f.discovery.nextAt === 0);
-    const rest = due.filter((f) => f.discovery.nextAt !== 0).slice(0, this.budget);
-    this.budget -= this.startSome(rest);
-    this.startSome(fresh);
+    this.startSome(this.due(), (f) => {
+      if (f.discovery.nextAt === 0) return true; // all are new at first: they don't wait
+      return this.budget-- > 0;
+    });
   }
 
   /** Updates all feeds with a due file and resolves when they are done. */
@@ -233,26 +234,24 @@ export class GbfsPoller {
       .sort((a, b) => dueAt(a) - dueAt(b));
   }
 
-  /** Starts as many of the feeds as may run now, takes them off the list and counts them. */
-  private startSome(due: FeedState[]): number {
-    let started = 0;
+  /** Starts as many of the feeds as may run now and takes them off the list. */
+  private startSome(due: FeedState[], mayStart: (f: FeedState) => boolean = () => true): void {
     for (let i = 0; i < due.length && this.running.size < this.opts.concurrency; ) {
       const f = due[i] as FeedState;
       let sameHost = 0;
       for (const o of this.running.keys()) if (o.host === f.host) sameHost++;
-      if (sameHost >= this.opts.hostConcurrency) {
+      // (a busy host's feeds don't use up the budget: the others get their turn)
+      if (sameHost >= this.opts.hostConcurrency || !mayStart(f)) {
         i++;
         continue;
       }
       due.splice(i, 1);
-      started++;
       const job = this.updateFeed(f).finally(() => {
         this.running.delete(f);
         this.fill();
       });
       this.running.set(f, job);
     }
-    return started;
   }
 
   private schedule(s: FileState, ok: boolean): void {

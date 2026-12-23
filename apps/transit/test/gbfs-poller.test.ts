@@ -187,6 +187,34 @@ describe("GbfsPoller", () => {
     expect(most.get("all")).toBe(10);
   });
 
+  it("a publisher that hangs doesn't hold up the others", async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+    const feeds = Array.from({ length: 110 }, (_, i) => ({
+      id: `f${i}`,
+      url: `https://${i < 100 ? "hangs" : `p${i}`}.example/${i}/gbfs.json`,
+    }));
+    const asked: string[] = [];
+    let hangs = false;
+    const poller = new GbfsPoller({
+      feeds,
+      store: new GbfsStore(),
+      userAgent: "OpenWebMap-test",
+      fetch: (async (url: string) => {
+        if (hangs && url.includes("hangs")) return new Promise(() => {});
+        asked.push(url);
+        return new Response("", { status: 404 });
+      }) as typeof globalThis.fetch,
+    });
+    poller.start();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(new Set(asked).size).toBe(110);
+    asked.length = 0;
+    hangs = true;
+    await vi.advanceTimersByTimeAsync(90_000);
+    expect(new Set(asked).size).toBe(10);
+  });
+
   it("keeps the last good data when a file fails, reports the error, backs off", async () => {
     const { clock, server, store, poller } = setup([FEEDS[0] as FeedConfig]);
     await poller.pollDue();
