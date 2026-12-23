@@ -398,6 +398,12 @@ of the three places first, then in the same queue as the others.
   openwebmap.org with nobody else there (Basel–Frankfurt by bike: 14.6 and 16.4 s on
   2026-12-21), so a limit of 15 s would cut off the times of the longest rides.
 - A search whose client hangs up leaves the queue, or is stopped if it runs.
+- At most 100 of these searches wait, and the gateway has at most 400 requests at Valhalla in all. The
+  next one gets a 503 at once. Each waiting request costs the gateway ~75 KB: 1,000 fitted into its
+  128 MB, 2,000 got it killed, and the map and the search with it (measured on 2026-12-23 with a
+  router that never answers; with the limit 52 MB). A load test of the whole stack killed it that way on a
+  runner with 4 cores at 20 times openwebmap.org's busiest minute. It is no protection against an
+  attack: 5,000 connections opened at once still kill the gateway.
 - An older app sends no mark and an older gateway ignores it: both work as before
   ([Deploying](#deploying)).
 
