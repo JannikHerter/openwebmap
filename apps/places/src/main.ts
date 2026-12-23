@@ -40,8 +40,8 @@ import { ReviewMirror } from "./reviews.ts";
 import { createApp } from "./server.ts";
 import { refreshPanoramaxInstances } from "./street.ts";
 import { WarningStore } from "./weather/dwd.ts";
-import { MetnoForecasts } from "./weather/metno.ts";
 import { MeteoAlarm, OWN_FEEDS } from "./weather/meteoalarm.ts";
+import { MetnoForecasts } from "./weather/metno.ts";
 import { ForecastService, firstHeight, valhallaHeight } from "./weather/mosmix.ts";
 import { shapeOf } from "./weather/shapes.ts";
 
