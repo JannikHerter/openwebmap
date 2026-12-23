@@ -308,7 +308,7 @@ Example: France and Monaco (`fr`, `mc`; one extract has both). The complete chec
 
 | Left out | Why | What it would add |
 |---|---|---|
-| Ukraine | War: OSM can't keep up with closed, mined and occupied roads, so a route could lead someone into danger. The owner's decision, not a technical one | extract 0.9 GB, basemap +3, terrain +3 |
+| Ukraine | War: roads that are closed, mined or occupied aren't reliably in OSM, so a route could lead someone into danger. The owner decided on 2026-12-23 to leave it out for now | extract 0.9 GB, basemap +3, terrain +3 |
 | Belarus | Many of its border crossings are closed, but OSM has the roads: routes between its neighbours could lead through it | extract 0.35 GB |
 | Türkiye, Georgia | The map's box is a rectangle: it would reach to 46.8° E, over Syria, Iraq and the Caucasus. House numbers on Türkiye's numbered streets are often not found ([addresses](research/2026-12-european-addresses.md)) | extracts 0.76 GB, basemap +5, terrain +7 |
 | Russia | Not in the table: search data only for the whole country (1.5 GB), and its border relation reaches to the Pacific. So Kaliningrad is missing too | |
