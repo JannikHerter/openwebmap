@@ -1,0 +1,156 @@
+# How our timetable is made
+
+OpenWebMap plans public transport with one timetable, joined from many publishers' files. This page
+says which files, what we change and how to build the same. The page "all publishers and licences"
+under every result (`/api/transit/v1/credits`) links here. It is also "the method of making the
+alterations" that the ODbL asks for ([below](#what-the-odbl-asks)).
+
+## Which files
+
+- [`scripts/data/transit-feeds.jsonl`](../../scripts/data/transit-feeds.jsonl): every file we know,
+  with its address, its licence, the page where the licence was read and, when it isn't used, the
+  reason (`off`). An import takes those of the countries in
+  [`regions.sh`](../../scripts/data/regions.sh) that have no `off`.
+- `/api/transit/v1/credits` on the server: the files of the running timetable, with publisher,
+  licence and date.
+
+The files come from the publishers' own addresses every day. Nothing is added to them by hand.
+
+## What we change
+
+Before the import, per file
+([`transit-prepare-feed.py`](../../scripts/data/transit-prepare-feed.py)):
+
+1. Trips that run on none of the next 60 days (and a week on either side) are left out, unless a
+   stay-seated transfer names them. A file with no trip in that time stays whole.
+2. Operators that another file has are left out (`drop_agencies` in the list).
+3. Trains named ICE, TGV, Eurostar, Nightjet … that the file calls plain rail (`route_type` 2) get
+   the class of a long-distance train.
+4. Stay-seated transfers that link trips in more than 10,000 ways, or in a circle, are left out.
+
+Everything else is copied byte for byte: stops, names, coordinates, times.
+
+In the import ([MOTIS](https://github.com/motis-project/motis) 2.11.4, open source, with the
+settings that [`import-transit.sh`](../../scripts/data/import-transit.sh) writes; its loader is
+[nigiri](https://github.com/motis-project/nigiri) at `18bf63c`: `stop.cc`, `build_footpaths.cc`,
+`merge_duplicates.cc`):
+
+5. **Walks between stops are added**: in one file between stops within 100 m, stops of the same name
+   within 500 m and the platforms of a station, each at least 2 min; in two files between stops within
+   300 m.
+6. **Transfer times are computed anew**, from these walks and the files' own transfers:
+   - Every time between two stops is raised to both stops' own change time. That is the smallest one
+     the file gives, or 2 min.
+   - In a group of more than two linked stops the shortest chain counts, up to 15 min. So a
+     publisher's 10 min from A to B become 4 when A–C–B takes 4, and a longer transfer is gone.
+   - A transfer given in one direction counts in both. "Transfer not possible" (type 3) isn't read, so
+     a walk can link such stops.
+   - No transfer is shorter than the walk in a straight line (`adjust_footpaths`).
+7. **Bikes on board**: where a file says nothing, regional trains, S-Bahn, metro, trams and ferries take
+   them ([transit.md](transit.md#bikes)).
+8. A trip that two files have is shown once (`merge_dupes_inter_src`) when both have the same number of
+   stops, each within 600 m of the other's, at about the same times.
+
+While the server runs, delays, cancellations and alerts from the publishers' realtime feeds are
+applied to the copy in memory.
+
+## Build the same
+
+With Docker, Python 3 and this repository:
+
+```bash
+scripts/data/build-transit-motis.sh   # MOTIS with our patches (scripts/data/transit-motis)
+scripts/data/download-transit.sh      # the files, to data/transit/feeds
+MOTIS_IMAGE=localhost/openwebmap-motis:2.11.4-mmap scripts/data/import-transit.sh build
+```
+
+The timetable is then in `data/transit/build/data`. `TRANSIT_COUNTRIES="fr"` builds another set of
+countries, `TRANSIT_ONLY_FEEDS="fr-star fr-tag"` exactly these files. More in
+[transit.md](transit.md#import).
+
+## What the ODbL asks
+
+140 French files are under the [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). They are
+on since 2026-12-23 and used as soon as France is one of the region's countries. The owner decided
+that, for ODbL files published at France's national access point, transport.data.gouv.fr. This is our
+reading of the texts, not legal advice.
+
+**The licence** (read 2026-12-23): a database made from theirs "must be only under the terms of"
+the ODbL (4.4 a), also when only answers from it are public (4.4 c). Whoever gets such an answer is
+owed the database or "the method of making the alterations to the Database (such as an algorithm),
+including any additional Contents" (4.6 b). An answer needs a notice where the data is from and that
+it is under the ODbL (4.3).
+
+**The access point's conditions** ([licence
+ODbL](https://doc.transport.data.gouv.fr/le-point-d-acces-national/cadre-juridique/conditions-dutilisation-des-donnees/licence-odbl),
+read 2026-12-23) narrow that for all its ODbL data except OpenStreetMap's:
+
+> Il est précisé que la clause de partage à l’identique (article 4.4) concerne les informations de
+> même nature, de même granularité, de même conditions temporelles et de même emprise géographique.
+
+Its table says what has to be published again there, and what doesn't:
+
+| Publish again | Not | With us |
+|---|---|---|
+| "Correction ou ajout de coordonnées géographiques", "… de noms des arrêts" | | We change neither |
+| "Corrections des horaires théoriques planifiés" | "Horaires temps réel des prochains passages" | We change no planned time. Delays are realtime |
+| "Ajout d'une ligne manquante appartenant au même réseau" | "Ajout d'une ligne […] d'un autre réseau que celui du producteur du GTFS initial" | We add other networks' files, no lines of the same one |
+| "Ajustement des temps de correspondance" | "Ajout des cheminements piéton géolocalisés pour une correspondance" | **Open**: MOTIS computes all transfer times anew, up or down (6 above). 33 of the 140 files give some of their own. Nobody has asked the access point yet whether such a computed step counts as an adjustment |
+
+So other countries' timetables next to the French ones don't come under the ODbL.
+
+**What we do for it:** the credits page names each publisher with its dataset and links the
+licence. It says that our changes are under the ODbL too, and links this page, which is the
+method. If we ever correct a French file ourselves (a stop's name, a time), the corrected file has to
+go to transport.data.gouv.fr. Don't add such a step without that.
+
+## The same trips in two files
+
+France's files were compared trip by trip on 2026-12-23: the same trip leaves its first stop and
+reaches its last one at the same minute, both within about 400 m, on the same day (40 days from
+2026-12-26). A file whose trips are (nearly) all in another one is off, and its `off` names the other.
+That was so for 6 ODbL files and 14 others. Where two files share only some trips, `drop_agencies`
+leaves out the operators the other file has (Saint-Nazaire's). The trains around Marseille and Nice are
+in SNCF's file and in the region's, which has more trips. MOTIS joins those it recognises (8 above);
+how many was not counted.
+
+### Regional collections
+
+Seven regions also publish one file with all their networks. 80 to 99 % of their trips are in the
+networks' own files, so the collections are off: loaded together they would double the trips, and
+the networks' own files have the realtime. What only a collection has is missing:
+
+| Collection (`fr-agregat-…`) | Trips in own files | Only in the collection |
+|---|---|---|
+| `auvergne-rhone` | 95 % (almost all with Le Puy and Montluçon, whose own files didn't answer that day) | Montluel, the Puy de Dôme shuttle |
+| `bretagne` | 95 % | Morlaix, Ploërmel, two thirds of Ille-et-Vilaine's coaches |
+| `centre-val-loire` | 97 % | one line of the network MOVE (to a TGV station) |
+| `nouvelle` (Nouvelle-Aquitaine) | 98 % | the network named TAC |
+| `pays-loire` | 99 % | Sovetours, héoh |
+| `normandie` (Licence Ouverte) | 80 % | **Caen**, Alençon, Saint-Lô, Vire, Bayeux, Pont-Audemer, most of Flers |
+| `grand-est` (Licence Ouverte) | 84 % (90 % with Metz, whose own file didn't answer that day) | most of Moselle's coaches, Sélestat, the network named KEOLIS, a car-sharing service near Reims |
+
+Switching one on with the networks we have in `drop_agencies` would bring those. Caen is the one city of
+size among them: its own file states no licence, the region's does.
+
+## Feeds that stay off
+
+- **ODbL without the access point's conditions** (`eu-european-sleeper`, `me-zpcg`,
+  `pt-metro-mondego-metrobus`, `pt-metrobus-porto`, `ro-brasov`, the bus shapes of
+  `pl-warsaw-mkuran`): the whole merged timetable would have to be under the ODbL, and other
+  publishers' licences don't allow that.
+- **FlixBus and BlaBlaCar Bus** (`eu-flixbus`, `eu-blablacar-bus`): ODbL at the access point, but not
+  part of the owner's decision, which was about France's files. For today's seven countries they would
+  bring the table below (per day, 21 days from 2026-12-26). DELFI already has most of FlixBus
+  in Germany.
+- **Paris**: the Licence Mobilités (see its `off`).
+- **CC BY-SA 4.0**: `si-nap` and `al-tirana` are ready but off until the credits page says under which
+  licence our own rights in the merged timetable are. `es-autobus-urbano-de` and
+  `si-kranjska-gora`, and three Romanian feeds that others list as CC BY-SA, are off for other reasons
+  (their `off`).
+
+| | Departures in the seven countries | Not in today's timetable | By country, new |
+|---|---|---|---|
+| FlixBus | 5,618 | 1,334 | AT 517, BE 262, NL 243, DE 157, CH 140, LU 14 |
+| BlaBlaCar Bus | 133 | 112 | BE 37, CH 27, NL 26, DE 19, LU 3 |
+| European Sleeper | 18 | 1 | |

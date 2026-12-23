@@ -43,10 +43,40 @@ every feed makes every trip search slower
 ([order for the next ones](../rollout-europe.md#timetables)).
 
 `off` says why a feed isn't used. Only feeds whose licence was read at the publisher and allows
-our use are on. Off are, for the owner to decide: share-alike licences, Paris (IDFM's "compatible
-use" clause), feeds without a licence or with an unclear one, and conversions by third parties.
-Feeds whose file is broken at the publisher are off too.
+our use are on. ODbL feeds are on only from France's national access point, whose conditions narrow
+the share-alike ([transit-timetable.md](transit-timetable.md#what-the-odbl-asks)). Off are other
+share-alike licences, Paris (IDFM's "compatible use" clause), feeds without a licence or with an
+unclear one, conversions by third parties, feeds whose trips another feed has, and feeds whose file
+is broken at the publisher.
 `at-oebb` and `be-tec` are usable but off, so that today's region imports the same as before.
+
+**France waits in the list**: 408 feeds with Monaco's, 140 of them ODbL. Tried on a GitHub runner on
+2026-12-23 (with three more, overseas, that are off since), against and together with today's four:
+
+| | Today's four | France | Both |
+|---|---|---|---|
+| Import | 152 s | 92 s | 241 s |
+| Heap of the import | 4.4 GB | 0.9 GB | 4.4 GB |
+| Result on disk | 2.2 GB | 1.9 GB | 4.0 GB |
+| MOTIS' memory after 94 searches | 399 MiB | 288 MiB | 483 MiB |
+
+42 searches in and between French cities all found trips. Of 42 in today's countries 38 gave the same
+answer with France. The other 4 got another connection in the list or SNCF's name for the same train,
+and no slower first ones. The 10 across the border found trips too, but Mulhouse–Basel lost a TGV
+(below). Before France is added:
+
+- **Trains' classes.** SNCF, Eurostar and Trenitalia call their long-distance trains plain rail, under
+  line numbers `transit-prepare-feed.py` doesn't know ("661A" for Paris–Stuttgart). They show as
+  regional trains that take bikes. Where MOTIS keeps SNCF's copy of such a train, "Local and regional
+  transport only" lets it through, between two German stations too. SNCF's stop ids name the product
+  (`StopPoint:OCETGV INOUI-…`).
+- **Boarding rules in joined trips.** The Swiss file lets people board a TGV in Mulhouse for Basel on a day
+  (2027-01-16) when SNCF's doesn't. With both files that trip was gone: probably MOTIS joined the two
+  and kept SNCF's.
+- **Arrivals in Basel.** SNCF's regional trains from Mulhouse arrive 5 min earlier than the Swiss file's copies
+  (08:38, 08:43). Find out which is right: changes there depend on it.
+- **Five files didn't load** on the runner: Le Puy's three and Montluçon's timed out there, twice, and
+  answer elsewhere; Moulins' connection was reset once.
 
 **Realtime has its own licence** (`rt_licence`, `rt_licence_at`): DELFI's timetable is CC BY 4.0, its
 service alerts are CC BY-SA 4.0. Addresses without one aren't used. On 2026-12-23 it was read for all
@@ -116,8 +146,9 @@ country added after it was built. They are generated from the feed list
 Android app's own copy (`TRANSIT_CREDITS` in `core/api/Transit.kt`) is only for a server that
 doesn't send any yet. "All publishers and licences" (`credits.page`) links to
 `/api/transit/v1/credits` (`apps/transit/src/credits.ts`), which names every feed of the running
-import with its licence and its file's date (the French Licence Ouverte asks for the date). The
-legal notices link to the page too.
+import with its licence and its file's date (the French Licence Ouverte asks for the date), and
+links [transit-timetable.md](transit-timetable.md): how the timetable is made (the ODbL asks for
+it). The legal notices link to the page too.
 
 ### DELFI (DE)
 

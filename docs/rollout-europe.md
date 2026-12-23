@@ -41,28 +41,33 @@ Between step 1 and step 3 road shields keep their old look, and the router still
 The updates delete the previous version once the new one passed its check. These hard links keep it.
 They take no room until step 3, then about 30 GB (measured).
 
+First look whether another update is under way or waits to be swapped in. This prints nothing if not. It can't see an update that
+is still building on somebody's PC, so ask about that too.
+
 ```bash
 ssh $box
 cd openwebmap
+ls -d data/tiles/.{next,upload}/*.pmtiles* data/geocoder/index.next* data/valhalla-next* 2>/dev/null
+for l in data/.region-{stage,fetch,search,update}.lock data/tiles/offline/.build.lock data/transit/.lock; do
+  [ ! -e "$l" ] || flock -n "$l" true || echo "running: $l"
+done
+```
+
+- `running:` wait until it ends, then look again. A swap in the middle of the copy or of step 1 would mix two versions.
+- Only files: left over, or from an update whose PC is still building and then swaps by itself. Ask whose it is before you go on.
+  If it is left over, steps 1, 2 and 4 leave it alone and step 3 replaces it.
+
+Is there a `data/keep` from an earlier update? Delete it first (`rm -rf data/keep`), or, while it is the only copy from before
+2026-12-23, move it: `mv data/keep data/keep-before`.
+
+Then make the copy:
+
+```bash
 sed -n 's/^OWM_VERSION=//p' infra/.env           # note it: the version to go back to
 mkdir -p data/keep/tiles
 cp -alx data/valhalla data/geocoder/index data/keep/   # -x: not into a packed graph's mount
 cp -al data/tiles/*.pmtiles data/tiles/*.json data/tiles/lez.geojson* data/tiles/junctions data/keep/tiles/
 ```
-
-Is there a `data/keep` from an earlier update? Delete it first (`rm -rf data/keep`), or, while it is the only copy from before
-2026-12-23, move it: `mv data/keep data/keep-before`.
-
-Then look whether another update is under way or waits to be swapped in. These print nothing if not:
-
-```bash
-ls -d data/tiles/.next/*.pmtiles* data/geocoder/index.next* data/valhalla-next* 2>/dev/null
-for p in data/jobs/*.pid; do
-  [ -e "${p%.pid}.exit" ] || ! kill -0 "$(cat "$p")" 2>/dev/null || echo "running: $p"
-done
-```
-
-Steps 1, 2 and 4 leave that data alone. Step 3 replaces it: ask whose it is before you start step 3.
 
 Not in it: the timetables (a new one comes every day) and the offline regions (built again in 1–3 h). To go back with the whole
 map, our own layers included, for example after a change of countries:
@@ -228,7 +233,7 @@ server packs what it gets (#717). To see it earlier: Actions → "Transit import
 After a few good days, on the server. The first line ends the way back of step 0.
 
 ```bash
-rm -rf data/keep                              # ~30 GB
+rm -rf data/keep data/keep-before             # ~30 GB each
 rm -rf data/geocoder/index.v2                 # 6.2 GB, the index format before December
 rm -rf data/transit/build data/transit/feeds  # 3.4 GB, from imports on the server until 2026-12-10
 ```
@@ -289,7 +294,8 @@ Example: France and Monaco (`fr`, `mc`; one extract has both). The complete chec
    `grep workingset_refault_file` in the `memory.stat` of MOTIS and Valhalla. If it keeps growing, the limit is too small.
 
 **Go back:** the data of step 0. Only if that has no `region.json`, write it with the old countries, on the server:
-`(OWM_COUNTRIES="de nl be lu at ch li"; . scripts/data/regions.sh; region_json 20261211 >data/tiles/region.json)`.
+`(OWM_COUNTRIES="de nl be lu at ch li"; . scripts/data/regions.sh; region_json 20261211 >data/tiles/region.json.tmp && mv data/tiles/region.json.tmp data/tiles/region.json)`.
+(Not straight into the file: step 0's copy may share it.)
 
 ### Timetables
 
