@@ -1,0 +1,776 @@
+Storage: save the access times of cached tiles together, after 250 ms
+
+Each read from the cache database also wrote when the row was last used (for deleting the
+least recently used ones first), in a transaction of its own. With the rollback journal
+and synchronous = FULL that is four fsyncs, and the next tile waited for them. Reads now only
+remember the time, and all of them are saved in one transaction 250 ms later, before old rows are
+deleted to make room, and when the database is closed. Downloaded data is still saved at once. If
+the app is killed first, only the order of the last reads is lost.
+
+Backport of maplibre/maplibre-native#4748 (open) at aa08a2b, without its changelog entry; its
+callback is set before 13.8.1's cache size in DatabaseFileSourceThread's constructor.
+
+diff --git a/platform/default/include/mln/storage/offline_database.hpp b/platform/default/include/mln/storage/offline_database.hpp
+index e9bca6b..9147180 100644
+--- a/platform/default/include/mln/storage/offline_database.hpp
++++ b/platform/default/include/mln/storage/offline_database.hpp
+@@ -8,11 +8,13 @@
+ #include <mln/util/mapbox.hpp>
+ #include <mln/util/expected.hpp>
+ 
++#include <functional>
+ #include <list>
+ #include <map>
+ #include <memory>
+ #include <string>
+ #include <optional>
++#include <utility>
+ 
+ namespace mapbox {
+ namespace sqlite {
+@@ -43,6 +45,12 @@ public:
+     ~OfflineDatabase();
+ 
+     void changePath(const std::string&);
++    // Flush only LRU metadata; never keeps a transaction open across callbacks.
++    bool flushAccessed();
++    // Called on the database thread when a successful read queues LRU metadata.
++    void setAccessedCallback(std::function<void()> callback) { accessedCallback = std::move(callback); }
++    std::size_t pendingAccessedCount() const;
++
+     std::exception_ptr resetDatabase();
+ 
+     std::optional<Response> get(const Resource&);
+@@ -102,6 +110,13 @@ public:
+ 
+ private:
+     class DatabaseSizeChangeStats;
++    static constexpr std::size_t maximumPendingAccessed = 4096;
++    void applyPendingAccessed();
++    std::function<void()> accessedCallback;
++    std::map<int64_t, Timestamp> pendingResourceAccessed;
++    std::map<int64_t, Timestamp> pendingTileAccessed;
++    bool pendingAppliedForEviction = false;
++    bool accessedFlushFailed = false;
+ 
+     void initialize();
+     void handleError(const mapbox::sqlite::Exception&, const char* action);
+@@ -154,7 +169,7 @@ private:
+ 
+     std::optional<uint64_t> offlineMapboxTileCount;
+ 
+-    bool evict(uint64_t neededFreeSize, DatabaseSizeChangeStats& stats);
++    bool evict(uint64_t neededFreeSize, DatabaseSizeChangeStats& stats, bool applyAccessed = false);
+ 
+     TileServerOptions tileServerOptions;
+ 
+diff --git a/platform/default/src/mln/storage/database_file_source.cpp b/platform/default/src/mln/storage/database_file_source.cpp
+index e98700f..2454772 100644
+--- a/platform/default/src/mln/storage/database_file_source.cpp
++++ b/platform/default/src/mln/storage/database_file_source.cpp
+@@ -12,6 +12,7 @@
+ #include <mln/util/platform.hpp>
+ #include <mln/util/string.hpp>
+ #include <mln/util/thread.hpp>
++#include <mln/util/timer.hpp>
+ 
+ #include <map>
+ #include <utility>
+@@ -24,6 +25,8 @@ public:
+                              uint64_t maximumAmbientCacheSize)
+         : db(std::make_unique<OfflineDatabase>(cachePath, onlineFileSource_->getResourceOptions().tileServerOptions())),
+           onlineFileSource(std::move(onlineFileSource_)) {
++        // Offline downloads also read through this database and need deferred LRU maintenance.
++        db->setAccessedCallback([this] { scheduleCacheMaintenance(); });
+         if (maximumAmbientCacheSize != util::DEFAULT_MAX_CACHE_SIZE) {
+             if (auto error = db->setMaximumAmbientCacheSize(maximumAmbientCacheSize)) {
+                 Log::Error(
+@@ -151,6 +154,17 @@ public:
+     void reopenDatabaseReadOnly(bool readOnly) { db->reopenDatabaseReadOnly(readOnly); }
+ 
+ private:
++    void scheduleCacheMaintenance() {
++        if (db->pendingAccessedCount() == 0) return;
++        if (cacheMaintenanceScheduled) return;
++        cacheMaintenanceScheduled = true;
++        cacheTimer.start(Milliseconds(250), Duration::zero(), [this] {
++            cacheMaintenanceScheduled = false;
++            db->flushAccessed();
++            // Failed touches stay queued; the next cached read schedules a retry.
++        });
++    }
++
+     expected<OfflineDownload*, std::exception_ptr> getDownload(int64_t regionID) {
+         if (!onlineFileSource) {
+             return unexpected<std::exception_ptr>(
+@@ -171,6 +185,8 @@ private:
+     }
+ 
+     std::unique_ptr<OfflineDatabase> db;
++    util::Timer cacheTimer;
++    bool cacheMaintenanceScheduled = false;
+     std::map<int64_t, std::unique_ptr<OfflineDownload>> downloads;
+     std::shared_ptr<FileSource> onlineFileSource;
+ };
+diff --git a/platform/default/src/mln/storage/offline_database.cpp b/platform/default/src/mln/storage/offline_database.cpp
+index 253e4d0..342705e 100644
+--- a/platform/default/src/mln/storage/offline_database.cpp
++++ b/platform/default/src/mln/storage/offline_database.cpp
+@@ -95,6 +95,10 @@ void OfflineDatabase::changePath(const std::string& path_) {
+ }
+ 
+ void OfflineDatabase::cleanup() {
++    flushAccessed();
++    pendingResourceAccessed.clear();
++    pendingTileAccessed.clear();
++    accessedFlushFailed = false;
+     // Deleting these SQLite objects may result in exceptions
+     try {
+         statements.clear();
+@@ -104,6 +108,44 @@ void OfflineDatabase::cleanup() {
+     }
+ }
+ 
++std::size_t OfflineDatabase::pendingAccessedCount() const {
++    return pendingResourceAccessed.size() + pendingTileAccessed.size();
++}
++
++void OfflineDatabase::applyPendingAccessed() {
++    for (const auto& [id, accessed] : pendingResourceAccessed) {
++        mapbox::sqlite::Query query{getStatement("UPDATE resources SET accessed = MAX(accessed, ?1) WHERE id = ?2")};
++        query.bind(1, accessed);
++        query.bind(2, id);
++        query.run();
++    }
++    for (const auto& [id, accessed] : pendingTileAccessed) {
++        mapbox::sqlite::Query query{getStatement("UPDATE tiles SET accessed = MAX(accessed, ?1) WHERE id = ?2")};
++        query.bind(1, accessed);
++        query.bind(2, id);
++        query.run();
++    }
++}
++
++bool OfflineDatabase::flushAccessed() {
++    if (pendingAccessedCount() == 0) return true;
++    if (readOnly || !db) return false;
++    try {
++        mapbox::sqlite::Transaction transaction(*db, mapbox::sqlite::Transaction::Immediate);
++        applyPendingAccessed();
++        transaction.commit();
++        pendingResourceAccessed.clear();
++        pendingTileAccessed.clear();
++        accessedFlushFailed = false;
++        return true;
++    } catch (...) {
++        // A failed transaction leaves every touch queued for a later retry.
++        accessedFlushFailed = true;
++        handleError("flush accessed timestamps");
++        return false;
++    }
++}
++
+ bool OfflineDatabase::disabled() {
+     if (maximumAmbientCacheSize) {
+         return false;
+@@ -161,6 +203,9 @@ void OfflineDatabase::handleError(const char* action) {
+ void OfflineDatabase::removeExisting() {
+     Log::Warning(Event::Database, "Removing existing incompatible offline database");
+ 
++    pendingResourceAccessed.clear();
++    pendingTileAccessed.clear();
++    accessedFlushFailed = false;
+     const auto filename = db ? db->getFilename() : path;
+     statements.clear();
+     db.reset();
+@@ -271,12 +316,16 @@ std::optional<Response> OfflineDatabase::get(const Resource& resource) try {
+ }
+ 
+ std::optional<std::pair<Response, uint64_t>> OfflineDatabase::getInternal(const Resource& resource) {
++    std::optional<std::pair<Response, uint64_t>> result;
+     if (resource.kind == Resource::Kind::Tile) {
+         assert(resource.tileData);
+-        return getTile(*resource.tileData);
++        result = getTile(*resource.tileData);
+     } else {
+-        return getResource(resource);
++        result = getResource(resource);
+     }
++    if (pendingAccessedCount() >= maximumPendingAccessed && !accessedFlushFailed) flushAccessed();
++    if (result && pendingAccessedCount() && accessedCallback) accessedCallback();
++    return result;
+ }
+ 
+ std::optional<int64_t> OfflineDatabase::hasInternal(const Resource& resource) {
+@@ -300,8 +349,14 @@ std::pair<bool, uint64_t> OfflineDatabase::put(const Resource& resource, const R
+     }
+ 
+     mapbox::sqlite::Transaction transaction(*db, mapbox::sqlite::Transaction::Immediate);
++    pendingAppliedForEviction = false;
+     auto result = putInternal(resource, response, true);
+     transaction.commit();
++    if (pendingAppliedForEviction) {
++        pendingResourceAccessed.clear();
++        pendingTileAccessed.clear();
++        accessedFlushFailed = false;
++    }
+     return result;
+ } catch (...) {
+     handleError("write resource");
+@@ -330,7 +385,7 @@ std::pair<bool, uint64_t> OfflineDatabase::putInternal(const Resource& resource,
+     std::optional<DatabaseSizeChangeStats> stats;
+     if (evict_) {
+         stats = DatabaseSizeChangeStats(this);
+-        if (!evict(size, *stats)) {
++        if (!evict(size, *stats, true)) {
+             Log::Info(Event::Database, "Unable to make space for entry");
+             return {false, 0};
+         }
+@@ -363,28 +418,10 @@ std::pair<bool, uint64_t> OfflineDatabase::putInternal(const Resource& resource,
+ }
+ 
+ std::optional<std::pair<Response, uint64_t>> OfflineDatabase::getResource(const Resource& resource) {
+-    // Update accessed timestamp used for LRU eviction.
+-    if (!readOnly) {
+-        try {
+-            mapbox::sqlite::Query accessedQuery{getStatement("UPDATE resources SET accessed = ?1 WHERE url = ?2")};
+-            accessedQuery.bind(1, util::now());
+-            accessedQuery.bind(2, cacheKey(resource));
+-            accessedQuery.run();
+-        } catch (const mapbox::sqlite::Exception& ex) {
+-            if (ex.code == mapbox::sqlite::ResultCode::NotADB || ex.code == mapbox::sqlite::ResultCode::Corrupt) {
+-                throw;
+-            }
+-
+-            // If we don't have any indication that the database is corrupt, continue as usual.
+-            Log::Warning(
+-                Event::Database, static_cast<int>(ex.code), std::string("Can't update timestamp: ") + ex.what());
+-        }
+-    }
+-
+     // clang-format off
+     mapbox::sqlite::Query query{ getStatement(
+         //        0      1            2            3       4      5
+-        "SELECT etag, expires, must_revalidate, modified, data, compressed "
++        "SELECT etag, expires, must_revalidate, modified, data, compressed, id "
+         "FROM resources "
+         "WHERE url = ?") };
+     // clang-format on
+@@ -414,6 +451,16 @@ std::optional<std::pair<Response, uint64_t>> OfflineDatabase::getResource(const
+         size = data->length();
+     }
+ 
++    if (!readOnly) {
++        const auto id = query.get<int64_t>(6);
++        const auto existing = pendingResourceAccessed.find(id);
++        if (existing != pendingResourceAccessed.end()) {
++            existing->second = std::max(existing->second, util::now());
++        } else if (pendingAccessedCount() < maximumPendingAccessed) {
++            pendingResourceAccessed.emplace(id, util::now());
++        }
++        // LRU metadata is best effort: new IDs are skipped while the queue is full.
++    }
+     return std::make_pair(response, size);
+ }
+ 
+@@ -515,42 +562,10 @@ bool OfflineDatabase::putResource(const Resource& resource,
+ }
+ 
+ std::optional<std::pair<Response, uint64_t>> OfflineDatabase::getTile(const Resource::TileData& tile) {
+-    // Update accessed timestamp used for LRU eviction.
+-    if (!readOnly) {
+-        try {
+-            // clang-format off
+-            mapbox::sqlite::Query accessedQuery{ getStatement(
+-                "UPDATE tiles "
+-                "SET accessed       = ?1 "
+-                "WHERE url_template = ?2 "
+-                "  AND pixel_ratio  = ?3 "
+-                "  AND x            = ?4 "
+-                "  AND y            = ?5 "
+-                "  AND z            = ?6 ") };
+-            // clang-format on
+-
+-            accessedQuery.bind(1, util::now());
+-            accessedQuery.bind(2, tile.urlTemplate);
+-            accessedQuery.bind(3, tile.pixelRatio);
+-            accessedQuery.bind(4, tile.x);
+-            accessedQuery.bind(5, tile.y);
+-            accessedQuery.bind(6, tile.z);
+-            accessedQuery.run();
+-        } catch (const mapbox::sqlite::Exception& ex) {
+-            if (ex.code == mapbox::sqlite::ResultCode::NotADB || ex.code == mapbox::sqlite::ResultCode::Corrupt) {
+-                throw;
+-            }
+-
+-            // If we don't have any indication that the database is corrupt, continue as usual.
+-            Log::Warning(
+-                Event::Database, static_cast<int>(ex.code), std::string("Can't update timestamp: ") + ex.what());
+-        }
+-    }
+-
+     // clang-format off
+     mapbox::sqlite::Query query{ getStatement(
+         //        0      1           2,            3,      4,      5
+-        "SELECT etag, expires, must_revalidate, modified, data, compressed "
++        "SELECT etag, expires, must_revalidate, modified, data, compressed, id "
+         "FROM tiles "
+         "WHERE url_template = ?1 "
+         "  AND pixel_ratio  = ?2 "
+@@ -588,6 +603,16 @@ std::optional<std::pair<Response, uint64_t>> OfflineDatabase::getTile(const Reso
+         size = data->length();
+     }
+ 
++    if (!readOnly) {
++        const auto id = query.get<int64_t>(6);
++        const auto existing = pendingTileAccessed.find(id);
++        if (existing != pendingTileAccessed.end()) {
++            existing->second = std::max(existing->second, util::now());
++        } else if (pendingAccessedCount() < maximumPendingAccessed) {
++            pendingTileAccessed.emplace(id, util::now());
++        }
++        // LRU metadata is best effort: new IDs are skipped while the queue is full.
++    }
+     return std::make_pair(response, size);
+ }
+ 
+@@ -756,6 +781,10 @@ std::exception_ptr OfflineDatabase::invalidateAmbientCache() try {
+ 
+ std::exception_ptr OfflineDatabase::clearAmbientCache() try {
+     checkFlags();
++    // Do not retouch deleted row IDs if they are later reused.
++    pendingResourceAccessed.clear();
++    pendingTileAccessed.clear();
++    accessedFlushFailed = false;
+ 
+     // clang-format off
+     mapbox::sqlite::Query tileQuery{ getStatement(
+@@ -990,6 +1019,8 @@ expected<OfflineRegionMetadata, std::exception_ptr> OfflineDatabase::updateMetad
+ 
+ std::exception_ptr OfflineDatabase::deleteRegion(OfflineRegion&& region) try {
+     checkFlags();
++    // LRU timestamps are best effort; a failed flush must not prevent deletion.
++    flushAccessed();
+ 
+     {
+         mapbox::sqlite::Query query{getStatement("DELETE FROM regions WHERE id = ?")};
+@@ -1260,12 +1291,17 @@ T OfflineDatabase::getPragma(const char* sql) {
+ // and as it approaches to the hard limit (i.e. the actual file size) we
+ // delete an arbitrary number of old cache entries. The free pages approach
+ // saves us from calling VACUUM or keeping a running total, which can be costly.
+-bool OfflineDatabase::evict(uint64_t neededFreeSize, DatabaseSizeChangeStats& stats) {
++bool OfflineDatabase::evict(uint64_t neededFreeSize, DatabaseSizeChangeStats& stats, bool applyAccessed) {
+     checkFlags();
+     uint64_t ambientCacheSize = (initAmbientCacheSize() == nullptr) ? *currentAmbientCacheSize
+                                                                     : maximumAmbientCacheSize;
+     uint64_t newAmbientCacheSize = ambientCacheSize + neededFreeSize + stats.pageSize();
+ 
++    // Only put() applies touches in its transaction and clears them after commit.
++    if (applyAccessed && newAmbientCacheSize > maximumAmbientCacheSize && pendingAccessedCount()) {
++        applyPendingAccessed();
++        pendingAppliedForEviction = true;
++    }
+     while (newAmbientCacheSize > maximumAmbientCacheSize) {
+         // clang-format off
+         mapbox::sqlite::Query accessedQuery{ getStatement(
+@@ -1391,6 +1427,8 @@ std::exception_ptr OfflineDatabase::initAmbientCacheSize() {
+ }
+ 
+ std::exception_ptr OfflineDatabase::setMaximumAmbientCacheSize(uint64_t size) {
++    // Eviction can use persisted recency if this best-effort flush fails.
++    flushAccessed();
+     uint64_t previousMaximumAmbientCacheSize = maximumAmbientCacheSize;
+ 
+     if (auto exception = initAmbientCacheSize()) {
+diff --git a/test/storage/database_file_source.test.cpp b/test/storage/database_file_source.test.cpp
+index 83b0fb7..adf0de0 100644
+--- a/test/storage/database_file_source.test.cpp
++++ b/test/storage/database_file_source.test.cpp
+@@ -1,5 +1,10 @@
+ #include <mln/storage/database_file_source.hpp>
+ #include <mln/storage/file_source_manager.hpp>
++#include <mln/storage/offline_database.hpp>
++#include <mln/storage/sqlite3.hpp>
++#include <mln/test/fixture_log_observer.hpp>
++#include <mln/util/io.hpp>
++#include <mln/util/scoped.hpp>
+ #include <mln/storage/resource.hpp>
+ #include <mln/storage/resource_options.hpp>
+ #include <mln/test/util.hpp>
+@@ -191,3 +196,77 @@ TEST(DatabaseFileSource, CancelledRequestDoesNotRefreshTheCache) {
+     dbfs.reset();
+     std::remove(path.c_str());
+ }
++
++// Exercise the real database actor and timer: a failed best-effort LRU update must
++// not keep retrying while idle, but the next successful read must retry it.
++TEST(DatabaseFileSource, FailedAccessedFlushWaitsForNextRead) {
++    util::RunLoop loop;
++    FixtureLog log;
++    const std::string path = "test/fixtures/offline_database/maintenance.db";
++    const auto cleanup = [&] {
++        util::deleteFile(path);
++        util::deleteFile(path + "-wal");
++        util::deleteFile(path + "-journal");
++    };
++    cleanup();
++    const Scoped cleanupGuard([&] { cleanup(); });
++    const Resource resource{
++        Resource::Unknown, "https://example.com/maintenance", {}, Resource::LoadingMethod::CacheOnly};
++    Response response;
++    response.data = std::make_shared<std::string>("cached");
++    {
++        OfflineDatabase seed(path, ResourceOptions{}.tileServerOptions());
++        seed.put(resource, response);
++    }
++    auto sql = mapbox::sqlite::Database::open(path, mapbox::sqlite::ReadWriteCreate);
++    sql.exec("UPDATE resources SET accessed = 0");
++    sql.exec(
++        "CREATE TRIGGER fail_accessed BEFORE UPDATE OF accessed ON resources "
++        "BEGIN SELECT RAISE(ABORT, 'accessed failure'); END");
++    DatabaseFileSource source(ResourceOptions{}.withCachePath(path), ClientOptions{});
++    util::Timer timeout;
++    timeout.start(Seconds(5), Duration::zero(), [&] {
++        ADD_FAILURE() << "Timed out waiting for accessed maintenance";
++        loop.stop();
++    });
++    util::Timer failurePoll;
++    util::Timer idle;
++    util::Timer recovery;
++    std::unique_ptr<AsyncRequest> request;
++    request = source.request(resource, [&](const Response& cached) {
++        EXPECT_FALSE(cached.error);
++        ASSERT_TRUE(cached.data);
++        EXPECT_EQ(*response.data, *cached.data);
++    });
++    const FixtureLog::Message warning{EventSeverity::Warning,
++                                      Event::Database,
++                                      static_cast<int64_t>(mapbox::sqlite::ResultCode::Constraint),
++                                      "Can't flush accessed timestamps"};
++    bool failureSeen = false;
++    failurePoll.start(Milliseconds(20), Milliseconds(20), [&] {
++        if (failureSeen) return;
++        const auto failures = log.count(warning, true);
++        if (!failures) return;
++        failureSeen = true;
++        EXPECT_EQ(1u, failures);
++        idle.start(Milliseconds(800), Duration::zero(), [&] {
++            failurePoll.stop();
++            EXPECT_EQ(0u, log.count(warning, true)) << "Failed flush retried while idle";
++            sql.exec("DROP TRIGGER fail_accessed");
++            request = source.request(resource, [&](const Response& cached) {
++                EXPECT_FALSE(cached.error);
++                ASSERT_TRUE(cached.data);
++                EXPECT_EQ(*response.data, *cached.data);
++                recovery.start(Milliseconds(500), Duration::zero(), [&] {
++                    mapbox::sqlite::Statement statement{sql, "SELECT accessed FROM resources"};
++                    mapbox::sqlite::Query query{statement};
++                    ASSERT_TRUE(query.run());
++                    EXPECT_GT(query.get<int64_t>(0), 0);
++                    EXPECT_EQ(0u, log.uncheckedCount());
++                    loop.stop();
++                });
++            });
++        });
++    });
++    loop.run();
++}
+diff --git a/test/storage/offline_database.test.cpp b/test/storage/offline_database.test.cpp
+index 3270602..02695a2 100644
+--- a/test/storage/offline_database.test.cpp
++++ b/test/storage/offline_database.test.cpp
+@@ -154,7 +154,6 @@ TEST(OfflineDatabase, TEST_REQUIRES_WRITE(CreateFail)) {
+     // will always get an empty result.
+     for (const auto& res : {fixture::resource, fixture::tile}) {
+         EXPECT_FALSE(bool(db.get(res)));
+-        EXPECT_EQ(1u, log.count(warning(ResultCode::CantOpen, "Can't update timestamp: unable to open database file")));
+         EXPECT_EQ(1u, log.count(warning(ResultCode::CantOpen, "Can't read resource: unable to open database file")));
+         EXPECT_EQ(0u, log.uncheckedCount());
+     }
+@@ -173,14 +172,16 @@ TEST(OfflineDatabase, TEST_REQUIRES_WRITE(CreateFail)) {
+ 
+     // Next, set the file system to read only mode and try to read the data
+     // again. While we can't write anymore, we should still be able to read, and
+-    // the query that tries to update the last accessed timestamp may fail
+-    // without crashing.
++    // flushing the queued accessed timestamps may fail without preventing reads.
+     fs.allowFileCreate(false);
+     fs.setWriteLimit(0);
+     for (const auto& res : {fixture::resource, fixture::tile}) {
+         auto result = db.get(res);
+-        EXPECT_EQ(1u, log.count(warning(ResultCode::CantOpen, "Can't update timestamp: unable to open database file")));
+         EXPECT_EQ(0u, log.uncheckedCount());
++        EXPECT_FALSE(db.flushAccessed());
++        EXPECT_EQ(
++            1u,
++            log.count(warning(ResultCode::CantOpen, "Can't flush accessed timestamps: unable to open database file")));
+ 
+         ASSERT_TRUE(result && result->data);
+         EXPECT_EQ("first", *result->data);
+@@ -189,12 +190,14 @@ TEST(OfflineDatabase, TEST_REQUIRES_WRITE(CreateFail)) {
+ 
+     // We're allowing SQLite to create a journal file, but restrict the number
+     // of bytes it can write so that it can start writing the journal file, but
+-    // eventually fails during the timestamp update.
++    // eventually fails while flushing the accessed timestamps.
+     fs.allowFileCreate(true);
+     fs.setWriteLimit(8192);
+     for (const auto& res : {fixture::resource, fixture::tile}) {
+         auto result = db.get(res);
+-        EXPECT_EQ(1u, log.count(warning(ResultCode::Full, "Can't update timestamp: database or disk is full")));
++        EXPECT_FALSE(db.flushAccessed());
++        EXPECT_EQ(1u,
++                  log.count(warning(ResultCode::Full, "Can't flush accessed timestamps: database or disk is full")));
+         EXPECT_EQ(0u, log.uncheckedCount());
+         ASSERT_TRUE(result && result->data);
+         EXPECT_EQ("first", *result->data);
+@@ -207,7 +210,8 @@ TEST(OfflineDatabase, TEST_REQUIRES_WRITE(CreateFail)) {
+     for (const auto& res : {fixture::resource, fixture::tile}) {
+         // First, try reading.
+         auto result = db.get(res);
+-        EXPECT_EQ(1u, log.count(warning(ResultCode::Auth, "Can't update timestamp: authorization denied")));
++        EXPECT_FALSE(db.flushAccessed());
++        EXPECT_EQ(1u, log.count(warning(ResultCode::Auth, "Can't flush accessed timestamps: authorization denied")));
+         EXPECT_EQ(1u, log.count(warning(ResultCode::Auth, "Can't read resource: authorization denied")));
+         EXPECT_EQ(0u, log.uncheckedCount());
+         EXPECT_FALSE(result);
+@@ -1712,7 +1716,8 @@ TEST(OfflineDatabase, TEST_REQUIRES_WRITE(DisallowedIO)) {
+     fs.allowIO(false);
+ 
+     EXPECT_EQ(std::nullopt, db.get(fixture::resource));
+-    EXPECT_EQ(1u, log.count(warning(ResultCode::Auth, "Can't update timestamp: authorization denied")));
++    EXPECT_EQ(0u, db.pendingAccessedCount());
++    EXPECT_TRUE(db.flushAccessed());
+     EXPECT_EQ(1u, log.count(warning(ResultCode::Auth, "Can't read resource: authorization denied")));
+     EXPECT_EQ(0u, log.uncheckedCount());
+ 
+@@ -1733,7 +1738,8 @@ TEST(OfflineDatabase, TEST_REQUIRES_WRITE(DisallowedIO)) {
+     EXPECT_EQ(0u, log.uncheckedCount());
+ 
+     EXPECT_EQ(std::nullopt, db.getRegionResource(fixture::resource));
+-    EXPECT_EQ(1u, log.count(warning(ResultCode::Auth, "Can't update timestamp: authorization denied")));
++    EXPECT_EQ(0u, db.pendingAccessedCount());
++    EXPECT_TRUE(db.flushAccessed());
+     EXPECT_EQ(1u, log.count(warning(ResultCode::Auth, "Can't read region resource: authorization denied")));
+     EXPECT_EQ(0u, log.uncheckedCount());
+ 
+@@ -2108,3 +2114,220 @@ TEST(OfflineDatabase, TEST_REQUIRES_WRITE(UpdateDatabaseReadOnlyMode)) {
+ 
+     EXPECT_EQ(0u, log.uncheckedCount());
+ }
++
++namespace {
++int64_t cachedAccessed(const char* table) {
++    auto sqlite = mapbox::sqlite::Database::open(filename, mapbox::sqlite::ReadOnly);
++    const auto sql = std::string("SELECT accessed FROM ") + table;
++    mapbox::sqlite::Statement statement{sqlite, sql.c_str()};
++    mapbox::sqlite::Query query{statement};
++    EXPECT_TRUE(query.run());
++    return query.get<int64_t>(0);
++}
++void cacheSQL(const char* sql) {
++    auto sqlite = mapbox::sqlite::Database::open(filename, mapbox::sqlite::ReadWriteCreate);
++    sqlite.exec(sql);
++}
++} // namespace
++
++TEST(OfflineDatabase, TEST_REQUIRES_WRITE(BatchedReadTouchesDeduplicateAndSkipMisses)) {
++    deleteDatabaseFiles();
++    OfflineDatabase database(filename, fixture::tileServerOptions);
++    database.put(fixture::resource, fixture::response);
++    database.put(fixture::tile, fixture::response);
++    cacheSQL("UPDATE resources SET accessed = 100; UPDATE tiles SET accessed = 100");
++    unsigned callbacks = 0;
++    database.setAccessedCallback([&] { ++callbacks; });
++    EXPECT_TRUE(database.get(fixture::resource));
++    EXPECT_TRUE(database.get(fixture::resource));
++    EXPECT_TRUE(database.get(fixture::tile));
++    EXPECT_TRUE(database.get(fixture::tile));
++    EXPECT_TRUE(database.getRegionResource(fixture::resource));
++    EXPECT_FALSE(database.get(Resource{Resource::Style, "not-cached"}));
++    EXPECT_EQ(5u, callbacks);
++    EXPECT_EQ(2u, database.pendingAccessedCount());
++    EXPECT_EQ(100, cachedAccessed("resources"));
++    EXPECT_EQ(100, cachedAccessed("tiles"));
++    EXPECT_TRUE(database.flushAccessed());
++    EXPECT_EQ(0u, database.pendingAccessedCount());
++    EXPECT_GT(cachedAccessed("resources"), 100);
++    EXPECT_GT(cachedAccessed("tiles"), 100);
++}
++
++TEST(OfflineDatabase, TEST_REQUIRES_WRITE(BatchedReadTouchesRollbackAndRetry)) {
++    FixtureLog log;
++    deleteDatabaseFiles();
++    OfflineDatabase database(filename, fixture::tileServerOptions);
++    database.put(fixture::resource, fixture::response);
++    database.put(fixture::tile, fixture::response);
++    cacheSQL(
++        "UPDATE resources SET accessed = 100; UPDATE tiles SET accessed = 100; "
++        "CREATE TRIGGER fail_touch BEFORE UPDATE OF accessed ON tiles "
++        "BEGIN SELECT RAISE(ABORT, 'injected flush failure'); END");
++    EXPECT_TRUE(database.get(fixture::resource));
++    EXPECT_TRUE(database.get(fixture::tile));
++    EXPECT_FALSE(database.flushAccessed());
++    EXPECT_EQ(1u,
++              log.count(warning(ResultCode::Constraint, "Can't flush accessed timestamps: injected flush failure")));
++    EXPECT_EQ(2u, database.pendingAccessedCount());
++    // Resource update ran first, but the entire transaction must have rolled back.
++    EXPECT_EQ(100, cachedAccessed("resources"));
++    EXPECT_EQ(100, cachedAccessed("tiles"));
++    cacheSQL("DROP TRIGGER fail_touch");
++    EXPECT_TRUE(database.flushAccessed());
++    EXPECT_EQ(0u, database.pendingAccessedCount());
++    EXPECT_GT(cachedAccessed("resources"), 100);
++    EXPECT_GT(cachedAccessed("tiles"), 100);
++}
++
++TEST(OfflineDatabase, TEST_REQUIRES_WRITE(BatchedReadTouchesPreserveNewerTimestampAndFlushReadOnly)) {
++    deleteDatabaseFiles();
++    OfflineDatabase database(filename, fixture::tileServerOptions);
++    database.put(fixture::resource, fixture::response);
++    EXPECT_TRUE(database.get(fixture::resource));
++    cacheSQL("UPDATE resources SET accessed = 4102444800");
++    EXPECT_TRUE(database.flushAccessed());
++    EXPECT_EQ(4102444800LL, cachedAccessed("resources"));
++    cacheSQL("UPDATE resources SET accessed = 100");
++    EXPECT_TRUE(database.get(fixture::resource));
++    database.reopenDatabaseReadOnly(true);
++    EXPECT_EQ(0u, database.pendingAccessedCount());
++    EXPECT_GT(cachedAccessed("resources"), 100);
++    EXPECT_TRUE(database.get(fixture::resource));
++    EXPECT_EQ(0u, database.pendingAccessedCount());
++}
++
++TEST(OfflineDatabase, TEST_REQUIRES_WRITE(BatchedReadTouchesDiscardAfterClear)) {
++    deleteDatabaseFiles();
++    OfflineDatabase database(filename, fixture::tileServerOptions);
++    database.put(fixture::resource, fixture::response);
++    EXPECT_TRUE(database.get(fixture::resource));
++    EXPECT_EQ(1u, database.pendingAccessedCount());
++    EXPECT_EQ(nullptr, database.clearAmbientCache());
++    EXPECT_EQ(0u, database.pendingAccessedCount());
++    EXPECT_FALSE(database.get(fixture::resource));
++    EXPECT_TRUE(database.flushAccessed());
++}
++
++TEST(OfflineDatabase, TEST_REQUIRES_WRITE(BatchedReadTouchesFlushOnPathChangeAndClose)) {
++    deleteDatabaseFiles();
++    {
++        OfflineDatabase database(filename, fixture::tileServerOptions);
++        database.put(fixture::resource, fixture::response);
++        cacheSQL("UPDATE resources SET accessed = 100");
++        EXPECT_TRUE(database.get(fixture::resource));
++        database.changePath(":memory:");
++        EXPECT_EQ(0u, database.pendingAccessedCount());
++        EXPECT_GT(cachedAccessed("resources"), 100);
++        EXPECT_FALSE(database.get(fixture::resource));
++    }
++    cacheSQL("UPDATE resources SET accessed = 100");
++    {
++        OfflineDatabase database(filename, fixture::tileServerOptions);
++        EXPECT_TRUE(database.get(fixture::resource));
++    }
++    EXPECT_GT(cachedAccessed("resources"), 100);
++}
++
++TEST(OfflineDatabase, TEST_REQUIRES_WRITE(BatchedReadTouchesBoundPersistentFailures)) {
++    FixtureLog log;
++    deleteDatabaseFiles();
++    OfflineDatabase database(filename, fixture::tileServerOptions);
++    cacheSQL(
++        "WITH RECURSIVE sequence(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM sequence WHERE n<4100) "
++        "INSERT INTO resources(url,kind,accessed) SELECT 'key-'||n,2,100 FROM sequence; "
++        "CREATE TRIGGER fail_touch BEFORE UPDATE OF accessed ON resources "
++        "BEGIN SELECT RAISE(ABORT,'injected persistent failure'); END");
++    for (int i = 1; i <= 4100; ++i) {
++        EXPECT_TRUE(database.get(Resource{Resource::Source, "key-" + std::to_string(i)}));
++    }
++    EXPECT_EQ(4096u, database.pendingAccessedCount());
++    EXPECT_EQ(
++        1u, log.count(warning(ResultCode::Constraint, "Can't flush accessed timestamps: injected persistent failure")));
++    cacheSQL("DROP TRIGGER fail_touch");
++    EXPECT_TRUE(database.flushAccessed());
++    EXPECT_EQ(0u, database.pendingAccessedCount());
++    EXPECT_EQ(0u, log.uncheckedCount());
++}
++
++TEST(OfflineDatabase, TEST_REQUIRES_WRITE(BatchedReadTouchesParticipateInEvictionTransaction)) {
++    FixtureLog log;
++    deleteDatabaseFiles();
++    OfflineDatabase database(filename, fixture::tileServerOptions);
++    cacheSQL(
++        "WITH RECURSIVE sequence(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM sequence WHERE n<60) "
++        "INSERT INTO resources(url,kind,accessed,data) SELECT 'evict-'||n,2,n,randomblob(1024) FROM sequence");
++    EXPECT_EQ(nullptr, database.setMaximumAmbientCacheSize(100000));
++    const Resource recent{Resource::Source, "evict-1"};
++    EXPECT_TRUE(database.get(recent));
++    EXPECT_EQ(1u, database.pendingAccessedCount());
++    Response response;
++    response.data = randomString(50000);
++    const Resource incoming{Resource::Source, "evict-incoming"};
++    cacheSQL(
++        "CREATE TRIGGER fail_insert BEFORE INSERT ON resources WHEN NEW.url='evict-incoming' "
++        "BEGIN SELECT RAISE(ABORT,'injected insertion failure'); END");
++    EXPECT_FALSE(database.put(incoming, response).first);
++    EXPECT_EQ(1u, log.count(warning(ResultCode::Constraint, "Can't write resource: injected insertion failure")));
++    EXPECT_EQ(1u, database.pendingAccessedCount());
++    EXPECT_EQ(1, cachedAccessed("resources"));
++    cacheSQL("DROP TRIGGER fail_insert");
++    EXPECT_TRUE(database.put(incoming, response).first);
++    EXPECT_EQ(0u, database.pendingAccessedCount());
++    EXPECT_TRUE(database.get(recent));
++    EXPECT_FALSE(database.get(Resource{Resource::Source, "evict-2"}));
++    const auto cached = database.get(incoming);
++    ASSERT_TRUE(cached && cached->data);
++    EXPECT_EQ(*response.data, *cached->data);
++    EXPECT_EQ(0u, log.uncheckedCount());
++}
++
++TEST(OfflineDatabase, TEST_REQUIRES_WRITE(BatchedReadTouchFailureDoesNotPreventCacheResize)) {
++    FixtureLog log;
++    deleteDatabaseFiles();
++    OfflineDatabase database(filename, fixture::tileServerOptions);
++    database.put(fixture::resource, fixture::response);
++    EXPECT_TRUE(database.get(fixture::resource));
++    cacheSQL(
++        "CREATE TRIGGER fail_touch BEFORE UPDATE OF accessed ON resources "
++        "BEGIN SELECT RAISE(ABORT,'injected resize touch failure'); END");
++    EXPECT_EQ(nullptr, database.setMaximumAmbientCacheSize(0));
++    EXPECT_EQ(
++        1u,
++        log.count(warning(ResultCode::Constraint, "Can't flush accessed timestamps: injected resize touch failure")));
++    EXPECT_FALSE(database.get(fixture::resource));
++    EXPECT_EQ(1u, database.pendingAccessedCount());
++    cacheSQL("DROP TRIGGER fail_touch");
++    EXPECT_TRUE(database.flushAccessed());
++    EXPECT_EQ(0u, database.pendingAccessedCount());
++    EXPECT_EQ(0u, log.uncheckedCount());
++}
++
++TEST(OfflineDatabase, TEST_REQUIRES_WRITE(BatchedReadTouchFailureDoesNotPreventRegionDeletion)) {
++    FixtureLog log;
++    deleteDatabaseFiles();
++    OfflineDatabase database(filename, fixture::tileServerOptions);
++    EXPECT_EQ(nullptr, database.setMaximumAmbientCacheSize(0));
++    OfflineTilePyramidRegionDefinition definition{
++        "maptiler://maps/style", LatLngBounds::hull({1, 2}, {3, 4}), 5, 6, 2.0, true};
++    auto region = database.createRegion(definition, {});
++    ASSERT_TRUE(region);
++    database.putRegionResource(region->getID(), fixture::tile, fixture::response);
++    EXPECT_TRUE(database.getRegionResource(fixture::tile));
++    cacheSQL(
++        "CREATE TRIGGER fail_touch BEFORE UPDATE OF accessed ON tiles "
++        "BEGIN SELECT RAISE(ABORT,'injected delete touch failure'); END");
++    EXPECT_EQ(nullptr, database.deleteRegion(std::move(*region)));
++    EXPECT_EQ(
++        1u,
++        log.count(warning(ResultCode::Constraint, "Can't flush accessed timestamps: injected delete touch failure")));
++    const auto regions = database.listRegions();
++    ASSERT_TRUE(regions);
++    EXPECT_TRUE(regions->empty());
++    EXPECT_FALSE(database.get(fixture::tile));
++    EXPECT_EQ(1u, database.pendingAccessedCount());
++    cacheSQL("DROP TRIGGER fail_touch");
++    EXPECT_TRUE(database.flushAccessed());
++    EXPECT_EQ(0u, database.pendingAccessedCount());
++    EXPECT_EQ(0u, log.uncheckedCount());
++}

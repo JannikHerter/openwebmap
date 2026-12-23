@@ -1,0 +1,368 @@
+PMTiles: load each tile once, and stop when nobody wants it any more
+
+Backport of maplibre/maplibre-native#5192 (open; #4858 and #4755 are the same change), and what it
+needs to work with MapLibre's tile loader.
+
+The archive reader kept the request behind every tile, header and directory for the life of the map
+(#4852), so memory grew while driving and tiles that were zoomed past kept downloading. A request now
+ends with the tile it was made for.
+
+A tile loader asks twice: the cache only, then the network only, with the ETag of the cached copy. The
+archive reader did a full load both times, so every tile was read, decompressed and parsed twice, and
+lower zoom levels that were only looked up in the cache were downloaded. It now asks for a tile's bytes
+the way the tile was asked for, as for any other tile source, and passes on "not modified". Archives on
+the device don't have a second answer either: their tiles were parsed twice too.
+
+The second full load was also a second try after a failed download. A tile now has one, as elsewhere.
+
+diff --git a/platform/default/src/mln/storage/pmtiles_file_source.cpp b/platform/default/src/mln/storage/pmtiles_file_source.cpp
+index 35380d2..9ae54c0 100644
+--- a/platform/default/src/mln/storage/pmtiles_file_source.cpp
++++ b/platform/default/src/mln/storage/pmtiles_file_source.cpp
+@@ -40,6 +40,13 @@ constexpr int pmtilesHeaderLength = 127;
+ // set a limit so it doesn't grow unlimited
+ constexpr int MAX_DIRECTORY_CACHE_ENTRIES = 100;
+ 
++// Marks the tiles of an archive on this device: there is nothing to revalidate.
++constexpr const char* localTileEtag = "local";
++
++bool isLocalURL(const std::string& url) {
++    return url.starts_with(mln::util::FILE_PROTOCOL) || url.starts_with(mln::util::ASSET_PROTOCOL);
++}
++
+ bool acceptsURL(const std::string& url) {
+     return url.starts_with(mln::util::PMTILES_PROTOCOL);
+ }
+@@ -148,24 +155,49 @@ public:
+                         return;
+                     }
+ 
+-                    Resource tileResource(Resource::Kind::Source, url);
+-                    tileResource.loadingMethod = Resource::LoadingMethod::All;
++                    if (isLocalURL(url) && resource.loadingMethod == Resource::LoadingMethod::NetworkOnly &&
++                        resource.priorEtag == localTileEtag) {
++                        // The requester got this tile from its first request: don't make it parse it again.
++                        Response response;
++                        response.notModified = true;
++                        ref.invoke(&FileSourceRequest::setResponse, response);
++                        return;
++                    }
++
++                    // Ask for the bytes the way the tile was asked for: from the cache only or from the
++                    // network only (TileLoader does one after the other), with what is known of a cached copy.
++                    Resource tileResource = resource;
++                    tileResource.kind = Resource::Kind::Source;
++                    tileResource.url = url;
++                    tileResource.tileData = std::nullopt;
++                    if (resource.priorExpires && !resource.priorData) {
++                        // The requester has a copy already: tiles it doesn't have come first.
++                        tileResource.setPriority(Resource::Priority::Low);
++                    }
+                     tileResource.dataRange = std::make_pair(tileAddress.first,
+                                                             tileAddress.first + tileAddress.second - 1);
+ 
+                     tasks[req] = getFileSource()->request(tileResource, [=](const Response& tileResponse) {
+                         Response response;
+                         response.noContent = true;
++                        response.modified = tileResponse.modified;
++                        response.expires = tileResponse.expires;
++                        response.etag = tileResponse.etag;
+ 
+                         if (tileResponse.error) {
+                             response.error = std::make_unique<Response::Error>(
+                                 tileResponse.error->reason,
+                                 std::string("Error fetching PMTiles tile: ") + tileResponse.error->message);
++                            // A cached copy that must be revalidated first, still compressed: it comes back
++                            // as `priorData` of the network request.
++                            response.data = tileResponse.data;
+                             ref.invoke(&FileSourceRequest::setResponse, response);
+                             return;
+                         }
+ 
+                         if (tileResponse.notModified) {
++                            response.notModified = true;
++                            ref.invoke(&FileSourceRequest::setResponse, response);
+                             return;
+                         }
+ 
+@@ -178,9 +210,9 @@ public:
+ 
+                         response.data = tileResponse.data;
+                         response.noContent = false;
+-                        response.modified = tileResponse.modified;
+-                        response.expires = tileResponse.expires;
+-                        response.etag = tileResponse.etag;
++                        if (isLocalURL(url)) {
++                            response.etag = localTileEtag;
++                        }
+ 
+                         if (header.tile_compression == pmtiles::COMPRESSION_GZIP) {
+                             // Support uncompressed tiles
+@@ -204,6 +236,9 @@ public:
+         });
+     }
+ 
++    // Drops the requests made on behalf of `req` once its requester lets it go.
++    void cancel(AsyncRequest* req) { tasks.erase(req); }
++
+     void setResourceOptions(ResourceOptions options) {
+         std::scoped_lock lock(resourceOptionsMutex);
+         resourceOptions = std::move(options);
+@@ -643,6 +678,8 @@ PMTilesFileSource::PMTilesFileSource(const ResourceOptions& resourceOptions, con
+ std::unique_ptr<AsyncRequest> PMTilesFileSource::request(const Resource& resource, FileSource::Callback callback) {
+     auto req = std::make_unique<FileSourceRequest>(std::move(callback));
+ 
++    req->onCancel([actorRef = thread->actor(), req = req.get()]() { actorRef.invoke(&Impl::cancel, req); });
++
+     // assume if there is a tile request, that the pmtiles file has been validated
+     if (resource.kind == Resource::Tile) {
+         thread->actor().invoke(&Impl::request_tile, req.get(), resource, req->actor());
+diff --git a/test/storage/pmtiles_file_source.test.cpp b/test/storage/pmtiles_file_source.test.cpp
+index 4049227..eddfeab 100644
+--- a/test/storage/pmtiles_file_source.test.cpp
++++ b/test/storage/pmtiles_file_source.test.cpp
+@@ -1,10 +1,19 @@
++#include <mln/actor/actor_ref.hpp>
++#include <mln/storage/file_source_manager.hpp>
++#include <mln/storage/file_source_request.hpp>
+ #include <mln/storage/pmtiles_file_source.hpp>
+ #include <mln/storage/resource.hpp>
+ #include <mln/storage/resource_options.hpp>
++#include <mln/util/io.hpp>
+ #include <mln/util/platform.hpp>
+ #include <mln/util/run_loop.hpp>
+ 
++#include <atomic>
+ #include <filesystem>
++#include <memory>
++#include <mutex>
++#include <string>
++#include <vector>
+ 
+ #include <climits>
+ #include <gtest/gtest.h>
+@@ -199,3 +208,224 @@ TEST(PMTilesFileSource, UncompressedTile) {
+ 
+     loop.run();
+ }
++
++namespace {
++
++// Stands in for the resource loader that PMTilesFileSource reads an archive through. It keeps each
++// request until the test answers it, and knows how many of them are still held.
++class HeldArchive {
++public:
++    HeldArchive()
++        : data(util::read_file("test/fixtures/storage/pmtiles/geography-class-png.pmtiles")),
++          original(FileSourceManager::get()->unRegisterFileSourceFactory(FileSourceType::ResourceLoader)) {
++        FileSourceManager::get()->registerFileSourceFactory(
++            FileSourceType::ResourceLoader,
++            [this](const ResourceOptions&, const ClientOptions&) { return std::make_unique<Loader>(*this); });
++    }
++
++    ~HeldArchive() {
++        FileSourceManager::get()->registerFileSourceFactory(FileSourceType::ResourceLoader, std::move(original));
++    }
++
++    std::size_t count() {
++        std::scoped_lock lock(mutex);
++        return requests.size();
++    }
++
++    Resource resource(std::size_t i) {
++        std::scoped_lock lock(mutex);
++        return requests.at(i).first;
++    }
++
++    void answer(std::size_t i, const Response& response) {
++        std::scoped_lock lock(mutex);
++        requests.at(i).second.invoke(&FileSourceRequest::setResponse, response);
++    }
++
++    // Answers with the bytes that were asked for.
++    void answer(std::size_t i) {
++        const auto range = *resource(i).dataRange;
++        Response response;
++        response.data = std::make_shared<std::string>(data.substr(range.first, range.second - range.first + 1));
++        answer(i, response);
++    }
++
++    std::atomic<int> live{0};
++
++private:
++    class Loader final : public FileSource {
++    public:
++        explicit Loader(HeldArchive& archive_)
++            : archive(archive_) {}
++
++        std::unique_ptr<AsyncRequest> request(const Resource& resource, Callback callback) override {
++            auto req = std::make_unique<FileSourceRequest>(std::move(callback));
++            ++archive.live;
++            req->onCancel([this] { --archive.live; });
++            std::scoped_lock lock(archive.mutex);
++            archive.requests.emplace_back(resource, req->actor());
++            return req;
++        }
++
++        bool canRequest(const Resource&) const override { return true; }
++        void setResourceOptions(ResourceOptions) override {}
++        ResourceOptions getResourceOptions() override { return {}; }
++        void setClientOptions(ClientOptions) override {}
++        ClientOptions getClientOptions() override { return {}; }
++
++    private:
++        HeldArchive& archive;
++    };
++
++    const std::string data;
++    std::mutex mutex;
++    std::vector<std::pair<Resource, ActorRef<FileSourceRequest>>> requests;
++    FileSourceManager::FileSourceFactory original;
++};
++
++// Returns once the PMTiles thread has handled everything sent to it so far.
++void settle(PMTilesFileSource& pmtiles) {
++    pmtiles.getResourceOptions();
++}
++
++Resource heldTile(int32_t x = 0, Resource::LoadingMethod method = Resource::LoadingMethod::All) {
++    return Resource::tile("pmtiles://https://example.com/a.pmtiles", 1.0, x, 0, 1, Tileset::Scheme::XYZ, method);
++}
++
++} // namespace
++
++// The request for a tile's bytes ends with the tile's request, whether it was answered or not:
++// https://github.com/maplibre/maplibre-native/issues/4852
++TEST(PMTilesFileSource, ReleasesRequestsWithTheirRequester) {
++    util::RunLoop loop;
++    HeldArchive archive;
++    PMTilesFileSource pmtiles(ResourceOptions::Default(), ClientOptions());
++
++    int answered = 0;
++    auto first = pmtiles.request(heldTile(), [&](const Response&) { ++answered; });
++    settle(pmtiles);
++    archive.answer(0); // header
++    settle(pmtiles);
++    archive.answer(1); // root directory
++    settle(pmtiles);
++    ASSERT_EQ(3u, archive.count());
++    EXPECT_EQ(1, archive.live);
++
++    // answered, still held by its requester: it can answer again
++    archive.answer(2);
++    settle(pmtiles);
++    loop.runOnce();
++    EXPECT_EQ(1, answered);
++    EXPECT_EQ(1, archive.live);
++
++    auto second = pmtiles.request(heldTile(1), [&](const Response&) { ++answered; });
++    settle(pmtiles);
++    EXPECT_EQ(2, archive.live);
++
++    first.reset();
++    settle(pmtiles);
++    EXPECT_EQ(1, archive.live);
++
++    // cancelled before its answer
++    second.reset();
++    settle(pmtiles);
++    EXPECT_EQ(0, archive.live);
++    loop.runOnce();
++    EXPECT_EQ(1, answered);
++}
++
++// TileLoader asks the cache first and the network second, with what the cache knew. It drops each
++// request on its answer, so a revalidation has to be a request of its own.
++TEST(PMTilesFileSource, TileBytesAreRequestedLikeTheTile) {
++    util::RunLoop loop;
++    HeldArchive archive;
++    PMTilesFileSource pmtiles(ResourceOptions::Default(), ClientOptions());
++
++    Response last;
++    const auto keep = [&](const Response& response) {
++        last = response;
++    };
++
++    auto req = pmtiles.request(heldTile(0, Resource::LoadingMethod::CacheOnly), keep);
++    settle(pmtiles);
++    archive.answer(0); // header
++    settle(pmtiles);
++    archive.answer(1); // root directory
++    settle(pmtiles);
++    ASSERT_EQ(3u, archive.count());
++    // the way to the tile may use the network, its bytes only the cache
++    EXPECT_EQ(Resource::LoadingMethod::All, archive.resource(1).loadingMethod);
++    EXPECT_EQ(Resource::LoadingMethod::CacheOnly, archive.resource(2).loadingMethod);
++
++    // a cached copy that may only be used after a revalidation
++    Response stale;
++    stale.noContent = true;
++    stale.error = std::make_unique<Response::Error>(Response::Error::Reason::NotFound, "Cached resource is unusable");
++    stale.data = std::make_shared<std::string>("cached");
++    stale.etag = "one";
++    stale.expires = util::now() - Seconds(60);
++    archive.answer(2, stale);
++    settle(pmtiles);
++    loop.runOnce();
++    ASSERT_TRUE(last.error);
++    EXPECT_EQ(Response::Error::Reason::NotFound, last.error->reason);
++    ASSERT_TRUE(last.data);
++    EXPECT_EQ("cached", *last.data);
++    EXPECT_EQ(stale.etag, last.etag);
++
++    Resource network = heldTile(0, Resource::LoadingMethod::NetworkOnly);
++    network.priorEtag = "one";
++    network.priorExpires = stale.expires;
++    req = pmtiles.request(network, keep);
++    settle(pmtiles);
++    ASSERT_EQ(4u, archive.count());
++    EXPECT_EQ(Resource::LoadingMethod::NetworkOnly, archive.resource(3).loadingMethod);
++    EXPECT_EQ(network.priorEtag, archive.resource(3).priorEtag);
++    EXPECT_EQ(network.priorExpires, archive.resource(3).priorExpires);
++
++    Response notModified;
++    notModified.notModified = true;
++    notModified.expires = util::now() + Seconds(60);
++    archive.answer(3, notModified);
++    settle(pmtiles);
++    loop.runOnce();
++    EXPECT_FALSE(last.error);
++    EXPECT_TRUE(last.notModified);
++    EXPECT_EQ(notModified.expires, last.expires);
++}
++
++// A file ignores the loading method. TileLoader's second request doesn't deliver the tile again.
++TEST(PMTilesFileSource, LocalTileIsDeliveredOnce) {
++    util::RunLoop loop;
++    PMTilesFileSource pmtiles(ResourceOptions::Default(), ClientOptions());
++
++    Response last;
++    const auto keep = [&](const Response& response) {
++        last = response;
++        loop.stop();
++    };
++    Resource tile = Resource::tile(toAbsoluteURL("geography-class-png.pmtiles"),
++                                   1.0,
++                                   0,
++                                   0,
++                                   0,
++                                   Tileset::Scheme::XYZ,
++                                   Resource::LoadingMethod::CacheOnly);
++    auto req = pmtiles.request(tile, keep);
++    loop.run();
++    ASSERT_TRUE(last.data);
++
++    tile.loadingMethod = Resource::LoadingMethod::NetworkOnly;
++    tile.priorEtag = last.etag;
++    req = pmtiles.request(tile, keep);
++    loop.run();
++    EXPECT_FALSE(last.error);
++    EXPECT_TRUE(last.notModified);
++
++    // without a first answer the second request has to deliver
++    tile.priorEtag = std::nullopt;
++    req = pmtiles.request(tile, keep);
++    loop.run();
++    EXPECT_FALSE(last.notModified);
++    EXPECT_TRUE(last.data);
++}
