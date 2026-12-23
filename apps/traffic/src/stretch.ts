@@ -22,6 +22,11 @@ export interface Stretch {
   /** Both ends, in driving direction. */
   from: Position;
   to: Position;
+  /**
+   * Points on the road in between, in driving direction, where the feed has them: the shortest
+   * way between two ends can be another road alongside, and an end can lie on a ramp.
+   */
+  via?: Position[];
   /** Road number as the feed writes it ("A-7", "N12"). */
   road?: string;
   /** The direction the feed names, in degrees clockwise from north (southBound = 180). */
@@ -61,6 +66,11 @@ const MAX_WINDING = 4;
  * an end that lies on a junction otherwise takes the road before the junction with it.
  */
 const MIN_END_COVER_M = 60;
+/**
+ * … or this much, when points in between make the rest certain. Such a stretch runs from
+ * interchange to interchange, and the ramp behind its end joins the road within this distance.
+ */
+const INTERCHANGE_M = 300;
 
 /** "A-7", "A 7", "a7" → "A7"; "N0012" → "N12". */
 export function roadKey(ref: string): string {
@@ -87,6 +97,7 @@ export const stretchKey = (s: Stretch): string =>
     s.road && roadKey(s.road),
     s.compassDeg,
     s.lengthM && Math.round(s.lengthM),
+    ...(s.via?.length ? [s.via.map((p) => p.map((c) => c.toFixed(5)))] : []),
   ].join("|");
 
 const rejected = (reason: string): Placement => ({ rejected: reason });
@@ -100,25 +111,28 @@ export async function placeStretch(tracer: Tracer, s: Stretch): Promise<Placemen
   if (s.compassDeg !== undefined && opposed(headingDeg(s.from, s.to), s.compassDeg))
     return rejected("direction contradicts the ends");
 
-  const trace = await tracer.trace([s.from, s.to], {
+  let trace = await tracer.trace([s.from, ...(s.via ?? []), s.to], {
     searchRadiusM: SEARCH_RADIUS_M,
     breakageDistanceM: Math.max(6000, chord * 2),
   });
   if (!trace?.edges.length) return rejected("no match");
   if (hasJump(trace)) return rejected("gap");
-  if (
-    distanceToLineM(s.from, trace.shape) > MAX_END_OFF_M ||
-    distanceToLineM(s.to, trace.shape) > MAX_END_OFF_M
-  )
+  const passes = (line: Position[], limitM: number) => (p: Position) =>
+    distanceToLineM(p, line) <= limitM;
+  if (![s.from, s.to].every(passes(trace.shape, s.via?.length ? SEARCH_RADIUS_M : MAX_END_OFF_M)))
     return rejected("ends off the road");
 
   const wanted = roadKey(s.road);
+  const named = (e: TracedEdge) => e.names.some((n) => roadKey(n) === wanted);
+  if (s.via?.length) {
+    trace = withoutRamps(trace, named);
+    if (!s.via.every(passes(trace.shape, MAX_END_OFF_M))) return rejected("another road");
+  }
   let onRoad = 0;
   let twoWay = 0;
   let total = 0;
   let otherRoad = 0;
   let longestOther = 0;
-  const named = (e: TracedEdge) => e.names.some((n) => roadKey(n) === wanted);
   for (const e of trace.edges) {
     total += e.lengthM;
     if (named(e)) onRoad += e.lengthM;
@@ -136,7 +150,7 @@ export async function placeStretch(tracer: Tracer, s: Stretch): Promise<Placemen
     return rejected("length");
   if (doublesBack(trace.edges)) return rejected("doubles back");
 
-  return { match: trimmed(trace, named) };
+  return { match: trimmed(trace, named, s.via?.length ? INTERCHANGE_M : MIN_END_COVER_M) };
 }
 
 /**
@@ -152,6 +166,30 @@ export function plausibleLength(
 ): boolean {
   if (statedM === undefined) return lengthM <= chordM * maxDetour + 100;
   return Math.abs(lengthM - statedM) <= 250 + 0.15 * statedM;
+}
+
+/**
+ * The trace from the first to the last edge with the road's number. An end at an interchange lies
+ * on its ramp as often as on the road; the points in between tell that the rest is the road.
+ */
+function withoutRamps(trace: TraceResult, named: (e: TracedEdge) => boolean): TraceResult {
+  const edges = trace.edges.slice(
+    Math.max(0, trace.edges.findIndex(named)),
+    trace.edges.findLastIndex(named) + 1,
+  );
+  const [first, last] = [edges[0], edges.at(-1)];
+  if (!first || !last) return { ...trace, edges: [], shape: [] };
+  const start = first.beginShapeIndex;
+  const shape = trace.shape.slice(start, last.endShapeIndex + 1);
+  return {
+    shape,
+    lengthM: lineLengthM(shape),
+    edges: edges.map((e) => ({
+      ...e,
+      beginShapeIndex: e.beginShapeIndex - start,
+      endShapeIndex: e.endShapeIndex - start,
+    })),
+  };
 }
 
 /** Consecutive edges that don't meet: Valhalla gave up in between. */
@@ -171,9 +209,13 @@ function doublesBack(edges: readonly TracedEdge[]): boolean {
  * The edges that carry the road's number, so that a closure can't close a crossing road, without
  * the end ones the stretch barely touches; keeps the most covered one of all.
  */
-function trimmed(trace: TraceResult, named: (e: TracedEdge) => boolean): MatchResult {
+function trimmed(
+  trace: TraceResult,
+  named: (e: TracedEdge) => boolean,
+  minCoverM: number,
+): MatchResult {
   const onRoad = trace.edges.filter(named);
-  let kept = onRoad.filter((e) => e.toAlong - e.fromAlong >= 0.5 || e.lengthM >= MIN_END_COVER_M);
+  let kept = onRoad.filter((e) => e.toAlong - e.fromAlong >= 0.5 || e.lengthM >= minCoverM);
   if (!kept.length) kept = [onRoad.reduce((a, b) => (b.lengthM > a.lengthM ? b : a))];
   const edges = kept.map(
     ({ names: _n, fromAlong: _f, toAlong: _t, twoWay: _w, ...e }): MatchedEdge => e,

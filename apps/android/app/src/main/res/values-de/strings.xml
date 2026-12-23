@@ -26,6 +26,8 @@
         <item>Finnland – Fintraffic</item>
         <item>Litauen – Via Lietuva</item>
         <item>Island – Vegagerðin</item>
+        <item>Italien – Autostrada del Brennero</item>
+        <item>Spanien – Ajuntament de Barcelona</item>
     </string-array>
     <string name="aboutAddressesTitle">Hausnummern in der Suche</string>
     <string name="aboutAddressesIntro">OpenWebMap bereitet Daten aus amtlichen Adressverzeichnissen für die Suche auf. Damit ergänzt die App Hausnummern, die in OpenStreetMap fehlen.</string>

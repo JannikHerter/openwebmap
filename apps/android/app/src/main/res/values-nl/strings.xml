@@ -26,6 +26,8 @@
         <item>Finland – Fintraffic</item>
         <item>Litouwen – Via Lietuva</item>
         <item>IJsland – Vegagerðin</item>
+        <item>Italië – Autostrada del Brennero</item>
+        <item>Spanje – Ajuntament de Barcelona</item>
     </string-array>
     <string name="aboutAddressesTitle">Huisnummers in zoekresultaten</string>
     <string name="aboutAddressesIntro">Waar huisnummers in OpenStreetMap ontbreken, zet OpenWebMap gegevens uit officiële adresregisters om en voegt de ontbrekende nummers toe aan de zoekindex.</string>

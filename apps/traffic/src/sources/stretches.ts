@@ -82,17 +82,25 @@ export const maybeForgotten = (r: Datex3Record, now: number) =>
 
 /** The stretches a report covers, each in driving direction. */
 export function directionsOf(s: TpegStretch): Stretch[] {
-  const { from, to, road, compassDeg, lengthM } = s;
+  const { from, to, via, road, compassDeg, lengthM } = s;
   const base = {
     ...(road ? { road } : {}),
     ...(lengthM !== undefined ? { lengthM } : {}),
   };
   if (s.both)
     return [
-      { ...base, from, to },
-      { ...base, from: to, to: from },
+      { ...base, from, to, ...(via ? { via } : {}) },
+      { ...base, from: to, to: from, ...(via ? { via: via.toReversed() } : {}) },
     ];
-  return [{ ...base, from, to, ...(compassDeg !== undefined ? { compassDeg } : {}) }];
+  return [
+    {
+      ...base,
+      from,
+      to,
+      ...(via ? { via } : {}),
+      ...(compassDeg !== undefined ? { compassDeg } : {}),
+    },
+  ];
 }
 
 /** Whether more than half of the length is motorway. */
