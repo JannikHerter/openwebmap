@@ -110,14 +110,25 @@ more have to be uploaded (uncompressed: 18 min at 40 Mbit/s).
 
 - **Terrain** (#725) stays as it is: the server keeps a terrain file for 90 days, so the smaller one comes with the
   first update after 2027-03-11. `FORCE=1` does it now, but downloads everything else again too. It saves 0.5 GB.
-- **If it stops:** each part is checked with a real query and swapped back by itself. Fix the cause, then
-  go on at the upload. `STEPS` leaves out the timetables: without it, your PC's old ones would replace the server's.
+- **If it stops:** each part is checked with a real query and swapped back by itself. Fix the cause, then go on where it
+  stopped (more cases: hosting.md, just above [The tiles phase](hosting.md#the-tiles-phase)):
+  - *The build on your PC failed:* run `scripts/data/monthly-update.sh $box` again. Don't go on at the upload, it would send
+    what the PC still has from last time.
+  - *Only the search import on the server failed:*
 
-  ```bash
-  STEPS="download tiles terrain overture worship search routing overlays" \
-    scripts/data/remote-build.sh local $box fetch swap
-  scripts/data/monthly-update.sh $box offline
-  ```
+    ```bash
+    STEPS=search scripts/data/remote-build.sh local $box search swap
+    scripts/data/monthly-update.sh $box offline
+    ```
+
+  - *The build was finished, the upload or the swap stopped.* `STEPS` leaves out the timetables: without it, your PC's old
+    ones would replace the server's.
+
+    ```bash
+    STEPS="download tiles terrain overture worship search routing overlays" \
+      scripts/data/remote-build.sh local $box fetch swap
+    scripts/data/monthly-update.sh $box offline
+    ```
 
 - **Single parts**, for example only the map: `STEPS="tiles" scripts/data/remote-build.sh local $box`.
 
@@ -133,8 +144,8 @@ cp -al data/keep/valhalla data/valhalla-old
 if [ -e data/valhalla-old/packed.erofs ]; then   # the kept graph was packed already
   sudo /usr/local/sbin/owm-packed-files mount "$PWD/data/valhalla-old"
 fi
-ls -lL data/valhalla-old/valhalla_tiles.tar      # must show the graph (8 GB or more), or stop here
-scripts/data/build-routing.sh rollback
+# (only with a graph in it)
+ls -lL data/valhalla-old/valhalla_tiles.tar && scripts/data/build-routing.sh rollback
 
 # search (also needed before an older geocoder image: nobody tried it with the new index)
 cp -al data/keep/index data/geocoder/index.next
