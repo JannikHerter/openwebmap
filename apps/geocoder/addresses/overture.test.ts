@@ -70,6 +70,7 @@ describe("Overture's addresses, per country", () => {
       ["TV DA IGREJA", "1OA", { levels: "SERZEDELO GMR" }],
       "Travessa da Igreja 10A, , Serzedelo",
     ],
+    ["pt", ["SEM DESIGNACAO", "3"], undefined],
     ["pt", ["RUA NOVA", "3", { levels: "VEIROS ETZ" }], "Rua Nova 3, , Veiros"],
     ["pt", ["RUA NOVA", "3", { levels: "RIO MAU VCD" }], "Rua Nova 3, , Rio Mau"],
     ["pt", ["RUA NOVA", "3", { levels: "RIO MAU" }], "Rua Nova 3, , Rio Mau"],

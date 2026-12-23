@@ -133,6 +133,7 @@ function spanishStreet(s: string): LocalNames | undefined {
 /** The postal service's abbreviations of Portugal's street types. */
 const PORTUGUESE_TYPES: Record<string, string> = {
   AL: "ALAMEDA",
+  ALDT: "ALDEAMENTO",
   AV: "AVENIDA",
   AZ: "AZINHAGA",
   BC: "BECO",
@@ -140,6 +141,8 @@ const PORTUGUESE_TYPES: Record<string, string> = {
   CAM: "CAMINHO",
   CAN: "CANADA",
   CC: "CALÇADA",
+  CPO: "CAMPO",
+  CSL: "CASAL",
   EN: "ESTRADA NACIONAL",
   EM: "ESTRADA MUNICIPAL",
   ER: "ESTRADA REGIONAL",
@@ -150,11 +153,14 @@ const PORTUGUESE_TYPES: Record<string, string> = {
   LAD: "LADEIRA",
   LG: "LARGO",
   LOTEAM: "LOTEAMENTO",
+  MTE: "MONTE",
   PC: "PRAÇA",
   PCT: "PRACETA",
+  QLHA: "QUELHA",
   QTA: "QUINTA",
   R: "RUA",
   RAMP: "RAMPA",
+  SIT: "SÍTIO",
   TV: "TRAVESSA",
   URB: "URBANIZAÇÃO",
   VLA: "VIELA",
@@ -207,6 +213,7 @@ const RULES: Record<OvertureCountry, Rules> = {
   pt: {
     place: (r) => town(nameCase(last(r).replace(PORTUGUESE_CODE, ""))),
     street: (s) => {
+      if (/^SEM DESIGNA[CÇ][AÃ]O$/.test(s)) return undefined; // "without a name"
       const [type = "", ...rest] = s.split(" ");
       return { default: nameCase([PORTUGUESE_TYPES[type] ?? type, ...rest].join(" ")) };
     },

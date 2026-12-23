@@ -120,6 +120,8 @@ const SAME: &[&str] = &[
     "doctora dra doutora dottoressa",
     "general gral gen generale",
     "comandante cmdt",
+    "marques mq",
+    "frei fr",
     "francisco fco",
     "maria ma",
     "padre pe",
@@ -132,10 +134,12 @@ const SAME: &[&str] = &[
     "onorevole onle",
     // Catalan and Spanish: "Pi i Margall", "Pi y Margall"
     "i y",
+    // "1º de Maio" (folded: "1o")
+    "1 1o primeiro primero primo",
 ];
 /// Abbreviations that are the beginning of their word, in any of the languages and cases:
 /// "ing" is "ingegner" and "ingeniero", "sv" "svateho" and "svetog".
-const BEGINNINGS: &str = "alm arq cap cav cons cor eng inf ing inz ks marq prof sv sw ten visc";
+const BEGINNINGS: &str = "alm arq cap cav comend cons cor eng inf ing inz ks marq prof sv sw ten visc";
 
 fn build(kinds: Kinds, romance: bool, two_numbers: bool) -> Rules {
     let key = |w: &str| text::norm_phrase(w).replace(' ', "");
@@ -336,6 +340,7 @@ mod tests {
         assert!(same("es", "Calle Pi y Margall", "Carrer de Pi i Margall"));
         assert!(same("pt", "Rua S João", "Rua de São João"));
         assert!(same("pt", "Rua D João II", "Rua Dom João II"));
+        assert!(same("pt", "Rua 1 de Maio", "Rua 1º de Maio") && same("pt", "Rua 1 Maio", "Rua Primeiro de Maio"));
         assert!(same("pt", "Rua Dr António Sá", "Rua Doutor António Sá"));
         assert!(same("hr", "Ulica sv. Nikole", "Ulica svetog Nikole"));
         assert!(same("pl", "Kwiatowa", "ulica Kwiatowa"));
