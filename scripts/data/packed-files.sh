@@ -32,7 +32,7 @@ wanted() { # <dir>: does this host want its files packed?
   env="$(dirname "$0")/../../infra/.env"
   value="${!name:-}"
   if [[ -z $value && -f $env ]]; then value="$(sed -n "s/^$name=//p" "$env" | tail -n 1 | tr -d "\"'")"; fi
-  [[ $value != 0 ]] || { echo "==> $name=0: $1 stays unpacked"; return 1; }
+  [[ ${value%%[ #]*} != 0 ]] || { echo "==> $name=0: $1 stays unpacked"; return 1; }
 }
 
 # at a low priority: on a serving box the live services come first
@@ -47,9 +47,12 @@ pack() {
     if [[ -f $dir/$name && ! -L $dir/$name ]] && (($(stat -c %s "$dir/$name") >= 1 << 20)); then plain+=("$name"); fi
   done
   ((${#plain[@]})) || return 0
-  wanted "$dir" || return 0
   "${helper[@]}" check || { echo "$HELPER doesn't work here: run scripts/setup-packed-files.sh as root" >&2; return 1; }
   rm -rf "$dir/packed.src" "$dir/packed.erofs.part"
+  if ! wanted "$dir"; then
+    [[ ! -f $dir/packed.erofs ]] || discard "$dir"
+    return 0
+  fi
   if [[ ! -f $dir/packed.erofs ]]; then
     for name in "${plain[@]}"; do size=$((size + $(stat -c %s "$dir/$name"))); done
     free=$(df -B1 --output=avail "$dir" | tail -1)
