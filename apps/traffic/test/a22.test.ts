@@ -119,7 +119,14 @@ describe("A22 reports", () => {
     expect(
       report(night, 1, saying(`nella fascia oraria 22:00 - 05:00 ${section}`))?.closure,
     ).toBeUndefined();
-    for (const lorries of ["mezzi pesanti", "autocarri oltre 7,5 t"])
+    for (const lorries of [
+      "mezzi pesanti",
+      "transito > 7,5 t",
+      "autocarri",
+      "veicoli superiori a 7,5 tonnellate",
+      "veicoli pesanti",
+      "TIR",
+    ])
       expect(report(night, 1, saying(`${section} per ${lorries}`))?.closure).toBeUndefined();
     // announced for later it isn't one either
     expect(report(night, -60, after(25))?.closesLater).toBeUndefined();
