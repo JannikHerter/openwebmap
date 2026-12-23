@@ -242,10 +242,9 @@ the CPU draws the map.
    They go to `data/style-reference/<label>/` (13 views + live traffic, light/dark,
    desktop/mobile).
 5. `pnpm --filter @openwebmap/web perf` against the old style for anything that adds layers or
-   large expressions, and `bench` (`--only=load,jump`, development.md#measuring-speed) for
-   how long the first view takes. It measures frame times, not how long the workers take to lay out a
-   tile: for an expensive expression, also open a dense area (Köln at zoom 12) and see that
-   the map finishes loading.
+   large expressions, and `speed` (`--only=load,jump`, development.md#is-my-build-slower) for
+   how long the first view takes and how much more the workers have to do. `perf` measures frame
+   times, not how long the workers take to lay out a tile.
 
 The style must stay valid (`validateStyleMin`, tested) and within its budgets: 140 kB for the
 web map, 681 kB for the Android app's, and its layer counts (`map.style.*` in
@@ -277,9 +276,11 @@ it is evaluated. Write `["in", x, ["literal", […]]]` as usual: the export turn
 with the same answer, which looks the value up in a hash table.
 
 **The areas that fade in have no `minzoom` on purpose** (`landuse_park`, `_farm`, `_residential`,
-`_industrial`, `_commercial`), although their tiles are laid out, and drawn on Android, while they
-are still transparent. Until a tile is loaded, one from further out stands in for it, on Android
-always the one four zooms up. A `minzoom` takes the areas out of that tile, so they show up late:
-starting them one or two zooms below their fade, the first look near Paris at zoom 11.9 differed in
-76 % of the pixels. Low enough for no first look to change (four below the fade), it leaves out
-0–2 % of the fills. What costs is that MapLibre Native draws fills at opacity 0.
+`_industrial`, `_commercial`), although their tiles are laid out while they are still transparent.
+Until a tile is loaded, one from further out stands in for it, on Android usually the one four zooms
+up, which is always downloaded along (those in between only stand in if they are stored on the phone).
+A `minzoom` takes the areas out of that tile, so they show up late: starting them one or two zooms
+below their fade, the first look near Paris at zoom 11.9 differed in 76 % of the pixels. Low enough
+for no first look to change (four below the fade), it leaves out 0–2 % of the fills. What did cost
+was drawing them while transparent: our MapLibre for Android leaves that out (patch `0010`,
+docs/android.md#our-maplibre), as MapLibre GL JS does.

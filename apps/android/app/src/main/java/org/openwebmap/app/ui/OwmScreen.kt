@@ -2,6 +2,7 @@ package org.openwebmap.app.ui
 
 import android.content.Intent
 import android.net.Uri
+import android.os.SystemClock
 import android.provider.Settings
 import android.graphics.RectF
 import android.view.inputmethod.InputMethodManager
@@ -94,6 +95,8 @@ import androidx.compose.ui.unit.Dp
 import org.openwebmap.app.R
 import org.openwebmap.app.core.api.ImageryNote
 import org.openwebmap.app.core.api.STREET_TILES_MIN_ZOOM
+import org.openwebmap.app.core.api.StreetArea
+import org.openwebmap.app.core.api.streetArea
 import org.openwebmap.app.core.api.radarImageUrl
 import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.geo.COUNTRIES_BOUNDS
@@ -186,6 +189,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
     var exploring by remember(navigating, prefs.serverUrl, ui.panel) { mutableStateOf(false) }
     var terrainFailed by remember { mutableStateOf(false) }
     var zoom by remember { mutableStateOf(0.0) }
+    var photoArea by remember { mutableStateOf<StreetArea?>(null) }
     // Offer help only when the user turns the layer on. A saved layer can stay on across launches.
     var showStreetHint by rememberSaveable { mutableStateOf(false) }
     // Explain a gap once, even when panning around outside the downloaded regions.
@@ -323,6 +327,10 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                         showStreetHint = false
                         vm.openStreetPhotos(at)
                     }
+                    is MapTap.Viewpoint -> {
+                        showStreetHint = false
+                        vm.openViewpoint(tap.picture, tap.server)
+                    }
                     MapTap.Nothing -> vm.onMapTapped(at)
                 }
             }
@@ -338,6 +346,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                 bearing = camera.bearing
                 tilted = controller.tilted
                 zoom = camera.zoom
+                photoArea = streetArea(controller.center, camera.zoom)
                 vm.onViewChanged(controller.center, camera.zoom, controller.visibleBounds, camera.tilt > 0)
             }
         }
@@ -405,6 +414,21 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
         val sharedList by vm.sharedList.collectAsStateWithLifecycle()
         val mapPrefs = if (picking) prefs.copy(baseLayer = BaseLayer.MAP, showTraffic = false, radar = false, layers = org.openwebmap.app.core.model.MapLayers()) else prefs
         MapEffects(controller, ui, mapPrefs, nav, nav3d, shownFix, heading, flow, events, dark, vm.strings.language, radar, air, sketch, sharedList?.list)
+        val streetServer = prefs.serverUrl.takeIf { mapPrefs.layers.streetPhotos && !ui.offline && it.isNotEmpty() }
+        val streetView = photoArea.takeIf { streetServer != null && !navigating && ui.liveView == null }
+        LaunchedEffect(controller, streetServer, streetView) {
+            val c = controller ?: return@LaunchedEffect
+            c.setStreetPhotos(streetServer)
+            if (streetServer == null) return@LaunchedEffect
+            if (streetView == null) return@LaunchedEffect c.setViewpoints(emptyList())
+            // A failed search says nothing about coverage. Keep the previous dots and
+            // retry once when the server's one-minute failure cache has expired.
+            val pictures = vm.streetViewpoints(streetView, streetServer) ?: run {
+                delay(60_000)
+                vm.streetViewpoints(streetView, streetServer)
+            }
+            if (pictures != null) c.setViewpoints(pictures)
+        }
         // the map no panel covers: the floors in view are those drawn there (web: freeBoxes)
         val freeMap = freeMap(layout, windowWidthPx, windowHeightPx, density.density, rtl, navigating, ui.panel, sheetHeightPx, topBarHeightPx, navTopPx, navBottomPx)
         if (!navigating && !mapCovered && ui.panel == Panel.DIRECTIONS && !prefs.transit && ui.routes.size > 1 && ui.measure == null) {
@@ -947,11 +971,6 @@ private fun MapEffects(
             offline = ui.offline,
         )
     }
-    // where street photos are (from the server: not offline)
-    LaunchedEffect(c, prefs.layers.streetPhotos, prefs.serverUrl, ui.offline) {
-        val on = prefs.layers.streetPhotos && !ui.offline && prefs.serverUrl.isNotEmpty()
-        c.setStreetPhotos(if (on) "${prefs.serverUrl}/api/places/v1/street/tiles/{z}/{x}/{y}" else null)
-    }
     // contour lines from the server's terrain tiles (not offline: the regions carry no terrain)
     LaunchedEffect(c, prefs.layers.contours, prefs.serverUrl, ui.offline) {
         val on = prefs.layers.contours && !ui.offline && prefs.serverUrl.isNotEmpty()
@@ -1066,16 +1085,25 @@ private fun MotionEffects(
         val ahead = if (snap == null) shape else shape.subList(snap.index + 1, shape.size)
         c.fit(bboxOf(ahead + listOfNotNull(navPosition, nav.destination?.lngLat)), margin)
     }
-    LaunchedEffect(c, navPosition, navCamera, navigating, nav3d, northUp) {
+    val takenMs = remember(nav?.fix) {
+        val now = SystemClock.elapsedRealtime()
+        SystemClock.uptimeMillis() - (now - (nav?.fix?.elapsedMs ?: now)).coerceAtLeast(0)
+    }
+    // (each new position, also from the same place: the vehicle stands now)
+    LaunchedEffect(c, navPosition, takenMs, navCamera, navigating, nav3d, northUp) {
         if (nav == null || navCamera != NavCamera.FOLLOW || nav.arrived) {
             c.stopRiding()
             return@LaunchedEffect
         }
         val at = navPosition ?: return@LaunchedEffect
         val fast = (nav.fix?.speedMps ?: 0.0) > 22
-        val bearing = if (northUp) 0.0 else nav.progress?.bearingDeg
         val snap = nav.progress?.takeIf { it.onRoute }?.snap
-        c.ride(RideView(at, bearing, if (fast) 15.5 else 17.0, if (nav3d) 50.0 else 0.0, snap), nav.route.shape)
+        val view = RideView(
+            at, nav.progress?.bearingDeg ?: nav.fix?.bearingDeg, northUp, if (fast) 15.5 else 17.0, if (nav3d) 50.0 else 0.0, snap, takenMs,
+            // (a simulated drive is some times faster than it says)
+            nav.fix?.speedMps?.takeUnless { nav.simulated }, nav.fix?.bearingDeg,
+        )
+        c.ride(view, nav.route.shape)
     }
     LaunchedEffect(c, navigating) {
         // back from navigation: flat and north up again

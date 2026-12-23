@@ -466,7 +466,10 @@ describe("the first view from a worker", () => {
       }
     }
     vi.stubGlobal("Worker", FakeWorker);
-    vi.stubGlobal("document", { documentElement: { hasAttribute: () => true } });
+    vi.stubGlobal("document", {
+      documentElement: { hasAttribute: () => true },
+      querySelectorAll: () => [],
+    });
     vi.stubGlobal("innerWidth", 412);
     vi.stubGlobal("innerHeight", 839);
     const reads = serveArchive();

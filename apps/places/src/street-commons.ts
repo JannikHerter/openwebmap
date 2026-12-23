@@ -95,8 +95,9 @@ export async function commonsPanoramas(
   lon: number,
   lat: number,
   imageUrl: (src: string) => string,
+  radii = [30, 150],
 ): Promise<StreetPicture[]> {
-  for (const radius of [30, 150]) {
+  for (const radius of radii) {
     const json = (await fetchJson(commonsSearchUrl(lon, lat, radius))) as {
       query?: { pages?: CommonsPage[] };
     };

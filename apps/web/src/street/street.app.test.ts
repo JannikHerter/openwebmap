@@ -2,9 +2,12 @@
 import type { StreetLink, StreetPicture } from "@openwebmap/shared";
 import { expect, test, vi } from "vitest";
 import {
+  act,
   button,
   change,
   click,
+  type FakeFeature,
+  later,
   openApp,
   press,
   type Routes,
@@ -235,4 +238,76 @@ test("a sharp tile the server is too busy for is asked for once more, and nothin
   // only that one, and not over and over
   expect([...times.values()]).toEqual([2, ...Array(times.size - 1).fill(1)]);
   expect(asked("/photo-2.jpg")).toEqual([]);
+});
+
+test("each dot on the map opens its own photo, a line the nearest one", async () => {
+  const SEARCH = `${STREET}/viewpoints`;
+  const found = [
+    pano({ collection: "commons", id: "7", lngLat: DOM }, { source: "Wikimedia Commons" }),
+    flat({ collection: "sequence", id: "8", lngLat: [DOM[0] + 0.0001, DOM[1]] }),
+  ];
+  // only in the coverage tile, which knows no more than its ids
+  const far = flat(link(3, 60), { author: "From the tile" });
+  const nearest = flat(link(4), { author: "Nearest" });
+  let answer = later();
+  const app = await openApp(`/#map=15/${DOM[1]}/${DOM[0]}`, {
+    stored: { "map-layers": { streetPhotos: true } },
+    routes: {
+      [SEARCH]: () => answer.promise,
+      [STREET]: { picture: nearest },
+      [at(far)]: { picture: far },
+      "/photo-*": new Response("jpg"),
+    },
+  });
+  const { map, asked, $ } = app;
+  await waitFor(() => expect(map.getLayer("owm-street-pictures")).toBeDefined());
+  const dots = () => map.data("owm-street-viewpoints").map((f) => f.properties.id);
+  const zoom = (to: number) => act(async () => void map.jumpTo({ zoom: to }));
+
+  // from zoom 16, once per area, with a rounded place; no photo is loaded for a dot
+  expect(asked(SEARCH)).toEqual([]);
+  await zoom(16.5);
+  await zoom(17);
+  expect(asked(SEARCH).map((url) => url.search)).toEqual(["?lat=50.941&lon=6.958&close=0"]);
+  await answer.resolve({ pictures: found });
+  await waitFor(() => expect(dots()).toEqual(["7", "8"]));
+  expect(asked("/photo-*")).toEqual([]);
+
+  // a search that fails says nothing about the photos there: the dots stay
+  answer = later();
+  await zoom(18);
+  await answer.resolve(new Response("", { status: 502 }));
+  expect(asked(SEARCH)).toHaveLength(2);
+  expect(dots()).toEqual(["7", "8"]);
+
+  const dot = (layer: string, lngLat: [number, number], properties: object): FakeFeature => ({
+    layer: { id: layer },
+    geometry: { type: "Point", coordinates: lngLat },
+    properties: { ...properties },
+  });
+  const tap = async (lngLat: [number, number], ...drawn: FakeFeature[]) => {
+    await act(async () => {
+      map.features = drawn;
+      map.pointer("click", lngLat);
+    });
+    const dialog = await screen.findByRole("dialog", { name: "Street photos" });
+    await waitFor(() => expect(dialog.textContent).toContain("CC BY-SA 4.0"));
+    const text = dialog.textContent;
+    await click(within(dialog).getByRole("button", { name: "Close" }));
+    return text;
+  };
+  const both = found.map((p) => dot("owm-street-picture-hit", p.lngLat, { id: p.id }));
+  expect(await tap(DOM, ...both)).toContain("Wikimedia Commons");
+  expect(await tap(found[1]?.lngLat as [number, number], ...both)).toContain("Panoramax");
+  const ids = { id: far.id, first_sequence: far.collection, type: "flat" };
+  expect(await tap(far.lngLat, dot("owm-street-tile-picture-hit", far.lngLat, ids))).toContain(
+    "© From the tile",
+  );
+  expect(asked(STREET)).toEqual([]);
+  const line = { type: "LineString", coordinates: [DOM, far.lngLat] };
+  expect(
+    await tap(DOM, { layer: { id: "owm-street-hit" }, geometry: line, properties: {} }),
+  ).toContain("© Nearest");
+  expect(asked(STREET)[0]?.search).toBe("?lat=50.941300&lon=6.958300");
+  expect($(".place-card")).toBeNull();
 });

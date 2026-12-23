@@ -33,6 +33,11 @@ import okhttp3.Call
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.geometry.LatLngBounds
+import org.maplibre.android.location.LocationIndicatorLayer
+import org.maplibre.android.location.LocationPropertyFactory.bearing
+import org.maplibre.android.location.LocationPropertyFactory.bearingImage
+import org.maplibre.android.location.LocationPropertyFactory.location
+import org.maplibre.android.location.LocationPropertyFactory.perspectiveCompensation
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.expressions.Expression
@@ -57,6 +62,8 @@ import org.openwebmap.app.core.contours.CONTOUR_LAYER
 import org.openwebmap.app.core.contours.CONTOUR_MAX_ZOOM
 import org.openwebmap.app.core.contours.CONTOUR_MIN_ZOOM
 import org.openwebmap.app.core.api.STREET_TILES_MIN_ZOOM
+import org.openwebmap.app.core.api.STREET_DOTS_MIN_ZOOM
+import org.openwebmap.app.core.api.StreetPicture
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import org.openwebmap.app.core.model.MapLayers
@@ -96,6 +103,7 @@ import org.maplibre.android.style.layers.PropertyFactory.lineOpacity
 import org.maplibre.android.style.layers.PropertyFactory.lineWidth
 import org.maplibre.android.style.layers.PropertyFactory.visibility
 import org.maplibre.android.style.layers.SymbolLayer
+import org.maplibre.android.style.layers.TransitionOptions
 import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.geojson.Feature
 import org.maplibre.geojson.MultiPolygon
@@ -169,6 +177,7 @@ private const val SRC_OVERLAYS = "owm-overlays"
 
 /** The street photos' coverage (Panoramax through the places service). */
 private const val SRC_STREET = "owm-street-photos"
+private const val SRC_VIEWPOINTS = "owm-street-viewpoints"
 private const val LAYER_STREET_SEQUENCES = "owm-street-sequences"
 private const val LAYER_STREET_HIT = "owm-street-hit"
 private const val LAYER_STREET_PICTURES = "owm-street-pictures"
@@ -214,6 +223,7 @@ private const val SRC_MARKERS = "owm-markers"
 private const val SRC_SKETCH = "owm-sketch"
 private const val SRC_ME = "owm-me"
 private const val LAYER_ME_DOT = "owm-me-dot"
+private const val LAYER_ME_CONE = "owm-me-cone"
 private const val SRC_RADAR = "owm-radar"
 private const val SRC_AIR = "owm-air"
 private const val LAYER_AIR = "owm-air-stations"
@@ -281,8 +291,9 @@ sealed interface MapTap {
     data class Marker(val placeId: String) : MapTap
     /** The name of a town (or region, country) on the map. */
     data class Label(val name: String, val at: LngLat) : MapTap
-    /** A line or point of the street photos' layer. */
+    /** A sequence line searches nearby. A dot already has the exact picture and its gateway. */
     data object StreetPhoto : MapTap
+    data class Viewpoint(val picture: StreetPicture, val server: String) : MapTap
     /** A station of the air quality layer, by its `AirStation.id`. */
     data class Air(val stationId: String) : MapTap
     /** Hiking or cycling routes (web: RoutePopups.tsx). */
@@ -310,7 +321,10 @@ data class MePuck(
     val bearing: Double?,
     val heading: Double? = null,
     val icon: NavigationIcon? = null,
-)
+) {
+    /** The radius of the circle around the dot; null: too precise for one to show, or navigating. */
+    val circleM: Double? get() = accuracyM?.takeIf { it > 15 && bearing == null }
+}
 
 fun NavState.navigationPuck(heading: Double? = null): MePuck? {
     val at = position ?: return null
@@ -370,6 +384,7 @@ class MapController(
     private var dragged: Pair<WaypointHit, LngLat>? = null
     private var sketch: List<Sketch> = emptyList()
     private var me: MePuck? = null
+    private var beam: LocationIndicatorLayer? = null
     private val navigationIcons = HashSet<NavigationIcon>()
     private var trafficVisible = true
     private var backdropShown = false
@@ -387,8 +402,11 @@ class MapController(
         map.setMinZoomPreference(if (expandedRegion) 1.0 else 3.0)
         map.setMaxZoomPreference(19.5)
         map.addOnCameraIdleListener {
-            syncBackdrop()
-            syncBuildings()
+            rested = restCounts()
+            if (rested) {
+                syncBackdrop()
+                syncBuildings()
+            }
         }
         archives.onChange(onArchiveChange)
     }
@@ -487,7 +505,7 @@ class MapController(
                 if (layers.indoor) syncIndoor(loaded)
                 if (radar != null) syncRadar(loaded)
                 if (airStations != null) syncAir(loaded)
-                if (streetTiles != null) syncStreetPhotos(loaded)
+                if (streetServer != null) syncStreetPhotos(loaded)
                 if (contourTiles != null) syncContours(loaded)
                 syncBackdrop()
                 syncBuildings()
@@ -794,20 +812,37 @@ class MapController(
         )
     }
 
-    private var streetTiles: String? = null
+    private var streetServer: String? = null
+    private var viewpoints = emptyMap<String, StreetPicture>()
 
-    /** The street photos' coverage (web: street/StreetPhotosLayer.tsx) from this tile URL; null: none. */
-    fun setStreetPhotos(tilesUrl: String?) {
-        if (tilesUrl == streetTiles) return
-        streetTiles = tilesUrl
+    fun setStreetPhotos(server: String?) {
+        if (server == streetServer) return
+        streetServer = server
+        viewpoints = emptyMap()
         style?.let(::syncStreetPhotos)
     }
 
+    fun setViewpoints(pictures: List<StreetPicture>) {
+        viewpoints = pictures.associateBy { it.id }
+        style?.getSourceAs<GeoJsonSource>(SRC_VIEWPOINTS)?.setGeoJson(viewpointFeatures())
+    }
+
+    private fun viewpointFeatures() = FeatureCollection.fromFeatures(viewpoints.values.map { p ->
+        Feature.fromGeometry(
+            Point.fromLngLat(p.lngLat[0], p.lngLat[1]),
+            JsonObject().apply {
+                addProperty("id", p.id)
+                addProperty("panorama", p.panorama)
+            },
+        )
+    })
+
     private fun syncStreetPhotos(style: Style) {
         for (id in STREET_LAYERS) style.removeLayer(id)
+        style.removeSource(SRC_VIEWPOINTS)
         style.removeSource(SRC_STREET)
-        val tiles = streetTiles ?: return
-        val set = TileSet("2.2.0", tiles).apply {
+        val server = streetServer ?: return
+        val set = TileSet("2.2.0", "$server/api/places/v1/street/tiles/{z}/{x}/{y}").apply {
             minZoom = STREET_TILES_MIN_ZOOM.toFloat()
             maxZoom = 15f
         }
@@ -832,16 +867,16 @@ class MapController(
                 lineWidth(16f),
             ).apply { sourceLayer = "sequences" },
         )
-        below(
-            CircleLayer(LAYER_STREET_PICTURES, SRC_STREET).withProperties(
-                circleColor(STREET_COLOR),
-                circleRadius(4f),
-                circleStrokeColor("#ffffff"),
-                circleStrokeWidth(1f),
-            ).apply {
-                sourceLayer = "pictures"
-                minZoom = 17f
-            },
+        // Above the labels: landmarks often sit right on top of isolated panoramas.
+        style.addSource(GeoJsonSource(SRC_VIEWPOINTS, viewpointFeatures()))
+        style.addLayerBelow(
+            CircleLayer(LAYER_STREET_PICTURES, SRC_VIEWPOINTS).withProperties(
+                circleColor(Expression.switchCase(get("panorama"), literal("#ffffff"), literal(STREET_COLOR))),
+                circleRadius(Expression.switchCase(get("panorama"), literal(5f), literal(4f))),
+                circleStrokeColor(Expression.switchCase(get("panorama"), literal(STREET_COLOR), literal("#ffffff"))),
+                circleStrokeWidth(2f),
+            ).apply { minZoom = STREET_DOTS_MIN_ZOOM.toFloat() },
+            LAYER_EVENT_POINTS,
         )
     }
 
@@ -870,8 +905,8 @@ class MapController(
     }
 
     private fun addOverlays(style: Style) {
-        fun overlay(id: String, data: FeatureCollection, enabled: Boolean = true): MapOverlay =
-            MapOverlay(id, data, enabled).also {
+        fun overlay(id: String, data: FeatureCollection, enabled: Boolean = true, synchronous: Boolean = false): MapOverlay =
+            MapOverlay(id, data, enabled, synchronous).also {
                 overlays[id] = it
                 style.addSource(it.source)
             }
@@ -1129,7 +1164,8 @@ class MapController(
         style.addImage(IMG_TRANSIT_BADGE, transitBadge(), true)
         navigationIcons.clear()
         style.addImage(IMG_CONE, coneBitmap())
-        val puck = overlay(SRC_ME, meFeatures(style))
+        // at once, so that the dot moves together with the beam, which is no feature
+        val puck = overlay(SRC_ME, meFeatures(style), synchronous = true)
         puck.above(
             CircleLayer("owm-me-accuracy", SRC_ME).withProperties(
                 circleColor("#3b82f6"),
@@ -1140,16 +1176,17 @@ class MapController(
             ).withFilter(Expression.has("r0")),
         )
         // the way the phone points: under the dot, flat on the map
-        puck.above(
-            SymbolLayer("owm-me-cone", SRC_ME).withProperties(
-                iconImage(IMG_CONE),
-                iconRotate(get("heading")),
-                iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP),
-                iconPitchAlignment(Property.ICON_PITCH_ALIGNMENT_MAP),
-                iconAllowOverlap(true),
-                iconIgnorePlacement(true),
-            ).withFilter(Expression.has("heading")),
-        )
+        // The compass turns it many times a second. As a symbol, each turn made MapLibre place
+        // every label of the map again, and draw it at full speed until that was done.
+        beam = LocationIndicatorLayer(LAYER_ME_CONE).also {
+            val atOnce = TransitionOptions(0, 0)
+            it.setBearingTransition(atOnce)
+            it.setLocationTransition(atOnce)
+            // half of the perspective, as for symbols that lie on the map
+            it.setProperties(bearingImage(IMG_CONE), perspectiveCompensation(0.5f))
+            style.addLayer(it)
+        }
+        syncBeam()
         puck.above(
             CircleLayer(LAYER_ME_DOT, SRC_ME).withProperties(
                 circleColor("#2563eb"),
@@ -1386,8 +1423,7 @@ class MapController(
             if (navigationIcons.add(icon)) style.addImage(icon.image, navigationBitmap(icon.drawable))
             props.addProperty("vehicle", icon.image)
         }
-        puck.heading?.let { props.addProperty("heading", it) }
-        puck.accuracyM?.takeIf { it > 15 && puck.bearing == null }?.let { accuracy ->
+        puck.circleM?.let { accuracy ->
             // pixels per metre at zoom 0 at this latitude (512 px tiles)
             val perMetre = 512 / (2 * PI * 6_378_137 * cos(puck.at.lat * PI / 180))
             props.addProperty("r0", accuracy * perMetre)
@@ -1474,21 +1510,33 @@ class MapController(
 
     fun setMe(puck: MePuck?) {
         if (puck == me) return
+        val before = me
         me = puck
         if (path != null) {
             if (puck.rides()) {
-                turnVehicle()
+                puck?.icon?.let { vehicle?.show(it) }
                 return
             }
             stopRiding()
         }
-        drawTraveled(driven.second)
-        drawMe()
+        if (puck?.at != before?.at) drawTraveled(driven.second)
+        val loaded = style ?: return
+        syncBeam()
+        // At rest the compass and the accuracy still change: nothing to draw but the beam.
+        if (puck?.copy(heading = null, accuracyM = puck.circleM) == before?.copy(heading = null, accuracyM = before.circleM)) return
+        overlays[SRC_ME]?.setGeoJson(meFeatures(loaded))
     }
 
-    private fun drawMe() {
-        val loaded = style ?: return
-        overlays[SRC_ME]?.setGeoJson(meFeatures(loaded))
+    /** Turns the beam to where the phone points, at the position; hidden while that isn't known. */
+    private fun syncBeam() {
+        val beam = beam ?: return
+        val puck = me
+        val heading = puck?.heading
+        if (puck == null || heading == null) {
+            beam.setProperties(visibility(Property.NONE))
+        } else {
+            beam.setProperties(visibility(Property.VISIBLE), location(arrayOf(puck.at.lat, puck.at.lon, 0.0)), bearing(heading))
+        }
     }
 
     /** With the compass beam under it, it stays on the map. */
@@ -1498,7 +1546,6 @@ class MapController(
 
     /** Set once the camera has caught up with the vehicle: that stands still on the screen, the map moves under it. */
     private var path: RidePath? = null
-    private var rodeAtMs = 0L
     private var restDue = false
     private var driven: Pair<List<LngLat>?, Snap?> = null to null
     private var drivenAtMs = 0.0
@@ -1509,16 +1556,14 @@ class MapController(
     private val onFrame = Choreographer.FrameCallback { lead(it / 1e6) }
     private val hideVehicle = Runnable { vehicle?.hide() }
 
-    /** Follow a vehicle at an even pace along the [shape] of its route, without a stop at each position ([RidePath]). */
+    /** Follow a vehicle along the [shape] of its route, to where it is by now ([RidePath]), without a stop at each position. */
     internal fun ride(to: RideView, shape: List<LngLat>) {
-        if (vehicle == null || !me.rides()) return follow(to.at, to.bearing, to.zoom, to.tilt)
-        val now = SystemClock.uptimeMillis()
-        val since = now - rodeAtMs
-        rodeAtMs = now
+        val bearing = if (to.northUp) 0.0 else to.heading
+        if (vehicle == null || !me.rides()) return follow(to.at, bearing, to.zoom, to.tilt)
         val path = path
-        if (path == null) follow(to.at, to.bearing, to.zoom, to.tilt, CATCH_UP_MS) { startRiding(to, shape) }
+        if (path == null) follow(to.at, bearing, to.zoom, to.tilt, CATCH_UP_MS) { startRiding(to, shape) }
         else {
-            path.step(to, shape, now, since)
+            path.fix(to, shape)
             restDue = true
             leadOn()
         }
@@ -1529,23 +1574,27 @@ class MapController(
     private fun startRiding(at: RideView, shape: List<LngLat>) {
         val icon = me?.icon
         if (path != null || icon == null || !me.rides()) return
-        path = RidePath(at, shape)
+        path = RidePath(at, shape, SystemClock.uptimeMillis().toDouble())
         paddingBefore = padding
         shownPadding = padding
         mainHandler.removeCallbacks(hideVehicle)
-        vehicle?.hide()
         vehicle?.show(icon)
         leadOn()
-        turnVehicle()
-        drawMe()
+        style?.let { overlays[SRC_ME]?.setGeoJson(meFeatures(it)) }
     }
 
     /**
-     * Puts the camera where the vehicle is at this refresh of the screen, and so on until it has
-     * arrived. MapLibre's own moves can't be joined without a jerk: the next one starts a frame late.
+     * Puts the camera where the vehicle is at this refresh of the screen, and so on until it
+     * stands. MapLibre's own moves can't be joined without a jerk: the next one starts a frame late.
      */
     private fun lead(ms: Double) {
         val path = path ?: return
+        // A finger that moves the map gets it: setting the camera now would hide that from MapLibre's listeners.
+        if (map.gesturesManager.run {
+                moveGestureDetector.isInProgress || standardScaleGestureDetector.isInProgress ||
+                    rotateGestureDetector.isInProgress || shoveGestureDetector.isInProgress
+            }
+        ) return leadOn()
         val view = path.at(ms)
         val share = ((ms - paddingAtMs) / PADDING_MS).coerceIn(0.0, 1.0)
         val room = DoubleArray(4) { paddingBefore[it] + (padding[it] - paddingBefore[it]) * share }
@@ -1553,8 +1602,8 @@ class MapController(
         val position = CameraPosition.Builder().target(LatLng(view.at.lat, view.at.lon)).zoom(view.zoom).tilt(view.tilt).padding(room)
         view.bearing?.let { position.bearing(it) }
         map.moveCamera(CameraUpdateFactory.newCameraPosition(position.build()))
-        vehicle?.place(((room[0] - room[2]) / 2).toFloat(), ((room[1] - room[3]) / 2).toFloat())
-        val on = ms < path.endMs || share < 1
+        vehicle?.place(((room[0] - room[2]) / 2).toFloat(), ((room[1] - room[3]) / 2).toFloat(), ((view.heading ?: 0.0) - (view.bearing ?: 0.0)).toFloat())
+        val on = path.moving || share < 1
         if (!on || ms - drivenAtMs >= DRIVEN_EVERY_MS) {
             drivenAtMs = ms
             drawTraveled(view.snap ?: driven.second)
@@ -1567,30 +1616,25 @@ class MapController(
         frames.postFrameCallback(onFrame)
     }
 
-    /** Whether a camera that came to rest is news: while riding it does in every frame, so once per position. */
-    fun restCounts(): Boolean {
+    /** Whether the camera's last rest is news: while riding it rests in every frame, so once per position. */
+    var rested = true
+        private set
+
+    private fun restCounts(): Boolean {
         val path = path ?: return true
-        return (restDue || SystemClock.uptimeMillis() >= path.endMs).also { restDue = false }
+        return (restDue || !path.moving).also { restDue = false }
     }
 
     /** Back to the symbol on the map, where the vehicle is seen now. */
     fun stopRiding() {
-        val at = path?.at(SystemClock.uptimeMillis())?.at ?: return
+        val at = path?.at(SystemClock.uptimeMillis().toDouble())?.at ?: return
         path = null
         frames.removeFrameCallback(onFrame)
         val puck = me
         if (puck?.icon != null) me = puck.copy(at = at)
-        drawMe()
+        style?.let { overlays[SRC_ME]?.setGeoJson(meFeatures(it)) }
         // (the symbol is on the map a few frames later)
         mainHandler.postDelayed(hideVehicle, 80)
-    }
-
-    /** Which way it points on the screen: up, unless the map keeps north up. */
-    private fun turnVehicle() {
-        val puck = me ?: return
-        val path = path ?: return
-        puck.icon?.let { vehicle?.show(it) }
-        vehicle?.turn((puck.bearing ?: 0.0) - (path.to.bearing ?: map.cameraPosition.bearing), path.endMs - SystemClock.uptimeMillis())
     }
 
     /**
@@ -1889,7 +1933,18 @@ class MapController(
         }
         // Allow a finger's imprecision without stealing taps on nearby interactive overlays.
         if (me != null && map.queryRenderedFeatures(box, LAYER_ME_DOT).isNotEmpty()) return MapTap.MyLocation
-        if (streetTiles != null && map.queryRenderedFeatures(box, LAYER_STREET_HIT, LAYER_STREET_PICTURES).isNotEmpty()) return MapTap.StreetPhoto
+        streetServer?.let { server ->
+            // A finger can intersect several dots and the line underneath. Pick the closest
+            // dot on screen, even on a tilted map. Ignore retired features during a refresh.
+            val picture = map.queryRenderedFeatures(box, LAYER_STREET_PICTURES)
+                .mapNotNull { viewpoints[it.getStringProperty("id")] }
+                .minByOrNull {
+                    val p = map.projection.toScreenLocation(LatLng(it.lngLat[1], it.lngLat[0]))
+                    hypot(p.x - point.x, p.y - point.y)
+                }
+            if (picture != null) return MapTap.Viewpoint(picture, server)
+            if (map.queryRenderedFeatures(box, LAYER_STREET_HIT).isNotEmpty()) return MapTap.StreetPhoto
+        }
         for (f in map.queryRenderedFeatures(box, *POI_LAYERS)) {
             val at = f.geometry() as? Point ?: continue
             val name = poiLabel(f.properties(), labelLanguage) ?: continue

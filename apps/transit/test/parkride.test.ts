@@ -1,7 +1,7 @@
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import type { MotisLeg, MotisPlan, PlanOffset } from "../src/motis.ts";
 import {
   type CarPark,
@@ -436,6 +436,7 @@ describe("CarParks", () => {
 
   it("loads the import's file, and nothing from a missing or broken one", async () => {
     const dir = mkdtempSync(join(tmpdir(), "carparks-"));
+    onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
     writeFileSync(join(dir, "ok.json"), JSON.stringify([...rows, { id: 1 }]));
     writeFileSync(join(dir, "bad.json"), "{");
     expect((await CarParks.load(join(dir, "ok.json"))).size).toBe(3);

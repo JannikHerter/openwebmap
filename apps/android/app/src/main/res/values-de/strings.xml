@@ -967,7 +967,7 @@
     <string name="nextPhoto">Nächstes Foto</string>
     <string name="layerStreetPhotos">Straßenfotos</string>
     <string name="streetPhotosZoomIn">Hineinzoomen, um zu sehen, wo es Straßenfotos gibt.</string>
-    <string name="streetPhotosHint">Blaue Linien zeigen, wo es Straßenfotos gibt: Tippen Sie auf eine, um sich umzusehen.</string>
+    <string name="streetPhotosHint">Für Straßenfotos auf eine blaue Linie tippen. Hineinzoomen und für ein Foto auf einen Punkt tippen, für ein Panorama auf einen Ring.</string>
     <string name="layerContours">Höhenlinien</string>
     <string name="noTrafficDelay">Keine Verzögerungen aus Live-Verkehrsdaten bekannt</string>
     <string name="avoidsAClosure">Umfährt eine Straßensperrung</string>

@@ -231,7 +231,15 @@ export class ImageCache {
     let url = src;
     let res: Response | undefined;
     for (let hop = 0; hop < 3; hop++) {
-      if (!allowedSource(url)) return undefined;
+      // IGN redirects its SD photos to this public bucket. Accept that hop only,
+      // without allowing the bucket as an image source in feed metadata.
+      const ignPhoto =
+        hop === 1 &&
+        src.startsWith("https://panoramax.ign.fr/api/pictures/") &&
+        url.startsWith(
+          "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/",
+        );
+      if (!ignPhoto && !allowedSource(url)) return undefined;
       res = await fetch(url, {
         headers: { "user-agent": this.userAgent },
         redirect: "manual",

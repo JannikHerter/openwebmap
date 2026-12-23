@@ -4,7 +4,6 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.view.Gravity
 import android.view.View
-import android.view.animation.LinearInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageView
 
@@ -16,7 +15,6 @@ import android.widget.ImageView
 @SuppressLint("ViewConstructor", "AppCompatCustomView") // only made in code, without a tint
 class VehicleView(context: Context) : ImageView(context) {
     private var icon: NavigationIcon? = null
-    private var turned = 0f
 
     init {
         visibility = GONE
@@ -33,22 +31,13 @@ class VehicleView(context: Context) : ImageView(context) {
     }
 
     fun hide() {
-        animate().cancel()
         visibility = GONE
     }
 
-    /** Puts it this far from the map's middle, where the camera's padding has the vehicle. */
-    fun place(x: Float, y: Float) {
+    /** Puts it this far from the map's middle, where the camera's padding has the vehicle, [degrees] from up. */
+    fun place(x: Float, y: Float, degrees: Float) {
         translationX = x
         translationY = y
-    }
-
-    /** Turns it to these degrees on the screen, the short way round. */
-    fun turn(degrees: Double, durationMs: Long) {
-        val by = (degrees - turned + 180).mod(360.0) - 180
-        if (by == 0.0) return
-        turned += by.toFloat()
-        if (durationMs <= 0 || visibility != VISIBLE) rotation = turned
-        else animate().rotation(turned).setInterpolator(LinearInterpolator()).setDuration(durationMs).start()
+        rotation = degrees
     }
 }

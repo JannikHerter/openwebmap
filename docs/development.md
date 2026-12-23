@@ -302,9 +302,9 @@ memory after a job releases its slot.
   (`pnpm exec vitest run <file>`) 1 s, `pnpm typecheck` 7 s, even the whole `pnpm check`
   (~45 s, about one core: most of `pnpm test` is tests that wait).
 - Run [Android core tests](android.md#core-tests-without-gradle) directly with
-  `apps/android/scripts/core-test.sh`. A cached jar skips the queue. On a cache miss the
-  script takes an Android slot automatically. Different worktrees can each need a Kotlin
-  compiler with over 1 GiB of resident memory, even for a single test.
+  `apps/android/scripts/core-test.sh`. After an edit it compiles only what changed and needs
+  no slot (up to 0.5 GB). It takes an Android slot by itself for a full compile, for
+  example after a Kotlin update.
 - **Leave to CI what CI runs.** `./gradlew :app:lintDebug :app:testDebugUnitTest
   :app:assembleDebug` is CI's `android` job, on every PR that changes the app: push (a draft PR when the change
   isn't ready) and read its result instead of queueing it here. With ~20 threads, 3 of 21
@@ -340,8 +340,8 @@ memory after a job releases its slot.
   Keep the serving host and other worktrees' running jobs untouched.
 - **Gradle daemons belong to every worktree**: `./gradlew --stop` stops the builds of all of
   them ("Gradle build daemon disappeared unexpectedly" elsewhere), so does `pkill java`. Stop
-  only a daemon you started, by its PID, or leave it: an idle one exits after 30 min
-  (`org.gradle.daemon.idletimeout`).
+  only a daemon you started, by its PID, or leave it: an idle one exits after 5 min
+  ([why](android.md#cheap-builds)).
 - **`/tmp` is in RAM** on many Linux desktops (tmpfs, up to half the memory). Big copies and
   build outputs belong on disk, e.g. in the worktree.
 
@@ -368,8 +368,8 @@ it finds the stack's containers by their compose project.
 
 ## Merging
 
-Main's ruleset ("Protect main") requires the `check`, `geocoder`, `android` and `images` jobs
-of `ci.yml` to pass on a pull request before it merges. A pull request's CI runs on the
+Main's ruleset ("Protect main") requires the `check`, `geocoder`, `android`, `images` and
+`budgets` jobs of `ci.yml` to pass on a pull request before it merges. A pull request's CI runs on the
 branch merged with main as it was at the push: a push while main is red goes red too, but a
 pull request that passed earlier stays mergeable.
 
@@ -382,14 +382,14 @@ finishes.
 The branch doesn't have to be up to date with main. With ~40 merges a day that would mean an
 update and another CI run for most pull requests, often several. So two pull requests that
 each pass against an older main can still break it together (#40 and #55 broke `pnpm check`,
-#84 fixed it). Main's own CI shows that a few minutes after the merge:
+#84 fixed it), or go over a size budget together. Main's own CI shows that a few minutes after the merge:
 
 - Merging a pull request whose CI is older than main's last change to the same code (a type,
   a helper, a test fixture both use): `gh pr update-branch <n>` first, then wait for CI.
 - If main is red, don't merge anything but its fix, and check the fix against the current
   main. If your merge turned it red, the fix is yours.
 
-Never `--admin`. Renaming or removing one of the four jobs needs the ruleset changed with
+Never `--admin`. Renaming or removing one of the five jobs needs the ruleset changed with
 it (and a new job is only required once the ruleset lists it): a required check that never
 reports blocks every pull request. The Android UI tests (`android-ui.yml`) aren't required
 for that reason: they run only when `apps/android` or their workflow changes, and like the web
@@ -645,6 +645,130 @@ Valhalla. The Vite dev server sends `/api/transit` through the gateway; `OWM_TRA
   app next to the stack's own service (in a worktree: no lock, nothing written to the router).
 
 ## Measuring speed
+
+| question | command |
+| --- | --- |
+| Is my build faster or slower than main, and where? | `speed` (below), on a busy machine too |
+| How smooth is it, how long does the GPU take, what does a real clock say? | [`bench`](#in-real-time-bench), on a quiet machine |
+| Frame times in a Firefox engine | `perf` |
+| Did a bundle or the map style grow? | [`pnpm budgets`](#performance-budgets) |
+
+### Is my build slower?
+
+```bash
+pnpm --filter @openwebmap/web speed                      # where this branch left main, against this checkout
+pnpm --filter @openwebmap/web speed --only=load          # some of load, jump, zoom, pan, search, click
+pnpm --filter @openwebmap/web speed --desktop            # instead of a mid-range phone on a mobile network
+pnpm --filter @openwebmap/web speed 2940e2561^1 2940e2561   # two commits, or folders with a build
+pnpm --filter @openwebmap/web speed --scenario=.bench/mine.ts   # a flow of your own
+```
+
+It builds what isn't built yet, uncommitted changes included, and answers with a verdict per
+metric and what is behind it: the time on the main thread, in the workers, on the network and on
+timers, the requests that differ, layouts, draw calls, bytes given to the GPU. The printed
+verdict counts, not the exit code: `pnpm --filter` turns 1 (B is slower) and 2 (can't tell, or
+something failed) both into 1. The backend is the running stack
+(`--upstream=https://openwebmap.org` without one). It needs Linux and `python3`, no heavy-lock
+slot and no quiet machine.
+
+**How it works** (`apps/web/scripts/speed/`). The app runs in a real Chromium, but nothing is
+timed. The page's clock, its network and its processor are simulated: an answer arrives, a timer
+is due, a frame is drawn, a key is pressed. After each of these the tool waits until every
+thread of the browser sleeps, counts the instructions they ran in the meantime, and moves the
+clock by the ms a phone or a desktop needs for that many. The main thread and each worker have a
+clock of their own, as they run side by side on a real device. A busy machine only makes this
+take longer. The answers of the backend are recorded for a day and shared by all worktrees, so
+both builds get the same ones. WebGL calls are counted and not drawn, which saves most of the
+CPU time.
+
+**Rounds.** One round (Cologne) is enough when nothing is near its limit. Otherwise it goes on in
+Amsterdam and Munich, only with the scenarios that are still open: a metric is slower only when
+two rounds say so and none says the opposite. It also goes on when the builds load different
+things, because what that is worth depends on the place.
+
+**What it keeps.** Builds (6 hours after their last use) and results (2 days) are kept in
+`.git/owm-cache`. A result is used again only for the same build, recorded answers, scenario,
+device, tool, browser, fonts, kernel and CPU. So after a change only your build is measured
+again. `--fresh` measures everything, `--record` asks the backend again.
+
+**A flow of your own** exports a function that gets the session (`simulate.ts`) and names what to
+measure. `map` is the map in every expression:
+
+```ts
+import { SHARP } from "../apps/web/scripts/speed/scenarios.ts";
+import type { Session } from "../apps/web/scripts/speed/simulate.ts";
+
+export default async (s: Session) => {
+  await s.open("/#map=13/52.37/4.89");
+  await s.until("", SHARP);
+  await s.scenario("zoom in", async () => {
+    await s.evaluate("void map.zoomTo(15, { duration: 400 })");
+    await s.until("map drawn", SHARP);
+  });
+};
+```
+
+**How far it can be trusted** (December 2026, 12 threads, other agents' work running next to it).
+The same build in 30 sessions, five for each of three cities on a phone and a desktop. The
+largest difference between two of them, and the limit (`speed/verdict.ts`, about 1.6 times
+that, over several such series):
+
+| metric | phone: A/A, limit | desktop: A/A, limit |
+| --- | ---: | ---: |
+| load: search box | 0.2 %, 1 % | 0.5 %, 1 % |
+| load: map drawn | 1.1 %, 3.5 % | 6.2 %, 8 % |
+| load: main thread / workers | 2.2 / 1.0 %, 6 / 3 % | 5.1 / 3.6 %, 7 / 5 % |
+| reload: search box | 0.4 %, 7 % | 5.0 %, 6 % |
+| reload: map drawn | 1.9 %, 4 % | 3.9 %, 6 % |
+| jump: map drawn | 2.6 %, 8 % | 8.9 %, 12 % |
+| zoom, pan: map drawn | 10.8, 11.5 %, 16 % | 4.3, 3.2 %, 8, 13 % |
+| typing: suggestion | 0.0 %, 1 % | 0.1 %, 1 % |
+| result: map there | 7.3 %, 10 % | 6.3 %, 9 % |
+
+Decided as the tool does, none of 16,000 comparisons drawn from these sessions came out as slower,
+faster or unclear. (They share the 30 sessions, and the limits were set with such series in view.)
+Slowdowns built into a copy of the app on purpose, compared 1,000 times each
+(phone, load and reload):
+
+| what was added | effect | found in |
+| --- | --- | ---: |
+| 20 kB in the start's bundle | search box +12 ms (1.4 %) | 100 % |
+| a script that blocks the start | search box +65 ms | 100 % |
+| a request the start waits for | search box +161 ms | 100 % |
+| a timer the start waits for | reload: search box +82 ms | 100 % |
+| layout again and again while typing | main thread +20 % while typing | 100 % |
+| a slower map worker | workers +4.9 % / +4.2 % | 100 % / 88 % |
+| ten small requests more | search box +8 ms | "can't tell" |
+
+**What it doesn't see.** Use `bench` for these:
+
+- drawing: shaders, overdraw, the GPU. It only counts draw calls, vertices and uploads.
+- frame times and smoothness. CSS animations and transitions are off.
+- the service worker (it is blocked) and the browser's own cache behaviour beyond a reload.
+- work in the kernel and on threads that are neither the main thread nor a web worker: image
+  decoding, the garbage collector's helpers, style and script parsing in the background.
+- how fast a real processor gets through the instructions: here each one costs the same. A tight
+  loop over arrays looks up to four times slower than it is, code that waits for memory faster.
+- when exactly a request left. One of the page's `fetch` counts from the instruction that sent
+  it. One from a worker counts from when that worker got its work, one of the HTML parser or an
+  `import()` from the start of the task.
+- a short script that blocks the start of `<head>` (tried: about 50 ms), in `load`. The browser
+  asks for the app's files before it runs, so it falls into the wait for the network. It shows in
+  `reload`.
+- which request goes first. The simulated network shares the bandwidth equally between the
+  answers under way, without priorities, so a change to what is loaded first can come out bigger
+  or smaller than on a real line. Example: the app starts MapLibre's download itself, behind its
+  own files, instead of the page (`parallelDownloads` in `apps/web/vite.config.ts`). `speed` says
+  the search box is there 181 ms earlier. On a line really limited to 10 Mbit/s with 150 ms
+  round trip (`tc netem`, production's Caddy over HTTP/2, no packet loss) it was about 190 ms, at
+  1.6 Mbit/s and in German about 0.9 s.
+- the download of a language: `speed` and `bench` open the app in English, the only one that
+  needs no file of its own.
+
+The ms are those of the simulated device. They are for comparing builds, not for quoting as what
+users see.
+
+### In real time: bench
 
 `pnpm --filter @openwebmap/web bench <url> [<url> …]` measures what a user waits for, in
 Chromium on the GPU: the first load (cold and warm: map drawn, long tasks, bytes), panning

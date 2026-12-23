@@ -18,7 +18,7 @@ export interface MapLayers {
   indoor: boolean;
   /** Public transport lines and stations (OSM route relations). */
   transit: boolean;
-  /** Where open street-level photos exist (Panoramax). */
+  /** Where open street-level photos exist (Panoramax and Wikimedia Commons). */
   streetPhotos: boolean;
   /** The whole earth as a globe when zoomed out. */
   globe: boolean;

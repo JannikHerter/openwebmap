@@ -1,0 +1,540 @@
+Symbols: draw only the letters that are shown
+
+A tile's labels are drawn with one draw call for all their letters, also those of the hidden labels.
+On a dense map that is most of them (navigation in a city: 94 %), because tiles for zoom 15 carry the
+labels of every zoom level above and most find no place. The graphics chip computed and discarded them
+in every frame. Now each buffer of letters has a list of those to draw, in their order. It is written
+again when the labels are placed (every 0.3 s), and uploaded only if it changed. A label that fades in or
+out is in the list. Draw calls whose labels are all hidden are left out.
+
+The list takes the place of the one MapLibre already uses to sort symbols by their position, and the
+shaders stay the same. Buffers with more than 65,536 letters are drawn as before: the list has 16 bits.
+
+Related upstream: maplibre/maplibre-native#4628 leaves out draw calls without a visible symbol, but not
+the hidden letters in the others.
+
+diff --git a/src/mln/gfx/symbol_drawable_data.hpp b/src/mln/gfx/symbol_drawable_data.hpp
+index c2207b3..1de831a 100644
+--- a/src/mln/gfx/symbol_drawable_data.hpp
++++ b/src/mln/gfx/symbol_drawable_data.hpp
+@@ -20,7 +20,9 @@ struct SymbolDrawableData : public DrawableData {
+                        const style::AlignmentType rotationAlignment_,
+                        const style::SymbolPlacementType placement_,
+                        const style::IconTextFitType textFit_,
+-                       const bool isOffset_)
++                       const bool isOffset_,
++                       const std::size_t firstSegment_,
++                       const std::size_t segmentCount_)
+         : isHalo(isHalo_),
+           bucketVariablePlacement(bucketVariablePlacement_),
+           symbolType(symbolType_),
+@@ -28,7 +30,9 @@ struct SymbolDrawableData : public DrawableData {
+           rotationAlignment(rotationAlignment_),
+           placement(placement_),
+           textFit(textFit_),
+-          isOffset(isOffset_) {}
++          isOffset(isOffset_),
++          firstSegment(firstSegment_),
++          segmentCount(segmentCount_) {}
+     ~SymbolDrawableData() override = default;
+ 
+     const bool isHalo;
+@@ -39,6 +43,11 @@ struct SymbolDrawableData : public DrawableData {
+     const style::SymbolPlacementType placement;
+     const style::IconTextFitType textFit;
+     const bool isOffset;
++
++    // The segments of the bucket's buffer this drawable draws, and which version of their shown ranges it has
++    const std::size_t firstSegment;
++    const std::size_t segmentCount;
++    std::size_t shownRangesVersion = 0;
+ };
+ 
+ using UniqueSymbolDrawableData = std::unique_ptr<SymbolDrawableData>;
+diff --git a/src/mln/renderer/buckets/symbol_bucket.cpp b/src/mln/renderer/buckets/symbol_bucket.cpp
+index 4746d7c..206752e 100644
+--- a/src/mln/renderer/buckets/symbol_bucket.cpp
++++ b/src/mln/renderer/buckets/symbol_bucket.cpp
+@@ -7,6 +7,7 @@
+ #include <mln/text/placement.hpp>
+ 
+ #include <algorithm>
++#include <cstring>
+ #include <utility>
+ 
+ namespace mln {
+@@ -192,6 +193,53 @@ void addPlacedSymbol(SymbolBucket::TriangleIndexVector& triangles, const PlacedS
+ }
+ #endif
+ 
++#if MLN_USE_SYMBOL_INSTANCING
++void SymbolBucket::Buffer::updateShownInstances() {
++    if (!canSelectInstances()) {
++        return;
++    }
++
++    std::vector<ShownRange> ranges;
++    ranges.reserve(segments.size());
++    {
++        const auto& opacities = opacityAttributeData().vector();
++        const auto& sorted = sortedInstances().vector();
++        gfx::VertexVectorRewriter<SymbolSortedInstance> shown(*sharedShownInstances);
++        // The 16 bits are followed by two unused bytes, which are compared too: they have to be the same each time
++        SymbolSortedInstance value;
++        std::memset(&value, 0, sizeof(value));
++        std::size_t shownCount = 0;
++        const auto add = [&](const std::size_t instance) {
++            // Zero is a symbol without a place that has faded out. One that starts to fade in has a place.
++            if (instance < opacities.size() && opacities[instance].a1[0] != 0.0f) {
++                value.a1[0] = static_cast<uint16_t>(instance);
++                shown.extend(1, value);
++                shownCount++;
++            }
++        };
++        for (const auto& segment : segments) {
++            const auto start = shownCount;
++            const auto end = segment.baseInstance + segment.instanceCount;
++            if (sorted.empty()) {
++                for (auto i = segment.baseInstance; i < end; ++i) {
++                    add(i);
++                }
++            } else {
++                for (auto i = segment.baseInstance; i < std::min(end, sorted.size()); ++i) {
++                    add(sorted[i].a1[0]);
++                }
++            }
++            ranges.push_back({.start = start, .count = shownCount - start});
++        }
++    }
++
++    if (ranges != shownRanges || !shownRangesVersion) {
++        shownRanges = std::move(ranges);
++        shownRangesVersion++;
++    }
++}
++#endif
++
+ void SymbolBucket::sortFeatures(const float angle) {
+     if (!sortFeaturesByY) {
+         return;
+diff --git a/src/mln/renderer/buckets/symbol_bucket.hpp b/src/mln/renderer/buckets/symbol_bucket.hpp
+index f35afe5..8703c09 100644
+--- a/src/mln/renderer/buckets/symbol_bucket.hpp
++++ b/src/mln/renderer/buckets/symbol_bucket.hpp
+@@ -11,6 +11,7 @@
+ #include <mln/style/layers/symbol_layer_properties.hpp>
+ #include <mln/text/glyph_range.hpp>
+ 
++#include <limits>
+ #include <memory>
+ #include <vector>
+ 
+@@ -439,6 +440,7 @@ public:
+             sharedOpacityAttributeData->release();
+ #if MLN_USE_SYMBOL_INSTANCING
+             sharedSortedInstances->release();
++            sharedShownInstances->release();
+ #endif
+         }
+ 
+@@ -456,6 +458,9 @@ public:
+             if (sharedSortedInstances) {
+                 sharedSortedInstances->updateModified();
+             }
++            if (sharedShownInstances) {
++                sharedShownInstances->updateModified();
++            }
+ #endif
+         }
+ 
+@@ -475,6 +480,29 @@ public:
+         std::shared_ptr<SortedInstanceVector> sharedSortedInstances = std::make_shared<SortedInstanceVector>();
+         SortedInstanceVector& sortedInstances() { return *sharedSortedInstances; }
+         const SortedInstanceVector& sortedInstances() const { return *sharedSortedInstances; }
++
++        /// The glyphs (or icons) to draw, in the order to draw them. Those of hidden symbols, which are most of them on
++        /// a dense map, are left out, so that the GPU has no work with them.
++        std::shared_ptr<SortedInstanceVector> sharedShownInstances = std::make_shared<SortedInstanceVector>();
++        const SortedInstanceVector& shownInstances() const { return *sharedShownInstances; }
++
++        /// The part of the shown glyphs that belongs to a segment
++        struct ShownRange {
++            std::size_t start;
++            std::size_t count;
++            bool operator==(const ShownRange&) const = default;
++        };
++        std::vector<ShownRange> shownRanges;
++        /// Changes with the ranges, zero until they are known.
++        std::size_t shownRangesVersion = 0;
++
++        /// Instances are addressed with 16 bits. Larger buffers are drawn as a whole.
++        bool canSelectInstances() const {
++            return attributeData().elements() <= std::size_t{std::numeric_limits<uint16_t>::max()} + 1;
++        }
++
++        /// Collect the shown glyphs again after the opacities or the order have changed.
++        void updateShownInstances();
+ #else
+         const std::shared_ptr<TriangleIndexVector> sharedTriangles = std::make_shared<TriangleIndexVector>();
+         TriangleIndexVector& triangles = *sharedTriangles;
+diff --git a/src/mln/renderer/layers/render_symbol_layer.cpp b/src/mln/renderer/layers/render_symbol_layer.cpp
+index a8c2bba..e167f54 100644
+--- a/src/mln/renderer/layers/render_symbol_layer.cpp
++++ b/src/mln/renderer/layers/render_symbol_layer.cpp
+@@ -263,9 +263,9 @@ void updateTileAttributes(const SymbolBucket::Buffer& buffer,
+     }
+ 
+ #if MLN_USE_SYMBOL_INSTANCING
+-    if (!buffer.sortedInstances().empty()) {
++    if (buffer.canSelectInstances()) {
+         if (const auto& attr = attribs.set(idSymbolSortedInstanceAttribute)) {
+-            attr->setSharedRawData(buffer.sharedSortedInstances,
++            attr->setSharedRawData(buffer.sharedShownInstances,
+                                    offsetof(SymbolSortedInstance, a1),
+                                    /*vertexOffset=*/0,
+                                    sizeof(SymbolSortedInstance),
+@@ -357,10 +357,52 @@ void updateTileAttributes(const SymbolBucket::Buffer& buffer,
+     }
+ }
+ 
++#if MLN_USE_SYMBOL_INSTANCING
++/// Let the drawable draw only the glyphs of its segments that are shown, or nothing if there are none.
++void updateShownSegments(gfx::Drawable& drawable,
++                         gfx::SymbolDrawableData& drawData,
++                         const SymbolBucket::Buffer& buffer,
++                         const std::shared_ptr<gfx::IndexVector<gfx::Triangles>>& indexes,
++                         const std::size_t vertexCount) {
++    if (!buffer.canSelectInstances() || drawData.shownRangesVersion == buffer.shownRangesVersion) {
++        return;
++    }
++    drawData.shownRangesVersion = buffer.shownRangesVersion;
++
++    SegmentVector shownSegments;
++    shownSegments.reserve(drawData.segmentCount);
++    for (auto i = drawData.firstSegment; i < drawData.firstSegment + drawData.segmentCount; ++i) {
++        const auto& range = buffer.shownRanges.at(i);
++        if (range.count) {
++            const auto& segment = buffer.segments.at(i);
++            shownSegments.emplace_back(segment.vertexOffset,
++                                       segment.indexOffset,
++                                       segment.vertexLength,
++                                       segment.indexLength,
++                                       range.start,
++                                       range.count,
++                                       segment.sortKey);
++        }
++    }
++
++    drawable.setEnabled(!shownSegments.empty());
++    if (drawable.getEnabled()) {
++        drawable.updateVertexAttributes(drawable.getVertexAttributes(),
++                                        vertexCount,
++                                        gfx::Triangles(),
++                                        indexes,
++                                        shownSegments.data(),
++                                        shownSegments.size());
++    }
++}
++#endif
++
+ void updateTileDrawable(gfx::Drawable& drawable,
+                         const SymbolBucket& bucket,
+                         const SymbolBucket::PaintProperties& paintProps,
+-                        const SymbolPaintProperties::PossiblyEvaluated& evaluated) {
++                        const SymbolPaintProperties::PossiblyEvaluated& evaluated,
++                        [[maybe_unused]] const std::shared_ptr<gfx::IndexVector<gfx::Triangles>>& staticIndexes,
++                        [[maybe_unused]] const std::size_t staticVertexCount) {
+     if (!drawable.getData()) {
+         return;
+     }
+@@ -378,6 +420,7 @@ void updateTileDrawable(gfx::Drawable& drawable,
+     if (auto& instanceAttribs = drawable.getInstanceAttributes()) {
+         updateTileAttributes(buffer, isText, paintProps, evaluated, *instanceAttribs, nullptr);
+     }
++    updateShownSegments(drawable, drawData, buffer, staticIndexes, staticVertexCount);
+ #else
+     const auto vertexCount = buffer.attributeData().elements();
+     drawable.setVertices({}, vertexCount, gfx::AttributeDataType::Short4);
+@@ -949,7 +992,12 @@ void RenderSymbolLayer::update(gfx::ShaderRegistry& shaders,
+             propertiesAsUniforms.first.clear();
+             propertiesAsUniforms.second.clear();
+ 
+-            updateTileDrawable(drawable, bucket, bucketPaintProperties, evaluated);
++#if MLN_USE_SYMBOL_INSTANCING
++            updateTileDrawable(
++                drawable, bucket, bucketPaintProperties, evaluated, staticDataIndices, staticDataVertices->elements());
++#else
++            updateTileDrawable(drawable, bucket, bucketPaintProperties, evaluated, nullptr, 0);
++#endif
+             return true;
+         };
+         if (updateTile(passes, tileID, std::move(updateExisting))) {
+@@ -1029,12 +1077,15 @@ void RenderSymbolLayer::update(gfx::ShaderRegistry& shaders,
+         const auto& tile = renderable.tile;
+         const auto tileID = tile.id.overscaleTo(renderable.overscaledZ);
+         auto& bucket = static_cast<SymbolBucket&>(*renderable.renderData.bucket);
+-        const auto& buffer = isText ? bucket.text : (sdfIcons ? bucket.sdfIcon : bucket.icon);
++        auto& buffer = isText ? bucket.text : (sdfIcons ? bucket.sdfIcon : bucket.icon);
+ 
+ #if MLN_USE_SYMBOL_INSTANCING
+         if (!buffer.attributeData().elements()) {
+             continue;
+         }
++        if (!buffer.shownRangesVersion) {
++            buffer.updateShownInstances();
++        }
+ #else
+         if (!buffer.sharedTriangles->elements()) {
+             continue;
+@@ -1172,7 +1223,10 @@ void RenderSymbolLayer::update(gfx::ShaderRegistry& shaders,
+                 drawable->setBinders(renderable.renderData.bucket, isText ? &textBinders : &iconBinders);
+ 
+                 const bool hasVariablePlacement = bucket.hasVariablePlacement;
+-                drawable->setData(std::make_unique<gfx::SymbolDrawableData>(
++                const std::size_t firstSegment = segments.empty() ? &renderable.segment.get() - buffer.segments.data()
++                                                                  : 0;
++                const std::size_t segmentCount = segments.empty() ? 1 : segments.size();
++                auto drawData = std::make_unique<gfx::SymbolDrawableData>(
+                     /*.isHalo=*/isHalo,
+                     /*.bucketVaraiblePlacement=*/hasVariablePlacement,
+                     /*.symbolType=*/renderable.type,
+@@ -1180,7 +1234,13 @@ void RenderSymbolLayer::update(gfx::ShaderRegistry& shaders,
+                     /*.rotationAlignment=*/values.rotationAlignment,
+                     /*.placement=*/bucketLayout.get<SymbolPlacement>(),
+                     /*.textFit=*/bucketLayout.get<IconTextFit>(),
+-                    /*.isOffset=*/isOffset));
++                    /*.isOffset=*/isOffset,
++                    /*.firstSegment=*/firstSegment,
++                    /*.segmentCount=*/segmentCount);
++#if MLN_USE_SYMBOL_INSTANCING
++                updateShownSegments(*drawable, *drawData, buffer, staticDataIndices, staticDataVertices->elements());
++#endif
++                drawable->setData(std::move(drawData));
+ 
+                 tileLayerGroup->addDrawable(passes, tileID, std::move(drawable));
+                 ++stats.drawablesAdded;
+diff --git a/src/mln/text/placement.cpp b/src/mln/text/placement.cpp
+index 988c434..b2713b1 100644
+--- a/src/mln/text/placement.cpp
++++ b/src/mln/text/placement.cpp
+@@ -1196,6 +1196,11 @@ void Placement::updateBucketOpacities(SymbolBucket& bucket,
+     }
+ 
+     bucket.sortFeatures(static_cast<float>(state.getBearing()));
++#if MLN_USE_SYMBOL_INSTANCING
++    bucket.text.updateShownInstances();
++    bucket.icon.updateShownInstances();
++    bucket.sdfIcon.updateShownInstances();
++#endif
+     static_cast<Bucket&>(bucket).check(SYM_GUARD_LOC);
+ 
+     const auto retainedData = retainedQueryData.find(bucket.bucketInstanceId);
+diff --git a/src/mln/vulkan/drawable.cpp b/src/mln/vulkan/drawable.cpp
+index e710ea3..b8019bb 100644
+--- a/src/mln/vulkan/drawable.cpp
++++ b/src/mln/vulkan/drawable.cpp
+@@ -265,7 +265,9 @@ void Drawable::upload(gfx::UploadPass& uploadPass_) {
+         // clear dirty flag
+         instanceAttributes->visitAttributes([](gfx::VertexAttribute& attrib) { attrib.setDirty(false); });
+ 
+-        if (impl->instanceBindings != instanceBindings_) {
++        // Buffers are compared by address. A drawable that was disabled for a while may have missed several
++        // replacements, and the new buffer can be where the old one was, so bind again without an update time.
++        if (!attributeUpdateTime || impl->instanceBindings != instanceBindings_) {
+             impl->instanceBindings = std::move(instanceBindings_);
+ 
+             const auto& shaderImpl = static_cast<const mln::vulkan::ShaderProgram&>(*shader);
+diff --git a/test/CMakeLists.txt b/test/CMakeLists.txt
+index 6a1f857..ffb2974 100644
+--- a/test/CMakeLists.txt
++++ b/test/CMakeLists.txt
+@@ -30,6 +30,7 @@ add_library(
+     ${PROJECT_SOURCE_DIR}/test/renderer/renderable.test.cpp
+     ${PROJECT_SOURCE_DIR}/test/renderer/shader_registry.test.cpp
+     ${PROJECT_SOURCE_DIR}/test/renderer/source_state.test.cpp
++    ${PROJECT_SOURCE_DIR}/test/renderer/symbol_bucket.test.cpp
+     $<$<BOOL:${MLN_WITH_WEBGPU}>:${PROJECT_SOURCE_DIR}/test/renderer/wgsl_preprocessor.test.cpp>
+     ${PROJECT_SOURCE_DIR}/test/sprite/sprite_loader.test.cpp
+     ${PROJECT_SOURCE_DIR}/test/sprite/sprite_parser.test.cpp
+diff --git a/test/map/map.test.cpp b/test/map/map.test.cpp
+index f125fe8..097e490 100644
+--- a/test/map/map.test.cpp
++++ b/test/map/map.test.cpp
+@@ -2575,8 +2575,13 @@ TEST(Map, SymbolSortKeyMoreSymbolsThanFitASegment) {
+         const auto lower = small.render();
+         small.layer->setFilter(style::Filter(gt(number(get("rank")), literal(0.5))));
+         const auto upper = small.render();
+-        EXPECT_EQ(lower.stats.numDrawCalls, 2);
+-        EXPECT_EQ(upper.stats.numDrawCalls, 2);
++        if (side == 0) {
++            EXPECT_EQ(lower.stats.numDrawCalls, 2);
++            EXPECT_EQ(upper.stats.numDrawCalls, 2);
++        } else {
++            // One of them has no label in view: nothing is drawn
++            EXPECT_EQ(lower.stats.numDrawCalls + upper.stats.numDrawCalls, 2);
++        }
+         ASSERT_EQ(part.image.size, lower.image.size);
+         std::size_t missing = 0;
+         std::size_t drawn = 0;
+@@ -2737,6 +2742,45 @@ TEST(Map, InvisibleFillsAppearWithTransition) {
+     EXPECT_EQ(last, std::make_pair(0, 0));
+ }
+ 
++TEST(Map, SymbolsHiddenAndShownAgain) {
++    constexpr std::array<int, 3> contents = {
++        SymbolSortKeyTest::Icon, SymbolSortKeyTest::Text, SymbolSortKeyTest::SdfIcon | SymbolSortKeyTest::Text};
++    for (const auto content : contents) {
++        // All symbols in one draw call, or each in its own
++        for (const bool alone : {false, true}) {
++            SCOPED_TRACE(testing::Message() << content << (alone ? " alone" : " together"));
++            const auto makeTest = [&] {
++                auto test = std::make_unique<SymbolSortKeyTest>(100, 0.6, content, "L");
++                if (alone) {
++                    test->layer->setTextAllowOverlap(SymbolSortKeyTest::offUntilZoom20());
++                }
++                return test;
++            };
++            const auto renderAt = [](SymbolSortKeyTest& test, double zoom) {
++                test.map.jumpTo(CameraOptions().withZoom(zoom));
++                return test.render();
++            };
++            // The same tile with only some of its symbols, and with all of them
++            const auto some = renderAt(*makeTest(), 4.0);
++            const auto all = renderAt(*makeTest(), 4.9);
++            if (alone) {
++                EXPECT_LT(some.stats.numDrawCalls, all.stats.numDrawCalls);
++            } else {
++                EXPECT_EQ(some.stats.numDrawCalls, all.stats.numDrawCalls);
++            }
++
++            const auto test = makeTest();
++            for (const double zoom : {4.0, 4.9, 4.0, 4.9}) {
++                SCOPED_TRACE(zoom);
++                const auto result = renderAt(*test, zoom);
++                const auto& expected = zoom == 4.0 ? some : all;
++                EXPECT_EQ(result.stats.numDrawCalls, expected.stats.numDrawCalls);
++                EXPECT_EQ(result.image, expected.image);
++            }
++        }
++    }
++}
++
+ TEST(Map, LocationIndicatorWithoutImages) {
+     MapTest<> test;
+     test.map.getStyle().loadJSON(R"STYLE({
+diff --git a/test/renderer/symbol_bucket.test.cpp b/test/renderer/symbol_bucket.test.cpp
+new file mode 100644
+index 0000000..0a6978c
+--- /dev/null
++++ b/test/renderer/symbol_bucket.test.cpp
+@@ -0,0 +1,110 @@
++#include <mln/test/util.hpp>
++
++#include <mln/renderer/buckets/symbol_bucket.hpp>
++#include <mln/renderer/render_static_data.hpp>
++
++#include <vector>
++
++using namespace mln;
++
++#if MLN_USE_SYMBOL_INSTANCING
++
++namespace {
++
++using Ranges = std::vector<SymbolBucket::Buffer::ShownRange>;
++
++const auto hidden = SymbolBucket::opacityAttributes(false, 0.0f);
++const auto shown = SymbolBucket::opacityAttributes(true, 1.0f);
++const auto fadingIn = SymbolBucket::opacityAttributes(true, 0.0f);
++const auto fadingOut = SymbolBucket::opacityAttributes(false, 0.5f);
++
++void addSegment(SymbolBucket::Buffer& buffer, const std::vector<SymbolOpacityAttributes>& glyphs) {
++    buffer.segments.emplace_back(RenderStaticData::symbolSegment(buffer.attributeData().elements(), 0.0f));
++    buffer.segments.back().instanceCount = glyphs.size();
++    buffer.attributeData().extend(glyphs.size(), SymbolLayoutAttributes{});
++    for (const auto& glyph : glyphs) {
++        buffer.opacityAttributeData().emplace_back(SymbolOpacityAttributes{glyph});
++    }
++}
++
++std::vector<int> shownGlyphs(const SymbolBucket::Buffer& buffer) {
++    std::vector<int> result;
++    for (const auto& instance : buffer.shownInstances().vector()) {
++        result.push_back(instance.a1[0]);
++    }
++    return result;
++}
++
++} // namespace
++
++TEST(SymbolBucket, ShownInstancesLeaveOutHiddenGlyphs) {
++    SymbolBucket::Buffer buffer;
++    addSegment(buffer, {hidden, shown, fadingIn, hidden, fadingOut});
++    addSegment(buffer, {hidden, hidden});
++    addSegment(buffer, {shown, hidden, shown});
++    buffer.updateShownInstances();
++
++    // Symbols that start to fade in, or haven't faded out yet, are drawn
++    EXPECT_EQ(shownGlyphs(buffer), (std::vector<int>{1, 2, 4, 7, 9}));
++    EXPECT_EQ(buffer.shownRanges, (Ranges{{0, 3}, {3, 0}, {3, 2}}));
++}
++
++TEST(SymbolBucket, ShownInstancesFollowTheSortedOrder) {
++    SymbolBucket::Buffer buffer;
++    addSegment(buffer, {shown, hidden, shown, shown});
++    for (const uint16_t instance : {3, 1, 0, 2}) {
++        buffer.sortedInstances().emplace_back(SymbolSortedInstance{instance});
++    }
++    buffer.updateShownInstances();
++    EXPECT_EQ(shownGlyphs(buffer), (std::vector<int>{3, 0, 2}));
++    EXPECT_EQ(buffer.shownRanges, (Ranges{{0, 3}}));
++}
++
++TEST(SymbolBucket, ShownInstancesChangeWithTheOpacities) {
++    SymbolBucket::Buffer buffer;
++    EXPECT_EQ(buffer.shownRangesVersion, 0u);
++    addSegment(buffer, {hidden, hidden, hidden});
++    buffer.updateShownInstances();
++    EXPECT_TRUE(shownGlyphs(buffer).empty());
++    EXPECT_EQ(buffer.shownRanges, (Ranges{{0, 0}}));
++    const auto none = buffer.shownRangesVersion;
++    EXPECT_NE(none, 0u);
++
++    buffer.opacityAttributeData().at(1) = fadingIn;
++    buffer.updateShownInstances();
++    EXPECT_EQ(shownGlyphs(buffer), (std::vector<int>{1}));
++    const auto one = buffer.shownRangesVersion;
++    EXPECT_NE(one, none);
++
++    // Another glyph, but as many as before: the ranges stay the same, and the list is uploaded again
++    buffer.updateModified();
++    const auto uploaded = buffer.shownInstances().getLastModified();
++    buffer.opacityAttributeData().at(1) = hidden;
++    buffer.opacityAttributeData().at(2) = shown;
++    buffer.updateShownInstances();
++    buffer.updateModified();
++    EXPECT_EQ(shownGlyphs(buffer), (std::vector<int>{2}));
++    EXPECT_EQ(buffer.shownRangesVersion, one);
++    EXPECT_TRUE(buffer.shownInstances().isModifiedAfter(uploaded));
++
++    // The same glyphs: nothing to upload
++    const auto last = buffer.shownInstances().getLastModified();
++    buffer.updateShownInstances();
++    buffer.updateModified();
++    EXPECT_FALSE(buffer.shownInstances().isModifiedAfter(last));
++}
++
++TEST(SymbolBucket, ShownInstancesNeedSixteenBits) {
++    SymbolBucket::Buffer buffer;
++    addSegment(buffer, std::vector<SymbolOpacityAttributes>(65535, hidden));
++    addSegment(buffer, {shown});
++    EXPECT_TRUE(buffer.canSelectInstances());
++    buffer.updateShownInstances();
++    EXPECT_EQ(shownGlyphs(buffer), (std::vector<int>{65535}));
++
++    // Drawn as a whole
++    addSegment(buffer, {shown});
++    EXPECT_FALSE(buffer.canSelectInstances());
++}
++
++#endif

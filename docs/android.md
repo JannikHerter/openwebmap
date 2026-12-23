@@ -452,10 +452,12 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   measuring, drag the map to preview the total distance to the target. "Add point" fixes
   that point on the dashed line. Tapping the map adds a point directly. Undo removes the
   last point and Done returns to the pin.
-- **Street photos** (Panoramax, through the places service; the web app's `street/`): the
-  layers menu's "Street photos" draws blue lines where there are photos (from zoom 10, the
-  photos as dots from 17; not offline), and every card has a "Street photos" chip. A tap on a
-  line, or the chip, opens the nearest photo full screen (`PlacesApi.streetPicture`): a
+- **Street photos** (Panoramax and Wikimedia Commons through the places service, online):
+  the layer shows Panoramax sequences as blue lines from zoom 10. From zoom 16, dots
+  near the map centre open individual photos and rings open panoramas, even without
+  a sequence. The [search limits](data-sources/places.md) can hide some photos in dense
+  areas. Guidance pauses these searches. Only the chosen image is downloaded. A tap on a
+  line or the place card's "Street photos" chip opens the nearest photo full screen (`PlacesApi.streetPicture`): a
   panorama scrolls sideways, prev/next walk along the sequence, the author, licence and a link
   to the photo below. The invisible wide line that takes the taps is drawn with a tiny alpha:
   MapLibre Native doesn't render a line of alpha 0, and doesn't find it in
@@ -777,7 +779,8 @@ links or send the URL to search. Only the place names go through the normal sear
 
 Needs the Android SDK (platform 37.2, as the SDK manager lists it: `platforms;android-37.2`;
 build tools; the NDK `ndk;29.0.14206865`, only to strip the debug symbols off Valhalla's
-native code, which is 127 MB per processor type otherwise) and a JDK. Gradle finds the SDK
+native code, which is 127 MB per processor type otherwise) and a JDK 21 with its compiler. Gradle
+finds the JDK among the installed ones, or through `JAVA_HOME`, and the SDK
 through `apps/android/local.properties` (`sdk.dir=…`, Android Studio writes it) or, when
 that file is missing (a fresh worktree), through `ANDROID_HOME`.
 
@@ -797,6 +800,37 @@ The release build is minified (R8). To try one without a release key, sign it wi
 key: `zipalign -f 4 app-release-unsigned.apk owm.apk && apksigner sign --ks
 ~/.android/debug.keystore --ks-pass pass:android owm.apk`.
 
+### Cheap builds
+
+Many agents build on one machine, so `gradle.properties` is set for little CPU time and memory:
+
+- **C1 and the serial collector** for Gradle and the Kotlin compiler. Java's optimising compiler
+  (C2) and its parallel collector work on threads of their own, for a gain that a build of a
+  minute doesn't live to see. Medians of 3 runs in turns (2026-12-23, desktop with 12 threads), with new
+  daemons / with the daemons of the build before:
+
+  | One UI test or core test after | CPU s before | CPU s now | peak memory before | now |
+  |---|---|---|---|---|
+  | an edit in `ui/` | 86 / 37 | 38 / 16 | 2.2 / 2.5 GB | 1.7 / 1.9 GB |
+  | an edit in `core/` | 90 / 35 | 33 / 12 | 1.8 / 2.2 GB | 1.5 / 1.6 GB |
+  | both | 106 / 56 | 50 / 22 | 2.5 / 3.0 GB | 1.8 / 1.9 GB |
+  | nothing built yet, no build cache | 366 | 146 | 3.7 GB | 2.7 GB |
+
+  It holds for daemons that live long, too: the eighth edit in a row took 29 s before and 16 s now. A
+  release build takes half the CPU time (890 and 427 s) in the same 2.5 min. Only a build that
+  compiles everything takes longer on the clock when the machine is idle (103 and 121 s).
+  The APKs are the same byte for byte, debug and release, and the same tests pass.
+- **CI's `android` job keeps C2 for Gradle.** Lint analyses the app inside Gradle for minutes, and
+  took 1.6 to 2 times as long without it. For a full run with lint on a machine of your own:
+  `./gradlew -Dorg.gradle.jvmargs="-Xmx4g -Dfile.encoding=UTF-8" :app:lintDebug …`.
+- **Idle daemons exit after 5 min**, not 30. An idle pair held up to 4 GB. The daemons' logs of 469
+  builds (8 to 23 December, desktop) say how far apart builds are: with 30 min 12% of them had to start a
+  daemon, with 10 min 23%, with 5 min 31%, with 3 min 36%. A start costs about 20 s of CPU time. In
+  return daemons idle for 16 hours instead of 52.
+- **One JDK**, 21, named in `gradle/gradle-daemon-jvm.properties`. Builds share a daemon only on
+  the same JDK with the same settings: with `java` 27 in some shells and `JAVA_HOME` 21 in others
+  two pairs ran side by side. A machine without a JDK 21 gets an error that says so.
+
 ### Our MapLibre
 
 The app's MapLibre is MapLibre Native's release 13.8.1 with a few patches (ADR 0021). They are in
@@ -809,8 +843,18 @@ The app's MapLibre is MapLibre Native's release 13.8.1 with a few patches (ADR 0
 | `0003-vulkan-keep-compiled-shaders-on-disk` | the map appears sooner from the second start on: compiled shaders stay in the app's code cache directory (`code_cache/maplibre-shaders`) |
 | `0004-symbols-match-only-new-labels` | from zoom 16 on, a frame no longer matches all labels of a tile again because one of them is off the screen |
 | `0005-symbols-upload-only-changed-letters` | the letters of hidden labels aren't written and uploaded again in every frame |
-| `0006-symbols-cheaper-placement` | choosing which labels fit, every 0.3 s, takes half the time |
+| `0006-symbols-cheaper-placement` | choosing which labels fit, every 0.3 s while the map moves, takes half the time |
 | `0007-symbols-share-draw-calls-without-overlap` | moving the zoomed-out map (zoom 5–9) is smooth: a tile's place names are one draw call for the halos and one for the letters, not two per name (as in MapLibre GL JS) |
+| `0008-pmtiles-load-each-tile-once` | a map tile is downloaded, unpacked and prepared once instead of twice, and its download stops when the tile isn't needed any more (maplibre/maplibre-native#5192, with the tile loader's cache and network steps kept apart) |
+| `0009-pmtiles-share-directory-requests` | tiles that need the same directory of an archive wait for one download instead of starting one each |
+| `0010-fills-skip-invisible-layers` | dragging the zoomed-out map is smoother: areas that fade in further down aren't drawn while they are still transparent (as in MapLibre GL JS). They can still be queried, which finds a building's floors (`owm-indoor-hit`) |
+| `0011-expressions-read-values-in-place` | preparing a tile takes less CPU: the style's expressions read their lists and strings where they are instead of copying them for every feature |
+| `0012-symbols-less-work-per-tile` | the same: features are sorted once instead of on every insert, finished labels are moved instead of copied, a layer without labels in a tile makes nothing (that part: maplibre/maplibre-native#5130) |
+| `0013-symbols-draw-only-shown-letters` | the graphics chip no longer works through the letters of hidden labels in every frame, in a city most of them (94 %) |
+| `0020-android-compile-for-speed` | preparing tiles takes about half the CPU time, drawing a frame 7–16 % less: compiled for speed (`-O2`), not for the smallest code (`-Oz`). The names of its internal functions are left out, so the library is smaller than before all the same (12.4 instead of 13.2 MB for arm64, 2.4 MB less in the APK) |
+| `0021-storage-save-access-times-together` | the map appears sooner when its tiles are stored on the phone: reading a tile no longer waits until the phone has saved when the tile before it was used (backport of maplibre/maplibre-native#4748) |
+| `0022-no-frames-without-a-change` | the map stops drawing when nothing moves: a moving location dot or a turning compass takes one frame, not up to 300 ms of them |
+| `0024-symbols-names-keep-their-direction` | in navigation names of roads that run straight up the screen, such as the one being driven on, no longer turn over and back: a name keeps its direction until it reads more than 20° past the vertical or the zoom level changes (part of maplibre/maplibre-native#4904) |
 
 `0004` to `0006` are about navigation, where the map is drawn at zoom 17 from tiles made for zoom 15. On a
 Galaxy A52s (120 Hz), simulated drives out of the middle of Stuttgart went from 50–64 to 83–98 frames per
@@ -820,8 +864,35 @@ same places. When two labels of equal rank want the same spot, now and then a di
 plain MapLibre: there, labels with the same text close together can swap their ids when a tile is matched
 again, and a tilted map places labels with a new id before the hidden ones. With `0004` labels keep their ids.
 
+`0013` helps where labels are dense: tiles for zoom 15 carry many more than find a place. On the same phone,
+drives through Stuttgart need 31 % less work of the graphics chip per frame (4.2 → 2.9 million clock cycles;
+7.8 → 5.9 ms, at a lower clock), and 37 % less with the map seen from straight above. On the motorway, with
+few labels, it is 3 %. Leaving out the roads, areas and buildings beside the screen was measured too: it saves
+7 to 19 % at best, with every triangle checked, so there is no patch for it.
+
 With `0007`, two names that lie on top of each other for a moment (while zooming, tilting or fading) both
 show their letters, as in the web app. In plain MapLibre the outline of the upper name covers the lower one.
+
+With `0008` and `0009`, opening the map over Cologne, panning and zooming (empty cache) takes about 3 MB instead
+of 5 and 93 requests instead of 119 on a 20 Mbit/s connection, and the tile workers 2.0 s of CPU time instead of
+5.6 s (Galaxy A52s, medians of three). Of the lower zoom levels only the one four below is still downloaded just in
+case, not those in between: zooming out over a slow connection (3 Mbit/s, 300 ms) shows less of the map in the
+first seconds, but all of it after 6 instead of 12.
+
+With `0010`, dragging the map over southern Germany on the same phone went from 111 to 120 frames per second at
+zoom 5 (the screen's maximum), from 91 to 97 at zoom 7 and from 95 to 109 at zoom 9.
+
+`0011` and `0012` save CPU in the threads that prepare tiles, the prepared tiles are the same byte for byte. On
+a Galaxy A52s, the tiles of a drive take 25 % less with 3D buildings and 29 % less without, those of zooming in over
+a city 15 % less (there, a quarter of the work is cutting areas into triangles). In the app, these threads used 20 %
+less CPU while zooming over Stuttgart (the whole app 7 %) and 14 % less in a simulated drive, where they are only about
+3 % of the app's CPU.
+
+`0020` changes only MapLibre's build files. On the A52s, five alternating runs (13.8.0 with `0001` to `0007` and
+the patch that loads each tile once): the tile workers' CPU time went from 355 to 178 ms at the app's start,
+from 2.7 to 1.6 s in 7 s of zooming in and out, and from 1.2 to 0.6 s in 9 s of a simulated drive through
+Stuttgart, which ran at 96 instead of 84 frames per second. `-O3` was only 1 % faster than `-O2`, and a build
+guided by a recorded profile at best 6 %.
 
 Building the app needs none of this: Gradle downloads the finished library from the release
 `maplibre-<version>` of this repository, checks it against `maplibre/archive.sha256` and keeps it in
@@ -866,7 +937,8 @@ has. If one no longer applies, `build.sh source` stops at it. Then measure again
 for: the start, new terrain, zooming, the simulated drive (ADR 0021 has the numbers of 13.8.0).
 
 **Crashes in native code:** the release also has `symbols-<version>.tar.gz`, the same libraries with
-their symbols, for `ndk-stack` and simpleperf.
+their symbols, for `ndk-stack` and simpleperf. The app's own copy has none: in a crash report from a phone,
+MapLibre's functions are only addresses until you run it through `ndk-stack`.
 
 ## Tests
 
@@ -904,12 +976,33 @@ apps/android/scripts/core-test.sh app/src/test/java/org/openwebmap/app/core/nav 
 apps/android/scripts/core-test.sh                                # every core test that runs here
 ```
 
-Run the script directly. On a cache miss it queues for an [Android slot](development.md#shared-machine)
-and checks the cache again when the slot opens. A cold compile takes about 20–30 s on an
-idle machine. Cache hits skip the queue. Worktrees of one clone share compiled
-jars in the common Git directory under `owm-cache/core-test`. The key includes the source
-files, compiler and libraries, options, script and Java version. JUnit always runs against
-the current checkout's resources. The script
+Run the script directly, also in several worktrees at once. After an edit it compiles only
+what the edit affects, without queueing: about 10 s of CPU time and up to 0.5 GB with the
+tests of a class.
+
+- **What it continues from.** Worktrees of one clone share compiled classes in the common Git
+  directory under `owm-cache/core-test-classes`, one folder per set of sources. When yours
+  aren't there, the script starts from a copy of the one that differs least (in a new
+  worktree that is mostly main's) and compiles only the difference on top, through Kotlin's
+  Build Tools API as Gradle does (`scripts/core-test/CoreCompile.java`). A finished folder is
+  never written to again, and a failed compile keeps nothing. A folder holds two archives,
+  about 5 MB. Unpacked they are 2500 small files, too many to keep for each set of sources
+  (they fill up btrfs' metadata), so the script unpacks them in `/tmp` while it compiles.
+- **What it never mixes.** Compiler, libraries, options, Java version and the script itself
+  are part of the folder's name. After a change to one of them the first run compiles
+  everything.
+- **When it queues.** Compiling everything (about 60 s of CPU time, 1 GB) takes an
+  [Android slot](development.md#shared-machine). That happens when there is nothing to
+  continue from, or when more than a quarter of the code differs. A waiting run looks again
+  when it gets its slot.
+- **In doubt**, `OWM_CORE_TEST_FULL=1` compiles everything from scratch and replaces the kept
+  classes. `OWM_CORE_TEST_DEBUG=1` prints why the compiler looks at which file.
+- The 60 folders used last are kept, those of an older compiler or script for a week.
+
+On CI (`CI` is set) and without `kotlin-build-tools-impl` in Gradle's cache or a `javac`, it
+compiles everything with the plain compiler.
+
+JUnit always runs, against the current checkout's resources. The script
 compiles the test packages the chosen tests are in and `testing/`. Files
 that import Android (Robolectric tests such as `OfflineSearchTest`) or the app's other
 packages (`ui`, `data`, …) are left out, and the script names them: those run only with

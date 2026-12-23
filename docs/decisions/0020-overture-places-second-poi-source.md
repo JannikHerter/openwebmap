@@ -23,7 +23,7 @@ Options looked at:
 ## Decision
 - `scripts/data/build-overture.sh` reads a release with DuckDB (the one it pins, which a
   person moves on: `overture-places.md#a-new-release`), keeps the places
-  of our countries that Overture is sure of (confidence ≥ 0.77, open), maps their categories
+  of our countries that Overture is sure of (confidence ≥ 0.8, open), maps their categories
   to OSM tags (`overture-categories.ts`) and leaves out those OSM has (same brand, a similar
   name or a rare word in common nearby; `overture-places.sql`), on the build host, once a
   month (`update-region.sh` step `overture`).

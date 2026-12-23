@@ -1,0 +1,193 @@
+Fills: don't draw layers whose opacity is 0
+
+A fill layer with `fill-opacity` 0 can't be seen, but its fills, outlines and patterns were drawn in every
+frame. Styles that fade areas in with the zoom have several such layers on every zoomed-out view. Now they
+have no drawables, as in MapLibre GL JS, until their opacity rises above 0. An opacity that depends on the
+feature is drawn as before.
+
+The tiles still load, and the layer's features can still be queried: a transparent fill is a common way to
+make areas tappable. That is why `passes` doesn't become `RenderPass::None`, as it does for lines: a layer
+without a pass isn't queried either.
+
+diff --git a/src/mln/renderer/layers/render_fill_layer.cpp b/src/mln/renderer/layers/render_fill_layer.cpp
+index df4dd87..dedf015 100644
+--- a/src/mln/renderer/layers/render_fill_layer.cpp
++++ b/src/mln/renderer/layers/render_fill_layer.cpp
+@@ -212,6 +212,13 @@ void RenderFillLayer::update(gfx::ShaderRegistry& shaders,
+         return;
+     }
+ 
++    // With opacity 0 for all features nothing of the layer can be seen: no fills, outlines or patterns.
++    // `passes` stays as it is, because it also decides whether the layer's features can be queried.
++    if (getEvaluated<FillLayerProperties>(evaluatedProperties).get<FillOpacity>().constantOr(1) <= 0) {
++        removeAllDrawables();
++        return;
++    }
++
+     // Set up a layer group for fill
+     if (!layerGroup) {
+         if (auto layerGroup_ = context.createTileLayerGroup(layerIndex, /*initialCapacity=*/64, getID())) {
+diff --git a/test/map/map.test.cpp b/test/map/map.test.cpp
+index 0d6b67a..6308197 100644
+--- a/test/map/map.test.cpp
++++ b/test/map/map.test.cpp
+@@ -8,6 +8,7 @@
+ #include <mln/test/map_adapter.hpp>
+ 
+ #include <mln/gfx/backend_scope.hpp>
++#include <mln/gfx/context.hpp>
+ #include <mln/gfx/headless_frontend.hpp>
+ #include <mln/gfx/shader_registry.hpp>
+ #include <mln/layermanager/layer_manager.hpp>
+@@ -2579,6 +2580,151 @@ TEST(Map, SymbolSortKeyMoreSymbolsThanFitASegment) {
+     }
+ }
+ 
++TEST(Map, InvisibleFillsAreNotDrawn) {
++    MapTest<> test;
++    test.map.getStyle().loadJSON(R"STYLE({
++      "version": 8,
++      "sources": {"areas": {"type": "geojson", "maxzoom": 0, "data": {"type": "FeatureCollection", "features": [
++        {"type": "Feature", "properties": {"opacity": 0}, "geometry": {"type": "Polygon",
++         "coordinates": [[[-20, -20], [-1, -20], [-1, 20], [-20, 20], [-20, -20]]]}},
++        {"type": "Feature", "properties": {"opacity": 1}, "geometry": {"type": "Polygon",
++         "coordinates": [[[1, -20], [20, -20], [20, 20], [1, 20], [1, -20]]]}}
++      ]}}},
++      "layers": [{"id": "fill", "type": "fill", "source": "areas",
++                  "paint": {"fill-color": "red", "fill-outline-color": "blue"}}]
++    })STYLE");
++    PremultipliedImage pattern({16, 16});
++    pattern.fill(255);
++    test.map.getStyle().addImage(std::make_unique<style::Image>("pattern", std::move(pattern), 1.0f));
++    test.map.jumpTo(CameraOptions().withCenter(LatLng{0, 0}).withZoom(3));
++    auto* layer = static_cast<FillLayer*>(test.map.getStyle().getLayer("fill"));
++    ASSERT_NE(layer, nullptr);
++
++    const auto render = [&] {
++        return test.frontend.render(test.map);
++    };
++    // Features can be queried whether they are visible or not
++    const auto queried = [&] {
++        const auto size = test.map.getMapOptions().size();
++        const ScreenBox all{{0, 0}, {static_cast<double>(size.width), static_cast<double>(size.height)}};
++        return test.frontend.getRenderer()->queryRenderedFeatures(all, {{{"fill"}}, {}}).size();
++    };
++    const auto isEmpty = [](const PremultipliedImage& image) {
++        return std::all_of(image.data.get(), image.data.get() + image.bytes(), [](uint8_t byte) { return byte == 0; });
++    };
++
++    // Plain, with a pattern, and with a pattern but no outline
++    for (int variant = 0; variant < 3; ++variant) {
++        SCOPED_TRACE(variant);
++        if (variant == 1) layer->setFillPattern({"pattern"});
++        if (variant == 2) layer->setFillAntialias(false);
++        layer->setFillOpacity(1.0f);
++        const auto visible = render();
++        EXPECT_GT(visible.stats.numDrawCalls, 0);
++        EXPECT_FALSE(isEmpty(visible.image));
++        EXPECT_EQ(queried(), 2u);
++
++        layer->setFillOpacity(0.0f);
++        const auto invisible = render();
++        EXPECT_EQ(invisible.stats.numDrawCalls, 0);
++        EXPECT_TRUE(isEmpty(invisible.image));
++        EXPECT_EQ(queried(), 2u);
++
++        // In between is drawn, however faint
++        layer->setFillOpacity(0.01f);
++        EXPECT_EQ(render().stats.numDrawCalls, visible.stats.numDrawCalls);
++
++        layer->setFillOpacity(1.0f);
++        const auto again = render();
++        EXPECT_EQ(again.stats.numDrawCalls, visible.stats.numDrawCalls);
++        EXPECT_EQ(again.image, visible.image);
++    }
++    layer->setFillPattern({});
++    layer->setFillAntialias(true);
++    layer->setFillOpacity(1.0f);
++    const auto visible = render();
++
++    // Fading in with the zoom: nothing is drawn up to zoom 3, on the same tiles
++    using namespace style::expression::dsl;
++    const PropertyExpression<float> fadeIn(interpolate(linear(), zoom(), 3.0, literal(0.0), 3.5, literal(1.0)));
++    layer->setFillOpacity(fadeIn);
++    EXPECT_EQ(render().stats.numDrawCalls, 0);
++    EXPECT_EQ(queried(), 2u);
++    test.map.jumpTo(CameraOptions().withZoom(3.01));
++    EXPECT_EQ(render().stats.numDrawCalls, visible.stats.numDrawCalls);
++    test.map.jumpTo(CameraOptions().withZoom(3.6));
++    const auto fadedIn = render();
++    EXPECT_EQ(fadedIn.stats.numDrawCalls, visible.stats.numDrawCalls);
++    layer->setFillOpacity(1.0f);
++    EXPECT_EQ(render().image, fadedIn.image);
++    layer->setFillOpacity(fadeIn);
++    test.map.jumpTo(CameraOptions().withZoom(2.9));
++    EXPECT_EQ(render().stats.numDrawCalls, 0);
++    test.map.jumpTo(CameraOptions().withZoom(3));
++
++    // An opacity per feature: the layer is drawn, with the one that is visible
++    layer->setFillOpacity(PropertyExpression<float>(number(get("opacity"))));
++    const auto perFeature = render();
++    EXPECT_GT(perFeature.stats.numDrawCalls, 0);
++    EXPECT_FALSE(isEmpty(perFeature.image));
++    EXPECT_NE(perFeature.image, visible.image);
++    EXPECT_EQ(queried(), 2u);
++
++    // And back, from an opacity per feature to none
++    layer->setFillOpacity(0.0f);
++    EXPECT_EQ(render().stats.numDrawCalls, 0);
++}
++
++TEST(Map, InvisibleFillsAppearWithTransition) {
++    MapTest<> test{1, MapMode::Continuous};
++    test.map.getStyle().loadJSON(R"STYLE({
++      "version": 8,
++      "sources": {"area": {"type": "geojson", "data": {"type": "Polygon",
++        "coordinates": [[[-20, -20], [20, -20], [20, 20], [-20, 20], [-20, -20]]]}}},
++      "layers": [{"id": "fill", "type": "fill", "source": "area", "paint": {"fill-color": "red", "fill-opacity": 0}}]
++    })STYLE");
++    test.map.jumpTo(CameraOptions().withCenter(LatLng{0, 0}).withZoom(3));
++
++    // The red of the middle and the draw calls in the last frame
++    std::pair<int, int> last;
++    const auto renderUntilIdle = [&] {
++        bool idle = false;
++        util::Timer timeout;
++        timeout.start(std::chrono::seconds(20), Duration::zero(), [&] { test.runLoop.stop(); });
++        test.observer.didFinishRenderingFrameCallback = [&](MapObserver::RenderFrameStatus status) {
++            gfx::BackendScope scope{*test.frontend.getBackend()};
++            const auto image = test.frontend.readStillImage();
++            const auto middle = (image.size.height / 2 * image.size.width + image.size.width / 2) * 4;
++            last = {image.data[middle], test.frontend.getBackend()->getContext().renderingStats().numDrawCalls};
++            if (status.mode == MapObserver::RenderMode::Full && !status.needsRepaint) {
++                idle = true;
++                test.runLoop.stop();
++            }
++        };
++        test.runLoop.run();
++        test.observer.didFinishRenderingFrameCallback = {};
++        return idle;
++    };
++
++    ASSERT_TRUE(renderUntilIdle());
++    EXPECT_EQ(last, std::make_pair(0, 0));
++
++    auto* layer = static_cast<FillLayer*>(test.map.getStyle().getLayer("fill"));
++    ASSERT_NE(layer, nullptr);
++    TransitionOptions transition;
++    transition.duration = std::chrono::milliseconds(100);
++    layer->setFillOpacityTransition(transition);
++
++    layer->setFillOpacity(1.0f);
++    ASSERT_TRUE(renderUntilIdle());
++    EXPECT_EQ(last.first, 255);
++    EXPECT_GT(last.second, 0);
++
++    layer->setFillOpacity(0.0f);
++    ASSERT_TRUE(renderUntilIdle());
++    EXPECT_EQ(last, std::make_pair(0, 0));
++}
++
+ TEST(Map, LocationIndicatorWithoutImages) {
+     MapTest<> test;
+     test.map.getStyle().loadJSON(R"STYLE({

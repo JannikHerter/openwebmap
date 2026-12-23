@@ -170,7 +170,7 @@ fun MapSurface(events: MapEvents, modifier: Modifier = Modifier) {
                         current.value.onMovedByUser()
                     }
                 }
-                map.addOnCameraIdleListener { if (controller.restCounts()) current.value.onIdle(controller) }
+                map.addOnCameraIdleListener { if (controller.rested) current.value.onIdle(controller) }
                 addOnDidBecomeIdleListener { controller.onMapIdle() }
                 addOnDidFinishRenderingFrameListener(MapView.OnDidFinishRenderingFrameListener { fully, _, _ -> controller.onMapFrame(fully) })
                 addOnWillStartRenderingMapListener { controller.onNewRenderer() }

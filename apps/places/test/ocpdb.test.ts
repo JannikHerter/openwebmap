@@ -1,8 +1,8 @@
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ChargeLocation } from "@openwebmap/shared";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import {
   evseState,
   newer,
@@ -548,6 +548,7 @@ describe("OcpdbFeed", () => {
 
   it("takes a snapshot, waits out a 429, keeps it on disk and applies state changes", async () => {
     const dir = mkdtempSync(join(tmpdir(), "owm-ocpdb-"));
+    onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
     const { impl, calls } = api();
     const store = new ChargingStore("test");
     const feed = new OcpdbFeed(store, "test", impl, dir, { retryMs: 1 });
@@ -587,6 +588,7 @@ describe("OcpdbFeed", () => {
       s.realtime_data_updated_at = s.uid === "datex2_enbw" ? daysAgo(3) : daysAgo(0);
     const { impl } = api({ "/v1/sources": sources });
     const dir = mkdtempSync(join(tmpdir(), "owm-ocpdb-"));
+    onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
     let store = new ChargingStore("test");
     let feed = new OcpdbFeed(store, "test", impl, dir, { retryMs: 1 });
     await feed.snapshot();
@@ -764,6 +766,7 @@ describe("OcpdbFeed", () => {
 
   it("starts from an old cache: no hourly price read as one per minute, states by EVSE id", async () => {
     const dir = mkdtempSync(join(tmpdir(), "owm-ocpdb-"));
+    onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
     const { served } = evsesOf([point({})], api().impl);
     await new OcpdbFeed(new ChargingStore("test"), "test", served, dir, { retryMs: 1 }).snapshot();
     const file = join(dir, "charging-ocpdb.json");
@@ -859,6 +862,7 @@ describe("OcpdbFeed", () => {
 
   it("keeps every site on disk, also when there are more than one written piece holds", async () => {
     const dir = mkdtempSync(join(tmpdir(), "owm-ocpdb-"));
+    onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
     const [enbw] = locations().filter((l) => l.source === "datex2_enbw");
     const items = Array.from({ length: 1001 }, (_, i) => ({
       ...enbw,

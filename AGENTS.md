@@ -72,8 +72,9 @@ pnpm dev:transit        # transit service on :8096 (needs Valhalla :8002 and MOT
 pnpm infra:up           # Valhalla, geocoder, MOTIS, transit service, gateway in Docker
 pnpm --filter @openwebmap/web test:e2e     # Playwright e2e (needs the running stack)
 pnpm --filter @openwebmap/web screenshot <url> <out.png> [--mobile] [--dark]
+pnpm --filter @openwebmap/web speed [<A> <B>] [--only=load]   # is my build slower than main, and where? Counted, right on a busy machine too (docs/development.md#is-my-build-slower)
 pnpm --filter @openwebmap/web perf [firefox|zen]   # map frame times in a real Firefox-engine browser
-pnpm --filter @openwebmap/web bench <urlA> <urlB>   # load, zoom, search, click times, A/B (docs/development.md#measuring-speed)
+pnpm --filter @openwebmap/web bench <urlA> <urlB>   # the same in real time, only for drawing and frame times and on a quiet machine (docs/development.md#in-real-time-bench)
 scripts/dev/bench-gateway.sh start [--dist <dir>]   # a production gateway for a build, to bench it
 pnpm --filter @openwebmap/web build && pnpm budgets   # bundle sizes, style size/layers vs. their budgets (CI's budgets job)
 scripts/data/update-region.sh   # refresh/extend map data: tiles + search + routing in parallel
@@ -86,7 +87,7 @@ pnpm --filter @openwebmap/web export-native-style   # the Android app's map styl
 pnpm --filter @openwebmap/web build-sprites         # POI icons + shields sprite, after a POI/shield/colour change
 pnpm --filter @openwebmap/web reference-views <label> [--only=a,b]   # map style screenshots (docs/map-style.md)
 (cd apps/android && ./gradlew :app:lintDebug :app:testDebugUnitTest :app:assembleDebug)   # Android app (CI runs it on every PR that changes it)
-apps/android/scripts/core-test.sh [<test class or folder> …]   # core/ tests without Gradle, queues automatically on a cache miss
+apps/android/scripts/core-test.sh [<test class or folder> …]   # core/ tests without Gradle, compiles only what changed (docs/android.md#core-tests-without-gradle)
 apps/android/maplibre/build.sh [version|source|archive]   # our MapLibre: its release with maplibre/patches (docs/android.md#our-maplibre)
 apps/android/scripts/light-avd.sh                  # prepare the small OWM_Light_API_30 phone for the Device panel
 apps/android/scripts/connected-test.sh <serial>     # its device tests on one device or emulator
@@ -174,7 +175,7 @@ then every thread pays for reruns and a fix of its own.
 - No wall-clock limits (`expect(ms).toBeLessThan(…)`) in unit or e2e tests. To guard against
   slow code, count the work instead: property reads, requests, candidates looked at
   (`apps/web/src/map/basemap/basemap.test.ts`, `apps/transit/test/gbfs-store.test.ts`).
-  Measuring speed is the job of `bench`, `perf` and the Android benchmarks, not of a test.
+  Measuring speed is the job of `speed`, `bench`, `perf` and the Android benchmarks, not of a test.
 - No fixed sleeps to wait for something (`sleep 2`, `waitForTimeout`, "look again after
   300 ms"). Wait for the thing itself: an element, a log line, `mapIdle()`, or a lock the test
   holds until the code says it is waiting (#259, #262). When a test moves time, use a fake clock
@@ -210,14 +211,20 @@ then every thread pays for reruns and a fix of its own.
   openwebmap.org's backend. It runs once the PR has the `ready-to-merge` label (see
   [Merging](#merging)): read its result and its `web-e2e-report` artifact (traces) on
   your PR. Run the whole suite here only when the change needs a backend that isn't deployed
-  yet. CI's `web-perf` job ("Web speed", `web-perf.yml`, advisory) times the PR's build
-  against main's on one runner and fails when it is clearly slower. Its summary has the table
-  (docs/development.md#measuring-speed). CI's `android-perf` job ("Android speed",
+  yet.
+- Web speed: to see whether a change makes the app faster or slower, run
+  `pnpm --filter @openwebmap/web speed` (`--only=load` and so on for less, `--scenario=<file>` for
+  a flow of your own), not `bench` and not a browser script that times things: it costs a
+  fraction of the CPU, and other threads' load doesn't change its answer. `bench` and `perf` are
+  for what it doesn't see: drawing, the GPU, frame times
+  (docs/development.md#is-my-build-slower). CI's `web-perf` job ("Web speed", `web-perf.yml`,
+  advisory) times the PR's build against main's on one runner and fails when it is clearly
+  slower. Its summary has the table (docs/development.md#measuring-speed). CI's `android-perf` job ("Android speed",
   `android-perf.yml`, advisory) does the same for the Android app's host benchmarks of
   `core/` (docs/android-performance.md#on-ci-the-android-perf-job). Both run only on PRs with
   the `perf` label: add it when the change could affect speed, not by default (CI runs 20 jobs
-  at once, docs/development.md#ci-runners). In dev builds the map
-  instance is available as `window.__owmMap` for debugging.
+  at once, docs/development.md#ci-runners).
+- In dev builds of the web app the map instance is available as `window.__owmMap` for debugging.
 - Transit service: compare plans with the old setup on the same data before changing how
   walks or rides are computed (`docs/data-sources/transit.md#streets`): per-stop walking
   times and earliest arrivals must stay at least as good. The old setup isn't kept: see
@@ -259,8 +266,8 @@ have finished on the last commit**, and explain or fix each failure: they aren't
 GitHub would let you. Before that, run the specs your change touches yourself, and don't set the
 label to get an early look (docs/development.md#ci-runners).
 
-Main requires the `check`, `geocoder`, `android` and `images` jobs of `ci.yml` to pass, not
-an up-to-date branch. If main changed the code your PR builds on since its CI ran,
+Main requires the `check`, `geocoder`, `android`, `images` and `budgets` jobs of `ci.yml` to
+pass, not an up-to-date branch. If main changed the code your PR builds on since its CI ran,
 `gh pr update-branch <n>` and wait for CI before merging. While main is red, merge nothing
 but its fix. Never `--admin` (docs/development.md#merging).
 
@@ -305,7 +312,7 @@ it waits for the heavy-lock queue), so the shared stack doesn't run old code.
   Run heavy jobs (Gradle builds and tests, Rust builds in Docker) through
   `scripts/dev/heavy-lock.sh --`, never a `flock` of your own. Run `test:e2e`,
   `connected-test.sh`, `emulator-test.sh` and `core-test.sh` directly. They take a slot themselves
-  (`core-test.sh` only when it needs to compile). A job is stopped after 90 min in its slot
+  (`core-test.sh` only when it has to compile everything). A job is stopped after 90 min in its slot
   (30 focused, 60 web; web tests also after 20 idle): ask for more with `--max-hold MIN`
   (docs/development.md).
   Run focused web tests directly with

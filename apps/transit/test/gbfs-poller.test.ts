@@ -1,7 +1,7 @@
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 import { GbfsPoller, loadFeedList, validateFeedList } from "../src/gbfs/poller.ts";
 import { GbfsStore } from "../src/gbfs/store.ts";
 import type { FeedConfig } from "../src/gbfs/types.ts";
@@ -323,6 +323,7 @@ describe("GbfsPoller", () => {
 
   it("saves a snapshot that GbfsStore.fromSnapshot serves", async () => {
     const dir = mkdtempSync(join(tmpdir(), "gbfs-save-"));
+    onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
     const { store, poller } = setup(FEEDS, { saveDir: dir });
     await poller.pollDue();
     await poller.saveManifest();
@@ -347,6 +348,7 @@ describe("GbfsPoller", () => {
 describe("loadFeedList", () => {
   it("validates ids and urls", async () => {
     const dir = mkdtempSync(join(tmpdir(), "gbfs-list-"));
+    onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
     const p = join(dir, "feeds.json");
     writeFileSync(p, JSON.stringify([{ id: "teilautoschwäbischhall", url: "https://a.b/gbfs" }]));
     expect(await loadFeedList(p)).toEqual([

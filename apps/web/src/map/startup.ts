@@ -166,8 +166,23 @@ export function startInitialTiles(view: Camera) {
   }
 }
 
+/**
+ * The app's page names MapLibre's files without loading them (`parallelDownloads` in
+ * vite.config.ts). Starts their downloads, behind the app's own files.
+ */
+function preloadMapLibre() {
+  for (const held of document.querySelectorAll('link[rel="owm-modulepreload"]')) {
+    const link = held.cloneNode() as HTMLLinkElement;
+    link.rel = "modulepreload";
+    held.replaceWith(link);
+  }
+}
+
 if (typeof document !== "undefined") {
-  if (document.documentElement.hasAttribute("data-app")) launch();
+  if (document.documentElement.hasAttribute("data-app")) {
+    launch();
+    preloadMapLibre();
+  }
 } else if (typeof self !== "undefined") {
   postMessage("alive");
   setInterval(() => postMessage("alive"), ALIVE_MS);
