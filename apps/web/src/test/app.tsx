@@ -28,7 +28,7 @@ configure({
   // the whole page as text would bury the message
   getElementError: (message) => new Error(message?.split("\n\nIgnored nodes:")[0] ?? ""),
 });
-vi.setConfig({ testTimeout: 60_000 });
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
 
 // A worker runs one file, for a few seconds: V8's slowest and best compiler (Turbofan) costs
 // more here than its code saves (−8 % instructions). Not for files that calculate for long
