@@ -149,16 +149,27 @@ An emulator can take ~5 GB and a Gradle build 3.5–4 GB. On a 16 GiB machine tw
 sessions exhausted RAM and 8 GiB of zram. Gradle and Kotlin daemons can still be using
 memory after a job releases its slot.
 
-- **Checks across worktrees.** On Linux, `pnpm check` always runs lint. It reuses each
-  workspace's successful typecheck and Vitest run and the script tests when their inputs
-  match. The key covers working files (including untracked edits), dependency lockfiles,
-  shared packages, scripts, infra, Node and configuration. Update the external inputs in
-  [check.ts](../scripts/dev/check.ts) when a test starts reading another workspace's files.
-  Two processes asking for the same key share one run. A changed input during a build
-  fails that run. Re-run it on stable files. TypeScript's incremental state stays local.
-  Run `OWM_CACHE=0 pnpm check` for fresh checks. CI and `pnpm test` run independently.
-  The cache lives under the clone's common Git directory in `owm-cache/`. A cache miss
-  removes outputs in that group unused for over a week.
+- **Checks across worktrees.** On Linux, `pnpm check` always runs lint. It reuses a
+  successful typecheck or Vitest run (one per workspace, one per test file of `scripts/`)
+  as long as nothing that run looked at has changed, in any worktree. Nobody keeps a list:
+  [record-reads.c](../scripts/dev/lib/record-reads.c) has the kernel report every path the
+  run and its children ask for, and [recorded.ts](../scripts/dev/recorded.ts) keeps what was
+  there: a file's content, a folder's names, where a link leads, "nothing". So a new test, a
+  config that would take precedence or another version of a library count too. The run sees
+  only the settings named in `recorded.ts` (`OWM_*`, `NODE_*`, `TZ` …), which count as well.
+  `pnpm check` says what changed: `Running apps/places/test (apps/places/src/png.ts changed)`.
+  A recording is valid for a week.
+  - Some runs can't be recorded: they read `.git`, list `/tmp`, or talk to a server that isn't
+    theirs, or there is no `cc` or seccomp. `pnpm check` says so. Then the key of all files in
+    the folders listed in [check.ts](../scripts/dev/check.ts) counts, as for the tests that
+    are never recorded (`unrecorded` there). Only those lists need care: add what such a test
+    reads from another workspace.
+  - A file changed during a run: the pass isn't kept, or the run fails and needs a repeat on
+    stable files. Two processes asking for the same share one run.
+  - Run `OWM_CACHE=0 pnpm check` for fresh checks. CI and `pnpm test` always run everything.
+  - The cache lives under the clone's common Git directory in `owm-cache/recorded`, with at most
+    30 files per check (about 50 checks) of up to 0.1 MB. TypeScript's incremental state stays
+    local.
 - **Web servers.** Run `pnpm --filter @openwebmap/web test:e2e` directly. After it gets
   a slot, Playwright starts a server and stops it on exit. On Linux it serves a cached
   Vite bundle with the map hooks and API proxies, without Brotli or a service worker.

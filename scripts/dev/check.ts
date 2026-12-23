@@ -2,7 +2,8 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { cacheDir, cached, fingerprint } from "./cache.ts";
+import { cacheDir, fingerprint } from "./cache.ts";
+import { type Check, verifier } from "./recorded.ts";
 
 function run(cmd: string, ...args: string[]) {
   execFileSync(cmd, args, { stdio: "inherit" });
@@ -18,9 +19,21 @@ if (
   run("pnpm", "test");
 } else {
   // All projects import from packages/. A few tests also use files from outside
-  // their workspace (e.g. the web style export and places' map palette).
-  const common = ["packages", "scripts", "infra"];
-  const checks = join(cacheDir(), "checks");
+  // their workspace (e.g. the web style export and places' map palette). Vitest loads the
+  // configs of all projects.
+  const common = [
+    "packages",
+    "scripts",
+    "infra",
+    ":(glob)apps/*/*.ts",
+    ":(glob)apps/*/*.json",
+    "apps/web/scripts/vitest-setup.ts",
+    "apps/web/src/map/basemap/sprite-version.ts",
+  ];
+  // Which files a check reads is recorded (recorded.ts). These lists count where that fails.
+  const verify = verifier(process.cwd(), cacheDir());
+  // Vitest's module cache would hide which files a transform read.
+  const vitest = ["vitest", "run", "--fsModuleCache=false", "--project"];
   const extra: Record<string, string[]> = {
     "apps/web": [
       "apps/android/app/src/main/assets/style",
@@ -36,15 +49,17 @@ if (
       if (!existsSync(manifest)) continue;
       const { name, scripts } = JSON.parse(readFileSync(manifest, "utf8"));
       const inputs = [...common, workspace, ...(extra[workspace] ?? [])];
-      console.log("Checking", workspace);
-      cached(
-        join(checks, workspace),
-        () => fingerprint(inputs),
-        () => {
-          if (scripts?.typecheck) run("pnpm", "--filter", name, "typecheck");
-          run("vitest", "run", "--project", name);
-        },
-      );
+      const wide = () => fingerprint(inputs);
+      // --run: package.json's script without pnpm, which reads every workspace's manifest
+      const typecheck = { cwd: workspace, command: ["node", "--run", "typecheck"] };
+      if (scripts?.typecheck)
+        await verify(
+          `${workspace}/typecheck`,
+          [{ name: `${workspace}/typecheck`, ...typecheck }],
+          wide,
+        );
+      const test = { name: `${workspace}/test`, cwd: ".", command: [...vitest, name] };
+      await verify(test.name, [test], wide);
     }
   }
   // The script tests run on fixtures. Include the real files they compare
@@ -61,7 +76,11 @@ if (
     "apps/android/app/src/main/res",
     "apps/android/scripts/compare-performance.ts",
     "apps/android/scripts/core-test.sh",
+    "apps/android/scripts/emulator-test.sh",
     "apps/android/scripts/light-avd.sh",
+    "apps/web/scripts/build-shield-tiles.ts",
+    "apps/web/scripts/bundle-shield-builder.ts",
+    "apps/web/scripts/size-metrics.ts",
     // android-perf's verdict, on the web job's
     "apps/android/scripts/host-bench-verdict.ts",
     "apps/android/scripts/host-bench-compare.ts",
@@ -75,18 +94,46 @@ if (
     "apps/android/app/src/main/java/org/openwebmap/app/core/place/Overture.kt",
     "apps/web/src/map/basemap/palette.ts",
   ];
-  cached(
-    join(checks, "scripts"),
-    () => {
-      const tools = ["data/bin/pmtiles", "data/bin/duckdb"].map((path) => {
-        const tool = statSync(path, { throwIfNoEntry: false });
-        return [tool?.ino, tool?.mtimeMs, tool?.mode];
-      });
-      return createHash("sha256")
-        .update(fingerprint(inputs))
-        .update(JSON.stringify(tools))
-        .digest("hex");
-    },
-    () => run("vitest", "run", "--project", "scripts"),
+  const wide = () => {
+    const tools = ["data/bin/pmtiles", "data/bin/duckdb"].map((path) => {
+      const tool = statSync(path, { throwIfNoEntry: false });
+      return [tool?.ino, tool?.mtimeMs, tool?.mode];
+    });
+    return createHash("sha256")
+      .update(fingerprint(inputs))
+      .update(JSON.stringify(tools))
+      .digest("hex");
+  };
+  // Each file on its own: most test one script, and only its files count for it.
+  const files = execFileSync(
+    "git",
+    [
+      "ls-files",
+      "--cached",
+      "--others",
+      "--exclude-standard",
+      "--deduplicate",
+      ":(glob)scripts/**/*.test.ts",
+    ],
+    { encoding: "utf8" },
+  );
+  // They talk to systemd, read .git or use the recorder themselves.
+  const unrecorded = /^scripts\/dev\/test\/(heavy-lock(-job|-watchdog)?|wait|recorded)\.test\.ts$/;
+  const all = files.split("\n").filter((file) => file && existsSync(file));
+  const checks: Check[] = all
+    .filter((file) => !unrecorded.test(file))
+    .map((file) => ({
+      name: file,
+      cwd: ".",
+      command: [...vitest, "scripts"],
+      env: { ...process.env, OWM_SCRIPT_TEST: file },
+    }));
+  await verify("the scripts' tests", checks, wide, 4);
+  const others = all.filter((file) => unrecorded.test(file));
+  const command = [...vitest, "scripts", ...others];
+  await verify(
+    "the scripts' other tests",
+    [{ name: "scripts", cwd: ".", command, recorded: false }],
+    wide,
   );
 }
