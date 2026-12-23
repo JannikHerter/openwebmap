@@ -129,6 +129,12 @@ impl Reader {
         Ok(buf)
     }
 
+    #[cfg(test)]
+    pub fn root(&self) -> Result<Vec<Entry>> {
+        let (at, len) = self.header.root();
+        self.directory(at, len as usize)
+    }
+
     fn directory(&self, at: u64, len: usize) -> Result<Vec<Entry>> {
         parse_directory(&gunzip(&self.bytes(at, len)?)?)
     }
@@ -249,9 +255,6 @@ pub fn gunzip(bytes: &[u8]) -> Result<Vec<u8>> {
 /// `packed` (gzip) with an extra header field that makes it exactly `size` bytes long, so that
 /// the sections of an archive follow each other without a gap (`pmtiles verify` asks for that).
 pub fn pad_gzip(packed: &[u8], size: usize) -> Result<Vec<u8>> {
-    if packed.len() == size {
-        return Ok(packed.to_vec());
-    }
     let raw = gunzip(packed)?;
     let pack = |extra: usize| -> Result<Vec<u8>> {
         let mut w = GzBuilder::new().extra(vec![0; extra]).write(Vec::new(), Compression::best());

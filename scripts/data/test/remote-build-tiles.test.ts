@@ -290,8 +290,8 @@ describe("remote-build.sh, TILES_ON=serve", () => {
     expect(r.code, r.out).toBe(0);
     expect(pmtilesCalls()).not.toContain("mapterhorn");
     expect(tile("terrain.pmtiles")).toMatch(/^CONV-FRM/);
-    expect(readFileSync(join(root, "docker.log"), "utf8")).toContain(
-      "ghcr.io/owner/repo/tiles:abc terrain /in/terrain-raw.pmtiles /out/terrain.pmtiles.tmp",
+    expect(readFileSync(join(root, "docker.log"), "utf8")).toMatch(
+      /ghcr\.io\/owner\/repo\/tiles:abc terrain \/in\/terrain-raw-\d+\.pmtiles \/out\/terrain\.pmtiles\.tmp/,
     );
     expect(readdirSync(join(serveData(), "tiles/.next")).filter((f) => !f.startsWith("."))).toEqual(
       [],

@@ -26,9 +26,12 @@ source "$ROOT/scripts/data/regions.sh"
 MAXZOOM="${TERRAIN_MAXZOOM:-12}"
 URL="${TERRAIN_URL:-https://download.mapterhorn.com/planet.pmtiles}"
 OUT="${TILES_OUT:-$DATA/tiles}/terrain.pmtiles"
-# the extract as downloaded, until it is converted
-RAW="${OUT%/*}/terrain-raw.pmtiles"
+# the extract as downloaded, until it is converted: named by its settings, so that a run with
+# others doesn't take it
+RAW="${OUT%/*}/terrain-raw-$(cksum <<<"$URL $MAXZOOM $TILES_BBOX $TILES_REGION" | cut -d' ' -f1).pmtiles"
 MAX_AGE_DAYS="${MAX_AGE_DAYS:-90}"
+# all that a run which was cut short leaves: extracts, and the converter's output so far
+leftovers() { find "${OUT%/*}" -maxdepth 1 \( -name 'terrain-raw-*' -o -name 'terrain.pmtiles.tmp*' \) "$@"; }
 
 # A recent extract can still have last month's smaller region. Check the
 # PMTiles v3 header and declared tile data before reusing or publishing it.
@@ -57,6 +60,7 @@ if [[ ${1:-} == --check ]]; then check_terrain "$2"; exit; fi
 # A box cannot establish coverage of a custom outline. Always recut those.
 if [[ "${FORCE:-0}" != 1 && -z $TILES_REGION && -s "$OUT" && -n "$(find "$OUT" -mtime -"$MAX_AGE_DAYS" 2>/dev/null)" ]] &&
   check_terrain "$OUT"; then
+  leftovers -mtime +7 -delete
   echo "==> terrain.pmtiles is younger than $MAX_AGE_DAYS days (kept; FORCE=1 to refresh)"
   exit 0
 fi
@@ -71,8 +75,15 @@ if ((MAXZOOM >= 12)); then
 fi
 if [[ -z $TILES_REGION && -n "$(find "$RAW" -mtime -7 2>/dev/null)" ]] && check_terrain "$RAW"; then
   echo "==> Terrain extract of a run that was cut short (kept)"
+  # the disk may have filled up since (extract_fits checks before a download)
+  part="$(stat -c %s "$OUT.tmp.part" 2>/dev/null || echo 0)"
+  need=$(($(stat -c %s "$RAW") * ${copy:-0} / 100 - part + ${EXTRACT_RESERVE_GB:-0} * 1024 ** 3))
+  if ((convert && need > $(df -B1 --output=avail "${OUT%/*}" | tail -n 1))); then
+    echo "not enough disk to rewrite it (keeping ${EXTRACT_RESERVE_GB:-0} GB)" >&2
+    exit 1
+  fi
 else
-  rm -f "$RAW"
+  leftovers -delete
   area="$(tiles_area)"
   echo "==> Terrain extract from $URL (${area#--}, z0–$MAXZOOM)"
   # ~20 min at the ~1.5 MB/s Mapterhorn's server gave us (2026-11-20). pmtiles extract can't
@@ -89,8 +100,8 @@ if ((convert)); then
   "$DATA/bin/pmtiles" verify "$OUT.tmp"
   [[ -n $TILES_REGION ]] || check_terrain "$OUT.tmp"
   mv "$OUT.tmp" "$OUT"
-  rm -f "$RAW"
 else
   mv "$RAW" "$OUT"
 fi
+leftovers -delete
 echo "Done: $(du -h "$OUT" | cut -f1) $OUT"

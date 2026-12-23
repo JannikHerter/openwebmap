@@ -450,14 +450,21 @@ impl Writer {
         let metadata_at = ROOT_END as u64 + self.end;
         self.data.write_all_at(&metadata, metadata_at)?;
         let leaves_at = metadata_at + metadata.len() as u64;
-        // as go-pmtiles: everything in the root if it fits, else as few leaves as the root holds
-        let mut leaf_size = if entries < 16384 { usize::MAX } else { (entries / 3500).max(4096) as usize };
+        // Everything in the root if it fits. Else the first tiles (the low zooms), so that a client
+        // has them with its first request, and leaf directories for the others.
+        let mut direct = if entries < 16384 { usize::MAX } else { 4096 };
+        let mut leaf_size = (entries / 3500).max(4096) as usize;
         let (root, leaves_end) = loop {
-            let (root, end) = self.directories(leaf_size, leaves_at)?;
-            if root.len() + HEADER_BYTES <= ROOT_END {
+            let (root, end) = self.directories(direct, leaf_size, leaves_at)?;
+            // (the padding takes at least two bytes)
+            if root.len() + 2 + HEADER_BYTES <= ROOT_END {
                 break (pad_gzip(&root, ROOT_END - HEADER_BYTES)?, end);
             }
-            leaf_size = if leaf_size == usize::MAX { 4096 } else { leaf_size + leaf_size / 5 };
+            match direct {
+                usize::MAX => direct = 4096,
+                512.. => direct /= 2,
+                _ => leaf_size += leaf_size / 5,
+            }
         };
         self.data.set_len(leaves_end)?;
         let mut h = from.clone();
@@ -485,15 +492,17 @@ impl Writer {
         Ok(leaves_end)
     }
 
-    /// Writes the leaf directories at `at`; the packed root and where the leaves end.
-    fn directories(&self, leaf_size: usize, at: u64) -> Result<(Vec<u8>, u64)> {
+    /// Writes the leaf directories at `at`, for all but the first `direct` entries, which go into
+    /// the root. Returns the packed root and where the leaves end.
+    fn directories(&self, direct: usize, leaf_size: usize, at: u64) -> Result<(Vec<u8>, u64)> {
         let mut root = Vec::new();
+        let mut leaves = Vec::new();
         let mut leaf = Vec::new();
         let mut out = BufWriter::new(OffsetWriter { file: &self.data, at });
         let mut end = at;
         let mut flush = |leaf: &mut Vec<Entry>| -> Result<()> {
             let packed = directory(leaf)?;
-            root.push(Entry {
+            leaves.push(Entry {
                 tile_id: leaf[0].tile_id,
                 offset: end - at,
                 length: packed.len() as u32,
@@ -505,17 +514,19 @@ impl Writer {
             Ok(())
         };
         self.merged(|e| {
+            if root.len() < direct {
+                root.push(e);
+                return Ok(());
+            }
             leaf.push(e);
             if leaf.len() == leaf_size { flush(&mut leaf) } else { Ok(()) }
         })?;
-        if leaf_size == usize::MAX {
-            return Ok((directory(&leaf)?, at));
-        }
         if !leaf.is_empty() {
             flush(&mut leaf)?;
         }
         out.flush()?;
         drop(out);
+        root.append(&mut leaves);
         Ok((directory(&root)?, end))
     }
 }
@@ -719,7 +730,10 @@ mod tests {
             .collect();
         archive(&input, &all, 1000);
         run(&job(&input, &output, "a"), &Reader::open(&input).unwrap(), |_, _, _, b| Ok(b.to_vec())).unwrap();
-        assert!(Reader::open(&output).unwrap().header().leaves().1 > 0);
+        let reader = Reader::open(&output).unwrap();
+        assert!(reader.header().leaves().1 > 0);
+        // a client has the first tiles' entries with the root
+        assert!(reader.root().unwrap()[..500].iter().all(|e| e.run_length > 0));
         assert_eq!(tiles(&output), all);
     }
 }

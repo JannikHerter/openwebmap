@@ -536,10 +536,10 @@ on the box (which would compile Rust and bundle the app next to the running serv
 
 - **What CI does** (`.github/workflows/ci.yml`, job `publish-images`): for each commit on main that
   passed the checks (merges in quick succession: only the newest, [development.md](development.md#ci-runners)), `scripts/ci/build-images.sh` builds `geocoder`, `traffic`, `places`,
-  `transit`, `valhalla` (the upstream image with jemalloc, [Valhalla
-  memory](#valhalla-memory)) and `gateway` (Caddy with the Caddyfile and the built web app
-  in it), the gateway image is checked with `scripts/ci/smoke-gateway.sh`, and all six are
-  pushed as `ghcr.io/<owner>/<repo>/<service>:<commit id>`. Never a moving tag like
+  `transit`, `tiles` (the archive converter of the [tiles phase](#the-tiles-phase)), `valhalla` (the
+  upstream image with jemalloc, [Valhalla memory](#valhalla-memory)) and `gateway` (Caddy with the Caddyfile and the built web app
+  in it), the gateway image is checked with `scripts/ci/smoke-gateway.sh`, and all seven
+  are pushed as `ghcr.io/<owner>/<repo>/<service>:<commit id>`. Never a moving tag like
   `latest`: what runs is one known commit. (`buildcache` holds only the layers the next build
   reuses.)
 - **On the box** (`infra/compose.images.yml` on top of the other files). The settings live
