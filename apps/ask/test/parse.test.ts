@@ -62,6 +62,10 @@ describe("reading a question by word lists", () => {
     expect(noon).toEqual({ day: "fr", at: "12:00", until: "14:00" });
     // a talk that goes on keeps the day, not the end
     const before = read("Restaurant am Freitag von 12 Uhr bis 14 Uhr").query;
+    expect(read("and this evening?", before).query?.stops[0]?.time).toEqual({
+      day: "today",
+      at: "19:00",
+    });
     expect(read("und um 20 Uhr?", before).query?.stops[0]?.time).toEqual({
       day: "fr",
       at: "20:00",

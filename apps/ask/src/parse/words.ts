@@ -358,21 +358,28 @@ export const DAYS: Array<
 export const DAY_PARTS: Array<[string, string]> = [
   [
     "09:00",
-    "früh|morgens|am morgen|jeden morgen|vormittag|vormittags|morning|in the morning|ochtend|s ochtends|matin|le matin",
+    "früh|morgens|am morgen|jeden morgen|vormittag|vormittags|morning|in the morning|this morning|ochtend|s ochtends|vanochtend|vanmorgen|matin|le matin|ce matin",
   ],
   ["12:30", "mittag|mittags|noon|at noon|middag|tussen de middag|midi|à midi"],
-  ["15:00", "nachmittag|nachmittags|afternoon|in the afternoon|namiddag|après midi"],
+  [
+    "15:00",
+    "nachmittag|nachmittags|afternoon|in the afternoon|this afternoon|namiddag|vanmiddag|après midi|cet après midi",
+  ],
   [
     "19:00",
-    "abend|abends|evening|in the evening|tonight|avond|s avonds|vanavond|soir|le soir|ce soir",
+    "abend|abends|evening|in the evening|this evening|tonight|avond|s avonds|vanavond|soir|le soir|ce soir",
   ],
   [
     "23:00",
-    "nacht|nachts|spät|spätabends|spät abends|late|late at night|at night|night|laat|s nachts|tard|la nuit",
+    "nacht|nachts|spät|spätabends|spät abends|late|late at night|at night|night|laat|s nachts|vannacht|tard|la nuit|cette nuit",
   ],
 ];
 /** These say "today" as well. */
-export const TODAY_PARTS = new Set(["tonight", "vanavond", "ce soir"]);
+export const TODAY_PARTS = new Set(
+  "this morning|this afternoon|this evening|tonight|vanochtend|vanmorgen|vanmiddag|vanavond|vannacht|ce matin|cet après midi|ce soir|cette nuit".split(
+    "|",
+  ),
+);
 
 export const PRICED: Array<[AskPrice["of"], string]> = [
   ["coffee", "kaffee|coffee|koffie|café|cappuccino|espresso"],

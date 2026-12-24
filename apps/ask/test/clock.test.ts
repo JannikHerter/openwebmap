@@ -14,7 +14,7 @@ it("moves an hour into the evening only if the words beside it say so", () => {
     ],
     [
       "08:00",
-      "um 8 Uhr|um 8 Uhr morgens|morgens um 8|Sonntag früh um 8|8 am tonight|morgen um 8 Uhr|8h du matin|um 8 am Samstag|Frühstück um 8 Uhr|petit déjeuner à 8h|Hotel heute Nacht, um 8 Uhr Frühstück",
+      "um 8 Uhr|um 8 Uhr morgens|morgens um 8|Sonntag früh um 8|8 am tonight|morgen um 8 Uhr|8h du matin|um 8 am Samstag|Frühstück um 8 Uhr|petit déjeuner à 8h|8 am Sat|Kids Museum 8 am Near Me",
     ],
     ["16:00", "heute Nachmittag um 4 Uhr|this afternoon at 4:00|cet après-midi à 4h|um 16 Uhr"],
     ["02:00", "heute Nacht um 2 Uhr|nachts um 2|um 2 Uhr"],
@@ -49,6 +49,11 @@ it("reads until when", () => {
     ["Club Samstag Nacht bis 6 Uhr morgens", { at: "23:00", until: "06:00" }],
     ["tonight open until 5 am", { at: "23:00", until: "05:00" }],
     ["von 9 Uhr bis 11 Uhr", { at: "09:00", until: "11:00" }],
+    ["Bar von 20 Uhr bis 3 Uhr morgens", { at: "20:00", until: "03:00" }],
+    ["bar open until 3:00 in the morning", { until: "03:00" }],
+    ["bar ouvert jusqu'à 4h du matin", { until: "04:00" }],
+    ["Bar open 11:00 - 01:00", { at: "11:00", until: "01:00" }],
+    ["Pubs Open Until 12 am Near Me", { until: "00:00" }],
   ] as const)
     expect(read(q), q).toEqual(clock);
 });
@@ -56,6 +61,11 @@ it("reads until when", () => {
 it("hands back an hour nobody can place", () => {
   for (const [q, left] of [
     ["Hotel heute Nacht mit Frühstück um 8:00", ["8:00"]],
+    ["Hotel heute Nacht, um 8 Uhr Frühstück", ["8 Uhr"]],
+    ["Hotel tonight with bakery open at 7:00", ["7:00"]],
+    ["Bäcker mit Mittagstisch ab 6 Uhr", ["6 Uhr"]],
+    ["bakery with lunch from 6:30", ["6:30"]],
+    ["Lunch und Dinner ab 11 Uhr", ["11 Uhr"]],
     ["hotel tonight with breakfast at 8:00", ["8:00"]],
     ["Frühstück um 9 Uhr nach der Nacht", ["9 Uhr"]],
     ["Bäcker um 7 Uhr oder abends", ["7 Uhr"]],
@@ -74,4 +84,102 @@ it("hands back an hour nobody can place", () => {
   // after an evening "and at nine?" may be either
   expect(takeClock("und um 9 Uhr?", "20:00").unsure).toEqual(["9 Uhr"]);
   expect(takeClock("und um 21 Uhr?", "20:00").at).toBe("21:00");
+});
+
+/** Sentences made from a time: each has to be read as that time, or as an hour nobody can place. */
+it("never reads another time than the one a sentence was made from", () => {
+  const H24 = [...Array(24).keys()];
+  const between = (from: number, to: number) =>
+    H24.filter((h) => (h - from + 24) % 24 <= (to - from + 24) % 24);
+  const twelve = (h: number) => h % 12 || 12;
+  // the phrase, `H` for the hour, and the hours it can mean
+  const says: Array<[string, number[], number[]]> = [
+    // phrase, to begin at, to end at
+    ["am Morgen H|H morgens|morgens H|Sonntag früh H", between(5, 11), []],
+    [
+      "H in the morning|this morning H|H du matin|ce matin H|'s ochtends H|H 's ochtends",
+      between(5, 11),
+      [],
+    ],
+    ["H morgens|H in the morning|H du matin|H 's ochtends", [], between(1, 11)],
+    [
+      "mittags H|H mittags|Mittagessen H|lunch H|H for lunch|déjeuner H|demain midi H",
+      [12, 13, 14],
+      [13, 14, 15],
+    ],
+    [
+      "nachmittags H|heute Nachmittag H|H nachmittags|this afternoon H|H in the afternoon|cet après-midi H|'s middags H",
+      between(13, 18),
+      between(14, 18),
+    ],
+    [
+      "heute Abend H|H abends|Samstagabend H|abends in Ulm H|Friday evening H|H in the evening|ce soir H|H du soir|vanavond H|H 's avonds",
+      between(17, 23),
+      between(20, 24 % 24),
+    ],
+    ["tonight H|Friday night H|H tonight|tonight near me H", between(19, 23), between(21, 2)],
+    ["heute Nacht H|H nachts|la nuit H|'s nachts H", between(22, 4), between(0, 6)],
+    ["dinner H|Abendessen H|dîner H|avondeten H", between(17, 21), []],
+  ];
+  const around = [
+    "",
+    " in Ulm",
+    " near me",
+    " With Live Music",
+    " mit Kindern",
+    " am Samstag",
+    ", vegan",
+  ];
+  const clock = (h: number) => `${String(h).padStart(2, "0")}:00`;
+  const typed = (h: number, exact: boolean) =>
+    exact
+      ? [clock(h), ...(h > 12 ? [`${h} Uhr`, `${h}h`] : [])]
+      : ["Uhr", "h", " uur", " o'clock"].map((u) => `${twelve(h)}${u}`.replace("Uhr", " Uhr"));
+  let read = 0;
+  let all = 0;
+  const wrong: string[] = [];
+  const check = (q: string, want: { at?: string; until?: string }) => {
+    all++;
+    const got = takeClock(q);
+    if (got.unsure.length) return;
+    // (with only an end in the small hours, the night before it goes along)
+    const at =
+      want.at ?? (got.at === "23:00" && want.until && want.until < "12:00" ? "23:00" : undefined);
+    if (got.at === at && got.until === want.until) read++;
+    else
+      wrong.push(
+        `${q}: ${got.at ?? ""}–${got.until ?? ""}, not ${want.at ?? ""}–${want.until ?? ""}`,
+      );
+  };
+  for (const more of around) {
+    for (const [phrases, begins, ends] of says)
+      for (const phrase of phrases.split("|")) {
+        const say = (words: string) => `Restaurant ${phrase.replace("H", words)}${more}`;
+        for (const h of begins)
+          for (const time of [...typed(h, false), ...typed(h, true)])
+            for (const word of ["um", "at", "à", "om"])
+              check(say(`${word} ${time}`), { at: clock(h) });
+        for (const h of ends)
+          for (const time of [...typed(h, false), ...typed(h, true)])
+            for (const word of ["bis", "until", "jusqu'à", "tot"])
+              check(say(`${word} ${time}`), { until: clock(h) });
+      }
+    for (const h of H24) {
+      const pm = `${twelve(h)} ${h < 12 ? "am" : "pm"}`;
+      for (const word of ["at", "from", "around"])
+        check(`Bar ${word} ${pm}${more}`, { at: clock(h) });
+      check(`Bar until ${pm}${more}`, { until: clock(h) });
+      // a span on the 24 hour clock, and one whose end is the next such hour
+      for (const n of [1, 3, 6, 9, 11]) {
+        const to = (h + n) % 24;
+        const want = { at: clock(h), until: clock(to) };
+        check(`Bar ${clock(h)} - ${clock(to)}${more}`, want);
+        check(`Bar von ${clock(h)} bis ${clock(to)}${more}`, want);
+        check(`Bar from ${pm} to ${twelve(to)} ${to < 12 ? "am" : "pm"}${more}`, want);
+        if (h > 12) check(`Bar von ${h} Uhr bis ${twelve(to)} Uhr${more}`, want);
+      }
+    }
+  }
+  expect(wrong).toEqual([]);
+  expect(read / all).toBeGreaterThan(0.85);
 });

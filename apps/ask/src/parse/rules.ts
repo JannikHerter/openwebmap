@@ -80,10 +80,16 @@ learn(W.BESIDE, { is: "beside" });
 learn(W.STOP, { is: "stop" });
 learn(W.NOT, { is: "not" });
 /** Where the next stop begins, in the question as typed. */
-const THEN = new RegExp(
-  `(?<!\\p{L})(?:${W.THEN.split("|").join("|").replaceAll(" ", "\\s+")})(?!\\p{L})`,
-  "iu",
-);
+const THEN = new RegExp(`(?<!\\p{L})(?:${W.THEN.replaceAll(" ", "\\s+")})(?!\\p{L})`, "giu");
+function thenAt(text: string): number {
+  // (not "Dann Kino …", "après 20h" or "après-midi")
+  const then = [...text.matchAll(THEN)].find(
+    (m) =>
+      /\p{L}/u.test(text.slice(0, m.index)) &&
+      !/^\P{L}*\d|^[ -]midi/iu.test(text.slice(m.index + m[0].length)),
+  );
+  return then?.index ?? Number.POSITIVE_INFINITY;
+}
 const GO_ON = new Set(W.GO_ON.split("|").map((p) => foldWords(p).join(" ")));
 
 /** German, Dutch and French endings: "vegane", "ruhiges", "barrierefreien". */
@@ -588,9 +594,14 @@ export function parseRules(question: string, previous?: AskQuery, lexicon?: Lexi
   const words = lexicon ?? { isDish: () => false };
   const left: string[] = [];
   const price = takePrice(question.slice(0, 500));
-  const clock = takeClock(price.rest, previous?.stops.at(-1)?.time?.at);
+  const asked = pieces(tokensOf(price.rest));
+  const talked = previous?.stops.at(-1)?.time?.at;
+  const clock = takeClock(
+    price.rest,
+    talked === "now" || startsAnew(asked) || asked.some(saysDay) ? undefined : talked,
+  );
   // "Kino, dann Bar bis 2 Uhr": the hours are the first stop's, another one's have no place here
-  const then = THEN.exec(price.rest)?.index ?? Number.POSITIVE_INFINITY;
+  const then = thenAt(price.rest);
   const later = (more: number) => clock.said.filter((s) => more > 1 && s.index > then);
   const all = pieces(tokensOf(clock.rest));
   // one stop after the other: "Frühstück, dann Museum"
