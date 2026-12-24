@@ -459,7 +459,10 @@ the first lists 27 are pushed off in that way: paging on finds all of them. No e
 - **Connections.** 2,100 questions near the border: of 11,469 connections 18 (0.16 %) have no equally good one within two
   minutes any more, all 18 with tram D. 3,322 connections of the new lists beat today's.
 - **Boards.** 1,500 places near the border, two whole days, 1.12 million departures: none missing but 119 of tram D, 460 a minute or two off. 271 more
-  second listings than today's 287: stops over 150 m apart in the two files, loops, two French files with the same bus.
+  second listings than today's 287, and why the boards' rules leave them: one file has the bus to its end and the other a round trip or only a part
+  of the way (169: Forbach's line 30, there and back in the French file, is 105 of them; coaches that a city's file has to its border), the stop is 150 to 225 m away
+  in the other file (60: Évian, Annemasse), DELFI calls SNCF's coach only "Bus" (30), and coupled trains with two numbers and two
+  destinations (12, not double at all).
   MOTIS itself has 7,690 trips of the six days twice that it had once before; the boards' rules hide the others.
 - **Occupancy forecasts.** All 49,162 sections with one still have it.
 - **Elsewhere.** 6,101 stops more than about 20 km from France's, and around Rotterdam, Amsterdam and Schiphol, two whole days: all 249,204 departures the same.
