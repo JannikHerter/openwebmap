@@ -360,3 +360,9 @@ round trip). While typing the web app itself reads only `name`, `brand`, `wikida
 What typing gains is being measured with packs that lack them (`t3/trial-pack-details`).
 
 The new writer's pack of Benelux and western Germany: 2,011,373,250 bytes against 2,011,292,394 before (+81 kB, the words of rare streets).
+
+## The reviewed reader and writer against the server and the old ones (25 December, run 51684952638)
+
+Pack of Benelux and western Germany; `work/engine/search/time/pack-compare.md`, `reverse-differ.mjs` sorts the differences. **0 of 4,396 searches changed** by the reader's or the writer's fixes. **#915: 0 of 7,196 questions differ.**
+`/reverse` against the server, 2,800 questions at 350 places: only rounding (coordinates to a metre: swaps of places at most 0.6 m apart) and streets with more than 64 points (3 of 350 places: Oldenzaalsestraat, Maasvlakteweg).
+To tell Moonshot 11 when the PC is on, with the four `radius=5` answers.

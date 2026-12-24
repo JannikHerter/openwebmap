@@ -1,6 +1,6 @@
 # Engine · OpenWebMap without a server (Moonshot 1, lead)
 
-Updated 2026-12-24, last change 23:40 on the laptop. Branch `t3/moonshot-engine` (pushed; the search delegate works in it), first PR on `t3/engine-foundation` (#803). Contract: [CONTRACT.md](CONTRACT.md) 0.17.
+Updated 2026-12-25, last change 01:10 on the laptop. Branch `t3/moonshot-engine` (pushed; the search delegate works in it), first PR on `t3/engine-foundation` (#803). Contract: [CONTRACT.md](CONTRACT.md) 0.17.
 
 ## What works
 
@@ -47,6 +47,8 @@ The lead goes on from the laptop. Notes and scripts are on the branch `t3/engine
   a modelled network and a slow CPU, then takes away one cause at a time (`trial/sim.mjs`). The pack is kept as the run's artifact `pack` for 14 days; `trial/pack-run` with the run's id uses it again.
 - `t3/search-shared-blocks`: blocks taken apart once for all questions (each letter asks up to four, which unpack the same places again). `t3/trial-search-variants` tests it on a runner: **computing a letter less than half, the last letter 384 -> 151 ms on a fast network, same answers** (engine-search.md, "Less computing"). 198,275 B with Brotli (limit 200,000). **#915**, on #906: with addresses' words found once the last letter is 107 ms (140 with the blocks alone, in one run). First review: a damaged file could fill the memory through the shelf; fixed in 3cb4dc5cf. Against #906 in one run: last letter 225 -> 109 ms, second search 251 -> 85, memory 101 -> 63 MB at most. On slow networks the bytes of the question near the map are left: areas and tree, for format 5.
 - **Where the time goes (22:57): on a fast network computing, on a slow one bytes and then computing; round trips hardly matter** (engine-search.md, "Taken apart"). So first less computing, then fewer bytes at the second letter; format 5 only for Europe's size.
+- **#905, #906, #915 are compared on a large pack** (run 51684952638): 0 of 4,396 searches changed, #915 0 of 7,196, `/reverse` as the server's but for rounding and very long streets. All three only wait for #884, #901 and the owner.
+- **Fewer bytes:** the extra tags are 37 % of the areas' lists and 24 % of the tree, five times for each place. `t3/trial-pack-details` measures what typing gains without them (format 5).
 - To do when the PC is on again: tell Moonshot 11 about `/reverse` (their thread is there), copy these notes back.
 
 **State at the shutdown:** everything pushed, no process and no GitHub run of this thread going.
