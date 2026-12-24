@@ -14,6 +14,7 @@ use owm_living::model::{Kind, Member, Node, ObjId, Object, Pos, Relation, Tags, 
 use owm_living::osc::Change;
 use owm_living::pbf::Header;
 use owm_living::places;
+use owm_living::region::{Picked, Region};
 use owm_living::store::{Store, compare};
 use owm_living::tile::TileId;
 use owm_living::tiles;
@@ -290,6 +291,46 @@ fn compare_states(name: &str, old: &[Object], new: &[Object]) {
     let state = old.iter().chain(new).map(|o| (o.id(), o.clone())).collect();
     let result = compare(&store, &rebuilt(&state, format!("{name}-clean"), true)).unwrap();
     assert!(result.different.is_empty(), "{name}: {} blocks differ", result.different.len());
+}
+
+#[test]
+fn a_region_takes_minutes_one_by_one_or_all_together() {
+    // a third of the random nodes are outside of it
+    let square = "square\n1\n -170 -85\n 6.1 -85\n 6.1 85\n -170 85\nEND\nEND\n";
+    let region = Region::parse(square).unwrap();
+    let (mut taken, mut all) = (0, 0);
+    for seed in 0..60 {
+        let mut random = Random { state: 7000 + seed, map: false };
+        let mut stores = [1, 4, 12].map(|n| (n, Store::open(&dir(format!("minutes-{seed}-{n}"))).unwrap()));
+        let minutes: Vec<Vec<Change>> = (0..12)
+            .map(|_| {
+                let mut change = |_| match random.below(4) {
+                    0 => Change::Delete(random.id()),
+                    _ => Change::Set(random.object()),
+                };
+                (0..8).map(&mut change).collect()
+            })
+            .collect();
+        for (n, store) in &mut stores {
+            for together in minutes.chunks(*n) {
+                let mut picked = Picked::new(store, &region);
+                together.iter().for_each(|minute| picked.add(minute.clone()).unwrap());
+                let changes = picked.finish();
+                (taken, all) = (taken + changes.len(), all + together.iter().map(Vec::len).sum::<usize>());
+                let delta = apply(store, changes).unwrap();
+                places::update(store, &delta).unwrap();
+                store.kv.commit().unwrap();
+            }
+        }
+        let [(_, one), (n, four), (m, twelve)] = &stores;
+        for (n, other) in [(n, four), (m, twelve)] {
+            let result = compare(one, other).unwrap();
+            assert!(result.different.is_empty(), "seed {seed}, {n} together: {:?}", result.different);
+        }
+        stores.iter().for_each(|(n, _)| drop(std::fs::remove_dir_all(dir(format!("minutes-{seed}-{n}")))));
+    }
+    // it picks, and not nothing
+    assert!(taken * 5 > all && taken * 5 < all * 4, "{taken} of {all}");
 }
 
 fn tags(list: &[(&str, &str)]) -> Tags {

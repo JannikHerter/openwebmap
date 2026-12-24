@@ -53,9 +53,6 @@ pub const SECTIONS: [Section; 9] = [
 pub type Key = (Section, u64);
 
 const MAGIC: &[u8; 8] = b"OWMLIV01";
-/// More packs than this are merged into one.
-const MOST_PACKS: usize = 8;
-
 #[derive(Clone, Copy)]
 struct Place {
     offset: u64,
@@ -73,6 +70,11 @@ impl Pack {
     fn find(&self, key: Key) -> Option<Place> {
         let at = self.blocks.binary_search_by_key(&key, |b| b.0).ok()?;
         Some(self.blocks[at].1)
+    }
+
+    /// Bytes of its blocks.
+    fn size(&self) -> u64 {
+        self.blocks.last().map_or(0, |(_, place)| place.offset + place.len as u64)
     }
 
     fn read(&self, place: Place) -> io::Result<Vec<u8>> {
@@ -232,6 +234,10 @@ impl Kv {
     pub fn commit(&mut self) -> io::Result<(usize, u64)> {
         self.lock()?;
         let changed = std::mem::take(&mut self.changed);
+        if changed.is_empty() && !self.packs.is_empty() {
+            self.write_manifest()?;
+            return Ok((0, 0));
+        }
         let mut writer = PackWriter::create(&self.dir, &mut self.next)?;
         // the first pack hides nothing: a removed block needs no mark
         for (key, data) in changed.iter().filter(|(_, data)| data.is_some() || !self.packs.is_empty()) {
@@ -240,11 +246,28 @@ impl Kv {
         let (pack, size) = writer.finish(&self.dir)?;
         let written = (pack.blocks.len(), size);
         self.packs.push(pack);
-        if self.packs.len() > MOST_PACKS {
-            self.merge()?;
-        }
+        self.merge_small()?;
         self.write_manifest()?;
         Ok(written)
+    }
+
+    /// Another store with the same content, which goes its own way from here on. The packs are shared (hard links):
+    /// it costs no space until the two differ.
+    pub fn fork(&mut self, dir: &Path, sequence: u64) -> io::Result<Kv> {
+        // so that no pack goes away meanwhile
+        self.lock()?;
+        let mut fork = Kv::open(dir)?;
+        if !fork.packs.is_empty() {
+            return Err(io::Error::new(io::ErrorKind::AlreadyExists, "there is a store already"));
+        }
+        fork.lock()?;
+        for pack in &self.packs {
+            fs::hard_link(self.dir.join(&pack.name), dir.join(&pack.name))?;
+            fork.packs.push(open_pack(dir, &pack.name)?);
+        }
+        (fork.next, fork.sequence, fork.tiles) = (self.next, sequence, self.tiles.clone());
+        fork.write_manifest()?;
+        Ok(fork)
     }
 
     /// For the first pack, which is written block by block: a whole country doesn't fit into memory.
@@ -259,14 +282,31 @@ impl Kv {
         Ok(())
     }
 
-    /// Puts all packs into one.
-    fn merge(&mut self) -> io::Result<()> {
-        let mut writer = PackWriter::create(&self.dir, &mut self.next)?;
-        for key in self.keys() {
-            let data = self.get_committed(key)?.ok_or_else(|| broken("a block is gone"))?;
-            writer.add(key, &data)?;
+    /// Puts the newest packs into one, as long as the next older one isn't twice as large. So there are few packs
+    /// (each at least twice as large as the ones after it together), and a large one is rarely written again: a
+    /// change every minute doesn't move the whole store.
+    fn merge_small(&mut self) -> io::Result<()> {
+        let sizes: Vec<u64> = self.packs.iter().map(Pack::size).collect();
+        let (mut first, mut size) = (sizes.len() - 1, sizes[sizes.len() - 1]);
+        while first > 0 && sizes[first - 1] < 2 * size {
+            first -= 1;
+            size += sizes[first];
         }
-        self.packs = vec![writer.finish(&self.dir)?.0];
+        if first + 1 == sizes.len() {
+            return Ok(());
+        }
+        // the newest one that has a block counts
+        let mut places: BTreeMap<Key, (usize, Place)> = BTreeMap::new();
+        for (n, pack) in self.packs.iter().enumerate().skip(first) {
+            places.extend(pack.blocks.iter().map(|(key, place)| (*key, (n, *place))));
+        }
+        let mut writer = PackWriter::create(&self.dir, &mut self.next)?;
+        // that a block is gone has to be known as long as an older pack may have it
+        for (key, (n, place)) in places.into_iter().filter(|(_, (_, place))| place.len > 0 || first > 0) {
+            writer.add(key, &self.packs[n].read(place)?)?;
+        }
+        self.packs.truncate(first);
+        self.packs.push(writer.finish(&self.dir)?.0);
         Ok(())
     }
 
@@ -423,6 +463,53 @@ mod tests {
             assert_eq!(kv.numbers(Section::Objects, 8, 100 + i), vec![100 + i]);
         }
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_large_pack_is_not_written_again_for_small_changes() {
+        let dir = dir("large");
+        let mut kv = Kv::open(&dir).unwrap();
+        (0..1000).for_each(|i| kv.put((Section::Objects, i), vec![1; 100]).unwrap());
+        kv.commit().unwrap();
+        let first = kv.packs[0].name.clone();
+        for i in 0..200u64 {
+            // every third one takes a block away
+            let data = if i % 3 == 0 { Vec::new() } else { vec![2 + (i % 200) as u8; 100] };
+            kv.put((Section::Objects, i % 50), data).unwrap();
+            kv.commit().unwrap();
+            assert!(kv.packs[0].name == first && kv.packs.len() <= 8, "{} packs", kv.packs.len());
+        }
+        let kv = Kv::open(&dir).unwrap();
+        for i in 150..200u64 {
+            let data = kv.get((Section::Objects, i % 50)).unwrap();
+            assert_eq!(data.map(|d| d[0]), (i % 3 != 0).then_some(2 + i as u8));
+        }
+        assert_eq!(kv.keys().len(), 1000 - (150..200).filter(|i| i % 3 == 0).count());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_fork_goes_its_own_way() {
+        let (dir, other) = (dir("base"), dir("fork"));
+        let mut base = Kv::open(&dir).unwrap();
+        base.put((Section::Objects, 1), vec![1]).unwrap();
+        base.commit().unwrap();
+        let mut fork = base.fork(&other, 77).unwrap();
+        for i in 2..20 {
+            fork.put((Section::Objects, 1), vec![i]).unwrap();
+            fork.commit().unwrap();
+            base.put((Section::Objects, 2), vec![i; 9]).unwrap();
+            base.commit().unwrap();
+        }
+        let (base, fork) = (Kv::open(&dir).unwrap(), Kv::open(&other).unwrap());
+        assert_eq!((base.sequence, fork.sequence), (0, 77));
+        assert_eq!(base.get((Section::Objects, 1)).unwrap().as_deref(), Some(&[1][..]));
+        assert_eq!(fork.get((Section::Objects, 1)).unwrap().as_deref(), Some(&[19][..]));
+        assert_eq!(fork.keys(), vec![(Section::Objects, 1)]);
+        // it doesn't write over a store
+        assert!(Kv::open(&dir).unwrap().fork(&other, 0).is_err());
+        fs::remove_dir_all(dir).unwrap();
+        fs::remove_dir_all(other).unwrap();
     }
 
     #[test]

@@ -8,8 +8,10 @@ use owm_living::base::Base;
 use owm_living::build::build;
 use owm_living::draw::MAX_ZOOM;
 use owm_living::kv::{Section, TilesFrom};
-use owm_living::osc;
-use owm_living::store::{Store, compare};
+use owm_living::model::Object;
+use owm_living::osc::{self, Change};
+use owm_living::region::{Picked, Region};
+use owm_living::store::{Store, compare, different_objects};
 use owm_living::tile::TileId;
 use owm_living::{far, places, pmtiles, tiles};
 
@@ -17,6 +19,10 @@ const USAGE: &str = "owm-living: OSM as a store that takes OSM's changes
 
   build <file.osm.pbf> <store> [<parts>]   a new store (more parts: slower, less memory)
   apply <store> <changes.osc.gz>…          take change files, in this order, one version each
+  fork <store> <new store> <sequence>      a second store that starts as the first one: for the planet's minutely changes, with
+                                           the sequence of the last one the first store has for sure
+  minutes <store> <region.poly> <n> <sequence.osc.gz>…
+                                           take the planet's minutely change files that follow, n at a time
   tiles <store> [<base.pmtiles> [<zoom>]]  draw the map's tiles (from this zoom on), with the ocean and the landcover
                                            out of <base>; `apply` keeps them up to date from then on
   tile <store> <z> <x> <y> <file.mvt>      write one tile to a file
@@ -31,6 +37,10 @@ fn main() -> ExitCode {
         ["build", pbf, dir] => run_build(pbf, dir, 1),
         ["build", pbf, dir, parts] => run_build(pbf, dir, parts.parse().unwrap_or(1).max(1)),
         ["apply", dir, ref files @ ..] if !files.is_empty() => run_apply(dir, files),
+        ["fork", dir, new, sequence] => run_fork(dir, new, sequence),
+        ["minutes", dir, region, n, ref files @ ..] if !files.is_empty() => {
+            run_minutes(dir, region, n, files)
+        }
         ["tiles", dir] => run_tiles(dir, None, 0),
         ["tiles", dir, base] => run_tiles(dir, Some(base), 0),
         ["tiles", dir, base, z] => run_tiles(dir, Some(base), z.parse().unwrap_or(0)),
@@ -74,42 +84,88 @@ fn run_build(pbf: &str, dir: &str, parts: usize) -> io::Result<bool> {
 
 fn run_apply(dir: &str, files: &[&str]) -> io::Result<bool> {
     let mut store = Store::open(Path::new(dir))?;
-    let from = store.kv.tiles.clone();
-    let base = from.as_ref().map(open_base).transpose()?.flatten();
+    let base = open_base(&store)?;
     for file in files {
         let start = Instant::now();
         let changes = osc::read(Path::new(file))?;
-        let n = changes.len();
-        let read = start.elapsed();
-        let delta = apply(&mut store, changes)?;
-        places::update(&mut store, &delta)?;
-        let applied = start.elapsed();
-        let drawn = match &from {
-            Some(from) => tiles::update(&mut store, base.as_ref(), &delta, from.first_zoom)?,
-            None => Default::default(),
-        };
-        let tiled = start.elapsed();
-        store.kv.sequence += 1;
-        let (blocks, bytes) = store.kv.commit()?;
+        let sequence = store.kv.sequence + 1;
+        println!("{file}: {}", take(&mut store, base.as_ref(), changes, sequence, start)?);
+    }
+    Ok(true)
+}
+
+/// Takes changes into the store and everything that is made from it.
+fn take(
+    store: &mut Store,
+    base: Option<&Base>,
+    changes: Vec<Change>,
+    sequence: u64,
+    start: Instant,
+) -> io::Result<String> {
+    let n = changes.len();
+    let read = start.elapsed();
+    let delta = apply(store, changes)?;
+    places::update(store, &delta)?;
+    let applied = start.elapsed();
+    let drawn = match store.kv.tiles.as_ref().map(|t| t.first_zoom) {
+        Some(first_zoom) => tiles::update(store, base, &delta, first_zoom)?,
+        None => Default::default(),
+    };
+    let tiled = start.elapsed();
+    store.kv.sequence = sequence;
+    let (blocks, bytes) = store.kv.commit()?;
+    Ok(format!(
+        "{n} changes, {} objects differ, {} drawn again, {} tiles drawn, {} differ, {blocks} blocks, {:.2} MB, ms: {} read, {} apply, {} tiles, {} commit",
+        delta.before.len(),
+        drawn.objects,
+        drawn.tiles,
+        drawn.changed,
+        bytes as f64 / 1e6,
+        read.as_millis(),
+        (applied - read).as_millis(),
+        (tiled - applied).as_millis(),
+        (start.elapsed() - tiled).as_millis()
+    ))
+}
+
+fn run_fork(dir: &str, new: &str, sequence: &str) -> io::Result<bool> {
+    let sequence = sequence.parse().map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
+    Store::open(Path::new(dir))?.kv.fork(Path::new(new), sequence)?;
+    info(new)
+}
+
+/// The files' names are their sequence numbers. None may be missing: a gap would stay for good.
+fn run_minutes(dir: &str, region: &str, n: &str, files: &[&str]) -> io::Result<bool> {
+    let region = Region::parse(&std::fs::read_to_string(region)?)?;
+    let mut store = Store::open(Path::new(dir))?;
+    let base = open_base(&store)?;
+    for files in files.chunks(n.parse().unwrap_or(1).max(1)) {
+        let (start, mut sequence, mut all) = (Instant::now(), store.kv.sequence, 0);
+        let mut picked = Picked::new(&store, &region);
+        for file in files {
+            let name = Path::new(file).file_name().unwrap_or_default().to_string_lossy();
+            if name.split('.').next().and_then(|n| n.parse().ok()) != Some(sequence + 1) {
+                let what = format!("{file} isn't the next one after {sequence}");
+                return Err(io::Error::new(io::ErrorKind::InvalidInput, what));
+            }
+            sequence += 1;
+            let changes = osc::read(Path::new(file))?;
+            all += changes.len();
+            picked.add(changes)?;
+        }
+        let changes = picked.finish();
         println!(
-            "{file}: {n} changes, {} objects differ, {} drawn again, {} tiles drawn, {} differ, {blocks} blocks, {:.2} MB, ms: {} read, {} apply, {} tiles, {} commit",
-            delta.before.len(),
-            drawn.objects,
-            drawn.tiles,
-            drawn.changed,
-            bytes as f64 / 1e6,
-            read.as_millis(),
-            (applied - read).as_millis(),
-            (tiled - applied).as_millis(),
-            (start.elapsed() - tiled).as_millis()
+            "{sequence}: {all} on the planet, {}",
+            take(&mut store, base.as_ref(), changes, sequence, start)?
         );
     }
     Ok(true)
 }
 
 /// The archive the store's tiles were drawn with. Another one, even at the same place, would mix the two.
-fn open_base(from: &TilesFrom) -> io::Result<Option<Base>> {
-    let Some((fingerprint, path)) = &from.base else { return Ok(None) };
+fn open_base(store: &Store) -> io::Result<Option<Base>> {
+    let base = store.kv.tiles.as_ref().and_then(|from| from.base.as_ref());
+    let Some((fingerprint, path)) = base else { return Ok(None) };
     let base = Base::open(Path::new(path))?;
     if base.fingerprint != *fingerprint {
         let what =
@@ -170,6 +226,12 @@ fn run_compare(a: &str, b: &str) -> io::Result<bool> {
     println!("{} blocks, {} differ", result.blocks, result.different.len());
     for key in result.different.iter().take(20) {
         println!("  {key:?}");
+    }
+    let objects = different_objects(&a, &b, &result.different)?;
+    println!("{} objects differ", objects.len());
+    for [a, b] in objects.iter().take(50) {
+        let what = |o: &Option<Object>| o.as_ref().map_or("not there".into(), |o| format!("{o:?}"));
+        println!("  {}\n  {}\n", what(a), what(b));
     }
     Ok(result.different.is_empty())
 }
