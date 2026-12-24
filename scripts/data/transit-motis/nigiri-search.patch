@@ -440,10 +440,10 @@ index 00000000..5e7e9bb6
 +}  // namespace nigiri::routing
 diff --git a/include/nigiri/routing/raptor/quick_search.h b/include/nigiri/routing/raptor/quick_search.h
 new file mode 100644
-index 00000000..b2cb71e9
+index 00000000..5e565d5b
 --- /dev/null
 +++ b/include/nigiri/routing/raptor/quick_search.h
-@@ -0,0 +1,167 @@
+@@ -0,0 +1,171 @@
 +#pragma once
 +
 +#include <cstdint>
@@ -455,6 +455,7 @@ index 00000000..b2cb71e9
 +
 +#include "utl/helpers/algorithm.h"
 +
++#include "nigiri/for_each_meta.h"
 +#include "nigiri/routing/lower_bounds.h"
 +#include "nigiri/routing/query.h"
 +#include "nigiri/routing/raptor/lines_to_dest.h"
@@ -553,8 +554,7 @@ index 00000000..b2cb71e9
 +  auto const n_days = std::abs((latest - t).count()) / 1440 + 2;
 +
 +  auto first = kFwd ? latest + duration_t{1} : latest - duration_t{1};
-+  for (auto const& o : offsets) {
-+    auto const l = o.target();
++  auto const add_stop = [&](offset const& o, location_idx_t const l) {
 +    auto const walk = kDep ? -o.duration() : o.duration();
 +    auto const [first_day, _] = tt.day_idx_mam(t - walk);
 +    auto const add = [&](unixtime_t const event) {
@@ -604,6 +604,10 @@ index 00000000..b2cb71e9
 +                      });
 +      }
 +    }
++  };
++  for (auto const& o : offsets) {
++    for_each_meta(tt, location_match_mode::kIntermodal, o.target(),
++                  [&](location_idx_t const l) { add_stop(o, l); });
 +  }
 +  return is_better(first, soon)     ? std::optional{t}
 +         : is_better(latest, first) ? std::nullopt
@@ -2545,7 +2549,7 @@ index f150d66a..7696cb09 100644
    auto const is_wheelchair = q.prf_idx_ == kWheelchairProfile;
  
 diff --git a/src/routing/raptor/pong.cc b/src/routing/raptor/pong.cc
-index 914c6a2d..3f3570a2 100644
+index 914c6a2d..78c3ed73 100644
 --- a/src/routing/raptor/pong.cc
 +++ b/src/routing/raptor/pong.cc
 @@ -17,6 +17,7 @@
@@ -2641,7 +2645,7 @@ index 914c6a2d..3f3570a2 100644
      }
    }
    lb_time += std::chrono::steady_clock::now() - pong_lb_start;
-@@ -211,10 +216,25 @@ routing_result pong(timetable const& tt,
+@@ -211,10 +216,24 @@ routing_result pong(timetable const& tt,
  
    q.flip_dir();
  
@@ -2650,9 +2654,8 @@ index 914c6a2d..3f3570a2 100644
 +  // search back finds who leaves last. Those with fewer lines that take longer
 +  // come at the end.
 +  //
-+  // Each start time looks for itself: that nobody arrived before t doesn't mean
-+  // that nobody who starts later does. A stop reached on foot hides the
-+  // vehicles that get there after that, with all walks from there.
++  // Whoever starts later isn't there earlier, so the next start time goes on
++  // from what is known: these three.
 +  auto lines = lines_to_dest{};
 +  auto last_start = std::optional<unixtime_t>{};
 +  auto first_arrival = std::optional<unixtime_t>{};  // for last_start
@@ -2667,7 +2670,7 @@ index 914c6a2d..3f3570a2 100644
    auto result = routing_result{
        .journeys_ = &s_state.results_,
        .interval_ = search_interval,
-@@ -231,6 +251,18 @@ routing_result pong(timetable const& tt,
+@@ -231,6 +250,18 @@ routing_result pong(timetable const& tt,
    auto const is_validated = [&](journey const& j) {
      return is_better(j.dest_time_, start_time);
    };
@@ -2686,7 +2689,7 @@ index 914c6a2d..3f3570a2 100644
    auto const get_result_count = [&](bool const include_too_slow) {
      return utl::count_if(*result.journeys_, [&](journey const& j) {
        return is_validated(j) &&
-@@ -259,120 +291,414 @@ routing_result pong(timetable const& tt,
+@@ -259,120 +290,425 @@ routing_result pong(timetable const& tt,
                 q.via_stops_, q.max_start_offset_, q.start_match_mode_,
                 q.use_start_footpaths_, starts, false, q.prf_idx_,
                 q.transfer_time_settings_);
@@ -2794,29 +2797,14 @@ index 914c6a2d..3f3570a2 100644
 -            return pong_j.transfers_ == ping_j.transfers_ &&
 -                   pong_j.start_time_ == ping_j.dest_time_;
 -          });
--
--      if (match == end(s_state.results_)) {
--        throw utl::fail(
--            "no pong for transfers={}, start_time={} found, journeys={}",
--            ping_j.transfers_, ping_j.dest_time_,
--            s_state.results_.els_ | std::views::transform(to_tuple));
--      }
--
--      trace_pong("---- HIT [updating ping start time {} -> {}]\n",
--                 ping_j.start_time_, match->dest_time_);
--      if (!match->is_reconstructed_ && !match->error_) {
--        po.reconstruct(q, *match);
 +    };
 +    auto next = std::optional<unixtime_t>{};
 +    auto const set_next = [&](unixtime_t const departure) {
 +      auto const after = departure + duration_t{kFwd ? 1 : -1};
 +      if (!next.has_value() || is_better(after, *next)) {
 +        next = after;
-       }
--      ping_j.start_time_ = match->dest_time_;
-     };
--    for (auto& ping_j : ping_results) {
--      trace_pong("-- PING RESULT: {}", to_tuple(ping_j));
++      }
++    };
 +    auto const run_pongs = [&]() {
 +      utl::erase_if(ping_results, [&](journey const& x) {
 +        auto const dominated = result.journeys_->is_dominated(x);
@@ -2832,17 +2820,18 @@ index 914c6a2d..3f3570a2 100644
 +        return a.transfers_ > b.transfers_;
 +      });
  
+-      if (match == end(s_state.results_)) {
+-        throw utl::fail(
+-            "no pong for transfers={}, start_time={} found, journeys={}",
+-            ping_j.transfers_, ping_j.dest_time_,
+-            s_state.results_.els_ | std::views::transform(to_tuple));
 +      // ----
 +      // PONG
 +      // ----
-       if constexpr (kPruneWithPingBounds) {
--        pong.set_bounds(ping_j.transfers_ + 1U);
++      if constexpr (kPruneWithPingBounds) {
 +        // Turns the round times of the ping search into bounds.
 +        ping.fill_bounds(ping_results.begin()->transfers_ + std::size_t{1U});
        }
--      run_pong(pong, ping_j);
--    }
--    q.flip_dir();
 +      q.flip_dir();
 +      pong.reset_arrivals();
 +      auto const run_pong = [&](auto& po, journey& ping_j) {
@@ -2881,16 +2870,20 @@ index 914c6a2d..3f3570a2 100644
 +      }
 +      q.flip_dir();
  
--    // NEXT
--    auto const first_it =
--        utl::min_element(ping_results, [&](journey const& a, journey const& b) {
--          return is_better(a.start_time_, b.start_time_);
--        });
--    auto const next = first_it->start_time_ + duration_t{kFwd ? 1 : -1};
+-      trace_pong("---- HIT [updating ping start time {} -> {}]\n",
+-                 ping_j.start_time_, match->dest_time_);
+-      if (!match->is_reconstructed_ && !match->error_) {
+-        po.reconstruct(q, *match);
 +      for (auto const& j : ping_results) {
 +        set_next(j.start_time_);
-+      }
-+    };
+       }
+-      ping_j.start_time_ = match->dest_time_;
+     };
+-    for (auto& ping_j : ping_results) {
+-      trace_pong("-- PING RESULT: {}", to_tuple(ping_j));
+-
+-      if constexpr (kPruneWithPingBounds) {
+-        pong.set_bounds(ping_j.transfers_ + 1U);
 +    auto done = false;
 +    if constexpr (kQuickSearch) {
 +      if (quick_search && !starts.empty()) {
@@ -2956,6 +2949,11 @@ index 914c6a2d..3f3570a2 100644
 +          pong.execute(arrival, q.max_transfers_, start_time,
 +                       s_state.results_);
 +          count_pong();
++          // Without bounds, also those who would have to leave too early.
++          utl::erase_if(s_state.results_, [&](journey const& j) {
++            return j.start_time_ == arrival && !j.is_reconstructed_ &&
++                   !j.error_ && is_better(j.dest_time_, start_time);
++          });
 +          for (auto& j : s_state.results_) {
 +            if (j.start_time_ == arrival && !j.is_reconstructed_ &&
 +                !j.error_) {
@@ -3065,6 +3063,12 @@ index 914c6a2d..3f3570a2 100644
 +          }
 +        };
 +
++        if (!q.td_start_.empty()) {
++          // The way to the first stop may be quicker later.
++          last_start.reset();
++          first_arrival.reset();
++          nobody_until.reset();
++        }
 +        if (!first_arrival.has_value() ||
 +            first_arrival != get_known(kManyLines)) {
 +          first_arrival = search_by_time();
@@ -3156,8 +3160,17 @@ index 914c6a2d..3f3570a2 100644
 +          first_arrival = std::nullopt;
 +        }
 +        last_start = start_time;
-+      }
-+    }
+       }
+-      run_pong(pong, ping_j);
+     }
+-    q.flip_dir();
+-
+-    // NEXT
+-    auto const first_it =
+-        utl::min_element(ping_results, [&](journey const& a, journey const& b) {
+-          return is_better(a.start_time_, b.start_time_);
+-        });
+-    auto const next = first_it->start_time_ + duration_t{kFwd ? 1 : -1};
 +    if (!done) {
 +      run_ping(max_travel_time, q.max_transfers_, []() {});
 +      run_pongs();
