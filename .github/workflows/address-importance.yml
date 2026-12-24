@@ -1,0 +1,97 @@
+name: Trial - which importance finds places better
+# Search indexes from today's dump and from our own records with four kinds of importance, all asked the same questions.
+# To run it: change `asked` below, or start an old run again. Whole countries only between 23:00 and 7:00.
+on:
+  push:
+    branches: [t3/address-reference]
+    paths: [.github/workflows/address-importance.yml]
+permissions:
+  contents: read
+  actions: read
+env:
+  asked: 1
+  REGION_COUNTRIES: lu
+  OSM_DATE: 261219
+  # the names the two sets of questions know the country by
+  FILES: luxemburg
+  COUNTRY: lu
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 1, minutes: 60 }
+  importance:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - name: Room
+        run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup; df -h /
+      - uses: actions/checkout@v7
+        with:
+          ref: t3/own-addresses-views
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            engine/target
+            apps/geocoder/target
+          key: address-search-${{ hashFiles('engine/Cargo.lock', 'apps/geocoder/Cargo.lock') }}
+      - run: cargo build --release --locked -p owm-places
+        working-directory: engine
+      - run: cargo build --release --locked
+        working-directory: apps/geocoder
+      - run: scripts/data/download.sh osm && scripts/data/download.sh photon
+      # page views (CC0), one download for all runs
+      - uses: actions/cache@v6
+        id: qrank
+        with:
+          path: qrank.csv.gz
+          key: qrank-2026-12
+      - if: steps.qrank.outputs.cache-hit != 'true'
+        run: curl -fsSL --retry 4 --retry-delay 20 --retry-all-errors -o qrank.csv.gz https://qrank.toolforge.org/download/qrank.csv.gz && gzip -t qrank.csv.gz
+      - name: Five indexes
+        run: |
+          set -o pipefail; mkdir -p out
+          eval "$(grep -E '^(EXTRA_TAGS|LANGUAGES|PLACE_LANGUAGES)\+?=' scripts/data/import-geocoder.sh)"
+          build() {
+            apps/geocoder/target/release/geocoder build --out "index-$1" --tmp "tmp-$1" --mem-mb 4000 --threads 4 --max-bad-ratio 0.001 \
+              --languages "$LANGUAGES" --place-languages "$PLACE_LANGUAGES" --extra-tags "$EXTRA_TAGS" 2>&1 | tail -1
+          }
+          p=engine/target/release/owm-places; pbf=data/valhalla/region.osm.pbf
+          zstd -dc "data/photon/$FILES.jsonl.zst" | build dump
+          # by kind only; by kind and views; the rules' by kind and population; the rules' with views too
+          echo "id,views" > none.csv
+          $p compute "" ours.jsonl "$pbf"; build kind < ours.jsonl
+          $p compute --views <(zcat qrank.csv.gz) "" ours.jsonl "$pbf"; build views < ours.jsonl
+          OWM_IMPORTANCE=rules $p compute --views none.csv "" ours.jsonl "$pbf"; build people < ours.jsonl
+          OWM_IMPORTANCE=rules $p compute --views <(zcat qrank.csv.gz) "" ours.jsonl "$pbf"; build rules < ours.jsonl
+          rm ours.jsonl; du -sh index-*
+      - name: The same questions to all
+        run: |
+          engines=(); port=2401
+          for i in dump kind views people rules; do
+            apps/geocoder/target/release/geocoder serve --index "index-$i" --listen "127.0.0.1:$port" > "out/$i.log" 2>&1 &
+            curl -fsS --retry 30 --retry-delay 1 --retry-all-errors "http://127.0.0.1:$port/status"; echo
+            engines+=(--engine "$i=http://127.0.0.1:$port"); port=$((port + 1))
+          done
+          node apps/geocoder/eval/gen-europe.ts --dumps data/photon --files "$FILES" --n 300 --out out/europe.jsonl | tail -3
+          sets=(europe)
+          if [[ " de nl be lu " == *" $COUNTRY "* ]]; then
+            node apps/geocoder/eval/gen.ts --dumps data/photon --countries "$COUNTRY" --out out/four.jsonl | tail -3
+            sets+=(four)
+          fi
+          for s in "${sets[@]}"; do
+            node apps/geocoder/eval/run.ts --queries "out/$s.jsonl" "${engines[@]}" --out "out/$s-report.json" | tee "out/$s.txt"
+            { echo '```'; cat "out/$s.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          done
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: address-importance
+          path: out/
+          retention-days: 30
