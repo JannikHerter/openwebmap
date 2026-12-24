@@ -1,19 +1,22 @@
 # Sun and shade on the streets
 
 The map layer "Sun and shade" says for every ~10 m of street, and for each pavement, whether it is
-in the sun, under trees or in the shade of houses and hills, now and in the next 48 hours. The
-browser works that out itself: the server only has two static files, and never learns where someone
-looks for shade.
+in the sun, behind trees or in the shade of houses and hills, now and in the next 48 hours. The
+browser works that out itself from two static files: the server sees which map tiles are loaded, as
+for the map itself, but not for which time or street someone asks.
 
 **The layer is off without the files.** `/tiles/sky.json` is asked for when someone opens the map
 layers. The gateway answers 204 while it isn't there, and the layer isn't offered.
 
 | File | Content |
 |---|---|
-| `/tiles/sky.json` | `version` (1), `levels` (16 heights above the horizon in degrees), `solid` and `trees` (the kinds of sky: base64, 8 bytes per kind = 16 directions clockwise from north, a level of 4 bits each), `bounds`, `credit` (publisher and licence of the heights) |
-| `/tiles/sky.pmtiles` | Zoom 14, layer `sky`: stretches of street with `c` (which kind of `solid`), `t` (which kind of `trees`), `s` (−1 left, 1 right pavement; none: the middle), `m` = 1 (a pavement here has its own line, so the middle is only drawn below zoom 16) |
+| `/tiles/sky.json` | `version` (1), `levels` (16 heights above the horizon in degrees), `tiles` (the archive's file name), `solid` and `trees` (the kinds of sky: base64, 8 bytes per kind = 16 directions clockwise from north, a level of 4 bits each), `bounds`, `credit` (publisher and licence of the heights) |
+| `/tiles/sky-<build>.pmtiles` | Zoom 14, layer `sky`: stretches of street with `c` (which kind of `solid`), `t` (which kind of `trees`), `s` (−1 left, 1 right pavement; none: the middle), `m` = 1 (a pavement here has its own line, so the middle is only drawn below zoom 16) |
 
-Both belong to one build: a table with other tiles would draw nonsense. Replace them together.
+Both belong to one build: the tiles only name kinds by number, so with another build's table they
+would draw sun and shade at random. So every build's archive has a name of its own, from its table,
+and browsers keep it for a day. To replace the data, add the new archive, then the new `sky.json`, and
+delete the old archive last: a tab still open then has no lines instead of wrong ones.
 
 ## How it is made
 
@@ -36,7 +39,7 @@ sun of about 11:40 UTC, at 17,490 points of street:
 | Drawn as | Really dark in the photo |
 |---|---|
 | Sun | 9 % |
-| Under trees (bare in February) | 46 % |
+| Behind trees (bare in February) | 46 % |
 | Shade | 91 % |
 
 Sun and shade together are right at 91.0 % of the points. With every point's own sky instead of
@@ -45,7 +48,7 @@ the kinds it would be 93.2 %.
 ## What it doesn't know
 
 - **Clouds.** It is the sun of a clear sky, and the layer says so.
-- **Leaves.** "Under trees" is one state all year. How dark it is there in summer isn't measured yet.
+- **Leaves.** "Behind trees" is one state all year. How dark it is there in summer isn't measured yet.
 - **Changes since the flight** (Münster: January 2024): new houses, felled trees.
 - **Hills more than 400 m away**, which matter when the sun is low.
 - **Streets without a line are unknown,** never "sunny": tunnels, roofed ways, squares, and the last

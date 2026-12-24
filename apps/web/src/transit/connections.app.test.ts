@@ -352,3 +352,73 @@ test("a departure opens its earlier and onward stops, with where each time comes
   await click(dialog.getByRole("button", { name: "Close" }));
   expect(screen.queryByRole("dialog")).toBeNull();
 });
+
+/** The recorded RB 48 + ICE, with the direct train as the way on when the ICE is missed. */
+function missIce(plan: typeof connections, ifMissed: object) {
+  Object.assign(leg(plan.itineraries[0]?.legs, -2), { ifMissed });
+}
+
+test("a change says how to go on if it is missed, a risky one in the list too", async () => {
+  const app = await openPlan((plan) =>
+    missIce(plan, { risky: true, itinerary: plan.itineraries[2] }),
+  );
+  expect(app.row(0).textContent).toMatch(
+    /Short change in Köln Messe\/Deutz.* min\): miss it and you arrive .* later\./,
+  );
+  expect(app.row(1).textContent).not.toContain("Short change");
+  const missed = app.$(".if-missed");
+  expect(missed?.textContent).toMatch(/If you miss ICE \d+: arrive .*, .* later/);
+  // the trains of the way on, right before the ride that would be missed
+  expect(missed?.querySelectorAll("li")).toHaveLength(1);
+  expect(missed?.nextElementSibling?.textContent).toContain("Köln Messe/Deutz");
+});
+
+test("a missed change without a way on says so", async () => {
+  const app = await openPlan((plan) => missIce(plan, { risky: true }));
+  expect(app.row(0).textContent).toContain("no other connection within a day");
+  expect(text(app, ".if-missed")).toContain("no other connection within a day");
+});
+
+test("nobody arrives before midnight after a missed change: who may take an ICE is told so", async () => {
+  const midnight = "No later connection arrives before midnight";
+  const missed = (stranded: string, mode: string) => (plan: typeof connections) => {
+    missIce(plan, { risky: true, stranded, itinerary: plan.itineraries[2] });
+    Object.assign(leg(plan.itineraries[0]?.legs, -2), { mode, displayName: "RE1" });
+  };
+  const localOnly = `${KOELN_DUESSELDORF}&reg=1`;
+  const any = await openPlan(missed("midnight", "REGIONAL_RAIL"));
+  expect(text(any, ".if-missed")).toContain(midnight);
+  expect(text(any, ".if-missed")).not.toContain("Deutschlandticket");
+  const local = await openPlan(missed("midnight", "REGIONAL_RAIL"), localOnly);
+  expect(text(local, ".if-missed")).toContain(midnight);
+  expect(text(local, ".if-missed")).toMatch(/Deutschlandticket.*€120/);
+  // planned for the night: an hour later, but midnight was over anyway
+  const night = await openPlan(missed("night", "REGIONAL_RAIL"), localOnly);
+  expect(text(night, ".if-missed")).toMatch(/Deutschlandticket.*€120/);
+  expect(text(night, ".if-missed")).not.toContain(midnight);
+  // at two changes: what the ticket allows once
+  const twice = await openPlan((plan) => {
+    missed("midnight", "REGIONAL_RAIL")(plan);
+    const again = { ifMissed: { risky: false, stranded: "midnight" } };
+    Object.assign(leg(plan.itineraries[0]?.legs, 1), again);
+  }, localOnly);
+  expect(twice.$$(".if-missed").map((el) => /€120/.test(el.textContent ?? ""))).toEqual([
+    true,
+    false,
+  ]);
+  // a train that ticket isn't valid on anyway
+  const ice = await openPlan(missed("midnight", "HIGHSPEED_RAIL"), localOnly);
+  expect(text(ice, ".if-missed")).not.toContain("Deutschlandticket");
+});
+
+test("the connection the service suggests is open, unless fewer transfers are asked for", async () => {
+  const app = await openPlan((plan) => {
+    Object.assign(plan.itineraries[2] ?? {}, { recommended: true });
+  });
+  expect(app.pressed()).toEqual([false, false, true]);
+  expect(app.row(2).textContent).toContain("Recommended");
+  expect(app.asked(PLAN).some((url) => url.searchParams.has("missedChanges"))).toBe(true);
+  await click(app.$(".options-toggle"));
+  await click(screen.getByLabelText("Fewer transfers"));
+  expect(app.pressed()).toEqual([true, false, false]);
+});
