@@ -101,7 +101,10 @@ impl Live {
             let (mut pos, mut late) = (0, 0i64);
             for s in &c.steps {
                 let more = s.departure as i64 - s.arrival as i64;
-                put_varint(&mut out, ((s.pos - pos) as u64) << 2 | ((more != 0) as u64) << 1 | s.skipped as u64);
+                put_varint(
+                    &mut out,
+                    ((s.pos - pos) as u64) << 2 | ((more != 0) as u64) << 1 | s.skipped as u64,
+                );
                 put_varint(&mut out, zigzag(s.arrival as i64 - late));
                 if more != 0 {
                     put_varint(&mut out, zigzag(more));

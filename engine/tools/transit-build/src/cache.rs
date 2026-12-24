@@ -131,7 +131,11 @@ fn read(r: &mut R) -> Timetable {
     let patterns = (0..r.n()).map(|_| {
         let route = r.n() as u32;
         let s: Vec<u64> = (0..r.n()).map(|_| r.n()).collect();
-        Pattern { stops: s.iter().map(|v| (v >> 8) as u32).collect(), flags: s.iter().map(|v| *v as u8).collect(), route }
+        Pattern {
+            stops: s.iter().map(|v| (v >> 8) as u32).collect(),
+            flags: s.iter().map(|v| *v as u8).collect(),
+            route,
+        }
     });
     let patterns = patterns.collect();
     let profiles = (0..r.n()).map(|_| {
@@ -161,5 +165,18 @@ fn read(r: &mut R) -> Timetable {
         Part { trip, pos, id, sign, route: r.n() as u32 }
     });
     let parts = parts.collect();
-    Timetable { feeds, stops, routes, patterns, profiles, trips, trip_ids, texts, first_day, zones, transfers, parts }
+    Timetable {
+        feeds,
+        stops,
+        routes,
+        patterns,
+        profiles,
+        trips,
+        trip_ids,
+        texts,
+        first_day,
+        zones,
+        transfers,
+        parts,
+    }
 }

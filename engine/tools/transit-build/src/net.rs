@@ -57,7 +57,12 @@ pub fn csr<T: Copy>(n: usize, items: &[(u32, T)]) -> (Vec<u32>, Vec<T>) {
 }
 
 impl Net {
-    pub fn new(tt: &Timetable, day: i32, (change, walks): &(Vec<i16>, Vec<(u32, u32, i16)>), live: &Live) -> Net {
+    pub fn new(
+        tt: &Timetable,
+        day: i32,
+        (change, walks): &(Vec<i16>, Vec<(u32, u32, i16)>),
+        live: &Live,
+    ) -> Net {
         let mut net = Net { change: change.clone(), ..Default::default() };
         // patterns with the same stops and rules are one, whatever the route
         let mut same: HashMap<(&[u32], &[u8], u32), Vec<(i32, u32, i32)>> = HashMap::new();
@@ -73,7 +78,11 @@ impl Net {
                         None => (tt.start(t, d), &p.flags),
                     };
                     if start + midnight > -1440 * 2 {
-                        same.entry((&p.stops, flags, kind)).or_default().push((start + midnight, i as u32, d));
+                        same.entry((&p.stops, flags, kind)).or_default().push((
+                            start + midnight,
+                            i as u32,
+                            d,
+                        ));
                     }
                 }
             }
@@ -119,9 +128,12 @@ impl Net {
                 net.stops.extend_from_slice(stops);
                 // nobody gets on at the last stop or off at the first
                 let n = stops.len();
-                net.flags.extend(flags.iter().enumerate().map(|(i, f)| {
-                    f & !(((i == n - 1) as u8) | ((i == 0) as u8) << 1)
-                }));
+                net.flags.extend(
+                    flags
+                        .iter()
+                        .enumerate()
+                        .map(|(i, f)| f & !(((i == n - 1) as u8) | ((i == 0) as u8) << 1)),
+                );
                 net.trip_of.extend(c.iter().map(|t| t.1));
                 net.day_of.extend(c.iter().map(|t| t.2 as i8));
                 for i in 0..n {
@@ -142,7 +154,8 @@ impl Net {
         (net.stop_first, net.stop_lines) = csr(tt.stops.len(), &at);
         // a walk to a stop where nothing runs these days leads nowhere
         let runs = |s: u32| net.stop_first[s as usize] != net.stop_first[s as usize + 1];
-        let w: Vec<(u32, (u32, i16))> = walks.iter().filter(|w| runs(w.0) && runs(w.1)).map(|w| (w.0, (w.1, w.2))).collect();
+        let w: Vec<(u32, (u32, i16))> =
+            walks.iter().filter(|w| runs(w.0) && runs(w.1)).map(|w| (w.0, (w.1, w.2))).collect();
         (net.walk_first, net.walks) = csr(tt.stops.len(), &w);
         net
     }
@@ -375,7 +388,9 @@ impl<'a> Search<'a> {
                     self.improve(round, s, r);
                 }
                 for (v, w) in net.walks_from(s) {
-                    if arr + w < self.ready[*v as usize][round] && allow.useful(*v, arr + w, round, &self.goal) {
+                    if arr + w < self.ready[*v as usize][round]
+                        && allow.useful(*v, arr + w, round, &self.goal)
+                    {
                         self.improve(round, *v, arr + w);
                     }
                 }
@@ -413,7 +428,10 @@ impl<'a> Search<'a> {
                     let need = allow.need(s);
                     if !allow.alight(need, first + trip) {
                         let next = (trip + 1..trips).take_while(|k| column[*k].0 < latest);
-                        arr = next.into_iter().find(|k| allow.alight(need, first + k)).map_or(INF, |k| column[k].0);
+                        arr = next
+                            .into_iter()
+                            .find(|k| allow.alight(need, first + k))
+                            .map_or(INF, |k| column[k].0);
                     }
                 }
                 if arr < latest {

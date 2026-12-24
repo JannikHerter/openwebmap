@@ -152,14 +152,18 @@ impl Net {
         let mut parts: Vec<(&Line, &[u32])> = Vec::new();
         for same in lines.chunk_by(|a, b| a.0 == b.0) {
             parts.clear();
-            parts.extend(same.iter().map(|(_, b, i)| (&blocks[*b as usize].lines[*i as usize], &places[*b as usize][..])));
+            parts.extend(
+                same.iter()
+                    .map(|(_, b, i)| (&blocks[*b as usize].lines[*i as usize], &places[*b as usize][..])),
+            );
             maker.line(&mut net, &parts, live.of_line(same[0].0));
         }
 
         let n = net.numbers.len();
         let mut calls = Vec::with_capacity(net.places.len());
         for (c, chain) in net.chains.iter().enumerate() {
-            calls.extend((0..chain.len).map(|i| (net.places[(chain.first + i) as usize].stop, (c as u32, i))));
+            calls
+                .extend((0..chain.len).map(|i| (net.places[(chain.first + i) as usize].stop, (c as u32, i))));
         }
         (net.call_first, net.calls) = by_stop(n, &calls);
         // a walk to a stop where nothing runs leads nowhere
@@ -252,7 +256,9 @@ impl<'a> Maker<'a> {
         }
         // the trips of these hours, day by day: most run at another time of the day, most lines not at all
         let end = |p: &&(&Line, &[u32])| p.0.columns.last().map(|c| c.pos);
-        let (Some(head), Some(tail)) = (parts.iter().min_by_key(|p| p.0.columns.first().map(|c| c.pos)), parts.iter().max_by_key(end)) else {
+        let (Some(head), Some(tail)) =
+            (parts.iter().min_by_key(|p| p.0.columns.first().map(|c| c.pos)), parts.iter().max_by_key(end))
+        else {
             return;
         };
         let midnight = |d: u32| self.days.midnight(line.zone, (self.first_day + d) as u8) - window.from;
@@ -261,7 +267,8 @@ impl<'a> Maker<'a> {
             from..head.0.end_at(window.to - window.from - midnight(d)).clamp(from, trips)
         };
         let runs = |d: u32, t: &Trip| {
-            self.days_of.get(t.days as usize).is_some_and(|r| r >> d & 1 == 1) && t.able & window.able == window.able
+            self.days_of.get(t.days as usize).is_some_and(|r| r >> d & 1 == 1)
+                && t.able & window.able == window.able
         };
         if news.is_empty() && !(0..self.count).any(|d| line.trips[hours(d)].iter().any(|t| runs(d, t))) {
             return;
@@ -315,13 +322,24 @@ impl<'a> Maker<'a> {
                 let at = self.runs.len() as u32;
                 self.runs.extend(parts.iter().zip(&self.profiles).map(|((line, _), first)| {
                     let t = &line.trips[i];
-                    Run { start: short(midnight + t.start), profile: first + t.profile * line.columns.len() as u32 }
+                    Run {
+                        start: short(midnight + t.start),
+                        profile: first + t.profile * line.columns.len() as u32,
+                    }
                 }));
                 let name = Name { trip: trip.number, day };
-                self.found.push(Found { departure: short(departure), arrival: short(arrival), name, at, flags: None });
+                self.found.push(Found {
+                    departure: short(departure),
+                    arrival: short(arrival),
+                    name,
+                    at,
+                    flags: None,
+                });
             }
             for change in news.iter().filter(|c| c.day == day) {
-                let Ok(i) = line.trips[..trips].binary_search_by_key(&change.trip, |t| t.number) else { continue };
+                let Ok(i) = line.trips[..trips].binary_search_by_key(&change.trip, |t| t.number) else {
+                    continue;
+                };
                 if !runs(d, &line.trips[i]) {
                     continue;
                 }
@@ -355,7 +373,9 @@ impl<'a> Maker<'a> {
                     let place = self.runs[at + c.part as usize].profile as usize + c.column as usize;
                     net.profiles[place] = (short(a + arrival as i32), short(d + late as i32));
                 }
-                let now = |c: &Place| net.profiles[self.runs[at + c.part as usize].profile as usize + c.column as usize];
+                let now = |c: &Place| {
+                    net.profiles[self.runs[at + c.part as usize].profile as usize + c.column as usize]
+                };
                 let (departure, arrival) = (now(&head).1, now(&tail).0);
                 if arrival < 0 || departure as i32 > window.to - window.from {
                     self.runs.truncate(at);
@@ -376,7 +396,9 @@ impl<'a> Maker<'a> {
         for same in found.chunk_by(|a, b| a.flags == b.flags) {
             let mut used = 0;
             for (i, f) in same.iter().enumerate() {
-                let fits = |c: &Vec<u32>| self.follows(&net.profiles, parts.len(), &same[c[c.len() - 1] as usize], f);
+                let fits = |c: &Vec<u32>| {
+                    self.follows(&net.profiles, parts.len(), &same[c[c.len() - 1] as usize], f)
+                };
                 let c = chains[..used].iter().position(fits).unwrap_or(used);
                 if c == chains.len() {
                     chains.push(Vec::new());

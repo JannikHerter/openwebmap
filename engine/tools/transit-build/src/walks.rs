@@ -17,7 +17,8 @@ pub fn metres(a: (f64, f64), b: (f64, f64)) -> f64 {
 
 pub fn haversine(a: (f64, f64), b: (f64, f64)) -> f64 {
     let (p, q) = (a.0.to_radians(), b.0.to_radians());
-    let s = ((p - q) / 2.0).sin().powi(2) + p.cos() * q.cos() * ((a.1 - b.1).to_radians() / 2.0).sin().powi(2);
+    let s =
+        ((p - q) / 2.0).sin().powi(2) + p.cos() * q.cos() * ((a.1 - b.1).to_radians() / 2.0).sin().powi(2);
     2.0 * 6_371_000.0 * s.sqrt().asin()
 }
 
@@ -60,13 +61,20 @@ pub fn links(tt: &Timetable, link: f64) -> Walks {
     for s in 0..n {
         let mut set = vec![s as u32];
         // a name like "Station" is used all over the country: only the near ones survive below
-        set.extend(named[&(tt.stops[s].feed, tt.stops[s].name.as_str())].iter().filter(|x| metres(at[s], at[**x as usize]) <= 2000.0));
+        set.extend(
+            named[&(tt.stops[s].feed, tt.stops[s].name.as_str())]
+                .iter()
+                .filter(|x| metres(at[s], at[**x as usize]) <= 2000.0),
+        );
         if real(s) {
             let k = key(at[s]);
             for x in -1..=1 {
                 for y in -2..=2 {
                     let near = grid.get(&(k.0 + x, k.1 + y)).into_iter().flatten();
-                    set.extend(near.filter(|t| tt.stops[**t as usize].feed == tt.stops[s].feed && haversine(at[s], at[**t as usize]) < link));
+                    set.extend(near.filter(|t| {
+                        tt.stops[**t as usize].feed == tt.stops[s].feed
+                            && haversine(at[s], at[**t as usize]) < link
+                    }));
                 }
             }
         }

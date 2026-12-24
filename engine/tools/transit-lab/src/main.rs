@@ -27,7 +27,9 @@ fn main() {
         "exact" => exact(&tt, args[3].parse().unwrap()),
         "ask" => ask(&tt),
         "pack" => packs::run(&tt, args[3].parse().unwrap(), &args[4], args[5].parse().unwrap()),
-        "late" => late(&tt, args[3].parse().unwrap(), args[4].parse().unwrap(), args[5].parse().unwrap(), &args[6]),
+        "late" => {
+            late(&tt, args[3].parse().unwrap(), args[4].parse().unwrap(), args[5].parse().unwrap(), &args[6])
+        }
         _ => panic!("unknown command"),
     }
 }
@@ -58,7 +60,13 @@ pub fn questions(tt: &Timetable, net: &Net, each: usize) -> Vec<(usize, u32, u32
 fn exact(tt: &Timetable, each: usize) {
     let clock = Instant::now();
     let net = Net::new(tt, 2, &walks::links(tt, 100.0), &Live::default());
-    println!("{} lines with {} stops, {} times, {:.1?}", net.lines.len(), net.stops.len(), net.times.len(), clock.elapsed());
+    println!(
+        "{} lines with {} stops, {} times, {:.1?}",
+        net.lines.len(),
+        net.stops.len(),
+        net.times.len(),
+        clock.elapsed()
+    );
     let mut s = Search::new(&net);
     let counter = count::Instructions::start().expect("perf counters");
     let mut by = vec![Vec::new(); 3];
@@ -75,9 +83,15 @@ fn exact(tt: &Timetable, each: usize) {
         b.sort_unstable();
         let n = b.len();
         let mean = |f: fn(&(u64, u64, u64, usize)) -> f64| b.iter().map(f).sum::<f64>() / n as f64;
-        println!("{kind:12} {:4.1} journeys, {:4.1} departures, {:9.0} stops; M instructions: mean {:.1}, p50 {:.1}, p95 {:.1}",
-            mean(|b| b.3 as f64), mean(|b| b.2 as f64), mean(|b| b.1 as f64), mean(|b| b.0 as f64) / 1e6,
-            b[n / 2].0 as f64 / 1e6, b[n * 95 / 100].0 as f64 / 1e6);
+        println!(
+            "{kind:12} {:4.1} journeys, {:4.1} departures, {:9.0} stops; M instructions: mean {:.1}, p50 {:.1}, p95 {:.1}",
+            mean(|b| b.3 as f64),
+            mean(|b| b.2 as f64),
+            mean(|b| b.1 as f64),
+            mean(|b| b.0 as f64) / 1e6,
+            b[n / 2].0 as f64 / 1e6,
+            b[n * 95 / 100].0 as f64 / 1e6
+        );
     }
 }
 
@@ -85,8 +99,14 @@ fn stats(tt: &Timetable) {
     let events: usize = tt.trips.iter().map(|t| tt.patterns[t.pattern as usize].stops.len()).sum();
     let rows: usize = tt.patterns.iter().map(|p| p.stops.len()).sum();
     let prof: usize = tt.profiles.iter().map(|p| p.len()).sum();
-    println!("stops {} routes {} patterns {} ({rows} stops) profiles {} ({prof} stops) trips {} ({events} events)",
-        tt.stops.len(), tt.routes.len(), tt.patterns.len(), tt.profiles.len(), tt.trips.len());
+    println!(
+        "stops {} routes {} patterns {} ({rows} stops) profiles {} ({prof} stops) trips {} ({events} events)",
+        tt.stops.len(),
+        tt.routes.len(),
+        tt.patterns.len(),
+        tt.profiles.len(),
+        tt.trips.len()
+    );
 }
 
 /// Questions with our answers, for `scripts/compare.py` to ask MOTIS: stop ids, then departure, arrival (minutes UTC)
@@ -119,12 +139,24 @@ fn late(tt: &Timetable, depth: u32, levels: u32, each: usize, news: &str) {
     let asked = questions(tt, &plan, each);
     let day = |f: Vec<net::Found>| f.into_iter().filter(|f| f.arr < 1560).collect::<Vec<_>>();
     let mut s = Search::new(&net);
-    let truth: Vec<_> = asked.iter().map(|(_, a, b)| day(s.run(&All, &[(*a, 0)], &[(*b, 0)], window.0, window.1))).collect();
+    let truth: Vec<_> =
+        asked.iter().map(|(_, a, b)| day(s.run(&All, &[(*a, 0)], &[(*b, 0)], window.0, window.1))).collect();
     let mut s = Search::new(&plan);
-    let changed = asked.iter().zip(&truth).filter(|((_, a, b), t)| day(s.run(&All, &[(*a, 0)], &[(*b, 0)], window.0, window.1)) != **t).count();
+    let changed = asked
+        .iter()
+        .zip(&truth)
+        .filter(|((_, a, b), t)| day(s.run(&All, &[(*a, 0)], &[(*b, 0)], window.0, window.1)) != **t)
+        .count();
     println!("{changed} of {} answers are not those of the plan", asked.len());
     let fresh = std::env::var("FRESH").is_ok().then(|| ranks::compute(&net, &cells, levels, ranks::DAY, 2));
-    for (name, wide) in [("plan's ranks", 0), ("1 trip wider", 1), ("2 trips wider", 2), ("4 trips wider", 4), ("whole line", 10_000), ("fresh ranks", 0)] {
+    for (name, wide) in [
+        ("plan's ranks", 0),
+        ("1 trip wider", 1),
+        ("2 trips wider", 2),
+        ("4 trips wider", 4),
+        ("whole line", 10_000),
+        ("fresh ranks", 0),
+    ] {
         let carried = match (name, &fresh) {
             ("fresh ranks", None) => continue,
             ("fresh ranks", Some(f)) => ranks::Ranks { board: f.board.clone(), alight: f.alight.clone() },
@@ -132,7 +164,8 @@ fn late(tt: &Timetable, depth: u32, levels: u32, each: usize, news: &str) {
         };
         let mut by = [(0usize, 0usize, 0usize, 0i64, 0f64, 0usize); 3];
         for ((kind, a, b), truth) in asked.iter().zip(&truth) {
-            let through = ranks::Through { net: &net, cells: &cells, ranks: &carried, ends: vec![*a, *b], levels };
+            let through =
+                ranks::Through { net: &net, cells: &cells, ranks: &carried, ends: vec![*a, *b], levels };
             let (small, marked) = ranks::part(&through);
             let mut quick = Search::new(&small);
             let before = counter.now();
@@ -151,8 +184,15 @@ fn late(tt: &Timetable, depth: u32, levels: u32, each: usize, news: &str) {
                 }
             }
         }
-        for (kind, (wrong, all, lost, minutes, m, times)) in ["2-15 km", "30-100 km", "over 100 km"].iter().zip(by) {
-            println!("{name:13} {kind:12} {wrong:3} of {each} answers differ, {lost:3} of {all:4} journeys worse, by {:5.1} min; {:6.1} M instructions, {} times", minutes as f64 / lost.max(1) as f64, m / 1e6 / each as f64, times / each);
+        for (kind, (wrong, all, lost, minutes, m, times)) in
+            ["2-15 km", "30-100 km", "over 100 km"].iter().zip(by)
+        {
+            println!(
+                "{name:13} {kind:12} {wrong:3} of {each} answers differ, {lost:3} of {all:4} journeys worse, by {:5.1} min; {:6.1} M instructions, {} times",
+                minutes as f64 / lost.max(1) as f64,
+                m / 1e6 / each as f64,
+                times / each
+            );
         }
     }
 }

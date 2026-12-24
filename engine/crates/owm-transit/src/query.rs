@@ -169,7 +169,13 @@ impl Timetable {
         numbers.iter().map(one).collect()
     }
 
-    fn cells(&self, store: &Store, wanted: &[u64], days: &Days, (first, mask): (u32, u64)) -> Result<Vec<Arc<CellBlock>>, Halt> {
+    fn cells(
+        &self,
+        store: &Store,
+        wanted: &[u64],
+        days: &Days,
+        (first, mask): (u32, u64),
+    ) -> Result<Vec<Arc<CellBlock>>, Halt> {
         let (seen, read) = &mut *self.cells.borrow_mut();
         if *seen != (first, mask) {
             *seen = (first, mask);
@@ -185,7 +191,9 @@ impl Timetable {
             }
             match store.block(&self.data, CELLS, *k) {
                 Ok(Some(b)) => {
-                    let b = Arc::new(CellBlock::read(&b, |set| days.set(set) >> first & mask != 0).ok_or(Halt::Damaged)?);
+                    let b = Arc::new(
+                        CellBlock::read(&b, |set| days.set(set) >> first & mask != 0).ok_or(Halt::Damaged)?,
+                    );
                     read.insert(*k, b.clone());
                     out.push(b);
                 }
@@ -307,5 +315,9 @@ fn journey(net: &Net, f: &Found) -> Journey {
             arrival: net.base + off.0 as i32,
         }
     });
-    Journey { departure: net.base + f.departure as i32, arrival: net.base + f.arrival as i32, legs: legs.collect() }
+    Journey {
+        departure: net.base + f.departure as i32,
+        arrival: net.base + f.arrival as i32,
+        legs: legs.collect(),
+    }
 }

@@ -20,7 +20,9 @@ use transit_build::{cache, curve_order, duplicates, partition, ranks, walks};
 fn main() -> std::io::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let [out, first, count, depth, ranked, folders @ ..] = &args[..] else {
-        eprintln!("transit-build <out.pack> <first day> <days> <depth> <days whose needs count> <GTFS folder>…");
+        eprintln!(
+            "transit-build <out.pack> <first day> <days> <depth> <days whose needs count> <GTFS folder>…"
+        );
         std::process::exit(2);
     };
     let clock = Instant::now();
@@ -30,25 +32,38 @@ fn main() -> std::io::Result<()> {
     let feeds = folders.iter().map(|f| {
         let name = Path::new(f).file_name().expect("a folder").to_string_lossy().into_owned();
         let tt = cache::load(Path::new(f), first, count);
-        step(&format!("{name}: {} stops, {} trips, {} joined ones", tt.stops.len(), tt.trips.len(), tt.parts.iter().filter(|p| p.pos == 0).count()));
+        step(&format!(
+            "{name}: {} stops, {} trips, {} joined ones",
+            tt.stops.len(),
+            tt.trips.len(),
+            tt.parts.iter().filter(|p| p.pos == 0).count()
+        ));
         (name, tt)
     });
     let mut tt = Timetable::join(feeds.collect());
-    let keep: Vec<String> = std::env::var("KEEP").unwrap_or_default().split_whitespace().map(String::from).collect();
+    let keep: Vec<String> =
+        std::env::var("KEEP").unwrap_or_default().split_whitespace().map(String::from).collect();
     let twice = duplicates::merge(&mut tt, &keep);
     step(&format!("{twice} trips in two feeds"));
     let walks = walks::links(&tt, 100.0);
     step(&format!("{} walks", walks.1.len()));
     let old = std::env::var("OLD").map_or_else(|_| Ok(Basis::default()), |f| Basis::read(Path::new(&f)))?;
     let numbers = Numbers::new(&tt, &old);
-    let cells = if old.stops.is_empty() { partition::cut(&tt, &walks, depth) } else { old.cells(&tt, &curve_order(&tt)) };
+    let cells = if old.stops.is_empty() {
+        partition::cut(&tt, &walks, depth)
+    } else {
+        old.cells(&tt, &curve_order(&tt))
+    };
     let depth = cells.depth;
-    let cut = |l: u32| walks.1.iter().filter(|w| cells.leaf[w.0 as usize] >> l != cells.leaf[w.1 as usize] >> l).count();
+    let cut = |l: u32| {
+        walks.1.iter().filter(|w| cells.leaf[w.0 as usize] >> l != cells.leaf[w.1 as usize] >> l).count()
+    };
     step(&format!("cells; walks cut per level {:?}", (0..=depth).map(cut).collect::<Vec<_>>()));
     if ranked == "none" {
         return Ok(());
     }
-    let days: Vec<i32> = if ranked == "old" { Vec::new() } else { ranked.split(',').map(|d| number(d) as i32).collect() };
+    let days: Vec<i32> =
+        if ranked == "old" { Vec::new() } else { ranked.split(',').map(|d| number(d) as i32).collect() };
     let mut needs = Vec::new();
     for d in &days {
         needs.push(Need::kept(Path::new(&format!("{out}.{d}.needs")), &tt, || {
@@ -63,7 +78,10 @@ fn main() -> std::io::Result<()> {
     need.0.resize(tt.patterns.len(), None);
     let new = need.0.iter().filter(|n| n.is_none()).count();
     let from = need.share(&tt, &old, &numbers);
-    step(&format!("{new} of {} patterns ran on none of the days; stops of theirs from the same hop, station hop, station, nowhere: {from:?}", need.0.len()));
+    step(&format!(
+        "{new} of {} patterns ran on none of the days; stops of theirs from the same hop, station hop, station, nowhere: {from:?}",
+        need.0.len()
+    ));
     let built = write(file, &tt, &walks, &cells, &need, &numbers)?;
     numbers.basis(&tt, &cells, &need).write(Path::new(&format!("{out}.basis")))?;
     std::fs::write(format!("{out}.root"), built.root.to_string())?;

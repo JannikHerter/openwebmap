@@ -104,7 +104,9 @@ impl<'a> Search<'a> {
                 if place.flags & 1 != 0 {
                     let (times, trips) = (self.net.times(chain, place), chain.trips as usize);
                     let first = times.first(trips, from.saturating_add(*walk));
-                    departures.extend((first..trips).map(|t| times.at(t).1.saturating_sub(*walk)).take_while(|d| *d <= to));
+                    departures.extend(
+                        (first..trips).map(|t| times.at(t).1.saturating_sub(*walk)).take_while(|d| *d <= to),
+                    );
                 }
             }
         }

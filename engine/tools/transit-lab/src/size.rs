@@ -32,7 +32,15 @@ pub fn whole(tt: &Timetable) {
     let set_no: HashMap<u64, u32> = sets.iter().enumerate().map(|(i, s)| (s.0, i as u32)).collect();
     let mut order: Vec<usize> = (0..tt.patterns.len()).collect();
     order.sort_by_key(|p| (tt.patterns[*p].route, rank[tt.patterns[*p].stops[0] as usize], *p));
-    let names = ["pattern stops", "pattern flags", "profiles", "trip starts", "trip profiles", "trip day sets", "day sets"];
+    let names = [
+        "pattern stops",
+        "pattern flags",
+        "profiles",
+        "trip starts",
+        "trip profiles",
+        "trip day sets",
+        "day sets",
+    ];
     let mut s: Vec<Vec<u8>> = vec![Vec::new(); names.len()];
     for (d, _) in &sets {
         s[6].extend_from_slice(&d.to_le_bytes());
@@ -82,5 +90,11 @@ pub fn whole(tt: &Timetable) {
         println!("{n:15} {:9} bytes, deflate {z:9}", b.len());
         sum = (sum.0 + b.len(), sum.1 + z);
     }
-    println!("{:15} {:9} bytes, deflate {:9}: {:.2} per trip", "sum", sum.0, sum.1, sum.1 as f64 / tt.trips.len() as f64);
+    println!(
+        "{:15} {:9} bytes, deflate {:9}: {:.2} per trip",
+        "sum",
+        sum.0,
+        sum.1,
+        sum.1 as f64 / tt.trips.len() as f64
+    );
 }

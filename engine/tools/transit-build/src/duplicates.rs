@@ -79,7 +79,8 @@ pub fn merge(tt: &mut Timetable, keep: &[String]) -> usize {
                         if late.abs() > budget {
                             continue;
                         }
-                        let profiles = tt.profiles[ta.profile as usize].iter().zip(&tt.profiles[tb.profile as usize]);
+                        let profiles =
+                            tt.profiles[ta.profile as usize].iter().zip(&tt.profiles[tb.profile as usize]);
                         let differ = |((a, d), (b, e)): (&(i16, i16), &(i16, i16))| {
                             (late + *b as i32 - *a as i32).abs() + (late + *e as i32 - *d as i32).abs()
                         };
@@ -126,13 +127,22 @@ mod tests {
     /// One train per feed between the same two stations, 100 m apart in the two files.
     fn two(minute: i32, days: [u64; 2], flags: [[u8; 2]; 2]) -> Timetable {
         let one = |k: usize| {
-            let stop = |lat: f64| Stop { lat: lat + k as f64 * 0.001, lon: 6.0, parent: NONE, ..Default::default() };
+            let stop =
+                |lat: f64| Stop { lat: lat + k as f64 * 0.001, lon: 6.0, parent: NONE, ..Default::default() };
             Timetable {
                 stops: vec![stop(50.0), stop(51.0)],
                 routes: vec![Route::default()],
                 patterns: vec![Pattern { stops: [0, 1].into(), flags: flags[k].into(), route: 0 }],
                 profiles: vec![[(0, 0), (60, 60)].into()],
-                trips: vec![Trip { pattern: 0, profile: 0, start: 600 + k as i32 * minute, days: days[k], id: 0, sign: 0, able: 0 }],
+                trips: vec![Trip {
+                    pattern: 0,
+                    profile: 0,
+                    start: 600 + k as i32 * minute,
+                    days: days[k],
+                    id: 0,
+                    sign: 0,
+                    able: 0,
+                }],
                 trip_ids: vec!["1".into()],
                 texts: vec![String::new()],
                 zones: vec![vec![60; 5]],

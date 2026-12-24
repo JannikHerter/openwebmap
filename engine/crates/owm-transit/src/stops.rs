@@ -24,7 +24,9 @@ pub fn read(bytes: &[u8]) -> Option<Vec<Stop>> {
     let mut out: Vec<Stop> = Vec::new();
     let mut last = Stop::default();
     for _ in 0..r.count()?.min(STOPS as usize) {
-        let near = |last: i32, r: &mut Reader| -> Option<i32> { (last as i64).checked_add(r.signed()?)?.try_into().ok() };
+        let near = |last: i32, r: &mut Reader| -> Option<i32> {
+            (last as i64).checked_add(r.signed()?)?.try_into().ok()
+        };
         last.lat = near(last.lat, &mut r)?;
         last.lon = near(last.lon, &mut r)?;
         last.cell = near(last.cell as i32, &mut r)?.try_into().ok()?;
@@ -84,7 +86,8 @@ mod tests {
             cell: 900 - station,
             station,
         };
-        let stops = [stop("Zürich HB", "31", 4737800, 4), stop("Zürüch", "", 4737799, 5), stop("", "A", -1, 0)];
+        let stops =
+            [stop("Zürich HB", "31", 4737800, 4), stop("Zürüch", "", 4737799, 5), stop("", "A", -1, 0)];
         let bytes = write(&stops);
         assert_eq!(read(&bytes).unwrap(), stops);
         (0..bytes.len()).for_each(|i| assert_eq!(read(&bytes[..i]), None));

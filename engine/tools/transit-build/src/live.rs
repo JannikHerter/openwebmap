@@ -22,7 +22,10 @@ fn planned(tt: &Timetable, trip: u32, day: i32) -> Run {
     let t = &tt.trips[trip as usize];
     let start = tt.start(t, day);
     Run {
-        times: tt.profiles[t.profile as usize].iter().map(|(a, d)| (start + *a as i32, start + *d as i32)).collect(),
+        times: tt.profiles[t.profile as usize]
+            .iter()
+            .map(|(a, d)| (start + *a as i32, start + *d as i32))
+            .collect(),
         flags: tt.patterns[t.pattern as usize].flags.clone(),
     }
 }
@@ -42,8 +45,12 @@ impl Run {
 impl Live {
     /// The lines of `scripts/rt.py`.
     pub fn read(tt: &Timetable, text: &str) -> Live {
-        let ids: HashMap<&str, u32> =
-            tt.trips.iter().enumerate().map(|(i, t)| (tt.trip_ids[t.id as usize].as_str(), i as u32)).collect();
+        let ids: HashMap<&str, u32> = tt
+            .trips
+            .iter()
+            .enumerate()
+            .map(|(i, t)| (tt.trip_ids[t.id as usize].as_str(), i as u32))
+            .collect();
         let mut live = Live::default();
         let (mut unknown, mut strange) = (0, 0);
         for line in text.lines() {
@@ -64,7 +71,8 @@ impl Live {
                 let u: Vec<&str> = u.split(',').collect();
                 let is = |i: usize| i < stops.len() && tt.stops[stops[i] as usize].id == u[1];
                 let guess = u[0].parse::<usize>().unwrap_or(0).wrapping_sub(1);
-                let Some(i) = (if is(guess) { Some(guess) } else { (at..stops.len()).find(|i| is(*i)) }) else {
+                let Some(i) = (if is(guess) { Some(guess) } else { (at..stops.len()).find(|i| is(*i)) })
+                else {
                     strange += 1;
                     continue;
                 };
@@ -103,7 +111,8 @@ impl Live {
                 if throw < 2 {
                     live.0.insert((i as u32, day), None);
                 } else if throw < 2 + share {
-                    let late = (-mean * ((dice.below(1 << 20) + 1) as f64 / (1 << 20) as f64).ln()).min(120.0);
+                    let late =
+                        (-mean * ((dice.below(1 << 20) + 1) as f64 / (1 << 20) as f64).ln()).min(120.0);
                     let mut run = planned(tt, i as u32, day);
                     let from = dice.below(run.times.len());
                     // builds up over five stops
@@ -147,7 +156,12 @@ impl Live {
                     continue;
                 }
             }
-            changes.push(Change { line: numbers.line[pattern as usize], trip: place[*trip as usize], day, steps });
+            changes.push(Change {
+                line: numbers.line[pattern as usize],
+                trip: place[*trip as usize],
+                day,
+                steps,
+            });
         }
         owm_transit::Live::new(changes, CellBlock { walk_first: vec![0], ..Default::default() })
     }

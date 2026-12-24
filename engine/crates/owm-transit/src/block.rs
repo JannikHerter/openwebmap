@@ -83,7 +83,14 @@ pub struct Line {
 }
 
 impl Line {
-    pub fn new(number: u32, route: u32, class: u8, zone: u8, columns: Vec<Column>, profiles: Profiles) -> Line {
+    pub fn new(
+        number: u32,
+        route: u32,
+        class: u8,
+        zone: u8,
+        columns: Vec<Column>,
+        profiles: Profiles,
+    ) -> Line {
         let lasts = profiles.0.iter().skip(columns.len().saturating_sub(1)).step_by(columns.len().max(1));
         let longest = lasts.map(|t| t.0 as i32).max().unwrap_or(0);
         Line { number, route, class, zone, columns, profiles, trips: Vec::new(), slack: 0, longest }
@@ -178,7 +185,8 @@ impl CellBlock {
                         _ => table[i].0 as i64 - table[i - 1].1 as i64,
                     };
                     let v = profiles.varint()?;
-                    let arrival: i16 = (now + usual).checked_add(owm_store::unzigzag(v >> 1))?.try_into().ok()?;
+                    let arrival: i16 =
+                        (now + usual).checked_add(owm_store::unzigzag(v >> 1))?.try_into().ok()?;
                     let wait: u16 = if v & 1 == 1 { profiles.varint()?.try_into().ok()? } else { 0 };
                     now = arrival as i64 + wait as i64;
                     table.push((arrival, now.try_into().ok()?));
@@ -292,7 +300,11 @@ mod tests {
         CellBlock {
             stops: vec![7, 9, 400],
             change: vec![2, 0, 5],
-            walks: vec![Walk { to: 9, minutes: 3 }, Walk { to: 7, minutes: 3 }, Walk { to: 5000, minutes: 1 }],
+            walks: vec![
+                Walk { to: 9, minutes: 3 },
+                Walk { to: 7, minutes: 3 },
+                Walk { to: 5000, minutes: 1 },
+            ],
             walk_first: vec![0, 1, 3, 3],
             lines: vec![line],
         }
@@ -303,7 +315,12 @@ mod tests {
         assert_eq!(CellBlock::read(&block().write(), |_| true), Some(block()));
         let some = CellBlock::read(&block().write(), |days| days == 0).unwrap();
         assert_eq!(some.lines[0].trips.iter().map(|t| (t.number, t.start)).collect::<Vec<_>>(), [(1, 395)]);
-        assert_eq!(CellBlock::read(&CellBlock { walk_first: vec![0], ..Default::default() }.write(), |_| true).unwrap().stops, []);
+        assert_eq!(
+            CellBlock::read(&CellBlock { walk_first: vec![0], ..Default::default() }.write(), |_| true)
+                .unwrap()
+                .stops,
+            []
+        );
     }
 
     #[test]

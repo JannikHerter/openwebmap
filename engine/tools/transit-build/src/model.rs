@@ -141,7 +141,8 @@ impl<T: std::hash::Hash + Eq + Clone> Numbered<T> {
 impl Timetable {
     /// First departure on a day in minutes from midnight UTC of that day.
     pub fn start(&self, trip: &Trip, day: i32) -> i32 {
-        let zone = &self.zones[self.routes[self.patterns[trip.pattern as usize].route as usize].zone as usize];
+        let zone =
+            &self.zones[self.routes[self.patterns[trip.pattern as usize].route as usize].zone as usize];
         trip.start - zone[day.clamp(0, zone.len() as i32 - 1) as usize] as i32
     }
 
@@ -169,7 +170,11 @@ impl Timetable {
                 feed,
                 ..s
             }));
-            out.routes.extend(tt.routes.into_iter().map(|r| Route { id: named(r.id), zone: r.zone + zones, ..r }));
+            out.routes.extend(tt.routes.into_iter().map(|r| Route {
+                id: named(r.id),
+                zone: r.zone + zones,
+                ..r
+            }));
             out.patterns.extend(tt.patterns.into_iter().map(|p| Pattern {
                 stops: p.stops.iter().map(|s| s + stops).collect(),
                 route: p.route + routes,

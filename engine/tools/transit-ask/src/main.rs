@@ -16,8 +16,12 @@ use serde_json::{Value, json};
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let path = &args[1];
-    let warm = args.iter().position(|a| a == "--warm").map_or(0, |i| args[i + 1].parse::<usize>().expect("a number"));
-    let text = |end: &str| std::fs::read_to_string(format!("{path}.{end}")).expect("the files beside the pack");
+    let warm = args
+        .iter()
+        .position(|a| a == "--warm")
+        .map_or(0, |i| args[i + 1].parse::<usize>().expect("a number"));
+    let text =
+        |end: &str| std::fs::read_to_string(format!("{path}.{end}")).expect("the files beside the pack");
     let root: u64 = text("root").trim().parse().expect("where the root starts");
     let table = text("stops.tsv");
     let rows = || table.lines().map(|l| l.split('\t').collect::<Vec<_>>());
@@ -38,7 +42,9 @@ fn main() {
         let store = Store::new(64 << 20);
         let timetable = Timetable::new(Dataset(vec![store.open(len, root)]));
         let live = Live::default();
-        let ask = || drive(&store, &mut retry(|s| timetable.ask(s, &query, &live)), 8 << 10, read).expect("sound data");
+        let ask = || {
+            drive(&store, &mut retry(|s| timetable.ask(s, &query, &live)), 8 << 10, read).expect("sound data")
+        };
         let (answer, traffic) = ask();
         (0..warm).for_each(|_| assert_eq!(ask().0.journeys, answer.journeys));
         if args.iter().any(|a| a == "--blocks") {
@@ -61,12 +67,24 @@ fn blocks(store: &Store, query: &Query, timetable: &Timetable) {
     cells.dedup();
     let depth = timetable.days(store).expect("loaded").depth;
     for k in owm_transit::keys(depth, &cells) {
-        let Some(b) = store.block(&Dataset(vec![owm_store::PackId(0)]), owm_transit::CELLS, k).expect("loaded") else { continue };
+        let Some(b) =
+            store.block(&Dataset(vec![owm_store::PackId(0)]), owm_transit::CELLS, k).expect("loaded")
+        else {
+            continue;
+        };
         let c = CellBlock::read(&b, |_| true).expect("sound data");
         let sum = |f: fn(&owm_transit::Line) -> usize| c.lines.iter().map(f).sum::<usize>();
         eprintln!(
             "level {} cell {}: {} bytes unpacked, {} stops, {} walks, {} lines, {} places, {} times, {} trips",
-            k >> 32, k as u32, b.len(), c.stops.len(), c.walks.len(), c.lines.len(), sum(|l| l.columns.len()), sum(|l| l.profiles.0.len()), sum(|l| l.trips.len())
+            k >> 32,
+            k as u32,
+            b.len(),
+            c.stops.len(),
+            c.walks.len(),
+            c.lines.len(),
+            sum(|l| l.columns.len()),
+            sum(|l| l.profiles.0.len()),
+            sum(|l| l.trips.len())
         );
     }
 }

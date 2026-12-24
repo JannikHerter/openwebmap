@@ -35,7 +35,10 @@ pub fn class(kind: u32) -> u8 {
 fn offsets(zone: &str, first: i64, days: u32) -> Vec<i16> {
     let at = |day: i64| -> i16 {
         let (y, m, d) = date(day);
-        let out = Command::new("date").env("TZ", zone).args(["-d", &format!("{y}-{m:02}-{d:02} 12:00"), "+%z"]).output();
+        let out = Command::new("date")
+            .env("TZ", zone)
+            .args(["-d", &format!("{y}-{m:02}-{d:02} 12:00"), "+%z"])
+            .output();
         let text = String::from_utf8(out.expect("the program `date`").stdout).expect("text");
         let v: i16 = text.trim().parse().expect("like +0100");
         v / 100 * 60 + v % 100
@@ -108,8 +111,16 @@ impl Timetable {
         let mut stop_ids: HashMap<Vec<u8>, u32> = HashMap::new();
         let mut parents = Vec::new();
         let mut t = need("stops.txt");
-        let c = ["stop_id", "stop_name", "stop_lat", "stop_lon", "parent_station", "platform_code", "location_type"]
-            .map(|n| t.col(n));
+        let c = [
+            "stop_id",
+            "stop_name",
+            "stop_lat",
+            "stop_lon",
+            "parent_station",
+            "platform_code",
+            "location_type",
+        ]
+        .map(|n| t.col(n));
         while t.next() {
             if matches!(t.num(c[6]), Some(2 | 3)) {
                 continue;
@@ -143,8 +154,16 @@ impl Timetable {
 
         let mut route_ids: HashMap<Vec<u8>, u32> = HashMap::new();
         let mut t = need("routes.txt");
-        let c = ["route_id", "route_short_name", "route_long_name", "route_type", "agency_id", "route_color", "route_text_color"]
-            .map(|n| t.col(n));
+        let c = [
+            "route_id",
+            "route_short_name",
+            "route_long_name",
+            "route_type",
+            "agency_id",
+            "route_color",
+            "route_text_color",
+        ]
+        .map(|n| t.col(n));
         while t.next() {
             route_ids.insert(t.get(c[0]).to_vec(), tt.routes.len() as u32);
             let short = t.str(c[1]);
@@ -195,8 +214,16 @@ impl Timetable {
         let mut trip_ids: HashMap<Vec<u8>, u32> = HashMap::new();
         let mut raws: Vec<Raw> = Vec::new();
         let mut t = need("trips.txt");
-        let c = ["trip_id", "route_id", "service_id", "trip_headsign", "block_id", "wheelchair_accessible", "bikes_allowed"]
-            .map(|n| t.col(n));
+        let c = [
+            "trip_id",
+            "route_id",
+            "service_id",
+            "trip_headsign",
+            "block_id",
+            "wheelchair_accessible",
+            "bikes_allowed",
+        ]
+        .map(|n| t.col(n));
         while t.next() {
             let days = services.get(t.get(c[2])).copied().unwrap_or(0);
             let Some(route) = route_ids.get(t.get(c[1])) else { continue };
@@ -224,7 +251,9 @@ impl Timetable {
             while t.next() {
                 let (from, to) = (minutes(t.get(c[1])), minutes(t.get(c[2])));
                 let step = t.num(c[3]).map(|s| ((s as f64 / 60.0).round() as i32).max(1));
-                let (Some(trip), Some(from), Some(to), Some(step)) = (trip_ids.get(t.get(c[0]).trim_ascii()), from, to, step) else {
+                let (Some(trip), Some(from), Some(to), Some(step)) =
+                    (trip_ids.get(t.get(c[0]).trim_ascii()), from, to, step)
+                else {
                     continue;
                 };
                 frequencies.entry(*trip).or_default().push((from, to, step));
@@ -232,7 +261,8 @@ impl Timetable {
         }
 
         // stop times: the rows of a trip are together, or the trip is split and that is reported
-        let (mut patterns, mut profiles) = (Numbered::<Pattern>::default(), Numbered::<Box<[(i16, i16)]>>::default());
+        let (mut patterns, mut profiles) =
+            (Numbered::<Pattern>::default(), Numbered::<Box<[(i16, i16)]>>::default());
         let mut done = vec![false; raws.len()];
         let mut split = 0;
         let mut finish = |trip: u32, rows: &mut Vec<Row>, trips: &mut Vec<Trip>| {
@@ -260,19 +290,30 @@ impl Timetable {
                 flags: rows.iter().map(|r| r.flags).collect(),
                 route: raw.route,
             });
-            let trip = Trip { pattern, profile, start, days: raw.days, id: trip, sign: raw.sign, able: raw.able };
+            let trip =
+                Trip { pattern, profile, start, days: raw.days, id: trip, sign: raw.sign, able: raw.able };
             match frequencies.get(&trip.id) {
                 None => trips.push(trip),
                 Some(list) => {
                     for (from, to, step) in list {
-                        trips.extend((*from..*to).step_by(*step as usize).map(|start| Trip { start, ..trip.clone() }));
+                        trips.extend(
+                            (*from..*to).step_by(*step as usize).map(|start| Trip { start, ..trip.clone() }),
+                        );
                     }
                 }
             }
         };
         let mut t = need("stop_times.txt");
-        let c = ["trip_id", "stop_sequence", "stop_id", "arrival_time", "departure_time", "pickup_type", "drop_off_type"]
-            .map(|n| t.col(n));
+        let c = [
+            "trip_id",
+            "stop_sequence",
+            "stop_id",
+            "arrival_time",
+            "departure_time",
+            "pickup_type",
+            "drop_off_type",
+        ]
+        .map(|n| t.col(n));
         let (mut current, mut last_id, mut rows): (Option<u32>, Vec<u8>, Vec<Row>) = Default::default();
         while t.next() {
             if t.get(c[0]) != last_id.as_slice() {
@@ -306,8 +347,15 @@ impl Timetable {
 
         let mut seated = Vec::new();
         if let Some(mut t) = open("transfers.txt") {
-            let c = ["from_stop_id", "to_stop_id", "transfer_type", "min_transfer_time", "from_trip_id", "to_trip_id"]
-                .map(|n| t.col(n));
+            let c = [
+                "from_stop_id",
+                "to_stop_id",
+                "transfer_type",
+                "min_transfer_time",
+                "from_trip_id",
+                "to_trip_id",
+            ]
+            .map(|n| t.col(n));
             while t.next() {
                 match t.num(c[2]) {
                     Some(3) => {}
@@ -318,7 +366,10 @@ impl Timetable {
                         }
                     }
                     _ => {
-                        let (Some(a), Some(b)) = (stop_ids.get(t.get(c[0])), stop_ids.get(t.get(c[1]))) else { continue };
+                        let (Some(a), Some(b)) = (stop_ids.get(t.get(c[0])), stop_ids.get(t.get(c[1])))
+                        else {
+                            continue;
+                        };
                         tt.transfers.push((*a, *b, t.num(c[3]).unwrap_or(0)));
                     }
                 }
@@ -343,7 +394,10 @@ mod tests {
     fn missing_times_are_spread_evenly() {
         let row = |t: Option<i32>| Row { sequence: 0, stop: 0, arrival: t, departure: t, flags: 3 };
         let rows = |t: &[Option<i32>]| t.iter().map(|t| row(*t)).collect::<Vec<_>>();
-        assert_eq!(times(&rows(&[Some(5), None, None, Some(11)])).unwrap(), [(5, 5), (7, 7), (9, 9), (11, 11)]);
+        assert_eq!(
+            times(&rows(&[Some(5), None, None, Some(11)])).unwrap(),
+            [(5, 5), (7, 7), (9, 9), (11, 11)]
+        );
         assert_eq!(times(&rows(&[None, Some(1)])), None);
         assert_eq!(times(&rows(&[Some(1), None])), None);
     }

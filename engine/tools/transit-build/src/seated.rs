@@ -36,7 +36,8 @@ impl Joiner<'_> {
         let mut left = days;
         for n in self.next[last.to].clone() {
             let later = last.later + n.later;
-            let (mine, its) = if self.single { (left, self.left[n.to]) } else { (days, self.trips[n.to].days) };
+            let (mine, its) =
+                if self.single { (left, self.left[n.to]) } else { (days, self.trips[n.to].days) };
             let both = mine & moved(its, later);
             if both == 0 || self.out.len() >= limit || path.iter().any(|p| p.to == n.to) {
                 continue;
@@ -77,7 +78,8 @@ pub fn join(tt: &mut Timetable, pairs: Vec<(u32, u32)>, blocks: Vec<Vec<u32>>, o
     };
     let days: Vec<u64> = tt.trips.iter().map(|t| t.days).collect();
     let none = vec![Vec::new(); tt.trips.len()];
-    let mut joiner = Joiner { trips: &tt.trips, next: none.clone(), left: days, single: false, out: Vec::new() };
+    let mut joiner =
+        Joiner { trips: &tt.trips, next: none.clone(), left: days, single: false, out: Vec::new() };
 
     let paired: HashSet<u32> = pairs.iter().flat_map(|p| [p.0, p.1]).collect();
     let mut follows = vec![false; tt.trips.len()];
@@ -107,7 +109,8 @@ pub fn join(tt: &mut Timetable, pairs: Vec<(u32, u32)>, blocks: Vec<Vec<u32>>, o
         list.sort_by_key(|t| (tt.trips[*t].start, *t));
         for (i, a) in list.iter().enumerate() {
             let next = list[i + 1..].iter().filter(|b| {
-                ends(&tt.trips[**b]).0 == ends(&tt.trips[*a]).1 && tt.trips[**b].start >= arrival(&tt.trips[*a])
+                ends(&tt.trips[**b]).0 == ends(&tt.trips[*a]).1
+                    && tt.trips[**b].start >= arrival(&tt.trips[*a])
             });
             joiner.next[*a].extend(next.map(|b| Next { to: *b, later: 0 }));
         }
@@ -119,7 +122,13 @@ pub fn join(tt: &mut Timetable, pairs: Vec<(u32, u32)>, blocks: Vec<Vec<u32>>, o
     let mut patterns = Numbered::from(std::mem::take(&mut tt.patterns));
     let mut profiles = Numbered::from(std::mem::take(&mut tt.profiles));
     let mut trips: Vec<Trip> = Vec::with_capacity(tt.trips.len());
-    trips.extend(tt.trips.iter().zip(&left).filter(|(_, days)| **days != 0).map(|(t, days)| Trip { days: *days, ..t.clone() }));
+    trips.extend(
+        tt.trips
+            .iter()
+            .zip(&left)
+            .filter(|(_, days)| **days != 0)
+            .map(|(t, days)| Trip { days: *days, ..t.clone() }),
+    );
     for (path, days) in joined {
         let first = &tt.trips[path[0].to];
         let (mut stops, mut flags, mut times): (Vec<u32>, Vec<u8>, Vec<(i16, i16)>) = Default::default();
@@ -169,10 +178,22 @@ mod tests {
     fn timetable(trips: &[(&[u32], i32, u64)]) -> Timetable {
         let mut tt = Timetable::default();
         for (i, (stops, start, days)) in trips.iter().enumerate() {
-            tt.patterns.push(Pattern { stops: (*stops).into(), flags: vec![3; stops.len()].into(), route: i as u32 });
+            tt.patterns.push(Pattern {
+                stops: (*stops).into(),
+                flags: vec![3; stops.len()].into(),
+                route: i as u32,
+            });
             tt.profiles.push((0..stops.len() as i16).map(|k| (k * 10, k * 10)).collect());
             let i = i as u32;
-            tt.trips.push(Trip { pattern: i, profile: i, start: *start, days: *days, id: i, sign: i, able: 3 });
+            tt.trips.push(Trip {
+                pattern: i,
+                profile: i,
+                start: *start,
+                days: *days,
+                id: i,
+                sign: i,
+                able: 3,
+            });
         }
         // equal profiles would be one in a real timetable
         for (i, p) in tt.profiles.iter_mut().enumerate() {
@@ -182,8 +203,11 @@ mod tests {
     }
 
     fn runs(tt: &Timetable) -> Vec<(Vec<u32>, i32, u64)> {
-        let mut out: Vec<_> =
-            tt.trips.iter().map(|t| (tt.patterns[t.pattern as usize].stops.to_vec(), t.start, t.days)).collect();
+        let mut out: Vec<_> = tt
+            .trips
+            .iter()
+            .map(|t| (tt.patterns[t.pattern as usize].stops.to_vec(), t.start, t.days))
+            .collect();
         out.sort();
         out
     }
@@ -192,8 +216,14 @@ mod tests {
     fn a_trip_goes_on_as_the_next_one_on_the_days_both_run() {
         let mut tt = timetable(&[(&[1, 2], 100, 0b011), (&[2, 3], 115, 0b110)]);
         join(&mut tt, vec![(0, 1)], vec![], |_| false);
-        assert_eq!(runs(&tt), [(vec![1, 2], 100, 0b001), (vec![1, 2, 3], 100, 0b010), (vec![2, 3], 115, 0b100)]);
-        assert_eq!(tt.parts.iter().map(|p| (p.trip, p.pos, p.id)).collect::<Vec<_>>(), [(2, 0, 0), (2, 1, 1)]);
+        assert_eq!(
+            runs(&tt),
+            [(vec![1, 2], 100, 0b001), (vec![1, 2, 3], 100, 0b010), (vec![2, 3], 115, 0b100)]
+        );
+        assert_eq!(
+            tt.parts.iter().map(|p| (p.trip, p.pos, p.id)).collect::<Vec<_>>(),
+            [(2, 0, 0), (2, 1, 1)]
+        );
         let t = &tt.trips[2];
         assert_eq!(*tt.profiles[t.profile as usize], [(0, 0), (10, 15), (25, 26)]);
     }
