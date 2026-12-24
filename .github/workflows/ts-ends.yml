@@ -10,11 +10,33 @@ env:
   MOTIS_IMAGE: localhost/openwebmap-motis:2.11.4-mmap
   BUILD_IMAGE: ghcr.io/motis-project/docker-cpp-build@sha256:a83d26877020365e3b9c827eb2366c2e11d056b4d5e0b4c9f6075cf75342f17d
 jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: |
+          scripts/data/build-transit-motis.sh >build.log 2>&1 || { grep -A12 'error:\|FAILED' build.log | head -150; tail -20 build.log; exit 1; }
+          tail -8 build.log; docker run --rm --entrypoint sha256sum "$MOTIS_IMAGE" /motis
+          python3 -I scripts/ci/smoke-transit-ticketing.py && python3 -I scripts/ci/smoke-transit-walks.py
+          docker save "$MOTIS_IMAGE" | zstd -T0 -q -o image.tar.zst; ls -la image.tar.zst
+      - uses: actions/upload-artifact@v7
+        with: { name: image, path: image.tar.zst, retention-days: 3, compression-level: 0 }
+      - name: nigiri's own tests
+        run: |
+          src=data/transit/motis-src; ls $src; owner=$(stat -c %u:%g $src/motis)
+          docker run --rm -u "$owner" -e HOME=/w/.home -v "$PWD/$src:/w" -w /w/motis --entrypoint sh "$BUILD_IMAGE" -c \
+            "git config --global --add safe.directory '*'; cmake --build build --target nigiri-test -j5" >test-build.log 2>&1 || { grep -A12 'error:\|FAILED' test-build.log | head -100; tail -20 test-build.log; exit 1; }
+          t=$(cd $src/motis && find build -name nigiri-test -type f | head -1)
+          docker run --rm -u "$owner" -v "$PWD/$src:/w" -w /w/motis/deps/nigiri --entrypoint "/w/motis/$t" "$BUILD_IMAGE" >test.log 2>&1 || bad=1
+          grep -aE '^\[  (FAILED|PASSED)|tests ran|Failure' -A6 test.log | head -150 || true; tail -5 test.log; [[ -z ${bad:-} ]]
   ask:
+    needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 120
     permissions: { contents: write, actions: read } # (write: drafts are only visible with it)
-    strategy: { fail-fast: false, matrix: { part: [live] } }
+    strategy: { fail-fast: false, matrix: { part: [pages, hard, live, reask] } }
     env: { PART: "${{ matrix.part }}" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -26,7 +48,7 @@ jobs:
           W=$RUNNER_TEMP/w; echo "W=$W" >>"$GITHUB_ENV"; mkdir -p "$W/logs" "$W/dl"
           sudo swapoff -a; sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift
           gh run download 51608524618 -R "$GITHUB_REPOSITORY" -n image -D "$W/dl/main"; zstd -dc "$W/dl/main/image.tar.zst" | docker load -q; docker tag "$MOTIS_IMAGE" localhost/motis:prod
-          gh run download 51651764755 -R "$GITHUB_REPOSITORY" -n image -D "$W/dl"; zstd -dc "$W/dl/image.tar.zst" | docker load -q; docker tag "$MOTIS_IMAGE" localhost/motis:new
+          gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n image -D "$W/dl"; zstd -dc "$W/dl/image.tar.zst" | docker load -q; docker tag "$MOTIS_IMAGE" localhost/motis:new
           for i in prod new; do docker run --rm --entrypoint sha256sum localhost/motis:$i /motis; done | tee "$W/logs/binaries.txt"
           gh release download trial-transit-countries -R "$GITHUB_REPOSITORY" -p with-fr.tar.zst -p today-fr.tar.zst -p rt-fr.tar -D "$W/dl"
           for x in with-fr today-fr; do mkdir "$W/$x"; tar -C "$W/$x" --zstd -xf "$W/dl/$x.tar.zst"; done; tar -C "$W" -xf "$W/dl/rt-fr.tar"; rm -r "$W/dl"; find "$W" -maxdepth 3 | head -40; df -h / | tail -1; lscpu | grep Model
@@ -41,12 +63,12 @@ jobs:
               c = yaml.safe_load(open(f"{w}/{t}/config.yml")); c.pop("gbfs", None); c.setdefault("limits", {});
               for name, d in c["timetable"]["datasets"].items():
                   d.pop("rt", None); rt = [f"{name}-{i}" for i in range(1, 9) if os.path.exists(f"{w}/rt/{name}-{i}")]
-                  if part == "live" and rt: d["rt"] = [{"url": f"http://172.17.0.1:18300/{f}"} for f in rt]; n += len(rt)
+                  if part in ("live", "reask") and rt: d["rt"] = [{"url": f"http://172.17.0.1:18300/{f}"} for f in rt]; n += len(rt)
               yaml.safe_dump(c, open(f"{w}/{t}/config.yml", "w"), sort_keys=False)
           print(n, "live feeds")
           P
           grep -n "timeout_seconds" "$W/with-fr/config.yml" || true
-          [[ $PART != live ]] || (cd "$W/rt" && exec nohup python3 -m http.server 18300 >"$W/logs/http.log" 2>&1) &
+          [[ $PART != live && $PART != reask ]] || (cd "$W/rt" && exec nohup python3 -m http.server 18300 >"$W/logs/http.log" 2>&1) &
           echo always | sudo tee /sys/kernel/mm/transparent_hugepage/enabled
           args=()
           serve() { docker run -d --name "$1" --cpus 3 --memory "$5" --memory-swap "$5" -v "$W/$3:/data" -p "127.0.0.1:$4:8080" "$2" /motis server -d /data >/dev/null
@@ -56,7 +78,7 @@ jobs:
           case $PART in
             pages) export PAGES=1; serve today-prod localhost/motis:prod today-fr 18201 3g; serve today-new localhost/motis:new today-fr 18202 3g; q=q40slow.txt ;;
             hard) q=q-hard.txt; export WARM=0 LOAD=0 ;;
-            live) q=q40slow.txt; export PAGES=1 BASE=1798099200 REASK=mid-23/2,slowback-02/2,slowback-05/1,slowback-05/2,mid-05/1,long-05/1
+            live|reask) q=q40slow.txt; export PAGES=1 BASE=1798099200; [[ $PART != reask ]] || export REASK=mid-23/2,mid-23/1,long-05/1
               timeout 600 bash -c "until (( \$(grep -c GET '$W/logs/http.log') > 5 * $(ls "$W/rt" | wc -l) )); do sleep 2; done"; sleep 30
               for x in fr-prod fr-new; do docker logs $x 2>&1 | grep -iE "rt update|gtfs-rt|updated" | tail -3; done ;;
           esac
@@ -67,4 +89,4 @@ jobs:
       # Answers only, no timetable.
       - if: always()
         uses: actions/upload-artifact@v7
-        with: { name: "reask", path: "${{ env.W }}/logs.tar.zst", retention-days: 1, compression-level: 0 }
+        with: { name: "ask-${{ matrix.part }}", path: "${{ env.W }}/logs.tar.zst", retention-days: 1, compression-level: 0 }

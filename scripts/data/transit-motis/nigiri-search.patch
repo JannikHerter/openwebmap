@@ -651,7 +651,7 @@ index 00000000..5e565d5b
 +
 +}  // namespace nigiri::routing
 diff --git a/include/nigiri/routing/raptor/raptor.h b/include/nigiri/routing/raptor/raptor.h
-index e9ace0c7..036a30c3 100644
+index e9ace0c7..bbe62974 100644
 --- a/include/nigiri/routing/raptor/raptor.h
 +++ b/include/nigiri/routing/raptor/raptor.h
 @@ -1,14 +1,19 @@
@@ -718,7 +718,7 @@ index e9ace0c7..036a30c3 100644
          prf_idx_{prf_idx},
          allowed_claszes_{allowed_claszes},
          require_bike_transport_{require_bike_transport},
-@@ -114,44 +123,178 @@ struct raptor {
+@@ -114,44 +123,183 @@ struct raptor {
  
    algo_stats_t get_stats() const { return stats_; }
  
@@ -819,7 +819,7 @@ index e9ace0c7..036a30c3 100644
 +      });
 +    }
 +  }
- 
++
 +  // The earliest arrival, if there is one. Then its times are ready for
 +  // set_bounds_by_time() of the other direction.
 +  std::optional<unixtime_t> finish_by_time() {
@@ -846,6 +846,11 @@ index e9ace0c7..036a30c3 100644
 +  // How far to look for lower bounds [minutes].
 +  void set_lb_far(int const minutes) { lb_far_ = minutes; }
 +
++  // Whoever waits at a stop looks for a departure on that many days.
++  void set_max_wait(duration_t const d) {
++    max_wait_days_ = std::max(kMaxWaitDays, 2 + d.count() / 1440);
++  }
++
 +  // Only connections with fewer than n lines are of use.
 +  void set_too_many_lines(unsigned const n, unixtime_t const start_time) {
 +    std::fill(begin(time_at_dest_) + n, end(time_at_dest_),
@@ -861,7 +866,7 @@ index e9ace0c7..036a30c3 100644
 +  void forget_arrivals(unsigned const n) {
 +    std::fill(begin(time_at_dest_), begin(time_at_dest_) + n, kInvalid);
 +  }
-+
+ 
 +  void fill_bounds(std::size_t const n_rows) {
      auto const td_stops = rtt_ != nullptr && prf_idx_ != 0U
                                ? &(kFwd ? rtt_->has_td_footpaths_out_
@@ -920,7 +925,7 @@ index e9ace0c7..036a30c3 100644
      }
  
      if (td_stops != nullptr) {
-@@ -160,6 +303,7 @@ struct raptor {
+@@ -160,6 +308,7 @@ struct raptor {
                                            ? std::numeric_limits<delta_t>::min()
                                            : std::numeric_limits<delta_t>::max();
        td_stops->for_each_set_bit([&](location_idx_t const x) {
@@ -928,7 +933,7 @@ index e9ace0c7..036a30c3 100644
          for (auto k = std::size_t{0U}; k != n_rows; ++k) {
            for (auto v = std::size_t{0U}; v != Vias + 1U; ++v) {
              dst[k][to_idx(x)][v] = kPassAll;
-@@ -169,16 +313,61 @@ struct raptor {
+@@ -169,16 +318,61 @@ struct raptor {
      }
    }
  
@@ -994,7 +999,7 @@ index e9ace0c7..036a30c3 100644
      utl::fill(state_.prev_station_mark_.blocks_, 0U);
      utl::fill(state_.station_mark_.blocks_, 0U);
      utl::fill(state_.route_mark_.blocks_, 0U);
-@@ -195,6 +384,7 @@ struct raptor {
+@@ -195,6 +389,7 @@ struct raptor {
          kFwd, loc{tt_, l}, t, v, to_unix(best_[to_idx(l)][v]),
          to_unix(round_times_[0U][to_idx(l)][v]),
          get_best(t, to_unix(best_[to_idx(l)][v])));
@@ -1002,7 +1007,7 @@ index e9ace0c7..036a30c3 100644
      best_[to_idx(l)][v] =
          get_best(unix_to_delta(base(), t), best_[to_idx(l)][v]);
      round_times_[0U][to_idx(l)][v] =
-@@ -206,7 +396,7 @@ struct raptor {
+@@ -206,7 +401,7 @@ struct raptor {
                 std::uint8_t const max_transfers,
                 unixtime_t const worst_time_at_dest,
                 pareto_set<journey>& results) {
@@ -1011,7 +1016,7 @@ index e9ace0c7..036a30c3 100644
  
      auto const d_worst_at_dest = unix_to_delta(base(), worst_time_at_dest);
      for (auto& time_at_dest : time_at_dest_) {
-@@ -215,19 +405,74 @@ struct raptor {
+@@ -215,19 +410,74 @@ struct raptor {
  
      trace_print_init_state();
  
@@ -1090,7 +1095,7 @@ index e9ace0c7..036a30c3 100644
            any_marked = true;
            state_.route_mark_.set(to_idx(r), true);
          }
-@@ -248,123 +493,13 @@ struct raptor {
+@@ -248,123 +498,13 @@ struct raptor {
        std::swap(state_.prev_station_mark_, state_.station_mark_);
        utl::fill(state_.station_mark_.blocks_, 0U);
  
@@ -1219,7 +1224,7 @@ index e9ace0c7..036a30c3 100644
        }
  
        if (!any_marked) {
-@@ -382,6 +517,7 @@ struct raptor {
+@@ -382,6 +522,7 @@ struct raptor {
        update_intermodal_footpaths(k);
        update_footpaths(k);
        update_td_offsets(k);
@@ -1227,7 +1232,7 @@ index e9ace0c7..036a30c3 100644
  
        trace_print_state_after_round();
      }
-@@ -423,28 +559,138 @@ struct raptor {
+@@ -423,28 +564,138 @@ struct raptor {
    }
  
  private:
@@ -1303,14 +1308,14 @@ index e9ace0c7..036a30c3 100644
 +      }
      }
 +    return true;
-+  }
-+
-+  // Only for debug output.
-+  std::uint16_t get_lb(std::uint32_t const i) {
-+    return kUseLowerBounds ? lb_.all()[i] : 0U;
    }
  
 -  bool lb_reachable(std::uint32_t const i) const {
++  // Only for debug output.
++  std::uint16_t get_lb(std::uint32_t const i) {
++    return kUseLowerBounds ? lb_.all()[i] : 0U;
++  }
++
 +  [[gnu::always_inline]] bool lb_reachable(std::uint32_t const i) {
      if constexpr (kUseLowerBounds) {
 -      assert(i < lb_.size());
@@ -1373,7 +1378,7 @@ index e9ace0c7..036a30c3 100644
    // For ping: comparison has to be <= instead of < so cells with equal arrival
    // times are still populated. Otherwise, the ping bounds are too strict for
    // pong to still find all optimal journeys.
-@@ -463,10 +709,10 @@ private:
+@@ -463,10 +714,10 @@ private:
        return true;
      }
  
@@ -1386,7 +1391,7 @@ index e9ace0c7..036a30c3 100644
      auto const slot = Vias - v;
      auto const via_stays = [&](std::size_t const stop) {
        auto stays = 0;
-@@ -488,6 +734,132 @@ private:
+@@ -488,6 +739,132 @@ private:
      return is_better_or_eq(t, row[l][slot] + transfer + dir(stays_l));
    }
  
@@ -1519,7 +1524,7 @@ index e9ace0c7..036a30c3 100644
    template <bool WithClaszFilter,
              bool WithBikeFilter,
              bool WithCarFilter,
-@@ -546,6 +918,11 @@ private:
+@@ -546,6 +923,11 @@ private:
          }
        }
  
@@ -1531,7 +1536,7 @@ index e9ace0c7..036a30c3 100644
        ++stats_.n_routes_visited_;
        trace("┊ ├k={} updating route {}\n", k, r);
  
-@@ -720,9 +1097,9 @@ private:
+@@ -720,9 +1102,9 @@ private:
  
          if (is_better(fp_target_time, best_[i][target_v]) &&
              is_better_loose(fp_target_time, time_at_dest_[k])) {
@@ -1544,7 +1549,7 @@ index e9ace0c7..036a30c3 100644
              ++stats_.fp_update_prevented_by_lower_bound_;
              continue;
            }
-@@ -779,12 +1156,11 @@ private:
+@@ -779,12 +1161,11 @@ private:
              continue;
            }
  
@@ -1560,7 +1565,7 @@ index e9ace0c7..036a30c3 100644
            auto const target_v = target_is_via ? start_v + 1 : start_v;
            auto stay = 0_minutes;
            if (start_is_via) {
-@@ -801,15 +1177,15 @@ private:
+@@ -801,15 +1182,15 @@ private:
  
            if (bounds_last_k_ == 0U &&
                is_better(fp_target_time, best_[target][target_v])) {
@@ -1579,7 +1584,7 @@ index e9ace0c7..036a30c3 100644
                ++stats_.fp_update_prevented_by_lower_bound_;
                trace_upd(
                    "┊ ├k={} *** LB NO UPD: (from={}, tmp={}) --{}--> (to={}, "
-@@ -889,12 +1265,11 @@ private:
+@@ -889,12 +1270,11 @@ private:
  
                auto const target = to_idx(fp_target);
  
@@ -1595,7 +1600,7 @@ index e9ace0c7..036a30c3 100644
                auto const target_v = target_is_via ? start_v + 1 : start_v;
                auto stay = 0_minutes;
                if (start_is_via) {
-@@ -909,15 +1284,14 @@ private:
+@@ -909,15 +1289,14 @@ private:
  
                if (bounds_last_k_ == 0U &&
                    is_better(fp_target_time, best_[target][target_v])) {
@@ -1613,7 +1618,7 @@ index e9ace0c7..036a30c3 100644
                    ++stats_.fp_update_prevented_by_lower_bound_;
                    trace_upd(
                        "┊ ├k={} *** LB NO TD FP UPD: (from={}, tmp={}) --{}--> "
-@@ -1006,6 +1380,7 @@ private:
+@@ -1006,6 +1385,7 @@ private:
                  to_unix(best_[kIntermodalTarget][Vias]), to_unix(end_time));
  
              if (is_better_loose(end_time, time_at_dest_[k])) {
@@ -1621,7 +1626,7 @@ index e9ace0c7..036a30c3 100644
                round_times_[k][kIntermodalTarget][Vias] = end_time;
                best_[kIntermodalTarget][Vias] = end_time;
                update_time_at_dest(k, end_time);
-@@ -1033,6 +1408,7 @@ private:
+@@ -1033,6 +1413,7 @@ private:
              to_unix(best_[kIntermodalTarget][Vias]), to_unix(end_time));
  
          if (is_better_loose(end_time, time_at_dest_[k])) {
@@ -1629,7 +1634,7 @@ index e9ace0c7..036a30c3 100644
            round_times_[k][kIntermodalTarget][Vias] = end_time;
            best_[kIntermodalTarget][Vias] = end_time;
            update_time_at_dest(k, end_time);
-@@ -1057,6 +1433,7 @@ private:
+@@ -1057,6 +1438,7 @@ private:
  
            if (is_better_loose(end_time, time_at_dest_[k]) &&
                is_better(end_time, best_[kIntermodalTarget][Vias])) {
@@ -1637,7 +1642,7 @@ index e9ace0c7..036a30c3 100644
              round_times_[k][kIntermodalTarget][Vias] = end_time;
              best_[kIntermodalTarget][Vias] = end_time;
              update_time_at_dest(k, end_time);
-@@ -1142,10 +1519,8 @@ private:
+@@ -1142,10 +1524,8 @@ private:
              auto current_best = get_best(round_times_[k - 1][l_idx][v],
                                           tmp_[l_idx][v], best_[l_idx][v]);
  
@@ -1650,7 +1655,7 @@ index e9ace0c7..036a30c3 100644
                  within_bounds(k, l_idx, by_transport, v)) {
                trace_upd(
                    "┊ │k={}    RT | name={}, dbg={}, "
-@@ -1170,10 +1545,6 @@ private:
+@@ -1170,10 +1550,6 @@ private:
          }
        }
  
@@ -1661,7 +1666,7 @@ index e9ace0c7..036a30c3 100644
        if (is_last || !(stp.can_start<SearchDir>(is_wheelchair_)) ||
            !state_.prev_station_mark_[l_idx]) {
          continue;
-@@ -1196,7 +1567,9 @@ private:
+@@ -1196,7 +1572,9 @@ private:
              bool WithSectionWheelchairFilter,
              bool WithSectionReservationNotRequiredFilter>
    bool update_route(unsigned const k, route_idx_t const r) {
@@ -1672,7 +1677,7 @@ index e9ace0c7..036a30c3 100644
      bool any_marked = false;
  
      auto et = std::array<std::array<transport, Vias + 1>, Vias + 1>{};
-@@ -1243,10 +1616,10 @@ private:
+@@ -1243,10 +1621,10 @@ private:
                auto& to = et[e][o];
                if (!to.is_valid() ||
                    is_better(
@@ -1685,7 +1690,7 @@ index e9ace0c7..036a30c3 100644
                            kFwd ? event_type::kArr : event_type::kDep))) {
                  to = from;
                }
-@@ -1274,8 +1647,9 @@ private:
+@@ -1274,8 +1652,9 @@ private:
                  (kFwd ? stp.out_allowed() : stp.in_allowed()));
              continue;
            }
@@ -1697,7 +1702,7 @@ index e9ace0c7..036a30c3 100644
  
            if (current_best[cs] == kInvalid) {
              current_best[cs] = get_best(round_times_[k - 1][l_idx][cs],
-@@ -1284,10 +1658,10 @@ private:
+@@ -1284,10 +1663,10 @@ private:
  
            assert(by_transport != std::numeric_limits<delta_t>::min() &&
                   by_transport != std::numeric_limits<delta_t>::max());
@@ -1712,7 +1717,7 @@ index e9ace0c7..036a30c3 100644
                within_bounds(k, l_idx, by_transport, cs)) {
              trace_upd(
                  "┊ │k={} cs={}    name={}, dbg={}, "
-@@ -1333,21 +1707,21 @@ private:
+@@ -1333,21 +1712,21 @@ private:
          auto& fresh = et[v][0];
          auto const et_time_at_stop =
              fresh.is_valid()
@@ -1738,7 +1743,7 @@ index e9ace0c7..036a30c3 100644
                                  kFwd ? event_type::kDep : event_type::kArr),
                     et_time_at_stop))) {
              fresh = new_et;
-@@ -1367,14 +1741,17 @@ private:
+@@ -1367,14 +1746,17 @@ private:
  
    transport get_earliest_transport(unsigned const k,
                                     route_idx_t const r,
@@ -1758,8 +1763,13 @@ index e9ace0c7..036a30c3 100644
  
      auto const seek_first_day = [&]() {
        return linear_lb(get_begin_it(event_times), get_end_it(event_times),
-@@ -1392,7 +1769,7 @@ private:
-     for (auto i = day_idx_t::value_t{0U}; i != n_days_to_iterate; ++i) {
+@@ -1388,11 +1770,10 @@ private:
+           k, tt_.to_unixtime(day_at_stop, mam_at_stop), stop_idx,
+           loc{tt_, stop{tt_.route_location_seq_[r][stop_idx]}.location_idx()});
+ 
+-    auto const n_days_to_iterate = kMaxTravelTime / std::chrono::days{1} + 1U;
+-    for (auto i = day_idx_t::value_t{0U}; i != n_days_to_iterate; ++i) {
++    for (auto i = day_idx_t::value_t{0U}; i != max_wait_days_; ++i) {
        auto const day = kFwd ? day_at_stop + i : day_at_stop - i;
  
 -      if (!tt_.is_route_active(r, day)) {
@@ -1767,7 +1777,7 @@ index e9ace0c7..036a30c3 100644
          continue;
        }
  
-@@ -1402,27 +1779,29 @@ private:
+@@ -1402,27 +1783,29 @@ private:
        if (ev_time_range.empty()) {
          continue;
        }
@@ -1804,7 +1814,7 @@ index e9ace0c7..036a30c3 100644
          if (i == 0U && !is_better_or_eq(mam_at_stop.count(), ev_mam)) {
            trace(
                "┊ │k={}      => transport={}, name={}, dbg={}, day={}/{}, "
-@@ -1466,12 +1845,15 @@ private:
+@@ -1466,12 +1849,15 @@ private:
      }
    }
  
@@ -1823,7 +1833,7 @@ index e9ace0c7..036a30c3 100644
    }
  
    delta_t rt_time_at_stop(rt_transport_idx_t const rt_t,
-@@ -1528,6 +1910,7 @@ private:
+@@ -1528,6 +1914,7 @@ private:
    std::uint32_t n_locations_, n_routes_, n_rt_transports_;
    raptor_state& state_;
    bitvec end_reachable_;
@@ -1831,7 +1841,7 @@ index e9ace0c7..036a30c3 100644
    std::span<std::array<delta_t, Vias + 1>> tmp_;
    std::span<std::array<delta_t, Vias + 1>> best_;
    flat_matrix_view<std::array<delta_t, Vias + 1>> round_times_;
-@@ -1535,13 +1918,27 @@ private:
+@@ -1535,13 +1922,30 @@ private:
    std::array<bitvec, kMaxVias> const& is_via_;
    std::vector<std::uint16_t> const& dist_to_end_;
    hash_map<location_idx_t, std::vector<td_offset>> const& td_dist_to_end_;
@@ -1841,6 +1851,9 @@ index e9ace0c7..036a30c3 100644
    std::array<delta_t, kMaxTransfers + 2> time_at_dest_;
 +  lines_to_dest const* lines_{nullptr};
 +  int lb_far_{std::numeric_limits<int>::max()};
++  static constexpr auto const kMaxWaitDays =
++      static_cast<int>(kMaxTravelTime / std::chrono::days{1}) + 1;
++  int max_wait_days_{kMaxWaitDays};
    day_idx_t base_;
    raptor_stats stats_;
    flat_matrix_view<std::array<delta_t, Vias + 1U> const> bounds_;
@@ -2664,7 +2677,7 @@ index f150d66a..7696cb09 100644
    auto const is_wheelchair = q.prf_idx_ == kWheelchairProfile;
  
 diff --git a/src/routing/raptor/pong.cc b/src/routing/raptor/pong.cc
-index 914c6a2d..1f4400ea 100644
+index 914c6a2d..eb73f81a 100644
 --- a/src/routing/raptor/pong.cc
 +++ b/src/routing/raptor/pong.cc
 @@ -17,6 +17,7 @@
@@ -2961,7 +2974,7 @@ index 914c6a2d..1f4400ea 100644
      // ----
      // PING
      // ----
-@@ -259,120 +410,460 @@ routing_result pong(timetable const& tt,
+@@ -259,120 +410,466 @@ routing_result pong(timetable const& tt,
                 q.via_stops_, q.max_start_offset_, q.start_match_mode_,
                 q.use_start_footpaths_, starts, false, q.prf_idx_,
                 q.transfer_time_settings_);
@@ -3008,24 +3021,17 @@ index 914c6a2d..1f4400ea 100644
 +                           duration_t{kFwd ? page->longest_.to_ - start_time
 +                                           : start_time - page->longest_.from_})
 +                : std::min(q.max_travel_time_ + kMinLookAhead, kMaxTravelTime);
-+    [[maybe_unused]] auto const at_most_max = [&](int const minutes) {
-+      return duration_t{std::min(minutes, int{max_travel_time.count()})};
-+    };
-+    auto ping_results = pareto_set<journey>{};
-+    auto const start_ping = [&]() {
-+      ping.reset_arrivals();
-+      ping.next_start_time();
-+      for (auto const& s : starts) {
-+        trace_pong("--- PING START: {} at time_at_start={} time_at_stop={}",
-+                   loc{tt, s.stop_}, s.time_at_start_, s.time_at_stop_);
-+        ping.add_start(s.stop_, s.time_at_stop_);
++    if constexpr (kQuickSearch) {
++      if (is_page) {
++        ping.set_max_wait(max_travel_time);
++        pong.set_max_wait(max_travel_time);
        }
 -      return dominated;
 -    });
 -    if (ping_results.empty()) {
 -      trace_pong("ALL PING RESULTS FILTERED -> QUIT");
 -      break;
--    }
+     }
 -    utl::sort(ping_results, [](journey const& a, journey const& b) {
 -      return a.transfers_ > b.transfers_;
 -    });
@@ -3045,6 +3051,21 @@ index 914c6a2d..1f4400ea 100644
 -      get_starts(flip(SearchDir), tt, rtt, ping_j.dest_time_, q.start_,
 -                 q.td_start_, q.via_stops_, q.max_start_offset_,
 -                 q.start_match_mode_,
+-                 q.start_match_mode_ != location_match_mode::kIntermodal,
+-                 starts, false, q.prf_idx_, q.transfer_time_settings_);
+-      po.next_start_time();
++    [[maybe_unused]] auto const at_most_max = [&](int const minutes) {
++      return duration_t{std::min(minutes, int{max_travel_time.count()})};
++    };
++    auto ping_results = pareto_set<journey>{};
++    auto const start_ping = [&]() {
++      ping.reset_arrivals();
++      ping.next_start_time();
+       for (auto const& s : starts) {
++        trace_pong("--- PING START: {} at time_at_start={} time_at_stop={}",
++                   loc{tt, s.stop_}, s.time_at_start_, s.time_at_stop_);
++        ping.add_start(s.stop_, s.time_at_stop_);
++      }
 +    };
 +    auto const run_ping = [&](duration_t const travel_time,
 +                              std::uint8_t const max_transfers,
@@ -3062,10 +3083,7 @@ index 914c6a2d..1f4400ea 100644
 +      pong_starts.clear();
 +      get_starts(flip(SearchDir), tt, rtt, t, q.start_, q.td_start_,
 +                 q.via_stops_, q.max_start_offset_, q.start_match_mode_,
-                  q.start_match_mode_ != location_match_mode::kIntermodal,
--                 starts, false, q.prf_idx_, q.transfer_time_settings_);
--      po.next_start_time();
--      for (auto const& s : starts) {
++                 q.start_match_mode_ != location_match_mode::kIntermodal,
 +                 pong_starts, false, q.prf_idx_, q.transfer_time_settings_);
 +      pong.next_start_time();
 +      for (auto const& s : pong_starts) {
@@ -3513,7 +3531,7 @@ index 914c6a2d..1f4400ea 100644
    }
  
    utl::erase_if(s_state.results_, [&](journey const& j) {
-@@ -479,6 +970,118 @@ routing_result pong(timetable const& tt,
+@@ -479,6 +976,118 @@ routing_result pong(timetable const& tt,
    return result;
  }
  
@@ -3975,10 +3993,10 @@ index 00000000..d916ddba
 +}
 diff --git a/test/routing/pong_quick_search_test.cc b/test/routing/pong_quick_search_test.cc
 new file mode 100644
-index 00000000..8304ffe0
+index 00000000..5de93cd1
 --- /dev/null
 +++ b/test/routing/pong_quick_search_test.cc
-@@ -0,0 +1,740 @@
+@@ -0,0 +1,839 @@
 +#include "gtest/gtest.h"
 +
 +#include <algorithm>
@@ -4537,6 +4555,105 @@ index 00000000..8304ffe0
 +  EXPECT_GT(search(plain, later).second, 10U);
 +  EXPECT_TRUE(search(quick, later).first.empty());
 +  EXPECT_EQ(1U, search(quick, later).second);
++}
++
++// A bus that runs on two days, and trains to it until four days before: whoever
++// leaves at the first chance waits longer than anyone may travel.
++TEST(routing, quick_search_page_long_wait) {
++  auto tt = timetable{};
++  tt.date_range_ = {sys_days{2026_y / June / 1}, sys_days{2026_y / June / 28}};
++  register_special_stations(tt);
++  load_timetable({}, source_idx_t{0}, mem_dir::read(R"(
++# agency.txt
++agency_id,agency_name,agency_url,agency_timezone
++DTA,DTA,,Etc/UTC
++
++# stops.txt
++stop_id,stop_name,stop_lat,stop_lon
++A,A,48.0,8.0
++B,B,48.2,8.2
++C,C,48.4,8.4
++D,D,48.6,8.6
++
++# calendar.txt
++service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date
++FIRST,1,1,1,1,1,1,1,20260601,20260607
++ALWAYS,1,1,1,1,1,1,1,20260601,20260628
++
++# calendar_dates.txt
++service_id,date,exception_type
++TWICE,20260609,1
++TWICE,20260611,1
++
++# routes.txt
++route_id,agency_id,route_short_name,route_long_name,route_type
++TRAIN,DTA,TRAIN,,2
++BUS,DTA,BUS,,3
++OTHER,DTA,OTHER,,3
++
++# trips.txt
++route_id,service_id,trip_id
++TRAIN,FIRST,T
++BUS,TWICE,B
++OTHER,ALWAYS,O1
++OTHER,ALWAYS,O2
++OTHER,ALWAYS,O3
++OTHER,ALWAYS,O4
++
++# stop_times.txt
++trip_id,arrival_time,departure_time,stop_id,stop_sequence
++T,08:00:00,08:00:00,A,0
++T,09:00:00,09:00:00,B,1
++B,12:00:00,12:00:00,B,0
++B,13:00:00,13:00:00,C,1
++O1,08:00:00,08:00:00,D,0
++O1,09:00:00,09:00:00,C,1
++O2,11:00:00,11:00:00,D,0
++O2,12:00:00,12:00:00,C,1
++O3,14:00:00,14:00:00,D,0
++O3,15:00:00,15:00:00,C,1
++O4,17:00:00,17:00:00,D,0
++O4,18:00:00,18:00:00,C,1
++)"),
++                 tt);
++  finalize(tt);
++
++  auto const at = [&](std::string_view const id) {
++    return std::vector<routing::offset>{
++        {tt.locations_.location_id_to_idx_.at({id, source_idx_t{0}}), 0_minutes,
++         routing::transport_mode_t{}}};
++  };
++  auto const from = unixtime_t{sys_days{2026_y / June / 9} + 12_hours};
++  auto const q = routing::query{
++      .start_time_ = interval<unixtime_t>{from, from + 2_hours},
++      .start_match_mode_ = routing::location_match_mode::kIntermodal,
++      .dest_match_mode_ = routing::location_match_mode::kIntermodal,
++      .use_start_footpaths_ = false,
++      .start_ = at("C"),
++      .destination_ = at("A"),
++      .min_connection_count_ = 2U,
++      .extend_interval_later_ = true};
++  auto const search = [&](auto&& algo) {
++    auto search_state = routing::search_state{};
++    auto algo_state = routing::raptor_state{};
++    auto const r = algo(search_state, algo_state);
++    auto found = std::set<std::pair<unixtime_t, unixtime_t>>{};
++    for (auto const& j : *r.journeys_) {
++      found.emplace(j.departure_time(), j.arrival_time());
++    }
++    return found;
++  };
++  auto const plain = search([&](auto& a, auto& b) {
++    return plain_search<direction::kBackward>(tt, nullptr, a, b, q);
++  });
++  auto n_stopped = 0U;
++  auto const page = search([&](auto& a, auto& b) {
++    return *stopped_search<direction::kBackward, false>(tt, nullptr, a, b, q,
++                                                        n_stopped);
++  });
++  EXPECT_EQ(1U, n_stopped);
++  EXPECT_EQ(2U, plain.size());
++  EXPECT_EQ(plain, page);
 +}
 +
 +TEST(routing, quick_search_walks) {

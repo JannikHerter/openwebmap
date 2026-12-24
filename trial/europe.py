@@ -73,14 +73,15 @@ def clean(raw):
     except ValueError: return raw.decode(errors="replace")
 if os.environ.get("REASK"):   # only these, again and again: does each server give both answers, as the live data comes in?
     import hashlib
-    seen = {}
+    seen = {}; kept = {}
     for r in range(int(os.environ.get("ROUNDS", "12"))):
         for k in os.environ["REASK"].split(","):
             for s in servers:
                 j = clean(ask(*req[s[0], k], "")[2]); h = hashlib.sha1(json.dumps(j, sort_keys=True).encode()).hexdigest()[:6]
                 trips = " ".join(f"{i['startTime'][11:16]}-{i['endTime'][11:16]}/{i['transfers']}" for i in j["itineraries"]); live = sum(l.get("realTime", False) for i in j["itineraries"] for l in i["legs"])
-                seen.setdefault(k, {}).setdefault((h, trips, live), []).append(f"{s[0][3:]}@{r}")
+                kept[f'{k} {h}'] = j; seen.setdefault(k, {}).setdefault((h, trips, live), []).append(f"{s[0][3:]}@{r}")
         time.sleep(20)
+    json.dump(kept, open(out + "/kept.json", "w"))
     for k, v in seen.items():
         print("==", k)
         for (h, trips, live), who in v.items(): print("  ", h, "live legs", live, "|", trips, "|", " ".join(who))
