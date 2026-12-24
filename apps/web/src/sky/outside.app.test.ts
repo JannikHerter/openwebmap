@@ -52,7 +52,7 @@ afterEach(() => {
 test.each([
   [0, /Sun outside if it's clear: about 9:00.AM – 6:30.PM/],
   [1, /No direct sun outside for the rest of today/],
-  [2, /Sun outside only through trees for the rest of today/],
+  [2, /Sun outside if it's clear: only through trees for the rest of today/],
 ])("the card says when the sun reaches the street outside (kind %i)", async (kind, text) => {
   vi.useFakeTimers({ toFake: ["Date"], now: new Date("2027-03-20T08:00:00Z") });
   serve(async () => tile(kind));
