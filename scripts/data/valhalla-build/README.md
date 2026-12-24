@@ -79,18 +79,23 @@ at 106 instead of 122. For roads with a limit above 50 km/h the patch takes
 - Trucks keep the average (as the edge's truck speed, unless `maxspeed:hgv` is tagged): only cars were
   measured.
 - Links, roundabouts, driveways and rough surfaces keep their own values.
+- Roads without a tagged limit keep the average. Two equal roads can so differ by a third or more in speed because
+  only one of them is tagged.
+
+**The router's own image has to be newer than such a graph**: without `infra/valhalla/speed-penalty.patch` the
+eco option (`top_speed` 100) avoids motorways the more, the faster they are in the graph.
 
 Fitted on 558 stretches of Dutch roads that aren't motorways (NDW's travel times of 23 December 2026,
-12:15). Checked on a graph of the Netherlands built with the patch, against NDW's times of the next morning.
-"Off" is our time against the measured one in the median, without live traffic:
+12:15). Checked with `apps/truth` on two graphs of the Netherlands, with and without the patch, against NDW's times of
+the next morning. "Off" is our time against the measured one in the median, without live traffic:
 
 | Dutch roads | Stretches | Time off, before | After | More than 25 % off |
 |---|---:|---:|---:|---:|
-| Above 50 km/h, Zeeland, Groningen, Gelderland (not in the fit) | 265 | +28 % | 0 % | 54 % → 8 % |
-| Above 50 km/h, elsewhere | 480 | +30 % | +4 % | 57 % → 7 % |
-| Motorways, loops in the road | 2,446 | +4 % | +1 % | 2 % → 1 % |
-| Limit of 50 or less | 354 | +21 % | +20 % | 47 % → 44 % |
-| Links | 160 | +26 % | +26 % | 56 % → 56 % |
+| Above 50 km/h, Zeeland, Groningen, Gelderland (not in the fit) | 229 | +29 % | +3 % | 57 % → 6 % |
+| Above 50 km/h, elsewhere | 631 | +37 % | +3 % | 67 % → 9 % |
+| Motorways, loops in the road | 2,446 | +4 % | +2 % | 1 % → 1 % |
+| Limit of 50 or less | 469 | +18 % | +17 % | 44 % → 41 % |
+| Links | 169 | +28 % | +28 % | 56 % → 56 % |
 
 Except on the motorways the measured times come from cars' positions, which miss some of the waiting at
 lights: against cameras they are 9 % too short in town. Links are the next cause to look at.
