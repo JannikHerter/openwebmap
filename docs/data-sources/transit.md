@@ -401,11 +401,11 @@ from 27 December to 5 January; two servers on one GitHub runner asked in turns, 
 | | Processor time, city / mid / long / near | Long trips, slowest 20th | Four clients, median / slowest 20th | Over 3 s, four clients | Memory, peak |
 |---|---|---|---|---|---|
 | Today's MOTIS, without → with France | ×1.29 / 1.21 / 1.19 / 1.21 | 2.6 → 3.2 s | 1.0 / 3.9 → 1.2 / 4.9 s | 33 → 44 | 1,031 → 1,346 MiB |
-| The faster search, without → with France | ×1.19 / 1.12 / 1.13 / 1.09 | 3.0 → 3.2 s | 0.5 / 3.2 → 0.6 / 3.9 s | 20 → 23 | 402 → 503 MiB |
-| **Today's MOTIS without France → the faster search with it** | ×0.57 / 0.45 / 0.70 / 0.49 | 2.5 → 2.5 s | 0.9 / 3.7 → 0.4 / 2.8 s | 26 → 10 | 1,028 → 497 MiB |
+| The faster search, without → with France | ×1.18 / 1.12 / 1.13 / 1.10 | 2.8 → 3.0 s | 0.4 / 3.1 → 0.5 / 3.6 s | 14 → 23 | 404 → 518 MiB |
+| **Today's MOTIS without France → the faster search with it** | ×0.63 / 0.49 / 0.75 / 0.55 | 2.9 → 3.0 s | 1.2 / 4.6 → 0.6 / 3.8 s | 48 → 24 | 1,122 → 506 MiB |
 
-So France comes with the faster search or after it, not before. The slowest single search of the last row took
-longer with four clients (6.0 → 7.6 s). The answers: 200 the same, 32 with a better or an additional trip, 6 with another name
+So France comes with the faster search or after it, not before. The slowest single search gets
+slower, with four clients from 7.5 to 9.5-10 s in the last row: Purmerend to Laterns, from a Dutch to an Austrian village. The answers: 200 the same, 32 with a better or an additional trip, 6 with another name
 for a stop, and 2 where a trip starts or arrives one minute differently, because the French file has a stop a bit
 further away. In 13 of the 32, earlier trips pushed later ones off the first list: all of those are found by paging on. No errors, never out of memory. Not measured yet: with the French realtime addresses.
 
