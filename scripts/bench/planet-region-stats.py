@@ -36,7 +36,7 @@ for f in sorted((build / "metrics").glob("*.txt"), key=lambda f: f.stat().st_mti
         "wall_s": float(d["wall_s"]),
         "cpu_s": round(int(d["cpu_usage_usec"]) / 1e6, 1),
         "memory_peak": int(d["memory_peak"]),
-        "anon_peak": int(d["max_anon"]),
+        "anon_peak": int(d.get("max_anon", 0)),  # (a stage can end before it was looked at)
         "disk_peak": int(d.get("max_disk", 0)),
     }
 
