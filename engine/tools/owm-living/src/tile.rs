@@ -299,11 +299,11 @@ fn run_step(step: Step, layer: Layer, z: u8, mut items: Vec<Item>) -> Vec<Item> 
             _ => true,
         }),
         Step::LinkSimplify { main, link } => drop_loose_links(&mut items, main, link),
-        Step::MergeLines { min_length, tolerance, buffer } => {
+        Step::MergeLines { min_length, tolerance } => {
             return merge(
                 items,
                 |i| matches!(i.shape, Shape::Lines(_)),
-                |shapes| merge_lines(shapes, min_length, tolerance, buffer),
+                |shapes| merge_lines(shapes, min_length, tolerance),
             );
         }
         Step::MergePolygons { min_area, min_hole_area, min_distance, buffer } => {
@@ -401,7 +401,7 @@ pub fn point(p: &World) -> Point {
     (p.x as i32 - (1 << 24), p.y as i32 - (1 << 24))
 }
 
-fn merge_lines(shapes: Vec<Shape>, min_length: f64, tolerance: f64, buffer: f64) -> Option<Shape> {
+fn merge_lines(shapes: Vec<Shape>, min_length: f64, tolerance: f64) -> Option<Shape> {
     let mut lines: Vec<Vec<Point>> = Vec::new();
     for shape in shapes {
         if let Shape::Lines(more) = shape {
@@ -413,9 +413,7 @@ fn merge_lines(shapes: Vec<Shape>, min_length: f64, tolerance: f64, buffer: f64)
         min_stub: min_length.min(0.5) * STEPS,
         tolerance: tolerance * STEPS,
     };
-    let edge = |v: i32| v as f64 >= -buffer * STEPS && v as f64 <= EXTENT as f64 + buffer * STEPS;
     let mut out: Vec<Vec<Point>> = lines::join(&lines, rules);
-    out.retain(|line| line.len() >= 2 && line.iter().any(|p| edge(p.0) && edge(p.1)));
     // where they start along a curve that fills the tile, as in Planetiler: neighbours pack better
     let place = |p: Point| {
         let zigzag = |v: i32| (v << 1 ^ v >> 31) as u32 & 0x7fff;

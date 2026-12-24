@@ -34,10 +34,10 @@ pub enum Step {
     /// touch. Other geometries pass through and come first in the result, then the merged groups in the
     /// order of their first member.
     ///
-    /// Lines shorter than `min_length` after joining are left out, `tolerance` simplifies, and pieces more
-    /// than `buffer` outside of the tile are cut off. All of this also happens to a line that is alone in
-    /// its group (Planetiler skips that only without a buffer).
-    MergeLines { min_length: f64, tolerance: f64, buffer: f64 },
+    /// Lines shorter than `min_length` after joining are left out, and `tolerance` simplifies. All of this also
+    /// happens to a line that is alone in its group. Planetiler cuts them to the tile's buffer here too: ours are cut
+    /// already.
+    MergeLines { min_length: f64, tolerance: f64 },
 
     /// Planetiler's `FeatureMerge.mergeNearbyPolygons`: join polygons with the same attributes that are
     /// less than `min_distance` apart, by growing them by `buffer`, joining, and shrinking again. The
@@ -62,11 +62,9 @@ pub fn post(layer: Layer, zoom: u8) -> Vec<Step> {
         buffer,
     };
     match layer {
-        Layer::Boundaries => vec![Step::MergeLines {
-            min_length: 0.0,
-            tolerance: if zoom < 6 { 0.2 } else { 0.4 },
-            buffer: 4.0,
-        }],
+        Layer::Boundaries => {
+            vec![Step::MergeLines { min_length: 0.0, tolerance: if zoom < 6 { 0.2 } else { 0.4 } }]
+        }
         Layer::Buildings if zoom == 15 => vec![Step::UniqueAddresses],
         Layer::Buildings if zoom > 15 => vec![],
         Layer::Buildings => vec![Step::ChangeAttrs, merge_polygons(3.125, 0.5)],
@@ -99,13 +97,12 @@ pub fn post(layer: Layer, zoom: u8) -> Vec<Step> {
                 }
             }
             steps.push(Step::ChangeAttrs);
-            steps.push(Step::MergeLines { min_length: 0.5, tolerance: 0.1, buffer: 4.0 });
+            steps.push(Step::MergeLines { min_length: 0.5, tolerance: 0.1 });
             steps
         }
-        Layer::Water => vec![
-            Step::MergeLines { min_length: 0.5, tolerance: 0.2, buffer: 4.0 },
-            merge_polygons(1.0, 0.0625),
-        ],
+        Layer::Water => {
+            vec![Step::MergeLines { min_length: 0.5, tolerance: 0.2 }, merge_polygons(1.0, 0.0625)]
+        }
         Layer::Earth | Layer::Landcover => vec![merge_polygons(1.0, 0.0625)],
         Layer::Places | Layer::Pois | Layer::Transit => vec![],
     }
