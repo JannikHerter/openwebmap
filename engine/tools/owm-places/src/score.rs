@@ -136,6 +136,7 @@ impl Score {
         let (mut all, mut postcodes) = (Count::default(), 0);
         let mut countries = BTreeSet::new();
         let mut away: Vec<f64> = vec![];
+        let mut missing: Vec<((String, String), Fields)> = vec![];
         each(&mut |line| {
             for row in dump::records(&line) {
                 if row["object_id"].is_null() {
@@ -175,10 +176,10 @@ impl Score {
                         }
                     }
                 }
-                let (object, number) = &id;
                 match &best {
-                    None => writeln!(out, "missing\t{kind}\t{object}\t{}\t{number}", theirs[11])?,
+                    None => missing.push((id, theirs)),
                     Some(ours) => {
+                        let object = &id.0;
                         away.extend(metres(&theirs[N - 1], &ours[N - 1]));
                         for (f, _) in differ(&theirs, ours).iter().enumerate().filter(|(_, d)| **d) {
                             writeln!(out, "{}\t{kind}\t{object}\t{}\t{}", FIELDS[f], theirs[f], ours[f])?;
@@ -188,6 +189,26 @@ impl Score {
             }
             Ok(())
         })?;
+        // the object can be there with another number
+        let mut left: HashMap<&str, Vec<&str>> = HashMap::new();
+        for ((object, number), _) in self.ours.iter().filter(|(_, rows)| !rows.is_empty()) {
+            left.entry(object).or_default().push(number);
+        }
+        // the dump has a number and we don't, we have one and it doesn't, both have another
+        let mut numbers = [0; 3];
+        for ((object, number), theirs) in &missing {
+            let what = match left.get_mut(&**object) {
+                None => "missing",
+                Some(ours) => {
+                    ours.sort_unstable();
+                    let how = if ours[0].is_empty() { 0 } else { 1 + usize::from(!number.is_empty()) };
+                    numbers[how] += 1;
+                    "number"
+                }
+            };
+            let ours = left.get(&**object).map(|n| n.join(";")).unwrap_or_default();
+            writeln!(out, "{what}\t{}\t{object}\t{number}\t{ours}\t{}", theirs[kind_at], theirs[11])?;
+        }
         let (mut more, mut elsewhere) = (0, 0);
         let ours: BTreeMap<_, _> = self.ours.iter().collect();
         for ((object, number), rows) in ours {
@@ -239,6 +260,13 @@ impl Score {
             part(0.99)
         );
         println!("importance: equal within {NEAR_IMPORTANCE}");
+        println!(
+            "of the missing rows {} are there with another number: {} only the dump has one, {} only we, {} both",
+            numbers.iter().sum::<u64>(),
+            numbers[0],
+            numbers[1],
+            numbers[2]
+        );
         println!(
             "rows only we have: {more}, and {elsewhere} in no country or one that the dump doesn't have"
         );
