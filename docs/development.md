@@ -412,9 +412,19 @@ requests' required ones wait. On 2026-12-20 a push to a pull request for the web
 `core/` took ~113 runner minutes in 19 jobs, and the required jobs were done after 5.6 hours
 (median; four days before 18 minutes). Hence:
 
-- **The speed jobs** (`web-perf`, `android-perf`) run on a pull request with the `perf` label
-  only. Set it when the change could make something slower or is meant to make it faster:
-  `gh pr edit <n> --add-label perf`.
+- **The speed jobs** (`web-perf`, `android-perf`) run when a pull request gets the `perf` label, and
+  once more when it gets `ready-to-merge`, not on pushes. Set it when the change could make something
+  slower or is meant to make it faster: `gh pr edit <n> --add-label perf`.
+- **The data builds** (`region-data.yml`, `transit-import.yml`, `dev-routing.yml`) try a change of their
+  scripts with the `ready-to-merge` label only, like the UI tests below. On 2026-12-24, when every push
+  started them, they and the speed jobs took as many runner minutes as all required checks together.
+  Before that start one by hand when you need its result:
+
+  ```bash
+  gh workflow run transit-import.yml --ref <branch>
+  gh workflow run dev-routing.yml --ref <branch> -f country=luxembourg
+  gh workflow run region-data.yml --ref <branch> -f countries=lu -f bbox=5.7,49.4,6.6,50.2 -F publish=false
+  ```
 - **The UI tests** (`web-e2e`, `android-ui`) run on a pull request with the `ready-to-merge`
   label only: when it is set, and on every push after that. Set it when the change is finished
   and reviewed (`gh pr edit <n> --add-label ready-to-merge`), and merge when they have finished.
@@ -865,11 +875,11 @@ off then, as Chrome can't slow down its requests. The URL can be the live site
 ### On CI: the web-perf job
 
 `.github/workflows/web-perf.yml` (“Web speed”) times a PR's web app against main's and
-fails when it is clearly slower. It is advisory, not a required check. It runs on PRs with the
-`perf` label that change the app (`apps/web`, `packages/shared`, the lockfile;
+fails when it is clearly slower. It is advisory, not a required check. It runs when a PR gets
+the `perf` label and once more when it gets `ready-to-merge`, if it changes the app (`apps/web`, `packages/shared`, the lockfile;
 [why not on all](#ci-runners)), and by hand (Actions → Web speed → Run workflow: a branch
-against its merge base with main). A run takes about 15 minutes on one runner, and a newer
-push cancels the older run.
+against its merge base with main). A run takes about 15 minutes on one runner. A push
+doesn't start it: to time a later commit, take `perf` off and set it again.
 
 How it measures (`scripts/ci/bench-ab.sh`):
 

@@ -50,8 +50,11 @@ on:
         description: "Publish the release (off: only build)"
         type: boolean
         default: true
-  # a change to the builds is tried on Luxembourg, without a release
+  # a change to the builds is tried on Luxembourg, without a release, when the pull request has
+  # the `ready-to-merge` label. Before that: Run workflow with countries lu, bbox 5.7,49.4,6.6,50.2 and
+  # without publish
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
     paths:
       - .github/workflows/region-data.yml
       - apps/geocoder/addresses/**
@@ -82,7 +85,13 @@ defaults:
     shell: bash
 
 concurrency:
-  group: region-data-${{ inputs.generation || github.ref }}
+  # A pull request's run that skips its jobs (the `if:` of the first one, keep the two alike) has a
+  # group of its own, as in web-e2e.yml: it must not cancel one that builds.
+  group: >-
+    region-data-${{ (github.event_name != 'pull_request'
+    || (github.event.action == 'labeled' && github.event.label.name == 'ready-to-merge')
+    || (github.event.action != 'labeled' && contains(github.event.pull_request.labels.*.name, 'ready-to-merge')))
+    && (inputs.generation || github.ref) || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -93,6 +102,10 @@ env:
 
 jobs:
   plan:
+    if: >-
+      github.event_name != 'pull_request' ||
+      (github.event.action == 'labeled' && github.event.label.name == 'ready-to-merge') ||
+      (github.event.action != 'labeled' && contains(github.event.pull_request.labels.*.name, 'ready-to-merge'))
     # Geofabrik refuses connections from AWS, where some of the x86 runners are. Until now none
     # of the arm64 ones were (docs/hosting.md#region-data-from-github-actions).
     runs-on: ubuntu-26.04-arm
