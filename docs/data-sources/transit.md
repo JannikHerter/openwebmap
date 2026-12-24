@@ -196,9 +196,10 @@ it). The legal notices link to the page too.
   at Basel SBB, 83 of 470 in Luxembourg), and every dropped train was still on the board. Not caught: a train
   that is regional in one file and long-distance in the other (railjets at Praha-Holešovice). Searches need no such rule: in 36 in France and across its borders MOTIS
   offered no connection twice.
-- **Buses and trams that two countries' files have** are listed once too. They have no number, so all of this
-  has to be the same: the mode, the line ("T3" and "3"), the first and last stop (within 500 m), this stop
-  (150 m), and the time at the first stop and here (a minute). The listing with a delay or cancellation stays, else the one of the
+- **Buses and trams that two countries' files have** are listed once too. All of this has to be the same: the
+  mode, the line ("T3" and "3"), this stop (150 m), the time at the first stop and here (a minute), and either the
+  trip's own number (four digits or more, few files have one) or the first and last stop (within 500 m). The number helps with SNCF's
+  coaches: the Swiss file has them with the same number, but often another position for the last stop (P72 at Lozanne). The listing with a delay or cancellation stays, else the one of the
   file with most of the board's buses and trams, else one with the line's colour. In a trial with France's files 16
   places near its borders had 7,464 such departures on 2026-12-29, 439 of them second listings: 289 of 602 at
   Annemasse's station, whose buses are in the Swiss file too. Left alone: lines that end where they start (their two
