@@ -129,7 +129,7 @@ internal fun DepartureBoard(vm: AppViewModel, place: Place, server: String) {
     val loaded = (answer ?: answers[board])?.rows.orEmpty()
     val rows = boardRows(loaded, filter, now)
     val more = answer?.let { nextLimit(limit, rows.size, it.rows.size, it.asked) }
-    val retry = {
+    val retry: () -> Unit = {
         failed = null
         attempt++
     }
