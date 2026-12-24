@@ -19,11 +19,18 @@ export type Standing =
 const LIMIT_KEY =
   /^(maxspeed(:(forward|backward|both_ways|lanes|conditional|variable|type)(:.*)?)?|(zone|source):maxspeed(:.*)?)$/;
 
+/** Numbers that are no limit: the hours of `30 @ (22:00-06:00)`, the date of a survey. */
+const CONDITION_OR_DATE = /@\s*(\([^)]*\)|[^;]*)|\d{4}[\d-]*/g;
+
 export function standing({ signKph }: Finding<StandingSign>, way: OsmWay | undefined): Standing {
   if (!way || way.visible === false) return "road is gone";
   const known = Object.entries(way.tags ?? {}).some(
     ([key, value]) =>
-      LIMIT_KEY.test(key) && value.split(/\D+/).some((n) => Number(n || NaN) === signKph),
+      LIMIT_KEY.test(key) &&
+      value
+        .replace(CONDITION_OR_DATE, "")
+        .split(/\D+/)
+        .some((n) => Number(n || NaN) === signKph),
   );
   if (known) return "already mapped";
   return "open";

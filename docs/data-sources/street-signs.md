@@ -30,7 +30,7 @@ apps/signs/check-area.sh 6.12 49.59 6.16 49.63 findings.geojson   # west south e
 
 It needs the local Valhalla (`VALHALLA_URL`, default `http://localhost:8002`) with the area in its
 graph. A city takes seconds: DuckDB reads only the area's part of the dump. Every finding has the
-way, the limit on the map (`null`: none tagged) and on the sign, how many photos and drives saw it, and the nearest
+way, the limit on the map (`null`: none tagged, `"unlimited"`: tagged as having none) and on the sign, how many photos and drives saw it, and the nearest
 photos with the sign's box, so a person can look:
 `https://api.panoramax.xyz/#focus=pic&pic=<picture>`.
 

@@ -21,6 +21,11 @@ describe("standing", () => {
     ["open", way({ maxspeed: "130" })],
     ["open", way({ maxspeed: "50", "check_date:maxspeed": "2024-05-30" })],
     ["open", way({ maxspeed: "100", "maxspeed:hgv": "30" })],
+    ["open", way({ maxspeed: "50", "source:maxspeed": "survey 2024-05-30" })],
+    [
+      "open",
+      way({ maxspeed: "50", "maxspeed:conditional": "20 @ (Mo-Fr 07:30-16:00; Sa 08:00-12:30)" }),
+    ],
     ["already mapped", way({ maxspeed: "30" })],
     ["already mapped", way({ "maxspeed:backward": "30", "maxspeed:forward": "50" })],
     ["already mapped", way({ maxspeed: "50", "maxspeed:conditional": "30 @ (22:00-06:00)" })],
