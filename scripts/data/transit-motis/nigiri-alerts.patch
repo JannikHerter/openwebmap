@@ -1,5 +1,5 @@
 diff --git a/include/nigiri/rt/service_alert.h b/include/nigiri/rt/service_alert.h
-index 96dc7f3..2ebddea 100644
+index 96dc7f3..d8f0eb2 100644
 --- a/include/nigiri/rt/service_alert.h
 +++ b/include/nigiri/rt/service_alert.h
 @@ -1,5 +1,6 @@
@@ -46,12 +46,12 @@ index 96dc7f3..2ebddea 100644
 +  // real-time transport made for an alert would run even if the train is
 +  // cancelled: the routing sees only the traffic days.)
 +  hash_map<transport, std::vector<by_rt_transport>> transport_;
-+  // Alerts of additional trips.
++  // Alerts of additional trips, and all of VDV AUS and SIRI.
    paged_vecvec<rt_transport_idx_t, by_rt_transport> rt_transport_;
    vector_map<source_idx_t, paged_vecvec<route_id_idx_t, by_route_id>> route_id_;
    paged_vecvec<provider_idx_t, by_agency> agency_;
 diff --git a/src/rt/gtfsrt_alert.cc b/src/rt/gtfsrt_alert.cc
-index 5d7615c..89a9d4c 100644
+index 5d7615c..d34f1e5 100644
 --- a/src/rt/gtfsrt_alert.cc
 +++ b/src/rt/gtfsrt_alert.cc
 @@ -1,5 +1,6 @@
@@ -61,7 +61,7 @@ index 5d7615c..89a9d4c 100644
  #include <ranges>
  
  #include "utl/verify.h"
-@@ -74,6 +75,91 @@ alert_severity convert(transit_realtime::Alert_SeverityLevel x) {
+@@ -74,6 +75,104 @@ alert_severity convert(transit_realtime::Alert_SeverityLevel x) {
    throw utl::fail("unknown Alert_SeverityLevel");
  }
  
@@ -75,6 +75,11 @@ index 5d7615c..89a9d4c 100644
 +         is_digit(start.back()) != is_digit(id[start.size()]);
 +}
 +
++// The timetable has no runs before its first day. They are missing in the
++// count, so a period may begin only shortly before: an alert for weeks would be
++// clear on its last day, and is mostly about others.
++constexpr auto const kMaxBeforeTimetable = date::days{3};
++
 +// SNCF's alerts name a train by the beginning of its trip id and don't say of
 +// which day. The active period doesn't either: it starts when the alert was
 +// written, often the day before. So it is clear only if a single run is left in
@@ -85,7 +90,12 @@ index 5d7615c..89a9d4c 100644
 +                        source_idx_t const src,
 +                        transit_realtime::Alert const& a,
 +                        transit_realtime::TripDescriptor const& td) {
-+  if (!td.has_trip_id() || td.has_start_date() || td.has_start_time()) {
++  if (td.trip_id().empty() || td.has_start_date() || td.has_start_time() ||
++      std::any_of(a.active_period().begin(), a.active_period().end(),
++                  [&](transit_realtime::TimeRange const& p) {
++                    return sec_to_unixtime(p.start()) <
++                           tt.date_range_.from_ - kMaxBeforeTimetable;
++                  })) {
 +    return run{};
 +  }
 +
@@ -102,6 +112,9 @@ index 5d7615c..89a9d4c 100644
 +       it != end(tt.trip_id_to_idx_) && tt.trip_id_src_[it->first] == src &&
 +       tt.trip_id_strings_[it->first].view().starts_with(start);
 +       ++it) {
++    if (tt.trip_id_strings_[it->first].view() == start) {
++      return run{};  // This is the trip, only it doesn't run today.
++    }
 +    if (!is_id_start(start, tt.trip_id_strings_[it->first].view())) {
 +      continue;
 +    }
@@ -153,7 +166,7 @@ index 5d7615c..89a9d4c 100644
  void handle_alert(date::sys_days const today,
                    timetable const& tt,
                    rt_timetable& rtt,
-@@ -109,6 +195,9 @@ void handle_alert(date::sys_days const today,
+@@ -109,6 +208,9 @@ void handle_alert(date::sys_days const today,
  
      if (x.has_trip()) {
        auto [r, trip] = gtfsrt_resolve_run(today, tt, &rtt, src, x.trip());
@@ -163,7 +176,7 @@ index 5d7615c..89a9d4c 100644
        if (!r.valid()) {
          ++stats.alert_trip_not_found_;
          log(log_lvl::debug, "rt.gtfs.resolve.alert",
-@@ -116,10 +205,11 @@ void handle_alert(date::sys_days const today,
+@@ -116,10 +218,11 @@ void handle_alert(date::sys_days const today,
              remove_nl(x.trip().DebugString()));
          continue;
        }
@@ -180,10 +193,10 @@ index 5d7615c..89a9d4c 100644
          ++stats.alert_direction_without_route_;
 diff --git a/test/rt/alert_id_start_test.cc b/test/rt/alert_id_start_test.cc
 new file mode 100644
-index 0000000..9d49c34
+index 0000000..e55f0cd
 --- /dev/null
 +++ b/test/rt/alert_id_start_test.cc
-@@ -0,0 +1,257 @@
+@@ -0,0 +1,312 @@
 +#include "gtest/gtest.h"
 +
 +#include <optional>
@@ -221,6 +234,7 @@ index 0000000..9d49c34
 +//   750F   10:00, 2 September
 +//   8F     23:00 to 01:00, every night from 2 to 4 September
 +//   9F     10:00, twice on 2 September
++//   12     10:00, 3 September, and 12-3 on the 2nd
 +mem_dir feed() {
 +  return mem_dir::read(R"__(
 +# agency.txt
@@ -254,6 +268,8 @@ index 0000000..9d49c34
 +R,D,OCESN8F1187_F:d
 +R,C,OCESN9F1187_F:e
 +R,C,OCESN9F1187_F:f
++R,B,12
++R,C,12-3
 +
 +# stop_times.txt
 +trip_id,arrival_time,departure_time,stop_id,stop_sequence
@@ -269,6 +285,10 @@ index 0000000..9d49c34
 +OCESN9F1187_F:e,12:00:00,12:00:00,S2,2
 +OCESN9F1187_F:f,10:00:00,10:00:00,S1,1
 +OCESN9F1187_F:f,13:00:00,13:00:00,S2,2
++12,10:00:00,10:00:00,S1,1
++12,12:00:00,12:00:00,S2,2
++12-3,10:00:00,10:00:00,S1,1
++12-3,12:00:00,12:00:00,S2,2
 +)__");
 +}
 +
@@ -351,6 +371,15 @@ index 0000000..9d49c34
 +  EXPECT_EQ(runs{}, reached("OCESN75F", {}));
 +}
 +
++TEST_F(alert_id_start, not_long_before_the_timetable) {
++  // The timetable begins on the 1st.
++  EXPECT_EQ((runs{kDay + 8h}),
++            reached("OCESN75F", {{kDay - date::days{4}, kDay + 20h}}));
++  EXPECT_EQ(runs{},
++            reached("OCESN75F", {{kDay - date::days{5}, kDay + 20h}}));
++  EXPECT_EQ(runs{}, reached("OCESN75F", {{std::nullopt, kDay + 20h}}));
++}
++
 +TEST_F(alert_id_start, last_day_counts_whole) {
 +  // until 00:00 (local) of the 3rd: is it about the 2nd or the 3rd?
 +  EXPECT_EQ(runs{}, reached("OCESN75F", {{kDay + 5h, kDay + 22h}}));
@@ -386,6 +415,8 @@ index 0000000..9d49c34
 +  EXPECT_EQ(runs{}, reached("OCESN75F1187_F:b", today));
 +  EXPECT_EQ((runs{kDay + 32h + 30min}),
 +            reached("OCESN75F1187_F:b", today, "20240903"));
++  // 12 is a whole id: it isn't the beginning of 12-3
++  EXPECT_EQ(runs{}, reached("12", {{kDay + 5h, kDay + 20h}}));
 +  // the beginning of an id with a day isn't looked for
 +  EXPECT_EQ(runs{}, reached("OCESN75F", today, "20240902"));
 +}
@@ -440,6 +471,43 @@ index 0000000..9d49c34
 +                        .size());
 +    }
 +  }
++}
++
++TEST_F(alert_id_start, delays_stay_and_stops_are_kept_apart) {
++  auto const s1 = tt_.find(location_id{"S1", source_idx_t{0}}).value();
++
++  auto a = transit_realtime::Alert{};
++  auto* const e = a.add_informed_entity();
++  e->mutable_trip()->set_trip_id("OCESN75F1187_F:a");
++  e->set_stop_id("S1");
++
++  auto rtt = rt::create_rt_timetable(tt_, kDay);
++  gtfsrt_update_msg(
++      tt_, rtt, source_idx_t{0}, "tag",
++      test::to_feed_msg({{.trip_id_ = "OCESN75F1187_F:a",
++                          .delays_ = {{.seq_ = 1U,
++                                       .ev_type_ = event_type::kDep,
++                                       .delay_minutes_ = 5}}}},
++                        kDay + 6h));
++  auto stats = statistics{.total_entities_ = 0, .feed_timestamp_ = {}};
++  handle_alert(kDay, tt_, rtt, source_idx_t{0}, "tag", a, stats);
++
++  auto td = transit_realtime::TripDescriptor{};
++  td.set_trip_id("OCESN75F1187_F:a");
++  auto const fr =
++      frun{tt_, &rtt,
++           gtfsrt_resolve_run(kDay, tt_, &rtt, source_idx_t{0}, td).first};
++  ASSERT_TRUE(fr.is_rt());
++  EXPECT_EQ(duration_t{5}, fr[0].delay(event_type::kDep));
++  EXPECT_EQ(1U, rtt.n_rt_transports());
++
++  auto const n_alerts = [&](location_idx_t const l) {
++    return rtt.alerts_
++        .get_alerts(tt_, source_idx_t{0}, fr.trip_idx(), fr, l, false)
++        .size();
++  };
++  EXPECT_EQ(1U, n_alerts(s1));
++  EXPECT_EQ(0U, n_alerts(location_idx_t::invalid()));
 +}
 diff --git a/test/rt/rt_data_state_test.cc b/test/rt/rt_data_state_test.cc
 index 8959620..2d51360 100644

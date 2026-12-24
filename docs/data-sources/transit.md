@@ -463,8 +463,8 @@ downloaded daily, and the import's report calls for a look when most of its trip
   of this: envia and Kicéo send two different updates for some trips at two addresses, and MOTIS shows them in turns.
 - **SNCF's notices.** They name a train without its day, so MOTIS showed none of them. Our build gives a notice to a train if exactly
   one run fits its period ([README](../../scripts/data/transit-motis/README.md#alerts-for-a-train-without-its-day)): on a copy of the live feeds (2026-12-24, 9:18) 551 of the 553 trains
-  that should have one had it, and none of 300 others for which it isn't clear. Where the headline says nothing ("Plus
-  d'information :"), the transit service puts the description there, without links (`apps/transit/src/notices.ts`).
+  that should have one had it, and none of 300 others for which it isn't clear. After a headline that says
+  nothing ("Plus d'information :") the transit service adds the description, without links (`apps/transit/src/notices.ts`).
 - **Cancelled trains with a notice** were offered as running until the build of 2026-12-24 (Eurostar 9338 that day): MOTIS made
   a live copy of a train for its notice, and that copy wasn't cancelled.
 - **Not proven yet: Eurostar's delays.** MOTIS found the train for all 397 updates of the trains taken from its file, but only one train had
