@@ -22,7 +22,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        fast: [32768, 262144]
+        fast: [65536]
     permissions:
       contents: read
       actions: read # (artifacts of another run)
@@ -65,9 +65,10 @@ jobs:
         run: |
           set -o pipefail
           mkdir out
+          (while sleep 15; do echo "$(date +%T) $(free -m | awk '/Mem/ {m=$3} /Swap/ {print "used " m " MB, swap " $3 " MB"}')"; done >>memory.txt) &
           scripts/ci/measure.sh "route-build" engine/target/release/route-build graph/valhalla_tiles.tar "$BOX" out --name long --fast ${{ matrix.fast }} 2>&1 | tee build.txt
           ls -l out | tee -a build.txt
-          cp build.txt out/
+          kill %1; cp build.txt memory.txt out/
           cp graph/LICENCE.txt out/ || echo "Data: © OpenStreetMap contributors, ODbL 1.0, openstreetmap.org/copyright" >out/LICENCE.txt
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
@@ -90,5 +91,6 @@ jobs:
           path: |
             routes.txt
             build.txt
+            memory.txt
           if-no-files-found: error
           retention-days: 14
