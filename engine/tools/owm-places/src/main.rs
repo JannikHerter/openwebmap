@@ -13,13 +13,14 @@ mod records;
 mod score;
 mod tags;
 
+use std::cell::RefCell;
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use owm_living::apply::Delta;
-use owm_living::follow::{follow, open_base, remove, take_with};
+use owm_living::follow::{Part, follow, open_base, remove, take_with};
 use owm_living::store::{Store, compare};
 use serde_json::Value;
 
@@ -36,10 +37,6 @@ owm-places score <our dump> <dump.jsonl> <differences.tsv>";
 
 /// (page views aren't in the store yet: they'd have to be there for every Wikidata item, also for those not in OSM yet)
 const SETTINGS: living::Settings = living::Settings { home: "", views: &importance::Views::NONE };
-
-fn update(store: &mut Store, delta: &Delta) -> io::Result<()> {
-    living::update(store, delta, &SETTINGS)
-}
 
 fn read(path: &str, mut each: impl FnMut(Value) -> io::Result<()>) -> io::Result<()> {
     for line in BufReader::with_capacity(1 << 20, File::open(path)?).lines() {
@@ -66,6 +63,10 @@ fn main() -> ExitCode {
     let (views, args) = match &args[..] {
         ["compute", "--views", file, rest @ ..] => (*file, [&["compute"], rest].concat()),
         all => ("/dev/null", all.to_vec()),
+    };
+    let touched = RefCell::new(living::Touched::default());
+    let update = |store: &mut Store, delta: &Delta, part: Part| {
+        living::update(store, delta, part, &mut touched.borrow_mut(), &SETTINGS)
     };
     let done = match &args[..] {
         ["compute", home, out, pbf, changes @ ..] => (|| {
