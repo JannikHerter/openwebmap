@@ -202,6 +202,7 @@ interface Piece {
   meanings: Meaning[];
 }
 
+const AT = /^(am|an|der|im|vom|zum)$/;
 /** The longest known phrase first, from left to right. */
 function pieces(tokens: Token[]): Piece[] {
   const out: Piece[] = [];
@@ -212,6 +213,10 @@ function pieces(tokens: Token[]): Piece[] {
       found = meaningsOf(tokens.slice(i, i + n).map((t) => t.text));
       if (found) break;
     }
+    // "am See", "an der Oder": not the English "see" and not "or"
+    const first = tokens[i] as Token;
+    if (first.capital && /^(see|oder)$/.test(first.text) && AT.test(tokens[i - 1]?.text ?? ""))
+      [found, n] = [undefined, 1];
     const size = Math.max(1, n);
     out.push({ words: tokens.slice(i, i + size), meanings: found ?? [] });
     i += size;
@@ -269,6 +274,11 @@ const HOURS = new Set(
     "heure|heures|viertel|dreiviertel|quarter|kwart|eins|zwei|drei|vier|fünf|sechs|sieben|acht|neun|zehn|elf|zwölf|halb|mittag|mitternacht|" +
     "one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|half|noon|midnight|" +
     "een|twee|drie|vijf|zes|zeven|negen|tien|twaalf|middernacht|" +
+    "dreizehn|vierzehn|fünfzehn|sechzehn|siebzehn|achtzehn|neunzehn|zwanzig|dreißig|vierzig|fünfzig|" +
+    "thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|" +
+    "dertien|veertien|vijftien|zestien|zeventien|achttien|negentien|twintig|dertig|veertig|vijftig|" +
+    "treize|quatorze|quinze|seize|vingt|trente|quarante|cinquante|" +
+    "ostern|pfingsten|weihnachten|silvester|neujahr|easter|christmas|" +
     "une|deux|trois|quatre|cinq|sept|huit|neuf|dix|onze|douze|midi|minuit"
   )
     .split("|")
@@ -292,7 +302,11 @@ function nameLength(parts: Piece[]): number {
       const name = next?.words[0];
       if (!name || next.meanings.length || !/^\p{L}/u.test(name.raw)) return j;
       // ("à vélo" is no place, "à Ulm" is; "a" is what is left of "à")
-      const goesOn = has(q, "loc") && (word.text !== "a" || name.capital);
+      // "Ulm am Münster", but "Ulm | in zentraler Lage", "London | at seven"
+      const town = parts.slice(0, j).some((n) => n.words.some((w) => w.capital));
+      const goesOn =
+        has(q, "loc") &&
+        (name.capital || PLACE_WORDS.has(name.text) || (word.text !== "a" && !town));
       if (!goesOn && !(IN_NAMES.test(word.text) && name.capital)) return j;
     }
     if (
@@ -312,6 +326,12 @@ function nameLength(parts: Piece[]): number {
   }
   return parts.length;
 }
+
+/** An end of a way: "Essen" is a town too, "zwischen Zoo und Bahnhof" is one, "between meals" isn't. */
+const isPlace = (q: Piece) =>
+  !speaks(q) ||
+  q.words[0]?.raw === "Essen" ||
+  (has(q, "kind")?.find.join() ?? W.EATING.join()) !== W.EATING.join();
 
 const FOOD_TRAITS = new Set<TraitId>(
   "vegan vegetarian glutenFree halal breakfast brunch lunchMenu kidsMenu outdoorSeating beerGarden cake reservation cozy sportsTv".split(
@@ -376,13 +396,16 @@ function readStop(
       // (not "zwischen 14 und 16 Uhr", but "zwischen 89073 Ulm und …")
       const place =
         start &&
-        // ("Essen" is a town too, "zwischen Zoo und Bahnhof" is a way)
-        (!speaks(start) || !!has(start, "kind")) &&
+        isPlace(start) &&
         !HOURS.has(start.words[0]?.text ?? "") &&
         /^(\p{L}|\d{4,5} \p{L})/u.test(rawOf(from));
       if (and > 0 && place) {
-        const to = parts.slice(and + 1, and + 1 + nameLength(parts.slice(and + 1)));
-        if (!to.length) left.push(word);
+        const rest = parts.slice(and + 1);
+        const end = rest.findIndex((q) => !has(q, "stop"));
+        const size = nameLength(rest);
+        const kind = size <= end && isPlace(rest[end] as Piece);
+        const to = rest.slice(0, kind ? end + 1 : size);
+        if (to.every((q) => has(q, "stop"))) left.push(word);
         if (where.is?.kind === "place") left.push(where.is.text);
         where.is = { kind: "route", from: rawOf(from), to: rawOf(to) };
         i = and + to.length;
@@ -477,7 +500,8 @@ function readStop(
       // (not "in 10 Minuten", but "in 89073 Ulm")
       if (name.some((n) => !n.meanings.length) && /^(\p{L}|\d{4,5} \p{L})/u.test(rawOf(name))) {
         // one place only: what else is named wasn't understood
-        if (where.is && where.is.kind !== "me") left.push(rawOf(name));
+        // ("am See": there are many)
+        if ((where.is && where.is.kind !== "me") || rawOf(name) === "See") left.push(rawOf(name));
         else where.is = { kind: "place", text: rawOf(name) };
         i += articles + name.length;
         continue;

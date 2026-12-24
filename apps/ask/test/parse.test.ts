@@ -178,6 +178,10 @@ describe("reading a question by word lists", () => {
       "in 10 Minuten",
       "über Elchingen",
       "avec des nappes",
+      "in zentraler Lage",
+      "at seven",
+      "at reasonable prices",
+      "in walking distance",
       "",
     ];
     for (const place of places)
@@ -200,16 +204,37 @@ describe("reading a question by word lists", () => {
       "entre une heure et deux heures",
       "between half past two and four",
       "tussen kwart over drie en vier",
+      "zwischen dreizehn und fünfzehn Uhr",
+      "between fifteen and twenty euros",
+      "zwischen Weihnachten und Neujahr",
+      "zwischen dem Mittagessen und dem Abendessen",
+      "between dinner and midnight",
+      "entre le déjeuner et le dîner",
     ]) {
       const { query, left } = parseRules(`Café ${span} in Ulm`);
       expect(query?.where.kind, span).not.toBe("route");
       expect(left, span).not.toEqual([]);
     }
-    expect(parseRules("Restaurant zwischen Essen und Duisburg").query?.where).toEqual({
-      kind: "route",
-      from: "Essen",
-      to: "Duisburg",
-    });
+    for (const [question, from, to] of [
+      ["Restaurant zwischen Essen und Duisburg", "Essen", "Duisburg"],
+      ["Café zwischen Museum und Park", "Museum", "Park"],
+      ["café between the museum and the park", "the museum", "the park"],
+    ])
+      expect(parseRules(question as string), question).toMatchObject({
+        query: { where: { kind: "route", from, to } },
+        left: [],
+      });
+  });
+
+  it("tells a lake and a river from small words", () => {
+    expect(parseRules("Café am See").left).toEqual(["See"]);
+    for (const text of ["Ulm am See", "Frankfurt an der Oder", "London near the station"])
+      expect(parseRules(`Restaurant in ${text}`), text).toMatchObject({
+        query: { where: { kind: "place", text } },
+        left: [],
+      });
+    expect(parseRules("Café oder Restaurant in Ulm").left).toEqual([]);
+    expect(parseRules("Café Oder Bar in Ulm").left).toEqual([]);
   });
 
   it("widens what the 'or' stands behind", () => {
