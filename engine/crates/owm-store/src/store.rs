@@ -55,23 +55,27 @@ enum What {
 
 struct Kept {
     data: Block,
-    /// the last job that used it
+    /// `Store.clock` when it was used last
     used: u64,
 }
 
-/// Unpacked blocks, up to a number of bytes. Blocks the current job has touched are never
-/// dropped, so a job that starts again after each load always gets further.
+/// Unpacked blocks, up to a number of bytes. Blocks used since the oldest running job began are
+/// never dropped, so a job that starts again after each load always gets further.
 pub struct Store {
     packs: RefCell<Vec<Pack>>,
     kept: RefCell<HashMap<(PackId, u64), Kept>>,
     bytes: Cell<usize>,
     budget: usize,
-    job: Cell<u64>,
+    /// jobs begun so far
+    clock: Cell<u64>,
+    /// the jobs that aren't over
+    running: RefCell<BTreeSet<u64>>,
     /// missing since the last `take_wants`
     wants: RefCell<BTreeSet<Range>>,
     /// asked for and not provided yet
     asked: RefCell<HashMap<Range, What>>,
-    damaged: Cell<bool>,
+    /// loaded, but not what their checksum says
+    damaged: RefCell<BTreeSet<Range>>,
 }
 
 impl Store {
@@ -82,10 +86,11 @@ impl Store {
             kept: RefCell::default(),
             bytes: Cell::new(0),
             budget,
-            job: Cell::new(0),
+            clock: Cell::new(0),
+            running: RefCell::default(),
             wants: RefCell::default(),
             asked: RefCell::default(),
-            damaged: Cell::new(false),
+            damaged: RefCell::default(),
         }
     }
 
@@ -96,10 +101,18 @@ impl Store {
         PackId(packs.len() as u32 - 1)
     }
 
-    /// A new job starts: blocks only earlier ones used may be dropped.
-    pub fn begin(&self) {
-        self.job.set(self.job.get() + 1);
-        self.damaged.set(false);
+    /// A job starts: from now on nothing it uses is dropped, until [`Store::end`]. What was
+    /// damaged may be loaded again.
+    pub fn begin(&self) -> u64 {
+        self.clock.set(self.clock.get() + 1);
+        self.running.borrow_mut().insert(self.clock.get());
+        self.damaged.borrow_mut().clear();
+        self.clock.get()
+    }
+
+    /// The job of this `begin` is over.
+    pub fn end(&self, job: u64) {
+        self.running.borrow_mut().remove(&job);
         self.shrink();
     }
 
@@ -124,7 +137,7 @@ impl Store {
             self.asked.borrow_mut().remove(&r);
             let at = (r.offset - offset) as usize;
             if self.take_in(r, what, &bytes[at..at + r.len]).is_none() {
-                self.damaged.set(true);
+                self.damaged.borrow_mut().insert(r);
             }
         }
     }
@@ -145,7 +158,7 @@ impl Store {
             }
         };
         self.bytes.set(self.bytes.get() + data.len());
-        self.kept.borrow_mut().insert((r.pack, r.offset), Kept { data, used: self.job.get() });
+        self.kept.borrow_mut().insert((r.pack, r.offset), Kept { data, used: self.clock.get() });
         self.shrink();
         Some(())
     }
@@ -155,7 +168,7 @@ impl Store {
             return;
         }
         let mut kept = self.kept.borrow_mut();
-        let now = self.job.get();
+        let now = self.running.borrow().first().copied().unwrap_or(u64::MAX);
         let mut old: Vec<(u64, (PackId, u64))> =
             kept.iter().filter(|(_, k)| k.used < now).map(|(id, k)| (k.used, *id)).collect();
         old.sort_unstable();
@@ -173,6 +186,9 @@ impl Store {
 
     fn want(&self, pack: PackId, offset: u64, len: usize, what: What) -> Stop {
         let range = Range { pack, offset, len };
+        if self.damaged.borrow().contains(&range) {
+            return Stop::Damaged;
+        }
         self.wants.borrow_mut().insert(range);
         self.asked.borrow_mut().insert(range, what);
         Stop::Miss
@@ -181,15 +197,12 @@ impl Store {
     fn cached(&self, pack: PackId, offset: u64) -> Option<Block> {
         let mut kept = self.kept.borrow_mut();
         let k = kept.get_mut(&(pack, offset))?;
-        k.used = self.job.get();
+        k.used = self.clock.get();
         Some(k.data.clone())
     }
 
     /// A pack's section table.
     pub fn root(&self, id: PackId) -> Result<Arc<Root>, Stop> {
-        if self.damaged.get() {
-            return Err(Stop::Damaged);
-        }
         let packs = self.packs.borrow();
         let p = packs.get(id.0 as usize).ok_or(Stop::Damaged)?;
         match &p.root {
