@@ -132,6 +132,10 @@ if [[ "$named" == "1000-2999 " ]]; then echo "ok   $slice names its bytes"; else
   echo "FAIL $slice names its bytes as '$named' (with a Content-Range Firefox doesn't cache it)"; fail=1
 fi
 tile_cache "/tiles/basemap.pmtiles?s=0-1,5-6&b=x" "200 public, max-age=86400"
+# nothing hidden, such as a build that is still arriving
+mkdir -p "$EMPTY/tiles/.next"
+cp "$EMPTY/tiles/basemap.pmtiles" "$EMPTY/tiles/.next/basemap.pmtiles"
+tile_cache "/tiles/.next/basemap.pmtiles?s=0-1&b=x" "404 public, max-age=86400"
 tile_cache "/tiles/none.pmtiles?s=0-1&b=x" "404 public, max-age=86400"
 tile_cache /tiles/junctions/cycling-10-104.json "200 public, max-age=86400"
 tile_cache /tiles/junctions/cycling-10-105.json "404 public, max-age=300"

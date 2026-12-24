@@ -293,6 +293,8 @@ http://:8080 {$OWM_SITE} {
 		# middle of a swap) would stay there for everyone.
 		@slice {
 			path *.pmtiles
+			# again: Caddy runs `handle` before the `respond` for @hidden
+			not path */.*
 			query b=*
 			file
 			expression {query.s}.matches("^[0-9]{1,12}-[0-9]{1,12}$")
