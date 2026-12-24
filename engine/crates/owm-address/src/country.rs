@@ -87,6 +87,15 @@ pub fn role(country: &str, level: u8) -> Option<Role> {
     })
 }
 
+/// Where people write the village into an address, not the municipality it belongs to. Measured in OSM itself: of the
+/// objects with `addr:city` that stand in a village of another name than the municipality, how many name which
+/// (`address-lab towns`). Elsewhere the municipality leads, by 88 to 99.8 %.
+const VILLAGE_IS_TOWN: [&str; 2] = ["be", "lu"];
+
+pub fn village_is_town(country: &str) -> bool {
+    VILLAGE_IS_TOWN.contains(&country)
+}
+
 /// How postcodes look: `9` is a digit, `A` a letter or, in Ireland, a digit, everything else itself. Each row agrees with
 /// the country's entry in https://chromium-i18n.appspot.com/ssl-address (Google's open address data), and with the
 /// registers where we have one.

@@ -43,6 +43,7 @@ pub struct Area {
     outline: Outline,
     bounds: Bounds,
     pub level: u8,
+    pub name: Option<Word>,
     /// The value of a postcode's area.
     pub postcode: Option<Word>,
     /// Keys of all its names.
@@ -401,8 +402,10 @@ impl Evidence {
         let postcode = t.tags.first(&["postal_code", "ref", "name"]).filter(|_| postal);
         let postcode = postcode.map(|p| self.words.number(p));
         let country = t.tags.first(&["ISO3166-1:alpha2", "ISO3166-1"]).filter(|_| level == 2 && !postal);
+        let name = t.tags.first(&["name"]).map(|n| self.words.number(n));
         let keys = self.keys(&t.tags);
         self.areas.push(Area {
+            name,
             id: t.id,
             outline: Outline::new(rings),
             bounds,

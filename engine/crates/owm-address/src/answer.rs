@@ -142,6 +142,9 @@ fn smaller(size: Size) -> Option<Role> {
     }
 }
 
+/// The witnesses within each of [`STEPS`] and their distance, found when they are asked for.
+type Steps<'a> = [OnceCell<Vec<(f64, &'a Witness)>>; 3];
+
 /// What the rules find out about one object before they decide.
 struct Case<'a> {
     e: &'a Evidence,
@@ -156,9 +159,9 @@ struct Case<'a> {
     section: Option<&'a Area>,
     /// The witnesses within [`STEPS`] of it, each step only when it is asked for: those that share a building
     /// with it, then all others, nearest first.
-    near: [OnceCell<Vec<(f64, &'a Witness)>>; 3],
+    near: Steps<'a>,
     /// The same for each [`Fact`], of those that say something about it.
-    informed: [[OnceCell<Vec<(f64, &'a Witness)>>; 3]; 3],
+    informed: [Steps<'a>; 3],
 }
 
 /// Metres. Most questions are answered by the first houses around.
@@ -473,6 +476,14 @@ impl<'a> Case<'a> {
             return Some((own.to_string(), "own"));
         }
         let text = |w: Word| self.e.words.text(w).to_string();
+        // (Praha and Berlin are states with nothing below them but their boroughs)
+        let city =
+            || borders.iter().rfind(|(r, a)| *r < Role::Municipality && self.is_city(a)).map(|(_, a)| *a);
+        let municipality = self.municipality.or_else(city);
+        let municipality = municipality.filter(|_| !country::village_is_town(&self.country));
+        if let Some(name) = municipality.and_then(|m| m.name) {
+            return Some((text(name), "municipality"));
+        }
         // (somebody else's town only if there is a place with this name: "Praha 5 - Radotín" isn't one)
         let is_place = |town: Word| self.is_place(town, borders);
         if let Some(town) = self.poll(Fact::Town, Some(street), is_place) {
@@ -482,9 +493,12 @@ impl<'a> Case<'a> {
     }
 
     fn is_place(&self, name: Word, borders: &[(Role, &Area)]) -> bool {
+        // (where the villages have borders, a hamlet is never the town)
+        let least = if self.section.is_some() { Size::Village } else { Size::Neighbourhood };
         let key = self.e.words.find(&key(self.e.words.text(name)));
         key.is_some_and(|k| {
-            borders.iter().any(|(_, a)| a.keys.contains(&k)) || self.settlement(k, 15_000.0).is_some()
+            borders.iter().any(|(_, a)| a.keys.contains(&k))
+                || self.settlement(k, 15_000.0).is_some_and(|s| s.size <= least)
         })
     }
 
@@ -517,12 +531,13 @@ impl<'a> Case<'a> {
                 answer.town = Some((named, why));
             }
             None => {
-                let whole = |s: &Settlement| s.size <= Size::Hamlet && ring(s);
-                if let Some(s) = self.nearest_settlement(whole) {
-                    answer.town = Some((Named::Object(s.id), "nearest settlement"));
-                } else if let Some(m) = self.municipality {
-                    answer.town = Some((Named::Object(m.id), "municipality"));
-                }
+                let village = |s: &Settlement| s.size <= Size::Village && ring(s);
+                let section =
+                    self.section.and_then(|a| self.seat(a)).map(|s| (Named::Object(s.id), "section"));
+                let nearest =
+                    || Some((Named::Object(self.nearest_settlement(village)?.id), "nearest settlement"));
+                let municipality = || Some((Named::Object(self.municipality?.id), "municipality"));
+                answer.town = section.or_else(nearest).or_else(municipality);
             }
         }
         // parts of a town that have an outline with the object in it
@@ -546,9 +561,7 @@ impl<'a> Case<'a> {
         }
         // or the nearest, where the town is only as exact as the municipality, and no section says more: one that is a
         // place itself, not "Praha 12"
-        let is_place =
-            |a: &Area| a.keys.iter().any(|k| self.settlement(*k, 15_000.0).is_some_and(|s| s.id != a.id));
-        if found.is_empty() && vague && !self.section.is_some_and(is_place) {
+        if found.is_empty() && vague && self.section.is_none_or(|a| self.seat(a).is_none()) {
             let smallest = borders.iter().rfind(|(r, _)| *r >= Role::Municipality).map(|(_, a)| *a);
             let here = |s: &Settlement| smallest.is_none_or(|a| s.id != a.id && self.e.is_in(s.at, a));
             // a hamlet belongs to a village, and people write either
@@ -606,6 +619,17 @@ impl<'a> Case<'a> {
         let nature = ["natural", "waterway", "landuse", "boundary", "geological"];
         let house = !answer.numbers.is_empty() || tags.get("building").is_some();
         if !house && nature.iter().any(|k| tags.get(k).is_some()) { Kind::Other } else { Kind::House }
+    }
+
+    fn is_city(&self, area: &Area) -> bool {
+        let mut named = area.keys.iter().filter_map(|k| self.settlement(*k, 15_000.0));
+        named.any(|s| s.size == Size::City && self.e.is_in(s.at, area))
+    }
+
+    /// The settlement a border has its name from.
+    fn seat(&self, area: &Area) -> Option<&'a Settlement> {
+        let named = area.keys.iter().filter_map(|k| self.settlement(*k, 15_000.0));
+        named.filter(|s| s.id != area.id).min_by_key(|s| (s.size, s.id))
     }
 
     /// The nearest settlement with this name.
