@@ -4,18 +4,19 @@
 
 use crate::block::{ARMS, BORDER, Block, Dictionary, Edge, Node, Rule, arm};
 use crate::car::{Lane, across, begins_u_turn, passable};
+use crate::cell::Key;
 use crate::turns::{Arm, Turn, turn};
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap};
 use std::rc::Rc;
 
 /// A junction or a road: its block and its number there.
-pub type Id = (u32, u32);
+pub type Id = (Key, u32);
 const NONE: u32 = u32::MAX;
 
 pub trait Blocks {
     type Miss;
-    fn block(&self, b: u32) -> Result<Rc<Block>, Self::Miss>;
+    fn block(&self, b: Key) -> Result<Rc<Block>, Self::Miss>;
 }
 
 #[derive(Debug, Default)]
@@ -32,7 +33,7 @@ pub struct Work {
 }
 
 /// Progress in turn restrictions over several roads: (block, number there, roads done).
-type Memory = Vec<(u32, u32, u8)>;
+type Memory = Vec<(Key, u32, u8)>;
 
 #[derive(Clone, Copy)]
 struct Label {
@@ -61,7 +62,7 @@ struct Area {
 pub struct Search<'a, B: Blocks> {
     d: &'a Dictionary,
     blocks: &'a B,
-    index: HashMap<u32, usize>,
+    index: HashMap<Key, usize>,
     areas: Vec<Area>,
     labels: [Vec<Label>; 2],
     heaps: [BinaryHeap<Reverse<(u32, u32)>>; 2],
@@ -71,7 +72,6 @@ pub struct Search<'a, B: Blocks> {
     best: Option<(u32, u32, u32)>,
     /// The second try: "destination only" and streets that lead nowhere are open to everybody.
     relaxed: bool,
-    rules: Vec<bool>,
 }
 
 /// A junction with everything a turn there needs.
@@ -102,6 +102,11 @@ impl Junction {
     }
 }
 
+/// Whether the graph knows where a road leads.
+fn leads_on(e: &Edge, b: &Block) -> bool {
+    e.to & BORDER == 0 || b.border[(e.to & !BORDER) as usize].cell != 0
+}
+
 /// Whether a restriction holds for a car that says nothing about when it leaves.
 fn holds(r: &Rule) -> bool {
     let (timed, kind) = (r[0] >> 46 & 1 == 1, r[2] & 15);
@@ -124,7 +129,6 @@ impl<'a, B: Blocks> Search<'a, B> {
             memories: vec![Vec::new()],
             best: None,
             relaxed,
-            rules: d.rules.iter().map(holds).collect(),
         }
     }
 
@@ -136,7 +140,7 @@ impl<'a, B: Blocks> Search<'a, B> {
         }
     }
 
-    pub fn touched(&self) -> impl Iterator<Item = u32> {
+    pub fn touched(&self) -> impl Iterator<Item = Key> {
         self.index.keys().copied()
     }
 
@@ -168,7 +172,7 @@ impl<'a, B: Blocks> Search<'a, B> {
                 let p = self.get(before.0)?;
                 let f = p.edges[before.1 as usize];
                 let lane = Lane::new(self.d.way(&p, f.way), f.reversed);
-                let came = self.end(before, &f, &p).map_or(0, |x| x.1);
+                let came = self.end(before.0, &f, &p)?.map_or(0, |x| x.1);
                 let t = j.turn(came, slot);
                 sum += across(&j.node, &lane, &onto, &e, came, t, begun);
                 begun = begins_u_turn(&j.node, &onto, &e, t);
@@ -182,7 +186,7 @@ impl<'a, B: Blocks> Search<'a, B> {
         Ok((sum, forbidden))
     }
 
-    fn area(&mut self, b: u32) -> Result<usize, B::Miss> {
+    fn area(&mut self, b: Key) -> Result<usize, B::Miss> {
         if let Some(&i) = self.index.get(&b) {
             return Ok(i);
         }
@@ -193,18 +197,21 @@ impl<'a, B: Blocks> Search<'a, B> {
         Ok(self.areas.len() - 1)
     }
 
-    fn get(&mut self, b: u32) -> Result<Rc<Block>, B::Miss> {
+    fn get(&mut self, b: Key) -> Result<Rc<Block>, B::Miss> {
         let i = self.area(b)?;
         Ok(self.areas[i].block.clone())
     }
 
-    /// The junction a road leads to, and its number there.
-    fn end(&self, id: Id, e: &Edge, b: &Block) -> Option<(Id, usize)> {
+    /// The junction a road of block `own` leads to, and its number there.
+    fn end(&mut self, own: Key, e: &Edge, b: &Block) -> Result<Option<(Id, usize)>, B::Miss> {
         if e.to & BORDER == 0 {
-            return Some(((id.0, e.to), e.back.into()));
+            return Ok(Some(((own, e.to), e.back.into())));
         }
         let x = b.border[(e.to & !BORDER) as usize];
-        (x.block != NONE).then_some(((x.block, x.node), x.back.into()))
+        if x.cell == 0 {
+            return Ok(None);
+        }
+        Ok(self.get(x.cell)?.crossing(own, x.rank).map(|(n, slot)| ((x.cell, n), slot)))
     }
 
     fn junction(&mut self, id: Id) -> Result<Junction, B::Miss> {
@@ -224,7 +231,7 @@ impl<'a, B: Blocks> Search<'a, B> {
             let k = j.node.first + s as u32;
             let e = j.block.edges[k as usize];
             let lane = Lane::new(self.d.way(&j.block, e.way), e.reversed);
-            if lane.open && self.end((from.0, k), &e, &j.block).is_some() {
+            if lane.open && leads_on(&e, &j.block) {
                 let memory = self.remember(0, 0, &j.block, (from.0, k), s);
                 self.reach(
                     0,
@@ -244,7 +251,7 @@ impl<'a, B: Blocks> Search<'a, B> {
             let k = j.node.first + s as u32;
             let back = j.block.edges[k as usize];
             // the road that comes in here is the other direction of this one
-            let Some((start, slot)) = self.end((to.0, k), &back, &j.block) else { continue };
+            let Some((start, slot)) = self.end(to.0, &back, &j.block)? else { continue };
             let other = self.get(start.0)?;
             let r = other.nodes[start.1 as usize].first + slot as u32;
             let e = other.edges[r as usize];
@@ -298,7 +305,7 @@ impl<'a, B: Blocks> Search<'a, B> {
         let b = self.get(label.road.0)?;
         let e = b.edges[label.road.1 as usize];
         let lane = Lane::new(self.d.way(&b, e.way), e.reversed);
-        let Some((id, came)) = self.end(label.road, &e, &b) else { return Ok(()) };
+        let Some((id, came)) = self.end(label.road.0, &e, &b)? else { return Ok(()) };
         let j = self.junction(id)?;
         let mut onward = false;
         for s in (0..j.count).filter(|&s| s != came).chain([came]) {
@@ -314,7 +321,7 @@ impl<'a, B: Blocks> Search<'a, B> {
             if !onto.open
                 || (s < 8 && e.restrictions >> s & 1 == 1)
                 || (onto.destination_only && !label.destination_only && !self.relaxed)
-                || self.end(road, &next, &j.block).is_none()
+                || !leads_on(&next, &j.block)
             {
                 continue;
             }
@@ -350,7 +357,7 @@ impl<'a, B: Blocks> Search<'a, B> {
             if !Lane::new(self.d.way(&b, back.way), !back.reversed).open {
                 continue;
             }
-            let Some((start, there)) = self.end((j.id.0, 0), &back, &j.block) else { continue };
+            let Some((start, there)) = self.end(j.id.0, &back, &j.block)? else { continue };
             let other = self.get(start.0)?;
             let road = (start.0, other.nodes[start.1 as usize].first + there as u32);
             let before = other.edges[road.1 as usize];
@@ -465,7 +472,7 @@ impl<'a, B: Blocks> Search<'a, B> {
             if (r.backwards, r.edge) != (side == 1, road.1) {
                 break;
             }
-            if self.rules[usize::from(r.rule)] {
+            if holds(self.d.rule(b, r.rule)) {
                 now.push((road.0, k as u32, 0));
             }
         }

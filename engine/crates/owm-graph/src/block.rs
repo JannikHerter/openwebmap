@@ -1,5 +1,6 @@
 //! One block: the junctions of a map cell and the roads that start there.
 
+use crate::cell::{self, Key};
 use crate::rans::{Coder, Counter, Decoder, Encoder, Tables};
 use crate::turns::{Arm, Turn, heading_degrees, turn};
 
@@ -69,12 +70,15 @@ pub struct Node {
 pub const DEAD_END: u8 = 2;
 
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+/// A road into another block. Both blocks sort the roads between them alike and name one by its place in that
+/// order, not by a junction's number: so a block's bytes stay the same while the next one is edited.
 pub struct Border {
-    /// The other block and the junction's number there.
-    pub block: u32,
-    pub node: u32,
-    /// Which road of that junction it is, seen from there.
-    pub back: u8,
+    /// The other block, 0 if the graph ends here.
+    pub cell: Key,
+    /// Its place among the roads between the two blocks: see [`Block::crossing`].
+    pub rank: u32,
+    /// Its number in [`Block::edges`].
+    pub edge: u32,
 }
 
 /// A turn restriction over several roads: whoever drives along the first road may not go on over all of the
@@ -93,6 +97,8 @@ pub struct Longer {
 
 #[derive(Clone, Default, Debug, PartialEq, Eq)]
 pub struct Block {
+    /// Its cell.
+    pub key: Key,
     pub nodes: Vec<Node>,
     pub edges: Vec<Edge>,
     pub border: Vec<Border>,
@@ -102,6 +108,8 @@ pub struct Block {
     pub odd_turns: Vec<(u32, Vec<u64>)>,
     /// Sorted.
     pub longer: Vec<Longer>,
+    /// Rules that the table doesn't have; [`Longer::rule`] counts on from the table's length.
+    pub extra_rules: Vec<Rule>,
 }
 
 impl Block {
@@ -114,9 +122,18 @@ impl Block {
             + self.odd_turns.iter().map(|x| 32 + 8 * x.1.len()).sum::<usize>()
             + self.longer.iter().map(|x| size_of_val(x) + x.slots.len()).sum::<usize>()
     }
+
+    /// The other direction of a road that comes from the block `from`, where it is number `rank` of the roads
+    /// between the two: the junction here and which of its roads.
+    pub fn crossing(&self, from: Key, rank: u32) -> Option<(u32, usize)> {
+        let edge = self.border.iter().find(|x| x.cell == from && x.rank == rank)?.edge;
+        let node = self.nodes.partition_point(|n| n.first <= edge).checked_sub(1)?;
+        Some((node as u32, (edge - self.nodes[node].first) as usize))
+    }
 }
 
-/// Tables shared by all blocks of a data set.
+/// Tables shared by all blocks of a data set. A block can hold what they don't have, only at more bytes, so
+/// changed blocks are written with the tables of the base they belong to.
 #[derive(Default, Clone, Debug, PartialEq, Eq)]
 pub struct Dictionary {
     /// The most frequent first.
@@ -126,7 +143,13 @@ pub struct Dictionary {
     pub access: Vec<u16>,
     /// For whom and when a turn restriction holds: Valhalla's bits, see [`Rule`].
     pub rules: Vec<Rule>,
+    /// Countries and their states, for [`Node::admin`]: ISO codes of the country (2 bytes) and the state (3), 3
+    /// unused bytes, then both names, each with a 0 at its end. The first one is empty: unknown.
+    pub admins: Vec<Vec<u8>>,
 }
+
+/// The most entries of [`Dictionary::rare`], `access` and `rules` that blocks can name.
+pub const TABLE: usize = 250;
 
 /// Bits of Valhalla's three words of a restriction over several roads, without the roads: begin (first word),
 /// end (second), and kind, vehicles, days, minutes, probability (third).
@@ -136,6 +159,11 @@ impl Dictionary {
     pub fn way<'a>(&'a self, b: &'a Block, way: u32) -> &'a Way {
         let w = way as usize;
         if w < self.ways.len() { &self.ways[w] } else { &b.extra_ways[w - self.ways.len()] }
+    }
+
+    pub fn rule<'a>(&'a self, b: &'a Block, rule: u16) -> &'a Rule {
+        let r = usize::from(rule);
+        if r < self.rules.len() { &self.rules[r] } else { &b.extra_rules[r - self.rules.len()] }
     }
 }
 
@@ -249,6 +277,8 @@ contexts! {
     ODD_TURNS 1;
     SPELLED 2 * FIELDS.len();
     LONGER 5;
+    NEXT_CELL 6;
+    CELL_PLACE 3;
 }
 
 /// Names of the contexts, for reports.
@@ -277,6 +307,7 @@ pub const CONTEXT_NAMES: &[(&str, usize)] = &[
     ("odd turns", ODD_TURNS),
     ("ways spelled out", SPELLED),
     ("turn restrictions, longer", LONGER),
+    ("roads into other blocks", NEXT_CELL),
 ];
 
 /// The parts of one direction's words: (word, first bit, bits). Bits that no graph has set yet have fields
@@ -351,6 +382,48 @@ fn number<C: Coder>(c: &mut C, context: usize, v: &mut u32) {
     *v = (4 | (s - 8) % 4) << (e - 2) | rest;
 }
 
+/// The key of a cell next to `own`, or of any other, or 0.
+fn other_cell<C: Coder>(c: &mut C, own: Key, key: &mut Key) -> Checked<()> {
+    if own == 0 {
+        return Err("a block without a key");
+    }
+    let (column, row, at) = cell::place(own);
+    // 0: none, 1: as large as this one, 2: a quarter of it, 3: four times it …
+    let mut size = 0;
+    let mut there = (0, 0, 0);
+    if !C::DECODES && *key != 0 {
+        there = cell::place(*key);
+        size = 1 + zigzag(there.2.wrapping_sub(at));
+    }
+    number(c, CELL_PLACE, &mut size);
+    if size == 0 {
+        *key = 0;
+        return Ok(());
+    }
+    let level = at.wrapping_add(unzigzag(size - 1));
+    if level > cell::LEVELS {
+        return Err(DAMAGED);
+    }
+    let mut steps = [(there.0, column), (there.1, row)].into_iter().zip(1..).map(|((v, own), k)| {
+        let from = if level > at { own << (level - at) } else { own >> (at - level) };
+        let mut step = zigzag(v.wrapping_sub(from));
+        number(c, CELL_PLACE + k, &mut step);
+        from.wrapping_add(unzigzag(step))
+    });
+    let (x, y) = (steps.next().ok_or(DAMAGED)?, steps.next().ok_or(DAMAGED)?);
+    *key = cell::from_place(x, y, level).filter(|&k| k != own).ok_or(DAMAGED)?;
+    Ok(())
+}
+
+/// Numbers around 0, of 32 bits and wrapping: small ones stay small whatever their sign.
+fn zigzag(v: u32) -> u32 {
+    v << 1 ^ (v as i32 >> 31) as u32
+}
+
+fn unzigzag(v: u32) -> u32 {
+    v >> 1 ^ (v & 1).wrapping_neg()
+}
+
 fn symbol8<C: Coder>(c: &mut C, context: usize, v: &mut u8) {
     let mut s = u32::from(*v);
     c.symbol(context, &mut s);
@@ -421,7 +494,40 @@ impl Model<'_> {
         if !self.open.is_empty() {
             return Err(DAMAGED);
         }
-        self.longer(b, c)
+        self.longer(b, c)?;
+        self.borders(b, c)
+    }
+
+    /// Where the roads into other blocks lead.
+    fn borders<C: Coder>(&mut self, b: &mut Block, c: &mut C) -> Checked<()> {
+        // the cells met so far, the last one first, and how many roads lead there
+        let mut met: Vec<(Key, u32)> = Vec::new();
+        for k in 0..b.border.len() {
+            let cell = b.border[k].cell;
+            let mut at = met.iter().position(|m| m.0 == cell).unwrap_or(met.len()) as u32;
+            number(c, NEXT_CELL + met.len().min(5), &mut at);
+            let at = at as usize;
+            if at > met.len() {
+                return Err(DAMAGED);
+            }
+            let mut next = if at == met.len() { (cell, 0) } else { met.remove(at) };
+            if next.1 == 0 {
+                other_cell(c, b.key, &mut next.0)?;
+            }
+            next.1 += 1;
+            b.border[k].cell = next.0;
+            met.insert(0, next);
+        }
+        for x in &mut b.border {
+            let count = met.iter().find(|m| m.0 == x.cell).map_or(0, |m| m.1);
+            if x.cell != 0 {
+                c.raw(width(count), &mut x.rank);
+            }
+            if x.rank >= count {
+                return Err(DAMAGED);
+            }
+        }
+        Ok(())
     }
 
     /// The turn restrictions over several roads.
@@ -432,6 +538,7 @@ impl Model<'_> {
             return Err(DAMAGED);
         }
         let mut last = Longer::default();
+        let mut rules = 0;
         for k in 0..count as usize {
             let mut r = b.longer.get(k).cloned().unwrap_or_default();
             let mut backwards = r.backwards;
@@ -441,8 +548,20 @@ impl Model<'_> {
             number(c, LONGER + 2, &mut step);
             let mut slots = r.slots.len() as u8;
             symbol8(c, LONGER + 3, &mut slots);
+            // the next one after all that are known is spelled out
             let mut rule = u32::from(r.rule);
             number(c, LONGER + 4, &mut rule);
+            let known = self.d.rules.len() + rules;
+            if rule as usize > known || known > usize::from(u16::MAX) {
+                return Err(DAMAGED);
+            }
+            if rule as usize == known {
+                if C::DECODES {
+                    b.extra_rules.push(Rule::default());
+                }
+                b.extra_rules[rules].iter_mut().for_each(|w| raw64(c, w));
+                rules += 1;
+            }
             if C::DECODES {
                 r = Longer {
                     backwards,
@@ -450,7 +569,7 @@ impl Model<'_> {
                     slots: vec![0; slots.into()],
                     rule: rule as u16,
                 };
-                if r.edge as usize >= b.edges.len() || rule as usize >= self.d.rules.len() {
+                if r.edge as usize >= b.edges.len() {
                     return Err(DAMAGED);
                 }
             }
@@ -527,7 +646,7 @@ impl Model<'_> {
                 1 => {
                     if C::DECODES {
                         b.edges[first + s].to = BORDER | *borders;
-                        b.border.push(Border::default());
+                        b.border.push(Border { edge: (first + s) as u32, ..Border::default() });
                     }
                     *borders += 1;
                 }
@@ -535,17 +654,18 @@ impl Model<'_> {
                     let mut slot = u32::from(b.edges[first + s].back);
                     c.raw(7, &mut slot);
                     let slot = slot as usize;
-                    if slot <= s || slot >= degree {
+                    if slot < s || slot >= degree {
                         return Err(DAMAGED);
                     }
                     if C::DECODES {
-                        if b.edges[first + slot].to != UNSET {
+                        if slot != s && b.edges[first + slot].to != UNSET {
                             return Err(DAMAGED);
                         }
                         b.edges[first + s].to = n as u32;
                         b.edges[first + s].back = slot as u8;
                     }
-                    back = Some(b.edges[first + slot]);
+                    // Valhalla has loops with a single record: they are their own other direction
+                    back = (slot != s).then(|| b.edges[first + slot]);
                 }
                 k => {
                     let k = k as usize - 3;
@@ -698,7 +818,7 @@ impl Model<'_> {
     }
 
     fn rare<C: Coder>(&self, v: &mut u64, g: usize, c: &mut C) {
-        const SPELLED: u32 = 250;
+        const SPELLED: u32 = TABLE as u32;
         let mut id = 0;
         if !C::DECODES {
             id = self.d.rare.iter().take(SPELLED as usize).position(|r| r == v).map_or(SPELLED, |p| p as u32);
@@ -718,7 +838,7 @@ impl Model<'_> {
         let density =
             b.edges.get(first + nearest).filter(|_| degree > 0).map_or(16, |e| e.density as usize & 15);
         let node = &mut b.nodes[n];
-        const SPELLED: u32 = 250;
+        const SPELLED: u32 = TABLE as u32;
         let mut id = 0;
         if !C::DECODES {
             let table = self.d.access.iter().take(SPELLED as usize);
@@ -850,6 +970,11 @@ impl Dictionary {
         self.rare.iter().for_each(|v| out.extend_from_slice(&v.to_le_bytes()));
         self.access.iter().for_each(|v| out.extend_from_slice(&v.to_le_bytes()));
         self.rules.iter().flatten().for_each(|v| out.extend_from_slice(&v.to_le_bytes()));
+        out.extend_from_slice(&(self.admins.len() as u16).to_le_bytes());
+        for a in &self.admins {
+            out.extend_from_slice(&(a.len() as u16).to_le_bytes());
+            out.extend_from_slice(a);
+        }
         let mut e = Encoder::new(t);
         self.ways.iter().for_each(|w| spell(&mut e, &mut w.clone()));
         out.extend_from_slice(&e.finish());
@@ -864,7 +989,19 @@ impl Dictionary {
         }
         let (r, rest) = b.get(16..)?.split_at_checked(rare * 8)?;
         let (a, rest) = rest.split_at_checked(access * 2)?;
-        let (u, rest) = rest.split_at_checked(rules * 24)?;
+        let (u, mut rest) = rest.split_at_checked(rules * 24)?;
+        let short = |rest: &mut &[u8]| {
+            let (n, more) = rest.split_first_chunk()?;
+            *rest = more;
+            Some(usize::from(u16::from_le_bytes(*n)))
+        };
+        let mut admins = Vec::new();
+        for _ in 0..short(&mut rest)? {
+            let n = short(&mut rest)?;
+            let (name, more) = rest.split_at_checked(n)?;
+            admins.push(name.to_vec());
+            rest = more;
+        }
         let u64s = |x: &[u8]| -> Vec<u64> {
             x.chunks_exact(8).map(|x| u64::from_le_bytes(x.try_into().unwrap())).collect()
         };
@@ -880,9 +1017,26 @@ impl Dictionary {
             rare: u64s(r),
             rules: u64s(u).chunks_exact(3).map(|x| [x[0], x[1], x[2]]).collect(),
             access: a.chunks_exact(2).map(|x| u16::from_le_bytes([x[0], x[1]])).collect(),
+            admins,
         })
         .filter(|_| c.finished())
     }
+}
+
+/// Everything a reader of the blocks needs once.
+pub fn shared_to_bytes(d: &Dictionary, t: &Tables) -> Vec<u8> {
+    let tables = t.to_bytes();
+    let mut out = (tables.len() as u32).to_le_bytes().to_vec();
+    out.extend_from_slice(&tables);
+    out.extend_from_slice(&d.to_bytes(t));
+    out
+}
+
+pub fn shared_from_bytes(b: &[u8]) -> Option<(Dictionary, Tables)> {
+    let (n, rest) = b.split_first_chunk()?;
+    let (tables, d) = rest.split_at_checked(u32::from_le_bytes(*n) as usize)?;
+    let t = Tables::from_bytes(tables)?;
+    Some((Dictionary::from_bytes(d, &t)?, t))
 }
 
 /// Counts what a block holds, to train the tables with.
@@ -897,109 +1051,16 @@ pub fn encode(d: &Dictionary, t: &Tables, b: &mut Block) -> Checked<Vec<u8>> {
     Ok(e.finish())
 }
 
-/// The block without [`Block::border`]'s contents, which are stored apart: they change when a neighbour does.
-pub fn decode(d: &Dictionary, t: &Tables, bytes: &[u8]) -> Checked<Block> {
-    let mut b = Block::default();
+pub fn decode(d: &Dictionary, t: &Tables, key: Key, bytes: &[u8]) -> Checked<Block> {
+    let mut b = Block { key, ..Block::default() };
     let mut c = Decoder::new(t, bytes);
     run(d, &mut b, &mut c)?;
     if c.finished() { Ok(b) } else { Err(DAMAGED) }
 }
 
-/// Where the roads of block `own` lead: the blocks next to it, then per road which of them and the junction
-/// there. `sizes`: how many junctions a block has. A road whose end isn't known has block `u32::MAX`.
-pub fn encode_border(own: u32, border: &[Border], sizes: impl Fn(u32) -> u32) -> Vec<u8> {
-    let block = |x: &Border| if x.block == u32::MAX { own } else { x.block };
-    let mut near: Vec<u32> = border.iter().map(block).collect();
-    near.sort_unstable();
-    near.dedup();
-    let mut out = Bits::default();
-    out.put(near.len() as u64, 16);
-    let mut last = 0;
-    for &n in &near {
-        let step = n - last;
-        let w = 32 - step.leading_zeros();
-        out.put(u64::from(w), 6);
-        out.put(u64::from(step), w);
-        last = n;
-    }
-    for x in border {
-        let k = near.binary_search(&block(x)).unwrap();
-        out.put(k as u64, width(near.len() as u32));
-        if near[k] != own {
-            out.put(u64::from(x.node), width(sizes(x.block)));
-            out.put(u64::from(x.back.min(7)), 3);
-            if x.back >= 7 {
-                out.put(u64::from(x.back), 8);
-            }
-        }
-    }
-    out.bytes
-}
-
-/// Fills in [`Block::border`], whose length the block knows already.
-pub fn decode_border(
-    own: u32,
-    bytes: &[u8],
-    sizes: impl Fn(u32) -> Option<u32>,
-    border: &mut [Border],
-) -> Checked<()> {
-    let mut at = 0;
-    let mut get = |n: u32| -> Checked<u32> {
-        let mut v = 0;
-        for i in 0..n {
-            v |= u32::from(bytes.get(at / 8).ok_or(DAMAGED)? >> (at % 8) & 1) << i;
-            at += 1;
-        }
-        Ok(v)
-    };
-    let count = get(16)?;
-    let mut near = Vec::new();
-    let mut last = 0u32;
-    for _ in 0..count {
-        let w = get(6)?;
-        last = last.checked_add(get(w.min(32))?).ok_or(DAMAGED)?;
-        near.push(last);
-    }
-    for x in border {
-        let block = *near.get(get(width(count))? as usize).ok_or(DAMAGED)?;
-        *x = Border { block: u32::MAX, ..Border::default() };
-        if block != own {
-            let size = sizes(block).ok_or(DAMAGED)?;
-            let node = get(width(size))?;
-            let mut back = get(3)?;
-            if back == 7 {
-                back = get(8)?;
-            }
-            if node >= size {
-                return Err(DAMAGED);
-            }
-            *x = Border { block, node, back: back as u8 };
-        }
-    }
-    Ok(())
-}
-
 /// Bits for a number below `n`.
 fn width(n: u32) -> u32 {
     32 - n.saturating_sub(1).leading_zeros()
-}
-
-#[derive(Default)]
-struct Bits {
-    bytes: Vec<u8>,
-    used: u32,
-}
-
-impl Bits {
-    fn put(&mut self, v: u64, n: u32) {
-        for i in 0..n {
-            if self.used % 8 == 0 {
-                self.bytes.push(0);
-            }
-            *self.bytes.last_mut().unwrap() |= ((v >> i & 1) as u8) << (self.used % 8);
-            self.used += 1;
-        }
-    }
 }
 
 /// All turns at a junction: per road the two words Valhalla stores there, in one: turn types (24 bits), roads to
@@ -1052,4 +1113,101 @@ pub fn walk<I: DoubleEndedIterator<Item = u32>>(count: u32, roads: impl Fn(u32) 
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::shapes::{self, Shapes};
+
+    /// Two junctions with a road between them; at the first one a loop with both directions and one that is its
+    /// own other direction, as Java has one.
+    fn loops() -> (Dictionary, Block, Shapes) {
+        let e = |to, back, reversed, length| Edge { to, back, reversed, length, ..Edge::default() };
+        let b = Block {
+            nodes: vec![Node { count: 4, ..Node::default() }, Node { first: 4, count: 1, ..Node::default() }],
+            edges: vec![
+                e(0, 0, false, 1),
+                e(1, 0, false, 90),
+                e(0, 3, false, 40),
+                e(0, 2, true, 40),
+                e(0, 1, true, 90),
+            ],
+            ..Block::default()
+        };
+        let shapes = Shapes {
+            positions: vec![(107_708_681, -6_918_506), (107_709_300, -6_918_100)],
+            points: vec![(107_708_685, -6_918_500), (107_708_800, -6_918_400), (107_708_900, -6_918_600)],
+            lines: vec![(0, 1), (1, 1), (1, 3), (0, 0), (0, 0)],
+        };
+        (table(), b, shapes)
+    }
+
+    fn table() -> Dictionary {
+        Dictionary {
+            ways: vec![Way::default()],
+            rare: vec![0],
+            access: vec![0],
+            rules: vec![[0, 0, 7]],
+            admins: vec![vec![], b"LU\0\0\0\0\0\0Luxembourg\0\0".to_vec()],
+        }
+    }
+
+    /// Roads into cells of the same size, a larger and a much smaller one, across the date line, and to nowhere.
+    #[test]
+    fn neighbours_come_back() {
+        let at = |x, y, level| cell::from_place(x, y, level).unwrap();
+        let own = at(1023, 300, 10);
+        let cells = [at(1022, 300, 10), 0, at(0, 300, 10), at(511, 149, 9), at(1 << 20, 301 << 11, 21)];
+        let to = [0, 1, 2, 0, 3, 4, 0, 2];
+        let rank = [2, 0, 1, 0, 0, 0, 1, 0];
+        let count = to.len() as u32;
+        let edge = |k| Edge { to: BORDER | k, ..Edge::default() };
+        let border = |k: u32| Border { cell: cells[to[k as usize]], rank: rank[k as usize], edge: k };
+        let mut b = Block {
+            key: own,
+            nodes: vec![Node { count, ..Node::default() }],
+            edges: (0..count).map(edge).collect(),
+            border: (0..count).map(border).collect(),
+            // one rule from the table, two that it doesn't have
+            longer: [1, 0, 2, 1]
+                .into_iter()
+                .zip(0..)
+                .map(|(rule, edge)| Longer { backwards: false, edge, slots: vec![1, 0], rule })
+                .collect(),
+            extra_rules: vec![[1 << 46, 5 << 60, 4], [u64::MAX, 0, 9]],
+            ..Block::default()
+        };
+        let d = table();
+        let mut c = Counter::new(CONTEXTS);
+        d.count(&mut c);
+        super::count(&d, &mut b, &mut c).unwrap();
+        let t = Tables::train(&c);
+        assert!(shared_from_bytes(&shared_to_bytes(&d, &t)).is_some_and(|x| x.0 == d));
+        let bytes = encode(&d, &t, &mut b).unwrap();
+        assert_eq!(decode(&d, &t, own, &bytes).as_ref(), Ok(&b));
+        assert_eq!(b.crossing(cells[0], 1), Some((0, 6)));
+        assert_eq!(b.crossing(cells[0], 3), None);
+        // damaged bytes are an error or another block, never a panic
+        for k in 0..bytes.len() * 8 {
+            let mut bad = bytes.clone();
+            bad[k / 8] ^= 1 << (k % 8);
+            _ = decode(&d, &t, own, &bad);
+        }
+    }
+
+    #[test]
+    fn loops_come_back() {
+        let (d, mut b, mut s) = loops();
+        let mut c = Counter::new(CONTEXTS);
+        count(&d, &mut b, &mut c).unwrap();
+        let t = Tables::train(&c);
+        let bytes = encode(&d, &t, &mut b).unwrap();
+        assert_eq!(decode(&d, &t, 0, &bytes).as_ref(), Ok(&b));
+        let mut c = Counter::new(shapes::CONTEXTS);
+        shapes::count(&b, &mut s, &mut c).unwrap();
+        let t = Tables::train(&c);
+        let bytes = shapes::encode(&b, &t, &mut s).unwrap();
+        assert_eq!(shapes::decode(&b, &t, &bytes), Ok(s));
+    }
 }

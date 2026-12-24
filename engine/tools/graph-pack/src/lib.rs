@@ -1,9 +1,10 @@
 //! The parts of `graph-pack`, for other builders: reading a Valhalla graph ([`valhalla`]), cutting it into cells
-//! ([`order`]), making blocks of them ([`convert`]) and searching on the packed blocks ([`compare::Store`]).
+//! ([`order`]), making blocks of them ([`convert`]), writing and reading the pack ([`pack`]).
 
 pub mod compare;
 pub mod convert;
 pub mod order;
+pub mod pack;
 pub mod valhalla;
 
 /// CPU time of this thread: the clock on the wall says little on a busy machine.

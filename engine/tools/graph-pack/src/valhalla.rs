@@ -273,6 +273,7 @@ impl<'a> Archive<'a> {
     }
 }
 
+#[derive(Clone, Copy)]
 pub struct Node {
     /// 1e-7 degrees
     pub lon: i32,
@@ -323,7 +324,7 @@ impl Graph {
             .collect();
         // local roads first: a node's own number is that of its lowest level
         keys.sort_by_key(|k| (std::cmp::Reverse(k & 7), k >> 3));
-        let (mut lonely, mut slots_odd, mut no_opposite, mut opp_slot) = (0, 0, 0, 0);
+        let (mut lonely, mut slots_odd, mut no_opposite, mut opp_slot, mut lone_loops) = (0, 0, 0, 0, 0);
         let mut index: HashMap<u64, u32> = HashMap::new();
         let mut members: Vec<Vec<u64>> = Vec::new();
         let mut nodes = Vec::new();
@@ -416,6 +417,11 @@ impl Graph {
                         edges[e as usize].opposite = o;
                         edges[o as usize].opposite = e;
                     }
+                    // a loop with a single record is its own other direction
+                    None if edge.to == n as u32 => {
+                        lone_loops += 1;
+                        edges[e as usize].opposite = e;
+                    }
                     None => no_opposite += 1,
                 }
             }
@@ -429,6 +435,7 @@ impl Graph {
                 ("edge not at its local index", slots_odd),
                 ("opposite not at its local index", opp_slot),
                 ("no opposite edge", no_opposite),
+                ("loop with a single record", lone_loops),
             ],
         }
     }

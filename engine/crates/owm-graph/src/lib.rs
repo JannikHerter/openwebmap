@@ -14,6 +14,7 @@
 pub mod angles;
 pub mod block;
 pub mod car;
+pub mod cell;
 pub mod guide;
 pub mod rans;
 pub mod search;
