@@ -7,6 +7,8 @@ use std::path::PathBuf;
 
 use owm_living::apply::apply;
 use owm_living::build::build_from;
+use owm_living::draw::MAX_ZOOM;
+use owm_living::far;
 use owm_living::kv::{Key, Section};
 use owm_living::model::{Kind, Member, Node, ObjId, Object, Pos, Relation, Tags, Way};
 use owm_living::osc::Change;
@@ -149,7 +151,8 @@ fn rebuilt(state: &BTreeMap<ObjId, Object>, name: String, map: bool) -> Store {
     let mut store = Store { kv: build_from(read, &dir, 3).unwrap() };
     places::build(&mut store).unwrap();
     if map {
-        tiles::build(&mut store, None, MIN_ZOOM).unwrap();
+        far::build(&mut store, tiles::context()).unwrap();
+        tiles::build(&mut store, None, MIN_ZOOM..=MAX_ZOOM).unwrap();
     }
     store
 }

@@ -6,11 +6,12 @@ use std::time::Instant;
 use owm_living::apply::apply;
 use owm_living::base::Base;
 use owm_living::build::build;
+use owm_living::draw::MAX_ZOOM;
 use owm_living::kv::Section;
 use owm_living::osc;
 use owm_living::store::{Store, compare};
 use owm_living::tile::TileId;
-use owm_living::{places, pmtiles, tiles};
+use owm_living::{far, places, pmtiles, tiles};
 
 const USAGE: &str = "owm-living: OSM as a store that takes OSM's changes
 
@@ -127,14 +128,16 @@ fn run_tiles(dir: &str, base: Option<&str>, min_zoom: u8) -> io::Result<bool> {
         std::fs::write(Path::new(dir).join("base"), base)?;
     }
     let base = base_of(dir)?;
-    let drawn = tiles::build(&mut store, base.as_ref(), min_zoom)?;
+    far::build(&mut store, tiles::context())?;
+    println!("the map from far away: {:.1} s", start.elapsed().as_secs_f64());
+    for z in min_zoom..=MAX_ZOOM {
+        let start = Instant::now();
+        let drawn = tiles::build(&mut store, base.as_ref(), z..=z)?;
+        let time = start.elapsed().as_secs_f64();
+        println!("zoom {z}: {} tiles, {} with content, {time:.1} s", drawn.tiles, drawn.changed);
+    }
     store.kv.commit()?;
-    println!(
-        "{} tiles drawn, {} with content, {:.1} s",
-        drawn.tiles,
-        drawn.changed,
-        start.elapsed().as_secs_f64()
-    );
+    println!("all tiles drawn in {:.1} s", start.elapsed().as_secs_f64());
     info(dir)
 }
 

@@ -34,9 +34,11 @@ pub enum Section {
     RelationCells = 7,
     /// By tile (`tile_number`): the map's vector tiles, gzip-packed.
     Tiles = 8,
+    /// By zooms and cell: what is drawn from far away, simplified (`far.rs`).
+    Far = 9,
 }
 
-pub const SECTIONS: [Section; 8] = [
+pub const SECTIONS: [Section; 9] = [
     Section::Objects,
     Section::Relations,
     Section::NodeCells,
@@ -45,6 +47,7 @@ pub const SECTIONS: [Section; 8] = [
     Section::CellRelations,
     Section::RelationCells,
     Section::Tiles,
+    Section::Far,
 ];
 
 pub type Key = (Section, u64);

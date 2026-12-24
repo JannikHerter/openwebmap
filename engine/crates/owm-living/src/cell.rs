@@ -83,6 +83,13 @@ impl Cell {
         Cell::new(level, b.min.x >> (32 - level), b.min.y >> (32 - level))
     }
 
+    /// The cell of at most this level that it is in.
+    pub fn up_to(self, level: u8) -> Cell {
+        let (own, x, y) = self.parts();
+        let up = own.saturating_sub(level);
+        Cell::new(own - up, x >> up, y >> up)
+    }
+
     /// The first and the last number of the cells in this one, itself included.
     fn inside(self) -> (u64, u64) {
         let below = (self.0 & self.0.wrapping_neg()) - 1;

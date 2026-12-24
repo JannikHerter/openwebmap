@@ -3,10 +3,13 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
+use std::ops::RangeInclusive;
 
 use crate::apply::Delta;
 use crate::cell::World;
-use crate::draw::{Drawing, Form, MAX_ZOOM, Reader};
+use crate::draw::{Drawing, Form, Reader};
+use crate::far;
+use crate::feature::Feature;
 use crate::geometry::{self, Polygon};
 use crate::model::{Kind, ObjId, Object, Relation};
 use crate::places::{is_area, relation_id, ways_touched};
@@ -43,15 +46,31 @@ pub fn touched(now: &mut Reader, before: &mut Reader, delta: &Delta) -> io::Resu
     Ok(objects)
 }
 
-/// The tiles that show a difference between two readers, among these objects.
-pub fn tiles(
-    now: &mut Reader,
-    before: &mut Reader,
-    objects: &BTreeSet<ObjId>,
-) -> io::Result<BTreeSet<TileId>> {
+/// An object that is drawn differently now.
+pub struct Changed {
+    pub object: ObjId,
+    pub old: Vec<Drawing>,
+    pub new: Vec<Drawing>,
+}
+
+/// Those of the objects that two readers draw differently.
+pub fn changed(now: &mut Reader, before: &mut Reader, objects: &BTreeSet<ObjId>) -> io::Result<Vec<Changed>> {
+    let mut changed = Vec::new();
+    for &object in objects {
+        let (old, new) = (before.draw(object)?, now.draw(object)?);
+        if old != new {
+            changed.push(Changed { object, old, new });
+        }
+    }
+    Ok(changed)
+}
+
+/// The tiles that show a difference.
+pub fn tiles(changed: &[Changed]) -> BTreeSet<TileId> {
     let mut tiles = BTreeSet::new();
-    for id in objects {
-        let (mut old, mut new) = (before.draw(*id)?, now.draw(*id)?);
+    for c in changed {
+        let views = |drawings: &[Drawing]| drawings.iter().flat_map(far::views).collect::<Vec<_>>();
+        let (mut old, mut new) = (views(&c.old), views(&c.new));
         // what is there on both sides is no change
         old.retain(|d| match new.iter().position(|n| n == d) {
             Some(at) => {
@@ -60,28 +79,28 @@ pub fn tiles(
             }
             None => true,
         });
-        for drawing in old {
+        for (zooms, was) in old {
             // the same thing in another shape: only where the shape differs
-            let same = |n: &Drawing| n.feature == drawing.feature && n.from_zoom == drawing.from_zoom;
-            match new.iter().position(same) {
-                Some(at) => mark_between(&drawing, Some(&new.remove(at)), &mut tiles),
-                None => mark_between(&drawing, None, &mut tiles),
-            }
+            let same = |n: &(RangeInclusive<u8>, Drawing)| {
+                n.0 == zooms && n.1.feature == was.feature && n.1.from_zoom == was.from_zoom
+            };
+            let is = new.iter().position(same).map(|at| new.remove(at).1);
+            mark_between(&was, is.as_ref(), &zooms, &mut tiles);
         }
-        new.iter().for_each(|d| mark_between(d, None, &mut tiles));
+        new.iter().for_each(|(zooms, d)| mark(d, zooms, &mut tiles));
     }
-    Ok(tiles)
+    tiles
 }
 
-/// All tiles a drawing is in.
-pub fn mark(drawing: &Drawing, tiles: &mut BTreeSet<TileId>) {
-    mark_between(drawing, None, tiles);
+/// The tiles of these zooms a drawing is in.
+pub fn mark(drawing: &Drawing, zooms: &RangeInclusive<u8>, tiles: &mut BTreeSet<TileId>) {
+    mark_between(drawing, None, zooms, tiles);
 }
 
 type Edge = (World, World);
 
 /// Marks the tiles where one of two forms of the same feature is and the other isn't.
-fn mark_between(a: &Drawing, b: Option<&Drawing>, tiles: &mut BTreeSet<TileId>) {
+fn mark_between(a: &Drawing, b: Option<&Drawing>, zooms: &RangeInclusive<u8>, tiles: &mut BTreeSet<TileId>) {
     // Edges both have are no difference. For areas what is left encloses exactly what one has and the other
     // hasn't, holes and all: a point is inside of it if a line from it crosses it an odd number of times
     let mut count: BTreeMap<Edge, i32> = BTreeMap::new();
@@ -109,12 +128,15 @@ fn mark_between(a: &Drawing, b: Option<&Drawing>, tiles: &mut BTreeSet<TileId>) 
     if edges.is_empty() {
         return;
     }
-    let mark = Marker { drawing: a, all: &edges, filled };
+    let (first, last) = (a.from_zoom.max(*zooms.start()), a.feature.max_zoom.min(*zooms.end()));
+    let mark = Marker { feature: &a.feature, first, last, all: &edges, filled };
     mark.tile(TileId { z: 0, x: 0, y: 0 }, &edges, tiles);
 }
 
 struct Marker<'a> {
-    drawing: &'a Drawing,
+    feature: &'a Feature,
+    first: u8,
+    last: u8,
     all: &'a [Edge],
     filled: bool,
 }
@@ -123,7 +145,7 @@ impl Marker<'_> {
     /// `near`: the edges that may touch this tile.
     fn tile(&self, tile: TileId, near: &[Edge], tiles: &mut BTreeSet<TileId>) {
         // a step of the tile's grid more than the buffer, for what is rounded
-        let buffer = buffer_of(&self.drawing.feature, tile.z) + pixels(tile.z, 0.25) as i64 + 1;
+        let buffer = buffer_of(self.feature, tile.z) + pixels(tile.z, 0.25) as i64 + 1;
         let window = tile.window(buffer);
         let here: Vec<Edge> =
             near.iter().copied().filter(|e| geometry::segment_touches(e.0, e.1, &window)).collect();
@@ -133,19 +155,19 @@ impl Marker<'_> {
             }
             return;
         }
-        if tile.z >= self.drawing.from_zoom {
+        if tile.z >= self.first {
             tiles.insert(tile);
         }
-        if tile.z < self.drawing.feature.max_zoom.min(MAX_ZOOM) {
+        if tile.z < self.last {
             tile.children().into_iter().for_each(|child| self.tile(child, &here, tiles));
         }
     }
 
     fn all_below(&self, tile: TileId, tiles: &mut BTreeSet<TileId>) {
-        if tile.z >= self.drawing.from_zoom {
+        if tile.z >= self.first {
             tiles.insert(tile);
         }
-        if tile.z < self.drawing.feature.max_zoom.min(MAX_ZOOM) {
+        if tile.z < self.last {
             tile.children().into_iter().for_each(|child| self.all_below(child, tiles));
         }
     }

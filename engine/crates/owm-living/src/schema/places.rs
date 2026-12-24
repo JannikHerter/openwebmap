@@ -7,7 +7,7 @@ use std::sync::LazyLock;
 use super::names::{set_names, set_refs};
 use super::number::java_length;
 use super::{SetAttrs, feature_id, new_feature, value, zoom};
-use crate::feature::{Feature, Geom, Grid, Layer, Source};
+use crate::feature::{Feature, Geom, LabelGrid, Layer, Source};
 use crate::model::Tags;
 
 /// The population rank is how many of these a place reaches.
@@ -138,15 +138,6 @@ pub fn sort_key(min_zoom: i32, kind_rank: i32, population: i64, name: &str) -> i
     key + MIN
 }
 
-fn label_grid(zoom: u8) -> Option<Grid> {
-    match zoom {
-        0..=11 => Some(Grid { size: 24.0, limit: 1 }),
-        12..=14 => Some(Grid { size: 24.0, limit: 2 }),
-        15 => Some(Grid { size: 16.0, limit: 3 }),
-        _ => None,
-    }
-}
-
 pub fn process(source: &Source, out: &mut Vec<Feature>) {
     let tags = source.tags;
     if !source.is_point() || !tags.has("place") {
@@ -197,10 +188,8 @@ pub fn process(source: &Source, out: &mut Vec<Feature>) {
     feature.sort_key = sort_key(min_zoom, kind_rank, i64::from(population), name);
     feature.set("sort_key", i64::from(feature.sort_key));
 
-    feature.grid = Some(label_grid);
-    // Larger than the grid's cells, so that neighbouring tiles choose the same labels
+    feature.grid = Some(LabelGrid::Places);
     feature.buffer = 24.0;
-    feature.buffer_at = Some(|zoom| (zoom <= 12).then_some(64.0));
 
     set_names(&mut feature, tags, 0);
     set_refs(&mut feature, tags, 0);

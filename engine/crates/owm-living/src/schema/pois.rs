@@ -5,7 +5,7 @@ use super::landuse::{US_FOREST_OPERATORS, is_national_park};
 use super::names::set_names;
 use super::number::{java_length, parse_double};
 use super::{Context, SetAttrs, feature_id, new_feature, value, zoom};
-use crate::feature::{Feature, Geom, Grid, Layer, Source};
+use crate::feature::{Feature, Geom, LabelGrid, Layer, Source};
 use crate::model::Tags;
 
 /// From which zoom a kind is shown if its Wikidata item has at least so many page views.
@@ -457,8 +457,6 @@ pub fn process(source: &Source, context: &Context, out: &mut Vec<Feature>) {
     // Server sort features so client label collisions are pre-sorted
     feature.sort_key = min_zoom * 1000;
 
-    // Even with the categorical zoom bucketing above, we end up with too dense a point feature spread in downtown
-    // areas, so cull the labels which wouldn't label at earlier zooms than the max_zoom of 15
-    feature.grid = Some(|zoom| (zoom <= 14).then_some(Grid { size: 8.0, limit: 1 }));
+    feature.grid = Some(LabelGrid::Pois);
     out.push(feature);
 }

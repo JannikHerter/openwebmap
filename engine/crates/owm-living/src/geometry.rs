@@ -159,6 +159,22 @@ fn ring_in_ring(ring: &[World], outer: &[World]) -> bool {
     votes > 0
 }
 
+/// A ring from its smallest corner on, clockwise: where the way starts says nothing about the shape.
+pub fn from_first_corner(ring: &[World]) -> Path {
+    let mut ring = ring.to_vec();
+    if ring.len() < 4 {
+        return ring;
+    }
+    ring.pop();
+    let first = ring.iter().enumerate().min_by_key(|(_, p)| **p).map_or(0, |(at, _)| at);
+    ring.rotate_left(first);
+    ring.push(ring[0]);
+    if area2(&ring) < 0 {
+        ring.reverse();
+    }
+    ring
+}
+
 /// Leaves out points that move the line by at most `tolerance` world units (Douglas–Peucker).
 pub fn simplify(path: &[World], tolerance: f64) -> Path {
     if path.len() <= 2 || tolerance <= 0.0 {
@@ -387,6 +403,70 @@ pub fn point_on_surface(polygons: &[Polygon]) -> Option<World> {
     best.map(|b| b.1)
 }
 
+/// A square in the search for the innermost point.
+struct Square {
+    /// How far a point in it can be from the outline at most.
+    most: f64,
+    x: f64,
+    y: f64,
+    half: f64,
+}
+
+/// The middle of the largest circle that fits in, to a hundredth of the area's size: a name put there has the
+/// most room. Squares that may hold a better point than the best one so far are cut in four, the most
+/// promising first (as in https://github.com/mapbox/polylabel).
+pub fn innermost_point(polygons: &[Polygon]) -> Option<World> {
+    let area = |p: &&Polygon| area2(&p.outer).unsigned_abs();
+    let polygon = polygons.iter().rev().max_by_key(area)?;
+    let b = bounds(&polygon.outer)?;
+    let edges: Vec<(World, World)> =
+        polygon.rings().flat_map(|r| r.windows(2)).map(|s| (s[0], s[1])).collect();
+    // from the outline, negative outside
+    let distance = |x: f64, y: f64| {
+        let p = world((x as i64, y as i64));
+        let nearest = edges.iter().map(|e| distance2(p, e.0, e.1)).fold(f64::INFINITY, f64::min).sqrt();
+        if edges.iter().fold(false, |inside, e| inside ^ crosses(e.0, e.1, p)) { nearest } else { -nearest }
+    };
+    let (width, height) = ((b.max.x - b.min.x) as f64, (b.max.y - b.min.y) as f64);
+    let size = width.min(height).max(1.0);
+    let precision = (width.max(height) / 100.0).max(1.0);
+    let (mut best, mut at) = (f64::NEG_INFINITY, World { x: b.min.x, y: b.min.y });
+    let mut todo: Vec<Square> = Vec::new();
+    let mut look = |x: f64, y: f64, half: f64, todo: &mut Vec<Square>| {
+        let d = distance(x, y);
+        if d > best {
+            (best, at) = (d, world((x as i64, y as i64)));
+        }
+        let most = d + half * std::f64::consts::SQRT_2;
+        if most - best > precision {
+            let place = todo.partition_point(|s| s.most <= most);
+            todo.insert(place, Square { most, x, y, half });
+        }
+        best
+    };
+    let half = size / 2.0;
+    // a long thin area has at most this many squares side by side
+    let count = |side: f64| (side / size).ceil().clamp(1.0, 64.0) as u32;
+    let half = half.max(width.max(height) / 128.0);
+    for row in 0..count(height) {
+        for column in 0..count(width) {
+            let x = b.min.x as f64 + half * (2 * column + 1) as f64;
+            look(x, b.min.y as f64 + half * (2 * row + 1) as f64, half, &mut todo);
+        }
+    }
+    let mut found = f64::NEG_INFINITY;
+    while let Some(s) = todo.pop() {
+        if s.most - found <= precision {
+            break;
+        }
+        let half = s.half / 2.0;
+        for (dx, dy) in [(-half, -half), (half, -half), (-half, half), (half, half)] {
+            found = look(s.x + dx, s.y + dy, half, &mut todo);
+        }
+    }
+    Some(at)
+}
+
 /// The centre of gravity.
 pub fn centroid(polygons: &[Polygon]) -> Option<World> {
     let origin = polygons.first()?.outer.first()?;
@@ -478,5 +558,23 @@ mod tests {
         let line = path(&[(0, 0), (50, 1), (100, 0), (100, 50)]);
         assert_eq!(simplify(&line, 2.0), path(&[(0, 0), (100, 0), (100, 50)]));
         assert_eq!(simplify(&line, 0.5), line);
+    }
+
+    #[test]
+    fn a_name_goes_where_the_most_room_is() {
+        // a large square with a long thin arm to the right: the middle of the square, not of the whole
+        let ring = path(&[
+            (0, 0),
+            (1000, 0),
+            (1000, 450),
+            (3000, 450),
+            (3000, 550),
+            (1000, 550),
+            (1000, 1000),
+            (0, 1000),
+            (0, 0),
+        ]);
+        let at = innermost_point(&polygons(vec![ring])).unwrap();
+        assert!(at.x.abs_diff(500) <= 40 && at.y.abs_diff(500) <= 40, "{at:?}");
     }
 }

@@ -18,6 +18,7 @@ use crate::base::Ready;
 use crate::bytes::Writer;
 use crate::cell::World;
 use crate::draw::{Drawing, Form, MAX_ZOOM, Reader};
+use crate::far;
 use crate::feature::{Attr, Feature, Grid, Layer};
 use crate::geometry::{self, Path, Polygon, Window};
 use crate::model::ObjId;
@@ -92,7 +93,7 @@ pub fn pixels(z: u8, pixels: f64) -> f64 {
 }
 
 pub fn buffer_of(feature: &Feature, z: u8) -> i64 {
-    pixels(z, feature.buffer_at.and_then(|at| at(z)).unwrap_or(feature.buffer)) as i64
+    pixels(z, feature.grid.and_then(|grid| grid.buffer_at(z)).unwrap_or(feature.buffer)) as i64
 }
 
 /// A feature inside the tile.
@@ -109,21 +110,31 @@ pub fn render(reader: &mut Reader, tile: TileId) -> io::Result<Vec<u8>> {
     let wide = tile.window(pixels(tile.z, WIDEST_BUFFER) as i64);
     let mut layers: BTreeMap<Layer, Vec<Item>> = BTreeMap::new();
     let mut points: Vec<(Layer, Grid, World, Item)> = Vec::new();
-    for cell in reader.cells_near(wide.bounds()) {
-        let listing = reader.listing(cell)?;
-        for object in listing.items.iter().filter(|i| wide.touches(i.bounds)) {
-            let drawings = reader.item_drawings(&listing, object)?;
-            for (n, drawing) in drawings.iter().enumerate() {
-                let feature = &drawing.feature;
-                if tile.z < drawing.from_zoom || tile.z > feature.max_zoom {
-                    continue;
-                }
-                let Some(shape) = cut(drawing, tile) else { continue };
-                let attrs = feature.attrs.iter().filter(|a| a.min_zoom <= tile.z).cloned().collect();
-                let item = Item { order: (feature.sort_key, object.id, n), id: feature.id, attrs, shape };
-                match (feature.grid.and_then(|grid| grid(tile.z)), &drawing.form) {
-                    (Some(grid), Form::Point(at)) => points.push((feature.layer, grid, *at, item)),
-                    _ => layers.entry(feature.layer).or_default().push(item),
+    let mut add = |object: ObjId, n: usize, drawing: &Drawing| {
+        let feature = &drawing.feature;
+        if tile.z < drawing.from_zoom || tile.z > feature.max_zoom {
+            return;
+        }
+        let Some(shape) = cut(drawing, tile) else { return };
+        let attrs = feature.attrs.iter().filter(|a| a.min_zoom <= tile.z).cloned().collect();
+        let item = Item { order: (feature.sort_key, object, n), id: feature.id, attrs, shape };
+        match (feature.grid.and_then(|grid| grid.at(tile.z)), &drawing.form) {
+            (Some(grid), Form::Point(at)) => points.push((feature.layer, grid, *at, item)),
+            _ => layers.entry(feature.layer).or_default().push(item),
+        }
+    };
+    if let Some(band) = far::band_of(tile.z) {
+        for block in far::blocks_near(reader.store, band, wide.bounds()) {
+            for ((object, n), drawing) in reader.far(block)?.iter() {
+                add(*object, *n as usize, drawing);
+            }
+        }
+    } else {
+        for cell in reader.cells_near(wide.bounds()) {
+            let listing = reader.listing(cell)?;
+            for item in listing.items.iter().filter(|i| wide.touches(i.bounds)) {
+                for (n, drawing) in reader.item_drawings(&listing, item)?.iter().enumerate() {
+                    add(item.id, n, drawing);
                 }
             }
         }
@@ -208,7 +219,7 @@ fn cut(drawing: &Drawing, tile: TileId) -> Option<Shape> {
         Form::Area(area) => {
             let mut polygons: Vec<Vec<Vec<Point>>> = Vec::new();
             for polygon in clip_area(area, &window, z).iter() {
-                let mut rings = polygon.rings().map(|r| steps(&from_first_corner(r)));
+                let mut rings = polygon.rings().map(|r| steps(&geometry::from_first_corner(r)));
                 let Some(outer) = rings.next().filter(|r| r.len() >= 4 && mvt::area2(r) != 0) else {
                     continue;
                 };
@@ -259,22 +270,6 @@ fn clip_area<'a>(area: &'a [Polygon], window: &Window, z: u8) -> Cow<'a, [Polygo
         Some(Polygon { outer: rings.next()?, holes: rings.collect() })
     });
     Cow::Owned(polygons.collect())
-}
-
-/// A ring from its smallest corner on, clockwise: where the way starts says nothing about the shape.
-fn from_first_corner(ring: &[World]) -> Path {
-    let mut ring = ring.to_vec();
-    if ring.len() < 4 {
-        return ring;
-    }
-    ring.pop();
-    let first = ring.iter().enumerate().min_by_key(|(_, p)| **p).map_or(0, |(at, _)| at);
-    ring.rotate_left(first);
-    ring.push(ring[0]);
-    if geometry::area2(&ring) < 0 {
-        ring.reverse();
-    }
-    ring
 }
 
 fn run_step(step: Step, layer: Layer, z: u8, mut items: Vec<Item>) -> Vec<Item> {

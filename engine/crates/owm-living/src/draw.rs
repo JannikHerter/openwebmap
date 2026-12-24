@@ -10,6 +10,7 @@ use crate::apply::Delta;
 use crate::base::Base;
 use crate::blocks::{INDEX_IDS, Index, Objects, RELATION_IDS, Relations, parents_block};
 use crate::cell::{Bounds, Cell, World};
+use crate::far::{self, Entries};
 use crate::feature::{Feature, Geom, Parent, Shape, Source};
 use crate::geometry::{self, Path, Polygon};
 use crate::kv::Section;
@@ -57,7 +58,7 @@ pub struct Listing {
 pub struct Reader<'a> {
     /// What isn't from OSM's objects, for tiles.
     pub base: Option<&'a Base>,
-    store: &'a Store,
+    pub store: &'a Store,
     context: Context<'a>,
     before: Option<&'a Delta>,
     /// For `before`: who was whose parent among the relations that changed.
@@ -67,6 +68,7 @@ pub struct Reader<'a> {
     parents: HashMap<u64, Rc<Index>>,
     relations: HashMap<u64, Rc<Relations>>,
     listings: HashMap<Cell, Rc<Listing>>,
+    far: HashMap<u64, Rc<Entries>>,
 }
 
 /// More blocks than this are thrown away together, so that a long run doesn't fill the memory.
@@ -103,6 +105,7 @@ impl<'a> Reader<'a> {
             parents: HashMap::new(),
             relations: HashMap::new(),
             listings: HashMap::new(),
+            far: HashMap::new(),
         }
     }
 
@@ -288,6 +291,10 @@ impl<'a> Reader<'a> {
             .collect()
     }
 
+    pub fn far(&mut self, block: u64) -> io::Result<Rc<Entries>> {
+        cached(&mut self.far, MOST_CELLS, block, || far::read(self.store, block))
+    }
+
     /// The cells that can have something in a box. Only for the store as it is now.
     pub fn cells_near(&self, b: Bounds) -> Vec<Cell> {
         let mut cells = BTreeSet::new();
@@ -386,7 +393,16 @@ fn area_form(geom: Geom, area: &Rc<Vec<Polygon>>) -> Option<Form> {
         Geom::Polygon if !area.is_empty() => Some(Form::Area(area.clone())),
         Geom::Centroid => geometry::centroid(area).map(Form::Point),
         Geom::PointOnSurface => geometry::point_on_surface(area).map(Form::Point),
-        _ => None,
+        Geom::InnermostPoint => geometry::innermost_point(area).map(Form::Point),
+        Geom::Polygon | Geom::Point | Geom::Line => None,
+    }
+}
+
+pub fn bounds(form: &Form) -> Option<Bounds> {
+    match form {
+        Form::Point(at) => Some(Bounds { min: *at, max: *at }),
+        Form::Line(line) => geometry::bounds(line),
+        Form::Area(area) => area.iter().filter_map(|p| geometry::bounds(&p.outer)).reduce(Bounds::with),
     }
 }
 

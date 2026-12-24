@@ -2,6 +2,7 @@
 
 use std::collections::BTreeSet;
 use std::io;
+use std::ops::RangeInclusive;
 
 use crate::apply::Delta;
 use crate::base::Base;
@@ -9,6 +10,7 @@ use crate::blocks;
 use crate::cell::{Cell, DEEPEST};
 use crate::dirty;
 use crate::draw::{MAX_ZOOM, Reader};
+use crate::far;
 use crate::kv::Section;
 use crate::places::reach;
 use crate::schema::Context;
@@ -36,28 +38,44 @@ pub fn pack(tile: &[u8]) -> Vec<u8> {
     out
 }
 
-/// Every tile that can have something in it, from the cells that have something.
-fn candidates(store: &Store, min_zoom: u8) -> io::Result<BTreeSet<TileId>> {
+/// Every tile that can have something in it.
+fn candidates(store: &Store, zooms: RangeInclusive<u8>) -> io::Result<BTreeSet<TileId>> {
     let mut tiles = BTreeSet::new();
     let mut reader = Reader::new(store, context());
-    let used =
-        store.kv.keys().into_iter().filter(|k| matches!(k.0, Section::Objects | Section::CellRelations));
-    for (_, cell) in used {
-        let cell = Cell(cell);
+    let within =
+        |range: RangeInclusive<u8>| *range.start().max(zooms.start())..=*range.end().min(zooms.end());
+    for band in 0.. {
+        let zooms = within(far::zooms(band));
+        if !zooms.is_empty() {
+            for block in far::blocks(store, band) {
+                reader.far(block)?.values().for_each(|d| dirty::mark(d, &zooms, &mut tiles));
+            }
+        }
+        if *far::zooms(band).end() + 1 == far::NEAR {
+            break;
+        }
+    }
+    let zooms = within(far::NEAR..=MAX_ZOOM);
+    if zooms.is_empty() {
+        return Ok(tiles);
+    }
+    let mut cells: BTreeSet<u64> = store.kv.numbers(Section::Objects, 0, u64::MAX).into_iter().collect();
+    cells.extend(store.kv.numbers(Section::CellRelations, 0, u64::MAX));
+    for cell in cells.into_iter().map(Cell) {
         // the few very large things: a box around them would have far too many tiles
         if cell.parts().0 < DEEPEST - 4 {
             let listing = reader.listing(cell)?;
             for item in &listing.items {
-                reader.item_drawings(&listing, item)?.iter().for_each(|d| dirty::mark(d, &mut tiles));
+                let drawings = reader.item_drawings(&listing, item)?;
+                drawings.iter().for_each(|d| dirty::mark(d, &zooms, &mut tiles));
             }
             continue;
         }
         // a cell's things reach into the next cells, and the widest buffer half a tile further
         let around = reach(cell);
-        for z in min_zoom..=MAX_ZOOM {
+        for z in zooms.clone() {
             let half = 1u32 << (31 - z);
-            // 64 bits: at zoom 0 all 32 go
-            let at = |v: u32| (v as u64 >> (32 - z)) as u32;
+            let at = |v: u32| v >> (32 - z);
             for y in at(around.min.y.saturating_sub(half))..=at(around.max.y.saturating_add(half)) {
                 for x in at(around.min.x.saturating_sub(half))..=at(around.max.x.saturating_add(half)) {
                     tiles.insert(TileId { z, x, y });
@@ -65,7 +83,6 @@ fn candidates(store: &Store, min_zoom: u8) -> io::Result<BTreeSet<TileId>> {
             }
         }
     }
-    tiles.retain(|t| t.z >= min_zoom);
     Ok(tiles)
 }
 
@@ -103,22 +120,24 @@ fn draw(
     Ok(drawn)
 }
 
-/// `base`: always the same one for a store. Another one means a new build.
-pub fn build(store: &mut Store, base: Option<&Base>, min_zoom: u8) -> io::Result<Drawn> {
-    let tiles = candidates(store, min_zoom)?;
+/// After `far::build`. `base`: always the same one for a store. Another one means a new build.
+pub fn build(store: &mut Store, base: Option<&Base>, zooms: RangeInclusive<u8>) -> io::Result<Drawn> {
+    let tiles = candidates(store, zooms)?;
     draw(store, base, tiles)
 }
 
 /// After `apply` and `places::update`: draws the tiles that may look different.
 pub fn update(store: &mut Store, base: Option<&Base>, delta: &Delta, min_zoom: u8) -> io::Result<Drawn> {
-    let (tiles, objects) = {
+    let changed = {
         let mut now = Reader::new(store, context());
         let mut before = Reader::before(store, context(), delta);
         let objects = dirty::touched(&mut now, &mut before, delta)?;
-        (dirty::tiles(&mut now, &mut before, &objects)?, objects.len())
+        dirty::changed(&mut now, &mut before, &objects)?
     };
+    far::update(store, &changed)?;
+    let tiles = dirty::tiles(&changed);
     let drawn = draw(store, base, tiles.into_iter().filter(|t| t.z >= min_zoom))?;
-    Ok(Drawn { objects, ..drawn })
+    Ok(Drawn { objects: changed.len(), ..drawn })
 }
 
 /// A tile, uncompressed, for a test or a server.

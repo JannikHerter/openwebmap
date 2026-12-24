@@ -38,15 +38,15 @@ pub fn parents_block(o: ObjId) -> u64 {
 const ZSTD_LEVEL: i32 = 9;
 const MOST_BLOCK: usize = 512 << 20;
 
-fn broken() -> io::Error {
+pub(crate) fn broken() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, "broken block in the store")
 }
 
-fn pack(data: &[u8]) -> io::Result<Vec<u8>> {
+pub(crate) fn pack(data: &[u8]) -> io::Result<Vec<u8>> {
     zstd::bulk::compress(data, ZSTD_LEVEL)
 }
 
-fn unpack(data: &[u8]) -> io::Result<Vec<u8>> {
+pub(crate) fn unpack(data: &[u8]) -> io::Result<Vec<u8>> {
     let size = zstd::zstd_safe::get_frame_content_size(data).ok().flatten().ok_or_else(broken)?;
     zstd::bulk::decompress(data, (size as usize).min(MOST_BLOCK))
 }
@@ -64,31 +64,31 @@ pub fn gunzip(data: &[u8]) -> io::Result<Vec<u8>> {
 }
 
 /// The strings of a block, each once and sorted. The objects have their numbers.
-struct Strings<'a>(Vec<&'a str>);
+pub(crate) struct Strings<'a>(Vec<&'a str>);
 
 impl<'a> Strings<'a> {
-    fn new(all: impl Iterator<Item = &'a str>) -> Strings<'a> {
+    pub(crate) fn new(all: impl Iterator<Item = &'a str>) -> Strings<'a> {
         let mut strings: Vec<&str> = all.collect();
         strings.sort_unstable();
         strings.dedup();
         Strings(strings)
     }
 
-    fn number(&self, s: &str) -> u64 {
+    pub(crate) fn number(&self, s: &str) -> u64 {
         self.0.binary_search(&s).unwrap_or_default() as u64
     }
 
-    fn write(&self, out: &mut Writer) {
+    pub(crate) fn write(&self, out: &mut Writer) {
         out.u(self.0.len() as u64);
         self.0.iter().for_each(|s| out.bytes(s.as_bytes()));
     }
 
-    fn read(r: &mut Reader<'a>) -> io::Result<Strings<'a>> {
+    pub(crate) fn read(r: &mut Reader<'a>) -> io::Result<Strings<'a>> {
         let n = r.count();
         (0..n).map(|_| str::from_utf8(r.bytes()).map_err(|_| broken())).collect::<Result<_, _>>().map(Strings)
     }
 
-    fn get(&self, number: u64) -> String {
+    pub(crate) fn get(&self, number: u64) -> String {
         self.0.get(number as usize).copied().unwrap_or_default().to_owned()
     }
 
@@ -111,7 +111,7 @@ fn tag_strings(tags: &Tags) -> impl Iterator<Item = &str> {
 }
 
 /// Writes each column on its own, so that alike numbers are next to each other: they pack better.
-fn columns(columns: &[Writer]) -> Vec<u8> {
+pub(crate) fn columns(columns: &[Writer]) -> Vec<u8> {
     let mut out = Writer::default();
     columns.iter().for_each(|c| out.bytes(&c.0));
     out.0

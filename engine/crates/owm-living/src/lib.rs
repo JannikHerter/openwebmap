@@ -12,6 +12,7 @@ pub mod bytes;
 pub mod cell;
 pub mod dirty;
 pub mod draw;
+pub mod far;
 pub mod feature;
 pub mod geometry;
 pub mod kv;

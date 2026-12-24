@@ -109,9 +109,33 @@ pub struct Grid {
     pub limit: u32,
 }
 
+/// The label grids and the buffers that depend on the zoom, as the schema has them.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum LabelGrid {
+    Places,
+    Pois,
+}
+
+impl LabelGrid {
+    pub fn at(self, zoom: u8) -> Option<Grid> {
+        match (self, zoom) {
+            (LabelGrid::Places, 0..=11) => Some(Grid { size: 24.0, limit: 1 }),
+            (LabelGrid::Places, 12..=14) => Some(Grid { size: 24.0, limit: 2 }),
+            (LabelGrid::Places, 15) => Some(Grid { size: 16.0, limit: 3 }),
+            // Even with the zooms by category there are too many points in the middle of a city: leave out
+            // the labels that wouldn't fit before the deepest zoom
+            (LabelGrid::Pois, 0..=14) => Some(Grid { size: 8.0, limit: 1 }),
+            _ => None,
+        }
+    }
+
+    /// Larger than the grid's cells, so that neighbouring tiles choose the same labels.
+    pub fn buffer_at(self, zoom: u8) -> Option<f64> {
+        (self == LabelGrid::Places && zoom <= 12).then_some(64.0)
+    }
+}
+
 /// One thing in one layer of the map. Pixels are those of a 256 px tile, as in Planetiler.
-// two functions with one address do the same, and one function with two only costs drawing a tile again
-#[allow(unpredictable_function_pointer_comparisons)]
 #[derive(Clone, PartialEq, Debug)]
 pub struct Feature {
     pub layer: Layer,
@@ -128,10 +152,8 @@ pub struct Feature {
     pub min_size: f64,
     /// How far simplifying may move a line (below the deepest zoom).
     pub tolerance: f64,
-    /// The label grid at a zoom, if there is one.
-    pub grid: Option<fn(u8) -> Option<Grid>>,
-    /// The buffer at a zoom where it differs from `buffer`.
-    pub buffer_at: Option<fn(u8) -> Option<f64>>,
+    /// Its label grid, if it has one.
+    pub grid: Option<LabelGrid>,
 }
 
 impl Feature {
@@ -148,11 +170,10 @@ impl Feature {
             min_size: 1.0,
             tolerance: 0.1,
             grid: None,
-            buffer_at: None,
         }
     }
 
-    /// Sets an attribute at every zoom. `None` sets nothing.
+    /// Sets an attribute at every zoom. `None` takes it away.
     pub fn attr(&mut self, key: impl Into<Cow<'static, str>>, value: Option<Value>) -> &mut Self {
         self.attr_from(key, value, 0)
     }
