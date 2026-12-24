@@ -24,7 +24,7 @@ const PARALLEL_DEG = 30;
 const KNOWN = 0.8;
 /** The sun moves by a degree in four minutes. */
 const SAME_SUN_MS = 5 * 60_000;
-/** ~1.5 km each, up to ~80 kB in a big city: more isn't loaded for a line of text. */
+/** ~1.5 km each, ~100 kB in a big city: more isn't loaded for a line of text. */
 const MAX_TILES = 16;
 
 const CELL = 0.0005;

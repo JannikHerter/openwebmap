@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { bboxOf } from "../lib/geo.ts";
-import { savesData } from "../lib/http.ts";
+import { savesData, slowConnection } from "../lib/http.ts";
 import { t } from "../lib/i18n.ts";
 import { LicensedText } from "../ui/LicensedText.tsx";
 import type { SunAlong } from "./along.ts";
@@ -16,10 +16,11 @@ interface Trip {
 
 /**
  * How much of each route on foot or by bike is in the sun, for the routes the server has the data
- * for. Empty while it isn't known, at night, and for the other ways to travel.
+ * for. Empty while it isn't known, at night, and for the other ways to travel. A short way through
+ * a city loads ~0.5 MB of tiles: not on a slow connection.
  */
 export function useRouteSun(routes: Trip[], wanted: boolean) {
-  const on = wanted && routes.length > 0 && !savesData();
+  const on = wanted && routes.length > 0 && !savesData() && !slowConnection();
   const answer = useSky(on);
   const sky = on && typeof answer === "object" ? answer : undefined;
   const [found, setFound] = useState<{ routes: Trip[]; sun: (SunAlong | undefined)[] }>();

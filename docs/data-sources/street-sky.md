@@ -63,6 +63,19 @@ So the card says "about", and rounds to half hours. Where only trees are in the 
 through trees", never "no sun": of the points behind trees, only 46 % were dark in the photo. Towns and
 places larger than 300 m have no line, and where no street with data is near, the card says nothing.
 
+### The line on walking and cycling routes
+
+"If it's clear: about 40 % in the sun, 20 % behind trees" is worked out in the browser for each
+alternative: every 20 m the middle of the street that runs the same way within 12 m, with the sun of the
+minute someone is there. There is no line where less than 80 % of the way is known, once the sun is down,
+for a way through more than 16 tiles (~20 km), and on a slow connection.
+
+Measured with the app's own code on 78 real walking routes in Münster at 12 times of the year (936 shares),
+against every point's own sky: the share in the sun is 1.5 points off at the median and below 4.7 for 90 %,
+the share behind trees 2.4 and 6.9. Where the app calls one alternative at least 10 points sunnier than another, it is
+right in 270 of 270 cases. (The kinds were learned from the same part of the city. How well the skies
+themselves fit reality is the table above.) A pavement can differ from the middle, so the app rounds to 10 %.
+
 ## What it doesn't know
 
 - **Clouds.** It is the sun of a clear sky, and the layer says so.
