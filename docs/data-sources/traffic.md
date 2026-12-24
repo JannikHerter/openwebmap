@@ -578,8 +578,8 @@ Measured on a graph of Catalonia (2026-12-24) with the 140 different reports of 
 find their road, among them the closure and 6 of the 10 queues. None runs against the compass direction or shares an edge
 with a stretch of the other direction, and they are 0.91 to 1.04 times as long as their kilometres (5th to 95th percentile).
 The other queues are around Barcelona, where the trace leaves the road at a post or OSM lacks its number for a while
-(514 m on the B-10). The compass directions of 7 queues that had ended before the RSS was read were filled in from their
-destination. How long queues stay in the feed on a normal working day hasn't been seen.
+(514 m on the B-10). Three queues and two busy stretches had ended before the RSS was read: their compass directions were filled
+in from their destination. How long queues stay in the feed on a normal working day hasn't been seen.
 
 The posts change rarely. `scripts/data/catalonia-posts.ts` makes the file anew and says how to download them.
 
