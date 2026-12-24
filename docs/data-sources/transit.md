@@ -849,6 +849,8 @@ parameters and answer format, so the app didn't change.
   are placed off it first (a point next to the Reichstag landed on a supply tunnel).
   A tree takes 15–50 ms, placing ~150 stops on it ~10 ms; both sides in parallel, cached
   for a minute (the app asks for a quick and a full plan of the same trip).
+- **Longer walks** than the 15 min the apps ask for are offered when they are worth it:
+  [below](#longer-walks).
 - **Wheelchair:** with `pedestrianProfile=WHEELCHAIR` (the app's "Wheelchair: step-free
   walks") the walks to the first and from the last stop use Valhalla's pedestrian costing with
   `type: "wheelchair"`, with their own cached trees, and no shared vehicles. That costing
@@ -900,6 +902,54 @@ parameters and answer format, so the app didn't change.
   (64 waiting, then 503). Memory: ~0.2 GB idle (heap ~60 MB), up to ~0.45 GB under 4
   parallel sharing requests (heap cap 256 MB). Per client (`X-Client-IP` from the gateway):
   30 plans at once then one per 2 s, plans with sharing 10 then one per 10 s (429 beyond).
+
+### Longer walks
+
+In Geisingen (Pfronstetten) a bus only comes when it is called, and school buses in term time. Two
+kilometres on, in Huldstetten, line 260 runs to Reutlingen without a change. The apps ask for walks of up
+to 15 min to and from the stops and asked for longer ones only if that found nothing, so that bus was
+never offered. Allowing 45 min everywhere is no answer: MOTIS doesn't look at how far people walk, and
+offers 40 min on foot to arrive a minute earlier *instead of* the bus round the corner.
+
+So the plan has two searches (`apps/transit/src/longwalks.ts`): the one asked for, whose trips all stay,
+and one for walks of up to 45 min (30 where more than 100 stops are near, a city) in the time the first
+one's page covers.
+
+- **What a long walk costs:** every minute beyond the limit asked for counts twice in the second search,
+  so of two long walks MOTIS takes the one that is worth it. The answer has the real times again.
+- **What is worth it:** a trip is offered if, against each trip already there, it saves more minutes
+  (leaves later, arrives earlier; a change less is 5) than it walks more. Minutes lost at the other end
+  count a third: nobody waits all night to be there half an hour earlier.
+- **On-call buses** (Rufbus, Anrufsammeltaxi) don't make a walk to a bus that runs pointless, and the
+  second search leaves them out. DELFI types 3,762 lines so (route type 715, MOTIS' `ODM`; 171,000 of
+  3.4 million trips), others only say it in their name, as the A26 in Geisingen does ("Rufbus A26",
+  type 3). If the first search has one of those, the second only
+  gets the stops beyond the limit, or MOTIS would drop the walk for the on-call bus. The apps don't say
+  yet that such a bus has to be booked.
+- **Pages:** at most 5 trips more than the first search found, and at most 21 hours looked at (where
+  little runs, a page can cover a week). Beyond that the page ends sooner and the next one goes on there.
+- **Not** in a wheelchair, nor for the duration on the mode tab (`numItineraries=1`), which the apps
+  ask for with every route.
+
+Measured on 2026-12-24 with openwebmap.org's MOTIS and Valhalla, on random trips on school days, in the
+holidays and on Sundays: 27 of 60 in Baden-Württemberg's countryside got at least one more trip, and 1 of 32
+within Berlin, Köln, Stuttgart and Amsterdam. What the first search finds stays, but trips at the end of a page
+that got too long move to the next one.
+
+What a plan costs, in MOTIS' own time (first search + longer walks) and Valhalla's:
+
+| | MOTIS |
+|---|---|
+| Geisingen → Reutlingen (an on-call bus: two searches) | 24 + 26 + 49 ms |
+| within Köln | 35 + 44 ms |
+| within Berlin | 146 + 275 ms |
+| Geisingen → Berlin | 452 + 738 ms |
+
+A tree for 30 min on foot takes Valhalla 194 ms in the middle of Berlin (15 min: 61 ms), one for 45 min 6 ms
+in Geisingen. Three plans at most look for longer walks at once, the others wait: in a city each
+holds ~30 MB.
+
+### Compared with MOTIS' own street graph
 
 **Same results?** Measured on a copy of the timetable (no realtime) with and without the
 street graph: 250 random trips in 25 cities and between them (walk ≤ 15 min), and twice 80
