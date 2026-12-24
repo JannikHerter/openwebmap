@@ -2,7 +2,7 @@
 
 `scripts/data/build-routing.sh` builds graphs with an image of its own:
 `scripts/data/build-routing-valhalla.sh` compiles `valhalla_build_tiles` from Valhalla 3.9.3
-with three patches and puts it into the upstream image. The service has an image of its own with
+with four patches and puts it into the upstream image. The service has an image of its own with
 another patch (`infra/valhalla`, lower bounds for long routes,
 [ADR 0023](../../../docs/decisions/0023-lower-bounds-for-long-routes.md)): it reads the finished
 graph and doesn't touch how one is built. `VALHALLA_BUILD_IMAGE=upstream` builds without the patches.
@@ -10,6 +10,7 @@ graph and doesn't touch how one is built. `VALHALLA_BUILD_IMAGE=upstream` builds
 - `build.patch` makes large builds fast with little memory. It doesn't change the graph.
 - `border-control.patch` changes the graph: customs posts stay out of shortcuts (below).
 - `speed-limits.patch` changes the graph: driving times use the tagged speed limit (below).
+- `learned-speeds.patch` changes the graph: Dutch main roads get a speed of their own (below).
 
 ## The problem
 
@@ -131,6 +132,34 @@ planned time is 1 to 3 % shorter in the median, by distance. No bike (110) or tr
 
 The table's speeds are those of a quiet day. The rush hour is live traffic's job.
 
+## What learned-speeds.patch does
+
+An average says the same about every road of a class with the same limit. The Dutch road authorities publish measured travel times
+(NDW, CC0) for a part of the main roads. From these a model learns what makes a road slow or fast (class, limit, lanes,
+lights, junctions, bends, houses and shops around it: only what OpenStreetMap knows), and says it for all of them, from motorway to tertiary:
+292,391 ways, `learned-speeds.bin`. The patch reads that file (`OWM_LEARNED_SPEEDS` names another, empty: none) and gives
+the edges of these ways their speed, after the rules above and before the shortcuts and the lower bounds are computed. The graph doesn't grow.
+
+- A road that isn't in the file keeps its speed from the rules above: smaller roads, new ways, all other countries.
+- Never above the tagged limit. A truck never gets faster than before.
+- These are speeds of quiet hours, and estimates: the app must not show them as measured. The rush hour is live traffic's job.
+- A missing or damaged file stops the build.
+
+To learn again (from the archive of the live feeds, docs/data-sources/archive.md, on a day without much traffic):
+`scripts/data/learned-speeds/run.sh`, and before that `run.sh check`. It hides one of nine provinces after the other and says how
+far the times are off on the roads there:
+
+| 17,281 measured stretches, 24 December 2026 | Class × limit average | Learned |
+|---|---:|---:|
+| Limit up to 50 | 14.1 % | 9.6 % |
+| Above | 11.8 % | 7.2 % |
+| Motorways, trunk roads | 10.4 % | 5.2 % |
+
+Zeeland, Groningen, Gelderland and the number plate cameras are never learned from: `apps/truth` judges there.
+
+**Only for countries with measurements of their own.** The same model, learned from five other countries, was worse than the plain average
+in Rennes (18.0 against 15.6 %) and no better in Padua (29.2 against 29.1 %).
+
 ## Limits
 
 build-routing.sh is not affected by these: it merges the extracts into one file, sorted by id, and
@@ -157,6 +186,7 @@ git apply --3way <this folder>/build.patch     # fix conflicts, then:
 git diff HEAD >…/scripts/data/valhalla-build/build.patch
 git commit -am build && git apply --3way <this folder>/border-control.patch     # the same again
 git commit -am border && git apply --3way <this folder>/speed-limits.patch      # and again
+git commit -am limits && git apply --3way <this folder>/learned-speeds.patch    # and again
 ```
 
 Then check that the graph is still upstream's with build.patch alone: build a country with each
