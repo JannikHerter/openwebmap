@@ -76,9 +76,9 @@ export function report(phases: Summary[]): string {
     ]),
     row(["plans without a connection", ...phases.map((p) => String(p.emptyPlans))]),
     "",
-    "**Per container: process at its highest / cached files at the end, MB; read from disk, MB;",
-    "major faults; times held at its limit; OOM kills (restarts: a killed service starts with new",
-    "counters, the kernel's list has it)**",
+    "**Per container: process at its highest / cached files at the end, MB; read from disk, MB, and of",
+    "the cached files that had been dropped before; major faults; CPU seconds; times held at its limit;",
+    "OOM kills (restarts: a killed service starts with new counters, the kernel's list has it)**",
     "",
     ...head(["", ...phases.map((p) => p.label)]),
   ];
@@ -90,7 +90,7 @@ export function report(phases: Summary[]): string {
           const u = p.usage.containers[c];
           if (!u) return "–";
           const killed = u.oomKills || u.restarts ? `**${u.oomKills} (${u.restarts})**` : "0";
-          return `${int(u.anonPeakMB)} / ${int(u.fileMB)}; ${int(u.readMB)}; ${int(u.majorFaults)}; ${int(u.atLimit)}; ${killed}`;
+          return `${int(u.anonPeakMB)} / ${int(u.fileMB)}; ${int(u.readMB)}, ${int(u.refaultMB)} again; ${int(u.majorFaults)}; ${int(u.cpuS)} s; ${int(u.atLimit)}; ${killed}`;
         }),
       ]),
     );
