@@ -1,0 +1,32 @@
+diff --git a/apps/web/src/nav/Navigation.tsx b/apps/web/src/nav/Navigation.tsx
+index 94b0e1f14..f6a2731bd 100644
+--- a/apps/web/src/nav/Navigation.tsx
++++ b/apps/web/src/nav/Navigation.tsx
+@@ -55,7 +55,6 @@ import {
+ import { useStreetScene } from "./streetScene.ts";
+ import {
+   ANNOUNCE_M,
+-  avoidsClosures,
+   canStillFollow,
+   closuresAhead,
+   eventsAhead,
+@@ -1183,18 +1182,7 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
+             return;
+           }
+           let saving: number | undefined;
+-          if (
+-            closures.length &&
+-            avoidsClosures(
+-              closures,
+-              candidate.shape,
+-              remainingShape,
+-              trip.selectedRoute === fastest,
+-            )
+-          )
+-            saving = Number.POSITIVE_INFINITY;
+-          // no way round (or the bridge is beside our road): faster by the times, if at all
+-          else if (remainingS !== undefined && !candidate.speedIncomplete)
++          if (remainingS !== undefined && !candidate.speedIncomplete)
+             saving = worthSwitching({
+               remainingS,
+               remainingShape,

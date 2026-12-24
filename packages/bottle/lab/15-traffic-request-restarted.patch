@@ -1,0 +1,15 @@
+diff --git a/apps/web/src/traffic/TrafficLayer.tsx b/apps/web/src/traffic/TrafficLayer.tsx
+index e5bb4e303..c9c57bace 100644
+--- a/apps/web/src/traffic/TrafficLayer.tsx
++++ b/apps/web/src/traffic/TrafficLayer.tsx
+@@ -549,10 +549,6 @@ export function TrafficLayer({ visible, driving3d }: { visible: boolean; driving
+           return true;
+         }
+       }
+-      // The request on its way covers this view too: let it finish. Restarting it on every
+-      // camera move (navigation moves it every second) never finished one on a slow
+-      // connection, and asked again each second.
+-      if (!force && pending && pending.band === band && contains(pending.bbox, view)) return;
+       // same view as before: same bbox and zoom, so only the speeds need downloading
+       const keep = inLoaded && loaded && now - loaded.shapesAt < SHAPES_MS ? loaded : undefined;
+       // Pad the view generously, and load at least ~4 × 4 km: when zoomed in (navigation at

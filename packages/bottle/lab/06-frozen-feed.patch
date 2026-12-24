@@ -1,0 +1,38 @@
+diff --git a/apps/traffic/src/sources/ndw.ts b/apps/traffic/src/sources/ndw.ts
+index b7e32235e..03bb39e38 100644
+--- a/apps/traffic/src/sources/ndw.ts
++++ b/apps/traffic/src/sources/ndw.ts
+@@ -300,15 +300,10 @@ export function createNdwSpeedSource(): TrafficSource {
+       const sites = await loadSiteTable(ctx);
+       const measurements: SpeedMeasurement[] = [];
+       const stream = await fetchStream(`${BASE}/trafficspeed.xml.gz`, { userAgent: ctx.userAgent });
+-      const now = ctx.now();
+-      let stale = 0;
+       await streamRecords(stream, "siteMeasurements", (node) => {
+         const m = parseSpeedMeasurement(node);
+-        if (!m) return;
+-        if (isFresh(m.measuredAt, now)) measurements.push(m);
+-        else stale++;
++        if (m) measurements.push(m);
+       });
+-      if (stale) ctx.log(`ndw-speed: ignored ${stale} measurements older than 15 min`);
+ 
+       const snapshot = emptySnapshot();
+       const compactFlow = flowCompactor();
+@@ -380,15 +375,10 @@ export function createNdwTravelTimeSource(): TrafficSource {
+       const sites = await loadSiteTable(ctx);
+       const measurements: TravelTimeMeasurement[] = [];
+       const stream = await fetchStream(`${BASE}/traveltime.xml.gz`, { userAgent: ctx.userAgent });
+-      const now = ctx.now();
+-      let stale = 0;
+       await streamRecords(stream, "siteMeasurements", (node) => {
+         const m = parseTravelTime(node);
+-        if (!m) return;
+-        if (isFresh(m.measuredAt, now)) measurements.push(m);
+-        else stale++;
++        if (m) measurements.push(m);
+       });
+-      if (stale) ctx.log(`ndw-traveltime: ignored ${stale} measurements older than 15 min`);
+ 
+       const snapshot = emptySnapshot();
+       const compactFlow = flowCompactor();

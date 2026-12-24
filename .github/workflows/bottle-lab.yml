@@ -1,0 +1,45 @@
+name: Bottle lab
+on:
+  push:
+    branches: [t3/moonshot-bottle-lab]
+permissions:
+  contents: read
+concurrency:
+  group: bottle-lab
+  cancel-in-progress: true
+jobs:
+  lab:
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Lab
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          cd packages/bottle
+          mkdir out
+          # the bundles once, before four processes want them
+          node --experimental-vm-modules --disable-warning=ExperimentalWarning src/cli.ts 2 > /dev/null || true
+          awk -v p="$PART" 'NR % 2 == p' lab-tasks.txt > mine.txt
+          # one task a line: its arguments, quoted as in a shell
+          cat mine.txt | tr '\n' '\0' | xargs -0 -P 4 -I{} bash -c '
+            f=out/$(echo "$1" | sha1sum | cut -c1-10)
+            eval "timeout 1500 node --experimental-vm-modules --disable-warning=ExperimentalWarning src/cli.ts $1" > $f 2>&1
+            echo "exit $?" >> $f; sed -i "1i ### $1" $f' _ {}
+          cat out/*
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: lab-${{ matrix.part }}
+          path: packages/bottle/out

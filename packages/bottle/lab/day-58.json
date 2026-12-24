@@ -1,0 +1,43 @@
+{
+ "seed": 58,
+ "start": 1798763650361.464,
+ "hours": 1.6,
+ "items": [
+  {
+   "kind": "closure",
+   "id": "d0",
+   "edges": [
+    "1066/1-"
+   ],
+   "cut": [
+    0.30165585573542264,
+    0.8305963589293688
+   ],
+   "publisher": "ndw",
+   "means": "closed",
+   "windows": [
+    [
+     1798764720000,
+     null
+    ]
+   ],
+   "form": "none",
+   "shown": [
+    1798764720000,
+    1798802153339.0266
+   ],
+   "coarse": true,
+   "against": false,
+   "twin": false
+  },
+  {
+   "kind": "trip",
+   "id": "t0",
+   "at": 1798764850361.464,
+   "from": 424,
+   "to": 367,
+   "mobile": true,
+   "troubles": []
+  }
+ ]
+}
