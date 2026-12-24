@@ -83,8 +83,16 @@ export async function askUpstream(
   return { status: res.status, headers: kept, body: Buffer.from(await res.arrayBuffer()) };
 }
 
-/** A file of the build, like the gateway's try_files {path} {path}.html /index.html. */
-export function buildFile(dist: string, urlPath: string, acceptsBr: boolean): Answer {
+/**
+ * A file of the build, like the gateway's try_files {path} {path}.html /index.html. `known`: the
+ * request's If-None-Match, for a page the browser already has.
+ */
+export function buildFile(
+  dist: string,
+  urlPath: string,
+  acceptsBr: boolean,
+  known?: string,
+): Answer {
   let path: string;
   try {
     path = normalize(decodeURIComponent(urlPath));
@@ -103,7 +111,9 @@ export function buildFile(dist: string, urlPath: string, acceptsBr: boolean): An
         ? "public, max-age=31536000, immutable"
         : "no-cache",
       vary: "Accept-Encoding",
+      etag: `"${createHash("sha256").update(readFileSync(full)).digest("hex").slice(0, 16)}"`,
     };
+    if (known === headers.etag) return { status: 304, headers, body: Buffer.alloc(0) };
     if (acceptsBr && existsSync(`${full}.br`)) {
       headers["content-encoding"] = "br";
       return { status: 200, headers, body: readFileSync(`${full}.br`) };

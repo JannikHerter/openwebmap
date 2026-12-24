@@ -2,6 +2,8 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { RefreshRoute } from "./directions/RefreshRoute.tsx";
 import { RouteController } from "./directions/RouteController.tsx";
 import { RouteLayer } from "./directions/RouteLayer.tsx";
+import { takeOverSearch } from "./first/handover.ts";
+import { firstMap } from "./first/started.ts";
 import { distanceM, type LngLat } from "./lib/geo.ts";
 import { t } from "./lib/i18n.ts";
 import { incomingFromSearch, parseNavigationUri } from "./lib/incoming.ts";
@@ -254,9 +256,11 @@ function SearchBar({ opening }: { opening: boolean }) {
         initialQuery={initialQuery}
         // Ready to type at once. Not on touch screens: that would open the keyboard. And not
         // behind the dialog of a shared directions link: a browser wouldn't move the focus out
-        // of it anyway, but the tests' DOM does.
+        // of it anyway, but the tests' DOM does. Nor away from what is being typed in the start
+        // page's box: that comes here by itself (first/handover.ts).
         quietFocus={
           opening &&
+          !firstMap()?.search.state().focused &&
           !initialQuery &&
           !state.tripImport &&
           window.matchMedia("(pointer: fine)").matches
@@ -577,6 +581,8 @@ function Panel({
 
 export function App() {
   const { view, trafficVisible, measure, report, mode, tripImport } = useAppState();
+  // before the first frame with both search boxes
+  useLayoutEffect(takeOverSearch, []);
   /** The 3D driving view is on: streets at their real width, with markings (`Navigation` says). */
   const [driving3d, setDriving3d] = useState(false);
   const watchingLive = useViewingLive();

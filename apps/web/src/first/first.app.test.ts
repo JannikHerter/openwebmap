@@ -1,0 +1,227 @@
+// @vitest-environment page
+import { readFileSync } from "node:fs";
+import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
+import { asText } from "../../first-plugin.ts";
+import { type AppOptions, act, openApp, waitFor } from "../test/app.tsx";
+import { ROOM } from "./gestures.ts";
+import { firstStyle } from "./style.ts";
+
+const file = (path: string) => readFileSync(new URL(path, import.meta.url));
+const markup = /<div id="first"[\s\S]*?\n {4}<\/div>/.exec(
+  file("../../index.html").toString(),
+)?.[0];
+const tile = asText(file("overview.mvt"));
+const texts = Object.fromEntries(
+  ["en", "de", "ar"].map((id) => [id, JSON.parse(file(`../lib/locales/${id}.json`).toString())]),
+);
+const styles = { light: firstStyle(false), dark: firstStyle(true) };
+
+/** What the canvas was asked to do. There is none here. */
+let drawn: string[] = [];
+beforeEach(() => {
+  drawn = [];
+  vi.stubGlobal(
+    "Path2D",
+    class {
+      moveTo() {}
+      lineTo() {}
+      closePath() {}
+    },
+  );
+  const context = new Proxy({} as Record<string, unknown>, {
+    get: (own, name: string) =>
+      name in own
+        ? own[name]
+        : (...args: unknown[]) => {
+            drawn.push(name === "fillText" ? `text ${args[0]}` : name);
+            return name === "measureText" ? { width: String(args[0]).length * 7 } : undefined;
+          },
+  });
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(context as never);
+});
+
+interface Start extends Pick<AppOptions, "stored"> {
+  url?: string;
+  width?: number;
+}
+
+/** The page as the server sends it, before any file of the app has arrived. */
+async function openPage({ url = "/", width = 412, stored = {} }: Start = {}) {
+  localStorage.clear();
+  for (const [key, value] of Object.entries(stored))
+    localStorage.setItem(`owm:${key}`, JSON.stringify(value));
+  const { happyDOM } = window as unknown as {
+    happyDOM: { setURL(url: string): void; setViewport(size: object): void };
+  };
+  happyDOM.setViewport({ width, height: 839 });
+  happyDOM.setURL(new URL(url, "http://localhost:5173").href);
+  document.getElementById("first")?.remove();
+  document.body.insertAdjacentHTML("afterbegin", markup as string);
+  onTestFinished(() => window.__owmFirst?.remove());
+  const element = document.getElementById("first-map") as HTMLElement;
+  // no layout here. It reaches 10 px past the screen on every side
+  Object.defineProperties(element, {
+    clientWidth: { get: () => width + 20 },
+    clientHeight: { get: () => 839 + 20 },
+  });
+  vi.stubGlobal("FIRST_STYLE", styles);
+  vi.stubGlobal("FIRST_TEXTS", texts);
+  vi.resetModules();
+  await import("./first.ts");
+  window.__owmFirstData?.(tile);
+  return element;
+}
+const camera = () => window.__owmFirst?.camera() as { center: [number, number]; zoom: number };
+
+/** A finger scrolls the sheet, as the browser does it. */
+function scroll(element: HTMLElement, x: number, y: number) {
+  element.scrollLeft += x;
+  element.scrollTop += y;
+  element.dispatchEvent(new Event("scroll"));
+}
+const touch = (element: HTMLElement, type: string, ...at: Array<[number, number]>) =>
+  element.dispatchEvent(
+    Object.assign(new Event(type), {
+      touches: at.map(([clientX, clientY]) => ({ clientX, clientY })),
+    }),
+  );
+
+test("draws the default view with its names in the device's language", async () => {
+  await openPage({ stored: { language: "de" } });
+  expect(window.__owmFirst?.painted).toBe(true);
+  expect(camera().zoom).toBeCloseTo(5.6);
+  expect(camera().center[0]).toBeCloseTo(8.6);
+  expect(camera().center[1]).toBeCloseTo(51.3);
+  expect(drawn).toContain("text Köln");
+  expect(document.documentElement.lang).toBe("de");
+});
+
+test.each([
+  ["a shared place", { url: "/?place=6.95,50.94" }],
+  ["a view elsewhere", { url: "/#map=15/50.94/6.95" }],
+  ["a turned map", { url: "/#map=5.6/51.3/8.6/40" }],
+  ["a view of the world", { url: "/#map=2/50.94/6.95" }],
+  ["a wide screen", { width: 1280 }],
+  ["aerial images", { stored: { "map-layers": { base: "satellite" } } }],
+] as Array<[string, Start]>)("leaves %s to the app", async (_, start) => {
+  await openPage(start);
+  expect(window.__owmFirst).toBeUndefined();
+  expect(drawn).toEqual([]);
+});
+
+test("reopens near the default view where it was left", async () => {
+  await openPage({ url: "/#map=6.1/51.6/9.1" });
+  expect(camera().zoom).toBeCloseTo(6.1);
+  expect(camera().center[0]).toBeCloseTo(9.1);
+  expect(camera().center[1]).toBeCloseTo(51.6);
+});
+
+test("follows a finger, and draws anew with room on every side when it rests", async () => {
+  const element = await openPage();
+  expect([element.scrollLeft, element.scrollTop]).toEqual([ROOM, ROOM]);
+  drawn = [];
+  touch(element, "touchstart", [300, 400]);
+  scroll(element, 100, 0);
+  // 100 px at this zoom, exactly: the app's map must not jump
+  const degrees = (100 / (512 * 2 ** 5.6)) * 360;
+  expect(camera().center[0]).toBeCloseTo(8.6 + degrees, 6);
+  expect(window.__owmFirst?.active()).toBe(true);
+  touch(element, "touchend");
+  element.dispatchEvent(new Event("scrollend"));
+  expect(window.__owmFirst?.active()).toBe(false);
+  expect([element.scrollLeft, element.scrollTop]).toEqual([ROOM, ROOM]);
+  expect(camera().center[0]).toBeCloseTo(8.6 + degrees, 6);
+  // the picture is pushed along, and what is new gets drawn after that
+  expect(drawn).toContain("drawImage");
+  await waitFor(() => expect(drawn).toContain("fill"));
+});
+
+test("zooms around the middle of two fingers", async () => {
+  const element = await openPage();
+  touch(element, "touchstart", [100, 419.5], [312, 419.5]);
+  touch(element, "touchmove", [47, 419.5], [365, 419.5]);
+  touch(element, "touchend");
+  expect(camera().zoom).toBeCloseTo(5.6 + Math.log2(318 / 212));
+  // around the screen's middle: the centre stays
+  expect(camera().center[0]).toBeCloseTo(8.6);
+});
+
+const COLOGNE = {
+  type: "FeatureCollection",
+  features: [
+    {
+      geometry: { type: "Point", coordinates: [6.9, 50.9] },
+      type: "Feature",
+      properties: {
+        name: "Köln",
+        country: "Deutschland",
+        osm_type: "R",
+        osm_id: 62578,
+        osm_key: "place",
+        osm_value: "city",
+      },
+    },
+  ],
+};
+const field = () => document.querySelector<HTMLInputElement>("#first-search input");
+function type(text: string) {
+  const input = field() as HTMLInputElement;
+  input.focus();
+  input.value = text;
+  input.setSelectionRange(text.length, text.length);
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
+test("finds a place before the app is there, and opens it with the app", async () => {
+  await openPage();
+  const asked: string[] = [];
+  vi.stubGlobal("fetch", async (url: string) => {
+    asked.push(url);
+    return Response.json(COLOGNE);
+  });
+  type("Köln");
+  const option = await waitFor(() => {
+    const found = document.querySelector<HTMLElement>("#first-list [role=option]");
+    expect(found?.textContent).toBe("KölnDeutschland");
+    return found as HTMLElement;
+  });
+  expect(asked).toHaveLength(1);
+  // no more of where somebody looks than the app sends for this
+  expect(new URLSearchParams(asked[0]?.split("?")[1]).get("lon")).toBe("8.6");
+  option.click();
+  expect(location.search).toContain("place=6.9%2C50.9");
+  expect(location.search).toContain("osm=r62578");
+});
+
+test.each([
+  ["just now", 0],
+  ["long ago, on a slow phone", 10_000],
+])("the app's map takes over the view, its search box what was typed %s", async (_, ago) => {
+  const element = await openPage();
+  touch(element, "touchstart", [300, 400]);
+  scroll(element, 60, 0);
+  const seen = camera();
+  // not in the middle of a word: the app's box waits a moment after the last letter
+  const now = vi.spyOn(performance, "now").mockReturnValue(performance.now() - ago);
+  type("Kö");
+  now.mockRestore();
+  const app = await openApp("/", { mobile: true, routes: { "/api/search/*": COLOGNE } });
+  const { lng, lat } = app.map.getCenter();
+  expect(lng).toBeCloseTo(seen.center[0], 6);
+  expect(lat).toBeCloseTo(seen.center[1], 6);
+  await waitFor(() => expect(app.$<HTMLInputElement>(".search-bar input")?.value).toBe("Kö"));
+  expect(document.activeElement).toBe(app.$(".search-bar input"));
+  await waitFor(() => expect(app.$(".place-results [role=option]")).not.toBeNull());
+  await waitFor(() => expect(app.$("#first-search")).toBeNull());
+
+  // the finger is still down: it moves the app's map too, which is shown by now
+  expect(window.__owmFirst).toBeDefined();
+  await act(async () => scroll(element, 40, 0));
+  expect(app.map.getCenter().lng).toBeCloseTo(camera().center[0], 6);
+  await act(async () => {
+    touch(element, "touchend");
+    element.dispatchEvent(new Event("scrollend"));
+  });
+  await waitFor(() => expect(window.__owmFirst).toBeUndefined());
+  expect(app.$("#first-map")).toBeNull();
+});

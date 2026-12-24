@@ -41,6 +41,11 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   chips work while it downloads; the views behind a click (directions, place card, settings,
   navigation …) are lazy chunks too (`src/lib/lazy.ts`); the place card and directions load
   in idle time after the map has drawn, so the first click doesn't wait for them.
+- **The start map** (`src/first`, [ADR 0024](decisions/0024-start-map-in-the-page.md)): on a phone the
+  page itself brings the default view's map and a search box that finds places, drawn before
+  any file of the app has arrived. The app's map and search box take over in the same place
+  (`src/first/handover.ts`). `first-plugin.ts` puts it into `index.html` and writes its scripts'
+  hashes for the gateway's Content-Security-Policy (`first-csp.txt`).
 - **Tile loading** (`src/map/pmtiles.ts`): every range request gets its byte range in the
   URL (`?r=<from>-<to>`). Chrome lets one request per URL at a time through its HTTP cache,
   so with one URL for all of the archive the tiles of a view loaded one after another. Above
