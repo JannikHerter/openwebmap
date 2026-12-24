@@ -190,7 +190,7 @@ class AlongRouteTest {
     @Test
     fun `a route is asked for where the matrix misses the way to a service area`() = runTest {
         val router = FakeHttp()
-        router.on("/api/route/route") { ok("""{"trip":{"summary":{"time":2100,"length":30},"legs":[]}}""") }
+        router.on("/api/route/route") { ok("""{"trip":{"summary":{"time":2100,"length":30},"legs":[{"shape":"??okhB?"}]}}""") }
         val route = listOf(maneuver(0, 20, 1500.0))
         assertEquals(listOf(600.0, 500.0), detours(route, 5_000.0, 6_000.0, missed = 1, router = router).first)
         assertEquals(3, router.to("/api/route/route").single().json["locations"]!!.jsonArray.size)

@@ -6,6 +6,7 @@ import { useMap } from "../map/MapView.tsx";
 import { extraParams, parseQuery } from "../search/intent.ts";
 import type { AlongQuery, Place } from "../search/photon.ts";
 import { type CategoryId, useAppState, useDispatch } from "../state.tsx";
+import { ScrollRow } from "../ui/CategoryChips.tsx";
 import { CATEGORIES } from "../ui/categories.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { type AlongAnswer, type AlongPlace, insertIndex, searchAlongRoute } from "./alongRoute.ts";
@@ -176,7 +177,7 @@ export function AlongRoute({ route }: { route: Route }) {
   return (
     <section className="along-route" aria-label={t("alongRoute")}>
       <h3>{t("alongRoute")}</h3>
-      <div className="chips along-chips">
+      <ScrollRow className="along-chips">
         {BY_MODE[mode === "transit" ? "pedestrian" : mode].map((id) => {
           const def = CATEGORIES.find((c) => c.id === id);
           if (!def) return null;
@@ -195,7 +196,7 @@ export function AlongRoute({ route }: { route: Route }) {
             </button>
           );
         })}
-      </div>
+      </ScrollRow>
       <form
         className="along-search"
         onSubmit={(event) => {

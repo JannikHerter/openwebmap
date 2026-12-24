@@ -2116,9 +2116,12 @@ class Router(
         return parseIsochrone(res.body)?.takeIf { res.ok } ?: throw RoutingException(error ?: "isochrone failed: HTTP ${res.status}")
     }
 
-    /** Seconds for a trip through these points; null when there is no way, or no answer (web: `tripTime`). */
+    /**
+     * Seconds for a trip through these points, on roads open now: a time through a closure would
+     * need the note that says so. Null when there is no such way, or no answer (web: `tripTime`).
+     */
     suspend fun tripTime(waypoints: List<LngLat>, mode: TravelMode, options: RouteOptions, live: Boolean): Double? = try {
-        request(waypoints, mode, options, live, alternates = 0, purpose = Purpose.MODE_TIME).trip?.summary?.time
+        request(waypoints, mode, options, live, alternates = 0, purpose = Purpose.MODE_TIME, retries = false).trip?.summary?.time
     } catch (e: CancellationException) {
         throw e
     } catch (_: Exception) {

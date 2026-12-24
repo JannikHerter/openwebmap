@@ -9,11 +9,14 @@
 //! line first.
 
 use std::collections::{BTreeMap, HashSet};
+use std::panic::resume_unwind;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::thread;
 
 use owm_search::index::{Ask, Cells, Filter, Index, Need, Part};
 use owm_search::model;
 use owm_search::search::{ExtraFilter, Hit, TagFilter, Target, dist_km, extras_pass, tags_pass};
-use tantivy::query::{BooleanQuery, Query};
+use tantivy::query::BooleanQuery;
 
 use crate::brand;
 use crate::deadline;
@@ -34,6 +37,12 @@ const MAX_ROW: usize = 50_000;
 /// The rows are asked in this many rounds over the whole route: when time runs out, what was found
 /// is from everywhere along it, not from its beginning.
 const ROUNDS: usize = 8;
+/// Threads that read the rows of a long line. An index that isn't in memory answers a row after
+/// some reads from the disk, one after another: 1,800 km of motorway are some thousand. The
+/// threads wait for the disk side by side, there is little to compute (0.05 s for that line).
+const READERS: usize = 8;
+/// Rows a further thread is worth.
+const MIN_ROWS: usize = 32;
 /// Documents of a chain looked at to tell what its stores are.
 const CHAIN_SAMPLE: usize = 300;
 const KM_PER_DEGREE: f64 = 111.195;
@@ -263,27 +272,49 @@ fn by_kind_and_words(e: &Engine, p: &AlongParams, words: &[String], corridor: &C
 fn near_line(
     e: &Engine,
     corridor: &Corridor,
-    matches: impl Fn(Cells) -> Vec<u32>,
-    rank: impl Fn(u32, &DocRec) -> Option<u8>,
+    matches: impl Fn(Cells) -> Vec<u32> + Sync,
+    rank: impl Fn(u32, &DocRec) -> Option<u8> + Sync,
 ) -> Vec<Near> {
-    let mut found = Vec::new();
-    // one object is a document under each of its tags, all at the same point
-    let mut seen = HashSet::new();
     let rows = corridor.rows();
-    for row in (0..ROUNDS).flat_map(|r| rows.iter().skip(r).step_by(ROUNDS)) {
-        if deadline::past() {
-            break;
-        }
-        for id in matches(*row) {
-            let Some(d) = e.doc(id) else { continue };
-            let (lon, lat) = (model::dec_coord(d.lon), model::dec_coord(d.lat));
-            let Some((along, off)) = corridor.nearest(lon, lat) else { continue };
-            let Some(rank) = rank(id, &d) else { continue };
-            if seen.insert((d.lon, d.lat)) {
+    let rows: Vec<Cells> = (0..ROUNDS).flat_map(|r| rows.iter().skip(r).step_by(ROUNDS).copied()).collect();
+    let next = AtomicUsize::new(0);
+    let read = || {
+        let mut found = Vec::new();
+        while let Some(row) = rows.get(next.fetch_add(1, Ordering::Relaxed)) {
+            if deadline::past() {
+                break;
+            }
+            for id in matches(*row) {
+                let Some(d) = e.doc(id) else { continue };
+                let (lon, lat) = (model::dec_coord(d.lon), model::dec_coord(d.lat));
+                let Some((along, off)) = corridor.nearest(lon, lat) else { continue };
+                let Some(rank) = rank(id, &d) else { continue };
                 found.push(Near { along, off, rank, id, lon, lat });
             }
         }
-    }
+        found
+    };
+    let until = deadline::get();
+    let mut found = thread::scope(|s| {
+        let helpers: Vec<_> = (1..READERS.min(rows.len() / MIN_ROWS))
+            .map(|_| {
+                s.spawn(|| {
+                    deadline::set(until);
+                    read()
+                })
+            })
+            .collect();
+        let mut found = read();
+        for h in helpers {
+            found.extend(h.join().unwrap_or_else(|panic| resume_unwind(panic)));
+        }
+        found
+    });
+    // (whichever thread was first, the same answer) one object is a document under each of its
+    // tags, all at the same point
+    found.sort_unstable_by_key(|n| n.id);
+    let mut seen = HashSet::new();
+    found.retain(|n| seen.insert((n.lon.to_bits(), n.lat.to_bits())));
     found
 }
 

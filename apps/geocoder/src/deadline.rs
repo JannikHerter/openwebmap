@@ -12,8 +12,13 @@ pub fn set(at: Option<Instant>) {
     DEADLINE.with(|d| d.set(at));
 }
 
+/// The deadline, for a thread that helps with the request.
+pub fn get() -> Option<Instant> {
+    DEADLINE.with(|d| d.get())
+}
+
 /// Past the deadline: stop optional work (more candidates, the typo search, wider rings) and
 /// answer with what there is.
 pub fn past() -> bool {
-    DEADLINE.with(|d| d.get()).is_some_and(|t| Instant::now() >= t)
+    get().is_some_and(|t| Instant::now() >= t)
 }

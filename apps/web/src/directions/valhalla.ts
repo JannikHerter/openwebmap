@@ -1971,7 +1971,10 @@ export async function fetchModeDuration(
   return result.trip?.summary.time ?? null;
 }
 
-/** Seconds for a trip through these points; null when there is no way. */
+/**
+ * Seconds for a trip through these points, on roads open now. Throws when there is no such way:
+ * a time through a closure would need the note that says so.
+ */
 export async function tripTime(
   waypoints: LngLat[],
   mode: StreetMode,
@@ -1979,7 +1982,8 @@ export async function tripTime(
   live: boolean,
   signal?: AbortSignal,
 ): Promise<number | null> {
-  const result = await request(waypoints, mode, options, live, "summary", signal);
+  const ask = [waypoints, mode, options, live, "summary", signal, undefined, []] as const;
+  const result = await request(...ask, true, false);
   return result.trip?.summary.time ?? null;
 }
 

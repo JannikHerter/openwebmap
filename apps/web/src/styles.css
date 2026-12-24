@@ -3599,12 +3599,6 @@ details[open] > summary:not(.plain)::after {
   margin: 0 0 8px;
 }
 
-.along-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
 .along-search {
   display: flex;
   align-items: center;
