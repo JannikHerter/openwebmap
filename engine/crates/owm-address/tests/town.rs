@@ -278,6 +278,17 @@ fn the_town_is_what_shows_the_written_name() {
     );
     // (" - " stands between two languages too)
     assert_eq!(town("Zlín", "place=suburb, name=Zlín - centrum"), its_border);
+    // the state has the name of the city next door: the city is meant
+    let state = area(
+        Id::Relation(4),
+        (-9000.0, -9000.0),
+        (9000.0, 9000.0),
+        "boundary=administrative, admin_level=4, name=Salzburg",
+    );
+    let city = point(1, (7000.0, 0.0), "place=city, name=Salzburg");
+    let shop = point(9, (0.0, 0.0), "shop=bakery, addr:city=Salzburg");
+    let answer = ask("at", &[state, border("Bergheim"), city], &[], &shop);
+    assert_eq!(answer.town.unwrap().0, its_place);
 }
 
 /// A municipality with a village of its own name far away, and a place in the next one that has an old name in common.

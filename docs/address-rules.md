@@ -102,7 +102,7 @@ same street say, what most of the 5 nearest say, the section, the nearest villag
 | an `addr:city` that is only the section's name ("Praha 5") is a part, not the town, unless a village or hamlet of that name is in the section | register | Prague, houses, town shown: 97.8 → 99.9 % |
 | a neighbour's town counts only if a settlement or border has that name | experiment | "Praha 5 - Radotín" isn't a place |
 | where villages have borders, a neighbour's word counts only for a village inside the same one, never for a hamlet | register | Namur, streets, town shown: 96.6 → 98.0 %; no false place 95.7 → 97.2 %. In Luxembourg, without such borders, hamlets are towns: 98.4 % without them, 99.0 % with |
-| a text is linked, within 15 km, to the settlement in the same municipality that shows this name, else to the border that shows it, else to a settlement that has it as another name, else it stays as written | experiment | Waldviertel, houses, town shown: 97.3 → 99.8 %. The border "Katastralgemeinde Kapellerfeld" has "Kapellerfeld" only as `official_name`, and the village "St. Wolfgang" has the municipality's "St. Wolfgang im Salzkammergut" |
+| a text is linked, within 15 km, to the settlement in the same municipality that shows this name, else to the municipality or the part of it with a border that shows it, else to a settlement that has it, here or elsewhere, else to a state or county of this name, else it stays as written | experiment | Waldviertel, houses, town shown: 97.3 → 99.8 %. The border "Katastralgemeinde Kapellerfeld" has "Kapellerfeld" only as `official_name`, and the village "St. Wolfgang" has the municipality's "St. Wolfgang im Salzkammergut". "Salzburg" written in the next village is the city, not the state around both |
 | what is shown is `name` and `name:<language>`, whole | data | "Zlín - centrum" isn't Zlín, though " - " divides two languages in "Rue Neuve - Nieuwstraat" |
 
 ### Parts of a town
@@ -115,7 +115,7 @@ same street say, what most of the 5 nearest say, the section, the nearest villag
 | … asked are houses within 200 m, and one that has `addr:place` instead of a street only by objects on that same place | wiki, [Key:addr:place](https://wiki.openstreetmap.org/wiki/Key:addr:place) | Waldviertel, houses, no false place: 91.9 → 98.2 %. Few houses in a town name a part of it, all in the hamlet beside it do |
 | … a small border counts as named by it only if it shows this name: "Kamegg" is news next to "Katastralgemeinde Kamegg" | register | Waldviertel, houses: place right 96.3 → 97.5 % |
 | else the nearest village and the nearest settlement of any size, both inside the smallest border. Not where the town is already a village | register | Tirol, houses: place right 96.4 → 97.2 % |
-| if only a hamlet is known, the nearest village too, inside the same part of the municipality with a border | register | Waldviertel, houses: place right 97.1 → 97.8 %, no false place 99.4 → 98.9 %. Without the condition on the border Vysočina loses 0.6 points of "no false place" and gains nothing |
+| if only a hamlet is known, or a written name that isn't on the map, the nearest village too, inside the same part of the municipality with a border | register | Waldviertel, houses: place right 97.1 → 97.8 %, no false place 99.4 → 98.9 %; only for hamlets 97.4 %. Not beside a suburb, which changes no score. Without the condition on the border Vysočina loses 0.6 points of "no false place" and gains nothing |
 | "nearest" is the distance ÷ a radius: city 6, town 3, village 1, hamlet 0.7, suburb 1.5, quarter 0.8, neighbourhood 0.5 | experiment | Tirol, houses: village 1.5 → 97.1, **1** → 97.3; hamlet 0.5 → 97.2, **0.7** → 97.3. City, town and quarter: assumed |
 
 ### What an object is, and what it has no address for
@@ -261,6 +261,12 @@ Bold: the dump is better. What those are:
 - **Tirol, place**: small places inside a village (a hamlet of Maurach): we name the hamlet and leave the village out.
 
 What isn't there yet: numbers along a line of `addr:interpolation`. There are 55 such lines in all eleven regions together.
+
+What we leave out on purpose: the house number of a shop that only has an address point beside it, as nearly everywhere in Czechia (there we
+know 4 % of the shops' numbers, the dump 2 %). Shops that do state their number show what the nearest address would be worth: within
+3 to 6 m, with no other number nearly as close, it is theirs for 94 % in Prague, 86 % in Vienna and 85 % around Liège, and for fewer farther
+away. No number is better than one that is wrong for every seventh shop. The building's outline could tell, but the rules don't read
+buildings without a name or an address.
 
 What the rules can't know: in Finistère's countryside a house's number is its distance along a road ("Route de Quimper 2400"), and where OSM
 has no address nobody can guess the road.
