@@ -9,6 +9,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  renameSync,
   rmSync,
   symlinkSync,
   utimesSync,
@@ -129,6 +130,7 @@ function download(
         env: {
           PATH: `${join(root, "bin")}:${process.env.PATH ?? ""}`,
           ADDRESSES_DIR: join(root, "addresses"),
+          ADDRESSES_RETRY_WAIT_S: "0",
           ...env,
         },
         timeout: 60_000,
@@ -189,6 +191,22 @@ describe("download-addresses.sh", { timeout: 30_000 }, () => {
     const r = await download();
     expect(r.code, r.out).toBe(1);
     expect(r.out).toContain("ERROR: no conversion of: de-be");
+  });
+
+  it("tries a register that failed again after the others", async () => {
+    serve("HKO_EPSG25833/adressen-be.txt", houses(1200));
+    // the portal answers again after the wait
+    writeFileSync(
+      join(root, "bin/sleep"),
+      `#!/bin/bash\necho "waited $1"\nmv "${root}/down" "${root}/served"\n`,
+    );
+    chmodSync(join(root, "bin/sleep"), 0o755);
+    renameSync(join(root, "served"), join(root, "down"));
+    const r = await download({ ADDRESSES_RETRY_WAIT_S: "300" });
+    expect(r.code, r.out).toBe(0);
+    expect(r.out.match(/waited 300/g)).toHaveLength(1);
+    expect(r.out).not.toContain("WARNING: failed");
+    expect(lines(jsonl())).toBe(1200);
   });
 
   it("goes on without the register with ADDRESSES_ALLOW_MISSING=1", async () => {
@@ -261,21 +279,66 @@ describe.skipIf(!existsSync(DUCKDB))("Overture's addresses", { timeout: 60_000 }
     expect(some.out).toContain("ov-hr: conversion up to date");
   });
 
-  it("takes only the German states whose registers we don't read ourselves", async () => {
+  /** 1,200 houses each in Uder (Thüringen) and in Berlin. */
+  function germany(): Record<string, string> {
     release(1);
     const file = join(root, "de.parquet");
     execFileSync(DUCKDB, ["-no-agent", "-bail"], {
       input: `COPY (
-        SELECT 'DE' AS country, 'Dorfstr.' AS street, (i + 1)::VARCHAR AS number,
+        SELECT 'DE' AS country, CASE WHEN i % 4 < 2 THEN 'Dorfstr.' ELSE 'Bergstr.' END AS street,
+          (i // 4 + 1)::VARCHAR AS number,
           NULL::VARCHAR AS unit, NULL::VARCHAR AS postcode, NULL::VARCHAR AS postal_city,
-          [{'value': CASE WHEN i % 2 = 1 THEN 'TH' ELSE 'BW' END}, {'value': 'Uder'}] AS address_levels,
+          CASE WHEN i % 2 = 1 THEN [{'value': 'TH'}, {'value': 'Uder'}]
+            ELSE [{'value': 'BE'}, {'value': 'Berlin'}] END AS address_levels,
           {'xmin': 10 + i / 10000, 'xmax': 10.0, 'ymin': 51.3, 'ymax': 51.3} AS bbox
         FROM range(2400) t(i)
       ) TO '${file}' (FORMAT parquet);`,
     });
-    const r = await download({ OVERTURE_ADDRESSES: file }, "ov-de");
+    return { OVERTURE_ADDRESSES: file };
+  }
+
+  it("takes only the German states whose registers we don't read ourselves", async () => {
+    const r = await download(germany(), "ov-de");
     expect(r.code, r.out).toBe(0);
     expect(r.out).toContain("ov-de: 1200 addresses");
+  });
+
+  it("takes a German state's register from Overture when its portal doesn't answer", async () => {
+    const overture = germany();
+    const r = await download({ ...overture, GITHUB_ACTIONS: "true" });
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toMatch(/^::warning::WARNING: can't be downloaded/m);
+    expect(r.out).toContain("Overture's copy of the register is used instead: de-be");
+    const from = () => JSON.parse(readFileSync(jsonl(), "utf8").split("\n")[0] ?? "");
+    expect(lines(jsonl())).toBe(1200);
+    expect(from()).toMatchObject({ c: "de", s: { default: "Bergstraße" }, src: "ov-de" });
+    // still no answer: the copy is up to date, then it follows a newer converter or release
+    const again = await download(overture);
+    expect(again.out).toContain("ov-de-be: conversion up to date");
+    writeFileSync(join(root, "addresses/raw/ov-de-be/release"), "2026-01-01.0\n");
+    expect((await download(overture)).out).toContain("ov-de-be: 1200 addresses");
+    // and stays when Overture can't be read either
+    const none = await download({ OVERTURE_ADDRESSES: "/none", FORCE: "1" });
+    expect(none.code, none.out).toBe(0);
+    expect(none.out).toContain("WARNING: failed: de-be");
+    expect(lines(jsonl())).toBe(1200);
+    // the portal answers again: its own file takes the copy's place
+    serve("HKO_EPSG25833/adressen-be.txt", houses(1300));
+    const later = await download(overture);
+    expect(later.code, later.out).toBe(0);
+    expect(lines(jsonl())).toBe(1300);
+    expect(from()).toMatchObject({ s: { default: "Teststraße" }, src: "de-be" });
+  });
+
+  it("fails when a German state's download doesn't convert, although Overture has a copy", async () => {
+    serve("HKO_EPSG25833/addresses.txt", houses(1200));
+    // (nor when the portal is gone at the next attempts)
+    writeFileSync(join(root, "bin/sleep"), `#!/bin/bash\nrm -rf "${root}/served"\n`);
+    chmodSync(join(root, "bin/sleep"), 0o755);
+    const r = await download(germany());
+    expect(r.code, r.out).toBe(1);
+    expect(r.out).toContain("ERROR: no conversion of: de-be");
+    expect(existsSync(jsonl())).toBe(false);
   });
 
   it("keeps the previous conversion when the files can't be read or hold too little", async () => {

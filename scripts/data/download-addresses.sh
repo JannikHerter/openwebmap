@@ -14,8 +14,13 @@
 # ~1.1 GB of downloads, ~2.9 GB converted, ~5 min. A file younger than ADDRESSES_MAX_AGE_DAYS
 # (default 30; the German states publish quarterly, BOSA and Luxembourg weekly) is kept. A
 # source that fails keeps its previous conversion (with a warning), so one publisher's portal
-# being down doesn't stop the import. A source that fails and has no previous conversion
-# fails the script (exit 1): the index would be built without its house numbers, and the
+# being down doesn't stop the import. A source that fails and has no previous conversion is tried
+# twice more after all the others, with ADDRESSES_RETRY_WAIT_S (default 300) in between (on
+# 2026-12-23 two minutes without an answer from one portal cost a build its hour). A German
+# state's register that still can't be downloaded then comes from Overture, whose addresses are
+# copies of the same registers: North Rhine-Westphalia's portal doesn't answer GitHub's runners at
+# all (docs/data-sources/addresses.md#a-portal-that-doesnt-answer). Any other missing source, and
+# a download that doesn't convert, fails the script (exit 1): the index would be built without its house numbers, and the
 # import can't tell (on 2026-12-11 production's index lost Berlin's that way, after the
 # publisher had moved the file into a folder of the zip). ADDRESSES_ALLOW_MISSING=1 goes on
 # without such a source.
@@ -115,14 +120,16 @@ source_one() { # id url member args
   else
     [[ $id == lu ]] && { url="$(lu_url)" || { echo "$id: dataset lookup failed" >&2; return 1; }; }
     log "$id: downloading $url"
+    unreachable[$id]=1
     "${CURL[@]}" -o "$file.part" "$url" || { rm -f "$file.part"; return 1; }
+    unset "unreachable[$id]"
     mv "$file.part" "$file" || return 1
   fi
   # a download that doesn't convert (a portal's maintenance page sent with 200) is not kept,
   # so the next run tries again instead of keeping it for MAX_AGE_DAYS
-  bad() { echo "$id: $1" >&2; rm -f "$out.part" "$file"; return 1; }
+  bad() { echo "$id: $1" >&2; changed[$id]=1; rm -f "$out.part" "$file"; return 1; }
   local current=0
-  [[ -s $out && $out -nt $file && $out -nt $CONVERT && $out -nt $PARSERS ]] && current=1
+  [[ -s $out && $out -nt $file && $out -nt $CONVERT && $out -nt $PARSERS ]] && ! overture_copy "$id" && current=1
   if [[ $id == at ]]; then
     # An empty date would match the prefix of every source note, even for a cached conversion.
     stichtag=$(bev_date "$file") || { bad "no record date in Aktualitaetsstand.txt"; return 1; }
@@ -183,10 +190,13 @@ source_one() { # id url member args
 
 # Overture's rows of one country, sorted on disk by town and street, through the converter.
 # Read from S3 without keeping a copy: only the country's parts of the files (all 19 countries'
-# are 0.9 GB). (Each step checked by hand: `set -e` doesn't apply behind the `&&` below.)
-overture_one() { # country
-  local cc=$1 id="ov-$1" release="$OVERTURE_ADDRESSES_RELEASE"
+# are 0.9 GB). With a state: only its rows, as <country>-<state>.jsonl in place of the register
+# we read ourselves. (Each step checked by hand: `set -e` doesn't apply behind the `&&` below.)
+overture_one() { # country [state]
+  local cc=$1 state=${2:-} id="ov-$1${2:+-$2}" release="$OVERTURE_ADDRESSES_RELEASE"
   local out="$DIR/jsonl/$id.jsonl.zst" work="$DIR/raw/$id" files="${OVERTURE_ADDRESSES:-}" n states
+  local -a zstd=(--zstd)
+  [[ -z $state ]] || { out="$DIR/jsonl/$cc-$state.jsonl" zstd=(); }
   if [[ ${FORCE:-0} != 1 && -s $out && "$(cat "$work/release" 2>/dev/null)" == "$release" &&
     $out -nt $CONVERT && $out -nt $OVERTURE_PARSER && $out -nt $OVERTURE_SQL ]]; then
     log "$id: conversion up to date"
@@ -206,7 +216,9 @@ overture_one() { # country
   fi
   log "$id: converting Overture's addresses ($release)"
   rm -rf "$work" && mkdir -p "$work/tmp" "$DIR/jsonl" || return 1
-  states="$(node "$CONVERT" overture --states "$cc")" || return 1
+  if [[ -n $state ]]; then states="['${state^^}']"; else
+    states="$(node "$CONVERT" overture --states "$cc")" || return 1
+  fi
   # (.output: DuckDB's messages, not what COPY writes to stdout. The box: Europe, so without
   # France's overseas departments, which are other countries of the region if any)
   {
@@ -220,7 +232,7 @@ overture_one() { # country
       "SET VARIABLE bbox = [-32.0, 27.0, 45.0, 72.0];"
     cat "$OVERTURE_SQL"
   } | "$DUCKDB" -no-agent -bail |
-    node "$CONVERT" overture --country "$cc" --zstd >"$out.part" 2>"$work/convert.log" ||
+    node "$CONVERT" overture --country "$cc" "${zstd[@]}" >"$out.part" 2>"$work/convert.log" ||
     { cat "$work/convert.log" >&2; echo "$id: conversion failed" >&2; rm -rf "$out.part" "$work/tmp"; return 1; }
   rm -rf "$work/tmp"
   cat "$work/convert.log"
@@ -230,7 +242,18 @@ overture_one() { # country
   log "$id: $n addresses"
 }
 
-asked=0 failed=() missing=()
+convert_source() { # one line of SOURCES
+  local id url member args
+  IFS='|' read -r id url member args <<<"$1"
+  if [[ $id == ov-* ]]; then overture_one "${id#ov-}"; else source_one "$id" "$url" "$member" "$args"; fi
+}
+
+# whether a state's conversion is Overture's copy: then a newer release or converter replaces it
+overture_copy() { [[ $(head -n 1 "$DIR/jsonl/$1.jsonl" 2>/dev/null) == *'"src":"ov-'* ]]; }
+
+asked=0 failed=() missing=() copies=()
+# sources whose last download failed, and those that sent a file that doesn't convert
+declare -A unreachable=() changed=()
 # the registers we read ourselves, then Overture's countries of the region (those asked for by
 # name also outside it)
 overture="$(node "$CONVERT" overture --countries)"
@@ -240,26 +263,51 @@ for cc in $overture; do
   fi
 done
 for s in "${SOURCES[@]}"; do
-  IFS='|' read -r id url member args <<<"$s"
+  id=${s%%|*}
   if [[ $# -gt 0 && " $* " != *" $id "* ]]; then continue; fi
   # (part of the region, regions.sh: only these countries' registers)
   cc=${id#ov-}
   if [[ -n ${REGION_COUNTRIES:-} && " $REGION_COUNTRIES " != *" ${cc%%-*} "* ]]; then continue; fi
   asked=$((asked + 1))
-  if [[ $id == ov-* ]]; then
-    overture_one "${id#ov-}" && continue
-  else
-    source_one "$id" "$url" "$member" "$args" && continue
-  fi
-  failed+=("$id")
-  if [[ -s $DIR/jsonl/$id.jsonl || -s $DIR/jsonl/$id.jsonl.zst ]]; then
+  convert_source "$s" && continue
+  if [[ -s $DIR/jsonl/$id.jsonl || -s $DIR/jsonl/$id.jsonl.zst ]] && ! overture_copy "$id"; then
     echo "WARNING: $id failed, its previous conversion stays in use" >&2
+    failed+=("$id")
   else
-    missing+=("$id")
+    missing+=("$s")
   fi
 done
+for again in 1 2; do
+  ((${#missing[@]} > 0)) || break
+  log "trying again in ${ADDRESSES_RETRY_WAIT_S:-300} s: ${missing[*]%%|*}"
+  sleep "${ADDRESSES_RETRY_WAIT_S:-300}"
+  left=()
+  for s in "${missing[@]}"; do convert_source "$s" || left+=("$s"); done
+  missing=("${left[@]}")
+done
+left=()
+for s in "${missing[@]}"; do
+  id=${s%%|*}
+  if [[ $id == de-* && -n ${unreachable[$id]:-} && -z ${changed[$id]:-} ]] && overture_one de "${id#de-}"; then
+    copies+=("$id")
+  elif overture_copy "$id"; then
+    echo "WARNING: $id failed, Overture's copy from before stays in use" >&2
+    failed+=("$id")
+  else
+    left+=("$s")
+  fi
+done
+missing=("${left[@]}")
+missing=("${missing[@]%%|*}")
+failed+=("${missing[@]}")
 ((asked > 0)) || { echo "ERROR: no such source: $*" >&2; exit 1; }
 ((${#failed[@]} == 0)) || echo "WARNING: failed: ${failed[*]}" >&2
+if ((${#copies[@]} > 0)); then
+  # (::warning:: shows it on the run's page of GitHub Actions. On stdout: it has to start a line,
+  # and the progress of another download may stand on stderr)
+  echo "${GITHUB_ACTIONS:+::warning::}WARNING: can't be downloaded, Overture's copy of the register" \
+    "is used instead: ${copies[*]}"
+fi
 # Rheinland-Pfalz's source note names the year of the download (docs/data-sources/addresses.md)
 rp="$DIR/raw/de-rp/HAUSKOORDINATEN_RP.zip"
 if [[ -s $rp ]] && ! grep -q "LVermGeoRP$(date -r "$rp" +%Y)" "$ROOT/apps/web/public/legal-notice.html"; then

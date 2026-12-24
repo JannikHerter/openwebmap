@@ -34,33 +34,55 @@ an mTLS client certificate. Once we have access, this source should move to it.
 
 | | |
 |---|---|
-| Endpoint | `https://opendata.ndw.nu/trafficspeed.xml.gz` + site table `measurement_current.xml.gz` |
-| Format | DATEX II 2.3 (`MeasuredDataPublication`, `MeasurementSiteTablePublication`) |
-| Content | Per-lane average speed and flow, every minute, ~20k sites |
-| Locations | ALERT-C point + **OpenLR point-along-line** (first and last LRP coordinates) |
+| Endpoint | `https://opendata.ndw.nu/snelheden_en_intensiteiten_meetgegevens.xml.gz` (values, 1.1 MB, 71 MB unpacked) + `snelheden_en_intensiteiten_configuratie_meetlocaties.xml.gz` (site table, 2.1 MB, 164 MB unpacked: streamed, once a day) |
+| Format | DATEX II 3.6, profile "Verkeersdata NL" (`MeasuredDataPublication`, `MeasurementSiteTablePublication`) |
+| Content | Average speed and flow per lane and vehicle length, every minute, 20,770 sites |
+| Locations | A point on the road's axis with the driving direction in degrees (`pointByCoordinates/bearing`), and the kind of carriageway |
 | Licence | NDW open data, free reuse ([terms](https://docs.ndw.nu/algemeen/data-gebruiksvoorwaarden)) |
 
-Mapping: we map-match the OpenLR line (first LRP → last LRP) and apply the detector speed to
-the edges within ±400 m of the detector. Only slow-downs (< 85 % of the speed limit,
-and below the speed Valhalla plans with anyway: on a link road that is often far below the limit) are
-written to the router.
-
-⚠️ Only ~1,800 of the ~20,600 detector sites carry an OpenLR reference; the rest are
-referenced **only by ALERT-C codes in the Dutch location table VILD 6.14**, which NDW
-publishes openly (`opendata.ndw.nu/VILD6.14.A.zip`). Supporting VILD would add ~18,000
-detector sites — the most valuable next step for Dutch coverage.
+Rules (`src/sources/ndw.ts`, `src/road-point.ts`):
+- **Placing**: the nearest edge within 15 m that heads the same way (±30°), from Valhalla's `/locate`.
+  The bearing tells the two carriageways apart. On 2026-12-24 that placed 20,588 of 20,770 sites, a
+  median of 0.3 m and 0.6° from their edge. One site has no bearing and is left out.
+- The line drawn is that edge up to 400 m before and after the site. It ends at the next junction,
+  where the traffic may differ.
+- **Values have only an index.** Its lane and vehicles are in the site table
+  (`measurementSpecificCharacteristics`). We take each lane's speed of `anyVehicle`, weighted with the
+  lane's flow. The other values are the same vehicles again by length, and Rijkswaterstaat's sites
+  don't say how many each is from (`numberOfInputValuesUsed`): averaging them all is up to
+  8 km/h off, and far more at single sites (91.57 km/h for all, 243 for the one van).
+- A lane without vehicles has the speed `-1` or `0`, so a standstill gives no value.
+- **Routing** needs 3 vehicles in the minute, as for `miv`: slow detectors on main roads with fewer
+  read a median of 22 km/h less than the travel times over the same road (often one truck).
+  They are still drawn. Nor is a detector on an exit or entry (`carriageway`) routed when its edge is the
+  main road itself: near the junction OSM has the exit as a lane of it, and the queue there would
+  slow the whole motorway edge.
+- Several detectors on one edge: it gets the mean of their paces (1 / speed), because a motorway edge is
+  often kilometres long and the slowest detector alone would stretch a short jam to all of it.
+  An edge longer than 3 km per detector gets nothing. Only slow-downs (< 85 % of the speed limit, and below
+  the speed Valhalla plans with anyway: on a link road that is often far below the limit) are written.
 
 ### NDW travel times (NL) — `ndw-traveltime`
 
 | | |
 |---|---|
-| Endpoint | `https://opendata.ndw.nu/traveltime.xml.gz` |
-| Content | Travel time + free-flow reference travel time per itinerary, every minute, ~68k segments (incl. urban roads, partly floating-car data) |
-| Locations | `ItineraryByIndexedLocations` of linear locations with start/end coordinates |
+| Endpoint | `https://opendata.ndw.nu/reistijden_meetgegevens.xml.gz` (values, 1.8 MB) + `reistijden_configuratie_meetlocaties.xml.gz` (site table, 11 MB, 143 MB unpacked, once a day) |
+| Format | DATEX II 3.6, as above |
+| Content | Travel time + free-flow reference (`normallyExpectedTravelTime`) per stretch, every minute, 67,122 stretches (incl. urban roads, partly floating-car data) |
+| Locations | The road's line (`gmlLineString`, "lat lon") and its length (`lengthAffected`) |
 
-Mapping: the start/end coordinates of all sub-locations are matched as one trace. Travel
+Mapping: the line is matched as a trace. Stretches over 20 km are left out (some 1,000 routes over whole
+motorways, up to 196 km: their mean says nothing about any place, and shorter ones cover the same
+roads). Some 75 lines cover only a part of their stretch, so a match is compared with the shorter of
+the line and `lengthAffected`. Travel
 times include waiting at junctions, which Valhalla models separately, so instead of writing
-the raw speed we scale Valhalla's own edge speed by `reference / current`.
+the raw speed we scale Valhalla's own edge speed by `reference / current`. A stretch without a
+current time has `-1`.
+
+**The old files.** Until 2026-12 we read the same data in DATEX II 2.3 (`measurement_current`,
+`trafficspeed`, `traveltime`), which NDW switches off on **9 February 2027**. Site ids, speeds and reference
+times are the same in both (compared site by site on 2026-12-24). v2.3 had only the ends of a stretch, and
+an OpenLR line for 1,832 of the detectors instead of a bearing for all.
 
 **Old values (both NDW flow sources).** A measurement whose `measurementTimeDefault` is more
 than 15 minutes older than our clock is dropped (`MAX_VALUE_AGE_MS` in
@@ -780,8 +802,9 @@ reconstituted travel times) measure free-flowing traffic on the same edges.
 |---|---|---|
 | Coordinates (point/line) | Valhalla map matching (`trace_attributes`, `map_snap`) | ✅ used |
 | Bridge points (NDW) | Valhalla `/locate`, the road the point lies on (see `ndw-bridges`) | ✅ used |
-| OpenLR | We use the LRP coordinates as a trace (good enough for NDW). A real decoder (bearing, FRC) would be more precise | ✅ partial |
-| ALERT-C / TMC location codes | Needs the national location table (NL: VILD, open; DE: BASt LCL, CC BY 4.0 since checked 2026-12-05, direct download) | ❌ next (VILD) |
+| Points with a driving direction (NDW detectors) | Valhalla `/locate`, the nearest edge that heads the same way (`src/road-point.ts`) | ✅ used |
+| OpenLR | No source needs it now (NDW's detectors did until DATEX II v3). A real decoder would use bearing and FRC | not used |
+| ALERT-C / TMC location codes | Needs the national location table (NL: VILD, open; DE: BASt LCL, CC BY 4.0 since checked 2026-12-05, direct download) | ❌ |
 | Measurement-site tables | Matched once per site, cached | ✅ used |
 | The two ends of a stretch with its road number (TPEG `tpegLinearLocation`, station tables) | [The road between them](#stretches-given-by-their-two-ends), checked | ✅ used |
 
@@ -976,9 +999,9 @@ See also [the region expansion research](../research/2026-11-region-expansion.md
 | DE (BY) | Munich "Baustellen – temporäre Einschränkungen" (geoportal.muenchen.de WFS) | ~2,700 works + ~2,600 parking bans, **polygons**, closure only in the text | Open, dl-de/by-2-0; display only at best |
 | DE (BE) | Berlin VIZ `api.viz.berlin.de/daten/baustellen_sperrungen.json` | Closures and roadworks | Still online but **not updated since 2025-07-02** (checked 2026-12-05) |
 | DE | Düsseldorf, Munich, NRW, Hessen, Bavaria | — | No open live flow found on GovData (2026-12-06): yearly counts only (Düsseldorf, BAYSIS DAUZ) |
-| ES | DGT | Closures, queues, works | ✅ written, needs Spain in the region and its licence confirmed (`dgt`) |
-| ES | Ajuntament de Barcelona | Traffic state of the main streets | ✅ written, needs Spain in the region (`barcelona-flow`) |
-| ES (Catalonia) | Servei Català de Trànsit | Queues, closures, works | ✅ written, needs Spain in the region (`sct`) |
+| ES | DGT | Closures, queues, works | ✅ written, needs its licence confirmed (`dgt`) |
+| ES | Ajuntament de Barcelona | Traffic state of the main streets | ✅ live (`barcelona-flow`) |
+| ES (Catalonia) | Servei Català de Trànsit | Queues, closures, works | ✅ live (`sct`) |
 | ES (Basque Country) | Trafikoa | Its own reports: not in the DGT's feed | Not looked at |
 | FR | Bison Futé | Events and 6-minute speeds of the toll-free national roads | ✅ live (`bison-fute`, `bison-fute-flow`) |
 | FR | Toll motorways (Bison Futé's other feeds) | The same for the toll operators' motorways | Credentials |
@@ -987,11 +1010,11 @@ See also [the region expansion research](../research/2026-11-region-expansion.md
 | FR | Lyon `pvotrafic` | Traffic state of the main streets, every minute | Account (401 without, 2026-12-23) |
 | FR | Info route of Loire-Atlantique, works in Sarthe, closed roads in Mayenne | 19, 3 and 11 reports | Licence Ouverte; points only, or too few to be worth a source (2026-12-23) |
 | FR | Nantes "Fluidité des axes routiers" | State and speed of 889 segments | ODbL; averages of an hour, not used |
-| FI | Digitraffic | TMS speeds, traffic messages | ✅ written, needs Finland in the region (`digitraffic`, `digitraffic-tms`) |
-| LT | Via Lietuva (eismoinfo.lt) | Restrictions, counters with speeds | ✅ written, needs Lithuania in the region (`eismoinfo`, `eismoinfo-flow`) |
-| IS | Vegagerðin | Road conditions, incidents | ✅ written, needs Iceland in the region (`vegagerdin`) |
+| FI | Digitraffic | TMS speeds, traffic messages | ✅ live (`digitraffic`, `digitraffic-tms`) |
+| LT | Via Lietuva (eismoinfo.lt) | Restrictions, counters with speeds | ✅ live (`eismoinfo`, `eismoinfo-flow`) |
+| IS | Vegagerðin | Road conditions, incidents | ✅ live (`vegagerdin`) |
 | AT | ASFINAG | DATEX II, traffic message RSS | Registration |
-| IT | Autostrada del Brennero | Queues, closures, works on the A22 | ✅ written, needs Italy in the region (`a22`) |
+| IT | Autostrada del Brennero | Queues, closures, works on the A22 | ✅ live (`a22`) |
 | IT | Open Data Hub: A22 level of service (`lds_leggeri_desc`, 90 sections, every 5 min) | Free, slow or queued | CC0, but **noise**: "slow" in 35 % of the readings at 3 in the morning and 10 % at noon, and free flow in 19 of 25 during a reported queue (5 days, 2026-12-23). The speeds behind it aren't open |
 | IT | Open Data Hub: Province of South Tyrol (`PROVINCE_BZ`) | Closures and works on state and provincial roads | CC0; points only, the closure only in the text, many about cycle paths: display at best |
 | UK | National Highways (NTIS), NAP TDT | DATEX II | Registration |
