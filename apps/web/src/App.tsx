@@ -30,7 +30,14 @@ import { SharedListMarkers } from "./place/SharedList.tsx";
 import { groupByList, useSaved } from "./place/saved.ts";
 import { PlaceInput } from "./search/PlaceInput.tsx";
 import { lookupPlace, type Place } from "./search/photon.ts";
-import { type AppState, initialState, labelPending, useAppState, useDispatch } from "./state.tsx";
+import {
+  type AppState,
+  initialState,
+  labelPending,
+  tripShown,
+  useAppState,
+  useDispatch,
+} from "./state.tsx";
 import { StreetPhotosLayer, StreetViewer } from "./street/StreetPhotosLayer.tsx";
 import { TrafficLayer } from "./traffic/TrafficLayer.tsx";
 import { TransitLayer } from "./transit/TransitLayer.tsx";
@@ -576,7 +583,9 @@ function Panel({
 }
 
 export function App() {
-  const { view, trafficVisible, measure, report, mode, tripImport } = useAppState();
+  const state = useAppState();
+  const { view, trafficVisible, measure, report, mode, tripImport } = state;
+  const onTrip = tripShown(state);
   /** The 3D driving view is on: streets at their real width, with markings (`Navigation` says). */
   const [driving3d, setDriving3d] = useState(false);
   const watchingLive = useViewingLive();
@@ -600,8 +609,7 @@ export function App() {
   }, [view]);
   // by bike, on foot or by public transport road traffic is beside the point (and its green
   // blended into a bike isochrone)
-  const unmotorised =
-    mode !== "auto" && (view === "directions" || view === "navigating" || view === "reach");
+  const unmotorised = mode !== "auto" && (onTrip || view === "navigating" || view === "reach");
   return (
     <div className={`app view-${view}`}>
       {/* keyboard users reach the search without tabbing through every map control */}
@@ -619,7 +627,7 @@ export function App() {
       </button>
       {/* directions has its panel title as the page heading; elsewhere panels start at h2 */}
       {view !== "directions" ? <h1 className="visually-hidden">OpenWebMap</h1> : null}
-      <MapView directions={view === "directions"} driving3d={driving3d}>
+      <MapView directions={onTrip} driving3d={driving3d}>
         {view !== "home" ? <MapFailure /> : null}
         <SheetExpanded.Provider value={setExpanded}>
           <TrafficLayer

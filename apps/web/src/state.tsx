@@ -104,10 +104,10 @@ export interface AppState {
   /** What the pending label covers: dismissing it shows this again. */
   underLabel?: Pick<
     AppState,
-    "view" | "place" | "fromAlongRoute" | "nearbyList" | "directory" | "fromDirectory"
+    "view" | "place" | "overTrip" | "nearbyList" | "directory" | "fromDirectory"
   >;
-  /** This card was opened from an along-route result. Back resumes the trip. */
-  fromAlongRoute?: boolean;
+  /** This card was opened in directions: the trip stays on the map, and closing resumes it. */
+  overTrip?: boolean;
   /** The list being resumed, or the one immediately behind a result's card in history. */
   nearbyList?: NearbyList;
   /** The venue directory to restore, or a result with its venue immediately behind it. */
@@ -233,7 +233,6 @@ export type Action =
       place: Place;
       forLabel?: Place;
       lookingUp?: true;
-      fromAlongRoute?: true;
       fromNearby?: NearbyList;
       fromDirectory?: true;
       searched?: boolean | undefined;
@@ -492,6 +491,10 @@ export function labelPending(state: AppState): boolean {
   return state.view === "place" && state.pendingLabel !== undefined;
 }
 
+/** Whether the map shows the trip being planned: in directions, or under a card opened there. */
+export const tripShown = ({ view, overTrip }: AppState): boolean =>
+  view === "directions" || (view === "place" && !!overTrip);
+
 /** The view, card and trip from before a town's name was tapped. */
 function dismissLabel(state: AppState): AppState {
   const {
@@ -511,7 +514,7 @@ function home(state: AppState): AppState {
     place: _place,
     pendingLabel: _label,
     underLabel: _under,
-    fromAlongRoute: _along,
+    overTrip: _overTrip,
     nearbyList: _nearby,
     directory: _directory,
     fromDirectory: _fromDirectory,
@@ -629,13 +632,13 @@ export function reducer(state: AppState, action: Action): AppState {
       };
     case "showLabel": {
       const { place, ...rest } = labelPending(state) ? dismissLabel(state) : state;
-      const { view, fromAlongRoute, nearbyList, directory, fromDirectory } = rest;
+      const { view, overTrip, nearbyList, directory, fromDirectory } = rest;
       return {
         ...rest,
         view: "place",
         pendingLabel: action.label,
-        underLabel: { view, place, fromAlongRoute, nearbyList, directory, fromDirectory },
-        fromAlongRoute: false,
+        underLabel: { view, place, overTrip, nearbyList, directory, fromDirectory },
+        overTrip: tripShown(rest),
         nearbyList: undefined,
         directory: undefined,
         fromDirectory: false,
@@ -656,7 +659,7 @@ export function reducer(state: AppState, action: Action): AppState {
         ...rest,
         view: "place",
         place: action.place,
-        fromAlongRoute: action.fromAlongRoute ?? false,
+        overTrip: tripShown(state),
         directory: undefined,
         fromDirectory: action.fromDirectory ?? false,
         searched: action.searched ?? false,
@@ -666,8 +669,8 @@ export function reducer(state: AppState, action: Action): AppState {
     }
     case "closePlace": {
       if (labelPending(state)) return dismissLabel(state);
-      if (!state.fromAlongRoute) return home(afterTour(state));
-      const { place: _place, fromAlongRoute: _along, ...rest } = state;
+      if (!state.overTrip) return home(afterTour(state));
+      const { place: _place, overTrip: _overTrip, ...rest } = state;
       return { ...rest, view: "directions" };
     }
     case "lookedUp":
@@ -1117,7 +1120,7 @@ export function reducer(state: AppState, action: Action): AppState {
       const next: AppState = {
         ...rest,
         view: action.snapshot.view,
-        fromAlongRoute: action.snapshot.fromAlongRoute ?? false,
+        overTrip: action.snapshot.overTrip ?? false,
         nearbyList: action.snapshot.nearbyList,
         directory: action.snapshot.directory,
         fromDirectory: action.snapshot.fromDirectory ?? false,

@@ -1,0 +1,101 @@
+// @vitest-environment page
+import { expect, test } from "vitest";
+import type { LngLat } from "../lib/geo.ts";
+import {
+  type App,
+  act,
+  button,
+  click,
+  type FakeFeature,
+  goBack,
+  later,
+  openApp,
+  press,
+  screen,
+  waitFor,
+} from "../test/app.tsx";
+import { askedRouter, stopsOf, straightRoutes } from "../test/router.ts";
+
+const START: LngLat = [13.38, 52.51];
+const VIA: LngLat = [13.4, 52.51];
+const END: LngLat = [13.42, 52.51];
+/** Beside the road between the stop and the destination. */
+const SPOT: LngLat = [13.41, 52.511];
+const trip = (mode: string) =>
+  `/?dir=${START};${VIA};${END}&names=Origin|Via|Destination&mode=${mode}#map=12/52.51/13.4`;
+
+const heading = () => document.querySelector(".place-card h2")?.textContent;
+const names = () => new URL(location.href).searchParams.get("names");
+const tap = ({ map }: App, at: LngLat, ...drawn: FakeFeature[]) =>
+  act(async () => {
+    map.features = drawn;
+    map.pointer("click", at);
+  });
+const pins = ({ $$ }: App) => $$(".marker.start, .marker.via, .marker.end").length;
+
+test("a spot tapped with a trip planned opens over it, and can become a stop", async () => {
+  const address = later<object>();
+  const app = await openApp(trip("auto"), {
+    routes: { ...straightRoutes(), "/api/search/reverse": () => address.promise },
+  });
+  await waitFor(() => expect(app.$(".route-summary")).not.toBeNull());
+  const view = () => [app.map.getCenter(), app.map.getZoom()];
+  const before = view();
+
+  await tap(app, SPOT);
+  expect(heading()).toBe("Dropped pin");
+  // the trip stays on the map, which doesn't move
+  expect(pins(app)).toBe(3);
+  expect(view()).toEqual(before);
+
+  // closed: the trip as it was, its route still there
+  await press("Escape", document.body);
+  expect(names()).toBe("Origin|Via|Destination");
+  expect(app.$(".route-summary")).not.toBeNull();
+  await tap(app, SPOT);
+  await goBack();
+  expect(app.$(".route-summary")).not.toBeNull();
+
+  // added where it comes along the route, before its address is known
+  await tap(app, SPOT);
+  await click(button("Add stop"));
+  await waitFor(async () =>
+    expect(stopsOf((await askedRouter(app)).at(-1))).toEqual([START, VIA, SPOT, END]),
+  );
+  await address.resolve({
+    features: [
+      {
+        geometry: { coordinates: SPOT },
+        properties: { osm_type: "N", osm_id: 1, osm_key: "amenity", osm_value: "cafe", name: "X" },
+      },
+    ],
+  });
+  await waitFor(() => expect(names()).toBe("Origin|Via|X|Destination"));
+});
+
+test("a town's name tapped with a trip planned opens over it, also while it is looked up", async () => {
+  const search = later<object>();
+  const app = await openApp(trip("auto"), {
+    routes: { ...straightRoutes(), "/api/search/api": () => search.promise },
+  });
+  await waitFor(() => expect(app.$(".route-summary")).not.toBeNull());
+  await tap(app, SPOT, {
+    layer: { id: "places_locality" },
+    geometry: { type: "Point", coordinates: SPOT },
+    properties: { name: "Mitte", kind: "locality" },
+  });
+  expect(heading()).toBe("Mitte");
+  expect(pins(app)).toBe(3);
+  await search.resolve({ features: [] });
+  await waitFor(() => expect(button("Add stop")).toBeTruthy());
+  await press("Escape", document.body);
+  expect(names()).toBe("Origin|Via|Destination");
+});
+
+test("public transport takes no stops: a spot's card doesn't offer it", async () => {
+  const app = await openApp(trip("transit"), { routes: straightRoutes() });
+  await waitFor(() => expect(app.$(".directions")).not.toBeNull());
+  await tap(app, SPOT);
+  expect(heading()).toBe("Dropped pin");
+  expect(screen.queryByRole("button", { name: "Add stop" })).toBeNull();
+});

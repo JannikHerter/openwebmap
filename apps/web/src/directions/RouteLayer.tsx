@@ -10,8 +10,8 @@ import { updateOverlay } from "../map/overlay.ts";
 import { addPill } from "../map/pill.ts";
 import { LABELS_START_LAYER } from "../map/style.ts";
 import type { TraveledLine } from "../nav/progress.ts";
-import { useAppState, useDispatch } from "../state.tsx";
-import { fitTrip, useSheetHeight } from "../ui/layout.ts";
+import { tripShown, useAppState, useDispatch } from "../state.tsx";
+import { fitTrip, useTripRefit } from "../ui/layout.ts";
 import { type CongestionSpan, fetchRouteTraffic } from "./routeTraffic.ts";
 import { isMotorised, type Route } from "./valhalla.ts";
 
@@ -277,18 +277,17 @@ function useRouteTraffic(route: Route | undefined, refreshMs?: number): Congesti
 /** Draws the routes and fits the map to them when new routes arrive. */
 export function RouteLayer({ driving3d }: { driving3d: boolean }) {
   const map = useMap();
-  const { routes, selectedRoute, view, routeStatus, waypoints, rentals } = useAppState();
+  const state = useAppState();
+  const { routes, selectedRoute, view, routeStatus, waypoints, rentals } = state;
   const dispatch = useDispatch();
   const fittedFor = useRef<string | undefined>(undefined);
-  const visible = (view === "directions" && !rentals) || view === "navigating";
+  const visible = (tripShown(state) && !rentals) || view === "navigating";
   const active = visible && routes.length > 0;
   const congestion = useRouteTraffic(
     visible ? routes[selectedRoute] : undefined,
     view === "navigating" ? TRAFFIC_REFRESH_MS : undefined,
   );
   const fittedBounds = useRef<[number, number, number, number] | undefined>(undefined);
-  const viewRef = useRef(view);
-  viewRef.current = view;
 
   /** Fits the map to the current routes, keeping them clear of the panel / bottom sheet. */
   const fit = useCallback(
@@ -468,7 +467,7 @@ export function RouteLayer({ driving3d }: { driving3d: boolean }) {
   useEffect(() => {
     if (!map) return;
     const first = routes[0];
-    if (visible && first && view !== "navigating") {
+    if (visible && first && view === "directions") {
       const key = endsKey + routes.map((r) => r.id + r.lengthM).join("|");
       if (fittedFor.current !== key) {
         fittedFor.current = key;
@@ -495,15 +494,7 @@ export function RouteLayer({ driving3d }: { driving3d: boolean }) {
     }
   }, [map, routes, view, visible, fit, endsKey]);
 
-  // Refit when the sidebar/bottom sheet changes size (e.g. route list appears, sheet collapsed)
-  const refitTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const onSheetChange = useCallback(() => {
-    clearTimeout(refitTimer.current);
-    refitTimer.current = setTimeout(() => {
-      if (viewRef.current === "directions") fit(300);
-    }, 150);
-  }, [fit]);
-  useSheetHeight(onSheetChange);
+  useTripRefit(map, view, fittedBounds, fit);
 
   return null;
 }

@@ -94,6 +94,7 @@ import org.openwebmap.app.core.geo.PIVOT_POSITION_MAX_AGE_MS
 import org.openwebmap.app.core.geo.bboxOf
 import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.geo.searchPivot
+import org.openwebmap.app.core.geo.snapToLine
 import org.openwebmap.app.core.model.resolveTapped
 import org.openwebmap.app.core.place.OVERTURE_SOURCE
 import org.openwebmap.app.core.model.savedTapped
@@ -584,6 +585,8 @@ data class UiState(
     val timeline: TimelineDay? = null,
 ) {
     val panel: Panel get() = stack.last()
+    /** A card opened over the trip being planned, which stays on the map (web: `overTrip`). */
+    val overTrip: Boolean get() = panel == Panel.PLACE && stack.getOrNull(stack.size - 2) in ROUTE_PANELS
     val visiblePlan: TransitPlan? get() = if (Panel.RENTALS in stack) rentals else transit
     val arrivalDeadline get() = tripTime.takeIf { arriveBy }
     val defaultTrip get() = visiblePlan?.groups?.firstOrNull()?.preferredTrip(arrivalDeadline) ?: visiblePlan?.walk
@@ -748,7 +751,7 @@ const val AIR_REFRESH_MS = 15 * 60_000L
  */
 data class AirUi(val stations: List<AirStation>? = null, val failed: Boolean = false, val atMs: Long = 0)
 
-/** Panels of a route being planned or looked at: a tap on the map's empty spots leaves them be. */
+/** Panels of a route being planned or looked at. */
 internal val ROUTE_PANELS = setOf(Panel.DIRECTIONS, Panel.STEPS, Panel.RENTALS, Panel.TRANSIT_TRIP)
 
 /** The reachable area's colours and the measured line's (web: ReachPanel.tsx, MeasureTool.tsx). */
@@ -2132,19 +2135,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /**
      * A spot of the map without a label was tapped: a pin there and what is there (its address
      * arrives a moment later), as in the web app. Not zoomed out to a country (a pin "here" is
-     * a random field), and not while a route is planned or looked at (a stray tap would
-     * replace it).
+     * a random field). A route being planned stays under the card.
      */
     fun onMapTapped(at: LngLat) {
         if (_ui.value.measure != null) return measureAdd(at)
         if (_ui.value.panel == Panel.ADD_PLACE) return moveAddPlace(at)
-        if (nav.value != null || viewZoom < 9.0 || _ui.value.panel in ROUTE_PANELS) return
+        if (nav.value != null || viewZoom < 9.0) return
         showPlace(pin(at), moveMap = false)
     }
 
     /** A town's name on the map: that town (searched by its name there), not a pin next to it. */
     fun onLabelTapped(name: String, at: LngLat) {
-        if (nav.value != null || _ui.value.panel in ROUTE_PANELS) return
+        if (nav.value != null) return
         val shown = Place(id = "label:%.5f,%.5f".format(Locale.ROOT, at.lon, at.lat), name = name, lngLat = at)
         // The name lookup below replaces the usual reverse lookup for this tap only.
         showPlace(shown, moveMap = false, lookupAddress = false)
@@ -4302,15 +4304,33 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Adds a place found along the route as a stop, where it comes along the route (web: `insertIndex`). */
-    fun addAlongStop(found: AlongPlace) {
+    fun addAlongStop(found: AlongPlace) = addStop(found.place, found.alongM)
+
+    /** Adds the place whose card is open over the trip as a stop, and goes back to the trip. */
+    fun addCardStop(place: Place) {
+        if (!_ui.value.overTrip) return
+        designJob?.cancel()
+        stopPlaceLoading()
+        _ui.update {
+            // (the steps under the card are the old route's)
+            val stack = it.stack.filterNot { p -> p == Panel.PLACE || p == Panel.STEPS }
+            it.copy(stack = stack, place = null, placeExtras = PlaceExtras(), tourDesign = null, directory = null, collapsed = false)
+        }
+        addStop(place, _ui.value.route?.let { snapToLine(it.shape, place.lngLat) }?.alongM)
+    }
+
+    /** `alongM`: where along the route the stop comes; null (no route yet): the last stop. */
+    private fun addStop(place: Place, alongM: Double?) {
         val s = _ui.value
-        val route = s.route ?: return
         val to = s.to ?: return
         if (s.via.size >= MAX_STOPS) return
-        val start = s.routesFrom ?: s.from?.lngLat ?: route.shape.first()
-        val at = insertIndex(route.shape, listOf(start) + s.via.map { it.lngLat } + to.lngLat, found.alongM)
+        val route = s.route
+        val at = if (route == null || alongM == null) s.via.size + 1 else {
+            val start = s.routesFrom ?: s.from?.lngLat ?: route.shape.first()
+            insertIndex(route.shape, listOf(start) + s.via.map { it.lngLat } + to.lngLat, alongM)
+        }
         alongJob?.cancel()
-        _ui.update { it.copy(via = it.via.toMutableList().apply { add((at - 1).coerceIn(0, size), found.place) }, along = null) }
+        _ui.update { it.copy(via = it.via.toMutableList().apply { add((at - 1).coerceIn(0, size), place) }, along = null) }
         loadRoutes()
     }
 

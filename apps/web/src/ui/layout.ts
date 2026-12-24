@@ -1,5 +1,5 @@
 import type { Map as MapLibreMap, PaddingOptions } from "maplibre-gl";
-import { createContext, useEffect } from "react";
+import { createContext, type RefObject, useCallback, useEffect, useRef } from "react";
 import { direction } from "../lib/i18n.ts";
 
 /** The map buttons on phones: gap above the attribution (styles.css) and the height of all / all
@@ -163,6 +163,38 @@ export function useSheetHeight(onChange: () => void): void {
       }
     };
   }, [onChange]);
+}
+
+/**
+ * Fits the map to the trip again when the sidebar / bottom sheet changes size (the route list
+ * appears, the sheet is collapsed), but not under a card opened over the trip. Nor after it, when
+ * the user had zoomed in on a part of the trip to tap there: closing the card leaves them there,
+ * until there is another trip (other `bounds`).
+ */
+export function useTripRefit(
+  map: MapLibreMap | null,
+  view: string,
+  bounds: RefObject<[number, number, number, number] | undefined>,
+  fit: (duration: number) => void,
+) {
+  const viewRef = useRef(view);
+  viewRef.current = view;
+  const zoomedIn = useRef<typeof bounds.current>(undefined);
+  useEffect(() => {
+    const b = bounds.current;
+    if (!map || !b || view !== "place") return;
+    const seen = map.getBounds();
+    zoomedIn.current = seen.contains([b[0], b[1]]) && seen.contains([b[2], b[3]]) ? undefined : b;
+  }, [map, view, bounds]);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const onSheetChange = useCallback(() => {
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => {
+      const kept = zoomedIn.current && zoomedIn.current === bounds.current;
+      if (viewRef.current === "directions" && !kept) fit(300);
+    }, 150);
+  }, [fit, bounds]);
+  useSheetHeight(onSheetChange);
 }
 
 function observeSheet() {

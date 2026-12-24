@@ -2732,6 +2732,36 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    fun aSpotTappedOverATripOpensItsCardAndCanBecomeAStop() {
+        launch()
+        val vm = vm()
+        searchAndChoose("Rudolfplatz")
+        tap("directionsButton")
+        waitForTag("route-0")
+        val planned = vm.ui.value
+        val shape = planned.route!!.shape
+        val spot = shape[shape.size / 2]
+        // (what a tap on the map calls, zoomed in)
+        compose.runOnIdle {
+            vm.onViewChanged(spot, 15.0, org.openwebmap.app.core.geo.BBox(spot.lon - 0.01, spot.lat - 0.01, spot.lon + 0.01, spot.lat + 0.01))
+            vm.onMapTapped(spot)
+        }
+        waitForText(app.getString(R.string.droppedPin))
+        waitForTag("addCardStop")
+        // the trip is still there under the card, and after it
+        assertTrue(vm.ui.value.routes.isNotEmpty())
+        saveScreen("card-over-trip")
+        pressBack()
+        waitForTag("route-0")
+        assertEquals(planned.to, vm.ui.value.to)
+        compose.runOnIdle { vm.onMapTapped(spot) }
+        tap("addCardStop")
+        waitForTag("stopField-0")
+        assertEquals(listOf(spot), vm.ui.value.via.map { it.lngLat })
+        assertEquals(planned.to, vm.ui.value.to)
+    }
+
+    @Test
     fun drivingTimeAppearsWhileTheBikeIsPendingWithoutMovingTheTabs() {
         val routes = kotlinx.coroutines.CompletableDeferred<Unit>()
         val bike = kotlinx.coroutines.CompletableDeferred<Unit>()

@@ -380,7 +380,7 @@ export function queryFromState(state: AppState, params = new URLSearchParams()):
 export interface HistorySnapshot {
   view: AppState["view"];
   place?: AppState["place"];
-  fromAlongRoute?: true;
+  overTrip?: true;
   nearbyList?: AppState["nearbyList"];
   directory?: AppState["directory"];
   fromDirectory?: true;
@@ -413,7 +413,7 @@ export function snapshotOf(state: AppState): HistorySnapshot {
     transitTime: state.plannedTransitTime ?? state.transitTime,
   };
   if (state.place) snap.place = state.place;
-  if (state.view === "place" && state.fromAlongRoute) snap.fromAlongRoute = true;
+  if (state.view === "place" && state.overTrip) snap.overTrip = true;
   if (state.view === "place" && state.directory) snap.directory = state.directory;
   if (state.view === "place" && state.fromDirectory) snap.fromDirectory = true;
   if (state.searched) snap.searched = true;

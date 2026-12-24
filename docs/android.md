@@ -468,8 +468,9 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   back from the snackbar.
 - **Tapping the map** (as the web app's `map/MapInteractions.tsx`): a labelled place opens its
   card, a town's name the town, an empty spot (zoomed in from 9) a pin with its address; a
-  long press drops a pin anywhere. While a route is planned an empty spot does nothing. A
-  place tapped low on the map is moved above the opening sheet.
+  long press drops a pin anywhere. While a route is planned the card opens over it: the
+  route stays on the map, "Add stop" puts the place where it comes along the way, and Back
+  returns to the trip. A place tapped low on the map is moved above the opening sheet.
 - **Reachable area and measuring** (the web app's `reach/` and `measure/`): every card has
   "Reachable within" (`Router.isochrone`, `core/api/Isochrone.kt`: the area reachable in 10,
   15, 30 or 60 minutes by car, bike or on foot, with the route options and, by car, live

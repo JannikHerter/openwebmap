@@ -66,7 +66,7 @@ const POINTER_LAYERS = [
 
 /**
  * Public transport lines (their popup: RoutePopups) give way to a POI under the click, the
- * stops on the track, and in directions to the click that fills a field: most main roads
+ * stops on the track, and in directions to the click that picks a spot: most main roads
  * carry a bus line.
  */
 export function transitLineYields(
@@ -224,7 +224,11 @@ export function MapInteractions() {
       // a few: the building's own address isn't always the nearest point (a shop at its door)
       const nearby = await nearbyAt(lngLat, building ? 5 : 1);
       const now = stateRef.current;
-      if (now.view !== "place" || now.place?.id !== pin.id) return;
+      if (now.view !== "place" || now.place?.id !== pin.id) {
+        // added to the trip meanwhile: the stop gets the name
+        dispatch({ type: "nameWaypoint", pin, place: namedPin(pin, nearby[0]) });
+        return;
+      }
       const house = building && houseIn(nearby, building);
       if (house) {
         // saved while the lookup ran: the bookmark is that house too
@@ -348,10 +352,9 @@ export function MapInteractions() {
       const onLine = lines.length && map.queryRenderedFeatures(e.point, { layers: lines }).length;
       if (onLine && !transitLineYields(map, e.point, currentView)) return;
 
-      // Directions: a click fills the next empty field (start, then destination). Filled
-      // fields are not overwritten by a stray click — use the pin buttons or drag markers.
-      if (currentView === "directions") {
-        if (!wps.includes(null)) return;
+      // Directions: a click fills the next empty field (start, then destination). With all of
+      // them filled it shows what is there, as elsewhere: the trip stays, under the card.
+      if (currentView === "directions" && wps.includes(null)) {
         const set = (place: Place): Action => ({ type: "fillNextWaypoint", basedOn: wps, place });
         if (poi) {
           dispatch(
@@ -362,6 +365,10 @@ export function MapInteractions() {
         }
         return;
       }
+
+      // a stop's own pin covers the spot under it
+      const target = e.originalEvent.target as Element | null;
+      if (target?.closest?.(".marker.start, .marker.via, .marker.end")) return;
 
       // A town's name on the map: that town (searched by its name there), not a pin next to it
       const label = poi

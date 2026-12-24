@@ -1061,7 +1061,12 @@ private fun MapEffects(
                 } else if (ui.panel == Panel.ADD_PLACE) {
                     ui.addPlace?.let { add(org.openwebmap.app.core.model.Place(id = "addPlace", name = "", lngLat = it.at) to "selected") }
                 } else if (ui.panel != Panel.MEASURE) {
-                    ui.place?.let { add(it to "selected") }
+                    if (ui.overTrip) {
+                        ui.from?.let { add(it to "start") }
+                        if (!prefs.transit) ui.via.forEach { add(it to "stop") }
+                        ui.to?.let { add(it to "destination") }
+                    }
+                    ui.place?.let { add(it to if (ui.overTrip) "overTrip" else "selected") }
                 }
             }
         }

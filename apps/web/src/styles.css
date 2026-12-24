@@ -2612,6 +2612,11 @@ details[open] > summary:not(.plain)::after {
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 40'%3E%3Cpath d='M15 39C15 39 2 23 2 14a13 13 0 0 1 26 0c0 9-13 25-13 25z' fill='%23dc2626' stroke='%23fff' stroke-width='2'/%3E%3Ccircle cx='15' cy='14' r='5' fill='%23fff'/%3E%3C/svg%3E");
 }
 
+/* a spot looked at while a trip is planned: blue, the red pin is the destination */
+.marker.pin.over-trip {
+  filter: hue-rotate(220deg);
+}
+
 .marker.start {
   width: 18px;
   height: 18px;

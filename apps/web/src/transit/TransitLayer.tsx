@@ -4,8 +4,8 @@ import { bboxOf } from "../lib/geo.ts";
 import { useMap } from "../map/MapView.tsx";
 import { updateOverlay } from "../map/overlay.ts";
 import { LABELS_START_LAYER } from "../map/style.ts";
-import { useAppState } from "../state.tsx";
-import { fitTrip, useSheetHeight } from "../ui/layout.ts";
+import { tripShown, useAppState } from "../state.tsx";
+import { fitTrip, useTripRefit } from "../ui/layout.ts";
 import type { TransitItinerary } from "./motis.ts";
 
 const SOURCE = "owm-transit";
@@ -154,13 +154,11 @@ export function TransitLayer() {
   const { view } = state;
   const { itineraries, selectedRoute } = state.rentals ?? state;
   const itinerary =
-    view === "directions" && (state.rentals || state.mode === "transit")
+    tripShown(state) && (state.rentals || state.mode === "transit")
       ? itineraries[selectedRoute]
       : undefined;
   const fittedFor = useRef<string | undefined>(undefined);
   const bounds = useRef<[number, number, number, number] | undefined>(undefined);
-  const viewRef = useRef(view);
-  viewRef.current = view;
 
   const fit = useCallback(
     (duration: number) => {
@@ -199,21 +197,13 @@ export function TransitLayer() {
       bounds.current = undefined;
       return;
     }
-    if (fittedFor.current === itinerary.id) return;
+    if (view !== "directions" || fittedFor.current === itinerary.id) return;
     fittedFor.current = itinerary.id;
     bounds.current = bboxOf(itinerary.legs.flatMap((l) => l.shape));
     fit(600);
-  }, [map, itinerary, fit]);
+  }, [map, itinerary, view, fit]);
 
-  // refit when the sidebar / bottom sheet changes size
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const onSheetChange = useCallback(() => {
-    clearTimeout(timer.current);
-    timer.current = setTimeout(() => {
-      if (viewRef.current === "directions") fit(300);
-    }, 150);
-  }, [fit]);
-  useSheetHeight(onSheetChange);
+  useTripRefit(map, view, bounds, fit);
 
   return null;
 }
