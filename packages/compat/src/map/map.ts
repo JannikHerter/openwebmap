@@ -233,14 +233,22 @@ export class MapImpl extends MVCObjectImpl {
   /** The camera's values into the object, each with its event if it changed. */
   _publish() {
     const state = stateOf(this);
+    const outer = state.publishing;
+    state.publishing = true;
     const changed = CAMERA.filter((key) => !this._isShown(key, this.get(key)));
     // all of them before the first event: its listener may ask for the others, or move the map
     const free = changed.filter((key) => !state.bindings.has(key));
     for (const key of free) (this as Record<string, unknown>)[key] = this._shown(key);
+    const pushing = new Set(changed.filter((key) => !free.includes(key)));
+    state.pushing = pushing;
     for (const key of changed)
       if (free.includes(key)) this.notify(key);
-      else super.set(key, this._shown(key));
+      else {
+        pushing.delete(key);
+        super.set(key, this._shown(key));
+      }
     if (state.ready) this._bounds();
+    state.publishing = outer;
   }
 
   _bounds() {
@@ -376,7 +384,7 @@ export class MapImpl extends MVCObjectImpl {
 
   /** The camera's values set by name (`map.set("zoom", 5)`, `setOptions`) move the map. */
   override set(key: string, value: unknown) {
-    if (stateOf(this).view && isCamera(key)) this._move(key, value);
+    if (stateOf(this).view && isCamera(key)) this._jump({ [key]: value });
     else super.set(key, value);
   }
 
@@ -384,9 +392,14 @@ export class MapImpl extends MVCObjectImpl {
   override _changed(key: string) {
     if (!stateOf(this).view) return;
     if (isCamera(key)) {
-      const value = this.get(key) as unknown;
-      if (value !== null && value !== undefined && !this._isShown(key, value))
-        this._move(key, value);
+      // all that is bound at once: half of it moved would push the other, old half back
+      // (but not what this map is about to tell the other one)
+      const { bindings, pushing } = stateOf(this);
+      const later = pushing as Set<CameraKey> | undefined;
+      const all = CAMERA.filter((k) => k === key || (bindings.has(k) && !later?.has(k)))
+        .map((k) => [k, this.get(k) as unknown] as const)
+        .filter(([k, v]) => v !== null && v !== undefined && !this._isShown(k, v));
+      this._jump(Object.fromEntries(all));
       return;
     }
     if (["styles", "mapTypeId", "colorScheme"].includes(key)) this._applyLook();
@@ -397,37 +410,56 @@ export class MapImpl extends MVCObjectImpl {
       this._controls()?.update();
   }
 
-  /** Moves the view at once, and a `fitBounds` that still waits for the map to be shown ends there. */
-  _jump(to: Partial<Camera>) {
-    const later = stateOf(this).laterFit as LaterFit | undefined;
-    if (later) Object.assign(later.then, to);
-    this._view().setCamera(to);
+  /**
+   * Moves the view at once to values of the camera. One it shows already is no movement: two maps
+   * that follow each other by listeners would stop each other's.
+   */
+  _jump(values: { [key in CameraKey]?: unknown }, whole = true) {
+    const state = stateOf(this);
+    const view = this._view();
+    const placed = state.placed as { center: boolean; zoom: boolean };
+    const later = state.laterFit as LaterFit | undefined;
+    const to: Partial<Camera> = {};
+    for (const key of CAMERA) {
+      if (!(key in values)) continue;
+      const part = this._part(key, values[key], whole);
+      if (!part) continue;
+      if (later) Object.assign(later.then, part);
+      const first = (key === "center" || key === "zoom") && !placed[key];
+      if (key === "center" || key === "zoom") placed[key] = true;
+      if (first || !this._rests(part)) Object.assign(to, part);
+    }
+    if (Object.keys(to).length) view.setCamera(to);
   }
 
-  _move(key: CameraKey, value: unknown) {
-    const view = this._view();
-    const placed = stateOf(this).placed as { center: boolean; zoom: boolean };
+  /** One of the values as the view has it. */
+  _part(key: CameraKey, value: unknown, whole: boolean): Partial<Camera> | undefined {
     if (key === "center") {
       const at = toLatLng(value);
-      if (!at) {
-        console.error("InvalidValueError: setCenter: not a LatLng or LatLngLiteral", value);
-        return;
-      }
-      placed.center = true;
-      this._jump({ lat: at.lat(), lng: at.lng() });
-    } else {
-      const n = Number(value);
-      if (value === null || value === undefined || !Number.isFinite(n)) {
-        console.error(`InvalidValueError: set ${key}: not a number`, value);
-        return;
-      }
-      if (key === "zoom") {
-        placed.zoom = true;
-        this._jump({ zoom: view.fractional ? n : Math.round(n) });
-      } else if (this._turns()) {
-        this._jump(key === "heading" ? { heading: n } : { tilt: Math.min(67.5, n) });
-      }
+      if (at) return { lat: at.lat(), lng: at.lng() };
+      console.error("InvalidValueError: setCenter: not a LatLng or LatLngLiteral", value);
+      return undefined;
     }
+    const n = value === null ? Number.NaN : Number(value);
+    if (!Number.isFinite(n)) {
+      console.error(`InvalidValueError: set ${key}: not a number`, value);
+      return undefined;
+    }
+    if (key === "zoom") return { zoom: this._view().fractional || !whole ? n : Math.round(n) };
+    if (!this._turns()) return undefined;
+    return key === "heading" ? { heading: n } : { tilt: Math.min(67.5, n) };
+  }
+
+  /** Whether the view shows this, and will. */
+  _rests(part: Partial<Camera>): boolean {
+    const view = this._view();
+    const { publishing } = stateOf(this);
+    if (view.moving && !publishing) return false;
+    if (part.lat !== undefined)
+      return this._isShown("center", new LatLng(part.lat, part.lng as number));
+    // (a wheel is between two zooms while the map says the nearer one)
+    if (part.zoom !== undefined && publishing) return this._isShown("zoom", part.zoom);
+    return Object.entries(part).every(([key, n]) => view.camera[key as keyof Camera] === n);
   }
 
   setOptions(options?: Record<string, unknown> | null) {
@@ -521,9 +553,8 @@ export class MapImpl extends MVCObjectImpl {
       return;
     }
     (stateOf(this).placed as { center: boolean }).center = true;
-    const to = { lat: at.lat(), lng: at.lng() };
-    if (stateOf(this).laterFit) this._jump(to);
-    else this._view().ease(to, 300);
+    if (stateOf(this).laterFit) this._jump({ center: at });
+    else this._view().ease({ lat: at.lat(), lng: at.lng() }, 300);
   }
   panBy(x: number, y: number) {
     const view = this._view();
@@ -556,7 +587,7 @@ export class MapImpl extends MVCObjectImpl {
       const then: Partial<Camera> = {};
       const wait = event.addListenerOnce(this, "resize", () => {
         this.fitBounds(box, padding);
-        this._jump(then);
+        view.setCamera(then);
       });
       state.laterFit = { wait, then } satisfies LaterFit;
       return;
@@ -564,13 +595,9 @@ export class MapImpl extends MVCObjectImpl {
     view.setCamera(view.fit(box.toJSON(), sides(padding, 45)));
   }
   moveCamera(options: { center?: LatLngLike; zoom?: number; heading?: number; tilt?: number }) {
-    const at = toLatLng(options.center);
-    this._jump({
-      ...(at ? { lat: at.lat(), lng: at.lng() } : {}),
-      ...(options.zoom !== undefined ? { zoom: options.zoom } : {}),
-      ...(options.heading !== undefined && this._turns() ? { heading: options.heading } : {}),
-      ...(options.tilt !== undefined && this._turns() ? { tilt: options.tilt } : {}),
-    });
+    const given = Object.entries(options ?? {}).filter(([, v]) => v !== undefined && v !== null);
+    // (between whole zooms too: sites animate the camera with it)
+    this._jump(Object.fromEntries(given), false);
   }
 
   /** (Undocumented, but used: container pixels.) */

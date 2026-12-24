@@ -58,7 +58,7 @@ describe("what anybody can write on the map", () => {
   it("can't become a script on a site's page", async () => {
     const properties = {
       ...cafe.properties,
-      name: `<img src=x onerror="alert(1)"> O'Hara &#39;`,
+      name: `<img src=x onerror="alert(1)"> O'Hara &#39; &quot) H&M`,
       city: "<script>",
       extra: { website: "javascript:alert(1)" },
     };
@@ -68,7 +68,7 @@ describe("what anybody can write on the map", () => {
         resolve(found[0] as never),
       ),
     );
-    expect(place.name).toBe("‹img src=x onerror=”alert(1)”› O’Hara ＆#39;");
+    expect(place.name).toBe("‹img src=x onerror=”alert(1)”› O’Hara ＆#39; ＆quot) H&M");
     expect(JSON.stringify([place.formatted_address, place.vicinity])).not.toMatch(/[<>']/);
     expect(place).not.toHaveProperty("website");
   });

@@ -112,6 +112,33 @@ describe("a view that is changed while it changes", () => {
     expect([second.camera.zoom, second.camera.lat, second.camera.lng]).toEqual([7, 50, 8]);
     second.gesture({ lat: 51, zoom: 9 });
     expect([first.camera.zoom, first.camera.lat]).toEqual([9, 51]);
+    a.moveCamera({ center: berlin, zoom: 12 });
+    expect([first, second].map((e) => [e.camera.lat, e.camera.zoom])).toEqual([
+      [berlin.lat, 12],
+      [berlin.lat, 12],
+    ]);
+  });
+  it("isn't stopped by a map beside it that follows it and is followed", async () => {
+    const [a, b] = [box(), box()].map((div) => new g.Map(div, { center: berlin, zoom: 4 }));
+    await settle();
+    const idle = vi.fn();
+    a.addListener("idle", idle);
+    for (const [from, to] of [
+      [a, b],
+      [b, a],
+    ])
+      for (const event of ["center_changed", "zoom_changed", "idle"])
+        from.addListener(event, () => {
+          if (event !== "zoom_changed") to.setCenter(from.getCenter());
+          if (event !== "center_changed") to.setZoom(from.getZoom());
+        });
+    const [first, second] = StubEngine.all.slice(-2) as [StubEngine, StubEngine];
+    const stop = vi.spyOn(first, "stop");
+    first.gesture({ lat: 51, zoom: 6 });
+    await settle();
+    expect(stop).not.toHaveBeenCalled();
+    expect([second.camera.lat, second.camera.zoom]).toEqual([51, 6]);
+    expect(idle).toHaveBeenCalledTimes(1);
   });
   it("says a change only once beyond the date line", async () => {
     const map = new g.Map(box(), { center: { lat: 0, lng: 179 }, zoom: 4 });

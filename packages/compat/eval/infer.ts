@@ -450,6 +450,7 @@ export function analyse(
   // ---- collecting the flows ---------------------------------------------------------------------
   const edges: { slot: Slot; value: Any; unwrap?: "element" }[] = [];
   const calls: Any[] = [];
+  const setters = new Map<Slot, Slot>();
   const bindings: { element: Any; source: Any }[] = [];
   const inherits: { slot: Slot; base: Any; instance: boolean }[] = [];
   const typedLiterals: { value: Any; type: Any }[] = [];
@@ -469,6 +470,48 @@ export function analyse(
       if (el.initializer && ts.isIdentifier(el.name)) edge(slotOf(el.name), el.initializer);
     }
   }
+  /** `const [map, setMap] = useState<google.maps.Map | null>(null)`, and lists taken apart. */
+  function bindList(pattern: Any, source: Any): void {
+    const call = skipWrappers(source);
+    const [first, second] = pattern.elements;
+    const hook = call && ts.isCallExpression(call) ? calleeName(skipWrappers(call.expression)) : "";
+    if (/State$/.test(hook)) {
+      if (!first || !ts.isBindingElement(first) || !ts.isIdentifier(first.name)) return;
+      const state = slotOf(first.name) as Slot;
+      typeArgument(state, call);
+      stateValue(state, call.arguments[0]);
+      const setter =
+        second &&
+        ts.isBindingElement(second) &&
+        ts.isIdentifier(second.name) &&
+        slotOf(second.name);
+      if (setter) setters.set(setter, state);
+      return;
+    }
+    for (const el of pattern.elements) {
+      if (!ts.isBindingElement(el)) continue;
+      if (ts.isArrayBindingPattern(el.name)) bindList(el.name, undefined);
+      else if (ts.isObjectBindingPattern(el.name)) bind(el.name, undefined);
+      else {
+        if (source) edges.push({ slot: slotOf(el.name) as Slot, value: source, unwrap: "element" });
+        if (el.initializer) edge(slotOf(el.name), el.initializer);
+      }
+    }
+  }
+  /** The T of useState<T>() and useRef<T>(). */
+  function typeArgument(slot: Slot | undefined, call: Any): void {
+    const node = call.typeArguments?.[0];
+    if (!node) return;
+    const type = checker.getTypeFromTypeNode(node);
+    add(types, slot, pick(type));
+    add(elements, slot, elementTypes(type.isUnion?.() ? type.types : [type]));
+  }
+  /** What a state is set to: a value, or a function that returns it. */
+  function stateValue(slot: Slot, value: Any): void {
+    const v = skipWrappers(value);
+    if (v && ts.isFunctionLike(v)) for (const r of returned(v)) edge(slot, r);
+    else edge(slot, value);
+  }
   function returned(fn: Any): Any[] {
     if (!fn.body) return [];
     if (!ts.isBlock(fn.body)) return [fn.body];
@@ -486,9 +529,10 @@ export function analyse(
   }
   function collect(n: Any): void {
     if (ts.isVariableDeclaration(n) || ts.isPropertyDeclaration(n) || ts.isParameter(n)) {
-      if (ts.isObjectBindingPattern(n.name) || ts.isArrayBindingPattern(n.name))
-        bind(n.name, n.initializer);
-      else if (n.initializer) {
+      if (ts.isObjectBindingPattern(n.name) || ts.isArrayBindingPattern(n.name)) {
+        if (ts.isArrayBindingPattern(n.name)) bindList(n.name, n.initializer);
+        else bind(n.name, n.initializer);
+      } else if (n.initializer) {
         edge(slotOf(n.name) ?? `prop:${n.name.text}`, n.initializer);
         const f = skipWrappers(n.initializer);
         if (ts.isFunctionLike(f)) named(slotOf(n.name), f);
@@ -586,6 +630,11 @@ export function analyse(
   }
   const elementEdges: { slot: Slot; value: Any }[] = [];
   for (const { file } of files) file.forEachChild(collect);
+  for (const c of calls) {
+    const slot = setters.size ? slotOf(skipWrappers(c.expression)) : undefined;
+    const state = slot && setters.get(slot);
+    if (state && c.arguments?.length) stateValue(state, c.arguments[0]);
+  }
 
   const eventTypes = new Map<string, Any>();
   at.forEachChild(function visit(n: Any) {

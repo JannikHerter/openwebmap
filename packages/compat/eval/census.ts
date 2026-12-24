@@ -226,7 +226,7 @@ const DOM = [
   /a\[href[*^]=["'][^"']*maps\.google[^"']*["']\]/g,
 ];
 const HOSTED =
-  /(?:https?:)?\/\/(?:maps\.gstatic\.com|maps\.google\.com\/mapfiles|www\.google\.com\/(?:intl\/\w+\/)?mapfiles|chart\.apis\.google\.com|chart\.googleapis\.com|(?:www\.)?google-?maps?-?(?:utility-library|api|samples)[\w.-]*|developers\.google\.com\/maps|raw\.githubusercontent\.com\/googlemaps)[^"'`\s)<>&?]*/g;
+  /(?:https?:)?\/\/(?:maps\.gstatic\.com|maps\.google\.com\/mapfiles|www\.google\.com\/(?:intl\/\w+\/)?mapfiles|chart\.apis\.google\.com|chart\.googleapis\.com|(?:www\.)?google-?maps?-?(?:utility-library|api|samples)[\w.-]*|developers\.google\.com\/maps(?=[^"'`\s)<>&?]*(?:\.(?:js|png|gif|svg)\b|\/images\/|markerclusterer\/m))|raw\.githubusercontent\.com\/googlemaps)[^"'`\s)<>&?]*/g;
 const ELEMENTS = /<(gmp-[a-z-]+|gmpx-[a-z-]+)/g;
 
 /** Cheap look before the patterns above are tried on a file. */

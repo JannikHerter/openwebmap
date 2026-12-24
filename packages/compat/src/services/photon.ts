@@ -36,19 +36,22 @@ const INSTEAD: Record<string, string> = {
   "\\": "/",
   "&": "＆",
 };
+
+/** An `&` that HTML reads as the start of a character, some without the `;` too. */
+const ENTITY = "&(?=#|\\w+;|quot|lt|gt|amp)";
+const LOUD = new RegExp(`[<>"'\`\\\\]|${ENTITY}`, "gi");
 /**
  * Names and addresses come from a map anybody can write on, and sites put them into their page as
  * HTML (`infoWindow.setContent(place.name)`), in attributes and in inline scripts too. So nothing
  * that means something there gets out of here. One character for one: positions stay right.
  */
-export const harmless = (text: string) =>
-  text.replace(/[<>"'`\\]|&(?=#|\w+;)/g, (c) => INSTEAD[c] as string);
+export const harmless = (text: string) => text.replace(LOUD, (c) => INSTEAD[c] as string);
 
 /** An address for `href`: no `javascript:` */
 function webAddress(text: string): string | undefined {
   try {
     if (/^https?:$/.test(new URL(text).protocol))
-      return text.replace(/["'<>`\\\s]/g, (c) => `%${c.charCodeAt(0).toString(16)}`);
+      return text.replace(LOUD, (c) => `%${c.charCodeAt(0).toString(16)}`);
   } catch {
     // "www.example.org": a link to it would lead into the site itself
   }

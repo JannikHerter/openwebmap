@@ -2,7 +2,7 @@
  * What only a real engine shows, against the build at :18200: a visitor's gestures stay within the
  * site's limits, a hover over a shape that restyles itself, many shapes, maps that come and go.
  *
- *   node eval/gestures.ts [wheel|drag|hover|many|leave]     (each under a minute, alone or side by side)
+ *   node eval/gestures.ts [wheel|drag|hover|together|turned|many|leave]     (each under a minute, alone or side by side)
  */
 import { chromium } from "@playwright/test";
 
@@ -89,6 +89,61 @@ if (wants("hover")) {
     "a shape restyled on hover hears one mouseover and the click",
     n.over === 1 && n.click === 1,
     n,
+  );
+}
+
+if (wants("together")) {
+  // two maps that show the same, as sites do it: by listeners in both directions, or bound
+  for (const how of ["listeners", "bindTo"]) {
+    await open({ center: berlin, zoom: 10 });
+    await ask(`(() => { const div = document.createElement("div");
+      div.style.cssText = "width:600px;height:180px"; document.body.append(div);
+      window.other = new google.maps.Map(div, { center: { lat: 0, lng: 0 }, zoom: 3 });
+      const link = (a, b, name) => { const set = "set" + name; const get = "get" + name;
+        b[set](a[get]());
+        a.addListener(name.toLowerCase() + "_changed", () => b[set](a[get]())); };
+      for (const name of ["Center", "Zoom"])
+        if (${JSON.stringify(how)} === "bindTo") other.bindTo(name.toLowerCase(), map);
+        else { link(map, other, name); link(other, map, name); }
+      return new Promise((r) => google.maps.event.addListenerOnce(other, "tilesloaded", () => r(1))); })()`);
+    const moved = still();
+    for (let i = 0; i < 3; i++) await page.mouse.wheel(0, -100);
+    await moved;
+    const dragged = still();
+    await page.mouse.down();
+    for (let x = 290; x >= 100; x -= 10) await page.mouse.move(x, 200);
+    await page.mouse.up();
+    await dragged;
+    const both = (await ask(
+      "[map, other].flatMap((m) => [m.getZoom(), +m.getCenter().lng().toFixed(5)])",
+    )) as number[];
+    const [zoom = 0, lng = 0, zoom2, lng2] = both;
+    // (a drag of 200 px, and what it glides on)
+    const wide = (200 / (256 * 2 ** zoom)) * 360;
+    check(
+      `wheel and drag of a map linked to another by ${how}`,
+      zoom > 10 && lng > 13.4 + wide * 0.8 && zoom === zoom2 && lng === lng2,
+      both,
+    );
+  }
+}
+
+if (wants("turned")) {
+  await open({ center: berlin, zoom: 12, mapId: "x", heading: 90 });
+  const places = await ask(`(async () => {
+    const add = () => { const el = document.createElement("i");
+      new google.maps.marker.AdvancedMarkerElement({ map, position: { lat: 52.52, lng: 13.4 }, content: el });
+      return () => { const b = el.getBoundingClientRect(); return [Math.round(b.left), Math.round(b.top)]; }; };
+    const div = map.getDiv();
+    const again = new google.maps.Map(div, { center: map.getCenter(), zoom: 12, mapId: "x", heading: 90 });
+    window.map = again;
+    const early = add();
+    await new Promise((r) => google.maps.event.addListenerOnce(again, "tilesloaded", r));
+    return [early(), add()()]; })()`);
+  check(
+    "a marker of a turned map is as right before the engine as after",
+    String(places[0]) === String(places[1]),
+    places,
   );
 }
 

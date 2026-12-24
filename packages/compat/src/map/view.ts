@@ -79,6 +79,7 @@ export class View {
   private snapping = false;
   /** Where a movement under way will end: `panTo(place)` and then `setZoom(15)` ends at the place. */
   private goal: Camera | undefined;
+  private gliding = false;
   private zoomBefore = 0;
 
   constructor(container: HTMLElement, events: ViewEvents, gestures: Gestures, look: Look) {
@@ -177,6 +178,8 @@ export class View {
         // the surface with its panes goes where the gestures are taken, so that a drag may begin
         // on a marker; it stays the same element, because a site may listen on it already
         move(this.engine.surface, this.surface);
+        // (a turned map is only placed right by the engine)
+        this.redraw();
         for (const layer of this.pendingLayers) this.engine.setLayer(layer, true);
       },
       (error: unknown) => this.events.onFail(String(error)),
@@ -302,6 +305,11 @@ export class View {
     };
   }
 
+  /** Under way, by a gesture or to a goal. */
+  get moving(): boolean {
+    return this.gliding || !!this.goal;
+  }
+
   /** The camera, made possible: zoom range, no nothing above the poles, inside a restriction. */
   allowed(camera: Camera): Camera {
     let { lat, lng, zoom } = camera;
@@ -339,6 +347,7 @@ export class View {
     this.snapping = false;
     this.camera = this.allowed({ ...(this.goal ?? this.camera), ...next });
     this.goal = undefined;
+    this.gliding = false;
     this.zoomBefore = this.camera.zoom;
     this.engine?.stop();
     this.engine?.jumpTo(this.camera);
@@ -362,6 +371,7 @@ export class View {
   }
 
   private moved(camera: Camera) {
+    this.gliding = true;
     this.camera = camera;
     this.place();
     this.events.onCamera(false, true);
@@ -386,6 +396,7 @@ export class View {
       return;
     }
     this.snapping = false;
+    this.gliding = false;
     this.zoomBefore = this.camera.zoom;
     this.place(true);
     this.events.onCamera(true, byUser);
@@ -448,8 +459,10 @@ export class View {
     this.minZoom = min;
     this.maxZoom = max;
     this.engine?.setZoomRange(min, max);
-    const { zoom } = this.camera;
-    if (zoom < min || zoom > max) this.setCamera({});
+    const { lat, lng, zoom } = this.camera;
+    const now = this.allowed(this.camera);
+    if (Math.max(...[now.lat - lat, now.lng - lng, now.zoom - zoom].map(Math.abs)) > 1e-9)
+      this.setCamera({});
   }
 
   private readonly pendingLayers = new Set<"traffic" | "transit" | "bicycling">();
