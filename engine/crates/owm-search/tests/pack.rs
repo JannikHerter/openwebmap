@@ -1,16 +1,19 @@
 //! The formats of a pack, written and read again.
 #![cfg(feature = "write")]
 
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::cell::Cell;
 use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
 use std::sync::Arc;
 
 use owm_search::model::{self, Doc, House, Info, Names, dec_coord};
-use owm_search::pack::area::{self, Area, Starts};
+use owm_search::pack::area::{self, Area, Header, Starts};
 use owm_search::pack::houses::Sheet;
 use owm_search::pack::houses::write::{SourceHouse, SourceStreet, sheet};
 use owm_search::pack::place::write::{FullAddress, Source, Table, put_places};
 use owm_search::pack::place::{Parts, Rare, Shared, addresses, places};
+use owm_search::pack::slips;
 use owm_search::pack::tree::write::{Builder, Pair, Shape, below, ends, link, pages, top};
 use owm_search::pack::tree::{self, Branch, Entry, Page, Pages};
 use owm_search::pack::words::{self, Word};
@@ -160,19 +163,154 @@ fn damaged_places_dont_panic() {
     }
 }
 
-#[test]
-fn a_word_repeated_by_a_damaged_block_cant_fill_the_memory() {
-    // one long word, then "all of the word before and nothing more"
-    let mut bytes = Vec::new();
-    owm_store::put_varint(&mut bytes, 30_000);
-    owm_store::put_varint(&mut bytes, 0);
-    owm_store::put_varint(&mut bytes, 10_000);
-    bytes.extend([b'a'; 10_000]);
-    for _ in 1..30_000 {
-        owm_store::put_varint(&mut bytes, 10_000);
-        bytes.push(0);
+/// Counts the memory that each thread holds, for the test below.
+struct Counted;
+
+thread_local! {
+    static HELD: Cell<isize> = const { Cell::new(0) };
+    static MOST: Cell<isize> = const { Cell::new(0) };
+}
+
+fn count(bytes: isize) {
+    HELD.set(HELD.get() + bytes);
+    MOST.set(MOST.get().max(HELD.get()));
+}
+
+// SAFETY: the system's allocator does the work.
+unsafe impl GlobalAlloc for Counted {
+    unsafe fn alloc(&self, l: Layout) -> *mut u8 {
+        count(l.size() as isize);
+        unsafe { System.alloc(l) }
     }
-    assert!(area::vocabulary(&bytes).is_none());
+    unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
+        count(-(l.size() as isize));
+        unsafe { System.dealloc(p, l) }
+    }
+}
+
+#[global_allocator]
+static COUNTED: Counted = Counted;
+
+#[test]
+fn a_small_damaged_block_cant_fill_the_memory() {
+    let shared = shared();
+    let places_of = |b: &[u8]| {
+        let mut r = Reader(b);
+        let table = addresses(&mut r, &shared)?;
+        places(&mut r, &shared, 100, &table)
+    };
+    let small = Area { bounds: [0, 0, 1_000_000, 1_000_000], places: 9, ..Area::default() };
+    let house = |n: u64| SourceHouse {
+        house: House {
+            lon: 61_000_000,
+            lat: 496_000_000,
+            osm: n,
+            number: "1".into(),
+            postcode: Some("4001".into()),
+            street: 0,
+        },
+        parts: [names(&[("default", "Lallange")]), Names::new()],
+    };
+    let (sources, own) = (sources(), [house(8), house(9)]);
+    let street = |id, place| SourceStreet { id, place, houses: &own, before: 0, all: 2 };
+    let starts = vec![(vec!["rue".to_string(), "gare".to_string()], 40)];
+    let entry = |key: &str, kind| Entry { key: key.into(), kind, link: Link { at: 0, len: 0, crc: 7 } };
+    let entries = vec![
+        entry("ha", tree::Kind::Node { pairs: 9, exact: 1, bytes: 9, small: true }),
+        entry("hab\0", tree::Kind::Leaf { to: "habe".into(), pairs: 9 }),
+        entry("haupt\0a", tree::Kind::Part { pairs: 9, cut: true, at: Some([1, 2, 3, 4]) }),
+    ];
+    let page = Page { above: entries[..1].to_vec(), entries: entries[1..].to_vec() };
+    let mut pages = Vec::new();
+    Pages(vec![("ha".into(), Link::default()), ("haupt".into(), Link::default())]).write(&mut pages);
+    let mut all = Vec::new();
+    area::write::put_all(&mut all, [0, 0, 2000, 1000], true);
+    area::write::put_line(&mut all, [0, 0, 2000, 1000], 0, 1000);
+    area::write::put_area(&mut all, &small, 1000);
+    area::write::put_area(&mut all, &small, 1000);
+    let mut table = Table::default();
+    table.add(&sources[0].address);
+    let header = area::write::header(
+        &small,
+        &area::write::Parts {
+            points: Link::default(),
+            words: Link::default(),
+            starts: Link::default(),
+            buckets: &[("a".into(), Link::default(), 5), ("ab".into(), Link::default(), 4)],
+            first_sheet: 3,
+            sheets: &[[0, 0, 1000, 1000]],
+            common: &["rue".into()],
+            countries: &[(1, 5000, 5000)],
+            addresses: &table,
+        },
+        &shared,
+    );
+    let word = Word { word: "esch".into(), places: 900, areas: vec![(0, 9), (3, 1)], cut: false };
+    let node = Entry { key: "ha".repeat(5000), ..entries[0].clone() };
+
+    // each kind of block: a good one, and what reads it
+    type Read<'a> = Box<dyn Fn(&[u8]) -> bool + 'a>;
+    let kinds: Vec<(&str, Vec<u8>, Read)> = vec![
+        ("areas", all, Box::new(|b| area::areas(&mut Reader(b)).is_some())),
+        ("header", header, Box::new(|b| Header::parse(b, &small, &shared).is_some())),
+        ("starts", area::write::starts(&[starts]), Box::new(|b| Starts::parse(b, 1).is_some())),
+        ("vocabulary", area::write::vocabulary(&["ab", "abc"]), Box::new(|b| area::vocabulary(b).is_some())),
+        ("points", vec![2, 0, 2, 2, 1, 2, 2], Box::new(|b| area::points(b, &small).is_some())),
+        ("places", block(&shared, &sources), Box::new(|b| places_of(b).is_some())),
+        (
+            "houses",
+            sheet(&[street(900, &sources[0]), street(17, &sources[1])], &shared),
+            Box::new(|b| Sheet::parse(b, 3, &shared).is_some()),
+        ),
+        ("page", page.write(), Box::new(|b| Page::parse(b).is_some())),
+        ("pages", pages, Box::new(|b| Pages::parse(&mut Reader(b)).is_some())),
+        ("below", vec![0], Box::new(|b| tree::below(&node, b).is_some())),
+        ("words", words::write(&[word]), Box::new(|b| words::parse(b).is_some())),
+        ("slips", vec![1, 0, 0, 0, 0, 0, 0, 0], Box::new(|b| slips::find(b, &"a".repeat(24)).is_some())),
+    ];
+    // after any beginning of a good block: a number, maybe a long string (alone, the first of a
+    // list, or after a 0), then the same byte or two
+    // again and again ("as many bytes of the one before as it has, and none")
+    let varint = |v: u64| {
+        let mut out = Vec::new();
+        owm_store::put_varint(&mut out, v);
+        out
+    };
+    let long = [&varint(10_000)[..], &[b'a'; 10_000]].concat();
+    let again = [&varint(10_000)[..], &[0]].concat();
+    let mut rest: Vec<Vec<u8>> = Vec::new();
+    for n in [1, 1000, 20_000, 60_000] {
+        for start in [Vec::new(), long.clone(), [&[0], &long[..]].concat(), [&[1], &long[..]].concat()] {
+            for fill in [&[0][..], &[1], &[2], &[0x7F], &again] {
+                let fill = fill.iter().copied().cycle().take(60_000);
+                rest.push(varint(n).into_iter().chain(start.iter().copied()).chain(fill).collect());
+            }
+        }
+    }
+    // (a damaged block is asked for `64 * its length` and some fixed memory at most)
+    let check = |kind: &str, read: &dyn Fn(&[u8]) -> bool, bad: &[u8]| {
+        let before = HELD.get();
+        MOST.set(before);
+        read(bad);
+        let (most, len) = ((MOST.get() - before) as usize, bad.len());
+        assert!(most < 64 * len + (32 << 20), "{kind}: {len} bytes take {most}");
+    };
+    // many streets that all say they have more houses than the sheet has bytes for together
+    let many = sheet(
+        &(0..600).map(|i| SourceStreet { houses: &[], ..street(i, &sources[0]) }).collect::<Vec<_>>(),
+        &shared,
+    );
+    let counts = varint(50_000).into_iter().cycle().take(60_000);
+    let bad: Vec<u8> = many[..many.len() - 602].iter().copied().chain(counts).collect();
+    check("houses of many streets", &|b| Sheet::parse(b, 3, &shared).is_some(), &bad);
+    for (kind, good, read) in &kinds {
+        assert!(read(good), "{kind}");
+        for i in 0..=good.len() {
+            for rest in &rest {
+                check(kind, read, &[&good[..i], rest].concat());
+            }
+        }
+    }
 }
 
 #[test]
@@ -221,11 +359,6 @@ fn houses_come_back_as_they_were() {
     let last = sheet(&[street(900, &places[0], &a, 2, 405)], &shared);
     let (s, streets) = Sheet::parse(&last, 12, &shared).unwrap();
     assert_eq!((streets[0].houses, &s.streets[..]), (Some((10 << 16, 405)), &[(900, false)][..]));
-    // a long postcode that every house repeats
-    let long = "4".repeat(100_000);
-    let many: Vec<SourceHouse> = (0..500).map(|i| house("1", i, Some(&long), "")).collect();
-    let many = sheet(&[street(900, &places[0], &many, 0, 500)], &shared);
-    assert!(Sheet::parse(&many, 1, &shared).is_none());
     for i in 0..last.len() {
         for v in [0, 1, 0x7F, 0x80, 0xFF] {
             let mut b = last.clone();

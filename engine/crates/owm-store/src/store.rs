@@ -50,7 +50,8 @@ struct Pack {
 enum What {
     Root,
     Page(u32),
-    Stored(Codec, u32),
+    /// how it is packed, its CRC, bytes at most after unpacking
+    Stored(Codec, u32, usize),
     Sheet(Codec, u32),
 }
 
@@ -152,15 +153,15 @@ impl Store {
                 pack.head = bytes.into();
                 return Some(());
             }
-            What::Page(crc) | What::Stored(_, crc) if crc32(bytes) != crc => return None,
+            What::Page(crc) | What::Stored(_, crc, _) if crc32(bytes) != crc => return None,
             What::Page(_) => bytes.into(),
-            What::Stored(codec, _) => unpack(codec, bytes)?,
+            What::Stored(codec, _, most) => unpack_to(codec, bytes, most)?,
             What::Sheet(codec, number) => {
                 let (crc, rest) = bytes.split_first_chunk::<4>()?;
                 if crc32(rest) ^ number != u32::from_le_bytes(*crc) {
                     return None;
                 }
-                unpack(codec, rest)?
+                unpack_to(codec, rest, Kind::Sheets.most())?
             }
         };
         self.bytes.set(self.bytes.get() + data.len());
@@ -259,7 +260,7 @@ impl Store {
                     return match self.cached(id, e.offset) {
                         Some(b) if !missing => Ok(Some(b)),
                         Some(_) => Err(Stop::Miss),
-                        None => Err(self.want(id, e.offset, e.len, What::Stored(codec, e.crc))),
+                        None => Err(self.want(id, e.offset, e.len, What::Stored(codec, e.crc, MAX_BLOCK))),
                     };
                 }
             }
@@ -274,7 +275,7 @@ impl Store {
         if link.len as usize > MAX_STORED {
             return Err(Stop::Damaged);
         }
-        let what = What::Stored(s.codec, link.crc);
+        let what = What::Stored(s.codec, link.crc, s.kind.most());
         self.at(id, s.dir.checked_add(link.at), link.len as usize, what)
     }
 
@@ -326,9 +327,13 @@ impl Store {
 
 /// Unpacks a stored block, or bytes in a section's `meta` that were packed the same way.
 pub fn unpack(codec: Codec, bytes: &[u8]) -> Option<Block> {
+    unpack_to(codec, bytes, MAX_BLOCK)
+}
+
+fn unpack_to(codec: Codec, bytes: &[u8], most: usize) -> Option<Block> {
     Some(match codec {
-        Codec::Raw => bytes.into(),
-        Codec::Deflate => miniz_oxide::inflate::decompress_to_vec_with_limit(bytes, MAX_BLOCK).ok()?.into(),
+        Codec::Raw => Some(bytes).filter(|b| b.len() <= most)?.into(),
+        Codec::Deflate => miniz_oxide::inflate::decompress_to_vec_with_limit(bytes, most).ok()?.into(),
     })
 }
 

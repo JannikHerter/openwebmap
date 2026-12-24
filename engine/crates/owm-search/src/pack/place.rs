@@ -236,12 +236,15 @@ impl Parts {
     }
 }
 
+/// Letters of a kind of name or of a key at most (`Shared`): each place has copies of them.
+pub const KEY: usize = 64;
+
 /// What all blocks of an index share.
 #[derive(Clone, Debug, Default)]
 pub struct Shared {
-    /// the kinds of names ("default", "de", "alt", …)
+    /// the kinds of names ("default", "de", "alt", …), each of [`KEY`] bytes at most
     pub name_keys: Vec<String>,
-    /// the keys of `Info.x`
+    /// the keys of `Info.x`, as short
     pub extra_keys: Vec<String>,
     /// "key=value", those that many places have
     pub kv: Vec<String>,
@@ -361,9 +364,6 @@ pub fn addresses(r: &mut Reader, shared: &Shared) -> Option<Rc<Addresses>> {
     Some(Rc::new(out))
 }
 
-/// Places of a block at most.
-pub const PLACES: usize = 1 << 16;
-
 /// A coordinate that many steps after `from`.
 fn axis_at(from: i64, steps: u64) -> Option<i32> {
     from.checked_add(steps.try_into().ok()?)?.checked_mul(STEP as i64)?.try_into().ok()
@@ -378,8 +378,8 @@ fn beside(at: i32, r: &mut Reader) -> Option<f64> {
 /// The places of a block. `first_id`, `table`: the id of the area's first place, its addresses.
 pub fn places(r: &mut Reader, shared: &Shared, first_id: u32, table: &Rc<Addresses>) -> Option<Vec<Place>> {
     let n = r.count()?;
-    // (a damaged count can't fill the memory)
-    if n > r.0.len().min(PLACES) {
+    // (a place takes several bytes: a damaged count can't fill the memory)
+    if n > r.0.len() {
         return None;
     }
     let has = r.take(n)?;
@@ -578,7 +578,6 @@ pub mod write {
         places: &[(u32, bool, &Source)],
         mut address: impl FnMut(&FullAddress) -> usize,
     ) {
-        assert!(places.len() <= PLACES, "{} places in a block", places.len());
         let all = || places.iter().map(|p| p.2);
         put_varint(out, places.len() as u64);
         for (_, primary, p) in places {

@@ -59,6 +59,16 @@ pub enum Kind {
 }
 
 impl Kind {
+    /// Bytes of a block at most after unpacking: a reader's memory for what it reads from a block
+    /// may be many times that, so where blocks are small by nature the limit is too.
+    pub(crate) fn most(self) -> usize {
+        match self {
+            Kind::Dense | Kind::Keyed => MAX_BLOCK,
+            Kind::Linked => 1 << 20,
+            Kind::Sheets => 1 << 16,
+        }
+    }
+
     pub(crate) fn entry(self) -> usize {
         match self {
             Kind::Dense => 7,

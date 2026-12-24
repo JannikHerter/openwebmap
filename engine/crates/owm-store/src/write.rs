@@ -5,7 +5,7 @@ use std::io::{self, Write};
 
 use crate::bytes::put_varint;
 use crate::crc::crc32;
-use crate::pack::{Codec, Kind, Link, MAX_BLOCK, MAX_STORED, PAGE, SHEET, Trailer};
+use crate::pack::{Codec, Kind, Link, MAX_STORED, PAGE, SHEET, Trailer};
 
 /// Directories up to this size are read together with the root.
 const INLINE_DIR: usize = 16 << 10;
@@ -83,10 +83,11 @@ impl<W: Write> PackWriter<W> {
 
     /// A block as the current section stores it.
     pub fn packed<'a>(&self, data: &'a [u8]) -> io::Result<Cow<'a, [u8]>> {
-        if data.len() > MAX_BLOCK {
-            return Err(io::Error::other(format!("a block of {} bytes", data.len())));
+        let s = self.sections.last().expect("a section");
+        if data.len() > s.kind.most() {
+            return Err(io::Error::other(format!("section {}: a block of {} bytes", s.name, data.len())));
         }
-        Ok(match self.sections.last().expect("a section").codec {
+        Ok(match s.codec {
             Codec::Raw => data.into(),
             Codec::Deflate => miniz_oxide::deflate::compress_to_vec(data, self.level).into(),
         })
@@ -112,13 +113,20 @@ impl<W: Write> PackWriter<W> {
         Ok(link)
     }
 
-    /// Adds a sheet to a `Kind::Sheets` section: its number, or None if the data doesn't fit.
-    pub fn sheet(&mut self, data: &[u8]) -> io::Result<Option<u32>> {
-        let mut rest = self.packed(data)?.into_owned();
-        if rest.len() > SHEET - 4 {
+    /// A sheet as the current section stores it (without its CRC), or None if the data doesn't fit.
+    pub fn packed_sheet(&self, data: &[u8]) -> io::Result<Option<Vec<u8>>> {
+        if data.len() > Kind::Sheets.most() {
             return Ok(None);
         }
+        let mut rest = self.packed(data)?.into_owned();
+        let fits = rest.len() <= SHEET - 4;
         rest.resize(SHEET - 4, 0);
+        Ok(fits.then_some(rest))
+    }
+
+    /// Adds a sheet to a `Kind::Sheets` section: its number, or None if the data doesn't fit.
+    pub fn sheet(&mut self, data: &[u8]) -> io::Result<Option<u32>> {
+        let Some(rest) = self.packed_sheet(data)? else { return Ok(None) };
         let s = self.sections.last_mut().expect("a section");
         assert_eq!(s.kind, Kind::Sheets);
         let number = u32::try_from(s.count).map_err(io::Error::other)?;
