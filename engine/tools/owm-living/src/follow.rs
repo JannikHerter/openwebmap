@@ -101,7 +101,8 @@ pub fn take(
 /// another version of this program.
 pub fn open_base(store: &Store) -> io::Result<Option<Base>> {
     if store.kv.tiles.as_ref().is_some_and(|from| from.format != tiles::FORMAT) {
-        return Err(broken("another version drew this store's tiles: draw them all again".to_owned()));
+        let dir = store.kv.dir().display();
+        return Err(broken(format!("another version drew the tiles of {dir}: draw them all again")));
     }
     let base = store.kv.tiles.as_ref().and_then(|from| from.base.as_ref());
     let Some((fingerprint, path)) = base else { return Ok(None) };
