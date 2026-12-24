@@ -599,10 +599,15 @@ export function parsePlan(res: MotisPlanResponse): TransitPlan {
   return plan;
 }
 
-/** The connections to list: with the walk the whole way first when none is faster. */
+/**
+ * The connections to list, by departure: with the walk the whole way when none is faster. One
+ * with steps (wheelchair) only when there is nothing else.
+ */
 export function withWalk({ itineraries, walk }: TransitPlan): TransitItinerary[] {
-  const best = walk && itineraries.every((it) => it.durationS >= walk.durationS);
-  return best ? [walk, ...itineraries] : itineraries;
+  if (!walk || itineraries.some((it) => it.durationS < walk.durationS)) return itineraries;
+  if (itineraries.length && walk.legs.some((l) => l.steps || l.stepsUnchecked)) return itineraries;
+  const after = itineraries.findIndex((it) => it.start >= walk.start);
+  return itineraries.toSpliced(after < 0 ? itineraries.length : after, 0, walk);
 }
 
 export function parseDepartures(res: MotisStopTimesResponse): Departure[] {

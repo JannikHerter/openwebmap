@@ -1089,7 +1089,8 @@ are left alone, because that walk isn't checked for steps. No walk the whole way
 (ferries with a timetable are trips); only walks of up to 15 min come from the walking tree, which can't tell.
 
 If nothing but the walk is left, the apps ask again with walks of up to 45 min to the stops, as always when they find
-nothing: such a search takes two plans. The web app lists the walk first when no connection is faster.
+nothing: such a search takes two plans. The web app lists the walk with the
+connections when none is faster (`withWalk`), in a wheelchair one with steps only when there are none.
 
 Measured on 2026-12-24 on 239 random trips of 1.5 to 11 km in Normandy, Baden-Württemberg's countryside, around
 Venlo, Brno, Paris, Lyon and Berlin, at noon, in the evening, at night and on a Sunday: 32 had trips and a walk

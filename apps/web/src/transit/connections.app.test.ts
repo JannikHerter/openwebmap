@@ -241,21 +241,31 @@ test("the walk is shown when there is no connection, with later ones a tap away"
   await waitFor(() => expect(rows()).toHaveLength(4));
 });
 
-test("the walk comes first when no connection is faster, with a word on its steps", async () => {
+test("the walk is listed and open when no connection is faster, but not one with steps", async () => {
   const [first] = connections.itineraries;
-  const list = async (duration: number) => {
-    const legs = [{ ...leg(first?.legs, 0), duration, distance: 90, steps: true }];
-    const plan = { ...structuredClone(connections), direct: [{ ...first, duration, legs }] };
-    const app = await openApp(KOELN_DUESSELDORF, { routes: { ...driveRoutes, [PLAN]: plan } });
+  const list = async (startTime: string, walk: object, change = {}, url = KOELN_DUESSELDORF) => {
+    const legs = [{ ...leg(first?.legs, 0), duration: 100, distance: 90, ...walk }];
+    const direct = [{ ...first, startTime, duration: 100, ...walk, legs }];
+    const plan = { ...structuredClone(connections), direct, ...change };
+    const app = await openApp(url, { routes: { ...driveRoutes, [PLAN]: plan } });
     await waitFor(() => expect(app.$(".itinerary-option")).not.toBeNull());
-    return app.$$(".itinerary-option").map((el) => el.textContent);
+    const open = app.$$(".itinerary-option").map((el) => el.getAttribute("aria-pressed"));
+    return { open, rows: app.$$(".itinerary-option").map((el) => el.textContent) };
   };
-  const near = await list(100);
-  expect(near).toHaveLength(4);
-  expect(near[0]).toContain("walk 2 min");
-  expect(near[0]).toContain("This walk has steps or an escalator.");
+  const [early, late] = ["2026-11-20T17:45:00Z", "2026-11-20T19:45:00Z"];
+  const now = await list(early, {});
+  expect(now.rows[0]).toContain("walk 2 min");
+  expect(now.open).toEqual(["true", "false", "false", "false"]);
+  // arriving by a time one leaves as late as possible: the last row is the one to take
+  const by = await list(late, {}, {}, `${KOELN_DUESSELDORF}&at=${late}&arrive=1`);
+  expect(by.rows[3]).toContain("walk 2 min");
+  expect(by.open).toEqual(["false", "false", "false", "true"]);
   // slower than the trains: it is on the Walk tab
-  expect(await list(20_000)).toHaveLength(3);
+  expect((await list(early, { duration: 20_000 })).rows).toHaveLength(3);
+  // in a wheelchair the trains are the way, unless there are none
+  expect((await list(early, { steps: true })).rows).toHaveLength(3);
+  const only = await list(early, { steps: true }, { itineraries: [] });
+  expect(only.rows).toEqual([expect.stringContaining("This walk has steps or an escalator.")]);
 });
 
 test("a station's place card shows its departures, other cards don't ask for them", async () => {
