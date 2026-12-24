@@ -5,11 +5,17 @@ const CLASS: Record<string, string> = {
   LONG_DISTANCE: "IC",
   NIGHT_RAIL: "IC",
 };
+/** SNCF's stop ids name the product. These two aren't TGVs for passengers. */
+const PRODUCT = /StopPoint:OCE(ICE|OUIGO)-/;
 
 export interface Named {
   mode: string;
   displayName?: string;
   tripShortName?: string;
+  /** a leg's first stop */
+  from?: { stopId?: string };
+  /** a departure's stop */
+  place?: { stopId?: string };
 }
 
 /**
@@ -19,8 +25,9 @@ export interface Named {
  */
 export function nameTrains(rows: Iterable<Named>): void {
   for (const row of rows) {
-    const cls = CLASS[row.mode];
     const number = row.tripShortName?.match(/^0*([1-9]\d*)$/)?.[1];
+    const stopId = (row.from ?? row.place)?.stopId;
+    const cls = CLASS[row.mode] && (stopId?.match(PRODUCT)?.[1] ?? CLASS[row.mode]);
     if (cls && number && LINE_CODE.test(row.displayName ?? ""))
       row.displayName = `${cls} ${number}`;
   }

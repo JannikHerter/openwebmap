@@ -15,6 +15,24 @@ describe("nameTrains", () => {
     expect(named("NIGHT_RAIL", "410B", "3731")).toBe("IC 3731");
   });
 
+  it("says ICE and Ouigo where SNCF's stop ids do", () => {
+    const train = { mode: "HIGHSPEED_RAIL", displayName: "001A", tripShortName: "9551" };
+    const at = (product: string) => ({ stopId: `fr-sncf_StopPoint:OCE${product}-87113001` });
+    const rows = [
+      { ...train, from: at("ICE") },
+      { ...train, place: at("OUIGO") },
+      { ...train, place: at("TGV INOUI") },
+      { ...train, place: at("Lyria") },
+    ];
+    nameTrains(rows);
+    expect(rows.map((r) => r.displayName)).toEqual([
+      "ICE 9551",
+      "OUIGO 9551",
+      "TGV 9551",
+      "TGV 9551",
+    ]);
+  });
+
   it("leaves every other name as it is", () => {
     for (const [mode, name, number] of [
       ["REGIONAL_RAIL", "K200", "96207"], // the region's name for the line

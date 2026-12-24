@@ -424,7 +424,7 @@ downloaded daily, and the import's report calls for a look when most of its trip
   on 31 December or in early January), 271 went on for over three months. Without a new file from its publisher such a network drops out.
 - **Names.** SNCF's file has internal line codes for the TGVs and Intercités ("601A", "631B"). The transit service shows
   "TGV 6607" and "IC 5955" instead, like "ICE 104" ([`names.ts`](../../apps/transit/src/names.ts)): a long-distance
-  train whose line has such a code gets its train number. "K200", "C7" and "P34" are the regions' own line names and stay. Where
+  train whose line has such a code gets its train number, and is "ICE" or "OUIGO" where SNCF's stop ids say so. "K200", "C7" and "P34" are the regions' own line names and stay. Where
   a file has a code for the direction ("5802"), MOTIS shows the last stop
   ([what we change](transit-timetable.md#what-we-change)).
 - **Local lines across the border** are often in both countries' files. All local lines near the border were
