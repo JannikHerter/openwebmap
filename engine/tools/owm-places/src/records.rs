@@ -66,7 +66,7 @@ fn local_names(name: &Tags) -> Names {
 }
 
 #[derive(Default)]
-struct Parts {
+pub struct Parts {
     parts: BTreeMap<&'static str, Names>,
     context: BTreeMap<String, Vec<String>>,
 }
@@ -79,7 +79,8 @@ impl Parts {
         }
     }
 
-    fn add(&mut self, own: &str, kind: &str, name: &Tags) {
+    /// `own`: what the object is itself; a larger thing of the same kind is only context.
+    pub fn add(&mut self, own: &str, kind: &str, name: &Tags) {
         let names = local_names(name);
         // (the country has a field of its own)
         if !names.is_empty() && kind != "country" {
@@ -168,6 +169,33 @@ fn numbers(address: &Tags, key: &str) -> Vec<String> {
     parts.map(|p| p.trim().to_string()).collect()
 }
 
+/// What all records of a place have in common.
+pub struct Head<'a> {
+    pub id: &'a str,
+    pub kind: &'a str,
+    pub center: (i32, i32),
+    pub name: &'a Tags,
+    pub country: Option<&'a str>,
+    pub postcode: Option<&'a str>,
+}
+
+impl Head<'_> {
+    /// `street`: instead of that in `parts`
+    pub fn record(&self, number: Option<&str>, parts: &Parts, street: Option<&str>) -> Value {
+        let mut out = json!({"id": self.id, "address_type": self.kind, "center": self.center});
+        let name = local_names(self.name).remove("");
+        let country = self.country.filter(|c| !c.is_empty());
+        let fields = [("name", name.as_deref()), ("postcode", self.postcode), ("country_code", country)];
+        for (field, v) in fields.into_iter().chain([("housenumber", number)]) {
+            if let Some(v) = v {
+                out[field] = v.into();
+            }
+        }
+        out["address"] = parts.json(street).into();
+        out
+    }
+}
+
 pub struct Maker {
     places: HashMap<String, Place>,
     addresses: HashMap<String, Address>,
@@ -189,23 +217,15 @@ impl Maker {
         }
         parts.overlay(address);
 
-        let mut out = json!({"id": id, "address_type": at.kind, "center": at.center});
-        if let Some(n) = local_names(&place.name).get("") {
-            out["name"] = n.as_str().into();
-        }
-        for (field, v) in [("postcode", &at.postcode), ("country_code", &at.country)] {
-            if let Some(v) = v {
-                out[field] = v.as_str().into();
-            }
-        }
-        let with = |number: Option<String>, street: Option<&str>| {
-            let mut one = out.clone();
-            if let Some(n) = number {
-                one["housenumber"] = n.into();
-            }
-            one["address"] = parts.json(street).into();
-            one
+        let head = Head {
+            id,
+            kind: &at.kind,
+            center: at.center,
+            name: &place.name,
+            country: at.country.as_deref(),
+            postcode: at.postcode.as_deref(),
         };
+        let with = |number: Option<String>, street: Option<&str>| head.record(number.as_deref(), &parts, street);
         let place_name = address.get("place").map(|p| p.trim()).filter(|p| !p.is_empty());
         let mut all = vec![];
         if place_name.is_some() {

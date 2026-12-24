@@ -2,6 +2,7 @@
 //! street, town and county a place belongs to is found by a program of its own.
 
 mod changes;
+mod compute;
 mod extract;
 mod records;
 mod score;
@@ -10,12 +11,13 @@ mod tags;
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, BufWriter, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use serde_json::Value;
 
 const USAGE: &str = "owm-places extract <places.jsonl> <osm.pbf> [<changes.osc.gz> …]
+owm-places compute <country> <records.jsonl> <osm.pbf> [<changes.osc.gz> …]
 owm-places records <places.jsonl> <addresses.jsonl> <records.jsonl>
 owm-places changes <records before> <records.jsonl> <changes.jsonl>
 owm-places score <records.jsonl> <dump.jsonl> <differences.tsv>";
@@ -68,7 +70,13 @@ fn main() -> ExitCode {
     let done = match &args[..] {
         ["extract", out, pbf, changes @ ..] => {
             let changes: Vec<PathBuf> = changes.iter().map(PathBuf::from).collect();
-            write(out, |each| extract::run(&PathBuf::from(pbf), &changes, each))
+            let region = extract::Region::read(Path::new(pbf), &changes);
+            region.and_then(|r| write(out, |each| extract::run(&r, each)))
+        }
+        ["compute", home, out, pbf, changes @ ..] => {
+            let changes: Vec<PathBuf> = changes.iter().map(PathBuf::from).collect();
+            let region = extract::Region::read(Path::new(pbf), &changes);
+            region.and_then(|r| write(out, |each| compute::run(&r, home, each)))
         }
         ["records", places, addresses, out] => make_records(places, addresses, out),
         ["changes", before, after, out] => (|| {
