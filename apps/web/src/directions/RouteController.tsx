@@ -132,6 +132,7 @@ export function RouteController() {
           from: pts[0] as LngLat,
           to: pts[pts.length - 1] as LngLat,
           arriveBy,
+          missedChanges: true,
           ...(time !== undefined ? { time } : {}),
           ...optionsQuery(opts),
         },

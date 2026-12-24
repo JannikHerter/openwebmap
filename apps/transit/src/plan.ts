@@ -1,6 +1,7 @@
 import { decodePolyline, encodePolyline } from "@openwebmap/shared/polyline";
 import { ceilMinutes, type WalkAccess, walkAccess, walkOffsets } from "./access.ts";
 import { TtlCache } from "./cache.ts";
+import { type SearchOn, suggest } from "./changes.ts";
 import { nearbyExit, type StationExits } from "./exits.ts";
 import { distanceM, type LatLon, swapLatLon } from "./geo.ts";
 import {
@@ -470,6 +471,8 @@ async function cachedRental(
 
 /** Parameters MOTIS must not see: we do the street routing. */
 const STREET_PARAMS = [
+  // (ours: what missing a change costs, changes.ts)
+  "missedChanges",
   "preTransitModes",
   "postTransitModes",
   "directModes",
@@ -633,15 +636,32 @@ export async function plan(
       itineraries: [],
     };
   const plain = deps.motis.plan(query, fromOffsets, toOffsets, signal).then(fill);
+  /** The plan with what each missed change costs, if asked for: last, over all its trips. */
+  const weighed = async (res: MotisPlan): Promise<MotisPlan> => {
+    if (params.get("missedChanges") !== "true" || !res.itineraries.length) return res;
+    const until = AbortSignal.timeout(MISSED_CHANGES_MS);
+    const stop = signal ? AbortSignal.any([signal, until]) : until;
+    const search: SearchOn = async (q, from) => {
+      const found = await deps.motis.plan(q, from, toOffsets, stop);
+      const filled = await Promise.all(found.itineraries.map((it) => fillLegs(it, [], destSides)));
+      return wheelchair ? withoutSteps(deps.valhalla, filled, signal, undefined) : filled;
+    };
+    const o = { query, arriveBy, firstPage, search, signal: stop };
+    const itineraries = await suggest(res.itineraries, o);
+    signal?.throwIfAborted();
+    return { ...res, itineraries };
+  };
   if (wheelchair) {
     const { res, filled } = await plain;
-    return { ...res, itineraries: await withoutSteps(deps.valhalla, filled, signal, window) };
+    const itineraries = await withoutSteps(deps.valhalla, filled, signal, window);
+    return weighed({ ...res, itineraries });
   }
   // not for one trip only (the duration on the app's tab, asked for with every route): they
   // take MOTIS as long again
   const quick = params.get("numItineraries") === "1";
   const onFoot = preModes.has("WALK") && postModes.has("WALK");
-  if (quick || !onFoot || Math.min(preMax, postMax) >= LONG_WALK_S) return (await plain).res;
+  if (quick || !onFoot || Math.min(preMax, postMax) >= LONG_WALK_S)
+    return weighed((await plain).res);
   const deadline = AbortSignal.timeout(LONG_WALK_MS);
   const stop = signal ? AbortSignal.any([signal, deadline]) : deadline;
   const longer = raceAbort(
@@ -675,8 +695,11 @@ export async function plan(
     return undefined;
   });
   const { res } = await plain;
-  return (await longer) ?? res;
+  return weighed((await longer) ?? res);
 }
+
+/** Longer than this nobody waits for what a missed change costs: the plan goes without. */
+const MISSED_CHANGES_MS = 2500;
 
 /**
  * A drive to park and ride must save time: MOTIS keeps one for its fewer changes even when a

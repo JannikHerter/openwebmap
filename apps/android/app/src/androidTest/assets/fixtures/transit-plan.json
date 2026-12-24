@@ -211,7 +211,122 @@
           },
           "bikesAllowed": false,
           "wheelchairAccessible": "NOT_ACCESSIBLE",
-          "reservation": "NONE"
+          "reservation": "NONE",
+          "ifMissed": {
+            "risky": true,
+            "itinerary": {
+              "duration": 1680,
+              "startTime": "2026-11-20T18:15:00Z",
+              "endTime": "2026-11-20T18:43:00Z",
+              "transfers": 0,
+              "id": "ClQhYhBYObR4SUAp9wZfmEzVG0AyEWRlX2RlOjA1MzE1OjExMjAxOc2SADW1eElAQTvoEg691RtASKScgtgGUJydgtgGWgRXQUxLYAFxAAAAAAAA8D8KowEKA1RIQRIcMjAyNjExMjBfMTU6NDdfZGVfMzQ4NTU3NTcxNRoRZGVfZGU6MDUzMTU6MTEyMDEhzZIANbV4SUApO+gSDr3VG0AyF2RlX2RlOjA1MTExOjE4MjM1Ojk0OjE3OU2jycUYnElAQTHPSlrxLRtASJydgtgGULyogtgGWg5ISUdIU1BFRURfUkFJTGABaQAAAAAAAPA/cQAAAAAAAPA/CloaF2RlX2RlOjA1MTExOjE4MjM1Ojk0OjE3IU2jycUYnElAKTHPSlrxLRtAOfkx5q4lnElAQczuycNCLRtASLyogtgGULSpgtgGWgRXQUxLYAFpAAAAAAAA8D8=",
+              "legs": [
+                {
+                  "mode": "HIGHSPEED_RAIL",
+                  "from": {
+                    "name": "Köln Hbf",
+                    "stopId": "de_de:05315:11201",
+                    "lat": 50.94303,
+                    "lon": 6.958729000000001,
+                    "departure": "2026-11-20T18:17:00Z",
+                    "scheduledDeparture": "2026-11-20T18:17:00Z",
+                    "cancelled": false,
+                    "arrivalTimestampReason": "NO_RT_DATA",
+                    "departureTimestampReason": "NO_RT_DATA"
+                  },
+                  "to": {
+                    "name": "Düsseldorf Hbf",
+                    "stopId": "de_de:05111:18235:94:17",
+                    "parentId": "de_de:05111:18235",
+                    "lat": 51.219506,
+                    "lon": 6.794866,
+                    "arrival": "2026-11-20T18:41:00Z",
+                    "scheduledArrival": "2026-11-20T18:41:00Z",
+                    "scheduledTrack": "17",
+                    "track": "17",
+                    "description": "Gleis 17+18",
+                    "cancelled": false,
+                    "arrivalTimestampReason": "NO_RT_DATA",
+                    "departureTimestampReason": "NO_RT_DATA"
+                  },
+                  "duration": 1440,
+                  "startTime": "2026-11-20T18:17:00Z",
+                  "endTime": "2026-11-20T18:41:00Z",
+                  "scheduledStartTime": "2026-11-20T18:17:00Z",
+                  "scheduledEndTime": "2026-11-20T18:41:00Z",
+                  "realTime": false,
+                  "scheduled": true,
+                  "interlineWithPreviousLeg": false,
+                  "headsign": "Dortmund Hbf",
+                  "tripTo": {
+                    "name": "Dortmund Hbf"
+                  },
+                  "routeId": "de_7148681_101",
+                  "routeUrl": "",
+                  "directionId": "0",
+                  "routeType": 101,
+                  "agencyName": "EUROSTAR",
+                  "agencyUrl": "https://www.delfi.de",
+                  "agencyFareUrl": "",
+                  "agencyId": "10377",
+                  "tripId": "20261120_15:47_de_3485575715",
+                  "routeShortName": "THA",
+                  "routeLongName": "",
+                  "tripShortName": "009459",
+                  "displayName": "THA",
+                  "cancelled": false,
+                  "legGeometry": {
+                    "points": "",
+                    "precision": 6,
+                    "length": 0
+                  },
+                  "bikesAllowed": false,
+                  "wheelchairAccessible": "NOT_ACCESSIBLE",
+                  "reservation": "NONE"
+                },
+                {
+                  "mode": "WALK",
+                  "from": {
+                    "name": "Düsseldorf Hbf",
+                    "stopId": "de_de:05111:18235:94:17",
+                    "parentId": "de_de:05111:18235",
+                    "lat": 51.219506,
+                    "lon": 6.794866,
+                    "arrival": "2026-11-20T18:41:00Z",
+                    "departure": "2026-11-20T18:41:00Z",
+                    "scheduledArrival": "2026-11-20T18:41:00Z",
+                    "scheduledDeparture": "2026-11-20T18:41:00Z",
+                    "scheduledTrack": "17",
+                    "track": "17",
+                    "description": "Gleis 17+18",
+                    "cancelled": false,
+                    "arrivalTimestampReason": "NO_RT_DATA",
+                    "departureTimestampReason": "NO_RT_DATA"
+                  },
+                  "to": {
+                    "name": "END",
+                    "lat": 51.2199,
+                    "lon": 6.7942,
+                    "arrival": "2026-11-20T18:43:00Z",
+                    "scheduledArrival": "2026-11-20T18:43:00Z"
+                  },
+                  "duration": 120,
+                  "startTime": "2026-11-20T18:41:00Z",
+                  "endTime": "2026-11-20T18:43:00Z",
+                  "scheduledStartTime": "2026-11-20T18:41:00Z",
+                  "scheduledEndTime": "2026-11-20T18:43:00Z",
+                  "realTime": false,
+                  "scheduled": false,
+                  "distance": 112.0,
+                  "legGeometry": {
+                    "points": "",
+                    "precision": 6,
+                    "length": 0
+                  }
+                }
+              ]
+            }
+          }
         },
         {
           "mode": "WALK",

@@ -99,7 +99,12 @@ internal data class MotisLeg(
     val steps: Boolean? = null,
     val stepsUnchecked: Boolean? = null,
     val nearbyExit: String? = null,
+    val ifMissed: MotisIfMissed? = null,
 )
+
+/** Set by our transit service (`missedChanges`, apps/transit/src/changes.ts). */
+@Serializable
+internal data class MotisIfMissed(val risky: Boolean = false, val itinerary: MotisItinerary? = null)
 
 @Serializable
 internal data class MotisItinerary(
@@ -108,6 +113,8 @@ internal data class MotisItinerary(
     val endTime: String = "",
     val transfers: Int = 0,
     val legs: List<MotisLeg> = emptyList(),
+    /** Set by our transit service: the one to suggest, all things weighed. */
+    val recommended: Boolean = false,
 )
 
 @Serializable
@@ -167,6 +174,14 @@ data class TransitStop(
 
 enum class SeatForecast { MANY_SEATS, FEW_SEATS, STANDING_ONLY }
 
+/** What happens when the change to a ride fails. */
+data class IfMissed(
+    /** It often does, and that costs a lot of time: said in the list too. */
+    val risky: Boolean,
+    /** The way on to the destination, by any line. None: there is no other within a day. */
+    val trip: TransitItinerary?,
+)
+
 data class TransitLeg(
     val kind: LegKind,
     val from: TransitStop,
@@ -210,6 +225,7 @@ data class TransitLeg(
     /** A station exit near the final walk, in the timetable's language. */
     val nearbyExit: String? = null,
     val secondClassDepartureForecast: SeatForecast? = null,
+    val ifMissed: IfMissed? = null,
 )
 
 data class TransitItinerary(
@@ -222,6 +238,8 @@ data class TransitItinerary(
     /** Any leg has realtime data. */
     val realTime: Boolean,
     val cancelled: Boolean,
+    /** The service suggests this one: soon there, few changes, little lost if one fails. */
+    val recommended: Boolean = false,
 )
 
 data class TransitPlan(
@@ -453,6 +471,7 @@ internal fun parseLeg(leg: MotisLeg): TransitLeg {
                 "standingRoomOnly" -> SeatForecast.STANDING_ONLY
                 else -> null
             },
+            ifMissed = leg.ifMissed?.let { IfMissed(it.risky, it.itinerary?.let(::parseItinerary)) },
         )
     }
     return out
@@ -490,6 +509,7 @@ internal fun parseItinerary(it: MotisItinerary): TransitItinerary {
         legs = legs,
         realTime = legs.any { l -> l.realTime },
         cancelled = legs.any { l -> l.cancelled },
+        recommended = it.recommended,
     )
 }
 
@@ -666,6 +686,8 @@ data class TransitQuery(
     val bike: Boolean = false,
     /** Drive to a park-and-ride car park first (the transit service's CAR at the start). */
     val parkRide: Boolean = false,
+    /** What each missed change costs, and which connection to suggest (more work for the server). */
+    val missedChanges: Boolean = false,
 )
 
 /**
@@ -716,6 +738,14 @@ data class TransitSearch(
         itineraries = ordered.itineraries.partition(::usesPreferredMode).let { (preferred, others) -> preferred + others },
     )
 
+    /**
+     * The one the service suggests, unless the user prefers something else: fewer transfers, or
+     * means of transport it doesn't use (web: state.tsx `selectTransitDefault`).
+     */
+    val suggested = plan.itineraries.firstOrNull { it.recommended && !it.cancelled }?.takeIf { trip ->
+        !fewerTransfers && (usesPreferredMode(trip) || plan.itineraries.none(::usesPreferredMode))
+    }
+
     /** Only alternatives were found. */
     val preferredModesMissing = preferredModes.isNotEmpty() && plan.itineraries.isNotEmpty() && plan.itineraries.none(::usesPreferredMode)
 }
@@ -763,6 +793,7 @@ internal fun planQuery(query: TransitQuery, language: String): List<Pair<String,
         if (q.wheelchair) add("pedestrianProfile" to "WHEELCHAIR")
         if (q.regionalOnly) add("transitModes" to REGIONAL_MODES.joinToString(","))
         if (q.bike) add("requireBikeTransport" to "true")
+        if (q.missedChanges) add("missedChanges" to "true")
     }
 }
 

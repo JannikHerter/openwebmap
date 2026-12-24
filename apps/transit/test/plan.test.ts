@@ -1,9 +1,10 @@
 import { setImmediate } from "node:timers/promises";
 import { decodePolyline } from "@openwebmap/shared/polyline";
 import { describe, expect, it, vi } from "vitest";
+import type { IfMissed } from "../src/changes.ts";
 import { GbfsStore } from "../src/gbfs/store.ts";
 import { distanceM } from "../src/geo.ts";
-import type { MotisLeg, MotisPlan, PlanOffset } from "../src/motis.ts";
+import type { MotisItinerary, MotisLeg, MotisPlan, PlanOffset } from "../src/motis.ts";
 import {
   fastestDirect,
   PlanError,
@@ -132,6 +133,53 @@ describe("plan", () => {
     ]);
     expect(valhalla.calls).toEqual(["expansion pedestrian fwd", "expansion pedestrian rev"]);
     expect(rent).toHaveBeenCalledTimes(abort === "both" ? 0 : 1);
+  });
+
+  it("looks for the way on to the destination when a change is missed, only if asked to", async () => {
+    const O = { lat: 52.4, lon: 13.3 };
+    const { X, motis, deps } = setup(O);
+    const searches: URLSearchParams[] = [];
+    // a bus to M, 4 minutes there, another bus on; a third one 30 minutes later
+    motis.answer = (from, to) => {
+      const query = motis.lastPlan?.query as URLSearchParams;
+      searches.push(query);
+      const res = motisAnswer(from, to);
+      const trip = res.itineraries[0] as MotisItinerary;
+      const [walk, bus, last] = trip.legs as [MotisLeg, MotisLeg, MotisLeg];
+      const M = { name: "M", stopId: "m", lat: 52.45, lon: 13.3 };
+      const [change, end] = [T0 + 16 * 60_000, Date.parse(bus.endTime)];
+      const on = (tripId: string, late: number): MotisLeg[] => [
+        { ...bus, tripId, from: M, startTime: iso(change + late), endTime: iso(end + late) },
+        { ...last, startTime: iso(end + late), endTime: iso(Date.parse(last.endTime) + late) },
+      ];
+      const first = { ...bus, tripId: "first", to: M, endTime: iso(change - 4 * 60_000) };
+      const start = { ...walk, to: M };
+      const legs = query.has("timetableView")
+        ? [start, ...on("later", 30 * 60_000)]
+        : [walk, first, ...on("missed", 0)];
+      const endTime = legs.at(-1)?.endTime ?? "";
+      return {
+        direct: [],
+        itineraries: [{ ...trip, legs, endTime }],
+      };
+    };
+    const q = new URLSearchParams({
+      fromPlace: `${O.lat},${O.lon}`,
+      toPlace: `${X.lat},${X.lon}`,
+      time: iso(T0),
+    });
+    const ways = (res: MotisPlan) =>
+      res.itineraries[0]?.legs.map((l) => (l.ifMissed as IfMissed | undefined)?.itinerary);
+    expect(ways(await plan(deps, q))).toEqual([undefined, undefined, undefined, undefined]);
+    expect(searches).toHaveLength(1);
+
+    q.set("missedChanges", "true");
+    const way = ways(await plan(deps, q))?.[2];
+    expect(searches).toHaveLength(3);
+    expect(searches.some((s) => s.has("missedChanges"))).toBe(false);
+    // from the stop, with our walk to the door at the end
+    expect(way?.legs.map((l) => l.tripId ?? l.mode)).toEqual(["later", "WALK"]);
+    expect(way?.legs[1]?.distance).toBeGreaterThan(200);
   });
 
   it("hands MOTIS walking offsets (whole minutes, rounded up) and fills in the walks", async () => {

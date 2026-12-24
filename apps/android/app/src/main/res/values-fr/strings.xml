@@ -360,6 +360,12 @@
     <string name="start">Démarrer</string>
     <string name="startSimulated">Démarrer (simulé)</string>
     <string name="stayOn">Restez à bord</string>
+    <string name="recommendedConnection">Recommandé</string>
+    <string name="riskyChange">Correspondance courte à %1$s (%2$s) : si vous la manquez, vous arrivez %3$s plus tard.</string>
+    <string name="riskyLastChange">Correspondance courte à %1$s (%2$s) : si vous la manquez, il n’y a pas d’autre trajet dans la journée qui suit.</string>
+    <string name="ifMissedLater">Si vous manquez %1$s : arrivée %2$s, %3$s plus tard</string>
+    <string name="ifMissedOnTime">Si vous manquez %1$s : un autre trajet vous y amène quand même à %2$s</string>
+    <string name="ifMissedNone">Si vous manquez %1$s : aucun autre trajet dans la journée qui suit</string>
     <string name="stepFree">Sans marches</string>
     <string name="regionalOnly">Régional uniquement</string>
     <string name="fewerTransfers">Moins de correspondances</string>

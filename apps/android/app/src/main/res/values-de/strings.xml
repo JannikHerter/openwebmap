@@ -360,6 +360,12 @@
     <string name="start">Starten</string>
     <string name="startSimulated">Start (simuliert)</string>
     <string name="stayOn">Sitzen bleiben</string>
+    <string name="recommendedConnection">Empfohlen</string>
+    <string name="riskyChange">Knapper Umstieg in %1$s (%2$s): Wenn Sie ihn verpassen, kommen Sie %3$s später an.</string>
+    <string name="riskyLastChange">Knapper Umstieg in %1$s (%2$s): Wenn Sie ihn verpassen, gibt es innerhalb eines Tages keine andere Verbindung.</string>
+    <string name="ifMissedLater">Falls Sie %1$s verpassen: Ankunft %2$s, %3$s später</string>
+    <string name="ifMissedOnTime">Falls Sie %1$s verpassen: Mit einer anderen Verbindung sind Sie trotzdem um %2$s da</string>
+    <string name="ifMissedNone">Falls Sie %1$s verpassen: keine andere Verbindung innerhalb eines Tages</string>
     <string name="stepFree">Stufenlos</string>
     <string name="regionalOnly">Nur Nahverkehr</string>
     <string name="fewerTransfers">Weniger Umstiege</string>

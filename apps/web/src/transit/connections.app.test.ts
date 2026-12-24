@@ -307,3 +307,41 @@ test("a departure opens its earlier and onward stops, with where each time comes
   await click(dialog.getByRole("button", { name: "Close" }));
   expect(screen.queryByRole("dialog")).toBeNull();
 });
+
+/** The recorded RB 48 + ICE, with the direct train as the way on when the ICE is missed. */
+function missIce(plan: typeof connections, ifMissed: object) {
+  Object.assign(leg(plan.itineraries[0]?.legs, -2), { ifMissed });
+}
+
+test("a change says how to go on if it is missed, a risky one in the list too", async () => {
+  const app = await openPlan((plan) =>
+    missIce(plan, { risky: true, itinerary: plan.itineraries[2] }),
+  );
+  expect(app.row(0).textContent).toMatch(
+    /Short change in Köln Messe\/Deutz.* min\): miss it and you arrive .* later\./,
+  );
+  expect(app.row(1).textContent).not.toContain("Short change");
+  const missed = app.$(".if-missed");
+  expect(missed?.textContent).toMatch(/If you miss ICE \d+: arrive .*, .* later/);
+  // the trains of the way on, right before the ride that would be missed
+  expect(missed?.querySelectorAll("li")).toHaveLength(1);
+  expect(missed?.nextElementSibling?.textContent).toContain("Köln Messe/Deutz");
+});
+
+test("a missed change without a way on says so", async () => {
+  const app = await openPlan((plan) => missIce(plan, { risky: true }));
+  expect(app.row(0).textContent).toContain("no other connection within a day");
+  expect(text(app, ".if-missed")).toContain("no other connection within a day");
+});
+
+test("the connection the service suggests is open, unless fewer transfers are asked for", async () => {
+  const app = await openPlan((plan) => {
+    Object.assign(plan.itineraries[2] ?? {}, { recommended: true });
+  });
+  expect(app.pressed()).toEqual([false, false, true]);
+  expect(app.row(2).textContent).toContain("Recommended");
+  expect(app.asked(PLAN).some((url) => url.searchParams.has("missedChanges"))).toBe(true);
+  await click(app.$(".options-toggle"));
+  await click(screen.getByLabelText("Fewer transfers"));
+  expect(app.pressed()).toEqual([true, false, false]);
+});
