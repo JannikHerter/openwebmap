@@ -17,7 +17,7 @@ use i_overlay::mesh::int::style::{IntLineJoin, IntOutlineStyle};
 use crate::base::Ready;
 use crate::bytes::Writer;
 use crate::cell::World;
-use crate::draw::{Drawing, Form, MAX_ZOOM, Reader};
+use crate::draw::{Drawing, Form, Reader, is_kept, tolerance_of};
 use crate::far;
 use crate::feature::{Attr, Feature, Grid, Layer};
 use crate::geometry::{self, Path, Polygon, Window};
@@ -203,8 +203,7 @@ fn cut(drawing: &Drawing, tile: TileId) -> Option<Shape> {
         let at = |v: u32, o: i64| ((v as i64 - o + (1i64 << shift >> 1)) >> shift) as i32;
         (at(p.x, origin.0), at(p.y, origin.1))
     };
-    let tolerance = if z == MAX_ZOOM { 1.0 / STEPS } else { drawing.feature.tolerance };
-    let tolerance = pixels(z, tolerance);
+    let tolerance = pixels(z, tolerance_of(&drawing.feature, z));
     let steps = |path: &[World]| -> Vec<Point> {
         let mut points: Vec<Point> = geometry::simplify(path, tolerance).iter().map(step).collect();
         points.dedup();
@@ -222,7 +221,7 @@ fn cut(drawing: &Drawing, tile: TileId) -> Option<Shape> {
         }
         Form::Area(area) => {
             let mut polygons: Vec<Vec<Vec<Point>>> = Vec::new();
-            for polygon in clip_area(area, &window, z).iter() {
+            for polygon in clip_area(area, &drawing.feature, &window, z).iter() {
                 let mut rings = polygon.rings().map(|r| steps(&geometry::from_first_corner(r)));
                 let Some(outer) = rings.next().filter(|r| r.len() >= 4 && mvt::area2(r) != 0) else {
                     continue;
@@ -237,18 +236,20 @@ fn cut(drawing: &Drawing, tile: TileId) -> Option<Shape> {
     }
 }
 
-/// The part of an area inside a window.
+/// The part of an area inside a window, of those of its rings that are large enough.
 ///
 /// `clip_ring` leaves lines along the window's sides that go there and back, and where they are depends on
 /// what the ring does outside of the window. Putting all rings together again removes them. That is done for an
 /// area that lies in the window too, though it needs no cut: which ring is a hole of which, where rings start, and
 /// lines there and back would otherwise be drawn, and `dirty.rs` relies on only what is filled being drawn.
-fn clip_area(area: &[Polygon], window: &Window, z: u8) -> Vec<Polygon> {
+fn clip_area(area: &[Polygon], feature: &Feature, window: &Window, z: u8) -> Vec<Polygon> {
     // only the first zooms' windows are too large for 32 bits
     let shift = 4u32.saturating_sub(z as u32);
     let rings: Vec<Vec<IntPoint<i32>>> = area
         .iter()
         .flat_map(Polygon::rings)
+        .filter(|ring| geometry::bounds(ring).is_some_and(|b| window.touches(b)))
+        .filter(|ring| is_kept(feature, ring, true, z))
         .map(|ring| {
             let ring = geometry::clip_ring(ring, window);
             let at = |v: u32, min: i64| ((v as i64 - min) >> shift) as i32;

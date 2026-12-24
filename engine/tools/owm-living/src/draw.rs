@@ -18,6 +18,7 @@ use crate::model::{Kind, Node, ObjId, Object, Relation, Way};
 use crate::places::{from_entry, is_area, is_parent, reach};
 use crate::schema::{self, Context};
 use crate::store::Store;
+use crate::tile::pixels;
 
 /// The deepest zoom of the tiles.
 pub const MAX_ZOOM: u8 = 15;
@@ -409,6 +410,9 @@ pub fn bounds(form: &Form) -> Option<Bounds> {
 /// The world's width in world units.
 const WORLD: f64 = 4_294_967_296.0;
 
+/// A step of a tile's grid, in pixels of a 256 px tile.
+const STEP: f64 = 256.0 / 4096.0;
+
 /// Square world units as a share of the world.
 fn share(area: f64) -> f64 {
     area / (WORLD * WORLD)
@@ -423,16 +427,42 @@ fn area_of(polygons: &[Polygon]) -> f64 {
     polygons.iter().map(|p| area(&p.outer) - p.holes.iter().map(area).sum::<f64>()).sum()
 }
 
+/// How far simplifying may move a line at a zoom, in pixels.
+pub fn tolerance_of(feature: &Feature, z: u8) -> f64 {
+    // at the deepest zoom a step of the tile's grid
+    if z == MAX_ZOOM { STEP } else { feature.tolerance }
+}
+
+/// Whether a line or a ring of an area is large enough to be drawn at a zoom. Like Planetiler: each ring for
+/// itself, holes too, measured after simplifying all of it (`GeometryCoordinateSequences.extractGroups`).
+pub fn is_kept(feature: &Feature, path: &[World], area: bool, z: u8) -> bool {
+    if feature.min_size == 0.0 && (!area || z < MAX_ZOOM) {
+        return true;
+    }
+    let limit = pixels(z, if z == MAX_ZOOM { STEP } else { feature.min_size });
+    let limit = if area { limit * limit } else { limit };
+    let size = |path: &[World]| match area {
+        true => geometry::area2(path).unsigned_abs() as f64 / 2.0,
+        false => geometry::length(path),
+    };
+    let tolerance = pixels(z, tolerance_of(feature, z));
+    // simplifying changes the size by less than this: most are clear without
+    let (all, change) = (size(path), if area { tolerance * geometry::length(path) } else { f64::INFINITY });
+    if all - change >= limit {
+        return true;
+    }
+    if all + if area { change } else { 0.0 } < limit {
+        return false;
+    }
+    size(&geometry::simplify(path, tolerance)) >= limit
+}
+
 /// The first zoom a feature is drawn at: the schema's, or later while the thing is too small to see.
 fn first_zoom(feature: &Feature, form: &Form) -> Option<u8> {
-    // at the deepest zoom everything is drawn that isn't smaller than a step of the tile's grid
-    let min_size = |z| if z == MAX_ZOOM { 256.0 / 4096.0 } else { feature.min_size };
-    let pixels = |z: u8| 256.0 * (1u64 << z) as f64;
     let visible = |z: u8| match form {
         Form::Point(_) => true,
-        Form::Line(_) if feature.min_size == 0.0 => true,
-        Form::Line(line) => geometry::length(line) / WORLD * pixels(z) >= min_size(z),
-        Form::Area(area) => share(area_of(area)) * pixels(z) * pixels(z) >= min_size(z) * min_size(z),
+        Form::Line(line) => is_kept(feature, line, false, z),
+        Form::Area(area) => area.iter().any(|p| is_kept(feature, &p.outer, true, z)),
     };
     (feature.min_zoom..=feature.max_zoom.min(MAX_ZOOM)).find(|z| visible(*z))
 }

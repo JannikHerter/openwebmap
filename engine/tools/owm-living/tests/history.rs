@@ -356,6 +356,16 @@ fn a_part_far_away_changes_nothing_here() {
 }
 
 #[test]
+fn a_far_end_can_make_the_whole_thing_large_enough() {
+    // a strip of 30 pixels at zoom 12, on both sides of a tile's edge, with a little less than the four square
+    // pixels a forest needs. Its right end grows: the tile on the left shows it now too
+    let (left, right) = (523_437 - 51_500, 523_437 + 51_500);
+    let mut old = vec![node(1, left, 0), node(2, right, 0), node(3, right, 285), node(4, left, 285)];
+    old.push(way(1, FOREST, &[1, 2, 3, 4, 1]));
+    compare_states("far-end", &old, &[node(3, right, 700)]);
+}
+
+#[test]
 fn where_a_ring_starts_is_no_change() {
     // half of the inner ring is outside of the outer one, an L: a mistake, but then too the start doesn't matter
     let mut old = vec![node(1, 0, 0), node(2, 20_000, 0), node(3, 20_000, 20_000), node(4, 40_000, 20_000)];

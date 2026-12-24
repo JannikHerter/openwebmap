@@ -7,10 +7,10 @@ use std::ops::RangeInclusive;
 
 use crate::apply::Delta;
 use crate::cell::World;
-use crate::draw::{Drawing, Form, Reader};
+use crate::draw::{Drawing, Form, Reader, is_kept};
 use crate::far;
 use crate::feature::Feature;
-use crate::geometry::{self, Polygon};
+use crate::geometry::{self, Path, Polygon};
 use crate::model::{Kind, ObjId, Object, Relation};
 use crate::places::{is_area, relation_id, ways_touched};
 use crate::tile::{TileId, buffer_of, pixels};
@@ -101,6 +101,39 @@ type Edge = (World, World);
 
 /// Marks the tiles where one of two forms of the same feature is and the other isn't.
 fn mark_between(a: &Drawing, b: Option<&Drawing>, zooms: &RangeInclusive<u8>, tiles: &mut BTreeSet<TileId>) {
+    let (first, last) = (a.from_zoom.max(*zooms.start()), a.feature.max_zoom.min(*zooms.end()));
+    if !matches!(a.form, Form::Area(_)) {
+        return mark_paths(a, b, &[], first..=last, tiles);
+    }
+    let mut rings: BTreeMap<&Path, i32> = BTreeMap::new();
+    for (drawing, side) in [(Some(a), 1), (b, -1)] {
+        if let Some(Form::Area(area)) = drawing.map(|d| &d.form) {
+            area.iter().flat_map(Polygon::rings).for_each(|r| *rings.entry(r).or_default() += side);
+        }
+    }
+    rings.retain(|_, n| *n != 0);
+    // how large all of a ring is decides if any of it is drawn: a change at its one end can make it appear at the
+    // other. So the zooms at which other rings are drawn are looked at one after the other
+    let drawn = |z: u8| -> Vec<(&Path, i32)> {
+        rings.iter().filter(|(r, _)| is_kept(&a.feature, r, true, z)).map(|(r, n)| (*r, *n)).collect()
+    };
+    let mut start = first;
+    while start <= last {
+        let here = drawn(start);
+        let end = (start + 1..=last).find(|z| drawn(*z) != here).map_or(last, |z| z - 1);
+        mark_paths(a, b, &here, start..=end, tiles);
+        start = end + 1;
+    }
+}
+
+/// `rings`: of an area those that count, and how many times more the first form has them than the second one.
+fn mark_paths(
+    a: &Drawing,
+    b: Option<&Drawing>,
+    rings: &[(&Path, i32)],
+    zooms: RangeInclusive<u8>,
+    tiles: &mut BTreeSet<TileId>,
+) {
     // What both have is no difference. Of an area the edges count: only what they enclose is drawn
     // (`tile::clip_area`). A line can run through the same edges in another order: there it is also which two
     // neighbours each corner connects. That says it all, unless the line has an edge more than once
@@ -108,9 +141,7 @@ fn mark_between(a: &Drawing, b: Option<&Drawing>, zooms: &RangeInclusive<u8>, ti
     let mut corners: BTreeMap<(World, Edge), i32> = BTreeMap::new();
     let filled = matches!(a.form, Form::Area(_));
     for (drawing, side) in [Some(a), b].into_iter().zip([1, -1]).filter_map(|(d, s)| Some((d?, s))) {
-        // a ring is the same one in the other direction, a line isn't
-        let pair = |a: World, b: World| if filled && b < a { (b, a) } else { (a, b) };
-        let mut edge = |a: World, b: World| *edges.entry(pair(a, b)).or_default() += side;
+        let mut edge = |a: World, b: World| *edges.entry((a, b)).or_default() += side;
         match &drawing.form {
             Form::Point(p) => edge(*p, *p),
             Form::Line(line) => {
@@ -119,12 +150,12 @@ fn mark_between(a: &Drawing, b: Option<&Drawing>, zooms: &RangeInclusive<u8>, ti
                 // where it starts and ends counts too: a closed one can start elsewhere
                 line.first().into_iter().chain(line.last()).for_each(|p| edge(*p, *p));
             }
-            Form::Area(area) => {
-                for ring in area.iter().flat_map(Polygon::rings) {
-                    ring.windows(2).for_each(|s| edge(s[0], s[1]));
-                }
-            }
+            Form::Area(_) => {}
         }
+    }
+    for (ring, n) in rings {
+        // a ring is the same one in the other direction, a line isn't
+        ring.windows(2).for_each(|s| *edges.entry((s[0].min(s[1]), s[0].max(s[1]))).or_default() += n);
     }
     // What is left of an area's edges encloses exactly what one has and the other hasn't, holes and all: a point
     // is inside if a line from it crosses them an odd number of times. Edges that are there twice, there
@@ -140,7 +171,7 @@ fn mark_between(a: &Drawing, b: Option<&Drawing>, zooms: &RangeInclusive<u8>, ti
     if changed.is_empty() {
         return;
     }
-    let (first, last) = (a.from_zoom.max(*zooms.start()), a.feature.max_zoom.min(*zooms.end()));
+    let (first, last) = zooms.into_inner();
     let mark = Marker { feature: &a.feature, first, last, outline: &outline };
     mark.tile(TileId { z: 0, x: 0, y: 0 }, &changed, tiles);
 }
