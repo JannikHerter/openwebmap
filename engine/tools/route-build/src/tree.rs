@@ -1,12 +1,14 @@
 //! Writes the pack `hierarchy.car` for the `graph` in the same folder.
 
 use crate::graph::{Cells, Crossings, add_cells};
-use crate::hierarchy::{Hierarchy, Layout, Task, Ways, Weighted};
+use crate::hierarchy::{self, Hierarchy, Layout, Task, Ways, Weighted};
 use crate::packs::{Files, entry, keyed, open, section};
 use owm_graph::shapes::Point;
 use owm_route::cost::{Car, Live};
+use owm_route::fast::{self, Fast, FastState, FastTurn};
 use owm_route::files::{self, Around, Link, Links, Near, Parent, Part};
-use owm_route::states::{Graph, INF, NONE, Roads, Turns};
+use owm_route::route::inner;
+use owm_route::states::{BlockKey, Graph, INF, NONE, Roads, Turns};
 use owm_store::retry;
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Instant;
@@ -16,11 +18,13 @@ pub struct Options {
     pub cell: u32,
     /// Size of a search block.
     pub kb: f32,
+    /// Shortcuts from nodes with at least so many below them are made of fast roads.
+    pub fast: u32,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Options { cell: 2048, kb: 32.0 }
+        Options { cell: 2048, kb: 32.0, fast: 65_536 }
     }
 }
 
@@ -102,6 +106,80 @@ impl Tree<'_> {
             b = self.l.blocks.parent[b as usize];
         }
     }
+}
+
+/// The fast roads of every block, with the states of the graph that they are.
+fn fast_blocks(roads: &Roads, states: &Graph, turns: &[(u32, u32)]) -> BTreeMap<BlockKey, (Fast, Vec<u32>)> {
+    let block = |s: u32| roads.place(states.states[s as usize].road).0;
+    let out = |s: u32| {
+        let from = turns.partition_point(|t| t.0 < s);
+        turns[from..].iter().take_while(move |t| t.0 == s).map(|t| t.1)
+    };
+    let mut all: BTreeMap<u32, BTreeSet<u32>> = BTreeMap::new();
+    for s in turns.iter().flat_map(|t| [t.0, t.1]) {
+        all.entry(block(s)).or_default().insert(s);
+    }
+    // along the roads: first from where a way comes into the block
+    let mut entered = BTreeSet::new();
+    turns.iter().filter(|t| block(t.0) == block(t.1)).for_each(|t| {
+        entered.insert(t.1);
+    });
+    let mut index = BTreeMap::new();
+    let order: Vec<(u32, Vec<u32>)> = all
+        .iter()
+        .map(|(&b, own)| {
+            let mut order = Vec::new();
+            for &s in own.iter().filter(|s| !entered.contains(s)).chain(own) {
+                let mut next = Some(s);
+                while let Some(s) = next.filter(|s| !index.contains_key(s)) {
+                    index.insert(s, order.len() as u32);
+                    order.push(s);
+                    next = out(s).find(|t| block(*t) == b && !index.contains_key(t));
+                }
+            }
+            (b, order)
+        })
+        .collect();
+    let car = Car::default();
+    let make = |(b, order): (u32, Vec<u32>)| {
+        let others: BTreeSet<u32> =
+            order.iter().flat_map(|&s| out(s)).map(block).filter(|&o| o != b).collect();
+        let others: Vec<u32> = others.into_iter().collect();
+        let mut f = Fast {
+            others: others.iter().map(|&o| roads.keys[o as usize]).collect(),
+            first: vec![0],
+            ..Fast::default()
+        };
+        let mut costs = Vec::new();
+        for &s in &order {
+            let state = states.states[s as usize];
+            let (lane, e) = (roads.lane(state.road), roads.edge(state.road).1);
+            f.states.push(FastState {
+                edge: roads.place(state.road).1,
+                phase: state.phase,
+                begun: state.begun,
+                carry: states.carry_of(s).clone(),
+                length: e.length,
+                speed: lane.speed,
+                factor: car.factor(&lane, e, Live::Unknown),
+            });
+            for t in out(s) {
+                let road = states.states[t as usize].road;
+                costs.clear();
+                states.costs(s, &[t], &car, &|_| Live::Unknown, &mut costs);
+                let along = car.along(&roads.lane(road), roads.edge(road).1, Live::Unknown);
+                f.turns.push(FastTurn {
+                    block: others.binary_search(&block(t)).ok().map(|k| k as u32),
+                    state: index[&t],
+                    cost: costs[0] - along,
+                    wait: roads.time(&car, &|_| Live::Unknown, &[state.road, road])[1].0,
+                });
+            }
+            f.first.push(f.turns.len() as u32);
+        }
+        (roads.keys[b as usize], (f, order))
+    };
+    order.into_iter().map(make).collect()
 }
 
 pub fn write(folder: &str, o: &Options) {
@@ -280,6 +358,26 @@ pub fn write(folder: &str, o: &Options) {
         (roads.place(r).0, r)
     });
     say("ways are there");
+    let turns = hierarchy::fast(&h, &w, &l, o.fast);
+    let fast = fast_blocks(&roads, &states, &turns);
+    let mut lines = Vec::new();
+    for (&key, (_, order)) in &fast {
+        let all: BTreeSet<u32> = order.iter().map(|&s| states.states[s as usize].road).collect();
+        let from: BTreeSet<BlockKey> =
+            all.iter().flat_map(|&r| [r, roads.opposite(r)]).map(cell_of).collect();
+        let data = files.data.clone();
+        let shapes =
+            files.ask(&mut retry(move |s| from.iter().map(|&b| Ok((b, data.shapes(s, b)?))).collect()));
+        let shapes: BTreeMap<_, _> = shapes.unwrap().0;
+        let line = |r: u32| {
+            let (_, n) = roads.start(r);
+            let mut l = vec![shapes[&key].positions[n as usize]];
+            l.extend(inner(&roads, &shapes, r).unwrap());
+            l
+        };
+        lines.push((key, fast::put_lines(&all.into_iter().map(line).collect::<Vec<_>>())));
+    }
+    say(&format!("{} fast turns in {} of {} blocks", turns.len(), fast.len(), keys.len()));
     let mut p = open(&format!("{folder}/hierarchy.car.pack"));
     let kinds = [("up", "ways-up", true), ("down", "ways-down", false)];
     for (name, _, up) in kinds {
@@ -292,19 +390,18 @@ pub fn write(folder: &str, o: &Options) {
             &mut p,
             name,
             (0..l.blocks.nodes.len()).flat_map(|b| {
-                let lists = ways.of_block(&h, &l.blocks.nodes[b], up);
+                let lists = ways.of_block(&h, &l.blocks.nodes[b], up, o.fast);
                 let pieces = lists.chunks(files::LISTS as usize).enumerate();
                 pieces
                     .map(|(i, x)| {
-                        (
-                            files::ways_key(b as u32, i as u32 * files::LISTS).0,
-                            files::put_lists(x.iter().copied(), &keys),
-                        )
+                        (files::ways_key(b as u32, i as u32 * files::LISTS).0, files::put_lists(x, &keys))
                     })
                     .collect::<Vec<_>>()
             }),
         );
     }
+    keyed(&mut p, "fast", fast.iter().map(|(&k, f)| (k, f.0.to_bytes())));
+    keyed(&mut p, "fast-shapes", lines);
     let built = p.finish().unwrap();
     let manifest = std::fs::read_to_string(format!("{folder}/manifest.json")).unwrap();
     let manifest = manifest.split(",\"hierarchy.car\"").next().unwrap().trim_end().trim_end_matches('}');

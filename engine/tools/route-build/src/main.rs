@@ -1,6 +1,6 @@
 //! Writes the packs `graph` and `hierarchy.car` of a part of a Valhalla graph, and `manifest.json` next to them.
 //!   route-build <valhalla_tiles.tar> <west,south,east,north> <folder> [--name release] [--block junctions]
-//!     [--cell states] [--kb size of a search block] [--limits]
+//!     [--cell states] [--kb size of a search block] [--fast states] [--limits]
 //! `--limits`: driving speeds follow the tagged speed limit. The order is kept in the folder for the next time.
 
 use graph_pack::{convert, order, valhalla};
@@ -42,6 +42,7 @@ fn main() {
         &tree::Options {
             cell: number("--cell", o.cell as usize) as u32,
             kb: number("--kb", o.kb as usize) as f32,
+            fast: number("--fast", o.fast as usize) as u32,
         },
     );
 }

@@ -106,6 +106,11 @@ fn drives_right(n: &Node) -> bool {
 }
 
 impl Car {
+    /// Whether the weights that a hierarchy is made with are this car's, but for its top speed.
+    pub fn usual(&self) -> bool {
+        !(self.avoid_ferries || self.avoid_motorways || self.avoid_tolls)
+    }
+
     /// What the length of a road costs.
     pub fn along(&self, lane: &Lane, e: &Edge, live: Live) -> u32 {
         let speed = match live {
@@ -113,6 +118,11 @@ impl Car {
             Live::Speed(s) => s.max(1),
             Live::Unknown => lane.speed,
         };
+        ms(e.length, self.factor(lane, e, live), speed.min(self.top_speed))
+    }
+
+    /// How much worse than its time a road is, in four hundredths.
+    pub fn factor(&self, lane: &Lane, e: &Edge, live: Live) -> u32 {
         // in fortieths
         let mut factor = match lane.kind {
             FERRY if self.avoid_ferries => 400,
@@ -126,15 +136,13 @@ impl Car {
         if self.avoid_tolls && lane.toll {
             factor += 160;
         }
-        factor *= match lane.kind {
-            TRACK => 40,
-            LIVING_STREET => 26,
-            TURN_CHANNEL if live != Live::Unknown => 6,
-            _ => 10,
-        };
-        // length / speed in ms is length * 3600 / speed
-        let ms = u64::from(e.length) * 9 * u64::from(factor) / u64::from(speed.min(self.top_speed));
-        ms.min(u64::from(CLOSED)) as u32
+        factor
+            * match lane.kind {
+                TRACK => 40,
+                LIVING_STREET => 26,
+                TURN_CHANNEL if live != Live::Unknown => 6,
+                _ => 10,
+            }
     }
 
     /// From one road onto the next. `e`: the road it goes onto, `slot`: which of the junction's roads we come by,
@@ -254,6 +262,13 @@ const ACROSS: [u16; 181] = [
     7472, 7474, 7476, 7478, 7480, 7481, 7483, 7484, 7485, 7486, 7487, 7488, 7489, 7490, 7491, 7491, 7492,
     7493, 7493, 7494, 7494, 7495, 7495, 7495, 7496, 7496, 7496, 7497, 7497, 7497, 7497,
 ];
+
+/// Metres at a speed, times a factor in four hundredths, in milliseconds.
+pub fn ms(length: u32, factor: u32, speed: u32) -> u32 {
+    // length / speed in ms is length * 3600 / speed
+    let ms = (u64::from(length) * 9).saturating_mul(factor.into()) / u64::from(speed.max(1));
+    ms.min(u64::from(CLOSED)) as u32
+}
 
 /// How long a road takes, without anything that only makes it less wanted. In milliseconds.
 pub fn drive_time(car: &Car, lane: &Lane, length: u32, live: Live) -> u32 {

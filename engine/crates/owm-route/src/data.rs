@@ -1,5 +1,6 @@
 //! The files behind a route: unpacks their blocks and keeps those used last.
 
+use crate::fast::{self, Fast};
 use crate::files::{self, LISTS, Links, Near, PLACES_ZOOM, Part, Places};
 use crate::snap;
 use crate::states::{BlockKey, Roads};
@@ -30,6 +31,7 @@ pub struct Data {
     shape_tables: RefCell<Option<Rc<Tables>>>,
     blocks: Kept<BlockKey, Block>,
     parts: Kept<(bool, u32), Part>,
+    fast: Kept<BlockKey, Fast>,
 }
 
 /// All results, or what stopped them. Goes on after a miss, so that everything missing is asked for at once.
@@ -78,6 +80,7 @@ impl Data {
             shape_tables: RefCell::default(),
             blocks: Kept::default(),
             parts: Kept::default(),
+            fast: Kept::default(),
         }
     }
 
@@ -217,8 +220,30 @@ impl Data {
         Ok(keep(&self.parts, (up, block), part, &self.clock))
     }
 
-    /// The blocks of the graph that an arc of the hierarchy passes through.
-    pub fn way(&self, s: &Store, up: bool, block: u32, arc: u32) -> Result<Vec<BlockKey>, Stop> {
+    /// The roads of a block that long ways use.
+    pub fn fast(&self, s: &Store, key: BlockKey) -> Result<Rc<Fast>, Stop> {
+        if let Some(f) = known(&self.fast, key, &self.clock) {
+            return Ok(f);
+        }
+        let bytes = s.block(&self.tree, "fast", key)?.ok_or(Stop::Damaged)?;
+        let f = Fast::from_bytes(&bytes).ok_or(Stop::Damaged)?;
+        Ok(keep(&self.fast, key, f, &self.clock))
+    }
+
+    /// Their lines, in the order of [`Fast::edges`].
+    pub fn fast_lines(&self, s: &Store, key: BlockKey) -> Result<Vec<Vec<Point>>, Stop> {
+        let bytes = s.block(&self.tree, "fast-shapes", key)?.ok_or(Stop::Damaged)?;
+        fast::lines(&bytes).ok_or(Stop::Damaged)
+    }
+
+    /// Asks for these lines without unpacking them.
+    pub fn prefetch_fast_lines(&self, s: &Store, keys: &BTreeSet<BlockKey>) {
+        s.prefetch(&self.tree, "fast-shapes", keys.iter().copied());
+    }
+
+    /// The blocks of the graph that an arc of the hierarchy passes through after its first road, and whether their
+    /// fast roads are enough.
+    pub fn way(&self, s: &Store, up: bool, block: u32, arc: u32) -> Result<(Vec<BlockKey>, bool), Stop> {
         let (key, which) = files::ways_key(block, arc);
         let section = if up { "ways-up" } else { "ways-down" };
         let bytes = s.block(&self.tree, section, key)?.ok_or(Stop::Damaged)?;
