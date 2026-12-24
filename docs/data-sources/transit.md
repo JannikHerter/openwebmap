@@ -220,7 +220,8 @@ it). The legal notices link to the page too.
   nothing about lift service or step-free access. Wheelchair plans omit the hint.
 - `route_color` is set for only 773 of 30,269 routes (2026-11-16 feed); other lines get a
   colour per vehicle class (`DEFAULT_LINE_COLORS` in `apps/web/src/transit/motis.ts`).
-- 113k stops have a `platform_code` → "Pl. 4" in the UI.
+- 113k stops have a `platform_code` → "Pl. 4" in the UI. About 2,000 of them have the word in it
+  ("Gl. 3", "Bstg. 9", "Pos. 4"): the apps leave it out (`platformOf`), the label adds its own.
 - **Realtime:** DELFI's official GTFS-RT is only on [Mobilithek](https://mobilithek.info)
   (free registration, contract). We use the public mirror
   `stc.traines.eu/mirror/german-delfi-gtfs-rt/latest.original.gtfs-sa.pbf` that Transitous also
