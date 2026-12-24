@@ -32,6 +32,8 @@ Looked at:
 - **The app's map takes over** (`src/first/handover.ts`): invisible at first, it follows the start
   map's camera, and appears once it has drawn the same view, also under a finger. The search
   box hands over its text, cursor and results, not in the middle of a word.
+- **The app starts after the start map's first frame** (`src/first/app.ts`). On a reload its files are on the phone already: it started right behind the drawing, and
+  the browser showed the finished map only when the app was done.
 - **Only where it is right for sure:** on phones, in and around the default view, with the
   normal base map. Everything else opens as before.
 - **The view comes from the address in the browser** (`#map=…`). The server doesn't see it and
@@ -41,11 +43,14 @@ Looked at:
   the file is missing the scripts are blocked and the app starts as it did before.
 
 ## Consequences
-- First visit on that line: search box 2.74 → 0.56 s, map 7.97 → 0.93 s.
+- First visit on that line: search box 2.74 → 0.52 s, map 7.96 → 1.37 s. Reload: map 1.81 → 0.9 s. For
+  the start map this is the first frame that shows it, for the app's map its first tile, a little
+  before it shows.
 - The page has 65 kB instead of 2 kB, so the app itself is there about 0.3 to 0.5 s later on
   that line. A page that hasn't changed is answered with 304.
-- Drawing twice costs processor time. The simulated phone draws the canvas in software and is slower
-  there than a real one. How long it takes on a cheap phone's GPU is not measured yet.
+- Drawing twice costs processor time. The simulated phone draws the canvas in software: 0.47 s of
+  the 1.37 s. How long a cheap phone's GPU takes for it is not measured yet.
+- Without WebGL the start map goes when the app says so: it couldn't show what somebody looks for.
 - `src/first/first.css` repeats what `styles.css` says about the search box. `e2e/first.e2e.ts`
   compares the two in a browser.
 - A new style expression that the interpreter doesn't know fails `src/first/style.test.ts`.

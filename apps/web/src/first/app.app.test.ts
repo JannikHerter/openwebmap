@@ -28,3 +28,16 @@ test("runs the app when its styles are there, and what doesn't need them at once
   loadApp();
   expect(files("script")).toHaveLength(2);
 });
+
+test("starts the app when the start map has been on the screen", async () => {
+  document.body.innerHTML = `<template id="first-app"><script type="module" src="/main.js"></script></template>`;
+  const added: string[] = [];
+  vi.spyOn(document.head, "append").mockImplementation((...nodes) => {
+    for (const node of nodes as HTMLElement[]) added.push(node.localName);
+  });
+  vi.stubGlobal("__owmFirst", { painted: false });
+  loadApp();
+  // it downloads meanwhile
+  expect(added).toEqual(["link"]);
+  await vi.waitFor(() => expect(added).toEqual(["link", "script"]));
+});

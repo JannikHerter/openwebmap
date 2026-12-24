@@ -446,6 +446,11 @@ export function MapView({
     );
   }, [glReady]);
 
+  // without a map the start map would stay where it is, whatever somebody looks for
+  useEffect(() => {
+    if (failed) firstMap()?.remove();
+  }, [failed]);
+
   useEffect(() => {
     if (!glReady || !container.current) return;
     if (!protocolRegistered) {

@@ -299,7 +299,6 @@ export class Drawing {
               py,
               at("text-color", "#000") as string,
               at("text-halo-color", "#fff") as string,
-              icon === "capital",
             );
           }
           g.strokeStyle = at("text-halo-color", "#fff") as string;
@@ -317,14 +316,7 @@ export class Drawing {
   }
 }
 
-function drawDot(
-  g: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  color: string,
-  halo: string,
-  _capital: boolean,
-) {
+function drawDot(g: CanvasRenderingContext2D, x: number, y: number, color: string, halo: string) {
   for (const [radius, fill] of [
     [4, halo],
     [2.7, color],

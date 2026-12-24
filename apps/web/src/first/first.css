@@ -38,6 +38,8 @@
   inset: -10px;
   overflow: scroll;
   overscroll-behavior: none;
+  /* or it counts from the other side for Arabic */
+  direction: ltr;
   touch-action: pan-x pan-y;
 }
 #first-map::-webkit-scrollbar {
@@ -66,6 +68,11 @@
   position: fixed;
   z-index: 3;
   inset: 10px 10px auto;
+  pointer-events: none;
+}
+#first-bar,
+#first-list {
+  pointer-events: auto;
 }
 #first-bar {
   display: flex;

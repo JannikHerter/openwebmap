@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { asText } from "../../first-plugin.ts";
 import { type AppOptions, act, openApp, waitFor } from "../test/app.tsx";
+import { FakeMap } from "../test/fakeMap.ts";
 import { ROOM } from "./gestures.ts";
 import { firstStyle } from "./style.ts";
 
@@ -88,7 +89,7 @@ const touch = (element: HTMLElement, type: string, ...at: Array<[number, number]
 
 test("draws the default view with its names in the device's language", async () => {
   await openPage({ stored: { language: "de" } });
-  expect(window.__owmFirst?.painted).toBe(true);
+  await waitFor(() => expect(window.__owmFirst?.painted).toBe(true));
   expect(camera().zoom).toBeCloseTo(5.6);
   expect(camera().center[0]).toBeCloseTo(8.6);
   expect(camera().center[1]).toBeCloseTo(51.3);
@@ -243,6 +244,88 @@ test("finds a place before the app is there, and opens it with the app", async (
   expect(location.search).toContain("osm=r62578");
 });
 
+test("Enter before the results opens the best one for what is typed", async () => {
+  await openPage();
+  const answers: Array<() => void> = [];
+  vi.stubGlobal("fetch", (url: string) => {
+    const name = new URLSearchParams(url.split("?")[1]).get("q") as string;
+    const [feature] = COLOGNE.features;
+    const found = { ...feature, properties: { ...feature?.properties, name } };
+    return new Promise((resolve) =>
+      answers.push(() => resolve(Response.json({ features: [found] }))),
+    );
+  });
+  type("Kö");
+  await waitFor(() => expect(answers).toHaveLength(1));
+  answers[0]?.();
+  await waitFor(() => expect(document.querySelector("#first-list [role=option]")).not.toBeNull());
+  type("Köln");
+  document.querySelector("#first-search")?.dispatchEvent(new Event("submit"));
+  expect(location.search).toBe("");
+  expect(answers).toHaveLength(2);
+  answers[1]?.();
+  await waitFor(() => expect(location.search).toContain("name=K%C3%B6ln"));
+
+  // Enter while the request is already on its way: asked once
+  type("Bonn");
+  await waitFor(() => expect(answers).toHaveLength(3));
+  document.querySelector("#first-search")?.dispatchEvent(new Event("submit"));
+  expect(answers).toHaveLength(3);
+  answers[2]?.();
+  await waitFor(() => expect(location.search).toContain("name=Bonn"));
+});
+
+test("an answer that comes after the choice brings no list", async () => {
+  await openPage();
+  const answers: Array<(found: unknown) => void> = [];
+  const json = vi.fn(async () => COLOGNE);
+  vi.stubGlobal("fetch", () => new Promise((resolve) => answers.push(resolve)));
+  const option = () => document.querySelector<HTMLElement>("#first-list [role=option]");
+  type("Köl");
+  await waitFor(() => expect(answers).toHaveLength(1));
+  answers[0]?.({ json });
+  await waitFor(() => expect(option()).not.toBeNull());
+  type("Köln");
+  await waitFor(() => expect(answers).toHaveLength(2));
+  option()?.click();
+  expect(option()).toBeNull();
+  answers[1]?.({ json });
+  await waitFor(() => expect(json).toHaveBeenCalledTimes(2));
+  await new Promise((done) => setImmediate(done));
+  expect(option()).toBeNull();
+});
+
+test("a place chosen in the old list opens in the app that has arrived meanwhile", async () => {
+  await openPage();
+  type("Köln");
+  // the keyboard is still at the word: the box stays
+  field()?.dispatchEvent(new Event("compositionstart"));
+  const app = await openApp("/", { mobile: true, routes: { "/api/search/*": COLOGNE } });
+  const option = await waitFor(() => {
+    const found = document.querySelector<HTMLElement>("#first-list [role=option]");
+    expect(found).not.toBeNull();
+    return found as HTMLElement;
+  });
+  await act(async () => option.click());
+  await waitFor(() => expect(app.$(".place-card")?.textContent).toContain("Köln"));
+  await waitFor(() => expect(app.map.getCenter().lng).toBeCloseTo(6.95, 0));
+  field()?.dispatchEvent(new Event("compositionend"));
+  await waitFor(() => expect(app.$("#first-search")).toBeNull());
+});
+
+test("a keyboard that opens doesn't bring the app's map before it has drawn", async () => {
+  await openPage();
+  vi.spyOn(FakeMap.prototype, "settle").mockImplementation(() => {});
+  const app = await openApp("/", { mobile: true });
+  const shown = () => app.$(".map")?.dataset.shown !== undefined;
+  await act(async () => void app.map.resize());
+  expect(shown()).toBe(false);
+  // but what the app itself shows is seen at once
+  await act(async () => void app.map.jumpTo({ center: [13.4, 52.5], zoom: 12 }));
+  expect(shown()).toBe(true);
+  await waitFor(() => expect(window.__owmFirst).toBeUndefined());
+});
+
 test.each([
   ["just now", 0],
   ["long ago, on a slow phone", 10_000],
@@ -273,5 +356,16 @@ test.each([
     element.dispatchEvent(new Event("scrollend"));
   });
   await waitFor(() => expect(window.__owmFirst).toBeUndefined());
+  expect(app.$("#first-map")).toBeNull();
+});
+
+test("without WebGL the start map goes: it couldn't follow what the app shows", async () => {
+  await openPage();
+  vi.spyOn(FakeMap.prototype, "setStyle").mockImplementation(() => {
+    throw new Error("Failed to initialize WebGL");
+  });
+  const app = await openApp("/", { mobile: true });
+  await waitFor(() => expect(app.$("[role=alert]")?.textContent).toContain("WebGL"));
+  expect(window.__owmFirst).toBeUndefined();
   expect(app.$("#first-map")).toBeNull();
 });
