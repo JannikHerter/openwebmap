@@ -18,7 +18,8 @@ def plan(port, a, b, t, n=5):
     o = []
     for i in r["itineraries"]:
         l = [x for x in i["legs"] if x["mode"] != "WALK"]
-        o.append((iso(i["startTime"]) // 60, iso(i["endTime"]) // 60, len(l) - 1, "+".join(f"{x.get('displayName')}" for x in l), [(x.get("displayName"), x["from"]["name"], x["startTime"][11:16], x["to"]["name"], x["endTime"][11:16], x["tripId"].split("_")[2]) for x in l]))
+        o.append((iso(i["startTime"]) // 60, iso(i["endTime"]) // 60, i["transfers"],   # (a through train under another number is no change)
+             "+".join(f"{x.get('displayName')}" for x in l), [(x.get("displayName"), x["from"]["name"], x["startTime"][11:16], x["to"]["name"], x["endTime"][11:16], x["tripId"].split("_")[2], bool(x.get("interlineWithPreviousLeg"))) for x in l]))
     return o
 if not SAME: Z = [tuple(p) for p in J["zone"]]; R = [tuple(p) for p in J["replaced"]]
 def question():
