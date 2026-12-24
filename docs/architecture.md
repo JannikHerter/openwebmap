@@ -527,7 +527,11 @@ Typos: like Photon's lenient retry
 wherever it is (near the map is no criterion: on a wide view it is the whole region); a typo
 result is reranked as if the query had been typed right, corrected by one of its names at a
 time ("brandenburgr tor" by "Brandenburger Tor", not by the closest words of all names:
-"brandenburg" from "Brandenburg Gate"). Two things keep them affordable on an index of Europe. A last
+"brandenburg" from "Brandenburg Gate"). For an address ("Pfarrtsraße 19 Mariapfarr") it also
+looks for streets with house numbers by the words besides the number, each with its typo in the
+name or the address, and then for the house, but only when no such street has these words as typed:
+a number missing there is no reason to answer with a similar street's.
+Two things keep the typo search affordable on an index of Europe. A last
 word of three or four letters still being typed fits hundreds of thousands of words one edit
 away ("tor": 283,000), so it is compared with the names of the places the other words found
 (up to 4,000, then the word list after all). And of "at least two of three words" only the two

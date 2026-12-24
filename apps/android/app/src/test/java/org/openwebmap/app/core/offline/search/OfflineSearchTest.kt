@@ -182,6 +182,40 @@ class OfflineSearchTest {
     }
 
     @Test
+    fun `finds an address with a typo in the street or the town`() {
+        // e2e_tests.rs `address_with_a_typo`: the house number is no word of the street, so a typo
+        // in the street or the town used to end without the house
+        for (q in listOf(
+            "Münzgsase 32 Tübingen",
+            "Münzgasse 32 Tübignen",
+            "32 Münzgasse Tübignen",
+            "Munzgsase 32, Tübingen",
+            // a word that no address has: the others are enough
+            "Münzgsase 32 Tübingen Hinterhof",
+        )) {
+            val hit = ask("/api", "q" to q).first()
+            assertEquals(q, listOf("Münzgasse", "32"), listOf(hit.s("street"), hit.s("housenumber")))
+        }
+        // a number that the street doesn't have: no other house instead (a shop named "Lager 99"
+        // has its own number)
+        fun houses(q: String) = ask("/api", "q" to q).filter { it.s("name") == null }.map { it.s("street") to it.s("housenumber") }
+        assertEquals(emptyList<Any>(), houses("Münzgsase 999 Tübingen"))
+        // … also of a street typed right: Hirschgasse, two letters away, has a 12
+        assertEquals("Hirschgasse" to "12", houses("Hirschgasse 12 Tübingen").first())
+        assertEquals(emptyList<Any>(), houses("Kirchgasse 12 Tübingen"))
+        // a word too short for a typo is needed as typed
+        assertEquals(emptyList<Any>(), houses("Zx Münzgsase 32 Tübingen"))
+        // the town is only in the addresses: no place in the region has its name
+        val local = open(File("src/test/resources/fixtures/offline/hn-city.search.sqlite"))
+        assertTrue(local.index.nameWord("rollingen").isEmpty())
+        val rollingen = OfflineGeocoder { listOf(local) }
+        for (q in listOf("Rue de Luxembourg 187, Rollignen", "Rue de Luxembuorg 187, Rollingen")) {
+            val first = Json.parseToJsonElement(rollingen.answer("/api", listOf("q" to q)).body).jsonObject["features"]!!.jsonArray.first()
+            assertEquals(q, "2001", first.jsonObject["properties"]!!.jsonObject.s("osm_id"))
+        }
+    }
+
+    @Test
     fun `the strings one edit away`() {
         val near = oneEditAway("ab") { "abc".codePoints().toArray() }
         // itself, left out, swapped, changed, put in

@@ -583,6 +583,27 @@ class RegionIndex(private val db: IndexDb) {
 
     fun ctxWord(w: String): IntArray = postings("SELECT p FROM cw WHERE w = ? ORDER BY k", arrayOf(w))
 
+    /** Documents with any of these address words, ascending. */
+    fun ctxWords(words: Collection<String>): IntArray {
+        val out = IntList(1024)
+        // (SQLite takes 999 arguments at most)
+        for (some in words.chunked(500)) {
+            val marks = some.joinToString(",") { "?" }
+            db.query("SELECT p FROM cw WHERE w IN ($marks)", some.toTypedArray()) { it.blob(0) }.forEach { decodePostings(it, out, docs) }
+        }
+        return sortedDistinct(out.toArray())
+    }
+
+    /**
+     * The address words that are no name word, which the typo search's word list lacks: a town
+     * whose own point is outside the region, a country in another language. Few (262 of 70,000 in
+     * Baden-Württemberg, besides postcodes), read at the first search for an address with a typo.
+     */
+    val addressOnlyWords: List<String> by lazy {
+        val names = words()
+        db.query("SELECT w FROM cw WHERE k = 0", emptyArray()) { it.text(0) }.filter { names.find(it) < 0 }
+    }
+
     /** Whether names in this language are in the index, at least the towns'. */
     fun hasLanguage(l: String) = l in languages || l in placeLanguages
 
