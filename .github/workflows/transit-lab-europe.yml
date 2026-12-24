@@ -2,7 +2,7 @@ name: Transit lab Europe
 
 # How big do the public transport packs of the engine get with every timetable we may use (scripts/data/transit-feeds.jsonl),
 # and how much does a question read? Runs on pushes to its research branch that change this file. The feeds are fetched
-# once and kept in the cache; nothing is deployed, and only logs leave the run. Change this number to run it again: 1.
+# once and kept in the cache; nothing is deployed, and only logs leave the run. Change this number to run it again: 2.
 
 on:
   push:
@@ -20,7 +20,7 @@ env:
   FIRST: 2026-12-24
   DAYS: 60
   DEPTH: 14
-  NEEDS: 12
+  NEEDS: 1,2/12
 
 defaults:
   run:
@@ -73,16 +73,27 @@ jobs:
         with:
           path: work/feeds
           key: ${{ steps.read.outputs.cache-primary-key }}
+      # working out what is needed on a day takes 35 minutes
+      - id: needs
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: work/out/europe.pack.*.needs
+          key: transit-europe-needs-${{ env.FIRST }}-${{ env.DAYS }}-${{ env.DEPTH }}-${{ hashFiles('engine/tools/transit-build/src/gtfs.rs', 'engine/tools/transit-build/src/seated.rs', 'engine/tools/transit-build/src/cache.rs', 'engine/tools/transit-build/src/model.rs', 'engine/tools/transit-build/src/duplicates.rs', 'engine/tools/transit-build/src/walks.rs', 'engine/tools/transit-build/src/partition.rs', 'engine/tools/transit-build/src/net.rs', 'engine/tools/transit-build/src/ranks.rs') }}
       - name: Build the pack
         run: |
           mkdir -p work/out
           keep=$(python3 -c 'import json; print(*[f["id"] for f in map(json.loads, open("scripts/data/transit-feeds.jsonl")) if f.get("required")])')
           KEEP="$keep" THREADS=4 /usr/bin/time -v engine/target/release/transit-build work/out/europe.pack \
             "${FIRST//-/}" "$DAYS" "$DEPTH" "$NEEDS" work/feeds/* 2>&1 | tee work/out/build.log
+      - if: steps.needs.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: work/out/europe.pack.*.needs
+          key: ${{ steps.needs.outputs.cache-primary-key }}
       - name: What questions read
         run: |
-          python3 -I engine/tools/transit-lab/scripts/against.py ask work/out/europe.pack none work/questions.jsonl "$FIRST" 200 near far abroad
-          SHOW=0 python3 -I engine/tools/transit-lab/scripts/against.py check engine/target/release/transit-ask \
+          python3 -I engine/tools/transit-ask/against.py ask work/out/europe.pack none work/questions.jsonl "$FIRST" 200 soon near far abroad
+          SHOW=0 python3 -I engine/tools/transit-ask/against.py check engine/target/release/transit-ask \
             work/out/europe.pack work/questions.jsonl 2>&1 | tee work/out/questions.log
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
