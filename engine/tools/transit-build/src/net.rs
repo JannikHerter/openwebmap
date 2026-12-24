@@ -65,12 +65,12 @@ impl Net {
             for d in (day - 1).max(0)..=day + 1 {
                 if t.days >> d & 1 == 1 {
                     let p = &tt.patterns[t.pattern as usize];
-                    let kind = tt.routes[p.route as usize].kind;
+                    let kind = tt.routes[p.route as usize].class as u32;
                     let midnight = (d - day) * 1440;
                     let (start, flags) = match live.0.get(&(i as u32, d)) {
                         Some(None) => continue,
                         Some(Some(run)) => (run.times[0].1, &run.flags),
-                        None => (t.start, &p.flags),
+                        None => (tt.start(t, d), &p.flags),
                     };
                     if start + midnight > -1440 * 2 {
                         same.entry((&p.stops, flags, kind)).or_default().push((start + midnight, i as u32, d));

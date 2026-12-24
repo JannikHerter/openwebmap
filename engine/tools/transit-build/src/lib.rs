@@ -2,12 +2,14 @@
 
 pub mod cache;
 pub mod csv;
+pub mod gtfs;
 pub mod live;
 pub mod model;
 pub mod net;
 pub mod pack;
 pub mod partition;
 pub mod ranks;
+pub mod seated;
 pub mod walks;
 
 /// Small random numbers that are the same in every run.

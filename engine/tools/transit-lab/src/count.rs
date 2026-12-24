@@ -4,7 +4,7 @@
 
 unsafe extern "C" {
     fn syscall(n: i64, ...) -> i64;
-    fn read(fd: i32, buf: *mut u8, n: usize) -> isize;
+    fn read(fd: i32, buf: *mut std::ffi::c_void, n: usize) -> isize;
 }
 
 pub struct Instructions(i32);
@@ -23,7 +23,7 @@ impl Instructions {
 
     pub fn now(&self) -> u64 {
         let mut b = [0u8; 8];
-        unsafe { read(self.0, b.as_mut_ptr(), 8) };
+        unsafe { read(self.0, b.as_mut_ptr().cast(), 8) };
         u64::from_le_bytes(b)
     }
 }

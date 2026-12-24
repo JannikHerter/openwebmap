@@ -156,7 +156,7 @@ impl Maker<'_> {
         let (days, window) = (self.days, self.window);
         let columns: usize = parts.iter().map(|p| p.0.columns.len()).sum();
         let trips = parts.iter().map(|p| p.0.trips.len()).min().unwrap_or(0);
-        if columns < 2 || window.classes >> line.class.min(31) & 1 == 0 {
+        if columns < 2 || trips == 0 || window.classes >> line.class.min(31) & 1 == 0 {
             return;
         }
         self.columns.clear();
@@ -177,24 +177,23 @@ impl Maker<'_> {
         self.rows.clear();
         self.found.clear();
         let (first_day, mask) = days.around(window);
-        let mut news = news;
-        for (i, trip) in line.trips[..trips].iter().enumerate() {
-            let t = trip.number;
-            let mut left = days.set(trip.days) >> first_day & mask;
-            if left == 0 || trip.able & window.able != window.able {
-                continue;
-            }
-            while left != 0 {
-                let day = (first_day + left.trailing_zeros()) as u8;
-                left &= left - 1;
-                while news.first().is_some_and(|c| (c.trip, c.day) < (t, day)) {
-                    news = &news[1..];
+        // day by day, so that they come nearly in the order they leave
+        for day in (0..64).filter(|d| mask >> d & 1 != 0) {
+            let bit = first_day + day;
+            let day = bit as u8;
+            let midnight = days.midnight(line.zone, day) - window.from;
+            for (i, trip) in line.trips[..trips].iter().enumerate() {
+                if days.set(trip.days) >> bit & 1 == 0 || trip.able & window.able != window.able {
+                    continue;
                 }
-                let change = news.first().filter(|c| (c.trip, c.day) == (t, day));
+                let t = trip.number;
+                let change = match news.partition_point(|c| (c.trip, c.day) < (t, day)) {
+                    n if n < news.len() => Some(&news[n]).filter(|c| (c.trip, c.day) == (t, day)),
+                    _ => None,
+                };
                 if change.is_some_and(|c| c.steps.is_empty()) {
                     continue;
                 }
-                let midnight = days.midnight(line.zone, day) - window.from;
                 let at = |c: &Place| {
                     let part = parts[c.part as usize].0;
                     let trip = &part.trips[i];
@@ -202,7 +201,8 @@ impl Maker<'_> {
                     (midnight + trip.start + a as i32, midnight + trip.start + d as i32)
                 };
                 // most trips run at another time of the day
-                if change.is_none() && (at(&self.columns[columns - 1]).0 < 0 || at(&self.columns[0]).1 > window.to - window.from) {
+                let runs = || at(&self.columns[columns - 1]).0 >= 0 && at(&self.columns[0]).1 <= window.to - window.from;
+                if change.is_none() && !runs() {
                     continue;
                 }
                 let row = self.rows.len();

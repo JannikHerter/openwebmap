@@ -1,21 +1,21 @@
-//! A timetable as patterns (stop sequences), time profiles and trips, for up to 64 days.
+//! A timetable as patterns (stop sequences), time profiles and trips, for up to 64 days, of one or more feeds.
 
 use std::collections::HashMap;
-use std::path::Path;
-
-use crate::csv::{Table, minutes};
 
 pub const NONE: u32 = u32::MAX;
 
+#[derive(Clone, Default, PartialEq, Debug)]
 pub struct Stop {
     pub id: String,
     pub name: String,
+    pub platform: String,
     pub lat: f64,
     pub lon: f64,
     pub parent: u32,
+    pub feed: u32,
 }
 
-#[derive(Clone, PartialEq, Eq, Hash)]
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub struct Pattern {
     pub stops: Box<[u32]>,
     /// bit 0: people may get on, bit 1: off
@@ -23,25 +23,52 @@ pub struct Pattern {
     pub route: u32,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, PartialEq, Debug)]
 pub struct Trip {
     pub pattern: u32,
     pub profile: u32,
-    /// first departure, minutes of the service day (UTC offset applied)
+    /// first departure, minutes of the service day in the zone of its route
     pub start: i32,
     /// bit i: runs on day i
     pub days: u64,
+    /// in `trip_ids`; of a joined trip: its first part
     pub id: u32,
+    /// headsign, in `texts`
+    pub sign: u32,
+    /// bit 0: wheelchairs, bit 1: bicycles
+    pub able: u8,
 }
 
+#[derive(Clone, Default, PartialEq, Debug)]
 pub struct Route {
     pub id: String,
     pub name: String,
-    pub kind: u32,
+    pub agency: String,
+    /// like `FF8800`, or empty
+    pub color: String,
+    pub text_color: String,
+    /// kind of vehicle as nigiri and our apps know it
+    pub class: u8,
+    pub zone: u32,
 }
 
-#[derive(Default)]
+/// A trip that goes on from an earlier one with the passengers in their seats.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Part {
+    /// the joined trip (place in `trips`)
+    pub trip: u32,
+    /// from this stop on it is …
+    pub pos: u32,
+    /// … the trip with this id, headsign and route
+    pub id: u32,
+    pub sign: u32,
+    pub route: u32,
+}
+
+#[derive(Default, PartialEq, Debug)]
 pub struct Timetable {
+    /// names of the feeds
+    pub feeds: Vec<String>,
     pub stops: Vec<Stop>,
     pub routes: Vec<Route>,
     pub patterns: Vec<Pattern>,
@@ -49,10 +76,15 @@ pub struct Timetable {
     pub profiles: Vec<Box<[(i16, i16)]>>,
     pub trips: Vec<Trip>,
     pub trip_ids: Vec<String>,
+    pub texts: Vec<String>,
     /// day 0 as a day number
     pub first_day: i64,
+    /// minutes that local time is ahead of UTC, per zone and day
+    pub zones: Vec<Vec<i16>>,
     /// from stop, to stop, seconds
     pub transfers: Vec<(u32, u32, u32)>,
+    /// ascending by trip and place
+    pub parts: Vec<Part>,
 }
 
 /// Days since 1970-01-01.
@@ -65,190 +97,119 @@ pub fn day_number(yyyymmdd: u32) -> i64 {
     era * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719468
 }
 
-fn intern<K: std::hash::Hash + Eq + Clone>(map: &mut HashMap<K, u32>, list: &mut Vec<K>, k: K) -> u32 {
-    if let Some(i) = map.get(&k) {
-        return *i;
+/// (year, month, day) of a day number.
+pub fn date(day: i64) -> (i64, i64, i64) {
+    let z = day + 719468;
+    let era = z.div_euclid(146097);
+    let doe = z - era * 146097;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let (d, m) = (doy - (153 * mp + 2) / 5 + 1, if mp < 10 { mp + 3 } else { mp - 9 });
+    (yoe + era * 400 + (m <= 2) as i64, m, d)
+}
+
+/// Gives equal things one number.
+pub struct Numbered<T>(HashMap<T, u32>, Vec<T>);
+impl<T: std::hash::Hash + Eq + Clone> Default for Numbered<T> {
+    fn default() -> Self {
+        Numbered(HashMap::new(), Vec::new())
     }
-    list.push(k.clone());
-    map.insert(k, list.len() as u32 - 1);
-    list.len() as u32 - 1
+}
+impl<T: std::hash::Hash + Eq + Clone> Numbered<T> {
+    pub fn of(&mut self, t: T) -> u32 {
+        if let Some(i) = self.0.get(&t) {
+            return *i;
+        }
+        let i = self.1.len() as u32;
+        self.1.push(t.clone());
+        self.0.insert(t, i);
+        i
+    }
+    /// Goes on from a list whose things are all different.
+    pub fn from(list: Vec<T>) -> Self {
+        Numbered(list.iter().enumerate().map(|(i, t)| (t.clone(), i as u32)).collect(), list)
+    }
+    pub fn get(&self, i: u32) -> &T {
+        &self.1[i as usize]
+    }
+    pub fn list(self) -> Vec<T> {
+        self.1
+    }
 }
 
 impl Timetable {
-    /// `utc`: minutes to add to local time to get UTC (Central Europe in winter: -60).
-    pub fn load(dir: &Path, first: u32, days: u32, utc: i32) -> Timetable {
-        let mut tt = Timetable { first_day: day_number(first), ..Default::default() };
-        // stops
-        let mut stop_ids: HashMap<Vec<u8>, u32> = HashMap::new();
-        let mut t = Table::open(&dir.join("stops.txt")).expect("stops.txt");
-        let c = ["stop_id", "stop_name", "stop_lat", "stop_lon", "parent_station"].map(|n| t.col(n));
-        let mut parents = Vec::new();
-        while t.next() {
-            stop_ids.insert(t.get(c[0]).to_vec(), tt.stops.len() as u32);
-            parents.push(t.get(c[4]).to_vec());
-            tt.stops.push(Stop {
-                id: t.str(c[0]),
-                name: t.str(c[1]),
-                lat: t.float(c[2]),
-                lon: t.float(c[3]),
-                parent: NONE,
-            });
+    /// First departure on a day in minutes from midnight UTC of that day.
+    pub fn start(&self, trip: &Trip, day: i32) -> i32 {
+        let zone = &self.zones[self.routes[self.patterns[trip.pattern as usize].route as usize].zone as usize];
+        trip.start - zone[day.clamp(0, zone.len() as i32 - 1) as usize] as i32
+    }
+
+    /// Several feeds as one timetable. Ids get the feed's name in front if there is more than one.
+    pub fn join(feeds: Vec<(String, Timetable)>) -> Timetable {
+        let mut out = Timetable { first_day: feeds[0].1.first_day, ..Default::default() };
+        let several = feeds.len() > 1;
+        for (name, tt) in feeds {
+            assert_eq!(tt.first_day, out.first_day, "feeds read from the same day on");
+            let named = |id: String| if several { format!("{name}_{id}") } else { id };
+            let feed = out.feeds.len() as u32;
+            let (stops, routes, patterns, profiles, trips, ids, texts, zones) = (
+                out.stops.len() as u32,
+                out.routes.len() as u32,
+                out.patterns.len() as u32,
+                out.profiles.len() as u32,
+                out.trips.len() as u32,
+                out.trip_ids.len() as u32,
+                out.texts.len() as u32,
+                out.zones.len() as u32,
+            );
+            out.stops.extend(tt.stops.into_iter().map(|s| Stop {
+                id: named(s.id),
+                parent: if s.parent == NONE { NONE } else { s.parent + stops },
+                feed,
+                ..s
+            }));
+            out.routes.extend(tt.routes.into_iter().map(|r| Route { id: named(r.id), zone: r.zone + zones, ..r }));
+            out.patterns.extend(tt.patterns.into_iter().map(|p| Pattern {
+                stops: p.stops.iter().map(|s| s + stops).collect(),
+                route: p.route + routes,
+                ..p
+            }));
+            out.profiles.extend(tt.profiles);
+            out.trips.extend(tt.trips.into_iter().map(|t| Trip {
+                pattern: t.pattern + patterns,
+                profile: t.profile + profiles,
+                id: t.id + ids,
+                sign: t.sign + texts,
+                ..t
+            }));
+            out.trip_ids.extend(tt.trip_ids.into_iter().map(named));
+            out.texts.extend(tt.texts);
+            out.zones.extend(tt.zones);
+            out.transfers.extend(tt.transfers.into_iter().map(|(a, b, t)| (a + stops, b + stops, t)));
+            out.parts.extend(tt.parts.into_iter().map(|p| Part {
+                trip: p.trip + trips,
+                id: p.id + ids,
+                sign: p.sign + texts,
+                route: p.route + routes,
+                ..p
+            }));
+            out.feeds.push(name);
         }
-        for (s, p) in tt.stops.iter_mut().zip(&parents) {
-            s.parent = stop_ids.get(p).copied().unwrap_or(NONE);
+        out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn days_and_dates() {
+        assert_eq!(day_number(19700101), 0);
+        for d in [20240229, 20270103, 20261231, 20000301] {
+            let (y, m, dd) = date(day_number(d));
+            assert_eq!((y * 10000 + m * 100 + dd) as u32, d);
         }
-        // routes
-        let mut route_ids: HashMap<Vec<u8>, u32> = HashMap::new();
-        let mut t = Table::open(&dir.join("routes.txt")).expect("routes.txt");
-        let c = ["route_id", "route_short_name", "route_type"].map(|n| t.col(n));
-        while t.next() {
-            route_ids.insert(t.get(c[0]).to_vec(), tt.routes.len() as u32);
-            tt.routes.push(Route { id: t.str(c[0]), name: t.str(c[1]), kind: t.num(c[2]).unwrap_or(3) });
-        }
-        // days
-        let mut services: HashMap<Vec<u8>, u64> = HashMap::new();
-        let day0 = tt.first_day;
-        if let Some(mut t) = Table::open(&dir.join("calendar.txt")) {
-            let week = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
-            let c = week.map(|n| t.col(n));
-            let (id, from, to) = (t.col("service_id"), t.col("start_date"), t.col("end_date"));
-            while t.next() {
-                let (a, b) = (day_number(t.num(from).unwrap()), day_number(t.num(to).unwrap()));
-                let mut m = 0u64;
-                for d in 0..days as i64 {
-                    let day = day0 + d;
-                    if day >= a && day <= b && t.num(c[(day + 3).rem_euclid(7) as usize]) == Some(1) {
-                        m |= 1 << d;
-                    }
-                }
-                services.insert(t.get(id).to_vec(), m);
-            }
-        }
-        if let Some(mut t) = Table::open(&dir.join("calendar_dates.txt")) {
-            let c = ["service_id", "date", "exception_type"].map(|n| t.col(n));
-            while t.next() {
-                let d = day_number(t.num(c[1]).unwrap()) - day0;
-                if (0..days as i64).contains(&d) {
-                    let m = services.entry(t.get(c[0]).to_vec()).or_default();
-                    if t.num(c[2]) == Some(1) { *m |= 1 << d } else { *m &= !(1 << d) }
-                }
-            }
-        }
-        // trips
-        struct Raw {
-            route: u32,
-            days: u64,
-        }
-        let mut trip_ids: HashMap<Vec<u8>, u32> = HashMap::new();
-        let mut raws = Vec::new();
-        let mut t = Table::open(&dir.join("trips.txt")).expect("trips.txt");
-        let c = ["trip_id", "route_id", "service_id"].map(|n| t.col(n));
-        while t.next() {
-            let days = services.get(t.get(c[2])).copied().unwrap_or(0);
-            if days == 0 {
-                continue;
-            }
-            trip_ids.insert(t.get(c[0]).to_vec(), raws.len() as u32);
-            raws.push(Raw { route: route_ids[t.get(c[1])], days });
-            tt.trip_ids.push(t.str(c[0]));
-        }
-        // stop times: rows of a trip are together, or the trip is split and that is reported
-        let mut t = Table::open(&dir.join("stop_times.txt")).expect("stop_times.txt");
-        let c = ["trip_id", "stop_sequence", "stop_id", "arrival_time", "departure_time", "pickup_type", "drop_off_type"]
-            .map(|n| t.col(n));
-        let (mut patterns, mut profiles) = (HashMap::new(), HashMap::new());
-        let mut done = vec![false; raws.len()];
-        let mut split = 0;
-        let mut current: Option<u32> = None;
-        let mut last_id: Vec<u8> = Vec::new();
-        let mut rows: Vec<(u32, u32, Option<i32>, Option<i32>, u8)> = Vec::new();
-        let mut finish = |tt: &mut Timetable, trip: u32, rows: &mut Vec<(u32, u32, Option<i32>, Option<i32>, u8)>| {
-            if std::mem::replace(&mut done[trip as usize], true) {
-                split += 1;
-                return;
-            }
-            rows.sort_unstable_by_key(|r| r.0);
-            if rows.len() < 2 {
-                return;
-            }
-            let mut times: Vec<Option<(i32, i32)>> =
-                rows.iter().map(|r| r.2.or(r.3).map(|a| (a, r.3.unwrap_or(a)))).collect();
-            // times between two given ones: evenly
-            let mut last = 0;
-            for i in 0..times.len() {
-                if let Some(b) = times[i] {
-                    if let Some(a) = times[last] {
-                        for j in last + 1..i {
-                            let t = a.1 + (b.0 - a.1) * (j - last) as i32 / (i - last) as i32;
-                            times[j] = Some((t, t));
-                        }
-                    }
-                    last = i;
-                }
-            }
-            if times.iter().any(|t| t.is_none()) {
-                return;
-            }
-            let start = times[0].unwrap().1;
-            let mut now = 0;
-            let profile: Box<[(i16, i16)]> = times
-                .iter()
-                .enumerate()
-                .map(|(i, t)| {
-                    let (a, d) = t.unwrap();
-                    let a = if i == 0 { 0 } else { (a - start).max(now) };
-                    let d = if i == 0 { 0 } else { (d - start).max(a) };
-                    now = d;
-                    (a as i16, d as i16)
-                })
-                .collect();
-            let raw = &raws[trip as usize];
-            let pattern = Pattern {
-                stops: rows.iter().map(|r| r.1).collect(),
-                flags: rows.iter().map(|r| r.4).collect(),
-                route: raw.route,
-            };
-            let pattern = intern(&mut patterns, &mut tt.patterns, pattern);
-            let profile = intern(&mut profiles, &mut tt.profiles, profile);
-            tt.trips.push(Trip { pattern, profile, start: start + utc, days: raw.days, id: trip });
-        };
-        while t.next() {
-            if t.get(c[0]) != last_id.as_slice() {
-                if let Some(trip) = current {
-                    finish(&mut tt, trip, &mut rows);
-                }
-                rows.clear();
-                last_id.clear();
-                last_id.extend_from_slice(t.get(c[0]));
-                current = trip_ids.get(&last_id).copied();
-            }
-            if current.is_some() {
-                let no = |col| (t.num(col) == Some(1)) as u8;
-                let flags = (no(c[5]) ^ 1) | (no(c[6]) ^ 1) << 1;
-                rows.push((
-                    t.num(c[1]).unwrap(),
-                    stop_ids[t.get(c[2])],
-                    minutes(t.get(c[3])),
-                    minutes(t.get(c[4])),
-                    flags,
-                ));
-            }
-        }
-        if let Some(trip) = current {
-            finish(&mut tt, trip, &mut rows);
-        }
-        if split > 0 {
-            eprintln!("{split} trips with rows in several places: only the first part read");
-        }
-        if let Some(mut t) = Table::open(&dir.join("transfers.txt")) {
-            let c = ["from_stop_id", "to_stop_id", "transfer_type", "min_transfer_time"].map(|n| t.col(n));
-            while t.next() {
-                let (Some(a), Some(b)) = (stop_ids.get(t.get(c[0])), stop_ids.get(t.get(c[1]))) else { continue };
-                if !matches!(t.num(c[2]), Some(3 | 4)) {
-                    tt.transfers.push((*a, *b, t.num(c[3]).unwrap_or(0)));
-                }
-            }
-        }
-        tt
     }
 }

@@ -3,7 +3,7 @@
 use std::collections::{HashMap, VecDeque};
 
 use crate::model::Timetable;
-use crate::net::Net;
+use crate::walks::Walks;
 
 /// Leaf cell per stop; the cell on level `l` (leaf = 0) is `leaf >> l`.
 pub struct Cells {
@@ -20,8 +20,10 @@ impl Cells {
     }
 }
 
-pub fn cut(tt: &Timetable, net: &Net, depth: u32) -> Cells {
-    let n = net.n_stops();
+/// Goes by all days of the timetable: a stop without service on the days looked at would land in some cell, away from
+/// the stops one walks to from it.
+pub fn cut(tt: &Timetable, walks: &Walks, depth: u32) -> Cells {
+    let n = tt.stops.len();
     let mut edges: HashMap<(u32, u32), u32> = HashMap::new();
     let mut add = |a: u32, b: u32, w: u32| {
         if a != b {
@@ -29,22 +31,22 @@ pub fn cut(tt: &Timetable, net: &Net, depth: u32) -> Cells {
         }
     };
     let mut weight = vec![0u64; n];
-    for l in &net.lines {
-        let stops = &net.stops[l.first as usize..(l.first + l.len) as usize];
-        for s in stops {
+    let mut runs = vec![0u32; tt.patterns.len()];
+    let mut days = 0;
+    for t in &tt.trips {
+        runs[t.pattern as usize] += t.days.count_ones();
+        days |= t.days;
+    }
+    for (p, runs) in tt.patterns.iter().zip(runs) {
+        for s in &p.stops {
             weight[*s as usize] += 1;
         }
-        for w in stops.windows(2) {
-            add(w[0], w[1], 4 + l.trips.min(200) / 8);
+        for w in p.stops.windows(2) {
+            add(w[0], w[1], 4 + (runs / days.count_ones()).min(200) / 8);
         }
     }
     // a cut walk would make every departure on both sides an entry of its own
-    for s in 0..n as u32 {
-        for (v, w) in net.walks_from(s) {
-            let _ = w;
-            add(s, *v, 100_000);
-        }
-    }
+    walks.1.iter().for_each(|(a, b, _)| add(*a, *b, 100_000));
     let list: Vec<((u32, u32), u32)> = edges.into_iter().collect();
     let mut adj: Vec<Vec<(u32, u32)>> = vec![Vec::new(); n];
     for ((a, b), w) in list {

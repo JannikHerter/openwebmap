@@ -18,10 +18,11 @@ pub struct Run {
 #[derive(Default)]
 pub struct Live(pub HashMap<(u32, i32), Option<Run>>);
 
-fn planned(tt: &Timetable, trip: u32) -> Run {
+fn planned(tt: &Timetable, trip: u32, day: i32) -> Run {
     let t = &tt.trips[trip as usize];
+    let start = tt.start(t, day);
     Run {
-        times: tt.profiles[t.profile as usize].iter().map(|(a, d)| (t.start + *a as i32, t.start + *d as i32)).collect(),
+        times: tt.profiles[t.profile as usize].iter().map(|(a, d)| (start + *a as i32, start + *d as i32)).collect(),
         flags: tt.patterns[t.pattern as usize].flags.clone(),
     }
 }
@@ -56,7 +57,7 @@ impl Live {
                 live.0.insert((*trip, day), None);
                 continue;
             }
-            let mut run = planned(tt, *trip);
+            let mut run = planned(tt, *trip, day);
             let stops = &tt.patterns[tt.trips[*trip as usize].pattern as usize].stops;
             let (mut at, mut late) = (0, 0);
             for u in f[3].split(';').filter(|u| !u.is_empty()) {
@@ -103,7 +104,7 @@ impl Live {
                     live.0.insert((i as u32, day), None);
                 } else if throw < 2 + share {
                     let late = (-mean * ((dice.below(1 << 20) + 1) as f64 / (1 << 20) as f64).ln()).min(120.0);
-                    let mut run = planned(tt, i as u32);
+                    let mut run = planned(tt, i as u32, day);
                     let from = dice.below(run.times.len());
                     // builds up over five stops
                     for (k, x) in run.times[from..].iter_mut().enumerate() {
@@ -132,7 +133,7 @@ impl Live {
             let pattern = tt.trips[*trip as usize].pattern;
             let mut steps = Vec::new();
             if let Some(run) = run {
-                let plan = planned(tt, *trip);
+                let plan = planned(tt, *trip, day as i32);
                 let mut late = 0;
                 for (i, (now, then)) in run.times.iter().zip(&plan.times).enumerate() {
                     let (a, d) = (now.0 - then.0, now.1 - then.1);

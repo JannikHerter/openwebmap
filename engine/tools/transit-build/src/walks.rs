@@ -18,8 +18,10 @@ pub fn haversine(a: (f64, f64), b: (f64, f64)) -> f64 {
     2.0 * 6_371_000.0 * s.sqrt().asin()
 }
 
-/// Minutes to change at each stop, and (from, to, minutes) between served stops.
-pub fn links(tt: &Timetable, link: f64) -> (Vec<i16>, Vec<(u32, u32, i16)>) {
+/// Minutes to change at each stop, and (from, to, minutes) between served stops, ascending.
+pub type Walks = (Vec<i16>, Vec<(u32, u32, i16)>);
+
+pub fn links(tt: &Timetable, link: f64) -> Walks {
     let n = tt.stops.len();
     let mut change: Vec<i16> = vec![i16::MAX; n];
     let mut edges: HashMap<(u32, u32), i32> = HashMap::new();

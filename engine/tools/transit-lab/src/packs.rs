@@ -19,7 +19,7 @@ pub fn run(tt: &Timetable, depth: u32, days: &str, each: usize) {
     let walks = walks::links(tt, 100.0);
     let days: Vec<i32> = days.split(',').map(|d| d.parse().unwrap()).collect();
     let nets: Vec<Net> = days.iter().map(|d| Net::new(tt, *d, &walks, &Live::default())).collect();
-    let cells = partition::cut(tt, &nets[0], depth);
+    let cells = partition::cut(tt, &walks, depth);
     let keep = std::env::var("KEEP").expect("KEEP: where to keep the ranks");
     let name = |d: &i32| format!("{keep}-{depth}-{d}.bin");
     let ranks: Vec<_> = days
@@ -30,7 +30,7 @@ pub fn run(tt: &Timetable, depth: u32, days: &str, each: usize) {
     let need = Need::new(tt, &nets.iter().zip(&ranks).collect::<Vec<_>>());
     let file = format!("{keep}.pack");
     let (built, numbers) =
-        write(std::io::BufWriter::new(File::create(&file).unwrap()), tt, &nets[0], &cells, &need, crate::given("DAYS", 60), -60)
+        write(std::io::BufWriter::new(File::create(&file).unwrap()), tt, &walks, &cells, &need)
             .unwrap();
     println!("{file}: {} bytes, root {}", built.len, built.len - built.root);
 

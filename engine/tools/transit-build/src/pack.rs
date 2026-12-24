@@ -12,6 +12,7 @@ use crate::model::{NONE, Timetable};
 use crate::net::Net;
 use crate::partition::Cells;
 use crate::ranks::Ranks;
+use crate::walks::Walks;
 
 /// Highest level on which getting on / off is needed, per pattern and stop, over all its trips and the days given.
 /// `None`: runs on none of those days.
@@ -39,26 +40,7 @@ impl Need {
 /// Patterns that are one line for the search.
 fn like(tt: &Timetable, pattern: u32) -> Key<'_> {
     let p = &tt.patterns[pattern as usize];
-    (&p.stops, &p.flags, tt.routes[p.route as usize].kind)
-}
-
-/// Classes as our apps know them (nigiri's `clasz`) of a GTFS route type.
-pub fn class(kind: u32) -> u8 {
-    match kind {
-        1100..=1199 => 0,
-        101 => 1,
-        102 => 2,
-        200..=299 => 3,
-        105 => 4,
-        103 | 104 => 5,
-        2 | 100 | 106 | 107 => 6,
-        109 | 300..=399 => 7,
-        1 | 400..=699 => 8,
-        0 | 5 | 900..=999 => 9,
-        3 | 11 | 700..=899 => 10,
-        4 | 1000..=1099 | 1200..=1299 => 11,
-        _ => 12,
-    }
+    (&p.stops, &p.flags, tt.routes[p.route as usize].class as u32)
 }
 
 /// What the numbers in the pack mean.
@@ -95,8 +77,7 @@ impl Numbers {
     }
 }
 
-/// `utc`: the minutes that were added to the timetable's local times when it was read.
-pub fn write<W: Write>(out: W, tt: &Timetable, net: &Net, cells: &Cells, need: &Need, count: u32, utc: i32) -> io::Result<(Built, Numbers)> {
+pub fn write<W: Write>(out: W, tt: &Timetable, walks: &Walks, cells: &Cells, need: &Need) -> io::Result<(Built, Numbers)> {
     let numbers = Numbers::new(tt);
     let mut use_of: HashMap<u64, u32> = HashMap::new();
     tt.trips.iter().for_each(|t| *use_of.entry(t.days).or_default() += 1);
@@ -108,9 +89,9 @@ pub fn write<W: Write>(out: W, tt: &Timetable, net: &Net, cells: &Cells, need: &
     pack.section(INFO, 1, Kind::Dense, Codec::Deflate);
     let days = Days {
         first: tt.first_day as i32,
-        count,
+        count: tt.zones[0].len() as u32,
         depth: cells.depth,
-        zones: vec![vec![-utc as i16; count as usize]],
+        zones: tt.zones.clone(),
         sets: sets.iter().map(|s| s.0).collect(),
     };
     pack.block(0, &days.write())?;
@@ -123,7 +104,7 @@ pub fn write<W: Write>(out: W, tt: &Timetable, net: &Net, cells: &Cells, need: &
             let stop = &tt.stops[*s as usize];
             stops::Stop {
                 name: stop.name.clone(),
-                platform: String::new(),
+                platform: stop.platform.clone(),
                 lat: (stop.lat * 1e5).round() as i32,
                 lon: (stop.lon * 1e5).round() as i32,
                 cell: cells.leaf[*s as usize],
@@ -157,12 +138,12 @@ pub fn write<W: Write>(out: W, tt: &Timetable, net: &Net, cells: &Cells, need: &
     pack.section(CELLS, 1, Kind::Keyed, Codec::Deflate);
     for (key, mut parts) in content {
         parts.sort_unstable_by_key(|p| p.0);
-        pack.block(key, &block(tt, net, &numbers, &set_no, &parts, utc).write())?;
+        pack.block(key, &block(tt, walks, &numbers, &set_no, &parts).write())?;
     }
     Ok((pack.finish()?, numbers))
 }
 
-fn block(tt: &Timetable, net: &Net, numbers: &Numbers, set_no: &HashMap<u64, u32>, parts: &[(u32, u32, Vec<(u16, u8)>)], utc: i32) -> CellBlock {
+fn block(tt: &Timetable, walks: &Walks, numbers: &Numbers, set_no: &HashMap<u64, u32>, parts: &[(u32, u32, Vec<(u16, u8)>)]) -> CellBlock {
     let stop_of = |p: u32, i: u16| tt.patterns[p as usize].stops[i as usize];
     let mut stops: Vec<u32> = parts.iter().flat_map(|(_, p, c)| c.iter().map(|c| stop_of(*p, c.0))).collect();
     stops.sort_unstable_by_key(|s| numbers.stop[*s as usize]);
@@ -171,11 +152,13 @@ fn block(tt: &Timetable, net: &Net, numbers: &Numbers, set_no: &HashMap<u64, u32
     let mut out = CellBlock { walk_first: vec![0], ..Default::default() };
     for s in &stops {
         out.stops.push(numbers.stop[*s as usize]);
-        out.change.push(net.change[*s as usize].max(0) as u16);
-        let mut walks: Vec<Walk> =
-            net.walks_from(*s).iter().map(|w| Walk { to: numbers.stop[w.0 as usize], minutes: w.1 as u16 }).collect();
-        walks.sort_unstable_by_key(|w| w.to);
-        out.walks.extend(walks);
+        out.change.push(walks.0[*s as usize].max(0) as u16);
+        let first = walks.1.partition_point(|w| w.0 < *s);
+        let from_here = walks.1[first..].iter().take_while(|w| w.0 == *s);
+        let mut list: Vec<Walk> =
+            from_here.map(|w| Walk { to: numbers.stop[w.1 as usize], minutes: w.2 as u16 }).collect();
+        list.sort_unstable_by_key(|w| w.to);
+        out.walks.extend(list);
         out.walk_first.push(out.walks.len() as u32);
     }
     for (line, p, columns) in parts {
@@ -193,14 +176,14 @@ fn block(tt: &Timetable, net: &Net, numbers: &Numbers, set_no: &HashMap<u64, u32
                 profiles.0.extend_from_slice(row);
                 next
             });
-            Trip { number: number as u32, start: t.start - utc + base as i32, profile, days: set_no[&t.days], able: 0 }
+            Trip { number: number as u32, start: t.start + base as i32, profile, days: set_no[&t.days], able: t.able }
         });
         let trips = trips.collect();
         out.lines.push(Line {
             number: *line,
             route: pattern.route,
-            class: class(tt.routes[pattern.route as usize].kind),
-            zone: 0,
+            class: tt.routes[pattern.route as usize].class,
+            zone: tt.routes[pattern.route as usize].zone as u8,
             columns: columns
                 .iter()
                 .map(|(i, flags)| Column { stop: place[&stop_of(*p, *i)], pos: *i, flags: *flags })
