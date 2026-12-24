@@ -25,8 +25,8 @@ pub struct ManyJob {
     to: Vec<Point>,
     from: Option<Option<End>>,
     ends: Vec<Option<Rc<Option<End>>>>,
-    /// The destinations on the start's own roads: each is a route of its own.
-    close: BTreeMap<usize, RouteJob>,
+    /// The destinations on the start's own roads: each is a route of its own. Known once all ends are.
+    close: Option<BTreeMap<usize, RouteJob>>,
     found: Vec<Option<Option<Trip>>>,
 }
 
@@ -50,7 +50,7 @@ impl ManyJob {
             to: ask.to,
             from: None,
             ends: vec![None; n],
-            close: BTreeMap::new(),
+            close: None,
             found: vec![None; n],
         }
     }
@@ -60,12 +60,12 @@ impl ManyJob {
         self.find_ends(s)?;
         let Some(Some(from)) = &self.from else { return Ok(vec![None; self.to.len()]) };
         // the destinations next to the start don't wait for the others
-        let close = self.close.iter_mut().map(|(&i, job)| Ok((i, job.run(s)?)));
-        let close = gather(close);
+        let own = self.close.get_or_insert_default();
+        let close = gather(own.iter_mut().map(|(&i, job)| Ok((i, job.run(s)?))));
         let mut open: Vec<(usize, &End)> = Vec::new();
         for (i, to) in self.ends.iter().enumerate() {
             let to = to.as_deref().and_then(|e| e.as_ref());
-            open.extend(to.filter(|_| !self.close.contains_key(&i)).map(|to| (i, to)));
+            open.extend(to.filter(|_| !own.contains_key(&i)).map(|to| (i, to)));
         }
         for more in MORE.iter().map(Some).chain([None]) {
             open.retain(|x| self.found[x.0].is_none());
@@ -95,6 +95,9 @@ impl ManyJob {
     /// The search around the start and around every destination. Those around destinations are kept for the next
     /// question: the same places from somewhere else cost next to nothing.
     fn find_ends(&mut self, s: &Store) -> Result<(), Stop> {
+        if self.close.is_some() {
+            return Ok(());
+        }
         let car = self.one.ask.car;
         for (end, &at) in self.ends.iter_mut().zip(&self.to) {
             if end.is_none() {
@@ -102,9 +105,6 @@ impl ManyJob {
             }
         }
         let left: Vec<usize> = (0..self.to.len()).filter(|&i| self.ends[i].is_none()).collect();
-        if self.from.is_some() && left.is_empty() {
-            return Ok(());
-        }
         let start = self.one.ask.from;
         let places: Vec<Point> = left.iter().map(|&i| self.to[i]).chain([start]).collect();
         self.one.data.prefetch_ends(s, &places);
@@ -137,12 +137,14 @@ impl ManyJob {
                 || from.sides.iter().any(|x| to.sides.iter().any(|y| x.0 == y.0))
                 || (from.snap.block, from.snap.edge) == (to.snap.block, to.snap.edge)
         };
+        let mut close = BTreeMap::new();
         for (i, end) in self.ends.iter().enumerate() {
             if end.as_deref().and_then(|e| e.as_ref()).is_some_and(same) {
                 let ask = Request { to: self.to[i], ..self.one.ask.clone() };
-                self.close.insert(i, RouteJob::new(self.one.data.clone(), ask));
+                close.insert(i, RouteJob::new(self.one.data.clone(), ask));
             }
         }
+        self.close = Some(close);
         Ok(())
     }
 

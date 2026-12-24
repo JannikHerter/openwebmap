@@ -8,7 +8,7 @@ use owm_route::route::many::{Many, ManyJob};
 use owm_route::route::{Request, Route, RouteJob};
 use owm_route::states::Roads;
 use owm_store::cell::{self, Key};
-use owm_store::{PackWriter, Trailer, retry};
+use owm_store::{Job, PackWriter, Step, Trailer, retry};
 use route_build::packs::Files;
 use route_build::util::Rng;
 use route_build::{graph, tree};
@@ -344,7 +344,7 @@ fn times_to_many_places_are_those_of_the_routes() {
         let (t, folder) = build(seed);
         let mut files = Files::open(&folder);
         let mut rng = Rng(seed + 300);
-        let (mut some, mut close) = (0, 0);
+        let (mut some, mut close, mut waited) = (0, 0, 0);
         for i in 0..12 {
             let mut near = |p: Point, far: usize| {
                 let mut by = |v: i32| v + rng.below(2 * far) as i32 - far as i32;
@@ -363,8 +363,17 @@ fn times_to_many_places_are_those_of_the_routes() {
                 .collect();
             let car = Car::default();
             let ask = Many { from, to: to.clone(), car };
-            let all = files.ask(&mut ManyJob::new(files.data.clone(), ask)).unwrap().0;
+            let all = files.ask(&mut ManyJob::new(files.data.clone(), ask.clone())).unwrap().0;
             assert_eq!(all.len(), to.len());
+
+            // and the same if another question finds the places while this one waits for them
+            let mut both = Files::open(&folder);
+            let data = both.data.clone();
+            both.ask(&mut RouteJob::new(data.clone(), Request { from, to: from, car })).unwrap();
+            let mut first = ManyJob::new(data.clone(), ask.clone());
+            waited += usize::from(matches!(first.step(&both.store), Step::Load));
+            both.ask(&mut ManyJob::new(data, Many { from: t.at[0], ..ask })).unwrap();
+            assert_eq!(both.ask(&mut first).unwrap().0, all);
             for (k, (trip, to)) in all.into_iter().zip(to).enumerate() {
                 let ask = Request { from, to, car };
                 let one = files.ask(&mut RouteJob::new(files.data.clone(), ask.clone())).unwrap().0;
@@ -393,7 +402,7 @@ fn times_to_many_places_are_those_of_the_routes() {
             }
         }
         println!("town {seed}: {some} times, {close} of them close");
-        assert!(some > 100 && close > 40);
+        assert!(some > 100 && close > 40 && waited > 6);
     }
 }
 

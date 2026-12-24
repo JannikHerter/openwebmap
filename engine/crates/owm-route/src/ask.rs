@@ -5,7 +5,8 @@
 //! {"release": "…", "live": null, "route": {"time": 1409.2, "length": 19736, "cost": 1691.9, "line": "…"}, "work": …}
 //! ```
 //!
-//! For the times to several places at once (at most [`MOST`]), without the ways, `to` has all their coordinates:
+//! For the times to several places at once (at most [`MOST`]), without the ways, `to` has all their coordinates.
+//! They are for the usual car: a `top_speed` is refused.
 //!
 //! ```text
 //! {"from": [6.1296, 49.6116], "to": [5.98, 49.4958, 6.07, 49.52]}
@@ -80,7 +81,12 @@ pub fn parse(text: &str) -> Result<Many, String> {
             _ => return Err(format!("{} is unknown", name.escape_default().to_string().replace('\\', ""))),
         }
     }
-    Ok(Many { from: from.ok_or("from is missing")?, to: to.ok_or("to is missing")?, car })
+    let (from, to) = (from.ok_or("from is missing")?, to.ok_or("to is missing")?);
+    // the hierarchy's times are the usual car's, and only a route works them out again
+    if to.len() != 1 && car != Car::default() {
+        return Err("top_speed needs a single destination".into());
+    }
+    Ok(Many { from, to, car })
 }
 
 /// Google's encoded polyline, with six digits.
@@ -209,6 +215,7 @@ mod tests {
             ("{\"from\":[1,2],\"to\":[1,2,3]}", "to is wrong"),
             ("{\"from\":[1,2],\"to\":[1,2],\"avoid\":1}", "avoid is unknown"),
             ("{\"from\":[1,nan]}", "not a question"),
+            ("{\"from\":[1,2],\"to\":[1,2,3,4],\"top_speed\":100}", "top_speed needs a single destination"),
         ];
         for (text, why) in wrong {
             assert_eq!(parse(text).unwrap_err(), why, "{text}");
