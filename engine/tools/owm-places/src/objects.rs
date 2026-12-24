@@ -85,15 +85,26 @@ impl Raw {
         if rows.is_empty() && !thing::uses(&tags).any() {
             return None;
         }
-        let (lines, id) = (&self.lines, id_of(self.id));
+        let lines = &self.lines;
         let bounds = middle::bounds(lines)?;
         let center = if self.area { middle::of_area(lines)? } else { middle::of_lines(lines)? };
+        Some(Object { thing: self.shaped(tags)?, center, bounds, admin_level, rows })
+    }
+
+    /// Only what others' addresses can depend on, if they do.
+    pub fn evidence(&self) -> Option<Thing> {
+        let tags = thing::Tags::new(self.tags.iter());
+        if thing::uses(&tags).any() { self.shaped(tags) } else { None }
+    }
+
+    fn shaped(&self, tags: thing::Tags) -> Option<Thing> {
+        let (lines, id) = (&self.lines, id_of(self.id));
         let shape = match id {
-            Id::Node(_) => Shape::Point(spot(&bounds.0)),
+            Id::Node(_) => Shape::Point(spot(lines.first()?.first()?)),
             _ if self.area => Shape::Area(spots(lines)),
             _ => Shape::Lines(spots(lines)),
         };
-        Some(Object { thing: Thing { id, tags, shape }.settle(), center, bounds, admin_level, rows })
+        Some(Thing { id, tags, shape }.settle())
     }
 }
 

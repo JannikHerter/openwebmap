@@ -31,6 +31,7 @@ use serde_json::{Value, json};
 use crate::compute::{Knowledge, countries, first_line};
 use crate::dump;
 use crate::importance::Views;
+use crate::middle;
 use crate::objects::{Object, Raw, group, id_of};
 use crate::postcodes::{Key, Sum, stated};
 
@@ -76,13 +77,7 @@ fn home_of(lines: &[Vec<Pos>]) -> Option<Cell> {
 
 /// Where a village is found: everywhere it reaches.
 fn settlement_home(raw: &Raw) -> Option<Cell> {
-    thing::uses(&thing::Tags::new(raw.tags.iter()))
-        .settlement
-        .then(|| raw.object())??
-        .thing
-        .reach()
-        .map(world)
-        .map(Cell::home)
+    Item::new(raw).filter(|i| i.settlement).map(|i| Cell::home(world(i.reach)))
 }
 
 /// Where a relation about a street is: its ways and tagged nodes.
@@ -264,21 +259,38 @@ fn encode_sums(sums: &Sums) -> io::Result<Vec<u8>> {
     pack(&out.0)
 }
 
+/// Something others' addresses can depend on, and where.
 struct Item {
-    object: Object,
-    /// Where its address comes from.
-    looks_at: geo::Bounds,
-    /// Where others can depend on it.
-    reach: Option<geo::Bounds>,
+    thing: Thing,
+    reach: geo::Bounds,
     settlement: bool,
 }
 
 impl Item {
     fn new(raw: &Raw) -> Option<Item> {
-        let object = raw.object()?;
-        let (looks_at, reach) = (object.thing.looks_at()?, object.thing.reach());
-        let settlement = thing::uses(&object.thing.tags).settlement;
-        Some(Item { object, looks_at, reach, settlement })
+        let thing = raw.evidence()?;
+        let settlement = thing::uses(&thing.tags).settlement;
+        Some(Item { reach: thing.reach()?, settlement, thing })
+    }
+}
+
+/// What an update asks again of a piece.
+struct Again<'a> {
+    objects: &'a BTreeSet<ObjId>,
+    felt: Vec<geo::Bounds>,
+}
+
+impl Again<'_> {
+    /// Whether it can be one of them, told from its box alone.
+    fn may_have(&self, raw: &Raw) -> bool {
+        self.objects.contains(&raw.id)
+            || middle::bounds(&raw.lines)
+                .and_then(|(a, b)| Bounds::of([a.into(), b.into()]))
+                .is_some_and(|b| self.felt.iter().any(|f| world(*f).meets(b)))
+    }
+
+    fn has(&self, raw: &Raw, looks_at: geo::Bounds) -> bool {
+        self.objects.contains(&raw.id) || self.felt.iter().any(|f| f.meets(looks_at))
     }
 }
 
@@ -293,20 +305,22 @@ impl Near<'_> {
         if let Some(items) = self.items.get(&(section, cell)) {
             return Ok(items.clone());
         }
-        let items: Vec<Item> = if section == Section::Objects {
-            let block = self.store.objects(cell)?;
-            let nodes = block.nodes.values().filter(|n| !n.tags.is_empty());
-            let ways = block.ways.values().filter_map(Raw::of_way);
-            nodes.map(Raw::of_node).chain(ways).filter_map(|raw| Item::new(&raw)).collect()
-        } else {
-            raws(self.store, section, cell)?.values().filter_map(Item::new).collect()
-        };
+        let items: Vec<Item> = self.raws(section, cell)?.iter().filter_map(Item::new).collect();
         if self.items.len() >= MOST {
             self.items.clear();
         }
         let items = Rc::new(items);
         self.items.insert((section, cell), items.clone());
         Ok(items)
+    }
+
+    fn raws(&self, section: Section, cell: Cell) -> io::Result<Vec<Raw>> {
+        if section != Section::Objects {
+            return Ok(raws(self.store, section, cell)?.into_values().collect());
+        }
+        let block = self.store.objects(cell)?;
+        let nodes = block.nodes.values().filter(|n| !n.tags.is_empty()).map(Raw::of_node);
+        Ok(nodes.chain(block.ways.values().filter_map(Raw::of_way)).collect())
     }
 
     /// The blocks with everything that can touch `b`.
@@ -342,10 +356,8 @@ impl Near<'_> {
         }
         let things = || {
             let all = blocks.iter().flat_map(|(s, b)| b.iter().map(move |i| (*s, i)));
-            let felt = all.filter(|(s, i)| {
-                i.settlement == (*s == Section::Settlements) && i.reach.is_some_and(|r| r.meets(b))
-            });
-            felt.map(|(_, i)| &i.object.thing)
+            let felt = all.filter(|(s, i)| i.settlement == (*s == Section::Settlements) && i.reach.meets(b));
+            felt.map(|(_, i)| &i.thing)
         };
         // only villages, borders and streets are parts of an address
         let named = things().filter(|t| {
@@ -362,36 +374,41 @@ impl Near<'_> {
         then(&know)
     }
 
-    /// What is written about those of a piece's objects that `which` picks.
+    /// What is written about a piece's objects: all of them, or some again.
     fn ask(
         &mut self,
         piece: Cell,
         settings: &Settings,
-        which: impl Fn(&Item) -> bool,
+        only: Option<Again>,
     ) -> io::Result<BTreeMap<ObjId, Written>> {
-        let mut own = vec![];
-        for (section, cell) in self.own(piece) {
-            own.push(self.items(section, cell)?);
-        }
         // Large objects have a large piece in common, but look at places far from each other
-        let mut asked: BTreeMap<Cell, Vec<&Item>> = BTreeMap::new();
-        for item in own.iter().flat_map(|b| b.iter()).filter(|i| i.object.is_asked() && which(i)) {
-            let part = if piece.parts().0 < PIECE { piece_at(item.looks_at.min) } else { piece };
-            asked.entry(part).or_default().push(item);
+        let mut asked: BTreeMap<Cell, Vec<(geo::Bounds, Object)>> = BTreeMap::new();
+        for (section, cell) in self.own(piece) {
+            for raw in self.raws(section, cell)? {
+                if only.as_ref().is_some_and(|o| !o.may_have(&raw)) {
+                    continue;
+                }
+                let Some(object) = raw.object().filter(Object::is_asked) else { continue };
+                let Some(looks_at) = object.thing.looks_at() else { continue };
+                if only.as_ref().is_none_or(|o| o.has(&raw, looks_at)) {
+                    let part = if piece.parts().0 < PIECE { piece_at(looks_at.min) } else { piece };
+                    asked.entry(part).or_default().push((looks_at, object));
+                }
+            }
         }
         let mut all = BTreeMap::new();
-        for items in asked.into_values() {
-            let Some(b) = items.iter().map(|i| i.looks_at).reduce(both) else { continue };
+        for objects in asked.into_values() {
+            let Some(b) = objects.iter().map(|o| o.0).reduce(both) else { continue };
             self.know(b, settings, |know| {
-                for item in items {
-                    let Some(answer) = know.answer(&item.object) else { continue };
+                for (_, object) in objects {
+                    let Some(answer) = know.answer(&object) else { continue };
                     let mut written = Written::default();
-                    for line in know.lines(&item.object, &answer) {
+                    for line in know.lines(&object, &answer) {
                         dump::write(&line, &mut written.lines)?;
                     }
-                    written.stated = stated(&item.object.thing, &answer.country);
+                    written.stated = stated(&object.thing, &answer.country);
                     if written != Written::default() {
-                        all.insert(obj_id(item.object.thing.id), written);
+                        all.insert(obj_id(object.thing.id), written);
                     }
                 }
                 Ok(())
@@ -489,8 +506,8 @@ struct Wide {
 impl Wide {
     /// `there`: it is there now, or was before.
     fn raw(&mut self, raw: &Raw, there: bool) {
-        let shape = (raw.id.kind == Kind::Relation).then(|| home_of(&raw.lines)).flatten();
-        let places = [(Section::Shapes, shape), (Section::Settlements, settlement_home(raw))];
+        let shape = (raw.id.kind == Kind::Relation && raw.object().is_some()).then(|| home_of(&raw.lines));
+        let places = [(Section::Shapes, shape.flatten()), (Section::Settlements, settlement_home(raw))];
         for (section, cell) in places.into_iter().filter_map(|(s, c)| Some((s, c?))) {
             self.raws.entry((section, cell)).or_default().insert(raw.id, there.then(|| raw.clone()));
         }
@@ -534,7 +551,7 @@ pub fn build(store: &mut Store, settings: &Settings) -> io::Result<()> {
     let mut reader = Reader::new(store, tiles::context());
     for block in numbers(store, Section::Relations) {
         for r in store.relations(block)?.values() {
-            if let Some(raw) = Raw::of_relation(r, |way| reader.way(way))?.filter(|r| r.object().is_some()) {
+            if let Some(raw) = Raw::of_relation(r, |way| reader.way(way))? {
                 wide.raw(&raw, true);
             }
             if group(r).is_some()
@@ -559,7 +576,7 @@ pub fn build(store: &mut Store, settings: &Settings) -> io::Result<()> {
     let pieces: BTreeSet<Cell> = cells.into_iter().map(|c| Cell(c).up_to(PIECE)).collect();
     let pieces: Vec<Cell> = pieces.into_iter().collect();
     let asked = on_all_cores(store, &pieces, |near, piece| {
-        let records = Records { objects: near.ask(*piece, settings, |_| true)?, ..Records::default() };
+        let records = Records { objects: near.ask(*piece, settings, None)?, ..Records::default() };
         let stated: Vec<_> = records.objects.values().filter_map(|w| w.stated.clone()).collect();
         Ok((records.encode()?, stated))
     })?;
@@ -685,7 +702,8 @@ struct Touched {
 }
 
 /// What others' records are made of: what the rules read, and what is written with an address.
-fn evidence(t: &Thing) -> Option<(Thing, Vec<String>)> {
+fn evidence(raw: &Raw) -> Option<(Thing, Vec<String>)> {
+    let t = raw.evidence()?;
     let written = t.tags.iter().filter(|(k, _)| k.starts_with("name") || k.starts_with("ISO3166"));
     let u = thing::uses(&t.tags);
     let written = written.filter(|_| u.area || u.settlement || u.road);
@@ -715,15 +733,10 @@ fn touched(store: &Store, delta: &Delta) -> io::Result<Touched> {
     for id in ids {
         let (old, new) = (raw(&mut before, id)?, raw(&mut now, id)?);
         if old != new {
-            let with_item = |r: Option<Raw>| r.and_then(|r| Item::new(&r).map(|i| (r, i)));
-            let (old, new) = (with_item(old), with_item(new));
-            let evidence = |i: &Option<(Raw, Item)>| i.as_ref().and_then(|(_, i)| evidence(&i.object.thing));
-            let is_felt = evidence(&old) != evidence(&new);
-            for (raw, item, there) in
-                [(old, false), (new, true)].into_iter().filter_map(|(o, there)| o.map(|(r, i)| (r, i, there)))
-            {
+            let is_felt = old.as_ref().and_then(evidence) != new.as_ref().and_then(evidence);
+            for (raw, there) in [(old, false), (new, true)].into_iter().filter_map(|(o, t)| Some((o?, t))) {
                 touched.wide.raw(&raw, there);
-                touched.felt.extend(item.reach.filter(|_| is_felt));
+                touched.felt.extend(Item::new(&raw).filter(|_| is_felt).map(|i| i.reach));
                 let piece = home_of(&raw.lines).ok_or_else(|| broken("shapes"))?.up_to(PIECE);
                 touched.objects.entry(piece).or_default().insert(id);
             }
@@ -740,9 +753,9 @@ fn touched(store: &Store, delta: &Delta) -> io::Result<Touched> {
             }
             for member in r.members.iter().filter(|_| !same) {
                 let Some(raw) = raw(reader, member.object)? else { continue };
-                if let (Some(cell), Some(item)) = (home_of(&raw.lines), Item::new(&raw)) {
+                if let Some(cell) = home_of(&raw.lines) {
                     touched.objects.entry(cell.up_to(PIECE)).or_default().insert(member.object);
-                    touched.felt.extend(item.reach);
+                    touched.felt.extend(Item::new(&raw).map(|i| i.reach));
                 }
             }
         }
@@ -767,9 +780,7 @@ pub fn update(store: &mut Store, delta: &Delta, settings: &Settings) -> io::Resu
         let own = objects.get(piece).unwrap_or(&none);
         let around = places::reach(*piece);
         let felt: Vec<geo::Bounds> = felt.iter().copied().filter(|f| world(*f).meets(around)).collect();
-        let is =
-            |i: &Item| own.contains(&obj_id(i.object.thing.id)) || felt.iter().any(|f| f.meets(i.looks_at));
-        let new = near.ask(*piece, settings, is)?;
+        let new = near.ask(*piece, settings, Some(Again { objects: own, felt }))?;
         let old = Records::read(near.store, *piece)?;
         let mut all = old.clone();
         // (what is asked and has nothing now had nothing before, unless it changed itself)
@@ -779,11 +790,14 @@ pub fn update(store: &mut Store, delta: &Delta, settings: &Settings) -> io::Resu
         let sides =
             ids.into_iter().map(|id| (id, [old.objects.get(&id).cloned(), all.objects.get(&id).cloned()]));
         let changed: Vec<(ObjId, [Option<Written>; 2])> = sides.filter(|(_, [a, b])| a != b).collect();
-        Ok((all.encode()?, changed))
+        // most are as they were
+        Ok((if changed.is_empty() { None } else { Some(all.encode()?) }, changed))
     })?;
     let (mut changes, mut counted) = (Changes::new(), Counted::default());
     for (piece, (block, changed)) in pieces.iter().zip(asked) {
-        store.kv.put((Section::Records, piece.0), block)?;
+        if let Some(block) = block {
+            store.kv.put((Section::Records, piece.0), block)?;
+        }
         for (id, [old, new]) in changed {
             counted.old.extend(old.iter().filter_map(|w| w.stated.clone()));
             counted.new.extend(new.iter().filter_map(|w| w.stated.clone()));
@@ -812,4 +826,177 @@ pub fn export(store: &Store, mut out: impl io::Write) -> io::Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use owm_living::apply::apply;
+    use owm_living::build::build_from;
+    use owm_living::model::{Member, Node, Object as Osm, Way};
+    use owm_living::osc::Change;
+    use owm_living::pbf::Header;
+    use owm_living::store::compare;
+
+    // (names that differ: a change that is missed has to be seen)
+    const NODES: [&[(&str, &str)]; 9] = [
+        &[("addr:housenumber", "7"), ("addr:street", "Weg"), ("addr:postcode", "4790")],
+        &[("addr:housenumber", "8"), ("addr:street", "Gasse"), ("addr:postcode", "4791"), ("shop", "bakery")],
+        &[("addr:housenumber", "9")],
+        &[("addr:postcode", "4790")],
+        &[("place", "village"), ("name", "Dorf")],
+        &[("place", "village"), ("name", "Ort"), ("name:fr", "Lieu")],
+        &[("place", "hamlet"), ("name", "Weiler")],
+        &[("amenity", "restaurant"), ("name", "Zur Post")],
+        &[],
+    ];
+    const WAYS: [&[(&str, &str)]; 8] = [
+        &[("highway", "residential"), ("name", "Weg")],
+        &[("highway", "residential"), ("name", "Gasse"), ("name:fr", "Ruelle")],
+        &[("building", "yes"), ("addr:housenumber", "3"), ("addr:postcode", "4790")],
+        &[("building", "yes")],
+        &[("place", "village"), ("name", "Neudorf")],
+        &[("waterway", "river"), ("name", "Bach")],
+        &[("amenity", "school"), ("name", "Schule")],
+        &[],
+    ];
+    const RELATIONS: [&[(&str, &str)]; 6] = [
+        &[("type", "boundary"), ("boundary", "administrative"), ("admin_level", "8"), ("name", "Gemeinde")],
+        &[("type", "boundary"), ("boundary", "administrative"), ("admin_level", "6"), ("name", "Kreis")],
+        &[("type", "boundary"), ("boundary", "postal_code"), ("postal_code", "4799")],
+        &[("type", "multipolygon"), ("building", "yes"), ("addr:housenumber", "5"), ("addr:street", "Weg")],
+        &[("type", "associatedStreet"), ("name", "Weg")],
+        &[("type", "waterway"), ("waterway", "river"), ("name", "Bach")],
+    ];
+
+    struct Random(u64);
+
+    impl Random {
+        fn below(&mut self, max: u64) -> u64 {
+            // splitmix64: the same edits on every run
+            self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
+            let mut z = self.0;
+            z = (z ^ z >> 30).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+            z = (z ^ z >> 27).wrapping_mul(0x94d0_49bb_1331_11eb);
+            (z ^ z >> 31) % max
+        }
+
+        fn tags(&mut self, all: &[&[(&str, &str)]]) -> Tags {
+            let tags = all[self.below(all.len() as u64) as usize];
+            Tags::new(tags.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect())
+        }
+
+        fn id(&mut self) -> ObjId {
+            match self.below(5) {
+                0..3 => ObjId { kind: Kind::Node, id: 1 + self.below(60) as i64 },
+                3 => ObjId { kind: Kind::Way, id: 1 + self.below(25) as i64 * 700 },
+                _ => ObjId { kind: Kind::Relation, id: 1 + self.below(12) as i64 * 30 },
+            }
+        }
+
+        /// Nodes 1–20, 21–40 and 41–60 are three places 9 km apart: near enough for a village, not for a street.
+        fn object(&mut self, id: ObjId) -> Osm {
+            match id.kind {
+                Kind::Node => {
+                    let mut at = || self.below(40_000) as i32;
+                    let pos = Pos {
+                        lon: 61_000_000 + (id.id as i32 - 1) / 20 * 1_250_000 + at(),
+                        lat: 496_000_000 + at(),
+                    };
+                    Osm::Node(Node { id: id.id, version: 1, pos, tags: self.tags(&NODES) })
+                }
+                Kind::Way => {
+                    let first = 1 + self.below(58) as i64;
+                    let mut nodes: Vec<_> =
+                        (0..2 + self.below(4) as i64).map(|n| (first + n, None)).collect();
+                    if self.below(2) == 0 {
+                        nodes.push(nodes[0]);
+                    }
+                    Osm::Way(Way { id: id.id, version: 1, tags: self.tags(&WAYS), nodes })
+                }
+                Kind::Relation => {
+                    let members = (0..1 + self.below(3)).map(|_| {
+                        let way = ObjId { kind: Kind::Way, id: 1 + self.below(25) as i64 * 700 };
+                        let object = if self.below(2) == 0 { way } else { self.id() };
+                        Member { object, role: "house".into() }
+                    });
+                    let members = members.collect();
+                    Osm::Relation(Relation { id: id.id, version: 1, tags: self.tags(&RELATIONS), members })
+                }
+            }
+        }
+    }
+
+    fn folder(name: String) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("owm-places-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        dir
+    }
+
+    /// The rule everything rests on: a store that took edits is the same, byte by byte, as one built from nothing.
+    #[test]
+    fn after_any_edits_the_records_are_those_of_a_new_store() {
+        let settings = Settings { home: "lu", views: &Views::NONE };
+        let (mut differ, mut postcodes) = (0, 0);
+        for seed in 0..12 {
+            let mut random = Random(seed);
+            let mut state: BTreeMap<ObjId, Osm> = BTreeMap::new();
+            let (at, clean) = (folder(format!("edits-{seed}")), folder(format!("clean-{seed}")));
+            let mut store = Store::open(&at).unwrap();
+            for step in 0..30 {
+                // after a large batch alone ones: in a crowd one that is missed isn't noticed
+                let edits = if step % 10 == 0 { 60 } else { 1 };
+                let mut changes = vec![];
+                for _ in 0..edits {
+                    let id = random.id();
+                    if random.below(5) == 0 {
+                        state.remove(&id);
+                        changes.push(Change::Delete(id));
+                    } else {
+                        let object = random.object(id);
+                        state.insert(id, object.clone());
+                        changes.push(Change::Set(object));
+                    }
+                }
+                let delta = apply(&mut store, changes).unwrap();
+                places::update(&mut store, &delta).unwrap();
+                let changed = update(&mut store, &delta, &settings).unwrap();
+                store.kv.commit().unwrap();
+                differ += changed.len();
+                postcodes += changed.keys().filter(|id| id.starts_with("lu ")).count();
+
+                let read = |wanted: &[Kind], each: &mut dyn FnMut(Osm)| {
+                    state.values().filter(|o| wanted.contains(&o.id().kind)).for_each(|o| each(o.clone()));
+                    Ok(Header::default())
+                };
+                let _ = std::fs::remove_dir_all(&clean);
+                let mut fresh = Store { kv: build_from(read, &clean, 1).unwrap() };
+                places::build(&mut fresh).unwrap();
+                build(&mut fresh, &settings).unwrap();
+                let difference = compare(&store, &fresh).unwrap();
+                assert!(
+                    difference.different.is_empty(),
+                    "seed {seed}, step {step}: {:?}",
+                    difference.different
+                );
+            }
+            let _ = (std::fs::remove_dir_all(&at), std::fs::remove_dir_all(&clean));
+        }
+        assert!(differ > 1000 && postcodes > 100, "only {differ} and {postcodes}: this tests nothing");
+    }
+
+    #[test]
+    fn a_moved_object_is_one_change() {
+        let mut changes = Changes::new();
+        let line = |n: &str| {
+            Some(format!("{{\"type\":\"Place\",\"content\":[{{\"object_id\":{n}}}]}}\n").into_bytes())
+        };
+        note(&mut changes, "N1".into(), [None, line("1")]);
+        note(&mut changes, "N1".into(), [line("1"), None]);
+        note(&mut changes, "N2".into(), [line("2"), Some(vec![])]);
+        assert_eq!(changes["N1"], [line("1"), line("1")]);
+        assert_eq!(json("N2", &changes["N2"]).unwrap(), json!({"id": "N2", "is": "removed", "records": []}));
+        let new = json("N1", &[None, line("1")]).unwrap();
+        assert_eq!(new, json!({"id": "N1", "is": "added", "records": [{"object_id": 1}]}));
+    }
 }

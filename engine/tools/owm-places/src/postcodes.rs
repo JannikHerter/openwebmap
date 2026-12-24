@@ -72,7 +72,7 @@ mod tests {
 
     #[test]
     fn a_house_can_be_taken_out_again() {
-        let at = |x, y| Spot { x: 2_200_000_000 + x, y: 1_400_000_000 + y };
+        let at = |x: u32, y: u32| Spot { x: 2_200_000_000 + x, y: 1_400_000_000 + y };
         let mut sum = Sum::default();
         [at(0, 0), at(200_000, 0), at(200_000, 90_000), at(0, 90_000)].into_iter().for_each(|p| sum.add(p));
         assert_eq!(sum.middle(), Some(at(100_000, 45_000)));
