@@ -1,0 +1,19 @@
+{
+  "name": "@openwebmap/platform",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "AGPL-3.0-only",
+  "description": "The front door for other websites: our search, routing and transit under a versioned address, with limits per visitor and per site, and the credits in every answer (ADR 0027).",
+  "scripts": {
+    "dev": "node --watch src/main.ts",
+    "start": "node src/main.ts",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@hono/node-server": "2.1.9",
+    "@openwebmap/shared": "workspace:*",
+    "hono": "4.13.19"
+  }
+}

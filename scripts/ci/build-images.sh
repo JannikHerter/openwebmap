@@ -30,6 +30,7 @@ IMAGES=( # service, Dockerfile, build context, what else is checked with it
   "traffic infra/traffic/Dockerfile ."
   "places infra/places/Dockerfile ."
   "transit infra/transit/Dockerfile ."
+  "platform infra/platform/Dockerfile ."
   "valhalla infra/valhalla/Dockerfile infra/valhalla"
   "tiles infra/tiles/Dockerfile apps/tiles"
   "gateway infra/gateway/Dockerfile . scripts/ci/smoke-gateway.sh"

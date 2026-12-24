@@ -764,6 +764,13 @@ fold isn't loaded until it is scrolled to. There's no per-IP limit on `/tiles` y
 embed draws a lot of traffic, a rate limit on `/tiles` (Caddy or Cloudflare) or a CDN in front
 of the static files is the answer.
 
+## Other websites
+
+`infra/compose.platform.yml` opens a second host for other sites: the map's files, search and routing with limits
+per site, and the layer for code written for the Google Maps JavaScript API. Off unless named, and opening it on
+openwebmap.org is the owner's decision ([ADR 0027](decisions/0027-open-platform.md)). How to: [platform.md](platform.md#your-own-server), what it
+costs: [2026-12-open-platform.md](research/2026-12-open-platform.md#who-carries-the-load).
+
 ## Protecting the free service
 
 - Behind Cloudflare: a rate-limiting rule on `/api/route`, `/api/search` and `/api/transit` (free plan

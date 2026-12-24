@@ -285,6 +285,22 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   extruded buildings and high-DPI. `pnpm --filter @openwebmap/web perf` measures frame
   times in a real Firefox-engine browser.
 
+### Other websites (`packages/compat`, `apps/platform`)
+
+Off unless a server names `infra/compose.platform.yml` ([ADR 0027](decisions/0027-open-platform.md), [platform.md](platform.md)).
+
+- **`packages/compat`** defines the names of the Google Maps JavaScript API, so a site's code for it runs on our map.
+  `dist/maps.js` (the script a site names) has all classes and draws everything that lies on the map as HTML and SVG,
+  with Mercator arithmetic of its own (`src/map/view.ts`). `src/engine/` is MapLibre with our style behind the
+  interface `src/map/engine.ts`, a file of its own that loads when a page makes a map. API zoom = MapLibre's + 1.
+  Services ask the server through one function (`src/services/api.ts`).
+  `test/conformance.test.ts` compares the classes with the published types and lists what is missing. `eval/` runs
+  real projects before and after, in a container without network.
+- **`apps/platform`** (:8097) is the front door: takes `/v1/*` of other sites, lets only documented parameters through, counts points
+  per site, visitor and day in memory, asks the geocoder, Valhalla and the transit service, and puts the credits into the answer.
+- The gateway has a second host for it (`infra/caddy/platform/site.caddy`), with CORS and a list of the files other
+  sites may fetch. The app's own host never sends CORS.
+
 ### Android app (`apps/android`)
 
 A second client of the same gateway, for what a browser can't do: navigation that goes on
