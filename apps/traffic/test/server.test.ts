@@ -1,5 +1,5 @@
 import { gunzipSync } from "node:zlib";
-import type { FlowSegment, TrafficSummaryResponse } from "@openwebmap/shared";
+import type { FlowSegment, TrafficEvent, TrafficSummaryResponse } from "@openwebmap/shared";
 import { RateLimiter } from "@openwebmap/shared/limits";
 import {
   encodePolyline,
@@ -298,12 +298,16 @@ describe("report times", () => {
       geometry: { type: "Point" as const, coordinates: [7, 51] as [number, number] },
       updatedAt,
     });
-    const poll = (e: ReturnType<typeof event>) =>
+    const poll = (e: TrafficEvent) =>
       state.update("autobahn", { ...emptySnapshot(), events: [e] }, Date.now());
     const first = () => state.events().features[0]?.properties.updatedAt;
     poll(event("2026-11-25T08:00:00.000Z"));
     poll(event("2026-11-25T08:05:00.000Z"));
     expect(first()).toBe("2026-11-25T08:00:00.000Z");
+    // placed on another build of the road network: still the same report
+    poll({ ...event("2026-11-25T08:07:00.000Z"), closedRoads: ["_p~iF~ps|U_ulLnnqC"] });
+    expect(first()).toBe("2026-11-25T08:00:00.000Z");
+    expect(state.event("autobahn:1")?.properties.closedRoads).toHaveLength(1);
     poll(event("2026-11-25T08:10:00.000Z", "A1 | Closure, now both directions"));
     expect(first()).toBe("2026-11-25T08:10:00.000Z");
   });

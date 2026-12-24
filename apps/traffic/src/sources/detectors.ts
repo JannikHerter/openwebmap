@@ -1,7 +1,7 @@
 import { type FlowSegment, flowLevel, type Position, type SourceId } from "@openwebmap/shared";
 import { distanceM } from "@openwebmap/shared/geo";
 import type { Matcher } from "../matcher.ts";
-import { distanceToLineM } from "../polyline.ts";
+import { cutLine, distanceToLineM } from "../polyline.ts";
 import type { MatchedEdge, MatchResult } from "../valhalla.ts";
 import {
   type EdgeSpeed,
@@ -196,28 +196,6 @@ export function linkDetectors(detectors: readonly Detector[]): Link[] {
     }
   }
   return links;
-}
-
-/** The shape between `fromM` and `toM` along it, cut at exactly those distances. */
-export function cutLine(shape: readonly Position[], fromM: number, toM: number): Position[] {
-  const out: Position[] = [];
-  let pos = 0;
-  for (let i = 1; i < shape.length; i++) {
-    const a = shape[i - 1] as Position;
-    const b = shape[i] as Position;
-    const len = distanceM(a, b);
-    const start = pos;
-    pos += len;
-    if (pos < fromM || start > toM || len === 0) continue;
-    const at = (m: number): Position => {
-      const t = Math.max(0, Math.min(1, (m - start) / len));
-      return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
-    };
-    if (!out.length) out.push(at(fromM));
-    out.push(pos <= toM ? b : at(toM));
-    if (pos >= toM) break;
-  }
-  return out.length >= 2 ? out : [];
 }
 
 /**

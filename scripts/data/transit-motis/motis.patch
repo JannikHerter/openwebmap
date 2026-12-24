@@ -1,0 +1,13 @@
+diff --git a/src/journey_to_response.cc b/src/journey_to_response.cc
+index c1f3cce..a7557d3 100644
+--- a/src/journey_to_response.cc
++++ b/src/journey_to_response.cc
+@@ -119,7 +119,7 @@ std::optional<std::vector<api::Alert>> get_alerts(
+   for (auto const& t : tt.trip_ids_[x]) {
+     auto const src = tt.trip_id_src_[t];
+     for (auto const& a :
+-         rtt->alerts_.get_alerts(tt, src, x, fr.rt_, l, fuzzy_stop)) {
++         rtt->alerts_.get_alerts(tt, src, x, fr, l, fuzzy_stop)) {
+       alerts.emplace_back(call_to_alert(a));
+     }
+   }

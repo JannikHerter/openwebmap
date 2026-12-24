@@ -657,13 +657,42 @@ describe("transit-prepare-feed.py", () => {
   it.each([
     ["SNCF's headsigns are train numbers: the column gets that name", "sncf", "23376", true],
     ["one says where the train goes: the column stays", "sncf", "Paris Est", false],
-    ["another publisher's numbers can be anything: they stay", "101", "23376", false],
+    ["another publisher's numbers aren't known to be the trains'", "101", "Paris Est", false],
   ])("%s", (_, railClass, headsign, renamed) => {
     const trips = `route_id,service_id,trip_id,trip_headsign\nr1,now,t1,105241\nr2,now,t3,${headsign}\n`;
     const log = run(feed({ ...FILES, "trips.txt": trips }), "--rail-class", railClass);
     expect(out("trips.txt")).toBe(
-      renamed ? trips.replace("trip_headsign", "trip_short_name") : trips,
+      renamed
+        ? trips.replace("trip_headsign", "trip_short_name")
+        : railClass === "sncf"
+          ? trips
+          : trips.replace("105241", ""),
     );
     expect(log.includes("trip_headsign stays")).toBe(railClass === "sncf" && !renamed);
+  });
+
+  it("leaves out headsigns that are codes, and MOTIS shows the last stop", () => {
+    const codes = ["5802", "R462-03-R", "S1-1 7h49 13", "310_1-4_Retour", "HLP_L6_S_FDS_ALLER_1"];
+    const places = [
+      "Lyon",
+      "7h05 NIORT - LA ROCHELLE",
+      "112S01A_1 - POITIERS - CHATELLERAULT",
+      "1704 - Terminal Roulier",
+      "Eu",
+      "HÍ",
+      "Place Darche Mercy-E1S",
+      "100 Vjetori",
+      "ZI SUD_4TILLEULS",
+      "Gare Quai A1",
+      '"St-Denis, ""Mairie"" 2"',
+      "Аэропорт 2",
+      "",
+    ];
+    const trips = (signs: string[]) =>
+      `route_id,service_id,trip_id,trip_headsign,block_id\n${signs.map((s, i) => `r1,now,t${i},${s},b\n`).join("")}`;
+    const zip = feed({ ...FILES, "trips.txt": trips([...codes, ...places]) });
+    const log = run(zip);
+    expect(out("trips.txt")).toBe(trips([...codes.map(() => ""), ...places]));
+    expect(log).toContain(`${codes.length} trips have a code as headsign`);
   });
 });

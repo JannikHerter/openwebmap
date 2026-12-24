@@ -892,6 +892,12 @@ internal fun isSlowSearch(mode: TravelMode, waypoints: List<LngLat>): Boolean =
 // Auto waits for these details before enabling Start. Include any retries in one budget.
 private const val ROUTE_DETAIL_WAIT_MS = 5_000L
 
+/** How far from each stop the trip starts, stops or ends (straight line). */
+private fun missedBy(waypoints: List<LngLat>, trip: VTrip): List<Double> = waypoints.mapIndexed { i, stop ->
+    val at = if (i == 0) trip.legs.firstOrNull()?.points?.firstOrNull() else trip.legs.getOrNull(i - 1)?.points?.lastOrNull()
+    if (at == null) 0.0 else distanceM(stop, at)
+}
+
 /** Only the phone's mode tabs may keep a complete, untimed preview. */
 internal class RoutePreview(val routes: List<Route>, val reusable: Boolean)
 
@@ -1160,6 +1166,26 @@ class Router(
                 noRoute = data.error_code == 442 || data.error_code == 171 || data.error_code == 443,
                 tooFar = data.error_code == 154,
             )
+        }
+        // The same closure can also come back as a route from the far side of it, without a word:
+        // the router moves a stop that hardly any roads can be reached from to the nearest road
+        // that leads on. (The phone's own router knows no live closures.)
+        if (mode == TravelMode.CAR && live && timed && retries && !throughClosures && !res.local) {
+            val missed = missedBy(waypoints, data.trip)
+            if (missed.any { it >= CUT_OFF_M }) {
+                val through = routeDetail {
+                    request(
+                        waypoints, mode, options, live, alternates, headingDeg = headingDeg, exclude = exclude, purpose = purpose,
+                        planned = planned, weights = weights, elevation = elevation, nearby = nearby, throughClosures = true, retries = false,
+                    )
+                }
+                val reached = through?.takeIf { !it.local }?.trip?.let { missedBy(waypoints, it) }
+                if (reached != null && missed.indices.any { missed[it] >= CUT_OFF_M && reached[it] <= missed[it] / 2 }) {
+                    // (the place card can't show the warning)
+                    if (purpose == Purpose.PLACE_TIME) throw RoutingException("No place estimate", noRoute = true)
+                    return through.copy(passesClosure = true)
+                }
+            }
         }
         if (purpose == Purpose.MODE_TIME) bikeTab?.remember(body, res)
         val onPhone = res as? PhoneRouteResponse
@@ -1618,7 +1644,7 @@ class Router(
             val line by lazy(LazyThreadSafetyMode.NONE) { LineIndex(shape) }
             for (e in events.orEmpty()) {
                 // only what the router would enforce then, not display-only reports
-                if (!e.routable || e.id in closures || !eventOnRoute(e.geometry, line)) continue
+                if (!e.routable || e.id in closures || !eventOnRoute(e, line)) continue
                 val found = closureSpots(e.geometry)
                 found.forEachIndexed { i, spot -> spots["${e.id}#$i"] = spot }
                 if (found.isNotEmpty()) {

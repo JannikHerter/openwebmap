@@ -44,6 +44,10 @@ jobs:
           echo "== all feeds' lines that differ"; diff out/stats-before.txt out/stats-after.txt | cut -c1-500 | tee out/diff.txt || true
           Z=$(ls data/transit/feeds/*sncf-tgv-intercites-ter*.zip | head -1)
           timeout 900 python3 -I trial/notices.py 18201 18202 w/rt/fr-sncf-tgv-intercites-ter-2 "$Z" fr-sncf-tgv-intercites-ter 2>&1 | tee out/notices.txt | cut -c1-1200
+          for f in "fr-europeen-eurostar fr-europeen-eurostar-1" "nl nl-3"; do set -- $f
+            Z=$(ls data/transit/feeds/*.zip | grep -E "/([0-9]+[-_.])?$1(\.|-[0-9a-f]+\.)" | head -1); echo "$1: $Z"
+            timeout 600 python3 -I trial/whole-ids.py 18201 18202 "w/rt/$2" "$Z" "$1"
+          done 2>&1 | tee out/whole-ids.txt | cut -c1-900
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with: { name: notices, path: out, retention-days: 1 }

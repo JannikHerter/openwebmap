@@ -769,7 +769,7 @@ private fun OptionsCard(vm: AppViewModel, prefs: Prefs) {
                     FilterChip(
                         prefs.wheelchair,
                         { vm.setWheelchair(!prefs.wheelchair) },
-                        { Text(stringResource(R.string.wheelchairRoute)) },
+                        { Text(stringResource(R.string.wheelchairAvoidSteps)) },
                         Modifier.testTag("wheelchair"),
                         leadingIcon = { OwmIcon(R.drawable.ic_accessibility, null, size = 16.dp) },
                     )
@@ -1180,6 +1180,14 @@ private fun RouteResults(vm: AppViewModel, ui: UiState, prefs: Prefs, strings: A
                     Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("wheelchairSteps"),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.error,
+                )
+            }
+            // the router knows steps, but no kerbs, widths or slopes (docs/accessibility.md)
+            if (route.mode == TravelMode.WALK && o.wheelchair) {
+                Text(
+                    stringResource(R.string.wheelchairUnchecked),
+                    Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("wheelchairUnchecked"),
+                    style = MaterialTheme.typography.bodyMedium,
                 )
             }
             // Valhalla takes "avoid" as a strong preference, not a ban (web: DirectionsPanel.tsx)
@@ -1628,10 +1636,11 @@ private fun FooterWarning(vm: AppViewModel, ui: UiState, prefs: Prefs, route: Ro
     // (the plan of this route, and only when its range doesn't cover it)
     val ev = ui.ev?.takeIf { it.route === route && it.needed }
     val reports = events.size
+    val wheelchairWalk = route.mode == TravelMode.WALK && prefs.routing.wheelchair
     val kind = pickFooterWarning(
         timeRestricted = route.timeRestricted,
         passesClosure = route.passesClosure,
-        stepsOnStepFree = route.mode == TravelMode.WALK && prefs.routing.wheelchair && hasSteps(route),
+        stepsOnStepFree = wheelchairWalk && hasSteps(route),
         plannedImpossible = route.plannedImpossible,
         closure = events.any { it.kind == TrafficEventKind.CLOSURE },
         evLoad = ev?.load,
@@ -1639,6 +1648,7 @@ private fun FooterWarning(vm: AppViewModel, ui: UiState, prefs: Prefs, route: Ro
         reports = reports,
         zone = zone != null,
         crossesBorder = route.crossesBorder,
+        wheelchairWalk = wheelchairWalk,
     )
     @Composable
     fun same(text: Int, icon: Int = R.drawable.ic_warning, serious: Boolean = false) =
@@ -1658,6 +1668,9 @@ private fun FooterWarning(vm: AppViewModel, ui: UiState, prefs: Prefs, route: Ro
         )
         // (near: the reports are those within reach of the line, the other carriageway included)
         FooterKind.CLOSURE -> same(R.string.closureOnRoute, serious = true)
+        FooterKind.WHEELCHAIR_UNCHECKED -> FooterNote(
+            R.drawable.ic_warning, stringResource(R.string.wheelchairUncheckedShort), stringResource(R.string.wheelchairUnchecked), serious = false,
+        )
         FooterKind.BORDER -> same(R.string.routeCrossesBorder)
         FooterKind.EV_NO_CHARGER -> FooterNote(
             R.drawable.ic_charging, stringResource(R.string.evNoChargerShort), stringResource(R.string.evNoCharger), serious = true,

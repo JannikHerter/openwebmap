@@ -314,7 +314,8 @@ export function urlFromState(state: AppState): string {
   ])
     params.delete(key);
   const query = queryFromState(state, params);
-  return `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`;
+  // with the origin: a path "//" (from "https://openwebmap.org//?dir=…") alone names another host
+  return `${window.location.origin}${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`;
 }
 
 /** A pinned trip starts with empty parameters so it never copies a live share or map position. */

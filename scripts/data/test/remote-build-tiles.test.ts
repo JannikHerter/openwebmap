@@ -395,6 +395,28 @@ describe("remote-build.sh, TILES_ON=serve", () => {
     expect(tile("terrain.pmtiles")).toMatch(/^new from/);
   });
 
+  it("says when Mapterhorn has a source our legal pages don't credit, and goes on", async () => {
+    const known = JSON.parse(readFileSync(join(SCRIPTS, "terrain-sources.json"), "utf8"));
+    const list = join(root, "attribution.json");
+    stub(join(root, "bin/curl"), `cat "${list}"`);
+    const env = { STEPS: "terrain", FORCE: "1" };
+    writeFileSync(list, JSON.stringify(known));
+    const same = await remoteBuild(env, ["tiles"]);
+    expect(same.code, same.out).toBe(0);
+    expect(same.out).toContain("Done:");
+    expect(same.out).not.toMatch(/WARNING|could not compare/);
+    const added = { ...known[0], source: "newland" };
+    writeFileSync(list, JSON.stringify([...known, added]));
+    const env2 = { OWM_DATA: serveData(), FORCE: "1" };
+    const more = await run("download-terrain.sh", [], env2);
+    expect(more.code, more.out).toBe(0);
+    expect(more.out).toMatch(/WARNING.*: newland\n/);
+    writeFileSync(list, "");
+    const none = await run("download-terrain.sh", [], env2);
+    expect(none.code, none.out).toBe(0);
+    expect(none.out).toContain("could not compare");
+  });
+
   it("keeps the previous file if an extract lacks detail or is truncated", async () => {
     const live = join(serveData(), "tiles/terrain.pmtiles");
     const previous = archive("z11", bounds, 11);

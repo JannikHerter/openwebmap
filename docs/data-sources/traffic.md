@@ -34,33 +34,55 @@ an mTLS client certificate. Once we have access, this source should move to it.
 
 | | |
 |---|---|
-| Endpoint | `https://opendata.ndw.nu/trafficspeed.xml.gz` + site table `measurement_current.xml.gz` |
-| Format | DATEX II 2.3 (`MeasuredDataPublication`, `MeasurementSiteTablePublication`) |
-| Content | Per-lane average speed and flow, every minute, ~20k sites |
-| Locations | ALERT-C point + **OpenLR point-along-line** (first and last LRP coordinates) |
+| Endpoint | `https://opendata.ndw.nu/snelheden_en_intensiteiten_meetgegevens.xml.gz` (values, 1.1 MB, 71 MB unpacked) + `snelheden_en_intensiteiten_configuratie_meetlocaties.xml.gz` (site table, 2.1 MB, 164 MB unpacked: streamed, once a day) |
+| Format | DATEX II 3.6, profile "Verkeersdata NL" (`MeasuredDataPublication`, `MeasurementSiteTablePublication`) |
+| Content | Average speed and flow per lane and vehicle length, every minute, 20,770 sites |
+| Locations | A point on the road's axis with the driving direction in degrees (`pointByCoordinates/bearing`), and the kind of carriageway |
 | Licence | NDW open data, free reuse ([terms](https://docs.ndw.nu/algemeen/data-gebruiksvoorwaarden)) |
 
-Mapping: we map-match the OpenLR line (first LRP → last LRP) and apply the detector speed to
-the edges within ±400 m of the detector. Only slow-downs (< 85 % of the speed limit,
-and below the speed Valhalla plans with anyway: on a link road that is often far below the limit) are
-written to the router.
-
-⚠️ Only ~1,800 of the ~20,600 detector sites carry an OpenLR reference; the rest are
-referenced **only by ALERT-C codes in the Dutch location table VILD 6.14**, which NDW
-publishes openly (`opendata.ndw.nu/VILD6.14.A.zip`). Supporting VILD would add ~18,000
-detector sites — the most valuable next step for Dutch coverage.
+Rules (`src/sources/ndw.ts`, `src/road-point.ts`):
+- **Placing**: the nearest edge within 15 m that heads the same way (±30°), from Valhalla's `/locate`.
+  The bearing tells the two carriageways apart. On 2026-12-24 that placed 20,588 of 20,770 sites, a
+  median of 0.3 m and 0.6° from their edge. One site has no bearing and is left out.
+- The line drawn is that edge up to 400 m before and after the site. It ends at the next junction,
+  where the traffic may differ.
+- **Values have only an index.** Its lane and vehicles are in the site table
+  (`measurementSpecificCharacteristics`). We take each lane's speed of `anyVehicle`, weighted with the
+  lane's flow. The other values are the same vehicles again by length, and Rijkswaterstaat's sites
+  don't say how many each is from (`numberOfInputValuesUsed`): averaging them all is up to
+  8 km/h off, and far more at single sites (91.57 km/h for all, 243 for the one van).
+- A lane without vehicles has the speed `-1` or `0`, so a standstill gives no value.
+- **Routing** needs 3 vehicles in the minute, as for `miv`: slow detectors on main roads with fewer
+  read a median of 22 km/h less than the travel times over the same road (often one truck).
+  They are still drawn. Nor is a detector on an exit or entry (`carriageway`) routed when its edge is the
+  main road itself: near the junction OSM has the exit as a lane of it, and the queue there would
+  slow the whole motorway edge.
+- Several detectors on one edge: it gets the mean of their paces (1 / speed), because a motorway edge is
+  often kilometres long and the slowest detector alone would stretch a short jam to all of it.
+  An edge longer than 3 km per detector gets nothing. Only slow-downs (< 85 % of the speed limit, and below
+  the speed Valhalla plans with anyway: on a link road that is often far below the limit) are written.
 
 ### NDW travel times (NL) — `ndw-traveltime`
 
 | | |
 |---|---|
-| Endpoint | `https://opendata.ndw.nu/traveltime.xml.gz` |
-| Content | Travel time + free-flow reference travel time per itinerary, every minute, ~68k segments (incl. urban roads, partly floating-car data) |
-| Locations | `ItineraryByIndexedLocations` of linear locations with start/end coordinates |
+| Endpoint | `https://opendata.ndw.nu/reistijden_meetgegevens.xml.gz` (values, 1.8 MB) + `reistijden_configuratie_meetlocaties.xml.gz` (site table, 11 MB, 143 MB unpacked, once a day) |
+| Format | DATEX II 3.6, as above |
+| Content | Travel time + free-flow reference (`normallyExpectedTravelTime`) per stretch, every minute, 67,122 stretches (incl. urban roads, partly floating-car data) |
+| Locations | The road's line (`gmlLineString`, "lat lon") and its length (`lengthAffected`) |
 
-Mapping: the start/end coordinates of all sub-locations are matched as one trace. Travel
+Mapping: the line is matched as a trace. Stretches over 20 km are left out (some 1,000 routes over whole
+motorways, up to 196 km: their mean says nothing about any place, and shorter ones cover the same
+roads). Some 75 lines cover only a part of their stretch, so a match is compared with the shorter of
+the line and `lengthAffected`. Travel
 times include waiting at junctions, which Valhalla models separately, so instead of writing
-the raw speed we scale Valhalla's own edge speed by `reference / current`.
+the raw speed we scale Valhalla's own edge speed by `reference / current`. A stretch without a
+current time has `-1`.
+
+**The old files.** Until 2026-12 we read the same data in DATEX II 2.3 (`measurement_current`,
+`trafficspeed`, `traveltime`), which NDW switches off on **9 February 2027**. Site ids, speeds and reference
+times are the same in both (compared site by site on 2026-12-24). v2.3 had only the ends of a stretch, and
+an OpenLR line for 1,832 of the detectors instead of a bearing for all.
 
 **Old values (both NDW flow sources).** A measurement whose `measurementTimeDefault` is more
 than 15 minutes older than our clock is dropped (`MAX_VALUE_AGE_MS` in
@@ -736,8 +758,9 @@ reconstituted travel times) measure free-flowing traffic on the same edges.
 |---|---|---|
 | Coordinates (point/line) | Valhalla map matching (`trace_attributes`, `map_snap`) | ✅ used |
 | Bridge points (NDW) | Valhalla `/locate`, the road the point lies on (see `ndw-bridges`) | ✅ used |
-| OpenLR | We use the LRP coordinates as a trace (good enough for NDW). A real decoder (bearing, FRC) would be more precise | ✅ partial |
-| ALERT-C / TMC location codes | Needs the national location table (NL: VILD, open; DE: BASt LCL, CC BY 4.0 since checked 2026-12-05, direct download) | ❌ next (VILD) |
+| Points with a driving direction (NDW detectors) | Valhalla `/locate`, the nearest edge that heads the same way (`src/road-point.ts`) | ✅ used |
+| OpenLR | No source needs it now (NDW's detectors did until DATEX II v3). A real decoder would use bearing and FRC | not used |
+| ALERT-C / TMC location codes | Needs the national location table (NL: VILD, open; DE: BASt LCL, CC BY 4.0 since checked 2026-12-05, direct download) | ❌ |
 | Measurement-site tables | Matched once per site, cached | ✅ used |
 | The two ends of a stretch with its road number (TPEG `tpegLinearLocation`, station tables) | [The road between them](#stretches-given-by-their-two-ends), checked | ✅ used |
 
@@ -823,6 +846,31 @@ A source marked `optIn` (its licence isn't confirmed) never runs by itself. Nami
 `TRAFFIC_SOURCES` starts it in any case; `all` can stand next to names
 (`TRAFFIC_SOURCES=all,dgt`).
 
+### The closed road, for the apps
+
+An app decides itself whether a report is on its route: the report's line within 40 m of the route
+and in its direction. The feeds' lines need that much room, but it can't tell a closed road from an
+open one beside it. So a closure that is placed carries `closedRoads`: each directed stretch that was
+closed, in the road network's own shape (polylines, from the matched edges). A route on that road has
+the same shape there, so the apps also want the route within 3 m of it for 50 m, or for half of a
+shorter road (`routeEventMatcher`, Android `eventOnRoute`). Closures that are only scheduled get it
+too (`placeScheduled`), for trips planned ahead. Without it (jams, a closure with a line that
+couldn't be placed) the 40 m alone decide.
+
+Measured 2026-12-24 with that morning's 560 different placed closures and 2,114 routes past or over them,
+the edges of each route compared with the closed ones:
+
+| | 40 m only | with `closedRoads` |
+|---|---|---|
+| Routes that use no closed edge, told the road is closed | 165 of 1,685 | 1 (it does drive on the closed ramp, the edge lookup took the motorway beside it) |
+| Routes over a closed edge, told so | 390 of 429 | 371 |
+
+The 19 no longer told share 6–41 m with the closure: they pass a closed side street whose line reaches
+into the junction.
+
+A smaller radius would not do: open roads run 2–5 m from closed ones (slip roads, junctions), and
+one line in ten is at some point more than 6 m (BW) or 50 m (Autobahn) off its road.
+
 ### Lines without a driving direction
 
 The lines of `digitraffic`, `eismoinfo` and `vegagerdin` lie on the road, but nothing says which way they run.
@@ -869,7 +917,8 @@ directly (matched length within 1 % of the feed geometry).
 # per-source status, match counts, how many edges have live speeds
 curl -s localhost:8090/v1/sources | jq
 
-# shortcuts: a route with prioritize_bidirectional (the search of car routes over 500 km)
+# shortcuts: a route with prioritize_bidirectional (the search of car routes over 500 km, and of
+# shorter ones the other search gave up on)
 # must avoid the same closures as one without; compare both on a road with an active closure
 curl -s localhost:8002/route -d '{"locations":[{"lon":4.3571,"lat":50.8466},{"lon":4.9003,"lat":52.3784}],
   "costing":"auto","date_time":{"type":0},"prioritize_bidirectional":true,

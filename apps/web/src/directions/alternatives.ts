@@ -1,4 +1,5 @@
 import { bearingDeg, distanceM, type LngLat } from "../lib/geo.ts";
+import { CUT_OFF_M } from "./routeDetails.ts";
 import type { Maneuver, StreetMode } from "./valhalla.ts";
 
 /**
@@ -421,11 +422,12 @@ export function compare(candidate: Prepared, other: Prepared): Comparison {
 }
 
 /** Why a candidate isn't offered (for tests and the comparison script), or undefined: it is. */
-export type Rejection = "slow" | "detour" | "similar";
+export type Rejection = "elsewhere" | "slow" | "detour" | "similar";
 
 /**
  * Whether a candidate is an alternative to offer next to the routes already listed (the
- * router's best first): not much slower than the quickest, each stretch apart from the best
+ * router's best first): from and to where the best goes (with a spot excluded the router may
+ * move an end to another road), not much slower than the quickest, each stretch apart from the best
  * at most twice the time of the stretch it replaces (no loop round the excluded spot, no
  * leaving the motorway at one exit to rejoin it at the same one), and enough road of its own
  * next to every listed route.
@@ -437,6 +439,10 @@ export function rejection(
 ): Rejection | undefined {
   const best = listed[0];
   if (!best) return undefined;
+  for (const end of [0, -1]) {
+    const [at, bestAt] = [candidate.route.shape.at(end), best.route.shape.at(end)];
+    if (at && bestAt && distanceM(at, bestAt) >= CUT_OFF_M) return "elsewhere";
+  }
   // the router ranks by cost: another listed route can be quicker than its first
   const quickestS = Math.min(...listed.map((r) => r.route.timeS));
   if (candidate.route.timeS > maxAlternativeTimeS(quickestS)) return "slow";

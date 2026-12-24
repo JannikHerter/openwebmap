@@ -66,7 +66,11 @@ When an alert's trip isn't found and it has no day or time, the patch looks at t
 (never cutting a number in two). If exactly **one run** of them is in the alert's period, with the period's last day counted whole,
 the alert belongs to it. With several, or without a period, nothing is shown: a train that runs must not look cancelled.
 Alerts for weeks (works, carriage positions) are left out that way. An alert alone doesn't make a train "on time" (`has_rt_data`).
-Tests: `alert_id_start.*`.
+
+**A cancelled train stays cancelled.** nigiri kept an alert with the train's real-time copy, and made one if there was none. That copy
+doesn't know of a cancellation, and the search uses it: with SNCF's alerts found, 7 cancelled trains of 553 ran again. The other way
+round, a train cancelled after its alert was read was still offered. The patch keeps an alert with the scheduled train (`alerts::transport_`),
+for all feeds, and makes no copy. `motis.patch` is the one line of MOTIS that asks for it. Tests: `alert_id_start.*`.
 
 ## Memory patches
 
