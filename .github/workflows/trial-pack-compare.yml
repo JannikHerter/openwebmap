@@ -1,0 +1,57 @@
+name: Trial - the pack's reader and writer against the server
+on: { push: { branches: [t3/trial-pack-compare] } }
+permissions: { contents: read, actions: read }
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 1, minutes: 40 }
+  compare:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    # OLD: before the review's fixes. OLD_PACK: the run with a pack of its writer
+    env: { GH_TOKEN: "${{ github.token }}", OLD: 6805dc516, LESS: 3cb4dc5cf0b7c5483f27a277cc1d2988b85deb70, OLD_PACK: 51666175489, CARGO_TERM_COLOR: never }
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - name: The index, the old pack and the programs
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /usr/share/swift /opt/ghc /usr/local/.ghcup
+          mkdir -p data bin files
+          (set -euo pipefail
+           for i in 0 1 2 3 4 5; do
+             curl -sfL --retry 5 "https://github.com/JannikHerter/openwebmap/releases/download/data-europe48-20261224/search.tar.zst.00$i"
+           done | zstd -dc --long=31 | tar -x -C data; echo "unpacked: $(du -sh data)") & load=$!
+          gh run download "$OLD_PACK" -n pack -D files
+          export CARGO_TARGET_DIR=$PWD/target
+          (cd apps/geocoder && cargo build --release --locked 2>&1 | tail -2); cp target/release/geocoder bin/
+          (cd engine/tools/search-pack && cargo build --release --locked 2>&1 | tail -2); cp target/release/search-pack bin/new
+          git worktree add -q src-old HEAD && (cd src-old && git checkout -q "$OLD" -- engine/crates/owm-search engine/tools/search-pack) && (cd src-old/engine/tools/search-pack && cargo build --release --locked 2>&1 | tail -2); cp target/release/search-pack bin/old
+          git worktree add -q src-less "$LESS" && (cd src-less/engine/tools/search-pack && cargo build --release --locked 2>&1 | tail -2); cp target/release/search-pack bin/less
+          cmp bin/new bin/old && exit 1; cmp bin/new bin/less && exit 1
+          for b in new old less; do bin/$b ask --pack files/search.pack '/api?q=Utrecht&limit=1' > ask.txt; head -c 300 ask.txt; echo; done
+          wait $load; ls -l bin files; df -h . | tail -1
+      - name: The new pack
+        run: |
+          index=$(dirname "$(find data -name docs.bin | head -1)"); echo "index=$index" >> "$GITHUB_ENV"
+          /usr/bin/time -v bin/new build --index "$index" --out files/new.pack --bbox 2.5,49.4,9.5,53.6 --threads 4 2> time.txt > files/build-new.txt || { tail -20 time.txt; exit 1; }
+          grep -E "Maximum|Elapsed" time.txt; ls -l files; diff files/build.txt files/build-new.txt | head -60 || true
+      - uses: actions/upload-artifact@v7
+        with: { name: pack, path: "files/new.pack\nfiles/pairs.json", compression-level: 0, retention-days: 14 }
+      - name: Compare
+        run: |
+          bin/geocoder serve --index "$index" --listen 127.0.0.1:2331 --workers 2 2> server.log &
+          bin/new serve --pack files/new.pack --listen 127.0.0.1:2332 --workers 1 2> new.log &
+          bin/new serve --pack files/search.pack --listen 127.0.0.1:2333 --workers 1 2> reader.log &
+          bin/old serve --pack files/search.pack --listen 127.0.0.1:2334 --workers 1 2> old.log &
+          bin/less serve --pack files/new.pack --listen 127.0.0.1:2335 --workers 1 2> less.log &
+          for p in 2331 2332 2333 2334 2335; do scripts/dev/wait-http.sh http://127.0.0.1:$p/status --timeout 90 || { tail -n +1 *.log; exit 1; }; done
+          { ls -l files/*.pack | awk '{print $5, $9}'; node trial/compare.mjs http://127.0.0.1:2331 http://127.0.0.1:2332 http://127.0.0.1:2333 http://127.0.0.1:2334 http://127.0.0.1:2335; } > result.md; code=$?
+          tee -a "$GITHUB_STEP_SUMMARY" < result.md | head -c 60000; exit $code
+        shell: bash {0}
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: compare, path: "result.md\ndiffer.json\nfiles/build-new.txt\n*.log" }
