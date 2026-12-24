@@ -1492,6 +1492,13 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
           // lanes in their order on the road, left to right, in every language
           <Lanes lanes={lanes} />
         ) : null}
+        {/* as on Android, for as long as it is the way: there may be no report of the closure */}
+        {route && !arrived && (route.timeRestricted || route.passesClosure) ? (
+          <div className="nav-traffic" role="status">
+            <Icon name="warning" size={18} />
+            <span>{t(route.timeRestricted ? "routeTimeRestricted" : "routePassesClosure")}</span>
+          </div>
+        ) : null}
         {faster && !arrived ? (
           <div className="nav-status nav-faster" role="status">
             <Icon name="directions" size={18} />{" "}

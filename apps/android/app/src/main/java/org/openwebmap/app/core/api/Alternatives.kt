@@ -3,6 +3,7 @@ package org.openwebmap.app.core.api
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.bearingDeg
 import org.openwebmap.app.core.geo.cumulative
+import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.core.model.TravelMode
 import kotlin.math.PI
@@ -401,17 +402,21 @@ fun compare(candidate: Prepared, other: Prepared): Comparison {
 }
 
 /** Why a candidate isn't offered. */
-enum class Rejection { SLOW, DETOUR, SIMILAR }
+enum class Rejection { ELSEWHERE, SLOW, DETOUR, SIMILAR }
 
 /**
  * Why a candidate is no alternative to offer next to the routes already listed (the router's
- * best first), or null: it is one. Not much slower than the quickest, each stretch apart from
+ * best first), or null: it is one. From and to where the best goes (with a spot excluded the router
+ * may move an end to another road), not much slower than the quickest, each stretch apart from
  * the best at most twice the time of the stretch it replaces (no loop round the excluded spot,
  * no leaving the motorway at one exit to rejoin it at the same one), and enough road of its
  * own next to every listed route.
  */
 fun rejection(candidate: Prepared, listed: List<Prepared>, mode: TravelMode = TravelMode.CAR): Rejection? {
     val best = listed.firstOrNull() ?: return null
+    fun apart(a: LngLat?, b: LngLat?) = a != null && b != null && distanceM(a, b) >= CUT_OFF_M
+    val (shape, bestShape) = candidate.route.shape to best.route.shape
+    if (apart(shape.firstOrNull(), bestShape.firstOrNull()) || apart(shape.lastOrNull(), bestShape.lastOrNull())) return Rejection.ELSEWHERE
     // the router ranks by cost: another listed route can be quicker than its first
     val quickestS = listed.minOf { it.route.timeS }
     if (candidate.route.timeS > maxAlternativeTimeS(quickestS)) return Rejection.SLOW
