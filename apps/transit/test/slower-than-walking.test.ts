@@ -57,6 +57,7 @@ async function ask(
     walks: res.direct.map((d) => Math.round(d.duration / 60)),
     walkEnds: res.direct.map((d) => d.endTime),
     routes: valhalla.calls.filter((c) => c === "route pedestrian").length,
+    recommended: res.itineraries.filter((i) => i.recommended).map((i) => i.duration / 60),
   };
 }
 
@@ -71,6 +72,13 @@ describe("trips that take three times as long as walking", () => {
   it("drops them next to better ones, without a walk that is slower than those", async () => {
     expect(await ask(5, [45, 846])).toMatchObject({ trips: [45], walks: [] });
     expect(await ask(5, [90, 846])).toMatchObject({ trips: [90], walks: [69] });
+  });
+
+  it("recommends no trip where the walk is quicker than all of them", async () => {
+    const weighed = { missedChanges: "true" };
+    expect((await ask(5, [45, 60, 846], weighed)).recommended).toEqual([45]);
+    const slow = await ask(5, [90, 100, 846], weighed);
+    expect(slow).toMatchObject({ trips: [90, 100], walks: [69], recommended: [] });
   });
 
   it("keeps the only bus where the walk is long", async () => {
