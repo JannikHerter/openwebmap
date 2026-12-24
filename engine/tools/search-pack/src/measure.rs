@@ -95,7 +95,7 @@ impl Host {
                 let started = Instant::now();
                 for (i, r) in requests.iter().enumerate().filter(|(i, _)| out[*i].is_none()).collect::<Vec<_>>() {
                     let (path, query) = r.split_once('?').unwrap_or((r, ""));
-                    match api::route(&searchers[i], path, query) {
+                    match searchers[i].route(path, query) {
                         Ok(a) => out[i] = Some(a.unwrap_or((404, "{}".into()))),
                         Err(Stop::Miss) => {}
                         Err(Stop::Damaged) => out[i] = Some((500, "{\"message\":\"damaged\"}".into())),

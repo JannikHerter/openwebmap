@@ -80,6 +80,17 @@ impl Place {
         self.words().name.iter().any(|w| w == word || prefix && w.starts_with(word))
     }
 
+    /// The word is in its names or its address as typed, or within `max` edits a word of its names
+    /// (with `typing`: within one edit the start of one).
+    pub fn named_about(&self, word: &str, max: u8, typing: bool) -> bool {
+        let start = text::prefix_term(word);
+        let about = |w: &String| {
+            text::edit_distance(word, w, max as usize, false).is_some()
+                || typing && text::edit_distance(word, w, 1, true).is_some()
+        };
+        self.named(start, true) || self.addressed(start, true) || self.words().name.iter().any(about)
+    }
+
     /// A word of its address is this one, or starts with it.
     pub fn addressed(&self, word: &str, prefix: bool) -> bool {
         let fits = |w: &String| w == word || prefix && w.starts_with(word);

@@ -32,6 +32,7 @@ use std::rc::Rc;
 
 use owm_store::{Codec, Link, PackId, Reader, Stop, Store, unpack};
 
+use crate::api;
 use crate::countries::{Rules, country_words, indexed_names};
 use crate::index::{Answer, Ask, Cells, Field, Filter, First, Index, Need, Part, Point, Typos};
 use crate::model::{self, Doc, House, Info, Meta, Names, REV_ZOOM, tile};
@@ -61,6 +62,9 @@ pub struct Limits {
     /// areas of a town the query names, while its last word is being typed, and after
     pub typing_areas: usize,
     pub named_areas: usize,
+    /// places and points a search looks at before it leaves out what is optional. A count and
+    /// no clock: the same question has the same answer on every device.
+    pub work: u64,
 }
 
 impl Default for Limits {
@@ -73,6 +77,7 @@ impl Default for Limits {
             together: 24 << 10,
             typing_areas: 6,
             named_areas: 16,
+            work: 400_000,
         }
     }
 }
@@ -143,9 +148,9 @@ impl Pack {
         Some(Pack { id, meta, shared, rules, weights, areas, pages, words, limits })
     }
 
-    /// The index for one search, to be used again after each load.
+    /// The index for one request, to be asked again (`Searcher::route`) after each load.
     pub fn searcher<'a>(&'a self, store: &'a Store) -> Searcher<'a> {
-        Searcher { pack: self, store, session: RefCell::default(), center: Cell::new(None) }
+        Searcher { pack: self, store, session: RefCell::default(), center: Cell::new(None), work: Cell::new(0) }
     }
 
     fn area_of(&self, id: u32) -> Option<usize> {
@@ -174,6 +179,9 @@ impl Pack {
 /// Areas further away are not "around the map".
 const MAX_KM: f64 = 60.0;
 
+/// Letters at the start of a word that a typo search takes as right.
+const TYPO_START: usize = 3;
+
 /// Places of one word of the query, or of all of them.
 type Places = Vec<Rc<Place>>;
 
@@ -192,17 +200,29 @@ struct Session {
     /// first house and number of houses of the streets seen
     streets: BTreeMap<u64, u32>,
     /// the places that have the words of a question
-    asked: HashMap<AskKey, Rc<(Places, bool)>>,
+    asked: HashMap<AskKey, Rc<Found>>,
+}
+
+/// The places that have the words of a question.
+struct Found {
+    places: Places,
+    /// no others have them
+    all: bool,
+    /// how many were looked at
+    work: u64,
 }
 
 /// The words of a question, how they are meant, the ways to write them.
-type AskKey = (Vec<(String, u8, Vec<String>)>, bool, Option<String>, String);
+type AskKey = (Vec<(String, u8, Vec<String>)>, bool, bool, Option<String>, Option<usize>);
 
 pub struct Searcher<'a> {
     pack: &'a Pack,
     store: &'a Store,
     session: RefCell<Session>,
+    /// the point the search is around: its areas are looked in first
     center: Cell<Option<(f64, f64)>>,
+    /// places and points looked at since `route` began, also those a pass before this one did
+    work: Cell<u64>,
 }
 
 /// Goes on after a miss, so that everything is asked for at once.
@@ -227,9 +247,21 @@ impl Pending {
 }
 
 impl Searcher<'_> {
-    /// The point the search is around: its areas are looked in first.
-    pub fn set_center(&self, lon: f64, lat: f64) {
-        self.center.set(Some((lon, lat)));
+    /// Answers a request as `api::route` does. Each pass begins anew, so the answer doesn't
+    /// depend on how often something was missing.
+    pub fn route(&self, path: &str, query: &str) -> Answer<Option<(u16, String)>> {
+        self.work.set(0);
+        self.center.set(api::center(query));
+        api::route(self, path, query)
+    }
+
+    /// Places and points the last pass looked at.
+    pub fn work(&self) -> u64 {
+        self.work.get()
+    }
+
+    fn worked(&self, n: usize) {
+        self.work.set(self.work.get() + n as u64);
     }
 
     fn header(&self, area: usize) -> Answer<Rc<Header>> {
@@ -380,15 +412,17 @@ impl Searcher<'_> {
     }
 
     /// The places that may have all the words, and whether those are all there are.
-    fn candidates(&self, ask: &Ask) -> Answer<Rc<(Places, bool)>> {
+    fn candidates(&self, ask: &Ask) -> Answer<Rc<Found>> {
         let kind = tree_kind(ask.filter);
         let key = (
             ask.words.iter().map(|n| (n.word.to_string(), n.part as u8, n.same.to_vec())).collect::<Vec<_>>(),
             ask.one_in_name,
+            ask.cells.is_some(),
             ask.country.map(str::to_string),
-            format!("{kind:?}"),
+            kind,
         );
         if let Some(c) = self.session.borrow().asked.get(&key) {
+            self.work.set(self.work.get() + c.work);
             return Ok(c.clone());
         }
         let limits = &self.pack.limits;
@@ -404,7 +438,8 @@ impl Searcher<'_> {
                 std::iter::once(own).chain(n.same.iter().map(move |s| (i, s.as_str(), false)))
             })
             .collect();
-        for area in self.near() {
+        // (a question without cells is for the whole index)
+        for area in if ask.cells.is_some() { self.near() } else { Vec::new() } {
             for (_, word, prefix) in &forms {
                 pending.now(self.in_area(area, word, *prefix, &mut lists))?;
             }
@@ -465,7 +500,9 @@ impl Searcher<'_> {
             true => whole.iter().all(|w| *w),
             false => whole.iter().any(|w| *w),
         };
-        let out = Rc::new((out, all));
+        let work = lists.iter().map(|l| l.len() as u64).sum();
+        self.work.set(self.work.get() + work);
+        let out = Rc::new(Found { places: out, all, work });
         self.session.borrow_mut().asked.insert(key, out.clone());
         Ok(out)
     }
@@ -549,6 +586,7 @@ impl Searcher<'_> {
         }
         pending.check()?;
         let mut out: Places = lists.iter().flat_map(|l| l.iter().cloned()).collect();
+        self.worked(out.len());
         out.sort_by(|a, b| by_importance(a, b));
         out.dedup_by_key(|p| p.id);
         Ok(out)
@@ -705,8 +743,8 @@ impl Index for Searcher<'_> {
             return Ok(First { all: ids.len() < k, ids });
         }
         let found = self.candidates(ask)?;
-        let ids: Vec<u32> = found.0.iter().filter(|p| self.fits(p, ask)).map(|p| p.id).take(k).collect();
-        Ok(First { all: found.1 && ids.len() < k, ids })
+        let ids: Vec<u32> = found.places.iter().filter(|p| self.fits(p, ask)).map(|p| p.id).take(k).collect();
+        Ok(First { all: found.all && ids.len() < k, ids })
     }
 
     fn postcodes(&self, words: &[String], country: Option<&str>, k: usize) -> Answer<Vec<u32>> {
@@ -723,7 +761,7 @@ impl Index for Searcher<'_> {
         for a in &asks {
             let Some(found) = pending.now(self.candidates(a))? else { continue };
             let fits = |p: &&Rc<Place>| p.doc.flags & model::F_POSTCODE != 0 && self.fits(p, a);
-            out.extend(found.0.iter().filter(fits).cloned());
+            out.extend(found.places.iter().filter(fits).cloned());
         }
         pending.check()?;
         out.sort_by(|a, b| by_importance(a, b));
@@ -731,8 +769,40 @@ impl Index for Searcher<'_> {
         Ok(out.iter().map(|p| p.id).take(k).collect())
     }
 
-    fn typos(&self, _ask: &Typos) -> Answer<Vec<u32>> {
-        Ok(Vec::new())
+    /// Compares the words with those of the places that are loaded anyway: around the map all
+    /// with a word that starts with the same letters, elsewhere the best known ones on the way
+    /// down the tree. So a typo in a word's first letters is only found as the start of a word,
+    /// and one in a little known place's name only near the map.
+    fn typos(&self, ask: &Typos) -> Answer<Vec<u32>> {
+        let pending = Pending::default();
+        let mut lists: Vec<Rc<Places>> = Vec::new();
+        for t in &ask.words {
+            let start: String = t.word.chars().take(TYPO_START).collect();
+            for area in self.near() {
+                pending.now(self.in_area(area, &start, true, &mut lists))?;
+            }
+            let Some(b) = pending.now(self.branch(text::prefix_term(t.word), true, 0))? else { continue };
+            for e in &b.chain {
+                lists.extend(pending.now(self.block(e.link))?);
+            }
+        }
+        pending.check()?;
+        self.worked(lists.iter().map(|l| l.len()).sum());
+        let fits = |p: &Place| {
+            let exact = ask.exact.iter().all(|n| p.named(n.word, true) || p.addressed(n.word, true));
+            exact
+                && ask.words.iter().filter(|t| p.named_about(t.word, t.max, t.typing)).count() >= ask.required
+        };
+        let mut found: Places = lists.iter().flat_map(|l| l.iter()).filter(|p| fits(p)).cloned().collect();
+        found.sort_by(|a, b| by_importance(a, b));
+        found.dedup_by_key(|p| p.id);
+        let mut out = Vec::new();
+        for pool in &ask.pools {
+            let (country, cells) = (pool.country, pool.cells);
+            let q = Ask { words: Vec::new(), one_in_name: false, streets: false, filter: ask.filter, country, cells };
+            out.extend(found.iter().filter(|p| self.fits(p, &q)).map(|p| p.id).take(pool.k));
+        }
+        Ok(out)
     }
 
     fn frequency(&self, field: Field, word: &str) -> Answer<f64> {
@@ -783,6 +853,7 @@ impl Index for Searcher<'_> {
             let Some(h) = pending.now(self.header(i))? else { continue };
             if let Some(bytes) = pending.now(self.store.linked(self.pack.id, "areas", h.points))? {
                 let points = area::points(&bytes, a).ok_or(Stop::Damaged)?;
+                self.worked(points.len());
                 let here = points.into_iter().filter(|p| inside(p.1, p.2));
                 out.extend(here.map(|(id, lon, lat)| Point { lon, lat, target: Target::Doc(id) }));
             }
@@ -791,6 +862,7 @@ impl Index for Searcher<'_> {
                     continue;
                 }
                 let Some(sheet) = pending.now(self.sheet(*number))? else { continue };
+                self.worked(sheet.houses.len());
                 for (k, house) in sheet.houses.iter().enumerate().filter(|(_, h)| inside(h.lon, h.lat)) {
                     let target = Target::Hn((*number as u64) << IN_SHEET | k as u64);
                     out.push(Point { lon: house.lon, lat: house.lat, target });
@@ -801,7 +873,6 @@ impl Index for Searcher<'_> {
     }
 
     fn country_at(&self, lon: f64, lat: f64) -> Answer<Option<String>> {
-        self.set_center(lon, lat);
         let Some(&area) = self.pack.around(lon, lat).first() else { return Ok(None) };
         let h = self.header(area)?;
         let mut country = h.country;
@@ -818,5 +889,9 @@ impl Index for Searcher<'_> {
 
     fn weights(&self) -> &Weights {
         &self.pack.weights
+    }
+
+    fn out_of_time(&self) -> bool {
+        self.work.get() > self.pack.limits.work
     }
 }

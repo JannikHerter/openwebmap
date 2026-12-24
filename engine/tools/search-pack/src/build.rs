@@ -499,8 +499,7 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
 
     // the tree
     let rank = |i: u32| (!importance[i as usize].to_bits() as u64) << 32 | input.ids[i as usize] as u64;
-    let mut b = Builder { words: &words, shape: o.shape, rank: &rank, entries: Vec::new(), blocks: Vec::new() };
-    b.build("", pairs);
+    let b = Builder::build(&words, o.shape, &rank, pairs);
     let (mut entries, blocks) = (b.entries, b.blocks);
     log(&format!("{} blocks in the tree", entries.len()));
     w.section("tree", VERSION, Kind::Linked, Codec::Deflate);

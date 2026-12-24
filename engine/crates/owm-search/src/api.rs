@@ -159,6 +159,11 @@ fn parse_bbox(b: &str) -> Result<[f64; 4], String> {
     Ok([v[0].min(v[2]), v[1].min(v[3]), v[0].max(v[2]), v[1].max(v[3])])
 }
 
+/// The point a request is about, if it names one.
+pub fn center(query: &str) -> Option<(f64, f64)> {
+    Params::new(query).lat_lon().ok().flatten()
+}
+
 /// What a `/api` request asks for.
 pub fn search_params(e: &dyn Index, p: &Params) -> Result<SearchParams, String> {
     let q = p.get("q").unwrap_or("").to_string();

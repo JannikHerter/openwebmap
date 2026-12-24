@@ -34,6 +34,7 @@ fn limits(args: &[String]) -> Limits {
         together: number(args, "--together", d.together),
         typing_areas: number(args, "--typing-areas", d.typing_areas),
         named_areas: number(args, "--named-areas", d.named_areas),
+        work: number(args, "--work", d.work),
     }
 }
 

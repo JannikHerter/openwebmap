@@ -186,7 +186,8 @@ pub trait Index {
     fn country_at(&self, lon: f64, lat: f64) -> Answer<Option<String>>;
 
     fn weights(&self) -> &Weights;
-    /// time is up: leave out what is optional and answer with what there is
+    /// time is up: leave out what is optional and answer with what there is. On a device a count
+    /// of work and no clock, so that an answer doesn't depend on how fast it is.
     fn out_of_time(&self) -> bool {
         false
     }

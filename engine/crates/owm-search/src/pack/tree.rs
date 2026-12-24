@@ -39,7 +39,8 @@ pub const KINDS: [&str; 1] = ["aeroway=aerodrome"];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Kind {
-    /// pairs of this whole branch, and its bytes
+    /// pairs of the words that start with the key (also those in the nodes above), and the
+    /// bytes of this branch
     Node { pairs: u32, bytes: u64 },
     /// all pairs whose next letter is between the key's last one and this one
     Leaf(char),
@@ -208,7 +209,7 @@ pub struct Branch {
     pub open: bool,
     /// `chain` and `below` (with the next pages) are everything
     pub complete: bool,
-    /// pairs of the word, if a node or part says so
+    /// pairs of the word (with `prefix`: of the words), if a node or part says so
     pub pairs: Option<u32>,
     /// bytes of `below`, the part on further pages too
     pub bytes: u64,
@@ -228,7 +229,7 @@ impl Page {
             }
         }
         if let Some(Entry { kind: Kind::Node { pairs, bytes }, link, .. }) = own {
-            b.pairs = Some(*pairs);
+            b.pairs = prefix.then_some(*pairs);
             b.bytes = bytes - link.len as u64;
         }
         let in_reach = |e: &Entry| -> bool {
@@ -291,10 +292,12 @@ pub mod write {
     /// Builds the tree: entries in the order of their keys, and the places of each one's block.
     /// Their links come later ([`link`]).
     pub struct Builder<'a> {
-        pub words: &'a [String],
-        pub shape: Shape,
+        words: &'a [String],
+        shape: Shape,
         /// a rank per place, the most important first
-        pub rank: &'a dyn Fn(u32) -> u64,
+        rank: &'a dyn Fn(u32) -> u64,
+        /// pairs of the words before each one, and of all at the end
+        before: Vec<u32>,
         pub entries: Vec<Entry>,
         pub blocks: Vec<Vec<u32>>,
     }
@@ -318,16 +321,36 @@ pub mod write {
         }
     }
 
-    impl Builder<'_> {
-        /// `pairs`: sorted by word, all of words that start with the `letters` letters of `key`.
-        pub fn build(&mut self, key: &str, pairs: Vec<Pair>) {
+    impl<'a> Builder<'a> {
+        /// `pairs`: sorted, each once.
+        pub fn build(words: &'a [String], shape: Shape, rank: &'a dyn Fn(u32) -> u64, pairs: Vec<Pair>) -> Self {
+            let mut before = vec![0; words.len() + 1];
+            for p in &pairs {
+                before[p.0 as usize + 1] += 1;
+            }
+            for i in 0..words.len() {
+                before[i + 1] += before[i];
+            }
+            let mut b = Builder { words, shape, rank, before, entries: Vec::new(), blocks: Vec::new() };
+            b.branch("", pairs);
+            b
+        }
+
+        /// How many pairs the words have that are `key`, or start with it.
+        fn count(&self, key: &str, prefix: bool) -> u32 {
+            let from = self.words.partition_point(|w| w.as_str() < key);
+            let fits = |w: &String| if prefix { w.starts_with(key) } else { w == key };
+            let to = from + self.words[from..].partition_point(fits);
+            self.before[to] - self.before[from]
+        }
+
+        /// `pairs`: those of words that start with `key`, without what the nodes above have.
+        fn branch(&mut self, key: &str, pairs: Vec<Pair>) {
             let words = self.words;
             let depth = key.len();
             // the next letter of a pair's word
             let next = |p: &Pair| words[p.0 as usize][depth..].chars().next().unwrap_or(END);
             let mut groups: Vec<(char, Vec<Pair>)> = Vec::new();
-            let total = pairs.len();
-            let exact = pairs.iter().take_while(|p| next(p) == END).count();
             let rest = if key.is_empty() {
                 pairs
             } else {
@@ -335,7 +358,7 @@ pub mod write {
                 let mut own = pairs.clone();
                 own.sort_unstable_by_key(|p| (rank(p.1), p.0));
                 own.truncate(NODE);
-                self.store(key.into(), Kind::Node { pairs: total as u32, bytes: 0 }, &own);
+                self.store(key.into(), Kind::Node { pairs: self.count(key, true), bytes: 0 }, &own);
                 own.sort_unstable();
                 pairs.into_iter().filter(|p| own.binary_search(p).is_err()).collect()
             };
@@ -360,8 +383,8 @@ pub mod write {
                         l.2.extend(g);
                     }
                     (_, true) => leaf = Some((c, c, g)),
-                    (_, false) if c == END => self.parts(key, g, exact),
-                    (_, false) => self.build(&format!("{key}{c}"), g),
+                    (_, false) if c == END => self.parts(key, g),
+                    (_, false) => self.branch(&format!("{key}{c}"), g),
                 }
             }
             if let Some(l) = leaf {
@@ -381,15 +404,16 @@ pub mod write {
             self.store(format!("{key}{from}"), Kind::Leaf(to), &pairs);
         }
 
-        /// The places of one word, too many for a leaf. `all`: with those in the nodes above.
-        fn parts(&mut self, key: &str, mut pairs: Vec<Pair>, all: usize) {
+        /// The places of one word, too many for a leaf.
+        fn parts(&mut self, key: &str, mut pairs: Vec<Pair>) {
+            let all = self.count(key, false);
             let rank = self.rank;
             pairs.sort_unstable_by_key(|p| rank(p.1));
             let cut = pairs.len() > self.shape.word;
             pairs.truncate(self.shape.word);
             for (i, part) in pairs.chunks(self.shape.part).enumerate() {
                 let c = char::from_u32(i as u32 + 1).expect("few parts");
-                self.store(format!("{key}{END}{c}"), Kind::Part { pairs: all as u32, cut }, part);
+                self.store(format!("{key}{END}{c}"), Kind::Part { pairs: all, cut }, part);
             }
         }
     }
