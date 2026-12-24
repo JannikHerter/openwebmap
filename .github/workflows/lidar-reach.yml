@@ -1,0 +1,31 @@
+name: Lidar reach
+
+# Research (Street weather moonshot): which open lidar servers answer a GitHub runner, and how fast. One small request each.
+# Runs only on its own branch, when this file changes. Not for main.
+on:
+  push:
+    branches: [t3/moonshot-street-weather]
+    paths: [.github/workflows/lidar-reach.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  reach:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - run: |
+          t() { curl -sSL --connect-timeout 30 -m 60 -o /dev/null -r 0-4000000 -w "$1 %{http_code} %{remote_ip} connect %{time_connect} total %{time_total} bytes %{size_download}\n" "$2" 2>&1 | tr '\n' ' '; echo; }
+          t nrw https://www.opengeodata.nrw.de/produkte/geobasis/hm/dom1_tiff/dom1_tiff/index.json &
+          t nrw-front https://www.opengeodata.nrw.de/ &
+          t netherlands https://service.pdok.nl/rws/ahn/atom/dsm_05m.xml &
+          t switzerland "https://data.geo.admin.ch/api/stac/v1/collections/ch.swisstopo.swisssurface3d-raster/items?limit=1" &
+          t brandenburg https://data.geobasis-bb.de/geobasis/daten/bdom/ &
+          t bavaria https://geodaten.bayern.de/odd/a/dgm/dgm1/meta/metalink/09162.meta4 &
+          t saxony https://www.geodaten.sachsen.de/ &
+          t lower-saxony https://dom.stac.lgln.niedersachsen.de/ &
+          t thuringia https://geoportal.geoportal-th.de/ &
+          t flanders https://download.vlaanderen.be/ &
+          t france https://data.geopf.fr/private/ &
+          wait

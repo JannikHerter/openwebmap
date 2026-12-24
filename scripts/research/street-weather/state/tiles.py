@@ -3,8 +3,8 @@
 tiles.py fit <sky folder> <sky.json>                      the tables: 1,024 kinds x 16 directions each
 tiles.py lines <sky folder> <sky.json> <out.geojsonl>     stretches with their kinds `c` (solid) and `t` (with trees), `s` = -1 / 1 for
                                                           the left / right pavement, `m` = 1: a pavement has its own line
-Then: tippecanoe -Z14 -z14 (see street-sky-trial.yml). Which kinds are in the sun is a question of date, time and place: the app asks."""
-import base64, json, math, os, sys, time
+Then: tippecanoe -Z14 -z14 into the file sky.json names under `tiles` (see street-sky-trial.yml). Which kinds are in the sun is a question of date, time and place: the app asks."""
+import base64, hashlib, json, math, os, sys, time
 from concurrent.futures import ProcessPoolExecutor
 import numpy as np
 
@@ -119,7 +119,10 @@ def fit(folder, out):
     print(f'{len(files)} blocks, {len(train)} skies learned, {len(test)} of other blocks tested: same answer {(a == b).mean():.3f}, sun or not {((a == 0) == (b == 0)).mean():.3f}; '
           f'sun {(a == 0).mean():.2f}, tree {(a == 1).mean():.2f}, solid {(a == 2).mean():.2f}')
     pack = lambda c: base64.b64encode((c[:, ::2] << 4 | c[:, 1::2]).tobytes()).decode()
-    json.dump({'version': 1, 'levels': LEVELS, **{p: pack(c) for p, c in tables.items()}}, open(out, 'w'))
+    packed = {p: pack(c) for p, c in tables.items()}
+    # the tiles name kinds by number only: another build's table must never meet them, so the archive is named after its table
+    name = f"sky-{hashlib.sha256(json.dumps(packed).encode()).hexdigest()[:10]}.pmtiles"
+    json.dump({'version': 1, 'levels': LEVELS, 'tiles': name, **packed}, open(out, 'w'))
 
 
 def tables_of(file):

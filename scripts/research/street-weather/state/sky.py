@@ -106,6 +106,18 @@ def block(x, y, files, streets, out):
     return x, y, len(k), int((inside & ~known).sum()), time.time() - t0
 
 
+def get(url, timeout):
+    for tries in range(6):
+        try:
+            with urllib.request.urlopen(url, timeout=timeout) as r: data = r.read()
+            if len(data) != int(r.headers['Content-Length']): raise OSError('cut off')
+            return data
+        except OSError as e:
+            if tries == 5: raise
+            print(url.rsplit('/', 1)[1], e, flush=True)
+            time.sleep(5 * 2 ** tries)
+
+
 def main():
     streets, out, part = sys.argv[1:4]
     part, parts = map(int, part.split('/'))
@@ -114,7 +126,7 @@ def main():
     os.makedirs('lidar', exist_ok=True)
     have = {}
     for i, kind in enumerate(('dom1', 'dgm1')):
-        for f in json.load(urllib.request.urlopen(f'{BASE}/{kind}_tiff/{kind}_tiff/index.json', timeout=120))['datasets'][0]['files']:
+        for f in json.loads(get(f'{BASE}/{kind}_tiff/{kind}_tiff/index.json', 120))['datasets'][0]['files']:
             _, _, kx, ky, *_ = f['name'].split('_')
             have.setdefault((int(kx), int(ky)), [None, None])[i] = f['name']
     have = {k: v for k, v in have.items() if None not in v}
@@ -134,16 +146,8 @@ def main():
     def fetch(k):
         names = []
         for name in have[k]:
-            for tries in range(6):
-                try:
-                    kind = name[:4]
-                    with urllib.request.urlopen(f'{BASE}/{kind}_tiff/{kind}_tiff/{name}', timeout=60) as r: data = r.read()
-                    if len(data) != int(r.headers['Content-Length']): raise OSError('cut off')
-                    break
-                except OSError as e:
-                    if tries == 5: raise
-                    print(name, e, flush=True)
-                    time.sleep(5 * 2 ** tries)
+            kind = name[:4]
+            data = get(f'{BASE}/{kind}_tiff/{kind}_tiff/{name}', 60)
             with open(f'lidar/{name}', 'wb') as f: f.write(data)
             names.append(f'lidar/{name}')
             with lock: bytes_[0] += len(data)
