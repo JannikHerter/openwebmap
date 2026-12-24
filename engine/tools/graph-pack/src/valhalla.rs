@@ -3,6 +3,7 @@
 //! Record layouts: valhalla/baldr/{graphtileheader,nodeinfo,directededge,edgeinfo}.h.
 
 use std::collections::HashMap;
+use std::sync::OnceLock;
 
 pub const LEVEL_SIZE: [f64; 3] = [4.0, 1.0, 0.25];
 pub const NONE: u32 = u32::MAX;
@@ -74,6 +75,16 @@ impl<'a> Tile<'a> {
         let p = HEADER + self.nodes * 32 + self.transitions * 8 + i * 48;
         std::array::from_fn(|k| u64_at(self.data, p + 8 * k))
     }
+    /// The id of the node a road starts at.
+    fn start(&self, road: usize) -> u64 {
+        let (mut low, mut high) = (0, self.nodes);
+        while high - low > 1 {
+            let middle = (low + high) / 2;
+            let before = bits(self.node(middle)[1], 0, 21) as usize <= road;
+            *(if before { &mut low } else { &mut high }) = middle;
+        }
+        u64::from(self.key) | (low as u64) << 25
+    }
     /// Position of a node in 1e-7 degrees.
     pub fn position(&self, n: &[u64; 4]) -> (i32, i32) {
         let (lon, lat) = self.corner();
@@ -117,8 +128,8 @@ impl<'a> Tile<'a> {
         }
         out
     }
-    /// The tile's turn restrictions over several roads: Valhalla's three words and the ids of the roads.
-    pub fn restrictions(&self) -> Vec<([u64; 3], Vec<u64>)> {
+    /// The tile's turn restrictions over several roads.
+    pub fn restrictions(&self) -> Vec<Path> {
         let (mut p, end) = (u32_at(self.data, 96) as usize, u32_at(self.data, 100) as usize);
         let mut out = Vec::new();
         while p < end {
@@ -239,8 +250,12 @@ pub fn decode_shape(mut s: &[u8]) -> Vec<(i32, i32)> {
     out
 }
 
+/// A turn restriction over several roads: Valhalla's three words and the ids of the roads.
+pub type Path = ([u64; 3], Vec<u64>);
+
 pub struct Archive<'a> {
     pub tiles: HashMap<u32, Tile<'a>>,
+    paths: OnceLock<(Vec<Path>, HashMap<u32, Vec<u32>>)>,
 }
 
 impl<'a> Archive<'a> {
@@ -269,7 +284,96 @@ impl<'a> Archive<'a> {
             }
             p += 512 + size.div_ceil(512) * 512;
         }
-        Archive { tiles }
+        Archive { tiles, paths: OnceLock::new() }
+    }
+
+    /// The turn restrictions over several roads that have a road in one of these tiles.
+    pub fn paths(&self, tiles: &[u32]) -> Vec<&Path> {
+        let (all, by_tile) = self.paths.get_or_init(|| {
+            let mut all: Vec<Path> = self.tiles.values().flat_map(|t| t.restrictions()).collect();
+            all.sort_unstable();
+            all.dedup();
+            let mut by_tile: HashMap<u32, Vec<u32>> = HashMap::new();
+            for (k, path) in (0..).zip(&all) {
+                let mut tiles: Vec<u32> = path.1.iter().map(|&id| tile_of(id)).collect();
+                tiles.sort_unstable();
+                tiles.dedup();
+                tiles.into_iter().for_each(|t| by_tile.entry(t).or_default().push(k));
+            }
+            (all, by_tile)
+        });
+        let mut found: Vec<u32> = tiles.iter().filter_map(|t| by_tile.get(t)).flatten().copied().collect();
+        found.sort_unstable();
+        found.dedup();
+        found.into_iter().map(|k| &all[k as usize]).collect()
+    }
+
+    /// The levels above and below a node.
+    fn elsewhere(&self, t: &Tile, w: &[u64; 4]) -> impl Iterator<Item = u64> {
+        let first = bits(w[2], 0, 21) as usize;
+        let t = *t;
+        (first..first + bits(w[2], 21, 3) as usize)
+            .map(move |k| t.transition(k))
+            .filter(|&id| self.tiles.contains_key(&tile_of(id)))
+    }
+
+    /// A tile's junctions: number, record and position. Valhalla repeats a junction on each level that has roads
+    /// there; it belongs to the lowest one.
+    pub fn junctions(&self, t: &Tile<'a>) -> impl Iterator<Item = (u32, [u64; 4], (i32, i32))> {
+        let t = *t;
+        (0..t.nodes)
+            .map(move |i| (i as u32, t.node(i)))
+            .filter(move |(_, w)| self.elsewhere(&t, w).all(|id| id & 7 < u64::from(t.key & 7)))
+            .map(move |(i, w)| (i, w, t.position(&w)))
+    }
+
+    /// All ids of a junction, the lowest level first. `None` outside the archive.
+    pub fn members(&self, id: u64) -> Option<Vec<u64>> {
+        let t = self.tiles.get(&tile_of(id))?;
+        let mut all = vec![id];
+        all.extend(self.elsewhere(t, &t.node(index_of(id))));
+        all.sort_unstable_by_key(|id| std::cmp::Reverse(id & 7));
+        Some(all)
+    }
+
+    /// The roads at a node on its level, shortcuts too: number and record.
+    fn roads(&self, id: u64) -> impl Iterator<Item = (usize, [u64; 6])> {
+        let t = self.tiles[&tile_of(id)];
+        let w = t.node(index_of(id))[1];
+        let first = bits(w, 0, 21) as usize;
+        (first..first + bits(w, 21, 7) as usize).map(move |e| (e, t.edge(e)))
+    }
+}
+
+/// The junctions of a graph while it is read.
+#[derive(Default)]
+struct Junctions {
+    nodes: Vec<Node>,
+    /// All ids of each.
+    members: Vec<Vec<u64>>,
+    index: HashMap<u64, u32>,
+    /// Levels of a junction at another place.
+    lonely: usize,
+}
+
+impl Junctions {
+    /// Adds a junction by one of its ids, if the archive has it and it isn't there yet.
+    fn add(&mut self, a: &Archive, id: u64) {
+        if self.index.contains_key(&id) {
+            return;
+        }
+        let Some(ids) = a.members(id) else { return };
+        let record = |id: u64| {
+            let t = &a.tiles[&tile_of(id)];
+            let w = t.node(index_of(id));
+            (w, t.position(&w))
+        };
+        let (w, (lon, lat)) = record(ids[0]);
+        self.lonely += ids.iter().filter(|&&id| record(id).1 != (lon, lat)).count();
+        self.index.extend(ids.iter().map(|&id| (id, self.nodes.len() as u32)));
+        let (tile, index) = (tile_of(ids[0]), index_of(ids[0]) as u32);
+        self.nodes.push(Node { lon, lat, w, tile, index, first: 0, count: 0 });
+        self.members.push(ids);
     }
 }
 
@@ -301,6 +405,8 @@ pub struct Edge {
 pub struct Graph {
     pub nodes: Vec<Node>,
     pub edges: Vec<Edge>,
+    /// The junctions from here on are only there because roads lead to them ([`Graph::area`]).
+    pub own: usize,
     pub shortcuts: usize,
     /// Checks of what we assume about Valhalla's graph: how often each did not hold.
     pub oddities: Vec<(&'static str, usize)>,
@@ -324,61 +430,57 @@ impl Graph {
             .collect();
         // local roads first: a node's own number is that of its lowest level
         keys.sort_by_key(|k| (std::cmp::Reverse(k & 7), k >> 3));
-        let (mut lonely, mut slots_odd, mut no_opposite, mut opp_slot, mut lone_loops) = (0, 0, 0, 0, 0);
-        let mut index: HashMap<u64, u32> = HashMap::new();
-        let mut members: Vec<Vec<u64>> = Vec::new();
-        let mut nodes = Vec::new();
-        for &k in &keys {
-            let t = &a.tiles[&k];
-            for i in 0..t.nodes {
-                let w = t.node(i);
-                let pos = t.position(&w);
-                if !inside(pos) {
-                    continue;
-                }
-                let id = u64::from(k) | (i as u64) << 25;
-                let first = bits(w[2], 0, 21) as usize;
-                let mut home = NONE;
-                for j in 0..bits(w[2], 21, 3) as usize {
-                    if let Some(&n) = index.get(&t.transition(first + j)) {
-                        home = n;
-                    }
-                }
-                if home == NONE {
-                    home = nodes.len() as u32;
-                    nodes.push(Node {
-                        lon: pos.0,
-                        lat: pos.1,
-                        w,
-                        tile: k,
-                        index: i as u32,
-                        first: 0,
-                        count: 0,
-                    });
-                    members.push(Vec::new());
-                } else if (nodes[home as usize].lon, nodes[home as usize].lat) != pos {
-                    lonely += 1;
-                }
-                index.insert(id, home);
-                members[home as usize].push(id);
+        Self::build(a, &keys, inside, false)
+    }
+
+    /// The junctions of these tiles that are inside an area, and all their roads, with the junctions that these
+    /// lead to: what an area's cells need, whatever is next to it.
+    pub fn area(a: &Archive, tiles: &[u32], inside: impl Fn((i32, i32)) -> bool) -> Graph {
+        let mut keys = tiles.to_vec();
+        keys.sort_by_key(|k| (std::cmp::Reverse(k & 7), k >> 3));
+        Self::build(a, &keys, inside, true)
+    }
+
+    fn build(a: &Archive, keys: &[u32], inside: impl Fn((i32, i32)) -> bool, beyond: bool) -> Graph {
+        let (mut slots_odd, mut no_opposite, mut opp_slot, mut lone_loops) = (0, 0, 0, 0);
+        let mut found = Junctions::default();
+        for &k in keys {
+            for (i, _, _) in a.junctions(&a.tiles[&k]).filter(|x| inside(x.2)) {
+                found.add(a, u64::from(k) | u64::from(i) << 25);
             }
         }
+        let own = found.nodes.len();
+        if beyond {
+            let ends: Vec<u64> = found
+                .members
+                .iter()
+                .flatten()
+                .flat_map(|&id| a.roads(id))
+                .filter(|e| bits(e.1[5], 60, 1) == 0)
+                .map(|e| e.1[0])
+                .collect();
+            ends.into_iter().for_each(|w| found.add(a, bits(w, 0, 46)));
+            for path in a.paths(keys) {
+                for &road in &path.1 {
+                    let Some(t) = a.tiles.get(&tile_of(road)) else { continue };
+                    found.add(a, t.start(index_of(road)));
+                    found.add(a, bits(t.edge(index_of(road))[0], 0, 46));
+                }
+            }
+        }
+        let Junctions { index, members, mut nodes, lonely } = found;
         let mut edges: Vec<Edge> = Vec::new();
         let mut shortcuts = 0;
         for (n, ids) in members.iter().enumerate() {
             let first = edges.len();
             for &id in ids {
-                let t = &a.tiles[&tile_of(id)];
-                let w = t.node(index_of(id));
-                let (e0, count) = (bits(w[1], 0, 21) as usize, bits(w[1], 21, 7) as usize);
-                for e in e0..e0 + count {
-                    let w = t.edge(e);
+                for (e, w) in a.roads(id) {
                     if bits(w[5], 60, 1) == 1 {
-                        shortcuts += 1;
+                        shortcuts += usize::from(n < own);
                         continue;
                     }
                     let to = index.get(&bits(w[0], 0, 46)).copied().unwrap_or(NONE);
-                    edges.push(Edge { w, to, opposite: NONE, tile: t.key, index: e as u32 });
+                    edges.push(Edge { w, to, opposite: NONE, tile: tile_of(id), index: e as u32 });
                 }
             }
             edges[first..].sort_by_key(|e| bits(e.w[5], 32, 7));
@@ -389,7 +491,10 @@ impl Graph {
             nodes[n].count = (edges.len() - first) as u32;
         }
         // The other direction: at the slot the edge names, or (loops, twin roads) the one that fits.
-        for n in 0..nodes.len() {
+        // In the same order whatever was read, so that both sides of an area's edge decide alike.
+        let mut order: Vec<usize> = (0..nodes.len()).collect();
+        order[..].sort_by_key(|&n| (std::cmp::Reverse(nodes[n].tile & 7), nodes[n].tile, nodes[n].index));
+        for n in order {
             for e in nodes[n].first..nodes[n].first + nodes[n].count {
                 let edge = edges[e as usize];
                 if edge.to == NONE || edge.opposite != NONE {
@@ -429,6 +534,7 @@ impl Graph {
         Graph {
             nodes,
             edges,
+            own,
             shortcuts,
             oddities: vec![
                 ("levels of a node at different places", lonely),
@@ -438,6 +544,11 @@ impl Graph {
                 ("loop with a single record", lone_loops),
             ],
         }
+    }
+    /// The roads that start at the graph's own junctions.
+    pub fn own_edges(&self) -> &[Edge] {
+        let end = self.nodes.get(self.own).map_or(self.edges.len(), |n| n.first as usize);
+        &self.edges[..end]
     }
     pub fn out(&self, n: usize) -> &[Edge] {
         let n = &self.nodes[n];

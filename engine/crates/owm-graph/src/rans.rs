@@ -31,6 +31,14 @@ impl Counter {
     pub fn new(contexts: usize) -> Self {
         Counter { counts: vec![[0; 256]; contexts], raw_bits: vec![0; contexts], last: 0 }
     }
+
+    /// What another part of the data has.
+    pub fn add(&mut self, other: &Counter) {
+        for (sum, x) in self.counts.iter_mut().flatten().zip(other.counts.iter().flatten()) {
+            *sum += x;
+        }
+        self.raw_bits.iter_mut().zip(&other.raw_bits).for_each(|(sum, x)| *sum += x);
+    }
 }
 
 impl Coder for Counter {

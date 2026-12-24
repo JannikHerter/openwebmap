@@ -39,7 +39,7 @@ fn without(g: &Graph, road: u32) -> Graph {
     for n in &mut nodes {
         (n.first, n.count) = (now(n.first), now(n.first + n.count) - now(n.first));
     }
-    Graph { nodes, edges, shortcuts: 0, oddities: Vec::new() }
+    Graph { own: nodes.len(), nodes, edges, shortcuts: 0, oddities: Vec::new() }
 }
 
 fn main() {

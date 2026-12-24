@@ -4,11 +4,10 @@
 //! `--limits`: with driving speeds that follow the tagged speed limit instead of Valhalla's.
 //! `--routes`: so many random routes, compared with those of a running Valhalla.
 
-use graph_pack::pack::{self, Reader};
+use graph_pack::pack::{self, Checked, Reader};
 use graph_pack::valhalla::{Archive, Graph};
 use graph_pack::{compare, convert, cpu, order};
 use owm_graph::block::{self, CONTEXT_NAMES};
-use owm_graph::guide::Guide;
 use owm_graph::rans::{Counter, Tables};
 use owm_graph::shapes;
 use owm_store::PackWriter;
@@ -55,7 +54,9 @@ fn main() {
     let more = convert::More::new(&a, &g);
     let mut bytes = Vec::new();
     let mut p = PackWriter::new(&mut bytes);
-    pack::write(&mut p, &a, &c, &more, &t, option("--name").unwrap_or("try")).unwrap();
+    let cells = pack::cells(&a, &c, &more, &t);
+    let spill = [(); 2].map(|_| std::io::Cursor::new(Vec::new()));
+    pack::write(&mut p, &c.d, &t, option("--name").unwrap_or("try"), cells, spill).unwrap();
     let built = p.finish().unwrap();
     if let Some(path) = option("--out") {
         std::fs::write(path, &bytes).unwrap();
@@ -66,32 +67,19 @@ fn main() {
     let store = Reader::new(&bytes, built.root).unwrap();
     assert!(store.d == c.d);
     let mut sizes = [Vec::new(), Vec::new(), Vec::new()];
-    let (mut odd, mut odd_shapes, mut points, mut memory) = (0, 0, 0, 0);
-    let (mut raw, mut text, mut ways, mut things) = (0, 0, 0, 0);
+    let mut all = Checked::default();
     for b in 0..c.blocks() {
-        let key = c.key(b);
-        let stored = |section| store.stored(section, key).unwrap().unwrap();
+        all += store.check(&a, &c, &more, b).unwrap();
+        let stored = |section| store.stored(section, c.key(b)).unwrap().unwrap();
         let [roads, lines, guide] = ["roads", "shapes", "guide"].map(stored);
-        let x = block::decode(&store.d, &t.roads, key, &roads).unwrap_or_else(|e| panic!("block {b}: {e}"));
-        c.check(&a, b, &x).unwrap();
-        assert!(x == c.block(b), "block {b} differs");
-        let s = c.shapes(&a, b, &x, &mut odd_shapes);
-        assert!(shapes::decode(&x, &t.shapes, &lines).as_ref() == Ok(&s), "shapes of block {b} differ");
-        let g = c.guide(&a, &more, b, &x);
-        assert!(Guide::from_bytes(&guide).as_ref() == Some(&g), "guide of block {b} differs");
-        odd += x.odd_turns.len();
-        points += s.points.len();
-        memory += x.size();
-        raw += guide.len();
-        text += g.texts.iter().map(Vec::len).sum::<usize>();
-        ways += g.ways.len();
-        things += g.more.len();
         let zipped = miniz_oxide::deflate::compress_to_vec(&guide, 9);
         [roads.len(), lines.len(), zipped.len()].into_iter().zip(&mut sizes).for_each(|(n, s)| s.push(n));
     }
+    let Checked { odd_turns, odd_shapes, points, memory, guide: raw, text, ways, things, nowhere } = all;
     println!("every bit of every road and junction is the same, read back from the pack");
-    println!("junctions with turns that the rules don't give: {odd}");
+    println!("junctions with turns that the rules don't give: {odd_turns}");
     println!("{points} points between junctions; ends of shapes that aren't at their junction: {odd_shapes}");
+    println!("roads that leave the box: {nowhere}");
 
     let packed: Vec<_> =
         (0..c.blocks()).map(|b| (c.key(b), store.stored("roads", c.key(b)).unwrap().unwrap())).collect();

@@ -47,17 +47,18 @@ pub struct Converter<'a> {
 fn ranks(a: &Archive, g: &Graph, o: &Order) -> HashMap<u32, u32> {
     let mut roads = Vec::new();
     for (n, node) in g.nodes.iter().enumerate() {
-        let block = o.block_of[o.position[n] as usize];
+        let cell = o.cell(n as u32);
         for (k, e) in (node.first..).zip(g.out(n)) {
             if e.to == NONE || e.opposite == NONE {
                 continue;
             }
-            let next = o.block_of[o.position[e.to as usize] as usize];
-            if block < next {
+            let next = o.cell(e.to);
+            // (where the own cell is one of the two, all roads between them are here)
+            if cell < next && cell != 0 && (n < g.own || (e.to as usize) < g.own) {
                 let end = &g.nodes[e.to as usize];
                 let info = a.tiles[&e.tile].info(bits(e.w[1], 0, 25) as usize);
                 let place = [node.lon, node.lat, end.lon, end.lat];
-                roads.push(((block, next), place, info.way, info.shape, [k, e.opposite]));
+                roads.push(((cell, next), place, info.way, info.shape, [k, e.opposite]));
             }
         }
     }
@@ -121,9 +122,10 @@ impl<'a> More<'a> {
 
 /// The restrictions over several roads, both ways round and by block, their rules not numbered yet.
 fn longer(a: &Archive, g: &Graph, o: &Order) -> (HashMap<u32, Vec<(Longer, Rule)>>, usize) {
-    let mut wanted: Vec<([u64; 3], Vec<u64>)> = a.tiles.values().flat_map(|t| t.restrictions()).collect();
-    wanted.sort_unstable();
-    wanted.dedup();
+    let mut tiles: Vec<u32> = g.edges.iter().map(|e| e.tile).collect();
+    tiles.sort_unstable();
+    tiles.dedup();
+    let wanted = a.paths(&tiles);
     let mut roads: HashMap<u64, u32> = wanted.iter().flat_map(|w| w.1.iter().map(|&id| (id, NONE))).collect();
     for (k, e) in g.edges.iter().enumerate() {
         if let Some(r) = roads.get_mut(&(u64::from(e.tile) | u64::from(e.index) << 25)) {
@@ -149,6 +151,9 @@ fn longer(a: &Archive, g: &Graph, o: &Order) -> (HashMap<u32, Vec<(Longer, Rule)
         let rule = [w[0] >> 46 << 46, w[1] >> 46 << 46, w[2] & !(31 << 16) & ((1 << 47) - 1)];
         let mut add = |backwards, first: u32, slots| {
             let n = start_of(first);
+            if n >= g.own {
+                return;
+            }
             let block = o.block_of[o.position[n] as usize];
             let before = (o.blocks[block as usize]..o.position[n])
                 .map(|p| g.nodes[o.nodes[p as usize] as usize].count)
@@ -164,10 +169,11 @@ fn longer(a: &Archive, g: &Graph, o: &Order) -> (HashMap<u32, Vec<(Longer, Rule)
     (out, cut_off)
 }
 
-fn by_frequency<T: Copy + Ord>(counts: HashMap<T, u64>) -> Vec<T> {
-    let mut v: Vec<(T, u64)> = counts.into_iter().collect();
+/// The commonest first, at most so many.
+fn by_frequency<T: Copy + Ord>(counts: &HashMap<T, u64>, most: usize) -> Vec<T> {
+    let mut v: Vec<(T, u64)> = counts.iter().map(|(&t, &n)| (t, n)).collect();
     v.sort_by_key(|&(t, n)| (std::cmp::Reverse(n), t));
-    v.into_iter().map(|x| x.0).collect()
+    v.into_iter().map(|x| x.0).take(most).collect()
 }
 
 /// A junction's number for its country, the same in all of a tile.
@@ -175,46 +181,73 @@ fn admin(n: &crate::valhalla::Node) -> (u32, u32) {
     (n.tile, bits(n.w[1], 28, 12) as u32)
 }
 
+/// How often everything occurs that a dictionary can have.
+#[derive(Default)]
+pub struct Kinds {
+    pub ways: HashMap<Way, u64>,
+    rare: HashMap<u64, u64>,
+    access: HashMap<u16, u64>,
+    rules: HashMap<Rule, u64>,
+    admins: BTreeSet<Vec<u8>>,
+}
+
+impl Kinds {
+    pub fn add(&mut self, other: Kinds) {
+        fn sum<K: std::hash::Hash + Eq>(a: &mut HashMap<K, u64>, b: HashMap<K, u64>) {
+            b.into_iter().for_each(|(k, n)| *a.entry(k).or_default() += n);
+        }
+        sum(&mut self.ways, other.ways);
+        sum(&mut self.rare, other.rare);
+        sum(&mut self.access, other.access);
+        sum(&mut self.rules, other.rules);
+        self.admins.extend(other.admins);
+    }
+
+    pub fn dictionary(&self, known: usize) -> Dictionary {
+        // (the first one is "nothing special", whatever a graph has)
+        let mut rare = by_frequency(&self.rare, usize::MAX);
+        rare.retain(|&x| x != 0);
+        rare.insert(0, 0);
+        rare.truncate(TABLE);
+        Dictionary {
+            rules: by_frequency(&self.rules, TABLE),
+            rare,
+            ways: by_frequency(&self.ways, known),
+            access: by_frequency(&self.access, TABLE),
+            admins: std::iter::once(vec![])
+                .chain(self.admins.iter().filter(|x| !x.is_empty()).cloned())
+                .collect(),
+        }
+    }
+}
+
 impl<'a> Converter<'a> {
     /// With tables made for this graph, `known` kinds of ways in them.
     pub fn new(a: &Archive, g: &'a Graph, o: &'a Order, known: usize) -> Self {
-        let mut ways: HashMap<Way, u64> = HashMap::new();
-        let mut rare: HashMap<u64, u64> = HashMap::from([(0, 1 << 60)]);
-        for e in &g.edges {
-            if forward(&e.w) == 1 || e.opposite == NONE {
-                *ways.entry(way(g, e)).or_default() += 1;
-            }
-            *rare.entry(block::pack_rare(&e.w, false)).or_default() += 1;
-        }
-        let mut access: HashMap<u16, u64> = HashMap::new();
-        for n in &g.nodes {
-            *access.entry(bits(n.w[0], 52, 12) as u16).or_default() += 1;
-        }
-        let countries: BTreeSet<(u32, u32)> = g.nodes.iter().map(admin).collect();
-        let countries: BTreeSet<Vec<u8>> =
-            countries.into_iter().map(|(tile, k)| a.tiles[&tile].admin(k as usize)).collect();
-        let kinds = ways.len();
         let mut c = Self::with(a, g, o, Dictionary::default());
-        let mut rules: HashMap<Rule, u64> = HashMap::new();
-        c.longer.values().flatten().for_each(|x| *rules.entry(x.1).or_default() += 1);
-        fn first<T>(mut all: Vec<T>, n: usize) -> Vec<T> {
-            all.truncate(n);
-            all
-        }
-        c.use_tables(
-            a,
-            Dictionary {
-                rules: first(by_frequency(rules), TABLE),
-                rare: first(by_frequency(rare), TABLE),
-                ways: first(by_frequency(ways), known),
-                access: first(by_frequency(access), TABLE),
-                admins: std::iter::once(vec![])
-                    .chain(countries.into_iter().filter(|x| !x.is_empty()))
-                    .collect(),
-            },
-        );
-        c.kinds = kinds;
+        let kinds = c.kinds(a);
+        c.use_tables(a, kinds.dictionary(known));
+        c.kinds = kinds.ways.len();
         c
+    }
+
+    /// What the graph's own part has, for a dictionary.
+    pub fn kinds(&self, a: &Archive) -> Kinds {
+        let g = self.g;
+        let mut k = Kinds::default();
+        for e in g.own_edges() {
+            if forward(&e.w) == 1 || e.opposite == NONE {
+                *k.ways.entry(way(g, e)).or_default() += 1;
+            }
+            *k.rare.entry(block::pack_rare(&e.w, false)).or_default() += 1;
+        }
+        for n in &g.nodes[..g.own] {
+            *k.access.entry(bits(n.w[0], 52, 12) as u16).or_default() += 1;
+        }
+        let admins: BTreeSet<(u32, u32)> = g.nodes[..g.own].iter().map(admin).collect();
+        k.admins = admins.into_iter().map(|(tile, k)| a.tiles[&tile].admin(k as usize)).collect();
+        self.longer.values().flatten().for_each(|x| *k.rules.entry(x.1).or_default() += 1);
+        k
     }
 
     /// With the tables of an older graph, for blocks that go on top of it.
@@ -238,7 +271,7 @@ impl<'a> Converter<'a> {
     fn use_tables(&mut self, a: &Archive, d: Dictionary) {
         self.ways = d.ways.iter().copied().zip(0..).collect();
         self.admins.clear();
-        for key in self.g.nodes.iter().map(admin) {
+        for key in self.g.nodes[..self.g.own].iter().map(admin) {
             self.admins.entry(key).or_insert_with(|| {
                 let name = a.tiles[&key.0].admin(key.1 as usize);
                 d.admins.iter().position(|x| *x == name).unwrap_or(0) as u16
@@ -267,12 +300,8 @@ impl<'a> Converter<'a> {
                 let (to, back) = if q >= from && q < to && e.opposite != NONE {
                     (q - from, (e.opposite - g.nodes[e.to as usize].first) as u8)
                 } else {
-                    let (cell, rank) = if q == NONE || e.opposite == NONE {
-                        (0, 0)
-                    } else {
-                        let next = o.block_of[q as usize] as usize;
-                        (o.keys[next], self.ranks[&(n.first + s as u32)])
-                    };
+                    let cell = if e.to == NONE || e.opposite == NONE { 0 } else { o.cell(e.to) };
+                    let rank = if cell == 0 { 0 } else { self.ranks[&(n.first + s as u32)] };
                     out.border.push(Border { cell, rank, edge: first + s as u32 });
                     (BORDER | (out.border.len() - 1) as u32, 0)
                 };
@@ -516,14 +545,12 @@ impl<'a> Converter<'a> {
                     }
                 } else if was.to != NONE {
                     let there = got.border[(e.to & !BORDER) as usize];
-                    if there.cell == 0 {
-                        return Err(format!("block {b} junction {p} road {s} has no other direction"));
-                    }
                     // both directions of a road have one rank, and no other road between the two blocks has it
-                    let next = o.block_of[o.position[was.to as usize] as usize];
                     let rank = |k: u32| self.ranks.get(&k) == Some(&there.rank);
                     let edge = g.nodes[id].first + s as u32;
-                    if there.cell != o.keys[next as usize] || !rank(edge) || !rank(was.opposite) {
+                    // (0: the end isn't in any block, or the road has no other direction)
+                    let cell = if was.opposite == NONE { 0 } else { o.cell(was.to) };
+                    if there.cell != cell || cell != 0 && !(rank(edge) && rank(was.opposite)) {
                         return Err(format!("block {b} junction {p} road {s} crosses to another junction"));
                     }
                 }
