@@ -158,6 +158,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "owm-places"
+version = "0.1.0"
+dependencies = [
+ "owm-living",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "owm-search"
 version = "0.1.0"
 dependencies = [
