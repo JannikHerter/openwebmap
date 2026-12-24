@@ -359,25 +359,37 @@ impl RouteJob {
                 }
             }
         } else {
-            let turns = g.complete();
-            let costs = g.all_costs(&turns, &self.ask.car, &no_news);
-            // the same turns by where they lead
-            let mut first = vec![0u32; g.states.len() + 1];
-            for &t in &turns.head {
-                first[t as usize + 1] += 1;
-            }
-            for i in 0..g.states.len() {
-                first[i + 1] += first[i];
-            }
-            let mut at = first.clone();
-            let mut back = vec![(0, 0); turns.head.len()];
-            for v in 0..g.states.len() as u32 {
-                for i in turns.first[v as usize]..turns.first[v as usize + 1] {
-                    let k = &mut at[turns.head[i as usize] as usize];
-                    back[*k as usize] = (v, costs[i as usize]);
-                    *k += 1;
+            // the roads from which one gets here without the hierarchy, and those of it that lead to them
+            let mut inside = vec![false; roads.count()];
+            let mut states = Vec::new();
+            let mut todo: Vec<u32> = sides.iter().map(|x| x.0).collect();
+            while let Some(r) = todo.pop() {
+                if r == NONE || std::mem::replace(&mut inside[r as usize], true) {
+                    continue;
+                }
+                let base = g.base(r);
+                states.extend(g.all(r));
+                // the states of a road are all in the hierarchy or none of them
+                if base != NONE && !above.contains_key(&base) {
+                    let (block, n) = roads.start(r);
+                    let first = roads.road(block, n);
+                    let count = u32::from(roads.blocks[block as usize].nodes[n as usize].count);
+                    todo.extend((first..first + count).map(|r| roads.opposite(r)));
                 }
             }
+            // their turns by where they lead; that may bring up more states of these roads
+            let mut back = Vec::new();
+            let mut next = Vec::new();
+            let mut i = 0;
+            while let Some(&v) = states.get(i) {
+                let known = g.states.len();
+                g.expand(v, &self.ask.car, &no_news, &mut next);
+                let here = |s: u32| inside[g.states[s as usize].road as usize];
+                back.extend(next.drain(..).filter(|x| here(x.0)).map(|(t, w)| (t, v, w)));
+                states.extend((known as u32..g.states.len() as u32).filter(|&s| here(s)));
+                i += 1;
+            }
+            back.sort_unstable();
             for (s, x) in self.begin(&mut g, &sides, false) {
                 reached.offer(s, x, NONE);
             }
@@ -386,7 +398,8 @@ impl RouteJob {
                     labels.push(((at, d), v));
                     continue;
                 }
-                for &(u, w) in &back[first[v as usize] as usize..first[v as usize + 1] as usize] {
+                let from = back.partition_point(|x| x.0 < v);
+                for &(_, u, w) in back[from..].iter().take_while(|x| x.0 == v) {
                     reached.offer(u, d.saturating_add(w), v);
                 }
             }

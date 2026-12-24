@@ -7,7 +7,8 @@
 //! - `places`, by map cell of zoom 12: which blocks have roads there ([`Places`])
 //!
 //! Pack `hierarchy.car`:
-//! - `links`, by block of the graph: which of its states are in the hierarchy, and where ([`Links`])
+//! - `links`, by block of the graph: which of its states are in the hierarchy, and where ([`Links`]). Of a
+//!   road all states are, or none
 //! - `near`, by map cell like `places`: what the ends of a route there need ([`Near`])
 //! - `up`, `down`, by search block: the arcs a search from the start and from the destination follows ([`Part`])
 //! - `ways-up`, `ways-down`: which blocks an arc passes through ([`ways_key`], [`put_lists`]), and whether their
