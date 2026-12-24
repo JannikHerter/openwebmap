@@ -1,7 +1,7 @@
 import { type FlowSegment, flowLevel, type Position } from "@openwebmap/shared";
 import { parsePosList } from "../datex3.ts";
 import { PreparedMatch } from "../matcher.ts";
-import { CoordPool } from "../polyline.ts";
+import { CoordPool, lineLengthM } from "../polyline.ts";
 import type { RoadPoint } from "../road-point.ts";
 import { connectedParts, type MatchedEdge, type MatchResult, splitFlow } from "../valhalla.ts";
 import {
@@ -47,6 +47,11 @@ const MATCH_BUDGET_PER_POLL = 4000;
  * times over the same road; `miv` has the same limit.
  */
 const MIN_VEHICLES = 3;
+/**
+ * Longer travel times are left out: some 900 run over whole motorways, up to 196 km, and the mean
+ * of such a route says nothing about any place on it. Shorter ones cover the same roads.
+ */
+const MAX_STRETCH_M = 20_000;
 /** An edge longer than this per detector on it is mostly road nobody measures. */
 const MAX_EDGE_M = 2 * REACH_M;
 /**
@@ -144,7 +149,8 @@ export function parseTravelTimeSite(site: XmlNode): TravelTimeSite | undefined {
     lengthM +=
       numberOf(path(location, "supplementaryPositionalDescription", "lengthAffected")) ?? 0;
   }
-  return id && line.length >= 2 && lengthM > 0 ? { id, line, lengthM } : undefined;
+  if (!id || line.length < 2 || lengthM <= 0 || lengthM > MAX_STRETCH_M) return undefined;
+  return { id, line, lengthM };
 }
 
 /** The site and time of one `siteMeasurements`. */
@@ -410,10 +416,9 @@ function travelTimeSites() {
     const site = parseTravelTimeSite(node);
     if (!site) return undefined;
     const { id, line, lengthM } = site;
-    const req = new PreparedMatch(
-      { coords: line, options: MATCH_OPTIONS, expectedLengthM: lengthM },
-      lines,
-    );
+    // a few lines cover only a part of their stretch
+    const expectedLengthM = Math.min(lengthM, lineLengthM(line));
+    const req = new PreparedMatch({ coords: line, options: MATCH_OPTIONS, expectedLengthM }, lines);
     return { id, lengthM, req };
   };
 }

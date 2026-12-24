@@ -18,7 +18,7 @@ import {
   parseTravelTimeSite,
 } from "../src/sources/ndw.ts";
 import type { LocatedEdge, MatchResult } from "../src/valhalla.ts";
-import { streamRecords, type XmlNode } from "../src/xml.ts";
+import { descendants, streamRecords, type XmlNode } from "../src/xml.ts";
 import { pollContext, stubFetch } from "./poll-context.ts";
 
 const fixture = (name: string) => join(import.meta.dirname, "fixtures", name);
@@ -104,6 +104,15 @@ describe("NDW travel times (DATEX II v3)", () => {
       expect(lineLengthM(s.line) / s.lengthM).toBeGreaterThan(0.8);
       expect(lineLengthM(s.line) / s.lengthM).toBeLessThan(1.2);
     }
+  });
+
+  it("leaves out travel times over whole motorways", async () => {
+    const [node] = await records("ndw-traveltime-sites.xml", "measurementSite");
+    const length = descendants(node, "lengthAffected")[0] as XmlNode;
+    length.text = "19000";
+    expect(parseTravelTimeSite(node as XmlNode)?.lengthM).toBe(19_000);
+    length.text = "35000";
+    expect(parseTravelTimeSite(node as XmlNode)).toBeUndefined();
   });
 
   it("reads the time, the normal time and the quality, and skips sites without a time", async () => {
@@ -300,7 +309,7 @@ describe("NDW flow polls", () => {
 
     expect(travel.itemCount).toBe(2);
     expect(seen).toHaveLength(2);
-    const req = seen.find((r) => r.expectedLengthM === site?.lengthM);
+    const req = seen.find((r) => r.coords[0]?.[0] === site?.line[0]?.[0]);
     expect(req?.coords).toStrictEqual(site?.line);
     expect(req?.options).toEqual({ searchRadiusM: 30, breakageDistanceM: 8000 });
     expect(travel.flow.map((f) => toPositions(f.coords))).toEqual([shape, shape]);
