@@ -147,8 +147,22 @@ patches and ends with an earlier version of the quick search:
 | 30–300 km | 200 → **49 G** | 591 → **101 G** |
 | 300–900 km | 299 → **152 G** | 1,195 → **479 G** |
 
-With all of Europe, trips over a night, a weekend or a holiday stay slow: until the search knows
-an arrival, it spreads over the continent.
+With more countries, trips inside today's (40 questions each, three CPUs per server, no realtime,
+p50 / p95). "Our feeds" are those of `transit-feeds.jsonl` for all countries, 2026-12-24; "Transitous'
+set" is bigger (1,225 feeds):
+
+| | today's timetable, before | our feeds, now | Transitous' set, now |
+|---|---|---|---|
+| in a city | 90 / 559 ms | **33 / 390 ms** | 58 / 710 ms |
+| 30–300 km | 790 / 2,214 ms | **385 / 1,968 ms** | 480 / 2,522 ms |
+| 300–900 km | 1.4 / **2.6 s** | **1.0** / 4.3 s | 1.9 / 7.8 s |
+| all 120 from four clients | 46.8 s | 44.7 s | 78.3 s |
+
+So with our feeds only the slowest long trips are clearly slower than before: rides of 10 hours or
+more, most with a night, a weekend or a holiday in between. Until the search knows an arrival, it
+spreads over the continent, sometimes first with a day's limit for nothing and then with the full
+one. One question of Transitous' set reaches the 20 s time limit. What could help next: going on with
+a search where its limit stopped it instead of starting again, or searching from both ends.
 
 Look at this again after changing `raptor.h`: asking for the lower bound at every departure in
 `get_earliest_transport` cost up to 10 % more than it saved.
