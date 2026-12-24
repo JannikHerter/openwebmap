@@ -96,9 +96,12 @@ function readTime(v: unknown): AskTime {
 function readPrice(v: unknown): AskPrice {
   const p = object(v, "price");
   return {
-    max: number(p.max, 0.01, 10_000),
+    max: number(p.max, 0.01, 100_000),
     of: oneOf(PRICED)(p.of),
     ...(p.currency != null ? { currency: oneOf(CURRENCIES)(p.currency) } : {}),
+    ...(p.among != null && p.currency == null
+      ? { among: list(p.among, CURRENCIES.length, "among", oneOf(CURRENCIES)) }
+      : {}),
     ...optional(p),
   };
 }

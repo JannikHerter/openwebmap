@@ -2,7 +2,6 @@ import type {
   AskAnswer,
   AskAnswerRequest,
   AskCheck,
-  AskCurrency,
   AskEvidence,
   AskLook,
   AskNearby,
@@ -15,9 +14,10 @@ import type {
   AskTrait,
   TraitId,
 } from "@openwebmap/shared/ask";
+import { CURRENCIES, currencyOf } from "@openwebmap/shared/ask";
 import { distanceLonLatM } from "@openwebmap/shared/geo";
 import { decodePolyline } from "@openwebmap/shared/polyline";
-import { currencyAt } from "./area.ts";
+import { currencyAt, moneysOn } from "./area.ts";
 import { fold } from "./extract/match.ts";
 import { mains } from "./extract/menu.ts";
 import type { Dish, Place, Source } from "./facts.ts";
@@ -262,15 +262,13 @@ function checkPrice(place: Known, price: AskPrice, stop: AskStop, now: Date): Sa
     if (free?.likely) return free;
     if (free?.verdict === "yes") return { ...free, detail: { price: 0 } };
     const [, charge, unit] =
-      /^(\d+(?:[.,]\d+)?)\s?(€|EUR|CHF|CZK|Kč|DKK)?$/i.exec(place.tags.charge ?? "") ?? [];
+      /^(\d+(?:[.,]\d{1,2})?)\s?(€|£|Kč|zł|[A-Za-z]{3})?$/.exec(place.tags.charge ?? "") ?? [];
     if (!charge) return { verdict: "unknown" };
-    const paidIn = (
-      unit
-        ? ({ "€": "EUR", KČ: "CZK" }[unit.toUpperCase()] ?? unit.toUpperCase())
-        : currencyAt(place.lon, place.lat)
-    ) as AskCurrency;
+    const paidIn = unit
+      ? (CURRENCIES.find((c) => c === unit.toUpperCase()) ?? moneysOn(unit)[0])
+      : currencyAt(place.lon, place.lat);
     // nobody here knows what a crown is worth today
-    if (price.currency && paidIn !== price.currency) return { verdict: "unknown" };
+    if (!paidIn || paidIn !== price.currency) return { verdict: "unknown" };
     const paid = Number(charge.replace(",", "."));
     return {
       verdict: paid <= price.max ? "yes" : "no",
@@ -278,8 +276,8 @@ function checkPrice(place: Known, price: AskPrice, stop: AskStop, now: Date): Sa
       detail: { price: paid, currency: paidIn },
     };
   }
-  if (price.currency && currencyAt(place.lon, place.lat) !== price.currency)
-    return { verdict: "unknown" };
+  const paidIn = currencyAt(place.lon, place.lat);
+  if (!paidIn || paidIn !== price.currency) return { verdict: "unknown" };
   const menu = place.dishes.filter((d) => fresh(d.seen, now));
   if (price.of === "coffee") {
     const cups = menu.filter((d) => d.course === "coffee" && d.price >= 1 && d.price < 12);
@@ -778,7 +776,10 @@ export class Engine {
       });
     // (what a dish costs in Kreuzlingen is in francs, whoever asks in Konstanz)
     for (const { detail } of out)
-      if (detail?.price !== undefined) detail.currency ??= currencyAt(place.lon, place.lat);
+      if (detail?.price !== undefined && !detail.currency) {
+        const currency = currencyAt(place.lon, place.lat);
+        if (currency) detail.currency = currency;
+      }
     return out;
   }
 
@@ -791,8 +792,12 @@ export class Engine {
     // ("under 15" is in the money of where that stop is)
     const asked = query.stops.map((stop, i) => {
       if (!stop.price) return stop;
-      const currency = currencyAt(...(request.looks?.[i] ?? request).around);
-      return { ...stop, price: { currency, ...stop.price } };
+      const { among: _, ...price } = stop.price;
+      const currency = currencyOf(
+        stop.price,
+        currencyAt(...(request.looks?.[i] ?? request).around),
+      );
+      return { ...stop, price: { ...price, ...(currency ? { currency } : {}) } };
     });
     const look = new Lookups(this.store);
     const before = (request.except ?? []).flatMap((id) => this.store.byRef(id) ?? []);
@@ -847,7 +852,7 @@ export class Engine {
     return {
       stops,
       area,
-      currency,
+      ...(currency ? { currency } : {}),
       ...(inside ? {} : { outside: true as const }),
     };
   }

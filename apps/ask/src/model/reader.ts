@@ -72,14 +72,13 @@ export class Reader {
     // (what the question before was about can hold an address too)
     const before = previous && redactAll(previous, taken);
     // (a model gives the number only)
-    const money = moneyIn(question) ?? previous?.stops.at(-1)?.price?.currency;
+    const { currency, among } = previous?.stops.at(-1)?.price ?? {};
+    const money = moneyIn(question) ?? (currency ? { currency } : among && { among });
     const whole = (read: AskQuery) => {
       const back = restore(read, taken);
       // (a long link in the place of a name makes it no query any more)
       const stops = back.stops.map((s) =>
-        s.price && !s.price.currency && money
-          ? { ...s, price: { ...s.price, currency: money } }
-          : s,
+        s.price && !s.price.currency && money ? { ...s, price: { ...s.price, ...money } } : s,
       );
       const query = readQuery({ ...back, stops, notUnderstood: shorten(back.notUnderstood) });
       return query ? { query, by: "model" as const } : without("unrelated");

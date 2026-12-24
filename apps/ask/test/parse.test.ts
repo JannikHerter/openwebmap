@@ -672,6 +672,15 @@ describe("reading a question by word lists", () => {
     expect(price("restaurant under CHF 20")).toMatchObject({ max: 20, currency: "CHF" });
     expect(price("Restaurant unter 250 Kč")).toMatchObject({ max: 250, currency: "CZK" });
     expect(price("Restaurant unter 20 €")).toMatchObject({ max: 20, currency: "EUR" });
+    expect(price("restaurant under £15")).toMatchObject({ max: 15, currency: "GBP" });
+    expect(price("Restaurant unter 60 zł")).toMatchObject({ max: 60, currency: "PLN" });
+    for (const said of ["3000 HUF", "3.000 HUF", "3 000 forints"])
+      expect(price(`restaurant under ${said}`), said).toMatchObject({ max: 3000, currency: "HUF" });
+    // one word for the money of four countries: the place says which
+    const crowns = price("restaurant under 100 kr");
+    expect(crowns).toMatchObject({ max: 100, among: ["DKK", "SEK", "NOK", "ISK"] });
+    expect(crowns?.currency).toBeUndefined();
+    expect(read("cafe within 300 ft").query?.stops[0]?.price).toBeUndefined();
     for (const said of ["nicht über 20 Euro", "no more than €20", "pas plus de 20 euros"])
       expect(price(`restaurant ${said}`), said).toMatchObject({ max: 20 });
     expect(read("Museum ab 20 Euro").left).toEqual(["ab 20 Euro"]);

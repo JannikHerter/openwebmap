@@ -141,7 +141,9 @@ function comparable({ than, stops }: AskQuery, before: AskedBefore | undefined, 
   return (was?.max ?? 0) > LEAST && (!own || (own.of === was?.of && inSameMoney(own, was)));
 }
 const inSameMoney = (a: AskPrice, b: AskPrice) =>
-  !a.currency || !b.currency || a.currency === b.currency;
+  a.among && b.currency
+    ? a.among.includes(b.currency)
+    : !a.currency || !b.currency || a.currency === b.currency;
 
 /** "Cheaper" than the place before: that is a price like any other, "under €10" holds too. */
 function compared(query: AskQuery, before: AskedBefore | undefined): AskQuery {
@@ -999,7 +1001,7 @@ function Result({
   onHover,
 }: {
   place: AskPlace;
-  currency: AskCurrency;
+  currency: AskCurrency | undefined;
   /** Say which wishes it doesn't meet. */
   missed: boolean;
   /** The distance is one from the way, not from the middle. */
@@ -1070,7 +1072,7 @@ const VERDICT_ICON = {
 } as const;
 
 /** One wish: yes, no, not sure or not known, in words, and who says so. */
-function Check({ check, currency }: { check: AskCheck; currency: AskCurrency }) {
+function Check({ check, currency }: { check: AskCheck; currency: AskCurrency | undefined }) {
   const { formatDistance } = useDistances();
   const { evidence } = check;
   const verdict = verdictOf(check);

@@ -38,7 +38,9 @@ function groups(text: string): Group[] {
         out.push(current);
       }
       // ("OpenWebMapBot/1.0" is us)
-      current.agents.push((value.split(/[/\s]/, 1)[0] ?? "").toLowerCase());
+      // (and some write a list: "GPTBot, CCBot")
+      for (const name of value.split(",", 100))
+        current.agents.push((name.trim().split(/[/\s]/, 1)[0] ?? "").toLowerCase());
       inAgents = true;
       continue;
     }

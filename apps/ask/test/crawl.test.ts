@@ -80,6 +80,7 @@ describe("robots.txt", () => {
 
   it("takes a ban on AI bots and Content-Signal as a no, a ban on training alone not", () => {
     expect(reservesMining("User-agent: GPTBot\nDisallow: /")).toBe(true);
+    expect(reservesMining("User-agent: Foo, CCBot\nDisallow: /")).toBe(true);
     expect(reservesMining("User-agent: GPTBot\nDisallow: /admin")).toBe(false);
     expect(reservesMining("User-agent: *\nContent-Signal: search=yes, ai-input=no")).toBe(true);
     expect(reservesMining("User-agent: *\nContent-Signal: search=yes,ai-train=no")).toBe(false);

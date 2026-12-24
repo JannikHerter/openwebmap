@@ -21,6 +21,10 @@ const DAY = DAY_WORDS.map(([w]) => w).join("|");
 /** A word's end; "Sonntag10:00" is one too, pages lose the space between two columns. */
 const END = "(?!\\p{L})";
 const DAILY = "t[äa]glich|daily|every day|dagelijks|tous les jours|7 tage die woche|jeden tag";
+/** ("werktags" is with or without Saturday, depending on whom one asks) */
+const WEEKDAYS = "unter der woche|on weekdays|weekdays|doordeweeks|op werkdagen|en semaine";
+const WEEKEND =
+  "(?:am |an )?wochenenden?|(?:at |on )?(?:the )?weekends?|in het weekend|le week-?end";
 const HOLIDAY = "feiertags?|feiertagen?|public holidays?|holidays|feestdagen|jours f[ée]ri[ée]s";
 const TO = "\\s*(?:-|–|—|bis|to|until|till|tot|t/m|à|au)\\s*";
 const AND = "\\s*(?:&|\\+|und|and|en|et|,|/|sowie)\\s*";
@@ -30,6 +34,8 @@ const TIME =
 const TOKENS = new RegExp(
   [
     `(?<daily>${DAILY})`,
+    `(?<weekdays>\\s*\\b(?:${WEEKDAYS})${END})`,
+    `(?<weekend>\\s*\\b(?:${WEEKEND})${END})`,
     `(?<from>\\b(?:${DAY})${END}\\.?)${TO}(?<to>(?:einschl(?:ie(?:ß|ss)lich|\\.)\\s*)?\\b(?:${DAY})${END}\\.?)`,
     `(?<day>\\b(?:${DAY})${END}\\.?)`,
     `(?<holiday>\\b(?:${HOLIDAY})\\b)`,
@@ -63,12 +69,34 @@ const SEASON = new RegExp(
 );
 /** "Neue Öffnungszeiten ab Januar 2026" are for good, and hold once that month is there. */
 const SINCE = new RegExp(
-  `(?<!\\p{L})(?:ab|seit|from|since|as of|vanaf|sinds|dès|depuis|stand:?)(?: dem)? (?:\\d{1,2}\\. ?)?(?:${MONTHS}|mai|may|mei|mars) (20\\d\\d)(?! ?(?:-|–|bis|to|until|till|tot|à|au) )`,
+  `(?<!\\p{L})(?:ab|seit|from|since|as of|vanaf|sinds|dès|depuis|stand:?)(?: dem)? (?:(\\d{1,2})\\.? ?)?(${MONTHS}|mai|may|mei|mars) (20\\d\\d)(?! ?(?:-|–|bis|to|until|till|tot|à|au) )`,
   "giu",
 );
-/** The text without when its hours began; `year`: when it was read. */
-const byNow = (text: string, year: number) =>
-  text.replace(SINCE, (all, since) => (Number(since) <= year ? "" : all));
+const MONTH = [
+  /^jan/,
+  /^(feb|fév)/,
+  /^(m[äa]r|maer|maart)/,
+  /^(apr|avr)/,
+  /^(mai|may|mei)/,
+  /^(jun|juin)/,
+  /^(jul|juil)/,
+  /^(aug|août)/,
+  /^sep/,
+  /^o[kc]t/,
+  /^nov/,
+  /^d[eé][zc]/,
+];
+/** The text without when its hours began; `day`: when it was read, "2026-12-24". */
+const byNow = (text: string, day: string) =>
+  text.replace(SINCE, (all, date: string | undefined, month: string, year: string) => {
+    const m = MONTH.findIndex((re) => re.test(month.toLowerCase())) + 1;
+    const two = (n: number | string) => String(n).padStart(2, "0");
+    return `${year}-${two(m)}-${two(date ?? 1)}` <= day ? "" : all;
+  });
+/** "Heute geöffnet 10-18 Uhr": today's hours are no table. */
+const TODAY = /(?<!\p{L})(heute|morgen|today|tomorrow|tonight|vandaag|aujourd['’]hui)(?!\p{L})/iu;
+/** Monday to Friday, or to Saturday? */
+const WORKDAYS = /(?<!\p{L})(werktags|an werktagen|werktäglich)(?!\p{L})/iu;
 /** "Mittwoch Nachmittag geschlossen": half a day. */
 const HALF =
   /(?<!\p{L})(vor|nach)?mittags?(?!\p{L})|(?<!\p{L})(morgens?|abends?|mornings?|afternoons?|evenings?|ochtends?|middags?|avonds?|matin|apr[èe]s-midi|soir)(?!\p{L})/iu;
@@ -77,7 +105,7 @@ const DAY_HALF =
   /(montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag)(vor|nach)?(mittag|abend|morgen)s?(?!\p{L}).*(geschlossen|ruhetag|dicht)/iu;
 /** Hours of something else than the place. */
 const OTHER =
-  /telefon|hotline|b[üu]ro|rezeption|check-?in|sprechzeit|reservierung|liefer|abhol|happy|mittag(stisch|smen|skarte)|lunch|fr[üu]hst[üu]ck|brunch|kasse|einlass|training|kurs|personal|studenten|erreichbar|\btel\b/i;
+  /telefon|hotline|sekretariat|verwaltung|parkhaus|parkplatz|parken|tarif|parking|b[üu]ro|rezeption|check-?in|sprechzeit|reservierung|liefer|abhol|happy|mittag(stisch|smen|skarte)|lunch|fr[üu]hst[üu]ck|brunch|kasse|einlass|training|kurs|personal|studenten|erreichbar|\btel\b/i;
 
 type Span = [number, number | "+"];
 /** Mo–Su, then public holidays; undefined: nothing said. */
@@ -126,7 +154,7 @@ interface Block {
  * Reads one block of lines; undefined if something in it doesn't fit a weekly table, "unclear" if
  * it is one with an exception that we can't place: then no other table of the page is sure either.
  */
-export function readBlock(lines: string[], year = 0): Block | "unclear" | undefined {
+export function readBlock(lines: string[], read = ""): Block | "unclear" | undefined {
   const open: Week = Array(8).fill(undefined);
   const kitchen: Week = Array(8).fill(undefined);
   /** With how many others a day got its hours. */
@@ -144,7 +172,7 @@ export function readBlock(lines: string[], year = 0): Block | "unclear" | undefi
   let apart = false;
   table: for (const written of lines) {
     // ("ab 1. Januar 2026" isn't "from one o'clock")
-    const line = byNow(written, year);
+    const line = byNow(written, read);
     const hasTokens = [...line.matchAll(TOKENS)].filter((m) => !m.groups?.and);
     const rest = line.replace(TOKENS, "").replace(/[^\p{L}\d]+/gu, "");
     if (!hasTokens.length || rest.length > 45) {
@@ -156,14 +184,26 @@ export function readBlock(lines: string[], year = 0): Block | "unclear" | undefi
       if (any) break;
       continue;
     }
-    if (EXCEPT.test(line) || NOT_WEEKLY.test(line) || DAY_HALF.test(line)) return "unclear";
+    if (TODAY.test(line) && !hasTokens.some((m) => m.groups?.from || m.groups?.day)) {
+      if (any) break;
+      continue;
+    }
+    if (
+      EXCEPT.test(line) ||
+      NOT_WEEKLY.test(line) ||
+      DAY_HALF.test(line) ||
+      (WORKDAYS.test(line) && /\d/.test(line))
+    )
+      return "unclear";
     apart ||= misses > 0;
     misses = 0;
     // "Küchenzeiten:" stands above its times
     inKitchen = kitchenAbove;
     kitchenAbove = /k[üu]che/i.test(line) && !/\d/.test(line);
     let afterAnd = false;
-    const hasDay = hasTokens.some((m) => m.groups?.from || m.groups?.day || m.groups?.daily);
+    const hasDay = hasTokens.some(({ groups: g }) =>
+      [g?.from, g?.day, g?.daily, g?.weekdays, g?.weekend].some(Boolean),
+    );
     // the kitchen's times under a whole table are for every day of it
     if (!hasDay && rows > 1 && /k[üu]che/i.test(`${used.at(-1)} ${line}`) && !kitchen.some(Boolean))
       days = open.flatMap((spans, d) => (spans?.length ? [d] : []));
@@ -185,6 +225,8 @@ export function readBlock(lines: string[], year = 0): Block | "unclear" | undefi
       };
       const lineStart = m.index === 0;
       if (g.daily) add([0, 1, 2, 3, 4, 5, 6]);
+      else if (g.weekdays) add([0, 1, 2, 3, 4]);
+      else if (g.weekend) add([5, 6]);
       else if (g.from && g.to) {
         const a = dayOf(g.from);
         const b = dayOf(g.to);
@@ -202,7 +244,8 @@ export function readBlock(lines: string[], year = 0): Block | "unclear" | undefi
       } else if (g.holiday) add([7]);
       else if (g.kitchen) inKitchen = true;
       else {
-        const target = days.length ? days : any ? [] : [0, 1, 2, 3, 4, 5, 6];
+        // (that a kitchen cooks until nine is said of every day it is open)
+        const target = days.length ? days : inKitchen && !any ? [0, 1, 2, 3, 4, 5, 6] : [];
         if (!target.length) return undefined;
         const week = inKitchen ? kitchen : open;
         let span: Span[] | undefined;
@@ -322,27 +365,31 @@ function sane(week: Week): boolean {
   return total >= 4 * 60;
 }
 
+/** A page's hours when it has an exception we can't place: no other page's are sure, either. */
+export const UNCLEAR = "";
+
 export function extractHours(doc: Doc): Fact[] {
   const lines = doc.text.split("\n");
-  const year = Number(doc.fetchedAt.slice(0, 4));
+  const base = { url: doc.url, seen: doc.fetchedAt.slice(0, 10) };
+  const read = base.seen;
   const found: Block[] = [];
   let unclear = false;
   let kitchenOnly: { value: string; text: string } | undefined;
   lines.forEach((line, i) => {
     if (!HEADING.test(line) || line.length > 160) return;
-    const around = byNow(lines.slice(Math.max(0, i - 1), i + 2).join(" "), year);
+    const around = byNow(lines.slice(Math.max(0, i - 1), i + 2).join(" "), read);
     if (
       SPECIAL.test(around) ||
       SEASON.test(around) ||
       (OTHER.test(line) && !/k[üu]che/i.test(line))
     )
       return;
-    const block = readBlock(lines.slice(i, i + 24), year);
+    const block = readBlock(lines.slice(i, i + 24), read);
     if (block === "unclear") unclear = true;
     if (!block || block === "unclear") return;
     // (the months may stand in a line of their own, above a table or between two)
     const end = lines.findIndex((l, k) => k >= i && block.text.endsWith(l));
-    const table = byNow(lines.slice(i, end + 2).join("\n"), year);
+    const table = byNow(lines.slice(i, end + 2).join("\n"), read);
     if (SEASON.test(table) || NOT_WEEKLY.test(table)) return;
     if (
       /k[üu]chenzeiten|warme k[üu]che/i.test(line) &&
@@ -355,15 +402,15 @@ export function extractHours(doc: Doc): Fact[] {
       if (value) kitchenOnly ??= { value, text: block.text };
       return;
     }
-    if (SPECIAL.test(byNow(block.text, year)) || !sane(block.open)) return;
+    if (SPECIAL.test(byNow(block.text, read)) || !sane(block.open)) return;
     found.push(block);
   });
   // the fullest table of the page; a second one that says something else makes both doubtful
   const score = (b: Block) => b.open.filter(Boolean).length;
   const best = [...found].sort((a, b) => score(b) - score(a))[0];
   const out: Fact[] = [];
-  const base = { url: doc.url, seen: doc.fetchedAt.slice(0, 10) };
-  if (best && !unclear) {
+  if (unclear) out.push({ type: "hours", value: UNCLEAR, quote: "", ...base });
+  else if (best) {
     const value = toOsm(best.open);
     const other = found.some((b) => score(b) === score(best) && toOsm(b.open) !== value);
     if (value && !other) {

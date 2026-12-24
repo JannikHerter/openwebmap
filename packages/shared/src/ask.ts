@@ -71,7 +71,8 @@ export interface AskTime {
 }
 
 /** ISO 4217. */
-export const CURRENCIES = ["EUR", "CHF", "CZK", "DKK"] as const;
+// biome-ignore format: one line
+export const CURRENCIES = ["EUR", "CHF", "CZK", "DKK", "GBP", "SEK", "NOK", "ISK", "PLN", "HUF", "RON", "MDL", "RSD", "MKD", "ALL", "BAM"] as const;
 export type AskCurrency = (typeof CURRENCIES)[number];
 
 export const PRICED = ["main", "coffee", "entry"] as const;
@@ -81,6 +82,8 @@ export interface AskPrice {
   of: (typeof PRICED)[number];
   /** The money the question speaks of; without it the money of the place asked about. */
   currency?: AskCurrency;
+  /** "100 kr", "50 lei": what the question's word can mean; which one, the place asked about says. */
+  among?: AskCurrency[];
   /** "ideally under €15" */
   optional?: boolean;
 }
@@ -317,6 +320,10 @@ export interface AskAnswer {
   area: [number, number, number, number];
   /** `around` isn't in it; on a route: no part of the way is. */
   outside?: true;
-  /** What is paid with there. */
-  currency: AskCurrency;
+  /** What is paid with there, if we know. */
+  currency?: AskCurrency;
 }
+
+/** The money a price is meant in, asked where `local` is paid. */
+export const currencyOf = ({ currency, among }: AskPrice, local: AskCurrency | undefined) =>
+  currency ?? (among && !among.some((c) => c === local) ? among[0] : local);

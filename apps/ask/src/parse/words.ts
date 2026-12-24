@@ -88,7 +88,7 @@ export const KINDS: Array<[find: string, phrases: string]> = [
   ["leisure=park", "park|parks|stadtpark|parc|parcs"],
   [
     "leisure=swimming_pool,leisure=water_park,sport=swimming",
-    "schwimmbad|schwimmbäder|hallenbad|freibad|schwimmen|swimming pool|swimming|pool|zwembad|zwemmen|piscine|nager",
+    "schwimmbad|schwimmbäder|hallenbad|hallenbäder|freibad|freibäder|schwimmen|swimming pool|outdoor pool|outdoor swimming pool|indoor pool|indoor swimming pool|buitenbad|binnenbad|piscine en plein air|piscine couverte|swimming|pool|zwembad|zwemmen|piscine|nager",
   ],
   ["leisure=fitness_centre", "fitnessstudio|gym|gyms|sportschool|salle de sport"],
   ["leisure=pitch", "sportplatz|bolzplatz|sports field|terrain de sport|sportveld"],
@@ -287,7 +287,7 @@ export const DISHES: Array<[also: string, phrases: string]> = [
   ["schnitzel", "schnitzel"],
   ["fish and chips", "fish and chips"],
   ["fish", "fisch|vis eten|poisson"],
-  ["friture|fries|chips", "pommes|friet|frites|patat"],
+  ["friture|fries|chips", "pommes|pommes frites|friet|frites|patat|french fries"],
   ["pancake|crepe", "pfannkuchen|pannenkoek|pannenkoeken|pancake|pancakes"],
   ["crepe", "crêpe|crêpes"],
   ["waffle", "waffel|waffeln|waffle|waffles|wafel|wafels|gaufre|gaufres"],

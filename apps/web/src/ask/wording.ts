@@ -14,6 +14,7 @@ import type {
   TraitId,
   Weekday,
 } from "@openwebmap/shared/ask";
+import { currencyOf } from "@openwebmap/shared/ask";
 import { formatDuration, HOUR } from "../lib/format.ts";
 import { locale, type MessageKey, t } from "../lib/i18n.ts";
 import { cuisineLabel } from "../place/osmLabels.ts";
@@ -139,10 +140,11 @@ function whenLabel(time: AskTime, kitchen: boolean): string {
   return t(kitchen ? "askKitchen" : "openAtTime", { time: when });
 }
 
-const priceLabel = (
-  { of, max, currency: said, optional }: AskPrice,
-  currency: AskCurrency | undefined,
-) => ifPossible(optional, t(PRICE[of], { price: money(max, said ?? currency) }));
+const priceLabel = (price: AskPrice, currency: AskCurrency | undefined) =>
+  ifPossible(
+    price.optional,
+    t(PRICE[price.of], { price: money(price.max, currencyOf(price, currency)) }),
+  );
 
 /** "Café · Changing table within 300 m" */
 export function nearbyLabel(near: AskNearby, distance: FormatDistance): string {

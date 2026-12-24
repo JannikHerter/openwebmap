@@ -282,3 +282,18 @@ test("a wish turned round is told as the fact itself", () => {
   expect(checkLabel(dogs("no"), metres)).toBe("Dogs allowed: yes");
   expect(checkLabel(dogs("unknown"), metres)).toBe("Dogs allowed: not known");
 });
+
+test("shows crowns in the money of the country asked about", () => {
+  const label = (currency?: "SEK" | "EUR") => {
+    const price = { max: 100, of: "entry", among: ["DKK", "SEK"] } as const;
+    const query: AskQuery = {
+      stops: [{ find: [], traits: [], nearby: [], price: { ...price, among: [...price.among] } }],
+      where: { kind: "map" },
+      notUnderstood: [],
+    };
+    return chipsOf(query, metres, { currency }).stops[0]?.at(-1)?.label;
+  };
+  expect(label("SEK")).toMatch(/SEK\s100$/);
+  // (never euros: nobody said so)
+  expect(label("EUR")).toMatch(/DKK\s100$/);
+});

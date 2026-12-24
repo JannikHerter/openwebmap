@@ -677,7 +677,7 @@ describe("answers come from stored facts only", () => {
 
   it("holds prices only against prices in the same money", () => {
     const db = new Store(":memory:", true);
-    db.setMeta("area", "[8,47,15,51]");
+    db.setMeta("area", "[-10,35,35,71]");
     const museum = (id: string, lon: number, lat: number, charge: string) =>
       db.add({ id, lon, lat, tags: { tourism: "museum", name: id, charge } });
     museum("n1", 14.42, 50.087, "5 EUR"); // Prague
@@ -694,6 +694,18 @@ describe("answers come from stored facts only", () => {
       const answer = new Engine(db).answer({ query, around, radiusM: 5000 }, clock);
       return answer.stops[0]?.fits.map((p) => p.id);
     };
+    museum("n5", -0.12, 51.5, "12 GBP"); // London
+    museum("n6", 18.07, 59.33, "90"); // Stockholm, in kronor
+    museum("n7", 19.04, 47.5, "3.000 HUF"); // Budapest: three, or three thousand?
+    museum("n8", 32.85, 39.93, "10"); // Ankara: no money we know
+    const kr = { max: 100, among: ["DKK", "SEK"] satisfies AskPrice["among"] };
+    expect(fits([-0.12, 51.5], { max: 15, currency: "EUR" })).toEqual([]);
+    expect(fits([-0.12, 51.5], { max: 15 })).toEqual(["n5"]);
+    expect(fits([18.07, 59.33], { max: 100, currency: "EUR" })).toEqual([]);
+    expect(fits([18.07, 59.33], kr)).toEqual(["n6"]);
+    expect(fits([9.175, 47.66], kr)).toEqual([]);
+    expect(fits([19.04, 47.5], { max: 10 })).toEqual([]);
+    expect(fits([32.85, 39.93], { max: 15 })).toEqual([]);
     expect(fits([14.42, 50.087], { max: 150 })).toEqual(["n2"]);
     expect(fits([14.42, 50.087], { max: 15, currency: "EUR" })).toEqual(["n1"]);
     expect(fits([9.175, 47.66], { max: 15 })).toEqual(["n3"]);

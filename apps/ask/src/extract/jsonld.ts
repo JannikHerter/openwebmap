@@ -14,6 +14,7 @@ const DAYS: Record<string, string> = {
   saturday: "Sa",
   sunday: "Su",
   publicholidays: "PH",
+  ...{ mo: "Mo", tu: "Tu", we: "We", th: "Th", fr: "Fr", sa: "Sa", su: "Su" },
 };
 const ORDER = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su", "PH"];
 
@@ -105,7 +106,8 @@ function fromSpecification(specs: unknown[]): string | undefined {
             .replace(/^.*[/#]/, "")
             .toLowerCase()
         ];
-      if (!day) continue;
+      // (a day we can't read: half a table misleads, too)
+      if (!day) return undefined;
       const spans = byDay.get(day) ?? [];
       // 00:00–00:00 is schema.org's "closed all day"
       if (opens !== closes)

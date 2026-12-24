@@ -1,7 +1,8 @@
 import vm from "node:vm";
+import { currencyAt, moneysOn } from "../area.ts";
 import type { Doc } from "../crawl/site.ts";
 import type { Dish, Fact, Place } from "../facts.ts";
-import { extractHours } from "./hours.ts";
+import { extractHours, UNCLEAR } from "./hours.ts";
 import { extractJsonLd } from "./jsonld.ts";
 import { signs, speaksOf, trust } from "./match.ts";
 import { extractMenu } from "./menu.ts";
@@ -48,6 +49,7 @@ export function readSite(
   const facts = new Map<string, Fact>();
   const dishes = new Map<string, Dish>();
   const hours: Record<"hours" | "kitchen", Fact[]> = { hours: [], kitchen: [] };
+  const paidIn = currencyAt(place.lon, place.lat);
   for (const doc of pages) {
     const text = `${doc.title}\n${doc.text}`;
     const alone = level === "own" && !others.some((o) => signs(o, text).street);
@@ -60,6 +62,8 @@ export function readSite(
       } else if (alone && (f.type === "hours" || f.type === "kitchen"))
         hours[f.type].push({ ...f, quote: shown(doc, f.quote) });
     }
+    // (a menu for guests from over the border: which of its prices are in our money, nobody knows)
+    if (!paidIn || moneysOn(text).some((m) => m !== paidIn)) continue;
     for (const d of said.dishes) {
       const key = `${d.name.toLowerCase()} ${d.price}`;
       if (!dishes.has(key)) dishes.set(key, { ...d, quote: shown(doc, d.quote) });
@@ -74,7 +78,9 @@ export function readSite(
         .split("; ")
         .filter((rule) => !rule.endsWith(" off"))
         .join();
-    if (first && hours[type].every((f) => open(f) === open(first))) facts.set(type, first);
+    const unclear = hours[type].some((f) => "value" in f && f.value === UNCLEAR);
+    if (first && !unclear && hours[type].every((f) => open(f) === open(first)))
+      facts.set(type, first);
   }
   return { facts: [...facts.values()], dishes: [...dishes.values()].slice(0, 400), pages };
 }

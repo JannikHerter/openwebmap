@@ -200,26 +200,47 @@ interface Token {
   sign?: "or" | "and";
 }
 
-const CURRENCIES: Array<[AskCurrency, string]> = [
-  ["EUR", "€|euros?|eur"],
-  ["CHF", "chf|sfr\\.?|(?:schweizer )?franken|francs?|frank"],
-  ["CZK", "czk|kč|korun"],
-  ["DKK", "dkk|kroner|kr\\.?"],
+/** Words for money, and what each can mean. ("300 ft" may be feet: no word for forints.) */
+const CURRENCIES: Array<[AskCurrency[], string]> = [
+  [["EUR"], "€|euros?|eur"],
+  [["CHF"], "chf|sfr\\.?|(?:schweizer )?franken|francs?|frank"],
+  [["CZK"], "czk|kč|korun"],
+  [["GBP"], "£|gbp|pounds?|quid|pfund|ponden|livres? sterling"],
+  [["PLN"], "pln|zł|zl|[zż][lł]ot(?:ys?|ych|y|e)"],
+  [["SEK"], "sek|kronor"],
+  [["NOK"], "nok"],
+  [["DKK"], "dkk"],
+  [["ISK"], "isk|kr[oó]nur"],
+  [["DKK", "NOK"], "kroner"],
+  [["DKK", "SEK", "NOK", "ISK"], "kr\\.?"],
+  [["CZK", "DKK", "SEK", "NOK", "ISK"], "kronen|crowns?|couronnes?"],
+  [["HUF"], "huf|forints?"],
+  [["RON"], "ron"],
+  [["MDL"], "mdl"],
+  [["RON", "MDL"], "lei"],
+  [["RSD"], "rsd|dinars?|dinara"],
+  [["MKD"], "mkd|denars?|denari"],
+  [["ALL"], "lek[eë]?"],
+  [["BAM"], "bam"],
 ];
+type Money = Pick<AskPrice, "currency" | "among">;
+const meaning = ([only, ...more]: AskCurrency[]): Money =>
+  only ? (more.length ? { among: [only, ...more] } : { currency: only }) : {};
 const CURRENCY = `(${CURRENCIES.map(([, words]) => words).join("|")})(?!\\p{L})`;
-const AMOUNT = "(\\d{1,4}(?:[.,]\\d{1,2})?)";
+// ("3 000 forints", "3.000": thousands)
+const AMOUNT = "(?<![\\d.,]|\\d )(\\d{1,3}(?:[ .,’']\\d{3})+|\\d{1,5}(?:[.,]\\d{1,2})?)(?!\\d)";
 const UP_TO =
   "(?:nicht (?:über|mehr als|teurer als)|(?:no|not) (?:more than|over|above)|niet (?:meer dan|boven|duurder dan)|pas plus de|unter|bis zu|bis|max(?:imal|\\.)?|höchstens|weniger als|under|below|less than|up to|at most|for less than|onder(?: de)?|minder dan|hooguit|tot|moins de|jusqu'à|maximum)";
 const PRICE = new RegExp(
-  `${UP_TO}\\s*(?:€\\s*)?${AMOUNT}\\s*${CURRENCY}|${UP_TO}\\s*${CURRENCY}\\s*${AMOUNT}|(?:für|for|voor|pour)?\\s*${AMOUNT}\\s*${CURRENCY}`,
+  `${UP_TO}\\s*(?:[€£]\\s*)?${AMOUNT}\\s*${CURRENCY}|${UP_TO}\\s*${CURRENCY}\\s*${AMOUNT}|(?:für|for|voor|pour)?\\s*${AMOUNT}\\s*${CURRENCY}`,
   "iu",
 );
 /** The one money a question speaks of. */
-export function moneyIn(text: string): AskCurrency | undefined {
+export function moneyIn(text: string): Money | undefined {
   const said = CURRENCIES.filter(([, words]) =>
     new RegExp(`(?<!\\p{L})(?:${words})(?!\\p{L})`, "iu").test(text),
   );
-  return said.length === 1 ? said[0]?.[0] : undefined;
+  return said.length === 1 && said[0] ? meaning(said[0][0]) : undefined;
 }
 /** "ab 20 Euro", "more than €20": not what it may cost at most. */
 const AT_LEAST =
@@ -228,7 +249,7 @@ const AT_LEAST =
 function takePrice(text: string): {
   rest: string;
   max?: number;
-  currency?: AskCurrency;
+  money?: Money;
   optional?: boolean;
   unsure?: string;
   /** Where in the question it stands. */
@@ -241,12 +262,14 @@ function takePrice(text: string): {
   const rest = text.replace(m[0], ` ${TAKEN} `);
   const least = AT_LEAST.exec(text.slice(0, m.index))?.[0];
   if (least) return { rest: rest.replace(least, " "), unsure: `${least}${m[0]}`.trim() };
-  const currency = CURRENCIES.find(([, w]) => new RegExp(`^(?:${w})$`, "iu").test(said ?? ""))?.[0];
+  const money = CURRENCIES.find(([, w]) => new RegExp(`^(?:${w})$`, "iu").test(said ?? ""))?.[0];
   return {
     rest: withoutIts(rest),
-    max: Number(amount.replace(",", ".")),
+    max: Number(
+      /[ .,’']\d{3}$/.test(amount) ? amount.replace(/\D/g, "") : amount.replace(",", "."),
+    ),
     index: m.index,
-    ...(currency ? { currency } : {}),
+    ...(money ? { money: meaning(money) } : {}),
     ...ideally(text.slice(0, m.index), text.slice(m.index + m[0].length)),
   };
 }
@@ -514,9 +537,25 @@ const isTown = (q: Piece | undefined, next?: Piece) =>
 const ON = /^(am|an|an dem|an der|by the|at the|at|by|aan)$/;
 /** "Kaffee beim Bäcker", "coffee at a bakery": there, and not near it. */
 const THERE = /^(bei|beim|bij|at|in|im|ins|chez|dans|à|a|au)( (der|dem|den|het|de|the|la))?$/;
+/** "in a small place": one of many, and no name follows. */
+const ONE_OF = /^(an|any|another|some|one|ein(e[mnrs]?)?|een|une?)$/;
+const isOneOf = ({ raw, text }: Token) => raw.toLowerCase() === "a" || ONE_OF.test(text);
+const DEFINITE = /^(the|der|die|das|dem|den|des|de|het|la|le|les)$/;
+/** ... at the end of "near the", "près de la". (But "près de paris".) */
+const ENDS_DEFINITE = / (the|der|het|la)$/;
+/** Where nobody can say which one is meant: "im Innenhof", "in Laufweite". */
+const NOWHERE =
+  /^(laufweite|gehweite|laufnahe|fussweite|reichweite|walking|innenhof|hinterhof|hof|garten|umgebung|gegend|umkreis|viertel|stadtviertel|stadtteil|kiez|nachbarschaft|ruhe|freien|grunen|keller|erdgeschoss|neighbou?rhood|area|region|vicinity|courtyard|backyard|basement|buurt|wijk|omgeving|loopafstand|quartier|coin|environs|alentours|cour)$/;
+/** An outdoor pool and an indoor one are both pools, and not the same. */
+const poolOf = (word: string): TraitId | undefined =>
+  /^(freib[ae]d(er)?|outdoor .*pool|buitenbad|piscine en plein air)$/.test(word)
+    ? "outdoor"
+    : /^(hallenb[ae]d(er)?|indoor .*pool|binnenbad|piscine couverte)$/.test(word)
+      ? "indoor"
+      : undefined;
 /** Kinds of places by what one gets there: "Kaffee", "Eis", "Mittagessen". */
 const GOODS =
-  /^(kaffee|coffee|koffie|eis|ice cream|ijs|ijsje|glace|brotchen|brot|bread|brood|broodjes|pain|food|lunch|dinner|diner|dejeuner|manger|eat|to eat|eten|.*(essen|to eat|trinken|eten))$/;
+  /^(kaffee|coffee|koffie|eis|ice cream|ijs|ijsje|glace|brotchen|brot|bread|brood|broodjes|pain|food|lunch|dinner|diner|dejeuner|manger|eat|to eat|eten|.*(essen|to eat|trinken|eten)|schuhe|shoes|schoenen|chaussures|kleidung|klamotten|clothes|clothing|kleding|vetements|bucher|books|blumen|flowers|bloemen|fleurs|spielzeug|toys|speelgoed|jouets)$/;
 /** A meal of its own, that not everybody has who sells food. */
 const MEAL = /mittag|abend|lunch|dinner|diner|d[eé]jeuner/i;
 /** "my hotel", "unserer Kita": one of them, and only the user knows which. */
@@ -734,9 +773,13 @@ function isNeedless(parts: Piece[], not: number): boolean {
   for (let j = not; j > 0 && !parts[j]?.words[0]?.comma; j--) {
     const q = parts[j - 1] as Piece;
     if (q.words.some((w) => NEEDS.test(w.text))) return true;
-    if (speaks(q)) return false;
+    if (speaks(q)) break;
   }
-  return false;
+  // "ohne WLAN geht auch", "without wifi is fine too"
+  const said = parts.slice(not + 1).flatMap((q) => q.words.map((w) => w.text));
+  return /(^| )((geht|ginge|ist|ware|passt|reicht) (auch|egal|ok|okay|in ordnung|kein problem|nicht schlimm)|(is|would be|s) (also |totally |perfectly )?(ok|okay|fine|alright|no problem)|(mag|kan|is) ook|(is|kan) (ook )?(goed|prima|ok)|(ca va|c est bon|convient) aussi)( |$)/.test(
+    said.join(" "),
+  );
 }
 /** "a playground, which is fenced": the comma doesn't end what is said about it. */
 const RELATIVE = /^(der|die|das|den|dem|wo|which|that|where|waar|qui|que|ou|dont)$/;
@@ -821,7 +864,10 @@ function readStop(
         has(behind, "nearMe") || /^(nebenan|daneben)$/.test(behind?.words[0]?.text ?? "");
       const base = stop.find.length ? stop.find : before;
       const kindOf = not.all.find((u) => u.as === "find")?.values;
-      const vain = kindOf && (close || WITHOUT.test(word) || !mayBe(base, kindOf));
+      // ("Schwimmbad, kein Freibad": no query can tell them apart)
+      const same = base.length > 0 && base.every((f) => kindOf?.includes(f));
+      const pool = not.all.some((u) => poolOf(rawAt(u).toLowerCase().replace("ä", "a")));
+      const vain = kindOf && (close || same || pool || WITHOUT.test(word) || !mayBe(base, kindOf));
       if (vain || isNeedless(parts, i)) {
         const to = vain && close ? not.to + 1 : not.to;
         left.push(rawOf(parts.slice(i, to + 1)));
@@ -855,11 +901,16 @@ function readStop(
     }
     // "near my hotel": the user's own words for a place, as "my mother" is
     const mine = (() => {
-      const j = MINE.test(word) ? i : kindNext === undefined ? -1 : kindNext - 1;
+      const is = (q: Piece | undefined) => MINE.test(q?.words.map((t) => t.text).join(" ") ?? "");
+      const j = is(p) ? i : is(next) ? i + 1 : kindNext === undefined ? -1 : kindNext - 1;
       const owned = parts[j + 1];
-      if (j < i || !MINE.test(parts[j]?.words.map((t) => t.text).join(" ") ?? "")) return undefined;
+      if (j < i || !is(parts[j])) return undefined;
       const what = owned?.words.map((t) => t.text).join(" ") ?? "";
-      return (has(owned, "kind") && !GOODS.test(what)) || has(owned, "cuisine") ? j : undefined;
+      // ("my school", "meinem Bruder": words we don't know are theirs, too)
+      const own = owned && !owned.meanings.length;
+      return own || (has(owned, "kind") && !GOODS.test(what)) || has(owned, "cuisine")
+        ? j
+        : undefined;
     })();
     if (mine !== undefined && (mine === i || has(p, "beside") || has(p, "loc") || ON.test(word))) {
       const near = mine > i && !WITH.test(word);
@@ -1007,8 +1058,9 @@ function readStop(
         i = kindNext;
         continue;
       }
+      const pool = poolOf(parts[kindNext]?.words.map((w) => w.text).join(" ") ?? "");
       const nearby: AskNearby = {
-        ...{ find: kind.find, traits: [], withinM: 300 },
+        ...{ find: kind.find, traits: pool ? [{ id: pool }] : [], withinM: 300 },
         ...(optional ? { optional } : {}),
       };
       stop.nearby.push(nearby);
@@ -1091,6 +1143,8 @@ function readStop(
     const [either, both] = [join?.by === "or", join?.by === "and"];
     if (kind && !stop.find.length) {
       stop.find = kind.find;
+      const pool = poolOf(word);
+      if (pool) stop.traits.push({ id: pool, ...(optional ? { optional } : {}) });
       if (GOODS.test(word)) goods = rawOf([p]);
       const eats = stop.cuisine || stop.dish;
       const fare = stop.traits.find((t) => EATEN.has(t.id));
@@ -1147,6 +1201,20 @@ function readStop(
         } else left.push(rawOf([p]));
         continue;
       }
+      // "coffee to go", but "I want to go to a museum", "where to go for dinner"
+      if (word === "to go" && i > 0) {
+        const front = parts[i - 1] as Piece;
+        const said = front.words.at(-1)?.text ?? "";
+        const goods =
+          GOODS.test(front.words.map((w) => w.text).join(" ")) ||
+          isFare(front, lexicon) ||
+          /^(something|anything|order|me|some|it|cups?)$/.test(said) ||
+          has(front, "kind")?.find.every((f) => FOODISH.has(f));
+        if (!goods || /^(to|for|with|there|out)$/.test(next?.words[0]?.text ?? "")) {
+          if (goods) left.push(rawOf([p]));
+          continue;
+        }
+      }
       const target = about(trait.id, i);
       // "See mit Frühstück", "Spielplatz mit Kuchen": there is none
       if (EATEN.has(trait.id) && target.find.length && target.find.every((f) => OUTSIDE.test(f))) {
@@ -1156,7 +1224,12 @@ function readStop(
       // (a dog is brought along, not taken away: "meinen Hund mitnehmen")
       const dog = trait.id === "takeaway" && target.traits.some((t) => t.id === "dogs");
       if (!dog && !target.traits.some((t) => t.id === trait.id)) {
-        const wish: AskTrait = { id: trait.id, ...(optional ? { optional } : {}) };
+        // "Schwimmbad draußen": the water, not the tables
+        const open = trait.id === "outdoorSeating" && target.find.includes("sport=swimming");
+        const wish: AskTrait = {
+          id: open ? "outdoor" : trait.id,
+          ...(optional ? { optional } : {}),
+        };
         target.traits.push(wish);
         ease = () => {
           wish.optional = true;
@@ -1167,8 +1240,12 @@ function readStop(
     if (kind) {
       // "Bäcker oder Café", "playground near a café or a bakery"
       if (join && either) {
+        // ("Freibad oder See": what the lake needn't be)
+        if (poolOf(word) || target.traits.some((t) => t.id === "indoor" || t.id === "outdoor"))
+          left.push(rawOf([p]));
         // ("Café mit WLAN oder Bar": what the bar needn't have, no query can say)
-        if (has(parts[join.at], "kind")) target.find = [...new Set([...target.find, ...kind.find])];
+        else if (has(parts[join.at], "kind"))
+          target.find = [...new Set([...target.find, ...kind.find])];
         else left.push(rawOf([p]));
       }
       // "essen beim Italiener", "ein Ausflug ins Museum": the second one says it better
@@ -1262,6 +1339,18 @@ function readStop(
       continue;
     }
     const part = has(p, "part");
+    // "a late lunch" is no lunch at eleven in the evening, nor is "late afternoon"
+    const meal = (q: Piece | undefined) =>
+      ["breakfast", "brunch", "lunchMenu"].includes(has(q, "trait")?.id ?? "") ||
+      MEAL.test(q?.words.map((w) => w.text).join(" ") ?? "");
+    const hour = has(next, "part")?.at;
+    if (
+      /^(fruh|spat|late|laat|tard)/.test(word) &&
+      (meal(next) || meal(parts[i - 1]) || (hour && hour !== part?.at))
+    ) {
+      left.push(rawOf([p]));
+      continue;
+    }
     if (part) {
       time.at ??= part.at;
       if (part.today) time.day = "today";
@@ -1269,6 +1358,11 @@ function readStop(
       continue;
     }
     if (has(p, "warm")) {
+      // "warme Kleidung"
+      if (has(next, "kind") && !cooks(has(next, "kind")?.find ?? [])) {
+        left.push(rawOf([p]));
+        continue;
+      }
       time.kitchen = true;
       continue;
     }
@@ -1304,13 +1398,26 @@ function readStop(
         ),
       );
       const from = rest.slice(articles);
+      const front = [...p.words.slice(1), ...rest.slice(0, articles).flatMap((q) => q.words)];
+      const [head, after] = [from[0]?.words[0], from[1]];
+      const small = !head?.capital && /^\p{L}/u.test(head?.raw ?? "") && !has(from[0], "kind");
+      const nameless =
+        front.some(isOneOf) ||
+        NOWHERE.test(head?.text ?? "") ||
+        (small &&
+          !townAt(from, 0, lexicon) &&
+          !PLACE_WORDS.has(head?.text ?? "") &&
+          // "in the shadow", but "in ulm"; "in small restaurants"
+          (rest.slice(0, articles).some((q) => DEFINITE.test(q.words[0]?.text ?? "")) ||
+            ENDS_DEFINITE.test(word) ||
+            (!!has(after, "kind") && !after?.words[0]?.comma)));
       // (a dish's word in a place's name, "Alte Fischerei", has a capital in front of it)
       const name = lexicon.isDish(from[0]?.words[0]?.text ?? "")
         ? []
         : from.slice(0, nameLength(from));
       // (not "in 10 Minuten", but "in 89073 Ulm")
       const known = name.every((n) => n.meanings.length) && !(bare && isTown(name[0], name[1]));
-      if (!known && /^(['’]?\p{L}|\d{4,5} \p{L})/u.test(rawOf(name))) {
+      if (!known && !nameless && /^(['’]?\p{L}|\d{4,5} \p{L})/u.test(rawOf(name))) {
         // "am See | in Konstanz": there are many
         if (name[0]?.words[0]?.raw === "See" && (!name[1] || has(name[1], "loc"))) {
           left.push("See");
@@ -1622,7 +1729,7 @@ export function parseRules(question: string, previous?: AskQuery, lexicon?: Lexi
     else
       first.price = {
         ...{ max: price.max, of },
-        ...(price.currency ? { currency: price.currency } : {}),
+        ...price.money,
         ...(price.optional ? { optional: true } : {}),
       };
     if (!base.length) first.find = W.EATING;
@@ -1765,6 +1872,13 @@ function addsOn(pieces: Piece[]): boolean {
   const next = all.slice(1).find((q) => !ARTICLE.test(q.words[0]?.text ?? ""));
   if (!has(next, "kind")) return false;
   if (has(all[0], "beside")) return true;
+  // "Ich möchte an den See", "in den Zoo": they go there. (But "ich möchte etwas am See".)
+  const before = pieces.slice(0, Math.max(0, begins)).flatMap((p) => p.words.map((w) => w.text));
+  const goes =
+    before.some((w) => /^(ich|wir|i|we|je|on|nous|ik|wij|we|take|bring|let|lass|lasst)$/.test(w)) &&
+    !before.some((w) => /^(etwas|was|something|one|eins|eine[ns]?|iets|chose|place|gern)$/.test(w));
+  const into = /^(an|in|auf)$/.test(all[0]?.words.map((w) => w.text).join(" ") ?? "");
+  if (goes || (into && /^(den|die|das)$/.test(all[1]?.words[0]?.text ?? ""))) return false;
   const on = ON.test(all[0]?.words.map((w) => w.text).join(" ") ?? "");
   // "am See", "im Park", but "am See ein Hotel"
   const [front] = all as [Piece];
