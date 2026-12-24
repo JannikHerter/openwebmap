@@ -151,8 +151,9 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   (the phone's router gets the same requests).
 - **The web app** has the same rules, from the same code (`engine/crates/owm-core/src/nav`,
   [shared logic](development.md#shared-logic-engine)). Where it differs for now: its banner keeps the old
-  route's next turn while a new route is on its way, and beside the route it shows the nearest
-  turn where the Android app says "make your way to the route".
+  route's next turn while a new route is on its way, beside the route it shows the nearest turn
+  where the Android app says "make your way to the route", and it looks for a faster way and
+  adds a stop without telling the router the direction of travel.
 - **Pinch to zoom.** MapLibre can ignore a steady pinch below its minimum speed. The
   app lowers that speed in `map_gestures.xml`. For slow touches, `MapSurface` waits
   for more movement between the fingers so that tilting or rotating does not also
