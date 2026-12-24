@@ -368,6 +368,8 @@ class ProgressTest {
         assertFirst(1000.0, true, onRoad(1000.0, 5.0))
         assertFirst(1000.0, false, onRoad(1000.0, 5.0), 5.0, 90.0)
         assertFirst(5000.0, false, onRoad(1000.0, 5.0), 5.0, 270.0)
+        // still pulling out of a car park beside the road
+        assertFirst(1000.0, true, onRoad(1000.0, 5.0), 5.0, 0.0)
     }
 
     @Test

@@ -57,6 +57,9 @@ private const val AGAINST_DEG = 150.0
 
 /** The first position may be this far off, also when it promises to be better. */
 private const val FIRST_ERROR_M = 10.0
+
+/** Within this of a stretch's direction the car drives along it (not across it, out of a car park). */
+private const val WITH_DEG = 45.0
 private const val R = 6_371_000.0
 private const val RAD = PI / 180
 
@@ -69,7 +72,8 @@ data class FirstSnap(val snap: Snap, val unsure: Boolean = false)
  * `snapAhead` stays on the one chosen here. So of the parts of the route that fit about equally
  * well (within the position's error) it is the first one: a route asked from where the car is
  * begins at the car. Beyond the route's start (a trip opened again on the way back) it is the
- * first one the car doesn't drive against, and `unsure` as long as its direction isn't known.
+ * first one the car drives along, and `unsure` as long as there is none (standing, or still
+ * turning into the road).
  */
 fun firstSnap(
     shape: List<LngLat>,
@@ -101,9 +105,10 @@ fun firstSnap(
     }
     val first = passes.firstOrNull() ?: nearest
     if (passes.size < 2 || first.alongM <= maxDistanceM) return FirstSnap(first)
-    if (headingDeg == null) return FirstSnap(first, unsure = true)
-    val withIt = passes.firstOrNull { angleDiff(bearingDeg(shape[it.index], shape[it.index + 1]), headingDeg) <= AGAINST_DEG }
-    return FirstSnap(withIt ?: first)
+    val driven = passes.firstOrNull {
+        headingDeg != null && angleDiff(bearingDeg(shape[it.index], shape[it.index + 1]), headingDeg) <= WITH_DEG
+    }
+    return FirstSnap(driven ?: first, unsure = driven == null)
 }
 
 /**

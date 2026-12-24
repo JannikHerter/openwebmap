@@ -369,6 +369,8 @@ describe("firstSnap", () => {
     expect(along(at(1000, 5))).toEqual([1000, true]);
     expect(along(at(1000, 5), 5, 90)).toEqual([1000, false]);
     expect(along(at(1000, 5), 5, 270)).toEqual([5000, false]);
+    // still pulling out of a car park beside the road
+    expect(along(at(1000, 5), 5, 0)).toEqual([1000, true]);
   });
   it("is the nearest spot where only one part of the route fits, and off the route", () => {
     const loop = [at(0), at(3000), at(3000, 40), at(0, 40)];

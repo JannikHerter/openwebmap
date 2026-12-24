@@ -31,6 +31,8 @@ const AGAINST_M = 30;
 const AGAINST_DEG = 150;
 /** The first position may be this far off, also when it promises to be better. */
 const FIRST_ERROR_M = 10;
+/** Within this of a stretch's direction the car drives along it (not across it, out of a car park). */
+const WITH_DEG = 45;
 const R = 6_371_000;
 const rad = Math.PI / 180;
 
@@ -40,8 +42,9 @@ const rad = Math.PI / 180;
  * `snapAhead` stays on the one chosen here. So of the parts of the route that fit about equally
  * well (within the position's error) it is the first one: a route asked from where the car is
  * begins at the car. Beyond the route's start (a trip opened again on the way back) it is the
- * first one the car doesn't drive against, and `unsure` as long as its direction isn't known:
- * ask again with the next position. The Android app's `firstSnap` does the same.
+ * first one the car drives along, and `unsure` as long as there is none (standing, or still
+ * turning into the road): ask again with the next position. The Android app's `firstSnap` does
+ * the same.
  */
 export function firstSnap(
   shape: LngLat[],
@@ -73,12 +76,12 @@ export function firstSnap(
   }
   const first = passes[0] ?? nearest;
   if (passes.length < 2 || first.alongM <= maxDistanceM) return { snap: first, unsure: false };
-  if (headingDeg === undefined) return { snap: first, unsure: true };
-  const withIt = passes.find(({ index }) => {
+  const driven = passes.find(({ index }) => {
+    if (headingDeg === undefined) return false;
     const turn = bearingDeg(shape[index] as LngLat, shape[index + 1] as LngLat) - headingDeg;
-    return Math.abs(((turn + 540) % 360) - 180) <= AGAINST_DEG;
+    return Math.abs(((turn + 540) % 360) - 180) <= WITH_DEG;
   });
-  return { snap: withIt ?? first, unsure: false };
+  return { snap: driven ?? first, unsure: !driven };
 }
 
 /**
