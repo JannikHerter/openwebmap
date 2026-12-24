@@ -9,7 +9,6 @@ use std::time::Instant;
 use crate::context::Context;
 use openwebmap_geocoder::engine::Engine;
 use owm_search::model::{self, Doc, House, Info, Meta, Names, tile};
-use owm_search::pack::VERSION;
 use owm_search::pack::area::{Area, REACH, height, tag_word, write as area_write};
 use owm_search::pack::houses::IN_SHEET;
 use owm_search::pack::houses::write::{SourceHouse, SourceStreet, sheet};
@@ -21,6 +20,7 @@ use owm_search::pack::tree;
 use owm_search::pack::tree::write::{Builder, Pair, Shape, below, ends, link, pages, top};
 use owm_search::pack::tree::{KINDS, Pages, country_word, kind_word, write_entries};
 use owm_search::pack::words::{AREAS, Word, write as write_words};
+use owm_search::pack::{TEXT, VERSION};
 use owm_search::text;
 use owm_store::{Codec, Kind, Link, PackWriter, put_varint};
 
@@ -398,6 +398,9 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
     if let Some(key) = shared.name_keys.iter().chain(&shared.extra_keys).find(|k| k.len() > KEY) {
         return Err(io::Error::other(format!("the key {key:?} is too long for a reader")));
     }
+    if let Some(kv) = shared.kv.iter().find(|kv| kv.len() > TEXT) {
+        return Err(io::Error::other(format!("the kind {kv:?} is too long for a reader")));
+    }
 
     // the areas
     let mut points: Vec<At> = (0..n as u32)
@@ -523,8 +526,8 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
             let mut size = s.houses.len().div_ceil(2);
             'size: loop {
                 // (nothing is written before every part fits)
-                for part in s.houses.chunks(size) {
-                    if w.packed_sheet(&sheet(&[s.part(part, 0)], &shared))?.is_none() {
+                for (k, part) in s.houses.chunks(size).enumerate() {
+                    if w.packed_sheet(&sheet(&[s.part(part, k as u32)], &shared))?.is_none() {
                         size = size * 7 / 8;
                         continue 'size;
                     }

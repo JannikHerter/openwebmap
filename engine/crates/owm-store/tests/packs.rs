@@ -210,6 +210,9 @@ fn links_and_sheets_need_no_directory() {
         })
         .collect();
     assert_eq!(w.sheet(&noise).unwrap(), None);
+    // (zeros do, but a reader unpacks only so much of a block)
+    assert_eq!(w.sheet(&vec![0; 1 << 16]).unwrap(), Some(20));
+    assert_eq!(w.sheet(&vec![0; (1 << 16) + 1]).unwrap(), None);
     let built = w.finish().unwrap();
 
     let store = Store::new(1 << 20);
@@ -218,7 +221,7 @@ fn links_and_sheets_need_no_directory() {
     let mut job = retry(|s: &Store| {
         let a = s.linked(id, "nodes", links[7]);
         let b = s.sheet(id, "sheets", 11);
-        assert_eq!(s.sheet(id, "sheets", 20).unwrap_or(None), None);
+        assert_eq!(s.sheet(id, "sheets", 21).unwrap_or(None), None);
         Ok((a?, b?.unwrap()))
     });
     let ((a, b), t) = drive(&store, &mut job, 0, |r| read(&file, r)).unwrap();

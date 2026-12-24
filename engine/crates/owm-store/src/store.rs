@@ -354,3 +354,18 @@ pub fn merge(ranges: &[Range], gap: u64, max: usize) -> Vec<Range> {
     }
     out
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unpacks_only_so_much() {
+        let zeros = vec![0; 1000];
+        let packed = miniz_oxide::deflate::compress_to_vec(&zeros, 6);
+        for (codec, bytes) in [(Codec::Raw, &zeros), (Codec::Deflate, &packed)] {
+            assert_eq!(unpack_to(codec, bytes, 1000).as_deref(), Some(&zeros[..]));
+            assert_eq!(unpack_to(codec, bytes, 999), None);
+        }
+    }
+}
