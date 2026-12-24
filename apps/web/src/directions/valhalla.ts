@@ -511,7 +511,8 @@ function toRoute(trip: ValhallaTrip, id: string, costing: string, countryAt?: Co
       if (m.verbal_post_transition_instruction)
         maneuver.verbalPost = m.verbal_post_transition_instruction;
       if (m.roundabout_exit_count) maneuver.roundaboutExit = m.roundabout_exit_count;
-      if (drivesOnLeft(along.findLast((s) => s.start <= m.begin_shape_index)?.country))
+      // a stretch nobody knows the country of (the British bases on Cyprus) keeps to the last one's side
+      if (drivesOnLeft(along.findLast((s) => s.country && s.start <= m.begin_shape_index)?.country))
         maneuver.driveOnLeft = true;
       const sign = toSign(m.sign);
       if (sign) maneuver.sign = sign;

@@ -315,7 +315,8 @@ internal fun toRoute(trip: VTrip, id: String, mode: TravelMode, costing: String 
                 beginShapeIndex = m.begin_shape_index + offset,
                 endShapeIndex = m.end_shape_index + offset,
                 roundaboutExit = m.roundabout_exit_count?.takeIf { it > 0 },
-                driveOnLeft = drivesOnLeft(along.lastOrNull { it.start <= m.begin_shape_index }?.country),
+                // a stretch nobody knows the country of (the British bases on Cyprus) keeps to the last one's side
+                driveOnLeft = drivesOnLeft(along.lastOrNull { it.country != null && it.start <= m.begin_shape_index }?.country),
                 sign = toSign(m.sign),
                 highway = m.highway,
             )

@@ -576,6 +576,37 @@ describe("fetchRoutes: national borders", () => {
       expect(countries).toEqual(["fr", "gb"]);
     }
   });
+
+  it("keeps to the side of the road where nobody knows the country", async () => {
+    // Limassol to Akrotiri: a British base, blank in the graph and in no country's borders
+    const points: [number, number][] = [
+      [33.0, 34.68],
+      [32.97, 34.67],
+      [32.97, 34.6],
+      [32.965, 34.59],
+    ];
+    const crossing = {
+      ...{ from_admin_index: 0, to_admin_index: 1 },
+      ...{ begin_shape_index: 1, end_shape_index: 2 },
+    };
+    const roundabout = { type: 26, instruction: "", length: 1, time: 60 };
+    const leg = {
+      shape: encodePolyline(points, 6),
+      maneuvers: [{ ...roundabout, begin_shape_index: 2, end_shape_index: 3 }],
+      summary: {
+        admins: [{ country_code: "CY" }, { country_code: "" }],
+        admin_crossings: [crossing],
+      },
+    };
+    vi.stubGlobal("fetch", async () =>
+      Response.json({ trip: { legs: [leg], summary: { length: 10, time: 600 } } }),
+    );
+    const [limassol, , , akrotiri] = points;
+    if (!limassol || !akrotiri) throw new Error("two ends");
+    const [route] = await fetchRoutes([limassol, akrotiri], "auto", DEFAULT_ROUTE_OPTIONS);
+    expect(route?.maneuvers.map((m) => m.driveOnLeft)).toEqual([true]);
+    expect(route?.countries).toEqual(["cy"]);
+  });
 });
 
 describe("fetchRoutes: elevation distances", () => {
