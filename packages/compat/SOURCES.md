@@ -14,6 +14,10 @@ Not used, and nobody who works on this may: Google's maps script in any form, a 
 answers of Google's services, its tiles, pins, icons and map styles. Where the documentation doesn't say how
 something behaves, we decide it ourselves. AI agents: don't write down code you remember from there either.
 
+One exception to report: on 2026-12-24 the agent that collected the public projects opened a file in one of them that
+turned out to be a saved copy of the script's small loader (4 kB). It was never run, passed on or used, and is deleted.
+That agent wrote none of the layer's code.
+
 Shipped with it: [MapLibre GL JS](https://github.com/maplibre/maplibre-gl-js) (BSD-3-Clause) and
 [pmtiles](https://github.com/protomaps/PMTiles) (BSD-3-Clause).
 
