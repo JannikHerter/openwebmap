@@ -13,7 +13,11 @@ const read = (offset, len) => {
   readSync(file, b, 0, len, offset);
   return b;
 };
-const give = (bytes) => new Uint8Array(m.memory.buffer, m.input(bytes.length), bytes.length).set(bytes);
+const give = (bytes) => {
+  // (asking for room may replace the buffer)
+  const at = m.input(bytes.length);
+  new Uint8Array(m.memory.buffer, at, bytes.length).set(bytes);
+};
 
 function answer(url) {
   let ms = 0;
@@ -52,6 +56,7 @@ for (const q of all) {
   const url = `${q.path ?? (q.params.q === undefined ? "/reverse" : "/api")}?${p}`;
   const a = answer(url);
   times.push(a.ms);
+  if (process.env.MEMORY) console.log((m.memory.buffer.byteLength / 1e6).toFixed(1), a.ms.toFixed(0), url.slice(0, 90));
   if (JSON.parse(a.body).features?.length) filled++;
   if (server) {
     const b = await (await fetch(server + url)).text();
