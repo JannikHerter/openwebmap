@@ -1,6 +1,6 @@
 # Engine · OpenWebMap without a server (Moonshot 1, lead)
 
-Updated 2026-12-24, first session. Branch `t3/moonshot-engine` (pushed; the search delegate works in it), first PR on `t3/engine-foundation` (#803). Contract: [CONTRACT.md](CONTRACT.md) 0.17.
+Updated 2026-12-24, last change 22:10 on the laptop. Branch `t3/moonshot-engine` (pushed; the search delegate works in it), first PR on `t3/engine-foundation` (#803). Contract: [CONTRACT.md](CONTRACT.md) 0.17.
 
 ## What works
 
@@ -39,7 +39,15 @@ The lead goes on from the laptop. Notes and scripts are on the branch `t3/engine
 **Only on the PC**, in `work/engine/`: `search/all4.pack` (4.0 GB, the file Moonshot 11 judged), `search/bin/` (`all-ask-7`, `geocoder-base`, `geocoder-typos2`, `all-build`), the reports and question sets
 (`search/*.jsonl`, `*-report.json`), `route-bytes/`, the toolchain. All can be built again from branches, except that the judged pack must stay as it is: its verdict holds only for that file.
 
-**State at the shutdown:** everything pushed, no process and no GitHub run of this thread going. The move to the laptop waits for the owner's click on the card; without it this thread goes on when the PC is back.
+**On the laptop since 21:57** (the shutdown state is below):
+- **#803 is merged** (c0f29ca43, by the coordinating thread, which says the owner agreed at 21:59); #840 follows from there. Then #884 gets `main` as its base. #884 and #901 still need the owner's yes.
+- Delegate "Search pack: recut, review, pull requests": reader and writer branches, works in its own worktree and commits fixes to `t3/moonshot-engine`.
+- `t3/trial-search-time` (run 51666175489): builds a pack of Benelux and western Germany (bbox 2.5,49.4,9.5,53.6) from the release `data-europe48-20261224`, and replays typing with the real module against
+  a modelled network and a slow CPU, then takes away one cause at a time (`trial/sim.mjs`). The pack is kept as the run's artifact `pack` for 14 days; `trial/pack-run` with the run's id uses it again.
+- `t3/search-shared-blocks`: blocks taken apart once for all questions (each letter asks up to four, which unpack the same places again). `t3/trial-search-variants` tests it on a runner. **Not compiled or measured yet.**
+- To do when the PC is on again: tell Moonshot 11 about `/reverse` (their thread is there), copy these notes back.
+
+**State at the shutdown:** everything pushed, no process and no GitHub run of this thread going.
 #901 `t3/search-pack-formats` 3226bb1c1 green and approved (4 rounds). First browser numbers (8 pairs, one run): **the search on the device is slower than the server**, each letter 226 ms against 82 on a fast
 network, 1.1 s against 0.8 on a slow one, second search there 1.2 s against 0.2 (engine-search.md).
 **Next step:** (1) recut `t3/search-pack-reader` from `t3/moonshot-engine` (6805dc516) with the review's fixes, round 2, PR; then the writer. (2) Find where the time of the second search goes, before format 5.
