@@ -611,8 +611,10 @@ node apps/geocoder/eval/bench.ts --engine new=http://localhost:2322 --clients 1,
 ```
 
 The generated set picks its places by importance from the dumps. Well-known places whose
-importance is missing there, searched from far away, by their English name or with a typo, are
-a hand-picked set of its own (`apps/geocoder/eval/landmarks.json`, category `landmark`):
+importance is missing there, searched from far away, by their English name, by their abbreviation
+("KaDeWe") or with a typo, are a hand-picked set of its own (`apps/geocoder/eval/landmarks.json`,
+category `landmark`). The generated set's category `abbreviation` searches places by OSM's
+`short_name` and `official_name`:
 
 ```bash
 node apps/geocoder/eval/landmarks.ts --out data/geocoder-eval/landmarks.jsonl

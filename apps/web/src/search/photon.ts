@@ -17,6 +17,8 @@ export interface Place {
   addr?: { street?: string; housenumber?: string; postcode?: string; city?: string };
   /** An address's street in the other languages: the name on the sign, when the app's is another. */
   streetNames?: string[];
+  /** Its abbreviations and official names ("KaDeWe"): searched by, not shown. */
+  otherNames?: string[];
   /** OSM main tag, e.g. "amenity=restaurant". */
   category?: string;
   /** Other tags the same object was found under (nearby search: a museum that is an attraction). */
@@ -54,6 +56,7 @@ interface PhotonProperties {
   housenumber?: string;
   street?: string;
   street_names?: string[];
+  other_names?: string[];
   postcode?: string;
   city?: string;
   district?: string;
@@ -143,6 +146,7 @@ export function placeFromPhoton(f: PhotonResponse["features"][number]): Place {
   };
   if (Object.keys(addr).length) place.addr = addr;
   if (p.street_names?.length) place.streetNames = p.street_names;
+  if (p.other_names?.length) place.otherNames = p.other_names;
   if (p.osm_key && p.osm_value) place.category = `${p.osm_key}=${p.osm_value}`;
   if (p.type) place.kind = p.type;
   if (p.countrycode) place.country = p.countrycode.toLowerCase();
@@ -480,11 +484,15 @@ export function mergeResults(
   // … in the name as shown or in its own language: near Brussels "Grote Markt" is the
   // Grand-Place ("Grand-Place - Grote Markt"), shown in English as "Grand Place"
   const nativeName = new Map(native.map((p) => [p.id, normalize(p.name)]));
+  // … or the query is its abbreviation or official name ("KaDeWe"), one of up to 4 letters only in
+  // capitals, as the geocoder ranks them ("tum" can be the start of a street's name)
+  const abbreviation = q.length > 4 || !/\p{Ll}/u.test(query);
   const hasWord = (p: Place) =>
     q.length >= 2 &&
-    [normalize(p.name), nativeName.get(p.id) ?? ""].some((name) =>
+    ([normalize(p.name), nativeName.get(p.id) ?? ""].some((name) =>
       words.every((w) => wholeWord(name, w)),
-    );
+    ) ||
+      (abbreviation && !!p.otherNames?.some((name) => normalize(name) === q)));
   const wellKnown = (p: Place) => !!p.tags?.wikidata && !isStreet(p);
   const near = (p: Place) => !view || distanceM(p.lngLat, view.center) <= view.radiusKm * 1000;
   // parts of a station (platforms, entrances, stop positions, the railway "site") come after
