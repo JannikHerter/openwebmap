@@ -461,7 +461,7 @@ run_import() { # config file name (in data/transit/build), extra args...
   start=$(date +%s)
   # shellcheck disable=SC2086 # (options, split on purpose)
   docker run -d --name "$IMPORT_NAME" $limit --label "org.openwebmap.transit-import=$T" -u "$(id -u):$(id -g)" \
-    -v "$T:/transit" "${osm_mount[@]}" -w /transit/build \
+    -v "$T:/transit" "${osm_mount[@]}" -w /transit/build -e NIGIRI_MERGE_KEEP="${TRANSIT_KEEP[*]}" \
     "$MOTIS_IMAGE" /motis import -c "$cfg" -d data "$@" >/dev/null ||
     { echo "the import container didn't start" >&2; exit 1; }
   id="$(docker inspect -f '{{.Id}}' "$IMPORT_NAME")"

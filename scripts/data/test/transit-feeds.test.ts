@@ -133,6 +133,27 @@ it("takes the coaches across borders only where the countries have eu, as coache
   expect(out).toMatch(/^prepare c\|--bus-class\|200\nprepare c\|--headsigns\|none$/m);
 });
 
+it("leaves another feed's trips out only while the file that has them too goes on", async () => {
+  list({ id: "a", required: true }, { id: "b", replaces_lines: { a: ["D@Kehl"] } });
+  const on = async (st: object, file: boolean) => {
+    mkdirSync(feedDir(), { recursive: true });
+    writeFileSync(join(feedDir(), "state.json"), JSON.stringify(st));
+    rmSync(join(feedDir(), "b.gtfs.zip"), { force: true });
+    if (file) writeFileSync(join(feedDir(), "b.gtfs.zip"), "");
+    const { out } = await run(["shell"], { OWM_TODAY: "2026-12-24" });
+    // a country's main file keeps its copies
+    expect(out).toMatch(/^keep a$/m);
+    expect(out).not.toMatch(/^keep b$/m);
+    return out.includes("prepare a|--drop-line|D@Kehl");
+  };
+  expect(await on({ b: { last_day: "2027-01-07" } }, true)).toBe(true);
+  expect(await on({ b: { last_day: "2027-01-06" } }, true)).toBe(false);
+  expect(await on({ b: { last_day: "2027-06-01" } }, false)).toBe(false);
+  expect(await on({ b: { error: "404" } }, false)).toBe(false);
+  // nothing downloaded here: the list alone
+  expect(await on({}, false)).toBe(true);
+});
+
 it("leaves out the feeds that wait for an answer, until it is a yes", async () => {
   list({ id: "a" }, { id: "b", waits_for: "transfer-times" });
   const script = join(root, "scripts/data/transit-feeds.py");
