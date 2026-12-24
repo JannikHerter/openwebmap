@@ -7,7 +7,7 @@ use crate::evidence::{
     Area, Evidence, Fact, PART, Road, RoadUse, Settlement, Size, Witness, Word, middle, spellings,
 };
 use crate::geo::{Bounds, Spot, distance2, inside, is_left, lines_distance2, metres_per_unit, units};
-use crate::names::{alike, extends, key, numbered};
+use crate::names::{abbreviates, alike, extends, key, numbered};
 use crate::reach::{ALONG, CITY, FAR, SEAT};
 use crate::thing::{Id, Shape, Tags, Thing, uses};
 
@@ -587,7 +587,8 @@ impl<'a> Case<'a> {
                         None => border.is_none(),
                     };
                     !country::village_is_town(&self.country)
-                        && (numbered(&name, its_name) || extends(&name, its_name) && no_other)
+                        && (numbered(&name, its_name)
+                            || no_other && (extends(&name, its_name) || abbreviates(&name, its_name)))
                 });
                 vague |= whole.is_some();
                 written = settlement.filter(|_| whole.is_some());

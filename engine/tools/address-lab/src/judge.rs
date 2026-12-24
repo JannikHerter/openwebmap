@@ -10,6 +10,7 @@ use std::io::{self, BufRead};
 use std::rc::Rc;
 
 use owm_address::geo::{Bounds, Grid, Spot, distance2, metres_per_unit, units};
+use owm_address::names::abbreviates;
 
 use crate::row::{CITY, Row, STREET, Sort, spot};
 
@@ -100,8 +101,10 @@ fn reduce(name: &str) -> String {
     out
 }
 
+/// Whether one of the names is the one of the register. "St. Leonhard" and "Sankt Leonhard" are one, whoever shortens it.
 fn same(answer: &[String], truth: &[String]) -> bool {
-    answer.iter().any(|a| truth.iter().any(|t| plain(a) == plain(t)))
+    let shortened = |a: &str, b: &str| a.contains('.') && abbreviates(a, b);
+    answer.iter().any(|a| truth.iter().any(|t| plain(a) == plain(t) || shortened(a, t) || shortened(t, a)))
 }
 
 fn number(n: &str) -> String {
