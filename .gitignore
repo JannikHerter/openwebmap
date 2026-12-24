@@ -19,3 +19,5 @@ __pycache__/
 .claude/worktrees/
 .claude/settings.local.json
 apps/web/scripts/build-shield-tiles.bundle.mjs
+/passed/
+/passed.zip
