@@ -667,6 +667,7 @@
   "exitNumber": "Çıkış {n}",
   "lanes": "Şeritler",
   "speedLimit": "Hız sınırı {speed} km/sa",
+  "speedLimitMph": "Hız sınırı {speed} mil/sa",
   "noSpeedLimit": "Hız sınırı yok",
   "currentSpeed": "Mevcut hız",
   "vehicle": "Araç",

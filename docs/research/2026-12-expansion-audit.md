@@ -380,7 +380,9 @@ country's dump name, main language(s) (Switzerland: de/fr/it by area, like Belgi
 Web: en, de, nl, fr, tr, ar; Android: en, de, nl, fr. Polish, Czech, Danish and Italian
 speakers get English (docs/research/2026-12-interface-languages.md ranks them). Distances
 are km only (`lib/format.ts`, `valhalla.ts:458` `units: "kilometers"`, `km/h` in navigation):
-fine everywhere on the continent, wrong for the UK.
+fine everywhere on the continent, wrong for the UK. **Fixed** for navigation: speed limits and the
+driver's speed are in mph where the signs are (`roadRules.ts`, Android's `RoadRules.kt`: the whole
+world), and distances in miles are a setting.
 
 ### 20. Things loaded whole that grow with the region — scales, low
 
@@ -455,6 +457,11 @@ For country XX (examples: Austria, Switzerland). Data scripts run in the main ch
 12. The places service takes its region from region.json too. Check `RADAR_BOUNDS`
     in `apps/places/src/radar.ts` if the radar source changes.
 13. Texts: README.md, AGENTS.md "Current region", docs/architecture.md, docs/development.md.
+
+Driving on the left needs nothing for the directions: `apps/web/src/lib/roadRules.ts` and Android's
+`core/geo/RoadRules.kt` have the whole world, and the router's answer says the country of each
+turn. The web's live traffic lines are still drawn on the right of a road (`FLOW_OFFSET` in
+`TrafficLayer.tsx`): change that with the first traffic feed of such a country.
 
 **3. Search**
 

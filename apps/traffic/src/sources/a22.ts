@@ -1,6 +1,12 @@
 import type { Position, TrafficEvent } from "@openwebmap/shared";
 import type { TpegStretch } from "../tpeg.ts";
-import { applyStretches, freshJam, type StretchItem } from "./stretches.ts";
+import {
+  applyStretches,
+  freshJam,
+  QUEUE_KPH,
+  type StretchItem,
+  speedWithQueue,
+} from "./stretches.ts";
 import { reportTime, type SourceSnapshot, type TrafficSource } from "./types.ts";
 
 /**
@@ -32,7 +38,6 @@ const CLOSURE_MAX_MS = 24 * 3600_000;
 /** "nella fascia oraria 22:00 - 05:00", "mezzi > 7,5 t", "veicoli pesanti", "autocarri" */
 const LIMITED =
   /fascia oraria|\bmezzi\b|\d ?t\b|tonnellat|autocarr|autotren|autoarticolat|veicoli pesanti|\btir\b|camion/i;
-const QUEUE_KPH = 20;
 /** Where the section a queue is reported for isn't queued. */
 const FREE_KPH = 110;
 /** A queue of unknown length on a longer section than this could be anywhere. */
@@ -86,12 +91,6 @@ function reportOf(text: string): Report | undefined {
   if (has(/\bnev/i)) return { kind: "hazard", title: "Neve" };
   if (has(/nebbia/i)) return { kind: "hazard", title: "Nebbia" };
   return { kind: "hazard", title: "Avviso" };
-}
-
-/** Average speed over a section of `km` with a queue of `queueKm` in it. */
-function speedWithQueue(km: number, queueKm: number): number {
-  const queued = Math.min(km, queueKm);
-  return Math.round(km / (queued / QUEUE_KPH + (km - queued) / FREE_KPH));
 }
 
 const CAUSES: ReadonlyArray<readonly [RegExp, string]> = [
@@ -168,7 +167,7 @@ export function parseA22(a: OdhAnnouncement, now: number): StretchItem | undefin
   }
   if (report.kind === "jam" && event.active && freshJam(a.LastChange, now, JAM_MAX_MS)) {
     const stated = /\bdi (\d+(?:[.,]\d+)?) ?km/i.exec(text)?.[1];
-    if (stated) item.jamKph = speedWithQueue(lengthKm, Number(stated.replace(",", ".")));
+    if (stated) item.jamKph = speedWithQueue(lengthKm, Number(stated.replace(",", ".")), FREE_KPH);
     else if (lengthKm <= MAX_VAGUE_KM) item.jamKph = QUEUE_KPH;
   }
   return item;
