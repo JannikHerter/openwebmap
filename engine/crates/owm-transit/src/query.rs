@@ -113,7 +113,7 @@ pub struct Query {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Leg {
     pub line: u32,
-    /// place in the line's trips, and the service day
+    /// `Trip::number`, and the service day
     pub trip: u32,
     pub day: u8,
     /// stop, and place in the line's full list of stops
@@ -145,7 +145,8 @@ const HOURS: [i32; 2] = [24, 60];
 
 pub struct Timetable {
     data: Dataset,
-    cells: RefCell<HashMap<u64, Arc<CellBlock>>>,
+    /// the blocks of the last question, with the trips of these days
+    cells: RefCell<((u32, u64), HashMap<u64, Arc<CellBlock>>)>,
 }
 
 impl Timetable {
@@ -168,8 +169,12 @@ impl Timetable {
         numbers.iter().map(one).collect()
     }
 
-    fn cells(&self, store: &Store, wanted: &[u64]) -> Result<Vec<Arc<CellBlock>>, Halt> {
-        let mut read = self.cells.borrow_mut();
+    fn cells(&self, store: &Store, wanted: &[u64], days: &Days, (first, mask): (u32, u64)) -> Result<Vec<Arc<CellBlock>>, Halt> {
+        let (seen, read) = &mut *self.cells.borrow_mut();
+        if *seen != (first, mask) {
+            *seen = (first, mask);
+            read.clear();
+        }
         // the last question's blocks are often the next one's too
         read.retain(|k, _| wanted.contains(k));
         let (mut out, mut miss) = (Vec::new(), false);
@@ -180,7 +185,7 @@ impl Timetable {
             }
             match store.block(&self.data, CELLS, *k) {
                 Ok(Some(b)) => {
-                    let b = Arc::new(CellBlock::read(&b).ok_or(Halt::Damaged)?);
+                    let b = Arc::new(CellBlock::read(&b, |set| days.set(set) >> first & mask != 0).ok_or(Halt::Damaged)?);
                     read.insert(*k, b.clone());
                     out.push(b);
                 }
@@ -199,10 +204,12 @@ impl Timetable {
         let mut leaves: Vec<u32> = stops.iter().map(|s| s.cell).collect();
         leaves.sort_unstable();
         leaves.dedup();
-        let blocks = self.cells(store, &keys(days.depth, &leaves))?;
+        let keys = keys(days.depth, &leaves);
         let mut out = Answer::default();
         for hours in HOURS {
-            out = look(&blocks, live, &days, query, hours * 60);
+            let window = window(query, hours * 60);
+            let blocks = self.cells(store, &keys, &days, days.around(&window))?;
+            out = look(&blocks, live, &days, query, window);
             if out.journeys.len() >= query.count {
                 break;
             }
@@ -211,15 +218,19 @@ impl Timetable {
     }
 }
 
-/// Journeys that take place within `horizon` minutes.
-fn look(blocks: &[Arc<CellBlock>], live: &Live, days: &Days, query: &Query, horizon: i32) -> Answer {
+/// The time in which the journeys have to take place, `horizon` minutes long.
+fn window(query: &Query, horizon: i32) -> Window {
     let from = match query.when {
         When::After(t) => t,
         // the last departure is just before `t`, so what it reaches must be in the net
         When::Before(t) => t - horizon / 2,
         When::ArriveBy(t) => t - horizon,
     };
-    let window = Window { from, to: from + horizon, classes: query.classes, able: query.able };
+    Window { from, to: from + horizon, classes: query.classes, able: query.able }
+}
+
+fn look(blocks: &[Arc<CellBlock>], live: &Live, days: &Days, query: &Query, window: Window) -> Answer {
+    let (from, horizon) = (window.from, window.to - window.from);
     let net = Net::new(blocks, live, days, &window);
     let place = |ends: &[(u32, u16)]| -> Vec<(u32, i16)> {
         ends.iter().filter_map(|(s, w)| Some((net.stop(*s)?, (*w).min(1440) as i16))).collect()

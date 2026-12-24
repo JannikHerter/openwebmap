@@ -49,6 +49,8 @@ pub struct Column {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Trip {
+    /// Place among all trips of the line. The same in every block of a pack.
+    pub number: u32,
     /// arrival at the first column, minutes of the service day in the line's time zone
     pub start: i32,
     pub profile: u32,
@@ -70,7 +72,7 @@ pub struct Line {
     pub zone: u8,
     pub columns: Vec<Column>,
     pub profiles: Profiles,
-    /// All trips of the line, in the same order in every block.
+    /// ascending by number
     pub trips: Vec<Trip>,
 }
 
@@ -93,8 +95,8 @@ impl CellBlock {
         &self.walks[self.walk_first[i] as usize..self.walk_first[i + 1] as usize]
     }
 
-    /// `None`: damaged.
-    pub fn read(bytes: &[u8]) -> Option<CellBlock> {
+    /// Reads the trips whose set of days is `wanted`: most trips run on other days. `None`: damaged.
+    pub fn read(bytes: &[u8], wanted: impl Fn(u32) -> bool) -> Option<CellBlock> {
         let mut r = Reader(bytes);
         let mut parts: [Reader; COLUMNS] = std::array::from_fn(|_| Reader(&[]));
         for p in &mut parts {
@@ -159,20 +161,16 @@ impl CellBlock {
                 }
             }
             let trips = few(starts.count()?, starts)?;
-            line.trips.reserve(trips);
             let mut start = 0i64;
-            for _ in 0..trips {
+            for number in 0..trips as u32 {
                 start = start.checked_add(starts.signed()?)?;
-                let profile = numbers.varint()?;
+                let (profile, days, able) = (numbers.varint()?, days.varint()? as u32, able.u8()?);
                 if profile >= rows as u64 {
                     return None;
                 }
-                line.trips.push(Trip {
-                    start: start.try_into().ok()?,
-                    profile: profile as u32,
-                    days: days.varint()?.try_into().ok()?,
-                    able: able.u8()?,
-                });
+                if wanted(days) {
+                    line.trips.push(Trip { number, start: start.try_into().ok()?, profile: profile as u32, days, able });
+                }
             }
             out.lines.push(line);
         }
@@ -274,8 +272,8 @@ mod tests {
                 columns: vec![column(2, 4, 1), column(0, 5, 3), column(1, 17, 2)],
                 profiles: Profiles(vec![(0, 2), (5, 5), (30, 31), (0, 0), (3, 4), (29, 29)]),
                 trips: vec![
-                    Trip { start: 400, profile: 1, days: 300, able: 1 },
-                    Trip { start: 395, profile: 0, days: 0, able: 3 },
+                    Trip { number: 0, start: 400, profile: 1, days: 300, able: 1 },
+                    Trip { number: 1, start: 395, profile: 0, days: 0, able: 3 },
                 ],
             }],
         }
@@ -283,19 +281,21 @@ mod tests {
 
     #[test]
     fn a_block_comes_back_as_it_was_written() {
-        assert_eq!(CellBlock::read(&block().write()), Some(block()));
-        assert_eq!(CellBlock::read(&CellBlock { walk_first: vec![0], ..Default::default() }.write()).unwrap().stops, []);
+        assert_eq!(CellBlock::read(&block().write(), |_| true), Some(block()));
+        let some = CellBlock::read(&block().write(), |days| days == 0).unwrap();
+        assert_eq!(some.lines[0].trips, block().lines[0].trips[1..]);
+        assert_eq!(CellBlock::read(&CellBlock { walk_first: vec![0], ..Default::default() }.write(), |_| true).unwrap().stops, []);
     }
 
     #[test]
     fn damaged_bytes_never_panic() {
         let good = block().write();
         for i in 0..good.len() {
-            let _ = CellBlock::read(&good[..i]);
+            let _ = CellBlock::read(&good[..i], |_| true);
             for v in [0, 1, 0x7f, 0x80, 0xff] {
                 let mut bad = good.clone();
                 bad[i] = v;
-                let _ = CellBlock::read(&bad);
+                let _ = CellBlock::read(&bad, |_| true);
             }
         }
     }

@@ -14,7 +14,7 @@ use transit_build::{partition, ranks, walks};
 
 use crate::{count, questions};
 
-/// `days`: the days whose needs count, the first one is asked for.
+/// `days`: the days whose needs count. Asked is the first one, or `ASK`. `NEWS`: delays, a file of `scripts/rt.py` or `storm`.
 pub fn run(tt: &Timetable, depth: u32, days: &str, each: usize) {
     let walks = walks::links(tt, 100.0);
     let days: Vec<i32> = days.split(',').map(|d| d.parse().unwrap()).collect();
@@ -34,51 +34,69 @@ pub fn run(tt: &Timetable, depth: u32, days: &str, each: usize) {
             .unwrap();
     println!("{file}: {} bytes, root {}", built.len, built.len - built.root);
 
+    let news = match std::env::var("NEWS") {
+        Ok(kind) if kind == "storm" => Live::storm(tt, 30, 8.0),
+        Ok(file) => Live::read(tt, &std::fs::read_to_string(file).unwrap()),
+        Err(_) => Live::default(),
+    };
+    let asked = crate::given("ASK", days[0] as u32) as i32;
+    let net = Net::new(tt, asked, &walks, &news);
+    let known = |t: &&transit_build::model::Trip| need.0[t.pattern as usize].is_some() || t.days >> asked & 1 == 0;
+    println!("day {asked}: {} trips of that day on lines that run on no day with ranks", tt.trips.len() - tt.trips.iter().filter(known).count());
+    let live = news.frame(tt, &numbers);
+    let bytes = live.write();
+    assert_eq!(ot::Live::read(&bytes).as_ref(), Some(&live));
+    println!("delays: {} trips, {} bytes, deflated {}", news.0.len(), bytes.len(), miniz_oxide::deflate::compress_to_vec(&bytes, 9).len());
+
     let pack = File::open(&file).unwrap();
     let read = |r: Range| {
         let mut b = vec![0; r.len];
         pack.read_exact_at(&mut b, r.offset).ok().map(|_| b)
     };
     let counter = count::Instructions::start().expect("perf counters");
-    let mut exact = Search::new(&nets[0]);
-    let base = (tt.first_day as i32 + days[0]) * 1440;
+    let mut exact = Search::new(&net);
+    let base = (tt.first_day as i32 + asked) * 1440;
+    let from = crate::given("FROM", 420) as i32;
     let mut wrong = 0;
     let mut by = [[0f64; 6]; 3];
-    for (kind, a, b) in questions(tt, &nets[0], each) {
+    for (kind, a, b) in questions(tt, &net, each) {
         // cold: nothing loaded yet
         let store = Store::new(64 << 20);
         let timetable = ot::Timetable::new(Dataset(vec![store.open(built.len, built.root)]));
         let query = ot::Query {
             from: vec![(numbers.stop[a as usize], 0)],
             to: vec![(numbers.stop[b as usize], 0)],
-            when: ot::When::After(base + 420),
+            when: ot::When::After(base + from),
             count: 5,
             classes: u32::MAX,
             able: 0,
         };
-        let live = ot::Live::default();
-        let mut ask = || drive(&store, &mut retry(|s| timetable.ask(s, &query, &live)), 8 << 10, read).expect("an answer");
+        let ask = || drive(&store, &mut retry(|s| timetable.ask(s, &query, &live)), 8 << 10, read).expect("an answer");
         let start = counter.now();
         let (answer, traffic) = ask();
         let cold = counter.now();
         let (again, _) = ask();
         let warm = counter.now();
         assert_eq!(answer.journeys, again.journeys);
-        let truth = exact.run(&All, &[(a, 0)], &[(b, 0)], 420, (answer.searched.1 - base) as i16);
-        let ours: Vec<_> = answer
-            .journeys
-            .iter()
-            .map(|j| ((j.departure - base) as i16, (j.arrival - base) as i16, j.legs.len() as u8))
-            .collect();
-        let theirs: Vec<_> = truth.iter().map(|f| (f.dep, f.arr, f.rides)).filter(|f| f.1 < 1560).collect();
-        if ours.iter().filter(|f| f.1 < 1560).ne(theirs.iter()) {
+        // four hours of departures at most: the exact search over a whole day takes seconds
+        let last = (answer.searched.1 - base).min(from + 239) as i16;
+        let truth = exact.run(&All, &[(a, 0)], &[(b, 0)], from as i16, last);
+        // the exact search knows one day and what still runs from the day before, the ranks were made for arrivals until 2:00
+        let until = 1560.min(from + 1440) as i16;
+        let ours = answer.journeys.iter().map(|j| ((j.departure - base) as i16, (j.arrival - base) as i16, j.legs.len() as u8));
+        let all: Vec<_> = ours.filter(|j| j.1 < until).collect();
+        // one that leaves after these hours may be better than the last ones in them
+        let beaten = |j: &(i16, i16, u8)| all.iter().any(|k| k.0 > last && k.1 <= j.1 && k.2 <= j.2);
+        let ours: Vec<_> = all.iter().filter(|j| j.0 <= last).copied().collect();
+        let theirs: Vec<_> = truth.iter().map(|f| (f.dep, f.arr, f.rides)).filter(|j| j.1 < until && !beaten(j)).collect();
+        if ours != theirs {
             wrong += 1;
-            if wrong < 4 {
+            if wrong < 6 {
                 println!("different: {a} -> {b}\n  {ours:?}\n  {theirs:?}");
             }
         }
         if kind == 2 && std::env::var("TELL").is_ok() {
-            tell(&store, built.root, built.len, &query, base, &counter);
+            tell(&store, &query, base, &counter);
         }
         let new = [traffic.bytes as f64 / 1e3, traffic.round_trips as f64, traffic.requests as f64, (cold - start) as f64 / 1e6, (warm - cold) as f64 / 1e6, answer.journeys.len() as f64];
         by[kind].iter_mut().zip(new).for_each(|(a, b)| *a += b);
@@ -91,7 +109,7 @@ pub fn run(tt: &Timetable, depth: u32, days: &str, each: usize) {
 }
 
 /// Where the instructions of a warm question go.
-fn tell(store: &Store, _: u64, _: u64, query: &ot::Query, base: i32, counter: &count::Instructions) {
+fn tell(store: &Store, query: &ot::Query, base: i32, counter: &count::Instructions) {
     let data = Dataset(vec![owm_store::PackId(0)]);
     let timetable = ot::Timetable::new(data.clone());
     store.begin();
@@ -101,7 +119,7 @@ fn tell(store: &Store, _: u64, _: u64, query: &ot::Query, base: i32, counter: &c
     let t1 = counter.now();
     let keys = ot::keys(days.depth, &[stops[0].cell, stops[1].cell]);
     let blocks: Vec<_> =
-        keys.iter().filter_map(|k| store.block(&data, ot::CELLS, *k).unwrap()).map(|b| std::sync::Arc::new(ot::CellBlock::read(&b).unwrap())).collect();
+        keys.iter().filter_map(|k| store.block(&data, ot::CELLS, *k).unwrap()).map(|b| std::sync::Arc::new(ot::CellBlock::read(&b, |s| days.set(s) >> 1 & 7 != 0).unwrap())).collect();
     let t2 = counter.now();
     let trips: usize = blocks.iter().flat_map(|b| &b.lines).map(|l| l.trips.len()).sum();
     print!("stops {:.1}, blocks {:.1} ({} lines, {trips} trips)", (t1 - t0) as f64 / 1e6, (t2 - t1) as f64 / 1e6, blocks.iter().map(|b| b.lines.len()).sum::<usize>());

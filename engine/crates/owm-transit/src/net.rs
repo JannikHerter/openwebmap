@@ -178,7 +178,8 @@ impl Maker<'_> {
         self.found.clear();
         let (first_day, mask) = days.around(window);
         let mut news = news;
-        for (t, trip) in line.trips[..trips].iter().enumerate() {
+        for (i, trip) in line.trips[..trips].iter().enumerate() {
+            let t = trip.number;
             let mut left = days.set(trip.days) >> first_day & mask;
             if left == 0 || trip.able & window.able != window.able {
                 continue;
@@ -186,17 +187,17 @@ impl Maker<'_> {
             while left != 0 {
                 let day = (first_day + left.trailing_zeros()) as u8;
                 left &= left - 1;
-                while news.first().is_some_and(|c| (c.trip, c.day) < (t as u32, day)) {
+                while news.first().is_some_and(|c| (c.trip, c.day) < (t, day)) {
                     news = &news[1..];
                 }
-                let change = news.first().filter(|c| (c.trip, c.day) == (t as u32, day));
+                let change = news.first().filter(|c| (c.trip, c.day) == (t, day));
                 if change.is_some_and(|c| c.steps.is_empty()) {
                     continue;
                 }
                 let midnight = days.midnight(line.zone, day) - window.from;
                 let at = |c: &Place| {
                     let part = parts[c.part as usize].0;
-                    let trip = &part.trips[t];
+                    let trip = &part.trips[i];
                     let (a, d) = part.profiles.0[trip.profile as usize * part.columns.len() + c.column as usize];
                     (midnight + trip.start + a as i32, midnight + trip.start + d as i32)
                 };
@@ -233,7 +234,7 @@ impl Maker<'_> {
                     self.rows.truncate(row);
                     continue;
                 }
-                self.found.push(Found { name: Name { trip: t as u32, day }, row: row as u32, flags });
+                self.found.push(Found { name: Name { trip: t, day }, row: row as u32, flags });
             }
         }
         let rows = &self.rows;

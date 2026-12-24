@@ -141,7 +141,8 @@ pub fn write<W: Write>(out: W, tt: &Timetable, net: &Net, cells: &Cells, need: &
         for level in 0..=cells.depth {
             let mut at: BTreeMap<u32, Vec<(u16, u8)>> = BTreeMap::new();
             for (i, s) in pat.stops.iter().enumerate() {
-                let n = need.map_or((0, 0), |n| n[i]);
+                // a line that ran on none of the days looked at may be needed anywhere
+                let n = need.map_or((u8::MAX, u8::MAX), |n| n[i]);
                 let needed = (n.0 as u32 >= level) as u8 | ((n.1 as u32 >= level) as u8) << 1;
                 if pat.flags[i] & needed != 0 {
                     let cell = cells.leaf[*s as usize] >> level.saturating_sub(1);
@@ -181,7 +182,7 @@ fn block(tt: &Timetable, net: &Net, numbers: &Numbers, set_no: &HashMap<u64, u32
         let pattern = &tt.patterns[*p as usize];
         let mut rows: HashMap<Vec<(i16, i16)>, u32> = HashMap::new();
         let mut profiles = Profiles::default();
-        let trips = numbers.trips[*p as usize].iter().map(|t| {
+        let trips = numbers.trips[*p as usize].iter().enumerate().map(|(number, t)| {
             let t = &tt.trips[*t as usize];
             let full = &tt.profiles[t.profile as usize];
             let base = full[columns[0].0 as usize].0;
@@ -192,7 +193,7 @@ fn block(tt: &Timetable, net: &Net, numbers: &Numbers, set_no: &HashMap<u64, u32
                 profiles.0.extend_from_slice(row);
                 next
             });
-            Trip { start: t.start - utc + base as i32, profile, days: set_no[&t.days], able: 0 }
+            Trip { number: number as u32, start: t.start - utc + base as i32, profile, days: set_no[&t.days], able: 0 }
         });
         let trips = trips.collect();
         out.lines.push(Line {

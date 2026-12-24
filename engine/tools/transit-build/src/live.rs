@@ -3,7 +3,10 @@
 use std::collections::HashMap;
 
 use crate::Dice;
+use owm_transit::{CellBlock, Change, Step};
+
 use crate::model::{Timetable, day_number};
+use crate::pack::Numbers;
 
 /// One trip on one day as it runs: times in minutes of its service day (UTC) and flags per stop.
 pub struct Run {
@@ -112,5 +115,39 @@ impl Live {
             }
         }
         live
+    }
+}
+
+impl Live {
+    /// The file for the devices: what is different from the plan, trip by trip.
+    pub fn frame(&self, tt: &Timetable, numbers: &Numbers) -> owm_transit::Live {
+        let mut place = vec![0; tt.trips.len()];
+        for trips in &numbers.trips {
+            trips.iter().enumerate().for_each(|(i, t)| place[*t as usize] = i as u32);
+        }
+        let mut changes = Vec::new();
+        for ((trip, day), run) in &self.0 {
+            // a day that isn't in the timetable any more
+            let Ok(day) = u8::try_from(*day) else { continue };
+            let pattern = tt.trips[*trip as usize].pattern;
+            let mut steps = Vec::new();
+            if let Some(run) = run {
+                let plan = planned(tt, *trip);
+                let mut late = 0;
+                for (i, (now, then)) in run.times.iter().zip(&plan.times).enumerate() {
+                    let (a, d) = (now.0 - then.0, now.1 - then.1);
+                    let skipped = run.flags[i] == 0 && plan.flags[i] != 0;
+                    if (a, d) != (late, late) || skipped {
+                        steps.push(Step { pos: i as u16, arrival: a as i16, departure: d as i16, skipped });
+                        late = d;
+                    }
+                }
+                if steps.is_empty() {
+                    continue;
+                }
+            }
+            changes.push(Change { line: numbers.line[pattern as usize], trip: place[*trip as usize], day, steps });
+        }
+        owm_transit::Live::new(changes, CellBlock { walk_first: vec![0], ..Default::default() })
     }
 }

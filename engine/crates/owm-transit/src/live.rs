@@ -19,7 +19,7 @@ pub struct Step {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Change {
     pub line: u32,
-    /// place in `Line::trips`
+    /// `Trip::number`
     pub trip: u32,
     /// day of the timetable the trip belongs to
     pub day: u8,
@@ -80,7 +80,7 @@ impl Live {
             }
             changes.push(Change { line, trip, day, steps });
         }
-        Some(Live::new(changes, CellBlock::read(r.0)?))
+        Some(Live::new(changes, CellBlock::read(r.0, |_| true)?))
     }
 
     #[cfg(feature = "write")]
