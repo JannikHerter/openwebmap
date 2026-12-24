@@ -116,7 +116,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.openwebmap.app.R
 import org.openwebmap.app.core.outing.isTourGoal
-import org.openwebmap.app.core.api.Departure
 import org.openwebmap.app.core.api.RowMedia
 import org.openwebmap.app.core.api.canCompareDepartures
 import org.openwebmap.app.core.api.feedSourceOf
