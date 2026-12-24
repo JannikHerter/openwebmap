@@ -5,7 +5,7 @@
 # (apps/web/scripts/bench-verdict.ts, docs/development.md#measuring-speed). Advisory: not
 # a required check. The table is in the job's summary, the raw numbers in `web-perf`.
 #
-# Runs on PRs with the `perf` label that change the app, and by hand: Actions → Web speed →
+# Runs on PRs that change the app when the `perf` label is set, and by hand: Actions → Web speed →
 # Run workflow (a branch against its merge base with main; `aa` compares main with itself, to
 # measure the noise again). Not on every PR: the account runs 20 jobs at once, and the
 # required checks wait in the same queue (docs/development.md#ci-runners).
@@ -13,7 +13,7 @@ name: Web speed
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, labeled]
+    types: [labeled]
     paths:
       - apps/web/**
       - packages/shared/**
@@ -40,12 +40,12 @@ permissions:
 
 jobs:
   web-perf:
-    # another label, or a PR without `perf`: nothing to do (and a skipped job doesn't
-    # cancel a running one: the concurrency group is the job's)
+    # when `perf` is set, and once more when the PR is finished. Another label skips the job
+    # (and a skipped job doesn't cancel a running one: the concurrency group is the job's)
     if: >-
       github.event_name == 'workflow_dispatch' ||
-      (github.event.action == 'labeled' && github.event.label.name == 'perf') ||
-      (github.event.action != 'labeled' && contains(github.event.pull_request.labels.*.name, 'perf'))
+      github.event.label.name == 'perf' ||
+      (github.event.label.name == 'ready-to-merge' && contains(github.event.pull_request.labels.*.name, 'perf'))
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:

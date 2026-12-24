@@ -119,6 +119,8 @@ const ICONS: Record<string, string> = {
   keep_right: "custom:keep-right",
   roundabout_enter: "custom:roundabout-enter",
   roundabout_exit: "custom:roundabout-exit",
+  roundabout_enter_clockwise: "custom:roundabout-enter-clockwise",
+  roundabout_exit_clockwise: "custom:roundabout-exit-clockwise",
   ferry: "ship",
   // route options (directions/DirectionsPanel.tsx)
   eco: "gauge",

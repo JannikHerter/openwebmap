@@ -65,11 +65,14 @@
 # The Wikipedia texts are fetched through Wikimedia's APIs, one request at a time, and kept in
 # data/offline-wiki/cache.sqlite: the first build of a large region takes hours (Baden-Württemberg:
 # ~43,000 tagged places, ~2 h), later builds ask only for what is new or older than 90 days.
-# Wikimedia asks for a User-Agent that says how to reach the operator: set WIKI_USER_AGENT.
+# Wikimedia asks for a User-Agent that says how to reach the operator: set WIKI_USER_AGENT
+# (without one it allows 10 requests a minute, not 200, and the script keeps to that).
 #
 # Env: GEOCODER_IMAGE (an image with the `geocoder offline` command; default: the one in
 #      infra/.env (OWM_IMAGES/geocoder:OWM_VERSION) on a box running CI's images, else built
-#      from infra/geocoder/Dockerfile as openwebmap/geocoder:local), OFFLINE_WIKI=0 (search files without texts),
+#      from infra/geocoder/Dockerfile as openwebmap/geocoder:local), OFFLINE_WIKI=cached (only the
+#      texts the cache has, nothing is fetched: regions built before keep theirs, new ones may have
+#      none yet) or 0 (search files without texts),
 #      OFFLINE_OUT (another folder than data/tiles/offline, e.g. to try it), PACK_JOBS (processes
 #      that pack the routing tiles; default half the processors), OFFLINE_FILES=1 (files, not
 #      recipes), VALHALLA_TILES_TAR, BASEMAP and POIS (other archives), MAP_MAXZOOM.
@@ -86,6 +89,9 @@ POIS="${POIS:-data/tiles/pois.pmtiles}"
 # Valhalla's routing tiles: the archive Valhalla serves from
 TILES_TAR="${VALHALLA_TILES_TAR:-data/valhalla/valhalla_tiles.tar}"
 OFFLINE_FILES="${OFFLINE_FILES:-0}"
+OFFLINE_WIKI="${OFFLINE_WIKI:-1}"
+[[ $OFFLINE_WIKI == [01] || $OFFLINE_WIKI == cached ]] || { echo "OFFLINE_WIKI is 1, cached or 0, not $OFFLINE_WIKI" >&2; exit 1; }
+[[ $OFFLINE_WIKI != cached || -s data/offline-wiki/cache.sqlite ]] || { echo "OFFLINE_WIKI=cached: no data/offline-wiki/cache.sqlite" >&2; exit 1; }
 # the map's detail offline: one zoom below the server's (MapLibre enlarges it), which
 # roughly halves the download
 MAP_MAXZOOM="${MAP_MAXZOOM:-14}"
@@ -190,6 +196,7 @@ fi
 
 # the search index of a region's build: cut from the geocoder's, then the texts of its places added
 cut_search() { # id build bbox
+  local listed
   check_search_source
   # a low CPU weight: on a serving box the live services come first (only when CPU is short)
   docker run --rm --cpu-shares 256 --user "$(id -u):$(id -g)" -v "$PWD/data/geocoder/index:/index:ro" -v "$(realpath "$OUT"):/out" \
@@ -198,9 +205,23 @@ cut_search() { # id build bbox
   # A newer region list can reach an older geocoder on the serve host. Fail
   # before fetching texts or publishing a build without all its search data.
   python3 -I "$scripts/offline-virtual.py" check-search "$OUT/$1.$2.search.sqlite.part" "$1" "$3"
-  if [[ ${OFFLINE_WIKI:-1} != 0 ]]; then
-    python3 "$scripts/offline-wiki-texts.py" "$OUT/$1.$2.search.sqlite.part"
-  fi
+  case "$OFFLINE_WIKI" in
+    1) python3 "$scripts/offline-wiki-texts.py" "$OUT/$1.$2.search.sqlite.part" ;;
+    cached)
+      # (not with clearly fewer texts than the region people can download today)
+      listed=$(python3 -I - "$OUT" "$1" <<'PY'
+import json, os, sys
+out, rid = sys.argv[1:]
+if os.path.isfile(f"{out}/regions.json"):
+    for r in json.load(open(f"{out}/regions.json", encoding="utf-8"))["regions"]:
+        f = f"{out}/{rid}.{r['built']}.search.sqlite"
+        if r["id"] == rid and "searchBytes" in r and os.path.isfile(f):
+            print(f)
+PY
+      )
+      python3 "$scripts/offline-wiki-texts.py" "$OUT/$1.$2.search.sqlite.part" --cached-only ${listed:+--listed "$listed"}
+      ;;
+  esac
   mv "$OUT/$1.$2.search.sqlite.part" "$OUT/$1.$2.search.sqlite"
 }
 

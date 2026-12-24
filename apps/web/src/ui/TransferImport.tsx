@@ -16,7 +16,7 @@ const incoming = (() => {
   window.history.replaceState(
     window.history.state,
     "",
-    `${window.location.pathname}${window.location.search}${rest ? `#${rest}` : ""}`,
+    `${window.location.origin}${window.location.pathname}${window.location.search}${rest ? `#${rest}` : ""}`,
   );
   return value;
 })();
@@ -28,7 +28,15 @@ export function TransferImport() {
   const ref = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
-    if (incoming) void readTransfer(incoming).then(setPlaces);
+    if (!incoming) return;
+    // in development StrictMode reads twice: a late answer must not ask again
+    let cancelled = false;
+    void readTransfer(incoming).then((read) => {
+      if (!cancelled) setPlaces(read);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   useEffect(() => {
