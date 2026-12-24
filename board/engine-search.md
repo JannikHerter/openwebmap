@@ -257,3 +257,10 @@ Made typos in 763 holdout addresses: right house in the first five 0.3 -> 89.5 %
 1. `all.pack` ready: `both-slips.sh`, `all-measure.sh`, `traps.sh`, `reverse.sh`, pasted traffic with `slips-120.jsonl`. If misspellings no longer lose beyond chance: paths to the lead.
 2. Tell the lead the size and the cut, then the review. 3. WASM = native. 4. The browser measurement (`browser/pairs.json`, 40 pairs).
 5. Ranking faults (b) to (e), then the final check on holdout 4, which nothing was tuned on.
+
+## Decided on the laptop (24 December, 22:10)
+
+- `is_nowhere` took a country's name that is in no place's name for a word nobody has: being fixed in the work branch. **Not compared with `all4.pack`**: do that when the PC is on, and tell Moonshot 11 if answers differ.
+- `candidates` says "these are all" for a street plus a town as soon as one word's places are all known, but of a word that may be in the address only the names are known. No question with another final answer
+  found. Left as it is, named in the reader's pull request; a fix may change the order and loads more, so measure it with `all4.pack`.
+- `/reverse` with `layer=` and no tag looks at the nearest 16,384 places.
