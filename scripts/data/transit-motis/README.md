@@ -44,13 +44,15 @@ forecasts, that were lost without it: 18 of 11,469 connections got worse, all fo
 (2026-12-24, [the rest](../../../docs/data-sources/transit.md#france-fr)).
 The patch also changes what the server does with delays (`gtfsrt_update.cc`). Of a train that two feeds have
 one copy stays, with its feed's stops. The other feed's updates still found the train, but not its stops when they
-name them by id only (SNCF, ZOU): the train had no delay. Now such a stop is the closest one of the train's
-remaining stops, at most 600 m away (as far as two copies' stops may be apart). The train keeps its own stop and platform.
+name them by id only (SNCF, ZOU): the train had no delay. Now an update of all stops has them in the train's order, and
+otherwise a stop is the closest of the train's remaining ones. Both only up to 600 m away (as far as two copies' stops may be
+apart). The train keeps its own stop and platform. If both feeds have an update for the train, that of the feed whose copy
+stayed counts, whichever comes first: ZOU's file has stops that SNCF has cancelled.
 An update that numbers its stops, and every update for a feed's own copy, works as before (`rt.merged_copy_update_*`).
 
 nigiri's `master` still has the old rule (2026-12-23). An image built before this patch has the same name, so rebuild older `-mmap`
-images used for imports. The patch has a test (`loader.merge_inter_src_keeps_boarding`); the image
-build doesn't run it.
+images, for imports and on the server. The patch has tests (`loader.merge_inter_src_*`, `rt.merged_copy_update_*`); the image
+build doesn't run them.
 
 ## Memory patches
 
