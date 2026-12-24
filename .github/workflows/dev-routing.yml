@@ -9,6 +9,22 @@ on:
         description: Single country extract
         type: choice
         options: [luxembourg, belgium, netherlands, austria, switzerland]
+      extracts:
+        # Measured graphs of anywhere (scripts/bench/planet-region.sh) instead of the single country.
+        # e.g. "asia/japan/kanto:382313 africa/kenya:192798"
+        description: Instead, Geofabrik paths, each with the OSM relation of its country (path:relation, spaces between)
+        type: string
+        default: ""
+      pack:
+        # The engine's packer on graphs that "extracts" has built: "africa/kenya:51550775793"
+        description: Or run engine/tools/graph-pack on finished graphs (path:run id, spaces between)
+        type: string
+        default: ""
+      pack_boxes:
+        # "graph-europe-14g:51338860306"
+        description: Or one pack of a graph larger than the memory, with graph-pack-all (its artifact:run id)
+        type: string
+        default: ""
   pull_request:
     paths:
       - .github/workflows/dev-routing.yml
@@ -20,6 +36,7 @@ permissions:
 
 jobs:
   routing:
+    if: ${{ !inputs.extracts && !inputs.pack && !inputs.pack_boxes }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
@@ -75,3 +92,209 @@ jobs:
             data/valhalla-next/lower-bounds
           retention-days: 1
           if-no-files-found: error
+
+  plan:
+    if: ${{ inputs.extracts || inputs.pack }}
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 5
+    outputs:
+      regions: ${{ steps.regions.outputs.regions }}
+    steps:
+      - id: regions
+        env:
+          EXTRACTS: ${{ inputs.extracts || inputs.pack }}
+        run: |
+          read -ra extracts <<<"$EXTRACTS"
+          for e in "${extracts[@]}"; do [[ $e =~ ^[a-z0-9/-]+:[0-9]+$ ]] || { echo "not path:number: $e" >&2; exit 1; }; done
+          printf '%s\n' "${extracts[@]}" |
+            jq -Rnc '[inputs | split(":") | {path: .[0], number: .[1], id: (.[0] | gsub("/"; "-"))}] | "regions=\(tojson)"' -r |
+            tee -a "$GITHUB_OUTPUT"
+
+  # Geofabrik refuses GitHub's runners on AWS, where a part of ubuntu-latest is, none of the Arm ones so far.
+  region-osm:
+    if: ${{ inputs.extracts }}
+    needs: plan
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 1 # (one download at a time from Geofabrik)
+      matrix:
+        region: ${{ fromJSON(needs.plan.outputs.regions) }}
+    name: OSM ${{ matrix.region.path }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - env:
+          EXTRACT: ${{ matrix.region.path }}
+          RELATION: ${{ matrix.region.number }}
+        run: scripts/bench/planet-region.sh fetch "$EXTRACT" "$RELATION" osm
+      - uses: actions/upload-artifact@v7
+        with:
+          name: osm-${{ matrix.region.id }}
+          path: osm
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 2
+
+  region-graph:
+    needs: [plan, region-osm]
+    # (one failed download doesn't stop the other regions)
+    if: ${{ !cancelled() && inputs.extracts && needs.plan.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      max-parallel: 2 # (of the account's 20 runners: CI needs them too)
+      matrix:
+        region: ${{ fromJSON(needs.plan.outputs.regions) }}
+    name: graph ${{ matrix.region.path }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: osm-${{ matrix.region.id }}
+          path: osm
+      - uses: actions/cache@v6
+        with:
+          path: valhalla-build.tar.zst
+          key: valhalla-build-${{ hashFiles('infra/valhalla/Dockerfile', 'scripts/data/build-routing-valhalla.sh', 'scripts/data/valhalla-build/Dockerfile', 'scripts/data/valhalla-build/*.patch') }}
+      - name: Load or compile Valhalla
+        run: |
+          if [[ -s valhalla-build.tar.zst ]]; then
+            zstd -dc valhalla-build.tar.zst | docker load
+          else
+            image=$(scripts/data/build-routing-valhalla.sh)
+            docker save "$image" | zstd -T0 -3 >valhalla-build.tar.zst
+          fi
+      - run: sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends python3-numpy
+      - env:
+          EXTRACT: ${{ matrix.region.path }}
+        run: scripts/ci/measure.sh "graph $EXTRACT" scripts/bench/planet-region.sh build "$EXTRACT" osm out
+      - uses: actions/upload-artifact@v7
+        with:
+          name: stats-${{ matrix.region.id }}
+          path: out/stats
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v7
+        with:
+          name: graph-${{ matrix.region.id }}
+          path: out/graph
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 14
+
+  graph-pack:
+    if: ${{ inputs.pack && !inputs.extracts }}
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      actions: read # (artifacts of another run)
+    strategy:
+      fail-fast: false # (a region the packer can't do is a finding)
+      max-parallel: 1 # (next to graph-pack-boxes)
+      matrix:
+        region: ${{ fromJSON(needs.plan.outputs.regions) }}
+    name: pack ${{ matrix.region.path }}
+    env:
+      ID: ${{ matrix.region.id }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: graph-${{ matrix.region.id }}
+          run-id: ${{ matrix.region.number }}
+          github-token: ${{ github.token }}
+          path: graph
+      - name: Unpack the graph and compile the packer
+        run: |
+          zstd -dq --rm graph/valhalla_tiles.tar.zst & unpack=$!
+          (cd engine && cargo build --release --locked -p graph-pack)
+          wait "$unpack"
+      - name: Pack
+        env:
+          RUST_BACKTRACE: 1
+        run: |
+          set -o pipefail
+          mkdir out
+          echo "graph-pack of $(git rev-parse HEAD) on $ID, 1024 junctions, 4096 ways" >"out/$ID.txt"
+          code=0
+          scripts/ci/measure.sh "pack $ID" engine/target/release/graph-pack graph/valhalla_tiles.tar -180,-85,180,85 \
+            2>&1 | tee -a "out/$ID.txt" || code=$?
+          echo "exit $code" >>"out/$ID.txt"
+          exit "$code"
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: pack-${{ matrix.region.id }}
+          path: out
+          if-no-files-found: error
+          retention-days: 14
+
+  graph-pack-boxes:
+    if: ${{ inputs.pack_boxes }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    permissions:
+      contents: read
+      actions: read # (artifacts of another run)
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Compile the packer
+        run: (cd engine && cargo build --release --locked -p graph-pack)
+      - id: graph
+        env:
+          GRAPH: ${{ inputs.pack_boxes }}
+        run: |
+          [[ $GRAPH =~ ^([a-z0-9-]+):([0-9]+)$ ]] || { echo "not artifact:run id: $GRAPH" >&2; exit 1; }
+          echo "name=${BASH_REMATCH[1]}" >>"$GITHUB_OUTPUT"
+          echo "run=${BASH_REMATCH[2]}" >>"$GITHUB_OUTPUT"
+          # Europe: 16 GB packed and 36 GB unpacked are there together for a while
+          df -h /
+          free=$(df -BG --output=avail . | tail -n 1 | tr -dc 0-9)
+          if ((free < 70)); then
+            sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift /opt/hostedtoolcache/CodeQL
+            df -h /
+          fi
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ steps.graph.outputs.name }}
+          run-id: ${{ steps.graph.outputs.run }}
+          github-token: ${{ github.token }}
+          path: graph
+      - run: |
+          zstd -dq --rm graph/valhalla_tiles.tar.zst
+          ls -l graph
+          df -h /
+      # One pack of everything, checked bit by bit, and what a larger table of ways saves
+      - name: Pack area by area
+        env:
+          RUST_BACKTRACE: 1
+        run: |
+          set -o pipefail
+          mkdir out
+          name=${{ steps.graph.outputs.name }}
+          scripts/ci/measure.sh "pack" engine/target/release/graph-pack-all graph/valhalla_tiles.tar "out/$name.pack" \
+            --name "$name" 2>&1 | tee out/pack.txt
+          scripts/ci/measure.sh "pack, 16384 ways" engine/target/release/graph-pack-all graph/valhalla_tiles.tar other.pack \
+            --name "$name" --ways 16384 --no-check 2>&1 | tee out/ways-16384.txt
+          cp graph/LICENCE.txt out/ || echo "Data: © OpenStreetMap contributors, ODbL 1.0, openstreetmap.org/copyright" >out/LICENCE.txt
+          ls -l out
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: pack-${{ steps.graph.outputs.name }}
+          compression-level: 0
+          path: out
+          if-no-files-found: error
+          retention-days: 14
