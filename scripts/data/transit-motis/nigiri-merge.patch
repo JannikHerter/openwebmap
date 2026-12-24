@@ -1,8 +1,21 @@
 diff --git a/src/loader/merge_duplicates.cc b/src/loader/merge_duplicates.cc
-index 7d3649e4..0f6d6aa0 100644
+index 7d3649e..bb4db6c 100644
 --- a/src/loader/merge_duplicates.cc
 +++ b/src/loader/merge_duplicates.cc
-@@ -63,9 +63,15 @@ void repoint_trips(timetable& tt,
+@@ -4,10 +4,12 @@
+ 
+ #include <cassert>
+ #include <cmath>
++#include <cstdlib>
+ #include <algorithm>
+ #include <filesystem>
+ #include <ranges>
+ #include <span>
++#include <string_view>
+ #include <vector>
+ 
+ #include "utl/equal_ranges_linear.h"
+@@ -63,9 +65,15 @@ void repoint_trips(timetable& tt,
    }
  }
  
@@ -19,7 +32,7 @@ index 7d3649e4..0f6d6aa0 100644
    auto const& bf_a = tt.bitfields_[tt.transport_traffic_days_[a]];
    auto const& bf_b = tt.bitfields_[tt.transport_traffic_days_[b]];
    auto const shared = bf_a & bf_b;
-@@ -75,19 +81,24 @@ transport_idx_t merge(timetable& tt,
+@@ -75,19 +83,24 @@ transport_idx_t merge(timetable& tt,
    auto const rest_b = bf_b & ~shared;
  
    // CASE (1): A is subset of B => A disappears
@@ -46,7 +59,7 @@ index 7d3649e4..0f6d6aa0 100644
    // CASE (3): Both trips survive (not 100% the same or subset relation)
    // => 3.1 Remove intersection from A (-> B now represents A for common days)
    // => 3.2 Point A's trip transport ranges to B
-@@ -139,6 +150,8 @@ void merge_route_pair(timetable& tt,
+@@ -139,6 +152,8 @@ void merge_route_pair(timetable& tt,
                        route_idx_t const b_route,
                        stop_idx_t const n_stops,
                        duration_t const threshold,
@@ -55,7 +68,7 @@ index 7d3649e4..0f6d6aa0 100644
                        vector_map<transport_idx_t, bitfield_idx_t> const& before,
                        merge_stats& stats) {
    auto const budget = static_cast<int>(2U * (n_stops - 1U)) * threshold.count();
-@@ -183,7 +196,7 @@ void merge_route_pair(timetable& tt,
+@@ -183,7 +198,7 @@ void merge_route_pair(timetable& tt,
          continue;
        }
  
@@ -64,7 +77,7 @@ index 7d3649e4..0f6d6aa0 100644
  
        ++stats.n_merges_;
        if (absorbed != transport_idx_t::invalid()) {
-@@ -358,6 +371,23 @@ void merge_duplicates(timetable& tt,
+@@ -358,6 +373,44 @@ void merge_duplicates(timetable& tt,
      return true;
    };
  
@@ -85,18 +98,43 @@ index 7d3649e4..0f6d6aa0 100644
 +    return true;
 +  };
 +
++  // The sources whose copy stays when either could (NIGIRI_MERGE_KEEP, their
++  // tags with blanks between them). Changes at a station follow the transfer
++  // times of the feed its stop is from: a ride of a country's own file that
++  // moves to another feed's stop loses the ones that file has for it.
++  auto const keeps = [&]() {
++    auto v = vector_map<source_idx_t, bool>{};
++    auto const* env = std::getenv("NIGIRI_MERGE_KEEP");
++    auto const list = std::string_view{env == nullptr ? "" : env};
++    for (auto const& tag : src_tags) {
++      v.push_back(std::ranges::any_of(
++          std::views::split(list, ' '), [&](auto const& x) {
++            return !tag.empty() && std::ranges::equal(x, tag);
++          }));
++    }
++    return v;
++  }();
++  auto const is_kept = [&](route_idx_t const r) {
++    auto const src = route_src(r);
++    return to_idx(src) < keeps.size() && keeps[src];
++  };
++
    auto const routes_of = [&](location_idx_t const root) {
      return std::ranges::equal_range(route_starts, root, {},
                                      &route_start::root_);
-@@ -393,13 +423,20 @@ void merge_duplicates(timetable& tt,
+@@ -393,13 +446,24 @@ void merge_duplicates(timetable& tt,
            continue;
          }
  
 +        // Within one feed the rules are the same here.
-+        auto const a_can_win = same_src || allows_all_of(a_route, b_route);
-+        auto const b_can_win = same_src || allows_all_of(b_route, a_route);
++        auto a_can_win = same_src || allows_all_of(a_route, b_route);
++        auto b_can_win = same_src || allows_all_of(b_route, a_route);
 +        if (!a_can_win && !b_can_win) {
 +          continue;
++        }
++        if (a_can_win && b_can_win && is_kept(a_route) != is_kept(b_route)) {
++          a_can_win = is_kept(a_route);
++          b_can_win = !a_can_win;
 +        }
 +
          // Merge a vs b route transport pairs.
@@ -111,7 +149,7 @@ index 7d3649e4..0f6d6aa0 100644
      }
    };
 diff --git a/test/loader/merge_duplicates_test.cc b/test/loader/merge_duplicates_test.cc
-index af53b4f7..2768b172 100644
+index af53b4f..cad91a8 100644
 --- a/test/loader/merge_duplicates_test.cc
 +++ b/test/loader/merge_duplicates_test.cc
 @@ -1,6 +1,8 @@
@@ -123,7 +161,7 @@ index af53b4f7..2768b172 100644
  #include "gtest/gtest.h"
  
  #include "utl/to_vec.h"
-@@ -914,3 +916,132 @@ TEST(loader, merge_intra_src_attrs_differ) {
+@@ -914,3 +916,166 @@ TEST(loader, merge_intra_src_attrs_differ) {
    EXPECT_EQ(0U, n_merged("1", "0"));
    EXPECT_EQ(0U, n_merged("0", "1"));
  }
@@ -180,13 +218,19 @@ index af53b4f7..2768b172 100644
 +
 +  // The runs left on each day.
 +  auto const merged = [&](days_t const& days_a, std::string_view const rule_a,
-+                          days_t const& days_b, std::string_view const rule_b) {
++                          days_t const& days_b, std::string_view const rule_b,
++                          char const* keep = "") {
 +    auto tt = timetable{};
 +    tt.date_range_ = {kFirst, date::sys_days{2024_y / September / 8}};
 +    register_special_stations(tt);
 +    load_timetable({}, source_idx_t{0}, feed("a", days_a, rule_a), tt);
 +    load_timetable({}, source_idx_t{1}, feed("b", days_b, rule_b), tt);
-+    finalize(tt, false, false, true);
++    setenv("NIGIRI_MERGE_KEEP", keep, 1);
++    finalize(tt, finalize_options{.adjust_footpaths_ = false,
++                                  .merge_dupes_intra_src_ = false,
++                                  .merge_dupes_inter_src_ = true,
++                                  .src_tags_ = {"a", "b-1"}});
++    unsetenv("NIGIRI_MERGE_KEEP");
 +
 +    auto runs = std::map<unsigned, std::vector<run>>{};
 +    for (auto r = route_idx_t{0U}; r != tt.n_routes(); ++r) {
@@ -253,6 +297,34 @@ index af53b4f7..2768b172 100644
 +    // The same rules: one copy per day, as before.
 +    for (auto const& [d, x] : merged(a, kFree, b, kFree)) {
 +      EXPECT_EQ(1U, x.size()) << "day " << d;
++    }
++
++    // The same rules, and one of the two feeds is to keep its copies: they are
++    // there on all of its days, whichever comes first or has more days.
++    for (auto const& [keep, src, days] :
++         {std::tuple{"x a", source_idx_t{0}, a},
++          std::tuple{"b-1 x", source_idx_t{1}, b}}) {
++      for (auto const& [d, x] : merged(a, kFree, b, kFree, keep)) {
++        ASSERT_EQ(1U, x.size()) << "day " << d;
++        EXPECT_EQ(std::ranges::count(days, d) != 0, x[0].src_ == src)
++            << "day " << d << ", keep " << keep;
++      }
++      // but not at the price of a ride only the other one allows
++      for (auto const& [d, x] :
++           merged(a, src == source_idx_t{0} ? kNoIn : kFree, b,
++                  src == source_idx_t{0} ? kFree : kNoIn, keep)) {
++        auto const& others = src == source_idx_t{0} ? b : a;
++        ASSERT_EQ(1U, x.size()) << "day " << d;
++        EXPECT_EQ(std::ranges::count(others, d) == 0, x[0].src_ == src);
++      }
++    }
++    // Both, a part of a tag, none: as without the list, one copy per day.
++    for (auto const* keep : {"a b-1", "b", "x"}) {
++      auto const as_before = merged(a, kFree, b, kFree);
++      for (auto const& [d, x] : merged(a, kFree, b, kFree, keep)) {
++        ASSERT_EQ(1U, x.size()) << "day " << d;
++        EXPECT_EQ(as_before.at(d)[0].src_, x[0].src_) << keep;
++      }
 +    }
 +  }
 +}
