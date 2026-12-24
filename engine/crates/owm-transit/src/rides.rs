@@ -121,7 +121,7 @@ impl Timetable {
         keys.dedup();
         let window = Window { from, to: from + minutes.clamp(0, 1440), classes: u32::MAX, able: 0 };
         let (first, mask) = days.around(&window);
-        let blocks = self.cells(store, &keys, &days, (first, mask))?;
+        let blocks = self.cells(store, &keys, &days, (first, mask), from)?;
         let mut out = Vec::new();
         for block in blocks.iter().map(|b| &**b).chain([&live.extra.lines]) {
             for line in &block.lines {

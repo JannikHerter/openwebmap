@@ -13,6 +13,7 @@ use std::io::{BufWriter, Write};
 use std::path::Path;
 use std::time::Instant;
 
+use owm_transit::ON_THE_WAY;
 use transit_build::basis::Basis;
 use transit_build::model::{Route, Timetable};
 use transit_build::net::Net;
@@ -81,9 +82,10 @@ fn main() -> std::io::Result<()> {
     let file = BufWriter::new(File::create(out)?);
     let mut need = Need::any(usual.iter().map(of).collect());
     need.0.resize(tt.patterns.len(), None);
-    // who leaves on one of the next days may be on the way for two more
-    let mut soon =
-        next.iter().max().map(|last| (Need::any(next.iter().map(of).collect()).or(&need), *last as u32 + 3));
+    let mut soon = next
+        .iter()
+        .max()
+        .map(|last| (Need::any(next.iter().map(of).collect()).or(&need), *last as u32 + 1 + ON_THE_WAY));
     if let Some((soon, _)) = &mut soon {
         soon.share(&tt, &old, &numbers, &cells);
     }
