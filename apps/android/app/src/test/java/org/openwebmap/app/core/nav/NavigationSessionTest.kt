@@ -127,8 +127,13 @@ class NavigationSessionTest {
         http.on("/api/route/trace_route") { request ->
             if (request.json["format"].text == "osrm") ok(fixture("trace/koeln-car-lanes.json")) else null
         }
-        http.onRequest = { if (it.path == "/api/route/route") routeRequestsAt += now() }
+        http.onRequest = { if (it.path == "/api/route/route" && !it.asksForClosure) routeRequestsAt += now() }
     }
+
+    /** The recorded answers don't end at every stop asked for: the router then asks if a closure is why. */
+    private val Request.asksForClosure get() = "\"ignore_closures\":true" in body.orEmpty()
+
+    private fun routeRequests() = http.to("/api/route/route").filter { !it.asksForClosure }
 
     private inner class Nav(val test: TestScope, val session: NavigationSession) {
         val state: NavState get() = checkNotNull(session.state.value) { "not navigating" }
@@ -435,7 +440,7 @@ class NavigationSessionTest {
 
         assertEquals(1, voice.texts.count { it == "Recalculating…" })
         // the recorded answer is the one for this very position
-        val asked = locations(http.to("/api/route/route").first())
+        val asked = locations(routeRequests().first())
         assertSamePlace(LngLat(6.921276, 50.952444), asked[0])
         assertSamePlace(goal.lngLat, asked[1])
         // rerouting while the answer is on its way, then the new route
@@ -468,7 +473,7 @@ class NavigationSessionTest {
         // off the route the position is drawn where the car is
         assertEquals(beside(260.0), state.position)
         settle()
-        assertEquals(emptyList<Request>(), http.to("/api/route/route"))
+        assertEquals(emptyList<Request>(), routeRequests())
 
         val third = beside(290.0)
         session.onFix(fix(third))
@@ -477,7 +482,7 @@ class NavigationSessionTest {
         assertSame(route, state.route)
         settle()
 
-        val request = http.to("/api/route/route").single()
+        val request = routeRequests().single()
         assertEquals(listOf(third, goal.lngLat), locations(request))
         // one route, with the traffic of now and the driver's options
         assertNull(request.json["alternates"])
@@ -501,7 +506,7 @@ class NavigationSessionTest {
         repeat(6) { session.onFix(fix(beside(230.0 + it * 30), accuracyM = 50.0)) }
         settle()
         assertEquals(RouteStatus.READY, state.status)
-        assertEquals(emptyList<Request>(), http.to("/api/route/route"))
+        assertEquals(emptyList<Request>(), routeRequests())
         assertEquals(emptyList<String>(), voice.texts)
     }
 
@@ -562,12 +567,12 @@ class NavigationSessionTest {
         session.onFix(fix(beside(320.0)))
         settle()
         assertEquals(RouteStatus.READY, state.status)
-        assertEquals(emptyList<Request>(), http.to("/api/route/route"))
+        assertEquals(emptyList<Request>(), routeRequests())
 
         session.onFix(fix(beside(350.0)))
         assertEquals(RouteStatus.REROUTING, state.status)
         settle()
-        assertEquals(1, http.to("/api/route/route").size)
+        assertEquals(1, routeRequests().size)
     }
 
     @Test
@@ -589,7 +594,7 @@ class NavigationSessionTest {
         assertEquals(1, routeRequestsAt.size)
         advance(1)
         assertEquals(listOf(0L, 5_000L), routeRequestsAt)
-        assertEquals(listOf(later, goal.lngLat), locations(http.to("/api/route/route").last()))
+        assertEquals(listOf(later, goal.lngLat), locations(routeRequests().last()))
         assertEquals(RouteStatus.FAILED, state.status)
         assertSame(route, state.route)
 
@@ -624,7 +629,7 @@ class NavigationSessionTest {
         session.onFix(fix(out))
         advance(5_000)
         assertEquals(asked + 1, routeRequestsAt.size)
-        assertEquals(listOf(out, goal.lngLat), locations(http.to("/api/route/route").last()))
+        assertEquals(listOf(out, goal.lngLat), locations(routeRequests().last()))
     }
 
     @Test
@@ -996,7 +1001,7 @@ class NavigationSessionTest {
         assertTrue(state.waypoints.first().isMyLocation)
         assertNotSame(old, state.route)
         assertEquals(RouteStatus.READY, state.status)
-        val asked = locations(http.to("/api/route/route").last())
+        val asked = locations(routeRequests().last())
         assertSamePlace(onRoute(2_000.0), asked[0])
         assertEquals(station.lngLat, asked[1])
         assertEquals(goal.lngLat, asked[2])
@@ -1015,7 +1020,7 @@ class NavigationSessionTest {
         }
         val added = test.backgroundScope.async { session.addStop(Place(id = "N9", name = "Aral", lngLat = onRoute(5_000.0))) }
         settle()
-        assertEquals(4, locations(http.to("/api/route/route").single()).size)
+        assertEquals(4, locations(routeRequests().single()).size)
         // the bakery is reached meanwhile
         session.onFix(fix(onRoute(300.0)))
         assertEquals(1, voice.texts.count { it == "Stop reached: Bäckerei" })
@@ -1023,7 +1028,7 @@ class NavigationSessionTest {
         settle()
         assertTrue(added.await())
         assertEquals(listOf("Your location", "Aral", "Koelnmesse"), state.waypoints.map { it.name })
-        assertEquals(3, locations(http.to("/api/route/route").last()).size)
+        assertEquals(3, locations(routeRequests().last()).size)
     }
 
     @Test
@@ -1037,7 +1042,7 @@ class NavigationSessionTest {
         // found 6 km along this route (where a route that doubles back passes it again): after the bakery
         assertTrue(session.addStop(aral, alongM = 6_000.0, measuredOn = route))
         assertEquals(listOf("Your location", "Bäckerei", "Aral", "Koelnmesse"), state.waypoints.map { it.name })
-        assertEquals(listOf(bakery.lngLat, aral.lngLat, goal.lngLat), locations(http.to("/api/route/route").last()).drop(1))
+        assertEquals(listOf(bakery.lngLat, aral.lngLat, goal.lngLat), locations(routeRequests().last()).drop(1))
     }
 
     @Test
@@ -1292,7 +1297,7 @@ class NavigationSessionTest {
         assertNotNull(state.progress)
 
         // both questions with the traffic of now: a route from here, and the time of the rest
-        val asked = http.to("/api/route/route").single()
+        val asked = routeRequests().single()
         assertSamePlace(onRoute(30.0), locations(asked)[0])
         // … in the direction the route runs there: no way that starts by turning round
         assertEquals(
@@ -1354,7 +1359,7 @@ class NavigationSessionTest {
         session.start(route, trip, RouteOptions())
         session.onFix(fix(onRoute(30.0)))
         driveOn(180_000)
-        assertEquals(1, http.to("/api/route/route").size)
+        assertEquals(1, routeRequests().size)
         assertSame(route, state.route)
         assertNull(state.notice)
     }
@@ -1480,7 +1485,7 @@ class NavigationSessionTest {
         session.start(route, trip, RouteOptions())
         session.onFix(fix(onRoute(30.0)))
         driveOn(180_000)
-        assertEquals(1, http.to("/api/route/route").size)
+        assertEquals(1, routeRequests().size)
         // the connection goes while the router works; then its answer comes
         trafficKnown = false
         answer.complete(Unit)
@@ -1781,7 +1786,7 @@ class NavigationSessionTest {
         session.onFix(fix(onRoute(30.0)))
         driveOn(180_000)
         // asked for with the stop still ahead
-        assertEquals(3, locations(http.to("/api/route/route").single()).size)
+        assertEquals(3, locations(routeRequests().single()).size)
         // the stop is reached while the router works; then its answer comes, which goes to it
         session.onFix(fix(onRoute(300.0)))
         assertEquals(1, voice.texts.count { it == "Stop reached: Bäckerei" })
@@ -1792,7 +1797,7 @@ class NavigationSessionTest {
         // with the closure ahead asked again half a minute later, without the stop
         driveOn(30_000)
         assertEquals(listOf(180_000L, 210_000L), routeRequestsAt)
-        assertEquals(2, locations(http.to("/api/route/route").last()).size)
+        assertEquals(2, locations(routeRequests().last()).size)
         assertEquals(NavNotice.ClosedAhead, state.notice)
     }
 
@@ -1818,11 +1823,11 @@ class NavigationSessionTest {
         session.start(route, trip, RouteOptions())
         repeat(3) { session.onFix(fix(beside(200.0 + it * 30)).copy(bearingDeg = 87.4)) }
         settle()
-        val from = http.to("/api/route/route").single().json.getValue("locations").jsonArray[0].jsonObject
+        val from = routeRequests().single().json.getValue("locations").jsonArray[0].jsonObject
         assertEquals("87", from["heading"].text)
         assertEquals("60", from["heading_tolerance"].text)
         // the destination has no direction
-        assertNull(http.to("/api/route/route").single().json.getValue("locations").jsonArray[1].jsonObject["heading"])
+        assertNull(routeRequests().single().json.getValue("locations").jsonArray[1].jsonObject["heading"])
     }
 
     @Test
@@ -1831,7 +1836,7 @@ class NavigationSessionTest {
         session.start(route, trip, RouteOptions())
         repeat(3) { session.onFix(fix(beside(200.0 + it * 30)).copy(speedMps = 1.0, bearingDeg = 87.4)) }
         settle()
-        assertNull(http.to("/api/route/route").single().json.getValue("locations").jsonArray[0].jsonObject["heading"])
+        assertNull(routeRequests().single().json.getValue("locations").jsonArray[0].jsonObject["heading"])
     }
 
     @Test
@@ -2163,7 +2168,7 @@ class NavigationSessionTest {
         settle()
         assertEquals(1, routeRequestsAt.size)
         assertEquals("Recalculating…", voice.texts.last())
-        val from = http.to("/api/route/route").single().json.getValue("locations").jsonArray[0].jsonObject
+        val from = routeRequests().single().json.getValue("locations").jsonArray[0].jsonObject
         assertEquals(Math.round(back).toInt().mod(360).toString(), from["heading"].text)
     }
 
@@ -2211,7 +2216,7 @@ class NavigationSessionTest {
         settle()
         // the route itself goes on from the stop back along this road (round a block north of
         // it): followed, onwards from the stop; the stop is not driven to again
-        assertEquals(emptyList<Request>(), http.to("/api/route/route"))
+        assertEquals(emptyList<Request>(), routeRequests())
         assertTrue(state.progress!!.snap.alongM > stopM + 100)
         assertEquals(1, voice.texts.count { it == "Stop reached: Hauptbahnhof" })
     }
@@ -2234,7 +2239,7 @@ class NavigationSessionTest {
         val legEnd = stopPositions(withStop, listOf(start, station, goal)).single()!!
         for (m in listOf(190.0, 205.0, 222.0, 235.0, 250.0)) session.onFix(fix(at(legEnd + m)).copy(speedMps = 1.0))
         settle()
-        assertEquals(emptyList<Request>(), http.to("/api/route/route"))
+        assertEquals(emptyList<Request>(), routeRequests())
         assertTrue(state.progress!!.snap.alongM > legEnd + 200)
     }
 
@@ -2363,7 +2368,7 @@ class NavigationSessionTest {
         // queued behind whatever this position also said (a turn prompt), not cutting it off
         assertFalse(voice.said.first { it.text == "Stop reached: Hauptbahnhof" }.interrupt)
         // the new route goes on to the destination, not back to the stop's road point
-        val asked = locations(http.to("/api/route/route").single())
+        val asked = locations(routeRequests().single())
         assertEquals(2, asked.size)
         assertSamePlace(goal.lngLat, asked[1])
     }
@@ -2384,7 +2389,7 @@ class NavigationSessionTest {
         repeat(5) { session.onFix(fix(beside(shape, along, stopM + 35 + it * 5, 70.0))) }
         settle()
         assertEquals(0, voice.texts.count { it == "Stop reached: Hauptbahnhof" })
-        val asked = locations(http.to("/api/route/route").single())
+        val asked = locations(routeRequests().single())
         assertEquals(3, asked.size)
         assertSamePlace(station.lngLat, asked[1])
     }
@@ -2475,7 +2480,7 @@ class NavigationSessionTest {
         // the answer (with the stop) comes: asked again without it
         first.complete(Unit)
         settle()
-        val requests = http.to("/api/route/route")
+        val requests = routeRequests()
         assertEquals(2, requests.size)
         val last = locations(requests.last())
         assertEquals(2, last.size)

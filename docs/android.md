@@ -141,7 +141,9 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   without the time, and marked `passesClosure`. It is handled like the above, with its
   own warning ("There is no way round a road closure"). The first answer had no path, so
   the route passes at least one closure. With closures ignored it may also cross one that a
-  detour would have avoided (as the try without the time always could).
+  detour would have avoided (as the try without the time always could). The same when the router
+  moves the start, a stop or the destination to the far side of the closure instead of finding no
+  path ([architecture.md](architecture.md), "Cut off by a closure").
 - **Places no car gets to** (the Stephansdom in Vienna: the nearest road is a driveway 1.5 m
   high): without a way even without the time, the router may put the stop on another road
   within 150 m, not in a tunnel or on a motorway. Only the stops that need it: the others, and
