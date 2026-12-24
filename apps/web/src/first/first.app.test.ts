@@ -216,18 +216,33 @@ test("Enter before the results opens the best one for what is typed", async () =
   answers[1]?.();
   await waitFor(() => expect(location.search).toContain("name=K%C3%B6ln"));
 
-  // Enter while the request is already on its way: asked once, and a late answer brings no list
+  // Enter while the request is already on its way: asked once
   type("Bonn");
   await waitFor(() => expect(answers).toHaveLength(3));
-  type("Bonn Hbf");
-  await waitFor(() => expect(answers).toHaveLength(4));
   document.querySelector("#first-search")?.dispatchEvent(new Event("submit"));
-  expect(answers).toHaveLength(4);
-  answers[3]?.();
-  await waitFor(() => expect(location.search).toContain("name=Bonn+Hbf"));
+  expect(answers).toHaveLength(3);
   answers[2]?.();
+  await waitFor(() => expect(location.search).toContain("name=Bonn"));
+});
+
+test("an answer that comes after the choice brings no list", async () => {
+  await openPage();
+  const answers: Array<(found: unknown) => void> = [];
+  const json = vi.fn(async () => COLOGNE);
+  vi.stubGlobal("fetch", () => new Promise((resolve) => answers.push(resolve)));
+  const option = () => document.querySelector<HTMLElement>("#first-list [role=option]");
+  type("Köl");
+  await waitFor(() => expect(answers).toHaveLength(1));
+  answers[0]?.({ json });
+  await waitFor(() => expect(option()).not.toBeNull());
+  type("Köln");
+  await waitFor(() => expect(answers).toHaveLength(2));
+  option()?.click();
+  expect(option()).toBeNull();
+  answers[1]?.({ json });
+  await waitFor(() => expect(json).toHaveBeenCalledTimes(2));
   await new Promise((done) => setImmediate(done));
-  expect(document.querySelector("#first-list [role=option]")).toBeNull();
+  expect(option()).toBeNull();
 });
 
 test("a place chosen in the old list opens in the app that has arrived meanwhile", async () => {
