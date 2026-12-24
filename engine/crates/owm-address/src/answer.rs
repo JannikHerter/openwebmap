@@ -7,7 +7,7 @@ use crate::evidence::{
     Area, Evidence, Fact, PART, Road, RoadUse, Settlement, Size, Witness, Word, middle, spellings,
 };
 use crate::geo::{Bounds, Spot, distance2, inside, is_left, lines_distance2, metres_per_unit, units};
-use crate::names::key;
+use crate::names::{alike, key};
 use crate::thing::{Id, Shape, Tags, Thing, uses};
 
 /// Something with a name: the object that carries it, or only the text somebody wrote.
@@ -413,6 +413,10 @@ impl<'a> Case<'a> {
                 let near = self.e.roads_near(self.at, *reach);
                 near.into_iter().find(|(_, r)| r.keys.contains(&k)).map(|(_, r)| r.id)
             })
+        });
+        let road = road.or_else(|| {
+            let near = self.e.roads_near(self.at, STEPS[1]);
+            near.into_iter().find(|(_, r)| alike(name, self.e.words.text(r.name))).map(|(_, r)| r.id)
         });
         Street { name: name.to_string(), road }
     }
