@@ -12,9 +12,25 @@ jobs:
     timeout-minutes: 120
     env:
       EXTRACT: europe/luxembourg/luxembourg-261219
+      MD5: f1d56220210756fac9fb61113aff7a48
       NOMINATIM_DATABASE_DSN: pgsql:dbname=nominatim
       LANGUAGES: af,am,ar,ast,ay,az,be,bg,bi,bn,br,bs,ca,cs,da,de,dv,dz,el,en,es,et,etymology,eu,fa,fi,fo,fr,ga,gl,gn,he,hi,hr,ht,hu,hy,id,is,it,ja,ka,kaa,kk,kl,km,kn,ko,ku,ky,lb,lo,lt,lv,mg,mi,mk,mn,ms,mt,my,na,nb,ne,nl,nn,no,ny,oc,om,pih,pl,pnb,ps,pt,qu,rm,ro,ru,rw,sd,se,sg,si,signed,sk,sl,sm,sn,so,sq,sr,ss,st,sv,sw,ta,tet,tg,th,ti,tk,tl,tn,tr,uk,ur,uz,vi,xh,zh,zu
     steps:
+      - id: extract
+        uses: actions/cache/restore@v6
+        with:
+          path: map.osm.pbf
+          key: extract-${{ env.EXTRACT }}
+      # Some runners can't reach Geofabrik: then start the job again, it gets another one
+      - name: Fetch the extract
+        if: steps.extract.outputs.cache-hit != 'true'
+        run: curl -fsSL --retry 4 --retry-delay 20 --retry-all-errors -o map.osm.pbf "https://download.geofabrik.de/$EXTRACT.osm.pbf"
+      - run: echo "$MD5  map.osm.pbf" | md5sum -c
+      - uses: actions/cache/save@v6
+        if: steps.extract.outputs.cache-hit != 'true'
+        with:
+          path: map.osm.pbf
+          key: extract-${{ env.EXTRACT }}
       - name: Install
         run: |
           sudo apt-get update -q
@@ -26,16 +42,10 @@ jobs:
           ~/venv/bin/pip install -q 'nominatim-db==5.3.3' 'psycopg[binary]' osmium
           curl -fsSL -o ~/photon.jar https://github.com/komoot/photon/releases/download/1.3.0/photon-1.3.0.jar
           osm2pgsql --version; psql --version; ~/venv/bin/nominatim --version
-      - uses: actions/cache@v6
-        with:
-          path: map.osm.pbf
-          key: extract-${{ env.EXTRACT }}
       - name: Import
         run: |
           set -o pipefail
           mkdir project out; cd project
-          [[ -s ../map.osm.pbf ]] || curl -fsSL -o ../map.osm.pbf "https://download.geofabrik.de/$EXTRACT.osm.pbf"
-          md5sum ../map.osm.pbf
           time ~/venv/bin/nominatim import --osm-file ../map.osm.pbf --threads 4 2>&1 | tail -40
           ~/venv/bin/nominatim admin --check-database || true
           psql nominatim -Atc "select pg_size_pretty(pg_database_size('nominatim'))"
