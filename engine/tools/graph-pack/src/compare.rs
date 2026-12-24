@@ -133,7 +133,15 @@ fn follow(a: &Archive, g: &Graph, mut n: usize, line: &[(i32, i32)], to: usize) 
     (n == to).then_some(out)
 }
 
-pub fn run(a: &Archive, g: &Graph, o: &Order, store: &Store, bbox: [f64; 4], count: usize, host: &str) {
+pub fn run(
+    a: &Archive,
+    g: &Graph,
+    o: &Order,
+    store: &Store,
+    bbox: [f64; 4],
+    which: std::ops::Range<usize>,
+    host: &str,
+) {
     let id = |n: usize| -> Id {
         let p = o.position[n];
         let b = o.block_of[p as usize];
@@ -159,6 +167,8 @@ pub fn run(a: &Archive, g: &Graph, o: &Order, store: &Store, bbox: [f64; 4], cou
                 && out.iter().any(|e| drives(e) && drives(&g.edges[e.opposite as usize]))
         })
         .collect();
+    // unpack everything first: the time below is that of the searches alone
+    (0..store.packed.len()).for_each(|b| _ = store.block(b as u32).unwrap());
     let mut seed = 1u64;
     let mut random = |n: usize| {
         seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
@@ -171,9 +181,9 @@ pub fn run(a: &Archive, g: &Graph, o: &Order, store: &Store, bbox: [f64; 4], cou
     let b = bbox.map(|d| (d * 1e6) as i32);
     let (mut spent, mut settled, mut blocks, mut pages) = (0.0, 0, 0, 0);
     let mut worst = 0.0f64;
-    for q in 0..count {
+    for q in 0..which.end {
         let (from, to) = (good[random(good.len())], good[random(good.len())]);
-        if from == to {
+        if from == to || q < which.start {
             continue;
         }
         let place = |n: usize| {
@@ -194,10 +204,13 @@ pub fn run(a: &Archive, g: &Graph, o: &Order, store: &Store, bbox: [f64; 4], cou
         let answer = ask(host, &body(true));
         let price = |answer: &str| -> Option<f64> { field(answer, "cost").and_then(|v| v.parse().ok()) };
         let theirs = price(&answer);
-        // warm the blocks up first: the time is that of the search alone
+        let line = field(&answer, "shape").map(polyline).unwrap_or_default();
+        if line.iter().any(|p| p.0 < b[0] || p.0 > b[2] || p.1 < b[1] || p.1 > b[3]) {
+            outside += 1;
+            continue;
+        }
         let mut ours = None;
         for relaxed in [false, true] {
-            Search::new(store.d, store, relaxed).run(id(from), id(to)).unwrap();
             let t = crate::cpu();
             let mut s = Search::new(store.d, store, relaxed);
             ours = s.run(id(from), id(to)).unwrap();
@@ -223,7 +236,7 @@ pub fn run(a: &Archive, g: &Graph, o: &Order, store: &Store, bbox: [f64; 4], cou
                     touched.insert((n.tile, 272 / 4096 + n.index as usize * 32 / 4096));
                 }
                 pages += touched.len();
-                second += usize::from(relaxed);
+                second += usize::from(relaxed && ours.is_some());
                 break;
             }
         }
@@ -244,12 +257,7 @@ pub fn run(a: &Archive, g: &Graph, o: &Order, store: &Store, bbox: [f64; 4], cou
         let again = Search::new(store.d, store, false).price(&ours.roads).unwrap();
         assert_eq!(again, (ours.cost, None), "route {q}");
         let cost = f64::from(ours.cost) / 1000.0;
-        let line = polyline(field(&answer, "shape").unwrap());
         let path = follow(a, g, from, &line, to);
-        if line.iter().any(|p| p.0 < b[0] || p.0 > b[2] || p.1 < b[1] || p.1 > b[3]) {
-            outside += 1;
-            continue;
-        }
         // as the server is asked today
         if let Some(today) = price(&ask(host, &body(false))) {
             asked += 1;
@@ -307,10 +315,10 @@ pub fn run(a: &Archive, g: &Graph, o: &Order, store: &Store, bbox: [f64; 4], cou
     );
     println!(
         "a search on average: {:.1} ms CPU, {} roads settled, {} blocks of {} KB together; in Valhalla's tiles it would read {} pages of 4 KiB",
-        spent * 1e3 / searches as f64,
-        settled / searches,
-        blocks / searches,
-        stored / searches / 1000,
-        pages / searches
+        spent * 1e3 / searches.max(1) as f64,
+        settled / searches.max(1),
+        blocks / searches.max(1),
+        stored / searches.max(1) / 1000,
+        pages / searches.max(1)
     );
 }
