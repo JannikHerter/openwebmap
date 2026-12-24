@@ -377,14 +377,13 @@ export class Motis {
       return q;
     };
     const out = new Array<MotisItinerary[] | undefined>(departures.length).fill(undefined);
-    // (MOTIS takes whole seconds, and not zero)
-    const timeout = Math.floor((limitMs - ANSWER_MS) / 1000);
-    if (timeout < 1) return out;
+    if (limitMs < 2 * ANSWER_MS) return out;
     const began = Date.now();
     if (this.takesDepartures) {
       // (the first one also as MOTIS' own parameters, for a build that knows only these)
       const q = one(first);
-      q.set("timeout", String(timeout));
+      // (it takes whole seconds, and not zero)
+      q.set("timeout", String(Math.max(1, Math.floor((limitMs - ANSWER_MS) / 1000))));
       const body = { fromOffsets: first.fromOffsets, toOffsets, departures };
       const { itineraries, debugOutput } = await this.postPlan(q, body, signal);
       const done = (debugOutput as { n_departures?: number } | undefined)?.n_departures;

@@ -47,9 +47,11 @@ describe("several departures to one destination", () => {
     expect(asked).toHaveLength(1);
     expect(asked[0]?.body.departures).toEqual(departures);
     expect(asked[0]?.query.get("timeout")).toBe("2");
+    await ask(1200);
+    expect(asked[1]?.query.get("timeout")).toBe("1");
     // no time left for a search
-    expect(await ask(1200)).toEqual([undefined, undefined, undefined]);
-    expect(asked).toHaveLength(1);
+    expect(await ask(300)).toEqual([undefined, undefined, undefined]);
+    expect(asked).toHaveLength(2);
   });
 
   it("are searched one by one by a MOTIS that doesn't know them", async () => {

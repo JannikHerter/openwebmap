@@ -41,10 +41,11 @@ let cpu = 0;
 const motis = new Motis(config.motisUrl, async (...a) => {
   const res = await httpFetch(...a);
   const plan = (await res.clone().json()) as {
-    debugOutput?: { n_departures?: number; execute_time?: number };
+    debugOutput?: { n_departures?: number; execute_time?: number; lb_time?: number };
   };
   searches += plan.debugOutput?.n_departures ?? 1;
-  cpu += plan.debugOutput?.execute_time ?? 0;
+  // (the bounds are part of it for several departures, and on their own for one)
+  cpu += (plan.debugOutput?.execute_time ?? 0) + (plan.debugOutput?.lb_time ?? 0);
   return res;
 });
 const deps: PlanDeps = {
