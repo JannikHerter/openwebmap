@@ -280,8 +280,8 @@ fn build(seed: u64) -> (Town, String) {
         guide: &|_, _| vec![0; 4],
     };
     graph::write(&source, &folder, "town", "6,49.5,6.05,49.55");
-    // small cells, so that a town this size has a hierarchy
-    tree::write(&folder, &tree::Options { cell: 60, kb: 2.0, fast: 200 });
+    // small cells, so that a town this size has a hierarchy, and small search blocks, so that it is a high one
+    tree::write(&folder, &tree::Options { cell: 60, kb: 0.3, fast: 200 });
     (t, folder)
 }
 
