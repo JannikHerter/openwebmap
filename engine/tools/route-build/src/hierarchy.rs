@@ -511,6 +511,17 @@ impl Ways {
         ways
     }
 
+    /// The lists of a search block's arcs, in the order a search finds them.
+    pub fn of_block(&self, h: &Hierarchy, nodes: &[u32], up: bool) -> Vec<&[u32]> {
+        let k = usize::from(!up);
+        let arcs = nodes.iter().flat_map(|&v| h.c.up(v as usize)).filter(|&i| self.at[i][k] != NONE);
+        arcs.map(|i| {
+            let from = self.at[i][k] as usize;
+            &self.all[from..from + self.length[i][k] as usize]
+        })
+        .collect()
+    }
+
     pub fn report(&self, h: &Hierarchy, l: &Layout) {
         let mut lists = [Vec::new(), Vec::new()];
         let mut stored = 0;

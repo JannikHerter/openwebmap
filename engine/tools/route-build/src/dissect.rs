@@ -1,6 +1,5 @@
 //! Nested dissection order: leaves and degree-2 nodes first, then the core by recursive
 //! FlowCutter cuts from inertial (geographic) terminals.  order <dir> [threads] [directions]
-use crate::util::*;
 use std::sync::{Condvar, Mutex};
 
 /// A part of the core with its own node numbers.

@@ -49,15 +49,6 @@ pub fn put_varint(out: &mut Vec<u8>, mut x: u32) {
     }
     out.push(x as u8);
 }
-pub fn varint_len(x: u32) -> u32 {
-    match x {
-        0..=0x7f => 1,
-        0x80..=0x3fff => 2,
-        0x4000..=0x1f_ffff => 3,
-        0x20_0000..=0xfff_ffff => 4,
-        _ => 5,
-    }
-}
 pub fn zigzag(x: i32) -> u32 {
     ((x << 1) ^ (x >> 31)) as u32
 }

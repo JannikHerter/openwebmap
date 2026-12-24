@@ -2,21 +2,14 @@
 //!   route-lab <valhalla_tiles.tar> <west,south,east,north> <work folder> [--traffic traffic.tar] [--routes n]
 //!     [--cell states] [--kb block size] [--block junctions] [--yardstick 0] [--parts corridor,live,options]
 
-mod cch;
-mod cells;
-mod dissect;
-mod layout;
-mod lab;
-mod util;
-
 use graph_pack::{convert, order, valhalla};
-use lab::{Hierarchy, Layout, Task};
 use owm_graph::block::Block;
 use owm_graph::search::{Blocks, Search};
 use owm_route::cost::{Car, Live};
 use owm_route::states::{Graph, INF, LAST_RESORT, NONE, Phase, Roads};
+use route_build::hierarchy::{self as lab, Hierarchy, Layout, Task};
+use route_build::util::*;
 use std::rc::Rc;
-use util::*;
 
 struct Memory<'a>(&'a [Rc<Block>]);
 impl Blocks for Memory<'_> {
@@ -89,25 +82,27 @@ fn main() {
         }
     }
     drop(c);
-    let roads = Roads::new(d, blocks);
-    let states = Graph::new(&roads);
+    let roads = Roads::new(Rc::new(d), (0..).zip(blocks).collect());
+    let mut states = Graph::new(&roads);
+    let turns = states.complete();
+    let states = states;
     let count = states.states.len();
     let phase = |p: Phase| states.states.iter().filter(|s| s.phase == p).count();
     println!(
         "{} junctions, {} directed roads; {count} states ({} ordinary, {} for the end, {} for the start; {} remember a restriction, {} half a U-turn), {} turns, {} forbidden by signs",
         place.len(),
-        roads.opposite.len(),
+        roads.count(),
         phase(Phase::Through),
         phase(Phase::End),
         phase(Phase::Start),
         states.states.iter().filter(|s| s.carry != 0).count(),
         states.states.iter().filter(|s| s.begun).count(),
-        states.head.len(),
+        turns.head.len(),
         states.banned
     );
     let live = option("--traffic").map(|p| traffic(&p, &g, &ours));
     // roads a truck of 4 m and 40 t may not use, by their signs
-    let mut narrow = vec![Live::Unknown; roads.opposite.len()];
+    let mut narrow = vec![Live::Unknown; roads.count()];
     let by_place: std::collections::HashMap<(u32, u32), u32> =
         g.edges.iter().zip(&ours).map(|(e, &n)| ((e.tile, e.index), n)).collect();
     for t in a.tiles.values() {
@@ -124,24 +119,24 @@ fn main() {
     // both directions of a road next to each other: the order is one of roads
     let pair = |s: u32| {
         let r = states.states[s as usize].road;
-        r.min(roads.opposite[r as usize])
+        r.min(roads.opposite(r))
     };
     let position: Vec<(i32, i32)> = (0..count as u32)
         .map(|s| {
             let r = states.states[s as usize].road;
-            let [p, q] = [r, roads.opposite[r as usize]].map(|r| place[roads.junction(roads.start(r)) as usize]);
+            let [p, q] = [r, roads.opposite(r)].map(|r| place[roads.junction(roads.start(r)) as usize]);
             (p.0 / 2 + q.0 / 2, p.1 / 2 + q.1 / 2)
         })
         .collect();
     let arcs: Vec<(u32, u32)> =
-        (0..count as u32).flat_map(|s| states.out(s).iter().map(move |&t| (s, t))).collect();
+        (0..count as u32).flat_map(|s| turns.out(s).iter().map(move |&t| (s, t))).collect();
     let task = Task { count, arcs: &arcs, group: &(0..count as u32).map(pair).collect::<Vec<_>>(), position: &position };
     let h = Hierarchy::new(&task, &format!("{folder}/turns.rank"));
     let tenths = |ms: Vec<u32>| -> Vec<u32> {
         ms.into_iter().map(|w| if w >= INF { INF } else { (w + 50) / 100 }).collect()
     };
     let none = |_: u32| Live::Unknown;
-    let ms = states.costs(&roads, &Car::default(), &none);
+    let ms = states.all_costs(&turns, &Car::default(), &none);
     let usual = h.metric(&arcs, &tenths(ms.clone()));
     let l = Layout::new(&h, &usual, number("--cell", 2048) as u32, number("--kb", 32) as f32);
 
@@ -157,7 +152,7 @@ fn main() {
         first..first + roads.blocks[b as usize].nodes[n as usize].count
     };
     let begin = |j: u32, car: &Car, live: &dyn Fn(u32) -> Live| -> Vec<(u32, u32)> {
-        let open = out(j).filter(|&r| states.of_road[r as usize] != NONE);
+        let open = out(j).filter(|&r| states.all(r).next().is_some());
         let mut all = Vec::new();
         for r in open {
             let w = car.along(&roads.lane(r), roads.edge(r).1, live(r));
@@ -170,12 +165,12 @@ fn main() {
         all
     };
     let finish = |j: u32| -> Vec<u32> {
-        let into = out(j).map(|r| roads.opposite[r as usize]).filter(|&r| r != NONE);
+        let into = out(j).map(|r| roads.opposite(r)).filter(|&r| r != NONE);
         into.flat_map(|r| states.all(r)).collect()
     };
     let in_tenths =
         |from: &[(u32, u32)]| from.iter().map(|&(s, w)| (s, (w + 50) / 100)).collect::<Vec<_>>();
-    let mut plain = lab::Plain::new(&states.first, &states.head);
+    let mut plain = lab::Plain::new(&turns.first, &turns.head);
     let n = number("--routes", 200);
     let mut asked = Vec::new();
     while asked.len() < n {
@@ -193,7 +188,7 @@ fn main() {
         let (from, to) = (begin(x, &Car::default(), &none), finish(y));
         let truth = plain.run(&ms, &from, &to);
         let found = h.query(&usual, &in_tenths(&from), &to, &mut work);
-        let ours = found.map(|f| h.price(&usual, &arcs, &states.first, &ms, &f, &from));
+        let ours = found.map(|f| h.price(&usual, &arcs, &turns.first, &ms, &f, &from));
         // the hierarchy adds up tenths of seconds, so among equal ways it may take one a little dearer
         match (truth, ours) {
             (Some(t), Some(o)) if o <= t + t / 5000 + 1000 && o >= t => {}
@@ -215,8 +210,8 @@ fn main() {
             for (k, &r) in way.iter().enumerate().skip(1) {
                 let mut next: Vec<(u32, u32)> = Vec::new();
                 for &(s, w) in &now {
-                    for i in states.first[s as usize]..states.first[s as usize + 1] {
-                        let t = states.head[i as usize];
+                    for i in turns.first[s as usize]..turns.first[s as usize + 1] {
+                        let t = turns.head[i as usize];
                         if states.states[t as usize].road == r {
                             next.push((t, w + ms[i as usize]));
                         }
@@ -226,7 +221,7 @@ fn main() {
                     let (l, e) = (roads.lane(r), roads.edge(r).1);
                     let (b, n) = roads.start(r);
                     let p = place[roads.junction((b, n)) as usize];
-                    format!("{r} {:?} kind {} {} m residents {} nowhere {} {}", p, l.kind, e.length, l.destination_only, e.not_thru, if r == roads.opposite[way[k - 1] as usize] { "U-turn" } else { "" })
+                    format!("{r} {:?} kind {} {} m residents {} nowhere {} {}", p, l.kind, e.length, l.destination_only, e.not_thru, if r == roads.opposite(way[k - 1]) { "U-turn" } else { "" })
                 };
                 if next.is_empty() || next.iter().all(|x| x.1 >= LAST_RESORT) && now.iter().any(|x| x.1 < LAST_RESORT) {
                     println!("    turn {k} of {}: {} → {} (states before {:?})", way.len(), show(way[k - 1]), show(r), now.iter().map(|x| states.states[x.0 as usize]).collect::<Vec<_>>());
@@ -266,7 +261,7 @@ fn main() {
     println!("a query looks at {} states, {} arcs", work.nodes / n, work.arcs / n);
 
     // corridors: the blocks along the hierarchy's best ways, then a search in them with other costs
-    let live_now = live.clone().unwrap_or_else(|| vec![Live::Unknown; roads.opposite.len()]);
+    let live_now = live.clone().unwrap_or_else(|| vec![Live::Unknown; roads.count()]);
     let block_kb = |b: u32| roads.blocks[b as usize].edges.len() as f64 * 2.9 / 1024.0;
     println!("a truck of 4 m and 40 t may not use {} roads", narrow.iter().filter(|x| **x == Live::Closed).count());
     let slow = Car { top_speed: 100, ..Car::default() };
@@ -280,7 +275,7 @@ fn main() {
     let wanted = |part: &str| option("--parts").is_none_or(|p| p.contains(part));
     for (name, car, special) in wishes.into_iter().filter(|_| wanted("corridor")) {
         let state = |r: u32| special.get(r as usize).copied().unwrap_or_default();
-        let costs = states.costs(&roads, &car, &state);
+        let costs = states.all_costs(&turns, &car, &state);
         let truths: Vec<Option<u32>> =
             asked.iter().map(|&(x, y)| plain.run(&costs, &begin(x, &car, &state), &finish(y))).collect();
         println!("corridor for \"{name}\"");
@@ -316,12 +311,12 @@ fn main() {
     // bytes of a route from a place on a road to another
     l.routes(&h, 1000, &mut rng, &|s| {
         let r = states.states[s as usize].road;
-        let o = roads.opposite[r as usize];
+        let o = roads.opposite(r);
         states.all(r).chain(states.all(o)).collect()
     });
 
     if wanted("ways") {
-        let ways = lab::Ways::new(&h, &usual, &l, roads.opposite.len(), &|s| {
+        let ways = lab::Ways::new(&h, &usual, &l, roads.count(), &|s| {
             let r = states.states[s as usize].road;
             (roads.place(r).0, r)
         });
@@ -353,7 +348,7 @@ fn main() {
         let known = live.iter().filter(|x| **x != Live::Unknown).count();
         let closed = live.iter().filter(|x| **x == Live::Closed).count();
         println!("\nlive: {known} roads, {closed} of them closed");
-        let now = h.metric(&arcs, &tenths(states.costs(&roads, &Car::default(), &|r| live[r as usize])));
+        let now = h.metric(&arcs, &tenths(states.all_costs(&turns, &Car::default(), &|r| live[r as usize])));
         l.changes(&h, &usual, &now);
     }
     for (name, car) in [
@@ -366,7 +361,7 @@ fn main() {
     .filter(|_| wanted("options"))
     {
         println!("\n{name}");
-        let m = h.metric(&arcs, &tenths(states.costs(&roads, &car, &none)));
+        let m = h.metric(&arcs, &tenths(states.all_costs(&turns, &car, &none)));
         l.changes(&h, &usual, &m);
     }
     println!("peak {} MB", rss_mb());

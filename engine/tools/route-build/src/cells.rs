@@ -80,10 +80,4 @@ impl Cells {
         b.dedup();
         b
     }
-    /// The cell's nodes, high to low.
-    pub fn list(&self, t: &Tree, i: u32) -> Vec<u32> {
-        let mut l: Vec<u32> = self.roots[i as usize].iter().flat_map(|&u| u + 1 - t.size[u as usize]..=u).collect();
-        l.sort_unstable_by(|a, b| b.cmp(a));
-        l
-    }
 }

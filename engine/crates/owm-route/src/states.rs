@@ -9,7 +9,7 @@
 //!   not in its middle: such a road has a state for the start and one for the end ([`Phase`]). Going on from
 //!   an end costs [`LAST_RESORT`].
 
-use crate::cost::{Car, Lane, Live, begins_u_turn, passable};
+use crate::cost::{Car, Lane, Live, begins_u_turn, drive_time, junction_time, passable};
 use owm_graph::block::{ARMS, BORDER, Block, Dictionary, Edge, Node, Rule, arm};
 use owm_graph::turns::{Arm, Turn, turn};
 use std::collections::HashMap;
@@ -42,22 +42,28 @@ pub struct State {
     pub carry: u32,
 }
 
-/// All blocks of a region, unpacked.
+/// Which block. A number for now; the graph's own pack will use the key of its map cell.
+pub type BlockKey = u32;
+
+/// Some blocks of the graph, unpacked, with one numbering of their roads: all blocks for a builder, those around
+/// a way for a search.
 pub struct Roads {
-    pub d: Dictionary,
+    pub d: Rc<Dictionary>,
+    /// Ascending.
+    pub keys: Vec<BlockKey>,
     pub blocks: Vec<Rc<Block>>,
     /// Before each block: how many junctions and roads.
     pub nodes: Vec<u32>,
     pub edges: Vec<u32>,
-    /// The road's other direction, `NONE` where the region ends.
-    pub opposite: Vec<u32>,
 }
 
 /// Where a road ends: the junction and which of its roads we come by.
 pub type End = ((u32, u32), usize);
 
 impl Roads {
-    pub fn new(d: Dictionary, blocks: Vec<Rc<Block>>) -> Self {
+    /// `blocks`: sorted by key, their borders filled in.
+    pub fn new(d: Rc<Dictionary>, blocks: Vec<(BlockKey, Rc<Block>)>) -> Self {
+        let (keys, blocks): (Vec<_>, Vec<_>) = blocks.into_iter().unzip();
         let sums = |count: &dyn Fn(&Block) -> usize| {
             let mut sum = 0;
             let mut out = vec![0];
@@ -69,11 +75,20 @@ impl Roads {
         };
         let nodes = sums(&|b| b.nodes.len());
         let edges = sums(&|b| b.edges.len());
-        let mut r = Roads { d, blocks, nodes, edges, opposite: Vec::new() };
-        r.opposite = (0..*r.edges.last().unwrap())
-            .map(|k| r.end(k).map_or(NONE, |((b, n), s)| r.road(b, n) + s as u32))
-            .collect();
-        r
+        Roads { d, keys, blocks, nodes, edges }
+    }
+
+    /// How many directed roads.
+    pub fn count(&self) -> usize {
+        self.edges[self.blocks.len()] as usize
+    }
+
+    /// The place of a block in the list.
+    pub fn find(&self, key: BlockKey) -> Option<u32> {
+        if self.keys.get(key as usize) == Some(&key) {
+            return Some(key);
+        }
+        self.keys.binary_search(&key).ok().map(|i| i as u32)
     }
 
     /// The first road of a junction.
@@ -81,7 +96,7 @@ impl Roads {
         self.edges[b as usize] + self.blocks[b as usize].nodes[n as usize].first
     }
 
-    /// The block of a road and its number there.
+    /// The block of a road (its place in the list) and its number there.
     pub fn place(&self, road: u32) -> (u32, u32) {
         let b = self.edges.partition_point(|&e| e <= road) - 1;
         (b as u32, road - self.edges[b])
@@ -98,6 +113,7 @@ impl Roads {
         Lane::new(self.d.way(b, e.way), e.reversed)
     }
 
+    /// `None` where the block after it isn't here, or where the graph ends.
     pub fn end(&self, road: u32) -> Option<End> {
         let (b, k) = self.place(road);
         let block = &self.blocks[b as usize];
@@ -106,10 +122,21 @@ impl Roads {
             return Some(((b, e.to), e.back.into()));
         }
         let x = block.border[(e.to & !BORDER) as usize];
-        (x.block != NONE).then_some(((x.block, x.node), x.back.into()))
+        Some(((self.find(x.block)?, x.node), x.back.into()))
     }
 
-    /// A junction's number in the whole graph.
+    /// The road's other direction, `NONE` where [`Roads::end`] is.
+    pub fn opposite(&self, road: u32) -> u32 {
+        self.end(road).map_or(NONE, |((b, n), s)| self.road(b, n) + s as u32)
+    }
+
+    /// Whether the graph knows where a road leads.
+    fn leads_on(&self, road: u32) -> bool {
+        let (b, e) = self.edge(road);
+        e.to & BORDER == 0 || b.border[(e.to & !BORDER) as usize].block != NONE
+    }
+
+    /// A junction's number in the whole list.
     pub fn junction(&self, at: (u32, u32)) -> u32 {
         self.nodes[at.0 as usize] + at.1
     }
@@ -118,6 +145,24 @@ impl Roads {
     pub fn start(&self, road: u32) -> (u32, u32) {
         let (b, k) = self.place(road);
         (b, self.blocks[b as usize].nodes.partition_point(|n| n.first <= k) as u32 - 1)
+    }
+
+    /// How long a car takes along some roads and over the junctions between them, in milliseconds.
+    pub fn time(&self, car: &Car, live: &dyn Fn(u32) -> Live, way: &[u32]) -> Vec<u32> {
+        let mut out = Vec::with_capacity(way.len());
+        for (i, &road) in way.iter().enumerate() {
+            let lane = self.lane(road);
+            let mut ms = drive_time(car, &lane, self.edge(road).1.length, live(road));
+            if let Some((at, came)) = i.checked_sub(1).and_then(|i| self.end(way[i])) {
+                let j = Junction::new(self, at);
+                let slot = (road - self.road(at.0, at.1)) as usize;
+                if slot < ARMS && came < ARMS {
+                    ms += junction_time(j.node, &self.lane(way[i - 1]), &lane, &j.arms[came], &j.arms[slot]);
+                }
+            }
+            out.push(ms);
+        }
+        out
     }
 }
 
@@ -167,29 +212,23 @@ pub fn holds(r: &Rule) -> bool {
     car && !timed && !(matches!(kind, 10 | 11) && probability < 100)
 }
 
-/// Progress in restrictions: (block, number there, roads done).
-type Carry = Vec<(u32, u32, u8)>;
+/// Progress in restrictions: (block, number there, roads done), sorted.
+pub type Carry = Vec<(BlockKey, u32, u8)>;
 
-pub struct Graph {
+/// The states of some roads, made when a search comes to them.
+pub struct Graph<'a> {
+    pub r: &'a Roads,
     pub states: Vec<State>,
-    /// The turns from state i: `first[i]..first[i + 1]`.
-    pub first: Vec<u32>,
-    pub head: Vec<u32>,
-    /// Per road its ordinary state (or that of the end of a way), `NONE` where no car may go.
-    pub of_road: Vec<u32>,
+    /// Per road its ordinary state (or that of the end of a way), `NONE` where no car may go or nobody asked.
+    of_road: Vec<u32>,
     /// All further states, by road.
-    pub more: HashMap<u32, Vec<u32>>,
-    /// How many turns the signs forbid.
-    pub banned: usize,
-}
-
-struct Builder<'a> {
-    r: &'a Roads,
-    g: Graph,
+    more: HashMap<u32, Vec<u32>>,
+    extra: HashMap<(u32, Phase, bool, u32), u32>,
     carries: Vec<Carry>,
     known: HashMap<Carry, u32>,
-    extra: HashMap<(u32, Phase, bool, u32), u32>,
     rules: Vec<bool>,
+    /// How many turns the signs forbid.
+    pub banned: usize,
 }
 
 /// Roads that are only for the start and the end of a way.
@@ -197,109 +236,160 @@ fn special(lane: &Lane, e: &Edge) -> bool {
     lane.destination_only || e.not_thru
 }
 
-impl Graph {
-    pub fn new(r: &Roads) -> Graph {
-        let n = r.opposite.len();
-        let g = Graph {
-            states: Vec::new(),
-            first: vec![0],
-            head: Vec::new(),
-            of_road: vec![NONE; n],
-            more: HashMap::new(),
-            banned: 0,
-        };
-        let mut b = Builder {
-            r,
-            g,
-            carries: vec![Vec::new()],
-            known: HashMap::from([(Vec::new(), 0)]),
-            extra: HashMap::new(),
-            rules: r.d.rules.iter().map(holds).collect(),
-        };
-        for road in 0..n as u32 {
-            let (block, e) = r.edge(road);
-            let lane = Lane::new(r.d.way(block, e.way), e.reversed);
-            if lane.open && r.opposite[road as usize] != NONE {
-                let phase = if special(&lane, e) { Phase::End } else { Phase::Through };
-                b.g.of_road[road as usize] = b.g.states.len() as u32;
-                b.g.states.push(State { road, phase, begun: false, carry: 0 });
-            }
-        }
-        for road in 0..n as u32 {
-            let s = b.g.of_road[road as usize];
-            if s != NONE && b.g.states[s as usize].phase == Phase::End {
-                b.state(road, Phase::Start, false, 0);
-            }
-        }
-        let mut i = 0;
-        while i < b.g.states.len() {
-            b.turns(i);
-            b.g.first.push(b.g.head.len() as u32);
-            i += 1;
-        }
-        b.g
-    }
+/// Every state of a graph and every turn, in lists.
+pub struct Turns {
+    /// The turns from state i: `first[i]..first[i + 1]`.
+    pub first: Vec<u32>,
+    pub head: Vec<u32>,
+}
 
+impl Turns {
     pub fn out(&self, s: u32) -> &[u32] {
         &self.head[self.first[s as usize] as usize..self.first[s as usize + 1] as usize]
     }
+}
 
-    /// Every state of a road.
+impl<'a> Graph<'a> {
+    pub fn new(r: &'a Roads) -> Self {
+        Graph {
+            r,
+            states: Vec::new(),
+            of_road: vec![NONE; r.count()],
+            more: HashMap::new(),
+            extra: HashMap::new(),
+            carries: vec![Vec::new()],
+            known: HashMap::from([(Vec::new(), 0)]),
+            rules: r.d.rules.iter().map(holds).collect(),
+            banned: 0,
+        }
+    }
+
+    /// The states of all roads, and the turns between them.
+    pub fn complete(&mut self) -> Turns {
+        for road in 0..self.r.count() as u32 {
+            self.base(road);
+        }
+        for road in 0..self.r.count() as u32 {
+            self.fresh(road);
+        }
+        let mut t = Turns { first: vec![0], head: Vec::new() };
+        let mut i = 0;
+        while i < self.states.len() {
+            self.turns(i as u32, &mut t.head);
+            t.first.push(t.head.len() as u32);
+            i += 1;
+        }
+        t
+    }
+
+    /// A road's ordinary state, or that at the end of a way for a road that isn't for passing through.
+    /// `NONE`: no car may go there.
+    pub fn base(&mut self, road: u32) -> u32 {
+        let known = self.of_road[road as usize];
+        if known != NONE {
+            return known;
+        }
+        let (block, e) = self.r.edge(road);
+        let lane = Lane::new(self.r.d.way(block, e.way), e.reversed);
+        if !lane.open || !self.r.leads_on(road) {
+            return NONE;
+        }
+        let phase = if special(&lane, e) { Phase::End } else { Phase::Through };
+        self.states.push(State { road, phase, begun: false, carry: 0 });
+        self.of_road[road as usize] = self.states.len() as u32 - 1;
+        self.of_road[road as usize]
+    }
+
+    /// The state of a way that begins on this road.
+    pub fn fresh(&mut self, road: u32) -> u32 {
+        let s = self.base(road);
+        if s != NONE && self.states[s as usize].phase == Phase::End {
+            return self.state(road, Phase::Start, false, 0);
+        }
+        s
+    }
+
+    /// The state with this description; `NONE` if the road isn't open.
+    pub fn named(&mut self, road: u32, phase: Phase, begun: bool, carry: Carry) -> u32 {
+        if self.base(road) == NONE {
+            return NONE;
+        }
+        let carry = self.carried(carry);
+        self.state(road, phase, begun, carry)
+    }
+
+    /// The restrictions a state has begun.
+    pub fn carry_of(&self, s: u32) -> &Carry {
+        &self.carries[self.states[s as usize].carry as usize]
+    }
+
+    /// Every state of a road that has come up.
     pub fn all(&self, road: u32) -> impl Iterator<Item = u32> {
         let s = self.of_road[road as usize];
         let more = self.more.get(&road).into_iter().flatten().copied();
         (s != NONE).then_some(s).into_iter().chain(more)
     }
 
-    /// What each turn costs together with the road after it, in milliseconds; [`INF`] = closed.
-    pub fn costs(&self, r: &Roads, car: &Car, live: &dyn Fn(u32) -> Live) -> Vec<u32> {
-        let mut out = Vec::with_capacity(self.head.len());
-        for (i, s) in self.states.iter().enumerate() {
-            let turns = self.out(i as u32);
-            let Some((at, came)) = r.end(s.road) else { continue };
-            if turns.is_empty() {
-                continue;
+    /// What the turns of a state cost together with the road after each, in milliseconds; [`INF`] = closed.
+    pub fn costs(&self, s: u32, turns: &[u32], car: &Car, live: &dyn Fn(u32) -> Live, out: &mut Vec<u32>) {
+        let r = self.r;
+        let s = &self.states[s as usize];
+        let Some((at, came)) = r.end(s.road).filter(|_| !turns.is_empty()) else { return };
+        let j = Junction::new(r, at);
+        let first = r.road(at.0, at.1);
+        let from = r.lane(s.road);
+        let before = live(s.road);
+        for &t in turns {
+            let road = self.states[t as usize].road;
+            let slot = (road - first) as usize;
+            let e = &j.block.edges[j.node.first as usize + slot];
+            let onto = Lane::new(r.d.way(j.block, e.way), e.reversed);
+            let turn = j.turn(came, slot);
+            let along = car.along(&onto, e, live(road));
+            let mut across = car.across(j.node, &from, before, &onto, e, came, turn, s.begun);
+            if s.phase == Phase::End && self.states[t as usize].phase == Phase::Through {
+                across += LAST_RESORT;
             }
-            let j = Junction::new(r, at);
-            let first = r.road(at.0, at.1);
-            let from = r.lane(s.road);
-            let before = live(s.road);
-            for &t in turns {
-                let road = self.states[t as usize].road;
-                let slot = (road - first) as usize;
-                let e = &j.block.edges[j.node.first as usize + slot];
-                let onto = Lane::new(r.d.way(j.block, e.way), e.reversed);
-                let turn = j.turn(came, slot);
-                let along = car.along(&onto, e, live(road));
-                let mut across = car.across(j.node, &from, before, &onto, e, came, turn, s.begun);
-                if s.phase == Phase::End && self.states[t as usize].phase == Phase::Through {
-                    across += LAST_RESORT;
-                }
-                out.push(along.saturating_add(across).min(INF));
-            }
+            out.push(along.saturating_add(across).min(INF));
+        }
+    }
+
+    /// [`Graph::costs`] of all states.
+    pub fn all_costs(&self, t: &Turns, car: &Car, live: &dyn Fn(u32) -> Live) -> Vec<u32> {
+        let mut out = Vec::with_capacity(t.head.len());
+        for s in 0..self.states.len() as u32 {
+            self.costs(s, t.out(s), car, live, &mut out);
         }
         out
     }
-}
 
-impl Builder<'_> {
     fn state(&mut self, road: u32, phase: Phase, begun: bool, carry: u32) -> u32 {
         if phase != Phase::Start && !begun && carry == 0 {
-            return self.g.of_road[road as usize];
+            return self.base(road);
         }
-        let g = &mut self.g;
         *self.extra.entry((road, phase, begun, carry)).or_insert_with(|| {
-            g.states.push(State { road, phase, begun, carry });
-            let s = g.states.len() as u32 - 1;
-            g.more.entry(road).or_default().push(s);
+            self.states.push(State { road, phase, begun, carry });
+            let s = self.states.len() as u32 - 1;
+            self.more.entry(road).or_default().push(s);
             s
         })
     }
 
-    /// The turns a state allows, by the rules of Valhalla's search (`bidirectional_astar.cc`).
-    fn turns(&mut self, i: usize) {
+    fn carried(&mut self, c: Carry) -> u32 {
+        if let Some(&n) = self.known.get(&c) {
+            return n;
+        }
+        let n = self.carries.len() as u32;
+        self.carries.push(c.clone());
+        self.known.insert(c, n);
+        n
+    }
+
+    /// The turns a state allows, by the rules of Valhalla's search (`bidirectional_astar.cc`). Nothing if the
+    /// block of the junction isn't here.
+    pub fn turns(&mut self, s: u32, out: &mut Vec<u32>) {
         let r = self.r;
-        let s = self.g.states[i];
+        let s = self.states[s as usize];
         let (_, e) = r.edge(s.road);
         let Some((at, came)) = r.end(s.road) else { return };
         let j = Junction::new(r, at);
@@ -317,17 +407,17 @@ impl Builder<'_> {
                 continue;
             }
             let road = first + slot as u32;
-            if self.g.of_road[road as usize] == NONE {
+            if self.base(road) == NONE {
                 continue;
             }
             if slot < 8 && e.restrictions >> slot & 1 == 1 {
-                self.g.banned += 1;
+                self.banned += 1;
                 continue;
             }
             let next = &j.block.edges[j.node.first as usize + slot];
             let onto = Lane::new(r.d.way(j.block, next.way), next.reversed);
             let Some(carry) = self.carry(&s, slot) else {
-                self.g.banned += 1;
+                self.banned += 1;
                 continue;
             };
             onward |= (!onto.destination_only || destination_only) && !(through && next.not_thru);
@@ -337,8 +427,7 @@ impl Builder<'_> {
                 (_, false) => Phase::Through,
             };
             let begun = begins_u_turn(j.node, &onto, next, j.turn(came, slot));
-            let t = self.state(road, phase, begun, carry);
-            self.g.head.push(t);
+            out.push(self.state(road, phase, begun, carry));
         }
     }
 
@@ -346,6 +435,7 @@ impl Builder<'_> {
     fn carry(&mut self, s: &State, slot: usize) -> Option<u32> {
         let r = self.r;
         let (b, k) = r.place(s.road);
+        let key = r.keys[b as usize];
         let longer = &r.blocks[b as usize].longer;
         // those that begin on the road we come from
         let from = longer.partition_point(|x| (x.backwards, x.edge) < (false, k));
@@ -354,12 +444,13 @@ impl Builder<'_> {
             .zip(from as u32..)
             .take_while(|(x, _)| !x.backwards && x.edge == k)
             .filter(|(x, _)| self.rules[usize::from(x.rule)])
-            .map(|(_, n)| (b, n, 0));
+            .map(|(_, n)| (key, n, 0));
         let going = self.carries[s.carry as usize].iter().copied().chain(begin);
         let mut now = Carry::new();
         for (b, n, done) in going {
-            let x = &r.blocks[b as usize].longer[n as usize];
-            if usize::from(x.slots[usize::from(done)]) == slot {
+            // a way through a block that isn't here is a way this search doesn't take
+            let Some(x) = r.find(b).and_then(|b| r.blocks[b as usize].longer.get(n as usize)) else { continue };
+            if x.slots.get(usize::from(done)).is_some_and(|&s| usize::from(s) == slot) {
                 if usize::from(done) + 1 == x.slots.len() {
                     return None;
                 }
@@ -369,12 +460,7 @@ impl Builder<'_> {
         if now.is_empty() {
             return Some(0);
         }
-        if let Some(&c) = self.known.get(&now) {
-            return Some(c);
-        }
-        let c = self.carries.len() as u32;
-        self.carries.push(now.clone());
-        self.known.insert(now, c);
-        Some(c)
+        now.sort_unstable();
+        Some(self.carried(now))
     }
 }

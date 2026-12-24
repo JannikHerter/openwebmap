@@ -8,3 +8,4 @@ publish.workspace = true
 
 [dependencies]
 owm-graph = { path = "../owm-graph" }
+owm-store = { path = "../owm-store" }

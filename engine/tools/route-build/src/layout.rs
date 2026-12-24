@@ -1,8 +1,6 @@
-//! The file as blocks along the elimination tree, and what a query reads from it.
-//! layout <dir> <block KB,…>
+//! Blocks along the elimination tree.
 use crate::cch::*;
 use crate::util::*;
-use owm_route::states::INF;
 use std::collections::BinaryHeap;
 
 /// Children lists of the elimination tree, and the sizes that go with it.
@@ -131,19 +129,6 @@ pub fn encode(c: &Cch, depth: &[u32], nodes: &[u32], w: &[u32], keep: &[u8], bit
     }
     o
 }
-/// What an unpacking needs on top: per arc the node in the middle (0 = a road).
-pub fn encode_mid(c: &Cch, nodes: &[u32], mid: &[u32], keep: &[u8], bit: u8) -> Vec<u8> {
-    let mut o = vec![];
-    for &v in nodes {
-        for i in c.up(v as usize) {
-            if keep[i] & bit != 0 {
-                put_varint(&mut o, if mid[i] == NONE { 0 } else { v - mid[i] });
-            }
-        }
-    }
-    o
-}
-
 pub fn pack_columns(cols: &[Vec<u8>]) -> Vec<u8> {
     let mut all = vec![];
     for c in cols {
@@ -176,86 +161,6 @@ pub fn close_for_unpacking(c: &Cch, m: &Metric, keep: &mut [u8]) -> usize {
         }
     }
     added
-}
-
-/// One found way: (arc, is up) from s to t, and counters.
-pub struct Found {
-    pub dist: u32,
-    pub arcs: Vec<(u32, bool)>,
-    pub nodes: u32,
-    pub scanned: u32,
-}
-
-pub struct Search {
-    ds: Vec<u32>,
-    dt: Vec<u32>,
-    ps: Vec<u32>,
-    pt: Vec<u32>,
-}
-impl Search {
-    pub fn new(n: usize) -> Self {
-        Search { ds: vec![INF; n], dt: vec![INF; n], ps: vec![NONE; n], pt: vec![NONE; n] }
-    }
-    pub fn query(&mut self, c: &Cch, m: &Metric, keep: &[u8], s: u32, t: u32) -> Found {
-        let (mut nodes, mut scanned) = (0, 0);
-        self.ds[s as usize] = 0;
-        self.dt[t as usize] = 0;
-        for (from, d, p, w, bit) in [(s, &mut self.ds, &mut self.ps, &m.up, 1u8), (t, &mut self.dt, &mut self.pt, &m.dn, 2)] {
-            let mut v = from;
-            while v != NONE {
-                let x = d[v as usize];
-                if x < INF {
-                    nodes += 1;
-                    for i in c.up(v as usize) {
-                        if keep[i] & bit != 0 {
-                            scanned += 1;
-                            let h = c.head[i] as usize;
-                            if x + w[i] < d[h] {
-                                d[h] = x + w[i];
-                                p[h] = i as u32;
-                            }
-                        }
-                    }
-                }
-                v = c.parent[v as usize];
-            }
-        }
-        let (mut best, mut top) = (INF, NONE);
-        let mut v = s;
-        while v != NONE {
-            let x = self.ds[v as usize].saturating_add(self.dt[v as usize]);
-            if x < best {
-                best = x;
-                top = v;
-            }
-            v = c.parent[v as usize];
-        }
-        let mut arcs = vec![];
-        if top != NONE {
-            let tail = |a: u32| c.first.partition_point(|&f| f <= a) as u32 - 1;
-            let mut v = top;
-            while v != s {
-                let a = self.ps[v as usize];
-                arcs.push((a, true));
-                v = tail(a);
-            }
-            arcs.reverse();
-            let mut v = top;
-            while v != t {
-                let a = self.pt[v as usize];
-                arcs.push((a, false));
-                v = tail(a);
-            }
-        }
-        for (from, d) in [(s, &mut self.ds), (t, &mut self.dt)] {
-            let mut v = from;
-            while v != NONE {
-                d[v as usize] = INF;
-                v = c.parent[v as usize];
-            }
-        }
-        Found { dist: best, arcs, nodes, scanned }
-    }
 }
 
 /// The two halves of a shortcut, in driving order.

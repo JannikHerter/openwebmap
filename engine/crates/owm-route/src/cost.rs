@@ -3,7 +3,7 @@
 //! Taken over from `owm_graph::car`, which knows the defaults only.
 
 use owm_graph::block::{Edge, Node, Way, side};
-use owm_graph::turns::Turn;
+use owm_graph::turns::{Arm, Turn};
 
 /// Cars, and cars with several people in them.
 const CAR: u64 = 1 | 1 << 7;
@@ -225,4 +225,73 @@ impl Car {
         }
         ms + t
     }
+}
+
+/// Milliseconds a turn takes by its degrees (OSRM's curve, which Valhalla uses): towards the side one drives on,
+/// and across the other lane.
+const NEAR: [u16; 181] = [
+    7, 7, 8, 8, 9, 10, 10, 11, 12, 13, 14, 14, 15, 17, 18, 19,
+    20, 22, 23, 25, 26, 28, 30, 32, 35, 37, 40, 42, 45, 48, 52, 55,
+    59, 63, 67, 72, 77, 82, 88, 94, 100, 107, 115, 122, 131, 140, 149, 159,
+    170, 182, 194, 207, 221, 236, 252, 269, 287, 306, 326, 348, 371, 395, 421, 449,
+    478, 509, 541, 576, 613, 652, 693, 736, 782, 831, 882, 935, 992, 1051, 1113, 1178,
+    1246, 1318, 1392, 1470, 1551, 1636, 1723, 1814, 1908, 2005, 2105, 2208, 2315, 2423, 2535, 2649,
+    2765, 2883, 3004, 3125, 3248, 3373, 3498, 3623, 3749, 3875, 4001, 4126, 4250, 4373, 4495, 4615,
+    4733, 4850, 4964, 5075, 5184, 5290, 5393, 5494, 5591, 5685, 5776, 5863, 5948, 6029, 6107, 6181,
+    6253, 6321, 6386, 6448, 6508, 6564, 6618, 6669, 6717, 6763, 6806, 6848, 6887, 6923, 6958, 6991,
+    7022, 7051, 7079, 7105, 7129, 7152, 7174, 7194, 7213, 7231, 7248, 7264, 7279, 7293, 7306, 7318,
+    7330, 7340, 7351, 7360, 7369, 7377, 7385, 7393, 7400, 7406, 7412, 7418, 7423, 7428, 7433, 7437,
+    7441, 7445, 7448, 7452, 7455,
+];
+const ACROSS: [u16; 181] = [
+    18, 19, 21, 22, 24, 26, 28, 30, 33, 36, 38, 41, 45, 48, 52, 56,
+    61, 66, 71, 77, 83, 90, 97, 104, 113, 122, 131, 142, 153, 165, 178, 192,
+    207, 223, 241, 259, 280, 301, 324, 349, 376, 405, 436, 469, 504, 542, 582, 625,
+    671, 720, 772, 828, 887, 949, 1016, 1086, 1160, 1238, 1320, 1407, 1498, 1593, 1693, 1796,
+    1905, 2017, 2134, 2254, 2378, 2506, 2637, 2772, 2909, 3048, 3189, 3332, 3477, 3622, 3767, 3913,
+    4058, 4202, 4345, 4486, 4625, 4761, 4894, 5025, 5152, 5275, 5395, 5510, 5622, 5729, 5832, 5930,
+    6024, 6114, 6200, 6281, 6358, 6432, 6501, 6566, 6628, 6686, 6740, 6792, 6840, 6885, 6928, 6967,
+    7005, 7039, 7072, 7102, 7130, 7157, 7181, 7204, 7225, 7245, 7264, 7281, 7297, 7312, 7325, 7338,
+    7350, 7361, 7371, 7381, 7389, 7398, 7405, 7412, 7419, 7425, 7430, 7435, 7440, 7445, 7449, 7453,
+    7456, 7459, 7462, 7465, 7468, 7470, 7472, 7474, 7476, 7478, 7480, 7481, 7483, 7484, 7485, 7486,
+    7487, 7488, 7489, 7490, 7491, 7491, 7492, 7493, 7493, 7494, 7494, 7495, 7495, 7495, 7496, 7496,
+    7496, 7497, 7497, 7497, 7497,
+];
+
+/// How long a road takes, without anything that only makes it less wanted. In milliseconds.
+pub fn drive_time(car: &Car, lane: &Lane, length: u32, live: Live) -> u32 {
+    let speed = match live {
+        Live::Speed(s) => s.max(1),
+        _ => lane.speed,
+    };
+    (u64::from(length) * 3600 / u64::from(speed.min(car.top_speed))) as u32
+}
+
+/// How long the junction between two roads takes: the turn, lights, gates, borders, boarding a ferry.
+pub fn junction_time(n: &Node, from: &Lane, onto: &Lane, came: &Arm, leaves: &Arm) -> u32 {
+    let mut ms = 0;
+    if n.kind == 10 {
+        ms += 600_000;
+    }
+    if n.kind == 1 && n.flags >> 4 & 1 == 0 {
+        ms += 30_000;
+    }
+    if n.kind == 3 || (onto.toll && !from.toll) {
+        ms += 15_000;
+    }
+    if [FERRY, RAIL_FERRY].iter().any(|&k| onto.kind == k && from.kind != k) {
+        ms += 300_000;
+    }
+    if n.flags & 1 == 1 {
+        ms += 2_000;
+    }
+    let degree = (leaves.heading + 360 - (came.heading + 180) % 360) % 360;
+    let back = (160..=200).contains(&degree);
+    if n.count > 2 || back {
+        let clockwise = degree <= 180;
+        let table = if clockwise == drives_right(n) { &NEAR } else { &ACROSS };
+        ms += u32::from(table[if clockwise { degree } else { 360 - degree } as usize]);
+        ms += if back { 20_000 } else { 0 };
+    }
+    ms
 }
