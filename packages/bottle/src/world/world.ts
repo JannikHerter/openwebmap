@@ -27,6 +27,12 @@ const STORM = 60;
 const TAR = "/bottle/valhalla/traffic.tar";
 const TILES = "/bottle/valhalla/valhalla_tiles.tar";
 
+/** A `Check` of apps/truth, as far as the bottle needs to know it. */
+export type Judged = { id: string; features: Record<string, string | number> } & Record<
+  string,
+  unknown
+>;
+
 export interface DayOptions {
   patch?: Surroundings["patch"];
   /** Keep every event as text. */
@@ -43,6 +49,7 @@ export interface DayResult {
   events: number;
   ms: number;
   checks: Record<string, number>;
+  judged: Judged[];
   trace?: string[];
 }
 
@@ -71,6 +78,7 @@ export async function day(seed: number, options: DayOptions = {}): Promise<DayRe
     events: world.kernel.events,
     ms: performance.now() - began,
     checks: Object.fromEntries(world.rules.checks),
+    judged: world.judged,
     ...(world.kernel.trace && { trace: world.kernel.trace }),
   };
 }
@@ -92,6 +100,8 @@ export class World {
   traffic: SimProcess | undefined;
   /** When each address of a feed was asked. */
   readonly asked = new Map<string, number[]>();
+  /** Questions with answers and truth, in the format of apps/truth (`Check`). */
+  readonly judged: Judged[] = [];
   /** Restarts and new graphs so far. */
   upheavals = 0;
   private readonly minutes = new Map<string, { minute: number; paths: string[] }>();

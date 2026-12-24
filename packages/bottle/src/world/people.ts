@@ -2,7 +2,7 @@ import type { Position } from "@openwebmap/shared";
 import type { Owner, Scheduled } from "../sim/kernel.ts";
 import { Phone } from "../sim/phone.ts";
 import type { Random } from "../sim/random.ts";
-import type { Planned, Trip, Watch } from "./plan.ts";
+import { type Planned, type Trip, toLocal, type Watch } from "./plan.ts";
 import { type Edge, lonLat, metres, type Spot, spotOf } from "./roads.ts";
 import { placeOn, project } from "./router.ts";
 import { SITE, type World } from "./world.ts";
@@ -237,6 +237,8 @@ export class Driver extends Person {
   private spot: Spot;
   private readonly to: Spot;
   private driveBegan = 0;
+  /** Seconds the app said when the route was looked up. */
+  private promised: number | undefined;
   private switches = 0;
 
   constructor(world: World, trip: Trip) {
@@ -299,6 +301,7 @@ export class Driver extends Person {
         await phone.move({ longitude, latitude, speed: drove / TICK_S, accuracy: 2 * off });
       }
       if (metres(this.spot, this.to) < 60 && !drove) {
+        this.judged(seconds);
         yield 6000;
         const text = phone.text();
         const last = trip.troubles.some(
@@ -324,6 +327,38 @@ export class Driver extends Person {
         return;
       }
     }
+  }
+
+  /** What the app promised against what it took, for the scoreboard of apps/truth. */
+  private judged(took: number): void {
+    const { world, way, trip, promised } = this;
+    if (promised === undefined || !way) return;
+    const { plan } = world.truth;
+    const off = Math.abs(promised - took);
+    const share = (is: (edge: Edge) => boolean) =>
+      way.edges.reduce((sum, e) => sum + (is(e.edge) ? e.to - e.from : 0), 0) / way.lengthM;
+    const [lon, lat] = lonLat(world.country.roads.nodes[trip.from] as Spot);
+    world.judged.push({
+      id: `bottle-${plan.seed}-${trip.id}`,
+      kind: "drive-time",
+      at: new Date(this.driveBegan).toISOString(),
+      place: { country: "XX", lon, lat },
+      question: { seed: plan.seed, trip: trip.id, from: trip.from, to: trip.to },
+      answers: { today: promised },
+      truth: { value: took, source: "bottle", method: "by-definition", heldOut: true },
+      // the limits of apps/truth/src/check.ts
+      verdict: { today: off > Math.max(took * 0.2, 15) ? "off" : "ok" },
+      error: { today: (promised - took) / took },
+      features: {
+        hour: new Date(toLocal(this.driveBegan)).getUTCHours(),
+        km: Math.round(way.lengthM / 1000),
+        motorway: Math.round(share((e) => e.way.roadClass === "motorway") * 10) / 10,
+        jammed:
+          Math.round(share((e) => world.truth.jams.some((j) => j.edges.includes(e.key))) * 10) / 10,
+        "new routes": this.switches,
+        troubles: trip.troubles.map((t) => t.what).join(" ") || "none",
+      },
+    });
   }
 
   /** Follows another line when the app shows one that the car is on. */
@@ -362,6 +397,7 @@ export class Driver extends Person {
     const minutes = /(?:(\d+) h )?(\d+) min/.exec(this.phone.text("#root"));
     if (!minutes) return;
     const said = (Number(minutes[1] ?? 0) * 60 + Number(minutes[2])) * 60;
+    this.promised = said;
     const calm = kernel.now - this.calm();
     rules.check(
       "the-time-is-about-right",

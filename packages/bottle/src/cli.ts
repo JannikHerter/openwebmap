@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { FAULTS } from "./faults.ts";
 import { fromDiff } from "./patch.ts";
@@ -13,6 +13,7 @@ import { day } from "./world/world.ts";
  * put to the test. `--fault=<name>` plants a made-up fault, `--patch=<file>` applies a diff to the
  * services first, `--until-found` stops at the first day that is
  * bad because of it.
+ * `--truth=<file>` adds what the app promised and what was true, in the format of apps/truth.
  * `--shrink` makes each bad day small (for its first broken rule or `--rule=<name>`) and writes it to `.cache/day-<seed>.json`;
  * `--day=<file>` lives through such a file, `--times=<n>` often, and compares the fingerprints.
  */
@@ -64,6 +65,12 @@ for (let seed = from; seed <= (to as number); seed++) {
   );
   for (const { rule, at, what } of violations)
     console.log(`  ✗ ${new Date(at).toISOString()} ${rule}: ${what.slice(0, 1000)}`);
+  const truth = value("truth");
+  if (truth)
+    for (const check of result.judged) {
+      const features = { ...check.features, fault: fault ?? "none" };
+      appendFileSync(truth, `${JSON.stringify({ ...check, features })}\n`);
+    }
   if (flags.includes("--checks")) console.log(checks);
   if (flags.includes("--plan")) console.log(JSON.stringify(plan.items, null, 1));
   // what is wrong on this day without the patch too doesn't count as found
