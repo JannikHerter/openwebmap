@@ -407,6 +407,47 @@ function brandUrl(query: string, near: LngLat | undefined, limit: number): strin
   return `/api/search/brand?${params}`;
 }
 
+/** The geocoder's `/along`: what to look for close to a line. */
+export interface AlongQuery {
+  osmTags?: string[];
+  /** Filters on extra tags (`osm_extra`): "cuisine:pizza". */
+  extra?: string[];
+  /** A chain, or words of a name. */
+  name?: string;
+}
+
+/**
+ * Places within `withinM` of an encoded line (5 decimals), spread over all of it, and how many
+ * there are. Undefined when the search server doesn't know `/along` (an older one, or Photon).
+ */
+export async function placesAlong(
+  line: string,
+  withinM: number,
+  query: AlongQuery,
+  signal?: AbortSignal,
+): Promise<{ places: Place[]; total: number; complete: boolean } | undefined> {
+  const params = new URLSearchParams({
+    line,
+    within: String(withinM),
+    limit: "40",
+    lang: photonLang,
+  });
+  for (const tag of query.osmTags ?? []) params.append("osm_tag", tag);
+  for (const extra of query.extra ?? []) params.append("osm_extra", extra);
+  if (query.name) params.set("q", query.name);
+  const res = await fetch(`/api/search/along?${params}`, { signal: withTimeout(signal) });
+  if (res.status === 404) return undefined;
+  if (!res.ok) throw new Error(`search along the route failed: ${res.status}`);
+  const data = (await res.json()) as PhotonResponse & { total: number; complete: boolean };
+  const places = data.features.map(placeFromPhoton).filter(hasName);
+  return { places, total: data.total, complete: data.complete };
+}
+
+/** Not only a number. (A place without a name is called by its address, "12 Rue Haute".) */
+const hasName = (p: Place) =>
+  !!p.name &&
+  (!/^-?\d/.test(p.name) || p.name === tidyName(`${p.addr?.housenumber} ${p.addr?.street}`));
+
 const TOWN_NODES = new Set(["place=city", "place=town", "place=village"]);
 
 /**
@@ -1049,12 +1090,7 @@ export async function nearbyStep(
       .slice(0, limit);
   const km = answers[0]?.radiusKm;
   return {
-    // (a place without a name is called by its address, "12 Rue Haute")
-    answer: places.filter(
-      (p) =>
-        p.name &&
-        (!/^-?\d/.test(p.name) || p.name === tidyName(`${p.addr?.housenumber} ${p.addr?.street}`)),
-    ),
+    answer: places.filter(hasName),
     km: km === radius || (km !== undefined && widen?.steps.includes(km)) ? km : undefined,
     full: places.length >= limit || answers.some((a) => a.places.length >= limit),
   };

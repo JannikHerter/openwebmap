@@ -49,6 +49,9 @@ import org.openwebmap.app.core.api.RegionSuggestions
 import org.openwebmap.app.core.api.ImageryNote
 import org.openwebmap.app.core.api.imageryNote
 import org.openwebmap.app.core.api.AlongPlace
+import org.openwebmap.app.core.api.AlongQuery
+import org.openwebmap.app.core.api.alongQuery
+import org.openwebmap.app.core.api.findDetours
 import org.openwebmap.app.core.api.ApiException
 import org.openwebmap.app.core.api.BikeTab
 import org.openwebmap.app.core.api.FlowSegment
@@ -534,7 +537,7 @@ data class UiState(
     val planned: List<TrafficEvent> = emptyList(),
     /** Those couldn't be looked up (all or part of the route). */
     val plannedFailed: Boolean = false,
-    /** Search along the selected route: the kind of place asked for, and what was found. */
+    /** Search along the selected route: what was asked for, and what was found. */
     val along: AlongSearch? = null,
     /** An electric car's charging stops for the selected route (null: not electric, or not asked). */
     val ev: EvPlan? = null,
@@ -767,14 +770,32 @@ sealed interface CameraCommand {
     data class Reveal(val at: LngLat) : CameraCommand
 }
 
-/** Places of a kind along the selected route (web: directions/AlongRoute.tsx). */
-data class AlongSearch(val category: Category, val load: Load = Load.LOADING, val places: List<AlongPlace> = emptyList())
+/** Places along the selected route (web: directions/AlongRoute.tsx): of a kind, or of what was typed (`text`). */
+data class AlongSearch(
+    val category: Category?,
+    val text: String? = null,
+    val load: Load = Load.LOADING,
+    val places: List<AlongPlace> = emptyList(),
+    /** How many there are; the listed ones are spread over the route. */
+    val total: Int = 0,
+    /** False: not all of the route could be searched. */
+    val complete: Boolean = true,
+    /** Seconds each place (by id) adds to the trip, as they become known; null: the router knows no way there. */
+    val detours: Map<String, Double?> = emptyMap(),
+)
 
 /** The kinds of place to look for along a route, by travel mode (web: AlongRoute.tsx `BY_MODE`). */
 fun alongCategories(mode: TravelMode): List<Category> = when (mode) {
-    TravelMode.CAR -> listOf(Category.FUEL, Category.CHARGING, Category.RESTAURANT, Category.CAFE, Category.PARKING)
-    TravelMode.BIKE -> listOf(Category.CAFE, Category.RESTAURANT, Category.SUPERMARKET)
-    TravelMode.WALK -> listOf(Category.CAFE, Category.RESTAURANT, Category.SUPERMARKET, Category.PHARMACY)
+    TravelMode.CAR -> listOf(
+        Category.FUEL, Category.CHARGING, Category.RESTAURANT, Category.CAFE, Category.PARKING, Category.TOILETS,
+        Category.SUPERMARKET, Category.HOTEL, Category.PHARMACY, Category.ATM, Category.SIGHTS,
+    )
+    TravelMode.BIKE -> listOf(
+        Category.CAFE, Category.RESTAURANT, Category.SUPERMARKET, Category.TOILETS, Category.HOTEL, Category.PHARMACY, Category.SIGHTS,
+    )
+    TravelMode.WALK -> listOf(
+        Category.CAFE, Category.RESTAURANT, Category.SUPERMARKET, Category.TOILETS, Category.PHARMACY, Category.HOTEL, Category.SIGHTS,
+    )
 }
 
 /** Filled in piece by piece as the answers arrive; `id` says which place they are of. */
@@ -4276,27 +4297,40 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var alongJob: Job? = null
 
     /** Places of `category` along the selected route; the same kind again (or null) closes the list. */
-    fun searchAlong(category: Category?) {
+    fun searchAlong(category: Category?) =
+        startAlong(if (category == null || _ui.value.along?.category == category) null else AlongSearch(category))
+
+    /** A chain, a name or a kind of place typed ("Lidl", "Tankstelle"); nothing closes the list. */
+    fun searchAlong(text: String) = startAlong(if (text.isBlank()) null else AlongSearch(null, text.trim()))
+
+    fun retryAlong() = startAlong(_ui.value.along?.let { AlongSearch(it.category, it.text) })
+
+    private fun startAlong(search: AlongSearch?) {
         alongJob?.cancel()
-        val s = _ui.value
-        val route = s.route
-        if (category == null || route == null || s.along?.category == category) {
-            _ui.update { it.copy(along = null) }
-            return
-        }
-        _ui.update { it.copy(along = AlongSearch(category)) }
+        val route = _ui.value.route
+        _ui.update { it.copy(along = search.takeIf { route != null }) }
+        if (search == null || route == null) return
+        val query = search.category?.let { AlongQuery(it.osmTags) } ?: alongQuery(search.text.orEmpty())
         val server = c.settings.serverUrl
+        val options = routing
+        fun show(change: (AlongSearch) -> AlongSearch) = _ui.update {
+            val along = it.along
+            if (along?.category != search.category || along?.text != search.text || it.route?.shape !== route.shape) it
+            else it.copy(along = change(along))
+        }
         alongJob = viewModelScope.launch {
-            val found = try {
-                c.computeForServer(server) { searchAlongRoute(c.geocoder, route.shape, category.osmTags) }
+            try {
+                val found = c.computeForServer(server) { searchAlongRoute(c.geocoder, route.shape, query) }
+                show { it.copy(load = Load.DONE, places = found.places, total = found.total, complete = found.complete) }
+                // (the phone's own router has no answer to this)
+                if (route.onPhone) return@launch
+                c.computeForServer(server) {
+                    findDetours(c.router, route, found.places, options) { more -> show { it.copy(detours = it.detours + more) } }
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                null
-            }
-            _ui.update {
-                if (it.along?.category != category || it.route?.shape !== route.shape) it
-                else it.copy(along = AlongSearch(category, if (found == null) Load.ERROR else Load.DONE, found.orEmpty()))
+                show { if (it.load == Load.LOADING) it.copy(load = Load.ERROR) else it }
             }
         }
     }

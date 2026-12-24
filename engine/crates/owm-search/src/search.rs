@@ -143,7 +143,7 @@ impl ExtraFilter {
 }
 
 /// Whether the document passes every extra-tag filter (reads its stored details only if asked).
-fn extras_pass(e: &dyn Index, id: u32, filters: &[ExtraFilter]) -> Answer<bool> {
+pub fn extras_pass(e: &dyn Index, id: u32, filters: &[ExtraFilter]) -> Answer<bool> {
     if filters.is_empty() {
         return Ok(true);
     }

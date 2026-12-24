@@ -1,8 +1,19 @@
+import { decodePolyline } from "@openwebmap/shared/polyline";
 import { describe, expect, it, vi } from "vitest";
 import { type LngLat, snapToLine } from "../lib/geo.ts";
 import type { Place } from "../search/photon.ts";
 import * as photon from "../search/photon.ts";
-import { alongTheLine, insertIndex, namedStopsAhead, samplePoints } from "./alongRoute.ts";
+import {
+  type AlongPlace,
+  alongTheLine,
+  insertIndex,
+  lineToSend,
+  namedStopsAhead,
+  samplePoints,
+} from "./alongRoute.ts";
+import { findDetours, groupAlong } from "./detours.ts";
+import type { Maneuver, RouteOptions } from "./valhalla.ts";
+import * as router from "./valhalla.ts";
 
 // a 22 km straight line north (0.2° latitude)
 const line: LngLat[] = Array.from({ length: 21 }, (_, i) => [7, 50 + i * 0.01]);
@@ -68,5 +79,88 @@ describe("search along the route", () => {
     ];
     expect(insertIndex(line, waypoints, 5_000)).toBe(1);
     expect(insertIndex(line, waypoints, 15_000)).toBe(2);
+  });
+
+  it("sends a line that fits into a request and says how far off it may be", () => {
+    expect(lineToSend(line).offM).toBe(50);
+    // 3,000 km of bends every kilometre
+    const long: LngLat[] = Array.from({ length: 6000 }, (_, i) => [
+      i * 0.007,
+      50 + 0.002 * Math.sin(i) + Math.sin(i / 100),
+    ]);
+    const sent = lineToSend(long);
+    expect(encodeURIComponent(sent.line).length).toBeLessThanOrEqual(5500);
+    expect(sent.offM).toBeGreaterThan(50);
+    const near = decodePolyline(sent.line, 5) as LngLat[];
+    for (const p of long.filter((_, i) => i % 50 === 0))
+      expect(snapToLine(near, p)?.distanceM).toBeLessThanOrEqual(sent.offM * 1.5);
+  });
+});
+
+describe("what a stop costs", () => {
+  const at = (alongM: number): AlongPlace => ({
+    ...place(`${alongM}`, [7, 50 + alongM / 111_195]),
+    ...{ alongM, offRouteM: 0 },
+  });
+
+  it("asks for places near each other together, never across a stop", () => {
+    const places = [1, 2, 3, 30, 60, 61].map((km) => at(km * 1000));
+    const groups = (stopsM: number[]) =>
+      groupAlong(places, 50_000, stopsM).map((g) => g.map((p) => p.alongM / 1000));
+    expect(groups([])).toEqual([
+      [1, 2, 3, 30],
+      [60, 61],
+    ]);
+    expect(groups([2_500])).toEqual([
+      [1, 2],
+      [3, 30],
+      [60, 61],
+    ]);
+    // a matrix of 10 × 10 is the most the router answers
+    const many = Array.from({ length: 20 }, (_, i) => at(i));
+    expect(groupAlong(many, 50_000, []).map((g) => g.length)).toEqual([9, 9, 2]);
+  });
+
+  const maneuver = (from: number, to: number, timeS: number, stop?: number) =>
+    ({ beginShapeIndex: from, endShapeIndex: to, timeS, stop }) as Maneuver;
+
+  /** 1,000 s to each place and on from it, `straight` without one. */
+  async function detours(maneuvers: Maneuver[], alongM: number[], straight: number) {
+    const ends: string[] = [];
+    const matrix = vi.spyOn(router, "travelTimes").mockImplementation(async (from, to) => {
+      ends.push(`${from[0]?.[1].toFixed(2)} - ${to.at(-1)?.[1].toFixed(2)}`);
+      return from.map((_, i) => to.map((_, j) => (!i && j === to.length - 1 ? straight : 1000)));
+    });
+    const seconds: Array<number | null> = [];
+    try {
+      await findDetours(
+        { shape: line, maneuvers },
+        alongM.map(at),
+        { mode: "auto", options: {} as RouteOptions, live: true },
+        (more) => void seconds.push(...more.map(([, s]) => s)),
+        new AbortController().signal,
+      );
+    } finally {
+      matrix.mockRestore();
+    }
+    return { seconds, ends };
+  }
+
+  it("is the way there and on, minus the way without it", async () => {
+    const { seconds, ends } = await detours([maneuver(0, 20, 1500)], [5_000], 1500);
+    expect(seconds).toEqual([500]);
+    expect(ends).toEqual(["50.00 - 50.18"]);
+  });
+
+  it("starts and ends at the trip's stops: going to them costs nothing more", async () => {
+    const trip = [maneuver(0, 10, 900), maneuver(10, 10, 0, 1), maneuver(10, 20, 900)];
+    const { ends } = await detours(trip, [9_000, 13_000], 1500);
+    expect(ends).toEqual(["50.00 - 50.10", "50.10 - 50.20"]);
+  });
+
+  it("compares with the chosen route where that is slower than the router's", async () => {
+    expect((await detours([maneuver(0, 20, 1900)], [12_000], 1500)).seconds).toEqual([100]);
+    // (a little is only timed differently)
+    expect((await detours([maneuver(0, 20, 1600)], [12_000], 1500)).seconds).toEqual([500]);
   });
 });

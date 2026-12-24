@@ -1,18 +1,19 @@
+import { encodePolyline, simplifyLine } from "@openwebmap/shared/polyline";
 import {
   cumulative,
   distanceM,
   type LngLat,
+  lineLength,
   pointAlong,
   type Snap,
   snapToLine,
   snapWithin,
 } from "../lib/geo.ts";
-import { nearbyPlaces, type Place, search } from "../search/photon.ts";
+import { type AlongQuery, nearbyStep, type Place, placesAlong, search } from "../search/photon.ts";
 
 /**
- * "Search along the route" (fuel, charging, food …): Photon's tag-filtered reverse search
- * around evenly spaced points of the route, then only places close to the line itself,
- * ordered by where they come along the route.
+ * "Search along the route" (fuel, charging, food, a chain …): one question to the geocoder for
+ * the whole route (`/along`), and the places it answers in the order they come.
  */
 
 export interface AlongPlace extends Place {
@@ -20,6 +21,14 @@ export interface AlongPlace extends Place {
   alongM: number;
   /** Distance of the place from the route line. */
   offRouteM: number;
+}
+
+/** What was found; of `total` places the ones listed are spread over the whole route. */
+export interface AlongAnswer {
+  places: AlongPlace[];
+  total: number;
+  /** False: parts of the route weren't searched, or not for all of their places. */
+  complete: boolean;
 }
 
 const MAX_QUERIES = 14;
@@ -53,23 +62,61 @@ export function alongTheLine(shape: LngLat[], places: Place[], maxOffM = MAX_OFF
   return out.sort((a, b) => a.alongM - b.alongM);
 }
 
+/** Longest line to put into the request's address: the geocoder reads at most 8 KB of it. */
+const MAX_LINE_CHARS = 5500;
+
+/** The line for the request, as exact as fits, and how far off the real one it may be. */
+export function lineToSend(shape: LngLat[]): { line: string; offM: number } {
+  for (let offM = 50; ; offM *= 2) {
+    const line = encodePolyline(simplifyLine(shape, offM), 5);
+    if (encodeURIComponent(line).length <= MAX_LINE_CHARS) return { line, offM };
+  }
+}
+
 export async function searchAlongRoute(
   shape: LngLat[],
-  osmTags: string[],
+  query: AlongQuery,
   signal?: AbortSignal,
-): Promise<AlongPlace[]> {
+): Promise<AlongAnswer> {
+  const { line, offM } = lineToSend(shape);
+  const withinM = MAX_OFF_ROUTE_M + offM;
+  const found = await placesAlong(line, withinM, query, signal);
+  if (!found) return searchAroundPoints(shape, query, signal);
+  // (twice: the line sent may be off to one side of the route, and the place to the other)
+  return { ...found, places: alongTheLine(shape, found.places, withinM + offM) };
+}
+
+/**
+ * For a search server without `/along`: its places around points of the route. On a long one the
+ * circles leave gaps, and each only has the places nearest to its middle.
+ */
+async function searchAroundPoints(
+  shape: LngLat[],
+  { osmTags, extra = [], name }: AlongQuery,
+  signal: AbortSignal = new AbortController().signal,
+): Promise<AlongAnswer> {
+  if (name) {
+    const start = { index: 0, point: shape[0] as LngLat, distanceM: 0, alongM: 0 };
+    const places = await namedStopsAhead(name, shape, start, [], signal);
+    return { places, total: places.length, complete: false };
+  }
   const { points, radiusKm } = samplePoints(shape);
-  const results = await Promise.all(
-    points.map((p) =>
-      nearbyPlaces(p, osmTags, { radiusKm, limit: 30, ...(signal ? { signal } : {}) }).catch(
-        (err: unknown) => {
-          if ((err as Error).name === "AbortError") throw err;
-          return [] as Place[];
-        },
-      ),
-    ),
+  const answers = await Promise.allSettled(
+    points.map((p) => nearbyStep(p, osmTags ?? [], { radiusKm, limit: 30, extra, signal })),
   );
-  return alongTheLine(shape, results.flat()).slice(0, 40);
+  signal.throwIfAborted();
+  const found = answers.flatMap((a) => (a.status === "fulfilled" ? [a.value] : []));
+  if (!found.length) throw new Error("Search along the route failed");
+  const places = alongTheLine(
+    shape,
+    found.flatMap((a) => a.answer),
+  );
+  const gaps = lineLength(shape) / (points.length - 1) > 2000 * radiusKm;
+  return {
+    places: places.slice(0, 40),
+    total: places.length,
+    complete: !gaps && found.length === answers.length && !found.some((a) => a.full),
+  };
 }
 
 /** Same limits as Android's namedStopsAhead. Only a submitted name starts a search. */

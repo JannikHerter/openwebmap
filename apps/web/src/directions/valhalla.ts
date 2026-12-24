@@ -1971,6 +1971,37 @@ export async function fetchModeDuration(
   return result.trip?.summary.time ?? null;
 }
 
+/** Router limit for one matrix request (scripts/data/valhalla-limits.sh). */
+export const MAX_MATRIX_PAIRS = 100;
+
+/** Seconds from each source to each target; null where there is no way. */
+export async function travelTimes(
+  sources: LngLat[],
+  targets: LngLat[],
+  mode: StreetMode,
+  options: RouteOptions,
+  live: boolean,
+  signal?: AbortSignal,
+): Promise<Array<Array<number | null>>> {
+  const at = ([lon, lat]: LngLat) => ({ lon, lat });
+  const res = await fetch("/api/route/sources_to_targets", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      sources: sources.map(at),
+      targets: targets.map(at),
+      costing: costingFor(mode, options),
+      costing_options: costingOptions(mode, options, live),
+    }),
+    signal: withTimeout(signal),
+  });
+  if (!res.ok) throw new Error(`travel times: HTTP ${res.status}`);
+  const data = (await res.json()) as {
+    sources_to_targets: Array<Array<{ time?: number | null }>>;
+  };
+  return data.sources_to_targets.map((row) => row.map((cell) => cell.time ?? null));
+}
+
 /**
  * Best order of the intermediate stops (start and destination stay fixed), via Valhalla's
  * optimized_route. Returns the waypoint indices in the new order.

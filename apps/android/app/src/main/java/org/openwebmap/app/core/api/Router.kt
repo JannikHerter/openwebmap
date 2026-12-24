@@ -2120,7 +2120,9 @@ class Router(
      * How long each source takes to each target (`sources_to_targets`), in seconds; null where
      * there is no way. Throws ApiException when the router doesn't answer.
      */
-    suspend fun travelTimes(sources: List<LngLat>, targets: List<LngLat>, mode: TravelMode, options: RouteOptions): List<List<Double?>> {
+    suspend fun travelTimes(
+        sources: List<LngLat>, targets: List<LngLat>, mode: TravelMode, options: RouteOptions, live: Boolean = true,
+    ): List<List<Double?>> {
         fun at(p: LngLat) = buildJsonObject {
             put("lon", p.lon)
             put("lat", p.lat)
@@ -2131,11 +2133,11 @@ class Router(
                 putJsonArray("sources") { sources.forEach { add(at(it)) } }
                 putJsonArray("targets") { targets.forEach { add(at(it)) } }
                 put("costing", costingFor(mode, options))
-                put("costing_options", costingOptions(mode, options, true))
+                put("costing_options", costingOptions(mode, options, live))
             }.toString(),
         )
-        if (!res.ok) throw ApiException("meeting point: HTTP ${res.status}")
-        val data = runCatching { lenientJson.decodeFromString<VMatrix>(res.body) }.getOrNull() ?: throw ApiException("meeting point: no matrix")
+        if (!res.ok) throw ApiException("travel times: HTTP ${res.status}")
+        val data = runCatching { lenientJson.decodeFromString<VMatrix>(res.body) }.getOrNull() ?: throw ApiException("travel times: no matrix")
         return data.sources_to_targets.map { row -> row.map { it.time } }
     }
 

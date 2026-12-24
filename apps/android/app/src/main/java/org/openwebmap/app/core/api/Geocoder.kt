@@ -67,6 +67,9 @@ internal data class PhotonResponse(
     val features: List<PhotonFeature> = emptyList(),
     // Optional on a nearby search. An unfamiliar value mustn't invalidate a custom server's places.
     val radius_km: JsonElement? = null,
+    /** Of a search along a line: how many places there are, and whether all of it was searched. */
+    val total: Int? = null,
+    val complete: Boolean? = null,
 )
 
 /** When a region is available for fallback, SearchHttp has already decoded the server's reply. */
@@ -829,15 +832,36 @@ class Geocoder(
         val unique = byId.values.toList()
         val places = if (answers.size == 1) unique else unique.sortedBy { distanceM(center, it.lngLat) }.take(limit)
         val found = Found(
-            // (a place without a name is called by its address, "12 Rue Haute")
-            places.filter {
-                it.name.isNotEmpty() &&
-                    (!STARTS_WITH_NUMBER.containsMatchIn(it.name) || it.name == tidyName("${it.addr?.housenumber} ${it.addr?.street}"))
-            },
+            places.filter(::hasName),
             answers.any { it.first.fromPhone },
             nearbyLimitReached = unique.size >= limit || answers.any { it.first.places.size >= limit },
         )
         return found to answers.first().second
+    }
+
+    /** Not only a number. (A place without a name is called by its address, "12 Rue Haute".) */
+    private fun hasName(p: Place) = p.name.isNotEmpty() &&
+        (!STARTS_WITH_NUMBER.containsMatchIn(p.name) || p.name == tidyName("${p.addr?.housenumber} ${p.addr?.street}"))
+
+    internal class PlacesAlong(val places: List<Place>, val total: Int, val complete: Boolean)
+
+    /**
+     * Places within `withinM` of an encoded line (5 decimals), spread over all of it, and how many
+     * there are (the geocoder's `/along`). Null when the server doesn't know `/along` (an older
+     * one, or Photon) or gives no answer: the phone may still have its own places nearby.
+     */
+    internal suspend fun placesAlong(line: String, withinM: Double, query: AlongQuery, limit: Int): PlacesAlong? {
+        if (phoneAnswers()) return null
+        val params = listOf("line" to line, "within" to withinM.roundToInt().toString(), "limit" to limit.toString(), "lang" to lang) +
+            query.osmTags.map { "osm_tag" to it } + query.extra.map { "osm_extra" to it } + listOfNotNull(query.name?.let { "q" to it })
+        val res = try {
+            serverOnly.get("/api/search/along", params)
+        } catch (_: ApiException) {
+            return null
+        }
+        if (res.status == 404 || res.status >= 500) return null
+        val data = res.checkedData()
+        return PlacesAlong(data.places().filter(::hasName), data.total ?: 0, data.complete ?: false)
     }
 
     /**

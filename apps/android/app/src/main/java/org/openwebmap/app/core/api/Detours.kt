@@ -1,0 +1,108 @@
+package org.openwebmap.app.core.api
+
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import org.openwebmap.app.core.geo.cumulative
+import org.openwebmap.app.core.geo.pointAlong
+import org.openwebmap.app.core.model.Route
+import org.openwebmap.app.core.model.RouteOptions
+import org.openwebmap.app.core.model.TravelMode
+import org.openwebmap.app.core.trip.MAX_MATRIX_PAIRS
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sqrt
+
+/*
+ * How much longer the trip gets with a stop (the web app's directions/detours.ts): the way from
+ * a point of the route before the place to it and on to a point after it, minus the way between
+ * the two points. Only that part of the route changes, so this needs no route for the whole
+ * trip, and one small question to the router answers for several places near each other.
+ */
+
+/**
+ * How far before and after the places their part of the route begins and ends: by car room for
+ * an exit or two of a motorway. And the longest part between them.
+ */
+private class Reach(val leadM: Double, val spanM: Double)
+
+private fun reachOf(mode: TravelMode) = when (mode) {
+    TravelMode.CAR -> Reach(15_000.0, 50_000.0)
+    TravelMode.BIKE -> Reach(3_000.0, 10_000.0)
+    TravelMode.WALK -> Reach(1_500.0, 5_000.0)
+}
+
+/** Each place is a source and a target, beside the part's two ends. */
+private val MAX_PLACES = sqrt(MAX_MATRIX_PAIRS.toDouble()).toInt() - 1
+private const val AT_ONCE = 3
+
+/** The chosen route is a slower one than the router's between the same points, not only timed a little differently. */
+private const val SLOWER_S = 180
+
+/**
+ * Places in route order, together while they are near each other and no stop is between them:
+ * the trip goes to the stop anyway, so a part must not leave its detour out.
+ */
+internal fun groupAlong(places: List<AlongPlace>, spanM: Double, stopsM: List<Double>): List<List<AlongPlace>> {
+    val groups = mutableListOf<MutableList<AlongPlace>>()
+    for (p in places) {
+        val group = groups.lastOrNull()
+        val from = group?.first()?.alongM ?: Double.NEGATIVE_INFINITY
+        val apart = stopsM.any { it > from && it <= p.alongM }
+        if (group != null && group.size < MAX_PLACES && p.alongM - from <= spanM && !apart) group += p else groups += mutableListOf(p)
+    }
+    return groups
+}
+
+/** Seconds from the start of the route to a point of it. */
+private fun timeTo(route: Route, cum: DoubleArray, alongM: Double): Double {
+    var time = 0.0
+    for (m in route.maneuvers) {
+        val from = cum.getOrElse(m.beginShapeIndex) { 0.0 }
+        val to = cum.getOrElse(m.endShapeIndex) { 0.0 }
+        if (alongM < to) return time + m.timeS * max(0.0, alongM - from) / (to - from)
+        time += m.timeS
+    }
+    return time
+}
+
+/** Tells the seconds each stop (by its place's id) adds as they become known, null when the router has no way there. */
+suspend fun findDetours(router: Router, route: Route, places: List<AlongPlace>, options: RouteOptions, tell: (Map<String, Double?>) -> Unit) = coroutineScope {
+    val reach = reachOf(route.mode)
+    val cum = cumulative(route.shape)
+    val stopsM = route.maneuvers.filter { it.stop != null }.map { cum.getOrElse(it.beginShapeIndex) { 0.0 } }
+    val slots = Semaphore(AT_ONCE)
+    groupAlong(places, reach.spanM, stopsM).map { group ->
+        async {
+            val first = group.first().alongM
+            val last = group.last().alongM
+            val from = max(max(first - reach.leadM, 0.0), stopsM.filter { it <= first }.maxOrNull() ?: 0.0)
+            val to = min(min(last + reach.leadM, cum.last()), stopsM.filter { it > last }.minOrNull() ?: cum.last())
+            val stops = group.map { it.place.lngLat }
+            val times = try {
+                slots.withPermit {
+                    router.travelTimes(
+                        listOf(pointAlong(route.shape, cum, from).point) + stops,
+                        stops + pointAlong(route.shape, cum, to).point,
+                        route.mode, options, live = route.departAt == null,
+                    )
+                }
+            } catch (_: ApiException) {
+                emptyList()
+            }
+            val quickest = times.firstOrNull()?.getOrNull(stops.size)
+            val chosen = timeTo(route, cum, to) - timeTo(route, cum, from)
+            val straight = if (quickest != null && chosen > quickest + SLOWER_S) chosen else quickest
+            tell(
+                group.withIndex().associate { (i, p) ->
+                    val there = times.firstOrNull()?.getOrNull(i)
+                    val on = times.getOrNull(i + 1)?.getOrNull(stops.size)
+                    p.place.id to if (straight != null && there != null && on != null) max(0.0, there + on - straight) else null
+                },
+            )
+        }
+    }.awaitAll()
+    Unit
+}

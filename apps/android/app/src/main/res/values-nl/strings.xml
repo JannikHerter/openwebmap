@@ -534,6 +534,9 @@
     <string name="nothingAlong">Niets gevonden vlak bij deze route.</string>
     <string name="alongAt">na %1$s</string>
     <string name="offRoute">%1$s van de route</string>
+    <string name="alongName">Keten, naam of soort plaats</string>
+    <string name="alongSome">%1$d van %2$d plaatsen, verspreid over de hele route.</string>
+    <string name="alongPartial">Niet de hele route kon worden doorzocht.</string>
     <string name="addAsStop">Als stop toevoegen</string>
     <string name="addListOrNote">Lijst of notitie toevoegen</string>
     <string name="vehicleCar">Auto</string>
