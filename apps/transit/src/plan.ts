@@ -304,14 +304,15 @@ function cachedWalk(
 /** Plans looking for longer walks at once: in a city each holds ~30 MB (two large trees). */
 const longWalkLimiter = new Limiter(3);
 
-/** After this the plan goes out without them: the apps wait 15 s for it. */
-const LONG_WALK_MS = 5_000;
+/** This long after the plain search the plan goes out without them: the apps wait 15 s for it. */
+const LONG_WALK_MS = 3_000;
 
 /**
- * They are only looked for if that starts this soon: it takes MOTIS about as long again as the
- * plain search. One that took longer is a trip across countries, or MOTIS is busy.
+ * They are only looked for if that won't take MOTIS longer than this: about as long again as the
+ * plain search, but for a day at most where that had to search several. (It takes longer for trips
+ * across countries, or when MOTIS is busy.)
  */
-const LONG_WALK_START_MS = 2_000;
+const LONG_WALK_SEARCH_MS = 2_000;
 
 /**
  * MOTIS' answer (`plain`, its trips filled in) with those trips that walk farther than asked
@@ -319,7 +320,8 @@ const LONG_WALK_START_MS = 2_000;
  */
 async function planLongWalks(
   deps: PlanDeps,
-  plain: Promise<{ res: MotisPlan; kept: MotisItinerary[]; filled: MotisItinerary[] }>,
+  { res, kept, filled }: { res: MotisPlan; kept: MotisItinerary[]; filled: MotisItinerary[] },
+  page: Page,
   q: {
     from: LatLon;
     to: LatLon;
@@ -331,20 +333,16 @@ async function planLongWalks(
     otherStart: AccessSide[];
     otherDest: AccessSide[];
     exits?: StationExits;
-    /** Called when the searches start: until when they may take (epoch ms). */
-    begin: () => number;
+    /** When the plan goes out without them (epoch ms). */
+    until: number;
   },
   signal: AbortSignal,
 ): Promise<MotisPlan> {
   signal.throwIfAborted();
-  const [walkFrom, walkTo, { res, kept, filled }] = await Promise.all([
+  const [walkFrom, walkTo] = await Promise.all([
     cachedWalk(deps, q.from, LONG_WALK_S, false, "pedestrian"),
     cachedWalk(deps, q.to, LONG_WALK_S, true, "pedestrian"),
-    plain,
   ]);
-  signal.throwIfAborted();
-  const page = pageOf(res, q.query);
-  if (!page) return res;
   const start = [walkSide(walkFrom), ...q.otherStart];
   const dest = [walkSide(walkTo, q.exits), ...q.otherDest];
   const pre = mergeOffsets(start);
@@ -365,13 +363,12 @@ async function planLongWalks(
         [nearFrom, farTo],
       ]
     : [[fromOffsets, toOffsets]];
-  const until = q.begin();
   // one change more than the page's trips: a walk is rarely worth it for a trip with even more
   const maxTransfers = res.itineraries.length
     ? Math.max(...res.itineraries.map((it) => it.transfers)) + 1
     : undefined;
   const search = async (time: Page) => {
-    const timeoutS = Math.max(1, Math.ceil((until - Date.now()) / 1000));
+    const timeoutS = Math.max(1, Math.ceil((q.until - Date.now()) / 1000));
     const found = await Promise.all(
       longWalkQueries(q.query, time, q.preMaxS, q.postMaxS, maxTransfers, timeoutS).flatMap(
         (query) =>
@@ -675,18 +672,21 @@ export async function plan(
   const onFoot = preModes.has("WALK") && postModes.has("WALK");
   if (quick || !onFoot || Math.min(preMax, postMax) >= LONG_WALK_S) return shown((await plain).res);
   const asked = Date.now();
-  const late = AbortSignal.timeout(LONG_WALK_START_MS);
+  const found = await plain;
+  const page = pageOf(found.res, query);
+  const day = page && stretches(page)[0];
+  if (!page || !day) return shown(found.res);
+  const share = (day.to - day.from) / (page.to - page.from);
+  if ((Date.now() - asked) * share > LONG_WALK_SEARCH_MS) return shown(found.res);
   const deadline = AbortSignal.timeout(LONG_WALK_MS);
-  const stop = new AbortController();
-  // (the first search is slow, or three others are looking for longer walks)
-  let begun = false;
-  late.addEventListener("abort", () => begun || stop.abort(late.reason), { once: true });
-  const stopped = AbortSignal.any([stop.signal, deadline, ...(signal ? [signal] : [])]);
-  const longer = raceAbort(
+  const stop = signal ? AbortSignal.any([signal, deadline]) : deadline;
+  const until = Date.now() + LONG_WALK_MS;
+  const longer = await raceAbort(
     longWalkLimiter.run(() =>
       planLongWalks(
         deps,
-        plain,
+        found,
+        page,
         {
           from,
           to,
@@ -696,27 +696,23 @@ export async function plan(
           fast,
           otherStart: startSides.slice(1),
           otherDest: destSides.slice(1),
+          until,
           ...(deps.stationExits ? { exits: deps.stationExits } : {}),
-          begin: () => {
-            begun = true;
-            return asked + LONG_WALK_MS;
-          },
         },
-        stopped,
+        stop,
       ),
     ),
-    stopped,
+    stop,
   ).catch((e) => {
     // the plain trips are right without them
-    if (!signal?.aborted && !stop.signal.aborted)
+    if (!signal?.aborted)
       console.error(
         `${new Date().toISOString()} longer walks failed:`,
         e instanceof Error ? e.message : e,
       );
     return undefined;
   });
-  const { res } = await plain;
-  return shown((await longer) ?? res);
+  return shown(longer ?? found.res);
 }
 
 /**

@@ -279,8 +279,8 @@ describe("plans with longer walks", () => {
     });
 
     /** MOTIS takes this long for the plain search, and for those for longer walks. */
-    const slow = (plainMs: number, longMs: number) => {
-      const s = setup([["11:27", "12:31"]], [["08:43", "09:34"]], ["08:00", "13:00"]);
+    const slow = (plainMs: number, longMs: number, until = "13:00") => {
+      const s = setup([["11:27", "12:31"]], [["08:43", "09:34"]], ["08:00", until]);
       const answer = s.motis.plan;
       s.motis.plan = async (query, from, to) => {
         const res = answer(query, from, to);
@@ -294,9 +294,9 @@ describe("plans with longer walks", () => {
     it("doesn't keep a plan waiting for them, nor MOTIS searching", async () => {
       const { asked, ask } = slow(1500, 60_000);
       const res = ask({ time: time("08:00") });
-      await vi.advanceTimersByTimeAsync(5_000);
+      await vi.advanceTimersByTimeAsync(4_500);
       expect(times((await res).itineraries)).toEqual(["11:18-12:35"]);
-      expect(asked[1]?.query.get("timeout")).toBe("4");
+      expect(asked[1]?.query.get("timeout")).toBe("3");
     });
 
     it("doesn't look for them after a slow plain search", async () => {
@@ -305,6 +305,14 @@ describe("plans with longer walks", () => {
       await vi.advanceTimersByTimeAsync(2_500);
       expect(times((await res).itineraries)).toEqual(["11:18-12:35"]);
       expect(asked).toHaveLength(1);
+    });
+
+    it("looks for them where the plain search took long because little runs", async () => {
+      // (a page of ten days: they are looked for in the first one)
+      const { ask } = slow(6000, 100, "7 08:00");
+      const res = ask({ time: time("08:00") });
+      await vi.advanceTimersByTimeAsync(6_500);
+      expect(times((await res).itineraries)).toEqual(["08:18-09:38", "11:18-12:35"]);
     });
   });
 });
