@@ -52,6 +52,7 @@ pub struct Work {
     /// Blocks of the graph in the last search, those of which only the fast roads were read, and states it came to.
     pub blocks: usize,
     pub fast: usize,
+    /// How often it had to read more search blocks.
     pub again: usize,
     pub states: usize,
     /// What the hierarchy expects the route to cost, `u32::MAX` if it found none.
@@ -154,7 +155,7 @@ impl RouteJob {
             })
         });
         if let [Some(from), Some(to)] = &*near.borrow() {
-            self.ask_above(s, [from, to], lowest_common(from, to));
+            self.ask_above(s, [from, to], common(from, to, MORE[0]));
         }
         let Ok([Some(mut from), Some(mut to)]) = <[_; 2]>::try_from(gather(snaps)?) else {
             self.ends = Some([None, None]);
@@ -403,7 +404,9 @@ impl RouteJob {
     /// The best way between two ends over the hierarchy.
     fn hierarchy(&self, s: &Store, from: &End, to: &End, work: &mut Work) -> Result<Option<Found>, Stop> {
         let labels = [from, to].map(|e| e.labels.iter().map(|l| l.0).collect::<Vec<_>>());
-        let mut least = lowest_common(&from.snap.near, &to.snap.near);
+        let near = [&from.snap.near, &to.snap.near];
+        let mut tries = MORE.iter().map(|&more| common(near[0], near[1], more));
+        let mut least = tries.next().unwrap_or(0);
         let (up, down, best) = loop {
             let sides = [self.climb(s, &labels[0], true, least), self.climb(s, &labels[1], false, least)];
             let Ok([up, down]) = <[Climb; 2]>::try_from(gather(sides)?) else { return Err(Stop::Damaged) };
@@ -418,9 +421,9 @@ impl RouteJob {
             if least == 0 || up.out.saturating_add(down.out) >= best.0 {
                 break (up, down, best);
             }
-            least = 0;
+            least = tries.next().unwrap_or(0);
             work.again += 1;
-            self.ask_above(s, [&from.snap.near, &to.snap.near], 0);
+            self.ask_above(s, near, least);
         };
         for side in [&up, &down] {
             work.nodes += side.nodes.iter().filter(|n| n.cost < INF).count();
@@ -790,11 +793,15 @@ impl Middle {
     }
 }
 
-/// The lowest search block above both ends; 0 = the top one. Every way between them goes over it or one above.
-fn lowest_common(a: &Around, b: &Around) -> u32 {
-    let k: usize = std::env::var("K").map_or(0, |v| v.parse().unwrap());
-    let all: Vec<u32> = a.search.intersection(&b.search).copied().collect();
-    all.len().checked_sub(k + 1).map_or(0, |i| all[i])
+/// A route first reads the search blocks up to the lowest one above both ends and so many more. If that doesn't prove
+/// that the ones left out don't matter, it reads some more, and then all. Measured from Paris to Berlin: for trips of
+/// 5 km that is a third less than all at once, and seldom another round trip.
+const MORE: [usize; 2] = [3, 8];
+
+/// The number of the lowest search block above both ends that has `more` blocks above both ends below it; 0 = the top
+/// one. A block has a higher number than the one above it.
+fn common(a: &Around, b: &Around, more: usize) -> u32 {
+    a.search.intersection(&b.search).copied().collect::<Vec<_>>().into_iter().rev().nth(more).unwrap_or(0)
 }
 
 /// A way over the hierarchy.
