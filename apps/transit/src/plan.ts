@@ -326,6 +326,8 @@ async function planLongWalks(
     otherStart: AccessSide[];
     otherDest: AccessSide[];
     exits?: StationExits;
+    /** When the plan goes out without them (epoch ms). */
+    until: number;
   },
   signal: AbortSignal,
 ): Promise<MotisPlan> {
@@ -352,45 +354,52 @@ async function planLongWalks(
   const nearTo = toOffsets.filter((o) => !farTo.includes(o));
   // MOTIS would drop a walk to a bus that runs for one near by that has to be called, where the
   // timetable doesn't type that as such: then the stops farther away are searched on their own
-  const sides: Array<[PlanOffset[], PlanOffset[]]> = res.itineraries.some(onCall)
+  const farSides: Array<[PlanOffset[], PlanOffset[]]> = res.itineraries.some(onCall)
     ? [
         [farFrom, toOffsets],
         [nearFrom, farTo],
-        [nearFrom, nearTo],
       ]
     : [[fromOffsets, toOffsets]];
-  const search = async (time: Page) => {
-    const found = await Promise.all(
+  const look = async (time: Page, sides: Array<[PlanOffset[], PlanOffset[]]>) => {
+    const answers = await Promise.all(
       longWalkQueries(q.query, time, q.preMaxS, q.postMaxS).flatMap((query) =>
         sides
           .filter(([a, b]) => a.length && b.length)
-          .map(([a, b]) =>
-            deps.motis.plan(
+          .map(([a, b]) => {
+            query.set("timeout", String(Math.max(1, Math.ceil((q.until - Date.now()) / 1000))));
+            return deps.motis.plan(
               query,
               chargedOffsets(a, q.preMaxS),
               chargedOffsets(b, q.postMaxS),
               signal,
-            ),
-          ),
+            );
+          }),
       ),
     );
-    return found.flatMap((r) => r.itineraries);
-  };
-  const trips = filled.map((it, i) => ({ it, at: timeOn(page, kept[i] ?? it) }));
-  for (const stretch of stretches(page)) {
-    // also the trips around it, only to compare with: the pages before and after have them
-    const time = around(stretch, q.time);
-    const others = [...filled];
+    /** Those with a long walk, and the others that aren't on the page. */
     const far = new Map<MotisItinerary, number>();
-    for (const it of await search(time)) {
+    const near: MotisItinerary[] = [];
+    for (const it of answers.flatMap((r) => r.itineraries)) {
       const long = realWalks(it, q.preMaxS, q.postMaxS);
       const at = timeOn(page, long ?? it);
       if (!isOn(time, at) || slowerThanDirect(long ?? it, q.fast)) continue;
       if (long) far.set(await fillLegs(long, start, dest), at);
       // on the page only those it shows count: this one may have gone for an on-call bus
-      else if (!isOn(page, at)) others.push(it);
+      else if (!isOn(page, at)) near.push(it);
     }
-    const added = worthWalking(others, [...far.keys()])
+    return { far, near };
+  };
+  const trips = filled.map((it, i) => ({ it, at: timeOn(page, kept[i] ?? it) }));
+  for (const stretch of stretches(page)) {
+    // mostly nothing is worth it next to the page's own trips: that takes the search for this time only
+    const first = await look(around(stretch, q.time, 0), farSides);
+    if (!worthWalking(filled, [...first.far.keys()]).length) continue;
+    // also the trips around it, only to compare with: the pages before and after have them
+    const { far, near } = await look(
+      around(stretch, q.time),
+      farSides.length > 1 ? [...farSides, [nearFrom, nearTo]] : farSides,
+    );
+    const added = worthWalking([...filled, ...near], [...far.keys()])
       .map((it) => ({ it, at: far.get(it) ?? 0 }))
       .filter((t) => isOn(stretch, t.at));
     if (added.length) return withLongWalks(res, trips, added, page, stretch);
@@ -642,6 +651,7 @@ export async function plan(
   const quick = params.get("numItineraries") === "1";
   const onFoot = preModes.has("WALK") && postModes.has("WALK");
   if (quick || !onFoot || Math.min(preMax, postMax) >= LONG_WALK_S) return (await plain).res;
+  const until = Date.now() + LONG_WALK_MS;
   const deadline = AbortSignal.timeout(LONG_WALK_MS);
   const stop = signal ? AbortSignal.any([signal, deadline]) : deadline;
   const longer = raceAbort(
@@ -659,6 +669,7 @@ export async function plan(
           fast,
           otherStart: startSides.slice(1),
           otherDest: destSides.slice(1),
+          until,
           ...(deps.stationExits ? { exits: deps.stationExits } : {}),
         },
         stop,

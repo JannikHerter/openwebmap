@@ -135,13 +135,13 @@ export function stretches(page: Page): Page[] {
 }
 
 /**
- * A stretch and the time around it, but nothing before the time asked for (after it, with
- * arriveBy): those trips can't be taken.
+ * A stretch and `aroundS` before and after it, but nothing before the time asked for (after it,
+ * with arriveBy): those trips can't be taken.
  */
-export function around(page: Page, asked: Date): Page {
+export function around(page: Page, asked: Date, aroundS = AROUND_S): Page {
   const minute = Math.floor(asked.getTime() / 60_000) * 60;
-  let from = page.from - AROUND_S;
-  let to = page.to + AROUND_S;
+  let from = page.from - aroundS;
+  let to = page.to + aroundS;
   if (!page.arriveBy && minute <= page.from) from = Math.max(from, minute);
   if (page.arriveBy && minute + 60 >= page.to) to = Math.min(to, minute + 60);
   return { ...page, from, to };
