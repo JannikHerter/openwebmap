@@ -11,6 +11,8 @@ use crate::bytes::Writer;
 /// What is sorted by. Each key once, or it doesn't matter which one of the same key comes first.
 pub type Key = (u64, u64);
 
+const MOST_RUNS: usize = 200;
+
 struct Entry {
     key: Key,
     start: usize,
@@ -45,43 +47,47 @@ impl Sorter {
         if self.list.is_empty() {
             return Ok(());
         }
+        // a program may only have so many files open
+        if self.runs.len() == MOST_RUNS {
+            let runs = std::mem::take(&mut self.runs);
+            let one = self.write(Sorted::of(runs, Vec::new(), Vec::new())?)?;
+            self.runs.push(one);
+        }
         self.list.sort_unstable_by_key(|e| (e.key, e.start));
-        let path = self.dir.join(format!("sort-{}-{:p}.tmp", self.runs.len(), self));
+        let entries = self.list.iter().map(|e| Ok((e.key, &self.data[e.start..e.start + e.len])));
+        let run = self.write(entries)?;
+        self.runs.push(run);
+        self.list.clear();
+        self.data.clear();
+        Ok(())
+    }
+
+    fn write(&self, entries: impl Iterator<Item = io::Result<(Key, impl AsRef<[u8]>)>>) -> io::Result<File> {
+        let path = self.dir.join(format!("sort-{:p}.tmp", self));
         let mut file = File::options().create(true).truncate(true).read(true).write(true).open(&path)?;
         // open it stays readable, and nothing is left behind, whatever happens
         fs::remove_file(&path)?;
         let mut out = zstd::stream::write::Encoder::new(BufWriter::with_capacity(1 << 20, &mut file), 1)?;
         let mut head = Writer::default();
         let mut last = 0;
-        for e in &self.list {
+        for entry in entries {
+            let (key, data) = entry?;
             head.0.clear();
-            head.u(e.key.0 - last);
-            head.u(e.key.1);
-            head.u(e.len as u64);
-            last = e.key.0;
+            head.u(key.0 - last);
+            head.u(key.1);
+            head.u(data.as_ref().len() as u64);
+            last = key.0;
             out.write_all(&head.0)?;
-            out.write_all(&self.data[e.start..e.start + e.len])?;
+            out.write_all(data.as_ref())?;
         }
         out.finish()?.flush()?;
         file.rewind()?;
-        self.runs.push(file);
-        self.list.clear();
-        self.data.clear();
-        Ok(())
+        Ok(file)
     }
 
     pub fn sorted(mut self) -> io::Result<Sorted> {
         self.list.sort_unstable_by_key(|e| (e.key, e.start));
-        let mut runs = Vec::new();
-        for file in self.runs {
-            runs.push(Run::File { file: Box::new(open(file)?), last: 0 });
-        }
-        runs.push(Run::Memory { data: self.data, list: self.list.into_iter() });
-        let mut sorted = Sorted { next: BinaryHeap::new(), runs };
-        for run in 0..sorted.runs.len() {
-            sorted.pull(run)?;
-        }
-        Ok(sorted)
+        Sorted::of(self.runs, self.data, self.list)
     }
 }
 
@@ -138,6 +144,20 @@ pub struct Sorted {
 }
 
 impl Sorted {
+    /// `list`: sorted.
+    fn of(files: Vec<File>, data: Vec<u8>, list: Vec<Entry>) -> io::Result<Sorted> {
+        let mut runs = Vec::new();
+        for file in files {
+            runs.push(Run::File { file: Box::new(open(file)?), last: 0 });
+        }
+        runs.push(Run::Memory { data, list: list.into_iter() });
+        let mut sorted = Sorted { next: BinaryHeap::new(), runs };
+        for run in 0..sorted.runs.len() {
+            sorted.pull(run)?;
+        }
+        Ok(sorted)
+    }
+
     fn pull(&mut self, run: usize) -> io::Result<()> {
         if let Some((key, data)) = self.runs[run].next()? {
             self.next.push(Reverse((key, run, data)));

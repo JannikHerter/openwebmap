@@ -97,8 +97,13 @@ pub fn take(
     Ok(taken)
 }
 
-/// The archive a store's tiles were drawn with. Another one, even at the same place, would mix the two.
+/// The archive a store's tiles were drawn with. Another one, even at the same place, would mix the two, and so would
+/// another version of this program.
 pub fn open_base(store: &Store) -> io::Result<Option<Base>> {
+    if store.kv.tiles.as_ref().is_some_and(|from| from.format != tiles::FORMAT) {
+        let dir = store.kv.dir().display();
+        return Err(broken(format!("another version drew the tiles of {dir}: draw them all again")));
+    }
     let base = store.kv.tiles.as_ref().and_then(|from| from.base.as_ref());
     let Some((fingerprint, path)) = base else { return Ok(None) };
     let base = Base::open(Path::new(path))?;
