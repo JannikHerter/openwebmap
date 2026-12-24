@@ -1,0 +1,23 @@
+# The transit service's live feeds across a restart: main and a commit (trial/restart.run: two hashes).
+name: Trial - live feeds across a restart
+on:
+  push:
+    branches: [t3/transit-countries-trial]
+    paths: [trial/restart.run]
+permissions: { contents: read }
+defaults: { run: { shell: bash } }
+jobs:
+  restart:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - id: c
+        run: read -r A B <trial/restart.run; echo "a=$A" >>"$GITHUB_OUTPUT"; echo "b=$B" >>"$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { ref: "${{ steps.c.outputs.a }}", path: a, persist-credentials: false }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { ref: "${{ steps.c.outputs.b }}", path: b, persist-credentials: false }
+      - run: bash trial/restart.sh a main
+      - run: bash trial/restart.sh b branch
