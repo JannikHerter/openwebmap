@@ -21,7 +21,7 @@ jobs:
       max-parallel: 2
       matrix:
         include:
-          - { slot: 0, id: at, cc: at, pbf: austria, dump: austria, boxes: "wien:16.25,48.10,16.55,48.30 tirol:11.00,47.15,11.75,47.45 wald:15.00,48.45,15.65,48.90" }
+          - { slot: 0, id: at, cc: at, pbf: austria, dump: austria, boxes: "wien:16.25,48.10,16.55,48.30 tirol:11.00,47.15,11.75,47.45 wald:15.00,48.45,15.65,48.90 kaernten:13.30,46.75,13.90,47.15 muehl:14.40,48.35,14.75,48.65" }
     env:
       DAY: "261219"
     steps:
