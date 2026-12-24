@@ -204,12 +204,16 @@ const LOOKALIKE =
 /** Something else that has the dish in its name: "Pizzabrot", "Steakhouse Fries", "Mango-Curry-Dip". */
 const MADE_WITH =
   /(?<!\p{L})(pizza[- ]?|(curry|burger|kebab|döner|steak|salat|suppen|nudel)-?)(wurst|brot|brötchen|so(ß|ss)e|sauce|gewürz|teig|dressing|mayo|ketchup)\p{L}*|(?<!\p{L})steak ?(house)?[- ]?(pommes|fries)(?!\p{L})|(?<!\p{L})curry([- ]\p{L}+)?[- ](wurst|sausage|butter|dip|dressing|so(ß|ss)e|sauce|mayo|ketchup)\p{L}*/giu;
+/** Something else whose name only ends in the dish: "Seelachs" is no "Lachs", "Leberkäse" no "Käse". */
+const NAMESAKE =
+  /seelachs|(leber|fleisch)k[äa]se?|(flamm|pfann|reibe|zwiebel|kartoffel|eier|speck|lauch|spinat|krabben|pizza)kuchen|(dampf|schupf)nudel|(aard|sinaas|granaat)appel|pineapple|(matcha|chai|golden|goldene|kurkuma)[- ]latte/giu;
+const plainly = (text: string) => text.replace(MADE_WITH, " ").replace(NAMESAKE, " ");
 /** Whether a text names the dish. */
 function serves(text: string, dish: string): boolean {
-  const whole = remember(WHOLE, dish, () => dish.replace(MADE_WITH, "") !== dish);
+  const whole = remember(WHOLE, dish, () => plainly(dish) !== dish);
   const [food, plain] = remember(FOOD, text, () => {
     const food = text.replace(LOOKALIKE, " ");
-    return [words(food), words(food.replace(MADE_WITH, " "))] as const;
+    return [words(food), words(plainly(food))] as const;
   });
   return speaks(whole ? food : plain, dish);
 }
@@ -227,7 +231,7 @@ function remember<T>(known: Map<string, T>, key: string, read: () => T): T {
 const hasDish = (d: Dish, dish: string[]) => dish.some((w) => serves(`${d.name} ${d.text}`, w));
 /** What a line is, without what comes with it: "Burger mit Salat, Tomate" is a burger. */
 const headOf = (name: string) =>
-  name.split(/\s(?:mit|with|met|avec|dazu)\s|\s[-–]\s|(?<=\p{L}{3}),\s/iu)[0] ?? name;
+  name.split(/\s(?:mit|with|met|avec|dazu)\s|\s[-–/]\s|(?<=\p{L}{3}),\s/iu)[0] ?? name;
 
 /** Called that, rather than served with it; not the children's portion if there is another. */
 function withDish(menu: Dish[], dish: string[]): Dish[] {
@@ -278,17 +282,23 @@ const COFFEE = [
   /cappuccino/i,
   /espresso|crema/i,
 ];
+const CAKE = /kuchen|torte(?!ll)|cake|taart|gebak(?!k)|g[âa]teau/iu;
+/** "Flammkuchen", "Pancakes": they are called cakes, and are none. */
+const SAVOURY =
+  /(flamm|pfann|reibe|zwiebel|kartoffel|eier|speck|lauch|spinat|gem[üu]se|fisch|krabben|pizza)kuchen|(pan|hot|fish|crab|rice)[- ]?cakes?|(hartige|groente)[- ]?taart/giu;
 /** What the price is about, if something other than a main dish is wished for. */
 const SORTS: Array<[TraitId[], (d: Dish) => boolean]> = [
   [["breakfast", "brunch"], (d) => d.course === "breakfast" && d.price >= 3],
   [["kidsMenu"], (d) => d.course === "kids"],
-  [["cake"], (d) => /kuchen|torte|cake|taart|gebak|g[âa]teau/iu.test(d.name)],
+  [["cake"], (d) => CAKE.test(d.name.replace(SAVOURY, " "))],
 ];
 /** So many (or so large a share) have to fit the budget: one soup doesn't make a place cheap. */
 const ENOUGH = 3;
 
-const SIDES = /^(salat|salad|sla$|pommes|frites|fries|reis$|rice|rijst|riz$|brot$|bread|pain$)/i;
-const AS_SIDE = /(?<!\p{L})(als|as a|comme) (beilage|side|bijgerecht|accompagnement)/iu;
+const SIDES =
+  /^(salat|salad|sla$|pommes|frites|fries|reis$|rice|rijst|riz$|brot$|bread|pain$|curr(y|ys|ies)$)|\p{L}(salate?|salade|salad)$/iu;
+const AS_SIDE =
+  /(?<!\p{L})(als|as a|comme) (beilage|side|bijgerecht|accompagnement)|^(reis|pommes|brot|rice|fries) ?\//iu;
 
 function checkPrice(place: Known, price: AskPrice, stop: AskStop, now: Date): Says {
   if (price.of === "entry") {

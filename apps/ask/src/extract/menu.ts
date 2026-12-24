@@ -218,8 +218,11 @@ export function extractMenu(doc: Doc): Dish[] {
         continue;
       }
       const surcharge =
-        SURCHARGE.test(line.slice(at, m.index)) ||
-        /^\s*(€|euro?)?\s*(mehr|extra|more|en plus|aufpreis)(?!\p{L})/iu.test(
+        // ("Frühstück Plus 12,50 €" is called that)
+        (SURCHARGE.test(line.slice(at, m.index)) &&
+          !/\p{L} Plus[\s:]*(€|EUR)?\s*$/u.test(line.slice(at, m.index))) ||
+        // (but "12,90 € Mehr erfahren", "8,50 € extra Käse 1,50 €")
+        /^\s*(€|euro?)?\s*(mehr|extra|more|en plus|aufpreis)\s*([.,;:!)*|]|(für|for|voor|pour|bij)(?!\p{L})|$)/iu.test(
           line.slice(m.index + m[0].length),
         );
       const before = clean(line.slice(at, m.index));
@@ -245,7 +248,10 @@ export function extractMenu(doc: Doc): Dish[] {
       if (surcharge) continue;
       if (TIME_OR_DATE.test(name)) continue;
       // (a line with a price of its own: this one is something else's)
-      if (/\d[.,]\d\d\s?€/.test(name)) continue;
+      // ("Matcha latte 5.90 · 1.00", but "Aperol Spritz 2,10" has allergens)
+      if (/\d[.,]\d\d\s?€|\s\d{1,2}\.\d\d$/.test(name)) continue;
+      // ("Ohne Beilagen erhältst Du 2,90": that much less)
+      if (/(erh[äa]lt(st)?|bekommst|spar(st|en)) (du|sie|ihr)?$/i.test(name)) continue;
       if (SIZE.test(name) && heading) name = `${heading} ${name}`;
       const bareName = name
         .replace(VEGAN, "")

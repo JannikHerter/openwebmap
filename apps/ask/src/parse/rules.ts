@@ -404,6 +404,9 @@ function isToPark(p: Piece, front: Piece | undefined, before: Piece | undefined)
 /** Out of doors, where a "Bank" is there to sit on. */
 const GREEN = /^(leisure=(park|playground|garden|nature_reserve)|natural=|water|tourism=viewpoint)/;
 
+const isWhat = (p: Piece | undefined) =>
+  ["kind", "cuisine", "dish", "trait"].some((is) => has(p, is as "kind"));
+
 /** The longest known phrase first, from left to right. */
 function pieces(asked: Token[]): Piece[] {
   const tokens = withTowns(asked);
@@ -463,6 +466,9 @@ function pieces(asked: Token[]): Piece[] {
       const bench = WITH.test(front) || (ARTICLE.test(front) && WITH.test(before));
       p.meanings = bench ? [{ is: "kind", find: ["amenity=bench"] }] : [];
     }
+    // "and a bar?": an article, and not what is left of "à"
+    else if (p.words.length === 1 && p.words[0]?.raw.toLowerCase() === "a" && isWhat(out[i + 1]))
+      p.meanings = p.meanings.filter((m) => m.is !== "loc");
   }
   return out;
 }
@@ -1782,6 +1788,22 @@ function readStop(
       i += 1 + city;
       continue;
     }
+    // "une pizza au thon", "une glace au chocolat": what is in it, and no place
+    const had = parts[i - 1];
+    if (
+      word === "au" &&
+      had &&
+      (isFare(had, lexicon) || has(had, "kind")?.find.join() === "amenity=ice_cream") &&
+      next &&
+      !speaks(next) &&
+      !next.words[0]?.capital &&
+      !PLACE_WORDS.has(next.words[0]?.text ?? "") &&
+      !townAt(parts, i + 1, lexicon)
+    ) {
+      left.push(rawOf([p, next]));
+      i++;
+      continue;
+    }
     // "in Ulm", "am Münster": a name follows (known words are none, "in the evening")
     // ("à" is one, the English "a" isn't)
     const bare = bareLoc(p);
@@ -2281,7 +2303,10 @@ function readSpoken(
     // ("under €10" after a museum is about that museum)
     const base = first.find.length || stops.length > 1 ? first.find : before;
     const of: AskPrice["of"] =
-      named === "coffee" && first.traits.every((t) => t.id === "cake")
+      named === "coffee" &&
+      first.traits.every((t) => t.id === "cake") &&
+      // ("Café mit Kuchen unter 5 €": there the café is the place, and the cake costs that much)
+      !(first.traits.length && first.find.join() === "amenity=cafe")
         ? "coffee"
         : named === "entry" || (base.length && !base.some((f) => W.EATING.includes(f)))
           ? "entry"
@@ -2317,7 +2342,8 @@ function readSpoken(
     breakfast &&
     before.length > 0 &&
     !fedThere &&
-    !/(^| )(mit|with|met|avec|wo|where|waar|there|dort|daar)( |$)/.test(talk);
+    !ABOUT_IT.test(talk) &&
+    !/(^| )(mit|with|met|avec|there|dort|daar)( |$)/.test(talk);
   // "vegan" after a café is about the café, what it says to look for is only our guess
   const named = kind || first.name || first.cuisine || first.dish || first.time?.kitchen;
   const guessed = !named && before.some((f) => W.EATING.includes(f) || STAYS.test(f));
@@ -2405,11 +2431,15 @@ const WHEN = folded(
 /** "im Norden", "in the north of Ulm": the engine knows no such part of a town. */
 const TOWARDS =
   /^(der |the |het |le |l )?(norden|suden|osten|westen|north|south|east|west|noorden|zuiden|oosten|nord|sud|est|ouest)( (von|of|van|der|des|de|du|d) .*)?$/;
+/** "Essen am Kamin", "Hähnchen am Spieß", "Schnitzel in Rahmsoße": how one eats it, and not where. */
+const AT_TABLE = folded(
+  /^(der |dem |het |the )?(kamin|spie(ß|ss)|st[üu]ck|tisch|fenster|b[üu]ffet|knochen|tresen|theke|fire|fireplace|table|spit|haard|raam|tafel|feu( de bois)?|\p{L}*(so(ß|ss)e|sauce|saus|teig|panade|kruste|mantel))$/u,
+);
 /** "at most 2 km away" */
 const LIMIT = /^(most|least) /;
 const isNowhere = (name: string) => {
   const words = foldWords(name).join(" ");
-  return ANYWHERE.test(words) || WHEN.test(words) || LIMIT.test(words);
+  return ANYWHERE.test(words) || WHEN.test(words) || LIMIT.test(words) || AT_TABLE.test(words);
 };
 
 /** What one can pay to get into. */
@@ -2518,6 +2548,8 @@ function mergeTime(old: AskTime | undefined, more: AskTime, day: boolean, same: 
     if (!same || more.at || more.until || old.at === "now") return more;
     return { ...old, ...more };
   }
+  // ("dinner today at 8", "and a museum today?": that isn't about eight o'clock)
+  if (day && !same) return more;
   // ("and is it open?" about Friday is about Friday)
   if (!day && more.at === "now") return { ...old, ...(more.kitchen ? { kitchen: true } : {}) };
   const { until, ...rest } = old;
@@ -2538,6 +2570,10 @@ function isEither(old: AskStop, more: AskStop, same: boolean): boolean {
   return asks.join() === was && !old.name && !(old.dish && old.cuisine);
 }
 
+const MORNING = new Set<TraitId>(["breakfast", "brunch"]);
+const LATER_MEAL =
+  /(^| )(mittagessen|abendessen|abendbrot|lunch|dinner|supper|dejeuner|diner|souper|avondeten|middageten)( |$)/;
+
 /** The earlier query with what the new words change. */
 function merge(
   previous: AskQuery,
@@ -2557,14 +2593,29 @@ function merge(
   const { than: _then, back: was, ...before } = previous;
   const at = previous.stops.length - 1;
   const old = previous.stops[at] as AskStop;
-  const alone = !more.find.length && !more.traits.some((t) => MEALS.has(t.id));
-  let time = more.time && mergeTime(old.time, more.time, day, alone);
+  const said = fold(words);
+  const meal = more.traits.some((t) => MEALS.has(t.id));
+  // ("a restaurant tonight at 8", "and tomorrow outside?", "and Italian tomorrow?")
+  const alone =
+    !meal &&
+    (!more.find.length ||
+      (!eating && more.find.join() === W.EATING.join() && old.find.every((f) => FOODISH.has(f))));
+  // "dinner tonight", "and breakfast?": not at seven in the evening
+  const early =
+    more.traits.some((t) => !t.not && MORNING.has(t.id)) && !/(^| )(mit|with|met|avec) /.test(said);
+  const late = !!old.time?.at && old.time.at !== "now" && old.time.at >= "12:00";
+  const earlier = early && late && old.time ? { day: old.time.day } : old.time;
+  let time = more.time
+    ? mergeTime(earlier, more.time, day, alone)
+    : earlier === old.time
+      ? undefined
+      : earlier;
   // "heute bis 10 Uhr" after an evening at eight: nobody means until the next morning
   if (more.time?.until && !more.time.at && time?.at && time.at !== "now")
     if (wrongEnd(time.at, clock)) {
       const { until, optional: _too, ...rest } = more.time;
       left.push(clock.said.find((s) => s.as === "until")?.text ?? until);
-      time = mergeTime(old.time, rest, day, alone);
+      time = mergeTime(earlier, rest, day, alone);
     }
   const aim = where ?? previous.where;
   // ("Restaurant heute Abend", "und ein Hotel": that isn't about its hours)
@@ -2601,7 +2652,11 @@ function merge(
     (!same && !too && !isMeal(more.find)) ||
     ((!eats || !same) &&
       /(^| )(lieber|rather|instead|liever|plutot|statt\w*)( |$)/.test(fold(words)));
-  const traits = apart ? old.traits.filter((t) => !FOOD_TRAITS.has(t.id)) : old.traits;
+  // "breakfast tomorrow", "and dinner?": the other meal, and not both in one place
+  const later = eating && !early && !too && LATER_MEAL.test(said) && isMeal(old.find);
+  const traits = apart
+    ? old.traits.filter((t) => !FOOD_TRAITS.has(t.id))
+    : old.traits.filter((t) => !later || !(MORNING.has(t.id) || t.id === "lunchMenu"));
   const not = notToo(takenBack(old.not, more), more.not);
   const cuisine = old.cuisine?.filter((c) => !more.not?.cuisine?.includes(c));
   const stop: AskStop = {

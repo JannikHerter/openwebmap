@@ -274,6 +274,7 @@ export const CUISINES: Array<[values: string, phrases: string]> = [
  */
 export const DISHES: Array<[also: string, phrases: string]> = [
   ["burger", "burger|burgers|hamburger"],
+  ["milchkaffee", "café au lait"],
   ["sushi", "sushi"],
   ["ramen", "ramen"],
   ["pho", "pho|phở"],
