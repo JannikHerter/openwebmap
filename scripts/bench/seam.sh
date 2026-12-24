@@ -59,6 +59,7 @@ for box in again "$@"; do
     # in each piece, with the land around their ends.
     osmium extract --no-progress -s complete_ways -b "$box" "$osm/region.osm.pbf" -o "$pieces/$name/box.osm.pbf"
     osmium merge --no-progress "$pieces/$name/box.osm.pbf" "$pieces/ferries.osm.pbf" "$pieces/ports.osm.pbf" -o "$pbf"
+    area=$box
   fi
   echo "==> $name: $box, $(stat -c %s "$pbf") bytes"
   OWM_DATA="$out/data" OUT="$pieces/build" IMAGE="$image" ELEV=0 VALHALLA_EXTRACT_MOVE=1 \
