@@ -97,7 +97,6 @@ fn candidates(store: &Store, zooms: RangeInclusive<u8>) -> io::Result<BTreeSet<T
 pub struct Drawn {
     pub tiles: usize,
     pub changed: usize,
-    pub objects: usize,
 }
 
 /// `memory`: about how many bytes of tiles to hold before they are written.
@@ -169,8 +168,9 @@ pub fn build(
     draw(store, base, tiles, memory)
 }
 
-/// After `apply` and `places::update`: draws the tiles that may look different.
-pub fn update(store: &mut Store, base: Option<&Base>, delta: &Delta, min_zoom: u8) -> io::Result<Drawn> {
+/// After `apply` and `places::update`: brings what tiles are drawn from up to date, and gives the tiles that may look
+/// different.
+pub fn touched(store: &mut Store, delta: &Delta) -> io::Result<BTreeSet<TileId>> {
     let changed = {
         let mut now = Reader::new(store, context());
         let mut before = Reader::before(store, context(), delta);
@@ -178,9 +178,17 @@ pub fn update(store: &mut Store, base: Option<&Base>, delta: &Delta, min_zoom: u
         dirty::changed(&mut now, &mut before, &objects)?
     };
     far::update(store, &changed)?;
-    let tiles = dirty::tiles(&changed);
-    let drawn = draw(store, base, tiles.into_iter().filter(|t| t.z >= min_zoom), usize::MAX)?;
-    Ok(Drawn { objects: changed.len(), ..drawn })
+    Ok(dirty::tiles(&changed))
+}
+
+/// Draws those tiles again. After several changes once is enough.
+pub fn update(
+    store: &mut Store,
+    base: Option<&Base>,
+    tiles: BTreeSet<TileId>,
+    min_zoom: u8,
+) -> io::Result<Drawn> {
+    draw(store, base, tiles.into_iter().filter(|t| t.z >= min_zoom), usize::MAX)
 }
 
 /// A tile, uncompressed, for a test or a server.
