@@ -195,7 +195,7 @@ pub fn run(
                         e.tile,
                         (272 + t.nodes * 32 + t.transitions * 8 + e.index as usize * 48) / 4096,
                     ));
-                    touched.insert((n.tile, 272 / 4096 + n.index as usize * 32 / 4096));
+                    touched.insert((n.tile, (272 + n.index as usize * 32) / 4096));
                 }
                 pages += touched.len();
                 second += usize::from(relaxed && ours.is_some());

@@ -26,7 +26,22 @@ fn main() -> io::Result<()> {
     let start = Instant::now();
     let done = |what: &str| println!("{:7.1} s  {what}", start.elapsed().as_secs_f64());
 
-    let file = File::open(&args[1])?;
+    // what can fail at once does so before the long work
+    let file = File::open(&args[1]).unwrap_or_else(|e| panic!("{}: {e}", args[1]));
+    let others = option("--tables").map(|path| {
+        let bytes = std::fs::read(path).unwrap_or_else(|e| panic!("{path}: {e}"));
+        let root = option("--root").expect("--root").parse().unwrap();
+        let pack = Reader::new(&bytes, root);
+        pack.unwrap_or_else(|_| panic!("{path}: no pack of this version with its root at {root}"))
+            .into_tables()
+    });
+    let out = File::create_new(&args[2]).unwrap_or_else(|e| panic!("{}: {e}", args[2]));
+    let spill = ["shapes", "guide"].map(|x| format!("{}.{x}", args[2]));
+    let waiting = spill.each_ref().map(|path| {
+        let file = File::options().read(true).write(true).create(true).truncate(true).open(path);
+        file.unwrap_or_else(|e| panic!("{path}: {e}"))
+    });
+
     let map = unsafe { memmap2::Mmap::map(&file)? };
     let a = Archive::new(&map);
     let bbox = option("--box")
@@ -63,18 +78,18 @@ fn main() -> io::Result<()> {
         "{edges} directed edges, without {shortcuts} shortcuts; {} kinds of ways",
         kinds.ways.len()
     ));
+    if let Some((others, _)) = &others {
+        let foreign = kinds.foreign(others);
+        assert!(foreign.is_empty(), "the tables don't have these countries or states: {foreign:?}");
+    }
     drop(kinds);
     for (what, n) in oddities.iter().filter(|x| x.1 > 0) {
         println!("           {what}: {n} (with neighbours)");
     }
     println!("           turn restrictions that reach beyond the graph: {cut_off}");
 
-    let (d, t) = match option("--tables") {
-        Some(path) => {
-            let bytes = std::fs::read(path)?;
-            let root = option("--root").expect("--root").parse().unwrap();
-            Reader::new(&bytes, root).map_err(|_| io::Error::other("no pack"))?.into_tables()
-        }
+    let (d, t) = match others {
+        Some(others) => others,
         None => {
             let step = number("--train", 1);
             let mut counters: Option<[Counter; 2]> = None;
@@ -93,10 +108,7 @@ fn main() -> io::Result<()> {
     };
     done("tables");
 
-    let spill = ["shapes", "guide"].map(|x| format!("{}.{x}", args[2]));
-    let [s, g] =
-        spill.each_ref().map(|path| File::options().read(true).write(true).create_new(true).open(path));
-    let mut out = PackWriter::new(BufWriter::with_capacity(1 << 20, File::create_new(&args[2])?));
+    let mut out = PackWriter::new(BufWriter::with_capacity(1 << 20, out));
     let encode = |k: usize| -> io::Result<Vec<pack::Cell>> {
         let (g, o) = read(k);
         let more = More::new(&a, &g);
@@ -114,7 +126,7 @@ fn main() -> io::Result<()> {
             roads += x.as_ref().map_or(0, |x| x.roads.len());
             shapes += x.as_ref().map_or(0, |x| x.shapes.len());
         });
-        pack::write(&mut out, &d, &t, option("--name").unwrap_or("try"), cells, [s?, g?])?;
+        pack::write(&mut out, &d, &t, option("--name").unwrap_or("try"), cells, waiting)?;
         out.finish()
     })?;
     spill.iter().try_for_each(std::fs::remove_file)?;
