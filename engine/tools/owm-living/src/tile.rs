@@ -28,6 +28,8 @@ use crate::schema::post::{self, Step};
 
 /// The widest buffer the schema has, in pixels (names of lakes).
 const WIDEST_BUFFER: f64 = 128.0;
+/// Nearly everything has at most this one. Reading as far as the widest for all would be four times the tile.
+pub const NARROW_BUFFER: f64 = 8.0;
 /// Tile steps per pixel.
 const STEPS: f64 = EXTENT as f64 / 256.0;
 
@@ -93,8 +95,13 @@ pub fn pixels(z: u8, pixels: f64) -> f64 {
     pixels * (1u64 << (32 - z)) as f64 / 256.0
 }
 
+/// How far out of a tile a feature is drawn, in pixels.
+pub fn buffer_at(feature: &Feature, z: u8) -> f64 {
+    feature.grid.and_then(|grid| grid.buffer_at(z)).unwrap_or(feature.buffer)
+}
+
 pub fn buffer_of(feature: &Feature, z: u8) -> i64 {
-    pixels(z, feature.grid.and_then(|grid| grid.buffer_at(z)).unwrap_or(feature.buffer)) as i64
+    pixels(z, buffer_at(feature, z)) as i64
 }
 
 /// A feature inside the tile.
@@ -186,17 +193,20 @@ pub fn render(reader: &mut Reader, tile: TileId) -> io::Result<Vec<u8>> {
             }
         }
     } else {
-        for cell in reader.cells_near(wide.bounds()) {
+        let narrow = tile.window(pixels(tile.z, NARROW_BUFFER) as i64);
+        for cell in reader.cells_near(narrow.bounds()) {
             let listing = reader.listing(cell)?;
             let items = listing.items.iter().filter(|i| i.id.kind != Kind::Relation);
-            for item in items.filter(|i| wide.touches(i.bounds)) {
+            for item in items.filter(|i| narrow.touches(i.bounds)) {
                 for (n, drawing) in reader.item_drawings(&listing, item)?.iter().enumerate() {
-                    add(item.id, n, drawing);
+                    if !far::is_apart(item.id, &drawing.feature) {
+                        add(item.id, n, drawing);
+                    }
                 }
             }
         }
-        for block in far::areas_near(reader.store, wide.bounds()) {
-            for (object, n, _, drawing) in reader.areas(block)?.iter().filter(|a| wide.touches(a.2)) {
+        for block in far::apart_near(reader.store, wide.bounds()) {
+            for (object, n, _, drawing) in reader.apart(block)?.iter().filter(|a| wide.touches(a.2)) {
                 add(*object, *n as usize, drawing);
             }
         }

@@ -70,11 +70,11 @@ pub struct Reader<'a> {
     relations: HashMap<u64, Rc<Relations>>,
     listings: HashMap<Cell, Rc<Listing>>,
     far: HashMap<u64, Rc<Entries>>,
-    areas: HashMap<u64, Rc<Areas>>,
+    apart: HashMap<u64, Rc<Apart>>,
 }
 
-/// A block of relations, put together: which object's how manieth drawing, where, and the drawing.
-pub type Areas = Vec<(ObjId, u32, Bounds, Rc<Drawing>)>;
+/// A block of what is kept apart: the object, its how manieth drawing it is, where, and the drawing.
+pub type Apart = Vec<(ObjId, u32, Bounds, Rc<Drawing>)>;
 
 /// More blocks than this are thrown away together, so that a long run doesn't fill the memory.
 const MOST_CELLS: usize = 256;
@@ -111,7 +111,7 @@ impl<'a> Reader<'a> {
             relations: HashMap::new(),
             listings: HashMap::new(),
             far: HashMap::new(),
-            areas: HashMap::new(),
+            apart: HashMap::new(),
         }
     }
 
@@ -301,8 +301,8 @@ impl<'a> Reader<'a> {
         cached(&mut self.far, MOST_CELLS, block, || far::read(self.store, block))
     }
 
-    pub fn areas(&mut self, block: u64) -> io::Result<Rc<Areas>> {
-        cached(&mut self.areas, MOST_CELLS, block, || {
+    pub fn apart(&mut self, block: u64) -> io::Result<Rc<Apart>> {
+        cached(&mut self.apart, MOST_CELLS, block, || {
             let entries = far::read(self.store, block)?;
             Ok(entries.into_iter().filter_map(|((id, n), d)| Some((id, n, bounds(&d.form)?, d))).collect())
         })
