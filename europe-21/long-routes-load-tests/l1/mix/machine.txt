@@ -1,0 +1,8 @@
+4 CPUs (AMD EPYC 9V74 80-Core Processor), 15983 MB
+disk, random 4k reads, 4 at a time: 81 MB/s, 19991/s, p50 0.12 ms, p99 0.91 ms
+disk, random 128k reads, 4 at a time: 425 MB/s, 3243/s, p50 0.25 ms, p99 13.04 ms
+30G	data/valhalla/valhalla_tiles.tar
+2.6G	data/valhalla/traffic.tar
+20G	data/valhalla/lower-bounds
+2.1G	data/transit/live
+16G	data/geocoder/index

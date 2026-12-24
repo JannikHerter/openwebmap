@@ -1,0 +1,8 @@
+4 CPUs (Intel(R) Xeon(R) 6975P-C), 15700 MB
+disk, random 4k reads, 4 at a time: 176 MB/s, 43060/s, p50 0.09 ms, p99 0.13 ms
+disk, random 128k reads, 4 at a time: 572 MB/s, 4369/s, p50 1.1 ms, p99 1.33 ms
+30G	data/valhalla/valhalla_tiles.tar
+2.6G	data/valhalla/traffic.tar
+20G	data/valhalla/lower-bounds
+2.1G	data/transit/live
+16G	data/geocoder/index

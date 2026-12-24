@@ -1,0 +1,32 @@
+Model name:                              AMD EPYC 9V74 80-Core Processor
+7.0.0-1024-azure
+mkfs.erofs (erofs-utils) 1.9
+NAME           SIZE ROTA TYPE MOUNTPOINT
+nvme0n1        150G    0 disk 
+├─nvme0n1p1  148.9G    0 part /
+├─nvme0n1p13  1023M    0 part /boot
+├─nvme0n1p14     4M    0 part 
+└─nvme0n1p15   106M    0 part /boot/efi
+Filesystem      Size  Used Avail Use% Mounted on
+/dev/root       145G   25G  120G  18% /
+data/valhalla:
+total 33761480
+-rw-r--r-- 1 runner runner        1066 Dec 24 02:53 admins.regions
+-rw-r--r-- 1 runner runner   143998976 Dec 24 00:37 admins.sqlite
+-rw-r--r-- 1 runner runner     2740486 Dec 24 02:08 default_speeds.json
+drwxr-xr-x 2 runner runner        4096 Dec 24 17:44 lower-bounds
+-rw-r--r-- 1 runner runner        1088 Dec 24 00:10 region.inputs
+-rw-r--r-- 1 runner runner   123133952 Dec 24 00:37 timezones.sqlite
+-rw-r--r-- 1 runner runner  2785679360 Dec 24 02:53 traffic.tar
+-rw-r--r-- 1 runner runner        9885 Dec 24 08:13 valhalla.json
+-rw-r--r-- 1 runner runner 31516160000 Dec 24 02:53 valhalla_tiles.tar
+
+data/valhalla/lower-bounds:
+total 20689824
+-rw-r--r-- 1 runner runner 4358350780 Dec 24 03:51 bicycle-city.bounds
+-rw-r--r-- 1 runner runner 4350334972 Dec 24 04:11 bicycle-electric.bounds
+-rw-r--r-- 1 runner runner 4444061044 Dec 24 04:56 bicycle-mountain.bounds
+-rw-r--r-- 1 runner runner 4329383008 Dec 24 04:30 bicycle-road.bounds
+-rw-r--r-- 1 runner runner 3704218532 Dec 24 03:32 road.bounds
+Filesystem      Size  Used Avail Use% Mounted on
+/dev/root       145G   97G   49G  67% /

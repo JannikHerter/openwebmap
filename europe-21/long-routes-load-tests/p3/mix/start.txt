@@ -1,0 +1,39 @@
+ Container openwebmap-places-1 Started 
+ Container openwebmap-traffic-1 Started 
+ Container openwebmap-gateway-1 Started 
+    gateway answers after 1 s
+    motis answers after 1 s
+    transit answers after 2 s
+    valhalla answers after 2 s
+    places answers after 2 s
+    geocoder answers after 2 s
+    traffic answers after 6 s
+==> 15:08:01 up in 6 s; Node services hold 181 MB, ballast 1126 MB [disk free: 40G]
+ Container openwebmap-valhalla-1 Started 
+ Container openwebmap-transit-1 Started 
+ Container openwebmap-geocoder-1 Started 
+    motis answers after 1 s
+    gateway answers after 1 s
+    geocoder answers after 2 s
+    valhalla answers after 2 s
+    places answers after 3 s
+    transit answers after 3 s
+    traffic answers after 6 s
+==> 15:08:27 up in 6 s; Node services hold 183 MB, ballast 1124 MB [disk free: 40G]
+after mix:
+2026-12-24 15:08:28.642710370 [32;1m[INFO][0m Lower bounds /custom_files/lower-bounds/road.bounds: 107777129 vertices
+2026-12-24 15:08:29.673763374 [32;1m[INFO][0m Lower bounds /custom_files/lower-bounds/bicycle-city.bounds: 119860417 vertices
+in the file cache, GB: level 0 0.77 of 1.01, level 1 1.56 of 3.34, level 2 5.54 of 27.16, bicycle-city bounds 0.14 of 4.36, bicycle-electric bounds 0.00 of 4.35, bicycle-mountain bounds 0.00 of 4.44, bicycle-road bounds 0.00 of 4.33, road bounds 0.56 of 3.70; together 8.58
+                                first  again   CPU  reads    MB  server's disk
+auto lisboa helsinki            2.55s  0.79s  0.95  25290   104    7.0 s  4461 km
+auto london roma                3.86s  1.37s  1.17  42556   174   11.8 s  1880 km
+auto edinburgh bucuresti        4.28s  2.33s  1.41  40124   164   11.2 s  3222 km
+auto dublin warszawa            2.68s  0.74s  0.95  26886   110    7.5 s  2250 km
+auto madrid athina              4.23s  0.79s  1.03  57253   235   15.9 s  3668 km
+auto oslo palermo               2.18s  0.76s  0.75  29949   123    8.3 s  3411 km
+auto stockholm milano           2.36s  1.27s  0.83  25482   104    7.1 s  2102 km
+auto porto krakow               3.14s  3.44s  0.92  41606   170   11.6 s  3091 km
+auto tallinn sofia              4.52s  2.25s  1.06  52513   215   14.6 s  2562 km
+truck malaga vilnius            5.08s  5.61s  1.41  57711   236   16.0 s  3835 km
+truck roma oslo                 6.27s  3.73s  1.23  58890   241   16.4 s  2701 km
+bicycle konstanz maastricht   120.10s  8.08s 15.461291574  5290  359.1 s  FAILED timed out

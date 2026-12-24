@@ -1,0 +1,8 @@
+4 CPUs (AMD EPYC 7763 64-Core Processor), 15983 MB
+disk, random 4k reads, 4 at a time: 79 MB/s, 19495/s, p50 0.13 ms, p99 0.37 ms
+disk, random 128k reads, 4 at a time: 428 MB/s, 3265/s, p50 0.24 ms, p99 38.01 ms
+13G	data/valhalla/valhalla_tiles.tar
+2.6G	data/valhalla/traffic.tar
+14G	data/valhalla/lower-bounds
+2.1G	data/transit/live
+16G	data/geocoder/index

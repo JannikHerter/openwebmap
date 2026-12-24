@@ -1,0 +1,37 @@
+ Container openwebmap-geocoder-1 Started 
+ Container openwebmap-valhalla-1 Started 
+ Container openwebmap-transit-1 Started 
+    valhalla answers after 2 s
+    geocoder answers after 2 s
+    motis answers after 2 s
+    gateway answers after 2 s
+    transit answers after 2 s
+    places answers after 2 s
+    traffic answers after 8 s
+==> 15:38:12 up in 8 s; Node services hold 178 MB, ballast 1129 MB [disk free: 68G]
+ Container openwebmap-traffic-1 Started 
+ Container openwebmap-motis-1 Started 
+ Container openwebmap-valhalla-1 Started 
+    gateway answers after 3 s
+    motis answers after 3 s
+    valhalla answers after 4 s
+    geocoder answers after 4 s
+    transit answers after 4 s
+    places answers after 4 s
+    traffic answers after 6 s
+==> 15:38:39 up in 6 s; Node services hold 175 MB, ballast 1132 MB [disk free: 68G]
+after de nl be lu at ch li fr mc dk cz si:
+2026-12-24 15:38:42.779937520 [32;1m[INFO][0m Lower bounds /custom_files/lower-bounds/road.bounds: 49075272 vertices
+2026-12-24 15:38:44.437814207 [32;1m[INFO][0m Lower bounds /custom_files/lower-bounds/bicycle-city.bounds: 54948220 vertices
+in the file cache, GB: level 0 0.36 of 0.39, level 1 0.85 of 1.53, level 2 3.17 of 12.43, bicycle-city bounds 0.18 of 2.03, bicycle-electric bounds 0.00 of 2.02, bicycle-mountain bounds 0.00 of 2.07, bicycle-road bounds 0.00 of 2.01, road bounds 0.56 of 1.69; together 5.11
+                                first  again   CPU  reads    MB  server's disk
+auto brest kobenhavn            1.86s  0.50s  0.66   6895    72    2.1 s  1770 km
+auto amsterdam nice             0.38s  0.27s  0.27     70     5    0.0 s  1395 km
+auto marseille aarhus           0.90s  0.51s  0.59   1588    11    0.5 s  1818 km
+auto bordeaux praha             1.03s  0.36s  0.45   3523    24    1.0 s  1567 km
+auto hamburg ljubljana          0.56s  0.46s  0.47    388    30    0.2 s  1201 km
+auto lille graz                 0.28s  0.26s  0.27     36     3    0.0 s  1215 km
+auto toulouse berlin            0.41s  0.39s  0.39     71     2    0.0 s  1711 km
+truck brno nantes               1.33s  0.43s  0.51   3413    19    1.0 s  1611 km
+truck lyon hamburg              0.28s  0.27s  0.28     57     6    0.0 s  1181 km
+bicycle konstanz maastricht    12.87s  4.33s  5.33  29903   397    9.5 s  592 km

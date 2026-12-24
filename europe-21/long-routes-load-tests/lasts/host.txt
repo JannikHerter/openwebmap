@@ -1,0 +1,42 @@
+Model name:                              Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz
+7.0.0-1024-azure
+mkfs.erofs (erofs-utils) 1.9
+NAME      SIZE ROTA TYPE MOUNTPOINT
+sda       150G    1 disk 
+├─sda1  148.9G    1 part /
+├─sda13  1023M    1 part /boot
+├─sda14     4M    1 part 
+└─sda15   106M    1 part /boot/efi
+Filesystem      Size  Used Avail Use% Mounted on
+/dev/root       145G   25G  120G  18% /
+data/valhalla:
+total 28979800
+-rw-r--r-- 1 runner runner        1066 Dec 24 02:53 admins.regions
+-rw-r--r-- 1 runner runner   143998976 Dec 24 00:37 admins.sqlite
+-rw-r--r-- 1 runner runner     2740486 Dec 24 02:08 default_speeds.json
+drwxr-xr-x 2 runner runner        4096 Dec 24 08:13 lower-bounds
+drwxr-xr-x 2 root   root           277 Jan  1  1970 packed
+-rw-r--r-- 1 runner runner 26619719680 Dec 24 08:09 packed.erofs
+-rw-r--r-- 1 runner runner        1088 Dec 24 00:10 region.inputs
+-rw-r--r-- 1 runner runner   123133952 Dec 24 00:37 timezones.sqlite
+-rw-r--r-- 1 runner runner  2785679360 Dec 24 02:53 traffic.tar
+-rw-r--r-- 1 runner runner        9885 Dec 24 08:13 valhalla.json
+lrwxrwxrwx 1 runner runner          25 Dec 24 08:13 valhalla_tiles.tar -> packed/valhalla_tiles.tar
+
+data/valhalla/lower-bounds:
+total 0
+lrwxrwxrwx 1 runner runner 42 Dec 24 08:13 bicycle-city.bounds -> ../packed/lower-bounds.bicycle-city.bounds
+lrwxrwxrwx 1 runner runner 46 Dec 24 08:13 bicycle-electric.bounds -> ../packed/lower-bounds.bicycle-electric.bounds
+lrwxrwxrwx 1 runner runner 46 Dec 24 08:13 bicycle-mountain.bounds -> ../packed/lower-bounds.bicycle-mountain.bounds
+lrwxrwxrwx 1 runner runner 42 Dec 24 08:13 bicycle-road.bounds -> ../packed/lower-bounds.bicycle-road.bounds
+lrwxrwxrwx 1 runner runner 34 Dec 24 08:13 road.bounds -> ../packed/lower-bounds.road.bounds
+-rw-r--r-- 1 root root 31516160000 Dec 24 02:53 data/valhalla/valhalla_tiles.tar
+
+data/valhalla/lower-bounds:
+total 12389180
+-rw-r--r-- 1 root root 4358350780 Dec 24 03:51 bicycle-city.bounds
+-rw-r--r-- 1 root root 4350334972 Dec 24 04:11 bicycle-electric.bounds
+-rw-r--r-- 1 root root 4444061044 Dec 24 04:56 bicycle-mountain.bounds
+-rw-r--r-- 1 root root 4329383008 Dec 24 04:30 bicycle-road.bounds
+-rw-r--r-- 1 root root 3704218532 Dec 24 03:32 road.bounds
+in the file cache, GB: level 0 0.00 of 1.01, level 1 0.00 of 3.34, level 2 0.00 of 27.16, bicycle-city bounds 0.00 of 4.36, bicycle-electric bounds 0.00 of 4.35, bicycle-mountain bounds 0.00 of 4.44, bicycle-road bounds 0.00 of 4.33, road bounds 0.00 of 3.70; together 0.00

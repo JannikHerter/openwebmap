@@ -1,0 +1,51 @@
+15:34:12
+in the file cache, GB: level 0 0.03 of 1.01, level 1 0.32 of 3.34, level 2 0.13 of 27.16, bicycle-city bounds 0.00 of 4.36, bicycle-electric bounds 0.00 of 4.35, bicycle-mountain bounds 0.00 of 4.44, bicycle-road bounds 0.00 of 4.33, road bounds 0.00 of 3.70; together 0.49
+anon 175181824 file 46620672 workingset_refault_file 0
+15:35:12
+in the file cache, GB: level 0 0.55 of 1.01, level 1 0.99 of 3.34, level 2 2.68 of 27.16, bicycle-city bounds 0.12 of 4.36, bicycle-electric bounds 0.00 of 4.35, bicycle-mountain bounds 0.00 of 4.44, bicycle-road bounds 0.00 of 4.33, road bounds 0.55 of 3.70; together 4.88
+anon 628097024 file 4814880768 workingset_refault_file 0
+15:36:12
+in the file cache, GB: level 0 0.64 of 1.01, level 1 1.13 of 3.34, level 2 3.24 of 27.16, bicycle-city bounds 0.12 of 4.36, bicycle-electric bounds 0.00 of 4.35, bicycle-mountain bounds 0.00 of 4.44, bicycle-road bounds 0.00 of 4.33, road bounds 0.66 of 3.70; together 5.80
+anon 815611904 file 5792370688 workingset_refault_file 0
+15:37:12
+in the file cache, GB: level 0 0.69 of 1.01, level 1 1.22 of 3.34, level 2 3.65 of 27.16, bicycle-city bounds 0.16 of 4.36, bicycle-electric bounds 0.00 of 4.35, bicycle-mountain bounds 0.00 of 4.44, bicycle-road bounds 0.00 of 4.33, road bounds 0.73 of 3.70; together 6.46
+anon 1142325248 file 6489649152 workingset_refault_file 0
+15:38:12
+in the file cache, GB: level 0 0.74 of 1.01, level 1 1.37 of 3.34, level 2 4.25 of 27.16, bicycle-city bounds 0.19 of 4.36, bicycle-electric bounds 0.00 of 4.35, bicycle-mountain bounds 0.00 of 4.44, bicycle-road bounds 0.00 of 4.33, road bounds 0.91 of 3.70; together 7.45
+anon 861233152 file 7562010624 workingset_refault_file 0
+15:39:12
+in the file cache, GB: level 0 0.80 of 1.01, level 1 1.53 of 3.34, level 2 5.12 of 27.16, bicycle-city bounds 0.16 of 4.36, bicycle-electric bounds 0.00 of 4.35, bicycle-mountain bounds 0.00 of 4.44, bicycle-road bounds 0.00 of 4.33, road bounds 0.76 of 3.70; together 8.37
+anon 1323360256 file 8573444096 workingset_refault_file 39873
+15:40:13
+in the file cache, GB: level 0 0.83 of 1.01, level 1 1.64 of 3.34, level 2 5.89 of 27.16, bicycle-city bounds 0.04 of 4.36, bicycle-electric bounds 0.00 of 4.35, bicycle-mountain bounds 0.00 of 4.44, bicycle-road bounds 0.00 of 4.33, road bounds 0.24 of 3.70; together 8.65
+anon 949669888 file 8935247872 workingset_refault_file 301260
+15:41:13
+in the file cache, GB: level 0 0.79 of 1.01, level 1 1.56 of 3.34, level 2 5.32 of 27.16, bicycle-city bounds 0.10 of 4.36, bicycle-electric bounds 0.00 of 4.35, bicycle-mountain bounds 0.00 of 4.44, bicycle-road bounds 0.00 of 4.33, road bounds 0.69 of 3.70; together 8.46
+anon 1213247488 file 8651878400 workingset_refault_file 630033
+15:42:13
+in the file cache, GB: level 0 0.85 of 1.01, level 1 1.65 of 3.34, level 2 5.73 of 27.16, bicycle-city bounds 0.08 of 4.36, bicycle-electric bounds 0.00 of 4.35, bicycle-mountain bounds 0.00 of 4.44, bicycle-road bounds 0.00 of 4.33, road bounds 0.12 of 3.70; together 8.43
+anon 711700480 file 8619257856 workingset_refault_file 828390
+15:42:21
+in the file cache, GB: level 0 0.03 of 1.01, level 1 0.32 of 3.34, level 2 0.13 of 27.16, bicycle-city bounds 0.00 of 4.36, bicycle-electric bounds 0.00 of 4.35, bicycle-mountain bounds 0.00 of 4.44, bicycle-road bounds 0.00 of 4.33, road bounds 0.00 of 3.70; together 0.49
+anon 175079424 file 46751744 workingset_refault_file 0
+15:43:21
+in the file cache, GB: level 0 0.41 of 1.01, level 1 0.91 of 3.34, level 2 2.39 of 27.16, bicycle-city bounds 0.11 of 4.36, bicycle-electric bounds 0.00 of 4.35, bicycle-mountain bounds 0.00 of 4.44, bicycle-road bounds 0.00 of 4.33, road bounds 0.42 of 3.70; together 4.24
+anon 695390208 file 4141211648 workingset_refault_file 0
+15:44:21
+in the file cache, GB: level 0 0.42 of 1.01, level 1 0.96 of 3.34, level 2 2.65 of 27.16, bicycle-city bounds 0.14 of 4.36, bicycle-electric bounds 0.00 of 4.35, bicycle-mountain bounds 0.00 of 4.44, bicycle-road bounds 0.00 of 4.33, road bounds 0.45 of 3.70; together 4.62
+anon 867373056 file 4531945472 workingset_refault_file 0
+15:45:21
+in the file cache, GB: level 0 0.43 of 1.01, level 1 1.06 of 3.34, level 2 2.97 of 27.16, bicycle-city bounds 0.16 of 4.36, bicycle-electric bounds 0.00 of 4.35, bicycle-mountain bounds 0.00 of 4.44, bicycle-road bounds 0.00 of 4.33, road bounds 0.53 of 3.70; together 5.16
+anon 1138720768 file 5124870144 workingset_refault_file 0
+15:46:21
+in the file cache, GB: level 0 0.44 of 1.01, level 1 1.11 of 3.34, level 2 3.37 of 27.16, bicycle-city bounds 0.18 of 4.36, bicycle-electric bounds 0.00 of 4.35, bicycle-mountain bounds 0.00 of 4.44, bicycle-road bounds 0.00 of 4.33, road bounds 0.59 of 3.70; together 5.70
+anon 1006465024 file 5708165120 workingset_refault_file 0
+15:47:21
+in the file cache, GB: level 0 0.45 of 1.01, level 1 1.17 of 3.34, level 2 3.84 of 27.16, bicycle-city bounds 0.21 of 4.36, bicycle-electric bounds 0.00 of 4.35, bicycle-mountain bounds 0.00 of 4.44, bicycle-road bounds 0.00 of 4.33, road bounds 0.66 of 3.70; together 6.33
+anon 1201807360 file 6381785088 workingset_refault_file 0
+15:48:21
+in the file cache, GB: level 0 0.46 of 1.01, level 1 1.23 of 3.34, level 2 4.15 of 27.16, bicycle-city bounds 0.23 of 4.36, bicycle-electric bounds 0.00 of 4.35, bicycle-mountain bounds 0.00 of 4.44, bicycle-road bounds 0.00 of 4.33, road bounds 0.68 of 3.70; together 6.75
+anon 870363136 file 6821715968 workingset_refault_file 0
+15:49:21
+in the file cache, GB: level 0 0.75 of 1.01, level 1 1.48 of 3.34, level 2 4.75 of 27.16, bicycle-city bounds 0.23 of 4.36, bicycle-electric bounds 0.00 of 4.35, bicycle-mountain bounds 0.00 of 4.44, bicycle-road bounds 0.00 of 4.33, road bounds 1.06 of 3.70; together 8.28
+anon 1216098304 file 8372228096 workingset_refault_file 0

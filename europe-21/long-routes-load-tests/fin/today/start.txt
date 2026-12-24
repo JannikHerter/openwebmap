@@ -1,0 +1,35 @@
+ Container openwebmap-motis-1 Started 
+ Container openwebmap-gateway-1 Started 
+ Container openwebmap-traffic-1 Started 
+    places answers after 2 s
+    valhalla answers after 2 s
+    gateway answers after 2 s
+    geocoder answers after 2 s
+    transit answers after 2 s
+    motis answers after 2 s
+    traffic answers after 7 s
+==> 13:22:19 up in 7 s; Node services hold 178 MB, ballast 1129 MB [disk free: 69G]
+ Container openwebmap-transit-1 Started 
+ Container openwebmap-places-1 Started 
+ Container openwebmap-motis-1 Started 
+    geocoder answers after 3 s
+    motis answers after 3 s
+    gateway answers after 3 s
+    valhalla answers after 3 s
+    places answers after 3 s
+    transit answers after 3 s
+    traffic answers after 5 s
+==> 13:22:45 up in 5 s; Node services hold 179 MB, ballast 1128 MB [disk free: 69G]
+after de nl be lu at ch li fr mc dk cz si:
+in the file cache, GB: level 0 0.36 of 0.39, level 1 0.96 of 1.53, level 2 4.07 of 12.43, bicycle-city bounds 0.23 of 2.03, bicycle-electric bounds 0.00 of 2.02, bicycle-mountain bounds 0.00 of 2.07, bicycle-road bounds 0.00 of 2.01, road bounds 0.69 of 1.69; together 6.31
+                                first  again   CPU  reads    MB  server's disk
+auto brest kobenhavn            1.29s  0.57s  0.74   4002    60    1.3 s  1770 km
+auto amsterdam nice             0.35s  0.30s  0.38     37     3    0.0 s  1395 km
+auto marseille aarhus           0.64s  0.49s  0.60    254     2    0.1 s  1818 km
+auto bordeaux praha             0.57s  0.46s  0.43   1078    12    0.3 s  1567 km
+auto hamburg ljubljana          0.57s  0.52s  0.53    259    21    0.2 s  1201 km
+auto lille graz                 0.31s  0.32s  0.31     28     3    0.0 s  1215 km
+auto toulouse berlin            0.44s  0.41s  0.44     41     0    0.0 s  1711 km
+truck brno nantes               0.74s  0.48s  0.53   1728     8    0.5 s  1611 km
+truck lyon hamburg              0.32s  0.32s  0.31     48     5    0.0 s  1181 km
+bicycle konstanz maastricht     9.26s  4.11s  5.34  28622   347    9.0 s  592 km

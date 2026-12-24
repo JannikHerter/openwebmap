@@ -1,0 +1,8 @@
+4 CPUs (Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz), 15982 MB
+disk, random 4k reads, 4 at a time: 79 MB/s, 19423/s, p50 0.1 ms, p99 0.23 ms
+disk, random 128k reads, 4 at a time: 427 MB/s, 3258/s, p50 0.21 ms, p99 39.05 ms
+13G	data/valhalla/valhalla_tiles.tar
+2.6G	data/valhalla/traffic.tar
+12G	data/valhalla/lower-bounds
+2.1G	data/transit/live
+16G	data/geocoder/index

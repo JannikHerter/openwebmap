@@ -1,0 +1,51 @@
+ Container openwebmap-valhalla-1 Started 
+ Container openwebmap-gateway-1 Started 
+ Container openwebmap-transit-1 Started 
+    motis answers after 1 s
+    transit answers after 2 s
+    gateway answers after 2 s
+    geocoder answers after 2 s
+    places answers after 2 s
+    valhalla answers after 2 s
+    traffic answers after 15 s
+==> 14:52:05 up in 15 s; Node services hold 148 MB, ballast 1159 MB [disk free: 60G]
+ Container openwebmap-geocoder-1 Started 
+ Container openwebmap-valhalla-1 Started 
+ Container openwebmap-traffic-1 Started 
+    gateway answers after 2 s
+    geocoder answers after 3 s
+    motis answers after 3 s
+    valhalla answers after 3 s
+    transit answers after 3 s
+    places answers after 3 s
+    traffic answers after 15 s
+==> 14:52:41 up in 15 s; Node services hold 167 MB, ballast 1140 MB [disk free: 60G]
+after mix:
+Warm-up: 3844 MB read in 11.9 s
+2026-12-24 14:52:42.988202065 [32;1m[INFO][0m Lower bounds /custom_files/lower-bounds/road.bounds: 107777129 vertices
+2026-12-24 14:52:44.161230904 [32;1m[INFO][0m Lower bounds /custom_files/lower-bounds/bicycle-city.bounds: 119860417 vertices
+in the file cache, GB: level 0 0.80 of 1.01, level 1 1.54 of 3.34, level 2 5.39 of 27.16, bicycle-city bounds 0.00 of 4.36, bicycle-electric bounds 0.00 of 4.35, bicycle-mountain bounds 0.00 of 4.44, bicycle-road bounds 0.00 of 4.33, road bounds 0.17 of 3.70; together 7.89
+                                first  again   CPU  reads    MB  server's disk
+auto lisboa helsinki           20.57s  3.62s 20.95 362204  1523  100.9 s  4461 km
+auto london roma                5.85s  1.55s  1.83  33356   154    9.3 s  1880 km
+auto edinburgh bucuresti        7.66s  3.37s  2.36  43509   187   12.1 s  3222 km
+auto dublin warszawa            6.97s  1.69s  1.87  41046   175   11.4 s  2250 km
+auto madrid athina              8.27s  8.28s  2.10  47947   233   13.5 s  3668 km
+auto oslo palermo               5.33s  4.90s  1.49  29613   139    8.3 s  3411 km
+auto stockholm milano           7.96s  4.06s  1.89  49243   214   13.7 s  2102 km
+auto porto krakow               8.57s  7.11s  1.96  52949   244   14.8 s  3091 km
+auto tallinn sofia              7.60s  6.80s  2.34  42341   195   11.9 s  2562 km
+truck malaga vilnius            7.13s  1.39s  2.55  36419   178   10.3 s  3835 km
+truck roma oslo                 5.27s  0.77s  1.53  30026   127    8.4 s  2701 km
+bicycle konstanz maastricht    10.34s  4.23s  7.15  20773   220    6.4 s  592 km
+ Container openwebmap-places-1 Started 
+ Container openwebmap-geocoder-1 Started 
+ Container openwebmap-gateway-1 Started 
+    geocoder answers after 2 s
+    motis answers after 2 s
+    places answers after 2 s
+    transit answers after 2 s
+    valhalla answers after 2 s
+    gateway answers after 3 s
+    traffic answers after 15 s
+==> 15:15:39 up in 15 s; Node services hold 162 MB, ballast 1145 MB [disk free: 60G]
