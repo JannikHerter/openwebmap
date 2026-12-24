@@ -270,6 +270,17 @@ fn size(place: &str) -> Option<Size> {
 impl Evidence {
     pub fn new<'a>(things: impl IntoIterator<Item = &'a Thing>, groups: &[Group]) -> Evidence {
         let mut e = Evidence::default();
+        let mut groups: Vec<&Group> = groups.iter().collect();
+        groups.sort_by_key(|g| g.id);
+        for g in groups {
+            let Some(name) = g.tags.first(&["name", "addr:street"]) else { continue };
+            let name = e.words.number(name);
+            for (id, role) in &g.members {
+                if matches!(&**role, "house" | "address" | "") {
+                    e.grouped.entry(*id).or_insert(name);
+                }
+            }
+        }
         for t in things {
             let u = uses(&t.tags);
             if u.area {
@@ -286,17 +297,6 @@ impl Evidence {
             }
         }
         e.sort();
-        let mut groups: Vec<&Group> = groups.iter().collect();
-        groups.sort_by_key(|g| g.id);
-        for g in groups {
-            let Some(name) = g.tags.first(&["name", "addr:street"]) else { continue };
-            let name = e.words.number(name);
-            for (id, role) in &g.members {
-                if matches!(&**role, "house" | "address" | "") {
-                    e.grouped.entry(*id).or_insert(name);
-                }
-            }
-        }
         e
     }
 
@@ -451,7 +451,9 @@ impl Evidence {
         let town = word(&["addr:city", "addr:town", "addr:village", "addr:hamlet"]);
         let part = word(&PART);
         let postcode = word(&["addr:postcode"]);
-        let street_key = t.tags.first(&["addr:street"]).map(|s| self.words.number(&key(s)));
+        // a house in a street's relation needs no `addr:street`
+        let street = street.or(self.grouped.get(&t.id).copied());
+        let street_key = street.map(|s| key(self.words.text(s))).map(|k| self.words.number(&k));
         let place_key = t.tags.first(&["addr:place"]).map(|s| self.words.number(&key(s)));
         let rings = match &t.shape {
             // a town hall's address isn't the one of the whole town

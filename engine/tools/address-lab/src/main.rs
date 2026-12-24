@@ -16,6 +16,7 @@ use owm_address::evidence::{Size, middle};
 use owm_address::geo::{Bounds, metres_per_unit, units};
 use owm_address::importance::importance;
 use owm_address::names::key;
+use owm_address::postcodes::{self, Postcodes};
 use owm_address::thing::{Id, Tags, Thing, uses};
 use serde_json::Value;
 
@@ -34,6 +35,7 @@ const USAGE: &str = "address-lab: addresses for an OSM extract, and how good the
   pieces <store> <country> <metres>            does the map in pieces of this size give the same answers as at once?
   towns <store> <country>                      whether addresses name the municipality or the place in it
   spelled <store>                              streets that houses and roads spell differently
+  postcodes <store> <country>                  the list of postcodes, each at the middle of its houses
   roads <store>                                which kinds of road houses name as their street
   misses <register.tsv> <store> <country> <dump.jsonl> <field> <sort>
                                                where we are wrong (never from the held-back third)";
@@ -50,6 +52,7 @@ fn main() -> ExitCode {
         ["show", store, country, ref ids @ ..] => show(store, country, ids),
         ["towns", store, country] => towns(store, country),
         ["spelled", store] => spelled(store),
+        ["postcodes", store, country] => list_postcodes(store, country),
         ["tag", store, key] => tag(store, key),
         ["pieces", store, country, metres] => pieces(store, country, metres),
         ["fit", register, store, country, dump, ref rules @ ..] => fit(register, store, country, dump, rules),
@@ -252,6 +255,29 @@ fn spelled(store: &str) -> io::Result<()> {
     out.flush()
 }
 
+/// The list of postcodes with the places they are in: postcode, x, y, town.
+fn list_postcodes(store: &str, country: &str) -> io::Result<()> {
+    let (things, groups) = osm::read(Path::new(store), |_, t| uses(t).any())?;
+    let (evidence, rules) = (Evidence::new(&things, &groups), Rules::default());
+    let mut all = Postcodes::default();
+    for t in things.iter().filter(|t| t.tags.get("addr:postcode").is_some()) {
+        let Some(at) = middle(&t.shape) else { continue };
+        all.add(t, evidence.country(&evidence.around(at)).as_deref().unwrap_or(country));
+    }
+    let mut out = BufWriter::new(io::stdout().lock());
+    for (country, code, at) in all.iter() {
+        let answer = evidence.ask(&rules, &postcodes::place(code, at), country);
+        writeln!(
+            out,
+            "{country}\t{code}\t{}\t{}\t{:?}",
+            at.x,
+            at.y,
+            answer.map(|a| (a.kind, a.town, a.postcode))
+        )?;
+    }
+    out.flush()
+}
+
 fn tag(store: &str, key: &str) -> io::Result<()> {
     let mut out = BufWriter::new(io::stdout().lock());
     for t in osm::read(Path::new(store), |_, t| t.get(key).is_some())?.0 {
@@ -296,11 +322,15 @@ fn pieces(store: &str, country: &str, metres: &str) -> io::Result<()> {
     }
     let squares: Vec<_> = squares.into_values().collect();
     let different = in_parallel(&squares, |asked| {
-        let corners: Vec<_> = asked.iter().filter_map(|t| t.bounds()).flat_map(|b| [b.min, b.max]).collect();
+        let corners: Vec<_> =
+            asked.iter().filter_map(|t| t.looks_at()).flat_map(|b| [b.min, b.max]).collect();
         let Some(piece) = Bounds::of(&corners) else { return Vec::new() };
         // the other way round, so that an order that matters shows
         let needed = things.iter().rev().filter(|t| t.reach().is_some_and(|r| r.meets(piece)));
         let needed: Vec<Thing> = needed.filter_map(Thing::evidence).collect();
+        let here: BTreeSet<Id> = needed.iter().map(|t| t.id).chain(asked.iter().map(|t| t.id)).collect();
+        let groups: Vec<_> =
+            groups.iter().filter(|g| g.members().any(|m| here.contains(&m))).cloned().collect();
         let part = Evidence::new(&needed, &groups);
         let differs = |t: &&&Thing| all.ask(&rules, t, country) != part.ask(&rules, t, country);
         asked

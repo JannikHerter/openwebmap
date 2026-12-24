@@ -8,6 +8,7 @@ use crate::evidence::{
 };
 use crate::geo::{Bounds, Spot, distance2, inside, is_left, lines_distance2, metres_per_unit, units};
 use crate::names::{alike, key};
+use crate::reach::ALONG;
 use crate::thing::{Id, Shape, Tags, Thing, uses};
 
 /// Something with a name: the object that carries it, or only the text somebody wrote.
@@ -239,7 +240,7 @@ impl<'a> Case<'a> {
                 * self.metres;
             let mut near: Vec<(f64, &Witness)> = self
                 .e
-                .witnesses_near(self.at, reach + long.min(5000.0), fact)
+                .witnesses_near(self.at, reach + long.min(ALONG), fact)
                 .into_iter()
                 .map(|(_, w)| (lines_distance2(w.at, lines).sqrt() * self.metres, w))
                 .filter(|w| w.0 <= reach)
@@ -629,6 +630,7 @@ impl<'a> Case<'a> {
             Some("county" | "district") => return Kind::County,
             Some("state" | "province" | "region") => return Kind::State,
             Some("country") => return Kind::Country,
+            Some("postcode") => return Kind::Other,
             _ => {}
         }
         let green = |v| ["park", "garden", "nature_reserve", "common"].contains(&v);

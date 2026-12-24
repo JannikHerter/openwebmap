@@ -7,6 +7,8 @@ use crate::thing::{Id, Shape, Tags, Thing, uses};
 
 /// Metres in which roads and objects with an address are looked for.
 pub const NEAR: f64 = 500.0;
+/// Metres from its middle in which a road's houses are asked.
+pub const ALONG: f64 = 5_000.0;
 /// Metres in which the village or town is looked for.
 pub const FAR: f64 = 15_000.0;
 
@@ -81,8 +83,25 @@ impl Thing {
     }
 }
 
+impl Thing {
+    /// Where the object's own answer comes from: only things whose reach meets this can change it, however large the object
+    /// is. A place is asked about at its middle, a road along its line up to 5 km from the middle.
+    pub fn looks_at(&self) -> Option<Bounds> {
+        let at = middle(&self.shape)?;
+        let at = Bounds { min: at, max: at };
+        if !uses(&self.tags).road || matches!(self.shape, Shape::Point(_)) {
+            return Some(at);
+        }
+        let (road, near) = (self.bounds()?, at.wider(ALONG + 2.0 * NEAR));
+        let min = Spot { x: road.min.x.max(near.min.x), y: road.min.y.max(near.min.y) };
+        let max = Spot { x: road.max.x.min(near.max.x), y: road.max.y.min(near.max.y) };
+        Bounds::of([&at.min, &min, &max])
+    }
+}
+
 impl crate::thing::Group {
-    /// The objects whose address can depend on this relation.
+    /// The objects whose address can depend on this relation, and as they are houses, what is near them. A piece needs the
+    /// relations with a member among its evidence or among the objects it asks about.
     pub fn members(&self) -> impl Iterator<Item = Id> {
         self.members.iter().map(|m| m.0)
     }
