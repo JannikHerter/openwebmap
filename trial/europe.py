@@ -71,6 +71,20 @@ if os.environ.get("PAGES"):   # instead: the first two pages against the search'
 def clean(raw):
     try: j = json.loads(raw); j.pop("debugOutput", None); j.pop("requestParameters", None); return j
     except ValueError: return raw.decode(errors="replace")
+if os.environ.get("REASK"):   # only these, again and again: does each server give both answers, as the live data comes in?
+    import hashlib
+    seen = {}
+    for r in range(int(os.environ.get("ROUNDS", "12"))):
+        for k in os.environ["REASK"].split(","):
+            for s in servers:
+                j = clean(ask(*req[s[0], k], "")[2]); h = hashlib.sha1(json.dumps(j, sort_keys=True).encode()).hexdigest()[:6]
+                trips = " ".join(f"{i['startTime'][11:16]}-{i['endTime'][11:16]}/{i['transfers']}" for i in j["itineraries"]); live = sum(l.get("realTime", False) for i in j["itineraries"] for l in i["legs"])
+                seen.setdefault(k, {}).setdefault((h, trips, live), []).append(f"{s[0][3:]}@{r}")
+        time.sleep(20)
+    for k, v in seen.items():
+        print("==", k)
+        for (h, trips, live), who in v.items(): print("  ", h, "live legs", live, "|", trips, "|", " ".join(who))
+    sys.exit()
 res = {}; order = list(qs)
 for warm in ((True, False) if os.environ.get('WARM', '1') == '1' else (False,)):   # the first round fills the page cache
     for i, k in enumerate(order):
