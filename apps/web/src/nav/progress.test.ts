@@ -327,6 +327,25 @@ describe("snapAhead", () => {
     // behind on the way out (a wrong way, to be rerouted to the stop), not beyond the stop
     expect(Math.abs((back?.alongM ?? 0) - 105)).toBeLessThan(1.5);
   });
+  it("does not match a car that drives away from its stop beyond it on the way back", () => {
+    const at = (m: number, side = 0): LngLat => [13 + m / 68_640, 52 + side / 110_540];
+    // a new route: 200 m to the stop and back past where it was asked for
+    const turn = [at(0), at(200), at(-3000)];
+    const behind = (m: number, reached = 0) =>
+      snapAhead(turn, at(-m), 0, 50, 270, [200], undefined, reached);
+    expect(behind(30)?.alongM).toBeCloseTo(0, 0);
+    // further on it is off the route (and gets a new one)
+    expect(behind(80)?.alongM).toBeCloseTo(0, 0);
+    expect(behind(80)?.distanceM).toBeCloseTo(80, -1);
+    // … but once the stop is reached the way back is the car's
+    expect(behind(80, 1)?.alongM).toBeCloseTo(480, -1);
+    // turned round 150 m short of the stop, the way back being the other carriageway
+    const divided = [at(0), at(400), at(400, 15), at(0, 15)];
+    expect(snapAhead(divided, at(240, 15), 250, 50, 270, [400])?.alongM).toBeCloseTo(240, -1);
+    // a stop passed in a gap between two positions, on a road straight on
+    const on = snapAhead([at(0), at(1000)], at(300), 100, 50, 90, [200]);
+    expect(on?.alongM).toBeCloseTo(300, -1);
+  });
   it("searches the whole route when nothing near the last spot fits", () => {
     expect(snapAhead(outAndBack, [13.005, 52], 2700, 50)?.index).toBe(0);
   });

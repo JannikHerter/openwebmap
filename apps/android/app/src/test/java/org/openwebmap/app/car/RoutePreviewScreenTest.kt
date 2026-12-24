@@ -20,6 +20,7 @@ import org.openwebmap.app.core.api.HttpResponse
 import org.openwebmap.app.core.geo.BUILT_IN_REGION
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.setServedRegion
+import org.openwebmap.app.core.model.Fix
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.RouteOptions
 import org.openwebmap.app.car.RecordingRenderer.Camera
@@ -77,8 +78,9 @@ class RoutePreviewScreenTest : CarTest() {
     fun `the first map line starts the probes and Start waits for one complete list`() {
         val recorded = fixtureJson("route/geisingen-reutlingen-alternatives.json")
         http.routeAnswer = ok(recorded.toString())
+        location.emit(Fix(LngLat(9.402225, 48.234986), speedMps = 0.0, accuracyM = 5.0))
         renderer.ready()
-        val screen = show(RoutePreviewScreen(env, Target.Known(RUDOLFPLATZ)))
+        val screen = show(RoutePreviewScreen(env, Target.Known(RUDOLFPLATZ.copy(lngLat = LngLat(9.211414, 48.491951)))))
         // One 30 ms gateway round trip. The road lookup and all three probes are in flight.
         idle(40)
         val first = renderer.routes.single().shape
