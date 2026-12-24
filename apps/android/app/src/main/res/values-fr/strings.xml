@@ -357,6 +357,7 @@
     <string name="skySnow">neige</string>
     <string name="skyThunder">orages</string>
     <string name="speedLimit">Limitation à %1$s km/h</string>
+    <string name="speedLimitMph">Limitation à %1$s mph</string>
     <string name="spokenMetres">%1$s mètres</string>
     <string name="distanceUnits">Unités de distance</string>
     <string name="kilometres">Kilomètres</string>

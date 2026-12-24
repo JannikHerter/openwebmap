@@ -19,6 +19,12 @@ describe("licenseParts", () => {
     expect(licenseUrl("IODL 2.0")).toBe("https://www.dati.gov.it/iodl/2.0/");
   });
 
+  it("knows the Catalan government's licence", () => {
+    const url = "https://web.gencat.cat/ca/generalitat/dades-indicadors/dades-obertes/llicencies";
+    expect(licenseUrl("Llicència oberta d'ús d'informació - Catalunya")).toBe(url);
+    expect(licenseUrl("Llicència oberta d’ús d’informació – Catalunya")).toBe(url);
+  });
+
   it("links each of several licences", () => {
     expect(licenseParts("via MobiData BW (DL-DE-BY-2.0, CC BY 4.0, CC0)")).toEqual([
       "via MobiData BW (",

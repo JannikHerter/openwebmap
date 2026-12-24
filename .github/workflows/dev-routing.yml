@@ -9,7 +9,9 @@ on:
         description: Single country extract
         type: choice
         options: [luxembourg, belgium, netherlands, austria, switzerland]
+  # (once it has the `ready-to-merge` label, before that by hand)
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
     paths:
       - .github/workflows/dev-routing.yml
       - scripts/data/build-routing-valhalla.sh
@@ -20,16 +22,30 @@ permissions:
   contents: read
   actions: read
 
+concurrency:
+  # A pull request's run that skips its jobs (the `if:` of the first one, keep the two alike) has a
+  # group of its own, as in web-e2e.yml: it must not cancel one that builds.
+  group: >-
+    dev-routing-${{ (github.event_name != 'pull_request'
+    || (github.event.action == 'labeled' && github.event.label.name == 'ready-to-merge')
+    || (github.event.action != 'labeled' && contains(github.event.pull_request.labels.*.name, 'ready-to-merge')))
+    && (github.event_name == 'pull_request' && github.ref || github.run_id) || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   # a run by hand is an experiment (docs/development.md#experiments-on-githubs-runners)
   slots:
     if: github.event_name == 'workflow_dispatch'
     uses: ./.github/workflows/experiment-slots.yml
-    with: { minutes: 20 }
+    with: { minutes: 25 }
 
   routing:
     needs: slots
-    if: ${{ !cancelled() && needs.slots.result != 'failure' }}
+    if: >-
+      !cancelled() && needs.slots.result != 'failure' && (
+      github.event_name != 'pull_request' ||
+      (github.event.action == 'labeled' && github.event.label.name == 'ready-to-merge') ||
+      (github.event.action != 'labeled' && contains(github.event.pull_request.labels.*.name, 'ready-to-merge')))
     concurrency:
       group: ${{ needs.slots.outputs.slots && fromJSON(needs.slots.outputs.slots)[0] || format('routing-{0}', github.run_id) }}
       queue: max

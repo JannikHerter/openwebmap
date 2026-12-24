@@ -357,6 +357,7 @@
     <string name="skySnow">Schnee</string>
     <string name="skyThunder">Gewitter</string>
     <string name="speedLimit">Tempolimit %1$s km/h</string>
+    <string name="speedLimitMph">Tempolimit %1$s mph</string>
     <string name="spokenMetres">%1$s Metern</string>
     <string name="distanceUnits">Entfernungseinheiten</string>
     <string name="kilometres">Kilometer</string>

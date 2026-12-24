@@ -17,6 +17,7 @@ import {
   fetchPlaceDuration,
   fetchRoutes,
   forgetTabRide,
+  mphAt,
   pickVia,
   type Route,
   type RouteOptions,
@@ -571,9 +572,14 @@ describe("fetchRoutes: national borders", () => {
     if (!calaisAt || !dover) throw new Error("two ends");
     const routes = await fetchRoutes([calaisAt, dover], "auto", DEFAULT_ROUTE_OPTIONS);
     expect(routes).toHaveLength(2);
-    for (const { maneuvers, countries } of routes) {
+    for (const { maneuvers, countries, mph } of routes) {
       expect(maneuvers.map((m) => !!m.driveOnLeft)).toEqual([false, false, true, true, true, true]);
       expect(countries).toEqual(["fr", "gb"]);
+      // the signs in Kent, on both legs
+      expect([0, 2, 3, 4, 5, 6].map((i) => mphAt(mph, i))).toEqual([
+        ...[false, false],
+        ...[true, true, true, true],
+      ]);
     }
   });
 
@@ -606,6 +612,7 @@ describe("fetchRoutes: national borders", () => {
     const [route] = await fetchRoutes([limassol, akrotiri], "auto", DEFAULT_ROUTE_OPTIONS);
     expect(route?.maneuvers.map((m) => m.driveOnLeft)).toEqual([true]);
     expect(route?.countries).toEqual(["cy"]);
+    expect(route?.mph).toBeUndefined();
   });
 });
 

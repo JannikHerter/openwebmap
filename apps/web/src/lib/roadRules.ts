@@ -14,3 +14,17 @@ const LEFT = new Set(
 export function drivesOnLeft(country: string | undefined): boolean {
   return country !== undefined && LEFT.has(country);
 }
+
+/** Where the signs say miles per hour: the whole world, checked like `LEFT`. */
+const MPH = new Set(
+  "ac ag ai as bs bz dm fk fm gb gd gg gs gu im je kn ky lc mh mp ms pr pw sh ta tc us vc vg vi".split(
+    " ",
+  ),
+);
+
+export function signsInMph(country: string | undefined): boolean {
+  return country !== undefined && MPH.has(country);
+}
+
+/** The router's limits are whole km/h: 48 is a sign that says 30 mph. */
+export const toMph = (kmh: number) => Math.round(kmh / 1.609344);
