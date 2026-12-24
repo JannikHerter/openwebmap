@@ -1343,11 +1343,12 @@ mod tests {
             })
             .collect()
         };
+        let filters = ["", "&layer=house", "&osm_tag=place:house", "&osm_tag=!amenity", "&osm_tag=!place"];
         let mut most = 0;
         for d in (0..e.n_docs).filter_map(|i| e.doc(i)) {
             // (a bit beside it: no two others are equally far away)
             let (lon, lat) = (model::dec_coord(d.doc.lon) + 0.00013, model::dec_coord(d.doc.lat) + 0.00007);
-            for filter in ["", "&layer=house", "&osm_tag=place:house", "&osm_tag=!amenity", "&osm_tag=!place"] {
+            for filter in filters {
                 for limit in 1..=5 {
                     let q = format!("lon={lon}&lat={lat}&limit={limit}{filter}");
                     let server = places(&server::handle_reverse(&e, &q).unwrap());
