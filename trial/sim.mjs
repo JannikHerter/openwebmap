@@ -44,6 +44,7 @@ async function engine() {
     provide: (at, b) => give(b, (p, l) => m.owm_provide(e, id, BigInt(at), p, l)),
     output: (job) => { m.owm_output(e, job, out); return bytes().subarray(2).toString(); },
     close: (job) => m.owm_close(e, job),
+    memory: () => m.memory.buffer.byteLength,
   };
 }
 
@@ -149,7 +150,7 @@ async function run(pair, net, slow) {
     drain();
     const last = list.at(-1);
     out.push({
-      q, by: list.map((s) => s.by ?? {}), near: list.map((s, i) => Math.min(...list.slice(i).filter((o) => o.near).map((o) => o.near)) - s.at), early: early.bytes, last: last.shown - last.at,
+      q, by: list.map((s) => s.by ?? {}), near: list.map((s, i) => Math.min(...list.slice(i).filter((o) => o.near).map((o) => o.near)) - s.at), early: early.bytes, memory: e.memory(), last: last.shown - last.at,
       each: list.map((s, i) => { const done = list.slice(i).filter((o) => o.shown !== null && !(o.cancelled && o.shown === null)).map((o) => o.shown); return Math.min(...done) - s.at; }),
       trips: list.map((s) => Math.max(0, ...Object.values(s.trips))), cpu: list.map((s) => s.cpu), steps: list.map((s) => s.steps), bytes: list.map((s) => s.bytes), requests: list.map((s) => s.requests),
       cancelled: list.filter((s) => s.shown === null).length, answers: createHash("sha1").update(JSON.stringify(last.answers)).digest("hex"),
@@ -190,4 +191,5 @@ const what = {}; const r = all[`${NET ?? "fast"}/only round trips`];
 for (const x of r) for (const k of [0, 1]) x[k].by.forEach((by, i) => { for (const [w, b] of Object.entries(by)) { const [q, section] = w.split(" "), row = (what[`${["near", "far", "local names", "airports"][q]}, ${section}`] ??= [0, 0, 0, 0]); row[k * 2 + (i ? 1 : 0)] += b / 1000 / r.length; } });
 console.log("\n### What is loaded, kB in the mean\n\n| | 1st search: letter 2 | later letters | 2nd search: letter 2 | later letters |\n|---|---|---|---|---|");
 for (const [w, row] of Object.entries(what).sort((a, b) => b[1].reduce((x, y) => x + y) - a[1].reduce((x, y) => x + y))) console.log(`| ${w} | ${row.map((v) => v.toFixed(0)).join(" | ")} |`);
+for (const k of [0, 1]) { const l = all[`${NET ?? "slow"}/as it is`].map((x) => x[k].memory / 1e6); console.log(`memory of the module after search ${k + 1}: ${p(l, 0.5)} / ${p(l, 1)} MB (middle / most)`); }
 if (outFile) writeFileSync(outFile, JSON.stringify({ pairs, all }));

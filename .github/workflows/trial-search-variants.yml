@@ -41,6 +41,9 @@ jobs:
         run: |
           gh run download "$(cat trial/pack-run)" -n pack -D files && ls -l files
           cp files/new.wasm files/first.wasm
+          git rm -rqf --cached engine/crates/owm-search && rm -r engine/crates/owm-search && git checkout "$(cat trial/base)" -- engine/crates/owm-search
+          (cd engine && CARGO_TARGET_DIR=$PWD/../target cargo build -p owm-ffi --profile wasm --target wasm32-unknown-unknown --no-default-features --features search 2>&1 | tail -3)
+          cp target/wasm32-unknown-unknown/wasm/owm_ffi.wasm files/old.wasm; ls -l files; ! cmp files/old.wasm files/new.wasm
       - name: Measure
         if: hashFiles('trial/pack-run') != ''
         run: |
@@ -48,11 +51,11 @@ jobs:
           # both at the same time on one machine: what slows one slows the other
           for net in slow fast; do
             jobs=
-            for m in new first; do NET=$net POLICY=$([ $m = first ] && echo first || true) CASES="as it is,no CPU,only round trips" node trial/sim.mjs files/$m.wasm files/search.pack files/pairs.json times-$net-$m.json > result-$net-$m.md & jobs="$jobs $!"; done
+            for m in old new first; do NET=$net POLICY=$([ $m = first ] && echo first || true) CASES="as it is,no CPU,only round trips" node trial/sim.mjs files/$m.wasm files/search.pack files/pairs.json times-$net-$m.json > result-$net-$m.md & jobs="$jobs $!"; done
             for j in $jobs; do wait $j || failed=1; done
           done
           for r in result-*.md; do echo "## $r"; cat $r; done | tee -a "$GITHUB_STEP_SUMMARY"
-          for net in slow fast; do node -e 'const [a, b] = process.argv.slice(1).map((f) => JSON.parse(require("fs").readFileSync(f, "utf8")).all); let same = 0, other = []; for (const k in a) a[k].forEach((r, i) => r.forEach((s, j) => s.answers === b[k][i][j].answers ? same++ : other.push(`${k}: ${s.q}`))); console.log(same, "same,", other.length, "other", other)' times-$net-new.json times-$net-first.json; done | tee -a "$GITHUB_STEP_SUMMARY"
+          for net in slow fast; do node -e 'const [a, b] = process.argv.slice(1).map((f) => JSON.parse(require("fs").readFileSync(f, "utf8")).all); let same = 0, other = []; for (const k in a) a[k].forEach((r, i) => r.forEach((s, j) => s.answers === b[k][i][j].answers ? same++ : other.push(`${k}: ${s.q}`))); console.log(same, "same,", other.length, "other", other)' times-$net-old.json times-$net-new.json; done | tee -a "$GITHUB_STEP_SUMMARY"
           [ -z "$failed" ]
       - name: Which functions take the time
         if: hashFiles('trial/pack-run') != ''
