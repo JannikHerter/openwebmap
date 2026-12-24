@@ -239,7 +239,9 @@ impl Score {
             part(0.99)
         );
         println!("importance: equal within {NEAR_IMPORTANCE}");
-        println!("rows only we have: {more}, and {elsewhere} in no country or one that the dump doesn't have");
+        println!(
+            "rows only we have: {more}, and {elsewhere} in no country or one that the dump doesn't have"
+        );
         println!("the dump's postcode rows, not compared: {postcodes}");
         out.flush()
     }

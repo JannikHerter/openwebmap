@@ -36,9 +36,8 @@ neighbours without the old ones around them, so the result isn't the same as fro
 ## Where the code comes from
 
 `src/tags.rs`, the shapes in `src/extract.rs` and which relations `src/compute.rs` reads are ported from Nominatim's Lua
-configuration, `src/records.rs` from
-Photon. Both are under the Apache License 2.0 (`LICENSE-APACHE`; for the Lua files Nominatim's README says so), named at
-the head of each file. The rest is ours.
+configuration, `src/records.rs` from Photon. Both are under the Apache License 2.0 (`LICENSE-APACHE`; for the Lua files
+Nominatim's README says so), named at the head of each file. The rest is ours.
 
 The other parts of Nominatim are under other licences and nothing here may be made from them: its SQL and its settings are
 GPL-2.0-only, which can't be combined with our AGPL-3.0. The address rules are therefore written from scratch, by people

@@ -193,11 +193,13 @@ fn records(
 
 /// The names of the countries whose borders are here, whole or not.
 fn countries(region: &Region) -> Value {
-    let mut all: Vec<_> = region.relations.values().filter(|r| r.tags.get("admin_level") == Some("2")).collect();
+    let mut all: Vec<_> =
+        region.relations.values().filter(|r| r.tags.get("admin_level") == Some("2")).collect();
     all.sort_by_key(|r| r.id);
     let code = |t: &Tags| Some(t.get("ISO3166-1:alpha2").or(t.get("ISO3166-1"))?.to_string());
     let line = |r: &&Relation| {
-        let code = code(&r.tags).filter(|c| c.len() == 2 && r.tags.get("boundary") == Some("administrative"))?;
+        let code =
+            code(&r.tags).filter(|c| c.len() == 2 && r.tags.get("boundary") == Some("administrative"))?;
         Some(country(&code, r.tags.iter()))
     };
     json!({"type": "CountryInfo", "content": all.iter().filter_map(line).collect::<Vec<_>>()})

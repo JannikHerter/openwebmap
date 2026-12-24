@@ -18,9 +18,8 @@ pub fn of_lines(lines: &[Vec<Pos>]) -> Option<Pos> {
     let first = lines.iter().flatten().next()?;
     // (a degree of longitude is shorter in the north)
     let narrow = (first.lat as f64 / 1e7).to_radians().cos();
-    let step = |s: &[Pos]| {
-        ((s[1].lon as f64 - s[0].lon as f64) * narrow).hypot(s[1].lat as f64 - s[0].lat as f64)
-    };
+    let step =
+        |s: &[Pos]| ((s[1].lon as f64 - s[0].lon as f64) * narrow).hypot(s[1].lat as f64 - s[0].lat as f64);
     let long = |l: &Vec<Pos>| l.windows(2).map(step).sum::<f64>();
     // (of two that are as long, the first)
     let (length, line) = lines.iter().map(|l| (long(l), l)).rev().max_by(|a, b| a.0.total_cmp(&b.0))?;
@@ -50,8 +49,7 @@ fn weigh(ring: &[Pos]) -> Option<(f64, f64, f64)> {
         x += (ax + bx) * cross;
         y += (ay + by) * cross;
     }
-    (area != 0.0)
-        .then(|| (area.abs(), from.lon as f64 + x / area / 3.0, from.lat as f64 + y / area / 3.0))
+    (area != 0.0).then(|| (area.abs(), from.lon as f64 + x / area / 3.0, from.lat as f64 + y / area / 3.0))
 }
 
 /// The center of gravity of the largest ring. If that isn't on the area (a bend, a yard), the middle of the widest

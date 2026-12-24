@@ -211,7 +211,8 @@ mod tests {
         ] {
             parts.add("house", kind, name);
         }
-        let (min, max) = (Pos { lon: 60_000_000, lat: 495_000_000 }, Pos { lon: 60_000_001, lat: 495_000_003 });
+        let (min, max) =
+            (Pos { lon: 60_000_000, lat: 495_000_000 }, Pos { lon: 60_000_001, lat: 495_000_003 });
         let head = Head {
             object: ("W", 1),
             row: &row,
@@ -236,8 +237,7 @@ mod tests {
     fn each_number_has_a_record_with_the_whole_address() {
         let all = records(row("building", "yes", Tags::new(), Tags::new()), &["1", "2"]);
         assert_eq!((all.len(), &all[1]["housenumber"]), (2, &json!("2")));
-        let expected =
-            json!({"street": "Rue A", "street:de": "A-Straße", "city": "Town", "other": ["XX-T", "Old town"]});
+        let expected = json!({"street": "Rue A", "street:de": "A-Straße", "city": "Town", "other": ["XX-T", "Old town"]});
         assert_eq!(all[0]["address"], expected);
         assert_eq!(all[0]["bbox"], json!([6.0, 49.5000003, 6.0000001, 49.5]));
     }
