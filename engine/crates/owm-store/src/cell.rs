@@ -82,7 +82,7 @@ pub fn level(key: Key) -> u32 {
 pub fn place(key: Key) -> (u32, u32, u32) {
     let level = level(key);
     let at = |v: u64| if level == 0 { 0 } else { squeeze(v) >> (32 - level) };
-    (at(key & !(key & key.wrapping_neg())), at((key & !(key & key.wrapping_neg())) >> 1), level)
+    (at(key & !key.isolate_lowest_one()), at((key & !key.isolate_lowest_one()) >> 1), level)
 }
 
 pub fn from_place(x: u32, y: u32, level: u32) -> Option<Key> {
@@ -93,7 +93,7 @@ pub fn from_place(x: u32, y: u32, level: u32) -> Option<Key> {
 
 /// The keys of all cells inside a cell, itself included.
 pub fn inside(key: Key) -> std::ops::RangeInclusive<Key> {
-    let below = (key & key.wrapping_neg()) - 1;
+    let below = key.isolate_lowest_one() - 1;
     key - below..=key + below
 }
 

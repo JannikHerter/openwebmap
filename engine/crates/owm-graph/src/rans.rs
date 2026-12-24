@@ -141,8 +141,8 @@ impl Tables {
             let count = usize::from(*b.get(p)?) + 1;
             p += 1;
             let mut f = [0u16; 256];
-            for e in b.get(p..p + 3 * count)?.chunks_exact(3) {
-                f[e[0] as usize] = u16::from_le_bytes([e[1], e[2]]);
+            for &[value, low, high] in b.get(p..p + 3 * count)?.as_chunks().0 {
+                f[usize::from(value)] = u16::from_le_bytes([low, high]);
             }
             if f.iter().map(|&v| u32::from(v)).sum::<u32>() != TOTAL {
                 return None;
