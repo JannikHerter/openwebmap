@@ -124,12 +124,12 @@ impl Data {
         }
     }
 
-    /// Asks for the pages of the directories that say where the blocks around two points and on the line between
-    /// them are. Only a hint: a page it leaves out costs another round trip.
+    /// Asks for the pages of the directories that say where the blocks around two points and the fast roads on the
+    /// line between them are. Only a hint: a page it leaves out costs another round trip.
     pub fn prefetch_pages(&self, s: &Store, from: Point, to: Point) {
         let [a, b] = [from, to].map(snap::cell);
         let steps = i64::from(a.0.abs_diff(b.0).max(a.1.abs_diff(b.1)));
-        let mut line = vec![a, b];
+        let mut line = Vec::new();
         if steps <= FAR {
             let at =
                 |a: u32, b: u32, i: i64| (i64::from(a) + (i64::from(b) - i64::from(a)) * i / steps) as u32;
@@ -139,10 +139,18 @@ impl Data {
         let beside = |(x, y): (u32, u32)| {
             (0..9).map(move |k| ((x + k % 3).saturating_sub(1), (y + k / 3).saturating_sub(1)))
         };
-        let cells: BTreeSet<(u32, u32)> = line.into_iter().flat_map(beside).collect();
-        let keys: BTreeSet<BlockKey> =
-            cells.iter().filter_map(|&(x, y)| cell::from_place(x, y, PLACES_ZOOM)).collect();
-        for (pack, section) in [(&self.graph, "roads"), (&self.graph, "shapes"), (&self.tree, "links")] {
+        let keys = |cells: Vec<(u32, u32)>| -> BTreeSet<BlockKey> {
+            let cells = cells.into_iter().flat_map(beside);
+            cells.filter_map(|(x, y)| cell::from_place(x, y, PLACES_ZOOM)).collect()
+        };
+        let (ends, line) = (keys(vec![a, b]), keys(line));
+        for (pack, section, keys) in [
+            (&self.graph, "roads", &ends),
+            (&self.graph, "shapes", &ends),
+            (&self.tree, "links", &ends),
+            (&self.tree, "fast", &line),
+            (&self.tree, "fast-shapes", &line),
+        ] {
             for inside in keys.iter().map(|&k| cell::inside(k)) {
                 // whether there is a block with these keys or not: the page is the same
                 let _ = s.block_crc(pack, section, *inside.start());
