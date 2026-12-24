@@ -13,13 +13,13 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
-      EXTRACT: europe/luxembourg/luxembourg-261219
-      MD5: c23fb7c98c2d2f88fc67442b2ebffb6c
+      EXTRACT: europe/slovenia-261219
+      MD5: bfbccec3c5110da7b51429cc87d8820b
       # A file that another run made instead of Geofabrik's (its run, artifact and name), or nothing
-      FROM_RUN: 51604835156
-      FROM_ARTIFACT: hidden-luxembourg-261219
-      FROM_FILE: luxembourg-261219-hidden.osm.pbf
-      NAME: reference-luxembourg-261219-hidden
+      FROM_RUN: ""
+      FROM_ARTIFACT: ""
+      FROM_FILE: ""
+      NAME: reference-slovenia-261219
       GH_TOKEN: ${{ github.token }}
       NOMINATIM_DATABASE_DSN: pgsql:dbname=nominatim
       LANGUAGES: af,am,ar,ast,ay,az,be,bg,bi,bn,br,bs,ca,cs,da,de,dv,dz,el,en,es,et,etymology,eu,fa,fi,fo,fr,ga,gl,gn,he,hi,hr,ht,hu,hy,id,is,it,ja,ka,kaa,kk,kl,km,kn,ko,ku,ky,lb,lo,lt,lv,mg,mi,mk,mn,ms,mt,my,na,nb,ne,nl,nn,no,ny,oc,om,pih,pl,pnb,ps,pt,qu,rm,ro,ru,rw,sd,se,sg,si,signed,sk,sl,sm,sn,so,sq,sr,ss,st,sv,sw,ta,tet,tg,th,ti,tk,tl,tn,tr,uk,ur,uz,vi,xh,zh,zu
