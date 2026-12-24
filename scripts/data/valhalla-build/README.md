@@ -80,7 +80,10 @@ at 106 instead of 122. For roads with a limit above 50 km/h the patch takes
 - Below tertiary roads the average stays: a lane's 100 is only the general limit of the countryside.
 - Trucks never get more than the average (as the edge's truck speed), nor more than a tagged `maxspeed:hgv`: only
   cars were measured.
-- Links, roundabouts, driveways and rough surfaces keep their own values.
+- Ramps have a rule of their own: `speed = √(limit · average)`, with at most 100 km/h as the limit. The average of a
+  ramp is further off than that of a road (39 km/h where cars drive 62), and a limit above 100 makes nobody drive a bend faster.
+  Turn lanes at junctions keep the average.
+- Roundabouts, driveways and rough surfaces keep their own values.
 - Roads without a tagged limit keep the average. Two equal roads can so differ by a third or more in speed because
   only one of them is tagged.
 
