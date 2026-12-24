@@ -271,6 +271,9 @@ A page can reach further than the five days a trip may take. So at a stop, this 
 days ahead as the page may need (`set_max_wait()`, at least 6). Otherwise it can miss a trip on a line without service
 for days.
 
+If MOTIS's time limit (20 seconds) ends the search, the page ends where everything is known, and the next one goes on
+from there.
+
 A page that the range search finishes quickly costs the same as before. It also does the whole page if one can walk
 to the destination, or for queries with `via`, `slowDirect`, a wheelchair or walks that change with time.
 
