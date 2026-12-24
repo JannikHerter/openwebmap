@@ -29,6 +29,7 @@ pub struct Cell {
 pub const VERSION: u16 = 2;
 
 pub struct Trained {
+    /// What the tables were made from; empty if they are another pack's.
     pub counters: [Counter; 2],
     pub roads: Tables,
     pub shapes: Tables,
@@ -236,6 +237,20 @@ impl<'a> Reader<'a> {
             number += 1;
         }
         Ok(number)
+    }
+
+    /// The keys of all cells.
+    pub fn keys(&self, section: &str) -> Result<Vec<Key>, Stop> {
+        let mut job = owm_store::retry(|s| s.keys(&self.data, section));
+        let read =
+            |r: owm_store::Range| Some(self.file.get(r.offset as usize..)?.get(..r.len as usize)?.to_vec());
+        owm_store::drive(&self.store, &mut job, 0, read).map(|x| x.0).ok_or(Stop::Damaged)
+    }
+
+    /// The pack's dictionary and tables, for more cells that go with it.
+    pub fn into_tables(self) -> (Dictionary, Trained) {
+        let counters = [Counter::new(0), Counter::new(0)];
+        (self.d, Trained { counters, roads: self.tables, shapes: self.shapes })
     }
 
     pub fn stored(&self, section: &str, key: Key) -> Result<Option<owm_store::Block>, Stop> {
