@@ -133,7 +133,14 @@ impl<'a> Tile<'a> {
         let (mut p, end) = (u32_at(self.data, 96) as usize, u32_at(self.data, 100) as usize);
         let mut out = Vec::new();
         while p < end {
-            let w: [u64; 3] = std::array::from_fn(|k| u64_at(self.data, p + 8 * k));
+            let mut w: [u64; 3] = std::array::from_fn(|k| u64_at(self.data, p + 8 * k));
+            if bits(w[0], 46, 1) == 0 {
+                // holds at all times: Valhalla never sets the days and minutes then, and what was in its memory
+                // is in the file (`ComplexRestriction`'s constructor)
+                w[0] &= (1 << 46) - 1;
+                w[1] &= (1 << 46) - 1;
+                w[2] &= (1 << 21) - 1 | 0x7f << 40;
+            }
             let vias = bits(w[2], 16, 5) as usize;
             let id = |v: u64| v & ((1 << 46) - 1);
             let mut roads = vec![id(w[0])];
