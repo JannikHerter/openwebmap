@@ -322,3 +322,11 @@ Earlier traffic numbers counted the root twice: 56 kB and one request too many w
 Computing a letter (4x): 172 -> 66 ms in the first search, 198 -> 85 in the second. Size 198,275 B with Brotli; for speed 227,487 (`opt-level = 2`: 221,647), over the limit and not worth it: 10 to 25 ms.
 Profile of what is left: a fifth is comparing words with the addresses of each place, then the tree's lists copied to look into them, the ranking itself, memory. The first two are changed in 8ab745ae9, being measured.
 On the slow network the second letter is the worst: 190 kB of what lies around the map (first search). Being measured: to load it when the search box is tapped.
+
+**Second change** (run 51679034882, addresses' words found once, lists not copied): last letter 140 -> 107 ms, each letter 150 -> 121 on the fast network, computing a letter 67 -> 50 and 67 -> 46 ms. Same answers for the 60 searches
+(the "360 compared" above are the same 60 searches under six conditions). Loading what lies around the map when the search box is tapped: nothing gained (each letter 1343 -> 1368 ms on the slow network). Dropped.
+
+## To do for #905, #906, #915
+
+`t3/trial-pack-compare` (run 51680173131): a pack of Benelux and western Germany by the new writer, about 5,000 searches and 2,800 `/reverse` questions: today's server, new reader and writer, new reader on the old pack, all old, and #915.
+#915 there is cac886694, before its review's fixes: ask it again after them. `t3/trial-search-variants` (run 51680962486): #915 with the fixes against #906, the module's memory, which question loads what, and "the question near the map first".
