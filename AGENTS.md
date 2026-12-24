@@ -222,9 +222,9 @@ then every thread pays for reruns and a fix of its own.
 - Web app changes: `pnpm check` runs the app tests. Run only the e2e specs your change touches here
   (`OWM_E2E_WORKERS=1 pnpm --filter @openwebmap/web test:e2e e2e/<file>.e2e.ts [-g <name>]`).
   The whole suite (desktop + mobile) is CI's `web-e2e` job (`web-e2e.yml`), against
-  openwebmap.org's backend. It runs once the PR has the `ready-to-merge` label (see
-  [Merging](#merging)): read its result and its `web-e2e-report` artifact (traces) on
-  your PR. Run the whole suite here only when the change needs a backend that isn't deployed
+  openwebmap.org's backend. It runs on the merge train, or on your PR with the `ready-to-merge`
+  label (see [Merging](#merging)): read its result and its `web-e2e-report` artifact (traces) on
+  your PR, or in the run that the status `merge train` or the train's comment links. Run the whole suite here only when the change needs a backend that isn't deployed
   yet.
 - Web speed: to see whether a change makes the app faster or slower, run
   `pnpm --filter @openwebmap/web speed` (`--only=load` and so on for less, `--scenario=<file>` for
@@ -252,12 +252,14 @@ then every thread pays for reruns and a fix of its own.
   Don't queue them on this machine: push to your PR (a draft PR if it isn't ready) and read
   CI's result; use `core-test.sh` for `core/` while you work. Run Gradle here only to debug
   a failure CI reported or a UI test you are writing, and then only that task or test class.
-  The UI tests on the JVM are part of that job, at a phone's and a tablet's width; its
-  `android-ui-screens` artifact has the layouts: look there first. The few that need a device
-  (docs/android.md#where-a-ui-test-runs) run on a phone emulator when `apps/android`
-  changes, once the PR has the `ready-to-merge` label ([Merging](#merging)), and on main on a
-  tablet too; use the Android UI workflow's `test` input for a class or method. For the map on
-  a wide screen run both on your branch before merging
+  The UI tests on the JVM are part of that job; its `android-ui-screens` artifact has the
+  layouts: look there first. On a pull request it runs them at a phone's width only, on the merge
+  train and main at a tablet's too: after a change to a wide layout, run `--tests '*AppFlowTabletTest'`
+  of `:app:testDebugUnitTest` here (through `heavy-lock.sh`), or the train sends it back. The few that
+  need a device (docs/android.md#where-a-ui-test-runs) run when `apps/android` changes: on a phone and a
+  tablet emulator on the merge train, and on main after a merge by hand; on the phone on your PR with the
+  `ready-to-merge` label ([Merging](#merging)); use the Android UI workflow's `test` input for a class or
+  method. For the map on a wide screen run both on your branch before you merge by hand
   (`gh workflow run android-ui.yml --ref <branch>`); on a device of your own use `connected-test.sh`, always with a
   serial: without one Gradle runs on every connected device, a personal phone included. Try
   navigation with Settings → "Simulated drive". Android Auto: `docs/android.md#android-auto`.
@@ -273,18 +275,41 @@ then every thread pays for reruns and a fix of its own.
 
 ## Merging
 
-The UI tests (`web-e2e`, `android-ui`) and the trial builds of the data scripts
-(`region-data`, `transit-import`, `dev-routing`) run once per pull request, not on every push. When the
-change is finished and reviewed, set `gh pr edit <n> --add-label ready-to-merge`: the ones for
-the files you changed start, and start again on every later push. **Don't merge before they
-have finished on the last commit**, and explain or fix each failure: they aren't required, so
-GitHub would let you. Before that, run the specs your change touches yourself, and don't set the
-label to get an early look (docs/development.md#ci-runners).
+**Merge with the merge train** (docs/development.md#merge-train). When the change is finished and
+reviewed, the specs it touches pass here, its required checks are green and you may merge it:
+`gh pr edit <n> --add-label merge-train`. The train tests up to six pull requests together on top of main,
+UI tests included, and merges them. Then wait for the merge (`watch_pull_request` in T3 Code): often 10 to
+20 minutes, an hour or more when CI is busy. The status `merge train` says where it is.
+
+- The base must be main and the pull request not a draft (`gh pr ready <n>`): the train ignores others
+  without a word.
+- If the train can't take or merge it, it loses the label and gets a comment with the reason: solve that and
+  set the label again. If it still has the label after a failed train, it is tested again automatically.
+  If the status stays at "waits for its own run" and that run was cancelled: `gh run rerun <id>`.
+- **To change something, take the label off first** (`--remove-label merge-train`). It stays on after a
+  push, and the new commit is merged once its CI is green. A push during a train also stops the train for all.
+- If your change touches the `paths:` of `region-data.yml`, `transit-import.yml` or `dev-routing.yml`, the
+  train needs their trial build: set `ready-to-merge` first and `merge-train` when it has passed.
+
+By hand (`gh pr merge <n> --merge`) go only:
+
+- a pull request that changes `.github/workflows` (the train can't);
+- the fix while main is red;
+- one whose UI tests can't pass before its own backend change is deployed: run them here against
+  the local stack and explain the failure in the pull request. Merge it only when the backend can be
+  deployed right after: until then every train with a web change fails.
+
+For those, and for one that waits for the user's decision, set `ready-to-merge`: it starts the UI tests
+(`web-e2e`, `android-ui`) and the trial builds on the pull request, then and on every later push. **Don't
+merge before they have finished on the last commit**, and explain or fix each failure: they aren't
+required, so GitHub would let you. When the user agrees to one that waited, set `merge-train` (or merge it
+by hand if it is one of the three above). Don't set either label to get an early look (docs/development.md#ci-runners).
 
 Main requires the `check`, `geocoder`, `android`, `images` and `budgets` jobs of `ci.yml` to
-pass, not an up-to-date branch. If main changed the code your PR builds on since its CI ran,
-`gh pr update-branch <n>` and wait for CI before merging. While main is red, merge nothing
-but its fix. Never `--admin` (docs/development.md#merging).
+pass, not an up-to-date branch. If you merge by hand and main changed the code your PR builds on since
+its CI ran, `gh pr update-branch <n>` and wait for CI before merging. While main is red, merge nothing
+but its fix (`merge-train` may be set: the train waits). Never `--admin`
+(docs/development.md#merging).
 
 After merging a PR that touches `apps/geocoder`, `apps/places`, `apps/traffic`,
 `apps/transit`, `infra` or `packages`, run `scripts/dev/update-stack.sh` (from any checkout;
@@ -348,6 +373,9 @@ it waits for the heavy-lock queue), so the shared stack doesn't run old code.
   use `device_close` with `shutdown: true` when done, including on failure. Never `./gradlew --stop` or
   `pkill java`/`gradle`: that kills other worktrees' builds; stop only your own daemon, by
   PID. Don't put big copies or build outputs in `/tmp` (it is RAM).
+- **Experiments on GitHub's runners** (a trial workflow on your branch) share a few slots, so that
+  they don't hold up the pull requests' checks: start the workflow with `experiment-slots.yml`
+  and give each job its slot (docs/development.md#experiments-on-githubs-runners).
 - **Waiting**: no hand-written `until …; do sleep …; done` loops. Run a command that should
   finish in the background; wait for a condition with `scripts/dev/wait-stack.sh`,
   `wait-device.sh`, `wait-log.sh` or `wait-http.sh`, started in the background or with

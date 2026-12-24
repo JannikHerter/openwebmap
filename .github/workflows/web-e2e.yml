@@ -134,3 +134,16 @@ jobs:
         run: |
           echo "::error::web e2e shards: ${{ needs.web-e2e-shard.result }} (report: the web-e2e-report artifact)"
           exit 1
+
+  # The end of a merge train's test: the train takes its next step (scripts/ci/merge-train.ts, which knows this
+  # job by its name). GitHub sends no event for a run that a workflow's token has started.
+  train:
+    if: ${{ always() && startsWith(github.ref, 'refs/heads/train/') }}
+    needs: [web-e2e-shard, web-e2e]
+    runs-on: ubuntu-26.04-arm
+    permissions:
+      actions: write
+    steps:
+      - run: gh workflow run merge-train.yml --repo "$GITHUB_REPOSITORY"
+        env:
+          GH_TOKEN: ${{ github.token }}
