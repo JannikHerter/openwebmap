@@ -95,6 +95,8 @@ pub struct Witness {
     pub place: Option<Word>,
     pub place_key: Option<Word>,
     pub town: Option<Word>,
+    /// The part of the town or municipality.
+    pub part: Option<Word>,
     pub postcode: Option<Word>,
 }
 
@@ -114,6 +116,11 @@ pub struct Evidence {
     road_grid: Grid,
     witness_grid: Grid,
 }
+
+/// The tags for a part of a town (https://wiki.openstreetmap.org/wiki/Key:addr:*). In Czechia `addr:place` is one next to
+/// `addr:street`, elsewhere it is the village or hamlet of a house without a street: a part of its municipality too.
+pub const PART: [&str; 5] =
+    ["addr:suburb", "addr:quarter", "addr:neighbourhood", "addr:hamlet", "addr:place"];
 
 /// Tags with a name of a place or road: the local one, those in other languages, and other names in use.
 pub fn is_name(tag: &str) -> bool {
@@ -339,6 +346,7 @@ impl Evidence {
         let street = word(&["addr:street"]);
         let place = word(&["addr:place"]);
         let town = word(&["addr:city", "addr:town", "addr:village", "addr:hamlet"]);
+        let part = word(&PART);
         let postcode = word(&["addr:postcode"]);
         let street_key = t.tags.first(&["addr:street"]).map(|s| self.words.number(&key(s)));
         let place_key = t.tags.first(&["addr:place"]).map(|s| self.words.number(&key(s)));
@@ -359,6 +367,7 @@ impl Evidence {
             place,
             place_key,
             town,
+            part,
             postcode,
         });
     }

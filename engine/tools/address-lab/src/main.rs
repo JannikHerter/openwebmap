@@ -22,6 +22,7 @@ const USAGE: &str = "address-lab: addresses for an OSM extract, and how good the
   fit <register.tsv> <store> <country> <dump.jsonl> <rule=value,value,…>…
                                                one rule changed at a time: how often are we right?
   show <store> <country> <id>…                 an object (N1, W2, R3), what is near it, and our answer
+  tag <store> <key>                            every object with this tag, and its value
   pieces <store> <country> <metres>            does the map in pieces of this size give the same answers as at once?
   roads <store>                                which kinds of road houses name as their street
   misses <register.tsv> <store> <country> <dump.jsonl> <field> <sort>
@@ -34,6 +35,7 @@ fn main() -> ExitCode {
         ["score", register, dump] => score(register, dump),
         ["roads", store] => roads(store),
         ["show", store, country, ref ids @ ..] => show(store, country, ids),
+        ["tag", store, key] => tag(store, key),
         ["pieces", store, country, metres] => pieces(store, country, metres),
         ["fit", register, store, country, dump, ref rules @ ..] => fit(register, store, country, dump, rules),
         ["compare", register, store, country, dump] => {
@@ -98,6 +100,14 @@ fn roads(store: &str) -> io::Result<()> {
         println!("{kind:16} {:6.1} % of {all:7}", 100.0 * right as f64 / all as f64);
     }
     Ok(())
+}
+
+fn tag(store: &str, key: &str) -> io::Result<()> {
+    let mut out = BufWriter::new(io::stdout().lock());
+    for t in osm::read(Path::new(store), |_, t| t.get(key).is_some())?.0 {
+        writeln!(out, "{}\t{}", t.id, t.tags.get(key).unwrap_or(""))?;
+    }
+    out.flush()
 }
 
 fn show(store: &str, country: &str, ids: &[&str]) -> io::Result<()> {
