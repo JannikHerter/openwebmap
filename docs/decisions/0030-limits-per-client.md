@@ -64,7 +64,18 @@ Options looked at:
 | 30 people behind one address, all starting within a minute | 56 % |
 
 For comparison: in its busiest minute until now all of openwebmap.org together used about 15 points of routing per second.
-`scripts/bench/limits.ts` lets a script loose on the real gateway and the real service, with and without the limits.
+`scripts/bench/limits.ts` lets a script with 150 connections loose on the real gateway and the real service, in front of a
+stand-in for the router (six places, 0.1 to 0.2 s per route), while 25 people behind one address use the map. On a GitHub
+runner (2026-12-24):
+
+| somebody else's short route (median) | without limits | with |
+|---|---|---|
+| before the script | 0.1 s | 0.1 s |
+| its first 15 s | 5.9 s | 0.9 s |
+| after that | 5.3 s | 0.1 s |
+
+The script got 599 routes and 46,903 refusals, and none of the 25 people's 4,240 requests was refused. A tile took
+0.49 ms without the question to the limits and 0.47 ms with it: no difference that can be measured.
 
 ## Consequences
 - A script still gets a lot: all of the router for its first seconds (2,000 points are 40 s of one thread), then a
@@ -74,5 +85,5 @@ For comparison: in its busiest minute until now all of openwebmap.org together u
   There is no limit on how many downloads one client runs at the same time either.
 - Behind a proxy the gateway doesn't trust, or Docker's userland proxy, all visitors would share one client's
   limits ([hosting.md](../hosting.md#client-addresses-behind-a-cdn)).
-- Every tile, search and route asks one more question inside the server: about 0.1 ms.
+- Every tile, search and route asks one more question inside the server.
 - When a client asks something new of Valhalla, its price has to be written in `limits.rs`.

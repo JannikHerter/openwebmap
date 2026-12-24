@@ -210,7 +210,7 @@ async function run(limited: boolean) {
       lines.push(docker("logs", `${name}-limits`));
     }
   } finally {
-    for (const c of [name, `${name}-limits`]) {
+    for (const c of limited ? [name, `${name}-limits`] : [name]) {
       try {
         docker("kill", c);
         docker("rm", c);

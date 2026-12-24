@@ -30,7 +30,7 @@ export const failureOf = (err: unknown): Failure =>
 
 /**
  * Like `fetch`, for pieces of the map: when the server has had more than its share from this
- * connection, once more after the time it names. Nobody sees a tile fail, only come later.
+ * connection, again after the time it names. Nobody sees a tile fail, only come later.
  */
 export async function fetchPatiently(url: string, init: RequestInit): Promise<Response> {
   for (;;) {
