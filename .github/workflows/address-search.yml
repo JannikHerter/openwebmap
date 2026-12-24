@@ -1,6 +1,6 @@
 name: Trial - search with our own addresses
 # Builds two search indexes of one small country, from the dump of a fresh import (address-reference.yml) and from our
-# own dump with the newest address rules, and asks both the same questions (apps/geocoder/eval).
+# own dump with the newest address rules, and asks both the same questions (apps/geocoder/eval). Scores our dump too.
 # To run it: change `asked` below, or start an old run again.
 on:
   push:
@@ -10,11 +10,13 @@ permissions:
   contents: read
   actions: read
 env:
-  asked: 2
-  EXTRACT: europe/luxembourg/luxembourg-261219
-  MD5: f1d56220210756fac9fb61113aff7a48
-  REFERENCE_RUN: 51603768428
-  REFERENCE: reference-luxembourg-261219
+  asked: 3
+  EXTRACT: europe/slovenia-261219
+  MD5: bfbccec3c5110da7b51429cc87d8820b
+  REFERENCE_RUN: 51610062936
+  REFERENCE: reference-slovenia-261219
+  # The name eval/gen-europe.ts knows it by
+  DUMP: slovenia
   GH_TOKEN: ${{ github.token }}
 jobs:
   search:
@@ -64,8 +66,12 @@ jobs:
       - name: Three indexes
         run: |
           mkdir -p dumps ours out
-          mv reference/dump.jsonl.zst dumps/luxemburg.jsonl.zst
-          engine/target/release/owm-places compute "" ours/dump.jsonl map.osm.pbf
+          mv reference/dump.jsonl.zst "dumps/$DUMP.jsonl.zst"
+          time engine/target/release/owm-places compute "" ours/dump.jsonl map.osm.pbf
+          zstd -dq "dumps/$DUMP.jsonl.zst" -o reference/dump.jsonl
+          engine/target/release/owm-places score ours/dump.jsonl reference/dump.jsonl out/differences.tsv | tee out/score.txt
+          rm reference/dump.jsonl; zstd -10 -q --rm out/differences.tsv
+          { echo '```'; cat out/score.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           engine/target/release/owm-places compute --views <(zcat qrank.csv.gz) "" ours/views.jsonl map.osm.pbf
           # the same settings as the real import
           eval "$(grep -E '^(EXTRA_TAGS|LANGUAGES|PLACE_LANGUAGES)\+?=' scripts/data/import-geocoder.sh)"
@@ -74,7 +80,7 @@ jobs:
               --languages "$LANGUAGES" --place-languages "$PLACE_LANGUAGES" --extra-tags "$EXTRA_TAGS" 2>&1 | tail -3
           }
           set -o pipefail
-          zstd -dc dumps/luxemburg.jsonl.zst | build dump
+          zstd -dc "dumps/$DUMP.jsonl.zst" | build dump
           build ours < ours/dump.jsonl
           build views < ours/views.jsonl
           du -sh index-*
@@ -84,7 +90,7 @@ jobs:
           apps/geocoder/target/release/geocoder serve --index index-ours --listen 127.0.0.1:2402 > out/ours.log 2>&1 &
           apps/geocoder/target/release/geocoder serve --index index-views --listen 127.0.0.1:2403 > out/views.log 2>&1 &
           for p in 2401 2402 2403; do curl -fsS --retry 30 --retry-delay 1 --retry-all-errors "http://127.0.0.1:$p/status"; echo; done
-          node apps/geocoder/eval/gen.ts --dumps dumps --countries lu --out out/queries.jsonl | tail -5
+          node apps/geocoder/eval/gen-europe.ts --dumps dumps --files "$DUMP" --n 100 --out out/queries.jsonl | tail -5
           node apps/geocoder/eval/run.ts --queries out/queries.jsonl --engine dump=http://127.0.0.1:2401 --engine ours=http://127.0.0.1:2402 \
             --engine views=http://127.0.0.1:2403 \
             --out out/report.json | tee out/table.txt
