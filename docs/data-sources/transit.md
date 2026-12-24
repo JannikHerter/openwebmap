@@ -407,7 +407,7 @@ from 27 December to 5 January; two servers on one GitHub runner asked in turns, 
 So France comes with the faster search or after it, not before. The slowest single search of the last row took
 longer with four clients (6.0 → 7.6 s). The answers: 200 the same, 32 with a better or an additional trip, 6 with another name
 for a stop, and 2 where a trip starts or arrives one minute differently, because the French file has a stop a bit
-further away. No errors, never out of memory. Not measured yet: with the French realtime addresses.
+further away. In 13 of the 32, earlier trips pushed later ones off the first list: all of those are found by paging on. No errors, never out of memory. Not measured yet: with the French realtime addresses.
 
 ### Occupancy forecasts at departure
 
