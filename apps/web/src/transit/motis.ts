@@ -86,7 +86,7 @@ export interface MotisLeg {
   /** Ours: a step-free walk was asked for, and this one couldn't be checked. */
   stepsUnchecked?: boolean;
   /** Ours (`missedChanges`): the way on when the change to this ride fails; none within a day. */
-  ifMissed?: { risky?: boolean; itinerary?: MotisItinerary };
+  ifMissed?: { risky?: boolean; stranded?: "midnight" | "night"; itinerary?: MotisItinerary };
   /** Ours: a station exit near the final walk, in the timetable's language. */
   nearbyExit?: string;
   mode: MotisMode;
@@ -231,8 +231,13 @@ export interface TransitLeg {
   nearbyExit?: string;
   /** What happens when the change to this ride fails. */
   ifMissed?: {
-    /** It often does, and that costs a lot of time: said in the list too. */
+    /** Alone or with the trip's others it is likely to cost much time: said in the list too. */
     risky: boolean;
+    /**
+     * Nobody gets there in time any more: not before midnight, or planned for the night (0:00 to
+     * 5:00) and an hour later or more (apps/transit/src/changes.ts has the rule).
+     */
+    stranded?: "midnight" | "night";
     /** The way on to the destination, by any line. None: there is no other within a day. */
     trip?: TransitItinerary;
   };
@@ -521,6 +526,7 @@ export function parseLeg(leg: MotisLeg): TransitLeg {
       const way = leg.ifMissed.itinerary;
       out.ifMissed = {
         risky: leg.ifMissed.risky === true,
+        ...(leg.ifMissed.stranded ? { stranded: leg.ifMissed.stranded } : {}),
         ...(way ? { trip: parseItinerary(way) } : {}),
       };
     }

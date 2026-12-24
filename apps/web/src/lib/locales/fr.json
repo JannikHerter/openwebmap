@@ -992,6 +992,8 @@
   "ifMissedLater": "Si vous manquez {line} : arrivée {time}, {later} plus tard",
   "ifMissedOnTime": "Si vous manquez {line} : un autre trajet vous y amène quand même à {time}",
   "ifMissedNone": "Si vous manquez {line} : aucun autre trajet dans la journée qui suit",
+  "ifMissedMidnight": "Aucun trajet ultérieur n’arrive avant minuit.",
+  "ifMissedLongDistance": "Si un retard ou une suppression en est la cause, vous pouvez alors continuer en IC ou ICE même avec un billet valable seulement en transport régional, comme le Deutschlandticket : achetez un billet et demandez le remboursement, jusqu’à 120 €.",
   "timetableData": "Horaires :",
   "timetablePublishers": "tous les producteurs et licences",
   "realtimeData": "Retards et alertes :",

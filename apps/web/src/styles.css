@@ -5671,8 +5671,11 @@ details[open] > summary:not(.plain)::after {
   align-items: flex-start;
 }
 /* level with the summary's first line, which has a padding of its own */
-.if-missed > svg:has(+ details) {
+.if-missed > svg:has(+ div > details) {
   margin-block-start: 3px;
+}
+.if-missed p {
+  margin: 2px 0 0;
 }
 .if-missed .leg-stop-time {
   white-space: nowrap;

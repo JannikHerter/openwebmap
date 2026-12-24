@@ -214,6 +214,7 @@
           "reservation": "NONE",
           "ifMissed": {
             "risky": true,
+            "stranded": "midnight",
             "itinerary": {
               "duration": 1680,
               "startTime": "2026-11-20T18:15:00Z",

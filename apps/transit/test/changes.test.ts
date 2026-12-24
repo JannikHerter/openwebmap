@@ -125,6 +125,27 @@ describe("missed changes", () => {
     expect(risky(await run([one]))).toEqual([undefined, true]);
   });
 
+  it("knows when nobody gets there before midnight any more, by the clock there", async () => {
+    // T0 is 9:00 in Germany: midnight is 900 minutes later
+    const strandedBy = async (arrives: number, later?: number, tz = "Europe/Berlin") => {
+      const it0 = trip(["RE 1", "A", 700, "X", 760], ["RE 5", "X", 766, "B", arrives]);
+      for (const l of it0.legs) l.to.tz = tz;
+      const way = later === undefined ? [] : [trip(["RE 6", "X", 800, "B", later])];
+      const { out } = await run([it0], { 767: way });
+      return missed(out[0], "RE 5")?.stranded;
+    };
+    expect(await strandedBy(850, 899)).toBeUndefined();
+    expect(await strandedBy(850, 900)).toBeUndefined();
+    expect(await strandedBy(850, 910)).toBe("midnight");
+    expect(await strandedBy(850)).toBe("midnight");
+    // midnight in London is an hour later
+    expect(await strandedBy(850, 910, "Europe/London")).toBeUndefined();
+    // planned for the night: an hour later or more, and not in the morning
+    expect(await strandedBy(930, 980)).toBeUndefined();
+    expect(await strandedBy(930, 990)).toBe("night");
+    expect(await strandedBy(1260, 1400)).toBeUndefined();
+  });
+
   it("looks at the changes most likely to fail when there are too many", async () => {
     const RE = "REGIONAL_RAIL";
     // 14 trains to change to, with 1 to 7 minutes left

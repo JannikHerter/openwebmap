@@ -2955,6 +2955,9 @@ open class AppFlowTest : AppTest() {
         scrollToInSheet("ifMissed-3")
         saveScreen("transit-missed")
         waitForText("Köln Messe/Deutz Bf")
+        // (so the fixture says; an ICE is nothing for a ticket for local transport only)
+        assertEquals(1, compose.onAllNodesWithText(app.getString(R.string.ifMissedMidnight)).fetchSemanticsNodes().size)
+        assertEquals(0, compose.onAllNodesWithText(app.getString(R.string.ifMissedLongDistance)).fetchSemanticsNodes().size)
         // Only the first ride has a forecast in this fixture.
         compose.onNodeWithTag("seatForecast-1", useUnmergedTree = true).assertTextContains(app.getString(R.string.transitFewSeats))
         assertEquals(0, shown("seatForecast-3"))

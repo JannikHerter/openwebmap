@@ -992,6 +992,8 @@
   "ifMissedLater": "Als je {line} mist: aankomst {time}, {later} later",
   "ifMissedOnTime": "Als je {line} mist: met een andere verbinding ben je er toch om {time}",
   "ifMissedNone": "Als je {line} mist: geen andere verbinding binnen een dag",
+  "ifMissedMidnight": "Geen latere verbinding komt nog voor middernacht aan.",
+  "ifMissedLongDistance": "Komt dat door vertraging of uitval, dan mag je ook met een ticket voor alleen regionaal vervoer, zoals het Deutschlandticket, verder met een IC of ICE: koop een kaartje en vraag tot € 120 terug.",
   "timetableData": "Dienstregelingen:",
   "timetablePublishers": "alle uitgevers en licenties",
   "realtimeData": "Vertragingen en meldingen:",

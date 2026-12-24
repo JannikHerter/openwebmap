@@ -27,7 +27,7 @@ import {
 import { Icon } from "../ui/Icon.tsx";
 import { LicensedText } from "../ui/LicensedText.tsx";
 import { reveal } from "../ui/layout.ts";
-import { type Fare, itineraryFare } from "./fares.ts";
+import { deutschlandticketCovers, type Fare, itineraryFare } from "./fares.ts";
 import { frequencies } from "./frequency.ts";
 import { type Connection, departureGroups } from "./journeyDepartures.ts";
 import {
@@ -379,14 +379,29 @@ function RiskyChange({ itinerary }: { itinerary: TransitItinerary }) {
 /** Before a ride one changes to: how to go on if it is missed, its trains a tap away. */
 function IfMissed({ itinerary, leg }: { itinerary: TransitItinerary; leg: TransitLeg }) {
   const zoneAt = useZoneAt();
+  const { options } = useAppState();
+  const countryAt = useCountryAt(true);
   if (!leg.ifMissed) return null;
   const line = leg.line ?? leg.headsign ?? leg.to.name;
-  const { trip, risky } = leg.ifMissed;
+  const { trip, risky, stranded } = leg.ifMissed;
+  // (what a ticket allows then is said once a trip)
+  const first = itinerary.legs.find((l) => l.ifMissed?.stranded) === leg;
+  const hints = (
+    <>
+      {trip && stranded === "midnight" ? <p>{t("ifMissedMidnight")}</p> : null}
+      {first && options.regionalOnly && deutschlandticketCovers(itinerary, countryAt) ? (
+        <p>{t("ifMissedLongDistance")}</p>
+      ) : null}
+    </>
+  );
   if (!trip) {
     return (
       <li className="leg walk-leg if-missed">
         <Icon name="warning" size={18} />
-        <span className={risky ? "leg-alert" : undefined}>{t("ifMissedNone", { line })}</span>
+        <div>
+          <span className={risky ? "leg-alert" : undefined}>{t("ifMissedNone", { line })}</span>
+          {hints}
+        </div>
       </li>
     );
   }
@@ -395,31 +410,34 @@ function IfMissed({ itinerary, leg }: { itinerary: TransitItinerary; leg: Transi
   return (
     <li className="leg walk-leg if-missed">
       <Icon name={risky ? "warning" : "clock"} size={18} />
-      <details className="leg-stops">
-        <summary className={risky ? "leg-alert" : undefined}>
-          {later >= 1
-            ? t("ifMissedLater", { line, time, later: formatDuration(later * 60) })
-            : t("ifMissedOnTime", { line, time })}
-        </summary>
-        <ol>
-          {trip.legs.map((l) =>
-            l.kind === "transit" ? (
-              <li key={`${l.start}-${l.line ?? ""}`}>
-                <span className="leg-stop-time">
-                  {journeyTime([l.start, zoneAt(l.from.lngLat)], endsOf(itinerary, zoneAt)[1])}
-                </span>
-                <span>
-                  <LineChip leg={l} /> <bdi>{l.from.name}</bdi>
-                  {l.from.track ? (
-                    <span className="track">{trackLabel(l.from.track, l.vehicle)}</span>
-                  ) : null}{" "}
-                  → <bdi>{l.to.name}</bdi> {formatTime(l.end, zoneAt(l.to.lngLat))}
-                </span>
-              </li>
-            ) : null,
-          )}
-        </ol>
-      </details>
+      <div>
+        <details className="leg-stops">
+          <summary className={risky ? "leg-alert" : undefined}>
+            {later >= 1
+              ? t("ifMissedLater", { line, time, later: formatDuration(later * 60) })
+              : t("ifMissedOnTime", { line, time })}
+          </summary>
+          <ol>
+            {trip.legs.map((l) =>
+              l.kind === "transit" ? (
+                <li key={`${l.start}-${l.line ?? ""}`}>
+                  <span className="leg-stop-time">
+                    {journeyTime([l.start, zoneAt(l.from.lngLat)], endsOf(itinerary, zoneAt)[1])}
+                  </span>
+                  <span>
+                    <LineChip leg={l} /> <bdi>{l.from.name}</bdi>
+                    {l.from.track ? (
+                      <span className="track">{trackLabel(l.from.track, l.vehicle)}</span>
+                    ) : null}{" "}
+                    → <bdi>{l.to.name}</bdi> {formatTime(l.end, zoneAt(l.to.lngLat))}
+                  </span>
+                </li>
+              ) : null,
+            )}
+          </ol>
+        </details>
+        {hints}
+      </div>
     </li>
   );
 }

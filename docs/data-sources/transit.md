@@ -1242,7 +1242,7 @@ happens when a change fails. The connection list of both apps therefore asks wit
 
 - **looks for the way on** after every change that may fail: from that station, a minute after
   the missed train left, to the destination, by any line. The trip's ride gets
-  `ifMissed: { risky, itinerary? }`. No `itinerary`: there is no other connection within a day.
+  `ifMissed: { risky, stranded?, itinerary? }`. No `itinerary`: there is no other connection within a day.
   Ways of missing it that aren't covered: a train so late that the way on is missed too.
 - **marks a change `risky`** when a trip's changes cost 10 minutes or more on average (how often
   each fails × how much later one arrives, only those that cost half an hour or more): the worst
@@ -1279,7 +1279,12 @@ trips MOTIS drops. It added one trip in 66 plans.
 the same modes: a missed change never leads to an ICE. That is Deutsche Bahn's rule too: also with
 a delay a long-distance train needs a ticket of its own, except when the last connection of the
 day fails ([bahn.de](https://www.bahn.de/faq/deutschlandticket-verspaetung-ice-nutzung), read
-2026-12-24). The apps don't know that exception. Such trips change far more often, so many small
+2026-12-24). [§ 11 EVO](https://www.gesetze-im-internet.de/evo_2023/__11.html) says when: one can't
+get there before midnight any more, or was to arrive between 0:00 and 5:00 and is an hour late or
+more; up to €120 is paid back. The service marks such a change (`ifMissed.stranded`, by the clock at the
+destination), and the apps then name the exception if this option is on and the whole trip is on local
+transport in Germany (`deutschlandticketCovers`). That nothing arrives before midnight any more they
+say to everyone. Regional trips change far more often, so many small
 risks add up (14 trips between cities at 9:00 and 18:00 on a Tuesday, 2026-12-24):
 
 | | All trains | Regional only |
@@ -1289,6 +1294,9 @@ risks add up (14 trips between cities at 9:00 and 18:00 on a Tuesday, 2026-12-24
 | … the changes of a trip judged together, as now | 42 of 132 | 45 of 135 |
 | MOTIS' computing time per plan | 0.33 → 0.73 s | 1.07 → 2.36 s |
 | Answer (over an SSH tunnel, without the longer walks) | 0.4 → 0.8 s | 1.2 → 1.8 s |
+
+With the [walks between stops](#walks-between-stops), later that day, 7 of the trips at 9:00 took MOTIS
+0.49 → 1.05 s and 1.35 → 2.91 s.
 
 Of the 202 regional changes that fail in 3 % of cases or more, 24 were left without an answer,
 none of them one that fails in 10 % or more. A second search with 5 minutes more at every change found a better

@@ -66,6 +66,8 @@ import org.openwebmap.app.R
 import org.openwebmap.app.core.api.DEPARTURES_REFRESH_MS
 import org.openwebmap.app.core.api.Departure
 import org.openwebmap.app.core.api.Fare
+import org.openwebmap.app.core.api.Stranded
+import org.openwebmap.app.core.api.deutschlandticketCovers
 import org.openwebmap.app.core.api.preferredTrip
 import org.openwebmap.app.core.api.frequencies
 import org.openwebmap.app.core.api.itineraryFare
@@ -427,7 +429,7 @@ internal fun LegChips(itinerary: TransitItinerary, modifier: Modifier = Modifier
 
 /** One connection, leg by leg: where to get on, which platform, where to get off. */
 @Composable
-internal fun TransitTripPanel(vm: AppViewModel, itinerary: TransitItinerary, ui: UiState) {
+internal fun TransitTripPanel(vm: AppViewModel, itinerary: TransitItinerary, ui: UiState, regionalOnly: Boolean) {
     val context = LocalContext.current
     val strings = vm.strings
     val locale = Locale.forLanguageTag(strings.locale)
@@ -458,9 +460,10 @@ internal fun TransitTripPanel(vm: AppViewModel, itinerary: TransitItinerary, ui:
         if (group != null && group.size > 1) {
             Box(Modifier.padding(horizontal = 16.dp)) { DeparturePicker(group, itinerary, ui.arrivalDeadline, vm::showItinerary) }
         }
+        val localTicket = remember(itinerary, regionalOnly) { regionalOnly && deutschlandticketCovers(itinerary) }
         itinerary.legs.forEachIndexed { i, leg ->
             HorizontalDivider(Modifier.padding(top = 12.dp))
-            IfMissedRow(itinerary, leg, i) { formatDuration(it, strings) }
+            IfMissedRow(itinerary, leg, i, localTicket) { formatDuration(it, strings) }
             if (leg.kind == LegKind.TRANSIT) RideLeg(leg, i) else StreetLeg(leg, strings.let { { s: Double -> formatDuration(s, it) } }, locale)
         }
         HorizontalDivider(Modifier.padding(top = 12.dp))
@@ -571,7 +574,7 @@ private fun RiskyChange(itinerary: TransitItinerary, duration: (Double) -> Strin
 
 /** Before a ride one changes to: how to go on if it is missed, its trains a tap away. */
 @Composable
-private fun IfMissedRow(itinerary: TransitItinerary, leg: TransitLeg, index: Int, duration: (Double) -> String) {
+private fun IfMissedRow(itinerary: TransitItinerary, leg: TransitLeg, index: Int, localTicket: Boolean, duration: (Double) -> String) {
     val missed = leg.ifMissed ?: return
     val context = LocalContext.current
     var open by remember(leg) { mutableStateOf(false) }
@@ -597,6 +600,19 @@ private fun IfMissedRow(itinerary: TransitItinerary, leg: TransitLeg, index: Int
                 color = color,
             )
             if (trip != null) OwmIcon(R.drawable.ic_chevron_right, null, size = 18.dp, tint = color)
+        }
+        // (what a ticket allows then is said once a trip)
+        val first = itinerary.legs.indexOfFirst { it.ifMissed?.stranded != null } == index
+        listOfNotNull(
+            R.string.ifMissedMidnight.takeIf { trip != null && missed.stranded == Stranded.MIDNIGHT },
+            R.string.ifMissedLongDistance.takeIf { first && localTicket },
+        ).forEach { hint ->
+            Text(
+                stringResource(hint),
+                Modifier.padding(start = 26.dp, top = 4.dp),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
         if (open) trip?.legs?.filter { it.kind == LegKind.TRANSIT }?.forEach { ride ->
             Row(Modifier.padding(start = 26.dp, top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {

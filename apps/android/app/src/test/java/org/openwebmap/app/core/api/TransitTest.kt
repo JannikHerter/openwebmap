@@ -51,6 +51,8 @@ class TransitTest {
         assertEquals(IfMissed(risky = true, trip = parseItinerary(later)), missed.ifMissed)
         assertEquals(IfMissed(risky = false, trip = null), parseLeg(ice.copy(ifMissed = MotisIfMissed())).ifMissed)
         assertNull(parseLeg(ice).ifMissed)
+        val stranded = listOf("midnight", "night", "something new").map { parseLeg(ice.copy(ifMissed = MotisIfMissed(stranded = it))).ifMissed?.stranded }
+        assertEquals(listOf(Stranded.MIDNIGHT, Stranded.NIGHT, null), stranded)
 
         val plan = parsePlan(raw.copy(itineraries = listOf(change, direct, later.copy(recommended = true))))
         val search = TransitSearch(plan, plan.itineraries.first().start, arriveBy = false, fewerTransfers = false)

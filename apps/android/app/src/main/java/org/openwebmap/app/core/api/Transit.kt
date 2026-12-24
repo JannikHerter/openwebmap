@@ -104,7 +104,7 @@ internal data class MotisLeg(
 
 /** Set by our transit service (`missedChanges`, apps/transit/src/changes.ts). */
 @Serializable
-internal data class MotisIfMissed(val risky: Boolean = false, val itinerary: MotisItinerary? = null)
+internal data class MotisIfMissed(val risky: Boolean = false, val stranded: String? = null, val itinerary: MotisItinerary? = null)
 
 @Serializable
 internal data class MotisItinerary(
@@ -176,11 +176,16 @@ enum class SeatForecast { MANY_SEATS, FEW_SEATS, STANDING_ONLY }
 
 /** What happens when the change to a ride fails. */
 data class IfMissed(
-    /** It often does, and that costs a lot of time: said in the list too. */
+    /** Alone or with the trip's others it is likely to cost much time: said in the list too. */
     val risky: Boolean,
     /** The way on to the destination, by any line. None: there is no other within a day. */
     val trip: TransitItinerary?,
+    /** Nobody gets there in time any more (apps/transit/src/changes.ts has the rule). */
+    val stranded: Stranded? = null,
 )
+
+/** Not before midnight any more; planned for the night (0:00 to 5:00) and an hour later or more. */
+enum class Stranded { MIDNIGHT, NIGHT }
 
 data class TransitLeg(
     val kind: LegKind,
@@ -482,7 +487,14 @@ internal fun parseLeg(leg: MotisLeg): TransitLeg {
                 "standingRoomOnly" -> SeatForecast.STANDING_ONLY
                 else -> null
             },
-            ifMissed = leg.ifMissed?.let { IfMissed(it.risky, it.itinerary?.let(::parseItinerary)) },
+            ifMissed = leg.ifMissed?.let {
+                val stranded = when (it.stranded) {
+                    "midnight" -> Stranded.MIDNIGHT
+                    "night" -> Stranded.NIGHT
+                    else -> null
+                }
+                IfMissed(it.risky, it.itinerary?.let(::parseItinerary), stranded)
+            },
         )
     }
     return out

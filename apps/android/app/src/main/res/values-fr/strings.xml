@@ -366,6 +366,8 @@
     <string name="ifMissedLater">Si vous manquez %1$s : arrivée %2$s, %3$s plus tard</string>
     <string name="ifMissedOnTime">Si vous manquez %1$s : un autre trajet vous y amène quand même à %2$s</string>
     <string name="ifMissedNone">Si vous manquez %1$s : aucun autre trajet dans la journée qui suit</string>
+    <string name="ifMissedMidnight">Aucun trajet ultérieur n’arrive avant minuit.</string>
+    <string name="ifMissedLongDistance">Si un retard ou une suppression en est la cause, vous pouvez alors continuer en IC ou ICE même avec un billet valable seulement en transport régional, comme le Deutschlandticket : achetez un billet et demandez le remboursement, jusqu’à 120 €.</string>
     <string name="stepFree">Sans marches</string>
     <string name="regionalOnly">Régional uniquement</string>
     <string name="fewerTransfers">Moins de correspondances</string>

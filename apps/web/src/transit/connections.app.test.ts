@@ -334,6 +334,38 @@ test("a missed change without a way on says so", async () => {
   expect(text(app, ".if-missed")).toContain("no other connection within a day");
 });
 
+test("nobody arrives before midnight after a missed change: who may take an ICE is told so", async () => {
+  const midnight = "No later connection arrives before midnight";
+  const missed = (stranded: string, mode: string) => (plan: typeof connections) => {
+    missIce(plan, { risky: true, stranded, itinerary: plan.itineraries[2] });
+    Object.assign(leg(plan.itineraries[0]?.legs, -2), { mode, displayName: "RE1" });
+  };
+  const localOnly = `${KOELN_DUESSELDORF}&reg=1`;
+  const any = await openPlan(missed("midnight", "REGIONAL_RAIL"));
+  expect(text(any, ".if-missed")).toContain(midnight);
+  expect(text(any, ".if-missed")).not.toContain("Deutschlandticket");
+  const local = await openPlan(missed("midnight", "REGIONAL_RAIL"), localOnly);
+  expect(text(local, ".if-missed")).toContain(midnight);
+  expect(text(local, ".if-missed")).toMatch(/Deutschlandticket.*€120/);
+  // planned for the night: an hour later, but midnight was over anyway
+  const night = await openPlan(missed("night", "REGIONAL_RAIL"), localOnly);
+  expect(text(night, ".if-missed")).toMatch(/Deutschlandticket.*€120/);
+  expect(text(night, ".if-missed")).not.toContain(midnight);
+  // at two changes: what the ticket allows once
+  const twice = await openPlan((plan) => {
+    missed("midnight", "REGIONAL_RAIL")(plan);
+    const again = { ifMissed: { risky: false, stranded: "midnight" } };
+    Object.assign(leg(plan.itineraries[0]?.legs, 1), again);
+  }, localOnly);
+  expect(twice.$$(".if-missed").map((el) => /€120/.test(el.textContent ?? ""))).toEqual([
+    true,
+    false,
+  ]);
+  // a train that ticket isn't valid on anyway
+  const ice = await openPlan(missed("midnight", "HIGHSPEED_RAIL"), localOnly);
+  expect(text(ice, ".if-missed")).not.toContain("Deutschlandticket");
+});
+
 test("the connection the service suggests is open, unless fewer transfers are asked for", async () => {
   const app = await openPlan((plan) => {
     Object.assign(plan.itineraries[2] ?? {}, { recommended: true });

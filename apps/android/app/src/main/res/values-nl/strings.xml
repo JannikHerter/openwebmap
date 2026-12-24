@@ -366,6 +366,8 @@
     <string name="ifMissedLater">Als je %1$s mist: aankomst %2$s, %3$s later</string>
     <string name="ifMissedOnTime">Als je %1$s mist: met een andere verbinding ben je er toch om %2$s</string>
     <string name="ifMissedNone">Als je %1$s mist: geen andere verbinding binnen een dag</string>
+    <string name="ifMissedMidnight">Geen latere verbinding komt nog voor middernacht aan.</string>
+    <string name="ifMissedLongDistance">Komt dat door vertraging of uitval, dan mag je ook met een ticket voor alleen regionaal vervoer, zoals het Deutschlandticket, verder met een IC of ICE: koop een kaartje en vraag tot € 120 terug.</string>
     <string name="stepFree">Traploos</string>
     <string name="regionalOnly">Alleen streekvervoer</string>
     <string name="fewerTransfers">Minder overstappen</string>

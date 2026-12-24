@@ -13,6 +13,12 @@ import type { MotisItinerary, MotisLeg, PlanOffset } from "./motis.ts";
 export interface IfMissed {
   /** Worth a warning in the list of connections: alone, or as the worst of several (RISKY_MIN). */
   risky: boolean;
+  /**
+   * Nobody gets there in time any more: planned to arrive before midnight and now after it, or
+   * planned between 0:00 and 5:00 and now an hour later or more. With a ticket for local
+   * transport only one may then go on by any other means in Germany (§ 11 EVO).
+   */
+  stranded?: "midnight" | "night";
   /** The way on from this stop, without shapes. None: there is no way on within a day. */
   itinerary?: MotisItinerary;
 }
@@ -279,6 +285,32 @@ export function withoutPointlessChanges(weighed: Weighed[]): Weighed[] {
   );
 }
 
+const clocks = new Map<string, Intl.DateTimeFormat>();
+
+/** "2026-12-28 23:59" in a time zone: a day and an hour that can be compared as text. */
+function localTime(at: number, timeZone: string): string {
+  let clock = clocks.get(timeZone);
+  if (!clock) {
+    clock = new Intl.DateTimeFormat("sv-SE", { timeZone, dateStyle: "short", timeStyle: "short" });
+    clocks.set(timeZone, clock);
+  }
+  return clock.format(at);
+}
+
+/** See `IfMissed.stranded`. `way` null: there is no way on within a day. */
+function stranded(it: MotisItinerary, way: MotisItinerary | null): IfMissed["stranded"] {
+  // MOTIS names the time zone of every stop, but not of the destination
+  const tz = it.legs.findLast(isRide)?.to.tz;
+  if (typeof tz !== "string" || !tz) return undefined;
+  const planned = ms(it.legs.at(-1)?.scheduledEndTime ?? it.endTime);
+  const end = way ? ms(way.endTime) : Number.POSITIVE_INFINITY;
+  // (a trip that arrives at 0:00 still arrives on the day before)
+  const local = localTime(planned - 1, tz);
+  if (local.slice(11) < "05:00") return end - planned >= 60 * MIN ? "night" : undefined;
+  const sameDay = way && localTime(end - 1, tz).slice(0, 10) === local.slice(0, 10);
+  return sameDay ? undefined : "midnight";
+}
+
 /** The trip with what happens at each missed change on the ride that would be missed. */
 export function withWaysOn(it: MotisItinerary, ways: WaysOn): MotisItinerary {
   const legs = [...it.legs];
@@ -291,8 +323,10 @@ export function withWaysOn(it: MotisItinerary, ways: WaysOn): MotisItinerary {
   const worst = Math.max(...looked.map(({ costs }) => costs));
   for (const { change, costs } of looked) {
     const way = ways.get(missedKey(change.onward));
+    const late = way === undefined ? undefined : stranded(it, way);
     const ifMissed: IfMissed = {
       risky: costs >= RISKY_MIN || (together >= RISKY_MIN && costs === worst),
+      ...(late ? { stranded: late } : {}),
       ...(way ? { itinerary: way } : {}),
     };
     legs[change.ride] = { ...change.onward, ifMissed };
