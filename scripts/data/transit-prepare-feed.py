@@ -37,6 +37,9 @@ what it changed. Seven reasons (docs/data-sources/transit.md#import-memory):
    with nothing but coaches gets the route_type of --bus-class (`bus_class`). And where the
    headsigns are codes ("NCE" for Nice), --headsigns none (`headsigns`) gives that column a name
    MOTIS doesn't read, and it shows the last stop.
+   **DELFI codes the long-distance trains of small operators as regional rail** (106), all on a
+   line "DRF" (DELFI_LONG_DISTANCE). They get their operator's class, or 102, and its name:
+   people would read "DRF" for European Sleeper's night train.
 4. **Stay-seated transfers that can't be unrolled.** nigiri joins the trips that stay-seated
    transfers (type 4) link into every possible chain. Where trips are listed twice and linked
    to both copies of the next one (overlapping calendars in the Swiss feed), the chains are
@@ -98,7 +101,11 @@ CLASS = {
     "ice": "101", "eurostar": "101", "tgv": "101", "thalys": "101",
     "eurocity": "102", "eurocity direct": "102", "ec": "102", "ece": "102", "govolta": "102",
     "nightjet": "105", "nj": "105", "en": "105", "euronight": "105", "european sleeper": "105",
+    "nachtzug": "105",
 }
+# DELFI's line (route_short_name, route_type) for the long-distance trains of operators without
+# lines of their own: night trains, WESTbahn, charter trains. ("DRB" are the regional ones.)
+DELFI_LONG_DISTANCE = ("DRF", "106")
 # SNCF's products by the name in its stop ids → GTFS route_type, "2" for the regional ones.
 # "Train" is Ouigo's slower train on the old lines (Paris - Bordeaux)
 SNCF_CLASS = {
@@ -427,12 +434,12 @@ def filter_rows(src, dst, keep_trip, route_of=None, headsigns=None):
     return rows, kept
 
 
-def classify_routes(src, dst, rail_class=None, types=None, rail_name=None, bus_class=None):
-    """routes.txt (binary files) with CLASS applied; returns the changed short names. Only a
-    changed row is written anew, the others are copied byte for byte. `rail_class`: the
-    route_type of all plain rail, `rail_name` its new short name, `bus_class` the route_type of
-    all plain buses. `types`: the route_types of a route_id's trips (sncf_classes), whose row
-    comes once for each."""
+def classify_routes(src, dst, operators, rail_class=None, types=None, rail_name=None, bus_class=None):
+    """routes.txt (binary files) with CLASS and DELFI_LONG_DISTANCE applied; returns the changed
+    short names. Only a changed row is written anew, the others are copied byte for byte.
+    `operators`: agency_id → agency_name. `rail_class`: the route_type of all plain rail,
+    `rail_name` its new short name, `bus_class` the route_type of all plain buses. `types`: the
+    route_types of a route_id's trips (sncf_classes), whose row comes once for each."""
     first = src.readline()
     dst.write(first)
     head = header(first)
@@ -447,6 +454,12 @@ def classify_routes(src, dst, rail_class=None, types=None, rail_name=None, bus_c
         if bus_class and len(r) == len(head) and r[rt] == "3":
             r[rt] = bus_class
             changed.append(r[name].strip())
+            dst.write(csv_line(r, line))
+            continue
+        if len(r) == len(head) and (r[name], r[rt]) == DELFI_LONG_DISTANCE:
+            r[name] = operators.get(dict(zip(head, r)).get("agency_id")) or r[name]
+            r[rt] = CLASS.get(r[name].lower(), "102")
+            changed.append(r[name])
             dst.write(csv_line(r, line))
             continue
         if len(r) != len(head) or r[rt] != "2":
@@ -552,8 +565,10 @@ def prepare(feed, out, first_day=None, days=None, drop_agencies=(), only_agencie
                 continue
             path = os.path.join(part, name)
             if name == "routes.txt":
+                operators = {r.get("agency_id", ""): trim(r.get("agency_name", ""))
+                             for r in read_rows(z, "agency.txt")} if "agency.txt" in names else {}
                 with z.open(name) as raw, open(path, "wb") as dst:
-                    changed = classify_routes(io.BufferedReader(raw, 1 << 20), dst,
+                    changed = classify_routes(io.BufferedReader(raw, 1 << 20), dst, operators,
                                               None if types is not None else rail_class, types, rail_name, bus_class)
                 if changed and types is not None:
                     print(f"    {len(changed)} routes classed by SNCF's product, {len(moved)} trips"

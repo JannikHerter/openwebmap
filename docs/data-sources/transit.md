@@ -1044,6 +1044,12 @@ Deutschlandticket. A line's class is its GTFS `route_type`:
   the Deutschlandticket is valid (IC 56, IC 87 …) are coded as regional (106), so they stay.
   A few regional lines are coded as long-distance and are left out wrongly (SÜWEX RE 1
   as 102, RE 25 as 101; 2026-11-21 feed).
+  The long-distance trains of operators without lines of their own are coded as regional
+  too, all on a line "DRF": European Sleeper, WESTbahn, night and charter trains, also the
+  car shuttle to Sylt (8 operators, 208 trips in the 2026-12-19 file).
+  `transit-prepare-feed.py` gives them their operator's name and 102, or 105 when the
+  operator is a night train (`CLASS`). "DRB" are the regional ones and stay. One operator's
+  DRF line also has 4 trips of a museum railway (Schorndorf – Welzheim), left out with it.
 - **FlixBus, BlaBlaCar Bus:** plain buses (3) in their own files, coaches (200) with the list's `bus_class`.
 - **NL (OpenOV), LU (ATP):** every train is plain rail (2), which MOTIS treats as regional.
   For the long-distance ones `import-transit.sh` imports the unpacked feed with a
