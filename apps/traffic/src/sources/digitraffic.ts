@@ -362,6 +362,7 @@ function closure(
   return {
     event,
     lines: trust ? ways : [],
+    allLines: ways,
     rampOnly: false,
     oneWay,
     maxSnapM: LINE_SNAP_M,

@@ -1055,33 +1055,47 @@ one's page covers.
   3.4 million trips). Others only say it in their name, as the A26 in Geisingen does ("Rufbus A26",
   type 3). If the first search has one of those, the stops beyond the limit are searched on their own, or
   MOTIS would drop the walk for the on-call bus. The apps don't say yet that such a bus has to be booked.
-- **Pages:** a trip is also compared with those up to 90 min before and after the page, so that a trip that
-  isn't worth it doesn't show up only because the better one is on the page before. (Rarely that better one
-  is a bus the page before doesn't show, for an on-call one: then a walk is missing. And if it changes with a
-walk between stops, this search doesn't know it: then there is a walk too many.) A page has at most 5
-  trips more than the first search found. Where little runs, a page can cover a week: then longer walks
-  are looked for in 21 hours at a time until some are found, and the page ends there. The next one goes on.
+- **Pages:** a trip is only compared with those on its page. At a page's edge one can show up that isn't
+  worth it next to a trip of the page before or after (6 of 445 on 396 pages); looking there too made the
+  search half as expensive again. A page has at most 5 trips more than the first search found. Where
+  little runs, a page can cover a week: then longer walks are looked for in 21 hours at a time until some
+  are found, and the page ends there. The next one goes on.
 - **Changes** don't use the [walks between stops](#walks-between-stops): MOTIS would drop trips for ones
   that walk even more to arrive a minute earlier. Checking for that as the first search does cost
   about a third more of MOTIS' CPU time per plan, and only 3 of 88 trips gained (2026-12-24).
-- **Time:** after 5 s the plan goes out without them.
+  At most one change more than on the page's own trips is looked for: more is worth it for 7 of 633 walks, and
+  takes MOTIS a tenth longer (in villages two thirds).
+- **Time:** the second search costs MOTIS about as much again as the first, for the same time of day. So it is left
+  out if that would be more than 2 s: across countries, and when MOTIS is busy. Where little runs, the first
+  one took long because it went through days: only the share of the 21 hours counts then (up to 8 s for the
+  first one). 3 s after the first search the plan goes out without the longer walks. MOTIS doesn't notice that
+  nobody waits any more, so the search tells it the time left (`timeout`).
 - **Not** in a wheelchair, nor for the duration on the mode tab (`numItineraries=1`), which the apps
   ask for with every route.
 
-Measured on 2026-12-24 with openwebmap.org's MOTIS and Valhalla, on random trips on school days, in the
-holidays and on Sundays: 18 of 60 in Baden-Württemberg's countryside got at least one more trip, and 1 of 32
-within Berlin, Köln, Stuttgart and Amsterdam. What the first search finds stays, but trips at the end of a page
-that got too long move to the next one.
+**What it brings and costs.** Measured on 2026-12-24 on GitHub's runners: 571 plans (200 from villages, 137 within
+big cities, the others over 3 to 700 km) on the timetable with France, MOTIS with 2 GB and 3 processors, a real
+Valhalla for the waiting times. 129 plans got a longer walk: 46 of the 200 from villages, 24 of 137 within big cities.
+What the first search finds stays, but trips at the end of a page that got too long move to the next one.
+"At first" is the version of the same morning (#786): 90 min around the page, all changes, up to three searches, and
+no limit for MOTIS.
 
-What a plan costs, in MOTIS' own time (first search, then those for longer walks, which run at once):
+| | without longer walks | at first | now |
+|---|---|---|---|
+| MOTIS' processor time, four clients | 281 s | 698 s | 420 s |
+| Answer, four clients: median / slowest 20th | 0.16 / 3.3 s | 0.87 / 5.2 s | 0.42 / 3.8 s |
+| Plans that took over 3 s, four clients | 32 | 123 | 56 |
+| Plans that ran out of time for them, four clients | | 48 | 4 |
+| Answer, one client: median / slowest 20th | 0.13 / 2.0 s | 0.31 / 4.0 s | 0.30 / 2.8 s |
+| Wait added to a plan that takes under 0.3 s: median / slowest 20th | | 0.07 / 0.59 s | 0.07 / 0.36 s |
+| the same, 0.3–0.7 s | | 0.47 / 1.4 s | 0.37 / 1.2 s |
+| the same, 0.7–1.5 s | | 1.0 / 3.3 s | 0.83 / 1.7 s |
+| Plans with a longer walk | | 122 | 129 |
 
-| | MOTIS |
-|---|---|
-| Geisingen → Reutlingen (an on-call bus: three searches) | 31, then 29, 33 and 38 ms |
-| within Köln | 29, then 66 ms |
-| within Berlin | 136, then 490 ms |
-| Berlin → Köln | 350, then 684 ms |
-| Geisingen → Berlin (on-call bus) | 429, then 1,004, 991 and 1,157 ms |
+Of 614 pages 600 have the same trips as at first; one plan lost its longer walks (from
+Westphalia to Friesland in the night of New Year's Eve), eight others got some. Memory isn't the problem: MOTIS used its 2 GB with and without the longer walks,
+read 2.0 to 2.3 GB from disk either way, and there were no errors. Not measured: plans with shared vehicles or park
+and ride, and a timetable with [walks between stops](#walks-between-stops).
 
 A tree for 30 min on foot takes Valhalla 194 ms in the middle of Berlin (15 min: 61 ms), one for 45 min 6 ms
 in Geisingen. Three plans at most look for longer walks at once, the others wait: in a city each
