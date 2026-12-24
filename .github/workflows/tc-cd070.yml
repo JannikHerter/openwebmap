@@ -16,7 +16,9 @@ jobs:
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with: { path: data/transit/feeds, key: transit-feeds-none, restore-keys: transit-feeds- }
       # (the newest files of the daily import, Czechia's with them)
-      - run: |
+      - env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          gh release download trial-transit-countries -p trial-feeds.tar -O - | tar -x --wildcards 'data/transit/feeds/cz-pid*'
           mkdir out; F=data/transit/feeds; { ls -la --time-style=full-iso $F/de* $F/cz-pid*; for f in de cz-pid; do echo "$f"; unzip -p $F/$f.gtfs.zip feed_info.txt | cut -c1-300; done; } | tee out/files.txt
           python3 -I trial/cd070.py $F/de.gtfs.zip $F/cz-pid.gtfs.zip "CD 070" CD 2>&1 | tee out/cd070.txt | cut -c1-300
       - if: ${{ !cancelled() }}
