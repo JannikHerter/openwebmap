@@ -832,6 +832,20 @@ fn touch(touched: &mut Touched, store: &Store, delta: &Delta) -> io::Result<Wide
         let (old, new) = (raw_of(&mut before, id)?, raw_of(&mut now, id)?);
         if old != new {
             let is_felt = old.as_ref().and_then(evidence) != new.as_ref().and_then(evidence);
+            if is_felt {
+                let tags = |r: &Option<Raw>| r.as_ref().and_then(evidence).map(|e| (e.0.tags, e.1));
+                let same = tags(&old) == tags(&new);
+                let r = old.iter().chain(&new).filter_map(Item::new).map(|i| i.reach).reduce(both);
+                let km = |a: u32, b: u32| (b - a) as f64 / 4294967296.0 * 40075.0 * 0.643;
+                let large = r.map_or(0.0, |r| km(r.min.x, r.max.x) * km(r.min.y, r.max.y));
+                if large > 50.0 {
+                    let any = new.as_ref().or(old.as_ref());
+                    let tag = |k| any.and_then(|r| r.tags.get(k)).unwrap_or("-").to_string();
+                    let tags = ["boundary", "admin_level", "place", "highway", "name"].map(tag).join("\t");
+                    let what = if same { "shape" } else { "tags" };
+                    eprintln!("FELT\t{:?}\t{}\t{large:.1}\t{what}\t{tags}", id.kind, id.id);
+                }
+            }
             for (raw, there) in [(old, false), (new, true)].into_iter().filter_map(|(o, t)| Some((o?, t))) {
                 wide.raw(&raw, there);
                 if let Some(item) = Item::new(&raw) {
@@ -882,7 +896,16 @@ pub fn update(
             "no records of this version in the store: `owm-places records` makes them",
         ));
     }
+    let start = std::time::Instant::now();
+    let say = |what: &str| {
+        let ram = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+        let ram = ram.lines().filter(|l| l.starts_with("VmHWM") || l.starts_with("VmRSS"));
+        let ram: Vec<String> = ram.map(|l| l.split_whitespace().collect::<Vec<_>>().join(" ")).collect();
+        eprintln!("STEP\t{:>7} ms\t{}\t{what}", start.elapsed().as_millis(), ram.join("\t"));
+    };
+    say("stored");
     touch(all, store, delta)?.put(store)?;
+    say("touched");
     if !last {
         return Ok(());
     }
@@ -895,6 +918,8 @@ pub fn update(
         }
     }
     let pieces: Vec<Cell> = pieces.into_iter().collect();
+    let changed: usize = objects.values().map(BTreeSet::len).sum();
+    say(&format!("{} pieces, {changed} objects in {}, {} felt", pieces.len(), objects.len(), felt.len()));
     let none = BTreeSet::new();
     let ask = |near: &mut Near, piece: &Cell| {
         let own = objects.get(piece).unwrap_or(&none);
@@ -928,10 +953,14 @@ pub fn update(
         }
         Ok(())
     })?;
+    let size: usize = blocks.iter().map(|b| b.1.len()).sum();
+    say(&format!("records: {} blocks, {} MB", blocks.len(), size >> 20));
     for (piece, block) in blocks {
         store.kv.put((Section::Records, piece.0), block)?;
     }
-    put_postcodes(store, settings, counted, &felt)
+    let done = put_postcodes(store, settings, counted, &felt);
+    say("postcodes");
+    done
 }
 
 /// Calls `each` with what isn't the same in both, and the side: 0 old, 1 new.

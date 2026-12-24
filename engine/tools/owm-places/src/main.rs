@@ -107,6 +107,24 @@ fn main() -> ExitCode {
             }
             Ok(())
         })(),
+        // (for a trial: the planet's minutes, one by one)
+        ["minutes", dir, region, files @ ..] => (|| {
+            let mut store = Store::open(Path::new(dir))?;
+            let region = owm_living::region::Region::parse(&std::fs::read_to_string(region)?)?;
+            for file in files {
+                let start = std::time::Instant::now();
+                let taken = owm_living::follow::take_minutes(
+                    &mut store,
+                    None,
+                    &region,
+                    &[PathBuf::from(file)],
+                    Some(&update),
+                )?;
+                eprintln!("STEP\t{file}");
+                println!("{file}: {taken}, {} ms", start.elapsed().as_millis());
+            }
+            Ok(())
+        })(),
         ["follow", dir, region, daily] => {
             follow(Path::new(dir), Path::new(region), daily, false, Some(&update))
         }
