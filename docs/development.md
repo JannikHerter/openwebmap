@@ -507,6 +507,12 @@ bounds for long routes ([ADR 0023](decisions/0023-lower-bounds-for-long-routes.m
 Valhalla image, which is compiled first if anything in it changed (about ten minutes).
 `bounds` computes them for a graph that has none.
 
+**The search's records from our own computation** instead of the Photon dumps (a trial, not used in production):
+`scripts/data/build-search-records.sh` makes them from `data/valhalla/region.osm.pbf` with our own address rules
+([engine/tools/owm-places](../engine/tools/owm-places/README.md)), then
+`GEOCODER_RECORDS=own scripts/data/import-geocoder.sh` builds the index from them. With `GEOCODER_RECORDS=own`
+`update-region.sh` does both. Leave the variable out to go back to the dumps.
+
 By default the gateway on `:8080` forwards `/api/traffic` to a traffic service on the host
 (`pnpm dev:traffic`). To run it in Docker instead (as in production):
 `TRAFFIC_UPSTREAM=traffic:8090 docker compose -f infra/docker-compose.yml --profile traffic up -d`.

@@ -54,6 +54,8 @@
 #      on a serve host). GEOCODER_NICE=1: the import's containers run with a low CPU weight
 #      (--cpu-shares 128) and idle I/O priority, so the live services come first.
 #      OWM_DATA (default <checkout>/data), GEOCODER_DUMPS (default data/photon).
+#      GEOCODER_RECORDS=own: the records we made from OSM (build-search-records.sh, one file for the
+#      region in data/records) instead of the dumps. Same checks before the swap.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -82,11 +84,15 @@ LOW=() IDLE=""
 if [[ ${GEOCODER_NICE:-0} == 1 ]]; then
   LOW=(--cpu-shares 128) IDLE="ionice -c 3"
 fi
-DUMPS="${GEOCODER_DUMPS:-$DATA/photon}"
+RECORDS="${GEOCODER_RECORDS:-photon}"
+case $RECORDS in
+  photon) DUMPS="${GEOCODER_DUMPS:-$DATA/photon}" names_of=("${PHOTON_COUNTRIES[@]##*/}") get=download.sh ;;
+  own) DUMPS="${GEOCODER_DUMPS:-$DATA/records}" names_of=(region) get=build-search-records.sh ;;
+  *) echo "GEOCODER_RECORDS must be photon or own" >&2; exit 1 ;;
+esac
 files=()
-for country in "${PHOTON_COUNTRIES[@]}"; do
-  f="$(basename "$country").jsonl.zst"
-  [[ -f "$DUMPS/$f" ]] || { echo "missing $DUMPS/$f (run scripts/data/download.sh)" >&2; exit 1; }
+for f in "${names_of[@]/%/.jsonl.zst}"; do
+  [[ -f "$DUMPS/$f" ]] || { echo "missing $DUMPS/$f (run scripts/data/$get)" >&2; exit 1; }
   files+=("/dumps/$f")
 done
 

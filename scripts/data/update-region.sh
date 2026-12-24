@@ -98,7 +98,8 @@ total=$SECONDS
 if has download; then
   run_bg download-osm "$ROOT/scripts/data/download.sh" osm
   # (only the search import reads them: remote-build.sh leaves it to the serve host)
-  has search && run_bg download-photon "$ROOT/scripts/data/download.sh" photon
+  # (with GEOCODER_RECORDS=own the search step makes its records from the extract)
+  has search && [[ ${GEOCODER_RECORDS:-photon} == photon ]] && run_bg download-photon "$ROOT/scripts/data/download.sh" photon
 fi
 has tiles && run_bg tiles "$ROOT/scripts/data/download.sh" tiles
 has terrain && run_bg terrain "$ROOT/scripts/data/download-terrain.sh"
@@ -106,9 +107,9 @@ has terrain && run_bg terrain "$ROOT/scripts/data/download-terrain.sh"
 # Photon and routing need their downloads first; tiles keeps running meanwhile
 if has download; then
   photon_code=0
-  while [[ ! -f "$LOGS/.download-osm.result" ]] || { has search && [[ ! -f "$LOGS/.download-photon.result" ]]; }; do sleep 5; done
+  while [[ ! -f "$LOGS/.download-osm.result" ]] || { has search && [[ ${GEOCODER_RECORDS:-photon} == photon && ! -f "$LOGS/.download-photon.result" ]]; }; do sleep 5; done
   read -r _ osm_code <"$LOGS/.download-osm.result"
-  has search && read -r _ photon_code <"$LOGS/.download-photon.result"
+  has search && [[ ${GEOCODER_RECORDS:-photon} == photon ]] && read -r _ photon_code <"$LOGS/.download-photon.result"
   [[ $osm_code == 0 && $photon_code == 0 ]] || { echo "downloads failed — stopping"; wait; exit 1; }
 fi
 # the Overture places OSM lacks, from the fresh extract (~5 min): search and our own tiles
@@ -142,6 +143,7 @@ search_step() {
   fi
   waits_for overture
   waits_for worship
+  if [[ ${GEOCODER_RECORDS:-photon} == own ]]; then "$ROOT/scripts/data/build-search-records.sh" || return 1; fi
   "$SEARCH_IMPORT"
 }
 has search && run_bg search search_step
