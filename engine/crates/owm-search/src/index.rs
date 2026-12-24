@@ -109,6 +109,9 @@ pub struct Typos<'a> {
     pub words: Vec<Typo<'a>>,
     /// so many of `words` are needed
     pub required: usize,
+    /// only streets with house numbers (hidden ones too). A word may then also be in the address
+    /// with its typo ("Violierstraat 80 Bruggge").
+    pub streets: bool,
     pub filter: &'a Filter,
     /// the first one has no limits: if it finds less than its `k`, the others can't add any
     pub pools: Vec<Pool<'a>>,

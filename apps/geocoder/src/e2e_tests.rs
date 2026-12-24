@@ -1255,6 +1255,30 @@ fn places_of_other_countries() {
     assert_eq!(ids(&e, &format!("q=Europaschule{}", at(koeln, 4)))[0], 6);
 }
 
+/// The house number is no word of the street, so a typo in the street or the town used to end
+/// without the house.
+#[test]
+fn address_with_a_typo() {
+    let dir = TempDir::new("address-typo");
+    let opts = options(&dir);
+    build::build(FIXTURE.as_bytes(), &opts).unwrap();
+    let e = Engine::open(&opts.out).unwrap();
+    // (the street in Köln has a 3, the one in Berlin too)
+    for (q, id) in [
+        ("Hautpstra%C3%9Fe+3+K%C3%B6ln", 1002),
+        ("Hautpstra%C3%9Fe+3+Berlin", 2001),
+        ("Hauptstra%C3%9Fe+3+Belrin", 2001),
+        ("3+Hauptstra%C3%9Fe+Belrin", 2001),
+        ("Hautpstrasse+3,+Berlin", 2001),
+    ] {
+        let p = first(&e, &format!("q={q}"), false);
+        assert_eq!((p["osm_id"].as_u64(), p["housenumber"].as_str()), (Some(id), Some("3")), "{q}");
+    }
+    // a number that the street doesn't have: no other house instead
+    let all = features(&e, "q=Hautpstra%C3%9Fe+99+K%C3%B6ln", false);
+    assert!(all.iter().all(|f| f["properties"]["housenumber"].is_null()), "{all:?}");
+}
+
 /// The typo search compares a short last word with the names the other words found, and goes back
 /// to the word list when there are too many of them.
 #[test]
