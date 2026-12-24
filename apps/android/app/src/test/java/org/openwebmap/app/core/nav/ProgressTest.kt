@@ -346,10 +346,37 @@ class ProgressTest {
         assertEquals(0, snapAhead(outAndBack, LngLat(13.005, 52.0), 2700.0, 50.0)?.index)
     }
 
+    // 3 km out and back on one road, to a door 10 m short of the start
+    private fun onRoad(m: Double, side: Double = 0.0) = LngLat(13.0 + m / 68_460, 52.0 + side / 111_195)
+    private val road = listOf(onRoad(0.0), onRoad(3000.0), onRoad(-10.0))
+
+    private fun assertFirst(alongM: Double, unsure: Boolean, p: LngLat, accuracyM: Double = 0.0, headingDeg: Double? = null) {
+        val first = firstSnap(road, p, 50.0, accuracyM, headingDeg)!!
+        assertEquals(alongM, first.snap.alongM, 5.0)
+        assertEquals(unsure, first.unsure)
+    }
+
     @Test
-    fun `takes the nearest spot on the whole route for the first position`() {
-        // nearer to the way out; without a last spot there is nothing to prefer
-        assertEquals(1, snapAhead(outAndBack, LngLat(13.0105, 52.00004), null, 50.0)?.index)
+    fun `the first position is at the start, though the way back is nearer`() {
+        assertFirst(0.0, false, onRoad(-6.0))
+        // … also when the car pulls away the other way
+        assertFirst(0.0, false, onRoad(-6.0), 8.0, 270.0)
+    }
+
+    @Test
+    fun `the first position further along goes by the direction, and is unsure without one`() {
+        assertFirst(1000.0, true, onRoad(1000.0, 5.0))
+        assertFirst(1000.0, false, onRoad(1000.0, 5.0), 5.0, 90.0)
+        assertFirst(5000.0, false, onRoad(1000.0, 5.0), 5.0, 270.0)
+    }
+
+    @Test
+    fun `the first position is the nearest spot where only one part of the route fits, and off the route`() {
+        val loop = listOf(onRoad(0.0), onRoad(3000.0), onRoad(3000.0, 40.0), onRoad(0.0, 40.0))
+        assertEquals(2, firstSnap(loop, onRoad(1000.0, 35.0), 50.0, 8.0)!!.snap.index)
+        val far = firstSnap(loop, onRoad(1000.0, 900.0), 50.0, 2000.0)!!
+        assertEquals(2, far.snap.index)
+        assertEquals(false, far.unsure)
     }
 
     // 10 km of motorway in 5 min, then 2 km of town in 6 min

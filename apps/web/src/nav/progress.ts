@@ -1,5 +1,6 @@
 import type { Route } from "../directions/valhalla.ts";
 import {
+  bearingDeg,
   cumulative,
   distanceM,
   type LngLat,
@@ -28,8 +29,57 @@ const AGAINST_M = 30;
 /** Against: about the opposite way (the way out of a shared road is 180° from the way back; a
  * road just turned into is far less from the direction the car came in, also at a sharp turn). */
 const AGAINST_DEG = 150;
+/** The first position may be this far off, also when it promises to be better. */
+const FIRST_ERROR_M = 10;
 const R = 6_371_000;
 const rad = Math.PI / 180;
+
+/**
+ * Where on the route the car is when nothing is known yet (navigation starts, a new route). On
+ * a road the route takes out and back, GPS noise decides which of the two is nearer, and
+ * `snapAhead` stays on the one chosen here. So of the parts of the route that fit about equally
+ * well (within the position's error) it is the first one: a route asked from where the car is
+ * begins at the car. Beyond the route's start (a trip opened again on the way back) it is the
+ * first one the car doesn't drive against, and `unsure` as long as its direction isn't known:
+ * ask again with the next position. The Android app's `firstSnap` does the same.
+ */
+export function firstSnap(
+  shape: LngLat[],
+  p: LngLat,
+  maxDistanceM: number,
+  accuracyM = 0,
+  headingDeg?: number,
+): { snap: Snap; unsure: boolean } | undefined {
+  const nearest = snapToLine(shape, p);
+  if (!nearest) return undefined;
+  // off the route (also kilometres, from a cell tower): nothing to choose from
+  if (nearest.distanceM > maxDistanceM) return { snap: nearest, unsure: false };
+  const within = Math.min(nearest.distanceM + Math.max(accuracyM, FIRST_ERROR_M), maxDistanceM);
+  // the nearest spot of each stretch that is so close, up to where the route leaves again
+  const passes: Snap[] = [];
+  let pass: Snap | undefined;
+  let along = 0;
+  for (let i = 0; i < shape.length - 1; i++) {
+    const a = shape[i] as LngLat;
+    const b = shape[i + 1] as LngLat;
+    const s = snapToLine([a, b], p) as Snap;
+    if (s.distanceM <= within && (!pass || s.distanceM < pass.distanceM))
+      pass = { ...s, index: i, alongM: along + s.alongM };
+    along += distanceM(a, b);
+    if (pass && (distanceM(p, b) > within || i === shape.length - 2)) {
+      passes.push(pass);
+      pass = undefined;
+    }
+  }
+  const first = passes[0] ?? nearest;
+  if (passes.length < 2 || first.alongM <= maxDistanceM) return { snap: first, unsure: false };
+  if (headingDeg === undefined) return { snap: first, unsure: true };
+  const withIt = passes.find(({ index }) => {
+    const turn = bearingDeg(shape[index] as LngLat, shape[index + 1] as LngLat) - headingDeg;
+    return Math.abs(((turn + 540) % 360) - 180) <= AGAINST_DEG;
+  });
+  return { snap: withIt ?? first, unsure: false };
+}
 
 /**
  * Where the position is on the route, looking only near the last known spot along it, so a
@@ -58,7 +108,7 @@ export function snapAhead(
   /** Set by `snapAhead` itself: not beyond here (see `comesBack`). */
   limitM = Number.POSITIVE_INFINITY,
 ): Snap | undefined {
-  if (lastAlongM === undefined) return snapToLine(shape, p);
+  if (lastAlongM === undefined) return firstSnap(shape, p, maxDistanceM, 0, headingDeg)?.snap;
   // (from as far before a stop as it counts as reached: 40 m, but not from before the middle
   // between it and the stop before it, or the start; see `behind`)
   let prev = 0;

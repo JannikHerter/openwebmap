@@ -3,6 +3,7 @@ package org.openwebmap.app.core.nav
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.Snap
 import org.openwebmap.app.core.geo.angleDiff
+import org.openwebmap.app.core.geo.bearingDeg
 import org.openwebmap.app.core.geo.cumulative
 import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.geo.firstSegment
@@ -53,8 +54,57 @@ private const val AGAINST_M = 30.0
  * road just turned into is far less from the direction the car came in, also at a sharp turn).
  */
 private const val AGAINST_DEG = 150.0
+
+/** The first position may be this far off, also when it promises to be better. */
+private const val FIRST_ERROR_M = 10.0
 private const val R = 6_371_000.0
 private const val RAD = PI / 180
+
+/** Where a route is joined; `unsure`: ask again with the next position. */
+data class FirstSnap(val snap: Snap, val unsure: Boolean = false)
+
+/**
+ * Where on the route the car is when nothing is known yet (navigation starts, a new route). On
+ * a road the route takes out and back, GPS noise decides which of the two is nearer, and
+ * `snapAhead` stays on the one chosen here. So of the parts of the route that fit about equally
+ * well (within the position's error) it is the first one: a route asked from where the car is
+ * begins at the car. Beyond the route's start (a trip opened again on the way back) it is the
+ * first one the car doesn't drive against, and `unsure` as long as its direction isn't known.
+ */
+fun firstSnap(
+    shape: List<LngLat>,
+    p: LngLat,
+    maxDistanceM: Double,
+    accuracyM: Double = 0.0,
+    headingDeg: Double? = null,
+): FirstSnap? {
+    val nearest = snapToLine(shape, p) ?: return null
+    // off the route (also kilometres, from a cell tower): nothing to choose from
+    if (nearest.distanceM > maxDistanceM) return FirstSnap(nearest)
+    val within = min(nearest.distanceM + max(accuracyM, FIRST_ERROR_M), maxDistanceM)
+    // the nearest spot of each stretch that is so close, up to where the route leaves again
+    val passes = ArrayList<Snap>()
+    var pass: Snap? = null
+    var along = 0.0
+    for (i in 0 until shape.lastIndex) {
+        val a = shape[i]
+        val b = shape[i + 1]
+        val s = snapToLine(listOf(a, b), p)!!
+        if (s.distanceM <= within && s.distanceM < (pass?.distanceM ?: Double.POSITIVE_INFINITY)) {
+            pass = s.copy(index = i, alongM = along + s.alongM)
+        }
+        along += distanceM(a, b)
+        if (pass != null && (distanceM(p, b) > within || i == shape.lastIndex - 1)) {
+            passes += pass
+            pass = null
+        }
+    }
+    val first = passes.firstOrNull() ?: nearest
+    if (passes.size < 2 || first.alongM <= maxDistanceM) return FirstSnap(first)
+    if (headingDeg == null) return FirstSnap(first, unsure = true)
+    val withIt = passes.firstOrNull { angleDiff(bearingDeg(shape[it.index], shape[it.index + 1]), headingDeg) <= AGAINST_DEG }
+    return FirstSnap(withIt ?: first)
+}
 
 /**
  * Where the position is on the route, looking only near the last known spot along it, so a
@@ -83,7 +133,7 @@ fun snapAhead(
     /** Set by `snapAhead` itself: not beyond here (see `comesBack`). */
     limitM: Double = Double.POSITIVE_INFINITY,
 ): Snap? {
-    if (lastAlongM == null) return snapToLine(shape, p)
+    if (lastAlongM == null) return firstSnap(shape, p, maxDistanceM, headingDeg = headingDeg)?.snap
     // (from as far before a stop as it counts as reached: 40 m, but not from before the middle
     // between it and the stop before it, or the start; see `behind`)
     var prev = 0.0
