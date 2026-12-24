@@ -1,5 +1,5 @@
 diff --git a/openapi.yaml b/openapi.yaml
-index 11c039d..336a3cf 100644
+index 11c039d..1136df2 100644
 --- a/openapi.yaml
 +++ b/openapi.yaml
 @@ -5721,6 +5721,25 @@ components:
@@ -28,7 +28,7 @@ index 11c039d..336a3cf 100644
      PlanPostBody:
        description: |
          Body for the `planPost` endpoint. Carries only the optional offset
-@@ -5745,6 +5764,20 @@ components:
+@@ -5745,6 +5764,26 @@ components:
            type: array
            items:
              $ref: '#/components/schemas/PlanOffset'
@@ -41,15 +41,21 @@ index 11c039d..336a3cf 100644
 +            request don't matter then. Needs `toOffsets`, an empty
 +            `directModes` and no `numLegAlternatives`.
 +
-+            They are searched in this order until `timeout`: `n_departures`
-+            in `debugOutput` is the number of those that were.
++            They are searched in this order until `departuresTimeout`:
++            `n_departures` in `debugOutput` is the number of those that were.
 +          type: array
 +          items:
 +            $ref: '#/components/schemas/PlanDeparture'
++        departuresTimeout:
++          description: |
++            How long to search for `departures`, in milliseconds (instead of
++            `timeout`, in seconds). A search that has begun is finished.
++          type: integer
++          minimum: 0
  
      Itinerary:
        type: object
-@@ -5770,6 +5803,11 @@ components:
+@@ -5770,6 +5809,11 @@ components:
          transfers:
            type: integer
            description: The number of transfers this trip has.
@@ -62,7 +68,7 @@ index 11c039d..336a3cf 100644
            type: string
            description: |
 diff --git a/src/endpoints/routing.cc b/src/endpoints/routing.cc
-index d932f4f..a69604f 100644
+index d932f4f..122bed8 100644
 --- a/src/endpoints/routing.cc
 +++ b/src/endpoints/routing.cc
 @@ -17,6 +17,7 @@
@@ -95,7 +101,7 @@ index d932f4f..a69604f 100644
      auto r = n::routing::routing_result{};
      auto algorithm = query.algorithm_;
      auto search_state = n::routing::search_state{};
-@@ -1194,6 +1203,63 @@ api::plan_response routing::route(api::plan_params const& query,
+@@ -1194,6 +1203,65 @@ api::plan_response routing::route(api::plan_params const& query,
          query.timetableView_ &&
          query.arriveBy_ != start_time.extend_interval_later_;
      while (true) {
@@ -132,8 +138,10 @@ index d932f4f..a69604f 100644
 +                              n::routing::kMaxTravelTime.count())},
 +                          n::routing::kMaxTravelTime)};
 +                }),
-+            query.timeout_.has_value() ? std::chrono::seconds{*query.timeout_}
-+                                       : max_timeout,
++            std::min(std::chrono::milliseconds{max_timeout},
++                     std::chrono::milliseconds{
++                         post_body->departuresTimeout_.value_or(
++                             std::numeric_limits<std::int32_t>::max())}),
 +            // Without a limit it is a long search.
 +            std::chrono::milliseconds{
 +                utl::all_of(*departures,
@@ -159,7 +167,7 @@ index d932f4f..a69604f 100644
  #if defined(NIGIRI_CUDA)
        if (algorithm != api::algorithmEnum::TB && gpu_supported &&
            run_on_gpu(/*use_pong=*/pong_applicable &&
-@@ -1260,7 +1326,7 @@ api::plan_response routing::route(api::plan_params const& query,
+@@ -1260,7 +1328,7 @@ api::plan_response routing::route(api::plan_params const& query,
  
      auto journeys = r.journeys_->els_;
      auto search_interval = r.interval_;
@@ -168,7 +176,7 @@ index d932f4f..a69604f 100644
        search_interval = shrink(start_time.extend_interval_earlier_,
                                 static_cast<std::size_t>(*query.maxItineraries_),
                                 r.interval_, journeys);
-@@ -1299,6 +1365,9 @@ api::plan_response routing::route(api::plan_params const& query,
+@@ -1299,6 +1367,9 @@ api::plan_response routing::route(api::plan_params const& query,
                    : alternatives_context{},
                &fares_time, one_to_many_view{&otm_searches});
          });
@@ -179,7 +187,7 @@ index d932f4f..a69604f 100644
      return {
          .debugOutput_ =
 diff --git a/test/routing_test.cc b/test/routing_test.cc
-index 6a981c5..4eb0120 100644
+index 6a981c5..6bb86ed 100644
 --- a/test/routing_test.cc
 +++ b/test/routing_test.cc
 @@ -14,6 +14,7 @@
@@ -190,7 +198,7 @@ index 6a981c5..4eb0120 100644
  #include "nigiri/rt/gtfsrt_update.h"
  
  #include "net/not_found_exception.h"
-@@ -521,6 +522,54 @@ TEST(motis, routing_post_client_offsets) {
+@@ -521,6 +522,61 @@ TEST(motis, routing_post_client_offsets) {
      }));
    }
  
@@ -217,7 +225,7 @@ index 6a981c5..4eb0120 100644
 +    auto const time = [](std::string_view const x) {
 +      return openapi::date_time_t{n::parse_time(x, "%FT%RZ")};
 +    };
-+    auto const several = to_body(api::PlanPostBody{
++    auto several = to_body(api::PlanPostBody{
 +        .fromOffsets_ = from(1),
 +        .toOffsets_ = to,
 +        .departures_ = {{{.time_ = time("2019-05-01T01:30Z"),
@@ -234,6 +242,13 @@ index 6a981c5..4eb0120 100644
 +      res.itineraries_[i].departure_ = std::nullopt;
 +      EXPECT_EQ(one.itineraries_[i], res.itineraries_[i]);
 +    }
++
++    // no time
++    several.departuresTimeout_ = 0;
++    auto const none = post(url, several);
++    EXPECT_EQ(0U, none.debugOutput_.at("n_departures"));
++    EXPECT_TRUE(none.itineraries_.empty());
++    several.departuresTimeout_ = std::nullopt;
 +
 +    // no toOffsets
 +    EXPECT_ANY_THROW(post(

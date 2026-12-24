@@ -19,7 +19,11 @@ const trip = (id: string, departure?: number): MotisItinerary => ({
 
 interface Asked {
   query: URLSearchParams;
-  body: { fromOffsets: Array<{ stopId: string }>; departures?: Departure[] };
+  body: {
+    fromOffsets: Array<{ stopId: string }>;
+    departures?: Departure[];
+    departuresTimeout?: number;
+  };
 }
 
 function motis(answer: (asked: Asked) => unknown) {
@@ -46,12 +50,10 @@ describe("several departures to one destination", () => {
     expect(await ask()).toEqual([[], ["b1", "b2"], undefined]);
     expect(asked).toHaveLength(1);
     expect(asked[0]?.body.departures).toEqual(departures);
-    expect(asked[0]?.query.get("timeout")).toBe("2");
-    await ask(1200);
-    expect(asked[1]?.query.get("timeout")).toBe("1");
+    expect(asked[0]?.body.departuresTimeout).toBe(2200);
     // no time left for a search
     expect(await ask(300)).toEqual([undefined, undefined, undefined]);
-    expect(asked).toHaveLength(2);
+    expect(asked).toHaveLength(1);
   });
 
   it("are searched one by one by a MOTIS that doesn't know them", async () => {

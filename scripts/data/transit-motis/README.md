@@ -230,8 +230,8 @@ changes](../../../docs/data-sources/transit.md#missed-changes) with it.
   with `directModes=` empty, no `arriveBy` and no `numLegAlternatives` (MOTIS would look for a leg's
   alternatives from the request's stops, not from the departure's).
 - **Answer:** `departure` on every itinerary is the index of its departure.
-  `debugOutput.n_departures` is how many were searched. `timeout` ends the request between two of
-  them: a single search of nigiri's doesn't look at the time at all.
+  `debugOutput.n_departures` is how many were searched. `departuresTimeout` (milliseconds, in the
+  body) ends the request between two of them: a single search of nigiri's doesn't look at the time.
 - **An older MOTIS** ignores the field and leaves `n_departures` out. The service then asks for one
   departure at a time, as it used to (`Motis.departures`), until it restarts.
 
@@ -249,6 +249,8 @@ Tried and left out (129 plans with 1,025 departures, the timetable with France, 
   forward searches. It alone looked up about as many departures as all the forward searches
   together, also when it only went where somebody could be by then.
 - **30 minutes first, then two hours:** 3 to 18 % more work.
+- **8, 12 or 24 hours before no limit**, in the second request: 2 % less with all trains, up to 11 %
+  more with regional ones.
 - **Keeping the lower bounds** for the second request of a plan: 2 to 3 % less.
 
 The ways on after those 1,025 departures were all as good as with a search each, in two thirds of
