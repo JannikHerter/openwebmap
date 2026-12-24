@@ -49,6 +49,33 @@ same margins. On the same days we saw that a cancelled train is a strong sign fo
 express: 5 % are cancelled, but 80 % after a cancelled one). The strategy learns that, so the simple rules got it too (`wary`), and count
 as rivals like the others.
 
+## Frozen on 24 December 2026, 20:30, before opening a sealed day
+
+The program is the one of the commit that adds this section. On the try-out days, trips with a change, minutes later than the timetable and
+share at most 5 minutes late:
+
+| | | `foresight` | `today` | `live` | `wary` | `guess` | `borrowed` | `strategy` | "95 %" was true |
+|---|---|---|---|---|---|---|---|---|---|
+| Switzerland | questions the mistakes were found on (557 trips) | 4.3, 77 % | 16.7, 57 % | 19.6, 60 % | 16.2, 59 % | 16.0, 63 % | 12.2, 63 % | **8.3, 70 %** | 97.4 % |
+| | new questions (559) | 2.1, 81 % | 14.0, 61 % | 17.7, 62 % | 15.1, 61 % | 14.5, 64 % | 9.1, 64 % | **6.4, 73 %** | 97.3 % |
+| | cancellations known 2 hours before, not 10 minutes (180) | -0.8, 83 % | 11.0, 63 % | 11.7, 63 % | 11.7, 63 % | 7.7, 68 % | 7.8, 68 % | **5.5, 73 %** | 97.8 % |
+| Germany | questions the mistakes were found on (491) | 17.5, 49 % | 35.9, 34 % | 36.1, 36 % | 36.1, 36 % | 32.3, 38 % | 31.3, 38 % | **25.0, 43 %** | 95.3 % |
+| | new questions (497) | 21.1, 50 % | 42.5, 34 % | 39.2, 36 % | 39.2, 36 % | 35.5, 37 % | 35.5, 37 % | **28.8, 44 %** | 95.0 % |
+| | cancellations known 2 hours before (497) | 21.1, 50 % | 41.2, 34 % | 38.9, 36 % | 38.9, 36 % | 35.3, 37 % | 35.8, 37 % | **29.4, 44 %** | 94.5 % |
+
+So:
+
+- **The rival is `guess`**, in both countries: over both sets of questions no simple rule loses fewer minutes or is on time more often.
+- **Alive** if on the sealed Swiss days `strategy` wins at least 2 minutes against `guess`, or is on time at least 5 points more often, **and** no simple
+  rule comes within 0.3 minutes and 1 point of it. Germany is judged the same way, for itself.
+- `borrowed` is the same search without measured delays. If it does as well as `strategy` (0.3 minutes and 1 point), the measured curves aren't worth
+  their upkeep, and we ship `borrowed`.
+- "95 % sure" may be shown if it is true for 93 % or more of the sealed trips.
+- Also reported, whatever they say: every traveller, each country, Switzerland before and from 13 December, the worst tenth, trips without a change, and Switzerland with cancellations known 2
+  hours before, because much of the Swiss gain comes from not trusting a line in trouble before anybody says so.
+- Sealed questions: seed 3; 60 a day in Switzerland (1 to 22 December; the 23rd only gives the morning after), 100 in Germany (1 to 29 November
+  without the 11th).
+
 ## Data
 
 - Switzerland: [actual data](https://data.opentransportdata.swiss/en/dataset/ist-daten-v2), source: opentransportdata.swiss. The portal keeps the
