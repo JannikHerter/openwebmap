@@ -36,7 +36,7 @@ the unbiased one.
     node eval/gateway.ts                   # our gateway as it would be when opened, on :18200
     eval/run.sh after 01,02                # the projects 01 and 02, in a container without network
     node eval/classes.ts chromium          # our own page that uses every class, like a visitor
-node eval/gestures.ts [wheel|drag|hover|many|leave]   # gestures within limits, hover, 4,000 shapes, maps that come and go
+    node eval/gestures.ts                  # what only a real engine shows: limits of gestures, hover, 4,000 shapes
 
 The projects are untrusted code. They run in a container without network, with 3 GB and 2 CPUs and
 nothing of the owner's mounted. Our gateway is reached over a Unix socket.
