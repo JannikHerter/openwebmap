@@ -170,6 +170,13 @@ class FakeHttp(private val context: Context) : Http {
             path.startsWith("/api/places/v1/live/") ->
                 liveShared?.let { """{"iv":"${it.iv}","data":"${it.data}"}""" } ?: return HttpResponse(404, "")
             path == "/api/transit/v6/plan" && ("directModes" to "RENTAL") in query -> fixture("direct-rentals.json")
+            path == "/api/transit/v6/plan" && walkOnly && query.none { it.first == "pageCursor" } ->
+                org.json.JSONObject(fixture(transitPlan)).let {
+                    // the way on foot: the first connection's walk to the stop
+                    val trip = it.getJSONArray("itineraries").getJSONObject(0)
+                    trip.put("legs", org.json.JSONArray().put(trip.getJSONArray("legs").getJSONObject(0))).put("duration", 3993)
+                    it.put("itineraries", org.json.JSONArray()).put("direct", org.json.JSONArray().put(trip)).toString()
+                }
             path == "/api/transit/v6/plan" -> if (noTransitRoute) return HttpResponse(404, "") else fixture(transitPlan)
             // where Tours to a goal start: two stops an hour and a half's hike from it
             path == "/api/transit/v1/tour-starts" ->
@@ -257,6 +264,10 @@ class FakeHttp(private val context: Context) : Http {
 
     @Volatile
     var transitPlan = "transit-plan.json"
+
+    /** No connection at the time asked for, only a way on foot; earlier and later pages have some. */
+    @Volatile
+    var walkOnly = false
 
     /** The parameters of each transit plan asked for, in order. */
     val planQueries = java.util.concurrent.CopyOnWriteArrayList<Map<String, String>>()

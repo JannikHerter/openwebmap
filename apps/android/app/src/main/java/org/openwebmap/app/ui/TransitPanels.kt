@@ -177,7 +177,9 @@ internal fun TransitResults(vm: AppViewModel, ui: UiState) {
     val plan = ui.visiblePlan ?: return
     val strings = vm.strings
     Column(Modifier.testTag("transitResults")) {
-        if (plan.earlierCursor != null && plan.itineraries.isNotEmpty()) {
+        // also next to a walk that is all there is: a bus may run later
+        val pages = plan.itineraries.isNotEmpty() || plan.walk != null
+        if (plan.earlierCursor != null && pages) {
             TextButton(onClick = { vm.moreTransit(earlier = true) }, Modifier.padding(start = 8.dp), enabled = !ui.transitPaging) {
                 Text(stringResource(R.string.transitEarlier))
             }
@@ -189,7 +191,7 @@ internal fun TransitResults(vm: AppViewModel, ui: UiState) {
             ItineraryCard(group, ui.arrivalDeadline, i, everyMin, locale, { formatDuration(it, strings) }, vm::showItinerary)
         }
         Row(Modifier.padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (plan.laterCursor != null && plan.itineraries.isNotEmpty()) {
+            if (plan.laterCursor != null && pages) {
                 TextButton(onClick = { vm.moreTransit(earlier = false) }, enabled = !ui.transitPaging) { Text(stringResource(R.string.transitLater)) }
             }
             if (ui.transitPaging && ui.panel != Panel.RENTALS) CircularProgressIndicator(Modifier.padding(start = 8.dp).size(18.dp), strokeWidth = 2.dp)
@@ -203,7 +205,7 @@ internal fun TransitResults(vm: AppViewModel, ui: UiState) {
                 Text(stringResource(R.string.walkOnly, formatDuration(walk.durationS, strings)), Modifier.padding(start = 8.dp))
             }
         }
-        if (plan.itineraries.isNotEmpty() || plan.walk != null) TransitAttribution(
+        if (pages) TransitAttribution(
             sharing = plan.itineraries.any { it.legs.any { l -> l.kind == LegKind.RENTAL } },
             timetable = ui.panel != Panel.RENTALS,
         )

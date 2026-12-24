@@ -223,6 +223,51 @@ test("removing a skipped stop keeps the chosen transit connection", async () => 
   expect(asked(PLAN)).toHaveLength(before);
 });
 
+test("the walk is shown when there is no connection, with later ones a tap away", async () => {
+  const [first] = structuredClone(connections).itineraries;
+  const legs = [{ ...leg(first?.legs, 0), duration: 3993, distance: 4700 }];
+  const walk = { ...first, duration: 3993, transfers: 0, legs };
+  const plan = (_: Request, { searchParams }: URL) =>
+    searchParams.has("pageCursor")
+      ? structuredClone(connections)
+      : { ...structuredClone(connections), itineraries: [], direct: [walk] };
+  const app = await openApp(KOELN_DUESSELDORF, { routes: { ...driveRoutes, [PLAN]: plan } });
+  const rows = () => app.$$(".itinerary-option");
+  await waitFor(() => expect(rows()).toHaveLength(1));
+  expect(rows()[0]?.textContent).toContain("1 h 7 min");
+  expect(app.$(".status.error")).toBeNull();
+  // the walk stays next to the connections of the next page
+  await click(button("Later connections"));
+  await waitFor(() => expect(rows()).toHaveLength(4));
+});
+
+test("the walk is listed and open when no connection is faster, but not one with steps", async () => {
+  const [first] = connections.itineraries;
+  const list = async (startTime: string, walk: object, change = {}, url = KOELN_DUESSELDORF) => {
+    const legs = [{ ...leg(first?.legs, 0), duration: 100, distance: 90, ...walk }];
+    const direct = [{ ...first, startTime, duration: 100, ...walk, legs }];
+    const plan = { ...structuredClone(connections), direct, ...change };
+    const app = await openApp(url, { routes: { ...driveRoutes, [PLAN]: plan } });
+    await waitFor(() => expect(app.$(".itinerary-option")).not.toBeNull());
+    const open = app.$$(".itinerary-option").map((el) => el.getAttribute("aria-pressed"));
+    return { open, rows: app.$$(".itinerary-option").map((el) => el.textContent) };
+  };
+  const [early, late] = ["2026-11-20T17:45:00Z", "2026-11-20T19:45:00Z"];
+  const now = await list(early, {});
+  expect(now.rows[0]).toContain("walk 2 min");
+  expect(now.open).toEqual(["true", "false", "false", "false"]);
+  // arriving by a time one leaves as late as possible: the last row is the one to take
+  const by = await list(late, {}, {}, `${KOELN_DUESSELDORF}&at=${late}&arrive=1`);
+  expect(by.rows[3]).toContain("walk 2 min");
+  expect(by.open).toEqual(["false", "false", "false", "true"]);
+  // slower than the trains: it is on the Walk tab
+  expect((await list(early, { duration: 20_000 })).rows).toHaveLength(3);
+  // in a wheelchair the trains are the way, unless there are none
+  expect((await list(early, { steps: true })).rows).toHaveLength(3);
+  const only = await list(early, { steps: true }, { itineraries: [] });
+  expect(only.rows).toEqual([expect.stringContaining("This walk has steps or an escalator.")]);
+});
+
 test("a station's place card shows its departures, other cards don't ask for them", async () => {
   const routes = { "/api/transit/v6/stoptimes": board };
   const station = await openApp("/?place=6.9583,50.943&name=Köln Hbf&cat=railway=station", {

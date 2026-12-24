@@ -1075,6 +1075,27 @@ A tree for 30 min on foot takes Valhalla 194 ms in the middle of Berlin (15 min:
 in Geisingen. Three plans at most look for longer walks at once, the others wait: in a city each
 holds ~30 MB.
 
+### Much slower than walking
+
+The apps ask for a walk the whole way of up to an hour (20 min with shared vehicles), and the first page has nothing
+slower than that walk. For longer ways nobody compared: from the Gare du Nord to the Gare de Lyon, 67 min on
+foot, the app offered trains by way of Strasbourg (3 h 27 to 7 h), because the metro isn't in the timetables.
+
+So a trip that takes three times as long as walking the whole way, or longer, is dropped, for walks of up to two
+hours (`withoutMuchSlowerThanWalking` in `plan.ts`). The walk is shown if no trip that is left is faster. A trip that
+is only slower than a long walk stays: many would rather sit in a bus. The street route is only asked for when a trip
+takes three times as long as the straight line, and after 2 s the plan goes out without the comparison. Wheelchair plans
+are left alone, because that walk isn't checked for steps. No walk the whole way takes a ferry, which may not run then
+(ferries with a timetable are trips); only walks of up to 15 min come from the walking tree, which can't tell.
+
+If nothing but the walk is left, the apps ask again with walks of up to 45 min to the stops, as always when they find
+nothing: such a search takes two plans. The web app lists the walk with the
+connections when none is faster (`withWalk`), in a wheelchair one with steps only when there are none.
+
+Measured on 2026-12-24 on 239 random trips of 1.5 to 11 km in Normandy, Baden-Württemberg's countryside, around
+Venlo, Brno, Paris, Lyon and Berlin, at noon, in the evening, at night and on a Sunday: 32 had trips and a walk
+of one to two hours. 4 of their 245 trips go (one took 14 hours, next to 45 min), and none loses its last one.
+
 ### Compared with MOTIS' own street graph
 
 **Same results?** Measured on a copy of the timetable (no realtime) with and without the
