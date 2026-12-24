@@ -140,6 +140,62 @@ describe("a view that is changed while it changes", () => {
     expect([second.camera.lat, second.camera.zoom]).toEqual([51, 6]);
     expect(idle).toHaveBeenCalledTimes(1);
   });
+  it("lets the visitor drag on while the page sets what it was told", async () => {
+    const map = new g.Map(box(), { center: berlin, zoom: 10 });
+    await settle();
+    const engine = StubEngine.all.at(-1) as StubEngine;
+    const stop = vi.spyOn(engine, "stop");
+    const { onMove, onMoveEnd } = engine.setup.events;
+    onMove({ ...engine.camera, lat: 52, zoom: 10.3 });
+    map.setCenter(map.getCenter().toJSON());
+    map.setZoom(map.getZoom());
+    expect(stop).not.toHaveBeenCalled();
+    onMove({ ...engine.camera, lat: 51.9 });
+    // something else is a wish of the page's
+    map.setCenter({ lat: 50, lng: 8 });
+    expect([stop.mock.calls.length, engine.camera.lat]).toEqual([1, 50]);
+    onMoveEnd(true);
+    // and on its way to a place it can be stopped where it is
+    engine.easeTo = () => onMove({ ...engine.camera, lat: 50.1 });
+    map.panTo({ lat: 50.2, lng: 8 });
+    map.setCenter(map.getCenter());
+    expect(engine.camera.lat).toBeCloseTo(50.1);
+  });
+  it("comes to rest when a page asks for what its limits don't allow", async () => {
+    const map = new g.Map(box(), { center: berlin, zoom: 10, maxZoom: 12 });
+    await settle();
+    let idle = 0;
+    map.addListener("idle", () => {
+      idle++;
+      map.setZoom(15);
+    });
+    map.setZoom(11);
+    for (let i = 0; i < 4; i++) await settle();
+    expect([map.getZoom(), idle]).toEqual([12, 2]);
+  });
+  it("agrees with what it is bound to, whoever has the limits", async () => {
+    const [a, b] = [8, 22].map(
+      (maxZoom) => new g.Map(box(), { center: berlin, zoom: 8, maxZoom }),
+    ) as [typeof g.Map, typeof g.Map];
+    await settle();
+    b.bindTo("zoom", a);
+    const second = StubEngine.all.at(-1) as StubEngine;
+    b.setZoom(11);
+    expect([a.getZoom(), b.getZoom(), second.camera.zoom]).toEqual([8, 8, 8]);
+    second.gesture({ zoom: 9 });
+    expect([a.getZoom(), b.getZoom(), second.camera.zoom]).toEqual([8, 8, 8]);
+    // both have limits, and they contradict each other: it ends
+    b.setOptions({ minZoom: 10 });
+    a.setZoom(7);
+    expect([a.getZoom(), second.camera.zoom]).toEqual([8, 10]);
+    // a model of the site's own takes what the map says, as a LatLng
+    const model = new g.MVCObject();
+    model.set("center", { ...berlin });
+    model.set("zoom", 15);
+    a.bindTo("center", model);
+    a.bindTo("zoom", model);
+    expect([a.getCenter().lat(), model.get("zoom")]).toEqual([berlin.lat, 8]);
+  });
   it("says a change only once beyond the date line", async () => {
     const map = new g.Map(box(), { center: { lat: 0, lng: 179 }, zoom: 4 });
     await settle();
@@ -157,6 +213,7 @@ describe("a view that is changed while it changes", () => {
     await settle();
     map.fitBounds({ south: 50, west: 8, north: 50, east: 8 });
     map.setZoom(14);
+    g.event.trigger(map, "resize"); // too early
     for (const [key, value] of [
       ["clientWidth", 600],
       ["clientHeight", 400],

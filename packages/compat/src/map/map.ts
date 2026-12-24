@@ -247,6 +247,9 @@ export class MapImpl extends MVCObjectImpl {
         pushing.delete(key);
         super.set(key, this._shown(key));
       }
+    // what this map is bound to has limits of its own, and stayed where it was
+    const refused = [...state.bindings.keys()].filter(isCamera);
+    this._jump(Object.fromEntries(this._others(refused)));
     if (state.ready) this._bounds();
     state.publishing = outer;
   }
@@ -396,10 +399,10 @@ export class MapImpl extends MVCObjectImpl {
       // (but not what this map is about to tell the other one)
       const { bindings, pushing } = stateOf(this);
       const later = pushing as Set<CameraKey> | undefined;
-      const all = CAMERA.filter((k) => k === key || (bindings.has(k) && !later?.has(k)))
-        .map((k) => [k, this.get(k) as unknown] as const)
-        .filter(([k, v]) => v !== null && v !== undefined && !this._isShown(k, v));
-      this._jump(Object.fromEntries(all));
+      const all = CAMERA.filter((k) => k === key || (bindings.has(k) && !later?.has(k)));
+      this._jump(Object.fromEntries(this._others(all)));
+      // not possible here, or not a `LatLng`: then what is shown goes back
+      if (!stateOf(this).publishing && this._others(all).length) this._publish();
       return;
     }
     if (["styles", "mapTypeId", "colorScheme"].includes(key)) this._applyLook();
@@ -410,9 +413,17 @@ export class MapImpl extends MVCObjectImpl {
       this._controls()?.update();
   }
 
+  /** Those of the camera's values in the object that the view doesn't show. */
+  _others(keys: CameraKey[]) {
+    return keys
+      .map((key) => [key, this.get(key) as unknown] as const)
+      .filter(([key, v]) => v !== null && v !== undefined && !this._isShown(key, v));
+  }
+
   /**
-   * Moves the view at once to values of the camera. One it shows already is no movement: two maps
-   * that follow each other by listeners would stop each other's.
+   * Moves the view at once to values of the camera. What it shows already, or as near to it as
+   * its limits allow, is no movement: a page that keeps the values and sets them again, or two
+   * maps that follow each other by listeners, would stop the visitor's.
    */
   _jump(values: { [key in CameraKey]?: unknown }, whole = true) {
     const state = stateOf(this);
@@ -420,16 +431,22 @@ export class MapImpl extends MVCObjectImpl {
     const placed = state.placed as { center: boolean; zoom: boolean };
     const later = state.laterFit as LaterFit | undefined;
     const to: Partial<Camera> = {};
+    // (a wheel is between two zooms while the map says the nearer one)
+    const says = state.publishing === true || view.dragged;
+    let first = false;
     for (const key of CAMERA) {
       if (!(key in values)) continue;
       const part = this._part(key, values[key], whole);
       if (!part) continue;
       if (later) Object.assign(later.then, part);
-      const first = (key === "center" || key === "zoom") && !placed[key];
-      if (key === "center" || key === "zoom") placed[key] = true;
-      if (first || !this._rests(part)) Object.assign(to, part);
+      if (key === "center" || key === "zoom") {
+        first ||= !placed[key];
+        placed[key] = true;
+      }
+      const shown = part.lat === undefined ? part[key as keyof Camera] : toLatLng(values[key]);
+      if (first || !says || !this._isShown(key, shown)) Object.assign(to, part);
     }
-    if (Object.keys(to).length) view.setCamera(to);
+    if (first || (Object.keys(to).length && !view.rests(to, says))) view.setCamera(to);
   }
 
   /** One of the values as the view has it. */
@@ -448,18 +465,6 @@ export class MapImpl extends MVCObjectImpl {
     if (key === "zoom") return { zoom: this._view().fractional || !whole ? n : Math.round(n) };
     if (!this._turns()) return undefined;
     return key === "heading" ? { heading: n } : { tilt: Math.min(67.5, n) };
-  }
-
-  /** Whether the view shows this, and will. */
-  _rests(part: Partial<Camera>): boolean {
-    const view = this._view();
-    const { publishing } = stateOf(this);
-    if (view.moving && !publishing) return false;
-    if (part.lat !== undefined)
-      return this._isShown("center", new LatLng(part.lat, part.lng as number));
-    // (a wheel is between two zooms while the map says the nearer one)
-    if (part.zoom !== undefined && publishing) return this._isShown("zoom", part.zoom);
-    return Object.entries(part).every(([key, n]) => view.camera[key as keyof Camera] === n);
   }
 
   setOptions(options?: Record<string, unknown> | null) {
@@ -587,6 +592,9 @@ export class MapImpl extends MVCObjectImpl {
       const then: Partial<Camera> = {};
       const wait = event.addListenerOnce(this, "resize", () => {
         this.fitBounds(box, padding);
+        // (a site may say "resize" while the map is hidden still)
+        const still = state.laterFit as LaterFit | undefined;
+        if (still) Object.assign(still.then, then);
         view.setCamera(then);
       });
       state.laterFit = { wait, then } satisfies LaterFit;

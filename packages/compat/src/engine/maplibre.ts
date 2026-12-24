@@ -55,6 +55,12 @@ const view = (c: Camera): gl.CameraOptions => ({
   pitch: c.tilt,
 });
 
+/** The zooms as MapLibre counts and takes them: from -2 to 24. */
+const range = (min: number, max: number) => {
+  const low = Math.max(-2, Math.min(24, min - 1));
+  return [low, Math.max(low, Math.min(24, max - 1))] as const;
+};
+
 export const createEngine: CreateEngine = ({
   origin,
   language,
@@ -69,11 +75,12 @@ export const createEngine: CreateEngine = ({
 }) => {
   prepare();
   let current = camera;
+  const [lowest, highest] = range(minZoom, maxZoom);
   const map = new gl.Map({
     container: host,
     ...view(camera),
-    minZoom: minZoom - 1,
-    maxZoom: Math.min(24, maxZoom - 1),
+    minZoom: lowest,
+    maxZoom: highest,
     attributionControl: false,
     fadeDuration: 150,
     // the view decides what is allowed (view.ts): a small map of the whole world has bars
@@ -219,8 +226,11 @@ export const createEngine: CreateEngine = ({
       set(map.cooperativeGestures, g.cooperative);
     },
     setZoomRange(min, max) {
-      map.setMinZoom(min - 1);
-      map.setMaxZoom(Math.min(24, max - 1));
+      const [low, high] = range(min, max);
+      // (MapLibre throws when the lowest is above the highest, even for a moment)
+      if (low > map.getMaxZoom()) map.setMaxZoom(high);
+      map.setMinZoom(low);
+      map.setMaxZoom(high);
     },
     setLook(next) {
       shown = next;

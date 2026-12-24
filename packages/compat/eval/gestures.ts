@@ -2,7 +2,7 @@
  * What only a real engine shows, against the build at :18200: a visitor's gestures stay within the
  * site's limits, a hover over a shape that restyles itself, many shapes, maps that come and go.
  *
- *   node eval/gestures.ts [wheel|drag|hover|together|turned|many|leave]     (each under a minute, alone or side by side)
+ *   node eval/gestures.ts [wheel|drag|hover|state|together|turned|many|leave]     (each under a minute, alone or side by side)
  */
 import { chromium } from "@playwright/test";
 
@@ -89,6 +89,35 @@ if (wants("hover")) {
     "a shape restyled on hover hears one mouseover and the click",
     n.over === 1 && n.click === 1,
     n,
+  );
+}
+
+if (wants("state")) {
+  // pages that keep what the map says and set it again a moment later (React does)
+  for (const later of ["(f) => queueMicrotask(f)", "(f) => setTimeout(f)"]) {
+    await open({ center: berlin, zoom: 10 });
+    await ask(`map.addListener("center_changed", () => { const c = map.getCenter().toJSON();
+      (${later})(() => map.setCenter(c)); })`);
+    const dragged = still();
+    await page.mouse.down();
+    for (let x = 290; x >= 100; x -= 10) await page.mouse.move(x, 200);
+    await page.mouse.up();
+    await dragged;
+    const lng = (await ask("map.getCenter().lng()")) as number;
+    const wide = (200 / (256 * 2 ** 10)) * 360;
+    check(`a drag while the page sets the centre again by ${later}`, lng > 13.4 + wide * 0.8, lng);
+  }
+  await open({ center: berlin, zoom: 9, maxZoom: 10 });
+  const limits = await ask(`(async () => {
+    let idle = 0;
+    map.addListener("idle", () => { idle++; map.setZoom(20); });
+    map.setOptions({ minZoom: 12, maxZoom: 15, disableDefaultUI: true });
+    await new Promise((r) => setTimeout(r, 500));
+    return [map.getZoom(), map.get("maxZoom"), map.get("disableDefaultUI"), idle < 5]; })()`);
+  check(
+    "other limits, and a page that asks for more",
+    String(limits) === "15,15,true,true",
+    limits,
   );
 }
 

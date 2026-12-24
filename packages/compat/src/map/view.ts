@@ -143,6 +143,7 @@ export class View {
     this.leaving = undefined;
     if (this.root.isConnected) return;
     this.away = true;
+    if (this.goal || this.gliding) this.setCamera({});
     this.host.after(this.surface);
     this.engine?.remove();
     this.engine = undefined;
@@ -305,9 +306,21 @@ export class View {
     };
   }
 
-  /** Under way, by a gesture or to a goal. */
-  get moving(): boolean {
-    return this.gliding || !!this.goal;
+  /** The visitor is moving it: under way, but not to a goal. */
+  get dragged(): boolean {
+    return this.gliding && !this.goal;
+  }
+
+  /** Whether setting this would change nothing, within the limits. On the way to a goal it does. */
+  rests(next: Partial<Camera>, evenOnTheWay = false): boolean {
+    if (this.goal && !evenOnTheWay) return false;
+    return this.same(this.allowed({ ...this.camera, ...next }));
+  }
+
+  private same(camera: Camera): boolean {
+    return Object.entries(camera).every(
+      ([key, n]) => Math.abs(this.camera[key as keyof Camera] - n) <= 1e-9,
+    );
   }
 
   /** The camera, made possible: zoom range, no nothing above the poles, inside a restriction. */
@@ -459,10 +472,7 @@ export class View {
     this.minZoom = min;
     this.maxZoom = max;
     this.engine?.setZoomRange(min, max);
-    const { lat, lng, zoom } = this.camera;
-    const now = this.allowed(this.camera);
-    if (Math.max(...[now.lat - lat, now.lng - lng, now.zoom - zoom].map(Math.abs)) > 1e-9)
-      this.setCamera({});
+    if (!this.same(this.allowed(this.camera))) this.setCamera({});
   }
 
   private readonly pendingLayers = new Set<"traffic" | "transit" | "bicycling">();

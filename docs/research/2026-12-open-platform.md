@@ -41,19 +41,21 @@ tested: a real iPhone.
 
 ## How much of the interface do sites use?
 
-Counted by reading the projects' code with the TypeScript compiler (`eval/census.ts`), 45 projects. A hand count of four of them found 4 % that the
-program had missed.
+Counted by reading the projects' code with the TypeScript compiler (`eval/census.ts`), 50 projects. A count by hand in five of them, drawn at random, found that the
+program had missed 5 % of the parts.
 
-| The N most used parts (classes, methods, constants) | projects that need nothing else, of 45 | of the 25 ordinary sites |
+| The N most used parts (classes, methods, constants) | projects that need nothing else, of 50 | of the 30 ordinary sites |
 |---|---|---|
 | 50 | 5 | 6 |
-| 100 | 8 | 12 |
-| 200 | 15 | 20 |
-| 300 | 23 | 25 |
-| 452: all that any of them uses | 45 | 25 |
+| 100 | 7 | 12 |
+| 200 | 15 | 15 |
+| 300 | 22 | 30 |
+| 470: all that any of them uses | 50 | 30 |
 
-**Nearly every site uses something rare.** The commonest 50 parts cover half of what a project calls, but only one project in nine completely, and one
-missing class can stop a whole page. So a small imitation of the common part would have failed; the layer has everything the 45 use, and the
+(The ordinary sites are counted by their own order of use. They need 243 parts in all, the libraries the rest.)
+
+**Nearly every site uses something rare.** The commonest 50 parts cover half of what a project calls, but only one project in ten completely, and one
+missing class can stop a whole page. So a small imitation of the common part would have failed; the layer has everything the 50 use, and the
 documentation's types tell what else is missing (`test/conformance.test.ts`).
 
 ## Who carries the load?
