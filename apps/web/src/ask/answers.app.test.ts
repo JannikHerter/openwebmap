@@ -526,7 +526,8 @@ test("a day out: what a train reaches in time, the way there and the last one ba
   // at nine one would be there at ten, and it opens at one; back from 18:00 to 18:50
   expect(day.textContent).toMatch(/12:00.*12:50/);
   expect(day.textContent).toContain("13:00–18:00");
-  expect(day.textContent).toMatch(/(18:00|6:00\sPM)–(18:50|6:50\sPM)/);
+  // (on a machine in another time zone each time says that it is the local one)
+  expect(day.textContent).toMatch(/(18:00|6:00\sPM)( local time)?–(18:50|6:50\sPM)/);
   // the hours are those of the day one goes there
   expect(request?.query.stops[0]?.time).toEqual({ day: "sa" });
 });
