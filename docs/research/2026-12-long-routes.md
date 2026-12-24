@@ -102,11 +102,11 @@ graph and the files were in the machine's already). A search keeps some numbers 
 ## How far a ride may be
 
 The first limit with the bounds was 1,000 km, from the French rides above. In the twelve countries' graph long rides
-take longer (why wasn't looked into), so the limit is **450 km**, the longest distance at which the slowest rides stay under about 15 s on
-openwebmap.org.
+take longer (why wasn't looked into), so the limit is **450 km**, the longest distance at which the slowest rides, asked again, stay
+around 15 s on openwebmap.org.
 
 Measured on 2026-12-23 on GitHub runners, a runner per bike (three for the road bike), with the twelve countries' graph of the
-Region data workflow and the request the apps send (2 alternatives, elevation): 8 rides per distance between 78 cities, in all
+Region data workflow and the request the apps send (2 alternatives, elevation): 8 rides per distance between more than 70 cities, in all
 directions, flat and across the Alps, each twice, with the city, electric and mountain bike and up to 650 km with the road bike. The times for openwebmap.org are **estimates**: the runner's times
 multiplied by how much slower openwebmap.org was for nine routes that both had asked before without bounds (median
 3.1–4.1× for a route asked again, 2.1–3.8× for a first one; the single worst was 6.4×).
@@ -132,13 +132,13 @@ multiplied by how much slower openwebmap.org was for nine routes that both had a
   about it: at worst 48 s on openwebmap.org, where the apps wait 45.
 - **The bounds save more than time**: 56 rides of 150–450 km with a road and with a city bike, on the same graph with and
   without bounds. The slowest ride of 300 km took 1.5 instead of 8.3 s of CPU time, and the router's own memory reached 0.33
-  instead of 1.7 GB; at 400–450 km 3.3 instead of 18 s and 0.46 instead of 2.5 GB. The costs are the same, or up to 0.15 %
-  higher (2 of 112).
+  instead of 1.7 GB; at 400–450 km 3.3 instead of 18 s and 0.46 instead of 2.5 GB. The costs are the same but for
+  three of the 112: up to 0.15 % higher, 0.07 % lower.
 - **Right after a restart**, with nothing of the graph in memory, a ride of 400 km took 5–8 s on the runner (about
-  19–25 s on openwebmap.org), one of 500 km 10–16 s (37–47 s).
-- **A rider just slow enough for the bounds** (0.86 of the usual speed) waits two to three times as long: of three
-  pairs per distance the slowest at 400–450 km took 5.7 s on the runner, 4.6 s when asked again. That is up to 20 and 18 s on
-  openwebmap.org, more than the 15 s. Accepted: the apps wait 45 s for them.
+  19–25 s on openwebmap.org), one of 500 km 10–16 s (37–47 s). Three bikes, without the road bike.
+- **A rider just slow enough for the bounds** (0.86 of the usual speed) waits up to three times as long when asked again. Of
+  three pairs per distance and bike the slowest at 400–450 km took 10.5 s on the runner, 6.7 s when asked again, both by road
+  bike: up to 27 and 21 s on openwebmap.org, more than the 15 s. Accepted: the apps wait 45 s for them.
 - **Cars and trucks need no lower limit**: the longest drives in the graph (Skagen–Biarritz, 1,794 km) take 0.4–0.7 s on the
   runner with 2 alternatives once their part of the graph is in memory, about 2 s on openwebmap.org. The first
   time the disk decides: up to 9 s on the runner (Skagen–Biarritz), where most took under 2 s. The apps give up on a drive after
