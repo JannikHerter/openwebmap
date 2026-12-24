@@ -8,3 +8,6 @@ Reports of the runs on GitHub's runners (report.md, start.txt, one JSON line per
 - less: run 51664387013 (24 December, 22:27 to 00:22), three splits of the memory one after another on one machine, warm-up on, timetables
   with coaches and eight more countries: v85-m30 (Valhalla 8.5 GB, MOTIS 3 GB, also 5x), v90-m25, v95-m20. less/branch: what the
   deleted branch t3/europe-less-for-valhalla changed against main.
+- To repeat "less" with other timetables: branch t3/europe-serve-timetables. In a checkout of it
+  `cp .github/trial/serve.env.example .github/trial/serve.run`, set TIMETABLE (and MOTIS, SPLITS, DAY), commit, push. Its MOTIS image
+  (run 51639207058) is kept until 31 December, the requests until 23 January 2027, graph and search come from the release data-europe48-20261224.
