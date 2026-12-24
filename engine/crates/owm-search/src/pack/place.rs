@@ -376,6 +376,11 @@ fn beside(at: i32, r: &mut Reader) -> Option<f64> {
     Some(v as f64 / model::COORD_SCALE)
 }
 
+/// Places that several searches may hold.
+pub(crate) fn counted(places: Vec<Place>) -> Vec<Rc<Place>> {
+    places.into_iter().map(Rc::new).collect()
+}
+
 /// The places of a block. `first_id`, `table`: the id of the area's first place, its addresses.
 pub fn places(r: &mut Reader, shared: &Shared, first_id: u32, table: &Rc<Addresses>) -> Option<Vec<Place>> {
     let n = r.count()?;

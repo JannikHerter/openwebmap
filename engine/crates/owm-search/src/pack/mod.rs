@@ -24,6 +24,7 @@ pub mod area;
 pub mod houses;
 pub mod place;
 pub mod request;
+mod shelf;
 pub mod slips;
 pub mod tree;
 pub mod words;
@@ -48,6 +49,7 @@ use crate::weights::Weights;
 use area::{Area, Bucket, Header, Starts};
 use houses::{IN_SHEET, Sheet};
 use place::{Parts, Place, Rare, Shared};
+use shelf::Shelf;
 use slips::Meant;
 use tree::{Branch, Entry, Kind, Page, Pages};
 use words::Word;
@@ -379,6 +381,8 @@ type TyposKey = (Vec<(String, u8, Vec<String>)>, Vec<(String, u8, bool)>, usize,
 pub struct Searcher<'a> {
     pack: &'a Pack,
     store: &'a Store,
+    /// blocks that searches before this one took apart
+    shelf: Rc<Shelf>,
     session: RefCell<Session>,
     /// the point the search is around: its areas are looked in first
     center: Cell<Option<(f64, f64)>>,
@@ -414,6 +418,7 @@ impl<'a> Searcher<'a> {
         Searcher {
             pack,
             store,
+            shelf: Rc::default(),
             session: RefCell::default(),
             center: Cell::new(None),
             guess: Cell::new(None),
@@ -447,16 +452,29 @@ impl<'a> Searcher<'a> {
         }
     }
 
+    /// A block taken apart, by this search or one before it.
+    fn unpacked<T: 'static>(
+        &self,
+        section: &'static str,
+        link: Link,
+        parse: impl FnOnce(&[u8]) -> Option<T>,
+    ) -> Answer<Rc<T>> {
+        if let Some(t) = self.shelf.get(section, link.at) {
+            return Ok(t);
+        }
+        let bytes = self.store.linked(self.pack.id, section, link)?;
+        let t = Rc::new(parse(&bytes).ok_or(Stop::Damaged)?);
+        self.shelf.put(section, link.at, t.clone(), bytes.len());
+        Ok(t)
+    }
+
     fn header(&self, area: usize) -> Answer<Rc<Header>> {
         if let Some(h) = self.session.borrow().headers.get(&area) {
             return Ok(h.clone());
         }
         let a = &self.pack.areas[area];
-        let bytes = self.store.linked(self.pack.id, "areas", a.header)?;
-        let mut session = self.session.borrow_mut();
-        let h = Header::parse(&bytes, a, &self.pack.shared).ok_or(Stop::Damaged)?;
-        let h = Rc::new(h);
-        session.headers.insert(area, h.clone());
+        let h = self.unpacked("areas", a.header, |b| Header::parse(b, a, &self.pack.shared))?;
+        self.session.borrow_mut().headers.insert(area, h.clone());
         Ok(h)
     }
 
@@ -465,8 +483,7 @@ impl<'a> Searcher<'a> {
         if let Some(w) = self.session.borrow().vocabularies.get(&h.words.at) {
             return Ok(w.clone());
         }
-        let bytes = self.store.linked(self.pack.id, "areas", h.words)?;
-        let words = Rc::new(area::vocabulary(&bytes).ok_or(Stop::Damaged)?);
+        let words = self.unpacked("areas", h.words, area::vocabulary)?;
         self.session.borrow_mut().vocabularies.insert(h.words.at, words.clone());
         Ok(words)
     }
@@ -477,8 +494,7 @@ impl<'a> Searcher<'a> {
         let points = match known {
             Some(p) => p,
             None => {
-                let bytes = self.store.linked(self.pack.id, "areas", h.points)?;
-                let p = Rc::new(area::points(&bytes, &self.pack.areas[area]).ok_or(Stop::Damaged)?);
+                let p = self.unpacked("areas", h.points, |b| area::points(b, &self.pack.areas[area]))?;
                 self.session.borrow_mut().points.insert(area, p.clone());
                 p
             }
@@ -492,8 +508,7 @@ impl<'a> Searcher<'a> {
         if let Some(s) = self.session.borrow().starts.get(&h.starts.at) {
             return Ok(s.clone());
         }
-        let bytes = self.store.linked(self.pack.id, "areas", h.starts)?;
-        let starts = Rc::new(Starts::parse(&bytes, h.sheets.len()).ok_or(Stop::Damaged)?);
+        let starts = self.unpacked("areas", h.starts, |b| Starts::parse(b, h.sheets.len()))?;
         self.session.borrow_mut().starts.insert(h.starts.at, starts.clone());
         Ok(starts)
     }
@@ -503,9 +518,9 @@ impl<'a> Searcher<'a> {
         if let Some(p) = self.session.borrow().buckets.get(&link.at) {
             return Ok(p.clone());
         }
-        let bytes = self.store.linked(self.pack.id, "areas", link)?;
-        let places = h.places(&bytes, &self.pack.shared).ok_or(Stop::Damaged)?;
-        let places = self.known(places);
+        let places =
+            self.unpacked("areas", link, |b| h.places(b, &self.pack.shared).map(place::counted))?;
+        let places = self.known(&places);
         self.session.borrow_mut().buckets.insert(link.at, places.clone());
         Ok(places)
     }
@@ -515,25 +530,26 @@ impl<'a> Searcher<'a> {
         if let Some(p) = self.session.borrow().blocks.get(&link.at) {
             return Ok(p.clone());
         }
-        let bytes = self.store.linked(self.pack.id, "tree", link)?;
-        let mut r = Reader(tree::split(&bytes).ok_or(Stop::Damaged)?.1);
-        let shared = &self.pack.shared;
-        let table = place::addresses(&mut r, shared);
-        let places = table.and_then(|t| place::places(&mut r, shared, 0, &t)).ok_or(Stop::Damaged)?;
-        let places = self.known(places);
+        let places = self.unpacked("tree", link, |b| {
+            let mut r = Reader(tree::split(b)?.1);
+            let shared = &self.pack.shared;
+            let table = place::addresses(&mut r, shared)?;
+            place::places(&mut r, shared, 0, &table).map(place::counted)
+        })?;
+        let places = self.known(&places);
         self.session.borrow_mut().blocks.insert(link.at, places.clone());
         Ok(places)
     }
 
     /// Notes places by their id; one that is known already stays the same.
-    fn known(&self, places: Vec<Place>) -> Rc<Places> {
+    fn known(&self, places: &[Rc<Place>]) -> Rc<Places> {
         let mut session = self.session.borrow_mut();
         let mut out = Vec::with_capacity(places.len());
         for p in places {
             if let Some((first, n)) = p.houses {
                 session.streets.insert(first, n);
             }
-            out.push(session.by_id.entry(p.id).or_insert_with(|| Rc::new(p)).clone());
+            out.push(session.by_id.entry(p.id).or_insert_with(|| p.clone()).clone());
         }
         Rc::new(out)
     }
@@ -554,8 +570,7 @@ impl<'a> Searcher<'a> {
         if let Some(p) = self.session.borrow().pages.get(&link.at) {
             return Ok(p.clone());
         }
-        let bytes = self.store.linked(self.pack.id, "pages", link)?;
-        let page = Rc::new(Page::parse(&bytes).ok_or(Stop::Damaged)?);
+        let page = self.unpacked("pages", link, Page::parse)?;
         self.session.borrow_mut().pages.insert(link.at, page.clone());
         Ok(page)
     }
@@ -613,9 +628,17 @@ impl<'a> Searcher<'a> {
         if let Some(b) = self.session.borrow().below.get(&node.link.at) {
             return Ok(Some(b.clone()));
         }
-        let Some(bytes) = self.store.loaded(self.pack.id, "tree", node.link) else { return Ok(None) };
-        let list = tree::split(&bytes).and_then(|(b, _)| tree::below(node, b)).ok_or(Stop::Damaged)?;
-        let list = Rc::new(list);
+        let list: Rc<Vec<Entry>> = match self.shelf.get("tree", node.link.at) {
+            Some(list) => list,
+            None => {
+                let bytes = self.store.loaded(self.pack.id, "tree", node.link);
+                let Some(bytes) = bytes else { return Ok(None) };
+                let (b, _) = tree::split(&bytes).ok_or(Stop::Damaged)?;
+                let list = Rc::new(tree::below(node, b).ok_or(Stop::Damaged)?);
+                self.shelf.put("tree", node.link.at, list.clone(), b.len());
+                list
+            }
+        };
         self.session.borrow_mut().below.insert(node.link.at, list.clone());
         Ok(Some(list))
     }
@@ -642,10 +665,8 @@ impl<'a> Searcher<'a> {
             let list = match known {
                 Some(l) => l,
                 None => {
-                    let Some(bytes) = pending.now(self.store.linked(self.pack.id, "pages", *link))? else {
-                        continue;
-                    };
-                    let l = Rc::new(words::parse(&bytes).ok_or(Stop::Damaged)?);
+                    let l = pending.now(self.unpacked("pages", *link, words::parse))?;
+                    let Some(l) = l else { continue };
                     self.session.borrow_mut().words.insert(link.at, l.clone());
                     l
                 }
@@ -909,7 +930,10 @@ impl<'a> Searcher<'a> {
         let mut crowded = Vec::new();
         for area in self.near(if short { limits.short_places } else { limits.near_places }) {
             if short {
-                let _ = self.store.linked(self.pack.id, "areas", self.pack.areas[area].top);
+                let top = self.pack.areas[area].top;
+                if self.shelf.get::<Places>("areas", top.at).is_none() {
+                    let _ = self.store.linked(self.pack.id, "areas", top);
+                }
             }
             let Some(h) = pending.now(self.header(area))? else { continue };
             if !known {
@@ -1484,12 +1508,22 @@ impl<'a> Searcher<'a> {
         if let Some(s) = self.session.borrow().sheets.get(&number) {
             return Ok(s.clone());
         }
-        let bytes = self.store.sheet(self.pack.id, "houses", number)?.ok_or(Stop::Damaged)?;
-        let (sheet, streets) = Sheet::parse(&bytes, number, &self.pack.shared).ok_or(Stop::Damaged)?;
-        let s = Rc::new(sheet);
-        self.known(streets);
-        self.session.borrow_mut().sheets.insert(number, s.clone());
-        Ok(s)
+        // (the sheet, and the places that its streets are)
+        type Both = (Rc<Sheet>, Places);
+        let both: Rc<Both> = match self.shelf.get("houses", number as u64) {
+            Some(b) => b,
+            None => {
+                let bytes = self.store.sheet(self.pack.id, "houses", number)?.ok_or(Stop::Damaged)?;
+                let (sheet, streets) =
+                    Sheet::parse(&bytes, number, &self.pack.shared).ok_or(Stop::Damaged)?;
+                let b = Rc::new((Rc::new(sheet), place::counted(streets)));
+                self.shelf.put("houses", number as u64, b.clone(), bytes.len());
+                b
+            }
+        };
+        self.known(&both.1);
+        self.session.borrow_mut().sheets.insert(number, both.0.clone());
+        Ok(both.0.clone())
     }
 
     /// A house's sheet and its place there.
