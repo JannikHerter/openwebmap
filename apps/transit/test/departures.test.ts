@@ -294,6 +294,23 @@ describe("station departures", () => {
     expect(await board(third, copy, own)).toEqual([own]);
   });
 
+  it("shows a bus once that two files give the same number, wherever they put its last stop", async () => {
+    const far = { ...copy, tripTo: { ...copy.tripTo, lat: 46.2075 } };
+    const sncf = { ...own, tripShortName: "30217" };
+    expect(await board(sncf, { ...far, tripShortName: "030217" })).toEqual([sncf]);
+    const others = [
+      { ...far, tripShortName: "30219" },
+      far,
+      // the same number on the next bus, at another stop, on another line
+      { ...later(far, 2), tripShortName: "30217" },
+      { ...far, tripShortName: "30217", place: { ...far.place, lat: 46.2012 } },
+      { ...far, tripShortName: "30217", routeShortName: "T2" },
+    ];
+    for (const other of others) expect(await board(sncf, other)).toEqual([sncf, other]);
+    const short = { ...far, tripShortName: "12" };
+    expect(await board({ ...own, tripShortName: "12" }, short)).toHaveLength(2);
+  });
+
   it("keeps a bus's live report, and both when there are two", async () => {
     const live = { ...copy, realTime: true };
     expect(await board(own, live)).toEqual([live]);

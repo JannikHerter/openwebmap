@@ -45,7 +45,7 @@ test("a connection shows its lines and stops, on the map only while the tab is o
     expect.stringMatching(/Köln Hbf.*Köln Messe\/Deutz/),
     expect.stringMatching(/Köln Messe\/Deutz.*Düsseldorf Hbf/),
   ]);
-  expect(text(app, ".transit-attribution")).toContain("DELFI");
+  expect(text(app, ".transit-attribution")).toContain("all publishers and licences");
   const drawn = () => ["owm-transit", "owm-transit-stops"].map((id) => map.data(id).length > 0);
   await waitFor(() => expect(drawn()).toEqual([true, true]));
   // The trip and its stop labels disappear together when switching modes.
@@ -301,7 +301,9 @@ test("a departure opens its earlier and onward stops, with where each time comes
   await click(dialog.getByRole("button", { name: "Show previous stops" }));
   expect(stops()).toHaveLength(3);
   expect(stops()[0]).toMatch(/Köln Hansaring.*:47/);
-  expect($(".trip-stops .transit-attribution")?.textContent).toContain("DELFI");
+  expect($(".trip-stops .transit-attribution")?.textContent).toContain(
+    "all publishers and licences",
+  );
   await click(dialog.getByRole("button", { name: "Close" }));
   expect(screen.queryByRole("dialog")).toBeNull();
 });
