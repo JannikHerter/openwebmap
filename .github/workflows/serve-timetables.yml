@@ -69,6 +69,7 @@ jobs:
           python3 -I .github/trial/mix.py "requests/${TWELVE// /-}.json" "requests/${EUROPE// /-}.json" requests/mix.json "$DAY"
           mkdir "$in/parts" "$in/timetable"
           gh release download "${TIMETABLE%%/*}" -p "${TIMETABLE#*/}*" -D "$in/parts"
+          (cd "$in/parts" && sha256sum ./*) | tee -a out/host.txt
           find "$in/parts" -type f | sort -V | xargs cat | tar -C "$in/timetable" --zstd -xf -; rm -r "$in/parts"
           scripts/bench/stack/run.sh data "$in/timetable"
           grep -E "first_day|num_days" data/transit/live/config.yml | tee -a out/host.txt
