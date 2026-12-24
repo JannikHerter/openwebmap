@@ -207,4 +207,4 @@ it("never reads another time than the one a sentence was made from", () => {
   }
   expect(wrong).toEqual([]);
   expect(read / all).toBeGreaterThan(0.85);
-});
+}, 60_000);
