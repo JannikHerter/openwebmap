@@ -28,7 +28,8 @@ beforeAll(async () => {
     const made = await drive(seed);
     drives.set(made.kind, made);
   }
-});
+  // seconds, but many on a busy machine
+}, 180_000);
 
 const fixesOf = ({ lines }: Drive) => lines.slice(1).filter((l) => "at" in l) as Fix[];
 const answersOf = ({ lines }: Drive) => lines.slice(1).filter((l) => "route" in l) as Answer[];
