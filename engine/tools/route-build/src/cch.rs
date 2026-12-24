@@ -135,42 +135,48 @@ pub fn customize(c: &Cch, up: Vec<u32>, dn: Vec<u32>) -> (Metric, u64) {
 }
 
 /// Which arcs a search needs: bit 0 = up (lower → higher), bit 1 = down. The others are longer
-/// than, or as long as, a way over higher nodes.
-pub fn needed(c: &Cch, m: &Metric) -> Vec<u8> {
-    let mut pu = m.up.clone();
-    let mut pd = m.dn.clone();
+/// than, or as long as, a way over higher nodes, and get that way's weight.
+pub fn needed(c: &Cch, m: &mut Metric) -> Vec<u8> {
     let mut keep: Vec<u8> =
         m.up.iter().zip(&m.dn).map(|(&a, &b)| (a < INF) as u8 | ((b < INF) as u8) << 1).collect();
+    // the weights of this node's arcs as they were; those of the nodes above are the best ways already
+    let (mut up, mut dn) = (Vec::new(), Vec::new());
     for v in (0..c.n).rev() {
         let r = c.up(v);
+        up.clear();
+        dn.clear();
+        up.extend_from_slice(&m.up[r.clone()]);
+        dn.extend_from_slice(&m.dn[r.clone()]);
         for i in r.clone() {
             let u = c.head[i] as usize;
             let mut k = c.first[u] as usize;
+            let x = i - r.start;
             for j in i + 1..r.end {
                 let w = c.head[j];
                 while c.head[k] != w {
                     k += 1;
                 }
-                let (uw, wu) = (pu[k], pd[k]); // perfect: u→w, w→u
+                let y = j - r.start;
+                let (uw, wu) = (m.up[k], m.dn[k]); // u→w, w→u
                 // v→w by u, v→u by w
-                let (a, b) = (m.up[i] + uw, m.up[j] + wu);
-                if a <= m.up[j] {
+                let (a, b) = (up[x] + uw, up[y] + wu);
+                if a <= up[y] {
                     keep[j] &= !1;
-                    pu[j] = pu[j].min(a);
+                    m.up[j] = m.up[j].min(a);
                 }
-                if b <= m.up[i] {
+                if b <= up[x] {
                     keep[i] &= !1;
-                    pu[i] = pu[i].min(b);
+                    m.up[i] = m.up[i].min(b);
                 }
                 // w→v by u, u→v by w
-                let (a, b) = (wu + m.dn[i], uw + m.dn[j]);
-                if a <= m.dn[j] {
+                let (a, b) = (wu + dn[x], uw + dn[y]);
+                if a <= dn[y] {
                     keep[j] &= !2;
-                    pd[j] = pd[j].min(a);
+                    m.dn[j] = m.dn[j].min(a);
                 }
-                if b <= m.dn[i] {
+                if b <= dn[x] {
                     keep[i] &= !2;
-                    pd[i] = pd[i].min(b);
+                    m.dn[i] = m.dn[i].min(b);
                 }
             }
         }

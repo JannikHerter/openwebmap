@@ -67,14 +67,20 @@ pub fn dist_m(a: (i32, i32), b: (i32, i32)) -> f64 {
     6371000.0 * (x * x + y * y).sqrt()
 }
 
+/// The most memory this program had so far, with the pages of files it has mapped.
 pub fn rss_mb() -> u64 {
+    memory_mb("VmHWM:")
+}
+
+/// The memory this program has now, without mapped files.
+pub fn now_mb() -> u64 {
+    memory_mb("RssAnon:")
+}
+
+fn memory_mb(name: &str) -> u64 {
     let s = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
-    for l in s.lines() {
-        if let Some(r) = l.strip_prefix("VmHWM:") {
-            return r.trim().trim_end_matches(" kB").trim().parse::<u64>().unwrap_or(0) / 1024;
-        }
-    }
-    0
+    let line = s.lines().find_map(|l| l.strip_prefix(name)).unwrap_or_default();
+    line.trim().trim_end_matches(" kB").trim().parse::<u64>().unwrap_or(0) / 1024
 }
 
 /// Percentiles 0.5, 0.95, max of a list.

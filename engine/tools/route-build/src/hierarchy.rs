@@ -73,14 +73,7 @@ impl Hierarchy {
                 .collect();
             meet.sort_unstable();
             meet.dedup();
-            let meet: &'static [(u32, u32)] = meet.leak();
-            let r = crate::dissect::nested_dissection(
-                names.len(),
-                || Box::new(meet.iter().copied()),
-                &position,
-                2,
-                4,
-            );
+            let r = crate::dissect::nested_dissection(names.len(), meet, &position, 2, 4);
             write_vec(cache, &r);
             println!("order kept as {cache}");
             r
@@ -111,13 +104,14 @@ impl Hierarchy {
         Hierarchy { c, t, rank, node }
     }
 
-    pub fn metric(&self, arcs: &[(u32, u32)], w: &[u32]) -> Weighted {
-        let by_rank = arcs.iter().zip(w).map(|(a, &w)| (self.rank[a.0 as usize], self.rank[a.1 as usize], w));
+    pub fn metric(&self, arcs: impl Iterator<Item = (u32, u32)>, w: Vec<u32>) -> Weighted {
+        let by_rank = arcs.zip(&w).map(|(a, &w)| (self.rank[a.0 as usize], self.rank[a.1 as usize], w));
         let (up, dn) = cch::initial(&self.c, by_rank);
-        let (m, triangles) = cch::customize(&self.c, up, dn);
-        let mut keep = cch::needed(&self.c, &m);
-        close_for_unpacking(&self.c, &m, &mut keep);
+        drop(w);
+        let (mut m, triangles) = cch::customize(&self.c, up, dn);
         let real = m.up.iter().chain(&m.dn).filter(|&&w| w < INF).count();
+        let mut keep = cch::needed(&self.c, &mut m);
+        close_for_unpacking(&self.c, &m, &mut keep);
         let kept: usize = keep.iter().map(|k| k.count_ones() as usize).sum();
         println!(
             "weights: {triangles} triangles, {real} of {} directed arcs lead somewhere, {kept} are needed",
@@ -462,16 +456,19 @@ impl Layout {
 /// states, sorted. Long ways use no others in their middle.
 pub fn fast(h: &Hierarchy, w: &Weighted, l: &Layout, least: u32) -> Vec<(u32, u32)> {
     let c = &h.c;
-    let mut seen = vec![[false; 2]; c.head.len()];
+    // two bits for each arc
+    let mut seen = vec![0u64; c.head.len().div_ceil(32)];
     let mut out = Vec::new();
     for v in (0..c.n).filter(|&v| l.cells.of[v] == NONE && h.t.size[v] >= least) {
         for i in c.up(v) {
             let mut open: Vec<(u32, bool, u32)> =
                 (0..2).filter(|k| w.keep[i] & 1 << k != 0).map(|k| (i as u32, k == 0, v as u32)).collect();
             while let Some((i, up, tail)) = open.pop() {
-                if std::mem::replace(&mut seen[i as usize][usize::from(!up)], true) {
+                let (word, bit) = (&mut seen[i as usize / 32], 1 << (i % 32 * 2 + u32::from(up)));
+                if *word & bit != 0 {
                     continue;
                 }
+                *word |= bit;
                 match halves(c, &w.m, tail, i, up) {
                     Some((middle, x)) => open.extend(x.map(|(i, up)| (i, up, middle))),
                     None => {
@@ -488,6 +485,8 @@ pub fn fast(h: &Hierarchy, w: &Weighted, l: &Layout, least: u32) -> Vec<(u32, u3
 
 /// The blocks of roads behind every shortcut above the cells, in driving order.
 pub struct Ways {
+    /// Of each node above the cells the place of its first arc in the next two lists, minus the arc's number.
+    first: Vec<u32>,
     /// Per arc and direction where its list begins in `all`; `NONE` = no search needs the arc.
     at: Vec<[u32; 2]>,
     length: Vec<[u32; 2]>,
@@ -506,8 +505,17 @@ impl Ways {
         place: &dyn Fn(u32) -> (u32, u32),
     ) -> Self {
         let c = &h.c;
-        let n = c.head.len();
+        let mut n = 0;
+        let first = (0..c.n)
+            .map(|v| {
+                let r = c.up(v);
+                let first = (n as u32).wrapping_sub(r.start as u32);
+                n += if l.cells.of[v] == NONE { r.len() } else { 0 };
+                first
+            })
+            .collect();
         let mut ways = Ways {
+            first,
             at: vec![[NONE; 2]; n],
             length: vec![[0; 2]; n],
             all: Vec::new(),
@@ -528,9 +536,11 @@ impl Ways {
                     // without its first node: that belongs to the arc before
                     let mut open = vec![(i as u32, k == 0, v as u32)];
                     while let Some((i, up, tail)) = open.pop() {
-                        let known = ways.at[i as usize][usize::from(!up)];
-                        if known != NONE {
-                            let len = ways.length[i as usize][usize::from(!up)];
+                        // of the nodes in the cells nothing is kept
+                        let at = (l.cells.of[tail as usize] == NONE).then(|| ways.arc(tail, i as usize));
+                        let known = at.map_or(NONE, |at| ways.at[at][usize::from(!up)]);
+                        if let Some(at) = at.filter(|_| known != NONE) {
+                            let len = ways.length[at][usize::from(!up)];
                             for x in known..known + len {
                                 let b = ways.all[x as usize];
                                 push(&mut ways.all, from, b);
@@ -550,18 +560,24 @@ impl Ways {
                             }
                         }
                     }
-                    ways.at[i][k] = from as u32;
-                    ways.length[i][k] = (ways.all.len() - from) as u32;
+                    let at = ways.arc(v as u32, i);
+                    ways.at[at][k] = from as u32;
+                    ways.length[at][k] = (ways.all.len() - from) as u32;
                 }
             }
         }
         ways
     }
 
+    /// The place of an arc of node `v`.
+    fn arc(&self, v: u32, i: usize) -> usize {
+        self.first[v as usize].wrapping_add(i as u32) as usize
+    }
+
     /// The lists of a search block's arcs, in the order a search finds them, and whether they are [`fast`] ones.
     pub fn of_block(&self, h: &Hierarchy, nodes: &[u32], up: bool, least: u32) -> Vec<(&[u32], bool)> {
         let k = usize::from(!up);
-        let arcs = nodes.iter().flat_map(|&v| h.c.up(v as usize).map(move |i| (v, i)));
+        let arcs = nodes.iter().flat_map(|&v| h.c.up(v as usize).map(move |i| (v, self.arc(v, i))));
         arcs.filter(|&(_, i)| self.at[i][k] != NONE)
             .map(|(v, i)| {
                 let from = self.at[i][k] as usize;
@@ -579,7 +595,7 @@ impl Ways {
         for nodes in &l.blocks.nodes {
             let mut bytes = Vec::new();
             for &v in nodes {
-                for i in h.c.up(v as usize) {
+                for i in h.c.up(v as usize).map(|i| self.arc(v, i)) {
                     for k in 0..2 {
                         if self.at[i][k] == NONE {
                             continue;
