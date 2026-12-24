@@ -578,7 +578,7 @@ Rules (`src/sources/sct.ts`), from the readings of 23 and 24 December 2026:
 - `Circulació intensa` (busy, not queued) and fog are only shown.
 
 Measured on a graph of Catalonia (2026-12-24) with the 140 different reports of three readings between 12:30 and
-14:18: 115 have a stretch between posts, among them 10 of 11 queues. Per direction 145 of the 193 different stretches
+14:18: 115 have a stretch between posts, among them 10 of 11 queues. Per direction 144 of the 192 different stretches
 find their road, among them the closure and 6 of the 10 queues. All run within 67.5° of the compass direction, none
 shares an edge with a stretch of the other direction, and they are 0.91 to 1.04 times as long as their kilometres (5th to 95th percentile).
 The other queues are around Barcelona, where the trace leaves the road at a post or OSM lacks its number for a while

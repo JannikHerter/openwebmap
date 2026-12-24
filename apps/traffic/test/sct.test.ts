@@ -162,7 +162,9 @@ describe("reports of the Servei Català de Trànsit", () => {
     expect(report("A-27", -1)?.closure).toBeUndefined();
     expect(report("A-27", 1, { data: "" })?.closure).toBeUndefined();
     expect(report("A-27", 1, { causa: "Obres en general" })?.closure).toBeUndefined();
-    expect(report("A-27", 1, { descripcio_tipus: "Meterologia" })?.closure).toBeUndefined();
+    const snow = report("A-27", 1, { descripcio_tipus: "Meterologia" });
+    expect(snow?.event.kind).toBe("hazard");
+    expect(snow?.closure).toBeUndefined();
   });
 
   it("doesn't slow a road for a queue nobody has reported on for hours", () => {
