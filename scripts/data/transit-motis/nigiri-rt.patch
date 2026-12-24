@@ -1,0 +1,159 @@
+diff --git a/include/nigiri/rt/rt_timetable.h b/include/nigiri/rt/rt_timetable.h
+index bd61f05d..dbff399e 100644
+--- a/include/nigiri/rt/rt_timetable.h
++++ b/include/nigiri/rt/rt_timetable.h
+@@ -39,6 +39,32 @@ using change_callback_t =
+                        std::optional<bool> const in_out_allowed,
+                        std::optional<duration_t> const delay)>;
+ 
++// Static transport -> traffic day bitfield, with the changes of the real-time
++// updates. It stores only the changes: the static timetable has an entry per
++// trip, copying all of them for every update takes a lot of memory.
++struct rt_traffic_days {
++  // Without changes. The static timetable has to outlive this.
++  void init(vector_map<transport_idx_t, bitfield_idx_t> const& s) {
++    static_ = &s;
++    is_changed_ = {};
++    is_changed_.resize(s.size());
++    changes_ = {};
++  }
++
++  bitfield_idx_t operator[](transport_idx_t const t) const {
++    return is_changed_[t] ? changes_.at(t) : (*static_)[t];
++  }
++
++  void set(transport_idx_t const t, bitfield_idx_t const b) {
++    is_changed_.set(t, true);
++    changes_[t] = b;
++  }
++
++  vector_map<transport_idx_t, bitfield_idx_t> const* static_{nullptr};
++  bitvec_map<transport_idx_t> is_changed_;
++  hash_map<transport_idx_t, bitfield_idx_t> changes_;
++};
++
+ // General note:
+ // - To deactivate bits for static transports that are updated with delays,
+ //   rerouting (incl. track changes) or cancellations (without changing the
+@@ -249,9 +275,7 @@ struct rt_timetable {
+   array<vecvec<location_idx_t, td_footpath>, kNProfiles> td_footpaths_in_;
+ 
+   // Updated transport traffic days from the static timetable.
+-  // Initial: 100% copy from static, then adapted according to real-time
+-  // updates
+-  vector_map<transport_idx_t, bitfield_idx_t> transport_traffic_days_;
++  rt_traffic_days transport_traffic_days_;
+   vector_map<bitfield_idx_t, bitfield> bitfields_;
+ 
+   // Location -> RT transports that stop at this location
+diff --git a/src/routing/gpu/raptor.cu b/src/routing/gpu/raptor.cu
+index a71be0fb..88a3f74f 100644
+--- a/src/routing/gpu/raptor.cu
++++ b/src/routing/gpu/raptor.cu
+@@ -216,6 +216,15 @@ struct gpu_rt_timetable::impl {
+     return v;
+   }
+ 
++  static vector_map<transport_idx_t, bitfield_idx_t> build_traffic_days(
++      rt_timetable const& rtt) {
++    auto v = *rtt.transport_traffic_days_.static_;
++    for (auto const& [t, b] : rtt.transport_traffic_days_.changes_) {
++      v[t] = b;
++    }
++    return v;
++  }
++
+   impl(timetable const& tt, rt_timetable const& rtt)
+       : n_rt_transports_{rtt.n_rt_transports()},
+         base_day_idx_{rtt.base_day_idx_},
+@@ -223,7 +232,7 @@ struct gpu_rt_timetable::impl {
+         rt_transport_location_seq_{rtt.rt_transport_location_seq_},
+         rt_transport_stop_times_{rtt.rt_transport_stop_times_},
+         rt_transport_clasz_{to_device(build_rt_transport_clasz(rtt))},
+-        transport_traffic_days_{to_device(rtt.transport_traffic_days_)},
++        transport_traffic_days_{to_device(build_traffic_days(rtt))},
+         bitfields_{to_device(rtt.bitfields_)},
+         rt_transport_bikes_allowed_{
+             to_device(rtt.rt_transport_flags_[kBikesAllowed].blocks_)},
+diff --git a/src/rt/create_rt_timetable.cc b/src/rt/create_rt_timetable.cc
+index 9f8fb10b..1ff990c9 100644
+--- a/src/rt/create_rt_timetable.cc
++++ b/src/rt/create_rt_timetable.cc
+@@ -16,7 +16,7 @@ rt_timetable create_rt_timetable(timetable const& tt,
+ 
+   auto rtt = rt_timetable{};
+   rtt.tt_ = &tt;
+-  rtt.transport_traffic_days_ = tt.transport_traffic_days_;
++  rtt.transport_traffic_days_.init(tt.transport_traffic_days_);
+   rtt.base_day_ = base_day;
+   rtt.base_day_idx_ = tt.day_idx(rtt.base_day_);
+   // resize for later memory accesses
+diff --git a/src/rt/rt_timetable.cc b/src/rt/rt_timetable.cc
+index 05b5b963..a1c6ffec 100644
+--- a/src/rt/rt_timetable.cc
++++ b/src/rt/rt_timetable.cc
+@@ -30,7 +30,7 @@ rt_transport_idx_t rt_timetable::add_rt_transport(
+ 
+     auto const static_bf = traffic_days(transport_traffic_days_[t_idx]);
+     bitfields_.emplace_back(static_bf).set(to_idx(day), false);
+-    transport_traffic_days_[t_idx] = rt_bitfield_idx();
++    transport_traffic_days_.set(t_idx, rt_bitfield_idx());
+   } else {
+     auto const rt_add_idx =
+         rt_add_trip_id_idx_t{additional_trips_.at(src).transports_.size()};
+@@ -334,7 +334,7 @@ void rt_timetable::cancel_run(rt::run const& r) {
+   if (r.is_scheduled()) {
+     auto const bf = traffic_days(transport_traffic_days_[r.t_.t_idx_]);
+     bitfields_.emplace_back(bf).set(to_idx(r.t_.day_), false);
+-    transport_traffic_days_[r.t_.t_idx_] = rt_bitfield_idx();
++    transport_traffic_days_.set(r.t_.t_idx_, rt_bitfield_idx());
+ 
+     for (auto i = r.stop_range_.from_; i != r.stop_range_.to_; ++i) {
+       dispatch_stop_change(r, i, event_type::kArr, std::nullopt, false);
+diff --git a/test/rt/gtfsrt_resolve_trip_test.cc b/test/rt/gtfsrt_resolve_trip_test.cc
+index a3f461b8..2855693d 100644
+--- a/test/rt/gtfsrt_resolve_trip_test.cc
++++ b/test/rt/gtfsrt_resolve_trip_test.cc
+@@ -244,7 +244,7 @@ TEST(rt, gtfs_rt_update) {
+   // Create empty RT timetable.
+   auto rtt = rt_timetable{};
+   rtt.tt_ = &tt;
+-  rtt.transport_traffic_days_ = tt.transport_traffic_days_;
++  rtt.transport_traffic_days_.init(tt.transport_traffic_days_);
+   rtt.base_day_ = date::sys_days{2019_y / May / 3};
+   rtt.base_day_idx_ = tt.day_idx(rtt.base_day_);
+   rtt.location_rt_transports_[location_idx_t{tt.n_locations() - 1U}];
+diff --git a/test/rt/rt_traffic_days_test.cc b/test/rt/rt_traffic_days_test.cc
+new file mode 100644
+index 00000000..47203d73
+--- /dev/null
++++ b/test/rt/rt_traffic_days_test.cc
+@@ -0,0 +1,28 @@
++#include "gtest/gtest.h"
++
++#include "nigiri/rt/rt_timetable.h"
++
++using namespace nigiri;
++
++TEST(rt, traffic_days_store_only_changes) {
++  auto s = vector_map<transport_idx_t, bitfield_idx_t>{};
++  for (auto i = 0U; i != 100U; ++i) {
++    s.push_back(bitfield_idx_t{i / 2U});
++  }
++
++  auto days = rt_traffic_days{};
++  days.init(s);
++  days.set(transport_idx_t{7U}, bitfield_idx_t{1000U});
++  days.set(transport_idx_t{99U}, bitfield_idx_t{1001U});
++  days.set(transport_idx_t{7U}, bitfield_idx_t{1002U});
++
++  auto const copy = days;  // incremental updates start with a copy
++  days.set(transport_idx_t{8U}, bitfield_idx_t{1003U});
++
++  EXPECT_EQ(2U, copy.changes_.size());
++  for (auto i = 0U; i != 100U; ++i) {
++    auto const t = transport_idx_t{i};
++    EXPECT_EQ(i == 7U ? 1002U : i == 99U ? 1001U : i / 2U, to_idx(copy[t]));
++  }
++  EXPECT_EQ(1003U, to_idx(days[transport_idx_t{8U}]));
++}
