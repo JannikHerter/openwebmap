@@ -19,7 +19,7 @@ pub mod mask {
     /// "Destination only" is kept in bit 0: the last word has its place in use.
     pub const DESTINATION: u32 = 62;
     pub const WAY_2: u64 = !(0xff << 32 | 0xf << 50);
-    pub const WAY_3: u64 = (1 << 24) - 1 | 0xfff << 34 & !(1 << 45) | 0b111 << 48 | 0b1111 << 57;
+    pub const WAY_3: u64 = ((1 << 24) - 1) | ((0xfff << 34) & !(1 << 45)) | (0b111 << 48) | (0b1111 << 57);
     pub const WAY_5: u64 = 0b111 << 61;
     pub const RARE_0: u64 = 1 << 63;
     pub const RARE_1: u64 = 0xff_ffff << 37 | 1 << 61;
@@ -379,7 +379,7 @@ fn number<C: Coder>(c: &mut C, context: usize, v: &mut u32) {
     let e = ((s - 8) / 4 + 3).min(31);
     let mut rest = *v & ((1 << (e - 2)) - 1);
     c.raw(e - 2, &mut rest);
-    *v = (4 | (s - 8) % 4) << (e - 2) | rest;
+    *v = ((4 | ((s - 8) % 4)) << (e - 2)) | rest;
 }
 
 /// The key of a cell next to `own`, or of any other, or 0.
@@ -475,6 +475,12 @@ struct Model<'a> {
     back: Vec<(u32, Edge)>,
 }
 
+/// What a block or the dictionary may say it has, so that a few damaged bytes don't fill the memory: a value that
+/// is nearly certain takes no bytes. The most in Europe are far below.
+const MOST_EDGES: usize = 1 << 18;
+const MOST_LONGER: u32 = 1 << 16;
+pub const MOST_WAYS: usize = 1 << 16;
+
 const DAMAGED: &str = "damaged block";
 type Checked<T> = Result<T, &'static str>;
 const UNSET: u32 = u32::MAX;
@@ -482,6 +488,9 @@ const UNSET: u32 = u32::MAX;
 impl Model<'_> {
     /// Runs over a whole block in the order in which it is stored.
     fn block<C: Coder>(&mut self, b: &mut Block, c: &mut C) -> Checked<()> {
+        if b.edges.len() > MOST_EDGES {
+            return Err("too many roads for a block");
+        }
         let mut count = b.nodes.len() as u32;
         c.raw(16, &mut count);
         if C::DECODES {
@@ -534,7 +543,7 @@ impl Model<'_> {
     fn longer<C: Coder>(&mut self, b: &mut Block, c: &mut C) -> Checked<()> {
         let mut count = b.longer.len() as u32;
         number(c, LONGER, &mut count);
-        if count as usize > 64 * b.edges.len() {
+        if count > MOST_LONGER {
             return Err(DAMAGED);
         }
         let mut last = Longer::default();
@@ -548,6 +557,10 @@ impl Model<'_> {
             number(c, LONGER + 2, &mut step);
             let mut slots = r.slots.len() as u8;
             symbol8(c, LONGER + 3, &mut slots);
+            // (Valhalla has at most 31 roads between the first and the last)
+            if !(1..=32).contains(&slots) {
+                return Err(DAMAGED);
+            }
             // the next one after all that are known is spelled out
             let mut rule = u32::from(r.rule);
             number(c, LONGER + 4, &mut rule);
@@ -593,7 +606,7 @@ impl Model<'_> {
         number(c, DEGREE + came_group, &mut b.nodes[n].count);
         let degree = b.nodes[n].count as usize;
         if C::DECODES {
-            if degree > 127 || (degree == 0 && came.is_some()) {
+            if degree > 127 || (degree == 0 && came.is_some()) || b.edges.len() + degree > MOST_EDGES {
                 return Err(DAMAGED);
             }
             b.nodes[n].first = b.edges.len() as u32;
@@ -869,10 +882,9 @@ impl Model<'_> {
         // headings: opposite to the other end of the road where it is straight, else compared to the first one
         let arms = degree.min(ARMS);
         let mut base = None;
-        let mut coded = 0;
         let order =
             (came_slot < arms).then_some(came_slot).into_iter().chain((0..arms).filter(|&s| s != came_slot));
-        for s in order {
+        for (coded, s) in order.enumerate() {
             let e = b.edges[first + s];
             let known = e.to < n as u32 && usize::from(e.back) < ARMS;
             let (context, guess) = if known {
@@ -890,7 +902,6 @@ impl Model<'_> {
             let h = guess.wrapping_add(off);
             b.edges[first + s].heading = h;
             base = base.or(Some(h));
-            coded += 1;
         }
 
         for s in 0..arms {
@@ -984,7 +995,7 @@ impl Dictionary {
     pub fn from_bytes(b: &[u8], t: &Tables) -> Option<Self> {
         let word = |k: usize| Some(u32::from_le_bytes(b.get(k * 4..k * 4 + 4)?.try_into().ok()?) as usize);
         let (ways, rare, access, rules) = (word(0)?, word(1)?, word(2)?, word(3)?);
-        if ways.max(rare).max(access).max(rules) > 1 << 24 {
+        if ways.max(rare).max(access).max(rules) > MOST_WAYS {
             return None;
         }
         let (r, rest) = b.get(16..)?.split_at_checked(rare * 8)?;
@@ -1002,9 +1013,8 @@ impl Dictionary {
             admins.push(name.to_vec());
             rest = more;
         }
-        let u64s = |x: &[u8]| -> Vec<u64> {
-            x.chunks_exact(8).map(|x| u64::from_le_bytes(x.try_into().unwrap())).collect()
-        };
+        let u64s =
+            |x: &[u8]| -> Vec<u64> { x.as_chunks().0.iter().map(|x| u64::from_le_bytes(*x)).collect() };
         let mut c = Decoder::new(t, rest);
         let mut spelled = |_| {
             let mut w = Way::default();
@@ -1012,14 +1022,13 @@ impl Dictionary {
             w
         };
         let ways = (0..ways).map(&mut spelled).collect();
-        Some(Dictionary {
+        c.finished().then(|| Dictionary {
             ways,
             rare: u64s(r),
-            rules: u64s(u).chunks_exact(3).map(|x| [x[0], x[1], x[2]]).collect(),
-            access: a.chunks_exact(2).map(|x| u16::from_le_bytes([x[0], x[1]])).collect(),
+            rules: u64s(u).as_chunks().0.to_vec(),
+            access: a.as_chunks().0.iter().map(|x| u16::from_le_bytes(*x)).collect(),
             admins,
         })
-        .filter(|_| c.finished())
     }
 }
 
