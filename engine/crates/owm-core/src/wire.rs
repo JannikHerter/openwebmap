@@ -1,0 +1,56 @@
+//! How requests and answers cross the boundary: values one after the other, little-endian,
+//! texts and lists with their length in front (u32). The hosts have the same few lines:
+//! `apps/web/src/engine/wire.ts`, `core/engine/Wire.kt`.
+
+/// Reads a request. A request that ends early gives `None`.
+pub struct Reader<'a>(pub &'a [u8]);
+
+impl<'a> Reader<'a> {
+    fn take<const N: usize>(&mut self) -> Option<[u8; N]> {
+        let (head, rest) = self.0.split_first_chunk::<N>()?;
+        self.0 = rest;
+        Some(*head)
+    }
+
+    pub fn u8(&mut self) -> Option<u8> {
+        self.take::<1>().map(|[b]| b)
+    }
+
+    pub fn i32(&mut self) -> Option<i32> {
+        self.take().map(i32::from_le_bytes)
+    }
+
+    /// The length of a list or a text.
+    pub fn len(&mut self) -> Option<usize> {
+        self.i32().and_then(|n| usize::try_from(n).ok())
+    }
+
+    pub fn f64(&mut self) -> Option<f64> {
+        self.take().map(f64::from_le_bytes)
+    }
+
+    pub fn text(&mut self) -> Option<&'a str> {
+        let len = self.len()?;
+        let (text, rest) = self.0.split_at_checked(len)?;
+        self.0 = rest;
+        str::from_utf8(text).ok()
+    }
+}
+
+/// Writes an answer.
+#[derive(Default)]
+pub struct Writer(pub Vec<u8>);
+
+impl Writer {
+    pub fn u8(&mut self, value: u8) {
+        self.0.push(value);
+    }
+
+    pub fn i32(&mut self, value: i32) {
+        self.0.extend_from_slice(&value.to_le_bytes());
+    }
+
+    pub fn len(&mut self, value: usize) {
+        self.i32(value as i32);
+    }
+}

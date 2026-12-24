@@ -1,134 +1,28 @@
-//! The engine's one C interface: the browser's worker calls it in the WASM module, Android
-//! through JNI, iOS from Swift. Few calls with whole requests and answers in them.
+//! The one C interface to the Rust code of the apps: the browser calls it in the WASM module,
+//! Android through JNI, iOS from Swift. Few calls with whole requests and answers in them.
 //!
-//! The host's loop (`apps/web/src/engine/host.ts`):
-//!
-//! ```text
-//! job = owm_start(engine, "search", request)
-//! until owm_step(engine, job) is DONE or FAILED:
-//!     for each range of owm_wants(engine), all at once: load it, owm_provide(…)
-//! answer = owm_output(engine, job); owm_close(engine, job)
-//! ```
+//! - `owm_call` for pure functions (opening hours …): a request in, an answer out.
+//! - `engine` for what reads the data files and may have to load a part of them first.
 //!
 //! Every pointer an `owm_…` function gets must come from `owm_alloc` or `owm_engine` and be
 //! used by one thread at a time.
 
-use std::collections::BTreeMap;
+use std::alloc::{Layout, alloc_zeroed, dealloc};
 use std::slice;
 
-use owm_store::{Dataset, Job, PackId, Step, Store, merge, retry};
+#[cfg(all(target_arch = "wasm32", not(feature = "engine")))]
+mod arena;
+#[cfg(feature = "core")]
+mod call;
+#[cfg(feature = "engine")]
+mod engine;
 
-/// Ranges this close are loaded with one request.
-const GAP: u64 = 8 << 10;
-/// … up to this size, so that several come in parallel.
-const MAX_REQUEST: usize = 1 << 20;
+#[cfg(feature = "core")]
+pub use call::*;
+#[cfg(feature = "engine")]
+pub use engine::*;
 
-pub const LOAD: i32 = 0;
-pub const DONE: i32 = 1;
-pub const FAILED: i32 = 2;
-
-type AnyJob = Box<dyn Job<Out = Vec<u8>>>;
-
-struct Running {
-    job: AnyJob,
-    /// from `Store::begin`
-    id: u64,
-    out: Vec<u8>,
-}
-
-pub struct Engine {
-    store: Store,
-    data: BTreeMap<String, Dataset>,
-    jobs: BTreeMap<u32, Running>,
-    last: u32,
-    /// what `owm_wants` returned last
-    wants: Vec<u8>,
-}
-
-impl Engine {
-    pub fn new(budget: usize) -> Engine {
-        Engine {
-            store: Store::new(budget),
-            data: BTreeMap::new(),
-            jobs: BTreeMap::new(),
-            last: 0,
-            wants: Vec::new(),
-        }
-    }
-
-    pub fn open(&mut self, len: u64, root: u64) -> PackId {
-        self.store.open(len, root)
-    }
-
-    /// The packs of a dataset, the newest first.
-    pub fn dataset(&mut self, name: &str, packs: Vec<PackId>) {
-        self.data.insert(name.into(), Dataset(packs));
-    }
-
-    /// 0 for a kind this module doesn't have, or a dataset that isn't open.
-    pub fn start(&mut self, kind: &str, request: &[u8]) -> u32 {
-        let Some(job) = self.job(kind, request) else { return 0 };
-        self.last += 1;
-        self.jobs.insert(self.last, Running { job, id: self.store.begin(), out: Vec::new() });
-        self.last
-    }
-
-    /// What this module can do. Each area adds its kinds behind its feature.
-    fn job(&self, kind: &str, request: &[u8]) -> Option<AnyJob> {
-        match kind {
-            // a block as it is ("search/docs/17"), to try a host and its data
-            "block" => {
-                let mut parts = str::from_utf8(request).ok()?.splitn(3, '/');
-                let data = self.data.get(parts.next()?)?.clone();
-                let section = parts.next()?.to_string();
-                let key = parts.next()?.parse().ok()?;
-                Some(Box::new(retry(move |s: &Store| {
-                    Ok(s.block(&data, &section, key)?.map(|b| b.to_vec()).unwrap_or_default())
-                })))
-            }
-            _ => None,
-        }
-    }
-
-    pub fn step(&mut self, job: u32) -> i32 {
-        let Some(r) = self.jobs.get_mut(&job) else { return FAILED };
-        match r.job.step(&self.store) {
-            Step::Load => LOAD,
-            Step::Failed => FAILED,
-            Step::Done(out) => {
-                r.out = out;
-                DONE
-            }
-        }
-    }
-
-    pub fn output(&self, job: u32) -> &[u8] {
-        self.jobs.get(&job).map(|r| &r.out[..]).unwrap_or_default()
-    }
-
-    /// The ranges to load, 16 bytes each: u32 pack, u32 length, u64 offset.
-    pub fn wants(&mut self) -> &[u8] {
-        self.wants.clear();
-        for r in merge(&self.store.take_wants(), GAP, MAX_REQUEST) {
-            self.wants.extend_from_slice(&r.pack.0.to_le_bytes());
-            self.wants.extend_from_slice(&(r.len as u32).to_le_bytes());
-            self.wants.extend_from_slice(&r.offset.to_le_bytes());
-        }
-        &self.wants
-    }
-
-    pub fn provide(&mut self, pack: PackId, offset: u64, bytes: &[u8]) {
-        self.store.provide(pack, offset, bytes);
-    }
-
-    pub fn close(&mut self, job: u32) {
-        if let Some(r) = self.jobs.remove(&job) {
-            self.store.end(r.id);
-        }
-    }
-}
-
-/// Bytes the engine owns: valid until the next call.
+/// Bytes for the host. Who owns them, the function that writes them says.
 #[repr(C)]
 pub struct Bytes {
     pub at: *const u8,
@@ -141,164 +35,22 @@ unsafe fn bytes<'a>(at: *const u8, len: usize) -> &'a [u8] {
     if len == 0 { &[] } else { unsafe { slice::from_raw_parts(at, len) } }
 }
 
-/// Memory for the host to write a request or loaded bytes to.
+/// Aligned for everything the interface reads or writes there, `Bytes` too.
+fn layout(len: usize) -> Layout {
+    // (a length that doesn't fit is the allocator's to refuse)
+    Layout::from_size_align(len.max(1), 8).unwrap_or(Layout::new::<u64>())
+}
+
+/// Memory for the host to write a request or loaded bytes to; null if there is none left.
 #[unsafe(no_mangle)]
 pub extern "C" fn owm_alloc(len: usize) -> *mut u8 {
-    Box::into_raw(vec![0u8; len].into_boxed_slice()).cast()
+    // zeroed: a host may hand it back before it has written all of it
+    unsafe { alloc_zeroed(layout(len)) }
 }
 
 /// # Safety
-/// `at` and `len` are those of one `owm_alloc`.
+/// `at` and `len` are those of one `owm_alloc`, or of an answer of `owm_call`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn owm_dealloc(at: *mut u8, len: usize) {
-    drop(unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(at, len)) });
-}
-
-/// A new engine that keeps up to `budget` bytes of unpacked blocks.
-#[unsafe(no_mangle)]
-pub extern "C" fn owm_engine(budget: usize) -> *mut Engine {
-    Box::into_raw(Box::new(Engine::new(budget)))
-}
-
-/// # Safety
-/// `engine` is from `owm_engine` and isn't used afterwards.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn owm_engine_free(engine: *mut Engine) {
-    drop(unsafe { Box::from_raw(engine) });
-}
-
-/// Adds a pack of `len` bytes whose root starts at `root` (both from the manifest).
-///
-/// # Safety
-/// See the module.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn owm_open(engine: *mut Engine, len: u64, root: u64) -> u32 {
-    unsafe { &mut *engine }.open(len, root).0
-}
-
-/// Names a stack of packs (u32 each, the newest first).
-///
-/// # Safety
-/// See the module.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn owm_dataset(
-    engine: *mut Engine,
-    name: *const u8,
-    name_len: usize,
-    packs: *const u8,
-    packs_len: usize,
-) {
-    let packs = unsafe { bytes(packs, packs_len) }.as_chunks::<4>().0;
-    let packs = packs.iter().map(|b| PackId(u32::from_le_bytes(*b))).collect();
-    let name = String::from_utf8_lossy(unsafe { bytes(name, name_len) });
-    unsafe { &mut *engine }.dataset(&name, packs);
-}
-
-/// Starts a job; 0 if this module can't do it.
-///
-/// # Safety
-/// See the module.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn owm_start(
-    engine: *mut Engine,
-    kind: *const u8,
-    kind_len: usize,
-    request: *const u8,
-    request_len: usize,
-) -> u32 {
-    let kind = str::from_utf8(unsafe { bytes(kind, kind_len) }).unwrap_or("");
-    unsafe { &mut *engine }.start(kind, unsafe { bytes(request, request_len) })
-}
-
-/// Goes on with a job: `LOAD`, `DONE` or `FAILED`.
-///
-/// # Safety
-/// See the module.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn owm_step(engine: *mut Engine, job: u32) -> i32 {
-    unsafe { &mut *engine }.step(job)
-}
-
-/// The ranges missed since the last call (`Engine::wants`).
-///
-/// # Safety
-/// See the module; `out` is writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn owm_wants(engine: *mut Engine, out: *mut Bytes) {
-    let b = unsafe { &mut *engine }.wants();
-    unsafe { out.write(Bytes { at: b.as_ptr(), len: b.len() }) };
-}
-
-/// Gives the engine bytes of a pack.
-///
-/// # Safety
-/// See the module.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn owm_provide(engine: *mut Engine, pack: u32, offset: u64, at: *const u8, len: usize) {
-    unsafe { &mut *engine }.provide(PackId(pack), offset, unsafe { bytes(at, len) });
-}
-
-/// The answer of a job that is done.
-///
-/// # Safety
-/// See the module; `out` is writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn owm_output(engine: *mut Engine, job: u32, out: *mut Bytes) {
-    let b = unsafe { &*engine }.output(job);
-    unsafe { out.write(Bytes { at: b.as_ptr(), len: b.len() }) };
-}
-
-/// Ends a job, done or not.
-///
-/// # Safety
-/// See the module.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn owm_close(engine: *mut Engine, job: u32) {
-    unsafe { &mut *engine }.close(job);
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use owm_store::{Codec, Kind, PackWriter};
-
-    #[test]
-    fn a_host_loop() {
-        let mut file = Vec::new();
-        let mut w = PackWriter::new(&mut file);
-        w.section("names", 1, Kind::Dense, Codec::Deflate);
-        for i in 0..2000u32 {
-            w.block(i as u64, format!("name {i}").as_bytes()).unwrap();
-        }
-        let built = w.finish().unwrap();
-        unsafe {
-            let engine = owm_engine(1 << 20);
-            let pack = owm_open(engine, built.len, built.root);
-            let ids = pack.to_le_bytes();
-            owm_dataset(engine, "places".as_ptr(), 6, ids.as_ptr(), ids.len());
-            assert_eq!(owm_start(engine, "fly".as_ptr(), 3, "".as_ptr(), 0), 0);
-            let (kind, request) = ("block", "places/names/1234");
-            let job = owm_start(engine, kind.as_ptr(), kind.len(), request.as_ptr(), request.len());
-            let mut out = Bytes { at: std::ptr::null(), len: 0 };
-            let mut rounds = 0;
-            while owm_step(engine, job) == LOAD {
-                rounds += 1;
-                owm_wants(engine, &mut out);
-                let wants = bytes(out.at, out.len).to_vec();
-                for w in wants.as_chunks::<16>().0 {
-                    let len = u32::from_le_bytes(w[4..8].try_into().unwrap()) as usize;
-                    let offset = u64::from_le_bytes(w[8..].try_into().unwrap());
-                    let b = &file[offset as usize..offset as usize + len];
-                    owm_provide(engine, pack, offset, b.as_ptr(), b.len());
-                }
-            }
-            owm_output(engine, job, &mut out);
-            assert_eq!(bytes(out.at, out.len), b"name 1234");
-            // the root with the directory in it, the block
-            assert_eq!(rounds, 2);
-            owm_close(engine, job);
-            assert_eq!(owm_step(engine, job), FAILED);
-            owm_engine_free(engine);
-        }
-    }
+    unsafe { dealloc(at, layout(len)) };
 }

@@ -1,6 +1,6 @@
 [package]
 name = "owm-ffi"
-description = "The engine's one C interface, for WASM, JNI and Swift"
+description = "The one C interface to the apps' Rust code, for WASM, JNI and Swift"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -11,10 +11,15 @@ crate-type = ["cdylib", "staticlib", "rlib"]
 
 # What a module can be asked. The apps build one per area and load it when it's needed.
 [features]
-default = []
+default = ["engine", "core"]
+# jobs over the data files
+engine = ["dep:owm-store"]
+# pure functions: opening hours …
+core = ["dep:owm-core"]
 
 [dependencies]
-owm-store = { path = "../owm-store" }
+owm-core = { path = "../owm-core", optional = true }
+owm-store = { path = "../owm-store", optional = true }
 
 [dev-dependencies]
 owm-store = { path = "../owm-store", features = ["write"] }
