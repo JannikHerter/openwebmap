@@ -179,7 +179,7 @@ fn run_tiles(dir: &str, base: Option<&str>, min_zoom: u8) -> io::Result<bool> {
     let base = path.map(|path| Base::open(Path::new(path))).transpose()?;
     let path = path.map(std::fs::canonicalize).transpose()?.map(|path| path.to_string_lossy().into_owned());
     let from = path.zip(base.as_ref()).map(|(path, base)| (base.fingerprint, path));
-    store.kv.tiles = Some(TilesFrom { first_zoom: min_zoom, base: from });
+    store.kv.tiles = Some(TilesFrom { format: tiles::FORMAT, first_zoom: min_zoom, base: from });
     // all of them again: none of an earlier run stays
     for old in store.kv.numbers(Section::Tiles, 0, u64::MAX) {
         store.kv.put((Section::Tiles, old), Vec::new())?;

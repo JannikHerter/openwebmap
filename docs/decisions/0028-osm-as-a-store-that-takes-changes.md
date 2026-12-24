@@ -37,8 +37,8 @@ Looked at:
   or add up. Packs are never changed, so both share them.
 - The ocean, the land and the landcover aren't single OSM objects. They come from Protomaps' archive.
 - It is a program for our own machines: files, `curl` and C code (zstd, libdeflate) are fine here, and so are temporary
-  files: a new store is sorted in them, and only the nodes' positions (6 to 7 bytes each) have to fit into memory. Nothing in a
-  client depends on it.
+  files: a new store is sorted in them. What has to fit into memory is mostly the nodes' positions (6 to 7 bytes each).
+  Nothing in a client depends on it.
 
 ## Consequences
 - Nothing uses it yet. The monthly update stays as it is until the whole way to the users is there and

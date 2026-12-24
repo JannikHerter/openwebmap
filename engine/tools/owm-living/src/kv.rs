@@ -94,6 +94,8 @@ pub struct Kv {
     packs: Vec<Pack>,
     /// Written since the last commit. `None`: removed.
     changed: BTreeMap<Key, Option<Arc<[u8]>>>,
+    /// Bytes in there.
+    waiting: usize,
     next: u64,
     /// The change file the data includes.
     pub sequence: u64,
@@ -103,6 +105,8 @@ pub struct Kv {
 /// What the store's tiles were drawn from: an update has to go on with the same.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct TilesFrom {
+    /// How they are stored (`tiles::FORMAT`), 1 if the manifest doesn't say it.
+    pub format: u32,
     pub first_zoom: u8,
     /// The archive with the ocean: its fingerprint and its path.
     pub base: Option<(u64, String)>,
@@ -148,6 +152,7 @@ impl Kv {
             lock: None,
             packs: Vec::new(),
             changed: BTreeMap::new(),
+            waiting: 0,
             next: 1,
             sequence: 0,
             tiles: None,
@@ -159,7 +164,10 @@ impl Kv {
                 ("sequence", _) => kv.sequence = v.parse().map_err(|_| wrong())?,
                 ("next", _) => kv.next = v.parse().map_err(|_| wrong())?,
                 ("tiles", tiles) => {
-                    *tiles = Some(TilesFrom { first_zoom: v.parse().map_err(|_| wrong())?, base: None });
+                    let (first_zoom, format) = v.split_once(' ').unwrap_or((v, "1"));
+                    let first_zoom = first_zoom.parse().map_err(|_| wrong())?;
+                    let format = format.parse().map_err(|_| wrong())?;
+                    *tiles = Some(TilesFrom { format, first_zoom, base: None });
                 }
                 ("base", Some(tiles)) => {
                     let (fingerprint, path) = v.split_once(' ').ok_or_else(wrong)?;
@@ -209,11 +217,14 @@ impl Kv {
     /// Sets a block. An empty one is removed. One that is what it was before isn't written again.
     pub fn put(&mut self, key: Key, data: Vec<u8>) -> io::Result<()> {
         let data: Option<Arc<[u8]>> = if data.is_empty() { None } else { Some(data.into()) };
-        if self.get_committed(key)? == data {
-            self.changed.remove(&key);
+        let size = data.as_ref().map_or(0, |data| data.len());
+        let old = if self.get_committed(key)? == data {
+            self.changed.remove(&key)
         } else {
-            self.changed.insert(key, data);
-        }
+            self.waiting += size;
+            self.changed.insert(key, data)
+        };
+        self.waiting -= old.flatten().map_or(0, |data| data.len());
         Ok(())
     }
 
@@ -251,7 +262,7 @@ impl Kv {
     /// For a build, whose blocks don't fit into memory: writes what changed if it is more than `most` bytes. It is in
     /// the store with the next commit, and without one it is gone.
     pub fn relieve(&mut self, most: usize) -> io::Result<()> {
-        if self.changed.values().flatten().map(|data| data.len()).sum::<usize>() > most {
+        if self.waiting > most {
             self.write_changed()?;
         }
         Ok(())
@@ -265,6 +276,7 @@ impl Kv {
     fn write_changed(&mut self) -> io::Result<(usize, u64)> {
         self.lock()?;
         let changed = std::mem::take(&mut self.changed);
+        self.waiting = 0;
         if changed.is_empty() && !self.packs.is_empty() {
             return Ok((0, 0));
         }
@@ -344,7 +356,7 @@ impl Kv {
     fn write_manifest(&mut self) -> io::Result<()> {
         let mut text = format!("sequence {}\nnext {}\n", self.sequence, self.next);
         if let Some(tiles) = &self.tiles {
-            text += &format!("tiles {}\n", tiles.first_zoom);
+            text += &format!("tiles {} {}\n", tiles.first_zoom, tiles.format);
             if let Some((fingerprint, path)) = &tiles.base {
                 text += &format!("base {fingerprint} {path}\n");
             }
