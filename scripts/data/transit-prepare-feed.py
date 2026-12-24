@@ -5,9 +5,10 @@
                             [--drop-agency NAME]… [--drop-line LINE@NAME]… [--only-agency NAME]…
                             [--rail-class TYPE|sncf] [--rail-name NAME]
                             [--bus-class TYPE] [--headsigns none] [--trip-transfers drop]
+                            [--filler-transfer SECONDS]
 
 Writes the feed's files into OUT_DIR (through OUT_DIR.part, renamed when complete) and prints
-what it changed. Seven reasons (docs/data-sources/transit.md#import-memory):
+what it changed. Eight reasons (docs/data-sources/transit.md#import-memory):
 
 1. **A folder, not a zip.** MOTIS (nigiri) unpacks each file of a zip into its heap, the
    whole stop_times.txt at once (4.5 GB for DELFI), next to the trips it is building from
@@ -22,7 +23,7 @@ what it changed. Seven reasons (docs/data-sources/transit.md#import-memory):
    International's ICE, Eurostar, EuroCity, Nightjet and GoVolta, Luxembourg's has CFL's
    TGV. MOTIS takes route_type 2 as regional, so "local and regional transport only" kept
    them (an ICE between Köln and Düsseldorf from the Dutch copy of the train). Their
-   routes.txt rows get the class (CLASS) instead, with a number behind the name too. Two kinds of feeds don't say it in a line's
+   routes.txt rows get the class (CLASS) instead. Two kinds of feeds don't say it in a line's
    name (--rail-class, `rail_class` in transit-feeds.jsonl):
    - an operator's own file with nothing but such trains (Eurostar's lines are named "BEBMI ->
      FRPNO"): all its plain rail gets the route_type given. And the name (--rail-name, `rail_name`)
@@ -37,6 +38,9 @@ what it changed. Seven reasons (docs/data-sources/transit.md#import-memory):
    with nothing but coaches gets the route_type of --bus-class (`bus_class`). And where the
    headsigns are codes ("NCE" for Nice), --headsigns none (`headsigns`) gives that column a name
    MOTIS doesn't read, and it shows the last stop.
+   **DELFI codes the long-distance trains of small operators as regional rail** (106), all on a
+   line "DRF" (DELFI_LONG_DISTANCE). They get their operator's class, or 102, and its name:
+   people would read "DRF" for European Sleeper's night train.
 4. **Stay-seated transfers that can't be unrolled.** nigiri joins the trips that stay-seated
    transfers (type 4) link into every possible chain. Where trips are listed twice and linked
    to both copies of the next one (overlapping calendars in the Swiss feed), the chains are
@@ -64,6 +68,13 @@ what it changed. Seven reasons (docs/data-sources/transit.md#import-memory):
 7. **White lines.** White is what GTFS means by no colour, but some publishers write it out (all
    of Zagreb's lines). An app would draw a white line on the map and a white badge on white. Those
    lines' two colour columns are emptied, and the apps take their own colours.
+8. **A filler as the time to change** (--filler-transfer, `filler_transfer` in
+   transit-feeds.jsonl, for DELFI 180): three quarters of DELFI's rows from a stop to itself
+   say 180 s, from the change between two buses at one pole to the one across a station. MOTIS
+   takes that as the least time a change needs, so a bus that leaves 2 minutes after the other
+   comes in was never offered, and the trip before it, an hour earlier, was. Between poles only
+   buses call at, at most BUS_CHANGE_M apart, the filler becomes BUS_CHANGE_S. Rows with another
+   time, or for certain lines or trips, stay.
 
 Everything else is copied byte for byte. Exit status 1 when the feed can't be read: the
 caller then imports the zip as it is, unless the zip has stay-seated transfers (from the zip
@@ -86,6 +97,7 @@ import csv
 import datetime as dt
 import errno
 import io
+import math
 import os
 import re
 import shutil
@@ -98,11 +110,11 @@ CLASS = {
     "ice": "101", "eurostar": "101", "tgv": "101", "thalys": "101",
     "eurocity": "102", "eurocity direct": "102", "ec": "102", "ece": "102", "govolta": "102",
     "nightjet": "105", "nj": "105", "en": "105", "euronight": "105", "european sleeper": "105",
+    "nachtzug": "105",
 }
-# the same where the name has the train's number too ("EC 114" in Slovenia's file). "IC" alone
-# isn't in CLASS: it can be a regional network's line
-NUMBERED_CLASS = {**CLASS, "ic": "102", "ics": "102"}
-NUMBERED = re.compile(r"(\D+?) ?\d+")
+# DELFI's line (route_short_name, route_type) for the long-distance trains of operators without
+# lines of their own: night trains, WESTbahn, charter trains. ("DRB" are the regional ones.)
+DELFI_LONG_DISTANCE = ("DRF", "106")
 # SNCF's products by the name in its stop ids → GTFS route_type, "2" for the regional ones.
 # "Train" is Ouigo's slower train on the old lines (Paris - Bordeaux)
 SNCF_CLASS = {
@@ -120,6 +132,12 @@ SNCF_STOP = re.compile(r"StopPoint:OCE(.+)-\d+")
 MARGIN_DAYS = 7
 # nigiri's limit (seated.cc kMaxSeatedCombinationSteps since nigiri#433)
 SEATED_MAX_CHAINS = 10_000
+# The least time to change between two buses, for poles this close. The planner of the state of
+# Baden-Württemberg (EFA) takes 1 min at such stops; 2 min is also the least MOTIS takes for the
+# walks it adds between stops itself. BUS_CHANGE_M: a minute's walk at the 1.2 m/s of our own
+# walks (apps/transit), which leaves the other minute to spare.
+BUS_CHANGE_S = 120
+BUS_CHANGE_M = 72
 WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 
 
@@ -338,6 +356,65 @@ def routes_left_out(z, drop, only, lines=()):
     return left
 
 
+def is_bus(route_type):
+    """Whether a GTFS route_type is a bus of any kind: the basic ones (3 bus, 11 trolleybus)
+    and the extended ones (200s coach, 700s bus, 800s trolleybus)."""
+    v = trim(route_type or "")
+    return v in ("3", "11") or (len(v) == 3 and v.isascii() and v.isdigit() and v[0] in "278")
+
+
+def trips_not_by_bus(z):
+    """The ids of all trips by train, tram, ferry …"""
+    buses = {r.get("route_id") for r in read_rows(z, "routes.txt") if is_bus(r.get("route_type"))}
+    return {r["trip_id"] for r in read_rows(z, "trips.txt")
+            if r.get("trip_id") and r.get("route_id") not in buses}
+
+
+def cell(line, col):
+    """One field of a line of a CSV, without parsing the rest of the line where that is safe."""
+    cells = line.split(b",", col + 1)
+    if len(cells) > col:
+        v = cells[col]
+        if len(v) > 1 and v[:1] == b'"' == v[-1:]:
+            v = v[1:-1]
+        if b'"' not in v and not any(b'"' in c for c in cells[:col]):
+            return v.decode("utf-8")
+    r = fields(line)
+    return r[col] if len(r) > col else None
+
+
+def shorten_fillers(path, z, filler, not_bus):
+    """Rewrites transfers.txt: the rows with `filler` seconds between bus poles close together
+    get BUS_CHANGE_S (see 8.), the others stay byte for byte. `not_bus`: the stops something
+    else than a bus calls at. Returns how many rows it changed."""
+    at = {}
+    for r in read_rows(z, "stops.txt"):
+        if r.get("stop_id") and r["stop_id"] not in not_bus:
+            try:
+                at[r["stop_id"]] = (float(r["stop_lat"]), float(r["stop_lon"]))
+            except (KeyError, ValueError):
+                pass  # no position: its rows stay
+    changed = 0
+    with open(path, "rb") as src, open(path + ".part", "wb") as dst:
+        first = src.readline()
+        dst.write(first)
+        head = header(first)
+        for line in src:
+            r = dict(zip(head, fields(line)))
+            a, b = at.get(r.get("from_stop_id")), at.get(r.get("to_stop_id"))
+            named = any(r.get(f"{end}_{what}_id") for end in ("from", "to") for what in ("route", "trip"))
+            if (a and b and not named and trim(r.get("transfer_type", "")) == "2"
+                    and trim(r.get("min_transfer_time", "")) == str(filler)
+                    and math.hypot(a[0] - b[0], (a[1] - b[1]) * math.cos(math.radians(a[0])))
+                    * 111_320 <= BUS_CHANGE_M):
+                r["min_transfer_time"] = str(BUS_CHANGE_S)
+                line = csv_line([r.get(h, "") for h in head], line)
+                changed += 1
+            dst.write(line)
+    os.replace(path + ".part", path)
+    return changed
+
+
 def stops_of(z, trips):
     """The stop_ids the trips call at, with their stations."""
     used = {r.get("stop_id") for r in read_rows(z, "stop_times.txt") if r.get("trip_id") in trips}
@@ -405,14 +482,16 @@ def csv_line(row, like):
     return out.getvalue().encode("utf-8")
 
 
-def filter_rows(src, dst, keep_trip, route_of=None, headsigns=None):
+def filter_rows(src, dst, keep_trip, route_of=None, headsigns=None, calls_of=(), stops=None):
     """Copies a CSV (binary files) keeping the header and the rows whose trip_id keep_trip
     accepts, byte for byte, except the trips that change their line (`route_of`: trip_id →
-    route_id). `headsigns`: another name for that column. Returns (rows, kept)."""
+    route_id). `headsigns`: another name for that column. Adds the stops of the trips in
+    `calls_of` to `stops`, of rows left out too. Returns (rows, kept)."""
     first = src.readline()
     dst.write(first.replace(b"trip_headsign", headsigns) if headsigns else first)
     head = header(first)
     col = head.index("trip_id")
+    stop_col = head.index("stop_id") if calls_of else -1
     rows = kept = 0
     for line in src:
         rows += 1
@@ -421,6 +500,8 @@ def filter_rows(src, dst, keep_trip, route_of=None, headsigns=None):
         else:
             r = fields(line)
             tid = r[col] if len(r) > col else None
+        if tid in calls_of:
+            stops.add(cell(line, stop_col))
         if tid is None or keep_trip(tid):
             if route_of and tid in route_of:
                 r = fields(line)
@@ -431,19 +512,12 @@ def filter_rows(src, dst, keep_trip, route_of=None, headsigns=None):
     return rows, kept
 
 
-def class_of(name):
-    """The route_type of a plain rail line by its name, None for a regional one."""
-    name = name.strip().lower()
-    numbered = NUMBERED.fullmatch(name)
-    return CLASS.get(name) or (NUMBERED_CLASS.get(numbered[1]) if numbered else None)
-
-
-def classify_routes(src, dst, rail_class=None, types=None, rail_name=None, bus_class=None):
-    """routes.txt (binary files) with CLASS applied; returns the changed short names. Only a
-    changed row is written anew, the others are copied byte for byte. `rail_class`: the
-    route_type of all plain rail, `rail_name` its new short name, `bus_class` the route_type of
-    all plain buses. `types`: the route_types of a route_id's trips (sncf_classes), whose row
-    comes once for each."""
+def classify_routes(src, dst, operators, rail_class=None, types=None, rail_name=None, bus_class=None):
+    """routes.txt (binary files) with CLASS and DELFI_LONG_DISTANCE applied; returns the changed
+    short names. Only a changed row is written anew, the others are copied byte for byte.
+    `operators`: agency_id → agency_name. `rail_class`: the route_type of all plain rail,
+    `rail_name` its new short name, `bus_class` the route_type of all plain buses. `types`: the
+    route_types of a route_id's trips (sncf_classes), whose row comes once for each."""
     first = src.readline()
     dst.write(first)
     head = header(first)
@@ -460,11 +534,17 @@ def classify_routes(src, dst, rail_class=None, types=None, rail_name=None, bus_c
             changed.append(r[name].strip())
             dst.write(csv_line(r, line))
             continue
+        if len(r) == len(head) and (r[name], r[rt]) == DELFI_LONG_DISTANCE:
+            r[name] = operators.get(dict(zip(head, r)).get("agency_id")) or r[name]
+            r[rt] = CLASS.get(r[name].lower(), "102")
+            changed.append(r[name])
+            dst.write(csv_line(r, line))
+            continue
         if len(r) != len(head) or r[rt] != "2":
             dst.write(line)
             continue
         route = r[rid]
-        classes = (types or {}).get(route) or [rail_class or class_of(r[name]) or "2"]
+        classes = (types or {}).get(route) or [rail_class or CLASS.get(r[name].strip().lower()) or "2"]
         for i, cls in enumerate(classes):
             if cls == "2" and not i:
                 # (the file's last line may have no line break, and another row can follow)
@@ -503,13 +583,18 @@ def without_white(path):
 
 
 def prepare(feed, out, first_day=None, days=None, drop_agencies=(), only_agencies=(), rail_class=None,
-            rail_name=None, bus_class=None, no_headsigns=False, trip_transfers=None, drop_lines=()):
+            rail_name=None, bus_class=None, no_headsigns=False, trip_transfers=None, drop_lines=(),
+            filler=None):
     part = out + ".part"
     shutil.rmtree(part, ignore_errors=True)
     os.makedirs(part)
     with zipfile.ZipFile(feed) as z:
         names = {i.filename for i in z.infolist() if not i.is_dir()}
         unrollable = unrollable_seated(z) if "transfers.txt" in names else set()
+        # the stops that aren't only for buses, from the trips and stop times
+        shorten = filler is not None and {
+            "routes.txt", "trips.txt", "stops.txt", "stop_times.txt", "transfers.txt"} <= names
+        not_by_bus, not_bus = trips_not_by_bus(z) if shorten else set(), set()
         keep = None
         dropped = (routes_left_out(z, drop_agencies, only_agencies, drop_lines)
                    if drop_agencies or only_agencies or drop_lines else set())
@@ -563,8 +648,10 @@ def prepare(feed, out, first_day=None, days=None, drop_agencies=(), only_agencie
                 continue
             path = os.path.join(part, name)
             if name == "routes.txt":
+                operators = {r.get("agency_id", ""): trim(r.get("agency_name", ""))
+                             for r in read_rows(z, "agency.txt")} if "agency.txt" in names else {}
                 with z.open(name) as raw, open(path, "wb") as dst:
-                    changed = classify_routes(io.BufferedReader(raw, 1 << 20), dst,
+                    changed = classify_routes(io.BufferedReader(raw, 1 << 20), dst, operators,
                                               None if types is not None else rail_class, types, rail_name, bus_class)
                 if changed and types is not None:
                     print(f"    {len(changed)} routes classed by SNCF's product, {len(moved)} trips"
@@ -576,15 +663,17 @@ def prepare(feed, out, first_day=None, days=None, drop_agencies=(), only_agencie
                 if white := without_white(path):
                     print(f"    {white} white lines have no colour now")
             elif (keep is not None and name in ("trips.txt", "stop_times.txt", "frequencies.txt")
-                  or (moved or headsigns) and name == "trips.txt"):
+                  or (moved or headsigns) and name == "trips.txt"
+                  or not_by_bus and name == "stop_times.txt"):
                 with z.open(name) as raw, open(path, "wb") as dst:
                     src = io.BufferedReader(raw, 1 << 20)
                     # (MOTIS trims the trip id of a frequencies row, of the others not)
                     trimmed = name == "frequencies.txt"
                     rows, kept = filter_rows(
                         src, dst, lambda t: keep is None or (trim(t) if trimmed else t) in keep,
-                        moved if name == "trips.txt" else None, headsigns if name == "trips.txt" else None)
-                if name != "frequencies.txt" or rows:
+                        moved if name == "trips.txt" else None, headsigns if name == "trips.txt" else None,
+                        not_by_bus if name == "stop_times.txt" else (), not_bus)
+                if keep is not None and (name != "frequencies.txt" or rows):
                     print(f"    {name}: {kept} of {rows} rows run in the imported days")
             elif stops is not None and (name == "stops.txt" or name == "transfers.txt" and not unrollable):
                 with z.open(name) as raw, open(path, "wb") as dst:
@@ -606,9 +695,12 @@ def prepare(feed, out, first_day=None, days=None, drop_agencies=(), only_agencie
                     left = filter_trip_transfers(src, dst)
                 os.remove(path + ".all")
                 print(f"    {left} transfers between two trips left out: MOTIS would take them for all trips")
+        if shorten:
+            n = shorten_fillers(os.path.join(part, "transfers.txt"), z, filler, not_bus)
+            print(f"    {n} changes between buses take {BUS_CHANGE_S} s instead of the filler {filler}")
     with open(__file__, "rb") as me:
         salt = zlib.crc32(me.read() + f"{first_day} {days} {drop_agencies} {only_agencies} {rail_class} {rail_name}"
-                          f" {bus_class} {no_headsigns} {trip_transfers} {drop_lines}".encode()) % 100_000
+                          f" {bus_class} {no_headsigns} {trip_transfers} {drop_lines} {filler}".encode()) % 100_000
     t = os.stat(feed).st_mtime_ns + salt * 1_000_000_000
     for name in os.listdir(part):
         os.utime(os.path.join(part, name), ns=(t, t))
@@ -618,7 +710,7 @@ def prepare(feed, out, first_day=None, days=None, drop_agencies=(), only_agencie
 
 def main(argv):
     args, first_day, days, drop, only, rail_class, rail_name = [], None, None, [], [], None, None
-    bus_class, no_headsigns, trip_transfers, lines = None, False, None, []
+    bus_class, no_headsigns, trip_transfers, lines, filler = None, False, None, [], None
     it = iter(argv)
     for a in it:
         if a == "--first-day":
@@ -641,6 +733,8 @@ def main(argv):
             no_headsigns = True
         elif a == "--trip-transfers":
             trip_transfers = next(it)
+        elif a == "--filler-transfer":
+            filler = int(next(it))
         else:
             args.append(a)
     if len(args) != 2 or (first_day is None) != (days is None):
@@ -648,7 +742,7 @@ def main(argv):
         return 2
     try:
         prepare(args[0], args[1], first_day, days, drop, only, rail_class, rail_name, bus_class, no_headsigns,
-                trip_transfers, lines)
+                trip_transfers, lines, filler)
     except (OSError, zipfile.BadZipFile, KeyError, ValueError, StopIteration, csv.Error) as e:
         print(f"    could not prepare {args[0]}: {e!r}", file=sys.stderr)
         shutil.rmtree(args[1] + ".part", ignore_errors=True)

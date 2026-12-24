@@ -38,10 +38,14 @@ Before the import, per file
    FlixBus and BlaBlaCar Bus call their coaches plain buses (`route_type` 3), which are local transport:
    they get the class of a coach (`bus_class`). BlaBlaCar's directions are codes ("NCE" for Nice), so that
    column gets a name that MOTIS doesn't read (`headsigns`).
+   DELFI's file (Germany) calls the long-distance trains of small operators regional (`route_type` 106),
+   all on a line "DRF": they get the class of a long-distance or night train, and their operator's name
+   for a line name.
 4. Stay-seated transfers that link trips in more than 10,000 ways, or in a circle, are left out.
    So are, in files where the list says so (`trip_transfers`), transfers between two single trips:
    MOTIS would apply their time to everybody at the stop. Where such a row is the only link between two
-   stops it stays.
+   stops it stays. In DELFI's file, 180 s to change is a filler for nearly every stop
+   (`filler_transfer`): between poles that only buses call at, at most 72 m apart, it becomes 120 s.
 
 Everything else is copied byte for byte: stops, their names and coordinates, times.
 
@@ -52,7 +56,9 @@ settings that [`import-transit.sh`](../../scripts/data/import-transit.sh) writes
 
 5. **Walks between stops are added**: in one file between stops within 100 m, stops of the same name
    within 500 m and the platforms of a station, each at least 2 min; in two files between stops within
-   300 m.
+   300 m. A second set, which our plans use except with a wheelchair, also has walks of up to 7 min over
+   real streets where they are the best way to change. Their times come from OpenStreetMap's streets
+   ([Walks between stops](transit.md#walks-between-stops)).
 6. **Transfer times are computed anew**, from these walks and the files' own transfers:
    - Every time between two stops is raised to both stops' own change time. That is the smallest one
      the file gives, or 2 min.

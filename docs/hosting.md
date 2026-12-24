@@ -13,7 +13,7 @@ re-architecting.
 | Valhalla | C++ service | ~3 GB RAM: 1–1.5 GB process ([with jemalloc](#valhalla-memory)) + page cache for the mmap'd tiles; ~10 GB disk | more replicas |
 | Traffic service | Node process | ~0.6 GB RAM (heap cap 768 MB) | one per graph (see below) |
 | Places service | Node process (media, imagery, radar, EV, air, live relay) | ~0.5–0.7 GB RAM ([heap cap 432 MB](#places-memory)), up to 4 GB imagery cache + image cache on disk | one (in-memory live shares) |
-| Public transport | MOTIS 2 (timetables, no street graph) | 2 GB limit with realtime (1.5 GB works, departures a little slower: [transit.md](data-sources/transit.md#opentransportdataswiss-ch)); 2.4 GB disk | more replicas |
+| Public transport | MOTIS 2 (timetables, no street graph) | 2 GB limit with realtime (with France they just do, 1.5 GB isn't measured: [transit.md](data-sources/transit.md#france-fr)); 4 GB disk | more replicas |
 | Transit service | Node process (walks and shared vehicles for MOTIS' plans, via Valhalla; ADR 0012) | ~0.2 GB, up to ~0.45 GB, ~0.7 GB with all of Europe's sharing systems (heap cap 256 MB, `TRANSIT_HEAP_MB`) | more replicas |
 | Terrain | one static file (~1.9 GB PMTiles) | storage only | CDN |
 | Gateway | Caddy | tiny | — |
@@ -43,8 +43,9 @@ serving. 8 GB works with slower routing ([Smaller boxes](#smaller-boxes)).
   graph. `mjolnir.max_cache_size` doesn't matter (the tiles are read from the mmap'd tar).
 - **Search:** ~0.1 GB process, its limit is index cache (`architecture.md`).
 - **Public transport:** MOTIS ~0.4 GB heap with realtime plus the timetable in the page
-  cache: 2 GB is fine with the Swiss timetable, 1.5 GB works a little slower (departures;
-  measured 2026-12-11, data-sources/transit.md), 1 GB is slow. The transit service ~0.2 GB, up to
+  cache: with France 2 GB just do (it uses 1.6 GB of the timetable; 2026-12-24, data-sources/transit.md).
+  1.5 GB, the default for the 8 and 12 GB boxes, isn't measured with France: probably it reads from disk
+  all the time. Without France it worked a little slower (2026-12-11), 1 GB was slow. The transit service ~0.2 GB, up to
   ~0.45 GB while it computes plans with shared vehicles (three at a time; 512 MB limit). It asks Valhalla
   for one tree per side for walks and up to ~35 for a plan with sharing, so Valhalla's CPU
   and cache are shared with it ([data-sources/transit.md#streets](data-sources/transit.md#streets)).
@@ -632,9 +633,9 @@ on the box (which would compile Rust and bundle the app next to the running serv
   four threads): otherwise one person's searches can still hold every thread, as before.
 - **The lower bounds for long routes** (since 2026-12-23, [Long routes](#long-routes)): the new
   Valhalla image first, then a graph with bounds, whose swap also sets the new limits. In the other
-  order the old image would take rides of 1,000 km without bounds and be busy with one for minutes.
-  Until the graph is there the router refuses the same trips as before, but the apps then name
-  the new limit ("at most 1,000 km" for a ride of 400 km).
+  order the old image would take rides of 450 km without bounds and be busy with one for a minute or so _(estimate)_.
+  Until the graph is there the router refuses the same trips as before. The apps then name the router's
+  limit of 300 km for a ride of 400, and the new one of 450 for a ride beyond that.
 - **The gateway and the apps for the router queue** can go out in any order; the box first is
   better. The web app is in the gateway's image, so both change together. A browser tab or an
   Android app from before sends no mark: its hidden searches still go straight to the router, as
@@ -782,9 +783,10 @@ of the static files is the answer.
   IPv6 visitor reaches the gateway as the Docker bridge's address (below), and behind a proxy
   the gateway doesn't trust every visitor has the proxy's address.
 - Valhalla `service_limits`: run `scripts/data/valhalla-limits.sh` after the first graph
-  build (defaults allow 5,000 km car routes with 20 stops; we set 5,000 km / 10 stops, 1,000 km
+  build (defaults allow 5,000 km car routes with 20 stops; we set 5,000 km / 10 stops, 450 km
   by bike and 300 km on foot, measured as the crow flies; without the [lower bounds](#long-routes)
-  the router still refuses drives over 1,500 km and rides over 300 km). The apps read the limit
+  the router still refuses drives over 1,500 km and rides over 300 km). How far a ride may be is a question
+  of its search time ([measured](research/2026-12-long-routes.md#how-far-a-ride-may-be)). The apps read the limit
   for cars from the server ([region.json](architecture.md#the-region)) and keep a copy of the others
   (`valhalla.ts`, `Router.kt`), to name them and to skip requests beyond them; a box set up
   before 2026-12-10 still refuses walks over 100 km: run the script again and restart Valhalla.
@@ -1170,8 +1172,8 @@ once the dispatch token has expired (`journalctl --user -u owm-transit-dispatch`
    Before downloading feeds, the runner restores the MOTIS image from the Actions cache
    (keyed by `build-transit-motis.sh` and the patches) or builds it on a miss. A cold build
    can delay the morning refresh (35 min to compile locally with four parallel jobs, plus
-   dependency downloads). Every run checks four trips and their ticket links on a tiny
-   local feed. Only an image that passes gets cached. After importing the real feeds, the
+   dependency downloads). Every run checks ticket links and the walks between stops on tiny
+   local feeds. Only an image that passes gets cached. After importing the real feeds, the
    runner checks the addresses in the result with the box's own `refresh-transit.sh check`,
    so a change the box would refuse fails its pull request. With hundreds of feeds the runner's
    disk is too small for their text: `scripts/ci/runner-disk.sh` then makes room first
@@ -1184,6 +1186,14 @@ once the dispatch token has expired (`journalctl --user -u owm-transit-dispatch`
    file, so one publisher's outage doesn't hold the other countries back. When somebody should
    look (a watched feed too old or running out, many failures at once), the import names the feeds in
    `.stale-feeds`, and the run fails after the upload.
+4. After the upload it asks the box's own Valhalla (the public `/api/route`) for the
+   [walks between stops](data-sources/transit.md#walks-between-stops) this import lacked, two
+   requests at a time for at most 15 min, and keeps them in the Actions cache (`transit-walks-…`)
+   for the next import. It takes the first few days to collect them all (some 25 requests a
+   second), then seconds a day. A rate limit on `/api/route` ([below](#protecting-the-free-service))
+   ends the day's round early: leave out requests with the user agent
+   `OpenWebMap-data-scripts` until it is done. A lost cache starts over, an unreachable box only skips a day. Runs on
+   main only, not for pull requests.
 
 On the box, `owm-transit-upload.path` starts `owm-transit-refresh` when a manifest is waiting
 (also after a reboot). The refresh takes the manifest out of the upload directory, copies the
@@ -1191,7 +1201,7 @@ data to `data/transit/upload.partial`, accepts it (as `live.upload`) only if the
 manifest lists with those contents (regular files only), and only if its MOTIS config and
 feed lists name no address that the box's own `transit-feeds.jsonl` doesn't list (or the
 transit service's realtime relay), and only if it is newer than the live data; then it
-swaps it in like its own import. The copy (2.4 GB with the Swiss timetable; a full copy on the box's ext4, no reflinks) is what makes a new upload arriving meanwhile
+swaps it in like its own import. The copy (4 GB with France; a full copy on the box's ext4, no reflinks) is what makes a new upload arriving meanwhile
 harmless. In this mode the box doesn't import: a day without an upload is a day without a run, and
 the refresh check on healthchecks.io (cron `0 5 * * *`, grace 2 h) alerts. So do a failed
 import (the workflow fails and uploads nothing), a rejected upload and a failed swap (the
@@ -1237,7 +1247,7 @@ fails without one, so that it can't count as the day's run for the monitor.
 5. Right away (an upload older than the box's next own import would be refused): run the
    workflow once from the Actions tab, check that it passed, and look at the box:
    `journalctl --user -u owm-transit-refresh` there shows the upload checked and swapped.
-   `data/transit/build` (2.4 GB) and the feeds are only needed for the fallback.
+   `data/transit/build` (4 GB) and the feeds are only needed for the fallback.
 6. The box's start of the daily run (GitHub's schedule alone isn't reliable): a fine-grained
    token (GitHub → Settings → Developer settings → Fine-grained tokens) with access to this
    repository only and the one permission "Actions: Read and write", with an expiry date you

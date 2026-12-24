@@ -708,7 +708,7 @@ function dateTime(when: TransitTime | undefined, waypoints: LngLat[]) {
  * ride at a time on openwebmap.org (2026-12-21): 3 s for 130 km, 7 to 13 s for 150 to 255 km,
  * 13 to 16 s for 294 km, and longer while others search. The usual deadline ended those rides
  * with "Try again", or left the Bike tab without its time. With the router's lower bounds
- * (ADR 0023) a ride takes a fraction of that, but may be three times as far.
+ * (ADR 0023) a ride takes a fraction of that, but may be half as far again.
  */
 const SLOW_SEARCH_M = 100_000;
 /** The longest ride took 16 s alone: nearly three times that. */
@@ -1776,7 +1776,7 @@ async function roadsAlong(
  */
 const COSTING_LIMIT_M: Record<string, number | undefined> = {
   motor_scooter: 300_000,
-  bicycle: 1_000_000,
+  bicycle: 450_000,
   pedestrian: 300_000,
 };
 /**

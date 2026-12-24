@@ -3,6 +3,7 @@ package org.openwebmap.app
 import android.content.ComponentName
 import android.inputmethodservice.InputMethodService
 import android.os.ParcelFileDescriptor
+import android.os.SystemClock
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.rules.TestRule
 import org.junit.runner.Description
@@ -51,6 +52,7 @@ class KeyboardRule : TestRule {
                 checkNotNull(device) { "no keyboard on the device to test with" }
                 if (before != device) select(device)
             } else {
+                waitUntilListed(ours)
                 shell("ime enable $ours")
                 select(ours)
             }
@@ -67,6 +69,18 @@ class KeyboardRule : TestRule {
     }
 
     private fun selected() = shell("settings get secure default_input_method").trim()
+
+    /**
+     * Android learns of a new keyboard from a broadcast, up to seconds after the test APK's install.
+     * Until then `ime enable` and `ime set` refuse it, on stderr only, which [shell] doesn't return.
+     */
+    private fun waitUntilListed(id: String) {
+        val giveUp = SystemClock.uptimeMillis() + 30_000
+        while (shell("ime list -a -s").lines().none { it.trim() == id }) {
+            check(SystemClock.uptimeMillis() < giveUp) { "Android doesn't list the keyboard $id after 30 s" }
+            Thread.sleep(100)
+        }
+    }
 
     private fun select(id: String) {
         val said = shell("ime set $id")

@@ -42,6 +42,7 @@ interface Feed {
   rail_class?: string;
   rail_name?: string;
   trip_transfers?: "drop";
+  filler_transfer?: number;
   bus_class?: string;
   headsigns?: string;
   rt?: string[];
@@ -88,21 +89,25 @@ describe("transit-feeds.jsonl", () => {
     }
   });
 
-  it("gives the region today's four feeds, Czechia's three and Slovenia's", () => {
+  it("gives the region today's four feeds and Czechia's three", () => {
+    // (a copy: in the checkout the options also depend on the timetables downloaded there)
+    for (const f of ["transit-feeds.sh", "transit-feeds.jsonl", "regions.sh"]) {
+      copyFileSync(join(SCRIPTS, f), join(root, "scripts/data", f));
+    }
     const sh = execFileSync(
       "bash",
       [
         "-c",
         `source "$1/transit-feeds.sh"; printf '%s\\n' "\${TRANSIT_FEEDS[@]%%|*}" "\${TRANSIT_RT_FEEDS[@]%%|*}" "prepare \${#TRANSIT_PREPARE[@]}"`,
         "_",
-        SCRIPTS,
+        join(root, "scripts/data"),
       ],
       { encoding: "utf8", env: { PATH: process.env.PATH } },
     );
     // (France's 376 files and their realtime apart)
     const ids = sh.trim().split("\n");
     expect(ids.filter((id) => !id.startsWith("fr-"))).toEqual(
-      "de nl lu ch cz-brno cz-pid cz-pmdp si-nap de nl nl nl".split(" ").concat("prepare 35"),
+      "de nl lu ch cz-brno cz-pid cz-pmdp de nl nl nl".split(" ").concat("prepare 36"),
     );
     expect(ids.filter((id) => id.startsWith("fr-")).length).toBeGreaterThan(300);
     for (const id of ["de", "nl", "lu", "ch"]) {
@@ -150,6 +155,12 @@ it("leaves another feed's trips out only while the file that has them too goes o
   expect(await on({ b: { last_day: "2027-01-06" } }, true)).toBe(false);
   expect(await on({ b: { last_day: "2027-06-01" } }, false)).toBe(false);
   expect(await on({ b: { error: "404" } }, false)).toBe(false);
+  // it begins only tomorrow, or most of its trips end in four days
+  const long = { first_day: "2026-12-24", last_day: "2027-06-01", from: "2026-12-24" };
+  expect(await on({ b: { ...long, trips: Array(60).fill(500) } }, true)).toBe(true);
+  expect(await on({ b: { ...long, first_day: "2026-12-25" } }, true)).toBe(false);
+  const fades = Array.from({ length: 60 }, (_, i) => (i < 3 ? 500 : 20));
+  expect(await on({ b: { ...long, trips: fades } }, true)).toBe(false);
   // nothing downloaded here: the list alone
   expect(await on({}, false)).toBe(true);
 });
@@ -413,7 +424,6 @@ describe("transit-feeds.py download", { timeout: 60_000 }, () => {
       { id: "a", url: `ckan:${host}#set` },
       { id: "b", url: `index:${host}/{year}/{month}/#b_[0-9]+\\.zip` },
       { id: "c", url: `saved:${host}/api/datasets/set#7` },
-      { id: "d", url: `udata:${host}#set` },
     );
     const copy = (resource_id: number, day: string) => ({
       resource_id,
@@ -435,13 +445,12 @@ describe("transit-feeds.py download", { timeout: 60_000 }, () => {
     files["/api/3/action/package_show?id=set"] = {
       body: Buffer.from(JSON.stringify({ result: { resources } })),
     };
-    files["/api/1/datasets/set/"] = { body: Buffer.from(JSON.stringify({ resources })) };
     // (no folder for December yet)
     files["/2026/11/"] = {
       body: Buffer.from('<a href="b_1.zip"><a href="b_3.zip"><a href="b_2.zip"><a href="c_9.zip">'),
     };
     files["/new.zip"] = files["/2026/11/b_3.zip"] = { body: gtfs(3) };
-    expect((await run(["download"])).out).toContain("4 up to date, 0 failed");
+    expect((await run(["download"])).out).toContain("3 up to date, 0 failed");
   });
 });
 

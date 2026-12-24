@@ -27,8 +27,9 @@ The list is transit-feeds.jsonl, one feed per line:
     max_age_days  (7). Without `required`: the import runs without the feed, and only reports it
     drop_agencies operators left out of the import: another feed has them
     replaces      {feed id: operators}: left out of that feed while this one is used, because
-                  this file has their trips too. Once this one is missing or ends within
-                  REPLACES_DAYS, the other feed's are back
+                  this file has their trips too. Once this one is missing, hasn't begun,
+                  ends within REPLACES_DAYS or loses most of its trips within days, the
+                  other feed's are back
     replaces_lines {feed id: ["LINE@operator"]}: the same for one line of an operator
     only_agencies the only operators imported: a region's collection for the networks without a
                   feed of their own. A network it names otherwise one day is missing then
@@ -42,6 +43,8 @@ The list is transit-feeds.jsonl, one feed per line:
     headsigns     "none": they are codes, MOTIS shows the last stop instead
     trip_transfers "drop": its transfers between two trips would change the time to change for
                   everybody (transit-prepare-feed.py, 6.)
+    filler_transfer    the seconds it gives as the time to change whatever the stop; shorter between
+                  bus poles next to each other (transit-prepare-feed.py, 8.)
     rt            its realtime feeds (GTFS-RT), fetched by apps/transit/src/realtime.ts
     rt_licence, rt_licence_at    their licence, which can be another one than the timetable's,
                   and its page if that isn't licence_at. Without it they aren't used
@@ -183,11 +186,14 @@ def hosts():
 
 
 def replaces(f, state):
-    """Whether this feed can stand for another one's trips: not without a file, or with one about to end."""
+    """Whether this feed can stand for another one's trips: not without a file, or with one that
+    hasn't begun, ends soon or loses most of its trips soon."""
     if not state:  # (nothing was downloaded here: the list alone counts)
         return True
-    end = (today() + dt.timedelta(days=REPLACES_DAYS)).isoformat()
-    return os.path.exists(zip_of(f["id"])) and state.get(f["id"], {}).get("last_day", "9999") >= end
+    st, day = state.get(f["id"], {}), today()
+    end = (day + dt.timedelta(days=REPLACES_DAYS)).isoformat()
+    return (os.path.exists(zip_of(f["id"])) and st.get("last_day", "9999") >= end
+            and st.get("first_day", "") <= day.isoformat() and not runs_out(st, day))
 
 
 def shell():
@@ -220,6 +226,8 @@ def shell():
             print("prepare", f"{f['id']}|--headsigns|{f['headsigns']}")
         if f.get("trip_transfers"):
             print("prepare", f"{f['id']}|--trip-transfers|{f['trip_transfers']}")
+        if f.get("filler_transfer"):
+            print("prepare", f"{f['id']}|--filler-transfer|{f['filler_transfer']}")
     for f in feeds:
         if f.get("required"):
             print("keep", f["id"])
