@@ -4,7 +4,7 @@ use std::fs::File;
 use std::os::unix::fs::FileExt;
 
 use owm_store::{Dataset, Range, Store, drive, retry};
-use owm_transit::{CELLS, Days, INFO, LINE_BLOCKS, LINES, SQUARES, STOP_BLOCKS, key, stops};
+use owm_transit::{CELLS, Days, INFO, LINE_BLOCKS, LINES, SOON, SQUARES, STOP_BLOCKS, key, stops};
 
 struct Pack {
     file: File,
@@ -52,7 +52,9 @@ fn main() {
     ];
     for level in 0..=depth {
         let cells = 1u32 << (depth - level.saturating_sub(1));
-        lists.push((format!("level {level}"), CELLS, (0..cells).map(|c| key(level, c)).collect()));
+        let keys = || (0..cells).map(|c| key(level, c)).collect();
+        lists.push((format!("level {level}"), CELLS, keys()));
+        lists.push((format!("level {level}, soon"), SOON, keys()));
     }
     let mut sum = [0; 4];
     let tell = |name: &str, n: [usize; 4]| {

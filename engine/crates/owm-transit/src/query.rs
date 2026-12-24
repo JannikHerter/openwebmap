@@ -16,6 +16,8 @@ use crate::stops::{self, STOPS, Stop};
 /// Sections of the pack.
 pub const INFO: &str = "info";
 pub const CELLS: &str = "cells";
+/// the same with the trips of the first `Days::soon` days only: much less to read for who leaves today or tomorrow
+pub const SOON: &str = "soon";
 pub const STOP_BLOCKS: &str = "stops";
 /// which blocks have stops in a square of one degree
 pub const SQUARES: &str = "squares";
@@ -29,6 +31,8 @@ pub struct Days {
     pub count: u32,
     /// depth of the tree of cells
     pub depth: u32,
+    /// so many days from the first one on are in `SOON` too
+    pub soon: u32,
     /// which numbers of lines and trips these are, for the news
     pub release: u64,
     /// minutes that local time is ahead of UTC, per zone and day
@@ -66,6 +70,7 @@ impl Days {
             first: r.varint()?.try_into().ok()?,
             count: r.varint()?.try_into().ok()?,
             depth: r.varint()?.try_into().ok()?,
+            soon: r.varint()?.try_into().ok()?,
             release: r.u64()?,
             ..Default::default()
         };
@@ -84,7 +89,7 @@ impl Days {
     #[cfg(feature = "write")]
     pub fn write(&self) -> Vec<u8> {
         let mut out = Vec::new();
-        for v in [self.first as u64, self.count as u64, self.depth as u64] {
+        for v in [self.first as u64, self.count as u64, self.depth as u64, self.soon as u64] {
             owm_store::put_varint(&mut out, v);
         }
         out.extend(self.release.to_le_bytes());
@@ -265,6 +270,8 @@ impl Timetable {
             *seen = (first, mask);
             read.clear();
         }
+        let last_day = first + 63u32.saturating_sub(mask.leading_zeros());
+        let section = if last_day < days.soon { SOON } else { CELLS };
         // the last question's blocks are often the next one's too
         read.retain(|k, _| wanted.contains(k));
         let (mut out, mut miss) = (Vec::new(), false);
@@ -273,7 +280,7 @@ impl Timetable {
                 out.push(b.clone());
                 continue;
             }
-            match store.block(&self.data, CELLS, *k) {
+            match store.block(&self.data, section, *k) {
                 Ok(Some(b)) => {
                     let b = Arc::new(
                         CellBlock::read(&b, |set| days.set(set) >> first & mask != 0).ok_or(Halt::Damaged)?,

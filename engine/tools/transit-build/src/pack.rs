@@ -7,7 +7,7 @@ use std::path::Path;
 use owm_store::{Built, Codec, Kind, PackWriter};
 use owm_transit::stops::{self, STOPS};
 use owm_transit::{
-    CELLS, CellBlock, Column, Days, INFO, LINE_BLOCKS, LINES, Line, LineBlock, Part, Profiles, SQUARES,
+    CELLS, CellBlock, Column, Days, INFO, LINE_BLOCKS, LINES, Line, LineBlock, Part, Profiles, SOON, SQUARES,
     STOP_BLOCKS, Walk, key,
 };
 
@@ -258,6 +258,9 @@ fn kind(p: &Pattern, stop: &[u32], route: &[u32]) -> crate::basis::Kind {
     (route[p.route as usize], p.stops.iter().map(|s| stop[*s as usize]).collect(), p.flags.to_vec())
 }
 
+/// Yesterday, whose trips may still be on the way, today and tomorrow, with the days a journey may take.
+const SOON_DAYS: u32 = 7;
+
 pub fn write<W: Write>(
     out: W,
     tt: &Timetable,
@@ -272,6 +275,7 @@ pub fn write<W: Write>(
         first: tt.first_day as i32,
         count: tt.zones[0].len() as u32,
         depth: cells.depth,
+        soon: SOON_DAYS.min(tt.zones[0].len() as u32),
         release: numbers.release(tt),
         zones: tt.zones.clone(),
         sets: numbers.sets.clone(),
@@ -345,10 +349,20 @@ pub fn write<W: Write>(
         }
     }
     pack.section(CELLS, 1, Kind::Keyed, Codec::Deflate);
+    let mut soon = Vec::new();
     for (key, mut parts) in content {
         parts.sort_unstable_by_key(|p| p.0);
         let idle = idle.get(&key).map_or(&[][..], |i| i);
-        pack.block(key, &block(tt, walks, numbers, &parts, idle).write())?;
+        let block = block(tt, walks, numbers, &parts, idle);
+        pack.block(key, &block.write())?;
+        let part = block.only(|set| days.set(set) & ((1 << days.soon) - 1) != 0, key >> 32 == 0);
+        if !part.stops.is_empty() {
+            soon.push((key, part.write()));
+        }
+    }
+    pack.section(SOON, 1, Kind::Keyed, Codec::Deflate);
+    for (key, block) in soon {
+        pack.block(key, &block)?;
     }
     pack.finish()
 }

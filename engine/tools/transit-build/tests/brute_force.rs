@@ -8,9 +8,10 @@ use transit_build::net::Net;
 use transit_build::pack::{Need, Numbers, write};
 use transit_build::{partition, ranks, walks};
 
-const DAYS: u32 = 7;
-/// the day whose needs are worked out, and that is asked about
+const DAYS: u32 = 14;
+/// The day whose needs are worked out, and that is asked about: from the blocks of the next days, and one from those of all days.
 const TODAY: i32 = 3;
+const LATER: i32 = 9;
 const STOPS: u32 = 60;
 const DEPTH: u32 = 4;
 
@@ -217,12 +218,12 @@ fn a_pack_answers_like_trying_every_trip() {
         let store = Store::new(1 << 24);
         let reader = Reader::new(Dataset(vec![store.open(file.len() as u64, built.root)]));
         let read = |r: Range| file.get(r.offset as usize..r.offset as usize + r.len).map(<[u8]>::to_vec);
-        for _ in 0..30 {
+        for i in 0..30 {
             let (from, to) = (dice.below(STOPS), dice.below(STOPS));
             if from == to {
                 continue;
             }
-            let time = midnight + 240 + dice.below(1000) as i32;
+            let time = midnight + (i % 2) * (LATER - TODAY) * 1440 + 240 + dice.below(1000) as i32;
             let ask = |when: When, live: &Live| {
                 let query = Query {
                     from: vec![(numbers.stop[from as usize], 0)],
@@ -240,6 +241,9 @@ fn a_pack_answers_like_trying_every_trip() {
                 let truth = try_everything(&plan, &walks, from, to, answer.searched);
                 assert_eq!(short(&answer.journeys), truth, "seed {seed}, {from} to {to}, {when:?}");
                 (asked, journeys) = (asked + 1, journeys + truth.len());
+            }
+            if i % 2 == 1 {
+                continue;
             }
             let answer = ask(When::After(time), &live);
             assert_eq!(answer.news, Some(0));

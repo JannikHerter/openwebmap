@@ -12,7 +12,7 @@ use std::io::BufRead;
 use std::os::unix::fs::FileExt;
 
 use owm_store::{Dataset, Range, Store, drive, retry};
-use owm_transit::{CellBlock, Departure, Journey, Live, Near, Query, Timetable, TripView, When};
+use owm_transit::{CELLS, CellBlock, Departure, Journey, Live, Near, Query, Timetable, TripView, When};
 use serde_json::{Value, json};
 
 fn main() {
@@ -101,10 +101,10 @@ fn main() {
         let (answer, traffic) = ask();
         (0..warm).for_each(|_| assert_eq!(ask().0.journeys, answer.journeys));
         if let Some(legs) = q["why"].as_array() {
-            why(&store, &query, &timetable, legs, &number, path);
+            why(&loaded(&store, &query, &timetable, &read), legs, &number, path);
         }
         if args.iter().any(|a| a == "--blocks") {
-            blocks(&store, &query, &timetable);
+            tell(&loaded(&store, &query, &timetable, &read));
         }
         let mut journeys: Vec<Value> = answer.journeys.iter().map(|j| journey(j, &id)).collect();
         let mut more = json!({});
@@ -130,15 +130,7 @@ fn main() {
 }
 
 /// Whether the question's blocks have the rides of a journey, `[[trip id, from, to], …]`: a missing one wasn't thought to be needed.
-fn why(
-    store: &Store,
-    query: &Query,
-    timetable: &Timetable,
-    legs: &[Value],
-    number: &HashMap<&str, u32>,
-    path: &str,
-) {
-    let blocks = loaded(store, query, timetable);
+fn why(blocks: &[(u64, CellBlock)], legs: &[Value], number: &HashMap<&str, u32>, path: &str) {
     let trips = std::fs::read_to_string(format!("{path}.trips.tsv")).expect("the files beside the pack");
     for leg in legs {
         let [id, from, to] = [0, 1, 2].map(|i| leg[i].as_str().unwrap_or(""));
@@ -149,7 +141,7 @@ fn why(
             let there = |stop: &str, bit: u8| -> Vec<String> {
                 let stop = number.get(stop);
                 let mut out = Vec::new();
-                for (k, b) in &blocks {
+                for (k, b) in blocks {
                     let columns = b.lines.iter().filter(|l| l.number == line).flat_map(|l| &l.columns);
                     for c in columns.filter(|c| Some(&b.stops[c.stop as usize]) == stop) {
                         let what = if c.flags & bit != 0 { "" } else { " not needed" };
@@ -166,37 +158,36 @@ fn why(
     }
 }
 
-fn loaded(store: &Store, query: &Query, timetable: &Timetable) -> Vec<(u64, CellBlock)> {
-    store.begin();
+/// The blocks of a question with the trips of all days.
+fn loaded(
+    store: &Store,
+    query: &Query,
+    timetable: &Timetable,
+    read: &dyn Fn(Range) -> Option<Vec<u8>>,
+) -> Vec<(u64, CellBlock)> {
     let ends: Vec<u32> = query.from.iter().chain(&query.to).map(|e| e.0).collect();
-    let cells: Vec<u32> = timetable.stops(store, &ends).expect("loaded").iter().map(|s| s.cell).collect();
-    let depth = timetable.days(store).expect("loaded").depth;
     let data = Dataset(vec![owm_store::PackId(0)]);
-    let one = |k: u64| store.block(&data, owm_transit::CELLS, k).expect("loaded");
-    let keys = owm_transit::keys(depth, &cells).into_iter();
-    keys.filter_map(|k| Some((k, CellBlock::read(&one(k)?, |_| true).expect("sound data")))).collect()
+    let mut job = retry(|s: &Store| {
+        let cells: Vec<u32> = timetable.stops(s, &ends)?.iter().map(|s| s.cell).collect();
+        let keys = owm_transit::keys(timetable.days(s)?.depth, &cells);
+        s.prefetch(&data, CELLS, keys.iter().copied());
+        keys.into_iter().map(|k| Ok((k, s.block(&data, CELLS, k)?))).collect::<Result<Vec<_>, _>>()
+    });
+    let blocks = drive(store, &mut job, 8 << 10, read).expect("sound data").0;
+    let one = |(k, b): (u64, Option<owm_store::Block>)| {
+        Some((k, CellBlock::read(&b?, |_| true).expect("sound data")))
+    };
+    blocks.into_iter().filter_map(one).collect()
 }
 
 /// What each block of the question holds, on stderr.
-fn blocks(store: &Store, query: &Query, timetable: &Timetable) {
-    store.begin();
-    let ends: Vec<u32> = query.from.iter().chain(&query.to).map(|e| e.0).collect();
-    let mut cells: Vec<u32> = timetable.stops(store, &ends).expect("loaded").iter().map(|s| s.cell).collect();
-    cells.dedup();
-    let depth = timetable.days(store).expect("loaded").depth;
-    for k in owm_transit::keys(depth, &cells) {
-        let Some(b) =
-            store.block(&Dataset(vec![owm_store::PackId(0)]), owm_transit::CELLS, k).expect("loaded")
-        else {
-            continue;
-        };
-        let c = CellBlock::read(&b, |_| true).expect("sound data");
+fn tell(blocks: &[(u64, CellBlock)]) {
+    for (k, c) in blocks {
         let sum = |f: fn(&owm_transit::Line) -> usize| c.lines.iter().map(f).sum::<usize>();
         eprintln!(
-            "level {} cell {}: {} bytes unpacked, {} stops, {} walks, {} lines, {} places, {} times, {} trips",
+            "level {} cell {}: {} stops, {} walks, {} lines, {} places, {} times, {} trips",
             k >> 32,
-            k as u32,
-            b.len(),
+            *k as u32,
             c.stops.len(),
             c.walks.len(),
             c.lines.len(),

@@ -125,7 +125,7 @@ pub struct CellBlock {
     pub lines: Vec<Line>,
 }
 
-const COLUMNS: usize = 7;
+const COLUMNS: usize = 8;
 
 impl CellBlock {
     pub fn empty() -> CellBlock {
@@ -144,7 +144,9 @@ impl CellBlock {
             let n = r.count()?;
             *p = Reader(r.take(n)?);
         }
-        let [stops, lines, profiles, starts, numbers, days, able] = &mut parts;
+        let [stops, lines, profiles, starts, numbers, days, able, gaps] = &mut parts;
+        // only blocks of the next days leave trips out
+        let whole = gaps.0.is_empty();
         let mut out = CellBlock { walk_first: vec![0], ..Default::default() };
         let mut last = 0u32;
         for _ in 0..few(stops.count()?, stops)? {
@@ -198,8 +200,11 @@ impl CellBlock {
             }
             let mut line = Line::new(number, route, class, zone, columns, Profiles(table));
             let trips = few(starts.count()?, starts)?;
-            let mut start = 0i64;
-            for number in 0..trips as u32 {
+            let (mut start, mut next) = (0i64, 0u32);
+            for _ in 0..trips {
+                let gap = if whole { 0 } else { gaps.varint()?.try_into().ok()? };
+                let number = next.checked_add(gap)?;
+                next = number.checked_add(1)?;
                 start = start.checked_add(starts.signed()?)?;
                 let (profile, days, able) = (numbers.varint()?, days.varint()? as u32, able.u8()?);
                 if profile >= rows as u64 {
@@ -214,11 +219,44 @@ impl CellBlock {
         Some(out)
     }
 
+    /// The part with the trips whose set of days is `wanted`. `all_stops`: with stops none of them comes to (extra trains may).
+    #[cfg(feature = "write")]
+    pub fn only(&self, wanted: impl Fn(u32) -> bool, all_stops: bool) -> CellBlock {
+        let mut keep = vec![all_stops; self.stops.len()];
+        let mut lines = self.lines.clone();
+        for l in &mut lines {
+            l.trips.retain(|t| wanted(t.days));
+            let (width, rows) = (l.columns.len(), std::mem::take(&mut l.profiles.0));
+            let mut place = vec![None; rows.len() / width.max(1)];
+            for t in &mut l.trips {
+                let row = t.profile as usize;
+                t.profile = *place[row].get_or_insert_with(|| {
+                    l.profiles.0.extend(&rows[row * width..(row + 1) * width]);
+                    (l.profiles.0.len() / width) as u32 - 1
+                });
+            }
+        }
+        lines.retain(|l| !l.trips.is_empty());
+        lines.iter().flat_map(|l| &l.columns).for_each(|c| keep[c.stop as usize] = true);
+        let mut out = CellBlock::empty();
+        let mut place = vec![0; keep.len()];
+        for i in (0..keep.len()).filter(|i| keep[*i]) {
+            place[i] = out.stops.len() as u32;
+            out.stops.push(self.stops[i]);
+            out.change.push(self.change[i]);
+            out.walks.extend(self.walks_from(i));
+            out.walk_first.push(out.walks.len() as u32);
+        }
+        lines.iter_mut().flat_map(|l| &mut l.columns).for_each(|c| c.stop = place[c.stop as usize]);
+        out.lines = lines;
+        out
+    }
+
     #[cfg(feature = "write")]
     pub fn write(&self) -> Vec<u8> {
         use owm_store::{put_varint, zigzag};
         let mut parts: [Vec<u8>; COLUMNS] = Default::default();
-        let [stops, lines, profiles, starts, numbers, days, able] = &mut parts;
+        let [stops, lines, profiles, starts, numbers, days, able, gaps] = &mut parts;
         put_varint(stops, self.stops.len() as u64);
         let mut last = 0;
         for (i, s) in self.stops.iter().enumerate() {
@@ -267,14 +305,19 @@ impl CellBlock {
                 }
             }
             put_varint(starts, l.trips.len() as u64);
-            let mut start = 0;
+            let (mut start, mut next) = (0, 0);
             for t in &l.trips {
+                put_varint(gaps, (t.number - next) as u64);
+                next = t.number + 1;
                 put_varint(starts, zigzag(t.start as i64 - start));
                 start = t.start as i64;
                 put_varint(numbers, t.profile as u64);
                 put_varint(days, t.days as u64);
                 able.push(t.able);
             }
+        }
+        if gaps.iter().all(|g| *g == 0) {
+            gaps.clear();
         }
         let mut out = Vec::new();
         for p in &parts {
