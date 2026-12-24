@@ -452,11 +452,10 @@ export function pageKey(state: AppState): string {
 
 /**
  * This page's address for sharing: without a live-location share someone is watching
- * (`live`, its id), a test drive (`simulate`) or the navigation rules being tried out (`rules`),
- * which aren't the sender's to pass on.
+ * (`live`, its id) or a test drive (`simulate`), which aren't the sender's to pass on.
  */
 export function shareableUrl(href: string = window.location.href): string {
   const url = new URL(href);
-  for (const key of ["live", "simulate", "rules"]) url.searchParams.delete(key);
+  for (const key of ["live", "simulate"]) url.searchParams.delete(key);
   return url.toString();
 }

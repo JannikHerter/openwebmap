@@ -81,16 +81,7 @@ data class Snap(
  * projection around the point (fine near it), and how far along the line in great-circle
  * metres per stretch, as `cumulative` counts them.
  */
-fun snapToLine(line: List<LngLat>, p: LngLat, fromM: Double = 0.0): Snap? {
-    if (fromM <= 0) return nearest(line, p, 0, line.lastIndex, null)
-    val metres = cumulative(line)
-    val first = firstSegment(metres, fromM)
-    if (first >= line.lastIndex) return null
-    // Only the first segment can be clipped by the lower bound.
-    val length = distanceM(line[first], line[first + 1])
-    val start = if (length == 0.0) 0.0 else max(0.0, (fromM - metres[first]) / length)
-    return nearest(line, p, first, line.lastIndex, metres, start)
-}
+fun snapToLine(line: List<LngLat>, p: LngLat): Snap? = nearest(line, p, 0, line.lastIndex, null)
 
 private fun nearest(
     line: List<LngLat>,
@@ -98,7 +89,6 @@ private fun nearest(
     first: Int,
     end: Int,
     metres: DoubleArray?,
-    start: Double = 0.0,
 ): Snap? {
     val kx = cos(p.lat * RAD) * R * RAD
     val ky = R * RAD
@@ -115,8 +105,7 @@ private fun nearest(
         val dx = (b.lon - p.lon) * kx - ax
         val dy = (b.lat - p.lat) * ky - ay
         val len2 = dx * dx + dy * dy
-        val tMin = if (i == first) start else 0.0
-        val t = if (len2 == 0.0) 0.0 else max(tMin, min(1.0, -(ax * dx + ay * dy) / len2))
+        val t = if (len2 == 0.0) 0.0 else max(0.0, min(1.0, -(ax * dx + ay * dy) / len2))
         val px = ax + dx * t
         val py = ay + dy * t
         val d = hypot(px, py)

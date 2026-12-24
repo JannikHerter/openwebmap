@@ -52,8 +52,6 @@ jobs:
             run: |
               scripts/ci/install-test-tools.sh
               pnpm test --maxWorkers=6
-              # navigation's app tests by the rules shared with Android, until the old ones go
-              OWM_SHARED_RULES=1 pnpm exec vitest run --project @openwebmap/web apps/web/src/nav
           # the built app served through the real gateway config (Docker is available on ubuntu runners)
           - name: Web build and gateway
             run: |

@@ -14,7 +14,7 @@ internal fun sameRouteLines(previous: List<Route>, next: List<Route>): Boolean =
     }
 
 /**
- * The driven line (core/nav/Progress.kt, traveledPart) split across two map sources. Most
+ * The part of the route already driven, drawn over it in another colour, split across two map sources. Most
  * fixes change just the short end, even after hundreds of kilometres. Both parts include the
  * point where they meet. An unchanged part keeps its reference across updates.
  */

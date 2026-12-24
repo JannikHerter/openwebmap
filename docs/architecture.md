@@ -189,8 +189,9 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   view.
 - **Navigation** (`src/nav`) snaps GPS fixes to the route, announces maneuvers with the Web
   Speech API (Valhalla provides the verbal instructions), reroutes after 3 off-route fixes,
-  and keeps the screen awake with the Wake Lock API. By car it uses live traffic while
-  driving (`src/nav/traffic.ts`): the traffic reports on the route are looked up again every
+  and keeps the screen awake with the Wake Lock API. The rules are shared with the Android app
+  ([`engine/crates/owm-core/src/nav`](development.md#shared-logic-engine)). By car it uses live traffic while
+  driving (`src/nav/guide.ts`): the traffic reports on the route are looked up again every
   2 minutes, the next one ahead (within 30 km) is shown and announced once at 2 km (not over a
   turn instruction); every 3 minutes one `/route` from the current position (live traffic, no
   alternatives) is compared with the rest of the route, and a way that is clearly faster
@@ -289,8 +290,9 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
 
 A second client of the same gateway, for what a browser can't do: navigation that goes on
 with the screen off, and Android Auto. Kotlin, Compose, MapLibre Native, no Google Play
-Services. Its `core/` package is a port of the web app's search, routing, traffic and
-navigation modules (same requests, same rules, the web tests ported with them); the map style
+Services. Its `core/` package is a port of the web app's search, routing and traffic modules
+(same requests, same rules, the web tests ported with them); the rules of navigation and the
+opening hours are the same code ([ADR 0025](decisions/0025-shared-logic-in-rust.md)), and the map style
 and the icons are exported from the web app's sources. One navigation session serves the
 phone UI and the car screen. Offline regions bring their map, routing tiles (Valhalla runs on
 the phone) and a region search index, which a Kotlin port of the geocoder's search answers

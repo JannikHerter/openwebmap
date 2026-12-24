@@ -20,7 +20,7 @@ import { useDistances } from "../lib/DistanceSettings.tsx";
 import { formatDuration, formatTime, isElsewhere } from "../lib/format.ts";
 import { bboxOf, cumulative, distanceM, type LngLat, pointAlong } from "../lib/geo.ts";
 import { direction, speechLanguage, t, tSpeech } from "../lib/i18n.ts";
-import { readStored, useStored, writeStored } from "../lib/storage.ts";
+import { useStored, writeStored } from "../lib/storage.ts";
 import { useZoneAt } from "../lib/zone.ts";
 import { gl } from "../map/gl.ts";
 import { useMap } from "../map/MapView.tsx";
@@ -38,7 +38,6 @@ import "./tripBar.css";
 import { driveCamera, useTurnArrow } from "./drive3d.ts";
 import { type GpsProblem, gpsLost, usablePosition } from "./gps.ts";
 import { type Fix, type Guidance, type Guide, useGuide } from "./guide.ts";
-import { useOldGuide } from "./oldGuide.ts";
 import { positionIcons } from "./positionIcons.ts";
 import { type TraveledLine, traveledLine } from "./progress.ts";
 import { useStreetScene } from "./streetScene.ts";
@@ -543,16 +542,6 @@ function overviewPadding() {
   };
 }
 
-/**
- * Whether the rules are the ones shared with the Android app (`?rules=shared`, kept for this browser;
- * `?rules=old` goes back). For comparing them on the road: then the old ones go.
- */
-function sharedRules(): boolean {
-  const asked = new URLSearchParams(window.location.search).get("rules");
-  if (asked) writeStored("sharedNavigationRules", asked === "shared");
-  return readStored("sharedNavigationRules", false);
-}
-
 export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void }) {
   const { formatDistance } = useDistances();
   const map = useMap();
@@ -606,7 +595,7 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
   useWakeLock();
   const onFix = (fix: Fix) => {
     setFix(fix);
-    guideRef.current?.onFix?.(fix);
+    guideRef.current?.onFix(fix);
   };
   const gps = useGeolocation(!simulate, onFix);
   useSimulatedPosition(route, simulate, simulateParam === "offroute", onFix);
@@ -648,8 +637,7 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
   }, [map, cameraMode]);
 
   const landmarkRef = useRef<string | undefined>(undefined);
-  const [useRules] = useState(() => (sharedRules() ? useGuide : useOldGuide));
-  const guide = useRules({
+  const guide = useGuide({
     route,
     fix,
     waypoints,
@@ -853,7 +841,7 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
 
   // a turn with its distance (and its lanes, and the one after it) only while positions come.
   // (While a new route is on its way the old one's turn stays, unlike in the Android app:
-  // back on the route it is the one to follow, and nothing here calls the reroute off.)
+  // back on the route it is the one to follow.)
   const live = !gps.problem;
   const scene =
     immersive &&

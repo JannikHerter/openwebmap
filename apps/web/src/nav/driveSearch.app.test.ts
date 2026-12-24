@@ -1,7 +1,7 @@
 // @vitest-environment page
 import { expect, test } from "vitest";
 import type { LngLat } from "../lib/geo.ts";
-import { button, click, fill, openApp, screen, waitFor, within } from "../test/app.tsx";
+import { button, click, fill, guiding, openApp, screen, waitFor, within } from "../test/app.tsx";
 import { stopsOf, straightRoutes, straightTrip } from "../test/router.ts";
 
 const START: LngLat = [7, 50.94];
@@ -43,6 +43,7 @@ test("a named stop changes active guidance only on Add stop, and driving closes 
   });
   await click(await screen.findByRole("button", { name: "Start" }));
   await device.move(START, { speed: 0, accuracy: 3 });
+  await guiding();
 
   const dialog = () => $("dialog.drive-search[open]");
   const search = async () => {

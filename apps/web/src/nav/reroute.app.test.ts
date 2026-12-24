@@ -1,11 +1,12 @@
 // @vitest-environment page
 import { encodePolyline } from "@openwebmap/shared/polyline";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import {
   act,
   box,
   button,
   click,
+  guiding,
   later,
   openApp,
   option,
@@ -40,7 +41,7 @@ test("navigation from a trip planned elsewhere says it starts from the user's lo
   );
   driving = true;
   await click(button("Start"));
-  await waitFor(() => expect($(".navigation")).not.toBeNull());
+  await guiding();
   // the reroute waits for three positions
   for (let i = 1; i <= 3; i++) await device.move([here[0] + i * 0.00001, here[1]]);
   await waitFor(() => expect($(".nav-status")?.textContent).toBe("Route from your location…"));
@@ -143,4 +144,34 @@ test("north-up guidance follows new fixes after a reload and re-centre", async (
   await follows(6.957, 50);
   await device.move(at(6.956));
   await follows(6.956, 50);
+});
+
+test("the rules' download is tried again without another position", async () => {
+  const { $, device } = await openApp(DRIVE_FROM_HERE, {
+    now: "2026-06-10T10:00:00Z",
+    position: START,
+    routes: driveRoutes,
+  });
+  const { fetch } = globalThis;
+  let online = false;
+  let failed = 0;
+  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+    // (the WebAssembly is a data: address here)
+    if (online || !String(input).startsWith("data:")) return fetch(input, init);
+    failed++;
+    throw new TypeError("Failed to fetch");
+  });
+  await click(box("Start"));
+  await click(await option("Your location"));
+  await waitFor(() => expect($(".route-summary")).not.toBeNull());
+  await click(button("Start"));
+  await device.move([9.402801, 48.23447], { accuracy: 3 });
+  await waitFor(() => expect(failed).toBeGreaterThan(0));
+  const before = failed;
+  await tick(5000);
+  await waitFor(() => expect(failed).toBeGreaterThan(before));
+  expect($(".nav-main")?.textContent ?? "").not.toContain("Im Brünnle");
+  online = true;
+  await tick(5000);
+  await waitFor(() => expect($(".nav-main")?.textContent).toContain("Im Brünnle"));
 });

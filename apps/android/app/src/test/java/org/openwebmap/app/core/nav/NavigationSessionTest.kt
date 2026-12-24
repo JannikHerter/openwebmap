@@ -77,13 +77,10 @@ import kotlin.math.sin
 /**
  * Navigation on virtual time along a recorded car route through Köln (Ehrenfeld → Koelnmesse,
  * 7.7 km, 19 min): what the driver hears and sees, and what the session asks the server.
- * The intended behaviour is the web app's nav/Navigation.tsx.
+ * The rules are the ones shared with the web app (engine/crates/owm-core/src/nav).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
-open class NavigationSessionTest {
-    /** The rules of the drive: `SharedNavigationSessionTest` runs all of this with those in Rust. */
-    protected open val rules: (Route, List<Place>) -> DriveRules = ::OldDrive
-
+class NavigationSessionTest {
     private val http = FakeHttp()
     private val voice = FakeVoice()
     private val strings = EnglishStrings()
@@ -172,7 +169,7 @@ open class NavigationSessionTest {
         now = { testScheduler.currentTime }
         known = KnownTraffic { testScheduler.currentTime }
         try {
-            Nav(this, NavigationSession(scope, router, traffic, strings, voice, known, { trafficKnown }, rules)).block()
+            Nav(this, NavigationSession(scope, router, traffic, strings, voice, known, { trafficKnown })).block()
         } finally {
             scope.cancel()
         }
@@ -2234,7 +2231,7 @@ open class NavigationSessionTest {
         // … turned round there, and on the way the route itself takes back from the stop (it
         // goes round a block north of it first; the way back is the other carriageway, beside
         // the one the car came on), with no position at the turn
-        val legEnd = stopPositions(withStop, listOf(start, station, goal)).single()!!
+        val legEnd = stopsAlong(withStop, 1)!!.single()
         for (m in listOf(190.0, 205.0, 222.0, 235.0, 250.0)) session.onFix(fix(at(legEnd + m)).copy(speedMps = 1.0))
         settle()
         assertEquals(emptyList<Request>(), http.to("/api/route/route"))
@@ -2276,7 +2273,7 @@ open class NavigationSessionTest {
         val shape = withStop.shape
         val along = cumulative(shape)
         val stopM = snapToLine(shape, station.lngLat)!!.alongM
-        val legEnd = stopPositions(withStop, listOf(start, station, goal)).single()!!
+        val legEnd = stopsAlong(withStop, 1)!!.single()
         fun at(m: Double) = pointAlong(shape, along, m).point
         for (m in listOf(stopM - 300, stopM - 200, stopM - 150)) session.onFix(fix(at(m)))
         // 100 m of error, on the way back from the stop (the carriageway beside the approach)

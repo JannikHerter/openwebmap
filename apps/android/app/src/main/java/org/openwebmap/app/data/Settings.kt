@@ -58,11 +58,6 @@ data class Prefs(
     val carFuel: CarFuel = CarFuel.PETROL,
     /** Drive the route at a desk: navigation with a simulated position instead of GPS. */
     val simulate: Boolean = false,
-    /**
-     * Navigation by the rules shared with the web app (engine/crates/owm-core/src/nav) instead of the
-     * app's own, from the next trip on: a switch of debug builds, until the old ones go.
-     */
-    val sharedNavigationRules: Boolean = false,
     /** Follow the position from above with north at the top during guidance. */
     val navigationNorthUp: Boolean = false,
     /** Maps and routes from the regions on the phone, also while there is a connection. */
@@ -205,7 +200,6 @@ class Settings(context: Context) {
             routeOptions = options ?: RouteOptions(),
             carFuel = enumOr(store.getString("carFuel", null), CarFuel.PETROL),
             simulate = store.getBoolean("simulate", false),
-            sharedNavigationRules = store.getBoolean("sharedNavigationRules", false),
             navigationNorthUp = store.getBoolean("navigationNorthUp", false),
             offline = store.getBoolean("offline", false),
             regionWifiOnly = store.getBoolean("regionWifiOnly", true),
@@ -256,7 +250,6 @@ class Settings(context: Context) {
             putString("routeOptions", Json.encodeToString(p.routeOptions))
             putString("carFuel", p.carFuel.name)
             putBoolean("simulate", p.simulate)
-            putBoolean("sharedNavigationRules", p.sharedNavigationRules)
             putBoolean("navigationNorthUp", p.navigationNorthUp)
             putBoolean("offline", p.offline)
             putBoolean("regionWifiOnly", p.regionWifiOnly)

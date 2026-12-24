@@ -33,8 +33,8 @@ Looked at:
   file (three binaries for Android with every change, which nobody can review) and over a CI artifact (a job that others
   wait for queues twice, and a local change of the Rust code would need CI).
 - **An area moves in one pull request**: the Rust code with the tests of both old copies, both apps on it, both
-  copies deleted. No third implementation next to the two. Navigation takes two that follow each other: a mistake there is
-  noticed on the road, so for a short time a switch chooses between the old rules and the shared ones.
+  copies deleted. No third implementation next to the two. Navigation took two that follow each other: a mistake there is
+  noticed on the road, so the first came with a switch between the old rules and the shared ones, for comparing them.
 - **What is asked again and again is kept** (`owm_keep`, `owm_ask`, `owm_drop`): a drive remembers its route, stops and what was
   said. For the longest route measured (972 km, 11,360 points) a position takes 3 µs that way and 1,900 µs with the route in every request.
 

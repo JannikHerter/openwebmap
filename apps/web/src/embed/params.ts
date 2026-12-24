@@ -38,7 +38,7 @@ export interface EmbedParams {
 /** Parameters only the embed reads. */
 const EMBED_KEYS = ["shape", "theme"];
 /** Never passed on (see shareableUrl in src/lib/url.ts). */
-const PRIVATE_KEYS = ["live", "simulate", "rules"];
+const PRIVATE_KEYS = ["live", "simulate"];
 
 /** A shape longer than this is cut off (a snippet's URL can't carry more anyway). */
 const MAX_SHAPE_POINTS = 5000;

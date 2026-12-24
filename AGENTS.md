@@ -43,7 +43,7 @@ apps/transit             Public transport plans (/api/transit/v6/plan, Node + Ho
                          Tours start and hikes by public transport (Stages of hiking routes).
 apps/android             Android app with Android Auto (Kotlin, Compose, MapLibre Native; ADR 0013):
                          a second client of the gateway. `core/` ports the web app's search,
-                         routing, traffic and navigation logic; docs/android.md.
+                         routing and traffic logic; docs/android.md.
 engine/                  Rust that apps and server share. `owm-core`: logic that both apps need (opening hours,
                          the rules of a drive), behind `owm-ffi`, WebAssembly in the web app and a native library in the
                          Android app; their builds compile it (build.sh, ADR 0025). `owm-store` reads packs,
@@ -133,7 +133,7 @@ build, update-region) only there: through the links they change what the Docker 
   directly (type stripping), so **only erasable syntax**: no `enum`, no `namespace`, no
   constructor parameter properties. Import local files with the `.ts`/`.tsx` extension.
 - Logic both apps need goes into `engine/crates/owm-core` (Rust, ADR 0025) once its area has moved there
-  (opening hours; navigation is moving: `nav/`): change it there, never in an app. Its rules: docs/development.md#shared-logic-engine.
+  (`hours/`: opening hours, `nav/`: the rules of a drive): change it there, never in an app. Its rules: docs/development.md#shared-logic-engine.
 - The one exception is Rust: `engine/`, `apps/geocoder` (ADR 0011) and `apps/tiles`. The last two build in Docker
   (`rust:1-slim-bookworm`, `infra/geocoder/Dockerfile`, `infra/tiles/Dockerfile`, which also runs
   the unit tests of `apps/tiles`), no local toolchain needed. After a geocoder
@@ -143,8 +143,8 @@ build, update-region) only there: through the links they change what the Docker 
   `core/offline/search`): port a ranking change there too, and compare the two on a region
   (`OfflineEvalServer`, docs/android.md#offline).
 - The other exception is `apps/android` (Kotlin, ADR 0013). Its `core/` package follows the web
-  app's modules file by file (each file names its original): change search ranking,
-  navigation rules or the traffic checks in both, and port the test with it. Its lint treats
+  app's modules file by file (each file names its original): change search ranking or what
+  guidance says in both, and port the test with it. Its lint treats
   warnings as errors. Strings live in `res/values*/strings.xml`: a new one needs English, German,
   Dutch and French.
 - Formatting/linting is Biome. Don't add ESLint/Prettier.

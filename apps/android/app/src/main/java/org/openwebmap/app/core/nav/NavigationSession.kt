@@ -51,9 +51,9 @@ import kotlin.math.max
 import kotlin.math.min
 
 /*
- * Turn-by-turn navigation: one session for the phone and the car screen. It follows the web
- * app's nav/Navigation.tsx rule for rule (same distances, same announcements, same live
- * traffic checks), without any Android class, so it runs in unit tests on virtual time.
+ * Turn-by-turn navigation: one session for the phone and the car screen. The rules are shared with
+ * the web app (Drive.kt); this does what they say, as its nav/guide.ts does (same announcements,
+ * same live traffic checks), without any Android class, so it runs in unit tests on virtual time.
  */
 
 const val OFF_ROUTE_M = 50.0
@@ -262,8 +262,6 @@ class NavigationSession(
      * closure ahead that is still known of is a reason to ask it (it avoids those).
      */
     private val trafficKnown: () -> Boolean = { true },
-    /** The rules of a drive: the ones before they moved to Rust, until both have been compared. */
-    private val rulesOf: (Route, List<Place>) -> DriveRules = ::OldDrive,
 ) {
     private val _state = MutableStateFlow<NavState?>(null)
 
@@ -303,7 +301,7 @@ class NavigationSession(
     private var noticeJob: Job? = null
 
     /** Null while not navigating. */
-    private var rules: DriveRules? = null
+    private var rules: Drive? = null
 
     /**
      * How many of the trip's intermediate stops are reached on the current route: what a reroute
@@ -360,7 +358,7 @@ class NavigationSession(
             launch { watchGps() }
             if (simulation != null) launch { simulate(simulation) }
         }
-        rules = rulesOf(route, waypoints)
+        rules = Drive(route, waypoints)
         beginRoute()
     }
 
@@ -765,7 +763,7 @@ class NavigationSession(
             congestion = emptyList(),
         )
         // where we are on the new route, without waiting for the next fix
-        val progress = rules?.route(route, waypoints, s.fix)
+        val progress = rules?.route(route, waypoints)
         beginRoute()
         _state.update { it?.copy(progress = progress, speedLimit = it.limitAt(progress)) }
     }

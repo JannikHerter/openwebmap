@@ -8,6 +8,7 @@ import {
   change,
   click,
   fill,
+  guiding,
   later,
   openApp,
   option,
@@ -155,6 +156,7 @@ test("a late pin name does not count as another GPS fix toward a reroute", async
     await waitFor(() => expect($(".speedometer")?.textContent).toContain(String(speed * 3.6)));
   };
   await drift(10);
+  await guiding();
   expect($(".speed-sign")).toBeNull();
   await address.resolve();
   await waitFor(() => expect(location.search).toMatch(/Named(?:\+|%20)stop/));
@@ -266,6 +268,7 @@ test.each([
   });
   await click(await screen.findByRole("button", { name: "Start" }));
   await device.move(START);
+  await guiding();
   await click(button("Steps"));
   const list = () => screen.queryByRole("dialog", { name: "Steps" });
   const rows = () => [...(list()?.querySelectorAll("li") ?? [])].map((li) => li.textContent);
