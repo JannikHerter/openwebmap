@@ -154,7 +154,7 @@ const openTime = (at: number, timeZone: string) =>
     minute: "2-digit",
   }).format(at);
 
-/** Open or closed at `at` (else now), for the places with opening hours. */
+/** Open or closed at `at` (else now), for the places with opening hours. Rejects without the parser. */
 function openStatesOf(
   places: Place[],
   at?: number,
@@ -174,7 +174,7 @@ function openStatesOf(
       })),
     at === undefined ? undefined : new Date(at),
     onPending,
-  ).catch(() => new Map<string, OpenState>());
+  );
 }
 
 /** `def`: the category it was found by (a chain's store: the category of its kind, if any). */
@@ -868,9 +868,11 @@ export function CategoryPanel() {
   useEffect(() => {
     if (!brand || !results.length) return;
     let cancelled = false;
-    void openStatesOf(results, at).then((states) => {
-      if (!cancelled) setEvaluated({ at, states });
-    });
+    void openStatesOf(results, at)
+      .catch(() => new Map<string, OpenState>())
+      .then((states) => {
+        if (!cancelled) setEvaluated({ at, states });
+      });
     return () => {
       cancelled = true;
     };
@@ -1074,13 +1076,15 @@ export function CategoryPanel() {
           : undefined;
         // Only the geocoder's places carry opening hours. With "open now", never publish
         // them without their states. Otherwise the list needn't wait for the hours parser.
-        const evaluating = openStatesOf(
+        const asked = openStatesOf(
           geocoded,
           at,
           openOnly || adding
             ? undefined
             : () => setEvaluated({ at, states: NO_STATES, pending: true }),
         );
+        // (a list of open places needs them, any other is shown without)
+        const evaluating = openOnly ? asked : asked.catch(() => new Map<string, OpenState>());
         const statesFirst = openOnly ? await evaluating : undefined;
         if (loading && tap.current) await tap.current;
         if (controller.signal.aborted) return;
