@@ -1047,7 +1047,7 @@
     <string name="avoidsClosure">Avoids a closure on %1$s</string>
     <string name="trafficPartlyUnknown">No live traffic data for part of this route.</string>
     <string name="transitNotIn">%1$s: public transport is not available yet, its timetables are not in OpenWebMap.</string>
-    <string name="transitPartlyIn">%1$s: local buses, trams and trains aren\'t included yet. Only lines crossing the border are shown here.</string>
+    <string name="transitPartlyIn">%1$s: local buses, trams and trains aren\'t included yet. Only lines crossing the border and some long-distance coaches are shown here.</string>
     <string name="transitIncomplete">%1$s: only the timetables of some regions and cities are included so far, some only for the next two weeks. Connections may be missing.</string>
     <string name="networkInternational">International route</string>
     <string name="networkNational">National route</string>

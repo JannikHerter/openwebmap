@@ -89,7 +89,7 @@ describe("transit-feeds.jsonl", () => {
     }
   });
 
-  it("gives the region today's four feeds and Czechia's three", () => {
+  it("gives the region its feeds, Czechia's three and the coaches", () => {
     // (a copy: in the checkout the options also depend on the timetables downloaded there)
     for (const f of ["transit-feeds.sh", "transit-feeds.jsonl", "regions.sh"]) {
       copyFileSync(join(SCRIPTS, f), join(root, "scripts/data", f));
@@ -107,7 +107,9 @@ describe("transit-feeds.jsonl", () => {
     // (France's 376 files and their realtime apart)
     const ids = sh.trim().split("\n");
     expect(ids.filter((id) => !id.startsWith("fr-"))).toEqual(
-      "de nl lu ch cz-brno cz-pid cz-pmdp de nl nl nl".split(" ").concat("prepare 36"),
+      "de nl lu ch cz-brno cz-pid cz-pmdp eu-blablacar-bus eu-flixbus de nl nl nl"
+        .split(" ")
+        .concat("prepare 42"),
     );
     expect(ids.filter((id) => id.startsWith("fr-")).length).toBeGreaterThan(300);
     for (const id of ["de", "nl", "lu", "ch"]) {
