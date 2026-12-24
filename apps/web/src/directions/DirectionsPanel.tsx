@@ -375,7 +375,7 @@ function RouteOptionsFields({ mode, options }: { mode: StreetMode; options: Rout
             checked={options.wheelchair}
             onChange={(e) => set({ wheelchair: e.target.checked })}
           />
-          {t("wheelchairRoute")}
+          {t("wheelchairAvoidSteps")}
         </label>
       ) : null}
       {speedApplies(mode, options) ? <SpeedField key={mode} mode={mode} options={options} /> : null}
@@ -1404,6 +1404,13 @@ export function DirectionsPanel() {
                 <p className="fact bad">
                   <Icon name="wheelchair" size={16} />
                   <span>{t("wheelchairSteps")}</span>
+                </p>
+              ) : null}
+              {/* the router knows steps, but no kerbs, widths or slopes (docs/accessibility.md) */}
+              {mode === "pedestrian" && options.wheelchair ? (
+                <p className="fact info">
+                  <Icon name="warning" size={16} />
+                  <span>{t("wheelchairUnchecked")}</span>
                 </p>
               ) : null}
               <WeatherWarnings points={warningPoints} />
