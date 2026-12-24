@@ -28,8 +28,7 @@ jobs:
           sed -i "s/stoptimes_max_results: .*/stoptimes_max_results: 20000/" w/*/config.yml
           serve today today 18201 production; serve new new 18202 production
           for p in 18201 18202; do scripts/dev/wait-http.sh http://127.0.0.1:$p/api/v1/health --timeout 300; done
-          timeout 900 python3 -I trial/stops9.py 18201 18202 2>&1 | tee out/why.txt | cut -c1-200
-          python3 -I trial/eurostar.py 18201 18202 >out/eurostar.txt 2>&1 || true; cut -c1-500 out/eurostar.txt | head -80
+          timeout 900 python3 -I trial/parisnord.py 18202 2>&1 | tee out/why.txt | cut -c1-300
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with: { name: why, path: out, retention-days: 1 }
