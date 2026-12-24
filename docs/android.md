@@ -118,7 +118,7 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
 - **A route that turns back at a stop** (out to it and back the same road): which of the
   two the car is on is decided by the direction it moves (the device's, else that of its
   last 10–100 m, a move larger than twice the position's error), but only near the stop,
-  from where it counts as reached: a car that turns round long before it stays on the way
+  from where it counts as reached (and as near to a U-turn the route makes without a stop): a car that turns round long before it stays on the way
   out (and turns round on the route's road, above), and one with no position near the stop
   (a gap at the turn) too. Near a stop, positions are matched only up to where the next
   stop's reach begins (the way back beyond a later stop on the same road is not that stop's
@@ -151,9 +151,8 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   (the phone's router gets the same requests).
 - **The web app** has the same rules, from the same code (`engine/crates/owm-core/src/nav`,
   [shared logic](development.md#shared-logic-engine)). Where it differs for now: its banner keeps the old
-  route's next turn while a new route is on its way, it asks for a new route without a
-  direction of travel, and beside the route it shows the nearest turn where the Android app
-  says "make your way to the route".
+  route's next turn while a new route is on its way, and beside the route it shows the nearest
+  turn where the Android app says "make your way to the route".
 - **Pinch to zoom.** MapLibre can ignore a steady pinch below its minimum speed. The
   app lowers that speed in `map_gestures.xml`. For slow touches, `MapSurface` waits
   for more movement between the fingers so that tilting or rotating does not also
