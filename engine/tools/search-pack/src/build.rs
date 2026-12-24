@@ -1177,7 +1177,7 @@ mod tests {
     use super::*;
     use crate::measure::Host;
     use openwebmap_geocoder::{build as index, server};
-    use owm_search::index::Index;
+    use owm_search::index::{Ask, Filter, Index, Need, Part};
     use owm_search::pack::{Limits, Pack, Searcher};
     use owm_store::{Range, Store, TRAILER, Trailer, drive, retry};
     use serde_json::Value;
@@ -1244,6 +1244,41 @@ mod tests {
             }
         }
         assert!(streets > 1);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A country's name is a word of its places' addresses, also if no place has it in its name.
+    #[test]
+    fn a_place_is_found_with_its_country() {
+        let dir = packed("country");
+        let e = Engine::open(&dir.join("index")).unwrap();
+        let bytes = std::fs::read(dir.join("pack")).unwrap();
+        let root = Trailer::parse(&bytes[bytes.len() - TRAILER..]).unwrap().root;
+        let store = Store::new(1 << 24);
+        let id = store.open(bytes.len() as u64, root);
+        let read = |r: Range| Some(bytes[r.offset as usize..r.offset as usize + r.len].to_vec());
+        let (pack, _) = drive(&store, &mut retry(|s| Pack::open(s, id)), 0, read).unwrap();
+        let mut host =
+            Host::open(Arc::new(std::fs::File::open(dir.join("pack")).unwrap()), 1 << 24, Limits::default())
+                .unwrap();
+        for (country, there) in [("allemagne", true), ("allem", true), ("duitsland", false)] {
+            let need = |word| Need { word, part: Part::Anywhere, same: &[] };
+            let ask = Ask {
+                words: vec![need("koln"), need(country)],
+                one_in_name: false,
+                streets: false,
+                number: "",
+                filter: &Filter::default(),
+                country: None,
+                cells: None,
+            };
+            let mut job = retry(|s| Searcher::new(&pack, s).first_k(&ask, 10));
+            let first = drive(&store, &mut job, 0, read).unwrap().0;
+            assert_eq!(!first.ids.is_empty(), there, "{country}");
+            let q = format!("q=K%C3%B6ln%20{country}&limit=15");
+            let (answers, _) = host.round(&[format!("/api?{q}")]).unwrap();
+            assert_eq!(found(&answers[0].1), found(&server::handle_search(&e, &q).unwrap()), "{country}");
+        }
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

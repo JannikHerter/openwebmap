@@ -687,6 +687,11 @@ impl<'a> Searcher<'a> {
 
     /// No name and no address has the word.
     fn is_nowhere(&self, word: &str, prefix: bool) -> Answer<bool> {
+        // (the list of addresses' words doesn't have those of the countries)
+        let mut of_countries = self.pack.shared.country_words.iter().flatten();
+        if of_countries.any(|w| w == word || prefix && w.starts_with(word)) {
+            return Ok(false);
+        }
         let key = (word.to_string(), prefix);
         if let Some(n) = self.session.borrow().nowhere.get(&key) {
             return Ok(*n);
