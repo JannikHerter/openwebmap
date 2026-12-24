@@ -257,6 +257,10 @@ describe("traits", () => {
     expect(traits("Kostet das kostenlose WLAN etwas?\nNein.")).toEqual({});
     expect(traits("Täglich Mittagstisch –")).toEqual({ lunchMenu: true });
     expect(traits("❌ Hunde erlaubt")).toEqual({});
+    expect(traits("❌\nHunde erlaubt")).toEqual({});
+    expect(traits("WLAN kostenlos\n❌\nHunde erlaubt\n✅")).toEqual({ dogs: true });
+    expect(traits("Ausstattung: ❌ Hunde erlaubt ✅ kostenloses WLAN")).toEqual({ wifi: true });
+    expect(traits("Ausstattung: ✅ Hunde erlaubt ❌ Barrierefreier Zugang")).toEqual({});
     expect(traits("✅ Hunde erlaubt ❌ Barrierefreier Zugang")).toEqual({ dogs: true });
     expect(traits("✗ Hunde erlaubt ✓ WLAN kostenlos")).toEqual({ wifi: true });
     expect(traits("Hunde erlaubt ✗ WLAN kostenlos ✓")).toEqual({ wifi: true });

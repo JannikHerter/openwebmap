@@ -145,6 +145,73 @@ describe("reading a question by word lists", () => {
     expect(where("Café in 10 Minuten")).toEqual([{ kind: "map" }, ["10", "Minuten"]]);
   });
 
+  it("takes nothing that stands behind a place into its name", () => {
+    const places = [
+      "Ulm",
+      "Neu-Ulm",
+      "Ulm hbf",
+      "Ulm main station",
+      "Amsterdam noord",
+      "London city centre",
+      "Frankfurt am Main",
+      "Den Haag",
+      "Rothenburg ob der Tauber",
+      "89073 Ulm",
+    ];
+    const tails = [
+      "günstig",
+      "günstig für Familien",
+      "romantisch an einem Teich",
+      "hübsch mit Garten",
+      "goedkoop",
+      "posh",
+      "schnell erreichbar",
+      "mit dem Fahrrad",
+      "by train",
+      "für 10 Personen",
+      "zwischen 14 und 16 Uhr",
+      "between noon and 2 pm",
+      "entre midi et 14h",
+      "zwischen 10 und 15 Euro",
+      "ob es Kuchen gibt",
+      "das Rennräder verleiht",
+      "in 10 Minuten",
+      "über Elchingen",
+      "avec des nappes",
+      "",
+    ];
+    for (const place of places)
+      for (const tail of tails) {
+        const question = `Restaurant in ${place} ${tail}`.trim();
+        const { query, left } = parseRules(question);
+        expect(query?.where, question).toEqual({ kind: "place", text: place });
+        expect(!!left.length, `${question}: ${left}`).toBe(!!tail);
+        const way = `Café auf dem Weg nach ${place} ${tail}`.trim();
+        expect(parseRules(way).query?.where, way).toEqual({ kind: "route", to: place });
+      }
+  });
+
+  it("reads no way out of hours, prices and years", () => {
+    for (const span of [
+      "zwischen acht und zehn",
+      "zwischen Mittag und 14 Uhr",
+      "zwischen 1000 und 1200",
+      "zwischen viertel nach drei und vier",
+      "entre une heure et deux heures",
+      "between half past two and four",
+      "tussen kwart over drie en vier",
+    ]) {
+      const { query, left } = parseRules(`Café ${span} in Ulm`);
+      expect(query?.where.kind, span).not.toBe("route");
+      expect(left, span).not.toEqual([]);
+    }
+    expect(parseRules("Restaurant zwischen Essen und Duisburg").query?.where).toEqual({
+      kind: "route",
+      from: "Essen",
+      to: "Duisburg",
+    });
+  });
+
   it("widens what the 'or' stands behind", () => {
     const stop = first("playground near a café or a restaurant");
     expect(stop?.find).toEqual(["leisure=playground"]);
