@@ -20,6 +20,11 @@ on:
         description: Or run engine/tools/graph-pack on finished graphs (path:run id, spaces between)
         type: string
         default: ""
+      pack_boxes:
+        # scripts/bench/pack-boxes.py: "graph-europe-14g:51338860306"
+        description: Or the same for a graph larger than the memory, box by box (its artifact:run id)
+        type: string
+        default: ""
   pull_request:
     paths:
       - .github/workflows/dev-routing.yml
@@ -31,7 +36,7 @@ permissions:
 
 jobs:
   routing:
-    if: ${{ !inputs.extracts && !inputs.pack }}
+    if: ${{ !inputs.extracts && !inputs.pack && !inputs.pack_boxes }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
@@ -193,7 +198,7 @@ jobs:
       actions: read # (artifacts of another run)
     strategy:
       fail-fast: false # (a region the packer can't do is a finding)
-      max-parallel: 2
+      max-parallel: 1 # (next to graph-pack-boxes)
       matrix:
         region: ${{ fromJSON(needs.plan.outputs.regions) }}
     name: pack ${{ matrix.region.path }}
@@ -220,9 +225,9 @@ jobs:
         run: |
           set -o pipefail
           mkdir out
-          echo "graph-pack of $(git rev-parse HEAD) on $ID, 4096 junctions, 4096 ways" >"out/$ID.txt"
+          echo "graph-pack of $(git rev-parse HEAD) on $ID, 1024 junctions, 4096 ways" >"out/$ID.txt"
           code=0
-          scripts/ci/measure.sh "pack $ID" engine/target/release/graph-pack graph/valhalla_tiles.tar -180,-85,180,85 4096 4096 \
+          scripts/ci/measure.sh "pack $ID" engine/target/release/graph-pack graph/valhalla_tiles.tar -180,-85,180,85 1024 4096 \
             2>&1 | tee -a "out/$ID.txt" || code=$?
           echo "exit $code" >>"out/$ID.txt"
           exit "$code"
@@ -230,6 +235,55 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: pack-${{ matrix.region.id }}
+          path: out
+          if-no-files-found: error
+          retention-days: 14
+
+  graph-pack-boxes:
+    if: ${{ inputs.pack_boxes }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    permissions:
+      contents: read
+      actions: read # (artifacts of another run)
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Compile the packer
+        run: (cd engine && cargo build --release --locked -p graph-pack)
+      - id: graph
+        env:
+          GRAPH: ${{ inputs.pack_boxes }}
+        run: |
+          [[ $GRAPH =~ ^([a-z0-9-]+):([0-9]+)$ ]] || { echo "not artifact:run id: $GRAPH" >&2; exit 1; }
+          echo "name=${BASH_REMATCH[1]}" >>"$GITHUB_OUTPUT"
+          echo "run=${BASH_REMATCH[2]}" >>"$GITHUB_OUTPUT"
+          # Europe: 16 GB packed and 36 GB unpacked are there together for a while
+          df -h /
+          free=$(df -BG --output=avail . | tail -n 1 | tr -dc 0-9)
+          if ((free < 70)); then
+            sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift /opt/hostedtoolcache/CodeQL
+            df -h /
+          fi
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ steps.graph.outputs.name }}
+          run-id: ${{ steps.graph.outputs.run }}
+          github-token: ${{ github.token }}
+          path: graph
+      - run: |
+          zstd -dq --rm graph/valhalla_tiles.tar.zst
+          ls -l graph
+          df -h /
+      - name: Pack box by box
+        run: >-
+          scripts/ci/measure.sh "pack boxes" python3 -I scripts/bench/pack-boxes.py
+          graph/valhalla_tiles.tar engine/target/release/graph-pack out 3 12
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: boxes-${{ steps.graph.outputs.name }}
           path: out
           if-no-files-found: error
           retention-days: 14

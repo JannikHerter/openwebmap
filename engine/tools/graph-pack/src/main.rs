@@ -3,7 +3,7 @@
 //!   graph-pack <valhalla_tiles.tar> <west,south,east,north> [junctions per block: 1024] [ways in the table]
 //!     [routes to compare with Valhalla: 40, or 40-80] [its host:port]
 
-use graph_pack::valhalla::{Archive, Graph};
+use graph_pack::valhalla::{self, Archive, Graph};
 use graph_pack::{compare, convert, cpu, order};
 use owm_graph::block::{self, CONTEXT_NAMES, CONTEXTS};
 use owm_graph::guide::Guide;
@@ -32,6 +32,8 @@ fn main() {
     for (what, n) in g.oddities.iter().filter(|x| x.1 > 0) {
         println!("  {what}: {n}");
     }
+    let out = g.edges.iter().filter(|e| e.to == valhalla::NONE).count();
+    println!("  leave the box, their end isn't compared: {out}");
     let o = order::order(&g, max);
     let c = convert::Converter::new(&a, &g, &o, args.get(4).map_or(4096, |v| v.parse().unwrap()));
     println!(
