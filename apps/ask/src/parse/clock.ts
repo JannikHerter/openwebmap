@@ -144,6 +144,10 @@ function hourOf(h: number, part: Part, until: boolean): number | undefined {
 
 const minutes = (clock: string) => Number(clock.slice(0, 2)) * 60 + Number(clock.slice(3));
 
+/** Nobody means from eight in the evening until one the next afternoon. */
+export const tooLong = (from: string, until: string, most = LONG_MIN) =>
+  ((minutes(until) - minutes(from) + 1440) % 1440 || 1440) > most;
+
 /** `talked`: the hour the question before was about, for "and at nine?". */
 export function takeClock(text: string, talked?: string): TakenClock {
   const out: TakenClock = { rest: text, said: [], unsure: [] };
@@ -202,8 +206,7 @@ export function takeClock(text: string, talked?: string): TakenClock {
         h = undefined;
     }
     // "mit Hund bis 13 Uhr" after an evening: nobody means the whole next morning
-    if (until && !out.at && talked && h !== undefined)
-      if (((minutes(clock(h)) - minutes(talked) + 1440) % 1440 || 1440) > LONG_MIN) h = undefined;
+    if (until && !out.at && talked && h !== undefined && tooLong(talked, clock(h))) h = undefined;
     // "12:00 - 2:00 am Bahnhof" or "12:00 - 2:00 am Near Me"
     if (m[3] === "am" && !german && /[-–]\s*$/.test(before) && CAPITAL.test(after))
       if (!/[ap]\.?m\.?\s*[-–]\s*$/i.test(before)) h = undefined;

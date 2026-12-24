@@ -177,7 +177,7 @@ const TURN =
 const THEN_NO =
   /^\P{L}*(leider\s+)?(nein|nee|non?|not|nicht|niet|pas|geen|kein(e|en|er|es)?|(?<!['’])n(?!['’](?:hésit|oubli)|\. ?(?:vereinb|abspr))|nö|nope|k\. ?a|false|falsch|faux)(?!\p{L})|^[\s:=]*0\.?\s*$/iu;
 const ONLY_NO =
-  /^\P{L}*(leider\s+)?((nein|nee|non?|not|nicht|niet|kein(e|en|er|es)?)([\s,]+\p{L}+)?\P{L}*|(n(?!°)|n[./] ?a|n\. ?v\. ?t|k\. ?a|nö|nope|false|falsch|faux)\P{L}*|[✗✘✕✖❌❎☒🚫⛔👎🗙⊗⨯☓╳🙅⛝×x–-])$|^[\s:=]*0\.?\s*$/iu;
+  /^\P{L}*(leider\s+)?((nein|nee|non?|not|nicht|niet|kein(e|en|er|es)?)([\s,]+\p{L}+)?\P{L}*|(n|n[./] ?a|n\. ?v\. ?t|k\. ?a|nö|nope|false|falsch|faux)\P{L}*|[✗✘✕✖❌❎☒🚫⛔👎🗙⊗⨯☓╳🙅⛝×x–-])$|^[\s:=]*0\.?\s*$/iu;
 
 /**
  * A cross belongs to the claim behind it in "✓ WLAN ✗ Hunde", to the one in front of it in "WLAN ✓
@@ -204,10 +204,10 @@ const FULL = /[●◉⚫⦿⬤]/u;
 const isForm = (s: string) => TICK.test(s) || (EMPTY.test(s) && FULL.test(s));
 const ONLY_BOX = /^\P{L}*([☐□⬜◻▢○◯⚪]|\[ *\]|\( *\))\P{L}*$/u;
 /** "Ja", or "Ja, gerne", and nothing else. */
-const ANSWER = /^\P{L}*((ja|yes|oui|nein|nee|no|non)(\P{L}+\p{L}+)?|[jyon])\P{L}*$/iu;
+const ANSWER = /^\P{L}*(ja|yes|oui|nein|nee|no|non|[jyon])(\P{L}+\p{L}+)?\P{L}*$/iu;
 /** The words of a no to whatever stands above; "No smoking" is about a thing of its own. */
 const REFUSING = new Set(
-  "nein nee no non nö nope n na nvt ka nicht not niet pas false falsch faux 0 verboten interdit forbidden".split(
+  "nein nee no non none kein keine keinen geen aucun aucune nö nope n na nvt ka nicht not niet pas false falsch faux 0 verboten interdit forbidden".split(
     " ",
   ),
 );
@@ -221,20 +221,20 @@ function refuses(s: string): boolean {
   if (s.length > 60) return false;
   const words = s
     .toLowerCase()
-    .replace(/(?<!\p{L})(?:n[./] ?a|k\. ?a|n\. ?v\. ?t)(?!\p{L})/gu, (m) =>
+    // (a footnote)
+    .replace(/[¹²³⁴-⁹*]|(?<=\p{L}) ?\d\)$/gu, "")
+    .replace(/(?<!\p{L})(?:n ?[./] ?a|k\. ?a|n\. ?v\. ?t)(?!\p{L})/gu, (m) =>
       m.replace(/\P{L}/gu, ""),
     )
     .match(/[\p{L}\p{N}]+/gu);
   return (
-    !!words?.some((w) => REFUSING.has(w)) &&
-    words.every((w) => REFUSING.has(w) || BESIDE_NO.has(w)) &&
-    // ("N°")
-    !/n°/i.test(s)
+    !!words?.some((w) => REFUSING.has(w)) && words.every((w) => REFUSING.has(w) || BESIDE_NO.has(w))
   );
 }
 const deniedBy = (s: string) => ONLY_NO.test(s) || refuses(s);
 const ONLY_TICK = /^\P{L}*[✓✔✅☑]\P{L}*$/u;
-const answers = (s: string) => ANSWER.test(s) || ONLY_TICK.test(s) || refuses(s);
+const answers = (s: string) =>
+  ANSWER.test(s) || ONLY_TICK.test(s) || ONLY_CROSS.test(s) || refuses(s);
 const IS_YES = /^\P{L}*(ja|yes|oui|[jyo])(?!\p{L})|^\P{L}*[✓✔✅☑]\P{L}*$/iu;
 /** "○ ja", below what it is about. */
 const BOX_FIRST = /^\s*[☐□⬜◻▢○◯⚪]\s*(ja|yes|oui|nein|nee|no|non)(?!\p{L})/iu;

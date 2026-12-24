@@ -9,7 +9,7 @@ import type {
 } from "@openwebmap/shared/ask";
 import { fold } from "../extract/match.ts";
 import { fitting, readQuery, shorten } from "../query.ts";
-import { takeClock } from "./clock.ts";
+import { takeClock, tooLong } from "./clock.ts";
 import * as W from "./words.ts";
 
 /**
@@ -742,6 +742,19 @@ function merge(
     traits: [...old.traits.filter((t) => !more.traits.some((m) => m.id === t.id)), ...more.traits],
     nearby: [...old.nearby, ...more.nearby],
   };
+  // "heute bis 10 Uhr" after an evening at eight: nobody means until the next morning
+  const { at: from, until } = stop.time ?? {};
+  if (
+    stop.time &&
+    until &&
+    from &&
+    from !== "now" &&
+    !more.time?.at &&
+    tooLong(from, until, 12 * 60)
+  ) {
+    left.push(until);
+    delete stop.time.until;
+  }
   return {
     ...previous,
     stops: previous.stops.map((s, i) => (i === at ? stop : s)),
