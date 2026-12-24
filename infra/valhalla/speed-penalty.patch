@@ -1,0 +1,16 @@
+diff --git a/src/sif/dynamiccost.cc b/src/sif/dynamiccost.cc
+index 729513d..400887c 100644
+--- a/src/sif/dynamiccost.cc
++++ b/src/sif/dynamiccost.cc
+@@ -111,9 +111,10 @@ constexpr float kDefaultUseDistance = 0.f; // Default preference of using distan
+ // non-closure end
+ constexpr ranged_default_t<float> kClosureFactorRange{1.0f, kDefaultClosureFactor, 10.0f};
+ 
++// OpenWebMap: off. It sends cars with a top_speed of their own far round every fast motorway.
+ // Default speed penalty factor (increase the cost of an edge if the edge speed is faster than the top
+ // speed)
+-constexpr float kDefaultSpeedPenaltyFactor = 0.05f;
++constexpr float kDefaultSpeedPenaltyFactor = 0.f;
+ constexpr ranged_default_t<float> kSpeedPenaltyFactorRange{0.0f, kDefaultSpeedPenaltyFactor, 1.0f};
+ 
+ constexpr ranged_default_t<uint32_t> kFixedSpeedRange{0, baldr::kDisableFixedSpeed,
