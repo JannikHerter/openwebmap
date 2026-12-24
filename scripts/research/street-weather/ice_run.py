@@ -1,7 +1,8 @@
 """Iowa, winter 2025/26: road model on the forecast known a day before -> ice-model.npz"""
-import json, csv, math, numpy as np, time
+import sys, json, csv, math, numpy as np, time
 from road import run
-fc = json.load(open('iem/ia-fc.json')); geo = {f['id']: f['geometry']['coordinates'] for f in json.load(open('iem/IA.geojson'))['features']}; out = {}; t = time.time()
+S = sys.argv[1]
+fc = json.load(open(f'iem/{S.lower()}-fc.json')); geo = {f['id']: f['geometry']['coordinates'] for f in json.load(open(f'iem/{S}.geojson'))['features']}; out = {}; t = time.time()
 F = lambda a: np.array([np.nan if v is None else v for v in a], float)
 def fill(a): i = np.arange(len(a)); k = np.isfinite(a); return np.interp(i, i[k], a[k])
 for s, d in fc.items():
@@ -10,4 +11,4 @@ for s, d in fc.items():
     ph = np.where(SN*10/7 > P*.6, 3, np.where((T < 0) & (SN == 0), 5, np.where(SN > 0, 2, 1)))
     lon, lat = geo[s]; r = run(np.datetime64(d['time'][0], 'h'), T, Td, W, P, ph, SW, SD, lw, lat, lon, TClimG=10., NightOn=1., NightOff=11.)
     out[s] = np.stack([r[k] for k in ('tsurf', 'water', 'ice', 'snow', 'deposit', 'ice2')]+[T, Td, P, SN])
-np.savez_compressed('ice-model.npz', **out); print(len(out), 'stations', round(time.time()-t), 's', 'nan', np.mean([np.isnan(v[0]).mean() for v in out.values()]))
+np.savez_compressed(f'ice-model-{S}.npz', **out); print(len(out), 'stations', round(time.time()-t), 's', 'nan', np.mean([np.isnan(v[0]).mean() for v in out.values()]))
