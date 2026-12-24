@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use owm_store::{Job, PackId, Step, Stop, Store};
 
-use super::{Limits, Pack, Searcher, Session};
+use super::{Limits, Pack, Searcher, Session, Shelf};
 
 /// A search pack, opened by the first request that needs it.
 #[derive(Clone)]
@@ -13,15 +13,17 @@ pub struct SearchPack {
     id: PackId,
     limits: Limits,
     pack: Rc<OnceCell<Pack>>,
+    shelf: Rc<Shelf>,
 }
 
 impl SearchPack {
     pub fn new(id: PackId, limits: Limits) -> SearchPack {
-        SearchPack { id, limits, pack: Rc::default() }
+        SearchPack { id, limits, pack: Rc::default(), shelf: Rc::default() }
     }
 
     /// A request as the server gets it: `/api`, `/reverse`, and what stands after the "?".
     pub fn request(&self, path: &str, query: &str) -> Request {
+        self.shelf.tidy();
         let (path, query) = (path.to_string(), query.to_string());
         Request { pack: self.clone(), path, query, session: Session::default(), work: 0 }
     }
@@ -52,7 +54,7 @@ impl Request {
             }
         };
         let session = RefCell::new(std::mem::take(&mut self.session));
-        let searcher = Searcher { session, ..Searcher::new(pack, store) };
+        let searcher = Searcher { session, shelf: self.pack.shelf.clone(), ..Searcher::new(pack, store) };
         let answer = searcher.route(&self.path, &self.query);
         self.work = searcher.work.get();
         self.session = searcher.session.into_inner();
