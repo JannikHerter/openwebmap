@@ -141,7 +141,9 @@ while :; do sleep 0.1; done`;
         "--",
         "bash",
         "-c",
-        `echo $$ > ${jobPid}; sh -c "${cleanup}" > ${dir}/worker.log 2>&1; echo not reached`,
+        // Without a trap bash survives a SIGINT only once it waits for its child. One that
+        // comes between fork and wait kills it, and then there is no batch left to SIGTERM.
+        `trap : INT; echo $$ > ${jobPid}; sh -c "${cleanup}" > ${dir}/worker.log 2>&1; echo not reached`,
       ],
       { env: env(machine(15629)), stdio: "ignore", detached: outer },
     );
