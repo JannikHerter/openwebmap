@@ -180,7 +180,7 @@ fn across(rings: &[Vec<Spot>], y: u32) -> Option<Spot> {
         }
     }
     cuts.sort_by(f64::total_cmp);
-    let widest = cuts.chunks_exact(2).max_by(|a, b| (a[1] - a[0]).total_cmp(&(b[1] - b[0])))?;
+    let widest = cuts.as_chunks::<2>().0.iter().max_by(|a, b| (a[1] - a[0]).total_cmp(&(b[1] - b[0])))?;
     Some(Spot { x: ((widest[0] + widest[1]) / 2.0) as u32, y })
 }
 
@@ -233,7 +233,8 @@ impl Evidence {
         e.sort();
         for g in groups {
             let own = g.tags.first(&["name", "addr:street"]).map(|n| e.words.number(n));
-            let street = g.members.iter().filter(|m| &*m.1 == "street").find_map(|m| road_names.get(&m.0).copied());
+            let street =
+                g.members.iter().filter(|m| &*m.1 == "street").find_map(|m| road_names.get(&m.0).copied());
             let Some(name) = own.or(street) else { continue };
             for (id, role) in &g.members {
                 if matches!(&**role, "house" | "address" | "") {
@@ -271,14 +272,17 @@ impl Evidence {
         for (n, w) in self.witnesses.iter().enumerate() {
             self.witness_grid.add(w.bounds, n as u32);
         }
-        for grid in [&mut self.area_grid, &mut self.settlement_grid, &mut self.road_grid, &mut self.witness_grid] {
+        for grid in
+            [&mut self.area_grid, &mut self.settlement_grid, &mut self.road_grid, &mut self.witness_grid]
+        {
             grid.close();
         }
     }
 
     fn keys(&mut self, tags: &Tags) -> Vec<Word> {
         let names = tags.iter().filter(|(k, _)| is_name(k)).flat_map(|(_, v)| v.split(';'));
-        let mut keys: Vec<Word> = names.map(key).filter(|k| !k.is_empty()).map(|k| self.words.number(&k)).collect();
+        let mut keys: Vec<Word> =
+            names.map(key).filter(|k| !k.is_empty()).map(|k| self.words.number(&k)).collect();
         keys.sort_unstable();
         keys.dedup();
         keys
@@ -341,7 +345,19 @@ impl Evidence {
             _ => Vec::new(),
         };
         let bounds = Bounds::of(rings.iter().flatten().chain([&at])).unwrap_or(Bounds { min: at, max: at });
-        self.witnesses.push(Witness { id: t.id, at, rings, bounds, number, street, street_key, place, place_key, town, postcode });
+        self.witnesses.push(Witness {
+            id: t.id,
+            at,
+            rings,
+            bounds,
+            number,
+            street,
+            street_key,
+            place,
+            place_key,
+            town,
+            postcode,
+        });
     }
 
     /// The borders around a point, the largest first.
@@ -356,17 +372,21 @@ impl Evidence {
     /// a `share` of the distance to the centre (a small house is sure to be the address, a shopping centre isn't).
     pub fn witnesses_near(&self, p: Spot, metres: f64, share: f64) -> Vec<(f64, &Witness)> {
         let (reach, close) = (units(p, metres), units(p, 200.0).powi(2));
-        self.nearest(self.witness_grid.near(p, reach).into_iter().map(|n| &self.witnesses[n as usize]), reach, |w| {
-            let centre = distance2(p, w.at);
-            // (outlines only matter close by)
-            if w.rings.is_empty() || centre > close {
-                centre
-            } else if w.bounds.has(p) && inside(&w.rings, p) {
-                centre * share * share
-            } else {
-                lines_distance2(p, &w.rings).min(centre)
-            }
-        })
+        self.nearest(
+            self.witness_grid.near(p, reach).into_iter().map(|n| &self.witnesses[n as usize]),
+            reach,
+            |w| {
+                let centre = distance2(p, w.at);
+                // (outlines only matter close by)
+                if w.rings.is_empty() || centre > close {
+                    centre
+                } else if w.bounds.has(p) && inside(&w.rings, p) {
+                    centre * share * share
+                } else {
+                    lines_distance2(p, &w.rings).min(centre)
+                }
+            },
+        )
     }
 
     pub fn roads_near(&self, p: Spot, metres: f64) -> Vec<(f64, &Road)> {
@@ -378,7 +398,9 @@ impl Evidence {
 
     pub fn road_use(&self, road: &Road) -> RoadUse {
         match self.words.text(road.class) {
-            "motorway" | "motorway_link" | "corridor" | "crossing" | "raceway" | "bridleway" => RoadUse::Never,
+            "motorway" | "motorway_link" | "corridor" | "crossing" | "raceway" | "bridleway" => {
+                RoadUse::Never
+            }
             "cycleway" | "footway" | "path" | "steps" | "track" => RoadUse::Path,
             _ => RoadUse::Street,
         }
@@ -436,8 +458,11 @@ impl Evidence {
 
     /// The borders that are part of an address, with their role.
     pub fn parts<'a>(&self, country: &str, around: &[&'a Area]) -> Vec<(Role, &'a Area)> {
-        let mut parts: Vec<(Role, &Area)> =
-            around.iter().filter(|a| a.postcode.is_none()).filter_map(|a| Some((country::role(country, a.level)?, *a))).collect();
+        let mut parts: Vec<(Role, &Area)> = around
+            .iter()
+            .filter(|a| a.postcode.is_none())
+            .filter_map(|a| Some((country::role(country, a.level)?, *a)))
+            .collect();
         parts.sort_by_key(|p| p.0);
         parts
     }

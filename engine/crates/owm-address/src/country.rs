@@ -87,9 +87,9 @@ pub fn role(country: &str, level: u8) -> Option<Role> {
     })
 }
 
-/// How postcodes look: `9` is a digit, `A` a letter, everything else itself. From the Universal Postal Union's
-/// country sheets (https://www.upu.int/en/postal-solutions/programmes-services/addressing-solutions), and checked
-/// against the registers.
+/// How postcodes look: `9` is a digit, `A` a letter or, in Ireland, a digit, everything else itself. Each row agrees with
+/// the country's entry in https://chromium-i18n.appspot.com/ssl-address (Google's open address data), and with the
+/// registers where we have one.
 const POSTCODES: [(&str, &str); 44] = [
     ("ad", "AA999"),
     ("al", "9999"),
@@ -116,7 +116,7 @@ const POSTCODES: [(&str, &str); 44] = [
     ("li", "9999"),
     ("lt", "99999"),
     ("lu", "9999"),
-    ("lv", "9999"),
+    ("lv", "LV-9999"),
     ("mc", "99999"),
     ("md", "9999"),
     ("me", "99999"),
@@ -138,7 +138,7 @@ const POSTCODES: [(&str, &str); 44] = [
 ];
 
 /// A postcode as its country writes it, or `None` for something that can't be one. A country's sign in front
-/// ("L-1234", "LV-1050") is not part of it.
+/// ("L-1234") is not part of it, except in Latvia.
 pub fn postcode(country: &str, written: &str) -> Option<String> {
     let mut signs: Vec<char> =
         written.chars().filter(|c| c.is_ascii_alphanumeric()).map(|c| c.to_ascii_uppercase()).collect();
@@ -146,7 +146,7 @@ pub fn postcode(country: &str, written: &str) -> Option<String> {
         let written = written.trim();
         return (!written.is_empty() && !written.contains(';')).then(|| written.to_string());
     };
-    let wanted = shape.chars().filter(|c| c.is_ascii_alphanumeric()).count();
+    let wanted = shape.chars().filter(|c| matches!(c, '9' | 'A')).count();
     let letters_first = shape.starts_with('A');
     let sign = signs.iter().take_while(|c| c.is_ascii_alphabetic()).count();
     if !letters_first && sign > 0 && sign <= 2 && signs.len() == wanted + sign {
@@ -160,7 +160,6 @@ pub fn postcode(country: &str, written: &str) -> Option<String> {
     for place in shape.chars() {
         match place {
             '9' => out.push(signs.next().filter(char::is_ascii_digit)?),
-            // Ireland's and Britain's have places that take both
             'A' => out.push(signs.next()?),
             other => out.push(other),
         }
@@ -178,7 +177,9 @@ mod tests {
         assert_eq!(postcode("nl", "1012ab").as_deref(), Some("1012 AB"));
         assert_eq!(postcode("cz", "11000").as_deref(), Some("110 00"));
         assert_eq!(postcode("pl", "00-950").as_deref(), Some("00-950"));
-        assert_eq!(postcode("lv", "LV-1050").as_deref(), Some("1050"));
+        assert_eq!(postcode("lv", "LV-1050").as_deref(), Some("LV-1050"));
+        assert_eq!(postcode("lv", "1050").as_deref(), Some("LV-1050"));
+        assert_eq!(postcode("ie", "D02 X285").as_deref(), Some("D02 X285"));
         for wrong in ["", "123", "12345", "1234;1235", "12a4"] {
             assert_eq!(postcode("lu", wrong), None, "{wrong}");
         }

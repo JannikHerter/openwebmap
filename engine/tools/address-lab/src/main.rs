@@ -30,7 +30,9 @@ fn main() -> ExitCode {
         ["score", register, dump] => score(register, dump),
         ["roads", store] => roads(store),
         ["fit", register, store, country, dump, ref rules @ ..] => fit(register, store, country, dump, rules),
-        ["compare", register, store, country, dump] => compare(register, store, country, dump, "/dev/null", &[]),
+        ["compare", register, store, country, dump] => {
+            compare(register, store, country, dump, "/dev/null", &[])
+        }
         ["compare", register, store, country, dump, misses, ref rules @ ..] => {
             compare(register, store, country, dump, misses, rules)
         }
@@ -95,7 +97,9 @@ fn roads(store: &str) -> io::Result<()> {
 /// A row in one line, for reading.
 fn line(row: &Row) -> String {
     let mut out = format!("pc={}", row.postcode.as_deref().unwrap_or(""));
-    for (name, values) in FIELDS.iter().zip(&row.parts).filter(|(n, v)| !v.is_empty() && !["county", "state"].contains(n)) {
+    for (name, values) in
+        FIELDS.iter().zip(&row.parts).filter(|(n, v)| !v.is_empty() && !["county", "state"].contains(n))
+    {
         let mut values = values.clone();
         values.sort();
         values.dedup();
@@ -126,7 +130,8 @@ fn load(register: &str, store: &str, dump: &str) -> io::Result<Case> {
 }
 
 fn change(rules: &mut Rules, rule: &str) -> io::Result<()> {
-    let (name, value) = rule.split_once('=').ok_or_else(|| io::Error::other(format!("no value in {rule}")))?;
+    let (name, value) =
+        rule.split_once('=').ok_or_else(|| io::Error::other(format!("no value in {rule}")))?;
     let value: f64 = value.parse().map_err(io::Error::other)?;
     match name {
         "asked" => rules.asked = value as usize,
@@ -142,7 +147,7 @@ fn fit(register: &str, store: &str, country: &str, dump: &str, set: &[&str]) -> 
     let Case { register, rows, things, evidence } = load(register, store, dump)?;
     let by_id: HashMap<Id, &Thing> = things.iter().map(|t| (t.id, t)).collect();
     // houses mostly say themselves where they are: a tenth of them is plenty
-    let few = |n: usize, row: &Row| !held_back(row.at) && (row.sort != Sort::House || n % 10 == 0);
+    let few = |n: usize, row: &Row| !held_back(row.at) && (row.sort != Sort::House || n.is_multiple_of(10));
     let list: Vec<(&Id, &Row)> = rows.iter().enumerate().filter(|(n, r)| few(*n, r.1)).map(|r| r.1).collect();
     let mut settings = vec!["asked=5".to_string()];
     for rule in set {
@@ -171,7 +176,14 @@ fn fit(register: &str, store: &str, country: &str, dump: &str, set: &[&str]) -> 
 }
 
 /// Asks our rules about every object of the dump the register knows something about, and scores both.
-fn compare(register: &str, store: &str, country: &str, dump: &str, misses: &str, set: &[&str]) -> io::Result<()> {
+fn compare(
+    register: &str,
+    store: &str,
+    country: &str,
+    dump: &str,
+    misses: &str,
+    set: &[&str],
+) -> io::Result<()> {
     let start = Instant::now();
     let Case { register, rows, things, evidence } = load(register, store, dump)?;
     let by_id: HashMap<Id, &Thing> = things.iter().map(|t| (t.id, t)).collect();
@@ -239,7 +251,10 @@ fn compare(register: &str, store: &str, country: &str, dump: &str, misses: &str,
             )?;
         }
     }
-    eprintln!("answers, {:.1} s; {gone} objects of the dump aren't in the store", start.elapsed().as_secs_f64());
+    eprintln!(
+        "answers, {:.1} s; {gone} objects of the dump aren't in the store",
+        start.elapsed().as_secs_f64()
+    );
     for (name, [theirs, ours]) in ["seen", "held back"].iter().zip(&tables) {
         println!("{name:24}      n     dump %     ours %");
         for ((sort, field), a) in theirs.iter().filter(|(_, s)| s.all() > 0) {
