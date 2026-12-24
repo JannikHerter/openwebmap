@@ -63,6 +63,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "owm-map"
+version = "0.1.0"
+
+[[package]]
 name = "owm-search"
 version = "0.1.0"
 dependencies = [
