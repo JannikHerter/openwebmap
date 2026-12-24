@@ -37,7 +37,8 @@
 # the request pass, and so does none: with the container stopped or stuck the map works without
 # limits (the second upstream, below, always says yes).
 #
-# It learns the client's address and what the price depends on, nothing else: no other header,
+# It learns the client's address, what the price depends on and whether somebody waits for the
+# answer (X-Owm-Lane, below), nothing else: no other header,
 # and not what somebody searches for.
 #   args: what is asked, and the header with what the price depends on
 (limit) {
@@ -47,6 +48,7 @@
 		header_up -*
 		header_up X-Client-IP {client_ip}
 		header_up {args[1]} {args[2]}
+		header_up X-Owm-Lane {header.X-Owm-Lane}
 		lb_policy first
 		lb_try_duration 1s
 		lb_try_interval 10ms

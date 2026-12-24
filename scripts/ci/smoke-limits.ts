@@ -75,6 +75,7 @@ try {
     "x-question": "e30=",
     cookie: "a=b",
     "accept-language": "nl",
+    "x-owm-lane": "background",
   });
   const { what, headers } = asked[0] ?? { what: "", headers: {} };
   check(
@@ -92,7 +93,8 @@ try {
     !!headers["x-client-ip"] && headers["x-client-ip"] !== "198.51.100.1",
     headers,
   );
-  const known = /^(host|user-agent|accept-encoding|connection|x-client-ip|x-question)$/;
+  check("and that nobody waits for it", headers["x-owm-lane"] === "background", headers);
+  const known = /^(host|user-agent|accept-encoding|connection|x-client-ip|x-question|x-owm-lane)$/;
   const others = Object.keys(headers).filter((h) => !known.test(h));
   check("and nothing else", !others.length && headers["user-agent"] !== "node", headers);
   check(

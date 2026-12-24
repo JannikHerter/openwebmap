@@ -29,7 +29,7 @@ Options looked at:
 - **`geocoder limits` runs as a container of its own** (`limits`, `apps/geocoder/src/limits.rs`). Before the
   gateway passes on a request to `/api/route`, `/api/search` or `/tiles`, it asks this service with the
   client's address and what the price depends on: the question to the router, the length of a line to
-  follow, or a tile's byte range. Not what somebody searches for.
+  follow, or a tile's byte range, and whether the app marked it as a search nobody waits for. Not what somebody searches for.
 - **A client has three buckets of points**, one each for routing, search and tiles. A request takes out its
   price, and points come back every second:
 
@@ -43,6 +43,9 @@ Options looked at:
   area and not with the length, so the price does too ([measured](../research/2026-12-long-routes.md)). A ride that the router has no
   [lower bounds](0023-lower-bounds-for-long-routes.md) for costs up to five times as much as others: one much slower or faster than usual, or weighed another
   way. A question the service can't read costs 1,000, so that there is no cheap way round the price.
+- **Searches nobody waits for** (`X-Owm-Lane`: the times on the other tabs, other ways to ride) leave a third of the
+  routing points for the ones somebody does. A long ride at a rider's own speed costs up to 670, and the app asks for up to
+  five more in the background.
 - **Above that the answer is 429** with `Retry-After`, from the gateway, before the router hears of it. The
   apps say that there were too many requests from this connection, not that the service is down. Pieces of the
   map wait the time the server names and are then asked for again.
@@ -87,6 +90,10 @@ The script got 599 routes and 46,903 refusals, and none of the 25 people's 4,240
 - A script still gets a lot: all of the router for its first seconds (3,000 points are 60 s of one thread), then a
   third of it. Three such clients at once still make routing slow. The limits can be changed without a new
   version (`LIMIT_ROUTE`, `LIMIT_SEARCH`, `LIMIT_TILES`).
+- The price is an estimate from the question. Where a car's destination can't be reached (closed off, a private road), the
+  router looks at up to 500,000 roads before it gives up ([ADR 0023](0023-lower-bounds-for-long-routes.md)), which takes 0.5 to 3 s of a
+  thread _(estimate)_ and costs as little as any short route. Somebody who builds such questions on purpose can still keep the
+  router busy. That has to be solved in the router, for example with a patience that grows with the distance.
 - This isn't protection against an attack from many addresses, or with thousands of open connections.
   There is no limit on how many downloads one client runs at the same time either.
 - Behind a proxy the gateway doesn't trust, or Docker's userland proxy, all visitors would share one client's

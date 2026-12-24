@@ -93,7 +93,9 @@ impl Limiter {
     }
 
     /// Takes `cost` points of the client's, or says in how many seconds there are enough. `now` in ms.
-    pub fn take(&self, client: &str, kind: Kind, cost: f64, now: u64) -> Result<(), u64> {
+    /// A search that nobody waits for leaves a third for the ones somebody does: the times on the other
+    /// tabs and the search for other ways to ride can't use up what the next route needs.
+    pub fn take(&self, client: &str, kind: Kind, cost: f64, background: bool, now: u64) -> Result<(), u64> {
         let who = network(client);
         if !self.private_too && matches!(who, Client::Address(a) if is_private(a)) {
             return Ok(());
@@ -107,13 +109,14 @@ impl Limiter {
         }
         let bucket = &mut state.clients.entry(key).or_default()[i];
         let used = bucket.used(a, now);
+        let room = if background { a.burst * 2.0 / 3.0 } else { a.burst };
         // one that costs more than there ever is needs a full bucket
-        let cost = cost.min(a.burst);
+        let cost = cost.min(room);
         // (not kept as `used`: a refused request changes nothing)
-        if used + cost > a.burst {
+        if used + cost > room {
             state.refused[i] += 1;
             state.refused_clients.insert(key);
-            return Err(((used + cost - a.burst) / a.per_second).ceil().max(1.0) as u64);
+            return Err(((used + cost - room) / a.per_second).ceil().max(1.0) as u64);
         }
         *bucket = Bucket { used: used + cost, at: now };
         Ok(())
@@ -193,6 +196,8 @@ struct Question {
     #[serde(default)]
     costing_options: Options,
     linear_cost_factors: Option<IgnoredAny>,
+    exclude_polygons: Option<IgnoredAny>,
+    avoid_polygons: Option<IgnoredAny>,
 }
 
 #[derive(Default, Deserialize)]
@@ -249,7 +254,8 @@ impl Ride {
         // (as in costingOptions of apps/web's valhalla.ts)
         let (speed, weights) = match (self.bicycle_type.as_deref(), self.use_hills) {
             (None | Some("Hybrid"), None) => (18.0, [None, None, None]),
-            (Some("Hybrid"), Some(_)) => (22.0, [None, Some(0.8), None]),
+            // (without a speed it is the city bike's: too slow for the e-bike's bounds)
+            (Some("Hybrid"), Some(_)) if self.cycling_speed.is_some() => (22.0, [None, Some(0.8), None]),
             (Some("Road"), _) => (25.0, [Some(0.6), None, None]),
             (Some("Mountain"), _) => (16.0, [None, None, Some(0.0)]),
             _ => return false,
@@ -257,7 +263,8 @@ impl Ride {
         self.others.is_empty()
             && [self.use_roads, self.use_hills, self.avoid_bad_surfaces] == weights
             && self.use_ferry.unwrap_or(0.5) <= 0.5
-            && (0.85..=1.4).contains(&(self.cycling_speed.unwrap_or(speed) / speed))
+            // (0.85 to 1.4 there, in single precision)
+            && (0.851..=1.399).contains(&(self.cycling_speed.unwrap_or(speed) / speed))
     }
 }
 
@@ -278,8 +285,9 @@ fn matrix(costing: &str, from: &[Place], to: &[Place]) -> f64 {
 fn routing(action: &str, question: &str) -> f64 {
     let read = decode(question).and_then(|json| serde_json::from_slice::<Question>(&json).ok());
     let Some(q) = read else { return UNREADABLE };
-    // (weights for roads of one's own: the apps have none, and the router has no lower bounds then)
-    if q.linear_cost_factors.is_some() {
+    // What no app asks for and makes a short route a long search: weights for single roads (no lower
+    // bounds then), and an area closed off, which the router looks for a way into.
+    if [q.linear_cost_factors, q.exclude_polygons, q.avoid_polygons].iter().any(Option::is_some) {
         return UNREADABLE;
     }
     let costing = q.costing.as_deref().unwrap_or("");
@@ -377,7 +385,8 @@ pub fn serve(limiter: Limiter, addr: &str) -> std::io::Result<()> {
         let Some((kind, points)) = cost(req) else {
             return (404, server::error_body("not found"), String::new());
         };
-        match limiter.take(req.header("x-client-ip").unwrap_or(""), kind, points, ms()) {
+        let background = req.header("x-owm-lane").is_some_and(|lane| lane.starts_with("background"));
+        match limiter.take(req.header("x-client-ip").unwrap_or(""), kind, points, background, ms()) {
             Ok(()) => (200, String::new(), String::new()),
             // the gateway hands this to the client as it is
             Err(seconds) => (
@@ -402,23 +411,23 @@ mod tests {
     #[test]
     fn a_bucket_empties_by_cost_and_fills_by_the_second() {
         let l = limiter();
-        assert_eq!(l.take("203.0.113.5", Kind::Route, 6.0, 0), Ok(()));
+        assert_eq!(l.take("203.0.113.5", Kind::Route, 6.0, false, 0), Ok(()));
         // 4 left: 6 more in two seconds, and until then the client loses nothing by asking
-        assert_eq!(l.take("203.0.113.5", Kind::Route, 6.0, 0), Err(2));
-        assert_eq!(l.take("203.0.113.5", Kind::Route, 6.0, 1900), Err(1));
-        assert_eq!(l.take("203.0.113.5", Kind::Route, 6.0, 2000), Ok(()));
+        assert_eq!(l.take("203.0.113.5", Kind::Route, 6.0, false, 0), Err(2));
+        assert_eq!(l.take("203.0.113.5", Kind::Route, 6.0, false, 1900), Err(1));
+        assert_eq!(l.take("203.0.113.5", Kind::Route, 6.0, false, 2000), Ok(()));
         // others, and the same client's searches, have their own
-        assert_eq!(l.take("203.0.113.6", Kind::Route, 10.0, 2000), Ok(()));
-        assert_eq!(l.take("203.0.113.5", Kind::Search, 10.0, 2000), Ok(()));
+        assert_eq!(l.take("203.0.113.6", Kind::Route, 10.0, false, 2000), Ok(()));
+        assert_eq!(l.take("203.0.113.5", Kind::Search, 10.0, false, 2000), Ok(()));
         // dearer than a full bucket: once it is full
-        assert_eq!(l.take("203.0.113.7", Kind::Route, 99.0, 0), Ok(()));
-        assert_eq!(l.take("203.0.113.7", Kind::Route, 99.0, 0), Err(10));
+        assert_eq!(l.take("203.0.113.7", Kind::Route, 99.0, false, 0), Ok(()));
+        assert_eq!(l.take("203.0.113.7", Kind::Route, 99.0, false, 0), Err(10));
     }
 
     #[test]
     fn a_client_is_an_ipv4_address_or_an_ipv6_64() {
         let l = limiter();
-        let full = |client: &str| l.take(client, Kind::Tiles, 10.0, 0).is_err();
+        let full = |client: &str| l.take(client, Kind::Tiles, 10.0, false, 0).is_err();
         assert!(!full("2001:db8:1:2::1"));
         assert!(full("2001:db8:1:2:ffff::9"));
         assert!(!full("2001:db8:1:3::1"));
@@ -434,27 +443,27 @@ mod tests {
         let private =
             ["127.0.0.1", "::1", "192.168.1.2", "172.18.0.1", "fd00::1", "fe80::1%eth0", "::ffff:10.0.0.1"];
         for client in private {
-            assert_eq!(limiter().take(client, Kind::Search, 11.0, 0), Ok(()));
+            assert_eq!(limiter().take(client, Kind::Search, 11.0, false, 0), Ok(()));
             let l = limiter();
-            l.take(client, Kind::Search, 10.0, 0).unwrap();
-            assert!(l.take(client, Kind::Search, 1.0, 0).is_err(), "{client}");
+            l.take(client, Kind::Search, 10.0, false, 0).unwrap();
+            assert!(l.take(client, Kind::Search, 1.0, false, 0).is_err(), "{client}");
             let dev = Limiter::new([TEN; 3], false);
             for _ in 0..3 {
-                assert_eq!(dev.take(client, Kind::Search, 10.0, 0), Ok(()));
+                assert_eq!(dev.take(client, Kind::Search, 10.0, false, 0), Ok(()));
             }
         }
         let dev = Limiter::new([TEN; 3], false);
-        dev.take("203.0.113.5", Kind::Search, 10.0, 0).unwrap();
-        assert!(dev.take("203.0.113.5", Kind::Search, 1.0, 0).is_err());
+        dev.take("203.0.113.5", Kind::Search, 10.0, false, 0).unwrap();
+        assert!(dev.take("203.0.113.5", Kind::Search, 1.0, false, 0).is_err());
     }
 
     #[test]
     fn forgets_a_client_once_its_buckets_are_full_and_logs_only_counts() {
         let l = limiter();
-        l.take("203.0.113.5", Kind::Route, 10.0, 0).unwrap();
-        l.take("203.0.113.5", Kind::Search, 1.0, 0).unwrap();
+        l.take("203.0.113.5", Kind::Route, 10.0, false, 0).unwrap();
+        l.take("203.0.113.5", Kind::Search, 1.0, false, 0).unwrap();
         for _ in 0..3 {
-            l.take("203.0.113.5", Kind::Route, 5.0, 0).unwrap_err();
+            l.take("203.0.113.5", Kind::Route, 5.0, false, 0).unwrap_err();
         }
         let line = l.sweep(9_999).unwrap();
         assert_eq!(line, "refused in the last minute: route 3, search 0, tiles 0 (clients: 1)");
@@ -467,7 +476,7 @@ mod tests {
     fn made_up_networks_dont_fill_the_memory() {
         let l = limiter();
         for i in 0..MAX_CLIENTS as u32 + 10 {
-            l.take(&Ipv4Addr::from_bits(0x5000_0000 + i).to_string(), Kind::Tiles, 1.0, 0).unwrap();
+            l.take(&Ipv4Addr::from_bits(0x5000_0000 + i).to_string(), Kind::Tiles, 1.0, false, 0).unwrap();
         }
         assert_eq!(l.len(), MAX_CLIENTS);
     }
@@ -525,11 +534,14 @@ mod tests {
         for other in [
             r#""bicycle_type":"Hybrid","cycling_speed":8"#,
             r#""bicycle_type":"Hybrid","use_roads":1"#,
+            r#""bicycle_type":"Hybrid","use_hills":0.8"#,
             r#""shortest":true"#,
         ] {
             assert_eq!(ride(&format!(r#""costing_options":{{"bicycle":{{{other}}}}}"#)), 79.0, "{other}");
         }
-        assert_eq!(ride(r#""linear_cost_factors":[]"#), UNREADABLE);
+        for odd in [r#""linear_cost_factors":[]"#, r#""exclude_polygons":[]"#] {
+            assert_eq!(ride(odd), UNREADABLE, "{odd}");
+        }
         // more than a route: a matrix, an area, the best order
         let places = r#"[{"lat":50,"lon":7},{"lat":50.1,"lon":7},{"lat":50,"lon":7.1}]"#;
         let matrix = |n: usize| {
@@ -546,7 +558,10 @@ mod tests {
         };
         assert_eq!(points("isochrone", &area(10)), 10.0);
         assert_eq!(points("isochrone", &area(60)), 40.0);
-        assert_eq!(points("optimized_route", &format!(r#"{{"locations":{places},"costing":"auto"}}"#)).round(), 18.0);
+        assert_eq!(
+            points("optimized_route", &format!(r#"{{"locations":{places},"costing":"auto"}}"#)).round(),
+            18.0
+        );
         // no cheap way round the price
         for odd in ["", "{", r#"{"locations":[{"lat":"50","lon":7}]}"#, r#"{"locations":[],"locations":[]}"#]
         {
@@ -602,7 +617,7 @@ mod tests {
         let mut most = [0.0f64; 3];
         let mut refused = 0;
         for (at, kind, points) in all {
-            refused += l.take("203.0.113.5", kind, points, at).is_err() as usize;
+            refused += l.take("203.0.113.5", kind, points, false, at).is_err() as usize;
             let state = l.state.lock().unwrap();
             let a = &AMOUNTS[kind as usize];
             let used = state.clients.values().map(|b| b[kind as usize].used(a, at)).fold(0.0, f64::max);
@@ -624,10 +639,27 @@ mod tests {
             assert_eq!(refused, 0, "{who}");
             assert!(most.iter().all(|&m| m < 0.25), "{who}: {most:?}");
         }
-        // the dearest thing the apps ask for, a ride of 440 km, again and again
-        let far = r#"{"locations":[{"lat":50,"lon":7},{"lat":53.957,"lon":7}],"costing":"bicycle"}"#;
-        let rides = (0..150).map(|i| (i * 4_000, Kind::Route, points("route", far))).collect();
-        assert_eq!(crowd(1, &[rides], 1, 0).0, 0);
+        // the dearest rides: of 440 km, and just under 300 km at a speed without lower bounds. With all the
+        // app asks in the background, and again and again with other options
+        let ride = |km: f64, speed: u32| {
+            let to = 50.0 + km / 111.195;
+            points(
+                "route",
+                &format!(
+                    r#"{{"locations":[{{"lat":50,"lon":7}},{{"lat":{to},"lon":7}}],"costing":"bicycle","costing_options":{{"bicycle":{{"cycling_speed":{speed}}}}}}}"#
+                ),
+            )
+        };
+        for (cost, extras) in [(ride(440.0, 18), 0), (ride(290.0, 15), 7)] {
+            let l = Limiter::new(AMOUNTS, true);
+            for i in 0..10 {
+                let now = i * 10_000;
+                assert_eq!(l.take("203.0.113.5", Kind::Route, cost, false, now), Ok(()), "{cost} {i}");
+                for _ in 0..extras {
+                    let _ = l.take("203.0.113.5", Kind::Route, cost, true, now + 5_000);
+                }
+            }
+        }
         // one address for many (a mobile network's, a school's), all starting within a minute:
         // 15 people who never pause, 20 who look at what they found for two minutes in between. A third of
         // them plan rides of 160 km, with all the searches for other ways that the app adds
@@ -650,10 +682,10 @@ mod tests {
         // 200 routes across the country a second, for ten minutes
         let asked = 120_000;
         let answered =
-            (0..asked).filter(|i| l.take("203.0.113.5", Kind::Route, route, i * 5).is_ok()).count();
+            (0..asked).filter(|i| l.take("203.0.113.5", Kind::Route, route, false, i * 5).is_ok()).count();
         let share = (AMOUNTS[0].burst + 600.0 * AMOUNTS[0].per_second) / route;
         assert!((answered as f64 - share).abs() < 2.0, "{answered} of {asked}, {share}");
         // meanwhile somebody else has everything
-        assert_eq!(l.take("203.0.113.6", Kind::Route, AMOUNTS[0].burst, 600_000), Ok(()));
+        assert_eq!(l.take("203.0.113.6", Kind::Route, AMOUNTS[0].burst, false, 600_000), Ok(()));
     }
 }
