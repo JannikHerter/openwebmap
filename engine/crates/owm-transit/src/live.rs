@@ -12,28 +12,23 @@ pub struct Step {
     pub pos: u16,
     pub arrival: i16,
     pub departure: i16,
-    /// doesn't stop here
-    pub skipped: bool,
-    /// stops nowhere after this: only for who gets off
-    pub ends: bool,
+    /// bit 0: nobody gets on here, bit 1: nobody gets off (the bits of `Column::flags`). Both: it doesn't stop.
+    pub closed: u8,
+    /// what goes on from here doesn't run: nobody rides past this stop, though the vehicle's later trips may run
+    pub apart: bool,
 }
 
 impl Change {
-    /// How late it comes to a stop and leaves it, and whether it skips it.
-    pub fn at(&self, pos: u16) -> (i16, i16, bool) {
+    /// How late it comes to a stop and leaves it, and what isn't possible there (`Step::closed`).
+    pub fn at(&self, pos: u16) -> (i16, i16, u8) {
         let i = self.steps.partition_point(|s| s.pos < pos);
         match self.steps.get(i) {
-            Some(s) if s.pos == pos => (s.arrival, s.departure, s.skipped),
-            _ => i.checked_sub(1).map_or((0, 0, false), |i| {
+            Some(s) if s.pos == pos => (s.arrival, s.departure, s.closed),
+            _ => i.checked_sub(1).map_or((0, 0, 0), |i| {
                 let late = self.steps[i].departure;
-                (late, late, false)
+                (late, late, 0)
             }),
         }
-    }
-
-    /// Whether nobody gets on there any more: it doesn't run, doesn't stop there or doesn't go on.
-    pub fn no_departure(&self, pos: u16) -> bool {
-        self.steps.is_empty() || self.steps.iter().any(|s| s.pos == pos && (s.skipped || s.ends))
     }
 }
 
@@ -131,18 +126,18 @@ impl Live {
             let mut steps = Vec::new();
             let (mut pos, mut late) = (0u16, 0i16);
             for _ in 0..r.count()? {
-                // bit 0: skipped, bit 1: leaves with another delay than it comes with, bit 2: ends
+                // bits 0 and 1: closed, bit 2: apart, bit 3: leaves with another delay than it comes with
                 let head = r.varint()?;
-                pos = pos.checked_add((head >> 3).try_into().ok()?)?;
+                pos = pos.checked_add((head >> 4).try_into().ok()?)?;
                 let arrival = late.checked_add(r.signed()?.try_into().ok()?)?;
-                let more = if head & 2 != 0 { r.signed()?.try_into().ok()? } else { 0 };
+                let more = if head & 8 != 0 { r.signed()?.try_into().ok()? } else { 0 };
                 late = arrival.checked_add(more)?;
                 steps.push(Step {
                     pos,
                     arrival,
                     departure: late,
-                    skipped: head & 1 != 0,
-                    ends: head & 4 != 0,
+                    closed: head as u8 & 3,
+                    apart: head & 4 != 0,
                 });
             }
             changes.push(Change { line, trip, day, steps });
@@ -181,10 +176,10 @@ impl Live {
                 let more = s.departure as i64 - s.arrival as i64;
                 put_varint(
                     &mut out,
-                    ((s.pos - pos) as u64) << 3
-                        | (s.ends as u64) << 2
-                        | ((more != 0) as u64) << 1
-                        | s.skipped as u64,
+                    ((s.pos - pos) as u64) << 4
+                        | ((more != 0) as u64) << 3
+                        | (s.apart as u64) << 2
+                        | s.closed as u64,
                 );
                 put_varint(&mut out, zigzag(s.arrival as i64 - late));
                 if more != 0 {
@@ -216,15 +211,15 @@ mod tests {
     #[test]
     fn news_come_back_as_they_were_written() {
         let step =
-            |pos, arrival, departure, skipped| Step { pos, arrival, departure, skipped, ends: skipped };
+            |pos, arrival, departure, closed| Step { pos, arrival, departure, closed, apart: closed == 1 };
         let change = |line, trip, day, steps| Change { line, trip, day, steps };
         let live = Live::new(
             5,
             1000,
             vec![
-                change(9, 2, 1, vec![step(3, 5, 4, false), step(8, 4, 4, true)]),
+                change(9, 2, 1, vec![step(3, 5, 4, 1), step(8, 4, 4, 3)]),
                 change(9, 2, 0, vec![]),
-                change(4, 70, 2, vec![step(0, -3, 0, false)]),
+                change(4, 70, 2, vec![step(0, -3, 0, 0)]),
             ],
             crate::lines::tests::block(crate::EXTRA),
             vec![(9, 2, 1, 8, "12a".into()), (4, 70, 2, 3, "1".into())],
