@@ -51,9 +51,13 @@ function configFor(dir: string): Config {
 
 /** Builds Valhalla's graph of the roads in a folder: tiles, both archives, valhalla.json. */
 export function buildReal(roads: Roads, dir: string): Record<string, number> {
+  const osm = osmPbf(roads);
+  const file = join(dir, "country.osm.pbf");
+  // the same roads as last time
+  if (existsSync(join(dir, "traffic.tar")) && readFileSync(file).equals(osm)) return {};
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(join(dir, "tiles"), { recursive: true });
-  writeFileSync(join(dir, "country.osm.pbf"), osmPbf(roads));
+  writeFileSync(file, osm);
   const config = join(dir, "valhalla.json");
   writeFileSync(config, JSON.stringify(configFor(dir), null, 1));
   const took: Record<string, number> = {};
@@ -94,5 +98,3 @@ export function extract(dir: string): void {
   });
   writeFileSync(join(dir, "traffic.tar"), buildTar(speeds));
 }
-
-export const built = (dir: string) => existsSync(join(dir, "valhalla_tiles.tar"));

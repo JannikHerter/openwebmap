@@ -456,7 +456,7 @@ export class World {
     const code = /"error_code":(\d+)/.exec(new TextDecoder().decode(answer.body))?.[1];
     this.rules.check(
       "pages-ask-properly",
-      pathname.startsWith("/api/route/") && ["171", "442", "443"].includes(code ?? ""),
+      pathname.startsWith("/api/route/") && ["171", "442", "443", "444"].includes(code ?? ""),
       `${pathname}|${answer.status}|${code}`,
       () =>
         `${request.method} ${pathname} was refused with ${answer.status} (${code ?? "no code"}): ${new TextDecoder().decode(request.body ?? new Uint8Array()).slice(0, 300)}`,

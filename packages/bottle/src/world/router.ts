@@ -17,7 +17,7 @@ import { type Edge, type Graph, lonLat, metres, type Spot, spotOf } from "./road
  * - it opens `traffic.tar` when it starts and keeps that file, also when another takes its name;
  * - a place from which less than 50 junctions can be reached (an island, a village behind a closure)
  *   gets the nearest road elsewhere too, so a trip may begin or end far from it;
- * - its error codes (171 no road near, 442 no path, 443 no exact match).
+ * - its error codes (171 no road near, 442 no path, 443 no exact match, 444 no match).
  *
  * How true it is to the real one is measured apart (docs: packages/bottle/README.md).
  */
@@ -62,7 +62,7 @@ export class Router {
         case "/trace_attributes":
           return json(this.traceAttributes(body));
         case "/trace_route":
-          return json({ matchings: [] });
+          return json(this.traceRoute(body));
         case "/locate":
           return json(this.locate(body));
         default:
@@ -426,21 +426,65 @@ export class Router {
 
   // --- matching a line to the roads --------------------------------------------------------
 
+  /** The roads under a line, in pieces where it breaks. */
   // biome-ignore lint/suspicious/noExplicitAny: Valhalla's request
-  private traceAttributes(body: any): object {
-    const exact = !!body.encoded_polyline && body.shape_match !== "map_snap";
+  private under(body: any): Step[][] {
     const line: Spot[] = (
       body.encoded_polyline
         ? decodePolyline(body.encoded_polyline, 6)
         : body.shape.map((p: { lon: number; lat: number }): Position => [p.lon, p.lat])
     ).map(spotOf);
     const mode = modeOf(body.costing);
-    const radius = exact ? 6 : (body.trace_options?.search_radius ?? 40);
-    const steps = this.match(line, radius, mode, body.trace_options?.breakage_distance ?? 2000);
-    if (!steps.length)
-      throw exact
-        ? new Refusal(443, "Exact route match algorithm failed to find path")
-        : new Refusal(171, "No suitable edges near location");
+    if (body.shape_match !== "map_snap") {
+      const exact = this.pieces(line, 6, mode, Number.POSITIVE_INFINITY);
+      const total = line.slice(1).reduce((sum, p, i) => sum + metres(line[i] as Spot, p), 0);
+      const found = (exact[0] ?? []).reduce((sum, s) => sum + s.lengthM, 0);
+      if (exact.length === 1 && Math.abs(found - total) <= Math.max(5, total * 0.01)) return exact;
+      if (body.shape_match === "edge_walk")
+        throw new Refusal(443, "Exact route match algorithm failed to find path");
+    }
+    const { search_radius = 40, breakage_distance = 2000 } = body.trace_options ?? {};
+    // an exact line may run over a road that is closed now, a snapped one breaks there
+    const cost = this.costs(body, mode);
+    const open = this.pieces(line, search_radius, mode, breakage_distance).flatMap((steps) => {
+      const parts: Step[][] = [[]];
+      for (const s of steps)
+        if (cost(s.edge, 0)) parts.at(-1)?.push(s);
+        else parts.push([]);
+      return parts.filter((part) => part.length);
+    });
+    if (!open.length) throw new Refusal(444, "Map Match algorithm failed to find path");
+    return open;
+  }
+
+  /** The time a line takes. Further pieces of it are `alternates`. */
+  // biome-ignore lint/suspicious/noExplicitAny: Valhalla's request
+  private traceRoute(body: any): object {
+    const pieces = this.under(body);
+    // (with `lanes` in its steps where OSM has them: the country has none)
+    if (body.format === "osrm") return { matchings: pieces.map(() => ({ legs: [{ steps: [] }] })) };
+    const mode = modeOf(body.costing);
+    const costing = body.costing ?? "auto";
+    const open = { ...body.costing_options?.[costing], ignore_closures: true };
+    const cost = this.costs({ ...body, costing_options: { [costing]: open } }, mode);
+    const trips = pieces.map((steps) => {
+      let seconds = 0;
+      const leg = steps.map(({ edge, from, to }) => {
+        const timed = step(edge, from, to, cost, seconds);
+        seconds += timed.seconds;
+        return timed;
+      });
+      const ends = [placeOn(leg[0]?.edge.shape as Spot[], leg[0]?.from as number)];
+      ends.push(placeOn(leg.at(-1)?.edge.shape as Spot[], leg.at(-1)?.to as number));
+      const locations = ends.map(lonLat).map(([lon, lat]) => ({ lon, lat }));
+      return { trip: this.describe({ legs: [leg] }, { ...body, locations }, mode) };
+    });
+    return { ...trips[0], ...(trips.length > 1 && { alternates: trips.slice(1) }) };
+  }
+
+  // biome-ignore lint/suspicious/noExplicitAny: Valhalla's request
+  private traceAttributes(body: any): object {
+    const steps = this.under(body).flat();
     const wanted: string[] | undefined = body.filters?.attributes;
     const wants = (name: string) => !wanted || wanted.includes(name);
     const speeds = wants("edge.speeds_non_faded") ? this.liveSpeeds() : undefined;
@@ -473,7 +517,8 @@ export class Router {
           sidewalk: "both",
           speeds_non_faded: speeds && {
             no_flow: edge.speedKph,
-            ...(now !== undefined && { current_flow: now }),
+            // (a closed road has none)
+            ...(now && { current_flow: now }),
           },
         };
         return Object.fromEntries(
@@ -485,6 +530,10 @@ export class Router {
 
   /** The likeliest way along the points: near them, and not much longer than from one to the next. */
   match(points: Spot[], radius: number, mode: Mode, breakage: number): Step[] {
+    return this.pieces(points, radius, mode, breakage).flat();
+  }
+
+  private pieces(points: Spot[], radius: number, mode: Mode, breakage: number): Step[][] {
     const kept = points.filter((p, i) => {
       if (i === 0 || i === points.length - 1) return true;
       return metres(p, points[i - 1] as Spot) >= 1;
@@ -533,7 +582,7 @@ export class Router {
       last = point;
     }
     finish();
-    return pieces.flat();
+    return pieces;
   }
 }
 
@@ -621,7 +670,7 @@ function joined(steps: Step[]): Step[] {
     } else out.push({ ...s });
   }
   // an edge only touched at its very end or start
-  const real = out.filter((s) => s.lengthM > 0.01);
+  const real = out.filter((s, i) => s.lengthM > (i === 0 || i === out.length - 1 ? 1 : 0.01));
   return real.length ? real : out.slice(0, 1);
 }
 
