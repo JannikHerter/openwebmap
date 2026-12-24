@@ -101,11 +101,12 @@ fn main() {
     }
     let counts = Learner::load(&args[1]);
     let learned = Model::learned(&counts);
-    let naive = Model::Point { buffer: 0, tight: 0.02, usual: Vec::new() };
+    let naive = Model::Point { buffer: 0, tight: 0.02, usual: Vec::new(), wary: None };
     let guess = Model::guessed();
-    let buffers: Vec<Model> = [(0, 0.02), (120, 0.02), (300, 0.02), (0, 0.1), (0, 0.25), (0, 0.5)].map(|(buffer, tight)| Model::usual(&counts, buffer, tight)).into();
+    let mut buffers: Vec<Model> = [(0, 0.02), (120, 0.02), (300, 0.02), (0, 0.1), (0, 0.25), (0, 0.5)].map(|(buffer, tight)| Model::usual(&counts, buffer, tight, false)).into();
+    buffers.extend([Model::usual(&counts, 0, 0.02, true), Model::usual(&counts, 0, 0.1, true), Model::borrowed(&counts)]);
     let (n, seed): (usize, u64) = (args[4].parse().expect("number"), args[5].parse().expect("number"));
-    println!("day\tquestion\tfrom\tto\tstart\trides\ttimetable\tforesight\ttoday\tnaive\tlive\tbuffer2\tbuffer5\troomy1\troomy2\troomy5\tguess\tstrategy\tp50\tp80\tp90\tp95\tlive_rides\tstrategy_rides");
+    println!("day\tquestion\tfrom\tto\tstart\trides\ttimetable\tforesight\ttoday\ttoday_wary\tnaive\tlive\tbuffer2\tbuffer5\troomy1\troomy2\troomy5\twary\twary1\tborrowed\tguess\tstrategy\tp50\tp80\tp90\tp95\tlive_rides\tstrategy_rides");
     for pair in args[6..].windows(2) {
         let begun = std::time::Instant::now();
         let w = World::load(&pair[0], Some(&pair[1]), &places, &options);
@@ -134,11 +135,15 @@ fn main() {
                         };
                         let real = sure.first(q.from, q.start, q.to, true).map_or(ride::GIVE_UP, |r| r.0.min(ride::GIVE_UP));
                         let today = ride::follow(&mut scan, q.from, q.start, q.to, &naive);
+                        let today_wary = ride::follow(&mut scan, q.from, q.start, q.to, &buffers[6]);
                         let simple = ride::adaptive(&mut scan, q.from, q.start, q.to, &naive, false);
                         timed(&scan, "today");
-                        let live: Vec<_> = buffers.iter().map(|m| ride::adaptive(&mut scan, q.from, q.start, q.to, m, false)).collect();
+                        // (QUICK: to follow a trip `today` and `strategy` will do; the others count as never there)
+                        let quick = std::env::var_os("QUICK").is_some();
+                        let skipped = || ride::Trace { arrival: ride::GIVE_UP, ..Default::default() };
+                        let live: Vec<_> = buffers.iter().map(|m| if quick { skipped() } else { ride::adaptive(&mut scan, q.from, q.start, q.to, m, false) }).collect();
                         timed(&scan, "live and buffers");
-                        let guessed = ride::adaptive(&mut scan, q.from, q.start, q.to, &guess, false);
+                        let guessed = if quick { skipped() } else { ride::adaptive(&mut scan, q.from, q.start, q.to, &guess, false) };
                         timed(&scan, "guess");
                         let strategy = ride::adaptive(&mut scan, q.from, q.start, q.to, &learned, true);
                         timed(&scan, "strategy");
@@ -154,11 +159,11 @@ fn main() {
                                 eprintln!();
                             }
                         }
-                        if live.iter().chain([&today, &simple, &guessed, &strategy]).any(|t| t.arrival < real) {
+                        if live.iter().chain([&today, &today_wary, &simple, &guessed, &strategy]).any(|t| t.arrival < real) {
                             eprintln!("WRONG: {name} question {i}: somebody was quicker than foresight");
                         }
                         let mut row = format!("{name}\t{i}\t{}\t{}\t{}\t{}\t{}\t{real}\t{}", w.keys[q.from as usize], w.keys[q.to as usize], q.start, q.rides, q.planned, today.arrival);
-                        row += &format!("\t{}", simple.arrival);
+                        row += &format!("\t{}\t{}", today_wary.arrival, simple.arrival);
                         for a in live.iter().map(|t| t.arrival).chain([guessed.arrival, strategy.arrival]).chain(strategy.by.iter().copied()) {
                             row += &format!("\t{a}");
                         }

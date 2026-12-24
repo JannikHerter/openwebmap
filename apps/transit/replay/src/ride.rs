@@ -55,7 +55,7 @@ pub fn adaptive(s: &mut Scan, from: u32, start: i32, dest: u32, model: &Model, s
         };
         if take.walk > 0 {
             // no need to go yet: something better may turn up
-            let go = take.leave - 120;
+            let go = take.leave - 300;
             if go > here.now {
                 here.now = go.min(here.now + look(go - here.now));
                 continue;

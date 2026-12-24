@@ -29,8 +29,10 @@ and how late. Nobody knows a delay before it has happened.
 | `naive` | the same with "as late as it is now" as the forecast |
 | `buffer` | simple rule: like `live`, with extra minutes at each change (2 or 5) |
 | `roomy` | simple rule: like `live`, but a minute missing to ten minutes of time at a change counts as 0.1, 0.25 or 0.5 minutes |
+| `wary` | simple rule: like `live`, but counts on no vehicle of a line whose last known run was cancelled, where most of the later ones don't come either; also with 0.1 of `roomy` (`wary1`), and `today` with the same rule (`today_wary`) |
 | `guess` | simple rule: weighs missed changes with one fixed guess of delays, the one in the transit service since #800 |
 | `strategy` | weighs missed changes with the delays learned before |
+| `borrowed` | `guess` with what is learned about cancelled lines: for countries where no delays were ever measured |
 | `foresight` | knows the whole day beforehand: nobody can be quicker |
 
 **Marks.** Minutes later than the timetable, on average and for the worst tenth; share that arrives at most 5 minutes after the
@@ -43,7 +45,9 @@ minutes and 1 point). Then the simple rule is what we ship.
 
 **Made stricter on 24 December, on the try-out days, before opening a sealed one:** `live` loses to `today` there, because it runs after
 every small gain. So the strategy has to beat the *best* of `today`, `naive`, `live`, `buffer` and `roomy`, chosen on the try-out days, by the
-same margins.
+same margins. On the same days we saw that a cancelled train is a strong sign for the next one of its line (Swiss regional
+express: 5 % are cancelled, but 80 % after a cancelled one). The strategy learns that, so the simple rules got it too (`wary`), and count
+as rivals like the others.
 
 ## Data
 

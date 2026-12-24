@@ -3,7 +3,7 @@ import random
 import sys
 from collections import defaultdict
 
-TRAVELLERS = "foresight today naive live buffer2 buffer5 roomy1 roomy2 roomy5 guess strategy".split()
+TRAVELLERS = "foresight today today_wary naive live buffer2 buffer5 roomy1 roomy2 roomy5 wary wary1 borrowed guess strategy".split()
 NEVER = 500_000_000
 
 rows = []
@@ -55,7 +55,10 @@ def report(title, rows):
         won, pts = (sorted(x[i] for x in again[t]) for i in (0, 1))
         print(f"| {t} | {mean:.2f} | {med:.1f} | {worst:.1f} | {ok:.1f} % | {bad:.1f} % | {m['live'][0] - mean:+.2f} ({won[50]:+.2f} to {won[1949]:+.2f}) | "
               f"{ok - m['live'][3]:+.1f} ({pts[50]:+.1f} to {pts[1949]:+.1f}) |")
-    sure = [f"{p} %: {100 * sum(r['strategy'] <= r['p' + str(p)] for r in rows) / len(rows):.1f} %" for p in (50, 80, 90, 95)]
+    # (a time that can't be named is no promise kept)
+    said = {p: [r for r in rows if r["p" + str(p)] < NEVER] for p in (50, 80, 90, 95)}
+    sure = [f"{p} %: {100 * sum(r['strategy'] <= r['p' + str(p)] for r in rs) / max(1, len(rs)):.1f} % ({100 * len(rs) / len(rows):.0f} % got a time)"
+            for p, rs in said.items()]
     wait = sorted((r["p95"] - r["timetable"]) / 60 for r in rows)
     print(f"\nSaid and true: {', '.join(sure)}. The 95 % time is {wait[len(wait) // 2]:.0f} minutes after the timetable's (median). "
           f"Same as `live`: {100 * sum(abs(r['strategy'] - r['live']) < 60 for r in rows) / len(rows):.0f} % of the trips. "

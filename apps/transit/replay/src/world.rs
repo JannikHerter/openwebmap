@@ -7,6 +7,7 @@ use std::process::{Command, Stdio};
 pub const NEVER: i32 = i32::MAX / 4;
 pub const DAY: i32 = 86_400;
 /// Cancelled trips are announced this long before they would have started. The data doesn't say when; the same for everyone.
+/// (`NOTICE` in the environment, in minutes, to see how much hangs on it.)
 const CANCEL_NOTICE: i32 = 600;
 /// The same for trips that aren't in the timetable.
 const EXTRA_NOTICE: i32 = 1800;
@@ -27,6 +28,7 @@ pub struct Trip {
     pub first: u32,
     pub calls: u32,
     pub class: u8,
+    pub line: u32,
     /// not in the timetable
     pub extra: bool,
     /// some calls don't happen
@@ -54,7 +56,14 @@ pub struct World {
     pub real_order: Vec<(i32, u32)>,
     /// trips by planned start
     pub starts: Vec<u32>,
+    /// trips that didn't run as planned, by when that was told
+    pub cuts: Vec<u32>,
+    /// per call that has a next one: the hop of this line from this stop to the next, the same for all trips that make it
+    pub hop: Vec<u32>,
+    /// the calls that make a hop, by planned departure
+    pub hops: Vec<Vec<u32>>,
     pub dropped: [usize; 2],
+    notice: i32,
 }
 
 /// Coordinates and times to change by station number.
@@ -165,11 +174,13 @@ pub struct Options {
 impl World {
     /// The day of `path`, and the morning after it from `next`.
     pub fn load(path: &str, next: Option<&str>, places: &Places, o: &Options) -> World {
-        let mut w = World::default();
+        let notice = std::env::var("NOTICE").ok().and_then(|m| m.parse::<i32>().ok()).map_or(CANCEL_NOTICE, |m| m * 60);
+        let mut w = World { notice, ..World::default() };
         let mut stops = HashMap::new();
-        w.read(&mut *open(path), 0, &mut stops);
+        let mut lines = HashMap::new();
+        w.read(&mut *open(path), 0, &mut stops, &mut lines);
         if let Some(next) = next {
-            w.read(&mut *open(next), DAY, &mut stops);
+            w.read(&mut *open(next), DAY, &mut stops, &mut lines);
         }
         for (i, key) in w.keys.iter().enumerate() {
             let _ = i;
@@ -181,8 +192,8 @@ impl World {
         w
     }
 
-    fn read(&mut self, input: &mut dyn Read, shift: i32, stops: &mut HashMap<String, u32>) {
-        let mut head: Option<(u8, bool, bool)> = None;
+    fn read(&mut self, input: &mut dyn Read, shift: i32, stops: &mut HashMap<String, u32>, lines: &mut HashMap<String, u32>) {
+        let mut head: Option<(u8, u32, bool, bool)> = None;
         let mut raw: Vec<RawCall> = Vec::new();
         for line in BufReader::with_capacity(1 << 20, input).lines() {
             let line = line.expect("line");
@@ -192,7 +203,9 @@ impl World {
                     if let Some(h) = head {
                         self.add(h, &mut raw, shift);
                     }
-                    head = Some((class(f[3], f[4]), f[7].contains('x'), f[7].contains('c')));
+                    let n = lines.len() as u32;
+                    let line = *lines.entry(format!("{} {} {}", f[2], f[4], f[5])).or_insert(n);
+                    head = Some((class(f[3], f[4]), line, f[7].contains('x'), f[7].contains('c')));
                 }
                 "S" => {
                     if let Some(i) = stops.get(&station(f[1])) {
@@ -230,7 +243,7 @@ impl World {
         }
     }
 
-    fn add(&mut self, (class, extra, gone): (u8, bool, bool), raw: &mut Vec<RawCall>, shift: i32) {
+    fn add(&mut self, (class, line, extra, gone): (u8, u32, bool, bool), raw: &mut Vec<RawCall>, shift: i32) {
         let mut raw = std::mem::take(raw);
         raw.retain(|c| c.arr.is_some() || c.dep.is_some());
         let start = raw.first().and_then(|c| c.dep.or(c.arr)).unwrap_or(NEVER);
@@ -277,8 +290,8 @@ impl World {
             });
             self.trip_of.push(self.trips.len() as u32);
         }
-        let told = if extra { start - EXTRA_NOTICE } else { start - CANCEL_NOTICE };
-        self.trips.push(Trip { first, calls: raw.len() as u32, class, extra, cut, told });
+        let told = start - if extra { EXTRA_NOTICE } else { self.notice };
+        self.trips.push(Trip { first, calls: raw.len() as u32, class, line, extra, cut, told });
     }
 
     fn find_walks(&mut self, metres: f64) {
@@ -326,6 +339,22 @@ impl World {
         };
         self.order = (0..self.calls.len() as u32).filter(|c| !last(self, *c)).collect();
         self.order.sort_by_key(|c| (self.calls[*c as usize].dep, *c));
+        self.cuts = (0..self.trips.len() as u32).filter(|t| self.trips[*t as usize].cut && !self.trips[*t as usize].extra).collect();
+        self.cuts.sort_by_key(|t| self.trips[*t as usize].told);
+        self.hop = vec![u32::MAX; self.calls.len()];
+        let mut ids: HashMap<(u32, u32, u32), u32> = HashMap::new();
+        for c in &self.order {
+            let trip = &self.trips[self.trip_of[*c as usize] as usize];
+            if !trip.extra {
+                let n = ids.len() as u32;
+                let id = *ids.entry((trip.line, self.calls[*c as usize].stop, self.calls[*c as usize + 1].stop)).or_insert(n);
+                if id == n {
+                    self.hops.push(Vec::new());
+                }
+                self.hop[*c as usize] = id;
+                self.hops[id as usize].push(*c);
+            }
+        }
         let mut order = Vec::with_capacity(self.order.len());
         for t in 0..self.trips.len() as u32 {
             let first = self.trips[t as usize].first;
@@ -353,12 +382,17 @@ impl World {
         for (class, calls) in trips {
             let first = w.calls.len() as u32;
             let cut = calls.iter().any(|c| c.real_dep == NEVER);
-            w.trips.push(Trip { first, calls: calls.len() as u32, class: *class, extra: false, cut, told: -NEVER });
+            w.trips.push(Trip { first, calls: calls.len() as u32, class: *class, line: 0, extra: false, cut, told: -NEVER });
             w.calls.extend(calls);
             w.trip_of.extend(calls.iter().map(|_| w.trips.len() as u32 - 1));
         }
         w.finish();
         w
+    }
+
+    /// Whether the vehicle went from this call to the next.
+    pub fn went(&self, c: u32) -> bool {
+        self.calls[c as usize].real_dep < NEVER && self.calls[c as usize + 1].real_arr < NEVER
     }
 
     pub fn calls_of(&self, trip: u32) -> &[Call] {

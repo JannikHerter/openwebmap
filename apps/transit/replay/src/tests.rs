@@ -124,7 +124,7 @@ fn on_a_punctual_day_everybody_arrives_as_planned() {
             continue;
         }
         there += 1;
-        let m = Model::Point { buffer: 0, tight: 0.02, usual: Vec::new() };
+        let m = Model::Point { buffer: 0, tight: 0.02, usual: Vec::new(), wary: None };
         let mut s = Scan::new(&w);
         let least = earliest(&w, 2, 21_600, 3, true);
         let live = ride::adaptive(&mut s, 2, 21_600, 3, &m, false).arrival;
@@ -136,7 +136,7 @@ fn on_a_punctual_day_everybody_arrives_as_planned() {
 
 #[test]
 fn nobody_beats_foresight() {
-    let models = [Model::Point { buffer: 0, tight: 0.02, usual: Vec::new() }, Model::Point { buffer: 180, tight: 0.02, usual: Vec::new() }, Model::guessed()];
+    let models = [Model::Point { buffer: 0, tight: 0.02, usual: Vec::new(), wary: None }, Model::Point { buffer: 180, tight: 0.02, usual: Vec::new(), wary: None }, Model::guessed()];
     for seed in 0..300 {
         let w = country(&mut Dice(seed), 8, 30, 60, true);
         let want = earliest(&w, 2, 21_600, 3, true);

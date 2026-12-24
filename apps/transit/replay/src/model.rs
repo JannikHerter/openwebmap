@@ -39,8 +39,13 @@ pub struct Event {
     cell: u32,
 }
 
+/// Who is early waits for the time of departure.
+fn from_now(late: i32, arrival: bool) -> i32 {
+    if arrival { late } else { late.max(0) }
+}
+
 pub fn event(s: Seen, planned: i32, arrival: bool) -> Event {
-    Event { at: planned + s.late, cell: cell(s.row, planned - s.since, arrival) as u32 }
+    Event { at: planned + from_now(s.late, arrival), cell: cell(s.row, planned - s.since, arrival) as u32 }
 }
 
 pub fn unseen(class: u8, start: i32) -> Seen {
@@ -82,14 +87,20 @@ pub fn state(w: &World, trip: u32, t: i32) -> Option<Seen> {
     Some(seen(class, c.real_dep - c.dep, c.dep))
 }
 
+/// Minutes from a cancelled run of a line to a later one.
+const AFTER: [i32; 5] = [20, 40, 70, 130, 250];
+const AFTERS: usize = AFTER.len() + 1;
+
 pub struct Learner {
     counts: Vec<u32>,
+    /// after a cancelled run: how many of the later ones ran, and how many didn't
+    again: [[u32; 2]; CLASSES * AFTERS],
     trips: [[u32; 2]; CLASSES],
 }
 
 impl Default for Learner {
     fn default() -> Self {
-        Learner { counts: vec![0; CELLS * BINS], trips: [[0; 2]; CLASSES] }
+        Learner { counts: vec![0; CELLS * BINS], again: [[0; 2]; CLASSES * AFTERS], trips: [[0; 2]; CLASSES] }
     }
 }
 
@@ -103,6 +114,18 @@ fn bin(diff: i32) -> usize {
 
 impl Learner {
     pub fn day(&mut self, w: &World) {
+        for hop in &w.hops {
+            for (i, c) in hop.iter().enumerate().filter(|(_, c)| !w.went(**c)) {
+                let class = w.trips[w.trip_of[*c as usize] as usize].class as usize;
+                for d in &hop[i + 1..] {
+                    let lag = (w.calls[*d as usize].dep - w.calls[*c as usize].dep) / 60;
+                    if lag > 480 {
+                        break;
+                    }
+                    self.again[class * AFTERS + bucket(&AFTER, lag)][usize::from(!w.went(*d))] += 1;
+                }
+            }
+        }
         let mut dice = 1u32;
         for (id, trip) in w.trips.iter().enumerate() {
             let calls = w.calls_of(id as u32);
@@ -121,7 +144,7 @@ impl Learner {
                         self.counts[cell(s.row, c.arr - s.since, true) * BINS + bin(c.real_arr - c.arr - s.late)] += 1;
                     }
                     if (i > k || !departed) && i + 1 < calls.len() {
-                        self.counts[cell(s.row, c.dep - s.since, false) * BINS + bin(c.real_dep - c.dep - s.late)] += 1;
+                        self.counts[cell(s.row, c.dep - s.since, false) * BINS + bin(c.real_dep - c.dep - from_now(s.late, false))] += 1;
                     }
                 }
             };
@@ -151,7 +174,7 @@ impl Learner {
 
     pub fn merge(&mut self, other: &Learner) {
         self.counts.iter_mut().zip(&other.counts).for_each(|(a, b)| *a += b);
-        for (a, b) in self.trips.iter_mut().zip(&other.trips) {
+        for (a, b) in self.trips.iter_mut().chain(&mut self.again).zip(other.trips.iter().chain(&other.again)) {
             a[0] += b[0];
             a[1] += b[1];
         }
@@ -159,7 +182,7 @@ impl Learner {
 
     pub fn save(&self, path: &str) {
         let mut f = std::io::BufWriter::new(std::fs::File::create(path).expect("model file"));
-        for t in self.trips {
+        for t in self.trips.iter().chain(&self.again) {
             writeln!(f, "{} {}", t[0], t[1]).expect("write");
         }
         for (i, c) in self.counts.iter().enumerate().filter(|(_, c)| **c > 0) {
@@ -171,8 +194,9 @@ impl Learner {
         let mut l = Learner::default();
         for (n, line) in std::fs::read_to_string(path).expect("model file").lines().enumerate() {
             let (a, b) = line.split_once(' ').expect("two numbers");
-            if n < CLASSES {
-                l.trips[n] = [a.parse().expect("number"), b.parse().expect("number")];
+            if n < CLASSES + CLASSES * AFTERS {
+                let pair = [a.parse().expect("number"), b.parse().expect("number")];
+                if n < CLASSES { l.trips[n] = pair } else { l.again[n - CLASSES] = pair }
             } else {
                 l.counts[a.parse::<usize>().expect("number")] = b.parse().expect("number");
             }
@@ -185,9 +209,10 @@ impl Learner {
 pub enum Model {
     /// One time for everything: as late as now, or as such vehicles usually are then (`usual`, per curve). A change needs
     /// `buffer` seconds more than it takes, and each second of time to spare that is missing to ten minutes counts as `tight`.
-    Point { buffer: i32, tight: f32, usual: Vec<i32> },
+    /// `wary`: counts on no vehicle of a line whose last run was cancelled, where such lines mostly stay away.
+    Point { buffer: i32, tight: f32, usual: Vec<i32>, wary: Option<[f32; CLASSES * AFTERS]> },
     /// `tail`: the chance of at least so much more delay than now, per bin. `atoms`: likely values of it.
-    Curves { tail: Vec<f32>, atoms: Vec<[i32; ATOMS]>, runs: [f32; CLASSES] },
+    Curves { tail: Vec<f32>, atoms: Vec<[i32; ATOMS]>, runs: [f32; CLASSES], again: [f32; CLASSES * AFTERS] },
 }
 
 pub const WEIGHTS: [f32; ATOMS] = {
@@ -221,14 +246,22 @@ impl Model {
             Self::fill(&p, &mut tail[c * BINS..][..BINS], &mut atoms[c]);
         }
         let runs = l.trips.map(|[ran, gone]| if ran + gone == 0 { 1.0 } else { ran as f32 / (ran + gone) as f32 });
-        Model::Curves { tail, atoms, runs }
+        // (a little of "it runs" where there is little to learn from)
+        let again = l.again.map(|[ran, not]| (ran as f32 + 5.0) / ((ran + not) as f32 + 5.0));
+        Model::Curves { tail, atoms, runs, again }
     }
 
     /// The middle of each curve, as one forecast.
-    pub fn usual(l: &Learner, buffer: i32, tight: f32) -> Model {
-        let Model::Curves { tail, .. } = Model::learned(l) else { unreachable!() };
+    pub fn usual(l: &Learner, buffer: i32, tight: f32, wary: bool) -> Model {
+        let Model::Curves { tail, again, .. } = Model::learned(l) else { unreachable!() };
         let usual = tail.chunks(BINS).map(|t| LOW + (t.partition_point(|p| *p > 0.5) as i32 - 1) * STEP - STEP / 2).collect();
-        Model::Point { buffer, tight, usual }
+        Model::Point { buffer, tight, usual, wary: wary.then_some(again) }
+    }
+
+    /// [`Model::guessed`], for a country without a delay ever measured, with what cancelled lines do elsewhere.
+    pub fn borrowed(l: &Learner) -> Model {
+        let (Model::Curves { runs, again, .. }, Model::Curves { tail, atoms, .. }) = (Model::learned(l), Model::guessed()) else { unreachable!() };
+        Model::Curves { tail, atoms, runs, again }
     }
 
     /// The transit service's `lateChance` (#800): the arriving train is more than x minutes late with a chance of
@@ -255,7 +288,7 @@ impl Model {
             }
             Self::fill(&p, &mut tail[c * BINS..][..BINS], &mut atoms[c]);
         }
-        Model::Curves { tail, atoms, runs: [1.0; CLASSES] }
+        Model::Curves { tail, atoms, runs: [1.0; CLASSES], again: [1.0; CLASSES * AFTERS] }
     }
 
     fn fill(p: &[f64], tail: &mut [f32], atoms: &mut [i32; ATOMS]) {
@@ -324,10 +357,14 @@ impl Model {
         }
     }
 
-    pub fn runs(&self, class: u8, s: Seen) -> f32 {
-        match self {
-            Model::Curves { runs, .. } if s.row as usize % STATES == 0 => runs[class as usize],
-            _ => 1.0,
+    /// The chance that a trip runs that nobody has said anything about yet; `after`: seconds since the last known run of the line
+    /// here was cancelled.
+    pub fn runs(&self, class: u8, after: Option<i32>) -> f32 {
+        match (self, after) {
+            (Model::Point { wary: Some(again), .. }, Some(s)) if again[class as usize * AFTERS + bucket(&AFTER, s / 60)] < 0.5 => 0.0,
+            (Model::Point { .. }, _) => 1.0,
+            (Model::Curves { runs, .. }, None) => runs[class as usize],
+            (Model::Curves { again, .. }, Some(s)) => again[class as usize * AFTERS + bucket(&AFTER, s / 60)],
         }
     }
 

@@ -3,7 +3,7 @@
 //! what is left then (Dibbelt, Strasser, Wagner: Delay-Robust Journeys in Timetable Networks with Minimum Expected Arrival Time).
 
 use crate::model::{Event, Model, PATIENCE, Seen, WEIGHTS, event, overdue, state, unseen};
-use crate::world::{DAY, NEVER, World};
+use crate::world::{DAY, NEVER, Trip, World};
 
 const NO: u32 = u32::MAX;
 /// A train that leaves this long before one is there by the forecast is still looked at: it may be late.
@@ -69,6 +69,11 @@ pub struct Scan<'a> {
     /// of each call, when nothing is known of the trip yet: arrival, departure
     fresh: Vec<[Event; 2]>,
     touched: Vec<u32>,
+    /// per hop: when its last known run should have left, if that one was cancelled
+    trouble: Vec<i32>,
+    troubled: Vec<u32>,
+    /// the chance that the trip makes the hop looked at last
+    onward: Vec<f32>,
     ends: Vec<i32>,
     ready: [Vec<i32>; 2],
     /// when the first vehicle gets to a stop: from there one may walk on, unlike somebody who came on foot
@@ -114,6 +119,9 @@ impl<'a> Scan<'a> {
                 })
                 .collect(),
             touched: Vec::new(),
+            trouble: vec![0; w.hops.len()],
+            troubled: Vec::new(),
+            onward: vec![1.0; trips],
             // (a trip that is over can't be boarded: skipping it tells nobody anything)
             ends: w.starts.iter().map(|t| w.calls_of(*t).iter().map(|c| if c.real_arr < NEVER { c.real_arr.max(c.arr) } else { c.arr }).max().unwrap_or(0)).collect(),
             ready: [vec![NEVER; stops], vec![NEVER; stops]],
@@ -144,6 +152,7 @@ impl<'a> Scan<'a> {
         for (_, c) in self.line.drain(..) {
             let t = self.w.trip_of[c as usize] as usize;
             self.value[t] = f32::MAX;
+            self.onward[t] = 1.0;
             self.trip_dist[t] = NO;
         }
         self.boarded.iter_mut().for_each(|b| b.fill(NO));
@@ -156,6 +165,9 @@ impl<'a> Scan<'a> {
             let trip = &self.w.trips[t as usize];
             self.info[t as usize] = unseen(trip.class, self.w.calls[trip.first as usize].dep);
             self.moved[t as usize] = false;
+        }
+        for h in self.troubled.drain(..) {
+            self.trouble[h as usize] = 0;
         }
         self.side.clear();
         self.dists.clear();
@@ -195,11 +207,39 @@ impl<'a> Scan<'a> {
                 let call = &w.calls[c as usize];
                 let gone = if call.real_dep < NEVER { call.real_dep < now } else { call.dep + late.max(0) < now };
                 if !gone {
-                    self.side.push(((call.dep + late).max(now), c));
+                    self.side.push(((call.dep + late.max(0)).max(now), c));
                 }
             }
         }
         self.side.sort_unstable();
+        // where the last run anybody knows about was cancelled
+        let told = |t: &u32| w.trips[*t as usize].told;
+        for t in &w.cuts[w.cuts.partition_point(|t| told(t) < now - 28_800)..w.cuts.partition_point(|t| told(t) <= now)] {
+            let trip = &w.trips[*t as usize];
+            for c in (trip.first..trip.first + trip.calls - 1).filter(|c| !w.went(*c)) {
+                let h = w.hop[c as usize];
+                if h == NO || self.trouble[h as usize] != 0 {
+                    continue;
+                }
+                let hop = &w.hops[h as usize];
+                let last = hop[..hop.partition_point(|c| w.calls[*c as usize].dep < now + 7200)].iter().rev().find(|c| {
+                    let trip = &w.trips[w.trip_of[**c as usize] as usize];
+                    if w.went(**c) { w.calls[**c as usize].real_dep < now } else { trip.told <= now }
+                });
+                self.trouble[h as usize] = last.map_or(-1, |c| if w.went(*c) { -1 } else { w.calls[*c as usize].dep.max(1) });
+                self.troubled.push(h);
+            }
+        }
+    }
+
+    /// The chance that this trip goes from this call to the next. Once its start is near all is known: see `Trip::told`.
+    fn goes(&self, model: &Model, c: u32, trip: &Trip, now: i32) -> (f32, bool) {
+        if trip.told <= now || trip.extra {
+            return (1.0, false);
+        }
+        let cancelled = self.trouble.get(self.w.hop[c as usize] as usize).copied().unwrap_or(0);
+        let after = self.w.calls[c as usize].dep - cancelled;
+        if cancelled > 0 && after > 0 { (model.runs(trip.class, Some(after)), true) } else { (model.runs(trip.class, None), false) }
     }
 
     #[cfg(test)]
@@ -268,7 +308,7 @@ impl<'a> Scan<'a> {
             if dep > until(self.best) {
                 break;
             }
-            self.forward(dep, c, now, maybe);
+            self.forward(model, dep, c, now, maybe);
         }
         self.side = side;
         self.main = main;
@@ -280,12 +320,18 @@ impl<'a> Scan<'a> {
         w.walks[dest as usize].iter().for_each(|(s, _)| self.end_walk[*s as usize] = NEVER);
     }
 
-    fn forward(&mut self, dep: i32, c: u32, now: i32, maybe: i32) {
+    fn forward(&mut self, model: &Model, dep: i32, c: u32, now: i32, maybe: i32) {
         let w = self.w;
         let t = w.trip_of[c as usize];
         let trip = &w.trips[t as usize];
         let told = trip.told <= now;
         if trip.extra && !told {
+            return;
+        }
+        if matches!(model, Model::Point { wary: Some(_), .. }) && self.goes(model, c, trip, now).0 == 0.0 {
+            // counted as cancelled, for who is aboard too
+            self.boarded.iter_mut().for_each(|b| b[t as usize] = NO);
+            self.line.push((dep, c));
             return;
         }
         let known = trip.cut && told;
@@ -369,6 +415,15 @@ impl<'a> Scan<'a> {
             let (call, to) = (&w.calls[*c as usize], &w.calls[*c as usize + 1]);
             let (s, moved) = (self.info[t as usize], self.moved[t as usize]);
             let mut v = self.value[t as usize];
+            // where the trouble begins the vehicle may stop short; within it, it either comes or it doesn't
+            let (goes, doubt) = self.goes(model, *c, trip, now);
+            if goes == 0.0 {
+                // (as if it were cancelled: nobody boards here, and who is aboard has got off before)
+                self.value[t as usize] = f32::MAX;
+                self.onward[t as usize] = 1.0;
+                continue;
+            }
+            let onward = if doubt { 1.0 } else { self.onward[t as usize] };
             if !(known && to.real_arr == NEVER) {
                 let (atoms, n) = model.atoms(if moved { event(s, to.arr, true) } else { self.fresh[*c as usize + 1][0] }, now);
                 let weights: &[f32] = if n == 1 { &[1.0] } else { &WEIGHTS };
@@ -378,25 +433,31 @@ impl<'a> Scan<'a> {
                     off = atoms[..n].iter().zip(weights).map(|(a, w)| (*a + end) as f32 * w).sum();
                 }
                 let walked = off;
-                off = off.min(self.wait(model, to.stop, &atoms[..n], weights, now, off.min(v)));
-                if off < v {
+                off = off.min(self.wait(model, to.stop, &atoms[..n], weights, now, if onward < 1.0 { off } else { off.min(v) }));
+                let short = onward < 1.0 && v < f32::MAX;
+                let on = if short { onward * v + (1.0 - onward) * off.min(self.lost) } else { v };
+                if off < on || short {
                     if spread {
                         let mut d = [0.0; SPAN];
-                        if walked <= off {
+                        if end < NEVER && walked <= off {
                             atoms[..n].iter().zip(weights).for_each(|(a, w)| d[self.slot((*a + end) as f32)] += w);
                         } else {
                             self.spread(model, to.stop, &atoms[..n], weights, now, &mut d);
                         }
+                        if let Some(stay) = self.dists.get(self.trip_dist[t as usize] as usize).filter(|_| short && on <= off) {
+                            d.iter_mut().zip(stay).for_each(|(d, s)| *d = (1.0 - onward) * *d + onward * s);
+                        }
                         self.trip_dist[t as usize] = self.dists.len() as u32;
                         self.dists.push(d);
                     }
-                    v = off;
-                    if own == Some(t) {
+                    v = off.min(on);
+                    if own == Some(t) && off < on {
                         self.off[(*c + 1 - trip.first) as usize] = true;
                     }
                 }
             }
             self.value[t as usize] = v;
+            self.onward[t as usize] = if doubt { goes } else { 1.0 };
             if own == Some(t) {
                 self.stay[(*c - trip.first) as usize] = v;
             }
@@ -405,7 +466,7 @@ impl<'a> Scan<'a> {
                 let take = Take { leave: *dep - w.change[call.stop as usize], walk: 0, call: *c, value: (v + BOARD).min(self.lost), dist: self.trip_dist[t as usize],
                     leaves: model.one(departs),
                     departs,
-                    runs: model.runs(trip.class, s),
+                    runs: goes,
                 };
                 let even = if let Model::Point { tight, .. } = model { ROOMY as f32 * tight } else { 0.0 };
                 self.offer(call.stop, take, even);
