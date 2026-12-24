@@ -155,16 +155,21 @@ provinces nothing was learned from, limits above 50, "miss" is the median distan
 
 | Dutch roads | Stretches | Time off and miss, before | After |
 |---|---:|---:|---:|
-| Cars' positions, all | 5,277 | +8.5 %, 10.1 % | +4.7 %, 7.9 % |
-| Loops in the road, all | 706 | +3.9 %, 5.8 % | +3.1 %, 5.2 % |
-| Primary roads, limit 80 | 1,631 | +4 %, 10.8 % | −1 %, 5.7 % |
-| Secondary roads, limit 80 | 396 | +7 %, 10.6 % | 0 %, 6.1 % |
-| Trunk roads, limit 100 | 501 | 0 %, 5.3 % | +2 %, 3.9 % |
-| Motorways, limit 100 | 1,900 | +10.1 %, 10.1 % | +9.7 %, 9.7 % |
+| Cars' positions, all | 5,268 | +8.2 %, 9.9 % | +4.6 %, 7.8 % |
+| Loops in the road, all | 706 | +3.5 %, 5.4 % | +2.6 %, 4.8 % |
+| Primary roads, limit 80 | 1,616 | +4.1 %, 10.6 % | −1.5 %, 5.6 % |
+| Secondary roads, limit 80 | 397 | +6.4 %, 10.5 % | −0.1 %, 5.9 % |
+| Trunk roads, limit 100 | 497 | −0.9 %, 5.9 % | +1.3 %, 3.7 % |
+| Motorways, limit 100 | 1,900 | +9.9 %, 9.9 % | +9.5 %, 9.5 % |
+| Ramps of motorways, limit 100 | 101 | +4.0 %, 8.2 % | −1.7 %, 4.5 % |
 
-On motorways cars drive faster than the limit and we don't plan that. No group got worse beyond chance, but ramps of primary roads with a limit of 100
-or 130 (51 stretches) went from 3 % too slow to 10 % too fast. Roads above 50 with traffic lights have no cameras to compare with, and are
-probably still too fast.
+On motorways cars drive faster than the limit and we don't plan that. No class or limit got worse beyond chance. Two weak spots: ramps of primary
+roads that have many traffic lights (7 stretches) went from 9 to 25 % too fast, all seven. And the 693 stretches above 50 with lights have no
+cameras to compare with: against cars' positions they are 4 to 9 % too fast, in truth probably more.
+
+Edge by edge, 276,390 of 11.4 million edges (without shortcuts) have another speed: none with a limit up to 50, none above its limit, and no truck is faster.
+135 of 882 car trips take another way, 8 of 300 bike trips (with as many kilometres on main roads without a bike lane as before) and 6 of 263 truck trips.
+The changed car trips are not shown to be faster: 34 were, 28 were slower, by cars' positions.
 
 To learn again (from the archive of the live feeds, docs/data-sources/archive.md, on a day without much traffic):
 `scripts/data/learned-speeds/run.sh`. It also hides one of nine provinces after the other and says how
