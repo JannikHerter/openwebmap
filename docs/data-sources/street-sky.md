@@ -55,9 +55,9 @@ the kinds it would be 93.2 %.
 
 ### In six towns of Lower Saxony
 
-The finished map (2026-12-25, `ni_photo.py`) against the newest aerial photo of LGLN (CC BY 4.0) at the centres of six towns, chosen before the
+The map's kinds of sky (2026-12-25, `ni_photo.py`) against the newest aerial photo of LGLN (CC BY 4.0) at the centres of six towns, chosen before the
 first result. The photo's time of day and what counts as dark are fitted on the west half of each photo, the numbers are from the
-east half: 27,893 points drawn as sun or shade.
+east half: 27,893 points in sun or shade. Points under a crown are left out, and those where the photo is green.
 
 | Town | Photo | Heights of | Sun: dark | Behind trees: dark | Shade: dark | Sun and shade right |
 |---|---|---|---|---|---|---|
@@ -123,6 +123,6 @@ themselves fit reality is the table above.) A pavement can differ from the middl
   new houses, felled trees.
 - **Hills more than 400 m away**, which matter when the sun is low.
 - **Streets without a line are unknown,** never "sunny": tunnels, roofed ways, squares, and the last
-  400 m before the edge of the height data. Bremen and Bremerhaven lie inside the bounds of Lower Saxony's archive but aren't in
-  LGLN's heights. Where no street in view has a line, the layer says that there is no data yet.
+  400 m before the edge of the height data. Bremen, Bremerhaven and Hamburg lie inside the bounds of Lower Saxony's archive but
+  aren't in LGLN's heights. Where no street in view has a line, the layer says that there is no data yet.
 - It says nothing about ice. Shade is no ice warning, and sun is no all-clear.

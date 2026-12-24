@@ -112,11 +112,10 @@ test("a town the data leaves out, inside its bounds: no legend without lines", a
       properties: { c: 0, t: 0 },
       geometry: { type: "LineString", coordinates: [] },
     };
-    const show = (features: (typeof line)[], lat: number) =>
+    const show = (features: (typeof line)[], lat: number, zoom = 16) =>
       act(async () => {
         app.map.features = features;
-        app.map.jumpTo({ center: [7.63, lat], zoom: 16 });
-        app.map.settle();
+        app.map.jumpTo({ center: [7.63, lat], zoom });
       });
     await show([line], 51.961);
     expect(bar.textContent).not.toContain(none);
@@ -125,6 +124,24 @@ test("a town the data leaves out, inside its bounds: no legend without lines", a
     expect(bar.querySelector(".sky-legend")).toBeNull();
     await show([line], 51.963);
     expect(bar.querySelector(".sky-legend")).toBeTruthy();
+
+    // zooming in to where there are lines: nothing is known until the map has drawn them
+    await show([], 51.964, 11);
+    const loading = vi.spyOn(app.map, "settle").mockReturnValue(undefined);
+    await show([], 51.964);
+    expect(bar.textContent).not.toContain(none);
+    loading.mockRestore();
+
+    // switched off in such a town and on again in another place
+    await show([], 51.965);
+    expect(bar.textContent).toContain(none);
+    await click(button("Map layers"));
+    await click(await screen.findByRole("button", { name: "Sun and shade" }));
+    await show([line], 51.966);
+    await click(button("Sun and shade"));
+    await act(async () => app.map.settle());
+    const again = await screen.findByRole("region", { name: "Sun and shade" });
+    expect(again.textContent).not.toContain(none);
   } finally {
     real();
   }

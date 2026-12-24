@@ -182,13 +182,16 @@ export function SkyLayer() {
   }, [map, on, table, hidden, dark]);
 
   // whether any street here has a line: the bounds are a rectangle, with places the data leaves out
-  const drawn = Boolean(table && hidden);
+  const drawn = Boolean(on && table && hidden);
   useEffect(() => {
     if (!map || !drawn) return;
     setEmpty(false);
     const look = () => {
       if (map.getLayer(MIDDLE))
-        setEmpty(!map.queryRenderedFeatures({ layers: [MIDDLE, SIDES] }).length);
+        setEmpty(
+          map.getZoom() >= SKY_ZOOM &&
+            !map.queryRenderedFeatures({ layers: [MIDDLE, SIDES] }).length,
+        );
     };
     const wait = () => {
       map.off("idle", look);
