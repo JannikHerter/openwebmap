@@ -19,7 +19,9 @@ import org.openwebmap.app.core.geo.bearingDeg
 import org.openwebmap.app.core.geo.cumulative
 import org.openwebmap.app.core.geo.decodePolyline
 import org.openwebmap.app.core.geo.densify
+import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.geo.encodePolyline
+import org.openwebmap.app.core.geo.lineLength
 import org.openwebmap.app.core.geo.simplifyLine
 import org.openwebmap.app.core.model.EventGeometry
 import org.openwebmap.app.core.model.TrafficEvent
@@ -129,6 +131,7 @@ internal fun parseEvent(feature: JsonElement): TrafficEvent? {
         averageSpeedKph = (p["averageSpeedKph"] as? JsonPrimitive)?.doubleOrNull?.roundToInt(),
         maxSpeedKph = (p["maxSpeedKph"] as? JsonPrimitive)?.doubleOrNull?.roundToInt(),
         advisory = p.bool("advisory"),
+        closedRoads = (p["closedRoads"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty(),
     )
 }
 
@@ -141,6 +144,15 @@ private fun parseEvents(body: String): List<TrafficEvent> {
 private const val MAX_DISTANCE_M = 40.0
 
 /**
+ * A route on a closed road has the same shape there, from the same road network. Other roads run
+ * as near as 4 m to it (a slip road behind its barrier).
+ */
+private const val SAME_ROAD_M = 3.0
+
+/** On the closed road for this long, or for half of a shorter one: not where two roads fork. */
+private const val SHARED_M = 50.0
+
+/**
  * A closure the router applies now: blocked, or (a long one) avoided where it can be. Not a
  * recommendation, nor what is only planned.
  */
@@ -150,12 +162,36 @@ fun closesRoad(e: TrafficEvent): Boolean =
 /**
  * Whether an event lies on the route and points in the same direction. A closure the route
  * only partly uses (it joins or leaves the closed road midway) counts too: at least two of its
- * points on the route, in driving order.
+ * points on the route, in driving order. That alone can't tell the closed road from an open one
+ * beside it, so where the traffic service names the road (`closedRoads`) the route has to drive
+ * along it (web: `routeEventMatcher`).
  */
-fun eventOnRoute(geometry: EventGeometry, route: List<LngLat>): Boolean =
-    eventOnRoute(geometry, LineIndex(route))
+internal fun eventOnRoute(event: TrafficEvent, route: LineIndex): Boolean =
+    lineOnRoute(event.geometry, route) &&
+        (event.closedRoads.isEmpty() || event.closedRoads.any { drivesAlong(decodePolyline(it, 6), route) })
 
-internal fun eventOnRoute(geometry: EventGeometry, route: LineIndex): Boolean {
+/** Whether the route drives along a closed road (`closedRoads`), in its direction. */
+private fun drivesAlong(road: List<LngLat>, route: LineIndex): Boolean {
+    val needed = minOf(SHARED_M, lineLength(road) / 2)
+    var shared = 0.0
+    var last: Pair<LngLat, Double>? = null
+    for (point in densify(road, 20.0)) {
+        val alongM = route.near(point, SAME_ROAD_M)?.alongM
+        val from = last
+        if (alongM != null && from != null) {
+            val step = distanceM(from.first, point)
+            val driven = alongM - from.second
+            shared = if (driven > step * 0.8 && driven < step * 1.2 + 1) shared + step else 0.0
+            if (shared > 0 && shared >= needed) return true
+        } else {
+            shared = 0.0
+        }
+        last = alongM?.let { point to it }
+    }
+    return false
+}
+
+private fun lineOnRoute(geometry: EventGeometry, route: LineIndex): Boolean {
     val coords = geometry.points
     // Only the first and last matches decide. A jam can follow the same road for hundreds
     // of vertices between them, none of which needs a nearest-point search.
@@ -300,7 +336,7 @@ class TrafficApi(private val http: Http) {
 
     internal suspend fun eventsOnRoute(line: LineIndex): List<TrafficEvent> =
         eventsAlong(line.shape).filter {
-            it.active && it.kind != TrafficEventKind.ROADWORKS && eventOnRoute(it.geometry, line)
+            it.active && it.kind != TrafficEventKind.ROADWORKS && eventOnRoute(it, line)
         }
 
     /**
@@ -312,7 +348,7 @@ class TrafficApi(private val http: Http) {
         val events = eventsAlong(shape, at = at)
         if (events.isEmpty()) return emptyList()
         val line = LineIndex(shape)
-        return events.filter { eventOnRoute(it.geometry, line) }.sortedByDescending { it.kind == TrafficEventKind.CLOSURE }
+        return events.filter { eventOnRoute(it, line) }.sortedByDescending { it.kind == TrafficEventKind.CLOSURE }
     }
 
     private fun flowQuery(bbox: BBox, zoom: Double) =

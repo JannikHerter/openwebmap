@@ -16,6 +16,7 @@ import {
   inPeriods,
   type NdwClosure,
   parsePosList,
+  placeScheduled,
   RAMPS,
   TITLES,
   trustOf,
@@ -314,6 +315,7 @@ export function createBwRoadworksSource(): TrafficSource {
           else snapshot.unmatched.push(closure.event.id);
         },
       );
+      await placeScheduled(items, ctx.matcher, () => ({ oneWay: true }));
       if (matchErrors) ctx.log(`bw-roadworks: ${matchErrors} map-matching requests failed`);
       return snapshot;
     },

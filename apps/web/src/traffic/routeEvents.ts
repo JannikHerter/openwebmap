@@ -1,22 +1,51 @@
 import type { TrafficEvent } from "@openwebmap/shared";
-import { bearingDeg, densify, distanceM, type LngLat, snapWithin } from "../lib/geo.ts";
+import { decodePolyline } from "@openwebmap/shared/polyline";
+import { bearingDeg, densify, distanceM, type LngLat, lineLength, snapWithin } from "../lib/geo.ts";
 
 const MAX_DISTANCE_M = 40;
+
+/**
+ * A route on a closed road has the same shape there, from the same road network. Other roads run
+ * as near as 4 m to it (a slip road behind its barrier).
+ */
+const SAME_ROAD_M = 3;
+/** On the closed road for this long, or for half of a shorter one: not where two roads fork. */
+const SHARED_M = 50;
 
 function angleDiff(a: number, b: number): number {
   const d = Math.abs(a - b) % 360;
   return d > 180 ? 360 - d : d;
 }
 
+/** Whether the route drives along a closed road (`closedRoads`), in its direction. */
+function drivesAlong(road: LngLat[], near: Near): boolean {
+  const points = densify(road, 20);
+  const needed = Math.min(SHARED_M, lineLength(road) / 2);
+  let shared = 0;
+  let last: { point: LngLat; alongM: number } | undefined;
+  for (const point of points) {
+    const snap = near(point);
+    const step = last ? distanceM(last.point, point) : 0;
+    const driven = snap && last ? snap.alongM - last.alongM : 0;
+    shared = snap && last && driven > step * 0.8 && driven < step * 1.2 + 1 ? shared + step : 0;
+    if (shared > 0 && shared >= needed) return true;
+    last = snap && { point, alongM: snap.alongM };
+  }
+  return false;
+}
+
 /**
  * Whether an event lies on the route and points in the same direction. A closure the route
  * only partly uses (it joins or leaves the closed road midway) counts too: at least two of its
- * points on the route, in driving order.
+ * points on the route, in driving order. That alone can't tell the closed road from an open one
+ * beside it, so where the traffic service names the road (`closedRoads`) the route has to drive
+ * along it.
  */
 export function routeEventMatcher(route: LngLat[]) {
   // Build once per batch, only if there are reports to check.
-  let near: ReturnType<typeof snapWithin> | undefined;
-  return ({ geometry }: Pick<TrafficEvent, "geometry">): boolean => {
+  let near: Near | undefined;
+  let onRoad: Near | undefined;
+  const nearLine = ({ geometry }: Pick<TrafficEvent, "geometry">): boolean => {
     near ??= snapWithin(route, MAX_DISTANCE_M);
     if (geometry.type === "Point") return !!near(geometry.coordinates);
     const coords = geometry.coordinates;
@@ -34,6 +63,14 @@ export function routeEventMatcher(route: LngLat[]) {
       }
       return false;
     }
+    return false;
+  };
+  return (event: Pick<TrafficEvent, "geometry" | "closedRoads">): boolean => {
+    if (!nearLine(event)) return false;
+    if (!event.closedRoads?.length) return true;
+    onRoad ??= snapWithin(route, SAME_ROAD_M);
+    for (const road of event.closedRoads)
+      if (drivesAlong(decodePolyline(road, 6), onRoad)) return true;
     return false;
   };
 }
