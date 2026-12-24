@@ -25,6 +25,7 @@ jobs:
           for p in 18201 18202; do scripts/dev/wait-http.sh http://127.0.0.1:$p/api/v1/health --timeout 300; done
           [[ $NEW != fr ]] || python3 -I trial/city13.py 18201 18202 2>&1 | tee out/city13.txt
           timeout 2700 python3 -I trial/borders.py 18201 18202 "$COUNTRY" out/borders.json $DAYS 2>&1 | tee out/borders.txt | cut -c1-400 | head -150
+          timeout 900 python3 -I trial/connections.py 18201 18202 out/borders.json out/connections.json 3000 2>&1 | tee out/connections.txt | cut -c1-600 | head -40
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with: { name: borders, path: out, retention-days: 1 }

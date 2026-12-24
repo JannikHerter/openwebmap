@@ -61,7 +61,7 @@ def paged(port, stop, day):
         t = k[-1][1]
 FEED = re.compile(r"^\d{8}_\d\d:\d\d_([^_]+)_"); feed = lambda t: (FEED.match(t) or [0, "?"])[1]
 num = lambda s: re.sub(r"^\D*0*(?=\d)", "", s or "").lower()
-res = {}; tot = collections.defaultdict(lambda: collections.Counter()); ex = collections.defaultdict(list)
+often_ = []; copied = set(); tot = collections.defaultdict(lambda: collections.Counter()); ex = collections.defaultdict(list)
 for day in days:
     (A, MA), (B, MB) = events(tp, ZT, day), events(np, ZN, day)
     if day == days[0]:
@@ -98,11 +98,28 @@ for day in days:
         T[k] += 1; n[k] += 1
         if b:
             r = max(x[0] for x in hits[b].values()); d = max(x[1] for x in hits[b].values())
+            if k != "gone": copied |= {tuple(p) for p in v.values()}
             if k.startswith("whole"): T["moved"] += r > 200; T["minutes"] += d > 0; T["max m"] = max(T["max m"], round(r)); T["max min"] = max(T["max min"], d); T["other name"] += num(MB[b][2]) != num(MA[t][2])
         if k in ("gone", "part") or b and (max(x[0] for x in hits[b].values()) > 200):
             ex[key].append(dict(day=day, kind=k, trip=t, to=MA[t][3], events=len(v), got=got, by=b and [b, *MB[b]], lost=[(("arr" if e[0] else "dep"), ST[e[1]][2], e[2] * 60) for e in sorted(set(v) - set(hits[b] if b else {}), key=lambda e: e[2])][:60]))
+    # the same without matching trips: how often does the line leave from a stop, today and with the country (its own stops within 700 m)?
+    bad = {(k[2], k[3]) for k, v in tot.items() if v["part"] + v["gone"]}
+    def often(E, M):
+        o = collections.defaultdict(lambda: collections.Counter())
+        for t, v in E.items():
+            if (M[t][2], M[t][0]) in bad:
+                for (arr, s, m), p in v.items():
+                    if not arr: o[M[t][2], M[t][0], cell(p)][p, m] += 1
+        return o
+    OA, OB = often(A, MA), often(B, MB); names = {(round(p[0], 6), round(p[1], 6)): p[2] for p in ZT.values()}
+    for (l, mode, c), x in sorted(OA.items(), key=lambda z: str(z[0])):
+        for p in sorted({p for p, _ in x}):
+            today = sum(k for (q, _), k in x.items() if q == p)
+            there = [(q, m) for i in (-1, 0, 1) for j in (-1, 0, 1) for (q, m) in OB.get((l, mode, (c[0] + i, c[1] + j)), ()) if dist(p, q) <= 200]
+            allt = [m for i in (-1, 0, 1) for j in (-1, 0, 1) for (q, m) in OA.get((l, mode, (c[0] + i, c[1] + j)), ()) if dist(p, q) <= 200]
+            often_.append((day, l, mode, names.get((round(p[0], 6), round(p[1], 6))), today, len(allt), len(there)))
     say(day, f"trips today {len(A)}, events {sum(map(len, A.values()))}; new {len(B)}, events {sum(map(len, B.values()))}:", dict(n))
-json.dump(dict(total=[[*k, dict(v)] for k, v in tot.items()], examples=[[*k, v] for k, v in ex.items()]), open(out, "w"))
+json.dump(dict(days=days, zone=[list(p[:2]) for p in ZT.values()], replaced=sorted(copied), often=often_, total=[[*k, dict(v)] for k, v in tot.items()], examples=[[*k, v] for k, v in ex.items()]), open(out, "w"))
 S = lambda c: sum(v[c] for v in tot.values())
 print(f"\nall days: trips {S('trips')}, same {S('same')}, another file's copy at all stops {S('whole')}, by two {S('whole in parts')}, only a part {S('part')}, gone {S('gone')}; copies with a stop moved over 200 m {S('moved')}, with a minute or more {S('minutes')}")
 print("\nlines with trips that are gone or only there in part: feed | operator | line | mode | trips, same, whole, part, gone")
@@ -113,3 +130,6 @@ for k, v in sorted(tot.items(), key=lambda z: -(z[1]["gone"] + z[1]["part"])):
 print("\nlines whose copy stands elsewhere (over 200 m) or at other minutes: trips, whole, moved, max m, other minutes, max min, other name")
 for k, v in sorted(tot.items(), key=lambda z: -(z[1]["moved"] + z[1]["minutes"])):
     if v["moved"] or v["minutes"] > 2: print(" | ".join(map(str, k)), "|", v["trips"], v["whole"] + v["whole in parts"], v["moved"], v["max m"], v["minutes"], v["max min"], v["other name"])
+print("\nlines of those with gaps, departures within 200 m of each stop: day, line, mode, stop | today, with the country")
+for d, l, m, n, _, a, b in dict.fromkeys((d, l, m, n, 0, a, b) for d, l, m, n, _, a, b in often_):
+    if a != b: print("  ", d, l, m, n, "|", a, b)
