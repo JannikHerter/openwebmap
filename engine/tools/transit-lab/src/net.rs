@@ -127,7 +127,9 @@ impl Net {
             .map(|(l, first, i)| (net.stops[(first + i) as usize], (l as u32, i)))
             .collect();
         (net.stop_first, net.stop_lines) = csr(tt.stops.len(), &at);
-        let w: Vec<(u32, (u32, i16))> = walks.iter().map(|w| (w.0, (w.1, w.2))).collect();
+        // a walk to a stop where nothing runs these days leads nowhere
+        let runs = |s: u32| net.stop_first[s as usize] != net.stop_first[s as usize + 1];
+        let w: Vec<(u32, (u32, i16))> = walks.iter().filter(|w| runs(w.0) && runs(w.1)).map(|w| (w.0, (w.1, w.2))).collect();
         (net.walk_first, net.walks) = csr(tt.stops.len(), &w);
         net
     }
@@ -175,10 +177,17 @@ pub trait Allow {
     fn soonest(&self, _stop: u32, _t: i16) -> Option<[i16; RIDES]> {
         None
     }
-    fn board(&self, _line: u32, _idx: u32) -> bool {
+    /// Rank that getting on or off at a stop must have.
+    #[inline]
+    fn need(&self, _stop: u32) -> u8 {
+        0
+    }
+    #[inline]
+    fn board(&self, _need: u8, _event: usize) -> bool {
         true
     }
-    fn alight(&self, _line: u32, _idx: u32) -> bool {
+    #[inline]
+    fn alight(&self, _need: u8, _event: usize) -> bool {
         true
     }
 }
@@ -194,6 +203,9 @@ pub struct Work {
     pub departures: u64,
     /// stops looked at before the first goals were known
     pub first: u64,
+    /// lines looked at from a stop that got better
+    pub calls: u64,
+    pub walks: u64,
 }
 
 /// Labels of one stop: earliest per number of rides.
@@ -312,8 +324,24 @@ impl<'a> Search<'a> {
                 self.is_marked[s as usize] = false;
                 self.fresh[s as usize] = self.now;
                 let (a, b) = (net.stop_first[s as usize], net.stop_first[s as usize + 1]);
+                let ready = self.ready[s as usize][round - 1];
+                self.work.calls += (b - a) as u64;
                 for (l, i) in &net.stop_lines[a as usize..b as usize] {
                     let from = &mut self.line_from[*l as usize];
+                    if *from <= *i {
+                        continue;
+                    }
+                    // a line that has no trip any more, or none that leaves before the arrival known
+                    let line = &net.lines[*l as usize];
+                    let at = (line.times + i * line.trips) as usize;
+                    let column = &net.times[at..at + line.trips as usize];
+                    if net.flags[(line.first + i) as usize] & 1 == 0 || column[column.len() - 1].1 < ready {
+                        continue;
+                    }
+                    let next = if column[0].1 >= ready { 0 } else { column.partition_point(|x| x.1 < ready) };
+                    if column[next].1 >= self.goal[round] {
+                        continue;
+                    }
                     if *from == u32::MAX {
                         self.lines.push(*l);
                     }
@@ -328,6 +356,7 @@ impl<'a> Search<'a> {
             let mut walkers = std::mem::take(&mut self.walkers);
             for s in walkers.drain(..) {
                 let arr = self.off[s as usize][round];
+                self.work.walks += net.walks_from(s).len() as u64;
                 let r = arr + net.change[s as usize];
                 if r < self.ready[s as usize][round] && allow.useful(s, r, round, &self.goal) {
                     self.improve(round, s, r);
@@ -352,17 +381,29 @@ impl<'a> Search<'a> {
         let line = net.lines[l as usize];
         let trips = line.trips as usize;
         let range = (line.first + start) as usize..(line.first + line.len) as usize;
-        let mut times = &net.times[(line.times + start * line.trips) as usize..(line.times + line.len * line.trips) as usize];
+        let mut event = (line.times + start * line.trips) as usize;
+        let mut times = &net.times[event..(line.times + line.len * line.trips) as usize];
         let mut trip = trips;
         self.work.lines += 1;
         self.work.stops += range.len() as u64;
-        for (idx, (&s, &flags)) in range.clone().zip(net.stops[range.clone()].iter().zip(&net.flags[range])) {
+        for (&s, &flags) in net.stops[range.clone()].iter().zip(&net.flags[range]) {
             let (column, rest) = times.split_at(trips);
             times = rest;
+            let first = event;
+            event += trips;
             if trip < trips && flags & 2 != 0 {
-                let arr = column[trip].0;
                 let off = &mut self.off[s as usize];
-                if arr < off[round] && arr < self.goal[round] && allow.alight(l, idx as u32) {
+                let latest = off[round].min(self.goal[round]);
+                let mut arr = column[trip].0;
+                if arr < latest {
+                    // if nobody needs to get off this trip here, then from the next one where somebody does
+                    let need = allow.need(s);
+                    if !allow.alight(need, first + trip) {
+                        let next = (trip + 1..trips).take_while(|k| column[*k].0 < latest);
+                        arr = next.into_iter().find(|k| allow.alight(need, first + k)).map_or(INF, |k| column[k].0);
+                    }
+                }
+                if arr < latest {
                     self.walkers.push(s);
                     lower(off, round, arr);
                     let end = self.end[s as usize];
@@ -374,18 +415,17 @@ impl<'a> Search<'a> {
             // an older label has been tried
             if flags & 1 != 0 && self.fresh[s as usize] == self.now {
                 let r = self.ready[s as usize][round - 1];
-                if trip == trips {
-                    let k = column.partition_point(|x| x.1 < r);
-                    if k < trips && allow.board(l, idx as u32) {
+                let k = if trip == trips {
+                    column.partition_point(|x| x.1 < r)
+                } else {
+                    trip - column[..trip].iter().rev().take_while(|x| x.1 >= r).count()
+                };
+                self.work.lookups += 1;
+                if k < trip {
+                    let need = allow.need(s);
+                    if let Some(k) = (k..trip).find(|k| allow.board(need, first + k)) {
                         trip = k;
                     }
-                    self.work.lookups += 1;
-                } else if trip > 0 && column[trip - 1].1 >= r && allow.board(l, idx as u32) {
-                    trip -= 1;
-                    while trip > 0 && column[trip - 1].1 >= r {
-                        trip -= 1;
-                    }
-                    self.work.lookups += 1;
                 }
             }
         }

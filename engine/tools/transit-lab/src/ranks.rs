@@ -1,27 +1,31 @@
-//! Ranks: up to which level a line's stop is needed by people who only pass through its cell.
+//! Ranks: up to which level getting on or off a trip at a stop is needed by people who only pass
+//! through the stop's cell (after T-REX, Sauer, Steil, Witt 2026, with ranks for events instead of transfers).
 //!
-//! Level by level, for each cell: every way into the cell (on board of a trip, or on foot) and the
-//! best ways out of it (a trip that leaves it, or a stop with a walk out), later trips first. What
-//! lies on one of those gets the level's rank. Inside a cell only what its halves still need is used.
+//! Level by level, for each cell: every way into the cell (on board of a trip, or on foot) and the best
+//! ways out of it (a trip that leaves it, or a stop with a walk out). What lies on one of those gets
+//! the level's rank. Inside a cell only what its halves still need is used.
 
-use std::sync::atomic::{AtomicU8, AtomicU32, AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicU8, AtomicU64, AtomicUsize, Ordering::Relaxed};
 
 use crate::net::{Allow, INF, Net, RIDES};
 use crate::partition::Cells;
 
+const NONE: u32 = u32::MAX;
+
 pub struct Ranks {
-    /// per line stop: highest level where getting on / off here is needed
+    /// per stop and trip, like `Net::times`: highest level where getting on / off here is needed
     pub board: Vec<u8>,
     pub alight: Vec<u8>,
 }
 
-/// How a label came about: round before, line stop where one got on, line stop where one got off, and
-/// the stop one got on at is reached by the label of `from`.
-#[derive(Clone, Copy, Default)]
+/// How a label came about: the events of the last ride and the stop where it began.
+#[derive(Clone, Copy)]
 struct Parent {
     board: u32,
     alight: u32,
+    stop: u32,
 }
+const START: Parent = Parent { board: NONE, alight: NONE, stop: NONE };
 
 /// The part of a line inside the cell: positions `from..to` without a gap.
 #[derive(Clone, Copy)]
@@ -29,64 +33,142 @@ struct Run {
     line: u32,
     from: u32,
     to: u32,
+    /// place of its stops in `Cell::stops`
+    at: u32,
+}
+
+/// One cell with its own numbers for stops and runs.
+struct Cell {
+    runs: Vec<Run>,
+    stops: Vec<u32>,
+    flags: Vec<u8>,
+    /// stop → (run, position)
+    calls: Vec<(u32, u32)>,
+    call_first: Vec<u32>,
+    walks: Vec<(u32, i16)>,
+    walk_first: Vec<u32>,
+    change: Vec<i16>,
+    /// has a walk out of (and into) the cell
+    open: Vec<bool>,
+}
+
+impl Cell {
+    fn new(net: &Net, runs: Vec<Run>, inside: impl Fn(u32) -> bool, number: &mut [u32]) -> Cell {
+        let mut c = Cell {
+            runs,
+            stops: Vec::new(),
+            flags: Vec::new(),
+            calls: Vec::new(),
+            call_first: Vec::new(),
+            walks: Vec::new(),
+            walk_first: vec![0],
+            change: Vec::new(),
+            open: Vec::new(),
+        };
+        let mut names = Vec::new();
+        let mut calls = Vec::new();
+        for (r, run) in c.runs.iter_mut().enumerate() {
+            run.at = c.stops.len() as u32;
+            let line = &net.lines[run.line as usize];
+            for i in run.from..run.to {
+                let idx = (line.first + i) as usize;
+                let s = net.stops[idx];
+                if number[s as usize] == NONE {
+                    number[s as usize] = names.len() as u32;
+                    names.push(s);
+                }
+                c.stops.push(number[s as usize]);
+                c.flags.push(net.flags[idx]);
+                if net.flags[idx] & 1 != 0 {
+                    calls.push((number[s as usize], (r as u32, i - run.from)));
+                }
+            }
+        }
+        (c.call_first, c.calls) = crate::net::csr(names.len(), &calls);
+        for s in &names {
+            c.change.push(net.change[*s as usize]);
+            let mut open = false;
+            for (v, w) in net.walks_from(*s) {
+                if !inside(*v) {
+                    open = true;
+                } else if number[*v as usize] != NONE {
+                    c.walks.push((number[*v as usize], *w));
+                }
+            }
+            c.open.push(open);
+            c.walk_first.push(c.walks.len() as u32);
+        }
+        names.iter().for_each(|s| number[*s as usize] = NONE);
+        c
+    }
 }
 
 struct Local<'a> {
     net: &'a Net,
-    cells: &'a Cells,
+    cell: &'a Cell,
+    board: &'a [AtomicU8],
+    alight: &'a [AtomicU8],
+    level: u8,
     ready: Vec<[i16; RIDES]>,
     parent: Vec<[Parent; RIDES]>,
-    /// arrival at a stop with a walk out of the cell
-    out_stop: Vec<[i16; RIDES]>,
-    out_run: Vec<[u32; RIDES]>,
+    off: Vec<[i16; RIDES]>,
+    /// earliest trip that leaves the cell, per run
+    out: Vec<[u32; RIDES]>,
     touched: Vec<u32>,
     touched_runs: Vec<u32>,
     marked: Vec<u32>,
     is_marked: Vec<bool>,
+    fresh: Vec<u32>,
+    now: u32,
+    walkers: Vec<(u32, i16, Parent)>,
     run_from: Vec<u32>,
-    runs: Vec<u32>,
-    pub searches: u64,
+    queue: Vec<u32>,
+    searches: u64,
 }
 
-pub fn compute(net: &Net, cells: &Cells, threads: usize) -> Ranks {
-    let n = net.stops.len();
+pub fn compute(net: &Net, cells: &Cells, levels: u32, day: std::ops::Range<i16>, threads: usize) -> Ranks {
+    let n = net.times.len();
     let board: Vec<AtomicU8> = (0..n).map(|_| AtomicU8::new(0)).collect();
     let alight: Vec<AtomicU8> = (0..n).map(|_| AtomicU8::new(0)).collect();
-    // all runs of all lines, per level cut again
-    for level in 1..=cells.depth {
+    for level in 1..=levels {
         let clock = std::time::Instant::now();
-        // level 1 = passing through a leaf cell: cells are leaf >> (level - 1)
-        let cell = |s: u32| cells.leaf[s as usize] >> (level - 1);
+        let of = |s: u32| cells.leaf[s as usize] >> (level - 1);
         let count = 1usize << (cells.depth - level + 1);
         let mut runs: Vec<Vec<Run>> = vec![Vec::new(); count];
         for (l, line) in net.lines.iter().enumerate() {
             let stops = &net.stops[line.first as usize..(line.first + line.len) as usize];
             let mut from = 0;
             for i in 1..=stops.len() {
-                if i == stops.len() || cell(stops[i]) != cell(stops[from]) {
-                    runs[cell(stops[from]) as usize].push(Run { line: l as u32, from: from as u32, to: i as u32 });
+                if i == stops.len() || of(stops[i]) != of(stops[from]) {
+                    let run = Run { line: l as u32, from: from as u32, to: i as u32, at: 0 };
+                    runs[of(stops[from]) as usize].push(run);
                     from = i;
                 }
             }
         }
-        let next = AtomicU32::new(0);
+        let next = AtomicUsize::new(0);
         let searches = AtomicU64::new(0);
         std::thread::scope(|sc| {
             for _ in 0..threads {
                 sc.spawn(|| {
-                    let mut local = Local::new(net, cells);
+                    let mut number = vec![NONE; net.n_stops()];
                     loop {
-                        let c = next.fetch_add(1, Relaxed) as usize;
+                        let c = next.fetch_add(1, Relaxed);
                         let Some(r) = runs.get(c) else { break };
-                        local.cell(level, c as u32, r, &board, &alight);
+                        let cell = Cell::new(net, r.clone(), |s| of(s) == c as u32, &mut number);
+                        let mut local = Local::new(net, &cell, &board, &alight, level as u8);
+                        local.all(&day);
+                        searches.fetch_add(local.searches, Relaxed);
                     }
-                    searches.fetch_add(local.searches, Relaxed);
                 });
             }
         });
-        let used = |v: &[AtomicU8]| v.iter().filter(|r| r.load(Relaxed) as u32 >= level).count();
+        let used = |v: &[AtomicU8]| {
+            let k = v.iter().filter(|r| r.load(Relaxed) as u32 >= level).count();
+            100.0 * k as f64 / n as f64
+        };
         eprintln!(
-            "level {level}: {count} cells, {} searches, {:.1?}, marked board {} alight {} of {n}",
+            "level {level}: {count} cells, {} searches, {:.1?}, needed: getting on {:.2} %, off {:.2} % of the events",
             searches.load(Relaxed),
             clock.elapsed(),
             used(&board),
@@ -98,283 +180,239 @@ pub fn compute(net: &Net, cells: &Cells, threads: usize) -> Ranks {
 }
 
 impl<'a> Local<'a> {
-    fn new(net: &'a Net, cells: &'a Cells) -> Self {
-        let n = net.n_stops();
+    fn new(net: &'a Net, cell: &'a Cell, board: &'a [AtomicU8], alight: &'a [AtomicU8], level: u8) -> Self {
+        let (n, r) = (cell.change.len(), cell.runs.len());
         Local {
             net,
-            cells,
+            cell,
+            board,
+            alight,
+            level,
             ready: vec![[INF; RIDES]; n],
-            parent: vec![[Parent::default(); RIDES]; n],
-            out_stop: vec![[INF; RIDES]; n],
-            out_run: Vec::new(),
+            parent: vec![[START; RIDES]; n],
+            off: vec![[INF; RIDES]; n],
+            out: vec![[NONE; RIDES]; r],
             touched: Vec::new(),
             touched_runs: Vec::new(),
             marked: Vec::new(),
             is_marked: vec![false; n],
-            run_from: Vec::new(),
-            runs: Vec::new(),
+            fresh: vec![0; n],
+            now: 0,
+            walkers: Vec::new(),
+            run_from: vec![NONE; r],
+            queue: Vec::new(),
             searches: 0,
         }
     }
 
-    fn cell(&mut self, level: u32, cell: u32, runs: &[Run], board: &[AtomicU8], alight: &[AtomicU8]) {
-        let (net, cells) = (self.net, self.cells);
-        let inside = |s: u32| cells.leaf[s as usize] >> (level - 1) == cell;
-        self.out_run = vec![[u32::MAX; RIDES]; runs.len()];
-        self.run_from = vec![u32::MAX; runs.len()];
-        // which runs stop where, only at stops of rank level - 1
-        let mut at: Vec<(u32, u32, u32)> = Vec::new();
-        for (r, run) in runs.iter().enumerate() {
+    fn all(&mut self, day: &std::ops::Range<i16>) {
+        let (net, cell) = (self.net, self.cell);
+        for (r, run) in cell.runs.iter().enumerate() {
             let line = &net.lines[run.line as usize];
-            for i in run.from..run.to {
-                let idx = line.first + i;
-                if net.flags[idx as usize] & 1 != 0 && board[idx as usize].load(Relaxed) as u32 >= level - 1 {
-                    at.push((net.stops[idx as usize], r as u32, i));
+            for i in 0..run.to - run.from {
+                let column = line.times + (run.from + i) * line.trips;
+                let on_foot = cell.flags[(run.at + i) as usize] & 1 != 0
+                    && cell.open[cell.stops[(run.at + i) as usize] as usize];
+                if i == 0 && run.from > 0 {
+                    for trip in (0..line.trips).rev() {
+                        if day.contains(&net.times[(column + trip) as usize].0) {
+                            // labels stay: who gets out no sooner than with a later trip needn't come this early
+                            self.search(r as u32, 0, trip, START);
+                        }
+                    }
+                    self.reset();
+                }
+                if on_foot {
+                    for trip in (0..line.trips).rev() {
+                        let e = column + trip;
+                        if day.contains(&net.times[e as usize].1) && self.has(self.board, e) {
+                            self.search(r as u32, i, trip, Parent { board: e, alight: NONE, stop: NONE });
+                        }
+                    }
+                    self.reset();
                 }
             }
         }
-        at.sort_unstable();
-        let mut first: std::collections::HashMap<u32, (u32, u32)> = std::collections::HashMap::new();
-        for (i, a) in at.iter().enumerate() {
-            first.entry(a.0).or_insert((i as u32, 0)).1 = i as u32 + 1;
-        }
-        let walks_out = |s: u32| net.walks_from(s).iter().any(|w| !inside(w.0));
-        // walks go both ways, so a walk out is also a walk in
-        for (r, run) in runs.iter().enumerate() {
-            let line = &net.lines[run.line as usize];
-            for i in run.from..run.to {
-                let idx = line.first + i;
-                let by_ride = i == run.from && run.from > 0;
-                let on_foot = net.flags[idx as usize] & 1 != 0
-                    && board[idx as usize].load(Relaxed) as u32 >= level - 1
-                    && walks_out(net.stops[idx as usize]);
-                if !by_ride && !on_foot {
-                    continue;
-                }
-                for trip in (0..line.trips).rev() {
-                    // one day's entries; the other days are asked with their own timetable
-                    if !(0..1440).contains(&net.time(line, trip, i).1) {
-                        continue;
-                    }
-                    self.searches += 1;
-                    if self.seed(level, runs, r as u32, i, trip, &at, &first, &inside, &walks_out, board, alight) && on_foot
-                    {
-                        board[idx as usize].fetch_max(level as u8, Relaxed);
-                    }
-                }
-                self.reset();
-            }
-        }
+    }
+
+    #[inline]
+    fn has(&self, ranks: &[AtomicU8], event: u32) -> bool {
+        ranks[event as usize].load(Relaxed) + 1 >= self.level
     }
 
     fn reset(&mut self) {
         for s in self.touched.drain(..) {
             self.ready[s as usize] = [INF; RIDES];
-            self.out_stop[s as usize] = [INF; RIDES];
+            self.off[s as usize] = [INF; RIDES];
         }
         for r in self.touched_runs.drain(..) {
-            self.out_run[r as usize] = [u32::MAX; RIDES];
+            self.out[r as usize] = [NONE; RIDES];
+        }
+    }
+
+    /// Ranks a journey whose last ride began with `p` in `round`.
+    fn rank(&self, mut p: Parent, mut round: usize) {
+        while p.board != NONE {
+            self.board[p.board as usize].fetch_max(self.level, Relaxed);
+            if p.stop == NONE {
+                return;
+            }
+            round -= 1;
+            p = self.parent[p.stop as usize][round];
+            self.alight[p.alight as usize].fetch_max(self.level, Relaxed);
+        }
+    }
+
+    fn search(&mut self, r: u32, pos: u32, trip: u32, seed: Parent) {
+        self.searches += 1;
+        let cell = self.cell;
+        self.ride(r, pos, trip, 0, seed);
+        for round in 1..=RIDES {
+            // walks after the rides of the round before
+            let mut walkers = std::mem::take(&mut self.walkers);
+            if round < RIDES {
+                for (s, arr, p) in walkers.drain(..) {
+                    self.improve(round - 1, s, arr + cell.change[s as usize], p);
+                    for w in cell.walk_first[s as usize]..cell.walk_first[s as usize + 1] {
+                        let (v, w) = cell.walks[w as usize];
+                        self.improve(round - 1, v, arr + w, p);
+                    }
+                }
+            }
+            walkers.clear();
+            self.walkers = walkers;
+            if self.marked.is_empty() {
+                break;
+            }
+            self.now += 1;
+            for s in self.marked.drain(..) {
+                self.is_marked[s as usize] = false;
+                self.fresh[s as usize] = self.now;
+                let (a, b) = (cell.call_first[s as usize], cell.call_first[s as usize + 1]);
+                for (r, i) in &cell.calls[a as usize..b as usize] {
+                    let from = &mut self.run_from[*r as usize];
+                    if *from == NONE {
+                        self.queue.push(*r);
+                    }
+                    *from = (*from).min(*i);
+                }
+            }
+            let mut queue = std::mem::take(&mut self.queue);
+            for r in queue.drain(..) {
+                self.scan(r, round);
+            }
+            self.queue = queue;
         }
     }
 
     fn improve(&mut self, round: usize, s: u32, t: i16, p: Parent) {
-        if t >= self.ready[s as usize][round] {
+        let labels = &mut self.ready[s as usize];
+        if t >= labels[round] {
             return;
         }
-        if self.ready[s as usize][RIDES - 1] == INF {
-            self.touched.push(s);
-        }
         for r in round..RIDES {
-            if self.ready[s as usize][r] <= t {
+            if labels[r] <= t {
                 break;
             }
-            self.ready[s as usize][r] = t;
+            labels[r] = t;
             self.parent[s as usize][r] = p;
         }
+        self.touched.push(s);
         if !std::mem::replace(&mut self.is_marked[s as usize], true) {
             self.marked.push(s);
         }
     }
 
-    /// Ranks the way to `board` in round `round`: `true` if anything was found.
-    fn rank(&self, level: u32, mut round: usize, last_board: u32, board: &[AtomicU8], alight: &[AtomicU8]) {
-        let mut b = last_board;
-        while round > 0 {
-            board[b as usize].fetch_max(level as u8, Relaxed);
-            let p = self.parent[self.net.stops[b as usize] as usize][round - 1];
-            alight[p.alight as usize].fetch_max(level as u8, Relaxed);
-            b = p.board;
-            // a label may be from an earlier round
-            round -= 1;
-            if b == u32::MAX {
+    /// Someone who can take the trip of event `e` gets off at its stop, from that trip or the next one
+    /// of the line (`last`: the last trip's event) that is needed there.
+    #[inline]
+    fn get_off(&mut self, s: u32, mut e: u32, last: u32, round: usize, on: Parent) {
+        let off = &mut self.off[s as usize];
+        loop {
+            if self.net.times[e as usize].0 >= off[round] {
+                return;
+            }
+            if self.alight[e as usize].load(Relaxed) + 1 >= self.level {
                 break;
             }
+            if e == last {
+                return;
+            }
+            e += 1;
+        }
+        let arr = self.net.times[e as usize].0;
+        for o in &mut off[round..] {
+            *o = (*o).min(arr);
+        }
+        self.touched.push(s);
+        self.walkers.push((s, arr, Parent { alight: e, ..on }));
+        if self.cell.open[s as usize] {
+            self.alight[e as usize].fetch_max(self.level, Relaxed);
+            self.rank(on, round);
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn seed(
-        &mut self,
-        level: u32,
-        runs: &[Run],
-        r: u32,
-        pos: u32,
-        trip: u32,
-        at: &[(u32, u32, u32)],
-        first: &std::collections::HashMap<u32, (u32, u32)>,
-        inside: &impl Fn(u32) -> bool,
-        walks_out: &impl Fn(u32) -> bool,
-        board: &[AtomicU8],
-        alight: &[AtomicU8],
-    ) -> bool {
-        let net = self.net;
-        let mut useful = false;
-        self.ride(level, runs, r, pos, trip, 0, u32::MAX, inside, walks_out, board, alight, &mut useful);
-        for round in 1..RIDES {
-            if self.marked.is_empty() {
-                break;
-            }
-            for s in std::mem::take(&mut self.marked) {
-                self.is_marked[s as usize] = false;
-                let Some((a, b)) = first.get(&s) else { continue };
-                for (_, r, i) in &at[*a as usize..*b as usize] {
-                    let from = &mut self.run_from[*r as usize];
-                    if *from == u32::MAX {
-                        self.runs.push(*r);
-                    }
-                    *from = (*from).min(*i);
-                }
-            }
-            for r in std::mem::take(&mut self.runs) {
-                let start = std::mem::replace(&mut self.run_from[r as usize], u32::MAX);
-                let run = runs[r as usize];
-                let line = &net.lines[run.line as usize];
-                let mut trip = line.trips;
-                let mut on = u32::MAX;
-                for i in start..run.to {
-                    let idx = line.first + i;
-                    let s = net.stops[idx as usize];
-                    if trip < line.trips {
-                        self.off(level, line.first + on, idx, net.time(line, trip, i).0, round, inside, walks_out, board, alight, &mut useful);
-                    }
-                    if net.flags[idx as usize] & 1 != 0 && board[idx as usize].load(Relaxed) as u32 >= level - 1 {
-                        let t = self.ready[s as usize][round - 1];
-                        if t != INF && (trip == line.trips || t <= net.time(line, trip, i).1) {
-                            if let Some(t) = net.earliest(line, i, t, trip) {
-                                trip = t;
-                                on = i;
-                            }
-                        }
-                    }
-                }
-                if trip < line.trips && run.to < line.len {
-                    self.leave(level, r, trip, round, line.first + on, board, alight, &mut useful);
-                }
-            }
-        }
-        for s in std::mem::take(&mut self.marked) {
-            self.is_marked[s as usize] = false;
-        }
-        useful
-    }
-
-    /// The seed's own trip to the end of the run.
-    #[allow(clippy::too_many_arguments)]
-    fn ride(
-        &mut self,
-        level: u32,
-        runs: &[Run],
-        r: u32,
-        pos: u32,
-        trip: u32,
-        round: usize,
-        on: u32,
-        inside: &impl Fn(u32) -> bool,
-        walks_out: &impl Fn(u32) -> bool,
-        board: &[AtomicU8],
-        alight: &[AtomicU8],
-        useful: &mut bool,
-    ) {
-        let run = runs[r as usize];
-        let line = &self.net.lines[run.line as usize];
-        for i in pos..run.to {
-            // on board already: getting off at the entry stop is possible unless one got on there
-            if i > pos || i == run.from {
-                let arr = self.net.time(line, trip, i).0;
-                self.off(level, on, line.first + i, arr, round, inside, walks_out, board, alight, useful);
-            }
-        }
-        if run.to < line.len {
-            self.leave(level, r, trip, round, on, board, alight, useful);
-        }
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn off(
-        &mut self,
-        level: u32,
-        on: u32,
-        idx: u32,
-        arr: i16,
-        round: usize,
-        inside: &impl Fn(u32) -> bool,
-        walks_out: &impl Fn(u32) -> bool,
-        board: &[AtomicU8],
-        alight: &[AtomicU8],
-        useful: &mut bool,
-    ) {
-        let net = self.net;
-        if net.flags[idx as usize] & 2 == 0 || (alight[idx as usize].load(Relaxed) as u32) < level - 1 {
-            return;
-        }
-        let s = net.stops[idx as usize];
-        let p = Parent { board: on, alight: idx };
-        if arr < self.out_stop[s as usize][round] && walks_out(s) {
-            if self.ready[s as usize][RIDES - 1] == INF && self.out_stop[s as usize][RIDES - 1] == INF {
-                self.touched.push(s);
-            }
-            for o in &mut self.out_stop[s as usize][round..] {
-                *o = (*o).min(arr);
-            }
-            *useful = true;
-            alight[idx as usize].fetch_max(level as u8, Relaxed);
-            if on != u32::MAX {
-                self.rank(level, round, on, board, alight);
-            }
-        }
-        self.improve(round, s, arr + net.change[s as usize], p);
-        for (v, w) in net.walks_from(s) {
-            if inside(*v) {
-                self.improve(round, *v, arr + w, p);
-            }
-        }
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn leave(
-        &mut self,
-        level: u32,
-        r: u32,
-        trip: u32,
-        round: usize,
-        on: u32,
-        board: &[AtomicU8],
-        alight: &[AtomicU8],
-        useful: &mut bool,
-    ) {
-        let out = &mut self.out_run[r as usize];
+    /// Someone on `trip` leaves the cell.
+    #[inline]
+    fn leave(&mut self, r: u32, trip: u32, round: usize, on: Parent) {
+        let out = &mut self.out[r as usize];
         if trip >= out[round] {
             return;
-        }
-        if out[RIDES - 1] == u32::MAX {
-            self.touched_runs.push(r);
         }
         for o in &mut out[round..] {
             *o = (*o).min(trip);
         }
-        *useful = true;
-        if on != u32::MAX {
-            self.rank(level, round, on, board, alight);
+        self.touched_runs.push(r);
+        self.rank(on, round);
+    }
+
+    fn ride(&mut self, r: u32, pos: u32, trip: u32, round: usize, on: Parent) {
+        let run = self.cell.runs[r as usize];
+        let line = &self.net.lines[run.line as usize];
+        for i in pos..run.to - run.from {
+            // who comes on foot gets on at `pos`
+            if (i > pos || on.board == NONE) && self.cell.flags[(run.at + i) as usize] & 2 != 0 {
+                let e = line.times + (run.from + i) * line.trips + trip;
+                self.get_off(self.cell.stops[(run.at + i) as usize], e, e - trip + line.trips - 1, round, on);
+            }
+        }
+        if run.to < line.len {
+            self.leave(r, trip, round, on);
+        }
+    }
+
+    fn scan(&mut self, r: u32, round: usize) {
+        let start = std::mem::replace(&mut self.run_from[r as usize], NONE);
+        let run = self.cell.runs[r as usize];
+        let line = &self.net.lines[run.line as usize];
+        let trips = line.trips;
+        let mut trip = trips;
+        let mut on = START;
+        // trips from the first one that has left already with fewer rides or later on are of no use for leaving,
+        // but may be for getting off
+        for i in start..run.to - run.from {
+            let (s, flags) = (self.cell.stops[(run.at + i) as usize], self.cell.flags[(run.at + i) as usize]);
+            let column = line.times + (run.from + i) * trips;
+            if trip < trips && flags & 2 != 0 && round < RIDES {
+                self.get_off(s, column + trip, column + trips - 1, round, on);
+            }
+            if flags & 1 != 0 && self.fresh[s as usize] == self.now {
+                let t = self.ready[s as usize][round - 1];
+                let times = &self.net.times[column as usize..(column + trip.min(trips)) as usize];
+                let first = if trip == trips {
+                    times.partition_point(|x| x.1 < t)
+                } else {
+                    trip as usize - times.iter().rev().take_while(|x| x.1 >= t).count()
+                };
+                let found = (first as u32..trip.min(trips)).find(|k| self.has(self.board, column + k));
+                if let Some(k) = found {
+                    trip = k;
+                    on = Parent { board: column + k, alight: NONE, stop: s };
+                }
+            }
+        }
+        if trip < trips && run.to < line.len && round < RIDES {
+            self.leave(r, trip, round, on);
         }
     }
 }
@@ -385,22 +423,99 @@ pub struct Through<'a> {
     pub cells: &'a Cells,
     pub ranks: &'a Ranks,
     pub ends: Vec<u32>,
-}
-
-impl Through<'_> {
-    /// Rank a line's stop needs: 0 in the leaf cells of the ends.
-    #[inline]
-    pub fn need(&self, idx: u32) -> u32 {
-        let s = self.net.stops[idx as usize];
-        self.ends.iter().map(|e| self.cells.apart(s, *e)).min().unwrap()
-    }
+    /// highest level that has ranks
+    pub levels: u32,
 }
 
 impl Allow for Through<'_> {
-    fn board(&self, _: u32, idx: u32) -> bool {
-        self.ranks.board[idx as usize] as u32 >= self.need(idx)
+    /// 0 in the leaf cells of the ends.
+    #[inline]
+    fn need(&self, s: u32) -> u8 {
+        self.ends.iter().map(|e| self.cells.apart(s, *e)).min().unwrap().min(self.levels) as u8
     }
-    fn alight(&self, _: u32, idx: u32) -> bool {
-        self.ranks.alight[idx as usize] as u32 >= self.need(idx)
+    #[inline]
+    fn board(&self, need: u8, event: usize) -> bool {
+        self.ranks.board[event] >= need
+    }
+    #[inline]
+    fn alight(&self, need: u8, event: usize) -> bool {
+        self.ranks.alight[event] >= need
+    }
+}
+
+/// The network a question loads: from each cell only what is needed there.
+pub fn part(through: &Through) -> (Net, Ranks) {
+    let (net, ranks) = (through.net, through.ranks);
+    let need: Vec<u8> = (0..net.n_stops() as u32).map(|s| through.need(s)).collect();
+    let mut out = Net { change: net.change.clone(), ..Default::default() };
+    let mut kept = Ranks { board: Vec::new(), alight: Vec::new() };
+    let (mut pos, mut trips) = (Vec::new(), Vec::new());
+    for line in &net.lines {
+        let used = |i: u32, t: u32| {
+            let idx = (line.first + i) as usize;
+            let (e, n) = ((line.times + i * line.trips + t) as usize, need[net.stops[idx] as usize]);
+            (net.flags[idx] & 1 != 0 && ranks.board[e] >= n, net.flags[idx] & 2 != 0 && ranks.alight[e] >= n)
+        };
+        pos.clear();
+        pos.extend((0..line.len).filter(|i| (0..line.trips).any(|t| used(*i, t) != (false, false))));
+        if pos.len() < 2 {
+            continue;
+        }
+        trips.clear();
+        trips.extend((0..line.trips).filter(|t| {
+            let first = pos.iter().position(|i| used(*i, *t).0);
+            first.is_some_and(|f| pos[f + 1..].iter().any(|i| used(*i, *t).1))
+        }));
+        // a trip nobody gets off may still be the way to the next one, which is there itself
+        if trips.is_empty() {
+            continue;
+        }
+        out.lines.push(crate::net::Line {
+            first: out.stops.len() as u32,
+            len: pos.len() as u32,
+            trips: trips.len() as u32,
+            times: out.times.len() as u32,
+            pattern: line.pattern,
+        });
+        for i in &pos {
+            let idx = (line.first + i) as usize;
+            out.stops.push(net.stops[idx]);
+            out.flags.push(net.flags[idx]);
+            for t in &trips {
+                let (b, a) = used(*i, *t);
+                out.times.push(net.time(line, *t, *i));
+                kept.board.push(if b { u8::MAX } else { 0 });
+                kept.alight.push(if a { u8::MAX } else { 0 });
+            }
+        }
+    }
+    let at: Vec<(u32, (u32, u32))> = out
+        .lines
+        .iter()
+        .enumerate()
+        .flat_map(|(l, line)| (0..line.len).map(move |i| (l as u32, line.first + i, i)))
+        .map(|(l, idx, i)| (out.stops[idx as usize], (l, i)))
+        .collect();
+    (out.stop_first, out.stop_lines) = crate::net::csr(net.n_stops(), &at);
+    let runs = |s: u32| out.stop_first[s as usize] != out.stop_first[s as usize + 1];
+    let walks: Vec<(u32, (u32, i16))> = (0..net.n_stops() as u32)
+        .filter(|s| runs(*s))
+        .flat_map(|s| net.walks_from(s).iter().map(move |w| (s, *w)))
+        .filter(|(_, w)| runs(w.0))
+        .collect();
+    (out.walk_first, out.walks) = crate::net::csr(net.n_stops(), &walks);
+    (out, kept)
+}
+
+/// In a network made by [`part`]: what is marked is needed.
+pub struct Marked<'a>(pub &'a Ranks);
+impl Allow for Marked<'_> {
+    #[inline]
+    fn board(&self, _: u8, event: usize) -> bool {
+        self.0.board[event] != 0
+    }
+    #[inline]
+    fn alight(&self, _: u8, event: usize) -> bool {
+        self.0.alight[event] != 0
     }
 }

@@ -38,10 +38,11 @@ pub fn cut(tt: &Timetable, net: &Net, depth: u32) -> Cells {
             add(w[0], w[1], 4 + l.trips.min(200) / 8);
         }
     }
-    // walks: cutting one costs about as much as a few lines
+    // a cut walk would make every departure on both sides an entry of its own
     for s in 0..n as u32 {
         for (v, w) in net.walks_from(s) {
-            add(s, *v, if *w <= 2 { 60 } else { 10 });
+            let _ = w;
+            add(s, *v, 100_000);
         }
     }
     let list: Vec<((u32, u32), u32)> = edges.into_iter().collect();

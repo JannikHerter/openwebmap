@@ -28,7 +28,7 @@ fn main() {
         "exact" => exact(&tt, args[3].parse().unwrap()),
         "bounds" => bounded(&tt, args[3].parse().unwrap(), args[4].parse().unwrap()),
         "ask" => ask(&tt),
-        "ranks" => ranked(&tt, args[3].parse().unwrap(), args[4].parse().unwrap()),
+        "ranks" => ranked(&tt, args[3].parse().unwrap(), args[4].parse().unwrap(), args[5].parse().unwrap()),
         _ => panic!("unknown command"),
     }
 }
@@ -74,6 +74,9 @@ fn exact(tt: &Timetable, each: usize) {
         s.work = Default::default();
         let before = counter.now();
         let f = s.run(&All, &[(a, 0)], &[(b, 0)], 420, 540);
+        if std::env::var("TELL").is_ok() {
+            println!("{kind} {:.1} M {:?}", (counter.now() - before) as f64 / 1e6, s.work);
+        }
         by[kind].push((counter.now() - before, s.work.stops, s.work.departures, f.len()));
     }
     for (kind, mut b) in ["2-15 km", "30-100 km", "over 100 km"].iter().zip(by) {
@@ -94,43 +97,66 @@ fn stats(tt: &Timetable) {
         tt.stops.len(), tt.routes.len(), tt.patterns.len(), tt.profiles.len(), tt.trips.len());
 }
 
-fn ranked(tt: &Timetable, reach: f64, depth: u32) {
-    let clock = Instant::now();
-    let links = walks::links(tt, reach);
-    let net = Net::new(tt, 2, &links);
-    println!("{} walks, {} lines with {} stops, {} times, {:.1?}", links.1.len(), net.lines.len(), net.stops.len(), net.times.len(), clock.elapsed());
+fn ranked(tt: &Timetable, depth: u32, levels: u32, each: usize) {
+    let net = Net::new(tt, 2, &walks::links(tt, 100.0));
     let clock = Instant::now();
     let cells = partition::cut(tt, &net, depth);
     let cross = (0..=depth).map(|l| {
         let c = |s: u32| cells.leaf[s as usize] >> l;
         net.lines.iter().map(|x| net.stops[x.first as usize..(x.first + x.len) as usize].windows(2).filter(|w| c(w[0]) != c(w[1])).count()).sum::<usize>()
     });
-    println!("cells in {:.1?}, crossings per level {:?}", clock.elapsed(), cross.collect::<Vec<_>>());
-    let ranks = ranks::compute(&net, &cells, 3);
+    println!("{} lines with {} stops, {} times, cells in {:.1?}, crossings per level {:?}", net.lines.len(), net.stops.len(), net.times.len(), clock.elapsed(), cross.collect::<Vec<_>>());
+    let cut_walks = (0..=depth).map(|l| (0..net.n_stops() as u32).map(|s| net.walks_from(s).iter().filter(|w| cells.leaf[s as usize] >> l != cells.leaf[w.0 as usize] >> l).count()).sum::<usize>());
+    println!("walks cut per level {:?}", cut_walks.collect::<Vec<_>>());
+    let ranks = ranks::compute(&net, &cells, levels, 300..1560, 2);
     let mut s = Search::new(&net);
-    let mut by = [[(0u64, net::Work::default(), 0usize, 0usize); 2]; 3];
-    for (kind, a, b) in questions(tt, &net, 40) {
-        s.work = Default::default();
-        let f = s.run(&All, &[(a, 0)], &[(b, 0)], 420, 540);
-        let w = s.work;
-        s.work = Default::default();
-        let through = ranks::Through { net: &net, cells: &cells, ranks: &ranks, ends: vec![a, b] };
-        let g = s.run(&through, &[(a, 0)], &[(b, 0)], 420, 540);
-        if f != g {
-            println!("different: {a} -> {b}\n  {f:?}\n  {g:?}");
-        }
-        for (i, (f, w)) in [(&f, w), (&g, s.work)].into_iter().enumerate() {
-            let b = &mut by[kind][i];
-            b.0 += 1;
+    let counter = count::Instructions::start().expect("perf counters");
+    let mut by = vec![[(0f64, net::Work::default(), 0usize); 2]; 3];
+    let mut sizes = [[0usize; 4]; 3];
+    let mut wrong = 0;
+    for (kind, a, b) in questions(tt, &net, each) {
+        let through = ranks::Through { net: &net, cells: &cells, ranks: &ranks, ends: vec![a, b], levels };
+        let (small, marked) = ranks::part(&through);
+        let size = &mut sizes[kind];
+        size[0] += small.lines.len();
+        size[1] += small.stops.len();
+        size[2] += small.times.len();
+        size[3] += marked.board.iter().zip(&marked.alight).filter(|x| (*x.0, *x.1) != (0, 0)).count();
+        let mut quick = Search::new(&small);
+        let mut answers = Vec::new();
+        for i in 0..2 {
+            quick.work = Default::default();
+            s.work = Default::default();
+            let before = counter.now();
+            let f = match i {
+                0 => s.run(&All, &[(a, 0)], &[(b, 0)], 420, 540),
+                _ => quick.run(&ranks::Marked(&marked), &[(a, 0)], &[(b, 0)], 420, 540),
+            };
+            let (b, w) = (&mut by[kind][i], if i == 0 { s.work } else { quick.work });
+            b.0 += (counter.now() - before) as f64;
             b.1.lines += w.lines;
             b.1.stops += w.stops;
             b.1.lookups += w.lookups;
+            b.1.labels += w.labels;
             b.2 += f.len();
+            answers.push(f);
+        }
+        // compared up to the time the ranks were made for
+        let day = |f: &[net::Found]| f.iter().filter(|f| f.arr < 1560).copied().collect::<Vec<_>>();
+        if day(&answers[0]) != day(&answers[1]) {
+            wrong += 1;
+            if wrong < 4 {
+                println!("different: {a} -> {b}\n  {:?}\n  {:?}", answers[0], answers[1]);
+            }
         }
     }
-    for b in by {
-        for b in b {
-            println!("{} questions, {} journeys, per question: {} lines, {} stops, {} lookups", b.0, b.2, b.1.lines / b.0, b.1.stops / b.0, b.1.lookups / b.0);
+    println!("{wrong} of {} answers differ", 3 * each);
+    for (kind, (b, size)) in ["2-15 km", "30-100 km", "over 100 km"].iter().zip(by.into_iter().zip(sizes)) {
+        let [lines, stops, times, events] = size.map(|x| x / each);
+        println!("{kind:12} loads {lines} lines with {stops} stops, {times} times, {events} of them needed");
+        for (name, (m, w, found)) in ["exact", "ranks"].iter().zip(b) {
+            let per = |x: u64| x / each as u64;
+            println!("{kind:12} {name:6} {found:4} journeys, per question: {:6.1} M instructions {:6} lines {:8} stops {:7} lookups {:6} labels", m / 1e6 / each as f64, per(w.lines), per(w.stops), per(w.lookups), per(w.labels));
         }
     }
 }
