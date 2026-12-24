@@ -323,10 +323,19 @@ pub fn write<W: Write>(
         pack.block(b as u64, &lines(tt, walks, numbers, &parts_of, patterns).write())?;
     }
 
+    // platforms without planned trips: an extra train may use them, and then the walks from there matter
+    let mut idle: HashMap<u64, Vec<u32>> = HashMap::new();
+    for (from, _, _) in &walks.2 {
+        let list = idle.entry(key(0, cells.leaf[*from as usize])).or_default();
+        if list.last() != Some(from) {
+            list.push(*from);
+        }
+    }
     pack.section(CELLS, 1, Kind::Keyed, Codec::Deflate);
     for (key, mut parts) in content {
         parts.sort_unstable_by_key(|p| p.0);
-        pack.block(key, &block(tt, walks, numbers, &parts).write())?;
+        let idle = idle.get(&key).map_or(&[][..], |i| i);
+        pack.block(key, &block(tt, walks, numbers, &parts, idle).write())?;
     }
     pack.finish()
 }
@@ -345,7 +354,7 @@ fn lines(
         (numbers.line[*p as usize], *p, flags.map(|(i, f)| (i as u16, *f)).collect())
     };
     let parts: Vec<_> = there.map(all).collect();
-    let mut lines = block(tt, walks, numbers, &parts);
+    let mut lines = block(tt, walks, numbers, &parts, &[]);
     // only the way: walks are in the cells
     lines.walks.clear();
     lines.walk_first.fill(0);
@@ -388,9 +397,11 @@ fn block(
     walks: &Walks,
     numbers: &Numbers,
     parts: &[(u32, u32, Vec<(u16, u8)>)],
+    more_stops: &[u32],
 ) -> CellBlock {
     let stop_of = |p: u32, i: u16| tt.patterns[p as usize].stops[i as usize];
     let mut stops: Vec<u32> = parts.iter().flat_map(|(_, p, c)| c.iter().map(|c| stop_of(*p, c.0))).collect();
+    stops.extend(more_stops);
     stops.sort_unstable_by_key(|s| numbers.stop[*s as usize]);
     stops.dedup();
     let place: HashMap<u32, u32> = stops.iter().enumerate().map(|(i, s)| (*s, i as u32)).collect();
@@ -398,10 +409,15 @@ fn block(
     for s in &stops {
         out.stops.push(numbers.stop[*s as usize]);
         out.change.push(walks.0[*s as usize].max(0) as u16);
-        let first = walks.1.partition_point(|w| w.0 < *s);
-        let from_here = walks.1[first..].iter().take_while(|w| w.0 == *s);
-        let mut list: Vec<Walk> =
-            from_here.map(|w| Walk { to: numbers.stop[w.1 as usize], minutes: w.2 as u16 }).collect();
+        let from_here = |walks: &'_ [(u32, u32, i16)]| {
+            let first = walks.partition_point(|w| w.0 < *s);
+            walks[first..].iter().take_while(|w| w.0 == *s).copied().collect::<Vec<_>>()
+        };
+        let mut list: Vec<Walk> = [from_here(&walks.1), from_here(&walks.2)]
+            .concat()
+            .iter()
+            .map(|w| Walk { to: numbers.stop[w.1 as usize], minutes: w.2 as u16 })
+            .collect();
         list.sort_unstable_by_key(|w| w.to);
         out.walks.extend(list);
         out.walk_first.push(out.walks.len() as u32);

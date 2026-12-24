@@ -57,12 +57,7 @@ pub fn csr<T: Copy>(n: usize, items: &[(u32, T)]) -> (Vec<u32>, Vec<T>) {
 }
 
 impl Net {
-    pub fn new(
-        tt: &Timetable,
-        day: i32,
-        (change, walks): &(Vec<i16>, Vec<(u32, u32, i16)>),
-        live: &Live,
-    ) -> Net {
+    pub fn new(tt: &Timetable, day: i32, (change, walks, _): &crate::walks::Walks, live: &Live) -> Net {
         let mut net = Net { change: change.clone(), ..Default::default() };
         // patterns with the same stops and rules are one, whatever the route
         let mut same: HashMap<(&[u32], &[u8], u32), Vec<(i32, u32, i32)>> = HashMap::new();

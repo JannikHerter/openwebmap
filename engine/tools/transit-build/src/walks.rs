@@ -22,8 +22,9 @@ pub fn haversine(a: (f64, f64), b: (f64, f64)) -> f64 {
     2.0 * 6_371_000.0 * s.sqrt().asin()
 }
 
-/// Minutes to change at each stop, and (from, to, minutes) between served stops, ascending.
-pub type Walks = (Vec<i16>, Vec<(u32, u32, i16)>);
+/// Minutes to change at each stop, and (from, to, minutes) between served stops, ascending. Then the same from other platforms of
+/// their stations to them: no planned trip stops there, but an extra one may.
+pub type Walks = (Vec<i16>, Vec<(u32, u32, i16)>, Vec<(u32, u32, i16)>);
 
 pub fn links(tt: &Timetable, link: f64) -> Walks {
     let n = tt.stops.len();
@@ -140,9 +141,17 @@ pub fn links(tt: &Timetable, link: f64) -> Walks {
         let d = haversine(at[a as usize], at[b as usize]);
         (d <= 22_950.0).then(|| t.max((d / 90.0) as i32))
     };
-    let mut out = Vec::new();
+    let mut station = vec![false; n];
+    for (s, _) in tt.stops.iter().zip(&served).filter(|(s, served)| **served && s.parent != NONE) {
+        station[s.parent as usize] = true;
+    }
+    let idle = |s: u32| {
+        let parent = tt.stops[s as usize].parent;
+        !served[s as usize] && parent != NONE && station[parent as usize]
+    };
+    let (mut out, mut from_idle) = (Vec::new(), Vec::new());
     let mut dist = vec![i32::MAX; n];
-    for s in (0..n as u32).filter(|s| served[*s as usize]) {
+    for s in (0..n as u32).filter(|s| served[*s as usize] || idle(*s)) {
         let near = &adj[s as usize];
         let pair = !near.is_empty()
             && near.iter().all(|x| x.0 == near[0].0)
@@ -181,11 +190,13 @@ pub fn links(tt: &Timetable, link: f64) -> Walks {
         for (v, t) in reached {
             if served[v as usize] {
                 if let Some(t) = adjust(s, v, t) {
-                    out.push((s, v, t as i16));
+                    let list = if served[s as usize] { &mut out } else { &mut from_idle };
+                    list.push((s, v, t as i16));
                 }
             }
         }
     }
     out.sort_unstable();
-    (change, out)
+    from_idle.sort_unstable();
+    (change, out, from_idle)
 }

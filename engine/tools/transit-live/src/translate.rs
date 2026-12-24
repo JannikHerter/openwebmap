@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use owm_transit::{
     CellBlock, Change, Column, Days, EXTRA, LINES, Line, LineBlock, Live, Part, Platform, Profiles, Step,
+    Walk,
 };
 
 use crate::feed::{At, Event, State, StopUpdate, TripUpdate};
@@ -42,10 +43,12 @@ pub struct Plan<'a> {
     /// station of each stop number
     pub stations: HashMap<u32, u32>,
     pub routes: HashMap<String, Route>,
+    /// of each feed
+    pub zones: HashMap<String, u8>,
     /// the block of 16 lines with this number
     pub lines: Box<dyn Fn(u32) -> Option<LineBlock> + 'a>,
-    /// minutes to change at a stop
-    pub change: Box<dyn Fn(u32) -> u16 + 'a>,
+    /// minutes to change at a stop, and the ways on foot from there
+    pub around: Box<dyn Fn(u32) -> (u16, Vec<Walk>) + 'a>,
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -66,6 +69,9 @@ struct Said {
     /// the stops of parts that don't run
     cancelled: Vec<bool>,
 }
+
+/// Kind of vehicle: something else.
+const OTHER: u8 = 15;
 
 /// Finished longer ago than this: nobody asks (minutes).
 const OVER: i32 = 180;
@@ -220,7 +226,10 @@ impl Plan<'_> {
     }
 
     fn extra(&self, feed: &str, u: &TripUpdate) -> Option<Extra> {
-        let route = find(&self.routes, feed, &u.route)?;
+        // some feeds don't say which line it is
+        let nameless =
+            || Route { class: OTHER, zone: self.zones.get(feed).copied().unwrap_or(0), ..Route::default() };
+        let route = find(&self.routes, feed, &u.route).cloned().unwrap_or_else(nameless);
         let mut calls = Vec::new();
         for s in u.stops.iter().filter(|s| s.at != At::Skipped) {
             let stop = find(&self.stops, feed, if s.instead.is_empty() { &s.stop } else { &s.instead })?;
@@ -233,7 +242,7 @@ impl Plan<'_> {
         if calls.len() < 2 || calls[calls.len() - 1].1 - calls[0].1 > 2880 {
             return None;
         }
-        Some(Extra { id: format!("{feed}_{}", u.trip), route: route.clone(), calls })
+        Some(Extra { id: format!("{feed}_{}", u.trip), route, calls })
     }
 
     /// Extra trips as lines of one trip each. Their numbers come from their ids, so that a trip keeps its number in later news.
@@ -249,17 +258,28 @@ impl Plan<'_> {
         let mut stops: Vec<u32> = numbered.values().flat_map(|e| e.calls.iter().map(|c| c.0)).collect();
         stops.sort_unstable();
         stops.dedup();
-        let mut out = LineBlock {
-            texts: vec![String::new()],
-            lines: CellBlock {
-                change: stops.iter().map(|s| (self.change)(*s)).collect(),
-                walks: Vec::new(),
-                walk_first: vec![0; stops.len() + 1],
-                stops,
-                lines: Vec::new(),
-            },
-            ..Default::default()
-        };
+        let mut out =
+            LineBlock { texts: vec![String::new()], lines: CellBlock::empty(), ..Default::default() };
+        // the ways on foot from the trips' stops and back: the timetable's stops only know those between planned trips
+        let mut walks: BTreeMap<u32, Vec<Walk>> = BTreeMap::new();
+        for s in &stops {
+            for w in (self.around)(*s).1 {
+                walks.entry(*s).or_default().push(w);
+                walks.entry(w.to).or_default().push(Walk { to: *s, ..w });
+            }
+        }
+        stops.extend(walks.keys());
+        stops.sort_unstable();
+        stops.dedup();
+        for s in &stops {
+            let mut walks = walks.remove(s).unwrap_or_default();
+            walks.sort_unstable_by_key(|w| (w.to, w.minutes));
+            walks.dedup();
+            out.lines.change.push((self.around)(*s).0);
+            out.lines.walks.extend(walks);
+            out.lines.walk_first.push(out.lines.walks.len() as u32);
+        }
+        out.lines.stops = stops;
         for (number, e) in numbered {
             let mut text = |t: &str| {
                 let i = out.texts.iter().position(|o| o == t).unwrap_or_else(|| {
@@ -404,8 +424,9 @@ mod tests {
             stops: (0..5).map(|i| (format!("x_{i}"), stop(i))).collect(),
             stations: (0..5).map(|i| (i, i.min(3))).collect(),
             routes: [("x_r".into(), Route { class: 9, name: "S 1".into(), ..Default::default() })].into(),
+            zones: HashMap::new(),
             lines: Box::new(move |b| (b == 0).then(|| block.clone())),
-            change: Box::new(|_| 4),
+            around: Box::new(|s| (4, vec![Walk { to: s + 1, minutes: 3 }])),
         }
     }
 
@@ -484,8 +505,16 @@ mod tests {
         assert_eq!(tally.extra, 1);
         let line = &live.extra.lines.lines[0];
         assert!(line.number >= EXTRA);
+        // stops 1 and 3 with the ways to 2 and 4, and back
+        let block = &live.extra.lines;
+        assert_eq!(block.stops, [1, 2, 3, 4]);
+        assert_eq!(block.walks_from(1), [Walk { to: 1, minutes: 3 }]);
+        assert_eq!(block.change[1], 4);
         assert_eq!((line.trips[0].start, line.trips[0].days, line.class), (760, EXTRA + 1, 9));
         assert_eq!(live.extra.text(live.extra.labels[0][0].name), "S 1");
+        // without a line it runs all the same
+        let (unnamed, _) = news(vec![TripUpdate { route: String::new(), ..u.clone() }]);
+        assert_eq!(unnamed.extra.lines.lines[0].class, OTHER);
         // the same number tomorrow, whatever else there is
         let (two, _) = news(vec![TripUpdate { trip: "other".into(), ..u.clone() }, u]);
         assert!(two.extra.line(line.number).is_some());

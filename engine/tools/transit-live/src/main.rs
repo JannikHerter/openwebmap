@@ -66,18 +66,26 @@ fn main() {
             Route { class: number(r[1]) as u8, zone: number(r[2]) as u8, name, agency, color, text_color };
         (r[0].to_string(), route)
     });
+    let routes: HashMap<String, Route> = routes.collect();
+    let zone = |feed: &str| {
+        let start = format!("{feed}_");
+        let of = |own: bool| routes.iter().find(|(id, _)| !own || id.starts_with(&start)).map(|r| r.1.zone);
+        of(true).or(of(false)).unwrap_or(0)
+    };
     let plan = Plan {
+        zones: feeds.iter().filter_map(|f| f.split_once('=')).map(|(f, _)| (f.into(), zone(f))).collect(),
         stops: stops.collect(),
         stations: numbers.iter().zip(&about).map(|(n, s)| (*n, s.station)).collect(),
         trips,
-        routes: routes.collect(),
+        routes,
         lines: Box::new(|b| LineBlock::read(&block(LINE_BLOCKS, b as u64)?)),
-        change: Box::new(|stop| {
+        around: Box::new(|stop| {
             let known = || {
                 let b = CellBlock::read(&block(CELLS, key(0, *cells.get(&stop)?))?, |_| false)?;
-                Some(b.change[b.stops.binary_search(&stop).ok()?])
+                let i = b.stops.binary_search(&stop).ok()?;
+                Some((b.change[i], b.walks_from(i).to_vec()))
             };
-            known().unwrap_or(2)
+            known().unwrap_or((2, Vec::new()))
         }),
         days,
     };
