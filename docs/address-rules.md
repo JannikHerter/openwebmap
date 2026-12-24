@@ -252,13 +252,19 @@ where answers can really differ. An answer reads three things of a border beside
 An outline of a settlement works alike, but if its rounded middle moves, its whole reach is felt. Changed tags also mean the whole reach.
 `address-lab moves` moves corners of a tenth of a region's outlines and compares all answers before and after:
 
-Luxembourg (237,071 objects), 281 outlines moved in six rounds, **0 answers differ where nothing was felt**. Asked again per move:
+963 outlines moved in seven regions, **0 answers differ where nothing was felt**. Asked again per move, by `reach()` → by `felt()`:
 
-| Corners moved by up to | by `reach()` | by `felt()` |
-|---|---|---|
-| 5 m | 45,000–59,000 | 4,600–8,600 |
-| 50 m | 50,000–56,000 | 7,200–7,800 |
-| 500 m | 38,000–40,000 | 28,200–28,900 |
+| | Moved | Corners by up to 5 m | 50 m | 500 m |
+|---|---|---|---|---|
+| Luxembourg | 281 | 45,000–59,000 → 4,600–8,600 | 50,000–56,000 → 7,200–7,800 | 38,000–40,000 → 28,200–28,900 |
+| Brussels | 48 | 84,694 → 2,724 | 130,281 → 3,456 | 72,006 → 68,186 |
+| Namur | 83 | 6,174 → 111 | 10,382 → 1,094 | 2,874 → 708 |
+| Vysočina | 86 | 12,272 → 43 | 5,060 → 15 | 12,137 → 5,990 |
+| Waldviertel | 237 | 373 → 24 | 2,092 → 40 | 1,220 → 96 |
+| Eifel | 206 | 17,084 → 1,899 | 19,233 → 3,994 | 20,738 → 18,252 |
+| Finistère | 22 | 38,956 → 22 | 18,164 → 123 | 4,778 → 1,625 |
+
+Moves by hundreds of metres save less: more villages change sides, and more middles move, and each of them is felt for 15 km.
 
 `address-lab pieces` proves it. It cuts a country into squares, gives each square only what its reach can feel, and compares with the
 answers of the whole at once, for everything with a name or an address. Luxembourg in 46 pieces (237,071 objects), Namur in 406
