@@ -62,7 +62,7 @@ index 11c039d..336a3cf 100644
            type: string
            description: |
 diff --git a/src/endpoints/routing.cc b/src/endpoints/routing.cc
-index d932f4f..5cb9b6d 100644
+index d932f4f..a69604f 100644
 --- a/src/endpoints/routing.cc
 +++ b/src/endpoints/routing.cc
 @@ -17,6 +17,7 @@
@@ -95,7 +95,7 @@ index d932f4f..5cb9b6d 100644
      auto r = n::routing::routing_result{};
      auto algorithm = query.algorithm_;
      auto search_state = n::routing::search_state{};
-@@ -1194,6 +1203,55 @@ api::plan_response routing::route(api::plan_params const& query,
+@@ -1194,6 +1203,63 @@ api::plan_response routing::route(api::plan_params const& query,
          query.timetableView_ &&
          query.arriveBy_ != start_time.extend_interval_later_;
      while (true) {
@@ -133,7 +133,15 @@ index d932f4f..5cb9b6d 100644
 +                          n::routing::kMaxTravelTime)};
 +                }),
 +            query.timeout_.has_value() ? std::chrono::seconds{*query.timeout_}
-+                                       : max_timeout);
++                                       : max_timeout,
++            // Without a limit it is a long search.
++            std::chrono::milliseconds{
++                utl::all_of(*departures,
++                            [](api::PlanDeparture const& x) {
++                              return x.maxTravelTime_.has_value();
++                            })
++                    ? 100
++                    : 0});
 +        for (auto const [i, journeys] : utl::enumerate(found.journeys_)) {
 +          for (auto& j : journeys) {
 +            search_state.results_.add_not_optimal(std::move(j));
@@ -151,7 +159,7 @@ index d932f4f..5cb9b6d 100644
  #if defined(NIGIRI_CUDA)
        if (algorithm != api::algorithmEnum::TB && gpu_supported &&
            run_on_gpu(/*use_pong=*/pong_applicable &&
-@@ -1260,7 +1318,7 @@ api::plan_response routing::route(api::plan_params const& query,
+@@ -1260,7 +1326,7 @@ api::plan_response routing::route(api::plan_params const& query,
  
      auto journeys = r.journeys_->els_;
      auto search_interval = r.interval_;
@@ -160,7 +168,7 @@ index d932f4f..5cb9b6d 100644
        search_interval = shrink(start_time.extend_interval_earlier_,
                                 static_cast<std::size_t>(*query.maxItineraries_),
                                 r.interval_, journeys);
-@@ -1299,6 +1357,9 @@ api::plan_response routing::route(api::plan_params const& query,
+@@ -1299,6 +1365,9 @@ api::plan_response routing::route(api::plan_params const& query,
                    : alternatives_context{},
                &fares_time, one_to_many_view{&otm_searches});
          });

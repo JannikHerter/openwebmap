@@ -1,6 +1,6 @@
 diff --git a/include/nigiri/routing/raptor/search_departures.h b/include/nigiri/routing/raptor/search_departures.h
 new file mode 100644
-index 0000000..13535bc
+index 0000000..4f1dcca
 --- /dev/null
 +++ b/include/nigiri/routing/raptor/search_departures.h
 @@ -0,0 +1,55 @@
@@ -42,8 +42,8 @@ index 0000000..13535bc
 +// own time: finds what raptor_search() finds for each of them. What a search
 +// has to know about the destination is prepared once for all of them.
 +//
-+// What takes longer than `alone` is finished by up to four threads: together
-+// they are done as soon as one search each would be.
++// Once it took longer than `alone`, up to four threads search what is left, if
++// other requests don't have them already. Zero: from the start.
 +//
 +// There is no quick search first: this is for time limits that are short.
 +//
@@ -61,10 +61,10 @@ index 0000000..13535bc
 +}  // namespace nigiri::routing
 diff --git a/src/routing/raptor/search_departures.cc b/src/routing/raptor/search_departures.cc
 new file mode 100644
-index 0000000..d51630e
+index 0000000..ec996ff
 --- /dev/null
 +++ b/src/routing/raptor/search_departures.cc
-@@ -0,0 +1,211 @@
+@@ -0,0 +1,241 @@
 +#include "nigiri/routing/raptor/search_departures.h"
 +
 +#include <algorithm>
@@ -72,6 +72,8 @@ index 0000000..d51630e
 +#include <atomic>
 +#include <exception>
 +#include <future>
++#include <system_error>
++#include <thread>
 +#include <utility>
 +
 +#include "utl/erase_if.h"
@@ -89,7 +91,43 @@ index 0000000..d51630e
 +
 +namespace {
 +
-+constexpr auto const kMaxThreads = 4U;
++constexpr auto const kMaxThreads = std::size_t{4U};
++
++// Helpers come on top of the threads that the server has for its requests, so
++// all requests together get only so many: each needs a raptor_state.
++struct slot {
++  slot()
++      : is_free_{n_taken_.fetch_add(1U) <
++                 std::max(1U, std::thread::hardware_concurrency() / 2U)} {}
++  slot(slot const&) = delete;
++  slot(slot&&) = delete;
++  slot& operator=(slot const&) = delete;
++  slot& operator=(slot&&) = delete;
++  ~slot() { n_taken_.fetch_sub(1U); }
++
++  static inline std::atomic_uint n_taken_{0U};
++  bool is_free_;
++};
++
++struct work {
++  work& operator+=(work const& o) {
++    stats_ = stats_ + o.stats_;
++    time_ += o.time_;
++    return *this;
++  }
++
++  raptor_stats stats_{};
++  std::chrono::milliseconds time_{0LL};
++};
++
++// Without another thread, it only takes longer.
++void start_thread(std::vector<std::future<work>>& threads, auto&& fn) {
++  try {
++    threads.emplace_back(std::async(std::launch::async, fn));
++  } catch (std::system_error const& e) {
++    log(log_lvl::error, "search_departures", "no thread: {}", e.what());
++  }
++}
 +
 +template <bool Rt>
 +departures_result search_departures(
@@ -139,13 +177,11 @@ index 0000000..d51630e
 +
 +  result.journeys_.resize(departures.size());
 +  auto next = std::atomic_size_t{0U};
++  auto const n_left = [&]() {
++    return departures.size() - std::min(departures.size(), next.load());
++  };
 +  auto const time_is_up = [&]() {
 +    return timeout.has_value() && elapsed() >= *timeout;
-+  };
-+
-+  struct work {
-+    raptor_stats stats_;
-+    std::chrono::milliseconds time_{0LL};
 +  };
 +
 +  // Takes one departure after the other until there are none left.
@@ -221,35 +257,29 @@ index 0000000..d51630e
 +    return work{algo.get_stats(), elapsed() - from};
 +  };
 +
++  auto sum = work{.time_ = elapsed()};
 +  auto const prepared = elapsed();
 +  auto helpers = std::vector<std::future<work>>{};
-+  auto const own = search(state, q, [&]() {
-+    auto const n_left = departures.size() - std::min(departures.size(),
-+                                                     next.load());
-+    if (!helpers.empty() || n_left < 2U || elapsed() - prepared < alone) {
++  sum += search(state, q, [&]() {
++    if (!helpers.empty() || n_left() < 2U || elapsed() - prepared < alone) {
 +      return;
 +    }
 +    // All threads read the lower bounds, so nobody may continue their search.
 +    lb.all();
-+    for (auto i = 1U; i < std::min<std::size_t>(kMaxThreads, n_left); ++i) {
-+      helpers.emplace_back(std::async(std::launch::async, [&]() {
++    for (auto i = std::size_t{1U}; i < std::min(kMaxThreads, n_left()); ++i) {
++      start_thread(helpers, [&]() {
++        auto const own = slot{};
 +        auto s = raptor_state{};
-+        return search(s, q, []() {});
-+      }));
++        return own.is_free_ ? search(s, q, []() {}) : work{};
++      });
 +    }
 +  });
-+
-+  auto const add = [&](work const& w) {
-+    for (auto const& [k, v] : w.stats_.to_map()) {
-+      result.stats_[k] += v;
-+    }
-+    result.execute_time_ += w.time_;
-+  };
-+  result.execute_time_ = prepared;
-+  add(own);
 +  for (auto& h : helpers) {
-+    add(h.get());
++    sum += h.get();
 +  }
++
++  result.stats_ = sum.stats_.to_map();
++  result.execute_time_ = sum.time_;
 +  result.journeys_.resize(std::min(next.load(), departures.size()));
 +  return result;
 +}

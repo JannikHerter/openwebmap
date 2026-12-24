@@ -237,8 +237,10 @@ changes](../../../docs/data-sources/transit.md#missed-changes) with it.
 
 Each departure is a search of its own and finds what it would find alone. Only the preparation is
 shared: the destination's stops, the lower bounds of the travel times to them, and the memory. That
-was a third of the work. What takes longer than 0.1 s is finished by up to four threads, so nobody
-waits longer than with four requests at a time. There's no [quick search](#quick-search-first) first, because these
+was a third of the work. What takes longer than 0.1 s is finished by up to four threads, as four
+requests at a time were before. Departures without a `maxTravelTime` get them from the start: these
+are long searches. All requests together get at most half as many extra threads as there are
+processors. There's no [quick search](#quick-search-first) first, because these
 searches have a short time limit anyway.
 
 Tried and left out (129 plans with 1,025 departures, the timetable with France, 2026-12-24):
