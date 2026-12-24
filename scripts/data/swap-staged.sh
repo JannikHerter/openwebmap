@@ -292,6 +292,14 @@ swap_dir() {
   # with staged data, repair_dir leaves a pending restart (X.restore) to this swap: its own
   # restart and check end it (a broken previous version mustn't block the one that fixes it)
   repair_dir "$1" "$services" "$next" || return 1
+  # A previous attempt can already have completed search. Check its actual
+  # directory and request again after waiting for any offline job and repairs.
+  if [[ ${REQUIRE_SEARCH:-0} == 1 && $service == geocoder && -n ${STAGED_SEARCH_REQUEST:-} &&
+    -d $live && ! -f $live.restore && ! -f $live.swapping ]] &&
+    grep -Fxq "$(stat -c %i "$live") $STAGED_SEARCH_REQUEST" "$DATA/jobs/search.staged"; then
+    log "the requested search index is already live"
+    return 0
+  fi
   if [[ ! -d $next ]]; then
     [[ -d "$next.partial" ]] && echo "data/$1${STAGED:-.next}.partial: the fetch didn't finish" >&2
     echo "no staged data/$1${STAGED:-.next} — skipped" >&2
@@ -432,6 +440,7 @@ swap_staged_tiles() {
     echo "no complete download in data/tiles/.next (no .done): the tiles phase didn't finish" >&2
     return 1
   fi
+  [[ ${1:-} == check ]] && return 0
   while read -r f; do
     [[ $f =~ ^[a-z-]+\.pmtiles$ ]] || continue
     # gone: moved by a swap that was cut off afterwards
@@ -466,6 +475,11 @@ fi
 if [[ " $* " == *" routing "* ]]; then
   prepare_routing || [[ $DRY_RUN == 1 ]] || exit 1
 fi
+# A serial expansion puts search first. Refuse an incomplete or stale map
+# before restarting search, then keep the stages locked through publication.
+if [[ ${REQUIRE_SEARCH:-0} == 1 && " $* " == *" staged-tiles "* && $DRY_RUN != 1 ]]; then
+  swap_staged_tiles check || exit 1
+fi
 
 status=0
 for part in "$@"; do
@@ -477,7 +491,11 @@ for part in "$@"; do
       [[ -d "$DATA/assets" ]] ||
         echo "WARNING: no data/assets (map fonts and sprites): run scripts/data/download.sh assets once" >&2
       ;;
-    search) swap_dir "${SEARCH_DATA:-photon/photon_data}" "${SEARCH_SERVICE:-photon}" || status=1 ;;
+    search)
+      if ! swap_dir "${SEARCH_DATA:-photon/photon_data}" "${SEARCH_SERVICE:-photon}"; then
+        [[ ${REQUIRE_SEARCH:-0} != 1 ]] || exit 1
+        status=1
+      fi ;;
     routing) swap_routing || status=1 ;;
     transit) { transit_lock && swap_dir "${TRANSIT_DATA:-transit/live}" "${TRANSIT_SERVICE:-motis transit}"; } || status=1 ;;
     # only the repair (refresh-transit.sh, before it decides whether to import)

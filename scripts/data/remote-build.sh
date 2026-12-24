@@ -41,6 +41,8 @@
 #           renamed into data/tiles at the end (rsync --delay-updates, temporary files
 #           outside data/tiles). Checks the free disk space on the serve host first.
 #           The receiver allows only one uploader at a time, including local pushes.
+#           With venues in STEPS, also replace the venue outlines. The geocoder
+#           loads them at its next restart (normally the search swap).
 #   swap    after waiting for search, run swap-staged.sh on the serve host (detached).
 #           The tiles of the tiles phase are
 #           renamed from data/tiles/.next into data/tiles (first, before search and routing);
@@ -805,6 +807,7 @@ build() {
 #         swap-staged.sh looks for)
 #   files rarely changed files, updated in place at the end of their transfer (rsync
 #         --delay-updates); a running service keeps reading its open copies
+#   file  one file beside live data. Never copy the rest of that directory.
 transfers() {
   # (not the elevation tiles: the graph has its heights built in, ADR 0017)
   if has routing; then echo "dir valhalla-next valhalla-next"; fi
@@ -816,6 +819,7 @@ transfers() {
     echo "files transit/feeds transit/feeds"
     echo "dir $TRANSIT_BUILD_DATA $TRANSIT_DATA.next"
   fi
+  if built venues; then echo "file geocoder/venues.geojsonl geocoder/venues.geojsonl"; fi
 }
 
 # Transfer only this run's Overture file before search. Reuse fetch's disk
@@ -888,6 +892,13 @@ fetch() {
   ! has transit || peek build "test ! -d $(q "$BUILD_DIR/data/$TRANSIT_BUILD_DATA") || test -f $(q "$BUILD_DIR/data/$TRANSIT_BUILD_DATA/.import-done")" ||
     { echo "the MOTIS import on the build host didn't finish" >&2; return 1; }
   wait_tiles
+  # With --include, rsync quietly ignores a missing input. After an interrupted
+  # build that would leave the previous region in place for just that layer.
+  if has_tiles; then
+    on build "cd $(q "$BUILD_DIR/data/tiles") && for f in $(q "${TILE_FILES[@]}"); do
+      test -f \"\$f\" && test -s \"\$f\" || { echo \"missing or empty tile file: \$f\" >&2; exit 1; }
+    done" || return 1
+  fi
   check_disk
   local script header kind src dst
   if [[ $LOCAL == 1 ]]; then
@@ -913,7 +924,7 @@ target() {
   printf '%s\necho ok\n' "$1" >&"${WRITER[1]}"
   read -r ack <&"${WRITER[0]}" && [[ $ack == ok ]] || { echo 'fetch lost the receiver' >&2; exit 1; }
 }
-# A swap takes the exclusive lock. Only the two renames need it here.
+# A swap takes the exclusive lock. Only the renames need it here.
 stage_dir() { target "flock -s .region-stage.lock bash -ec '$1'"; }
 # Reuse a finished but unswapped directory as the transfer's starting point.
 pull_dir() {
@@ -951,6 +962,14 @@ target 'mkdir -p tiles .incoming-tiles'
         [[ $src == valhalla-next ]] && extra=(--exclude=/region.osm.pbf --exclude=/valhalla_tiles/ --exclude=/file_hashes.txt)
         script+="
 pull_dir $(q "$src" "$dst" "${extra[@]}")" ;;
+      file)
+        # A partial upload may have the new file's size and timestamp. Check
+        # its contents before a retry can replace the last complete outlines.
+        script+="
+echo '==> $src → data/$dst'
+target 'mkdir -p ${dst%/*}'
+\"\${RS[@]}\" --checksum \"\$(from $src)\" \"\$(to $dst.partial)\"
+stage_dir 'test -s $dst.partial && mv -fT $dst.partial $dst'" ;;
       # no --delete: files the build doesn't have stay
       files)
         script+="
@@ -990,8 +1009,15 @@ swap() {
     request="STAGED_TILES_REQUEST=$(tiles_request)"
   fi
   { has_tiles || [[ ${#SERVE_TILES[@]} -gt 0 ]]; } && parts+=(tiles)
-  if has search && [[ $search_failed == 0 && $SEARCH_SWAP == 1 ]]; then
-    parts+=(search)
+  if has search && [[ $search_failed == 0 && ($SEARCH_SWAP == 1 || -n $places_sha) ]]; then
+    if [[ -n $places_sha ]]; then
+      # On expansion, recheck even a live index once the swap has the locks.
+      # The new index must pass its health check before the map goes live.
+      parts=(search "${parts[@]}")
+      request+=" REQUIRE_SEARCH=1"
+    else
+      parts+=(search)
+    fi
     if serve_search; then
       request+=" STAGED_SEARCH_REQUEST=$(search_request)"
       if [[ " ${SEARCH_BUILD_ENV:-} " == *" GEOCODER_ALLOW_SHRINK=1 "* ]]; then

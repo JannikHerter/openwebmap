@@ -421,6 +421,36 @@ if [[ $1 == -xf ]]; then echo "# different checkout" >> "$4/scripts/data/regions
     expect(build("index")).toBe("old");
   });
 
+  it("can upload just the venue outlines without touching a running or staged index", async () => {
+    const file = "geocoder/venues.geojsonl";
+    const live = join(serveData(), file);
+    const next = join(serveData(), "geocoder/index.next");
+    mkdirSync(next);
+    writeFileSync(join(next, "meta.json"), '{"build":"staged"}');
+    writeFileSync(live, "old outlines\n");
+    mkdirSync(join(root, "build/data/geocoder"));
+    writeFileSync(join(root, "build/data", file), "new outlines\n");
+    stub(
+      join(root, "bin/rsync"),
+      `set -eu
+[[ "$*" == *" --checksum "* ]]
+source="\${@: -2:1}"
+dest="\${!#}"
+[[ "$source" == "${root}/build/data/${file}" && "$dest" == "serve-box:${live}.partial" ]]
+if [[ \${STUB_FAIL:-} == 1 ]]; then echo incomplete >"\${dest#*:}"; exit 23; fi
+cp "$source" "\${dest#*:}"`,
+    );
+    const failed = await remoteBuild({ STEPS: "venues", STUB_FAIL: "1" }, ["fetch"]);
+    expect(failed.code).not.toBe(0);
+    expect(read(live)).toBe("old outlines\n");
+    const ok = await remoteBuild({ STEPS: "venues" }, ["fetch"]);
+    expect(ok.code, ok.out).toBe(0);
+    expect(read(live)).toBe("new outlines\n");
+    expect(existsSync(`${live}.partial`)).toBe(false);
+    expect(build("index")).toBe("old");
+    expect(build("index.next")).toBe("staged");
+  });
+
   function placesFixture() {
     const scripts = join(root, "build/scripts/data");
     const directory = join(serveData(), "overture/search");
@@ -447,12 +477,63 @@ fi`,
   }
 
   it("uses the same extra places in search as on the map in the first serial update", async () => {
-    const result = await remoteBuild(placesFixture(), []);
+    const env = placesFixture();
+    const result = await remoteBuild(env, []);
     expect(result.code, result.out).toBe(0);
     expect(calls()).toContain("search saw new");
     expect(calls().match(/uploaded places/g)).toHaveLength(1);
     expect(build("index")).toBe("new");
+    const again = await remoteBuild(env, ["places", "swap"]);
+    expect(again.code, again.out).toBe(0);
+    expect(calls().match(/search saw new/g)).toHaveLength(1);
   });
+
+  it.each(["replaced", "unhealthy", "wrong tiles"])(
+    "keeps the previous map and index when an expansion cannot swap (%s)",
+    async (problem) => {
+      const tiles = join(serveData(), "tiles");
+      const staged = join(tiles, ".next");
+      const base = "basemap.pmtiles";
+      mkdirSync(staged, { recursive: true });
+      mkdirSync(join(tiles, "offline"));
+      writeFileSync(join(tiles, base), "old map");
+      writeFileSync(join(staged, base), "new map");
+      writeFileSync(join(staged, ".done"), base + "\n");
+      const lock = openSync(join(tiles, "offline/.build.lock"), "w");
+      let job: ReturnType<typeof remoteBuild> | undefined;
+      try {
+        execFileSync("flock", ["-n", "3"], { stdio: ["ignore", "ignore", "inherit", lock] });
+        const env = {
+          ...placesFixture(),
+          STEPS: "overture search tiles",
+          STUB_HEALTH: problem === "unhealthy" ? "fail" : "ok",
+        };
+        job = remoteBuild(env, ["build", "places", "search", "swap"]);
+        const jobs = join(serveData(), "jobs");
+        await expect
+          .poll(() => read(join(jobs, "swap.log")), { timeout: 30_000 })
+          .toContain("waiting for the running offline build");
+        const request = /STAGED_TILES_REQUEST=([\w-]+)/.exec(read(join(jobs, "swap.sh")))?.[1];
+        expect(request).toBeTruthy();
+        writeFileSync(
+          join(staged, ".request"),
+          problem === "wrong tiles" ? "other" : (request ?? ""),
+        );
+        if (problem === "replaced") writeFileSync(join(jobs, "search.staged"), "1 superseded\n");
+      } finally {
+        closeSync(lock);
+        await job;
+      }
+      const result = await job;
+      expect(result?.code).toBe(1);
+      expect(result?.out).toContain(
+        problem === "unhealthy" ? "rolling back data/geocoder/index" : "another request",
+      );
+      expect(build("index")).toBe("old");
+      expect(read(join(tiles, base))).toBe("old map");
+      expect(read(join(staged, base))).toBe("new map");
+    },
+  );
 
   it("stops a serial update before import if an upload left last month's places in place", async () => {
     const result = await remoteBuild({ ...placesFixture(), STUB_UPLOAD: "skip" }, []);

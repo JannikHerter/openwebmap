@@ -27,6 +27,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 # OWM_DATA: another data folder (a test build of your own, with the inputs linked in)
 DATA="${OWM_DATA:-$ROOT/data}"
+source "$ROOT/scripts/data/regions.sh"
 OUT="$DATA/overlays"
 IMAGE="openwebmap/datatools:local"
 mkdir -p "$OUT" "$DATA/tiles"
@@ -34,6 +35,7 @@ mkdir -p "$OUT" "$DATA/tiles"
   echo "no data/osm/admin-boundaries.osm.pbf — run: scripts/data/download.sh osm" >&2
   exit 1
 }
+ensure_pmtiles "$DATA/bin"
 docker build -q -t "$IMAGE" "$ROOT/infra/datatools" >/dev/null
 run() {
   docker run --rm -u "$(id -u):$(id -g)" -v "$DATA:/data" -v "$ROOT/scripts/data:/scripts:ro" \

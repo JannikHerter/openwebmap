@@ -64,6 +64,35 @@ function run(fail = "", steps = "download search routing tiles terrain overlays 
   });
 }
 
+it("builds venue outlines without restarting a separate builder's geocoder", () => {
+  const script = "scripts/data/build-venues.sh";
+  copyFileSync(join(import.meta.dirname, "../build-venues.sh"), join(root, script));
+  writeFileSync(
+    join(root, "docker"),
+    `#!/bin/bash
+set -eu
+case "$*" in
+  build*|*"osmium tags-filter"*) ;;
+  *"osmium export"*) seq 1001 >data/venues/venues.geojsonl ;;
+  *"ps -q geocoder") echo active ;;
+  *"restart geocoder") echo restart >>restarts ;;
+  *) exit 1 ;;
+esac`,
+    { mode: 0o755 },
+  );
+  const build = (swap: string) =>
+    execFileSync("bash", [script], {
+      cwd: root,
+      env: { PATH: `${root}:${process.env.PATH}`, SWAP: swap },
+    });
+  writeFileSync(join(root, "restarts"), "");
+  build("0");
+  expect(readFileSync(join(root, "data/geocoder/venues.geojsonl"), "utf8")).toContain("1001\n");
+  expect(readFileSync(join(root, "restarts"), "utf8")).toBe("");
+  build("1");
+  expect(readFileSync(join(root, "restarts"), "utf8")).toBe("restart\n");
+});
+
 it("blocks stale extra places before building search or overlays in serial mode", () => {
   const result = run("build-overture", "overture search overlays");
   expect(result.status).toBe(1);

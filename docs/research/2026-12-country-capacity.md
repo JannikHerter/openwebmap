@@ -599,12 +599,17 @@ A missing map, routing file, packed file or required search table stops publicat
 of a new build. An older download already listed stays compatible. A stopped
 job can be run again. Follow its log and run the coverage check when it exits.
 
+Include `venues` alongside `search` on expansion so the place cards can
+list shops inside malls, stations and airports across the new region.
+The builder sends the outline file separately. The search restart loads it.
+
 In the main checkout, a **dry run** for a Btrfs build machine is below. This
 still contacts the serving host for read-only checks. On other filesystems omit
 `VALHALLA_BUILD_STORAGE=btrfs-zstd`. A real monthly run changes the live data.
 
 ```bash
 DRY_RUN=1 UPDATE_SERIAL=1 SEARCH_KEEP_DUMPS=0 \
+  STEPS='download tiles terrain overture search routing overlays venues' \
   BUILD_ENV='OSM_KEEP_EXTRACTS=0 VALHALLA_BUILD_STORAGE=btrfs-zstd' \
   scripts/data/monthly-update.sh owm@62.83.174.116
 ```

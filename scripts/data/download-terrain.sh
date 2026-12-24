@@ -20,17 +20,13 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 DATA="${OWM_DATA:-$ROOT/data}"
 source "$ROOT/scripts/data/regions.sh"
-PMTILES_VERSION="1.31.2"
 MAXZOOM="${TERRAIN_MAXZOOM:-12}"
 URL="${TERRAIN_URL:-https://download.mapterhorn.com/planet.pmtiles}"
 OUT="${TILES_OUT:-$DATA/tiles}/terrain.pmtiles"
 MAX_AGE_DAYS="${MAX_AGE_DAYS:-90}"
 
-mkdir -p "$(dirname "$OUT")" "$DATA/bin"
-if [[ ! -x "$DATA/bin/pmtiles" ]]; then
-  curl -fsSL "https://github.com/protomaps/go-pmtiles/releases/download/v${PMTILES_VERSION}/go-pmtiles_${PMTILES_VERSION}_Linux_x86_64.tar.gz" |
-    tar -xz -C "$DATA/bin" pmtiles
-fi
+mkdir -p "$(dirname "$OUT")"
+ensure_pmtiles "$DATA/bin"
 
 # A recent extract can still have last month's smaller region. A header can prove
 # rectangular bounds only, so always recut a custom outline.

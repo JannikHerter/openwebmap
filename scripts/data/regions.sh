@@ -86,6 +86,21 @@ print(builds[-1]["key"] if builds else "")' "$TILE_SCHEMA_MAJOR")"
   echo "$build"
 }
 
+# Builders need the converter for overlays and public transport lines even
+# when the serving host downloads the basemap and terrain. A parallel first
+# build can have several installers, so publish only a complete executable.
+ensure_pmtiles() (
+  local dir=$1 version=1.31.2 tmp
+  [[ -x $dir/pmtiles ]] && return 0
+  mkdir -p "$dir"
+  tmp="$(mktemp -d "$dir/.pmtiles.XXXXXXXX")" || return 1
+  trap 'rm -rf "$tmp"' EXIT
+  curl -fsSL "https://github.com/protomaps/go-pmtiles/releases/download/v${version}/go-pmtiles_${version}_Linux_x86_64.tar.gz" |
+    tar -xz -C "$tmp" pmtiles || return 1
+  [[ -x $tmp/pmtiles && -s $tmp/pmtiles ]] || return 1
+  mv -fT "$tmp/pmtiles" "$dir/pmtiles"
+)
+
 # Print the rounded size in bytes, excluding headers and directories.
 extract_bytes() {
   local out size

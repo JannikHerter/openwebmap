@@ -7,6 +7,7 @@
 #   scripts/data/download.sh boundaries  only the admin boundaries for Valhalla's admins.sqlite
 #   scripts/data/download.sh photon    only geocoder dumps
 #   scripts/data/download.sh tiles     only the basemap (PMTiles extract)
+#   scripts/data/download.sh pmtiles   only install the PMTiles command
 #   scripts/data/download.sh terrain   only the terrain (Mapterhorn extract, download-terrain.sh)
 #   scripts/data/download.sh assets    only map fonts and sprites
 #   scripts/data/download.sh lez       only low-emission zones (OSM + NDW) → data/tiles/lez.geojson
@@ -27,7 +28,6 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 DATA="${OWM_DATA:-$ROOT/data}"
 TILES_OUT="${TILES_OUT:-$DATA/tiles}"
 source "$ROOT/scripts/data/regions.sh"
-PMTILES_VERSION="1.31.2"
 what="${1:-all}"
 
 # valhalla-elevation is created here so that Docker doesn't create it (as root) on mount
@@ -278,10 +278,7 @@ download_photon() {
 }
 
 download_tiles() {
-  if [[ ! -x "$DATA/bin/pmtiles" ]]; then
-    curl -fsSL "https://github.com/protomaps/go-pmtiles/releases/download/v${PMTILES_VERSION}/go-pmtiles_${PMTILES_VERSION}_Linux_x86_64.tar.gz" \
-      | tar -xz -C "$DATA/bin" pmtiles
-  fi
+  ensure_pmtiles "$DATA/bin"
   build="$(protomaps_build)"
   area="$(tiles_area)"
   mkdir -p "$TILES_OUT"
@@ -343,6 +340,7 @@ case "$what" in
   boundaries) download_boundaries ;;
   photon) download_photon ;;
   tiles) download_tiles ;;
+  pmtiles) ensure_pmtiles "$DATA/bin" ;;
   assets) download_assets ;;
   lez) download_lez ;;
   terrain) "$ROOT/scripts/data/download-terrain.sh" ;;

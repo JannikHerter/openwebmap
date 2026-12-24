@@ -978,6 +978,11 @@ scripts/data/hcloud-build-server.sh delete
    Fetch transfers only the tile groups selected in `STEPS`. For example, a
    terrain-only update leaves the live basemap and overlays alone even if
    the build host still has an older region.
+   Include `venues` in `STEPS` when extending the region. This sends only
+   `geocoder/venues.geojsonl` from the builder's geocoder directory. The receiver
+   replaces the outlines after a complete transfer. The running service reads
+   them on its next restart, normally when swapping the search index. This file
+   is independent of the index and stays in place if search rolls back.
    After an interruption, wait for the other job to finish and resume with the
    same inputs. Leave the lock files in place. The kernel releases their locks
    when the processes exit.

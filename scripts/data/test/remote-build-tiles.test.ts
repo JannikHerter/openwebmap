@@ -273,6 +273,58 @@ describe("remote-build.sh, TILES_ON=serve", () => {
     expect(existsSync(join(serveData(), "tiles/.next"))).toBe(false);
   });
 
+  it("installs pmtiles for overlays on a fresh builder with tiles downloaded elsewhere", async () => {
+    const data = join(root, "build/data");
+    const tool = join(data, "bin/pmtiles");
+    mkdirSync(join(data, "osm"));
+    writeFileSync(join(data, "osm/admin-boundaries.osm.pbf"), "boundaries");
+    stub(join(root, "pmtiles"), "echo ready");
+    stub(
+      join(root, "bin/curl"),
+      `[[ "$*" == *"/go-pmtiles_"* ]] || exit 1
+tar -cz - -C "${root}" pmtiles
+exit "$CURL_EXIT"`,
+    );
+    // Stop before filtering the extract. The converter must be ready by then.
+    stub(join(root, "bin/docker"), `[[ "$("${tool}")" == ready ]] && exit 42; exit 1`);
+    const build = (status: string) =>
+      run("build-overlays.sh", [], { OWM_DATA: data, CURL_EXIT: status });
+    expect((await build("22")).code).not.toBe(0);
+    expect(existsSync(tool)).toBe(false);
+    expect((await build("0")).code).toBe(42);
+    expect((await build("22")).code).toBe(42);
+    expect(readdirSync(join(data, "bin"))).toEqual(["pmtiles"]);
+    expect(readdirSync(join(data, "tiles"))).toEqual([]);
+  });
+
+  it("aborts a resumed upload with missing or empty archives before touching the old region", async () => {
+    const src = join(root, "build/data/tiles");
+    const sent = join(root, "uploaded");
+    stub(join(root, "bin/rsync"), `touch "${sent}"`);
+    for (const name of [
+      "overlays.pmtiles",
+      "boundaries.pmtiles",
+      "transit.pmtiles",
+      "junctions-cycling.json",
+      "junctions-hiking.json",
+      "carparks.json",
+      "hiking-routes.json",
+    ]) {
+      writeFileSync(join(src, name), "complete");
+    }
+    const upload = () => remoteBuild({ STEPS: "overlays" }, ["fetch"]);
+    for (const missing of [true, false]) {
+      if (!missing) writeFileSync(join(src, "pois.pmtiles"), "");
+      const result = await upload();
+      expect(result.code, result.out).not.toBe(0);
+      expect(result.out).toContain("pois.pmtiles");
+      expect(existsSync(sent)).toBe(false);
+    }
+    writeFileSync(join(src, "pois.pmtiles"), "complete");
+    expect((await upload()).code).toBe(0);
+    expect(existsSync(sent)).toBe(true);
+  });
+
   it("TILES_ON=build: no tiles phase, the fetch brings the build host's basemap as before", async () => {
     const r = await remoteBuild({ TILES_ON: "build", DRY_RUN: "1" });
     expect(r.code, r.out).toBe(0);
