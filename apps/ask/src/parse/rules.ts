@@ -86,7 +86,7 @@ function thenAt(text: string): number {
   const then = [...text.matchAll(THEN)].find(
     (m) =>
       /\p{L}/u.test(text.slice(0, m.index)) &&
-      !/^\P{L}*\d|^[ -]midi/iu.test(text.slice(m.index + m[0].length)),
+      !(/après/i.test(m[0]) && /^\P{L}*\d|^[ -]midi/iu.test(text.slice(m.index + m[0].length))),
   );
   return then?.index ?? Number.POSITIVE_INFINITY;
 }
@@ -596,9 +596,11 @@ export function parseRules(question: string, previous?: AskQuery, lexicon?: Lexi
   const price = takePrice(question.slice(0, 500));
   const asked = pieces(tokensOf(price.rest));
   const talked = previous?.stops.at(-1)?.time?.at;
+  // (without a kind of place it goes on, too: "um 9 Uhr?")
+  const other = startsAnew(asked) && asked.some((p) => has(p, "kind"));
   const clock = takeClock(
     price.rest,
-    talked === "now" || startsAnew(asked) || asked.some(saysDay) ? undefined : talked,
+    talked === "now" || other || asked.some(saysDay) ? undefined : talked,
   );
   // "Kino, dann Bar bis 2 Uhr": the hours are the first stop's, another one's have no place here
   const then = thenAt(price.rest);

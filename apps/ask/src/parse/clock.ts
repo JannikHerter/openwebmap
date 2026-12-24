@@ -65,9 +65,13 @@ const FORENOON = /(?<!\p{L})vormittags?\s*$/iu;
 const GERMAN_AM = /^\s+(?:\p{L}*(?:tag|abend|morgen|nacht|mittag)|mittwoch|wochenende)(?!\p{L})/iu;
 const CAPITAL = /^\s+\p{Lu}/u;
 const GERMAN = /(?<!\p{L})(?:um|gegen|ab|bis|von|nach)\s*$/iu;
-/** "Kinder ab 3" is an age. */
+/** "Kinder ab 3", "kids until 6" is an age. */
 const AGE =
-  /(?:kind(?:er[nes]*)?|kids?|children|kinderen|enfants?|bab(?:y|ys|ies))\s*(?:ab|from|vanaf|dès)\s*$/i;
+  /(?:kind(?:er[nes]*)?|kids?|children|kinderen|enfants?|bab(?:y|ys|ies))\s*(?:ab|from|vanaf|dès|bis|until|till|tot|jusqu'à)\s*$/i;
+/** With one of these a twelve may be midnight. */
+const EVENING = /abend|nacht(?!isch|smarkt)|avond|evening|night(?!club)|soir|nuit|dinner|dîner/iu;
+/** Nothing is open from nine until five the next morning. */
+const LONG_MIN = 16 * 60;
 
 const partOf = (m: Pick<RegExpMatchArray, "groups">): Part | undefined =>
   (Object.keys(PARTS) as Part[]).find((part) => m.groups?.[part]);
@@ -164,27 +168,36 @@ export function takeClock(text: string, talked?: string): TakenClock {
     const german =
       m[3] === "am" && (GERMAN_AM.test(after) || (GERMAN.test(before) && CAPITAL.test(after)));
     if (/^[ap]m$/.test(unit) && (typed > 12 || german)) unit = "";
-    if (!unit && !m[2] && !m[4] && (!lead || (!behind && AGE.test(before)))) continue;
+    if (!unit && !m[2] && !m[4] && (!lead || AGE.test(before))) continue;
     const minute = m[2] ?? m[5] ?? "00";
     const clock = (h: number) => `${String(h % 24).padStart(2, "0")}:${minute}`;
     let h: number | undefined = typed;
     if (/^[ap]m$/.test(unit)) h = (typed % 12) + (unit === "pm" ? 12 : 0);
     else if (typed >= 1 && typed <= 12) {
       const from = until ? (out.at ?? talked) : undefined;
+      const wait = (c: number) => (minutes(clock(c)) - minutes(from ?? "") + 1440) % 1440 || 1440;
       if (said.startsWith("0")) {
-        // "11:00 - 01:00" is a 24 hour clock
-        if (part && !until && hourOf(typed, part, until) !== typed) h = undefined;
+        // "11:00 - 01:00" is a 24 hour clock, unless a part of the day can't mean that: the one
+        // beside it, or any other if there is none
+        const parts = part ? [part] : words.map((w) => partOf(w) as Part);
+        if (behind !== "morning" && parts.some((p) => hourOf(typed, p, until) !== typed))
+          h = undefined;
+        if (!part && from !== undefined && clock(typed) <= from)
+          if (wait(typed) > LONG_MIN || BRUNCH.test(text)) h = undefined;
       } else if (from !== undefined && !part) {
         // "from 9:00 to 5:00", "von 22 Uhr bis 6 Uhr": the first one after the start
-        const wait = (c: number) => (minutes(clock(c)) - minutes(from) + 1440) % 1440 || 1440;
         h = wait(typed) <= wait(typed + 12) ? typed : typed + 12;
       } else if (BREAKFAST.test(after)) h = part && part !== "morning" ? undefined : typed;
       // "4 Uhr morgens", but "vormittags bis 1 Uhr"
       else if (behind === "morning") h = typed < 12 ? typed : undefined;
       else if (until && typed < 5 && FORENOON.test(before.slice(0, lead?.index))) h = typed + 12;
       else if (part) h = hourOf(typed, part, until);
-      else if ((late || (until && BRUNCH.test(before))) && typed < 12) h = undefined;
+      else if (typed === 12 ? EVENING.test(text) : late || (until && BRUNCH.test(before)))
+        h = undefined;
     }
+    // "12:00 - 2:00 am Bahnhof" or "12:00 - 2:00 am Near Me"
+    if (m[3] === "am" && !german && /[-–]\s*$/.test(before) && CAPITAL.test(after))
+      if (!/[ap]\.?m\.?\s*[-–]\s*$/i.test(before)) h = undefined;
     // (the German "am" stays)
     const taken = m[3] && !unit ? m[0].slice(0, -m[3].length) : m[0];
     out.rest = out.rest.replace(`${lead?.[0] ?? ""}${taken}`, " ");

@@ -54,6 +54,8 @@ it("reads until when", () => {
     ["bar ouvert jusqu'à 4h du matin", { until: "04:00" }],
     ["Bar open 11:00 - 01:00", { at: "11:00", until: "01:00" }],
     ["Pubs Open Until 12 am Near Me", { until: "00:00" }],
+    ["von 20:00 bis 03:00 morgens", { at: "20:00", until: "03:00" }],
+    ["bar open 9 pm - 2 am Near Me", { at: "21:00", until: "02:00" }],
   ] as const)
     expect(read(q), q).toEqual(clock);
 });
@@ -76,11 +78,20 @@ it("hands back an hour nobody can place", () => {
     ["museum until 5 pm, then a bar until 1 am", ["1 am"]],
     ["Kino um 8 Uhr abends, danach Café um 10 Uhr", ["10 Uhr"]],
     ["von 10:00 bis 12:00 und 14:00 bis 16:00", ["14:00", "16:00"]],
+    ["Bar heute Abend mit Livemusik bis 12 Uhr", ["12 Uhr"]],
+    ["bar tonight with live music until 12:30", ["12:30"]],
+    ["bar ce soir avec terrasse jusqu'à 12h", ["12h"]],
+    ["cafe open this afternoon until 04:30", ["04:30"]],
+    ["restaurant tonight until 09:00", ["09:00"]],
+    ["restaurant for lunch 12:30 - 02:00", ["02:00"]],
+    ["museum open from 09:00 to 05:00", ["05:00"]],
   ] as const)
     expect(takeClock(q).unsure, q).toEqual(left);
   // without a part of the day a bare number is no hour at all
   expect(takeClock("restaurant at 7")).toEqual({ rest: "restaurant at 7", said: [], unsure: [] });
   expect(takeClock("Spielplatz für Kinder ab 3 heute Nachmittag")).toMatchObject({ unsure: [] });
+  for (const q of ["Kinder bis 6 heute Nachmittag", "kids until 6 this evening"])
+    expect(takeClock(q)).toEqual({ rest: q, said: [], unsure: [] });
   // after an evening "and at nine?" may be either
   expect(takeClock("und um 9 Uhr?", "20:00").unsure).toEqual(["9 Uhr"]);
   expect(takeClock("und um 21 Uhr?", "20:00").at).toBe("21:00");
@@ -138,14 +149,19 @@ it("never reads another time than the one a sentence was made from", () => {
   let read = 0;
   let all = 0;
   const wrong: string[] = [];
-  const check = (q: string, want: { at?: string; until?: string }) => {
-    all++;
+  const seen = new Set<string>();
+  /** `either`: "08:00" may be the evening's, handing it back is as good as reading it. */
+  const check = (q: string, want: { at?: string; until?: string }, either = false) => {
+    const key = `${q} ${want.at} ${want.until}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    if (!either) all++;
     const got = takeClock(q);
     if (got.unsure.length) return;
     // (with only an end in the small hours, the night before it goes along)
     const at =
       want.at ?? (got.at === "23:00" && want.until && want.until < "12:00" ? "23:00" : undefined);
-    if (got.at === at && got.until === want.until) read++;
+    if (got.at === at && got.until === want.until) read += either ? 0 : 1;
     else
       wrong.push(
         `${q}: ${got.at ?? ""}–${got.until ?? ""}, not ${want.at ?? ""}–${want.until ?? ""}`,
@@ -157,12 +173,21 @@ it("never reads another time than the one a sentence was made from", () => {
         const say = (words: string) => `Restaurant ${phrase.replace("H", words)}${more}`;
         for (const h of begins)
           for (const time of [...typed(h, false), ...typed(h, true)])
-            for (const word of ["um", "at", "à", "om"])
+            for (const word of ["um", "at", "à", "om"]) {
               check(say(`${word} ${time}`), { at: clock(h) });
+              if (more.length > 8) continue;
+              check(say(`mit Livemusik ${word} ${time}`), { at: clock(h) }, true);
+              // "08:00" on a clock of twelve hours
+              check(say(`${word} ${clock(twelve(h))}`), { at: clock(h) }, true);
+            }
         for (const h of ends)
           for (const time of [...typed(h, false), ...typed(h, true)])
-            for (const word of ["bis", "until", "jusqu'à", "tot"])
+            for (const word of ["bis", "until", "jusqu'à", "tot"]) {
               check(say(`${word} ${time}`), { until: clock(h) });
+              if (more.length > 8) continue;
+              check(say(`with live music ${word} ${time}`), { until: clock(h) }, true);
+              check(say(`${word} ${clock(twelve(h))}`), { until: clock(h) }, true);
+            }
       }
     for (const h of H24) {
       const pm = `${twelve(h)} ${h < 12 ? "am" : "pm"}`;
