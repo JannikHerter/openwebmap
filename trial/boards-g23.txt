@@ -1,0 +1,35 @@
+Malmoe C
+Koebenhavn H
+Kastrup
+Oslo S
+Goeteborg C
+Stockholm C
+Hamburg Hbf
+Berlin Hbf
+Warszawa Centralna
+Szczecin Glowny
+Wien Hbf
+Salzburg Hbf
+Innsbruck Hbf
+Villach Hbf
+Graz Hbf
+Bregenz
+Venezia SL
+Muenchen Hbf
+Zuerich HB
+Bratislava hl st
+Barcelona Sants
+Perpignan
+Girona
+Madrid Atocha
+Paris Lyon
+Dublin Connolly
+Belfast Grand Central
+London St Pancras
+Paris Nord
+Bruxelles Midi
+Helsinki
+Milano Duomo
+Lisboa Oriente
+Cork Kent
+Kiruna

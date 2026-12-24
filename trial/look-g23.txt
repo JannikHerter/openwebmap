@@ -1,0 +1,50 @@
+Helsinki > Tampere
+Helsinki > Oulu
+Helsinki Lentoasema > Helsinki
+Oslo S > Bergen
+Oslo S > Trondheim S
+Oslo S > Holmenkollen
+Oslo S > Goeteborg C
+Oslo S > Stockholm C
+Stockholm C > Goeteborg C
+Stockholm C > Malmoe C
+Stockholm C > Kiruna
+Malmoe C > Koebenhavn H
+Lund C > Kastrup
+Hamburg Hbf > Stockholm C
+Dublin Connolly > Belfast Grand Central
+Dublin Heuston > Cork Kent
+Dublin Airport > Galway
+London Kings Cross > London Victoria Coach
+London Victoria Coach > Oxford
+Leeds > Bradford
+Edinburgh > Glasgow
+London St Pancras > Paris Nord
+London St Pancras > Bruxelles Midi
+Lisboa Rossio > Lisboa Oriente
+Almada > Setubal
+Lisboa Rossio > Cascais
+Madrid Atocha > Barcelona Sants
+Madrid Atocha > Sevilla SJ
+Madrid Chamartin > Toledo
+Valencia Nord > Valencia Malvarrosa
+Bilbao > Getxo
+Barcelona Placa Espanya > Manresa
+Palma > Inca
+Barcelona Sants > Perpignan
+Barcelona Sants > Paris Lyon
+Milano Duomo > Milano San Siro
+Roma Termini > Roma San Pietro
+Genova Brignole > Genova Nervi
+Trento > Riva del Garda
+Gdansk Glowny > Gdansk Lotnisko
+Krakow Glowny > Nowa Huta
+Szczecin Glowny > Szczecin Gumience
+Berlin Hbf > Warszawa Centralna
+Wien Hbf > Salzburg Hbf
+Wien Hbf > Graz Hbf
+Wien Hbf > Venezia SL
+Innsbruck Hbf > Bregenz
+Innsbruck Hbf > Muenchen Hbf
+Wien Hbf > Bratislava hl st
+Zuerich HB > Wien Hbf
