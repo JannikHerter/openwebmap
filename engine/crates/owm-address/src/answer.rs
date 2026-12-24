@@ -4,8 +4,8 @@ use std::cell::OnceCell;
 use std::collections::HashMap;
 
 use crate::country::{self, Role};
-use crate::evidence::{Area, Evidence, RoadUse, Settlement, Size, Witness, Word, middle};
-use crate::geo::{Spot, distance2, inside, lines_distance2, metres_per_unit, units};
+use crate::evidence::{Area, Evidence, PART, RoadUse, Settlement, Size, Witness, Word, middle};
+use crate::geo::{Bounds, Spot, distance2, inside, lines_distance2, metres_per_unit, units};
 use crate::names::key;
 use crate::thing::{Id, Shape, Tags, Thing, uses};
 
@@ -81,6 +81,10 @@ pub fn numbers(tags: &Tags) -> Vec<String> {
     else {
         return Vec::new();
     };
+    split_numbers(written)
+}
+
+fn split_numbers(written: &str) -> Vec<String> {
     let mut numbers: Vec<String> = Vec::new();
     for n in written.split([';', ',']).map(str::trim).filter(|n| !n.is_empty()) {
         if !numbers.iter().any(|m| m == n) {
@@ -101,6 +105,15 @@ fn vote<'a>(votes: impl Iterator<Item = (f64, Word)>, text: impl Fn(Word) -> &'a
         }
     }
     sums.into_iter().max_by(|a, b| a.1.total_cmp(&b.1).then_with(|| text(b.0).cmp(text(a.0)))).map(|s| s.0)
+}
+
+/// The role of a settlement in a larger one.
+fn smaller(size: Size) -> Option<Role> {
+    match size {
+        Size::City | Size::Town => None,
+        Size::Village | Size::Hamlet | Size::Suburb => Some(Role::Suburb),
+        Size::Quarter | Size::Neighbourhood => Some(Role::Neighbourhood),
+    }
 }
 
 /// What the rules find out about one object before they decide.
@@ -139,9 +152,13 @@ impl Evidence {
         };
         let street_keys: Vec<Word> = street_keys.iter().filter_map(|k| self.words.find(k)).collect();
         answer.postcode = case.postcode(&street_keys, &around);
-        let town = case.town(&street_keys);
-        case.places(&mut answer, town, &parts);
+        let town = case.town(&street_keys, &parts);
+        let part = case.part(&street_keys);
+        case.places(&mut answer, town, part, &parts);
         answer.numbers = numbers(&thing.tags);
+        if let (true, Some(house)) = (answer.numbers.is_empty(), case.house_around(&street_keys)) {
+            answer.numbers = house.number.map_or(Vec::new(), |n| split_numbers(self.words.text(n)));
+        }
         answer.kind = case.kind(&answer, &parts);
         Some(answer)
     }
@@ -184,6 +201,21 @@ impl<'a> Case<'a> {
 
     fn own(&self, keys: &[&str]) -> Option<&'a str> {
         self.thing.tags.first(keys)
+    }
+
+    /// The smallest outline around the object that has a number on its street.
+    fn house_around(&self, street: &[Word]) -> Option<&'a Witness> {
+        if self.is_road || uses(&self.thing.tags).settlement {
+            return None;
+        }
+        let around = self.near(0).iter().map(|(_, w)| *w).filter(|w| {
+            w.number.is_some()
+                && w.street_key.or(w.place_key).is_some_and(|s| street.contains(&s))
+                && w.bounds.has(self.at)
+                && inside(&w.rings, self.at)
+        });
+        let size = |b: Bounds| u64::from(b.max.x - b.min.x) * u64::from(b.max.y - b.min.y);
+        around.min_by_key(|w| (size(w.bounds), w.id))
     }
 
     fn street(&self) -> Option<(Street, Why)> {
@@ -312,20 +344,44 @@ impl<'a> Case<'a> {
         self.neighbours(says).and_then(word).map(|p| (p, "neighbours"))
     }
 
+    /// The part of the town, as addresses here name it.
+    fn part(&self, street: &[Word]) -> Option<String> {
+        if let Some(own) = self.own(&PART) {
+            return Some(own.to_string());
+        }
+        let part = self.on_street(street, |w| w.part).or_else(|| self.neighbours(|w| w.part))?;
+        Some(self.e.words.text(part).to_string())
+    }
+
     /// The town as it is written in addresses here.
-    fn town(&self, street: &[Word]) -> Option<(String, Why)> {
+    fn town(&self, street: &[Word], borders: &[(Role, &Area)]) -> Option<(String, Why)> {
         if let Some(own) = self.own(&["addr:city", "addr:town", "addr:village", "addr:hamlet"]) {
             return Some((own.to_string(), "own"));
         }
         let text = |w: Word| self.e.words.text(w).to_string();
-        if let Some(town) = self.on_street(street, |w| w.town) {
+        // (somebody else's town only if there is a place with this name: "Praha 5 - Radotín" isn't one)
+        let says = |w: &Witness| w.town.filter(|t| self.is_place(*t, borders));
+        if let Some(town) = self.on_street(street, says) {
             return Some((text(town), "same street"));
         }
-        self.neighbours(|w| w.town).map(|t| (text(t), "neighbours"))
+        self.neighbours(says).map(|t| (text(t), "neighbours"))
+    }
+
+    fn is_place(&self, name: Word, borders: &[(Role, &Area)]) -> bool {
+        let key = self.e.words.find(&key(self.e.words.text(name)));
+        key.is_some_and(|k| {
+            borders.iter().any(|(_, a)| a.keys.contains(&k)) || self.settlement(k, 15_000.0).is_some()
+        })
     }
 
     /// Fills in the town and the places around, given what people write as the town.
-    fn places(&self, answer: &mut Answer, town: Option<(String, Why)>, borders: &[(Role, &'a Area)]) {
+    fn places(
+        &self,
+        answer: &mut Answer,
+        town: Option<(String, Why)>,
+        part: Option<String>,
+        borders: &[(Role, &'a Area)],
+    ) {
         for (role, area) in borders.iter().filter(|(r, _)| *r != Role::Country) {
             answer.parts.push((*role, Named::Object(area.id)));
         }
@@ -345,7 +401,8 @@ impl<'a> Case<'a> {
                 answer.town = Some((named, why));
             }
             None => {
-                if let Some(s) = self.nearest_settlement(ring) {
+                let whole = |s: &Settlement| s.size <= Size::Hamlet && ring(s);
+                if let Some(s) = self.nearest_settlement(whole) {
                     answer.town = Some((Named::Object(s.id), "nearest settlement"));
                 } else if let Some(m) = municipality {
                     answer.town = Some((Named::Object(m.id), "municipality"));
@@ -356,14 +413,37 @@ impl<'a> Case<'a> {
         let mut inner: Vec<&Settlement> =
             self.e.settlements_near(self.at, 0.0).into_iter().map(|s| s.1).collect();
         inner.sort_by_key(|s| (s.size, s.id));
-        for s in inner {
-            let role = match s.size {
-                Size::Suburb => Role::Suburb,
-                Size::Quarter | Size::Neighbourhood => Role::Neighbourhood,
-                _ => continue,
-            };
-            answer.parts.push((role, Named::Object(s.id)));
+        let mut found: Vec<(Role, Named)> =
+            inner.into_iter().filter_map(|s| Some((smaller(s.size)?, Named::Object(s.id)))).collect();
+        // the one the houses name
+        let known = |k: Word| borders.iter().any(|(_, a)| a.keys.contains(&k));
+        if let Some(name) = part {
+            let k = self.e.words.find(&key(&name));
+            let settlement = k.and_then(|k| self.settlement(k, 15_000.0)).filter(|s| ring(s));
+            match settlement {
+                Some(s) => found.push((smaller(s.size).unwrap_or(Role::Suburb), Named::Object(s.id))),
+                None if k.is_none_or(|k| !known(k)) => found.push((Role::Suburb, Named::Text(name))),
+                None => {}
+            }
         }
+        // or the nearest, in a town. A village that people wrote as the town is small enough
+        let small = |id: &Id| {
+            let named = self.e.settlements.binary_search_by_key(id, |s| s.id);
+            named.is_ok_and(|n| self.e.settlements[n].size > Size::Town)
+        };
+        if found.is_empty()
+            && !matches!(&answer.town, Some((Named::Object(id), _)) if small(id))
+            && let Some(s) = self.nearest_settlement(ring)
+        {
+            found.push((smaller(s.size).unwrap_or(Role::Suburb), Named::Object(s.id)));
+        }
+        let town = answer.town.as_ref().map(|t| t.0.clone());
+        for (role, name) in found {
+            if Some(&name) != town.as_ref() && !answer.parts.iter().any(|p| p.1 == name) {
+                answer.parts.push((role, name));
+            }
+        }
+        answer.parts.sort_by_key(|p| p.0);
     }
 
     /// What the object is. A settlement is a city if it is large or gives its municipality the name, else a district
@@ -425,8 +505,9 @@ impl<'a> Case<'a> {
                 Size::City => 6.0,
                 Size::Town => 3.0,
                 Size::Village => 1.5,
-                Size::Hamlet => 0.5,
-                _ => return None,
+                Size::Suburb => 1.5,
+                Size::Quarter => 0.8,
+                Size::Hamlet | Size::Neighbourhood => 0.5,
             };
             Some((d / radius, s))
         });

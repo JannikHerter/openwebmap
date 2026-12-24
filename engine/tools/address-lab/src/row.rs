@@ -138,6 +138,7 @@ pub fn ours(theirs: &Row, thing: &Thing, answer: &Answer, by_id: &HashMap<Id, &T
         parts[field].extend(named(n));
     }
     Row {
+        number: answer.numbers.first().cloned(),
         postcode: answer.postcode.as_ref().map(|p| p.0.clone()),
         country: answer.country.clone(),
         parts,
