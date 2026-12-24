@@ -78,6 +78,8 @@ pub struct Ask<'a> {
     pub one_in_name: bool,
     /// only streets with house numbers, and the hidden ones too. Else no hidden ones.
     pub streets: bool,
+    /// the house number typed with them ("": none). Only a hint where to look first.
+    pub number: &'a str,
     pub filter: &'a Filter,
     pub country: Option<&'a str>,
     pub cells: Option<Cells>,
@@ -189,6 +191,14 @@ pub trait Index {
     fn country_at(&self, lon: f64, lat: f64) -> Answer<Option<String>>;
 
     fn weights(&self) -> &Weights;
+    /// of how many streets with the typed name the houses are looked at, the best ones first
+    fn street_quota(&self) -> usize {
+        usize::MAX
+    }
+    /// … but these don't count: their houses came with them
+    fn is_at_hand(&self, _street: u32) -> bool {
+        false
+    }
     /// time is up: leave out what is optional and answer with what there is. On a device a count
     /// of work and no clock, so that an answer doesn't depend on how fast it is.
     fn out_of_time(&self) -> bool {
