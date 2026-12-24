@@ -26,40 +26,56 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::OnceLock;
 
-use serde::Deserialize;
+use serde_json::Value;
 
+use crate::json;
 use crate::model::{Meta, Names};
 use crate::text;
 
 const TABLE: &str = include_str!("countries.json");
 
-#[derive(Deserialize, Default)]
-#[serde(deny_unknown_fields)]
+#[derive(Default)]
 struct Country {
     postcodes: Vec<String>,
-    #[allow(dead_code)]
-    address: Option<String>,
-    #[serde(default)]
     languages: Vec<String>,
-    #[serde(default)]
     omit: Vec<String>,
-    #[serde(default)]
     kinds: Vec<String>,
-    #[serde(default)]
     same: Vec<String>,
-    #[serde(default)]
     glued: Vec<String>,
-    #[serde(default)]
     two_numbers: bool,
-    #[serde(default)]
     blocks: Vec<String>,
-    #[serde(default)]
     flats: Vec<String>,
+}
+
+impl Country {
+    /// (`address` is for the apps.)
+    fn new(row: &Value) -> Country {
+        let list = |name: &str| texts(&row[name]);
+        Country {
+            postcodes: list("postcodes"),
+            languages: list("languages"),
+            omit: list("omit"),
+            kinds: list("kinds"),
+            same: list("same"),
+            glued: list("glued"),
+            two_numbers: row["two_numbers"] == true,
+            blocks: list("blocks"),
+            flats: list("flats"),
+        }
+    }
+}
+
+/// The texts of a JSON list; none if it is something else.
+pub(crate) fn texts(list: &Value) -> Vec<String> {
+    list.as_array().into_iter().flatten().filter_map(|v| Some(v.as_str()?.to_string())).collect()
 }
 
 fn table() -> &'static BTreeMap<String, Country> {
     static T: OnceLock<BTreeMap<String, Country>> = OnceLock::new();
-    T.get_or_init(|| serde_json::from_str(TABLE).expect("countries.json"))
+    T.get_or_init(|| {
+        let table: Value = json::read(TABLE).unwrap_or_default();
+        table.as_object().into_iter().flatten().map(|(cc, row)| (cc.clone(), Country::new(row))).collect()
+    })
 }
 
 /// The words of a folded query and what stands before each: ' ', ',', '/', '-' or '.'.
@@ -221,7 +237,7 @@ impl Rules {
     pub fn of<S: AsRef<str>>(codes: &[S]) -> Rules {
         let mut r = Rules::default();
         let mut codes: Vec<&str> = codes.iter().map(AsRef::as_ref).collect();
-        codes.sort_unstable();
+        crate::sort::sort(&mut codes);
         codes.dedup();
         for c in codes.into_iter().filter_map(|c| table().get(c)) {
             for p in c.postcodes.iter().map(|p| Pattern::new(p)) {
@@ -251,7 +267,7 @@ impl Rules {
             }
         }
         // the longest first: "9999 aa" before "9999"
-        r.postcodes.sort_by_key(|p| std::cmp::Reverse(p.parts.len()));
+        crate::sort::sort_by(&mut r.postcodes, |a, b| b.parts.len().cmp(&a.parts.len()));
         r
     }
 
@@ -376,13 +392,13 @@ impl Rules {
         // abbreviations split at a dot, dash or slash in one: "P.za", "b-dul", "s/n"
         let mut w = Words::default();
         for (x, s) in q.words.iter().zip(&q.seps) {
-            if matches!(s, '.' | '-' | '/') {
-                if let Some(last) = w.words.last() {
-                    let one = format!("{last}{x}");
-                    if one == "sn" || NUMBER_WORDS.contains(&one.as_str()) || self.same.contains_key(&one) {
-                        *w.words.last_mut().unwrap() = one;
-                        continue;
-                    }
+            if matches!(s, '.' | '-' | '/')
+                && let Some(last) = w.words.last()
+            {
+                let one = format!("{last}{x}");
+                if one == "sn" || NUMBER_WORDS.contains(&one.as_str()) || self.same.contains_key(&one) {
+                    *w.words.last_mut().unwrap() = one;
+                    continue;
                 }
             }
             w.push(x.clone(), *s);
@@ -453,7 +469,7 @@ pub fn is_number_pair(q: &Words, i: usize) -> bool {
 
 /// The rows of the table for these countries, as JSON (an offline region's rules).
 pub fn rows(codes: &BTreeSet<String>) -> String {
-    let mut all: BTreeMap<String, serde_json::Value> = serde_json::from_str(TABLE).expect("countries.json");
+    let mut all: BTreeMap<String, Value> = serde_json::from_str(TABLE).expect("countries.json");
     all.retain(|cc, _| codes.contains(cc));
     serde_json::to_string(&all).expect("countries.json")
 }
@@ -510,6 +526,26 @@ mod tests {
     fn found(codes: &[&str], q: &str) -> Vec<String> {
         let w = Words::new(q);
         Rules::of(codes).postcodes(&w).into_iter().map(|(i, n)| w.words[i..i + n].join(" ")).collect()
+    }
+
+    /// `Country::new` leaves out what it doesn't know: a slip in the table would go unseen.
+    #[test]
+    fn the_table_has_only_known_fields() {
+        const LISTS: [&str; 8] =
+            ["postcodes", "languages", "omit", "kinds", "same", "glued", "blocks", "flats"];
+        let table: BTreeMap<String, BTreeMap<String, Value>> = serde_json::from_str(TABLE).unwrap();
+        assert_eq!(table.len(), super::table().len());
+        for (cc, row) in table {
+            assert!(row.contains_key("postcodes"), "{cc}");
+            for (name, v) in row {
+                let good = match name.as_str() {
+                    "address" => v.is_string(),
+                    "two_numbers" => v.is_boolean(),
+                    n => LISTS.contains(&n) && v.as_array().is_some_and(|l| l.iter().all(Value::is_string)),
+                };
+                assert!(good, "{cc}: {name}");
+            }
+        }
     }
 
     fn all() -> Vec<&'static str> {

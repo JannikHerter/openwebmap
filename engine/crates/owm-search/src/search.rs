@@ -14,6 +14,7 @@ use crate::countries::{self, NUMBER_SUFFIXES, Rewrite, Rules, Words, is_hn_word,
 use crate::index::{Answer, Ask, Cells, Field, Filter, First, Index, Need, Part, Pool, Stop, Typo, Typos};
 use crate::model::{self, Doc, Info, Names};
 use crate::rerank::{self, View};
+use crate::sort::{keep_first, sort, sort_by};
 use crate::text;
 use crate::translit;
 use crate::weights::Weights;
@@ -841,14 +842,14 @@ pub fn search(e: &dyn Index, p: &SearchParams) -> Answer<Vec<Hit>> {
             for h in &mut more {
                 h.score -= w.split;
                 if let Some(d) = &mut h.debug {
-                    d.push_str(&format!("; written apart: {sraw:?} - {}", w.split));
+                    d.push_str(&format!("; written apart: {sraw:?} - {}", thousandths(w.split)));
                 }
             }
             strong |= scored.strong;
             // those without the words next to each other may still be typo matches
             seen.extend(sfound.keys().filter(|id| !scored.off_phrase.contains(id)));
             hits.extend(more);
-            hits.sort_by(|a, b| b.score.total_cmp(&a.score).then(a.target.cmp(&b.target)));
+            sort_by(&mut hits, |a, b| b.score.total_cmp(&a.score).then(a.target.cmp(&b.target)));
         }
     }
 
@@ -908,13 +909,13 @@ pub fn search(e: &dyn Index, p: &SearchParams) -> Answer<Vec<Hit>> {
                 }
                 h.score -= less;
                 if let Some(d) = &mut h.debug {
-                    d.push_str(&format!("; in other words: {rraw:?} - {less}"));
+                    d.push_str(&format!("; in other words: {rraw:?} - {}", thousandths(less)));
                 }
                 hits.push(h);
             }
             strong |= scored.strong;
             seen.extend(rfound.keys());
-            hits.sort_by(|a, b| b.score.total_cmp(&a.score).then(a.target.cmp(&b.target)));
+            sort_by(&mut hits, |a, b| b.score.total_cmp(&a.score).then(a.target.cmp(&b.target)));
         }
     }
 
@@ -986,7 +987,7 @@ pub fn search(e: &dyn Index, p: &SearchParams) -> Answer<Vec<Hit>> {
                 h.score -= w.split;
             }
             hits.extend(more);
-            hits.sort_by(|a, b| b.score.total_cmp(&a.score).then(a.target.cmp(&b.target)));
+            sort_by(&mut hits, |a, b| b.score.total_cmp(&a.score).then(a.target.cmp(&b.target)));
         }
     }
     if typos && !e.out_of_time() && words.iter().any(|w| auto_distance(w) > 0) {
@@ -1028,7 +1029,7 @@ pub fn search(e: &dyn Index, p: &SearchParams) -> Answer<Vec<Hit>> {
                 h.score -= w.fuzzy;
             }
             hits.extend(more);
-            hits.sort_by(|a, b| b.score.total_cmp(&a.score).then(a.target.cmp(&b.target)));
+            sort_by(&mut hits, |a, b| b.score.total_cmp(&a.score).then(a.target.cmp(&b.target)));
         }
     }
     finish(e, p, hits)
@@ -1462,16 +1463,13 @@ fn score(
             .map(|i| (e.importance(&rest[i].3), i))
             .filter(|&(imp, _)| imp >= w.known_from)
             .collect();
-        known.sort_by(|a, b| b.0.total_cmp(&a.0).then(rest[a.1].1.cmp(&rest[b.1].1)));
+        sort_by(&mut known, |a, b| b.0.total_cmp(&a.0).then(rest[a.1].1.cmp(&rest[b.1].1)));
         for &(_, i) in known.iter().take(w.best_known * 2) {
             rest[i].0 += 50.0;
         }
     }
     for (list, n) in [(&mut streets, pre_n), (&mut rest, pre_n)] {
-        if list.len() > n {
-            list.select_nth_unstable_by(n, |a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
-            list.truncate(n);
-        }
+        keep_first(list, n, |a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
     }
     let pre = streets.into_iter().chain(rest);
     let mut cands: Vec<Cand> = Vec::with_capacity(pre_n * 2);
@@ -1480,10 +1478,10 @@ fn score(
     for (_, id, fl, d) in pre {
         let fl = &fl;
         let (lon, lat) = (model::dec_coord(d.lon), model::dec_coord(d.lat));
-        if let Some(b) = p.bbox {
-            if lon < b[0] || lon > b[2] || lat < b[1] || lat > b[3] {
-                continue;
-            }
+        if let Some(b) = p.bbox
+            && (lon < b[0] || lon > b[2] || lat < b[1] || lat > b[3])
+        {
+            continue;
         }
         let Some(mut info) = missing.now(e.info(id))?.flatten() else { continue };
         let (k, v) = e.kv(&d);
@@ -1565,11 +1563,11 @@ fn score(
                 let mut his: Vec<u64> = Vec::new();
                 let mut done: Vec<usize> = Vec::new();
                 for (n, want) in &hn_wanted {
-                    if !done.contains(n) {
-                        if let Some(i) = missing.now(find_hn(e, first, count, want))?.flatten() {
-                            his.push(i);
-                            done.push(*n);
-                        }
+                    if !done.contains(n)
+                        && let Some(i) = missing.now(find_hn(e, first, count, want))?.flatten()
+                    {
+                        his.push(i);
+                        done.push(*n);
                     }
                 }
                 // a number typed that the street has no house of its own for: the range that
@@ -1591,7 +1589,7 @@ fn score(
                         }
                     }
                 }
-                his.sort_unstable();
+                sort(&mut his);
                 his.dedup();
                 for i in his {
                     if let Some(h) = missing.now(e.house(i))?.flatten() {
@@ -1603,10 +1601,10 @@ fn score(
                         let number = h.number.as_str();
                         vw.housenumber = Some(text::norm_phrase(number));
                         // typed with a Latin letter for the Cyrillic or Greek one
-                        if let Some(l) = translit::latin(number, "").map(|l| text::norm_phrase(&l)) {
-                            if qq.contains(&format!(" {l} ")) {
-                                vw.housenumber = Some(l);
-                            }
+                        if let Some(l) = translit::latin(number, "").map(|l| text::norm_phrase(&l))
+                            && qq.contains(&format!(" {l} "))
+                        {
+                            vw.housenumber = Some(l);
                         }
                         if let Some(pc) = &h.postcode {
                             vw.terms.push(text::norm_phrase(pc));
@@ -1671,7 +1669,7 @@ fn score(
         let pc_hit = d.flags & model::F_POSTCODE != 0
             && info.n.get("default").is_some_and(|n| {
                 let pc = text::norm_postcode(n);
-                ctx.words.iter().any(|w| *w == pc)
+                ctx.words.contains(&pc)
                     || postcodes.contains(&pc)
                     || text::norm_postcode(&ctx.words.join("")).starts_with(&pc)
             });
@@ -1732,7 +1730,7 @@ fn score(
         (matches!(c.target, Target::Hn(_)) || (c.all && c.rr >= w.strong_near))
             && bias.is_none_or(|b| decay(b, c.lon, c.lat) >= 0.5)
     });
-    cands.sort_by(|a, b| b.sel.total_cmp(&a.sel).then(a.target.cmp(&b.target)));
+    sort_by(&mut cands, |a, b| b.sel.total_cmp(&a.sel).then(a.target.cmp(&b.target)));
     // Photon reranks the best `limit * 1.5`; the next ones follow in selection order, as a
     // reserve for when duplicates are removed
     // Photon's index has one document per way, so for a short prefix its candidates are
@@ -1749,9 +1747,9 @@ fn score(
     // "Krakau" isn't crowded out by the streets and stops called so in the next towns
     let mut known: Vec<usize> =
         (0..cands.len()).filter(|&i| cands[i].rr >= 0.95 && cands[i].imp >= w.known_from).collect();
-    known.sort_by(|&a, &b| cands[b].imp.total_cmp(&cands[a].imp).then(a.cmp(&b)));
+    sort_by(&mut known, |&a, &b| cands[b].imp.total_cmp(&cands[a].imp).then(a.cmp(&b)));
     known.truncate(w.best_known);
-    known.sort_unstable();
+    sort(&mut known);
     for i in known {
         // to the front: the last ones of the head become the first of the reserve
         cands[..=i].rotate_right(1);
@@ -1788,10 +1786,10 @@ fn score(
         }
         let best: HashMap<String, f64> = best.into_iter().map(|(k, v)| (k.to_string(), v)).collect();
         for c in cands.iter_mut().filter(|c| c.rr >= 0.95 && b.score(c.lon, c.lat) >= w.street_group) {
-            if let Some((name, "highway")) = &c.group {
-                if let Some(&m) = best.get(name) {
-                    c.imp = m;
-                }
+            if let Some((name, "highway")) = &c.group
+                && let Some(&m) = best.get(name)
+            {
+                c.imp = m;
             }
         }
     }
@@ -1851,13 +1849,21 @@ fn score(
             let away = border(c.place, c.lon, c.lat, c.imp) + far_typed(c.place.0, c.rr, c.imp);
             let s = text + c.rr + imp + loc + addr + kind + city - away - c.less - if rank >= head { 100.0 + rank as f64 } else { 0.0 };
             let debug = p.debug.then(|| {
-                format!("score {s:.3} = text {text:.3} + rerank {:.3} + importance {imp:.4} + location {loc:.3} + address {addr} - away {:.3}; home {}; selection {:.2}", c.rr, away, home_cc.unwrap_or(""), c.sel)
+                let [s, text, rr, imp, loc, addr, away, sel] = [s, text, c.rr, imp, loc, addr, away, c.sel].map(thousandths);
+                let home = home_cc.unwrap_or("");
+                format!("score {s} = text {text} + rerank {rr} + importance {imp} + location {loc} + address {addr} - away {away}; home {home}; selection {sel}")
             });
             Hit { target: c.target, score: s, lon: c.lon, lat: c.lat, debug }
         })
         .collect();
-    hits.sort_by(|a, b| b.score.total_cmp(&a.score).then(a.target.cmp(&b.target)));
+    sort_by(&mut hits, |a, b| b.score.total_cmp(&a.score).then(a.target.cmp(&b.target)));
     Ok(Scored { hits, strong, near, off_phrase })
+}
+
+/// A number with three decimals. (Rust's own way, exact to any digit, is 5 kB more to download.)
+fn thousandths(v: f64) -> String {
+    let n = (v * 1000.0).round() as i64;
+    format!("{}{}.{:03}", if n < 0 { "-" } else { "" }, n.abs() / 1000, n.abs() % 1000)
 }
 
 /// Whether an airport's codes ("FRA", "EDDF", names of their own kind) count as its names: for
@@ -2060,19 +2066,20 @@ fn finish(e: &dyn Index, p: &SearchParams, hits: Vec<Hit>) -> Answer<Vec<Hit>> {
                             let k = &kept[j];
                             let near = 2.2f64.powi(18 - p.zoom) * 0.1 * w.dupes_nearest;
                             let d = dist_km(blon, blat, h.lon, h.lat);
-                            if d <= near && d < dist_km(blon, blat, k.lon, k.lat) {
-                                if let Some(slot) = out.iter_mut().find(|o: &&mut Hit| o.target == k.target) {
-                                    let score = slot.score;
-                                    *slot = Hit { score, ..h.clone() };
-                                    kept[j] = Kept {
-                                        class,
-                                        name,
-                                        lon: h.lon,
-                                        lat: h.lat,
-                                        extent: info.e,
-                                        target: h.target,
-                                    };
-                                }
+                            if d <= near
+                                && d < dist_km(blon, blat, k.lon, k.lat)
+                                && let Some(slot) = out.iter_mut().find(|o: &&mut Hit| o.target == k.target)
+                            {
+                                let score = slot.score;
+                                *slot = Hit { score, ..h.clone() };
+                                kept[j] = Kept {
+                                    class,
+                                    name,
+                                    lon: h.lon,
+                                    lat: h.lat,
+                                    extent: info.e,
+                                    target: h.target,
+                                };
                             }
                         }
                         continue;
@@ -2080,18 +2087,19 @@ fn finish(e: &dyn Index, p: &SearchParams, hits: Vec<Hit>) -> Answer<Vec<Hit>> {
                     kept.push(Kept { class, name, lon: h.lon, lat: h.lat, extent: info.e, target: h.target });
                 }
             }
-            if p.dedupe && d.flags & model::F_STREET != 0 {
-                if let Some(name) = info.n.get("default") {
-                    let cc = info.cc.clone();
-                    let mut pc = info.pc.clone().unwrap_or_default();
-                    if cc == "NL" {
-                        if let Some(sp) = pc.find(' ') {
-                            pc.truncate(sp);
-                        }
-                    }
-                    if !seen_keys.insert(format!("{}:{pc}:{name}:{cc}", info.v)) {
-                        continue;
-                    }
+            if p.dedupe
+                && d.flags & model::F_STREET != 0
+                && let Some(name) = info.n.get("default")
+            {
+                let cc = info.cc.clone();
+                let mut pc = info.pc.clone().unwrap_or_default();
+                if cc == "NL"
+                    && let Some(sp) = pc.find(' ')
+                {
+                    pc.truncate(sp);
+                }
+                if !seen_keys.insert(format!("{}:{pc}:{name}:{cc}", info.v)) {
+                    continue;
                 }
             }
         } else if !p.layers.is_empty() && !p.layers.iter().any(|l| l == "house") {
@@ -2387,7 +2395,7 @@ mod tests {
     #[test]
     fn city_in_query() {
         let q = rerank::Query::new("Berliner Dom Berlin");
-        let berlin = vec!["Berlin".to_string()];
+        let berlin = ["Berlin".to_string()];
         assert!(names_in_query(berlin.iter(), &q, "berliner dom"));
         // the name itself has the city word: not a city match
         assert!(!names_in_query(berlin.iter(), &rerank::Query::new("Berlin Hbf"), "berlin hauptbahnhof"));

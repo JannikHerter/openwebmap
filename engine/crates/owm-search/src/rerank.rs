@@ -104,11 +104,11 @@ fn match_housenumber(todo: &mut String, hn: Option<&str>) -> f64 {
     }
     if let Some(sp) = hn.find(' ') {
         let pat = format!(" {} ", &hn[..sp]);
-        if let Some(i) = todo.find(&pat) {
-            if i > 0 {
-                todo.replace_range(i + 1..i + 1 + sp, "");
-                return 0.5 * sp as f64;
-            }
+        if let Some(i) = todo.find(&pat)
+            && i > 0
+        {
+            todo.replace_range(i + 1..i + 1 + sp, "");
+            return 0.5 * sp as f64;
         }
     }
     0.0
@@ -145,30 +145,30 @@ pub fn rerank(w: &Weights, q: &Query, r: &View) -> f64 {
     if query.is_empty() {
         return 0.0;
     }
-    if let Some(name) = &r.name {
-        if !q.multi_term {
-            if query == name {
-                return 1.0;
+    if let Some(name) = &r.name
+        && !q.multi_term
+    {
+        if query == name {
+            return 1.0;
+        }
+        // the query is the place's own name, the one on the map ("Museumsinsel" for
+        // "Museum Island" in English, "Hofbräuhaus" for "Hofbräuhaus am Platzl"): as exact
+        // as the name in the request language, or a station named only "Museumsinsel"
+        // would be a better match
+        if r.local.as_deref() == Some(query) {
+            return w.local_exact;
+        }
+        // … or one of its other names, whole ("Avenue Clemenceau" for "Avenue Clemenceau -
+        // Clemenceaulaan", its name in French), before the start of this one
+        if r.secondary.iter().chain(&r.others).any(|n| query == n) {
+            return 0.95;
+        }
+        if let Some(rest) = name.strip_prefix(query) {
+            if rest.starts_with(' ') {
+                return 0.9;
             }
-            // the query is the place's own name, the one on the map ("Museumsinsel" for
-            // "Museum Island" in English, "Hofbräuhaus" for "Hofbräuhaus am Platzl"): as exact
-            // as the name in the request language, or a station named only "Museumsinsel"
-            // would be a better match
-            if r.local.as_deref() == Some(query) {
-                return w.local_exact;
-            }
-            // … or one of its other names, whole ("Avenue Clemenceau" for "Avenue Clemenceau -
-            // Clemenceaulaan", its name in French), before the start of this one
-            if r.secondary.iter().chain(&r.others).any(|n| query == n) {
-                return 0.95;
-            }
-            if let Some(rest) = name.strip_prefix(query) {
-                if rest.starts_with(' ') {
-                    return 0.9;
-                }
-                if !q.full {
-                    return 0.8;
-                }
+            if !q.full {
+                return 0.8;
             }
         }
     }
