@@ -162,32 +162,9 @@ const NUMBER_WORDS: [&str; 12] = ["n", "no", "nr", "nro", "num", "numero", "c", 
 
 /// Words before a flat's, floor's or staircase's number ("Flat 3", "byt 5", "piso 2").
 const UNIT_WORDS: [&str; 26] = [
-    "flat",
-    "apt",
-    "apartment",
-    "unit",
-    "floor",
-    "byt",
-    "lok",
-    "lokal",
-    "mieszkanie",
-    "piso",
-    "puerta",
-    "escalera",
-    "esc",
-    "scala",
-    "interno",
-    "int",
-    "appt",
-    "etage",
-    "kv",
-    "кв",
-    "ап",
-    "ет",
-    "вх",
-    "bus",
-    "bte",
-    "ap",
+    "flat", "apt", "apartment", "unit", "floor", "byt", "lok", "lokal", "mieszkanie", "piso", "puerta",
+    "escalera", "esc", "scala", "interno", "int", "appt", "etage", "kv", "кв", "ап", "ет", "вх", "bus",
+    "bte", "ap",
 ];
 
 /// Suffixes of a house number that are written apart ("12 bis").
@@ -335,19 +312,14 @@ impl Rules {
         let mut add = |w: Words, whole: bool| {
             let r = Rewrite { same: same(&w), words: w, country: country.clone(), whole };
             let new = r.words.words != typed.words || !r.same.is_empty();
-            if new
-                && !out
-                    .iter()
-                    .any(|x| x.words.words == r.words.words && x.country == r.country && x.whole == whole)
-            {
+            if new && !out.iter().any(|x| x.words.words == r.words.words && x.country == r.country && x.whole == whole) {
                 out.push(r);
             }
         };
         // "ul. Kutina 21/9", "Calle de Mercedes 16-14": a house of that number before number 21,
         // flat 9 (the postcode "31-000" is none)
         let pcs = self.postcodes(q);
-        let pair = (1..q.words.len())
-            .any(|i| is_number_pair(q, i) && !pcs.iter().any(|&(a, n)| (a..a + n).contains(&i)));
+        let pair = (1..q.words.len()).any(|i| is_number_pair(q, i) && !pcs.iter().any(|&(a, n)| (a..a + n).contains(&i)));
         for whole in [true, false].into_iter().filter(|w| pair || !w) {
             let plain = self.without_extras(q, whole);
             add(plain.clone(), whole);
@@ -408,10 +380,7 @@ impl Rules {
                 keep[i] = false;
                 keep[i + 1] = false;
                 i += 1;
-            } else if NUMBER_WORDS.contains(&x)
-                && i > 0
-                && (number_next || next.is_some_and(|n| self.is_block(n)))
-            {
+            } else if NUMBER_WORDS.contains(&x) && i > 0 && (number_next || next.is_some_and(|n| self.is_block(n))) {
                 keep[i] = false;
             } else if whole && is_number_pair(&w, i + 1) {
                 // (what is behind the number's second half)
@@ -444,11 +413,7 @@ impl Rules {
 
 /// Whether word `i` is the second half of a number written with a slash or dash ("35/5", "94-90").
 pub fn is_number_pair(q: &Words, i: usize) -> bool {
-    i > 0
-        && i < q.words.len()
-        && matches!(q.seps[i], '/' | '-')
-        && is_hn_word(&q.words[i - 1])
-        && is_hn_word(&q.words[i])
+    i > 0 && i < q.words.len() && matches!(q.seps[i], '/' | '-') && is_hn_word(&q.words[i - 1]) && is_hn_word(&q.words[i])
 }
 
 /// The rows of the table for these countries, as JSON (an offline region's rules).
@@ -462,11 +427,7 @@ pub fn rows(codes: &BTreeSet<String>) -> String {
 /// its own, not the ones of `Meta.place_languages`.
 pub fn indexed_names(meta: &Meta, cc: &str, names: &Names) -> Names {
     let more = |l: &String| meta.place_languages.contains(l) && !meta.languages.contains(l);
-    names
-        .iter()
-        .filter(|(l, _)| !more(l) || languages(cc).contains(l))
-        .map(|(l, n)| (l.clone(), n.clone()))
-        .collect()
+    names.iter().filter(|(l, _)| !more(l) || languages(cc).contains(l)).map(|(l, n)| (l.clone(), n.clone())).collect()
 }
 
 /// The other names of the index's countries, folded, and their codes: "almanya" → "de".
@@ -532,30 +493,15 @@ mod tests {
 
     #[test]
     fn a_country_named_in_another_language() {
-        let names =
-            |n: &[(&str, &str)]| n.iter().map(|(l, n)| (l.to_string(), n.to_string())).collect::<Names>();
+        let names = |n: &[(&str, &str)]| n.iter().map(|(l, n)| (l.to_string(), n.to_string())).collect::<Names>();
         let meta = Meta {
             languages: vec!["de".into(), "en".into()],
             place_languages: vec!["tr".into(), "pl".into(), "it".into()],
             country_codes: vec!["de".into(), "gb".into(), "it".into()],
             countries: [
-                (
-                    "de",
-                    names(&[
-                        ("default", "Deutschland"),
-                        ("en", "Germany"),
-                        ("tr", "Almanya"),
-                        ("pl", "Niemcy"),
-                    ]),
-                ),
-                (
-                    "gb",
-                    names(&[("default", "United Kingdom"), ("tr", "Birleşik Krallık"), ("pl", "Germany")]),
-                ),
-                (
-                    "it",
-                    names(&[("default", "Italia"), ("it", "Italia"), ("de", "Italien"), ("tr", "İtalya")]),
-                ),
+                ("de", names(&[("default", "Deutschland"), ("en", "Germany"), ("tr", "Almanya"), ("pl", "Niemcy")])),
+                ("gb", names(&[("default", "United Kingdom"), ("tr", "Birleşik Krallık"), ("pl", "Germany")])),
+                ("it", names(&[("default", "Italia"), ("it", "Italia"), ("de", "Italien"), ("tr", "İtalya")])),
                 ("fr", names(&[("tr", "Fransa")])),
             ]
             .into_iter()
@@ -570,14 +516,8 @@ mod tests {
         let rules = Rules::of(&["de"]).with_country_words(words);
         let r = rules.rewrites(&Words::new("Hauptstraße 5, Heidelberg, Almanya"));
         let last = r.last().unwrap();
-        assert_eq!(
-            (last.words.words.join(" ").as_str(), last.country.as_deref()),
-            ("hauptstrasse 5 heidelberg", Some("de"))
-        );
-        assert_eq!(
-            rules.rewrites(&Words::new("Londra Birleşik Krallık")).last().unwrap().country.as_deref(),
-            Some("gb")
-        );
+        assert_eq!((last.words.words.join(" ").as_str(), last.country.as_deref()), ("hauptstrasse 5 heidelberg", Some("de")));
+        assert_eq!(rules.rewrites(&Words::new("Londra Birleşik Krallık")).last().unwrap().country.as_deref(), Some("gb"));
         // … or the street's name
         let spain = Rules::of(&["es"]).with_country_words([("francia".to_string(), "fr".to_string())].into());
         let r = &spain.rewrites(&Words::new("Avda. de Francia"))[0];
@@ -639,10 +579,7 @@ mod tests {
     #[test]
     fn addresses_in_other_words() {
         assert_eq!(rewritten("ul. Długa 5 m. 3, 31-000 Kraków")[1], "dluga 5 31 000 krakow");
-        assert_eq!(
-            rewritten("Vesterbrogade 12, 2. tv, 1620 København")[0],
-            "vesterbrogade 12 1620 kobenhavn"
-        );
+        assert_eq!(rewritten("Vesterbrogade 12, 2. tv, 1620 København")[0], "vesterbrogade 12 1620 kobenhavn");
         assert_eq!(rewritten("Calle Mayor 1, 3º B, 28013 Madrid")[0], "calle mayor 1 28013 madrid");
         assert_eq!(rewritten("Rua 17 de Setembro 2, 1º Esq., Amadora")[0], "rua 17 de setembro 2 amadora");
         assert_eq!(rewritten("Calle Mayor s/n, Madrid")[0], "calle mayor madrid");
@@ -664,10 +601,7 @@ mod tests {
     #[test]
     fn other_ways_to_write_a_word() {
         let r = Rules::of(&["fr"]).rewrites(&Words::new("bd St-Michel 5"));
-        assert_eq!(
-            r[0].same[0],
-            ("bd".into(), vec!["boulevard".into(), "bvd".into(), "bld".into(), "blvd".into()])
-        );
+        assert_eq!(r[0].same[0], ("bd".into(), vec!["boulevard".into(), "bvd".into(), "bld".into(), "blvd".into()]));
         assert_eq!(r[0].same[1], ("st".into(), vec!["saint".into()]));
     }
 

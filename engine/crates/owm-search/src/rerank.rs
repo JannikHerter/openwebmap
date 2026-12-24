@@ -283,8 +283,7 @@ mod tests {
         assert_eq!(rerank(&Query::new("Damplatz"), &v), 0.95);
         assert_eq!(rerank(&Query::new("Dampl"), &v), 0.75);
         // exactly one of them, though another starts with the query
-        let v =
-            View { others: vec!["berlin brandenburg airport".into(), "ber".into()], ..Default::default() };
+        let v = View { others: vec!["berlin brandenburg airport".into(), "ber".into()], ..Default::default() };
         assert_eq!(rerank(&Query::new("BER"), &v), 0.95);
         // … also the shown one, in a town with two languages
         let v = View {
@@ -301,16 +300,9 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(rerank(&Query::new("Museumsinsel"), &v), 0.999);
-        let v2 = View {
-            name: Some("hofbrauhaus am platzl".into()),
-            local: Some("hofbrauhaus".into()),
-            ..Default::default()
-        };
+        let v2 = View { name: Some("hofbrauhaus am platzl".into()), local: Some("hofbrauhaus".into()), ..Default::default() };
         assert_eq!(rerank(&Query::new("Hofbräuhaus"), &v2), 0.999);
-        assert_eq!(
-            rerank(&Query::new("Museumsinsel,"), &v),
-            rerank(&Query::new("Museumsinsel,"), &View { local: None, ..v })
-        );
+        assert_eq!(rerank(&Query::new("Museumsinsel,"), &v), rerank(&Query::new("Museumsinsel,"), &View { local: None, ..v }));
     }
 
     #[test]
@@ -362,10 +354,7 @@ mod tests {
             assert!(h > rerank(&Query::new(q), &street), "{q}");
         }
         // the street's number alone isn't the house's
-        assert!(
-            rerank(&Query::new("Rue du 9 mai 1944"), &house("9"))
-                < rerank(&Query::new("Rue du 9 mai 1944"), &street)
-        );
+        assert!(rerank(&Query::new("Rue du 9 mai 1944"), &house("9")) < rerank(&Query::new("Rue du 9 mai 1944"), &street));
     }
 
     #[test]
