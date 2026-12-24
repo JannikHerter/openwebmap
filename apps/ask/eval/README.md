@@ -42,6 +42,8 @@ the raw data.
 
 - `run.ts`: the answers, with the gold queries, the word lists or recorded readings.
 - `parse.ts`: only the reading, also on a set that you must not look at (`--ids`).
+- `places.ts`: questions about other towns, each against the store of its own (`<questions.json> <places.tsv> <stores dir>`):
+  how many a perfect or a recorded reading answers from the map alone. Prints counts only.
 - `proofs.ts`: every website proof the questions show, for a person to read.
 - `model.ts`: asks real models once and records what they said. Costs money, has a hard limit.
 
