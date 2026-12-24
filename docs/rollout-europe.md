@@ -329,8 +329,13 @@ For the 48, box −24.6,34.5,34.7,71.2:
 - **What limits it is the processor** ([below](#processor)), and there mostly public transport. With today's `TIMETABLES` that part stays as it is.
 - **Traffic:** Finland's, Lithuania's and Iceland's feeds start with the deploy. Spain's stays off until its licence is confirmed.
   **Fuel prices:** Italy and Portugal start with `region.json`.
-- **Not proven:** no build of the 48 has run yet. The graph alone took 3 h 34 min for all of Europe. The lower bounds are a job of their own
-  (~2.5 h _(estimate, from France's 18 min)_), because GitHub ends a job after 6 hours.
+- **Built** on GitHub's runners on 2026-12-24, release `data-europe48-20261224`: the search index in 3 h 6 min (16.6 GB), the graph in 2 h 43 min
+  (31.5 GB, `traffic.tar` 2.8) and its lower bounds in 1 h 43 min (21.2 GB), our layers (3.4 GB). To download: 39.9 GB.
+- **Checked** on runners: `region-update.sh` takes the release, and geocoder and router start with it. Search: today's seven countries find as much as before
+  (right answer first 77.9 %, 78.0 with twelve countries), every capital comes first, no OSM object appears in two countries. Routes: 121 long ones up to
+  5,389 km, none failed. Of 1,330 inside the twelve countries none got lost, 19 got faster (Marseille–Ljubljana by car, now through Italy: 14.9 → 10.5 h) and
+  one ride slower (Salzburg–Ljubljana, 19.6 → 20.8 h).
+- **Not proven:** none of it has run on the server. How its processor and disk take it shows only there.
 - **Public holidays** are unknown for the United Kingdom, Iceland and some small countries: opening hours there are read as on a normal day.
 
 ### Timetables
