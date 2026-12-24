@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use crate::block::{CellBlock, Line};
+use crate::block::{CellBlock, Line, Trip};
 use crate::live::{Change, Live};
 use crate::query::Days;
 
@@ -250,6 +250,22 @@ impl<'a> Maker<'a> {
         if columns < 2 || trips == 0 || window.classes >> line.class.min(31) & 1 == 0 {
             return;
         }
+        // the trips of these hours, day by day: most run at another time of the day, most lines not at all
+        let end = |p: &&(&Line, &[u32])| p.0.columns.last().map(|c| c.pos);
+        let (Some(head), Some(tail)) = (parts.iter().min_by_key(|p| p.0.columns.first().map(|c| c.pos)), parts.iter().max_by_key(end)) else {
+            return;
+        };
+        let midnight = |d: u32| self.days.midnight(line.zone, (self.first_day + d) as u8) - window.from;
+        let hours = |d: u32| {
+            let from = head.0.trips.len().min(tail.0.first_at(-midnight(d))).min(trips);
+            from..head.0.end_at(window.to - window.from - midnight(d)).clamp(from, trips)
+        };
+        let runs = |d: u32, t: &Trip| {
+            self.days_of.get(t.days as usize).is_some_and(|r| r >> d & 1 == 1) && t.able & window.able == window.able
+        };
+        if news.is_empty() && !(0..self.count).any(|d| line.trips[hours(d)].iter().any(|t| runs(d, t))) {
+            return;
+        }
         self.places.clear();
         for (p, (line, places)) in parts.iter().enumerate() {
             self.places.extend(line.columns.iter().enumerate().map(|(i, c)| Place {
@@ -279,44 +295,38 @@ impl<'a> Maker<'a> {
         // day by day, so that they come nearly in the order they leave
         for d in 0..self.count {
             let day = (self.first_day + d) as u8;
-            let midnight = self.days.midnight(line.zone, day) - window.from;
+            let midnight = midnight(d);
             let time = |c: &Place, i: usize| {
                 let line = parts[c.part as usize].0;
                 let t = &line.trips[i];
                 let (a, d) = line.profiles.0[t.profile as usize * line.columns.len() + c.column as usize];
                 (midnight + t.start + a as i32, midnight + t.start + d as i32)
             };
-            let mut range = 0..trips;
-            if news.is_empty() {
-                // most trips run at another time of the day
-                range.start = parts[tail.part as usize].0.first_at(-midnight).min(trips);
-                range.end = parts[head.part as usize].0.end_at(window.to - window.from - midnight).clamp(range.start, trips);
-            }
-            for (i, trip) in line.trips[range.clone()].iter().enumerate().map(|(i, t)| (i + range.start, t)) {
-                if self.days_of.get(trip.days as usize).is_none_or(|r| r >> d & 1 == 0) || trip.able & window.able != window.able {
+            for i in hours(d) {
+                let trip = &line.trips[i];
+                let planned = || news.binary_search_by_key(&(trip.number, day), |c| (c.trip, c.day)).is_err();
+                if !runs(d, trip) || !news.is_empty() && !planned() {
                     continue;
                 }
-                let name = Name { trip: trip.number, day };
-                let change = if news.is_empty() {
-                    None
-                } else {
-                    let n = news.partition_point(|c| (c.trip, c.day) < (name.trip, day));
-                    news.get(n).filter(|c| (c.trip, c.day) == (name.trip, day))
-                };
                 let (departure, arrival) = (time(&head, i).1, time(&tail, i).0);
-                let at = self.runs.len();
-                let Some(change) = change else {
-                    if arrival < 0 || departure > window.to - window.from {
-                        continue;
-                    }
-                    self.runs.extend(parts.iter().zip(&self.profiles).map(|((line, _), first)| {
-                        let t = &line.trips[i];
-                        Run { start: short(midnight + t.start), profile: first + t.profile * line.columns.len() as u32 }
-                    }));
-                    let (departure, arrival) = (short(departure), short(arrival));
-                    self.found.push(Found { departure, arrival, name, at: at as u32, flags: None });
+                if arrival < 0 || departure > window.to - window.from {
                     continue;
-                };
+                }
+                let at = self.runs.len() as u32;
+                self.runs.extend(parts.iter().zip(&self.profiles).map(|((line, _), first)| {
+                    let t = &line.trips[i];
+                    Run { start: short(midnight + t.start), profile: first + t.profile * line.columns.len() as u32 }
+                }));
+                let name = Name { trip: trip.number, day };
+                self.found.push(Found { departure: short(departure), arrival: short(arrival), name, at, flags: None });
+            }
+            for change in news.iter().filter(|c| c.day == day) {
+                let Ok(i) = line.trips[..trips].binary_search_by_key(&change.trip, |t| t.number) else { continue };
+                if !runs(d, &line.trips[i]) {
+                    continue;
+                }
+                let name = Name { trip: change.trip, day };
+                let at = self.runs.len();
                 if change.steps.is_empty() {
                     continue;
                 }

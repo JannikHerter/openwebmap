@@ -95,9 +95,7 @@ impl<'a> Search<'a> {
 
     /// Journeys that leave in `from..=to` and arrive by `latest`, ascending by departure.
     pub fn run(&mut self, starts: Ends, ends: Ends, from: i16, to: i16, latest: i16) -> Vec<Found> {
-        self.ready.fill([INF; RIDES + 1]);
-        self.off.fill([INF; RIDES + 1]);
-        self.goal = [latest.saturating_add(1); RIDES + 1];
+        self.begin(ends, latest);
         let mut departures: Vec<i16> = Vec::new();
         for (s, walk) in starts {
             for (c, i) in self.net.calls_at(*s) {
@@ -112,9 +110,6 @@ impl<'a> Search<'a> {
         }
         departures.sort_unstable();
         departures.dedup();
-        for (s, walk) in ends {
-            self.end[*s as usize] = self.end[*s as usize].min(*walk);
-        }
         let mut found = Vec::new();
         for departure in departures.into_iter().rev() {
             let before = self.goal;
@@ -128,6 +123,23 @@ impl<'a> Search<'a> {
         ends.iter().for_each(|(s, _)| self.end[*s as usize] = INF);
         found.sort_unstable();
         found
+    }
+
+    /// Whether somebody at the start at `from` can be at the destination by `latest`.
+    pub fn reaches(&mut self, starts: Ends, ends: Ends, from: i16, latest: i16) -> bool {
+        self.begin(ends, latest);
+        self.from(starts, from);
+        ends.iter().for_each(|(s, _)| self.end[*s as usize] = INF);
+        self.goal[RIDES] <= latest
+    }
+
+    fn begin(&mut self, ends: Ends, latest: i16) {
+        self.ready.fill([INF; RIDES + 1]);
+        self.off.fill([INF; RIDES + 1]);
+        self.goal = [latest.saturating_add(1); RIDES + 1];
+        for (s, walk) in ends {
+            self.end[*s as usize] = self.end[*s as usize].min(*walk);
+        }
     }
 
     /// The rides of the journey that just reached the goal in round `r`.

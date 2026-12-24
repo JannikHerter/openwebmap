@@ -95,7 +95,8 @@ pub fn run(tt: &Timetable, depth: u32, days: &str, each: usize) {
                 println!("different: {a} -> {b}\n  {ours:?}\n  {theirs:?}");
             }
         }
-        if kind == 2 && std::env::var("TELL").is_ok() {
+        if std::env::var("TELL").is_ok() {
+            println!("kind {kind}: warm {:.0} M, {} journeys, searched {} min, {:?}", (warm - cold) as f64 / 1e6, answer.journeys.len(), answer.searched.1 - answer.searched.0 + 1, answer.work);
             tell(&store, &query, base, &counter);
         }
         let new = [traffic.bytes as f64 / 1e3, traffic.round_trips as f64, traffic.requests as f64, (cold - start) as f64 / 1e6, (warm - cold) as f64 / 1e6, answer.journeys.len() as f64];

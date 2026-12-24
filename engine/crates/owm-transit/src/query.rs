@@ -206,9 +206,10 @@ impl Timetable {
         leaves.dedup();
         let keys = keys(days.depth, &leaves);
         let mut out = Answer::default();
+        // read once, whichever hours are looked at in the end
+        let blocks = self.cells(store, &keys, &days, days.around(&window(query, HOURS[1] * 60)))?;
         for hours in HOURS {
             let window = window(query, hours * 60);
-            let blocks = self.cells(store, &keys, &days, days.around(&window))?;
             out = look(&blocks, live, &days, query, window);
             if out.journeys.len() >= query.count {
                 break;
@@ -242,13 +243,22 @@ fn look(blocks: &[Arc<CellBlock>], live: &Live, days: &Days, query: &Query, wind
     // departures to look at: an hour, then the two after it …
     let (mut done, mut step) = (0i16, 60i16);
     let last = if matches!(query.when, When::Before(_)) { span / 2 } else { span };
+    let mut empty = false;
     while done < last && found.len() < query.count {
+        // nothing in the last hours: perhaps nothing comes any more
+        let first = if matches!(query.when, When::After(_)) { done } else { 0 };
+        if empty && !search.reaches(&starts, &ends, first, span) {
+            done = last;
+            break;
+        }
         let next = done.saturating_add(step).min(last);
         let (a, b) = match query.when {
             When::After(_) => (done, next - 1),
             _ => (last - next, last - done - 1),
         };
-        found.extend(search.run(&starts, &ends, a, b, span));
+        let new = search.run(&starts, &ends, a, b, span);
+        empty = new.is_empty();
+        found.extend(new);
         found = best(found);
         (done, step) = (next, step.saturating_mul(2));
     }
