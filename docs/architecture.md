@@ -156,7 +156,7 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   "Speed of the cores"), so 15 s ended it with "Try again" or left the Bike tab without its
   time. Nearer trips and all car routes keep 15 s, so a lost connection shows as soon as ever.
   Only what nobody waits for (a tab's time, an extra alternative) gets 45 s from 40 km on, because
-  it may queue at the gateway first. A ride beyond 300 km (the limit is 1,000) is only asked for by
+  it may queue at the gateway first. A ride beyond 300 km (the limit is 450) is only asked for by
   the opened Bike tab: the tab shows no time before, and there are no extra alternatives. Android marks that with `BackgroundSearch` instead, and sends
   it in slots of its own, so that it can't keep the opened ride waiting on the phone either.
 - **Public transport** (`src/transit`) is a fourth travel mode: `motis.ts` calls MOTIS'

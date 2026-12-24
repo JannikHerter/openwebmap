@@ -18,7 +18,7 @@
       name in the MOTIS config) with a fixed seed: N plans and N departures per feed (default
       40), plus 5 plans for each pair of feeds.
       --raptor also exercises both directions with 0, 1 and 2 via stops for RAPTOR and PONG,
-      plus one-to-all (the CPU scratch-space patch in transit-motis/).
+      plus one-to-all (the search patch in transit-motis/).
       Saves and times one response per query like `run`.
   scripts/data/bench-transit.py load [--profile pong|direct|mixed] [--clients 4] [--details FILE] MOTIS_API OUT_FILE DATA_DIR TAG=FEED
       Run the --raptor queries for one real feed concurrently. Saves ordered response
