@@ -9,6 +9,7 @@
     "./addresses": "./src/addresses.ts",
     "./countries": "./src/countries.ts",
     "./geo": "./src/geo.ts",
+    "./lambert72": "./src/lambert72.ts",
     "./licenses": "./src/licenses.ts",
     "./limits": "./src/limits.ts",
     "./polyline": "./src/polyline.ts",

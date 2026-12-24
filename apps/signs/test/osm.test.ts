@@ -1,0 +1,32 @@
+import { describe, expect, it } from "vitest";
+import type { Finding } from "../src/compare.ts";
+import { type OsmWay, standing } from "../src/osm.ts";
+
+const finding = {
+  wayId: 1,
+  signKph: 30,
+  sign: { lastSeen: "2026-03-07T10:00:00.000Z" },
+} as Finding;
+const way = (tags: Record<string, string>, over: Partial<OsmWay> = {}): OsmWay => ({
+  id: 1,
+  timestamp: "2024-01-01T00:00:00Z",
+  tags,
+  ...over,
+});
+
+describe("standing", () => {
+  it.each([
+    ["open", way({ highway: "residential", maxspeed: "50" })],
+    ["open", way({ highway: "residential" })],
+    ["open", way({ maxspeed: "130" })],
+    ["already mapped", way({ maxspeed: "30" })],
+    ["already mapped", way({ "maxspeed:backward": "30", "maxspeed:forward": "50" })],
+    ["already mapped", way({ maxspeed: "50", "maxspeed:conditional": "30 @ (22:00-06:00)" })],
+    ["already mapped", way({ "zone:maxspeed": "DE:30" })],
+    ["edited since", way({ maxspeed: "50" }, { timestamp: "2026-06-01T00:00:00Z" })],
+    ["road is gone", way({}, { visible: false })],
+    ["road is gone", undefined],
+  ])("%s: %o", (expected, w) => {
+    expect(standing(finding, w)).toBe(expected);
+  });
+});

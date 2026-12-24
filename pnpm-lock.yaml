@@ -205,6 +205,12 @@ importers:
         specifier: 0.4.2
         version: 0.4.2
 
+  apps/signs:
+    dependencies:
+      '@openwebmap/shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
+
   apps/traffic:
     dependencies:
       '@hono/node-server':

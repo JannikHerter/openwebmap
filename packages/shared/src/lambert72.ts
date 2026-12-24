@@ -1,9 +1,9 @@
-import type { Position } from "@openwebmap/shared";
+import type { Position } from "./index.ts";
 
 /**
  * Belgian Lambert 72 (EPSG:31370) → WGS84 longitude/latitude.
  *
- * The Flemish traffic centre publishes DATEX II geometries in EPSG:31370. Two steps:
+ * The Flemish traffic centre and the Flemish sign register publish positions in EPSG:31370. Two steps:
  * 1. inverse Lambert Conformal Conic (2 standard parallels) on the International 1924
  *    (Hayford) ellipsoid → BD72 geographic coordinates,
  * 2. BD72 → WGS84 datum shift with the EPSG 7-parameter Helmert transformation
