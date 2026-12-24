@@ -215,7 +215,10 @@ function pieces(tokens: Token[]): Piece[] {
     }
     // "am See", "an der Oder": not the English "see" and not "or"
     const first = tokens[i] as Token;
-    if (first.capital && /^(see|oder)$/.test(first.text) && AT.test(tokens[i - 1]?.text ?? ""))
+    const front = tokens[i - 1];
+    // ("am Starnberger See")
+    const at = front?.capital && front.text.endsWith("er") ? tokens[i - 2] : front;
+    if (first.capital && /^(see|oder)$/.test(first.text) && AT.test(at?.text ?? ""))
       [found, n] = [undefined, 1];
     const size = Math.max(1, n);
     out.push({ words: tokens.slice(i, i + size), meanings: found ?? [] });
@@ -279,6 +282,8 @@ const HOURS = new Set(
     "dertien|veertien|vijftien|zestien|zeventien|achttien|negentien|twintig|dertig|veertig|vijftig|" +
     "treize|quatorze|quinze|seize|vingt|trente|quarante|cinquante|" +
     "ostern|pfingsten|weihnachten|silvester|neujahr|easter|christmas|" +
+    "pasen|kerst|nieuwjaar|pâques|noël|januar|februar|märz|april|mai|juni|juli|august|september|" +
+    "oktober|november|dezember|january|february|march|may|june|july|october|december|" +
     "une|deux|trois|quatre|cinq|sept|huit|neuf|dix|onze|douze|midi|minuit"
   )
     .split("|")
@@ -294,6 +299,10 @@ const HOURS = new Set(
 function nameLength(parts: Piece[]): number {
   let named = false;
   for (const [j, q] of parts.entries()) {
+    if (j === 0 && isTown(q)) {
+      named = true;
+      continue;
+    }
     if (speaks(q) || has(q, "ideally") || has(q, "between")) return j;
     const word = q.words[0] as Token;
     const small = has(q, "stop") || has(q, "loc") || has(q, "beside") || VIA.has(word.text);
@@ -326,6 +335,12 @@ function nameLength(parts: Piece[]): number {
   }
   return parts.length;
 }
+
+/** "in Essen", "à Nice": a capital makes these words a name where one is expected. */
+const isTown = (q: Piece | undefined) =>
+  q?.words.length === 1 &&
+  !!q.words[0]?.capital &&
+  (q.words[0].raw === "Essen" || q.meanings.every((m) => m.is === "stop"));
 
 /** An end of a way: "Essen" is a town too, "zwischen Zoo und Bahnhof" is one, "between meals" isn't. */
 const isPlace = (q: Piece) =>
@@ -485,7 +500,13 @@ function readStop(
     }
     // "in Ulm", "am Münster": a name follows (known words are none, "in the evening")
     // ("à" is one, the English "a" isn't)
-    if (has(p, "loc") && p.words[0]?.raw !== "a" && next && !speaks(next)) {
+    const bare = /^(in|near|nahe|bei|around|à|rond|bij|dans|vlakbij)$/i.test(rawOf([p]));
+    if (
+      has(p, "loc") &&
+      p.words[0]?.raw !== "a" &&
+      next &&
+      (!speaks(next) || (bare && isTown(next)))
+    ) {
       // "in der Friedrichsau", but "in Den Haag"
       const rest = parts.slice(i + 1);
       const articles = Math.max(
@@ -498,10 +519,16 @@ function readStop(
         ? []
         : from.slice(0, nameLength(from));
       // (not "in 10 Minuten", but "in 89073 Ulm")
-      if (name.some((n) => !n.meanings.length) && /^(\p{L}|\d{4,5} \p{L})/u.test(rawOf(name))) {
+      const known = name.every((n) => n.meanings.length) && !(bare && isTown(name[0]));
+      if (!known && /^(\p{L}|\d{4,5} \p{L})/u.test(rawOf(name))) {
+        // "am See | in Konstanz": there are many
+        if (name[0]?.words[0]?.raw === "See" && (!name[1] || has(name[1], "loc"))) {
+          left.push("See");
+          i += articles + 1;
+          continue;
+        }
         // one place only: what else is named wasn't understood
-        // ("am See": there are many)
-        if ((where.is && where.is.kind !== "me") || rawOf(name) === "See") left.push(rawOf(name));
+        if (where.is && where.is.kind !== "me") left.push(rawOf(name));
         else where.is = { kind: "place", text: rawOf(name) };
         i += articles + name.length;
         continue;
