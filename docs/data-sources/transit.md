@@ -935,8 +935,9 @@ departure board, and both apps only display those. What it decides:
   same words are one, also if a ride and its stop both have them.
 - **`general`.** A holiday timetable is an alert of each line and stop of an operator, and `effect` doesn't tell it from
   a line that is diverted: on 2026-12-24 it was unknown or "other" for 2,184 of 2,204 alerts. So a notice is general if three
-  lines of the answer have it, or all rides of an operator's trams (buses, metros …) and those are of two lines or more, or
-  every row of a board. The apps show general ones once, folded, and the others at the ride.
+  lines of the answer have it ("TGV 6607" is a train and not a line), on a board also if all rides of an operator's trams (buses,
+  metros …) have it and those are of two lines or more, or every row. Not in a plan: its few rides go the same way, so a closed
+  track is on all of them. The apps show general ones once, two or more of them folded, and the others at the ride.
 - **Order.** The ones about the ride first, of these the one with the shortest period: a power cut of two hours says more than works of three months.
 - **Text.** Plain text without links, cut at 1,500 characters. Feed texts are untrusted: the apps never render them as HTML.
 
@@ -944,8 +945,8 @@ A few notices are only about one line but not about a problem (an operator's hol
 on the board): nothing in the feeds tells them apart. Nearly all notices of stops come from the Netherlands, a few from Lyon and
 Brussels (boards of 32 stations, 2026-12-24); those of rides also from DELFI and SNCF.
 
-Android apps from before `notices` show the headlines in a ride's `alerts`, so a plan still has them there, without the general
-ones. The apps show those headlines if a transit service sends no `notices`.
+Android apps from before `notices` show the headlines in a ride's `alerts`, so a plan still has them there, the general
+ones last (those apps show three). The apps show those headlines if a transit service sends no `notices`.
 
 ## Bike and scooter sharing (GBFS)
 

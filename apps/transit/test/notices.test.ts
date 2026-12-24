@@ -217,6 +217,26 @@ describe("a plan", () => {
     ]);
   });
 
+  it("keeps a closed track at the rides it stops, also if it stops all of them", () => {
+    const closed = alert("Köln – Düsseldorf gesperrt");
+    const own = [[], [closed.headerText], []];
+    expect(
+      planned(
+        leg("RE 1", [], [], { alerts: [closed] }),
+        leg("RE 5", [], [], { alerts: [closed] }),
+        leg("52", [], []),
+      ),
+    ).toEqual([own, own, [[], [], []]]);
+    // three trains, not three lines
+    const train = (number: string) =>
+      leg(`TGV ${number}`, [], [], {
+        mode: "HIGHSPEED_RAIL",
+        tripShortName: number,
+        alerts: [closed],
+      });
+    expect(planned(train("6603"), train("6607"), train("6611"))).toEqual([own, own, own]);
+  });
+
   it("leaves out the stops on the way, and the walks to and from the stops", () => {
     const walk = { ...leg("", [here], []), mode: "WALK", tripId: undefined };
     const ride = leg("26", [], [], { intermediateStops: [stop("Dam", [here])] });
@@ -227,12 +247,16 @@ describe("a plan", () => {
     expect(JSON.stringify([ride, walk])).not.toContain("stopt hier niet");
   });
 
-  it("still gives released Android apps headlines, with the stop's name and no general ones", () => {
+  it("still gives released Android apps headlines, with the stop's name, general ones last", () => {
+    const strike = { headerText: "Staking" };
+    const own = (line: string) => alert(`Lijn ${line} rijdt om`);
     const legs: Leg[] = [
       leg("26", [here], [], { alerts: [alert("Omleiding\n\nvia Dam")] }),
       leg("7", [], [], {}),
+      ...["1", "2", "3"].map((line) => leg(line, [], [], { alerts: [strike, own(line)] })),
     ];
     planNotices([{ legs }]);
+    expect(legs[2]?.alerts).toEqual([{ headerText: "Lijn 1 rijdt om" }, strike]);
     expect(legs[0]?.alerts).toEqual([
       { headerText: "Centraal: Tram 26 stopt hier niet." },
       { headerText: "Omleiding via Dam" },

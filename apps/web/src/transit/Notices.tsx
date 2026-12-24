@@ -48,11 +48,14 @@ export function Notices({ notices, at }: { notices: TransitNotice[] | undefined 
   return notices?.map((n) => <Notice key={n.title + n.text} notice={n} at={at} />);
 }
 
+/** Each once: at a change both rides have what is about the stop. */
+const distinct = (notices: TransitNotice[]) => [
+  ...new Map(notices.map((n) => [n.title + n.text, n])).values(),
+];
+
 /** What concerns many lines (a holiday timetable), once for all of them and out of the way. */
 export function GeneralNotices({ notices, at }: { notices: TransitNotice[] } & At) {
-  const once = [
-    ...new Map(notices.filter((n) => n.general).map((n) => [n.title + n.text, n])).values(),
-  ];
+  const once = distinct(notices.filter((n) => n.general));
   if (once.length < 2) return <Notices notices={once} at={at} />;
   return (
     <details className="notice">
@@ -69,7 +72,7 @@ export function GeneralNotices({ notices, at }: { notices: TransitNotice[] } & A
 
 /** One line for a row of a list: the notice about it that matters most, and how many more. */
 export function NoticeLine({ notices = [] }: { notices: TransitNotice[] | undefined }) {
-  const [first, ...more] = notices.filter((n) => !n.general);
+  const [first, ...more] = distinct(notices.filter((n) => !n.general));
   if (!first) return null;
   return (
     <span className="notice-line">

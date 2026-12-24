@@ -78,10 +78,13 @@ internal fun Notice(notice: TransitNotice, zone: ZoneId, modifier: Modifier = Mo
     }
 }
 
+/** Each once: at a change both rides have what is about the stop. */
+private fun List<TransitNotice>.once() = distinctBy { it.title to it.text }
+
 /** What concerns many lines (a holiday timetable), once for all of them and out of the way. */
 @Composable
 internal fun GeneralNotices(notices: List<TransitNotice>, zone: ZoneId, modifier: Modifier = Modifier) {
-    val once = notices.filter { it.general }.distinctBy { it.title to it.text }
+    val once = notices.filter { it.general }.once()
     if (once.size < 2) {
         once.forEach { Notice(it, zone, modifier) }
         return
@@ -107,7 +110,7 @@ internal fun GeneralNotices(notices: List<TransitNotice>, zone: ZoneId, modifier
 /** One line for a row of a list: the notice about it that matters most, and how many more. */
 @Composable
 internal fun NoticeLine(notices: List<TransitNotice>, modifier: Modifier = Modifier) {
-    val own = notices.filter { !it.general }
+    val own = notices.filter { !it.general }.once()
     val first = own.firstOrNull() ?: return
     val style = MaterialTheme.typography.labelMedium
     val color = MaterialTheme.colorScheme.tertiary

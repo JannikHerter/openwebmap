@@ -38,6 +38,7 @@ interface Stop {
 interface Ride {
   mode: string;
   displayName?: string;
+  tripShortName?: string;
   agencyName?: unknown;
   alerts?: unknown[];
   notices?: Notice[];
@@ -147,19 +148,20 @@ function span(...times: Array<string | undefined>): Span {
 
 /** The notice if it applies at some time of the span. */
 function noticeOf(alert: Alert, [first, last]: Span): Notice | undefined {
-  const texts = textsOf(alert);
-  if (!texts) return;
   const periods = alert.impactPeriod?.length ? alert.impactPeriod : alert.communicationPeriod;
-  if (!periods?.length) return texts;
+  if (!periods?.length) return textsOf(alert);
   for (const { start, end } of periods) {
     const from = moment(start);
     const until = moment(end);
     if ((from ?? -Infinity) > last || (until ?? Infinity) < first) continue;
-    return {
-      ...texts,
-      ...(from !== undefined && { from: new Date(from).toISOString() }),
-      ...(until !== undefined && { until: new Date(until).toISOString() }),
-    };
+    const texts = textsOf(alert);
+    return (
+      texts && {
+        ...texts,
+        ...(from !== undefined && { from: new Date(from).toISOString() }),
+        ...(until !== undefined && { until: new Date(until).toISOString() }),
+      }
+    );
   }
 }
 
@@ -194,26 +196,39 @@ function sorted(notices: Notices): Notice[] {
 /** From this many lines on a notice isn't about one of them. */
 const MANY_LINES = 3;
 
+const fleetOf = ({ mode, agencyName }: Ride) => `${agencyName}|${mode}`;
+
+/** "TGV 6607" is a train and not a line: three of them can have one closed track in common. */
+function lineOf(ride: Ride): string {
+  const { displayName: name = "", tripShortName } = ride;
+  const number = / (\d+)$/.exec(name)?.[1];
+  const isTrain = number && number === tripShortName?.replace(/^0+/, "");
+  return `${fleetOf(ride)}|${isTrain ? name.slice(0, -number.length) : name}`;
+}
+
 /**
  * Marks the notices that say nothing about one line in particular. The feeds don't tell: an
  * operator's holiday notice names each of its lines and stops, as "tram 26 doesn't stop here"
- * names its own (and `effect` is unknown for both). So: one that three lines have, or all of an
- * operator's trams (metros, buses …) here if those are of two lines or more. Returns their
- * wordings.
+ * names its own (and `effect` is unknown for both). So: one that three lines have and, on a board,
+ * all of an operator's trams (metros, buses …) if those are of two lines or more. Not in a plan:
+ * its few rides go the same way, so a closed track is on all of them. Returns their wordings.
  */
-function markGeneral(rides: Array<{ ride: Ride; notices: Notices }>): Set<string> {
-  const fleet = ({ mode, agencyName }: Ride) => `${agencyName}|${mode}`;
+function markGeneral(
+  rides: Array<{ ride: Ride; notices: Notices }>,
+  on: "board" | "plan",
+): Set<string> {
   const having = new Map<string, Ride[]>();
   const sizes = new Map<string, number>();
   for (const { ride, notices } of rides) {
-    sizes.set(fleet(ride), (sizes.get(fleet(ride)) ?? 0) + 1);
+    sizes.set(fleetOf(ride), (sizes.get(fleetOf(ride)) ?? 0) + 1);
     for (const key of notices.keys()) having.set(key, [...(having.get(key) ?? []), ride]);
   }
   const general = new Set<string>();
   for (const [key, those] of having) {
-    const lines = new Set(those.map((r) => `${fleet(r)}|${r.displayName}`)).size;
-    const all = [...new Set(those.map(fleet))].reduce((n, f) => n + (sizes.get(f) ?? 0), 0);
-    if (lines >= MANY_LINES || (lines > 1 && those.length === all)) general.add(key);
+    const lines = new Set(those.map(lineOf)).size;
+    const all = [...new Set(those.map(fleetOf))].reduce((n, f) => n + (sizes.get(f) ?? 0), 0);
+    if (lines >= MANY_LINES || (on === "board" && lines > 1 && those.length === all))
+      general.add(key);
   }
   for (const { notices } of rides) mark(notices, general);
   return general;
@@ -247,7 +262,7 @@ export function boardNotices(rows: Row[]): void {
     delete place.alerts;
     return { ride, notices };
   });
-  markGeneral(rides);
+  markGeneral(rides, "board");
   // one that every row has is said once too, also at a stop of a single line
   const everywhere = [...(rides[0]?.notices.keys() ?? [])].filter(
     (key) => rides.length > 1 && rides.every((r) => r.notices.has(key)),
@@ -283,7 +298,7 @@ export function planNotices(itineraries: Array<{ legs: Leg[] }>): void {
     });
   for (const { from, to, intermediateStops = [] } of legs)
     for (const stop of [from, to, ...intermediateStops]) delete stop.alerts;
-  const general = markGeneral(rides);
+  const general = markGeneral(rides, "plan");
   for (const { ride, notices, atFrom, atTo } of rides) {
     // (at one end of this ride, but all along others: its other end is another operator's stop)
     mark(atFrom, general);
@@ -300,13 +315,15 @@ export function planNotices(itineraries: Array<{ legs: Leg[] }>): void {
 
 /** Android apps from before `notices` show the headlines of a ride's `alerts`, at most three. */
 function forReleasedApps({ from, to, notices = [] }: Leg): Alert[] {
-  const headline = (text: string) => ({ headerText: cut(text.replace(/\n/g, " "), MAX_HEADLINE) });
-  const own = (all: Notice[] = []) => all.filter((n) => !n.general);
-  return [
+  const all = [
     // (they don't say which stop is "here")
-    ...[from, to].flatMap((stop) =>
-      own(stop.notices).map((n) => headline(`${stop.name}: ${n.title}`)),
+    ...[from, to].flatMap(({ name, notices: at = [] }) =>
+      at.map((n) => ({ ...n, title: `${name}: ${n.title}` })),
     ),
-    ...own(notices).map((n) => headline(n.title)),
+    ...notices,
   ];
+  // general ones last, so that they don't take the place of another
+  return [...all.filter((n) => !n.general), ...all.filter((n) => n.general)].map(({ title }) => ({
+    headerText: cut(title.replace(/\n/g, " "), MAX_HEADLINE),
+  }));
 }
