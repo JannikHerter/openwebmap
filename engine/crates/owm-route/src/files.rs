@@ -134,6 +134,25 @@ pub fn border(own: BlockKey, bytes: &[u8], b: &mut Block) -> Option<()> {
 /// Web mercator at this zoom: the map cells of [`Places`]. Each is cut again into 16 × 16 small ones.
 pub const PLACES_ZOOM: u32 = 12;
 
+/// Where the blocks of each directory page lie, as corners in map cells: x and y from, x and y to. In the `meta`
+/// of the section `roads`, so that the pages around a route are asked for before any block names them.
+pub fn put_pages(pages: &[[u32; 4]]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for p in pages {
+        p.iter().for_each(|&v| put(&mut out, v));
+    }
+    out
+}
+
+pub fn pages(bytes: &[u8]) -> Option<Vec<[u32; 4]>> {
+    let mut b = Input(bytes);
+    let mut out = Vec::new();
+    while !b.0.is_empty() {
+        out.push([b.get()?, b.get()?, b.get()?, b.get()?]);
+    }
+    Some(out)
+}
+
 /// Which blocks have roads in a map cell, for finding the road next to a point.
 #[derive(Default, Debug, PartialEq, Eq)]
 pub struct Places {

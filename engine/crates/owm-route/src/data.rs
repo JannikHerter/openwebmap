@@ -1,11 +1,12 @@
 //! The files behind a route: unpacks their blocks and keeps those used last.
 
-use crate::files::{self, Links, Near, Part, Places};
+use crate::files::{self, LISTS, Links, Near, Part, Places};
+use crate::snap;
 use crate::states::{BlockKey, Roads};
 use owm_graph::block::{self, Block, Dictionary};
 use owm_graph::rans::Tables;
-use owm_graph::shapes::{self, Shapes};
-use owm_store::{Dataset, Stop, Store};
+use owm_graph::shapes::{self, Point, Shapes};
+use owm_store::{Dataset, PAGE, Stop, Store};
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
@@ -15,6 +16,9 @@ type Kept<K, T> = RefCell<BTreeMap<K, (u64, Rc<T>)>>;
 
 /// Up to so many blocks of the graph, and as many of the hierarchy, stay unpacked: 45 KB each on average.
 const KEEP: usize = 256;
+
+/// Map cells, 6 km each in Germany. Between points farther apart than this, a route doesn't guess where it will pass.
+const FAR: i64 = 40;
 
 /// One release of the graph and a hierarchy made for it.
 pub struct Data {
@@ -113,6 +117,42 @@ impl Data {
         let _ = (self.shared(s), self.shape_tables(s));
         for &p in &self.tree.0 {
             let _ = s.root(p);
+        }
+    }
+
+    /// Asks for the pages of the directories that say where the blocks between two points are. Only a hint: a page
+    /// it leaves out costs another round trip.
+    pub fn prefetch_pages(&self, s: &Store, from: Point, to: Point) -> Result<(), Stop> {
+        let root = s.root(*self.graph.0.last().ok_or(Stop::Damaged)?)?;
+        let boxes = files::pages(&root.section("roads").ok_or(Stop::Damaged)?.meta).ok_or(Stop::Damaged)?;
+        let near = |c: (u32, u32)| {
+            let beside = |v: u32, from: u32, to: u32| v + 1 >= from && v <= to.saturating_add(1);
+            let boxes = boxes.iter().zip(0u64..);
+            boxes.filter(move |(b, _)| beside(c.0, b[0], b[2]) && beside(c.1, b[1], b[3])).map(|x| x.1)
+        };
+        let [a, b] = [from, to].map(snap::cell);
+        let mut pages: BTreeSet<u64> = near(a).chain(near(b)).collect();
+        let steps = i64::from(a.0.abs_diff(b.0).max(a.1.abs_diff(b.1)));
+        if steps <= FAR {
+            let at =
+                |a: u32, b: u32, i: i64| (i64::from(a) + (i64::from(b) - i64::from(a)) * i / steps) as u32;
+            pages.extend((1..steps).flat_map(|i| near((at(a.0, b.0, i), at(a.1, b.1, i)))));
+        }
+        let sections = ["roads", "borders", "shapes"].map(|n| (&self.graph, n));
+        for (pack, section) in sections.into_iter().chain([(&self.tree, "links")]) {
+            for &p in &pages {
+                let _ = s.block_crc(pack, section, p * PAGE as u64);
+            }
+        }
+        Ok(())
+    }
+
+    /// Asks for the pages that say where the lists of a search block's arcs are.
+    pub fn prefetch_ways(&self, s: &Store, up: bool, block: u32) {
+        let section = if up { "ways-up" } else { "ways-down" };
+        // more than two pages are rare
+        for arc in [0, LISTS * PAGE as u32] {
+            let _ = s.block_crc(&self.tree, section, files::ways_key(block, arc).0);
         }
     }
 

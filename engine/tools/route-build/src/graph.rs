@@ -5,8 +5,8 @@ use owm_graph::block::{self, BORDER, Block, CONTEXTS, Dictionary};
 use owm_graph::rans::{Counter, Tables};
 use owm_graph::shapes::{self, Point, Shapes};
 use owm_route::files::{self, Places};
-use owm_route::snap::{cell_of, small_cell};
-use owm_store::Codec;
+use owm_route::snap::{cell, cell_of, small_cell};
+use owm_store::{Codec, PAGE};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// A graph as blocks, each made when it is asked for.
@@ -71,6 +71,15 @@ fn cells_of(
     out
 }
 
+/// The map cells some blocks' junctions lie in, from the smallest to the largest.
+fn corners(blocks: &[Vec<Point>]) -> [u32; 4] {
+    blocks
+        .iter()
+        .flatten()
+        .map(|&p| cell(p))
+        .fold([u32::MAX, u32::MAX, 0, 0], |b, (x, y)| [b[0].min(x), b[1].min(y), b[2].max(x), b[3].max(y)])
+}
+
 /// `release`: letters, digits, dots and dashes. `bbox`: for the manifest.
 pub fn write(g: &Source, folder: &str, release: &str, bbox: &str) {
     let n = g.count;
@@ -110,6 +119,7 @@ pub fn write(g: &Source, folder: &str, release: &str, bbox: &str) {
     p.meta(release.into());
     let [roads, borders, lines, guide] = packed;
     section(&mut p, "roads", Codec::Raw, roads);
+    p.meta(files::put_pages(&positions.chunks(PAGE).map(corners).collect::<Vec<_>>()));
     section(&mut p, "borders", Codec::Raw, borders);
     section(&mut p, "shapes", Codec::Raw, lines);
     section(&mut p, "guide", Codec::Deflate, guide);

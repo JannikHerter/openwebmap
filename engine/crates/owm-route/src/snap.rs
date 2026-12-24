@@ -50,6 +50,12 @@ pub fn small_cell(p: Point) -> (u32, u32) {
     (x >> (28 - PLACES_ZOOM), y >> (28 - PLACES_ZOOM))
 }
 
+/// The map cell of a point: (x, y) at zoom [`PLACES_ZOOM`].
+pub fn cell(p: Point) -> (u32, u32) {
+    let (x, y) = small_cell(p);
+    (x >> 4, y >> 4)
+}
+
 /// The key of the map cell a small one is in, and which one of it.
 pub fn cell_of(small: (u32, u32)) -> (u64, usize) {
     (morton(small.0 >> 4, small.1 >> 4), (small.0 & 15 | (small.1 & 15) << 4) as usize)

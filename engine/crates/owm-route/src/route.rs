@@ -146,6 +146,12 @@ impl RouteJob {
 
     fn run(&mut self, s: &Store) -> Result<Answer, Stop> {
         self.data.prefetch(s);
+        if self.ends.is_none() {
+            match self.data.prefetch_pages(s, self.ask.from, self.ask.to) {
+                Err(Stop::Damaged) => return Err(Stop::Damaged),
+                Ok(()) | Err(Stop::Miss) => {}
+            }
+        }
         self.find_ends(s)?;
         let Some([Some(from), Some(to)]) = &self.ends else { return Ok(None) };
         if self.corridor.is_none() {
@@ -194,6 +200,7 @@ impl RouteJob {
     /// Loads what a search needs that begins or ends in a map cell.
     fn ask_for(&self, s: &Store, n: &Around, leaving: bool) -> Result<(), Stop> {
         let blocks = gather(n.blocks.iter().map(|&b| Ok((self.data.block(s, b), self.data.links(s, b)))));
+        n.search.iter().for_each(|&b| self.data.prefetch_ways(s, leaving, b));
         let parts = gather(n.search.iter().map(|&b| self.data.part(s, leaving, b)));
         for (block, links) in blocks? {
             block?;
