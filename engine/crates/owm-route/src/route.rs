@@ -603,7 +603,7 @@ impl RouteJob {
             v[0] = v[0].saturating_sub(first);
         }
         // whoever drives only a part of the last road still waits at the junction before it
-        times.iter_mut().zip(waits).for_each(|(t, wait)| *t += wait);
+        times.iter_mut().zip(waits).for_each(|(t, wait)| *t = t.saturating_add(wait));
 
         let mut lines = Lines { roads, middle, shapes: BTreeMap::new(), fast: BTreeMap::new() };
         let places: Vec<Place> = way
@@ -628,6 +628,7 @@ impl RouteJob {
         work.blocks = roads.blocks.len();
         work.fast = middle.keys.len();
         work.states = reached.cost.iter().filter(|&&x| x < u32::MAX).count();
+        let sum = |all: &[u32]| all.iter().fold(0, |a: u32, &b| a.saturating_add(b));
         let name = |v: u32| match road(&g, v) {
             Some(r) => {
                 let (b, k) = roads.place(r);
@@ -637,8 +638,8 @@ impl RouteJob {
         };
         Ok(Some(Route {
             cost: best.0 - ZERO,
-            time: times.iter().sum(),
-            length: lengths.iter().sum(),
+            time: sum(&times),
+            length: sum(&lengths),
             line,
             roads: way.iter().zip(lengths.iter().zip(&times)).map(|(&v, (&l, &t))| (name(v), l, t)).collect(),
             work,
