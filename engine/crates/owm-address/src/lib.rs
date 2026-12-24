@@ -15,6 +15,7 @@ pub mod country;
 pub mod evidence;
 pub mod geo;
 pub mod names;
+pub mod reach;
 pub mod thing;
 
 pub use answer::{Answer, Named, Street};
