@@ -57,6 +57,8 @@ done
 CONF="${REGION_UPDATE_CONF:-$HOME/.config/openwebmap/region-update.env}"
 # shellcheck disable=SC1090
 if [[ -f $CONF ]]; then source "$CONF"; fi
+# (its step is the last one: a slip would show only hours later)
+[[ ${OFFLINE_WIKI:-1} == [01] || $OFFLINE_WIKI == cached ]] || fail "OFFLINE_WIKI is 1, cached or 0, not $OFFLINE_WIKI"
 repo="${REGION_UPDATE_REPO:-}"
 if [[ -z $repo ]]; then
   origin="$(git -C "$ROOT" remote get-url origin 2>/dev/null || true)"
@@ -358,6 +360,7 @@ offline() {
   local site
   site="$(setting OWM_SITE)"
   WIKI_USER_AGENT="${WIKI_USER_AGENT:-OpenWebMap offline-region-builder (https://${site:-openwebmap})}" \
+    OFFLINE_WIKI="${OFFLINE_WIKI:-1}" \
     "${low[@]}" bash "$SCRIPTS/build-offline.sh"
 }
 

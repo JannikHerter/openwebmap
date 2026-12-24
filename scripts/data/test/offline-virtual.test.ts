@@ -498,6 +498,16 @@ PY
     const cached = build("good", false, "cached");
     expect(cached.status, cached.stderr).toBe(0);
     expect(cached.stderr).toContain("places with a text");
+    // the region people have now would lose its texts: not published
+    const now = readFileSync(catalog, "utf8");
+    py(
+      "import sqlite3, sys; d = sqlite3.connect(sys.argv[1]); d.execute(\"UPDATE meta SET v = 10 WHERE k = 'wiki_texts'\"); d.commit()",
+      join(out, `luxembourg.${JSON.parse(now).regions[0].built}.search.sqlite`),
+    );
+    const fewer = build("good", false, "cached");
+    expect(fewer.status).not.toBe(0);
+    expect(fewer.stderr).toContain("0 texts, the region the app offers now has 10");
+    expect(readFileSync(catalog, "utf8")).toBe(now);
   }, 90_000);
 
   // (shown as skipped where the pmtiles tool isn't installed; CI's check job installs it)
