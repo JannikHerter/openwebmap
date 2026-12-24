@@ -58,13 +58,13 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: pip install --quiet numpy==2.5.5 rasterio
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
           name: street-blocks
       - run: |
           tar --zstd -xf blocks.tar.zst && rm blocks.tar.zst
           cd scripts/research/street-weather/state
-          gcc -O3 -march=native -ffast-math -shared -fPIC horizon.c -o horizon.so -lm
+          gcc -O3 -march=native -ffast-math -fno-finite-math-only -shared -fPIC horizon.c -o horizon.so -lm
       - run: python scripts/research/street-weather/state/sky.py blocks sky ${{ matrix.part }}/2 "$BOX"
       - if: always()
         run: du -sh sky; df -h . | tail -1
