@@ -13,6 +13,7 @@ use owm_search::pack::houses::write::{SourceHouse, sheet};
 use owm_search::pack::houses::IN_SHEET;
 use owm_search::pack::place::write::{FullAddress, Source, Table, put_places, put_string};
 use owm_search::pack::place::{Shared, postcode_words};
+use owm_search::pack::tree;
 use owm_search::pack::tree::write::{Builder, Pair, Shape, link, pages};
 use owm_search::pack::tree::{KINDS, Pages, country_word, kind_word};
 use owm_search::pack::words::{AREAS, Word, write as write_words};
@@ -225,6 +226,8 @@ struct Plan {
 
 pub struct Report {
     pub sections: Vec<(&'static str, u64, u64)>,
+    /// more lines: what the sizes are made of
+    pub notes: Vec<String>,
 }
 
 pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
@@ -533,6 +536,9 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
     let rank = |i: u32| (!importance[i as usize].to_bits() as u64) << 32 | input.ids[i as usize] as u64;
     let b = Builder::build(&words, o.shape, &rank, pairs);
     let (mut entries, blocks) = (b.entries, b.blocks);
+    let mut notes = Vec::new();
+    let listed: usize = plans.iter().flat_map(|p| &p.buckets).map(|b| b.1.len()).sum();
+    notes.push(format!("{n} places, each {:.2} times in the areas", listed as f64 / n as f64));
     log(&format!("{} blocks in the tree", entries.len()));
     w.section("tree", VERSION, Kind::Linked, Codec::Deflate);
     let mut links = Vec::with_capacity(blocks.len());
@@ -557,6 +563,35 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
     let own = |e: &str| !e.starts_with(|c: char| ('\u{E000}'..'\u{F900}').contains(&c));
     let of_countries: u64 = entries.iter().filter(|e| !own(&e.key)).map(|e| e.link.len as u64).sum();
     sections.push(("tree", raw, stored));
+    let first_ids: Vec<u32> = plans.iter().map(|p| p.first_id).collect();
+    for (what, countries) in [("words", false), ("words of countries, kinds", true)] {
+        for (kind, is) in [
+            ("nodes", (|k| matches!(k, tree::Kind::Node { .. })) as fn(&tree::Kind) -> bool),
+            ("leaves", |k| matches!(k, tree::Kind::Leaf(_))),
+            ("parts", |k| matches!(k, tree::Kind::Part { .. })),
+        ] {
+            let (mut count, mut places, mut bytes, mut areas) = (0u64, 0u64, 0u64, 0u64);
+            for (e, block) in entries.iter().zip(&blocks) {
+                if own(&e.key) == countries || !is(&e.kind) {
+                    continue;
+                }
+                count += 1;
+                places += block.len() as u64;
+                bytes += e.link.len as u64;
+                // (in how many areas they are: what a list of ids would have to load)
+                let mut of: Vec<usize> =
+                    block.iter().map(|i| first_ids.partition_point(|f| *f <= input.ids[*i as usize])).collect();
+                of.sort_unstable();
+                of.dedup();
+                areas += of.len() as u64;
+            }
+            let per = |a: u64, b: u64| a as f64 / b.max(1) as f64;
+            notes.push(format!(
+                "tree, {what}: {count} {kind}, {bytes} bytes, {:.2} times each place, {:.1} bytes a place, {:.1} places of {:.1} areas a block",
+                per(places, n as u64), per(bytes, places), per(places, count), per(areas, count)
+            ));
+        }
+    }
     sections.push(("  of countries, kinds", 0, of_countries));
     log("tree written");
 
@@ -646,7 +681,7 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
     sections.push(("all", 0, built.len));
     log(&format!("done, the root is {} bytes", built.len - built.root));
     io::stderr().flush()?;
-    Ok(Report { sections })
+    Ok(Report { sections, notes })
 }
 
 /// Set for the count of a word that only is in the names of streets.
