@@ -13,6 +13,12 @@ def get(url, body=None, timeout=60):
     except OSError as e: raw, st = str(e).encode(), 0
     return time.perf_counter() - t, st, raw
 def used(cg): return int(open(cg + "/cpu.stat").readline().split()[1]) / 1e6
+def disk(when):   # what each server's cgroup holds, and what it has read from the disk since its start
+    for name, port, cg in servers:
+        m = dict(l.split() for l in open(cg + "/memory.stat")); M = lambda k: int(m.get(k, 0)) / 1048576
+        try: io = sum(int(x[7:]) for l in open(cg + "/io.stat") for x in l.split() if x.startswith("rbytes=")) / 1048576
+        except OSError: io = -1
+        print(f"memory {when:22} {name:8} anon {M('anon'):5.0f} file {M('file'):5.0f} MiB, read from disk {io:7.0f} MiB, major faults {m.get('pgmajfault')}, refaults {m.get('workingset_refault_file')} pages", flush=True)
 def dist(a, b): k = math.cos(math.radians(a[0])); return math.hypot((a[0] - b[0]) * 111195, (a[1] - b[1]) * 111195 * k)
 def stations(api, p, r=15000):   # park and ride: the nearest 40 stops with trains, by car
     dy = r / 111195; dx = dy / math.cos(math.radians(p[0]))
@@ -56,15 +62,21 @@ req = {(s[0], k): request(s[1], q, k.split('-')[0]) for s in servers for k, q in
 def clean(raw):
     try: j = json.loads(raw); j.pop("debugOutput", None); j.pop("requestParameters", None); return j
     except ValueError: return raw.decode(errors="replace")
-res = {}; order = list(qs)
+res = {}; first = {}; order = list(qs); disk("after the start")
 for warm in ((True, False) if os.environ.get('WARM', '1') == '1' else (False,)):   # the first round fills the page cache
     for i, k in enumerate(order):
         for s in servers[i % len(servers):] + servers[:i % len(servers)]:
             c = used(s[2]); t, st, raw = ask(*req[s[0], k], k.split('-')[0]); c = used(s[2]) - c
             if not warm: res[s[0], k] = (t, c, st, clean(raw))
+            else: first[s[0], k] = t * 1000
+    disk("after round " + ("1" if warm else "2"))
 json.dump({f"{s} {k}": v for (s, k), v in res.items()}, open(out + "/answers.json", "w"))
 def p(x, q): x = sorted(x); return x[min(len(x) - 1, int(q * len(x)))]
 sets = list(dict.fromkeys(k.split("-")[0] for k in order))
+for st in sets:
+    for name, *_ in servers:
+        for r, l in ("first round", [first[name, k] for k in order if (name, k) in first and k.startswith(st + "-")]), ("second", [res[name, k][0] * 1000 for k in order if k.startswith(st + "-")]):
+            if l: print(f"one client {name:8} {st:5} {r:11} p50 {p(l,.5):6.0f} p95 {p(l,.95):6.0f} max {max(l):6.0f} ms")
 print(f"{'one client':12} {'set':5}  n  found | time p50  p95  max ms | CPU p50  p95  sum ms | over 3 s | errors")
 for st in sets:
     for name, *_ in servers:
@@ -81,12 +93,13 @@ for a in range(len(servers)):
     for b in range(a + 1, len(servers)):
         x, y = servers[a][0], servers[b][0]
         if x.split("-")[0] == y.split("-")[0]: print(f"{x} / {y}: {sum(res[x, k][3] == res[y, k][3] for k in order)} of {len(order)} answers identical; differ: {[k for k in order if res[x, k][3] != res[y, k][3]][:8]}")
-late = {s[0]: {} for s in servers}
+late = {s[0]: {} for s in servers}; disk("before four clients")
 for name, port, cg in servers * int(os.environ.get('LOAD', '1')):
     c = used(cg); t0 = time.perf_counter()
     with concurrent.futures.ThreadPoolExecutor(4) as ex: r = list(ex.map(lambda k: (k, *get(*req[name, k])), order))
     el = time.perf_counter() - t0; t = [x[1] * 1000 for x in r]
     print(f"4 clients {name:12} p50 {p(t,.5):6.0f} p95 {p(t,.95):6.0f} max {max(t):6.0f} ms, over 3 s {sum(x > 3000 for x in t)}, all in {el:.1f} s, CPU {used(cg) - c:.1f} s, errors {sum(x[2] != 200 for x in r)}, same as alone {sum(clean(x[3]) == res[name, x[0]][3] for x in r)} of {len(r)}")
     for z in r: late[name].setdefault(z[0], []).append(z[1] * 1000)
+disk("at the end")
 for name, l in late.items():   # is the slowest one the same every time?
     if l: print(f"slowest with 4 clients, {name}: " + "; ".join(f"{k} {'/'.join(f'{t:.0f}' for t in v)} (alone {res[name, k][0] * 1000:.0f})" for k, v in sorted(l.items(), key=lambda z: -max(z[1]))[:6]))
