@@ -9,6 +9,8 @@
 //! So the hierarchy only says where to look. Every turn of the answer comes from the graph itself, and small
 //! changes (a lower top speed, a slow road) are taken into account, in the middle among the fast roads.
 
+pub mod many;
+
 use crate::cost::{Car, Live};
 use crate::data::{Data, gather};
 use crate::fast::{Fast, FastState};
@@ -195,7 +197,8 @@ impl RouteJob {
     fn run(&mut self, s: &Store) -> Result<Answer, Stop> {
         self.data.prefetch(s);
         if self.ends.is_none() {
-            self.data.prefetch_pages(s, self.ask.from, self.ask.to);
+            self.data.prefetch_ends(s, &[self.ask.from, self.ask.to]);
+            self.data.prefetch_line(s, self.ask.from, self.ask.to);
         }
         self.find_ends(s)?;
         let Some([Some(from), Some(to)]) = &self.ends else { return Ok(None) };
@@ -423,15 +426,8 @@ impl RouteJob {
         let (up, down, best) = loop {
             let sides = [self.climb(s, &labels[0], true, least), self.climb(s, &labels[1], false, least)];
             let Ok([up, down]) = <[Climb; 2]>::try_from(gather(sides)?) else { return Err(Stop::Damaged) };
-            let mut best = (u32::MAX, (0, 0));
-            for (at, &i) in &up.place {
-                if let Some(&j) = down.place.get(at) {
-                    let cost = up.nodes[i].cost.saturating_add(down.nodes[j].cost);
-                    best = best.min((cost, *at));
-                }
-            }
-            // no way over the blocks above can be as good: it has to go up to them and come down again
-            if least == 0 || up.out.saturating_add(down.out) > best.0.min(INF) {
+            let best = best(&up, &down);
+            if least == 0 || proven(&up, &down, best.0) {
                 break (up, down, best);
             }
             least = tries.next().unwrap_or(0);
@@ -442,23 +438,9 @@ impl RouteJob {
             work.nodes += side.nodes.iter().filter(|n| n.cost < INF).count();
             work.arcs += side.arcs;
         }
-        if best.0 >= INF {
-            return Ok(None);
-        }
-        // rounding can take a few metres below zero
-        work.expected = best.0.saturating_sub(ZERO / 100).saturating_mul(100);
-        let mut arcs = Vec::new();
-        let mut states = [NONE; 2];
-        for (k, (side, upwards)) in [(&up, true), (&down, false)].into_iter().enumerate() {
-            let mut at = side.place[&best.1];
-            while let Some((before, block, arc)) = side.nodes[at].by {
-                arcs.push((upwards, block, arc));
-                at = before;
-            }
-            let end = [from, to][k].labels.iter().find(|l| l.0.0 == side.nodes[at].at);
-            states[k] = end.ok_or(Stop::Damaged)?.1;
-        }
-        Ok(Some(Found { cost: work.expected, arcs, states }))
+        let found = path([from, to], [&up, &down], best)?;
+        work.expected = found.as_ref().map_or(u32::MAX, |f| f.cost);
+        Ok(found)
     }
 
     /// From some nodes of the hierarchy to all above them in the search blocks from number `least` on: a block has a
@@ -815,6 +797,43 @@ const MORE: [usize; 2] = [3, 8];
 /// one. A block has a higher number than the one above it.
 fn common(a: &Around, b: &Around, more: usize) -> u32 {
     a.search.intersection(&b.search).copied().collect::<Vec<_>>().into_iter().rev().nth(more).unwrap_or(0)
+}
+
+/// Where the searches from both ends meet: what the best way costs, and the node.
+fn best(up: &Climb, down: &Climb) -> (u32, (u32, u32)) {
+    let mut best = (u32::MAX, (0, 0));
+    for (at, &i) in &up.place {
+        if let Some(&j) = down.place.get(at) {
+            best = best.min((up.nodes[i].cost.saturating_add(down.nodes[j].cost), *at));
+        }
+    }
+    best
+}
+
+/// Whether no way over the blocks that were left out can be as good: it has to go up to them and come down again.
+fn proven(up: &Climb, down: &Climb, best: u32) -> bool {
+    up.out.saturating_add(down.out) > best.min(INF)
+}
+
+/// The way by the node where the searches meet.
+fn path(ends: [&End; 2], sides: [&Climb; 2], best: (u32, (u32, u32))) -> Result<Option<Found>, Stop> {
+    if best.0 >= INF {
+        return Ok(None);
+    }
+    let mut arcs = Vec::new();
+    let mut states = [NONE; 2];
+    for (k, side) in sides.into_iter().enumerate() {
+        let mut at = side.place[&best.1];
+        while let Some((before, block, arc)) = side.nodes[at].by {
+            arcs.push((k == 0, block, arc));
+            at = before;
+        }
+        let end = ends[k].labels.iter().find(|l| l.0.0 == side.nodes[at].at);
+        states[k] = end.ok_or(Stop::Damaged)?.1;
+    }
+    // rounding can take a few metres below zero
+    let cost = best.0.saturating_sub(ZERO / 100).saturating_mul(100);
+    Ok(Some(Found { cost, arcs, states }))
 }
 
 /// A way over the hierarchy.

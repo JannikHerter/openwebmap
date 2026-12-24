@@ -288,10 +288,21 @@ pub fn write(folder: &str, o: &Options) {
     let mut states = Graph::new(&roads);
     let turns = states.complete();
     assert_eq!(states.states.len(), count);
-    let ways = Ways::new(&h, &w, &l, roads.count(), &|s| {
-        let r = states.states[s as usize].road;
-        (roads.place(r).0, r)
-    });
+    let ways = Ways::new(
+        &h,
+        &w,
+        &l,
+        roads.count(),
+        &|s| {
+            let r = states.states[s as usize].road;
+            (roads.place(r).0, r)
+        },
+        &|from, to| {
+            let [a, b] = [from, to].map(|s| states.states[s as usize].road);
+            let (wait, along) = roads.time(&Car::default(), &|_| Live::Unknown, &[a, b])[1];
+            wait + along
+        },
+    );
     let fast_turns = hierarchy::fast(&h, &w, &l, o.fast);
     drop(w);
     say("ways are there");
@@ -420,7 +431,13 @@ pub fn write(folder: &str, o: &Options) {
     }
     say(&format!("{} fast turns in {} of {} blocks", fast_turns.len(), fast.len(), keys.len()));
     let mut p = open(&format!("{folder}/hierarchy.car.pack"));
-    for ((name, ..), parts) in kinds.iter().zip(parts) {
+    let mut times = Vec::new();
+    for (&(name, _, up), parts) in kinds.iter().zip(parts) {
+        let shares = parts.iter().zip(&l.blocks.nodes).map(|(part, nodes)| {
+            let costs = Part::from_bytes(part).unwrap().arcs.into_iter().map(|a| a.1);
+            costs.zip(ways.times(&h, nodes, up)).map(|(cost, time)| files::time_share(cost, time)).collect()
+        });
+        times.push(shares.collect::<Vec<Vec<u8>>>());
         section(&mut p, name, parts);
     }
     keyed(&mut p, "links", keys.iter().copied().zip(links));
@@ -439,6 +456,9 @@ pub fn write(folder: &str, o: &Options) {
                     .collect::<Vec<_>>()
             }),
         );
+    }
+    for (name, times) in ["times-up", "times-down"].into_iter().zip(times) {
+        section(&mut p, name, times);
     }
     keyed(&mut p, "fast", fast.into_iter().map(|(k, f)| (k, f.0)));
     keyed(&mut p, "fast-shapes", lines);

@@ -32,6 +32,15 @@ below its lower end, `--fast`). All turns behind such shortcuts are in the secti
 search reads only these, near the ends whole blocks, and where the way changes from one to the other both. The route is the same one as from whole blocks. A lower
 top speed counts there too, but only the usual car's fast roads are compared. With a wish to avoid something it reads whole blocks everywhere.
 
+## Times to many places
+
+For a list of search results only the times matter, not the ways (`owm-route/src/route/many.rs`). A question with several destinations (at most 100) searches from the start once, and
+each destination adds only the few roads around it and its own climb. The hierarchy counts what the driver minds, which isn't the time, so the sections `times-up` and `times-down`
+say for every shortcut how much of its cost is time: one byte. That is exact to a quarter of a percent. In Belgium the times differ from those of the single routes by 0.1 %, at most
+0.3 %. Twenty places within 5 km take 4 round trips and 630 KB.
+
+A destination on one of the start's own roads is answered as a route of its own.
+
 ## Files
 
 `graph.pack` has the road graph as `graph-pack` writes it, by map cell, plus the section `places`. `hierarchy.car.pack` has the hierarchy for one kind of costs. The sections are
@@ -42,9 +51,10 @@ cd engine
 cargo build --release -p route-build
 target/release/route-build valhalla_tiles.tar 5.7,49.4,6.6,50.2 out --name try     # west,south,east,north
 target/release/route-ask out 6.13,49.61 5.98,49.49
-target/release/route-ask out --stdin < questions.jsonl                  # {"from":[6.13,49.61],"to":[5.98,49.49]} a line; answers as the apps get them
+target/release/route-ask out --stdin < questions.jsonl                  # {"from":[6.13,49.61],"to":[5.98,49.49]} a line; answers as the apps get them. With "to":[lon,lat,lon,lat,…] the times
 target/release/route-ask out --routes 60 --truth                       # against a search over the whole graph
 target/release/route-ask out --routes 1000 --near 200 --truth          # destinations close to the start, often behind it on its road
+target/release/route-ask out --many 20 --around 5000 --here            # times to 20 places around each start, next to single routes
 target/release/route-ask out --routes 100 --valhalla localhost:8002    # against a server with the same graph
 ```
 

@@ -357,10 +357,17 @@ fn main() {
     });
 
     if wanted("ways") {
-        let ways = lab::Ways::new(&h, &usual, &l, roads.count(), &|s| {
-            let r = states.states[s as usize].road;
-            (roads.place(r).0, r)
-        });
+        let ways = lab::Ways::new(
+            &h,
+            &usual,
+            &l,
+            roads.count(),
+            &|s| {
+                let r = states.states[s as usize].road;
+                (roads.place(r).0, r)
+            },
+            &|_, _| 0,
+        );
         ways.report(&h, &l);
         let used = ways.used.iter().filter(|x| **x).count();
         println!(

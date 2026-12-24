@@ -2,12 +2,14 @@
 //!   route-ask <folder> <lon,lat> <lon,lat>                       one route
 //!   route-ask <folder> --stdin                                   questions and answers as the apps get them, one a line
 //!   route-ask <folder> --routes <n> [--near metres] [--truth] [--valhalla host:port] [--warm]
+//!   route-ask <folder> --many <n> [--routes <n>] [--around metres [--here]]   times to n places at once, next to single routes
 //! `--near`: the destination is at most so far from the start, so often on the same road.
 //! `--truth`: also searches the whole graph. `--valhalla`: also asks a server for the same routes.
 //! `--warm`: what one route has loaded is there for the next.
 
 use owm_graph::shapes::Point;
 use owm_route::cost::{Car, Lane};
+use owm_route::route::many::{Many, ManyJob};
 use owm_route::route::{Request, RouteJob};
 use owm_route::states::BlockKey;
 use owm_store::retry;
@@ -130,6 +132,59 @@ fn main() {
         (p.0 + rng.below(400) as i32 - 200, p.1 + rng.below(400) as i32 - 200)
     };
     let mut asked: Vec<(Point, Point)> = (0..n).map(|_| (pick(&mut files), pick(&mut files))).collect();
+    if let Some(many) = option("--many") {
+        // a start, and destinations around another place (all over the graph without --around)
+        let many: usize = many.parse().unwrap();
+        let around = option("--around").map(|v| v.parse::<usize>().unwrap() * 9);
+        let (mut trips, mut kb, mut ms, mut off) = (vec![], vec![], vec![], vec![]);
+        let (mut none, mut different) = (0, 0);
+        let mut single = Files::open(&args[1]);
+        let mut beside = Rng(12);
+        for (from, mut middle) in asked {
+            // `--here`: around the start
+            if has("--here") {
+                middle = from;
+            }
+            let to: Vec<Point> = (0..many)
+                .map(|_| match around {
+                    None => pick(&mut files),
+                    Some(m) => {
+                        let mut by = |v: i32| v + beside.below(2 * m) as i32 - m as i32;
+                        (by(middle.0), by(middle.1))
+                    }
+                })
+                .collect();
+            let mut cold = Files::open(&args[1]);
+            let start = cpu();
+            let ask = Many { from, to: to.clone(), car: Car::default() };
+            let (all, t) = cold.ask(&mut ManyJob::new(cold.data.clone(), ask)).expect("damaged files");
+            ms.push(cpu() - start);
+            trips.push(t.round_trips as f64);
+            kb.push(t.bytes as f64 / 1024.0);
+            for (trip, to) in all.iter().zip(to) {
+                let ask = Request { from, to, car: Car::default() };
+                let one = single.ask(&mut RouteJob::new(single.data.clone(), ask)).unwrap().0;
+                let (Some(trip), Some(one)) = (trip, &one) else {
+                    none += 1;
+                    different += usize::from(trip.is_some() != one.is_some());
+                    continue;
+                };
+                let far = f64::from(trip.time) / f64::from(one.time.max(1)) - 1.0;
+                off.push(far.abs() * 100.0);
+                if trip.cost.abs_diff(one.cost) > 1000 || trip.time.abs_diff(one.time) > 2000 + one.time / 100
+                {
+                    different += 1;
+                    println!("  {from:?} → {to:?}: {trip:?}, as a route {} {}", one.cost, one.time);
+                }
+            }
+        }
+        println!("{} times, {none} without a way, {different} different from the route's", off.len());
+        show("round trips", &trips);
+        show("KB", &kb);
+        show("ms of CPU", &ms);
+        show("% off", &off);
+        return;
+    }
     if let Some(metres) = option("--near") {
         let far = metres.parse::<usize>().unwrap() * 9;
         let mut by = |v: i32| v + rng.below(2 * far) as i32 - far as i32;

@@ -4,6 +4,7 @@
 use owm_graph::block::{BORDER, Block, Border, Dictionary, Edge, Longer, Node, walk};
 use owm_graph::shapes::{Point, Shapes};
 use owm_route::cost::{Car, Live};
+use owm_route::route::many::{Many, ManyJob};
 use owm_route::route::{Request, Route, RouteJob};
 use owm_route::states::Roads;
 use owm_store::cell::{self, Key};
@@ -332,6 +333,67 @@ fn routes_are_the_best_and_break_no_rule() {
         assert!(far > 100, "only {far} by the hierarchy");
         println!("town {seed}: {found} routes, {far} by the hierarchy, {fast} over fast roads");
         assert!(fast > 60, "only {fast} over fast roads");
+    }
+}
+
+/// The times to many places at once are those of the single routes.
+#[test]
+fn times_to_many_places_are_those_of_the_routes() {
+    // seeds of their own: the tests run at the same time
+    for seed in 11..=13 {
+        let (t, folder) = build(seed);
+        let mut files = Files::open(&folder);
+        let mut rng = Rng(seed + 300);
+        let (mut some, mut close) = (0, 0);
+        for i in 0..12 {
+            let mut near = |p: Point, far: usize| {
+                let mut by = |v: i32| v + rng.below(2 * far) as i32 - far as i32;
+                (by(p.0), by(p.1))
+            };
+            let from = near(t.at[(i * 389 + 7) % t.at.len()], 600);
+            // every other destination is close to the start: often on its road, and behind it
+            let to: Vec<Point> = (0..20)
+                .map(|k| {
+                    if k % 2 == 0 {
+                        near(t.at[(i * 20 + k) * 601 % t.at.len()], 600)
+                    } else {
+                        near(from, 600)
+                    }
+                })
+                .collect();
+            let car = Car::default();
+            let ask = Many { from, to: to.clone(), car };
+            let all = files.ask(&mut ManyJob::new(files.data.clone(), ask)).unwrap().0;
+            assert_eq!(all.len(), to.len());
+            for (k, (trip, to)) in all.into_iter().zip(to).enumerate() {
+                let ask = Request { from, to, car };
+                let one = files.ask(&mut RouteJob::new(files.data.clone(), ask.clone())).unwrap().0;
+                let (Some(trip), Some(one)) = (trip, &one) else {
+                    assert_eq!(trip.is_some(), one.is_some(), "{ask:?}");
+                    continue;
+                };
+                // tenths of a second in every part of the way
+                let slack = 100 * one.roads.len() as u32;
+                assert!(
+                    trip.cost.abs_diff(one.cost) <= slack,
+                    "{ask:?}: {trip:?} {} {:?}",
+                    one.cost,
+                    one.work
+                );
+                // a way that breaks a rule has an hour more, so its time is less exact
+                if one.cost < 3_600_000 {
+                    assert!(
+                        trip.time.abs_diff(one.time) <= slack + one.time / 50,
+                        "{ask:?}: {trip:?} {}",
+                        one.time
+                    );
+                    some += 1;
+                    close += k % 2;
+                }
+            }
+        }
+        println!("town {seed}: {some} times, {close} of them close");
+        assert!(some > 100 && close > 40);
     }
 }
 
