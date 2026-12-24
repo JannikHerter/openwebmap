@@ -17,7 +17,7 @@ export class Real {
 
   private constructor(dir: string, env: NodeJS.ProcessEnv) {
     this.child = fork(new URL("./engine.ts", import.meta.url), [dir], {
-      env: { ...process.env, ...LIBRARIES, ...env },
+      env: { ...process.env, ...LIBRARIES, UV_THREADPOOL_SIZE: "1", ...env },
       stdio: ["ignore", "ignore", "inherit", "ipc"],
     });
     this.child.on("message", (message: { id: number }) => {

@@ -5,7 +5,8 @@ import { PACKAGE } from "./build.ts";
 
 /**
  * The real Valhalla in a process of its own: started by `Real` (real.ts), asked through messages.
- * Its library keeps the first graph it opened for as long as the process lives.
+ * Each worker thread opens the graph and traffic.tar at its first question and keeps those files, so
+ * `Real` gives it one thread only: with four, answers after a swap mix the old and the new.
  */
 const [dir] = process.argv.slice(2) as [string];
 const { Actor } = createRequire(import.meta.url)(PACKAGE);

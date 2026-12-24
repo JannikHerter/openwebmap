@@ -31,7 +31,7 @@ import {
  *   gets the nearest road elsewhere too, so a trip may begin or end far from it;
  * - its error codes (171 no road near, 442 no path, 443 no exact match, 444 no match).
  *
- * How true it is to the real one is measured apart (docs: packages/bottle/README.md).
+ * How true it is to the real one: src/fidelity/compare.ts asks both the same questions.
  */
 export class Router {
   readonly graph: Graph;
