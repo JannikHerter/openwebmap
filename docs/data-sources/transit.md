@@ -1053,9 +1053,7 @@ walk between stops, this search doesn't know it: then there is a walk too many.)
 - **Changes** don't use the [walks between stops](#walks-between-stops): MOTIS would drop trips for ones
   that walk even more to arrive a minute earlier. Checking for that as the first search does cost
   about a third more of MOTIS' CPU time per plan, and only 3 of 88 trips gained (2026-12-24).
-- **Time:** after 5 s the plan goes out without them. They aren't looked for at all when MOTIS took more
-  than 1.5 s for the first search, as on long trips by regional trains only (Münster–Ulm: 2.8 s):
-  the second one takes two to three times that, so people waited 5 s for nothing.
+- **Time:** after 5 s the plan goes out without them.
 - **Not** in a wheelchair, nor for the duration on the mode tab (`numItineraries=1`), which the apps
   ask for with every route.
 
