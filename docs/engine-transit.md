@@ -68,7 +68,7 @@ A pack (`engine/crates/owm-store`) with the sections
 |---|---|---|
 | `info` | one | first day, time zones, the sets of days, the release |
 | `stops` | 256 stops | names, platforms, coordinates, cell, station |
-| `patches` | 1 | for each `stops` block and leaf cell where the stops with service are: which blocks to read for a place, before its stops are known |
+| `patches` | 4 by 6 degrees | for each `stops` block and leaf cell where the stops with service are: which blocks to read for a place, before its stops are known |
 | `cells` | a cell on a level | what a question needs of it: stops with walks, lines, times |
 | `soon` | the same | … with only the trips of the next days |
 | `lines` | 16 lines | all stops and times of a line; names, colours, operators, destinations |

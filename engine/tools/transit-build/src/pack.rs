@@ -319,7 +319,7 @@ pub fn write<W: Write>(
     for p in &tt.patterns {
         p.stops.iter().for_each(|s| classes[*s as usize] |= 1 << tt.routes[p.route as usize].class.min(31));
     }
-    let mut patches = Vec::new();
+    let mut patches: BTreeMap<u64, Vec<stops::Patch>> = BTreeMap::new();
     pack.section(STOP_BLOCKS, 1, Kind::Dense, Codec::Deflate);
     for (b, part) in places(&numbers.stop).chunks(STOPS as usize).enumerate() {
         let list = part.iter().map(|s| {
@@ -339,11 +339,13 @@ pub fn write<W: Write>(
             }
         });
         let list: Vec<_> = list.collect();
-        patches.extend(stops::patches(b as u32, &list));
+        stops::patches(b as u32, &list).for_each(|(s, p)| patches.entry(s).or_default().push(p));
         pack.block(b as u64, &stops::write(&list))?;
     }
-    pack.section(PATCHES, 1, Kind::Dense, Codec::Deflate);
-    pack.block(0, &stops::write_patches(&patches))?;
+    pack.section(PATCHES, 1, Kind::Keyed, Codec::Deflate);
+    for (square, patches) in patches {
+        pack.block(square, &stops::write_patches(&patches))?;
+    }
 
     pack.section(LINE_BLOCKS, 1, Kind::Dense, Codec::Deflate);
     let mut parts_of: HashMap<u32, Vec<&model::Part>> = HashMap::new();

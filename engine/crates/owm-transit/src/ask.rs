@@ -289,10 +289,8 @@ pub fn plan(timetable: &Timetable, store: &Store, live: &Live, request: &[u8]) -
         Err(why) => return Ok(error(&why)),
     };
     let ends = [(plan.from, plan.walk[0] * PACE), (plan.to, plan.walk[1] * PACE)];
-    let mut cells = Vec::new();
-    for (at, metres) in ends {
-        cells.extend(timetable.patches(store, at, metres)?.iter().map(|p| p.cell));
-    }
+    let [from, to] = ends.map(|(at, metres)| timetable.patches(store, at, metres));
+    let cells = from?.iter().chain(&to?).map(|p| p.cell).collect();
     let mut query = Query {
         from: Vec::new(),
         to: Vec::new(),

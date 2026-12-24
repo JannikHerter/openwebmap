@@ -27,11 +27,19 @@ pub struct Stop {
 }
 
 /// Where the stops with service are that share a block and a leaf cell. South, west, north and east in hundredths of a degree.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Patch {
     pub block: u32,
     pub cell: u32,
     pub area: [i32; 4],
+}
+
+/// The blocks of patches for an area: squares of 4 degrees to the north and 6 to the east, few enough that a directory
+/// of all of Europe's comes with the pack's root.
+pub fn squares([south, west, north, east]: [i32; 4]) -> impl Iterator<Item = u64> {
+    let of = |v: i32, size: i32| (v.div_euclid(size) + 32).clamp(0, 63) as u64;
+    (of(south, 400)..=of(north, 400))
+        .flat_map(move |y| (of(west, 600)..=of(east, 600)).map(move |x| y * 64 + x))
 }
 
 pub fn read_patches(bytes: &[u8]) -> Option<Vec<Patch>> {
@@ -129,16 +137,19 @@ pub fn write(stops: &[Stop]) -> Vec<u8> {
     out
 }
 
-/// The patches of a block of stops.
+/// The patches of a block of stops, for each square they are in.
 #[cfg(feature = "write")]
-pub fn patches(block: u32, stops: &[Stop]) -> Vec<Patch> {
+pub fn patches(block: u32, stops: &[Stop]) -> impl Iterator<Item = (u64, Patch)> {
     let mut out = std::collections::BTreeMap::new();
     for s in stops.iter().filter(|s| s.classes != 0) {
         let (y, x) = (s.lat.div_euclid(1000), s.lon.div_euclid(1000));
         let a = out.entry(s.cell).or_insert([y, x, y + 1, x + 1]);
         *a = [a[0].min(y), a[1].min(x), a[2].max(y + 1), a[3].max(x + 1)];
     }
-    out.into_iter().map(|(cell, area)| Patch { block, cell, area }).collect()
+    out.into_iter().flat_map(move |(cell, a)| {
+        let patch = Patch { block, cell, area: a };
+        squares([a[0], a[1], a[2] - 1, a[3] - 1]).map(move |s| (s, patch))
+    })
 }
 
 #[cfg(feature = "write")]

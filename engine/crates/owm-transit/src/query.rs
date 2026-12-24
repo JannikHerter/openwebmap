@@ -19,7 +19,7 @@ pub const CELLS: &str = "cells";
 /// the same with the trips of the first `Days::soon` days only: much less to read for who leaves soon
 pub const SOON: &str = "soon";
 pub const STOP_BLOCKS: &str = "stops";
-/// one block: which blocks of stops and which cells there are around a place
+/// which blocks of stops and which cells there are around a place: a block for each of `stops::squares`
 pub const PATCHES: &str = "patches";
 pub const LINE_BLOCKS: &str = "lines";
 
@@ -232,8 +232,16 @@ impl Timetable {
         let wide = |lat: i32| stops::metres((lat, 0), (lat, 1000)).max(20);
         let side = (metres as i64 * 1000 / wide(at.0 - up).min(wide(at.0 + up)) as i64) as i32 + 1;
         let to = [at.0 - up, at.1 - side, at.0 + up, at.1 + side].map(|v| v.div_euclid(1000));
-        let block = store.block(&self.data, PATCHES, 0)?.ok_or(Halt::Damaged)?;
-        let mut out = stops::read_patches(&block).ok_or(Halt::Damaged)?;
+        store.prefetch(&self.data, PATCHES, stops::squares(to));
+        let mut out = Vec::new();
+        for s in stops::squares(to) {
+            if let Some(block) = store.block(&self.data, PATCHES, s)? {
+                out.extend(stops::read_patches(&block).ok_or(Halt::Damaged)?);
+            }
+        }
+        // one across a border is in both squares
+        out.sort_unstable();
+        out.dedup();
         out.retain(|Patch { area: [south, west, north, east], .. }| {
             *south <= to[2] && *north > to[0] && *west <= to[3] && *east > to[1]
         });
@@ -475,14 +483,14 @@ mod tests {
         let mut pack = PackWriter::new(&mut file);
         pack.section(INFO, 1, Kind::Dense, Codec::Raw);
         pack.block(0, &[1]).unwrap();
-        let mut patches = Vec::new();
+        let mut patches = std::collections::BTreeMap::<u64, Vec<Patch>>::new();
         pack.section(STOP_BLOCKS, 1, Kind::Dense, Codec::Raw);
         for (b, part) in list.chunks(STOPS as usize).enumerate() {
             pack.block(b as u64, &stops::write(part)).unwrap();
-            patches.extend(stops::patches(b as u32, part));
+            stops::patches(b as u32, part).for_each(|(s, p)| patches.entry(s).or_default().push(p));
         }
-        pack.section(PATCHES, 1, Kind::Dense, Codec::Raw);
-        pack.block(0, &stops::write_patches(&patches)).unwrap();
+        pack.section(PATCHES, 1, Kind::Keyed, Codec::Raw);
+        patches.iter().for_each(|(s, p)| pack.block(*s, &stops::write_patches(p)).unwrap());
         let built = pack.finish().unwrap();
         for (at, metres) in [
             ((0, 0), 9_000),
