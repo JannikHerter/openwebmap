@@ -487,7 +487,11 @@ requests' required ones wait. On 2026-12-20 a push to a pull request for the web
   files. On 2026-12-23 and 12-24 that was so for 23 % of the pull requests' `android` minutes (mostly pushes that
   changed something else) and 58 % of `geocoder`'s. Delete the artifact `passed-<job>-<hash>` to run it anyway.
 - **`android`** continues main's newest build on a pull request (`app/build` from the cache,
-  ~95 MB) and redoes only what the change needs. The unit tests always all run. Main doesn't
+  ~95 MB) and redoes only what the change needs. The unit tests always all run, but for one class: the
+  journeys at a tablet's width (`AppFlowTabletTest`) and lint of the tests' own code are left to the merge
+  train and main (`-Powm.quick`). They were a third of the job (353 → 221 s of Gradle on 2026-12-24), and
+  none of the 23 failed `android` jobs of 2026-12-21, 23 and 24 failed only there. Run
+  `./gradlew :app:testDebugUnitTest --tests '*AppFlowTabletTest'` yourself when you change the layout. Main doesn't
   continue an older build and saves its own (only the newest is kept), so a mistake in Gradle's
   reuse shows up there.
   In a pull request the UI tests on an emulator continue the same build, while the emulator boots
