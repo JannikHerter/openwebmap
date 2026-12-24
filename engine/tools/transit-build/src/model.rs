@@ -154,7 +154,17 @@ impl Timetable {
             assert_eq!(tt.first_day, out.first_day, "feeds read from the same day on");
             let named = |id: String| if several { format!("{name}_{id}") } else { id };
             let feed = out.feeds.len() as u32;
-            let (stops, routes, patterns, profiles, trips, ids, texts, zones) = (
+            // most feeds have the same few time zones
+            let zones: Vec<u32> = (tt.zones.into_iter())
+                .map(|z| {
+                    let known = out.zones.iter().position(|o| *o == z);
+                    known.unwrap_or_else(|| {
+                        out.zones.push(z);
+                        out.zones.len() - 1
+                    }) as u32
+                })
+                .collect();
+            let (stops, routes, patterns, profiles, trips, ids, texts) = (
                 out.stops.len() as u32,
                 out.routes.len() as u32,
                 out.patterns.len() as u32,
@@ -162,7 +172,6 @@ impl Timetable {
                 out.trips.len() as u32,
                 out.trip_ids.len() as u32,
                 out.texts.len() as u32,
-                out.zones.len() as u32,
             );
             out.stops.extend(tt.stops.into_iter().map(|s| Stop {
                 id: named(s.id),
@@ -172,7 +181,7 @@ impl Timetable {
             }));
             out.routes.extend(tt.routes.into_iter().map(|r| Route {
                 id: named(r.id),
-                zone: r.zone + zones,
+                zone: zones[r.zone as usize],
                 ..r
             }));
             out.patterns.extend(tt.patterns.into_iter().map(|p| Pattern {
@@ -190,7 +199,6 @@ impl Timetable {
             }));
             out.trip_ids.extend(tt.trip_ids.into_iter().map(named));
             out.texts.extend(tt.texts);
-            out.zones.extend(tt.zones);
             out.transfers.extend(tt.transfers.into_iter().map(|(a, b, t)| (a + stops, b + stops, t)));
             out.parts.extend(tt.parts.into_iter().map(|p| Part {
                 trip: p.trip + trips,
@@ -208,6 +216,18 @@ impl Timetable {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn many_feeds_share_their_time_zones() {
+        let feed = |i: u32| {
+            let zones = vec![vec![(i % 3) as i16 * 60; 5]];
+            let route = Route { id: "r".into(), ..Default::default() };
+            (format!("f{i}"), Timetable { zones, routes: vec![route], ..Default::default() })
+        };
+        let all = Timetable::join((0..400).map(feed).collect());
+        assert_eq!(all.zones, [[0; 5], [60; 5], [120; 5]]);
+        assert_eq!(all.routes[..4].iter().map(|r| r.zone).collect::<Vec<_>>(), [0, 1, 2, 0]);
+    }
 
     #[test]
     fn days_and_dates() {

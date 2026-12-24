@@ -14,6 +14,8 @@ pub struct Step {
     pub departure: i16,
     /// doesn't stop here
     pub skipped: bool,
+    /// stops nowhere after this: only for who gets off
+    pub ends: bool,
 }
 
 impl Change {
@@ -27,6 +29,11 @@ impl Change {
                 (late, late, false)
             }),
         }
+    }
+
+    /// Whether nobody gets on there any more: it doesn't run, doesn't stop there or doesn't go on.
+    pub fn no_departure(&self, pos: u16) -> bool {
+        self.steps.is_empty() || self.steps.iter().any(|s| s.pos == pos && (s.skipped || s.ends))
     }
 }
 
@@ -58,7 +65,7 @@ pub type Platform = (u32, u32, u8, u16, String);
 
 /// Older news aren't used (ms).
 pub const MAX_AGE: u64 = 5 * 60_000;
-const MAGIC: &[u8; 4] = b"OWT1";
+const MAGIC: &[u8; 4] = b"OWT2";
 
 impl Live {
     /// `release`: `Days::release` of the timetable whose numbers it uses, `made`: when the news are from (ms since 1970).
@@ -124,13 +131,19 @@ impl Live {
             let mut steps = Vec::new();
             let (mut pos, mut late) = (0u16, 0i16);
             for _ in 0..r.count()? {
-                // bit 0: skipped, bit 1: leaves with another delay than it comes with
+                // bit 0: skipped, bit 1: leaves with another delay than it comes with, bit 2: ends
                 let head = r.varint()?;
-                pos = pos.checked_add((head >> 2).try_into().ok()?)?;
+                pos = pos.checked_add((head >> 3).try_into().ok()?)?;
                 let arrival = late.checked_add(r.signed()?.try_into().ok()?)?;
                 let more = if head & 2 != 0 { r.signed()?.try_into().ok()? } else { 0 };
                 late = arrival.checked_add(more)?;
-                steps.push(Step { pos, arrival, departure: late, skipped: head & 1 != 0 });
+                steps.push(Step {
+                    pos,
+                    arrival,
+                    departure: late,
+                    skipped: head & 1 != 0,
+                    ends: head & 4 != 0,
+                });
             }
             changes.push(Change { line, trip, day, steps });
         }
@@ -168,7 +181,10 @@ impl Live {
                 let more = s.departure as i64 - s.arrival as i64;
                 put_varint(
                     &mut out,
-                    ((s.pos - pos) as u64) << 2 | ((more != 0) as u64) << 1 | s.skipped as u64,
+                    ((s.pos - pos) as u64) << 3
+                        | (s.ends as u64) << 2
+                        | ((more != 0) as u64) << 1
+                        | s.skipped as u64,
                 );
                 put_varint(&mut out, zigzag(s.arrival as i64 - late));
                 if more != 0 {
@@ -199,7 +215,8 @@ mod tests {
 
     #[test]
     fn news_come_back_as_they_were_written() {
-        let step = |pos, arrival, departure, skipped| Step { pos, arrival, departure, skipped };
+        let step =
+            |pos, arrival, departure, skipped| Step { pos, arrival, departure, skipped, ends: skipped };
         let change = |line, trip, day, steps| Change { line, trip, day, steps };
         let live = Live::new(
             5,

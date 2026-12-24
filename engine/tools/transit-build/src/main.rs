@@ -46,7 +46,8 @@ fn main() -> std::io::Result<()> {
     let keep: Vec<String> =
         std::env::var("KEEP").unwrap_or_default().split_whitespace().map(String::from).collect();
     let twice = duplicates::merge(&mut tt, &keep);
-    step(&format!("{twice} trips in two feeds"));
+    let longest = tt.patterns.iter().map(|p| p.stops.len()).max().unwrap_or(0);
+    step(&format!("{twice} trips in two feeds; the longest one has {longest} stops"));
     let walks = walks::links(&tt, 100.0);
     step(&format!("{} walks", walks.1.len()));
     let old = std::env::var("OLD").map_or_else(|_| Ok(Basis::default()), |f| Basis::read(Path::new(&f)))?;
@@ -99,8 +100,9 @@ fn main() -> std::io::Result<()> {
     // the last column: how many patterns stop there (none at a station: they do at its platforms)
     let mut served = vec![0; tt.stops.len()];
     tt.patterns.iter().flat_map(|p| p.stops.iter()).for_each(|s| served[*s as usize] += 1);
+    let clean = |t: &str| t.replace(['\t', '\n', '\r'], " ");
     for ((s, n), served) in tt.stops.iter().zip(&numbers.stop).zip(served) {
-        writeln!(stops, "{n}\t{}\t{}\t{served}", s.id, s.name)?;
+        writeln!(stops, "{n}\t{}\t{}\t{served}", s.id, clean(&s.name))?;
     }
     let mut trips = BufWriter::new(File::create(format!("{out}.trips.tsv"))?);
     for (p, line) in numbers.line.iter().enumerate() {
@@ -116,7 +118,6 @@ fn main() -> std::io::Result<()> {
     let mut routes = BufWriter::new(File::create(format!("{out}.routes.tsv"))?);
     for r in &tt.routes {
         let Route { id, name, agency, color, text_color, class, zone } = r;
-        let clean = |t: &str| t.replace(['\t', '\n'], " ");
         writeln!(routes, "{id}\t{class}\t{zone}\t{}\t{}\t{color}\t{text_color}", clean(name), clean(agency))?;
     }
     step(&format!("{out}: {} bytes, root {}", built.len, built.len - built.root));

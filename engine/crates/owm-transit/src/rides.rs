@@ -43,7 +43,7 @@ pub struct Departure {
     pub pos: u16,
     pub planned: i32,
     pub expected: i32,
-    /// doesn't run, or not to this stop
+    /// doesn't run, or not to this stop, or not on from it
     pub cancelled: bool,
 }
 
@@ -141,9 +141,9 @@ impl Timetable {
                                 continue;
                             }
                             let news = live.of_trip(line.number, t.number, day);
-                            let (_, late, skipped) = news.map_or((0, 0, false), |n| n.at(c.pos));
+                            let (_, late, _) = news.map_or((0, 0, false), |n| n.at(c.pos));
                             let expected = planned + late as i32;
-                            let cancelled = skipped || news.is_some_and(|n| n.steps.is_empty());
+                            let cancelled = news.is_some_and(|n| n.no_departure(c.pos));
                             if (window.from..=window.to).contains(&expected) {
                                 let (line, trip, pos) = (line.number, t.number, c.pos);
                                 out.push(Departure {

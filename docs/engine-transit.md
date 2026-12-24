@@ -57,7 +57,7 @@ trains. It needs the file and the lists beside it, not the timetables, so it can
 a connection that no longer works isn't found, and a new one is.
 
 - The file names the release of the timetable it was made for. With another one it isn't used: the numbers would be other trips.
-- News older than 5 minutes aren't used, and an answer says whether there were any.
+- News older than 5 minutes aren't used (`transit-live` leaves out an operator whose news are, the device a whole file), and an answer says whether there were any.
 - An operator that says a bus is 15 seconds early means that it leaves in the minute before. We count it like that, MOTIS rounds to "on time".
 
 ## The file

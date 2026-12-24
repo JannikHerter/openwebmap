@@ -2,6 +2,7 @@
 
 use std::collections::{HashMap, VecDeque};
 
+use crate::curve_order;
 use crate::model::Timetable;
 use crate::walks::Walks;
 
@@ -13,7 +14,7 @@ pub struct Cells {
 }
 
 /// Goes by all days of the timetable: a stop without service on the days looked at would land in some cell, away from
-/// the stops one walks to from it.
+/// the stops one walks to from it. A stop without any lies where its neighbours do: tomorrow's timetable, or an extra train, may use it.
 pub fn cut(tt: &Timetable, walks: &Walks, depth: u32) -> Cells {
     let n = tt.stops.len();
     let mut edges: HashMap<(u32, u32), u32> = HashMap::new();
@@ -65,6 +66,20 @@ pub fn cut(tt: &Timetable, walks: &Walks, depth: u32) -> Cells {
     }
     for (i, s) in sets.iter().enumerate() {
         s.iter().for_each(|s| leaf[*s as usize] = i as u32);
+    }
+    let curve = curve_order(tt);
+    let mut along: Vec<usize> = (0..n).collect();
+    along.sort_unstable_by_key(|s| curve[*s]);
+    let mut last = along.iter().find(|s| weight[**s] > 0).map_or(0, |s| leaf[*s]);
+    for s in along {
+        if weight[s] == 0 {
+            leaf[s] = last;
+        }
+        last = leaf[s];
+    }
+    // another platform of a station
+    for (idle, to, _) in &walks.2 {
+        leaf[*idle as usize] = leaf[*to as usize];
     }
     Cells { leaf, depth }
 }

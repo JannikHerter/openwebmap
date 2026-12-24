@@ -509,7 +509,7 @@ fn block(tt: &Timetable, walks: &Walks, numbers: &Numbers, parts: &[Piece], more
             *line,
             numbers.route[pattern.route as usize],
             route.class,
-            route.zone as u8,
+            route.zone.try_into().expect("fewer than 256 time zones"),
             columns.collect(),
             profiles,
         );

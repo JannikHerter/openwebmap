@@ -196,7 +196,13 @@ fn a_pack_answers_like_trying_every_trip() {
                 let minutes = 1 + dice.below(25) as i16;
                 let steps = match dice.below(20) {
                     0 => vec![],
-                    1..5 => vec![Step { pos: from, arrival: minutes, departure: minutes, skipped: false }],
+                    1..5 => vec![Step {
+                        pos: from,
+                        arrival: minutes,
+                        departure: minutes,
+                        skipped: false,
+                        ends: false,
+                    }],
                     _ => continue,
                 };
                 changes.push(Change { line: numbers.line[p], trip: t, day: TODAY as u8, steps });
