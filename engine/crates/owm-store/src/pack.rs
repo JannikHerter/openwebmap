@@ -33,6 +33,7 @@ pub const PAGE: usize = 512;
 /// size of the trailer
 pub const TRAILER: usize = 32;
 /// largest stored block
+#[cfg(feature = "write")]
 pub(crate) const MAX_STORED: usize = (1 << 24) - 1;
 /// largest block after unpacking: a damaged or hostile block must not fill the memory
 pub(crate) const MAX_BLOCK: usize = 64 << 20;
