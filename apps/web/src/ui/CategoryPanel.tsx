@@ -146,6 +146,8 @@ type PendingTap = ReturnType<typeof usePendingTap>;
 
 const NearbyHoursDialog = lazyNamed(() => import("./NearbyHoursDialog.tsx"), "NearbyHoursDialog");
 const NO_STATES = new Map<string, OpenState>();
+/** The hours couldn't be read: what reads them didn't load. */
+const FAILED_STATES = new Map<string, OpenState>();
 const openTime = (at: number, timeZone: string) =>
   new Intl.DateTimeFormat(locale, {
     timeZone,
@@ -869,7 +871,7 @@ export function CategoryPanel() {
     if (!brand || !results.length) return;
     let cancelled = false;
     void openStatesOf(results, at)
-      .catch(() => new Map<string, OpenState>())
+      .catch(() => FAILED_STATES)
       .then((states) => {
         if (!cancelled) setEvaluated({ at, states });
       });
@@ -1438,11 +1440,15 @@ export function CategoryPanel() {
       {(status === "loading" && looking) || (status === "adding" && !visible.length) ? (
         <p className="muted">{t("searching")}</p>
       ) : null}
-      {status === "error" ? <p className="status error">{t("searchError")}</p> : null}
+      {status === "error" || (status === "ready" && openOnly && openStates === FAILED_STATES) ? (
+        <p className="status error">{t("searchError")}</p>
+      ) : null}
       {status === "ready" &&
       looking &&
       visible.length === 0 &&
-      (!openOnly || !results.length || openStates !== NO_STATES) ? (
+      (!openOnly ||
+        !results.length ||
+        (openStates !== NO_STATES && openStates !== FAILED_STATES)) ? (
         <p className="muted">{t(openOnly ? "noKnownOpen" : "noneInView")}</p>
       ) : null}
       <ul className="place-list" aria-busy={status === "adding"}>

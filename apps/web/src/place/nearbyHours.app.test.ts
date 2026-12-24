@@ -1,6 +1,18 @@
 // @vitest-environment page
 import { expect, onTestFinished, test, vi } from "vitest";
-import { act, button, change, click, openApp, screen, waitFor, within } from "../test/app.tsx";
+import {
+  act,
+  box,
+  button,
+  change,
+  click,
+  fill,
+  openApp,
+  option,
+  screen,
+  waitFor,
+  within,
+} from "../test/app.tsx";
 
 const HOURS = [
   "Mo-Fr 09:00-13:00",
@@ -35,7 +47,7 @@ async function supermarkets() {
       osm_value: "supermarket",
       name: `Market ${i + 1}`,
       countrycode: "DE",
-      extra: { opening_hours },
+      extra: { brand: "Market", opening_hours },
     },
   }));
   const app = await openApp("/#map=15/50.941/6.958", {
@@ -44,6 +56,7 @@ async function supermarkets() {
       "/api/search/reverse": (_, url) => ({
         features: url.searchParams.has("osm_tag") ? features : [],
       }),
+      "/api/search/brand": () => ({ features }),
     },
   });
   await click(button("Supermarkets"));
@@ -114,4 +127,14 @@ test("a failed download leaves the shops listed, and Open now says that it faile
   await click(button("Open now"));
   await waitFor(() => expect($(".category")?.textContent).toContain("Search is not available"));
   expect(names()).toEqual([]);
+
+  // a chain's list too, where the filter stays on
+  await fill(box("Search places and addresses"), "market");
+  await click(await option(/All locations/));
+  await waitFor(() => expect($(".category h2")?.textContent).toBe("Market"));
+  await waitFor(() => expect($(".category")?.textContent).toContain("Search is not available"));
+  expect(names()).toEqual([]);
+  await click(button("Open now"));
+  await waitFor(() => expect(names()).toEqual(ALL));
+  expect($(".category")?.textContent).not.toContain("Search is not available");
 });
