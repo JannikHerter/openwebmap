@@ -1,7 +1,7 @@
 name: Replay
 
 # Sends travellers through past days, once per way of planning (apps/transit/replay/README.md). Runs on pushes to its research
-# branch that change this file. Run number: 4.
+# branch that change this file. Run number: 5.
 
 on:
   push:
@@ -19,49 +19,42 @@ defaults:
     shell: bash
 
 jobs:
-  replay:
+  # single trips, step by step
+  trace:
     runs-on: ubuntu-latest
-    timeout-minutes: 75
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          # try-out days
-          - country: ch
-            data: 51596483976
-            places: days/gtfs
-            learn: days/2026-11-0[4-9].* days/2026-11-1?.* days/2026-11-2[0-2].*
-            test: days/2026-11-2[3-9].* days/2026-11-30.*
-            questions: 80
-          - country: de
-            data: 51602810285
-            places: "-"
-            learn: days/2026-10/2026-10-0[1-9].* days/2026-10/2026-10-1?.* days/2026-10/2026-10-2[0-4].*
-            test: days/2026-10/2026-10-2[6-9].* days/2026-10/2026-10-3[01].*
-            questions: 100
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      - run: cd apps/transit/replay && cargo test --release && cargo build --release
       - uses: actions/download-artifact@v8
         with:
-          name: replay-${{ matrix.country }}
+          name: replay-ch
           path: days
-          run-id: ${{ matrix.data }}
+          run-id: 51596483976
           github-token: ${{ github.token }}
-      - run: cargo build --release --manifest-path apps/transit/replay/Cargo.toml
-      - name: Learn
+      - uses: actions/download-artifact@v8
+        with:
+          name: replay-result-ch
+          path: models
+          run-id: 51610367414
+          github-token: ${{ github.token }}
+      - name: Trace
         run: |
           mkdir -p out
-          time apps/transit/replay/target/release/transit-replay learn out/${{ matrix.country }}.model ${{ matrix.country }} ${{ matrix.places }} ${{ matrix.learn }}
-      - name: Replay
-        run: |
-          time timeout 60m apps/transit/replay/target/release/transit-replay replay out/${{ matrix.country }}.model ${{ matrix.country }} \
-            ${{ matrix.places }} ${{ matrix.questions }} 1 ${{ matrix.test }} > out/${{ matrix.country }}.tsv || echo "stopped early"
-          python3 apps/transit/replay/score.py out/${{ matrix.country }}.tsv | tee "$GITHUB_STEP_SUMMARY"
+          # day, the next, questions
+          while read -r day next only; do
+            ONLY=$only LAPS=2 timeout 4m apps/transit/replay/target/release/transit-replay replay models/ch.model ch days/gtfs 80 1 \
+              "days/$day.tsv.zst" "days/$next.tsv.zst" > "out/$day.tsv" 2> "out/$day.txt" || echo "$day stopped"
+          done <<'DAYS'
+          2026-11-24 2026-11-25 2
+          2026-11-26 2026-11-27 43,55
+          2026-11-28 2026-11-29 25,36,55,59
+          DAYS
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: replay-result-${{ matrix.country }}
+          name: replay-trace
           path: out
-          retention-days: 90
+          retention-days: 30

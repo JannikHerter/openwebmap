@@ -132,7 +132,7 @@ fn main() {
                             }
                             lap = (std::time::Instant::now(), scan.scans, scan.looked);
                         };
-                        let real = sure.first(q.from, q.start, q.to, true).map_or(30 * 3600, |r| r.0);
+                        let real = sure.first(q.from, q.start, q.to, true).map_or(ride::GIVE_UP, |r| r.0.min(ride::GIVE_UP));
                         let today = ride::follow(&mut scan, q.from, q.start, q.to, &naive);
                         let simple = ride::adaptive(&mut scan, q.from, q.start, q.to, &naive, false);
                         timed(&scan, "today");

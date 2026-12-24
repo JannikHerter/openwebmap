@@ -12,7 +12,7 @@ fn look(wait: i32) -> i32 {
 /// Aboard, every stop where getting off was an option, and the others after that long.
 const LOOK_ABOARD: i32 = 300;
 /// Not there by then: stays there.
-const GIVE_UP: i32 = 30 * 3600;
+pub const GIVE_UP: i32 = 30 * 3600;
 
 #[derive(Clone, Debug, Default)]
 pub struct Trace {

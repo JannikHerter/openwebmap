@@ -3,7 +3,7 @@
 use crate::Dice;
 use crate::model::{Model, WEIGHTS, event, unseen};
 use crate::ride;
-use crate::scan::{BEYOND, Here, Scan, Sure};
+use crate::scan::{Here, Scan, Sure};
 use crate::world::{Call, NEVER, World};
 use std::collections::HashMap;
 
@@ -39,6 +39,9 @@ fn country(dice: &mut Dice, stops: usize, trips: usize, grid: i32, late: bool) -
     // two stops next to each other
     w.walks[0].push((1, 180));
     w.walks[1].push((0, 180));
+    // and one behind them, only near the second
+    w.walks[1].push((4, 240));
+    w.walks[4].push((1, 240));
     w
 }
 
@@ -80,6 +83,16 @@ fn earliest(w: &World, from: u32, start: i32, dest: u32, real: bool) -> i32 {
                 }
             }
         }
+        // in reality from stop to stop on foot, too (the plans go to the next one only)
+        for s in 0..w.keys.len() {
+            for (next, walk) in w.walks[s].iter().filter(|_| real && ready[s] < NEVER) {
+                let at = ready[s] + walk;
+                ready[*next as usize] = ready[*next as usize].min(at);
+                if *next == dest {
+                    best = best.min(at);
+                }
+            }
+        }
         if before == (ready.clone(), best) {
             return best;
         }
@@ -110,7 +123,9 @@ fn on_a_punctual_day_everybody_arrives_as_planned() {
         there += 1;
         let m = Model::Point { buffer: 0, tight: 0.02, usual: Vec::new() };
         let mut s = Scan::new(&w);
-        assert_eq!(ride::adaptive(&mut s, 2, 21_600, 3, &m, false).arrival, want, "seed {seed}, live");
+        let least = earliest(&w, 2, 21_600, 3, true);
+        let live = ride::adaptive(&mut s, 2, 21_600, 3, &m, false).arrival;
+        assert!((least..=want).contains(&live), "seed {seed}, live: {live}, not {least} to {want}");
         assert_eq!(ride::follow(&mut s, 2, 21_600, 3, &m).arrival, want, "seed {seed}, today");
     }
     assert!(there > 100, "{there}");
@@ -199,7 +214,7 @@ fn no_strategy_is_better() {
             continue;
         }
         let [most, least] = [0, 30].map(|forgive| {
-            let mut every = Every { w: &w, m: &m, dest: 3, now: here.now, lost: s.lost(), until: s.best + BEYOND, forgive, seen: HashMap::new() };
+            let mut every = Every { w: &w, m: &m, dest: 3, now: here.now, lost: s.lost(), until: s.until(), forgive, seen: HashMap::new() };
             every.at_stop(2, here.now, 0)
         });
         // (3 seconds: chances under 0.5 % are cut off)
