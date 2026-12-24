@@ -5,6 +5,7 @@ use crate::valhalla::{Archive, Graph, NONE, bits, decode_shape, forward, length}
 use owm_graph::block::{
     self, ARMS, BORDER, Block, Border, DEAD_END, Dictionary, Edge, Longer, Node, Rule, Way, mask, side,
 };
+use owm_graph::guide::{self, Guide, What};
 use owm_graph::shapes::Shapes;
 use std::collections::HashMap;
 
@@ -36,6 +37,26 @@ pub struct Converter<'a> {
     /// Turn restrictions over several roads by block, and how many reach beyond the part that was read.
     longer: HashMap<u32, Vec<Longer>>,
     pub cut_off: usize,
+}
+
+/// Things few roads have, by (tile, edge).
+pub struct More<'a> {
+    signs: HashMap<(u32, u32), Vec<(u16, &'a [u8])>>,
+    lanes: HashMap<(u32, u32), &'a [u8]>,
+    limits: HashMap<(u32, u32), Vec<(u32, u64)>>,
+}
+
+impl<'a> More<'a> {
+    pub fn new(a: &Archive<'a>, g: &Graph) -> Self {
+        let mut m = More { signs: HashMap::new(), lanes: HashMap::new(), limits: HashMap::new() };
+        let tiles: std::collections::BTreeSet<u32> = g.edges.iter().map(|e| e.tile).collect();
+        for t in tiles.iter().map(|k| &a.tiles[k]) {
+            t.signs().for_each(|(e, kind, x)| m.signs.entry((t.key, e)).or_default().push((kind, x)));
+            t.lanes().for_each(|(e, x)| _ = m.lanes.insert((t.key, e), x));
+            t.limits().for_each(|(e, k, v)| m.limits.entry((t.key, e)).or_default().push((k, v)));
+        }
+        m
+    }
 }
 
 /// The restrictions over several roads, both ways round.
@@ -258,6 +279,60 @@ impl<'a> Converter<'a> {
             }
         }
         s
+    }
+
+    /// Names, signs, lanes and limits of a block's roads.
+    pub fn guide(&self, a: &Archive, more: &More, b: usize, block: &Block) -> Guide {
+        let (g, o) = (self.g, self.o);
+        let mut out = Guide::default();
+        let (mut texts, mut ways): (HashMap<Vec<u8>, u32>, HashMap<_, u32>) = Default::default();
+        let mut number = |t: &[u8]| {
+            let n = texts.len() as u32;
+            *texts.entry(t.to_vec()).or_insert(n)
+        };
+        let mut k = 0;
+        let edges = || (o.blocks[b]..o.blocks[b + 1]).flat_map(|p| g.out(o.nodes[p as usize] as usize));
+        for e in edges() {
+            k += 1;
+            if !Shapes::keeps(block, k - 1) {
+                continue;
+            }
+            let t = &a.tiles[&e.tile];
+            let i = t.info(bits(e.w[1], 0, 25) as usize);
+            let raw: Vec<(u8, &[u8])> = i
+                .names
+                .iter()
+                .map(|&n| ((n >> 24) as u8, t.text_at(n as usize & 0xff_ffff, n >> 29 & 1 == 1)))
+                .collect();
+            let key = (i.way, i.speed_limit, i.bike_network, raw);
+            let next = ways.len() as u32;
+            let w = *ways.entry(key.clone()).or_insert(next);
+            if w == next {
+                let names = key.3.iter().map(|&(kind, t)| (kind, number(t))).collect();
+                out.ways.push(guide::Way {
+                    way: i.way,
+                    speed_limit: i.speed_limit as u8,
+                    bike_network: i.bike_network as u8,
+                    names,
+                });
+            }
+            out.roads.push(w);
+        }
+        for (k, e) in edges().enumerate() {
+            let key = (e.tile, e.index);
+            for &(kind, t) in more.signs.get(&key).into_iter().flatten() {
+                out.more.push((k as u32, What::Sign(kind, number(t))));
+            }
+            if let Some(t) = more.lanes.get(&key) {
+                out.more.push((k as u32, What::Lanes(number(t))));
+            }
+            for &(kind, value) in more.limits.get(&key).into_iter().flatten() {
+                out.more.push((k as u32, What::Limit(kind, value)));
+            }
+        }
+        out.texts = vec![Vec::new(); texts.len()];
+        texts.into_iter().for_each(|(t, n)| out.texts[n as usize] = t);
+        out
     }
 
     /// Puts Valhalla's words together again from a decoded block and compares them, bit by bit. Left out is only

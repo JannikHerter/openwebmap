@@ -134,6 +134,70 @@ impl<'a> Tile<'a> {
         }
         out
     }
+    /// Where signs, turn lanes and limits begin, and how many there are.
+    fn lists(&self) -> [(usize, usize); 3] {
+        let counts = u64_at(self.data, 72);
+        let ext = (self.data[7] >> 7) as usize;
+        let limits = HEADER + self.nodes * 32 + self.transitions * 8 + self.edges * (48 + 8 * ext);
+        let access = bits(counts, 0, 24) as usize;
+        let signs = bits(u64_at(self.data, 64), 24, 24) as usize;
+        let lanes = (u32_at(self.data, 52) & 0x1f_ffff) as usize;
+        let at = limits + access * 16;
+        [(at, signs), (at + signs * 8, lanes), (limits, access)]
+    }
+    /// Signs: (edge, or node if bit 31 of the second is set; kind and flags; text).
+    pub fn signs(&self) -> impl Iterator<Item = (u32, u16, &'a [u8])> {
+        let ((at, n), t) = (self.lists()[0], *self);
+        (0..n).map(move |i| {
+            let (a, b) = (u32_at(t.data, at + i * 8), u32_at(t.data, at + i * 8 + 4));
+            (a & 0x3f_ffff, (a >> 22) as u16, t.text_at(b as usize, a >> 31 == 1))
+        })
+    }
+    pub fn lanes(&self) -> impl Iterator<Item = (u32, &'a [u8])> {
+        let ((at, n), t) = (self.lists()[1], *self);
+        (0..n).map(move |i| {
+            let (a, b) = (u32_at(t.data, at + i * 8), u32_at(t.data, at + i * 8 + 4));
+            (a & 0x3f_ffff, t.text_at(b as usize, false))
+        })
+    }
+    /// Limits for vehicles: (edge; type, vehicles, flag; value).
+    pub fn limits(&self) -> impl Iterator<Item = (u32, u32, u64)> {
+        let ((at, n), t) = (self.lists()[2], *self);
+        (0..n).map(move |i| {
+            let a = u64_at(t.data, at + i * 16);
+            (bits(a, 0, 22) as u32, bits(a, 22, 42) as u32, u64_at(t.data, at + i * 16 + 8))
+        })
+    }
+    /// A text, or the bytes of a tagged one.
+    pub fn text_at(&self, offset: usize, tagged: bool) -> &'a [u8] {
+        let t = &self.data[self.text + offset..];
+        let zero = |from: usize| from + t[from..].iter().position(|&c| c == 0).unwrap();
+        let end = match t[0] {
+            2 if tagged => {
+                let mut p = 1;
+                while t[p] != 0 {
+                    p += 3 + t[p + 1] as usize;
+                }
+                p
+            }
+            6 if tagged => zero(10),
+            7 if tagged => 9,
+            8 | 9 if tagged => {
+                let (mut p, mut v, mut shift) = (1, 0usize, 0);
+                loop {
+                    v |= (t[p] as usize & 127) << shift;
+                    shift += 7;
+                    p += 1;
+                    if t[p - 1] < 128 {
+                        break;
+                    }
+                }
+                p + (v >> 1)
+            }
+            _ => zero(0),
+        };
+        &t[..end]
+    }
     pub fn name(&self, name_info: u32) -> &'a [u8] {
         let p = self.text + (name_info & 0xff_ffff) as usize;
         let n = self.data[p..].iter().position(|&c| c == 0).unwrap();

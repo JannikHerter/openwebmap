@@ -10,3 +10,4 @@ publish.workspace = true
 memmap2 = "0.9"
 owm-graph = { path = "../../crates/owm-graph" }
 libc = "0.2"
+miniz_oxide.workspace = true

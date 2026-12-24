@@ -8,6 +8,7 @@ mod order;
 mod valhalla;
 
 use owm_graph::block::{self, CONTEXT_NAMES, CONTEXTS};
+use owm_graph::guide::Guide;
 use owm_graph::rans::{Counter, Tables};
 use owm_graph::shapes;
 use valhalla::{Archive, Graph};
@@ -84,6 +85,8 @@ fn main() {
         c.cut_off
     );
     let (mut core, mut border, mut lines) = (0, 0, 0);
+    let more = convert::More::new(&a, &g);
+    let (mut guides, mut guide_sizes) = (0, [0usize; 4]);
     let (mut packed, mut borders) = (Vec::new(), Vec::new());
     for b in 0..c.blocks() {
         let mut x = c.block(b);
@@ -97,6 +100,15 @@ fn main() {
         c.check(b, &y).unwrap();
         assert!(x == y, "block {b} differs");
         packed.push(bytes);
+        let guide = c.guide(&a, &more, b, &x);
+        let bytes = guide.to_bytes();
+        assert!(Guide::from_bytes(&bytes).as_ref() == Some(&guide), "guide of block {b} differs");
+        let zipped = miniz_oxide::deflate::compress_to_vec(&bytes, 9).len();
+        guides += zipped;
+        let text = guide.texts.iter().map(Vec::len).sum();
+        for (sum, n) in guide_sizes.iter_mut().zip([bytes.len(), text, guide.ways.len(), guide.more.len()]) {
+            *sum += n;
+        }
         borders.push(edge);
         let mut s = c.shapes(&a, b, &x, &mut odd_shapes);
         let bytes = shapes::encode(&x, &shape_tables, &mut s).unwrap();
@@ -120,6 +132,11 @@ fn main() {
     let per = |n: usize| n as f64 / edges;
     println!("blocks {core} B, {:.3} B per directed edge; borders {border} B, {:.3}", per(core), per(border));
     println!("shapes {lines} B, {:.3} B per directed edge", per(lines));
+    let [raw, text, ways, things] = guide_sizes;
+    println!(
+        "names, signs, limits {guides} B deflated, {:.3} B per directed edge ({raw} B raw, {text} B of it text; {ways} ways, {things} signs, lanes, limits)",
+        per(guides)
+    );
     let shared = c.d.to_bytes(&tables);
     assert!(block::Dictionary::from_bytes(&shared, &tables).as_ref() == Some(&c.d));
     println!(
