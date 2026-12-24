@@ -7,6 +7,7 @@ use std::path::PathBuf;
 
 use owm_living::apply::apply;
 use owm_living::build::build_from;
+use owm_living::cell::World;
 use owm_living::draw::MAX_ZOOM;
 use owm_living::far;
 use owm_living::kv::{Key, Section};
@@ -423,6 +424,33 @@ fn a_tile_in_the_middle_of_a_change_has_none_of_its_edges() {
     compare_states("planted", &old, &[way(1, FOREST, &[1, 2, 3, 4, 1])]);
     old.push(way(1, FOREST, &[1, 2, 3, 4, 1]));
     compare_states("felled", &old, &[way(1, FOREST, &[1, 2, 5, 4, 1])]);
+}
+
+/// A rebuild reads as far as an update does, so comparing the two doesn't show if both stop too early.
+#[test]
+fn a_tile_has_the_names_from_beyond_its_edge() {
+    // tile 16,940 of zoom 15 starts here, and a pixel is 429 of OSM's units there
+    let (edge, lat) = (83_984, 5_000);
+    let (cafe, lake) = (edge - 6 * 429, edge - 100 * 429);
+    let inside = World::from(Pos { lon: 61_000_000 + edge + 100, lat: 496_000_000 + lat });
+    let tile = TileId { z: 15, x: inside.x >> 17, y: inside.y >> 17 };
+    assert_eq!(tile.x, 16_940);
+    let mut named = node(1, cafe, lat);
+    if let Object::Node(n) = &mut named {
+        n.tags = tags(&[("amenity", "cafe"), ("name", "Six pixels away")]);
+    }
+    let mut objects = vec![named];
+    objects.extend(
+        [(2, 0, 0), (3, 4_000, 0), (4, 4_000, 4_000), (5, 0, 4_000)]
+            .map(|(id, x, y)| node(id, lake + x, lat + y)),
+    );
+    objects.push(way(1, &[("natural", "water"), ("name", "A hundred away")], &[2, 3, 4, 5, 2]));
+    let state = objects.into_iter().map(|o| (o.id(), o)).collect();
+    let store = rebuilt(&state, "names".into(), true);
+    let data = tiles::read(&store, tile).unwrap().unwrap_or_default();
+    for name in ["Six pixels away", "A hundred away"] {
+        assert!(data.windows(name.len()).any(|w| w == name.as_bytes()), "{name} is missing");
+    }
 }
 
 #[test]

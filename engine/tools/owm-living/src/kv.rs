@@ -243,10 +243,7 @@ impl Kv {
     /// Writes what changed. Gives the number of blocks and bytes.
     pub fn commit(&mut self) -> io::Result<(usize, u64)> {
         let written = self.write_changed()?;
-        // the manifest has them all already if nothing changed
-        if self.packs.last().is_some_and(|p| !self.manifest.contains(&format!("pack {}\n", p.name))) {
-            self.merge_small()?;
-        }
+        self.merge_small()?;
         self.write_manifest()?;
         Ok(written)
     }
@@ -315,10 +312,13 @@ impl Kv {
 
     /// Puts the newest packs into one, as long as the next older one isn't twice as large. So there are few packs
     /// (each at least twice as large as the ones after it together), and a large one is rarely written again: a
-    /// change every minute doesn't move the whole store.
+    /// change every minute doesn't move the whole store. The new ones, which no manifest names yet, are several
+    /// after a build.
     fn merge_small(&mut self) -> io::Result<()> {
+        let is_new = |p: &Pack| !self.manifest.contains(&format!("pack {}\n", p.name));
+        let Some(mut first) = self.packs.iter().position(is_new) else { return Ok(()) };
         let sizes: Vec<u64> = self.packs.iter().map(Pack::size).collect();
-        let (mut first, mut size) = (sizes.len() - 1, sizes[sizes.len() - 1]);
+        let mut size: u64 = sizes[first..].iter().sum();
         while first > 0 && sizes[first - 1] < 2 * size {
             first -= 1;
             size += sizes[first];
