@@ -251,10 +251,11 @@ export function LineChip({
 /** Compact leg summary for the list: 🚶 4 › RE 1 › S 6 › 🚶 7. */
 export function LegChips({ itinerary }: { itinerary: TransitItinerary }) {
   const directRental = !firstTransit(itinerary) && itinerary.legs.some((l) => l.rental);
+  const onFoot = itinerary.legs.length === 1;
   // short walks left out; a train that changes its number on the way (interlined, "S 41 ›
   // S 41") shown once: it is one ride for the passenger
   const legs = itinerary.legs
-    .filter((l) => directRental || l.kind !== "walk" || l.durationS >= 120)
+    .filter((l) => directRental || onFoot || l.kind !== "walk" || l.durationS >= 120)
     .filter(
       (l, i, all) =>
         !(
@@ -336,14 +337,16 @@ function firstTransit(it: TransitItinerary): TransitLeg | undefined {
 
 /** The service checks the first and last walks, even ones too short for LegChips. */
 function WalkWarnings({ itinerary }: { itinerary: TransitItinerary }) {
+  const [steps, unchecked] = ["walkHasSteps", "walkStepsUnchecked"] as const;
+  const onFoot = itinerary.legs.length === 1;
   return itinerary.legs.map((leg, i) => {
     if (!leg.steps && !leg.stepsUnchecked) return null;
     return (
       <span className="leg-alert" key={leg.start}>
         <Icon name="warning" size={14} />
         {leg.steps
-          ? t(i === 0 ? "stepsToFirstStop" : "stepsFromLastStop")
-          : t(i === 0 ? "uncheckedToFirstStop" : "uncheckedFromLastStop")}
+          ? t(onFoot ? steps : i === 0 ? "stepsToFirstStop" : "stepsFromLastStop")
+          : t(onFoot ? unchecked : i === 0 ? "uncheckedToFirstStop" : "uncheckedFromLastStop")}
       </span>
     );
   });

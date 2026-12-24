@@ -37,7 +37,9 @@ Before the import, per file
    direction (`trip_headsign`): that column is named `trip_short_name`, and MOTIS shows the last stop.
    FlixBus and BlaBlaCar Bus call their coaches plain buses (`route_type` 3), which are local transport:
    they get the class of a coach (`bus_class`). BlaBlaCar's directions are codes ("NCE" for Nice), so that
-   column gets a name that MOTIS doesn't read (`headsigns`).
+   column gets a name that MOTIS doesn't read (`headsigns`). In every file, a direction that is a code
+   by its shape ("5802", "R462-03-R", "310_1-4_Retour") is left out, and MOTIS shows the last stop.
+   One that names places stays as it is ("7h05 NIORT - LA ROCHELLE").
    DELFI's file (Germany) calls the long-distance trains of small operators regional (`route_type` 106),
    all on a line "DRF": they get the class of a long-distance or night train, and their operator's name
    for a line name.
@@ -122,6 +124,13 @@ Its table says what has to be published again there, and what doesn't:
 | "Ajustement des temps de correspondance" | "Ajout des cheminements piéton géolocalisés pour une correspondance" | **Open**: MOTIS computes all transfer times anew, up or down (6 above). Whether such a computed step counts as an adjustment is a question to the access point. Until it is answered, files with transfers of their own [stay off](#files-that-wait-for-an-answer) |
 
 So other countries' timetables next to the French ones don't come under the ODbL.
+
+**Live data under the ODbL.** SNCF's delays and alerts are part of the [dataset of its
+timetable](https://transport.data.gouv.fr/datasets/horaires-sncf), under the same licence (read 2026-12-24; the page
+names no other licence for the live feeds and no limit of requests). The table above has "Horaires temps réel des
+prochains passages" among what needn't be published again. MOTIS holds them in memory, carries a delay on to
+the stops after it, and replaces them every minute. The credits page names SNCF, the licence and the
+dataset under live data too.
 
 **What we do for it:** the credits page names each publisher with its dataset and links the
 licence. It says that our changes are under the ODbL too, and links this page, which is the

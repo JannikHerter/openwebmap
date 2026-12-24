@@ -154,8 +154,10 @@ describe("plan", () => {
       ];
       const first = { ...bus, tripId: "first", to: M, endTime: iso(change - 4 * 60_000) };
       const start = { ...walk, to: M };
+      const sncf = { mode: "HIGHSPEED_RAIL", displayName: "601A", tripShortName: "6607" };
+      const train = { ...(on("later", 30 * 60_000)[0] as MotisLeg), ...sncf };
       const legs = query.has("timetableView")
-        ? [start, ...on("later", 30 * 60_000)]
+        ? [start, ...on("later", 30 * 60_000).map((l) => (l.tripId === "later" ? train : l))]
         : [walk, first, ...on("missed", 0)];
       const endTime = legs.at(-1)?.endTime ?? "";
       return {
@@ -180,6 +182,8 @@ describe("plan", () => {
     // from the stop, with our walk to the door at the end
     expect(way?.legs.map((l) => l.tripId ?? l.mode)).toEqual(["later", "WALK"]);
     expect(way?.legs[1]?.distance).toBeGreaterThan(200);
+    // named like the trips' own trains (names.ts)
+    expect(way?.legs[0]?.displayName).toBe("TGV 6607");
   });
 
   it("hands MOTIS walking offsets (whole minutes, rounded up) and fills in the walks", async () => {
