@@ -43,11 +43,22 @@ internal data class MotisPlace(
     val track: String? = null,
     val description: String? = null,
     val cancelled: Boolean? = null,
-    val alerts: List<MotisAlert>? = null,
+    /** Set by our transit service: about boarding or alighting here. */
+    val notices: List<MotisNotice>? = null,
 )
 
 @Serializable
 internal data class MotisAlert(val headerText: String? = null, val descriptionText: String? = null)
+
+/** MOTIS' alerts that apply then, each once, as plain text: set by our transit service (apps/transit/src/notices.ts). */
+@Serializable
+internal data class MotisNotice(
+    val title: String = "",
+    val text: String? = null,
+    val from: String? = null,
+    val until: String? = null,
+    val general: Boolean = false,
+)
 
 @Serializable
 internal data class MotisGeometry(val points: String = "", val precision: Int = 6)
@@ -93,6 +104,8 @@ internal data class MotisLeg(
     val cancelled: Boolean? = null,
     val intermediateStops: List<MotisPlace>? = null,
     val legGeometry: MotisGeometry = MotisGeometry(),
+    val notices: List<MotisNotice>? = null,
+    /** Only from a transit service that doesn't send `notices` yet. */
     val alerts: List<MotisAlert>? = null,
     val rental: MotisRental? = null,
     /** Set by our transit service on walks of a step-free plan (apps/transit/src/plan.ts). */
@@ -142,6 +155,7 @@ internal data class MotisStopTime(
     val tripId: String = "",
     val cancelled: Boolean = false,
     val tripCancelled: Boolean = false,
+    val notices: List<MotisNotice>? = null,
 )
 
 @Serializable
@@ -157,6 +171,17 @@ enum class VehicleKind { TRAIN, SUBWAY, TRAM, BUS, FERRY, PLANE, CABLE }
 
 enum class LegKind { WALK, TRANSIT, BIKE, CAR, RENTAL }
 
+/** A service notice of the operator, in its words. */
+data class TransitNotice(
+    val title: String,
+    val text: String? = null,
+    /** When it applies, epoch ms; no `until`: until further notice. */
+    val from: Long? = null,
+    val until: Long? = null,
+    /** About many lines, not about this ride. */
+    val general: Boolean = false,
+)
+
 data class TransitStop(
     val name: String,
     val lngLat: LngLat,
@@ -170,6 +195,8 @@ data class TransitStop(
     val time: Long? = null,
     /** Station containing this platform, when the timetable supplies one. */
     val parentId: String? = null,
+    /** Only about boarding or alighting here ("tram 26 doesn't stop here"). */
+    val notices: List<TransitNotice> = emptyList(),
 )
 
 enum class SeatForecast { MANY_SEATS, FEW_SEATS, STANDING_ONLY }
@@ -222,7 +249,7 @@ data class TransitLeg(
     val stayOn: Boolean = false,
     val intermediateStops: List<TransitStop> = emptyList(),
     val cancelled: Boolean = false,
-    val alerts: List<String> = emptyList(),
+    val notices: List<TransitNotice> = emptyList(),
     /** A walk with steps or an escalator: no step-free way (wheelchair) was found. */
     val steps: Boolean = false,
     /** A walk that couldn't be checked for steps (wheelchair). */
@@ -275,6 +302,7 @@ data class Departure(
     val cancelled: Boolean = false,
     /** Name of the stop/platform group it leaves from (stations have several). */
     val stopName: String,
+    val notices: List<TransitNotice> = emptyList(),
 )
 
 /** `stopName`: of the stop nearest to the point asked for (the query's own place has none). */
@@ -431,10 +459,16 @@ private fun stopOf(p: MotisPlace) = TransitStop(
     trackChanged = !p.track.isNullOrEmpty() && !p.scheduledTrack.isNullOrEmpty() && p.track != p.scheduledTrack,
     cancelled = p.cancelled == true,
     time = parseTime(p.departure ?: p.arrival),
+    notices = noticesOf(p.notices),
 )
 
-private fun alertTexts(alerts: List<MotisAlert>?): List<String> =
-    alerts.orEmpty().mapNotNull { a -> (a.headerText?.takeIf { it.isNotEmpty() } ?: a.descriptionText).orEmpty().trim().takeIf { it.isNotEmpty() } }.distinct()
+private fun noticesOf(notices: List<MotisNotice>?): List<TransitNotice> =
+    notices.orEmpty().map { TransitNotice(it.title, it.text, parseTime(it.from), parseTime(it.until), it.general) }
+
+/** The headlines alone: all a transit service from before `notices` has that can be shown as it is. */
+private fun headlines(alerts: List<MotisAlert>?): List<TransitNotice> =
+    alerts.orEmpty().mapNotNull { a -> (a.headerText?.takeIf { it.isNotEmpty() } ?: a.descriptionText).orEmpty().trim().takeIf { it.isNotEmpty() } }
+        .distinct().map { TransitNotice(it) }
 
 internal fun parseLeg(leg: MotisLeg): TransitLeg {
     val street = STREET_MODES[leg.mode]
@@ -453,7 +487,7 @@ internal fun parseLeg(leg: MotisLeg): TransitLeg {
         stayOn = leg.interlineWithPreviousLeg == true,
         intermediateStops = leg.intermediateStops.orEmpty().map(::stopOf),
         cancelled = leg.cancelled == true,
-        alerts = alertTexts(leg.alerts),
+        notices = if (leg.notices != null) noticesOf(leg.notices) else headlines(leg.alerts),
         steps = leg.steps == true,
         stepsUnchecked = leg.steps != true && leg.stepsUnchecked == true,
         nearbyExit = leg.nearbyExit?.trim()?.takeIf { street == LegKind.WALK && it.isNotEmpty() },
@@ -571,6 +605,7 @@ internal fun parseDepartures(res: MotisStopTimesResponse): List<Departure> = res
         trackChanged = !p.track.isNullOrEmpty() && !p.scheduledTrack.isNullOrEmpty() && p.track != p.scheduledTrack,
         cancelled = st.cancelled || st.tripCancelled,
         stopName = p.name,
+        notices = noticesOf(st.notices),
     )
 }
 

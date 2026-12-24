@@ -233,6 +233,9 @@
     <string name="stopPronunciation">Stop</string>
     <string name="placeVoiceError">Couldn’t play this text. Check that an offline voice for this language is installed in text-to-speech settings.</string>
     <string name="noResults">No results</string>
+    <string name="generalNotices">General notices (%1$s)</string>
+    <string name="noticeSince">Since %1$s</string>
+    <string name="noticeUntil">Until %1$s</string>
     <string name="noRoute">No route found.</string>
     <string name="noSavedPlaces">No saved places yet.</string>
     <string name="noServerText">OpenWebMap is self-hosted: enter the address of your OpenWebMap server in the settings.</string>

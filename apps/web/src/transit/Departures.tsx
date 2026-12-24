@@ -6,6 +6,7 @@ import { useZoneAt } from "../lib/zone.ts";
 import { namesOnePlace } from "../place/saved.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { type Departure, fetchDepartures, fetchTripStops } from "./motis.ts";
+import { GeneralNotices, NoticeLine, Notices } from "./Notices.tsx";
 import { LineChip, LocalTimesNote, TransitAttribution, trackLabel } from "./TransitPanel.tsx";
 import "./tripStops.css";
 
@@ -77,6 +78,7 @@ export function Departures({ lngLat, cardName = "" }: { lngLat: LngLat; cardName
       {state.status === "ready" && state.departures.length ? (
         <>
           <LocalTimesNote times={state.departures.map((d) => [d.expected, timeZone])} />
+          <GeneralNotices notices={state.departures.flatMap((d) => d.notices)} at={lngLat} />
           <ul className="departure-list">
             {state.departures.map((d) => {
               const late = d.delayMin !== undefined && d.delayMin >= 2;
@@ -106,6 +108,7 @@ export function Departures({ lngLat, cardName = "" }: { lngLat: LngLat; cardName
                       <span />
                     )}
                     <Icon name="chevron-right" size={16} />
+                    <NoticeLine notices={d.notices} />
                   </button>
                 </li>
               );
@@ -114,14 +117,24 @@ export function Departures({ lngLat, cardName = "" }: { lngLat: LngLat; cardName
           <TransitAttribution />
         </>
       ) : null}
-      {selected ? <TripStops departure={selected} onClose={() => setSelected(undefined)} /> : null}
+      {selected ? (
+        <TripStops departure={selected} at={lngLat} onClose={() => setSelected(undefined)} />
+      ) : null}
     </section>
   );
 }
 
 type Trip = NonNullable<Awaited<ReturnType<typeof fetchTripStops>>>;
 
-function TripStops({ departure, onClose }: { departure: Departure; onClose: () => void }) {
+function TripStops({
+  departure,
+  at,
+  onClose,
+}: {
+  departure: Departure;
+  at: LngLat;
+  onClose: () => void;
+}) {
   const ref = useRef<HTMLDialogElement>(null);
   const [trip, setTrip] = useState<Trip>();
   const [failed, setFailed] = useState(false);
@@ -178,6 +191,7 @@ function TripStops({ departure, onClose }: { departure: Departure; onClose: () =
         </button>
       </header>
       <div className="trip-stops-body">
+        <Notices notices={departure.notices} at={at} />
         {failed ? (
           <p role="status" className="delay">
             {trip ? t("tripStopsStale") : t("tripStopsUnavailable")}{" "}
