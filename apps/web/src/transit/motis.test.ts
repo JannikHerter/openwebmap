@@ -279,6 +279,24 @@ describe("helpers", () => {
     expect(platformOf({})).toBeUndefined();
   });
 
+  it("leaves out the platform word the label adds", () => {
+    const shown = (track: string) => platformOf({ track });
+    for (const track of ["Gl. 3", "Gl.3", "Gl 3", "Gl3", "GL. 3", "Gleis 3", "Bstg. 3", "BStg. 3"])
+      expect(shown(track)).toBe("3");
+    for (const track of ["Pos. 3", "Stg.3", "Steig3", "Pl. 3", "Plattform 3"])
+      expect(shown(track)).toBe("3");
+    expect(shown("Gl.1a")).toBe("1a");
+    expect(shown("Pos. 8+9")).toBe("8+9");
+    expect(shown("Gl. O")).toBe("O");
+    expect(shown("Bussteig B")).toBe("B");
+    expect(shown("Quai A")).toBe("A");
+    // other texts stay as they are
+    for (const track of ["Gleis", "Gl-ZB", "Post", "PARKPL", "H.1", "Mast1", "SEV 2", "2 (U3)"])
+      expect(shown(track)).toBe(track);
+    expect(platformOf({ track: "Gl. 2", description: "Gleis 2+3" })).toBe("2");
+    expect(platformOf({ track: "Gl. 4", scheduledTrack: "Gl. 3" })).toBe("4");
+  });
+
   it("validates GTFS colours and picks readable text", () => {
     expect(cssColor("FFC82E")).toBe("#ffc82e");
     expect(cssColor("#00a")).toBeUndefined();
