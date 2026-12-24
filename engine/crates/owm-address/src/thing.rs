@@ -1,6 +1,6 @@
 //! What goes in: OSM objects with their tags and shape.
 
-use crate::evidence::is_name;
+use crate::evidence::{is_name, size};
 use crate::geo::Spot;
 
 /// An OSM object: nodes sort before ways before relations, each by number.
@@ -133,7 +133,7 @@ pub fn uses(tags: &Tags) -> Use {
     Use {
         area: (border == Some("administrative") && tags.get("admin_level").is_some() && named)
             || (border == Some("postal_code") && tags.first(&["postal_code", "ref", "name"]).is_some()),
-        settlement: tags.get("place").is_some() && named,
+        settlement: named && tags.get("place").and_then(size).is_some(),
         // not all of `highway` is a road: https://wiki.openstreetmap.org/wiki/Key:highway#Other_highway_features
         road: named
             && tags.get("highway").is_some_and(|h| {

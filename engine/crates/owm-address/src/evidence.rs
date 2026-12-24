@@ -42,8 +42,11 @@ pub struct Area {
     pub id: Id,
     outline: Outline,
     bounds: Bounds,
+    pub middle: Spot,
     pub level: u8,
     pub name: Option<Word>,
+    /// The key of `name` alone: Vienna's `name:pl` "Wiedeń" is the name of its 4th district.
+    pub called: Option<Word>,
     /// The value of a postcode's area.
     pub postcode: Option<Word>,
     /// Keys of all its names.
@@ -72,6 +75,7 @@ pub struct Settlement {
     pub rings: Vec<Vec<Spot>>,
     pub size: Size,
     /// As those of an [`Area`].
+    pub called: Option<Word>,
     pub keys: Vec<Word>,
     pub shown: Vec<Word>,
 }
@@ -255,6 +259,19 @@ pub fn middle(shape: &Shape) -> Option<Spot> {
     }
 }
 
+/// Where an object is asked about, and measured from: its [`middle`]. For the outline of a border or settlement rounded to about 50 m
+/// (in Europe), or to a 64th of its size if that is more: when somebody moves a corner of it by some metres, everything that was
+/// measured from there stays as it was.
+pub fn centre(thing: &Thing) -> Option<Spot> {
+    let (middle, u) = (middle(&thing.shape)?, uses(&thing.tags));
+    let (Shape::Area(rings), true) = (&thing.shape, u.area || u.settlement) else { return Some(middle) };
+    let step =
+        Bounds::of(rings.iter().flatten()).map_or(0, |b| b.size() / 64).max(1 << 13).isolate_highest_one();
+    let round = |v: u32| v.saturating_add(step / 2) / step * step;
+    let rounded = Spot { x: round(middle.x), y: round(middle.y) };
+    Some(if inside(rings, rounded) { rounded } else { middle })
+}
+
 /// The middle of the widest piece of an area along a horizontal line.
 fn across(rings: &[Vec<Spot>], y: u32) -> Option<Spot> {
     let mut cuts: Vec<f64> = Vec::new();
@@ -280,7 +297,8 @@ pub enum RoadUse {
     Never,
 }
 
-fn size(place: &str) -> Option<Size> {
+/// The kind of settlement, of a value of `place`. `None`: a square, a farm's field, an island.
+pub(crate) fn size(place: &str) -> Option<Size> {
     Some(match place {
         "city" => Size::City,
         "town" => Size::Town,
@@ -390,6 +408,10 @@ impl Evidence {
         }
     }
 
+    pub fn settlement(&self, id: Id) -> Option<&Settlement> {
+        self.settlements.binary_search_by_key(&id, |s| s.id).ok().map(|n| &self.settlements[n])
+    }
+
     /// The numbers of the borders around a point, the largest first.
     fn areas_at(&self, p: Spot) -> Vec<u32> {
         if let Some(known) = self.squares.get(&square(p)) {
@@ -402,6 +424,10 @@ impl Evidence {
         });
         around.sort_by_key(|n| (self.areas[*n as usize].level, *n));
         around
+    }
+
+    fn called(&mut self, tags: &Tags) -> Option<Word> {
+        tags.first(&["name"]).map(key).filter(|k| !k.is_empty()).map(|k| self.words.number(&k))
     }
 
     /// Keys of all names, and of those a map shows: `name` and its languages, whole ("Zlín - centrum" isn't "Zlín").
@@ -422,6 +448,7 @@ impl Evidence {
     fn add_area(&mut self, t: &Thing) {
         let Shape::Area(rings) = &t.shape else { return };
         let Some(bounds) = Bounds::of(rings.iter().flatten()) else { return };
+        let Some(middle) = centre(t) else { return };
         let postal = t.tags.get("boundary") == Some("postal_code");
         let level = t.tags.get("admin_level").and_then(|l| l.parse().ok()).unwrap_or(0);
         if !postal && !(2..=11).contains(&level) {
@@ -434,12 +461,15 @@ impl Evidence {
         let postcode = postcode.map(|p| self.words.number(p));
         let country = t.tags.first(&["ISO3166-1:alpha2", "ISO3166-1"]).filter(|_| level == 2 && !postal);
         let name = t.tags.first(&["name"]).map(|n| self.words.number(n));
+        let called = self.called(&t.tags);
         let [keys, shown] = self.keys(&t.tags);
         self.areas.push(Area {
             name,
+            called,
             id: t.id,
             outline: Outline::new(rings),
             bounds,
+            middle,
             level: if postal { 0 } else { level },
             postcode,
             keys,
@@ -450,11 +480,12 @@ impl Evidence {
 
     fn add_settlement(&mut self, t: &Thing) {
         let Some(size) = t.tags.get("place").and_then(size) else { return };
-        let Some(at) = middle(&t.shape) else { return };
+        let Some(at) = centre(t) else { return };
         let rings = if let Shape::Area(rings) = &t.shape { rings.clone() } else { Vec::new() };
+        let called = self.called(&t.tags);
         let [keys, shown] = self.keys(&t.tags);
         let bounds = Bounds::of(rings.iter().flatten().chain([&at])).unwrap_or(Bounds { min: at, max: at });
-        self.settlements.push(Settlement { id: t.id, at, bounds, rings, size, keys, shown });
+        self.settlements.push(Settlement { id: t.id, at, bounds, rings, size, called, keys, shown });
     }
 
     fn add_road(&mut self, t: &Thing) {
@@ -475,7 +506,7 @@ impl Evidence {
     }
 
     fn add_witness(&mut self, t: &Thing) {
-        let Some(at) = middle(&t.shape) else { return };
+        let Some(at) = centre(t) else { return };
         let mut word = |keys: &[&str]| t.tags.first(keys).map(|v| self.words.number(v));
         let number = word(&["addr:housenumber", "addr:conscriptionnumber", "addr:streetnumber"]);
         let street = word(&["addr:street"]);

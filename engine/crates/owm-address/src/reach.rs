@@ -1,7 +1,7 @@
 //! How far a change can be felt. Both ways of not computing everything rest on it: after an edit only the objects
 //! near it are asked again, and a continent is computed in pieces, each from what lies in and around it.
 
-use crate::evidence::{is_name, middle};
+use crate::evidence::{centre, is_name};
 use crate::geo::{Bounds, Spot, units};
 use crate::thing::{Id, Shape, Tags, Thing, uses};
 
@@ -11,6 +11,9 @@ pub const NEAR: f64 = 500.0;
 pub const ALONG: f64 = 5_000.0;
 /// Metres in which the village or town is looked for.
 pub const FAR: f64 = 15_000.0;
+/// Metres from a border's middle in which the settlement is looked for that it is the border of. Half of [`FAR`]: two that could be
+/// it are never farther apart than one of them reaches.
+pub const SEAT: f64 = FAR / 2.0;
 /// Metres in which the middle of a city is looked for inside its border: Berlin is 45 km wide.
 pub const CITY: f64 = 40_000.0;
 
@@ -52,16 +55,26 @@ impl Thing {
     /// An edit that leaves this as it was (a shop's opening hours, a village's population) changes no address but the
     /// object's own, whatever [`Thing::reach`] says.
     pub fn evidence(&self) -> Option<Thing> {
+        let tags = Tags::new(self.read());
+        uses(&self.tags).any().then(|| Thing { id: self.id, tags, shape: self.shape.clone() })
+    }
+
+    /// The tags the rules read.
+    fn read(&self) -> impl Iterator<Item = (&str, &str)> {
         let u = uses(&self.tags);
         let named = u.area || u.settlement || u.road;
-        let read = |k: &str| {
+        let read = move |k: &str| {
             (named && is_name(k))
                 || k.starts_with("addr:")
                 || k.starts_with("ISO3166-1")
                 || matches!(k, "place" | "boundary" | "admin_level" | "highway" | "postal_code" | "ref")
         };
-        let tags = Tags::new(self.tags.iter().filter(|(k, _)| read(k)));
-        u.any().then(|| Thing { id: self.id, tags, shape: self.shape.clone() })
+        self.tags.iter().filter(move |(k, _)| read(k))
+    }
+
+    /// Whether the tags the rules read are the same.
+    pub(crate) fn reads_like(&self, other: &Thing) -> bool {
+        self.read().eq(other.read())
     }
 
     /// Where the addresses of other objects can depend on this one: only objects whose bounds meet it. `None`: nobody's.
@@ -86,7 +99,7 @@ impl Thing {
     /// Where the object's own answer comes from: only things whose reach meets this can change it, however large the object
     /// is. A place is asked about at its middle, a road along its line up to 5 km from the middle.
     pub fn looks_at(&self) -> Option<Bounds> {
-        let at = middle(&self.shape)?;
+        let at = centre(self)?;
         let at = Bounds { min: at, max: at };
         if !uses(&self.tags).road || matches!(self.shape, Shape::Point(_)) {
             return Some(at);
