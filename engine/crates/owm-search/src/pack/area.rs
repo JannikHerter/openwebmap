@@ -35,8 +35,9 @@ pub struct Area {
     pub country: u16,
     /// there are others too
     pub border: bool,
-    /// its header; the blocks follow
+    /// its header, then the best known places (for one or two letters); the other blocks follow
     pub header: Link,
+    pub top: Link,
 }
 
 impl Area {
@@ -77,8 +78,10 @@ pub fn areas(r: &mut Reader) -> Option<Vec<Area>> {
         let places = r.varint()?.try_into().ok()?;
         let country = r.varint()?;
         let header = Link { at, len: r.varint()?.try_into().ok()?, crc: r.u32()? };
+        let top_at = at.checked_add(header.len as u64)?;
+        let top = Link { at: top_at, len: r.varint()?.try_into().ok()?, crc: r.u32()? };
         let (country, border) = ((country >> 1).try_into().ok()?, country & 1 != 0);
-        out.push(Area { bounds, first_id: id, places, country, border, header });
+        out.push(Area { bounds, first_id: id, places, country, border, header, top });
         id = id.checked_add(places)?;
         at = at.checked_add(r.varint()?)?;
     }
@@ -100,8 +103,6 @@ pub struct Header {
     pub first_id: u32,
     pub addresses: Rc<Addresses>,
     pub buckets: Vec<Bucket>,
-    /// the best known places, for one or two letters
-    pub top: Link,
     /// where every place is, by id
     pub points: Link,
     /// every word there is ([`vocabulary`]), for words with typos
@@ -117,14 +118,13 @@ pub struct Header {
 impl Header {
     pub fn parse(bytes: &[u8], area: &Area, shared: &Shared) -> Option<Header> {
         let mut r = Reader(bytes);
-        // the blocks follow the header
-        let mut at = area.header.at.checked_add(area.header.len as u64)?;
+        // the blocks follow the best known places
+        let mut at = area.top.at.checked_add(area.top.len as u64)?;
         let mut link = |r: &mut Reader| -> Option<Link> {
             let l = Link { at, len: r.varint()?.try_into().ok()?, crc: r.u32()? };
             at = at.checked_add(l.len as u64)?;
             Some(l)
         };
-        let top = link(&mut r)?;
         let points = link(&mut r)?;
         let words = link(&mut r)?;
         let mut buckets: Vec<Bucket> = Vec::new();
@@ -156,16 +156,18 @@ impl Header {
             countries.push((country, from_corner(&mut r, 0)?, from_corner(&mut r, 1)?));
         }
         let addresses = addresses(&mut r, shared)?;
-        Some(Header { first_id: area.first_id, addresses, buckets, top, points, words, sheets, common, countries })
+        Some(Header { first_id: area.first_id, addresses, buckets, points, words, sheets, common, countries })
     }
 
     /// The blocks that have the word, or with `prefix` words that start with it.
     pub fn with_word(&self, word: &str, prefix: bool) -> &[Bucket] {
-        let from = self.buckets.partition_point(|b| b.from.as_str() <= word).saturating_sub(1);
-        let to = match prefix {
-            true => self.buckets.partition_point(|b| b.from.as_str() <= word || b.from.starts_with(word)),
-            false => from + 1,
-        };
+        // (a word that is a block's first one isn't in the block before)
+        let mut from = self.buckets.partition_point(|b| b.from.as_str() < word);
+        if self.buckets.get(from).is_none_or(|b| b.from != word) {
+            from = from.saturating_sub(1);
+        }
+        let own = |b: &Bucket| b.from.as_str() <= word || prefix && b.from.starts_with(word);
+        let to = self.buckets.partition_point(own);
         self.buckets.get(from..to).unwrap_or(&[])
     }
 
@@ -244,12 +246,13 @@ pub mod write {
             put_varint(out, v as u64);
         }
         out.extend_from_slice(&a.header.crc.to_le_bytes());
+        put_varint(out, a.top.len as u64);
+        out.extend_from_slice(&a.top.crc.to_le_bytes());
         put_varint(out, bytes);
     }
 
     /// A header's content; the links' places follow from their lengths.
     pub struct Parts<'a> {
-        pub top: Link,
         pub points: Link,
         pub words: Link,
         /// first word, block, primary places
@@ -269,7 +272,6 @@ pub mod write {
             put_varint(out, l.len as u64);
             out.extend_from_slice(&l.crc.to_le_bytes());
         };
-        link(&mut out, &p.top);
         link(&mut out, &p.points);
         link(&mut out, &p.words);
         put_varint(&mut out, p.buckets.len() as u64);

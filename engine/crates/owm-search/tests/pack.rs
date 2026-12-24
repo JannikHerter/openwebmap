@@ -1,17 +1,18 @@
 //! The formats of a pack, written and read again.
 #![cfg(feature = "write")]
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
+use std::rc::Rc;
 use std::sync::Arc;
 
-use owm_search::model::{self, Doc, House, Info, Names};
+use owm_search::model::{self, dec_coord, Doc, House, Info, Names};
 use owm_search::pack::area::{self, Area};
 use owm_search::pack::houses::Sheet;
 use owm_search::pack::houses::write::{SourceHouse, sheet};
 use owm_search::pack::place::write::{FullAddress, Source, Table, put_places};
-use owm_search::pack::place::{Parts, Shared, addresses, places};
-use owm_search::pack::tree::write::{Builder, Pair, Shape, link, pages};
-use owm_search::pack::tree::{Kind, Page, Pages};
+use owm_search::pack::place::{Parts, Rare, Shared, addresses, places};
+use owm_search::pack::tree::write::{Builder, Pair, Shape, below, ends, link, pages, top};
+use owm_search::pack::tree::{self, Branch, Entry, Page, Pages};
 use owm_search::pack::words::{self, Word};
 use owm_store::{Link, Reader};
 
@@ -25,6 +26,7 @@ fn shared() -> Shared {
         name_keys: list(&["default", "de", "fr"]),
         extra_keys: list(&["cuisine"]),
         kv: list(&["highway=residential", "amenity=cafe"]),
+        rare: Rare::default(),
         countries: list(&["lu", "de"]),
         country_terms: vec![list(&["luxemburg", "lu"]), list(&["deutschland", "de"])],
         country_words: Arc::new(vec![list(&["luxemburg", "lu"]), list(&["deutschland", "de"])]),
@@ -36,6 +38,7 @@ fn sources() -> Vec<Source> {
         parts: [Names::new(), Names::new(), names(&[("default", city)]), Names::new(), Names::new()],
         postcode: pc.map(str::to_string),
         country: 0,
+        more: if pc.is_some() { "minett sud".into() } else { String::new() },
     };
     vec![
         Source {
@@ -50,8 +53,10 @@ fn sources() -> Vec<Source> {
             address: address("Esch-sur-Alzette", Some("4001")),
         },
         Source {
-            doc: Doc { lon: -61_000_000, lat: 496_000_000, importance: 0.0, kv: 1, kind: 8, flags: 0, country: 0 },
+            doc: Doc { lon: -61_000_000, lat: 496_000_000, importance: 0.0, kv: 2, kind: 8, flags: 0, country: 0 },
             info: Info {
+                k: "craft".into(),
+                v: "tinsmith".into(),
                 n: names(&[("default", "Café Süd")]),
                 s: Some(names(&[("default", "Grand-Rue")])),
                 hn: Some("12a".into()),
@@ -94,6 +99,8 @@ fn places_come_back_as_they_were() {
         assert_eq!((&info.o, &info.x, info.h, &info.pts), (&s.info.o, &s.info.x, s.info.h, &s.info.pts));
         assert_eq!(info.pc, s.address.postcode);
         assert_eq!(info.cc, "LU");
+        // (the second one's kind isn't in the shared table)
+        assert_eq!((&*info.k, &*info.v), [("highway", "residential"), ("craft", "tinsmith")][i]);
         assert_eq!(parts.get(info.a[2]), Some(&s.address.parts[2]));
         match (info.e, s.info.e) {
             (Some(a), Some(b)) => assert!(a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-6)),
@@ -104,6 +111,8 @@ fn places_come_back_as_they_were() {
     // found by its names, in one word too, and by its address
     assert!(back[0].named("eglise", false) && back[0].named("kirchstr", true) && !back[0].named("kirchstr", false));
     assert!(back[0].addressed("esch", false) && back[0].addressed("4001", false));
+    // … and by words that no answer shows
+    assert!(back[0].addressed("minett", false) && back[0].addressed("sud", false));
     // ("ue" is folded to "u", as in "Muenchen")
     assert!(back[1].addressed("grandru", false) && !back[1].named("grandru", true));
 }
@@ -172,7 +181,7 @@ fn areas_are_what_the_lines_cut() {
     let all = [-20_000, 0, 60_000, 100_000];
     area::write::put_all(&mut out, all, true);
     let link = |len| Link { at: 0, len, crc: 7 };
-    let one = Area { bounds: [-20_000, 0, 11_000, 100_000], places: 5, country: 3, header: link(10), ..Area::default() };
+    let one = Area { bounds: [-20_000, 0, 11_000, 100_000], places: 5, country: 3, header: link(10), top: link(6), ..Area::default() };
     let two = Area { bounds: [11_000, 0, 60_000, 4_000], first_id: 5, places: 2, border: true, header: link(20), ..one };
     let three = Area { bounds: [11_000, 4_000, 60_000, 100_000], first_id: 7, places: 1, header: link(1), ..one };
     area::write::put_line(&mut out, all, 0, 11_000);
@@ -181,8 +190,11 @@ fn areas_are_what_the_lines_cut() {
     area::write::put_area(&mut out, &two, 50);
     area::write::put_area(&mut out, &three, 60);
     let back = area::areas(&mut Reader(&out)).unwrap();
-    let at = |a: Area, at| Area { header: Link { at, ..a.header }, ..a };
-    assert_eq!(back, [one, at(two, 1000), at(three, 1050)]);
+    let at = |a: Area, at| {
+        let top = Link { at: at + a.header.len as u64, ..a.top };
+        Area { header: Link { at, ..a.header }, top, ..a }
+    };
+    assert_eq!(back, [at(one, 0), at(two, 1000), at(three, 1050)]);
     // damaged: no endless cutting, no crash
     for i in 0..out.len() {
         for v in [0, 1, 2, 0x7F, 0x80, 0xFF] {
@@ -240,12 +252,24 @@ fn the_tree_finds_what_a_look_at_every_word_finds() {
     let (words, pairs) = pairs();
     // less important with a higher number, many alike
     let rank = |p: u32| (p / 10) as u64 * 10_000 + p as u64;
-    for shape in [Shape { node: 64, leaf: 20, part: 30, word: 100_000 }, Shape { node: 64, leaf: 128, part: 128, word: 300 }] {
-        let mut b = Builder::build(&words, shape, &rank, pairs.clone());
+    let place_at = |p: u32| ((p * 7919 % 3000) as i32 * 100_000, (p * 104_729 % 2900) as i32 * 100_000);
+    for (flat, leaf, part, word) in [(0, 20, 30, 100_000), (300, 20, 30, 100_000), (300, 128, 128, 300)] {
+        let shape = Shape { node: 64, flat, leaf, part, word };
+        let mut b = Builder::build(&words, shape, &rank, &place_at, pairs.clone());
         assert!(b.entries.windows(2).all(|e| e[0].key < e[1].key));
-        // (the block's number stands for its place)
-        let links: Vec<Link> = (0..b.blocks.len()).map(|i| Link { at: i as u64, len: 1, crc: 0 }).collect();
-        link(&mut b.entries, &links);
+        // the last block first, as in the file; `below`: what each block says is below it
+        let ends = ends(&b.entries);
+        let (mut at, mut block_at) = (0u64, HashMap::new());
+        let mut below_of: HashMap<u64, Vec<u8>> = HashMap::new();
+        for i in (0..b.entries.len()).rev() {
+            below_of.insert(at, below(&b.entries, &ends, i, at));
+            let len = 1000 + i as u32 * 37 % 3000;
+            link(&mut b.entries, &ends, i, Link { at, len, crc: 0 });
+            block_at.insert(at, i);
+            at += len as u64;
+        }
+        let root = top(&b.entries, 2);
+        assert_eq!(root.iter().map(|e| e.key.as_str()).collect::<Vec<_>>(), ["a", "h"]);
         let pages: Vec<(String, Page)> = pages(&b.entries, 400)
             .into_iter()
             .map(|(k, p)| {
@@ -261,6 +285,7 @@ fn the_tree_finds_what_a_look_at_every_word_finds() {
         }
         asked.insert("zzz");
         asked.insert("hauptx");
+        let (mut by_nodes, mut large, mut cells) = (0, 0, 0);
         for word in asked {
             for prefix in [false, true] {
                 let fits = |w: &str| w == word || prefix && w.starts_with(word);
@@ -268,21 +293,29 @@ fn the_tree_finds_what_a_look_at_every_word_finds() {
                     pairs.iter().filter(|p| fits(&words[p.0 as usize])).map(|p| p.1).collect();
                 want.sort_unstable();
                 want.dedup();
-                let mut i = index.page_of(word).unwrap();
-                let mut found = pages[i].1.branch(word, prefix, i + 1 == pages.len());
-                while found.open {
-                    i += 1;
-                    let more = pages[i].1.branch(word, prefix, i + 1 == pages.len());
-                    if more.below.is_empty() {
-                        break;
-                    }
-                    found.complete &= more.complete;
-                    found.pairs = found.pairs.or(more.pairs);
-                    found.open = more.open;
-                    found.below.extend(more.below);
+                let (i, more) = index.of_word(word).unwrap();
+                let mut found = pages[i].1.branch(word, prefix);
+                let is_large = prefix && found.is_large(word);
+                for (_, page) in pages[i + 1..].iter().take(if prefix && !is_large { more } else { 0 }) {
+                    found.go_on(page.branch(word, prefix));
                 }
-                let of = |entries: &[owm_search::pack::tree::Entry]| -> BTreeSet<u32> {
-                    let places = entries.iter().flat_map(|e| &b.blocks[e.link.at as usize]).copied();
+                // a part's places are where it says
+                for e in &found.below {
+                    for p in &b.blocks[block_at[&e.link.at]] {
+                        let (lon, lat) = place_at(*p);
+                        let km = e.distance(dec_coord(lon), dec_coord(lat));
+                        assert!(km.is_none_or(|km| km == 0.0), "{word:?} {km:?}");
+                        cells += km.is_some() as usize;
+                    }
+                }
+                // the nodes say the same as the pages, with all of them loaded
+                let load = |e: &Entry| Ok::<_, ()>(Some(Rc::new(tree::below(e, &below_of[&e.link.at]).unwrap())));
+                if let Some(b) = Branch::from_nodes(Rc::new(root.clone()), word, prefix, load).unwrap() {
+                    assert_eq!(b, found, "{word:?} {prefix}");
+                    by_nodes += 1;
+                }
+                let of = |entries: &[Entry]| -> BTreeSet<u32> {
+                    let places = entries.iter().flat_map(|e| &b.blocks[block_at[&e.link.at]]).copied();
                     // (as the reader does: by the place's own words)
                     places.filter(|p| want.binary_search(p).is_ok()).collect()
                 };
@@ -298,20 +331,20 @@ fn the_tree_finds_what_a_look_at_every_word_finds() {
                 if found.complete {
                     assert_eq!(all, want.iter().copied().collect(), "{word:?} {prefix}");
                 } else {
-                    assert!(shape.word == 300);
+                    // some words have too many places for the second shape, some prefixes too much below
+                    assert!(shape.word == 300 || is_large);
                 }
+                large += is_large as usize;
                 if let Some(n) = found.pairs {
                     let all = pairs.iter().filter(|p| fits(&words[p.0 as usize])).count();
                     assert_eq!(n as usize, all, "{word:?} {prefix}");
                 }
-                // the bytes of what is below, also from the node alone
-                let first = &pages[index.page_of(word).unwrap()].1;
-                let b1 = first.branch(word, prefix, true);
-                if prefix && own_node {
-                    assert_eq!(b1.bytes as usize, found.below.len(), "{word:?}");
-                    assert!(matches!(found.chain.last().unwrap().kind, Kind::Node { .. }));
+                if own_node && !is_large {
+                    assert_eq!(found.bytes, found.below.iter().map(|e| e.link.len as u64).sum::<u64>(), "{word:?}");
                 }
             }
         }
+        // (one-letter words' own blocks aren't in the root's list, but in the node's)
+        assert!(by_nodes > 500 && large > 0 && (part > 100 || cells > 1000), "{by_nodes} {large} {cells}");
     }
 }

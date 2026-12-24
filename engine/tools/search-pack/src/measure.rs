@@ -16,7 +16,7 @@ use owm_store::{Job, PackId, Range, Step, Store, TRAILER, Trailer, merge};
 use serde_json::{Value, json};
 
 /// Ranges at most so far apart are loaded with one request (contract, section 5).
-const GAP: u64 = 8 << 10;
+const GAP: u64 = 2 << 10;
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Traffic {
@@ -53,6 +53,8 @@ pub struct Host {
     pub by_section: BTreeMap<String, (usize, usize)>,
     /// prints each round trip
     trace: bool,
+    /// what each round trip of the last requests was for: sections and their kB
+    trips: Vec<BTreeMap<String, usize>>,
 }
 
 impl Host {
@@ -63,7 +65,7 @@ impl Host {
         let root = Trailer::parse(&tail).ok_or_else(|| io::Error::other("no pack"))?.root;
         let store = Rc::new(Store::new(budget));
         let id = store.open(len, root);
-        Ok(Host { file, len, root, store, id, pack: SearchPack::new(id, limits), by_section: BTreeMap::new(), trace: false })
+        Ok(Host { file, len, root, store, id, pack: SearchPack::new(id, limits), by_section: BTreeMap::new(), trace: false, trips: Vec::new() })
     }
 
     fn read(&self, r: Range) -> io::Result<Vec<u8>> {
@@ -76,6 +78,7 @@ impl Host {
     /// Requests sent at the same moment: they load together. A path with its query, each.
     pub fn round(&mut self, requests: &[String]) -> io::Result<(Vec<(u16, String)>, Traffic)> {
         let mut t = Traffic::default();
+        self.trips.clear();
         let store = self.store.clone();
         let mut jobs: Vec<Request> = requests
             .iter()
@@ -127,6 +130,7 @@ impl Host {
                 let e = now.entry(name).or_default();
                 *e = (e.0 + 1, e.1 + r.len);
             }
+            self.trips.push(now.iter().map(|(k, v)| (k.to_string(), v.1)).collect());
             if self.trace {
                 println!("  load {}: {now:?}", t.round_trips);
             }
@@ -244,6 +248,8 @@ pub fn typing(file: &Arc<File>, queries: &[Query], limits: Limits, worst: usize)
     let mut sections: BTreeMap<String, (usize, usize)> = BTreeMap::new();
     let mut slow: Vec<(usize, usize, String)> = Vec::new();
     let mut opened = Vec::new();
+    // what the round trips of a letter load, one after the other: how often, and their bytes
+    let mut chains: BTreeMap<String, (usize, usize)> = BTreeMap::new();
     // the answers must not depend on what was loaded before (contract, section 2)
     let mut changed: Vec<&str> = Vec::new();
     for q in queries.iter().filter(|q| TYPED.contains(&q.category.as_str())) {
@@ -270,6 +276,10 @@ pub fn typing(file: &Arc<File>, queries: &[Query], limits: Limits, worst: usize)
                 first.push(t);
             } else {
                 keys[0].push(t);
+                let trips: Vec<String> =
+                    host.trips.iter().map(|t| t.keys().map(String::as_str).collect::<Vec<_>>().join("+")).collect();
+                let e = chains.entry(trips.join(" > ")).or_default();
+                *e = (e.0 + 1, e.1 + t.bytes);
                 by_category.entry(&q.category).or_default().push(t);
                 slow.push((t.round_trips, t.bytes, format!("{} {typed:?}", q.id)));
             }
@@ -310,6 +320,12 @@ pub fn typing(file: &Arc<File>, queries: &[Query], limits: Limits, worst: usize)
             over(&|t| t.round_trips > 1),
             over(&|t| t.bytes > 50_000)
         );
+    }
+    println!("what the round trips of a further letter load (letters, kB each)");
+    let mut chains: Vec<_> = chains.into_iter().collect();
+    chains.sort_by_key(|c| std::cmp::Reverse(c.1.0));
+    for (chain, (n, bytes)) in chains.iter().take(20) {
+        println!("  {n:>5} {:>7.1}  {chain}", *bytes as f64 / 1000.0 / *n as f64);
     }
     println!("a whole search, by section (blocks, kB)");
     for (k, (n, bytes)) in sections {

@@ -10,6 +10,8 @@
 
 #[cfg(feature = "build")]
 mod build;
+#[cfg(feature = "build")]
+mod context;
 mod measure;
 
 use std::fs::File;
@@ -35,6 +37,9 @@ fn limits(args: &[String]) -> Limits {
         like: number(args, "--like", d.like),
         alone: number(args, "--alone", d.alone),
         together: number(args, "--together", d.together),
+        anywhere: number(args, "--anywhere", d.anywhere),
+        typo_areas: number(args, "--typo-areas", d.typo_areas),
+        parts: number(args, "--parts", d.parts),
         typing_areas: number(args, "--typing-areas", d.typing_areas),
         named_areas: number(args, "--named-areas", d.named_areas),
         streets: number(args, "--streets", d.streets),
@@ -60,12 +65,15 @@ fn main() -> std::io::Result<()> {
                 top: number(&args, "--top", d.top),
                 shape: owm_search::pack::tree::write::Shape {
                     node: number(&args, "--node", d.shape.node),
+                    flat: number(&args, "--flat", d.shape.flat),
                     leaf: number(&args, "--leaf", d.shape.leaf),
                     part: number(&args, "--part", d.shape.part),
                     word: number(&args, "--word", d.shape.word),
                 },
                 country: number(&args, "--country", d.country),
                 page: number(&args, "--page", d.page),
+                kind: number(&args, "--kind", d.kind),
+                letters: number(&args, "--letters", d.letters),
             };
             let index = PathBuf::from(arg(&args, "--index").expect("--index DIR"));
             let out = PathBuf::from(arg(&args, "--out").expect("--out FILE"));

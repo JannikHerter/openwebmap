@@ -851,6 +851,7 @@ dependencies = [
  "owm-search",
  "owm-store",
  "serde_json",
+ "tantivy",
 ]
 
 [[package]]

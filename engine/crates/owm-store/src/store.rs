@@ -275,6 +275,14 @@ impl Store {
         self.at(id, s.dir.checked_add(link.at), link.len as usize, what)
     }
 
+    /// The block a link refers to if it is loaded; doesn't ask for it. For a reader that knows two
+    /// ways to the same data and takes the one that needs no round trip.
+    pub fn loaded(&self, id: PackId, section: &str, link: Link) -> Option<Block> {
+        let root = self.root(id).ok()?;
+        let s = root.section(section).filter(|s| s.kind == Kind::Linked)?;
+        self.cached(id, s.dir.checked_add(link.at)?)
+    }
+
     /// A sheet by its number (`Kind::Sheets`); `Ok(None)` past the last one.
     pub fn sheet(&self, id: PackId, section: &str, number: u32) -> Result<Option<Block>, Stop> {
         let root = self.root(id)?;

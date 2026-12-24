@@ -6,6 +6,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
+use crate::context::Context;
 use openwebmap_geocoder::engine::Engine;
 use owm_search::model::{self, Doc, House, Info, Meta, Names, tile};
 use owm_search::pack::area::{Area, tag_word, write as area_write};
@@ -14,8 +15,8 @@ use owm_search::pack::houses::IN_SHEET;
 use owm_search::pack::place::write::{FullAddress, Source, Table, put_places, put_string};
 use owm_search::pack::place::{Shared, postcode_words};
 use owm_search::pack::tree;
-use owm_search::pack::tree::write::{Builder, Pair, Shape, link, pages};
-use owm_search::pack::tree::{KINDS, Pages, country_word, kind_word};
+use owm_search::pack::tree::write::{Builder, Pair, Shape, below, ends, link, pages, top};
+use owm_search::pack::tree::{KINDS, Pages, country_word, kind_word, write_entries};
 use owm_search::pack::words::{AREAS, Word, write as write_words};
 use owm_search::pack::VERSION;
 use owm_search::text;
@@ -29,7 +30,7 @@ pub struct Options {
     pub area: usize,
     /// pairs of a block of an area
     pub bucket: usize,
-    /// a word that more places of an area have lists only half as many
+    /// places of an area at most that a word lists (more if nothing else lists them)
     pub common: usize,
     /// best known places of an area for one or two letters
     pub top: usize,
@@ -37,6 +38,10 @@ pub struct Options {
     /// share of a country's places in its own part of the tree
     pub country: f64,
     pub page: usize,
+    /// places a key=value has at least to stand in the root
+    pub kind: usize,
+    /// one-letter nodes of the tree that stand in the root
+    pub letters: usize,
 }
 
 impl Default for Options {
@@ -46,11 +51,13 @@ impl Default for Options {
             threads: 2,
             area: 10_500,
             bucket: 150,
-            common: 200,
+            common: 450,
             top: 96,
-            shape: Shape { node: 64, leaf: 128, part: 128, word: 1024 },
+            shape: Shape { node: 64, flat: 2048, leaf: 128, part: 128, word: 4096 },
             country: 0.08,
             page: 4096,
+            kind: 300,
+            letters: 640,
         }
     }
 }
@@ -92,6 +99,7 @@ struct Input<'a> {
     /// the pack's id, and the first house's index
     ids: Vec<u32>,
     houses: HashMap<u32, u64>,
+    context: Context,
 }
 
 impl Input<'_> {
@@ -103,8 +111,9 @@ impl Input<'_> {
         self.e.doc(self.docs[i as usize]).and_then(|d| self.e.info(&d)).unwrap_or_default()
     }
 
-    fn address(&self, info: &Info, d: &Doc) -> FullAddress {
+    fn address(&self, i: u32, info: &Info, d: &Doc) -> FullAddress {
         FullAddress {
+            more: self.context.of(i).to_string(),
             parts: info.a.map(|p| if p == 0 { Names::new() } else { self.e.part(p).unwrap_or_default() }),
             postcode: info.pc.clone(),
             country: self.countries[d.country as usize],
@@ -115,7 +124,7 @@ impl Input<'_> {
     fn source(&self, i: u32) -> Source {
         let (mut doc, mut info) = (self.doc(i), self.info(i));
         doc.importance = self.e.importance(&doc) as f32;
-        let address = self.address(&info, &doc);
+        let address = self.address(i, &info, &doc);
         doc.kv = self.kv[doc.kv as usize];
         info.h = info.h.and_then(|h| Some((*self.houses.get(&i)?, h.1)));
         Source { doc, info, address }
@@ -261,11 +270,18 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
         countries: vec![0; country_count.len()],
         ids: vec![0; docs.len()],
         houses: HashMap::new(),
+        context: crate::context::read(&e, &docs)?,
         docs,
     };
+    log(&input.context.note());
+    // (the others stand with their places)
+    let (kv_list, rare) = kv_list.split_at(kv_list.iter().take_while(|i| kv_count[**i] as usize >= o.kind).count());
+    log(&format!("{} kinds of places, {} rare ones", kv_list.len(), rare.len()));
+    input.kv.fill(kv_list.len() as u32);
     for (new, old) in kv_list.iter().enumerate() {
         input.kv[*old] = new as u32;
     }
+    let kinds: Vec<String> = kv_list.iter().map(|i| e.meta.kv[*i].clone()).collect();
     for (new, old) in country_list.iter().enumerate() {
         input.countries[*old] = new as u16;
     }
@@ -350,6 +366,7 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
     let shared = Shared {
         name_keys: by_use(name_keys),
         extra_keys: by_use(extra_keys),
+        kv: kinds.clone(),
         ..Shared::default()
     };
 
@@ -534,32 +551,61 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
 
     // the tree
     let rank = |i: u32| (!importance[i as usize].to_bits() as u64) << 32 | input.ids[i as usize] as u64;
-    let b = Builder::build(&words, o.shape, &rank, pairs);
+    let mut at = vec![(0, 0); n];
+    for (_, lon, lat, i) in &points {
+        at[*i as usize] = (*lon, *lat);
+    }
+    let place_at = |i: u32| at[i as usize];
+    let b = Builder::build(&words, o.shape, &rank, &place_at, pairs);
     let (mut entries, blocks) = (b.entries, b.blocks);
     let mut notes = Vec::new();
     let listed: usize = plans.iter().flat_map(|p| &p.buckets).map(|b| b.1.len()).sum();
     notes.push(format!("{n} places, each {:.2} times in the areas", listed as f64 / n as f64));
     log(&format!("{} blocks in the tree", entries.len()));
     w.section("tree", VERSION, Kind::Linked, Codec::Deflate);
-    let mut links = Vec::with_capacity(blocks.len());
     let (mut raw, mut stored) = (0u64, 0u64);
+    // from the last one to the first: a node names the blocks below it
+    let ends = ends(&entries);
+    let is_node: Vec<bool> = entries.iter().map(|e| matches!(e.kind, tree::Kind::Node { .. })).collect();
+    let mut left = blocks.len();
     in_order(
         blocks.len().div_ceil(16),
         o.threads,
         |k| {
-            let list = &blocks[k * 16..(k * 16 + 16).min(blocks.len())];
-            list.iter().map(|places| tree_block(&input, places, &shared, &packer)).collect::<Vec<_>>()
+            let to = blocks.len() - k * 16;
+            (to.saturating_sub(16)..to)
+                .rev()
+                .map(|i| {
+                    let mut places = tree_block(&input, &blocks[i], &shared);
+                    if !is_node[i] {
+                        places.insert(0, 0);
+                    }
+                    let len = places.len() as u64;
+                    (len, if is_node[i] { places } else { packer.pack(&places) })
+                })
+                .collect::<Vec<_>>()
         },
         |_, list| {
-            for (r, packed) in list {
-                raw += r;
-                stored += packed.len() as u64;
-                links.push(w.linked_packed(&packed)?);
+            for (len, mut block) in list {
+                left -= 1;
+                raw += len;
+                if is_node[left] {
+                    let below = below(&entries, &ends, left, stored);
+                    let mut all = Vec::with_capacity(below.len() + block.len() + 5);
+                    put_varint(&mut all, below.len() as u64);
+                    all.extend(below);
+                    all.extend(block);
+                    raw += all.len() as u64 - len;
+                    block = packer.pack(&all);
+                }
+                let l = w.linked_packed(&block)?;
+                assert_eq!(l.at, stored);
+                stored += block.len() as u64;
+                link(&mut entries, &ends, left, l);
             }
             Ok(())
         },
     )?;
-    link(&mut entries, &links);
     let own = |e: &str| !e.starts_with(|c: char| ('\u{E000}'..'\u{F900}').contains(&c));
     let of_countries: u64 = entries.iter().filter(|e| !own(&e.key)).map(|e| e.link.len as u64).sum();
     sections.push(("tree", raw, stored));
@@ -567,7 +613,7 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
     for (what, countries) in [("words", false), ("words of countries, kinds", true)] {
         for (kind, is) in [
             ("nodes", (|k| matches!(k, tree::Kind::Node { .. })) as fn(&tree::Kind) -> bool),
-            ("leaves", |k| matches!(k, tree::Kind::Leaf(_))),
+            ("leaves", |k| matches!(k, tree::Kind::Leaf { .. })),
             ("parts", |k| matches!(k, tree::Kind::Part { .. })),
         ] {
             let (mut count, mut places, mut bytes, mut areas) = (0u64, 0u64, 0u64, 0u64);
@@ -652,7 +698,7 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
         place_languages: e.meta.place_languages.clone(),
         countries: codes.iter().map(|cc| (cc.clone(), names(cc))).collect(),
         country_codes: codes,
-        kv: kv_list.iter().map(|i| e.meta.kv[*i].clone()).collect(),
+        kv: kinds,
         docs: n as u64,
         housenumbers: n_houses,
         data_timestamp: e.meta.data_timestamp.clone(),
@@ -669,9 +715,18 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
             put_string(&mut head, k);
         }
     }
+    let letters = top(&entries, o.letters);
+    let mut nodes = Vec::new();
+    let before = letters.first().map_or(0, |e| e.link.at + e.link.len as u64);
+    put_varint(&mut nodes, before);
+    write_entries(&mut nodes, &letters, before);
     let at = [json.len(), area_list.len()];
     head.extend(&area_list);
+    head.extend(&nodes);
     tree_pages.write(&mut head);
+    for (what, bytes) in [("countries, kinds", &json), ("areas", &area_list), ("one-letter nodes", &nodes)] {
+        notes.push(format!("root, {what}: {} bytes, {} on their own", bytes.len(), packer.pack(bytes).len()));
+    }
     word_pages.write(&mut head);
     let packed = packer.pack(&head);
     sections.push(("with the root", head.len() as u64, packed.len() as u64));
@@ -776,12 +831,18 @@ fn plan<I: Iterator<Item = u32>>(
         if group.len() > o.common && !word.starts_with('\u{1}') {
             let mut others: Vec<(u32, bool)> = group.iter().copied().filter(|g| !g.1).collect();
             others.sort_by(|a, b| better(a.0, b.0));
-            if others.len() > o.common / 2 {
+            if others.len() > o.common {
                 common.push(word.to_string());
             }
-            others.truncate(o.common / 2);
+            others.truncate(o.common);
             group.retain(|g| g.1);
             group.extend(others);
+        }
+        // (a word with several blocks has them for itself: `Header::with_word`)
+        if group.len() > o.bucket {
+            let blocks = group.len().div_ceil(o.bucket);
+            buckets.extend(group.chunks(group.len().div_ceil(blocks)).map(|c| (word.to_string(), c.to_vec())));
+            continue;
         }
         match buckets.last_mut() {
             Some((_, b)) if b.len() + group.len() <= o.bucket => b.extend(group),
@@ -853,13 +914,14 @@ fn write_area(
     }
     let mut counts: Vec<(&FullAddress, u32)> = counts.into_iter().collect();
     counts.sort_by(|a, b| {
-        let key = |a: &FullAddress| (a.parts.clone(), a.postcode.clone(), a.country);
+        let key = |a: &FullAddress| (a.parts.clone(), a.postcode.clone(), a.country, a.more.clone());
         b.1.cmp(&a.1).then_with(|| key(a.0).cmp(&key(b.0)))
     });
     for (a, n) in &counts {
         table.add(a);
         let mut own: Vec<String> = a.parts.iter().flat_map(|p| p.values()).flat_map(|n| text::words(n)).collect();
         own.extend(a.postcode.iter().flat_map(|p| postcode_words(p)));
+        own.extend(a.more.split_whitespace().map(str::to_string));
         own.sort_unstable();
         own.dedup();
         for w in own {
@@ -889,6 +951,7 @@ fn write_area(
         _ => best.iter().map(|(i, _)| &sources[i]).map(|s| (s.address.country, s.doc.lon, s.doc.lat)).collect(),
     };
     let country = countries.iter().max_by_key(|c| (*c.1, std::cmp::Reverse(*c.0))).map_or(0, |c| *c.0);
+    let (top, top_link) = block(&best);
     let area = Area {
         bounds: p.cell.bounds,
         first_id: p.first_id,
@@ -896,8 +959,8 @@ fn write_area(
         country,
         border: countries.len() > 1,
         header: Link::default(),
+        top: top_link,
     };
-    let (top, top_link) = block(&best);
     let mut buckets = Vec::new();
     let mut blocks = Vec::new();
     for (word, places) in &p.buckets {
@@ -930,7 +993,6 @@ fn write_area(
     let header = area_write::header(
         &area,
         &area_write::Parts {
-            top: top_link,
             points: points_link,
             words: words_link,
             buckets: &buckets,
@@ -955,7 +1017,8 @@ fn write_area(
     }
 }
 
-fn tree_block(input: &Input, places: &[u32], shared: &Shared, packer: &Packer) -> (u64, Vec<u8>) {
+/// A block's places, without what is below it.
+fn tree_block(input: &Input, places: &[u32], shared: &Shared) -> Vec<u8> {
     let sources: Vec<(u32, Source)> = places.iter().map(|i| (input.ids[*i as usize], input.source(*i))).collect();
     let mut table = Table::default();
     let mut list: Vec<(u32, bool, &Source)> = sources.iter().map(|(id, s)| (*id, false, s)).collect();
@@ -966,5 +1029,5 @@ fn tree_block(input: &Input, places: &[u32], shared: &Shared, packer: &Packer) -
     let mut out = Vec::new();
     table.write(&mut out, shared);
     put_places(&mut out, shared, &list, |a| table.id(a));
-    (out.len() as u64, packer.pack(&out))
+    out
 }

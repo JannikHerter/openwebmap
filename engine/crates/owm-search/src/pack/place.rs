@@ -9,7 +9,7 @@
 use std::cell::OnceCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use owm_store::Reader;
 
@@ -49,8 +49,9 @@ struct PartOf {
 
 #[derive(Debug, Default)]
 struct Address {
-    /// locality, district, city, county, state: their place in `parts` + 1 (0: none)
-    parts: [u32; 5],
+    /// locality, district, city, county, state, and further words that it is found by: their
+    /// place in `parts` + 1 (0: none)
+    parts: [u32; 6],
     /// ("": none)
     postcode: String,
     postcode_words: OnceCell<Vec<String>>,
@@ -152,6 +153,12 @@ impl Place {
             || self.words().name.iter().any(|w| about(word, w, max, typing).is_some())
     }
 
+    /// The word is within `max` edits a word of its address.
+    pub fn addressed_about(&self, word: &str, max: u8) -> bool {
+        let fits = |w: &String| about(word, w, max, false).is_some();
+        self.words().street.iter().any(fits) || self.table.has(self.address, &fits)
+    }
+
     /// A word of its address is this one, or starts with it.
     pub fn addressed(&self, word: &str, prefix: bool) -> bool {
         let fits = |w: &String| w == word || prefix && w.starts_with(word);
@@ -160,7 +167,7 @@ impl Place {
 
     /// Everything about it, as the server's index has it. `None` if the pack is damaged.
     pub fn info(&self, shared: &Shared, parts: &mut Parts) -> Option<Info> {
-        let (k, v) = shared.kv.get(self.doc.kv as usize)?.split_once('=')?;
+        let (k, v) = shared.kv(self.doc.kv)?;
         let names = |list: &Keyed, keys: &[String]| -> Option<Names> {
             list.iter().map(|(k, n)| Some((keys.get(*k as usize)?.clone(), n.clone()))).collect()
         };
@@ -233,12 +240,48 @@ pub struct Shared {
     pub name_keys: Vec<String>,
     /// the keys of `Info.x`
     pub extra_keys: Vec<String>,
-    /// "key=value"
+    /// "key=value", those that many places have
     pub kv: Vec<String>,
+    pub rare: Rare,
     /// country codes, and the folded names by which a place's country is found
     pub countries: Vec<String>,
     pub country_terms: Vec<Vec<String>>,
     pub country_words: Arc<Vec<Vec<String>>>,
+}
+
+impl Shared {
+    /// A place's key and value by `Doc.kv`.
+    pub fn kv(&self, number: u32) -> Option<(&str, &str)> {
+        let i = number as usize;
+        let kv = self.kv.get(i).map(String::as_str);
+        kv.or_else(|| self.rare.get(i.checked_sub(self.kv.len())?))?.split_once('=')
+    }
+}
+
+/// The other "key=value", as they turn up in blocks: thousands that only a few places have each.
+/// Their numbers follow those of `Shared::kv`, and no answer depends on which one gets which.
+#[derive(Clone, Debug, Default)]
+pub struct Rare {
+    // (locks, because the writer's threads share the tables)
+    slots: [OnceLock<String>; 16],
+    more: OnceLock<Box<Rare>>,
+}
+
+impl Rare {
+    fn get(&self, i: usize) -> Option<&str> {
+        match self.slots.get(i) {
+            Some(s) => s.get().map(String::as_str),
+            None => self.more.get()?.get(i - self.slots.len()),
+        }
+    }
+
+    fn number(&self, kv: &str) -> usize {
+        let there = |s: &OnceLock<String>| s.get_or_init(|| kv.to_string()) == kv;
+        match self.slots.iter().position(there) {
+            Some(i) => i,
+            None => self.slots.len() + self.more.get_or_init(Box::default).number(kv),
+        }
+    }
 }
 
 pub(crate) fn string(r: &mut Reader) -> Option<String> {
@@ -276,7 +319,7 @@ pub fn addresses(r: &mut Reader, shared: &Shared) -> Option<Rc<Addresses>> {
     }
     for _ in 0..r.count()? {
         let country = r.count()?.try_into().ok()?;
-        let mut parts = [0; 5];
+        let mut parts = [0; 6];
         for p in &mut parts {
             *p = r.count()?.try_into().ok()?;
             if *p as usize > out.parts.len() {
@@ -347,6 +390,10 @@ pub fn places(
             words: OnceCell::new(),
         });
     }
+    // (the number after the last one says that it stands here)
+    for p in out.iter_mut().filter(|p| p.doc.kv as usize == shared.kv.len()) {
+        p.doc.kv += shared.rare.number(&string(r)?) as u32;
+    }
     for p in &mut out {
         p.names = keyed(r, shared.name_keys.len())?;
     }
@@ -410,6 +457,9 @@ pub mod write {
         pub parts: [Names; 5],
         pub postcode: Option<String>,
         pub country: u16,
+        /// further words that the place is found by and that no answer shows, with spaces
+        /// between them
+        pub more: String,
     }
 
     pub fn put_string(out: &mut Vec<u8>, s: &str) {
@@ -432,7 +482,7 @@ pub mod write {
     pub struct Table {
         parts: Vec<Names>,
         part_ids: HashMap<Names, usize>,
-        list: Vec<([usize; 5], FullAddress)>,
+        list: Vec<([usize; 6], FullAddress)>,
         ids: HashMap<FullAddress, usize>,
     }
 
@@ -441,8 +491,10 @@ pub mod write {
             if let Some(i) = self.ids.get(a) {
                 return *i;
             }
-            let mut parts = [0; 5];
-            for (i, p) in a.parts.iter().enumerate().filter(|(_, p)| !p.is_empty()) {
+            let mut parts = [0; 6];
+            // (any key does: `info` leaves these out)
+            let more = Names::from_iter(Some(("default".into(), a.more.clone())).filter(|_| !a.more.is_empty()));
+            for (i, p) in a.parts.iter().chain([&more]).enumerate().filter(|(_, p)| !p.is_empty()) {
                 parts[i] = *self.part_ids.entry(p.clone()).or_insert_with(|| {
                     self.parts.push(p.clone());
                     self.parts.len()
@@ -523,6 +575,9 @@ pub mod write {
         }
         for p in all() {
             put_varint(out, (step(p.doc.lat) - lat0) as u64);
+        }
+        for p in all().filter(|p| p.doc.kv as usize == shared.kv.len()) {
+            put_string(out, &format!("{}={}", p.info.k, p.info.v));
         }
         for p in all() {
             put_names(out, &p.info.n, &shared.name_keys);
