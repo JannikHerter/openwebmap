@@ -9,7 +9,8 @@ import { readRange } from "./read.ts";
 
 /**
  * Development only (engine-lab.html): a route the browser computes from static files, next to the
- * server's. Tap the map for the start, again for the destination. The files come from
+ * server's. Tap the map for the start, again for the destination. With ?times=lon,lat the driving
+ * times to 100 places in view instead, from a pin that can be dragged. The files come from
  * /tiles/ (OWM_TILES=<folder> pnpm dev:web), the module next to them as route.wasm.
  */
 
@@ -85,6 +86,21 @@ async function here(engine: EngineHost, from: Point, to: Point): Promise<Result 
   if (!a.route) return undefined;
   const line = decodePolyline(a.route.line, 6) as Point[];
   return { ...a.route, line, wait, compute: wait - waited(), cost };
+}
+
+/** Minutes to many places, null where there is no way. */
+async function minutes(engine: EngineHost, from: Point, to: Point[]) {
+  loading = [];
+  const start = performance.now();
+  const question = new TextEncoder().encode(JSON.stringify({ from, to: to.flat() }));
+  const { answer, cost } = await engine.ask("route", question);
+  const wait = performance.now() - start;
+  const a = JSON.parse(new TextDecoder().decode(answer)) as {
+    times: ({ time: number } | null)[];
+    error?: string;
+  };
+  if (a.error) throw new Error(a.error);
+  return { times: a.times.map((t) => t && t.time / 60), wait, compute: wait - waited(), cost };
 }
 
 async function server(from: Point, to: Point): Promise<Result | undefined> {
@@ -185,6 +201,80 @@ for (const [id, color, width] of [
   );
 }
 
+/** The times to a grid of places in view, again whenever the pin moves. */
+async function times(from: Point) {
+  map.jumpTo({ center: from, zoom: 10.5 });
+  const b = map.getBounds();
+  const at = (a: number, z: number, i: number) => a + ((z - a) * (i + 0.5)) / 10;
+  const places = Array.from(
+    { length: 100 },
+    (_, i): Point => [
+      at(b.getWest(), b.getEast(), i % 10),
+      at(b.getSouth(), b.getNorth(), Math.floor(i / 10)),
+    ],
+  );
+  map.addSource("times", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+  map.addLayer({
+    id: "times",
+    type: "circle",
+    source: "times",
+    paint: {
+      "circle-radius": 17,
+      "circle-stroke-color": "#fff",
+      "circle-stroke-width": 2,
+      "circle-color": [
+        ...["interpolate", ["linear"], ["get", "minutes"]],
+        ...[0, "#15803d", 15, "#65a30d", 30, "#d97706", 45, "#dc2626", 60, "#7f1d1d"],
+      ] as unknown as string,
+    },
+  });
+  map.addLayer({
+    id: "minutes",
+    type: "symbol",
+    source: "times",
+    layout: {
+      "text-field": ["to-string", ["round", ["get", "minutes"]]],
+      "text-font": ["Noto Sans Medium"],
+      "text-allow-overlap": true,
+    },
+    paint: { "text-color": "#fff" },
+  });
+  const pin = new gl.Marker({ draggable: true }).setLngLat(from).addTo(map);
+  let busy = false;
+  let moved = false;
+  const ask = async () => {
+    moved = true;
+    if (busy) return;
+    busy = true;
+    while (moved) {
+      moved = false;
+      const { lng, lat } = pin.getLngLat();
+      const r = await minutes(engine, [lng, lat], places);
+      const features = places.flatMap((coordinates, i) => {
+        const minutes = r.times[i];
+        const geometry = { type: "Point", coordinates } as const;
+        return minutes == null
+          ? []
+          : [{ type: "Feature", properties: { minutes }, geometry } as const];
+      });
+      map.getSource<GeoJSONSource>("times")?.setData({ type: "FeatureCollection", features });
+      const kb = Math.round((r.cost?.bytes ?? 0) / 1024);
+      panel.replaceChildren(
+        note(`${features.length} driving times in minutes, computed on this device.`),
+        note(
+          `${Math.round(r.wait)} ms, ${Math.round(r.compute)} ms of it computing, ${kb} KB loaded.`,
+        ),
+        note("Drag the pin."),
+      );
+    }
+    busy = false;
+  };
+  pin.on("drag", ask);
+  await ask();
+  document.body.dataset.route = "done";
+  Object.assign(window, { pin, minutes: (p: Point) => minutes(engine, p, places) });
+}
+
 const ends = [new gl.Marker({ color: "#16a34a" }), new gl.Marker({ color: "#dc2626" })] as const;
 
 async function route(from: Point, to: Point) {
@@ -205,6 +295,7 @@ async function route(from: Point, to: Point) {
 
 let first: Point | undefined;
 map.on("click", ({ lngLat }) => {
+  if (params.has("times")) return;
   const p: Point = [lngLat.lng, lngLat.lat];
   if (first) {
     void route(first, p);
@@ -224,4 +315,7 @@ const asked = params
   ?.split(";")
   .map((p) => p.split(",").map(Number) as Point);
 if (asked?.[0] && asked[1]) await route(asked[0], asked[1]);
+// ?times=4.35,50.85
+const center = params.get("times")?.split(",").map(Number) as Point | undefined;
+if (center) await times(center);
 Object.assign(window, { ask: (from: Point, to: Point) => here(engine, from, to) });
