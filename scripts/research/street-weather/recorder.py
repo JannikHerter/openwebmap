@@ -21,6 +21,7 @@ Sources: DWD open data (CC BY 4.0), Digitraffic / Fintraffic (CC BY 4.0).
 """
 
 import fcntl
+import functools
 import http.client
 import json
 import re
@@ -64,7 +65,7 @@ RUNS = {
 # ice and snow amounts, salt, friction, wind, sun.
 FI_SENSORS = re.compile(
     r"^(ILMA|TIE_\d|MAA_\d|KASTEPISTE|ILMAN_KOSTEUS|JÄÄTYMISPISTE_\d|SADE|SADESUMMA|"
-    r"SADE_INTENSITEETTI|SATEEN_OLOMUOTO_PWDXX|KELI_\d|TIENPINNAN_TILA_?\d|TIENPINNAN_TILA\d|"
+    r"SADE_INTENSITEETTI|SATEEN_OLOMUOTO_PWDXX|KELI_\d|TIENPINNAN_TILA_(OPT)?\d|"
     r"VAROITUS_\d|KOSTEUDEN_MÄÄRÄ_\d|SUOLAN_MÄÄRÄ_\d|SUOLAN_VÄKEVYYS_\d|VEDEN_MÄÄRÄ\d|"
     r"LUMEN_MÄÄRÄ\d|JÄÄN_MÄÄRÄ\d|KITKA\d.*|KESKITUULI|VALOISAA|AURINKOUP|TIEN_LÄMPÖTILA_.*|"
     r"LUMEN_SYVYYS.*)$"
@@ -110,11 +111,13 @@ class Web:
                 connections.pop(host, None)
         raise IOError(f"{host}{path}: {error}")
 
-    def list(self, path):
+    def list(self, path, needed=False):
         body, _ = self.get(DWD, path)
         if body is None:
-            return []
+            body = b""
         rows = re.findall(r'<a href="([^"]+)">[^<]*</a>\s+(\d\d-\w{3}-\d{4} \d\d:\d\d:\d\d)', body.decode())
+        if needed and not rows:
+            raise IOError(f"nothing listed in {path}, has it moved?")
         return [(unquote(name), stamp) for name, stamp in rows if name != "../"]
 
 
@@ -126,8 +129,6 @@ class Store:
     def db(self, kind, day):
         key = f"{kind}-{day}"
         if key not in self.open:
-            for old in [k for k in self.open if k.startswith(kind) and len(self.open) > 9]:
-                self.open.pop(old).close()
             db = sqlite3.connect(self.folder / f"{key}.sqlite", timeout=60)
             # After a power cut the last rows may be missing (they are fetched again), never broken.
             db.execute("pragma journal_mode=wal")
@@ -143,6 +144,11 @@ class Store:
             }[kind])
             self.open[key] = db
         return self.open[key]
+
+    def close(self):
+        for db in self.open.values():
+            db.close()
+        self.open.clear()
 
 
 def pack(value):
@@ -182,7 +188,7 @@ def bufr_stations(body):
 
 def record_german(web, store, points):
     new = 0
-    for folder, _ in web.list(ROADS):
+    for folder, _ in web.list(ROADS, needed=True):
         if not re.fullmatch(r"[A-Z]{2}/", folder):
             continue
         missing = []
@@ -196,7 +202,6 @@ def record_german(web, store, points):
                 continue
             missing.append((db, name, modified))
         # The server needs up to 0.4 s per file, and after a pause there are thousands.
-        latest = None
         with ThreadPoolExecutor(3) as pool:
             bodies = pool.map(lambda row: web.get(DWD, ROADS + quote(folder + row[1]))[0], missing)
             for (db, name, modified), body in zip(missing, bodies):
@@ -205,13 +210,16 @@ def record_german(web, store, points):
                 with db:
                     db.execute("insert or ignore into raw values(?,?,?)", (name, modified, zlib.compress(body, 9)))
                 new += 1
-                latest = body
-        if latest:
-            try:
-                for name, lat, lon in bufr_stations(latest):
-                    points[f"{name}@{lat},{lon}"] = [name, lat, lon]
-            except ec.CodesInternalError as problem:
-                log("german stations of", folder, "unreadable:", problem)
+    # Where the stations are, from what is stored and not from what is new: a restart brings nothing
+    # new. Two offices can share a folder, and some offices' reports take turns, so the newest two of each.
+    seen = {}
+    for day in sorted(f.name[3:13] for f in store.folder.glob("de-*.sqlite"))[-2:]:
+        for name, body in store.db("de", day).execute("select name, body from raw order by name"):
+            seen.setdefault(re.sub(r"\d", "", name), {})[re.search(r"-(\d{10})-", name)[1]] = body
+    for reports in seen.values():
+        for stamp in sorted(reports)[-2:]:
+            for name, lat, lon in bufr_stations(zlib.decompress(reports[stamp])):
+                points[f"{name}@{lat},{lon}"] = [name, lat, lon]
     return new
 
 
@@ -254,12 +262,12 @@ def record_finnish(web, store, points, state):
     if now.timestamp() - last > 3600:
         since = max(datetime.fromtimestamp(last, UTC), now - timedelta(hours=23, minutes=50))
         wanted = [n for name, n in sensors.items() if re.match(
-            r"^(ILMA|TIE_\d|KASTEPISTE|SADE_INTENSITEETTI|SATEEN_OLOMUOTO_PWDXX|KELI_1|TIENPINNAN_TILA_?1|"
+            r"^(ILMA|TIE_\d|KASTEPISTE|SADE_INTENSITEETTI|SATEEN_OLOMUOTO_PWDXX|KELI_1|TIENPINNAN_TILA_(OPT)?1|"
             r"JÄÄN_MÄÄRÄ1|VEDEN_MÄÄRÄ1|LUMEN_MÄÄRÄ1|KITKA1|JÄÄTYMISPISTE_1|KESKITUULI)$", name)]
         query = f"from={since:%Y-%m-%dT%H:%M:%SZ}&to={now:%Y-%m-%dT%H:%M:%SZ}"
         done = 0
         for station in sorted({row[0] for row in rows}):
-            if db.execute("select 1 from history where station=? and at>?", (station, f"{now - timedelta(hours=2):%Y-%m-%dT%H:%M:%SZ}")).fetchone():
+            if db.execute("select 1 from history where station=? and at>?", (station, f"{now - timedelta(hours=1):%Y-%m-%dT%H:%M:%SZ}")).fetchone():
                 continue
             body, _ = web.get(FIN, f"/api/weather/v2/stations/{station}/data/history?{query}", headers)
             answer = json.loads(body)["sensorValues"] if body else []
@@ -287,6 +295,11 @@ def grib_values(body):
         ec.codes_release(message)
 
 
+@functools.cache
+def grid_size(folder, model):
+    return len(np.load(folder / f"grid-{model}.npz")["CLAT"])
+
+
 def nearest_cells(web, folder, model, run, wanted):
     """The model's cell of each point. The grid doesn't change, so its centres are kept."""
     path = folder / f"grid-{model}.npz"
@@ -312,14 +325,16 @@ def nearest_cells(web, folder, model, run, wanted):
         if away[cell] < 0.1**2:
             chosen.append([name, p_lat, p_lon, cell, round(float(lat[cell]), 4), round(float(lon[cell]), 4),
                            round(float(grid["HSURF"][cell]), 1)])
-    return chosen, len(lat)
+    return chosen
 
 
-def record_forecasts(web, store, points, deadline):
+def record_forecasts(web, store, points, state, deadline):
+    if not state.get("german_complete"):
+        raise IOError("waiting for all German stations: a run keeps the points it starts with")
     new = 0
     for model, runs in RUNS.items():
         base = f"{NWP}{model}/p/"
-        for folder, _ in web.list(f"{base}T_2M/r/"):
+        for folder, _ in web.list(f"{base}T_2M/r/", needed=True):
             run = folder.rstrip("/")
             when = datetime.strptime(run, "%Y-%m-%dT%H:%M").replace(tzinfo=UTC)
             if when.hour not in runs:
@@ -333,10 +348,7 @@ def record_forecasts(web, store, points, deadline):
             if row:
                 chosen = unpack(row[0])
             else:
-                chosen, _ = nearest_cells(web, store.folder, model, run, list(points.values()))
-                if len(chosen) < 100:
-                    log(model, "has only", len(chosen), "points, waiting for the station lists")
-                    continue
+                chosen = nearest_cells(web, store.folder, model, run, list(points.values()))
                 with db:
                     db.execute("insert into points values(?,?,?)", (model, run, pack(chosen)))
             cells = np.array([row[3] for row in chosen])
@@ -352,7 +364,10 @@ def record_forecasts(web, store, points, deadline):
                     body, modified = web.get(DWD, inner + file)
                     if body is None:
                         continue
-                    values = grib_values(body)[cells].astype("<f4")
+                    values = grib_values(body)
+                    if len(values) != grid_size(store.folder, model):
+                        raise IOError(f"{model} has another grid now: remove grid-{model}.npz")
+                    values = values[cells].astype("<f4")
                     published = parsedate_to_datetime(modified).strftime("%Y-%m-%dT%H:%M:%SZ") if modified else ""
                     with db:
                         db.execute("insert or replace into field values(?,?,?,?,?,?)",
@@ -398,15 +413,18 @@ def main():
         for name, job in (
             ("german files", lambda: record_german(web, store, points)),
             ("finnish values", lambda: record_finnish(web, store, points, state)),
-            ("forecast fields", lambda: record_forecasts(web, store, points, time.monotonic() + (6 * 3600 if once else ROUND_S * 0.8))),
+            ("forecast fields", lambda: record_forecasts(web, store, points, state, time.monotonic() + (6 * 3600 if once else ROUND_S * 0.8))),
         ):
             try:
                 done[name] = job()
             except Exception as problem:  # one source being down must not stop the others
                 done[name] = f"FAILED {type(problem).__name__}: {problem}"
+            if name == "german files" and not isinstance(done[name], str):
+                state["german_complete"] = True
             tmp = state_file.with_suffix(".tmp")
             tmp.write_text(json.dumps(state))
             tmp.replace(state_file)
+        store.close()
         state["mb"] = round(state.get("mb", 0) + web.bytes / 1e6, 1)
         log(json.dumps(done), f"{web.bytes / 1e6:.0f} MB in {time.monotonic() - started:.0f} s, {len(points)} stations")
         web.bytes = 0

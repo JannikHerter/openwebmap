@@ -6,8 +6,9 @@ name: Street weather recorder
 # forecast later. Twice a day is enough to miss nothing.
 #
 # The days are artifacts (street-weather-<run>), kept for 90 days: DWD open data and
-# Digitraffic / Fintraffic, both CC BY 4.0. A run starts from the days of the one before, so it
-# only asks for what is new; without them it fetches the last one to two days again.
+# Digitraffic / Fintraffic, both CC BY 4.0. A run starts from the last good one's artifact, so it
+# only asks for what is new; without it, it fetches the last one to two days again. (Not the
+# cache: that is full, and entries are gone before twelve hours are over.)
 
 on:
   schedule:
@@ -21,6 +22,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: street-weather-record-${{ github.ref }}
@@ -32,21 +34,24 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/cache/restore@v6
-        with:
-          path: recordings
-          key: street-weather-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: street-weather-
+      - name: Take over the last run's days
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p recordings
+          last=$(gh run list --workflow street-weather-record.yml --branch main --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty') || true
+          if [[ -n "$last" ]]; then
+            gh run download "$last" --dir last && mv last/*/* recordings/ || echo "::warning::no recordings of run $last"
+          fi
       - run: pip install --quiet numpy==2.5.5 eccodes==2.51.0 eccodeslib==2.50.2.38
-      - run: find recordings -name '*-20*.sqlite' -mtime +3 -delete || true
+      - name: Leave out the days that earlier artifacts have
+        run: |
+          for file in recordings/*-20??-??-??.sqlite; do
+            [[ "${file: -17:10}" > "$(date -u -d '4 days ago' +%F)" ]] || rm -f "$file"
+          done
       - run: python scripts/research/street-weather/recorder.py recordings --once
       - run: ls -l recordings
         if: always()
-      - uses: actions/cache/save@v6
-        if: always()
-        with:
-          path: recordings
-          key: street-weather-${{ github.run_id }}-${{ github.run_attempt }}
       - uses: actions/upload-artifact@v7
         if: always()
         with:
