@@ -105,12 +105,10 @@ impl<'a> Tile<'a> {
         }
         EdgeInfo {
             way,
-            mean_elevation: w1 & 0xfff,
             bike_network: (w1 >> 12) & 0xf,
             speed_limit: (w1 >> 16) & 0xff,
             names: (0..names).map(|k| u32_at(self.data, p + 12 + 4 * k)).collect(),
             shape: &self.data[at..at + shape],
-            has_elevation: (w2 >> 30) & 1 == 1,
         }
     }
     /// Country and state: the 16 bytes of the record without the places of their names, and the names.
@@ -139,7 +137,7 @@ impl<'a> Tile<'a> {
                 // is in the file (`ComplexRestriction`'s constructor)
                 w[0] &= (1 << 46) - 1;
                 w[1] &= (1 << 46) - 1;
-                w[2] &= (1 << 21) - 1 | 0x7f << 40;
+                w[2] &= ((1 << 21) - 1) | (0x7f << 40);
             }
             let vias = bits(w[2], 16, 5) as usize;
             let id = |v: u64| v & ((1 << 46) - 1);
@@ -163,12 +161,14 @@ impl<'a> Tile<'a> {
         let at = limits + access * 16;
         [(at, signs), (at + signs * 8, lanes), (limits, access)]
     }
-    /// Signs: (edge, or node if bit 31 of the second is set; kind and flags; text).
-    pub fn signs(&self) -> impl Iterator<Item = (u32, u16, &'a [u8])> {
+    /// Signs: (whether it is a node's; number of the edge or node; kind and flags; text).
+    pub fn signs(&self) -> impl Iterator<Item = (bool, u32, u16, &'a [u8])> {
         let ((at, n), t) = (self.lists()[0], *self);
         (0..n).map(move |i| {
             let (a, b) = (u32_at(t.data, at + i * 8), u32_at(t.data, at + i * 8 + 4));
-            (a & 0x3f_ffff, (a >> 22) as u16, t.text_at(b as usize, a >> 31 == 1))
+            // names of a junction and a toll booth, and how to say them (`GraphTile::GetSigns`)
+            let node = matches!((bits(a.into(), 22, 8), a >> 30 & 1), (6 | 9, _) | (255, 1));
+            (node, a & 0x3f_ffff, (a >> 22) as u16, t.text_at(b as usize, a >> 31 == 1))
         })
     }
     pub fn lanes(&self) -> impl Iterator<Item = (u32, &'a [u8])> {
@@ -225,12 +225,10 @@ impl<'a> Tile<'a> {
 
 pub struct EdgeInfo<'a> {
     pub way: u64,
-    pub mean_elevation: u32,
     pub bike_network: u32,
     pub speed_limit: u32,
     pub names: Vec<u32>,
     pub shape: &'a [u8],
-    pub has_elevation: bool,
 }
 
 /// Valhalla's shape: varints of zigzag differences, latitude first, in 1e-6 degrees. Gives (lon, lat).
@@ -260,9 +258,12 @@ pub fn decode_shape(mut s: &[u8]) -> Vec<(i32, i32)> {
 /// A turn restriction over several roads: Valhalla's three words and the ids of the roads.
 pub type Path = ([u64; 3], Vec<u64>);
 
+type Paths = (Vec<Path>, HashMap<u32, Vec<u32>>);
+
 pub struct Archive<'a> {
     pub tiles: HashMap<u32, Tile<'a>>,
-    paths: OnceLock<(Vec<Path>, HashMap<u32, Vec<u32>>)>,
+    /// The turn restrictions over several roads, and which of them have a road in a tile.
+    paths: OnceLock<Paths>,
 }
 
 impl<'a> Archive<'a> {

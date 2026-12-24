@@ -5,6 +5,7 @@
 
 use crate::convert::{Converter, More};
 use crate::valhalla::Archive;
+use owm_graph::VERSION;
 use owm_graph::block::{self, Block, CONTEXTS, Dictionary};
 use owm_graph::guide::Guide;
 use owm_graph::rans::{Counter, Tables};
@@ -24,9 +25,6 @@ pub struct Cell {
     pub shapes: Vec<u8>,
     pub guide: Vec<u8>,
 }
-
-/// Of what is in the blocks: a reader that doesn't know it can't read them.
-pub const VERSION: u16 = 2;
 
 pub struct Trained {
     /// What the tables were made from; empty if they are another pack's.
@@ -164,6 +162,11 @@ impl<'a> Reader<'a> {
         let store = owm_store::Store::new(1 << 30);
         let data = Dataset(vec![store.open(file.len() as u64, root)]);
         let shared = load(&store, file, &data, "shared", 0)?.ok_or(Stop::Damaged)?;
+        let root = store.root(data.0[0])?;
+        let known = |name: &&str| root.section(name).is_some_and(|s| s.version == VERSION);
+        if !["shared", "roads", "shapes", "guide"].iter().all(known) {
+            return Err(Stop::Damaged);
+        }
         let (d, tables) = block::shared_from_bytes(&shared).ok_or(Stop::Damaged)?;
         let shapes = load(&store, file, &data, "shared", 1)?.ok_or(Stop::Damaged)?;
         let shapes = Tables::from_bytes(&shapes, shapes::CONTEXTS).ok_or(Stop::Damaged)?;
@@ -222,8 +225,8 @@ impl<'a> Reader<'a> {
                 return Err(failed("another road leads back"));
             }
             for block in [&x, &next] {
-                if !positions.contains_key(&block.key) {
-                    positions.insert(block.key, self.shapes(block)?.positions);
+                if let std::collections::hash_map::Entry::Vacant(e) = positions.entry(block.key) {
+                    e.insert(self.shapes(block)?.positions);
                 }
             }
             let here = x.nodes.partition_point(|n| n.first <= border.edge) - 1;
@@ -243,8 +246,7 @@ impl<'a> Reader<'a> {
     /// The keys of all cells.
     pub fn keys(&self, section: &str) -> Result<Vec<Key>, Stop> {
         let mut job = owm_store::retry(|s| s.keys(&self.data, section));
-        let read =
-            |r: owm_store::Range| Some(self.file.get(r.offset as usize..)?.get(..r.len as usize)?.to_vec());
+        let read = |r: owm_store::Range| Some(self.file.get(r.offset as usize..)?.get(..r.len)?.to_vec());
         owm_store::drive(&self.store, &mut job, 0, read).map(|x| x.0).ok_or(Stop::Damaged)
     }
 
@@ -267,7 +269,7 @@ fn load(
     key: u64,
 ) -> Result<Option<owm_store::Block>, Stop> {
     let mut job = owm_store::retry(|s| s.block(data, section, key));
-    let read = |r: owm_store::Range| Some(file.get(r.offset as usize..)?.get(..r.len as usize)?.to_vec());
+    let read = |r: owm_store::Range| Some(file.get(r.offset as usize..)?.get(..r.len)?.to_vec());
     owm_store::drive(store, &mut job, 0, read).map(|x| x.0).ok_or(Stop::Damaged)
 }
 

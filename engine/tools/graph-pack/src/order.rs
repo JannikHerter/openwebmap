@@ -41,7 +41,7 @@ pub fn cut(codes: &[u64], roots: &[Key], max: usize) -> Vec<(usize, Key)> {
     let mut out = vec![];
     for &root in roots {
         let codes_of = |key: Key| {
-            let half = key & key.wrapping_neg();
+            let half = key.isolate_lowest_one();
             codes.partition_point(|&c| c < key - half)..codes.partition_point(|&c| c <= key + (half - 1))
         };
         let all = codes_of(root);
