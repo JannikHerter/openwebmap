@@ -21,7 +21,8 @@ namespace {
 
 constexpr auto const kDay = date::sys_days{2024_y / September / 2};
 
-// One train, 10:00 to 12:00, in UTC.
+// One train T, 10:00 to 12:00, and one that is two trips: B1 from S3 to S4, then
+// B2 to S5. In UTC.
 mem_dir feed() {
   return mem_dir::read(R"__(
 # agency.txt
@@ -40,15 +41,24 @@ R,AG,1,,2
 stop_id,stop_name,stop_lat,stop_lon
 S1,Stop 1,48.0,7.0
 S2,Stop 2,49.0,7.0
+S3,Stop 3,50.0,7.0
+S4,Stop 4,51.0,7.0
+S5,Stop 5,52.0,7.0
 
 # trips.txt
-route_id,service_id,trip_id
-R,A,T
+route_id,service_id,trip_id,block_id
+R,A,T,
+R,A,B1,B
+R,A,B2,B
 
 # stop_times.txt
 trip_id,arrival_time,departure_time,stop_id,stop_sequence
 T,10:00:00,10:00:00,S1,1
 T,12:00:00,12:00:00,S2,2
+B1,10:00:00,10:00:00,S3,1
+B1,11:00:00,11:00:00,S4,2
+B2,11:00:00,11:05:00,S4,1
+B2,12:00:00,12:00:00,S5,2
 )__");
 }
 
@@ -61,19 +71,20 @@ struct cancel_after_delay : public testing::Test {
     rtt_ = rt::create_rt_timetable(tt_, kDay);
   }
 
-  static transit_realtime::FeedMessage delayed() {
-    return test::to_feed_msg({{.trip_id_ = "T",
+  static transit_realtime::FeedMessage delayed(std::string const& trip = "T") {
+    return test::to_feed_msg({{.trip_id_ = trip,
                                .delays_ = {{.seq_ = 1U,
                                             .ev_type_ = event_type::kDep,
                                             .delay_minutes_ = 5}}}},
                              kDay + 6h);
   }
 
-  static void add_cancelled(transit_realtime::FeedMessage& msg) {
+  static void add_cancelled(transit_realtime::FeedMessage& msg,
+                            std::string const& trip = "T") {
     auto* const e = msg.add_entity();
-    e->set_id("cancelled");
+    e->set_id("cancelled " + trip);
     auto* const td = e->mutable_trip_update()->mutable_trip();
-    td->set_trip_id("T");
+    td->set_trip_id(trip);
     td->set_schedule_relationship(
         transit_realtime::TripDescriptor_ScheduleRelationship_CANCELED);
   }
@@ -82,13 +93,22 @@ struct cancel_after_delay : public testing::Test {
     gtfsrt_update_msg(tt_, rtt_, source_idx_t{0}, "tag", msg);
   }
 
-  std::size_t n_offered(direction const dir) {
+  std::size_t n_offered(direction const dir,
+                        std::string_view const from = "S1",
+                        std::string_view const to = "S2") {
     return (dir == direction::kForward
-                ? test::raptor_search(tt_, &rtt_, "S1", "S2",
+                ? test::raptor_search(tt_, &rtt_, from, to,
                                       "2024-09-02 09:30 UTC", dir)
-                : test::raptor_search(tt_, &rtt_, "S2", "S1",
+                : test::raptor_search(tt_, &rtt_, to, from,
                                       "2024-09-02 12:30 UTC", dir))
         .size();
+  }
+
+  void expect_offered(std::size_t const n,
+                      std::string_view const from,
+                      std::string_view const to) {
+    EXPECT_EQ(n, n_offered(direction::kForward, from, to)) << from << to;
+    EXPECT_EQ(n, n_offered(direction::kBackward, from, to)) << from << to;
   }
 
   void expect_gone() {
@@ -132,4 +152,51 @@ TEST_F(cancel_after_delay, two_messages) {
   add_cancelled(msg);
   update(msg);
   expect_gone();
+}
+
+TEST_F(cancel_after_delay, other_trip_of_the_block_runs) {
+  auto msg = delayed("B2");
+  update(msg);
+  expect_offered(1U, "S3", "S4");
+  expect_offered(1U, "S3", "S5");
+  expect_offered(1U, "S4", "S5");
+
+  add_cancelled(msg, "B1");
+  update(msg);
+  EXPECT_EQ(1U, rtt_.n_rt_transports());
+  expect_offered(0U, "S3", "S4");
+  expect_offered(0U, "S3", "S5");
+  expect_offered(1U, "S4", "S5");
+
+  add_cancelled(msg, "B2");
+  update(msg);
+  expect_offered(0U, "S4", "S5");
+}
+
+TEST_F(cancel_after_delay, first_trip_of_the_block_runs) {
+  auto msg = delayed("B1");
+  add_cancelled(msg, "B2");
+  update(msg);
+  expect_offered(1U, "S3", "S4");
+  expect_offered(0U, "S3", "S5");
+  expect_offered(0U, "S4", "S5");
+}
+
+// The last message counts, for the stops it names.
+TEST_F(cancel_after_delay, updated_again) {
+  auto msg = delayed();
+  add_cancelled(msg);
+  update(msg);
+  update(delayed());
+  expect_gone();
+
+  update(test::to_feed_msg({{.trip_id_ = "T",
+                             .delays_ = {{.seq_ = 1U,
+                                          .ev_type_ = event_type::kDep,
+                                          .delay_minutes_ = 5},
+                                         {.seq_ = 2U,
+                                          .ev_type_ = event_type::kArr,
+                                          .delay_minutes_ = 5}}}},
+                           kDay + 6h));
+  expect_offered(1U, "S1", "S2");
 }

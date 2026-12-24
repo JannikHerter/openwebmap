@@ -22,5 +22,5 @@ jobs:
           run "mkdir -p /w/.home; git config --global --add safe.directory '*'
             /opt/pkg -l && git -C deps/cista apply /w/cista.patch && (cmake -G Ninja -S . -B build --preset=linux-amd64-release || cmake -G Ninja -S . -B build -DCMAKE_BUILD_TYPE=Release) && cmake --build build --target nigiri-test -j4 2>&1 | tail -30"
           { echo "== without the change"; run "./build/nigiri-test --gtest_filter='cancel_after_delay.*'" || echo "(failed)"; } 2>&1 | tail -80 | tee before.txt
-          python3 -I trial/cancel.py w/nigiri/src/rt/rt_timetable.cc
-          echo "== with it"; run "cmake --build build --target nigiri-test -j4 2>&1 | tail -5 && ./build/nigiri-test --gtest_filter='cancel_after_delay.*' && ./build/nigiri-test --gtest_brief=1"
+          rm w/nigiri/test/rt/cancel_after_delay_test.cc; git -C w/nigiri apply -R "$P/nigiri-rt.patch"; git -C w/nigiri apply "$PWD/trial/nigiri-rt-new.patch"
+          echo "== with it"; run "cmake --build build --target nigiri-test -j4 2>&1 | tail -5 && ./build/nigiri-test --gtest_filter='cancel_after_delay.*:*traffic_days*' && ./build/nigiri-test --gtest_brief=1"
