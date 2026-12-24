@@ -1,0 +1,98 @@
+"""Run the daily importer on a private GTFS feed and check the walks between stops offline.
+
+    MOTIS_IMAGE=localhost/openwebmap-motis:2.11.4-mmap python3 -I scripts/ci/smoke-transit-walks.py
+"""
+
+import datetime as dt
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+import zipfile
+from pathlib import Path
+
+day = dt.datetime.now(dt.timezone.utc).date() + dt.timedelta(days=1)
+# Line 1 ends at A. Line 2 leaves from B, 300 m on, and then from C, 100 m farther. Line 3
+# leaves from D, 330 m from A on the other side, with no way there.
+files = {
+    "agency.txt": "agency_id,agency_name,agency_url,agency_timezone\nT,Test,https://example.com,UTC\n",
+    "stops.txt": """stop_id,stop_name,stop_lat,stop_lon
+X,Start,50.0500,8.0
+A,A,50.0000,8.0
+B,B,49.9973,8.0
+C,C,49.9961,8.0
+Y,End,49.9000,8.0
+D,D,50.0030,8.0
+Z,Other end,50.2000,8.0
+""",
+    "calendar_dates.txt": f"service_id,date,exception_type\nONCE,{day:%Y%m%d},1\n",
+    "routes.txt": "route_id,agency_id,route_short_name,route_type\n1,T,1,3\n2,T,2,3\n3,T,3,3\n",
+    "trips.txt": "route_id,service_id,trip_id\n1,ONCE,T1\n2,ONCE,T2\n3,ONCE,T3\n",
+    "stop_times.txt": """trip_id,arrival_time,departure_time,stop_id,stop_sequence
+T1,08:00:00,08:00:00,X,1
+T1,08:10:00,08:10:00,A,2
+T2,08:16:00,08:16:00,B,1
+T2,08:17:00,08:17:00,C,2
+T2,08:30:00,08:30:00,Y,3
+T3,08:30:00,08:30:00,D,1
+T3,08:40:00,08:40:00,Z,2
+""",
+}
+A, B, C, D = "5000000 800000", "4999730 800000", "4999610 800000", "5000300 800000"
+
+with tempfile.TemporaryDirectory() as work:
+    # import-transit.sh resolves data/transit relative to itself: a root, lock and container
+    # of its own, so this never touches a real import.
+    scripts = Path(work, "scripts/data")
+    scripts.mkdir(parents=True)
+    for name in ("import-transit.sh", "transit-lock.sh", "transit-prepare-feed.py", "transit-feeds.sh",
+                 "transit-feeds.py", "transit-hosts.json"):
+        shutil.copy(Path(__file__).resolve().parents[1] / "data" / name, scripts)
+    # (required: a crash must stop this import, not leave the feed out)
+    (scripts / "transit-feeds.jsonl").write_text(
+        '{"id": "test", "country": "de", "url": "https://example.com", "required": true}\n')
+    transit = Path(work, "data/transit")
+    (transit / "feeds").mkdir(parents=True)
+    with zipfile.ZipFile(transit / "feeds/test.gtfs.zip", "w") as z:
+        for name, text in files.items():
+            z.writestr(name, text)
+    build = transit / "build"
+    build.mkdir()
+    (build / "queries.txt").write_text("".join(
+        f"/api/v6/plan?fromPlace=test_X&toPlace=test_{to}&time={day}T07:55:00Z&useRoutedTransfers={walks}\n"
+        for to, walks in (("Y", "true"), ("Y", "false"), ("Z", "true"))))
+
+    def run():
+        """The rides and walks of the plans to Y with walks, without, and to Z, and the walks MOTIS lacks."""
+        subprocess.run([scripts / "import-transit.sh", "build"], check=True, env={
+            **os.environ, "TRANSIT_IMPORT_CONTAINER": f"owm-walks-{os.getpid()}",
+            "TRANSIT_ONLY_FEEDS": "test", "TRANSIT_RT": "0", "TRANSIT_GBFS": "0", "TRANSIT_STREET_GRAPH": "0",
+        })
+        subprocess.run(["docker", "run", "--rm", "--network=none", "-u", f"{os.getuid()}:{os.getgid()}",
+                        "-v", f"{transit}:/transit", "-w", "/transit/build", os.environ["MOTIS_IMAGE"],
+                        "/motis", "batch"], check=True)
+        plans = []
+        for line in (build / "responses.txt").read_text().splitlines():
+            trips = json.loads(line)["itineraries"]
+            plans.append([(leg["mode"], leg["from"]["name"], leg["to"]["name"], leg["duration"] // 60)
+                          for leg in (trips[0]["legs"] if trips else [])])
+        return plans, (build / "walks-wanted.txt").read_text().splitlines()
+
+    plans, wanted = run()
+    assert plans == [[], [], []], plans
+    # not A–C: line 2 is nearer at B
+    assert wanted == [f"{B} {A}", f"{A} {D}"], wanted
+
+    # 200 s, and no way to D: the same feed is imported again for them
+    (transit / "walks.txt").write_text(f"{B} {A} 200 20000\n{A} {D} 0 20000\n")
+    plans, wanted = run()
+    assert plans == [
+        # 4 minutes and one to spare
+        [("BUS", "Start", "A", 10), ("WALK", "A", "B", 5), ("BUS", "B", "End", 14)],
+        # (apps/transit compares with the search without them, and wheelchairs get only that)
+        [],
+        [],
+    ], plans
+    assert wanted == [], wanted
+    print("The walk between two stops is planned once it is known. None where there is no way.")

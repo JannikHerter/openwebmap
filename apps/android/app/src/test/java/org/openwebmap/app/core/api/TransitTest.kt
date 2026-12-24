@@ -251,6 +251,26 @@ class TransitTest {
     }
 
     @Test
+    fun `leaves out the platform word the label adds`() {
+        fun shown(track: String) = platformOf(track, null, null)
+        for (track in listOf(
+            "Gl. 3", "Gl.3", "Gl 3", "Gl3", "GL. 3", "Gleis 3", "Bstg. 3", "BStg. 3",
+            "Pos. 3", "Stg.3", "Steig3", "Pl. 3", "Plattform 3",
+        )) assertEquals(track, "3", shown(track))
+        assertEquals("1a", shown("Gl.1a"))
+        assertEquals("8+9", shown("Pos. 8+9"))
+        assertEquals("O", shown("Gl. O"))
+        assertEquals("B", shown("Bussteig B"))
+        assertEquals("A", shown("Quai A"))
+        // other texts stay as they are
+        for (track in listOf("Gleis", "Gl-ZB", "Post", "PARKPL", "H.1", "Mast1", "SEV 2", "2 (U3)")) {
+            assertEquals(track, shown(track))
+        }
+        assertEquals("2", platformOf("Gl. 2", null, "Gleis 2+3"))
+        assertEquals("4", platformOf("Gl. 4", "Gl. 3", null))
+    }
+
+    @Test
     fun `validates GTFS colours and picks readable text`() {
         assertEquals("#ffc82e", cssColor("FFC82E"))
         assertNull(cssColor("#00a"))
