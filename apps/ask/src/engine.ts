@@ -176,8 +176,12 @@ const speaks = (text: string, word: string) => {
   if (!w) return false;
   return w.length > 4 ? text.includes(w) : new RegExp(` ${w}(s|en|n|e)? `).test(text);
 };
+/** What only looks like a dish without its dots, or belongs to a town: "Bürgerstube", "Freiburger". */
+const LOOKALIKE =
+  /\p{L}*(bürger|küche)\p{L}*|(?<!\p{L})(frei|salz|regens|augs|würz|nürn|magde|branden|luxem|stra(ß|ss)|wolfs|olden|mar|rothen|merse|flens|lim|heidel|duis|co|quedlin|naum|lüne|siegen)burger(?!\p{L})/giu;
+const foodWords = (s: string) => words(s.replace(LOOKALIKE, " "));
 const hasDish = (d: Dish, dish: string[]) => {
-  const text = words(`${d.name} ${d.text}`);
+  const text = foodWords(`${d.name} ${d.text}`);
   return dish.some((w) => speaks(text, w));
 };
 
@@ -196,12 +200,12 @@ function checkDish(place: Known, dish: string[], now: Date): Says {
   const found = withDish(menu, dish)[0];
   if (found) return { verdict: "yes", evidence: fromSite(found), detail: priced(found) };
   const mention = place.facts.find(
-    (f) => f.type === "mention" && dish.some((w) => speaks(` ${f.value} `, w)),
+    (f) => f.type === "mention" && dish.some((w) => speaks(foodWords(f.value), w)),
   );
   if (mention) return { verdict: "yes", evidence: fromSite(mention) };
   for (const key of ["cuisine", "name", "description"]) {
     const value = place.tags[key];
-    if (value && dish.some((w) => speaks(words(value), w)))
+    if (value && dish.some((w) => speaks(foodWords(value), w)))
       return { verdict: "yes", evidence: fromTag(place, `${key}=${value}`) };
   }
   return { verdict: "unknown" };
@@ -212,6 +216,12 @@ const COFFEE = [
   /(^|\P{L})(tasse )?(kaffee|coffee|koffie|caf[eé]( cr[eè]me?a?)?|americano|filterkaffee)(?!\p{L})/iu,
   /cappuccino/i,
   /espresso|crema/i,
+];
+/** What the price is about, if something other than a main dish is wished for. */
+const SORTS: Array<[TraitId[], (d: Dish) => boolean]> = [
+  [["breakfast", "brunch"], (d) => d.course === "breakfast" && d.price >= 3],
+  [["kidsMenu"], (d) => d.course === "kids"],
+  [["cake"], (d) => /kuchen|torte|cake|taart|gebak|g[âa]teau/iu.test(d.name)],
 ];
 /** So many (or so large a share) have to fit the budget: one soup doesn't make a place cheap. */
 const ENOUGH = 3;
@@ -269,6 +279,14 @@ function checkPrice(place: Known, price: AskPrice, stop: AskStop, now: Date): Sa
     only((d) => some.includes(d), menu);
   }
   const wants = (id: TraitId) => stop.traits.some((t) => t.id === id && !t.optional && !t.not);
+  if (!dish?.length) {
+    // "breakfast under €10": a main dish says nothing about that, nor does an egg for €2
+    const sort = SORTS.find(([ids]) => ids.some(wants))?.[1];
+    if (sort) {
+      list = menu.filter(sort);
+      if (!list.length) return { verdict: "unknown" };
+    }
+  }
   const diet = wants("vegan") ? "vegan" : wants("vegetarian") ? "vegetarian" : undefined;
   if (diet && place.tags[`diet:${diet}`] !== "only") {
     // the chicken's price says nothing to somebody who eats vegan
@@ -293,19 +311,23 @@ function checkPrice(place: Known, price: AskPrice, stop: AskStop, now: Date): Sa
 const CUISINE_NAMES: Record<string, RegExp> = {
   pizza: /pizz/i,
   italian: /pizz|trattoria|osteria|ristorante/i,
-  chinese: /china/i,
-  japanese: /sushi|ramen/i,
+  chinese: /\bchina/i,
+  // (not "Sacramento")
+  japanese: /sushi|\bramen/i,
   sushi: /sushi/i,
-  indian: /\bindia|tandoori|curry/i,
+  // (a "Curry" often is a sausage)
+  indian: /\bindia|tandoori|masala/i,
   thai: /\bthai/i,
   vietnamese: /vietnam|\bpho\b/i,
   kebab: /kebab|kebap|d[öo]ner/i,
-  greek: /gyros|taverna/i,
-  mexican: /taco|burrito|mexi/i,
-  burger: /burger/i,
+  // (a "Taverna" may be Italian, and a Dutch "Bodega" is a bar)
+  greek: /gyros|souvlaki|\bgriech|\bgreek/i,
+  mexican: /\btacos?\b|burrito|mexi/i,
+  // (not "Freiburger" or "Bürger", nor what belongs to Hamburg)
+  burger: /(?<!\p{L})burger/iu,
   asian: /\basia|\bwok\b/i,
-  spanish: /tapas|bodega/i,
-  ice_cream: /\beis|gelat/i,
+  spanish: /tapas/i,
+  ice_cream: /\beis(diele|caf|salon|\b)|gelat/i,
 };
 
 const table = (lines: string[]) =>
@@ -355,13 +377,17 @@ const PERHAPS = table([
 ]);
 const ANY_CUISINE =
   /^(international|fusion|regional|local|traditional|european|fast_food|snack|grill|buffet|diverse|various|mixed|world|yes)$/;
+/** They only sound like that kitchen. */
+const OTHERS = /^(french_(tacos|fries|toast)|italian_ice|turkish_coffee|non_.*)$/;
 const joined = (all: Map<string, Set<string>>, a: string, b: string) =>
   !!all.get(a)?.has(b) || !!all.get(b)?.has(a);
 
 function checkCuisine(place: Place, cuisine: string[]): Says {
   const has = (place.tags.cuisine ?? "").split(/[;,]/).map((c) => c.trim().toLowerCase());
   const is = (c: string, w: string) =>
-    c === w || c.startsWith(`${w}_`) || c.endsWith(`_${w}`) || !!PART_OF.get(w)?.has(c);
+    c === w ||
+    (!OTHERS.test(c) && (c.startsWith(`${w}_`) || c.endsWith(`_${w}`))) ||
+    !!PART_OF.get(w)?.has(c);
   if (has.some((c) => cuisine.some((w) => is(c, w))))
     return { verdict: "yes", evidence: fromTag(place, `cuisine=${place.tags.cuisine}`) };
   if (cuisine.some((c) => CUISINE_NAMES[c]?.test(place.tags.name ?? "")))
@@ -444,7 +470,7 @@ const BESIDE: Partial<Record<TraitId, { indoors: AskNearby; outdoors: AskNearby 
  * All the work one request can ask for, however many stops and places to look at it has: distances
  * between neighbours, and places read. Everybody waits for it (one thread), about two seconds.
  */
-const MOST: Work = { measured: 1_000_000, read: 40_000 };
+const MOST: Work = { measured: 700_000, read: 40_000 };
 interface Work {
   measured: number;
   read: number;
@@ -453,7 +479,7 @@ interface Work {
  * The same for finding the places, shared by the stops: how many are read, how many parts of a
  * way or an outline they are held against, and how many of the nearest are looked at.
  */
-const SHARE: Share = { spots: 200_000, parts: 8_000_000, places: 20_000 };
+const SHARE: Share = { spots: 200_000, parts: 5_000_000, places: 10_000 };
 /** Looking up one kind in one square is as much work as so many distances. */
 const A_LOOK = 20;
 interface Share {
@@ -512,7 +538,9 @@ export class Lookups {
   ): Generator<{ p: Row; off: number }> {
     const offs = once(this.offs, where, () => new Map());
     const near: Array<Spot & { off: number }> = [];
-    for (const spot of this.store.spots(kinds, where.boxes, { work: share })) {
+    const from = where.from;
+    const spots = this.store.spots(kinds, where.boxes, { work: share, ...(from ? { from } : {}) });
+    for (const spot of spots) {
       if (share.parts <= where.parts) break;
       const off = once(offs, spot.row, () => where.distance(spot.lon, spot.lat) ?? -1);
       // (as the client was told it: "52 m" isn't closer than 52 m)
@@ -566,13 +594,8 @@ export class Lookups {
   }
 
   private square(find: string[], x: number, y: number): Spot[] {
-    // (a little more for what rounds; one on the line belongs to one square only)
-    const [w, s, more] = [x * SQUARE, y * SQUARE, SQUARE / 1000];
-    const box: Box = [w - more, s - more, w + SQUARE + more, s + SQUARE + more];
     this.left.measured -= find.length * A_LOOK;
-    return this.store
-      .spots(find, [box], { edges: true })
-      .filter((p) => Math.floor(p.lon / SQUARE) === x && Math.floor(p.lat / SQUARE) === y);
+    return this.store.inSquare(find, x, y);
   }
 }
 
@@ -767,7 +790,10 @@ export class Engine {
       let answer: AskStopAnswer = { fits: [], closest: [], looked: 0 };
       let further = false;
       for (const [n, radius] of rings.entries()) {
-        answer = this.stop(stop, request, clock, look, circle(lon, lat, radius), share, than);
+        const wider = this.stop(stop, request, clock, look, circle(lon, lat, radius), share, than);
+        // (the work is used up: what the wider look had no time for, the closer one knows)
+        if (wider.fits.length < answer.fits.length || wider.looked < answer.looked) break;
+        answer = wider;
         const { fits } = answer;
         // one good answer in the view is an answer; without a view a choice is better, but
         // not one from the next town
@@ -927,6 +953,8 @@ function toPlace(p: Place, kinds: string[], distance: number, checks: AskCheck[]
 /** Where to look: boxes for the index, and the distance, undefined for too far. */
 interface Where {
   boxes: Box[];
+  /** What is closest to there is looked at first. */
+  from?: [lon: number, lat: number];
   /** Set: by train, all that is around the stops one gets to in time. */
   stops?: true;
   /** How many parts of a way or an outline each distance looks at, at most. */
@@ -939,6 +967,7 @@ interface Where {
 const circle = (lon: number, lat: number, radius: number): Where => ({
   parts: 0,
   boxes: [box(lon, lat, radius)],
+  from: [lon, lat],
   distance: (x, y) => {
     const m = distanceLonLatM(lon, lat, x, y);
     return m <= radius ? m : undefined;
@@ -988,16 +1017,18 @@ export function reachOf({ rings = [], stops = [] }: AskReach, [lon, lat]: [numbe
         ),
       ),
     );
+  // (not the next square's own edge: that would be another column to read)
   for (const [i, all] of columns)
     for (const [from, to] of runs(all))
       boxes.push([
         i * REACH_SQUARE,
         from * REACH_SQUARE,
-        (i + 1) * REACH_SQUARE,
-        (to + 1) * REACH_SQUARE,
+        (i + 1) * REACH_SQUARE - 1e-9,
+        (to + 1) * REACH_SQUARE - 1e-9,
       ]);
   const where: Where = {
     boxes,
+    from: [lon, lat],
     parts: 0,
     bends: outlines.reduce((sum, { ring }) => sum + ring.length, 0),
     ...(stops.length ? { stops: true as const } : {}),

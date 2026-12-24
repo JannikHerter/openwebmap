@@ -186,6 +186,9 @@ const READERS: Record<TraitId, Reader> = {
   view: is("tourism", /^viewpoint$/),
   parking: is("amenity", /^parking$/),
   free: (t) => {
+    // (free for the first hours, or only in winter: for this visit nobody knows)
+    if (t["fee:conditional"])
+      return { value: undefined, tag: `fee:conditional=${t["fee:conditional"]}` };
     if (t.fee)
       return {
         value: t.fee === "no" ? true : t.fee === "yes" ? false : undefined,
@@ -207,7 +210,11 @@ const READERS: Record<TraitId, Reader> = {
     return first(OUTSIDE, OUTDOOR_KIND)(t);
   },
   fenced: (t) => first(keys("fenced"), is("barrier", /^(fence|wall|hedge)$/))(t),
-  shade: keys("shade", "covered"),
+  // (a bus shelter has a roof, but nobody means that by shade)
+  shade: (t) =>
+    t.shelter_type === "public_transport" || t.public_transport || t.highway === "bus_stop"
+      ? keys("shade")(t)
+      : keys("shade", "covered")(t),
   lit: keys("lit"),
   // (that nobody names a brand is no proof: the engine calls it likely)
   independent: (t) => {

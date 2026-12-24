@@ -11,6 +11,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { type Clock, corridor, Engine, Lookups, reachOf } from "../src/engine.ts";
 import type { Dish, Fact } from "../src/facts.ts";
 import { Reader } from "../src/model/reader.ts";
+import { parseRules } from "../src/parse/rules.ts";
 import { brandsOf, markNamesakes } from "../src/places.ts";
 import { readAnswerRequest } from "../src/query.ts";
 import { createApp } from "../src/server.ts";
@@ -322,6 +323,65 @@ describe("answers come from stored facts only", () => {
     expect(ask({ price }).fits).toEqual([]);
     expect(ask({ price: { ...price, optional: true } }).fits).toHaveLength(restaurants);
     expect(ask({ time: { day: "mo", at: "12:00", optional: true } }).fits).toContain("Linde");
+  });
+
+  it("proves a dish, a cuisine and a price by nothing that only looks like it", () => {
+    const db = new Store(":memory:", true);
+    db.setMeta("area", "[9.9,48.3,10.1,48.5]");
+    const at = (id: string, tags: Record<string, string>, dishes: Dish[] = []) =>
+      db.add({ id, lon: 10, lat: 48.4, tags: { amenity: "restaurant", ...tags } }, [], dishes);
+    at("n1", { name: "Bürgerstüble" });
+    at("n2", { name: "Freiburger Hof" });
+    at("n3", { name: "Burgerei" });
+    at("n4", { name: "Tacos", cuisine: "french_tacos" });
+    at("n5", { name: "Bistro", cuisine: "french" });
+    at("n6", { name: "Sacramento" });
+    const plates = [dish("Schnitzel", 9), dish("Nudeln", 8), dish("Suppe", 7)];
+    at("n7", { name: "Dear" }, [...plates, dish("Frühstück groß", 18, { course: "breakfast" })]);
+    const eggs = [6, 7, 8].map((p) => dish(`Frühstück ${p}`, p, { course: "breakfast" }));
+    at("n8", { name: "Early" }, eggs);
+    const fits = (stop: Partial<AskStop>) => {
+      const all = { find: ["amenity=restaurant"], traits: [], nearby: [], ...stop };
+      const query = { stops: [all], where: { kind: "map" as const }, notUnderstood: [] };
+      const [one] = new Engine(db).answer({ query, around: [10, 48.4] }, clock).stops;
+      return one?.fits.map((p) => p.id);
+    };
+    expect(fits({ dish: ["Burger"] })).toEqual(["n3"]);
+    expect(fits({ cuisine: ["burger"] })).toEqual(["n3"]);
+    expect(fits({ cuisine: ["french"] })).toEqual(["n5"]);
+    expect(fits({ cuisine: ["japanese"] })).toEqual([]);
+    const price: AskPrice = { max: 10, of: "main" };
+    expect(fits({ price })).toEqual(["n7"]);
+    // (whether there is breakfast is on the menu, too)
+    const breakfast = fits({ price, traits: [{ id: "breakfast" }] });
+    expect(breakfast).not.toContain("n7");
+    db.close();
+  });
+
+  it("looks at everything in reach of a day out by train, the nearest first", () => {
+    const db = new Store(":memory:", true);
+    db.setMeta("area", "[5,50,8,52]");
+    db.transaction(() => {
+      for (let i = 0; i < 1500; i++)
+        db.add({
+          ...{ id: `n${i}`, lon: 5 + ((i * 37) % 300) / 100, lat: 50 + ((i * 61) % 200) / 100 },
+          tags: { tourism: "museum", name: `Museum ${i}` },
+        });
+    });
+    // two thousand stops all over it, and the nine kinds of a trip
+    const stops = Array.from({ length: 2000 }, (_, i): [number, number, number] => [
+      ...([5.1 + ((i * 53) % 280) / 100, 50.1 + ((i * 97) % 180) / 100] as const),
+      900,
+    ]);
+    const find = parseRules("Ausflug").query?.stops[0]?.find ?? [];
+    const spots = (work: { spots: number }) => {
+      const { boxes, from } = reachOf({ stops }, [6.5, 51]);
+      return db.spots(find, boxes, { work, ...(from ? { from } : {}) });
+    };
+    const all = spots({ spots: Infinity });
+    expect(all.length).toBeGreaterThan(500);
+    expect(spots({ spots: 200_000 })).toHaveLength(all.length);
+    db.close();
   });
 
   it("looks no further than it has to, and once more for what is only wished", () => {

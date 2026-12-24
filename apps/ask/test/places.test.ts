@@ -50,6 +50,17 @@ describe("what a place is", () => {
     expect(kindsOf({ ...station, "service:bicycle:pump": "no" })).toHaveLength(1);
   });
 
+  it("takes a roof at the bus stop for no shade, and a free first hour for no free place", () => {
+    const shade = (more: Record<string, string>) => traitFromTags("shade", more)?.value;
+    expect(shade({ amenity: "bench", covered: "yes" })).toBe(true);
+    const bus = { amenity: "shelter", shelter_type: "public_transport", covered: "yes" };
+    expect(shade(bus)).toBeUndefined();
+    const free = (more: Record<string, string>) =>
+      traitFromTags("free", { amenity: "parking", ...more })?.value;
+    expect([free({ fee: "no" }), free({ fee: "yes" })]).toEqual([true, false]);
+    expect(free({ fee: "yes", "fee:conditional": "no @ (stay < 1 day)" })).toBeUndefined();
+  });
+
   it("tells a tower to go up from others, a cave from a tunnel, and what a shop rents", () => {
     const tower = (more: Record<string, string>) => kindsOf({ man_made: "tower", ...more });
     expect(tower({ "tower:type": "observation" })).toContain("tower:type=observation");
@@ -167,6 +178,20 @@ describe("indoors and in season", () => {
     expect(openThen("Mo-Su 18:00-02:00", { day: "today" }, now, HERE, DE).hours).toBe(
       "18:00–02:00",
     );
+  });
+
+  it("shows no hours for a remark, and says when nobody knows the end", () => {
+    const today = (hours: string) => openThen(hours, { day: "today" }, now, HERE, DE);
+    expect(today('"nach Vereinbarung"')).toEqual({ verdict: "unknown" });
+    expect(today('Mo-Su "by appointment"')).toEqual({ verdict: "unknown" });
+    expect(today("Mo-Su 08:30-24:00+").hours).toBe("08:30–00:00+");
+    expect(today("Mo-Su 18:00+").hours).toBe("18:00+");
+  });
+
+  it("knows that the sun sets at another time elsewhere", () => {
+    const at = (lon: number, lat: number) =>
+      openThen("sunrise-sunset", { day: "today" }, now, { lon, lat }, DE).hours;
+    expect(at(6, 47)).not.toBe(at(14, 54));
   });
 });
 

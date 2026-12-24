@@ -60,7 +60,8 @@ Options looked at:
   and "a café near a park" are the same distance. Where the nearest one is just out of reach, the answer is *unknown*, not *no*.
 - **A price keeps its money.** "Under €15" is only held against prices in euros: nobody converts a Czech ticket.
 - **What "not", "or" and "ideally" are about is read strictly.** "Not Aldi or Rewe" means neither, "ideally" ends at the
-  comma, and where a sentence can mean two things ("no music and dogs") the words are handed back.
+  comma, and where a sentence can mean two things ("no music and dogs") the words are handed back. The same goes for two
+  sorts of food in one wish ("an Italian or a burger", "dinner and a bar"). "And then the cinema" adds a stop.
 - **Facts come from the places' own websites**, read slowly and with every "no" respected, by rules that keep the
   sentence they read ([website-facts.md](../data-sources/website-facts.md)).
 - **Off by default.** The service has a compose profile of its own (`ask`). Without it the app shows no sign of it.
@@ -75,7 +76,8 @@ Options looked at:
   who didn't know them. With other words they say that they don't understand, wrongly sure once in 80.
 - **A small open model on our own server is not good enough yet** (tried 2026-12-24 on GitHub's runners, 4 cores). Qwen 3.5 4B
   read 45 of 140 blind questions right, 85 wrong and only 10 not at all, at a median of 14.5 s. Taken only where it agrees with
-  what the word lists understood, it is right 17 times and wrong 14 times. A wrong reading that looks sure is the one thing we
+  what the word lists understood, it is right 17 times and wrong 14 times. Gemma 4 E4B is worse (33 right, 76 wrong) and
+  slower (median 42 s). A wrong reading that looks sure is the one thing we
   don't want, so `model/local.ts` is used by the evals only. A better model needs no other code.
 - Questions can hint at health or religion ("halal", "wheelchair"). So: consent, no logs, no copies on disk, and a
   section in the privacy policy before the model is switched on

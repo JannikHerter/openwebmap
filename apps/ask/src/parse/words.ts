@@ -40,10 +40,7 @@ export const KINDS: Array<[find: string, phrases: string]> = [
     "bar|bars|kneipe|kneipen|pub|pubs|cocktailbar|cocktails|kroeg|kroegen|bier trinken|a drink|drinks|etwas trinken|was trinken|boire un verre",
   ],
   ["amenity=biergarten", "biergarten|biergärten|beer garden|beer gardens|biertuin"],
-  [
-    "amenity=fast_food",
-    "imbiss|imbisse|fast food|schnellimbiss|snackbar|cafetaria|döner|kebab|kebap",
-  ],
+  ["amenity=fast_food", "imbiss|imbisse|fast food|schnellimbiss|snackbar|cafetaria"],
   ["amenity=nightclub", "club|clubs|disco|diskothek|nightclub|tanzen|dancing"],
   [
     "shop=bakery",
@@ -255,6 +252,7 @@ export const CUISINES: Array<[values: string, phrases: string]> = [
   ],
   ["steak_house", "steakhaus|steakhouse"],
   ["burger", "burgerladen|burger restaurant"],
+  ["kebab,doner", "dönerladen|dönerbude|dönerimbiss|kebab shop|kebab house|kebabzaak|dönerzaak"],
   ["crepe", "crêperie|creperie|crêperies"],
   ["pancake", "pannenkoekenhuis|pannenkoekenrestaurant"],
   ["friture", "frituur|frietkot|frietkraam|friterie"],
@@ -275,7 +273,10 @@ export const DISHES: Array<[also: string, phrases: string]> = [
   ["noodle", "nudeln|noodles|noedels"],
   ["pasta", "pasta|pâtes"],
   ["pizza", "pizza|pizzas|pizze"],
-  ["kebab", "dürüm"],
+  [
+    "kebab|doner",
+    "döner|döner kebab|döner kebap|kebab|kebabs|kebap|dürüm|doner kebab|broodje döner|kapsalon",
+  ],
   ["falafel", "falafel"],
   ["tapas", "tapas"],
   ["fondue", "fondue|käsefondue"],
@@ -500,7 +501,7 @@ export const BETWEEN = "zwischen|between|tussen|entre";
 
 /** One stop after the other. */
 export const THEN =
-  "dann|und dann|danach|und danach|anschließend|und anschließend|then|and then|after that|afterwards|and afterwards|daarna|en daarna|vervolgens|puis|et puis|finir par|et finir par|ensuite|et ensuite|après";
+  "dann|und dann|danach|und danach|anschließend|und anschließend|then|and then|after that|afterwards|and afterwards|daarna|en daarna|vervolgens|puis|et puis|finir par|et finir par|ensuite|et ensuite|et après|après ça|après cela";
 
 /** Turns the wish behind it around. */
 export const NOT =

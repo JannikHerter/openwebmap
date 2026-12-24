@@ -24,9 +24,19 @@ const NO_FOOD = new Set(
   ),
 );
 
-/** Words that stand on the menus of at least two places. */
+/** A word as it is spelled, if that has an umlaut: a "Bürger" is no "Burger", "Küchen" no "Kuchen". */
+const umlaut = (word: string) => {
+  const small = word.toLowerCase().normalize("NFC");
+  return /[äöü]/.test(small) ? small : undefined;
+};
+
+/**
+ * Words that stand on the menus of at least two places, folded; those with an umlaut are in it
+ * the way they are spelled, too.
+ */
 export function dishWords(menus: Dish[][]): Set<string> {
   const seen = new Map<string, number>();
+  const umlauts = new Map<string, string>();
   for (const menu of menus) {
     const own = new Set(
       menu
@@ -35,8 +45,15 @@ export function dishWords(menus: Dish[][]): Set<string> {
         .filter((w) => w.length >= 5 && !NOT_A_DISH.test(w) && !LIKE.test(w) && !NO_FOOD.has(w)),
     );
     for (const w of own) seen.set(w, (seen.get(w) ?? 0) + 1);
+    for (const { name } of menu)
+      for (const word of name.match(/\p{L}+/gu) ?? []) {
+        const spelled = umlaut(word);
+        if (spelled) umlauts.set(spelled, fold(word));
+      }
   }
-  return new Set([...seen].filter(([, n]) => n > 1).map(([w]) => w));
+  const known = new Set([...seen].filter(([, n]) => n > 1).map(([w]) => w));
+  const spelled = [...umlauts].filter(([, w]) => known.has(w)).map(([word]) => word);
+  return new Set([...known, ...spelled]);
 }
 
 /** How often a word stands on the websites of places to eat, and of all others. */
@@ -69,7 +86,7 @@ export function mentions(docs: Doc[], known: ReadonlySet<string>): Map<string, S
       let no: boolean | undefined;
       for (const m of s.matchAll(/\p{L}+/gu)) {
         const w = fold(m[0]);
-        if (!known.has(w) || out.has(w)) continue;
+        if (!known.has(w) || !known.has(umlaut(m[0]) ?? w) || out.has(w)) continue;
         no ??= NEGATED.test(s);
         if (no) break;
         out.set(w, {

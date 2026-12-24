@@ -88,10 +88,14 @@ const sameDays = (value: string) =>
 
 const KEPT = 5000;
 const parsed = new Map<string, OpeningHours | undefined>();
-const keyOf = (value: string, h: Holidays) => `${h.country} ${h.state ?? ""} ${value}`;
+/** ("sunrise-sunset" is another time in Hamburg than in Munich: by degrees, four minutes each) */
+const keyOf = (value: string, lon: number, lat: number, h: Holidays) => {
+  const sun = /sun(rise|set)|dawn|dusk/i.test(value);
+  return `${h.country} ${h.state ?? ""} ${sun ? `${lon.toFixed(1)} ${lat.toFixed(1)}` : ""} ${value}`;
+};
 
 function parse(value: string, lon: number, lat: number, h: Holidays): OpeningHours | undefined {
-  const key = keyOf(value, h);
+  const key = keyOf(value, lon, lat, h);
   if (parsed.has(key)) return parsed.get(key);
   let hours: OpeningHours | undefined;
   try {
@@ -166,7 +170,7 @@ export function closedForNow(
     const hours = parse(value, place.lon, place.lat, holidays);
     return hours?.getOpenIntervals(now, plusDays(now, 7 * WEEKS)).length === 0;
   } catch {
-    parsed.set(keyOf(value, holidays), undefined);
+    parsed.set(keyOf(value, place.lon, place.lat, holidays), undefined);
     return false;
   }
 }
@@ -220,19 +224,28 @@ function openIn(
         }));
     } catch {
       // (school holidays of a country the library has none for: it logs an error each time)
-      parsed.set(keyOf(value, holidays), undefined);
+      parsed.set(keyOf(value, place.lon, place.lat, holidays), undefined);
       return { verdict: "unknown" };
     }
     const next = plusDays(day, 1);
+    const lasts = (i: (typeof intervals)[number]) => i.to.getTime() - i.from.getTime();
     const hours =
       intervals
-        // (until one in the morning: that was the evening before)
-        .filter((i) => i.from < next && i.from >= day && (i.from > day || i.to > at(day, "05:00")))
+        // ("by appointment" alone names no hours)
+        .filter((i) => !i.vague || i.openEnd || lasts(i) < DAY_MS)
+        // (until one in the morning, or "24:00+": that was the evening before)
+        .filter(
+          (i) =>
+            i.from < next &&
+            i.from >= day &&
+            (i.from > day || (!i.openEnd && i.to > at(day, "05:00"))),
+        )
         .map((i) => {
           if (i.openEnd) return `${hhmm(i.from)}+`;
+          // "08:30-24:00+" are two for the library
+          const goesOn = intervals.some((j) => j.openEnd && +j.from === +i.to) ? "+" : "";
           // (we look until noon of the next day: open round the clock goes on after that)
-          const whole = i.to.getTime() - i.from.getTime() > DAY_MS;
-          return `${hhmm(i.from)}–${whole ? "24:00" : hhmm(i.to)}`;
+          return `${hhmm(i.from)}–${lasts(i) > DAY_MS ? "24:00" : hhmm(i.to)}${goesOn}`;
         })
         .join(", ") || undefined;
     const reaches = (i: (typeof intervals)[number], end: Date) =>

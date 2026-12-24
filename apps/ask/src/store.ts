@@ -66,6 +66,10 @@ export interface Known extends Row {
 /** The side of a square, in degrees. */
 export const SQUARE = 0.01;
 const BEYOND = 0.5;
+/** A look for one kind in one column is as much work as reading so many places. */
+const A_LOOK = 10;
+/** So many columns are a wide look. */
+const A_WIDE_LOOK = 8;
 const COLUMN = 100_000;
 const columnOf = (lon: number) => Math.floor(lon / SQUARE) + 18_000;
 const rowOf = (lat: number) => Math.floor(lat / SQUARE) + 9000;
@@ -201,43 +205,105 @@ export class Store {
   }
 
   /**
-   * Where they are, each once; `edges`: with the points on the edge of the big ones and in them. Nothing is
-   * read of the places themselves: that is most of the work. `work` is how many may be read, each
-   * look for one kind in one column counts like ten: it is over when that is used up.
+   * Where they are, each once; `edges`: with the points on the edge of the big ones and in them.
+   * Nothing is read of the places themselves: that is most of the work. `work` is how many may be
+   * read, it is over when that is used up: what is furthest `from` there is left out then.
    */
-  spots(kinds: string[], boxes: Box[], { edges = false, work = { spots: Infinity } } = {}): Spot[] {
-    const [w, s, e, n] = this.reach;
+  spots(
+    kinds: string[],
+    boxes: Box[],
+    {
+      edges = false,
+      work = { spots: Infinity },
+      from,
+    }: { edges?: boolean; work?: { spots: number }; from?: [lon: number, lat: number] } = {},
+  ): Spot[] {
     const out: Spot[] = [];
     // (a place can be of two of the kinds, and in two of the boxes)
     const seen = new Set<string | number>();
-    for (const box of boxes) {
-      const [west, south] = [Math.max(box[0], w), Math.max(box[1], s)];
-      const [east, north] = [Math.min(box[2], e), Math.min(box[3], n)];
-      for (const name of new Set(kinds)) {
-        const kind = this.kindOf(name);
-        if (kind === undefined) continue;
-        for (let column = columnOf(west); column <= columnOf(east); column++) {
-          const found = this.sql(
-            "SELECT place AS row, n, lon, lat FROM spot WHERE kind = ? AND square BETWEEN ? AND ?",
-          ).all(
-            kind,
-            column * COLUMN + rowOf(south),
-            column * COLUMN + rowOf(north),
-          ) as unknown as Array<Spot & { n: number }>;
-          for (const { row, n, lon, lat } of found) {
-            if (n > 0 && !edges) continue;
-            if (lon < west || lon > east || lat < south || lat > north) continue;
-            const key = n ? `${row} ${n}` : row;
-            if (seen.has(key)) continue;
-            seen.add(key);
-            out.push({ row, lon, lat });
-          }
-          work.spots -= found.length + 10;
-          if (work.spots < 0) return out;
+    const strips = this.strips(boxes, from);
+    const byColumn = new Map<number, Box[]>();
+    for (const { column, box } of strips) {
+      const known = byColumn.get(column);
+      if (known) known.push(box);
+      else byColumn.set(column, [box]);
+    }
+    /** Reads one range, keeps what is in the boxes; how many there were. */
+    const read = (kind: number, first: number, last: number, most: number) => {
+      const found = this.sql(
+        "SELECT place AS row, n, lon, lat FROM spot WHERE kind = ? AND square BETWEEN ? AND ? LIMIT ?",
+      ).all(kind, first, last, most) as unknown as Array<Spot & { n: number }>;
+      work.spots -= found.length + A_LOOK;
+      for (const { row, n, lon, lat } of found) {
+        if (n > 0 && !edges) continue;
+        const key = n ? `${row} ${n}` : row;
+        if (seen.has(key)) continue;
+        const inside = byColumn
+          .get(columnOf(lon))
+          ?.some(([w, s, e, n]) => lon >= w && lon <= e && lat >= s && lat <= n);
+        if (!inside) continue;
+        seen.add(key);
+        out.push({ row, lon, lat });
+      }
+      return found.length;
+    };
+    let ids = [...new Set(kinds)].flatMap((name) => this.kindOf(name) ?? []);
+    // a wide look for something rare: all there are cost less than all the empty columns
+    if (strips.length > A_WIDE_LOOK) {
+      const most = strips.length * A_LOOK;
+      const first = strips.reduce((least, strip) => Math.min(least, strip.first), Infinity);
+      const last = strips.reduce((most, strip) => Math.max(most, strip.last), 0);
+      ids = ids.filter((kind) => work.spots >= 0 && read(kind, first, last, most) === most);
+    }
+    for (const { first, last } of strips)
+      for (const kind of ids) {
+        if (work.spots < 0) return out;
+        read(kind, first, last, -1);
+      }
+    return out;
+  }
+
+  /** The same for one square of the map, with the points on edges. */
+  inSquare(kinds: string[], x: number, y: number): Spot[] {
+    const square = columnOf((x + 0.5) * SQUARE) * COLUMN + rowOf((y + 0.5) * SQUARE);
+    const out = new Map<string, Spot>();
+    for (const name of new Set(kinds)) {
+      const kind = this.kindOf(name);
+      if (kind === undefined) continue;
+      const found = this.sql(
+        "SELECT place AS row, n, lon, lat FROM spot WHERE kind = ? AND square = ?",
+      ).all(kind, square) as unknown as Array<Spot & { n: number }>;
+      for (const { row, n, lon, lat } of found) out.set(`${row} ${n}`, { row, lon, lat });
+    }
+    return [...out.values()];
+  }
+
+  /** The boxes in columns of squares, the ones closest to there first. */
+  private strips(boxes: Box[], from: [number, number] | undefined) {
+    const [w, s, e, n] = this.reach;
+    const strips: Array<{ column: number; first: number; last: number; box: Box; far: number }> =
+      [];
+    for (const [west, south, east, north] of boxes) {
+      const box: Box = [
+        Math.max(west, w),
+        Math.max(south, s),
+        Math.min(east, e),
+        Math.min(north, n),
+      ];
+      if (box[0] > box[2] || box[1] > box[3]) continue;
+      for (let column = columnOf(box[0]); column <= columnOf(box[2]); column++) {
+        const [first, last] = [column * COLUMN + rowOf(box[1]), column * COLUMN + rowOf(box[3])];
+        let far = 0;
+        if (from) {
+          const [lon, lat] = from;
+          const x = ((column + 0.5) * SQUARE - 180 - lon) * Math.cos((lat * Math.PI) / 180);
+          const y = Math.max(box[1] - lat, lat - box[3], 0);
+          far = x * x + y * y;
         }
+        strips.push({ column, first, last, box, far });
       }
     }
-    return out;
+    return from ? strips.sort((a, b) => a.far - b.far) : strips;
   }
 
   read(row: number): Row {

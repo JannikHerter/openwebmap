@@ -164,3 +164,107 @@ it("eases the wish that an ideally is about, and no other", () => {
         check(`${place} ${a}, ${b} ${behind}`, isA, isB);
       }
 });
+
+const FOODS = [
+  ["ein Italiener", "ein Grieche", "ein Burger", "ein Döner", "eine Bar", "ein Café", "ein Eis"],
+  ["an Italian", "a Greek", "a burger", "sushi", "a bar", "a café", "ice cream", "dinner"],
+];
+const JOINS = [
+  [" und ", " oder ", " und dazu ", "/", " & ", " nach dem Essen, "],
+  [" and ", " or ", "/", " & ", " and also "],
+];
+
+it("asks one place for two sorts of food only if one place can be both", () => {
+  const sorts = (s: AskStop) =>
+    [s.cuisine, s.dish, s.find.length < 7 ? s.find : undefined].filter((all) => all?.length);
+  let both = 0;
+  for (const [i, foods] of FOODS.entries())
+    for (const one of foods)
+      for (const other of foods)
+        for (const join of JOINS[i] as string[]) {
+          if (one === other) continue;
+          const question = `${one}${join}${other}`;
+          const [stop, a, b] = [sure(question), sure(one), sure(other)];
+          if (!stop || !a || !b) continue;
+          // the same sort of thing, and both of them: "Italian or Greek", "a bar or a café"
+          expect(sorts(stop).length, question).toBeLessThanOrEqual(1);
+          const all = JSON.stringify(sorts(stop));
+          // ("a bar or dinner" is any place to eat, bars too)
+          for (const each of [a, b])
+            for (const value of sorts(each).flat())
+              if (!stop.find.includes(value ?? "")) expect(all, question).toContain(value);
+          both++;
+        }
+  expect(both).toBeGreaterThan(30);
+});
+
+it("goes on with another stop, or with another wish, and mixes neither", () => {
+  const places = ["Kino", "Museum", "Italiener", "Pizza", "Bar", "Rewe", "Hotel", "Restaurant"];
+  const brands: Lexicon = {
+    ...lexicon,
+    brand: (w) => (w === "rewe" ? { name: "REWE", find: ["shop=supermarket"] } : undefined),
+  };
+  for (const first of places)
+    for (const second of [...places, "essen"]) {
+      if (first === second) continue;
+      const [a, b] = [first, second].map((q) => parseRules(q, undefined, brands).query?.stops[0]);
+      const after = (words: string) =>
+        parseRules(words, parseRules(first, undefined, brands).query, brands);
+      for (const then of ["und danach", "danach", "und dann", "anschließend"])
+        expect(after(`${then} ${second}`), `${first} > ${then} ${second}`).toMatchObject({
+          left: [],
+          query: { stops: [a, b] },
+        });
+      const { query, left } = after(`lieber ${second}`);
+      // ("Restaurant" and then "lieber essen" says nothing new)
+      if (left.length || second === "essen") continue;
+      const stop = query?.stops[0];
+      const named = `${first} > lieber ${second}`;
+      expect(query?.stops, named).toHaveLength(1);
+      expect([stop?.name, stop?.dish, stop?.cuisine], named).toEqual([
+        b?.name,
+        b?.dish,
+        b?.cuisine,
+      ]);
+    }
+});
+
+it("finds a lake behind every small word, or hands it back", () => {
+  for (const place of ["Hotel", "Café", "Park"])
+    for (const words of [
+      ...["am See", "am see", "an einem See", "neben einem See", "in der Nähe von einem See"],
+      ...["mit See", "nahe dem See", "beim See", "by the lake", "near a lake", "au bord du lac"],
+      ...["mit Blick auf den See", "zwischen Wald und See", "über dem See", "im See"],
+    ]) {
+      const question = `${place} ${words}`;
+      const stop = sure(question);
+      if (stop) expect(stop.nearby, question).toMatchObject([{ find: ["water=lake"] }]);
+    }
+  expect(sure("Hotel an einem See")).toBeDefined();
+  expect(sure("Restaurant to see")?.nearby).toEqual([]);
+});
+
+it("takes the shop next door for no name of the place", () => {
+  const brands: Lexicon = {
+    ...lexicon,
+    brand: (w) => {
+      if (w === "aldi") return { name: "Aldi", find: ["shop=supermarket"] };
+      return w === "burger king" ? { name: "Burger King", find: ["amenity=fast_food"] } : undefined;
+    },
+  };
+  for (const brand of ["Aldi", "Burger King"])
+    for (const beside of [
+      "neben",
+      "neben dem",
+      "direkt neben",
+      "bei",
+      "next to",
+      "near",
+      "naast",
+    ]) {
+      const { query, left } = parseRules(`Café ${beside} ${brand}`, undefined, brands);
+      expect(query?.stops[0]?.name, `${beside} ${brand}`).toBeUndefined();
+      expect(left.join(" "), `${beside} ${brand}`).toContain(brand);
+    }
+  expect(parseRules("Aldi in der Nähe", undefined, brands).query?.stops[0]?.name).toBe("Aldi");
+});

@@ -583,6 +583,14 @@ describe("dishes a page names", () => {
     expect(found.get("maultaschen")?.quote).toBe("Hausgemachte Maultaschen und Rostbraten");
   });
 
+  it("takes a citizen for no burger, and kitchens for no cake", () => {
+    const menu = ["Burger", "Kuchen", "Gemüsesuppe"].map((name) => ({ name }) as Dish);
+    const known = dishWords([menu, menu]);
+    const found = (text: string) => [...mentions([doc(text)], known).keys()];
+    expect(found("Für alle Bürger. Wir planen Küchen")).toEqual([]);
+    expect(found("Burger und Kuchen, Gemüsesuppe")).toEqual(["burger", "kuchen", "gemusesuppe"]);
+  });
+
   it("learns dishes from menus, not what they are like", () => {
     const menu = ["Gebratene Nudeln small", "Süße Maultaschen täglich", "Weißwurst klassisch"].map(
       (name) => ({ name, course: "main" }) as Dish,

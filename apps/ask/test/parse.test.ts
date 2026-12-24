@@ -354,7 +354,7 @@ describe("reading a question by word lists", () => {
       ["Restaurant à Nice près de la plage", "Nice", []],
       ["Essen in Ulm", "Ulm", []],
       ["Nice restaurant in Ulm", "Ulm", []],
-      ["Hotel am See in Konstanz", "Konstanz", ["See"]],
+      ["Hotel am See in Konstanz", "Konstanz", []],
     ] as const)
       expect(parseRules(question), question).toMatchObject({
         query: { where: { kind: "place", text: place } },
@@ -407,8 +407,12 @@ describe("reading a question by word lists", () => {
   });
 
   it("tells a lake and a river from small words", () => {
-    expect(parseRules("Café am See").left).toEqual(["See"]);
+    expect(parseRules("Café am See")).toMatchObject({
+      query: { stops: [{ nearby: [{ find: ["water=lake"] }] }] },
+      left: [],
+    });
     for (const text of [
+      "Zell am See",
       "Ulm am See",
       "Velden am Wörther See",
       "Frankfurt an der Oder",
