@@ -1,12 +1,14 @@
 // @vitest-environment page
 import { readFileSync } from "node:fs";
 import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
-import { act, type AppOptions, openApp, waitFor } from "../test/app.tsx";
+import { type AppOptions, act, openApp, waitFor } from "../test/app.tsx";
 import { ROOM } from "./gestures.ts";
 import { firstStyle } from "./style.ts";
 
 const file = (path: string) => readFileSync(new URL(path, import.meta.url));
-const markup = /<div id="first"[\s\S]*?\n {4}<\/div>/.exec(file("../../index.html").toString())?.[0];
+const markup = /<div id="first"[\s\S]*?\n {4}<\/div>/.exec(
+  file("../../index.html").toString(),
+)?.[0];
 const tile = file("overview.mvt").toString("base64");
 const texts = Object.fromEntries(
   ["en", "de", "ar"].map((id) => [id, JSON.parse(file(`../lib/locales/${id}.json`).toString())]),
@@ -17,11 +19,14 @@ const styles = { light: firstStyle(false), dark: firstStyle(true) };
 let drawn: string[] = [];
 beforeEach(() => {
   drawn = [];
-  vi.stubGlobal("Path2D", class {
-    moveTo() {}
-    lineTo() {}
-    closePath() {}
-  });
+  vi.stubGlobal(
+    "Path2D",
+    class {
+      moveTo() {}
+      lineTo() {}
+      closePath() {}
+    },
+  );
   const context = new Proxy({} as Record<string, unknown>, {
     get: (own, name: string) =>
       name in own
@@ -144,7 +149,14 @@ const COLOGNE = {
     {
       geometry: { type: "Point", coordinates: [6.9, 50.9] },
       type: "Feature",
-      properties: { name: "Köln", country: "Deutschland", osm_type: "R", osm_id: 62578, osm_key: "place", osm_value: "city" },
+      properties: {
+        name: "Köln",
+        country: "Deutschland",
+        osm_type: "R",
+        osm_id: 62578,
+        osm_key: "place",
+        osm_value: "city",
+      },
     },
   ],
 };

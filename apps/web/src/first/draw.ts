@@ -43,8 +43,8 @@ interface Tile {
   labels: Map<FirstLayer, Label[]>;
 }
 
-/** A box on the screen: left, top, right, bottom. */
-type Box = [number, number, number, number];
+/** Left, top, right, bottom. */
+export type Box = [number, number, number, number];
 
 export const WORLD = (zoom: number) => 512 * 2 ** zoom;
 
@@ -65,6 +65,11 @@ export class Drawing {
     this.layers = layers;
     this.language = language;
     this.font = font;
+  }
+
+  /** The colour under everything, the same at every zoom. */
+  get background(): string {
+    return evaluate(this.layers[0]?.look["background-color"], 0, { type: 0, props: {} }) as string;
   }
 
   /** `filterZoom`: what the style's filters see, the tile's own zoom unless it covers several. */
@@ -127,8 +132,22 @@ export class Drawing {
     });
   }
 
-  /** `ratio`: device pixels per CSS pixel. The canvas shows `width` × `height` around the camera. */
-  draw(g: CanvasRenderingContext2D, camera: Camera, width: number, height: number, ratio: number) {
+  /**
+   * `ratio`: device pixels per CSS pixel. The canvas shows `width` × `height` around the camera.
+   * Only `part` of it is drawn (device pixels).
+   */
+  draw(
+    g: CanvasRenderingContext2D,
+    camera: Camera,
+    width: number,
+    height: number,
+    ratio: number,
+    part: Box,
+  ) {
+    g.save();
+    g.beginPath();
+    g.rect(part[0], part[1], part[2] - part[0], part[3] - part[1]);
+    g.clip();
     const { zoom } = camera;
     const world = WORLD(zoom);
     const left = camera.x * world - width / 2;
@@ -183,6 +202,7 @@ export class Drawing {
     g.setLineDash([]);
     g.setTransform(ratio, 0, 0, ratio, 0, 0);
     this.drawLabels(g, zoom, world, left, top, width, height);
+    g.restore();
   }
 
   /** The names that fit, the most important first: MapLibre's order and its boxes. */

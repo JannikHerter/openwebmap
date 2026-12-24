@@ -28,7 +28,7 @@ export interface Sheet {
   camera: Camera;
   /** Keeps a camera where there is a map. */
   limit(camera: Camera): void;
-  /** Draws the sheet around this place. */
+  /** Draws the sheet around this place, or up to a pixel beside it: `middle` says where. */
   draw(middle: Camera): void;
   /** Until the next `draw`: what is drawn, larger by `scale` around a point of the sheet. */
   stretch(scale: number, x: number, y: number): void;
@@ -36,20 +36,14 @@ export interface Sheet {
   ended(): void;
 }
 
-export function listen({
-  element,
-  camera,
-  limit,
-  draw,
-  stretch,
-  moved,
-  ended,
-}: Sheet): Gestures {
+export function listen({ element, camera, limit, draw, stretch, moved, ended }: Sheet): Gestures {
   /** What the sheet's middle shows. */
   const middle = { ...camera };
   /** Around where and when the sheet was drawn last. */
   let drawnZoom = camera.zoom;
   let drawnAt = 0;
+  /** Where `center` has scrolled to. */
+  let rested = [0, 0];
   let fingers = 0;
   let apart = 0;
   let scrolling = 0;
@@ -59,6 +53,7 @@ export function listen({
   const undo = new AbortController();
   const active = () => fingers > 0 || !!scrolling || !!animation || !!mouse;
 
+  const still = () => element.scrollLeft === rested[0] && element.scrollTop === rested[1];
   const read = () => {
     const world = WORLD(camera.zoom);
     camera.x = middle.x + (element.scrollLeft - ROOM) / world;
@@ -71,11 +66,13 @@ export function listen({
     drawnZoom = camera.zoom;
     drawnAt = performance.now();
     draw(middle);
-    element.scrollTo(ROOM, ROOM);
+    const world = WORLD(camera.zoom);
+    element.scrollTo(ROOM + (camera.x - middle.x) * world, ROOM + (camera.y - middle.y) * world);
+    rested = [element.scrollLeft, element.scrollTop];
   };
   const rest = () => {
     if (active()) return;
-    if (element.scrollLeft !== ROOM || element.scrollTop !== ROOM || camera.zoom !== drawnZoom) {
+    if (!still() || camera.zoom !== drawnZoom) {
       center();
       moved();
     }
@@ -133,7 +130,7 @@ export function listen({
   ) => element.addEventListener(name, run, { signal: undo.signal, passive });
 
   const onScroll = () => {
-    if (!scrolling && element.scrollLeft === ROOM && element.scrollTop === ROOM) return; // `center`
+    if (!scrolling && still()) return; // `center` did it
     clearTimeout(scrolling);
     scrolling = window.setTimeout(onScrollEnd, REST_MS);
     read();

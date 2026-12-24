@@ -28,10 +28,13 @@ function theirs(name: string, value: unknown, zoom: number, feature: Feature): u
     `layers[0].paint.${name}`,
     spec as never,
   );
-  return parsed.evaluate({ zoom } as never, {
-    type: feature.type,
-    properties: feature.props,
-  } as never);
+  return parsed.evaluate(
+    { zoom } as never,
+    {
+      type: feature.type,
+      properties: feature.props,
+    } as never,
+  );
 }
 
 /** Numbers and colours up to rounding, the rest exactly. */
@@ -83,13 +86,18 @@ test("works out the style's values and filters as MapLibre does", () => {
       features.map((f) => [`${f.type}|${names.map((n) => f.props[n]).join("|")}`, f]),
     );
     if (!layer.from) kinds.set("", { type: 0, props: {} });
-    const filter = layer.filter ? featureFilter(layer.filter as never, "layers[0].filter") : undefined;
+    const filter = layer.filter
+      ? featureFilter(layer.filter as never, "layers[0].filter")
+      : undefined;
     for (const feature of kinds.values()) {
       if (filter) {
-        const theirAnswer = filter.filter({ zoom: 5 } as never, {
-          type: feature.type,
-          properties: feature.props,
-        } as never);
+        const theirAnswer = filter.filter(
+          { zoom: 5 } as never,
+          {
+            type: feature.type,
+            properties: feature.props,
+          } as never,
+        );
         expect(Boolean(evaluate(layer.filter, 5, feature)), layer.id).toBe(theirAnswer);
         if (!theirAnswer) continue;
       }

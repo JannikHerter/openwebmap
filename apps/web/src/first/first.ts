@@ -7,8 +7,9 @@
  */
 import { DEFAULT_VIEW } from "../map/defaultView.ts";
 import { type Camera, Drawing, type FirstLayer, WORLD } from "./draw.ts";
-import { type Gestures, listen, ROOM } from "./gestures.ts";
+import { type Gestures, listen } from "./gestures.ts";
 import { type FirstSearch, startSearch } from "./search.ts";
+import { sheetOn } from "./sheet.ts";
 
 /** Put here by the build. */
 declare const FIRST_STYLE: { light: FirstLayer[]; dark: FirstLayer[] };
@@ -111,7 +112,6 @@ function start(texts: Record<string, Texts>) {
 
   const canvas = document.createElement("canvas");
   element.append(canvas);
-  const context = canvas.getContext("2d", { alpha: false }) as CanvasRenderingContext2D;
   const drawing = new Drawing(
     FIRST_STYLE[dark ? "dark" : "light"],
     language,
@@ -119,18 +119,8 @@ function start(texts: Record<string, Texts>) {
   );
   let moved = () => {};
   let ended = () => {};
-  let hidden = false;
   let gestures: Gestures | undefined;
-  const draw = (middle: Camera) => {
-    if (hidden) return;
-    const width = element.clientWidth + 2 * ROOM;
-    const height = element.clientHeight + 2 * ROOM;
-    const ratio = devicePixelRatio;
-    const size = [Math.round(width * ratio), Math.round(height * ratio)] as const;
-    if (canvas.width !== size[0] || canvas.height !== size[1]) [canvas.width, canvas.height] = size;
-    canvas.style.transform = "";
-    drawing.draw(context, middle, width, height, ratio);
-  };
+  const sheet = sheetOn(canvas, drawing, element);
   const resized = () => gestures?.resized();
   const first: FirstMap = {
     painted: false,
@@ -146,12 +136,11 @@ function start(texts: Record<string, Texts>) {
       moved = onMove;
       ended = onEnd;
     },
-    hide() {
-      hidden = true;
-    },
+    hide: sheet.stop,
     remove() {
       removeEventListener("resize", resized);
       gestures?.stop();
+      sheet.stop();
       document.getElementById("first")?.remove();
       delete html.dataset.first;
       delete window.__owmFirst;
@@ -171,12 +160,12 @@ function start(texts: Record<string, Texts>) {
       element,
       camera,
       limit,
-      draw,
-      stretch(scale, x, y) {
-        canvas.style.transformOrigin = `${x}px ${y}px`;
-        canvas.style.transform = `scale(${scale})`;
+      draw: sheet.draw,
+      stretch: sheet.stretch,
+      moved() {
+        sheet.hurry();
+        moved();
       },
-      moved: () => moved(),
       ended: () => ended(),
     });
     first.painted = true;

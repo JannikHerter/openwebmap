@@ -25,10 +25,12 @@ jobs:
           cache: pnpm
       - name: Emulator (in the background)
         run: |
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
           image='system-images;android-35;google_apis;x86_64'
           (yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "$image" emulator >/dev/null
           echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n lab -k "$image" -d pixel_5
-          c=$(find ~ -path '*lab.avd/config.ini' 2>/dev/null | head -1)
+          c="$ANDROID_AVD_HOME/lab.avd/config.ini"
           sed -i '/^skin\./d; /^hw.lcd/d; /^hw.cpu.ncore/d; /^hw.ramSize/d' "$c"
           printf 'hw.lcd.width=720\nhw.lcd.height=1560\nhw.lcd.density=280\nhw.cpu.ncore=3\nhw.ramSize=3072\n' >>"$c"
           exec "$ANDROID_HOME/emulator/emulator" -avd lab -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect) >emulator.log 2>&1 &
@@ -38,8 +40,7 @@ jobs:
         timeout-minutes: 8
         run: |
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
-          adb wait-for-device
-          until [[ $(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r') == 1 ]]; do sleep 3; done
+          scripts/dev/wait-device.sh emulator-5554 --timeout 360 || { tr '\r' '\n' <emulator.log | grep -v '%' | tail -40; exit 1; }
       - name: Look and touch
         timeout-minutes: 10
         working-directory: apps/web
