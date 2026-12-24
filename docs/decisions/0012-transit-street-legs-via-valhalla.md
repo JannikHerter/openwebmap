@@ -66,5 +66,8 @@ isochrone limits, and the gateway doesn't expose it).
 - Valhalla does more work: a plan with sharing asks for up to ~35 trees. The service limits
   its parallel Valhalla requests and sharing computations (`TRANSIT_VALHALLA_CONCURRENCY`,
   three sharing plans at a time).
+- MOTIS can't work out walks between two stops while changing (`osr_footpath` needs the street
+  graph). Since 2026-12 the import adds them from times Valhalla gave
+  (docs/data-sources/transit.md#walks-between-stops).
 - `TRANSIT_STREET_GRAPH=1` in `scripts/data/import-transit.sh` builds the old setup (osr and
   GBFS in MOTIS); then route `/v6/plan` to MOTIS (`TRANSIT_PLAN_UPSTREAM=motis:8080`).

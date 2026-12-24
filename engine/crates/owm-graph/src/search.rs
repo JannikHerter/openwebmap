@@ -4,8 +4,8 @@
 
 use crate::block::{ARMS, BORDER, Block, Dictionary, Edge, Node, Rule, arm};
 use crate::car::{Lane, across, begins_u_turn, passable};
-use crate::cell::Key;
 use crate::turns::{Arm, Turn, turn};
+use owm_store::cell::Key;
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap};
 use std::rc::Rc;

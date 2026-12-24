@@ -8,7 +8,12 @@ pub type Key = u64;
 /// Smallest cells: 2 cm.
 pub const LEVELS: u32 = 31;
 
-/// Web mercator as two 32-bit numbers, x to the east and y to the south, from 1e-7 degrees.
+/// Web mercator as two 32-bit numbers, x to the east and y to the south, from 1e-7 degrees. What is nearer to a
+/// pole than the plane reaches (85.05 degrees) is at its edge.
+///
+/// The last bit of `ln` and `sin` can differ between a phone, a browser and a server. So the cell something is
+/// in is the one its writer has put it in; a reader who works out the cell of a point close to an edge has to
+/// look into the next one too.
 pub fn mercator(lon: i32, lat: i32) -> (u32, u32) {
     let x = (f64::from(lon) * 1e-7 + 180.0) / 360.0;
     let s = (f64::from(lat) * 1e-7).to_radians().sin();

@@ -1,15 +1,15 @@
 //! Writes the blocks as sections of a pack, and reads them back for a search.
 //!
 //! - `shared`: 0 the dictionary and the tables of `roads`, 1 the tables of `shapes`
-//! - `roads`, `shapes`, `guide`: by the key of the cell ([`owm_graph::cell`])
+//! - `roads`, `shapes`, `guide`: by the key of the cell ([`owm_store::cell`])
 
 use crate::convert::{Converter, More};
 use crate::valhalla::Archive;
 use owm_graph::block::{self, Block, CONTEXTS, Dictionary};
-use owm_graph::cell::Key;
 use owm_graph::rans::{Counter, Tables};
 use owm_graph::search::Blocks;
 use owm_graph::shapes;
+use owm_store::cell::Key;
 use owm_store::{Codec, Dataset, Kind, PackWriter, Stop};
 use std::cell::RefCell;
 use std::collections::HashMap;

@@ -382,6 +382,10 @@ parameters and GeoJSON properties the web app uses, incl. `osm_tag` filters, `la
 `zoom`/`location_bias_scale`, `bbox`, `layer`). Photon stays available as the compose profile
 `photon`; the gateway uses it only when the geocoder is down.
 
+The ranking, how a query is read and Photon's JSON are in `engine/crates/owm-search`, without
+files, threads or a clock. It asks an index through the trait `Index` (`src/index.rs`):
+`apps/geocoder/src/index.rs` answers with tantivy.
+
 **Index** (`scripts/data/import-geocoder.sh` → `data/geocoder/index`), built from the same
 GraphHopper/Nominatim dumps Photon imports, so names, the address hierarchy and importance
 are Nominatim's:
@@ -534,8 +538,8 @@ typed) is searched written apart as well ("Rastatter Straße", as German writes 
 after a place; the two words next to each other in the name, a complete street word as a whole
 word, the last word as a prefix like every last word); those results rank 0.2 below the same
 name as typed.
-How addresses are written differs by country and is one table, `src/countries.json`, a row per
-country: postcode patterns ("999 99", "a99 xxxx", "lv-9999"; their parts are no house numbers),
+How addresses are written differs by country and is one table,
+`engine/crates/owm-search/src/countries.json`, a row per country: postcode patterns ("999 99", "a99 xxxx", "lv-9999"; their parts are no house numbers),
 abbreviations ("bd" = "boulevard"), the words for each kind of street in the country's
 languages (`kinds`: "Avenida" finds Barcelona's "Avinguda"), generic street words OSM leaves out ("ulica Długa" is
 "Długa"), street words written in one with the name ("Vesterbrogade"), houses with two numbers
@@ -548,7 +552,7 @@ number 21 and 16), "no." and "s/n" and with either way to write
 an abbreviation, without the generic street word, and with the street word joined to the name;
 these results rank 0.2 below the same match as typed. An offline region's file has the rows of its
 countries, so the Android port has no table of its own
-(`testdata/address-vectors.json` compares the two).
+(`engine/crates/owm-search/testdata/address-vectors.json` compares the two).
 While a word is being typed (no trailing space) it counts as a prefix even where it is a
 whole word ("Haupt" in "Landpension Haupt" is no better than in "Hauptstraße"); names that
 start with the query get a selection bonus like Photon's `name.prefix` field, a name that is

@@ -1182,8 +1182,9 @@ Things that cost runs before:
   (`androidx.compose.ui.test.junit4.v2.*`): they run it on the main thread, as the app does.
 - **A test fails only on the small phone**: suspect a snackbar first. They sit at the bottom
   edge, where `performScrollTo()` leaves the target, and swallow the click.
-- **"keyboard … not selected"** at a test's start: the device wouldn't select the test APK's
-  keyboard (`ime set`, `KeyboardRule`). Check `adb shell ime list -a` for
+- **"keyboard … not selected"** or **"Android doesn't list the keyboard …"** at a test's start: the
+  device wouldn't select the test APK's keyboard (`ime set`, `KeyboardRule`), or didn't notice it
+  within 30 s. Check `adb shell ime list -a` for
   `org.openwebmap.app.debug.test/org.openwebmap.app.NoKeyboard`.
 - **The web e2e suite's public-transport tests time out** while an emulator and Gradle run at
   the same time: rerun them on an otherwise idle machine before believing the failure. Emulators
@@ -1427,7 +1428,7 @@ and a second or two to build; it runs on the serving box. Run it again after the
 routing graph was rebuilt:
 the app offers "Update" for a region whose build changed. On a development machine, set
 `GEOCODER_IMAGE` (e.g. build `docker build -t owm-geocoder-offline:dev -f
-infra/geocoder/Dockerfile apps/geocoder` first): without it, the script builds and tags
+infra/geocoder/Dockerfile .` first): without it, the script builds and tags
 `openwebmap/geocoder:local`, the image the local Docker stack runs, and the next restart of the
 stack would run that checkout's geocoder. The script is read by bash while it runs: don't edit
 it in place during a run. `update-region.sh` does not run
@@ -1622,7 +1623,7 @@ characters) and plus codes wait for the full answer. While the user types on, th
 that still fit stay. The normal search replaces them as a unit once the user lifts their finger.
 Its deadlines, the one-minute fallback and which results can be reused stay the same.
 
-The phone's search is a port of the geocoder's (`apps/geocoder/src/search.rs`): a ranking
+The phone's search is a port of the geocoder's (`engine/crates/owm-search/src/search.rs`): a ranking
 change there is ported to `core/offline/search`. To compare the two on a region, serve the
 phone's search over a region file and run the eval against both (the geocoder serving the
 index the file was cut from):

@@ -3,7 +3,7 @@
 
 use crate::valhalla::{Graph, NONE};
 use owm_graph::block::walk;
-use owm_graph::cell::{self, Key, LEVELS};
+use owm_store::cell::{self, Key, LEVELS};
 
 pub struct Order {
     /// New position -> node of the graph

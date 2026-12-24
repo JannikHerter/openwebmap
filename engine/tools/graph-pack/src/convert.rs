@@ -5,9 +5,9 @@ use crate::valhalla::{Archive, Graph, NONE, bits, decode_shape, forward, length}
 use owm_graph::block::{
     self, ARMS, BORDER, Block, Border, DEAD_END, Dictionary, Edge, Longer, Node, Rule, TABLE, Way, mask, side,
 };
-use owm_graph::cell::Key;
 use owm_graph::guide::{self, Guide, What};
 use owm_graph::shapes::Shapes;
+use owm_store::cell::Key;
 use std::collections::{BTreeSet, HashMap};
 
 /// A way's bits of one direction.

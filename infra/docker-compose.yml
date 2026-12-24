@@ -68,8 +68,8 @@ services:
   # holds what's hot, so the memory limit covers process + cache).
   geocoder:
     build:
-      context: ../apps/geocoder
-      dockerfile: ../../infra/geocoder/Dockerfile
+      context: ..
+      dockerfile: infra/geocoder/Dockerfile
     image: openwebmap/geocoder:local
     user: "${UID:-1000}:${GID:-1000}"
     command: ["serve", "--index", "/data/index", "--listen", "0.0.0.0:2322"]
