@@ -22,6 +22,7 @@ function setup(options: Partial<BudgetOptions> = {}, deps: Partial<AppDeps> = {}
       allPerDay: 1000,
       visitorBurst: 50,
       visitorPerSecond: 1,
+      visitorPerDay: 1000,
       ...options,
     }),
     fetch: (async (url: string) => {
@@ -144,7 +145,13 @@ describe("limits", () => {
     const dir = mkdtempSync(join(tmpdir(), "owm-compat-"));
     for (const name of ["maps.js", "engine-a_b-1.js", "de-1.js"])
       writeFileSync(join(dir, name), "");
-    const maps = new Budget({ sitePerDay: 1, allPerDay: 9, visitorBurst: 9, visitorPerSecond: 1 });
+    const maps = new Budget({
+      sitePerDay: 1,
+      allPerDay: 9,
+      visitorBurst: 9,
+      visitorPerSecond: 1,
+      visitorPerDay: 9,
+    });
     const { get } = setup({}, { compatDir: dir, maps });
     const status = async (file: string, site?: string) =>
       (await get(`/compat/v1/${file}`, site)).status;
@@ -180,6 +187,18 @@ describe("limits", () => {
     for (let i = 0; i < 5; i++) statuses.push((await get("/v1/search?q=a")).status);
     expect(statuses).toEqual([200, 200, 200, 429, 429]);
     expect((await get("/v1/search?q=a", undefined, "9.9.9.9")).status).toBe(200);
+  });
+
+  it("nor with patience: a visitor has an amount for the day, too", async () => {
+    let now = Date.UTC(2026, 0, 1);
+    const { get } = setup({ visitorBurst: 5, visitorPerDay: 20, now: () => now });
+    let answered = 0;
+    for (let i = 0; i < 60; i++) {
+      if ((await get("/v1/search?q=x")).ok) answered++;
+      now += 1000;
+    }
+    expect(answered).toBe(20);
+    expect((await get("/v1/search?q=x", undefined, "5.6.7.8")).status).toBe(200);
   });
 
   it("a refusal costs nothing: who waits as told gets the answer", async () => {

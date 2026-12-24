@@ -53,6 +53,7 @@ export const config = {
     // an office behind one address opens many
     visitorBurst: 100,
     visitorPerSecond: 1,
+    visitorPerDay: 2_000,
     ...(sites ? { sites: sites.maps } : {}),
   },
   budget: {
@@ -62,6 +63,8 @@ export const config = {
     // a search as somebody types, a few routes one after the other
     visitorBurst: number("OWM_PLATFORM_VISITOR_BURST", 60),
     visitorPerSecond: number("OWM_PLATFORM_VISITOR_PER_SECOND", 2),
+    // an address can say it comes from any site: alone it mustn't use up what that site has
+    visitorPerDay: number("OWM_PLATFORM_VISITOR_PER_DAY", 2_000),
     ...(sites ? { sites: sites.points } : {}),
   },
 };

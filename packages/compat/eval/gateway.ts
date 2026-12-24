@@ -59,6 +59,7 @@ const platform = createApp({
     allPerDay: 1e6,
     visitorBurst: 1e5,
     visitorPerSecond: 1e3,
+    visitorPerDay: 1e9,
   }),
 });
 

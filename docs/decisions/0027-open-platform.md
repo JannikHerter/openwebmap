@@ -57,7 +57,8 @@ source anyway. We count instead, in memory, until midnight UTC:
 | questions, in points: search 1, route 5, transit plan 25 | 5,000 | 500,000 |
 
 - A site is the `Origin` the browser sends. A script in a page can't change it, a program outside a browser can.
-  That one runs into the limit per visitor (60 points at once, 2 a second) and the one for all sites.
+  That one runs into the limit per visitor (60 points at once, 2 a second, 2,000 a day: less than a site has, so one
+  address can't use up somebody's site) and the one for all sites.
 - Few questions of other sites run at the same time (16 searches, 2 routes, 1 plan), so our own visitors come first.
 - The operator can give a site more or block it (`OWM_PLATFORM_SITES`).
 - A site that needs more takes its own server: the same images, the same data files, one more line in its page.

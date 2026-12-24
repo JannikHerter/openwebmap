@@ -20,6 +20,8 @@ export interface BudgetOptions {
   /** Points one visitor may use at once, and gets back per second. */
   visitorBurst: number;
   visitorPerSecond: number;
+  /** Points one visitor may use in a day: less than a site has, or one address could use up a site's. */
+  visitorPerDay: number;
   /** Sites with a rule of their own, by host name. */
   sites?: Map<string, SiteRule>;
   now?: () => number;
@@ -50,6 +52,7 @@ export class Budget {
   private readonly options: BudgetOptions;
   private readonly now: () => number;
   private readonly visitors: RateLimiter;
+  private readonly visitorDays: RateLimiter;
   private day = 0;
   private used = new Map<string, number>();
   private total = 0;
@@ -58,6 +61,7 @@ export class Budget {
     this.options = options;
     this.now = options.now ?? Date.now;
     this.visitors = new RateLimiter(options.visitorBurst, options.visitorPerSecond);
+    this.visitorDays = new RateLimiter(options.visitorPerDay, options.visitorPerDay / 86_400);
   }
 
   take(site: string, visitor: string, points: number): Verdict {
@@ -78,13 +82,16 @@ export class Budget {
     if (this.total + points > this.options.allPerDay)
       return { refused: "all", left, limit, retryAfter: tomorrow };
     // the visitor last: a refusal above must not cost them anything
-    if (!this.visitors.take(visitor, now, Math.min(points, this.options.visitorBurst)))
-      return {
-        refused: "visitor",
-        left,
-        limit,
-        retryAfter: Math.ceil(points / this.options.visitorPerSecond),
-      };
+    const { visitorBurst, visitorPerSecond, visitorPerDay } = this.options;
+    const refused = (perSecond: number): Verdict => ({
+      refused: "visitor",
+      left,
+      limit,
+      retryAfter: Math.ceil(points / perSecond),
+    });
+    if (!this.visitors.take(visitor, now, Math.min(points, visitorBurst)))
+      return refused(visitorPerSecond);
+    if (!this.visitorDays.take(visitor, now, points)) return refused(visitorPerDay / 86_400);
     this.used.set(key, used + points);
     this.total += points;
     return { left: left - points, limit, retryAfter: 0 };

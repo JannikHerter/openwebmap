@@ -71,7 +71,7 @@ The map shows its own.
 | first map views (a visitor's later views aren't counted) | 20,000 | 500,000 |
 | points | 5,000 | 500,000 |
 
-And a visitor may use 60 points at once and gets 2 back each second. No downloading of whole areas, no collecting
+And a visitor may use 60 points at once, gets 2 back each second, and has 2,000 a day. No downloading of whole areas, no collecting
 of all addresses of a town. For more: your own server.
 
 ## What you can count on
