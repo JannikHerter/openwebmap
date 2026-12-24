@@ -1,5 +1,6 @@
 use owm_store::{
-    Built, Codec, Dataset, Kind, PackId, PackWriter, Range, Stop, Store, Trailer, crc32, drive, merge, retry,
+    Built, Codec, Dataset, Kind, PackId, PackWriter, Range, Stop, Store, TRAILER, Trailer, crc32, drive,
+    merge, put_varint, retry,
 };
 
 fn block(i: u64) -> Vec<u8> {
@@ -59,7 +60,7 @@ fn reads_blocks_through_the_stack() {
         let mut job = retry(|s: &Store| s.block(&data, section, key));
         drive(&store, &mut job, 0, |r| files.read(r)).expect("readable").0.map(|b| b.to_vec())
     };
-    for i in [0, 511, 512, 1023, 2999] {
+    for i in [0, 127, 128, 255, 1023, 2999] {
         assert_eq!(get("dense", i), Some(block(i)));
         assert_eq!(get("cells", i * 2), if i == 3 { None } else { Some(block(i)) });
     }
@@ -87,7 +88,7 @@ fn round_trips() {
     // the roots, the directory pages, the blocks
     let (out, t) = drive(&store, &mut job, 0, |r| files.read(r)).unwrap();
     assert!(out.iter().all(Option::is_some));
-    assert_eq!((t.round_trips, t.requests), (3, 7));
+    assert_eq!((t.round_trips, t.requests), (3, 8));
     let (_, t) = drive(&store, &mut job, 0, |r| files.read(r)).unwrap();
     assert_eq!(t.round_trips, 0);
 }
@@ -145,18 +146,34 @@ fn a_damaged_pack_never_panics() {
 #[test]
 fn a_block_outside_the_file_is_damage() {
     for offset in [u64::MAX - 3, u64::MAX, 1 << 40] {
-        let (mut file, built) = delta();
-        let root = built.root as usize;
-        // the directory's first entry: where its blocks start
-        file[root..root + 8].copy_from_slice(&offset.to_le_bytes());
-        let end = file.len() - 4;
-        let crc = crc32(&file[root..end]);
-        file[end..].copy_from_slice(&crc.to_le_bytes());
+        let (file, built) = delta();
+        let (blocks, rest) = file.split_at(built.root as usize);
+        // the trailer says where the section table starts; before it is the only directory page,
+        // and that starts with the place of its first block, 0
+        let trailer = rest.len() - TRAILER;
+        let table = u64::from_le_bytes(rest[trailer + 16..trailer + 24].try_into().unwrap());
+        let (page, rest) = rest.split_at(table as usize - blocks.len());
+        let mut bad = Vec::new();
+        put_varint(&mut bad, offset);
+        bad.extend_from_slice(&page[1..]);
+        let mut rest = rest.to_vec();
+        let at = rest.windows(4).position(|w| w == crc32(page).to_le_bytes()).unwrap();
+        rest[at - 1] = bad.len() as u8;
+        rest[at..at + 4].copy_from_slice(&crc32(&bad).to_le_bytes());
+        let trailer = rest.len() - TRAILER;
+        rest[trailer + 16..trailer + 24].copy_from_slice(&((blocks.len() + bad.len()) as u64).to_le_bytes());
+        let mut root = [bad, rest].concat();
+        let end = root.len() - 4;
+        let crc = crc32(&root[..end]);
+        root[end..].copy_from_slice(&crc.to_le_bytes());
+        let file = [blocks, &root].concat();
+        let built = Built { len: file.len() as u64, ..built };
         let store = Store::new(1 << 20);
         let data = Dataset(vec![store.open(built.len, built.root)]);
         let files = Files(vec![file]);
         let mut job = retry(|s: &Store| s.block(&data, "cells", 5));
         assert!(drive(&store, &mut job, 0, |r| files.read(r)).is_none());
+        assert!(store.root(data.0[0]).is_ok());
         assert_eq!(store.block(&data, "cells", 5), Err(Stop::Damaged));
     }
 }
