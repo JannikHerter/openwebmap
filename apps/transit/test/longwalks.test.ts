@@ -265,6 +265,24 @@ describe("plans with longer walks", () => {
     expect(by.previousPageCursor).toBe(`EARLIER|${at("12:30") / 1000}`);
   });
 
+  it("doesn't look for them when the first search took long already", async () => {
+    const day: [string, string] = ["08:00", "13:00"];
+    const { asked, motis, ask } = setup([["11:27", "12:31"]], [["08:43", "09:34"]], day);
+    const answer = motis.plan;
+    let took = 1000;
+    motis.plan = async (...a) => ({
+      ...(await answer(...a)),
+      debugOutput: { execute_time: took },
+    });
+    const long = () => asked.filter(({ query }) => query.get("numItineraries") === "0");
+    await ask({ time: time("08:00") });
+    expect(long()).not.toHaveLength(0);
+    asked.length = 0;
+    took = 2800;
+    expect(times((await ask({ time: time("08:00") })).itineraries)).toEqual(["11:18-12:35"]);
+    expect(long()).toHaveLength(0);
+  });
+
   it("doesn't keep a plan waiting for them", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout"] });
     const timeout = vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {

@@ -308,6 +308,12 @@ const longWalkLimiter = new Limiter(3);
 
 /** After this the plan goes out without them: the apps wait 15 s for it. */
 const LONG_WALK_MS = 5_000;
+/**
+ * Not looked for when MOTIS took longer than this for the first search: the ones for longer walks
+ * take two to three times that, so they wouldn't be done in time and people wait for nothing
+ * (Münster–Ulm by regional trains only: 2.8 s).
+ */
+const LONG_WALK_FIRST_MS = 1_500;
 
 /**
  * MOTIS' answer (`plain`, its trips filled in) with those trips that walk farther than asked
@@ -332,11 +338,15 @@ async function planLongWalks(
   signal: AbortSignal,
 ): Promise<MotisPlan> {
   signal.throwIfAborted();
-  const [walkFrom, walkTo, { res, kept, filled }] = await Promise.all([
+  const walks = Promise.all([
     cachedWalk(deps, q.from, LONG_WALK_S, false, "pedestrian"),
     cachedWalk(deps, q.to, LONG_WALK_S, true, "pedestrian"),
-    plain,
   ]);
+  walks.catch(() => {});
+  const { res, kept, filled } = await plain;
+  const { execute_time: took } = (res.debugOutput ?? {}) as { execute_time?: number };
+  if (Number(took) > LONG_WALK_FIRST_MS) return res;
+  const [walkFrom, walkTo] = await walks;
   const page = pageOf(res, q.query);
   if (!page) return res;
   const start = [walkSide(walkFrom), ...q.otherStart];
