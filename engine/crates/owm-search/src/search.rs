@@ -921,12 +921,67 @@ pub fn search(e: &dyn Index, p: &SearchParams) -> Answer<Vec<Hit>> {
     // match for almost every query, and a typo search on each keystroke is the slowest thing
     // we do (Photon retries there too).
     let filtered = p.tags.iter().any(|t| t.kind != TagKind::Exclude);
-    if !strong
-        && !filtered
-        && !e.out_of_time()
-        && w.fuzzy_on > 0.0
-        && words.iter().any(|w| auto_distance(w) > 0)
-    {
+    let typos = !strong && !filtered && w.fuzzy_on > 0.0;
+    // fuzzy queries are the expensive ones: globally, in the country and in the bias cells only
+    let pools = || {
+        let mut pools = vec![Pool { country: None, cells: None, k: w.k_global }];
+        pools.extend(ctx.home.map(|cc| Pool { country: Some(cc), cells: None, k: w.k_global }));
+        // the bias cells and the finest level around the point
+        let z12 = ctx.cells.iter().skip(1).find(|c| c.z == 12);
+        let levels = ctx.cells.iter().take(1).chain(z12).take(w.fuzzy_on as usize - 1);
+        pools.extend(levels.map(|c| Pool { country: None, cells: Some(*c), k: w.k_local }));
+        pools
+    };
+    // An address with a typo ("Pfarrtsraße 19 Mariapfarr"): the house number is no word of the
+    // street, so the streets are asked for without it, and then for the house.
+    let mut asked: Vec<&Vec<String>> = Vec::new();
+    let mut streets: HashMap<u32, Found> = HashMap::new();
+    let mut all_words = true;
+    if typos && house {
+        for (_, _, rest) in &readings {
+            let typo = |(i, word): (usize, &'_ String)| match auto_distance(word) {
+                0 => None,
+                max => Some((i, max)),
+            };
+            let long: Vec<(usize, u8)> = rest.iter().enumerate().filter_map(typo).collect();
+            if long.is_empty() || asked.contains(&rest) || asked.len() == 2 || e.out_of_time() {
+                continue;
+            }
+            asked.push(rest);
+            // with all words, else without one: that lets every street of the town in, and the
+            // query may mean something else ("Mark Schmelzer Wiesengrabeun 4", a ditch)
+            for less in 0..=usize::from(long.len() > 2) {
+                let ask = Typos {
+                    exact: Vec::new(),
+                    required: long.len() - less,
+                    words: long.iter().map(|&(i, max)| Typo { word: &rest[i], max, typing: false }).collect(),
+                    streets: true,
+                    filter: &ctx.filter,
+                    pools: pools(),
+                };
+                let ids = e.typos(&ask)?;
+                if !ids.is_empty() {
+                    add(&mut streets, ids, 1, true);
+                    all_words &= less == 0;
+                    break;
+                }
+            }
+        }
+    }
+    let mut found_house = false;
+    if !streets.is_empty() {
+        let mut more = score(e, p, &ctx, &q, &streets, &readings, bias.as_ref(), short, true)?.hits;
+        more.retain(|h| matches!(h.target, Target::Hn(_)) && !hits.iter().any(|x| x.target == h.target));
+        found_house = all_words && !more.is_empty();
+        // (less than another typo loses: a house is a surer sign, and the town or the postcode
+        // alone, which has only some of the words, comes after it)
+        for h in &mut more {
+            h.score -= w.split;
+        }
+        hits.extend(more);
+        hits.sort_by(|a, b| b.score.total_cmp(&a.score).then(a.target.cmp(&b.target)));
+    }
+    if typos && !found_house && !e.out_of_time() && words.iter().any(|w| auto_distance(w) > 0) {
         // short words ("de", "la") must match as typed: they are rarely typos, and an optional
         // clause with a huge posting list would make the query slow
         let (mut exact, mut fuzzy) = (Vec::new(), Vec::new());
@@ -944,17 +999,17 @@ pub fn search(e: &dyn Index, p: &SearchParams) -> Answer<Vec<Hit>> {
         } else {
             n
         };
-        // fuzzy queries are the expensive ones: globally, in the country and in the bias cells only
-        let mut pools = vec![Pool { country: None, cells: None, k: w.k_global }];
-        pools.extend(ctx.home.map(|cc| Pool { country: Some(cc), cells: None, k: w.k_global }));
-        // the bias cells and the finest level around the point
-        let z12 = ctx.cells.iter().skip(1).find(|c| c.z == 12);
-        let levels = ctx.cells.iter().take(1).chain(z12).take(w.fuzzy_on as usize - 1);
-        pools.extend(levels.map(|c| Pool { country: None, cells: Some(*c), k: w.k_local }));
         let mut fz: HashMap<u32, Found> = HashMap::new();
         add(
             &mut fz,
-            e.typos(&Typos { exact, words: fuzzy, required, filter: &ctx.filter, pools })?,
+            e.typos(&Typos {
+                exact,
+                words: fuzzy,
+                required,
+                streets: false,
+                filter: &ctx.filter,
+                pools: pools(),
+            })?,
             1,
             false,
         );
@@ -1426,6 +1481,18 @@ fn score(
             norm: corrected.join(" "),
             multi_term: q.multi_term,
             full: q.full,
+        });
+        // (a house number typed is no typo of a postcode)
+        let as_named = as_named.or_else(|| {
+            (fuzzy && fl.hn && corrected != ctx.words).then(|| {
+                let mut words = corrected.clone();
+                for (n, _) in &hn_wanted {
+                    if let (Some(w), Some(typed)) = (words.get_mut(*n), ctx.words.get(*n)) {
+                        w.clone_from(typed);
+                    }
+                }
+                rerank::Query { norm: words.join(" "), multi_term: q.multi_term, full: q.full }
+            })
         });
         let q = as_named.as_ref().unwrap_or(q);
         let qq = format!(" {} ", q.norm);
