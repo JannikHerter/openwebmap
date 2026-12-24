@@ -1,0 +1,29 @@
+name: Trial - faster searches on the device
+on: { push: { branches: [t3/trial-search-variants] } }
+permissions: { contents: read, actions: read }
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 1, minutes: 15 }
+  check:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env: { CARGO_TERM_COLOR: never }
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      # this branch has the store and the module's interface, trial/ref says whose search
+      - name: Tests
+        run: |
+          git checkout "$(cat trial/ref)" -- engine/crates/owm-search engine/tools/search-pack
+          export CARGO_TARGET_DIR=$PWD/target
+          (cd engine && cargo fmt -p owm-search --check > fmt.txt || head -40 fmt.txt; cargo clippy -p owm-search --all-features --all-targets -- -D warnings 2>&1 | tail -60) & a=$!
+          (cd engine/tools/search-pack && CARGO_TARGET_DIR=$PWD/target cargo test --locked > tool.txt 2>&1; code=$?; tail -40 tool.txt; exit $code) & b=$!
+          wait $a || bad=1; wait $b || bad=1
+          (cd engine && cargo test -p owm-search -p owm-ffi --all-features 2>&1 | tail -60) || bad=1
+          (cd engine && cargo build -p owm-ffi --profile wasm --target wasm32-unknown-unknown --no-default-features --features search 2>&1 | tail -5) || bad=1
+          f=target/wasm32-unknown-unknown/wasm/owm_ffi.wasm; ls -l $f; brotli -q 11 -c $f | wc -c
+          [ -z "$bad" ]
+        shell: bash -o pipefail {0}
