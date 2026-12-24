@@ -148,10 +148,7 @@ impl Follow<'_> {
     /// Takes the region's new days, if there are any, and starts the live store again from there.
     pub fn days(&self) -> io::Result<()> {
         let _alone = self.lock()?;
-        let mut base = Store::open(&self.dir.join("base"))?;
-        if base.kv.keys().is_empty() {
-            return Err(broken(format!("{} has no base store: build it first", self.dir.display())));
-        }
+        let mut base = self.open("base")?;
         let archive = open_base(&base)?;
         let newest = state(self.source, &format!("{}/state.txt", self.daily))?;
         while base.kv.sequence < newest.sequence {
@@ -186,13 +183,19 @@ impl Follow<'_> {
     /// Takes the planet's new minutes into the live store. Gives what it has now.
     pub fn minutes(&self) -> io::Result<State> {
         let _alone = self.lock()?;
-        let live = self.dir.join("live");
-        if !live.exists() {
-            return Err(broken("there is no live store yet: the region's days come first".to_owned()));
-        }
+        let mut live = self.open("live")?;
         let newest = self.newest()?;
-        self.catch_up(&mut Store::open(&live)?, newest.sequence)?;
+        self.catch_up(&mut live, newest.sequence)?;
         Ok(newest)
+    }
+
+    /// Not an empty one: it would ask for all of OSM's changes since 2012.
+    fn open(&self, name: &str) -> io::Result<Store> {
+        let store = Store::open(&self.dir.join(name))?;
+        if store.kv.sequence == 0 {
+            return Err(broken(format!("there is no {name} store in {}", self.dir.display())));
+        }
+        Ok(store)
     }
 
     /// Two of these programs would take each other's files away.

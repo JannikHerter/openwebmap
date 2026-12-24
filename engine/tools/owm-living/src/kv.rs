@@ -113,13 +113,17 @@ fn broken(what: &str) -> io::Error {
 }
 
 impl Kv {
-    /// Opens the store in `path`, an empty one if there is none.
+    /// Opens the store in `path`, an empty one if there is none. Its folder comes with the first write.
     pub fn open(path: &Path) -> io::Result<Kv> {
-        fs::create_dir_all(path)?;
         let mut last = None;
         loop {
             // `path` can be a link that leads to another store the next moment (`follow.rs`): stay with one
-            let dir = fs::canonicalize(path)?;
+            let dir = match fs::canonicalize(path) {
+                Err(e) if e.kind() == io::ErrorKind::NotFound && !path.is_symlink() => {
+                    return Kv::from_manifest(path, String::new());
+                }
+                dir => dir?,
+            };
             let manifest = read_manifest(&dir)?;
             match Kv::from_manifest(&dir, manifest.clone()) {
                 // a writer put the packs together after we read which ones there are, or the store is gone
@@ -130,7 +134,8 @@ impl Kv {
                     }
                     last = now;
                 }
-                Ok(kv) if kv.manifest.is_empty() && !dir.exists() => {}
+                // it was being removed, and `path` leads elsewhere now
+                Ok(kv) if kv.manifest.is_empty() && fs::canonicalize(path).ok() != Some(dir) => {}
                 other => return other,
             }
         }
@@ -173,6 +178,7 @@ impl Kv {
         if self.lock.is_some() {
             return Ok(());
         }
+        fs::create_dir_all(&self.dir)?;
         let lock = File::create(self.dir.join("lock"))?;
         let busy = |why| io::Error::new(io::ErrorKind::ResourceBusy, why);
         lock.try_lock().map_err(|_| busy("another program writes to this store"))?;

@@ -83,7 +83,9 @@ fn follows_and_starts_again_from_each_day() {
     let say = |what: String| said.borrow_mut().push(what);
     let follow =
         Follow { dir: &dir, region: &region, daily: "daily", minutely: "minute", source: &server, say: &say };
-    assert!(follow.minutes().is_err());
+    // looking at the live store before there is one doesn't make one
+    assert!(Store::open(&dir.join("live")).unwrap().kv.keys().is_empty());
+    assert!(follow.minutes().is_err() && !dir.join("live").exists());
     follow.days().unwrap();
     assert_eq!(follow.minutes().unwrap().sequence, 2103);
     let live = || Store::open(&dir.join("live")).unwrap();
