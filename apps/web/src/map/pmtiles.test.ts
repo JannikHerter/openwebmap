@@ -432,14 +432,19 @@ describe("areas saved from different versions", () => {
   const HEADER = "bytes=0-16383";
   const DIRECTORY = "bytes=16384-16388";
   const TILE = "bytes=16389-16389";
+  const LONG_TILE = `bytes=16389-${16388 + COARSER_TILE.length}`;
 
   /** Areas with these ranges, by version. As offline, the worker answers with the first one's. */
-  function saveAreas(url: string, areas: Record<string, string[]>) {
-    const bytes = archiveBytes();
+  function saveAreas(
+    url: string,
+    areas: Record<string, string[]>,
+    tiles: Record<string, Uint8Array<ArrayBuffer>> = {},
+  ) {
     const [pinned = ""] = Object.keys(areas);
     const copy = (version: string, range: string | null) => {
       if (!range || !areas[version]?.includes(range)) return undefined;
       const [start = 0, end = 0] = range.slice("bytes=".length).split("-").map(Number);
+      const bytes = archiveBytes(tiles[version]);
       return new Response(bytes.slice(start, end + 1), { headers: { etag: `"${version}"` } });
     };
     vi.stubGlobal("navigator", { onLine: false });
@@ -451,7 +456,7 @@ describe("areas saved from different versions", () => {
     vi.stubGlobal("caches", {
       keys: async () => Object.keys(areas).map((version) => `owm-area-${version}`),
       match: async (key: string, { cacheName }: { cacheName: string }) =>
-        [HEADER, DIRECTORY, TILE]
+        [HEADER, DIRECTORY, TILE, LONG_TILE]
           .filter((range) => rangeKey(url, range) === key)
           .map((range) => copy(cacheName.slice("owm-area-".length), range))[0],
     });
@@ -470,6 +475,22 @@ describe("areas saved from different versions", () => {
     expect((await read(`${url}/1/1/0`)).data).toEqual(new Uint8Array([42]));
     // it may lie outside what the picked version covers
     expect((await read(url)).data).toMatchObject({ bounds: undefined });
+  });
+
+  it("takes a whole tile rather than one left out, whichever version it is in", async () => {
+    const whole = COARSER_TILE.map((byte) => byte + 1);
+    const all = [HEADER, DIRECTORY, LONG_TILE];
+    for (const [name, tiles] of Object.entries({
+      "whole-first": { a: whole, b: COARSER_TILE },
+      "whole-last": { a: COARSER_TILE, b: whole },
+    })) {
+      const url = `https://x.org/${name}.pmtiles`;
+      saveAreas(url, { a: all, b: all }, tiles);
+      expect((await read(`${url}/1/1/0`)).data).toEqual(whole);
+    }
+    const url = "https://x.org/both-left-out.pmtiles";
+    saveAreas(url, { a: all, b: all }, { a: COARSER_TILE, b: COARSER_TILE });
+    await expect(read(`${url}/1/1/0`)).rejects.toMatchObject({ status: 404 });
   });
 
   it("never completes one version's tile with another's bytes", async () => {

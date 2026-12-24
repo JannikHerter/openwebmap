@@ -435,7 +435,8 @@ const tiles = new SharedTiles(
         return saved;
       });
     // the version the worker picked may be from before the map covered this place
-    if (navigator.onLine === false && !(tile.data as Uint8Array | null)?.byteLength) {
+    const bytes = tile.data as Uint8Array | null;
+    if (navigator.onLine === false && (!bytes?.byteLength || isCoarserTile(bytes))) {
       const saved = await savedTile(url, signal);
       if (saved) return saved;
     }
