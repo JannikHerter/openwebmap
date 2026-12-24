@@ -1,4 +1,8 @@
 {
+  "aerialway=cable_car": "pendelbahn|kabinenbahn|seilbahn|cable car|arial tramway|sky tram|funivia|kabinova lanovka|kabinelift|nihalka|teleferico|kolej linowa|kabinbana|teleferik|zicara|skijaski vlak",
+  "aerialway=chair_lift": "sessellift|sesselbahn|sitzlift|chair lift|telesiege|stoltjeslift|seggiovia|sedackova lanovka|stolelift|sedeznica|telesilla|wyciag krzesełkowy|telecadeira|stollift|sandalye teleferik|sjedeznica",
+  "aerialway=gondola": "gondelbahn|gondola lift|telecabine|gondellift|cabinovia|kabinkova lanovka|gondollift|gondolska zicnica|telecabina|kolej gondolowa|gondola|gondollinbana|gondol kalkısı",
+  "aerialway=mixed_lift": "kombiseilbahn|kombibahn|kombinationseilbahn|mixed lift|teleporte mixte|gemengde skilift|seggio cabinovia|smiseny vlek|blandet lift|mesana zicnica|telesqui hibrido|wyciag hybrydowy|teleferico hibrido|hybridlift|telemixlift|oturaklı gondol teleferigi|mjesovita zicara",
   "amenity=animal_boarding": "tierpension|animal boarding facility|pension animaliere|dierenpension|pensione per animali|hotel pro zvirata|dyrepension|zivalski hotel|alojamiento de animales|hotel dla zwierzat|hotel para animais|djurhotell|yatılı hayvan bakım yeri|hotel za kucne ljubimce",
   "amenity=animal_breeding": "tierzucht|animal breeding facility|fokkerij|allevamento|chovna stanice|dyreavl|sredisce za vzrejo zivali|criadero de animales|hodowla zwierzat|djuruppfodning|hayvan islah yeri|uzgajaliste zivotinja",
   "amenity=animal_shelter": "tierheim|animal shelter|refuge animalier|dierenasiel|rifugio per animali|zvireci utulek|dyreinternat|zavetisce za zivali|refugio de animales|schronisko dla zwierzat|abrigo para animais|djurhem|hayvan barınagı|skloniste za nezbrinute zivotinje",
@@ -45,7 +49,7 @@
   "amenity=fountain": "springbrunnen|fountain|fontaine|fontein|fontana decorativa|fontana|vodotrysk|springvand|vodomet|funte ornamental|fontanna|fonte decorativa|fontan|su fıskiyesi",
   "amenity=fuel": "gas station|station service|tankstation|stazione di servizio|cerpaci stanice|bencinska crpalka|estacion de servicio|gasolinera|stacja paliw|posto de combustivel|bensinstation|benzinci|benzinska postaja",
   "amenity=give_box": "schenkschrank|tauschschrank|free box|give box|boite a dons|ruilkast|scatola generica|darovaci box|bytteboks|caja libre|wystawka|wymiana rzeczy uzywanych|caixa livre|bortskankningslada|ucretsiz kutu|kutija za poklone",
-  "amenity=grave_yard": "graberfeld|graveyard|cimetiere paroissial|begraafplaats|nabij kerk|camposanto|pohrebiste|kirkegard|pokopalisce|cmentarz przykoscielny|sepultura|fora de cemiterios|kyrkogard|mezarlık|groblje uz crkvu",
+  "amenity=grave_yard": "graberfeld|graveyard|cimetiere paroissial|nabij kerk|camposanto|pohrebiste|kirkegard|cmentarz przykoscielny|sepultura|fora de cemiterios|kyrkogard|groblje uz crkvu",
   "amenity=hookah_lounge": "shisha bar|hookah lounge|bar a chicha|shishabar|sala narghile|salonek s vodni dymkou|vandpibesalon|bar de cachimbas|espaco hookah|lounge for vattenpipa|nargila salon",
   "amenity=hospital": "krankenhaus|hospital grounds|centre hospitalier|ziekenhuisgebied|ospedale|prostor nemocnice|hospitalsomrade|klinicno sredisce|terreno del hospital|teren szpitala|hospital|sjukhusomrade|hastane|bolnicko zemljiste",
   "amenity=ice_cream": "eisgeschaft|ice cream shop|magasin de cremes glacees|ijssalon|gelateria|zmrzlina|ishus|sladoledarna|heladeria|lodziarnia|geladaria|glassaffar|dondurmacı|sladoledarnica",
@@ -139,6 +143,9 @@
   "healthcare=rehabilitation": "reha klinik|rehabilitation facility|centre de readaptation|revalidatiekliniek|centro riabilitativo|rehabilitacni stredisko|rehabiliteringsfacilitet|rehabilitacijski center|centro de rehabilitacion|placowka rehabilitacyjna|unidade de reabilitacao|rehabilitering|rehabilitasyon merkezi|iyilestirme merkezi|rehabilitacijska ustanova",
   "healthcare=sample_collection": "probensammlungseinrichtung|sample collection facility|lieu de prelevements biologiqus|faciliteit voor monsterafname|zarizeni pro odber vzorku|punkt pobierania probek|recolha de amostras|provinlamningsplats|objekt za prikupljanje uzoraka",
   "healthcare=speech_therapist": "logopade|logopadin|speech therapist|orthophoniste|logopedist|logopedista|logoped|taleterapeut|fonoaudiologo|logopeda|terapeuta da fala|konusma terapisti",
+  "highway=rest_area": "rastplatz ohne tankstelle|rest area|aire de repos|verzorgingsplaats zonder tankstation|parkeerplaats langs auto|snel weg|snelwegparking zonder tankstation|area di sosta|odpocivka bez cerpaci stanice|rasteplads|pocivalisce|area de descanso|miejsce odpoczynku dla kierowcow|area de repouso|rastplats|dinlenme alanı|odmoriste bez benzinske stanice",
+  "highway=services": "raststatte mit tankstelle|service area|aire de service|verzorgingsplaats met faciliteiten|area di servizio|odpocivka s cerpaci stanici|serviceomrade|oskrbna postaja|area de servicio|miejsce obsługi podroznych|mop|area de servico|rastplats med forsaljning|servis alanı|odmoriste",
+  "highway=trailhead": "wanderausgangspunkt|trailhead|debut du sentier|routestartpunt|zacatek cesty|sporstart|inicio del sendero|poczatek szlaku|inicio de trilho|start av led|yol baslangıcı|pocetak planinarske staze",
   "historic=archaeological_site": "archaologische statte|archaological site|site archeologiqu|archeologische opgraving|sito archeologico|archeologicke naleziste|arkæologisk sted|arheolosko najdisce|yacimiento arquologico|stanowisko archeologiczne|sitio arquologico|arkeologisk plats|arkeolojik alan|arheolosko nalaziste",
   "historic=castle": "burg|castle|chateau|kasteel|castello|hrad|zamek|slot|grad|castillo|warownia|pałac|castelo|slott|kale|dvorac",
   "historic=city_gate": "stadttor|city gate|porte de la ville|stadspoort|porta cittadina|mestska brana|byport|mestna vrata|purta de la ciudad|brama miejska|porta de cidade|stadsport|sehir kapısı|gradska vrata",
@@ -148,6 +155,9 @@
   "historic=monument": "monument|grand monument commemoratif|monumentaal groot gedenkteken|monumento|spomenik|monumento grande|duzy pomnik|memorial monumental|abide|veliki spomenik",
   "historic=ruins": "ruine|ruins|ruines|rovine|zricenina|ruiny|ruiner|razvaline|ruinas|ruinas historicas|harabeler|rusevina",
   "historic=tomb": "grabstatte|tomb|tombe|graftombe|tomba|hrobka|gravkammer|grobnica|tumba|grobowiec|tumulo|grav|mezar",
+  "landuse=cemetery": "friedhof|cemetery|cimetiere|cimitero|hrbitov|gravplads|cementerio|cmentarz|cemiterio|gravfallt|groblje",
+  "landuse=recreation_ground": "freizeitgelande|recreation ground|terrain de loisirs|recreatiegebied|area di svago|rekreacni uzemi|rekreativt omrade|rekreacijsko igrisce|parqu de recreacion|teren rekreacyjno sportowy|area de recreacao|rekreationsomrade|antreman sahası|rekreacijsko podrucje",
+  "landuse=winter_sports": "wintersportgebiet|winter sports area|gebied voor wintersport|area sport invernali|plocha pro zimni sporty|vintersportsomrade|teren sportow zimowych|vintersportomrade|kıs sporları alanı|zimsko rekreacijski centar",
   "leisure=adult_gaming_centre": "spielothek fur erwachsene|adult gaming center|jeux pour adultes|speelzaal|met kansspelmachines|sala da gioco|herna|hraci automaty|voksen spillecenter|igralnica za odrasle|salon gier hazardowych|center for vuxenspel|yetiskin oyun merkezi",
   "leisure=amusement_arcade": "spielhalle fur unterhaltungsspiele|amusement arcade|salle de jeux|speelhal|sala giochi|herna se zabavnymi automaty|spillehal|sala recreativa de videojugos|salon gier|salao de jogos|arkadhall|oyun salonu|zabavni centar",
   "leisure=bathing_place": "badeplatz|bathing place|bathing spot|dip spot|dipping spot|swim spot|swimming spot|wild swimming spot|endroit de baignade|badplaats|luogo di balneazione|misto ke koupani|badested|lugar para banarse|local de banhos informal|badplats|kupaliste",
@@ -414,5 +424,6 @@
   "tourism=trail_riding_station": "wanderreitstation|trail riding station|station equstre|ruiterlogies|stanice konske turistiky|station pa ridesti|estacion de equitacion|zakwaterowanie dla turystow konnych|posto de repouso equstre|turridningsstation|iz surme istasyonu|postaja staze za jahanje",
   "tourism=viewpoint": "aussichtspunkt|viewpoint|point de vu|uitzichtpunt|punto panoramico|vyhled|udsigtspunkt|razgledna tocka|vista panoramica|mirador|punkt widokowy|miradouro|utsiktspunkt|gorus noktası|vidikovac",
   "tourism=wilderness_hut": "unbewirtschaftete schutzhutte|wilderness hut|backcountry hut|backcountry shelter|bothy|refuge de bivouac|onbemande hut in wildernis|bivacco|utulna|s vnitrnim ohnistem|vildmarkshytte|refugio de paraje natural|chata biwakowa|abrigo remoto|for vandrare o d|dag kulubesi|planinarsko skloniste",
-  "tourism=zoo": "zoo|parc zoologiqu|dierentuin|zoologisk have|zivalski vrt|zoologico|jardim zoologico|hayvanat bahcesi|zoloski vrt"
+  "tourism=zoo": "zoo|parc zoologiqu|dierentuin|zoologisk have|zivalski vrt|zoologico|jardim zoologico|hayvanat bahcesi|zoloski vrt",
+  "waterway=waterfall": "wasserfall|waterfall|cascade|waterval|cascata|vodopad|vandfald|slap|cascada|wodospad|quda de agua|vattenfall|selale"
 }

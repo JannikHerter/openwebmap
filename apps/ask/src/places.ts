@@ -381,6 +381,7 @@ export function markNamesakes(places: Place[]): void {
   }
 }
 
+const NO_FIRM = /^(highway|railway|aerialway|waterway|landuse|natural|water|place)=/;
 /** Overture's places that OSM doesn't have: OSM's are checked by people and stay. */
 export function notInOsm(overture: Place[], osm: Place[]): Place[] {
   const cell = (lon: number, lat: number) =>
@@ -411,7 +412,8 @@ export function notInOsm(overture: Place[], osm: Place[]): Place[] {
     const shared = others.filter((w) => words.has(w)).length;
     return m < 150 && shared > 0 && shared >= Math.min(words.size, others.length);
   };
-  for (const p of osm) if (p.tags.name) put(p);
+  // (the bus stop "Hirsch" isn't the restaurant it is named after)
+  for (const p of osm) if (p.tags.name && !kindsOf(p.tags).every((k) => NO_FIRM.test(k))) put(p);
   const out: Place[] = [];
   for (const p of overture) {
     if (near(p).some((q) => same(p, q))) continue;
