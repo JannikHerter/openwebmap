@@ -1,4 +1,4 @@
-# 1: earlier and later pages, against #849's image
+# 2: earlier and later pages, against #849's image
 name: Trial - search from both ends
 on:
   push:

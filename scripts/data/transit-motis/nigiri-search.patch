@@ -2664,7 +2664,7 @@ index f150d66a..7696cb09 100644
    auto const is_wheelchair = q.prf_idx_ == kWheelchairProfile;
  
 diff --git a/src/routing/raptor/pong.cc b/src/routing/raptor/pong.cc
-index 914c6a2d..140415dc 100644
+index 914c6a2d..1f4400ea 100644
 --- a/src/routing/raptor/pong.cc
 +++ b/src/routing/raptor/pong.cc
 @@ -17,6 +17,7 @@
@@ -2961,7 +2961,7 @@ index 914c6a2d..140415dc 100644
      // ----
      // PING
      // ----
-@@ -259,120 +410,459 @@ routing_result pong(timetable const& tt,
+@@ -259,120 +410,460 @@ routing_result pong(timetable const& tt,
                 q.via_stops_, q.max_start_offset_, q.start_match_mode_,
                 q.use_start_footpaths_, starts, false, q.prf_idx_,
                 q.transfer_time_settings_);
@@ -3000,12 +3000,13 @@ index 914c6a2d..140415dc 100644
 -      auto const dominated = result.journeys_->is_dominated(x);
 -      if (dominated) {
 -        trace_pong("DELETE DOMINATED {}", to_tuple(x));
-+    // For a page, nobody has to leave (arrive) before its end.
++    // For a page, nobody has to leave (arrive) before its end. That may be more
++    // than the longest travel time from here: the next start times go on from
++    // what this one knows, so it has to look at all of the page.
 +    auto const max_travel_time =
-+        is_page ? std::clamp(
-+                      duration_t{kFwd ? page->longest_.to_ - start_time
-+                                      : start_time - page->longest_.from_},
-+                      duration_t{1}, kMaxTravelTime)
++        is_page ? std::max(duration_t{1},
++                           duration_t{kFwd ? page->longest_.to_ - start_time
++                                           : start_time - page->longest_.from_})
 +                : std::min(q.max_travel_time_ + kMinLookAhead, kMaxTravelTime);
 +    [[maybe_unused]] auto const at_most_max = [&](int const minutes) {
 +      return duration_t{std::min(minutes, int{max_travel_time.count()})};
@@ -3512,7 +3513,7 @@ index 914c6a2d..140415dc 100644
    }
  
    utl::erase_if(s_state.results_, [&](journey const& j) {
-@@ -479,6 +969,118 @@ routing_result pong(timetable const& tt,
+@@ -479,6 +970,118 @@ routing_result pong(timetable const& tt,
    return result;
  }
  
