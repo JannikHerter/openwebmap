@@ -198,9 +198,9 @@ const isLocal = (p: Place) =>
 const SIGHT =
   /^(water|natural|boundary|historic)=|^tourism=(attraction|theme_park)$|^place=(city|town|island|region|state)$/;
 const isKnown = (p: Place) => isTown(p) || !!p.tags?.wikidata;
-/** A town that has more to its name than was said: "Naumburg (Saale)", "Biberach an der Riß". */
+/** A town that has more to its name than was said: "Naumburg (Saale)", "Staufen im Breisgau". */
 const isShort = (p: Place, words: string) =>
-  isBig(p) &&
+  /^place=(city|town|suburb)$/.test(p.category ?? "") &&
   plain(p.name).replace(/ ?\(.*\)$| (an|am|im|in|bei|ob|vor|aan|op|a\.) .*$/, "") === plain(words);
 const REGION_M = 60_000;
 /** "The minster" is this town's; the one of the next town over isn't, if a city has that name. */
@@ -245,6 +245,13 @@ export async function pick(
     const [here] = short.filter((p) => away(p) < REGION_M);
     if (here) return here;
   }
+  // ("in der Neustadt" in Dresden is the quarter, and no town by the sea; Berlin stays Berlin)
+  const quarter = called.find(
+    (p) =>
+      /^(place=(suburb|quarter|neighbourhood)|boundary=administrative)$/.test(p.category ?? "") &&
+      away(p) < IN_TOWN_M,
+  );
+  if (quarter && !isNear(first, near) && small.test(first.category ?? "")) return quarter;
   // (Freiburg: the canton or the city?)
   if (first.category === "place=state" && short.some((p) => away(p) < away(first)))
     return undefined;

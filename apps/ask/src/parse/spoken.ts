@@ -1,0 +1,123 @@
+/**
+ * Turns of phrase that are easier to read in other words, before anything else looks at the
+ * question: hours in words ("half past seven"), "within walking distance", "dog-free". Pure.
+ */
+
+const NUMBERS: Record<string, number> = Object.fromEntries(
+  [
+    "one eins ein een één une",
+    "two zwei twee deux",
+    "three drei drie trois",
+    "four vier quatre",
+    "five fünf vijf cinq",
+    "six sechs zes",
+    "seven sieben zeven sept",
+    "eight acht huit",
+    "nine neun negen neuf",
+    "ten zehn tien dix",
+    "eleven elf onze",
+    "twelve zwölf twaalf douze",
+  ].flatMap((line, i) => line.split(" ").map((word) => [word, i + 1])),
+);
+const HOUR = `(?<hour>${Object.keys(NUMBERS).join("|")}|1[0-2]|[1-9])`;
+const END = "(?![\\p{L}\\p{N}:.,]*[\\p{L}\\p{N}])";
+/** Minutes past the hour that is named. */
+const PAST: Array<[RegExp, number]> = [
+  [/^(half past|et demie)$/iu, 30],
+  [/^(quarter past|a quarter past|viertel nach|kwart over|et quart)$/iu, 15],
+  [/^(quarter to|a quarter to|viertel vor|dreiviertel|kwart voor|moins le quart)$/iu, -15],
+  // "halb acht" is 7:30, the English "half seven" as well as "half past seven"
+  [/^(halb|half)$/iu, -30],
+];
+const LANGUAGES: Array<{ lead: string; part: string; unit: string }> = [
+  {
+    lead: "at|by|around|about|until|till|from|after|before",
+    part: "half past|half|a quarter past|quarter past|a quarter to|quarter to",
+    unit: "o['’]?clock",
+  },
+  {
+    lead: "um|gegen|ab|bis|von|nach|vor",
+    part: "halb|viertel nach|viertel vor|dreiviertel",
+    unit: "uhr",
+  },
+  { lead: "om|rond|vanaf|tot|na|voor", part: "half|kwart over|kwart voor", unit: "uur" },
+];
+const CLOCKS = LANGUAGES.map(
+  ({ lead, part, unit }) =>
+    new RegExp(
+      `(?<![\\p{L}\\p{N}])(?<lead>${lead})\\s+(?:(?<part>${part})\\s+)?${HOUR}(?<unit>\\s*${unit})?${END}`,
+      "giu",
+    ),
+);
+const FRENCH = new RegExp(
+  `(?<![\\p{L}\\p{N}])(?<lead>[àa]|vers|dès|avant|après|jusqu['’]à|[àa] partir de)\\s+${HOUR}(?<unit>\\s*heures?)(?:\\s+(?<part>et demie|et quart|moins le quart))?${END}(?!\\s+(?:en|de|d['’]|à)(?!\\p{L}))`,
+  "giu",
+);
+/** Behind a bare "at seven": not "from one bakery", "for seven people", "at Seven Dials". */
+const GOES_ON =
+  /^\s*(?:$|[,;.!?)]|(?:on|in|tonight|tomorrow|today|and|near|with|for|at|am|im|heute|morgen|abends?|morgens|nachmittags|und|mit|vandaag|en|met|'s|ce|demain|\p{L}+(?:day|tag|dag|di))(?!\p{L}))/iu;
+/** Says which seven: "dinner", "Abend", "breakfast". */
+const WHICH =
+  /abend|morgens|früh|vormittag|nachmittag|avond|ochtend|middag|evening|tonight|night|morning|afternoon|dinner|breakfast|brunch|lunch|mittag|ontbijt|déjeuner|d[îi]ner|soir|matin|midi/iu;
+
+const REACHED = "(?:\\s+(?:gut|leicht|bequem|easily)?\\s*(?:erreichbar|zu erreichen))";
+const WALKING = new RegExp(
+  `(?<!\\p{L})(?:(?:with)?in (?:easy )?walking distance|fu(?:ß|ss)l[äa]ufig${REACHED}?|zu fu(?:ß|ss)${REACHED})(?!\\p{L})(?<from>\\s+(?:of|from|to|von|vom|zu|zum|zur)(?!\\p{L})(?!\\s+(?:here|hier)(?!\\p{L})))?`,
+  "iu",
+);
+/** "10 minutes within walking distance" says how far itself. */
+const MINUTES = /\d+[\s-]*min|stunde|hour|\d\s*h(?!\p{L})/iu;
+const FREE_OF = /(?<!\p{L})(dog|child|kid|music|smoke)s?-free(?!\p{L})/giu;
+
+export interface Spoken {
+  text: string;
+  /** An hour in words that nobody can place: "restaurant at seven". */
+  unsure: string[];
+  /** "within walking distance" of nothing: near the person. */
+  walk?: string;
+}
+
+export function spokenOut(question: string): Spoken {
+  const unsure: string[] = [];
+  const clock = (...args: unknown[]): string => {
+    const all = args[0] as string;
+    const groups = args.at(-1) as Record<string, string | undefined>;
+    const [at, whole] = args.slice(-3) as [number, string];
+    const { lead = "", part, hour = "", unit } = groups;
+    const digits = /^\d/.test(hour);
+    // ("at 7" and "um 8 Uhr" are read as they stand)
+    if (digits && !part) return all;
+    const behind = whole.slice(at + all.length);
+    if (!part && !unit && (hour !== hour.toLowerCase() || !GOES_ON.test(behind))) return all;
+    // "um eins", but not "von einem", "at one"
+    if (!part && !unit && /^(ein|een|één|one|une)$/i.test(hour)) return all;
+    const h = digits ? Number(hour) : (NUMBERS[hour.toLowerCase()] ?? 0);
+    let shift = part ? (PAST.find(([re]) => re.test(part))?.[1] ?? 0) : 0;
+    if (
+      /^half$/i.test(part ?? "") &&
+      /^(at|by|around|about|until|till|from|after|before)$/i.test(lead)
+    )
+      shift = 30;
+    const minutes = ((h * 60 + shift + 720 - 60) % 720) + 60;
+    const typed = `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, "0")}`;
+    // "acht Uhr" is on a 24 hour clock, "half seven" alone may be either
+    if (!unit && !WHICH.test(whole)) {
+      unsure.push(all.trim());
+      return " , ";
+    }
+    return `${lead} ${typed}${/^\s*(uhr|uur|heures?)$/i.test(unit ?? "") ? (unit ?? "") : ""}`;
+  };
+  let text = question.replace(FRENCH, clock);
+  for (const re of CLOCKS) text = text.replace(re, clock);
+  text = text.replace(FREE_OF, (all: string, what: string) => {
+    if (/dog/i.test(what)) return "without dogs";
+    if (/music/i.test(what)) return "without music";
+    unsure.push(all);
+    return " ";
+  });
+  const walking = MINUTES.test(text) ? null : WALKING.exec(text);
+  if (!walking) return { text, unsure };
+  const from = walking.groups?.from;
+  text = text.replace(walking[0], from ? "in der Nähe von" : "in der Nähe");
+  return { text, unsure, ...(from ? {} : { walk: walking[0] }) };
+}

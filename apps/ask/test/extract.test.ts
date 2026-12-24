@@ -841,6 +841,10 @@ describe("whose website is it", () => {
     expect(read("Hunde sind bei uns willkommen.")).toEqual(["Hunde sind bei uns willkommen."]);
     expect(read("Hunde sind bei uns willkommen.", { noSnippet: true })).toEqual([""]);
     expect(read("Inhaber Max Muster: Hunde sind bei uns willkommen.")).toEqual([""]);
+    for (const who of ["Inhaber:", "Geschäftsführer:", "Küchenchef:", "Unser Koch", "Gastgeberin"])
+      expect(read(`Hunde sind bei uns willkommen, ${who} Maria Muster`), who).toEqual([""]);
+    expect(read("Hunde sind willkommen, sagt Sterneköchin Maria Muster.")).toEqual([""]);
+    expect(read("Hunde sind bei unserem Koch willkommen.")).not.toContain("");
     // nor in the proof of what is in a dish, which is cut when somebody asks for it
     const proof = (text: string, more: Partial<Doc> = {}) => {
       const menu = `${home}\nRostbraten\n${text}\n19,50 €\nSuppe 5,50 €\nSalat 6,50 €\nEis 4,50 €`;

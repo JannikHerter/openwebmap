@@ -346,6 +346,8 @@ it("knows that a town may be an everyday word, and that 'in town' is the map's",
       for (const more of ["", ", sonntag offen", " mit terrasse", " am sonntag"]) {
         const { query, left } = parseRules(`${what} in ${town}${more}`, undefined, lexicon);
         if (more === " mit terrasse" && what === "bäcker") continue;
+        // (whether a hotel has a room on Sunday nobody knows)
+        if (more === " am sonntag" && what === "hotel") continue;
         expect([query?.where, left], `${what} in ${town}${more}`).toEqual([
           { kind: "place", text: name },
           [],
@@ -911,4 +913,96 @@ it("takes a direction for no town, but Norden for one", () => {
       ...{ query: { where: { kind: "map" } }, left: [expect.any(String)] },
     });
   expect(ask("Hotel in Norden")?.where).toEqual({ kind: "place", text: "Norden" });
+});
+
+it("doesn't ask for this minute on another day", () => {
+  for (const question of [
+    ...["Am Sonntag ins Museum und danach in ein Café, das offen hat"],
+    ...["Tomorrow the zoo and then a restaurant that's open"],
+  ])
+    expect(ask(question)?.stops[1]?.time?.at, question).toBeUndefined();
+});
+
+it("reads a comma and an evening as another stop, too", () => {
+  for (const first of ["brunchen", "frühstücken", "ins Museum"])
+    for (const second of ["in eine Bar", "zum Italiener", "essen gehen"])
+      for (const by of [", abends ", " und abends ", ", am Abend "]) {
+        const question = `Am Samstag ${first}${by}${second}`;
+        const { query, left } = parseRules(question, undefined, lexicon);
+        expect(left, question).toEqual([]);
+        expect(
+          query?.stops.map((s) => [s.time?.day, s.time?.at]),
+          question,
+        ).toEqual([
+          ["sa", undefined],
+          ["sa", "19:00"],
+        ]);
+      }
+  // ... but not what is about the same place
+  for (const question of ["Café, abends offen", "Restaurant, abends Pizza", "Park, abends ruhig"])
+    expect(ask(question)?.stops.length, question).toBe(1);
+});
+
+it("begins an English night in the evening, and takes no hotel for open at night", () => {
+  expect(sure("Italian on Friday night")?.time).toEqual({ day: "fr", at: "19:00" });
+  expect(sure("bar open on Friday night")?.time).toEqual({ day: "fr", at: "23:00" });
+  expect(sure("restaurant open at night")?.time).toEqual({ day: "today", at: "23:00" });
+  for (const question of ["hotel for one night", "Hotel für eine Nacht", "hotel voor één nacht"])
+    expect(sure(question), question).toEqual({
+      ...{ find: ["tourism=hotel"], traits: [], nearby: [] },
+    });
+  for (const question of ["Hotel für heute Nacht", "hotel for tonight", "Hotel am Samstag"]) {
+    const { query, left } = parseRules(question, undefined, lexicon);
+    expect([left.length > 0, query?.stops[0]?.time], question).toEqual([true, undefined]);
+  }
+});
+
+it("loses no word that only begins like a small one", () => {
+  for (const word of ["danser", "dansen"])
+    expect(parseRules(`bar om te ${word}`, undefined, lexicon).left, word).toEqual([word]);
+  expect(parseRules("Glace à la fraise", undefined, lexicon).left).toEqual(["fraise"]);
+});
+
+it("reads hours in words, and hands back those that may be two", () => {
+  for (const [question, at] of [
+    ...[
+      ["dinner at half past seven", "19:30"] as const,
+      ["dinner at half seven", "19:30"] as const,
+    ],
+    ...[["Abendessen um halb acht", "19:30"] as const, ["dîner à sept heures", "19:00"] as const],
+    ...[
+      ["brunch at eleven", "11:00"] as const,
+      ["Restaurant um acht Uhr abends", "20:00"] as const,
+    ],
+    ...[["restaurant demain à partir de 19h", "19:00"] as const],
+  ]) {
+    const { query, left } = parseRules(question, undefined, lexicon);
+    expect([left, query?.stops[0]?.time?.at, query?.where.kind], question).toEqual([[], at, "map"]);
+  }
+  for (const question of ["restaurant at seven", "Italian at half seven tomorrow"])
+    expect(parseRules(question, undefined, lexicon), question).toMatchObject({
+      ...{ query: { where: { kind: "map" } }, left: [expect.any(String)] },
+    });
+  expect(ask("restaurant at Seven Dials")?.where).toEqual({ kind: "place", text: "Seven Dials" });
+  expect(ask("Musée à une heure en train")?.where).toMatchObject({ kind: "reach", withinMin: 60 });
+});
+
+it("takes walking distance for near, without a number", () => {
+  for (const said of ["within walking distance", "fußläufig erreichbar", "zu Fuß erreichbar"])
+    expect(ask(`Restaurant ${said}`)?.where, said).toEqual({ kind: "me" });
+  for (const said of ["within walking distance of the station", "fußläufig vom Bahnhof"])
+    expect(ask(`café ${said}`)?.where.kind, said).toBe("place");
+  expect(ask("Restaurant in 10 Minuten zu Fuß erreichbar")?.where).toMatchObject({ withinMin: 10 });
+  expect(parseRules("Restaurant in Ulm in walking distance", undefined, lexicon).left).toEqual([
+    "in walking distance",
+  ]);
+});
+
+it("turns 'isn't', '-free' and 'instead of' around", () => {
+  const italian = ask("Italiener")?.stops[0]?.cuisine;
+  expect(sure("a restaurant that isn't Italian")).toMatchObject({ not: { cuisine: italian } });
+  expect(sure("a restaurant that isn't Italian")?.cuisine).toBeUndefined();
+  expect(sure("Restaurant statt Imbiss")?.not).toEqual({ find: ["amenity=fast_food"] });
+  expect(sure("a dog-free café")?.traits).toEqual([{ id: "dogs", not: true }]);
+  expect(sure("gluten-free bakery")?.traits).toEqual([{ id: "glutenFree" }]);
 });

@@ -192,6 +192,15 @@ test("the place in view is meant before its namesake elsewhere, but a town where
   const hesse = at("hesse", "Naumburg", "place=town", 223);
   expect(await meant("Naumburg", [hesse, saale])).toBe("saale");
   expect(await meant("Naumburg", [hesse, { ...saale, lngLat: [10, 51] }])).toBe("hesse");
+  // the quarter in view, before a town of its name far away, but not before a city
+  const sea = at("sea", "Neustadt", "place=town", 393);
+  const quarter = at("quarter", "Neustadt", "place=suburb", 3);
+  expect(await meant("Neustadt", [sea, quarter])).toBe("quarter");
+  expect(await meant("Neustadt", [{ ...sea, category: "place=city" }, quarter])).toBe("sea");
+  const staufen = at("staufen", "Staufen im Breisgau", "place=suburb", 15);
+  expect(await meant("Staufen", [at("ch", "Staufen", "place=village", 90), staufen])).toBe(
+    "staufen",
+  );
   const main = at("main", "Frankfurt am Main", "place=city", 30);
   expect(await meant("Frankfurt", [main])).toBe("main");
   const canton = at("canton", "Freiburg", "place=state", 474);

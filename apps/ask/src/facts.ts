@@ -53,12 +53,15 @@ export interface Dish extends Source {
 
 export const QUOTE_MAX = 120;
 
-/** A sentence cut to what we show: around the words that count, on word borders. */
 /** People aren't facts about a place: a line that may name one isn't shown. */
 const PERSON =
-  /\b(herrn?|frau|inhaber(in)?|gesch[äa]ftsf[üu]hr\S*|chefin|k[üu]chenchef\S*|familie|owner|manager|mrs?|eigenaar)\b\.?\s+\p{Lu}|@|\b0\d{2,5}[ /-]?\d{3,}/iu;
-export const namesPerson = (text: string) => PERSON.test(text);
+  /\b(herrn?|frau|inhaber(in)?|gesch[äa]ftsf[üu]hr\S*|chefin|k[üu]chenchef\S*|familie|owner|manager|mrs?|eigenaar)\b[.:,]?\s+\p{Lu}|@|\b0\d{2,5}[ /-]?\d{3,}/iu;
+/** "Inhaber: Max Muster", "unser Koch Max Muster", "Sterneköchin Maria Muster" */
+const TITLED =
+  /(?<!\p{L})(\p{L}*[Kk](och|öchin)|[Ww]irt(in)?|\p{L}*[Gg]astgeber(in)?|\p{L}*[Cc]hef(in|fe)?( de cuisine)?|[Pp]atron(ne)?|[Kk]ok|[Bb]arista|[Kk]onditor(in)?|[Bb]äcker(meister)?(in)?|[Mm]eister(in)?|[Ll]eitung)[.:,]?\s+(\p{Ll}+\s+)?\p{Lu}[\p{L}'’.-]*\s+(von |van |de )?\p{Lu}/u;
+export const namesPerson = (text: string) => PERSON.test(text) || TITLED.test(text);
 
+/** A sentence cut to what we show: around the words that count, on word borders. */
 export function quote(text: string, from = 0, to = from): string {
   const t = text.replace(/\s+/g, " ").trim();
   if (t.length <= QUOTE_MAX) return t;

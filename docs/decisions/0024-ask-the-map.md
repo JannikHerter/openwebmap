@@ -69,7 +69,8 @@ Options looked at:
   away has to be a town or well known, and a town may have its name in another language. Of several with the name the
   search's first hit counts if it is a town, a region or a sight. Of what many towns have (a street, a square, a village)
   it is the one in view: the Münsterplatz here, not its namesake in Bern. A town in the region whose name only goes on
-  ("Naumburg (Saale)") beats a village far away that is called just that. A river is no place to be near, the search only
+  ("Naumburg (Saale)") beats a village far away that is called just that, and so does a quarter of the town in view (the
+  Neustadt in Dresden). A river is no place to be near, the search only
   knows one point of it. Else the app asks which place is meant (`pick` in `apps/web/src/ask/ownWords.ts`).
 - **What "not", "or" and "ideally" are about is read strictly.** "Not Aldi or Rewe" means neither, "ideally" ends at the
   comma, and where a sentence can mean two things ("no music and dogs") the words are handed back. The same goes for two
