@@ -1301,6 +1301,7 @@ fn address_with_a_typo_or_not() {
             house(3006, "Bachstraße", "4"),
             house(3007, "Dachstraße", "4"),
             house(3008, "Q7", "4"),
+            house(3009, "Am Alten Markt", "4"),
             dumped("de", 3005, "aeroway=terminal", 0.1, "Terminal 2 Köln", (7.12, 50.88)),
         ],
     );
@@ -1317,6 +1318,11 @@ fn address_with_a_typo_or_not() {
     assert!(found.contains(&3005), "{found:?}");
     // … a short one as a whole
     assert_eq!(ids(&e, "q=Q7+4+K%C3%B6nl").first(), Some(&3008));
+    // a street that isn't there is no other street with a common word of its name
+    for q in ["Am+Alten+Quoxelbrink+4+K%C3%B6nl", "4+Am+Alten+Quoxelbrink+K%C3%B6nl"] {
+        assert!(!ids(&e, &format!("q={q}")).contains(&3009), "{q}");
+    }
+    assert_eq!(ids(&e, "q=Am+Alten+Mrakt+4+Hinterhof+K%C3%B6ln").first(), Some(&3009));
     // the fewer letters to correct, the better
     let found = ids(&e, "q=Bachstrase+4+K%C3%B6ln");
     assert!(found.first() == Some(&3006) && found.contains(&3007), "{found:?}");
