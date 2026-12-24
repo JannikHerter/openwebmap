@@ -26,7 +26,7 @@ docker build -q -t openwebmap/records:local -f "$ROOT/infra/records/Dockerfile" 
 trap 'docker rm -f "$name" >/dev/null 2>&1 || true; rm -rf "$out/store" "$out/region.jsonl.zst.part"' EXIT
 rm -rf "$out/store"
 start=$(date +%s)
-docker run --rm --init --name "$name" --network none --cpu-shares 128 --memory "${RECORDS_MEMORY:-12g}" \
+docker run --rm --init -e TINI_KILL_PROCESS_GROUP=1 --name "$name" --network none --cpu-shares 128 --memory "${RECORDS_MEMORY:-12g}" \
   --user "$(id -u):$(id -g)" -v "$in:/in.osm.pbf:ro" -v "$out:/out" openwebmap/records:local bash -c '
     set -eo pipefail
     owm-living build /in.osm.pbf /out/store "$1"
