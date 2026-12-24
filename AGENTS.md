@@ -33,7 +33,8 @@ apps/geocoder            Search (/api/search): our geocoder in Rust on tantivy w
                          Photon per category (TypeScript). The ranking itself is in
                          engine/crates/owm-search, which reads an index through a trait.
 engine/                  Rust that apps and server share (ADR 0026): `owm-store` reads packs, static files of
-                         blocks, by byte range; `owm-search` is the search's ranking.
+                         blocks, by byte range; `owm-search` is the search's ranking; `owm-graph` is the road graph in
+                         cells of a pack, which tools/graph-pack makes from Valhalla's graph.
 apps/tiles               `owm-tiles` (Rust): makes downloaded PMTiles archives smaller, tile by tile. `slim`
                          leaves out of the basemap what no app reads, by the rules in keep.json
                          (docs/map-style.md#slim-tiles), `terrain` coarsens the terrain's height

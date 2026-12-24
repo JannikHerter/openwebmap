@@ -5,7 +5,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 use crate::crc::crc32;
-use crate::pack::{Codec, Entry, MAX_BLOCK, Root, Section};
+use crate::pack::{Codec, Entry, MAX_BLOCK, PAGE, Root, Section};
 
 /// An unpacked block.
 pub type Block = Arc<[u8]>;
@@ -231,12 +231,57 @@ impl Store {
     /// Where a key's block is in one pack: `None` if the pack says nothing about the key.
     fn entry(&self, id: PackId, s: &Section, key: u64) -> Result<Option<Entry>, Stop> {
         let Some(page) = s.page_of(key) else { return Ok(None) };
+        self.page(id, s, page, |bytes| s.find(bytes, key))
+    }
+
+    /// Reads an unpacked page of a directory.
+    fn page<T>(
+        &self,
+        id: PackId,
+        s: &Section,
+        page: usize,
+        read: impl FnOnce(&[u8]) -> T,
+    ) -> Result<T, Stop> {
         let at = s.pages[page];
         let near = self.packs.borrow()[id.0 as usize].near.get(&at.offset).cloned();
         match near.or_else(|| self.cached(id, at.offset)) {
-            Some(bytes) => Ok(s.find(&bytes, key)),
+            Some(bytes) => Ok(read(&bytes)),
             None => Err(self.want(id, at.offset, at.len, What::Page(s.number, page))),
         }
+    }
+
+    /// The keys of all blocks, ascending. Reads the whole directory: for builders and checks, not for apps.
+    pub fn keys(&self, data: &Dataset, section: &str) -> Result<Vec<u64>, Stop> {
+        // from the oldest pack to the newest, which may say that a block is gone
+        let mut all = BTreeSet::new();
+        let mut missing = false;
+        for &id in data.0.iter().rev() {
+            let root = match self.root(id) {
+                Ok(root) => root,
+                Err(Stop::Miss) => {
+                    missing = true;
+                    continue;
+                }
+                Err(Stop::Damaged) => return Err(Stop::Damaged),
+            };
+            let Some(s) = root.section(section) else { continue };
+            for page in 0..s.count.div_ceil(PAGE) {
+                match self.page(id, s, page, |bytes| s.keys(page, bytes)) {
+                    Ok(keys) => {
+                        for (key, len) in keys {
+                            if len > 0 {
+                                all.insert(key)
+                            } else {
+                                all.remove(&key)
+                            };
+                        }
+                    }
+                    Err(Stop::Miss) => missing = true,
+                    Err(Stop::Damaged) => return Err(Stop::Damaged),
+                }
+            }
+        }
+        if missing { Err(Stop::Miss) } else { Ok(all.into_iter().collect()) }
     }
 
     /// The block with this key; `Ok(None)` if there is none.

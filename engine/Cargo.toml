@@ -1,9 +1,9 @@
 # The engine that runs search, routing and public transport on the user's device
 # (docs/decisions/0026-engine-on-the-device.md). Library crates build for wasm32-unknown-unknown: no
-# files, threads, clocks, sockets or C code in them.
+# files, threads, clocks, sockets or C code in them. Programs that write the data are in tools/.
 [workspace]
 resolver = "3"
-members = ["crates/*"]
+members = ["crates/*", "tools/*"]
 
 [workspace.package]
 version = "0.1.0"
