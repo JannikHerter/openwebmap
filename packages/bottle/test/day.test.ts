@@ -9,24 +9,22 @@ const MIN = 60_000;
 function anHour(): Plan {
   const plan = planOf(1);
   const start = plan.start + 9 * 60 * MIN;
-  const closure = plan.items.find(
-    (i): i is Closure => i.kind === "closure" && i.publisher === "autobahn" && i.means === "closed",
-  ) as Closure;
-  const window: [number, number] = [start + 30 * MIN, start + 600 * MIN];
-  return {
-    ...plan,
-    start,
-    hours: 1,
-    items: [
-      {
-        ...closure,
-        form: "span",
-        windows: [window],
-        shown: [start - 600 * MIN, window[1]],
-        twin: false,
-      },
-    ],
+  const closure: Closure = {
+    kind: "closure",
+    id: "c0",
+    // on the motorway, behind the border
+    edges: ["1019/0+", "1020/0+"],
+    cut: [0.2, 0.8],
+    publisher: "autobahn",
+    means: "closed",
+    windows: [[start + 30 * MIN, start + 600 * MIN]],
+    form: "span",
+    shown: [start - 600 * MIN, start + 600 * MIN],
+    coarse: false,
+    against: false,
+    twin: false,
   };
+  return { ...plan, start, hours: 1, items: [closure] };
 }
 
 let good: DayResult;

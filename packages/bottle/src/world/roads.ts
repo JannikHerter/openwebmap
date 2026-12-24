@@ -114,7 +114,7 @@ const LEVEL: Record<RoadClass, 0 | 1 | 2> = {
   residential: 2,
   service_other: 2,
 };
-const CLASS_RANK = Object.keys(LEVEL);
+export const CLASS_RANK = Object.keys(LEVEL);
 const DEFAULT_SPEED: Record<RoadClass, number> = {
   motorway: 105,
   trunk: 90,

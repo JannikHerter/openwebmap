@@ -346,14 +346,15 @@ export class World {
 
   /** Puts lines on the roads for the people in the world, whether the router runs or not. */
   matcher(): Router {
-    if (this.places?.graph !== this.graph) this.places = new Router(this.graph, this.files, TAR);
+    if (this.places?.graph !== this.graph) this.places = this.newRouter();
     return this.places;
   }
   private places: Router | undefined;
+  private newRouter = () => new Router(this.graph, this.files, TAR, () => this.kernel.now);
 
   private startRouter(): void {
     this.routerOwner = { ...this.owner("valhalla"), alive: true };
-    const router = new Router(this.graph, this.files, TAR);
+    const router = this.newRouter();
     this.router = router;
     const { kernel } = this;
     const work = kernel.random.fork(`valhalla ${this.builds} ${kernel.now}`);
@@ -485,7 +486,7 @@ export class World {
     const code = /"error_code":(\d+)/.exec(new TextDecoder().decode(answer.body))?.[1];
     this.rules.check(
       "pages-ask-properly",
-      pathname.startsWith("/api/route/") && ["171", "442", "443"].includes(code ?? ""),
+      pathname.startsWith("/api/route/") && ["171", "442", "443", "444"].includes(code ?? ""),
       `${pathname}|${answer.status}|${code}`,
       () =>
         `${request.method} ${pathname} was refused with ${answer.status} (${code ?? "no code"}): ${new TextDecoder().decode(request.body ?? new Uint8Array()).slice(0, 300)}`,
