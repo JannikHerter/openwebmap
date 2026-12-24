@@ -586,7 +586,7 @@ pub fn build(store: &mut Store, settings: &Settings) -> io::Result<()> {
         store.kv.put((Section::Records, piece.0), block)?;
         counted.new.extend(stated);
     }
-    put_postcodes(store, settings, counted, &[], &mut Changes::new())?;
+    put_postcodes(store, settings, counted, &[])?;
     took("postcodes");
     Ok(())
 }
@@ -604,7 +604,6 @@ fn put_postcodes(
     settings: &Settings,
     counted: Counted,
     felt: &[geo::Bounds],
-    changes: &mut Changes,
 ) -> io::Result<()> {
     let mut blocks: BTreeMap<u64, (Sums, Sums)> = BTreeMap::new();
     for (stated, there) in [(counted.new, true), (counted.old, false)] {
@@ -651,19 +650,14 @@ fn put_postcodes(
     let answers = on_all_cores(store, &asked, |near, (piece, (sums, gone))| {
         let mut records = Records::read(near.store, *piece)?;
         let new = near.ask_postcodes(sums, settings)?;
-        let mut changed = vec![];
         for key in gone.iter().chain(sums.keys()).collect::<BTreeSet<_>>() {
-            let (old, new) = (records.postcodes.remove(key), new.get(key));
-            changed.push((key.clone(), [old.map(|o| o.1), new.map(|n| n.1.clone())]));
-            records.postcodes.extend(new.map(|n| (key.clone(), n.clone())));
+            records.postcodes.remove(key);
         }
-        Ok((records.encode()?, changed))
+        records.postcodes.extend(new);
+        records.encode()
     })?;
-    for ((piece, _), (block, changed)) in asked.iter().zip(answers) {
+    for ((piece, _), block) in asked.iter().zip(answers) {
         store.kv.put((Section::Records, piece.0), block)?;
-        for ((country, code), sides) in changed {
-            note(changes, format!("{country} {code}"), sides);
-        }
     }
     Ok(())
 }
@@ -671,11 +665,11 @@ fn put_postcodes(
 /// The lines of an object or a postcode before and now, by its id as in `dump::id`. Without those that are the same.
 pub type Changes = BTreeMap<String, [Option<Vec<u8>>; 2]>;
 
-/// An object that moved to another piece is gone in one and new in the other.
-fn note(changes: &mut Changes, id: String, [before, now]: [Option<Vec<u8>>; 2]) {
-    let all = changes.entry(id).or_default();
-    let lines = |l: Option<Vec<u8>>| l.filter(|l| !l.is_empty());
-    *all = [lines(before).or(all[0].take()), lines(now).or(all[1].take())];
+/// `side`: 0 before, 1 now. An object that moved to another piece is gone in one and new in the other.
+fn note(changes: &mut Changes, id: String, side: usize, lines: &[u8]) {
+    if !lines.is_empty() {
+        changes.entry(id).or_default()[side] = Some(lines.to_vec());
+    }
 }
 
 /// A change as a line: `{"id":"N1","is":"changed","records":[…]}`, with the records it has now.
@@ -763,8 +757,8 @@ fn touched(store: &Store, delta: &Delta) -> io::Result<Touched> {
     Ok(touched)
 }
 
-/// After `apply`: makes the records again that can be others now. Gives those that are.
-pub fn update(store: &mut Store, delta: &Delta, settings: &Settings) -> io::Result<Changes> {
+/// After `apply`: makes the records again that can be others now.
+pub fn update(store: &mut Store, delta: &Delta, settings: &Settings) -> io::Result<()> {
     let Touched { wide, felt, objects } = touched(store, delta)?;
     wide.put(store)?;
     let near = Near { store, items: HashMap::new() };
@@ -787,24 +781,41 @@ pub fn update(store: &mut Store, delta: &Delta, settings: &Settings) -> io::Resu
         own.iter().for_each(|id| drop(all.objects.remove(id)));
         all.objects.extend(new);
         let ids: BTreeSet<ObjId> = old.objects.keys().chain(all.objects.keys()).copied().collect();
-        let sides =
-            ids.into_iter().map(|id| (id, [old.objects.get(&id).cloned(), all.objects.get(&id).cloned()]));
-        let changed: Vec<(ObjId, [Option<Written>; 2])> = sides.filter(|(_, [a, b])| a != b).collect();
+        let sides = ids.into_iter().map(|id| [old.objects.get(&id).cloned(), all.objects.get(&id).cloned()]);
+        let changed: Vec<[Option<Written>; 2]> = sides.filter(|[a, b]| a != b).collect();
         // most are as they were
         Ok((if changed.is_empty() { None } else { Some(all.encode()?) }, changed))
     })?;
-    let (mut changes, mut counted) = (Changes::new(), Counted::default());
+    let mut counted = Counted::default();
     for (piece, (block, changed)) in pieces.iter().zip(asked) {
         if let Some(block) = block {
             store.kv.put((Section::Records, piece.0), block)?;
         }
-        for (id, [old, new]) in changed {
+        for [old, new] in changed {
             counted.old.extend(old.iter().filter_map(|w| w.stated.clone()));
             counted.new.extend(new.iter().filter_map(|w| w.stated.clone()));
-            note(&mut changes, id_of(id).to_string(), [old, new].map(|w| w.map(|w| w.lines)));
         }
     }
-    put_postcodes(store, settings, counted, &felt, &mut changes)?;
+    put_postcodes(store, settings, counted, &felt)
+}
+
+/// What is different in `now` from `before`, of which one began as a fork of the other.
+pub fn since(before: &Store, now: &Store) -> io::Result<Changes> {
+    let mut changes = Changes::new();
+    for piece in now.kv.may_differ(&before.kv, Section::Records)? {
+        let (old, new) = (Records::read(before, Cell(piece))?, Records::read(now, Cell(piece))?);
+        for (records, other, side) in [(&old, &new, 0), (&new, &old, 1)] {
+            let objects = records.objects.iter().filter(|(id, w)| other.objects.get(id) != Some(w));
+            for (id, written) in objects {
+                note(&mut changes, id_of(*id).to_string(), side, &written.lines);
+            }
+            let postcodes = records.postcodes.iter().filter(|(key, p)| other.postcodes.get(key) != Some(p));
+            for (key, (_, line)) in postcodes {
+                note(&mut changes, format!("{} {}", key.0, key.1), side, line);
+            }
+        }
+    }
+    // (something moved from one piece to another, and is else as it was)
     changes.retain(|_, [before, now]| before != now);
     Ok(changes)
 }
@@ -943,6 +954,7 @@ mod tests {
             let mut state: BTreeMap<ObjId, Osm> = BTreeMap::new();
             let (at, clean) = (folder(format!("edits-{seed}")), folder(format!("clean-{seed}")));
             let mut store = Store::open(&at).unwrap();
+            let mark = folder(format!("mark-{seed}"));
             for step in 0..30 {
                 // after a large batch alone ones: in a crowd one that is missed isn't noticed
                 let edits = if step % 10 == 0 { 60 } else { 1 };
@@ -960,10 +972,8 @@ mod tests {
                 }
                 let delta = apply(&mut store, changes).unwrap();
                 places::update(&mut store, &delta).unwrap();
-                let changed = update(&mut store, &delta, &settings).unwrap();
+                update(&mut store, &delta, &settings).unwrap();
                 store.kv.commit().unwrap();
-                differ += changed.len();
-                postcodes += changed.keys().filter(|id| id.starts_with("lu ")).count();
 
                 let read = |wanted: &[Kind], each: &mut dyn FnMut(Osm)| {
                     state.values().filter(|o| wanted.contains(&o.id().kind)).for_each(|o| each(o.clone()));
@@ -979,10 +989,37 @@ mod tests {
                     "seed {seed}, step {step}: {:?}",
                     difference.different
                 );
+
+                // what is said to be different is all that is, some steps later too
+                let lines = |store: &Store| {
+                    let mut out = vec![];
+                    export(store, &mut out).unwrap();
+                    let lines = String::from_utf8(out).unwrap();
+                    let lines = lines.lines().skip(2).map(|l| serde_json::from_str::<Value>(l).unwrap());
+                    lines.map(|l| (dump::id(&l["content"][0]), l)).collect::<BTreeMap<_, _>>()
+                };
+                if step % 3 == 2 {
+                    let before = Store::open(&mark).unwrap();
+                    let (mut all, now) = (lines(&before), lines(&store));
+                    for (id, sides) in since(&before, &store).unwrap() {
+                        let old = all.remove(&id);
+                        assert_eq!((old.is_some(), old == now.get(&id).cloned()), (sides[0].is_some(), false), "{id}");
+                        let change = json(&id, &sides).unwrap();
+                        if let Some(content) = change["records"].as_array().filter(|r| !r.is_empty()) {
+                            all.insert(id.clone(), json!({"type": "Place", "content": content}));
+                        }
+                        (differ, postcodes) = (differ + 1, postcodes + id.starts_with("lu ") as usize);
+                    }
+                    assert!(all == now, "seed {seed}, step {step}");
+                }
+                if step % 3 != 1 {
+                    let _ = std::fs::remove_dir_all(&mark);
+                    store.kv.fork(&mark, 0).unwrap();
+                }
             }
-            let _ = (std::fs::remove_dir_all(&at), std::fs::remove_dir_all(&clean));
+            let _ = [at, clean, mark].map(std::fs::remove_dir_all);
         }
-        assert!(differ > 1000 && postcodes > 100, "only {differ} and {postcodes}: this tests nothing");
+        assert!(differ > 500 && postcodes > 50, "only {differ} and {postcodes}: this tests nothing");
     }
 
     #[test]
@@ -991,9 +1028,10 @@ mod tests {
         let line = |n: &str| {
             Some(format!("{{\"type\":\"Place\",\"content\":[{{\"object_id\":{n}}}]}}\n").into_bytes())
         };
-        note(&mut changes, "N1".into(), [None, line("1")]);
-        note(&mut changes, "N1".into(), [line("1"), None]);
-        note(&mut changes, "N2".into(), [line("2"), Some(vec![])]);
+        note(&mut changes, "N1".into(), 1, &line("1").unwrap());
+        note(&mut changes, "N1".into(), 0, &line("1").unwrap());
+        note(&mut changes, "N2".into(), 0, &line("2").unwrap());
+        note(&mut changes, "N2".into(), 1, &[]);
         assert_eq!(changes["N1"], [line("1"), line("1")]);
         assert_eq!(json("N2", &changes["N2"]).unwrap(), json!({"id": "N2", "is": "removed", "records": []}));
         let new = json("N1", &[None, line("1")]).unwrap();

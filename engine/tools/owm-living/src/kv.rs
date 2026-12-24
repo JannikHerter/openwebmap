@@ -5,10 +5,10 @@
 //! one. So a crash leaves the old version whole, a reader never sees half an update, and an older
 //! manifest is an older version of everything at once.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
 use std::io::{self, BufWriter, Write};
-use std::os::unix::fs::FileExt;
+use std::os::unix::fs::{FileExt, MetadataExt};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -254,6 +254,24 @@ impl Kv {
         }
         numbers.extend(self.changed.range(range).map(|(key, data)| (key.1, data.is_some())));
         numbers.into_iter().filter(|(_, there)| *there).map(|(number, _)| number).collect()
+    }
+
+    /// The blocks of a section that can differ in two stores of which one began as a fork of the other: those that
+    /// aren't in files they share. Without reading them.
+    pub fn may_differ(&self, other: &Kv, section: Section) -> io::Result<BTreeSet<u64>> {
+        let files = |kv: &Kv| -> io::Result<Vec<(u64, u64)>> {
+            kv.packs.iter().map(|p| p.file.metadata().map(|m| (m.dev(), m.ino()))).collect()
+        };
+        let (ours, theirs) = (files(self)?, files(other)?);
+        let mut numbers = BTreeSet::new();
+        for (kv, own, others) in [(self, &ours, &theirs), (other, &theirs, &ours)] {
+            for (pack, _) in kv.packs.iter().zip(own).filter(|(_, file)| !others.contains(file)) {
+                let from = pack.blocks.partition_point(|b| b.0 < (section, 0));
+                let blocks = pack.blocks[from..].iter().take_while(|b| b.0.0 == section);
+                numbers.extend(blocks.map(|b| b.0.1));
+            }
+        }
+        Ok(numbers)
     }
 
     /// Writes what changed. Gives the number of blocks and bytes.

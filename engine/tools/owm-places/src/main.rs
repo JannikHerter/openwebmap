@@ -18,7 +18,8 @@ use std::io::{self, BufRead, BufReader, BufWriter};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use owm_living::follow::{open_base, take_with};
+use owm_living::apply::Delta;
+use owm_living::follow::{follow, open_base, remove, take_with};
 use owm_living::kv::Section;
 use owm_living::store::Store;
 use serde_json::Value;
@@ -26,12 +27,19 @@ use serde_json::Value;
 const USAGE: &str =
     "owm-places compute [--views <qrank.csv>] <country> <dump.jsonl> <osm.pbf> [<changes.osc.gz> …]
 owm-places records <store> [<records.jsonl>]              the same inside a store of owm-living: `apply` keeps them up to date
-owm-places apply <store> <changes.jsonl> <changes.osc.gz>…   takes daily files into the store. Writes which records changed
+owm-places apply <store> <changes.osc.gz>…                  takes the region's daily files into the store
+owm-places follow <folder> <region.poly> <daily url> [once] keeps <folder>/live up to date with OSM: `owm-living follow`, with records
+owm-places since <mark> <store> <changes.jsonl>             which records changed since <mark>, and sets it anew. It is a fork
+                                                            of the store, so it takes no space
 owm-places changes <dump before> <dump.jsonl> <changes.jsonl>
 owm-places score <our dump> <dump.jsonl> <differences.tsv>";
 
 /// (page views aren't in the store yet: they'd have to be there for every Wikidata item, also for those not in OSM yet)
 const SETTINGS: living::Settings = living::Settings { home: "", views: &importance::Views::NONE };
+
+fn update(store: &mut Store, delta: &Delta) -> io::Result<()> {
+    living::update(store, delta, &SETTINGS)
+}
 
 fn read(path: &str, mut each: impl FnMut(Value) -> io::Result<()>) -> io::Result<()> {
     for line in BufReader::with_capacity(1 << 20, File::open(path)?).lines() {
@@ -80,24 +88,33 @@ fn main() -> ExitCode {
                 std::fs::rename(part, out)
             })
         })(),
-        ["apply", dir, out, files @ ..] if !files.is_empty() => (|| {
+        ["apply", dir, files @ ..] if !files.is_empty() => (|| {
             let mut store = Store::open(Path::new(dir))?;
             let base = open_base(&store)?;
-            write(out, |each| {
-                for file in files {
-                    let start = std::time::Instant::now();
-                    let changes = owm_living::osc::read(Path::new(file))?;
-                    let (sequence, mut records) = (store.kv.sequence + 1, living::Changes::new());
-                    let taken = take_with(&mut store, base.as_ref(), changes, sequence, |store, delta| {
-                        records = living::update(store, delta, &SETTINGS)?;
-                        Ok(())
-                    })?;
-                    let ms = start.elapsed().as_millis();
-                    println!("{file}: {taken}, {} records differ, {ms} ms", records.len());
-                    records.iter().try_for_each(|(id, sides)| each(living::json(id, sides)?))?;
-                }
-                Ok(())
-            })
+            for file in files {
+                let start = std::time::Instant::now();
+                let changes = owm_living::osc::read(Path::new(file))?;
+                let sequence = store.kv.sequence + 1;
+                let taken = take_with(&mut store, base.as_ref(), changes, sequence, &update)?;
+                println!("{file}: {taken}, {} ms", start.elapsed().as_millis());
+            }
+            Ok(())
+        })(),
+        ["follow", dir, region, daily] => follow(Path::new(dir), Path::new(region), daily, false, &update),
+        ["follow", dir, region, daily, "once"] => {
+            follow(Path::new(dir), Path::new(region), daily, true, &update)
+        }
+        ["since", mark, dir, out] => (|| {
+            // the store can go on meanwhile: what is compared is what the next mark has
+            let (next, mut store) = (PathBuf::from(format!("{mark}.new")), Store::open(Path::new(dir))?);
+            remove(&next)?;
+            let sequence = store.kv.sequence;
+            let now = Store { kv: store.kv.fork(&next, sequence)? };
+            drop(store);
+            let changes = living::since(&Store::open(Path::new(mark))?, &now)?;
+            write(out, |each| changes.iter().try_for_each(|(id, sides)| each(living::json(id, sides)?)))?;
+            remove(Path::new(mark))?;
+            std::fs::rename(next, mark)
         })(),
         ["changes", before, after, out] => (|| {
             let (mut old, mut new) = (changes::Sums::default(), changes::Sums::default());
