@@ -130,9 +130,9 @@ feed's fault.
 **The report** (`transit-feeds.py report`): every feed that failed, with the file used instead.
 It ends up on the workflow run's page and in the box's log. It calls for a look (exit 1, the
 monitor alerts) only when a watched feed is missing, has ended, loses most of its trips within days
-or was last confirmed longer ago than its `max_age_days` (the Dutch 1, Prague's 7, the other three 3),
+or was last confirmed longer ago than its `max_age_days` (the Dutch 1, Prague's, SNCF's, FlixBus' and Iceland's 7, the other three 3),
 or when more than 5 % of the feeds and more than three failed at once. Watched are the `required` ones and
-those with `max_age_days`: Prague's isn't required, so without it the other countries' timetables are still renewed. Until December 2026 any failed download alerted.
+those with `max_age_days`: The four with 7 days aren't required, so without them the other countries' timetables are still renewed. Until December 2026 any failed download alerted.
 
 **Measured on a GitHub runner** (2026-12-23, 4 vCPU, 16 GB, the unchanged MOTIS with a 13 GB
 limit): all 363 feeds that were on, 23 countries, 5.9 GB zipped. Downloaded in 6:45 min (353 of
@@ -1747,7 +1747,7 @@ Without upkeep the prices stop showing on their own (see "Dates"), they don't tu
   straight lines between their stops. MOTIS could compute missing shapes from OSM
   (`timetable.route_shapes`), at the cost of a much longer import.
 - **Belgium:** see "Not included". **Czechia:** only some regions ([above](#prague-brno-and-plzeň-cz)). **Slovakia, Slovenia, Croatia, Serbia, Albania,
-  Latvia:** only [a part](#seven-small-countries).
+  Latvia, Iceland:** only [a part](#seven-small-countries).
 - **Walks between two stops while changing** take at most 7 minutes, where the feed doesn't
   list a longer one ([Walks between stops](#walks-between-stops)). Stops at most 100 m apart are
   still linked as the crow flies (`link_stop_distance`), whatever is between them: in
