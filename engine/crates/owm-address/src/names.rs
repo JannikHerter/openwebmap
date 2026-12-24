@@ -80,7 +80,8 @@ pub fn extends(a: &str, b: &str) -> bool {
 pub fn numbered(name: &str, town: &str) -> bool {
     let (name, town) = (words(name), words(town));
     let same = !town.is_empty() && name.iter().zip(&town).all(same_word);
-    same && name.get(town.len()).is_some_and(|w| is_number(&w.0))
+    // (in digits: "Kostelec v Horách" isn't Kostelec the fifth)
+    same && name.get(town.len()).is_some_and(|w| w.0.starts_with(|c: char| c.is_ascii_digit()))
 }
 
 /// As many of their pairs of letters have two spellings of one name in common.
@@ -142,6 +143,7 @@ mod tests {
         }
         assert!(numbered("Praha 4 - Háje", "Praha") && !numbered("Praha", "Praha"));
         assert!(!numbered("Praha-Kunratice", "Praha") && !numbered("Lyon 3", "Praha"));
+        assert!(!numbered("Kostelec v Horách", "Kostelec"));
     }
 
     #[test]

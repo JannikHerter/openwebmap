@@ -224,7 +224,7 @@ impl Evidence {
         answer.numbers = numbers(&thing.tags);
         (answer.same_as, answer.seat) = case.twins(&around);
         answer.kind = case.kind(&answer, &parts);
-        case.only_larger(&mut answer);
+        case.only_larger(&mut answer, &parts);
         if answer.numbers.is_empty() && answer.kind == Kind::House {
             let house = case.house_around(&street_keys).and_then(|w| w.number);
             answer.numbers = house.map_or(Vec::new(), |n| split_numbers(self.words.text(n)));
@@ -577,7 +577,7 @@ impl<'a> Case<'a> {
                 vague = settlement.is_some_and(|s| s.size <= Size::Town)
                     || border.is_some_and(|(role, _)| *role <= Role::Municipality);
                 // "Rennweg" in the municipality Rennweg am Katschberg, where the municipality is the town; not "Davos Wiesen"
-                // in Davos, which has another settlement of its name. "Praha 4" is a district of the post, whatever has that name
+                // in Davos, which has another settlement of its name (within [`FAR`]). "Praha 4" is a district of the post, whatever has that name
                 let whole = self.municipality.filter(|a| {
                     let its_name = a.name.map_or("", |n| self.e.words.text(n));
                     let is_seat = |t: &Settlement| self.seat(a).is_none_or(|s| s.id == t.id);
@@ -657,20 +657,23 @@ impl<'a> Case<'a> {
     }
 
     /// A place lies only in larger ones: Esch-sur-Alzette isn't in the quarter Brill, though its middle is.
-    fn only_larger(&self, answer: &mut Answer) {
-        let smallest = match answer.kind {
+    fn only_larger(&self, answer: &mut Answer, borders: &[(Role, &Area)]) {
+        let role = |id| borders.iter().find(|(_, a)| a.id == id).map(|(role, _)| *role);
+        let own_role = role(self.thing.id).or_else(|| role(answer.same_as?));
+        let smallest = own_role.unwrap_or(match answer.kind {
             Kind::Country => Role::Country,
             Kind::State => Role::State,
             Kind::County => Role::County,
             Kind::City => Role::Section,
             _ => Role::Neighbourhood,
-        };
+        });
         let size = |id| self.e.settlement(id).map(|s| s.size);
         let own = size(answer.seat.unwrap_or(self.thing.id));
+        let is_farm = matches!(self.thing.tags.get("place"), Some("farm" | "isolated_dwelling"));
         answer.parts.retain(|(role, part)| {
             let larger = match part {
                 Named::Object(id) if *role > Role::Section && *id != self.thing.id => {
-                    own.is_none() || size(*id).is_none_or(|s| Some(s) < own)
+                    own.is_none_or(|own| size(*id).is_none_or(|s| s < own || (is_farm && s == Size::Hamlet)))
                 }
                 _ => true,
             };

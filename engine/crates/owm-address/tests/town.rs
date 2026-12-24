@@ -412,7 +412,12 @@ fn a_border_and_the_settlement_it_is_named_after_are_one_place() {
     assert_eq!([twins("at", 5).0, twins("at", 6).0], [None, None]);
     // a place lies only in larger ones
     let parts = |n: usize| ask("at", &town, &[], &town[n]).parts;
-    assert!(parts(0).iter().chain(&parts(1)).all(|p| p.0 <= Role::Section));
+    assert!(parts(0).iter().chain(&parts(3)).all(|p| p.0 <= Role::Municipality));
+    assert!(parts(1).iter().all(|p| p.0 <= Role::Section));
+    let farm = point(9, (0.0, 0.0), "place=farm, name=Hof, addr:place=Weiler");
+    let hamlet = point(1, (50.0, 0.0), "place=hamlet, name=Weiler");
+    let answer = ask("at", &[hamlet, farm.clone()], &[], &farm);
+    assert!(answer.parts.contains(&(Role::Suburb, Named::Object(Id::Node(1)))));
     assert!(!parts(4).iter().any(|p| p.1 == Named::Object(Id::Node(3))));
     assert!(parts(5).iter().any(|p| p.1 == Named::Object(Id::Relation(3))));
     // a level that nobody writes in an address is the border of a village too
