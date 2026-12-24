@@ -166,6 +166,7 @@ fn main() {
     files = Files::open(&args[1]);
     let (mut trips, mut requests, mut kb, mut ms, mut inside, mut settled) =
         (vec![], vec![], vec![], vec![], vec![], vec![]);
+    let mut again = 0;
     let (mut none, mut wrong, mut lines, mut off) = (0, 0, 0, Vec::new());
     let mut sections: BTreeMap<String, [usize; 12]> = BTreeMap::new();
     let (mut slower, mut longer, mut theirs) = (Vec::new(), Vec::new(), 0);
@@ -199,6 +200,7 @@ fn main() {
         if let Some(r) = &route {
             inside.push(r.work.blocks as f64);
             settled.push(r.work.states as f64);
+            again += r.work.again.min(1);
             if has("--each") {
                 println!(
                     "  {a:?} → {b:?}: {} s, {} m, cost {}, {:?}, {t:?}",
@@ -245,7 +247,7 @@ fn main() {
             }
         }
     }
-    println!("{n} routes, {none} without a way");
+    println!("{n} routes, {none} without a way, {again} again");
     println!("{:28} {:>7} {:>8}   KB by round trip", "section", "blocks", "KB");
     for (k, v) in &sections {
         let kb = |x: usize| x as f64 / 1024.0 / n as f64;
