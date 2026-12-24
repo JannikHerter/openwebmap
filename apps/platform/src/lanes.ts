@@ -19,6 +19,7 @@ export class Lanes {
 
   /** Returns how to leave, or nothing when the queue is full or the visitor has gone. */
   async enter(signal: AbortSignal): Promise<(() => void) | undefined> {
+    if (signal.aborted) return undefined;
     if (this.active < this.max) this.active++;
     else {
       if (this.waiting.length >= this.queue) return undefined;

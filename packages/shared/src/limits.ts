@@ -4,6 +4,7 @@ import { createHash, randomBytes } from "node:crypto";
 
 /** How often the limiters drop clients they no longer need (the privacy page promises it). */
 export const SWEEP_MS = 60_000;
+const MANY = 10_000;
 
 /**
  * Whether clients on a loopback or private network are rate limited too: yes, unless
@@ -26,6 +27,8 @@ export function limitsPrivateClients(env: Record<string, string | undefined> = p
  */
 export class RateLimiter {
   private readonly buckets = new Map<string, { tokens: number; at: number }>();
+  /** Beyond so many clients it doesn't wait for the timer. */
+  private sweepAt = MANY;
   private readonly salt = randomBytes(16).toString("hex");
   private readonly burst: number;
   private readonly perSecond: number;
@@ -47,7 +50,7 @@ export class RateLimiter {
   /** `client` as `clientKey` gives it. `amount`: what the request costs, all of it or nothing. */
   take(client: string, now = Date.now(), amount = 1): boolean {
     if (!this.privateClients && isPrivateAddress(client)) return true;
-    const key = createHash("sha256").update(`${this.salt}:${client}`).digest("hex").slice(0, 16);
+    const key = this.keyOf(client);
     const b = this.buckets.get(key) ?? { tokens: this.burst, at: now };
     const tokens = Math.min(this.burst, b.tokens + ((now - b.at) / 1000) * this.perSecond);
     if (tokens < amount) {
@@ -55,13 +58,28 @@ export class RateLimiter {
       return false;
     }
     this.buckets.set(key, { tokens: tokens - amount, at: now });
-    if (this.buckets.size > 10_000) this.sweep(now);
+    if (this.buckets.size > this.sweepAt) {
+      this.sweep(now);
+      // not again with the next request: many clients with a use of their own would each pay
+      // for a look at all the others
+      this.sweepAt = Math.max(MANY, 2 * this.buckets.size);
+    }
     return true;
   }
 
+  /** Gives back what `take` took, when the request came to nothing. */
+  give(client: string, amount: number) {
+    const b = this.buckets.get(this.keyOf(client));
+    if (b) b.tokens = Math.min(this.burst, b.tokens + amount);
+  }
+
+  private keyOf(client: string): string {
+    return createHash("sha256").update(`${this.salt}:${client}`).digest("hex").slice(0, 16);
+  }
+
   sweep(now: number) {
-    const full = this.burst / this.perSecond;
-    for (const [key, b] of this.buckets) if ((now - b.at) / 1000 >= full) this.buckets.delete(key);
+    for (const [key, b] of this.buckets)
+      if (b.tokens + ((now - b.at) / 1000) * this.perSecond >= this.burst) this.buckets.delete(key);
   }
 }
 

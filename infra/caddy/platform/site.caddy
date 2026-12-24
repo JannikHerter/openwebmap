@@ -54,6 +54,9 @@
 	handle_path /map-assets/* {
 		root * /srv/map-assets
 		header Cache-Control "public, max-age=604800"
+		# (as in the Caddyfile: a type the encoder compresses)
+		@glyphs path *.pbf
+		header @glyphs Content-Type application/x-protobuf
 		file_server
 	}
 	handle /map-sprites/* {

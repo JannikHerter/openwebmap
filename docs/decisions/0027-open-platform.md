@@ -82,4 +82,4 @@ its own first.
   closures of the Autobahn GmbH, aerial images. `satellite` shows the road map.
 - Outside our countries a site gets a coarse map without search and routing.
 - Before opening: a lawyer's answers to the [open questions](../research/2026-12-open-platform-law.md#ask-a-lawyer-before-going-public),
-  terms, and the privacy page's part for visitors of other sites.
+  terms, and the privacy page's part for visitors of other sites (with the hash kept up to a day after heavy use).

@@ -35,6 +35,8 @@ export interface Verdict {
   limit: number;
   /** Seconds until asking again makes sense. */
   retryAfter: number;
+  /** The question came to nothing because we had no time for it: it costs nothing. */
+  giveBack?: () => void;
 }
 
 const DAY_MS = 86_400_000;
@@ -44,8 +46,19 @@ const MAX_SITES = 20_000;
 const OTHERS = "(others)";
 
 /**
+ * A home's or a rented server's network: a provider often gives out a whole /56, 256 of the /64
+ * `clientKey` counts. The amount for a day is one for all of them.
+ */
+export function networkOf(client: string): string {
+  const groups = /^([^:/]+:[^:/]+:[^:/]+):([^:/]+)::\/64$/.exec(client);
+  if (!groups) return client;
+  return `${groups[1]}:${(groups[2] ?? "").padStart(4, "0").slice(0, 2)}00::/56`;
+}
+
+/**
  * Counts what sites and visitors use. In memory only: a site's name with its points of today,
- * and visitors as RateLimiter keeps them (salted hashes, for as long as their bucket fills).
+ * and visitors as RateLimiter keeps them (salted hashes, until their buckets are full again: the
+ * day's fills within a minute after a single search, and takes a day after all of it was used).
  * Which visitor used which site is never put together.
  */
 export class Budget {
@@ -89,12 +102,23 @@ export class Budget {
       limit,
       retryAfter: Math.ceil(points / perSecond),
     });
-    if (!this.visitors.take(visitor, now, Math.min(points, visitorBurst)))
-      return refused(visitorPerSecond);
-    if (!this.visitorDays.take(visitor, now, points)) return refused(visitorPerDay / 86_400);
+    const atOnce = Math.min(points, visitorBurst);
+    if (!this.visitors.take(visitor, now, atOnce)) return refused(visitorPerSecond);
+    const network = networkOf(visitor);
+    if (!this.visitorDays.take(network, now, points)) {
+      this.visitors.give(visitor, atOnce);
+      return refused(visitorPerDay / 86_400);
+    }
     this.used.set(key, used + points);
     this.total += points;
-    return { left: left - points, limit, retryAfter: 0 };
+    const giveBack = () => {
+      this.visitors.give(visitor, atOnce);
+      this.visitorDays.give(network, points);
+      if (this.day !== today) return;
+      this.used.set(key, (this.used.get(key) ?? points) - points);
+      this.total -= points;
+    };
+    return { left: left - points, limit, retryAfter: 0, giveBack };
   }
 
   /** For the operator: today's sites, the biggest first. */
