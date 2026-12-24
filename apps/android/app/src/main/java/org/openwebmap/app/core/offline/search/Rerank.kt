@@ -1,7 +1,7 @@
 package org.openwebmap.app.core.offline.search
 
 /*
- * Port of apps/geocoder/src/rerank.rs (Photon 1.3's QueryReranker): how much of the query a
+ * Port of engine/crates/owm-search/src/rerank.rs (Photon 1.3's QueryReranker): how much of the query a
  * result's name and address explain, 0..1 (1 = the localized name is the query).
  */
 

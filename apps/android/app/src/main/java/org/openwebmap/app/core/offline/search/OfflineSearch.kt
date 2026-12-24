@@ -17,7 +17,7 @@ import kotlin.math.sqrt
 import kotlin.math.tan
 
 /*
- * Port of apps/geocoder/src/search.rs (forward search and reverse geocoding) onto a region
+ * Port of engine/crates/owm-search/src/search.rs (forward search and reverse geocoding) onto a region
  * search index. The scoring is the server's line by line; what differs is where candidates
  * come from: the server reads the first k matches of tantivy queries (globally and in the map
  * cells around the location bias), the phone intersects the index's word, prefix and cell
@@ -504,7 +504,7 @@ private class Found(var rank: Int, var hn: Boolean)
 class OfflineSearch(val index: RegionIndex) {
     private val nDocs = index.docs
 
-    /** Where a search spent its time (GEOCODER_TRACE of the server), for measurements. */
+    /** Where a search spent its time, for measurements. */
     var trace: ((String) -> Unit)? = null
 
     // ---- cells ---------------------------------------------------------------------------------

@@ -8,6 +8,22 @@ This only changes the importer. Rebuild older `-mmap` images used for imports. O
 MOTIS pins a nigiri with that fix, drop this patch from the build and keep the
 [offline regression check](../../../docs/data-sources/transit.md#import).
 
+## Walks between stops
+
+`nigiri.walks.patch` is ours (`src/loader/add_walks.cc`), for the import only. At the end of an
+import it copies the default footpaths to nigiri's foot profile (`useRoutedTransfers=true` in
+MOTIS' API, otherwise empty here) and adds walks between stops that nothing links yet, with the
+times in the file `NIGIRI_WALKS`. It lists the pairs it lacks in `NIGIRI_WALKS_WANTED`.
+`import-transit.sh` sets both, `transit-walks.py` asks Valhalla for the list. How it picks the
+pairs, and what it brings and costs:
+[Walks between stops](../../../docs/data-sources/transit.md#walks-between-stops).
+
+The default profile and the timetable's format stay as they are: any 2.11.4 server reads the
+result. Without the patch or its variables an import has no such walks, and MOTIS falls back
+to the default profile. MOTIS can compute routed transfers itself (`osr_footpath`), but only
+with its own street graph, which we don't have (ADR 0012).
+`scripts/ci/smoke-transit-walks.py` checks it on a tiny feed.
+
 ## The same train in two feeds
 
 `nigiri-merge.patch` (import only) changes which copy stays when two feeds have the same train
@@ -63,9 +79,8 @@ pages that were never touched show the new file contents). That rule already app
 every other MOTIS file (they're all `mmap`ed). `import-transit.sh` writes into
 `data/transit/build` and swaps in a copy, so the files the server maps are never touched.
 
-When an upstream release includes the memory and ticketing fixes, switch the import
-workflow and server back to the upstream image and remove the image cache, this directory and
-`build-transit-motis.sh`.
+When an upstream release includes the memory and ticketing fixes, the server can go back to the
+upstream image. The import needs its own image as long as it has `nigiri.walks.patch`.
 
 ## Search and realtime patches
 
@@ -176,16 +191,22 @@ Look at this again after changing `raptor.h`: asking for the lower bound at ever
 `nigiri-search.patch` replaces the earlier `nigiri-raptor.patch` (buffers by the number of
 via stops), which had stayed off because mixed requests lost journeys at the usual timeout.
 
-Nigiri's own tests pass with both patches (295, on the CPU; the CUDA code only follows the
+Nigiri's own tests pass with both patches (296, on the CPU; the CUDA code only follows the
 changed types and wasn't compiled). The patches add tests of their own: the lower bounds
 against the full search on 200 random graphs, the prefilled memory, the changed operating
 days, that a search leaves out the stops that became too late (it counts the lines), and
-both searches with the quick search against the range search without it on 200 random timetables.
+both searches with the quick search against the range search without it on 250 random timetables.
 Half of those are busy, with slow and fast lines and walks between the same stops: first versions
 lost journeys only there.
 
-**One intended difference:** with a walk profile other than the default one (`useRoutedTransfers`;
-our server has no such walks) and realtime data, the old search stopped riding a live trip at the
+The quick search is also for the foot profile, which has the [walks between
+stops](#walks-between-stops) that our plans ask for. Half of the random questions use it. On the real
+timetable with 350,000 walks, 254 questions with them (depart at, arrive by, night, a holiday, a
+4-hour window) got the answers of MOTIS without the search patches, in about half the time.
+Wheelchair plans (a profile of their own) don't get the quick search.
+
+**One intended difference:** with a walk profile other than the default one (`useRoutedTransfers`)
+and realtime data, the old search stopped riding a live trip at the
 first stop that it thought had no way to the destination. It judged that by the default walks, so
 it could miss a connection. The new one finds it.
 

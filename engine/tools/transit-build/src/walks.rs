@@ -188,11 +188,11 @@ pub fn links(tt: &Timetable, link: f64) -> Walks {
             }
         }
         for (v, t) in reached {
-            if served[v as usize] {
-                if let Some(t) = adjust(s, v, t) {
-                    let list = if served[s as usize] { &mut out } else { &mut from_idle };
-                    list.push((s, v, t as i16));
-                }
+            if served[v as usize]
+                && let Some(t) = adjust(s, v, t)
+            {
+                let list = if served[s as usize] { &mut out } else { &mut from_idle };
+                list.push((s, v, t as i16));
             }
         }
     }

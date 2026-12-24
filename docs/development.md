@@ -128,7 +128,7 @@ images and settings back (exit 2). A service that doesn't run (stopped for `pnpm
 dev:traffic`) is left alone. Its log: `data/logs/update-stack.log` in the main checkout.
 
 Run it after merging a pull request that changes `apps/geocoder`, `apps/places`,
-`apps/traffic`, `apps/transit`, `infra` or `packages`; a T3 scheduled task runs it every
+`apps/traffic`, `apps/transit`, `engine/crates/owm-search`, `infra` or `packages`; a T3 scheduled task runs it every
 evening on the desktop. `wait-stack.sh` and the e2e tests print a notice when the stack is
 behind origin/main there (as of the last fetch), or runs images of unknown version: ones that
 `pnpm infra:up` or a data script built (`import-geocoder.sh` recreates the geocoder from the
@@ -588,7 +588,7 @@ country and category and inspect any losses. Keep the four-country suite above
 for its other categories, including reverse lookup. Keep queries and reports
 local because they include addresses and coordinates.
 
-A new country's addresses are a row in `apps/geocoder/src/countries.json` (each field is explained
+A new country's addresses are a row in `engine/crates/owm-search/src/countries.json` (each field is explained
 in `countries.rs`): postcode patterns, the languages spoken there beside German, Dutch, English
 and French, the order of an address, abbreviations and street words. The order also goes into
 `packages/shared/src/addresses.ts` and Android's `core/text/AddressOrder.kt` when it isn't
@@ -604,7 +604,7 @@ node apps/geocoder/eval/run.ts --queries data/geocoder-eval/europe.jsonl \
 ```
 
 Weights can be tried without rebuilding: `GEOCODER_WEIGHTS="text_idf=0.6,fuzzy=0.5"` in the
-container's environment (names in `apps/geocoder/src/search.rs`, `Weights`).
+container's environment (names in `engine/crates/owm-search/src/weights.rs`).
 
 A geocoder of your own (a test index served next to the stack, on its own port) can answer
 the dev web app instead of the gateway's: `OWM_GEOCODER=http://127.0.0.1:2325 pnpm dev:web`

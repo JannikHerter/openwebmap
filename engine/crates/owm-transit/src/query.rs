@@ -158,10 +158,13 @@ pub struct Answer {
 /// How far ahead to look at first, and at most: a journey may take so long.
 const HOURS: [i32; 2] = [24, 60];
 
+/// First day and mask of days, and the blocks by key.
+type Cells = ((u32, u64), HashMap<u64, Arc<CellBlock>>);
+
 pub struct Timetable {
     pub(crate) data: Dataset,
     /// the blocks of the last question, with the trips of these days
-    cells: RefCell<((u32, u64), HashMap<u64, Arc<CellBlock>>)>,
+    cells: RefCell<Cells>,
     silence: Live,
 }
 

@@ -21,7 +21,10 @@ use crate::walks::Walks;
 
 /// Highest level on which getting on / off is needed, per pattern and stop, over all its trips and the days given.
 /// `None`: runs on none of those days, see `share`.
-pub struct Need(pub Vec<Option<Box<[(u8, u8)]>>>);
+pub struct Need(pub Vec<Option<Levels>>);
+
+/// Per stop: getting on, getting off.
+type Levels = Box<[(u8, u8)]>;
 
 type Key<'a> = (&'a [u32], &'a [u8], u32);
 
@@ -69,7 +72,7 @@ impl Need {
 
     /// What is needed on any of the days.
     pub fn any(days: Vec<Need>) -> Need {
-        let both = |a: Option<Box<[(u8, u8)]>>, b: Option<Box<[(u8, u8)]>>| match (a, b) {
+        let both = |a: Option<Levels>, b: Option<Levels>| match (a, b) {
             (Some(a), Some(b)) => Some(a.iter().zip(&b).map(|(a, b)| (a.0.max(b.0), a.1.max(b.1))).collect()),
             (a, b) => a.or(b),
         };
@@ -295,9 +298,7 @@ pub fn write<W: Write>(
         pack.block(b as u64, &stops::write(&list.collect::<Vec<_>>()))?;
     }
 
-    // block → line, and the pattern with its stops there and what is needed at each
-    type Part = (u32, u32, Vec<(u16, u8)>);
-    let mut content: BTreeMap<u64, Vec<Part>> = BTreeMap::new();
+    let mut content: BTreeMap<u64, Vec<Piece>> = BTreeMap::new();
     for (p, pat) in tt.patterns.iter().enumerate() {
         let need = need.0[p].as_deref();
         for level in 0..=cells.depth {
@@ -340,6 +341,9 @@ pub fn write<W: Write>(
     pack.finish()
 }
 
+/// Line, its pattern, and its stops there with what is needed at each.
+type Piece = (u32, u32, Vec<(u16, u8)>);
+
 /// These patterns with all their stops and what their trips are called.
 fn lines(
     tt: &Timetable,
@@ -353,7 +357,7 @@ fn lines(
         let flags = tt.patterns[*p as usize].flags.iter().enumerate();
         (numbers.line[*p as usize], *p, flags.map(|(i, f)| (i as u16, *f)).collect())
     };
-    let parts: Vec<_> = there.map(all).collect();
+    let parts: Vec<Piece> = there.map(all).collect();
     let mut lines = block(tt, walks, numbers, &parts, &[]);
     // only the way: walks are in the cells
     lines.walks.clear();
@@ -392,13 +396,7 @@ fn lines(
     LineBlock { lines, texts: texts.list(), labels: labels.list(), of_trip }
 }
 
-fn block(
-    tt: &Timetable,
-    walks: &Walks,
-    numbers: &Numbers,
-    parts: &[(u32, u32, Vec<(u16, u8)>)],
-    more_stops: &[u32],
-) -> CellBlock {
+fn block(tt: &Timetable, walks: &Walks, numbers: &Numbers, parts: &[Piece], more_stops: &[u32]) -> CellBlock {
     let stop_of = |p: u32, i: u16| tt.patterns[p as usize].stops[i as usize];
     let mut stops: Vec<u32> = parts.iter().flat_map(|(_, p, c)| c.iter().map(|c| stop_of(*p, c.0))).collect();
     stops.extend(more_stops);

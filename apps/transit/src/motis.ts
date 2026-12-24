@@ -1,6 +1,6 @@
 import { stat } from "node:fs/promises";
-import { get as httpGet } from "node:http";
-import { get as httpsGet } from "node:https";
+import { get as httpGet, request as httpRequest } from "node:http";
+import { get as httpsGet, request as httpsRequest } from "node:https";
 import type { StopTime } from "./departures.ts";
 import { boxAround, distanceM, type LatLon } from "./geo.ts";
 
@@ -146,13 +146,37 @@ export class MotisError extends Error {
   }
 }
 
+/**
+ * fetch with node:http, for MOTIS: undici's (Node 24) fails an assertion that ends the process when
+ * a large answer is ended by closing the connection, as MOTIS' are (no Content-Length).
+ */
+const httpFetch = ((url: string, init: RequestInit = {}) =>
+  new Promise<Response>((resolve, reject) => {
+    const { method = "GET", headers, body, signal } = init;
+    const request = url.startsWith("https:") ? httpsRequest : httpRequest;
+    const req = request(
+      url,
+      { method, headers: headers as Record<string, string>, ...(signal ? { signal } : {}) },
+      (res) => {
+        const chunks: Buffer[] = [];
+        res.on("error", reject);
+        res.on("data", (c: Buffer) => chunks.push(c));
+        res.on("end", () =>
+          resolve(new Response(Buffer.concat(chunks), { status: res.statusCode ?? 502 })),
+        );
+      },
+    );
+    req.on("error", reject);
+    req.end(body);
+  })) as typeof fetch;
+
 export class Motis {
   private readonly base: string;
   private readonly fetch: typeof fetch;
   /** MOTIS' `stops_max_results` limit (data/transit/live/config.yml). */
   private readonly maxStops: number;
 
-  constructor(base: string, fetchFn: typeof fetch = fetch, maxStops = 2000) {
+  constructor(base: string, fetchFn: typeof fetch = httpFetch, maxStops = 2000) {
     this.base = base;
     this.fetch = fetchFn;
     this.maxStops = maxStops;
@@ -166,10 +190,9 @@ export class Motis {
   }
 
   /**
-   * A GET whose answer is tens of megabytes, with node:http: undici's fetch (Node 24) fails an
-   * assertion that ends the process when a large answer is ended by closing the connection, as
-   * MOTIS' are (no Content-Length). The elements of the answer's array are handed to `item` as
-   * they arrive (JsonArrayItems): the whole answer is never held at once.
+   * A GET whose answer is tens of megabytes, with node:http (see httpFetch). The elements of the
+   * answer's array are handed to `item` as they arrive (JsonArrayItems): the whole answer is
+   * never held at once.
    */
   private getItems(
     path: string,

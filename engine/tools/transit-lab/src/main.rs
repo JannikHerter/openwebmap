@@ -41,7 +41,7 @@ pub fn given(name: &str, otherwise: u32) -> u32 {
 /// Pairs of served stops by distance: city, regional, long.
 pub fn questions(tt: &Timetable, net: &Net, each: usize) -> Vec<(usize, u32, u32)> {
     let mut dice = Dice(4711);
-    let served: Vec<u32> = (0..tt.stops.len() as u32).filter(|s| net.lines_at(*s).len() > 0).collect();
+    let served: Vec<u32> = (0..tt.stops.len() as u32).filter(|s| !net.lines_at(*s).is_empty()).collect();
     let mut out = Vec::new();
     for (kind, (lo, hi)) in [(2e3, 15e3), (30e3, 100e3), (100e3, 1e6)].into_iter().enumerate() {
         let mut n = 0;

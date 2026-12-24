@@ -60,7 +60,9 @@ impl Net {
     pub fn new(tt: &Timetable, day: i32, (change, walks, _): &crate::walks::Walks, live: &Live) -> Net {
         let mut net = Net { change: change.clone(), ..Default::default() };
         // patterns with the same stops and rules are one, whatever the route
-        let mut same: HashMap<(&[u32], &[u8], u32), Vec<(i32, u32, i32)>> = HashMap::new();
+        // stops, flags and class → start, trip and day
+        type Kind<'a> = (&'a [u32], &'a [u8], u32);
+        let mut same: HashMap<Kind, Vec<(i32, u32, i32)>> = HashMap::new();
         for (i, t) in tt.trips.iter().enumerate() {
             for d in (day - 1).max(0)..=day + 1 {
                 if t.days >> d & 1 == 1 {

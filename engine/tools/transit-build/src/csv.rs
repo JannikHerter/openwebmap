@@ -32,6 +32,7 @@ impl Table {
         self.header.iter().position(|h| h == name)
     }
 
+    #[allow(clippy::should_implement_trait)]
     pub fn next(&mut self) -> bool {
         loop {
             self.line.clear();
