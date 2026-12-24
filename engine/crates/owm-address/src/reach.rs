@@ -11,10 +11,14 @@ pub const NEAR: f64 = 500.0;
 pub const ALONG: f64 = 5_000.0;
 /// Metres in which the village or town is looked for.
 pub const FAR: f64 = 15_000.0;
+/// Metres in which the middle of a city is looked for inside its border: Berlin is 45 km wide.
+pub const CITY: f64 = 40_000.0;
 
 impl Bounds {
-    /// Everything within `metres`, and a little more: a metre has more units in the north than in the south.
+    /// Everything within `metres`, and a little more: a metre has more units in the north than in the south, and who asks
+    /// measures where it is itself.
     pub fn wider(self, metres: f64) -> Bounds {
+        let metres = metres * 1.01;
         let more = units(self.min, metres).max(units(self.max, metres));
         let far = |y: u32, up: bool| {
             let y = if up { y.saturating_sub(more as u32) } else { y.saturating_add(more as u32) };
@@ -67,12 +71,7 @@ impl Thing {
     pub fn reach(&self) -> Option<Bounds> {
         let (u, bounds) = (uses(&self.tags), self.bounds()?);
         if u.settlement {
-            // a village's distance is the one to its middle, but its outline is asked too
-            Some(
-                middle(&self.shape)
-                    .map_or(bounds, |m| Bounds::of([&m, &bounds.min, &bounds.max]).unwrap_or(bounds)),
-            )
-            .map(|b| b.wider(FAR))
+            Some(bounds.wider(if self.tags.get("place") == Some("city") { CITY } else { FAR }))
         } else if u.road || u.witness {
             Some(bounds.wider(NEAR))
         } else if u.area {

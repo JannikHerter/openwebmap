@@ -1,9 +1,6 @@
 //! What goes in: OSM objects with their tags and shape.
-//!
-//! The format as text is one JSON object per line, for programs that aren't written in Rust and for looking at it:
-//! `{"id":"W123","tags":{"highway":"residential","name":"Rue X"},"lines":[[[x,y],…],…]}`, `at` for a point and `rings`
-//! for an area (outer rings counter-clockwise or not, holes among them: a point is inside if it is in an odd number).
 
+use crate::evidence::is_name;
 use crate::geo::Spot;
 
 /// An OSM object: nodes sort before ways before relations, each by number.
@@ -131,7 +128,7 @@ const ADDRESS: [&str; 13] = [
 
 /// What the rules need `tags` for. An object without any use here can still be asked about.
 pub fn uses(tags: &Tags) -> Use {
-    let named = tags.iter().any(|(k, _)| k == "name" || k.starts_with("name:"));
+    let named = tags.iter().any(|(k, _)| k == "name" || (k.starts_with("name:") && is_name(k)));
     let border = tags.get("boundary");
     Use {
         area: (border == Some("administrative") && tags.get("admin_level").is_some() && named)

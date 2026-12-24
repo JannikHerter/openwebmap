@@ -39,7 +39,6 @@ fn part(role: &Role) -> &'static str {
         Role::State => "state",
         Role::County => "county",
         Role::Municipality | Role::Section => "other",
-        Role::Town => "city",
         Role::Suburb => "district",
         Role::Neighbourhood => "locality",
     }

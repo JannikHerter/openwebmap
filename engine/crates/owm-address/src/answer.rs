@@ -8,7 +8,7 @@ use crate::evidence::{
 };
 use crate::geo::{Bounds, Spot, distance2, inside, is_left, lines_distance2, metres_per_unit, units};
 use crate::names::{alike, key};
-use crate::reach::ALONG;
+use crate::reach::{ALONG, CITY, FAR};
 use crate::thing::{Id, Shape, Tags, Thing, uses};
 
 /// Something with a name: the object that carries it, or only the text somebody wrote.
@@ -134,6 +134,11 @@ fn vote<'a>(votes: impl Iterator<Item = (f64, Word)>, text: impl Fn(Word) -> &'a
     sums.into_iter().max_by(|a, b| a.1.total_cmp(&b.1).then_with(|| text(b.0).cmp(text(a.0)))).map(|s| s.0)
 }
 
+/// Whether a witness is on a street.
+fn on(street: &[Word]) -> impl Fn(&Witness) -> bool {
+    move |w| w.street_key.is_some_and(|k| street.contains(&k))
+}
+
 /// The role of a settlement in a larger one.
 fn smaller(size: Size) -> Option<Role> {
     match size {
@@ -181,8 +186,7 @@ impl Evidence {
         let metres = metres_per_unit(at);
         let parts = self.parts(&country, &around);
         let last = |role| parts.iter().rfind(|(r, _)| *r == role).map(|(_, a)| *a);
-        let (municipality, section) = (last(Role::Municipality), last(Role::Section));
-        let case = Case {
+        let mut case = Case {
             e: self,
             rules,
             thing,
@@ -190,11 +194,16 @@ impl Evidence {
             metres,
             country,
             is_road,
-            municipality,
-            section,
+            municipality: last(Role::Municipality),
+            section: last(Role::Section),
             near: Default::default(),
             informed: Default::default(),
         };
+        if case.municipality.is_none() {
+            // Berlin and Praha are states, Trier is a county: nothing below them is a municipality
+            let mut larger = parts.iter().rev().filter(|(role, _)| *role < Role::Municipality);
+            case.municipality = larger.find(|(_, a)| case.is_city(a)).map(|(_, a)| *a);
+        }
         let mut answer = Answer { country: case.country.clone(), ..Answer::default() };
         let street_keys = if is_road {
             thing.tags.iter().filter(|(k, _)| crate::evidence::is_name(k)).map(|(_, v)| key(v)).collect()
@@ -208,10 +217,11 @@ impl Evidence {
         let part = case.part(&street_keys);
         case.places(&mut answer, town, part, &parts);
         answer.numbers = numbers(&thing.tags);
-        if let (true, Some(house)) = (answer.numbers.is_empty(), case.house_around(&street_keys)) {
-            answer.numbers = house.number.map_or(Vec::new(), |n| split_numbers(self.words.text(n)));
-        }
         answer.kind = case.kind(&answer, &parts);
+        if answer.numbers.is_empty() && answer.kind == Kind::House {
+            let house = case.house_around(&street_keys).and_then(|w| w.number);
+            answer.numbers = house.map_or(Vec::new(), |n| split_numbers(self.words.text(n)));
+        }
         if answer.kind != Kind::House && answer.numbers.is_empty() {
             // a village, a forest or a river isn't on a street, unless somebody says so
             answer.street = answer.street.filter(|(_, why)| OWN.contains(why));
@@ -428,12 +438,17 @@ impl<'a> Case<'a> {
         self.section.or(self.municipality).is_none_or(|a| self.e.is_in(p, a))
     }
 
-    /// What most houses on a street, or of all around, say about a fact: as many as there are to ask, from as near as
-    /// they can be found, of those whose word is `valid`.
-    fn poll(&self, fact: Fact, street: Option<&[Word]>, valid: impl Fn(Word) -> bool) -> Option<Word> {
-        let asked = |w: &Witness| street.is_none_or(|s| w.street_key.is_some_and(|k| s.contains(&k)));
+    /// What most houses say about a fact, of those that are `asked`: as many as there are to ask, from as near as they can be
+    /// found, of those whose word is `valid`.
+    fn poll(
+        &self,
+        fact: Fact,
+        asked: impl Fn(&Witness) -> bool,
+        valid: impl Fn(Word) -> bool,
+    ) -> Option<Word> {
         let mut found = Vec::new();
-        for step in 0..STEPS.len() {
+        // (which part of a town it is changes sooner than the town)
+        for step in 0..STEPS.len() - usize::from(fact == Fact::Part) {
             let near = self.informed(fact, step).iter().filter(|(_, w)| asked(w));
             let said = near.filter_map(|(d, w)| Some((*d, w.says(fact).filter(|v| valid(*v))?, w)));
             let here = said.filter(|(.., w)| self.is_here(w.at)).map(|(d, word, _)| (d, word));
@@ -463,13 +478,13 @@ impl<'a> Case<'a> {
             return Some((code, "postcode area"));
         }
         let can_be = |w: Word| word(w).is_some();
-        if let Some(code) = self.poll(Fact::Postcode, Some(street), can_be) {
+        if let Some(code) = self.poll(Fact::Postcode, on(street), can_be) {
             return Some((word(code)?, "same street"));
         }
         if let Some(code) = self.road_postcode(street).and_then(word) {
             return Some((code, "road"));
         }
-        self.poll(Fact::Postcode, None, can_be).and_then(word).map(|p| (p, "neighbours"))
+        self.poll(Fact::Postcode, |_| true, can_be).and_then(word).map(|p| (p, "neighbours"))
     }
 
     /// The part of the town, as addresses here name it. The section around it ("Praha 12") is no news.
@@ -481,40 +496,46 @@ impl<'a> Case<'a> {
             let key = self.e.words.find(&key(self.e.words.text(part)));
             key.is_none_or(|k| !self.section.is_some_and(|a| a.keys.contains(&k)))
         };
+        // (a house in a hamlet without street names has the hamlet instead of a street: it speaks for the hamlet only)
+        let on_street = |w: &Witness| w.street_key.or(w.place_key).is_some_and(|k| street.contains(&k));
+        let near = |w: &Witness| w.street.is_some() || w.place.is_none();
         let part =
-            self.poll(Fact::Part, Some(street), is_news).or_else(|| self.poll(Fact::Part, None, is_news))?;
+            self.poll(Fact::Part, on_street, is_news).or_else(|| self.poll(Fact::Part, near, is_news))?;
         Some(self.e.words.text(part).to_string())
     }
 
     /// The town as it is written in addresses here.
     fn town(&self, street: &[Word], borders: &[(Role, &Area)]) -> Option<(String, Why)> {
+        let municipality = self.municipality.filter(|_| !country::village_is_town(&self.country));
         if let Some(own) = self.own(&["addr:city", "addr:town", "addr:village", "addr:hamlet"]) {
-            return Some((own.to_string(), "own"));
+            // ("Praha 5" is a part of the town, and is named as one: there is no village with this name)
+            let k = self.e.words.find(&key(own));
+            let is = |a: Option<&Area>| a.zip(k).is_some_and(|(a, k)| a.keys.contains(&k));
+            let is_village =
+                || self.section.and_then(|a| self.seat(a)).is_some_and(|s| s.size <= Size::Village);
+            if municipality.is_none() || is(municipality) || !is(self.section) || is_village() {
+                return Some((own.to_string(), "own"));
+            }
         }
         let text = |w: Word| self.e.words.text(w).to_string();
-        // (Praha and Berlin are states with nothing below them but their boroughs)
-        let city =
-            || borders.iter().rfind(|(r, a)| *r < Role::Municipality && self.is_city(a)).map(|(_, a)| *a);
-        let municipality = self.municipality.or_else(city);
-        let municipality = municipality.filter(|_| !country::village_is_town(&self.country));
         if let Some(name) = municipality.and_then(|m| m.name) {
             return Some((text(name), "municipality"));
         }
         // (somebody else's town only if there is a place with this name: "Praha 5 - Radotín" isn't one)
         let is_place = |town: Word| self.is_place(town, borders);
-        if let Some(town) = self.poll(Fact::Town, Some(street), is_place) {
+        if let Some(town) = self.poll(Fact::Town, on(street), is_place) {
             return Some((text(town), "same street"));
         }
-        self.poll(Fact::Town, None, is_place).map(|t| (text(t), "neighbours"))
+        self.poll(Fact::Town, |_| true, is_place).map(|t| (text(t), "neighbours"))
     }
 
     fn is_place(&self, name: Word, borders: &[(Role, &Area)]) -> bool {
-        // (where the villages have borders, a hamlet is never the town)
-        let least = if self.section.is_some() { Size::Village } else { Size::Neighbourhood };
+        // (where the villages have borders, a hamlet is never the town, nor is the next village)
+        let can_be =
+            |s: &Settlement| self.section.is_none() || (s.size <= Size::Village && self.is_here(s.at));
         let key = self.e.words.find(&key(self.e.words.text(name)));
         key.is_some_and(|k| {
-            borders.iter().any(|(_, a)| a.keys.contains(&k))
-                || self.settlement(k, 15_000.0).is_some_and(|s| s.size <= least)
+            borders.iter().any(|(_, a)| a.keys.contains(&k)) || self.settlement(k, can_be).is_some()
         })
     }
 
@@ -535,8 +556,13 @@ impl<'a> Case<'a> {
             Some((name, why)) => {
                 let k = self.e.words.find(&key(&name));
                 // the settlement of this name, or the municipality or section
-                let settlement = k.and_then(|k| self.settlement(k, 15_000.0));
-                let border = k.and_then(|k| borders.iter().rfind(|(_, a)| a.keys.contains(&k)));
+                // (a town of the next municipality only if it is named in an address, never for a namesake)
+                let here = |s: &Settlement| self.municipality.is_none_or(|a| self.e.is_in(s.at, a));
+                let settlement = k.and_then(|k| {
+                    let far = || self.settlement(k, |_| why != "municipality");
+                    self.settlement(k, here).or_else(far)
+                });
+                let border = k.and_then(|k| borders.iter().rfind(|(_, a)| a.shown.contains(&k)));
                 vague = settlement.is_some_and(|s| s.size <= Size::Town)
                     || border.is_some_and(|(role, _)| *role <= Role::Municipality);
                 let named = match (settlement, border) {
@@ -563,22 +589,29 @@ impl<'a> Case<'a> {
         inner.sort_by_key(|s| (s.size, s.id));
         let mut found: Vec<(Role, Named)> =
             inner.into_iter().filter_map(|s| Some((smaller(s.size)?, Named::Object(s.id)))).collect();
+        // the village a section is called after: "Sart-lez-Spa" of "Sart"
+        let seat = self.section.and_then(|a| self.seat(a));
+        found.extend(seat.map(|s| (Role::Suburb, Named::Object(s.id))));
         // the one the houses name
-        let known = |k: Word| borders.iter().any(|(_, a)| a.keys.contains(&k));
+        let known = |k: Word| {
+            borders
+                .iter()
+                .any(|(role, a)| if *role > Role::Section { &a.shown } else { &a.keys }.contains(&k))
+        };
         if let Some(name) = part {
             let k = self.e.words.find(&key(&name));
-            match k.and_then(|k| self.settlement(k, 15_000.0)) {
-                // (a neighbour can be wrong: this one is in another town)
-                Some(s) if !ring(s) => {}
-                Some(s) => found.push((smaller(s.size).unwrap_or(Role::Suburb), Named::Object(s.id))),
-                None if k.is_none_or(|k| !known(k)) => found.push((Role::Suburb, Named::Text(name))),
-                None => {}
+            let own = self.own(&PART).is_some();
+            if let Some(s) = k.and_then(|k| self.settlement(k, ring)) {
+                found.push((smaller(s.size).unwrap_or(Role::Suburb), Named::Object(s.id)));
+            } else if k.is_none_or(|k| !known(k) && (own || self.settlement(k, |_| true).is_none())) {
+                // (a neighbour can be wrong: not if the only place with this name is in another town)
+                found.push((Role::Suburb, Named::Text(name)));
             }
         }
-        // or the nearest, where the town is only as exact as the municipality, and no section says more: one that is a
-        // place itself, not "Praha 12"
-        if found.is_empty() && vague && self.section.is_none_or(|a| self.seat(a).is_none()) {
+        // or the nearest, where the town is only as exact as the municipality
+        if found.is_empty() && vague {
             let smallest = borders.iter().rfind(|(r, _)| *r >= Role::Municipality).map(|(_, a)| *a);
+            let smallest = smallest.or(self.municipality);
             let here = |s: &Settlement| smallest.is_none_or(|a| s.id != a.id && self.e.is_in(s.at, a));
             // a hamlet belongs to a village, and people write either
             let village = self.nearest_settlement(|s| s.size <= Size::Village && here(s));
@@ -608,7 +641,7 @@ impl<'a> Case<'a> {
                 Some(Role::Country) => Kind::Country,
                 Some(Role::State) => Kind::State,
                 Some(Role::County) => Kind::County,
-                Some(Role::Municipality | Role::Town) => Kind::City,
+                Some(Role::Municipality) => Kind::City,
                 Some(Role::Section | Role::Suburb) => Kind::District,
                 Some(Role::Neighbourhood) => Kind::Locality,
                 None => Kind::Other,
@@ -654,34 +687,44 @@ impl<'a> Case<'a> {
         }
     }
 
+    /// Whether a border is the one of a city or town with its name.
     fn is_city(&self, area: &Area) -> bool {
-        let mut named = area.keys.iter().filter_map(|k| self.settlement(*k, 15_000.0));
-        named.any(|s| s.size == Size::City && self.e.is_in(s.at, area))
+        let named = area.keys.iter().filter_map(|k| self.e.by_name.get(k)).flatten();
+        named.map(|n| &self.e.settlements[*n as usize]).any(|s| {
+            let reach = match s.size {
+                Size::City => CITY,
+                Size::Town => FAR,
+                _ => return false,
+            };
+            distance2(s.at, self.at) <= units(self.at, reach).powi(2) && self.e.is_in(s.at, area)
+        })
     }
 
     /// The settlement a border has its name from.
     fn seat(&self, area: &Area) -> Option<&'a Settlement> {
-        let named = area.keys.iter().filter_map(|k| self.settlement(*k, 15_000.0));
-        named.filter(|s| s.id != area.id).min_by_key(|s| (s.size, s.id))
+        let inside = |s: &Settlement| s.id != area.id && self.e.is_in(s.at, area);
+        let named = area.keys.iter().filter_map(|k| self.settlement(*k, inside));
+        named.min_by_key(|s| (s.size, s.id))
     }
 
-    /// The nearest settlement with this name.
-    fn settlement(&self, name: Word, metres: f64) -> Option<&'a Settlement> {
-        let reach = units(self.at, metres);
+    /// The nearest settlement with this name, of those that are allowed.
+    fn settlement(&self, name: Word, allowed: impl Fn(&Settlement) -> bool) -> Option<&'a Settlement> {
+        let reach = units(self.at, FAR);
         let all = self.e.by_name.get(&name)?.iter().map(|n| &self.e.settlements[*n as usize]);
-        let near = all.map(|s| (distance2(s.at, self.at), s)).filter(|s| s.0 <= reach * reach);
+        let near =
+            all.map(|s| (distance2(s.at, self.at), s)).filter(|s| s.0 <= reach * reach && allowed(s.1));
         near.min_by(|a, b| a.0.total_cmp(&b.0)).map(|s| s.1)
     }
 
     /// The village or town this is probably in: the nearest, a large one counting as nearer.
     fn nearest_settlement(&self, allowed: impl Fn(&Settlement) -> bool) -> Option<&'a Settlement> {
         // a city is found from 6 times as far: after a best one of 400 (metres ÷ radius) nothing beyond 6 × 400 m can win
-        [2_500.0, 15_000.0].into_iter().find_map(|reach| {
+        [2_500.0, FAR].into_iter().find_map(|reach| {
             let near = self.e.settlements_near(self.at, reach).into_iter().filter(|(_, s)| allowed(s));
             let radius = |s: &Settlement| self.rules.radius[s.size as usize];
             let weighed = near.map(|(d, s)| (d * self.metres / radius(s), s));
             let best = weighed.min_by(|a, b| a.0.total_cmp(&b.0))?;
-            (best.0 * self.rules.radius[0] <= reach || reach == 15_000.0).then_some(best.1)
+            (best.0 * self.rules.radius[0] <= reach || reach == FAR).then_some(best.1)
         })
     }
 }

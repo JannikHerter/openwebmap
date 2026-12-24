@@ -229,13 +229,13 @@ mod tests {
     fn strips_say_the_same_as_all_edges() {
         // a star over many strips, with corners at uneven places
         let corner =
-            |n: u32| Spot { x: 1 << 20 | n * 77_777 % 900_001, y: 1 << 20 | n * 123_457 % 1_000_003 };
+            |n: u32| Spot { x: (1 << 20) + n * 77_777 % 900_001, y: (1 << 20) + n * 123_457 % 1_000_003 };
         let mut ring: Vec<Spot> = (0..40).map(corner).collect();
         ring.push(corner(0));
         let rings = [ring];
         let outline = Outline::new(&rings);
         let spots = (0..2000)
-            .map(|n| Spot { x: 1 << 20 | n * 7919 % 1_000_003, y: 1 << 20 | n * 104_729 % 1_000_003 });
+            .map(|n| Spot { x: (1 << 20) + n * 7919 % 1_000_003, y: (1 << 20) + n * 104_729 % 1_000_003 });
         let found = spots.filter(|p| {
             assert_eq!(outline.has(*p), inside(&rings, *p), "{p:?}");
             outline.has(*p)

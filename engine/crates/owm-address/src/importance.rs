@@ -1,7 +1,7 @@
 //! How important a place is, from 0 to 1: how many people want to know about it.
 //!
-//! The measure is how often its Wikipedia and Wikivoyage articles are read in a year. Most places have no article: for
-//! those the number is guessed from their population, or from their kind.
+//! The measure is how often its Wikipedia and Wikivoyage articles are read in a year. Most places have no article: their
+//! number is guessed from their population or their kind, and no article makes it smaller than that guess.
 
 use crate::thing::Tags;
 

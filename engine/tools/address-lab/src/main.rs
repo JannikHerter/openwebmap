@@ -8,7 +8,7 @@ use std::time::Instant;
 
 use address_lab::judge::{ASKED, Register, Score, Table, count, held_back};
 use address_lab::osm;
-use address_lab::row::{self, FIELDS, Row, Sort};
+use address_lab::row::{self, CITY, FIELDS, Row, Sort};
 use owm_address::Evidence;
 use owm_address::answer::{Rules, numbers};
 use owm_address::country::Role;
@@ -23,7 +23,8 @@ use serde_json::Value;
 const USAGE: &str = "address-lab: addresses for an OSM extract, and how good they are
 
   score <register.tsv> <dump.jsonl>            Photon's dump against a register
-  compare <register.tsv> <store> <country> <dump.jsonl>   our rules and the dump on the same objects
+  compare <register.tsv> <store> <country> <dump.jsonl> [<misses>]   our rules and the dump on the same objects;
+                                               where we are wrong goes to a file, never from the held-back third
                                                (at the end also rule=value, and counts=<file> for `sum`)
   sum <counts>…                                the scores of several pieces of a country (country.ts) as one
   fit <register.tsv> <store> <country> <dump.jsonl> <rule=value,value,…>…
@@ -36,9 +37,7 @@ const USAGE: &str = "address-lab: addresses for an OSM extract, and how good the
   towns <store> <country>                      whether addresses name the municipality or the place in it
   spelled <store>                              streets that houses and roads spell differently
   postcodes <store> <country>                  the list of postcodes, each at the middle of its houses
-  roads <store>                                which kinds of road houses name as their street
-  misses <register.tsv> <store> <country> <dump.jsonl> <field> <sort>
-                                               where we are wrong (never from the held-back third)";
+  roads <store>                                which kinds of road houses name as their street";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -308,10 +307,10 @@ fn show(store: &str, country: &str, ids: &[&str]) -> io::Result<()> {
     Ok(())
 }
 
-/// Every object's answer from all evidence, and again from only what its piece of the map needs. They have to be equal: that
+/// Every named or addressed object's answer from all evidence, and again from only what its piece of the map needs. They have to be equal: that
 /// shows both that pieces have no seams, and that nothing beyond `Thing::reach` and `Thing::evidence` can change an answer.
 fn pieces(store: &str, country: &str, metres: &str) -> io::Result<()> {
-    let (things, groups) = osm::read(Path::new(store), |_, t| uses(t).any())?;
+    let (things, groups) = osm::read(Path::new(store), |_, t| uses(t).any() || t.get("name").is_some())?;
     let (rules, all) = (Rules::default(), Evidence::new(&things, &groups));
     let mut squares: BTreeMap<(u32, u32), Vec<&Thing>> = BTreeMap::new();
     let first = things.iter().find_map(|t| t.bounds()).ok_or_else(|| io::Error::other("empty"))?;
@@ -507,11 +506,18 @@ fn compare(
         if back == 1 {
             continue;
         }
-        for (f, v) in b.iter().enumerate().filter(|(_, v)| matches!(v, Some(Err(_)))) {
-            debug_assert!(v.is_some());
+        let mut wrong = Vec::new();
+        if b[5] == Some(Err(false)) {
+            for field in register.false_places(&ours, &register.witnesses(theirs)) {
+                wrong.push(if field == CITY { format!("city: {}", why[2].1) } else { FIELDS[field].into() });
+            }
+            whys.entry((theirs.sort, 5, wrong.join(" + "))).or_default().wrong += 1;
+        }
+        for (f, _) in b.iter().enumerate().filter(|(_, v)| matches!(v, Some(Err(_)))) {
             let witnesses = register.witnesses(theirs);
             let t = witnesses[0];
-            let why = why.iter().find(|w| w.0 == f).map_or("", |w| w.1);
+            let known = why.iter().find(|w| w.0 == f).map_or("", |w| w.1);
+            let why = if f == 5 { &wrong.join(" + ") } else { known };
             // one line: field, sort, whether the dump has it right, and the three answers
             writeln!(
                 misses,

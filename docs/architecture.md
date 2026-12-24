@@ -753,13 +753,20 @@ map tiles that look different after them. Its rule: a store that took changes eq
 built from nothing (`owm-living compare`). It is the first part of taking edits over within minutes instead of
 once a month ([ADR 0028](decisions/0028-osm-as-a-store-that-takes-changes.md)).
 
+### Our own addresses (`engine/crates/owm-address`, not in use yet)
+
+Rules that say which street, town, municipality, county and postcode an OSM object belongs to, and how important it
+is; today the search takes both from the Photon dumps. `engine/tools/address-lab` measures them against official
+registers. The rules with their sources and the results: [address-rules.md](address-rules.md),
+[ADR 0029](decisions/0029-our-own-address-rules.md).
+
 ### The search's records from OSM (`engine/tools/owm-places`, not in use yet)
 
-The search index is built from Photon's dumps, which somebody else computes with Nominatim. This program
-makes a dump in the same format from OSM itself, lists what an update changed, and scores the result against
-a downloaded dump, record by record. The rules (which street, town and postcode something belongs to) are in
-`engine/crates/owm-address`. They are written from scratch, because Nominatim's are under a licence that can't be
-combined with ours ([its README](../engine/tools/owm-places/README.md)).
+The search index is built from Photon's dumps, which somebody else computes with Nominatim. This program makes a dump in
+the same format from OSM itself, with the rules above. It also keeps the records inside the living store: after each of
+OSM's changes it makes only those again that can be others now, so they are a minute or two old, and byte for byte what
+a new computation gives. It lists what changed, and scores the result against a downloaded dump, record by record
+([its README](../engine/tools/owm-places/README.md)).
 
 ## Data flow of a traffic report
 

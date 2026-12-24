@@ -107,6 +107,8 @@ impl Parts {
                 Some((_, field)) if kind != own && !self.parts.contains_key(field) => {
                     self.parts.insert(field, names);
                 }
+                // a border and the village in it: one name is enough
+                Some((_, field)) if self.parts.get(field).is_some_and(|there| there.get("") == names.get("")) => {}
                 _ => names.iter().for_each(|(l, n)| self.also(l, n)),
             }
         }
