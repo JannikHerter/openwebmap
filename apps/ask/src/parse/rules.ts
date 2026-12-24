@@ -251,8 +251,29 @@ const IN_NAMES = /^(d|de|du|des|der|of|van|von)$/;
 const VIA = new Set(["über", "via", "over"].map(fold));
 
 /** They belong to a name without a capital: "Ulm station". */
-const PLACE_WORDS =
-  /^(station|airport|centre|center|cathedral|university|hospital|gare|centraal|centrum)$/;
+const PLACE_WORDS = new Set(
+  (
+    "station|airport|centre|center|cathedral|university|hospital|main|central|city|old|town|hall|" +
+    "gate|river|harbour|gare|ville|vieille|vieux|centraal|centrum|oude|stad|noord|zuid|oost|" +
+    "hauptbahnhof|hbf|bahnhof|altstadt|innenstadt|stadtmitte|mitte|zentrum|flughafen|münster|dom|" +
+    "uni|messe|nord|süd|sud|ost|est|west"
+  )
+    .split("|")
+    .map(fold),
+);
+/** "Rothenburg ob der Tauber", "Stratford upon Avon", "Boulogne sur Mer" */
+const LINKS = /^(ob|upon|sur|sous)$/;
+/** "zwischen acht und zehn", "between noon and 2 pm" */
+const HOURS = new Set(
+  (
+    "eins|zwei|drei|vier|fünf|sechs|sieben|acht|neun|zehn|elf|zwölf|halb|mittag|mitternacht|" +
+    "one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|half|noon|midnight|" +
+    "een|twee|drie|vijf|zes|zeven|negen|tien|twaalf|middernacht|" +
+    "une|deux|trois|quatre|cinq|sept|huit|neuf|dix|onze|douze|midi|minuit"
+  )
+    .split("|")
+    .map(fold),
+);
 
 /**
  * How many of the pieces are a place's name. It ends in front of what is wanted, and at a small
@@ -280,9 +301,8 @@ function nameLength(parts: Piece[]): number {
       !word.capital &&
       !small &&
       !q.meanings.length &&
-      !PLACE_WORDS.test(word.text) &&
-      // ("Rothenburg ob der Tauber")
-      !parts.slice(j + 1).some((n) => n.words[0]?.capital && !speaks(n))
+      !PLACE_WORDS.has(word.text) &&
+      !(LINKS.test(word.text) && parts.slice(j + 1).some((n) => n.words[0]?.capital))
     )
       return j;
     named ||= word.capital || !q.meanings.length;
@@ -348,12 +368,19 @@ function readStop(
       const and = parts.findIndex(
         (q, j) => j > i + 1 && /^(und|and|en|et)$/.test(q.words[0]?.text ?? ""),
       );
-      // (not "zwischen 14 und 16 Uhr")
-      if (and > 0 && /^\D/.test(rawOf(parts.slice(i + 1, and)))) {
+      const from = parts.slice(i + 1, and);
+      const start = from.find((q) => !has(q, "stop"));
+      // (not "zwischen 14 und 16 Uhr", but "zwischen 89073 Ulm und …")
+      const place =
+        start &&
+        !speaks(start) &&
+        !HOURS.has(start.words[0]?.text ?? "") &&
+        /^(\p{L}|\d{4,5}(?!\d))/u.test(rawOf(from));
+      if (and > 0 && place) {
         const to = parts.slice(and + 1, and + 1 + nameLength(parts.slice(and + 1)));
         if (!to.length) left.push(word);
         if (where.is?.kind === "place") left.push(where.is.text);
-        where.is = { kind: "route", from: rawOf(parts.slice(i + 1, and)), to: rawOf(to) };
+        where.is = { kind: "route", from: rawOf(from), to: rawOf(to) };
         i = and + to.length;
         continue;
       }
