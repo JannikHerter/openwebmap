@@ -141,7 +141,7 @@ impl Input<'_> {
             "" => {}
             "all" => info.x.clear(),
             "most" => info.x.retain(|k, _| {
-                TYPING.contains(&k.as_str()) || FILTERS.iter().any(|f| k.split(':').next() == Some(f))
+                TYPING.contains(&k.as_str()) || FILTERS.iter().any(|f| k.split(':').next() == Some(*f))
             }),
             other => panic!("OWM_LEAVE={other}"),
         }
