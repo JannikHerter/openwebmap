@@ -237,6 +237,25 @@ class OfflineSearchTest {
     }
 
     @Test
+    fun `a street one region has as typed ends the search for similar streets in the others`() {
+        // a region that doesn't know Kirchgasse, which has no 12, but Hirschgasse, which has one
+        val copy = File.createTempFile("without", ".search.sqlite").apply { deleteOnExit() }
+        fixture.copyTo(copy, overwrite = true)
+        android.database.sqlite.SQLiteDatabase.openDatabase(copy.path, null, android.database.sqlite.SQLiteDatabase.OPEN_READWRITE).use {
+            it.execSQL("DELETE FROM nw WHERE w = 'kirchgasse'")
+        }
+        val other = open(copy)
+        fun streets(vararg regions: OfflineSearch): List<String?> {
+            val answer = OfflineGeocoder { regions.toList() }.answer("/api", listOf("q" to "Kirchgasse 12 Tübingen"))
+            return Json.parseToJsonElement(answer.body).jsonObject["features"]!!.jsonArray.map { it.jsonObject["properties"]!!.jsonObject }
+                .filter { it.s("housenumber") == "12" }.map { it.s("street") }
+        }
+        assertTrue("Hirschgasse" in streets(other))
+        assertEquals(emptyList<String?>(), streets(region, other))
+        assertEquals(emptyList<String?>(), streets(other, region))
+    }
+
+    @Test
     fun `the strings one edit away`() {
         val near = oneEditAway("ab") { "abc".codePoints().toArray() }
         // itself, left out, swapped, changed, put in
@@ -371,7 +390,7 @@ class OfflineSearchTest {
         val pending = region.begin(typed)
         assertFalse(pending.strong)
         // without the typo retry nothing (as when another region found it as typed) …
-        assertTrue(region.begin(typed).finish(typo = false).none { region.index.info(it.target.doc)?.names?.values?.any { n -> n.contains("Stiftskirche") } == true })
+        assertTrue(region.begin(typed).finish(typo = false, foundStreet = false).none { region.index.info(it.target.doc)?.names?.values?.any { n -> n.contains("Stiftskirche") } == true })
         // … with it the church
         val found = ask("/api", "q" to "Sitftskicrhe", marktplatz, marktplatzLat)
         assertEquals("Stiftskirche St. Georg", found.first().s("name"))

@@ -600,8 +600,8 @@ class RegionIndex(private val db: IndexDb) {
      * Baden-Württemberg, besides postcodes), read at the first search for an address with a typo.
      */
     val addressOnlyWords: List<String> by lazy {
-        val names = words()
-        db.query("SELECT w FROM cw WHERE k = 0", emptyArray()) { it.text(0) }.filter { names.find(it) < 0 }
+        // (in SQLite: a region of the Netherlands has hundreds of thousands of address words, postcodes)
+        db.query("SELECT w FROM cw WHERE k = 0 AND NOT EXISTS (SELECT 1 FROM nw WHERE nw.w = cw.w AND nw.k = 0)", emptyArray()) { it.text(0) }
     }
 
     /** Whether names in this language are in the index, at least the towns'. */

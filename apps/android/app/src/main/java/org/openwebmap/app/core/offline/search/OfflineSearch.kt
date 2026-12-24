@@ -653,18 +653,26 @@ class OfflineSearch(val index: RegionIndex) {
     // ---- search --------------------------------------------------------------------------------
 
     /** One region's search, the server's `search` as it is. */
-    fun search(p: SearchParams): List<Hit> = begin(p).let { it.finish(typo = !it.strong) }
+    fun search(p: SearchParams): List<Hit> = begin(p).let { it.finish(typo = !it.strong, foundStreet = it.foundStreet) }
 
     /**
      * A search scored without the typo retry. With several regions the retry runs only when no
      * region found a strong match (`strong`), as the server decides it over all its data: one
-     * region's places found are no reason for typos in another's.
+     * region's places found are no reason for typos in another's. The same goes for the houses of
+     * misspelled streets when a region has the street typed (`foundStreet`).
      */
     inner class Pending internal constructor(
         val strong: Boolean,
-        private val run: (typo: Boolean) -> List<Hit>,
+        /**
+         * A street has the words typed besides the house number: then it lacks the number, and a
+         * street with a similar name that has it is another address ("Neue Straße 22 Querfurt",
+         * not Neuwerkstraße 22 in Erfurt).
+         */
+        val foundStreet: Boolean,
+        private val run: (typo: Boolean, foundStreet: Boolean) -> List<Hit>,
     ) {
-        fun finish(typo: Boolean): List<Hit> = run(typo)
+        /** Both as decided over all regions searched. */
+        fun finish(typo: Boolean, foundStreet: Boolean): List<Hit> = run(typo, foundStreet)
     }
 
     fun begin(p: SearchParams): Pending {
@@ -672,7 +680,7 @@ class OfflineSearch(val index: RegionIndex) {
         val raw = p.q.trim().let { if (it.codePointCount(0, it.length) > MAX_QUERY_CHARS) it.substring(0, it.offsetByCodePoints(0, MAX_QUERY_CHARS)) else it }
         val typed = QueryWords.of(raw).take(MAX_QUERY_WORDS)
         val words = typed.words
-        if (words.isEmpty()) return Pending(strong = true) { emptyList() }
+        if (words.isEmpty()) return Pending(strong = true, foundStreet = false) { _, _ -> emptyList() }
         val includes = p.tags.filter { it.kind != TagKind.EXCLUDE }
         val hasBias = p.bias != null && p.zoom > 4
         val levels = if (hasBias) localLevels(p.bias!!.second, p.zoom) else emptyList()
@@ -689,10 +697,7 @@ class OfflineSearch(val index: RegionIndex) {
         var strong = first.strong
         // the candidates scored so far (no typo candidates among them)
         val seen = HashSet(found.keys)
-        // a street has the other words as typed: then it lacks the number, and a street with a
-        // similar name that has it is another address ("Neue Straße 22 Querfurt", not
-        // Neuwerkstraße 22 in Erfurt)
-        val foundStreet = found.values.any { it.hn }
+        val foundHere = found.values.any { it.hn }
 
         // a street name typed as one word ("Rastatterstraße") is found written apart too
         // ("Rastatter Straße", as German writes streets named after a place), after the same name
@@ -752,9 +757,8 @@ class OfflineSearch(val index: RegionIndex) {
         }
         val tScore = System.nanoTime()
         val hits = hits0
-        val addressTypos = house && !foundStreet
-        return Pending(strong) { typo ->
-            typoAndFinish(p, typo, words, ctx, q, readings, addressTypos, seen, bias, short, includes, cells, levels, hits, t0, tPools, tScore)
+        return Pending(strong, foundHere) { typo, foundStreet ->
+            typoAndFinish(p, typo, words, ctx, q, readings, house && !foundStreet, seen, bias, short, includes, cells, levels, hits, t0, tPools, tScore)
         }
     }
 
