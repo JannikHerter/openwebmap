@@ -462,7 +462,7 @@ EOF
 # is), into data/tiles/.next. swap-staged.sh moves the files listed in .done into data/tiles.
 TILES_STAGE=tiles/.next
 TILE_SCRIPTS=(scripts/data/download.sh scripts/data/download-terrain.sh scripts/data/regions.sh
-  scripts/data/convert-tiles.sh)
+  scripts/data/convert-tiles.sh scripts/data/terrain-sources.json)
 # the road shields are built there from the new basemap, by the builder bundled here: the serve
 # host has no Node (build-shields.sh runs it in a container)
 if [[ " ${SERVE_TILES[*]} " == *" shields.pmtiles "* ]]; then
@@ -477,7 +477,10 @@ fi
 # what the stage is for: the scripts (region, tile schema), the files and the terrain settings.
 # A stage of another request is never reused or swapped in (data/tiles/.next/.request)
 tiles_request() {
-  { (cd "$ROOT" && cat "${TILE_SCRIPTS[@]}")
+  local f scripts=()
+  # (the credits have no part in the tiles: bringing them up to date must not cost the stage)
+  for f in "${TILE_SCRIPTS[@]}"; do [[ $f == */terrain-sources.json ]] || scripts+=("$f"); done
+  { (cd "$ROOT" && cat "${scripts[@]}")
     echo "${SERVE_TILES[*]}|${TERRAIN_MAXZOOM:-}|${TERRAIN_URL:-}|${SLIM_BASEMAP:-1}|$*"; } | sha256sum | cut -c1-16
 }
 upload_request() { tiles_request "${TILE_FILES[*]}|$places_sums|${BUILD_ENV:-}|${TILES_REGION:-}"; }

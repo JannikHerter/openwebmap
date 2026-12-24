@@ -15,6 +15,7 @@ on:
       - scripts/data/build-routing-valhalla.sh
       - scripts/data/valhalla-build/**
       - infra/valhalla/**
+      - scripts/ci/router-work.ts
 permissions:
   contents: read
 
@@ -75,3 +76,22 @@ jobs:
             data/valhalla-next/lower-bounds
           retention-days: 1
           if-no-files-found: error
+      - uses: actions/setup-node@v7
+        if: env.COUNTRY == 'luxembourg'
+        with:
+          node-version: 24
+      - name: A trip that can't end doesn't look at the whole country
+        if: env.COUNTRY == 'luxembourg'
+        run: |
+          # (Luxembourg has fewer roads than the limit for whole countries)
+          python3 -I - data/valhalla-next/valhalla.json <<'PY'
+          import json, sys
+          c = json.load(open(sys.argv[1]))
+          c["thor"]["one_way_patience"] = 20000
+          json.dump(c, open(sys.argv[1], "w"))
+          PY
+          docker run -d --name router --user "$(id -u):$(id -g)" -p 127.0.0.1:8002:8002 -v "$PWD/data/valhalla-next:/custom_files" \
+            -e use_tiles_ignore_pbf=True -e build_elevation=False -e use_default_speeds_config=False -e traffic_name=traffic \
+            "$(docker compose -f infra/docker-compose.yml config --images valhalla)"
+          scripts/dev/wait-http.sh http://127.0.0.1:8002/status --timeout 300 || { docker logs router; exit 1; }
+          node scripts/ci/router-work.ts http://127.0.0.1:8002 49.6116,6.1319 49.6095,5.99

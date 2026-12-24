@@ -323,6 +323,25 @@ class ProgressTest {
     }
 
     @Test
+    fun `a car that drives away from its stop is not matched beyond it on the way back`() {
+        fun at(m: Double, side: Double = 0.0) = LngLat(13.0 + m / 68_640.0, 52.0 + side / 110_540.0)
+        // a new route: 200 m to the stop and back past where it was asked for
+        val turn = listOf(at(0.0), at(200.0), at(-3000.0))
+        fun behind(m: Double, reached: Int = 0) = snapAhead(turn, at(-m), 0.0, 50.0, 270.0, listOf(200.0), reached = reached)!!
+        assertEquals(0.0, behind(30.0).alongM, 1.5)
+        // further on it is off the route (and gets a new one)
+        assertEquals(0.0, behind(80.0).alongM, 1.5)
+        assertEquals(80.0, behind(80.0).distanceM, 1.5)
+        // … but once the stop is reached the way back is the car's
+        assertEquals(480.0, behind(80.0, reached = 1).alongM, 1.5)
+        // turned round 150 m short of the stop, the way back being the other carriageway
+        val divided = listOf(at(0.0), at(400.0), at(400.0, 15.0), at(0.0, 15.0))
+        assertEquals(240.0, snapAhead(divided, at(240.0, 15.0), 250.0, 50.0, 270.0, listOf(400.0))!!.alongM, 1.5)
+        // a stop passed in a gap between two positions, on a road straight on
+        assertEquals(300.0, snapAhead(listOf(at(0.0), at(1000.0)), at(300.0), 100.0, 50.0, 90.0, listOf(200.0))!!.alongM, 1.5)
+    }
+
+    @Test
     fun `searches the whole route when nothing near the last spot fits`() {
         assertEquals(0, snapAhead(outAndBack, LngLat(13.005, 52.0), 2700.0, 50.0)?.index)
     }
