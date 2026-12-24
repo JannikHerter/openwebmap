@@ -1,0 +1,25 @@
+[package]
+name = "search-module"
+description = "What the search adds to a WASM download, on its own"
+version = "0.1.0"
+edition = "2024"
+license = "AGPL-3.0-only"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+owm-search = { path = "../../crates/owm-search" }
+owm-store = { path = "../../crates/owm-store" }
+
+[workspace]
+
+# as in engine/Cargo.toml
+[profile.wasm]
+inherits = "release"
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
