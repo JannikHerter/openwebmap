@@ -1,7 +1,8 @@
 import { DatabaseSync, type StatementSync } from "node:sqlite";
 import type { TraitId } from "@openwebmap/shared/ask";
 import type { Course, Dish, Fact, Place } from "./facts.ts";
-import { type BrandWords, kindsOf } from "./places.ts";
+import type { Lexicon } from "./parse/rules.ts";
+import { type BrandWords, foldedWords, kindsOf } from "./places.ts";
 
 /**
  * What we know, in one SQLite file: places with their tags, and what their own websites say,
@@ -33,7 +34,8 @@ const SCHEMA = `
     STRICT, WITHOUT ROWID;
 `;
 
-type Brand = Omit<BrandWords, "words">;
+/** A town's names, as people who ask in our languages call it. */
+const NAME = /^((alt_|short_|official_)?name|name:(de|en|nl|fr|it|cs|da|sl))$/;
 export type Box = [west: number, south: number, east: number, north: number];
 
 /** A place as the table has it, without what its website says. */
@@ -199,14 +201,25 @@ export class Store {
   }
 
   /** What the question reader knows of this area. */
-  lexicon(): { isDish: (word: string) => boolean; brand: (words: string) => Brand | undefined } {
+  lexicon(): Required<Lexicon> {
     const dishes = this.dishWords();
     const brands = new Map(
       (this.sql("SELECT * FROM brand").all() as unknown as Record<keyof BrandWords, string>[]).map(
         ({ words, name, find }) => [words, { name, find: find.split(",") }],
       ),
     );
-    return { isDish: (word) => dishes.has(word), brand: (words) => brands.get(words) };
+    const towns = new Set<string>();
+    const rows = this.sql(
+      "SELECT tags FROM place JOIN kind ON kind.place = place.id WHERE kind IN ('place=city', 'place=town', 'place=village', 'place=suburb', 'place=quarter')",
+    ).all() as Array<{ tags: string }>;
+    for (const { tags } of rows)
+      for (const [key, value] of Object.entries(JSON.parse(tags) as Record<string, string>))
+        if (NAME.test(key)) for (const n of value.split(";")) towns.add(foldedWords(n));
+    return {
+      isDish: (word) => dishes.has(word),
+      brand: (words) => brands.get(words),
+      isTown: (words) => towns.has(words),
+    };
   }
 
   counts() {

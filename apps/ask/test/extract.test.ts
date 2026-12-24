@@ -256,6 +256,15 @@ describe("traits", () => {
       "Hunde erlaubt: [ ] ja [x] nein",
       "Hunde erlaubt\n✖️",
       "Hunde erlaubt\n⛔️",
+      // the words matched are only the start of what the cross is about
+      "Vegane Gerichte ❌",
+      "Kreditkarten akzeptiert ❌",
+      "Chiens acceptés ✗",
+      "Barrierefreie Räume ❌",
+      "Hunde erlaubt: ( ) ja (x) nein",
+      "Hunde erlaubt: ○ ja ● nein",
+      "Hunde erlaubt: [x] nein",
+      "☐\nHunde erlaubt",
     ])
       expect(Object.values(traits(s)), s).not.toContain(true);
     expect(traits("Ein Wickeltisch ist leider nicht vorhanden.")).toEqual({});
@@ -272,6 +281,7 @@ describe("traits", () => {
     expect(traits("Ausstattung: ❌ Hunde erlaubt ✅ kostenloses WLAN")).toEqual({ wifi: true });
     expect(traits("Ausstattung: ✅ Hunde erlaubt ❌ Barrierefreier Zugang")).toEqual({});
     expect(traits("✅ Hunde erlaubt ❌ Barrierefreier Zugang")).toEqual({ dogs: true });
+    expect(traits("WLAN kostenlos ✓ Vegane Speisen ✗")).toEqual({ wifi: true });
     expect(traits("✗ Hunde erlaubt ✓ WLAN kostenlos")).toEqual({ wifi: true });
     expect(traits("Hunde erlaubt ✗ WLAN kostenlos ✓")).toEqual({ wifi: true });
   });

@@ -23,6 +23,8 @@ type Meaning =
   /** `loose`: a name out of OSM's own word lists, for the kinds ours don't have. */
   | { is: "kind"; find: string[]; loose?: true }
   | { is: "cuisine"; values: string[] }
+  /** `also`: OSM's own words for it. */
+  | { is: "dish"; also: string[] }
   | { is: "trait"; id: TraitId }
   | { is: "day"; day: AskTime["day"] }
   | { is: "part"; at: string; today: boolean }
@@ -89,6 +91,7 @@ learn(W.LOC, { is: "loc" });
 learn(W.BESIDE, { is: "beside" });
 learn(W.STOP, { is: "stop" });
 learn(W.NOT, { is: "not" });
+for (const [also, p] of W.DISHES) learn(p, { is: "dish", also: also.split("|") });
 for (const [find, p] of Object.entries(PRESETS))
   for (const phrase of p.split("|"))
     if (!LEXICON.has(phrase)) learn(phrase, { is: "kind", find: [find], loose: true });
@@ -104,7 +107,8 @@ function meaningsOf(words: string[]): Meaning[] | undefined {
   for (const end of ENDINGS)
     if (last.length > end.length + 3 && last.endsWith(end)) {
       const stem = LEXICON.get([...words.slice(0, -1), last.slice(0, -end.length)].join(" "));
-      if (stem) return stem;
+      // (a "Burger" is no castle, "Burg")
+      if (stem && !(/^e[rsm]$/.test(end) && stem.every((m) => m.is === "kind"))) return stem;
     }
   return undefined;
 }
@@ -121,6 +125,8 @@ export interface Lexicon {
   isDish: (word: string) => boolean;
   /** A brand with several shops, folded words: "rewe", "burger king". What it is, and its name. */
   brand?: (words: string) => Brand | undefined;
+  /** A town or a part of one, folded words: "wien leopoldstadt" is two. */
+  isTown?: (words: string) => boolean;
 }
 export interface Brand {
   name: string;
@@ -153,7 +159,21 @@ const FILLER = /(um|ab|nach|gegen|at|after|from|om|na|vanaf|à|après|vers|so um
 const BARE =
   /(?<!\p{L})(um|gegen|ab|bis|at|around|until|om|rond|tot|à|vers)\s+(1[0-2]|[1-9])(?![\d:.,]*\d)(?!\s*(?:€|eur|\p{L}*personen|people|leute|kinder|min|km|m\b))/iu;
 const LATE = /abend|nacht|evening|night|avond|soir|nuit/i;
+const NIGHT = /nacht|night(?<!tonight)|nuit/i;
 const EARLY = /morgens|früh|vormittag|morning|ochtend|matin/i;
+
+/** An evening's eight is 20:00, its twelve midnight; the small hours stay what they are. */
+const lateHour = (h: number, night: boolean) =>
+  h === 12 ? 0 : h < 12 && h >= (night ? 8 : 5) ? h + 12 : h;
+
+const EVENING = "(?:abends?|evening|tonight|avonds?|vanavond|soirs?|nachts?|night|nuit)(?!\\p{L})";
+/** Up to so many words between the evening and its clock, none of them the start of something else. */
+const between = (n: number) =>
+  `(?:\\s+(?!(?:und|and|en|et|dann|then|daarna|puis|danach)\\s)[\\p{L}'’]+){0,${n}}\\s*`;
+const EVENING_BEFORE = new RegExp(`(?<!\\p{L})(${EVENING})${between(4)}$`, "iu");
+const EVENING_AFTER = new RegExp(`^${between(3)}(?<!\\p{L})(${EVENING})`, "iu");
+const MORNING_AFTER =
+  /^\s*(?:am |in the |du |'?s )?(?:morgen|früh|vormittag|morning|ochtend|matin)/i;
 
 const IDEALLY = W.IDEALLY.replaceAll(" ", "\\P{L}+");
 const IDEALLY_BEFORE = new RegExp(`(?<!\\p{L})(?:${IDEALLY})(?:\\P{L}+\\p{L}+){0,2}\\P{L}*$`, "iu");
@@ -177,13 +197,18 @@ interface TakenClock {
   rest: string;
   at?: string;
   until?: string;
+  /** A second hour, for something else. */
+  more?: string[];
   optional?: boolean;
 }
+/** "7:00 to 9:30" */
+const TO = /^\s*(?:to|und|and|en|et|à|-|–)\s*$/i;
+
 function takeClock(text: string): TakenClock {
   const out: TakenClock = { rest: text };
   const bare = BARE.exec(text);
   if (bare && !text.match(CLOCK) && (LATE.test(text) || EARLY.test(text))) {
-    const h = Number(bare[2]) + (LATE.test(text) && Number(bare[2]) < 12 ? 12 : 0);
+    const h = LATE.test(text) ? lateHour(Number(bare[2]), NIGHT.test(text)) : Number(bare[2]);
     const clock = `${String(h % 24).padStart(2, "0")}:00`;
     return {
       rest: text.replace(bare[0], " "),
@@ -191,17 +216,30 @@ function takeClock(text: string): TakenClock {
       ...ideally(text.slice(0, bare.index), text.slice(bare.index + bare[0].length)),
     };
   }
+  /** "tonight from 8:00 to 9:30": the second one is as late as the first. */
+  let evening: number | undefined;
+  let end = 0;
   for (const m of text.matchAll(CLOCK)) {
     let h = Number(m[1] ?? m[4]);
     const unit = (m[3] ?? "").toLowerCase().replace(/\./g, "");
     if (unit === "pm" && h < 12) h += 12;
     if (unit === "am" && h === 12) h = 0;
-    const clock = `${String(h % 24).padStart(2, "0")}:${m[2] ?? m[5] ?? "00"}`;
     const before = text.slice(0, m.index);
     const lead = UNTIL.exec(before) ?? FILLER.exec(before);
-    if (UNTIL.test(before)) out.until = clock;
+    const after = text.slice(m.index + m[0].length);
+    const span = evening !== undefined && /^\P{L}*(?:\p{L}+\P{L}*)?$/u.test(before.slice(evening));
+    const late = (EVENING_BEFORE.exec(before.slice(0, lead?.index)) ??
+      EVENING_AFTER.exec(after))?.[1];
+    if (!/^[ap]m$/.test(unit) && !MORNING_AFTER.test(after) && (late || span)) {
+      h = lateHour(h, NIGHT.test(late ?? ""));
+      evening = m.index + m[0].length;
+    }
+    const clock = `${String(h % 24).padStart(2, "0")}:${m[2] ?? m[5] ?? "00"}`;
+    if (UNTIL.test(before) || (out.at && TO.test(before.slice(end)))) out.until = clock;
+    else if (out.at) out.more = [...(out.more ?? []), m[0].trim()];
     else out.at = clock;
-    Object.assign(out, ideally(before, text.slice(m.index + m[0].length)));
+    Object.assign(out, ideally(before, after));
+    end = m.index + m[0].length;
     out.rest = out.rest.replace(`${lead?.[0] ?? ""}${m[0]}`, " ");
   }
   return out;
@@ -261,9 +299,8 @@ function pieces(tokens: Token[]): Piece[] {
     }
     // "am See", "an der Oder": not the English "see" and not "or"
     const first = tokens[i] as Token;
-    const front = tokens[i - 1];
-    // ("am Starnberger See")
-    const at = front?.capital && /e[rn]$/.test(front.raw) ? tokens[i - 2] : front;
+    // ("am Starnberger See", "am Großen Plöner See")
+    const at = tokens.slice(0, i).findLast((t) => !(t.capital && /e[rn]$/i.test(t.raw)));
     if (first.capital && /^(see|oder)$/.test(first.text) && AT.test(at?.text ?? ""))
       [found, n] = [undefined, 1];
     const size = Math.max(1, n);
@@ -288,6 +325,7 @@ const speaks = (p: Piece) =>
     [
       "kind",
       "cuisine",
+      "dish",
       "trait",
       "day",
       "part",
@@ -305,6 +343,8 @@ const speaks = (p: Piece) =>
 const IN_NAMES = /^(d|de|du|des|der|of|van|von|aan|op|den)$/;
 /** "Bad Essen", "La Terrasse", "De Haven": what stands behind these is a name, whatever else it means. */
 const OPENS_NAME = /^(Bad|La|Le|Les|De|Den|Het|Sankt|Saint|St)$/;
+/** "Utrecht op Koningsdag", "op Kerstavond" */
+const HOLIDAY = /(dag|avond|nacht)$|^(pasen|pinksteren|hemelvaart|kerst|kerstmis|tweede|eerste)$/;
 /** "Langenau über Elchingen": the way, not the place. */
 const VIA = new Set(["über", "via", "over"].map(fold));
 
@@ -380,7 +420,7 @@ function nameLength(parts: Piece[]): number {
         has(q, "loc") &&
         (name.capital || PLACE_WORDS.has(name.text) || (word.text !== "a" && !town));
       // (not "Utrecht op Koningsdag")
-      if (!goesOn && !(IN_NAMES.test(word.text) && name.capital && !/dag$/.test(name.text)))
+      if (!goesOn && !(IN_NAMES.test(word.text) && name.capital && !HOLIDAY.test(name.text)))
         return j;
     }
     if (
@@ -513,6 +553,15 @@ function readStop(
         continue;
       }
     }
+    // ("Burger King", though "burger" means something too)
+    const chain = p.words[0]?.capital && !stop.name ? brandAt(parts, i, lexicon) : undefined;
+    if (chain && chain.size > 1) {
+      stop.name = chain.name;
+      if (!stop.find.length || stop.find.some((f) => chain.find.includes(f)))
+        stop.find = chain.find;
+      i += chain.size - 1;
+      continue;
+    }
     // two things close to each other: "playground near a café", "Café mit Spielplatz"
     if ((stop.find.length || goesOn) && has(p, "beside") && kindNext !== undefined) {
       const kind = has(parts[kindNext], "kind") as { find: string[] };
@@ -603,6 +652,16 @@ function readStop(
     const cuisine = has(p, "cuisine");
     if (cuisine) {
       stop.cuisine = cuisine.values;
+      continue;
+    }
+    const dish = has(p, "dish");
+    if (dish) {
+      const known = (stop.dish ?? []).map(fold);
+      const words = [rawOf([p]), ...dish.also];
+      stop.dish = [
+        ...(stop.dish ?? []),
+        ...words.filter((w, j) => ![...known, ...words.slice(0, j).map(fold)].includes(fold(w))),
+      ];
       continue;
     }
     const day = has(p, "day");
@@ -697,6 +756,15 @@ function readStop(
       i += brand.size - 1;
       continue;
     }
+    // "Zahnarzt Augsburg", "cinema hasselt", "bioscoop den haag": people leave out the "in"
+    const article = has(p, "stop") && next && !next.meanings.length;
+    const town =
+      !where.is || where.is.kind === "me" ? townAt(parts, i, lexicon, article ? 2 : 1) : 0;
+    if (town && (article || (!p.meanings.length && !lexicon.isDish(word)))) {
+      where.is = { kind: "place", text: rawOf(parts.slice(i, i + town)) };
+      i += town - 1;
+      continue;
+    }
     if (has(p, "stop") || has(p, "loc") || has(p, "beside") || has(p, "then")) continue;
     if (!p.meanings.length && lexicon.isDish(word)) {
       stop.dish = [...(stop.dish ?? []), rawOf([p])];
@@ -722,6 +790,22 @@ function readStop(
     stop.traits[toilet] = { id: "wheelchair" };
   }
   return { stop, sort, than };
+}
+
+/** How many pieces are a town's name, with a part of it behind: "Wien Leopoldstadt". */
+function townAt(parts: Piece[], at: number, lexicon: Lexicon, least = 1): number {
+  for (let size = Math.min(4, parts.length - at); size >= least; size--) {
+    const some = parts.slice(at, at + size);
+    const words = some.flatMap((q) => q.words.map((t) => t.text)).join(" ");
+    if (!lexicon.isTown?.(words)) continue;
+    // (a short word without a capital is more likely a mistyped one)
+    if (!some[0]?.words[0]?.capital && words.length < 5) continue;
+    const next = parts[at + size];
+    return next && !next.meanings.length && next.words[0]?.capital
+      ? size + townAt(parts, at + size, lexicon)
+      : size;
+  }
+  return 0;
 }
 
 function brandAt(parts: Piece[], at: number, lexicon: Lexicon) {
@@ -753,6 +837,7 @@ export function parseRules(question: string, previous?: AskQuery, lexicon?: Lexi
   const back = takeBack(price.rest);
   const way = takeReach(back.rest);
   const clock = takeClock(way.rest);
+  left.push(...(clock.more ?? []));
   const all = pieces(tokensOf(clock.rest));
   // one stop after the other: "Frühstück, dann Museum"
   const groups: Piece[][] = [[]];
