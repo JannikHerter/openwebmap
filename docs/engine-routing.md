@@ -36,8 +36,8 @@ top speed counts there too, but only the usual car's fast roads are compared. Wi
 
 For a list of search results only the times matter, not the ways (`owm-route/src/route/many.rs`). A question with several destinations (at most 100) searches from the start once, and
 each destination adds only the few roads around it and its own climb. The hierarchy counts what the driver minds, which isn't the time, so the sections `times-up` and `times-down`
-say for every shortcut how much of its cost is time: one byte. That is exact to a quarter of a percent. In Belgium the times differ from those of the single routes by 0.1 %, at most
-0.3 %. A way that breaks a rule (the last resort) has an hour more in its cost, so its time can be off by some ten seconds. Twenty places within 5 km take 4 round trips and 630 KB. The search around each destination is kept: for the same 100 places from another start a PC needs 18 ms in the browser.
+say for every shortcut how much of its cost is time: one byte. That is exact to a quarter of a percent. In Belgium 95 % of the times differ from those of the single routes by at most
+0.1 %, the worst by 0.5 %. A way that breaks a rule (the last resort) has an hour more in its cost, so its time can be off by some ten seconds. Twenty places within 5 km take 4 round trips and 630 KB. The search around each destination is kept: for the same 100 places from another start a PC needs 18 ms in the browser.
 
 A destination on one of the start's own roads is answered as a route of its own. The times are the usual car's: a question with a `top_speed` and several destinations is
 refused, because the hierarchy's times can't be worked out again for another speed.
