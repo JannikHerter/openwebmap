@@ -48,6 +48,16 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     url: "https://opendata.plzen.eu/public/opendata/detail/187",
   },
   {
+    name: "BlaBlaCar Bus",
+    licence: "ODbL 1.0",
+    url: "https://transport.data.gouv.fr/datasets/blablacar-bus-horaires-theoriques-et-temps-reel-du-reseau-europeen",
+  },
+  {
+    name: "Flixbus France",
+    licence: "ODbL 1.0",
+    url: "https://transport.data.gouv.fr/datasets/flixbus-horaires-theoriques-du-reseau-europeen-1",
+  },
+  {
     name: "COMMUNAUTE DE COMMUNES COEUR DE MAURIENNE ARVAN",
     licence: "Licence Ouverte 2.0",
     url: "https://transport.data.gouv.fr/datasets/transport-urbain-3cma-bus",

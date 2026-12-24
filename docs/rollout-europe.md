@@ -350,7 +350,7 @@ days. Usable feeds and the size of their `stop_times.txt` (whole files, before t
 
 | Group | Country: feeds, MB of stop times | Sum |
 |---|---|---|
-| today | DE 1, 4,732 · CH and LI 1, 1,768 · NL 1, 1,075 · LU 1, 33 · CZ 3, 199 (Prague, Brno, Plzeň) · FR 376, at most 3,900 _(estimate)_ (without Paris) | 383 feeds, at most 11.7 GB |
+| today | DE 1, 4,732 · CH and LI 1, 1,768 · NL 1, 1,075 · LU 1, 33 · CZ 3, 199 (Prague, Brno, Plzeň) · FR 376, at most 3,900 _(estimate)_ (without Paris) · coaches 2, 29 | 385 feeds, at most 11.7 GB |
 | 1 | SK 1, 46 · HR 1, 128 · BG 1, 62 · RS 3, 109 · LT 1, 87 · LV 2, 6 · IS 1, 29 · CY 7, 44 · SI 1, 13 · AL 1, 28 | 19 feeds, 0.6 GB |
 | 2 | PL 5, 348 · IE 2, 582 · SE 1, 424 · NO 1, 910 | 9 feeds, 2.3 GB |
 | 3 | ES 13, 635 · IT 11, 839 · PT 3, 1,564 · FI 1, 2,204 | 28 feeds, 5.2 GB |
@@ -361,9 +361,9 @@ days. Usable feeds and the size of their `stop_times.txt` (whole files, before t
   biggest) [wait for an answer](data-sources/transit-timetable.md#files-that-wait-for-an-answer) since then.
   A trial import together with today's four: [France](data-sources/transit.md#feeds).
 - **Nothing usable yet**, because of the licence or an account: AT, BE, DK, MC and others (`off` in `scripts/data/transit-feeds.jsonl`).
-- **Coaches across borders** (`eu`: FlixBus, BlaBlaCar Bus, 29 MB) go with any group, or alone: the entry `eu` in `TIMETABLES`. Not in the apps'
-  coverage lists, `eu` isn't a country. DELFI's FlixBus and FlixTrain trips are left out from then on, so check that the first import's
-  report doesn't name `eu-flixbus`: without its file they would be missing everywhere (later its last good file is used). What it brings: [transit-timetable.md](data-sources/transit-timetable.md#coaches-across-borders).
+- **Coaches across borders** (`eu`: FlixBus, BlaBlaCar Bus, 29 MB) are on: the entry `eu` in `TIMETABLES`. Not in the apps'
+  coverage lists, `eu` isn't a country. DELFI's FlixBus and FlixTrain trips are left out while FlixBus' file is there. Check that the first
+  import's report doesn't name `eu-flixbus`: a file that breaks during that import, with no older copy, leaves both out until the next one. What it brings: [transit-timetable.md](data-sources/transit-timetable.md#coaches-across-borders).
 - **To add a group:** its codes in `TIMETABLES`, `node scripts/data/transit-credits.ts` (the publishers the apps name), and the countries
   in the apps' coverage lists (`apps/web/src/transit/coverage.ts`, Android's `TransitCoverage.kt`), also in `PARTLY` there if big parts are missing. Deploy it before the next daily import: until then the server refuses the whole upload if a new
   feed has realtime data, and keeps yesterday's timetable.

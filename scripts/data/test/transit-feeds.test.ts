@@ -89,7 +89,7 @@ describe("transit-feeds.jsonl", () => {
     }
   });
 
-  it("gives the region the feeds of the countries with a timetable", () => {
+  it("gives the region the feeds of the countries with a timetable, and the coaches", () => {
     // (a copy: in the checkout the options also depend on the timetables downloaded there)
     for (const f of ["transit-feeds.sh", "transit-feeds.jsonl", "regions.sh"]) {
       copyFileSync(join(SCRIPTS, f), join(root, "scripts/data", f));
@@ -108,10 +108,10 @@ describe("transit-feeds.jsonl", () => {
     const ids = sh.trim().split("\n");
     expect(ids.filter((id) => !id.startsWith("fr-"))).toEqual([
       ..."de nl lu ch al-tirana cy-famagusta cy-intercity cy-larnaca cy-limassol".split(" "),
-      ..."cy-nicosia cy-pafos cy-pame-express cz-brno cz-pid cz-pmdp hr-zagreb is".split(" "),
-      ..."lv-vivi rs-beograd rs-beograd-suburban rs-nis si-nap sk-bratislava".split(" "),
-      ..."de nl nl nl".split(" "),
-      "prepare 37",
+      ..."cy-nicosia cy-pafos cy-pame-express cz-brno cz-pid cz-pmdp eu-blablacar-bus".split(" "),
+      ..."eu-flixbus hr-zagreb is lv-vivi rs-beograd rs-beograd-suburban rs-nis".split(" "),
+      ..."si-nap sk-bratislava de nl nl nl".split(" "),
+      "prepare 43",
     ]);
     expect(ids.filter((id) => id.startsWith("fr-")).length).toBeGreaterThan(300);
     for (const id of ["de", "nl", "lu", "ch"]) {
