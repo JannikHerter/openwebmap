@@ -9,7 +9,7 @@ permissions: { contents: read }
 concurrency: { group: ts-image, cancel-in-progress: true }
 env:
   # the reviewed commit (on main after the merge)
-  COMMIT: "0000000000000000000000000000000000000000"
+  COMMIT: "02845a32ec43ccb1a2a6489bc9508bb605b95ab3"
   IMAGE: localhost/openwebmap-motis:2.11.4-mmap
 jobs:
   image:
