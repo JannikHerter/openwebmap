@@ -74,6 +74,14 @@ val ROAD_KEYS_CAR = listOf("motorway", "main", "local")
 /** A stop this far from where the route reaches it was moved by the router: the UI says so. */
 const val MISSED_STOP_M = 200.0
 
+/**
+ * A car's stop this far from its route may have been cut off by a live closure (Router.kt asks the
+ * router). Nearer it is a walk from where a car can get to: a park, a pedestrian zone, or a closed
+ * street with an open one beside it, where the way through the closure would be worse
+ * (docs/architecture.md, "Cut off by a closure", with the measurements).
+ */
+const val CUT_OFF_M = 500.0
+
 /** A stop the route misses: its position in the trip's points (0 = the start) and by how far. */
 data class MissedStop(val index: Int, val meters: Double)
 

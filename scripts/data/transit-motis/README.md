@@ -8,9 +8,25 @@ This only changes the importer. Rebuild older `-mmap` images used for imports. O
 MOTIS pins a nigiri with that fix, drop this patch from the build and keep the
 [offline regression check](../../../docs/data-sources/transit.md#import).
 
+## Walks between stops
+
+`nigiri.walks.patch` is ours (`src/loader/add_walks.cc`), for the import only. At the end of an
+import it copies the default footpaths to nigiri's foot profile (`useRoutedTransfers=true` in
+MOTIS' API, otherwise empty here) and adds walks between stops that nothing links yet, with the
+times in the file `NIGIRI_WALKS`. It lists the pairs it lacks in `NIGIRI_WALKS_WANTED`.
+`import-transit.sh` sets both, `transit-walks.py` asks Valhalla for the list. How it picks the
+pairs, and what it brings and costs:
+[Walks between stops](../../../docs/data-sources/transit.md#walks-between-stops).
+
+The default profile and the timetable's format stay as they are: any 2.11.4 server reads the
+result. Without the patch or its variables an import has no such walks, and MOTIS falls back
+to the default profile. MOTIS can compute routed transfers itself (`osr_footpath`), but only
+with its own street graph, which we don't have (ADR 0012).
+`scripts/ci/smoke-transit-walks.py` checks it on a tiny feed.
+
 ## The same train in two feeds
 
-`nigiri-merge.patch` (import only) changes which copy stays when two feeds have the same train
+`nigiri-merge.patch` changes which copy stays when two feeds have the same train
 (`merge_dupes_inter_src`). nigiri keeps the copy whose days include all of the other's. On equal days,
 and for the common days when each has days of its own, it is usually the one whose feed id comes later in
 the alphabet (MOTIS sorts them). It doesn't look at the copies' boarding rules, so a
@@ -19,10 +35,25 @@ was replaced by SNCF's copy, which forbids it that day.
 
 With the patch a copy can stand for the other one only if passengers can board and alight wherever the
 other one lets them. When each allows something the other doesn't, both stay. Copies with the same
-rules are merged as before, and so are copies within one feed. nigiri's `master` still has the
-old rule (2026-12-23). An image built before this patch has the same name, so rebuild older `-mmap`
-images used for imports. The patch has a test (`loader.merge_inter_src_keeps_boarding`); the image
-build doesn't run it.
+rules are merged as before, and so are copies within one feed. One more rule, for a file added later next to
+the countries' main ones: of two copies that are equally good, the one from a feed named in
+`NIGIRI_MERGE_KEEP` stays (blanks between the ids; `import-transit.sh` names the `required` feeds), on all
+days it has. The times to change at a station come from the file its stop is from, so a Swiss train that moves to the French
+file's stop loses the Swiss ones. Near the French border this keeps connections by bus and train at Basel, and SBB's occupancy
+forecasts, that were lost without it: 18 of 11,469 connections got worse, all for another reason
+(2026-12-24, [the rest](../../../docs/data-sources/transit.md#france-fr)).
+The patch also changes what the server does with delays (`gtfsrt_update.cc`). Of a train that two feeds have
+one copy stays, with its feed's stops. The other feed's updates still found the train, but not its stops when they
+name them by id only (SNCF, ZOU): the train had no delay. Now an update of all stops has them in the train's order, and
+otherwise a stop is the closest of the train's remaining ones. Both only up to 600 m away (as far as two copies' stops may be
+apart). The train keeps its own stop and platform. If both feeds have an update for the train, that of the feed whose copy
+stayed counts, whichever comes first: ZOU's file has stops that SNCF has cancelled. The later one still counts when the other
+feed numbers its stops or cancels the whole train, and between two feeds when a third one's copy stayed.
+An update that numbers its stops, and every update for a feed's own copy, works as before (`rt.merged_copy_update_*`).
+
+nigiri's `master` still has the old rule (2026-12-23). An image built before this patch has the same name, so rebuild older `-mmap`
+images, for imports and on the server. The patch has tests (`loader.merge_inter_src_*`, `rt.merged_copy_update_*`); the image
+build doesn't run them.
 
 ## Memory patches
 
@@ -38,7 +69,7 @@ reads it back from disk when it's needed again.
 | Patch | Change |
 |---|---|
 | `cista.patch` | `mmap::protection::PRIVATE` (Linux/macOS `MAP_PRIVATE`, Windows `PAGE_WRITECOPY` + `FILE_MAP_COPY`; never resizes or writes the file) and a `prot` parameter for `read_mmap()` |
-| `nigiri.patch` | `timetable::read()` uses `read_mmap(…, PRIVATE)` |
+| `nigiri.patch` | `timetable::read()` uses `read_mmap(…, PRIVATE)` and doesn't compare the file's checksum, which would read all of it on each start (cista's `SKIP_INTEGRITY`; the box compares every uploaded file's SHA-256 already, `refresh-transit.sh`) |
 | `osr.patch` | `ways::routing::read()` uses `read_mmap(…, PRIVATE)` |
 
 Effect (`docs/data-sources/transit.md#memory`): 0.2 GB heap instead of 3.2 GB, identical
@@ -57,57 +88,167 @@ pages that were never touched show the new file contents). That rule already app
 every other MOTIS file (they're all `mmap`ed). `import-transit.sh` writes into
 `data/transit/build` and swaps in a copy, so the files the server maps are never touched.
 
-When an upstream release includes the memory and ticketing fixes, switch the import
-workflow and server back to the upstream image and remove the image cache, this directory and
-`build-transit-motis.sh`.
+When an upstream release includes the memory and ticketing fixes, the server can go back to the
+upstream image. The import needs its own image as long as it has `nigiri.walks.patch`.
 
-## Optional builds for comparison
+## Search and realtime patches
 
-The daily import and server keep the regular `-mmap` image. Both options below default
-to off. All four combinations include the ticketing fix and use the same timetable
-format. The suffix is appended to both the image tag and `data/transit/motis-src`.
-When overriding `MOTIS_SRC`, use a separate directory per combination.
+Two patches to nigiri make the server's memory and time depend on what a query touches, not
+on how big the timetable is. The answers stay the same.
 
-| Build setting | Suffix | Effect |
+| Patch | Before | Now |
 |---|---|---|
-| `MOTIS_RAPTOR_BY_VIA=1` | `-raptor` | Size CPU labels for 0, 1 or 2 via stops. Allocate bounds only for the rounds PONG needs. |
-| `MOTIS_COMPACT_IMPORT=1` | `-compact` | Allocate GTFS Flex, frequency, stay-seated and ticketing fields on demand. Release intermediate times and trip lookups after their last use. |
-| Both | `-raptor-compact` | Apply both patches. |
+| `nigiri-search.patch` | Every search fills arrays for all stops: arrival labels per transfer round and via stop, copied once more as PONG's bounds, and a travel time bound to the destination for every stop of the timetable | The labels are copy-on-write pages of a small prefilled file: only touched ones take memory, and only touched blocks of 64 stops are cleared. The bounds are used in place. The lower bounds are searched only as far as the query asks. Once a search knows an arrival, it drops the stops it had put aside before that and that can't beat it any more. And it searches by time first, then back from the arrival ([below](#search-by-time-first-then-back)) |
+| `nigiri-rt.patch` | Each realtime update (every minute) copies the operating days of all transports: 4 bytes each | It keeps only those that realtime changed |
 
-### Germany and Luxembourg trial, 16 December 2026
+All of Europe (1,225 feeds, 21.8 M trips, 4.0 M stops, `tt.bin` 10.6 GB), 2026-12-23 on
+GitHub runners: 125 plans with walks to several stops at both ends (92 within a city, 19
+between cities, 14 across Europe), one at a time, second pass. "Before" is this image
+without the two patches; "now" is a first version of them, before the last speed-up below.
 
-The trial used MOTIS 2.11.4, DELFI and ATP, 60 days, shapes and transfers, with
-realtime off. It predates the ticketing backport. The two comparisons were separate.
+| Plan p50 / p95 | in a city | between cities | across Europe | highest heap, 4 clients |
+|---|---|---|---|---|
+| no memory pressure, before | 1,167 / 2,908 ms | 1,098 / 2,689 ms | 2,726 / 7,377 ms | 4.4 GB |
+| no memory pressure, now | **272 / 1,005 ms** | 986 / 2,690 ms | 2,950 / 7,781 ms | **1.4 GB** |
+| 2 GB limit, before | 1,231 / 2,813 ms | 5,213 / 23,293 ms | 22,505 / 29,731 ms | killed |
+| 2 GB limit, now | **386 / 1,803 ms** | 2,821 / 10,336 ms | 8,288 / 27,680 ms | **1.2 GB** |
+| 3 GB limit, now | 300 / 1,620 ms | 1,237 / 2,650 ms | 3,398 / 8,374 ms | not measured |
 
-- **Import.** With three CPUs, 6,400 MiB and no swap, peak anonymous memory sampled
-  every 200 ms fell from 4,520–4,561 to 3,660–3,679 MiB in two runs each. All runs
-  filled the cgroup including page cache. At 4 GiB the compact import finished and the
-  kernel killed the control. Both loaders used the same experimental routing code,
-  which does no searches during import. The imports matched on 104 logical fields,
-  feed metrics and ten shape files. Even control imports can differ in binary layout.
-- **Queries.** With the same timetable, a 2 GiB limit and four clients making 32 PONG
-  requests without vias, peak process RSS fell from 1,569–1,571 to 1,227–1,235 MiB
-  in two runs each. The 440 serial answers matched both when changing the query
-  buffers and when serving the compact import with the regular server. This covered
-  788 itineraries and excluded `debugOutput` after checking the chosen algorithm.
-  Another 16 three-hour one-to-all queries matched on all 859,605 results. Median
-  serial plan time went from 788 to 991 ms in one run each on a shared host.
+- **Same answers:** with enough memory and time (180 s) all 125 are identical.
+- **2 GB is not enough for all of Europe.** Long trips then read the timetable from the disk
+  again and again (~100 GB for the 125 plans, before ~190 GB), and some hit the 20 s limit: 3 of
+  the 125 answers lost journeys (before: 10). At 3 GB all 125 are complete, asked one at a
+  time. Give it `MOTIS_MEMORY=4g`: the 125 plans touch 2.7 GB of `tt.bin`, and four clients
+  need 1.4 GB of heap next to it.
+- Reading `tt.bin` without read-ahead (`MADV_RANDOM`) is worse: at 2 GB 16 answers differ, and
+  plans between cities take 11 s (p50).
+- Long trips cost as much time as before in this first version: the search spreads over large parts
+  of the network. The search by time below is for them.
 
-**Mixed traffic remains unproven.** With four clients and the usual 20-second limit,
-the original differed from its serial reference on 4, 1 and 2 of 56 answers across
-three runs. The via-count build differed on 3, 1 and 1. A search can time out between
-interval extensions and still return HTTP 200 with fewer journeys. At a diagnostic
-180 seconds both matched all 56. Keep the options off until the actual feed mix,
-including optional fields and realtime, passes at the normal limits.
+On a small timetable (DE, NL, LU and CH, 669,000 stops, `tt.bin` 1.5 GB) they save memory and
+time. Both servers on one GitHub runner, 2 GB and one CPU each, huge pages on like on the
+server, asked in turns (220 plans, 160 departure boards, 204 trips; 2026-12-24). None of the
+440 plans took over 10 % and 50 ms more:
 
-### Repeating the checks
+| | before | now | same answers |
+|---|---|---|---|
+| Plan p50 / p95, no realtime | 620 / 2,048 ms | **142 / 1,545 ms** | 584 of 584 |
+| Plan p50 / p95, with realtime | 579 / 2,023 ms | **189 / 1,693 ms** | 581 of 581 |
+| CPU time, all plans / longest twentieth, no realtime | | −49 % / −27 % | |
+| CPU time, all plans / longest twentieth, with realtime | | −39 % / −22 % | |
+| 120 plans from four clients, without / with realtime | 53.5 / 51.9 s | **31.4 / 32.4 s** | 240 of 240 |
+| Highest heap, without / with realtime | 374 / 476 MiB | **210 / 342 MiB** | |
 
-On a build host, run `scripts/data/build-transit-motis.sh` with the chosen settings.
-Use isolated imports with identical feed paths, first day and options. For query tests
-serve the same import. For loader tests serve both imports with the regular server.
-Use one private server at a time, with realtime off and a fresh output directory per run.
-Set `API` to its URL ending in `/api`, `DATA` to the directory containing
-`timetable_metrics.json` and `DE` and `LU` to the GTFS zips or unpacked feeds.
+### Search by time first, then back
+
+A search used to look up to five days ahead, round by round (one more line each), until it knew its first
+arrival, and spread over the whole network meanwhile. Now, for each start time:
+
+1. **By time:** when can one be there at the earliest, with any number of lines? This search goes through the
+   stops in the order in which one reaches them, like a clock, and stops when it gets to the destination. It
+   never looks further ahead than needed.
+2. **Back:** from that arrival it searches by rounds back to the start: with how few lines, and who leaves last?
+   The times of step 1 keep it on the stops that one can reach in time.
+3. **Fewer lines:** slower connections with fewer changes get a search of their own, only where one is possible.
+
+When there is a long wait on the way (the last train is gone), step 1 would spread over the whole network until the
+morning. So it stops now and then and searches back from the next vehicles that get to the destination, with a
+limited amount of work: from a village in the morning that's quick. If nothing goes for a day or longer (a holiday),
+one search by rounds that ends with the next vehicle tries the same from the front. If no search back finds
+anything (too many lines for the query's `maxTransfers`), the old full search runs.
+
+The next start time goes on from what is known: whoever starts later isn't there earlier. That's not true for
+walks and rides to a stop that change with time (`td_start_`, `td_dest_`; our apps send none), so searches with
+those don't do this.
+
+Earlier pages of a "depart at" search and later pages of an "arrive by" one work differently: MOTIS
+runs nigiri's range search for them, which goes through the departures one by one. For the first one
+it tries short time limits: twice the lower bound of the travel time plus an hour, then three times as much,
+after a day the full limit. If no vehicle gets to the destination within the longest travel time (a village with only
+a school bus, in the holidays), it skips the departure. Searches with a station on the way (`via`) or with
+nigiri's wheelchair profile use none of this.
+
+Measured on one GitHub runner against the image before it (2026-12-24), today's countries with and without France's
+timetables, three CPUs per server, p50 / p95. "Slow" are ten questions chosen because they were slow:
+
+| | without France, before | now | with France, before | now |
+|---|---|---|---|---|
+| in a city (40) | 21 / 163 ms | 27 / 203 ms | 24 / 176 ms | 30 / 236 ms |
+| 30–300 km (40) | 241 / 1,215 ms | **204 / 524 ms** | 270 / 1,263 ms | **227 / 599 ms** |
+| 300–900 km (40) | 654 / 2,276 ms | **436 / 1,264 ms** | 733 / 2,464 ms | **511 / 1,369 ms** |
+| slow, depart at (10): p50 / highest | 1.6 / 3.0 s | **1.1 / 2.1 s** | 2.0 / 3.5 s | **1.3 / 2.5 s** |
+| slow, arrive by (10): p50 / highest | 0.7 / 1.4 s | **0.6 / 1.0 s** | 0.9 / 1.5 s | **0.6 / 1.0 s** |
+| all 140 from four clients | 35.4 s | **22.3 s** | 42.8 s | **27.3 s** |
+| highest heap | 236 MiB | 255 MiB | 279 MiB | 320 MiB |
+
+- **Same answers:** all 280 are identical, and with France also the 140 with (saved) live data.
+- **Trips in a city** take 6 ms longer (p50): the search by time and the one back are two searches instead of one.
+  The slowest city trip takes 1.2 s instead of 1.8 s.
+- **Hard cases** (40 questions each with France: at night, the last connection, arrive-by, villages, holidays, wheelchair,
+  park and ride, long walks, `via`, one connection only, two pages later and two earlier): all 440 answers are identical.
+  Each kind needs less CPU in total, from 7 % less (one connection only) to 50 % (villages). 44 of the 440 cost over 10 % and
+  50 ms more, at worst 0.4 s.
+- **Still slow:** `via` (p95 5.2 s) and earlier and later pages (9.8 s for the slowest of the four pages, p95).
+
+The CPU work alone, from nigiri's own benchmark, which counts the same instructions on every run (24 trips each, in
+today's countries, with France, walks at both ends):
+
+| Instructions | before | now |
+|---|---|---|
+| in a city | 6.2 G | 6.2 G |
+| 30–300 km | 55 G | **38 G** |
+| 300–900 km | 177 G | **91 G** |
+
+Time gains less than instructions: the search by time jumps around in memory more.
+
+The random questions on small timetables never get to the search for days without service: it needs more work done
+first than they have. It was tested with those limits set to nearly zero (30,000 such searches, same answers).
+
+Look at this again after changing `raptor.h`: asking for the lower bound at every departure in
+`get_earliest_transport` cost up to 10 % more than it saved.
+
+`nigiri-search.patch` replaces the earlier `nigiri-raptor.patch` (buffers by the number of
+via stops), which had stayed off because mixed requests lost journeys at the usual timeout.
+
+Nigiri's own tests pass with all patches (300, on the CPU; the CUDA code only follows the
+changed types and wasn't compiled). The patches add tests of their own: the lower bounds
+against the full search on 200 random graphs, the prefilled memory, the changed operating
+days, that a search leaves out the stops that became too late (it counts the lines), and
+both searches as they are now against the range search without all this on 300 random timetables.
+Many of those are busy, with slow and fast lines and walks between the same stops, or need many lines: first
+versions lost journeys only there.
+
+The new search is also for the foot profile, which has the [walks between
+stops](#walks-between-stops) that our plans ask for. Half of the random questions use it. On the real
+timetable with 350,000 walks, 254 questions with them (depart at, arrive by, night, a holiday, a
+4-hour window) got the answers of MOTIS without the search patches, in about half the time.
+
+**One intended difference:** with a walk profile other than the default one (`useRoutedTransfers`)
+and realtime data, the old search stopped riding a live trip at the
+first stop that it thought had no way to the destination. It judged that by the default walks, so
+it could miss a connection. The new one finds it.
+
+## Optional build: compact import
+
+`MOTIS_COMPACT_IMPORT=1` (off by default) allocates GTFS Flex, frequency, stay-seated and
+ticketing fields on demand and releases intermediate times and trip lookups after their last
+use. It adds `-compact` to the image tag and to `data/transit/motis-src`; use a separate
+directory when overriding `MOTIS_SRC`. The timetable format is the same.
+
+Germany and Luxembourg, 16 December 2026 (MOTIS 2.11.4, DELFI and ATP, 60 days, before the
+ticketing backport; three CPUs, 6,400 MiB, no swap): peak anonymous memory sampled every
+200 ms fell from 4,520–4,561 to 3,660–3,679 MiB in two runs each. At 4 GiB the compact
+import finished and the kernel killed the control. The imports matched on 104 logical
+fields, feed metrics and ten shape files, and gave the same 440 answers. Even control
+imports can differ in binary layout.
+
+## Repeating the checks
+
+Serve the same import with both images, one private server at a time, with realtime off (or
+with saved copies of the realtime feeds) and a fresh output directory per run. For a changed
+importer, serve both imports with the same image. Set `API` to the server's URL ending in
+`/api`, `DATA` to the directory containing `timetable_metrics.json` and `DE` and `LU` to
+the GTFS zips or unpacked feeds.
 
 ```bash
 bench=scripts/data/bench-transit.py
@@ -119,12 +260,10 @@ done
 cmp "$OUT/mixed-1.json" "$OUT/mixed-4.json"
 ```
 
-Check each build against its own single-client reference as above. Then run
-`"$bench" compare "$A/serial" "$B/serial"` and `cmp "$A/mixed-4.json" "$B/mixed-4.json"`
-on the two output directories. Check interval extensions, cursors and itinerary hashes
-in the details files for differences. Repeat with `--profile pong` on fresh servers
-for the no-via comparison. The patches add `raptor_state.requested_vias` and
-`gtfs.optional_ticketing_keeps_stop_positions` to Nigiri's `nigiri-test` target.
+Then run `"$bench" compare "$A/serial" "$B/serial"` and
+`cmp "$A/mixed-4.json" "$B/mixed-4.json"` on the two output directories. A search that runs
+into the time limit (20 s) between interval extensions still returns HTTP 200, with fewer
+journeys: check interval extensions, cursors and itinerary hashes in the details files.
 
 ## Upstream PR draft
 

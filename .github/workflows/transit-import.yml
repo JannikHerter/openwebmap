@@ -13,7 +13,8 @@ name: Transit import
 # (user@host) and TRANSIT_UPLOAD_KNOWN_HOSTS (the box's host key line), and the secret
 # TRANSIT_UPLOAD_KEY in the environment transit-upload (deployments from main only). Until
 # TRANSIT_UPLOAD_TARGET is set, the schedule doesn't run (the box still imports itself).
-# A pull request that changes the import runs it too, without the upload.
+# A pull request that changes the import runs it too, without the upload, once it has the
+# `ready-to-merge` label (before that: Run workflow on its branch, which doesn't upload either).
 
 on:
   schedule:
@@ -36,11 +37,13 @@ on:
         type: boolean
         default: false
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
     paths:
       - .github/workflows/transit-import.yml
       - scripts/ci/runner-swap.sh
       - scripts/ci/runner-disk.sh
       - scripts/ci/smoke-transit-ticketing.py
+      - scripts/ci/smoke-transit-walks.py
       - scripts/data/build-transit-motis.sh
       - scripts/data/download-transit.sh
       - scripts/data/import-transit.sh
@@ -56,6 +59,7 @@ on:
       - scripts/data/transit-prepare-feed.py
       - scripts/data/transit-occupancy.py
       - scripts/data/transit-store.py
+      - scripts/data/transit-walks.py
       - scripts/data/upload-transit.sh
 
 permissions:
@@ -67,7 +71,13 @@ defaults:
 
 # (for the whole run, so a backup's "due" asks only once the run before it has finished)
 concurrency:
-  group: transit-import-${{ github.ref }}
+  # A pull request's run that skips its jobs (the `if:` of the first one, keep the two alike) has a
+  # group of its own, as in web-e2e.yml: it must not cancel one that builds.
+  group: >-
+    transit-import-${{ (github.event_name != 'pull_request'
+    || (github.event.action == 'labeled' && github.event.label.name == 'ready-to-merge')
+    || (github.event.action != 'labeled' && contains(github.event.pull_request.labels.*.name, 'ready-to-merge')))
+    && github.ref || github.run_id }}
   # (a new push to a pull request replaces its running import; the daily runs wait)
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
@@ -76,7 +86,11 @@ jobs:
   # uploaded since 05:00 UTC (the monitor's day); a run from the Actions tab or a pull request
   # always does
   due:
-    if: github.event_name != 'schedule' || vars.TRANSIT_UPLOAD_TARGET != ''
+    if: >-
+      (github.event_name != 'schedule' || vars.TRANSIT_UPLOAD_TARGET != '') &&
+      (github.event_name != 'pull_request' ||
+      (github.event.action == 'labeled' && github.event.label.name == 'ready-to-merge') ||
+      (github.event.action != 'labeled' && contains(github.event.pull_request.labels.*.name, 'ready-to-merge')))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -145,7 +159,7 @@ jobs:
         with:
           path: motis.tar
           key: transit-motis-${{ hashFiles('scripts/data/build-transit-motis.sh', 'scripts/data/transit-motis/*.patch') }}
-      - name: Load or build MOTIS and check GTFS ticketing
+      - name: Load or build MOTIS and check GTFS ticketing and walks
         run: |
           if [[ '${{ steps.motis.outputs.cache-hit }}' == true ]]; then
             docker load -i motis.tar
@@ -154,6 +168,7 @@ jobs:
             docker save -o motis.tar "$MOTIS_IMAGE"
           fi
           python3 -I scripts/ci/smoke-transit-ticketing.py
+          python3 -I scripts/ci/smoke-transit-walks.py
       - if: steps.motis.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -174,7 +189,15 @@ jobs:
       # nothing for a few countries; for hundreds of feeds a compressed disk
       - name: Room for the unpacked feeds
         run: scripts/ci/runner-disk.sh
-      - name: Import
+      # the walks between stops that earlier runs asked for (the last step). Without them the
+      # import works too, with fewer connections
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: data/transit/walks.txt
+          key: transit-walks-${{ github.run_id }}
+          restore-keys: transit-walks-
+      - id: imported
+        name: Import
         run: |
           # (without MOTIS' progress bars, as on the box)
           scripts/data/import-transit.sh build 2>&1 | stdbuf -oL tr '\r' '\n' |
@@ -214,6 +237,20 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 -I scripts/data/transit-store.py save
+      # asks our own server for the walks this import lacked, for tomorrow's: after the upload,
+      # so that doesn't wait. Two at a time (some 25 a second) for a quarter of an hour in the
+      # first days, then a few seconds a day. (Pull requests don't ask it)
+      - id: walks
+        if: ${{ !cancelled() && steps.imported.outcome == 'success' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
+        env:
+          TRANSIT_WALKS_URL: https://openwebmap.org/api/route
+          TRANSIT_WALKS_MINUTES: 15
+        run: scripts/data/import-transit.sh walks
+      - if: ${{ !cancelled() && steps.walks.outcome == 'success' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: data/transit/walks.txt
+          key: transit-walks-${{ github.run_id }}
       - if: steps.report.outputs.look != '0'
         run: |
           echo "::error::feeds need a look (too old, or many failed at once), see the summary: $(paste -sd ' ' data/transit/build/data/.stale-feeds)"

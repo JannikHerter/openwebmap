@@ -9,8 +9,8 @@ Its differentiator is **live traffic from public open-data feeds**: road-authori
 (DATEX II national access points, motorway operators) is matched onto the OSM road network
 and fed into the router, so routes avoid closures and jams.
 
-Current region: **Germany, Netherlands, Belgium, Luxembourg, Austria, Switzerland,
-Liechtenstein, France, Monaco, Denmark, Czechia, Slovenia** (see `scripts/data/regions.sh`).
+Current region: **48 countries of Europe**, all but Belarus, Georgia, Russia, Türkiye and Ukraine
+(see `scripts/data/regions.sh` and docs/rollout-europe.md#which-countries).
 
 ## Repository layout
 
@@ -88,6 +88,7 @@ scripts/data/import-geocoder.sh # (re)build only the search index (data/geocoder
 scripts/data/build-shields.sh   # the road shields' tiles from the basemap (download.sh tiles runs it)
 scripts/data/refresh-transit.sh # public transport timetables: download + import (daily: install-transit-timer.sh)
 node scripts/data/transit-credits.ts   # the publishers the apps credit, after a change of transit-feeds.jsonl or of `TIMETABLES` in regions.sh
+node scripts/data/terrain-credits.ts   # the terrain's publishers on the legal pages, after a Mapterhorn release (download-terrain.sh warns)
 scripts/data/build-offline.sh   # the regions the Android app downloads for offline use (map, routing, search)
 node scripts/data/time-zones.ts <zip>   # the time zone borders of web, services and Android, when a border or a country's clock changes (docs/data-sources/time-zones.md)
 pnpm --filter @openwebmap/geocoder test:rust   # the geocoder's Rust unit tests (in Docker)
@@ -234,9 +235,9 @@ then every thread pays for reruns and a fix of its own.
   advisory) times the PR's build against main's on one runner and fails when it is clearly
   slower. Its summary has the table (docs/development.md#measuring-speed). CI's `android-perf` job ("Android speed",
   `android-perf.yml`, advisory) does the same for the Android app's host benchmarks of
-  `core/` (docs/android-performance.md#on-ci-the-android-perf-job). Both run only on PRs with
-  the `perf` label: add it when the change could affect speed, not by default (CI runs 20 jobs
-  at once, docs/development.md#ci-runners).
+  `core/` (docs/android-performance.md#on-ci-the-android-perf-job). Both run when
+  a PR gets the `perf` label, not on pushes: add it when the change could affect speed, not by
+  default (CI runs 20 jobs at once, docs/development.md#ci-runners).
 - In dev builds of the web app the map instance is available as `window.__owmMap` for debugging.
 - Transit service: compare plans with the old setup on the same data before changing how
   walks or rides are computed (`docs/data-sources/transit.md#streets`): per-stop walking
@@ -272,7 +273,8 @@ then every thread pays for reruns and a fix of its own.
 
 ## Merging
 
-The UI tests (`web-e2e`, `android-ui`) run once per pull request, not on every push. When the
+The UI tests (`web-e2e`, `android-ui`) and the trial builds of the data scripts
+(`region-data`, `transit-import`, `dev-routing`) run once per pull request, not on every push. When the
 change is finished and reviewed, set `gh pr edit <n> --add-label ready-to-merge`: the ones for
 the files you changed start, and start again on every later push. **Don't merge before they
 have finished on the last commit**, and explain or fix each failure: they aren't required, so

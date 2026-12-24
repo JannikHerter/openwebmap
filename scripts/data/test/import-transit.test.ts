@@ -101,6 +101,25 @@ describe("memory_limit", () => {
   });
 });
 
+it("tells MOTIS whose copy of a trip in two files stays", () => {
+  const run = script.match(/^run_import\(\) \{[^\n]*\n[\s\S]*?\n\}\n/m)?.[0] ?? "";
+  mkdirSync(join(dir, "build/data"), { recursive: true });
+  const { stdout } = spawnSync(
+    "bash",
+    [
+      "-euc",
+      `T="$1" MEM=none STREET_GRAPH=0 IMPORT_NAME=x MOTIS_IMAGE=x TRANSIT_KEEP=(de ch)
+      memory_limit() { :; }
+      docker() { [[ $1 != run ]] || { printf '%s|' "$@" >&3; exit 1; }; }
+      exec 3>&1; ${run}run_import config.yml`,
+      "_",
+      dir,
+    ],
+    { encoding: "utf8" },
+  );
+  expect(stdout).toContain("|-e|NIGIRI_MERGE_KEEP=de ch|x|/motis|import|");
+});
+
 describe("feed_that_failed", () => {
   const failed = script.match(/^feed_that_failed\(\) \{\n[\s\S]*?\n\}\n/m)?.[0] ?? "";
   /** What it says for this log of MOTIS (none: the import wrote no log). */

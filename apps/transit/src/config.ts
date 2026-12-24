@@ -62,6 +62,11 @@ export const config = {
    */
   rtFeeds: env("TRANSIT_RT_FEEDS_FILE", ""),
   /**
+   * Folder for the relay's copies of those feeds, for one service alone: in a volume they
+   * outlive the container, so MOTIS has live data right after an update. Empty: in /tmp.
+   */
+  rtDir: env("TRANSIT_RT_DIR", ""),
+  /**
    * Seconds between two requests to one realtime publisher (more after errors), at most: one
    * with many feeds is asked more often, one in transit-hosts.json as said there; ≥ 5.
    */

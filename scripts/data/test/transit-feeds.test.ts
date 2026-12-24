@@ -42,6 +42,7 @@ interface Feed {
   rail_class?: string;
   rail_name?: string;
   trip_transfers?: "drop";
+  filler_transfer?: number;
   bus_class?: string;
   headsigns?: string;
   rt?: string[];
@@ -88,22 +89,30 @@ describe("transit-feeds.jsonl", () => {
     }
   });
 
-  it("gives the region today's four feeds, Czechia's three and Slovenia's", () => {
+  it("gives the region the feeds of the countries with a timetable", () => {
+    // (a copy: in the checkout the options also depend on the timetables downloaded there)
+    for (const f of ["transit-feeds.sh", "transit-feeds.jsonl", "regions.sh"]) {
+      copyFileSync(join(SCRIPTS, f), join(root, "scripts/data", f));
+    }
     const sh = execFileSync(
       "bash",
       [
         "-c",
         `source "$1/transit-feeds.sh"; printf '%s\\n' "\${TRANSIT_FEEDS[@]%%|*}" "\${TRANSIT_RT_FEEDS[@]%%|*}" "prepare \${#TRANSIT_PREPARE[@]}"`,
         "_",
-        SCRIPTS,
+        join(root, "scripts/data"),
       ],
       { encoding: "utf8", env: { PATH: process.env.PATH } },
     );
     // (France's 376 files and their realtime apart)
     const ids = sh.trim().split("\n");
-    expect(ids.filter((id) => !id.startsWith("fr-"))).toEqual(
-      "de nl lu ch cz-brno cz-pid cz-pmdp si-nap de nl nl nl".split(" ").concat("prepare 24"),
-    );
+    expect(ids.filter((id) => !id.startsWith("fr-"))).toEqual([
+      ..."de nl lu ch al-tirana cy-famagusta cy-intercity cy-larnaca cy-limassol".split(" "),
+      ..."cy-nicosia cy-pafos cy-pame-express cz-brno cz-pid cz-pmdp hr-zagreb is".split(" "),
+      ..."lv-vivi rs-beograd rs-beograd-suburban rs-nis si-nap sk-bratislava".split(" "),
+      ..."de nl nl nl".split(" "),
+      "prepare 37",
+    ]);
     expect(ids.filter((id) => id.startsWith("fr-")).length).toBeGreaterThan(300);
     for (const id of ["de", "nl", "lu", "ch"]) {
       expect(feeds.find((f) => f.id === id)?.required, id).toBe(true);
@@ -131,6 +140,33 @@ it("takes the coaches across borders only where the countries have eu, as coache
   // whose trips the country's own file then leaves out
   expect(out).toMatch(/^prepare a\|--drop-agency\|C-de\nprepare a\|--drop-line\|D@Kehl$/m);
   expect(out).toMatch(/^prepare c\|--bus-class\|200\nprepare c\|--headsigns\|none$/m);
+});
+
+it("leaves another feed's trips out only while the file that has them too goes on", async () => {
+  list({ id: "a", required: true }, { id: "b", replaces_lines: { a: ["D@Kehl"] } });
+  const on = async (st: object, file: boolean) => {
+    mkdirSync(feedDir(), { recursive: true });
+    writeFileSync(join(feedDir(), "state.json"), JSON.stringify(st));
+    rmSync(join(feedDir(), "b.gtfs.zip"), { force: true });
+    if (file) writeFileSync(join(feedDir(), "b.gtfs.zip"), "");
+    const { out } = await run(["shell"], { OWM_TODAY: "2026-12-24" });
+    // a country's main file keeps its copies
+    expect(out).toMatch(/^keep a$/m);
+    expect(out).not.toMatch(/^keep b$/m);
+    return out.includes("prepare a|--drop-line|D@Kehl");
+  };
+  expect(await on({ b: { last_day: "2027-01-07" } }, true)).toBe(true);
+  expect(await on({ b: { last_day: "2027-01-06" } }, true)).toBe(false);
+  expect(await on({ b: { last_day: "2027-06-01" } }, false)).toBe(false);
+  expect(await on({ b: { error: "404" } }, false)).toBe(false);
+  // it begins only tomorrow, or most of its trips end in four days
+  const long = { first_day: "2026-12-24", last_day: "2027-06-01", from: "2026-12-24" };
+  expect(await on({ b: { ...long, trips: Array(60).fill(500) } }, true)).toBe(true);
+  expect(await on({ b: { ...long, first_day: "2026-12-25" } }, true)).toBe(false);
+  const fades = Array.from({ length: 60 }, (_, i) => (i < 3 ? 500 : 20));
+  expect(await on({ b: { ...long, trips: fades } }, true)).toBe(false);
+  // nothing downloaded here: the list alone
+  expect(await on({}, false)).toBe(true);
 });
 
 it("leaves out the feeds that wait for an answer, until it is a yes", async () => {

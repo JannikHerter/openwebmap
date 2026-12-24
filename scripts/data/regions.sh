@@ -21,6 +21,42 @@ mc
 dk
 cz
 si
+ad
+al
+ba
+bg
+cy
+ee
+es
+fi
+fo
+gb
+gg
+gi
+gr
+hr
+hu
+ie
+im
+is
+it
+je
+lt
+lv
+md
+me
+mk
+mt
+no
+pl
+pt
+ro
+rs
+se
+sk
+sm
+va
+xk
 "
 # The served countries whose timetables (transit-feeds.jsonl) the daily import takes. A list of its
 # own, because every feed makes every trip search slower, also the ones elsewhere: add countries
@@ -29,7 +65,7 @@ si
 # "eu" is one of them: the coaches across borders (FlixBus, BlaBlaCar Bus), in all of Europe. They
 # come in with the first import after it is added here.
 # TRANSIT_COUNTRIES="de fr" previews another set.
-TIMETABLES="de nl be lu at ch li cz fr sk si hr rs bg al lt lv is cy"
+TIMETABLES="de nl be lu at ch li cz fr sk si hr rs al lv is cy"
 # Every country of Europe that Geofabrik and Photon have, one per line:
 #
 #   ISO code | OSM relation | Geofabrik extract | Photon dump | west,south,east,north

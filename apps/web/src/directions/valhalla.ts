@@ -11,6 +11,7 @@ import {
 import { REQUEST_TIMEOUT_MS, savesData, slowConnection, withTimeout } from "../lib/http.ts";
 import { speechLocale, tSpeech } from "../lib/i18n.ts";
 import { type CountryAt, loadCountryAt } from "../lib/region.ts";
+import { drivesOnLeft, signsInMph } from "../lib/roadRules.ts";
 import { servedRegion } from "../lib/servedRegion.ts";
 import { loadZones } from "../lib/zone.ts";
 import type { TransitTime } from "../state.tsx";
@@ -28,7 +29,7 @@ import type { CarFuel } from "./fuel.ts";
 import { DEFAULT_HIKE_DIFFICULTY, type WalkType } from "./hiking.ts";
 import { isArrival } from "./maneuvers.ts";
 import { adjustMotorwayTime } from "./motorway.ts";
-import { MISSED_STOP_M, post } from "./routeDetails.ts";
+import { CUT_OFF_M, MISSED_STOP_M, post } from "./routeDetails.ts";
 import { fetchLiveTimeS } from "./routeTraffic.ts";
 import { SharedSearch } from "./sharedSearch.ts";
 
@@ -171,9 +172,18 @@ export interface Maneuver {
   beginShapeIndex: number;
   endShapeIndex: number;
   roundaboutExit?: number;
+  /** Where people drive on the left: roundabouts go clockwise. */
+  driveOnLeft?: boolean;
   sign?: ManeuverSign;
   /** On a motorway (Valhalla's `highway`). */
   highway?: boolean;
+}
+
+type MphStretches = Array<[from: number, to: number]>;
+
+/** Whether the signs say miles per hour on the shape's segment that starts at `index`. */
+export function mphAt(stretches: MphStretches | undefined, index: number): boolean {
+  return !!stretches?.some(([from, to]) => index >= from && index < to);
 }
 
 export interface Route {
@@ -202,6 +212,8 @@ export interface Route {
   crossesBorder: boolean;
   /** The countries it goes through ("de"), if the router says. */
   countries?: string[];
+  /** Where the signs say miles per hour: stretches of the shape, by index. */
+  mph?: MphStretches;
   /**
    * Part of the route is closed to cars at the chosen time (a pedestrian zone with delivery
    * hours): this is the route outside those hours.
@@ -425,7 +437,7 @@ function routeSummary(trip: ValhallaTrip) {
 }
 
 /** The countries' borders, for trips on which the graph leaves a country blank. Without them the
- * route lacks its border note. */
+ * route lacks its border note, and turns there count as driven on the right. */
 async function bordersFor(trips: (ValhallaTrip | undefined)[]): Promise<CountryAt | undefined> {
   const blank = trips.some((trip) =>
     // `toRoute` reports an answer without legs
@@ -438,25 +450,27 @@ async function bordersFor(trips: (ValhallaTrip | undefined)[]): Promise<CountryA
 const STRETCH_SAMPLES = 40;
 
 /**
- * Some graphs leave a country blank (Austria on Zürich–Bregenz): the countries of the stretches
- * without one, from the borders. A stretch is in one country, so the one most of it is in:
- * right at a border a few points can come out on the wrong side.
+ * The countries along a leg, each from a point of its shape on (undefined: not known). Some
+ * graphs leave a country blank (Austria on Zürich–Bregenz): that stretch is looked up in the
+ * borders. A stretch is in one country, so the one most of it is in: right at a border a few
+ * points can come out on the wrong side.
  */
-function unnamedCountries(
+function countriesAlong(
   summary: LegSummary | undefined,
   points: LngLat[],
-  countryAt: CountryAt,
-): string[] {
-  const admins = summary?.admins;
-  if (!admins?.some((a) => !a.country_code)) return [];
-  const found: string[] = [];
+  countryAt?: CountryAt,
+): Array<{ start: number; country: string | undefined }> {
+  const admins = summary?.admins ?? [];
+  const found: Array<{ start: number; country: string | undefined }> = [];
   const crossings = summary?.admin_crossings ?? [];
   for (let i = 0; i <= crossings.length; i++) {
     const entry = crossings[i - 1];
     const exit = crossings[i];
     const admin = admins[entry?.to_admin_index ?? exit?.from_admin_index ?? 0];
-    if (!admin || admin.country_code) continue;
     const start = entry?.end_shape_index ?? 0;
+    const stretch = { start, country: admin?.country_code.toLowerCase() || undefined };
+    found.push(stretch);
+    if (!countryAt || !admin || admin.country_code) continue;
     const end = exit?.begin_shape_index ?? points.length - 1;
     if (start < 0 || end >= points.length) continue;
     const step = Math.max(1, Math.floor((end - start) / STRETCH_SAMPLES));
@@ -466,7 +480,7 @@ function unnamedCountries(
       if (code) count.set(code, (count.get(code) ?? 0) + 1);
     }
     const [most] = [...count].sort((a, b) => b[1] - a[1]);
-    if (most) found.push(most[0]);
+    if (most) stretch.country = most[0];
   }
   return found;
 }
@@ -474,6 +488,7 @@ function unnamedCountries(
 function toRoute(trip: ValhallaTrip, id: string, costing: string, countryAt?: CountryAt): Route {
   const shape: LngLat[] = [];
   const maneuvers: Maneuver[] = [];
+  const mph: MphStretches = [];
   // All areas visited, including trips that leave a country and come back.
   const countries = new Set(
     trip.legs
@@ -485,8 +500,12 @@ function toRoute(trip: ValhallaTrip, id: string, costing: string, countryAt?: Co
     const lastLeg = legIndex === trip.legs.length - 1;
     const offset = shape.length > 0 ? shape.length - 1 : 0;
     const points = appendLeg(shape, leg.shape);
-    if (countryAt)
-      for (const code of unnamedCountries(leg.summary, points, countryAt)) countries.add(code);
+    const along = countriesAlong(leg.summary, points, countryAt);
+    for (const [i, { start, country }] of along.entries()) {
+      if (country) countries.add(country);
+      if (signsInMph(country))
+        mph.push([start + offset, (along[i + 1]?.start ?? points.length - 1) + offset]);
+    }
     if (!leg.maneuvers) throw new RoutingError("route missing instructions", false);
     for (const m of leg.maneuvers) {
       const maneuver: Maneuver = {
@@ -506,6 +525,9 @@ function toRoute(trip: ValhallaTrip, id: string, costing: string, countryAt?: Co
       if (m.verbal_post_transition_instruction)
         maneuver.verbalPost = m.verbal_post_transition_instruction;
       if (m.roundabout_exit_count) maneuver.roundaboutExit = m.roundabout_exit_count;
+      // a stretch nobody knows the country of (the British bases on Cyprus) keeps to the last one's side
+      if (drivesOnLeft(along.findLast((s) => s.country && s.start <= m.begin_shape_index)?.country))
+        maneuver.driveOnLeft = true;
       const sign = toSign(m.sign);
       if (sign) maneuver.sign = sign;
       // the end of a leg before the last is a stop, not "you have arrived at your destination"
@@ -548,6 +570,7 @@ function toRoute(trip: ValhallaTrip, id: string, costing: string, countryAt?: Co
     hasToll: !!trip.summary.has_toll,
     crossesBorder: countries.size > 1,
     ...(countries.size && { countries: [...countries] }),
+    ...(mph.length && { mph }),
     hasHighway: !!trip.summary.has_highway,
     hasFerry: !!trip.summary.has_ferry,
     via,
@@ -708,7 +731,7 @@ function dateTime(when: TransitTime | undefined, waypoints: LngLat[]) {
  * ride at a time on openwebmap.org (2026-12-21): 3 s for 130 km, 7 to 13 s for 150 to 255 km,
  * 13 to 16 s for 294 km, and longer while others search. The usual deadline ended those rides
  * with "Try again", or left the Bike tab without its time. With the router's lower bounds
- * (ADR 0023) a ride takes a fraction of that, but may be three times as far.
+ * (ADR 0023) a ride takes a fraction of that, but may be half as far again.
  */
 const SLOW_SEARCH_M = 100_000;
 /** The longest ride took 16 s alone: nearly three times that. */
@@ -868,6 +891,33 @@ async function request(
       data.error_code === 154,
     );
   }
+  // The same closure can also come back as a route from the far side of it, without a word: the
+  // router moves a stop that hardly any roads can be reached from to the nearest road that leads on.
+  if (mode === "auto" && live && timed && untimedRetry && !extra.throughClosures) {
+    const missed = missedBy(waypoints, data.trip);
+    if (missed.some((m) => m >= CUT_OFF_M)) {
+      const through = await request(
+        waypoints,
+        mode,
+        options,
+        live,
+        detail,
+        withTimeout(signal, 5000),
+        when,
+        exclude,
+        timed,
+        false,
+        { ...extra, throughClosures: true },
+      ).catch(() => undefined);
+      signal?.throwIfAborted();
+      const reached = through?.trip && missedBy(waypoints, through.trip);
+      if (reached && missed.some((m, i) => m >= CUT_OFF_M && (reached[i] ?? m) <= m / 2)) {
+        // (the place card can't show the warning)
+        if (detail === "place") throw new RoutingError("No path", true);
+        return { ...through, passesClosure: true };
+      }
+    }
+  }
   // (not for estimates of the time, nor a long walk: a second search takes seconds there, and
   // never came out clean)
   const allowed = extra.maxBusyRoads;
@@ -1007,6 +1057,15 @@ async function busyRoads(
   };
   const legs = await Promise.all(trip.legs.map(inLeg));
   return legs.every((spots) => !!spots) ? legs.flat() : undefined;
+}
+
+/** How far from each stop the trip starts, stops or ends (straight line). */
+function missedBy(waypoints: LngLat[], trip: ValhallaTrip): number[] {
+  const lines = trip.legs.map((leg) => decodePolyline(leg.shape, 6));
+  return waypoints.map((stop, i) => {
+    const at = i === 0 ? lines[0]?.[0] : lines[i - 1]?.at(-1);
+    return at ? distanceM(stop, at) : 0;
+  });
 }
 
 /**
@@ -1226,7 +1285,7 @@ async function closuresToAvoid(
     for (const f of events?.features ?? []) {
       // only what the router would enforce then, not display-only reports
       if (!f.properties.routable || closures.has(String(f.properties.id))) continue;
-      if (!matches(f)) continue;
+      if (!matches({ ...f.properties, geometry: f.geometry })) continue;
       const found = closureSpots({ geometry: f.geometry });
       for (const [i, spot] of found.entries()) spots.set(`${f.properties.id}#${i}`, spot);
       if (found.length) {
@@ -1776,7 +1835,7 @@ async function roadsAlong(
  */
 const COSTING_LIMIT_M: Record<string, number | undefined> = {
   motor_scooter: 300_000,
-  bicycle: 1_000_000,
+  bicycle: 450_000,
   pedestrian: 300_000,
 };
 /**

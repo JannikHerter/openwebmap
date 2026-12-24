@@ -170,6 +170,13 @@ class FakeHttp(private val context: Context) : Http {
             path.startsWith("/api/places/v1/live/") ->
                 liveShared?.let { """{"iv":"${it.iv}","data":"${it.data}"}""" } ?: return HttpResponse(404, "")
             path == "/api/transit/v6/plan" && ("directModes" to "RENTAL") in query -> fixture("direct-rentals.json")
+            path == "/api/transit/v6/plan" && walkOnly && query.none { it.first == "pageCursor" } ->
+                org.json.JSONObject(fixture(transitPlan)).let {
+                    // the way on foot: the first connection's walk to the stop
+                    val trip = it.getJSONArray("itineraries").getJSONObject(0)
+                    trip.put("legs", org.json.JSONArray().put(trip.getJSONArray("legs").getJSONObject(0))).put("duration", 3993)
+                    it.put("itineraries", org.json.JSONArray()).put("direct", org.json.JSONArray().put(trip)).toString()
+                }
             path == "/api/transit/v6/plan" -> if (noTransitRoute) return HttpResponse(404, "") else fixture(transitPlan)
             // where Tours to a goal start: two stops an hour and a half's hike from it
             path == "/api/transit/v1/tour-starts" ->
@@ -177,7 +184,7 @@ class FakeHttp(private val context: Context) : Http {
             // the server names a publisher the app wasn't built with, and its page with all of them
             path == "/api/transit/v6/stoptimes" -> fixture("transit-stoptimes.json").replaceFirst(
                 "{",
-                """{"credits":{"timetables":[{"name":"DELFI e.V.","licence":"CC BY 4.0"},{"name":"SNCF","licence":"ODbL"}],"sharing":[],"page":"/api/transit/v1/credits"},""",
+                """{"credits":{"timetables":[{"name":"DELFI e.V.","licence":"CC BY 4.0"},{"name":"SNCF","licence":"ODbL"}],"realtime":[{"name":"DELFI e.V.","licence":"CC BY-SA 4.0"}],"sharing":[],"page":"/api/transit/v1/credits"},""",
             )
             // A short test run for the board's first S 12, with a call on each side of Köln Hbf.
             path == "/api/transit/v6/trip" && query.toMap()["tripId"] == "20261120_18:29_de_3485715792" ->
@@ -257,6 +264,10 @@ class FakeHttp(private val context: Context) : Http {
 
     @Volatile
     var transitPlan = "transit-plan.json"
+
+    /** No connection at the time asked for, only a way on foot; earlier and later pages have some. */
+    @Volatile
+    var walkOnly = false
 
     /** The parameters of each transit plan asked for, in order. */
     val planQueries = java.util.concurrent.CopyOnWriteArrayList<Map<String, String>>()

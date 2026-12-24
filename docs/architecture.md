@@ -74,6 +74,18 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   each road's live and usual speed (`edge.speeds_non_faded`: `current_flow` / `no_flow`,
   `src/directions/routeTraffic.ts`); stretches below 75 % of the usual speed are drawn
   yellow, orange or red over the route line.
+- **Cut off by a closure** (web and Android): when a live closure shuts the only road of a
+  village, Valhalla either finds no path or moves the trip's end, without a word, to the nearest
+  road from which 50 junctions can be reached (`minimum_reachability`), perhaps kilometres away.
+  So when a drive misses its start, a stop or its destination by 500 m or more, the app asks
+  once more with `ignore_closures`. If that comes at least twice as near, the closure is why: the
+  route goes through it and says that there is no way round, as after "no path"
+  (`passesClosure`). Otherwise the route stays, without a note: the rest is a walk. Why 500 m: of
+  1,500 trips to random spots within 2 km of a real closure (2026-12-24), 167 ended 200 m or
+  more away and 21 ended 500 m or more away. Those that a closure had moved by 200 to 500 m
+  mostly had an open road about as near as the closed one, where the way through the closure
+  would be worse. Closures of a trip planned ahead (`exclude_locations`) don't move an end:
+  there the router says "no path".
 - **Walking directions** favour footways, sidewalks and tracks over walking along a road
   (the wheelchair profile keeps its own defaults). Where that isn't enough, both clients look at
   the roads of each walk they get (`trace_attributes`, `busyRoads` in `valhalla.ts`) for
@@ -156,7 +168,7 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   "Speed of the cores"), so 15 s ended it with "Try again" or left the Bike tab without its
   time. Nearer trips and all car routes keep 15 s, so a lost connection shows as soon as ever.
   Only what nobody waits for (a tab's time, an extra alternative) gets 45 s from 40 km on, because
-  it may queue at the gateway first. A ride beyond 300 km (the limit is 1,000) is only asked for by
+  it may queue at the gateway first. A ride beyond 300 km (the limit is 450) is only asked for by
   the opened Bike tab: the tab shows no time before, and there are no extra alternatives. Android marks that with `BackgroundSearch` instead, and sends
   it in slots of its own, so that it can't keep the opened ride waiting on the phone either.
 - **Public transport** (`src/transit`) is a fourth travel mode: `motis.ts` calls MOTIS'

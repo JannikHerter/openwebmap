@@ -43,6 +43,27 @@ class TransitTest {
     }
 
     @Test
+    fun `the way on after a missed change, and the suggested trip unless the user prefers another`() {
+        val raw = lenientJson.decodeFromString<MotisPlanResponse>(fixture("transit/plan-koeln-duesseldorf.json"))
+        val (change, direct, later) = raw.itineraries
+        val ice = change.legs.last { it.tripId != null }
+        val missed = parseLeg(ice.copy(ifMissed = MotisIfMissed(risky = true, itinerary = later)))
+        assertEquals(IfMissed(risky = true, trip = parseItinerary(later)), missed.ifMissed)
+        assertEquals(IfMissed(risky = false, trip = null), parseLeg(ice.copy(ifMissed = MotisIfMissed())).ifMissed)
+        assertNull(parseLeg(ice).ifMissed)
+        val stranded = listOf("midnight", "night", "something new").map { parseLeg(ice.copy(ifMissed = MotisIfMissed(stranded = it))).ifMissed?.stranded }
+        assertEquals(listOf(Stranded.MIDNIGHT, Stranded.NIGHT, null), stranded)
+
+        val plan = parsePlan(raw.copy(itineraries = listOf(change, direct, later.copy(recommended = true))))
+        val search = TransitSearch(plan, plan.itineraries.first().start, arriveBy = false, fewerTransfers = false)
+        assertEquals(plan.itineraries[2], search.suggested)
+        assertNull(search.copy(fewerTransfers = true).suggested)
+        assertNull(TransitSearch(parsePlan(raw), 0, arriveBy = false, fewerTransfers = false).suggested)
+        // the departures of one connection share a card: it shows the suggested one
+        assertEquals(plan.itineraries[2], plan.itineraries.drop(1).preferredTrip(null))
+    }
+
+    @Test
     fun `only known second class forecasts on running rides`() {
         val ride = lenientJson.decodeFromString<MotisLeg>(
             """{"mode":"LONG_DISTANCE","secondClassDepartureForecast":"manySeatsAvailable"}""",
@@ -229,6 +250,26 @@ class TransitTest {
         assertEquals("2", platformOf("2", "1", "Bahnsteig Gleis 1"))
         assertEquals("4b", platformOf(null, "4b", null))
         assertNull(platformOf(null, null, null))
+    }
+
+    @Test
+    fun `leaves out the platform word the label adds`() {
+        fun shown(track: String) = platformOf(track, null, null)
+        for (track in listOf(
+            "Gl. 3", "Gl.3", "Gl 3", "Gl3", "GL. 3", "Gleis 3", "Bstg. 3", "BStg. 3",
+            "Pos. 3", "Stg.3", "Steig3", "Pl. 3", "Plattform 3",
+        )) assertEquals(track, "3", shown(track))
+        assertEquals("1a", shown("Gl.1a"))
+        assertEquals("8+9", shown("Pos. 8+9"))
+        assertEquals("O", shown("Gl. O"))
+        assertEquals("B", shown("Bussteig B"))
+        assertEquals("A", shown("Quai A"))
+        // other texts stay as they are
+        for (track in listOf("Gleis", "Gl-ZB", "Post", "PARKPL", "H.1", "Mast1", "SEV 2", "2 (U3)")) {
+            assertEquals(track, shown(track))
+        }
+        assertEquals("2", platformOf("Gl. 2", null, "Gleis 2+3"))
+        assertEquals("4", platformOf("Gl. 4", "Gl. 3", null))
     }
 
     @Test

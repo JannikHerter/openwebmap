@@ -45,7 +45,7 @@
 # router find long routes quickly. They belong to exactly this graph, so they are built with
 # it and swapped with it. Without them the router works as before, and refuses the routes that
 # would take it minutes (valhalla-limits.sh). So a failure here is only a warning: fix it, then
-# run `build-routing.sh bounds`.
+# run `build-routing.sh bounds`. LOWER_BOUNDS=0 leaves them for that command.
 #
 # Elevation (SRTM-based Skadi tiles, 1°×1°, from the public AWS "elevation-tiles-prod"
 # bucket) is stored in data/valhalla-elevation, outside the graph directory, so it survives
@@ -225,7 +225,7 @@ PY
   if [[ $elev_env == True ]]; then
     log "elevation: $(find "$ELEVATION/" -name '*.hgt' | wc -l) tiles, $(du -sh "$ELEVATION/" | cut -f1)"
   fi
-  build_bounds "$NEXT" || echo "WARNING: no lower bounds, long routes won't work — fix it, then run $0 bounds" >&2
+  [[ ${LOWER_BOUNDS:-1} == 0 ]] || build_bounds "$NEXT" || echo "WARNING: no lower bounds, long routes won't work — fix it, then run $0 bounds" >&2
   mv -T "$NEXT" "$READY"
   log "graph built in $(((SECONDS - started) / 60)) min"
 }
