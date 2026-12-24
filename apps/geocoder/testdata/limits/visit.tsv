@@ -567,7 +567,7 @@
 90823	/route/route	{"locations":[{"lat":50.94,"lon":6.96},{"lat":50.11,"lon":8.66}],"costing":"auto"}
 90823	/route/route	{"locations":[{"lat":50.94,"lon":6.96},{"lat":50.11,"lon":8.66}],"costing":"auto"}
 90823	/route/trace_attributes	12572
-90827	/route/route	{"locations":[{"lat":50.94,"lon":6.96},{"lat":50.11,"lon":8.66}],"costing":"bicycle"}
+90827	/route/route	{"locations":[{"lat":50.94,"lon":6.96},{"lat":50.11,"lon":8.66}],"costing":"bicycle","costing_options":{"bicycle":{"use_ferry":0.5,"bicycle_type":"Hybrid"}}}
 90828	/route/route	{"locations":[{"lat":50.94,"lon":6.96},{"lat":50.11,"lon":8.66}],"costing":"pedestrian"}
 90828	/archive	bytes=0-83639
 90828	/archive	bytes=0-83639

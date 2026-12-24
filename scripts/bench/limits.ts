@@ -26,9 +26,12 @@ const docker = (...args: string[]) => execFileSync("docker", args, { encoding: "
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 const ROUTER_PLACES = 6;
-/** What the script asks for in turn: a drive of 500 km, and a bike ride of 290. */
+/** What the script asks for in turn: a drive of 500 km, a bike ride of 290, and the same for a rider so slow that
+ * the router has no lower bounds for it (ADR 0023). */
 const FAR = { locations: [place(52.5, 13.4), place(48.1, 11.6)], costing: "auto" };
 const RIDE = { locations: [place(50.94, 6.96), place(48.78, 9.18)], costing: "bicycle" };
+const SLOW_RIDE = { ...RIDE, costing_options: { bicycle: { cycling_speed: 8 } } };
+const DEAR = [FAR, RIDE, SLOW_RIDE];
 const NEAR = { locations: [place(50.94, 6.96), place(50.73, 7.1)], costing: "auto" };
 function place(lat: number, lon: number) {
   return { lat, lon };
@@ -37,6 +40,7 @@ function place(lat: number, lon: number) {
 const HOLD = new Map([
   [JSON.stringify(FAR), 200],
   [JSON.stringify(RIDE), 3000],
+  [JSON.stringify(SLOW_RIDE), 13_000],
 ]);
 const TILE = 16_384;
 const ARCHIVE = 64 * 1024 * 1024;
@@ -140,13 +144,13 @@ async function run(limited: boolean) {
     }
     lines.push(`a tile: ${percentile(tiles, 0.5) / 1000} ms (median)`);
 
-    // 25 people behind one address, each doing what was recorded (apps/geocoder/testdata/limits)
+    // 20 people behind one address, each doing what was recorded (apps/geocoder/testdata/limits)
     const visits = ["visit", "bike", "drive"].map((file) =>
       readFileSync(`${root}/apps/geocoder/testdata/limits/${file}.tsv`, "utf8").trim().split("\n"),
     );
     const start = performance.now();
     const shared = Promise.all(
-      Array.from({ length: 25 }, async (_, person) => {
+      Array.from({ length: 20 }, async (_, person) => {
         const answers: Array<Promise<Answer>> = [];
         for (const line of visits[person % visits.length] ?? []) {
           const [at, what = "", detail = ""] = line.split("\t");
@@ -184,8 +188,8 @@ async function run(limited: boolean) {
     const got = new Map<number, number>();
     const script = Promise.all(
       Array.from({ length: 150 }, async (_, i) => {
-        for (let far = i % 2 === 0; !over; far = !far) {
-          const { status } = await ask("203.0.113.66", "/api/route/route", far ? FAR : RIDE);
+        for (let n = i; !over; n++) {
+          const { status } = await ask("203.0.113.66", "/api/route/route", DEAR[n % DEAR.length]);
           got.set(status, (got.get(status) ?? 0) + 1);
           // (a real one wouldn't wait: this keeps the machine free for the measurement)
           if (status !== 200) await sleep(100);
@@ -208,7 +212,7 @@ async function run(limited: boolean) {
     lines.push(`  after that: ${times(attack + 15_000, Number.POSITIVE_INFINITY)}`);
     lines.push(`the script got: ${[...got].map(([s, n]) => `${s}: ${n}`).join(", ")}`);
     const refused = crowd.filter((a) => a.status === 429).length;
-    lines.push(`25 people behind one address: ${crowd.length} requests, ${refused} refused`);
+    lines.push(`20 people behind one address: ${crowd.length} requests, ${refused} refused`);
     if (limited) {
       lines.push(
         `limits: ${docker("stats", "--no-stream", "--format", "{{.MemUsage}}", `${name}-limits`)}`,

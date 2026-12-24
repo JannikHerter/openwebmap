@@ -10,7 +10,7 @@
 7355	/route/trace_attributes	3808
 7360	/file
 7360	/route/trace_attributes	3750
-7360	/route/route	{"locations":[{"lat":50.94,"lon":6.96},{"lat":51.23,"lon":6.78}],"costing":"bicycle"}
+7360	/route/route	{"locations":[{"lat":50.94,"lon":6.96},{"lat":51.23,"lon":6.78}],"costing":"bicycle","costing_options":{"bicycle":{"use_ferry":0.5,"bicycle_type":"Hybrid"}}}
 7360	/route/route	{"locations":[{"lat":50.94,"lon":6.96},{"lat":51.23,"lon":6.78}],"costing":"pedestrian"}
 7370	/archive	bytes=0-83639
 7370	/archive	bytes=0-72554

@@ -35,13 +35,14 @@ Options looked at:
 
   | | at once | back per second | prices |
   |---|---|---|---|
-  | routing | 2,000 | 100 | a route 5, 10 across 300 km by car, 19 for 100 km by bike and 370 for 440 km, 30 for 100 km on foot; an area 10 per 15 min; a matrix 10 per 25 trips, times the distance; following a line 5 per 32 KB |
+  | routing | 3,000 | 100 | a route 5, 25 for 300 km by car, 19 for 100 km by bike and 370 for 440 km, 42 for 100 km on foot; an area 10 per 15 min; a matrix 10 per 25 trips, times the distance; following a line 5 per 32 KB |
   | search | 2,400 | 80 | 1 |
   | tiles | 10,000 | 200 | a tile 1, larger pieces 1 per MB, a whole archive 50 |
 
   A point of routing is about 20 ms of one thread of the router. By bike and on foot the work grows with the
-  area and not with the length, so the price does too ([measured](../research/2026-12-long-routes.md#times-bikes)). A question the service can't
-  read costs 200, so that there is no cheap way round the price.
+  area and not with the length, so the price does too ([measured](../research/2026-12-long-routes.md)). A ride that the router has no
+  [lower bounds](0023-lower-bounds-for-long-routes.md) for costs up to five times as much as others: one much slower or faster than usual, or weighed another
+  way. A question the service can't read costs 1,000, so that there is no cheap way round the price.
 - **Above that the answer is 429** with `Retry-After`, from the gateway, before the router hears of it. The
   apps say that there were too many requests from this connection, not that the service is down. Pieces of the
   map wait the time the server names and are then asked for again.
@@ -63,9 +64,10 @@ Options looked at:
 | | fullest bucket |
 |---|---|
 | one person who plans without a pause for an hour | 6 % (routing) |
+| one person who plans rides of 160 km without a pause for an hour | 13 % |
 | one person who drives with navigation and leaves the route again and again | 1 % |
-| 25 people behind one address who never pause | 30 % |
-| 30 people behind one address, all starting within a minute | 52 % |
+| 15 people behind one address who never pause | 23 % |
+| 20 people behind one address, all starting within a minute | 48 % |
 
 For comparison: in its busiest minute until now all of openwebmap.org together used about 15 points of routing per second.
 `scripts/bench/limits.ts` lets a script with 150 connections loose on the real gateway and the real service, in front of a
@@ -82,7 +84,7 @@ The script got 599 routes and 46,903 refusals, and none of the 25 people's 4,240
 0.49 ms without the question to the limits and 0.47 ms with it: no difference that can be measured.
 
 ## Consequences
-- A script still gets a lot: all of the router for its first seconds (2,000 points are 40 s of one thread), then a
+- A script still gets a lot: all of the router for its first seconds (3,000 points are 60 s of one thread), then a
   third of it. Three such clients at once still make routing slow. The limits can be changed without a new
   version (`LIMIT_ROUTE`, `LIMIT_SEARCH`, `LIMIT_TILES`).
 - This isn't protection against an attack from many addresses, or with thousands of open connections.

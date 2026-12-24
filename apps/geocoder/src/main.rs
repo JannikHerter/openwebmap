@@ -5,7 +5,7 @@
 //!       [--names FILE]   (names for churches OSM has none for; names.rs)
 //!   geocoder serve --index DIR [--listen 0.0.0.0:2322] [--workers N] [--deadline-ms 1500] [--log-slow-ms 1000]
 //!       [--venues FILE]   (venue outlines for /inside; default: venues.geojsonl next to the index)
-//!   geocoder limits [--listen 0.0.0.0:2324] [--route 2000/100] [--search 2400/80] [--tiles 10000/200]
+//!   geocoder limits [--listen 0.0.0.0:2324] [--route 3000/100] [--search 2400/80] [--tiles 10000/200]
 //!       (what one client may ask of the gateway: points at once / per second; limits.rs)
 //!   geocoder health [127.0.0.1:2322]                (exit 0 if /status answers)
 //!   geocoder query --index DIR 'q=Berlin&lang=de'      (one /api request, for debugging)

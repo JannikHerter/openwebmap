@@ -102,7 +102,7 @@ services:
     command:
       - "limits"
       - "--route"
-      - "${LIMIT_ROUTE:-2000/100}"
+      - "${LIMIT_ROUTE:-3000/100}"
       - "--search"
       - "${LIMIT_SEARCH:-2400/80}"
       - "--tiles"

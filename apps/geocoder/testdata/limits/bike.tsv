@@ -1,12 +1,12 @@
 1721	/archive	bytes=0-16383
-1865	/route/route	{"locations":[{"lat":49.45,"lon":11.08},{"lat":48.4,"lon":9.99}],"costing":"bicycle"}
+1865	/route/route	{"locations":[{"lat":49.45,"lon":11.08},{"lat":48.4,"lon":9.99}],"costing":"bicycle","costing_options":{"bicycle":{"use_ferry":0.5,"bicycle_type":"Hybrid"}}}
 4850	/archive	bytes=0-16383
 4855	/archive	bytes=0-16383
-5805	/route/route	{"locations":[{"lat":49.45,"lon":11.08},{"lat":48.4,"lon":9.99}],"costing":"bicycle"}
-5806	/route/route	{"locations":[{"lat":49.45,"lon":11.08},{"lat":48.4,"lon":9.99}],"costing":"bicycle"}
-5806	/route/route	{"locations":[{"lat":49.45,"lon":11.08},{"lat":48.4,"lon":9.99}],"costing":"bicycle"}
-5806	/route/route	{"locations":[{"lat":49.45,"lon":11.08},{"lat":48.4,"lon":9.99}],"costing":"bicycle"}
-5806	/route/route	{"locations":[{"lat":49.45,"lon":11.08},{"lat":48.4,"lon":9.99}],"costing":"bicycle"}
+5805	/route/route	{"locations":[{"lat":49.45,"lon":11.08},{"lat":48.4,"lon":9.99}],"costing":"bicycle","costing_options":{"bicycle":{"use_ferry":0.5,"bicycle_type":"Hybrid"}}}
+5806	/route/route	{"locations":[{"lat":49.45,"lon":11.08},{"lat":48.4,"lon":9.99}],"costing":"bicycle","costing_options":{"bicycle":{"use_ferry":0.5,"bicycle_type":"Hybrid"}}}
+5806	/route/route	{"locations":[{"lat":49.45,"lon":11.08},{"lat":48.4,"lon":9.99}],"costing":"bicycle","costing_options":{"bicycle":{"use_ferry":0.5,"bicycle_type":"Hybrid"}}}
+5806	/route/route	{"locations":[{"lat":49.45,"lon":11.08},{"lat":48.4,"lon":9.99}],"costing":"bicycle","costing_options":{"bicycle":{"use_ferry":0.5,"bicycle_type":"Hybrid","use_roads":1}}}
+5806	/route/route	{"locations":[{"lat":49.45,"lon":11.08},{"lat":48.4,"lon":9.99}],"costing":"bicycle","costing_options":{"bicycle":{"use_ferry":0.5,"bicycle_type":"Hybrid","use_roads":0}}}
 5807	/route/trace_attributes	18516
 6327	/archive	bytes=0-72554
 6657	/archive	bytes=0-59011
@@ -75,7 +75,7 @@
 16808	/file
 32779	/archive	bytes=0-16383
 32805	/archive	bytes=0-16383
-32869	/route/route	{"locations":[{"lat":49.45,"lon":11.08},{"lat":48.9,"lon":11.5},{"lat":48.4,"lon":9.99}],"costing":"bicycle"}
+32869	/route/route	{"locations":[{"lat":49.45,"lon":11.08},{"lat":48.9,"lon":11.5},{"lat":48.4,"lon":9.99}],"costing":"bicycle","costing_options":{"bicycle":{"use_ferry":0.5,"bicycle_type":"Hybrid"}}}
 33521	/archive	bytes=0-16383
 33564	/archive	bytes=0-16383
 33570	/archive	bytes=0-16383

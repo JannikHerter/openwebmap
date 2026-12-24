@@ -126,8 +126,8 @@ try {
     ],
     [
       "all of the map in disguise",
-      () => get("/tiles/basemap.pmtiles", { range: "bytes=0-9", "if-range": '"old"' }),
-      'GET /archive bytes=0-9"old"',
+      () => get("/tiles/basemap.pmtiles", { range: "bytes=0-", "if-range": "9" }),
+      "GET /archive bytes=0- 9",
     ],
     ["a region", () => get("/tiles/offline/nl.1.routing.tar"), "GET /archive"],
     ["the regions' list", () => get("/tiles/offline/regions.json"), "GET /file  0"],

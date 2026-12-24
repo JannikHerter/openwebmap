@@ -843,7 +843,7 @@ buckets of points that fill up again by the second, and a request costs more the
 
 | Variable (`infra/.env`) | Default: points at once / back per second | A point is about |
 |---|---|---|
-| `LIMIT_ROUTE` | `2000/100` | 20 ms of one of the router's threads (a short route: 5) |
+| `LIMIT_ROUTE` | `3000/100` | 20 ms of one of the router's threads (a short route: 5) |
 | `LIMIT_SEARCH` | `2400/80` | one search |
 | `LIMIT_TILES` | `10000/200` | one tile, or 1 MB of a download |
 

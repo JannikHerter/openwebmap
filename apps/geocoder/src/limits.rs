@@ -16,6 +16,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use serde::Deserialize;
+use serde::de::IgnoredAny;
 
 use crate::server::{self, Request};
 
@@ -34,18 +35,18 @@ pub struct Amount {
     pub per_second: f64,
 }
 
-/// Far above what people use (`journeys` in the tests: 25 to 30 of them at once behind one
+/// Far above what people use (`journeys` in the tests: 20 of them at once behind one
 /// address), and little enough that the server has room for everybody else. A point of routing is
 /// about 20 ms of one of Valhalla's six threads on openwebmap.org: a client that never stops gets
 /// two of them, after at most ~10 s with all. A search is ~3 ms, and a point of the map's tiles
 /// 50 kB, or 1 MB of a larger piece.
 pub const AMOUNTS: [Amount; 3] = [
-    Amount { burst: 2000.0, per_second: 100.0 },
+    Amount { burst: 3000.0, per_second: 100.0 },
     Amount { burst: 2400.0, per_second: 80.0 },
     Amount { burst: 10000.0, per_second: 200.0 },
 ];
 
-/// "2000/100": the burst and the points per second (compose's LIMIT_ROUTE and so on).
+/// "3000/100": the burst and the points per second (compose's LIMIT_ROUTE and so on).
 pub fn amount(text: &str) -> Option<Amount> {
     let (burst, per_second) = text.split_once('/')?;
     let a = Amount { burst: burst.trim().parse().ok()?, per_second: per_second.trim().parse().ok()? };
@@ -189,6 +190,14 @@ struct Question {
     #[serde(default)]
     contours: Vec<Contour>,
     costing: Option<String>,
+    #[serde(default)]
+    costing_options: Options,
+    linear_cost_factors: Option<IgnoredAny>,
+}
+
+#[derive(Default, Deserialize)]
+struct Options {
+    bicycle: Option<Ride>,
 }
 
 fn km(a: &Place, b: &Place) -> f64 {
@@ -202,20 +211,53 @@ fn km(a: &Place, b: &Place) -> f64 {
 const ROUTE: f64 = 5.0;
 /// A question that can't be read. Valhalla refuses most of those at once; one that it can read
 /// after all must not be a cheap way in.
-const UNREADABLE: f64 = 200.0;
+const UNREADABLE: f64 = 1000.0;
 /// A whole archive, or an offline region's file: up to 43 GB.
 const DOWNLOAD: f64 = 50.0;
 const MB: f64 = 1_048_576.0;
 
-/// How many times as much as a short route one costs that is so long as the crow flies. Cars hardly
-/// feel the distance. For the others the work grows with the area: fitted to what rides of 75 to
-/// 440 km take on openwebmap.org (0.3 to 8 s of a thread), and to walks and scooters, which have no
-/// lower bounds to help them (docs/research/2026-12-long-routes.md).
-fn far(costing: &str, km: f64) -> f64 {
+/// How many times as much as a short route one costs that is so long as the crow flies: fitted to what
+/// they take on openwebmap.org (docs/research/2026-12-long-routes.md). Without a car the work grows with
+/// the area. Lower bounds (ADR 0023) spare most of it, but only on rides that fit them (`bounded`): 300 km
+/// take 3 s with and up to 16 s without them.
+fn far(costing: &str, bounded: bool, km: f64) -> f64 {
     1.0 + match costing {
-        "auto" | "truck" | "motorcycle" | "bus" | "taxi" => km / 300.0,
-        "bicycle" => km / 50.0 + (km / 110.0).powi(3),
-        _ => (km / 45.0).powi(2),
+        "auto" | "truck" | "motorcycle" | "bus" | "taxi" => km / 75.0,
+        "bicycle" if bounded => km / 50.0 + (km / 110.0).powi(3),
+        "bicycle" => (km / 26.0).powi(2),
+        _ => (km / 37.0).powi(2),
+    }
+}
+
+/// The options of a bike ride.
+#[derive(Default, Deserialize)]
+struct Ride {
+    bicycle_type: Option<String>,
+    cycling_speed: Option<f64>,
+    use_roads: Option<f64>,
+    use_hills: Option<f64>,
+    avoid_bad_surfaces: Option<f64>,
+    use_ferry: Option<f64>,
+    #[serde(flatten)]
+    others: HashMap<String, IgnoredAny>,
+}
+
+impl Ride {
+    /// Whether the router has lower bounds for it: one of the apps' four kinds of bike, at about its usual
+    /// speed (infra/valhalla/lower-bounds/lower_bounds.cc, `NothingCheaper` and `Scale`).
+    fn bounded(&self) -> bool {
+        // (as in costingOptions of apps/web's valhalla.ts)
+        let (speed, weights) = match (self.bicycle_type.as_deref(), self.use_hills) {
+            (None | Some("Hybrid"), None) => (18.0, [None, None, None]),
+            (Some("Hybrid"), Some(_)) => (22.0, [None, Some(0.8), None]),
+            (Some("Road"), _) => (25.0, [Some(0.6), None, None]),
+            (Some("Mountain"), _) => (16.0, [None, None, Some(0.0)]),
+            _ => return false,
+        };
+        self.others.is_empty()
+            && [self.use_roads, self.use_hills, self.avoid_bad_surfaces] == weights
+            && self.use_ferry.unwrap_or(0.5) <= 0.5
+            && (0.85..=1.4).contains(&(self.cycling_speed.unwrap_or(speed) / speed))
     }
 }
 
@@ -229,16 +271,24 @@ fn matrix(costing: &str, from: &[Place], to: &[Place]) -> f64 {
         return UNREADABLE;
     }
     let longest = from.iter().flat_map(|a| to.iter().map(move |b| km(a, b))).fold(0.0, f64::max);
-    10.0 * (pairs as f64 / 25.0).ceil().max(1.0) * far(costing, longest)
+    10.0 * (pairs as f64 / 25.0).ceil().max(1.0) * far(costing, false, longest)
 }
 
 /// The points of a question to one of Valhalla's actions (its JSON, as the gateway sent it: base64).
 fn routing(action: &str, question: &str) -> f64 {
     let read = decode(question).and_then(|json| serde_json::from_slice::<Question>(&json).ok());
     let Some(q) = read else { return UNREADABLE };
+    // (weights for roads of one's own: the apps have none, and the router has no lower bounds then)
+    if q.linear_cost_factors.is_some() {
+        return UNREADABLE;
+    }
     let costing = q.costing.as_deref().unwrap_or("");
     // (from stop to stop: each is a search of its own)
-    let route = || ROUTE * q.locations.windows(2).fold(1.0, |n, w| n + far(costing, km(&w[0], &w[1])) - 1.0);
+    let bounded = q.costing_options.bicycle.as_ref().is_none_or(Ride::bounded);
+    let route = || {
+        let legs = q.locations.windows(2).map(|w| far(costing, bounded, km(&w[0], &w[1])) - 1.0);
+        ROUTE * (1.0 + legs.sum::<f64>())
+    };
     match action {
         // (an area by distance is 25 km at most: scripts/data/valhalla-limits.sh)
         "isochrone" => {
@@ -449,24 +499,45 @@ mod tests {
         };
         for (costing, km, expected) in [
             ("auto", 3.0, 5.0),
-            ("auto", 900.0, 20.0),
+            ("auto", 900.0, 65.0),
             ("bicycle", 10.0, 6.0),
             ("bicycle", 100.0, 19.0),
             ("bicycle", 440.0, 369.0),
             ("pedestrian", 10.0, 5.0),
-            ("pedestrian", 100.0, 30.0),
-            ("motor_scooter", 100.0, 30.0),
+            ("pedestrian", 100.0, 42.0),
+            ("motor_scooter", 100.0, 42.0),
         ] {
             assert_eq!(points("route", &trip(costing, km)).round(), expected, "{costing} {km} km");
         }
+        // the kinds of bike the apps know, and rides without lower bounds
+        let ride = |options: &str| {
+            let trip = trip("bicycle", 100.0);
+            points("route", &format!("{},{options}}}", &trip[..trip.len() - 1])).round()
+        };
+        for usual in [
+            r#""use_ferry":0.5,"bicycle_type":"Hybrid""#,
+            r#""use_ferry":0,"bicycle_type":"Road","use_roads":0.6,"cycling_speed":28"#,
+            r#""bicycle_type":"Mountain","avoid_bad_surfaces":0"#,
+            r#""bicycle_type":"Hybrid","cycling_speed":22,"use_hills":0.8"#,
+        ] {
+            assert_eq!(ride(&format!(r#""costing_options":{{"bicycle":{{{usual}}}}}"#)), 19.0, "{usual}");
+        }
+        for other in [
+            r#""bicycle_type":"Hybrid","cycling_speed":8"#,
+            r#""bicycle_type":"Hybrid","use_roads":1"#,
+            r#""shortest":true"#,
+        ] {
+            assert_eq!(ride(&format!(r#""costing_options":{{"bicycle":{{{other}}}}}"#)), 79.0, "{other}");
+        }
+        assert_eq!(ride(r#""linear_cost_factors":[]"#), UNREADABLE);
         // more than a route: a matrix, an area, the best order
         let places = r#"[{"lat":50,"lon":7},{"lat":50.1,"lon":7},{"lat":50,"lon":7.1}]"#;
         let matrix = |n: usize| {
             let targets = vec![r#"{"lat":50,"lon":7.2}"#; n].join(",");
             format!(r#"{{"sources":{places},"targets":[{targets}],"costing":"auto"}}"#)
         };
-        assert_eq!(points("sources_to_targets", &matrix(3)).round(), 11.0);
-        assert_eq!(points("sources_to_targets", &matrix(33)).round(), 42.0);
+        assert_eq!(points("sources_to_targets", &matrix(3)).round(), 12.0);
+        assert_eq!(points("sources_to_targets", &matrix(33)).round(), 50.0);
         // (one that Valhalla refuses isn't worked out: 13 million distances)
         let many = vec![r#"{"lat":1,"lon":1}"#; 3600].join(",");
         assert_eq!(points("optimized_route", &format!(r#"{{"locations":[{many}]}}"#)), 5.0 + UNREADABLE);
@@ -475,7 +546,7 @@ mod tests {
         };
         assert_eq!(points("isochrone", &area(10)), 10.0);
         assert_eq!(points("isochrone", &area(60)), 40.0);
-        assert_eq!(points("optimized_route", &format!(r#"{{"locations":{places},"costing":"auto"}}"#)).round(), 16.0);
+        assert_eq!(points("optimized_route", &format!(r#"{{"locations":{places},"costing":"auto"}}"#)).round(), 18.0);
         // no cheap way round the price
         for odd in ["", "{", r#"{"locations":[{"lat":"50","lon":7}]}"#, r#"{"locations":[],"locations":[]}"#]
         {
@@ -558,9 +629,10 @@ mod tests {
         let rides = (0..150).map(|i| (i * 4_000, Kind::Route, points("route", far))).collect();
         assert_eq!(crowd(1, &[rides], 1, 0).0, 0);
         // one address for many (a mobile network's, a school's), all starting within a minute:
-        // 25 people who never pause, 30 who look at what they found for two minutes in between
+        // 15 people who never pause, 20 who look at what they found for two minutes in between. A third of
+        // them plan rides of 160 km, with all the searches for other ways that the app adds
         let all = [visit, bike, drive];
-        for (people, pause) in [(25, 5_000), (30, 120_000)] {
+        for (people, pause) in [(15, 5_000), (20, 120_000)] {
             let (refused, most) = crowd(people, &all, 15, pause);
             println!("{people} people behind one address: {most:.2?} of the buckets");
             assert_eq!(refused, 0, "{people} people");

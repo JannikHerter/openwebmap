@@ -103,7 +103,7 @@ http://:8004 {
 }
 &(limit-archive) {
 	# (with an If-Range that doesn't fit the answer is all of it)
-	import limit /archive X-Range {header.Range}{header.If-Range}
+	import limit /archive X-Range "{header.Range} {header.If-Range}"
 }
 &(limit-file) {
 	import limit /file X-Size 0

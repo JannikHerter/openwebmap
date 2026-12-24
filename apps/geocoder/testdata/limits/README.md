@@ -3,7 +3,7 @@
 What the web app asked of openwebmap.org during single visits in a browser on 2026-12-24, for the
 limits per client (`src/limits.rs`, the `journeys` test; ADR 0030). One line per request: ms since the
 start, what the gateway says it is, and what its price depends on (the range, the bytes of a line to
-follow, or the question to Valhalla, places rounded to 0.01°).
+follow, or the question to Valhalla, places rounded to 0.01°, with the options of bike rides).
 
 | File | What was done |
 |---|---|
