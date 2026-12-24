@@ -14,12 +14,17 @@ const WEB = join(REPO, "apps/web");
  * with the files it was made from, as `program` does.
  */
 export async function webProgram(patch?: { name: string; apply: Patch }): Promise<Program> {
-  const name = createHash("sha1").update(`web|${patch?.name ?? ""}`).digest("hex").slice(0, 12);
+  const name = createHash("sha1")
+    .update(`web|${patch?.name ?? ""}`)
+    .digest("hex")
+    .slice(0, 12);
   const file = join(CACHE, `web-${name}.json`);
   const sha = (path: string) => {
     if (!existsSync(path)) return "";
     const source = readFileSync(path, "utf8");
-    return createHash("sha1").update(patch ? patch.apply(path, source) : source).digest("hex");
+    return createHash("sha1")
+      .update(patch ? patch.apply(path, source) : source)
+      .digest("hex");
   };
   if (existsSync(file)) {
     const kept = JSON.parse(readFileSync(file, "utf8")) as Program & {

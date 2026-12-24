@@ -19,7 +19,13 @@ interface Kept {
   response: Response;
 }
 
-type Fix = { longitude: number; latitude: number; speed?: number; heading?: number };
+type Fix = {
+  longitude: number;
+  latitude: number;
+  speed?: number;
+  heading?: number;
+  accuracy?: number;
+};
 
 /**
  * Somebody's browser with our web app: the real app (bundle-web.ts) in a page without layout and
@@ -118,7 +124,9 @@ export class Phone {
     return [...this.document.querySelectorAll(selector)].find(
       (el) =>
         !el.closest("[inert], [hidden]") &&
-        (fits(el.getAttribute("aria-label")) || fits(el.textContent) || fits(el.getAttribute("title"))),
+        (fits(el.getAttribute("aria-label")) ||
+          fits(el.textContent) ||
+          fits(el.getAttribute("title"))),
     );
   }
 
@@ -259,7 +267,14 @@ export class Phone {
     });
     const position = (fix: Fix) => ({
       timestamp: process.now(),
-      coords: { accuracy: 5, altitude: null, altitudeAccuracy: null, speed: null, heading: null, ...fix },
+      coords: {
+        accuracy: 5,
+        altitude: null,
+        altitudeAccuracy: null,
+        speed: null,
+        heading: null,
+        ...fix,
+      },
     });
     const geolocation = {
       getCurrentPosition: (success: (position: object) => void, failure?: (e: object) => void) =>

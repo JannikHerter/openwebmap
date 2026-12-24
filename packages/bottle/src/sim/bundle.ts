@@ -40,12 +40,17 @@ export function program(entry: string, patch?: { name: string; apply: Patch }): 
 }
 
 async function build(entry: string, patch?: { name: string; apply: Patch }): Promise<Program> {
-  const name = createHash("sha1").update(`${entry}|${patch?.name ?? ""}`).digest("hex").slice(0, 12);
+  const name = createHash("sha1")
+    .update(`${entry}|${patch?.name ?? ""}`)
+    .digest("hex")
+    .slice(0, 12);
   const file = join(CACHE, `${name}.json`);
   const sha = (path: string) => {
     if (!existsSync(path)) return "";
     const source = readFileSync(path, "utf8");
-    return createHash("sha1").update(patch ? patch.apply(path, source) : source).digest("hex");
+    return createHash("sha1")
+      .update(patch ? patch.apply(path, source) : source)
+      .digest("hex");
   };
   if (existsSync(file)) {
     const kept = JSON.parse(readFileSync(file, "utf8")) as Program & {

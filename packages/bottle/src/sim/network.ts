@@ -85,7 +85,8 @@ export class Network {
     const back = (result: WireResponse | NetworkError, ms = wire()) => {
       if (done) return;
       done = true;
-      const size = result instanceof NetworkError ? result.code : `${result.status} ${result.body.length}b`;
+      const size =
+        result instanceof NetworkError ? result.code : `${result.status} ${result.body.length}b`;
       this.kernel.after(ms, owner, `← ${label} ${size}`, () => {
         this.seen(request, result);
         answer(result);
@@ -93,8 +94,14 @@ export class Network {
     };
     const fault = this.fault(request, host);
     if (fault?.kind === "silent") return;
-    if (fault?.kind === "refused") return back(new NetworkError("ECONNREFUSED", host));
-    if (fault?.kind === "answer") return back(fault.response);
+    if (fault?.kind === "refused") {
+      back(new NetworkError("ECONNREFUSED", host));
+      return;
+    }
+    if (fault?.kind === "answer") {
+      back(fault.response);
+      return;
+    }
     const extra = fault?.kind === "slow" ? fault.ms : 0;
     // to the server's side as an event of the network, as the asker may die meanwhile
     this.kernel.after(wire() + extra, this.wire, `→ ${label}`, () => {

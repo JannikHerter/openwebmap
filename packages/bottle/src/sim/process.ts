@@ -116,6 +116,8 @@ export class SimProcess implements Owner {
   readonly pid: number;
   readonly random: Random;
   alive = true;
+  /** Whoever ended it meant to. */
+  expected = false;
   /** What nobody caught in it. */
   readonly errors: unknown[] = [];
   readonly signals = new EventEmitter();
@@ -262,7 +264,10 @@ export class SimProcess implements Owner {
       case "timers":
         return { ...real("timers"), setTimeout: this.context.setTimeout };
       case "@hono/node-server":
-        return { serve: (options: ServeOptions, ready?: (info: object) => void) => this.serve(options, ready) };
+        return {
+          serve: (options: ServeOptions, ready?: (info: object) => void) =>
+            this.serve(options, ready),
+        };
       case "path":
       case "url":
       case "util":
@@ -304,7 +309,14 @@ export class SimProcess implements Owner {
         writable: true,
         enumerable: true,
       });
-    set("performance", { now: perf, timeOrigin: begin, mark() {}, measure() {}, getEntriesByType: () => [], getEntriesByName: () => [] });
+    set("performance", {
+      now: perf,
+      timeOrigin: begin,
+      mark() {},
+      measure() {},
+      getEntriesByType: () => [],
+      getEntriesByName: () => [],
+    });
     set("crypto", {
       subtle: crypto.webcrypto.subtle,
       randomUUID: () => random.uuid(),
@@ -317,21 +329,20 @@ export class SimProcess implements Owner {
     });
     const log = (...parts: unknown[]) =>
       this.log(
-        parts.map((p) => (typeof p === "string" ? p : ((p as Error)?.stack ?? String(p)))).join(" "),
+        parts
+          .map((p) => (typeof p === "string" ? p : ((p as Error)?.stack ?? String(p))))
+          .join(" "),
       );
     global.console = { log, info: log, warn: log, error: log, debug: log, trace: log };
     this.fillTimers(global);
     global.AbortSignal = this.abortSignal();
     global.fetch = (input: RequestInfo | URL, init?: RequestInit) => this.fetch(input, init);
-    global.CompressionStream = class {
-      constructor(format: "gzip" | "deflate") {
-        return wholeStream((all) => (format === "gzip" ? zlib.gzipSync : zlib.deflateSync)(all));
-      }
+    // functions, as a constructor that returns something else needs no class
+    global.CompressionStream = function CompressionStream(format: "gzip" | "deflate") {
+      return wholeStream(format === "gzip" ? zlib.gzipSync : zlib.deflateSync);
     };
-    global.DecompressionStream = class {
-      constructor(format: "gzip" | "deflate") {
-        return wholeStream((all) => (format === "gzip" ? zlib.gunzipSync : zlib.inflateSync)(all));
-      }
+    global.DecompressionStream = function DecompressionStream(format: "gzip" | "deflate") {
+      return wholeStream(format === "gzip" ? zlib.gunzipSync : zlib.inflateSync);
     };
     if (page) {
       page.fill(this, global);
@@ -363,10 +374,9 @@ export class SimProcess implements Owner {
       },
       nextTick: (run: (...args: unknown[]) => void, ...args: unknown[]) =>
         process.nextTick(run, ...args),
-      hrtime: Object.assign(
-        () => [Math.floor(perf() / 1000), Math.floor((perf() % 1000) * 1e6)],
-        { bigint: () => BigInt(Math.round(perf() * 1e6)) },
-      ),
+      hrtime: Object.assign(() => [Math.floor(perf() / 1000), Math.floor((perf() % 1000) * 1e6)], {
+        bigint: () => BigInt(Math.round(perf() * 1e6)),
+      }),
       uptime: () => perf() / 1000,
       memoryUsage: Object.assign(
         () => ({ rss: 1e8, heapTotal: 6e7, heapUsed: 5e7, external: 1e6, arrayBuffers: 1e6 }),
@@ -382,32 +392,34 @@ export class SimProcess implements Owner {
   private fillTimers(global: Record<string, unknown>): void {
     const { kernel } = this.around;
     type Callback = (...args: unknown[]) => void;
-    const set = (repeat: boolean) => (run: Callback, ms = 0, ...args: unknown[]) => {
-      const id = ++this.lastTimer;
-      const every = Math.max(1, Number(ms) || 0);
-      const fire = () => {
-        if (repeat) plan();
-        else this.timers.delete(id);
-        run(...args);
+    const set =
+      (repeat: boolean) =>
+      (run: Callback, ms = 0, ...args: unknown[]) => {
+        const id = ++this.lastTimer;
+        const every = Math.max(1, Number(ms) || 0);
+        const fire = () => {
+          if (repeat) plan();
+          else this.timers.delete(id);
+          run(...args);
+        };
+        const plan = () =>
+          this.timers.set(id, kernel.after(every, this, repeat ? "interval" : "timeout", fire));
+        plan();
+        const timer = {
+          ref: () => timer,
+          unref: () => timer,
+          hasRef: () => true,
+          refresh: () => {
+            clear(timer);
+            plan();
+            return timer;
+          },
+          close: () => clear(timer),
+          [Symbol.toPrimitive]: () => id,
+          [Symbol.dispose]: () => clear(timer),
+        };
+        return timer;
       };
-      const plan = () =>
-        this.timers.set(id, kernel.after(every, this, repeat ? "interval" : "timeout", fire));
-      plan();
-      const timer = {
-        ref: () => timer,
-        unref: () => timer,
-        hasRef: () => true,
-        refresh: () => {
-          clear(timer);
-          plan();
-          return timer;
-        },
-        close: () => clear(timer),
-        [Symbol.toPrimitive]: () => id,
-        [Symbol.dispose]: () => clear(timer),
-      };
-      return timer;
-    };
     const clear = (timer: unknown) => {
       if (timer === undefined || timer === null) return;
       const id = Number(timer);
@@ -533,7 +545,10 @@ export class SimProcess implements Owner {
       private started = false;
       constructor(file: URL | string, { workerData }: { workerData?: unknown } = {}) {
         super();
-        const path = file instanceof URL || String(file).startsWith("file:") ? new URL(file).pathname : String(file);
+        const path =
+          file instanceof URL || String(file).startsWith("file:")
+            ? new URL(file).pathname
+            : String(file);
         this.thread = new SimProcess(around, {
           name: `${options.name}/thread`,
           entry: path,
