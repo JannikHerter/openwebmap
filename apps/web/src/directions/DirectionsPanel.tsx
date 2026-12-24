@@ -1406,6 +1406,13 @@ export function DirectionsPanel() {
                   <span>{t("wheelchairSteps")}</span>
                 </p>
               ) : null}
+              {/* the router knows steps, but no kerbs, widths or slopes (docs/accessibility.md) */}
+              {mode === "pedestrian" && options.wheelchair ? (
+                <p className="fact info">
+                  <Icon name="warning" size={16} />
+                  <span>{t("wheelchairUnchecked")}</span>
+                </p>
+              ) : null}
               <WeatherWarnings points={warningPoints} />
               {mode === "auto" ? <RouteZones route={route} vehicle={options.vehicle} /> : null}
               {mode === "auto" && route.timeRestricted ? (

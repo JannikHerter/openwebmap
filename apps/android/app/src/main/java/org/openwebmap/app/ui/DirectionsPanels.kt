@@ -1182,6 +1182,14 @@ private fun RouteResults(vm: AppViewModel, ui: UiState, prefs: Prefs, strings: A
                     color = MaterialTheme.colorScheme.error,
                 )
             }
+            // the router knows steps, but no kerbs, widths or slopes (docs/accessibility.md)
+            if (route.mode == TravelMode.WALK && o.wheelchair) {
+                Text(
+                    stringResource(R.string.wheelchairUnchecked),
+                    Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("wheelchairUnchecked"),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
             // Valhalla takes "avoid" as a strong preference, not a ban (web: DirectionsPanel.tsx)
             if (route.mode == TravelMode.CAR && o.avoidHighways && route.hasHighway) {
                 Text(

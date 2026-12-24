@@ -526,7 +526,7 @@
     <string name="bikeRoad">Vélo de route</string>
     <string name="bikeMountain">VTT</string>
     <string name="bikeEbike">Vélo électrique</string>
-    <string name="wheelchairRoute">Itinéraire accessible en fauteuil roulant</string>
+    <string name="wheelchairRoute">Fauteuil roulant : éviter les marches</string>
     <string name="walkTypeWalk">Promenade</string>
     <string name="walkTypeHike">Randonnée</string>
     <string name="hikeDifficulty">Sentiers les plus difficiles</string>
@@ -548,6 +548,7 @@
     <string name="routeShortHike">Le chemin est peut-être plus difficile que votre limite ne le permet.</string>
     <string name="hikeDifficultyParts">Difficulté (échelle CAS)</string>
     <string name="wheelchairSteps">Aucun chemin sans marches trouvé : cet itinéraire comporte des marches ou un escalator.</string>
+    <string name="wheelchairUnchecked">Les bordures de trottoir, la largeur et la pente ne sont pas vérifiées : certaines parties de cet itinéraire peuvent être impraticables en fauteuil roulant.</string>
     <string name="wheelchairStepsShort">Cet itinéraire comporte des marches ou un escalator</string>
     <string name="motorwaySpeed">Vitesse sur autoroute sans limitation (km/h)</string>
     <string name="cyclingSpeed">Vitesse à vélo (km/h)</string>
