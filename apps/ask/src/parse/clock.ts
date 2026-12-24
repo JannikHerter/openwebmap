@@ -203,7 +203,8 @@ export function takeClock(text: string, talked?: string): TakenClock {
       } else if (from !== undefined && !part) {
         // "from 9:00 to 5:00", "von 22 Uhr bis 6 Uhr": the first one after the start
         h = wait(typed) <= wait(typed + 12) ? typed : typed + 12;
-      } else if (BREAKFAST.test(after)) h = part && part !== "morning" ? undefined : typed;
+      } else if (BREAKFAST.test(after))
+        h = (part && part !== "morning") || typed < 5 ? undefined : typed;
       // "4 Uhr morgens", but "vormittags bis 1 Uhr"
       else if (behind === "morning") h = typed < 12 ? typed : undefined;
       else if (until && typed < 5 && FORENOON.test(before.slice(0, lead?.index))) h = typed + 12;
@@ -211,7 +212,7 @@ export function takeClock(text: string, talked?: string): TakenClock {
       else if (
         typed === 12
           ? EVENING.test(text) || (talked ?? "") >= "18:00"
-          : late || (until && BRUNCH.test(before))
+          : late || (until && BRUNCH.test(before)) || (typed < 5 && BRUNCH.test(text))
       )
         h = undefined;
     }

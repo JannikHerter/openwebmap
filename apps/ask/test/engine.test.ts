@@ -2,7 +2,7 @@ import type { AskAnswerRequest, AskQuery, AskReach, AskStop } from "@openwebmap/
 import { RateLimiter } from "@openwebmap/shared/limits";
 import { encodePolyline } from "@openwebmap/shared/polyline";
 import { afterAll, describe, expect, it } from "vitest";
-import { type Clock, corridor, Engine, Lookups } from "../src/engine.ts";
+import { type Clock, corridor, Engine, Lookups, reachOf } from "../src/engine.ts";
 import type { Dish, Fact } from "../src/facts.ts";
 import { Reader } from "../src/model/reader.ts";
 import { brandsOf, markNamesakes } from "../src/places.ts";
@@ -281,6 +281,29 @@ describe("answers come from stored facts only", () => {
     const where = corridor([...far, ...zigzag], 300, [9.9, 48.3, 10.1, 48.5]);
     expect(where.bends).toBe(3000);
     expect(where.distance(10, 48.402)).toBeCloseTo(222, 0);
+  });
+
+  it("reads a long way and far stops in pieces that leave nothing out", () => {
+    const covered = ({ boxes, distance }: ReturnType<typeof corridor>) => {
+      const size = boxes.reduce((sum, [w, s, e, n]) => sum + (e - w) * (n - s), 0);
+      let near = 0;
+      for (let x = 9; x <= 11; x += 0.0137)
+        for (let y = 48; y <= 53; y += 0.0171) {
+          if (distance(x, y) === undefined) continue;
+          near++;
+          expect(boxes.some(([w, s, e, n]) => x >= w && x <= e && y >= s && y <= n)).toBe(true);
+        }
+      expect(near).toBeGreaterThan(20);
+      return size / (2 * 5);
+    };
+    // Munich to Hamburg, as the crow flies
+    const line = Array.from({ length: 5000 }, (_, i): [number, number] => [
+      11 - i / 2500 + Math.sin(i / 50) / 100,
+      48 + i / 1000,
+    ]);
+    expect(covered(corridor(line, 2000, [5, 45, 15, 55]))).toBeLessThan(0.1);
+    const stops = line.filter((_, i) => i % 100 === 0).map(([x, y]) => [x, y, 1500] as const);
+    expect(covered(reachOf({ stops: stops.map((s) => [...s]) }, [11, 48]))).toBeLessThan(0.02);
   });
 
   it("counts a wish that isn't a must only for the order", () => {

@@ -17,7 +17,7 @@ const log = (line: string) => console.log(`${new Date().toISOString()} ${line}`)
 
 const { model } = config;
 let ask: AppDeps["ask"];
-if (existsSync(config.store)) {
+if (existsSync(config.store) && Store.readable(config.store)) {
   const store = new Store(config.store);
   mkdirSync(dirname(model.budgetFile), { recursive: true });
   const reader = new Reader({
@@ -38,7 +38,7 @@ if (existsSync(config.store)) {
       ? `model: ${model.name}, at most $${model.usdPerDay} a day`
       : "model: none, rules only",
   );
-} else log(`no facts at ${config.store}: asking is off`);
+} else log(`no facts of this version at ${config.store}: asking is off`);
 
 const app = createApp({
   ...(ask ? { ask } : {}),

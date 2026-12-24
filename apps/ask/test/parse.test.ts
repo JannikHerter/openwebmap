@@ -108,8 +108,15 @@ describe("reading a question by word lists", () => {
     for (const q of ["Frühstück bis 11 Uhr", "breakfast until 10:00", "und Frühstück bis 11 Uhr"])
       expect(read(q, evening).left, q).toHaveLength(1);
     const morning = sure("Café um 9 Uhr");
-    expect(sure("italienisch bis 1 Uhr", morning).stops[0]?.time?.until).toBe("01:00");
-    expect(sure("Maultaschen bis 2 Uhr", morning).stops[0]?.time?.until).toBe("02:00");
+    for (const q of ["italienisch bis 1 Uhr", "Maultaschen bis 2 Uhr", "warme Küche bis 1 Uhr"])
+      expect(read(q, morning).left, q).toHaveLength(1);
+    // but what only describes the place goes on with the talk
+    for (const q of ["mit Hund bis 10 Uhr", "bis 10 Uhr und mit Hund", "with wifi until 10:00 pm"])
+      expect(sure(q, evening).stops[0]?.time, q).toMatchObject({ at: "20:00", until: "22:00" });
+    for (const q of ["mit WLAN um 9 Uhr", "avec chien à 9 heures", "vegan um 9 Uhr"])
+      expect(read(q, evening).left, q).toHaveLength(1);
+    expect(sure("mit Hund bis 5 Uhr", morning).stops[0]?.time?.until).toBe("17:00");
+    expect(read("Brunch um 1 Uhr").left).toEqual(["1 Uhr"]);
     expect(first("Café am Morgen")?.time).toEqual({ day: "today", at: "09:00" });
     expect(first("Kneipe bis 2 Uhr offen")?.time).toMatchObject({ until: "02:00" });
     expect(first("Bäcker am Sonntagmorgen")?.time).toEqual({ day: "su", at: "09:00" });

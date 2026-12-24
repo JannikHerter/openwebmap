@@ -175,11 +175,11 @@ const TURN =
 
 /** "Rollstuhlgerecht: nein", or the no in the table's next cell. */
 const THEN_NO =
-  /^\P{L}*(leider\s+)?(nein|nee|non?|not|nicht|niet|pas|geen|kein(e|en|er|es)?|n(?!['’]hésit|\. ?vereinb)|nö|k\. ?a|false|falsch|faux)(?!\p{L})|^[\s:=]*0\.?\s*$/iu;
-/** "Hunde erlaubt (N)", "Hunde erlaubt = N" */
-const N_BEHIND = /^\s*[(=]\s*(n|0)\s*\)?\s*$/iu;
+  /^\P{L}*(leider\s+)?(nein|nee|non?|not|nicht|niet|pas|geen|kein(e|en|er|es)?|(?<!['’])n(?!['’](?:hésit|oubli)|\. ?(?:vereinb|abspr))|nö|nope|k\. ?a|false|falsch|faux)(?!\p{L})|^[\s:=]*0\.?\s*$/iu;
+/** "Hunde erlaubt (N)", "Hunde erlaubt = N", "Hunde erlaubt N" */
+const N_BEHIND = /^[\s[(=|/,]+(n|0)[\s\])]*$/iu;
 const ONLY_NO =
-  /^\P{L}*(leider\s+)?((nein|nee|non?|not|nicht|niet|kein(e|en|er|es)?)([\s,]+\p{L}+)?\P{L}*|(n|n[./] ?a|n\. ?v\. ?t|k\. ?a|nö|false|falsch|faux)\P{L}*|[✗✘✕✖❌❎☒🚫⛔👎🗙⊗⨯☓╳🙅⛝×x–-])$|^[\s:=]*0\.?\s*$/iu;
+  /^\P{L}*(leider\s+)?((nein|nee|non?|not|nicht|niet|kein(e|en|er|es)?)([\s,]+\p{L}+)?\P{L}*|(n(?!°)|n[./] ?a|n\. ?v\. ?t|k\. ?a|nö|nope|false|falsch|faux)\P{L}*|[✗✘✕✖❌❎☒🚫⛔👎🗙⊗⨯☓╳🙅⛝×x–-])$|^[\s:=]*0\.?\s*$/iu;
 
 /**
  * A cross belongs to the claim behind it in "✓ WLAN ✗ Hunde", to the one in front of it in "WLAN ✓
@@ -206,7 +206,10 @@ const FULL = /[●◉⚫⦿⬤]/u;
 const isForm = (s: string) => TICK.test(s) || (EMPTY.test(s) && FULL.test(s));
 const ONLY_BOX = /^\P{L}*([☐□⬜◻▢○◯⚪]|\[ *\]|\( *\))\P{L}*$/u;
 /** "Ja", or "Ja, gerne", and nothing else. */
-const ANSWER = /^\P{L}*(ja|yes|oui|nein|nee|no|non|[jyon])(\P{L}+\p{L}+)?\P{L}*$/iu;
+const ANSWER = /^\P{L}*((ja|yes|oui|nein|nee|no|non)(\P{L}+\p{L}+)?|[jyon])\P{L}*$/iu;
+/** A no to whatever stands above, not to a thing of its own like "No smoking". */
+const REFUSED =
+  /^\P{L}*(leider\s+)?(nein|nee|non?|n(?!°)|nö|nope|n[./] ?a|n\. ?v\. ?t|k\. ?a|false|falsch|faux)([\s,]+(sorry|danke|thanks|merci|désolée?|helaas|leider))?\P{L}*$|^[\s:=]*0\.?\s*$/iu;
 const IS_YES = /^\P{L}*(ja|yes|oui|[jyo])(?!\p{L})/iu;
 /** "○ ja", below what it is about. */
 const BOX_FIRST = /^\s*[☐□⬜◻▢○◯⚪]\s*(ja|yes|oui|nein|nee|no|non)(?!\p{L})/iu;
@@ -270,7 +273,9 @@ export function extractTraits(doc: Doc): Fact[] {
       [1, 2, 3].some((k) => {
         const [one = "", other = ""] = all.slice(i + k, i + k + 2);
         const both = ANSWER.test(one) && ANSWER.test(other) && one !== other;
-        // (a line to fill in may stand behind them; two refusals further down are no choice)
+        // two claims above their two answers
+        if (REFUSED.test(one) && REFUSED.test(other)) return true;
+        // (a line to fill in may stand behind them)
         const short = one.replace(/[^\p{L} ]/gu, "").length < 40;
         return both && short && (k === 1 || IS_YES.test(one) || IS_YES.test(other));
       });
@@ -287,6 +292,8 @@ export function extractTraits(doc: Doc): Fact[] {
         // the mark in a cell of its own: with a cross on either side nobody knows whose it is
         const no =
           ONLY_NO.test(following) ||
+          // "Dogs allowed", "Chiens acceptés", "No": the same said twice, and one answer
+          ONLY_NO.test(all.slice(i + 1).find((l, k) => k > 2 || !rule.yes.test(l)) ?? "") ||
           ONLY_CROSS.test(before) ||
           ONLY_BOX.test(before) ||
           nextForm ||

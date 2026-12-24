@@ -10,16 +10,24 @@ import { type BrandWords, foldedWords, kindsOf } from "./places.ts";
  * only reads it (docs/data-sources/website-facts.md).
  */
 
+/** Another form of the file: it has to be built again. */
+const FORMAT = "2";
+
+/**
+ * `spot`: where the places of a kind are, by squares of the map, so that a look for cafés in
+ * a city doesn't read its benches and trees. A big lake has spots along its edge, too.
+ */
 const SCHEMA = `
   CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
   CREATE TABLE place (
     id INTEGER PRIMARY KEY, ref TEXT NOT NULL UNIQUE,
     lon REAL NOT NULL, lat REAL NOT NULL, tags TEXT NOT NULL
   ) STRICT;
-  CREATE VIRTUAL TABLE at USING rtree (id, west, east, south, north);
-  CREATE VIRTUAL TABLE edge USING rtree (id, west, east, south, north, +place INTEGER);
-  CREATE TABLE kind (kind TEXT NOT NULL, place INTEGER NOT NULL, PRIMARY KEY (kind, place))
-    STRICT, WITHOUT ROWID;
+  CREATE TABLE kind (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE) STRICT;
+  CREATE TABLE spot (
+    kind INTEGER NOT NULL, square INTEGER NOT NULL, place INTEGER NOT NULL, n INTEGER NOT NULL,
+    lon REAL NOT NULL, lat REAL NOT NULL, PRIMARY KEY (kind, square, place, n)
+  ) STRICT, WITHOUT ROWID;
   CREATE TABLE fact (
     place INTEGER NOT NULL, type TEXT NOT NULL, trait TEXT NOT NULL, value TEXT NOT NULL,
     url TEXT NOT NULL, quote TEXT NOT NULL, seen TEXT NOT NULL,
@@ -42,13 +50,20 @@ export type Box = [west: number, south: number, east: number, north: number];
 /** A place as the table has it, without what its website says. */
 export type Row = Place & { row: number };
 
+/** Which of a box's places are worth reading. */
+type Keep = (row: number, lon: number, lat: number) => boolean;
+
 /** A place with everything we know about it. */
 export interface Known extends Place {
   facts: Fact[];
   dishes: Dish[];
 }
 
-const params = (n: number) => Array(n).fill("?").join(",");
+/** The side of a square, in degrees. */
+export const SQUARE = 0.01;
+const COLUMN = 100_000;
+const columnOf = (lon: number) => Math.floor(lon / SQUARE) + 18_000;
+const rowOf = (lat: number) => Math.floor(lat / SQUARE) + 9000;
 
 export class Store {
   private readonly db: DatabaseSync;
@@ -56,7 +71,19 @@ export class Store {
 
   constructor(file: string, write = false) {
     this.db = new DatabaseSync(file, { readOnly: !write });
-    if (write) this.db.exec(SCHEMA);
+    if (!write) return;
+    this.db.exec(SCHEMA);
+    this.setMeta("format", FORMAT);
+  }
+
+  /** false: built by an older version, nothing here can read it. */
+  static readable(file: string): boolean {
+    const store = new Store(file);
+    try {
+      return store.meta("format") === FORMAT;
+    } finally {
+      store.close();
+    }
   }
 
   private sql(text: string): StatementSync {
@@ -97,23 +124,19 @@ export class Store {
     const { lastInsertRowid: id } = this.sql(
       "INSERT INTO place (ref, lon, lat, tags) VALUES (?, ?, ?, ?)",
     ).run(place.id, place.lon, place.lat, JSON.stringify(place.tags));
-    this.sql("INSERT INTO at VALUES (?, ?, ?, ?, ?)").run(
-      id,
-      place.lon,
-      place.lon,
-      place.lat,
-      place.lat,
-    );
-    for (const [lon, lat] of place.edge ?? [])
-      this.sql("INSERT INTO edge (west, east, south, north, place) VALUES (?, ?, ?, ?, ?)").run(
-        lon,
-        lon,
-        lat,
-        lat,
-        id,
-      );
-    for (const kind of new Set(kindsOf(place.tags)))
-      this.sql("INSERT INTO kind VALUES (?, ?)").run(kind, id);
+    const spots = [[place.lon, place.lat] as const, ...(place.edge ?? [])];
+    for (const name of new Set(kindsOf(place.tags))) {
+      const kind = this.kindOf(name) ?? this.addKind(name);
+      for (const [n, [lon, lat]] of spots.entries())
+        this.sql("INSERT INTO spot VALUES (?, ?, ?, ?, ?, ?)").run(
+          kind,
+          columnOf(lon) * COLUMN + rowOf(lat),
+          id,
+          n,
+          lon,
+          lat,
+        );
+    }
     for (const f of facts)
       this.sql("INSERT OR IGNORE INTO fact VALUES (?, ?, ?, ?, ?, ?, ?)").run(
         id,
@@ -141,43 +164,81 @@ export class Store {
     });
   }
 
+  private readonly kinds = new Map<string, number>();
+  private kindOf(name: string): number | undefined {
+    if (!this.kinds.size)
+      for (const { id, name } of this.sql("SELECT * FROM kind").all() as Array<{
+        id: number;
+        name: string;
+      }>)
+        this.kinds.set(name, id);
+    return this.kinds.get(name);
+  }
+  private addKind(name: string): number {
+    const id = Number(this.sql("INSERT INTO kind (name) VALUES (?)").run(name).lastInsertRowid);
+    this.kinds.set(name, id);
+    return id;
+  }
+
   /** Places of these kinds in a box, without their facts. */
-  find(kinds: string[], box: Box): Row[] {
-    return this.rows("at", "at.id", kinds, box);
+  find(kinds: string[], box: Box, keep?: Keep): Row[] {
+    return this.rows(false, kinds, box, keep);
+  }
+
+  /** The same for several boxes, each place once. */
+  findAll(kinds: string[], boxes: Box[], keep: Keep): Row[] {
+    const seen = new Set<number>();
+    return boxes.flatMap((box) =>
+      this.find(kinds, box, (row, lon, lat) => {
+        if (seen.has(row)) return false;
+        seen.add(row);
+        return keep(row, lon, lat);
+      }),
+    );
   }
 
   /** Points on the edge of the big ones in a box: the place, where its edge is. */
   edges(kinds: string[], box: Box): Row[] {
-    return this.rows("edge", "edge.place", kinds, box);
+    return this.rows(true, kinds, box);
   }
 
   private rows(
-    table: "at" | "edge",
-    id: string,
+    edge: boolean,
     kinds: string[],
     [west, south, east, north]: Box,
+    keep?: Keep,
   ): Row[] {
-    if (!kinds.length) return [];
-    const at = table === "at" ? "p.lon, p.lat" : "edge.west AS lon, edge.south AS lat";
-    const rows = this.sql(
-      `SELECT p.id AS row, p.ref, ${at}, p.tags FROM ${table}
-       JOIN place p ON p.id = ${id}
-       WHERE west >= ? AND east <= ? AND south >= ? AND north <= ?
-         AND EXISTS (SELECT 1 FROM kind k WHERE k.place = ${id} AND k.kind IN (${params(kinds.length)}))`,
-    ).all(west, east, south, north, ...kinds) as Array<{
-      row: number;
-      ref: string;
-      lon: number;
-      lat: number;
-      tags: string;
-    }>;
-    return rows.map((r) => ({
-      row: r.row,
-      id: r.ref,
-      lon: r.lon,
-      lat: r.lat,
-      tags: JSON.parse(r.tags) as Record<string, string>,
-    }));
+    const out: Row[] = [];
+    // (a place can be of two of the kinds)
+    const seen = new Set<string>();
+    for (const name of new Set(kinds)) {
+      const kind = this.kindOf(name);
+      if (kind === undefined) continue;
+      for (let column = columnOf(west); column <= columnOf(east); column++) {
+        const spots = this.sql(
+          "SELECT place, n, lon, lat FROM spot WHERE kind = ? AND square BETWEEN ? AND ?",
+        ).all(
+          kind,
+          column * COLUMN + rowOf(south),
+          column * COLUMN + rowOf(north),
+        ) as unknown as Array<{ place: number; n: number; lon: number; lat: number }>;
+        for (const { place, n, lon, lat } of spots) {
+          if (n > 0 !== edge) continue;
+          if (lon < west || lon > east || lat < south || lat > north) continue;
+          const key = `${place} ${n}`;
+          if (seen.has(key) || (keep && !keep(place, lon, lat))) continue;
+          seen.add(key);
+          // (the tags are read last: that is most of the work)
+          const { ref, tags } = this.sql("SELECT ref, tags FROM place WHERE id = ?").get(place) as {
+            ref: string;
+            tags: string;
+          };
+          const known = JSON.parse(tags) as Record<string, string>;
+          out.push({ row: place, id: ref, lon, lat, tags: known });
+        }
+      }
+    }
+    return out;
   }
 
   byRef(ref: string): Known | undefined {
@@ -234,7 +295,7 @@ export class Store {
     );
     const towns = new Set<string>();
     const rows = this.sql(
-      "SELECT tags FROM place JOIN kind ON kind.place = place.id WHERE kind IN ('place=city', 'place=town', 'place=village', 'place=suburb', 'place=quarter')",
+      "SELECT tags FROM place WHERE id IN (SELECT place FROM spot JOIN kind ON kind.id = spot.kind WHERE name IN ('place=city', 'place=town', 'place=village', 'place=suburb', 'place=quarter'))",
     ).all() as Array<{ tags: string }>;
     for (const { tags } of rows)
       for (const [key, value] of Object.entries(JSON.parse(tags) as Record<string, string>))

@@ -21,7 +21,7 @@ import { fold } from "./extract/match.ts";
 import { mains } from "./extract/menu.ts";
 import type { Dish, Place, Source } from "./facts.ts";
 import { kindsOf, NAMESAKES } from "./places.ts";
-import type { Box, Known, Row, Store } from "./store.ts";
+import { type Box, type Known, type Row, SQUARE, type Store } from "./store.ts";
 import { isOutdoorPool, type TagFact, traitFromTags } from "./tags.ts";
 import { closedForNow, type Holidays, openThen } from "./time.ts";
 import { TRAFFIC } from "./traffic-noise.ts";
@@ -369,8 +369,6 @@ const BESIDE: Partial<Record<TraitId, AskNearby>> = {
   playArea: { find: ["leisure=playground"], traits: [], withinM: 80 },
 };
 
-/** Neighbours are looked up in squares of this many degrees, each once per request. */
-const SQUARE = 0.01;
 /** So many neighbours are measured for one request, about a second's work. */
 const MOST = 3_000_000;
 
@@ -412,8 +410,8 @@ export class Lookups {
       look,
     );
 
-  off(p: Row, where: Where): number | undefined {
-    const m = once(this.offs, p.row, () => where.distance(p.lon, p.lat) ?? -1);
+  off(row: number, lon: number, lat: number, where: Where): number | undefined {
+    const m = once(this.offs, row, () => where.distance(lon, lat) ?? -1);
     return m < 0 ? undefined : m;
   }
 
@@ -437,8 +435,8 @@ export class Lookups {
   }
 
   private square(find: string[], x: number, y: number): Row[] {
-    // (a little more, because the index rounds; one on the line belongs to one square only)
-    const [w, s, more] = [x * SQUARE, y * SQUARE, SQUARE / 100];
+    // (a little more for what rounds; one on the line belongs to one square only)
+    const [w, s, more] = [x * SQUARE, y * SQUARE, SQUARE / 1000];
     const box: Box = [w - more, s - more, w + SQUARE + more, s + SQUARE + more];
     return [...this.store.find(find, box), ...this.store.edges(find, box)].filter(
       (p) => Math.floor(p.lon / SQUARE) === x && Math.floor(p.lat / SQUARE) === y,
@@ -665,8 +663,11 @@ export class Engine {
       order: number;
     }> = [];
     let looked = 0;
-    for (const p of this.store.find(kinds, where.box)) {
-      const off = where.along ? look.off(p, where) : where.distance(p.lon, p.lat);
+    const offOf = (row: number, lon: number, lat: number) =>
+      where.along ? look.off(row, lon, lat, where) : where.distance(lon, lat);
+    const near = (...p: Parameters<typeof offOf>) => offOf(...p) !== undefined;
+    for (const p of this.store.findAll(kinds, where.boxes, near)) {
+      const off = offOf(p.row, p.lon, p.lat);
       if (off === undefined || outOfSeason(p.tags, clock.now)) continue;
       if (off >= nearer || (name !== undefined && !called(p, name))) continue;
       if (notNames.some((n) => called(p, n))) continue;
@@ -751,9 +752,9 @@ function toPlace(p: Place, kinds: string[], distance: number, checks: AskCheck[]
   };
 }
 
-/** Where to look: a box for the index, and the distance, undefined for too far. */
+/** Where to look: boxes for the index, and the distance, undefined for too far. */
 interface Where {
-  box: Box;
+  boxes: Box[];
   along?: true;
   /** How many parts of a way each distance looks at. */
   bends?: number;
@@ -761,7 +762,7 @@ interface Where {
 }
 
 const circle = (lon: number, lat: number, radius: number): Where => ({
-  box: box(lon, lat, radius),
+  boxes: [box(lon, lat, radius)],
   distance: (x, y) => {
     const m = distanceLonLatM(lon, lat, x, y);
     return m <= radius ? m : undefined;
@@ -771,14 +772,6 @@ const circle = (lon: number, lat: number, radius: number): Where => ({
 /** What one gets to in time: inside the area, or a walk from one of the stops. */
 export function reachOf({ rings = [], stops = [] }: AskReach, [lon, lat]: [number, number]): Where {
   const outlines = rings.map((ring) => decodePolyline(ring, 6));
-  const points = [...outlines.flat(), ...stops];
-  const most = Math.max(0, ...stops.map(([, , r]) => r));
-  const lons = points.map(([x]) => x as number);
-  const lats = points.map(([, y]) => y as number);
-  const low = (all: number[]) => all.reduce((a, b) => Math.min(a, b), Infinity);
-  const high = (all: number[]) => all.reduce((a, b) => Math.max(a, b), -Infinity);
-  const [w, s] = box(low(lons), low(lats), most);
-  const [, , e, n] = box(high(lons), high(lats), most);
   // the stops by squares, so that each place only looks at those around it
   const squares = new Map<string, Array<[number, number, number]>>();
   const square = (v: number) => Math.floor(v / REACH_SQUARE);
@@ -794,12 +787,50 @@ export function reachOf({ rings = [], stops = [] }: AskReach, [lon, lat]: [numbe
     !!squares
       .get(`${square(x)} ${square(y)}`)
       ?.some(([a, b, r]) => distanceLonLatM(a, b, x, y) <= r);
+  // (between two towns on the line nothing has to be read: only the squares, joined to columns)
+  const columns = new Map<number, number[]>();
+  for (const key of squares.keys()) {
+    const [i, j] = key.split(" ").map(Number) as [number, number];
+    once(columns, i, () => []).push(j);
+  }
+  const boxes = outlines.map(around);
+  for (const [i, all] of columns)
+    for (const [from, to] of runs(all))
+      boxes.push([
+        i * REACH_SQUARE,
+        from * REACH_SQUARE,
+        (i + 1) * REACH_SQUARE,
+        (to + 1) * REACH_SQUARE,
+      ]);
   return {
-    box: points.length ? [w, s, e, n] : [lon, lat, lon, lat],
+    boxes,
     distance: (x, y) => (inside(x, y) ? distanceLonLatM(lon, lat, x, y) : undefined),
   };
 }
 const REACH_SQUARE = 0.02;
+
+/** The box around some points. */
+function around(points: Array<[number, number]>): Box {
+  let [w, s, e, n] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const [x, y] of points) {
+    w = Math.min(w, x);
+    e = Math.max(e, x);
+    s = Math.min(s, y);
+    n = Math.max(n, y);
+  }
+  return [w, s, e, n];
+}
+
+/** 3, 4, 5, 9 → from 3 to 5, and 9. */
+function runs(numbers: number[]): Array<[from: number, to: number]> {
+  const out: Array<[number, number]> = [];
+  for (const n of numbers.sort((a, b) => a - b)) {
+    const last = out.at(-1);
+    if (last && n <= last[1] + 1) last[1] = n;
+    else out.push([n, n]);
+  }
+  return out;
+}
 
 function within(ring: Array<[number, number]>, x: number, y: number): boolean {
   let odd = false;
@@ -816,11 +847,57 @@ const BEND_M = 20;
 /** So many are measured for every place. A real way through a region has a few hundred. */
 const BENDS = 3000;
 
+type Part = [ax: number, ay: number, bx: number, by: number];
+/** A long way is read in pieces: the box around Munich to Hamburg is all of Germany. */
+const PIECES = 200;
+function piecesOf(parts: Part[], within: number): Array<{ box: Box; parts: Part[] }> {
+  for (let size = 0.05; ; size *= 2) {
+    const out: Array<{ box: Box; parts: Part[] }> = [];
+    for (const part of parts) {
+      const [ax, ay, bx, by] = part;
+      const last = out.at(-1);
+      const [w, s, e, n] = last?.box ?? [ax, ay, ax, ay];
+      const more = around([
+        [w, s],
+        [e, n],
+        [ax, ay],
+        [bx, by],
+      ]);
+      if (last && more[2] - more[0] <= size && more[3] - more[1] <= size) {
+        last.box = more;
+        last.parts.push(part);
+      } else
+        out.push({
+          box: around([
+            [ax, ay],
+            [bx, by],
+          ]),
+          parts: [part],
+        });
+    }
+    if (out.length > PIECES) continue;
+    for (const piece of out) {
+      const [w, s, e, n] = piece.box;
+      // (further from the equator a degree is shorter: the wider of both ends)
+      const ends = [box(w, s, within), box(w, n, within), box(e, s, within), box(e, n, within)];
+      piece.box = around(
+        ends.flatMap(
+          ([a, b, c, d]): Array<[number, number]> => [
+            [a, b],
+            [c, d],
+          ],
+        ),
+      );
+    }
+    return out;
+  }
+}
+
 /** The parts of a way in the area, both sides of it; the distance is the one off it. */
 export function corridor(line: Array<[number, number]>, within: number, area: Box): Where {
   const [w0, s0] = box(area[0], area[1], within);
   const [, , e0, n0] = box(area[2], area[3], within);
-  let parts: Array<[ax: number, ay: number, bx: number, by: number]> = [];
+  let parts: Part[] = [];
   for (let bend = BEND_M; ; bend *= 2) {
     parts = [];
     let [ax, ay] = line[0] ?? [0, 0];
@@ -838,29 +915,24 @@ export function corridor(line: Array<[number, number]>, within: number, area: Bo
     if (parts.length <= BENDS || bend > within) break;
   }
   parts = parts.slice(0, BENDS);
-  let [w, s, e, n] = [e0, n0, w0, s0];
-  for (const [ax, ay, bx, by] of parts) {
-    w = Math.min(w, ax, bx);
-    e = Math.max(e, ax, bx);
-    s = Math.min(s, ay, by);
-    n = Math.max(n, ay, by);
-  }
-  const [w2, s2] = box(w, s, within);
-  const [, , e2, n2] = box(e, n, within);
+  const pieces = piecesOf(parts, within);
   return {
-    box: [w2, s2, e2, n2],
+    boxes: pieces.map((p) => p.box),
     along: true,
     bends: parts.length,
     distance: (x, y) => {
       const kx = Math.cos((y * Math.PI) / 180) * 111_195;
       const ky = 111_195;
       let best = Infinity;
-      for (const [ax, ay, bx, by] of parts) {
-        const [px, py] = [(x - ax) * kx, (y - ay) * ky];
-        const [dx, dy] = [(bx - ax) * kx, (by - ay) * ky];
-        const t = Math.max(0, Math.min(1, (px * dx + py * dy) / (dx * dx + dy * dy || 1)));
-        const [ox, oy] = [px - t * dx, py - t * dy];
-        best = Math.min(best, ox * ox + oy * oy);
+      for (const { box, parts } of pieces) {
+        if (x < box[0] || x > box[2] || y < box[1] || y > box[3]) continue;
+        for (const [ax, ay, bx, by] of parts) {
+          const [px, py] = [(x - ax) * kx, (y - ay) * ky];
+          const [dx, dy] = [(bx - ax) * kx, (by - ay) * ky];
+          const t = Math.max(0, Math.min(1, (px * dx + py * dy) / (dx * dx + dy * dy || 1)));
+          const [ox, oy] = [px - t * dx, py - t * dy];
+          best = Math.min(best, ox * ox + oy * oy);
+        }
       }
       const m = Math.sqrt(best);
       return m <= within ? m : undefined;
