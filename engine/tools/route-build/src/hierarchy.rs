@@ -347,11 +347,9 @@ impl Layout {
             }
         }
         let above = cells.of.iter().filter(|&&x| x == NONE).count();
-        let border: usize = (0..cells.roots.len()).map(|i| cells.border(c, i as u32).len()).sum();
         println!(
-            "{} cells of up to {cell}, {:.1} nodes around each; {above} nodes above them in {} blocks: {:.2} MB",
+            "{} cells of up to {cell}; {above} nodes above them in {} blocks: {:.2} MB",
             cells.roots.len(),
-            border as f64 / cells.roots.len() as f64,
             blocks.nodes.len(),
             size.iter().flatten().map(|&x| f64::from(x)).sum::<f64>() / 1e6
         );

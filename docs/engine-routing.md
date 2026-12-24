@@ -48,7 +48,7 @@ target/release/route-ask out --routes 1000 --near 200 --truth          # destina
 target/release/route-ask out --routes 100 --valhalla localhost:8002    # against a server with the same graph
 ```
 
-Luxembourg takes 0.3 GB of memory and seconds, Belgium 2.3 GB and some minutes.
+Luxembourg takes 0.2 GB of memory and seconds, Belgium 1.2 GB and, for a new order, some minutes.
 
 `--truth` alone isn't enough: it uses our own rules, so a wrong rule passes. Compare with a server too, and look at every route that differs.
 

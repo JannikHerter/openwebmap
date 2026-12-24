@@ -139,7 +139,7 @@ fn main() {
     let none = |_: u32| Live::Unknown;
     let ms = states.all_costs(&turns, &Car::default(), &none);
     let usual = h.metric(arcs.iter().copied(), tenths(ms.clone()));
-    let l = Layout::new(&h, &usual, &group, number("--cell", 2048) as u32, number("--kb", 32) as f32);
+    let l = Layout::new(&h, &usual, &group, number("--cell", 512) as u32, number("--kb", 32) as f32);
 
     // from junction to junction, as the yardstick
     let mut rng = Rng(7);
