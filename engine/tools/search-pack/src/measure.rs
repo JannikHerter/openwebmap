@@ -1,6 +1,6 @@
 //! Asks a pack as an app would, and counts what it loads.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -26,7 +26,7 @@ pub struct Traffic {
     pub round_trips: usize,
     pub requests: usize,
     pub bytes: usize,
-    /// passes over the ranking, and their time
+    /// passes over the ranking, and their time (without checking and unpacking what is loaded)
     pub steps: usize,
     pub ms: f64,
     /// places and points looked at (`Limits::work`), the most of one request
@@ -91,6 +91,15 @@ impl Host {
         Ok(b)
     }
 
+    /// `round` for measuring: a pack that doesn't answer has no numbers.
+    pub fn measured(&mut self, requests: &[String]) -> io::Result<(Vec<(u16, String)>, Traffic)> {
+        let (answers, t) = self.round(requests)?;
+        match answers.iter().zip(requests).find(|(a, _)| a.0 != 200) {
+            Some((a, r)) => Err(io::Error::other(format!("{r}: {} {}", a.0, a.1))),
+            None => Ok((answers, t)),
+        }
+    }
+
     /// Requests sent at the same moment: they load together. A path with its query, each.
     pub fn round(&mut self, requests: &[String]) -> io::Result<(Vec<(u16, String)>, Traffic)> {
         let mut t = Traffic::default();
@@ -106,13 +115,15 @@ impl Host {
             .collect();
         let mut out: Vec<Option<(u16, String)>> = vec![None; jobs.len()];
         let id = store.begin();
-        let result = loop {
+        let result = 'load: loop {
             let started = Instant::now();
             for (job, out) in jobs.iter_mut().zip(&mut out).filter(|j| j.1.is_none()) {
                 match job.step(&store) {
                     Step::Done(a) => *out = Some(a),
                     Step::Load => {}
-                    Step::Failed => *out = Some((500, "{\"message\":\"damaged\"}".into())),
+                    Step::Failed => {
+                        break 'load Err(io::Error::other(format!("{requests:?}: the pack is damaged")));
+                    }
                 }
                 t.steps += 1;
             }
@@ -139,19 +150,24 @@ impl Host {
         }
         t.round_trips += 1;
         self.loaded.extend(&wants);
-        if let Ok(root) = store.root(self.id) {
-            let mut now: BTreeMap<&str, (usize, usize)> = BTreeMap::new();
-            for r in &wants {
-                let name = root.sections.iter().rfind(|s| s.start() <= r.offset).map_or("?", |s| &s.name);
-                let e = self.by_section.entry(name.to_string()).or_default();
-                *e = (e.0 + 1, e.1 + r.len);
-                let e = now.entry(name).or_default();
-                *e = (e.0 + 1, e.1 + r.len);
-            }
-            self.trips.push(now.iter().map(|(k, v)| (k.to_string(), v.1)).collect());
-            if self.trace {
-                println!("  load {}: {now:?}", t.round_trips);
-            }
+        // (who asks for the root before it is there loads it a second time)
+        let root = match wants.iter().any(|r| r.offset == self.root) {
+            true => None,
+            false => store.root(self.id).ok(),
+        };
+        let mut now: BTreeMap<&str, (usize, usize)> = BTreeMap::new();
+        for r in &wants {
+            let name = root.as_ref().map_or("root", |root| {
+                root.sections.iter().rfind(|s| s.start() <= r.offset).map_or("?", |s| &s.name)
+            });
+            let e = self.by_section.entry(name.to_string()).or_default();
+            *e = (e.0 + 1, e.1 + r.len);
+            let e = now.entry(name).or_default();
+            *e = (e.0 + 1, e.1 + r.len);
+        }
+        self.trips.push(now.iter().map(|(k, v)| (k.to_string(), v.1)).collect());
+        if self.trace {
+            println!("  load {}: {now:?}", t.round_trips);
         }
         for r in merge(&wants, GAP, 4 << 20) {
             let bytes = self.read(r)?;
@@ -280,7 +296,7 @@ pub fn typing(
         // all at once, with nothing loaded
         let mut host = Host::open(file.clone(), STORE, limits)?;
         let whole: String = text.iter().collect();
-        let (cold, t) = host.round(&q.typed(&whole))?;
+        let (cold, t) = host.measured(&q.typed(&whole))?;
         pasted.push(t);
         // letter by letter
         let mut host = Host::open(file.clone(), STORE, limits)?;
@@ -292,7 +308,7 @@ pub fn typing(
             if requests.is_empty() {
                 continue;
             }
-            let (answers, t) = host.round(&requests)?;
+            let (answers, t) = host.measured(&requests)?;
             typed_last = answers;
             total += t;
             if n == 1 {
@@ -324,11 +340,11 @@ pub fn typing(
             continue;
         }
         let mut host = Host::open(file.clone(), STORE, limits)?;
-        opened.push(host.round(&q.typed("a"))?.1);
+        opened.push(host.measured(&q.typed("a"))?.1);
         for n in 1..=text.len() {
             let requests = q.typed(&text[..n].iter().collect::<String>());
             if !requests.is_empty() {
-                keys[1].push(host.round(&requests)?.1);
+                keys[1].push(host.measured(&requests)?.1);
             }
         }
     }
@@ -377,7 +393,7 @@ pub fn pasted(file: &Arc<File>, queries: &[Query], limits: Limits, worst: usize)
     let mut all = Vec::new();
     for q in queries.iter().filter(|q| TYPED.contains(&q.category.as_str())) {
         let mut host = Host::open(file.clone(), STORE, limits)?;
-        all.push((host.round(&q.typed(q.get("q")))?.1, q));
+        all.push((host.measured(&q.typed(q.get("q")))?.1, q));
     }
     table("pasted, nothing loaded", &all.iter().map(|a| a.0).collect::<Vec<_>>());
     all.sort_by_key(|(t, _)| std::cmp::Reverse(t.bytes));
@@ -413,7 +429,8 @@ pub fn town(
             .map(|o| (owm_search::search::dist_km(lon, lat, at(o).0, at(o).1), *o))
             .collect();
         near.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.id.cmp(&b.1.id)));
-        near.dedup_by(|a, b| a.1.get("q") == b.1.get("q"));
+        let mut texts = HashSet::new();
+        near.retain(|n| texts.insert(n.1.get("q")));
         near.truncate(SEARCHES - 1);
         // (further away nobody would call it the same town)
         if near.len() < SEARCHES - 1 || near.iter().any(|n| n.0 > 15.0) {
@@ -424,7 +441,7 @@ pub fn town(
         let mut typing = Host::open(file.clone(), store, limits)?;
         let mut whole_queries = Host::open(file.clone(), store, limits)?;
         for (i, text) in std::iter::once(q.get("q")).chain(near.iter().map(|n| n.1.get("q"))).enumerate() {
-            pasted[i].push(whole_queries.round(&q.typed(text))?.1);
+            pasted[i].push(whole_queries.measured(&q.typed(text))?.1);
             let letters: Vec<char> = text.chars().collect();
             let mut total = Traffic::default();
             for n in 1..=letters.len() {
@@ -432,7 +449,7 @@ pub fn town(
                 if requests.is_empty() {
                     continue;
                 }
-                let t = typing.round(&requests)?.1;
+                let t = typing.measured(&requests)?.1;
                 total += t;
                 if n == 1 {
                     first[i].push(t)
@@ -515,7 +532,7 @@ pub fn answers(file: &Arc<File>, limits: Limits, from: impl BufRead, mut to: imp
         }
         writeln!(to, "{out}")?;
     }
-    Ok(())
+    to.flush()
 }
 
 /// Answers one request, and says what it took.
@@ -528,19 +545,22 @@ pub fn ask(file: &Arc<File>, url: &str, limits: Limits) -> io::Result<()> {
         println!("{} {}", f["geometry"]["coordinates"], f["properties"]);
     }
     println!("{} {t:?} {:?}", answers[0].0, host.by_section);
-    Ok(())
+    match answers[0].0 {
+        200 => Ok(()),
+        _ => Err(io::Error::other(answers[0].1.clone())),
+    }
 }
 
 /// A server with Photon's API for the evaluation (apps/geocoder/eval/run.ts). Each worker keeps
 /// what it has loaded.
-pub fn serve(file: Arc<File>, listen: &str, workers: usize, limits: Limits) -> io::Result<()> {
+pub fn serve(file: Arc<File>, listen: &str, workers: usize, store: usize, limits: Limits) -> io::Result<()> {
     let listener = Arc::new(TcpListener::bind(listen)?);
     eprintln!("listening on {listen}");
     let threads: Vec<_> = (0..workers)
         .map(|_| {
             let (listener, file) = (listener.clone(), file.clone());
             std::thread::spawn(move || -> io::Result<()> {
-                let mut host = Host::open(file, 256 << 20, limits)?;
+                let mut host = Host::open(file, store, limits)?;
                 loop {
                     let (stream, _) = listener.accept()?;
                     if let Err(e) = answer(stream, &mut host) {

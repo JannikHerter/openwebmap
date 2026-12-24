@@ -6,13 +6,14 @@
 //! places           count, then a column per field
 //! ```
 
-use std::cell::OnceCell;
+use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::sync::{Arc, OnceLock};
 
 use owm_store::Reader;
 
+use super::houses::IN_SHEET;
 use crate::model::{self, Doc, Info, Names};
 use crate::text;
 
@@ -38,13 +39,27 @@ pub struct Addresses {
     parts: Vec<PartOf>,
     list: Vec<Address>,
     country_words: Arc<Vec<Vec<String>>>,
+    /// words asked for (also as the start of one), and which addresses have them: thousands of places
+    /// share an address
+    asked: RefCell<Vec<(String, bool, Vec<bool>)>>,
+    /// addresses looked at one by one since `asked` is full
+    looked: Cell<usize>,
 }
+
+/// Words that `Addresses` knows the answer for at most.
+const ASKED: usize = 16;
 
 #[derive(Debug, Default)]
 struct PartOf {
     names: Keyed,
     /// as `text::words` makes them
     words: OnceCell<Vec<String>>,
+}
+
+impl PartOf {
+    fn words(&self) -> &[String] {
+        self.words.get_or_init(|| words_of(&self.names))
+    }
 }
 
 #[derive(Debug, Default)]
@@ -68,15 +83,48 @@ impl Addresses {
 
     /// Whether an address has a word (or with `prefix` one that starts with it).
     pub fn has_word(&self, word: &str, prefix: bool) -> bool {
-        (0..self.list.len())
-            .any(|i| self.has(i as u32, &|w: &String| w == word || prefix && w.starts_with(word)))
+        (0..self.list.len() as u32).any(|i| self.is_in(i, word, prefix))
+    }
+
+    /// The same of one address.
+    fn is_in(&self, address: u32, word: &str, prefix: bool) -> bool {
+        let fits = |w: &String| w == word || prefix && w.starts_with(word);
+        let mut asked = self.asked.borrow_mut();
+        let known = asked.iter().position(|a| a.1 == prefix && a.0 == word);
+        let known = known.unwrap_or_else(|| {
+            if asked.len() == ASKED {
+                // (the words of earlier letters, or a query with more words than that: to begin anew for
+                // each place would cost more than to look)
+                self.looked.set(self.looked.get() + 1);
+                if self.looked.get() <= ASKED * self.list.len() {
+                    return ASKED;
+                }
+                self.looked.set(0);
+                asked.clear();
+            }
+            // (many addresses share a part)
+            let parts: Vec<bool> = self.parts.iter().map(|p| p.words().iter().any(fits)).collect();
+            let part = |p: &u32| *p > 0 && parts.get(*p as usize - 1) == Some(&true);
+            let has = |a: &Address| a.parts.iter().any(part) || self.has_else(a, &fits);
+            let all = self.list.iter().map(has).collect();
+            asked.push((word.to_string(), prefix, all));
+            asked.len() - 1
+        });
+        match asked.get(known) {
+            Some(a) => a.2.get(address as usize).is_some_and(|has| *has),
+            None => self.has(address, &fits),
+        }
     }
 
     fn has(&self, address: u32, fits: &impl Fn(&String) -> bool) -> bool {
         let Some(a) = self.list.get(address as usize) else { return false };
-        let words = |p: &'_ PartOf| p.words.get_or_init(|| words_of(&p.names)).iter().any(fits);
-        a.parts.iter().filter_map(|p| self.part(*p)).any(words)
-            || self.country_words.get(a.country as usize).is_some_and(|w| w.iter().any(fits))
+        let mut parts = a.parts.iter().filter_map(|p| self.part(*p));
+        parts.any(|p| p.words().iter().any(fits)) || self.has_else(a, fits)
+    }
+
+    /// … in its country or postcode.
+    fn has_else(&self, a: &Address, fits: &impl Fn(&String) -> bool) -> bool {
+        self.country_words.get(a.country as usize).is_some_and(|w| w.iter().any(fits))
             || !a.postcode.is_empty()
                 && a.postcode_words.get_or_init(|| postcode_words(&a.postcode)).iter().any(fits)
     }
@@ -165,7 +213,7 @@ impl Place {
     /// A word of its address is this one, or starts with it.
     pub fn addressed(&self, word: &str, prefix: bool) -> bool {
         let fits = |w: &String| w == word || prefix && w.starts_with(word);
-        self.words().street.iter().any(fits) || self.table.has(self.address, &fits)
+        self.words().street.iter().any(fits) || self.table.is_in(self.address, word, prefix)
     }
 
     /// Everything about it, as the server's index has it. `None` if the pack is damaged.
@@ -305,8 +353,11 @@ pub(crate) fn string(r: &mut Reader) -> Option<String> {
 }
 
 /// Memory that the strings of one block may take which repeat another one or its beginning: a
-/// damaged block could do that with a long one for a byte or two each time.
-pub(crate) const ROOM: usize = 16 << 20;
+/// damaged block could do that with a long one for a byte or two each time. (A good one's take about
+/// ten times its bytes. The shelf counts bytes, so all that it keeps has a limit too.)
+pub(crate) fn room(bytes: usize) -> usize {
+    bytes.saturating_mul(64).min(16 << 20)
+}
 
 /// Takes the memory of a string from `room`.
 pub(crate) fn fits(s: &str, room: &mut usize) -> Option<()> {
@@ -373,6 +424,11 @@ fn axis_at(from: i64, steps: u64) -> Option<i32> {
 fn beside(at: i32, r: &mut Reader) -> Option<f64> {
     let v = r.signed()?.checked_mul(STEP as i64)?.checked_add(at as i64)?;
     Some(v as f64 / model::COORD_SCALE)
+}
+
+/// Places that several searches may hold.
+pub(crate) fn counted(places: Vec<Place>) -> Vec<Rc<Place>> {
+    places.into_iter().map(Rc::new).collect()
 }
 
 /// The places of a block. `first_id`, `table`: the id of the area's first place, its addresses.
@@ -467,7 +523,8 @@ pub fn places(r: &mut Reader, shared: &Shared, first_id: u32, table: &Rc<Address
         }
     }
     for (p, _) in out.iter_mut().zip(has).filter(|(_, h)| *h & HAS_HOUSES != 0) {
-        p.houses = Some((r.varint()?, r.count()?.try_into().ok()?));
+        let first = r.varint().filter(|h| h >> IN_SHEET <= u32::MAX as u64)?;
+        p.houses = Some((first, r.count()?.try_into().ok().filter(|n| *n <= 1 << IN_SHEET)?));
     }
     Some(out)
 }
@@ -658,5 +715,34 @@ pub mod write {
             put_varint(out, first);
             put_varint(out, count as u64);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn addresses_know_their_words_however_many_are_asked_for() {
+        let part = |n: String| PartOf { names: vec![(0, n)], words: OnceCell::new() };
+        let address =
+            |i: u32| Address { parts: [i, 0, 0, 0, 0, 0], postcode: format!("10{i}"), ..Address::default() };
+        let table = Addresses {
+            parts: (1..=40).map(|i| part(format!("Ort{i} am See"))).collect(),
+            list: (1..=40).map(address).collect(),
+            ..Addresses::default()
+        };
+        // all words of one address after the other, then the next address: more than are kept
+        for i in 0..40 {
+            for word in 1..=40 {
+                assert_eq!(table.is_in(i, &format!("ort{word}"), false), word == i + 1);
+                assert_eq!(table.is_in(i, &format!("10{word}"), false), word == i + 1);
+            }
+            assert!(table.is_in(i, "se", true) && !table.is_in(i, "se", false));
+            assert!(table.asked.borrow().len() <= ASKED);
+        }
+        assert!(table.has_word("ort4", true) && table.has_word("ort40", false));
+        assert!(!table.has_word("ort41", true));
+        assert!(!table.is_in(40, "see", false));
     }
 }

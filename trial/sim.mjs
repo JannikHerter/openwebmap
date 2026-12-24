@@ -153,7 +153,7 @@ async function run(pair, net, slow) {
       q, by: list.map((s) => s.by ?? {}), near: list.map((s, i) => Math.min(...list.slice(i).filter((o) => o.near).map((o) => o.near)) - s.at), early: early.bytes, memory: e.memory(), last: last.shown - last.at,
       each: list.map((s, i) => { const done = list.slice(i).filter((o) => o.shown !== null && !(o.cancelled && o.shown === null)).map((o) => o.shown); return Math.min(...done) - s.at; }),
       trips: list.map((s) => Math.max(0, ...Object.values(s.trips))), cpu: list.map((s) => s.cpu), steps: list.map((s) => s.steps), bytes: list.map((s) => s.bytes), requests: list.map((s) => s.requests),
-      cancelled: list.filter((s) => s.shown === null).length, answers: createHash("sha1").update(JSON.stringify(last.answers)).digest("hex"),
+      cancelled: list.filter((s) => s.shown === null).length, answers: createHash("sha1").update(JSON.stringify(last.answers.map((a) => JSON.parse(a).features?.map((f) => ({ ...f, properties: { ...f.properties, extra: 0 } }))))).digest("hex"),
     });
   }
   return out;

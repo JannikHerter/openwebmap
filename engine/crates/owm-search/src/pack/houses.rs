@@ -16,7 +16,7 @@
 
 use owm_store::Reader;
 
-use super::place::{Place, ROOM, STEP, Shared, addresses, fits, names, places, string};
+use super::place::{Place, STEP, Shared, addresses, fits, names, places, room, string};
 use crate::model::{House, Names};
 use crate::text;
 
@@ -50,7 +50,7 @@ impl Sheet {
                 true => ((number.checked_sub(r.varint()?.try_into().ok()?)? as u64) << IN_SHEET, r.count()?),
                 false => ((number as u64) << IN_SHEET | streets.len() as u64, n),
             };
-            s.houses = Some((first, all.try_into().ok()?));
+            s.houses = Some((first, all.try_into().ok().filter(|n| *n <= 1 << IN_SHEET)?));
             whole.push((s.id, all == n));
             streets.extend(std::iter::repeat_n(s.id, n));
         }
@@ -62,7 +62,7 @@ impl Sheet {
         for h in &mut houses {
             h.number = string(&mut r)?;
         }
-        let mut room = ROOM;
+        let mut room = room(bytes.len());
         for h in &mut houses {
             let i = r.count()?;
             if let Some(i) = i.checked_sub(1) {

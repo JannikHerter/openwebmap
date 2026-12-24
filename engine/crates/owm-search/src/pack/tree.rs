@@ -27,7 +27,7 @@ use std::rc::Rc;
 
 use owm_store::{Link, Reader};
 
-use super::place::{ROOM, string_after};
+use super::place::{room, string_after};
 
 /// After a word's last letter: before every letter.
 pub const END: char = '\0';
@@ -158,6 +158,11 @@ impl Entry {
         (w <= e && s <= n).then(|| crate::search::dist_km(lon, lat, lon.max(w).min(e), lat.max(s).min(n)))
     }
 
+    /// Whether it is the node of the word or of a prefix of it.
+    fn is_above(&self, word: &str) -> bool {
+        matches!(self.kind, Kind::Node { .. }) && word.starts_with(self.key.as_str())
+    }
+
     /// Whether it may have places of the word, or with `prefix` of words that start with it.
     fn has(&self, word: &str, prefix: bool) -> bool {
         match &self.kind {
@@ -175,7 +180,7 @@ impl Entry {
 /// further up.
 pub fn read_entries(r: &mut Reader, mut before: u64) -> Option<Vec<Entry>> {
     let mut out: Vec<Entry> = Vec::new();
-    let mut room = ROOM;
+    let mut room = room(r.0.len());
     for _ in 0..r.count()? {
         let e = Entry::read(r, out.last().map_or("", |e| &e.key), before, &mut room)?;
         before = e.link.at;
@@ -207,7 +212,12 @@ pub fn below(node: &Entry, bytes: &[u8]) -> Option<Vec<Entry>> {
         return Some(Vec::new());
     }
     let mut list = read_entries(&mut Reader(bytes), node.link.at)?;
-    if node.key.len().saturating_mul(list.len()) > ROOM {
+    if node.key.len().saturating_mul(list.len()) > room(bytes.len()) {
+        return None;
+    }
+    // (nodes that are below themselves: whoever follows a word down would never arrive. Each has a block
+    // of its own, and it ends before that of the node above.)
+    if list.iter().any(|e| e.key.is_empty() || e.link.len == 0) {
         return None;
     }
     for e in &mut list {
@@ -256,7 +266,7 @@ impl Pages {
     pub fn parse(r: &mut Reader) -> Option<Pages> {
         let mut out: Vec<(String, Link)> = Vec::new();
         let mut at = 0u64;
-        let mut room = ROOM;
+        let mut room = room(r.0.len());
         for _ in 0..r.count()? {
             let key = string_after(r, out.last().map_or("", |p| &p.0), &mut room)?;
             let len = r.varint()?.try_into().ok()?;
@@ -317,12 +327,11 @@ impl Branch {
         prefix: bool,
         below: impl Fn(&Entry) -> Result<Option<Rc<Vec<Entry>>>, E>,
     ) -> Result<Option<Branch>, E> {
-        let mut page = Page::default();
+        let mut chain = Vec::new();
         let mut in_root = true;
         loop {
             // (nodes on the way that stand in one list follow each other downwards)
-            let on_the_way =
-                |e: &&Entry| matches!(e.kind, Kind::Node { .. }) && word.starts_with(e.key.as_str());
+            let on_the_way = |e: &&Entry| e.is_above(word);
             let Some(node) = list.iter().rfind(on_the_way) else {
                 if in_root {
                     return Ok(None);
@@ -335,15 +344,43 @@ impl Branch {
             if !in_root && (there || small) || there && prefix && !small {
                 break;
             }
-            page.above.extend(list.iter().filter(on_the_way).cloned());
+            chain.extend(list.iter().filter(on_the_way).cloned());
             let Some(below) = below(node)? else { return Ok(None) };
             (list, in_root) = (below, false);
             if there {
                 break;
             }
         }
-        page.entries = list.to_vec();
-        Ok(Some(page.branch(word, prefix)))
+        Ok(Some(Branch::of(chain, &list, word, prefix)))
+    }
+
+    /// `chain`: the nodes above `entries` that are on the way to the word.
+    fn of(chain: Vec<Entry>, entries: &[Entry], word: &str, prefix: bool) -> Branch {
+        let mut b = Branch { chain, complete: true, ..Branch::default() };
+        b.chain.extend(entries.iter().filter(|e| e.is_above(word)).cloned());
+        let own = b.chain.last().filter(|e| e.key == word);
+        if let Some(Entry { kind: Kind::Node { pairs, exact, .. }, .. }) = own {
+            b.pairs = Some(if prefix { *pairs } else { *exact });
+        }
+        b.below = entries.iter().filter(|e| e.has(word, prefix)).cloned().collect();
+        b.bytes = b.below.iter().map(|e| e.link.len as u64).sum();
+        for e in &b.below {
+            if let Kind::Part { pairs, cut, .. } = e.kind {
+                b.complete &= !cut;
+                if !prefix {
+                    b.pairs = Some(pairs);
+                }
+            }
+        }
+        if prefix && b.is_large(word) {
+            let letters = word.chars().filter(|c| !is_group(*c)).count();
+            b.below.retain(|e| letters > 1 && matches!(e.kind, Kind::Part { .. }) && e.word() == word);
+            b.complete = false;
+            if let Some(Entry { kind: Kind::Node { bytes, .. }, .. }) = b.chain.last() {
+                b.bytes = *bytes;
+            }
+        }
+        b
     }
 
     /// Adds what the next page says.
@@ -374,35 +411,8 @@ impl Page {
     /// The places of a word, or with `prefix` of the words that start with it, as far as this
     /// page knows them.
     pub fn branch(&self, word: &str, prefix: bool) -> Branch {
-        let mut b = Branch { complete: true, ..Branch::default() };
-        for e in self.above.iter().chain(&self.entries) {
-            if matches!(e.kind, Kind::Node { .. }) && word.starts_with(e.key.as_str()) {
-                b.chain.push(e.clone());
-            }
-        }
-        let own = b.chain.last().filter(|e| e.key == word);
-        if let Some(Entry { kind: Kind::Node { pairs, exact, .. }, .. }) = own {
-            b.pairs = Some(if prefix { *pairs } else { *exact });
-        }
-        b.below = self.entries.iter().filter(|e| e.has(word, prefix)).cloned().collect();
-        b.bytes = b.below.iter().map(|e| e.link.len as u64).sum();
-        for e in &b.below {
-            if let Kind::Part { pairs, cut, .. } = e.kind {
-                b.complete &= !cut;
-                if !prefix {
-                    b.pairs = Some(pairs);
-                }
-            }
-        }
-        if prefix && b.is_large(word) {
-            let letters = word.chars().filter(|c| !is_group(*c)).count();
-            b.below.retain(|e| letters > 1 && matches!(e.kind, Kind::Part { .. }) && e.word() == word);
-            b.complete = false;
-            if let Some(Entry { kind: Kind::Node { bytes, .. }, .. }) = b.chain.last() {
-                b.bytes = *bytes;
-            }
-        }
-        b
+        let above = self.above.iter().filter(|e| e.is_above(word)).cloned().collect();
+        Branch::of(above, &self.entries, word, prefix)
     }
 }
 

@@ -24,6 +24,7 @@ pub mod area;
 pub mod houses;
 pub mod place;
 pub mod request;
+mod shelf;
 pub mod slips;
 pub mod tree;
 pub mod words;
@@ -48,6 +49,7 @@ use crate::weights::Weights;
 use area::{Area, Bucket, Header, Starts};
 use houses::{IN_SHEET, Sheet};
 use place::{Parts, Place, Rare, Shared};
+use shelf::Shelf;
 use slips::Meant;
 use tree::{Branch, Entry, Kind, Page, Pages};
 use words::Word;
@@ -94,6 +96,10 @@ pub struct Limits {
     pub streets: usize,
     /// sheets of houses around the map, for the streets of "17, Rue"
     pub near_sheets: usize,
+    /// places nearest to a point that are looked at whatever they are, and places in the areas
+    /// they are taken from (about ten areas)
+    pub nearest: usize,
+    pub nearest_of: u32,
     /// places and points a search looks at before it leaves out what is optional. A count and
     /// no clock: the same question has the same answer on every device.
     pub work: u64,
@@ -122,6 +128,8 @@ impl Default for Limits {
             meant_areas: 8,
             streets: 16,
             near_sheets: 12,
+            nearest: 16_384,
+            nearest_of: 96_000,
             work: 400_000,
         }
     }
@@ -164,7 +172,7 @@ fn read_meta(meta: &[u8]) -> Option<Meta> {
 }
 
 /// Bytes of the root at most (7 countries: 76 kB).
-const ROOT: usize = 4 << 20;
+pub const ROOT: usize = 4 << 20;
 
 /// Bytes at most of a kind of place ("key=value") and of all names of a country: each place found
 /// has copies of them.
@@ -191,6 +199,11 @@ impl Pack {
         }
         let [name_keys, extra_keys] = lists;
         let countries = meta.country_codes.clone();
+        // (each has a copy of its names)
+        let mut codes = HashSet::new();
+        if !countries.iter().all(|cc| codes.insert(cc)) {
+            return None;
+        }
         // the names by which a country's places are found, and its code
         let named = |cc: &String| {
             let names = meta.countries.get(cc).map(|n| indexed_names(&meta, cc, n)).unwrap_or_default();
@@ -252,8 +265,21 @@ impl Pack {
     }
 }
 
+/// A word that only the streets of fewer places have stands in the list of the addresses' words only if
+/// no name has it.
+pub const FEW: u32 = 20;
+
+/// Whether a word of addresses is one of those: it says that some place has it, and nothing else. It is
+/// often a street written wrong, which must not count as written right.
+fn only_known(w: &Word) -> bool {
+    w.cut && w.places < FEW
+}
+
 /// Areas further away are not "around the map".
 const MAX_KM: f64 = 60.0;
+
+/// Sheets of a street at most.
+pub const SHEETS: u32 = 4096;
 
 /// Letters from which on an area's blocks have the places of a word that has just begun.
 const SHORT: usize = 3;
@@ -281,6 +307,9 @@ enum Typed {
 /// Places of one word of the query, or of all of them.
 type Places = Vec<Rc<Place>>;
 
+/// Ids of places with their coordinates (1e-7°).
+type PlacePoints = Vec<(u32, i32, i32)>;
+
 /// What one search has unpacked so far.
 #[derive(Default)]
 struct Session {
@@ -292,7 +321,7 @@ struct Session {
     pages: HashMap<u64, Rc<Page>>,
     /// what stands below a node, by where its block is
     below: HashMap<u64, Rc<Vec<Entry>>>,
-    words: HashMap<u64, Rc<Vec<Word>>>,
+    words: HashMap<u64, Rc<Vec<Rc<Word>>>>,
     vocabularies: HashMap<u64, Rc<Vec<String>>>,
     starts: HashMap<u64, Rc<Starts>>,
     /// whether no place has a word (or one that starts like it)
@@ -305,8 +334,12 @@ struct Session {
     by_id: HashMap<u32, Rc<Place>>,
     /// first house and number of houses of the streets seen
     streets: BTreeMap<u64, u32>,
-    /// streets around the map that came with their houses
+    /// streets around the map that came with their houses, for a question of this pass
     at_hand: HashSet<u32>,
+    /// where an area's places are
+    points: HashMap<usize, Rc<PlacePoints>>,
+    /// the areas' points and the sheets (false, true) that this pass has counted
+    counted: HashSet<(bool, u32)>,
     /// the places that have the words of a question
     asked: HashMap<AskKey, Rc<Found>>,
     /// … and those that have them with typos
@@ -316,12 +349,15 @@ struct Session {
 }
 
 /// The places that have the words of a question.
+#[derive(Default)]
 struct Found {
     places: Places,
     /// no others have them
     all: bool,
     /// how many were looked at
-    work: u64,
+    work: usize,
+    /// for `Session::at_hand`
+    at_hand: Vec<u32>,
     /// the last pass that counted them
     counted: Cell<u32>,
 }
@@ -345,6 +381,8 @@ type TyposKey = (Vec<(String, u8, Vec<String>)>, Vec<(String, u8, bool)>, usize,
 pub struct Searcher<'a> {
     pack: &'a Pack,
     store: &'a Store,
+    /// blocks that searches before this one took apart
+    shelf: Rc<Shelf>,
     session: RefCell<Session>,
     /// the point the search is around: its areas are looked in first
     center: Cell<Option<(f64, f64)>>,
@@ -380,6 +418,7 @@ impl<'a> Searcher<'a> {
         Searcher {
             pack,
             store,
+            shelf: Rc::default(),
             session: RefCell::default(),
             center: Cell::new(None),
             guess: Cell::new(None),
@@ -391,7 +430,12 @@ impl<'a> Searcher<'a> {
     /// depend on how often something was missing.
     pub fn route(&self, path: &str, query: &str) -> Answer<Option<(u16, String)>> {
         self.work.set(0);
-        self.session.borrow_mut().pass += 1;
+        {
+            let mut session = self.session.borrow_mut();
+            session.pass += 1;
+            session.at_hand.clear();
+            session.counted.clear();
+        }
         self.guess.set(None);
         self.center.set(api::center(query));
         api::route(self, path, query)
@@ -401,16 +445,36 @@ impl<'a> Searcher<'a> {
         self.work.set(self.work.get() + n as u64);
     }
 
+    /// Counts what a pass looks at again and again once.
+    fn worked_once(&self, what: (bool, u32), n: usize) {
+        if self.session.borrow_mut().counted.insert(what) {
+            self.worked(n);
+        }
+    }
+
+    /// A block taken apart, by this search or one before it.
+    fn unpacked<T: 'static>(
+        &self,
+        section: &'static str,
+        link: Link,
+        parse: impl FnOnce(&[u8]) -> Option<T>,
+    ) -> Answer<Rc<T>> {
+        if let Some(t) = self.shelf.get(section, link.at) {
+            return Ok(t);
+        }
+        let bytes = self.store.linked(self.pack.id, section, link)?;
+        let t = Rc::new(parse(&bytes).ok_or(Stop::Damaged)?);
+        self.shelf.put(section, link.at, t.clone(), bytes.len());
+        Ok(t)
+    }
+
     fn header(&self, area: usize) -> Answer<Rc<Header>> {
         if let Some(h) = self.session.borrow().headers.get(&area) {
             return Ok(h.clone());
         }
         let a = &self.pack.areas[area];
-        let bytes = self.store.linked(self.pack.id, "areas", a.header)?;
-        let mut session = self.session.borrow_mut();
-        let h = Header::parse(&bytes, a, &self.pack.shared).ok_or(Stop::Damaged)?;
-        let h = Rc::new(h);
-        session.headers.insert(area, h.clone());
+        let h = self.unpacked("areas", a.header, |b| Header::parse(b, a, &self.pack.shared))?;
+        self.session.borrow_mut().headers.insert(area, h.clone());
         Ok(h)
     }
 
@@ -419,10 +483,24 @@ impl<'a> Searcher<'a> {
         if let Some(w) = self.session.borrow().vocabularies.get(&h.words.at) {
             return Ok(w.clone());
         }
-        let bytes = self.store.linked(self.pack.id, "areas", h.words)?;
-        let words = Rc::new(area::vocabulary(&bytes).ok_or(Stop::Damaged)?);
+        let words = self.unpacked("areas", h.words, area::vocabulary)?;
         self.session.borrow_mut().vocabularies.insert(h.words.at, words.clone());
         Ok(words)
+    }
+
+    /// Where an area's places are.
+    fn points_of(&self, area: usize, h: &Header) -> Answer<Rc<PlacePoints>> {
+        let known = self.session.borrow().points.get(&area).cloned();
+        let points = match known {
+            Some(p) => p,
+            None => {
+                let p = self.unpacked("areas", h.points, |b| area::points(b, &self.pack.areas[area]))?;
+                self.session.borrow_mut().points.insert(area, p.clone());
+                p
+            }
+        };
+        self.worked_once((false, area as u32), points.len());
+        Ok(points)
     }
 
     /// How the streets in an area's sheets begin.
@@ -430,8 +508,7 @@ impl<'a> Searcher<'a> {
         if let Some(s) = self.session.borrow().starts.get(&h.starts.at) {
             return Ok(s.clone());
         }
-        let bytes = self.store.linked(self.pack.id, "areas", h.starts)?;
-        let starts = Rc::new(Starts::parse(&bytes, h.sheets.len()).ok_or(Stop::Damaged)?);
+        let starts = self.unpacked("areas", h.starts, |b| Starts::parse(b, h.sheets.len()))?;
         self.session.borrow_mut().starts.insert(h.starts.at, starts.clone());
         Ok(starts)
     }
@@ -441,9 +518,8 @@ impl<'a> Searcher<'a> {
         if let Some(p) = self.session.borrow().buckets.get(&link.at) {
             return Ok(p.clone());
         }
-        let bytes = self.store.linked(self.pack.id, "areas", link)?;
-        let places = h.places(&bytes, &self.pack.shared).ok_or(Stop::Damaged)?;
-        let places = self.known(places);
+        let places = self.unpacked("areas", link, |b| h.places(b, &self.pack.shared).map(place::counted))?;
+        let places = self.known(&places);
         self.session.borrow_mut().buckets.insert(link.at, places.clone());
         Ok(places)
     }
@@ -453,25 +529,26 @@ impl<'a> Searcher<'a> {
         if let Some(p) = self.session.borrow().blocks.get(&link.at) {
             return Ok(p.clone());
         }
-        let bytes = self.store.linked(self.pack.id, "tree", link)?;
-        let mut r = Reader(tree::split(&bytes).ok_or(Stop::Damaged)?.1);
-        let shared = &self.pack.shared;
-        let table = place::addresses(&mut r, shared);
-        let places = table.and_then(|t| place::places(&mut r, shared, 0, &t)).ok_or(Stop::Damaged)?;
-        let places = self.known(places);
+        let places = self.unpacked("tree", link, |b| {
+            let mut r = Reader(tree::split(b)?.1);
+            let shared = &self.pack.shared;
+            let table = place::addresses(&mut r, shared)?;
+            place::places(&mut r, shared, 0, &table).map(place::counted)
+        })?;
+        let places = self.known(&places);
         self.session.borrow_mut().blocks.insert(link.at, places.clone());
         Ok(places)
     }
 
     /// Notes places by their id; one that is known already stays the same.
-    fn known(&self, places: Vec<Place>) -> Rc<Places> {
+    fn known(&self, places: &[Rc<Place>]) -> Rc<Places> {
         let mut session = self.session.borrow_mut();
         let mut out = Vec::with_capacity(places.len());
         for p in places {
             if let Some((first, n)) = p.houses {
                 session.streets.insert(first, n);
             }
-            out.push(session.by_id.entry(p.id).or_insert_with(|| Rc::new(p)).clone());
+            out.push(session.by_id.entry(p.id).or_insert_with(|| p.clone()).clone());
         }
         Rc::new(out)
     }
@@ -492,8 +569,7 @@ impl<'a> Searcher<'a> {
         if let Some(p) = self.session.borrow().pages.get(&link.at) {
             return Ok(p.clone());
         }
-        let bytes = self.store.linked(self.pack.id, "pages", link)?;
-        let page = Rc::new(Page::parse(&bytes).ok_or(Stop::Damaged)?);
+        let page = self.unpacked("pages", link, Page::parse)?;
         self.session.borrow_mut().pages.insert(link.at, page.clone());
         Ok(page)
     }
@@ -551,15 +627,30 @@ impl<'a> Searcher<'a> {
         if let Some(b) = self.session.borrow().below.get(&node.link.at) {
             return Ok(Some(b.clone()));
         }
-        let Some(bytes) = self.store.loaded(self.pack.id, "tree", node.link) else { return Ok(None) };
-        let list = tree::split(&bytes).and_then(|(b, _)| tree::below(node, b)).ok_or(Stop::Damaged)?;
-        let list = Rc::new(list);
+        let list: Rc<Vec<Entry>> = match self.shelf.get("tree", node.link.at) {
+            Some(list) => list,
+            None => {
+                let bytes = self.store.loaded(self.pack.id, "tree", node.link);
+                let Some(bytes) = bytes else { return Ok(None) };
+                let (b, _) = tree::split(&bytes).ok_or(Stop::Damaged)?;
+                let list = Rc::new(tree::below(node, b).ok_or(Stop::Damaged)?);
+                self.shelf.put("tree", node.link.at, list.clone(), b.len());
+                list
+            }
+        };
         self.session.borrow_mut().below.insert(node.link.at, list.clone());
         Ok(Some(list))
     }
 
     /// The words of addresses that are this word, or start with it.
-    fn address_words(&self, word: &str, prefix: bool) -> Answer<Vec<Word>> {
+    fn address_words(&self, word: &str, prefix: bool) -> Answer<Vec<Rc<Word>>> {
+        let mut words = self.all_address_words(word, prefix)?;
+        words.retain(|w| !only_known(w));
+        Ok(words)
+    }
+
+    /// … also those of which it is only known that there are some.
+    fn all_address_words(&self, word: &str, prefix: bool) -> Answer<Vec<Rc<Word>>> {
         let pages = &self.pack.words;
         let Some(first) = pages.page_of(word) else { return Ok(Vec::new()) };
         let pending = Pending::default();
@@ -573,16 +664,16 @@ impl<'a> Searcher<'a> {
             let list = match known {
                 Some(l) => l,
                 None => {
-                    let Some(bytes) = pending.now(self.store.linked(self.pack.id, "pages", *link))? else {
-                        continue;
-                    };
-                    let l = Rc::new(words::parse(&bytes).ok_or(Stop::Damaged)?);
+                    let parse = |b: &[u8]| Some(words::parse(b)?.into_iter().map(Rc::new).collect());
+                    let l: Option<Rc<Vec<_>>> = pending.now(self.unpacked("pages", *link, parse))?;
+                    let Some(l) = l else { continue };
                     self.session.borrow_mut().words.insert(link.at, l.clone());
                     l
                 }
             };
-            let fits = |w: &&Word| w.word == word || prefix && w.word.starts_with(word);
-            out.extend(list.iter().filter(fits).cloned());
+            let from = list.partition_point(|w| w.word.as_str() < word);
+            let fits = |w: &&Rc<Word>| w.word == word || prefix && w.word.starts_with(word);
+            out.extend(list[from..].iter().take_while(fits).cloned());
         }
         pending.check()?;
         Ok(out)
@@ -633,18 +724,19 @@ impl<'a> Searcher<'a> {
         pending.check()
     }
 
-    /// No name and no address has the word, as far as what is loaded says.
+    /// No name and no address has the word.
     fn is_nowhere(&self, word: &str, prefix: bool) -> Answer<bool> {
+        // (the list of addresses' words doesn't have those of the countries)
+        let mut of_countries = self.pack.shared.country_words.iter().flatten();
+        if of_countries.any(|w| w == word || prefix && w.starts_with(word)) {
+            return Ok(false);
+        }
         let key = (word.to_string(), prefix);
         if let Some(n) = self.session.borrow().nowhere.get(&key) {
             return Ok(*n);
         }
-        let known = |a: Answer<bool>| match a {
-            Err(Stop::Miss) => Ok(None),
-            a => a.map(Some),
-        };
-        let looked = known((|| {
-            if !self.address_words(word, prefix)?.is_empty() {
+        let nowhere = (|| {
+            if !self.all_address_words(word, prefix)?.is_empty() {
                 return Ok(false);
             }
             let b = self.branch(word, prefix)?;
@@ -659,10 +751,18 @@ impl<'a> Searcher<'a> {
                 }
             }
             Ok(true)
-        })())?;
-        let Some(nowhere) = looked else { return Ok(false) };
+        })()?;
         self.session.borrow_mut().nowhere.insert(key, nowhere);
         Ok(nowhere)
+    }
+
+    /// Notes that this pass has a question's places. (Asked again in the same pass they cost nothing.)
+    fn used(&self, found: &Found) {
+        let mut session = self.session.borrow_mut();
+        if found.counted.replace(session.pass) != session.pass {
+            self.worked(found.work);
+            session.at_hand.extend(&found.at_hand);
+        }
     }
 
     /// The places that may have all the words, and whether those are all there are.
@@ -676,13 +776,10 @@ impl<'a> Searcher<'a> {
             ask.country.map(str::to_string),
             kind,
         );
-        let pass = self.session.borrow().pass;
-        if let Some(c) = self.session.borrow().asked.get(&key) {
-            // (asked again in the same pass it costs nothing)
-            if c.counted.replace(pass) != pass {
-                self.work.set(self.work.get() + c.work);
-            }
-            return Ok(c.clone());
+        let known = self.session.borrow().asked.get(&key).cloned();
+        if let Some(found) = known {
+            self.used(&found);
+            return Ok(found);
         }
         let limits = &self.pack.limits;
         let pending = Pending::default();
@@ -705,17 +802,22 @@ impl<'a> Searcher<'a> {
             }
         }
         // a word that no place has: nothing else has to be loaded to know that none fits
+        let unsure = Pending::default();
         for i in 0..ask.words.len() {
             let mut own = forms.iter().filter(|f| f.0 == i);
-            if own.try_fold(true, |all, (_, word, prefix)| Ok(all && self.is_nowhere(word, *prefix)?))? {
-                let out = Rc::new(Found { places: Vec::new(), all: true, work: 0, counted: Cell::default() });
+            let nowhere = own.try_fold(true, |all, (_, word, prefix)| {
+                Ok(all && unsure.now(self.is_nowhere(word, *prefix))?.unwrap_or(false))
+            })?;
+            if nowhere {
+                let out = Rc::new(Found { all: true, ..Found::default() });
                 self.session.borrow_mut().asked.insert(key, out.clone());
                 return Ok(out);
             }
         }
         // (a question without cells is for the whole index)
+        let mut at_hand = Vec::new();
         if ask.cells.is_some() {
-            pending.now(self.around_here(ask, &forms, &mut lists))?;
+            pending.now(self.around_here(ask, &forms, &mut lists, &mut at_hand))?;
         }
         // the words whose places are all known; of the others only the best known places are
         let mut whole = vec![true; ask.words.len()];
@@ -784,13 +886,17 @@ impl<'a> Searcher<'a> {
         }
         sort_by(&mut out, |a, b| by_importance(a, b));
         out.dedup_by_key(|p| p.id);
+        if out.is_empty() {
+            // (because of a word that no place has? The answer may not depend on what is loaded)
+            unsure.check()?;
+        }
         let all = match ask.one_in_name {
             true => whole.iter().all(|w| *w),
             false => whole.iter().any(|w| *w),
         };
-        let work = lists.iter().map(|l| l.len() as u64).sum();
-        self.work.set(self.work.get() + work);
-        let out = Rc::new(Found { places: out, all, work, counted: Cell::new(pass) });
+        let work = lists.iter().map(|l| l.len()).sum();
+        let out = Rc::new(Found { places: out, all, work, at_hand, counted: Cell::default() });
+        self.used(&out);
         self.session.borrow_mut().asked.insert(key, out.clone());
         Ok(out)
     }
@@ -800,12 +906,20 @@ impl<'a> Searcher<'a> {
     /// A place has them all, so one list is enough: that of a word which can only be in its
     /// name, because no address in the area has it. If every word is in some address ("Rue de
     /// Luxembourg, Esch"), any of them may be the name.
-    fn around_here(&self, ask: &Ask, forms: &[Form], lists: &mut Vec<Rc<Places>>) -> Answer<()> {
+    ///
+    /// `at_hand`: the streets that came with their houses.
+    fn around_here(
+        &self,
+        ask: &Ask,
+        forms: &[Form],
+        lists: &mut Vec<Rc<Places>>,
+        at_hand: &mut Vec<u32>,
+    ) -> Answer<()> {
         let pending = Pending::default();
         let mut count = vec![0; ask.words.len()];
         for (i, word, prefix) in forms {
             if let Some(b) = pending.now(self.branch(word, *prefix))? {
-                count[*i] += b.about();
+                count[*i] = b.about().saturating_add(count[*i]);
             }
         }
         let known = !pending.0.get();
@@ -817,7 +931,10 @@ impl<'a> Searcher<'a> {
         let mut crowded = Vec::new();
         for area in self.near(if short { limits.short_places } else { limits.near_places }) {
             if short {
-                let _ = self.store.linked(self.pack.id, "areas", self.pack.areas[area].top);
+                let top = self.pack.areas[area].top;
+                if self.shelf.get::<Places>("areas", top.at).is_none() {
+                    let _ = self.store.linked(self.pack.id, "areas", top);
+                }
             }
             let Some(h) = pending.now(self.header(area))? else { continue };
             if !known {
@@ -843,7 +960,7 @@ impl<'a> Searcher<'a> {
             }
         }
         if ask.streets {
-            pending.now(self.nearest_streets(ask, forms, &crowded, lists))?;
+            pending.now(self.nearest_streets(ask, forms, &crowded, lists, at_hand))?;
         }
         pending.check()
     }
@@ -856,6 +973,7 @@ impl<'a> Searcher<'a> {
         forms: &[Form],
         areas: &[(usize, Rc<Header>)],
         lists: &mut Vec<Rc<Places>>,
+        at_hand: &mut Vec<u32>,
     ) -> Answer<()> {
         let Some((lon, lat)) = self.center.get() else { return Ok(()) };
         let km = |b: &[i32; 4]| {
@@ -882,10 +1000,10 @@ impl<'a> Searcher<'a> {
         sort_by(&mut sheets, |a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.cmp(&b.2)));
         for (.., number) in sheets.into_iter().take(self.pack.limits.near_sheets) {
             let Some(sheet) = pending.now(self.sheet(number))? else { continue };
-            let mut session = self.session.borrow_mut();
+            let session = self.session.borrow();
             let streets = sheet.streets.iter().filter_map(|s| session.by_id.get(&s.0).cloned()).collect();
             lists.push(Rc::new(streets));
-            session.at_hand.extend(sheet.streets.iter().filter(|s| s.1).map(|s| s.0));
+            at_hand.extend(sheet.streets.iter().filter(|s| s.1).map(|s| s.0));
         }
         pending.check()
     }
@@ -899,11 +1017,11 @@ impl<'a> Searcher<'a> {
 
     /// The words of addresses that a word with a typo may mean: those next to it in the list that
     /// are about the same, so its first letters have to be right.
-    fn address_words_about(&self, word: &str, max: u8) -> Answer<Vec<Word>> {
+    fn address_words_about(&self, word: &str, max: u8) -> Answer<Vec<Rc<Word>>> {
         self.address_words(word, false)?;
         let Some(page) = self.pack.words.page_of(word) else { return Ok(Vec::new()) };
         let list = self.session.borrow().words.get(&self.pack.words.0[page].1.at).cloned();
-        let about = |w: &&Word| place::about(word, &w.word, max, false).is_some();
+        let about = |w: &&Rc<Word>| !only_known(w) && place::about(word, &w.word, max, false).is_some();
         Ok(list.iter().flat_map(|l| l.iter()).filter(about).cloned().collect())
     }
 
@@ -951,9 +1069,10 @@ impl<'a> Searcher<'a> {
         let limits = &self.pack.limits;
         let mut rarest: Vec<(bool, u32, usize)> = Vec::new();
         for (i, t) in ask.words.iter().enumerate() {
-            let mut names: u32 = meant[i].iter().map(|m| 1 << (2 * m.1.names)).sum();
+            let mut names = meant[i].iter().fold(0u32, |n, m| n.saturating_add(1 << (2 * m.1.names)));
             if known[i] != Typed::Unknown {
-                names += pending.now(self.branch(t.word, t.typing))?.map_or(0, |b| b.about());
+                let as_typed = pending.now(self.branch(t.word, t.typing))?;
+                names = names.saturating_add(as_typed.map_or(0, |b| b.about()));
             }
             // (a word in no name is in an address only)
             if names > 0 {
@@ -1044,7 +1163,7 @@ impl<'a> Searcher<'a> {
             let words = pending.now(self.address_words(start, t.typing))?.unwrap_or_default();
             if !words.is_empty() {
                 *known = Typed::Address;
-                *count += words.iter().map(|w| w.places).sum::<u32>();
+                *count = words.iter().fold(*count, |n, w| n.saturating_add(w.places));
             }
         }
         // the words that the others may mean, and those that few places have (a slip may be a word:
@@ -1178,27 +1297,25 @@ impl<'a> Searcher<'a> {
         // (area, about how many places there)
         type Areas = Vec<(u32, u32)>;
         let mut best: Vec<(u32, f64, usize, Areas, Areas)> = Vec::new();
-        let areas = |words: &[&Word]| -> Areas {
+        let areas = |words: &[Rc<Word>]| -> Areas {
             let mut areas: BTreeMap<u32, u32> = BTreeMap::new();
             for (a, n) in words.iter().flat_map(|w| &w.areas) {
-                *areas.entry(*a).or_default() += 1 << n;
+                let places = areas.entry(*a).or_default();
+                *places = places.saturating_add(1 << n);
             }
             areas.into_iter().collect()
         };
         for (i, word, max) in words {
-            let Some(mut found) = pending.now(self.address_words(word, true))? else { continue };
+            let Some(found) = pending.now(self.address_words(word, true))? else { continue };
+            // the word itself, if it is one: "neustadt" is no "neustadt-glewe" yet
+            let (mut own, mut longer): (Vec<_>, Vec<_>) = found.into_iter().partition(|w| w.word == word);
             if max > 0 {
-                let about = pending.now(self.address_words_about(word, max))?.unwrap_or_default();
+                let mut about = pending.now(self.address_words_about(word, max))?.unwrap_or_default();
                 if !about.is_empty() {
-                    found = about
-                        .into_iter()
-                        .filter(|w| !w.cut)
-                        .map(|w| Word { word: word.into(), ..w })
-                        .collect();
+                    about.retain(|w| !w.cut);
+                    (own, longer) = (about, Vec::new());
                 }
             }
-            // the word itself, if it is one: "neustadt" is no "neustadt-glewe" yet
-            let (mut own, mut longer): (Vec<&Word>, Vec<&Word>) = found.iter().partition(|w| w.word == word);
             if own.is_empty() {
                 own = std::mem::take(&mut longer);
             }
@@ -1277,20 +1394,69 @@ impl<'a> Searcher<'a> {
         pending.check()
     }
 
-    /// The places with a tag in some cells.
+    /// The places of some areas that are nearest to the map's middle, as many as may be looked at:
+    /// all there are up to some distance, so no other place is nearer than one of them.
+    fn nearest(&self, areas: &[usize], cells: Cells) -> Answer<Places> {
+        let Some((lon, lat)) = self.center.get() else { return Ok(Vec::new()) };
+        let limits = &self.pack.limits;
+        let mut areas: Vec<(f64, usize)> =
+            areas.iter().map(|i| (self.pack.areas[*i].distance(lon, lat), *i)).collect();
+        sort_by(&mut areas, |a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        let km = |x: i32, y: i32| dist_km(lon, lat, model::dec_coord(x), model::dec_coord(y));
+        let pending = Pending::default();
+        let (mut near, mut places, mut within) = (Vec::new(), 0u32, f64::INFINITY);
+        for (far, i) in areas {
+            if places >= limits.nearest_of {
+                within = far;
+                break;
+            }
+            places = places.saturating_add(self.pack.areas[i].places);
+            let Some(h) = pending.now(self.header(i))? else { continue };
+            let Some(points) = pending.now(self.points_of(i, &h))? else { continue };
+            let here = points.iter().filter(|p| {
+                let (x, y) = tile(model::dec_coord(p.1), model::dec_coord(p.2), cells.z);
+                (cells.x.0..=cells.x.1).contains(&x) && (cells.y.0..=cells.y.1).contains(&y)
+            });
+            near.extend(here.map(|p| (km(p.1, p.2), p.0)));
+        }
+        pending.check()?;
+        sort_by(&mut near, |a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        if let Some(p) = near.get(limits.nearest) {
+            within = within.min(p.0);
+        }
+        near.truncate(near.partition_point(|p| p.0 < within));
+        let mut ids: Vec<u32> = near.iter().map(|p| p.1).collect();
+        sort(&mut ids);
+        ids.dedup();
+        let mut out = Vec::new();
+        for id in ids {
+            out.extend(pending.now(self.place(id))?.flatten());
+        }
+        pending.check()?;
+        // (a street may have only another of its points there)
+        out.retain(|p| km(p.doc.lon, p.doc.lat) < within);
+        Ok(out)
+    }
+
+    /// The places with a tag in some cells. Without a tag that they must have: the nearest ones.
     fn tagged(&self, tags: &[TagFilter], cells: Cells) -> Answer<Places> {
         let n = (1u64 << cells.z) as f64;
         let lon = |x: u32| x as f64 / n * 360.0 - 180.0;
         let lat = |y: u32| (std::f64::consts::PI * (1.0 - 2.0 * y as f64 / n)).sinh().atan().to_degrees();
         let (w, e, north, s) = (lon(cells.x.0), lon(cells.x.1 + 1), lat(cells.y.0), lat(cells.y.1 + 1));
+        let there = |a: &Area| {
+            let b = a.bounds.map(model::dec_coord);
+            b[0] < e && b[2] > w && b[1] < north && b[3] > s
+        };
+        let areas: Vec<usize> = (0..self.pack.areas.len()).filter(|i| there(&self.pack.areas[*i])).collect();
         let pending = Pending::default();
         let mut lists = Vec::new();
-        for (i, a) in self.pack.areas.iter().enumerate() {
-            let b = a.bounds.map(model::dec_coord);
-            if b[0] >= e || b[2] <= w || b[1] >= north || b[3] <= s {
-                continue;
-            }
-            for t in tags {
+        let wanted: Vec<&TagFilter> = tags.iter().filter(|t| t.kind != TagKind::Exclude).collect();
+        if wanted.is_empty() {
+            lists.push(Rc::new(self.nearest(&areas, cells)?));
+        }
+        for i in areas {
+            for t in &wanted {
                 let (word, prefix) = match (&t.key, &t.value, t.kind) {
                     (Some(k), Some(v), TagKind::Include) => (area::tag_word(&format!("{k}={v}")), false),
                     (Some(k), _, _) => (area::tag_word(&format!("{k}=")), true),
@@ -1340,12 +1506,22 @@ impl<'a> Searcher<'a> {
         if let Some(s) = self.session.borrow().sheets.get(&number) {
             return Ok(s.clone());
         }
-        let bytes = self.store.sheet(self.pack.id, "houses", number)?.ok_or(Stop::Damaged)?;
-        let (sheet, streets) = Sheet::parse(&bytes, number, &self.pack.shared).ok_or(Stop::Damaged)?;
-        let s = Rc::new(sheet);
-        self.known(streets);
-        self.session.borrow_mut().sheets.insert(number, s.clone());
-        Ok(s)
+        // (the sheet, and the places that its streets are)
+        type Both = (Rc<Sheet>, Places);
+        let both: Rc<Both> = match self.shelf.get("houses", number as u64) {
+            Some(b) => b,
+            None => {
+                let bytes = self.store.sheet(self.pack.id, "houses", number)?.ok_or(Stop::Damaged)?;
+                let (sheet, streets) =
+                    Sheet::parse(&bytes, number, &self.pack.shared).ok_or(Stop::Damaged)?;
+                let b = Rc::new((Rc::new(sheet), place::counted(streets)));
+                self.shelf.put("houses", number as u64, b.clone(), bytes.len());
+                b
+            }
+        };
+        self.known(&both.1);
+        self.session.borrow_mut().sheets.insert(number, both.0.clone());
+        Ok(both.0.clone())
     }
 
     /// A house's sheet and its place there.
@@ -1361,6 +1537,9 @@ impl<'a> Searcher<'a> {
         let start = (first as u64) << IN_SHEET;
         let count = self.session.borrow().streets.get(&start).copied().unwrap_or(0) as usize;
         let sheets = count.div_ceil(n) as u32;
+        if sheets > SHEETS {
+            return Err(Stop::Damaged);
+        }
         let pending = Pending::default();
         for s in 1..sheets {
             pending.now(self.sheet(first + s))?;
@@ -1557,11 +1736,9 @@ impl Index for Searcher<'_> {
                 continue;
             }
             let Some(h) = pending.now(self.header(i))? else { continue };
-            if let Some(bytes) = pending.now(self.store.linked(self.pack.id, "areas", h.points))? {
-                let points = area::points(&bytes, a).ok_or(Stop::Damaged)?;
-                self.worked(points.len());
-                let here = points.into_iter().filter(|p| inside(p.1, p.2));
-                out.extend(here.map(|(id, lon, lat)| Point { lon, lat, target: Target::Doc(id) }));
+            if let Some(points) = pending.now(self.points_of(i, &h))? {
+                let here = points.iter().filter(|p| inside(p.1, p.2));
+                out.extend(here.map(|&(id, lon, lat)| Point { lon, lat, target: Target::Doc(id) }));
             }
             for (number, b) in &h.sheets {
                 let b = b.map(model::dec_coord);
@@ -1569,8 +1746,11 @@ impl Index for Searcher<'_> {
                     continue;
                 }
                 let Some(sheet) = pending.now(self.sheet(*number))? else { continue };
-                self.worked(sheet.houses.len());
-                for (k, house) in sheet.houses.iter().enumerate().filter(|(_, h)| inside(h.lon, h.lat)) {
+                self.worked_once((true, *number), sheet.houses.len());
+                // (a named place has its own point)
+                let own = |h: &House| h.osm != model::HN_DOC_UNLINKED && model::hn_doc(h.osm).is_none();
+                let here = sheet.houses.iter().enumerate().filter(|(_, h)| inside(h.lon, h.lat) && own(h));
+                for (k, house) in here {
                     let target = Target::Hn((*number as u64) << IN_SHEET | k as u64);
                     out.push(Point { lon: house.lon, lat: house.lat, target });
                 }

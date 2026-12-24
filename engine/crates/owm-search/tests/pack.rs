@@ -282,18 +282,20 @@ fn a_small_damaged_block_cant_fill_the_memory() {
     for n in [1, 1000, 20_000, 60_000] {
         for start in [Vec::new(), long.clone(), [&[0], &long[..]].concat(), [&[1], &long[..]].concat()] {
             for fill in [&[0][..], &[1], &[2], &[0x7F], &again] {
-                let fill = fill.iter().copied().cycle().take(60_000);
-                rest.push(varint(n).into_iter().chain(start.iter().copied()).chain(fill).collect());
+                for len in [5000, 60_000] {
+                    let fill = fill.iter().copied().cycle().take(len);
+                    rest.push(varint(n).into_iter().chain(start.iter().copied()).chain(fill).collect());
+                }
             }
         }
     }
-    // (a damaged block is asked for `64 * its length` and some fixed memory at most)
+    // (a damaged block takes some hundred times its length at most: what a search keeps is counted by that)
     let check = |kind: &str, read: &dyn Fn(&[u8]) -> bool, bad: &[u8]| {
         let before = HELD.get();
         MOST.set(before);
         read(bad);
         let (most, len) = ((MOST.get() - before) as usize, bad.len());
-        assert!(most < 64 * len + (32 << 20), "{kind}: {len} bytes take {most}");
+        assert!(most < 256 * len + (4 << 20), "{kind}: {len} bytes take {most}");
     };
     // many streets that all say they have more houses than the sheet has bytes for together
     let many = sheet(
@@ -599,4 +601,22 @@ fn the_tree_finds_what_a_look_at_every_word_finds() {
         // (one-letter words' own blocks aren't in the root's list, but in the node's)
         assert!(by_nodes > 500 && large > 0 && (part > 100 || cells > 1000), "{by_nodes} {large} {cells}");
     }
+}
+
+#[test]
+fn a_node_isnt_below_itself() {
+    let node = |key: &str, at, len| Entry {
+        key: key.into(),
+        kind: tree::Kind::Node { pairs: 1, exact: 1, bytes: 0, small: false },
+        link: Link { at, len, crc: 0 },
+    };
+    let list = |key: &str, len: u32| {
+        let mut out = Vec::new();
+        tree::write_entries(&mut out, &[node(key, 100 - len as u64, len)], 100);
+        tree::below(&node("h", 100, 10), &out)
+    };
+    assert_eq!(list("a", 10).unwrap()[0].key, "ha");
+    assert_eq!(list("", 10), None);
+    // "ha" where "h" is
+    assert_eq!(list("a", 0), None);
 }

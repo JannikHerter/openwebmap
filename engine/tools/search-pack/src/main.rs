@@ -27,7 +27,11 @@ fn arg(args: &[String], name: &str) -> Option<String> {
 }
 
 fn number<T: std::str::FromStr>(args: &[String], name: &str, default: T) -> T {
-    arg(args, name).and_then(|v| v.parse().ok()).unwrap_or(default)
+    let Some(v) = arg(args, name) else { return default };
+    v.parse().unwrap_or_else(|_| {
+        eprintln!("{name} {v}: not a number");
+        std::process::exit(2)
+    })
 }
 
 fn limits(args: &[String]) -> Limits {
@@ -53,6 +57,8 @@ fn limits(args: &[String]) -> Limits {
         small_town: number(args, "--small-town", d.small_town),
         streets: number(args, "--streets", d.streets),
         near_sheets: number(args, "--near-sheets", d.near_sheets),
+        nearest: number(args, "--nearest", d.nearest),
+        nearest_of: number(args, "--nearest-of", d.nearest_of),
         work: number(args, "--work", d.work),
     }
 }
@@ -107,7 +113,8 @@ fn main() -> std::io::Result<()> {
                 }
                 "serve" => {
                     let listen = arg(&args, "--listen").unwrap_or("127.0.0.1:2333".into());
-                    measure::serve(file, &listen, number(&args, "--workers", 2), limits)?;
+                    let store = number(&args, "--store", 256) << 20;
+                    measure::serve(file, &listen, number(&args, "--workers", 2), store, limits)?;
                 }
                 "pasted" => {
                     let path = PathBuf::from(arg(&args, "--queries").expect("--queries FILE"));
