@@ -65,7 +65,7 @@ jobs:
       - name: Dump
         run: |
           psql -d nominatim -c "alter user runner password 'local'"
-          df -h /; mkfifo dump.jsonl; tee >(head -c 600 >&2) < dump.jsonl | zstd -q -T2 -10 -o out/dump.jsonl.zst & packed=$!
+          df -h /; mkfifo dump.jsonl; zstd -q -T2 -10 -o out/dump.jsonl.zst < dump.jsonl & packed=$!
           "$JAVA_HOME_21_X64/bin/java" -jar ~/photon.jar dump-nominatim-db -export-file dump.jsonl -host localhost -port 5432 \
             -database nominatim -user runner -password local -languages "$LANGUAGES" -extra-tags ALL
           wait $packed; ls -l out; zstd -dc out/dump.jsonl.zst | wc -l
