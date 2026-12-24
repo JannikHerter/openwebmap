@@ -39,7 +39,7 @@ jobs:
           for p in 18201 18202; do scripts/dev/wait-http.sh http://127.0.0.1:$p/api/v1/health --timeout 300; done
           sleep 130
           cpu() { for n in before after; do echo "$n $(docker exec $n cat /sys/fs/cgroup/cpu.stat | awk '$1 == "usage_usec" { print $2 }') $(docker exec $n cat /sys/fs/cgroup/memory.stat | awk '$1 == "anon" { print $2 }')"; done; }
-          { for i in 0 1 2 3 4 5; do [ $i = 0 ] || sleep 60; cpu | sed "s/^/$i /"; done; } | awk '{ if ($2 in c) printf "round %s %s: %.2f s CPU, %d MiB\n", $1, $2, ($3 - c[$2]) / 1e6, $4 / 1048576; c[$2] = $3 }' | tee out/cpu.txt
+          { for i in 0 1; do [ $i = 0 ] || sleep 60; cpu | sed "s/^/$i /"; done; } | awk '{ if ($2 in c) printf "round %s %s: %.2f s CPU, %d MiB\n", $1, $2, ($3 - c[$2]) / 1e6, $4 / 1048576; c[$2] = $3 }' | tee out/cpu.txt
           for n in before after; do docker logs $n 2>&1 | grep -o 'GTFS-RT update stats.*' | grep alert_total_informed | sed -E 's/ \([0-9.e+-]+%\)//g' | sort -u >out/stats-$n.txt; wc -l out/stats-$n.txt; done
           echo "== all feeds' lines that differ"; diff out/stats-before.txt out/stats-after.txt | cut -c1-500 | tee out/diff.txt || true
           Z=$(ls data/transit/feeds/*sncf-tgv-intercites-ter*.zip | head -1)
