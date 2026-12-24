@@ -3993,10 +3993,10 @@ index 00000000..d916ddba
 +}
 diff --git a/test/routing/pong_quick_search_test.cc b/test/routing/pong_quick_search_test.cc
 new file mode 100644
-index 00000000..5de93cd1
+index 00000000..08bccf21
 --- /dev/null
 +++ b/test/routing/pong_quick_search_test.cc
-@@ -0,0 +1,839 @@
+@@ -0,0 +1,848 @@
 +#include "gtest/gtest.h"
 +
 +#include <algorithm>
@@ -4557,13 +4557,24 @@ index 00000000..5de93cd1
 +  EXPECT_EQ(1U, search(quick, later).second);
 +}
 +
-+// A bus that runs on two days, and trains to it until four days before: whoever
-+// leaves at the first chance waits longer than anyone may travel.
++// A bus that runs once, and trains to it until four days before: whoever takes
++// the first train waits longer than anyone may travel. The last train is in
++// time. The page before it has a ship that takes nearly five days. And a busy
++// line to the destination, so that looking back from it doesn't help.
 +TEST(routing, quick_search_page_long_wait) {
++  auto trips = std::string{}, stop_times = std::string{};
++  for (auto i = 0; i != 138; ++i) {
++    trips += fmt::format("OTHER,ALWAYS,O{}\n", i);
++    stop_times += fmt::format(
++        "O{0},{1:02}:{2:02}:00,{1:02}:{2:02}:00,D,0\n"
++        "O{0},{3:02}:{2:02}:00,{3:02}:{2:02}:00,C,1\n",
++        i, i / 6, i % 6 * 10, i / 6 + 1);
++  }
 +  auto tt = timetable{};
 +  tt.date_range_ = {sys_days{2026_y / June / 1}, sys_days{2026_y / June / 28}};
 +  register_special_stations(tt);
-+  load_timetable({}, source_idx_t{0}, mem_dir::read(R"(
++  load_timetable({}, source_idx_t{0},
++                 mem_dir::read(fmt::format(R"(
 +# agency.txt
 +agency_id,agency_name,agency_url,agency_timezone
 +DTA,DTA,,Etc/UTC
@@ -4582,39 +4593,32 @@ index 00000000..5de93cd1
 +
 +# calendar_dates.txt
 +service_id,date,exception_type
-+TWICE,20260609,1
-+TWICE,20260611,1
++SHIP,20260604,1
++BUS,20260611,1
 +
 +# routes.txt
 +route_id,agency_id,route_short_name,route_long_name,route_type
 +TRAIN,DTA,TRAIN,,2
 +BUS,DTA,BUS,,3
 +OTHER,DTA,OTHER,,3
++SHIP,DTA,SHIP,,4
 +
 +# trips.txt
 +route_id,service_id,trip_id
 +TRAIN,FIRST,T
-+BUS,TWICE,B
-+OTHER,ALWAYS,O1
-+OTHER,ALWAYS,O2
-+OTHER,ALWAYS,O3
-+OTHER,ALWAYS,O4
-+
++BUS,BUS,B
++SHIP,SHIP,S
++{}
 +# stop_times.txt
 +trip_id,arrival_time,departure_time,stop_id,stop_sequence
 +T,08:00:00,08:00:00,A,0
 +T,09:00:00,09:00:00,B,1
 +B,12:00:00,12:00:00,B,0
 +B,13:00:00,13:00:00,C,1
-+O1,08:00:00,08:00:00,D,0
-+O1,09:00:00,09:00:00,C,1
-+O2,11:00:00,11:00:00,D,0
-+O2,12:00:00,12:00:00,C,1
-+O3,14:00:00,14:00:00,D,0
-+O3,15:00:00,15:00:00,C,1
-+O4,17:00:00,17:00:00,D,0
-+O4,18:00:00,18:00:00,C,1
-+)"),
++S,14:00:00,14:00:00,A,0
++S,133:00:00,133:00:00,C,1
++{})",
++                                           trips, stop_times)),
 +                 tt);
 +  finalize(tt);
 +
@@ -4652,7 +4656,12 @@ index 00000000..5de93cd1
 +                                                        n_stopped);
 +  });
 +  EXPECT_EQ(1U, n_stopped);
-+  EXPECT_EQ(2U, plain.size());
++  EXPECT_EQ((std::set<std::pair<unixtime_t, unixtime_t>>{
++                {sys_days{2026_y / June / 4} + 14_hours,
++                 sys_days{2026_y / June / 9} + 13_hours},
++                {sys_days{2026_y / June / 7} + 8_hours,
++                 sys_days{2026_y / June / 11} + 13_hours}}),
++            plain);
 +  EXPECT_EQ(plain, page);
 +}
 +
