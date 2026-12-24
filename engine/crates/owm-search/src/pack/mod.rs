@@ -878,7 +878,8 @@ impl Index for Searcher<'_> {
                 }
             }
             let Some(b) = pending.now(self.branch(text::prefix_term(t.word), true, 0))? else { continue };
-            let below = if b.bytes <= self.pack.limits.alone { &b.below[..] } else { &[] };
+            // (the word's leaf has the names that start like it, wherever they are)
+            let below = if b.bytes <= self.pack.limits.together { &b.below[..] } else { &[] };
             for e in b.chain.iter().chain(below) {
                 lists.extend(pending.now(self.block(e.link))?);
             }
