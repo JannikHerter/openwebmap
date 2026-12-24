@@ -126,6 +126,11 @@ export class ChargingStore {
     return status;
   }
 
+  private noteNews(feed: Feed, at = Date.now()): void {
+    const packed = this.bySource.get(feed.source);
+    this.statusOf(feed).ok(packed?.added ?? 0, { at, dataAt: packed?.newest || undefined });
+  }
+
   private cacheFile(feed: Feed): string | undefined {
     return this.cacheDir ? join(this.cacheDir, `charging-${feed.source}.bin`) : undefined;
   }
@@ -150,7 +155,7 @@ export class ChargingStore {
       if (!locations.added) return false;
       locations.seal();
       this.set(feed.source, locations, mtime);
-      this.statusOf(feed).ok(locations.added, { at: mtime.getTime() });
+      this.noteNews(feed, mtime.getTime());
       this.loadEtag(file);
       return true;
     } catch {
@@ -391,10 +396,9 @@ export class ChargingStore {
     if (etag) headers["if-none-match"] = etag;
     // the NL file is ~5 MB, the German register ~60 MB; give slow moments some room
     const res = await this.fetchImpl(url, { headers, signal: AbortSignal.timeout(240_000) });
-    const done = () => this.statusOf(feed).ok(this.bySource.get(feed.source)?.added ?? 0);
     if (res.status === 304) {
       this.fetched[feed.source] = new Date().toISOString();
-      done();
+      this.noteNews(feed);
       return;
     }
     if (!res.ok) throw new Error(`${feed.source}: HTTP ${res.status}`);
@@ -438,7 +442,7 @@ export class ChargingStore {
       part?.write(body);
       saved = part?.commit() ?? false;
     }
-    done();
+    this.noteNews(feed);
     const newTag = res.headers.get("etag");
     if (newTag) this.etags.set(url, newTag);
     if (file && saved) this.saveEtag(file, url, newTag);
@@ -450,6 +454,8 @@ export class ChargingStore {
    */
   start(feeds = FEEDS): void {
     let last = Promise.resolve();
+    // all of them at once: one missing from /v1/sources counts as switched off
+    for (const feed of feeds) this.statusOf(feed);
     for (const feed of feeds) {
       const log = (msg: string) =>
         console.log(`${new Date().toISOString()} charging ${feed.source}: ${msg}`);

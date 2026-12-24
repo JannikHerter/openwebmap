@@ -41,7 +41,7 @@ export class FuelStore {
   private readonly packed = new Map<string, PackedStations>();
   private readonly due = new Map<string, number>();
   private readonly caps = { be: feedOf("fuel-be"), lu: feedOf("fuel-lu") };
-  private readonly openStatus = new Map<string, Feed>();
+  private readonly openStatus: ReadonlyMap<string, Feed>;
   private readonly served: () => readonly string[];
   private readonly openFeeds: readonly FuelFeed[];
 
@@ -55,6 +55,7 @@ export class FuelStore {
     this.fetchImpl = fetchImpl;
     this.served = served;
     this.openFeeds = feeds;
+    this.openStatus = new Map(feeds.map((f) => [f.id, feedOf(`fuel-${f.id}` as PlacesFeedId)]));
   }
 
   private async get(url: string, accept: string, timeoutMs = 30_000): Promise<Response> {
@@ -102,12 +103,10 @@ export class FuelStore {
       if (!this.served().includes(feed.country)) {
         this.packed.delete(feed.id);
         this.due.delete(feed.id);
-        this.openStatus.delete(feed.id);
         continue;
       }
       if (now < (this.due.get(feed.id) ?? 0)) continue;
-      const status = this.openStatus.get(feed.id) ?? feedOf(`fuel-${feed.id}` as PlacesFeedId);
-      this.openStatus.set(feed.id, status);
+      const status = this.openStatus.get(feed.id);
       try {
         const files: Buffer[] = [];
         for (const url of feed.urls)
@@ -118,18 +117,22 @@ export class FuelStore {
           throw new Error(`only ${packed.count} stations with prices`);
         this.packed.set(feed.id, packed);
         this.due.set(feed.id, now + feed.everyMs);
-        status.ok(packed.count, { dataAt: packed.newest() });
+        status?.ok(packed.count, { dataAt: packed.newest() });
         log(`fuel ${feed.id}: ${packed.count} stations, ${Math.round(packed.bytes / 1024)} kB`);
       } catch (err) {
         this.due.set(feed.id, now + RETRY_MS);
-        status.fail(err);
+        status?.fail(err);
         log(`fuel ${feed.id} failed: ${String(err)}`);
       }
     }
   }
 
   feeds(): Feed[] {
-    return [this.caps.be, this.caps.lu, ...this.openStatus.values()];
+    // all of them before the first is asked too: one missing here counts as switched off
+    const open = this.openFeeds
+      .filter((f) => this.served().includes(f.country))
+      .flatMap((f) => this.openStatus.get(f.id) ?? []);
+    return [this.caps.be, this.caps.lu, ...open];
   }
 
   /** The caps that apply today. */

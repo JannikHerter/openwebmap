@@ -789,6 +789,8 @@ one line per feed with its publisher, licence, last success, last error and its 
 
 - **Age** counts from the last success or, if that is older, from the newest time in the data
   itself (`dataAt`): a publisher whose server keeps answering with last week's file is dead too.
+  Traffic's speeds go by their measurements. Traffic's events (roadworks, closures) and a few
+  others (Chargy, the registers, the warnings) have no such time: there only an answer counts.
 - **Limits** (`maxAgeS`): warnings 2 h (KNMI 6 h without a key of our own, `KNMI_API_KEY`: the
   key everyone shares is often refused), the DWD radar 6 h, transit delays 12 h, most others a
   day, and longer where the publisher is slow by nature: Italy's fuel prices 4 days, the

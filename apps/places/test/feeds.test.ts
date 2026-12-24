@@ -46,22 +46,26 @@ describe("the feeds' status", () => {
     ]);
   });
 
-  it("keeps a source's error, and its last success from the copy on disk", async () => {
+  it("dates a charging feed by its copy on disk and the newest time in the data", () => {
     const dir = mkdtempSync(join(tmpdir(), "owm-feeds-"));
     try {
       const chargy = FEEDS.find((f) => f.source === "chargy") as (typeof FEEDS)[number];
-      expect(chargy).toBeDefined();
       const feed = {
         ...chargy,
         parse: () => [
-          { id: "chargy:1", lngLat: [6, 49] as [number, number], connectors: [], source: "chargy" },
+          { id: "chargy:1", lngLat: [6, 49], connectors: [], updated: "2026-12-20T10:00:00Z" },
+          { id: "chargy:2", lngLat: [6, 49], connectors: [] },
         ],
-      } as (typeof FEEDS)[number];
+      } as unknown as (typeof FEEDS)[number];
       writeFileSync(join(dir, "charging-chargy.bin"), "x");
-      const store = new ChargingStore("test", down, dir);
+      const store = new ChargingStore("test", undefined, dir);
       expect(store.loadCached(feed)).toBe(true);
       const [cached] = statusOf([store]);
-      expect(cached).toMatchObject({ id: "chargy", itemCount: 1 });
+      expect(cached).toMatchObject({
+        id: "chargy",
+        itemCount: 2,
+        dataAt: "2026-12-20T10:00:00.000Z",
+      });
       expect(cached?.lastSuccessAt).toBeDefined();
     } finally {
       rmSync(dir, { recursive: true });
@@ -124,6 +128,8 @@ describe("the feeds' status", () => {
       "2026-12-23T07:00:00.000Z",
     );
     const store = new FuelStore("test", down, () => ["it"], [feed]);
+    // there before it was asked, else the monitor takes it for switched off after a restart
+    expect(statusOf([store]).map((s) => s.id)).toContain("fuel-it");
     await store.refreshFeeds(() => {});
     const it = statusOf([store]).find((s) => s.id === "fuel-it");
     expect(it?.lastError).toContain("HTTP 503");
