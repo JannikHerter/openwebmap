@@ -285,6 +285,35 @@ http://:8080 {$OWM_SITE} {
 			not path_regexp ^/offline/corridor/[^/]+\.json$
 		}
 		header @tiles Cache-Control "public, max-age=86400"
+		# A byte range of an archive as a file of its own: /tiles/basemap.pmtiles?s=<first>-<last>&b=<build>
+		# (sliceUrl in the web app). Browsers cache that like any other file, but not a 206: Firefox
+		# not at all, and Chrome's cache on Windows fails with them (docs/architecture.md#tile-cache).
+		# `b` is the archive's ETag: other bytes get another URL, so the browser may keep them for as
+		# long as a build lives. A CDN keeps to the day: a slice of another build (asked for in the
+		# middle of a swap) would stay there for everyone.
+		@slice {
+			path *.pmtiles
+			query b=*
+			file
+			expression {query.s}.matches("^[0-9]{1,12}-[0-9]{1,12}$")
+		}
+		handle @slice {
+			request_header Range "bytes={query.s}"
+			# a browser may ask for the rest of a cancelled download: it gets all of it again
+			request_header -If-Range
+			header {
+				Cache-Control "public, max-age=2592000, s-maxage=86400"
+				>Accept-Ranges none
+			}
+			intercept {
+				@partial status 206
+				replace_status @partial 200
+			}
+			file_server
+		}
+		# every answer says that this gateway has slices: the web app looks at the archive's header
+		@archive path *.pmtiles
+		header @archive X-Owm-Slices 1
 		# a junction cell that isn't there (yet): the apps load the full file instead, and should
 		# notice soon after a data build adds the cells, not a day later
 		@missingCell {
