@@ -594,13 +594,14 @@ impl Searcher<'_> {
             if !b.complete || b.bytes > self.pack.limits.alone {
                 return Ok(false);
             }
-            for e in &b.below {
+            // (the best known places are in the nodes above the word)
+            for e in b.chain.iter().chain(&b.below) {
                 let places = self.block(e.link)?;
                 if places.iter().any(|p| p.named(word, prefix)) {
                     return Ok(false);
                 }
             }
-            Ok(b.chain.last().is_none_or(|e| e.key != word))
+            Ok(true)
         })())?;
         let Some(nowhere) = looked else { return Ok(false) };
         self.session.borrow_mut().nowhere.insert(key, nowhere);
