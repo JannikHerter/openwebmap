@@ -23,7 +23,7 @@ jobs:
       - name: Compile and download, side by side
         run: |
           mkdir -p data/minutes logs; cd data
-          get() { curl -fsSL --retry 5 --retry-all-errors --connect-timeout 30 -o "$2" "$1"; }
+          get() { curl -fsSL --retry 8 --retry-delay 20 --retry-all-errors --connect-timeout 30 -o "$2" "$1"; }
           G=https://download.geofabrik.de/europe
           (get $G/belgium/$OLD.osm.pbf $OLD.osm.pbf; get $G/belgium/$NEW.osm.pbf $NEW.osm.pbf; get $G/belgium.poly belgium.poly; get $G/belgium-updates/000/005/002.osc.gz 5002.osc.gz) & a=$!
           docker run --rm -u "$(id -u)" -v "$PWD:/d" protomaps/go-pmtiles:latest extract https://build.protomaps.com/20261223.pmtiles /d/base.pmtiles --bbox=$BBOX > ../logs/extract.log 2>&1 & b=$!
