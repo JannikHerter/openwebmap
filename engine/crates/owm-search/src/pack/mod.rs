@@ -116,7 +116,7 @@ impl Default for Limits {
             typo_places: 48_000,
             meant: 12,
             rare: 8,
-            meant_bytes: 160 << 10,
+            meant_bytes: 240 << 10,
             meant_areas: 8,
             streets: 16,
             work: 400_000,
@@ -293,6 +293,8 @@ struct Session {
     streets: BTreeMap<u64, u32>,
     /// the places that have the words of a question
     asked: HashMap<AskKey, Rc<Found>>,
+    /// how often `route` began
+    pass: u32,
 }
 
 /// The places that have the words of a question.
@@ -302,6 +304,8 @@ struct Found {
     all: bool,
     /// how many were looked at
     work: u64,
+    /// the last pass that counted them
+    counted: Cell<u32>,
 }
 
 /// The words of a question, how they are meant, the ways to write them.
@@ -346,6 +350,7 @@ impl Searcher<'_> {
     /// depend on how often something was missing.
     pub fn route(&self, path: &str, query: &str) -> Answer<Option<(u16, String)>> {
         self.work.set(0);
+        self.session.borrow_mut().pass += 1;
         self.guess.set(None);
         self.center.set(api::center(query));
         api::route(self, path, query)
@@ -618,8 +623,12 @@ impl Searcher<'_> {
             ask.country.map(str::to_string),
             kind,
         );
+        let pass = self.session.borrow().pass;
         if let Some(c) = self.session.borrow().asked.get(&key) {
-            self.work.set(self.work.get() + c.work);
+            // (asked again in the same pass it costs nothing)
+            if c.counted.replace(pass) != pass {
+                self.work.set(self.work.get() + c.work);
+            }
             return Ok(c.clone());
         }
         let limits = &self.pack.limits;
@@ -646,7 +655,7 @@ impl Searcher<'_> {
         for i in 0..ask.words.len() {
             let mut own = forms.iter().filter(|f| f.0 == i);
             if own.try_fold(true, |all, (_, word, prefix)| Ok(all && self.is_nowhere(word, *prefix)?))? {
-                let out = Rc::new(Found { places: Vec::new(), all: true, work: 0 });
+                let out = Rc::new(Found { places: Vec::new(), all: true, work: 0, counted: Cell::default() });
                 self.session.borrow_mut().asked.insert(key, out.clone());
                 return Ok(out);
             }
@@ -728,7 +737,7 @@ impl Searcher<'_> {
         };
         let work = lists.iter().map(|l| l.len() as u64).sum();
         self.work.set(self.work.get() + work);
-        let out = Rc::new(Found { places: out, all, work });
+        let out = Rc::new(Found { places: out, all, work, counted: Cell::new(pass) });
         self.session.borrow_mut().asked.insert(key, out.clone());
         Ok(out)
     }
@@ -821,13 +830,14 @@ impl Searcher<'_> {
     /// The places with the words that the query may mean. A place needs `required` words, and may have
     /// that of its town in the address only. So its names have one of the rarest other words: those
     /// are looked for in the tree, and if they have too many places there, in the areas of the town.
-    /// `towns`: the word that is one, and its areas.
+    /// `towns`: the word that is one, and its areas. `areas`: those looked in without this.
     fn with_meant(
         &self,
         ask: &Typos,
         known: &[Typed],
         meant: &[Rc<Vec<(usize, Meant)>>],
         towns: &[(usize, Vec<usize>)],
+        areas: &[usize],
         lists: &mut Vec<Rc<Places>>,
     ) -> Answer<()> {
         let pending = Pending::default();
@@ -847,6 +857,8 @@ impl Searcher<'_> {
         sort(&mut rarest);
         let mut others = ask.words.len() - ask.required + 1;
         let mut left = limits.meant_bytes;
+        // (one that doesn't fit into the bytes leaves the others their share)
+        let mut words_left = rarest.len() as u64;
         for (_, _, i) in rarest {
             if others == 0 {
                 break;
@@ -856,17 +868,26 @@ impl Searcher<'_> {
             let others = meant[i].iter().map(|m| &m.1).filter(|m| m.names > 0).take(limits.meant);
             let words: Vec<&str> = own.into_iter().chain(others.map(|m| m.word.as_str())).collect();
             let mut whole = true;
+            let mut branches = Vec::new();
             for word in &words {
-                let Some(b) = pending.now(self.branch(word, false))? else { continue };
-                let (links, all) = self.blocks_of(&b, left);
+                branches.extend(pending.now(self.branch(word, false))?);
+            }
+            let bytes: u64 = branches.iter().map(|b| b.bytes).sum();
+            let share = if bytes <= left { left } else { left / words_left };
+            words_left -= 1;
+            let mut spent = 0;
+            for b in &branches {
+                let (links, all) = self.blocks_of(b, share.saturating_sub(spent));
                 whole &= all;
                 for link in links {
-                    left = left.saturating_sub(link.len as u64);
+                    spent += link.len as u64;
                     lists.extend(pending.now(self.block(link))?);
                 }
             }
+            left = left.saturating_sub(spent);
             let there = towns.iter().filter(|t| t.0 != i && !whole);
-            for area in there.flat_map(|t| t.1.iter().take(limits.meant_areas)) {
+            let new = |a: &&usize| !areas.contains(a);
+            for area in there.flat_map(|t| t.1.iter().filter(new).take(limits.meant_areas)) {
                 for word in words.iter().take(limits.like) {
                     pending.now(self.in_area(*area, (word, false), true, lists))?;
                 }
@@ -877,7 +898,8 @@ impl Searcher<'_> {
 
     /// The places that have the words with typos. Words that are some word as typed are taken for
     /// right, or with `all` for typos too ("Luba" for Louba).
-    fn about(&self, ask: &Typos, all: bool) -> Answer<Places> {
+    /// Also whether it is clear which words have a slip: those that no place has.
+    fn about(&self, ask: &Typos, all: bool) -> Answer<(Places, bool)> {
         let pending = Pending::default();
         let mut lists: Vec<Rc<Places>> = Vec::new();
         // the names that start like each word, wherever they are
@@ -917,6 +939,7 @@ impl Searcher<'_> {
         let mut areas = self.near(self.pack.limits.typo_places);
         if !pending.0.get() {
             let mut towns = Vec::new();
+            let mut right_towns = 0;
             if ask.words.len() > 1 {
                 let known = &known;
                 let typed = |is: bool| {
@@ -928,26 +951,36 @@ impl Searcher<'_> {
                         .filter(|m| m.1.address && Some(m.0) == closest)
                         .map(move |m| (i, m.1.word.as_str(), 0))
                 });
+                // (where the words are that are right: Lipmach may be Limpach, Lippach or Lipbach)
+                let mut there: BTreeMap<u32, u32> = BTreeMap::new();
+                for (_, t) in typed(true) {
+                    let words = pending.now(self.address_words(t.word, false))?.unwrap_or_default();
+                    for (area, _) in words.iter().filter(|w| !w.cut).flat_map(|w| &w.areas) {
+                        *there.entry(*area).or_default() += 1;
+                    }
+                }
                 let slipped = match closest {
-                    Some(_) => self.named_town(&mut others, usize::MAX),
-                    None => self.named_town(&mut typed(false).map(|(i, t)| (i, t.word, t.max)), usize::MAX),
+                    Some(_) => self.named_towns(&mut others, usize::MAX, &there, self.pack.limits.like),
+                    None => {
+                        let mut words = typed(false).map(|(i, t)| (i, t.word, t.max));
+                        self.named_towns(&mut words, usize::MAX, &there, 1)
+                    }
                 };
                 let right = self.named_town(&mut typed(true).map(|(i, t)| (i, t.word, 0)), usize::MAX);
-                for town in [right, slipped] {
-                    towns.extend(pending.now(town)?.flatten());
-                }
+                towns.extend(pending.now(right)?.flatten());
+                right_towns = towns.len();
+                towns.extend(pending.now(slipped)?.unwrap_or_default());
             }
-            if !clear {
-                let limits = &self.pack.limits;
-                let most = if ask.streets { limits.typing_areas } else { limits.typo_areas };
-                for (_, town) in &towns {
-                    let new: Vec<usize> =
-                        town.iter().copied().filter(|a| !areas.contains(a)).take(most).collect();
-                    areas.extend(new);
-                }
+            let limits = &self.pack.limits;
+            let most = if ask.streets { limits.typing_areas } else { limits.typo_areas };
+            // (where the town is right, what the others mean is best seen there)
+            for (_, town) in &towns[..if clear { right_towns } else { towns.len() }] {
+                let new: Vec<usize> =
+                    town.iter().copied().filter(|a| !areas.contains(a)).take(most).collect();
+                areas.extend(new);
             }
             if some && !pending.0.get() {
-                pending.now(self.with_meant(ask, &known, &meant, &towns, &mut lists))?;
+                pending.now(self.with_meant(ask, &known, &meant, &towns, &areas, &mut lists))?;
             }
         }
         for t in &ask.words {
@@ -988,7 +1021,7 @@ impl Searcher<'_> {
         let mut found: Places = lists.iter().flat_map(|l| l.iter()).filter(|p| fits(p)).cloned().collect();
         sort_by(&mut found, |a, b| by_importance(a, b));
         found.dedup_by_key(|p| p.id);
-        Ok(found)
+        Ok((found, clear && known.contains(&Typed::Unknown)))
     }
 
     /// A town that the query names, and the areas where it is: the word that many addresses in few
@@ -1001,10 +1034,23 @@ impl Searcher<'_> {
         words: &mut dyn Iterator<Item = (usize, &str, u8)>,
         count: usize,
     ) -> Answer<Option<(usize, Vec<usize>)>> {
+        Ok(self.named_towns(words, count, &BTreeMap::new(), 1)?.pop())
+    }
+
+    /// The `most` towns that the query may name, the likeliest first: in an area of the first ones
+    /// are the most of its other words (`there`: how many of them each area has).
+    fn named_towns(
+        &self,
+        words: &mut dyn Iterator<Item = (usize, &str, u8)>,
+        count: usize,
+        there: &BTreeMap<u32, u32>,
+        most: usize,
+    ) -> Answer<Vec<(usize, Vec<usize>)>> {
         let pending = Pending::default();
+        let others = |a: u32| there.get(&a).copied().unwrap_or(0);
         // (area, about how many places there)
         type Areas = Vec<(u32, u32)>;
-        let mut best: Option<(f64, usize, Areas, Areas)> = None;
+        let mut best: Vec<(u32, f64, usize, Areas, Areas)> = Vec::new();
         let areas = |words: &[&Word]| -> Areas {
             let mut areas: BTreeMap<u32, u32> = BTreeMap::new();
             for (a, n) in words.iter().flat_map(|w| &w.areas) {
@@ -1035,15 +1081,29 @@ impl Searcher<'_> {
             longer.retain(|w| !w.cut);
             let (own, longer) = (areas(&own), areas(&longer));
             let places: f64 = own.iter().map(|a| a.1 as f64).sum();
-            let there = places / (own.len().max(1) as f64).powi(2);
-            if best.as_ref().is_none_or(|b| there > b.0) {
-                best = Some((there, i, own, longer));
-            }
+            let dense = places / (own.len().max(1) as f64).powi(2);
+            let with = own.iter().map(|a| others(a.0)).max().unwrap_or(0);
+            best.push((with, dense, i, own, longer));
         }
         pending.check()?;
-        let Some((_, town, mut areas, mut longer)) = best else { return Ok(None) };
+        // (of equal ones the first)
+        sort_by(&mut best, |a, b| b.0.cmp(&a.0).then(b.1.total_cmp(&a.1)));
+        best.truncate(most);
+        Ok(best
+            .into_iter()
+            .map(|(_, _, i, own, longer)| (i, self.town(own, longer, i + 1 == count, others)))
+            .collect())
+    }
+
+    /// The areas of a town, the likeliest first: those of its own name and of the longer ones.
+    fn town(
+        &self,
+        mut areas: Vec<(u32, u32)>,
+        mut longer: Vec<(u32, u32)>,
+        typing: bool,
+        others: impl Fn(u32) -> u32,
+    ) -> Vec<usize> {
         let limits = &self.pack.limits;
-        let typing = town + 1 == count;
         let most = if typing { limits.typing_areas } else { limits.named_areas };
         // where most places have the word, and the nearer ones first
         let km = |a: u32| match (self.center.get(), self.pack.areas.get(a as usize)) {
@@ -1052,14 +1112,15 @@ impl Searcher<'_> {
         };
         let weight = |a: &(u32, u32)| (a.1 as f64).ln_1p() - 0.7 * (1.0 + km(a.0) / 50.0).ln();
         for list in [&mut areas, &mut longer] {
-            sort_by(list, |a, b| weight(b).total_cmp(&weight(a)).then(a.0.cmp(&b.0)));
+            sort_by(list, |a, b| {
+                others(b.0).cmp(&others(a.0)).then(weight(b).total_cmp(&weight(a))).then(a.0.cmp(&b.0))
+            });
         }
         // … and a few of the longer words: Bilzen is a part of "Bilzen-Hoeselt" now
         longer.retain(|a| !areas.iter().any(|b| a.0 == b.0));
         areas.extend(longer.into_iter().take(LONGER));
         areas.truncate(most);
-        let areas = areas.into_iter().map(|a| a.0 as usize).filter(|a| *a < self.pack.areas.len());
-        Ok(Some((town, areas.collect())))
+        areas.into_iter().map(|a| a.0 as usize).filter(|a| *a < self.pack.areas.len()).collect()
     }
 
     /// The query's words in the town that it names. Also the town's own if it is in a few areas
@@ -1305,9 +1366,9 @@ impl Index for Searcher<'_> {
     /// Around the map and in the query's town every word there is is compared. Elsewhere one slip is
     /// found wherever it is in the word, two only if the first letters are right.
     fn typos(&self, ask: &Typos) -> Answer<Vec<u32>> {
-        let mut found = self.about(ask, false)?;
-        if found.is_empty() {
-            found = self.about(ask, true)?;
+        let (mut found, slip) = self.about(ask, false)?;
+        if found.is_empty() && !slip {
+            found = self.about(ask, true)?.0;
         }
         let mut out = Vec::new();
         for pool in &ask.pools {
