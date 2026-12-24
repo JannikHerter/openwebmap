@@ -18,6 +18,9 @@ use serde_json::{Value, json};
 /// Ranges at most so far apart are loaded with one request.
 const GAP: u64 = 2 << 10;
 
+/// Unpacked blocks that are kept, as in the web app.
+pub const STORE: usize = 24 << 20;
+
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Traffic {
     pub round_trips: usize,
@@ -275,12 +278,12 @@ pub fn typing(
     for q in queries.iter().filter(|q| TYPED.contains(&q.category.as_str())) {
         let text: Vec<char> = q.get("q").chars().collect();
         // all at once, with nothing loaded
-        let mut host = Host::open(file.clone(), 64 << 20, limits)?;
+        let mut host = Host::open(file.clone(), STORE, limits)?;
         let whole: String = text.iter().collect();
         let (cold, t) = host.round(&q.typed(&whole))?;
         pasted.push(t);
         // letter by letter
-        let mut host = Host::open(file.clone(), 64 << 20, limits)?;
+        let mut host = Host::open(file.clone(), STORE, limits)?;
         let mut total = Traffic::default();
         let mut typed_last = Vec::new();
         for n in 1..=text.len() {
@@ -320,7 +323,7 @@ pub fn typing(
         if !ahead {
             continue;
         }
-        let mut host = Host::open(file.clone(), 64 << 20, limits)?;
+        let mut host = Host::open(file.clone(), STORE, limits)?;
         opened.push(host.round(&q.typed("a"))?.1);
         for n in 1..=text.len() {
             let requests = q.typed(&text[..n].iter().collect::<String>());
@@ -373,7 +376,7 @@ pub fn typing(
 pub fn pasted(file: &Arc<File>, queries: &[Query], limits: Limits, worst: usize) -> io::Result<()> {
     let mut all = Vec::new();
     for q in queries.iter().filter(|q| TYPED.contains(&q.category.as_str())) {
-        let mut host = Host::open(file.clone(), 64 << 20, limits)?;
+        let mut host = Host::open(file.clone(), STORE, limits)?;
         all.push((host.round(&q.typed(q.get("q")))?.1, q));
     }
     table("pasted, nothing loaded", &all.iter().map(|a| a.0).collect::<Vec<_>>());
@@ -386,7 +389,13 @@ pub fn pasted(file: &Arc<File>, queries: &[Query], limits: Limits, worst: usize)
 
 /// Searches typed one after the other in the same town, with what was loaded kept: every `every`th
 /// query and the four nearest others, all at the map of the first.
-pub fn town(file: &Arc<File>, queries: &[Query], limits: Limits, every: usize) -> io::Result<()> {
+pub fn town(
+    file: &Arc<File>,
+    queries: &[Query],
+    limits: Limits,
+    every: usize,
+    store: usize,
+) -> io::Result<()> {
     const SEARCHES: usize = 5;
     let at =
         |q: &Query| (q.get("lon").parse::<f64>().unwrap_or(0.0), q.get("lat").parse::<f64>().unwrap_or(0.0));
@@ -412,8 +421,8 @@ pub fn town(file: &Arc<File>, queries: &[Query], limits: Limits, every: usize) -
         }
         towns += 1;
         furthest = near.iter().map(|n| n.0).fold(furthest, f64::max);
-        let mut typing = Host::open(file.clone(), 64 << 20, limits)?;
-        let mut whole_queries = Host::open(file.clone(), 64 << 20, limits)?;
+        let mut typing = Host::open(file.clone(), store, limits)?;
+        let mut whole_queries = Host::open(file.clone(), store, limits)?;
         for (i, text) in std::iter::once(q.get("q")).chain(near.iter().map(|n| n.1.get("q"))).enumerate() {
             pasted[i].push(whole_queries.round(&q.typed(text))?.1);
             let letters: Vec<char> = text.chars().collect();
@@ -511,7 +520,7 @@ pub fn answers(file: &Arc<File>, limits: Limits, from: impl BufRead, mut to: imp
 
 /// Answers one request, and says what it took.
 pub fn ask(file: &Arc<File>, url: &str, limits: Limits) -> io::Result<()> {
-    let mut host = Host::open(file.clone(), 64 << 20, limits)?;
+    let mut host = Host::open(file.clone(), STORE, limits)?;
     host.trace = true;
     let (answers, t) = host.round(&[url.to_string()])?;
     let v: Value = serde_json::from_str(&answers[0].1).unwrap_or(Value::Null);
