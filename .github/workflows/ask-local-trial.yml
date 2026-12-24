@@ -11,7 +11,7 @@ jobs:
     timeout-minutes: 170
     strategy:
       fail-fast: false
-      max-parallel: 1
+      max-parallel: 2
       matrix:
         include:
           - { name: qwen3.5-4b, repo: unsloth/Qwen3.5-4B-GGUF, file: Qwen3.5-4B-Q4_K_M.gguf }
@@ -32,7 +32,7 @@ jobs:
           curl -sfL https://github.com/ggml-org/llama.cpp/releases/download/b13683/llama-b13683-bin-ubuntu-x64.tar.gz | tar xz
           curl -sfL -o model.gguf "https://huggingface.co/${{ matrix.repo }}/resolve/main/${{ matrix.file }}"
           server=$(find . -name llama-server -type f | head -1)
-          nohup "$server" -m model.gguf -c 9000 --parallel 1 -t 4 --port 8099 --jinja > server.log 2>&1 &
+          nohup "$server" -m model.gguf -c 12000 --parallel 1 -t 4 --port 8099 --jinja > server.log 2>&1 &
           curl -sf --retry 60 --retry-delay 3 --retry-all-errors http://localhost:8099/health
       - name: Read
         run: node apps/ask/eval/local.ts http://localhost:8099 ${{ matrix.name }} trial-questions.json readings-${{ matrix.name }}.json | tee log-${{ matrix.name }}.txt
