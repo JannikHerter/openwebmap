@@ -1,0 +1,142 @@
+import type { AskMode } from "@openwebmap/shared/ask";
+
+/**
+ * How far one can get: "at most an hour by train", "10 minutes on foot from the station", "back
+ * home by 7 pm". Taken out of the question before its words are read one by one. Pure.
+ */
+
+const MODES: Array<[AskMode, string]> = [
+  [
+    "transit",
+    "mit (?:dem |der |den |einem )?(?:zug|bahn|regionalbahn|s-?bahn|bus|tram|öpnv|öffis|öffentlichen(?: verkehrsmitteln)?|nahverkehr)|" +
+      "by (?:train|rail|bus|tram|public transport(?:ation)?|public transit)|on the train|" +
+      "met (?:de |het )?(?:trein|bus|tram|ov|openbaar vervoer)|en (?:train|bus|tram|transports en commun|transports publics)|" +
+      "zugfahrt|bahnfahrt|train ride|train journey|train trip",
+  ],
+  [
+    "bike",
+    "mit (?:dem |den |einem )?(?:fahrrad|rad|rädern|fahrrädern|e-?bike|velo)|per (?:rad|fahrrad|fiets)|by (?:bike|bicycle)|" +
+      "on (?:a |my |the |our )?bikes?|met de fiets|op de fiets|fietsen|[àa] v[ée]lo|en v[ée]lo|bike ride|cycling",
+  ],
+  [
+    "walk",
+    "zu fu(?:ß|ss)|fu(?:ß|ss)läufig|fu(?:ß|ss)weg|gehminuten|on foot|te voet|lopend|lopen|[àa] pied|walking distance|walking",
+  ],
+  [
+    "car",
+    "mit (?:dem |einem |meinem )?auto|autofahrt|by car|met de auto|en voiture|rijden met de auto|drive|driving",
+  ],
+];
+/** Only with a time in front they say how one gets there: "a walk", "Fahrt". */
+const WITH_TIME: Array<[AskMode, string]> = [["walk", "walk|gehen|laufen|marche"]];
+
+const COUNT: Record<string, number> = Object.fromEntries(
+  [
+    "1 a an one ein eine einer einem een une un",
+    "1.5 anderthalb eineinhalb anderhalf",
+    "2 two zwei twee deux",
+    "3 three drei drie trois",
+    "4 four vier quatre",
+  ].flatMap((line) => {
+    const [n, ...words] = line.split(" ");
+    return words.map((w) => [w, Number(n)]);
+  }),
+);
+const HOURS = "stunden?|std|hours?|hrs?|h|uur|uurtje|heures?";
+const MINUTES = "minuten|minutes|minuut|minute|min|mn";
+const HALF =
+  "(?:half an hour|half hour|eine[rn]? halbe[rn]? stunde|halbe[rn]? stunde|een half ?uur|half ?uur|une demi-? ?heure|demi-? ?heure)";
+const TIME = `(?:(?<min>\\d{1,3})[\\s-]*(?:${MINUTES})\\b\\.?|(?<hours>\\d(?:[.,]5)?|${Object.keys(COUNT).join("|")})[\\s-]*(?:${HOURS})\\b|(?<half>${HALF}))`;
+const AT_MOST =
+  "(?:(?:in|innerhalb(?: von)?|binnen|höchstens|maximal|max\\.?|nicht (?:weiter|mehr) als|bis zu|unter|weniger als|" +
+  "within|at most|no more than|not more than|less than|under|up to|about|around|" +
+  "hooguit|hoogstens|maximaal|minder dan|(?:[àa] )?moins d['’e]?|au maximum|en|[àa]|etwa|ca\\.?|rund|only|nur)\\s*)*";
+const BETWEEN =
+  "(?:\\s*,?\\s*(?:entfernt|away|weg|erreichbar|reachable|fahrt|ride|journey|or less|max\\.?|maximal|with|de|d['’])\\s*)*";
+const AFTER =
+  "(?:\\s*(?:entfernt|weg|away|erreichbar|zu erreichen|erreichen|reachable|fahrt|or less|from here|von hier|d['’]ici|hiervandaan|van hier|bereikbaar|maximal|max\\.?|maximum|höchstens))*";
+const EDGE = "(?<![\\p{L}\\p{N}])";
+const END = "(?![\\p{L}\\p{N}])";
+const anyMode = [...MODES, ...WITH_TIME].map(([, words]) => words).join("|");
+const TIMED = [
+  new RegExp(`${EDGE}${AT_MOST}${TIME}${BETWEEN}\\s*(?<mode>${anyMode})${END}${AFTER}`, "iu"),
+  new RegExp(
+    `${EDGE}(?<mode>${anyMode})${BETWEEN}\\s*${AT_MOST}${TIME}(?![\\p{L}\\p{N}])${AFTER}`,
+    "iu",
+  ),
+];
+const MODE = new RegExp(`${EDGE}(?<mode>${MODES.map(([, w]) => w).join("|")})${END}`, "iu");
+const REACHABLE =
+  /^\s*(?:gut |leicht |schnell |easily )?(?:erreichbar|zu erreichen|erreichen|reachable|accessible|bereikbaar|te bereiken)/iu;
+
+const modeOf = (words: string): AskMode =>
+  [...MODES, ...WITH_TIME].find(([, w]) => new RegExp(`^(?:${w})$`, "iu").test(words))?.[0] ??
+  "transit";
+
+export interface Reach {
+  rest: string;
+  mode?: AskMode;
+  minutes?: number;
+  /** "with the train": the words, if they turn out to mean nothing here. */
+  words?: string;
+}
+
+export function takeReach(text: string): Reach {
+  for (const re of TIMED) {
+    const m = re.exec(text);
+    if (!m?.groups?.mode) continue;
+    const { min, hours, half } = m.groups;
+    const minutes = min
+      ? Number(min)
+      : half
+        ? 30
+        : Math.round(
+            (COUNT[(hours ?? "").toLowerCase()] ?? Number((hours ?? "").replace(",", "."))) * 60,
+          );
+    if (!(minutes >= 1 && minutes <= 480)) continue;
+    return { rest: text.replace(m[0], " , "), mode: modeOf(m.groups.mode), minutes, words: m[0] };
+  }
+  const m = MODE.exec(text);
+  if (!m?.groups?.mode) return { rest: text };
+  const after = text.slice(m.index + m[0].length);
+  const reachable = REACHABLE.exec(after)?.[0];
+  return {
+    rest: `${text.slice(0, m.index)} , ${after.slice(reachable?.length ?? 0)}`,
+    mode: modeOf(m.groups.mode),
+    ...(reachable ? { minutes: 60 } : {}),
+    words: m[0],
+  };
+}
+
+const CLOCK = "(\\d{1,2})(?:[:.h](\\d\\d))?\\s*(uhr|pm|am|p\\.m\\.|uur|heures|h|o['’]?clock)?";
+const BY =
+  "(?:bis|spätestens|vor|um|gegen|by|before|at|around|voor|om|uiterlijk|avant|pour|[àa]|vers)";
+const HOME =
+  "(?:zurück|daheim|zu ?hause|heim|back home|back|home|terug|thuis|de retour|rentrée?s?|[àa] la maison)";
+const BACK = [
+  new RegExp(
+    `${EDGE}(?:(?:und|and|en|et|wieder|again|weer|muss|must|be)\\s+)*${HOME}(?:\\s+(?:sein|home|again|zijn))?\\s*(?:${BY}\\s*)+${CLOCK}${END}`,
+    "iu",
+  ),
+  new RegExp(
+    `${EDGE}(?:(?:und|and|en|et|muss|must)\\s+)*(?:${BY}\\s*)+${CLOCK}\\s*(?:(?:wieder|again|weer)\\s+)?${HOME}(?:\\s+(?:sein|again|zijn))?${END}`,
+    "iu",
+  ),
+];
+
+export function takeBack(text: string): { rest: string; back?: string; words?: string } {
+  for (const re of BACK) {
+    const m = re.exec(text);
+    if (!m) continue;
+    let h = Number(m[1]);
+    // nobody's day out ends at seven in the morning
+    if (h < 12 && !/^a/i.test(m[3] ?? "") && (/^p/i.test(m[3] ?? "") || h < 10)) h += 12;
+    if (h > 23) continue;
+    return {
+      rest: text.replace(m[0], " , "),
+      back: `${String(h).padStart(2, "0")}:${m[2] ?? "00"}`,
+      words: m[0].trim(),
+    };
+  }
+  return { rest: text };
+}

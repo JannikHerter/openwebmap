@@ -4,11 +4,13 @@ import type {
   AskQuery,
   AskStop,
   AskTime,
+  AskTrait,
   AskWhere,
   TraitId,
 } from "@openwebmap/shared/ask";
 import { fold } from "../extract/match.ts";
 import { fitting, readQuery, shorten } from "../query.ts";
+import { takeBack, takeReach } from "./reach.ts";
 import * as W from "./words.ts";
 
 /**
@@ -30,6 +32,9 @@ type Meaning =
         | "nearMe"
         | "nearest"
         | "cheapest"
+        | "closer"
+        | "cheaper"
+        | "trip"
         | "loc"
         | "beside"
         | "route"
@@ -70,6 +75,10 @@ learn(W.OPEN, { is: "open" });
 learn(W.NEAR_ME, { is: "nearMe" });
 learn(W.NEAREST, { is: "nearest" });
 learn(W.CHEAP_FIRST, { is: "cheapest" });
+learn(W.CLOSER, { is: "closer" });
+learn(W.CHEAPER, { is: "cheaper" });
+learn(W.TRIP[1], { is: "trip" });
+learn(W.TRIP[1], { is: "kind", find: W.TRIP[0].split(",") });
 learn(W.ROUTE_TO, { is: "route" });
 learn(W.BETWEEN, { is: "between" });
 learn(W.THEN, { is: "then" });
@@ -105,6 +114,12 @@ export interface RulesResult {
 export interface Lexicon {
   /** Dishes on the menus we know, folded: "maultaschen". */
   isDish: (word: string) => boolean;
+  /** A brand with several shops, folded words: "rewe", "burger king". What it is, and its name. */
+  brand?: (words: string) => Brand | undefined;
+}
+export interface Brand {
+  name: string;
+  find: string[];
 }
 
 interface Token {
@@ -135,15 +150,32 @@ const BARE =
 const LATE = /abend|nacht|evening|night|avond|soir|nuit/i;
 const EARLY = /morgens|früh|vormittag|morning|ochtend|matin/i;
 
-function takePrice(text: string): { rest: string; max?: number } {
+const IDEALLY = W.IDEALLY.replaceAll(" ", "\\P{L}+");
+const IDEALLY_BEFORE = new RegExp(`(?<!\\p{L})(?:${IDEALLY})(?:\\P{L}+\\p{L}+){0,2}\\P{L}*$`, "iu");
+const IDEALLY_AFTER = new RegExp(`^\\P{L}*(?:${IDEALLY})(?!\\p{L})\\P{L}*$`, "iu");
+/** "ideally under €15", "unter 15 Euro, wenn möglich" (at the end: else it is about what follows). */
+const ideally = (before: string, after: string) =>
+  IDEALLY_BEFORE.test(before) || IDEALLY_AFTER.test(after) ? { optional: true } : {};
+
+function takePrice(text: string): { rest: string; max?: number; optional?: boolean } {
   const m = PRICE.exec(text);
   const amount = m?.[1] ?? m?.[2] ?? m?.[3];
   if (!m || !amount) return { rest: text };
-  return { rest: text.replace(m[0], " "), max: Number(amount.replace(",", ".")) };
+  return {
+    rest: text.replace(m[0], " "),
+    max: Number(amount.replace(",", ".")),
+    ...ideally(text.slice(0, m.index), text.slice(m.index + m[0].length)),
+  };
 }
 
-function takeClock(text: string): { rest: string; at?: string; until?: string } {
-  const out: { rest: string; at?: string; until?: string } = { rest: text };
+interface TakenClock {
+  rest: string;
+  at?: string;
+  until?: string;
+  optional?: boolean;
+}
+function takeClock(text: string): TakenClock {
+  const out: TakenClock = { rest: text };
   const bare = BARE.exec(text);
   if (bare && !text.match(CLOCK) && (LATE.test(text) || EARLY.test(text))) {
     const h = Number(bare[2]) + (LATE.test(text) && Number(bare[2]) < 12 ? 12 : 0);
@@ -151,6 +183,7 @@ function takeClock(text: string): { rest: string; at?: string; until?: string } 
     return {
       rest: text.replace(bare[0], " "),
       [UNTIL.test(bare[1] ?? "") ? "until" : "at"]: clock,
+      ...ideally(text.slice(0, bare.index), text.slice(bare.index + bare[0].length)),
     };
   }
   for (const m of text.matchAll(CLOCK)) {
@@ -163,6 +196,7 @@ function takeClock(text: string): { rest: string; at?: string; until?: string } 
     const lead = UNTIL.exec(before) ?? FILLER.exec(before);
     if (UNTIL.test(before)) out.until = clock;
     else out.at = clock;
+    Object.assign(out, ideally(before, text.slice(m.index + m[0].length)));
     out.rest = out.rest.replace(`${lead?.[0] ?? ""}${m[0]}`, " ");
   }
   return out;
@@ -316,6 +350,20 @@ const FOOD_TRAITS = new Set<TraitId>(
   ) as TraitId[],
 );
 
+const ARTICLE =
+  /^(a|an|any|the|another|ein(e[rnms]?)?|der|die|das|den|zu|zum|noch|weitere[rs]?|so|too|een|de|het|une?|le|la|les|des|du)$/;
+/** Their opposite isn't what "no …" asks for: "no reservation" means one needs none. */
+const NEVER_NOT = new Set<TraitId>([
+  "reservation",
+  "free",
+  "wheelchair",
+  "wheelchairToilet",
+  "indoor",
+]);
+const AND = /^(und|and|en|et|oder|or|of|ou)$/;
+/** "10 minutes on foot from the station" */
+const FROM = /^(von|vom|from|ab|depuis|vanaf|van|vanuit|de|du)$/;
+
 /** One stop's words. `goesOn`: they add to the question before ("and near a playground?"). */
 function readStop(
   parts: Piece[],
@@ -323,11 +371,17 @@ function readStop(
   where: { is?: AskWhere },
   left: string[],
   goesOn: boolean,
+  reach: { from?: string } | undefined,
 ) {
   const stop: AskStop = { find: [], traits: [], nearby: [] };
   const time: Partial<AskTime> = {};
   let open = false;
   let sort: AskQuery["sort"];
+  let than: AskQuery["than"];
+  /** Some of the time is a must. */
+  let firm = false;
+  /** Marks the wish read last as one that isn't a must. */
+  let ease: (() => void) | undefined;
   /** What the traits go to: the place itself, or the one close by. */
   let target: Pick<AskStop, "find" | "traits"> = stop;
   let optional = false;
@@ -344,6 +398,44 @@ function readStop(
       return undefined;
     })();
     const word = p.words.map((t) => t.text).join(" ");
+    // "not a chain", "but no pizzeria"
+    if (has(p, "not")) {
+      let j = i + 1;
+      while (j < parts.length && j <= i + 3 && ARTICLE.test(parts[j]?.words[0]?.text ?? "")) j++;
+      const q = parts[j];
+      const [trait, kind, cuisine] = [has(q, "trait"), has(q, "kind"), has(q, "cuisine")];
+      const brand = brandAt(parts, j, lexicon);
+      const not = stop.not ?? {};
+      if (trait && !NEVER_NOT.has(trait.id) && !target.traits.some((t) => t.id === trait.id))
+        target.traits.push({ id: trait.id, not: true, ...(optional ? { optional } : {}) });
+      else if (cuisine) stop.not = { ...not, cuisine: [...(not.cuisine ?? []), ...cuisine.values] };
+      else if (kind && !trait) stop.not = { ...not, find: [...(not.find ?? []), ...kind.find] };
+      else if (brand) stop.not = { ...not, names: [...(not.names ?? []), brand.name] };
+      else {
+        left.push(rawOf([p]));
+        continue;
+      }
+      i = brand && !trait && !cuisine && !kind ? j + brand.size - 1 : j;
+      continue;
+    }
+    if (has(p, "closer") && goesOn) {
+      than = "closer";
+      continue;
+    }
+    if (has(p, "cheaper") && goesOn) {
+      than = "cheaper";
+      continue;
+    }
+    if (reach && !reach.from && FROM.test(word) && next && !speaks(next)) {
+      const start = parts.slice(i + 1).findIndex((q) => !has(q, "stop"));
+      const name = parts.slice(i + 1 + Math.max(0, start));
+      const size = nameLength(name);
+      if (start >= 0 && start < 3 && size && !name[0]?.meanings.length) {
+        reach.from = rawOf(name.slice(0, size));
+        i += start + size;
+        continue;
+      }
+    }
     // two things close to each other: "playground near a café", "Café mit Spielplatz"
     if ((stop.find.length || goesOn) && has(p, "beside") && kindNext !== undefined) {
       const kind = has(parts[kindNext], "kind") as { find: string[] };
@@ -386,7 +478,9 @@ function readStop(
       }
     }
     if (has(p, "ideally")) {
-      optional = true;
+      // "with a terrace if possible", but "ideally with a terrace"
+      if (ease && (!next || AND.test(next.words[0]?.text ?? ""))) ease();
+      else optional = true;
       continue;
     }
     const trait = has(p, "trait");
@@ -405,8 +499,13 @@ function readStop(
     if (trait) {
       // (a dog is brought along, not taken away: "meinen Hund mitnehmen")
       const dog = trait.id === "takeaway" && target.traits.some((t) => t.id === "dogs");
-      if (!dog && !target.traits.some((t) => t.id === trait.id))
-        target.traits.push({ id: trait.id, ...(optional ? { optional } : {}) });
+      if (!dog && !target.traits.some((t) => t.id === trait.id)) {
+        const wish: AskTrait = { id: trait.id, ...(optional ? { optional } : {}) };
+        target.traits.push(wish);
+        ease = () => {
+          wish.optional = true;
+        };
+      }
       continue;
     }
     if (kind) {
@@ -425,6 +524,12 @@ function readStop(
       continue;
     }
     const day = has(p, "day");
+    if (day || has(p, "part") || has(p, "warm") || has(p, "now") || has(p, "open")) {
+      if (!optional) firm = true;
+      ease = () => {
+        firm = false;
+      };
+    }
     if (day) {
       // "morgen früh" is tomorrow, "Sonntagmorgen" and "am Morgen" are not
       if (time.day && day.day === "tomorrow") time.at ??= "09:00";
@@ -487,8 +592,12 @@ function readStop(
       open = true;
       continue;
     }
-    if (has(p, "not")) {
-      left.push(rawOf([p]));
+    const brand = p.meanings.length ? undefined : brandAt(parts, i, lexicon);
+    if (brand && !stop.name) {
+      stop.name = brand.name;
+      if (!stop.find.length || stop.find.some((f) => brand.find.includes(f)))
+        stop.find = brand.find;
+      i += brand.size - 1;
       continue;
     }
     if (has(p, "stop") || has(p, "loc") || has(p, "beside") || has(p, "then")) continue;
@@ -504,6 +613,7 @@ function readStop(
       day: time.day ?? "today",
       ...(time.at ? { at: time.at } : !time.day ? { at: "now" } : {}),
       ...(time.kitchen ? { kitchen: true } : {}),
+      ...(firm ? {} : { optional: true }),
     };
   const aboutFood =
     stop.cuisine || stop.dish || time.kitchen || stop.traits.some((t) => FOOD_TRAITS.has(t.id));
@@ -514,7 +624,16 @@ function readStop(
     stop.find = ["amenity=toilets"];
     stop.traits[toilet] = { id: "wheelchair" };
   }
-  return { stop, sort };
+  return { stop, sort, than };
+}
+
+function brandAt(parts: Piece[], at: number, lexicon: Lexicon) {
+  for (let size = Math.min(3, parts.length - at); size > 0; size--) {
+    const some = parts.slice(at, at + size);
+    const brand = lexicon.brand?.(some.flatMap((q) => q.words.map((t) => t.text)).join(" "));
+    if (brand) return { ...brand, size };
+  }
+  return undefined;
 }
 
 const isFood = (stop: AskStop) => stop.find.some((f) => W.EATING.includes(f));
@@ -523,7 +642,9 @@ export function parseRules(question: string, previous?: AskQuery, lexicon?: Lexi
   const words = lexicon ?? { isDish: () => false };
   const left: string[] = [];
   const price = takePrice(question.slice(0, 500));
-  const clock = takeClock(price.rest);
+  const back = takeBack(price.rest);
+  const way = takeReach(back.rest);
+  const clock = takeClock(way.rest);
   const all = pieces(tokensOf(clock.rest));
   // one stop after the other: "Frühstück, dann Museum"
   const groups: Piece[][] = [[]];
@@ -533,11 +654,45 @@ export function parseRules(question: string, previous?: AskQuery, lexicon?: Lexi
   }
   const where: { is?: AskWhere } = {};
   let sort: AskQuery["sort"];
-  const stops = groups.map((g) => {
-    const read = readStop(g, words, where, left, !!previous && !startsAnew(all));
+  let than: AskQuery["than"];
+  // "a day out by train": how far, nobody said
+  if (way.mode && !way.minutes && all.some((p) => has(p, "trip"))) way.minutes = 120;
+  const reach: { from?: string } | undefined = way.minutes ? {} : undefined;
+  // (a talk goes on without an "and" too: "something closer")
+  const comparing = all.some((p) => has(p, "closer") || has(p, "cheaper"));
+  const more = !!previous && (comparing || !startsAnew(all));
+  /** The places of later stops: each holds until the next one. */
+  const later: AskWhere[] = [];
+  const stops = groups.map((g, i) => {
+    const own: { is?: AskWhere } = {};
+    const read = readStop(g, words, own, left, more, reach);
     sort ??= read.sort;
+    than ??= read.than;
+    // the first place said is the whole question's, unless a later stop has one of its own
+    if (own.is && !where.is) where.is = own.is;
+    else if (own.is && JSON.stringify(own.is) !== JSON.stringify(where.is))
+      read.stop.where = own.is;
+    else if (!own.is && i > 0) {
+      const before = later.at(-1);
+      if (before) read.stop.where = before;
+    }
+    if (read.stop.where) later.push(read.stop.where);
     return read.stop;
   });
+  if (way.mode && way.minutes) {
+    if (where.is && where.is.kind !== "me") left.push(way.words ?? way.mode);
+    else
+      where.is = {
+        kind: "reach",
+        mode: way.mode,
+        withinMin: way.minutes,
+        ...(reach?.from ? { from: reach.from } : {}),
+      };
+  } else if (way.mode) {
+    if (where.is?.kind === "route") where.is.mode = way.mode;
+    else left.push(way.words ?? way.mode);
+  }
+  if (back.back && where.is?.kind !== "reach") left.push(back.words ?? back.back);
   const [first] = stops as [AskStop, ...AskStop[]];
   if (clock.at || clock.until) {
     const { at, ...rest } = first.time ?? { day: "today" as const };
@@ -545,6 +700,7 @@ export function parseRules(question: string, previous?: AskQuery, lexicon?: Lexi
     first.time = {
       ...rest,
       ...(clock.at ? { at: clock.at } : at && at !== "now" && !clock.until ? { at } : {}),
+      ...(clock.optional && !first.time?.day ? { optional: true } : {}),
       ...(clock.until ? { until: clock.until } : {}),
     };
   }
@@ -559,20 +715,21 @@ export function parseRules(question: string, previous?: AskQuery, lexicon?: Lexi
         : named === "entry" || (first.find.length && !isFood(first))
           ? "entry"
           : "main";
-    first.price = { max: price.max, of };
+    first.price = { max: price.max, of, ...(price.optional ? { optional: true } : {}) };
     if (!first.find.length) first.find = W.EATING;
   }
   // the day holds for the whole outing
   for (const s of stops.slice(1)) if (!s.time && first.time) s.time = { day: first.time.day };
 
-  const goesOn = !!previous && stops.length === 1 && (!first.find.length || !startsAnew(all));
+  const goesOn = !!previous && stops.length === 1 && (!first.find.length || more);
   if (goesOn && previous)
-    return bounded(question, merge(previous, first, where.is, sort, left), left);
+    return bounded(question, merge(previous, first, where.is, { sort, than }, left), left);
   if (stops.some((s) => !s.find.length)) return { left: left.length ? left : [question] };
   const query: AskQuery = {
     stops,
     where: where.is ?? { kind: "map" },
     ...(sort ? { sort } : {}),
+    ...(back.back && where.is?.kind === "reach" ? { back: back.back } : {}),
     notUnderstood: left,
   };
   return bounded(question, query, left);
@@ -598,9 +755,11 @@ function merge(
   previous: AskQuery,
   more: AskStop,
   where: AskWhere | undefined,
-  sort: AskQuery["sort"],
+  { sort, than }: Pick<AskQuery, "sort" | "than">,
   left: string[],
 ): AskQuery {
+  // (what was cheaper or closer then is in the earlier answer)
+  const { than: _then, ...before } = previous;
   const at = previous.stops.length - 1;
   const old = previous.stops[at] as AskStop;
   const same = !more.find.length || more.find.join() === W.EATING.join();
@@ -613,14 +772,17 @@ function merge(
     ...(more.time
       ? { time: { ...(more.time.day === old.time?.day ? old.time : {}), ...more.time } }
       : {}),
+    ...(more.name ? { name: more.name, find: more.find } : {}),
+    ...(more.not ? { not: { ...old.not, ...more.not } } : {}),
     traits: [...old.traits.filter((t) => !more.traits.some((m) => m.id === t.id)), ...more.traits],
     nearby: [...old.nearby, ...more.nearby],
   };
   return {
-    ...previous,
+    ...before,
     stops: previous.stops.map((s, i) => (i === at ? stop : s)),
     where: where ?? previous.where,
     ...(sort ? { sort } : {}),
+    ...(than ? { than } : {}),
     notUnderstood: [...new Set([...previous.notUnderstood, ...left])],
   };
 }

@@ -211,6 +211,12 @@ export const CUISINES: Array<[values: string, phrases: string]> = [
   ["korean", "koreaner|koreanisch|korean|koreaans|coréen"],
 ];
 
+/** "a day out by train": somewhere worth the way. */
+export const TRIP: [find: string, phrases: string] = [
+  "tourism=attraction,tourism=museum,tourism=zoo,tourism=theme_park,tourism=viewpoint,tourism=aquarium,historic=castle,leisure=nature_reserve,leisure=water_park",
+  "ausflug|ausflüge|ausflugsziel|ausflugsziele|tagesausflug|tagesausflüge|halbtagesausflug|day trip|day trips|day out|outing|dagje uit|uitje|uitstapje|dagtocht|excursion|excursions|sortie|escapade",
+];
+
 export const TRAITS: Array<[TraitId, string]> = [
   [
     "quiet",
@@ -312,6 +318,10 @@ export const TRAITS: Array<[TraitId, string]> = [
     "fenced",
     "eingezäunt|umzäunt|mit zaun|zaun|fenced|with a fence|fence|omheind|met hek|clôturé|clôturée",
   ],
+  [
+    "independent",
+    "keine kette|kein kettenrestaurant|keine ladenkette|inhabergeführt|unabhängig|no chain|no chains|not a chain|not chains|independent|family run|locally owned|geen keten|zelfstandig|pas une chaîne|pas de chaîne|indépendant",
+  ],
   ["shade", "schatten|schattig|im schatten|shade|shady|in the shade|schaduw|ombre|ombragé"],
   [
     "lit",
@@ -324,9 +334,14 @@ export const WARM =
   "etwas warmes|was warmes|warmes|warm|warm essen|warmes essen|warme küche|warme speisen|etwas warmes zu essen|something warm|something hot|hot food|hot meal|warm food|warm meal|iets warms|warm eten|warme keuken|quelque chose de chaud|manger chaud|repas chaud|plat chaud";
 
 export const NEAR_ME =
-  "in der nähe|in meiner nähe|hier in der nähe|ganz in der nähe|in der umgebung|hier|um mich herum|bei mir|near me|nearby|near here|around here|around me|close by|close to me|here|in the area|in de buurt|bij mij in de buurt|hier in de buurt|dichtbij|près d ici|près de moi|autour de moi|ici|dans le coin|à proximité";
+  "näher bei mir|näher an mir|closer to me|dichter bij mij|plus près de moi|in der nähe|in meiner nähe|hier in der nähe|ganz in der nähe|in der umgebung|hier|um mich herum|bei mir|near me|nearby|near here|around here|around me|close by|close to me|here|in the area|in de buurt|bij mij in de buurt|hier in de buurt|dichtbij|près d ici|près de moi|autour de moi|ici|dans le coin|à proximité";
 export const NEAREST =
   "nächste|nächster|nächstes|nächsten|nächstgelegene|am nächsten|nearest|closest|dichtstbijzijnde|le plus proche|la plus proche|plus proche";
+/** "something closer?", after an answer. */
+export const CLOSER =
+  "näher|näheres|etwas näheres|was näheres|näher dran|weniger weit|nicht so weit|nicht so weit weg|closer|something closer|nearer|not so far|not as far|dichterbij|iets dichterbij|plus près|moins loin";
+export const CHEAPER =
+  "billiger|billigeres|etwas billigeres|günstiger|günstigeres|etwas günstigeres|was günstigeres|cheaper|something cheaper|less expensive|nicht so teuer|goedkoper|iets goedkopers|moins cher|moins chère";
 export const CHEAP_FIRST =
   "günstigste|billigste|am günstigsten|am billigsten|cheapest|goedkoopste|le moins cher|la moins chère|moins cher";
 
@@ -379,7 +394,7 @@ export const PRICED: Array<[AskPrice["of"], string]> = [
 
 /** Before a place's name; the longest first in rules.ts. */
 export const LOC =
-  "in|bei|beim|am|an der|an dem|im|rund um|nahe|in der nähe von|in der nähe vom|in der nähe der|in der nähe des|near|near the|around|around the|close to|close to the|next to|by the|at the|at|bij|bij het|bij de|rond|vlakbij|in de buurt van|in de buurt van het|in de buurt van de|à|au|près de|près du|près de la|autour de|autour du|dans|vers";
+  "näher am|näher an|näher an der|näher beim|closer to|closer to the|dichter bij|dichter bij het|dichter bij de|plus près de|plus près du|plus près de la|in|bei|beim|am|an der|an dem|im|rund um|nahe|in der nähe von|in der nähe vom|in der nähe der|in der nähe des|near|near the|around|around the|close to|close to the|next to|by the|at the|at|bij|bij het|bij de|rond|vlakbij|in de buurt van|in de buurt van het|in de buurt van de|à|au|près de|près du|près de la|autour de|autour du|dans|vers";
 /** Two things close to each other. */
 export const BESIDE =
   "neben|direkt neben|gleich neben|in der nähe von|in der nähe|nahe|bei|beim|nebenan|daneben|near|near a|near the|next to|close to|beside|with|mit|bij|naast|vlakbij|in de buurt van|met|près de|près d un|près d une|à côté de|à côté d un|à côté d une|avec";
@@ -410,4 +425,4 @@ export const GO_ON =
   "und|aber|nur|lieber|oder|doch lieber|und was|was ist mit|and|but|only|rather|or|what about|how about|en|maar|liever|alleen|et|mais|plutôt|seulement";
 /** "gerne mit Terrasse": a wish that isn't a must. */
 export const IDEALLY =
-  "gerne mit|am liebsten|am besten|wenn möglich|möglichst|idealerweise|ideally|if possible|preferably|liefst|bij voorkeur|zo mogelijk|si possible|de préférence|idéalement";
+  "wenn s geht|falls möglich|wäre schön|wäre nett|would be nice|would be great|if you can|als het kan|als het kan graag|het liefst|si c est possible|gerne mit|am liebsten|am besten|wenn möglich|möglichst|idealerweise|ideally|if possible|preferably|liefst|bij voorkeur|zo mogelijk|si possible|de préférence|idéalement";
