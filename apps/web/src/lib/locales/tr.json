@@ -1241,6 +1241,7 @@
   "askLikely": "muhtemelen",
   "askLikelyKitchen": "Hiçbir kaynak mutfak saatlerini belirtmiyor, ama büfeler genellikle açık oldukları sürece yemek satar.",
   "askLikelyAlways": "Hiçbir kaynak saat belirtmiyor, ama böyle bir yer genellikle her zaman açıktır.",
+  "askLikelyFree": "Hiçbir kaynak ücret belirtmiyor, ama böyle bir yer genellikle ücretsizdir.",
   "askNotSure": "Emin değiliz: {wishes}",
   "askWebsiteSays": "Web sitesinde şöyle yazıyor: “{quote}”",
   "askBeforeOrder": "Sipariş vermeden önce sorun."

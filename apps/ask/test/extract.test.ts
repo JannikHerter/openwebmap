@@ -78,6 +78,12 @@ describe("opening hours", () => {
     expect(hours("Wir waren am Montag von 10 bis 12 Uhr beim Markt.")).toEqual({});
   });
 
+  it("reads 'including Sunday' written in one word", () => {
+    expect(hours("Öffnungszeiten\nMo bis einschl.Sonntag 10-18 Uhr")).toEqual({
+      hours: "Mo-Su 10:00-18:00",
+    });
+  });
+
   it("takes schema.org's hours, if there is one set and it can be true", () => {
     const ld = (spec: object) =>
       extractJsonLd(doc("", { jsonLd: [JSON.stringify({ "@graph": [spec] })] })).map((f) =>
@@ -211,6 +217,30 @@ describe("traits", () => {
       dogs: false,
     });
     expect(traits("Bitte beachten: keine Kartenzahlung möglich.")).toEqual({ cards: false });
+  });
+
+  it("takes no sentence with a no in it for a yes", () => {
+    for (const s of [
+      "Kreditkarten werden nicht akzeptiert.",
+      "EC-Karte ist leider nicht möglich.",
+      "Wir haben leider keinen barrierefreien Zugang.",
+      "Es sind keine eigenen Parkplätze vorhanden.",
+      "Leider haben wir keine Hochstühle.",
+      "Hochstühle, eine Spielecke und Laptops zum Arbeiten gibt es nicht.",
+      "Reservierung ist nicht möglich.",
+      "Wir bieten keine vegetarischen Gerichte an.",
+      "Only guide dogs welcome.",
+      "Nur Blindenhunde sind erlaubt.",
+      "We don't have high chairs.",
+      "Wij hebben helaas geen kinderstoel.",
+      "Nous n'avons pas de chaise haute.",
+    ])
+      expect(Object.values(traits(s)), s).not.toContain(true);
+    expect(traits("Ein Wickeltisch ist leider nicht vorhanden.")).toEqual({});
+    // the no is about something else
+    expect(traits("Wir haben keinen Parkplatz, aber Hochstühle.")).toEqual({ highchair: true });
+    expect(traits("Nicht nur vegane Gäste sind willkommen.")).toEqual({ vegan: true });
+    expect(traits("Kostet das kostenlose WLAN etwas?\nNein.")).toEqual({});
   });
 
   it("reads a question with its answer", () => {

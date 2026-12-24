@@ -8,6 +8,8 @@ export interface TagFact {
   /** undefined: the tag speaks of it but is neither ("limited"). */
   value: boolean | undefined;
   tag: string;
+  /** Usually so for this kind of place, but nobody wrote it down. */
+  usually?: true;
 }
 
 type Tags = Record<string, string>;
@@ -61,14 +63,14 @@ const CARDS = [
   "payment:contactless",
   "payment:electronic_cash",
 ];
-/** Open to everybody and free as a kind, unless a tag says otherwise. */
+/** What usually costs nothing. */
 const FREE_KIND = first(
   is(
     "leisure",
     /^(playground|park|picnic_table|nature_reserve|dog_park|fitness_station|bird_hide)$/,
   ),
   is("tourism", /^(viewpoint|artwork|picnic_site)$/),
-  is("historic", /^(memorial|monument|ruins|city_gate|citywalls|wayside_cross|wayside_shrine)$/),
+  is("historic", /^(memorial|monument|city_gate|citywalls|wayside_cross|wayside_shrine)$/),
   is("natural", /^(beach|spring|peak)$/),
   is("amenity", /^(bench|shelter|fountain|drinking_water|library)$/),
 );
@@ -161,7 +163,8 @@ const READERS: Record<TraitId, Reader> = {
         tag: `fee=${t.fee}`,
       };
     if (t.charge) return { value: false, tag: `charge=${t.charge}` };
-    return FREE_KIND(t);
+    const kind = FREE_KIND(t);
+    return kind && { ...kind, usually: true };
   },
   indoor: first(
     keys("indoor"),

@@ -8,6 +8,7 @@ import type {
   TraitId,
 } from "@openwebmap/shared/ask";
 import { fold } from "../extract/match.ts";
+import { fitting, readQuery, shorten } from "../query.ts";
 import * as W from "./words.ts";
 
 /**
@@ -247,8 +248,14 @@ const FOOD_TRAITS = new Set<TraitId>(
   ) as TraitId[],
 );
 
-/** One stop's words. `outer`: what the whole question says about where. */
-function readStop(parts: Piece[], lexicon: Lexicon, where: { is?: AskWhere }, left: string[]) {
+/** One stop's words. `goesOn`: they add to the question before ("and near a playground?"). */
+function readStop(
+  parts: Piece[],
+  lexicon: Lexicon,
+  where: { is?: AskWhere },
+  left: string[],
+  goesOn: boolean,
+) {
   const stop: AskStop = { find: [], traits: [], nearby: [] };
   const time: Partial<AskTime> = {};
   let open = false;
@@ -270,7 +277,7 @@ function readStop(parts: Piece[], lexicon: Lexicon, where: { is?: AskWhere }, le
     })();
     const word = p.words.map((t) => t.text).join(" ");
     // two things close to each other: "playground near a café", "Café mit Spielplatz"
-    if (stop.find.length && has(p, "beside") && kindNext !== undefined) {
+    if ((stop.find.length || goesOn) && has(p, "beside") && kindNext !== undefined) {
       const kind = has(parts[kindNext], "kind") as { find: string[] };
       const nearby: AskNearby = { find: kind.find, traits: [], withinM: 300 };
       stop.nearby.push(nearby);
@@ -448,7 +455,7 @@ export function parseRules(question: string, previous?: AskQuery, lexicon?: Lexi
   const where: { is?: AskWhere } = {};
   let sort: AskQuery["sort"];
   const stops = groups.map((g) => {
-    const read = readStop(g, words, where, left);
+    const read = readStop(g, words, where, left, !!previous && !startsAnew(all));
     sort ??= read.sort;
     return read.stop;
   });
@@ -479,19 +486,26 @@ export function parseRules(question: string, previous?: AskQuery, lexicon?: Lexi
   // the day holds for the whole outing
   for (const s of stops.slice(1)) if (!s.time && first.time) s.time = { day: first.time.day };
 
-  const goesOn =
-    !!previous && stops.length === 1 && (!first.find.length || startsAnew(all) === false);
-  if (goesOn && previous) return { query: merge(previous, first, where.is, sort), left };
+  const goesOn = !!previous && stops.length === 1 && (!first.find.length || !startsAnew(all));
+  if (goesOn && previous)
+    return bounded(question, merge(previous, first, where.is, sort, left), left);
   if (stops.some((s) => !s.find.length)) return { left: left.length ? left : [question] };
-  return {
-    query: {
-      stops,
-      where: where.is ?? { kind: "map" },
-      ...(sort ? { sort } : {}),
-      notUnderstood: left,
-    },
-    left,
+  const query: AskQuery = {
+    stops,
+    where: where.is ?? { kind: "map" },
+    ...(sort ? { sort } : {}),
+    notUnderstood: left,
   };
+  return bounded(question, query, left);
+}
+
+/** A query may only be so big; what doesn't fit in counts as not understood, it isn't dropped. */
+function bounded(question: string, query: AskQuery, left: string[]): RulesResult {
+  const { query: small, whole } = fitting(query);
+  const rest = whole ? left : [...left, question];
+  const notUnderstood = shorten(whole ? small.notUnderstood : [...small.notUnderstood, question]);
+  const read = readQuery({ ...small, notUnderstood });
+  return read ? { query: read, left: rest } : { left: [question] };
 }
 
 /** false: it begins like the second half of a talk ("und …", "what about …"). */
@@ -506,6 +520,7 @@ function merge(
   more: AskStop,
   where: AskWhere | undefined,
   sort: AskQuery["sort"],
+  left: string[],
 ): AskQuery {
   const at = previous.stops.length - 1;
   const old = previous.stops[at] as AskStop;
@@ -527,5 +542,6 @@ function merge(
     stops: previous.stops.map((s, i) => (i === at ? stop : s)),
     where: where ?? previous.where,
     ...(sort ? { sort } : {}),
+    notUnderstood: [...new Set([...previous.notUnderstood, ...left])],
   };
 }

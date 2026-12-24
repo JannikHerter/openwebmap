@@ -2,6 +2,7 @@ import type { AskQuery } from "@openwebmap/shared/ask";
 import { describe, expect, it } from "vitest";
 import { parseRules } from "../src/parse/rules.ts";
 import { EATING } from "../src/parse/words.ts";
+import { readQuery } from "../src/query.ts";
 
 const lexicon = { isDish: (w: string) => ["kasespatzle", "maultaschen", "pizza"].includes(w) };
 const read = (question: string, previous?: AskQuery) => parseRules(question, previous, lexicon);
@@ -82,10 +83,34 @@ describe("reading a question by word lists", () => {
       ],
       where: { kind: "place", text: "Ulm" },
     });
+    expect(sure("and near a playground?", before).stops[0]).toMatchObject({
+      find: ["amenity=restaurant"],
+      nearby: [{ find: ["leisure=playground"] }],
+    });
     expect(sure("Apotheke", before).stops[0]).toMatchObject({
       find: ["amenity=pharmacy"],
       traits: [],
     });
+  });
+
+  it("keeps in mind what it didn't understand, now and before", () => {
+    const before = sure("quiet café in Ulm");
+    expect(read("and kosher?", before).query?.notUnderstood).toEqual(["kosher"]);
+    const odd = read("a kosher restaurant").query;
+    expect(read("and with a terrace?", odd).query?.notUnderstood).toEqual(["kosher"]);
+  });
+
+  it("writes no query that the service refuses", () => {
+    const words = read(`restaurant ${"flurbel grompf und ".repeat(12)}`).query;
+    expect(words?.notUnderstood.join(" ")).toContain("grompf");
+    expect(readQuery(words)).toEqual(words);
+    let query = sure("restaurant in Ulm");
+    for (const near of ["playground", "park", "pharmacy", "museum"])
+      query = read(`and near a ${near}`, query).query as AskQuery;
+    expect(readQuery(query)).toEqual(query);
+    expect(query.stops[0]?.nearby).toHaveLength(3);
+    // the fourth is not looked at, so it is not kept quiet either
+    expect(query.notUnderstood).toEqual(["and near a museum"]);
   });
 
   it("says which words it doesn't understand, instead of leaving them out", () => {

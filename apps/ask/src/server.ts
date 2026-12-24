@@ -71,6 +71,9 @@ export function createApp({ ask, clock, limits }: AppDeps): Hono {
     if (!ask) return c.json({ error: "no facts here" }, 503);
     const request = readAnswerRequest(await json(c));
     if (!request) return c.json({ error: "no query" }, 400);
+    // an outing with five stops is five questions' work
+    for (const _ of request.query.stops.slice(1))
+      if (!limits.answer.take(visitorOf(c))) return c.json({ error: "too many requests" }, 429);
     return c.json(ask.engine.answer(request, clock()));
   });
   // (last: Hono copies the routes there are)

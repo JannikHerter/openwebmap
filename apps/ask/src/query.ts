@@ -12,6 +12,7 @@ import {
   TRAITS,
   WEEKDAYS,
 } from "@openwebmap/shared/ask";
+import { KIND_KEYS } from "./places.ts";
 
 /**
  * Reads a query that comes from outside, from a client or from a language model: only what the
@@ -19,23 +20,6 @@ import {
  */
 
 const MAX = { stops: 5, find: 16, words: 8, traits: 12, nearby: 3, text: 100, radiusM: 25_000 };
-/** The OSM keys that say what a place is. */
-export const KIND_KEYS = [
-  "amenity",
-  "shop",
-  "leisure",
-  "tourism",
-  "sport",
-  "historic",
-  "craft",
-  "office",
-  "healthcare",
-  "natural",
-  "club",
-  "man_made",
-  "railway",
-  "emergency",
-] as const;
 const KIND = new RegExp(`^(${KIND_KEYS.join("|")})=[a-z0-9_:-]{1,40}$`);
 const CUISINE = /^[a-z0-9_-]{1,40}$/;
 const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -169,6 +153,33 @@ export const readQuery = (v: unknown): AskQuery | undefined =>
       notUnderstood: list(q.notUnderstood, MAX.words, "notUnderstood", text),
     };
   });
+
+/** The same query within our own limits; `whole`: nothing had to go. */
+export function fitting(query: AskQuery): { query: AskQuery; whole: boolean } {
+  let whole = true;
+  const first = <T>(all: T[], max: number): T[] => {
+    if (all.length > max) whole = false;
+    return all.slice(0, max);
+  };
+  const stops = first(query.stops, MAX.stops).map((s) => ({
+    ...s,
+    find: first(s.find, MAX.find),
+    ...(s.cuisine ? { cuisine: first(s.cuisine, MAX.words) } : {}),
+    ...(s.dish ? { dish: first(s.dish, MAX.words) } : {}),
+    traits: first(s.traits, MAX.traits),
+    nearby: first(s.nearby, MAX.nearby),
+  }));
+  return { query: { ...query, stops }, whole };
+}
+
+/** So many texts of such a length; the last one stands for all that are left. */
+export function shorten(texts: string[]): string[] {
+  const all =
+    texts.length > MAX.words
+      ? [...texts.slice(0, MAX.words - 1), texts.slice(MAX.words - 1).join(" ")]
+      : texts;
+  return all.map((s) => (s.length > MAX.text ? `${s.slice(0, MAX.text - 1)}…` : s));
+}
 
 export const readAnswerRequest = (v: unknown): AskAnswerRequest | undefined =>
   attempt(() => {

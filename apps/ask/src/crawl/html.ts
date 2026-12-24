@@ -8,8 +8,6 @@ export interface Page {
   links: Array<{ href: string; text: string; rel: string }>;
   metas: Array<{ name: string; content: string }>;
   jsonLd: string[];
-  /** The page is an empty shell that a script fills in the browser. */
-  frames: string[];
 }
 
 const HIDDEN = new Set([
@@ -58,7 +56,7 @@ const hiddenStyle = (a: Record<string, string>) =>
   );
 
 export function parsePage(html: string): Page {
-  const page: Page = { title: "", text: "", links: [], metas: [], jsonLd: [], frames: [] };
+  const page: Page = { title: "", text: "", links: [], metas: [], jsonLd: [] };
   const out: string[] = [];
   /** Open elements inside (and with) a hidden one. */
   const hidden: string[] = [];
@@ -76,7 +74,6 @@ export function parsePage(html: string): Page {
           });
         if (name === "title") inTitle = true;
         if (name === "script" && /ld\+json/i.test(a.type ?? "")) ld = "";
-        if ((name === "iframe" || name === "frame") && a.src) page.frames.push(a.src);
         if (name === "a" && a.href) {
           link = { href: a.href, text: "", rel: a.rel ?? "" };
           page.links.push(link);

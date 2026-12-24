@@ -170,7 +170,8 @@ function Question({ asked }: { asked: Asked }) {
     () =>
       query && at && !undecided
         ? {
-            query,
+            // where it is was found out here, "my mother" is nobody else's business
+            query: { ...query, where: { kind: "map" } },
             around: at.around,
             ...(at.radiusM ? { radiusM: at.radiusM } : {}),
             ...(at.route ? { route: at.route } : {}),

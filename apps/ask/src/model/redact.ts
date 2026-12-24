@@ -5,9 +5,14 @@
  * from names of places by rules: the consent text says so.
  */
 
-const STREET =
-  "(?:stra(?:ß|ss)e|str\\.?|weg|platz|gasse|allee|ring|damm|ufer|steig|straat|laan|plein|kade|gracht|dreef|singel)";
-const NUMBER = "\\d{1,4}\\s?[a-z]?(?:\\s?[-/]\\s?\\d{1,4}\\s?[a-z]?)?";
+/** In any case, because the patterns tell names by their capital: they can't ignore it. */
+const cased = (words: string) =>
+  words
+    .split("|")
+    .flatMap((w) => [w, (w[0] as string).toUpperCase() + w.slice(1), w.toUpperCase()])
+    .join("|");
+const STREET = `(?:(?:${cased("straße|strasse|weg|platz|gasse|allee|ring|damm|ufer|steig|straat|laan|plein|kade|gracht|dreef|singel")})|(?:${cased("str")})\\.?)`;
+const NUMBER = "\\d{1,4}\\s?[a-zA-Z]?(?:\\s?[-/]\\s?\\d{1,4}\\s?[a-zA-Z]?)?";
 const PATTERNS: Array<[what: string, re: RegExp]> = [
   ["link", /\bhttps?:\/\/\S+|\bwww\.\S+/giu],
   ["mail", /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.\p{L}{2,}/giu],
@@ -15,16 +20,16 @@ const PATTERNS: Array<[what: string, re: RegExp]> = [
   [
     "address",
     new RegExp(
-      `(?:\\p{Lu}[\\p{L}.-]*\\s){0,2}(?:[\\p{L}-]+${STREET}|(?<=\\s)${STREET})\\s?${NUMBER}(?![\\p{L}\\d])`,
-      "giu",
+      `(?:[\\p{L}-]+${STREET}|(?:\\p{Lu}[\\p{L}.-]*\\s){1,2}${STREET}|(?<=\\s)${STREET})\\s?${NUMBER}(?![\\p{L}\\d])`,
+      "gu",
     ),
   ],
   // "12 rue de la Paix", "12 High Street"
   [
     "address",
     new RegExp(
-      `(?<!\\d)${NUMBER},?\\s(?:(?:rue|avenue|boulevard|place|chemin|quai|impasse|allée)(?:\\s[\\p{L}'’-]+){1,4}|(?:\\p{Lu}[\\p{L}'’-]*\\s){1,3}(?:street|road|lane|avenue|drive|square)\\b)`,
-      "giu",
+      `(?<!\\d)${NUMBER},?\\s(?:(?:${cased("rue|avenue|boulevard|place|chemin|quai|impasse|allée")})(?:\\s[\\p{L}'’-]+){1,4}|(?:\\p{Lu}[\\p{L}'’-]*\\s){0,2}[\\p{L}'’-]+\\s(?:${cased("street|road|lane|avenue|drive|square")})(?!\\p{L}|\\sfood))`,
+      "gu",
     ),
   ],
   ["number", /(?<![\d.,:€])\+?\d(?:[\s/().-]?\d){6,}(?![\d.,:€])/gu],
@@ -39,8 +44,8 @@ export interface Redacted {
   taken: Map<string, string>;
 }
 
-export function redact(question: string): Redacted {
-  const taken = new Map<string, string>();
+/** `taken`: what was taken out of another text for the same request. */
+export function redact(question: string, taken = new Map<string, string>()): Redacted {
   let text = question;
   for (const [what, re] of PATTERNS)
     text = text.replace(re, (found) => {
@@ -53,16 +58,24 @@ export function redact(question: string): Redacted {
   return { text, taken };
 }
 
+/** The same for every text in a query. */
+export const redactAll = <T>(value: T, taken: Map<string, string>): T =>
+  everyText(value, (s) => redact(s, taken).text);
+
 /** Puts back what was taken out, wherever a text of `value` has its placeholder. */
-export function restore<T>(value: T, taken: Map<string, string>): T {
-  if (!taken.size) return value;
-  if (typeof value === "string") {
-    let out: string = value;
+export const restore = <T>(value: T, taken: Map<string, string>): T =>
+  everyText(value, (s) => {
+    let out = s;
     for (const [mark, was] of taken) out = out.replaceAll(mark, was);
-    return out as T;
-  }
-  if (Array.isArray(value)) return value.map((v) => restore(v, taken)) as T;
+    return out;
+  });
+
+function everyText<T>(value: T, change: (s: string) => string): T {
+  if (typeof value === "string") return change(value) as T;
+  if (Array.isArray(value)) return value.map((v) => everyText(v, change)) as T;
   if (value && typeof value === "object")
-    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, restore(v, taken)])) as T;
+    return Object.fromEntries(
+      Object.entries(value).map(([k, v]) => [k, everyText(v, change)]),
+    ) as T;
   return value;
 }

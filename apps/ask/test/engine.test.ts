@@ -2,7 +2,7 @@ import type { AskAnswerRequest, AskQuery, AskStop } from "@openwebmap/shared/ask
 import { RateLimiter } from "@openwebmap/shared/limits";
 import { encodePolyline } from "@openwebmap/shared/polyline";
 import { afterAll, describe, expect, it } from "vitest";
-import { type Clock, Engine } from "../src/engine.ts";
+import { type Clock, Engine, Lookups } from "../src/engine.ts";
 import type { Dish, Fact } from "../src/facts.ts";
 import { Reader } from "../src/model/reader.ts";
 import { createApp } from "../src/server.ts";
@@ -69,6 +69,10 @@ add("Alt", 300, { amenity: "restaurant" }, [
   { type: "hours", value: "Mo-Su 10:00-24:00", url, quote: "täglich", seen: "2026-05-01" },
 ]);
 add("Stumm", 400, { amenity: "restaurant" });
+add("مطعم دمشق", 1700, { amenity: "restaurant" });
+const restaurants = 5;
+add("Atelier", 420, { shop: "art", opening_hours: 'Mo-Fr 10:00-18:00 "nach Vereinbarung"' });
+add("Parkplatz", 410, { amenity: "parking" });
 add("Café Rad", 500, { amenity: "cafe", changing_table: "yes" });
 add("Café Zu", 1450, { amenity: "cafe", opening_hours: "Mo-Fr 08:00-16:00" });
 add("Imbiss", 600, { amenity: "fast_food", opening_hours: "Mo-Su 11:00-23:00" });
@@ -114,7 +118,7 @@ describe("answers come from stored facts only", () => {
     });
     expect(fits).toEqual(["Linde"]);
     expect(closest).not.toContain("Linde");
-    expect(looked).toBe(4);
+    expect(looked).toBe(restaurants);
     expect(checksOf("Linde")).toMatchObject([
       { verdict: "yes", evidence: { source: "website", url, quote: "«quiet»", date: seen } },
       { verdict: "yes", detail: { dish: "Linsencurry", price: 13.5 } },
@@ -169,10 +173,63 @@ describe("answers come from stored facts only", () => {
     expect(snack.checksOf("Imbiss").at(-1)).toMatchObject({ verdict: "yes", likely: "kitchen" });
     const playground = ask({ find: ["leisure=playground"], time: { day: "we", at: "22:00" } });
     expect(playground.checksOf("Spielplatz")).toMatchObject([{ verdict: "yes", likely: "always" }]);
+    const free = ask({ find: ["leisure=playground"], price: { max: 5, of: "entry" } });
+    expect(free.checksOf("Spielplatz")).toMatchObject([{ verdict: "yes", likely: "free" }]);
+    expect(free.checksOf("Spielplatz")[0]).not.toHaveProperty("detail");
+    // … and it stays an assumption when the place is only close to the one asked for
+    const near = ask({
+      find: ["amenity=cafe"],
+      nearby: [
+        {
+          find: ["amenity=fast_food"],
+          traits: [],
+          withinM: 200,
+          time: { day: "we", at: "22:00", kitchen: true },
+        },
+      ],
+    });
+    expect(near.checksOf("Café Rad")).toMatchObject([{ verdict: "yes", likely: "kitchen" }]);
     // hours that a source states are no assumption
     expect(ask({ time: { day: "we", at: "20:30" } }).checksOf("Linde")[0]).not.toHaveProperty(
       "likely",
     );
+  });
+
+  it("takes somebody's car park, a short menu or a remark for no proof", () => {
+    expect(ask({ traits: [{ id: "parking" }] }).checksOf("Stumm")[0]?.verdict).toBe("unknown");
+    expect(ask({ dish: ["Maultaschen"] }).checksOf("Linde")[0]?.verdict).toBe("unknown");
+    const visit = ask({ find: ["shop=art"], time: { day: "we", at: "11:00" } });
+    expect(visit.checksOf("Atelier")[0]?.verdict).toBe("unknown");
+  });
+
+  it("knows a name in any letters", () => {
+    expect(ask({ name: "حلب" }).looked).toBe(0);
+    expect(ask({ name: "دمشق" }).fits).toEqual(["مطعم دمشق"]);
+    expect(ask({ name: "?!" }).looked).toBe(0);
+  });
+
+  it("looks at each neighbour once, and gives up when there are too many", () => {
+    let looked = 0;
+    const count = new Proxy(store, {
+      get: (s, key) => {
+        if (key === "known") looked++;
+        const value = Reflect.get(s, key, s);
+        return typeof value === "function" ? value.bind(s) : value;
+      },
+    });
+    const crowd = new Engine(count);
+    const wish = {
+      find: ["amenity=restaurant"],
+      traits: [{ id: "vegan" as const }],
+      withinM: 2000,
+    };
+    const stop: AskStop = { find: ["amenity=restaurant"], traits: [], nearby: [wish] };
+    const query: AskQuery = { stops: [stop], where: { kind: "map" }, notUnderstood: [] };
+    crowd.answer({ query, around: [10, 48.4] }, clock);
+    expect(looked).toBe(restaurants);
+    const place = store.byRef("n1");
+    if (!place) throw new Error("no place");
+    expect(crowd.checks(place, stop, clock, new Lookups(count, 2))[0]?.verdict).toBe("unknown");
   });
 
   it("finds no place that surely fits a wish nobody understood", () => {
@@ -271,6 +328,16 @@ describe("the service", () => {
     expect((await post(a, "parse", { question: "restaurant" })).status).toBe(429);
     expect((await post(a, "answer", { query: {}, around: [10, 48] })).status).toBe(400);
     expect((await post(a, "answer", "x".repeat(100_000))).status).toBe(413);
+  });
+
+  it("counts an outing's stops as so many questions", async () => {
+    const stop = { find: ["amenity=restaurant"], traits: [] };
+    const outing = (stops: number) => ({
+      query: { stops: Array(stops).fill(stop), where: { kind: "map" }, notUnderstood: [] },
+      around: [10, 48.4],
+    });
+    expect((await post(app(), "answer", outing(3))).status).toBe(200);
+    expect((await post(app(), "answer", outing(4))).status).toBe(429);
   });
 
   it("says that it has no facts", async () => {

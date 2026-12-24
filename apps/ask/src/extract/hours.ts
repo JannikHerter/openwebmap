@@ -60,7 +60,7 @@ const dayOf = (word: string): number => {
   const w = word
     .toLowerCase()
     .replace(/\.$/, "")
-    .replace(/^einschl\S*\s*/, "");
+    .replace(/^einschl(ie(ß|ss)lich|\.)?\s*/, "");
   return DAY_WORDS.find(([re]) => new RegExp(`^(?:${re})$`, "iu").test(w))?.[1] ?? -1;
 };
 
@@ -141,14 +141,18 @@ export function readBlock(lines: string[]): Block | undefined {
       else if (g.from && g.to) {
         const a = dayOf(g.from);
         const b = dayOf(g.to);
+        if (a < 0 || b < 0) return undefined;
         const list: number[] = [];
         for (let d = a; ; d = (d + 1) % 7) {
           list.push(d);
           if (d === b) break;
         }
         add(list);
-      } else if (g.day) add([dayOf(g.day)]);
-      else if (g.holiday) add([7]);
+      } else if (g.day) {
+        const d = dayOf(g.day);
+        if (d < 0) return undefined;
+        add([d]);
+      } else if (g.holiday) add([7]);
       else if (g.kitchen) inKitchen = true;
       else {
         const target = days.length ? days : any ? [] : [0, 1, 2, 3, 4, 5, 6];

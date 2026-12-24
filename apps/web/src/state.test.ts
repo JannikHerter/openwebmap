@@ -20,6 +20,12 @@ import { type MotisPlanResponse, parsePlan } from "./transit/motis.ts";
 const place = (lon: number, name = `p${lon}`): Place => ({ id: name, name, lngLat: [lon, 51] });
 
 describe("reducer", () => {
+  it("a new question after a reload is another one than the question it kept", () => {
+    const { asks: _lost, ...kept } = reducer(initialState, { type: "ask", question: "a" });
+    const next = reducer(kept as AppState, { type: "ask", question: "b" });
+    expect(next.ask?.id).not.toBe(kept.ask?.id);
+  });
+
   it("only the current tap can finish a town lookup, even for the same label", () => {
     const label = place(7, "Neustadt");
     const answer = { type: "showPlace", forLabel: label, place: place(7, "R1") } as const;

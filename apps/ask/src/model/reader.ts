@@ -4,7 +4,7 @@ import type { RateLimiter } from "@openwebmap/shared/limits";
 import type { Lexicon } from "../parse/rules.ts";
 import { parseRules } from "../parse/rules.ts";
 import type { Budget } from "./budget.ts";
-import { redact, restore } from "./redact.ts";
+import { redact, redactAll, restore } from "./redact.ts";
 
 export interface Spent {
   /** Dollars; missing: unknown, then the most it could cost counts. */
@@ -68,18 +68,20 @@ export class Reader {
     if (!request.model) return without("consent");
 
     const { text, taken } = redact(question);
-    const known = this.kept.get(this.key(text, previous));
+    // (what the question before was about can hold an address too)
+    const before = previous && redactAll(previous, taken);
+    const known = this.kept.get(this.key(text, before));
     if (known !== undefined)
       return known ? { query: restore(known, taken), by: "model" } : without("unrelated");
     if (this.running >= AT_ONCE) return without("failed");
     if (visitors && !visitors.take(visitor)) return without("visitor");
-    const most = model.most(text, previous);
+    const most = model.most(text, before);
     const settle = budget.book(most);
     if (!settle) return without("budget");
     this.running++;
     let reading: Reading;
     try {
-      reading = await model.read(text, previous);
+      reading = await model.read(text, before);
     } catch (err) {
       reading = { failed: (err as Error).name };
     } finally {
@@ -90,7 +92,7 @@ export class Reader {
       this.o.log?.(`${model.name}: ${reading.failed}`);
       return without("failed");
     }
-    this.keep(this.key(text, previous), reading.query);
+    this.keep(this.key(text, before), reading.query);
     return reading.query
       ? { query: restore(reading.query, taken), by: "model" }
       : without("unrelated");

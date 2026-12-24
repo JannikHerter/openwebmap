@@ -39,7 +39,8 @@ Options looked at:
   and shows what comes closest, with what is missing or unknown.
   - OSM and the website disagree: *unknown*, and both are shown.
   - What no source says, but usually follows, is shown as *probably*, with the reason: a snack bar's kitchen while it is
-    open, a playground without hours. There are only these two.
+    open, a playground without hours, a playground that nobody names a price for. There are only these three.
+  - A sentence with a "no" in it is never a *yes*, and a dish missing from the menu we read is *unknown*, not *no*.
   - Gluten-free and halal from a website are never a *yes*: "the website says so, please ask there".
   - Hours and prices older than 90 days don't count.
 - **Facts come from the places' own websites**, read slowly and with every "no" respected, by rules that keep the

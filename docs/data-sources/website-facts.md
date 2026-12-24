@@ -55,7 +55,7 @@ node apps/ask/scripts/build-store.ts 9.90,48.34,10.07,48.45 osm.geojsonl overtur
 pnpm dev:ask                                        # :8097
 OWM_ASK=http://127.0.0.1:8097 pnpm dev:web          # the web app with it
 ```
-Building the database for Ulm takes about 30 s (16,635 places, 18,600 facts, 6,900 dishes). Its files aren't in the
+Building the database for Ulm takes about 30 s (16,636 places, 17,700 facts, 6,900 dishes). Its files aren't in the
 repository: they hold other people's words.
 
 **After a change** to the rules, run the evals ([apps/ask/eval](../../apps/ask/eval/README.md)): the answers may not get worse, and

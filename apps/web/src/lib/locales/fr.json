@@ -1241,6 +1241,7 @@
   "askLikely": "probablement",
   "askLikelyKitchen": "Aucune source n'indique les horaires de la cuisine, mais un snack vend en général à manger tant qu'il est ouvert.",
   "askLikelyAlways": "Aucune source n'indique d'horaires, mais un tel lieu est en général toujours accessible.",
+  "askLikelyFree": "Aucune source n'indique de prix, mais un tel lieu est en général gratuit.",
   "askNotSure": "Pas sûr : {wishes}",
   "askWebsiteSays": "Le site web indique : « {quote} »",
   "askBeforeOrder": "Demandez avant de commander."

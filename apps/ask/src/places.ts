@@ -5,7 +5,7 @@ import type { Place } from "./facts.ts";
 
 /** Places out of OSM (`osmium export`, with ids) and Overture (our geocoder's import). Pure. */
 
-/** Keys whose values say what a place is: a question's `find` is one of them with a value. */
+/** The OSM keys that say what a place is: a question's `find` is one of them with a value. */
 export const KIND_KEYS = [
   "amenity",
   "shop",
@@ -21,6 +21,8 @@ export const KIND_KEYS = [
   "man_made",
   "railway",
   "place",
+  "club",
+  "emergency",
 ] as const;
 
 /** Street furniture that nobody asks for and that would be most of the table. */
@@ -31,6 +33,8 @@ const LEFT_OUT = new Set([
   "amenity=parking_space",
   "amenity=parking_entrance",
   "amenity=trolley_bay",
+  "emergency=yes",
+  "emergency=fire_hydrant",
   "historic=boundary_stone",
   "historic=bomb_crater",
   "natural=tree",

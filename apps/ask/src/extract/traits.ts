@@ -95,6 +95,7 @@ const RULES: Partial<Record<TraitId, Rule>> = {
   dogs: {
     yes: /hunde? (\S+ ){0,6}(willkommen|erlaubt|gestattet|d[üu]rfen (mit|rein))|hundefreundlich|vierbeiner (\S+ ){0,4}willkommen|dogs? (are |is )?(\S+ )?(welcome|allowed)|dog[- ]friendly|honden (\S+ )?(welkom|toegestaan)|chiens (\S+ )?(bienvenus|accept)/i,
     no: /hunde? (\S+ ){0,5}(nicht|leider nicht) (\S+ )?(erlaubt|gestattet|willkommen|mitgebracht)|keine hunde|hundeverbot|hunde zuzulassen|no dogs|dogs are not/i,
+    not: /blindenhund|assistenzhund|therapiehund|(guide|assistance|service) dogs?|geleidehond|chiens? guides?/i,
   },
   wifi: {
     yes: /(kostenlose[rnms]?|kostenfreie[rnms]?|gratis|freie[rnms]?|free|highspeed)[- ]?(\S+ )?(w-?lan|wi-?fi|internet)|w-?lan (\S+ )?(kostenlos|kostenfrei|gratis|frei|inklusive)|free wi-?fi/i,
@@ -107,7 +108,7 @@ const RULES: Partial<Record<TraitId, Rule>> = {
   },
   cards: {
     yes: /(ec|giro|kredit)-?karten?(zahlung)? (\S+ ){0,4}(m[öo]glich|akzeptier|willkommen)|kartenzahlung (\S+ ){0,3}(m[öo]glich|ab|willkommen)|akzeptieren (\S+ ){0,5}(ec|karten|kreditkarten)|nur kartenzahlung|mit (\S+ ){0,4}(ec-?karte|kreditkarte)n? (\S+ ){0,8}(zahl|bezahl)|we accept (\S+ ){0,3}cards|pinnen mogelijk/i,
-    no: /(keine|nicht) (\S+ )?kartenzahlung|nur bar(zahlung|geld)|nur gegen bar|cash only/i,
+    no: /(keine|nicht) (\S+ )?kartenzahlung|kartenzahlung (\S+ ){0,3}nicht (\S+ )?m[öo]glich|nur bar(zahlung|geld)|nur gegen bar|cash only/i,
     not: /garderobe|gutschein|online-?shop|versand/i,
   },
   cashOnly: {
@@ -151,8 +152,36 @@ const RULES: Partial<Record<TraitId, Rule>> = {
   },
 };
 
+/** "Kreditkarten werden nicht akzeptiert", "Only guide dogs welcome": no praise, whatever else it says. */
+const NEGATED =
+  /(?<!\p{L})(kein(e|en|em|er|es)?|nicht(?! nur)|nichts|nie|niemals|weder|ohne|leider|unmöglich|no|not(?! only)|none|never|neither|without|cannot|unfortunately|geen|niet(?! alleen)|nooit|zonder|helaas|pas(?! seulement)|aucune?|jamais|sans|malheureusement)(?!\p{L})|n['’]t(?!\p{L})/iu;
+/** What comes after these can be the opposite of what came before. */
+const TURN =
+  /[;:]|\s[–-]\s|(?<!\p{L})(?:aber|sondern|jedoch|dafür|but|however|maar|mais)(?!\p{L})/giu;
+
+/** The first thing said in the affirmative. */
+function affirmed(yes: RegExp, s: string): RegExpExecArray | null {
+  const turns = [...s.matchAll(TURN)].map((m) => m.index);
+  for (let from = 0; from < s.length; ) {
+    const m = yes.exec(s.slice(from));
+    if (!m) return null;
+    m.index += from;
+    const end = m.index + m[0].length;
+    const part = s.slice(
+      turns.findLast((t) => t < m.index) ?? 0,
+      turns.find((t) => t >= end),
+    );
+    if (!NEGATED.test(part)) return m;
+    from = end;
+  }
+  return null;
+}
+
 const QUESTION = /\?\s*$/;
 const YES = /^(ja|yes|natürlich|selbstverständlich|klar|gerne|na klar|aber sicher|oui)\b/i;
+/** Asks whether there is such a thing, or whether it is allowed. */
+const IS_THERE =
+  /^\P{L}*(gibt es|gibt's|habt ihr|haben sie|bietet|bieten|hat |ist .* (möglich|erlaubt|vorhanden)|sind .* (möglich|erlaubt|vorhanden|willkommen)|d(ü|u)rfen|darf|kann|akzeptier|nehm|is there|are there|do you (have|offer|accept|take)|are .* (allowed|welcome)|zijn er|is er|hebben|mogen|y a-t-il|avez-vous)/iu;
 const NO = /^(nein|leider nein|leider nicht|no|nee|non)\b/i;
 
 /** Lines cut into sentences, each with the one before it (an FAQ's question). */
@@ -186,13 +215,15 @@ export function extractTraits(doc: Doc): Fact[] {
       let m = rule.no?.exec(s);
       if (m) value = false;
       else {
-        m = rule.yes.exec(s);
+        m = affirmed(rule.yes, s);
         if (m) value = QUESTION.test(s) ? undefined : true;
         // "Dürfen Hunde mit?" – "Ja, …"
         else if (QUESTION.test(before) && before.length < 160 && (YES.test(s) || NO.test(s))) {
           m = rule.yes.exec(before);
           if (m && !rule.not?.test(before)) {
-            value = YES.test(s);
+            const yes = YES.test(s);
+            // ("Kostet das WLAN etwas? Nein": a no to that isn't a no to the thing itself)
+            if (yes ? !NEGATED.test(s) : IS_THERE.test(before)) value = yes;
             words = `${before} ${s}`;
           }
         }

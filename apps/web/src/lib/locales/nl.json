@@ -1241,6 +1241,7 @@
   "askLikely": "waarschijnlijk",
   "askLikelyKitchen": "Geen bron noemt de keukentijden, maar een snackbar verkoopt meestal eten zolang hij open is.",
   "askLikelyAlways": "Geen bron noemt openingstijden, maar zo'n plek is meestal altijd toegankelijk.",
+  "askLikelyFree": "Geen bron noemt een prijs, maar zo'n plek kost meestal niets.",
   "askNotSure": "Niet zeker: {wishes}",
   "askWebsiteSays": "Op de website staat: ‘{quote}’",
   "askBeforeOrder": "Vraag het na voordat je bestelt."

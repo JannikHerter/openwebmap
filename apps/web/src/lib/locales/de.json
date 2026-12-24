@@ -1241,6 +1241,7 @@
   "askLikely": "wahrscheinlich",
   "askLikelyKitchen": "Keine Quelle nennt die Küchenzeiten, aber ein Imbiss verkauft meist Essen, solange er offen ist.",
   "askLikelyAlways": "Keine Quelle nennt Öffnungszeiten, aber so ein Ort ist meist immer zugänglich.",
+  "askLikelyFree": "Keine Quelle nennt einen Preis, aber so ein Ort kostet meist nichts.",
   "askNotSure": "Nicht sicher: {wishes}",
   "askWebsiteSays": "Auf der Website steht: „{quote}“",
   "askBeforeOrder": "Fragen Sie nach, bevor Sie bestellen."

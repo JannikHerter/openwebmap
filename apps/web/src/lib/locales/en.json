@@ -1241,6 +1241,7 @@
   "askLikely": "probably",
   "askLikelyKitchen": "No source gives its kitchen hours, but a snack bar usually sells food while it is open.",
   "askLikelyAlways": "No source gives hours, but such a place is usually open at any time.",
+  "askLikelyFree": "No source mentions a price, but such a place usually costs nothing.",
   "askNotSure": "Not sure: {wishes}",
   "askWebsiteSays": "The website says: “{quote}”",
   "askBeforeOrder": "Ask before you order."

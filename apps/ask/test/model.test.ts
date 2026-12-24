@@ -61,6 +61,17 @@ describe("what the model doesn't get to see", () => {
       expect(redact(q).text, q).toMatch(/\[address 1\]/);
   });
 
+  it("takes no more than the address", () => {
+    for (const q of [
+      "kosher Pizzeria Hauptstr. 12",
+      "kosher Pizzeria hauptstraße 12",
+      "kosher Pizzeria HAUPTSTRASSE 12",
+      "kosher Pizzeria 12 high street",
+    ])
+      expect(redact(q).text, q).toBe("kosher Pizzeria [address 1]");
+    expect(redact("Café Lange Straße 3").text).toBe("[address 1]");
+  });
+
   it("leaves prices, times and names of places", () => {
     for (const q of [
       "vegan unter 15 € um 20:30 in Ulm",
@@ -234,6 +245,18 @@ describe("rules first, then the model", () => {
       by: "model",
     });
     expect(sent).toHaveLength(1);
+  });
+
+  it("takes the address out of the question before, too", async () => {
+    const where = { kind: "route" as const, to: "Lange Straße 12" };
+    const { r, sent } = reader(() =>
+      reply({ ...QUERY, where: { kind: "route", to: "[address 1]" } }),
+    );
+    const previous = { ...QUERY, where } as AskQuery;
+    const { query } = await r.read({ question: "and kosher?", previous, model: true }, "a");
+    expect(JSON.stringify(sent[0]?.messages)).toContain("[address 1]");
+    expect(JSON.stringify(sent[0]?.messages)).not.toContain("Straße");
+    expect(query?.where).toEqual(where);
   });
 
   it("asks the same question only once, and never writes it down", async () => {

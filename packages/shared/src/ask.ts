@@ -202,9 +202,10 @@ export interface AskCheck {
   /**
    * With a yes that no source says in so many words, but that usually follows from what it says.
    * `kitchen`: a snack bar sells food while it is open. `always`: a playground without hours is
-   * there day and night. Shown as "probably", with this reason.
+   * there day and night. `free`: a playground without a word about a fee costs nothing. Shown as
+   * "probably", with this reason.
    */
-  likely?: "kitchen" | "always";
+  likely?: "kitchen" | "always" | "free";
   evidence?: AskEvidence;
   /** Opening hours that day ("17:00–23:00"), a dish and its price, or the place close by. */
   detail?: {

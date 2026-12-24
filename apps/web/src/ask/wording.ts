@@ -272,9 +272,15 @@ const VERDICT = {
   unknown: "askUnknown",
 } as const;
 
+const LIKELY = {
+  kitchen: "askLikelyKitchen",
+  always: "askLikelyAlways",
+  free: "askLikelyFree",
+} as const;
+
 /** Why something is likely that nobody says. */
 export const likelyReason = ({ likely }: AskCheck): string | undefined =>
-  likely && t(likely === "kitchen" ? "askLikelyKitchen" : "askLikelyAlways");
+  likely && LIKELY[likely] && t(LIKELY[likely]);
 
 /** "Open Sunday: yes" */
 export const checkLabel = (check: AskCheck, distance: FormatDistance) =>

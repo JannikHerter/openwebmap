@@ -207,6 +207,7 @@ test("on the way to my mother: the way goes out, not who lives at its end", asyn
   expect(await sent(app, PARSE)).toEqual([{ question: "A quiet place on the way to my mother" }]);
   for (const body of [...(await sent(app, PARSE)), ...(await sent(app, ANSWER))])
     expect(JSON.stringify(body)).not.toContain("Seestraße");
+  expect(request?.query.where).toEqual({ kind: "map" });
   expect(app.asked("/api/search/api").map((url) => url.searchParams.get("q"))).not.toContain(
     "my mother",
   );

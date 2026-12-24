@@ -18,7 +18,7 @@ import { fold } from "./extract/match.ts";
 import { mains } from "./extract/menu.ts";
 import type { Dish, Place, Source } from "./facts.ts";
 import { kindsOf } from "./places.ts";
-import type { Box, Known, Store } from "./store.ts";
+import type { Box, Known, Row, Store } from "./store.ts";
 import { type TagFact, traitFromTags } from "./tags.ts";
 import { type Holidays, openThen } from "./time.ts";
 
@@ -86,6 +86,7 @@ const tagSays = (place: Place, f: TagFact | undefined): Says | undefined =>
   f && {
     verdict: f.value === undefined ? "unknown" : f.value ? "yes" : "no",
     evidence: fromTag(place, f.tag),
+    ...(f.usually ? { likely: "free" as const } : {}),
   };
 
 const priced = (d: Dish): Detail => ({ dish: d.name, price: d.price });
@@ -103,7 +104,9 @@ export function checkTrait(place: Known, id: TraitId, now: Date): Says {
     if (dish && fresh(dish.seen, now))
       site = { verdict: "yes", evidence: fromSite(dish), detail: priced(dish) };
   }
-  return weigh(site, tagSays(place, traitFromTags(id, place.tags)));
+  const tags = tagSays(place, traitFromTags(id, place.tags));
+  // (what is usually so doesn't contradict the place itself)
+  return weigh(site, site && tags?.likely ? undefined : tags);
 }
 
 function checkOpen(place: Known, time: AskTime, clock: Clock, kitchen: boolean): Says {
@@ -125,9 +128,8 @@ function checkOpen(place: Known, time: AskTime, clock: Clock, kitchen: boolean):
   const tag = place.tags[key];
   const said = weigh(site, tag ? read(tag, fromTag(place, `${key}=${tag}`)) : undefined);
   // a playground has no hours because it is always there
-  const always = said.evidence ? undefined : ALWAYS_THERE(place.tags);
-  if (always && !kitchen)
-    return { verdict: "yes", likely: "always", evidence: fromTag(place, always) };
+  const always = said.evidence || kitchen ? undefined : ALWAYS_THERE(place.tags);
+  if (always) return { verdict: "yes", likely: "always", evidence: fromTag(place, always) };
   if (!kitchen || said.evidence) return said;
   const open = checkOpen(place, time, clock, false);
   // a closed place has a closed kitchen, and a snack bar is open to sell food
@@ -142,10 +144,11 @@ const OUTSIDE =
 const ALWAYS_THERE = (tags: Record<string, string>) =>
   tags.indoor === "yes" ? undefined : kindsOf({ ...tags, atm: "" }).find((k) => OUTSIDE.test(k));
 
-const words = (s: string) => ` ${fold(s).replace(/[^a-z0-9]+/g, " ")} `;
+const words = (s: string) => ` ${fold(s).replace(/[^\p{L}\p{N}]+/gu, " ")} `;
 /** German glues words together: "Käsespätzle" is one of the "Spätzle". Short words stand alone. */
 const speaks = (text: string, word: string) => {
   const w = words(word).trim();
+  if (!w) return false;
   return w.length > 4 ? text.includes(w) : new RegExp(` ${w}(s|en|n|e)? `).test(text);
 };
 const hasDish = (d: Dish, dish: string[]) => {
@@ -162,9 +165,7 @@ function withDish(menu: Dish[], dish: string[]): Dish[] {
   return grown.length ? grown : list;
 }
 
-/** A menu this long is likely all of it. */
-const WHOLE_MENU = 15;
-
+/** Never a no: a dish that isn't on the menu we read may be on another one. */
 function checkDish(place: Known, dish: string[], now: Date): Says {
   const menu = place.dishes.filter((d) => fresh(d.seen, now));
   const found = withDish(menu, dish)[0];
@@ -178,9 +179,6 @@ function checkDish(place: Known, dish: string[], now: Date): Says {
     if (value && dish.some((w) => speaks(words(value), w)))
       return { verdict: "yes", evidence: fromTag(place, `${key}=${value}`) };
   }
-  const [any] = menu;
-  if (any && menu.length >= WHOLE_MENU)
-    return { verdict: "no", evidence: { source: "website", url: any.url, date: any.seen } };
   return { verdict: "unknown" };
 }
 
@@ -195,9 +193,9 @@ const ENOUGH = 3;
 
 function checkPrice(place: Known, price: AskPrice, stop: AskStop, now: Date): Says {
   if (price.of === "entry") {
-    const free = traitFromTags("free", place.tags);
-    if (free?.value)
-      return { verdict: "yes", evidence: fromTag(place, free.tag), detail: { price: 0 } };
+    const free = tagSays(place, traitFromTags("free", place.tags));
+    if (free?.likely) return free;
+    if (free?.verdict === "yes") return { ...free, detail: { price: 0 } };
     const charge = /^(\d+(?:[.,]\d+)?)\s?(?:€|EUR)?$/i.exec(place.tags.charge ?? "")?.[1];
     if (!charge) return { verdict: "unknown" };
     const paid = Number(charge.replace(",", "."));
@@ -320,10 +318,88 @@ function kindsFor(stop: AskStop): string[] {
 }
 
 /** A place has it too if it is right beside it: the beer garden's playground is an object of its own. */
-const BESIDE: Partial<Record<TraitId, { find: string[]; m: number }>> = {
-  playArea: { find: ["leisure=playground"], m: 80 },
-  parking: { find: ["amenity=parking"], m: 150 },
+const BESIDE: Partial<Record<TraitId, AskNearby>> = {
+  playArea: { find: ["leisure=playground"], traits: [], withinM: 80 },
 };
+
+/** Neighbours are looked up in squares of this many degrees, each once per request. */
+const SQUARE = 0.01;
+/** So many neighbours are measured for one request, about a second's work. */
+const MOST = 3_000_000;
+
+/** A place close by, seen for itself: the same for everything it is close to. */
+interface Neighbour {
+  says: Says;
+  cost: number;
+}
+
+/** What one request has looked up already: places share their neighbours, and rings their places. */
+export class Lookups {
+  private readonly store: Store;
+  private readonly most: number;
+  private measured = 0;
+  private readonly squares = new Map<string, Row[]>();
+  private readonly places = new Map<number, Known>();
+  private readonly neighbours = new Map<AskNearby, Map<number, Neighbour>>();
+  private readonly checked = new Map<AskStop, Map<number, AskCheck[]>>();
+
+  constructor(store: Store, most = MOST) {
+    this.store = store;
+    this.most = most;
+  }
+
+  known = (p: Row): Known => once(this.places, p.row, () => this.store.known(p));
+
+  checks = (stop: AskStop, p: Row, check: () => AskCheck[]): AskCheck[] =>
+    once(
+      once(this.checked, stop, () => new Map()),
+      p.row,
+      check,
+    );
+
+  neighbour = (wish: AskNearby, p: Row, look: () => Neighbour): Neighbour =>
+    once(
+      once(this.neighbours, wish, () => new Map()),
+      p.row,
+      look,
+    );
+
+  /** The places of these kinds around another one; undefined if that is too much work. */
+  around(find: string[], { id, lon, lat }: Place, within: number) {
+    const [w, s, e, n] = box(lon, lat, within);
+    const out: Array<{ p: Row; m: number }> = [];
+    for (let x = Math.floor(w / SQUARE); x <= Math.floor(e / SQUARE); x++)
+      for (let y = Math.floor(s / SQUARE); y <= Math.floor(n / SQUARE); y++) {
+        const square = once(this.squares, `${x} ${y} ${find.join()}`, () =>
+          this.square(find, x, y),
+        );
+        this.measured += square.length;
+        if (this.measured > this.most) return undefined;
+        for (const p of square) {
+          const m = distanceLonLatM(lon, lat, p.lon, p.lat);
+          if (p.id !== id && m <= within) out.push({ p, m });
+        }
+      }
+    return out;
+  }
+
+  private square(find: string[], x: number, y: number): Row[] {
+    // (a little more, because the index rounds; one on the line belongs to one square only)
+    const [w, s, more] = [x * SQUARE, y * SQUARE, SQUARE / 100];
+    return this.store
+      .find(find, [w - more, s - more, w + SQUARE + more, s + SQUARE + more])
+      .filter((p) => Math.floor(p.lon / SQUARE) === x && Math.floor(p.lat / SQUARE) === y);
+  }
+}
+
+function once<K, V>(kept: Map<K, V>, key: K, make: () => V): V {
+  let value = kept.get(key);
+  if (value === undefined) {
+    value = make();
+    kept.set(key, value);
+  }
+  return value;
+}
 
 const SEASONS = ["winter", "spring", "summer", "autumn"];
 /** A fountain that is switched off in winter isn't there in winter. */
@@ -341,69 +417,81 @@ export class Engine {
   }
 
   /** `when`: the time of the whole question, a place that is closed then is no use. */
-  private nearby(place: Place, wish: AskNearby, clock: Clock, when?: AskTime): Says {
-    let best: { says: Says; cost: number; m: number } | undefined;
-    for (const p of this.store.find(wish.find, box(place.lon, place.lat, wish.withinM))) {
-      const m = distanceLonLatM(place.lon, place.lat, p.lon, p.lat);
-      if (p.id === place.id || m > wish.withinM) continue;
-      const known = this.store.known(p);
-      const checks = this.traits(known, wish.traits, clock);
-      const time = wish.time ?? when;
-      if (time) {
-        const open = checkOpen(known, time, clock, false);
-        if (wish.time || open.verdict === "no")
-          checks.push({ wish: { type: "open", time }, ...open });
-      }
-      const c = cost(checks);
-      if (best && (best.cost < c || (best.cost === c && best.m <= m))) continue;
-      const needed = checks.filter((x) => !isOptional(x));
-      const verdict = needed.some((x) => x.verdict === "no")
-        ? "no"
-        : needed.some((x) => x.verdict === "unknown")
-          ? "unknown"
-          : "yes";
-      const evidence =
-        needed.find((x) => x.verdict === verdict && x.evidence)?.evidence ??
-        fromTag(p, kindsOf(p.tags).find((k) => wish.find.includes(k)) ?? "");
-      best = {
-        cost: c,
-        m,
-        says: {
-          verdict,
-          // (what is close by is a fact, but it doesn't prove the wish that nobody speaks of)
-          ...(verdict === "unknown" ? {} : { evidence }),
-          detail: {
-            place: {
-              ...(p.tags.name ? { name: p.tags.name } : {}),
-              id: p.id,
-              lat: p.lat,
-              lon: p.lon,
-              distanceM: Math.round(m),
-            },
-          },
-        },
-      };
+  private nearby(place: Place, wish: AskNearby, clock: Clock, look: Lookups, when?: AskTime): Says {
+    const around = look.around(wish.find, place, wish.withinM);
+    if (!around) return { verdict: "unknown" };
+    let best: (Neighbour & { p: Place; m: number }) | undefined;
+    for (const { p, m } of around) {
+      const n = look.neighbour(wish, p, () =>
+        this.neighbour(look.known(p), wish, clock, look, when),
+      );
+      if (best && (best.cost < n.cost || (best.cost === n.cost && best.m <= m))) continue;
+      best = { ...n, p, m };
     }
-    return best?.says ?? { verdict: "no" };
+    if (!best) return { verdict: "no" };
+    const { says, p, m } = best;
+    return {
+      ...says,
+      detail: {
+        place: {
+          ...(p.tags.name ? { name: p.tags.name } : {}),
+          id: p.id,
+          lat: p.lat,
+          lon: p.lon,
+          distanceM: Math.round(m),
+        },
+      },
+    };
   }
 
-  private traits(place: Known, traits: AskTrait[], clock: Clock): AskCheck[] {
+  private neighbour(
+    p: Known,
+    wish: AskNearby,
+    clock: Clock,
+    look: Lookups,
+    when?: AskTime,
+  ): Neighbour {
+    const checks = this.traits(p, wish.traits, clock, look);
+    const time = wish.time ?? when;
+    if (time) {
+      const open = checkOpen(p, time, clock, false);
+      if (wish.time || open.verdict === "no")
+        checks.push({ wish: { type: "open", time }, ...open });
+      if (wish.time?.kitchen)
+        checks.push({ wish: { type: "kitchen", time }, ...checkOpen(p, time, clock, true) });
+    }
+    const needed = checks.filter((x) => !isOptional(x));
+    const verdict =
+      (["no", "unknown"] as const).find((v) => needed.some((x) => x.verdict === v)) ?? "yes";
+    // one that is only likely makes all of it only likely
+    const shown =
+      (verdict === "yes" ? needed.find((x) => x.likely) : undefined) ??
+      needed.find((x) => x.verdict === verdict && x.evidence);
+    const kind = kindsOf(p.tags).find((k) => wish.find.includes(k)) ?? "";
+    return {
+      cost: cost(checks),
+      says: {
+        verdict,
+        ...(shown?.likely ? { likely: shown.likely } : {}),
+        // (what is close by is a fact, but it doesn't prove the wish that nobody speaks of)
+        ...(verdict === "unknown" ? {} : { evidence: shown?.evidence ?? fromTag(p, kind) }),
+      },
+    };
+  }
+
+  private traits(place: Known, traits: AskTrait[], clock: Clock, look: Lookups): AskCheck[] {
     return traits.map(({ id, optional }) => {
       let says = checkTrait(place, id, clock.now);
       const beside = BESIDE[id];
       if (says.verdict === "unknown" && beside) {
-        const near = this.nearby(
-          place,
-          { find: beside.find, traits: [], withinM: beside.m },
-          clock,
-        );
+        const near = this.nearby(place, beside, clock, look);
         if (near.verdict === "yes") says = near;
       }
       return { wish: { type: "trait", id, ...(optional ? { optional } : {}) }, ...says };
     });
   }
 
-  checks(place: Known, stop: AskStop, clock: Clock): AskCheck[] {
+  checks(place: Known, stop: AskStop, clock: Clock, look = new Lookups(this.store)): AskCheck[] {
     const out: AskCheck[] = [];
     if (stop.cuisine?.length)
       out.push({
@@ -415,7 +503,7 @@ export class Engine {
         wish: { type: "dish", dish: stop.dish },
         ...checkDish(place, stop.dish, clock.now),
       });
-    out.push(...this.traits(place, stop.traits, clock));
+    out.push(...this.traits(place, stop.traits, clock, look));
     if (stop.price)
       out.push({
         wish: { type: "price", price: stop.price },
@@ -435,7 +523,7 @@ export class Engine {
     for (const nearby of stop.nearby)
       out.push({
         wish: { type: "nearby", nearby },
-        ...this.nearby(place, nearby, clock, stop.time),
+        ...this.nearby(place, nearby, clock, look, stop.time),
       });
     return out;
   }
@@ -448,14 +536,15 @@ export class Engine {
     const inside = (line ?? [around]).some(
       ([x, y]) => x >= area[0] && x <= area[2] && y >= area[1] && y <= area[3],
     );
+    const look = new Lookups(this.store);
     const stops = query.stops.map((stop): AskStopAnswer => {
       if (line?.length && request.route)
-        return this.stop(stop, request, clock, corridor(line, request.route.withinM));
+        return this.stop(stop, request, clock, look, corridor(line, request.route.withinM));
       const asked = request.radiusM;
       const rings = asked ? [asked, asked * 3] : [2000, 5000, 15_000];
       let answer: AskStopAnswer = { fits: [], closest: [], looked: 0 };
       for (const radius of rings) {
-        answer = this.stop(stop, request, clock, circle(lon, lat, radius));
+        answer = this.stop(stop, request, clock, look, circle(lon, lat, radius));
         // one good answer in the view is an answer; without a view a choice is better
         if (answer.fits.length >= (asked ? 1 : 3)) break;
       }
@@ -468,49 +557,58 @@ export class Engine {
     stop: AskStop,
     request: AskAnswerRequest,
     clock: Clock,
+    look: Lookups,
     where: Where,
   ): AskStopAnswer {
     const [lon, lat] = request.around;
     const limit = Math.min(50, request.limit ?? 20);
     const kinds = kindsFor(stop);
     const name = stop.name ? words(stop.name).trim() : undefined;
-    const found: Array<{ place: AskPlace; cost: number; order: number }> = [];
+    const found: Array<{
+      p: Place;
+      distance: number;
+      checks: AskCheck[];
+      cost: number;
+      order: number;
+    }> = [];
     let looked = 0;
     for (const p of this.store.find(kinds, where.box)) {
       const off = where.distance(p.lon, p.lat);
       if (off === undefined || outOfSeason(p.tags, clock.now)) continue;
       if (
-        name &&
-        !words(p.tags.name ?? "").includes(name) &&
-        !words(p.tags.brand ?? "").includes(name)
+        name !== undefined &&
+        !(name && [p.tags.name, p.tags.brand].some((n) => words(n ?? "").includes(name)))
       )
         continue;
       looked++;
       // another cuisine isn't "closest", it is something else
       if (stop.cuisine?.length && checkCuisine(p, stop.cuisine).verdict === "no") continue;
-      const checks = this.checks(this.store.known(p), stop, clock);
+      const checks = look.checks(stop, p, () => this.checks(look.known(p), stop, clock, look));
       const distance = where.along ? off : distanceLonLatM(lon, lat, p.lon, p.lat);
       const price = checks.find((c) => c.wish.type === "price")?.detail?.price;
       found.push({
         // Overture's kinds are often wrong (a perfumery as a florist): those after OSM's
         cost: cost(checks) + (p.id.startsWith("o") ? 0.05 : 0),
         order: request.query.sort === "price" ? (price ?? 1000) * 1000 + distance / 100 : distance,
-        place: toPlace(p, kinds, distance, checks),
+        p,
+        distance,
+        checks,
       });
     }
     found.sort((a, b) => a.cost - b.cost || a.order - b.order);
     // what we didn't understand nobody checked: then no place is sure to fit
     const all = !request.query.notUnderstood.length;
-    const fits = (p: AskPlace) =>
-      all && p.checks.every((c) => c.verdict === "yes" || isOptional(c));
-    const good = found.filter((f) => fits(f.place));
+    const fits = (f: (typeof found)[number]) =>
+      all && f.checks.every((c) => c.verdict === "yes" || isOptional(c));
+    const show = (f: (typeof found)[number]) => toPlace(f.p, kinds, f.distance, f.checks);
+    const good = found.filter(fits);
     return {
-      fits: good.slice(0, limit).map((f) => f.place),
+      fits: good.slice(0, limit).map(show),
       closest: found
-        .filter((f) => !fits(f.place))
+        .filter((f) => !fits(f))
         // of a long list of places that nobody says anything about, a few are enough
         .slice(0, good.length ? Math.min(5, limit) : Math.min(10, limit))
-        .map((f) => f.place),
+        .map(show),
       looked,
     };
   }

@@ -386,7 +386,6 @@ export const BESIDE =
 export const ROUTE_TO =
   "auf dem weg zu|auf dem weg zum|auf dem weg zur|auf dem weg nach|auf dem weg in|unterwegs nach|unterwegs zu|on the way to|on my way to|en route to|along the way to|onderweg naar|op weg naar|sur le chemin de|sur la route de|sur le trajet vers|en allant à|en allant chez";
 export const BETWEEN = "zwischen|between|tussen|entre";
-export const BETWEEN_AND = "und|and|en|et";
 
 /** One stop after the other. */
 export const THEN =

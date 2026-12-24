@@ -33,6 +33,9 @@ const SCHEMA = `
 
 export type Box = [west: number, south: number, east: number, north: number];
 
+/** A place as the table has it, without what its website says. */
+export type Row = Place & { row: number };
+
 /** A place with everything we know about it. */
 export interface Known extends Place {
   facts: Fact[];
@@ -125,7 +128,7 @@ export class Store {
   }
 
   /** Places of these kinds in a box, without their facts. */
-  find(kinds: string[], [west, south, east, north]: Box): Array<Place & { row: number }> {
+  find(kinds: string[], [west, south, east, north]: Box): Row[] {
     if (!kinds.length) return [];
     const rows = this.sql(
       `SELECT p.id AS row, p.ref, p.lon, p.lat, p.tags FROM at
@@ -158,7 +161,7 @@ export class Store {
   }
 
   /** What the place's own website says. */
-  known(place: Place & { row: number }): Known {
+  known(place: Row): Known {
     const facts = (
       this.sql("SELECT * FROM fact WHERE place = ?").all(place.row) as unknown as Array<{
         type: Fact["type"];

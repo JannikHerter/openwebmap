@@ -107,6 +107,8 @@ export interface OpenThen {
 
 /** "17:00+" says when it opens, not when it closes: two hours are safe to assume. */
 const OPEN_END_MIN = 120;
+/** The library's own remark. Other vague hours ("by appointment") may be none at all. */
+const OPEN_END = /^Specified as open end/;
 
 export function openThen(
   value: string,
@@ -121,11 +123,16 @@ export function openThen(
   for (const span of spansOf(time, now)) {
     // the day the span is in, for its hours and for what runs past midnight
     const day = plusDays(span.from, span.from.getHours() < DAY_ENDS_H ? -1 : 0);
-    let intervals: Array<{ from: Date; to: Date; vague: boolean }>;
+    let intervals: Array<{ from: Date; to: Date; vague: boolean; openEnd: boolean }>;
     try {
       intervals = oh
         .getOpenIntervals(day, at(plusDays(day, 1), "12:00"))
-        .map(([from, to, vague]) => ({ from, to, vague: !!vague }));
+        .map(([from, to, vague, remark]) => ({
+          from,
+          to,
+          vague: !!vague,
+          openEnd: !!vague && OPEN_END.test(remark ?? ""),
+        }));
     } catch {
       return { verdict: "unknown" };
     }
@@ -134,10 +141,10 @@ export function openThen(
       intervals
         // (until one in the morning: that was the evening before)
         .filter((i) => i.from < next && i.from >= day && (i.from > day || i.to > at(day, "05:00")))
-        .map((i) => (i.vague ? `${hhmm(i.from)}+` : `${hhmm(i.from)}–${hhmm(i.to)}`))
+        .map((i) => (i.openEnd ? `${hhmm(i.from)}+` : `${hhmm(i.from)}–${hhmm(i.to)}`))
         .join(", ") || undefined;
     const reaches = (i: (typeof intervals)[number], end: Date) =>
-      !i.vague || end <= plusMinutes(i.from, OPEN_END_MIN);
+      !i.vague || (i.openEnd && end <= plusMinutes(i.from, OPEN_END_MIN));
     let verdict: OpenThen["verdict"] = "no";
     for (const i of intervals) {
       const hit = span.all

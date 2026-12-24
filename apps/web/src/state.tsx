@@ -734,7 +734,8 @@ export function reducer(state: AppState, action: Action): AppState {
       };
     }
     case "ask": {
-      const id = (state.asks ?? 0) + 1;
+      // (a reload keeps the question, not the count)
+      const id = Math.max(state.asks ?? 0, state.ask?.id ?? 0) + 1;
       const { question, previous, picked } = action;
       return {
         ...home(afterTour(state)),
