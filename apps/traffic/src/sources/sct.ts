@@ -10,16 +10,21 @@ import { reportTime, type SourceSnapshot, type TrafficSource } from "./types.ts"
  * works on all roads of Catalonia, which the DGT's feed (`dgt.ts`) leaves out.
  * https://analisi.transparenciacatalunya.cat/d/uyam-bs37
  *
- * Quirks (from seven readings on 23 and 24 December 2026):
+ * Quirks (from the readings of 23 and 24 December 2026):
  * - A report has its road, its two kilometres and one point somewhere on the stretch: at an end, in
  *   the middle, or beside it. Where the kilometres are comes from the kilometre posts of
  *   Spain's transport network (`catalonia-posts.txt`, made by scripts/data/catalonia-posts.ts).
+ * - **Queues are given from their head to their tail**: "C-17, km 33 to 28, falling, towards Vic" is
+ *   about the carriageway to Vic, where the kilometres rise. Works are given in driving direction,
+ *   mostly. The same reports as RSS name the compass direction, which decides whether that holds:
+ *   it did for 7 of 7 queues and 19 of 23 works.
  * - `data` is the time of the version. The last two digits of `identificador` count the versions.
  * - Works that close a road (`Calçada tallada`) say nothing reliable about when: the C-28 over the
  *   Bonaigua is closed nine hours a day and comes as closed for months. They aren't applied.
  */
 
-const URL = "http://www.gencat.cat/transit/opendata/incidenciesGML.xml";
+const REPORTS_URL = "http://www.gencat.cat/transit/opendata/incidenciesGML.xml";
+const RSS_URL = "http://www.gencat.cat/transit/opendata/incidenciesRSS.xml";
 
 /** Queues get a new version now and then; of four, three were still there after 90 minutes. */
 const JAM_MAX_MS = 4 * 3600_000;
@@ -101,10 +106,27 @@ function kindOf(type: string, text: string): Pick<TrafficEvent, "kind" | "measur
   return { kind: "slow-traffic" };
 }
 
+const COMPASS: Record<string, number> = { Nord: 0, Est: 90, Sud: 180, Oest: 270 };
+
+/** A report's id in all of its versions. */
+const lastingId = (id: string) => id.slice(0, -2);
+
+/**
+ * An `item` of the RSS → the report's id and its driving direction in degrees, if it has one:
+ * "C-17 | GRANOLLERS | Sentit Nord cap a VIC | Punt km. 33-28 | 11:58".
+ */
+export function directionOf(item: XmlNode): [id: string, deg: number] | undefined {
+  const way = /\| Sentit (\w+)/.exec(textOf(child(item, "description")) ?? "")?.[1];
+  const deg = COMPASS[way ?? ""];
+  const id = textOf(child(item, "guid"));
+  return id && deg !== undefined ? [lastingId(id), deg] : undefined;
+}
+
 /** One `mct2_v_afectacions_data` → one report. Pure, unit-tested. */
 export function parseSct(
   record: XmlNode,
   routes: readonly Route[],
+  directions: ReadonlyMap<string, number>,
   now: number,
 ): StretchItem | undefined {
   const field = (name: string) => textOf(child(record, name)) ?? "";
@@ -126,7 +148,7 @@ export function parseSct(
   const note = field("cap_a");
   const updatedAt = field("data");
   const event: TrafficEvent = {
-    id: `sct:${id.slice(0, -2)}`,
+    id: `sct:${lastingId(id)}`,
     source: "sct",
     kind,
     title: `${road} – ${text}`,
@@ -145,11 +167,10 @@ export function parseSct(
   if (CAUSES[cause]) event.cause = CAUSES[cause];
 
   const item: StretchItem = { event };
-  const way = field("sentit");
-  const both = way === "Ambdos sentits";
-  const rising = way === "Creixent";
-  // (a direction that contradicts the kilometres: no telling which is right)
-  if (!both && !(rising ? startKm < endKm : way === "Decreixent" && startKm > endKm)) return item;
+  const both = field("sentit") === "Ambdos sentits";
+  const rising = type === "Retenció" ? startKm > endKm : startKm < endKm;
+  const compassDeg = directions.get(lastingId(id));
+  if (!both && compassDeg === undefined) return item;
   const stretch = postsBetween(
     routes,
     Math.min(startKm, endKm),
@@ -166,6 +187,8 @@ export function parseSct(
     both,
     road,
     lengthM: stretch.km * 1000,
+    // (a stretch that runs against it isn't placed)
+    ...(both || compassDeg === undefined ? {} : { compassDeg }),
   };
 
   if (kind === "closure" && both) event.measure = "roadClosed";
@@ -190,19 +213,26 @@ export function createSctSource(): TrafficSource {
         "(Llicència oberta d'ús d'informació - Catalunya); km: obra derivada de IGR-RT 2026 (CC BY 4.0 scne.es)",
       homepage: "https://analisi.transparenciacatalunya.cat/d/uyam-bs37",
       provides: ["events", "closures"],
-      // "Contínua"; 120 KB
+      // "Contínua"; 120 KB, and 50 KB of RSS
       pollIntervalS: 300,
     },
     async poll(ctx): Promise<SourceSnapshot> {
       const now = ctx.now();
-      routes ??= readRoutes(
-        readFileSync(new globalThis.URL("catalonia-posts.txt", import.meta.url), "utf8"),
-      );
-      const items: StretchItem[] = [];
+      routes ??= readRoutes(readFileSync(new URL("catalonia-posts.txt", import.meta.url), "utf8"));
       const known = routes;
-      const stream = await fetchStream(URL, { userAgent: ctx.userAgent });
-      const count = await streamRecords(stream, "mct2_v_afectacions_data", (record) => {
-        const item = parseSct(record, known, now);
+      const { userAgent } = ctx;
+      const [reports, rss] = await Promise.all([
+        fetchStream(REPORTS_URL, { userAgent }),
+        fetchStream(RSS_URL, { userAgent }),
+      ]);
+      const directions = new Map<string, number>();
+      await streamRecords(rss, "item", (item) => {
+        const direction = directionOf(item);
+        if (direction) directions.set(...direction);
+      });
+      const items: StretchItem[] = [];
+      const count = await streamRecords(reports, "mct2_v_afectacions_data", (record) => {
+        const item = parseSct(record, known, directions, now);
         if (item) items.push(item);
       });
       // (there are always works somewhere)
