@@ -92,7 +92,7 @@ fun ReachPanel(vm: AppViewModel, reach: ReachUi) {
         when (reach.load) {
             Load.LOADING -> StatusRow(stringResource(R.string.reachLoading), loading = true)
             Load.ERROR -> Text(
-                stringResource(R.string.reachError),
+                ui.failed(R.string.reachError),
                 Modifier.padding(16.dp).testTag("reachError"),
                 color = MaterialTheme.colorScheme.error,
             )

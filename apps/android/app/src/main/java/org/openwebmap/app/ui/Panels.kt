@@ -241,6 +241,10 @@ fun PanelHeader(title: String, onBack: () -> Unit, actions: @Composable () -> Un
     }
 }
 
+/** What a panel says after an `ERROR`: `other`, unless the server has had enough of this connection for now. */
+@Composable
+fun UiState.failed(other: Int): String = stringResource(if (tooManyRequests) R.string.tooManyRequests else other)
+
 @Composable
 fun StatusRow(text: String, loading: Boolean = false, onRetry: (() -> Unit)? = null) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -530,7 +534,7 @@ private fun SearchPanel(vm: AppViewModel, ui: UiState, saved: Places, fix: Fix?)
                 }
                 when {
                     ui.searchLoad == Load.ERROR -> item {
-                        StatusRow(stringResource(R.string.searchError), onRetry = { vm.onQueryChange(ui.query) })
+                        StatusRow(ui.failed(R.string.searchError), onRetry = { vm.onQueryChange(ui.query) })
                         if (ui.searchNeedsRegion) OfflineMapsLink(vm)
                     }
                     ui.searchLoad == Load.DONE && ui.results.isEmpty() -> item { StatusRow(stringResource(R.string.noResults)) }
@@ -1097,7 +1101,7 @@ private fun CategoryPanel(vm: AppViewModel, ui: UiState, fix: Fix?, server: Stri
         when (ui.categoryLoad) {
             Load.LOADING -> StatusRow(stringResource(R.string.searching), loading = true)
             Load.ERROR -> {
-                StatusRow(stringResource(R.string.searchError), onRetry = { vm.retryCategory() })
+                StatusRow(ui.failed(R.string.searchError), onRetry = { vm.retryCategory() })
                 if (ui.searchNeedsRegion) OfflineMapsLink(vm)
             }
             Load.DONE -> when {
