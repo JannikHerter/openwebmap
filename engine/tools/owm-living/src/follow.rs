@@ -1,0 +1,282 @@
+//! Follows OSM. Two stores: the *base* takes the region's own daily files, which are right but a day late. The *live*
+//! one starts as a fork of the base and takes the planet's minutely files since. At the region's border those can
+//! miss something (`region.rs`), so the live store starts again from every new base, and a mistake lasts a day at most.
+//!
+//! In the folder: `base`, `live` (a link to the current `live-<day>`), and `minutes`, the files since the base.
+//! Each step can stop anywhere and be done again.
+
+use std::collections::BTreeSet;
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+
+use crate::apply::apply;
+use crate::base::Base;
+use crate::kv::Section;
+use crate::osc::{self, Change};
+use crate::places;
+use crate::region::{Picked, Region};
+use crate::store::{Store, compare};
+use crate::tiles;
+
+/// This many minutes are taken together when there are more: an object that changes often is drawn once.
+const TOGETHER: usize = 60;
+
+/// Where files come from: the network, or a test's list.
+pub trait Source {
+    fn get(&self, url: &str) -> io::Result<Vec<u8>>;
+}
+
+/// Where a list of change files is: `state.txt`, and files by number.
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub struct State {
+    /// All of OSM's changes up to this time are in it. ISO 8601 in UTC: the order of the texts is the order in time.
+    pub time: String,
+    pub sequence: u64,
+}
+
+fn broken(what: String) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, what)
+}
+
+fn state(source: &dyn Source, url: &str) -> io::Result<State> {
+    let text = String::from_utf8_lossy(&source.get(url)?).into_owned();
+    let value = |key: &str| text.lines().find_map(|l| l.strip_prefix(key)?.strip_prefix('='));
+    let (time, sequence) = (value("timestamp"), value("sequenceNumber").and_then(|n| n.trim().parse().ok()));
+    match (time, sequence) {
+        (Some(time), Some(sequence)) => Ok(State { time: time.trim().replace('\\', ""), sequence }),
+        _ => Err(broken(format!("{url} isn't a replication state"))),
+    }
+}
+
+/// `…/007/419/542.osc.gz`
+fn numbered(url: &str, sequence: u64, ending: &str) -> String {
+    let (a, b, c) = (sequence / 1_000_000, sequence / 1000 % 1000, sequence % 1000);
+    format!("{url}/{a:03}/{b:03}/{c:03}.{ending}")
+}
+
+/// What a change did.
+#[derive(Default, Debug)]
+pub struct Taken {
+    pub changes: usize,
+    /// Objects that aren't what they were.
+    pub objects: usize,
+    pub tiles_drawn: usize,
+    pub tiles_changed: usize,
+    pub blocks: usize,
+    pub bytes: u64,
+}
+
+impl std::fmt::Display for Taken {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} changes, {} objects differ, ", self.changes, self.objects)?;
+        write!(f, "{} tiles drawn, {} differ, ", self.tiles_drawn, self.tiles_changed)?;
+        write!(f, "{} blocks, {:.2} MB", self.blocks, self.bytes as f64 / 1e6)
+    }
+}
+
+/// Takes changes into a store and everything that is made from it, all or nothing.
+pub fn take(
+    store: &mut Store,
+    base: Option<&Base>,
+    changes: Vec<Change>,
+    sequence: u64,
+) -> io::Result<Taken> {
+    let mut taken = Taken { changes: changes.len(), ..Taken::default() };
+    if !changes.is_empty() {
+        let delta = apply(store, changes)?;
+        places::update(store, &delta)?;
+        taken.objects = delta.before.len();
+        if let Some(first_zoom) = store.kv.tiles.as_ref().map(|t| t.first_zoom) {
+            let drawn = tiles::update(store, base, &delta, first_zoom)?;
+            (taken.tiles_drawn, taken.tiles_changed) = (drawn.tiles, drawn.changed);
+        }
+    }
+    store.kv.sequence = sequence;
+    (taken.blocks, taken.bytes) = store.kv.commit()?;
+    Ok(taken)
+}
+
+/// The archive a store's tiles were drawn with. Another one, even at the same place, would mix the two.
+pub fn open_base(store: &Store) -> io::Result<Option<Base>> {
+    let base = store.kv.tiles.as_ref().and_then(|from| from.base.as_ref());
+    let Some((fingerprint, path)) = base else { return Ok(None) };
+    let base = Base::open(Path::new(path))?;
+    if base.fingerprint != *fingerprint {
+        return Err(broken(format!(
+            "{path} isn't the archive this store's tiles were drawn with: draw them all again"
+        )));
+    }
+    Ok(Some(base))
+}
+
+/// Takes the planet's minutely files that follow into a region's store. Their names are their sequence numbers. None
+/// may be missing: a gap would stay.
+pub fn take_minutes(
+    store: &mut Store,
+    base: Option<&Base>,
+    region: &Region,
+    files: &[PathBuf],
+) -> io::Result<Taken> {
+    let mut sequence = store.kv.sequence;
+    let mut picked = Picked::new(store, region);
+    for file in files {
+        let name = file.file_name().unwrap_or_default().to_string_lossy();
+        if name.split('.').next().and_then(|n| n.parse().ok()) != Some(sequence + 1) {
+            return Err(broken(format!("{} isn't the next one after {sequence}", file.display())));
+        }
+        sequence += 1;
+        picked.add(osc::read(file)?)?;
+    }
+    let changes = picked.finish();
+    take(store, base, changes, sequence)
+}
+
+pub struct Follow<'a> {
+    pub dir: &'a Path,
+    pub region: &'a Region,
+    /// The region's daily files, with `state.txt` next to them.
+    pub daily: &'a str,
+    /// The planet's minutely ones.
+    pub minutely: &'a str,
+    pub source: &'a dyn Source,
+    /// Says what was done.
+    pub say: &'a dyn Fn(String),
+}
+
+impl Follow<'_> {
+    /// Takes the region's new days, if there are any, and starts the live store again from there.
+    pub fn days(&self) -> io::Result<()> {
+        let mut base = Store::open(&self.dir.join("base"))?;
+        if base.kv.keys().is_empty() {
+            return Err(broken(format!("{} has no base store: build it first", self.dir.display())));
+        }
+        let archive = open_base(&base)?;
+        let newest = state(self.source, &format!("{}/state.txt", self.daily))?;
+        while base.kv.sequence < newest.sequence {
+            let sequence = base.kv.sequence + 1;
+            let file = self.source.get(&numbered(self.daily, sequence, "osc.gz"))?;
+            let changes = osc::parse(&crate::blocks::gunzip(&file)?)?;
+            let taken = take(&mut base, archive.as_ref(), changes, sequence)?;
+            (self.say)(format!("day {sequence}: {taken}"));
+        }
+        let name = format!("live-{}", base.kv.sequence);
+        if fs::read_link(self.dir.join("live")).is_ok_and(|to| to == Path::new(&name)) {
+            return Ok(());
+        }
+        // the base's own time, also when it has not got a new day
+        let time = state(self.source, &numbered(self.daily, base.kv.sequence, "state.txt"))?.time;
+        let from = self.minute_at(&time)?;
+        let new = self.dir.join(&name);
+        // from a run that was stopped: it can have more minutes than were kept
+        remove(&new)?;
+        let mut live = Store { kv: base.kv.fork(&new, from)? };
+        self.catch_up(&mut live, self.newest()?.sequence)?;
+        self.switch(&name, &live)?;
+        self.tidy(&name, from)
+    }
+
+    /// Takes the planet's new minutes into the live store. Gives what it has now.
+    pub fn minutes(&self) -> io::Result<State> {
+        let live = self.dir.join("live");
+        if !live.exists() {
+            return Err(broken("there is no live store yet: the region's days come first".to_owned()));
+        }
+        let newest = self.newest()?;
+        self.catch_up(&mut Store::open(&live)?, newest.sequence)?;
+        Ok(newest)
+    }
+
+    fn newest(&self) -> io::Result<State> {
+        state(self.source, &format!("{}/state.txt", self.minutely))
+    }
+
+    fn catch_up(&self, live: &mut Store, newest: u64) -> io::Result<()> {
+        let archive = open_base(live)?;
+        while live.kv.sequence < newest {
+            let first = live.kv.sequence + 1;
+            let files = (first..=newest).take(TOGETHER).map(|n| self.minute(n));
+            let files = files.collect::<io::Result<Vec<_>>>()?;
+            let taken = take_minutes(live, archive.as_ref(), self.region, &files)?;
+            let behind = newest - live.kv.sequence;
+            (self.say)(format!("minutes {first} to {}, {behind} behind: {taken}", live.kv.sequence));
+        }
+        Ok(())
+    }
+
+    /// A minute's file, downloaded once.
+    fn minute(&self, sequence: u64) -> io::Result<PathBuf> {
+        let dir = self.dir.join("minutes");
+        let file = dir.join(format!("{sequence:09}.osc.gz"));
+        if !file.exists() {
+            fs::create_dir_all(&dir)?;
+            let part = dir.join("part");
+            fs::write(&part, self.source.get(&numbered(self.minutely, sequence, "osc.gz"))?)?;
+            fs::rename(part, &file)?;
+        }
+        Ok(file)
+    }
+
+    /// The last minute whose changes a base of this time has for sure. Taking one twice does no harm, if all after
+    /// it are taken too.
+    fn minute_at(&self, time: &str) -> io::Result<u64> {
+        let has = |n: u64| -> io::Result<bool> {
+            let state = state(self.source, &numbered(self.minutely, n, "state.txt"))?;
+            Ok(state.time.as_str() <= time)
+        };
+        let mut after = self.newest()?.sequence + 1;
+        let mut step = 512;
+        // back in larger and larger steps, then the middle of what is left
+        let mut before = loop {
+            let at = after.checked_sub(step).ok_or_else(|| broken(format!("no minute at {time}")))?;
+            if has(at)? {
+                break at;
+            }
+            (after, step) = (at, step * 2);
+        };
+        while after - before > 1 {
+            let middle = before + (after - before) / 2;
+            *(if has(middle)? { &mut before } else { &mut after }) = middle;
+        }
+        Ok(before)
+    }
+
+    /// Readers find the new store under `live` from here on. Says how far the old one was off.
+    fn switch(&self, name: &str, new: &Store) -> io::Result<()> {
+        let link = self.dir.join("live");
+        if link.exists() {
+            let mut old = Store::open(&link)?;
+            self.catch_up(&mut old, new.kv.sequence)?;
+            let different = compare(&old, new)?.different;
+            let tiles = different.iter().filter(|k| k.0 == Section::Tiles).count();
+            (self.say)(format!("{name}: {} blocks were not right before, {tiles} tiles", different.len()));
+        }
+        let part = self.dir.join("live.new");
+        let _ = fs::remove_file(&part);
+        std::os::unix::fs::symlink(name, &part)?;
+        fs::rename(part, link)
+    }
+
+    fn tidy(&self, live: &str, from: u64) -> io::Result<()> {
+        let names = |dir: &Path| -> io::Result<BTreeSet<String>> {
+            fs::read_dir(dir)?.map(|e| Ok(e?.file_name().to_string_lossy().into_owned())).collect()
+        };
+        for old in names(self.dir)?.iter().filter(|n| n.starts_with("live-") && *n != live) {
+            remove(&self.dir.join(old))?;
+        }
+        let minutes = self.dir.join("minutes");
+        for old in names(&minutes).unwrap_or_default() {
+            if old.split('.').next().and_then(|n| n.parse().ok()).is_some_and(|n: u64| n <= from) {
+                fs::remove_file(minutes.join(old))?;
+            }
+        }
+        Ok(())
+    }
+}
+
+fn remove(dir: &Path) -> io::Result<()> {
+    match fs::remove_dir_all(dir) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    }
+}

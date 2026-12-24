@@ -1,16 +1,16 @@
 use std::io;
-use std::path::Path;
-use std::process::ExitCode;
-use std::time::Instant;
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitCode};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use owm_living::apply::apply;
 use owm_living::base::Base;
 use owm_living::build::build;
 use owm_living::draw::MAX_ZOOM;
+use owm_living::follow::{Follow, Source, open_base, take, take_minutes};
 use owm_living::kv::{Section, TilesFrom};
 use owm_living::model::Object;
-use owm_living::osc::{self, Change};
-use owm_living::region::{Picked, Region};
+use owm_living::osc;
+use owm_living::region::Region;
 use owm_living::store::{Store, compare, different_objects};
 use owm_living::tile::TileId;
 use owm_living::{far, places, pmtiles, tiles};
@@ -23,6 +23,9 @@ const USAGE: &str = "owm-living: OSM as a store that takes OSM's changes
                                            the sequence of the last one the first store has for sure
   minutes <store> <region.poly> <n> <sequence.osc.gz>…
                                            take the planet's minutely change files that follow, n at a time
+  follow <folder> <region.poly> <daily url> [once]
+                                           keep <folder>/live up to date with OSM. <folder>/base is a store of the region,
+                                           its daily files are at the url (Geofabrik's `…-updates`)
   tiles <store> [<base.pmtiles> [<zoom>]]  draw the map's tiles (from this zoom on), with the ocean and the landcover
                                            out of <base>; `apply` keeps them up to date from then on
   tile <store> <z> <x> <y> <file.mvt>      write one tile to a file
@@ -41,6 +44,8 @@ fn main() -> ExitCode {
         ["minutes", dir, region, n, ref files @ ..] if !files.is_empty() => {
             run_minutes(dir, region, n, files)
         }
+        ["follow", dir, region, daily] => run_follow(dir, region, daily, false),
+        ["follow", dir, region, daily, "once"] => run_follow(dir, region, daily, true),
         ["tiles", dir] => run_tiles(dir, None, 0),
         ["tiles", dir, base] => run_tiles(dir, Some(base), 0),
         ["tiles", dir, base, z] => run_tiles(dir, Some(base), z.parse().unwrap_or(0)),
@@ -89,43 +94,10 @@ fn run_apply(dir: &str, files: &[&str]) -> io::Result<bool> {
         let start = Instant::now();
         let changes = osc::read(Path::new(file))?;
         let sequence = store.kv.sequence + 1;
-        println!("{file}: {}", take(&mut store, base.as_ref(), changes, sequence, start)?);
+        let taken = take(&mut store, base.as_ref(), changes, sequence)?;
+        println!("{file}: {taken}, {} ms", start.elapsed().as_millis());
     }
     Ok(true)
-}
-
-/// Takes changes into the store and everything that is made from it.
-fn take(
-    store: &mut Store,
-    base: Option<&Base>,
-    changes: Vec<Change>,
-    sequence: u64,
-    start: Instant,
-) -> io::Result<String> {
-    let n = changes.len();
-    let read = start.elapsed();
-    let delta = apply(store, changes)?;
-    places::update(store, &delta)?;
-    let applied = start.elapsed();
-    let drawn = match store.kv.tiles.as_ref().map(|t| t.first_zoom) {
-        Some(first_zoom) => tiles::update(store, base, &delta, first_zoom)?,
-        None => Default::default(),
-    };
-    let tiled = start.elapsed();
-    store.kv.sequence = sequence;
-    let (blocks, bytes) = store.kv.commit()?;
-    Ok(format!(
-        "{n} changes, {} objects differ, {} drawn again, {} tiles drawn, {} differ, {blocks} blocks, {:.2} MB, ms: {} read, {} apply, {} tiles, {} commit",
-        delta.before.len(),
-        drawn.objects,
-        drawn.tiles,
-        drawn.changed,
-        bytes as f64 / 1e6,
-        read.as_millis(),
-        (applied - read).as_millis(),
-        (tiled - applied).as_millis(),
-        (start.elapsed() - tiled).as_millis()
-    ))
 }
 
 fn run_fork(dir: &str, new: &str, sequence: &str) -> io::Result<bool> {
@@ -134,45 +106,67 @@ fn run_fork(dir: &str, new: &str, sequence: &str) -> io::Result<bool> {
     info(new)
 }
 
-/// The files' names are their sequence numbers. None may be missing: a gap would stay for good.
 fn run_minutes(dir: &str, region: &str, n: &str, files: &[&str]) -> io::Result<bool> {
     let region = Region::parse(&std::fs::read_to_string(region)?)?;
     let mut store = Store::open(Path::new(dir))?;
     let base = open_base(&store)?;
+    let files: Vec<PathBuf> = files.iter().map(PathBuf::from).collect();
     for files in files.chunks(n.parse().unwrap_or(1).max(1)) {
-        let (start, mut sequence, mut all) = (Instant::now(), store.kv.sequence, 0);
-        let mut picked = Picked::new(&store, &region);
-        for file in files {
-            let name = Path::new(file).file_name().unwrap_or_default().to_string_lossy();
-            if name.split('.').next().and_then(|n| n.parse().ok()) != Some(sequence + 1) {
-                let what = format!("{file} isn't the next one after {sequence}");
-                return Err(io::Error::new(io::ErrorKind::InvalidInput, what));
-            }
-            sequence += 1;
-            let changes = osc::read(Path::new(file))?;
-            all += changes.len();
-            picked.add(changes)?;
-        }
-        let changes = picked.finish();
-        println!(
-            "{sequence}: {all} on the planet, {}",
-            take(&mut store, base.as_ref(), changes, sequence, start)?
-        );
+        let start = Instant::now();
+        let taken = take_minutes(&mut store, base.as_ref(), &region, files)?;
+        println!("{}: {taken}, {} ms", store.kv.sequence, start.elapsed().as_millis());
     }
     Ok(true)
 }
 
-/// The archive the store's tiles were drawn with. Another one, even at the same place, would mix the two.
-fn open_base(store: &Store) -> io::Result<Option<Base>> {
-    let base = store.kv.tiles.as_ref().and_then(|from| from.base.as_ref());
-    let Some((fingerprint, path)) = base else { return Ok(None) };
-    let base = Base::open(Path::new(path))?;
-    if base.fingerprint != *fingerprint {
-        let what =
-            format!("{path} isn't the archive this store's tiles were drawn with: draw them all again");
-        return Err(io::Error::new(io::ErrorKind::InvalidData, what));
+/// Asks once a minute, and for a new day once an hour. A failure (no network) is said, and tried again.
+fn run_follow(dir: &str, region: &str, daily: &str, once: bool) -> io::Result<bool> {
+    let region = Region::parse(&std::fs::read_to_string(region)?)?;
+    let now = || SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
+    let say = |what: String| println!("{} {what}", now());
+    let follow = Follow {
+        dir: Path::new(dir),
+        region: &region,
+        daily,
+        minutely: "https://planet.openstreetmap.org/replication/minute",
+        source: &Curl,
+        say: &say,
+    };
+    let mut next_day = 0;
+    loop {
+        let start = now();
+        if start >= next_day {
+            // the minutes go on without it
+            match follow.days() {
+                Ok(()) => next_day = start + 3600,
+                Err(e) if once => return Err(e),
+                Err(e) => say(format!("no new day, again in a minute: {e}")),
+            }
+        }
+        match follow.minutes() {
+            Ok(state) => say(format!("has all changes up to {} ({})", state.time, state.sequence)),
+            Err(e) if once => return Err(e),
+            Err(e) => say(format!("no new minutes, again in a minute: {e}")),
+        }
+        if once {
+            return Ok(true);
+        }
+        std::thread::sleep(Duration::from_secs(60u64.saturating_sub(now().saturating_sub(start)).max(5)));
     }
-    Ok(Some(base))
+}
+
+/// The program `curl`: a client with TLS in here would be larger than all the rest.
+struct Curl;
+
+impl Source for Curl {
+    fn get(&self, url: &str) -> io::Result<Vec<u8>> {
+        let args = ["-fsSL", "--retry", "3", "--max-time", "120", "-A", "owm-living", "--", url];
+        let out = Command::new("curl").args(args).output()?;
+        if !out.status.success() {
+            return Err(io::Error::other(String::from_utf8_lossy(&out.stderr).trim().to_owned() + " " + url));
+        }
+        Ok(out.stdout)
+    }
 }
 
 fn run_tiles(dir: &str, base: Option<&str>, min_zoom: u8) -> io::Result<bool> {

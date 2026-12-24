@@ -14,6 +14,7 @@ pub mod dirty;
 pub mod draw;
 pub mod far;
 pub mod feature;
+pub mod follow;
 pub mod geometry;
 pub mod kv;
 pub mod lines;
