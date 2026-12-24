@@ -264,3 +264,7 @@ Made typos in 763 holdout addresses: right house in the first five 0.3 -> 89.5 %
 - `candidates` says "these are all" for a street plus a town as soon as one word's places are all known, but of a word that may be in the address only the names are known. No question with another final answer
   found. Left as it is, named in the reader's pull request; a fix may change the order and loads more, so measure it with `all4.pack`.
 - `/reverse` with `layer=` and no tag looks at the nearest 16,384 places.
+- The writer leaves out a word that fewer than 20 addresses have and only as a street, also if no name has it: "Berliner Dom Lustgarten" finds nothing by its words. Being fixed in the writer's pull request (format 4
+  stays, `all4.pack` keeps the fault). To measure: size and answers of the Benelux pack with and without it.
+- `frequency` counts a country's name in addresses as 0 (the server: all places there), so the ranking takes it for a very rare word. Known, changes scores: measure with `all4.pack`.
+- #901 gets one more line: a crafted file could make `pack/tree.rs` loop for ever.
