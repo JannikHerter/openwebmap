@@ -1,4 +1,4 @@
-# Images from a registry instead of builds on this host (docs/hosting.md#deploying): our four
+# Images from a registry instead of builds on this host (docs/hosting.md#deploying): our five
 # services, Valhalla with jemalloc and the gateway with the web app in it, as CI built and
 # tested them for one commit (scripts/ci/build-images.sh, .github/workflows/ci.yml).
 #
@@ -24,6 +24,8 @@ services:
       PLACES_OSM_API: "${PLACES_OSM_API:-https://api.openstreetmap.org}"
   transit:
     image: "${OWM_IMAGES}/transit:${OWM_VERSION}"
+  ask:
+    image: "${OWM_IMAGES}/ask:${OWM_VERSION}"
   gateway:
     image: "${OWM_IMAGES}/gateway:${OWM_VERSION}"
     # the Caddyfile and the web app are in the image: no mounts from the checkout (which

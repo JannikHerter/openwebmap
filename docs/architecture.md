@@ -3,7 +3,8 @@
 OpenWebMap is a static web app plus a few self-hosted, open-source backend services behind
 one gateway. We built our own code only where nothing suitable existed or the existing
 option was too heavy: the web app, the traffic pipeline, the places proxy, search
-(`apps/geocoder`) and the walks/sharing for public transport (`apps/transit`).
+(`apps/geocoder`), the walks/sharing for public transport (`apps/transit`) and answers to
+questions (`apps/ask`).
 
 ```
                     ┌────────────────────────────── one origin (gateway) ─────────────────────────────┐
@@ -16,6 +17,7 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
                     │  /api/route   ──► Valhalla      (routing, map matching)                             │
                     │  /api/traffic ──► traffic svc   (apps/traffic)                                      │
                     │  /api/places  ──► places svc   (media, reviews, imagery, radar, EV, fuel, air, live)│
+                    │  /api/ask     ──► ask svc       (apps/ask: questions, off by default)               │
                     │  /api/transit/v6/plan ──► transit svc (walks, sharing: Valhalla) ──► MOTIS 2        │
                     │  /api/transit/v6/stoptimes ──► transit svc (departure boards) ──► MOTIS 2         │
                     │  /api/transit ──► MOTIS 2       (public transport: trips, stops)                   │
@@ -679,6 +681,21 @@ building; format 3 should take less than half of the index and a fifth of that d
 **All of Europe** is measured (2026-12-23, from GraphHopper's Europe dump, Russia included): 39.7 M
 documents, 114 M house numbers, a 15 GB index, built on GitHub runners in 34.5 min (4 GB of its own memory)
 and 50 min (2.3 GB, a slower machine) ([research/2026-12-search-index-europe.md](research/2026-12-search-index-europe.md)).
+
+### Ask the map (`apps/ask`)
+
+Answers questions like "vegan under €15, open on Sunday" with places and the proof for each wish
+([ADR 0024](decisions/0024-ask-the-map.md)). Off unless its compose profile is on.
+
+- `POST /v1/parse` turns a question into an `AskQuery` (`packages/shared/src/ask.ts`): word lists
+  (`src/parse`), and with the user's consent a Claude model for what they don't understand
+  (`src/model`: redaction, daily budget, shares per visitor). It gets no position.
+- `POST /v1/answer` checks the query against the stored facts (`src/engine.ts`, one SQLite file). It gets the
+  position, or the route's line, but not the question.
+- `src/crawl` and `src/extract` make the facts out of the places' websites, offline
+  ([website-facts.md](data-sources/website-facts.md)).
+- The web app (`apps/web/src/ask`) asks `/v1/status` when somebody goes to search, resolves "my mother" and routes
+  itself, and writes every reason from the checks: the service sends no sentences.
 
 ### Map layers: aerial imagery and terrain
 

@@ -40,6 +40,9 @@ apps/transit             Public transport plans (/api/transit/v6/plan, Node + Ho
                          park-and-ride car parks at the start, via Valhalla, handed to MOTIS as
                          offsets; MOTIS has no street graph (ADR 0012). Also where designed
                          Tours start and hikes by public transport (Stages of hiking routes).
+apps/ask                 "Ask the map" (/api/ask, Node + Hono; ADR 0024): reads a question by word lists, or with
+                         consent by a Claude model, and answers it from stored facts with their sources
+                         (OSM, Overture, places' own websites, which src/crawl reads). Off by default.
 apps/android             Android app with Android Auto (Kotlin, Compose, MapLibre Native; ADR 0013):
                          a second client of the gateway. `core/` ports the web app's search,
                          routing, traffic and navigation logic; docs/android.md.
@@ -72,6 +75,7 @@ pnpm dev:web            # web app on http://localhost:5173, in a git worktree on
 pnpm --filter @openwebmap/web dev-url   # this checkout's dev server URL
 pnpm dev:traffic        # traffic service on :8090 with file watching
 pnpm dev:places         # places service on :8091 with file watching
+pnpm dev:ask            # "Ask the map" on :8097 (needs data/ask/ask.sqlite, docs/data-sources/website-facts.md)
 pnpm dev:transit        # transit service on :8096 (needs Valhalla :8002 and MOTIS :8095)
 pnpm infra:up           # Valhalla, geocoder, MOTIS, transit service, gateway in Docker
 pnpm translations       # what the languages that may miss texts miss (docs/i18n.md)
@@ -150,6 +154,9 @@ build, update-region) only there: through the links they change what the Docker 
   the solution has to work wherever the data exists. If there is no general data, say so instead
   of building it (#500, #523). Fine: real places in tests and docs, and a server-side adapter
   for one publisher's feed that maps the feed's ids.
+- "Ask the map" never invents: every reason it shows is a stored fact with a source. A language model only
+  translates questions; text from websites never reaches it there, and what it says is never shown as a fact
+  (ADR 0024). After a change to `apps/ask/src/parse` or `extract` run the evals (`apps/ask/eval/README.md`).
 - Texts from external feeds are untrusted: never render them as HTML (use `textContent`).
 - Attribution lines that name a licence go through `LicensedText` (web) / `licensed()`
   (Android): CC BY and Datenlizenz Deutschland ask for a link to the licence, and both link the

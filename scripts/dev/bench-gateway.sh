@@ -46,7 +46,7 @@ case $cmd in
       { echo "the stack's gateway isn't running (pnpm infra:up)" >&2 && exit 1; }
     # the same upstreams as the stack's gateway
     mapfile -t envs < <(docker inspect openwebmap-gateway-1 --format '{{range .Config.Env}}{{println .}}{{end}}' |
-      grep -E '^(PLACES|TRAFFIC|TRANSIT|TRANSIT_PLAN)_UPSTREAM=')
+      grep -E '^(ASK|PLACES|TRAFFIC|TRANSIT|TRANSIT_PLAN)_UPSTREAM=')
     tiles=$(realpath data/tiles)
     if [[ -n ${OWM_TILES:-} ]]; then
       farm="$root/.bench/tiles-$port"

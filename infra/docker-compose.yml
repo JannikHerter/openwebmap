@@ -322,6 +322,49 @@ services:
       timeout: 5s
       retries: 3
 
+  # "Ask the map" (ADR 0024). Off unless its profile is on: `--profile ask`, with
+  # ASK_UPSTREAM=ask:8097 for the gateway and the facts in data/ask/ask.sqlite
+  # (docs/hosting.md#ask-the-map). Without it the app shows no sign of it.
+  ask:
+    build:
+      context: ..
+      dockerfile: infra/ask/Dockerfile
+    image: openwebmap/ask:local
+    user: "${UID:-1000}:${GID:-1000}"
+    environment:
+      ASK_STORE: "/data/ask/ask.sqlite"
+      ASK_BUDGET_FILE: "/data/ask/budget.json"
+      ASK_TIME_ZONE: "${ASK_TIME_ZONE:-Europe/Berlin}"
+      # whose public holidays count, e.g. de/DE-BW
+      ASK_HOLIDAYS: "${ASK_HOLIDAYS:-de}"
+      # A Claude API key, a secret in .env: questions that the word lists don't understand go to
+      # Anthropic, if the user agrees. Empty: word lists only, nothing leaves the server
+      ANTHROPIC_API_KEY: "${ASK_ANTHROPIC_API_KEY:-}"
+      ASK_MODEL: "${ASK_MODEL:-claude-haiku-5-5}"
+      # a hard limit: when it is reached, the word lists are all there is until midnight UTC
+      ASK_MODEL_USD_PER_DAY: "${ASK_MODEL_USD_PER_DAY:-0.5}"
+      # as for traffic
+      RATE_LIMIT_PRIVATE_CLIENTS: "${RATE_LIMIT_PRIVATE_CLIENTS:-1}"
+    volumes:
+      - ../data/ask:/data/ask
+    ports:
+      - "127.0.0.1:8097:8097"
+    mem_limit: "${ASK_MEMORY:-320m}"
+    memswap_limit: "${ASK_MEMORY:-320m}"
+    restart: unless-stopped
+    logging: *logging
+    profiles: ["ask"]
+    healthcheck:
+      # bash's /dev/tcp like transit's
+      test:
+        - CMD
+        - bash
+        - -c
+        - "exec 3<>/dev/tcp/127.0.0.1/8097 && printf 'GET /health HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q ' 200 ' <&3"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
   gateway:
     image: caddy:2.11
     environment:
@@ -330,6 +373,8 @@ services:
       TRAFFIC_UPSTREAM: "${TRAFFIC_UPSTREAM:-host.docker.internal:8090}"
       # Same for the places service (`pnpm dev:places`); production: PLACES_UPSTREAM=places:8091
       PLACES_UPSTREAM: "${PLACES_UPSTREAM:-host.docker.internal:8091}"
+      # Same for "Ask the map" (`pnpm dev:ask`); with the profile `ask`: ASK_UPSTREAM=ask:8097
+      ASK_UPSTREAM: "${ASK_UPSTREAM:-host.docker.internal:8097}"
       # Public transport: MOTIS for trips and stops, transit service for departures
       # and plans (walks and shared vehicles). With MOTIS' own street graph
       # (TRANSIT_STREET_GRAPH=1 import) set TRANSIT_PLAN_UPSTREAM=motis:8080.

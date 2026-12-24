@@ -201,6 +201,19 @@ http://:8080 {$OWM_SITE} {
 		}
 	}
 
+	# "Ask the map" (apps/ask, ADR 0024): questions and the places that fit. 502 where the
+	# service isn't running: the app then shows no sign of it. Questions are POST bodies, so no
+	# log or cache in between sees them.
+	handle_path /api/ask/* {
+		# (a route's line is the biggest thing it is sent)
+		request_body {
+			max_size 96KB
+		}
+		reverse_proxy {$ASK_UPSTREAM} {
+			header_up X-Client-IP {client_ip}
+		}
+	}
+
 	# Public transport routing (MOTIS 2). Only what the app uses — not MOTIS' own web UI,
 	# /api/debug/*, one-to-all (isochrones over the whole network) or the GTFS-RT export.
 	# Costs are bounded by the `limits` in data/transit/live/config.yml
