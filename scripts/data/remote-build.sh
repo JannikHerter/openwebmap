@@ -462,7 +462,7 @@ EOF
 # is), into data/tiles/.next. swap-staged.sh moves the files listed in .done into data/tiles.
 TILES_STAGE=tiles/.next
 TILE_SCRIPTS=(scripts/data/download.sh scripts/data/download-terrain.sh scripts/data/regions.sh
-  scripts/data/convert-tiles.sh)
+  scripts/data/convert-tiles.sh scripts/data/terrain-sources.json)
 # the road shields are built there from the new basemap, by the builder bundled here: the serve
 # host has no Node (build-shields.sh runs it in a container)
 if [[ " ${SERVE_TILES[*]} " == *" shields.pmtiles "* ]]; then
