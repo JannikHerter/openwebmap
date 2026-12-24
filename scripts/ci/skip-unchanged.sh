@@ -12,6 +12,11 @@
 # On a merge train (scripts/ci/merge-train.ts) it compares with $TRAIN_BASE, the commit of main
 # the train is built on.
 #
+# With PASSED=<job> it also skips when the same files have passed this job before, on an earlier
+# push or in another pull request. A job that has passed uploads an artifact named after the hash of
+# those files (the output `key`), and what is in it comes back into passed/. Then the output
+# `unchanged` stays empty. Needs GH_TOKEN with `actions: read`. A failed question means: do the work.
+#
 # Never skips on main, which checks everything, nor on a pull request into another branch: when
 # it is pointed at main later, its checks count without a new run, but its changes are more.
 set -euo pipefail
@@ -32,5 +37,20 @@ if [[ -n $changed ]]; then
   printf 'This job checks:\n%s\n' "$changed"
 else
   echo "::notice::Nothing this job checks has changed: skipped"
+  printf '%s\n' skip=true unchanged=true >>"$GITHUB_OUTPUT"
+  exit 0
+fi
+
+[[ -n ${PASSED:-} ]] || exit 0
+files="$(git ls-tree -r HEAD -- "$@" .github/workflows/ci.yml scripts/ci/skip-unchanged.sh | sha256sum | cut -c1-32)"
+key="passed-$PASSED-$files"
+echo "key=$key" >>"$GITHUB_OUTPUT"
+# (not from a fork: its workflow can upload what it likes)
+found="$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$key" --jq '[.artifacts[]
+  | select((.expired | not) and .workflow_run.head_repository_id == .workflow_run.repository_id)][0]
+  | select(.) | "\(.id) \(.workflow_run.id)"')" || found=
+[[ -n $found ]] || exit 0
+if gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/${found% *}/zip" >passed.zip && unzip -qo passed.zip -d passed; then
+  echo "::notice::The same files passed this job before: https://github.com/$GITHUB_REPOSITORY/actions/runs/${found#* }"
   echo "skip=true" >>"$GITHUB_OUTPUT"
 fi

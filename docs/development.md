@@ -482,6 +482,11 @@ requests' required ones wait. On 2026-12-20 a push to a pull request for the web
   changes nothing they check: they are required, so they always start. `geocoder` and `android`
   list their paths in `ci.yml` (`scripts/ci/skip-unchanged.sh`). When a job starts reading a
   file outside them, add it there. On main all of them do their work, so a path missing from a list shows up there.
+  `geocoder` and `android` also end early when exactly the same files passed them in the last 7 days, on an
+  earlier push or in another pull request: a job that passes uploads an artifact named after the hash of its
+  files. On 2026-12-23 and 12-24 that was so for 23 % of the pull requests' `android` minutes (mostly pushes that
+  changed something else) and 58 % of `geocoder`'s. Forks' results don't count, and main
+  always does the full work. Delete the artifact `passed-<job>-<hash>` to run a job anyway.
 - **`android`** continues main's newest build on a pull request (`app/build` from the cache,
   ~95 MB) and redoes only what the change needs. The unit tests always all run. Main doesn't
   continue an older build and saves its own (only the newest is kept), so a mistake in Gradle's
