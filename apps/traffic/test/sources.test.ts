@@ -44,6 +44,38 @@ describe("schedule parsing (Autobahn texts)", () => {
     expect(scheduleActive(s, Date.parse("2026-11-24T12:00:00Z"))).toBe(false);
   });
 
+  it.each([
+    // the night has an hour less: 05:00 is CEST
+    {
+      night: "27.03.27",
+      nextDay: "28.03.27",
+      start: "2027-03-27T19:00Z",
+      end: "2027-03-28T03:00Z",
+    },
+    // the night has an hour more: 05:00 is CET
+    {
+      night: "30.10.27",
+      nextDay: "31.10.27",
+      start: "2027-10-30T18:00Z",
+      end: "2027-10-31T04:00Z",
+    },
+  ])("ends at the clock's 05:00 when the clocks change in the night of $night", (t) => {
+    const [startsAt, endsAt] = [Date.parse(t.start), Date.parse(t.end)];
+    const single = parseSchedule([`${t.night} von 20:00 bis 05:00 Uhr`]);
+    expect(single.windows).toEqual([{ start: startsAt, end: endsAt }]);
+
+    const nightly = `Jeden Tag zwischen dem ${t.night} und dem ${t.night} von 20:00 bis 05:00 Uhr`;
+    expect(parseSchedule([nightly])).toMatchObject({ startsAt, endsAt });
+    // a window on the day of the change itself, after it
+    const sameDay = `Jeden Tag zwischen dem ${t.nextDay} und dem ${t.nextDay} von 05:00 bis 22:00 Uhr`;
+    expect(parseSchedule([sameDay]).startsAt).toBe(endsAt);
+  });
+
+  it("does not take a window in the hour the clocks skip for an overnight one", () => {
+    const s = parseSchedule(["28.03.27 von 02:00 bis 03:00 Uhr"]);
+    expect(scheduleActive(s, Date.parse("2027-03-28T12:00:00Z"))).toBe(false);
+  });
+
   it("handles date ranges", () => {
     const s = parseSchedule(["19.11.26 20:00 bis zum 21.11.26 05:00 Uhr."]);
     expect(scheduleActive(s, Date.parse("2026-11-20T12:00:00Z"))).toBe(true);
