@@ -127,6 +127,25 @@ describe("the layer's script", () => {
 });
 
 describe("limits", () => {
+  it("counts a site's first map views, not its script", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "owm-compat-"));
+    for (const name of ["maps.js", "engine-a_b-1.js", "de-1.js"])
+      writeFileSync(join(dir, name), "");
+    const maps = new Budget({ sitePerDay: 1, allPerDay: 9, visitorBurst: 9, visitorPerSecond: 1 });
+    const { get } = setup({}, { compatDir: dir, maps });
+    const status = async (file: string, site?: string) =>
+      (await get(`/compat/v1/${file}`, site)).status;
+    expect(await status("engine-a_b-1.js")).toBe(200);
+    expect(await status("engine-a_b-1.js", "https://club.example")).toBe(200);
+    const refused = await get("/compat/v1/engine-a_b-1.js");
+    expect(refused.status).toBe(429);
+    expect(refused.headers.get("cache-control")).toBe("no-store");
+    expect(await refused.text()).toContain("amount of maps");
+    expect(await status("maps.js")).toBe(200);
+    expect(await status("de-1.js")).toBe(200);
+    rmSync(dir, { recursive: true });
+  });
+
   it("counts per site, whatever the visitor, and starts again the next day", async () => {
     let now = Date.UTC(2026, 11, 24, 23);
     const { get } = setup({ sitePerDay: 2, now: () => now });
@@ -164,8 +183,12 @@ describe("limits", () => {
   });
 
   it("knows sites with another amount, and blocked ones", async () => {
-    const sites = parseSites('{"www.big.example": {"perDay": 500}, "bad.example": {"perDay": 0}}');
-    const { get } = setup({ sites });
+    const sites = parseSites(
+      '{"www.big.example": {"points": 500}, "bad.example": {"points": 0, "maps": 0}}',
+    );
+    expect(sites.maps.get("bad.example")?.perDay).toBe(0);
+    expect(() => parseSites('{"a.example": {"perDay": 1}}')).toThrow("points");
+    const { get } = setup({ sites: sites.points });
     const big = await get("/v1/search?q=a", "https://big.example");
     expect(big.headers.get("ratelimit-limit")).toBe("500");
     expect((await get("/v1/search?q=a", "https://bad.example")).status).toBe(403);

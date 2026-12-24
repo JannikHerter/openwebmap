@@ -25,6 +25,8 @@ services:
       OWM_PLATFORM_LIVE_TRAFFIC: "${OWM_PLATFORM_LIVE_TRAFFIC:-}"
       OWM_PLATFORM_SITE_POINTS: "${OWM_PLATFORM_SITE_POINTS:-}"
       OWM_PLATFORM_ALL_POINTS: "${OWM_PLATFORM_ALL_POINTS:-}"
+      OWM_PLATFORM_SITE_MAPS: "${OWM_PLATFORM_SITE_MAPS:-}"
+      OWM_PLATFORM_ALL_MAPS: "${OWM_PLATFORM_ALL_MAPS:-}"
       NODE_OPTIONS: "--max-old-space-size=96"
     # the least of our services: it passes text on and counts
     mem_limit: 192m

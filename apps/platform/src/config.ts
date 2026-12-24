@@ -9,15 +9,26 @@ const number = (name: string, fallback: number) => {
   return value;
 };
 
-/** `{"example.org": {"perDay": 100000}, "spam.example": {"perDay": 0}}` */
-export function parseSites(json: string): Map<string, SiteRule> {
-  return new Map(
-    Object.entries(JSON.parse(json) as Record<string, SiteRule>).map(([site, rule]) => {
-      if (!Number.isFinite(rule?.perDay)) throw new Error(`sites: ${site} needs perDay`);
-      return [site.toLowerCase().replace(/^www\./, ""), { perDay: rule.perDay }];
-    }),
-  );
+/**
+ * Sites with amounts of their own: points and maps a day, 0 blocks.
+ * `{"example.org": {"points": 100000, "maps": 200000}, "spam.example": {"points": 0, "maps": 0}}`
+ */
+export function parseSites(json: string): Record<"points" | "maps", Map<string, SiteRule>> {
+  const sites = { points: new Map<string, SiteRule>(), maps: new Map<string, SiteRule>() };
+  for (const [name, rule] of Object.entries(JSON.parse(json) as Record<string, object>)) {
+    const site = name.toLowerCase().replace(/^www\./, "");
+    for (const [kind, perDay] of Object.entries(rule ?? {})) {
+      if ((kind !== "points" && kind !== "maps") || !Number.isFinite(perDay))
+        throw new Error(`sites: ${name} may have "points" and "maps", as numbers`);
+      sites[kind].set(site, { perDay });
+    }
+  }
+  return sites;
 }
+
+const sites = env.OWM_PLATFORM_SITES
+  ? parseSites(readFileSync(env.OWM_PLATFORM_SITES, "utf8"))
+  : undefined;
 
 export const config = {
   port: number("PORT", 8097),
@@ -35,6 +46,15 @@ export const config = {
   live: env.OWM_PLATFORM_LIVE_TRAFFIC === "1",
   /** The layer is a switch of its own: it can go without the interfaces. */
   compatDir: env.OWM_PLATFORM_COMPAT === "1" ? env.COMPAT_DIR || "packages/compat/dist" : undefined,
+  /** 20,000 first views are about 16 GB; 500,000 about 400 GB, a third of what the box may send. */
+  maps: {
+    sitePerDay: number("OWM_PLATFORM_SITE_MAPS", 20_000),
+    allPerDay: number("OWM_PLATFORM_ALL_MAPS", 500_000),
+    // an office behind one address opens many
+    visitorBurst: 100,
+    visitorPerSecond: 1,
+    ...(sites ? { sites: sites.maps } : {}),
+  },
   budget: {
     // 5,000 searches, or 1,000 routes: a shop's or a club's page never gets there
     sitePerDay: number("OWM_PLATFORM_SITE_POINTS", 5_000),
@@ -42,8 +62,6 @@ export const config = {
     // a search as somebody types, a few routes one after the other
     visitorBurst: number("OWM_PLATFORM_VISITOR_BURST", 60),
     visitorPerSecond: number("OWM_PLATFORM_VISITOR_PER_SECOND", 2),
-    ...(env.OWM_PLATFORM_SITES
-      ? { sites: parseSites(readFileSync(env.OWM_PLATFORM_SITES, "utf8")) }
-      : {}),
+    ...(sites ? { sites: sites.points } : {}),
   },
 };

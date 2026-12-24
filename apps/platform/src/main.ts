@@ -9,6 +9,7 @@ const app = createApp({
   live: config.live,
   ...(config.compatDir ? { compatDir: config.compatDir } : {}),
   budget: new Budget(config.budget),
+  maps: new Budget(config.maps),
 });
 serve({ fetch: app.fetch, port: config.port }, ({ port }) =>
   console.log(

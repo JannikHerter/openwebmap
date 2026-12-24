@@ -21,6 +21,12 @@ export interface AppDeps {
   upstreams: Upstreams;
   offers: Set<Offer>;
   budget: Budget;
+  /**
+   * How many maps a site may start in a day: one for each time a browser fetches the engine, so
+   * once per visitor and site until its cache forgets it. Those first views are what costs
+   * traffic (docs/research/2026-12-open-platform.md).
+   */
+  maps?: Budget;
   /** Whether other sites' routes use the live traffic. */
   live: boolean;
   /** The folder with the built layer (packages/compat); none: it isn't served. */
@@ -30,6 +36,8 @@ export interface AppDeps {
   fetch?: typeof fetch;
 }
 
+/** The big file of the layer, which a page fetches once it shows a map. */
+const ENGINE = /^engine-[\w-]+\.js$/;
 const TIMEOUT_MS = 20_000;
 const MAX_ANSWER = 5_000_000;
 
@@ -41,10 +49,11 @@ const CORS = {
   "cross-origin-resource-policy": "cross-origin",
 };
 
-const SAY: Record<Refusal, string> = {
+const SAY: Record<Refusal | "maps", string> = {
   visitor: "Too many requests from this visitor. Try again in a moment.",
   site: "This site has used its free amount for today.",
   all: "The free amount for all sites is used up for today.",
+  maps: "This site has used its free amount of maps for today.",
   blocked: "This site can't use this server. The operator's contact is in the imprint.",
 };
 
@@ -173,6 +182,17 @@ export function createApp(deps: AppDeps): Hono {
     const name = c.req.param("file");
     const file = layer?.get(name);
     if (!file) return fail(404, "not_found", "There is nothing here.");
+    if (deps.maps && ENGINE.test(name)) {
+      const client = clientKey(c.req.header("x-client-ip"), remoteOf(c));
+      const { refused, retryAfter } = deps.maps.take(siteOf(c.req.header("origin")), client, 1);
+      if (refused)
+        return fail(
+          refused === "blocked" ? 403 : 429,
+          refused,
+          SAY[refused === "site" ? "maps" : refused],
+          { "retry-after": String(retryAfter), "cache-control": "no-store" },
+        );
+    }
     const brotli = /\bbr\b/.test(c.req.header("accept-encoding") ?? "") ? file.br : undefined;
     return new Response(brotli ?? file.raw, {
       headers: {
@@ -193,7 +213,9 @@ export function createApp(deps: AppDeps): Hono {
       new Response(null, { status: 204, headers: { ...CORS, "access-control-max-age": "86400" } }),
   );
   // not reachable from outside: the gateway only passes /v1 on
-  app.get("/health", (c) => c.json({ ok: true, today: deps.budget.report() }));
+  app.get("/health", (c) =>
+    c.json({ ok: true, today: deps.budget.report(), maps: deps.maps?.report() }),
+  );
   app.notFound(() => fail(404, "not_found", "There is nothing here."));
   return app;
 }
