@@ -1,0 +1,390 @@
+//! The formats of a pack, written and read again.
+#![cfg(feature = "write")]
+
+use std::collections::{BTreeSet, HashMap};
+use std::rc::Rc;
+use std::sync::Arc;
+
+use owm_search::model::{self, Doc, House, Info, Names, dec_coord};
+use owm_search::pack::area::{self, Area};
+use owm_search::pack::houses::Sheet;
+use owm_search::pack::houses::write::{SourceHouse, sheet};
+use owm_search::pack::place::write::{FullAddress, Source, Table, put_places};
+use owm_search::pack::place::{Parts, Rare, Shared, addresses, places};
+use owm_search::pack::tree::write::{Builder, Pair, Shape, below, ends, link, pages, top};
+use owm_search::pack::tree::{self, Branch, Entry, Page, Pages};
+use owm_search::pack::words::{self, Word};
+use owm_store::{Link, Reader};
+
+fn names(list: &[(&str, &str)]) -> Names {
+    list.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
+}
+
+fn shared() -> Shared {
+    let list = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    Shared {
+        name_keys: list(&["default", "de", "fr"]),
+        extra_keys: list(&["cuisine"]),
+        kv: list(&["highway=residential", "amenity=cafe"]),
+        rare: Rare::default(),
+        countries: list(&["lu", "de"]),
+        country_terms: vec![list(&["luxemburg", "lu"]), list(&["deutschland", "de"])],
+        country_words: Arc::new(vec![list(&["luxemburg", "lu"]), list(&["deutschland", "de"])]),
+    }
+}
+
+fn sources() -> Vec<Source> {
+    let address = |city: &str, pc: Option<&str>| FullAddress {
+        parts: [Names::new(), Names::new(), names(&[("default", city)]), Names::new(), Names::new()],
+        postcode: pc.map(str::to_string),
+        country: 0,
+        more: if pc.is_some() { "minett sud".into() } else { String::new() },
+    };
+    vec![
+        Source {
+            doc: Doc {
+                lon: 61_234_560,
+                lat: 496_123_450,
+                importance: 0.25,
+                kv: 0,
+                kind: 1,
+                flags: 9,
+                country: 0,
+            },
+            info: Info {
+                n: names(&[("default", "Rue de l'Église"), ("de", "Kirchstraße")]),
+                o: "W17".into(),
+                h: Some((70_000, 12)),
+                pts: vec![[6.125, 49.625]],
+                ..Info::default()
+            },
+            address: address("Esch-sur-Alzette", Some("4001")),
+        },
+        Source {
+            doc: Doc {
+                lon: -61_000_000,
+                lat: 496_000_000,
+                importance: 0.0,
+                kv: 2,
+                kind: 8,
+                flags: 0,
+                country: 0,
+            },
+            info: Info {
+                k: "craft".into(),
+                v: "tinsmith".into(),
+                n: names(&[("default", "Café Süd")]),
+                s: Some(names(&[("default", "Grand-Rue")])),
+                hn: Some("12a".into()),
+                x: names(&[("cuisine", "coffee_shop")]),
+                e: Some([-6.1001, 49.601, -6.0999, 49.599]),
+                ..Info::default()
+            },
+            address: address("Esch-sur-Alzette", None),
+        },
+    ]
+}
+
+fn block(shared: &Shared, sources: &[Source]) -> Vec<u8> {
+    let mut table = Table::default();
+    for s in sources {
+        table.add(&s.address);
+    }
+    let list: Vec<(u32, bool, &Source)> =
+        sources.iter().enumerate().map(|(i, s)| (i as u32 * 5, i == 0, s)).collect();
+    let mut out = Vec::new();
+    table.write(&mut out, shared);
+    put_places(&mut out, shared, &list, |a| table.id(a));
+    out
+}
+
+#[test]
+fn places_come_back_as_they_were() {
+    let (shared, sources) = (shared(), sources());
+    let bytes = block(&shared, &sources);
+    let mut r = Reader(&bytes);
+    let mut parts = Parts::default();
+    let table = addresses(&mut r, &shared).unwrap();
+    let back = places(&mut r, &shared, 100, &table).unwrap();
+    assert!(r.0.is_empty());
+    for (i, (p, s)) in back.iter().zip(&sources).enumerate() {
+        assert_eq!((p.id, p.primary), (100 + i as u32 * 5, i == 0));
+        assert_eq!(p.doc, s.doc);
+        let info = p.info(&shared, &mut parts).unwrap();
+        assert_eq!((&info.n, &info.s, &info.hn), (&s.info.n, &s.info.s, &s.info.hn));
+        assert_eq!((&info.o, &info.x, info.h, &info.pts), (&s.info.o, &s.info.x, s.info.h, &s.info.pts));
+        assert_eq!(info.pc, s.address.postcode);
+        assert_eq!(info.cc, "LU");
+        // (the second one's kind isn't in the shared table)
+        assert_eq!((&*info.k, &*info.v), [("highway", "residential"), ("craft", "tinsmith")][i]);
+        assert_eq!(parts.get(info.a[2]), Some(&s.address.parts[2]));
+        match (info.e, s.info.e) {
+            (Some(a), Some(b)) => assert!(a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-6)),
+            (a, b) => assert_eq!(a, b),
+        }
+    }
+    assert_eq!(back[0].info(&shared, &mut parts).unwrap().r, ["4001", "esch sur alzette", "lu", "luxemburg"]);
+    // found by its names, in one word too, and by its address
+    assert!(
+        back[0].named("eglise", false)
+            && back[0].named("kirchstr", true)
+            && !back[0].named("kirchstr", false)
+    );
+    assert!(back[0].addressed("esch", false) && back[0].addressed("4001", false));
+    // … and by words that no answer shows
+    assert!(back[0].addressed("minett", false) && back[0].addressed("sud", false));
+    // ("ue" is folded to "u", as in "Muenchen")
+    assert!(back[1].addressed("grandru", false) && !back[1].named("grandru", true));
+}
+
+#[test]
+fn damaged_places_dont_panic() {
+    let (shared, sources) = (shared(), sources());
+    let bytes = block(&shared, &sources);
+    for i in 0..bytes.len() {
+        for v in [0, 1, 0x7F, 0x80, 0xFF] {
+            let mut b = bytes.clone();
+            b[i] = v;
+            for b in [&b[..], &b[..i]] {
+                let mut r = Reader(b);
+                if let Some(t) = addresses(&mut r, &shared) {
+                    for p in places(&mut r, &shared, 100, &t).unwrap_or_default() {
+                        let _ = (p.named("a", true), p.addressed("a", true));
+                        let _ = p.info(&shared, &mut Parts::default());
+                    }
+                }
+                let _ = Sheet::parse(b, &shared);
+                let _ = Page::parse(b);
+                let _ = words::parse(b);
+            }
+        }
+    }
+}
+
+#[test]
+fn houses_come_back_as_they_were() {
+    let shared = shared();
+    let house = |number: &str, osm: u64, pc: Option<&str>, own: &str| SourceHouse {
+        house: House {
+            lon: 61_000_000 + osm as i32 % 1000 * 10,
+            lat: 496_000_000 - osm as i32 % 777 * 10,
+            osm,
+            number: number.into(),
+            postcode: pc.map(str::to_string),
+            street: 0,
+        },
+        parts: [if own.is_empty() { Names::new() } else { names(&[("default", own)]) }, Names::new()],
+    };
+    let a = [
+        house("1", 2 << 62 | 11_000_000_123, Some("4001"), ""),
+        house("12 A", 1 << 62 | 5, None, "Lallange"),
+        house("2", 2 << 62 | 11_000_000_001, Some("4002"), ""),
+        house("3", model::HN_DOC | 42, None, ""),
+        house("4", 0, None, ""),
+    ];
+    let b = [house("7", 3 << 62 | 9, Some("4001"), "Lallange")];
+    let bytes = sheet(&[(900, &a), (17, &b)], &shared);
+    let s = Sheet::parse(&bytes, &shared).unwrap();
+    let all: Vec<&SourceHouse> = a.iter().chain(&b).collect();
+    assert_eq!(s.houses.len(), 6);
+    for (i, (h, w)) in s.houses.iter().zip(all).enumerate() {
+        assert_eq!(*h, House { street: if i < 5 { 900 } else { 17 }, ..w.house.clone() });
+        assert_eq!(s.parts(i).0.unwrap_or_default(), w.parts[0]);
+        assert_eq!(s.parts(i).1, None);
+    }
+    assert_eq!(s.numbers[1], "12a");
+}
+
+#[test]
+fn areas_are_what_the_lines_cut() {
+    let mut out = Vec::new();
+    let all = [-20_000, 0, 60_000, 100_000];
+    area::write::put_all(&mut out, all, true);
+    let link = |len| Link { at: 0, len, crc: 7 };
+    let one = Area {
+        bounds: [-20_000, 0, 11_000, 100_000],
+        places: 5,
+        country: 3,
+        header: link(10),
+        top: link(6),
+        ..Area::default()
+    };
+    let two = Area {
+        bounds: [11_000, 0, 60_000, 4_000],
+        first_id: 5,
+        places: 2,
+        border: true,
+        header: link(20),
+        ..one
+    };
+    let three =
+        Area { bounds: [11_000, 4_000, 60_000, 100_000], first_id: 7, places: 1, header: link(1), ..one };
+    area::write::put_line(&mut out, all, 0, 11_000);
+    area::write::put_area(&mut out, &one, 1000);
+    area::write::put_line(&mut out, [11_000, 0, 60_000, 100_000], 1, 4_000);
+    area::write::put_area(&mut out, &two, 50);
+    area::write::put_area(&mut out, &three, 60);
+    let back = area::areas(&mut Reader(&out)).unwrap();
+    let at = |a: Area, at| {
+        let top = Link { at: at + a.header.len as u64, ..a.top };
+        Area { header: Link { at, ..a.header }, top, ..a }
+    };
+    assert_eq!(back, [at(one, 0), at(two, 1000), at(three, 1050)]);
+    // damaged: no endless cutting, no crash
+    for i in 0..out.len() {
+        for v in [0, 1, 2, 0x7F, 0x80, 0xFF] {
+            let mut b = out.clone();
+            b[i] = v;
+            let _ = area::areas(&mut Reader(&b));
+        }
+    }
+    let words = ["esch", "eschdorf", "łódź", "łódzka"];
+    assert_eq!(area::vocabulary(&area::write::vocabulary(&words)).unwrap(), words);
+    assert_eq!([-1001, -1000, -999, 0, 1].map(area::write::line), [-1000, -1000, 0, 0, 1000]);
+}
+
+#[test]
+fn address_words() {
+    let list = vec![
+        Word { word: "esch".into(), places: 900, areas: vec![(0, 9), (3, 1), (400, 15)], cut: false },
+        Word { word: "eschdorf".into(), places: 1, areas: vec![(7, 0)], cut: false },
+        Word { word: "luxemburg".into(), places: 90_000, areas: Vec::new(), cut: true },
+    ];
+    assert_eq!(words::parse(&words::write(&list)), Some(list));
+}
+
+/// Words with many places, long common starts and letters of several bytes.
+fn pairs() -> (Vec<String>, Vec<Pair>) {
+    let mut seed = 7u32;
+    let mut next = |n: u32| {
+        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        (seed >> 8) % n
+    };
+    let letters = ["a", "b", "ł", "haupt"];
+    let mut list: Vec<(String, u32)> = Vec::new();
+    for place in 0..3000 {
+        for _ in 0..1 + next(3) {
+            let mut w = String::new();
+            for _ in 0..1 + next(5) {
+                w.push_str(letters[(next(4) * next(4) / 3) as usize]);
+            }
+            list.push((w, place));
+        }
+        if place % 3 == 0 {
+            list.push(("haupt".into(), place));
+        }
+    }
+    let words: Vec<String> = list.iter().map(|l| l.0.clone()).collect::<BTreeSet<_>>().into_iter().collect();
+    let mut pairs: Vec<Pair> =
+        list.iter().map(|(w, p)| (words.binary_search(w).unwrap() as u32, *p)).collect();
+    pairs.sort_unstable();
+    pairs.dedup();
+    (words, pairs)
+}
+
+#[test]
+fn the_tree_finds_what_a_look_at_every_word_finds() {
+    let (words, pairs) = pairs();
+    // less important with a higher number, many alike
+    let rank = |p: u32| (p / 10) as u64 * 10_000 + p as u64;
+    let place_at = |p: u32| ((p * 7919 % 3000) as i32 * 100_000, (p * 104_729 % 2900) as i32 * 100_000);
+    for (flat, leaf, part, word) in [(0, 20, 30, 100_000), (300, 20, 30, 100_000), (300, 128, 128, 300)] {
+        let shape = Shape { node: 64, flat, leaf, part, word };
+        let mut b = Builder::build(&words, shape, &rank, &place_at, pairs.clone());
+        assert!(b.entries.windows(2).all(|e| e[0].key < e[1].key));
+        // the last block first, as in the file; `below`: what each block says is below it
+        let ends = ends(&b.entries);
+        let (mut at, mut block_at) = (0u64, HashMap::new());
+        let mut below_of: HashMap<u64, Vec<u8>> = HashMap::new();
+        for i in (0..b.entries.len()).rev() {
+            below_of.insert(at, below(&b.entries, &ends, i, at));
+            let len = 1000 + i as u32 * 37 % 3000;
+            link(&mut b.entries, &ends, i, Link { at, len, crc: 0 });
+            block_at.insert(at, i);
+            at += len as u64;
+        }
+        let root = top(&b.entries, 2);
+        assert_eq!(root.iter().map(|e| e.key.as_str()).collect::<Vec<_>>(), ["a", "h"]);
+        let pages: Vec<(String, Page)> = pages(&b.entries, 400)
+            .into_iter()
+            .map(|(k, p)| {
+                let back = Page::parse(&p.write()).unwrap();
+                assert_eq!((&back.above, &back.entries), (&p.above, &p.entries));
+                (k, back)
+            })
+            .collect();
+        let index = Pages(pages.iter().map(|(k, _)| (k.clone(), Link::default())).collect());
+        let mut asked: BTreeSet<&str> = words.iter().map(String::as_str).collect();
+        for w in &words {
+            asked.extend(w.char_indices().skip(1).map(|(i, _)| &w[..i]));
+        }
+        asked.insert("zzz");
+        asked.insert("hauptx");
+        let (mut by_nodes, mut large, mut cells) = (0, 0, 0);
+        for word in asked {
+            for prefix in [false, true] {
+                let fits = |w: &str| w == word || prefix && w.starts_with(word);
+                let mut want: Vec<u32> =
+                    pairs.iter().filter(|p| fits(&words[p.0 as usize])).map(|p| p.1).collect();
+                want.sort_unstable();
+                want.dedup();
+                let (i, more) = index.of_word(word).unwrap();
+                let mut found = pages[i].1.branch(word, prefix);
+                let is_large = prefix && found.is_large(word);
+                for (_, page) in pages[i + 1..].iter().take(if prefix && !is_large { more } else { 0 }) {
+                    found.go_on(page.branch(word, prefix));
+                }
+                // a part's places are where it says
+                for e in &found.below {
+                    for p in &b.blocks[block_at[&e.link.at]] {
+                        let (lon, lat) = place_at(*p);
+                        let km = e.distance(dec_coord(lon), dec_coord(lat));
+                        assert!(km.is_none_or(|km| km == 0.0), "{word:?} {km:?}");
+                        cells += km.is_some() as usize;
+                    }
+                }
+                // the nodes say the same as the pages, with all of them loaded
+                let load =
+                    |e: &Entry| Ok::<_, ()>(Some(Rc::new(tree::below(e, &below_of[&e.link.at]).unwrap())));
+                if let Some(b) = Branch::from_nodes(Rc::new(root.clone()), word, prefix, load).unwrap() {
+                    assert_eq!(b, found, "{word:?} {prefix}");
+                    by_nodes += 1;
+                }
+                let of = |entries: &[Entry]| -> BTreeSet<u32> {
+                    let places = entries.iter().flat_map(|e| &b.blocks[block_at[&e.link.at]]).copied();
+                    // (as the reader does: by the place's own words)
+                    places.filter(|p| want.binary_search(p).is_ok()).collect()
+                };
+                let mut all = of(&found.chain);
+                // the best known ones are in the nodes
+                let own_node = found.chain.last().is_some_and(|e| e.key == word);
+                if prefix && own_node {
+                    let best: Vec<u32> = want.iter().copied().take(64).collect();
+                    // (a place may have two words that start alike: fewer places than pairs)
+                    assert!(best[..best.len().min(20)].iter().all(|p| all.contains(p)), "{word}");
+                }
+                all.extend(of(&found.below));
+                if found.complete {
+                    assert_eq!(all, want.iter().copied().collect(), "{word:?} {prefix}");
+                } else {
+                    // some words have too many places for the second shape, some prefixes too much below
+                    assert!(shape.word == 300 || is_large);
+                }
+                large += is_large as usize;
+                if let Some(n) = found.pairs {
+                    let all = pairs.iter().filter(|p| fits(&words[p.0 as usize])).count();
+                    assert_eq!(n as usize, all, "{word:?} {prefix}");
+                }
+                if own_node && !is_large {
+                    assert_eq!(
+                        found.bytes,
+                        found.below.iter().map(|e| e.link.len as u64).sum::<u64>(),
+                        "{word:?}"
+                    );
+                }
+            }
+        }
+        // (one-letter words' own blocks aren't in the root's list, but in the node's)
+        assert!(by_nodes > 500 && large > 0 && (part > 100 || cells > 1000), "{by_nodes} {large} {cells}");
+    }
+}

@@ -1,0 +1,81 @@
+//! Requests to a pack as jobs: what the engine's interface runs on a device.
+
+use std::cell::{Cell, OnceCell, RefCell};
+use std::rc::Rc;
+
+use owm_store::{Job, PackId, Step, Stop, Store};
+
+use super::{Limits, Pack, Searcher, Session};
+
+/// A search pack, opened by the first request that needs it.
+#[derive(Clone)]
+pub struct SearchPack {
+    id: PackId,
+    limits: Limits,
+    pack: Rc<OnceCell<Pack>>,
+}
+
+impl SearchPack {
+    pub fn new(id: PackId, limits: Limits) -> SearchPack {
+        SearchPack { id, limits, pack: Rc::default() }
+    }
+
+    /// A request as the server gets it: `/api`, `/reverse`, and what stands after the "?".
+    pub fn request(&self, path: &str, query: &str) -> Request {
+        let (path, query) = (path.to_string(), query.to_string());
+        Request { pack: self.clone(), path, query, session: Session::default(), work: 0 }
+    }
+}
+
+/// One request. It keeps what it has unpacked until it has its answer.
+pub struct Request {
+    pack: SearchPack,
+    path: String,
+    query: String,
+    session: Session,
+    work: u64,
+}
+
+impl Request {
+    /// Places and points the last step looked at (`Limits::work`).
+    pub fn work(&self) -> u64 {
+        self.work
+    }
+
+    fn answer(&mut self, store: &Store) -> Result<(u16, String), Stop> {
+        let pack = match self.pack.pack.get() {
+            Some(p) => p,
+            None => {
+                let mut p = Pack::open(store, self.pack.id)?;
+                p.limits = self.pack.limits;
+                self.pack.pack.get_or_init(|| p)
+            }
+        };
+        let session = RefCell::new(std::mem::take(&mut self.session));
+        let searcher = Searcher {
+            pack,
+            store,
+            session,
+            center: Cell::new(None),
+            guess: Cell::new(None),
+            work: Cell::new(0),
+        };
+        let answer = searcher.route(&self.path, &self.query);
+        self.work = searcher.work.get();
+        self.session = searcher.session.into_inner();
+        Ok(answer?.unwrap_or_else(|| (404, "{}".into())))
+    }
+}
+
+impl Job for Request {
+    /// the HTTP status and the body, as the server would answer
+    type Out = (u16, String);
+
+    fn step(&mut self, store: &Store) -> Step<Self::Out> {
+        match self.answer(store) {
+            Ok(a) => Step::Done(a),
+            Err(Stop::Miss) => Step::Load,
+            Err(Stop::Damaged) => Step::Failed,
+        }
+    }
+}
