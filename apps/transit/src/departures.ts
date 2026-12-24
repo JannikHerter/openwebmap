@@ -100,8 +100,8 @@ interface Listing {
 }
 
 function listing(row: StopTime): Listing | undefined {
-  // "009561" in DELFI's file, "9561" in SNCF's. Slovenia's has it in the line's name: "EC 114"
-  const number = (row.tripShortName || row.routeShortName)?.match(/(?:^|\D)0*([1-9]\d*)$/)?.[1];
+  // "009561" in DELFI's file, "9561" in SNCF's
+  const number = row.tripShortName?.match(/(?:^|\D)0*([1-9]\d*)$/)?.[1];
   const far = LONG_DISTANCE.has(row.mode);
   // a regional train's number has more digits: "3" is a line's
   if (!number || !(far || (REGIONAL.has(row.mode) && number.length > 2))) return;
