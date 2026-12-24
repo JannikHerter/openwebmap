@@ -1,20 +1,16 @@
-// Which relations are read, the shapes they and ways get, and the longest line that counts are ported from
-// Nominatim 5.3.3 (https://nominatim.org), lib-lua/themes/nominatim/init.lua, licensed under the Apache License,
+// The shapes that ways and relations get are ported from Nominatim 5.3.3 (https://nominatim.org), lib-lua/themes/nominatim/init.lua, licensed under the Apache License,
 // Version 2.0 (see LICENSE-APACHE; Nominatim's README says so, the file doesn't):
 // Copyright (C) 2025 by the Nominatim developer community. For a full list of authors see its git log.
 // Changed: another language, and it reads OSM's files itself instead of being called by osm2pgsql.
-//! Which OSM objects are places, and their shapes: the first of the files between the programs.
+//! An extract of OSM, brought up to date with change files, and the shapes of its objects.
 
 use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use owm_living::model::{Kind, Node, Object, Pos, Relation, Tags, Way};
+use owm_living::model::{Kind, Node, Object, Pos, Relation, Way};
 use owm_living::osc::{self, Change};
 use owm_living::pbf;
-use serde_json::{Value, json};
-
-use crate::tags;
 
 /// One region's objects, as they are after all changes.
 #[derive(Default)]
@@ -203,108 +199,6 @@ pub fn joined(mut lines: Vec<Vec<Pos>>) -> Vec<Vec<Pos>> {
     }
     out.sort();
     out
-}
-
-fn points(line: &[Pos]) -> Value {
-    line.iter().map(|p| json!([p.lon, p.lat])).collect()
-}
-
-fn lines(all: &[Vec<Pos>]) -> Value {
-    all.iter().map(|l| points(l)).collect()
-}
-
-fn degrees(line: &[Pos]) -> f64 {
-    line.windows(2)
-        .map(|s| (s[0].lon as f64 - s[1].lon as f64).hypot(s[0].lat as f64 - s[1].lat as f64) / 1e7)
-        .sum()
-}
-
-fn places(id: &str, tags: &Tags, way: bool, relation: bool, shape: impl Fn() -> Option<Value>) -> Vec<Value> {
-    let found = tags::read(tags.iter(), way, relation);
-    let postcode = found.postcode_area.as_ref().or(found.postcode_point.as_ref());
-    if found.rows.is_empty() && postcode.is_none() && found.interpolation.is_none() {
-        return vec![];
-    }
-    let Some(shape) = shape() else { return vec![] };
-    let mut out = vec![];
-    if let Some((value, address)) = &found.interpolation {
-        out.push(
-            json!({"is": "interpolation", "id": id, "value": value, "address": address, "shape": shape}),
-        );
-    }
-    if let Some(p) = postcode {
-        let area = found.postcode_area.is_some();
-        out.push(json!({"is": "postcode", "id": id, "postcode": p, "area": area, "shape": shape}));
-    }
-    for r in found.rows {
-        let mut one = json!({
-            "is": "place", "id": format!("{id}/{}", r.key), "key": r.key, "value": r.value, "name": r.name,
-            "address": r.address, "extra": r.extra, "shape": shape,
-        });
-        if found.admin_level != 15 {
-            one["admin_level"] = found.admin_level.into();
-        }
-        out.push(one);
-    }
-    out
-}
-
-pub fn run(region: &Region, mut each: impl FnMut(Value) -> io::Result<()>) -> io::Result<()> {
-    let mut ids: Vec<i64> = region.tagged.keys().copied().collect();
-    ids.sort_unstable();
-    for id in ids {
-        let n = &region.tagged[&id];
-        let shape = || Some(json!({"point": [n.pos.lon, n.pos.lat]}));
-        places(&format!("N{id}"), &n.tags, false, false, shape).into_iter().try_for_each(&mut each)?;
-    }
-    let mut ids: Vec<i64> = region.ways.keys().copied().collect();
-    ids.sort_unstable();
-    for id in ids {
-        let w = &region.ways[&id];
-        let shape = || {
-            let line = region.line(w)?;
-            if region.is_ring(w, &line) {
-                return Some(json!({"area": lines(&[line])}));
-            }
-            (degrees(&line) <= 30.0).then(|| json!({"line": lines(&[line])}))
-        };
-        places(&format!("W{id}"), &w.tags, true, false, shape).into_iter().try_for_each(&mut each)?;
-    }
-    let mut ids: Vec<i64> = region.relations.keys().copied().collect();
-    ids.sort_unstable();
-    for id in ids {
-        let r = &region.relations[&id];
-        let name = format!("R{id}");
-        let of = |role: &str, kinds: &[Kind]| -> Vec<String> {
-            let all = r.members.iter().filter(|m| m.role == role && kinds.contains(&m.object.kind));
-            all.map(|m| format!("{}{}", ["N", "W", "R"][m.object.kind as usize], m.object.id)).collect()
-        };
-        match r.tags.get("type") {
-            Some("associatedStreet") => {
-                let streets = of("street", &[Kind::Way, Kind::Relation]);
-                if !streets.is_empty() {
-                    let houses = of("house", &[Kind::Node, Kind::Way, Kind::Relation]);
-                    each(json!({"is": "street", "id": name, "streets": streets, "houses": houses}))?;
-                }
-            }
-            Some("multipolygon" | "boundary") => {
-                let shape = || {
-                    let all = if region.has_gaps(r) { None } else { rings(region.lines(r)) };
-                    Some(json!({"area": lines(&all?)}))
-                };
-                places(&name, &r.tags, false, true, shape).into_iter().try_for_each(&mut each)?;
-            }
-            Some("waterway") => {
-                let shape = || {
-                    let all = region.lines(r);
-                    (!all.is_empty()).then(|| json!({"line": lines(&joined(all))}))
-                };
-                places(&name, &r.tags, false, true, shape).into_iter().try_for_each(&mut each)?;
-            }
-            _ => {}
-        }
-    }
-    Ok(())
 }
 
 #[cfg(test)]

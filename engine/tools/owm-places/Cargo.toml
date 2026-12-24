@@ -12,6 +12,5 @@ publish.workspace = true
 owm-living = { path = "../owm-living" }
 # which street, town and postcode a place belongs to
 owm-address = { path = "../../crates/owm-address" }
-# reads and writes the files between the programs
-serde = { version = "1", features = ["derive"] }
+# reads and writes dumps
 serde_json = "1"

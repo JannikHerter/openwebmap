@@ -176,7 +176,6 @@ version = "0.1.0"
 dependencies = [
  "owm-address",
  "owm-living",
- "serde",
  "serde_json",
 ]
 

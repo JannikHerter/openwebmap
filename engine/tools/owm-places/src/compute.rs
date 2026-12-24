@@ -1,4 +1,7 @@
-//! From OSM to records in one go, with the address rules of `owm-address`.
+// Which relations are read is ported from Nominatim 5.3.3 (https://nominatim.org), lib-lua/themes/nominatim/init.lua,
+// licensed under the Apache License, Version 2.0 (see LICENSE-APACHE; Nominatim's README says so, the file doesn't):
+// Copyright (C) 2025 by the Nominatim developer community. For a full list of authors see its git log.
+//! From OSM to a dump in one go, with the address rules of `owm-address`.
 
 use std::collections::HashMap;
 use std::io;
@@ -9,12 +12,12 @@ use owm_address::geo::Spot;
 use owm_address::thing::{self, Group, Id, Shape, Thing};
 use owm_address::{Answer, Evidence, Named};
 use owm_living::cell::World;
-use owm_living::model::{Kind, ObjId, Pos, Tags};
-use serde_json::Value;
+use owm_living::model::{Kind, ObjId, Pos, Relation, Tags};
+use serde_json::{Value, json};
 
 use crate::extract::{Region, joined, rings};
-use crate::records::{Head, Parts};
-use crate::tags;
+use crate::records::{Head, Parts, country};
+use crate::{importance, middle, tags};
 
 fn spot(p: &Pos) -> Spot {
     let w = World::from(*p);
@@ -64,32 +67,29 @@ fn part(role: &Role) -> &'static str {
 /// An object with all that is asked and written about it.
 struct Object {
     thing: Thing,
-    /// the middle of its bounds
-    center: (i32, i32),
+    center: Pos,
+    bounds: (Pos, Pos),
+    admin_level: i16,
     rows: Vec<tags::Row>,
 }
 
 fn object(id: Id, all: &Tags, lines: Vec<Vec<Pos>>, area: bool) -> Option<Object> {
     let (way, relation) = (matches!(id, Id::Way(_)), matches!(id, Id::Relation(_)));
-    let mut rows = tags::read(all.iter(), way, relation).rows;
+    let tags::Found { admin_level, mut rows, .. } = tags::read(all.iter(), way, relation);
     // a way is only a piece of a border, the border is the relation
     rows.retain(|r| relation || r.key != "boundary");
     let tags = thing::Tags::new(all.iter());
     if rows.is_empty() && !thing::uses(&tags).any() {
         return None;
     }
-    let points = || lines.iter().flatten();
-    let middle = |of: fn(&Pos) -> i32| {
-        let (low, high) = (points().map(of).min()?, points().map(of).max()?);
-        Some(((low as i64 + high as i64) / 2) as i32)
-    };
-    let center = (middle(|p| p.lon)?, middle(|p| p.lat)?);
+    let bounds = middle::bounds(&lines)?;
+    let center = if area { middle::of_area(&lines)? } else { middle::of_lines(&lines)? };
     let shape = match id {
-        Id::Node(_) => Shape::Point(spot(points().next()?)),
+        Id::Node(_) => Shape::Point(spot(&bounds.0)),
         _ if area => Shape::Area(spots(&lines)),
         _ => Shape::Lines(spots(&lines)),
     };
-    Some(Object { thing: Thing { id, tags, shape }.settle(), center, rows })
+    Some(Object { thing: Thing { id, tags, shape }.settle(), center, bounds, admin_level, rows })
 }
 
 fn collect(region: &Region) -> (Vec<Object>, Vec<Group>) {
@@ -127,34 +127,41 @@ fn collect(region: &Region) -> (Vec<Object>, Vec<Group>) {
     (all, groups)
 }
 
-fn named(tags: Option<&thing::Tags>) -> tags::Tags {
-    tags.into_iter().flat_map(|t| t.iter()).map(|(k, v)| (k.to_string(), v.to_string())).collect()
-}
-
 fn parts(answer: &Answer, own: Id, by_id: &HashMap<Id, &thing::Tags>) -> Parts {
     let what = word(answer.kind);
     let mut parts = Parts::default();
-    let names = |n: &Named| match n {
-        Named::Object(id) => named(by_id.get(id).copied()),
-        Named::Text(text) => tags::Tags::from([("name".to_string(), text.clone())]),
+    // the tags of an object, or a name that is only written somewhere
+    let mut add = |kind: &str, object: Option<Id>, name: Option<&str>| {
+        let tags = object.and_then(|o| by_id.get(&o)).into_iter().flat_map(|t| t.iter());
+        // (of two that are the same the last counts)
+        parts.add(what, kind, &tags.chain(name.map(|n| ("name", n))).collect::<Vec<_>>());
     };
     if let Some((street, _)) = &answer.street {
-        let mut all = named(street.road.and_then(|r| by_id.get(&r).copied()));
-        all.insert("name".into(), street.name.clone());
-        parts.add(what, "street", &all);
+        add("street", street.road, Some(&street.name));
     }
     let town = answer.town.iter().map(|(n, _)| ("city", n));
     for (kind, n) in town.clone().chain(answer.parts.iter().map(|(r, n)| (part(r), n))) {
         // (the town can be one of the parts, and an object isn't a part of itself)
         let again = kind == "city" && town.clone().any(|(_, t)| t == n && !std::ptr::eq(t, n));
         if *n != Named::Object(own) && !again {
-            parts.add(what, kind, &names(n));
+            match n {
+                Named::Object(id) => add(kind, Some(*id), None),
+                Named::Text(text) => add(kind, None, Some(text)),
+            }
         }
     }
     parts
 }
 
-/// All records of an object.
+fn object_id(id: Id) -> (&'static str, i64) {
+    match id {
+        Id::Node(n) => ("N", n),
+        Id::Way(n) => ("W", n),
+        Id::Relation(n) => ("R", n),
+    }
+}
+
+/// The lines of an object: one for each of its main tags.
 fn records(
     o: &Object,
     evidence: &Evidence,
@@ -166,22 +173,34 @@ fn records(
     let parts = parts(&answer, o.thing.id, by_id);
     let mut rows: Vec<&tags::Row> = o.rows.iter().collect();
     rows.sort_by(|a, b| (&a.key, &a.value).cmp(&(&b.key, &b.value)));
-    let mut out = vec![];
-    for row in rows {
+    let line = |row| {
         let head = Head {
-            id: &format!("{}/{}", o.thing.id, row.key),
+            object: object_id(o.thing.id),
+            row,
+            admin_level: o.admin_level,
             kind: word(answer.kind),
-            center: o.center,
-            name: &row.name,
-            country: Some(&answer.country),
+            country: &answer.country,
             postcode: answer.postcode.as_ref().map(|p| &*p.0),
+            importance: importance::of(word(answer.kind)),
+            center: o.center,
+            bounds: o.bounds,
+            parts: &parts,
         };
-        out.extend(answer.numbers.iter().map(|n| head.record(Some(n), &parts, None)));
-        if answer.numbers.is_empty() && row.name.keys().any(|k| k.contains("name")) {
-            out.push(head.record(None, &parts, None));
-        }
-    }
-    out
+        head.line(&answer.numbers)
+    };
+    rows.into_iter().filter_map(line).collect()
+}
+
+/// The names of the countries whose borders are here, whole or not.
+fn countries(region: &Region) -> Value {
+    let mut all: Vec<_> = region.relations.values().filter(|r| r.tags.get("admin_level") == Some("2")).collect();
+    all.sort_by_key(|r| r.id);
+    let code = |t: &Tags| Some(t.get("ISO3166-1:alpha2").or(t.get("ISO3166-1"))?.to_string());
+    let line = |r: &&Relation| {
+        let code = code(&r.tags).filter(|c| c.len() == 2 && r.tags.get("boundary") == Some("administrative"))?;
+        Some(country(&code, r.tags.iter()))
+    };
+    json!({"type": "CountryInfo", "content": all.iter().filter_map(line).collect::<Vec<_>>()})
 }
 
 /// `home`: the country of what lies in no country's border. Empty if the extract has the border of its country.
@@ -193,6 +212,8 @@ pub fn run(region: &Region, home: &str, mut each: impl FnMut(Value) -> io::Resul
     let useful = all.iter().map(|o| &o.thing).filter(|t| thing::uses(&t.tags).any());
     let evidence = Evidence::new(useful, &groups);
     took("evidence");
+    each(json!({"type": "NominatimDumpFile", "content": {"version": "0.1.0", "generator": "owm-places"}}))?;
+    each(countries(region))?;
     let by_id: HashMap<Id, &thing::Tags> = all.iter().map(|o| (o.thing.id, &o.thing.tags)).collect();
     let rules = Rules::default();
     let asked: Vec<&Object> = all.iter().filter(|o| !o.rows.is_empty()).collect();
