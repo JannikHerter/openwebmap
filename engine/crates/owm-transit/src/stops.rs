@@ -5,6 +5,9 @@ use owm_store::Reader;
 /// Stops per block.
 pub const STOPS: u32 = 256;
 
+/// Longest name in bytes. Each one may repeat the one before it, so a few damaged bytes could ask for gigabytes.
+const NAME: usize = 1000;
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Stop {
     pub name: String,
@@ -68,6 +71,9 @@ pub fn read(bytes: &[u8]) -> Option<Vec<Stop>> {
         let more = r.count()?;
         let more = std::str::from_utf8(r.take(more)?).ok()?;
         last.name = format!("{}{more}", last.name.get(..same)?);
+        if last.name.len() > NAME {
+            return None;
+        }
         let n = r.count()?;
         last.platform = std::str::from_utf8(r.take(n)?).ok()?.into();
         out.push(last.clone());
@@ -91,12 +97,18 @@ pub fn write(stops: &[Stop]) -> Vec<u8> {
             put_varint(&mut out, zigzag(a as i64 - b as i64));
         }
         put_varint(&mut out, s.classes as u64);
-        let mut same = s.name.bytes().zip(last.name.bytes()).take_while(|(a, b)| a == b).count();
-        while !s.name.is_char_boundary(same) {
-            same -= 1;
-        }
+        let up_to = |mut i: usize| {
+            while !s.name.is_char_boundary(i) {
+                i -= 1;
+            }
+            i
+        };
+        let end = up_to(s.name.len().min(NAME));
+        let same =
+            s.name[..end].bytes().zip(last.name.bytes().take(NAME)).take_while(|(a, b)| a == b).count();
+        let same = up_to(same);
         put_varint(&mut out, same as u64);
-        for text in [&s.name[same..], &s.platform] {
+        for text in [&s.name[same..end], &s.platform] {
             put_varint(&mut out, text.len() as u64);
             out.extend_from_slice(text.as_bytes());
         }

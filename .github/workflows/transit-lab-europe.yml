@@ -38,11 +38,13 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: work/feeds
-          key: transit-europe-1-${{ env.FIRST }}-${{ env.DAYS }}-${{ hashFiles('engine/tools/transit-build/src/gtfs.rs', 'engine/tools/transit-build/src/seated.rs', 'engine/tools/transit-build/src/cache.rs', 'engine/tools/transit-build/src/model.rs') }}
+          # v3: VERSION in cache.rs
+          key: transit-europe-v3-${{ env.FIRST }}-${{ env.DAYS }}
+          restore-keys: transit-europe-1-${{ env.FIRST }}-${{ env.DAYS }}-
       - name: Build the programs
         run: cargo build --release --manifest-path engine/Cargo.toml -p transit-build -p transit-ask
       - name: Read the feeds
-        if: steps.read.outputs.cache-hit != 'true'
+        if: steps.read.outputs.cache-matched-key == ''
         run: |
           df -h .
           export TRANSIT_COUNTRIES

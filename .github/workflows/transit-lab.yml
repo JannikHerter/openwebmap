@@ -45,11 +45,13 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: work/feeds
-          key: transit-lab-3-${{ env.FIRST }}-${{ env.DAYS }}-${{ hashFiles('engine/tools/transit-build/src/gtfs.rs', 'engine/tools/transit-build/src/seated.rs', 'engine/tools/transit-build/src/cache.rs', 'engine/tools/transit-build/src/model.rs') }}
+          # v3: VERSION in cache.rs
+          key: transit-lab-v3-${{ env.FIRST }}-${{ env.DAYS }}
+          restore-keys: transit-lab-3-${{ env.FIRST }}-${{ env.DAYS }}-
       - name: Build the programs
         run: cargo build --release --manifest-path engine/Cargo.toml -p transit-build -p transit-ask
       - name: Read the feeds
-        if: steps.read.outputs.cache-hit != 'true'
+        if: steps.read.outputs.cache-matched-key == ''
         run: |
           df -h .
           for id in $FEEDS; do
@@ -78,13 +80,13 @@ jobs:
           key: ${{ steps.needs.outputs.cache-primary-key }}
       # today's engine on the same files: the judge. Its image comes from the cache of transit-import.yml
       - id: motis
-        if: steps.read.outputs.cache-hit != 'true'
+        if: steps.read.outputs.cache-matched-key == ''
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: motis.tar
           key: transit-motis-${{ hashFiles('scripts/data/build-transit-motis.sh', 'scripts/data/transit-motis/*.patch') }}
       - name: Ask MOTIS
-        if: steps.read.outputs.cache-hit != 'true'
+        if: steps.read.outputs.cache-matched-key == ''
         env:
           MOTIS_IMAGE: localhost/openwebmap-motis:2.11.4-mmap
           TRANSIT_IMPORT_MEM: none

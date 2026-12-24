@@ -1,6 +1,7 @@
 //! Writes the pack: one block per cell and level with what people need who only pass through.
 
 use std::collections::{BTreeMap, HashMap};
+use std::hash::{Hash, Hasher};
 use std::io::{self, Write};
 use std::path::Path;
 
@@ -45,10 +46,17 @@ impl Need {
         Need((0..tt.patterns.len() as u32).map(|p| need.get(&like(tt, p)).cloned()).collect())
     }
 
-    /// What `make` says, or what it said the last time: precomputing a day takes longest of all.
-    pub fn kept(file: &Path, tt: &Timetable, make: impl FnOnce() -> Need) -> Need {
-        if let Ok(bytes) = std::fs::read(file) {
-            let mut rest = &bytes[..];
+    /// What `make` says, or what it said the last time about the same: precomputing a day takes longest of all.
+    pub fn kept(
+        file: &Path,
+        tt: &Timetable,
+        walks: &Walks,
+        cells: &Cells,
+        make: impl FnOnce() -> Need,
+    ) -> Need {
+        let about = about(tt, walks, cells).to_le_bytes();
+        let bytes = std::fs::read(file).unwrap_or_default();
+        if let Some(mut rest) = bytes.strip_prefix(&about) {
             let mut take = |n: usize| {
                 let (a, b) = rest.split_at(n);
                 rest = b;
@@ -61,7 +69,7 @@ impl Need {
             return Need(tt.patterns.iter().map(one).collect());
         }
         let need = make();
-        let mut out = Vec::new();
+        let mut out = about.to_vec();
         for n in &need.0 {
             out.push(n.is_some() as u8);
             out.extend(n.iter().flatten().flat_map(|n| [n.0, n.1]));
@@ -154,6 +162,20 @@ impl Need {
     }
 }
 
+/// Tells apart what needs were worked out for.
+fn about(tt: &Timetable, walks: &Walks, cells: &Cells) -> u64 {
+    let mut hash = std::hash::DefaultHasher::new();
+    (tt.first_day, &tt.zones, &tt.profiles, walks, &cells.leaf, cells.depth).hash(&mut hash);
+    tt.patterns.iter().enumerate().for_each(|(p, _)| like(tt, p as u32).hash(&mut hash));
+    tt.trips.iter().for_each(|t| (t.pattern, t.profile, t.start, t.days).hash(&mut hash));
+    hash.finish()
+}
+
+/// Whether people get on (bit 0) and off (bit 1) at a stop of a line. Few feeds say that nobody gets on at the last one.
+fn flags(p: &Pattern, i: usize) -> u8 {
+    p.flags[i] & ((i + 1 < p.stops.len()) as u8 | ((i > 0) as u8) << 1)
+}
+
 /// Patterns that are one line for the search.
 fn like(tt: &Timetable, pattern: u32) -> Key<'_> {
     let p = &tt.patterns[pattern as usize];
@@ -218,7 +240,7 @@ impl Numbers {
         Numbers { stop, line, trips, route, set, sets }
     }
 
-    /// The same only for packs in which every line and trip has the same number.
+    /// The same only for packs in which every stop, line and trip has the same number.
     pub fn release(&self, tt: &Timetable) -> u64 {
         // FNV-1a over what the numbers mean
         let mut hash = 0xcbf2_9ce4_8422_2325u64;
@@ -226,8 +248,13 @@ impl Numbers {
             b.iter().for_each(|b| hash = (hash ^ *b as u64).wrapping_mul(0x100_0000_01b3));
         };
         add(&tt.first_day.to_le_bytes());
+        for s in places(&self.stop) {
+            add(tt.stops.get(s as usize).map_or("", |s| &s.id).as_bytes());
+            add(&[0]);
+        }
         for p in places(&self.line).into_iter().filter(|p| *p != NONE) {
             add(&self.line[p as usize].to_le_bytes());
+            tt.patterns[p as usize].stops.iter().for_each(|s| add(&self.stop[*s as usize].to_le_bytes()));
             for t in &self.trips[p as usize] {
                 add(tt.trip_ids[tt.trips[*t as usize].id as usize].as_bytes());
                 add(&[0]);
@@ -363,9 +390,10 @@ fn contents(tt: &Timetable, cells: &Cells, need: &Need, numbers: &Numbers) -> BT
                 // a line that ran on none of the days looked at may be needed anywhere
                 let n = need.map_or((u8::MAX, u8::MAX), |n| n[i]);
                 let needed = (n.0 as u32 >= level) as u8 | ((n.1 as u32 >= level) as u8) << 1;
-                if pat.flags[i] & needed != 0 {
+                let needed = flags(pat, i) & needed;
+                if needed != 0 {
                     let cell = cells.leaf[*s as usize] >> level.saturating_sub(1);
-                    at.entry(cell).or_default().push((i as u16, pat.flags[i] & needed));
+                    at.entry(cell).or_default().push((i as u16, needed));
                 }
             }
             for (cell, columns) in at {
@@ -389,8 +417,9 @@ fn lines(
 ) -> LineBlock {
     let there = patterns.iter().filter(|p| **p != NONE);
     let all = |p: &u32| {
-        let flags = tt.patterns[*p as usize].flags.iter().enumerate();
-        (numbers.line[*p as usize], *p, flags.map(|(i, f)| (i as u16, *f)).collect())
+        let pattern = &tt.patterns[*p as usize];
+        let all = (0..pattern.stops.len()).map(|i| (i as u16, flags(pattern, i)));
+        (numbers.line[*p as usize], *p, all.collect())
     };
     let parts: Vec<Piece> = there.map(all).collect();
     let mut lines = block(tt, walks, numbers, &parts, &[]);

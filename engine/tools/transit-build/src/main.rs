@@ -70,7 +70,7 @@ fn main() -> std::io::Result<()> {
     };
     let (next, usual) = (list(next), list(usual));
     let of = |d: &i32| {
-        Need::kept(Path::new(&format!("{out}.{d}.needs")), &tt, || {
+        Need::kept(Path::new(&format!("{out}.{d}.needs")), &tt, &walks, &cells, || {
             let net = Net::new(&tt, *d, &walks);
             step(&format!("day {d}: {} lines, {} times", net.lines.len(), net.times.len()));
             let threads = std::env::var("THREADS").map_or(2, |t| t.parse().expect("a number"));

@@ -236,6 +236,23 @@ fn a_pack_answers_like_trying_every_trip() {
                 };
                 drive(&store, &mut retry(|s| reader.ask(s, &query, live)), 0, read).unwrap().0
             };
+            // what leaves within two hours: not the trips that end here
+            let board = drive(
+                &store,
+                &mut retry(|s| {
+                    reader.board(s, &Live::default(), 0, &[numbers.stop[from as usize]], time, 120)
+                }),
+                0,
+                read,
+            );
+            let ours: Vec<i32> = board.unwrap().0.iter().map(|d| d.expected).collect();
+            let calls = plan.iter().flat_map(|run| &run[..run.len() - 1]);
+            let mut leaving: Vec<i32> = calls
+                .filter(|c| c.0 == from && c.3 & 1 != 0 && (time..=time + 120).contains(&c.2))
+                .map(|c| c.2)
+                .collect();
+            leaving.sort_unstable();
+            assert_eq!(ours, leaving, "seed {seed}, from {from} at {time}");
             for when in [When::After(time), When::Before(time)] {
                 let answer = ask(when, &Live::default());
                 let truth = try_everything(&plan, &walks, from, to, answer.searched);

@@ -25,13 +25,6 @@ pub struct Net {
     pub flags: Vec<u8>,
     /// arrival and departure per stop and trip, minutes from the day's midnight (UTC)
     pub times: Vec<(i16, i16)>,
-    /// number of the trip in the timetable, per line and trip
-    pub trip_of: Vec<u32>,
-    pub first_trip: Vec<u32>,
-    /// the day it runs, like `trip_of`
-    pub day_of: Vec<i8>,
-    pub stop_lines: Vec<(u32, u32)>,
-    pub stop_first: Vec<u32>,
     pub walks: Vec<(u32, i16)>,
     pub walk_first: Vec<u32>,
     /// minutes to change at the stop itself
@@ -112,7 +105,6 @@ impl Net {
                     times: net.times.len() as u32,
                     pattern: tt.trips[c[0].1 as usize].pattern,
                 });
-                net.first_trip.push(net.trip_of.len() as u32);
                 net.stops.extend_from_slice(stops);
                 // nobody gets on at the last stop or off at the first
                 let n = stops.len();
@@ -122,8 +114,6 @@ impl Net {
                         .enumerate()
                         .map(|(i, f)| f & !(((i == n - 1) as u8) | ((i == 0) as u8) << 1)),
                 );
-                net.trip_of.extend(c.iter().map(|t| t.1));
-                net.day_of.extend(c.iter().map(|t| t.2 as i8));
                 for i in 0..n {
                     net.times.extend(c.iter().map(|t| {
                         let (a, d) = time(t, i);
@@ -132,18 +122,11 @@ impl Net {
                 }
             }
         }
-        let at: Vec<(u32, (u32, u32))> = net
-            .lines
-            .iter()
-            .enumerate()
-            .flat_map(|(l, line)| (0..line.len).map(move |i| (l, line.first, i)))
-            .map(|(l, first, i)| (net.stops[(first + i) as usize], (l as u32, i)))
-            .collect();
-        (net.stop_first, net.stop_lines) = csr(tt.stops.len(), &at);
+        let mut runs = vec![false; tt.stops.len()];
+        net.stops.iter().for_each(|s| runs[*s as usize] = true);
         // a walk to a stop where nothing runs these days leads nowhere
-        let runs = |s: u32| net.stop_first[s as usize] != net.stop_first[s as usize + 1];
-        let w: Vec<(u32, (u32, i16))> =
-            walks.iter().filter(|w| runs(w.0) && runs(w.1)).map(|w| (w.0, (w.1, w.2))).collect();
+        let there = walks.iter().filter(|w| runs[w.0 as usize] && runs[w.1 as usize]);
+        let w: Vec<(u32, (u32, i16))> = there.map(|w| (w.0, (w.1, w.2))).collect();
         (net.walk_first, net.walks) = csr(tt.stops.len(), &w);
         net
     }
@@ -152,16 +135,7 @@ impl Net {
         self.change.len()
     }
 
-    pub fn lines_at(&self, s: u32) -> &[(u32, u32)] {
-        &self.stop_lines[self.stop_first[s as usize] as usize..self.stop_first[s as usize + 1] as usize]
-    }
-
     pub fn walks_from(&self, s: u32) -> &[(u32, i16)] {
         &self.walks[self.walk_first[s as usize] as usize..self.walk_first[s as usize + 1] as usize]
-    }
-
-    #[inline]
-    pub fn time(&self, l: &Line, trip: u32, pos: u32) -> (i16, i16) {
-        self.times[(l.times + pos * l.trips + trip) as usize]
     }
 }

@@ -1,5 +1,6 @@
-//! transit-live <pack> <out> <feed>=<file.pb>…: the operators' news as the one file that every device loads.
+//! transit-live <pack> <out> <now, ms since 1970> <feed>=<file.pb>…: the operators' news as the one file that every device loads.
 //!
+//! A feed whose news are older than devices use them is left out, so that it doesn't pass for fresh beside the others.
 //! Needs only the pack and the files beside it, so it can run anywhere. `<feed>` is the feed's name in the pack.
 
 mod feed;
@@ -10,13 +11,13 @@ use std::fs::File;
 use std::os::unix::fs::FileExt;
 
 use owm_store::{Dataset, Range, Stop as Halt, Store, drive, retry};
-use owm_transit::{CELLS, CellBlock, LINE_BLOCKS, LineBlock, Live, Timetable, key};
+use owm_transit::{CELLS, CellBlock, LINE_BLOCKS, LineBlock, Live, MAX_AGE, Timetable, key};
 use translate::{Place, Plan, Route, Stop};
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let [path, out, feeds @ ..] = &args[..] else {
-        eprintln!("transit-live <pack> <out> <feed>=<file.pb>…");
+    let [path, out, now, feeds @ ..] = &args[..] else {
+        eprintln!("transit-live <pack> <out> <now, ms since 1970> <feed>=<file.pb>…");
         std::process::exit(2);
     };
     let beside = |end: &str| {
@@ -90,12 +91,18 @@ fn main() {
         days,
     };
 
+    let now: u64 = now.parse().expect("ms since 1970");
     let mut made = 0;
     let mut news: Vec<(String, Vec<feed::TripUpdate>)> = Vec::new();
     for f in feeds {
         let (name, file) = f.split_once('=').expect("<feed>=<file.pb>");
         let (when, trips) = feed::read(&std::fs::read(file).unwrap_or_else(|e| panic!("{file}: {e}")));
-        made = made.max(when * 1000);
+        let when = when.saturating_mul(1000);
+        if now.abs_diff(when) > MAX_AGE {
+            eprintln!("{name}: left out, its news are from {when}");
+            continue;
+        }
+        made = made.max(when.min(now));
         news.push((name.into(), trips));
     }
     let (live, tally) = plan.news(&news, made);
