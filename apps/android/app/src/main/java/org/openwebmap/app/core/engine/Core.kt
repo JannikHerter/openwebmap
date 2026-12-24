@@ -7,10 +7,10 @@ import java.nio.ByteOrder
 /**
  * Asks the shared logic (web: `engine/core.ts`): pure functions that take a request and give an
  * answer at once, from any thread. [kind] is the function, as `call` in
- * engine/crates/owm-ffi/src/call.rs names it.
+ * engine/crates/owm-ffi/src/call.rs names it. Null if it can't answer: a mistake in it that is
+ * caught there costs this answer, not the app.
  */
-fun askCore(kind: String, request: Writer): Reader =
-    Reader(checkNotNull(Native.call(kind.encodeToByteArray(), request.bytes())) { "The shared code can't answer \"$kind\"" })
+fun askCore(kind: String, request: Writer): Reader? = Native.call(kind.encodeToByteArray(), request.bytes())?.let(::Reader)
 
 /*
  * How requests and answers are written: values one after the other, little-endian, texts and lists

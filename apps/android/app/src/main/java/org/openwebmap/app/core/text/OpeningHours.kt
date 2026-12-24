@@ -54,7 +54,7 @@ fun Place.openingHours(atMs: Long = System.currentTimeMillis(), week: Boolean = 
         text(value)
         u8(if (week) 1 else 0)
     }
-    val answer = askCore("hours", request)
+    val answer = askCore("hours", request) ?: return null
     val state = OpenState.entries.getOrNull(answer.u8()) ?: return null
     val next = answer.i32().takeIf { it >= 0 }
     return OpeningHours(
