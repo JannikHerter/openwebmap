@@ -74,12 +74,13 @@ trap 'if [[ -n \${!:-} ]]; then trap - DEBUG; kill -STOP "$$"; fi' DEBUG\n`,
     return wrapperEnv;
   }
 
-  function waitForStop(pid: number | undefined) {
+  function waitForState(pid: number | undefined, state: "T" | "Z") {
     return waitUntil(
-      () => readFileSync(`/proc/${pid}/status`, "utf8").includes("State:\tT"),
-      `process ${pid} didn't stop`,
+      () => readFileSync(`/proc/${pid}/status`, "utf8").includes(`State:\t${state}`),
+      `process ${pid} didn't get into state ${state}`,
     );
   }
+  const waitForStop = (pid: number | undefined) => waitForState(pid, "T");
 
   async function checkForwarding(signal: NodeJS.Signals, status: number, pause: boolean) {
     const pidFile = join(dir, "grandchild.pid");
@@ -106,12 +107,16 @@ trap 'if [[ -n \${!:-} ]]; then trap - DEBUG; kill -STOP "$$"; fi' DEBUG\n`,
 
   // the job itself ends at once; its child (a browser, a Gradle worker) takes a while: here
   // until the test releases it, so that a slow machine can't end it before the test looks
-  it.each(["wrapper", "batch", "batch after SIGINT", "outer shell"] as const)(
-    "keeps the slot through worker cleanup on SIGTERM to the %s",
-    checkCleanup,
-  );
+  const targets = [
+    "wrapper",
+    "batch",
+    "batch after SIGINT",
+    "batch while the wrapper handles SIGINT",
+    "outer shell",
+  ] as const;
+  it.each(targets)("keeps the slot through worker cleanup on SIGTERM to the %s", checkCleanup);
 
-  async function checkCleanup(target: "wrapper" | "batch" | "batch after SIGINT" | "outer shell") {
+  async function checkCleanup(target: (typeof targets)[number]) {
     const jobPid = join(dir, "job.pid");
     const ready = join(dir, "ready");
     const interrupted = join(dir, "interrupted");
@@ -134,6 +139,19 @@ while :; do sleep 0.1; done`;
         '"$@" >"$OWM_HEAVY_DIR/log" 2>&1; rc=$?; tail "$OWM_HEAVY_DIR/log"; exit "$rc"';
       shellArgs.push("-c", command, "bash", SCRIPT);
     }
+    const wrapperEnv = env(machine(15629));
+    const handling = target === "batch while the wrapper handles SIGINT";
+    if (handling) {
+      // Stop the wrapper between its interrupted `wait` and its look whether the job still runs.
+      wrapperEnv.BASH_ENV = join(dir, "pause.bash");
+      writeFileSync(
+        wrapperEnv.BASH_ENV,
+        `if [[ $0 != *heavy-lock.sh ]]; then unset BASH_ENV; return; fi
+set -T
+trap 'if [[ $BASH_COMMAND == "kill -0 \\"\\$1\\""* && \${forwarded[INT]:-} ]]; then
+  trap - DEBUG; kill -STOP "$$"; fi' DEBUG\n`,
+      );
+    }
     const child = spawn(
       shellArgs.length ? "bash" : SCRIPT,
       [
@@ -145,7 +163,7 @@ while :; do sleep 0.1; done`;
         // comes between fork and wait kills it, and then there is no batch left to SIGTERM.
         `trap : INT; echo $$ > ${jobPid}; sh -c "${cleanup}" > ${dir}/worker.log 2>&1; echo not reached`,
       ],
-      { env: env(machine(15629)), stdio: "ignore", detached: outer },
+      { env: wrapperEnv, stdio: "ignore", detached: outer },
     );
     const exited = exitOf(child);
     let cleaner = 0;
@@ -155,12 +173,17 @@ while :; do sleep 0.1; done`;
       cleaner = pid();
       const job = Number(readFileSync(jobPid, "utf8"));
       expect(job).toBeGreaterThan(1);
-      if (target === "batch after SIGINT") {
+      if (target === "batch after SIGINT" || handling) {
         child.kill("SIGINT");
         await waitForFile(interrupted);
       }
+      if (handling) await waitForStop(child.pid);
       if (target === "wrapper" || outer) child.kill("SIGTERM");
       else process.kill(job, "SIGTERM");
+      if (handling) {
+        await waitForState(job, "Z");
+        child.kill("SIGCONT");
+      }
       if (outer) {
         // The harness reaps the shell, then kills the rest of its group (the wrapper).
         // detached gives this shell its own group, separate from the test runner.

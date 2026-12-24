@@ -609,8 +609,11 @@ wait_for_exit() {
       wait "$1"
       return $?
     fi
-    # wait returns early (>128) when a trapped signal arrives
-    kill -0 "$1" 2>/dev/null || return "$status"
+    # wait returns early (>128) when a trapped signal arrives. If the process has ended since,
+    # that status is still the signal's: ask again for its own.
+    kill -0 "$1" 2>/dev/null && continue
+    wait "$1"
+    return $?
   done
 }
 wait_for_exit "$job"
