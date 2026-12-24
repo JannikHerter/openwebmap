@@ -9,9 +9,17 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
+  # docs/development.md on main, "Experiments on GitHub's runners"
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 1, minutes: 10 }
+
   reach:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

@@ -25,7 +25,14 @@ env:
   STREETS_RUN: ""
 
 jobs:
+  # docs/development.md on main, "Experiments on GitHub's runners"
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 2, minutes: 300 }
+
   streets:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -51,14 +58,15 @@ jobs:
           compression-level: 0
 
   sky:
-    needs: streets
+    needs: [slots, streets]
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[matrix.slot] }}", queue: max }
     runs-on: ubuntu-latest
     timeout-minutes: 340
     strategy:
       max-parallel: 2
       fail-fast: false
       matrix:
-        part: [0, 1, 2, 3]
+        include: [{ part: 0, slot: 0 }, { part: 1, slot: 1 }, { part: 2, slot: 0 }, { part: 3, slot: 1 }]
     steps:
       - uses: actions/checkout@v7
       - run: pip install --quiet numpy==2.5.5 rasterio
@@ -81,7 +89,8 @@ jobs:
           compression-level: 0
 
   tiles:
-    needs: sky
+    needs: [slots, sky]
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
