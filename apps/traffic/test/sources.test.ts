@@ -294,12 +294,23 @@ describe("closureEdges (two-way streets)", () => {
     expect([...r.edges.keys()].sort((a, b) => a - b)).toEqual([1, 2, 11, 12]);
     expect([...r.edges.values()].every((s) => s.closed && s.speedKph === 0)).toBe(true);
     expect(m.calls).toEqual(["forward", "reverse"]);
+    expect(r.bothDirections).toBe(true);
+  });
+
+  it("closes a motorway's reversible lane both ways, but doesn't tell the apps so", async () => {
+    // the carriageways beside it are open, and within what the apps take for the route
+    const { closure, closureEdges } = await closureFor();
+    const lane = (id: number) => ({ ...edge(id, 100), roadClass: "motorway" });
+    const r = await closureEdges(closure, fakeMatcher([lane(1)], [lane(2)]));
+    expect([...r.edges.keys()]).toEqual([1, 2]);
+    expect(r.bothDirections).toBe(false);
   });
 
   it("keeps the other carriageway of a dual carriageway open (different OSM ways)", async () => {
     const { closure, closureEdges } = await closureFor();
     const r = await closureEdges(closure, fakeMatcher([edge(1, 100)], [edge(21, 200)]));
     expect([...r.edges.keys()]).toEqual([1]);
+    expect(r.bothDirections).toBe(false);
   });
 
   it("handles one-way streets (reverse trace doesn't match)", async () => {

@@ -4,7 +4,7 @@ import type { MatchRequest } from "../matcher.ts";
 import { lineLengthM, thinLine } from "../polyline.ts";
 import type { MatchResult } from "../valhalla.ts";
 import { fetchStream, streamRecords } from "../xml.ts";
-import { closureEdges } from "./ndw-closures.ts";
+import { closureEdges, needsMatch } from "./ndw-closures.ts";
 import {
   type EdgeSpeed,
   emptySnapshot,
@@ -22,8 +22,9 @@ import {
 
 export interface Classified {
   event: TrafficEvent;
+  /** What to match, of a closure also while it is only planned (see `needsMatch`). */
   lines: Position[][];
-  /** "hard" = closed in routing, "soft" = heavy penalty (still routable). */
+  /** In force: "hard" = closed in routing, "soft" = heavy penalty (still routable). */
   closure?: "hard" | "soft";
   /** Assumed speed for a reported queue (capped at the road's own speed). */
   jamKph?: number;
@@ -107,17 +108,21 @@ export async function applyItems(
   snapshot.itemCount = items.length;
   let errors = 0;
 
+  // (where each line closes only its own direction, the feed itself says which are closed)
+  const planned = (i: Classified) => !i.closure && !i.oneWay && needsMatch(i.event);
   await mapConcurrent(
-    items.filter((i) => i.closure || i.jamKph !== undefined),
+    items.filter((i) => i.closure || i.jamKph !== undefined || planned(i)),
     4,
     async (item) => {
       try {
-        if (item.closure) {
+        if (item.closure || planned(item)) {
           const result = await closureEdges(item, ctx.matcher, {
             oneWay: !!item.oneWay,
             ...(item.maxSnapM === undefined ? {} : { maxSnapM: item.maxSnapM }),
           });
           errors += result.errors;
+          if (result.bothDirections) item.event.bothDirections = true;
+          if (!item.closure) return;
           for (const [id, speed] of result.edges) {
             if (snapshot.edgeSpeeds.get(id)?.closed) continue;
             snapshot.edgeSpeeds.set(id, speed);

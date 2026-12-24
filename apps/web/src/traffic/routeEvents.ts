@@ -8,18 +8,20 @@ function angleDiff(a: number, b: number): number {
   return d > 180 ? 360 - d : d;
 }
 
+type OnRoad = Pick<TrafficEvent, "geometry" | "bothDirections">;
+
 /**
- * Whether an event lies on the route and points in the same direction. A closure the route
- * only partly uses (it joins or leaves the closed road midway) counts too: at least two of its
- * points on the route, in driving order.
+ * An event's geometry in driving order if it lies on the route and holds for its direction,
+ * else undefined. A closure the route only partly uses (it joins or leaves the closed road
+ * midway) counts too: at least two of its points on the route, in driving order. A report's
+ * line runs in the direction it is about, so the opposite carriageway's don't count, unless
+ * the traffic service says it holds for both (`bothDirections`).
  */
-export function routeEventMatcher(route: LngLat[]) {
+export function routeEventGeometry(route: LngLat[]) {
   // Build once per batch, only if there are reports to check.
   let near: ReturnType<typeof snapWithin> | undefined;
-  return ({ geometry }: Pick<TrafficEvent, "geometry">): boolean => {
+  const runsAlong = (coords: LngLat[]): boolean => {
     near ??= snapWithin(route, MAX_DISTANCE_M);
-    if (geometry.type === "Point") return !!near(geometry.coordinates);
-    const coords = geometry.coordinates;
     if (coords.length === 1) return !!near(coords[0] as LngLat);
     // Only the first and last points on the route determine the direction.
     for (let i = 0; i < coords.length - 1; i++) {
@@ -36,6 +38,19 @@ export function routeEventMatcher(route: LngLat[]) {
     }
     return false;
   };
+  return ({ geometry, bothDirections }: OnRoad): TrafficEvent["geometry"] | undefined => {
+    if (geometry.type === "Point") return runsAlong([geometry.coordinates]) ? geometry : undefined;
+    if (runsAlong(geometry.coordinates)) return geometry;
+    if (!bothDirections) return undefined;
+    const back = [...geometry.coordinates].reverse();
+    return runsAlong(back) ? { type: "LineString", coordinates: back } : undefined;
+  };
+}
+
+/** Whether an event lies on the route and holds for its direction (see `routeEventGeometry`). */
+export function routeEventMatcher(route: LngLat[]) {
+  const geometryOn = routeEventGeometry(route);
+  return (event: OnRoad): boolean => !!geometryOn(event);
 }
 
 type Near = ReturnType<typeof snapWithin>;

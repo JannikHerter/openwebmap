@@ -4,9 +4,9 @@ import type { Position } from "@openwebmap/shared";
 import { distanceM } from "@openwebmap/shared/geo";
 import { describe, expect, it } from "vitest";
 import { baseId, parseBwSituation } from "../src/sources/bw-roadworks.ts";
-import { closureEdges, type NdwClosure } from "../src/sources/ndw-closures.ts";
+import { closureEdges, coverBothDirections, type NdwClosure } from "../src/sources/ndw-closures.ts";
 import type { MatchedEdge } from "../src/valhalla.ts";
-import { streamRecords, type XmlNode } from "../src/xml.ts";
+import { descendants, streamRecords, type XmlNode } from "../src/xml.ts";
 
 async function situations(): Promise<XmlNode[]> {
   const out: XmlNode[] = [];
@@ -64,6 +64,8 @@ describe("BW roadworks (MobiData BW, DATEX II v2)", () => {
     const [forward, reverse] = b31.lines as [Position[], Position[]];
     expect(near(reverse[0], forward[forward.length - 1])).toBe(true);
     expect(near(reverse[reverse.length - 1], forward[0])).toBe(true);
+    // the event has only the first of them
+    expect(b31.event.bothDirections).toBe(true);
     // the texts: what is done and the signposted detours, not the bare "Bauphase"
     expect(b31.event.description[0]).toBe("Erneuerung an der Decke");
     expect(b31.event.description.slice(1).every((d) => d.startsWith("Umleitung: "))).toBe(true);
@@ -79,6 +81,35 @@ describe("BW roadworks (MobiData BW, DATEX II v2)", () => {
     expect(side.event.road).toBeUndefined();
   });
 
+  it("does so for a closure of a few metres too", async () => {
+    const all = await situations();
+    const lines = all
+      .flatMap((s) => s.children.filter((r) => r.attrs.id?.includes("171629978-171629983")))
+      .flatMap((r) => descendants(r, "posList"));
+    for (const line of lines) line.text = "47.926560 8.589159 47.926600 8.589300";
+    const now = Date.parse("2026-12-01T12:00:00+01:00");
+    const side = byId(
+      all.flatMap((s) => parseBwSituation(s, now)),
+      "171629978-171629983",
+    );
+    const [forward, reverse] = side.lines as [Position[], Position[]];
+    expect(reverse).toEqual([...forward].reverse());
+    expect(side.event.bothDirections).toBe(true);
+  });
+
+  it("takes stretches one after the other on a bend for one direction", () => {
+    const first: Position[] = [
+      [9, 48.5],
+      [9.01, 48.5],
+    ];
+    const next: Position[] = [
+      [9.01, 48.5],
+      [9.02, 48.505],
+    ];
+    expect(coverBothDirections([first, next])).toBe(false);
+    expect(coverBothDirections([first, [...next].reverse()])).toBe(true);
+  });
+
   it("reopens the road after the closure ends", async () => {
     const items = await parseAll("2026-12-05T00:00:00+01:00");
     const b31 = byId(items, "165634788-165634798");
@@ -87,6 +118,21 @@ describe("BW roadworks (MobiData BW, DATEX II v2)", () => {
     expect(b31.lines).toHaveLength(0);
     // still a routable report for trips planned while it was in force
     expect(b31.event.routable).toBe(true);
+    expect(b31.event.bothDirections).toBe(true);
+  });
+
+  it("knows a site with records for one direction only", async () => {
+    const now = Date.parse("2026-12-01T12:00:00+01:00");
+    const oneSided = (await situations()).map((s) => ({
+      ...s,
+      children: s.children.filter((r) => !r.attrs.id?.includes("-gegen")),
+    }));
+    const b31 = byId(
+      oneSided.flatMap((s) => parseBwSituation(s, now)),
+      "165634788-165634798",
+    );
+    expect(b31.lines).toHaveLength(1);
+    expect(b31.event.bothDirections).toBeUndefined();
   });
 
   it("closes a night closure only at night", async () => {

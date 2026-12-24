@@ -129,6 +129,7 @@ internal fun parseEvent(feature: JsonElement): TrafficEvent? {
         averageSpeedKph = (p["averageSpeedKph"] as? JsonPrimitive)?.doubleOrNull?.roundToInt(),
         maxSpeedKph = (p["maxSpeedKph"] as? JsonPrimitive)?.doubleOrNull?.roundToInt(),
         advisory = p.bool("advisory"),
+        bothDirections = p.bool("bothDirections"),
     )
 }
 
@@ -147,15 +148,27 @@ private const val MAX_DISTANCE_M = 40.0
 fun closesRoad(e: TrafficEvent): Boolean =
     e.kind == TrafficEventKind.CLOSURE && e.active && !e.advisory && (e.blocking || e.penalized)
 
+/** Whether an event lies on the route and holds for its direction (see `geometryOnRoute`). */
+internal fun eventOnRoute(event: TrafficEvent, route: LineIndex): Boolean = geometryOnRoute(event, route) != null
+
 /**
- * Whether an event lies on the route and points in the same direction. A closure the route
+ * An event's geometry in driving order if it lies on the route and holds for its direction,
+ * else null. A report's line runs in the direction it is about, so the opposite carriageway's
+ * don't count, unless the traffic service says it holds for both (web: `routeEventGeometry`).
+ */
+internal fun geometryOnRoute(event: TrafficEvent, route: LineIndex): EventGeometry? {
+    val geometry = event.geometry
+    if (runsAlong(geometry, route)) return geometry
+    if (!event.bothDirections || geometry !is EventGeometry.Line) return null
+    return EventGeometry.Line(geometry.coordinates.reversed()).takeIf { runsAlong(it, route) }
+}
+
+/**
+ * Whether a geometry lies on the route and points in the same direction. A closure the route
  * only partly uses (it joins or leaves the closed road midway) counts too: at least two of its
  * points on the route, in driving order.
  */
-fun eventOnRoute(geometry: EventGeometry, route: List<LngLat>): Boolean =
-    eventOnRoute(geometry, LineIndex(route))
-
-internal fun eventOnRoute(geometry: EventGeometry, route: LineIndex): Boolean {
+private fun runsAlong(geometry: EventGeometry, route: LineIndex): Boolean {
     val coords = geometry.points
     // Only the first and last matches decide. A jam can follow the same road for hundreds
     // of vertices between them, none of which needs a nearest-point search.
@@ -300,7 +313,7 @@ class TrafficApi(private val http: Http) {
 
     internal suspend fun eventsOnRoute(line: LineIndex): List<TrafficEvent> =
         eventsAlong(line.shape).filter {
-            it.active && it.kind != TrafficEventKind.ROADWORKS && eventOnRoute(it.geometry, line)
+            it.active && it.kind != TrafficEventKind.ROADWORKS && eventOnRoute(it, line)
         }
 
     /**
@@ -312,7 +325,7 @@ class TrafficApi(private val http: Http) {
         val events = eventsAlong(shape, at = at)
         if (events.isEmpty()) return emptyList()
         val line = LineIndex(shape)
-        return events.filter { eventOnRoute(it.geometry, line) }.sortedByDescending { it.kind == TrafficEventKind.CLOSURE }
+        return events.filter { eventOnRoute(it, line) }.sortedByDescending { it.kind == TrafficEventKind.CLOSURE }
     }
 
     private fun flowQuery(bbox: BBox, zoom: Double) =

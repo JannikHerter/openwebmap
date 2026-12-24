@@ -559,7 +559,7 @@ class NavigationSession(
                         // phone found meanwhile, round the closures it knows of)
                         if (_state.value?.route === route) {
                             onRoute = placeEvents(
-                                known.usable().filter { it.active && it.kind != TrafficEventKind.ROADWORKS && eventOnRoute(it.geometry, line) },
+                                known.usable().filter { it.active && it.kind != TrafficEventKind.ROADWORKS && eventOnRoute(it, line) },
                                 line,
                             )
                             dropStale()

@@ -361,7 +361,7 @@ function closure(
   if (allDay && event.endsAt && (ways.length || point)) event.routable = true;
   return {
     event,
-    lines: trust ? ways : [],
+    lines: trust || event.routable ? ways : [],
     rampOnly: false,
     oneWay,
     maxSnapM: LINE_SNAP_M,

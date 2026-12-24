@@ -12,7 +12,7 @@ import {
   type XmlNode,
 } from "../xml.ts";
 import { LMS_CAUSES, lmsKind, lmsText, lmsTrust, oneLaneAlternating, rampText } from "./lms.ts";
-import { BLOCKING_TYPES, inPeriods } from "./ndw-closures.ts";
+import { BLOCKING_TYPES, coverBothDirections, inPeriods } from "./ndw-closures.ts";
 import { applyItems, type Classified, jamSpeedKph } from "./situations.ts";
 import { reportTime, type SourceSnapshot, type TrafficSource } from "./types.ts";
 
@@ -181,7 +181,9 @@ export function parseBwIncident(situation: XmlNode, now: number): Classified | u
     const closes = lines.length > 0;
     event.blocking = closes && trust === "hard";
     if (closes && trust === "soft") event.penalized = true;
-    if (trust === "hard" && closures.some((r) => lineOf(r).length >= 2)) event.routable = true;
+    const allLines = closures.map(lineOf).filter((l) => l.length >= 2);
+    if (trust === "hard" && allLines.length) event.routable = true;
+    if (coverBothDirections(closes ? lines : allLines)) event.bothDirections = true;
     return {
       event,
       lines,

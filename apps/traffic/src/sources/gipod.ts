@@ -2,6 +2,7 @@ import type { Position, TrafficEvent } from "@openwebmap/shared";
 import { distanceM } from "@openwebmap/shared/geo";
 import { lineLengthM } from "../polyline.ts";
 import {
+  closesNow,
   closureEdges,
   type NdwClosure,
   STRONG_PENALTY_SPEED_KPH,
@@ -273,11 +274,14 @@ export function createGipodSource(): TrafficSource {
       snapshot.itemCount = closures.length;
       let matchErrors = 0;
       await mapConcurrent(
-        closures.filter((c) => c.event.blocking || c.event.penalized),
+        // (all of them in force: the query asks for nothing else)
+        closures.filter((c) => closesNow(c.event)),
         4,
         async (closure) => {
-          const { edges, applied, errors } = await closureEdges(closure, ctx.matcher);
+          const result = await closureEdges(closure, ctx.matcher);
+          const { edges, applied, errors } = result;
           matchErrors += errors;
+          if (result.bothDirections) closure.event.bothDirections = true;
           for (const [id, speed] of edges) {
             if (snapshot.edgeSpeeds.get(id)?.closed) continue;
             snapshot.edgeSpeeds.set(id, speed);

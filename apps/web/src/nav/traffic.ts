@@ -18,10 +18,8 @@ export interface EventAhead {
   aheadM: number;
 }
 
-/** Where on the route an event starts (its first point that lies on the route). */
-function startAlong(event: TrafficEvent, near: ReturnType<typeof snapWithin>): number | undefined {
-  const coords: LngLat[] =
-    event.geometry.type === "Point" ? [event.geometry.coordinates] : event.geometry.coordinates;
+/** Where along the route the first of these points that lies on it is. */
+function startAlong(coords: LngLat[], near: ReturnType<typeof snapWithin>): number | undefined {
   for (const p of coords) {
     const snap = near(p);
     if (snap) return snap.alongM;
@@ -41,11 +39,18 @@ export function positionEvents(events: TrafficEvent[], shape: LngLat[]): Positio
   const near = snapWithin(shape, 40);
   const out: PositionedEvent[] = [];
   for (const event of events) {
-    const start = startAlong(event, near);
+    const { geometry } = event;
+    const coords = geometry.type === "Point" ? [geometry.coordinates] : geometry.coordinates;
+    let start = startAlong(coords, near);
     if (start === undefined) continue;
     let end = start;
-    if (event.geometry.type === "LineString") {
-      const last = event.geometry.coordinates[event.geometry.coordinates.length - 1];
+    if (event.bothDirections) {
+      // the line may run against the route: then its last point there is where the report starts
+      const other = startAlong([...coords].reverse(), near) ?? start;
+      end = Math.max(start, other);
+      start = Math.min(start, other);
+    } else if (geometry.type === "LineString") {
+      const last = coords[coords.length - 1];
       const snap = last ? near(last) : undefined;
       if (snap) end = Math.max(start, snap.alongM);
     }

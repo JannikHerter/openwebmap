@@ -151,6 +151,7 @@ export async function applyStretches(
     }
     const first = matches[0];
     if (first) event.geometry = { type: "LineString", coordinates: first.shape };
+    if (matches.length > 1) event.bothDirections = true;
 
     const spared = !!item.sparesMotorways && mostlyMotorway(matches);
     const origin = event.id;

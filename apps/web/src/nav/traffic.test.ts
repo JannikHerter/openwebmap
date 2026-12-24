@@ -69,6 +69,17 @@ describe("eventsAhead", () => {
     expect(report?.aheadM).toBeCloseTo(50 * 70.2, -2);
     expect(eventsAhead(positioned, 55 * 70.2)).toEqual([]);
   });
+
+  it("measures to the near end of a closure of both directions, whichever way it is drawn", () => {
+    const positioned = positionEvents(
+      [{ ...event("two-way", 90, 80), bothDirections: true }],
+      road,
+    );
+    expect(eventsAhead(positioned, 50 * 70.2)[0]?.aheadM).toBeCloseTo(30 * 70.2, -2);
+    // in it, and past it
+    expect(eventsAhead(positioned, 85 * 70.2)[0]?.aheadM).toBe(0);
+    expect(eventsAhead(positioned, 95 * 70.2)).toEqual([]);
+  });
 });
 
 describe("avoidsClosures", () => {
@@ -95,6 +106,8 @@ describe("avoidsClosures", () => {
       },
     };
     expect(avoidsClosures([opposite], road, road)).toBe(true);
+    // unless it holds for both directions
+    expect(avoidsClosures([{ ...opposite, bothDirections: true }], road, road)).toBe(false);
   });
 
   it("lets the router tell an open bridge on our road from one beside it", () => {

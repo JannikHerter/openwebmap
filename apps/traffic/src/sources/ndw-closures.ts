@@ -1,4 +1,5 @@
 import type { Position, TrafficEvent } from "@openwebmap/shared";
+import { distanceM } from "@openwebmap/shared/geo";
 import { LineIndex } from "../along.ts";
 import type { MatchRequest } from "../matcher.ts";
 import { lineLengthM, thinLine } from "../polyline.ts";
@@ -194,7 +195,37 @@ export interface ClosureEdges {
   edges: Map<number, EdgeSpeed>;
   /** At least one edge was applied (after the ramp filter). */
   applied: boolean;
+  /**
+   * The first line (the event's geometry) was matched against its direction too. Not on a
+   * motorway: one roadway for both directions is a reversible lane there (the A1 near Muiden),
+   * and the apps, which look 40 m around the route, would report it on the open carriageways
+   * beside it.
+   */
+  bothDirections: boolean;
   errors: number;
+}
+
+/** Whether the router applies the closure now. */
+export const closesNow = (e: TrafficEvent) => e.blocking || e.penalized === true;
+
+/**
+ * Whether to match a closure: one in force, for the router, and one that is only planned, to
+ * learn whether it will close both directions (`TrafficEvent.bothDirections`).
+ */
+export const needsMatch = (e: TrafficEvent) => closesNow(e) || e.routable === true;
+
+/** Whether a site's lines, each in its driving direction, cover both: one runs against the first. */
+export function coverBothDirections([first, ...others]: readonly Position[][]): boolean {
+  if (!first) return false;
+  const a = first[0] as Position;
+  const b = first.at(-1) as Position;
+  const squared = (p: Position, q: Position) => distanceM(p, q) ** 2;
+  return others.some((line) => {
+    const c = line[0] as Position;
+    const d = line.at(-1) as Position;
+    // squared, this is the sign of the dot product of a→b and c→d, wherever the lines lie
+    return squared(a, d) + squared(b, c) < squared(a, c) + squared(b, d);
+  });
 }
 
 const isRamp = (e: MatchedEdge) => e.use === "ramp" || e.use === "turn_channel";
@@ -221,21 +252,30 @@ export async function closureEdges(
   matcher: ClosureMatcher,
   opts: ClosureMatchOptions = {},
 ): Promise<ClosureEdges> {
-  const result: ClosureEdges = { edges: new Map(), applied: false, errors: 0 };
+  const result: ClosureEdges = {
+    edges: new Map(),
+    applied: false,
+    bothDirections: false,
+    errors: 0,
+  };
   const speed: EdgeSpeed = closure.event.blocking
     ? { speedKph: 0, closed: true, origin: closure.event.id }
     : { speedKph: closure.penaltyKph ?? PENALTY_SPEED_KPH, origin: closure.event.id };
   const keep = (e: MatchedEdge) => !closure.rampOnly || isRamp(e);
   const { maxSnapM } = opts;
-  const close = (edges: readonly MatchedEdge[]) => {
-    for (const edge of edges) {
-      if (!keep(edge)) continue;
-      result.edges.set(edge.id, speed);
-      result.applied = true;
-    }
+  /** Returns whether any of them was closed. */
+  const close = (edges: readonly MatchedEdge[]): boolean => {
+    const kept = edges.filter(keep);
+    for (const edge of kept) result.edges.set(edge.id, speed);
+    if (kept.length) result.applied = true;
+    return kept.length > 0;
   };
 
-  for (const line of closure.lines) {
+  for (const [i, line] of closure.lines.entries()) {
+    const closeBack = (edges: readonly MatchedEdge[]) => {
+      if (close(edges) && i === 0 && !edges.some((e) => e.roadClass === "motorway"))
+        result.bothDirections = true;
+    };
     const coords = thinLine(line, 15);
     const expectedLengthM = lineLengthM(coords);
     const request = (c: Position[]): MatchRequest => ({
@@ -263,12 +303,12 @@ export async function closureEdges(
     }
     if (!reverse?.edges.length) continue;
     if (road) {
-      close(edgesOnLine(reverse, road));
+      closeBack(edgesOnLine(reverse, road));
       continue;
     }
     // same physical road ⇔ every reversed edge lies on one of the forward ways
     const forwardWays = new Set(forward?.edges.map((e) => e.wayId));
-    if (reverse.edges.every((e) => forwardWays.has(e.wayId))) close(reverse.edges);
+    if (reverse.edges.every((e) => forwardWays.has(e.wayId))) closeBack(reverse.edges);
   }
   return result;
 }
@@ -340,18 +380,22 @@ export function createNdwClosuresSource(): TrafficSource {
       let matchErrors = 0;
 
       await mapConcurrent(
-        closures.filter((c) => c.event.blocking || c.event.penalized),
+        closures.filter((c) => needsMatch(c.event)),
         4,
         async (closure) => {
-          const { edges, applied, errors } = await closureEdges(closure, ctx.matcher);
+          const { event } = closure;
+          const result = await closureEdges(closure, ctx.matcher);
+          const { edges, applied, errors } = result;
           matchErrors += errors;
+          if (result.bothDirections) event.bothDirections = true;
+          if (!closesNow(event)) return;
           for (const [id, speed] of edges) {
             // a hard closure from another record on the same edge wins over a penalty
             if (snapshot.edgeSpeeds.get(id)?.closed) continue;
             snapshot.edgeSpeeds.set(id, speed);
           }
           if (applied) snapshot.matchedCount++;
-          else snapshot.unmatched.push(closure.event.id);
+          else snapshot.unmatched.push(event.id);
         },
       );
       if (matchErrors) ctx.log(`ndw-closures: ${matchErrors} map-matching requests failed`);

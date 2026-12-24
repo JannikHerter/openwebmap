@@ -170,6 +170,7 @@ describe("BW traffic reports (Landesmeldestelle, DATEX II v2)", () => {
     const [there, back] = b.lines;
     expect(distanceM(first(there), last(back))).toBeLessThan(50);
     expect(distanceM(last(there), first(back))).toBeLessThan(50);
+    expect(b.event.bothDirections).toBe(true);
   });
 
   it("only closes the ramp when the report says so", async () => {
@@ -345,5 +346,20 @@ describe("matching the reports", () => {
     const both = find(items, "638635");
     await applyItems([both], ctx, "hamburg");
     expect(calls).toHaveLength(2);
+    expect(kai.event.bothDirections).toBeUndefined();
+    expect(both.event.bothDirections).toBe(true);
+
+    // before they start: nothing is closed, but the two-way one is known to be one
+    calls.length = 0;
+    const before = parseHamburgFeatures(hamburgFeatures(), Date.parse("2010-01-01T00:00:00Z"));
+    const planned = [find(before, "915388"), find(before, "638635")];
+    const later = await applyItems(planned, ctx, "hamburg");
+    expect(calls).toHaveLength(2);
+    expect(later.events.map((e) => [e.blocking, e.routable, e.bothDirections])).toEqual([
+      [false, true, undefined],
+      [false, true, true],
+    ]);
+    expect(later.edgeSpeeds.size).toBe(0);
+    expect(later).toMatchObject({ matchedCount: 0, unmatched: [] });
   });
 });
