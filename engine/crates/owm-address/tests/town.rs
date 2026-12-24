@@ -253,6 +253,33 @@ fn what_others_can_feel_of_an_object_is_near_it() {
     assert!(Evidence::new([&village], &[]).settlements.is_empty());
 }
 
+#[test]
+fn the_town_is_what_shows_the_written_name() {
+    let border = |name: &str| {
+        area(
+            Id::Relation(1),
+            (-5000.0, -5000.0),
+            (5000.0, 5000.0),
+            &format!("boundary=administrative, admin_level=8, name={name}"),
+        )
+    };
+    let town = |name: &str, place: &str| {
+        let shop = point(9, (0.0, 0.0), &format!("shop=bakery, addr:city={name}"));
+        ask("at", &[border(name), point(1, (100.0, 0.0), place)], &[], &shop).town.unwrap().0
+    };
+    let (its_border, its_place) = (Named::Object(Id::Relation(1)), Named::Object(Id::Node(1)));
+    assert_eq!(town("Zell am See", "place=town, name=Zell am See"), its_place);
+    assert_eq!(
+        town(
+            "St. Wolfgang im Salzkammergut",
+            "place=village, name=St. Wolfgang, official_name=St. Wolfgang im Salzkammergut"
+        ),
+        its_border
+    );
+    // (" - " stands between two languages too)
+    assert_eq!(town("Zlín", "place=suburb, name=Zlín - centrum"), its_border);
+}
+
 /// A municipality with a village of its own name far away, and a place in the next one that has an old name in common.
 fn namesakes() -> Vec<Thing> {
     let border = "boundary=administrative, admin_level=8, name=";
@@ -270,6 +297,10 @@ fn a_namesake_across_the_border_is_another_place() {
     let town = namesakes();
     let answer = ask("at", &town, &[], &shop(0.0, 0.0));
     assert_eq!(answer.town.unwrap().0, Named::Object(Id::Node(1)));
+    // also if it is written, and the municipality has no village of its name
+    let written = point(9, (0.0, 0.0), "shop=bakery, addr:city=Thaya");
+    let answer = ask("at", &[&town[..2], &town[3..]].concat(), &[], &written);
+    assert_eq!(answer.town.unwrap().0, Named::Object(Id::Relation(1)));
     let own = point(9, (0.0, 0.0), "shop=bakery, addr:suburb=Neuhof");
     let parts = ask("at", &town, &[], &own).parts;
     assert!(parts.contains(&(Role::Suburb, Named::Text("Neuhof".into()))), "{parts:?}");
@@ -292,6 +323,6 @@ fn a_section_is_the_town_of_an_address_only_if_it_is_a_place() {
         let town = ask("de", &town, &[], &point(9, (0.0, 0.0), "shop=bakery, addr:city=Ort")).town;
         town.unwrap().0
     };
-    assert_eq!(ask_in("place=village, name=Ort"), Named::Object(Id::Node(1)));
+    assert_eq!(ask_in("place=hamlet, name=Ort"), Named::Object(Id::Node(1)));
     assert_eq!(ask_in("place=suburb, name=Ort"), Named::Object(Id::Relation(1)));
 }

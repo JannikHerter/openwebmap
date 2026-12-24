@@ -508,11 +508,11 @@ impl<'a> Case<'a> {
     fn town(&self, street: &[Word], borders: &[(Role, &Area)]) -> Option<(String, Why)> {
         let municipality = self.municipality.filter(|_| !country::village_is_town(&self.country));
         if let Some(own) = self.own(&["addr:city", "addr:town", "addr:village", "addr:hamlet"]) {
-            // ("Praha 5" is a part of the town, and is named as one: there is no village with this name)
+            // ("Praha 5" is a part of the town, and is named as one: there is no village or hamlet with this name)
             let k = self.e.words.find(&key(own));
             let is = |a: Option<&Area>| a.zip(k).is_some_and(|(a, k)| a.keys.contains(&k));
             let is_village =
-                || self.section.and_then(|a| self.seat(a)).is_some_and(|s| s.size <= Size::Village);
+                || self.section.and_then(|a| self.seat(a)).is_some_and(|s| s.size <= Size::Hamlet);
             if municipality.is_none() || is(municipality) || !is(self.section) || is_village() {
                 return Some((own.to_string(), "own"));
             }
@@ -555,14 +555,14 @@ impl<'a> Case<'a> {
         match town {
             Some((name, why)) => {
                 let k = self.e.words.find(&key(&name));
-                // the settlement of this name, or the municipality or section
-                // (a town of the next municipality only if it is named in an address, never for a namesake)
+                // the settlement in this municipality or the border that shows this name, then those that have it too
                 let here = |s: &Settlement| self.municipality.is_none_or(|a| self.e.is_in(s.at, a));
-                let settlement = k.and_then(|k| {
-                    let far = || self.settlement(k, |_| why != "municipality");
-                    self.settlement(k, here).or_else(far)
-                });
                 let border = k.and_then(|k| borders.iter().rfind(|(_, a)| a.shown.contains(&k)));
+                let settlement = k.and_then(|k| {
+                    let other = || self.settlement(k, here).or_else(|| self.settlement(k, |_| true));
+                    let shows = self.settlement(k, |s| here(s) && s.shown.contains(&k));
+                    shows.or_else(|| if border.is_none() { other() } else { None })
+                });
                 vague = settlement.is_some_and(|s| s.size <= Size::Town)
                     || border.is_some_and(|(role, _)| *role <= Role::Municipality);
                 let named = match (settlement, border) {
@@ -587,10 +587,12 @@ impl<'a> Case<'a> {
             self.e.settlements_near(self.at, 0.0).into_iter().map(|s| s.1).collect();
         inner.retain(|s| !borders.iter().any(|(_, a)| a.id == s.id));
         inner.sort_by_key(|s| (s.size, s.id));
+        let mut has_village = inner.iter().any(|s| s.size <= Size::Village);
         let mut found: Vec<(Role, Named)> =
             inner.into_iter().filter_map(|s| Some((smaller(s.size)?, Named::Object(s.id)))).collect();
         // the village a section is called after: "Sart-lez-Spa" of "Sart"
         let seat = self.section.and_then(|a| self.seat(a));
+        has_village |= seat.is_some();
         found.extend(seat.map(|s| (Role::Suburb, Named::Object(s.id))));
         // the one the houses name
         let known = |k: Word| {
@@ -602,20 +604,24 @@ impl<'a> Case<'a> {
             let k = self.e.words.find(&key(&name));
             let own = self.own(&PART).is_some();
             if let Some(s) = k.and_then(|k| self.settlement(k, ring)) {
+                has_village |= s.size <= Size::Village;
                 found.push((smaller(s.size).unwrap_or(Role::Suburb), Named::Object(s.id)));
             } else if k.is_none_or(|k| !known(k) && (own || self.settlement(k, |_| true).is_none())) {
                 // (a neighbour can be wrong: not if the only place with this name is in another town)
                 found.push((Role::Suburb, Named::Text(name)));
             }
         }
-        // or the nearest, where the town is only as exact as the municipality
-        if found.is_empty() && vague {
-            let smallest = borders.iter().rfind(|(r, _)| *r >= Role::Municipality).map(|(_, a)| *a);
-            let smallest = smallest.or(self.municipality);
+        // and the nearest, where the town is only as exact as the municipality
+        if vague {
+            let part = borders.iter().rfind(|(r, _)| *r > Role::Municipality).map(|(_, a)| *a);
+            let smallest = part.or(self.municipality);
             let here = |s: &Settlement| smallest.is_none_or(|a| s.id != a.id && self.e.is_in(s.at, a));
-            // a hamlet belongs to a village, and people write either
-            let village = self.nearest_settlement(|s| s.size <= Size::Village && here(s));
-            let near = [village, self.nearest_settlement(here)].into_iter().flatten();
+            // a hamlet belongs to a village, and people write either; if the hamlet is known, the village has to be in the same
+            // part of the municipality
+            let village = || self.nearest_settlement(|s| s.size <= Size::Village && here(s));
+            let nearest = if found.is_empty() { self.nearest_settlement(here) } else { None };
+            let village = if found.is_empty() || (part.is_some() && !has_village) { village() } else { None };
+            let near = [village, nearest].into_iter().flatten();
             found.extend(near.map(|s| (smaller(s.size).unwrap_or(Role::Suburb), Named::Object(s.id))));
         }
         let town = answer.town.as_ref().map(|t| t.0.clone());
