@@ -414,7 +414,8 @@ downloaded daily, and the import's report calls for a look when most of its trip
   twice with different times: Strasbourg's tram D (DELFI's copy) and Basel's tram 3 to Saint-Louis (Distribus' copy, 5 min
   late). A third, the Saarbahn to Sarreguemines, is "T34" in SNCF's file with two stops only. The operator's own
   file counts: its line in the list leaves out the other copy (`replaces_lines`). Should the operator's file be missing
-  or end within 14 days, the other copy is back with the next import.
+  or end within 14 days, the other copy is back with the next import. (The import has 60 days: if the operator's file ends
+  between, the days after its end have neither copy until then.)
   That Strasbourg's file is the right one for tram D shows its own notice for 24 December 2026 ("trams 24.12", made on
   10 December): the last trams leave Poteries at 18:35 (Homme de Fer 18:53, Kehl Rathaus 19:19) and Kehl Rathaus at
   18:27 (Homme de Fer 18:54, Poteries 19:11). The file has both, to the minute at each of those stops.
@@ -431,6 +432,9 @@ downloaded daily, and the import's report calls for a look when most of its trip
   Eurostar's file the Dutch one has all but 35, on ten days whose changes it doesn't know yet, as today.
   Eurostar's file still has the others: Paris, London, Brussels and Cologne. 127 times until March it has a train between Paris
   and Brussels under two numbers (9300 and 9400), and boards list both.
+- **Known limit: check-in for London.** Eurostar's file has a column `checkin_duration` (45 minutes on all lines to and from
+  London, 0 on the others). It isn't part of GTFS, and MOTIS doesn't read it: a search can offer a change to a London train
+  that leaves too little time for the border control. The Dutch file's London trains have the same problem without France.
 
 **What France costs the searches of today's countries** (240 searches, 60 of them near the French border, days
 from 27 December to 5 January; two servers on one GitHub runner asked in turns, each with 2 GB and 3 processors; 2026-12-24).
@@ -443,7 +447,7 @@ from 27 December to 5 January; two servers on one GitHub runner asked in turns, 
 | **Today's MOTIS without France → the faster search with it** | ×0.54 / 0.46 / 0.71 / 0.49 | 2.5 → 2.5 s | 0.9 / 3.6 → 0.4 / 2.9 s | 24 → 11 | 1,056 → 522 MiB |
 
 So France comes with the faster search or after it, not before. The slowest single search gets slower, with four clients
-from 5.8 to 7.4 s in the last row (on another runner 7.6 to 10 s): Purmerend to Laterns, from a Dutch to an Austrian village.
+from 5.8 to 7.4 s in the last row (on other runners up to 10 s): Purmerend to Laterns, from a Dutch to an Austrian village.
 Seven of the 240 searches cost over 10 % more processor time than today, up to 1.9 times and 0.9 s. The answers: 206 the same, 28 with a better or an additional
 trip, 5 with another name for a stop or line, and one where earlier trips push a later one off the first list. Of 1,335 trips in
 the first lists 27 are pushed off in that way: paging on finds all of them. No errors, never out of memory. Not measured yet: with the French realtime addresses.
@@ -454,8 +458,9 @@ the first lists 27 are pushed off in that way: paging on finds all of them. No e
   same, 575 as another file's copy at all stops, 185 by two copies together, 86 only in part, none gone. The 86 are all of Strasbourg's tram D.
 - **Connections.** 2,100 questions near the border: of 11,469 connections 18 (0.16 %) have no equally good one within two
   minutes any more, all 18 with tram D. 3,322 connections of the new lists beat today's.
-- **Boards.** 1,500 places near the border, two whole days, 1.12 million departures: none missing but 119 of tram D. 271 more
+- **Boards.** 1,500 places near the border, two whole days, 1.12 million departures: none missing but 119 of tram D, 460 a minute or two off. 271 more
   second listings than today's 287: stops over 150 m apart in the two files, loops, two French files with the same bus.
+  MOTIS itself has 7,690 trips of the six days twice that it had once before; the boards' rules hide the others.
 - **Occupancy forecasts.** All 49,162 sections with one still have it.
 - **Elsewhere.** 6,101 stops more than about 20 km from France's, and around Rotterdam, Amsterdam and Schiphol, two whole days: all 249,204 departures the same.
 

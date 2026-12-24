@@ -150,6 +150,12 @@ it("leaves another feed's trips out only while the file that has them too goes o
   expect(await on({ b: { last_day: "2027-01-06" } }, true)).toBe(false);
   expect(await on({ b: { last_day: "2027-06-01" } }, false)).toBe(false);
   expect(await on({ b: { error: "404" } }, false)).toBe(false);
+  // it begins only tomorrow, or most of its trips end in four days
+  const long = { first_day: "2026-12-24", last_day: "2027-06-01", from: "2026-12-24" };
+  expect(await on({ b: { ...long, trips: Array(60).fill(500) } }, true)).toBe(true);
+  expect(await on({ b: { ...long, first_day: "2026-12-25" } }, true)).toBe(false);
+  const fades = Array.from({ length: 60 }, (_, i) => (i < 3 ? 500 : 20));
+  expect(await on({ b: { ...long, trips: fades } }, true)).toBe(false);
   // nothing downloaded here: the list alone
   expect(await on({}, false)).toBe(true);
 });

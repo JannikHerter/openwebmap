@@ -183,11 +183,14 @@ def hosts():
 
 
 def replaces(f, state):
-    """Whether this feed can stand for another one's trips: not without a file, or with one about to end."""
+    """Whether this feed can stand for another one's trips: not without a file, or with one that
+    hasn't begun, ends soon or loses most of its trips soon."""
     if not state:  # (nothing was downloaded here: the list alone counts)
         return True
-    end = (today() + dt.timedelta(days=REPLACES_DAYS)).isoformat()
-    return os.path.exists(zip_of(f["id"])) and state.get(f["id"], {}).get("last_day", "9999") >= end
+    st, day = state.get(f["id"], {}), today()
+    end = (day + dt.timedelta(days=REPLACES_DAYS)).isoformat()
+    return (os.path.exists(zip_of(f["id"])) and st.get("last_day", "9999") >= end
+            and st.get("first_day", "") <= day.isoformat() and not runs_out(st, day))
 
 
 def shell():
