@@ -7,7 +7,7 @@
 
 use std::sync::atomic::{AtomicU8, AtomicU64, AtomicUsize, Ordering::Relaxed};
 
-use crate::net::{Allow, INF, Net, RIDES};
+use crate::net::{INF, Net, RIDES};
 use crate::partition::Cells;
 
 const NONE: u32 = u32::MAX;
@@ -128,17 +128,6 @@ struct Local<'a> {
     run_from: Vec<u32>,
     queue: Vec<u32>,
     searches: u64,
-}
-
-/// [`compute`], or what it said the last time for the same `name`.
-pub fn kept(name: &std::path::Path, make: impl FnOnce() -> Ranks) -> Ranks {
-    if let Ok(mut b) = std::fs::read(name) {
-        let alight = b.split_off(b.len() / 2);
-        return Ranks { board: b, alight };
-    }
-    let r = make();
-    std::fs::write(name, [&r.board[..], &r.alight[..]].concat()).unwrap();
-    r
 }
 
 pub fn compute(net: &Net, cells: &Cells, levels: u32, day: std::ops::Range<i16>, threads: usize) -> Ranks {
@@ -430,156 +419,4 @@ impl<'a> Local<'a> {
             self.leave(r, trip, round, on);
         }
     }
-}
-
-/// What a journey between two groups of stops may use.
-pub struct Through<'a> {
-    pub net: &'a Net,
-    pub cells: &'a Cells,
-    pub ranks: &'a Ranks,
-    pub ends: Vec<u32>,
-    /// highest level that has ranks
-    pub levels: u32,
-}
-
-impl Allow for Through<'_> {
-    /// 0 in the leaf cells of the ends.
-    #[inline]
-    fn need(&self, s: u32) -> u8 {
-        self.ends.iter().map(|e| self.cells.apart(s, *e)).min().unwrap().min(self.levels) as u8
-    }
-    #[inline]
-    fn board(&self, need: u8, event: usize) -> bool {
-        self.ranks.board[event] >= need
-    }
-    #[inline]
-    fn alight(&self, need: u8, event: usize) -> bool {
-        self.ranks.alight[event] >= need
-    }
-}
-
-/// The network a question loads: from each cell only what is needed there.
-pub fn part(through: &Through) -> (Net, Ranks) {
-    let (net, ranks) = (through.net, through.ranks);
-    let need: Vec<u8> = (0..net.n_stops() as u32).map(|s| through.need(s)).collect();
-    let mut out = Net { change: net.change.clone(), ..Default::default() };
-    let mut kept = Ranks { board: Vec::new(), alight: Vec::new() };
-    let (mut pos, mut trips) = (Vec::new(), Vec::new());
-    for line in &net.lines {
-        let used = |i: u32, t: u32| {
-            let idx = (line.first + i) as usize;
-            let (e, n) = ((line.times + i * line.trips + t) as usize, need[net.stops[idx] as usize]);
-            (net.flags[idx] & 1 != 0 && ranks.board[e] >= n, net.flags[idx] & 2 != 0 && ranks.alight[e] >= n)
-        };
-        pos.clear();
-        pos.extend((0..line.len).filter(|i| (0..line.trips).any(|t| used(*i, t) != (false, false))));
-        if pos.len() < 2 {
-            continue;
-        }
-        trips.clear();
-        trips.extend((0..line.trips).filter(|t| {
-            let first = pos.iter().position(|i| used(*i, *t).0);
-            first.is_some_and(|f| pos[f + 1..].iter().any(|i| used(*i, *t).1))
-        }));
-        // a trip nobody gets off may still be the way to the next one, which is there itself
-        if trips.is_empty() {
-            continue;
-        }
-        out.lines.push(crate::net::Line {
-            first: out.stops.len() as u32,
-            len: pos.len() as u32,
-            trips: trips.len() as u32,
-            times: out.times.len() as u32,
-            pattern: line.pattern,
-        });
-        for i in &pos {
-            let idx = (line.first + i) as usize;
-            out.stops.push(net.stops[idx]);
-            out.flags.push(net.flags[idx]);
-            for t in &trips {
-                let (b, a) = used(*i, *t);
-                out.times.push(net.time(line, *t, *i));
-                kept.board.push(if b { u8::MAX } else { 0 });
-                kept.alight.push(if a { u8::MAX } else { 0 });
-            }
-        }
-    }
-    let at: Vec<(u32, (u32, u32))> = out
-        .lines
-        .iter()
-        .enumerate()
-        .flat_map(|(l, line)| (0..line.len).map(move |i| (l as u32, line.first + i, i)))
-        .map(|(l, idx, i)| (out.stops[idx as usize], (l, i)))
-        .collect();
-    (out.stop_first, out.stop_lines) = crate::net::csr(net.n_stops(), &at);
-    let runs = |s: u32| out.stop_first[s as usize] != out.stop_first[s as usize + 1];
-    let walks: Vec<(u32, (u32, i16))> = (0..net.n_stops() as u32)
-        .filter(|s| runs(*s))
-        .flat_map(|s| net.walks_from(s).iter().map(move |w| (s, *w)))
-        .filter(|(_, w)| runs(w.0))
-        .collect();
-    (out.walk_first, out.walks) = crate::net::csr(net.n_stops(), &walks);
-    (out, kept)
-}
-
-/// In a network made by [`part`]: what is marked is needed.
-pub struct Marked<'a>(pub &'a Ranks);
-impl Allow for Marked<'_> {
-    #[inline]
-    fn board(&self, _: u8, event: usize) -> bool {
-        self.0.board[event] != 0
-    }
-    #[inline]
-    fn alight(&self, _: u8, event: usize) -> bool {
-        self.0.alight[event] != 0
-    }
-}
-
-/// An event counts as needed too where it is for one of the `k` trips before or after it on the line.
-pub fn widen(net: &Net, ranks: &Ranks, k: usize) -> Ranks {
-    let wide = |v: &[u8]| {
-        let mut out = v.to_vec();
-        for line in &net.lines {
-            for i in 0..line.len {
-                let at = (line.times + i * line.trips) as usize..(line.times + (i + 1) * line.trips) as usize;
-                let (from, to) = (&v[at.clone()], &mut out[at]);
-                if from.iter().all(|r| *r == 0) {
-                    continue;
-                }
-                for (t, to) in to.iter_mut().enumerate() {
-                    *to = *from[t.saturating_sub(k)..(t + k + 1).min(from.len())].iter().max().unwrap();
-                }
-            }
-        }
-        out
-    };
-    if k == 0 {
-        return Ranks { board: ranks.board.clone(), alight: ranks.alight.clone() };
-    }
-    Ranks { board: wide(&ranks.board), alight: wide(&ranks.alight) }
-}
-
-/// The ranks of the plan's events for the same trips on the day as it is.
-pub fn carry(plan: &Net, ranks: &Ranks, net: &Net) -> Ranks {
-    let mut place = std::collections::HashMap::new();
-    for (l, line) in plan.lines.iter().enumerate() {
-        for t in 0..line.trips {
-            let k = (plan.first_trip[l] + t) as usize;
-            place.insert((plan.trip_of[k], plan.day_of[k]), (line.times + t, line.trips));
-        }
-    }
-    let mut out = Ranks { board: vec![0; net.times.len()], alight: vec![0; net.times.len()] };
-    for (l, line) in net.lines.iter().enumerate() {
-        for t in 0..line.trips {
-            let k = (net.first_trip[l] + t) as usize;
-            let key = (net.trip_of[k], net.day_of[k]);
-            let Some((from, trips)) = place.get(&key) else { continue };
-            for i in 0..line.len {
-                let (e, p) = ((line.times + i * line.trips + t) as usize, (from + i * trips) as usize);
-                out.board[e] = ranks.board[p];
-                out.alight[e] = ranks.alight[p];
-            }
-        }
-    }
-    out
 }

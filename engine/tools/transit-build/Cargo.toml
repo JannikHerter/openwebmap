@@ -9,3 +9,4 @@ publish.workspace = true
 [dependencies]
 owm-store = { path = "../../crates/owm-store", features = ["write"] }
 owm-transit = { path = "../../crates/owm-transit", features = ["write"] }
+miniz_oxide.workspace = true

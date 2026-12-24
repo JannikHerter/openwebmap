@@ -5,7 +5,6 @@ pub mod cache;
 pub mod csv;
 pub mod duplicates;
 pub mod gtfs;
-pub mod live;
 pub mod model;
 pub mod net;
 pub mod pack;
@@ -13,17 +12,6 @@ pub mod partition;
 pub mod ranks;
 pub mod seated;
 pub mod walks;
-
-/// Small random numbers that are the same in every run.
-pub struct Dice(pub u64);
-impl Dice {
-    pub fn below(&mut self, n: usize) -> usize {
-        self.0 ^= self.0 << 13;
-        self.0 ^= self.0 >> 7;
-        self.0 ^= self.0 << 17;
-        (self.0 >> 16) as usize % n
-    }
-}
 
 /// Stops numbered along a space-filling curve, so that neighbours on a line are close in number.
 pub fn curve_order(tt: &model::Timetable) -> Vec<u32> {

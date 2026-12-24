@@ -86,7 +86,7 @@ jobs:
           docker run -d --name motis -u "$(id -u):$(id -g)" -p 127.0.0.1:18080:8080 -v "$PWD/data/transit/build/data:/data" \
             "$MOTIS_IMAGE" /motis server -d /data
           scripts/dev/wait-http.sh http://127.0.0.1:18080/api/v1/map/initial
-          python3 -I engine/tools/transit-lab/scripts/against.py ask work/out/all.pack http://127.0.0.1:18080 work/feeds/answers.jsonl "$FIRST" "$EACH"
+          python3 -I engine/tools/transit-ask/against.py ask work/out/all.pack http://127.0.0.1:18080 work/feeds/answers.jsonl "$FIRST" "$EACH"
           docker rm -f motis
           rm -rf data/transit
       - if: steps.read.outputs.cache-hit != 'true'
@@ -97,7 +97,7 @@ jobs:
       - name: Compare with MOTIS
         run: |
           cp work/feeds/answers.jsonl work/out/
-          SHOW=12 python3 -I engine/tools/transit-lab/scripts/against.py check engine/target/release/transit-ask \
+          SHOW=12 python3 -I engine/tools/transit-ask/against.py check engine/target/release/transit-ask \
             work/out/all.pack work/out/answers.jsonl 2>&1 | tee work/out/compare.log
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}

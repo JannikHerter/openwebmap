@@ -9,8 +9,10 @@ same timetables: every connection it finds has to be found, or a better one.
 | `engine/crates/owm-transit` | the search, the departure board and all about a trip, without any input or output of its own |
 | `engine/tools/transit-build` | builds the file from GTFS timetables, as the import for MOTIS prepares them (`prepare.sh`) |
 | `engine/tools/transit-live` | turns the operators' GTFS-Realtime into the file with the delays |
-| `engine/tools/transit-ask` | answers questions from a file, one JSON line each |
-| `engine/tools/transit-lab` | experiments, `scripts/against.py` (the comparison with MOTIS), `transit-lab diff` (what changes between two builds) |
+| `engine/tools/transit-ask` | answers questions from a file, one JSON line each; `against.py` compares it with MOTIS, question by question |
+
+`transit-diff`, a second program of `transit-build`, says what a device that has yesterday's file must load again. The test
+`transit-build/tests/brute_force.rs` makes small random countries and compares the answers with trying every trip.
 
 ## How a connection is found
 

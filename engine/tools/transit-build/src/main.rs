@@ -11,7 +11,6 @@ use std::path::Path;
 use std::time::Instant;
 
 use transit_build::basis::Basis;
-use transit_build::live::Live;
 use transit_build::model::{Route, Timetable};
 use transit_build::net::Net;
 use transit_build::pack::{Need, Numbers, write};
@@ -67,7 +66,7 @@ fn main() -> std::io::Result<()> {
     let mut needs = Vec::new();
     for d in &days {
         needs.push(Need::kept(Path::new(&format!("{out}.{d}.needs")), &tt, || {
-            let net = Net::new(&tt, *d, &walks, &Live::default());
+            let net = Net::new(&tt, *d, &walks);
             step(&format!("day {d}: {} lines, {} times", net.lines.len(), net.times.len()));
             let threads = std::env::var("THREADS").map_or(2, |t| t.parse().expect("a number"));
             Need::new(&tt, &[(&net, &ranks::compute(&net, &cells, depth, ranks::DAY, threads))])

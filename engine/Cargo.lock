@@ -146,18 +146,9 @@ dependencies = [
 name = "transit-build"
 version = "0.1.0"
 dependencies = [
- "owm-store",
- "owm-transit",
-]
-
-[[package]]
-name = "transit-lab"
-version = "0.1.0"
-dependencies = [
  "miniz_oxide",
  "owm-store",
  "owm-transit",
- "transit-build",
 ]
 
 [[package]]
