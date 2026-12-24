@@ -58,6 +58,18 @@ pub fn lines_distance2(p: Spot, lines: &[Vec<Spot>]) -> f64 {
     lines.iter().map(|l| line_distance2(p, l)).fold(f64::INFINITY, f64::min)
 }
 
+/// Whether a point is on the left of the piece of these lines that is nearest to it.
+pub fn is_left(p: Spot, lines: &[Vec<Spot>]) -> bool {
+    let pieces = lines.iter().flat_map(|l| l.windows(2));
+    let nearest =
+        pieces.min_by(|a, b| segment_distance2(p, a[0], a[1]).total_cmp(&segment_distance2(p, b[0], b[1])));
+    nearest.is_some_and(|w| {
+        let d = |a: u32, b: u32| i128::from(a) - i128::from(b);
+        // y grows to the south, so left is where the product is negative
+        d(w[1].x, w[0].x) * d(p.y, w[0].y) - d(w[1].y, w[0].y) * d(p.x, w[0].x) < 0
+    })
+}
+
 /// Whether a ring's edge from `a` to `b` is to the right of `p`: an odd number of them means inside.
 fn crosses(a: Spot, b: Spot, p: Spot) -> bool {
     if (a.y > p.y) == (b.y > p.y) {
@@ -73,6 +85,35 @@ fn crosses(a: Spot, b: Spot, p: Spot) -> bool {
 
 pub fn inside(rings: &[Vec<Spot>], p: Spot) -> bool {
     rings.iter().flat_map(|r| r.windows(2)).filter(|w| crosses(w[0], w[1], p)).count() % 2 == 1
+}
+
+/// The edges of an outline, sorted into strips from west to east: whether a point is inside depends only on those in its
+/// strip, and a country has hundreds of thousands.
+pub struct Outline {
+    edges: Vec<(u32, [Spot; 2])>,
+}
+
+/// The height of a strip: 2^16 units, about 400 m in Europe.
+const STRIP: u32 = 16;
+
+impl Outline {
+    pub fn new(rings: &[Vec<Spot>]) -> Outline {
+        let mut edges = Vec::new();
+        for w in rings.iter().flat_map(|r| r.windows(2)).filter(|w| w[0].y != w[1].y) {
+            let (top, bottom) = (w[0].y.min(w[1].y), w[0].y.max(w[1].y));
+            edges.extend((top >> STRIP..=bottom >> STRIP).map(|s| (s, [w[0], w[1]])));
+        }
+        edges.sort_unstable();
+        edges.shrink_to_fit();
+        Outline { edges }
+    }
+
+    pub fn has(&self, p: Spot) -> bool {
+        let strip = p.y >> STRIP;
+        let from = self.edges.partition_point(|e| e.0 < strip);
+        let here = self.edges[from..].iter().take_while(|e| e.0 == strip);
+        here.filter(|e| crosses(e.1[0], e.1[1], p)).count() % 2 == 1
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -167,6 +208,13 @@ mod tests {
     }
 
     #[test]
+    fn left_of_a_road_to_the_east_is_the_north() {
+        let road = [vec![Spot { x: 0, y: 100 }, Spot { x: 100, y: 100 }]];
+        assert!(is_left(Spot { x: 50, y: 90 }, &road));
+        assert!(!is_left(Spot { x: 50, y: 110 }, &road));
+    }
+
+    #[test]
     fn a_hole_is_outside() {
         let square = |a: u32, b: u32| {
             [(a, a), (b, a), (b, b), (a, b), (a, a)].iter().map(|&(x, y)| Spot { x, y }).collect::<Vec<_>>()
@@ -175,5 +223,23 @@ mod tests {
         assert!(inside(&rings, Spot { x: 20, y: 50 }));
         assert!(!inside(&rings, Spot { x: 50, y: 50 }));
         assert!(!inside(&rings, Spot { x: 150, y: 50 }));
+    }
+
+    #[test]
+    fn strips_say_the_same_as_all_edges() {
+        // a star over many strips, with corners at uneven places
+        let corner =
+            |n: u32| Spot { x: 1 << 20 | n * 77_777 % 900_001, y: 1 << 20 | n * 123_457 % 1_000_003 };
+        let mut ring: Vec<Spot> = (0..40).map(corner).collect();
+        ring.push(corner(0));
+        let rings = [ring];
+        let outline = Outline::new(&rings);
+        let spots = (0..2000)
+            .map(|n| Spot { x: 1 << 20 | n * 7919 % 1_000_003, y: 1 << 20 | n * 104_729 % 1_000_003 });
+        let found = spots.filter(|p| {
+            assert_eq!(outline.has(*p), inside(&rings, *p), "{p:?}");
+            outline.has(*p)
+        });
+        assert!((100..1900).contains(&found.count()));
     }
 }
