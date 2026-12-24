@@ -16,8 +16,9 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  OSM: https://download.geofabrik.de/europe/germany/nordrhein-westfalen/muenster-regbez-latest.osm.pbf
-  BOX: 395,5745,415,5765
+  OSM: https://download.geofabrik.de/europe/germany/nordrhein-westfalen-latest.osm.pbf
+  # km in UTM32 (x0,y0,x1,y1), empty: the whole state
+  BOX: ""
   # a run whose sorted streets are taken over instead of reading the extract again
   STREETS_RUN: ""
 
@@ -54,7 +55,7 @@ jobs:
       max-parallel: 2
       fail-fast: false
       matrix:
-        part: [0, 1]
+        part: [0, 1, 2, 3]
     steps:
       - uses: actions/checkout@v7
       - run: pip install --quiet numpy==2.5.5 rasterio
@@ -65,7 +66,7 @@ jobs:
           tar --zstd -xf blocks.tar.zst && rm blocks.tar.zst
           cd scripts/research/street-weather/state
           gcc -O3 -march=native -ffast-math -fno-finite-math-only -shared -fPIC horizon.c -o horizon.so -lm
-      - run: python scripts/research/street-weather/state/sky.py blocks sky ${{ matrix.part }}/2 "$BOX"
+      - run: python scripts/research/street-weather/state/sky.py blocks sky ${{ matrix.part }}/4 ${BOX:+"$BOX"}
       - if: always()
         run: du -sh sky; df -h . | tail -1
       - uses: actions/upload-artifact@v7
@@ -93,7 +94,7 @@ jobs:
           python scripts/research/street-weather/state/tiles.py fit sky out/sky.json
           python scripts/research/street-weather/state/tiles.py lines sky out/sky.json sky.geojsonl
           docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/data" datatools tippecanoe -q -o out/sky.pmtiles -Z14 -z14 -P \
-            --simplification=2 --no-feature-limit --no-tile-size-limit -l sky -y c -y s -y m -n "Street sky" sky.geojsonl
+            --simplification=2 --no-feature-limit --no-tile-size-limit -l sky -y c -y t -y s -y m -n "Street sky" sky.geojsonl
           ls -l out sky.geojsonl
       - uses: actions/upload-artifact@v7
         with:
