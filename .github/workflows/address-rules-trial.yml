@@ -1,0 +1,82 @@
+name: Address rules trial
+# On a throwaway branch only, never merged: whole countries against their registers, and samples to work with.
+on:
+  push:
+    branches: [t3/address-rules-trial]
+permissions:
+  contents: read
+concurrency:
+  group: address-rules-trial
+  cancel-in-progress: false
+jobs:
+  region:
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include:
+          - { id: be-bru, cc: be, pbf: belgium, dump: belgium, boxes: "bru:4.24,50.76,4.49,50.92" }
+          - { id: be-wal, cc: be, pbf: belgium, dump: belgium, boxes: "liege:5.50,50.50,6.25,50.72 namur:4.60,50.10,5.05,50.50" }
+          - { id: cz, cc: cz, pbf: czech-republic, dump: czech-republic, boxes: "praha:14.30,49.98,14.62,50.16 vysocina:15.35,49.28,16.00,49.62" }
+          - { id: at, cc: at, pbf: austria, dump: austria, boxes: "wien:16.25,48.10,16.55,48.30 tirol:11.00,47.15,11.75,47.45 wald:15.00,48.45,15.65,48.90" }
+          - { id: de-rp, cc: de, pbf: germany/rheinland-pfalz, dump: germany, boxes: "eifel:6.45,49.75,7.15,50.15" }
+          - { id: de-nw, cc: de, pbf: germany/nordrhein-westfalen, dump: germany, boxes: "koeln:6.90,50.85,7.35,51.05 muenster:7.20,51.75,7.80,52.10" }
+          - { id: fr-breizh, cc: fr, pbf: france/bretagne, dump: france-monacco, boxes: "kemper:-4.60,47.90,-3.95,48.25" }
+    env:
+      DAY: "261219"
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/cache@v5
+        with:
+          path: engine/target
+          key: address-lab-${{ github.sha }}
+          restore-keys: address-lab-
+      - name: Compile and download, side by side
+        run: |
+          mkdir -p data out; source scripts/data/duckdb.sh; install_duckdb "$PWD/data/bin"
+          get() { curl -fsSL --retry 8 --retry-delay 20 --retry-all-errors --connect-timeout 30 -o "$2" "$1"; }
+          get https://download.geofabrik.de/europe/${{ matrix.pbf }}-$DAY.osm.pbf data/osm.pbf & a=$!
+          get https://download1.graphhopper.com/public/europe/${{ matrix.dump }}/photon-dump-${{ matrix.dump }}-release-261220.jsonl.zst data/dump.zst & b=$!
+          R=${{ matrix.id }}; [ $R = fr-breizh ] && R="fr-22 29 35 56"
+          DUCKDB=$PWD/data/bin/duckdb engine/tools/address-lab/truth.sh "$R" data/truth.tsv data/raw & c=$!
+          (sudo apt-get update -qq && sudo apt-get install -yqq osmium-tool zstd) > /dev/null 2>&1 & e=$!
+          (cd engine; rustup update stable --no-self-update > /dev/null 2>&1; cargo build --release -p owm-living -p address-lab 2>&1 | tail -3) & d=$!
+          for p in $a $b $c $d $e; do wait $p; done; rm -rf data/raw; ls -la data; df -h . | tail -1
+      - name: Samples
+        run: |
+          mkdir -p sample
+          python3 - "${{ matrix.boxes }}" <<'P'
+          import sys, subprocess, json
+          boxes = {b.split(':')[0]: [float(v) for v in b.split(':')[1].split(',')] for b in sys.argv[1].split()}
+          for n, b in boxes.items():
+              subprocess.run(['osmium', 'extract', '-s', 'smart', '-S', 'types=any', '-b', ','.join(map(str, b)), 'data/osm.pbf', '-o', f'sample/{n}.osm.pbf'], check=True)
+          def rows(name, lines, place):
+              out = {n: subprocess.Popen(f'zstd -q -o sample/{n}.{name}.zst', shell=True, stdin=subprocess.PIPE) for n in boxes}
+              for line in lines:
+                  lon, lat = place(line)
+                  for n, b in boxes.items():
+                      if b[0] <= lon <= b[2] and b[1] <= lat <= b[3]: out[n].stdin.write(line)
+              for p in out.values(): p.stdin.close(); p.wait()
+          rows('tsv', open('data/truth.tsv', 'rb'), lambda l: map(float, l.split(b'\t', 2)[:2]))
+          def centre(l):
+              at = l.find(b'"centroid":[')
+              return (999, 999) if at < 0 else map(float, l[at + 12:l.index(b']', at)].split(b','))
+          rows('jsonl', subprocess.Popen(['zstd', '-dc', 'data/dump.zst'], stdout=subprocess.PIPE).stdout, centre)
+          P
+          ls -la sample
+      - name: The whole region
+        run: |
+          B=engine/target/release; t() { /usr/bin/time -f "%e s, %U s of CPU, %M KB" "$@"; }
+          t $B/owm-living build data/osm.pbf data/store 4 2>&1 | tail -3; rm data/osm.pbf
+          t $B/address-lab roads data/store > out/roads.txt; cat out/roads.txt
+          zstd -dc data/dump.zst | t $B/address-lab compare data/truth.tsv data/store ${{ matrix.cc }} - 2> out/log.txt > out/score.txt; cat out/log.txt out/score.txt
+          (echo "### ${{ matrix.id }}"; echo '```'; cat out/score.txt; echo '```') >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: "out-${{ matrix.id }}", path: out, retention-days: 30 }
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: "sample-${{ matrix.id }}", path: sample, retention-days: 30 }
