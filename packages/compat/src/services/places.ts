@@ -1,0 +1,729 @@
+import { env, tell } from "../base/env.ts";
+import { event } from "../base/event.ts";
+import {
+  type LatLng,
+  type LatLngBounds,
+  type LatLngBoundsLiteral,
+  type LatLngLike,
+  toBounds,
+  toLatLng,
+} from "../base/latlng.ts";
+import { MVCObject, MVCObjectImpl } from "../base/mvc.ts";
+import { publish } from "../base/publish.ts";
+import { stateOf } from "../base/state.ts";
+import { spherical } from "../geometry/spherical.ts";
+import { addStyles } from "../map/css.ts";
+import { ask, call, statusOf } from "./api.ts";
+import { searchLanguage } from "./geocoder.ts";
+import { type Answer, type Found, formatted, geocoderResult, idOf, levelOf } from "./photon.ts";
+
+type Country = string | string[] | null | undefined;
+
+interface Prediction {
+  description: string;
+  place_id: string;
+  reference: string;
+  matched_substrings: Array<{ offset: number; length: number }>;
+  structured_formatting: {
+    main_text: string;
+    main_text_matched_substrings: Array<{ offset: number; length: number }>;
+    secondary_text: string;
+  };
+  terms: Array<{ offset: number; value: string }>;
+  types: string[];
+}
+
+/** What a search found, by the id we gave it: details are answered from here, without a question. */
+const seen = new Map<string, Found>();
+const remember = (f: Found) => {
+  if (seen.size > 500) seen.clear();
+  seen.set(idOf(f), f);
+  return f;
+};
+
+/** The API's place types as tags of OpenStreetMap. */
+const TAGS: Record<string, string[]> = {
+  accounting: ["office:accountant"],
+  airport: ["aeroway:aerodrome"],
+  atm: ["amenity:atm"],
+  bakery: ["shop:bakery"],
+  bank: ["amenity:bank"],
+  bar: ["amenity:bar", "amenity:pub"],
+  beauty_salon: ["shop:beauty"],
+  bicycle_store: ["shop:bicycle"],
+  book_store: ["shop:books"],
+  bus_station: ["amenity:bus_station"],
+  cafe: ["amenity:cafe"],
+  campground: ["tourism:camp_site"],
+  car_rental: ["amenity:car_rental"],
+  car_repair: ["shop:car_repair"],
+  car_wash: ["amenity:car_wash"],
+  church: ["amenity:place_of_worship"],
+  clothing_store: ["shop:clothes"],
+  convenience_store: ["shop:convenience"],
+  dentist: ["amenity:dentist"],
+  doctor: ["amenity:doctors"],
+  drugstore: ["shop:chemist", "amenity:pharmacy"],
+  fire_station: ["amenity:fire_station"],
+  florist: ["shop:florist"],
+  food: ["amenity:restaurant", "amenity:cafe", "amenity:fast_food"],
+  furniture_store: ["shop:furniture"],
+  gas_station: ["amenity:fuel"],
+  grocery_or_supermarket: ["shop:supermarket"],
+  gym: ["leisure:fitness_centre"],
+  hair_care: ["shop:hairdresser"],
+  hardware_store: ["shop:hardware", "shop:doityourself"],
+  hospital: ["amenity:hospital"],
+  library: ["amenity:library"],
+  lodging: ["tourism:hotel", "tourism:guest_house", "tourism:hostel"],
+  meal_takeaway: ["amenity:fast_food"],
+  movie_theater: ["amenity:cinema"],
+  museum: ["tourism:museum"],
+  night_club: ["amenity:nightclub"],
+  park: ["leisure:park"],
+  parking: ["amenity:parking"],
+  pet_store: ["shop:pet"],
+  pharmacy: ["amenity:pharmacy"],
+  police: ["amenity:police"],
+  post_office: ["amenity:post_office"],
+  restaurant: ["amenity:restaurant"],
+  school: ["amenity:school"],
+  shopping_mall: ["shop:mall"],
+  store: ["shop"],
+  subway_station: ["railway:station"],
+  supermarket: ["shop:supermarket"],
+  taxi_stand: ["amenity:taxi"],
+  tourist_attraction: ["tourism:attraction"],
+  train_station: ["railway:station"],
+  transit_station: ["railway:station", "amenity:bus_station"],
+  university: ["amenity:university"],
+  veterinary_care: ["amenity:veterinary"],
+  zoo: ["tourism:zoo"],
+};
+const TYPE_OF = new Map(
+  Object.entries(TAGS).flatMap(([type, tags]) => tags.map((t) => [t, type] as const)),
+);
+
+function typesOf(f: Found): string[] {
+  const { osm_key, osm_value } = f.properties;
+  const own = TYPE_OF.get(`${osm_key}:${osm_value}`);
+  const level = levelOf(f);
+  if (level !== "address") return geocoderResult(f).types;
+  return own ? [own, "point_of_interest", "establishment"] : geocoderResult(f).types;
+}
+
+/** A place as `PlaceResult`. */
+export function placeResult(f: Found) {
+  const p = f.properties;
+  const base = geocoderResult(f);
+  const extra = p.extra ?? {};
+  const phone = extra.phone ?? extra["contact:phone"];
+  const website = extra.website ?? extra["contact:website"];
+  const street = [p.street, p.housenumber].filter(Boolean).join(" ");
+  return {
+    ...base,
+    types: typesOf(f),
+    name: p.name || street || base.formatted_address.split(",")[0] || "",
+    vicinity: [street, p.city].filter(Boolean).join(", "),
+    adr_address: "",
+    url: `${env.origin}/?place=${f.geometry.coordinates[1]},${f.geometry.coordinates[0]}`,
+    icon: "",
+    html_attributions: [] as string[],
+    utc_offset_minutes: undefined,
+    ...(phone ? { formatted_phone_number: phone, international_phone_number: phone } : {}),
+    ...(website ? { website } : {}),
+    business_status: "OPERATIONAL",
+  };
+}
+export type PlaceResult = ReturnType<typeof placeResult>;
+
+function countriesOf(restrictions: { country?: Country } | null | undefined): string[] {
+  const c = restrictions?.country;
+  return (Array.isArray(c) ? c : [c]).flatMap((x) => (x ? [x.toUpperCase()] : []));
+}
+
+interface Search {
+  text: string;
+  bias?: LatLng | undefined;
+  inside?: LatLngBounds | undefined;
+  countries?: string[];
+  types?: string[] | undefined;
+  tags?: string[];
+  limit?: number;
+}
+
+/** `types` of an autocomplete, as what of our results fits. */
+function fits(f: Found, types: string[] | undefined): boolean {
+  if (!types?.length) return true;
+  const level = levelOf(f);
+  const poi = level === "address" && !f.properties.housenumber ? true : !!f.properties.osm_key;
+  return types.some((t) => {
+    if (t === "(cities)" || t === "locality") return level === "city" || level === "district";
+    if (t === "(regions)")
+      return ["city", "district", "county", "state", "country", "postcode"].includes(level);
+    if (t === "address") return level === "address" || level === "street";
+    if (t === "geocode") return true;
+    if (t === "establishment") return level === "address" && poi && !!f.properties.name;
+    return typesOf(f).includes(t);
+  });
+}
+
+async function search(s: Search): Promise<Found[]> {
+  const url = new URL("/api/search/api", env.origin);
+  url.searchParams.set("q", s.text);
+  const narrowed = !!s.countries?.length || !!s.types?.length;
+  url.searchParams.set("limit", String(narrowed ? 20 : (s.limit ?? 5)));
+  const lang = searchLanguage();
+  if (lang) url.searchParams.set("lang", lang);
+  if (s.bias) {
+    url.searchParams.set("lat", String(s.bias.lat()));
+    url.searchParams.set("lon", String(s.bias.lng()));
+  }
+  if (s.inside) {
+    const b = s.inside.toJSON();
+    url.searchParams.set("bbox", [b.west, b.south, b.east, b.north].join(","));
+  }
+  for (const tag of s.tags ?? []) url.searchParams.append("osm_tag", tag);
+  const { features } = await ask<Answer>(`${url.pathname}${url.search}`, {});
+  return features
+    .filter(
+      (f) =>
+        (!s.countries?.length ||
+          s.countries.includes((f.properties.countrycode ?? "").toUpperCase())) &&
+        fits(f, s.types),
+    )
+    .slice(0, s.limit ?? 5)
+    .map(remember);
+}
+
+/** Where in `text` the words of the query are. */
+function matched(text: string, query: string) {
+  const lower = text.toLowerCase();
+  return query
+    .toLowerCase()
+    .split(/[\s,]+/)
+    .filter(Boolean)
+    .flatMap((word) => {
+      const offset = lower.indexOf(word);
+      return offset >= 0 ? [{ offset, length: word.length }] : [];
+    })
+    .filter((m, i, all) => all.findIndex((n) => n.offset === m.offset) === i)
+    .sort((a, b) => a.offset - b.offset);
+}
+
+function prediction(f: Found, query: string): Prediction {
+  const place = placeResult(f);
+  const main = place.name;
+  const secondary = place.formatted_address
+    .split(", ")
+    .filter((part) => part !== main)
+    .join(", ");
+  const description = [main, secondary].filter(Boolean).join(", ");
+  let offset = 0;
+  return {
+    description,
+    place_id: place.place_id,
+    reference: place.place_id,
+    matched_substrings: matched(description, query),
+    structured_formatting: {
+      main_text: main,
+      main_text_matched_substrings: matched(main, query),
+      secondary_text: secondary,
+    },
+    terms: description.split(", ").map((value) => {
+      const term = { offset, value };
+      offset += value.length + 2;
+      return term;
+    }),
+    types: place.types,
+  };
+}
+
+interface Bias {
+  bounds?: LatLngBounds | LatLngBoundsLiteral | null;
+  location?: LatLngLike | null;
+  radius?: number;
+  locationBias?: unknown;
+  locationRestriction?: unknown;
+  strictBounds?: boolean;
+}
+
+function centreOf(area: unknown): LatLng | undefined {
+  const a = area as { center?: LatLngLike; getCenter?(): LatLng } | string | null | undefined;
+  if (!a || typeof a === "string") return undefined;
+  return toLatLng(a) ?? toBounds(a)?.getCenter() ?? toLatLng(a.center) ?? toLatLng(a.getCenter?.());
+}
+
+const biasOf = (b: Bias) =>
+  toLatLng(b.location) ??
+  toBounds(b.bounds)?.getCenter() ??
+  centreOf(b.locationBias) ??
+  centreOf(b.locationRestriction);
+const insideOf = (b: Bias) =>
+  toBounds(b.locationRestriction) ?? (b.strictBounds ? toBounds(b.bounds) : undefined);
+
+/** `google.maps.places.AutocompleteService` */
+export class AutocompleteServiceImpl {
+  _init() {}
+  getPlacePredictions(
+    request: Bias & {
+      input: string;
+      types?: string[];
+      componentRestrictions?: { country?: Country };
+    },
+    callback?: ((predictions: Prediction[] | null, status: string) => void) | null,
+  ): Promise<{ predictions: Prediction[] }> {
+    const input = String(request?.input ?? "").trim();
+    const work = input
+      ? search({
+          text: input,
+          bias: biasOf(request),
+          inside: insideOf(request),
+          countries: countriesOf(request.componentRestrictions),
+          types: request.types,
+        }).then((found) => found.map((f) => prediction(f, input)))
+      : Promise.resolve([]);
+    return work.then(
+      (predictions) => {
+        const status = input ? (predictions.length ? "OK" : "ZERO_RESULTS") : "INVALID_REQUEST";
+        call(callback, predictions.length ? predictions : status === "OK" ? [] : null, status);
+        return { predictions };
+      },
+      (error: unknown) => {
+        call(callback, null, statusOf(error));
+        return { predictions: [] };
+      },
+    );
+  }
+  getQueryPredictions(
+    request: Bias & { input: string },
+    callback: (predictions: Prediction[] | null, status: string) => void,
+  ) {
+    void this.getPlacePredictions(request, callback);
+  }
+}
+export const AutocompleteService = publish(AutocompleteServiceImpl, "AutocompleteService");
+
+export class AutocompleteSessionTokenImpl {
+  _init() {}
+}
+export const AutocompleteSessionToken = publish(
+  AutocompleteSessionTokenImpl,
+  "AutocompleteSessionToken",
+);
+
+/** One found place by its id. */
+async function lookUp(id: string): Promise<Found | undefined> {
+  const known = seen.get(id);
+  if (known) return known;
+  const at = /^at:(-?[\d.]+),(-?[\d.]+)$/.exec(id);
+  if (at) {
+    const { features } = await ask<Answer>("/api/search/reverse", {
+      lat: at[1],
+      lon: at[2],
+      limit: 1,
+      lang: searchLanguage(),
+    });
+    return features[0];
+  }
+  if (!id.startsWith("osm:") && !id.startsWith("overture:"))
+    tell("place ids from Google can't be looked up: store the position or the address instead");
+  return undefined;
+}
+
+type Results = (results: PlaceResult[] | null, status: string, pagination?: object) => void;
+
+/** `google.maps.places.PlacesService` */
+export class PlacesServiceImpl {
+  _init(_attribution?: unknown) {}
+
+  textSearch(
+    request: Bias & { query?: string; type?: string; types?: string[] },
+    callback: Results,
+  ) {
+    const type = request.type ?? request.types?.[0];
+    this._answer(
+      search({
+        text: String(request.query ?? type ?? ""),
+        bias: biasOf(request),
+        inside: insideOf(request),
+        limit: 20,
+        ...(type && TAGS[type] ? { tags: TAGS[type] } : {}),
+      }),
+      callback,
+    );
+  }
+
+  nearbySearch(
+    request: Bias & {
+      keyword?: string;
+      name?: string;
+      type?: string;
+      types?: string[];
+      rankBy?: number;
+    },
+    callback: Results,
+  ) {
+    const box = toBounds(request.bounds);
+    const centre = toLatLng(request.location) ?? box?.getCenter();
+    if (!centre) {
+      call(callback, null, "INVALID_REQUEST");
+      return;
+    }
+    const types = request.type ? [request.type] : (request.types ?? []);
+    const tags = types.flatMap((t) => TAGS[t] ?? []);
+    const text = [request.keyword, request.name].filter(Boolean).join(" ");
+    const radius = Math.min(50_000, Number(request.radius ?? 0) || 5000);
+    const near = (f: Found) => {
+      const [lng, lat] = f.geometry.coordinates;
+      return spherical.computeDistanceBetween(centre, { lat, lng });
+    };
+    const within = (found: Found[]) =>
+      found
+        .filter((f) => (box ? box.contains(placeResult(f).geometry.location) : near(f) <= radius))
+        .sort((a, b) => near(a) - near(b))
+        .slice(0, 20);
+    if (text) {
+      this._answer(search({ text, bias: centre, tags, limit: 50 }).then(within), callback);
+      return;
+    }
+    const url = new URL("/api/search/reverse", env.origin);
+    url.searchParams.set("lat", String(centre.lat()));
+    url.searchParams.set("lon", String(centre.lng()));
+    url.searchParams.set("radius", String(Math.max(0.1, radius / 1000)));
+    url.searchParams.set("limit", "50");
+    const lang = searchLanguage();
+    if (lang) url.searchParams.set("lang", lang);
+    for (const tag of tags) url.searchParams.append("osm_tag", tag);
+    this._answer(
+      ask<Answer>(`${url.pathname}${url.search}`, {}).then(({ features }) =>
+        within(features.filter((f) => !!f.properties.name).map(remember)),
+      ),
+      callback,
+    );
+  }
+
+  findPlaceFromQuery(request: Bias & { query: string }, callback: Results) {
+    this._answer(
+      search({ text: String(request.query ?? ""), bias: biasOf(request), limit: 1 }),
+      callback,
+    );
+  }
+  findPlaceFromPhoneNumber(_request: object, callback: Results) {
+    tell("searching a place by its phone number isn't available");
+    call(callback, [], "ZERO_RESULTS");
+  }
+
+  getDetails(
+    request: { placeId?: string; reference?: string; fields?: string[] },
+    callback: (place: PlaceResult | null, status: string) => void,
+  ) {
+    const id = request?.placeId ?? request?.reference;
+    if (!id) {
+      call(callback, null, "INVALID_REQUEST");
+      return;
+    }
+    lookUp(id).then(
+      (f) => call(callback, f ? placeResult(f) : null, f ? "OK" : "NOT_FOUND"),
+      (error: unknown) => call(callback, null, statusOf(error)),
+    );
+  }
+
+  _answer(work: Promise<Found[]>, callback: Results) {
+    const pagination = { hasNextPage: false, nextPage() {} };
+    work.then(
+      (found) => {
+        const results = found.map(placeResult);
+        call(callback, results, results.length ? "OK" : "ZERO_RESULTS", pagination);
+      },
+      (error: unknown) => call(callback, null, statusOf(error), pagination),
+    );
+  }
+}
+export const PlacesService = publish(PlacesServiceImpl, "PlacesService");
+
+/** After the last key, before we ask: our search takes about this long too. */
+const PAUSE_MS = 150;
+
+/** The list under a text field, for `Autocomplete` and `SearchBox`. */
+class Suggestions {
+  readonly input: HTMLInputElement;
+  private readonly box: HTMLElement;
+  private readonly find: (text: string) => Promise<Found[]>;
+  private readonly picked: (found: Found[] | undefined, text: string) => void;
+  private list: Found[] = [];
+  private at = -1;
+  private typed = "";
+  private asked = 0;
+  private timer: ReturnType<typeof setTimeout> | undefined;
+
+  constructor(
+    input: HTMLInputElement,
+    find: (text: string) => Promise<Found[]>,
+    picked: (found: Found[] | undefined, text: string) => void,
+  ) {
+    this.input = input;
+    this.find = find;
+    this.picked = picked;
+    const doc = input.ownerDocument;
+    addStyles(doc.body);
+    this.box = doc.createElement("div");
+    this.box.className = "pac-container pac-logo";
+    this.box.style.display = "none";
+    this.box.setAttribute("role", "listbox");
+    this.box.id = `owm-pac-${Math.random().toString(36).slice(2, 8)}`;
+    doc.body.append(this.box);
+    input.autocomplete = "off";
+    input.setAttribute("role", "combobox");
+    input.setAttribute("aria-autocomplete", "list");
+    input.setAttribute("aria-expanded", "false");
+    input.setAttribute("aria-controls", this.box.id);
+    input.classList.add("pac-target-input");
+    input.addEventListener("input", () => this.type());
+    input.addEventListener("focus", () => this.list.length && this.open());
+    input.addEventListener("blur", () => this.close());
+    input.addEventListener("keydown", (e) => this.key(e));
+    // (before the field loses the focus)
+    this.box.addEventListener("mousedown", (e) => e.preventDefault());
+    const place = () => this.place();
+    doc.defaultView?.addEventListener("resize", place);
+    doc.addEventListener("scroll", place, { capture: true, passive: true });
+  }
+
+  private type() {
+    this.typed = this.input.value;
+    clearTimeout(this.timer);
+    const text = this.typed.trim();
+    const mine = ++this.asked;
+    if (!text) {
+      this.show([]);
+      return;
+    }
+    this.timer = setTimeout(() => {
+      this.find(text).then(
+        (found) => {
+          if (mine === this.asked) this.show(found);
+        },
+        () => {
+          if (mine === this.asked) this.show([]);
+        },
+      );
+    }, PAUSE_MS);
+  }
+
+  private show(found: Found[]) {
+    this.list = found;
+    this.at = -1;
+    const doc = this.input.ownerDocument;
+    this.box.replaceChildren(
+      ...found.map((f, i) => {
+        const p = prediction(f, this.typed);
+        const item = doc.createElement("div");
+        item.className = "pac-item";
+        item.id = `${this.box.id}-${i}`;
+        item.setAttribute("role", "option");
+        const icon = doc.createElement("span");
+        icon.className = "pac-icon pac-icon-marker";
+        const query = doc.createElement("span");
+        query.className = "pac-item-query";
+        let from = 0;
+        const { main_text, main_text_matched_substrings: marks } = p.structured_formatting;
+        for (const m of marks) {
+          if (m.offset < from) continue;
+          query.append(main_text.slice(from, m.offset));
+          const bold = doc.createElement("span");
+          bold.className = "pac-matched";
+          bold.textContent = main_text.slice(m.offset, m.offset + m.length);
+          query.append(bold);
+          from = m.offset + m.length;
+        }
+        query.append(main_text.slice(from));
+        const rest = doc.createElement("span");
+        rest.textContent = p.structured_formatting.secondary_text;
+        item.append(icon, query, rest);
+        item.addEventListener("click", () => this.pick(i));
+        return item;
+      }),
+    );
+    if (found.length) {
+      const credit = doc.createElement("div");
+      credit.className = "owm-credit-list";
+      credit.textContent = "© OpenStreetMap";
+      this.box.append(credit);
+    }
+    if (found.length && doc.activeElement === this.input) this.open();
+    else this.close();
+  }
+
+  private open() {
+    this.box.style.display = "";
+    this.input.setAttribute("aria-expanded", "true");
+    this.place();
+  }
+  private close() {
+    this.box.style.display = "none";
+    this.input.setAttribute("aria-expanded", "false");
+  }
+  private place() {
+    if (this.box.style.display === "none") return;
+    const r = this.input.getBoundingClientRect();
+    const win = this.input.ownerDocument.defaultView as Window;
+    this.box.style.left = `${r.left + win.scrollX}px`;
+    this.box.style.top = `${r.bottom + win.scrollY}px`;
+    this.box.style.width = `${r.width}px`;
+  }
+
+  private key(e: KeyboardEvent) {
+    const items = [...this.box.querySelectorAll(".pac-item")];
+    const open = this.box.style.display !== "none";
+    if ((e.key === "ArrowDown" || e.key === "ArrowUp") && items.length) {
+      e.preventDefault();
+      if (!open) this.open();
+      const n = items.length + 1;
+      this.at = ((this.at + 1 + (e.key === "ArrowDown" ? 1 : -1) + n) % n) - 1;
+      items.forEach((item, i) => {
+        item.classList.toggle("pac-item-selected", i === this.at);
+        item.setAttribute("aria-selected", String(i === this.at));
+      });
+      if (this.at < 0) this.input.removeAttribute("aria-activedescendant");
+      else this.input.setAttribute("aria-activedescendant", `${this.box.id}-${this.at}`);
+      const f = this.list[this.at];
+      this.input.value = f ? prediction(f, "").description : this.typed;
+    } else if (e.key === "Enter") {
+      if (open && this.at >= 0) this.pick(this.at);
+      else {
+        clearTimeout(this.timer);
+        this.asked++;
+        this.close();
+        this.picked(undefined, this.input.value);
+      }
+    } else if (e.key === "Escape") this.close();
+    else if (e.key === "Tab" && open && this.at >= 0) this.pick(this.at);
+  }
+
+  private pick(i: number) {
+    const f = this.list[i];
+    if (!f) return;
+    this.input.value = prediction(f, "").description;
+    this.typed = this.input.value;
+    this.close();
+    this.list = [];
+    this.picked([f], this.input.value);
+  }
+}
+
+/** `google.maps.places.Autocomplete` */
+export class AutocompleteImpl extends MVCObjectImpl {
+  override _init(input: HTMLInputElement, options?: Record<string, unknown> | null) {
+    if (!input || typeof input !== "object" || !("value" in input))
+      throw new Error("InvalidValueError: not an instance of HTMLInputElement");
+    this.setValues(options);
+    stateOf(this).suggestions = new Suggestions(
+      input,
+      (text) =>
+        search({
+          text,
+          bias: biasOf({ bounds: this.getBounds() ?? null }),
+          inside: insideOf({
+            bounds: this.getBounds() ?? null,
+            strictBounds: !!this.get("strictBounds"),
+          }),
+          countries: countriesOf(this.get("componentRestrictions") as { country?: Country }),
+          types: this.get("types") as string[] | undefined,
+        }),
+      (found, text) => {
+        const f = found?.[0];
+        // like the API: Enter without a choice gives a place with only a name
+        this.set("place", f ? placeResult(f) : { name: text });
+        event.trigger(this, "place_changed");
+      },
+    );
+  }
+  getPlace(): PlaceResult | { name: string } | undefined {
+    return this.get("place") as PlaceResult | undefined;
+  }
+  getBounds(): LatLngBounds | undefined {
+    return toBounds(this.get("bounds"));
+  }
+  setBounds(bounds: LatLngBounds | LatLngBoundsLiteral | null) {
+    this.set("bounds", toBounds(bounds));
+  }
+  getFields(): string[] | undefined {
+    return this.get("fields") as string[] | undefined;
+  }
+  setFields(fields: string[] | null) {
+    this.set("fields", fields);
+  }
+  setComponentRestrictions(restrictions: { country?: Country } | null) {
+    this.set("componentRestrictions", restrictions);
+  }
+  setTypes(types: string[] | null) {
+    this.set("types", types);
+  }
+  setOptions(options?: Record<string, unknown> | null) {
+    this.setValues(options);
+  }
+}
+export const Autocomplete = publish(AutocompleteImpl, "Autocomplete", MVCObject);
+
+/** `google.maps.places.SearchBox` */
+export class SearchBoxImpl extends MVCObjectImpl {
+  override _init(input: HTMLInputElement, options?: Record<string, unknown> | null) {
+    this.setValues(options);
+    const find = (text: string, limit: number) =>
+      search({ text, bias: this.getBounds()?.getCenter(), limit });
+    stateOf(this).suggestions = new Suggestions(
+      input,
+      (text) => find(text, 5),
+      (found, text) => {
+        const done = (list: Found[]) => {
+          this.set("places", list.map(placeResult));
+          event.trigger(this, "places_changed");
+        };
+        if (found) done(found);
+        else if (text.trim())
+          find(text, 20).then(done, () => {
+            done([]);
+          });
+      },
+    );
+  }
+  getPlaces(): PlaceResult[] | undefined {
+    return this.get("places") as PlaceResult[] | undefined;
+  }
+  getBounds(): LatLngBounds | undefined {
+    return toBounds(this.get("bounds"));
+  }
+  setBounds(bounds: LatLngBounds | LatLngBoundsLiteral | null) {
+    this.set("bounds", toBounds(bounds));
+  }
+}
+export const SearchBox = publish(SearchBoxImpl, "SearchBox", MVCObject);
+
+export const PlacesServiceStatus = {
+  OK: "OK",
+  UNKNOWN_ERROR: "UNKNOWN_ERROR",
+  OVER_QUERY_LIMIT: "OVER_QUERY_LIMIT",
+  REQUEST_DENIED: "REQUEST_DENIED",
+  INVALID_REQUEST: "INVALID_REQUEST",
+  ZERO_RESULTS: "ZERO_RESULTS",
+  NOT_FOUND: "NOT_FOUND",
+} as const;
+export const RankBy = { PROMINENCE: 0, DISTANCE: 1 } as const;
+export const BusinessStatus = {
+  CLOSED_PERMANENTLY: "CLOSED_PERMANENTLY",
+  CLOSED_TEMPORARILY: "CLOSED_TEMPORARILY",
+  OPERATIONAL: "OPERATIONAL",
+} as const;
+
+export const places = {
+  Autocomplete,
+  AutocompleteService,
+  AutocompleteSessionToken,
+  PlacesService,
+  SearchBox,
+  PlacesServiceStatus,
+  RankBy,
+  BusinessStatus,
+};
+export { formatted };
