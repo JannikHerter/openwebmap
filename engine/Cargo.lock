@@ -24,3 +24,10 @@ dependencies = [
  "miniz_oxide",
  "owm-store",
 ]
+
+[[package]]
+name = "transit-lab"
+version = "0.1.0"
+dependencies = [
+ "miniz_oxide",
+]

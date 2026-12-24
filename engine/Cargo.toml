@@ -3,7 +3,7 @@
 # clocks, sockets or C code in them; programs that write the data are in tools/.
 [workspace]
 resolver = "3"
-members = ["crates/*"]
+members = ["crates/*", "tools/*"]
 
 [workspace.package]
 version = "0.1.0"
