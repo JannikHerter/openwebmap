@@ -1121,15 +1121,23 @@ fn matches(
 /// How far a street found by the typo search is from the address typed: one for each letter to
 /// correct, two for a word that isn't in its name or address (also a short one that something
 /// only starts with, "b" and "Berlin" in "B 96 Berln"). None when no word is in the street's name
-/// (a short one as a whole, "Q7 24 Manheim"): that is some street of the town.
+/// (a short one as a whole, "Q7 24 Manheim"): that is some street of the town. None either when a
+/// longer word of the street typed is found nowhere ("Rue des Capucins 54" is not Rue des Charretiers
+/// 54): one before the number, or after it and before the town in "54 Rue des Capucins, Wiltz".
 fn slips(words: &[String], m: &[Match], numbers: &[(usize, String)], last_partial: bool) -> Option<u32> {
-    let (mut slips, mut named) = (0, false);
+    let (mut slips, mut named, mut street) = (0, false, true);
     for (i, (word, k)) in words.iter().zip(m).enumerate() {
         if numbers.iter().any(|(n, _)| *n == i) {
+            street &= i == 0;
             continue;
         }
         let short = auto_distance(word) == 0;
         let typing = last_partial && i + 1 == words.len();
+        if street && !short && *k == Match::None {
+            return None;
+        }
+        let number_first = numbers.iter().any(|(n, _)| *n == 0);
+        street &= !(number_first && matches!(k, Match::CtxWord | Match::CtxPrefix | Match::CtxFuzzy(_)));
         named |= matches!(k, Match::NameWord | Match::NameFuzzy(_)) || (*k == Match::NamePrefix && !short);
         slips += match k {
             Match::NameFuzzy(d) | Match::CtxFuzzy(d) => u32::from(*d),
