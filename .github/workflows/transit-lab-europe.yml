@@ -81,8 +81,8 @@ jobs:
             "${FIRST//-/}" "$DAYS" "$DEPTH" "$NEEDS" work/feeds/* 2>&1 | tee work/out/build.log
       - name: What questions read
         run: |
-          python3 -I engine/tools/transit-ask/against.py ask work/out/europe.pack none work/questions.jsonl "$FIRST" 200 near far abroad
-          SHOW=0 python3 -I engine/tools/transit-ask/against.py check engine/target/release/transit-ask \
+          python3 -I engine/tools/transit-lab/scripts/against.py ask work/out/europe.pack none work/questions.jsonl "$FIRST" 200 near far abroad
+          SHOW=0 python3 -I engine/tools/transit-lab/scripts/against.py check engine/target/release/transit-ask \
             work/out/europe.pack work/questions.jsonl 2>&1 | tee work/out/questions.log
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}

@@ -9,14 +9,14 @@ against.py check <transit-ask> <pack> <answers.jsonl>
 against.py pages <transit-ask> <pack> <answers.jsonl>
     five pages of three journeys, forwards and backwards, must give what one long question gives.
 
-Kinds: near far abroad arrive before regional bike (default: all). Half of the stops are any that has service, half are taken by how many
+Kinds: soon near far abroad arrive before regional bike (default: all). `soon` is near and far on the first two days, the others are later. Half of the stops are any that has service, half are taken by how many
 lines stop there. ONLY: only stops whose id starts with it. TAG: prefix of the stop ids in MOTIS that the pack leaves out. SHOW: how many
 differences per kind to print. AT: with delays, as of this time (like 2026-12-24T09:42:00Z), asking for the five hours after it; check then
 needs LIVE, the file of `transit-live`. Stops are platforms: for a whole station the asker lists them."""
 import collections, concurrent.futures, datetime, json, os, random, subprocess, sys, urllib.error, urllib.parse, urllib.request
 
 TAG = os.environ.get("TAG", "")
-KINDS = ["near", "far", "abroad", "arrive", "before", "regional", "bike"]
+KINDS = ["soon", "near", "far", "abroad", "arrive", "before", "regional", "bike"]
 utc = datetime.timezone.utc
 AT = os.environ.get("AT")
 minute = lambda t: int(datetime.datetime.fromisoformat(t.replace("Z", "+00:00")).timestamp()) // 60
@@ -62,10 +62,11 @@ def questions(pack, first, each, kinds):
             pick = lambda: dice.choices(range(len(ids)), weights)[0] if busy else dice.randrange(len(ids))
             a = b = pick()
             while a == b or feed(ids[a]) == feed(ids[b]) and kind == "abroad":
-                near = kind != "far" and kind != "abroad"
+                near = kind != "far" and kind != "abroad" and (kind != "soon" or i % 4 < 2)
                 b = min(len(ids) - 1, max(0, a + dice.randrange(-3000, 3000))) if near else pick()
             # any day but the last ones, any time from the first buses until midnight
-            t = midnight + dice.choice([7, 8, 9, 11, 12, 13, 14, 16, 17, 18, 21, 25, 26, 29, 31, 40, 43]) * 1440
+            days = [1, 2] if kind == "soon" else [7, 8, 9, 11, 12, 13, 14, 16, 17, 18, 21, 25, 26, 29, 31, 40, 43]
+            t = midnight + dice.choice(days) * 1440
             clock = t + dice.choice([4, 6, 7, 7, 9, 12, 15, 16, 18, 20, 22]) * 60 + dice.randrange(60)
             if AT:
                 now = minute(AT)

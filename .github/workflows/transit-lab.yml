@@ -2,7 +2,7 @@ name: Transit lab
 
 # Builds the public transport packs of several countries for the engine (engine/tools/transit-build) on a runner,
 # because a developer's PC is too small for it. Runs on pushes to its research branch that change this file.
-# Nothing is deployed; the result is an artifact of the run. Change this number to run it again: 5.
+# Nothing is deployed; the result is an artifact of the run. Change this number to run it again: 6.
 
 on:
   push:
@@ -21,10 +21,11 @@ env:
   FIRST: 2026-12-24
   DAYS: 60
   DEPTH: 12
-  # Tuesday 5, Friday 8 and Sunday 10 January 2027: night coaches run on other days than buses to work. (The daily build looks at
-  # one more day each time and keeps the needs of the last ones.)
-  NEEDS: 12,15,17
-  # questions to MOTIS, per kind (seven kinds)
+  # for questions about the next days (here Christmas) those days themselves; for later ones Tuesday 5, Friday 8 and Sunday 10
+  # January 2027: night coaches run on other days than buses to work. (The daily build looks at one more day each time and keeps
+  # the needs of the last ones.)
+  NEEDS: 1,2,3/12,15,17
+  # questions to MOTIS, per kind (eight kinds)
   EACH: 250
 
 defaults:
@@ -44,7 +45,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: work/feeds
-          key: transit-lab-2-${{ env.FIRST }}-${{ env.DAYS }}-${{ hashFiles('engine/tools/transit-build/src/gtfs.rs', 'engine/tools/transit-build/src/seated.rs', 'engine/tools/transit-build/src/cache.rs', 'engine/tools/transit-build/src/model.rs') }}
+          key: transit-lab-3-${{ env.FIRST }}-${{ env.DAYS }}-${{ hashFiles('engine/tools/transit-build/src/gtfs.rs', 'engine/tools/transit-build/src/seated.rs', 'engine/tools/transit-build/src/cache.rs', 'engine/tools/transit-build/src/model.rs') }}
       - name: Build the programs
         run: cargo build --release --manifest-path engine/Cargo.toml -p transit-build -p transit-ask
       - name: Read the feeds
@@ -57,6 +58,12 @@ jobs:
             find "work/feeds/$id" -type f ! -name 'cache*' -delete
           done
           du -sh work/feeds/*
+      # working out what is needed on a day takes 8 minutes
+      - id: needs
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: work/out/all.pack.*.needs
+          key: transit-needs-${{ env.FIRST }}-${{ env.DAYS }}-${{ env.DEPTH }}-${{ hashFiles('engine/tools/transit-build/src/gtfs.rs', 'engine/tools/transit-build/src/seated.rs', 'engine/tools/transit-build/src/cache.rs', 'engine/tools/transit-build/src/model.rs', 'engine/tools/transit-build/src/duplicates.rs', 'engine/tools/transit-build/src/walks.rs', 'engine/tools/transit-build/src/partition.rs', 'engine/tools/transit-build/src/net.rs', 'engine/tools/transit-build/src/ranks.rs') }}
       - name: Build the pack
         run: |
           mkdir -p work/out
@@ -64,6 +71,11 @@ jobs:
           for id in $FEEDS; do folders+=("work/feeds/$id"); done
           KEEP="de nl lu ch" THREADS=4 /usr/bin/time -v engine/target/release/transit-build work/out/all.pack \
             "${FIRST//-/}" "$DAYS" "$DEPTH" "$NEEDS" "${folders[@]}" 2>&1 | tee work/out/build.log
+      - if: steps.needs.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: work/out/all.pack.*.needs
+          key: ${{ steps.needs.outputs.cache-primary-key }}
       # today's engine on the same files: the judge. Its image comes from the cache of transit-import.yml
       - id: motis
         if: steps.read.outputs.cache-hit != 'true'
@@ -103,5 +115,8 @@ jobs:
         if: ${{ !cancelled() }}
         with:
           name: transit-pack
-          path: work/out
+          path: |
+            work/out
+            !work/out/*.needs
+            !work/out/*.basis
           retention-days: 5

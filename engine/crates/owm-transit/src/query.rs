@@ -16,7 +16,7 @@ use crate::stops::{self, STOPS, Stop};
 /// Sections of the pack.
 pub const INFO: &str = "info";
 pub const CELLS: &str = "cells";
-/// the same with the trips of the first `Days::soon` days only: much less to read for who leaves today or tomorrow
+/// the same with the trips of the first `Days::soon` days only: much less to read for who leaves soon
 pub const SOON: &str = "soon";
 pub const STOP_BLOCKS: &str = "stops";
 /// which blocks have stops in a square of one degree
@@ -60,7 +60,9 @@ impl Days {
     pub fn around(&self, window: &Window) -> (u32, u64) {
         let day = |t: i32| t.div_euclid(1440).saturating_sub(self.first);
         let from = (day(window.from) - 2).max(0);
-        let to = (day(window.to) + 1).min(self.count.min(64) as i32 - 1);
+        // in the east a day begins earlier
+        let ahead = self.zones.iter().flatten().max().map_or(0, |a| *a as i32);
+        let to = day(window.to + ahead).min(self.count.min(64) as i32 - 1);
         if from > to { (0, 0) } else { (from as u32, u64::MAX >> (63 - (to - from))) }
     }
 

@@ -187,7 +187,7 @@ fn a_pack_answers_like_trying_every_trip() {
         let mut need = Need::new(&tt, &[(&net, &ranks::compute(&net, &cells, DEPTH, ranks::DAY, 1))]);
         need.share(&tt, &Basis::default(), &numbers, &cells);
         let mut file = Vec::new();
-        let built = write(&mut file, &tt, &walks, &cells, &need, &numbers).unwrap();
+        let built = write(&mut file, &tt, &walks, &cells, &need, Some((&need, 6)), &numbers).unwrap();
         // every fifth trip runs late, some are cancelled
         let mut changes = Vec::new();
         for (p, trips) in numbers.trips.iter().enumerate() {

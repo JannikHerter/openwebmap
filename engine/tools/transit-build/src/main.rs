@@ -1,9 +1,12 @@
-//! transit-build <out.pack> <first day, YYYYMMDD> <days> <depth> <days whose needs count, like 2,6,7> <GTFS folder>…
+//! transit-build <out.pack> <first day, YYYYMMDD> <days> <depth> <days whose needs count> <GTFS folder>…
+//!
+//! Working out what people need who only pass through takes longest, so it is done for a few days, counted from the first one:
+//! `1,2,3/12,15,17` = the next days themselves, for questions about them, and a Tuesday, a Friday and a Sunday of a usual week for all others.
 //!
 //! A folder's name is its feed's; `KEEP="nl ch"` names the feeds whose copy of a train wins. Beside the pack: `.root` (where
 //! its root starts), `.stops.tsv`, `.trips.tsv` and `.routes.tsv` with what the numbers in it are in the timetable, for the server that
 //! translates realtime data, for tests, and `.basis`: `OLD=<yesterday's .basis>` makes a pack that differs from yesterday's only where the
-//! timetable does. Days `old`: yesterday's needs are enough.
+//! timetable does. Days `old`: yesterday's needs are enough (`1,2,3/old`).
 
 use std::fs::File;
 use std::io::{BufWriter, Write};
@@ -61,27 +64,35 @@ fn main() -> std::io::Result<()> {
     if ranked == "none" {
         return Ok(());
     }
-    let days: Vec<i32> =
-        if ranked == "old" { Vec::new() } else { ranked.split(',').map(|d| number(d) as i32).collect() };
-    let mut needs = Vec::new();
-    for d in &days {
-        needs.push(Need::kept(Path::new(&format!("{out}.{d}.needs")), &tt, || {
+    let (next, usual) = ranked.split_once('/').unwrap_or(("", ranked));
+    let list = |days: &str| -> Vec<i32> {
+        days.split(',').filter(|d| !d.is_empty() && *d != "old").map(|d| number(d) as i32).collect()
+    };
+    let (next, usual) = (list(next), list(usual));
+    let of = |d: &i32| {
+        Need::kept(Path::new(&format!("{out}.{d}.needs")), &tt, || {
             let net = Net::new(&tt, *d, &walks);
             step(&format!("day {d}: {} lines, {} times", net.lines.len(), net.times.len()));
             let threads = std::env::var("THREADS").map_or(2, |t| t.parse().expect("a number"));
             Need::new(&tt, &[(&net, &ranks::compute(&net, &cells, depth, ranks::DAY, threads))])
-        }));
-    }
+        })
+    };
     let file = BufWriter::new(File::create(out)?);
-    let mut need = Need::any(needs);
+    let mut need = Need::any(usual.iter().map(of).collect());
     need.0.resize(tt.patterns.len(), None);
+    // who leaves on one of the next days may be on the way for two more
+    let mut soon =
+        next.iter().max().map(|last| (Need::any(next.iter().map(of).collect()).or(&need), *last as u32 + 3));
+    if let Some((soon, _)) = &mut soon {
+        soon.share(&tt, &old, &numbers, &cells);
+    }
     let new = need.0.iter().filter(|n| n.is_none()).count();
     let from = need.share(&tt, &old, &numbers, &cells);
     step(&format!(
         "{new} of {} patterns ran on none of the days; stops of theirs from the same hop, station hop, station, class in the cell, cell, nowhere: {from:?}",
         need.0.len()
     ));
-    let built = write(file, &tt, &walks, &cells, &need, &numbers)?;
+    let built = write(file, &tt, &walks, &cells, &need, soon.as_ref().map(|s| (&s.0, s.1)), &numbers)?;
     numbers.basis(&tt, &cells, &need).write(Path::new(&format!("{out}.basis")))?;
     std::fs::write(format!("{out}.root"), built.root.to_string())?;
     let mut stops = BufWriter::new(File::create(format!("{out}.stops.tsv"))?);

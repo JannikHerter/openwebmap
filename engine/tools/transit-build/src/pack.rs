@@ -70,6 +70,13 @@ impl Need {
         need
     }
 
+    /// With what `other` says of lines this one knows nothing of.
+    pub fn or(mut self, other: &Need) -> Need {
+        self.0.resize(other.0.len(), None);
+        self.0.iter_mut().zip(&other.0).filter(|n| n.0.is_none()).for_each(|(n, o)| n.clone_from(o));
+        self
+    }
+
     /// What is needed on any of the days.
     pub fn any(days: Vec<Need>) -> Need {
         let both = |a: Option<Levels>, b: Option<Levels>| match (a, b) {
@@ -258,15 +265,14 @@ fn kind(p: &Pattern, stop: &[u32], route: &[u32]) -> crate::basis::Kind {
     (route[p.route as usize], p.stops.iter().map(|s| stop[*s as usize]).collect(), p.flags.to_vec())
 }
 
-/// Yesterday, whose trips may still be on the way, today and tomorrow, with the days a journey may take.
-const SOON_DAYS: u32 = 7;
-
+/// `soon`: what is needed on the next days, and how many days from the first one on questions about them may touch.
 pub fn write<W: Write>(
     out: W,
     tt: &Timetable,
     walks: &Walks,
     cells: &Cells,
     need: &Need,
+    soon: Option<(&Need, u32)>,
     numbers: &Numbers,
 ) -> io::Result<Built> {
     let mut pack = PackWriter::new(out);
@@ -275,7 +281,7 @@ pub fn write<W: Write>(
         first: tt.first_day as i32,
         count: tt.zones[0].len() as u32,
         depth: cells.depth,
-        soon: SOON_DAYS.min(tt.zones[0].len() as u32),
+        soon: soon.map_or(0, |s| s.1.min(tt.zones[0].len() as u32)),
         release: numbers.release(tt),
         zones: tt.zones.clone(),
         sets: numbers.sets.clone(),
@@ -314,25 +320,6 @@ pub fn write<W: Write>(
         pack.block(key, &stops::write_square(&parts))?;
     }
 
-    let mut content: BTreeMap<u64, Vec<Piece>> = BTreeMap::new();
-    for (p, pat) in tt.patterns.iter().enumerate() {
-        let need = need.0[p].as_deref();
-        for level in 0..=cells.depth {
-            let mut at: BTreeMap<u32, Vec<(u16, u8)>> = BTreeMap::new();
-            for (i, s) in pat.stops.iter().enumerate() {
-                // a line that ran on none of the days looked at may be needed anywhere
-                let n = need.map_or((u8::MAX, u8::MAX), |n| n[i]);
-                let needed = (n.0 as u32 >= level) as u8 | ((n.1 as u32 >= level) as u8) << 1;
-                if pat.flags[i] & needed != 0 {
-                    let cell = cells.leaf[*s as usize] >> level.saturating_sub(1);
-                    at.entry(cell).or_default().push((i as u16, pat.flags[i] & needed));
-                }
-            }
-            for (cell, columns) in at {
-                content.entry(key(level, cell)).or_default().push((numbers.line[p], p as u32, columns));
-            }
-        }
-    }
     pack.section(LINE_BLOCKS, 1, Kind::Dense, Codec::Deflate);
     let mut parts_of: HashMap<u32, Vec<&model::Part>> = HashMap::new();
     tt.parts.iter().for_each(|p| parts_of.entry(p.trip).or_default().push(p));
@@ -348,23 +335,45 @@ pub fn write<W: Write>(
             list.push(*from);
         }
     }
-    pack.section(CELLS, 1, Kind::Keyed, Codec::Deflate);
-    let mut soon = Vec::new();
-    for (key, mut parts) in content {
-        parts.sort_unstable_by_key(|p| p.0);
-        let idle = idle.get(&key).map_or(&[][..], |i| i);
-        let block = block(tt, walks, numbers, &parts, idle);
-        pack.block(key, &block.write())?;
-        let part = block.only(|set| days.set(set) & ((1 << days.soon) - 1) != 0, key >> 32 == 0);
-        if !part.stops.is_empty() {
-            soon.push((key, part.write()));
+    for (section, need) in [(CELLS, need)].into_iter().chain(soon.map(|s| (SOON, s.0))) {
+        pack.section(section, 1, Kind::Keyed, Codec::Deflate);
+        for (key, mut parts) in contents(tt, cells, need, numbers) {
+            parts.sort_unstable_by_key(|p| p.0);
+            let idle = idle.get(&key).map_or(&[][..], |i| i);
+            let mut block = block(tt, walks, numbers, &parts, idle);
+            if section == SOON {
+                block = block.only(|set| days.set(set) & ((1 << days.soon) - 1) != 0, key >> 32 == 0);
+            }
+            if !block.stops.is_empty() {
+                pack.block(key, &block.write())?;
+            }
         }
     }
-    pack.section(SOON, 1, Kind::Keyed, Codec::Deflate);
-    for (key, block) in soon {
-        pack.block(key, &block)?;
-    }
     pack.finish()
+}
+
+/// What is needed in each cell on each level.
+fn contents(tt: &Timetable, cells: &Cells, need: &Need, numbers: &Numbers) -> BTreeMap<u64, Vec<Piece>> {
+    let mut out: BTreeMap<u64, Vec<Piece>> = BTreeMap::new();
+    for (p, pat) in tt.patterns.iter().enumerate() {
+        let need = need.0[p].as_deref();
+        for level in 0..=cells.depth {
+            let mut at: BTreeMap<u32, Vec<(u16, u8)>> = BTreeMap::new();
+            for (i, s) in pat.stops.iter().enumerate() {
+                // a line that ran on none of the days looked at may be needed anywhere
+                let n = need.map_or((u8::MAX, u8::MAX), |n| n[i]);
+                let needed = (n.0 as u32 >= level) as u8 | ((n.1 as u32 >= level) as u8) << 1;
+                if pat.flags[i] & needed != 0 {
+                    let cell = cells.leaf[*s as usize] >> level.saturating_sub(1);
+                    at.entry(cell).or_default().push((i as u16, pat.flags[i] & needed));
+                }
+            }
+            for (cell, columns) in at {
+                out.entry(key(level, cell)).or_default().push((numbers.line[p], p as u32, columns));
+            }
+        }
+    }
+    out
 }
 
 /// Line, its pattern, and its stops there with what is needed at each.
