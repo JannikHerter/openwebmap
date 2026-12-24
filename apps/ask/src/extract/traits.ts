@@ -177,7 +177,7 @@ const TURN =
 const THEN_NO =
   /^\P{L}*(leider\s+)?(nein|nee|non?|not|nicht|niet|pas|geen|kein(e|en|er|es)?)(?!\p{L})/iu;
 const ONLY_NO =
-  /^\P{L}*(leider\s+)?((nein|nee|non?|not|nicht|niet|kein(e|en|er|es)?)(\s+\p{L}+)?\P{L}*|[✗✘✕✖❌x–-])$/iu;
+  /^\P{L}*(leider\s+)?((nein|nee|non?|not|nicht|niet|kein(e|en|er|es)?)(\s+\p{L}+)?\P{L}*|[✗✘✕✖❌☒🚫×x–-])$/iu;
 
 /**
  * A cross belongs to the claim behind it in "✓ WLAN ✗ Hunde", to the one in front of it in "WLAN ✓
@@ -185,14 +185,14 @@ const ONLY_NO =
  * no. (A dash is only a dash: "Täglich Mittagstisch –")
  */
 function crossed(s: string, from: number, to: number): boolean {
-  if (/^\P{L}*[✓✔✅☑✗✘✕✖❌]/u.test(s)) return /[✗✘✕✖❌][^✓✔✅☑]*$/u.test(s.slice(0, from));
-  const behind = /^\P{L}*[✗✘✕✖❌]/u.test(s.slice(to));
-  if (/[✓✔✅☑✗✘✕✖❌]\P{L}*$/u.test(s)) return behind;
-  return behind || /[✗✘✕✖❌][^✓✔✅☑]*$/u.test(s.slice(0, from));
+  if (/^\P{L}*[✓✔✅☑✗✘✕✖❌☒🚫]/u.test(s)) return /[✗✘✕✖❌☒🚫][^✓✔✅☑]*$/u.test(s.slice(0, from));
+  // (the "×" of "3 × 5" is a cross only where nothing follows)
+  const behind = /^(\P{L}*[✗✘✕✖❌☒🚫]|\s*×\s*$)/u.test(s.slice(to));
+  if (/[✓✔✅☑✗✘✕✖❌☒🚫]\P{L}*$/u.test(s)) return behind;
+  return behind || /[✗✘✕✖❌☒🚫][^✓✔✅☑]*$/u.test(s.slice(0, from));
 }
 
-const ONLY_CROSS = /^\P{L}*[✗✘✕✖❌]\P{L}*$/u;
-const ONLY_TICK = /^\P{L}*[✓✔✅☑]\P{L}*$/u;
+const ONLY_CROSS = /^\P{L}*[✗✘✕✖❌☒🚫]\P{L}*$/u;
 
 /** The first thing said in the affirmative. */
 function affirmed(yes: RegExp, s: string): RegExpExecArray | null {
@@ -247,8 +247,8 @@ export function extractTraits(doc: Doc): Fact[] {
       if (m) value = false;
       else {
         const next = all[i + 1] ?? "";
-        // the mark in a cell of its own, behind the claim or, if there is none, in front of it
-        const no = ONLY_NO.test(next) || (ONLY_CROSS.test(before) && !ONLY_TICK.test(next));
+        // the mark in a cell of its own: with a cross on either side nobody knows whose it is
+        const no = ONLY_NO.test(next) || ONLY_CROSS.test(before);
         m = no ? null : affirmed(rule.yes, s);
         if (m) value = QUESTION.test(s) ? undefined : true;
         // "Dürfen Hunde mit?" – "Ja, …"

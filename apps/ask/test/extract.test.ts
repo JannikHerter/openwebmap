@@ -248,6 +248,8 @@ describe("traits", () => {
       "WLAN kostenlos ❌",
       "Hunde erlaubt ✗ (Hygiene)",
       "Wickeltisch: -",
+      "Hunde erlaubt ×",
+      "🚫 Hunde erlaubt",
     ])
       expect(Object.values(traits(s)), s).not.toContain(true);
     expect(traits("Ein Wickeltisch ist leider nicht vorhanden.")).toEqual({});
@@ -258,7 +260,9 @@ describe("traits", () => {
     expect(traits("Täglich Mittagstisch –")).toEqual({ lunchMenu: true });
     expect(traits("❌ Hunde erlaubt")).toEqual({});
     expect(traits("❌\nHunde erlaubt")).toEqual({});
-    expect(traits("WLAN kostenlos\n❌\nHunde erlaubt\n✅")).toEqual({ dogs: true });
+    expect(traits("WLAN kostenlos\n❌\nHunde erlaubt\n✅")).toEqual({});
+    expect(traits("❌\nHunde erlaubt\n✅\nKostenloses WLAN")).toEqual({ wifi: true });
+    expect(traits("✅\nHunde erlaubt\n❌\nKostenloses WLAN\n✅")).toEqual({});
     expect(traits("Ausstattung: ❌ Hunde erlaubt ✅ kostenloses WLAN")).toEqual({ wifi: true });
     expect(traits("Ausstattung: ✅ Hunde erlaubt ❌ Barrierefreier Zugang")).toEqual({});
     expect(traits("✅ Hunde erlaubt ❌ Barrierefreier Zugang")).toEqual({ dogs: true });
