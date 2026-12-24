@@ -21,6 +21,8 @@ class NearbyHoursTest {
         assertFalse(matches("Sa 18:00-03:00"))
         assertFalse(matches("Mo 03:00-05:00"))
         assertFalse(matches("sunrise-sunset"))
+        assertTrue(matches("22:00-sunrise"))
+        assertFalse(matches("ask us"))
         assertFalse(place.isOpenAt(at))
     }
 

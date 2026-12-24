@@ -84,7 +84,7 @@ impl Files {
 
     pub fn ask<J: Job>(&mut self, job: &mut J) -> Option<(J::Out, Traffic)> {
         let (files, loaded) = (&self.files, &mut self.loaded);
-        drive(&self.store, job, 8 << 10, |r| {
+        drive(&self.store, job, 2 << 10, |r| {
             let mut b = vec![0; r.len];
             files[r.pack.0 as usize].read_exact_at(&mut b, r.offset).ok()?;
             loaded[r.pack.0 as usize] += r.len;

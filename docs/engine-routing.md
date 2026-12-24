@@ -47,7 +47,7 @@ Luxembourg takes 0.3 GB of memory and seconds, Belgium 2.3 GB and some minutes.
 `apps/web/engine-lab.html` is a page of the dev server only: a route computed in the browser next to the server's.
 
 ```bash
-cargo build --profile wasm --target wasm32-unknown-unknown -p owm-ffi --features route
+cargo build --profile wasm --target wasm32-unknown-unknown -p owm-ffi --no-default-features --features route
 cp target/wasm32-unknown-unknown/wasm/owm_ffi.wasm out/route.wasm
 OWM_TILES=$PWD/out pnpm dev:web
 ```

@@ -23,6 +23,11 @@
       "unit": "bytes",
       "what": "All the app's files, Brotli: every view and language and the sprite, which the service worker keeps once an area is saved for offline use"
     },
+    "web.core": {
+      "budget": 20500,
+      "unit": "bytes",
+      "what": "The logic shared with the Android app as WebAssembly, Brotli: loaded before the first opening hours, not at the start"
+    },
     "web.embed.initial": {
       "budget": 434000,
       "unit": "bytes",
