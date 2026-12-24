@@ -75,7 +75,7 @@ at 106 instead of 122. For roads with a limit above 50 km/h the patch takes
 
 - Up to 50 km/h the average stays: in Rotterdam it is in the median within 8 % of what number plate cameras measure.
 - Where the average is above the limit the limit counts. On motorways with a limit of 90 that made the typical miss
-  larger (3 to 7 %, 59 stretches).
+  larger (4 to 7 %, 74 stretches).
 - "No limit" counts as 130 on motorways and trunk roads.
 - Below tertiary roads the average stays: a lane's 100 is only the general limit of the countryside.
 - Trucks never get more than the average (as the edge's truck speed), nor more than a tagged `maxspeed:hgv`: only
@@ -90,8 +90,8 @@ Android app and new offline regions: its release has to send `speed_penalty_fact
 Don't run Valhalla's `valhalla_assign_speeds` on such a graph, it would put the averages back.
 
 Fitted on 558 stretches of Dutch roads that aren't motorways (NDW's travel times of 23 December 2026,
-12:15). Checked with `apps/truth` on two graphs of the Netherlands, with and without the patch, against NDW's times of
-the next morning. "Off" is our time against the measured one in the median, without live traffic:
+12:15). Checked with `apps/truth` on two graphs of the Netherlands from the same map data, with and without the patch, against
+NDW's times of the next morning. "Off" is our time against the measured one in the median, without live traffic:
 
 | Dutch roads | Stretches | Time off, before | After | More than 25 % off |
 |---|---:|---:|---:|---:|
@@ -106,7 +106,9 @@ lights: against cameras they are 9 % too short in town. Links are the next cause
 On 416 sections of German motorways (cars of 2019, 9-15 h) our time was 12 % too long; the formula makes
 that 0 %, computed from the old graph's edges, not from a built one.
 
-It changes routes, not only times: fast roads win more often against short cuts.
+It changes routes, not only times. Between the same two graphs 35 of 291 car trips take another way (less than 80 %
+shared), at 3 to 7 % less time. Bikes read a road's speed as stress: 4 of 110 rides changed, with as many
+kilometres on main roads without a bike lane as before. Trucks: 1 of 105.
 The table's speeds are those of a quiet day. The rush hour is live traffic's job.
 
 ## Limits
