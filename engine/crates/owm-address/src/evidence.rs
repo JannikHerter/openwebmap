@@ -1,0 +1,392 @@
+//! What OSM says about addresses, sorted by place: borders, settlements, roads and the objects that state their own
+//! address.
+
+use std::collections::HashMap;
+
+use crate::country::{self, Role};
+use crate::geo::{Bounds, Grid, Spot, distance2, inside, line_distance2, units};
+use crate::names::key;
+use crate::thing::{Group, Id, Shape, Tags, Thing, uses};
+
+/// A text by its number; equal numbers are equal texts.
+pub type Word = u32;
+
+#[derive(Default)]
+pub struct Words {
+    numbers: HashMap<Box<str>, Word>,
+    texts: Vec<Box<str>>,
+}
+
+impl Words {
+    fn number(&mut self, text: &str) -> Word {
+        if let Some(n) = self.numbers.get(text) {
+            return *n;
+        }
+        let n = self.texts.len() as Word;
+        self.texts.push(text.into());
+        self.numbers.insert(text.into(), n);
+        n
+    }
+
+    pub fn find(&self, text: &str) -> Option<Word> {
+        self.numbers.get(text).copied()
+    }
+
+    pub fn text(&self, n: Word) -> &str {
+        self.texts.get(n as usize).map_or("", |t| t)
+    }
+}
+
+/// A border.
+pub struct Area {
+    pub id: Id,
+    pub rings: Vec<Vec<Spot>>,
+    bounds: Bounds,
+    pub level: u8,
+    /// The value of a postcode's area.
+    pub postcode: Option<Word>,
+    /// Keys of all its names.
+    pub keys: Vec<Word>,
+    pub country: Option<Box<str>>,
+}
+
+/// How large a kind of settlement is (https://wiki.openstreetmap.org/wiki/Key:place).
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub enum Size {
+    City,
+    Town,
+    Village,
+    Hamlet,
+    Suburb,
+    Quarter,
+    Neighbourhood,
+}
+
+pub struct Settlement {
+    pub id: Id,
+    pub at: Spot,
+    pub rings: Vec<Vec<Spot>>,
+    pub size: Size,
+    pub keys: Vec<Word>,
+}
+
+pub struct Road {
+    pub id: Id,
+    pub line: Vec<Spot>,
+    pub class: Word,
+    pub name: Word,
+    pub keys: Vec<Word>,
+    pub postcode: Option<Word>,
+}
+
+/// An object that says something about its own address. All texts as written, `None` where it says nothing.
+pub struct Witness {
+    pub id: Id,
+    pub at: Spot,
+    /// The outline, for a building: what is in it has its address.
+    pub rings: Vec<Vec<Spot>>,
+    pub bounds: Bounds,
+    pub number: Option<Word>,
+    pub street: Option<Word>,
+    pub street_key: Option<Word>,
+    /// The place that takes the street's part where streets have no names (`addr:place`).
+    pub place: Option<Word>,
+    pub town: Option<Word>,
+    pub postcode: Option<Word>,
+}
+
+#[derive(Default)]
+pub struct Evidence {
+    pub words: Words,
+    pub areas: Vec<Area>,
+    pub settlements: Vec<Settlement>,
+    pub roads: Vec<Road>,
+    pub witnesses: Vec<Witness>,
+    /// Keys of a settlement's names to the settlements.
+    pub by_name: HashMap<Word, Vec<u32>>,
+    /// Members of `associatedStreet` relations to the street's name.
+    pub grouped: HashMap<Id, Word>,
+    area_grid: Grid,
+    settlement_grid: Grid,
+    road_grid: Grid,
+    witness_grid: Grid,
+}
+
+/// Tags with a name of a place or road: the local one, those in other languages, and other names in use.
+pub fn is_name(tag: &str) -> bool {
+    matches!(tag, "name" | "alt_name" | "official_name" | "short_name" | "loc_name" | "old_name")
+        || tag.strip_prefix("name:").is_some_and(|l| l.len() <= 3 && l != "prefix")
+}
+
+/// A point that stands for a shape: the middle of a line along the way, the centre of gravity of an area if it lies
+/// inside, or else the middle of its first edge.
+pub fn middle(shape: &Shape) -> Option<Spot> {
+    match shape {
+        Shape::Point(p) => Some(*p),
+        Shape::Line(line) => {
+            let length = |w: &[Spot]| distance2(w[0], w[1]).sqrt();
+            let half = line.windows(2).map(length).sum::<f64>() / 2.0;
+            let mut gone = 0.0;
+            for w in line.windows(2) {
+                let l = length(w);
+                if gone + l >= half && l > 0.0 {
+                    let t = (half - gone) / l;
+                    let at = |a: u32, b: u32| (f64::from(a) + t * (f64::from(b) - f64::from(a))) as u32;
+                    return Some(Spot { x: at(w[0].x, w[1].x), y: at(w[0].y, w[1].y) });
+                }
+                gone += l;
+            }
+            line.first().copied()
+        }
+        Shape::Area(rings) => {
+            let area = |ring: &Vec<Spot>| {
+                let o = ring[0];
+                let d = |s: Spot| (f64::from(s.x) - f64::from(o.x), f64::from(s.y) - f64::from(o.y));
+                ring.windows(2).fold((0.0, 0.0, 0.0), |(a, x, y), w| {
+                    let (p, q) = (d(w[0]), d(w[1]));
+                    let cross = p.0 * q.1 - q.0 * p.1;
+                    (a + cross, x + (p.0 + q.0) * cross, y + (p.1 + q.1) * cross)
+                })
+            };
+            let largest = rings
+                .iter()
+                .filter(|r| r.len() > 3)
+                .map(|r| (r, area(r)))
+                .max_by(|a, b| a.1.0.abs().total_cmp(&b.1.0.abs()))?;
+            let (ring, (a, x, y)) = largest;
+            if a == 0.0 {
+                return ring.first().copied();
+            }
+            let centre = Spot {
+                x: (f64::from(ring[0].x) + x / (3.0 * a)) as u32,
+                y: (f64::from(ring[0].y) + y / (3.0 * a)) as u32,
+            };
+            if inside(rings, centre) { Some(centre) } else { across(rings, centre.y).or(Some(centre)) }
+        }
+    }
+}
+
+/// The middle of the widest piece of an area along a horizontal line.
+fn across(rings: &[Vec<Spot>], y: u32) -> Option<Spot> {
+    let mut cuts: Vec<f64> = Vec::new();
+    for w in rings.iter().flat_map(|r| r.windows(2)) {
+        if (w[0].y > y) != (w[1].y > y) {
+            let t = (f64::from(y) - f64::from(w[0].y)) / (f64::from(w[1].y) - f64::from(w[0].y));
+            cuts.push(f64::from(w[0].x) + t * (f64::from(w[1].x) - f64::from(w[0].x)));
+        }
+    }
+    cuts.sort_by(f64::total_cmp);
+    let widest = cuts.chunks_exact(2).max_by(|a, b| (a[1] - a[0]).total_cmp(&(b[1] - b[0])))?;
+    Some(Spot { x: ((widest[0] + widest[1]) / 2.0) as u32, y })
+}
+
+fn size(place: &str) -> Option<Size> {
+    Some(match place {
+        "city" => Size::City,
+        "town" => Size::Town,
+        "village" => Size::Village,
+        "hamlet" | "isolated_dwelling" | "farm" => Size::Hamlet,
+        "suburb" | "borough" => Size::Suburb,
+        "quarter" => Size::Quarter,
+        "neighbourhood" => Size::Neighbourhood,
+        _ => return None,
+    })
+}
+
+impl Evidence {
+    pub fn new<'a>(things: impl IntoIterator<Item = &'a Thing>, groups: &[Group]) -> Evidence {
+        let mut e = Evidence::default();
+        let mut road_names: HashMap<Id, Word> = HashMap::new();
+        for t in things {
+            let u = uses(&t.tags);
+            if u.area {
+                e.add_area(t);
+            }
+            if u.settlement {
+                e.add_settlement(t);
+            }
+            if u.road {
+                e.add_road(t);
+                if let Some(r) = e.roads.last().filter(|r| r.id == t.id) {
+                    road_names.insert(r.id, r.name);
+                }
+            }
+            if u.witness {
+                e.add_witness(t);
+            }
+        }
+        e.sort();
+        for g in groups {
+            let own = g.tags.first(&["name", "addr:street"]).map(|n| e.words.number(n));
+            let street = g.members.iter().filter(|m| &*m.1 == "street").find_map(|m| road_names.get(&m.0).copied());
+            let Some(name) = own.or(street) else { continue };
+            for (id, role) in &g.members {
+                if matches!(&**role, "house" | "address" | "") {
+                    e.grouped.entry(*id).or_insert(name);
+                }
+            }
+        }
+        e
+    }
+
+    /// The order the objects came in must not matter.
+    fn sort(&mut self) {
+        self.areas.sort_by_key(|a| a.id);
+        self.settlements.sort_by_key(|s| s.id);
+        self.roads.sort_by_key(|r| r.id);
+        self.witnesses.sort_by_key(|w| w.id);
+        for (n, a) in self.areas.iter().enumerate() {
+            self.area_grid.add(a.bounds, n as u32);
+        }
+        for (n, s) in self.settlements.iter().enumerate() {
+            let bounds = Bounds::of(s.rings.iter().flatten().chain([&s.at]));
+            self.settlement_grid.add(bounds.unwrap_or(Bounds { min: s.at, max: s.at }), n as u32);
+            for k in &s.keys {
+                self.by_name.entry(*k).or_default().push(n as u32);
+            }
+        }
+        for (n, r) in self.roads.iter().enumerate() {
+            // piece by piece, or a long road would be near everything
+            for piece in r.line.windows(2) {
+                if let Some(b) = Bounds::of(piece) {
+                    self.road_grid.add(b, n as u32);
+                }
+            }
+        }
+        for (n, w) in self.witnesses.iter().enumerate() {
+            self.witness_grid.add(w.bounds, n as u32);
+        }
+        for grid in [&mut self.area_grid, &mut self.settlement_grid, &mut self.road_grid, &mut self.witness_grid] {
+            grid.close();
+        }
+    }
+
+    fn keys(&mut self, tags: &Tags) -> Vec<Word> {
+        let names = tags.iter().filter(|(k, _)| is_name(k)).flat_map(|(_, v)| v.split(';'));
+        let mut keys: Vec<Word> = names.map(key).filter(|k| !k.is_empty()).map(|k| self.words.number(&k)).collect();
+        keys.sort_unstable();
+        keys.dedup();
+        keys
+    }
+
+    fn add_area(&mut self, t: &Thing) {
+        let Shape::Area(rings) = &t.shape else { return };
+        let Some(bounds) = Bounds::of(rings.iter().flatten()) else { return };
+        let postal = t.tags.get("boundary") == Some("postal_code");
+        let level = t.tags.get("admin_level").and_then(|l| l.parse().ok()).unwrap_or(0);
+        if !postal && !(2..=11).contains(&level) {
+            return;
+        }
+        let postcode = t.tags.first(&["postal_code", "ref", "name"]).filter(|_| postal);
+        let postcode = postcode.map(|p| self.words.number(p));
+        let country = t.tags.first(&["ISO3166-1:alpha2", "ISO3166-1"]).filter(|_| level == 2 && !postal);
+        let keys = self.keys(&t.tags);
+        self.areas.push(Area {
+            id: t.id,
+            rings: rings.clone(),
+            bounds,
+            level: if postal { 0 } else { level },
+            postcode,
+            keys,
+            country: country.map(|c| c.to_lowercase().into()),
+        });
+    }
+
+    fn add_settlement(&mut self, t: &Thing) {
+        let Some(size) = t.tags.get("place").and_then(size) else { return };
+        let Some(at) = middle(&t.shape) else { return };
+        let rings = if let Shape::Area(rings) = &t.shape { rings.clone() } else { Vec::new() };
+        let keys = self.keys(&t.tags);
+        self.settlements.push(Settlement { id: t.id, at, rings, size, keys });
+    }
+
+    fn add_road(&mut self, t: &Thing) {
+        let line = match &t.shape {
+            Shape::Line(line) => line.clone(),
+            Shape::Area(rings) => rings.concat(),
+            Shape::Point(_) => return,
+        };
+        let Some(name) = t.tags.first(&["name"]) else { return };
+        let (name, class) = (self.words.number(name), self.words.number(t.tags.get("highway").unwrap_or("")));
+        let keys = self.keys(&t.tags);
+        let postcode = t.tags.first(&["postal_code", "addr:postcode"]).map(|p| self.words.number(p));
+        self.roads.push(Road { id: t.id, line, class, name, keys, postcode });
+    }
+
+    fn add_witness(&mut self, t: &Thing) {
+        let Some(at) = middle(&t.shape) else { return };
+        let mut word = |keys: &[&str]| t.tags.first(keys).map(|v| self.words.number(v));
+        let number = word(&["addr:housenumber", "addr:conscriptionnumber", "addr:streetnumber"]);
+        let street = word(&["addr:street"]);
+        let place = word(&["addr:place"]);
+        let town = word(&["addr:city", "addr:town", "addr:village", "addr:hamlet"]);
+        let postcode = word(&["addr:postcode"]);
+        let street_key = t.tags.first(&["addr:street"]).map(|s| self.words.number(&key(s)));
+        let rings = match &t.shape {
+            // a town hall's address isn't the one of the whole town
+            Shape::Area(rings) => rings.clone(),
+            _ => Vec::new(),
+        };
+        let bounds = Bounds::of(rings.iter().flatten().chain([&at])).unwrap_or(Bounds { min: at, max: at });
+        self.witnesses.push(Witness { id: t.id, at, rings, bounds, number, street, street_key, place, town, postcode });
+    }
+
+    /// The borders around a point, the largest first.
+    pub fn around(&self, p: Spot) -> Vec<&Area> {
+        let near = self.area_grid.near(p, 0.0).into_iter().map(|n| &self.areas[n as usize]);
+        let mut around: Vec<&Area> = near.filter(|a| a.bounds.has(p) && inside(&a.rings, p)).collect();
+        around.sort_by_key(|a| (a.level, a.id));
+        around
+    }
+
+    /// The witnesses within `metres`, nearest first. One whose outline has `p` in it is at distance 0.
+    pub fn witnesses_near(&self, p: Spot, metres: f64) -> Vec<(f64, &Witness)> {
+        let reach = units(p, metres);
+        self.nearest(self.witness_grid.near(p, reach).into_iter().map(|n| &self.witnesses[n as usize]), reach, |w| {
+            if w.bounds.has(p) && inside(&w.rings, p) { 0.0 } else { distance2(p, w.at) }
+        })
+    }
+
+    pub fn roads_near(&self, p: Spot, metres: f64) -> Vec<(f64, &Road)> {
+        let reach = units(p, metres);
+        self.nearest(self.road_grid.near(p, reach).into_iter().map(|n| &self.roads[n as usize]), reach, |r| {
+            line_distance2(p, &r.line)
+        })
+    }
+
+    /// The settlements whose centre is within `metres`, and those whose area has `p` in it, at distance 0.
+    pub fn settlements_near(&self, p: Spot, metres: f64) -> Vec<(f64, &Settlement)> {
+        let reach = units(p, metres);
+        let near = self.settlement_grid.near(p, reach).into_iter().map(|n| &self.settlements[n as usize]);
+        self.nearest(near, reach, |s| if inside(&s.rings, p) { 0.0 } else { distance2(p, s.at) })
+    }
+
+    /// Distances in units, not squared, nearest first; the same distance: by the order of the objects.
+    fn nearest<'a, T>(
+        &self,
+        all: impl Iterator<Item = &'a T>,
+        reach: f64,
+        distance2: impl Fn(&T) -> f64,
+    ) -> Vec<(f64, &'a T)> {
+        let mut near: Vec<(f64, &T)> =
+            all.map(|t| (distance2(t), t)).filter(|(d, _)| *d <= reach * reach).collect();
+        near.sort_by(|a, b| a.0.total_cmp(&b.0));
+        for n in &mut near {
+            n.0 = n.0.sqrt();
+        }
+        near
+    }
+
+    /// The country a point is in, by its border.
+    pub fn country(&self, around: &[&Area]) -> Option<Box<str>> {
+        around.iter().find_map(|a| a.country.clone())
+    }
+
+    /// The borders that are part of an address, with their role.
+    pub fn parts<'a>(&self, country: &str, around: &[&'a Area]) -> Vec<(Role, &'a Area)> {
+        let mut parts: Vec<(Role, &Area)> =
+            around.iter().filter(|a| a.postcode.is_none()).filter_map(|a| Some((country::role(country, a.level)?, *a))).collect();
+        parts.sort_by_key(|p| p.0);
+        parts
+    }
+}

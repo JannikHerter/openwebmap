@@ -108,7 +108,11 @@ pub fn uses(tags: &Tags) -> Use {
         area: (border == Some("administrative") && tags.get("admin_level").is_some() && named)
             || (border == Some("postal_code") && tags.first(&["postal_code", "ref", "name"]).is_some()),
         settlement: tags.get("place").is_some() && named,
-        road: tags.get("highway").is_some() && named,
+        // not all of `highway` is a road: https://wiki.openstreetmap.org/wiki/Key:highway#Other_highway_features
+        road: named
+            && tags.get("highway").is_some_and(|h| {
+                !matches!(h, "bus_stop" | "platform" | "rest_area" | "services" | "proposed" | "elevator")
+            }),
         witness: ADDRESS.iter().any(|k| tags.get(k).is_some()),
     }
 }

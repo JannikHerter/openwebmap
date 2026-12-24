@@ -1,21 +1,34 @@
+use std::collections::{BTreeMap, HashMap};
 use std::fs::File;
 use std::io::{self, BufReader};
+use std::path::Path;
 use std::process::ExitCode;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Instant;
 
-use address_lab::judge::{ASKED, Register, Table, count, held_back};
+use address_lab::judge::{ASKED, Register, Score, Table, count, held_back};
+use address_lab::osm;
 use address_lab::row::{self, FIELDS, Row, Sort};
+use owm_address::Evidence;
+use owm_address::answer::Rules;
+use owm_address::thing::{Id, Thing};
 
 const USAGE: &str = "address-lab: addresses for an OSM extract, and how good they are
 
   score <register.tsv> <dump.jsonl>            Photon's dump against a register
-  misses <register.tsv> <dump.jsonl> <field>   what it has wrong (never from the held-back third)";
+  compare <register.tsv> <store> <country> <dump.jsonl>   our rules and the dump on the same objects
+  misses <register.tsv> <store> <country> <dump.jsonl> <field> <sort>
+                                               where we are wrong (never from the held-back third)";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let result = match args[..] {
         ["score", register, dump] => score(register, dump),
-        ["misses", register, dump, field] => misses(register, dump, field),
+        ["compare", register, store, country, dump] => compare(register, store, country, dump, None),
+        ["misses", register, store, country, dump, field, sort] => {
+            compare(register, store, country, dump, Some((field, sort)))
+        }
         _ => {
             eprintln!("{USAGE}");
             return ExitCode::from(2);
@@ -64,35 +77,143 @@ fn print(table: &Table) {
 
 /// A row in one line, for reading.
 fn line(row: &Row) -> String {
-    let mut out = format!("{} {:?} {} pc={}", row.id, row.sort, row.number.as_deref().unwrap_or(""), row.postcode.as_deref().unwrap_or(""));
-    for (name, values) in FIELDS.iter().zip(&row.parts).filter(|(_, v)| !v.is_empty()) {
+    let mut out = format!("pc={}", row.postcode.as_deref().unwrap_or(""));
+    for (name, values) in FIELDS.iter().zip(&row.parts).filter(|(n, v)| !v.is_empty() && !["county", "state"].contains(n)) {
         let mut values = values.clone();
         values.sort();
         values.dedup();
-        out += &format!(" {name}={}", values.join("|"));
+        out += &format!(" {name}={}", values[..values.len().min(3)].join("|"));
     }
     out
 }
 
-fn misses(register: &str, dump: &str, field: &str) -> io::Result<()> {
+/// Asks our rules about every object of the dump the register knows something about, and scores both.
+fn compare(register: &str, store: &str, country: &str, dump: &str, show: Option<(&str, &str)>) -> io::Result<()> {
+    let start = Instant::now();
     let register = Register::read(open(register)?)?;
-    let field = ASKED.iter().position(|f| *f == field).unwrap_or(0);
+    let mut rows: BTreeMap<Id, Row> = BTreeMap::new();
+    let mut wanted = BTreeMap::new();
     row::read_dump(open(dump)?, |row, _| {
-        let witnesses = register.witnesses(&row);
-        if let (Some(Err(_)), false) = (register.judge(&row, &witnesses)[field], held_back(row.at)) {
-            if row.sort == Sort::Other {
-                return;
+        let witnesses = register.witnesses(&row).len();
+        if let (true, Some(id)) = (witnesses > 0, id(&row.id)) {
+            wanted.insert(id, witnesses);
+            rows.insert(id, row);
+        }
+    })?;
+    eprintln!("{} rows to judge, {:.1} s", rows.len(), start.elapsed().as_secs_f64());
+    let (things, groups) = osm::read(Path::new(store), |_| true)?;
+    let evidence = Evidence::new(&things, &groups);
+    eprintln!("evidence, {:.1} s", start.elapsed().as_secs_f64());
+    let by_id: HashMap<Id, &Thing> = things.iter().map(|t| (t.id, t)).collect();
+    let rules = Rules::default();
+    let mut tables: [[Table; 2]; 2] = Default::default();
+    let mut whys: BTreeMap<(Sort, &str, &str), Score> = BTreeMap::new();
+    let mut gone = 0;
+    let field = show.map(|s| ASKED.iter().position(|f| *f == s.0).unwrap_or(0));
+    let list: Vec<(&Id, &Row)> = rows.iter().collect();
+    let judged = in_parallel(&list, |(id, theirs)| {
+        let thing = by_id.get(id)?;
+        let answer = evidence.ask(&rules, thing, country)?;
+        let ours = row::ours(theirs, thing, &answer, &by_id);
+        let witnesses = register.witnesses(theirs);
+        Some((answer, register.judge(theirs, &witnesses), register.judge(&ours, &witnesses), ours))
+    });
+    for ((id, theirs), judged) in list.iter().zip(judged) {
+        let Some((answer, a, b, ours)) = judged else {
+            gone += 1;
+            continue;
+        };
+        let back = usize::from(held_back(theirs.at));
+        count(&mut tables[back][0], theirs.sort, &a);
+        count(&mut tables[back][1], theirs.sort, &b);
+        let why = [
+            (0, answer.street.as_ref().map_or("none", |s| s.1)),
+            (1, answer.postcode.as_ref().map_or("none", |s| s.1)),
+            (3, answer.town.as_ref().map_or("none", |s| s.1)),
+        ];
+        for (f, why) in why {
+            let s = whys.entry((theirs.sort, ASKED[f], why)).or_default();
+            match b[f] {
+                Some(Ok(())) => s.right += 1,
+                Some(Err(false)) => s.wrong += 1,
+                Some(Err(true)) => s.missing += 1,
+                None => {}
             }
-            let t = witnesses[0];
+        }
+        if let (Some(f), Some((_, sort)), 0) = (field, show, back) {
+            if matches!(b[f], Some(Err(_))) && format!("{:?}", theirs.sort) == sort {
+                let witnesses = register.witnesses(theirs);
+                let t = witnesses[0];
+                let why = why.iter().find(|w| w.0 == f).map_or("", |w| w.1);
+                let verdict = if a[f] == Some(Ok(())) { "LOST" } else { "both" };
+                println!(
+                    "{verdict} {id} {} [{why}]\n    ours   {}\n    dump   {}\n    truth  {} {} | {} | {} | {}",
+                    ours.number.as_deref().unwrap_or("-"),
+                    line(&ours),
+                    line(theirs),
+                    t.street.join("|"),
+                    t.number,
+                    t.postcode,
+                    t.place.join("|"),
+                    t.municipality.join("|")
+                );
+            }
+        }
+    }
+    eprintln!("answers, {:.1} s; {gone} objects of the dump aren't in the store", start.elapsed().as_secs_f64());
+    if show.is_some() {
+        return Ok(());
+    }
+    for (name, [theirs, ours]) in ["seen", "held back"].iter().zip(&tables) {
+        println!("{name:24}      n     dump %     ours %");
+        for ((sort, field), a) in theirs.iter().filter(|(_, s)| s.all() > 0) {
+            let b = ours[&(*sort, *field)];
+            let sign = if b.right < a.right { "  <<" } else { "" };
             println!(
-                "{}\n    register: {} {} | {} | {} | {}",
-                line(&row),
-                t.street.join("|"),
-                t.number,
-                t.postcode,
-                t.place.join("|"),
-                t.municipality.join("|")
+                "  {:6} {:15} {:7} {:10.2} {:10.2}{sign}",
+                format!("{sort:?}"),
+                ASKED[*field],
+                a.all(),
+                100.0 * a.share(),
+                100.0 * b.share()
             );
         }
+    }
+    println!("which rule is how often right");
+    for ((sort, field, why), s) in whys.iter().filter(|w| w.1.all() > 0) {
+        println!("  {:6} {field:9} {why:20} {:7} {:7.2} %", format!("{sort:?}"), s.all(), 100.0 * s.share());
+    }
+    Ok(())
+}
+
+/// `f` of everything, in the same order, on two threads: the machine is shared.
+fn in_parallel<T: Sync, R: Send>(all: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    let next = AtomicUsize::new(0);
+    let piece = 1000;
+    let mut done: Vec<(usize, Vec<R>)> = std::thread::scope(|scope| {
+        let work = || {
+            let mut done = Vec::new();
+            loop {
+                let from = next.fetch_add(piece, Ordering::Relaxed);
+                if from >= all.len() {
+                    return done;
+                }
+                done.push((from, all[from..all.len().min(from + piece)].iter().map(&f).collect()));
+            }
+        };
+        let threads: Vec<_> = (0..2).map(|_| scope.spawn(work)).collect();
+        threads.into_iter().flat_map(|t| t.join().expect("a rule panicked")).collect()
+    });
+    done.sort_by_key(|d| d.0);
+    done.into_iter().flat_map(|d| d.1).collect()
+}
+
+fn id(text: &str) -> Option<Id> {
+    let number = text.get(1..)?.parse().ok()?;
+    Some(match text.as_bytes().first()? {
+        b'N' => Id::Node(number),
+        b'W' => Id::Way(number),
+        b'R' => Id::Relation(number),
+        _ => return None,
     })
 }

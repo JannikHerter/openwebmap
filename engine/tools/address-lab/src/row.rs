@@ -1,8 +1,13 @@
 //! An answer as the judge sees it, whoever gave it: Photon's dump or our rules.
 
+use std::collections::HashMap;
 use std::io::{self, BufRead};
 
+use owm_address::country::Role;
+use owm_address::evidence::is_name;
 use owm_address::geo::Spot;
+use owm_address::thing::{Id, Thing};
+use owm_address::{Answer, Named};
 use owm_living::cell::World;
 use owm_living::model::Pos;
 use serde_json::Value;
@@ -98,4 +103,44 @@ pub fn read_dump(from: impl BufRead, mut each: impl FnMut(Row, &Value)) -> io::R
         }
     }
     Ok(())
+}
+
+/// Our answer in the same form: the names of each object in all languages, as the dump has them.
+pub fn ours(theirs: &Row, thing: &Thing, answer: &Answer, by_id: &HashMap<Id, &Thing>) -> Row {
+    let names = |id: &Id| -> Vec<String> {
+        let tags = by_id.get(id).into_iter().flat_map(|t| t.tags.iter());
+        tags.filter(|(k, _)| is_name(k)).map(|(_, v)| v.to_string()).collect()
+    };
+    let named = |n: &Named| match n {
+        Named::Object(id) => names(id),
+        Named::Text(text) => vec![text.clone()],
+    };
+    let mut parts: [Vec<String>; 8] = Default::default();
+    if theirs.sort == Sort::Street {
+        parts[STREET] = names(&thing.id);
+    } else if let Some((street, _)) = &answer.street {
+        parts[STREET].push(street.name.clone());
+        parts[STREET].extend(street.road.iter().flat_map(names));
+    }
+    if let Some((town, _)) = &answer.town {
+        parts[CITY] = named(town);
+    }
+    for (role, n) in &answer.parts {
+        let field = match role {
+            Role::Country => continue,
+            Role::State => 5,
+            Role::County => 4,
+            Role::Municipality | Role::Section => 6,
+            Role::Town => CITY,
+            Role::Suburb => 2,
+            Role::Neighbourhood => 1,
+        };
+        parts[field].extend(named(n));
+    }
+    Row {
+        postcode: answer.postcode.as_ref().map(|p| p.0.clone()),
+        country: answer.country.clone(),
+        parts,
+        ..theirs.clone()
+    }
 }

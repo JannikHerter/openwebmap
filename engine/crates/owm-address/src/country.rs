@@ -1,0 +1,194 @@
+//! What differs from country to country, with one source for each column.
+
+/// What a border, or a settlement's name, is in an address. From large to small.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub enum Role {
+    Country,
+    State,
+    County,
+    Municipality,
+    /// A part of a municipality that has a border of its own: a former municipality, a city's borough.
+    Section,
+    /// The village or town the address is in, as people write it.
+    Town,
+    Suburb,
+    Neighbourhood,
+}
+
+/// Which `admin_level` has which role: "4S 6C 8M" is state, county, municipality. From the OSM wiki's table of
+/// levels (https://wiki.openstreetmap.org/wiki/Template:Admin_level); the municipality is the level it marks as the
+/// EU's "local administrative unit". Levels it calls statistical, judicial or unions of municipalities are left out:
+/// nobody writes them in an address.
+const LEVELS: [(&str, &str); 46] = [
+    ("ad", "7M"),
+    ("al", "4C 7M 8X 9N"),
+    ("at", "4S 6C 8M 9X 10N"),
+    ("ba", "4S 5C 7M 9X"),
+    ("be", "4S 6C 8M 9X 10N"),
+    ("bg", "4C 5M 8X 9N"),
+    ("ch", "4S 6C 8M 9X 10N"),
+    ("cy", "5C 6M 8X"),
+    ("cz", "4S 5C 8M 9X 10N"),
+    ("de", "4S 6C 8M 9X 10N"),
+    ("dk", "4S 7M"),
+    ("ee", "6C 7M 9X 10N"),
+    ("es", "4S 6C 8M 9X 10N"),
+    ("fi", "4C 8M 9X 10N"),
+    ("fr", "4S 6C 8M 9X 10N"),
+    ("gb", "4S 6C 8M 10X"),
+    ("gr", "5S 6C 7M 8X"),
+    ("hr", "4C 7M 8X 9N"),
+    ("hu", "6C 8M 9X 10N"),
+    ("ie", "5S 6C 8M 10X"),
+    ("is", "5S 6M 9X 10N"),
+    ("it", "4S 6C 8M 10X"),
+    ("li", "8M"),
+    ("lt", "4C 5M 8X 10N"),
+    ("lu", "6C 8M 9X"),
+    ("lv", "5M 7X 8X 9X 10N"),
+    ("mc", "8M 10X"),
+    ("md", "4C 8M 9X 10N"),
+    ("me", "6M 8X"),
+    ("mk", "4S 7M 8X 9N"),
+    ("mt", "6S 8M"),
+    ("nl", "4S 8M 10X"),
+    ("no", "4C 7M 9X"),
+    ("pl", "4S 6C 7M 8X 9N"),
+    ("pt", "6C 7M 8X"),
+    ("ro", "4C 6C 8M 9X 10N"),
+    ("rs", "4S 6C 8M 9X"),
+    ("se", "4C 7M 9X 10N"),
+    ("si", "7C 8M 10X"),
+    ("sk", "4S 6C 8M 9X"),
+    ("sm", "8M"),
+    ("tr", "4S 6M 8X"),
+    ("ua", "4S 6C 7M 9X"),
+    ("us", "4S 6C 8M 10X"),
+    ("va", ""),
+    ("xk", "4C 6M 8X"),
+];
+
+/// The role of a border in a country, `None` for one that isn't part of an address. For a country without a row: the
+/// levels most rows have.
+pub fn role(country: &str, level: u8) -> Option<Role> {
+    if level == 2 {
+        return Some(Role::Country);
+    }
+    let row = LEVELS.iter().find(|l| l.0 == country).map_or("4S 6C 8M 9X 10N", |l| l.1);
+    row.split(' ').find_map(|part| {
+        let (at, role) = part.split_at_checked(part.len().checked_sub(1)?)?;
+        (at.parse() == Ok(level)).then_some(match role {
+            "S" => Role::State,
+            "C" => Role::County,
+            "M" => Role::Municipality,
+            "X" => Role::Section,
+            _ => Role::Neighbourhood,
+        })
+    })
+}
+
+/// How postcodes look: `9` is a digit, `A` a letter, everything else itself. From the Universal Postal Union's
+/// country sheets (https://www.upu.int/en/postal-solutions/programmes-services/addressing-solutions), and checked
+/// against the registers.
+const POSTCODES: [(&str, &str); 44] = [
+    ("ad", "AA999"),
+    ("al", "9999"),
+    ("at", "9999"),
+    ("ba", "99999"),
+    ("be", "9999"),
+    ("bg", "9999"),
+    ("ch", "9999"),
+    ("cy", "9999"),
+    ("cz", "999 99"),
+    ("de", "99999"),
+    ("dk", "9999"),
+    ("ee", "99999"),
+    ("es", "99999"),
+    ("fi", "99999"),
+    ("fo", "999"),
+    ("fr", "99999"),
+    ("gr", "999 99"),
+    ("hr", "99999"),
+    ("hu", "9999"),
+    ("ie", "AA9 AAAA"),
+    ("is", "999"),
+    ("it", "99999"),
+    ("li", "9999"),
+    ("lt", "99999"),
+    ("lu", "9999"),
+    ("lv", "9999"),
+    ("mc", "99999"),
+    ("md", "9999"),
+    ("me", "99999"),
+    ("mk", "9999"),
+    ("mt", "AAA 9999"),
+    ("nl", "9999 AA"),
+    ("no", "9999"),
+    ("pl", "99-999"),
+    ("pt", "9999-999"),
+    ("ro", "999999"),
+    ("rs", "99999"),
+    ("se", "999 99"),
+    ("si", "9999"),
+    ("sk", "999 99"),
+    ("sm", "99999"),
+    ("tr", "99999"),
+    ("ua", "99999"),
+    ("xk", "99999"),
+];
+
+/// A postcode as its country writes it, or `None` for something that can't be one. A country's sign in front
+/// ("L-1234", "LV-1050") is not part of it.
+pub fn postcode(country: &str, written: &str) -> Option<String> {
+    let mut signs: Vec<char> =
+        written.chars().filter(|c| c.is_ascii_alphanumeric()).map(|c| c.to_ascii_uppercase()).collect();
+    let Some((_, shape)) = POSTCODES.iter().find(|p| p.0 == country) else {
+        let written = written.trim();
+        return (!written.is_empty() && !written.contains(';')).then(|| written.to_string());
+    };
+    let wanted = shape.chars().filter(|c| c.is_ascii_alphanumeric()).count();
+    let letters_first = shape.starts_with('A');
+    let sign = signs.iter().take_while(|c| c.is_ascii_alphabetic()).count();
+    if !letters_first && sign > 0 && sign <= 2 && signs.len() == wanted + sign {
+        signs.drain(..sign);
+    }
+    if signs.len() != wanted {
+        return None;
+    }
+    let mut signs = signs.into_iter();
+    let mut out = String::with_capacity(shape.len());
+    for place in shape.chars() {
+        match place {
+            '9' => out.push(signs.next().filter(char::is_ascii_digit)?),
+            // Ireland's and Britain's have places that take both
+            'A' => out.push(signs.next()?),
+            other => out.push(other),
+        }
+    }
+    Some(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn postcodes_as_written_in_the_country() {
+        assert_eq!(postcode("lu", "L-1234").as_deref(), Some("1234"));
+        assert_eq!(postcode("nl", "1012ab").as_deref(), Some("1012 AB"));
+        assert_eq!(postcode("cz", "11000").as_deref(), Some("110 00"));
+        assert_eq!(postcode("pl", "00-950").as_deref(), Some("00-950"));
+        assert_eq!(postcode("lv", "LV-1050").as_deref(), Some("1050"));
+        for wrong in ["", "123", "12345", "1234;1235", "12a4"] {
+            assert_eq!(postcode("lu", wrong), None, "{wrong}");
+        }
+    }
+
+    #[test]
+    fn levels_differ_by_country() {
+        assert_eq!(role("lu", 8), Some(Role::Municipality));
+        assert_eq!(role("dk", 7), Some(Role::Municipality));
+        assert_eq!(role("de", 5), None);
+        assert_eq!(role("si", 10), Some(Role::Section));
+    }
+}
