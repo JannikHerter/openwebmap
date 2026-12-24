@@ -85,7 +85,7 @@ What an earlier trial that day and this one found, and what became of it:
   works, and one request stop of TMR's, Les Fumeaux, isn't in it). SNCF's trains went "to 23376",
   their number, and now go to their last stop. These changes came after the trial and were tried in an
   import of the Swiss, SNCF's and Eurostar's files. SNCF's own names for its TGVs are line codes
-  ("612B"), also in the Swiss file.
+  ("612B"), also in the Swiss file: [the apps show the train number](#france-fr).
 - **Basel 5 min early** was not the timetable: SNCF's trains arrive at the same minute as in the
   Swiss file (65 train numbers compared, one of them differs by 2 min on some days). But SNCF has one
   point for the whole station, 370 m from the platforms the Swiss file gives these trains, so the walk
