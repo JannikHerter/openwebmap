@@ -32,20 +32,20 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
+      # today's timetable as production makes it: with its image. (A cache is only found under its own path)
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: motis.tar, key: transit-motis-670beb3ca1f79cf0f8daa4ef9f553bdc5093471f8324a050f5a64be41c8bdb26, fail-on-cache-miss: true }
+      - run: docker load -qi motis.tar && docker tag "$MOTIS_IMAGE" localhost/openwebmap-motis:production && rm motis.tar
       - id: c
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with: { path: motis.tar, key: "transit-motis-${{ hashFiles('scripts/data/build-transit-motis.sh', 'scripts/data/transit-motis/*.patch') }}" }
-      # not built yet: production's, which differs only in how it merges boarding rules
-      - if: steps.c.outputs.cache-hit != 'true'
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with: { path: motis.tar, key: transit-motis-670beb3ca1f79cf0f8daa4ef9f553bdc5093471f8324a050f5a64be41c8bdb26, fail-on-cache-miss: true }
+        with: { path: motis.tar, key: "transit-motis-${{ hashFiles('scripts/data/build-transit-motis.sh', 'scripts/data/transit-motis/*.patch') }}", fail-on-cache-miss: true }
       # this morning's files of today's four, from the daily import
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with: { path: data/transit/feeds, key: transit-feeds-none, restore-keys: transit-feeds- }
       - name: Feeds, images and room
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
-          mkdir -p out; echo "importing image: ${{ steps.c.outputs.cache-hit == 'true' && 'main' || 'production' }}" | tee out/summary.txt
+          mkdir -p out; docker images | tee out/summary.txt
           docker load -qi motis.tar; rm motis.tar
           read -r TAG NEW <trial/build.run; { echo "TAG=$TAG"; echo "NEW=$NEW"; } >>"$GITHUB_ENV" # a name, then the countries
           # what an earlier trial downloaded today: no publisher is asked for a file twice
@@ -73,7 +73,7 @@ jobs:
             cp data/transit/build/data/merge_stats.json "out/$1-merge.json" 2>/dev/null || true
             mkdir -p kept; sudo mv data/transit/build/data "kept/$1"; sudo chown -R "$(id -u)" "kept/$1"
           }
-          imp today "$SEVEN"; imp new "$SEVEN $NEW"; df -h . | tail -1
+          MOTIS_IMAGE=localhost/openwebmap-motis:production imp today "$SEVEN"; imp new "$SEVEN $NEW"; df -h . | tail -1
       - name: Look
         run: |
           python3 -I - kept/new/config.yml kept/today/config.yml <<'P'
