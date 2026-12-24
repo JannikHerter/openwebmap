@@ -68,7 +68,8 @@ impl Region {
                     let ours = match &o {
                         Object::Node(n) => self.nodes.contains_key(&n.id) || b.is_some_and(|b| b.has(n.pos)),
                         Object::Way(w) => {
-                            self.ways.contains_key(&w.id) || w.nodes.iter().all(|(n, _)| self.nodes.contains_key(n))
+                            self.ways.contains_key(&w.id)
+                                || w.nodes.iter().all(|(n, _)| self.nodes.contains_key(n))
                         }
                         Object::Relation(r) => {
                             self.relations.contains_key(&r.id)
@@ -187,7 +188,9 @@ fn lines(all: &[Vec<Pos>]) -> Value {
 }
 
 fn degrees(line: &[Pos]) -> f64 {
-    line.windows(2).map(|s| (s[0].lon as f64 - s[1].lon as f64).hypot(s[0].lat as f64 - s[1].lat as f64) / 1e7).sum()
+    line.windows(2)
+        .map(|s| (s[0].lon as f64 - s[1].lon as f64).hypot(s[0].lat as f64 - s[1].lat as f64) / 1e7)
+        .sum()
 }
 
 fn places(id: &str, tags: &Tags, way: bool, relation: bool, shape: impl Fn() -> Option<Value>) -> Vec<Value> {
@@ -199,7 +202,9 @@ fn places(id: &str, tags: &Tags, way: bool, relation: bool, shape: impl Fn() -> 
     let Some(shape) = shape() else { return vec![] };
     let mut out = vec![];
     if let Some((value, address)) = &found.interpolation {
-        out.push(json!({"is": "interpolation", "id": id, "value": value, "address": address, "shape": shape}));
+        out.push(
+            json!({"is": "interpolation", "id": id, "value": value, "address": address, "shape": shape}),
+        );
     }
     if let Some(p) = postcode {
         let area = found.postcode_area.is_some();
@@ -218,7 +223,11 @@ fn places(id: &str, tags: &Tags, way: bool, relation: bool, shape: impl Fn() -> 
     out
 }
 
-pub fn run(extract: &PathBuf, changes: &[PathBuf], mut each: impl FnMut(Value) -> io::Result<()>) -> io::Result<()> {
+pub fn run(
+    extract: &PathBuf,
+    changes: &[PathBuf],
+    mut each: impl FnMut(Value) -> io::Result<()>,
+) -> io::Result<()> {
     let mut region = Region::default();
     pbf::read(extract, &[Kind::Node, Kind::Way, Kind::Relation], |o| region.set(o))?;
     region.bounds = Bounds::of(region.nodes.values());

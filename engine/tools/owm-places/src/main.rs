@@ -28,7 +28,10 @@ fn read(path: &str, mut each: impl FnMut(Value) -> io::Result<()>) -> io::Result
 }
 
 /// Writes a file that is there whole or not at all.
-fn write(path: &str, fill: impl FnOnce(&mut dyn FnMut(Value) -> io::Result<()>) -> io::Result<()>) -> io::Result<()> {
+fn write(
+    path: &str,
+    fill: impl FnOnce(&mut dyn FnMut(Value) -> io::Result<()>) -> io::Result<()>,
+) -> io::Result<()> {
     let part = format!("{path}.part");
     let mut out = BufWriter::with_capacity(1 << 20, File::create(&part)?);
     fill(&mut |v| {

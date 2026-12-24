@@ -78,7 +78,11 @@ impl Score {
                     (0..FIELDS.len()).for_each(|f| count.fields[f] += u64::from(!differs[f]));
                 }
                 match &best {
-                    None => writeln!(out, "missing\t{kind}\t{object}\t{}={}\t{number}", theirs["osm_key"], theirs["osm_value"])?,
+                    None => writeln!(
+                        out,
+                        "missing\t{kind}\t{object}\t{}={}\t{number}",
+                        theirs["osm_key"], theirs["osm_value"]
+                    )?,
                     Some(ours) => {
                         for f in FIELDS.iter().filter(|f| text(theirs, f) != text(ours, f)) {
                             writeln!(out, "{f}\t{kind}\t{object}\t{}\t{}", text(theirs, f), text(ours, f))?;

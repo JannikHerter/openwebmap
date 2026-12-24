@@ -157,7 +157,10 @@ impl Parts {
 fn numbers(address: &Tags, key: &str) -> Vec<String> {
     let Some(all) = address.get(key).filter(|n| !n.trim().is_empty()) else { return vec![] };
     // a list with a word in it is no list of numbers
-    let word = |part: &str| part.chars().filter(|c| !c.is_ascii_digit()).count() >= 3 && !part.contains(|c: char| c.is_ascii_digit());
+    let word = |part: &str| {
+        part.chars().filter(|c| !c.is_ascii_digit()).count() >= 3
+            && !part.contains(|c: char| c.is_ascii_digit())
+    };
     if all.split(',').any(word) {
         return vec![];
     }

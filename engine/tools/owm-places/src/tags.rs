@@ -72,29 +72,31 @@ fn main_use(key: &str, value: &str) -> Option<Use> {
         ("water", "yes" | "intermittent" | "tidal") => Delete,
         ("water", _) => NamedWith("natural", "water"),
         (
-            "aerialway" | "aeroway" | "amenity" | "club" | "craft" | "leisure" | "office" | "shop" | "tourism"
-            | "highway" | "railway" | "building" | "historic" | "healthcare" | "junction" | "bridge" | "tunnel"
-            | "emergency" | "military",
+            "aerialway" | "aeroway" | "amenity" | "club" | "craft" | "leisure" | "office" | "shop"
+            | "tourism" | "highway" | "railway" | "building" | "historic" | "healthcare" | "junction"
+            | "bridge" | "tunnel" | "emergency" | "military",
             "no",
         ) => Extra,
         ("aerialway", "pylon") => Extra,
         ("amenity", "parking_space" | "parking_entrance" | "waste_disposal" | "hunting_stand") => Extra,
         ("emergency", "yes" | "fire_hydrant") => Extra,
         ("healthcare" | "historic" | "military" | "tourism", "yes") => Extra,
-        ("aerialway" | "aeroway" | "amenity" | "club" | "craft" | "emergency" | "military" | "office" | "shop", _) => {
-            Always
-        }
+        (
+            "aerialway" | "aeroway" | "amenity" | "club" | "craft" | "emergency" | "military" | "office"
+            | "shop",
+            _,
+        ) => Always,
         ("building" | "healthcare" | "historic" | "junction", _) => Fallback,
         ("bridge" | "tunnel", _) => NamedWithKey,
         (
             "highway",
-            "turning_circle" | "mini_roundabout" | "noexit" | "crossing" | "give_way" | "stop" | "turning_loop"
-            | "passing_place",
+            "turning_circle" | "mini_roundabout" | "noexit" | "crossing" | "give_way" | "stop"
+            | "turning_loop" | "passing_place",
         ) => Extra,
         (
             "highway",
-            "street_lamp" | "traffic_signals" | "service" | "cycleway" | "path" | "steps" | "bridleway" | "track"
-            | "motorway_link" | "trunk_link" | "primary_link" | "secondary_link" | "tertiary_link",
+            "street_lamp" | "traffic_signals" | "service" | "cycleway" | "path" | "steps" | "bridleway"
+            | "track" | "motorway_link" | "trunk_link" | "primary_link" | "secondary_link" | "tertiary_link",
         ) => Named,
         ("highway", "footway") => Footway,
         ("highway", _) => Always,
@@ -104,11 +106,14 @@ fn main_use(key: &str, value: &str) -> Option<Use> {
         ("leisure", "nature_reserve" | "swimming_pool" | "garden" | "common") => Named,
         ("leisure", _) => Always,
         ("lock", "yes") => Lock,
-        ("man_made", "pier" | "tower" | "bridge" | "water_tower" | "lighthouse" | "watermill" | "tunnel") => Always,
+        ("man_made", "pier" | "tower" | "bridge" | "water_tower" | "lighthouse" | "watermill" | "tunnel") => {
+            Always
+        }
         ("man_made", "works" | "dyke" | "adit") => Named,
         (
             "railway",
-            "rail" | "abandoned" | "disused" | "razed" | "level_crossing" | "switch" | "signal" | "buffer_stop",
+            "rail" | "abandoned" | "disused" | "razed" | "level_crossing" | "switch" | "signal"
+            | "buffer_stop",
         ) => Extra,
         ("railway", _) => Named,
         ("tourism", "attraction") => Fallback,
@@ -128,8 +133,19 @@ enum Filter {
 fn filter(key: &str) -> Option<Filter> {
     let starts = |all: &[&str]| all.iter().any(|p| key.starts_with(p));
     match key {
-        "note" | "source" | "attribution" | "comment" | "fixme" | "created_by" | "tiger:cfcc" | "tiger:reviewed"
-        | "import" | "ref:bygningsnr" | "building:ruian:type" | "type" | "is_in:postcode" => {
+        "note"
+        | "source"
+        | "attribution"
+        | "comment"
+        | "fixme"
+        | "created_by"
+        | "tiger:cfcc"
+        | "tiger:reviewed"
+        | "import"
+        | "ref:bygningsnr"
+        | "building:ruian:type"
+        | "type"
+        | "is_in:postcode" => {
             return Some(Filter::Delete);
         }
         "name:full" | "name:etymology" | "name:signed" | "name:botanical" | "addr:TW:dataset" => {
@@ -139,15 +155,36 @@ fn filter(key: &str) -> Option<Filter> {
     }
     if key.ends_with("source")
         || starts(&[
-            "note:", "source:", "nysgissam:", "NHD:", "nhd:", "gnis:", "geobase:", "yh:", "osak:", "naptan:", "CLC:",
-            "it:fvg:", "lacounty:", "ref:linz:", "survey:", "ref:ruian:",
+            "note:",
+            "source:",
+            "nysgissam:",
+            "NHD:",
+            "nhd:",
+            "gnis:",
+            "geobase:",
+            "yh:",
+            "osak:",
+            "naptan:",
+            "CLC:",
+            "it:fvg:",
+            "lacounty:",
+            "ref:linz:",
+            "survey:",
+            "ref:ruian:",
         ])
     {
         return Some(Filter::Delete);
     }
     let parts = [
-        "name:prefix:", "name:suffix:", "name:etymology:", "addr:street:", "addr:city:", "addr:district:",
-        "addr:province:", "addr:subdistrict:", "addr:place:",
+        "name:prefix:",
+        "name:suffix:",
+        "name:etymology:",
+        "addr:street:",
+        "addr:city:",
+        "addr:district:",
+        "addr:province:",
+        "addr:subdistrict:",
+        "addr:place:",
     ];
     (key.ends_with(":prefix") || key.ends_with(":suffix") || starts(&parts)).then_some(Filter::Extra)
 }
@@ -162,7 +199,8 @@ enum NameKind {
 fn name_kind(key: &str) -> Option<NameKind> {
     match key {
         "addr:housename" => return Some(NameKind::House),
-        "ref" | "int_ref" | "nat_ref" | "reg_ref" | "loc_ref" | "old_ref" | "ISO3166-2" | "iata" | "icao" | "faa" => {
+        "ref" | "int_ref" | "nat_ref" | "reg_ref" | "loc_ref" | "old_ref" | "ISO3166-2" | "iata" | "icao"
+        | "faa" => {
             return Some(NameKind::Extra);
         }
         "brand" => return Some(NameKind::Main),
@@ -170,7 +208,14 @@ fn name_kind(key: &str) -> Option<NameKind> {
     }
     let base = key.split_once(':').map_or(key, |(b, _)| b);
     let main = [
-        "name", "int_name", "reg_name", "loc_name", "old_name", "alt_name", "official_name", "place_name",
+        "name",
+        "int_name",
+        "reg_name",
+        "loc_name",
+        "old_name",
+        "alt_name",
+        "official_name",
+        "place_name",
         "short_name",
     ];
     (main.contains(&base) || key.starts_with("alt_name_")).then_some(NameKind::Main)
@@ -181,7 +226,9 @@ fn address_key(key: &str) -> Option<(&str, bool)> {
     Some(match key {
         "addr:housenumber" | "addr:conscriptionnumber" | "addr:streetnumber" => (&key[5..], true),
         "addr:interpolation" => ("interpolation", false),
-        "postal_code" | "postcode" | "addr:postcode" | "tiger:zip_left" | "tiger:zip_right" => ("postcode", false),
+        "postal_code" | "postcode" | "addr:postcode" | "tiger:zip_left" | "tiger:zip_right" => {
+            ("postcode", false)
+        }
         "country_code" | "ISO3166-1" | "addr:country_code" | "is_in:country_code" | "addr:country"
         | "is_in:country" => ("country", false),
         "tiger:county" => (key, false),
@@ -203,7 +250,10 @@ pub fn read<'a>(tags: impl Iterator<Item = (&'a str, &'a str)>, way: bool, relat
     for (k, v) in &all {
         let main = main_use(k, v);
         let extra_tag = main == Some(Use::Extra) || (main.is_none() && filter(k) == Some(Filter::Extra));
-        if main == Some(Use::Delete) || k == "admin_level" || (main.is_none() && filter(k) == Some(Filter::Delete)) {
+        if main == Some(Use::Delete)
+            || k == "admin_level"
+            || (main.is_none() && filter(k) == Some(Filter::Delete))
+        {
             continue;
         }
         if extra_tag {
@@ -262,7 +312,8 @@ pub fn read<'a>(tags: impl Iterator<Item = (&'a str, &'a str)>, way: bool, relat
                 let prefix = format!("{k}:name");
                 let own = rest.iter().filter_map(|(n, v)| {
                     let end = n.strip_prefix(&prefix)?;
-                    (end.is_empty() || end.starts_with(':')).then(|| (n[k.len() + 1..].to_string(), v.clone()))
+                    (end.is_empty() || end.starts_with(':'))
+                        .then(|| (n[k.len() + 1..].to_string(), v.clone()))
                 });
                 names = own.collect();
                 !names.is_empty()
@@ -314,7 +365,13 @@ pub fn read<'a>(tags: impl Iterator<Item = (&'a str, &'a str)>, way: bool, relat
         } else if house {
             // only an address: of the names only that of the house counts
             name.retain(|k, _| k == "addr:housename");
-            found.rows.push(Row { key: "place".into(), value: "house".into(), name, address, extra: Tags::new() });
+            found.rows.push(Row {
+                key: "place".into(),
+                value: "house".into(),
+                name,
+                address,
+                extra: Tags::new(),
+            });
         } else if !postcode_area {
             found.postcode_point = address.get("postcode").cloned();
         }
