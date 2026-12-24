@@ -622,10 +622,14 @@ export class Engine {
     const [lon, lat] = at.around;
     const limit = Math.min(50, request.limit ?? 20);
     const kinds = kindsFor(stop);
-    const name = stop.name ? words(stop.name).trim() : undefined;
-    const called = (p: Place, name: string) =>
-      !!name && [p.tags.name, p.tags.brand].some((n) => words(n ?? "").includes(name));
-    const notNames = (stop.not?.names ?? []).map((n) => ` ${words(n).trim()} `);
+    // ("dm" isn't in "Grundmann")
+    const whole = (n: string) => ` ${words(n).trim()} `;
+    const name = stop.name === undefined ? undefined : whole(stop.name);
+    const called = (p: Place, name: string) => {
+      const part = name.length > 6 ? name.trim() : name;
+      return !!name.trim() && [p.tags.name, p.tags.brand].some((n) => words(n ?? "").includes(part));
+    };
+    const notNames = (stop.not?.names ?? []).map(whole);
     const notKinds = stop.not?.find ?? [];
     const nearer = request.nearerThanM ?? Infinity;
     const found: Array<{

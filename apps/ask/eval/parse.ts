@@ -30,8 +30,7 @@ if (!questions || !store) {
   process.exit(2);
 }
 const entries = JSON.parse(readFileSync(questions, "utf8")) as Entry[];
-const dishes = new Store(store).dishWords();
-const lexicon = { isDish: (w: string) => dishes.has(w) };
+const lexicon = new Store(store).lexicon();
 
 const rules: Read = (e) => {
   const { query, left } = parseRules(e.question, e.previous, lexicon);

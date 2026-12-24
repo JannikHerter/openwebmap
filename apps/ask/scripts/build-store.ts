@@ -15,6 +15,7 @@ import { type PageReading, verified } from "../src/extract/model.ts";
 import { byRules, type Read, type ReadPage, readSite, withinMs } from "../src/extract/site.ts";
 import type { Place } from "../src/facts.ts";
 import {
+  brandsOf,
   kindsOf,
   markNamesakes,
   notInOsm,
@@ -145,6 +146,7 @@ store.transaction(() => {
     const got = read.get(p.id);
     store.add(p, got?.facts, got?.dishes);
   }
+  for (const b of brandsOf(places)) store.addBrand(b);
 });
 console.log(
   JSON.stringify({ osm: osm.length, overture: overture.length, ...store.counts(), slow }),

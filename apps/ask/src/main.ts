@@ -19,10 +19,9 @@ const [country = "de", state] = config.holidays.split("/");
 let ask: AppDeps["ask"];
 if (existsSync(config.store)) {
   const store = new Store(config.store);
-  const dishes = store.dishWords();
   mkdirSync(dirname(model.budgetFile), { recursive: true });
   const reader = new Reader({
-    lexicon: { isDish: (word) => dishes.has(word) },
+    lexicon: store.lexicon(),
     log,
     ...(model.key && model.usdPerDay > 0
       ? {

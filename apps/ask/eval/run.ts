@@ -52,10 +52,10 @@ const read = await (async (): Promise<(q: Question) => AskQuery | null | undefin
   if (mode === "gold") return (q) => q.query;
   if (mode === "rules") {
     const { parseRules } = await import("../src/parse/rules.ts");
-    const dishes = store.dishWords();
+    const lexicon = store.lexicon();
     const all = new Map<string, AskQuery | undefined>();
     for (const q of questions) {
-      const { query, left } = parseRules(q.question, q.previous, { isDish: (w) => dishes.has(w) });
+      const { query, left } = parseRules(q.question, q.previous, lexicon);
       if (left.length && misses)
         console.log(`${q.id}: "${q.question}" not understood: ${left.join(" | ")}`);
       all.set(q.id, left.length ? undefined : query);

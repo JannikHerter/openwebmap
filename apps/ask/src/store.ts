@@ -1,7 +1,7 @@
 import { DatabaseSync, type StatementSync } from "node:sqlite";
 import type { TraitId } from "@openwebmap/shared/ask";
 import type { Course, Dish, Fact, Place } from "./facts.ts";
-import { kindsOf } from "./places.ts";
+import { type BrandWords, kindsOf } from "./places.ts";
 
 /**
  * What we know, in one SQLite file: places with their tags, and what their own websites say,
@@ -29,8 +29,11 @@ const SCHEMA = `
     url TEXT NOT NULL, quote TEXT NOT NULL, seen TEXT NOT NULL,
     PRIMARY KEY (place, n)
   ) STRICT, WITHOUT ROWID;
+  CREATE TABLE brand (words TEXT PRIMARY KEY, name TEXT NOT NULL, find TEXT NOT NULL)
+    STRICT, WITHOUT ROWID;
 `;
 
+type Brand = Omit<BrandWords, "words">;
 export type Box = [west: number, south: number, east: number, north: number];
 
 /** A place as the table has it, without what its website says. */
@@ -186,9 +189,24 @@ export class Store {
   }
 
   /** The dishes our menus know, folded: what makes "Maultaschen" a dish in a question. */
-  dishWords(): Set<string> {
+  private dishWords(): Set<string> {
     const rows = this.sql("SELECT DISTINCT value FROM fact WHERE type = 'mention'").all();
     return new Set((rows as Array<{ value: string }>).map((r) => r.value));
+  }
+
+  addBrand({ words, name, find }: BrandWords) {
+    this.sql("INSERT INTO brand VALUES (?, ?, ?)").run(words, name, find.join());
+  }
+
+  /** What the question reader knows of this area. */
+  lexicon(): { isDish: (word: string) => boolean; brand: (words: string) => Brand | undefined } {
+    const dishes = this.dishWords();
+    const brands = new Map(
+      (this.sql("SELECT * FROM brand").all() as unknown as Record<keyof BrandWords, string>[]).map(
+        ({ words, name, find }) => [words, { name, find: find.split(",") }],
+      ),
+    );
+    return { isDish: (word) => dishes.has(word), brand: (words) => brands.get(words) };
   }
 
   counts() {

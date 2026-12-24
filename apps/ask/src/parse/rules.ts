@@ -635,6 +635,9 @@ function brandAt(parts: Piece[], at: number, lexicon: Lexicon) {
   for (let size = Math.min(3, parts.length - at); size > 0; size--) {
     const some = parts.slice(at, at + size);
     const brand = lexicon.brand?.(some.flatMap((q) => q.words.map((t) => t.text)).join(" "));
+    // "real food" and "action" are words too: without a capital only if nothing else is looked for
+    const capital = at > 0 && some[0]?.words[0]?.capital;
+    if (brand && !capital && parts.some((q) => has(q, "kind") || has(q, "trait"))) continue;
     if (brand) return { ...brand, size };
   }
   return undefined;

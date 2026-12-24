@@ -165,6 +165,53 @@ const hostOf = (url: string | undefined) => {
 const phoneOf = (t: Record<string, string>) =>
   (t.phone ?? t["contact:phone"] ?? "").replace(/\D/g, "").slice(-7);
 
+export interface BrandWords {
+  /** Folded: "burger king". */
+  words: string;
+  name: string;
+  find: string[];
+}
+/** What people call a chain: its brand or how its shops are named, if there are a few of them. */
+export function brandsOf(places: Place[]): BrandWords[] {
+  const by = new Map<string, { names: Map<string, number>; kinds: Map<string, number> }>();
+  const count = (m: Map<string, number>, key: string) => m.set(key, (m.get(key) ?? 0) + 1);
+  for (const { tags } of places) {
+    if (!tags.brand) continue;
+    const kind = kindsOf(tags)[0];
+    if (!kind) continue;
+    const called = new Map([tags.brand, tags.name ?? ""].map((n) => [foldedWords(n), n]));
+    for (const [words, name] of called) {
+      if (words.length < 2) continue;
+      const b = by.get(words) ?? { names: new Map(), kinds: new Map() };
+      by.set(words, b);
+      count(b.names, name);
+      count(b.kinds, kind);
+    }
+  }
+  const out: BrandWords[] = [];
+  for (const [words, { names, kinds }] of by) {
+    const sorted = [...kinds].sort((a, b) => b[1] - a[1]);
+    const most = sorted[0]?.[1] ?? 0;
+    if (most < 3) continue;
+    const [name] = [...names].sort((a, b) => b[1] - a[1])[0] as [string, number];
+    // (a supermarket's bakery with its name is one, a single mistake isn't)
+    out.push({
+      words,
+      name,
+      find: sorted
+        .filter(([, n]) => n >= most / 4)
+        .slice(0, 4)
+        .map(([k]) => k),
+    });
+  }
+  return out;
+}
+const foldedWords = (text: string) =>
+  fold(text)
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean)
+    .join(" ");
+
 /** Our own tag: at least two more places with that name and kind are close by. */
 export const NAMESAKES = "owm:namesakes";
 const NAMESAKES_M = 15_000;
