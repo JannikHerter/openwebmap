@@ -1,7 +1,7 @@
 name: Replay
 
 # Sends travellers through past days, once per way of planning (apps/transit/replay/README.md). Runs on pushes to its research
-# branch that change this file. Run number: 2.
+# branch that change this file. Run number: 3.
 
 on:
   push:
@@ -12,9 +12,7 @@ permissions:
   contents: read
   actions: read
 
-concurrency:
-  group: replay
-  cancel-in-progress: true
+# (no group: a run of one country must not stop the other's; at most two at once, by hand)
 
 defaults:
   run:
@@ -28,13 +26,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # try-out days
-          - country: ch
-            data: 51596483976
-            places: days/gtfs
-            learn: days/2026-11-0[4-9].* days/2026-11-1?.* days/2026-11-2[0-2].*
-            test: days/2026-11-2[3-9].* days/2026-11-30.*
-            questions: 60
+          # try-out days (ch: data 51596483976, places days/gtfs, learn days/2026-11-0[4-9].* days/2026-11-1?.* days/2026-11-2[0-2].*,
+          # test days/2026-11-2[3-9].* days/2026-11-30.*)
+          - country: de
+            data: 51602810285
+            places: "-"
+            learn: days/2026-10/2026-10-0[1-9].* days/2026-10/2026-10-1?.* days/2026-10/2026-10-2[0-4].*
+            test: days/2026-10/2026-10-2[6-9].* days/2026-10/2026-10-3[01].*
+            questions: 100
     steps:
       - uses: actions/checkout@v7
         with:
