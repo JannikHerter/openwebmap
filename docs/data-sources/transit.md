@@ -1059,6 +1059,10 @@ one's page covers.
   one took long because it went through days: only the share of the 21 hours counts then (up to 8 s for the
   first one). 3 s after the first search the plan goes out without the longer walks. MOTIS doesn't notice that
   nobody waits any more, so the search tells it the time left (`timeout`).
+- **Slow plans:** if MOTIS' first search took over 3 s, the next two together get 30 % of that time: the one
+  that puts [walks between stops](#walks-between-stops) right, then this one, which only looks at the first
+  21 hours then. What isn't done by then is left out. The apps wait 15 s. ([Missed changes](#missed-changes)
+  are looked at after that, for up to 2.5 s more.)
 - **Not** in a wheelchair, nor for the duration on the mode tab (`numItineraries=1`), which the apps
   ask for with every route.
 
