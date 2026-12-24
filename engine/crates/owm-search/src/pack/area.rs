@@ -14,7 +14,7 @@ use std::rc::Rc;
 
 use owm_store::{Link, Reader};
 
-use super::place::{Addresses, Place, Shared, addresses, places, string};
+use super::place::{Addresses, Place, ROOM, Shared, addresses, places, string, string_after};
 
 /// A key and value ("amenity=restaurant") among the words.
 pub fn tag_word(kv: &str) -> String {
@@ -151,11 +151,10 @@ impl Header {
         let words = link(&mut r)?;
         let starts = link(&mut r)?;
         let mut buckets: Vec<Bucket> = Vec::new();
+        let mut room = ROOM;
         let mut first_id = area.first_id;
         for _ in 0..r.count()? {
-            let shared = r.count()?;
-            let from =
-                format!("{}{}", buckets.last().map_or("", |b| &b.from).get(..shared)?, string(&mut r)?);
+            let from = string_after(&mut r, buckets.last().map_or("", |b| &b.from), &mut room)?;
             let link = link(&mut r)?;
             buckets.push(Bucket { from, link, first_id });
             first_id = first_id.checked_add(r.varint()?.try_into().ok()?)?;
@@ -206,7 +205,8 @@ impl Header {
     }
 
     /// Whether only the best known of the places with a word are listed, or (with `prefix`)
-    /// more than `most` blocks have words that start with it.
+    /// more than `most` blocks have words that start with it. (Not whether a longer word that
+    /// starts with it is such a one: "ru" may miss a "Rue" that the next letter finds.)
     pub fn is_common(&self, word: &str, prefix: bool, most: usize) -> bool {
         self.common.iter().any(|c| c == word) || prefix && self.with_word(word, true).len() > most
     }
@@ -297,9 +297,9 @@ impl Starts {
 pub fn vocabulary(bytes: &[u8]) -> Option<Vec<String>> {
     let mut r = Reader(bytes);
     let mut out: Vec<String> = Vec::new();
+    let mut room = ROOM;
     for _ in 0..r.count()? {
-        let shared = r.count()?;
-        let word = format!("{}{}", out.last().map_or("", |w| w).get(..shared)?, string(&mut r)?);
+        let word = string_after(&mut r, out.last().map_or("", |w| w), &mut room)?;
         out.push(word);
     }
     Some(out)
@@ -312,8 +312,8 @@ pub fn points(bytes: &[u8], area: &Area) -> Option<Vec<(u32, i32, i32)>> {
     let (mut id, mut lon, mut lat) = (area.first_id, 0i64, 0i64);
     for _ in 0..r.count()? {
         id = id.checked_add(r.varint()?.try_into().ok()?)?;
-        lon += r.signed()?;
-        lat += r.signed()?;
+        lon = lon.checked_add(r.signed()?)?;
+        lat = lat.checked_add(r.signed()?)?;
         let v = |v: i64| i32::try_from(v.checked_mul(100)?).ok();
         out.push((id, v(lon)?, v(lat)?));
     }
@@ -324,7 +324,7 @@ pub fn points(bytes: &[u8], area: &Area) -> Option<Vec<(u32, i32, i32)>> {
 pub mod write {
     use owm_store::{put_varint, zigzag};
 
-    use super::super::place::write::{Table, put_string};
+    use super::super::place::write::{Table, put_after, put_string};
     use super::*;
 
     /// The box of all areas, and whether there are any.
@@ -414,14 +414,6 @@ pub mod write {
         }
         p.addresses.write(&mut out, shared);
         out
-    }
-
-    /// A string without what it begins with like the one before.
-    fn put_after(out: &mut Vec<u8>, last: &str, word: &str) {
-        let same = word.chars().zip(last.chars()).take_while(|(a, b)| a == b);
-        let shared = same.map(|(a, _)| a.len_utf8()).sum();
-        put_varint(out, shared as u64);
-        put_string(out, &word[shared..]);
     }
 
     /// The streets of each sheet: the words of its names, its highest number ([`Starts`]).

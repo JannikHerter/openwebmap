@@ -27,7 +27,7 @@ use std::rc::Rc;
 
 use owm_store::{Link, Reader};
 
-use super::place::string;
+use super::place::{ROOM, string_after};
 
 /// After a word's last letter: before every letter.
 pub const END: char = '\0';
@@ -79,29 +79,10 @@ pub struct Entry {
     pub link: Link,
 }
 
-/// The letters that two words begin with, in bytes.
-#[cfg(feature = "write")]
-fn alike(a: &str, b: &str) -> usize {
-    a.chars().zip(b.chars()).take_while(|(a, b)| a == b).map(|(a, _)| a.len_utf8()).sum()
-}
-
-/// A string without what it begins with like `last`.
-fn string_after(r: &mut Reader, last: &str) -> Option<String> {
-    let shared = r.count()?;
-    Some(format!("{}{}", last.get(..shared)?, string(r)?))
-}
-
-#[cfg(feature = "write")]
-fn put_after(out: &mut Vec<u8>, last: &str, s: &str) {
-    let shared = alike(last, s);
-    owm_store::put_varint(out, shared as u64);
-    super::place::write::put_string(out, &s[shared..]);
-}
-
 impl Entry {
     /// `before`: where the block of the entry before begins (this one ends there, or further up).
-    fn read(r: &mut Reader, last: &str, before: u64) -> Option<Entry> {
-        let key = string_after(r, last)?;
+    fn read(r: &mut Reader, last: &str, before: u64, room: &mut usize) -> Option<Entry> {
+        let key = string_after(r, last, room)?;
         let kind = r.u8()?;
         let gap = r.varint()?;
         let len: u32 = r.varint()?.try_into().ok()?;
@@ -114,7 +95,7 @@ impl Entry {
                 bytes: r.varint()?,
                 small: kind == 1,
             },
-            2 => Kind::Leaf { to: string_after(r, &key)?, pairs: r.varint()?.try_into().ok()? },
+            2 => Kind::Leaf { to: string_after(r, &key, room)?, pairs: r.varint()?.try_into().ok()? },
             4..8 => {
                 let pairs = r.varint()?.try_into().ok()?;
                 let mut at = [0i16; 4];
@@ -133,6 +114,7 @@ impl Entry {
 
     #[cfg(feature = "write")]
     fn write(&self, out: &mut Vec<u8>, last: &str, before: u64) {
+        use super::place::write::put_after;
         use owm_store::{put_varint, zigzag};
         put_after(out, last, &self.key);
         out.push(match self.kind {
@@ -171,7 +153,7 @@ impl Entry {
     /// Distance from a point to where a part's places are, in km.
     pub fn distance(&self, lon: f64, lat: f64) -> Option<f64> {
         let Kind::Part { at: Some(at), .. } = &self.kind else { return None };
-        let [w, s, e, n] = at.map(|v| crate::model::dec_coord(v as i32 * AROUND));
+        let [w, s, e, n] = at.map(|v| v as f64 * AROUND as f64 / crate::model::COORD_SCALE);
         // (a damaged box may be the wrong way round)
         (w <= e && s <= n).then(|| crate::search::dist_km(lon, lat, lon.max(w).min(e), lat.max(s).min(n)))
     }
@@ -193,8 +175,9 @@ impl Entry {
 /// further up.
 pub fn read_entries(r: &mut Reader, mut before: u64) -> Option<Vec<Entry>> {
     let mut out: Vec<Entry> = Vec::new();
+    let mut room = ROOM;
     for _ in 0..r.count()? {
-        let e = Entry::read(r, out.last().map_or("", |e| &e.key), before)?;
+        let e = Entry::read(r, out.last().map_or("", |e| &e.key), before, &mut room)?;
         before = e.link.at;
         out.push(e);
     }
@@ -224,6 +207,9 @@ pub fn below(node: &Entry, bytes: &[u8]) -> Option<Vec<Entry>> {
         return Some(Vec::new());
     }
     let mut list = read_entries(&mut Reader(bytes), node.link.at)?;
+    if node.key.len().saturating_mul(list.len()) > ROOM {
+        return None;
+    }
     for e in &mut list {
         e.key.insert_str(0, &node.key);
         if let Kind::Leaf { to, .. } = &mut e.kind {
@@ -270,11 +256,12 @@ impl Pages {
     pub fn parse(r: &mut Reader) -> Option<Pages> {
         let mut out: Vec<(String, Link)> = Vec::new();
         let mut at = 0u64;
+        let mut room = ROOM;
         for _ in 0..r.count()? {
-            let key = string_after(r, out.last().map_or("", |p| &p.0))?;
+            let key = string_after(r, out.last().map_or("", |p| &p.0), &mut room)?;
             let len = r.varint()?.try_into().ok()?;
             out.push((key, Link { at, len, crc: r.u32()? }));
-            at += len as u64;
+            at = at.checked_add(len as u64)?;
         }
         Some(Pages(out))
     }
@@ -284,7 +271,7 @@ impl Pages {
         owm_store::put_varint(out, self.0.len() as u64);
         let mut last = "";
         for (key, link) in &self.0 {
-            put_after(out, last, key);
+            super::place::write::put_after(out, last, key);
             owm_store::put_varint(out, link.len as u64);
             out.extend_from_slice(&link.crc.to_le_bytes());
             last = key;
@@ -362,7 +349,7 @@ impl Branch {
     /// Adds what the next page says.
     pub fn go_on(&mut self, next: Branch) {
         self.complete &= next.complete;
-        self.bytes += next.bytes;
+        self.bytes = self.bytes.saturating_add(next.bytes);
         self.below.extend(next.below);
     }
 
@@ -374,7 +361,7 @@ impl Branch {
             Kind::Part { pairs, at: None, .. } => pairs,
             _ => 0,
         };
-        self.pairs.unwrap_or_else(|| self.below.iter().map(count).sum())
+        self.pairs.unwrap_or_else(|| self.below.iter().map(count).fold(0, u32::saturating_add))
     }
 
     /// Whether the word's node has more below it than is listed.

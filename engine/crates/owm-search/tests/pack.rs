@@ -161,6 +161,21 @@ fn damaged_places_dont_panic() {
 }
 
 #[test]
+fn a_word_repeated_by_a_damaged_block_cant_fill_the_memory() {
+    // one long word, then "all of the word before and nothing more"
+    let mut bytes = Vec::new();
+    owm_store::put_varint(&mut bytes, 30_000);
+    owm_store::put_varint(&mut bytes, 0);
+    owm_store::put_varint(&mut bytes, 10_000);
+    bytes.extend([b'a'; 10_000]);
+    for _ in 1..30_000 {
+        owm_store::put_varint(&mut bytes, 10_000);
+        bytes.push(0);
+    }
+    assert!(area::vocabulary(&bytes).is_none());
+}
+
+#[test]
 fn houses_come_back_as_they_were() {
     let shared = shared();
     let house = |number: &str, osm: u64, pc: Option<&str>, own: &str| SourceHouse {

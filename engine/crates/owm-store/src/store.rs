@@ -5,7 +5,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 use crate::crc::crc32;
-use crate::pack::{Codec, Entry, Kind, Link, MAX_BLOCK, Root, SHEET, Section};
+use crate::pack::{Codec, Entry, Kind, Link, MAX_BLOCK, MAX_STORED, Root, SHEET, Section};
 
 /// An unpacked block.
 pub type Block = Arc<[u8]>;
@@ -271,6 +271,9 @@ impl Store {
     pub fn linked(&self, id: PackId, section: &str, link: Link) -> Result<Block, Stop> {
         let root = self.root(id)?;
         let s = root.section(section).filter(|s| s.kind == Kind::Linked).ok_or(Stop::Damaged)?;
+        if link.len as usize > MAX_STORED {
+            return Err(Stop::Damaged);
+        }
         let what = What::Stored(s.codec, link.crc);
         self.at(id, s.dir.checked_add(link.at), link.len as usize, what)
     }

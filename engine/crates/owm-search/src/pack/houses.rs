@@ -43,7 +43,7 @@ impl Sheet {
         let (mut streets, mut whole) = (Vec::new(), Vec::new());
         for s in &mut found {
             let n = r.count()?;
-            if n > bytes.len() {
+            if n > bytes.len() - streets.len() {
                 return None;
             }
             let (first, all) = match alone {

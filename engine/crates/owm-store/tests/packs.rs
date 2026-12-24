@@ -1,6 +1,6 @@
 use owm_store::{
-    Built, Codec, Dataset, Kind, Link, PackId, PackWriter, Range, SHEET, Stop, Store, Trailer, crc32, drive, merge,
-    retry,
+    Built, Codec, Dataset, Kind, Link, PackId, PackWriter, Range, SHEET, Stop, Store, Trailer, crc32, drive,
+    merge, retry,
 };
 
 fn block(i: u64) -> Vec<u8> {
@@ -228,7 +228,9 @@ fn links_and_sheets_need_no_directory() {
 
     // a link that points elsewhere, a sheet with a wrong byte
     let wrong = Link { at: links[7].at + 1, ..links[7] };
-    assert!(drive(&store, &mut retry(|s: &Store| s.linked(id, "nodes", wrong)), 0, |r| read(&file, r)).is_none());
+    assert!(
+        drive(&store, &mut retry(|s: &Store| s.linked(id, "nodes", wrong)), 0, |r| read(&file, r)).is_none()
+    );
     let far = Link { at: u64::MAX, ..links[7] };
     assert_eq!(store.linked(id, "nodes", far), Err(Stop::Damaged));
     let store = Store::new(1 << 20);
