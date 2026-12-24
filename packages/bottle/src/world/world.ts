@@ -312,7 +312,8 @@ export class World {
   /** Whether an address is one of those that fail all through a `partly`. */
   private hit(url: string, host: Host): boolean {
     const from = this.illness(host)?.from;
-    return new Random(`${this.plan.seed} ${from} ${url}`).chance(0.4);
+    // (the list of the roads answers, or it would be `down`)
+    return !url.endsWith("/") && new Random(`${this.plan.seed} ${from} ${url}`).chance(0.4);
   }
 
   /** A feed's answer when the feed isn't well. */

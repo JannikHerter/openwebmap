@@ -159,7 +159,7 @@ export class Rules {
     // what a sensor has said all the while: a jam on a part of its road may not show
     const shown = [2, 5, 8, 11, 14].map((m) => feeds.slowed(now - m * MIN));
     for (const [key, ratio] of shown[0] as Map<string, number>) {
-      if (closed.has(key) || !shown.every((at) => (at.get(key) ?? 1) < 0.5)) continue;
+      if (closed.has(key) || !shown.every((at) => (at.get(key) ?? 1) < 0.4)) continue;
       const free = truth.edge(key).speedKph;
       const live = speeds(router?.graph.byKey.get(key) as { id: number });
       const right = live !== undefined && live < free * 0.75;

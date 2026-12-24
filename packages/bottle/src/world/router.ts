@@ -72,13 +72,19 @@ export class Router {
     }
   }
 
-  /** Whether there is a route. */
-  // biome-ignore lint/suspicious/noExplicitAny: Valhalla's request
-  routes(body: any): boolean {
+  /** The way a car is led now, as a line; undefined if there is none. */
+  way(from: Spot, to: Spot): Spot[] | undefined {
+    const locations = [from, to].map((spot) => {
+      const [lon, lat] = lonLat(spot);
+      return { lon, lat };
+    });
+    const costing_options = { auto: { speed_types: ["current"] } };
+    const body = { locations, costing: "auto", costing_options, date_time: { type: 0 } };
     try {
-      return !!this.route(body);
+      const { trip } = this.route(body) as { trip: { legs: Array<{ shape: string }> } };
+      return trip.legs.flatMap(({ shape }) => decodePolyline(shape, 6).map(spotOf));
     } catch (error) {
-      if (error instanceof Refusal) return false;
+      if (error instanceof Refusal) return undefined;
       throw error;
     }
   }

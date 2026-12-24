@@ -93,7 +93,11 @@ export class Network {
       });
     };
     const fault = this.fault(request, host);
-    if (fault?.kind === "silent") return;
+    if (fault?.kind === "silent") {
+      // Node (and Chrome) give up on an answer that hasn't begun after five minutes
+      back(new NetworkError("UND_ERR_HEADERS_TIMEOUT", host), 300_000);
+      return;
+    }
     if (fault?.kind === "refused") {
       back(new NetworkError("ECONNREFUSED", host));
       return;

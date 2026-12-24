@@ -12,6 +12,8 @@ const MIN = 60_000;
 const KNOWN_MS = 14 * MIN;
 /** … and for what our own router knows: navigation asks every two minutes. */
 const ASKS_MS = 5 * MIN;
+/** A turn-off this far ahead can be told and taken in time. */
+const TURN_OFF_M = 1500;
 const TICK_S = 2;
 
 /** The road under a line the app shows. */
@@ -291,6 +293,7 @@ export class Driver extends Person {
       const seconds = (kernel.now - this.driveBegan) / 1000;
       await this.troubles(trip.troubles, seconds, TICK_S);
       await this.look();
+      this.lookAhead();
       const drove = this.drive(TICK_S);
       stuck = drove ? 0 : stuck + TICK_S;
       const on = (what: string) =>
@@ -323,16 +326,16 @@ export class Driver extends Person {
       if (barrier && stuck >= ASKS_MS / 1000 && rules.knownFor(barrier.key) >= ASKS_MS) {
         const calm = kernel.now - this.calm();
         rules.check(
-          "a-way-round-is-offered",
-          calm < ASKS_MS + MIN || trip.troubles.length > 0 || !this.wayRound(),
+          "a-way-round-is-taken",
+          calm < ASKS_MS + MIN || trip.troubles.length > 0 || !this.ahead.get(barrier.key),
           trip.id,
           () =>
-            `${trip.id} stands before ${rules.road(barrier.key)} for ${stuck} s, the router knows a way round, the app says ${phone.text().slice(0, 300)}`,
+            `${trip.id} stands before ${rules.road(barrier.key)} and could have gone round it, the app says ${phone.text().slice(0, 300)}`,
         );
         return;
       }
       if (stuck > 20 * 60 || seconds > usual * 3 + 3600) {
-        const calm = kernel.now - world.calmSince() > 5 * MIN && !trip.troubles.length;
+        const calm = kernel.now - this.calm() > 5 * MIN && !trip.troubles.length;
         rules.check(
           "drives-end",
           !calm,
@@ -352,16 +355,27 @@ export class Driver extends Person {
     return left < 60 || (!!way && way.lengthM - this.alongM < 3 && left < 600);
   }
 
-  /** Whether the router would get this car to its goal from where it stands. */
-  private wayRound(): boolean {
-    const locations = [this.spot, this.to].map((spot) => {
-      const [lon, lat] = lonLat(spot);
-      return { lon, lat };
-    });
-    const costing_options = { auto: { speed_types: ["current"] } };
-    const body = { locations, costing: "auto", costing_options, date_time: { type: 0 } };
-    return this.world.matcher().routes(body);
+  /**
+   * Roads ahead that the router has had closed for a while, and whether there was a way round
+   * them that the car could still take in peace.
+   */
+  private lookAhead(): void {
+    const { way, world, alongM, spot, to } = this;
+    if (!way) return;
+    for (const { edge, from } of way.edges) {
+      if (from <= alongM || this.ahead.has(edge.key)) continue;
+      if (world.rules.knownFor(edge.key) < ASKS_MS) continue;
+      const round = world.matcher().way(spot, to);
+      // where it leaves the way the car is on
+      let shared = 0;
+      for (const [i, p] of (round ?? []).entries()) {
+        if (project(way.line, p).distanceM > 5) break;
+        if (i) shared += metres(round?.[i - 1] as Spot, p);
+      }
+      this.ahead.set(edge.key, !!round && shared > TURN_OFF_M && shared < from - alongM + 5);
+    }
   }
+  private readonly ahead = new Map<string, boolean>();
 
   /** What the app promised against what it took, for the scoreboard of apps/truth. */
   private judged(took: number): void {
@@ -502,7 +516,7 @@ export class Driver extends Person {
     const known = rules.knownFor(edge.key);
     if (known < ASKS_MS) return;
     const calm = kernel.now - this.calm();
-    const heard = [...phone.said, phone.text()].some((s) => /clos|passable/i.test(s));
+    const heard = [...phone.said, phone.text()].some((s) => /clos|passable|report ahead/i.test(s));
     rules.check(
       "warned-before-the-barrier",
       heard || calm < ASKS_MS || trip.troubles.length > 0 || kernel.now - this.driveBegan < ASKS_MS,

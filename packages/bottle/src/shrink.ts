@@ -32,14 +32,16 @@ export async function shrink(
     ...plan,
     hours: Math.min(plan.hours, (when() - plan.start + 2 * MIN) / HOUR),
   });
-  if (evening(best.plan).hours < best.plan.hours) await still(evening(best.plan));
-  for (const hours of [1, 2, 4, 8, 16]) {
+  let short = false;
+  for (const hours of [1, 2, 4, 8]) {
     const { plan } = best;
     const start = Math.floor((when() - hours * HOUR) / MIN) * MIN;
     if (start <= plan.start) break;
     const items = plan.items.filter((i) => !("at" in i) || i.at > start + MIN);
-    if (await still(evening({ ...plan, start, items }))) break;
+    short = await still(evening({ ...plan, start, items }));
+    if (short) break;
   }
+  if (!short && evening(best.plan).hours < best.plan.hours) await still(evening(best.plan));
 
   // halves, quarters …, single items
   for (
