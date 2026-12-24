@@ -185,6 +185,8 @@ describe("build-routing.sh", () => {
   });
 
   it("still publishes the graph when the lower bounds fail, and can compute them later", async () => {
+    expect((await buildRouting({ LOWER_BOUNDS: "0" })).code).toBe(0);
+    expect(calls()).not.toContain("valhalla_build_lower_bounds");
     const failed = await buildRouting({ STUB_BOUNDS_EXIT: "137" });
     expect(failed.code, failed.out).toBe(0);
     expect(failed.out).toContain("WARNING: no lower bounds");

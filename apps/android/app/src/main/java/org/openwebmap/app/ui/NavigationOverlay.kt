@@ -330,7 +330,7 @@ private fun Banner(state: NavState, voiceUnavailable: Boolean, strings: AppStrin
                     overflow = TextOverflow.Ellipsis,
                 )
                 next != null && state.turnShown == TurnShown.LIVE -> Row(verticalAlignment = Alignment.CenterVertically) {
-                    OwmIcon(maneuverIcon(next.type), null, size = if (compact) 36.dp else 52.dp)
+                    OwmIcon(maneuverIcon(next.type, next.driveOnLeft), null, size = if (compact) 36.dp else 52.dp)
                     Column(Modifier.padding(start = if (compact) 8.dp else 16.dp)) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Text(
@@ -387,7 +387,7 @@ private fun Banner(state: NavState, voiceUnavailable: Boolean, strings: AppStrin
                         Text(stringResource(R.string.thenLabel), Modifier.padding(end = 6.dp), style = MaterialTheme.typography.bodyMedium)
                         // for a screen reader the arrow is the instruction it stands for
                         OwmIcon(
-                            maneuverIcon(after.type),
+                            maneuverIcon(after.type, after.driveOnLeft),
                             tidyInstruction(withOneLanguage(after.instruction, after.streetNames, strings.language), strings.language),
                             size = 20.dp,
                         )
@@ -433,7 +433,7 @@ private fun StepsButton(turns: List<Maneuver>, progress: Progress, strings: AppS
                                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                OwmIcon(maneuverIcon(turn.type), null, size = 26.dp)
+                                OwmIcon(maneuverIcon(turn.type, turn.driveOnLeft), null, size = 26.dp)
                                 Column(Modifier.padding(start = 16.dp)) {
                                     Text(displayDistance(distance, locale), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
                                     Text(tidyInstruction(withOneLanguage(turn.instruction, turn.streetNames, strings.language), strings.language))

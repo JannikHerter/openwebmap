@@ -456,6 +456,11 @@ For country XX (examples: Austria, Switzerland). Data scripts run in the main ch
     in `apps/places/src/radar.ts` if the radar source changes.
 13. Texts: README.md, AGENTS.md "Current region", docs/architecture.md, docs/development.md.
 
+Driving on the left needs nothing for the directions: `apps/web/src/lib/roadRules.ts` and Android's
+`core/geo/RoadRules.kt` have the whole world, and the router's answer says the country of each
+turn. The web's live traffic lines are still drawn on the right of a road (`FLOW_OFFSET` in
+`TrafficLayer.tsx`): change that with the first traffic feed of such a country.
+
 **3. Search**
 
 14. Languages: `scripts/data/import-geocoder.sh` `LANGUAGES`, `apps/geocoder/src/main.rs`

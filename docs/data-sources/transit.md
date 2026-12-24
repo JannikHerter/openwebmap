@@ -762,8 +762,8 @@ The transit service instead
 - sends conditional requests (ETag / Last-Modified) and caps a response at 64 MiB;
 - asks at most 8 publishers at the same moment, those that have waited longest first: the
   bodies being downloaded are what it holds in memory, at most 128 MiB together;
-- keeps its copies as compressed files in the container's `/tmp` (about a fifth of the size)
-  and streams them to MOTIS, which asks for all of them at once;
+- keeps its copies as compressed files (about a fifth of the size: 6 MB for 237 feeds) and
+  streams them to MOTIS, which asks for all of them at once;
 - replaces its copy only with a well-formed GTFS-RT message (header with
   `gtfs_realtime_version`; each entity with an id and well-formed trip update, vehicle,
   alert … messages that have the fields the schema marks `required`, over which MOTIS would
@@ -778,8 +778,19 @@ old, instead of up to 1 min when a fetch got through. Each publisher is polled o
 a slow DELFI download doesn't hold up OpenOV.
 
 `GET :8096/health` lists each feed (`realtime`: served, bytes, age of the last answer and of
-the copy, ok/failed counts, last error). A copy is lost when the transit service restarts:
-for the first minute or two after `import-transit.sh`, MOTIS gets 503 for some feeds.
+the copy, ok/failed counts, last error).
+
+**After a restart** (the daily import restarts the service, an update makes a new container) the
+service goes on with the copies of before, in the volume `transit-realtime`
+(`TRANSIT_RT_DIR`). Asking 250 feeds again takes about a minute, and a feed that MOTIS gets a
+503 for has no delays until the next minute: on 2026-12-24 that hit 82 feeds after the import,
+and all of them after an update. A copy from before is served only while the publisher's last
+answer **and** the feed's own timestamp are at most 5 min old, until the publisher answers
+again; the rest is deleted at the start. A feed whose own timestamp is older (11 of 237 that
+day, some by weeks) misses that first minute as before. The service must stay up for the 10 s
+Docker gives it on a restart (it ignores SIGTERM): MOTIS is back after a second, and asks for
+its feeds at once.
+
 `TRANSIT_RT_RELAY=0` (import) makes MOTIS fetch the feeds itself again, as does
 `TRANSIT_STREET_GRAPH=1`. Only the container relays (compose sets `TRANSIT_RT_FEEDS_FILE`):
 `pnpm dev:transit` on the host doesn't ask the publishers unless that is set, so a second
@@ -1065,6 +1076,10 @@ one's page covers.
   one took long because it went through days: only the share of the 21 hours counts then (up to 8 s for the
   first one). 3 s after the first search the plan goes out without the longer walks. MOTIS doesn't notice that
   nobody waits any more, so the search tells it the time left (`timeout`).
+- **Slow plans:** if MOTIS' first search took over 3 s, the next two together get 30 % of that time: the one
+  that puts [walks between stops](#walks-between-stops) right, then this one, which only looks at the first
+  21 hours then. What isn't done by then is left out. The apps wait 15 s. ([Missed changes](#missed-changes)
+  are looked at after that, for up to 2.5 s more.)
 - **Not** in a wheelchair, nor for the duration on the mode tab (`numItineraries=1`), which the apps
   ask for with every route.
 

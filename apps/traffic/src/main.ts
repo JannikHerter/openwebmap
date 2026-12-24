@@ -31,6 +31,7 @@ import { createMivSource } from "./sources/miv.ts";
 import { createNdwSpeedSource, createNdwTravelTimeSource } from "./sources/ndw.ts";
 import { createNdwBridgesSource } from "./sources/ndw-bridges.ts";
 import { createNdwClosuresSource } from "./sources/ndw-closures.ts";
+import { createSctSource } from "./sources/sct.ts";
 import type { SourceContext, TrafficSource } from "./sources/types.ts";
 import { createVegagerdinSource } from "./sources/vegagerdin.ts";
 import { createVerkeerscentrumSource } from "./sources/verkeerscentrum.ts";
@@ -67,6 +68,7 @@ const allSources: TrafficSource[] = [
   createVegagerdinSource(),
   createA22Source(),
   createBarcelonaFlowSource(),
+  createSctSource(),
 ];
 const enabled = enabledSources(allSources, config.sources, config.countries);
 

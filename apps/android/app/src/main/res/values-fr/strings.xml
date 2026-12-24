@@ -27,6 +27,11 @@
         <item>Luxembourg – CITA</item>
         <item>Flandre – Verkeerscentrum, Meten-in-Vlaanderen et GIPOD</item>
         <item>France – Bison Futé, Bordeaux Métropole, Rennes Métropole et Eurométropole de Strasbourg</item>
+        <item>Finlande – Fintraffic</item>
+        <item>Lituanie – Via Lietuva</item>
+        <item>Islande – Vegagerðin</item>
+        <item>Italie – Autostrada del Brennero</item>
+        <item>Espagne – Ajuntament de Barcelona</item>
     </string-array>
     <string name="aboutAddressesTitle">Numéros de maison dans la recherche</string>
     <string name="aboutAddressesIntro">Lorsque des numéros de maison manquent dans OpenStreetMap, OpenWebMap convertit les données des registres officiels d’adresses et ajoute les numéros manquants à l’index de recherche.</string>

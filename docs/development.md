@@ -8,16 +8,17 @@
 - Docker with the Compose plugin (`docker compose version`)
 - On Linux, `pasta` (package `passt`, often installed with Podman): the web e2e tests run in
   a network namespace of their own ([E2e and Docker](#e2e-and-docker))
-- ~75 GB free disk (~100 GB with public transport), 16 GB RAM (32 GB recommended while building the routing graph)
+- ~75 GB free disk (~100 GB with public transport) for the first seven countries, 16 GB RAM (32 GB recommended while building the routing graph)
 
 ## First-time setup
 
 ```bash
 pnpm install
 
-# 1. Download data for the region in scripts/data/regions.sh (DE, NL, BE, LU, AT, CH, LI, FR,
-#    MC, DK, CZ, SI).
-#    ~50 GB (incl. 5.5 GB terrain), and the OSM extracts are merged with osmium (in a container).
+# 1. Download data for the region in scripts/data/regions.sh: 48 countries, ~130 GB, too much for
+#    most PCs. For some of them (de nl be lu at ch li: ~25 GB), in every script of this setup:
+#    export OWM_COUNTRIES="de nl be lu at ch li"
+#    The OSM extracts are merged with osmium (in a container).
 #    What no app reads is left out of the basemap while it downloads (convert-tiles.sh,
 #    map-style.md#slim-tiles; ~25 CPU minutes, the tool is built in Docker the first time).
 #    SLIM_BASEMAP=0 keeps all of it. The road shields' own tiles are built from the basemap right

@@ -44,6 +44,7 @@ import { driveCamera, turnExtent, useTurnArrow } from "./drive3d.ts";
 import { gpsLost, usablePosition } from "./gps.ts";
 import { positionIcons } from "./positionIcons.ts";
 import {
+  firstSnap,
   remainingTime,
   snapAhead,
   stopPositions,
@@ -425,7 +426,7 @@ function NavigationSteps({
                 const previous = offset > 0 ? maneuvers[first + offset - 1] : undefined;
                 return (
                   <li key={`${m.beginShapeIndex}-${m.endShapeIndex}-${m.type}`}>
-                    <Icon name={maneuverIcon(m.type)} />
+                    <Icon name={maneuverIcon(m)} />
                     <div>
                       <strong>
                         {previous
@@ -521,7 +522,7 @@ function JunctionSign({
     <>
       {name ? (
         <div className="junction-name">
-          <Icon name={maneuverIcon(turn.type)} size={20} />
+          <Icon name={maneuverIcon(turn)} size={20} />
           <bdi>{name}</bdi>
         </div>
       ) : null}
@@ -767,19 +768,21 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
       const step = from && (movedM ?? 0) <= JUMP_M;
       moved.current = { from: fix.lngLat, deg: step ? bearingDeg(from, fix.lngLat) : undefined };
     }
-    const snap = snapAhead(
-      route.shape,
-      fix.lngLat,
-      lastAlong.current.m,
-      OFF_ROUTE_M,
-      moved.current.deg,
-      // (the direction decides only near a stop, where the route may turn back)
-      stops,
-      cum,
-      reached.current.shape === route.shape ? reached.current.n : 0,
-    );
+    const last = lastAlong.current.m;
+    const deg = moved.current.deg;
+    const done = reached.current.shape === route.shape ? reached.current.n : 0;
+    const first =
+      last === undefined
+        ? firstSnap(route.shape, fix.lngLat, OFF_ROUTE_M, fix.accuracyM, deg)
+        : undefined;
+    // (the direction decides only near a stop, where the route may turn back)
+    const snap =
+      last === undefined
+        ? first?.snap
+        : snapAhead(route.shape, fix.lngLat, last, OFF_ROUTE_M, deg, stops, cum, done);
     if (!snap) return undefined;
-    if (snap.distanceM <= OFF_ROUTE_M && precise) lastAlong.current.m = snap.alongM;
+    if (snap.distanceM <= OFF_ROUTE_M && precise && !first?.unsure)
+      lastAlong.current.m = snap.alongM;
     const nextIndex = route.maneuvers.findIndex((m) => m.beginShapeIndex > snap.index);
     const next =
       nextIndex >= 0 ? route.maneuvers[nextIndex] : route.maneuvers[route.maneuvers.length - 1];
@@ -1373,6 +1376,7 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
     scene ? progress.snap.alongM : undefined,
     arrow && cum[arrow.beginShapeIndex],
     turning && progress ? details?.lanes.get(progress.nextIndex - 1) : lanes,
+    next?.driveOnLeft,
   );
   useTurnArrow(
     map,
@@ -1460,7 +1464,7 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
           </div>
         ) : !live ? null : next ? (
           <div className="nav-instruction">
-            <Icon name={maneuverIcon(next.type)} size={40} />
+            <Icon name={maneuverIcon(next)} size={40} />
             <div>
               {routeStatus === "ready" && progress && progress.snap.distanceM <= OFF_ROUTE_M ? (
                 <NavigationSteps
@@ -1528,7 +1532,7 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
         !isArrival(next?.type ?? 0) &&
         progress.distanceToNext < 600 ? (
           <div className="nav-then">
-            {t("thenLabel")} <Icon name={maneuverIcon(progress.after.type)} size={18} />
+            {t("thenLabel")} <Icon name={maneuverIcon(progress.after)} size={18} />
           </div>
         ) : null}
         {!voice && mode !== "muted" ? (
