@@ -72,7 +72,8 @@ points of Münster), the longest stay in the sun begins or lasts this much diffe
 | 21 December | 20 min | 65 % | 7 % |
 
 So the card says "about", and rounds to half hours. Where only trees are in the way it says "only
-through trees", never "no sun": of the points behind trees, only 46 % were dark in the photo. Towns and
+through trees", never "no sun": of the points behind trees, 46 % were dark in the February photo and
+75–77 % in the summer ones (above). Towns and
 places larger than 300 m have no line, and where no street with data is near, the card says nothing.
 
 ### The line on walking and cycling routes
