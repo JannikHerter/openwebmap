@@ -7,7 +7,8 @@
 import { type Box, type Camera, type Drawing, WORLD } from "./draw.ts";
 import { ROOM } from "./gestures.ts";
 
-export function sheetOn(drawing: Drawing, screen: HTMLElement) {
+/** `sparing`: the room only when a finger needs it. */
+export function sheetOn(drawing: Drawing, screen: HTMLElement, sparing: boolean) {
   const canvas = document.createElement("canvas");
   const context = canvas.getContext("2d", { alpha: false }) as CanvasRenderingContext2D;
   let stopped = false;
@@ -36,6 +37,7 @@ export function sheetOn(drawing: Drawing, screen: HTMLElement) {
     cancel();
     if (!missing.length || stopped) return;
     const urgent = missing.findIndex((part) => !isEmpty(overlap(part, visible())));
+    if (sparing && !hurried && urgent < 0) return;
     cancel = whenIdle(
       () => {
         paint(missing.splice(Math.max(urgent, 0), 1)[0] as Box);

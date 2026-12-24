@@ -59,6 +59,12 @@ function firstView(): Camera | undefined {
   return { x: lon / 360 + 0.5, y: mercatorY(lat), zoom };
 }
 
+/** The app's files are on the device: its own map comes a moment later. */
+function appIsHere(): boolean {
+  const [visit] = performance.getEntriesByType("navigation") as PerformanceNavigationTiming[];
+  return visit?.type === "reload" || !!navigator.serviceWorker?.controller;
+}
+
 /** The page brings all of this view with it: the default one, or one near it. */
 function isBrought(camera: Camera): boolean {
   const limited = { ...camera };
@@ -129,7 +135,7 @@ function start(texts: Record<string, Texts>) {
   let gestures: Gestures | undefined;
   // until there is something to draw. A canvas would be black
   element.style.background = drawing.background;
-  const sheet = sheetOn(drawing, element);
+  const sheet = sheetOn(drawing, element, appIsHere());
   const resized = () => gestures?.resized();
   const first: FirstMap = {
     painted: false,

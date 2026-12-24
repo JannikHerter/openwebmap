@@ -42,7 +42,7 @@ Looked at:
 
 ## Consequences
 - First visit on that line: search box 2.74 → 0.56 s, map 7.97 → 0.93 s.
-- The page has 70 kB instead of 2 kB, so the app itself is there about 0.3 to 0.5 s later on
+- The page has 65 kB instead of 2 kB, so the app itself is there about 0.3 to 0.5 s later on
   that line. A page that hasn't changed is answered with 304.
 - Drawing twice costs processor time. The simulated phone draws the canvas in software and is slower
   there than a real one. How long it takes on a cheap phone's GPU is not measured yet.
