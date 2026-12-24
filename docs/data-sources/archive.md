@@ -35,7 +35,8 @@ switches it off without any effect on the other services.
 - Speeds are single readings every 5 minutes (most feeds publish the mean of the last minute), not means over the 5 minutes.
 - A trip's time later than `seen` was still a forecast when the feed last had it. A trip that was running when the service
   stopped is there twice, and so is one that changed or stayed in its feed after it was written (cancelled ones stay for days):
-  the key is `date`, `trip` and `start`, and the line with the latest `seen` counts.
+  the key is `date`, `trip` and `start`. The line with the latest `seen` counts for the stops it has; those it no longer has are in
+  the older one (`mergeTrip` in `trips.ts` puts the two together).
 - **Where a stop is isn't in the archive**, only its id in the timetable of that day (the timetable's times are: a time minus its
   delay). The Dutch ids change often. OpenOV keeps the timetables of the running year in
   [nl/archive](http://gtfs.ovapi.nl/nl/archive/) (210 MB each, `stops.txt` in it is 1 MB packed). Whether those of a year stay there after its end
