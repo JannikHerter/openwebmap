@@ -763,8 +763,9 @@ class OfflineSearch(val index: RegionIndex) {
                 hits0 = (hits0 + more).sortedWith(compareByDescending<Hit> { it.score }.thenBy { it.target })
             }
             // a house with the whole address: the postcode alone, which has less of it, comes after it
+            // (not for "1300 Wavre", where a house 1300 has the postcode for its number)
             val before = hits0.filter { it.score >= best && !it.target.isHn && index.flags(it.target.doc) and F_POSTCODE != 0 }
-            if (best > Double.NEGATIVE_INFINITY && before.isNotEmpty()) {
+            if (house && best > Double.NEGATIVE_INFINITY && before.isNotEmpty()) {
                 for (h in before) h.score = best - 0.001
                 hits0 = hits0.sortedWith(compareByDescending<Hit> { it.score }.thenBy { it.target })
             }

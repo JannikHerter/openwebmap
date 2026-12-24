@@ -185,6 +185,11 @@ fi
 CLOSED_FERRIES="${CLOSED_FERRIES-cy-tr}"
 CLOSED_FERRY_PAIRS=() CLOSED_FERRY_EXTRACTS=()
 for pair in $CLOSED_FERRIES; do
+  if [[ ! $pair =~ ^[a-z]{2}-[a-z]{2}$ || $(awk -v a="${pair%-*}" -v b="${pair#*-}" \
+    'NF == 5 && ($1 == a || $1 == b)' <<<"$EUROPE_TABLE" | wc -l) != 2 ]]; then
+    echo "regions.sh: CLOSED_FERRIES has no pair of countries in \"$pair\" (as in \"cy-tr\")" >&2
+    false
+  fi
   [[ " ${COUNTRY_CODES[*]} " == *" ${pair%-*} "* && " ${COUNTRY_CODES[*]} " == *" ${pair#*-} "* ]] || continue
   CLOSED_FERRY_PAIRS+=("$pair")
   # shellcheck disable=SC2034 # download.sh

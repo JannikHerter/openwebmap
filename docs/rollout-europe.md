@@ -350,17 +350,18 @@ For the 48, box −24.6,34.5,34.7,71.2:
 
 ### Türkiye, prepared
 
-Everything in the code is there, and none of it runs before `tr` is in `SERVED`. **To switch it on:** steps 3 to 7 [above](#2-adding-the-next-country) with
+Everything in the code is there, and waits for `tr` in `SERVED` (only
+[three small rules of the search](research/2026-12-european-addresses.md#türkiyes-numbered-streets) are for every country). **To switch it on:** steps 3 to 7 [above](#2-adding-the-next-country) with
 `tr`, and "48 countries … Türkiye" in the texts that name the countries (`git grep "Türkiye and Ukraine"`).
 
-**What it costs**, measured on 2026-12-24 unless marked e _(estimate)_:
+**What it costs**, measured on 2026-12-24 (m) unless marked e _(estimate)_:
 
 | | Added | How |
 |---|---|---|
 | Basemap | +5 GB before slimming, +4.2 e after | `pmtiles extract --dry-run`, box −24.6,34.5,44.9,71.2 instead of 34.7 in the east: 45 → 50 |
 | Terrain | +6 GB before, +4.8 e after | the same: 20 → 26 |
 | Routing graph | +1.20 GB, `traffic.tar` +0.10 | a graph of Türkiye alone on GitHub, 4 min |
-| Its lower bounds | +0.85 GB | the same, 9 min. Packed on the server, graph and bounds take ~1.0 e |
+| Its lower bounds | +0.85 GB | the same, 9 min. Packed on the server, graph and bounds take ~1.0 e together: that is in the sum |
 | Search index | +0.30 GB | an index of Türkiye alone, with 441,000 shops from Overture (on a laptop) |
 | Our layers | +0.07 GB | boundaries, routes, transit lines, POIs and floor plans, built on GitHub |
 | Offline region | +0.65 GB e on the server, ~2 GB e on a phone | its search file is 150 MB m, the rest by the other regions' ratios |

@@ -29,7 +29,7 @@ function run(env: Record<string, string> = {}, countries = "a b", target = "osm"
   writeFileSync(
     join(root, "scripts/data/regions.sh"),
     `GEOFABRIK_EXTRACTS=(${countries})\nCOUNTRY_RELATIONS=()
-CLOSED_FERRY_PAIRS=(\${PAIRS:-}) CLOSED_FERRY_EXTRACTS=(\${PAIRS:+europe/a europe/b})\n`,
+CLOSED_FERRY_PAIRS=(\${PAIRS:-}) CLOSED_FERRY_EXTRACTS=(\${PAIRS:+\${PAIR_IN:-europe/a europe/b}})\n`,
   );
   return spawnSync("bash", [join(root, "scripts/data/download.sh"), target], {
     env: { PATH: `${root}/bin:${process.env.PATH}`, ...env },
@@ -77,7 +77,7 @@ if [[ $* == *"osmium fileinfo"* ]]; then
 fi
 if [[ $* == *"osmium export"* ]]; then
   for arg in "$@"; do case $arg in *:/out) out=\${arg%:/out} ;; esac; done
-  echo ferry >"$out/ferries.geojsonl"
+  echo "ferry of \${@: -1}" >"$out/ferries.geojsonl"
   exit
 fi
 if [[ $* == *"osmium removeid"* ]]; then
@@ -114,7 +114,7 @@ afterEach(() => rmSync(root, { recursive: true, force: true }));
 
 describe("download.sh osm", () => {
   it("leaves closed ferries out of the merge, and merges again when the pairs change", () => {
-    const node = `#!/bin/bash\n[[ $2 == a-b ]] && cat >/dev/null && printf 'w1\\nw2\\n'\n`;
+    const node = `#!/bin/bash\n[[ $2 == a-b ]] && cat >"${path("ferries")}" && printf 'w1\\nw2\\n'\n`;
     writeFileSync(join(root, "bin/node"), node, { mode: 0o755 });
     const open = `${first}\n${second}\n`;
     const closed = `${first} without w1 w2\n${second} without w1 w2\n`;
@@ -122,13 +122,20 @@ describe("download.sh osm", () => {
     expect(contents(region)).toBe(open);
     const r = run({ PAIRS: "a-b" });
     expect(r.status, r.stderr).toBe(0);
-    expect(r.stdout).toContain(`${first}: without 2 ferries (a-b)`);
+    expect(r.stdout).toContain("without 2 ferries (a-b): w1 w2");
+    // (a line may have one piece in each extract)
+    expect(contents("ferries")).toBe(`ferry of ${first}\nferry of ${second}\n`);
     expect(contents(region)).toBe(closed);
     expect(contents(`osm/${first}`)).toBe(`${first}\n`);
     expect(existsSync(path("valhalla/.closed-ferries"))).toBe(false);
     expect(run({ PAIRS: "a-b" }, "a b", "merge").stdout).toContain("up to date");
     expect(run().status).toBe(0);
     expect(contents(region)).toBe(open);
+    expect(existsSync(path("valhalla/region.closed-ferries"))).toBe(false);
+    // both countries in one extract, which then is the whole region
+    const one = run({ PAIRS: "a-b", PAIR_IN: "europe/a europe/a" }, "a");
+    expect(one.status, one.stderr).toBe(0);
+    expect(contents(region)).toBe(`${first} without w1 w2\n`);
   });
 
   it("fails when it finds no ferry of a closed pair", () => {
