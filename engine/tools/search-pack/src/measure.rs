@@ -10,7 +10,6 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Instant;
 
-use owm_search::api::{self, Error};
 use owm_search::pack::{Limits, Pack, Searcher};
 use owm_store::{PackId, Range, Stop, Store, TRAILER, Trailer, merge};
 use serde_json::{Value, json};
@@ -26,6 +25,8 @@ pub struct Traffic {
     /// passes over the ranking, and their time
     pub steps: usize,
     pub ms: f64,
+    /// places and points looked at (`Limits::work`), the most of one request
+    pub work: u64,
 }
 
 impl std::ops::AddAssign for Traffic {
@@ -35,6 +36,7 @@ impl std::ops::AddAssign for Traffic {
         self.bytes += t.bytes;
         self.steps += t.steps;
         self.ms += t.ms;
+        self.work = self.work.max(t.work);
     }
 }
 
@@ -104,6 +106,7 @@ impl Host {
                 }
                 t.ms += started.elapsed().as_secs_f64() * 1000.0;
                 if out.iter().all(Option::is_some) {
+                    t.work = searchers.iter().map(|s| s.work()).max().unwrap_or(0);
                     return Ok(());
                 }
                 if !self.load(&store, &mut t)? {
@@ -153,7 +156,6 @@ fn encode(s: &str) -> String {
 pub struct Query {
     pub id: String,
     pub category: String,
-    path: String,
     params: BTreeMap<String, Vec<String>>,
 }
 
@@ -168,19 +170,12 @@ impl Query {
         Some(Query {
             id: text(&v["id"])?,
             category: text(&v["category"])?,
-            path: text(&v["path"])?,
             params: params.collect(),
         })
     }
 
     fn get(&self, k: &str) -> &str {
         self.params.get(k).and_then(|v| v.first()).map_or("", String::as_str)
-    }
-
-    /// The request as the set has it.
-    pub fn url(&self) -> String {
-        let all = self.params.iter().flat_map(|(k, v)| v.iter().map(move |v| format!("{k}={}", encode(v))));
-        format!("{}?{}", self.path, all.collect::<Vec<_>>().join("&"))
     }
 
     /// What the web app sends after a key (`searchRequests` in apps/web/src/search/photon.ts).
@@ -236,6 +231,7 @@ fn table(name: &str, list: &[Traffic]) {
     println!("  requests     {}", col(&|t| t.requests as f64));
     println!("  kB           {}", col(&|t| t.bytes as f64 / 1000.0));
     println!("  CPU ms       {}", col(&|t| t.ms));
+    println!("  work         {}", col(&|t| t.work as f64));
 }
 
 const TYPED: [&str; 7] =
@@ -250,22 +246,27 @@ pub fn typing(file: &Arc<File>, queries: &[Query], limits: Limits, worst: usize)
     let mut sections: BTreeMap<String, (usize, usize)> = BTreeMap::new();
     let mut slow: Vec<(usize, usize, String)> = Vec::new();
     let mut opened = Vec::new();
+    // the answers must not depend on what was loaded before (contract, section 2)
+    let mut changed: Vec<&str> = Vec::new();
     for q in queries.iter().filter(|q| TYPED.contains(&q.category.as_str())) {
         let text: Vec<char> = q.get("q").chars().collect();
         // all at once, with nothing loaded
         let mut host = Host::open(file.clone(), 64 << 20, limits)?;
         let whole: String = text.iter().collect();
-        pasted.push(host.round(&q.typed(&whole))?.1);
+        let (cold, t) = host.round(&q.typed(&whole))?;
+        pasted.push(t);
         // letter by letter
         let mut host = Host::open(file.clone(), 64 << 20, limits)?;
         let mut total = Traffic::default();
+        let mut typed_last = Vec::new();
         for n in 1..=text.len() {
             let typed: String = text[..n].iter().collect();
             let requests = q.typed(&typed);
             if requests.is_empty() {
                 continue;
             }
-            let (_, t) = host.round(&requests)?;
+            let (answers, t) = host.round(&requests)?;
+            typed_last = answers;
             total += t;
             if n == 1 {
                 first.push(t);
@@ -274,6 +275,9 @@ pub fn typing(file: &Arc<File>, queries: &[Query], limits: Limits, worst: usize)
                 by_category.entry(&q.category).or_default().push(t);
                 slow.push((t.round_trips, t.bytes, format!("{} {typed:?}", q.id)));
             }
+        }
+        if typed_last != cold {
+            changed.push(&q.id);
         }
         sessions.push(total);
         held.push(host.store.held() as f64 / 1e6);
@@ -298,6 +302,7 @@ pub fn typing(file: &Arc<File>, queries: &[Query], limits: Limits, worst: usize)
     table("(loading the area before)", &opened);
     table("a whole search, all letters", &sessions);
     println!("unpacked MB at the end: {}", percentiles(held));
+    println!("answers that depend on what was loaded: {} of {} {changed:?}", changed.len(), sessions.len());
     println!("each further letter, by category");
     for (c, list) in by_category {
         let over = |f: &dyn Fn(&Traffic) -> bool| 100.0 * list.iter().filter(|t| f(t)).count() as f64 / list.len() as f64;
