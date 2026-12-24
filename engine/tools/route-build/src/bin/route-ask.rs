@@ -73,6 +73,7 @@ fn main() {
             cpu() - from,
             r.work
         );
+        println!("from {:?} to {:?}", r.line[0], r.line[r.line.len() - 1]);
         if has("--roads") {
             let data = files.data.clone();
             for (road, length, time) in &r.roads {
@@ -84,13 +85,15 @@ fn main() {
                 let node = block.nodes[block.nodes.partition_point(|n| n.first <= e) - 1];
                 let lane = Lane::new(d.way(&block, edge.way), edge.reversed);
                 println!(
-                    "  {b}/{e}: {length} m, {:.1} s, {} km/h, class {}, kind {}, junction kind {} flags {:b}",
+                    "  {b:x}/{e}: {length} m, {:.1} s, {} km/h, class {}, kind {}, junction kind {} flags {:b}, residents {}, nowhere {}",
                     f64::from(*time) / 1000.0,
                     lane.speed,
                     lane.class,
                     lane.kind,
                     node.kind,
-                    node.flags
+                    node.flags,
+                    lane.destination_only,
+                    edge.not_thru
                 );
             }
         }

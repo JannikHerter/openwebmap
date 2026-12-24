@@ -5,7 +5,8 @@
 use owm_graph::block::{Edge, Node, Way, side};
 use owm_graph::turns::{Arm, Turn};
 
-/// Cars, and cars with several people in them.
+/// Cars, and cars with several people in them. A road only for the second kind isn't one for us (`is_hov_only`):
+/// many farm tracks have just that bit.
 const CAR: u64 = 1 | 1 << 7;
 const RAMP: u32 = 1;
 const TURN_CHANNEL: u32 = 2;
@@ -75,7 +76,7 @@ impl Lane {
         let bits = |w: u64, at: u32, n: u32| (w >> at) as u32 & ((1 << n) - 1);
         let surface = bits(s[0], 57, 3);
         Lane {
-            open: s[1] & CAR != 0 && surface != IMPASSABLE,
+            open: s[1] & 1 == 1 && surface != IMPASSABLE,
             destination_only: s[2] & 1 == 1,
             internal: bits(s[1], 48, 1) == 1,
             toll: bits(s[0], 60, 1) == 1,

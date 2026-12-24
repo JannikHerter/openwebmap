@@ -36,9 +36,11 @@ struct Town {
     at: Vec<Point>,
 }
 
-/// One direction of a way: Valhalla's words.
+/// One direction of a way: Valhalla's words. Every way is open to cars with several people (bit 7), which many
+/// closed ones are: that must not open it to others.
 fn side(speed: u64, class: u64, open: bool, back: bool, residents: bool) -> [u64; 3] {
-    [speed | class << 54, u64::from(open) | u64::from(back) << 12, u64::from(residents)]
+    let access = u64::from(open) | 1 << 7 | (u64::from(back) | 1 << 7) << 12;
+    [speed | class << 54, access, u64::from(residents)]
 }
 
 /// The blocks are numbered as their keys sort: four by four, and four of those.
