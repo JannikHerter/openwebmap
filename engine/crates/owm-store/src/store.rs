@@ -5,7 +5,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 use crate::crc::crc32;
-use crate::pack::{Codec, Entry, MAX_BLOCK, Root, Section};
+use crate::pack::{Codec, Entry, Kind, Link, MAX_BLOCK, Root, SHEET, Section};
 
 /// An unpacked block.
 pub type Block = Arc<[u8]>;
@@ -51,6 +51,7 @@ enum What {
     Root,
     Page(u32),
     Stored(Codec, u32),
+    Sheet(Codec, u32),
 }
 
 struct Kept {
@@ -152,9 +153,14 @@ impl Store {
                 return Some(());
             }
             What::Page(crc) | What::Stored(_, crc) if crc32(bytes) != crc => return None,
-            What::Page(_) | What::Stored(Codec::Raw, _) => bytes.into(),
-            What::Stored(Codec::Deflate, _) => {
-                miniz_oxide::inflate::decompress_to_vec_with_limit(bytes, MAX_BLOCK).ok()?.into()
+            What::Page(_) => bytes.into(),
+            What::Stored(codec, _) => unpack(codec, bytes)?,
+            What::Sheet(codec, number) => {
+                let (crc, rest) = bytes.split_first_chunk::<4>()?;
+                if crc32(rest) ^ number != u32::from_le_bytes(*crc) {
+                    return None;
+                }
+                unpack(codec, rest)?
             }
         };
         self.bytes.set(self.bytes.get() + data.len());
@@ -259,6 +265,31 @@ impl Store {
         if missing { Err(Stop::Miss) } else { Ok(None) }
     }
 
+    /// The block a link of the same pack refers to (`Kind::Linked`).
+    pub fn linked(&self, id: PackId, section: &str, link: Link) -> Result<Block, Stop> {
+        let root = self.root(id)?;
+        let s = root.section(section).filter(|s| s.kind == Kind::Linked).ok_or(Stop::Damaged)?;
+        let what = What::Stored(s.codec, link.crc);
+        self.at(id, s.dir.checked_add(link.at), link.len as usize, what)
+    }
+
+    /// A sheet by its number (`Kind::Sheets`); `Ok(None)` past the last one.
+    pub fn sheet(&self, id: PackId, section: &str, number: u32) -> Result<Option<Block>, Stop> {
+        let root = self.root(id)?;
+        let s = root.section(section).filter(|s| s.kind == Kind::Sheets).ok_or(Stop::Damaged)?;
+        if number as usize >= s.count {
+            return Ok(None);
+        }
+        let offset = s.dir.checked_add(number as u64 * SHEET as u64);
+        self.at(id, offset, SHEET, What::Sheet(s.codec, number)).map(Some)
+    }
+
+    fn at(&self, id: PackId, offset: Option<u64>, len: usize, what: What) -> Result<Block, Stop> {
+        let end = self.packs.borrow().get(id.0 as usize).ok_or(Stop::Damaged)?.root_at;
+        let offset = offset.filter(|o| o.saturating_add(len as u64) <= end).ok_or(Stop::Damaged)?;
+        self.cached(id, offset).ok_or_else(|| self.want(id, offset, len, what))
+    }
+
     /// The CRC of a key's block without loading it: the version a live layer names.
     pub fn block_crc(&self, data: &Dataset, section: &str, key: u64) -> Result<Option<u32>, Stop> {
         for &id in &data.0 {
@@ -278,6 +309,14 @@ impl Store {
             let _ = self.block(data, section, key);
         }
     }
+}
+
+/// Unpacks a stored block, or bytes in a section's `meta` that were packed the same way.
+pub fn unpack(codec: Codec, bytes: &[u8]) -> Option<Block> {
+    Some(match codec {
+        Codec::Raw => bytes.into(),
+        Codec::Deflate => miniz_oxide::inflate::decompress_to_vec_with_limit(bytes, MAX_BLOCK).ok()?.into(),
+    })
 }
 
 /// Joins ranges of one pack that are at most `gap` bytes apart, up to `max` bytes a request: a

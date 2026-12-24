@@ -21,6 +21,11 @@
 //! entry             (keyed: u64 key) u24 stored length, u32 CRC of the stored bytes
 //! ```
 //!
+//! Two kinds have no directory, which saves the round trip that loads its page:
+//! - `Kind::Linked`: whoever refers to a block has a [`Link`] to it (place, length, CRC)
+//! - `Kind::Sheets`: blocks of [`SHEET`] stored bytes, found by their number. They start with
+//!   the CRC of the rest, exclusive-or their number.
+//!
 //! A stored length of 0 says that there is no block with this key any more: in a delta pack
 //! that hides the block of the packs below it.
 
@@ -30,6 +35,8 @@ use crate::crc::crc32;
 pub const MAGIC: [u8; 8] = *b"OWMPACK1";
 /// blocks of one directory page
 pub const PAGE: usize = 512;
+/// stored size of a sheet (`Kind::Sheets`)
+pub const SHEET: usize = 4096;
 /// size of the trailer
 pub const TRAILER: usize = 32;
 /// largest stored block
@@ -48,6 +55,8 @@ pub enum Codec {
 pub enum Kind {
     Dense = 0,
     Keyed = 1,
+    Linked = 2,
+    Sheets = 3,
 }
 
 impl Kind {
@@ -55,6 +64,7 @@ impl Kind {
         match self {
             Kind::Dense => 7,
             Kind::Keyed => 15,
+            Kind::Linked | Kind::Sheets => 0,
         }
     }
 }
@@ -66,10 +76,11 @@ pub struct Section {
     pub version: u16,
     pub codec: Codec,
     pub kind: Kind,
-    /// number of blocks
+    /// number of blocks (0 for linked ones)
     pub count: usize,
     /// a few bytes for the section's reader (sizes, small tables)
     pub meta: Vec<u8>,
+    /// where the directory starts, or the first block of a kind without one
     pub(crate) dir: u64,
     pub(crate) page_crcs: Vec<u32>,
     /// first key of each page (keyed sections)
@@ -77,6 +88,11 @@ pub struct Section {
 }
 
 impl Section {
+    /// Where its directory starts, or its first block if it has none.
+    pub fn start(&self) -> u64 {
+        self.dir
+    }
+
     /// Where a directory page is in the file.
     pub(crate) fn page_range(&self, page: usize) -> (u64, usize) {
         let full = 8 + PAGE * self.kind.entry();
@@ -89,6 +105,7 @@ impl Section {
         match self.kind {
             Kind::Dense => (key < self.count as u64).then_some(key as usize / PAGE),
             Kind::Keyed => self.first_keys.partition_point(|k| *k <= key).checked_sub(1),
+            Kind::Linked | Kind::Sheets => None,
         }
     }
 
@@ -113,6 +130,7 @@ impl Section {
                 }
                 lo
             }
+            Kind::Linked | Kind::Sheets => return None,
         };
         let len_at = |i: usize| {
             let b = &entries[(i + 1) * size - 7..];
@@ -125,6 +143,15 @@ impl Section {
         let crc = &entries[(i + 1) * size - 4..(i + 1) * size];
         Some(Entry { offset, len: len_at(i), crc: u32::from_le_bytes(crc.try_into().unwrap()) })
     }
+}
+
+/// A block of a `Kind::Linked` section, as its parent refers to it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Link {
+    /// from the section's first block
+    pub at: u64,
+    pub len: u32,
+    pub crc: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -194,19 +221,21 @@ impl Root {
             let kind = match r.u8()? {
                 0 => Kind::Dense,
                 1 => Kind::Keyed,
+                2 => Kind::Linked,
+                3 => Kind::Sheets,
                 _ => return None,
             };
             let count = r.count()?;
             let dir = r.varint()?;
             let len = r.count()?;
             let meta = r.take(len)?.to_vec();
-            let pages = count.div_ceil(PAGE);
+            let pages = if kind.entry() == 0 { 0 } else { count.div_ceil(PAGE) };
             if pages > r.0.len() / 4 {
                 return None;
             }
             let page_crcs = (0..pages).map(|_| r.u32()).collect::<Option<_>>()?;
             let first_keys = match kind {
-                Kind::Dense => Vec::new(),
+                Kind::Dense | Kind::Linked | Kind::Sheets => Vec::new(),
                 Kind::Keyed => (0..pages).map(|_| r.u64()).collect::<Option<_>>()?,
             };
             sections.push(Section { name, version, codec, kind, count, meta, dir, page_crcs, first_keys });
