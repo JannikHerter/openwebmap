@@ -5,7 +5,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 use crate::crc::crc32;
-use crate::pack::{Codec, Entry, Kind, Link, MAX_BLOCK, PAGE, Root, SHEET, Section};
+use crate::pack::{Codec, Entry, Kind, Link, MAX_BLOCK, MAX_STORED, Root, SHEET, Section};
 
 /// An unpacked block.
 pub type Block = Arc<[u8]>;
@@ -51,7 +51,8 @@ enum What {
     Root,
     /// a directory page: which one of which section
     Page(usize, usize),
-    Stored(Codec, u32),
+    /// how it is packed, its CRC, bytes at most after unpacking
+    Stored(Codec, u32, usize),
     Sheet(Codec, u32),
 }
 
@@ -167,14 +168,14 @@ impl Store {
                 let s = &root.sections[section];
                 (crc32(bytes) == s.pages[page].crc).then(|| s.unpack_page(page, bytes))??.into()
             }
-            What::Stored(_, crc) if crc32(bytes) != crc => return None,
-            What::Stored(codec, _) => unpack(codec, bytes)?,
+            What::Stored(_, crc, _) if crc32(bytes) != crc => return None,
+            What::Stored(codec, _, most) => unpack_to(codec, bytes, most)?,
             What::Sheet(codec, number) => {
                 let (crc, rest) = bytes.split_first_chunk::<4>()?;
                 if crc32(rest) ^ number != u32::from_le_bytes(*crc) {
                     return None;
                 }
-                unpack(codec, rest)?
+                unpack_to(codec, rest, Kind::Sheets.most())?
             }
         };
         self.bytes.set(self.bytes.get() + data.len());
@@ -236,57 +237,12 @@ impl Store {
     /// Where a key's block is in one pack: `None` if the pack says nothing about the key.
     fn entry(&self, id: PackId, s: &Section, key: u64) -> Result<Option<Entry>, Stop> {
         let Some(page) = s.page_of(key) else { return Ok(None) };
-        self.page(id, s, page, |bytes| s.find(bytes, key))
-    }
-
-    /// Reads an unpacked page of a directory.
-    fn page<T>(
-        &self,
-        id: PackId,
-        s: &Section,
-        page: usize,
-        read: impl FnOnce(&[u8]) -> T,
-    ) -> Result<T, Stop> {
         let at = s.pages[page];
         let near = self.packs.borrow()[id.0 as usize].near.get(&at.offset).cloned();
         match near.or_else(|| self.cached(id, at.offset)) {
-            Some(bytes) => Ok(read(&bytes)),
+            Some(bytes) => Ok(s.find(&bytes, key)),
             None => Err(self.want(id, at.offset, at.len, What::Page(s.number, page))),
         }
-    }
-
-    /// The keys of all blocks, ascending. Reads the whole directory: for builders and checks, not for apps.
-    pub fn keys(&self, data: &Dataset, section: &str) -> Result<Vec<u64>, Stop> {
-        // from the oldest pack to the newest, which may say that a block is gone
-        let mut all = BTreeSet::new();
-        let mut missing = false;
-        for &id in data.0.iter().rev() {
-            let root = match self.root(id) {
-                Ok(root) => root,
-                Err(Stop::Miss) => {
-                    missing = true;
-                    continue;
-                }
-                Err(Stop::Damaged) => return Err(Stop::Damaged),
-            };
-            let Some(s) = root.section(section) else { continue };
-            for page in 0..s.count.div_ceil(PAGE) {
-                match self.page(id, s, page, |bytes| s.keys(page, bytes)) {
-                    Ok(keys) => {
-                        for (key, len) in keys {
-                            if len > 0 {
-                                all.insert(key)
-                            } else {
-                                all.remove(&key)
-                            };
-                        }
-                    }
-                    Err(Stop::Miss) => missing = true,
-                    Err(Stop::Damaged) => return Err(Stop::Damaged),
-                }
-            }
-        }
-        if missing { Err(Stop::Miss) } else { Ok(all.into_iter().collect()) }
     }
 
     /// The block with this key; `Ok(None)` if there is none.
@@ -311,7 +267,7 @@ impl Store {
                     return match self.cached(id, e.offset) {
                         Some(b) if !missing => Ok(Some(b)),
                         Some(_) => Err(Stop::Miss),
-                        None => Err(self.want(id, e.offset, e.len, What::Stored(codec, e.crc))),
+                        None => Err(self.want(id, e.offset, e.len, What::Stored(codec, e.crc, MAX_BLOCK))),
                     };
                 }
             }
@@ -323,7 +279,10 @@ impl Store {
     pub fn linked(&self, id: PackId, section: &str, link: Link) -> Result<Block, Stop> {
         let root = self.root(id)?;
         let s = root.section(section).filter(|s| s.kind == Kind::Linked).ok_or(Stop::Damaged)?;
-        let what = What::Stored(s.codec, link.crc);
+        if link.len as usize > MAX_STORED {
+            return Err(Stop::Damaged);
+        }
+        let what = What::Stored(s.codec, link.crc, s.kind.most());
         self.at(id, s.start.checked_add(link.at), link.len as usize, what)
     }
 
@@ -375,9 +334,13 @@ impl Store {
 
 /// Unpacks a stored block, or bytes in a section's `meta` that were packed the same way.
 pub fn unpack(codec: Codec, bytes: &[u8]) -> Option<Block> {
+    unpack_to(codec, bytes, MAX_BLOCK)
+}
+
+fn unpack_to(codec: Codec, bytes: &[u8], most: usize) -> Option<Block> {
     Some(match codec {
-        Codec::Raw => bytes.into(),
-        Codec::Deflate => miniz_oxide::inflate::decompress_to_vec_with_limit(bytes, MAX_BLOCK).ok()?.into(),
+        Codec::Raw => Some(bytes).filter(|b| b.len() <= most)?.into(),
+        Codec::Deflate => miniz_oxide::inflate::decompress_to_vec_with_limit(bytes, most).ok()?.into(),
     })
 }
 
@@ -397,4 +360,19 @@ pub fn merge(ranges: &[Range], gap: u64, max: usize) -> Vec<Range> {
         out.push(*r);
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unpacks_only_so_much() {
+        let zeros = vec![0; 1000];
+        let packed = miniz_oxide::deflate::compress_to_vec(&zeros, 6);
+        for (codec, bytes) in [(Codec::Raw, &zeros), (Codec::Deflate, &packed)] {
+            assert_eq!(unpack_to(codec, bytes, 1000).as_deref(), Some(&zeros[..]));
+            assert_eq!(unpack_to(codec, bytes, 999), None);
+        }
+    }
 }

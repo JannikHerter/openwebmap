@@ -5,7 +5,7 @@ use std::io::{self, Write};
 
 use crate::bytes::put_varint;
 use crate::crc::crc32;
-use crate::pack::{Codec, Kind, Link, MAX_BLOCK, MAX_STORED, PAGE, SHEET, Trailer, put_keys};
+use crate::pack::{Codec, Kind, Link, MAX_STORED, PAGE, SHEET, Trailer, put_keys};
 
 /// Directories up to this size are read together with the root.
 const INLINE_DIR: usize = 16 << 10;
@@ -102,10 +102,7 @@ impl<W: Write> PackWriter<W> {
     /// Adds a block to the current section. Dense sections take keys 0, 1, 2 …, keyed ones
     /// ascending keys.
     pub fn block(&mut self, key: u64, data: &[u8]) -> io::Result<()> {
-        if data.len() > MAX_BLOCK {
-            return Err(io::Error::other(format!("a block of {} bytes", data.len())));
-        }
-        let packed = self.packed(data);
+        let packed = self.packed(data)?;
         if packed.is_empty() {
             // (a stored length of 0 is a removed block)
             return Err(io::Error::other("an empty block in a raw section"));
@@ -114,16 +111,20 @@ impl<W: Write> PackWriter<W> {
     }
 
     /// A block as the current section stores it.
-    pub fn packed<'a>(&self, data: &'a [u8]) -> Cow<'a, [u8]> {
-        match self.sections.last().expect("a section").codec {
+    pub fn packed<'a>(&self, data: &'a [u8]) -> io::Result<Cow<'a, [u8]>> {
+        let s = self.sections.last().expect("a section");
+        if data.len() > s.kind.most() {
+            return Err(io::Error::other(format!("section {}: a block of {} bytes", s.name, data.len())));
+        }
+        Ok(match s.codec {
             Codec::Raw => data.into(),
             Codec::Deflate => miniz_oxide::deflate::compress_to_vec(data, self.level).into(),
-        }
+        })
     }
 
     /// Adds a block to a `Kind::Linked` section; the link is all there is to find it again.
     pub fn linked(&mut self, data: &[u8]) -> io::Result<Link> {
-        let packed = self.packed(data);
+        let packed = self.packed(data)?;
         self.linked_packed(&packed)
     }
 
@@ -131,20 +132,30 @@ impl<W: Write> PackWriter<W> {
     pub fn linked_packed(&mut self, bytes: &[u8]) -> io::Result<Link> {
         let s = self.sections.last().expect("a section");
         assert_eq!(s.kind, Kind::Linked);
-        let len = u32::try_from(bytes.len()).map_err(io::Error::other)?;
+        if bytes.len() > MAX_STORED {
+            return Err(io::Error::other(format!("a stored block of {} bytes", bytes.len())));
+        }
+        let len = bytes.len() as u32;
         let link = Link { at: self.at - s.start, len, crc: crc32(bytes) };
         self.out.write_all(bytes)?;
         self.at += bytes.len() as u64;
         Ok(link)
     }
 
-    /// Adds a sheet to a `Kind::Sheets` section: its number, or None if the data doesn't fit.
-    pub fn sheet(&mut self, data: &[u8]) -> io::Result<Option<u32>> {
-        let mut rest = self.packed(data).into_owned();
-        if rest.len() > SHEET - 4 {
+    /// A sheet as the current section stores it (without its CRC), or None if the data doesn't fit.
+    pub fn packed_sheet(&self, data: &[u8]) -> io::Result<Option<Vec<u8>>> {
+        if data.len() > Kind::Sheets.most() {
             return Ok(None);
         }
+        let mut rest = self.packed(data)?.into_owned();
+        let fits = rest.len() <= SHEET - 4;
         rest.resize(SHEET - 4, 0);
+        Ok(fits.then_some(rest))
+    }
+
+    /// Adds a sheet to a `Kind::Sheets` section: its number, or None if the data doesn't fit.
+    pub fn sheet(&mut self, data: &[u8]) -> io::Result<Option<u32>> {
+        let Some(rest) = self.packed_sheet(data)? else { return Ok(None) };
         let s = self.sections.last_mut().expect("a section");
         assert_eq!(s.kind, Kind::Sheets);
         let number = u32::try_from(s.count).map_err(io::Error::other)?;

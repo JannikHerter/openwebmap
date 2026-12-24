@@ -236,12 +236,15 @@ impl Parts {
     }
 }
 
+/// Letters of a kind of name or of a key at most (`Shared`): each place has copies of them.
+pub const KEY: usize = 64;
+
 /// What all blocks of an index share.
 #[derive(Clone, Debug, Default)]
 pub struct Shared {
-    /// the kinds of names ("default", "de", "alt", …)
+    /// the kinds of names ("default", "de", "alt", …), each of [`KEY`] bytes at most
     pub name_keys: Vec<String>,
-    /// the keys of `Info.x`
+    /// the keys of `Info.x`, as short
     pub extra_keys: Vec<String>,
     /// "key=value", those that many places have
     pub kv: Vec<String>,
@@ -270,6 +273,9 @@ pub struct Rare {
     more: OnceLock<Box<Rare>>,
 }
 
+/// So many of them are kept: the writer refuses an index with more.
+pub const RARE: u32 = 1 << 16;
+
 impl Rare {
     fn get(&self, i: usize) -> Option<&str> {
         match self.slots.get(i) {
@@ -278,18 +284,42 @@ impl Rare {
         }
     }
 
-    fn number(&self, kv: &str) -> usize {
+    /// `None` after [`RARE`] of them: only a damaged pack has so many.
+    fn number(&self, kv: &str) -> Option<u32> {
         let there = |s: &OnceLock<String>| s.get_or_init(|| kv.to_string()) == kv;
-        match self.slots.iter().position(there) {
-            Some(i) => i,
-            None => self.slots.len() + self.more.get_or_init(Box::default).number(kv),
+        let (mut list, mut before) = (self, 0);
+        while before < RARE {
+            if let Some(i) = list.slots.iter().position(there) {
+                return Some(before + i as u32);
+            }
+            before += list.slots.len() as u32;
+            list = list.more.get_or_init(Box::default);
         }
+        None
     }
 }
 
 pub(crate) fn string(r: &mut Reader) -> Option<String> {
     let n = r.count()?;
     Some(std::str::from_utf8(r.take(n)?).ok()?.to_string())
+}
+
+/// Memory that the strings of one block may take which repeat another one or its beginning: a
+/// damaged block could do that with a long one for a byte or two each time.
+pub(crate) const ROOM: usize = 16 << 20;
+
+/// Takes the memory of a string from `room`.
+pub(crate) fn fits(s: &str, room: &mut usize) -> Option<()> {
+    *room = room.checked_sub(s.len() + size_of::<String>())?;
+    Some(())
+}
+
+/// A string without what it begins with like `last`; takes its memory from `room`.
+pub(crate) fn string_after(r: &mut Reader, last: &str, room: &mut usize) -> Option<String> {
+    let shared = r.count()?;
+    let s = format!("{}{}", last.get(..shared)?, string(r)?);
+    fits(&s, room)?;
+    Some(s)
 }
 
 pub(crate) fn names(r: &mut Reader, keys: &[String]) -> Option<Names> {
@@ -334,6 +364,17 @@ pub fn addresses(r: &mut Reader, shared: &Shared) -> Option<Rc<Addresses>> {
     Some(Rc::new(out))
 }
 
+/// A coordinate that many steps after `from`.
+fn axis_at(from: i64, steps: u64) -> Option<i32> {
+    from.checked_add(steps.try_into().ok()?)?.checked_mul(STEP as i64)?.try_into().ok()
+}
+
+/// A coordinate stored as the steps from a place's own.
+fn beside(at: i32, r: &mut Reader) -> Option<f64> {
+    let v = r.signed()?.checked_mul(STEP as i64)?.checked_add(at as i64)?;
+    Some(v as f64 / model::COORD_SCALE)
+}
+
 /// The places of a block. `first_id`, `table`: the id of the area's first place, its addresses.
 pub fn places(r: &mut Reader, shared: &Shared, first_id: u32, table: &Rc<Addresses>) -> Option<Vec<Place>> {
     let n = r.count()?;
@@ -348,12 +389,13 @@ pub fn places(r: &mut Reader, shared: &Shared, first_id: u32, table: &Rc<Address
     };
     let ids = columns(n)?;
     let kv = columns(n)?;
+    if kv.iter().any(|kv| *kv as usize > shared.kv.len()) {
+        return None;
+    }
     let importance = columns(n)?;
     let address = columns(n)?;
     let (lon0, lat0) = (r.signed()?, r.signed()?);
-    let mut axis = |from: i64| -> Option<Vec<i32>> {
-        (0..n).map(|_| i32::try_from((from + r.varint()? as i64).checked_mul(STEP as i64)?).ok()).collect()
-    };
+    let mut axis = |from: i64| -> Option<Vec<i32>> { (0..n).map(|_| axis_at(from, r.varint()?)).collect() };
     let (lon, lat) = (axis(lon0)?, axis(lat0)?);
     let mut out = Vec::with_capacity(n);
     for i in 0..n {
@@ -388,7 +430,7 @@ pub fn places(r: &mut Reader, shared: &Shared, first_id: u32, table: &Rc<Address
     }
     // (the number after the last one says that it stands here)
     for p in out.iter_mut().filter(|p| p.doc.kv as usize == shared.kv.len()) {
-        p.doc.kv += shared.rare.number(&string(r)?) as u32;
+        p.doc.kv += shared.rare.number(&string(r)?)?;
     }
     for p in &mut out {
         p.names = keyed(r, shared.name_keys.len())?;
@@ -411,8 +453,7 @@ pub fn places(r: &mut Reader, shared: &Shared, first_id: u32, table: &Rc<Address
     for (p, _) in out.iter_mut().zip(has).filter(|(_, h)| *h & HAS_EXTENT != 0) {
         let mut e = [0.0; 4];
         for (i, e) in e.iter_mut().enumerate() {
-            let at = if i % 2 == 0 { p.doc.lon } else { p.doc.lat } as i64;
-            *e = (at + r.signed()?.checked_mul(STEP as i64)?) as f64 / model::COORD_SCALE;
+            *e = beside(if i % 2 == 0 { p.doc.lon } else { p.doc.lat }, r)?;
         }
         p.extent = Some(e);
     }
@@ -420,8 +461,7 @@ pub fn places(r: &mut Reader, shared: &Shared, first_id: u32, table: &Rc<Address
         for _ in 0..r.count()? {
             let mut at = [0.0; 2];
             for (i, a) in at.iter_mut().enumerate() {
-                let from = if i == 0 { p.doc.lon } else { p.doc.lat } as i64;
-                *a = ((from + r.signed()?.checked_mul(STEP as i64)?) as f64 / model::COORD_SCALE) as f32;
+                *a = beside(if i == 0 { p.doc.lon } else { p.doc.lat }, r)? as f32;
             }
             p.points.push(at);
         }
@@ -456,6 +496,14 @@ pub mod write {
         /// further words that the place is found by and that no answer shows, with spaces
         /// between them
         pub more: String,
+    }
+
+    /// A string without what it begins with like `last`.
+    pub fn put_after(out: &mut Vec<u8>, last: &str, s: &str) {
+        let same = s.chars().zip(last.chars()).take_while(|(a, b)| a == b);
+        let shared = same.map(|(a, _)| a.len_utf8()).sum();
+        put_varint(out, shared as u64);
+        put_string(out, &s[shared..]);
     }
 
     pub fn put_string(out: &mut Vec<u8>, s: &str) {

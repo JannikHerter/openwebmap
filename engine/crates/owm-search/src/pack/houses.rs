@@ -16,7 +16,7 @@
 
 use owm_store::Reader;
 
-use super::place::{Place, STEP, Shared, addresses, names, places, string};
+use super::place::{Place, ROOM, STEP, Shared, addresses, fits, names, places, string};
 use crate::model::{House, Names};
 use crate::text;
 
@@ -43,7 +43,7 @@ impl Sheet {
         let (mut streets, mut whole) = (Vec::new(), Vec::new());
         for s in &mut found {
             let n = r.count()?;
-            if n > bytes.len() {
+            if n > bytes.len() - streets.len() {
                 return None;
             }
             let (first, all) = match alone {
@@ -62,9 +62,14 @@ impl Sheet {
         for h in &mut houses {
             h.number = string(&mut r)?;
         }
+        let mut room = ROOM;
         for h in &mut houses {
             let i = r.count()?;
-            h.postcode = i.checked_sub(1).map(|i| postcodes.get(i).cloned().ok_or(())).transpose().ok()?;
+            if let Some(i) = i.checked_sub(1) {
+                let postcode = postcodes.get(i)?;
+                fits(postcode, &mut room)?;
+                h.postcode = Some(postcode.clone());
+            }
         }
         let mut own = vec![[0u32; 2]; houses.len()];
         for k in 0..2 {

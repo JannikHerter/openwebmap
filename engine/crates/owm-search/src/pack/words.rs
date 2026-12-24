@@ -5,7 +5,7 @@
 
 use owm_store::Reader;
 
-use super::place::string;
+use super::place::{ROOM, string_after};
 
 /// Areas kept of a word at most, those with the most places.
 pub const AREAS: usize = 64;
@@ -24,9 +24,9 @@ pub struct Word {
 pub fn parse(bytes: &[u8]) -> Option<Vec<Word>> {
     let mut r = Reader(bytes);
     let mut out: Vec<Word> = Vec::new();
+    let mut room = ROOM;
     for _ in 0..r.count()? {
-        let shared = r.count()?;
-        let word = format!("{}{}", out.last().map_or("", |w| &w.word).get(..shared)?, string(&mut r)?);
+        let word = string_after(&mut r, out.last().map_or("", |w| &w.word), &mut room)?;
         let places = r.varint()?.try_into().ok()?;
         let n = r.count()?;
         let (cut, n) = (n & 1 != 0, n >> 1);
@@ -49,15 +49,7 @@ pub fn write(words: &[Word]) -> Vec<u8> {
     put_varint(&mut out, words.len() as u64);
     let mut last = "";
     for w in words {
-        let mut shared = 0;
-        for (a, b) in w.word.chars().zip(last.chars()) {
-            if a != b {
-                break;
-            }
-            shared += a.len_utf8();
-        }
-        put_varint(&mut out, shared as u64);
-        super::place::write::put_string(&mut out, &w.word[shared..]);
+        super::place::write::put_after(&mut out, last, &w.word);
         put_varint(&mut out, w.places as u64);
         put_varint(&mut out, (w.areas.len() as u64) << 1 | w.cut as u64);
         let mut area = 0;

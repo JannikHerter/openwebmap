@@ -163,6 +163,13 @@ fn read_meta(meta: &[u8]) -> Option<Meta> {
     })
 }
 
+/// Bytes of the root at most (7 countries: 76 kB).
+const ROOT: usize = 4 << 20;
+
+/// Bytes at most of a kind of place ("key=value") and of all names of a country: each place found
+/// has copies of them.
+pub const TEXT: usize = 1024;
+
 impl Pack {
     /// Reads the root (`Stop::Miss` until it is there).
     pub fn open(store: &Store, id: PackId) -> Answer<Pack> {
@@ -172,14 +179,14 @@ impl Pack {
     }
 
     fn parse(id: PackId, packed: &[u8]) -> Option<Pack> {
-        let bytes = unpack(Codec::Deflate, packed)?;
+        let bytes = unpack(Codec::Deflate, packed).filter(|b| b.len() <= ROOT)?;
         let mut r = Reader(&bytes);
         let len = r.count()?;
         let meta = read_meta(r.take(len)?)?;
         let mut lists = [Vec::new(), Vec::new()];
         for l in &mut lists {
             for _ in 0..r.count()? {
-                l.push(place::string(&mut r)?);
+                l.push(place::string(&mut r).filter(|key| key.len() <= place::KEY)?);
             }
         }
         let [name_keys, extra_keys] = lists;
@@ -189,6 +196,10 @@ impl Pack {
             let names = meta.countries.get(cc).map(|n| indexed_names(&meta, cc, n)).unwrap_or_default();
             names.into_values().chain([cc.clone()]).collect::<Vec<String>>()
         };
+        let long = |cc| named(cc).iter().map(String::len).sum::<usize>() > TEXT;
+        if meta.kv.iter().any(|kv| kv.len() > TEXT) || countries.iter().any(long) {
+            return None;
+        }
         let shared = Shared {
             name_keys,
             extra_keys,

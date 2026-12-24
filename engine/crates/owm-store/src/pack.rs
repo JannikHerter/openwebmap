@@ -48,7 +48,6 @@ pub const SHEET: usize = 4096;
 /// size of the trailer
 pub const TRAILER: usize = 32;
 /// largest stored block
-#[cfg(feature = "write")]
 pub(crate) const MAX_STORED: usize = (1 << 24) - 1;
 /// largest block after unpacking: a damaged or hostile block must not fill the memory
 pub(crate) const MAX_BLOCK: usize = 64 << 20;
@@ -68,6 +67,16 @@ pub enum Kind {
 }
 
 impl Kind {
+    /// Bytes of a block at most after unpacking: a reader's memory for what it reads from a block
+    /// may be many times that, so where blocks are small by nature the limit is too.
+    pub(crate) fn most(self) -> usize {
+        match self {
+            Kind::Dense | Kind::Keyed => MAX_BLOCK,
+            Kind::Linked => 1 << 20,
+            Kind::Sheets => 1 << 16,
+        }
+    }
+
     /// Bytes of an entry in memory: keyed ones start with the u64 key, then u24 stored length
     /// and u32 CRC. 0 for the kinds without a directory.
     fn entry(self) -> usize {
