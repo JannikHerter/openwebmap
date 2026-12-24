@@ -74,3 +74,15 @@ test("live answers are never graded with the feeds they are made from", async ()
   expect(await checkDrive(cars, { ...t, id: cars.id }, live)).toBeUndefined();
   expect(await checkDrive(loop, { ...t, id: loop.id }, live)).toBeUndefined();
 });
+
+test("a line matched in two pieces has no time", () => {
+  const edge = (elapsed_time: number) => ({
+    length: 1,
+    speed: 50,
+    road_class: "primary",
+    use: "road",
+    end_node: { elapsed_time },
+  });
+  expect(parseTrace({ edges: [edge(72), edge(144)] })?.seconds).toBe(144);
+  expect(parseTrace({ edges: [edge(72), edge(40)] })).toBeUndefined();
+});

@@ -91,6 +91,7 @@ async function report(files: string[]): Promise<void> {
   const engines = [...new Set(counted.flatMap((c) => Object.keys(c.answers)))];
   const groups = groupBy(counted, (c) => `${c.place.country} ${c.kind} ${c.truth.source}`);
   const times = counted.map((c) => c.at).sort();
+  const both = counted.filter((c) => engines.slice(0, 2).every((e) => Number.isFinite(c.error[e])));
   const result: Report = {
     from: times[0] ?? "",
     to: times.at(-1) ?? "",
@@ -106,7 +107,7 @@ async function report(files: string[]): Promise<void> {
     causes: Object.fromEntries(engines.map((e) => [e, findCauses(counted, e)])),
     comparison:
       engines[0] && engines[1]
-        ? compare(counted, engines[0], engines[1], (c) =>
+        ? compare(both, engines[0], engines[1], (c) =>
             [c.place.country, c.truth.source, c.features.road, c.features.limit].join(" "),
           )
         : [],

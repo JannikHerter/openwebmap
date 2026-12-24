@@ -80,6 +80,13 @@ export function parseTrace(json: unknown): DriveAnswer | undefined {
   const edges = (json as Trace).edges;
   const seconds = edges?.at(-1)?.end_node?.elapsed_time;
   if (!edges || !seconds) return undefined;
+  // a line that was matched in pieces: the time starts at 0 again with each
+  let before = 0;
+  for (const { end_node } of edges) {
+    const at = end_node?.elapsed_time ?? before;
+    if (at < before) return undefined;
+    before = at;
+  }
   return {
     seconds,
     lengthM: edges.reduce((sum, e) => sum + e.length * 1000, 0),

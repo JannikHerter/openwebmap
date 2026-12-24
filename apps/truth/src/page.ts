@@ -75,9 +75,9 @@ export function page(r: Report): string {
 body{margin:0 auto;padding:24px 16px;max-width:920px;background:var(--page);color:var(--ink);font:15px/1.5 system-ui,sans-serif}
 h1{font-size:24px;margin:0}h2{font-size:17px;margin:36px 0 4px}p{margin:4px 0 12px;color:var(--soft)}
 .scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
-th,td{padding:8px 12px 8px 0;border-bottom:1px solid var(--line);text-align:end;white-space:nowrap}
+th,td{padding:8px 0;padding-inline-end:12px;border-bottom:1px solid var(--line);text-align:end;white-space:nowrap}
 th:first-child{text-align:start;font-weight:500;white-space:normal}thead th{color:var(--soft);font-size:13px;font-weight:400}
-small{display:block;color:var(--soft);font-weight:400}.wide{min-width:180px;width:30%}
+small{display:block;color:var(--soft);font-weight:400}.wide{min-width:120px;width:30%}thead th{white-space:normal}
 .bar{display:flex;gap:2px;height:12px}.bar i{min-width:2px;border-radius:2px}
 .right{background:var(--right)}.undecided{background:var(--undecided)}.wrong{background:var(--wrong)}
 .key i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-inline:12px 5px}.key i:first-child{margin-inline-start:0}
