@@ -10,6 +10,7 @@ import type {
 } from "@openwebmap/shared/ask";
 import { fold } from "../extract/match.ts";
 import { fitting, readQuery, shorten } from "../query.ts";
+import PRESETS from "./presets.json" with { type: "json" };
 import { takeBack, takeReach } from "./reach.ts";
 import * as W from "./words.ts";
 
@@ -19,7 +20,8 @@ import * as W from "./words.ts";
  */
 
 type Meaning =
-  | { is: "kind"; find: string[] }
+  /** `loose`: a name out of OSM's own word lists, for the kinds ours don't have. */
+  | { is: "kind"; find: string[]; loose?: true }
   | { is: "cuisine"; values: string[] }
   | { is: "trait"; id: TraitId }
   | { is: "day"; day: AskTime["day"] }
@@ -87,6 +89,9 @@ learn(W.LOC, { is: "loc" });
 learn(W.BESIDE, { is: "beside" });
 learn(W.STOP, { is: "stop" });
 learn(W.NOT, { is: "not" });
+for (const [find, p] of Object.entries(PRESETS))
+  for (const phrase of p.split("|"))
+    if (!LEXICON.has(phrase)) learn(phrase, { is: "kind", find: [find], loose: true });
 const GO_ON = new Set(W.GO_ON.split("|").map((p) => foldWords(p).join(" ")));
 
 /** German, Dutch and French endings: "vegane", "ruhiges", "barrierefreien". */
@@ -389,6 +394,7 @@ const isTown = (q: Piece | undefined, next?: Piece) =>
   q?.words.length === 1 &&
   !!q.words[0]?.capital &&
   (q.words[0].raw === "Essen" ||
+    !!has(q, "kind")?.loose ||
     // "Schwäbisch Gmünd"
     (!!has(q, "cuisine") && !!next?.words[0]?.capital && !next.meanings.length) ||
     // "Au", "Nahe"
