@@ -36,6 +36,8 @@ export interface ViewEvents {
 }
 
 const SNAP_MS = 180;
+/** Longer than a site takes to put its map into another place of the page. */
+const AWAY_MS = 10_000;
 
 /**
  * One map on the page: its camera, its size and what lies on it. All of it works without the
@@ -55,6 +57,8 @@ export class View {
   minZoom = 0;
   maxZoom = 22;
   restriction: LatLngBoundsLiteral | undefined;
+  /** Nothing outside the restriction may be seen. Otherwise one can zoom out until all of it is. */
+  strict = false;
   engine: Engine | undefined;
   /** Where the pointer was last, in container pixels: what a wheel zooms around. */
   pointer: Xy | undefined;
@@ -69,8 +73,9 @@ export class View {
   private paneKey = "";
   private gestures: Gestures;
   private look: Look;
-  private observer: ResizeObserver | undefined;
-  private removed = false;
+  /** Without the engine, because the site has taken the map off the page. */
+  private away = false;
+  private leaving: ReturnType<typeof setTimeout> | undefined;
   private snapping = false;
   /** Where a movement under way will end: `panTo(place)` and then `setZoom(15)` ends at the place. */
   private goal: Camera | undefined;
@@ -102,18 +107,50 @@ export class View {
         return [name, pane];
       }),
     ) as unknown as Record<Pane, HTMLElement>;
+    this.surface.addEventListener("mousedown", (e) => {
+      if (e.target === this.surface) this.engine?.focus();
+    });
     container.append(this.root);
     this.measure();
     if (typeof ResizeObserver === "function") {
-      this.observer = new ResizeObserver(() => this.resize());
-      this.observer.observe(container);
+      const observer = new ResizeObserver(() => {
+        this.attend();
+        this.resize();
+      });
+      // (the root too: a site may empty its element, or make a new map in it)
+      observer.observe(container);
+      observer.observe(this.root);
     }
+  }
+
+  /**
+   * A browser draws only about 16 maps at a time and takes the picture away from the oldest: a
+   * map whose page is gone (sites of one page rarely say so) gives its own back after a while.
+   */
+  private attend() {
+    if (this.root.isConnected) {
+      clearTimeout(this.leaving);
+      this.leaving = undefined;
+      if (this.away) {
+        this.away = false;
+        this.start();
+      }
+    } else if (!this.away) this.leaving ??= setTimeout(() => this.release(), AWAY_MS);
+  }
+
+  private release() {
+    this.leaving = undefined;
+    if (this.root.isConnected) return;
+    this.away = true;
+    this.host.after(this.surface);
+    this.engine?.remove();
+    this.engine = undefined;
   }
 
   start(): void {
     loadEngine().then(
       (create) => {
-        if (this.removed) return;
+        if (this.away || this.engine) return;
         try {
           this.engine = create({
             origin: env.origin,
@@ -124,6 +161,7 @@ export class View {
             look: this.look,
             minZoom: this.minZoom,
             maxZoom: this.maxZoom,
+            allowed: (camera) => this.allowed(camera),
             events: {
               onMove: (camera) => this.moved(camera),
               onMoveEnd: (byUser) => this.moveEnded(byUser),
@@ -139,10 +177,6 @@ export class View {
         // the surface with its panes goes where the gestures are taken, so that a drag may begin
         // on a marker; it stays the same element, because a site may listen on it already
         move(this.engine.surface, this.surface);
-        const { focus } = this.engine;
-        this.surface.addEventListener("mousedown", (e) => {
-          if (e.target === this.surface) focus();
-        });
         for (const layer of this.pendingLayers) this.engine.setLayer(layer, true);
       },
       (error: unknown) => this.events.onFail(String(error)),
@@ -160,7 +194,7 @@ export class View {
 
   /** The site's element has another size (or the site says so: `event.trigger(map, "resize")`). */
   resize() {
-    if (this.removed || !this.measure()) return;
+    if (!this.measure()) return;
     this.engine?.resize();
     this.redraw();
     // (it ends a movement under way)
@@ -214,6 +248,16 @@ export class View {
     return { x: p.x - shift.x, y: p.y - shift.y };
   }
 
+  /**
+   * The top left corner of the world, in the panes' pixels: of the copy the camera is in, where
+   * `toPane` takes the closest one.
+   */
+  worldInPane(): Xy {
+    const corner = this.corner();
+    const shift = this.paneShift();
+    return { x: -corner.x - shift.x, y: -corner.y - shift.y };
+  }
+
   fromPane(x: number, y: number): { lat: number; lng: number } {
     const shift = this.paneShift();
     return this.fromContainer(x + shift.x, y + shift.y);
@@ -265,17 +309,22 @@ export class View {
     const r = this.restriction;
     if (r && this.width) {
       const sw = toWorld(r.south, r.west);
-      const ne = toWorld(r.north, r.east);
-      const fit = Math.max(this.width / (ne.x - sw.x), this.height / (sw.y - ne.y));
+      // over the date line it ends in the next copy of the world
+      const ne = toWorld(r.north, r.east < r.west ? r.east + 360 : r.east);
+      const fit = Math[this.strict ? "max" : "min"](
+        this.width / (ne.x - sw.x),
+        this.height / (sw.y - ne.y),
+      );
       if (Number.isFinite(fit) && fit > 0) zoom = Math.max(zoom, Math.log2(fit));
       const s = 2 ** zoom;
       const c = toWorld(lat, lng);
+      const copy = Math.round(((sw.x + ne.x) / 2 - c.x) / TILE) * TILE;
       const halfW = this.width / 2 / s;
       const halfH = this.height / 2 / s;
       const keep = (v: number, min: number, max: number) =>
         min > max ? (min + max) / 2 : Math.max(min, Math.min(max, v));
       const p = fromWorld(
-        keep(c.x, sw.x + halfW, ne.x - halfW),
+        keep(c.x + copy, sw.x + halfW, ne.x - halfW) - copy,
         keep(c.y, ne.y + halfH, sw.y - halfH),
       );
       lat = p.lat;
@@ -290,6 +339,7 @@ export class View {
     this.snapping = false;
     this.camera = this.allowed({ ...(this.goal ?? this.camera), ...next });
     this.goal = undefined;
+    this.zoomBefore = this.camera.zoom;
     this.engine?.stop();
     this.engine?.jumpTo(this.camera);
     this.place();
@@ -407,13 +457,6 @@ export class View {
     if (on) this.pendingLayers.add(layer);
     else this.pendingLayers.delete(layer);
     this.engine?.setLayer(layer, on);
-  }
-
-  remove() {
-    this.removed = true;
-    this.observer?.disconnect();
-    this.engine?.remove();
-    this.root.remove();
   }
 
   /** The zoom and centre that show the whole box. */

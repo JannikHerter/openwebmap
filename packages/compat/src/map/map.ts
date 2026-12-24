@@ -15,7 +15,7 @@ import { publish } from "../base/publish.ts";
 import { hasState, stateOf } from "../base/state.ts";
 import { Controls } from "./controls.ts";
 import { addStyles } from "./css.ts";
-import type { BaseMap, Gestures, Look } from "./engine.ts";
+import type { BaseMap, Camera, Gestures, Look } from "./engine.ts";
 import { DomEvents } from "./mouse.ts";
 import { mercator, type Projection } from "./projection.ts";
 import type { MapStyleRule } from "./styles.ts";
@@ -24,6 +24,23 @@ import { type Pane, View } from "./view.ts";
 
 const BUILT_IN = new Set(["roadmap", "satellite", "hybrid", "terrain"]);
 const DEFAULT_MAX_ZOOM = 22;
+/** Where the map looks: the view has these, the object's properties follow it. */
+const CAMERA = ["center", "zoom", "heading", "tilt"] as const;
+type CameraKey = (typeof CAMERA)[number];
+const isCamera = (key: string): key is CameraKey => (CAMERA as readonly string[]).includes(key);
+const GESTURES = [
+  "draggable",
+  "scrollwheel",
+  "disableDoubleClickZoom",
+  "keyboardShortcuts",
+  "gestureHandling",
+];
+
+/** `fitBounds` of a map without a size, and what was set after it. */
+interface LaterFit {
+  wait: { remove(): void };
+  then: Partial<Camera>;
+}
 
 type Padding = number | { top?: number; right?: number; bottom?: number; left?: number };
 
@@ -196,26 +213,33 @@ export class MapImpl extends MVCObjectImpl {
     }
   }
 
+  /** What the object says of the camera. */
+  _shown(key: CameraKey): LatLng | number {
+    const { camera } = this._view();
+    if (key === "center") return new LatLng(camera.lat, camera.lng);
+    return key === "zoom" ? this._publicZoom() : camera[key];
+  }
+
+  _isShown(key: CameraKey, value: unknown): boolean {
+    const now = this._shown(key);
+    if (!(now instanceof LatLng)) return value === now;
+    return (
+      value instanceof LatLng &&
+      Math.abs(value.lat() - now.lat()) <= 1e-12 &&
+      Math.abs(value.lng() - now.lng()) <= 1e-12
+    );
+  }
+
   /** The camera's values into the object, each with its event if it changed. */
   _publish() {
-    const { camera } = this._view();
     const state = stateOf(this);
-    state.fromView = true;
-    try {
-      const old = this.center;
-      if (
-        !(old instanceof LatLng) ||
-        Math.abs(old.lat() - camera.lat) > 1e-12 ||
-        Math.abs(old.lng() - camera.lng) > 1e-12
-      )
-        super.set("center", new LatLng(camera.lat, camera.lng));
-      const zoom = this._publicZoom();
-      if (this.zoom !== zoom) super.set("zoom", zoom);
-      if (this.get("heading") !== camera.heading) super.set("heading", camera.heading);
-      if (this.get("tilt") !== camera.tilt) super.set("tilt", camera.tilt);
-    } finally {
-      state.fromView = false;
-    }
+    const changed = CAMERA.filter((key) => !this._isShown(key, this.get(key)));
+    // all of them before the first event: its listener may ask for the others, or move the map
+    const free = changed.filter((key) => !state.bindings.has(key));
+    for (const key of free) (this as Record<string, unknown>)[key] = this._shown(key);
+    for (const key of changed)
+      if (free.includes(key)) this.notify(key);
+      else super.set(key, this._shown(key));
     if (state.ready) this._bounds();
   }
 
@@ -329,10 +353,11 @@ export class MapImpl extends MVCObjectImpl {
     const view = this._view();
     view.fractional = this.get("isFractionalZoomEnabled") === true;
     const restriction = this.get("restriction") as
-      | { latLngBounds?: LatLngBounds | LatLngBoundsLiteral }
+      | { latLngBounds?: LatLngBounds | LatLngBoundsLiteral; strictBounds?: boolean }
       | null
       | undefined;
     view.restriction = toBounds(restriction?.latLngBounds)?.toJSON();
+    view.strict = restriction?.strictBounds === true;
     const min = number(this.get("minZoom"), number(custom?.minZoom, 0));
     const max = number(this.get("maxZoom"), number(custom?.maxZoom, DEFAULT_MAX_ZOOM));
     view.setZoomRange(min, Math.max(min, max));
@@ -351,33 +376,35 @@ export class MapImpl extends MVCObjectImpl {
 
   /** The camera's values set by name (`map.set("zoom", 5)`, `setOptions`) move the map. */
   override set(key: string, value: unknown) {
-    const state = stateOf(this);
-    if (state.view && !state.fromView) {
-      if (key === "center" || key === "zoom" || key === "heading" || key === "tilt") {
+    if (stateOf(this).view && isCamera(key)) this._move(key, value);
+    else super.set(key, value);
+  }
+
+  /** (Also when what a property is bound to has changed.) */
+  override _changed(key: string) {
+    if (!stateOf(this).view) return;
+    if (isCamera(key)) {
+      const value = this.get(key) as unknown;
+      if (value !== null && value !== undefined && !this._isShown(key, value))
         this._move(key, value);
-        return;
-      }
+      return;
     }
-    super.set(key, value);
-    if (!state.view || state.fromView) return;
     if (["styles", "mapTypeId", "colorScheme"].includes(key)) this._applyLook();
     if (["minZoom", "maxZoom", "restriction", "isFractionalZoomEnabled"].includes(key))
       this._limits();
-    if (
-      [
-        "draggable",
-        "scrollwheel",
-        "disableDoubleClickZoom",
-        "keyboardShortcuts",
-        "gestureHandling",
-      ].includes(key)
-    )
-      this._view().setGestures(this._gestures());
+    if (GESTURES.includes(key)) this._view().setGestures(this._gestures());
     if (key === "disableDefaultUI" || key === "mapTypeId" || /Control(Options)?$/.test(key))
       this._controls()?.update();
   }
 
-  _move(key: string, value: unknown) {
+  /** Moves the view at once, and a `fitBounds` that still waits for the map to be shown ends there. */
+  _jump(to: Partial<Camera>) {
+    const later = stateOf(this).laterFit as LaterFit | undefined;
+    if (later) Object.assign(later.then, to);
+    this._view().setCamera(to);
+  }
+
+  _move(key: CameraKey, value: unknown) {
     const view = this._view();
     const placed = stateOf(this).placed as { center: boolean; zoom: boolean };
     if (key === "center") {
@@ -387,7 +414,7 @@ export class MapImpl extends MVCObjectImpl {
         return;
       }
       placed.center = true;
-      view.setCamera({ lat: at.lat(), lng: at.lng() });
+      this._jump({ lat: at.lat(), lng: at.lng() });
     } else {
       const n = Number(value);
       if (value === null || value === undefined || !Number.isFinite(n)) {
@@ -396,9 +423,9 @@ export class MapImpl extends MVCObjectImpl {
       }
       if (key === "zoom") {
         placed.zoom = true;
-        view.setCamera({ zoom: view.fractional ? n : Math.round(n) });
+        this._jump({ zoom: view.fractional ? n : Math.round(n) });
       } else if (this._turns()) {
-        view.setCamera(key === "heading" ? { heading: n } : { tilt: Math.min(67.5, n) });
+        this._jump(key === "heading" ? { heading: n } : { tilt: Math.min(67.5, n) });
       }
     }
   }
@@ -494,7 +521,9 @@ export class MapImpl extends MVCObjectImpl {
       return;
     }
     (stateOf(this).placed as { center: boolean }).center = true;
-    this._view().ease({ lat: at.lat(), lng: at.lng() }, 300);
+    const to = { lat: at.lat(), lng: at.lng() };
+    if (stateOf(this).laterFit) this._jump(to);
+    else this._view().ease(to, 300);
   }
   panBy(x: number, y: number) {
     const view = this._view();
@@ -519,18 +548,24 @@ export class MapImpl extends MVCObjectImpl {
     if (!box || box.isEmpty()) return;
     Object.assign(stateOf(this).placed as object, { center: true, zoom: true });
     const view = this._view();
+    const state = stateOf(this);
+    (state.laterFit as LaterFit | undefined)?.wait.remove();
+    state.laterFit = undefined;
     // a hidden map (a closed tab of the page) has no size yet: it fits once it is shown
     if (!view.width || !view.height) {
-      const again = event.addListenerOnce(this, "resize", () => this.fitBounds(box, padding));
-      (stateOf(this).laterFit as { remove(): void } | undefined)?.remove();
-      stateOf(this).laterFit = again;
+      const then: Partial<Camera> = {};
+      const wait = event.addListenerOnce(this, "resize", () => {
+        this.fitBounds(box, padding);
+        this._jump(then);
+      });
+      state.laterFit = { wait, then } satisfies LaterFit;
       return;
     }
     view.setCamera(view.fit(box.toJSON(), sides(padding, 45)));
   }
   moveCamera(options: { center?: LatLngLike; zoom?: number; heading?: number; tilt?: number }) {
     const at = toLatLng(options.center);
-    this._view().setCamera({
+    this._jump({
       ...(at ? { lat: at.lat(), lng: at.lng() } : {}),
       ...(options.zoom !== undefined ? { zoom: options.zoom } : {}),
       ...(options.heading !== undefined && this._turns() ? { heading: options.heading } : {}),

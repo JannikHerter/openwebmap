@@ -82,6 +82,162 @@ describe("Map", () => {
   });
 });
 
+describe("a view that is changed while it changes", () => {
+  it("takes what a listener sets: a limit, a style, a centre", async () => {
+    const map = new g.Map(box(), { center: berlin, zoom: 10 });
+    await settle();
+    const engine = StubEngine.all.at(-1) as StubEngine;
+    const styles = [{ featureType: "poi", stylers: [{ visibility: "off" }] }];
+    map.addListener("zoom_changed", () => {
+      if (map.getZoom() > 15) map.setZoom(15);
+      map.setOptions({ styles });
+    });
+    map.setZoom(18);
+    expect([map.getZoom(), engine.camera.zoom]).toEqual([15, 15]);
+    expect(engine.look.styles).toEqual(styles);
+    map.addListener("center_changed", () => {
+      if (map.getCenter().lat() > 53) map.setCenter({ lat: 53, lng: 13 });
+    });
+    engine.gesture({ lat: 54 });
+    expect([map.getCenter().lat(), map.getCenter().lng(), engine.camera.lat]).toEqual([53, 13, 53]);
+  });
+  it("follows what it is bound to, and leads it", async () => {
+    const [a, b] = [box(), box()].map((div) => new g.Map(div, { center: berlin, zoom: 4 }));
+    await settle();
+    const [first, second] = StubEngine.all.slice(-2) as [StubEngine, StubEngine];
+    b.bindTo("zoom", a);
+    b.bindTo("center", a);
+    a.setZoom(7);
+    a.setCenter({ lat: 50, lng: 8 });
+    expect([second.camera.zoom, second.camera.lat, second.camera.lng]).toEqual([7, 50, 8]);
+    second.gesture({ lat: 51, zoom: 9 });
+    expect([first.camera.zoom, first.camera.lat]).toEqual([9, 51]);
+  });
+  it("says a change only once beyond the date line", async () => {
+    const map = new g.Map(box(), { center: { lat: 0, lng: 179 }, zoom: 4 });
+    await settle();
+    const moved = vi.fn();
+    map.addListener("center_changed", moved);
+    StubEngine.all.at(-1)?.gesture({ lng: 183 });
+    map.setZoom(5);
+    map.setZoom(6);
+    expect(map.getCenter().lng()).toBeCloseTo(-177);
+    expect(moved).toHaveBeenCalledTimes(1);
+  });
+  it("fits once it is shown, and keeps what was set after that", async () => {
+    const div = box(0, 0);
+    const map = new g.Map(div, { center: berlin, zoom: 4 });
+    await settle();
+    map.fitBounds({ south: 50, west: 8, north: 50, east: 8 });
+    map.setZoom(14);
+    for (const [key, value] of [
+      ["clientWidth", 600],
+      ["clientHeight", 400],
+    ] as const)
+      Object.defineProperty(div, key, { configurable: true, value });
+    g.event.trigger(map, "resize");
+    expect([map.getZoom(), map.getCenter().lat()]).toEqual([14, expect.closeTo(50)]);
+  });
+  it("keeps to a restriction, over the date line too, and lets all of it be seen", async () => {
+    const newZealand = { south: -47.35, west: 166.28, north: -34.36, east: -175.81 };
+    const at = (strictBounds: boolean) => {
+      const restriction = { latLngBounds: newZealand, strictBounds };
+      const center = { lat: -41, lng: 174 };
+      const map = new g.Map(box(300, 600), { center, zoom: 1, restriction });
+      return [map.getCenter().lng(), StubEngine.all.at(-1)?.setup.allowed];
+    };
+    const [loose] = at(false);
+    expect(loose).toBeGreaterThan(166);
+    const zoomOut = async (strict: boolean) => {
+      at(strict);
+      await settle();
+      const camera = { lat: -41, lng: 174, zoom: 0, heading: 0, tilt: 0 };
+      return StubEngine.all.at(-1)?.setup.allowed(camera).zoom ?? 0;
+    };
+    // the whole country is 300 px wide at 4.1, and taller than wide
+    expect(await zoomOut(false)).toBeLessThan(await zoomOut(true));
+  });
+  it("goes out by a little at once, also right after it was made", async () => {
+    const map = new g.Map(box(), { center: berlin, zoom: 10 });
+    await settle();
+    StubEngine.all.at(-1)?.gesture({ zoom: 9.7 });
+    expect(map.getZoom()).toBe(9);
+  });
+  it("numbers a site's own tiles from the date line, east of Greenwich as well", async () => {
+    const asked: string[] = [];
+    const map = new g.Map(box(), { center: berlin, zoom: 10 });
+    map.overlayMapTypes.push(
+      new g.ImageMapType({
+        getTileUrl: (at: { x: number; y: number }, z: number) => {
+          asked.push(`${z}/${at.x}/${at.y}`);
+          return null;
+        },
+      }),
+    );
+    await settle();
+    expect(asked).toContain("10/550/335");
+    expect(asked.every((a) => a.startsWith("10/5"))).toBe(true);
+  });
+  it("gives its engine back when the page is gone, and takes a new one when it returns", async () => {
+    const seen: Array<() => void> = [];
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(callback: () => void) {
+          seen.push(callback);
+        }
+        observe() {}
+      },
+    );
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const div = box();
+      const map = new g.Map(div, { center: berlin, zoom: 10 });
+      new g.Marker({ map, position: berlin });
+      await vi.runAllTimersAsync();
+      const engine = StubEngine.all.at(-1);
+      div.remove();
+      for (const see of seen) see();
+      await vi.runAllTimersAsync();
+      expect(engine?.removed).toBe(true);
+      map.setZoom(11);
+      document.body.append(div);
+      for (const see of seen) see();
+      await vi.runAllTimersAsync();
+      const again = StubEngine.all.at(-1);
+      expect(again).not.toBe(engine);
+      expect(again?.camera.zoom).toBe(11);
+      expect(again?.surface.querySelectorAll(".owm-markerLayer > *")).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
+describe("shapes", () => {
+  it("lie by their zIndex, and one restyled in place stays where the pointer is", () => {
+    const div = box();
+    const map = new g.Map(div, { center: berlin, zoom: 10 });
+    const circles = [3, 1, 2, 1].map(
+      (zIndex, i) =>
+        new g.Circle({ map, center: berlin, radius: 100, zIndex, strokeWeight: i + 1 }),
+    );
+    const drawn = () =>
+      [...div.querySelectorAll(".owm-shapes > g > path:nth-child(2)")].map((p) =>
+        p.getAttribute("stroke-width"),
+      );
+    expect(drawn()).toEqual(["2", "4", "3", "1"]);
+    const svg = div.querySelector(".owm-shapes") as Element;
+    const put = vi.spyOn(svg, "insertBefore");
+    circles[1].setOptions({ zIndex: 1, fillColor: "red" });
+    expect(put).not.toHaveBeenCalled();
+    circles[1].setOptions({ zIndex: 9 });
+    circles[0].setMap(null);
+    expect(drawn()).toEqual(["4", "3", "2"]);
+  });
+});
+
 describe("what lies over the map", () => {
   it("stays the same element when the engine comes: a site may listen on it", async () => {
     const div = box();
@@ -316,6 +472,14 @@ describe("Marker and InfoWindow", () => {
       new g.Marker({ position: berlin, map, icon });
     expect(markersOn(div)).toBe(3);
     expect(div.innerHTML).not.toMatch(/https?:\/\/[^"]*(google|gstatic)/);
+  });
+  it("tells a DOM listener on an advanced marker of a click once", () => {
+    const map = new g.Map(box(), { center: berlin, zoom: 10 });
+    const marker = new g.marker.AdvancedMarkerElement({ map, position: berlin });
+    const clicked = vi.fn();
+    g.event.addDomListener(marker, "click", clicked);
+    marker.click();
+    expect(clicked).toHaveBeenCalledTimes(1);
   });
   it("is one tag on the page when advanced", () => {
     const div = box();

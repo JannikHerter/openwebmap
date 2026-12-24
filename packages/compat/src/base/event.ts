@@ -136,7 +136,12 @@ export const event = {
         reportAsync(error);
       }
     }
-    if (isDom(instance) && domListeners.get(instance)?.some((l) => l.name === name))
+    // (our own elements hear a click from the browser already, and pass it on through here)
+    if (
+      isDom(instance) &&
+      !("_listened" in instance) &&
+      domListeners.get(instance)?.some((l) => l.name === name)
+    )
       instance.dispatchEvent(new Event(name));
   },
 };

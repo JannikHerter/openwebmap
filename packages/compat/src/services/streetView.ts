@@ -1,5 +1,4 @@
 import { tell, text } from "../base/env.ts";
-import { event } from "../base/event.ts";
 import { type LatLng, type LatLngLike, toLatLng } from "../base/latlng.ts";
 import { MVCArray, MVCObject, MVCObjectImpl } from "../base/mvc.ts";
 import { publish } from "../base/publish.ts";
@@ -48,10 +47,7 @@ export class StreetViewPanoramaImpl extends MVCObjectImpl {
     note.style.cssText =
       "display:flex;align-items:center;justify-content:center;height:100%;background:#e8e6e0;color:#555;font:400 13px Roboto,Arial,sans-serif;text-align:center";
     div.replaceChildren(note);
-    setTimeout(() => {
-      this.set("status", "ZERO_RESULTS");
-      event.trigger(this, "status_changed");
-    });
+    setTimeout(() => this.set("status", "ZERO_RESULTS"));
   }
   getPosition(): LatLng | null | undefined {
     return this.get("position") as LatLng | undefined;

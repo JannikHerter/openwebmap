@@ -54,6 +54,85 @@ describe("Geocoder", () => {
   });
 });
 
+describe("what anybody can write on the map", () => {
+  it("can't become a script on a site's page", async () => {
+    const properties = {
+      ...cafe.properties,
+      name: `<img src=x onerror="alert(1)"> O'Hara &#39;`,
+      city: "<script>",
+      extra: { website: "javascript:alert(1)" },
+    };
+    reply = () => Response.json({ features: [{ ...cafe, properties }] });
+    const place = await new Promise<Record<string, string>>((resolve) =>
+      new g.places.PlacesService(null).textSearch({ query: "x" }, (found: never[]) =>
+        resolve(found[0] as never),
+      ),
+    );
+    expect(place.name).toBe("‹img src=x onerror=”alert(1)”› O’Hara ＆#39;");
+    expect(JSON.stringify([place.formatted_address, place.vicinity])).not.toMatch(/[<>']/);
+    expect(place).not.toHaveProperty("website");
+  });
+});
+
+describe("a text field with suggestions", () => {
+  it("says once what was chosen, and Enter after that only sends the form", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const chosen = vi.fn();
+      const input = document.createElement("input");
+      document.body.append(input);
+      const complete = new g.places.Autocomplete(input);
+      complete.addListener("place_changed", chosen);
+      input.focus();
+      input.value = "caf";
+      input.dispatchEvent(new Event("input"));
+      await vi.runAllTimersAsync();
+      document.querySelector<HTMLElement>(".pac-item")?.click();
+      const enter = () => input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+      enter();
+      expect(chosen).toHaveBeenCalledTimes(1);
+      expect(complete.getPlace().name).toBe("Café Eins");
+      input.value = "elsewhere";
+      enter();
+      expect(complete.getPlace()).toEqual({ name: "elsewhere" });
+      // the next page of the site: the list goes with its field
+      input.remove();
+      const next = document.createElement("input");
+      document.body.append(next);
+      new g.places.Autocomplete(next);
+      expect(document.querySelectorAll(".pac-container")).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("routes", () => {
+  const leg = (from: number, to: number) => ({
+    shape: g.geometry.encoding.encodePath([]) as string,
+    summary: { length: to - from, time: 60 },
+    maneuvers: [],
+  });
+  it("end at the destination when they pass a point, and are fitted", async () => {
+    reply = () => Response.json({ trip: { legs: [leg(0, 3)] } });
+    const result = await new g.DirectionsService().route({
+      origin: { lat: 1, lng: 1 },
+      destination: { lat: 3, lng: 3 },
+      waypoints: [{ location: { lat: 2, lng: 2 }, stopover: false }],
+      travelMode: "DRIVING",
+    });
+    expect(result.routes[0].legs[0].end_address).toBe("3,3");
+    const div = document.createElement("div");
+    document.body.append(div);
+    const map = new g.Map(div, { center: { lat: 52, lng: 13 }, zoom: 5 });
+    const fit = vi.spyOn(map, "fitBounds");
+    const renderer = new g.DirectionsRenderer({ suppressMarkers: true });
+    renderer.setMap(map);
+    renderer.setDirections(result);
+    await vi.waitFor(() => expect(fit).toHaveBeenCalledTimes(1));
+  });
+});
+
 describe("the places classes since 2025", () => {
   it("suggest, and tell the asked fields of the place without a second question", async () => {
     const { suggestions } = await g.places.AutocompleteSuggestion.fetchAutocompleteSuggestions({

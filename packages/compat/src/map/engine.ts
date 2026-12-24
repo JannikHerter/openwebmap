@@ -67,6 +67,8 @@ export interface EngineSetup {
   look: Look;
   minZoom: number;
   maxZoom: number;
+  /** The nearest camera the site's limits allow, for each step of a gesture. */
+  allowed(camera: Camera): Camera;
   events: EngineEvents;
 }
 

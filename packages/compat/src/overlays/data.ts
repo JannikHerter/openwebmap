@@ -1,5 +1,4 @@
 import { event, type MapsEventListener } from "../base/event.ts";
-import { first } from "../base/first.ts";
 import { LatLng, type LatLngLike, toLatLng } from "../base/latlng.ts";
 import { MVCObject, MVCObjectImpl } from "../base/mvc.ts";
 import { publish } from "../base/publish.ts";
@@ -227,6 +226,11 @@ export class DataImpl extends MVCObjectImpl {
     state.features ??= new Map();
     return state.features as Map<FeatureImpl, Shown[]>;
   }
+  _byId(): Map<string, FeatureImpl> {
+    const state = stateOf(this);
+    state.byId ??= new Map();
+    return state.byId as Map<string, FeatureImpl>;
+  }
   _overrides(): Map<FeatureImpl, Style> {
     const state = stateOf(this);
     state.overrides ??= new Map();
@@ -318,6 +322,7 @@ export class DataImpl extends MVCObjectImpl {
     const old = id === undefined ? undefined : this.getFeatureById(id);
     if (old && old !== f) this.remove(old);
     this._features().set(f, []);
+    if (id !== undefined) this._byId().set(String(id), f);
     const again = () => this._features().has(f) && this._draw(f);
     stateOf(f).bound = [
       event.addListener(f, "setgeometry", (e: never) => {
@@ -344,6 +349,7 @@ export class DataImpl extends MVCObjectImpl {
     for (const l of (stateOf(feature).bound as MapsEventListener[] | undefined) ?? []) l.remove();
     this._features().delete(feature);
     this._overrides().delete(feature);
+    this._byId().delete(String(feature.getId()));
     event.trigger(this, "removefeature", { feature });
   }
   contains(feature: FeatureImpl): boolean {
@@ -353,7 +359,7 @@ export class DataImpl extends MVCObjectImpl {
     for (const feature of [...this._features().keys()]) callback(feature);
   }
   getFeatureById(id: string | number): FeatureImpl | undefined {
-    return first(this._features().keys(), (f) => String(f.getId()) === String(id));
+    return this._byId().get(String(id));
   }
   addGeoJson(json: object, options?: { idPropertyName?: string } | null): FeatureImpl[] {
     const g = json as { type?: string; features?: object[]; geometry?: GeoJsonGeometry };

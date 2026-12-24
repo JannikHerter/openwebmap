@@ -64,6 +64,7 @@ export const createEngine: CreateEngine = ({
   look,
   minZoom,
   maxZoom,
+  allowed,
   events,
 }) => {
   prepare();
@@ -76,7 +77,10 @@ export const createEngine: CreateEngine = ({
     attributionControl: false,
     fadeDuration: 150,
     // the view decides what is allowed (view.ts): a small map of the whole world has bars
-    transformConstrain: (center, zoom) => ({ center, zoom }),
+    transformConstrain: (center, zoom) => {
+      const c = allowed({ ...current, lat: center.lat, lng: center.lng, zoom: zoom + 1 });
+      return { center: new gl.LngLat(c.lng, c.lat), zoom: c.zoom - 1 };
+    },
     cooperativeGestures: gestures.cooperative,
   });
   const lite = usesSoftwareRendering(map.getCanvas());

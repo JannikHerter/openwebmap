@@ -9,7 +9,7 @@ import { Marker, type MarkerImpl } from "../overlays/marker.ts";
 import { Polyline, type PolylineImpl } from "../overlays/shapes.ts";
 import { answer, ask, HttpError, statusOf } from "./api.ts";
 import { Geocoder } from "./geocoder.ts";
-import type { GeocoderResult } from "./photon.ts";
+import { type GeocoderResult, harmless } from "./photon.ts";
 
 type PlaceLike = string | LatLngLike | { location?: LatLngLike; query?: string; placeId?: string };
 
@@ -39,6 +39,8 @@ const LANGUAGES: Record<string, string> = {
 
 interface Stop {
   at: LatLng;
+  /** `stopover: false` */
+  passed?: boolean;
   found?: GeocoderResult;
   address?: string;
 }
@@ -178,7 +180,10 @@ function routeOf(
   const bounds = new LatLngBounds();
   const overview: LatLng[] = [];
   const longest = new Map<string, number>();
-  const inOrder = [stops[0], ...order.map((i) => stops[i + 1]), stops.at(-1)] as Stop[];
+  // (a point that is only passed starts no leg)
+  const inOrder = [stops[0], ...order.map((i) => stops[i + 1]), stops.at(-1)].filter(
+    (s) => !s?.passed,
+  );
   const legs = trip.legs.map((leg, l): DirectionsLeg => {
     const path = decodePolyline(leg.shape, 6).map(([lat, lng]) => new LatLng(lat, lng));
     for (const p of path) bounds.extend(p);
@@ -233,7 +238,7 @@ function routeOf(
     waypoint_order: order,
     warnings: [],
     copyrights: "© OpenStreetMap contributors",
-    summary: [...longest].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "",
+    summary: harmless([...longest].sort((a, b) => b[1] - a[1])[0]?.[0] ?? ""),
   };
 }
 
@@ -258,14 +263,17 @@ async function route(
     ].map((p) => locate(p as PlaceLike)),
   );
   if (stops.some((s) => !s)) return { status: "NOT_FOUND", result };
-  const known = stops as Stop[];
+  const known = (stops as Stop[]).map((s, i) =>
+    i > 0 && i < stops.length - 1 && waypoints[i - 1]?.stopover === false
+      ? { ...s, passed: true }
+      : s,
+  );
   const optimize = !!request.optimizeWaypoints && waypoints.length > 1;
   const json = {
-    locations: known.map((s, i) => ({
+    locations: known.map((s) => ({
       lat: s.at.lat(),
       lon: s.at.lng(),
-      type:
-        i > 0 && i < known.length - 1 && waypoints[i - 1]?.stopover === false ? "through" : "break",
+      type: s.passed ? "through" : "break",
     })),
     costing,
     ...(costing === "auto"
@@ -368,8 +376,8 @@ export class DirectionsRendererImpl extends MVCObjectImpl {
   }
   override _changed(key: string) {
     const state = stateOf(this);
-    if (state.waiting) return;
     if (key === "directions") state.fit = true;
+    if (state.waiting) return;
     state.waiting = true;
     // several options in a row are one drawing
     queueMicrotask(() => {

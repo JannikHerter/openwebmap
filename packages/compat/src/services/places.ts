@@ -1,5 +1,4 @@
 import { env, tell } from "../base/env.ts";
-import { event } from "../base/event.ts";
 import {
   type LatLng,
   type LatLngBounds,
@@ -13,9 +12,17 @@ import { publish } from "../base/publish.ts";
 import { stateOf } from "../base/state.ts";
 import { spherical } from "../geometry/spherical.ts";
 import { addStyles } from "../map/css.ts";
-import { ask, call, statusOf } from "./api.ts";
+import { call, statusOf } from "./api.ts";
 import { searchLanguage } from "./geocoder.ts";
-import { type Answer, type Found, formatted, geocoderResult, idOf, levelOf } from "./photon.ts";
+import {
+  askSearch,
+  type Found,
+  formatted,
+  geocoderResult,
+  harmless,
+  idOf,
+  levelOf,
+} from "./photon.ts";
 
 type Country = string | string[] | null | undefined;
 
@@ -184,7 +191,7 @@ export async function search(s: Search): Promise<Found[]> {
     url.searchParams.set("bbox", [b.west, b.south, b.east, b.north].join(","));
   }
   for (const tag of s.tags ?? []) url.searchParams.append("osm_tag", tag);
-  const { features } = await ask<Answer>(`${url.pathname}${url.search}`, {});
+  const features = await askSearch(`${url.pathname}${url.search}`, {});
   return features
     .filter(
       (f) =>
@@ -225,14 +232,14 @@ export async function around(s: {
   const lang = searchLanguage();
   if (lang) url.searchParams.set("lang", lang);
   for (const tag of s.tags) url.searchParams.append("osm_tag", tag);
-  const { features } = await ask<Answer>(`${url.pathname}${url.search}`, {});
+  const features = await askSearch(`${url.pathname}${url.search}`, {});
   return within(features.filter((f) => !!f.properties.name).map(remember));
 }
 
 /** Where in `text` the words of the query are. */
 function matched(text: string, query: string) {
   const lower = text.toLowerCase();
-  return query
+  return harmless(query)
     .toLowerCase()
     .split(/[\s,]+/)
     .filter(Boolean)
@@ -351,7 +358,7 @@ export async function lookUp(id: string): Promise<Found | undefined> {
   if (known) return known;
   const at = /^at:(-?[\d.]+),(-?[\d.]+)$/.exec(id);
   if (at) {
-    const { features } = await ask<Answer>("/v1/reverse", {
+    const features = await askSearch("/v1/reverse", {
       lat: at[1],
       lon: at[2],
       limit: 1,
@@ -458,6 +465,8 @@ export const PlacesService = publish(PlacesServiceImpl, "PlacesService");
 /** After the last key, before we ask: our search takes about this long too. */
 const PAUSE_MS = 150;
 
+const lists = new Set<Suggestions>();
+
 /** The list under a text field, for `Autocomplete` and `SearchBox`. */
 export class Suggestions {
   readonly input: HTMLInputElement;
@@ -469,12 +478,23 @@ export class Suggestions {
   private typed = "";
   private asked = 0;
   private timer: ReturnType<typeof setTimeout> | undefined;
+  /** What the field says since something was chosen: Enter then sends the form, no new choice. */
+  private chosen: string | undefined;
+  private readonly follow = () => this.place();
 
   constructor(
     input: HTMLInputElement,
     find: (text: string) => Promise<Found[]>,
     picked: (found: Found[] | undefined, text: string) => void,
   ) {
+    // the lists of fields a site has taken off the page meanwhile (they come back with the field)
+    for (const old of lists)
+      if (!old.input.isConnected) {
+        old.close();
+        old.box.remove();
+        lists.delete(old);
+      }
+    lists.add(this);
     this.input = input;
     this.find = find;
     this.picked = picked;
@@ -498,9 +518,6 @@ export class Suggestions {
     input.addEventListener("keydown", (e) => this.key(e));
     // (before the field loses the focus)
     this.box.addEventListener("mousedown", (e) => e.preventDefault());
-    const place = () => this.place();
-    doc.defaultView?.addEventListener("resize", place);
-    doc.addEventListener("scroll", place, { capture: true, passive: true });
   }
 
   private type() {
@@ -573,11 +590,21 @@ export class Suggestions {
     return (this.input.getRootNode() as Document | ShadowRoot).activeElement === this.input;
   }
   private open() {
+    const doc = this.input.ownerDocument;
+    if (!this.box.isConnected) {
+      doc.body.append(this.box);
+      lists.add(this);
+    }
+    doc.defaultView?.addEventListener("resize", this.follow);
+    doc.addEventListener("scroll", this.follow, { capture: true, passive: true });
     this.box.style.display = "";
     this.input.setAttribute("aria-expanded", "true");
     this.place();
   }
   private close() {
+    const doc = this.input.ownerDocument;
+    doc.defaultView?.removeEventListener("resize", this.follow);
+    doc.removeEventListener("scroll", this.follow, { capture: true });
     this.box.style.display = "none";
     this.input.setAttribute("aria-expanded", "false");
   }
@@ -608,7 +635,7 @@ export class Suggestions {
       this.input.value = f ? prediction(f, "").description : this.typed;
     } else if (e.key === "Enter") {
       if (open && this.at >= 0) this.pick(this.at);
-      else {
+      else if (this.input.value !== this.chosen) {
         clearTimeout(this.timer);
         this.asked++;
         this.close();
@@ -623,6 +650,7 @@ export class Suggestions {
     if (!f) return;
     this.input.value = prediction(f, "").description;
     this.typed = this.input.value;
+    this.chosen = this.typed;
     this.close();
     this.list = [];
     this.picked([f], this.input.value);
@@ -652,7 +680,6 @@ export class AutocompleteImpl extends MVCObjectImpl {
         const f = found?.[0];
         // like the API: Enter without a choice gives a place with only a name
         this.set("place", f ? placeResult(f) : { name: text });
-        event.trigger(this, "place_changed");
       },
     );
   }
@@ -693,10 +720,7 @@ export class SearchBoxImpl extends MVCObjectImpl {
       input,
       (text) => find(text, 5),
       (found, text) => {
-        const done = (list: Found[]) => {
-          this.set("places", list.map(placeResult));
-          event.trigger(this, "places_changed");
-        };
+        const done = (list: Found[]) => this.set("places", list.map(placeResult));
         if (found) done(found);
         else if (text.trim())
           find(text, 20).then(done, () => {

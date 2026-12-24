@@ -117,6 +117,12 @@ function withoutAppTexts() {
   };
 }
 
+/** Both ask for their notice in what is handed out (the worker's file brings its own). */
+function licences(): string {
+  const read = (path: string) => readFileSync(join(root, path), "utf8").replaceAll("*/", "* /");
+  return `/*! MapLibre GL JS\n${read("node_modules/maplibre-gl/LICENSE.txt")}\n*/\n/*! PMTiles (github.com/protomaps/PMTiles)\n${read("scripts/pmtiles-license.txt")}\n*/`;
+}
+
 function inlineCss() {
   return {
     name: "owm-inline-css",
@@ -127,7 +133,7 @@ function inlineCss() {
       for (const f of css) delete bundle[f.fileName];
       for (const f of Object.values(bundle))
         if (f.type === "chunk" && f.isEntry && f.name === "engine")
-          f.code = `{const s=document.createElement("style");s.textContent=${JSON.stringify(text)};document.head.prepend(s)}\n${f.code}`;
+          f.code = `${licences()}\n{const s=document.createElement("style");s.textContent=${JSON.stringify(text)};document.head.prepend(s)}\n${f.code}`;
     },
   };
 }

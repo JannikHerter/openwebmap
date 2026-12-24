@@ -1,5 +1,6 @@
 import { env } from "../base/env.ts";
 import { LatLng, LatLngBounds } from "../base/latlng.ts";
+import { ask } from "./api.ts";
 
 /** What our geocoder answers with (GeoJSON in Photon's form). */
 export interface Found {
@@ -25,8 +26,51 @@ export interface Found {
     extra?: Record<string, string>;
   };
 }
-export interface Answer {
-  features: Found[];
+
+const INSTEAD: Record<string, string> = {
+  "<": "‹",
+  ">": "›",
+  '"': "”",
+  "'": "’",
+  "`": "’",
+  "\\": "/",
+  "&": "＆",
+};
+/**
+ * Names and addresses come from a map anybody can write on, and sites put them into their page as
+ * HTML (`infoWindow.setContent(place.name)`), in attributes and in inline scripts too. So nothing
+ * that means something there gets out of here. One character for one: positions stay right.
+ */
+export const harmless = (text: string) =>
+  text.replace(/[<>"'`\\]|&(?=#|\w+;)/g, (c) => INSTEAD[c] as string);
+
+/** An address for `href`: no `javascript:` */
+function webAddress(text: string): string | undefined {
+  try {
+    if (/^https?:$/.test(new URL(text).protocol))
+      return text.replace(/["'<>`\\\s]/g, (c) => `%${c.charCodeAt(0).toString(16)}`);
+  } catch {
+    // "www.example.org": a link to it would lead into the site itself
+  }
+  return undefined;
+}
+
+function clean(f: Found): Found {
+  const properties: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(f.properties))
+    if (value !== null) properties[key] = typeof value === "string" ? harmless(value) : value;
+  const extra: Record<string, string> = {};
+  for (const [key, value] of Object.entries(f.properties.extra ?? {})) {
+    const text = /website|url/.test(key) ? webAddress(String(value)) : harmless(String(value));
+    if (text !== undefined) extra[key] = text;
+  }
+  return { ...f, properties: { ...properties, extra } };
+}
+
+/** Asks our search. All it finds comes in here. */
+export async function askSearch(path: string, params: Parameters<typeof ask>[1]): Promise<Found[]> {
+  const { features } = await ask<{ features: Found[] }>(path, params);
+  return features.map(clean);
 }
 
 export interface AddressComponent {

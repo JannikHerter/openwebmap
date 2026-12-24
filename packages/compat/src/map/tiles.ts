@@ -114,7 +114,7 @@ class Layer implements Drawn {
     // (512 px tiles: their zoom is the map's, as the API passes it; the grid is coarser)
     const scale = 2 ** (view.camera.zoom - zoom);
     const step = size * scale;
-    const zero = view.toPane(85.0511287798066, -180);
+    const zero = view.worldInPane();
     const out =
       zoom < Number(type.minZoom ?? 0) ||
       zoom > Number(type.maxZoom ?? 99) ||

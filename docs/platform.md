@@ -32,6 +32,8 @@ distance matrix, place search and autocomplete (the classes from before 2025).
 - No aerial images: `satellite` and `hybrid` show the road map. No Street View, no 3D globe.
 - Places have no ratings, photos and prices. Place ids are ours: ids you stored from elsewhere aren't found.
 - Newer parts that are there: `Place`, `AutocompleteSuggestion`, `gmp-place-autocomplete` (without opening hours, photos, ratings), `gmp-map` and `gmp-advanced-marker`.
+- Names and addresses never contain `<`, `>`, quotes or `\`, but characters that look like them (`‹ › ” ’ /`): anybody can write on
+  OpenStreetMap, and many pages show `place.name` as HTML. A `website` is always `http(s)`.
 - A route has at most eight stops between its start and end.
 - Not yet: the new `routes.*` classes and the other web components (`gmp-place-details` …).
 - The page's console says it once when a page asks for something we don't have.

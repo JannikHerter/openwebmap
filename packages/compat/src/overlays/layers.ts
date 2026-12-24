@@ -14,6 +14,7 @@ import { stateOf } from "../base/state.ts";
 import { spherical } from "../geometry/spherical.ts";
 import { isMap, type MapImpl } from "../map/map.ts";
 import { mouseEvent, take } from "../map/mouse.ts";
+import { TILE } from "../map/projection.ts";
 import type { View } from "../map/view.ts";
 import { InfoWindow } from "./infoWindow.ts";
 import { Marker } from "./marker.ts";
@@ -112,12 +113,15 @@ export const GroundOverlay = publish(GroundOverlayImpl, "GroundOverlay", MVCObje
 function stretch(el: HTMLElement, view: View, bounds: LatLngBounds | undefined) {
   if (!bounds) return;
   const { south, west, north, east } = bounds.toJSON();
-  const a = view.toPane(north, west);
-  const b = view.toPane(south, east < west ? east + 360 : east);
-  el.style.left = `${a.x}px`;
-  el.style.top = `${a.y}px`;
-  el.style.width = `${b.x - a.x}px`;
-  el.style.height = `${b.y - a.y}px`;
+  // from its middle: of a picture as wide as the world, both edges are the same place
+  const degrees = (east < west ? east + 360 : east) - west;
+  const top = view.toPane(north, west + degrees / 2);
+  const bottom = view.toPane(south, west + degrees / 2);
+  const width = (degrees / 360) * TILE * view.scale();
+  el.style.left = `${top.x - width / 2}px`;
+  el.style.top = `${top.y}px`;
+  el.style.width = `${width}px`;
+  el.style.height = `${bottom.y - top.y}px`;
 }
 
 /** `aabbggrr` of KML as a colour and an opacity. */
@@ -279,7 +283,6 @@ function drawKml(
   layer.set("status", "OK");
   if (bounds.isEmpty()) return;
   layer.set("defaultViewport", bounds);
-  event.trigger(layer, "defaultviewport_changed");
   if (!layer.get("preserveViewport")) map.fitBounds(bounds);
 }
 

@@ -1,0 +1,124 @@
+/**
+ * What only a real engine shows, against the build at :18200: a visitor's gestures stay within the
+ * site's limits, a hover over a shape that restyles itself, many shapes, maps that come and go.
+ *
+ *   node eval/gestures.ts [wheel|drag|hover|many|leave]     (each under a minute, alone or side by side)
+ */
+import { chromium } from "@playwright/test";
+
+const browser = await chromium.launch({
+  args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"],
+});
+const only = process.argv[2];
+const wants = (name: string) => !only || only === name;
+const page = await browser.newPage({ viewport: { width: 800, height: 600 } });
+page.setDefaultTimeout(15_000);
+page.on("pageerror", (e) => console.log(`[uncaught] ${e.stack ?? e}`));
+page.on("console", (m) => m.type() === "error" && console.log(`[error] ${m.text()}`));
+page.on("requestfailed", (r) => console.log(`[failed] ${r.url()} ${r.failure()?.errorText}`));
+/** A map of its own page, once its first tiles are there. */
+const open = async (options: object) => {
+  await page.goto("http://127.0.0.1:18201/gestures.html");
+  await page.evaluate(async (o) => {
+    // biome-ignore lint/suspicious/noExplicitAny: the page's own globals
+    const w = window as any;
+    w.map = new w.google.maps.Map(document.getElementById("a"), o);
+    await new Promise((r) => w.google.maps.event.addListenerOnce(w.map, "tilesloaded", r));
+  }, options);
+  await page.mouse.move(300, 200);
+};
+// biome-ignore lint/suspicious/noExplicitAny: whatever the page answers
+const ask = (code: string): Promise<any> => page.evaluate(code);
+const still = () =>
+  ask(`new Promise((r) => { google.maps.event.addListenerOnce(map, "idle", () => r(1));
+    setTimeout(() => r(0), 8000); })`);
+const check = (what: string, ok: boolean, seen: unknown) =>
+  console.log(`${ok ? "ok    " : "FAILED"} ${what}: ${JSON.stringify(seen)}`);
+const berlin = { lat: 52.5, lng: 13.4 };
+
+for (const isFractionalZoomEnabled of wants("wheel") ? [true, false] : []) {
+  await open({ center: berlin, zoom: 10, maxZoom: 11, minZoom: 9, isFractionalZoomEnabled });
+  await ask(`window.zooms = []; map.addListener("zoom_changed", () => zooms.push(map.getZoom()))`);
+  for (const [name, delta] of [
+    ["in", -400],
+    ["out", 400],
+  ] as const) {
+    const done = still();
+    for (let i = 0; i < 8; i++) await page.mouse.wheel(0, delta);
+    await done;
+    const zooms = (await ask("zooms.concat(map.getZoom())")) as number[];
+    check(
+      `wheel ${name}, zoom 9 to 11, fractional ${isFractionalZoomEnabled}`,
+      Math.max(...zooms) <= 11 &&
+        Math.min(...zooms) >= 9 &&
+        zooms.at(-1) === (name === "in" ? 11 : 9),
+      [Math.min(...zooms), Math.max(...zooms), zooms.at(-1)],
+    );
+  }
+}
+
+if (wants("drag")) {
+  const latLngBounds = { south: 52.3, west: 13.0, north: 52.7, east: 13.8 };
+  await open({ center: berlin, zoom: 12, restriction: { latLngBounds } });
+  const done = still();
+  await page.mouse.down();
+  for (let x = 300; x > -900; x -= 100) await page.mouse.move(x, 200);
+  await page.mouse.up();
+  // (let go outside the map, MapLibre ends the drag with the next movement)
+  await page.mouse.move(310, 210);
+  check("idle after a drag that ended outside", (await done) === 1, await done);
+  const east = await ask("map.getBounds().getNorthEast().lng()");
+  check("a drag ends at the restriction (13.8)", east <= 13.8001 && east > 13.79, east);
+}
+
+if (wants("hover")) {
+  await open({ center: berlin, zoom: 12 });
+  await ask(`window.n = { over: 0, click: 0 };
+  map.data.addGeoJson({ type: "Feature", properties: {}, geometry: { type: "Polygon",
+    coordinates: [[[13.3, 52.4], [13.5, 52.4], [13.5, 52.6], [13.3, 52.6], [13.3, 52.4]]] } });
+  map.data.addListener("mouseover", (e) => { n.over++; map.data.revertStyle();
+    map.data.overrideStyle(e.feature, { strokeWeight: 8 }); });
+  map.data.addListener("click", () => n.click++); 0`);
+  await page.mouse.move(310, 210);
+  await page.mouse.move(320, 215);
+  await page.mouse.down();
+  await page.mouse.up();
+  await ask("new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(1))))");
+  const n = await ask("n");
+  check(
+    "a shape restyled on hover hears one mouseover and the click",
+    n.over === 1 && n.click === 1,
+    n,
+  );
+}
+
+if (wants("many")) {
+  await open({ center: berlin, zoom: 12 });
+  const time = await ask(`(() => { const t = performance.now();
+  for (let i = 0; i < 4000; i++) new google.maps.Circle({ map, radius: 50,
+    center: { lat: 52.4 + (i % 60) / 300, lng: 13.2 + Math.floor(i / 60) / 200 } });
+  return Math.round(performance.now() - t); })()`);
+  console.log(`       4,000 circles took ${time} ms`);
+}
+
+if (wants("leave")) {
+  await open({ center: berlin, zoom: 12 });
+  await ask(`(async () => {
+  window.lost = 0;
+  for (const c of document.querySelectorAll("canvas"))
+    c.addEventListener("webglcontextlost", () => lost++);
+  for (let i = 0; i < 24; i++) {
+    const div = document.createElement("div");
+    div.style.cssText = "width:200px;height:150px";
+    document.body.append(div);
+    const other = new google.maps.Map(div, { center: { lat: 50, lng: 8 }, zoom: 5 });
+    await new Promise((r) => google.maps.event.addListenerOnce(other, "tilesloaded", r));
+    div.remove();
+    // a visitor who goes to another page every two seconds
+    await new Promise((r) => setTimeout(r, 2000));
+  }
+})()`);
+  const lost = await ask("lost");
+  check("a map in sight keeps its picture while 24 others come and go", lost === 0, lost);
+}
+await browser.close();

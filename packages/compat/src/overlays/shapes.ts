@@ -1,5 +1,4 @@
 import { event } from "../base/event.ts";
-import { first } from "../base/first.ts";
 import {
   LatLng,
   LatLngBounds,
@@ -398,7 +397,14 @@ export class RectangleImpl extends ShapeImpl {
 export const Rectangle = publish(RectangleImpl, "Rectangle", MVCObject);
 export type Rectangle = RectangleImpl;
 
-/** The one drawing all shapes of a map are in, sorted by `zIndex`. */
+/** The shapes of a map, sorted as they are drawn: by `zIndex`, then the older first. */
+function sortedOn(view: View): ShapeDrawing[] {
+  const state = stateOf(view);
+  state.sorted ??= [];
+  return state.sorted as ShapeDrawing[];
+}
+
+/** The one drawing all shapes of a map are in. */
 function canvasOf(view: View): SVGSVGElement {
   const state = stateOf(view);
   let svg = state.shapes as SVGSVGElement | undefined;
@@ -430,6 +436,7 @@ class ShapeDrawing {
   private held = false;
   private waiting = false;
   private gone = false;
+  private z: number | undefined;
   private readonly press = new Press();
 
   constructor(shape: ShapeImpl, map: MapImpl) {
@@ -472,14 +479,26 @@ class ShapeDrawing {
   }
 
   private order() {
-    const svg = canvasOf(this.view);
     const z = Number(this.shape.get("zIndex") ?? 0) || 0;
-    this.group.dataset.z = String(z);
-    const after = first(
-      svg.children,
-      (g) => g !== this.group && Number((g as SVGGElement).dataset.z) > z,
-    );
-    svg.insertBefore(this.group, after ?? null);
+    // (an element that is put in again loses the pointer: `mouseover` would come for ever)
+    if (z === this.z) return;
+    this.leave();
+    this.z = z;
+    const sorted = sortedOn(this.view);
+    let [from, to] = [0, sorted.length];
+    while (from < to) {
+      const middle = (from + to) >> 1;
+      if (((sorted[middle] as ShapeDrawing).z as number) <= z) from = middle + 1;
+      else to = middle;
+    }
+    canvasOf(this.view).insertBefore(this.group, sorted[from]?.group ?? null);
+    sorted.splice(from, 0, this);
+  }
+
+  private leave() {
+    const sorted = sortedOn(this.view);
+    const at = sorted.indexOf(this);
+    if (at >= 0) sorted.splice(at, 1);
   }
 
   private style() {
@@ -714,6 +733,7 @@ class ShapeDrawing {
   remove() {
     this.gone = true;
     this.view.delete(this);
+    this.leave();
     this.group.remove();
     for (const h of this.handles) h.remove();
     this.handles = [];
