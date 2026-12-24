@@ -72,6 +72,19 @@ export function firstMap(): Plugin {
   let script: Promise<string> | undefined;
   return {
     name: "owm-first-map",
+    // A view's own style, loaded with it, goes into the head. It overrules the app's by coming
+    // later, so it has to stay behind that also where the start map keeps it in the body.
+    transform: {
+      filter: { id: /vite\/preload-helper/ },
+      handler(code) {
+        const inBody = code.replace(
+          "document.head.appendChild(link)",
+          "document.body.append(link)",
+        );
+        if (inBody === code) throw new Error("Vite puts the styles of views elsewhere now");
+        return { code: inBody, map: null };
+      },
+    },
     transformIndexHtml: {
       order: "post",
       async handler(html, ctx) {
