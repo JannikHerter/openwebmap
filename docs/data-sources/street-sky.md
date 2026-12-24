@@ -24,13 +24,20 @@ delete the old archive last: a tab still open then has no lines instead of wrong
 For now with the research scripts of the "Street weather" project (branch
 `t3/moonshot-street-weather`, `scripts/research/street-weather/state/`), which read:
 
-- **Heights:** the surface (`dom1`) and the ground (`dgm1`) at 1 m from Geobasis NRW, 164 GB for the state,
-  read a square kilometre at a time and not kept. Licence: Datenlizenz Deutschland – Zero – Version 2.0
-  ([terms](https://www.bezreg-koeln.nrw.de/system/files/media/document/file/lizenzbedingungen_geobasis_nrw.pdf), read 2026-12-24).
+- **Heights:** the surface (`dom1`) and the ground (`dgm1`) at 1 m, read a square kilometre at a time and not kept:
+
+  | State | Publisher, credit | Licence |
+  |---|---|---|
+  | Lower Saxony (374 GB) | LGLN: "© GeoBasis-DE/LGLN 2026, changed", next to everything the app shows from it | CC BY 4.0 ([terms](https://www.lgln.niedersachsen.de/download/59483/Allgemeine_Geschaefts-_und_Nutzungsbedingungen_AGNB_.pdf), no. 7, read 2026-12-25) |
+  | North Rhine-Westphalia (164 GB, so far only Münster) | Geobasis NRW | Datenlizenz Deutschland – Zero – Version 2.0 ([terms](https://www.bezreg-koeln.nrw.de/system/files/media/document/file/lizenzbedingungen_geobasis_nrw.pdf), read 2026-12-24) |
+
 - **Streets and houses:** OpenStreetMap (ODbL). What is more than 2 m high and no house in OSM counts as a tree.
 
 For each point the scripts look 400 m far in 48 directions for what reaches highest, keep 16 of
 them, and sort the results into 1,024 kinds for houses and hills and 1,024 for the same with trees.
+
+Lower Saxony (2026-12-24) is one archive of 457 MB: 47.8 million points, and 3 % more that are unknown. Its tiles have
+16 kB at the median, 99 % less than 92 kB, the largest 196 kB. It took ~12 hours on GitHub's runners, two at a time.
 
 ## How right it is
 
@@ -45,6 +52,24 @@ sun of about 11:40 UTC, at 17,490 points of street:
 
 Sun and shade together are right at 91.0 % of the points. With every point's own sky instead of
 the kinds it would be 93.2 %.
+
+### In six towns of Lower Saxony
+
+The finished map (2026-12-25, `ni_photo.py`) against the newest aerial photo of LGLN (CC BY 4.0) at the centres of six towns, chosen before the
+first result. The photo's time of day and what counts as dark are fitted on the west half of each photo, the numbers are from the
+east half: 27,893 points drawn as sun or shade.
+
+| Town | Photo | Heights of | Sun: dark | Behind trees: dark | Shade: dark | Sun and shade right |
+|---|---|---|---|---|---|---|
+| Hannover | 6 March 2025 | 2016 | 14 % | 45 % | 85 % | 85.7 % |
+| Göttingen | 4 March 2025 | 2016 | 11 % | 37 % | 84 % | 87.1 % |
+| Osnabrück | 3 March 2025 | 2023 | 8 % | 43 % | 91 % | 91.7 % |
+| Oldenburg | 18 March 2026 | 2021 | 15 % | 44 % | 92 % | 87.3 % |
+| Braunschweig | 12 April 2025 | 2019 | 6 % | 43 % | 93 % | 93.9 % |
+| Lüneburg | 18 March 2026 | 2025 | 5 % | 24 % | 86 % | 91.2 % |
+| **All** | | | 9 % | 41 % | 87 % | **89.8 %** |
+
+Villages and open country aren't measured.
 
 ### Behind trees, with and without leaves
 
@@ -94,8 +119,10 @@ themselves fit reality is the table above.) A pavement can differ from the middl
 - **Clouds.** It is the sun of a clear sky, and the layer says so.
 - **Which tree has leaves when.** The app calls it "tree shade" from June to September, and "behind trees" in
   the other months. In May and October it depends on the tree and the year.
-- **Changes since the flight** (Münster: January 2024): new houses, felled trees.
+- **Changes since the flight** (Münster: January 2024, Lower Saxony: 2010 to 2025, 57 % of it 2017 or older):
+  new houses, felled trees.
 - **Hills more than 400 m away**, which matter when the sun is low.
 - **Streets without a line are unknown,** never "sunny": tunnels, roofed ways, squares, and the last
-  400 m before the edge of the height data.
+  400 m before the edge of the height data. Bremen and Bremerhaven lie inside the bounds of Lower Saxony's archive but aren't in
+  LGLN's heights. Where no street in view has a line, the layer says that there is no data yet.
 - It says nothing about ice. Shade is no ice warning, and sun is no all-clear.

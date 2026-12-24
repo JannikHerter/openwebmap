@@ -124,6 +124,7 @@ export function SkyLayer() {
   const [now, setNow] = useState(() => Math.floor(Date.now() / STEP_MS) * STEP_MS);
   const [step, setStep] = useState(0);
   const [view, setView] = useState<{ center: LngLat; zoom: number }>();
+  const [empty, setEmpty] = useState(false);
   const zoneAt = useZoneAt();
   const time = now + step * STEP_MS;
 
@@ -180,6 +181,27 @@ export function SkyLayer() {
     };
   }, [map, on, table, hidden, dark]);
 
+  // whether any street here has a line: the bounds are a rectangle, with places the data leaves out
+  const drawn = Boolean(table && hidden);
+  useEffect(() => {
+    if (!map || !drawn) return;
+    setEmpty(false);
+    const look = () => {
+      if (map.getLayer(MIDDLE))
+        setEmpty(!map.queryRenderedFeatures({ layers: [MIDDLE, SIDES] }).length);
+    };
+    const wait = () => {
+      map.off("idle", look);
+      map.once("idle", look);
+    };
+    wait();
+    map.on("moveend", wait);
+    return () => {
+      map.off("moveend", wait);
+      map.off("idle", look);
+    };
+  }, [map, drawn]);
+
   useEffect(() => {
     if (!map || on) return;
     for (const id of [MIDDLE, SIDES]) if (map.getLayer(id)) map.removeLayer(id);
@@ -208,9 +230,11 @@ export function SkyLayer() {
     ? t("skyNoData")
     : view.zoom < SKY_ZOOM
       ? t("skyZoomIn")
-      : hidden
-        ? undefined
-        : t("skyNight");
+      : !hidden
+        ? t("skyNight")
+        : empty
+          ? t("skyNoData")
+          : undefined;
   return (
     <section className={className} aria-label={t("layerSky")}>
       <div className="sky-time">

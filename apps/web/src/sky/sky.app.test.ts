@@ -98,6 +98,38 @@ test("sun and shade on the streets, now and later", async () => {
   }
 });
 
+test("a town the data leaves out, inside its bounds: no legend without lines", async () => {
+  const real = clock("2026-12-21T11:30:00Z");
+  try {
+    const app = await openApp(AT, {
+      stored: { "map-layers": { sky: true } },
+      routes: { [PATH]: SKY },
+    });
+    const bar = await screen.findByRole("region", { name: "Sun and shade" });
+    const none = "No sun and shade data here yet.";
+    const line = {
+      layer: { id: "owm-sky-middle" },
+      properties: { c: 0, t: 0 },
+      geometry: { type: "LineString", coordinates: [] },
+    };
+    const show = (features: (typeof line)[], lat: number) =>
+      act(async () => {
+        app.map.features = features;
+        app.map.jumpTo({ center: [7.63, lat], zoom: 16 });
+        app.map.settle();
+      });
+    await show([line], 51.961);
+    expect(bar.textContent).not.toContain(none);
+    await show([], 51.962);
+    expect(bar.textContent).toContain(none);
+    expect(bar.querySelector(".sky-legend")).toBeNull();
+    await show([line], 51.963);
+    expect(bar.querySelector(".sky-legend")).toBeTruthy();
+  } finally {
+    real();
+  }
+});
+
 test("a failed request can be tried again", async () => {
   let down = true;
   const app = await openApp(AT, {
