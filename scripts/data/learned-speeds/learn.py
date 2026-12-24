@@ -1,12 +1,10 @@
-"""Learns how fast cars drive on Dutch main roads in quiet hours, and writes a speed for every one of them.
+"""Learns how fast cars drive on Dutch main roads in quiet hours, and writes a speed for every one with a limit above 50 km/h.
 
-    python learn.py <work folder> check           hide one province after the other: how good is it where nothing was measured?
-    python learn.py <work folder> write <file>    learned-speeds.bin, which the routing build reads (../valhalla-build)
+    python learn.py <work folder> <file>    writes learned-speeds.bin, which the routing build reads (../valhalla-build)
 
-The work folder has what run.sh puts there: stretches.tsv, roads.osm.pbf, provinces.osm.pbf.
+First it hides one province after the other and says how good it is where nothing was measured. The work folder has what run.sh puts there: stretches.tsv, roads.osm.pbf, provinces.osm.pbf.
 """
 import json
-import pickle
 import struct
 import sys
 from pathlib import Path
@@ -17,11 +15,13 @@ import osmium
 import pandas as pd
 import shapely
 
-from roads import RANK, Roads
+from roads import METRES_PER_DEGREE, RANK, Roads
 
 # apps/truth grades us here: never learn from them
 HELD_BACK = ("Zeeland", "Gelderland", "Groningen")
 CAMERAS = "GRT03_MORO"
+# In towns the wait at lights decides. Cars' positions miss most of it (cameras: 18 s more per light) and the router doesn't add it
+TOWN_LIMIT = 50
 FEATURES = (
     "loglimit point rank rank_max link length w_oneway w_roundabout w_stones w_unpaved w_numbered w_motorroad w_bridge lanes turn_km turns detour "
     "signal_n signal_km signal_end junction_km junction_n major_km end_major longest_run town "
@@ -54,9 +54,10 @@ def provinces(pbf):
     return {o.tags["name"]: shapely.from_wkb(shape.create_multipolygon(o)) for o in areas if o.is_area() and o.tags.get("ISO3166-2", "").startswith("NL-") and "name" in o.tags}
 
 
-def measured(work, roads):
+def measured(work, roads, area):
     """One row per measured stretch: what the map says about it, and its quiet speed. A calm day's 75th percentile: some rounds had a jam."""
-    area, rows, lost = provinces(str(work / "provinces.osm.pbf")), [], 0
+    held_back, rows, lost = shapely.union_all([area[name] for name in HELD_BACK]), [], 0
+    shapely.prepare([held_back, *area.values()])
     for text in open(work / "stretches.tsv"):
         id_, pieces, speeds = text.rstrip("\n").split("\t")
         pieces, kph = json.loads(pieces), np.array([float(s.split(":")[1]) for s in speeds.split(",")])
@@ -65,7 +66,7 @@ def measured(work, roads):
         at = polyline(pieces[0][1])
         middle = shapely.Point(at[len(at) // 2][::-1])
         province = next((name for name, a in area.items() if a.contains(middle)), "")
-        if not province or province in HELD_BACK:
+        if not province or shapely.contains_xy(held_back, at[:, 1], at[:, 0]).any():
             continue
         line = roads.metres(at[:, 0], at[:, 1])
         on = roads.ways_of(line)
@@ -73,7 +74,7 @@ def measured(work, roads):
         if not f:
             lost += 1
             continue
-        # loops in the road see no waiting at lights, positions of cars see most of it
+        # loops in the road see no waiting at lights, positions of cars a part of it
         loop = id_.startswith("ndw-speed") or ":RWS01" in id_
         rows.append({"id": id_, "province": province, "point": float(loop), "kph": np.percentile(kph, 75), "ways": list(on[0]), "on": list(on[0].values())} | f)
     print(f"{len(rows)} stretches, {lost} follow no road")
@@ -81,10 +82,15 @@ def measured(work, roads):
     return ready(d[(d.kph >= 5) & (d.cls != "service")])
 
 
-def every_road(roads):
-    """One row per way and direction, from motorway to tertiary: what the map says about the 800 m it lies in."""
-    rows, blocks = [], []
+def every_road(roads, area):
+    """One row per way and direction the file has, motorway to tertiary: what the map says about the 800 m it lies in."""
+    rows, blocks, country = [], [], shapely.union_all(list(area.values()))
+    shapely.prepare(country)
     for way in np.flatnonzero(roads.way["rank"] <= RANK["tertiary"]):
+        line = roads.line(way)
+        lon, lat = roads.xy[line[len(line) // 2]] / (roads.kx, METRES_PER_DEGREE)
+        if roads.way["limit"][way] <= TOWN_LIMIT or not shapely.contains_xy(country, lon, lat):
+            continue
         oneway, back = roads.way["oneway"][way] or roads.way["roundabout"][way], roads.way["back"][way]
         for forward in (True, False) if not oneway else (not back,):
             got = roads.stretch(way, forward)
@@ -94,7 +100,8 @@ def every_road(roads):
         if len(rows) > 20000:
             blocks.append(pd.DataFrame(rows))
             rows = []
-    return ready(pd.concat([*blocks, pd.DataFrame(rows)], ignore_index=True))
+    d = ready(pd.concat([*blocks, pd.DataFrame(rows)], ignore_index=True))
+    return d[d.own_limit.fillna(np.exp(d.loglimit)) > TOWN_LIMIT + 0.5].reset_index(drop=True)
 
 
 def ready(d):
@@ -131,27 +138,32 @@ def learn(d):
     return lambda asked: np.exp(average(d, asked) + trees.predict(asked[FEATURES]))
 
 
+def speeds(d, ways):
+    """What the router gets for these rows of every_road(): learned from d, and nobody is planned faster than the limit."""
+    return np.minimum(learn(d)(ways), ways.own_limit.fillna(130).clip(upper=130)).clip(8, 130).round()
+
+
 def check(d, every):
-    """Every province hidden in turn. The time of a stretch is the sum of its ways' times, as in the router."""
+    """Every province hidden in turn, stretches with all their ways in the file. Their time is the sum of the ways' times, as in the router."""
     out, random = [], np.random.default_rng(1)
     for province in sorted(d.province.unique()):
         hidden, rest = d[(d.province == province) & (d.point == 0)], d[d.province != province]
         hidden = hidden.iloc[random.permutation(len(hidden))[:2500]]
         ask = every[every.way.isin({w for ways in hidden.ways for w in ways})]
-        kph = pd.Series(learn(rest)(ask), ask.way).groupby(level=0).mean()
+        kph = speeds(rest, ask).groupby(ask.way).mean()
         ours = [sum(m / kph.get(w, np.nan) for w, m in zip(*x)) / sum(x[1]) for x in zip(hidden.ways, hidden.on)]
-        out.append(pd.DataFrame({"cls": hidden.cls, "limit": np.exp(hidden.loglimit), "metres": hidden.length, "true": 1 / hidden.kph, "average": 1 / np.exp(average(rest, hidden)), "learned": ours}))
+        out.append(pd.DataFrame({"cls": hidden.cls, "metres": hidden.length, "true": 1 / hidden.kph, "average": 1 / np.exp(average(rest, hidden)), "learned": ours}))
     out = pd.concat(out).dropna()
     fast = out.cls.isin(["motorway", "trunk"])
     print("\nsum of the errors in time / time, one province hidden at a time\n" + f"{'':18}{'stretches':>9}{'average':>9}{'learned':>9}")
-    for name, x in (("all", out), ("limit up to 50", out[(out.limit < 51) & ~fast]), ("above", out[(out.limit >= 51) & ~fast]), ("motorway, trunk", out[fast])):
+    for name, x in (("all", out), ("motorway, trunk", out[fast]), ("others", out[~fast])):
         off = lambda c: ((x[c] - x.true).abs() * x.metres).sum() / (x.true * x.metres).sum()
         print(f"{name:18}{len(x):9}{off('average'):9.1%}{off('learned'):9.1%}")
 
 
 def write(d, every, path):
-    """The format is described in learned_speeds.h (../valhalla-build/learned-speeds.patch). Nobody is planned faster than the limit."""
-    kph = np.minimum(learn(d)(every), every.own_limit.fillna(130).clip(upper=130)).clip(8, 130).round()
+    """The format is described in learned_speeds.h (../valhalla-build/learned-speeds.patch)."""
+    kph = speeds(d, every)
     ways = np.unique(every.id)
     speed = {f: np.zeros(len(ways), np.uint8) for f in (True, False)}
     for f in speed:
@@ -162,12 +174,8 @@ def write(d, every, path):
 
 
 if __name__ == "__main__":
-    work, task = Path(sys.argv[1]), sys.argv[2]
-    kept = work / "tables.pickle"  # ten minutes of work
-    if kept.exists():
-        d, every = pickle.loads(kept.read_bytes())
-    else:
-        roads = Roads(str(work / "roads.osm.pbf"))
-        d, every = measured(work, roads), every_road(roads)
-        kept.write_bytes(pickle.dumps((d, every)))
-    check(d, every) if task == "check" else write(d, every, sys.argv[3])
+    work = Path(sys.argv[1])
+    roads, area = Roads(str(work / "roads.osm.pbf")), provinces(str(work / "provinces.osm.pbf"))
+    d, every = measured(work, roads, area), every_road(roads, area)
+    check(d, every)
+    write(d, every, sys.argv[2])

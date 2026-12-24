@@ -11,7 +11,7 @@ index 8e69a38..ca98e4e 100644
    sqlite3.cc
    timeparsing.cc
 diff --git a/src/mjolnir/graphenhancer.cc b/src/mjolnir/graphenhancer.cc
-index 683b687..4d4f10b 100644
+index 683b687..499138b 100644
 --- a/src/mjolnir/graphenhancer.cc
 +++ b/src/mjolnir/graphenhancer.cc
 @@ -18,6 +18,7 @@
@@ -22,25 +22,27 @@ index 683b687..4d4f10b 100644
  #include "speed_assigner.h"
  
  #include <ankerl/unordered_dense.h>
-@@ -1280,6 +1281,7 @@ void enhance(const boost::property_tree::ptree& mjolnir_config,
+@@ -1278,8 +1279,10 @@ void enhance(const boost::property_tree::ptree& mjolnir_config,
+         directededge.set_named(names.size() > 0);
+ 
          // Speed assignment
++        const uint32_t limit = LearnedSpeeds::Limit(directededge, e_offset.speed_limit());
          speed_assigner.UpdateSpeed(directededge, density, infer_turn_channels, end_node_code,
                                     end_node_state_code, e_offset.speed_limit());
-+        LearnedSpeeds::Get().Apply(directededge, e_offset.wayid());
++        LearnedSpeeds::Get().Apply(directededge, e_offset.wayid(), limit);
  
          // Name continuity - on the directededge.
          uint32_t ntrans = nodeinfo.local_edge_count();
 diff --git a/src/mjolnir/learned_speeds.h b/src/mjolnir/learned_speeds.h
 new file mode 100644
-index 0000000..beed800
+index 0000000..91ff3be
 --- /dev/null
 +++ b/src/mjolnir/learned_speeds.h
-@@ -0,0 +1,74 @@
+@@ -0,0 +1,83 @@
 +#pragma once
 +
 +#include <algorithm>
 +#include <cstdint>
-+#include <cstdlib>
 +#include <cstring>
 +#include <fstream>
 +#include <stdexcept>
@@ -48,6 +50,7 @@ index 0000000..beed800
 +#include <vector>
 +
 +#include "baldr/directededge.h"
++#include "baldr/graphconstants.h"
 +#include "midgard/logging.h"
 +
 +namespace valhalla {
@@ -65,26 +68,35 @@ index 0000000..beed800
 +    return speeds;
 +  }
 +
-+  /** Gives the edge its learned speed, if there is one. Learned from cars: a truck gets no faster. */
-+  void Apply(baldr::DirectedEdge& edge, const uint64_t way_id) const {
++  /** The tagged limit in the edge's direction. To be asked before the speed assigner overwrites it. */
++  static uint32_t Limit(const baldr::DirectedEdge& edge, const uint32_t speed_limit) {
++    return edge.speed_type() == baldr::SpeedType::kTagged && speed_limit != baldr::kUnlimitedSpeedLimit
++               ? edge.speed()
++               : baldr::kMaxAssumedSpeed;
++  }
++
++  /**
++   * Gives the edge its learned speed, if there is one, up to the limit: it may be newer than the file.
++   * Learned from cars: a truck gets no faster. With a limit of 50 or less the edge keeps its speed.
++   */
++  void Apply(baldr::DirectedEdge& edge, const uint64_t way_id, const uint32_t limit) const {
++    if (limit <= 50)
++      return;
 +    const auto way = std::lower_bound(ways_.begin(), ways_.end(), way_id);
 +    if (way == ways_.end() || *way != way_id)
 +      return;
 +    const auto i = way - ways_.begin();
-+    const uint32_t speed = edge.forward() ? forward_[i] : backward_[i];
++    const uint32_t speed = std::min<uint32_t>(edge.forward() ? forward_[i] : backward_[i], limit);
 +    if (!speed)
 +      return;
-+    const uint32_t truck = edge.truck_speed() ? edge.truck_speed() : edge.speed();
++    const uint32_t truck = edge.truck_speed() ? std::min(edge.truck_speed(), edge.speed()) : edge.speed();
 +    edge.set_truck_speed(std::min(truck, speed));
 +    edge.set_speed(speed);
 +  }
 +
 +private:
 +  LearnedSpeeds() {
-+    const char* asked = std::getenv("OWM_LEARNED_SPEEDS");
-+    const std::string path = asked ? asked : "/usr/local/share/owm/learned-speeds.bin";
-+    if (path.empty())
-+      return; // OWM_LEARNED_SPEEDS= builds without
++    const std::string path = "/usr/local/share/owm/learned-speeds.bin";
 +    std::ifstream file(path, std::ios::binary);
 +    char magic[8];
 +    uint32_t count = 0;

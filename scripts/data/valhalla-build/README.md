@@ -10,7 +10,7 @@ graph and doesn't touch how one is built. `VALHALLA_BUILD_IMAGE=upstream` builds
 - `build.patch` makes large builds fast with little memory. It doesn't change the graph.
 - `border-control.patch` changes the graph: customs posts stay out of shortcuts (below).
 - `speed-limits.patch` changes the graph: driving times use the tagged speed limit (below).
-- `learned-speeds.patch` changes the graph: Dutch main roads get a speed of their own (below).
+- `learned-speeds.patch` changes the graph: Dutch main roads with a limit above 50 get a speed of their own (below).
 
 ## The problem
 
@@ -136,24 +136,44 @@ The table's speeds are those of a quiet day. The rush hour is live traffic's job
 
 An average says the same about every road of a class with the same limit. The Dutch road authorities publish measured travel times
 (NDW, CC0) for a part of the main roads. From these a model learns what makes a road slow or fast (class, limit, lanes,
-lights, junctions, bends, houses and shops around it: only what OpenStreetMap knows), and says it for all of them, from motorway to tertiary:
-292,391 ways, `learned-speeds.bin`. The patch reads that file (`OWM_LEARNED_SPEEDS` names another, empty: none) and gives
+lights, junctions, bends, houses and shops around it: only what OpenStreetMap knows), and says it for all of them with a limit above 50 km/h,
+from motorway to tertiary: 126,826 ways, `learned-speeds.bin`. The patch reads that file and gives
 the edges of these ways their speed, after the rules above and before the shortcuts and the lower bounds are computed. The graph doesn't grow.
 
 - A road that isn't in the file keeps its speed from the rules above: smaller roads, new ways, all other countries.
-- Never above the tagged limit. A truck never gets faster than before.
+- Never above the limit that is tagged when the graph is built, in that direction: it may be newer than the file. A truck never gets faster than before.
 - These are speeds of quiet hours, and estimates: the app must not show them as measured. The rush hour is live traffic's job.
 - A missing or damaged file stops the build.
 
-To learn again (from the archive of the live feeds, docs/data-sources/archive.md, on a day without much traffic):
-`scripts/data/learned-speeds/run.sh`, and before that `run.sh check`. It hides one of nine provinces after the other and says how
-far the times are off on the roads there:
+**Not for limits up to 50.** The times come from cars' positions, which miss most of the wait at traffic lights: cameras in Rotterdam see
+about 18 s more per light, and the router adds next to nothing for one. With learned speeds these streets were 27 % too fast against the cameras
+(47 stretches), with the averages 14 %. The driving speeds are probably good: they can come in once the router knows the lights.
 
-| 17,281 measured stretches, 24 December 2026 | Class × limit average | Learned |
-|---|---:|---:|
-| Limit up to 50 | 14.1 % | 9.6 % |
-| Above | 11.8 % | 7.2 % |
-| Motorways, trunk roads | 10.4 % | 5.2 % |
+`apps/truth` compared two graphs of the Netherlands from the same map data, with and without learned speeds, on 24 December 2026, a quiet day. In
+provinces nothing was learned from, limits above 50, "miss" is the median distance from the measured time:
+
+| Dutch roads | Stretches | Time off and miss, before | After |
+|---|---:|---:|---:|
+| Cars' positions, all | 5,277 | +8.5 %, 10.1 % | +4.7 %, 7.9 % |
+| Loops in the road, all | 706 | +3.9 %, 5.8 % | +3.1 %, 5.2 % |
+| Primary roads, limit 80 | 1,631 | +4 %, 10.8 % | −1 %, 5.7 % |
+| Secondary roads, limit 80 | 396 | +7 %, 10.6 % | 0 %, 6.1 % |
+| Trunk roads, limit 100 | 501 | 0 %, 5.3 % | +2 %, 3.9 % |
+| Motorways, limit 100 | 1,900 | +10.1 %, 10.1 % | +9.7 %, 9.7 % |
+
+On motorways cars drive faster than the limit and we don't plan that. No group got worse beyond chance, but ramps of primary roads with a limit of 100
+or 130 (51 stretches) went from 3 % too slow to 10 % too fast.
+
+To learn again (from the archive of the live feeds, docs/data-sources/archive.md, on a day without much traffic):
+`scripts/data/learned-speeds/run.sh`. It also hides one of nine provinces after the other and says how
+far the times are off on the roads there, with the speeds as they go into the file:
+
+| 24 December 2026, all ways of the stretch in the file | Stretches | Class × limit average | Learned |
+|---|---:|---:|---:|
+| Motorways, trunk roads | 6,553 | 8.6 % | 7.8 % |
+| Others | 3,948 | 12.5 % | 7.8 % |
+
+(Sum of the errors in time by the sum of the times. The learned speeds stop at the limit, the average doesn't.)
 
 Zeeland, Groningen, Gelderland and the number plate cameras are never learned from: `apps/truth` judges there.
 
