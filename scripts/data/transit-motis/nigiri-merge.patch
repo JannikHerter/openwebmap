@@ -415,13 +415,14 @@ index af53b4f..cad91a8 100644
 +}
 diff --git a/test/rt/merged_copy_update_test.cc b/test/rt/merged_copy_update_test.cc
 new file mode 100644
-index 0000000..f700626
+index 0000000..817b45c
 --- /dev/null
 +++ b/test/rt/merged_copy_update_test.cc
-@@ -0,0 +1,173 @@
+@@ -0,0 +1,184 @@
 +#include "gtest/gtest.h"
 +
 +#include <cstdlib>
++#include <ostream>
 +
 +#include "fmt/core.h"
 +
@@ -493,6 +494,15 @@ index 0000000..f700626
 +  std::vector<int> delays_;  // S1 dep, S2 arr, S2 dep, S3 arr, S3 dep, S4 arr
 +  std::vector<std::string> stops_;
 +  friend bool operator==(result const&, result const&) = default;
++  friend std::ostream& operator<<(std::ostream& out, result const& r) {
++    for (auto const d : r.delays_) {
++      out << d << " ";
++    }
++    for (auto const& s : r.stops_) {
++      out << " " << s;
++    }
++    return out;
++  }
 +};
 +
 +// What an update of feed b does to the tram, of which feed `keep`'s copy stays.
@@ -572,8 +582,9 @@ index 0000000..f700626
 +                            {"UNKNOWN", std::nullopt, kDep, 8},
 +                            {"S2_b", std::nullopt, kDep, 3}}))
 +        << keep;
-+    // No data from the third stop on
-+    EXPECT_EQ((result{{0, 0, 3, 0, 0, 0}, stops_of(keep)}),
++    // No data from the third stop on. It can't be left before the tram gets
++    // there: 09:05 instead of 09:04.
++    EXPECT_EQ((result{{0, 0, 3, 1, 1, 0}, stops_of(keep)}),
 +              update(keep, {{"S2_b", std::nullopt, kDep, 3},
 +                            {.stop_id_ = "S3_b",
 +                             .ev_type_ = kDep,
