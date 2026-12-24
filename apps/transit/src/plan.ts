@@ -331,7 +331,7 @@ async function planLongWalks(
     otherStart: AccessSide[];
     otherDest: AccessSide[];
     exits?: StationExits;
-    /** Called when the searches start: how long they may take (ms). */
+    /** Called when the searches start: until when they may take (epoch ms). */
     begin: () => number;
   },
   signal: AbortSignal,
@@ -344,8 +344,7 @@ async function planLongWalks(
   ]);
   signal.throwIfAborted();
   const page = pageOf(res, q.query);
-  // (without any trip the apps ask for 45 min on foot themselves)
-  if (!page || !res.itineraries.length) return res;
+  if (!page) return res;
   const start = [walkSide(walkFrom), ...q.otherStart];
   const dest = [walkSide(walkTo, q.exits), ...q.otherDest];
   const pre = mergeOffsets(start);
@@ -366,9 +365,11 @@ async function planLongWalks(
         [nearFrom, farTo],
       ]
     : [[fromOffsets, toOffsets]];
-  const until = Date.now() + q.begin();
+  const until = q.begin();
   // one change more than the page's trips: a walk is rarely worth it for a trip with even more
-  const maxTransfers = Math.max(...res.itineraries.map((it) => it.transfers)) + 1;
+  const maxTransfers = res.itineraries.length
+    ? Math.max(...res.itineraries.map((it) => it.transfers)) + 1
+    : undefined;
   const search = async (time: Page) => {
     const timeoutS = Math.max(1, Math.ceil((until - Date.now()) / 1000));
     const found = await Promise.all(
@@ -698,7 +699,7 @@ export async function plan(
           ...(deps.stationExits ? { exits: deps.stationExits } : {}),
           begin: () => {
             begun = true;
-            return LONG_WALK_MS - (Date.now() - asked);
+            return asked + LONG_WALK_MS;
           },
         },
         stopped,
