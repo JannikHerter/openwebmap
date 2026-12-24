@@ -11,10 +11,10 @@ Minimum Android 8.0 (API 26), built against Android 17 (API 37).
 
 ```
 app/src/main/java/org/openwebmap/app
-  core/        plain Kotlin, no Android classes: ports of the web app's modules
+  core/        plain Kotlin, no Android classes: ports of the web app's modules, and what both share in Rust
     geo/         distances, snapping to a line, polylines, the region
     api/         Http (the one I/O seam), Geocoder, Router (Valhalla), TrafficApi
-    nav/         NavigationSession (progress, voice prompts, rerouting, live traffic)
+    nav/         NavigationSession (does what the shared rules of a drive say), Drive (asks them)
     text/        formatting, incoming links (geo:, google.navigation:, shared text)
     model/       Place, Route, TrafficEvent, saved places
   data/        Settings (SharedPreferences), PlaceStore (JSON file), OkHttp client, strings
@@ -28,9 +28,10 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
 ```
 
 - **`core/` follows the web app file by file.** Each file's header names the TypeScript
-  module it ports. A change to search ranking, to when an instruction is spoken, to
-  rerouting or to the live-traffic checks belongs in both; the unit tests are ports of the
-  web tests and tell a port that drifted.
+  module it ports. A change to search ranking, to requests or to the words of an instruction
+  belongs in both; the unit tests are ports of the web tests and tell a port that drifted.
+  When something is said, when a new route is asked for and which way is worth taking is
+  decided once for both, in Rust ([shared logic](development.md#shared-logic-engine)).
 - **Car alternatives are our own.** Valhalla answers one route when a departure time is sent
   (`date_time`), which both apps do for live traffic; `core/api/Alternatives.kt` (a port of the
   web app's `directions/alternatives.ts`, see [architecture.md](architecture.md)) asks again

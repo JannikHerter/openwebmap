@@ -43,7 +43,7 @@ apps/transit             Public transport plans (/api/transit/v6/plan, Node + Ho
                          Tours start and hikes by public transport (Stages of hiking routes).
 apps/android             Android app with Android Auto (Kotlin, Compose, MapLibre Native; ADR 0013):
                          a second client of the gateway. `core/` ports the web app's search,
-                         routing, traffic and navigation logic; docs/android.md.
+                         routing and traffic logic; docs/android.md.
 engine/                  Rust that apps and server share. `owm-core`: logic that both apps need (opening hours,
                          the rules of a drive), behind `owm-ffi`, WebAssembly in the web app and a native library in the
                          Android app; their builds compile it (build.sh, ADR 0025). `owm-store` reads packs,

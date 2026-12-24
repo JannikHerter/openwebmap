@@ -1,5 +1,5 @@
-//! The rules of both old copies: the web app's progress.test.ts and traffic.test.ts, the Android
-//! app's ProgressTest, TrafficAheadTest and the parts of NavigationSessionTest without a router.
+//! The rules of a drive without a router: with one, Android's NavigationSessionTest and the web
+//! app's src/nav/*.app.test.ts.
 
 use super::super::route::Maneuver;
 use super::*;
