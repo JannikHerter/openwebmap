@@ -207,10 +207,10 @@ class AlongRouteTest {
     @Test
     fun `a driver gets the next ones, and those far ahead only when there are few`() = runTest {
         val far = listOf(LngLat(7.0, 45.0), LngLat(7.0, 50.0))
-        // one after 5 km, and one after 500 km when the line goes that far
+        // one after 5 km, and of a line that goes farther only the one after 500 km
         http.on("/api/search/along") { r ->
             val end = org.openwebmap.app.core.geo.decodePolyline(r.param("line")!!, 5).last()
-            answer(*listOfNotNull("Next" to LngLat(7.0, 45.05), ("Far" to LngLat(7.0, 49.5)).takeIf { end.lat > 49.9 }).toTypedArray())
+            answer(if (end.lat > 49.9) "Far" to LngLat(7.0, 49.5) else "Next" to LngLat(7.0, 45.05))
         }
         suspend fun names(enough: Int) = searchNextAlongRoute(geocoder, far, FUEL, 0.0, enough).places.map { it.place.name }
         assertEquals(listOf("Next"), names(enough = 1))

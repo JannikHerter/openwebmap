@@ -136,20 +136,21 @@ suspend fun searchAlongRoute(
 private const val NEXT_M = 100_000.0
 
 /**
- * For a driver, who sees only the first few: what comes in the next 100 km, and only when that is
- * fewer than `enough` what comes after it. (Spread over a long route, the next one would be missing.)
+ * For a driver, who sees only the first few: what comes in the next 100 km, and when that is fewer
+ * than `enough` also what comes after it. (Spread over a long route, the next one could be missing.)
  */
 suspend fun searchNextAlongRoute(
     geocoder: Geocoder, shape: List<LngLat>, query: AlongQuery, aheadOfM: Double, enough: Int, carChargersOnly: Boolean = false,
 ): AlongAnswer {
     val cum = cumulative(shape)
     val toM = aheadOfM + NEXT_M
-    if (toM < cum.last()) {
-        val next = shape.take(cum.indexOfFirst { it >= toM }) + pointAlong(shape, cum, toM).point
-        val found = searchAlongRoute(geocoder, next, query, aheadOfM, carChargersOnly)
-        if (found.places.size >= enough) return found
-    }
-    return searchAlongRoute(geocoder, shape, query, aheadOfM, carChargersOnly)
+    if (toM >= cum.last()) return searchAlongRoute(geocoder, shape, query, aheadOfM, carChargersOnly)
+    val next = shape.take(cum.indexOfFirst { it >= toM }) + pointAlong(shape, cum, toM).point
+    val found = searchAlongRoute(geocoder, next, query, aheadOfM, carChargersOnly)
+    if (found.places.size >= enough) return found
+    val rest = searchAlongRoute(geocoder, shape, query, toM, carChargersOnly)
+    val seen = found.places.mapTo(HashSet()) { it.place.id }
+    return AlongAnswer(found.places + rest.places.filter { it.place.id !in seen }, found.total + rest.total, found.complete && rest.complete)
 }
 
 /**
