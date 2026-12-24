@@ -385,6 +385,38 @@ describe("answers come from stored facts only", () => {
     db.close();
   });
 
+  it("proves a price by a line that names the dish, and reads no more menus than it can", () => {
+    const db = new Store(":memory:", true);
+    db.setMeta("area", "[9.9,48.3,10.1,48.5]");
+    const menus: Array<[string, Dish[]]> = [
+      // (the line behind it is the next dish)
+      ["n1", [dish("Kleiner Salat", 7, { text: "Kleiner Salat Suppe des Tages" })]],
+      ["n2", [dish("Tagessuppe", 6), dish("Burger mit Salat, Tomate", 8)]],
+      ["n3", [dish("Käsespätzle als Beilage", 4), dish("Käsespätzle", 14)]],
+    ];
+    const add = (id: string, dishes: Dish[], lon = 10) =>
+      db.add({ id, lon, lat: 48.4, tags: { amenity: "restaurant", name: id } }, [], dishes);
+    for (const [id, dishes] of menus) add(id, dishes);
+    const stop = { find: ["amenity=restaurant"], traits: [], nearby: [] };
+    const answer = (dish: string[], max: number) => {
+      const stops = [{ ...stop, dish, price: { max, of: "main" as const } }];
+      const query = { stops, where: { kind: "map" as const }, notUnderstood: [] };
+      return new Engine(db).answer({ query, around: [10, 48.4] }, clock).stops[0];
+    };
+    const fits = (word: string, max: number) => answer([word], max)?.fits.map((p) => p.id);
+    expect(fits("Suppe", 9)).toEqual(["n2"]);
+    expect(fits("Salat", 9)).toEqual(["n1"]);
+    expect(fits("Käsespätzle", 10)).toEqual([]);
+    expect(fits("Käsespätzle", 15)).toEqual(["n3"]);
+    // 160 menus of 1,000 lines against eight dishes are too much for one request
+    const long = Array.from({ length: 1000 }, (_, i) => dish(`Gericht ${i}`, 9));
+    for (let i = 0; i < 160; i++) add(`w${i}`, long, 10.01);
+    const all = Array.from({ length: 8 }, (_, i) => `Speise ${i}`);
+    expect(answer(all, 9)?.looked).toBeLessThan(160);
+    expect(answer(["Speise"], 9)?.looked).toBe(163);
+    db.close();
+  });
+
   it("looks at everything in reach of a day out by train, the nearest first", () => {
     const db = new Store(":memory:", true);
     db.setMeta("area", "[5,50,8,52]");

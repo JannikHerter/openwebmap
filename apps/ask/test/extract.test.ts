@@ -379,6 +379,7 @@ Gutschein 50,00 €`,
       ],
       ...["Zu den Steaks gibt es auch Pommes (+ 2,50 €)", "Käse gegen einen Aufpreis von 2,00 €"],
       ...["Pizza sans gluten supplément 2,00 €"],
+      ...["vegane Pizza zuzügl. 2,00 €", "Pizza glutenfrei plus 3,00 €", "mit Käse 1,50 € mehr"],
     ];
     const dishes = extractMenu(doc(["Speisekarte", ...lines, ...added].join("\n")));
     expect(dishes.map((d) => d.price)).toEqual([9.5, 12, 8, 5]);
@@ -856,6 +857,7 @@ describe("whose website is it", () => {
     const house = "https://hirsch.example/hotels/hotel-ulm";
     expect(dishes(`${house}/restaurants`, `${house}/piano-bar`)).toBe(0);
     expect(dishes(`${house}/restaurants`, `${house}/restaurants/karte-bar.pdf`)).toBe(0);
+    expect(dishes(`${house}/panorama`, `${house}/piano-bar`)).toBe(0);
     const all = ["ulm", "ulm/index.html", "ulm/home", "ulm/panorama"];
     for (const link of all)
       expect(dishes(`https://hirsch.example/${link}`, "https://hirsch.example/ulm/karte")).toBe(4);

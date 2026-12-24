@@ -243,6 +243,7 @@ export const CUISINES: Array<[values: string, phrases: string]> = [
   ["italian,pizza", "italiener|italienisch|italian|italiaans|italiaan|italien|italienne"],
   ["chinese", "chinese|chinesisch|chinees|chinois"],
   ["japanese,sushi", "japaner|japanisch|japanese|japans|japonais"],
+  ["indonesian", "indonesier|indonesisch|indonesian|indonésien|indonésienne|rijsttafel"],
   ["indian", "inder|indisch|indian|indiaas|indien"],
   ["thai", "thailänder|thai|thaï|thailändisch|thais|thaïlandais"],
   ["vietnamese", "vietnamese|vietnamesisch|vietnamees|vietnamien"],
@@ -293,7 +294,7 @@ export const DISHES: Array<[also: string, phrases: string]> = [
   ["schnitzel", "schnitzel"],
   ["fish and chips", "fish and chips"],
   ["fish", "fisch|vis eten|poisson"],
-  ["friture|fries|chips", "pommes|pommes frites|friet|frites|patat|french fries"],
+  ["friture|fries|frites", "pommes|pommes frites|friet|frites|patat|french fries"],
   ["pancake|crepe", "pfannkuchen|pannenkoek|pannenkoeken|pancake|pancakes"],
   ["crepe", "crêpe|crêpes"],
   ["waffle", "waffel|waffeln|waffle|waffles|wafel|wafels|gaufre|gaufres"],
@@ -503,7 +504,10 @@ export const TODAY_PARTS = new Set(
 );
 
 export const PRICED: Array<[AskPrice["of"], string]> = [
-  ["coffee", "kaffee|coffee|koffie|café|cappuccino|espresso"],
+  [
+    "coffee",
+    "kaffee|coffee|koffie|café|cappuccino|espresso|milchkaffee|latte macchiato|latte|café au lait|koffie verkeerd|flat white",
+  ],
   ["entry", "eintritt|entry|admission|entree|entrée|museum|schwimmbad|zoo"],
 ];
 
@@ -532,6 +536,7 @@ export const STOP =
   "|naar het|naar de|naar een|goedemiddag|goedemorgen|goedenavond|aub|alsjeblieft|graag een|svp|s il vous plaît|bonsoir|good morning|good afternoon|urgently" +
   "|krieg|krieg ich|bekommen|bekomm|wär|wäre|wären|darf|dürfen|machen|mach|kannst|ins|erst|erstmal|zuerst|gutem|schönem|schönen|sich|sie|er|ihr|unser|unsere|unserem|unseren|zusammen|zu zweit|sitzen|frisch|kaufen|holen|besuchen|hallo|hi|danke|nem|ner|nen|ne|n|s|gut unterhalten|unterhalten" +
   "|thats|whats|wheres|theres|wollen|wenns|m|re|ve|t|too|one|ones|anywhere|anything|something|this|these|if|when|grab|sit|take|visit|our|your|first|so|just a cup of|cup of|or less|see|hello|thanks|fresh" +
+  "|hauptgericht|hauptgerichte|hauptspeise|main course|main courses|main dish|hoofdgerecht|hoofdgerechten|plat principal" +
   "|één|ergens|iemand|mag|mogen|kunnen|onze|vers|verse|eerst|bezoeken|hallo" +
   "|voudrait|voudrions|voir|par|aller|visiter|quelque part|frais|fraîche|notre|nos|bonjour|merci" +
   "|where|what|which|who|how|is|are|there|can|could|i|we|me|us|my|a|an|the|to|for|of|and|or|with|some|any|that|has|have|having|please|find|show|looking|look|want|need|would|like|get|good|great|nice|best|decent|place|places|spot|spots|somewhere|somebody|on|do|does|takes|allows|offer|prendre|you|it|its|be|go|serves|sells|sell|serve|serving|offers|also|still|just|from|by|at|allowed|friendly|shop|store|option|options|buy" +

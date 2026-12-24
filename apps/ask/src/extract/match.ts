@@ -166,15 +166,20 @@ export function isBranch(place: Place, near: Near = {}): boolean {
 
 const linkOf = (place: Place) => place.tags.website ?? place.tags["contact:website"] ?? "";
 const partsOf = (address: string) => readable(new URL(address).pathname).split("/").filter(Boolean);
-/** The map's link; without the end of "…/ulm/index.html", or "…/ulm/hirsch" of "Gasthof Hirsch". */
-function ownParts(place: Place): string[] {
+/**
+ * The map's link; without the end of "…/ulm/index.html", or "…/ulm/hirsch" of "Gasthof Hirsch".
+ * But "…/hotel-ulm/panorama" is one of several in that hotel.
+ */
+function ownParts(place: Place, city: string): string[] {
   const link = linkOf(place);
   const parts = URL.canParse(link) ? partsOf(link) : [];
   const last = fold(parts.at(-1) ?? "").replace(/\.\w+$/, "");
-  const named = last.length > 3 && fold(place.tags.name ?? "").includes(last);
-  const says = named
-    ? !/^(restaurants?|bars?|cafes?|hotels?)$/.test(last)
-    : /^(index|home|start|startseite|default)$/.test(last);
+  const named =
+    last.length > 3 &&
+    fold(place.tags.name ?? "").includes(last) &&
+    !/^(restaurants?|bars?|cafes?|hotels?)$/.test(last) &&
+    fold(parts.at(-2) ?? "") === fold(city);
+  const says = named || /^(index|home|start|startseite|default)$/.test(last);
   return says && parts.length > 1 ? parts.slice(0, -1) : parts;
 }
 /**
@@ -182,14 +187,14 @@ function ownParts(place: Place): string[] {
  * another.
  */
 function isPart(place: Place, city: string): boolean {
-  const parts = ownParts(place);
+  const parts = ownParts(place, city);
   return parts.slice(0, -1).some((p) => hasTown(p, city)) && !hasTown(parts.at(-1) ?? "", city);
 }
 
 /** "burger.example/ulm", and what is below it. */
 function isOwnPage(place: Place, url: string, city: string): boolean {
   if (isPart(place, city)) return false;
-  const [parts, own] = [partsOf(url), ownParts(place)];
+  const [parts, own] = [partsOf(url), ownParts(place, city)];
   if (hasTown(pageOf(url).split("/")[0] ?? "", city) || hasTown(parts.at(-1) ?? "", city))
     return true;
   return hasTown(own.at(-1) ?? "", city) && own.every((p, i) => parts[i] === p);

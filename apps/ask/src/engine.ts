@@ -206,17 +206,35 @@ const MADE_WITH =
   /(?<!\p{L})(pizza[- ]?|(curry|burger|kebab|döner|steak|salat|suppen|nudel)-?)(wurst|brot|brötchen|so(ß|ss)e|sauce|gewürz|teig|dressing|mayo|ketchup)\p{L}*|(?<!\p{L})steak ?(house)?[- ]?(pommes|fries)(?!\p{L})|(?<!\p{L})curry([- ]\p{L}+)?[- ](wurst|sausage|butter|dip|dressing|so(ß|ss)e|sauce|mayo|ketchup)\p{L}*/giu;
 /** Whether a text names the dish. */
 function serves(text: string, dish: string): boolean {
-  const food = text.replace(LOOKALIKE, " ");
-  const whole = dish.replace(MADE_WITH, "") !== dish;
-  return speaks(words(whole ? food : food.replace(MADE_WITH, " ")), dish);
+  const whole = remember(WHOLE, dish, () => dish.replace(MADE_WITH, "") !== dish);
+  const [food, plain] = remember(FOOD, text, () => {
+    const food = text.replace(LOOKALIKE, " ");
+    return [words(food), words(food.replace(MADE_WITH, " "))] as const;
+  });
+  return speaks(whole ? food : plain, dish);
+}
+/** The same few menus are read again for every stop and every dish of a request. */
+const FOOD = new Map<string, readonly [string, string]>();
+const WHOLE = new Map<string, boolean>();
+function remember<T>(known: Map<string, T>, key: string, read: () => T): T {
+  const old = known.get(key);
+  if (old !== undefined) return old;
+  if (known.size >= 20_000) known.clear();
+  const value = read();
+  known.set(key, value);
+  return value;
 }
 const hasDish = (d: Dish, dish: string[]) => dish.some((w) => serves(`${d.name} ${d.text}`, w));
+/** What a line is, without what comes with it: "Burger mit Salat, Tomate" is a burger. */
+const headOf = (name: string) =>
+  name.split(/\s(?:mit|with|met|avec|dazu)\s|\s[-–]\s|(?<=\p{L}{3}),\s/iu)[0] ?? name;
 
 /** Called that, rather than served with it; not the children's portion if there is another. */
 function withDish(menu: Dish[], dish: string[]): Dish[] {
   const all = menu.filter((d) => hasDish(d, dish));
   const named = all.filter((d) => dish.some((w) => serves(d.name, w)));
-  const list = named.length ? named : all;
+  const heads = named.filter((d) => dish.some((w) => serves(headOf(d.name), w)));
+  const list = [heads, named, all].find((l) => l.length) ?? all;
   const grown = list.filter((d) => d.course !== "kids" && d.course !== "side");
   return grown.length ? grown : list;
 }
@@ -268,6 +286,9 @@ const SORTS: Array<[TraitId[], (d: Dish) => boolean]> = [
 ];
 /** So many (or so large a share) have to fit the budget: one soup doesn't make a place cheap. */
 const ENOUGH = 3;
+
+const SIDES = /^(salat|salad|sla$|pommes|frites|fries|reis$|rice|rijst|riz$|brot$|bread|pain$)/i;
+const AS_SIDE = /(?<!\p{L})(als|as a|comme) (beilage|side|bijgerecht|accompagnement)/iu;
 
 function checkPrice(place: Known, price: AskPrice, stop: AskStop, now: Date): Says {
   if (price.of === "entry") {
@@ -322,7 +343,13 @@ function checkPrice(place: Known, price: AskPrice, stop: AskStop, now: Date): Sa
   const dish = stop.dish;
   if (dish?.length) {
     // (what children pay isn't the price for everyone)
-    const some = withDish(menu, dish).filter((d) => d.course !== "kids");
+    // (nor is what another line costs, or a burger with some salad: the proof has to name the dish)
+    const some = withDish(menu, dish).filter(
+      (d) =>
+        d.course !== "kids" &&
+        !AS_SIDE.test(d.name) &&
+        dish.some((w) => serves(SIDES.test(w) ? headOf(d.name) : `${d.name} ${d.quote}`, w)),
+    );
     if (!some.length) return { verdict: "unknown" };
     only((d) => some.includes(d), menu);
   }
@@ -530,6 +557,8 @@ interface Work {
  * way or an outline they are held against, and how many of the nearest are looked at.
  */
 const SHARE: Share = { spots: 200_000, parts: 5_000_000, places: 10_000 };
+/** And how many lines of menus are held against a dish, shared by the stops. */
+const MENU_LINES = 1_200_000;
 /** Looking up one kind in one square is as much work as so many distances. */
 const A_LOOK = 20;
 interface Share {
@@ -905,6 +934,7 @@ export class Engine {
       order: number;
     }> = [];
     let looked = 0;
+    let lines = MENU_LINES / request.query.stops.length;
     const { sort } = request.query;
     // an hour by train away everything is in reach: what is known for something comes first
     const trip = !!where.stops && !sort;
@@ -913,11 +943,14 @@ export class Engine {
       if (before.some((b) => p.id === b.id || isTwin(p, b))) continue;
       if (notNames.some((n) => called(p, n))) continue;
       if (notKinds.length && kindsOf(p.tags).some((k) => notKinds.includes(k))) continue;
+      // (the nearest come first: the answer says how many were looked at)
+      if (lines <= 0) break;
       looked++;
       // another cuisine isn't "closest", it is something else
       if (stop.cuisine?.length && checkCuisine(p, stop.cuisine).verdict === "no") continue;
       if (stop.not?.cuisine && checkCuisine(p, stop.not.cuisine).verdict === "yes") continue;
       const checks = look.checks(stop, p, () => this.checks(look.known(p), stop, clock, look));
+      if (stop.dish) lines -= look.known(p).dishes.length * stop.dish.length;
       const price = checks.find((c) => c.wish.type === "price")?.detail?.price;
       found.push({
         // Overture's kinds are often wrong (a perfumery as a florist): those after OSM's; and

@@ -885,9 +885,13 @@ function isOtherDay(groups: Piece[][], all: Piece[], k: number, lexicon: Lexicon
   const fed = MEALS.has(has(rest[what], "trait")?.id as TraitId);
   const said = group.flatMap((q) => q.words);
   // "ein Café, das samstags offen ist und sonntags Brunch hat": the same café, on both days
+  // ("Bar mit Terrasse heute Abend und morgen Frühstück" are two)
   const same = said.some((w) => /^(mit|with|met|avec)$/.test(w.text) || OPEN.test(w.text));
   const place = group.flatMap((q) => has(q, "kind")?.find ?? []);
-  if (fed && same && place.length && place.join() !== W.EATING.join()) return false;
+  const own = [group.map(dayOf).find((d) => !!d), dayOf(rest[when] as Piece)];
+  const always = own.every((d) => !!d && d !== "today" && d !== "tomorrow");
+  if (fed && same && always && place.some((f) => FOODISH.has(f) || STAYS.test(f)))
+    if (place.join() !== W.EATING.join()) return false;
   // ("Restaurant heute Abend, danach eine Bar, morgen Frühstück": the bar is today's too)
   const before = groups
     .flat()
@@ -896,7 +900,7 @@ function isOtherDay(groups: Piece[][], all: Piece[], k: number, lexicon: Lexicon
   if (before) return before !== dayOf(rest[when] as Piece);
   // ("Museum und morgen Frühstück": nobody has breakfast at a museum)
   const elsewhere = fed && place.length > 0 && !place.some((f) => FOODISH.has(f) || STAYS.test(f));
-  const kind = !!has(rest[what], "kind") || elsewhere;
+  const kind = !!has(rest[what], "kind") || elsewhere || (fed && groups.length > 1);
   return (and || groups.length > 1) && when < what && (group.some(isMealOf) || kind);
 }
 const OPEN = /^(offen|geoffnet|open|opens|geopend|ouverte?s?|opened)$/;
@@ -1698,7 +1702,7 @@ function readStop(
     }
     if (day) {
       // "morgen früh" is tomorrow, "Sonntagmorgen" and "am Morgen" are not
-      const joined = !!has(parts[i - 1], "day");
+      const joined = !!has(parts[i - 1], "day") && !p.words[0]?.comma;
       if (time.day && day.day === "tomorrow" && joined) time.at ??= "09:00";
       // "Saturday and Sunday": a place is only asked about one
       else if (time.day && time.day !== day.day) left.push(rawOf([p]));
@@ -1731,6 +1735,14 @@ function readStop(
       continue;
     }
     if (has(p, "warm")) {
+      // "somewhere warm to sit"
+      if (
+        /^(somewhere|place|ergens|irgendwo|endroit)$/.test(parts[i - 1]?.words.at(-1)?.text ?? "")
+      )
+        if (word === "warm") {
+          left.push(rawOf([p]));
+          continue;
+        }
       // "warme Kleidung"
       if (has(next, "kind") && !cooks(has(next, "kind")?.find ?? [])) {
         left.push(rawOf([p]));
@@ -2298,6 +2310,14 @@ function readSpoken(
     if (day && !groups[i]?.some(saysDay)) s.time = onDay(s.time, day);
   }
 
+  // ("and breakfast tomorrow?" after a museum isn't about that museum, "with breakfast" is)
+  const breakfast = first.traits.some((t) => !t.not && /^(breakfast|brunch)$/.test(t.id));
+  const fedThere = before.some((f) => FOODISH.has(f) || STAYS.test(f));
+  const elsewhere =
+    breakfast &&
+    before.length > 0 &&
+    !fedThere &&
+    !/(^| )(mit|with|met|avec|wo|where|waar|there|dort|daar)( |$)/.test(talk);
   // "vegan" after a café is about the café, what it says to look for is only our guess
   const named = kind || first.name || first.cuisine || first.dish || first.time?.kitchen;
   const guessed = !named && before.some((f) => W.EATING.includes(f) || STAYS.test(f));
@@ -2342,7 +2362,7 @@ function readSpoken(
         all.some(saysDay),
         clock,
         isToo(all),
-        all.some((p) => has(p, "kind")?.find.join() === W.EATING.join()),
+        elsewhere || all.some((p) => has(p, "kind")?.find.join() === W.EATING.join()),
         rawOf(all),
       ),
       left,
@@ -2487,14 +2507,17 @@ function onDay({ at, ...rest }: Partial<AskTime> = {}, day: AskTime["day"]): Ask
 }
 const saysDay = (p: Piece) => !!has(p, "day") || !!has(p, "now") || !!has(p, "part")?.today;
 
-/** The earlier time with the new one: "und um 20 Uhr?" keeps the day, not when it was to end. */
-function mergeTime(old: AskTime | undefined, more: AskTime, day: boolean): AskTime {
-  // ("tonight at 8", "and tomorrow?": at eight)
-  const at = more.at ?? (old?.at !== "now" ? old?.at : undefined);
-  const kitchen = more.kitchen || old?.kitchen;
+/**
+ * The earlier time with the new one: "und um 20 Uhr?" keeps the day, not when it was to end.
+ * `same`: nothing new is looked for.
+ */
+function mergeTime(old: AskTime | undefined, more: AskTime, day: boolean, same: boolean): AskTime {
   if (!old) return more;
-  if (day && more.day !== old.day)
-    return { ...more, ...(at ? { at } : {}), ...(kitchen ? { kitchen } : {}) };
+  if (day && more.day !== old.day) {
+    // ("tonight at 8", "and tomorrow?": at eight; "and a museum tomorrow?" isn't)
+    if (!same || more.at || more.until || old.at === "now") return more;
+    return { ...old, ...more };
+  }
   // ("and is it open?" about Friday is about Friday)
   if (!day && more.at === "now") return { ...old, ...(more.kitchen ? { kitchen: true } : {}) };
   const { until, ...rest } = old;
@@ -2534,13 +2557,14 @@ function merge(
   const { than: _then, back: was, ...before } = previous;
   const at = previous.stops.length - 1;
   const old = previous.stops[at] as AskStop;
-  let time = more.time && mergeTime(old.time, more.time, day);
+  const alone = !more.find.length && !more.traits.some((t) => MEALS.has(t.id));
+  let time = more.time && mergeTime(old.time, more.time, day, alone);
   // "heute bis 10 Uhr" after an evening at eight: nobody means until the next morning
   if (more.time?.until && !more.time.at && time?.at && time.at !== "now")
     if (wrongEnd(time.at, clock)) {
       const { until, optional: _too, ...rest } = more.time;
       left.push(clock.said.find((s) => s.as === "until")?.text ?? until);
-      time = mergeTime(old.time, rest, day);
+      time = mergeTime(old.time, rest, day, alone);
     }
   const aim = where ?? previous.where;
   // ("Restaurant heute Abend", "und ein Hotel": that isn't about its hours)

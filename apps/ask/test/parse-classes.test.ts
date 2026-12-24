@@ -1301,6 +1301,15 @@ it("gives the day behind a 'then' to that stop, unless it can be the whole outin
     ...["Italian tonight and then a bar and brunch tomorrow"],
   ])
     expect(days(question), question).toEqual(["today 19:00", "today", "tomorrow"]);
+  // a bar with something is still another place than tomorrow's breakfast
+  for (const question of [
+    ...["Museum mit Kindern heute, morgen Frühstück", "museum with kids today, tomorrow brunch"],
+    ...["Café mit WLAN heute, morgen Brunch"],
+  ])
+    expect(days(question), question).toEqual(["today", "tomorrow"]);
+  expect(days("Bar mit Livemusik heute Abend und morgen Frühstück")).toEqual([
+    ...["today 19:00", "tomorrow"],
+  ]);
   // one place on two days can't be asked for
   for (const question of [
     ...["ein Café, das am Samstag offen ist und am Sonntag Brunch hat"],
@@ -1317,7 +1326,36 @@ it("keeps the hour in a follow-up about another day or the same evening", () => 
   expect(sure("und morgen?", "Italiener heute um 20 Uhr")?.time).toEqual({
     ...{ day: "tomorrow", at: "20:00" },
   });
+  // (another sort of place, or another meal, has its own hour)
+  for (const [question, before, day] of [
+    ["und ein Museum am Sonntag?", "Restaurant heute um 20 Uhr", "su"],
+    ["und morgen Frühstück?", "Restaurant heute Abend", "tomorrow"],
+    ["and for Sunday brunch?", "dinner at 7", "su"],
+    ["et une boulangerie demain ?", "restaurant ce soir", "tomorrow"],
+    ["en morgen ontbijt?", "restaurant vanavond", "tomorrow"],
+  ])
+    expect(sure(question as string, before)?.time, question).toEqual({ day });
+  for (const [question, before] of [
+    ["und morgen Frühstück?", "Museum heute"],
+    ["and brunch on Sunday?", "cinema tonight"],
+  ])
+    expect(sure(question as string, before)?.find, question).toContain("amenity=restaurant");
+  expect(sure("und morgen?", "Restaurant heute bis 22 Uhr")?.time?.until).toBe("22:00");
   expect(sure("and tomorrow?", "restaurant open now")?.time).toEqual({ day: "tomorrow" });
   expect(sure("restaurant ouvert dans moins de 2 heures")).toBeUndefined();
   expect(sure("beer garden under €15")?.price?.max).toBe(15);
+});
+
+it("knows whose 'Indisch' it is, and where a name ends before the price", () => {
+  expect(sure("waar kan ik Indisch eten")?.cuisine).toEqual(["indonesian"]);
+  expect(sure("wo kann ich indisch essen")?.cuisine).toEqual(["indian"]);
+  for (const question of [
+    "Restaurant in Ulm, Hauptgericht unter 15 €",
+    "restaurant in Ulm, main course under €15",
+  ]) {
+    const { query, left } = parseRules(question, undefined, lexicon);
+    expect(left, question).toEqual([]);
+    expect(query?.where, question).toEqual({ kind: "place", text: "Ulm" });
+  }
+  expect(sure("somewhere warm to sit until 6pm")).toBeUndefined();
 });

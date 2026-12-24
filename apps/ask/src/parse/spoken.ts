@@ -77,6 +77,10 @@ const FREE_OF = /(?<!\p{L})(dog|child|kid|music|smoke)s?-free(?!\p{L})/giu;
 const LESS_THAN =
   /(?<!\p{L})(?:[àa]|dans|en) moins (?:de |d['’])(?:une|deux|trois|\d+)(?: ?h| heures?)(?![\p{L}\d])(?!\s+(?:en|à|a|de (?:train|route|voiture|marche|vélo|bus|trajet))(?!\p{L}))/iu;
 
+const DUTCH =
+  /(?<!\p{L})(waar|ik|een|het|eten|voor|met|naar|vanavond|morgen om|onder de)(?!\p{L})/iu;
+const NOTHING = /(?!)/g;
+
 export interface Spoken {
   text: string;
   /** An hour in words that nobody can place: "restaurant at seven". */
@@ -153,6 +157,11 @@ export function spokenOut(question: string): Spoken {
     .replace(/(?<!\p{L})bei (?:dem|der|denen) (?=(?:man|es|ich|wir)(?!\p{L}))/giu, "wo ")
     .replace(/(?<!\p{L})een uur of (?=\p{L}|\d)/giu, "")
     .replace(/(minutes?|hours?)['’]s?(?= walk| drive| ride)/giu, "$1")
+    // (a Dutch "Indisch" is from Indonesia, a German one from India)
+    .replace(DUTCH.test(question) ? /(?<!\p{L})indische?(?!\p{L})/giu : NOTHING, (all: string) => {
+      said.push(["Indonesisch", all]);
+      return "Indonesisch";
+    })
     .replace(FROM_THERE, ", fußläufig erreichbar $1$2 ,")
     .replace(FRENCH, clock);
   for (const re of CLOCKS) text = text.replace(re, clock);

@@ -58,7 +58,7 @@ const COFFEE =
 const EXTRA = /^(\+|mit\b|zzgl|aufpreis|extra|portion|zusätzlich|pfand|inkl)/i;
 /** "glutenfreie Pizza Aufpreis 3 €", "Burger + 4,90 €": what is added to a price, not a price. */
 const SURCHARGE =
-  /(\+|(?<!\p{L})(auf|mehr)preis|(?<!\p{L})(zzgl|zuz[üu]glich|surcharge|suppl[ée]ment|toeslag|meerprijs)\.?)\s*(von|of|de|van)?[\s(:]*(€|eur|euro)?\s*$/iu;
+  /(\+|(?<!\p{L})(auf|mehr)preis|(?<!\p{L})(zzgl|zuz[üu]gl(ich)?|plus|aufschlag|surcharge|suppl([ée]ment)?|toeslag|meerprijs)\.?)\s*(von|of|de|van)?[\s(:]*(€|eur|euro)?\s*$/iu;
 /** What goes into a coffee isn't one: "mit Cappuccino 1,20", "verfeinern Sie Ihren Kaffee mit …". */
 const ADDED = /^(…\s*)?(\+|mit |with |aufpreis|extra )|verfeiner|\b(flavou?r|sirup|syrup)s?\b/i;
 const NOT_FOOD =
@@ -217,7 +217,11 @@ export function extractMenu(doc: Doc): Dish[] {
         gap = [];
         continue;
       }
-      const surcharge = SURCHARGE.test(line.slice(at, m.index));
+      const surcharge =
+        SURCHARGE.test(line.slice(at, m.index)) ||
+        /^\s*(€|euro?)?\s*(mehr|extra|more|en plus|aufpreis)(?!\p{L})/iu.test(
+          line.slice(m.index + m[0].length),
+        );
       const before = clean(line.slice(at, m.index));
       at = m.index + m[0].length;
       const price = Number(m[1] ?? m[3] ?? m[4]) + (/\d/.test(m[2] ?? "") ? Number(m[2]) / 100 : 0);
