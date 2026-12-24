@@ -289,6 +289,12 @@ async function codeLoaded(page: Page): Promise<void> {
         const bundled = Boolean(document.querySelector('meta[name="owm-e2e"]'));
         // The static homepage test deliberately disables JavaScript.
         if (matchMedia("(scripting: none)").matches) return { entryRan: true, bundled: false };
+        // The start file imports the entry (startApp in first-plugin.ts): the page's load event
+        // doesn't wait for that. The same module here, so it still runs once.
+        const entry = document.querySelector<HTMLLinkElement>(
+          'link[rel="modulepreload"][href^="/assets/main-"]',
+        );
+        if (bundled && entry) await import(entry.href);
         const app = window as unknown as { __owmLoadAll?: (views: boolean) => Promise<unknown> };
         if (app.__owmLoadAll) {
           await app.__owmLoadAll(first || !bundled);

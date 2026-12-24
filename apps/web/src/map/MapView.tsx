@@ -446,6 +446,11 @@ export function MapView({
     );
   }, [glReady]);
 
+  // without a map the start map would stay where it is, whatever somebody looks for
+  useEffect(() => {
+    if (failed) firstMap()?.remove();
+  }, [failed]);
+
   useEffect(() => {
     if (!glReady || !container.current) return;
     if (!protocolRegistered) {
@@ -502,8 +507,6 @@ export function MapView({
     } catch {
       // no WebGL (disabled, blocked or a broken driver): search and directions still work
       started?.remove();
-      // it would stay where it is, whatever somebody looks for
-      firstMap()?.remove();
       setFailed(true);
       void refreshRegion();
       return;
