@@ -36,6 +36,16 @@ them: a bug of ours, a rule that is too strict, a stand-in that isn't like the r
 - `src/world/rules.ts` and `people.ts` hold the rules. They compare what our services say with the
   truth and give them the time they need: a feed that is read every five minutes can't know sooner.
 
+## Drives
+
+`node packages/bottle/src/drives.ts 1-21 <folder>` writes recorded drives for comparing navigation
+code: the route as the web app reads it, a phone's position every second with where the car really
+is, and the router's answers had the app asked for a new route. One JSON-lines file per seed. The
+kinds take turns (`src/drives/kinds.ts`): missed turns, a tunnel, a road beside the motorway, two
+stops in one street. `truth` is about the first route: `onRoute` on its road in either direction,
+`alongM` on the pass the car is really on, falling while it drives back. The country has additions
+of its own (`src/drives/country.ts`), the days' country stays as it is.
+
 ## What it can't see
 
 Pixels, layout and real taps (no browser), the speed of anything, memory, and whatever the stand-in
