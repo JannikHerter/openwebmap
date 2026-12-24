@@ -201,6 +201,9 @@ export function takeClock(text: string, talked?: string): TakenClock {
       )
         h = undefined;
     }
+    // "mit Hund bis 13 Uhr" after an evening: nobody means the whole next morning
+    if (until && !out.at && talked && h !== undefined)
+      if (((minutes(clock(h)) - minutes(talked) + 1440) % 1440 || 1440) > LONG_MIN) h = undefined;
     // "12:00 - 2:00 am Bahnhof" or "12:00 - 2:00 am Near Me"
     if (m[3] === "am" && !german && /[-–]\s*$/.test(before) && CAPITAL.test(after))
       if (!/[ap]\.?m\.?\s*[-–]\s*$/i.test(before)) h = undefined;

@@ -103,6 +103,16 @@ describe("reading a question by word lists", () => {
       expect(sure(q, evening).stops[0]?.time, q).toMatchObject({ at: "20:00", until: "22:00" });
     for (const q of ["mit WLAN um 9 Uhr", "avec chien à 9 heures", "vegan um 9 Uhr"])
       expect(read(q, evening).left, q).toHaveLength(1);
+    for (const q of [
+      "bis 10 Uhr und mit Frühstück",
+      "until 10 o'clock and with breakfast",
+      "bis 11 Uhr und mit Brunch",
+      "bis 10 Uhr und Café",
+      "mit Hund bis 13 Uhr",
+      "mit Hund bis 20 Uhr",
+      "mit Hund mittags bis 2 Uhr",
+    ])
+      expect(read(q, evening).left, q).not.toEqual([]);
     expect(sure("mit Hund bis 5 Uhr", morning).stops[0]?.time?.until).toBe("17:00");
     expect(read("Brunch um 1 Uhr").left).toEqual(["1 Uhr"]);
     expect(first("Café am Morgen")?.time).toEqual({ day: "today", at: "09:00" });

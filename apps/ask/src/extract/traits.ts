@@ -176,8 +176,6 @@ const TURN =
 /** "Rollstuhlgerecht: nein", or the no in the table's next cell. */
 const THEN_NO =
   /^\P{L}*(leider\s+)?(nein|nee|non?|not|nicht|niet|pas|geen|kein(e|en|er|es)?|(?<!['’])n(?!['’](?:hésit|oubli)|\. ?(?:vereinb|abspr))|nö|nope|k\. ?a|false|falsch|faux)(?!\p{L})|^[\s:=]*0\.?\s*$/iu;
-/** "Hunde erlaubt (N)", "Hunde erlaubt = N", "Hunde erlaubt N" */
-const N_BEHIND = /^[\s[(=|/,]+(n|0)[\s\])]*$/iu;
 const ONLY_NO =
   /^\P{L}*(leider\s+)?((nein|nee|non?|not|nicht|niet|kein(e|en|er|es)?)([\s,]+\p{L}+)?\P{L}*|(n(?!°)|n[./] ?a|n\. ?v\. ?t|k\. ?a|nö|nope|false|falsch|faux)\P{L}*|[✗✘✕✖❌❎☒🚫⛔👎🗙⊗⨯☓╳🙅⛝×x–-])$|^[\s:=]*0\.?\s*$/iu;
 
@@ -207,10 +205,37 @@ const isForm = (s: string) => TICK.test(s) || (EMPTY.test(s) && FULL.test(s));
 const ONLY_BOX = /^\P{L}*([☐□⬜◻▢○◯⚪]|\[ *\]|\( *\))\P{L}*$/u;
 /** "Ja", or "Ja, gerne", and nothing else. */
 const ANSWER = /^\P{L}*((ja|yes|oui|nein|nee|no|non)(\P{L}+\p{L}+)?|[jyon])\P{L}*$/iu;
-/** A no to whatever stands above, not to a thing of its own like "No smoking". */
-const REFUSED =
-  /^\P{L}*(leider\s+)?(nein|nee|non?|n(?!°)|nö|nope|n[./] ?a|n\. ?v\. ?t|k\. ?a|false|falsch|faux)([\s,]+(sorry|danke|thanks|merci|désolée?|helaas|leider))?\P{L}*$|^[\s:=]*0\.?\s*$/iu;
-const IS_YES = /^\P{L}*(ja|yes|oui|[jyo])(?!\p{L})/iu;
+/** The words of a no to whatever stands above; "No smoking" is about a thing of its own. */
+const REFUSING = new Set(
+  "nein nee no non nö nope n na nvt ka nicht not niet pas false falsch faux 0 verboten interdit forbidden".split(
+    " ",
+  ),
+);
+const BESIDE_NO = new Set(
+  "leider sorry danke thanks thank you merci désolé désolée helaas unfortunately malheureusement erlaubt gestattet möglich vorhanden verfügbar allowed possible available permitted permis autorisé toegestaan mogelijk".split(
+    " ",
+  ),
+);
+/** "Nein, leider nicht", "N/A", "Pas possible", "(N)", "= false" and nothing else. */
+function refuses(s: string): boolean {
+  if (s.length > 60) return false;
+  const words = s
+    .toLowerCase()
+    .replace(/(?<!\p{L})(?:n[./] ?a|k\. ?a|n\. ?v\. ?t)(?!\p{L})/gu, (m) =>
+      m.replace(/\P{L}/gu, ""),
+    )
+    .match(/[\p{L}\p{N}]+/gu);
+  return (
+    !!words?.some((w) => REFUSING.has(w)) &&
+    words.every((w) => REFUSING.has(w) || BESIDE_NO.has(w)) &&
+    // ("N°")
+    !/n°/i.test(s)
+  );
+}
+const deniedBy = (s: string) => ONLY_NO.test(s) || refuses(s);
+const ONLY_TICK = /^\P{L}*[✓✔✅☑]\P{L}*$/u;
+const answers = (s: string) => ANSWER.test(s) || ONLY_TICK.test(s) || refuses(s);
+const IS_YES = /^\P{L}*(ja|yes|oui|[jyo])(?!\p{L})|^\P{L}*[✓✔✅☑]\P{L}*$/iu;
 /** "○ ja", below what it is about. */
 const BOX_FIRST = /^\s*[☐□⬜◻▢○◯⚪]\s*(ja|yes|oui|nein|nee|no|non)(?!\p{L})/iu;
 const ONLY_CROSS = /^\P{L}*[✗✘✕✖❌❎☒🚫⛔👎🗙⊗⨯☓╳🙅⛝]\P{L}*$/u;
@@ -229,7 +254,7 @@ function affirmed(yes: RegExp, s: string): RegExpExecArray | null {
     const denied =
       THEN_NO.test(after) ||
       ONLY_NO.test(after) ||
-      N_BEHIND.test(s.slice(end)) ||
+      refuses(s.slice(end)) ||
       crossed(s, m.index, end);
     if (!NEGATED.test(part) && !denied) return m;
     from = end;
@@ -270,11 +295,11 @@ export function extractTraits(doc: Doc): Fact[] {
       BOX_FIRST.test(following) ||
       ONLY_BOX.test(following) ||
       // ("Bitte wählen" may stand above them)
-      [1, 2, 3].some((k) => {
+      [1, 2, 3, 4, 5, 6].some((k) => {
         const [one = "", other = ""] = all.slice(i + k, i + k + 2);
-        const both = ANSWER.test(one) && ANSWER.test(other) && one !== other;
+        const both = answers(one) && answers(other) && one !== other;
         // two claims above their two answers
-        if (REFUSED.test(one) && REFUSED.test(other)) return true;
+        if (refuses(one) && refuses(other)) return true;
         // (a line to fill in may stand behind them)
         const short = one.replace(/[^\p{L} ]/gu, "").length < 40;
         return both && short && (k === 1 || IS_YES.test(one) || IS_YES.test(other));
@@ -291,9 +316,9 @@ export function extractTraits(doc: Doc): Fact[] {
       else {
         // the mark in a cell of its own: with a cross on either side nobody knows whose it is
         const no =
-          ONLY_NO.test(following) ||
+          deniedBy(following) ||
           // "Dogs allowed", "Chiens acceptés", "No": the same said twice, and one answer
-          ONLY_NO.test(all.slice(i + 1).find((l, k) => k > 2 || !rule.yes.test(l)) ?? "") ||
+          deniedBy(all.slice(i + 1).find((l, k) => k > 2 || !rule.yes.test(l)) ?? "") ||
           ONLY_CROSS.test(before) ||
           ONLY_BOX.test(before) ||
           nextForm ||
