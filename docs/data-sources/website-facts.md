@@ -51,15 +51,19 @@ why a contradiction is shown as "unknown" instead of picking one.
 
 ## Trying it out
 ```bash
-osmium extract -b 9.90,48.34,10.07,48.45 <region>.osm.pbf -o area.osm.pbf
-osmium export -f geojsonseq -a type,id area.osm.pbf -o osm.geojsonl
+apps/ask/scripts/extract-osm.sh <region>.osm.pbf 9.90,48.34,10.07,48.45 osm   # places, and roads for "quiet"
 ASK_USER_AGENT="<name/version (contact)>" node apps/ask/scripts/crawl.ts sites.txt crawl.jsonl
-node apps/ask/scripts/build-store.ts 9.90,48.34,10.07,48.45 osm.geojsonl overture.jsonl crawl.jsonl data/ask/ask.sqlite
+node apps/ask/scripts/build-store.ts --roads=osm/roads.geojsonl 9.90,48.34,10.07,48.45 \
+  osm/pois.geojsonl overture.jsonl crawl.jsonl data/ask/ask.sqlite
 pnpm dev:ask                                        # :8097
 OWM_ASK=http://127.0.0.1:8097 pnpm dev:web          # the web app with it
 ```
 Building the database for Ulm takes about 30 s (16,636 places, 9,300 facts, 6,900 dishes). Its files aren't in the
 repository: they hold other people's words.
+
+Without websites (`/dev/null` for a source there is none of) it answers from the map alone. That works for any region:
+101,733 places of Luxembourg take 7 s and 20 MB. `eval/scale.ts` shows how much work a question is there. A file built by an
+older version of the code isn't read: the service says so and stays off until it is built again.
 
 **After a change** to the rules, run the evals ([apps/ask/eval](../../apps/ask/eval/README.md)): the answers may not get worse, and
 `proofs.ts` lists every website proof that the questions show. Read them; no test can do that.
