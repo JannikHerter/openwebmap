@@ -412,9 +412,13 @@ openwebmap.org: 337 GB of disk, of which 323 GB can be used, 16 GB of memory wit
 
 - **Nothing lies there twice but terrain.** The graph is packed while it downloads (`setup-packed-files.sh` of 2026-12-24 or later). Before that,
   35 + 20 GB of plain files lay next to its image: the peak was ~295 GB. The basemap is slimmed while it downloads: before that, the whole one
-  (43.5 GB) lay next to the slim one, and the peak was ~260 GB. On a server that can't pack a download, Europe's graph and
-  bounds arrive plain, there is no room to pack them (55 GB more), and they go live plain: 28 GB more in use, and even more at the next update.
-  So make sure that it can: `scripts/data/packed-files.sh can data/valhalla-next` prints nothing.
+  (43.5 GB) lay next to the slim one, and the peak was ~260 GB. Whether a server can: `scripts/data/packed-files.sh can data/valhalla-next`
+  prints nothing.
+- **A plain graph fits too** (`PACK_GRAPH=0` in `infra/.env`, faster where memory is short). The 48's graph, bounds and `traffic.tar` then take 55.8 GB
+  instead of 29.4, and the graph's moment in `map` 99 GB instead of 73 _(estimate, the graph's part measured)_. With the 10 GB that every step
+  keeps free, the step needs **110 GB free**. On 2026-12-24 the server had 166 before the first update, copies of the older data included (`data/keep`):
+  43 stay free at the tightest moment, 57 once the 48 are in service. That is too little for the next monthly update: delete
+  `data/keep` (69 GB by then) before it, and it has 127, 27 of them left at the tightest moment.
 - **All of Europe fits only with `region-update.sh`,** which takes one part after the other. `monthly-update.sh` stages index, terrain
   and layers as well, and copies the plain graph over: ~330 GB, too much.
 - **The daily timetable** needs ~47 GB more for a few minutes, for Europe: the upload and its checked copy (21 m each) and the image. By itself that is
