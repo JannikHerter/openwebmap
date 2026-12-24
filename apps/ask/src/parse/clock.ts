@@ -8,6 +8,8 @@ export interface TakenClock {
   rest: string;
   at?: string;
   until?: string;
+  /** The end's words when it was taken as typed, without knowing: "10 Uhr", not "22 Uhr" or "10 pm". */
+  vague?: string;
   /** Where in the question the hours stand that were understood. */
   said: Array<{ index: number; text: string; as: "at" | "until" }>;
   /** Hours nobody can place: a second one, or an eight that an evening elsewhere may mean. */
@@ -147,6 +149,8 @@ const minutes = (clock: string) => Number(clock.slice(0, 2)) * 60 + Number(clock
 /** Nobody means from eight in the evening until one the next afternoon. */
 export const tooLong = (from: string, until: string, most = LONG_MIN) =>
   ((minutes(until) - minutes(from) + 1440) % 1440 || 1440) > most;
+/** Whether an end lies in the next morning; until midnight is still today. */
+const nextDay = (from: string, until: string) => until !== "00:00" && until <= from;
 
 /** `talked`: the hour the question before was about, for "and at nine?". */
 export function takeClock(text: string, talked?: string): TakenClock {
@@ -206,7 +210,8 @@ export function takeClock(text: string, talked?: string): TakenClock {
         h = undefined;
     }
     // "mit Hund bis 13 Uhr" after an evening: nobody means the whole next morning
-    if (until && !out.at && talked && h !== undefined && tooLong(talked, clock(h))) h = undefined;
+    if (until && !out.at && talked && h !== undefined)
+      if (nextDay(talked, clock(h)) && tooLong(talked, clock(h))) h = undefined;
     // "12:00 - 2:00 am Bahnhof" or "12:00 - 2:00 am Near Me"
     if (m[3] === "am" && !german && /[-–]\s*$/.test(before) && CAPITAL.test(after))
       if (!/[ap]\.?m\.?\s*[-–]\s*$/i.test(before)) h = undefined;
@@ -218,6 +223,8 @@ export function takeClock(text: string, talked?: string): TakenClock {
       out.unsure.push(m[0].trim());
     else if (until) {
       out.until = clock(h);
+      const typedOnly = typed >= 1 && typed <= 12 && !/^[ap]m$/.test(unit) && !part;
+      if (typedOnly && !out.at && !talked) out.vague = m[0].trim();
       // "heute Nacht bis 8 Uhr (morgens)": tomorrow's eight, so the night is in it
       const night = [...before.matchAll(ANY)].some((w) => /evening|night/.test(partOf(w) ?? ""));
       if (!out.at && night && h >= 5 && h < 12) out.at = "23:00";

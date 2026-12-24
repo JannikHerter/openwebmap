@@ -121,7 +121,20 @@ describe("reading a question by word lists", () => {
     for (const q of ["mit Hund", "in Neu-Ulm", "heute mit Hund"])
       expect(sure(q, allDay).stops[0]?.time, q).toEqual(unchanged.stops[0]?.time);
     expect(sure("mit Hund bis 23 Uhr", allDay).stops[0]?.time?.until).toBe("23:00");
-    expect(read("heute bis 5 Uhr", allDay).left).toEqual(["05:00"]);
+    const five = read("heute bis 5 Uhr", allDay);
+    expect(five.left).toEqual(["5 Uhr"]);
+    expect(five.query?.stops[0]?.time).toEqual(unchanged.stops[0]?.time);
+    // midnight, and an hour whose words say which it is, are clear
+    for (const [q, until] of [
+      ["bis 24 Uhr", "00:00"],
+      ["mit Hund bis 24 Uhr", "00:00"],
+      ["heute bis 0 Uhr", "00:00"],
+      ["until 12 am", "00:00"],
+      ["heute bis 22 Uhr", "22:00"],
+      ["today until 1 am", "01:00"],
+      ["bis 1 Uhr nachts", "01:00"],
+    ] as const)
+      expect(sure(q, morning).stops[0]?.time, q).toMatchObject({ at: "09:00", until });
     expect(allDay).toEqual(unchanged);
     expect(read("Brunch um 1 Uhr").left).toEqual(["1 Uhr"]);
     expect(first("Café am Morgen")?.time).toEqual({ day: "today", at: "09:00" });
