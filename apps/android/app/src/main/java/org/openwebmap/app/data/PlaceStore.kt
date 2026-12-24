@@ -4,6 +4,8 @@ import android.content.Context
 import android.util.AtomicFile
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -28,16 +30,32 @@ data class Places(val saved: List<SavedPlace> = emptyList(), val recent: List<Pl
  */
 class PlaceStore(context: Context, private val scope: CoroutineScope) {
     private val file = AtomicFile(File(context.filesDir, "places.json"))
+    private val unreadable = File(context.filesDir, "places-unreadable.json")
     private val json = Json { ignoreUnknownKeys = true }
     private val writing = Mutex()
     private val _places = MutableStateFlow(read())
     val places: StateFlow<Places> = _places.asStateFlow()
 
-    private fun read(): Places = try {
-        json.decodeFromString(file.readFully().decodeToString())
-    } catch (_: Exception) {
-        // no file yet, or one we can't read: start empty rather than not start
-        Places()
+    /** The saved places as they are in the file. */
+    private var stored = _places.value.saved
+    private val _notStored = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+    /** Changed saved places couldn't be written (a full disk): they last until the app ends. */
+    val notStored: Flow<Unit> = _notStored
+
+    private fun read(): Places {
+        val bytes = try {
+            file.readFully()
+        } catch (_: IOException) {
+            return Places() // no file yet
+        }
+        return try {
+            json.decodeFromString(bytes.decodeToString())
+        } catch (_: IllegalArgumentException) {
+            // start empty rather than not start, but the next change must not take the only copy
+            runCatching { unreadable.writeBytes(bytes) }
+            Places()
+        }
     }
 
     fun update(change: (Places) -> Places) {
@@ -47,19 +65,23 @@ class PlaceStore(context: Context, private val scope: CoroutineScope) {
         scope.launch(Dispatchers.IO) {
             // one writer at a time, always with the newest state
             writing.withLock {
-                val bytes = json.encodeToString(_places.value).encodeToByteArray()
+                val now = _places.value
+                val bytes = json.encodeToString(now).encodeToByteArray()
                 // a full disk must not take the app down: the places stay in memory, and the
                 // next change writes them again
                 val out = try {
                     file.startWrite()
                 } catch (_: IOException) {
+                    if (now.saved !== stored) _notStored.tryEmit(Unit)
                     return@withLock
                 }
                 try {
                     out.write(bytes)
                     file.finishWrite(out)
+                    stored = now.saved
                 } catch (_: IOException) {
                     file.failWrite(out)
+                    if (now.saved !== stored) _notStored.tryEmit(Unit)
                 }
             }
         }

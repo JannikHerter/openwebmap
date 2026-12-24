@@ -7,19 +7,34 @@ import { useCallback, useEffect, useState } from "react";
 export function readStored<T>(key: string, fallback: T): T {
   try {
     const raw = localStorage.getItem(`owm:${key}`);
-    return raw ? (JSON.parse(raw) as T) : fallback;
+    if (!raw) return fallback;
+    const last = parsed.get(key);
+    if (last?.raw === raw) return last.value as T;
+    const value = JSON.parse(raw) as T;
+    parsed.set(key, { raw, value });
+    return value;
   } catch {
     return fallback;
   }
 }
 
-export function writeStored<T>(key: string, value: T): void {
+/**
+ * What was read or written last, by key: thousands of saved places are parsed once, not by every view
+ * that shows them after every change. (So such a value is shared: never change it in place.)
+ */
+const parsed = new Map<string, { raw: string; value: unknown }>();
+
+/** False when the storage is full or disabled: the app still works, it just doesn't remember. */
+export function writeStored<T>(key: string, value: T): boolean {
   try {
-    localStorage.setItem(`owm:${key}`, JSON.stringify(value));
-    window.dispatchEvent(new CustomEvent("owm-storage", { detail: key }));
+    const raw = JSON.stringify(value);
+    localStorage.setItem(`owm:${key}`, raw);
+    parsed.set(key, { raw, value });
   } catch {
-    // storage full or disabled — the app still works, it just doesn't remember
+    return false;
   }
+  window.dispatchEvent(new CustomEvent("owm-storage", { detail: key }));
+  return true;
 }
 
 export function useStored<T>(key: string, fallback: T): [T, (value: T | ((prev: T) => T)) => void] {

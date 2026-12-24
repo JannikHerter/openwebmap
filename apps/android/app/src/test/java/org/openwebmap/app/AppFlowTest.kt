@@ -565,6 +565,19 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    fun aFullListTakesNoNewPlaceAndSaysSo() {
+        val mine = List(MAX_SAVED) { i -> SavedPlace(Place(id = "saved$i", name = "P$i", lngLat = LngLat(6.9, 50.9))) }
+        app.container.places.update { it.copy(saved = mine) }
+        launch()
+        searchAndChoose("Rudolfplatz")
+        waitForTag("placePanel")
+        tap("saveButton")
+        waitForText(app.getString(R.string.savedFull, MAX_SAVED.toString()))
+        assertEquals(1, shown("starEmpty"))
+        assertEquals(mine, app.container.places.places.value.saved)
+    }
+
+    @Test
     fun anAttractionShowsItsAdmissionAndLinksToThePrices() {
         launch()
         val model = vm()

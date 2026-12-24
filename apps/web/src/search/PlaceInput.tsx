@@ -81,6 +81,10 @@ const BRAND_PREFIX = "brand:";
 const INTENT_ID = "intent:nearby";
 /** The "Add street number" row under a street: this and the street's id. */
 const NUMBER_PREFIX = "number:";
+/** The "Show more" row under a long list (hundreds of saved places). */
+const MORE_ID = "more";
+/** So many options at first, and more with each "Show more". */
+const PAGE = 100;
 
 /** The user's list a saved place is on (saved places come in as suggestions). */
 const listOf = (p: Place): string | undefined => (p as SavedPlace).list;
@@ -191,6 +195,8 @@ export function PlaceInput({
   const [quiet, setQuiet] = useState(quietFocus);
   const blurTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [active, setActive] = useState(-1);
+  /** How many options "Show more" opened, for the text they are of. */
+  const [more, setMore] = useState({ text: "", limit: PAGE });
   const [location, setLocation] = useState<"waiting" | "error">();
   /** The place an intent's "in Köln" names, and the query it was looked up for. */
   const [located, setLocated] = useState<{ query: string; place: Place } | undefined>();
@@ -458,7 +464,7 @@ export function PlaceInput({
   // what is typed now, or of an earlier query what still fits it (asYouType.ts)
   const shownResults = fresh ? results : stillMatching(results, resultsFor.current, text.trim());
   const shownStores = fresh ? stores : stillMatching(stores, resultsFor.current, text.trim());
-  const options: Place[] = dedupe(
+  const allOptions: Place[] = dedupe(
     empty
       ? [...(myLocationOption ? [myLocationOption] : []), ...suggestions]
       : [
@@ -474,6 +480,18 @@ export function PlaceInput({
       ? [p, { id: `${NUMBER_PREFIX}${p.id}`, name: t("addStreetNumber"), lngLat: p.lngLat }]
       : [p],
   );
+  const limit = more.text === text ? more.limit : PAGE;
+  const options =
+    allOptions.length > limit
+      ? [
+          ...allOptions.slice(0, limit),
+          {
+            id: MORE_ID,
+            name: t("showMorePlaces", { n: allOptions.length - limit }),
+            lngLat: [0, 0] satisfies LngLat,
+          },
+        ]
+      : allOptions;
   // "Can't find it?": the last option, after the results of a finished search
   const addMissing =
     onAddMissing && status === "idle" && text.trim().length >= 3 && text !== value?.name
@@ -544,6 +562,10 @@ export function PlaceInput({
 
   /** `anchor`: the place a nearby list is around, when it was found after this render. */
   async function choose(place: Place, anchor = anchorPlace) {
+    if (place.id === MORE_ID) {
+      setMore({ text, limit: limit + 2 * PAGE });
+      return;
+    }
     const id = ++choice.current;
     if (place.id.startsWith(NUMBER_PREFIX)) {
       const street = options.find((p) => place.id === `${NUMBER_PREFIX}${p.id}`);
@@ -776,7 +798,7 @@ export function PlaceInput({
                     ? "locate"
                     : place.id === INTENT_ID
                       ? intentIcon
-                      : place.id.startsWith(NUMBER_PREFIX)
+                      : place.id.startsWith(NUMBER_PREFIX) || place.id === MORE_ID
                         ? "plus"
                         : categoryIcon(place.category)
                 }

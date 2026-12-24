@@ -295,6 +295,8 @@
     <string name="photoCredit">Foto: %1$s</string>
     <string name="photoOf">Foto von %1$s</string>
     <string name="placeRemoved">%1$s entfernt</string>
+    <string name="savedFull">Nicht gespeichert: Sie haben bereits %1$s gespeicherte Orte, mehr passen nicht. Entfernen Sie zuerst einen, den Sie nicht mehr brauchen.</string>
+    <string name="savedNotStored">Ihre gespeicherten Orte konnten nicht gesichert werden: Der Speicher dieses Telefons ist voll. Die letzten Änderungen gehen verloren, wenn die App beendet wird. Schaffen Sie Platz und speichern Sie dann noch einmal.</string>
     <string name="platform">Gleis %1$s</string>
     <string name="platformChanged">Gleis %1$s (geändert)</string>
     <string name="pointMoved">%1$s auf Position %2$s von %3$s verschoben</string>
@@ -757,6 +759,7 @@
     <string name="exportGeoJSON">Gespeicherte Orte exportieren (GeoJSON)</string>
     <string name="exportGPX">Gespeicherte Orte exportieren (GPX)</string>
     <string name="transferSend">An anderes Gerät senden</string>
+    <string name="transferTooLong">Zu viele Orte für einen Link. Nutzen Sie stattdessen den Datei-Export.</string>
     <string name="importPlaces">Orte importieren (GeoJSON, GPX, KML)</string>
     <string name="importedN">%1$s Orte importiert.</string>
     <string name="importNone">In dieser Datei wurden keine neuen Orte gefunden.</string>
@@ -772,6 +775,7 @@
     <string name="shareListNoHome">Zuhause und Arbeit werden weggelassen.</string>
     <string name="shareListNotes">Meine Notizen mitschicken</string>
     <string name="shareListLong">Dieser Link ist lang: Manche Apps kürzen lange Nachrichten (Telegram, SMS). Lassen Sie die Notizen weg oder schicken Sie die Liste als Datei.</string>
+    <string name="shareListTooMany">Diese Liste hat %1$s Orte, in einen Link passen höchstens %2$s. Teilen Sie die Liste auf oder exportieren Sie Ihre Orte in den Einstellungen als Datei.</string>
     <string name="sharedList">Geteilte Liste</string>
     <string name="sharedListPlaces">%1$s Orte</string>
     <string name="sharedListOnePlace">1 Ort</string>

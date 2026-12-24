@@ -105,6 +105,7 @@ import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.bboxOf
 import org.openwebmap.app.core.geo.bearingDeg
 import org.openwebmap.app.core.model.Fix
+import org.openwebmap.app.core.model.MAX_SAVED
 import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.core.model.RouteKind
 import org.openwebmap.app.core.model.RouteNetwork
@@ -284,7 +285,11 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                         Notice.LOOKUP_NOTHING -> R.string.timelineLookUpNothing
                         Notice.PLACE_NOT_FOUND -> R.string.placeNotFound
                         Notice.UNSUPPORTED_LINK -> R.string.unsupportedLink
+                        Notice.SAVED_FULL -> R.string.savedFull
+                        Notice.SAVED_NOT_STORED -> R.string.savedNotStored
                     },
+                    // (only `savedFull` has a place for it)
+                    MAX_SAVED.toString(),
                 ),
             )
         }
