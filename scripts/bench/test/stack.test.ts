@@ -95,16 +95,18 @@ describe("requests", () => {
 describe("container usage", () => {
   it("reads cgroup files", () => {
     const usage = parseUsage({
-      stat: "anon 104857600\nfile 209715200\npgmajfault 12\n",
+      stat: "anon 104857600\nfile 209715200\npgmajfault 12\nworkingset_refault_file 512\n",
       events: "low 0\nhigh 0\nmax 55\noom 1\noom_kill 1\n",
       cpu: "usage_usec 2500000\nuser_usec 1\n",
-      io: "8:0 rbytes=1048576 wbytes=0\n254:0 rbytes=2097152 wbytes=5\n",
+      // (packed files: the loop device's reads are the disk's too)
+      io: "7:0 rbytes=1048576 wbytes=0\n8:0 rbytes=2097152 wbytes=5\n",
     });
     expect(usage).toEqual({
       anonMB: 100,
       fileMB: 200,
       majorFaults: 12,
-      readMB: 3,
+      readMB: 2,
+      refaultMB: 2,
       cpuS: 2.5,
       atLimit: 55,
       oomKills: 1,
@@ -149,6 +151,7 @@ describe("report", () => {
             fileMB: 10,
             majorFaults: 5,
             readMB: 7,
+            refaultMB: 6,
             cpuS: 1,
             atLimit: 3,
             oomKills: 1,
@@ -162,7 +165,7 @@ describe("report", () => {
     const text = report([phase]);
     expect(text).toContain("| walk | 20 / 20 / 45,000 (100, **2 failed**) |");
     expect(text).toContain("walk: timeout ×2");
-    expect(text).toContain("| motis | 2,000 / 10; 7; 5; 3; **1 (1)** |");
+    expect(text).toContain("| motis | 2,000 / 10; 7, 6 again; 5; 1 s; 3; **1 (1)** |");
     expect(text).toContain("1.0 / 0.0");
     expect(text).toContain("2.0 (0.1)");
   });

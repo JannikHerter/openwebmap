@@ -56,9 +56,9 @@ more to look at than this graph, so all of Europe takes longer in it (not measur
 | 500–800 km | 13 | 13.77 s / 14.25 s | 3.05 s / 4.46 s | 6 the same, 7 (over 700 km) not asked before |
 
 The four kinds of bike together, one route at a time. Riders with a speed of their own (28 km/h on a road bike), without ferries and with 2 alternatives: the
-same costs too. One core of openwebmap.org is about five times slower than the runner's (a ride of 294 km in a straight line took 14.6 s there), so expect
-12–22 s there for 760 km in a straight line and 25–35 s for 1,000 _(estimate; in twelve countries it is
-[more](#how-far-a-ride-may-be))_.
+same costs too. openwebmap.org takes about 2.4 times as long as a runner for long rides
+([measured](2026-12-europe-one-box.md#what-the-server-would-need)), so expect 6–11 s there for 760 km in a straight line and 12–17 s for 1,000
+_(estimate; in twelve countries it is [more](#how-far-a-ride-may-be))_.
 
 | cars, France | routes | before: median / slowest | after: median / slowest | cost after |
 | --- | --- | --- | --- | --- |

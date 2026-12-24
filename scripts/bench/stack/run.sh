@@ -32,12 +32,22 @@ take() {
 # What is in the folder decides what it is.
 data() {
   local from=$1 found
+  # a part of the Region data workflow (region-release.py pack): each chunk goes once it is unpacked,
+  # so that the disk never holds the whole part twice
+  if [[ -n $(find "$from" -maxdepth 1 -name '*.tar.zst.000') ]]; then
+    mkdir "$from/part"
+    for found in "$from"/*.tar.zst.[0-9]*; do cat "$found" && rm "$found"; done |
+      tar -C "$from/part" --zstd -xf -
+  fi
   if [[ -n $(find "$from" -name 'valhalla_tiles.tar*') ]]; then
     local f
     mkdir -p data/valhalla
     for f in valhalla_tiles.tar traffic.tar valhalla.json admins.sqlite timezones.sqlite; do
       take "$from" "$f" data/valhalla || { echo "no $f in the routing artifact" >&2; exit 1; }
     done
+    # the lower bounds for long routes (ADR 0023), if the graph has them
+    found="$(find "$from" -type d -name lower-bounds)"
+    if [[ -n $found ]]; then mv "$found" data/valhalla/; fi
     # serving's own settings instead of the build's (the paths are set by the image at its start)
     python3 -I - data/valhalla/valhalla.json <<'PY'
 import json, sys
@@ -46,7 +56,7 @@ c["mjolnir"].update(max_cache_size=1000000000, use_lru_mem_cache=False, lru_mem_
 json.dump(c, open(sys.argv[1], "w"), indent=2)
 PY
     scripts/data/valhalla-limits.sh >/dev/null
-    log "routing: $(du -h data/valhalla/valhalla_tiles.tar | cut -f1)"
+    log "routing: $(du -h data/valhalla/valhalla_tiles.tar | cut -f1), lower bounds: $(du -shc data/valhalla/lower-bounds 2>/dev/null | tail -1 | cut -f1)"
   elif [[ -n $(find "$from" -name '*.tar.zst' -o -name tt.bin) ]]; then
     found="$(find "$from" -name '*.tar.zst' | head -1)"
     if [[ -n $found ]]; then tar -C "$from" --zstd -xf "$found" && rm "$found"; fi
@@ -167,7 +177,7 @@ test_stack() {
   {
     echo "$(nproc) CPUs ($(sed -n 's/^model name.*: //p' /proc/cpuinfo | head -1)), $(awk '/MemTotal/{print int($2 / 1024)}' /proc/meminfo) MB"
     disk_speed data/tiles/basemap.pmtiles
-    du -shL data/valhalla/valhalla_tiles.tar data/valhalla/traffic.tar data/transit/live data/geocoder/index 2>/dev/null || true
+    du -shL data/valhalla/{valhalla_tiles.tar,traffic.tar,lower-bounds} data/transit/live data/geocoder/index 2>/dev/null || true
   } | tee "$out/machine.txt"
 
   local load=(node scripts/bench/stack/load.ts)
