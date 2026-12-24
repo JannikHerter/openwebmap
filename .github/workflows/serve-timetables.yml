@@ -37,8 +37,9 @@ jobs:
             n="$(gh api "repos/$GH_REPO/actions/runs/${a%%/*}/artifacts?name=${a#*/}" --jq '[.artifacts[]|select(.expired|not)]|length')"
             ((n > 0)) || { echo "::error::no artifact $a"; exit 1; }
           done
-          gh release view "${TIMETABLE%%/*}" --json assets -q '.assets[].name' | grep -qE "^${TIMETABLE#*/}(\.[0-9]+)?$" ||
-            { echo "::error::no $TIMETABLE"; exit 1; }
+          # whole, or all its parts: .0 to the last one (all but the last are full: 1,900 MiB)
+          gh release view "${TIMETABLE%%/*}" --json assets -q '.assets[]|select(.state=="uploaded")|"\(.name) \(.size)"' >"$RUNNER_TEMP/assets"
+          python3 -I .github/trial/whole.py "${TIMETABLE#*/}" "$RUNNER_TEMP/assets"
           docker manifest inspect "$OWM_IMAGES/valhalla:$OWM_VERSION" >/dev/null
       - name: A serving host
         run: |
