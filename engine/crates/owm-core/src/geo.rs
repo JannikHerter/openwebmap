@@ -146,13 +146,9 @@ impl Line {
             for i in first.max(block * BLOCK)..((block + 1) * BLOCK).min(self.shape.len() - 1) {
                 let (ax, ay) = flat.of(self.shape[i]);
                 let (bx, by) = flat.of(self.shape[i + 1]);
-                let (dx, dy) = (bx - ax, by - ay);
-                let len2 = dx * dx + dy * dy;
                 let length = self.metres[i + 1] - self.metres[i];
                 let lowest = if length > 0.0 { ((from_m - self.metres[i]) / length).max(0.0) } else { 0.0 };
-                let t = if len2 == 0.0 { 0.0 } else { (-(ax * dx + ay * dy) / len2).min(1.0).max(lowest) };
-                let at = (ax + dx * t, ay + dy * t);
-                let d = (at.0 * at.0 + at.1 * at.1).sqrt();
+                let (t, at, d) = closest((ax, ay), (bx, by), lowest, 1.0);
                 if d <= max_m && best.is_none_or(|(_, least, ..)| d < least - SAME_M) {
                     best = Some((i, d, t, at));
                 }
@@ -165,6 +161,16 @@ impl Line {
             along_m: self.metres[index] + (self.metres[index + 1] - self.metres[index]) * t,
         })
     }
+}
+
+/// The spot of a stretch nearest to the middle of the flat map, from `low` to `high` of its
+/// length: how far along the stretch, where, and how many metres away.
+pub fn closest(a: (f64, f64), b: (f64, f64), low: f64, high: f64) -> (f64, (f64, f64), f64) {
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+    let len2 = dx * dx + dy * dy;
+    let t = if len2 == 0.0 { low } else { (-(a.0 * dx + a.1 * dy) / len2).min(high).max(low) };
+    let at = (a.0 + dx * t, a.1 + dy * t);
+    (t, at, (at.0 * at.0 + at.1 * at.1).sqrt())
 }
 
 /// `f` of the way from `a` to `b`.

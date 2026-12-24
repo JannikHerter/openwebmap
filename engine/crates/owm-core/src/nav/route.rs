@@ -1,7 +1,7 @@
 //! The route being driven, and what a position means on it.
 
 use super::STOP_REACHED_M;
-use crate::geo::{Flat, Line, LngLat, SAME_M, Snap, angle_between};
+use crate::geo::{Flat, Line, LngLat, SAME_M, Snap, angle_between, bearing_deg, closest};
 use crate::wire::Reader;
 
 /// The next position may lie this far behind the last one (GPS jitter) …
@@ -21,6 +21,10 @@ const AGAINST_M: f64 = 30.0;
 /// Against: about the opposite way (the way out of a shared road is 180° from the way back; a
 /// road just turned into is far less from the direction the car came in, also at a sharp turn).
 const AGAINST_DEG: f64 = 150.0;
+/// The first position may be this far off, also when it promises to be better.
+const FIRST_ERROR_M: f64 = 10.0;
+/// Within this of a stretch's direction the car drives along it (not across it, out of a car park).
+const WITH_DEG: f64 = 45.0;
 
 pub struct Maneuver {
     /// The vertex it is at.
@@ -65,6 +69,57 @@ impl Route {
         (shape.len() >= 2).then(|| Route { line: Line::new(shape), maneuvers, time_s })
     }
 
+    /// Where on the route the car is when nothing is known yet (a drive starts, a new route), and
+    /// whether that is sure: if not, ask again with the next position. On a road the route takes
+    /// out and back, GPS noise decides which of the two is nearer, and `snap` stays on the one
+    /// chosen here. So of the parts of the route that fit about equally well (within the position's
+    /// error) it is the first one: a route asked from where the car is begins at the car. Beyond the
+    /// route's start (a trip opened again on the way back) it is the first one the car drives along,
+    /// and unsure as long as there is none (standing, or still turning into the road).
+    pub fn first(
+        &self,
+        p: LngLat,
+        max_m: f64,
+        accuracy_m: f64,
+        heading: Option<f64>,
+    ) -> Option<(Snap, bool)> {
+        let nearest = self.line.nearest(p, 0.0, f64::INFINITY)?;
+        // off the route (also kilometres, from a cell tower): nothing to choose from
+        if nearest.distance_m > max_m {
+            return Some((nearest, true));
+        }
+        let within = (nearest.distance_m + accuracy_m.max(FIRST_ERROR_M)).min(max_m);
+        let Line { shape, metres, .. } = &self.line;
+        let flat = Flat::around(p);
+        // the nearest spot of each part that is so close, up to where the route leaves again
+        let mut first: Option<Snap> = None;
+        let mut driven: Option<Snap> = None;
+        let mut parts = 0;
+        let mut part: Option<Snap> = None;
+        for i in 0..shape.len() - 1 {
+            let b = flat.of(shape[i + 1]);
+            let (t, at, distance_m) = closest(flat.of(shape[i]), b, 0.0, 1.0);
+            if distance_m <= within && part.is_none_or(|s| distance_m < s.distance_m - SAME_M) {
+                let along_m = metres[i] + (metres[i + 1] - metres[i]) * t;
+                part = Some(Snap { index: i, point: flat.back(at), distance_m, along_m });
+            }
+            let leaves = b.0 * b.0 + b.1 * b.1 > within * within || i + 2 == shape.len();
+            if let Some(s) = part.filter(|_| leaves) {
+                let way = bearing_deg(shape[s.index], shape[s.index + 1]);
+                let along = heading.is_some_and(|h| angle_between(way, h) <= WITH_DEG);
+                driven = driven.or(along.then_some(s));
+                first = first.or(part);
+                parts += 1;
+                part = None;
+            }
+        }
+        let first = first.unwrap_or(nearest);
+        if parts < 2 || first.along_m <= max_m {
+            return Some((first, true));
+        }
+        Some((driven.unwrap_or(first), driven.is_some()))
+    }
+
     /// Where a position is on the route, looking only near the last known spot along it, so that a
     /// route that passes near itself (out and back, a loop) doesn't make the position jump to the
     /// other part. Falls back to the whole route when nothing near fits (after a long gap).
@@ -77,14 +132,12 @@ impl Route {
     pub fn snap(
         &self,
         p: LngLat,
-        last_m: Option<f64>,
+        last_m: f64,
         max_m: f64,
         heading: Option<f64>,
         stops: &[Option<f64>],
         reached: usize,
     ) -> Option<Snap> {
-        let anywhere = || self.line.nearest(p, 0.0, f64::INFINITY);
-        let Some(last_m) = last_m else { return anywhere() };
         let known: Vec<f64> = stops.iter().flatten().copied().collect();
         let behind = stops.iter().take(reached).flatten().count();
         // of two stops close together, the later one whose reach the car is in
@@ -125,8 +178,6 @@ impl Route {
             if ax.min(bx) > far || ax.max(bx) < -far || ay.min(by) > far || ay.max(by) < -far {
                 continue;
             }
-            let (dx, dy) = (bx - ax, by - ay);
-            let len2 = dx * dx + dy * dy;
             // along the route in the same metres as the stops and turns: the flat map around the
             // position is only for the nearest point and its distance (on a long route it would put
             // a stop kilometres off)
@@ -138,11 +189,10 @@ impl Route {
             if low > high {
                 continue;
             }
-            let t = if len2 == 0.0 { low } else { (-(ax * dx + ay * dy) / len2).min(high).max(low) };
-            let at = (ax + dx * t, ay + dy * t);
-            let distance_m = (at.0 * at.0 + at.1 * at.1).sqrt();
+            let (t, at, distance_m) = closest((ax, ay), (bx, by), low, high);
             let along_m = along + length * t;
-            let against = len2 > 0.0
+            let (dx, dy) = (bx - ax, by - ay);
+            let against = (dx, dy) != (0.0, 0.0)
                 && heading.is_some_and(|h| angle_between(dx.atan2(dy).to_degrees(), h) > AGAINST_DEG);
             let ahead = along_m - last_m;
             let score = distance_m
@@ -159,7 +209,7 @@ impl Route {
         // nothing near in the window: the whole line, but near a stop not beyond the next one's
         // reach (a car turned round early, after a gap, is off the route then, not past a stop it
         // never got to)
-        let anywhere = anywhere()?;
+        let anywhere = self.line.nearest(p, 0.0, f64::INFINITY)?;
         Some(if anywhere.along_m > until_m { best.unwrap_or(anywhere) } else { anywhere })
     }
 

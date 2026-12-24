@@ -267,8 +267,11 @@ impl OnRoute {
             self.moved = Some((fix.at, step.map(|(from, _)| bearing_deg(from, fix.at))));
         }
         let heading = fix.heading().or(self.moved.and_then(|(_, heading)| heading));
-        let snap = self.route.snap(fix.at, self.last_m, OFF_ROUTE_M, heading, &self.stops, self.reached)?;
-        if snap.distance_m <= OFF_ROUTE_M && precise {
+        let (snap, sure) = match self.last_m {
+            None => self.route.first(fix.at, OFF_ROUTE_M, fix.accuracy_m, heading)?,
+            Some(m) => (self.route.snap(fix.at, m, OFF_ROUTE_M, heading, &self.stops, self.reached)?, true),
+        };
+        if snap.distance_m <= OFF_ROUTE_M && precise && sure {
             self.last_m = Some(snap.along_m);
         }
         let Route { line, maneuvers, .. } = &self.route;

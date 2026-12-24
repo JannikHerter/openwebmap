@@ -25,7 +25,11 @@ fn maneuver(begin: usize, stop: Option<usize>) -> Maneuver {
 
 fn snap(shape: &[LngLat], p: LngLat, last_m: Option<f64>, heading: Option<f64>, stops: &[f64]) -> Snap {
     let stops: Vec<_> = stops.iter().copied().map(Some).collect();
-    route(shape.to_vec(), vec![]).snap(p, last_m, 50.0, heading, &stops, 0).unwrap()
+    let route = route(shape.to_vec(), vec![]);
+    match last_m {
+        Some(m) => route.snap(p, m, 50.0, heading, &stops, 0).unwrap(),
+        None => route.first(p, 50.0, 0.0, heading).unwrap().0,
+    }
 }
 
 /// Where the last of these positions along the road is on the route.
@@ -61,6 +65,45 @@ fn a_position_stays_on_its_part_of_a_route_that_passes_itself() {
     // the first position has nothing to prefer, and after a gap the whole route is searched
     assert_eq!(snap(&shape, at(720.0, 4.0), None, None, &[]).index, 1);
     assert_eq!(snap(&shape, at(343.0, 0.0), Some(2700.0), None, &[]).index, 0);
+}
+
+/// 3 km out and back on one road, to a door 10 m short of the start.
+fn first(p: LngLat, accuracy_m: f64, heading: Option<f64>) -> (f64, bool) {
+    let route = route(road(&[0.0, 3000.0, -10.0]), vec![]);
+    let (snap, sure) = route.first(p, 50.0, accuracy_m, heading).unwrap();
+    (snap.along_m, sure)
+}
+
+#[test]
+fn the_first_position_is_at_the_start_though_the_way_back_is_nearer() {
+    // … also when the car pulls away the other way
+    for (accuracy_m, heading) in [(0.0, None), (8.0, WEST)] {
+        let (along_m, sure) = first(at(-6.0, 0.0), accuracy_m, heading);
+        near(along_m, 0.0);
+        assert!(sure);
+    }
+}
+
+#[test]
+fn the_first_position_further_along_goes_by_the_direction_and_is_unsure_without_one() {
+    // (the last: still pulling out of a car park beside the road)
+    for (heading, expected, certain) in
+        [(None, 1000.0, false), (EAST, 1000.0, true), (WEST, 5000.0, true), (Some(0.0), 1000.0, false)]
+    {
+        let (along_m, sure) = first(at(1000.0, 5.0), 5.0, heading);
+        assert!((along_m - expected).abs() < 5.0, "{heading:?}: {along_m}");
+        assert_eq!(sure, certain, "{heading:?}");
+    }
+}
+
+#[test]
+fn the_first_position_is_the_nearest_spot_where_only_one_part_fits_and_off_the_route() {
+    let shape = vec![at(0.0, 0.0), at(3000.0, 0.0), at(3000.0, 40.0), at(0.0, 40.0)];
+    let route = route(shape, vec![]);
+    for (north_m, accuracy_m) in [(35.0, 8.0), (900.0, 2000.0)] {
+        let (snap, sure) = route.first(at(1000.0, north_m), 50.0, accuracy_m, None).unwrap();
+        assert_eq!((snap.index, sure), (2, true));
+    }
 }
 
 #[test]
@@ -133,7 +176,7 @@ fn a_stop_already_reached_does_not_hold_the_position_back() {
     let route = route(road(&[0.0, 1000.0]), vec![]);
     let snap = |reached| {
         let stops = [Some(200.0), Some(223.0)];
-        route.snap(at(260.0, 15.0), Some(200.0), 50.0, None, &stops, reached).unwrap().along_m
+        route.snap(at(260.0, 15.0), 200.0, 50.0, None, &stops, reached).unwrap().along_m
     };
     near(snap(1), 211.5);
     near(snap(2), 260.0);
