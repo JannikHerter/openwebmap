@@ -164,6 +164,9 @@ struct Case<'a> {
     informed: [Steps<'a>; 3],
 }
 
+/// The [`Why`] of answers that the object gives itself.
+const OWN: [Why; 3] = ["own", "relation", "own place"];
+
 /// Metres. Most questions are answered by the first houses around.
 const STEPS: [f64; 3] = [60.0, 200.0, 500.0];
 
@@ -208,6 +211,14 @@ impl Evidence {
             answer.numbers = house.number.map_or(Vec::new(), |n| split_numbers(self.words.text(n)));
         }
         answer.kind = case.kind(&answer, &parts);
+        if answer.kind != Kind::House && answer.numbers.is_empty() {
+            // a village, a forest or a river isn't on a street, unless somebody says so
+            answer.street = answer.street.filter(|(_, why)| OWN.contains(why));
+        }
+        if matches!(answer.kind, Kind::City | Kind::County | Kind::State | Kind::Country) {
+            // a town has more postcodes than the one at its centre
+            answer.postcode = answer.postcode.filter(|(_, why)| OWN.contains(why));
+        }
         Some(answer)
     }
 }
@@ -607,8 +618,8 @@ impl<'a> Case<'a> {
                 };
                 return if borders.iter().any(seat) { Kind::City } else { Kind::District };
             }
-            Some("suburb" | "borough" | "quarter") => return Kind::District,
-            Some("hamlet" | "isolated_dwelling" | "farm" | "neighbourhood" | "locality") => {
+            Some("hamlet" | "suburb" | "borough" | "quarter") => return Kind::District,
+            Some("isolated_dwelling" | "farm" | "neighbourhood" | "locality" | "square") => {
                 return Kind::Locality;
             }
             Some("county" | "district") => return Kind::County,
@@ -616,9 +627,25 @@ impl<'a> Case<'a> {
             Some("country") => return Kind::Country,
             _ => {}
         }
-        let nature = ["natural", "waterway", "landuse", "boundary", "geological"];
-        let house = !answer.numbers.is_empty() || tags.get("building").is_some();
-        if !house && nature.iter().any(|k| tags.get(k).is_some()) { Kind::Other } else { Kind::House }
+        let green = |v| ["park", "garden", "nature_reserve", "common"].contains(&v);
+        let leisure = tags.get("leisure").is_some_and(|v| !green(v));
+        let visited = ["building", "amenity", "shop", "tourism", "office", "craft", "healthcare", "historic"];
+        if !answer.numbers.is_empty() || leisure || visited.iter().any(|k| tags.get(k).is_some()) {
+            return Kind::House;
+        }
+        // grounds where people live or work are places, all others and what is water or land have no address
+        let grounds =
+            |v| ["residential", "industrial", "commercial", "retail", "allotments", "farmyard"].contains(&v);
+        let spot = |v| ["tree", "spring", "cave_entrance", "rock", "stone"].contains(&v);
+        match (tags.get("landuse"), tags.get("natural")) {
+            (Some(v), _) if grounds(v) => Kind::Locality,
+            (Some(_), _) => Kind::Other,
+            (_, Some(v)) if !spot(v) => Kind::Other,
+            _ if ["leisure", "waterway", "boundary", "geological"].iter().any(|k| tags.get(k).is_some()) => {
+                Kind::Other
+            }
+            _ => Kind::House,
+        }
     }
 
     fn is_city(&self, area: &Area) -> bool {
