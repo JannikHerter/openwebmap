@@ -2,11 +2,11 @@
 //! over the whole town finds it, and break no rule.
 
 use owm_graph::block::{BORDER, Block, Border, Dictionary, Edge, Longer, Node, walk};
-use owm_graph::cell::{self, Key};
 use owm_graph::shapes::{Point, Shapes};
 use owm_route::cost::Car;
 use owm_route::route::{Request, Route, RouteJob};
 use owm_route::states::Roads;
+use owm_store::cell::{self, Key};
 use owm_store::{PackWriter, Trailer, retry};
 use route_build::packs::Files;
 use route_build::util::Rng;

@@ -1,6 +1,8 @@
 //! The parts of `graph-pack`, for other builders: reading a Valhalla graph ([`valhalla`]), cutting it into cells
-//! ([`order`]), making blocks of them ([`convert`]), writing and reading the pack ([`pack`]).
+//! ([`order`]), making blocks of them ([`convert`]), writing and reading the pack ([`pack`]), and
+//! all of it one area at a time ([`area`]).
 
+pub mod area;
 pub mod compare;
 pub mod convert;
 pub mod order;

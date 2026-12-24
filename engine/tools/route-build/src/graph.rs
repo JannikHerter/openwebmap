@@ -1,15 +1,15 @@
 //! Writes the pack `graph` from blocks, wherever they come from.
 
-use crate::packs::{entry, fill, keyed, open};
-use graph_pack::pack::VERSION;
+use crate::packs::{entry, keyed, open};
+use graph_pack::pack::{self, Cell, Trained};
 use owm_graph::block::{self, BORDER, Block, CONTEXTS, Dictionary};
-use owm_graph::cell::Key;
-use owm_graph::rans::{Counter, Tables};
+use owm_graph::rans::Counter;
 use owm_graph::shapes::{self, Point, Shapes};
 use owm_route::files::Places;
 use owm_route::snap::{cell_of, small_cell};
-use owm_store::{Codec, Kind};
+use owm_store::cell::Key;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::io::Cursor;
 
 /// A graph as blocks, each made when it is asked for.
 pub struct Source<'a> {
@@ -90,30 +90,31 @@ fn cells_of(
 /// Writes `graph.pack` in the format of `graph-pack`, with the section `places`, and the manifest.
 /// `release`: letters, digits, dots and dashes. `bbox`: for the manifest.
 pub fn write(g: &Source, folder: &str, release: &str, bbox: &str) {
-    let mut counter = Counter::new(CONTEXTS);
-    g.d.count(&mut counter);
-    let mut shape_counter = Counter::new(shapes::CONTEXTS);
+    let mut counters = [Counter::new(CONTEXTS), Counter::new(shapes::CONTEXTS)];
+    g.d.count(&mut counters[0]);
     let mut crossings = Crossings::default();
     let mut keys = Vec::new();
     for b in 0..g.count {
         let mut x = (g.block)(b);
         let mut s = (g.shapes)(b, &x);
-        block::count(g.d, &mut x, &mut counter).unwrap();
-        shapes::count(&x, &mut s, &mut shape_counter).unwrap();
+        block::count(g.d, &mut x, &mut counters[0]).unwrap();
+        shapes::count(&x, &mut s, &mut counters[1]).unwrap();
         crossings.add(&x, &s.positions);
         keys.push(x.key);
     }
-    let (tables, shape_tables) = (Tables::train(&counter), Tables::train(&shape_counter));
-    let mut packed: [Vec<Vec<u8>>; 3] = Default::default();
+    let t = Trained::from(counters);
     let mut small = Cells::new();
-    for b in 0..g.count {
+    let cells = keys.iter().enumerate().map(|(b, &key)| {
         let mut x = (g.block)(b);
         let mut s = (g.shapes)(b, &x);
         add_cells(b as u32, &x, &s, &crossings, &mut small);
-        packed[0].push(block::encode(g.d, &tables, &mut x).unwrap());
-        packed[1].push(shapes::encode(&x, &shape_tables, &mut s).unwrap());
-        packed[2].push((g.guide)(b, &x));
-    }
+        let guide = (g.guide)(b, &x);
+        let shapes = shapes::encode(&x, &t.shapes, &mut s).map_err(std::io::Error::other)?;
+        let roads = block::encode(g.d, &t.roads, &mut x).map_err(std::io::Error::other)?;
+        Ok(Cell { key, roads, shapes, guide })
+    });
+    let mut p = open(&format!("{folder}/graph.pack"));
+    pack::write(&mut p, g.d, &t, release, cells, [Cursor::default(), Cursor::<Vec<u8>>::default()]).unwrap();
     let places = small.iter().map(|(&key, cells)| {
         let only = |roads: &Vec<(u32, u32)>| roads.iter().map(|r| r.0).collect::<BTreeSet<u32>>();
         let blocks: Vec<u32> = cells.values().flat_map(only).collect::<BTreeSet<_>>().into_iter().collect();
@@ -123,15 +124,6 @@ pub fn write(g: &Source, folder: &str, release: &str, bbox: &str) {
         let blocks = blocks.iter().map(|&b| keys[b as usize]).collect();
         (key, Places { blocks, cells }.to_bytes())
     });
-    let mut p = open(&format!("{folder}/graph.pack"));
-    p.section("shared", VERSION, Kind::Dense, Codec::Deflate);
-    p.meta(release.into());
-    fill(&mut p, "shared", [(0, block::shared_to_bytes(g.d, &tables)), (1, shape_tables.to_bytes())]);
-    let sections = [("roads", Codec::Raw), ("shapes", Codec::Raw), ("guide", Codec::Deflate)];
-    for ((name, codec), blocks) in sections.into_iter().zip(packed) {
-        p.section(name, VERSION, Kind::Keyed, codec);
-        fill(&mut p, name, keys.iter().copied().zip(blocks));
-    }
     keyed(&mut p, "places", places);
     let built = p.finish().unwrap();
     let manifest = format!("{{\"release\":\"{release}\",\"box\":[{bbox}],{}}}\n", entry("graph", &built));

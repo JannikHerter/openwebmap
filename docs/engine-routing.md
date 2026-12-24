@@ -1,6 +1,6 @@
 # Routes from static files
 
-The routing part of the engine (ADR 0026): the user's own device finds the way and loads only small parts of static files.
+The routing part of the engine ([ADR 0026](decisions/0026-engine-on-the-device.md)): the user's own device finds the way and loads only small parts of static files.
 Not in the apps yet. It answers the car's fastest way without live traffic, by the same rules and costs as our Valhalla.
 
 | | |

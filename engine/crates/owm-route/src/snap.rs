@@ -5,43 +5,14 @@ use crate::files::{Around, Links, PLACES_ZOOM};
 use crate::states::{BlockKey, NONE, Roads};
 use owm_graph::angles::COSINE;
 use owm_graph::block::Block;
-use owm_graph::cell;
 use owm_graph::shapes::{Point, Shapes};
+use owm_store::cell;
 use owm_store::{Stop, Store};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// Web mercator as numbers from 0 to 2^32, without a sine: that could differ between processors.
-/// x to the east, y to the south.
-pub fn mercator(p: Point) -> (u32, u32) {
-    let x = (i64::from(p.0) + 180_000_000) as f64 / 360_000_000.0;
-    let y = 0.5 - gudermann(f64::from(p.1.clamp(-85_000_000, 85_000_000)) * 1e-6) / std::f64::consts::TAU;
-    let f = |v: f64| (v * 4_294_967_296.0).clamp(0.0, 4_294_967_295.0) as u32;
-    (f(x), f(y))
-}
-
-/// atanh(sin(latitude)), with additions and multiplications only.
-fn gudermann(degrees: f64) -> f64 {
-    let half = degrees.to_radians() / 2.0;
-    // tan of half the angle; |half| < 0.75
-    let (mut sin, mut cos, mut term) = (0.0, 0.0, 1.0);
-    for n in 0..20 {
-        let sign = if n % 4 < 2 { 1.0 } else { -1.0 };
-        *(if n % 2 == 0 { &mut cos } else { &mut sin }) += sign * term;
-        term *= half / f64::from(n + 1);
-    }
-    let t = sin / cos;
-    // 2 atanh(t); |t| < 0.92
-    let (mut sum, mut power) = (0.0, t);
-    for n in 0..200 {
-        sum += power / f64::from(2 * n + 1);
-        power *= t * t;
-    }
-    2.0 * sum
-}
-
 /// The small cell of a point: (x, y) at zoom [`PLACES_ZOOM`] + 4.
 pub fn small_cell(p: Point) -> (u32, u32) {
-    let (x, y) = mercator(p);
+    let (x, y) = cell::mercator(p.0.saturating_mul(10), p.1.saturating_mul(10));
     (x >> (28 - PLACES_ZOOM), y >> (28 - PLACES_ZOOM))
 }
 

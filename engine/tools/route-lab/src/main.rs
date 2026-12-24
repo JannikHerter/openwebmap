@@ -4,10 +4,10 @@
 
 use graph_pack::{convert, order, valhalla};
 use owm_graph::block::Block;
-use owm_graph::cell::Key;
 use owm_graph::search::{Blocks, Search};
 use owm_route::cost::{Car, Live};
 use owm_route::states::{Graph, INF, LAST_RESORT, NONE, Phase, Roads};
+use owm_store::cell::Key;
 use route_build::hierarchy::{self as lab, Hierarchy, Layout, Task};
 use route_build::util::*;
 use std::rc::Rc;

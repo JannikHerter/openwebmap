@@ -11,4 +11,5 @@ graph-pack = { path = "../graph-pack" }
 route-build = { path = "../route-build" }
 owm-graph = { path = "../../crates/owm-graph" }
 owm-route = { path = "../../crates/owm-route" }
+owm-store = { path = "../../crates/owm-store" }
 memmap2 = "0.9"

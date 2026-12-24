@@ -7,9 +7,9 @@ use graph_pack::convert::{Converter, More};
 use graph_pack::order::order;
 use graph_pack::pack::train;
 use graph_pack::valhalla::{Archive, Graph, NONE};
-use owm_graph::cell::Key;
 use owm_graph::rans::Tables;
 use owm_graph::{block, shapes};
+use owm_store::cell::Key;
 use std::collections::BTreeMap;
 
 const PER_BLOCK: usize = 1024;
@@ -39,7 +39,7 @@ fn without(g: &Graph, road: u32) -> Graph {
     for n in &mut nodes {
         (n.first, n.count) = (now(n.first), now(n.first + n.count) - now(n.first));
     }
-    Graph { nodes, edges, shortcuts: 0, oddities: Vec::new() }
+    Graph { own: nodes.len(), nodes, edges, shortcuts: 0, oddities: Vec::new() }
 }
 
 fn main() {

@@ -74,6 +74,8 @@ impl<W: Write> PackWriter<W> {
         }
         let codec = self.sections.last().expect("a section").codec;
         match codec {
+            // (a stored length of 0 is a removed block)
+            Codec::Raw if data.is_empty() => Err(io::Error::other("an empty block in a raw section")),
             Codec::Raw => self.stored(key, data),
             Codec::Deflate => {
                 let packed = miniz_oxide::deflate::compress_to_vec(data, self.level);

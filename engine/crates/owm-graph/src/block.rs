@@ -1,8 +1,8 @@
 //! One block: the junctions of a map cell and the roads that start there.
 
-use crate::cell::{self, Key};
 use crate::rans::{Coder, Counter, Decoder, Encoder, Tables};
 use crate::turns::{Arm, Turn, heading_degrees, turn};
+use owm_store::cell::{self, Key};
 
 /// In [`Edge::to`]: the road leaves the block, the rest is its number in [`Block::border`].
 pub const BORDER: u32 = 1 << 31;

@@ -9,12 +9,11 @@
 //! - **what follows from the rest**: turn types, stop impacts, dead ends ([`turns`]).
 //!
 //! The rest is coded with tables of how often each value occurs ([`rans`]), trained once per data set and
-//! stored next to the blocks. No IO, no dependencies: the host brings the bytes of a block.
+//! stored next to the blocks. No IO: the host brings the bytes of a block.
 
 pub mod angles;
 pub mod block;
 pub mod car;
-pub mod cell;
 pub mod guide;
 pub mod rans;
 pub mod search;

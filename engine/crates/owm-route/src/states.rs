@@ -42,7 +42,7 @@ pub struct State {
 }
 
 /// Which block: its map cell.
-pub type BlockKey = owm_graph::cell::Key;
+pub type BlockKey = owm_store::cell::Key;
 
 /// Some blocks of the graph, unpacked, with one numbering of their roads: all blocks for a builder, those around
 /// a way for a search.
