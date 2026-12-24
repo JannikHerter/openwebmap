@@ -25,10 +25,10 @@ export function engineWasm(): Plugin {
     enforce: "pre",
     config: build,
     configureServer({ watcher, config }) {
-      const sources = ["owm-core", "owm-ffi"].map((crate) => join(engine, "crates", crate, "src"));
+      const sources = join(engine, "crates");
       watcher.add(sources);
       watcher.on("change", (file) => {
-        if (!sources.some((dir) => file.startsWith(dir))) return;
+        if (!file.startsWith(sources)) return;
         try {
           build(); // (a new core.wasm reloads the page, as any other changed file)
         } catch {

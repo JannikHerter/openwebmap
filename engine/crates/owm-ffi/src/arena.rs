@@ -25,18 +25,29 @@ unsafe extern "C" {
     static __heap_base: u8;
 }
 
+impl Arena {
+    /// Makes `end` the end of what is handed out. False, and nothing has changed, if there isn't
+    /// that much memory.
+    fn reach(&self, end: Option<usize>) -> bool {
+        let Some(end) = end else { return false };
+        let have = memory_size(0) * PAGE;
+        if end > have && memory_grow(0, (end - have).div_ceil(PAGE)) == usize::MAX {
+            return false;
+        }
+        self.next.set(end);
+        true
+    }
+}
+
 unsafe impl GlobalAlloc for Arena {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         if self.used.get() == 0 {
             self.next.set(&raw const __heap_base as usize);
         }
         let at = self.next.get().next_multiple_of(layout.align());
-        let end = at + layout.size();
-        let have = memory_size(0) * PAGE;
-        if end > have && memory_grow(0, (end - have).div_ceil(PAGE)) == usize::MAX {
+        if !self.reach(at.checked_add(layout.size())) {
             return std::ptr::null_mut();
         }
-        self.next.set(end);
         self.used.set(self.used.get() + 1);
         at as *mut u8
     }
@@ -51,11 +62,8 @@ unsafe impl GlobalAlloc for Arena {
 
     unsafe fn realloc(&self, at: *mut u8, layout: Layout, size: usize) -> *mut u8 {
         if at as usize + layout.size() == self.next.get() {
-            // grows where it is
-            self.next.set(at as usize);
-            let new = unsafe { self.alloc(Layout::from_size_align_unchecked(size, layout.align())) };
-            self.used.set(self.used.get() - 1);
-            return new;
+            // grows where it is; without room for that the old piece stays as it was
+            return if self.reach((at as usize).checked_add(size)) { at } else { std::ptr::null_mut() };
         }
         let new = unsafe { self.alloc(Layout::from_size_align_unchecked(size, layout.align())) };
         if !new.is_null() {

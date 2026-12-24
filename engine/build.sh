@@ -20,7 +20,8 @@ cd "$(dirname "${BASH_SOURCE[0]}")"
 
 platform=""
 [[ $what != host ]] || platform="-$(uname -sm | tr ' ' -)"
-sources=$(find Cargo.toml Cargo.lock rust-toolchain.toml build.sh crates/owm-core crates/owm-ffi -type f | LC_ALL=C sort)
+# (every crate, also one that this module leaves out: a list by hand would miss the next one)
+sources=$(find Cargo.toml Cargo.lock rust-toolchain.toml build.sh crates -type f | LC_ALL=C sort)
 hash=$(xargs sha256sum <<<"$sources" | sha256sum | cut -c1-16)
 kept="${OWM_ENGINE_CACHE:-$HOME/.cache/openwebmap/engine}/$hash/$what$platform"
 

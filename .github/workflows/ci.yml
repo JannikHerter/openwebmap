@@ -128,8 +128,7 @@ jobs:
             engine/crates/owm-search/testdata/address-vectors.json engine/crates/owm-search/src/countries.json \
             scripts/data/pack-routing.py scripts/data/regions.sh \
             packages/shared/src/fixtures/towns.tsv packages/shared/testdata/zones.json \
-            engine/build.sh engine/Cargo.toml engine/Cargo.lock engine/rust-toolchain.toml \
-            engine/crates/owm-core engine/crates/owm-ffi
+            engine
       - uses: actions/setup-java@v6
         if: steps.changed.outputs.skip != 'true'
         with:

@@ -134,7 +134,7 @@ abstract class EngineLibrary @Inject constructor(private val processes: ExecOper
 val engine = rootProject.layout.projectDirectory.dir("../../engine")
 fun EngineLibrary.from(kind: String) {
     script = engine.file("build.sh")
-    sources.from(engine.files("build.sh", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml"), engine.dir("crates/owm-core"), engine.dir("crates/owm-ffi"))
+    sources.from(engine.files("build.sh", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml"), engine.dir("crates"))
     target = kind
 }
 val hostEngine = tasks.register<EngineLibrary>("hostEngine") {

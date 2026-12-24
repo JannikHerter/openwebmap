@@ -13,4 +13,4 @@ runs:
     - uses: actions/cache@v6
       with:
         path: ~/.cache/openwebmap/engine
-        key: engine-${{ inputs.for }}-${{ hashFiles('engine/build.sh', 'engine/Cargo.toml', 'engine/Cargo.lock', 'engine/rust-toolchain.toml', 'engine/crates/owm-core/**', 'engine/crates/owm-ffi/**') }}
+        key: engine-${{ inputs.for }}-${{ hashFiles('engine/build.sh', 'engine/Cargo.toml', 'engine/Cargo.lock', 'engine/rust-toolchain.toml', 'engine/crates/**') }}
