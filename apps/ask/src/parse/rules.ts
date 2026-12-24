@@ -963,17 +963,14 @@ function merge(
     nearby: [...old.nearby, ...more.nearby],
   };
   // "heute bis 10 Uhr" after an evening at eight: nobody means until the next morning
-  const { at: from, until } = stop.time ?? {};
-  if (
-    stop.time &&
-    until &&
-    from &&
-    from !== "now" &&
-    !more.time?.at &&
-    tooLong(from, until, 12 * 60)
-  ) {
-    left.push(until);
-    delete stop.time.until;
+  if (more.time?.until && !more.time.at && stop.time) {
+    const { until, ...time } = stop.time;
+    // (22 Uhr after nine in the morning is clear)
+    const past = !!until && !!time.at && time.at !== "now" && until <= time.at;
+    if (past && tooLong(time.at as string, until, 12 * 60)) {
+      left.push(until);
+      stop.time = time;
+    }
   }
   return {
     ...before,
