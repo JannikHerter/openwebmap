@@ -11,13 +11,14 @@ use address_lab::osm;
 use address_lab::row::{self, CITY, FIELDS, Row, Sort};
 use owm_address::Evidence;
 use owm_address::answer::{Rules, numbers};
+use owm_address::change::{changed, felt};
 use owm_address::country::Role;
-use owm_address::evidence::{Size, middle};
+use owm_address::evidence::{Size, centre, middle};
 use owm_address::geo::{Bounds, metres_per_unit, units};
 use owm_address::importance::importance;
 use owm_address::names::key;
 use owm_address::postcodes::{self, Postcodes};
-use owm_address::thing::{Id, Tags, Thing, uses};
+use owm_address::thing::{Id, Shape, Tags, Thing, uses};
 use serde_json::Value;
 
 const USAGE: &str = "address-lab: addresses for an OSM extract, and how good they are
@@ -34,6 +35,7 @@ const USAGE: &str = "address-lab: addresses for an OSM extract, and how good the
   show <store> <country> <id>…                 an object (N1, W2, R3), what is near it, and our answer
   tag <store> <key>                            every object with this tag, and its value
   pieces <store> <country> <metres>            does the map in pieces of this size give the same answers as at once?
+  moves <store> <country> <rounds>             moves pieces of borders: does only change what `felt` says?
   twins <store> <country>                      borders and settlements that are the same place
   towns <store> <country>                      whether addresses name the municipality or the place in it
   spelled <store>                              streets that houses and roads spell differently
@@ -56,6 +58,7 @@ fn main() -> ExitCode {
         ["postcodes", store, country] => list_postcodes(store, country),
         ["tag", store, key] => tag(store, key),
         ["pieces", store, country, metres] => pieces(store, country, metres),
+        ["moves", store, country, rounds] => moves(store, country, rounds),
         ["fit", register, store, country, dump, ref rules @ ..] => fit(register, store, country, dump, rules),
         ["compare", register, store, country, dump] => {
             compare(register, store, country, dump, "/dev/null", &[])
@@ -358,6 +361,84 @@ fn pieces(store: &str, country: &str, metres: &str) -> io::Result<()> {
     }
     println!("{} objects in {} pieces, {} different", things.len(), squares.len(), different.len());
     if different.is_empty() { Ok(()) } else { Err(io::Error::other("seams")) }
+}
+
+/// Moves some corners of a tenth of the borders and settlements' outlines and asks everything again, as often as `rounds` says.
+/// Whoever answers differently has to be where `felt` says.
+fn moves(store: &str, country: &str, rounds: &str) -> io::Result<()> {
+    let (mut things, groups) = osm::read(Path::new(store), |_, t| uses(t).any() || t.get("name").is_some())?;
+    let answers = |things: &[Thing]| {
+        let e = Evidence::new(things, &groups);
+        in_parallel(things, |t| e.ask(&Rules::default(), t, country))
+    };
+    let mut before = answers(&things);
+    let mut dice = 1_u64;
+    let mut roll = |n: usize| {
+        dice = dice.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        (dice >> 33) as usize % n
+    };
+    let (mut edits, mut missed) = (0, 0);
+    for round in 1..=rounds.parse().map_err(io::Error::other)? {
+        let far = [5.0, 50.0, 500.0][round % 3];
+        let mut edited = things.clone();
+        let mut own = Vec::new();
+        for (n, t) in edited.iter_mut().enumerate() {
+            let (u, tags) = (uses(&t.tags), t.tags.clone());
+            let Shape::Area(rings) = &mut t.shape else { continue };
+            if !(u.area || u.settlement) || tags.get("admin_level") == Some("2") || roll(10) > 0 {
+                continue;
+            }
+            let ring = roll(rings.len());
+            let ring = &mut rings[ring];
+            let (from, end) = (1 + roll(ring.len() - 2), ring.len() - 1);
+            let far = units(ring[0], far) as u32;
+            for corner in ring[..end].iter_mut().skip(from).take(1 + roll(5)) {
+                corner.x = corner.x - far + roll(2 * far as usize) as u32;
+                corner.y = corner.y - far + roll(2 * far as usize) as u32;
+            }
+            own.push(n);
+        }
+        let (felt, reach): (Vec<_>, Vec<_>) = in_parallel(&own, |n| {
+            let (old, new) = (Some(&things[*n]), Some(&edited[*n]));
+            let strip = changed(old, new);
+            let there =
+                things.iter().filter(|t| t.bounds().is_some_and(|b| strip.iter().any(|s| s.meets(b))));
+            let reach = [old, new].into_iter().flatten().filter_map(Thing::reach);
+            (felt(old, new, there), reach.collect::<Vec<_>>())
+        })
+        .into_iter()
+        .unzip();
+        let after = answers(&edited);
+        let meets =
+            |t: &Thing, boxes: &[Bounds]| t.looks_at().is_some_and(|l| boxes.iter().any(|b| b.meets(l)));
+        let numbers: Vec<usize> = (0..edited.len()).collect();
+        let asked = in_parallel(&numbers, |n| {
+            let t = &edited[*n];
+            let count = |boxes: &[Vec<Bounds>]| boxes.iter().filter(|b| meets(t, b)).count();
+            (count(&felt), count(&reach))
+        });
+        let different: Vec<usize> = numbers.iter().filter(|n| before[**n] != after[**n]).copied().collect();
+        let wrong = different.iter().filter(|n| asked[**n].0 == 0 && !own.contains(n));
+        for n in wrong {
+            missed += 1;
+            println!("{}\n  {:?}\n  {:?}", edited[*n].id, before[*n], after[*n]);
+        }
+        let middle = own.iter().filter(|n| centre(&things[**n]) != centre(&edited[**n])).count();
+        println!("middle of {middle} elsewhere");
+        edits += own.len();
+        let sum = |of: fn(&(usize, usize)) -> usize| asked.iter().map(of).sum::<usize>() / own.len().max(1);
+        println!(
+            "{round}: {} moved by up to {far} m, {} answer differently; asked again per move: {}, by reach {}, of {}",
+            own.len(),
+            different.len(),
+            sum(|a| a.0),
+            sum(|a| a.1),
+            edited.len()
+        );
+        (things, before) = (edited, after);
+    }
+    println!("{edits} moved, {missed} different where nothing was felt");
+    if missed == 0 { Ok(()) } else { Err(io::Error::other("felt too little")) }
 }
 
 /// A row in one line, for reading.
