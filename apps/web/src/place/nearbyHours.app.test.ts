@@ -105,13 +105,13 @@ test("a chosen hour waits for all the hours and never shows those of now", async
   expect(lines()).toEqual([]);
 });
 
-test("a failed download leaves the shops listed, and none as open", async () => {
+test("a failed download leaves the shops listed, and Open now says that it failed", async () => {
   const { names, lines, waiting, download, $ } = await supermarkets();
   await download("failed");
   await waitFor(() => expect(waiting()).toBe(0));
   expect(names()).toEqual(ALL);
   expect(lines()).toEqual([]);
   await click(button("Open now"));
-  await waitFor(() => expect($(".category")?.textContent).not.toContain("Searching…"));
+  await waitFor(() => expect($(".category")?.textContent).toContain("Search is not available"));
   expect(names()).toEqual([]);
 });

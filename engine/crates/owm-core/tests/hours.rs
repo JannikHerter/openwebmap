@@ -105,6 +105,9 @@ fn nights_count_on_the_next_day() {
              00:00-02:00,22:00-24:00 | 00:00-02:00 | -",
         ),
         // a later rule replaces the night that ran into its day, not the one running out of it
+        // from sunset on: 16:32 in Cologne on that Friday
+        ("Fr sunset-02:00", "- | - | - | - | 16:32-24:00 | 00:00-02:00 | -"),
+        ("Fr (sunset+01:00)-26:00", "- | - | - | - | 17:32-24:00 | 00:00-02:00 | -"),
         (
             "Mo-Su 18:00-02:00; Fr 10:00-12:00",
             "00:00-02:00,18:00-24:00 | 00:00-02:00,18:00-24:00 | 00:00-02:00,18:00-24:00 | \
@@ -196,6 +199,8 @@ fn perhaps() {
     let evening = "Mo 18:00-20:00+, Mo 21:00-22:00";
     assert_eq!(on(evening, "2026-11-23"), "18:00-20:00,20:00-21:00?,21:00-22:00");
     assert_eq!(on(evening, "2026-11-24"), "-");
+    // closed from then on, whatever would begin later
+    assert_eq!(on("Mo 12:00-14:00,18:30-20:00; Mo 18:00+ off", "2026-11-23"), "12:00-14:00");
     assert_eq!(on("Mo-Su 00:00+", "2026-11-23"), "00:00-24:00");
     assert_eq!(on("\"by appointment\"", "2026-11-23"), "00:00-24:00?");
     assert_eq!(
@@ -215,6 +220,9 @@ fn as_mappers_write_it() {
         ("täglich 10:00-12:00, So geschlossen", "10:00-12:00; Su off"),
         ("Mo-Fr 08:00-12:00;", "Mo-Fr 08:00-12:00"),
         ("Mo-Sa 09:00-20:00, PH off", "Mo-Sa 09:00-20:00; PH off"),
+        // Monday in Dutch, Tuesday in French
+        ("ma-vr 9:30-17:00, za 10:00-16:00", "Mo-Fr 09:30-17:00; Sa 10:00-16:00"),
+        ("ma-sa 9:30-17:00", "Tu-Sa 09:30-17:00"),
     ] {
         assert_eq!(week(value), week(proper), "{value}");
     }

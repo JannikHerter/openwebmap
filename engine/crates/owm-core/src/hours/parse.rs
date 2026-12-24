@@ -213,6 +213,14 @@ fn is_letter(c: char) -> bool {
     c.is_ascii_alphabetic() || ('À'..='ž').contains(&c)
 }
 
+/// "ma" is maandag in Dutch and mardi in French: "vr", "za" or "zo" in the value tell which.
+fn is_dutch(value: &str) -> bool {
+    value
+        .as_bytes()
+        .split(|b| !b.is_ascii_alphabetic())
+        .any(|word| matches!(word, [b'v' | b'V', b'r' | b'R'] | [b'z' | b'Z', b'a' | b'A' | b'o' | b'O']))
+}
+
 fn tokens(value: &str) -> Option<Vec<Token>> {
     let mut out = Vec::new();
     let mut rest = value;
@@ -240,7 +248,11 @@ fn tokens(value: &str) -> Option<Vec<Token>> {
                 continue;
             }
             let known = |line: &str| line.split('|').any(|known| known.eq_ignore_ascii_case(word));
-            out.extend(meaning(WORDS.split('\n').position(known)?));
+            out.extend(if word.eq_ignore_ascii_case("ma") && is_dutch(value) {
+                Some(Token::Weekday(0))
+            } else {
+                meaning(WORDS.split('\n').position(known)?)
+            });
             // "Mo. - Fr."
             rest = rest.strip_prefix('.').unwrap_or(rest);
         } else {
@@ -569,7 +581,10 @@ impl Parser<'_> {
         if let (Some(Token::Month(from)), next) = (self.peek(0), self.peek(1)) {
             // "Dec 10:00-12:00": the number is an hour
             let hour = self.is_time(1);
-            let nth = matches!(next, Some(Token::Weekday(_))) && self.is(2, b'[');
+            // "Mar Su[-1]-Oct": a date. "Jan,Dec Sa[2]": months, and the weekday counts in both.
+            let start = self.at;
+            let nth = self.is(2, b'[') && self.point().is_some() && (self.is(0, b'+') || self.before_point());
+            self.at = start;
             if hour || !nth && !matches!(next, Some(Token::Number(_))) {
                 self.at += 1;
                 let to = match self.peek(1) {
@@ -588,12 +603,7 @@ impl Parser<'_> {
             out.push(Season::Range(from, None));
             return Some(());
         }
-        let to_point = match self.peek(1) {
-            Some(Token::Month(_) | Token::Easter) => true,
-            Some(Token::Year(_)) => matches!(self.peek(2), Some(Token::Month(_) | Token::Easter)),
-            _ => false,
-        };
-        if self.is(0, b'-') && to_point {
+        if self.before_point() {
             self.at += 1;
             let mut to = self.point()?;
             // "2026 Dec 24-Jan 2"
@@ -635,6 +645,16 @@ impl Parser<'_> {
                 _ => return Some(()),
             }
         }
+    }
+
+    /// Whether the "-" to the last date of a range comes next.
+    fn before_point(&self) -> bool {
+        self.is(0, b'-')
+            && match self.peek(1) {
+                Some(Token::Month(_) | Token::Easter) => true,
+                Some(Token::Year(_)) => matches!(self.peek(2), Some(Token::Month(_) | Token::Easter)),
+                _ => false,
+            }
     }
 
     fn point(&mut self) -> Option<Point> {
@@ -693,11 +713,13 @@ impl Parser<'_> {
         }
         let mut to = self.time()?;
         let mut overnight = to.usual() < from.usual();
-        if let (Time::At(a), Time::At(b)) = (from, to) {
-            if b <= a {
+        if let Time::At(b) = to {
+            // ("08:00-08:00" is a whole day)
+            overnight |= from == to;
+            if overnight {
                 to = Time::At(b + DAY);
             }
-            overnight = b <= a || b > DAY;
+            overnight |= b > DAY;
         }
         if matches!(to, Time::At(to) if to > 2 * DAY) || self.is(0, b'/') {
             return None;

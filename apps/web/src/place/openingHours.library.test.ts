@@ -123,6 +123,8 @@ it.each([
   "PH,Su off; Mo-Sa 10:00-14:00",
   "Mo-Sa 09:00-20:00, PH off",
   "Mo[1],We[-1] 10:00-12:00; Sa[2-3] 14:00-16:00",
+  "Jan,Mar-Apr Sa[2] 10:00-12:00; Dec Su[1] 14:00-16:00",
+  "Mar Su[-1]-Oct Su[-1] 10:00-18:00",
   "week 1-53/2 Mo 08:00-12:00; week 2-52/2 Tu 08:00-12:00",
   "Mar 20-Apr 10 Mo-Su 10:00-18:00; easter 12:00-15:00",
   "Apr-Oct Mo-Su 09:00-20:00; Nov-Mar Sa,Su 10:00-16:00; Apr 5 off",

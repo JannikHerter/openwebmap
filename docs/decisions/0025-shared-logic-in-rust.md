@@ -40,6 +40,8 @@ Looked at:
   holidays of the countries we cover. Compared with the library over the values in the search index of six countries
   (work and numbers: the pull request), 99.5 % of the places in Germany have the same state, next change and week; the rest is mostly
   sunset a minute apart.
+- Known to be lost: hours on a twelve-hour clock ("9am-5pm") show as they are written, the library could read
+  them. Two places in the six countries have such a value. Britain or Ireland would need it.
 - The library stays as a development dependency: the tests compare with it, and `scripts/data/holidays.ts` takes the
   holiday calendars from it.
 - The gateway's content security policy allows `'wasm-unsafe-eval'` for the app (not for the embed): it lets a page compile

@@ -156,14 +156,14 @@ impl<'a> Hours<'a> {
                 state = rule.state;
             }
             for span in &rule.times {
+                let perhaps = span.open_end && rule.state == State::Open;
                 let within =
                     self.on_day(span, day, ahead, on.night).is_some_and(|(a, b)| a <= minute && minute < b);
                 if within
                     && !(rule.fallback && state != State::Closed)
-                    && !(span.open_end && self.is_over(rules, span, day, ahead, on.night, minute))
+                    && !(perhaps && self.is_over(rules, span, day, ahead, on.night, minute))
                 {
-                    state =
-                        if span.open_end && rule.state == State::Open { State::Unknown } else { rule.state };
+                    state = if perhaps { State::Unknown } else { rule.state };
                 }
             }
         }
