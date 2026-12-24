@@ -33,15 +33,17 @@ export class LatLngImpl {
       la = clampLat(la);
       ln = wrapLng(ln);
     }
+    // (its prototype is a position itself: `Mine.prototype = new google.maps.LatLng(0, 0)`)
+    const inherits = Reflect.has(this, "_lat");
     // own functions, not fields: `JSON.stringify` and `{...latLng}` then behave as documented
     Object.defineProperty(this, "_lat", { value: la });
     Object.defineProperty(this, "_lng", { value: ln });
     // `const { lat, lng } = place.geometry.location; lat()`: they work without the object too
     // (but a class that extends this one, or a site's own `prototype.lat`, has the last word)
     const own = { writable: true, configurable: true };
-    if (this.lat === LatLngImpl.prototype.lat)
+    if (inherits || this.lat === LatLngImpl.prototype.lat)
       Object.defineProperty(this, "lat", { ...own, value: () => la });
-    if (this.lng === LatLngImpl.prototype.lng)
+    if (inherits || this.lng === LatLngImpl.prototype.lng)
       Object.defineProperty(this, "lng", { ...own, value: () => ln });
   }
   declare readonly _lat: number;

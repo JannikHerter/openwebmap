@@ -110,6 +110,11 @@ describe("positions", () => {
     expect(new LatLng(95, 190).toJSON()).toEqual({ lat: 90, lng: -170 });
     expect(new LatLng(1.23456789, 2).toUrlValue()).toBe("1.234568,2");
     expect(new LatLng(1, 2).equals(new LatLng(1, 2))).toBe(true);
+    function Mine(this: Any) {
+      (LatLng as Any).call(this, 3, 4);
+    }
+    Mine.prototype = new LatLng(0, 0);
+    expect(new (Mine as Any)().toJSON()).toEqual({ lat: 3, lng: 4 });
     const { lat, lng } = new LatLng(1, 2);
     expect([lat(), lng(), Object.keys(new LatLng(1, 2))]).toEqual([1, 2, []]);
   });
