@@ -28,6 +28,7 @@ import type {
 } from "./motis.ts";
 import { type CarParks, parkRideSide } from "./parkride.ts";
 import type { RentalPlanner, RentalTrip, RentalTripInput } from "./rental.ts";
+import { fillTransfers, withoutPointlessWalks } from "./transfers.ts";
 import { type Costing, Limiter, type Valhalla } from "./valhalla.ts";
 
 /** How the walks to, from and between stops are made: on foot, or step-free. */
@@ -615,6 +616,8 @@ export async function plan(
   const query = new URLSearchParams(params);
   for (const p of STREET_PARAMS) query.delete(p);
   query.set("directModes", "");
+  // the walks between stops of the import (transfers.ts): only the first search has them
+  query.set("useRoutedTransfers", "false");
 
   const fill = async (res: MotisPlan) => {
     const kept = withoutPointlessDrives(
@@ -632,16 +635,41 @@ export async function plan(
       direct,
       itineraries: [],
     };
-  const plain = deps.motis.plan(query, fromOffsets, toOffsets, signal).then(fill);
+  const search = async () => {
+    // not in a wheelchair: they are ways on foot, with whatever steps there are
+    if (wheelchair) return deps.motis.plan(query, fromOffsets, toOffsets, signal);
+    const routed = new URLSearchParams(query);
+    routed.set("useRoutedTransfers", "true");
+    const res = await deps.motis.plan(routed, fromOffsets, toOffsets, signal);
+    try {
+      const itineraries = await withoutPointlessWalks(res.itineraries, query, window?.time, (q) =>
+        deps.motis.plan(q, fromOffsets, toOffsets, signal),
+      );
+      return { ...res, itineraries };
+    } catch (e) {
+      // (the trips are right, some may walk more than they need to)
+      if (signal?.aborted) throw e;
+      console.error(
+        `${new Date().toISOString()} plan without walks between stops failed:`,
+        e instanceof Error ? e.message : e,
+      );
+      return res;
+    }
+  };
+  const plain = search().then(fill);
   if (wheelchair) {
     const { res, filled } = await plain;
     return { ...res, itineraries: await withoutSteps(deps.valhalla, filled, signal, window) };
   }
+  const shown = async (res: MotisPlan) => ({
+    ...res,
+    itineraries: await fillTransfers(deps.valhalla, res.itineraries, signal),
+  });
   // not for one trip only (the duration on the app's tab, asked for with every route): they
   // take MOTIS as long again
   const quick = params.get("numItineraries") === "1";
   const onFoot = preModes.has("WALK") && postModes.has("WALK");
-  if (quick || !onFoot || Math.min(preMax, postMax) >= LONG_WALK_S) return (await plain).res;
+  if (quick || !onFoot || Math.min(preMax, postMax) >= LONG_WALK_S) return shown((await plain).res);
   const deadline = AbortSignal.timeout(LONG_WALK_MS);
   const stop = signal ? AbortSignal.any([signal, deadline]) : deadline;
   const longer = raceAbort(
@@ -675,7 +703,7 @@ export async function plan(
     return undefined;
   });
   const { res } = await plain;
-  return (await longer) ?? res;
+  return shown((await longer) ?? res);
 }
 
 /**
