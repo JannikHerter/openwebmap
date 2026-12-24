@@ -4,6 +4,7 @@ use std::process::ExitCode;
 use std::time::Instant;
 
 use owm_living::apply::apply;
+use owm_living::base::Base;
 use owm_living::build::build;
 use owm_living::kv::Section;
 use owm_living::osc;
@@ -15,7 +16,8 @@ const USAGE: &str = "owm-living: OSM as a store that takes OSM's changes
 
   build <file.osm.pbf> <store> [<parts>]   a new store (more parts: slower, less memory)
   apply <store> <changes.osc.gz>…          take change files, in this order, one version each
-  tiles <store> [<from zoom>]              draw the map's tiles; `apply` keeps them up to date from then on
+  tiles <store> [<base.pmtiles> [<zoom>]]  draw the map's tiles (from this zoom on), with the ocean and the landcover
+                                           out of <base>; `apply` keeps them up to date from then on
   tile <store> <z> <x> <y> <file.mvt>      write one tile to a file
   export <store> <file.pmtiles> <w,s,e,n>  all tiles as an archive
   compare <store> <store>                  are they equal, byte by byte?
@@ -28,8 +30,9 @@ fn main() -> ExitCode {
         ["build", pbf, dir] => run_build(pbf, dir, 1),
         ["build", pbf, dir, parts] => run_build(pbf, dir, parts.parse().unwrap_or(1).max(1)),
         ["apply", dir, ref files @ ..] if !files.is_empty() => run_apply(dir, files),
-        ["tiles", dir] => run_tiles(dir, 0),
-        ["tiles", dir, z] => run_tiles(dir, z.parse().unwrap_or(0)),
+        ["tiles", dir] => run_tiles(dir, None, 0),
+        ["tiles", dir, base] => run_tiles(dir, Some(base), 0),
+        ["tiles", dir, base, z] => run_tiles(dir, Some(base), z.parse().unwrap_or(0)),
         ["tile", dir, z, x, y, file] => run_tile(dir, [z, x, y], file),
         ["export", dir, file, bounds] => run_export(dir, file, bounds),
         ["compare", a, b] => run_compare(a, b),
@@ -39,6 +42,9 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    if let Some(peak) = peak_memory() {
+        println!("at most {peak} MB of memory");
+    }
     match result {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::FAILURE,
@@ -47,6 +53,13 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// Linux only.
+fn peak_memory() -> Option<u64> {
+    let status = std::fs::read_to_string("/proc/self/status").ok()?;
+    let line = status.lines().find_map(|l| l.strip_prefix("VmHWM:"))?;
+    Some(line.trim().split(' ').next()?.parse::<u64>().ok()? / 1000)
 }
 
 fn run_build(pbf: &str, dir: &str, parts: usize) -> io::Result<bool> {
@@ -60,7 +73,7 @@ fn run_build(pbf: &str, dir: &str, parts: usize) -> io::Result<bool> {
 
 fn run_apply(dir: &str, files: &[&str]) -> io::Result<bool> {
     let mut store = Store::open(Path::new(dir))?;
-    let min_zoom = tile_zoom(&store);
+    let (base, min_zoom) = (base_of(dir)?, tile_zoom(&store));
     for file in files {
         let start = Instant::now();
         let changes = osc::read(Path::new(file))?;
@@ -70,7 +83,7 @@ fn run_apply(dir: &str, files: &[&str]) -> io::Result<bool> {
         places::update(&mut store, &delta)?;
         let applied = start.elapsed();
         let drawn = match min_zoom {
-            Some(z) => tiles::update(&mut store, &delta, z)?,
+            Some(z) => tiles::update(&mut store, base.as_ref(), &delta, z)?,
             None => Default::default(),
         };
         let tiled = start.elapsed();
@@ -98,10 +111,23 @@ fn tile_zoom(store: &Store) -> Option<u8> {
     Some(TileId::from_number(first.1).z)
 }
 
-fn run_tiles(dir: &str, min_zoom: u8) -> io::Result<bool> {
+/// The store remembers its base: an update with another one would mix the two.
+fn base_of(dir: &str) -> io::Result<Option<Base>> {
+    match std::fs::read_to_string(Path::new(dir).join("base")) {
+        Ok(path) => Base::open(Path::new(path.trim())).map(Some),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+fn run_tiles(dir: &str, base: Option<&str>, min_zoom: u8) -> io::Result<bool> {
     let start = Instant::now();
     let mut store = Store::open(Path::new(dir))?;
-    let drawn = tiles::build(&mut store, min_zoom)?;
+    if let Some(base) = base {
+        std::fs::write(Path::new(dir).join("base"), base)?;
+    }
+    let base = base_of(dir)?;
+    let drawn = tiles::build(&mut store, base.as_ref(), min_zoom)?;
     store.kv.commit()?;
     println!(
         "{} tiles drawn, {} with content, {:.1} s",

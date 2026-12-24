@@ -56,6 +56,17 @@ pub struct LayerWriter {
 impl LayerWriter {
     pub fn add<'a>(&mut self, id: u64, attrs: impl Iterator<Item = (&'a str, &'a Value)>, shape: &Shape) {
         let (geometry, kind) = geometry(shape);
+        self.add_ready(id, attrs, &geometry, kind);
+    }
+
+    /// The same with a geometry that is already encoded.
+    pub fn add_ready<'a>(
+        &mut self,
+        id: u64,
+        attrs: impl Iterator<Item = (&'a str, &'a Value)>,
+        geometry: &[u8],
+        kind: u64,
+    ) {
         if geometry.is_empty() {
             return;
         }
@@ -78,7 +89,7 @@ impl LayerWriter {
         }
         field(&mut feature, 2, &tags.0);
         number_field(&mut feature, 3, kind);
-        field(&mut feature, 4, &geometry);
+        field(&mut feature, 4, geometry);
         field(&mut self.features, 2, &feature.0);
     }
 

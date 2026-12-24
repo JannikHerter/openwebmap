@@ -4,6 +4,7 @@ use std::collections::BTreeSet;
 use std::io;
 
 use crate::apply::Delta;
+use crate::base::Base;
 use crate::blocks;
 use crate::cell::{Cell, DEEPEST};
 use crate::dirty;
@@ -55,7 +56,8 @@ fn candidates(store: &Store, min_zoom: u8) -> io::Result<BTreeSet<TileId>> {
         let around = reach(cell);
         for z in min_zoom..=MAX_ZOOM {
             let half = 1u32 << (31 - z);
-            let at = |v: u32| v >> (32 - z as u32);
+            // 64 bits: at zoom 0 all 32 go
+            let at = |v: u32| (v as u64 >> (32 - z)) as u32;
             for y in at(around.min.y.saturating_sub(half))..=at(around.max.y.saturating_add(half)) {
                 for x in at(around.min.x.saturating_sub(half))..=at(around.max.x.saturating_add(half)) {
                     tiles.insert(TileId { z, x, y });
@@ -75,7 +77,11 @@ pub struct Drawn {
     pub objects: usize,
 }
 
-fn draw(store: &mut Store, tiles: impl IntoIterator<Item = TileId>) -> io::Result<Drawn> {
+fn draw(
+    store: &mut Store,
+    base: Option<&Base>,
+    tiles: impl IntoIterator<Item = TileId>,
+) -> io::Result<Drawn> {
     let mut drawn = Drawn::default();
     let mut order: Vec<TileId> = tiles.into_iter().collect();
     // neighbours after each other: they need the same blocks
@@ -83,6 +89,7 @@ fn draw(store: &mut Store, tiles: impl IntoIterator<Item = TileId>) -> io::Resul
     for part in order.chunks(1024) {
         let mut done = Vec::with_capacity(part.len());
         let mut reader = Reader::new(store, context());
+        reader.base = base;
         for tile in part {
             done.push((tile.number(), pack(&render(&mut reader, *tile)?)));
         }
@@ -96,20 +103,21 @@ fn draw(store: &mut Store, tiles: impl IntoIterator<Item = TileId>) -> io::Resul
     Ok(drawn)
 }
 
-pub fn build(store: &mut Store, min_zoom: u8) -> io::Result<Drawn> {
+/// `base`: always the same one for a store. Another one means a new build.
+pub fn build(store: &mut Store, base: Option<&Base>, min_zoom: u8) -> io::Result<Drawn> {
     let tiles = candidates(store, min_zoom)?;
-    draw(store, tiles)
+    draw(store, base, tiles)
 }
 
 /// After `apply` and `places::update`: draws the tiles that may look different.
-pub fn update(store: &mut Store, delta: &Delta, min_zoom: u8) -> io::Result<Drawn> {
+pub fn update(store: &mut Store, base: Option<&Base>, delta: &Delta, min_zoom: u8) -> io::Result<Drawn> {
     let (tiles, objects) = {
         let mut now = Reader::new(store, context());
         let mut before = Reader::before(store, context(), delta);
         let objects = dirty::touched(&mut now, &mut before, delta)?;
         (dirty::tiles(&mut now, &mut before, &objects)?, objects.len())
     };
-    let drawn = draw(store, tiles.into_iter().filter(|t| t.z >= min_zoom))?;
+    let drawn = draw(store, base, tiles.into_iter().filter(|t| t.z >= min_zoom))?;
     Ok(Drawn { objects, ..drawn })
 }
 

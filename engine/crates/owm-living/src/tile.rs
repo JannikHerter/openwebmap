@@ -14,8 +14,9 @@ use i_overlay::i_float::int::point::IntPoint;
 use i_overlay::mesh::int::outline::offset::IntOutlineOffset;
 use i_overlay::mesh::int::style::IntOutlineStyle;
 
+use crate::base::Ready;
 use crate::bytes::Writer;
-use crate::cell::{Cell, World};
+use crate::cell::World;
 use crate::draw::{Drawing, Form, MAX_ZOOM, Reader};
 use crate::feature::{Attr, Feature, Grid, Layer};
 use crate::geometry::{self, Path, Polygon, Window};
@@ -108,7 +109,7 @@ pub fn render(reader: &mut Reader, tile: TileId) -> io::Result<Vec<u8>> {
     let wide = tile.window(pixels(tile.z, WIDEST_BUFFER) as i64);
     let mut layers: BTreeMap<Layer, Vec<Item>> = BTreeMap::new();
     let mut points: Vec<(Layer, Grid, World, Item)> = Vec::new();
-    for cell in Cell::homes_near(wide.bounds()) {
+    for cell in reader.cells_near(wide.bounds()) {
         let listing = reader.listing(cell)?;
         for object in listing.items.iter().filter(|i| wide.touches(i.bounds)) {
             let drawings = reader.item_drawings(&listing, object)?;
@@ -130,6 +131,13 @@ pub fn render(reader: &mut Reader, tile: TileId) -> io::Result<Vec<u8>> {
     for (layer, item) in thin_out(points, tile.z) {
         layers.entry(layer).or_default().push(item);
     }
+    let mut ready: BTreeMap<Layer, Vec<Ready>> = match reader.base {
+        Some(base) => base.features(tile)?.into_iter().collect(),
+        None => BTreeMap::new(),
+    };
+    for layer in ready.keys() {
+        layers.entry(*layer).or_default();
+    }
     let mut out = Writer::default();
     for (layer, mut items) in layers {
         items.sort_by_key(|i| i.order);
@@ -137,6 +145,9 @@ pub fn render(reader: &mut Reader, tile: TileId) -> io::Result<Vec<u8>> {
             items = run_step(step, layer, tile.z, items);
         }
         let mut writer = LayerWriter::default();
+        for r in ready.remove(&layer).unwrap_or_default() {
+            writer.add_ready(r.id, r.attrs.iter().map(|a| (&*a.key, &a.value)), &r.geometry, r.kind);
+        }
         for item in &items {
             writer.add(item.id, item.attrs.iter().map(|a| (&*a.key, &a.value)), &item.shape);
         }

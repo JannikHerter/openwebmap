@@ -153,6 +153,19 @@ impl Kv {
         keys.into_iter().filter(|(_, there)| *there).map(|(key, _)| key).collect()
     }
 
+    /// The numbers of a section's blocks from `first` to `last`, in order.
+    pub fn numbers(&self, section: Section, first: u64, last: u64) -> Vec<u64> {
+        let mut numbers: BTreeMap<u64, bool> = BTreeMap::new();
+        let range = (section, first)..=(section, last);
+        for pack in &self.packs {
+            let from = pack.blocks.partition_point(|b| b.0 < *range.start());
+            let blocks = pack.blocks[from..].iter().take_while(|b| b.0 <= *range.end());
+            numbers.extend(blocks.map(|(key, place)| (key.1, place.len > 0)));
+        }
+        numbers.extend(self.changed.range(range).map(|(key, data)| (key.1, data.is_some())));
+        numbers.into_iter().filter(|(_, there)| *there).map(|(number, _)| number).collect()
+    }
+
     /// Writes what changed. Gives the number of blocks and bytes.
     pub fn commit(&mut self) -> io::Result<(usize, u64)> {
         let changed = std::mem::take(&mut self.changed);
@@ -326,6 +339,8 @@ mod tests {
             assert_eq!(kv.sequence, i);
             assert_eq!(kv.get((Section::Objects, 7)).unwrap().as_deref(), Some(&[i as u8 + 1][..]));
             assert_eq!(kv.keys(), vec![(Section::Objects, 7), (Section::Objects, 100 + i)]);
+            assert_eq!(kv.numbers(Section::Objects, 0, u64::MAX), vec![7, 100 + i]);
+            assert_eq!(kv.numbers(Section::Objects, 8, 100 + i), vec![100 + i]);
         }
         fs::remove_dir_all(dir).unwrap();
     }

@@ -136,8 +136,8 @@ fn dir(name: String) -> PathBuf {
     dir
 }
 
-/// From here on tiles are drawn in the tests: all of a village, but not half of the world.
-const MIN_ZOOM: u8 = 9;
+/// All of them.
+const MIN_ZOOM: u8 = 0;
 
 /// A store of `state`, built from nothing.
 fn rebuilt(state: &BTreeMap<ObjId, Object>, name: String, map: bool) -> Store {
@@ -149,7 +149,7 @@ fn rebuilt(state: &BTreeMap<ObjId, Object>, name: String, map: bool) -> Store {
     let mut store = Store { kv: build_from(read, &dir, 3).unwrap() };
     places::build(&mut store).unwrap();
     if map {
-        tiles::build(&mut store, MIN_ZOOM).unwrap();
+        tiles::build(&mut store, None, MIN_ZOOM).unwrap();
     }
     store
 }
@@ -178,7 +178,7 @@ fn compare_histories(seeds: std::ops::Range<u64>, map: bool) {
             let delta = apply(&mut store, changes).unwrap();
             places::update(&mut store, &delta).unwrap();
             if map {
-                let result = tiles::update(&mut store, &delta, MIN_ZOOM).unwrap();
+                let result = tiles::update(&mut store, None, &delta, MIN_ZOOM).unwrap();
                 drawn += result.tiles;
                 changed += result.changed;
             }

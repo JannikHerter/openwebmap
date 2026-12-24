@@ -5,6 +5,7 @@
 //! got there. So an updated store has to be equal to a new one, byte by byte, and `judge` checks that.
 
 pub mod apply;
+pub mod base;
 pub mod blocks;
 pub mod build;
 pub mod bytes;

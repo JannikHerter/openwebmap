@@ -2,11 +2,12 @@
 //! before a change, to know what has to be drawn again.
 
 use std::cell::OnceCell;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::io;
 use std::rc::Rc;
 
 use crate::apply::Delta;
+use crate::base::Base;
 use crate::blocks::{INDEX_IDS, Index, Objects, RELATION_IDS, Relations, parents_block};
 use crate::cell::{Bounds, Cell, World};
 use crate::feature::{Feature, Geom, Parent, Shape, Source};
@@ -54,6 +55,8 @@ pub struct Listing {
 
 /// Reads the store for drawing, now or before a change, and keeps what it read.
 pub struct Reader<'a> {
+    /// What isn't from OSM's objects, for tiles.
+    pub base: Option<&'a Base>,
     store: &'a Store,
     context: Context<'a>,
     before: Option<&'a Delta>,
@@ -90,6 +93,7 @@ fn cached<K: std::hash::Hash + Eq + Copy, V>(
 impl<'a> Reader<'a> {
     pub fn new(store: &'a Store, context: Context<'a>) -> Reader<'a> {
         Reader {
+            base: None,
             store,
             context,
             before: None,
@@ -282,6 +286,17 @@ impl<'a> Reader<'a> {
                 Some(Drawing { feature, form, from_zoom })
             })
             .collect()
+    }
+
+    /// The cells that can have something in a box. Only for the store as it is now.
+    pub fn cells_near(&self, b: Bounds) -> Vec<Cell> {
+        let mut cells = BTreeSet::new();
+        for (first, last) in Cell::homes_near(b) {
+            for section in [Section::Objects, Section::CellRelations] {
+                cells.extend(self.store.kv.numbers(section, first, last).into_iter().map(Cell));
+            }
+        }
+        cells.into_iter().filter(|c| reach(*c).meets(b)).collect()
     }
 
     /// What a cell has for the map. Only for the store as it is now.

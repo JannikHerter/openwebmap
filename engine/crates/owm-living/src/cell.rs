@@ -44,6 +44,10 @@ impl Bounds {
         })
     }
 
+    pub fn meets(self, o: Bounds) -> bool {
+        self.min.x <= o.max.x && self.max.x >= o.min.x && self.min.y <= o.max.y && self.max.y >= o.min.y
+    }
+
     pub fn with(self, o: Bounds) -> Bounds {
         Bounds::of([self.min, self.max, o.min, o.max]).unwrap_or(self)
     }
@@ -79,18 +83,30 @@ impl Cell {
         Cell::new(level, b.min.x >> (32 - level), b.min.y >> (32 - level))
     }
 
-    /// Every cell that can be the home of something that touches `b`.
-    pub fn homes_near(b: Bounds) -> Vec<Cell> {
-        let mut cells = vec![Cell::new(0, 0, 0)];
-        for level in 1..=DEEPEST {
+    /// The first and the last number of the cells in this one, itself included.
+    fn inside(self) -> (u64, u64) {
+        let below = (self.0 & self.0.wrapping_neg()) - 1;
+        (self.0 - below, self.0 + below)
+    }
+
+    /// Where every cell is that can be the home of something that touches `b`: ranges of cell numbers, first
+    /// and last. The many small cells of a large box aren't listed one by one, as most of them are
+    /// empty: for the whole world they would be 268 million.
+    pub fn homes_near(b: Bounds) -> Vec<(u64, u64)> {
+        let size = (b.max.x - b.min.x).max(b.max.y - b.min.y);
+        // the deepest level where the box is no wider than about two cells
+        let last = (size.leading_zeros() as u8 + 1).min(DEEPEST);
+        let mut ranges = vec![(Cell::new(0, 0, 0).0, Cell::new(0, 0, 0).0)];
+        for level in 1..=last {
             let at = |v: u32| v >> (32 - level);
             for y in at(b.min.y).saturating_sub(1)..=at(b.max.y) {
                 for x in at(b.min.x).saturating_sub(1)..=at(b.max.x) {
-                    cells.push(Cell::new(level, x, y));
+                    let cell = Cell::new(level, x, y);
+                    ranges.push(if level == last { cell.inside() } else { (cell.0, cell.0) });
                 }
             }
         }
-        cells
+        ranges
     }
 }
 
@@ -137,6 +153,12 @@ mod tests {
     }
 
     #[test]
+    fn a_search_in_a_large_box_stays_short() {
+        let world = Bounds { min: World { x: 0, y: 0 }, max: World { x: u32::MAX, y: u32::MAX } };
+        assert!(Cell::homes_near(world).len() < 10);
+    }
+
+    #[test]
     fn a_search_finds_every_home() {
         // things of many sizes, and a box that touches each: its homes_near must include the thing's home
         let mut seed = 1u64;
@@ -152,7 +174,8 @@ mod tests {
                 max: World { x: (x + random(size)) as u32, y: (y + random(size)) as u32 },
             };
             let query = Bounds { min: thing.max, max: thing.max };
-            assert!(Cell::homes_near(query).contains(&Cell::home(thing)), "{thing:?}");
+            let home = Cell::home(thing).0;
+            assert!(Cell::homes_near(query).iter().any(|r| r.0 <= home && home <= r.1), "{thing:?}");
         }
     }
 }

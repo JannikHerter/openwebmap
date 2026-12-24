@@ -7,3 +7,7 @@ opt-level = 3
 lto = "thin"
 codegen-units = 4
 debug = 1
+
+# a number that overflows stops the program instead of going on with a wrong one: this data stays for years
+[profile.release.package.owm-living]
+overflow-checks = true
