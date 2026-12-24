@@ -79,8 +79,8 @@ impl Raw {
     pub fn object(&self) -> Option<Object> {
         let (way, relation) = (self.id.kind == Kind::Way, self.id.kind == Kind::Relation);
         let tags::Found { admin_level, mut rows, .. } = tags::read(self.tags.iter(), way, relation);
-        // a way is only a piece of a border, the border is the relation
-        rows.retain(|r| relation || r.key != "boundary");
+        // an open way is only a piece of a border, the border is the relation; a closed one can be a whole park
+        rows.retain(|r| relation || self.area || r.key != "boundary");
         let tags = thing::Tags::new(self.tags.iter());
         if rows.is_empty() && !thing::uses(&tags).any() {
             return None;
@@ -132,4 +132,25 @@ pub fn group(r: &Relation) -> Option<Group> {
         tags: thing::Tags::new(r.tags.iter()),
         members: r.members.iter().map(|m| (id_of(m.object), m.role.as_str().into())).collect(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_closed_way_with_a_boundary_is_an_area_an_open_one_a_piece() {
+        let of = |area| {
+            let tags = [("boundary", "protected_area"), ("name", "Old Quarters"), ("tourism", "attraction")];
+            let pos = |lon, lat| Pos { lon, lat };
+            Raw {
+                id: ObjId { kind: Kind::Way, id: 1 },
+                tags: Tags::new(tags.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()),
+                lines: vec![vec![pos(0, 0), pos(9000, 0), pos(9000, 9000), pos(0, 0)]],
+                area,
+            }
+        };
+        assert_eq!(of(true).object().unwrap().rows.len(), 1);
+        assert!(of(false).object().is_none_or(|o| o.rows.is_empty()));
+    }
 }
