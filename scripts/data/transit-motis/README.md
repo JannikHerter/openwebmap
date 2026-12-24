@@ -67,10 +67,12 @@ way (never cutting a number in two). If exactly **one run** of them is in the al
 the alert belongs to it. With several, or without a period, nothing is shown: a train that runs must not look cancelled.
 Alerts for weeks (works, carriage positions) are left out that way.
 
-The timetable begins on the day of the import, so runs before it are missing in the count: an alert for weeks would look clear on
-its last day. That's why a period may begin at most three days before the timetable does. Measured on SNCF's feed with a timetable
-from 24 December: of the notices older than that, 508 named other days than the train's and 28 its own. Of those up to three days
-old 199 named the train's day, 39 another one or a range of days. An alert alone doesn't make a train "on time" (`has_rt_data`).
+The timetable begins the day before the import, so earlier runs are missing in the count: an alert for weeks would look clear on its
+last day. That's why a period may begin at most three days before the timetable does. Measured on SNCF's feed of 24 December with
+the timetable of that day: of the older notices 57 named other days than the train's and none its own. Of the others 136 named the
+train's day, 58 another one or a range of days. With a timetable that begins one day later the older ones were 508 to 28.
+
+An alert alone doesn't make a train "on time" (`has_rt_data`).
 
 **A cancelled train stays cancelled.** nigiri kept an alert with the train's real-time copy, and made one if there was none. That copy
 doesn't know of a cancellation, and the search uses it: on 2026-12-24 it offered cancelled Eurostar trains, and with SNCF's alerts found, 7

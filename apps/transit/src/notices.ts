@@ -9,7 +9,8 @@ const MAX_LENGTH = 300;
 /** Of the publisher's HTML no more is read: the patterns take long on very long texts. */
 const MAX_HTML = 4000;
 
-const LINK = /<a\b[^>]*\bhref[^>]*>.*?<\/a>|(?:https?:\/\/|\bwww\.)[^\s<]+/gis;
+const LINK = /<a\b([^>]*)>[^<]*(?:<(?!\/a>)[^<]*)*<\/a>/gi;
+const URL_TEXT = /(?:https?:\/\/|\bwww\.)[^\s<]*[^\s<.,;:!?)]/gi;
 /** Only what is a tag for sure: "<Sperrung>" isn't. */
 const TAG = /<\/?(?:p|br|span|div|b|strong|i|em|u|a|ul|ol|li|h\d|font)\b[^>]*>/gi;
 const ENTITY: Record<string, string> = {
@@ -26,7 +27,9 @@ const ENTITY: Record<string, string> = {
 function plainText(html: string): string {
   const text = html
     .slice(0, MAX_HTML)
-    .replace(LINK, " ")
+    .replace(html.length > MAX_HTML ? /<[^>]*$/ : "", "") // a tag cut in two
+    .replace(LINK, (link, attributes: string) => (/\bhref\b/i.test(attributes) ? " " : link))
+    .replace(URL_TEXT, " ")
     .replace(TAG, " ")
     .replace(/&(?:nbsp|lt|gt|quot|apos|amp|#39);/g, (e) => ENTITY[e] ?? e)
     .replace(/\s+/g, " ")

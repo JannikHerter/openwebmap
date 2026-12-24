@@ -36,6 +36,7 @@ describe("readableNotices", () => {
     expect(headline("", "Ligne <a>R4</a> interrompue. Info trafic sur www.example.com :")).toBe(
       "Ligne R4 interrompue.",
     );
+    expect(headline("", "Voir le site www.example.com.")).toBe("Voir le site.");
     expect(headline("", "Voir https://example.com/a?b=1 pour la suite.")).toBe(
       "Voir pour la suite.",
     );
@@ -48,5 +49,6 @@ describe("readableNotices", () => {
     expect(long.length).toBeLessThanOrEqual(302);
     expect(long).toMatch(/(suivant|Mot) …$/);
     expect(headline("", "x".repeat(5000))).toHaveLength(302);
+    expect(headline("", `Texte.${"<b></b>".repeat(570)} <a href="x">`)).toBe("Texte.");
   });
 });
