@@ -1,0 +1,27 @@
+35611 requests in 53 countries; asked again because of a difference: 0
+places and houses found by country: be 40/40, at 40/40, ch 40/40, ba 40/40, by 0/0, ad 40/15, al 40/20, cz 40/40, dk 40/40, de 40/40, es 40/40, bg 40/39, ee 40/40, fi 40/40, fr 40/40, fo 40/40, cy 40/28, hr 40/40, ge 0/0, hu 40/40, gg 40/7, gb 40/40, gi 40/5, it 40/40, is 40/40, gr 40/30, lt 40/40, lu 40/40, lv 40/40, im 40/24, ie 40/31, md 40/40, je 40/10, li 32/35, nl 40/40, mc 24/7, pl 40/40, no 40/40, pt 40/40, me 40/23, rs 40/40, si 40/40, mk 40/36, mt 40/24, ro 40/40, sk 40/40, sm 40/40, xk 40/40, if 0/0, tr 0/0, se 40/40, ua 0/0, va 12/1
+┌─────────────────────────┬───────┬──────────────────────┬──────────────┬───────────────────┐
+│ (index)                 │ asked │ main and #803 differ │ #840 differs │ #840: other first │
+├─────────────────────────┼───────┼──────────────────────┼──────────────┼───────────────────┤
+│ name                    │ 1868  │ 0                    │ 0            │ 0                 │
+│ name near               │ 5604  │ 0                    │ 0            │ 0                 │
+│ typing                  │ 8002  │ 0                    │ 0            │ 0                 │
+│ reverse                 │ 1868  │ 0                    │ 0            │ 0                 │
+│ name, typo              │ 1707  │ 0                    │ 3            │ 0                 │
+│ name + town             │ 936   │ 0                    │ 0            │ 0                 │
+│ address                 │ 3230  │ 0                    │ 3            │ 1                 │
+│ address near            │ 1615  │ 0                    │ 0            │ 0                 │
+│ typing an address       │ 7574  │ 0                    │ 0            │ 0                 │
+│ address, no such number │ 1615  │ 0                    │ 0            │ 0                 │
+│ address, typo           │ 1592  │ 0                    │ 1436         │ 1425              │
+└─────────────────────────┴───────┴──────────────────────┴──────────────┴───────────────────┘
+#840 changes 3 answers of questions without a made typo:
+ie address: Main Street Unit 10/11, Ballincollig
+     Main Street Cork IE | Donnelles Hair Studio SCARBOROUGH GB
+  -> Main Street Cork IE | Main Street 11 Busby GB
+ie address: Unit 10/11 Main Street Ballincollig
+     Main Street Cork IE | Donnelles Hair Studio SCARBOROUGH GB
+  -> Main Street Cork IE | Main Street 11 Busby GB
+nl address: Beldhuismolenweg 8a-R12, Deurningen
+     nothing
+  -> Beldhuismolenweg 8a Deurningen NL

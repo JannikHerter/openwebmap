@@ -1,0 +1,762 @@
+diff --git a/engine/crates/owm-search/src/index.rs b/engine/crates/owm-search/src/index.rs
+index c14e21496..04bbbb855 100644
+--- a/engine/crates/owm-search/src/index.rs
++++ b/engine/crates/owm-search/src/index.rs
+@@ -193,6 +193,10 @@ pub trait Index {
+     fn street_quota(&self) -> usize {
+         usize::MAX
+     }
++    /// … but these don't count: their houses came with them
++    fn is_at_hand(&self, _street: u32) -> bool {
++        false
++    }
+     /// time is up: leave out what is optional and answer with what there is. On a device a count
+     /// of work and no clock, so that an answer doesn't depend on how fast it is.
+     fn out_of_time(&self) -> bool {
+diff --git a/engine/crates/owm-search/src/pack/area.rs b/engine/crates/owm-search/src/pack/area.rs
+index fa0c8b98c..c4b38534c 100644
+--- a/engine/crates/owm-search/src/pack/area.rs
++++ b/engine/crates/owm-search/src/pack/area.rs
+@@ -23,6 +23,8 @@ pub fn tag_word(kv: &str) -> String {
+ 
+ /// Steps of a sheet's box and of the lines between areas, in 1e-7° (the ranking's unit).
+ const STEP: i64 = 1000;
++/// Steps of `Area::reach`: 0.001°, some 100 m.
++pub const REACH: i32 = 10_000;
+ 
+ /// An area as the list of all of them knows it.
+ #[derive(Clone, Copy, Debug, Default, PartialEq)]
+@@ -35,12 +37,26 @@ pub struct Area {
+     pub country: u16,
+     /// there are others too
+     pub border: bool,
++    /// how far its streets and their houses may be outside of `bounds`, on each side in `REACH`
++    pub reach: [u32; 4],
+     /// its header, then the best known places (for one or two letters); the other blocks follow
+     pub header: Link,
+     pub top: Link,
+ }
+ 
+ impl Area {
++    /// The box with all its streets and their houses, in 1e-7°.
++    pub fn outer(&self) -> [i32; 4] {
++        let far = |i: usize| i32::try_from(self.reach[i] as i64 * REACH as i64).unwrap_or(i32::MAX);
++        let [w, s, e, n] = self.bounds;
++        [
++            w.saturating_sub(far(0)),
++            s.saturating_sub(far(1)),
++            e.saturating_add(far(2)),
++            n.saturating_add(far(3)),
++        ]
++    }
++
+     /// Distance from a point to the area, in km.
+     pub fn distance(&self, lon: f64, lat: f64) -> f64 {
+         let [w, s, e, n] = self.bounds.map(crate::model::dec_coord);
+@@ -77,11 +93,15 @@ pub fn areas(r: &mut Reader) -> Option<Vec<Area>> {
+         }
+         let places = r.varint()?.try_into().ok()?;
+         let country = r.varint()?;
++        let mut reach = [0; 4];
++        for v in &mut reach {
++            *v = r.varint()?.try_into().ok()?;
++        }
+         let header = Link { at, len: r.varint()?.try_into().ok()?, crc: r.u32()? };
+         let top_at = at.checked_add(header.len as u64)?;
+         let top = Link { at: top_at, len: r.varint()?.try_into().ok()?, crc: r.u32()? };
+         let (country, border) = ((country >> 1).try_into().ok()?, country & 1 != 0);
+-        out.push(Area { bounds, first_id: id, places, country, border, header, top });
++        out.push(Area { bounds, first_id: id, places, country, border, reach, header, top });
+         id = id.checked_add(places)?;
+         at = at.checked_add(r.varint()?)?;
+     }
+@@ -243,7 +263,8 @@ pub mod write {
+ 
+     pub fn put_area(out: &mut Vec<u8>, a: &Area, bytes: u64) {
+         out.push(0);
+-        for v in [a.places, (a.country as u32) << 1 | a.border as u32, a.header.len] {
++        let [w, s, e, n] = a.reach;
++        for v in [a.places, (a.country as u32) << 1 | a.border as u32, w, s, e, n, a.header.len] {
+             put_varint(out, v as u64);
+         }
+         out.extend_from_slice(&a.header.crc.to_le_bytes());
+diff --git a/engine/crates/owm-search/src/pack/houses.rs b/engine/crates/owm-search/src/pack/houses.rs
+index 7eb9eed29..c0da4cc49 100644
+--- a/engine/crates/owm-search/src/pack/houses.rs
++++ b/engine/crates/owm-search/src/pack/houses.rs
+@@ -3,21 +3,28 @@
+ //! place in it (lower 16). A street that needs more than one sheet has them alone, all with the
+ //! same number of houses but the last.
+ //!
++//! The streets stand here whole: near ones are in one sheet, so the sheets around the map have
++//! the streets of "17, Rue" there. No list of words does: too many places have such a word.
++//!
+ //! ```text
+-//! streets          count, per street: id (from the one before), houses in this sheet
++//! streets          their addresses and records (`place.rs`)
++//! counts           houses in this sheet per street. Of a single one also: the sheets it has
++//!                  before this one, its houses in all of them
+ //! postcodes        names of localities and districts (`put_names`)
+ //! houses           a column each: number, postcode, locality, district, lon, lat, OSM object
+ //! ```
+ 
+ use owm_store::Reader;
+ 
+-use super::place::{STEP, Shared, names, string};
++use super::place::{Place, STEP, Shared, addresses, names, places, string};
+ use crate::model::{House, Names};
+ use crate::text;
+ 
+ pub const IN_SHEET: u32 = 16;
+ 
+ pub struct Sheet {
++    /// its streets' ids, and whether all their houses are here
++    pub streets: Vec<(u32, bool)>,
+     pub houses: Vec<House>,
+     /// as `text::norm_housenumber` writes them
+     pub numbers: Vec<String>,
+@@ -27,17 +34,25 @@ pub struct Sheet {
+ }
+ 
+ impl Sheet {
+-    pub fn parse(bytes: &[u8], shared: &Shared) -> Option<Sheet> {
++    /// The sheet of that number, and its streets.
++    pub fn parse(bytes: &[u8], number: u32, shared: &Shared) -> Option<(Sheet, Vec<Place>)> {
+         let mut r = Reader(bytes);
+-        let mut streets = Vec::new();
+-        let mut id = 0i64;
+-        for _ in 0..r.count()? {
+-            id = id.checked_add(r.signed()?)?;
++        let table = addresses(&mut r, shared)?;
++        let mut found = places(&mut r, shared, 0, &table)?;
++        let alone = found.len() == 1;
++        let (mut streets, mut whole) = (Vec::new(), Vec::new());
++        for s in &mut found {
+             let n = r.count()?;
+             if n > bytes.len() {
+                 return None;
+             }
+-            streets.extend(std::iter::repeat_n(u32::try_from(id).ok()?, n));
++            let (first, all) = match alone {
++                true => ((number.checked_sub(r.varint()?.try_into().ok()?)? as u64) << IN_SHEET, r.count()?),
++                false => ((number as u64) << IN_SHEET | streets.len() as u64, n),
++            };
++            s.houses = Some((first, all.try_into().ok()?));
++            whole.push((s.id, all == n));
++            streets.extend(std::iter::repeat_n(s.id, n));
+         }
+         let postcodes: Vec<String> = (0..r.count()?).map(|_| string(&mut r)).collect::<Option<_>>()?;
+         let parts: Vec<Names> =
+@@ -77,7 +92,7 @@ impl Sheet {
+             h.osm = (kind as u64) << 61 | id & ((1 << 61) - 1);
+         }
+         let numbers = houses.iter().map(|h| text::norm_housenumber(&h.number)).collect();
+-        Some(Sheet { houses, numbers, own, parts })
++        Some((Sheet { streets: whole, houses, numbers, own, parts }, found))
+     }
+ 
+     /// A house's own locality and district.
+@@ -91,7 +106,7 @@ impl Sheet {
+ pub mod write {
+     use owm_store::{put_varint, zigzag};
+ 
+-    use super::super::place::write::{put_names, put_string};
++    use super::super::place::write::{Source, Table, put_names, put_places, put_string};
+     use super::*;
+ 
+     #[derive(Clone, Debug, Default)]
+@@ -101,17 +116,34 @@ pub mod write {
+         pub parts: [Names; 2],
+     }
+ 
+-    /// A sheet's bytes: streets (id, their houses).
+-    pub fn sheet(streets: &[(u32, &[SourceHouse])], shared: &Shared) -> Vec<u8> {
++    /// A street with its houses in one sheet.
++    pub struct SourceStreet<'a> {
++        pub id: u32,
++        /// (without `Info.h`)
++        pub place: &'a Source,
++        pub houses: &'a [SourceHouse],
++        /// sheets before this one, houses in all
++        pub before: u32,
++        pub all: u32,
++    }
++
++    pub fn sheet(streets: &[SourceStreet], shared: &Shared) -> Vec<u8> {
+         let mut out = Vec::new();
+-        put_varint(&mut out, streets.len() as u64);
+-        let mut last = 0;
+-        for (id, houses) in streets {
+-            put_varint(&mut out, zigzag(*id as i64 - last));
+-            put_varint(&mut out, houses.len() as u64);
+-            last = *id as i64;
+-        }
+-        let all = || streets.iter().flat_map(|s| s.1);
++        let mut table = Table::default();
++        for s in streets {
++            table.add(&s.place.address);
++        }
++        table.write(&mut out, shared);
++        let places: Vec<(u32, bool, &Source)> = streets.iter().map(|s| (s.id, false, s.place)).collect();
++        put_places(&mut out, shared, &places, |a| table.id(a));
++        for s in streets {
++            put_varint(&mut out, s.houses.len() as u64);
++            if streets.len() == 1 {
++                put_varint(&mut out, s.before as u64);
++                put_varint(&mut out, s.all as u64);
++            }
++        }
++        let all = || streets.iter().flat_map(|s| s.houses);
+         let mut postcodes: Vec<&String> = all().filter_map(|h| h.house.postcode.as_ref()).collect();
+         postcodes.sort();
+         postcodes.dedup();
+diff --git a/engine/crates/owm-search/src/pack/mod.rs b/engine/crates/owm-search/src/pack/mod.rs
+index ec9849539..87502e5e0 100644
+--- a/engine/crates/owm-search/src/pack/mod.rs
++++ b/engine/crates/owm-search/src/pack/mod.rs
+@@ -52,7 +52,7 @@ use slips::Meant;
+ use tree::{Branch, Entry, Kind, Page, Pages};
+ use words::Word;
+ 
+-pub const VERSION: u16 = 3;
++pub const VERSION: u16 = 4;
+ 
+ /// How much is loaded for a query. The numbers are from measuring (docs/research, search pack).
+ #[derive(Clone, Copy, Debug)]
+@@ -92,6 +92,8 @@ pub struct Limits {
+     pub meant_areas: usize,
+     /// streets of the typed name whose house numbers are loaded
+     pub streets: usize,
++    /// sheets of houses around the map, for streets with a word that has no whole list
++    pub near_sheets: usize,
+     /// places and points a search looks at before it leaves out what is optional. A count and
+     /// no clock: the same question has the same answer on every device.
+     pub work: u64,
+@@ -119,6 +121,7 @@ impl Default for Limits {
+             meant_bytes: 240 << 10,
+             meant_areas: 8,
+             streets: 16,
++            near_sheets: 16,
+             work: 400_000,
+         }
+     }
+@@ -244,9 +247,6 @@ const MAX_KM: f64 = 60.0;
+ /// Letters from which on an area's blocks have the places of a word that has just begun.
+ const SHORT: usize = 3;
+ 
+-/// How far from its area a street and its houses may reach, for "what is here?". Few reach further.
+-const STREET_KM: f64 = 1.0;
+-
+ /// Areas looked in for towns whose name only begins with the word, if there is one of that name.
+ const LONGER: usize = 2;
+ 
+@@ -293,6 +293,8 @@ struct Session {
+     by_id: HashMap<u32, Rc<Place>>,
+     /// first house and number of houses of the streets seen
+     streets: BTreeMap<u64, u32>,
++    /// streets around the map that came with their houses
++    at_hand: HashSet<u32>,
+     /// the places that have the words of a question
+     asked: HashMap<AskKey, Rc<Found>>,
+     /// … and those that have them with typos
+@@ -313,7 +315,7 @@ struct Found {
+ }
+ 
+ /// The words of a question, how they are meant, the ways to write them.
+-type AskKey = (Vec<(String, u8, Vec<String>)>, bool, bool, Option<String>, Option<usize>);
++type AskKey = (Vec<(String, u8, Vec<String>)>, bool, bool, bool, Option<String>, Option<usize>);
+ 
+ /// The places that have the words of a question with typos.
+ struct About {
+@@ -361,7 +363,18 @@ impl Pending {
+     }
+ }
+ 
+-impl Searcher<'_> {
++impl<'a> Searcher<'a> {
++    pub fn new(pack: &'a Pack, store: &'a Store) -> Searcher<'a> {
++        Searcher {
++            pack,
++            store,
++            session: RefCell::default(),
++            center: Cell::new(None),
++            guess: Cell::new(None),
++            work: Cell::new(0),
++        }
++    }
++
+     /// Answers a request as `api::route` does. Each pass begins anew, so the answer doesn't
+     /// depend on how often something was missing.
+     pub fn route(&self, path: &str, query: &str) -> Answer<Option<(u16, String)>> {
+@@ -635,6 +648,7 @@ impl Searcher<'_> {
+         let key = (
+             ask.words.iter().map(|n| (n.word.to_string(), n.part as u8, n.same.to_vec())).collect::<Vec<_>>(),
+             ask.one_in_name,
++            ask.streets,
+             ask.cells.is_some(),
+             ask.country.map(str::to_string),
+             kind,
+@@ -777,6 +791,7 @@ impl Searcher<'_> {
+         let short = forms.iter().all(|(_, word, prefix)| is_short(word, *prefix));
+         // (such a block has the best places of its area: more areas say little more)
+         let limits = &self.pack.limits;
++        let mut crowded = Vec::new();
+         for area in self.near(if short { limits.short_places } else { limits.near_places }) {
+             if short {
+                 let _ = self.store.linked(self.pack.id, "areas", self.pack.areas[area].top);
+@@ -798,11 +813,37 @@ impl Searcher<'_> {
+             };
+             if load.is_empty() {
+                 load = all.collect();
++                crowded.push(h.clone());
+             }
+             for (_, word, prefix) in load.into_iter().flat_map(of) {
+                 pending.now(self.in_area(area, (word, *prefix), several, lists))?;
+             }
+         }
++        if ask.streets {
++            pending.now(self.nearest_streets(&crowded, lists))?;
++        }
++        pending.check()
++    }
++
++    /// The streets nearest to the map that have houses, of areas whose lists don't have all with
++    /// the words typed ("17, Rue").
++    fn nearest_streets(&self, areas: &[Rc<Header>], lists: &mut Vec<Rc<Places>>) -> Answer<()> {
++        let Some((lon, lat)) = self.center.get() else { return Ok(()) };
++        let km = |b: &[i32; 4]| {
++            let [w, s, e, n] = b.map(model::dec_coord);
++            dist_km(lon, lat, lon.max(w).min(e), lat.max(s).min(n))
++        };
++        let mut sheets: Vec<(f64, u32)> =
++            areas.iter().flat_map(|h| &h.sheets).map(|(number, b)| (km(b), *number)).collect();
++        sort_by(&mut sheets, |a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
++        let pending = Pending::default();
++        for (_, number) in sheets.into_iter().take(self.pack.limits.near_sheets) {
++            let Some(sheet) = pending.now(self.sheet(number))? else { continue };
++            let mut session = self.session.borrow_mut();
++            let streets = sheet.streets.iter().filter_map(|s| session.by_id.get(&s.0).cloned()).collect();
++            lists.push(Rc::new(streets));
++            session.at_hand.extend(sheet.streets.iter().filter(|s| s.1).map(|s| s.0));
++        }
+         pending.check()
+     }
+ 
+@@ -1257,7 +1298,9 @@ impl Searcher<'_> {
+             return Ok(s.clone());
+         }
+         let bytes = self.store.sheet(self.pack.id, "houses", number)?.ok_or(Stop::Damaged)?;
+-        let s = Rc::new(Sheet::parse(&bytes, &self.pack.shared).ok_or(Stop::Damaged)?);
++        let (sheet, streets) = Sheet::parse(&bytes, number, &self.pack.shared).ok_or(Stop::Damaged)?;
++        let s = Rc::new(sheet);
++        self.known(streets);
+         self.session.borrow_mut().sheets.insert(number, s.clone());
+         Ok(s)
+     }
+@@ -1451,8 +1494,6 @@ impl Index for Searcher<'_> {
+         let lon = |x: u32| x as f64 / n * 360.0 - 180.0;
+         let lat = |y: u32| (std::f64::consts::PI * (1.0 - 2.0 * y as f64 / n)).sinh().atan().to_degrees();
+         let (w, s, e, north) = (lon(x), lat(y1 + 1), lon(x + 1), lat(y0));
+-        let dy = STREET_KM / 111.2;
+-        let dx = dy / s.to_radians().cos();
+         let pending = Pending::default();
+         let inside = |lon: i32, lat: i32| {
+             let (px, py) = tile(model::dec_coord(lon), model::dec_coord(lat), REV_ZOOM);
+@@ -1460,8 +1501,8 @@ impl Index for Searcher<'_> {
+         };
+         for (i, a) in self.pack.areas.iter().enumerate() {
+             // (a street is in the area of its middle, with all its houses)
+-            let [aw, as_, ae, an] = a.bounds.map(model::dec_coord);
+-            if aw - dx >= e || ae + dx <= w || as_ - dy >= north || an + dy <= s {
++            let [aw, as_, ae, an] = a.outer().map(model::dec_coord);
++            if aw > e || ae < w || as_ > north || an < s {
+                 continue;
+             }
+             let Some(h) = pending.now(self.header(i))? else { continue };
+@@ -1507,6 +1548,10 @@ impl Index for Searcher<'_> {
+         &self.pack.weights
+     }
+ 
++    fn is_at_hand(&self, street: u32) -> bool {
++        self.session.borrow().at_hand.contains(&street)
++    }
++
+     fn street_quota(&self) -> usize {
+         // (without a map nothing tells which of the many with the same name are meant)
+         self.pack.limits.streets * if self.center.get().is_some() { 1 } else { 2 }
+diff --git a/engine/crates/owm-search/src/pack/request.rs b/engine/crates/owm-search/src/pack/request.rs
+index 5a751a952..0e184701e 100644
+--- a/engine/crates/owm-search/src/pack/request.rs
++++ b/engine/crates/owm-search/src/pack/request.rs
+@@ -1,6 +1,6 @@
+ //! Requests to a pack as jobs: what the engine's interface runs on a device.
+ 
+-use std::cell::{Cell, OnceCell, RefCell};
++use std::cell::{OnceCell, RefCell};
+ use std::rc::Rc;
+ 
+ use owm_store::{Job, PackId, Step, Stop, Store};
+@@ -52,14 +52,7 @@ impl Request {
+             }
+         };
+         let session = RefCell::new(std::mem::take(&mut self.session));
+-        let searcher = Searcher {
+-            pack,
+-            store,
+-            session,
+-            center: Cell::new(None),
+-            guess: Cell::new(None),
+-            work: Cell::new(0),
+-        };
++        let searcher = Searcher { session, ..Searcher::new(pack, store) };
+         let answer = searcher.route(&self.path, &self.query);
+         self.work = searcher.work.get();
+         self.session = searcher.session.into_inner();
+diff --git a/engine/crates/owm-search/src/search.rs b/engine/crates/owm-search/src/search.rs
+index fea87fe5c..efd73ee5d 100644
+--- a/engine/crates/owm-search/src/search.rs
++++ b/engine/crates/owm-search/src/search.rs
+@@ -1474,7 +1474,8 @@ fn score(
+     // (where each street's houses are another file read)
+     if streets.len() > e.street_quota() {
+         sort_by(&mut streets, |a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+-        streets.iter_mut().skip(e.street_quota()).for_each(|s| s.2.hn = false);
++        let far = streets.iter_mut().filter(|s| !e.is_at_hand(s.1));
++        far.skip(e.street_quota()).for_each(|s| s.2.hn = false);
+     }
+     let pre = streets.into_iter().chain(rest);
+     let mut cands: Vec<Cand> = Vec::with_capacity(pre_n * 2);
+diff --git a/engine/crates/owm-search/tests/pack.rs b/engine/crates/owm-search/tests/pack.rs
+index 804c6b007..b9d1bd333 100644
+--- a/engine/crates/owm-search/tests/pack.rs
++++ b/engine/crates/owm-search/tests/pack.rs
+@@ -8,7 +8,7 @@ use std::sync::Arc;
+ use owm_search::model::{self, Doc, House, Info, Names, dec_coord};
+ use owm_search::pack::area::{self, Area};
+ use owm_search::pack::houses::Sheet;
+-use owm_search::pack::houses::write::{SourceHouse, sheet};
++use owm_search::pack::houses::write::{SourceHouse, SourceStreet, sheet};
+ use owm_search::pack::place::write::{FullAddress, Source, Table, put_places};
+ use owm_search::pack::place::{Parts, Rare, Shared, addresses, places};
+ use owm_search::pack::tree::write::{Builder, Pair, Shape, below, ends, link, pages, top};
+@@ -153,7 +153,6 @@ fn damaged_places_dont_panic() {
+                         let _ = p.info(&shared, &mut Parts::default());
+                     }
+                 }
+-                let _ = Sheet::parse(b, &shared);
+                 let _ = Page::parse(b);
+                 let _ = words::parse(b);
+             }
+@@ -183,8 +182,11 @@ fn houses_come_back_as_they_were() {
+         house("4", 0, None, ""),
+     ];
+     let b = [house("7", 3 << 62 | 9, Some("4001"), "Lallange")];
+-    let bytes = sheet(&[(900, &a), (17, &b)], &shared);
+-    let s = Sheet::parse(&bytes, &shared).unwrap();
++    let places = sources();
++    let street = |id, place, houses, before, all| SourceStreet { id, place, houses, before, all };
++    let list = [street(900, &places[0], &a, 0, 5), street(17, &places[1], &b, 0, 1)];
++    let bytes = sheet(&list, &shared);
++    let (s, streets) = Sheet::parse(&bytes, 3, &shared).unwrap();
+     let all: Vec<&SourceHouse> = a.iter().chain(&b).collect();
+     assert_eq!(s.houses.len(), 6);
+     for (i, (h, w)) in s.houses.iter().zip(all).enumerate() {
+@@ -193,6 +195,24 @@ fn houses_come_back_as_they_were() {
+         assert_eq!(s.parts(i).1, None);
+     }
+     assert_eq!(s.numbers[1], "12a");
++    // the streets, with their first houses
++    let found: Vec<_> = streets.iter().map(|p| (p.id, p.doc, p.houses)).collect();
++    assert_eq!(
++        found,
++        [(900, places[0].doc, Some((3 << 16, 5))), (17, places[1].doc, Some((3 << 16 | 5, 1)))]
++    );
++    assert_eq!(s.streets, [(900, true), (17, true)]);
++    // the last of a street's three sheets
++    let last = sheet(&[street(900, &places[0], &a, 2, 405)], &shared);
++    let (s, streets) = Sheet::parse(&last, 12, &shared).unwrap();
++    assert_eq!((streets[0].houses, &s.streets[..]), (Some((10 << 16, 405)), &[(900, false)][..]));
++    for i in 0..last.len() {
++        for v in [0, 1, 0x7F, 0x80, 0xFF] {
++            let mut b = last.clone();
++            b[i] = v;
++            let _ = (Sheet::parse(&b, 1, &shared), Sheet::parse(&b[..i], 1, &shared));
++        }
++    }
+ }
+ 
+ #[test]
+@@ -214,6 +234,7 @@ fn areas_are_what_the_lines_cut() {
+         first_id: 5,
+         places: 2,
+         border: true,
++        reach: [0, 24, 300, 1],
+         header: link(20),
+         ..one
+     };
+diff --git a/engine/tools/search-pack/src/build.rs b/engine/tools/search-pack/src/build.rs
+index 1b4e3dee8..e7c790075 100644
+--- a/engine/tools/search-pack/src/build.rs
++++ b/engine/tools/search-pack/src/build.rs
+@@ -10,9 +10,9 @@ use crate::context::Context;
+ use openwebmap_geocoder::engine::Engine;
+ use owm_search::model::{self, Doc, House, Info, Meta, Names, tile};
+ use owm_search::pack::VERSION;
+-use owm_search::pack::area::{Area, tag_word, write as area_write};
++use owm_search::pack::area::{Area, REACH, tag_word, write as area_write};
+ use owm_search::pack::houses::IN_SHEET;
+-use owm_search::pack::houses::write::{SourceHouse, sheet};
++use owm_search::pack::houses::write::{SourceHouse, SourceStreet, sheet};
+ use owm_search::pack::place::write::{FullAddress, Source, Table, put_places, put_string};
+ use owm_search::pack::place::{Shared, postcode_words};
+ use owm_search::pack::slips::Meant;
+@@ -460,23 +460,24 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
+         let first_sheet = n_sheets;
+         let mut boxes = Vec::new();
+         // the streets, near ones together (as the points are)
+-        let streets: Vec<(u32, u32, Vec<SourceHouse>)> = points[p.cell.range.clone()]
++        let streets: Vec<Street> = points[p.cell.range.clone()]
+             .iter()
+             .filter_map(|(_, _, _, i)| {
+                 let h = input.info(*i).h?;
+-                Some((*i, input.ids[*i as usize], houses(&e, h, &new_id)))
++                let houses = houses(&e, h, &new_id);
++                Some(Street { doc: *i, id: input.ids[*i as usize], place: input.source(*i), houses })
+             })
+-            .filter(|s| !s.2.is_empty())
++            .filter(|s| !s.houses.is_empty())
+             .collect();
+-        n_houses += streets.iter().map(|s| s.2.len() as u64).sum::<u64>();
+-        let mut put = |w: &mut PackWriter<_>, list: &[(u32, &[SourceHouse])]| -> io::Result<Option<u32>> {
++        n_houses += streets.iter().map(|s| s.houses.len() as u64).sum::<u64>();
++        let mut put = |w: &mut PackWriter<_>, list: &[SourceStreet]| -> io::Result<Option<u32>> {
+             let bytes = sheet(list, &shared);
+             let number = w.sheet(&bytes)?;
+             if number.is_some() {
+                 raw += bytes.len() as u64;
+                 n_sheets += 1;
+                 let mut b = [i32::MAX, i32::MAX, i32::MIN, i32::MIN];
+-                for h in list.iter().flat_map(|s| s.1) {
++                for h in list.iter().flat_map(|s| s.houses) {
+                     let (lon, lat) = (h.house.lon, h.house.lat);
+                     b = [b[0].min(lon), b[1].min(lat), b[2].max(lon), b[3].max(lat)];
+                 }
+@@ -491,8 +492,8 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
+             let mut take = guess.min(streets.len() - at);
+             let mut done = None;
+             while take > 0 {
+-                let list: Vec<(u32, &[SourceHouse])> =
+-                    streets[at..at + take].iter().map(|s| (s.1, &s.2[..])).collect();
++                let list: Vec<SourceStreet> =
++                    streets[at..at + take].iter().map(|s| s.part(&s.houses, 0)).collect();
+                 if let Some(number) = put(&mut w, &list)? {
+                     done = Some(number);
+                     break;
+@@ -502,8 +503,8 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
+             if let Some(number) = done {
+                 let mut k = 0u64;
+                 for s in &streets[at..at + take] {
+-                    firsts.insert(s.0, (number as u64) << IN_SHEET | k);
+-                    k += s.2.len() as u64;
++                    firsts.insert(s.doc, (number as u64) << IN_SHEET | k);
++                    k += s.houses.len() as u64;
+                 }
+                 at += take;
+                 guess = take + take / 8 + 1;
+@@ -511,21 +512,21 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
+             }
+             // one street that needs several
+             let s = &streets[at];
+-            let mut size = s.2.len().div_ceil(2);
++            let mut size = s.houses.len().div_ceil(2);
+             'size: loop {
+                 // (nothing is written before every part fits)
+-                for part in s.2.chunks(size) {
+-                    if w.packed(&sheet(&[(s.1, part)], &shared)).len() > owm_store::SHEET - 4 {
++                for part in s.houses.chunks(size) {
++                    if w.packed(&sheet(&[s.part(part, 0)], &shared)).len() > owm_store::SHEET - 4 {
+                         size = size * 7 / 8;
+                         continue 'size;
+                     }
+                 }
+                 break;
+             }
+-            for (k, part) in s.2.chunks(size).enumerate() {
+-                let number = put(&mut w, &[(s.1, part)])?.expect("it fits");
++            for (k, part) in s.houses.chunks(size).enumerate() {
++                let number = put(&mut w, &[s.part(part, k as u32)])?.expect("it fits");
+                 if k == 0 {
+-                    firsts.insert(s.0, (number as u64) << IN_SHEET);
++                    firsts.insert(s.doc, (number as u64) << IN_SHEET);
+                 }
+             }
+             at += 1;
+@@ -544,6 +545,7 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
+     let mut address_words: BTreeMap<String, (u32, Vec<(u32, u32)>)> = BTreeMap::new();
+     let (mut raw, mut stored, mut head) = (0u64, 0u64, 0u64);
+     let mut parts_of = [0u64; 3];
++    let mut reaches = Vec::new();
+     in_order(
+         plans.len(),
+         o.threads,
+@@ -553,6 +555,7 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
+             for b in &a.blocks {
+                 w.linked_packed(b)?;
+             }
++            reaches.extend(a.area.reach);
+             let bytes = link.len as u64 + a.blocks.iter().map(|b| b.len() as u64).sum::<u64>();
+             area_list.extend(&plans[i].cell.lines);
+             area_write::put_area(&mut area_list, &Area { header: link, ..a.area }, bytes);
+@@ -587,6 +590,15 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
+     let b = Builder::build(&words, o.shape, &rank, &place_at, pairs);
+     let (mut entries, blocks) = (b.entries, b.blocks);
+     let mut notes = Vec::new();
++    reaches.sort_unstable();
++    let at =
++        |share: f64| reaches.get((reaches.len() as f64 * share) as usize).map_or(0.0, |r| *r as f64 / 1000.0);
++    notes.push(format!(
++        "streets reach out of a side of their area: middle {}°, 90 % {}, most {}",
++        at(0.5),
++        at(0.9),
++        at(0.9999)
++    ));
+     let listed: usize = plans.iter().flat_map(|p| &p.buckets).map(|b| b.1.len()).sum();
+     notes.push(format!("{n} places, each {:.2} times in the areas", listed as f64 / n as f64));
+     log(&format!("{} blocks in the tree", entries.len()));
+@@ -790,6 +802,21 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
+     Ok(Report { sections, notes })
+ }
+ 
++/// A street that has houses.
++struct Street {
++    doc: u32,
++    id: u32,
++    /// (without `Info.h`: that is only known afterwards)
++    place: Source,
++    houses: Vec<SourceHouse>,
++}
++
++impl Street {
++    fn part<'a>(&'a self, houses: &'a [SourceHouse], before: u32) -> SourceStreet<'a> {
++        SourceStreet { id: self.id, place: &self.place, houses, before, all: self.houses.len() as u32 }
++    }
++}
++
+ /// Set for the count of a word that only is in the names of streets.
+ const STREET: u32 = 1 << 31;
+ 
+@@ -1018,15 +1045,26 @@ fn write_area(
+     };
+     let country = countries.iter().max_by_key(|c| (*c.1, std::cmp::Reverse(*c.0))).map_or(0, |c| *c.0);
+     let (top, top_link) = block(&best);
+-    let area = Area {
++    let mut area = Area {
+         bounds: p.cell.bounds,
+         first_id: p.first_id,
+         places: members.len() as u32,
+         country,
+         border: countries.len() > 1,
++        reach: [0; 4],
+         header: Link::default(),
+         top: top_link,
+     };
++    let corners = boxes.iter().flat_map(|b| [(b[0], b[1]), (b[2], b[3])]);
++    let further = members.iter().flat_map(|i| &sources[i].info.pts);
++    let further = further.map(|p| (model::enc_coord(p[0] as f64), model::enc_coord(p[1] as f64)));
++    for (lon, lat) in corners.chain(further) {
++        let [w, s, e, n] = area.bounds;
++        for (reach, out) in area.reach.iter_mut().zip([w - lon, s - lat, lon - e, lat - n]) {
++            // (the reader has its points rounded to 1e-5°)
++            *reach = (*reach).max(((out + 100).max(0) as u32).div_ceil(REACH as u32));
++        }
++    }
+     let mut buckets = Vec::new();
+     let mut blocks = Vec::new();
+     for (word, places) in &p.buckets {
+@@ -1109,7 +1147,9 @@ mod tests {
+     use super::*;
+     use crate::measure::Host;
+     use openwebmap_geocoder::{build as index, server};
+-    use owm_search::pack::Limits;
++    use owm_search::index::Index;
++    use owm_search::pack::{Limits, Pack, Searcher};
++    use owm_store::{Range, Store, TRAILER, Trailer, drive, retry};
+     use serde_json::Value;
+ 
+     const PLACES: &str = include_str!("../../../../apps/geocoder/testdata/fixture.jsonl");
+@@ -1125,11 +1165,9 @@ mod tests {
+             .collect()
+     }
+ 
+-    /// Whoever types a name sees what the server finds, after every letter: in a deep tree of small
+-    /// blocks, where a place stands in the nodes above its word or in one below.
+-    #[test]
+-    fn answers_as_the_server_after_every_letter() {
+-        let dir = std::env::temp_dir().join(format!("search-pack-test-{}", std::process::id()));
++    /// The index of the small fixture and its pack, in a directory of its own.
++    fn packed(name: &str) -> std::path::PathBuf {
++        let dir = std::env::temp_dir().join(format!("search-pack-{name}-{}", std::process::id()));
+         let options = index::Options {
+             out: dir.join("index"),
+             tmp: dir.join("tmp"),
+@@ -1144,7 +1182,47 @@ mod tests {
+         index::build(PLACES.as_bytes(), &options).unwrap();
+         let shape = Shape { node: 2, ..Options::default().shape };
+         build(&options.out, &dir.join("pack"), &Options { area: 8, shape, ..Options::default() }).unwrap();
+-        let e = Engine::open(&options.out).unwrap();
++        dir
++    }
++
++    /// A street stands with its houses too: it has to be the same one as under its words.
++    #[test]
++    fn a_street_is_the_same_among_its_houses() {
++        let dir = packed("streets");
++        let bytes = std::fs::read(dir.join("pack")).unwrap();
++        let root = Trailer::parse(&bytes[bytes.len() - TRAILER..]).unwrap().root;
++        let store = Store::new(1 << 24);
++        let id = store.open(bytes.len() as u64, root);
++        let read = |r: Range| Some(bytes[r.offset as usize..r.offset as usize + r.len].to_vec());
++        let (pack, _) = drive(&store, &mut retry(|s| Pack::open(s, id)), 0, read).unwrap();
++        let mut streets = 0;
++        for doc in 0..Searcher::new(&pack, &store).docs() {
++            let ask = |first: Option<u64>| {
++                let mut job = retry(|s| {
++                    let search = Searcher::new(&pack, s);
++                    if let Some(house) = first {
++                        assert_eq!(search.house(house)?.unwrap().street, doc);
++                    }
++                    Ok((search.doc(doc)?.unwrap(), search.info(doc)?.unwrap()))
++                });
++                drive(&store, &mut job, 0, read).unwrap().0
++            };
++            let own = ask(None);
++            if let Some((first, _)) = own.1.h {
++                assert_eq!(format!("{own:?}"), format!("{:?}", ask(Some(first))));
++                streets += 1;
++            }
++        }
++        assert!(streets > 1);
++        std::fs::remove_dir_all(&dir).unwrap();
++    }
++
++    /// Whoever types a name sees what the server finds, after every letter: in a deep tree of small
++    /// blocks, where a place stands in the nodes above its word or in one below.
++    #[test]
++    fn answers_as_the_server_after_every_letter() {
++        let dir = packed("letters");
++        let e = Engine::open(&dir.join("index")).unwrap();
+         let mut host =
+             Host::open(Arc::new(std::fs::File::open(dir.join("pack")).unwrap()), 1 << 24, Limits::default())
+                 .unwrap();
+diff --git a/engine/tools/search-pack/src/main.rs b/engine/tools/search-pack/src/main.rs
+index 3cfd75cf5..943ddfed0 100644
+--- a/engine/tools/search-pack/src/main.rs
++++ b/engine/tools/search-pack/src/main.rs
+@@ -52,6 +52,7 @@ fn limits(args: &[String]) -> Limits {
+         named_areas: number(args, "--named-areas", d.named_areas),
+         small_town: number(args, "--small-town", d.small_town),
+         streets: number(args, "--streets", d.streets),
++        near_sheets: number(args, "--near-sheets", d.near_sheets),
+         work: number(args, "--work", d.work),
+     }
+ }

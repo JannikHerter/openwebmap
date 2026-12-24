@@ -1,0 +1,193 @@
+diff --git a/engine/crates/owm-store/src/pack.rs b/engine/crates/owm-store/src/pack.rs
+index 933a32664..1e3bdefc2 100644
+--- a/engine/crates/owm-store/src/pack.rs
++++ b/engine/crates/owm-store/src/pack.rs
+@@ -48,7 +48,6 @@ pub const SHEET: usize = 4096;
+ /// size of the trailer
+ pub const TRAILER: usize = 32;
+ /// largest stored block
+-#[cfg(feature = "write")]
+ pub(crate) const MAX_STORED: usize = (1 << 24) - 1;
+ /// largest block after unpacking: a damaged or hostile block must not fill the memory
+ pub(crate) const MAX_BLOCK: usize = 64 << 20;
+@@ -68,6 +67,16 @@ pub enum Kind {
+ }
+ 
+ impl Kind {
++    /// Bytes of a block at most after unpacking: a reader's memory for what it reads from a block
++    /// may be many times that, so where blocks are small by nature the limit is too.
++    pub(crate) fn most(self) -> usize {
++        match self {
++            Kind::Dense | Kind::Keyed => MAX_BLOCK,
++            Kind::Linked => 1 << 20,
++            Kind::Sheets => 1 << 16,
++        }
++    }
++
+     /// Bytes of an entry in memory: keyed ones start with the u64 key, then u24 stored length
+     /// and u32 CRC. 0 for the kinds without a directory.
+     fn entry(self) -> usize {
+diff --git a/engine/crates/owm-store/src/store.rs b/engine/crates/owm-store/src/store.rs
+index 11ecc4aaa..19ba5575f 100644
+--- a/engine/crates/owm-store/src/store.rs
++++ b/engine/crates/owm-store/src/store.rs
+@@ -5,7 +5,7 @@ use std::collections::{BTreeSet, HashMap};
+ use std::sync::Arc;
+ 
+ use crate::crc::crc32;
+-use crate::pack::{Codec, Entry, Kind, Link, MAX_BLOCK, Root, SHEET, Section};
++use crate::pack::{Codec, Entry, Kind, Link, MAX_BLOCK, MAX_STORED, Root, SHEET, Section};
+ 
+ /// An unpacked block.
+ pub type Block = Arc<[u8]>;
+@@ -51,7 +51,8 @@ enum What {
+     Root,
+     /// a directory page: which one of which section
+     Page(usize, usize),
+-    Stored(Codec, u32),
++    /// how it is packed, its CRC, bytes at most after unpacking
++    Stored(Codec, u32, usize),
+     Sheet(Codec, u32),
+ }
+ 
+@@ -167,14 +168,14 @@ impl Store {
+                 let s = &root.sections[section];
+                 (crc32(bytes) == s.pages[page].crc).then(|| s.unpack_page(page, bytes))??.into()
+             }
+-            What::Stored(_, crc) if crc32(bytes) != crc => return None,
+-            What::Stored(codec, _) => unpack(codec, bytes)?,
++            What::Stored(_, crc, _) if crc32(bytes) != crc => return None,
++            What::Stored(codec, _, most) => unpack_to(codec, bytes, most)?,
+             What::Sheet(codec, number) => {
+                 let (crc, rest) = bytes.split_first_chunk::<4>()?;
+                 if crc32(rest) ^ number != u32::from_le_bytes(*crc) {
+                     return None;
+                 }
+-                unpack(codec, rest)?
++                unpack_to(codec, rest, Kind::Sheets.most())?
+             }
+         };
+         self.bytes.set(self.bytes.get() + data.len());
+@@ -266,7 +267,7 @@ impl Store {
+                     return match self.cached(id, e.offset) {
+                         Some(b) if !missing => Ok(Some(b)),
+                         Some(_) => Err(Stop::Miss),
+-                        None => Err(self.want(id, e.offset, e.len, What::Stored(codec, e.crc))),
++                        None => Err(self.want(id, e.offset, e.len, What::Stored(codec, e.crc, MAX_BLOCK))),
+                     };
+                 }
+             }
+@@ -278,7 +279,10 @@ impl Store {
+     pub fn linked(&self, id: PackId, section: &str, link: Link) -> Result<Block, Stop> {
+         let root = self.root(id)?;
+         let s = root.section(section).filter(|s| s.kind == Kind::Linked).ok_or(Stop::Damaged)?;
+-        let what = What::Stored(s.codec, link.crc);
++        if link.len as usize > MAX_STORED {
++            return Err(Stop::Damaged);
++        }
++        let what = What::Stored(s.codec, link.crc, s.kind.most());
+         self.at(id, s.start.checked_add(link.at), link.len as usize, what)
+     }
+ 
+@@ -330,9 +334,13 @@ impl Store {
+ 
+ /// Unpacks a stored block, or bytes in a section's `meta` that were packed the same way.
+ pub fn unpack(codec: Codec, bytes: &[u8]) -> Option<Block> {
++    unpack_to(codec, bytes, MAX_BLOCK)
++}
++
++fn unpack_to(codec: Codec, bytes: &[u8], most: usize) -> Option<Block> {
+     Some(match codec {
+-        Codec::Raw => bytes.into(),
+-        Codec::Deflate => miniz_oxide::inflate::decompress_to_vec_with_limit(bytes, MAX_BLOCK).ok()?.into(),
++        Codec::Raw => Some(bytes).filter(|b| b.len() <= most)?.into(),
++        Codec::Deflate => miniz_oxide::inflate::decompress_to_vec_with_limit(bytes, most).ok()?.into(),
+     })
+ }
+ 
+diff --git a/engine/crates/owm-store/src/write.rs b/engine/crates/owm-store/src/write.rs
+index 017b3a15e..6378d8940 100644
+--- a/engine/crates/owm-store/src/write.rs
++++ b/engine/crates/owm-store/src/write.rs
+@@ -5,7 +5,7 @@ use std::io::{self, Write};
+ 
+ use crate::bytes::put_varint;
+ use crate::crc::crc32;
+-use crate::pack::{Codec, Kind, Link, MAX_BLOCK, MAX_STORED, PAGE, SHEET, Trailer, put_keys};
++use crate::pack::{Codec, Kind, Link, MAX_STORED, PAGE, SHEET, Trailer, put_keys};
+ 
+ /// Directories up to this size are read together with the root.
+ const INLINE_DIR: usize = 16 << 10;
+@@ -102,10 +102,7 @@ impl<W: Write> PackWriter<W> {
+     /// Adds a block to the current section. Dense sections take keys 0, 1, 2 …, keyed ones
+     /// ascending keys.
+     pub fn block(&mut self, key: u64, data: &[u8]) -> io::Result<()> {
+-        if data.len() > MAX_BLOCK {
+-            return Err(io::Error::other(format!("a block of {} bytes", data.len())));
+-        }
+-        let packed = self.packed(data);
++        let packed = self.packed(data)?;
+         if packed.is_empty() {
+             // (a stored length of 0 is a removed block)
+             return Err(io::Error::other("an empty block in a raw section"));
+@@ -114,16 +111,20 @@ impl<W: Write> PackWriter<W> {
+     }
+ 
+     /// A block as the current section stores it.
+-    pub fn packed<'a>(&self, data: &'a [u8]) -> Cow<'a, [u8]> {
+-        match self.sections.last().expect("a section").codec {
++    pub fn packed<'a>(&self, data: &'a [u8]) -> io::Result<Cow<'a, [u8]>> {
++        let s = self.sections.last().expect("a section");
++        if data.len() > s.kind.most() {
++            return Err(io::Error::other(format!("section {}: a block of {} bytes", s.name, data.len())));
++        }
++        Ok(match s.codec {
+             Codec::Raw => data.into(),
+             Codec::Deflate => miniz_oxide::deflate::compress_to_vec(data, self.level).into(),
+-        }
++        })
+     }
+ 
+     /// Adds a block to a `Kind::Linked` section; the link is all there is to find it again.
+     pub fn linked(&mut self, data: &[u8]) -> io::Result<Link> {
+-        let packed = self.packed(data);
++        let packed = self.packed(data)?;
+         self.linked_packed(&packed)
+     }
+ 
+@@ -131,20 +132,30 @@ impl<W: Write> PackWriter<W> {
+     pub fn linked_packed(&mut self, bytes: &[u8]) -> io::Result<Link> {
+         let s = self.sections.last().expect("a section");
+         assert_eq!(s.kind, Kind::Linked);
+-        let len = u32::try_from(bytes.len()).map_err(io::Error::other)?;
++        if bytes.len() > MAX_STORED {
++            return Err(io::Error::other(format!("a stored block of {} bytes", bytes.len())));
++        }
++        let len = bytes.len() as u32;
+         let link = Link { at: self.at - s.start, len, crc: crc32(bytes) };
+         self.out.write_all(bytes)?;
+         self.at += bytes.len() as u64;
+         Ok(link)
+     }
+ 
+-    /// Adds a sheet to a `Kind::Sheets` section: its number, or None if the data doesn't fit.
+-    pub fn sheet(&mut self, data: &[u8]) -> io::Result<Option<u32>> {
+-        let mut rest = self.packed(data).into_owned();
+-        if rest.len() > SHEET - 4 {
++    /// A sheet as the current section stores it (without its CRC), or None if the data doesn't fit.
++    pub fn packed_sheet(&self, data: &[u8]) -> io::Result<Option<Vec<u8>>> {
++        if data.len() > Kind::Sheets.most() {
+             return Ok(None);
+         }
++        let mut rest = self.packed(data)?.into_owned();
++        let fits = rest.len() <= SHEET - 4;
+         rest.resize(SHEET - 4, 0);
++        Ok(fits.then_some(rest))
++    }
++
++    /// Adds a sheet to a `Kind::Sheets` section: its number, or None if the data doesn't fit.
++    pub fn sheet(&mut self, data: &[u8]) -> io::Result<Option<u32>> {
++        let Some(rest) = self.packed_sheet(data)? else { return Ok(None) };
+         let s = self.sections.last_mut().expect("a section");
+         assert_eq!(s.kind, Kind::Sheets);
+         let number = u32::try_from(s.count).map_err(io::Error::other)?;

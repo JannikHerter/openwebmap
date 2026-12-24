@@ -1,0 +1,10 @@
+import { readFileSync, openSync, readSync } from "node:fs";
+const { EngineHost } = await import(process.argv[2] + "/apps/web/src/engine/host.ts");
+const [ , , , wasm, pack, root, ...asks] = process.argv;
+const len = readFileSync(pack).length; const fd = openSync(pack, "r");
+const host = await EngineHost.load(new WebAssembly.Module(readFileSync(wasm)), async (_u: string, o: number, l: number) => { const b = new Uint8Array(l); readSync(fd, b, 0, l, o); return b; });
+host.dataset("d", [{ url: "x", len, root: Number(root) }]);
+const all = await Promise.all(asks.map((a) => host.ask("block", new TextEncoder().encode(a))));
+for (const { answer, cost } of all) console.log(new TextDecoder().decode(answer).slice(0, 40), cost);
+await host.ask("block", new TextEncoder().encode("d/nope/3")).then((r: any) => console.log("empty", r.answer.length));
+await host.ask("fly", new Uint8Array()).catch((e: Error) => console.log(e.message));

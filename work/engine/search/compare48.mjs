@@ -1,0 +1,74 @@
+// The same questions to three geocoders on the 48 countries' index: compare.mjs TABLE OLD MOVED TYPOS
+// OLD (main) and MOVED (#803) must answer byte for byte the same. TYPOS (#840) may differ, by kind of question.
+import { readFileSync } from "node:fs";
+const [, , table, old, moved, typos] = process.argv;
+const countries = readFileSync(table, "utf8").split("\n").map((l) => l.trim().split(/\s+/)).filter((c) => /^[a-z]{2}$/.test(c[0]) && c.length === 5);
+let seed = 42;
+const rnd = () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+const get = async (base, path) => { const r = await fetch(base + path); return `${r.status} ${await r.text()}`; };
+const props = async (path) => { const t = await get(old, path); return t.startsWith("200") ? JSON.parse(t.slice(4)).features : []; };
+const url = (p) => `/api?${new URLSearchParams(p)}`;
+const swap = (w) => { const c = [...w], k = Math.floor(c.length / 2); [c[k - 1], c[k]] = [c[k], c[k - 1]]; return c.join(""); };
+const letters = [..."abdeghklmnoprstv"];
+const PLACES = 40;
+const requests = [], per = {};
+const pool = async (n, items, f) => { let i = 0; await Promise.all(Array.from({ length: n }, async () => { while (i < items.length) await f(items[i++]); })); };
+const draws = countries.map(([cc, , , , box]) => ({ cc, box: box.split(",").map(Number), at: Array.from({ length: 160 }, () => [rnd(), rnd(), letters[Math.floor(rnd() * letters.length)]]) }));
+await pool(6, draws, async ({ cc, box: [w, s, e, n], at }) => {
+  const named = new Map(), houses = new Map();
+  for (const [x, y, l] of at) {
+    if (named.size >= PLACES && houses.size >= PLACES) break;
+    const lon = (w + x * (e - w)).toFixed(4), lat = (s + y * (n - s)).toFixed(4);
+    for (const f of (await props(url({ q: l, lon, lat, zoom: 11, limit: 10 }))).filter((f) => f.properties.countrycode === cc.toUpperCase()).slice(0, 3)) {
+      const [flon, flat] = f.geometry.coordinates, id = `${f.properties.osm_type}${f.properties.osm_id}`;
+      if (named.size < PLACES && f.properties.name) named.set(id, f);
+      for (const h of await props(`/reverse?lon=${flon}&lat=${flat}&limit=5`)) if (houses.size < PLACES && h.properties.housenumber && h.properties.street) houses.set(`${h.properties.street} ${h.properties.city}`, h);
+    }
+  }
+  per[cc] = [named.size, houses.size];
+  const add = (kind, path) => requests.push({ cc, kind, path });
+  for (const f of named.values()) {
+    const p = f.properties, [lon, lat] = f.geometry.coordinates, near = { lon: (lon + 0.05).toFixed(3), lat: (lat + 0.03).toFixed(3), zoom: 12 };
+    add("name", url({ q: p.name }));
+    for (const lang of ["de", "en", "fr"]) add("name near", url({ q: p.name, lang, ...near }));
+    if (p.city) add("name + town", url({ q: `${p.name} ${p.city}`, lang: "de" }));
+    for (let k = 1; k < Math.min(p.name.length, 12); k += 2) add("typing", url({ q: p.name.slice(0, k), lang: "de", ...near }));
+    if (p.name.length > 4) add("name, typo", url({ q: swap(p.name), lang: "de", ...near }));
+    add("reverse", `/reverse?lon=${near.lon}&lat=${near.lat}&lang=de&limit=3`);
+  }
+  for (const f of houses.values()) {
+    const p = f.properties, [lon, lat] = f.geometry.coordinates, near = { lon: (lon + 0.04).toFixed(3), lat: (lat + 0.02).toFixed(3), zoom: 13 };
+    const town = p.city ?? p.district ?? "", a = `${p.street} ${p.housenumber}`;
+    add("address", url({ q: `${a}, ${town}`, lang: "de" }));
+    add("address", url({ q: `${p.housenumber} ${p.street} ${town}`, lang: "en" }));
+    add("address near", url({ q: a, lang: "de", ...near }));
+    add("address, no such number", url({ q: `${p.street} ${900 + Math.floor(rnd() * 90)} ${town}`, lang: "de" }));
+    for (let k = 3; k < a.length; k += 3) add("typing an address", url({ q: a.slice(0, k), lang: "de", ...near }));
+    if (p.street.length > 4) add("address, typo", url({ q: `${swap(p.street)} ${p.housenumber} ${town}`, lang: "de" }));
+  }
+});
+const kinds = {}, wrong = [], other = [];
+let again = 0;
+const place = (t) => { try { return JSON.parse(t.slice(4)).features.slice(0, 2).map((f) => [f.properties.name ?? f.properties.street, f.properties.housenumber, f.properties.city, f.properties.countrycode].filter(Boolean).join(" ")).join(" | "); } catch { return t.slice(0, 80); } };
+await pool(4, requests, async (r) => {
+  let [a, b, c] = await Promise.all([get(old, r.path), get(moved, r.path), get(typos, r.path)]);
+  // a slow disk can cut a search short: only what differs every time is a difference
+  for (let k = 0; k < 4 && a !== b; k++) { again++; [a, b] = await Promise.all([get(old, r.path), get(moved, r.path)]); }
+  for (let k = 0; k < 2 && b !== c; k++) [b, c] = await Promise.all([get(moved, r.path), get(typos, r.path)]);
+  const n = (kinds[r.kind] ??= { asked: 0, "main and #803 differ": 0, "#840 differs": 0, "#840: other first": 0 });
+  n.asked++;
+  if (a !== b) { n["main and #803 differ"]++; wrong.push(r); }
+  if (b !== c) {
+    n["#840 differs"]++;
+    if (place(b).split(" | ")[0] !== place(c).split(" | ")[0]) n["#840: other first"]++;
+    other.push({ ...r, b: place(b), c: place(c) });
+  }
+});
+console.log(`${requests.length} requests in ${countries.length} countries; asked again because of a difference: ${again}`);
+console.log("places and houses found by country:", Object.entries(per).map(([c, [a, b]]) => `${c} ${a}/${b}`).join(", "));
+console.table(kinds);
+for (const r of wrong.slice(0, 20)) console.log("DIFFERS", r.cc, r.kind, decodeURIComponent(r.path));
+const right = other.filter((o) => !/typo/.test(o.kind));
+console.log(`#840 changes ${right.length} answers of questions without a made typo:`);
+for (const o of right.slice(0, 60)) console.log(`${o.cc} ${o.kind}: ${new URL(`http://x${o.path}`).searchParams.get("q")}\n     ${o.b || "nothing"}\n  -> ${o.c || "nothing"}`);
+process.exit(wrong.length ? 1 : 0);

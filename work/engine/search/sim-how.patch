@@ -1,0 +1,70 @@
+diff --git a/engine/crates/owm-search/src/pack/mod.rs b/engine/crates/owm-search/src/pack/mod.rs
+index 87502e5e0..caa85670c 100644
+--- a/engine/crates/owm-search/src/pack/mod.rs
++++ b/engine/crates/owm-search/src/pack/mod.rs
+@@ -127,6 +127,8 @@ impl Default for Limits {
+     }
+ }
+ 
++thread_local! { static SIM: RefCell<String> = RefCell::default(); }
++
+ /// An open index: what comes with the root. One for all searches.
+ pub struct Pack {
+     id: PackId,
+@@ -382,6 +384,8 @@ impl<'a> Searcher<'a> {
+         self.session.borrow_mut().pass += 1;
+         self.guess.set(None);
+         self.center.set(api::center(query));
++        let q = query.split('&').find_map(|p| p.strip_prefix("q=")).unwrap_or("").to_string();
++        SIM.with(|s| *s.borrow_mut() = q);
+         api::route(self, path, query)
+     }
+ 
+@@ -820,14 +824,14 @@ impl<'a> Searcher<'a> {
+             }
+         }
+         if ask.streets {
+-            pending.now(self.nearest_streets(&crowded, lists))?;
++            pending.now(self.nearest_streets(ask, &crowded, lists))?;
+         }
+         pending.check()
+     }
+ 
+     /// The streets nearest to the map that have houses, of areas whose lists don't have all with
+     /// the words typed ("17, Rue").
+-    fn nearest_streets(&self, areas: &[Rc<Header>], lists: &mut Vec<Rc<Places>>) -> Answer<()> {
++    fn nearest_streets(&self, ask: &Ask, areas: &[Rc<Header>], lists: &mut Vec<Rc<Places>>) -> Answer<()> {
+         let Some((lon, lat)) = self.center.get() else { return Ok(()) };
+         let km = |b: &[i32; 4]| {
+             let [w, s, e, n] = b.map(model::dec_coord);
+@@ -837,6 +841,30 @@ impl<'a> Searcher<'a> {
+             areas.iter().flat_map(|h| &h.sheets).map(|(number, b)| (km(b), *number)).collect();
+         sort_by(&mut sheets, |a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+         let pending = Pending::default();
++        let how: u32 = std::env::var("HOW").map_or(0, |v| v.parse().unwrap());
++        if how > 0 {
++            let typed: String = SIM.with(|q| q.borrow().clone());
++            let digits = |t: &str| t.chars().take_while(char::is_ascii_digit).collect::<String>().parse::<u32>().unwrap_or(0);
++            let want = digits(&typed);
++            let n: usize = if how >= 10 { 3 } else { 2 };
++            let mut keep = Vec::new();
++            for (km, number) in sheets {
++                let Some(sheet) = pending.now(self.sheet(number))? else { continue };
++                let session = self.session.borrow();
++                let streets: Vec<Rc<Place>> = sheet.streets.iter().filter_map(|s| session.by_id.get(&s.0).cloned()).collect();
++                let max = |id: Option<u32>| sheet.houses.iter().zip(&sheet.numbers).filter(|(h, _)| id.is_none_or(|i| i == h.street)).map(|(_, n)| digits(n)).max().unwrap_or(0);
++                let named = |p: &Place| ask.words.iter().all(|w| { let t: String = text::prefix_term(w.word).chars().take(n).collect(); p.named(&t, true) });
++                let ok = match how % 10 {
++                    1 => max(None) >= want && ask.words.iter().all(|w| { let t: String = text::prefix_term(w.word).chars().take(n).collect(); streets.iter().any(|p| p.named(&t, true)) }),
++                    2 => streets.iter().any(|p| named(p) && max(Some(p.id)) >= want),
++                    3 => streets.iter().any(|p| named(p) && sheet.houses.iter().zip(&sheet.numbers).any(|(h, n)| h.street == p.id && digits(n) == want)),
++                    _ => max(None) >= want,
++                };
++                if ok { keep.push((km, number)); }
++            }
++            pending.check()?;
++            sheets = keep;
++        }
+         for (_, number) in sheets.into_iter().take(self.pack.limits.near_sheets) {
+             let Some(sheet) = pending.now(self.sheet(number))? else { continue };
+             let mut session = self.session.borrow_mut();

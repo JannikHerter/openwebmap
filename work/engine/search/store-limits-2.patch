@@ -1,0 +1,46 @@
+diff --git a/engine/crates/owm-store/src/store.rs b/engine/crates/owm-store/src/store.rs
+index 462959f82..f52fe66d5 100644
+--- a/engine/crates/owm-store/src/store.rs
++++ b/engine/crates/owm-store/src/store.rs
+@@ -354,3 +354,18 @@ pub fn merge(ranges: &[Range], gap: u64, max: usize) -> Vec<Range> {
+     }
+     out
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn unpacks_only_so_much() {
++        let zeros = vec![0; 1000];
++        let packed = miniz_oxide::deflate::compress_to_vec(&zeros, 6);
++        for (codec, bytes) in [(Codec::Raw, &zeros), (Codec::Deflate, &packed)] {
++            assert_eq!(unpack_to(codec, bytes, 1000).as_deref(), Some(&zeros[..]));
++            assert_eq!(unpack_to(codec, bytes, 999), None);
++        }
++    }
++}
+diff --git a/engine/crates/owm-store/tests/packs.rs b/engine/crates/owm-store/tests/packs.rs
+index 822782a13..87f4f87eb 100644
+--- a/engine/crates/owm-store/tests/packs.rs
++++ b/engine/crates/owm-store/tests/packs.rs
+@@ -210,6 +210,9 @@ fn links_and_sheets_need_no_directory() {
+         })
+         .collect();
+     assert_eq!(w.sheet(&noise).unwrap(), None);
++    // (zeros do, but a reader unpacks only so much of a block)
++    assert_eq!(w.sheet(&vec![0; 1 << 16]).unwrap(), Some(20));
++    assert_eq!(w.sheet(&vec![0; (1 << 16) + 1]).unwrap(), None);
+     let built = w.finish().unwrap();
+ 
+     let store = Store::new(1 << 20);
+@@ -218,7 +221,7 @@ fn links_and_sheets_need_no_directory() {
+     let mut job = retry(|s: &Store| {
+         let a = s.linked(id, "nodes", links[7]);
+         let b = s.sheet(id, "sheets", 11);
+-        assert_eq!(s.sheet(id, "sheets", 20).unwrap_or(None), None);
++        assert_eq!(s.sheet(id, "sheets", 21).unwrap_or(None), None);
+         Ok((a?, b?.unwrap()))
+     });
+     let ((a, b), t) = drive(&store, &mut job, 0, |r| read(&file, r)).unwrap();

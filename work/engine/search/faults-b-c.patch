@@ -1,0 +1,285 @@
+diff --git a/apps/geocoder/src/e2e_tests.rs b/apps/geocoder/src/e2e_tests.rs
+index 545d4873a..f70bb6e63 100644
+--- a/apps/geocoder/src/e2e_tests.rs
++++ b/apps/geocoder/src/e2e_tests.rs
+@@ -1328,6 +1328,46 @@ fn address_with_a_typo_or_not() {
+     assert!(found.first() == Some(&3006) && found.contains(&3007), "{found:?}");
+ }
+ 
++/// "Bahnhof Reichraming": the station is only called "Reichraming".
++#[test]
++fn kind_of_place_next_to_its_name() {
++    let at = (14.0, 48.0);
++    let places = vec![
++        dumped("at", 1, "railway=station", 0.1, "Reichraming", at),
++        dumped("at", 2, "place=village", 0.4, "Reichraming", at),
++        dumped("at", 3, "highway=residential", 0.1, "Bahnhofstraße Reichraming", at),
++        dumped("at", 4, "railway=station", 0.1, "Bahnhof Haiming", at),
++        dumped("at", 5, "railway=halt", 0.1, "Haiming", at),
++        dumped("at", 6, "tourism=hotel", 0.1, "Reichraming", at),
++    ];
++    let (_dir, e) = index_of("kind-of-place", places);
++    for q in ["Bahnhof+Reichraming", "Reichraming+Bahnhof", "Bahnhif+Reichraming"] {
++        assert_eq!(ids(&e, &format!("q={q}")).first(), Some(&1), "{q}");
++    }
++    // still typing: the street whose name goes on like this may come first
++    assert_eq!(ids(&e, "q=bahnhof+reichr"), [3, 1]);
++    assert_eq!(ids(&e, "q=Hotel+Reichraming").first(), Some(&6));
++    // the one that has the word in its name comes first, and nothing else is looked for
++    assert_eq!(ids(&e, "q=Bahnhof+Haiming"), [4]);
++    // a filter of the request stays
++    assert_eq!(ids(&e, "q=Bahnhof+Reichraming&osm_tag=highway:residential"), [3]);
++}
++
++/// One word too many doesn't empty the list, two do.
++#[test]
++fn one_word_too_many() {
++    let at = (4.0, 51.0);
++    let places = vec![
++        dumped("be", 1, "amenity=school", 0.1, "Basisschool Ten Berge", at),
++        dumped("be", 2, "amenity=school", 0.1, "Basisschool Kortrijk", at),
++    ];
++    let (_dir, e) = index_of("word-too-many", places);
++    for q in ["GO!+Basisschool+Ten+Berge", "Basisschool+Ten+Berge+xy", "Basisschool+Ten+Berge"] {
++        assert_eq!(ids(&e, &format!("q={q}")), [1], "{q}");
++    }
++    assert!(ids(&e, "q=GO!+Basisschool+Ten+Berge+xy").is_empty());
++}
++
+ /// The typo search compares a short last word with the names the other words found, and goes back
+ /// to the word list when there are too many of them.
+ #[test]
+diff --git a/engine/crates/owm-search/src/kinds.rs b/engine/crates/owm-search/src/kinds.rs
+new file mode 100644
+index 000000000..8a0cdd65b
+--- /dev/null
++++ b/engine/crates/owm-search/src/kinds.rs
+@@ -0,0 +1,99 @@
++//! Words that say what a place is and are often not part of its name: "Bahnhof Reichraming" is
++//! the station "Reichraming", "Église Hachiville" a church of another name in Hachiville. The
++//! search then looks for the other words among the places of that kind (`search::search`).
++//!
++//! Only kinds that people write next to a town's or a place's name, in the languages of the
++//! countries we have. General words, no names of single places.
++
++use crate::countries::Words;
++use crate::search::{TagFilter, TagKind};
++use crate::text::edit_distance;
++
++/// The words as they are typed in a query, folded, and the tags (key=value) of such places.
++const KINDS: [(&str, &[&str]); 6] = [
++    (
++        "bahnhof bf station gare gara treinstation stazione staziun nadrazi stanice zst postaja \
++         banegard togstation statioun",
++        &["railway=station", "railway=halt", "public_transport=station", "building=train_station"],
++    ),
++    (
++        "kirche pfarrkirche dorfkirche stadtkirche eglise kerk dorpskerk chiesa baselgia kostel \
++         cerkev kirke kierch church",
++        &["amenity=place_of_worship", "building=church", "historic=church"],
++    ),
++    (
++        "kapelle chapelle kapel cappella kaple kapela chapel",
++        &["amenity=place_of_worship", "building=chapel", "historic=chapel"],
++    ),
++    (
++        "schloss burg chateau kasteel castello chaste zamek hrad grad slot castle schlass",
++        &["historic=castle", "historic=manor", "historic=ruins", "tourism=attraction", "building=castle"],
++    ),
++    ("hotel gasthof hostellerie", &["tourism=hotel", "tourism=guest_house", "tourism=motel", "tourism=hostel"]),
++    (
++        "parkplatz parkhaus tiefgarage parking parkeerplaats parkeergarage parkeerterrein parcheggio \
++         parkoviste parkirisce parkeringsplads parkeringshus",
++        &["amenity=parking", "amenity=parking_entrance"],
++    ),
++];
++
++/// Small words between the kind and the name ("Gare de Régny", "Bahnhof in Haiming").
++const BETWEEN: &str = "de du des d la le les l van der den het di del della in im am von";
++
++/// The kind a query names, and its other words. Only at its beginning or end ("Bahnhof Haiming",
++/// "Kayl Gare"), and only with other words. `typos`: the kind may have one ("Bahnhif Sillian").
++pub fn named(q: &Words, typos: bool) -> Option<(Vec<TagFilter>, Words)> {
++    let last = q.words.len().checked_sub(1).filter(|&n| n > 0)?;
++    let is = |kind: &str, word: &str| {
++        // (a short word with a typo is too often another word: "hostel", "burger")
++        kind == word || typos && kind.len() > 6 && edit_distance(word, kind, 1, false).is_some()
++    };
++    let (at, tags) = [0, last].into_iter().find_map(|at| {
++        let named = |k: &&(&str, _)| k.0.split_whitespace().any(|w| is(w, &q.words[at]));
++        KINDS.iter().find(named).map(|k| (at, k.1))
++    })?;
++    let mut rest = q.clone();
++    rest.words.remove(at);
++    rest.seps.remove(at);
++    while at == 0 && rest.words.len() > 1 && BETWEEN.split(' ').any(|w| w == rest.words[0]) {
++        rest.words.remove(0);
++        rest.seps.remove(0);
++    }
++    rest.seps[0] = ' ';
++    let filters = tags.iter().filter_map(|t| t.split_once('=')).map(|(k, v)| TagFilter {
++        kind: TagKind::Include,
++        key: Some(k.into()),
++        value: Some(v.into()),
++    });
++    Some((filters.collect(), rest))
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn a_kind_stands_before_or_after_a_name() {
++        let rest = |q: &str, typos| {
++            named(&Words::new(q), typos).map(|(t, w)| (t[0].value.clone().unwrap(), w.words.join(" ")))
++        };
++        let is = |kind: &str, words: &str| Some((kind.to_string(), words.to_string()));
++        assert_eq!(rest("Bahnhof Reichraming", false), is("station", "reichraming"));
++        assert_eq!(rest("Kayl Gare", false), is("station", "kayl"));
++        assert_eq!(rest("Gare de Régny", false), is("station", "regny"));
++        assert_eq!(rest("Église Hachiville", false), is("place_of_worship", "hachiville"));
++        assert_eq!(rest("hôtel beau site", false), is("hotel", "beau site"));
++        assert_eq!(rest("Bahnhof", false), None);
++        assert_eq!(rest("Rue de la Gare Esch", false), None);
++        assert_eq!(rest("Bahnhif Sillian", false), None);
++        assert_eq!(rest("Bahnhif Sillian", true), is("station", "sillian"));
++        assert_eq!(rest("Hostel Sillian", true), None);
++    }
++
++    #[test]
++    fn the_words_are_written_as_queries_are_folded() {
++        for w in KINDS.iter().map(|k| k.0).chain([BETWEEN]).flat_map(|k| k.split_whitespace()) {
++            assert_eq!(Words::new(w).words, [w], "{w}");
++        }
++    }
++}
+diff --git a/engine/crates/owm-search/src/lib.rs b/engine/crates/owm-search/src/lib.rs
+index 13e733ee5..9283e31a6 100644
+--- a/engine/crates/owm-search/src/lib.rs
++++ b/engine/crates/owm-search/src/lib.rs
+@@ -13,6 +13,7 @@ pub mod api;
+ pub mod countries;
+ pub mod format;
+ pub mod index;
++mod kinds;
+ pub mod model;
+ pub mod pack;
+ pub mod rerank;
+diff --git a/engine/crates/owm-search/src/search.rs b/engine/crates/owm-search/src/search.rs
+index d692c9457..9fa7cf374 100644
+--- a/engine/crates/owm-search/src/search.rs
++++ b/engine/crates/owm-search/src/search.rs
+@@ -12,6 +12,7 @@ use std::collections::{HashMap, HashSet};
+ 
+ use crate::countries::{self, NUMBER_SUFFIXES, Rewrite, Rules, Words, is_hn_word, is_number_pair};
+ use crate::index::{Answer, Ask, Cells, Field, Filter, First, Index, Need, Part, Pool, Stop, Typo, Typos};
++use crate::kinds;
+ use crate::model::{self, Doc, Info, Names};
+ use crate::rerank::{self, View};
+ use crate::sort::{keep_first, sort, sort_by};
+@@ -151,6 +152,7 @@ fn extras_pass(e: &dyn Index, id: u32, filters: &[ExtraFilter]) -> Answer<bool>
+     Ok(e.info(id)?.is_some_and(|info| filters.iter().all(|f| f.passes(&info.x))))
+ }
+ 
++#[derive(Clone)]
+ pub struct SearchParams {
+     pub q: String,
+     pub bias: Option<(f64, f64)>,
+@@ -922,6 +924,61 @@ pub fn search(e: &dyn Index, p: &SearchParams) -> Answer<Vec<Hit>> {
+     // match for almost every query, and a typo search on each keystroke is the slowest thing
+     // we do (Photon retries there too).
+     let filtered = p.tags.iter().any(|t| t.kind != TagKind::Exclude);
++
++    // A kind of place and a name ("Bahnhof Reichraming", "Église Hachiville"): the station is only
++    // called "Reichraming". Unless one of that kind is the best answer already, the other words
++    // are looked for among those places, in the name or, as the town, only in the address.
++    let kind = if filtered || house || e.out_of_time() { None } else { kinds::named(&typed, !strong) };
++    if let Some((mut tags, rest)) = kind.filter(|(_, rest)| rest.words[0].chars().count() > 2) {
++        tags.extend(p.tags.iter().cloned());
++        let is_one = |h: &Hit| -> Answer<bool> {
++            let Target::Doc(id) = h.target else { return Ok(false) };
++            Ok(e.doc(id)?.is_some_and(|d| tags_pass(&tags, e.kv(&d).0, e.kv(&d).1)))
++        };
++        let found = match hits.first() {
++            Some(h) => is_one(h)?,
++            None => false,
++        };
++        if !found {
++            let last_partial = ctx.last_partial && rest.words.last() == words.last();
++            let kctx = Ctx {
++                e,
++                words: rest.words,
++                seps: rest.seps,
++                same: Vec::new(),
++                whole: false,
++                last_partial,
++                typing: usize::from(last_partial),
++                phrases: Vec::new(),
++                filter: Filter { tags: tags.clone(), ..ctx.filter.clone() },
++                cells: ctx.cells.clone(),
++                has_bias,
++                home,
++            };
++            let kraw = kctx.words.join(" ") + if last_partial { "" } else { " " };
++            let kp = SearchParams { tags, ..p.clone() };
++            let (mut kfound, _) = gather(&kctx, &kp, false)?;
++            // (`gather` wants one of the words in the name)
++            let anywhere = kctx.ask(kctx.needs(&kctx.words, Part::Anywhere));
++            add(&mut kfound, e.first_k(&anywhere, w.k_local)?.ids, 1, false);
++            let kq = rerank::Query::new(&kraw);
++            let scored = score(e, &kp, &kctx, &kq, &kfound, &[], bias.as_ref(), false, false)?;
++            for mut h in scored.hits {
++                h.score -= w.split;
++                if let Some(d) = &mut h.debug {
++                    d.push_str(&format!("; of that kind: {kraw:?} - {}", w.split));
++                }
++                match hits.iter_mut().find(|x| x.target == h.target) {
++                    Some(x) if x.score >= h.score => {}
++                    Some(x) => *x = h,
++                    None => hits.push(h),
++                }
++            }
++            strong |= scored.strong;
++            seen.extend(kfound.keys());
++            sort_by(&mut hits, |a, b| b.score.total_cmp(&a.score).then(a.target.cmp(&b.target)));
++        }
++    }
+     let typos = !strong && !filtered && w.fuzzy_on > 0.0;
+     // fuzzy queries are the expensive ones: globally, in the country and in the bias cells only
+     let pools = || {
+@@ -1028,6 +1085,25 @@ pub fn search(e: &dyn Index, p: &SearchParams) -> Answer<Vec<Hit>> {
+             sort_by(&mut hits, |a, b| b.score.total_cmp(&a.score).then(a.target.cmp(&b.target)));
+         }
+     }
++    // Still nothing: one word too many ("GO! Basisschool Ten Berge Berlare", which the map calls
++    // "Basisschool Ten Berge"). Each word in turn may be the one that no place has.
++    if hits.is_empty() && !filtered && !house && (3..=LEAVE_OUT).contains(&words.len()) {
++        let mut found: HashMap<u32, Found> = HashMap::new();
++        let missing = Missing::default();
++        for i in 0..words.len() {
++            if e.out_of_time() {
++                break;
++            }
++            let mut needs = ctx.needs(&words, Part::Anywhere);
++            needs.remove(i);
++            let ask = Ask { one_in_name: true, ..ctx.ask(needs) };
++            if let Some(ids) = missing.now(e.first_k(&ask, w.k_local))? {
++                add(&mut found, ids.ids, 1, false);
++            }
++        }
++        missing.check()?;
++        hits = score(e, p, &ctx, &q, &found, &[], bias.as_ref(), short, true)?.hits;
++    }
+     finish(e, p, hits)
+ }
+ 
+@@ -2347,6 +2423,8 @@ fn reverse_by_tags(e: &dyn Index, p: &ReverseParams, radius: f64) -> Answer<Vec<
+ /// and per-query work grows with the number of words.
+ pub const MAX_QUERY_CHARS: usize = 200;
+ pub const MAX_QUERY_WORDS: usize = 20;
++/// Longer queries that find nothing aren't asked again without each of their words.
++const LEAVE_OUT: usize = 10;
+ 
+ #[cfg(test)]
+ mod tests {

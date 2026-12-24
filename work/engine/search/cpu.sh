@@ -1,0 +1,4 @@
+# CPU of the WASM module: the lowest of RUNS (3) for each question of log/many.jsonl (or SET), next to an older module: cpu.sh PACK NEW.wasm [OLD.wasm]. One after the other in turn, so both have the same load.
+S=$(cd "$(dirname "$0")" && pwd); pack=$1; shift; echo "load $(cut -d' ' -f1 /proc/loadavg)"; rm -f $S/log/cpu-run-*
+for r in $(seq ${RUNS:-3}); do for m in "$@"; do MEMORY=1 node engine/tools/search-module/run.mjs $m $pack ${SET:-$S/log/many.jsonl} | head -n -1 | awk '{print $2}' > $S/log/cpu-run-$(basename $m .wasm)-$r; done; done
+for m in "$@"; do paste $S/log/cpu-run-$(basename $m .wasm)-* | awk '{l=$1; for(i=2;i<=NF;i++) if($i<l) l=$i; print l; s+=l} END {print "mean", s/NR > "/dev/stderr"}' 2> $S/log/cpu-mean | sort -n | awk -v m=$(basename $m .wasm) '{a[NR]=$1} END {print m ": p50", a[int(NR*.5)], "p90", a[int(NR*.9)], "p95", a[int(NR*.95)], "max", a[NR]}'; cat $S/log/cpu-mean; done; echo "load $(cut -d' ' -f1 /proc/loadavg)"
