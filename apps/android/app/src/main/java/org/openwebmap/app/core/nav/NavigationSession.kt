@@ -855,14 +855,14 @@ class NavigationSession(
             movedDeg = if (from != null && movedM!! <= JUMP_M) bearingDeg(from, fix.lngLat) else null
             movedFrom = fix.lngLat
         }
-        val snap = snapAhead(
-            route.shape, fix.lngLat, lastAlong, OFF_ROUTE_M, heading(fix) ?: movedDeg,
-            // (the direction decides only near a stop, where the route may turn back)
-            turnsAlongM = stops,
-            metres = cum,
-            reached = reachedStops,
-        ) ?: return null
-        if (snap.distanceM <= OFF_ROUTE_M && precise) lastAlong = snap.alongM
+        val last = lastAlong
+        val deg = heading(fix) ?: movedDeg
+        val first = if (last == null) firstSnap(route.shape, fix.lngLat, OFF_ROUTE_M, fix.accuracyM ?: 0.0, deg) else null
+        // (the direction decides only near a stop, where the route may turn back)
+        val snap = first?.snap
+            ?: snapAhead(route.shape, fix.lngLat, last, OFF_ROUTE_M, deg, turnsAlongM = stops, metres = cum, reached = reachedStops)
+            ?: return null
+        if (snap.distanceM <= OFF_ROUTE_M && precise && first?.unsure != true) lastAlong = snap.alongM
         val total = cum.lastOrNull() ?: 0.0
         val nextIndex = route.maneuvers.indexOfFirst { it.beginShapeIndex > snap.index }
         val next = if (nextIndex >= 0) route.maneuvers[nextIndex] else route.maneuvers.lastOrNull()
