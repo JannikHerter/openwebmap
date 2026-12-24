@@ -11,7 +11,7 @@ mod score;
 mod tags;
 
 use std::fs::File;
-use std::io::{self, BufRead, BufReader, BufWriter, Write};
+use std::io::{self, BufRead, BufReader, BufWriter};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -36,10 +36,7 @@ fn write(
 ) -> io::Result<()> {
     let part = format!("{path}.part");
     let mut out = BufWriter::with_capacity(1 << 20, File::create(&part)?);
-    fill(&mut |v| {
-        serde_json::to_writer(&mut out, &v)?;
-        out.write_all(b"\n")
-    })?;
+    fill(&mut |v| dump::write(&v, &mut out))?;
     out.into_inner().map_err(|e| e.into_error())?.sync_all()?;
     std::fs::rename(part, path)
 }
