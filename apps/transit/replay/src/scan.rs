@@ -38,6 +38,8 @@ pub struct Take {
     pub call: u32,
     /// expected arrival at the destination
     pub value: f32,
+    /// the same for who waits for it, and takes what comes after it if it doesn't run
+    rest: f32,
     dist: u32,
     /// when the vehicle leaves, as foreseen (one forecast only)
     leaves: i32,
@@ -465,7 +467,7 @@ impl<'a> Scan<'a> {
             }
             if v < f32::MAX && !(known && call.real_dep == NEVER) {
                 let departs = if moved { event(s, call.dep, false) } else { self.fresh[*c as usize][1] };
-                let take = Take { leave: *dep - w.change[call.stop as usize], walk: 0, call: *c, value: (v + BOARD).min(self.lost), dist: self.trip_dist[t as usize],
+                let take = Take { leave: *dep - w.change[call.stop as usize], walk: 0, call: *c, value: (v + BOARD).min(self.lost), rest: 0.0, dist: self.trip_dist[t as usize],
                     leaves: model.one(departs),
                     departs,
                     runs: goes,
@@ -480,19 +482,35 @@ impl<'a> Scan<'a> {
         self.line = line;
     }
 
-    /// Kept if nothing leaves later and arrives earlier. Of two that arrive at the same time both stay, and [`Scan::target`] takes
-    /// the one that leaves first: it costs nothing and leaves time at the next change.
+    /// Kept if it is better than to wait for what leaves later. What leaves later may not run: a train that arrives earlier but
+    /// mostly doesn't come is no reason to let the bus go. Of two that arrive at the same time both stay, and [`Scan::target`]
+    /// takes the one that leaves first: it costs nothing and leaves time at the next change.
     fn offer(&mut self, stop: u32, take: Take, even: f32) {
+        let mut rest = self.lost;
         let list = &mut self.takes[stop as usize];
         if list.is_empty() {
             self.used.push(stop);
         }
-        let i = list.iter().rposition(|o| o.leave >= take.leave).map_or(0, |i| i + 1);
-        if i > 0 && list[i - 1].value + even < take.value {
-            return;
+        // (of two that leave together the better one is tried first)
+        let i = list.iter().rposition(|o| o.leave > take.leave || (o.leave == take.leave && o.value >= take.value)).map_or(0, |i| i + 1);
+        if i > 0 {
+            rest = list[i - 1].rest;
+            if rest + even < take.value {
+                return;
+            }
         }
-        let worse = list[i..].iter().take_while(|o| o.value > take.value + even).count();
-        list.splice(i..i + worse, [take]);
+        list.insert(i, take);
+        let mut kept = i;
+        for k in i..list.len() {
+            let mut o = list[k];
+            if k == i || o.value <= rest + even {
+                rest = o.runs * o.value + (1.0 - o.runs) * rest;
+                o.rest = rest;
+                list[kept] = o;
+                kept += 1;
+            }
+        }
+        list.truncate(kept);
     }
 
     /// The chance to catch `take` for somebody who arrived at `at`.
@@ -529,7 +547,7 @@ impl<'a> Scan<'a> {
 
     /// Expected arrival of somebody who gets off at `stop` at one of the times `atoms`; MAX if it can't be less than `limit`.
     fn wait(&self, model: &Model, stop: u32, atoms: &[i32], weights: &[f32], now: i32, limit: f32) -> f32 {
-        let Some(first) = self.takes[stop as usize].last().filter(|t| t.value < limit) else { return f32::MAX };
+        let Some(first) = self.takes[stop as usize].last().filter(|t| t.rest < limit) else { return f32::MAX };
         if let Model::Point { buffer, tight, .. } = model {
             return self.roomiest(stop, atoms[0] + self.w.change[stop as usize], atoms[0], *buffer, *tight, now).map_or(f32::MAX, |(_, v)| v);
         }

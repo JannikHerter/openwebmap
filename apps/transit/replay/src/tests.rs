@@ -1,10 +1,10 @@
 //! Small random networks, compared with trying everything.
 
 use crate::Dice;
-use crate::model::{Model, WEIGHTS, event, unseen};
+use crate::model::{Learner, Model, WEIGHTS, event, unseen};
 use crate::ride;
 use crate::scan::{Here, Scan, Sure};
-use crate::world::{Call, NEVER, World};
+use crate::world::{CLASSES, Call, NEVER, World};
 use std::collections::HashMap;
 
 /// Trips between random stops at multiples of `grid` seconds; `late` is drawn per trip.
@@ -164,6 +164,7 @@ struct Every<'a> {
 }
 
 impl Every<'_> {
+    /// (tried from the last departure to the first: take it if it comes, or wait for the ones after it)
     fn at_stop(&mut self, stop: u32, arrived: i32, change: i32) -> f32 {
         if stop == self.dest {
             return arrived as f32;
@@ -171,25 +172,29 @@ impl Every<'_> {
         if let Some(v) = self.seen.get(&(stop, arrived + change)) {
             return *v;
         }
-        let mut best = f32::MAX;
+        let mut on_foot = f32::MAX;
         let mut from = vec![(stop, arrived + change)];
         for (s, walk) in &self.w.walks[stop as usize] {
             from.push((*s, arrived + walk));
             if *s == self.dest {
-                best = best.min((arrived + walk) as f32);
+                on_foot = on_foot.min((arrived + walk) as f32);
             }
         }
+        let mut takes = Vec::new();
         for (s, ready) in from {
             for c in 0..self.w.calls.len() as u32 {
                 let call = self.w.calls[c as usize];
                 let trip = self.w.trips[self.w.trip_of[c as usize] as usize];
                 if call.stop == s && call.dep + self.forgive >= ready && call.dep <= self.until && c + 1 < trip.first + trip.calls {
-                    best = best.min(self.aboard(c) + 60.0);
+                    // (on foot one has to go before it leaves, to change one is there already)
+                    let lead = if s == stop { self.w.change[s as usize] } else { ready - arrived };
+                    takes.push((call.dep - lead, self.aboard(c) + 60.0, self.m.runs(trip.class, None)));
                 }
             }
         }
+        takes.sort_by(|a, b| (b.0, b.1).partial_cmp(&(a.0, a.1)).expect("numbers"));
         // nothing is worse than not getting there within the time looked at
-        best = best.min(self.lost);
+        let best = takes.iter().fold(self.lost, |rest, (_, value, runs)| rest.min(runs * value + (1.0 - runs) * rest)).min(on_foot);
         self.seen.insert((stop, arrived + change), best);
         best
     }
@@ -206,28 +211,75 @@ impl Every<'_> {
 
 #[test]
 fn no_strategy_is_better() {
-    let m = Model::guessed();
+    let Model::Curves { tail, atoms, again, .. } = Model::guessed() else { unreachable!() };
+    let mut some = [1.0; CLASSES];
+    some[1] = 0.7;
+    some[2] = 0.1;
+    // everything runs; or two kinds of vehicles often don't
+    for m in [Model::guessed(), Model::Curves { tail, atoms, again, runs: some }] {
+        as_good_as_every(&m);
+    }
+}
+
+fn as_good_as_every(m: &Model) {
     let (mut there, mut exact) = (0, 0);
     for seed in 0..300 {
-        let w = country(&mut Dice(seed), 7, 16, 300, false);
+        let mut w = country(&mut Dice(seed), 7, 16, 300, false);
+        w.trips.iter_mut().for_each(|t| t.told = NEVER);
         let here = Here { now: 21_540, stop: 2, ready: 21_540, aboard: None };
         let mut s = Scan::new(&w);
-        s.plan(here, 3, &m, true, false);
+        s.plan(here, 3, m, true, false);
         if s.best >= NEVER {
             continue;
         }
         let [most, least] = [0, 30].map(|forgive| {
-            let mut every = Every { w: &w, m: &m, dest: 3, now: here.now, lost: s.lost(), until: s.until(), forgive, seen: HashMap::new() };
+            let mut every = Every { w: &w, m, dest: 3, now: here.now, lost: s.lost(), until: s.until(), forgive, seen: HashMap::new() };
             every.at_stop(2, here.now, 0)
         });
         // (3 seconds: chances under 0.5 % are cut off)
         exact += u32::from(most - least < 1.0);
-        let got = s.waiting(here, &m).min(w.walks[2].iter().find(|x| x.0 == 3).map_or(f32::MAX, |x| (here.now + x.1) as f32));
+        let got = s.waiting(here, m).min(w.walks[2].iter().find(|x| x.0 == 3).map_or(f32::MAX, |x| (here.now + x.1) as f32));
         assert!((least - 3.0..most + 3.0).contains(&got), "seed {seed}: {got}, trying everything {least} to {most}");
         there += 1;
         // the distribution says the same as the expected arrival: its middle is not after its end
-        let by = s.by(here, &m, &[0.5, 0.95]);
+        let by = s.by(here, m, &[0.5, 0.95]);
         assert!(by[0] <= by[1]);
     }
     assert!(there > 100 && exact > there / 2, "{exact} of {there}");
+}
+
+/// A vehicle that is on time all the way, or that doesn't run.
+fn ride_of(class: u8, stops: &[(u32, i32)], runs: bool) -> (u8, Vec<Call>) {
+    let real = |t: i32| if runs { t } else { NEVER };
+    (class, stops.iter().map(|(stop, t)| Call { stop: *stop, arr: *t, dep: *t, real_arr: real(*t), real_dep: real(*t) }).collect())
+}
+
+/// The bus stops here, and two minutes later seven minutes' walk away: walking there means to miss it by seconds, there and back.
+#[test]
+fn nobody_walks_after_the_bus_that_stops_here() {
+    let buses: Vec<_> = (0..12).map(|i| 21_900 + i * 900).map(|t| ride_of(5, &[(0, t), (1, t + 120), (2, t + 480)], true)).collect();
+    let mut w = World::from_trips(3, &buses, 60);
+    w.walks[0].push((1, 430));
+    w.walks[1].push((0, 430));
+    for m in [Model::guessed(), Model::Point { buffer: 0, tight: 0.02, usual: Vec::new(), wary: None }] {
+        assert_eq!(ride::adaptive(&mut Scan::new(&w), 0, 21_600, 2, &m, false).arrival, 22_380);
+    }
+}
+
+/// Each train of the line is cancelled, and it is told ten minutes before. Others of the same kind run. After the first one it is
+/// better to take the slow bus.
+#[test]
+fn a_line_that_is_cut_is_not_waited_for() {
+    let hour = 3600;
+    let mut trips: Vec<_> = (0..12).map(|i| 27_000 + i * hour).map(|t| ride_of(1, &[(0, t), (2, t + 1800)], false)).collect();
+    trips.extend((0..12).map(|i| 26_100 + i * hour).map(|t| ride_of(5, &[(0, t), (3, t + hour), (2, t + 2 * hour)], true)));
+    trips.extend((0..60).map(|i| 21_600 + i * 900).map(|t| ride_of(1, &[(4, t), (5, t + 1800)], true)));
+    let mut w = World::from_trips(6, &trips, 60);
+    for i in 0..w.trips.len() {
+        w.trips[i].told = w.calls[w.trips[i].first as usize].dep - 600;
+    }
+    let mut l = Learner::default();
+    // (a few cases alone don't make it give up on a line)
+    (0..20).for_each(|_| l.day(&w));
+    assert_eq!(ride::adaptive(&mut Scan::new(&w), 0, 8 * hour, 2, &Model::learned(&l), true).arrival, 29_700 + 2 * hour);
 }
