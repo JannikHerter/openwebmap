@@ -13,6 +13,7 @@ jobs:
   dear:
     runs-on: ubuntu-latest
     timeout-minutes: 180
+    strategy: { max-parallel: 1, fail-fast: false, matrix: { graph: ['48', twelve] } }
     steps:
       - uses: actions/checkout@v7
         with: { persist-credentials: false }
@@ -38,34 +39,33 @@ jobs:
             mkdir -p "$2"; gh api "repos/$GH_REPO/actions/artifacts/$id/zip" | bsdtar -xf - -C "$2"
           }
           in="$RUNNER_TEMP/in"; mkdir -p "$in/twelve"
-          get 51400778077/load-test "$in/requests" &
-          get 51558580708/twelve "$in/requests-twelve" &
-          get 51412351388/part-routing "$in/twelve/graph" &
-          get 51536810156/packed-graph "$in/graph"
-          for f in "$in"/graph/graph.tar.*; do cat "$f"; rm "$f"; done | tar -C data/valhalla -xSf -
-          sudo systemctl restart owm-packed-files; findmnt -t erofs
-          wait
-          find "$in/requests" "$in/requests-twelve" -name '*.json'; ls -l "$in/twelve/graph"; df -h /
+          if [[ ${{ matrix.graph }} == 48 ]]; then
+            get 51400778077/load-test "$in/requests"
+            get 51536810156/packed-graph "$in/graph"
+            for f in "$in"/graph/graph.tar.*; do cat "$f"; rm "$f"; done | tar -C data/valhalla -xSf -
+            sudo systemctl restart owm-packed-files; findmnt -t erofs
+            cp "$(find "$in/requests" -name all.json | head -1)" requests.json
+          else
+            get 51558580708/twelve "$in/requests"
+            get 51412351388/part-routing "$in/graph"; scripts/bench/stack/run.sh data "$in/graph"
+            cp "$(find "$in/requests" -name '*-si.json' | head -1)" requests.json
+          fi
+          ls -l data/valhalla requests.json; df -h /
       - name: One route at a time
         run: |
-          in="$RUNNER_TEMP/in"
           go() { # <name> <set.json>
-            docker rm -f v >/dev/null 2>&1 || true
+            docker rm -f valhalla-one >/dev/null 2>&1 || true
             sync; echo 3 | sudo tee /proc/sys/vm/drop_caches >/dev/null
-            docker run -d --name v --memory 9.5g --memory-swap 9.5g --user "$(id -u):$(id -g)" -p 127.0.0.1:8002:8002 -v "$PWD/data/valhalla:/custom_files" \
+            docker run -d --name valhalla-one --memory 9.5g --memory-swap 9.5g --user "$(id -u):$(id -g)" -p 127.0.0.1:8002:8002 -v "$PWD/data/valhalla:/custom_files" \
               -e use_tiles_ignore_pbf=True -e build_admins=True -e build_time_zones=True -e build_elevation=False -e use_default_speeds_config=False \
               -e traffic_name=traffic -e server_threads=6 "$IMAGE" >/dev/null
-            timeout 300 bash -c 'until curl -sf http://127.0.0.1:8002/status >/dev/null; do sleep 1; done' || { docker logs v | tail -50; exit 1; }
-            sudo python3 -I .github/trial/dear.py v "$2" "out/$1.jsonl" first | cut -c1-600 | tee "out/$1.txt"
+            timeout 300 bash -c 'until curl -sf http://127.0.0.1:8002/status >/dev/null; do sleep 1; done' || { docker logs valhalla-one | tail -50; exit 1; }
+            sudo python3 -I .github/trial/dear.py valhalla-one "$2" "out/$1.jsonl" first | cut -c1-600 | tee "out/$1.txt"
             sudo python3 -I .github/trial/cached.py data/valhalla | tee -a "out/$1.txt"
-            sudo python3 -I .github/trial/dear.py v "$2" "out/$1.jsonl" again | cut -c1-600 | tee -a "out/$1.txt"
-            sudo python3 -I .github/trial/dear.py v "$2" "out/$1.jsonl" both-ends bidirectional | cut -c1-600 | tee -a "out/$1.txt"
+            sudo python3 -I .github/trial/dear.py valhalla-one "$2" "out/$1.jsonl" again | cut -c1-600 | tee -a "out/$1.txt"
+            sudo python3 -I .github/trial/dear.py valhalla-one "$2" "out/$1.jsonl" both-ends bidirectional | cut -c1-600 | tee -a "out/$1.txt"
           }
-          go 48 "$(find "$in/requests" -name all.json | head -1)"
-          docker rm -f v >/dev/null
-          sudo systemctl stop owm-packed-files; sudo umount -l data/valhalla/packed || true; sudo rm -rf data/valhalla; mkdir data/valhalla; df -h /
-          scripts/bench/stack/run.sh data "$in/twelve/graph"
-          go twelve "$(find "$in/requests-twelve" -name '*-si.json' | head -1)"
+          go ${{ matrix.graph }} requests.json
       - if: always()
         uses: actions/upload-artifact@v7
-        with: { name: dear, path: out, retention-days: 30 }
+        with: { name: 'dear-${{ matrix.graph }}', path: out, retention-days: 30 }
