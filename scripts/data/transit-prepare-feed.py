@@ -99,10 +99,10 @@ CLASS = {
     "eurocity": "102", "eurocity direct": "102", "ec": "102", "ece": "102", "govolta": "102",
     "nightjet": "105", "nj": "105", "en": "105", "euronight": "105", "european sleeper": "105",
 }
-# the same where the name has the train's number too ("EC 114" in Slovenia's file). "IC" alone
-# isn't in CLASS: it can be a regional network's line
+# the same where the name has the train's number too ("EC 114" in Slovenia's file). "IC" and
+# "IC14" are lines, of the Dutch Intercitys for one, and stay regional
 NUMBERED_CLASS = {**CLASS, "ic": "102", "ics": "102"}
-NUMBERED = re.compile(r"(\D+?) ?\d+")
+NUMBERED = re.compile(r"(\D+) \d+")
 # SNCF's products by the name in its stop ids → GTFS route_type, "2" for the regional ones.
 # "Train" is Ouigo's slower train on the old lines (Paris - Bordeaux)
 SNCF_CLASS = {
