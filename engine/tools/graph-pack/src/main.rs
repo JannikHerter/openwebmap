@@ -3,23 +3,12 @@
 //!   graph-pack <valhalla_tiles.tar> <west,south,east,north> [junctions per block] [ways in the table]
 //!     [routes to compare with Valhalla: 40, or 40-80] [its host:port]
 
-mod compare;
-mod convert;
-mod order;
-mod valhalla;
-
+use graph_pack::valhalla::{Archive, Graph};
+use graph_pack::{compare, convert, cpu, order};
 use owm_graph::block::{self, CONTEXT_NAMES, CONTEXTS};
 use owm_graph::guide::Guide;
 use owm_graph::rans::{Counter, Tables};
 use owm_graph::shapes;
-use valhalla::{Archive, Graph};
-
-/// CPU time of this thread: the clock on the wall says little on a busy machine.
-fn cpu() -> std::time::Duration {
-    let mut t = libc::timespec { tv_sec: 0, tv_nsec: 0 };
-    unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut t) };
-    std::time::Duration::new(t.tv_sec as u64, t.tv_nsec as u32)
-}
 
 fn main() {
     let (flags, args): (Vec<String>, Vec<String>) = std::env::args().partition(|a| a.starts_with("--"));
