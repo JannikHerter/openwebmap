@@ -4,7 +4,7 @@ use std::cell::OnceCell;
 use std::collections::HashMap;
 
 use crate::country::{self, Role};
-use crate::evidence::{Area, Evidence, Settlement, Size, Witness, Word, middle};
+use crate::evidence::{Area, Evidence, RoadUse, Settlement, Size, Witness, Word, middle};
 use crate::geo::{Spot, distance2, inside, line_distance2, metres_per_unit, units};
 use crate::names::key;
 use crate::thing::{Id, Shape, Thing, uses};
@@ -42,15 +42,17 @@ pub struct Answer {
 pub struct Rules {
     /// How many witnesses are asked.
     pub asked: usize,
-    /// How much farther away than a house's street another street has to be to be believed less.
-    pub house_ahead: f64,
+    /// How much a metre to the road counts, compared to a metre to a house that names it.
+    pub road_weight: f64,
+    /// Paths for bicycles and on foot are streets of an address less often: they count as this much farther.
+    pub path_farther: f64,
     /// How much of the distance to its centre counts for a house the object is in.
     pub inside_share: f64,
 }
 
 impl Default for Rules {
     fn default() -> Rules {
-        Rules { asked: 5, house_ahead: 10.0, inside_share: 0.0 }
+        Rules { asked: 5, road_weight: 1.0, path_farther: 3.0, inside_share: 0.0 }
     }
 }
 
@@ -158,22 +160,53 @@ impl<'a> Case<'a> {
         if let Some(name) = self.own(&["addr:place"]) {
             return Some((Street { name: name.to_string(), road: None }, "own place"));
         }
-        let says = |w: &Witness| w.street.or(w.place);
-        let house = (0..STEPS.len()).find_map(|s| self.near(s).iter().find_map(|(d, w)| Some((*d, says(w)?))));
-        if let Some((0.0, name)) = house {
-            return Some((self.named_road(&text(name)), "same building"));
+        STEPS.iter().enumerate().find_map(|(step, reach)| self.likely_street(step, *reach))
+    }
+
+    /// Of all streets nearby the one with the best evidence: a house that names it close by, and the road itself.
+    fn likely_street(&self, step: usize, reach: f64) -> Option<(Street, Why)> {
+        struct Candidate {
+            key: Word,
+            name: Word,
+            house: f64,
+            road: f64,
+            id: Option<Id>,
         }
-        // a house number without a street is one of its place (villages without street names), not of the next road
-        let road = STEPS.iter().find_map(|reach| self.e.roads_near(self.at, *reach).into_iter().next());
-        let road = road.map(|(d, r)| (d * self.metres, r));
-        match (house, road) {
-            (Some((d, name)), Some((near, _))) if d < near + self.rules.house_ahead => {
-                Some((self.named_road(&text(name)), "neighbour"))
+        let mut all: Vec<Candidate> = Vec::new();
+        for (d, w) in self.near(step) {
+            let Some(name) = w.street.or(w.place) else { continue };
+            let Some(key) = w.street_key.or(w.place_key) else { continue };
+            // sorted by distance: the first is the nearest
+            if !all.iter().any(|c| c.key == key) {
+                all.push(Candidate { key, name, house: *d, road: reach, id: None });
             }
-            (_, Some((_, r))) => Some((Street { name: text(r.name), road: Some(r.id) }, "nearest road")),
-            (Some((_, name)), None) => Some((self.named_road(&text(name)), "neighbour")),
-            (None, None) => None,
         }
+        for (d, r) in self.e.roads_near(self.at, reach) {
+            let metres = d * self.metres;
+            let far = match self.e.road_use(r) {
+                RoadUse::Street => metres,
+                RoadUse::Path => metres * self.rules.path_farther,
+                RoadUse::Never => continue,
+            };
+            let mut known = false;
+            for c in all.iter_mut().filter(|c| r.keys.contains(&c.key)) {
+                known = true;
+                if far < c.road {
+                    (c.road, c.id) = (far, Some(r.id));
+                }
+            }
+            if let (false, Some(key)) = (known, r.keys.first()) {
+                all.push(Candidate { key: *key, name: r.name, house: reach, road: far.min(reach), id: Some(r.id) });
+            }
+        }
+        let cost = |c: &Candidate| c.house + self.rules.road_weight * c.road;
+        let best = all.iter().min_by(|a, b| cost(a).total_cmp(&cost(b)))?;
+        let why = match (best.house < reach, best.road < reach) {
+            (true, true) => "house and road",
+            (true, false) => "house",
+            _ => "road",
+        };
+        Some((Street { name: self.e.words.text(best.name).to_string(), road: best.id }, why))
     }
 
     /// The road with this name that is nearest.
@@ -187,28 +220,32 @@ impl<'a> Case<'a> {
         Street { name: name.to_string(), road }
     }
 
-    /// What the witnesses on the same street say; and if there are none, those next to the object.
-    fn asked(&self, street: &[Word], says: impl Fn(&Witness) -> Option<Word>) -> Option<(Word, Why)> {
-        let said = |(d, w): &(f64, &Witness)| Some((*d, says(w)?));
-        let on_street = |w: &Witness| w.street_key.is_some_and(|k| street.contains(&k));
-        // as many as there are to ask, from as near as they can be found
-        let first = |same_street: bool, steps: usize| {
-            let mut found = Vec::new();
-            for step in 0..steps {
-                let near = self.near(step).iter().filter(|(_, w)| !same_street || on_street(w));
-                found = near.filter_map(said).take(self.rules.asked).collect();
-                if found.len() == self.rules.asked {
-                    break;
-                }
-            }
-            vote(found.into_iter())
-        };
-        if !street.is_empty() {
-            if let Some(value) = first(true, 3) {
-                return Some((value, "same street"));
+    /// As many witnesses as there are to ask, from as near as they can be found, and what most of them say.
+    fn poll(&self, may: impl Fn(&Witness) -> bool, says: impl Fn(&Witness) -> Option<Word>) -> Option<Word> {
+        let mut found = Vec::new();
+        for step in 0..STEPS.len() {
+            let near = self.near(step).iter().filter(|(_, w)| may(w));
+            found = near.filter_map(|(d, w)| Some((*d, says(w)?))).take(self.rules.asked).collect();
+            if found.len() == self.rules.asked {
+                break;
             }
         }
-        first(false, 2).map(|v| (v, "neighbours"))
+        vote(found.into_iter())
+    }
+
+    fn on_street(&self, street: &[Word], says: impl Fn(&Witness) -> Option<Word>) -> Option<Word> {
+        let on_street = |w: &Witness| w.street_key.is_some_and(|k| street.contains(&k));
+        if street.is_empty() { None } else { self.poll(on_street, says) }
+    }
+
+    fn neighbours(&self, says: impl Fn(&Witness) -> Option<Word>) -> Option<Word> {
+        self.poll(|_| true, says)
+    }
+
+    /// The `postal_code` of the nearest road with this name.
+    fn road_postcode(&self, street: &[Word]) -> Option<Word> {
+        let near = self.e.roads_near(self.at, STEPS[2]);
+        near.into_iter().filter(|(_, r)| r.keys.iter().any(|k| street.contains(k))).find_map(|(_, r)| r.postcode)
     }
 
     fn postcode(&self, street: &[Word], around: &[&Area]) -> Option<(String, Why)> {
@@ -217,11 +254,17 @@ impl<'a> Case<'a> {
         if let Some(own) = self.own(&["addr:postcode", "postal_code"]).and_then(valid) {
             return Some((own, "own"));
         }
-        let asked = self.asked(street, |w| w.postcode.filter(|p| word(*p).is_some()));
-        if let Some((code, why)) = asked {
-            return Some((word(code)?, why));
+        let says = |w: &Witness| w.postcode.filter(|p| word(*p).is_some());
+        if let Some(code) = self.on_street(street, says) {
+            return Some((word(code)?, "same street"));
         }
-        around.iter().find_map(|a| word(a.postcode?)).map(|p| (p, "postcode area"))
+        if let Some(code) = around.iter().find_map(|a| word(a.postcode?)) {
+            return Some((code, "postcode area"));
+        }
+        if let Some(code) = self.road_postcode(street).and_then(word) {
+            return Some((code, "road"));
+        }
+        self.neighbours(says).and_then(word).map(|p| (p, "neighbours"))
     }
 
     /// The town as it is written in addresses here.
@@ -229,7 +272,11 @@ impl<'a> Case<'a> {
         if let Some(own) = self.own(&["addr:city", "addr:town", "addr:village", "addr:hamlet"]) {
             return Some((own.to_string(), "own"));
         }
-        self.asked(street, |w| w.town).map(|(w, why)| (self.e.words.text(w).to_string(), why))
+        let text = |w: Word| self.e.words.text(w).to_string();
+        if let Some(town) = self.on_street(street, |w| w.town) {
+            return Some((text(town), "same street"));
+        }
+        self.neighbours(|w| w.town).map(|t| (text(t), "neighbours"))
     }
 
     /// Fills in the town and the places around, given what people write as the town.

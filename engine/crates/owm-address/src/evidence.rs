@@ -91,6 +91,7 @@ pub struct Witness {
     pub street_key: Option<Word>,
     /// The place that takes the street's part where streets have no names (`addr:place`).
     pub place: Option<Word>,
+    pub place_key: Option<Word>,
     pub town: Option<Word>,
     pub postcode: Option<Word>,
 }
@@ -178,6 +179,17 @@ fn across(rings: &[Vec<Spot>], y: u32) -> Option<Spot> {
     cuts.sort_by(f64::total_cmp);
     let widest = cuts.chunks_exact(2).max_by(|a, b| (a[1] - a[0]).total_cmp(&(b[1] - b[0])))?;
     Some(Spot { x: ((widest[0] + widest[1]) / 2.0) as u32, y })
+}
+
+/// Whether houses have their address on a road of this kind. Measured on what houses in OSM name as their street
+/// (`address-lab roads`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum RoadUse {
+    Street,
+    /// Seldom: cycle ways, footpaths, steps.
+    Path,
+    /// Not once: motorways, corridors in buildings.
+    Never,
 }
 
 fn size(place: &str) -> Option<Size> {
@@ -322,13 +334,14 @@ impl Evidence {
         let town = word(&["addr:city", "addr:town", "addr:village", "addr:hamlet"]);
         let postcode = word(&["addr:postcode"]);
         let street_key = t.tags.first(&["addr:street"]).map(|s| self.words.number(&key(s)));
+        let place_key = t.tags.first(&["addr:place"]).map(|s| self.words.number(&key(s)));
         let rings = match &t.shape {
             // a town hall's address isn't the one of the whole town
             Shape::Area(rings) => rings.clone(),
             _ => Vec::new(),
         };
         let bounds = Bounds::of(rings.iter().flatten().chain([&at])).unwrap_or(Bounds { min: at, max: at });
-        self.witnesses.push(Witness { id: t.id, at, rings, bounds, number, street, street_key, place, town, postcode });
+        self.witnesses.push(Witness { id: t.id, at, rings, bounds, number, street, street_key, place, place_key, town, postcode });
     }
 
     /// The borders around a point, the largest first.
@@ -361,6 +374,14 @@ impl Evidence {
         self.nearest(self.road_grid.near(p, reach).into_iter().map(|n| &self.roads[n as usize]), reach, |r| {
             line_distance2(p, &r.line)
         })
+    }
+
+    pub fn road_use(&self, road: &Road) -> RoadUse {
+        match self.words.text(road.class) {
+            "motorway" | "motorway_link" | "corridor" | "crossing" | "raceway" | "bridleway" => RoadUse::Never,
+            "cycleway" | "footway" | "path" | "steps" | "track" => RoadUse::Path,
+            _ => RoadUse::Street,
+        }
     }
 
     /// The settlements whose centre is within `metres`, and those whose area has `p` in it, at distance 0.
