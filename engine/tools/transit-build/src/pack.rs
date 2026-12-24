@@ -2,13 +2,14 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::io::{self, Write};
+use std::path::Path;
 
 use owm_store::{Built, Codec, Kind, PackWriter};
 use owm_transit::stops::{self, STOPS};
 use owm_transit::{CELLS, CellBlock, Column, Days, INFO, Line, Profiles, STOP_BLOCKS, Trip, Walk, key};
 
 use crate::curve_order;
-use crate::model::{NONE, Timetable};
+use crate::model::{NONE, Pattern, Timetable};
 use crate::net::Net;
 use crate::partition::Cells;
 use crate::ranks::Ranks;
@@ -34,6 +35,41 @@ impl Need {
             }
         }
         Need((0..tt.patterns.len() as u32).map(|p| need.get(&like(tt, p)).cloned()).collect())
+    }
+
+    /// What `make` says, or what it said the last time: precomputing a day takes longest of all.
+    pub fn kept(file: &Path, tt: &Timetable, make: impl FnOnce() -> Need) -> Need {
+        if let Ok(bytes) = std::fs::read(file) {
+            let mut rest = &bytes[..];
+            let mut take = |n: usize| {
+                let (a, b) = rest.split_at(n);
+                rest = b;
+                a
+            };
+            let one = |p: &Pattern| {
+                let known = take(1)[0] == 1;
+                known.then(|| take(2 * p.stops.len()).chunks(2).map(|c| (c[0], c[1])).collect())
+            };
+            return Need(tt.patterns.iter().map(one).collect());
+        }
+        let need = make();
+        let mut out = Vec::new();
+        for n in &need.0 {
+            out.push(n.is_some() as u8);
+            out.extend(n.iter().flatten().flat_map(|n| [n.0, n.1]));
+        }
+        std::fs::write(file, out).expect("room for the needs");
+        need
+    }
+
+    /// What is needed on any of the days.
+    pub fn any(days: Vec<Need>) -> Need {
+        let both = |a: Option<Box<[(u8, u8)]>>, b: Option<Box<[(u8, u8)]>>| match (a, b) {
+            (Some(a), Some(b)) => Some(a.iter().zip(&b).map(|(a, b)| (a.0.max(b.0), a.1.max(b.1))).collect()),
+            (a, b) => a.or(b),
+        };
+        let all = days.into_iter().reduce(|a, b| Need(a.0.into_iter().zip(b.0).map(|(a, b)| both(a, b)).collect()));
+        all.unwrap_or(Need(Vec::new()))
     }
 }
 

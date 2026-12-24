@@ -1,9 +1,12 @@
-//! Walks between stops as nigiri makes them inside one feed (work/transit/notes/nigiri-rules.md, section 3), so that
+//! Walks between stops as nigiri makes them (work/transit/notes/nigiri-rules.md, section 3), so that
 //! answers can be compared.
 
 use std::collections::{BinaryHeap, HashMap};
 
 use crate::model::{NONE, Timetable};
+
+/// Metres between stops of two feeds that people walk.
+const BETWEEN_FEEDS: f64 = 300.0;
 
 pub fn metres(a: (f64, f64), b: (f64, f64)) -> f64 {
     let k = 111_320.0;
@@ -41,7 +44,7 @@ pub fn links(tt: &Timetable, link: f64) -> Walks {
     let at: Vec<(f64, f64)> = tt.stops.iter().map(|s| (s.lat, s.lon)).collect();
     let real = |s: usize| at[s].0.abs() > 0.001 || at[s].1.abs() > 0.001;
     let mut children: Vec<Vec<u32>> = vec![Vec::new(); n];
-    let mut named: HashMap<&str, Vec<u32>> = HashMap::new();
+    let mut named: HashMap<(u32, &str), Vec<u32>> = HashMap::new();
     let cell = 0.002;
     let key = |p: (f64, f64)| ((p.0 / cell).floor() as i32, (p.1 / cell).floor() as i32);
     let mut grid: HashMap<(i32, i32), Vec<u32>> = HashMap::new();
@@ -49,7 +52,7 @@ pub fn links(tt: &Timetable, link: f64) -> Walks {
         if s.parent != NONE {
             children[s.parent as usize].push(i as u32);
         }
-        named.entry(&s.name).or_default().push(i as u32);
+        named.entry((s.feed, &s.name)).or_default().push(i as u32);
         if real(i) {
             grid.entry(key(at[i])).or_default().push(i as u32);
         }
@@ -57,13 +60,13 @@ pub fn links(tt: &Timetable, link: f64) -> Walks {
     for s in 0..n {
         let mut set = vec![s as u32];
         // a name like "Station" is used all over the country: only the near ones survive below
-        set.extend(named[tt.stops[s].name.as_str()].iter().filter(|x| metres(at[s], at[**x as usize]) <= 2000.0));
+        set.extend(named[&(tt.stops[s].feed, tt.stops[s].name.as_str())].iter().filter(|x| metres(at[s], at[**x as usize]) <= 2000.0));
         if real(s) {
             let k = key(at[s]);
             for x in -1..=1 {
                 for y in -2..=2 {
                     let near = grid.get(&(k.0 + x, k.1 + y)).into_iter().flatten();
-                    set.extend(near.filter(|t| haversine(at[s], at[**t as usize]) < link));
+                    set.extend(near.filter(|t| tt.stops[**t as usize].feed == tt.stops[s].feed && haversine(at[s], at[**t as usize]) < link));
                 }
             }
         }
@@ -97,6 +100,20 @@ pub fn links(tt: &Timetable, link: f64) -> Walks {
             if x != s as u32 && t <= 511 {
                 edges.entry((s as u32, x)).or_insert(t);
                 edges.entry((x, s as u32)).or_insert(t);
+            }
+        }
+    }
+    // from the stops of one feed to those of another
+    for s in (0..n).filter(|s| tt.feeds.len() > 1 && real(*s)) {
+        let k = key(at[s]);
+        // a degree of longitude is short in the north
+        for (x, y) in (-2..=2).flat_map(|x| (-4..=4).map(move |y| (x, y))) {
+            for t in grid.get(&(k.0 + x, k.1 + y)).into_iter().flatten().map(|t| *t as usize) {
+                let d = haversine(at[s], at[t]);
+                if tt.stops[t].feed != tt.stops[s].feed && d < BETWEEN_FEEDS {
+                    let minutes = ((d / 90.0).round() as i32).max(change[s] as i32).max(change[t] as i32);
+                    edges.entry((s as u32, t as u32)).or_insert(minutes);
+                }
             }
         }
     }

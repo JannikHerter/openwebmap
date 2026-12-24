@@ -1,0 +1,74 @@
+name: Transit lab
+
+# Builds the public transport packs of several countries for the engine (engine/tools/transit-build) on a runner,
+# because a developer's PC is too small for it. Runs on pushes to its research branch that change this file.
+# Nothing is deployed; the result is an artifact of the run.
+
+on:
+  push:
+    branches: [t3/on-device-europe-transit-routing]
+    paths: [.github/workflows/transit-lab.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: transit-lab
+  cancel-in-progress: true
+
+env:
+  FEEDS: ch cz-brno cz-pid cz-pmdp de lu nl
+  FIRST: 2026-12-24
+  DAYS: 60
+  DEPTH: 12
+  # Tuesday 5, Saturday 9 and Sunday 10 January 2027
+  NEEDS: 12,16,17
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # the feeds as parsed: small, and the publishers are asked once
+      - id: read
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: work/feeds
+          key: transit-lab-1-${{ env.FIRST }}-${{ env.DAYS }}-${{ hashFiles('engine/tools/transit-build/src/gtfs.rs', 'engine/tools/transit-build/src/seated.rs', 'engine/tools/transit-build/src/cache.rs', 'engine/tools/transit-build/src/model.rs') }}
+      - name: Build the programs
+        run: cargo build --release --manifest-path engine/Cargo.toml -p transit-build -p transit-ask
+      - name: Read the feeds
+        if: steps.read.outputs.cache-hit != 'true'
+        run: |
+          df -h .
+          for id in $FEEDS; do
+            engine/tools/transit-build/prepare.sh work/feeds "$FIRST" "$DAYS" "$id"
+            engine/target/release/transit-build work/none "${FIRST//-/}" "$DAYS" 1 none "work/feeds/$id"
+            find "work/feeds/$id" -type f ! -name 'cache*' -delete
+          done
+          du -sh work/feeds/*
+      - if: steps.read.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: work/feeds
+          key: ${{ steps.read.outputs.cache-primary-key }}
+      - name: Build the pack
+        run: |
+          mkdir -p work/out
+          folders=()
+          for id in $FEEDS; do folders+=("work/feeds/$id"); done
+          KEEP="de nl lu ch" THREADS=4 /usr/bin/time -v engine/target/release/transit-build work/out/all.pack \
+            "${FIRST//-/}" "$DAYS" "$DEPTH" "$NEEDS" "${folders[@]}" 2>&1 | tee work/out/build.log
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: transit-pack
+          path: work/out
+          retention-days: 5

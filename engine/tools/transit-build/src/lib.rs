@@ -2,6 +2,7 @@
 
 pub mod cache;
 pub mod csv;
+pub mod duplicates;
 pub mod gtfs;
 pub mod live;
 pub mod model;
