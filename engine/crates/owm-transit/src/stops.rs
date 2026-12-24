@@ -17,6 +17,37 @@ pub struct Stop {
     pub cell: u32,
     /// number of the first stop of its station
     pub station: u32,
+    /// one bit per class of vehicle that stops here: none at a station itself, they do at its platforms
+    pub classes: u32,
+}
+
+/// The stops of one block that lie in one square: block, and south, west, north, east in hundredths of a degree from the square's corner.
+pub type Part = (u32, [u8; 4]);
+
+/// Key of the square of one degree with this corner.
+pub fn square(lat: i32, lon: i32) -> u64 {
+    ((lat + 90).clamp(0, 180) * 360 + (lon + 180).clamp(0, 359)) as u64
+}
+
+pub fn read_square(bytes: &[u8]) -> Option<Vec<Part>> {
+    let mut r = Reader(bytes);
+    let mut block = 0u32;
+    (0..r.count()?)
+        .map(|_| {
+            block = block.checked_add(r.varint()?.try_into().ok()?)?;
+            Some((block, [r.u8()?, r.u8()?, r.u8()?, r.u8()?]))
+        })
+        .collect()
+}
+
+/// Metres between two places given in degrees times 100,000. Right within 1 % for a few kilometres.
+pub fn metres(a: (i32, i32), b: (i32, i32)) -> i32 {
+    // cosine of the latitude by its series: the same bits on every device
+    let x = (a.0 as f64 + b.0 as f64) / 2.0 / 1e5 * std::f64::consts::PI / 180.0;
+    let x = x * x;
+    let cos = 1.0 - x / 2.0 * (1.0 - x / 12.0 * (1.0 - x / 30.0));
+    let (dy, dx) = ((a.0 as f64 - b.0 as f64) * 1.112, (a.1 as f64 - b.1 as f64) * 1.112 * cos);
+    (dy * dy + dx * dx).sqrt() as i32
 }
 
 pub fn read(bytes: &[u8]) -> Option<Vec<Stop>> {
@@ -31,6 +62,7 @@ pub fn read(bytes: &[u8]) -> Option<Vec<Stop>> {
         last.lon = near(last.lon, &mut r)?;
         last.cell = near(last.cell as i32, &mut r)?.try_into().ok()?;
         last.station = near(last.station as i32, &mut r)?.try_into().ok()?;
+        last.classes = r.varint()?.try_into().ok()?;
         // names of neighbours begin alike
         let same = r.count()?;
         let more = r.count()?;
@@ -58,6 +90,7 @@ pub fn write(stops: &[Stop]) -> Vec<u8> {
         ] {
             put_varint(&mut out, zigzag(a as i64 - b as i64));
         }
+        put_varint(&mut out, s.classes as u64);
         let mut same = s.name.bytes().zip(last.name.bytes()).take_while(|(a, b)| a == b).count();
         while !s.name.is_char_boundary(same) {
             same -= 1;
@@ -68,6 +101,32 @@ pub fn write(stops: &[Stop]) -> Vec<u8> {
             out.extend_from_slice(text.as_bytes());
         }
         last = s;
+    }
+    out
+}
+
+/// The squares of a block of stops with their parts.
+#[cfg(feature = "write")]
+pub fn squares(block: u32, stops: &[Stop]) -> std::collections::BTreeMap<u64, Part> {
+    let mut out = std::collections::BTreeMap::new();
+    for s in stops.iter().filter(|s| s.classes != 0) {
+        let split = |v: i32| (v.div_euclid(100_000), (v.rem_euclid(100_000) / 1000) as u8);
+        let ((lat, y), (lon, x)) = (split(s.lat), split(s.lon));
+        let (_, a) = out.entry(square(lat, lon)).or_insert((block, [y, x, y + 1, x + 1]));
+        *a = [a[0].min(y), a[1].min(x), a[2].max(y + 1), a[3].max(x + 1)];
+    }
+    out
+}
+
+#[cfg(feature = "write")]
+pub fn write_square(parts: &[Part]) -> Vec<u8> {
+    let mut out = Vec::new();
+    owm_store::put_varint(&mut out, parts.len() as u64);
+    let mut last = 0;
+    for (block, area) in parts {
+        owm_store::put_varint(&mut out, (block - last) as u64);
+        out.extend(area);
+        last = *block;
     }
     out
 }
@@ -85,6 +144,7 @@ mod tests {
             lon: -lat,
             cell: 900 - station,
             station,
+            classes: 1 << station,
         };
         let stops =
             [stop("Zürich HB", "31", 4737800, 4), stop("Zürüch", "", 4737799, 5), stop("", "A", -1, 0)];

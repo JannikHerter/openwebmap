@@ -17,6 +17,8 @@ use crate::stops::{self, STOPS, Stop};
 pub const INFO: &str = "info";
 pub const CELLS: &str = "cells";
 pub const STOP_BLOCKS: &str = "stops";
+/// which blocks have stops in a square of one degree
+pub const SQUARES: &str = "squares";
 pub const LINE_BLOCKS: &str = "lines";
 
 /// The days of a timetable, the time zones and the sets of days trips run on.
@@ -155,6 +157,17 @@ pub struct Answer {
     pub news: Option<u64>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Near {
+    pub number: u32,
+    pub stop: Stop,
+    /// as the crow flies
+    pub metres: i32,
+}
+
+/// How far around a place stops can be asked for, in metres.
+const FAR: i32 = 100_000;
+
 /// How far ahead to look at first, and at most: a journey may take so long.
 const HOURS: [i32; 2] = [24, 60];
 
@@ -191,6 +204,51 @@ impl Timetable {
             list.get((n % STOPS) as usize).cloned().ok_or(Halt::Damaged)
         };
         numbers.iter().map(one).collect()
+    }
+
+    /// Stops with service around a place (degrees times 100,000), the nearest first.
+    pub fn near(&self, store: &Store, at: (i32, i32), metres: i32) -> Result<Vec<Near>, Halt> {
+        // any question that follows needs them
+        store.prefetch(&self.data, INFO, [0]);
+        let metres = metres.clamp(0, FAR);
+        let at = (at.0.clamp(-9_000_000, 9_000_000), at.1.clamp(-18_000_000, 18_000_000));
+        let up = metres * 9 / 10 + 1;
+        // how much a degree to the east is shorter than one to the north, at the end nearer to the pole
+        let wide = |lat: i32| stops::metres((lat, 0), (lat, 1000)).max(20);
+        let side = (metres as i64 * 1000 / wide(at.0 - up).min(wide(at.0 + up)) as i64) as i32 + 1;
+        let (from, to) = ((at.0 - up, at.1 - side), (at.0 + up, at.1 + side));
+        let degree = |v: i32| v.div_euclid(100_000);
+        let mut keys = Vec::new();
+        for lat in degree(from.0)..=degree(to.0) {
+            keys.extend((degree(from.1)..=degree(to.1)).map(|lon| (lat, lon)));
+        }
+        store.prefetch(&self.data, SQUARES, keys.iter().map(|k| stops::square(k.0, k.1)));
+        let mut blocks = Vec::new();
+        for (lat, lon) in keys {
+            let Some(b) = store.block(&self.data, SQUARES, stops::square(lat, lon))? else { continue };
+            for (block, [south, west, north, east]) in stops::read_square(&b).ok_or(Halt::Damaged)? {
+                let (y, x) =
+                    (|v: u8| lat * 100_000 + v as i32 * 1000, |v: u8| lon * 100_000 + v as i32 * 1000);
+                if y(south) <= to.0 && y(north) >= from.0 && x(west) <= to.1 && x(east) >= from.1 {
+                    blocks.push(block);
+                }
+            }
+        }
+        blocks.sort_unstable();
+        blocks.dedup();
+        store.prefetch(&self.data, STOP_BLOCKS, blocks.iter().map(|b| *b as u64));
+        let mut out = Vec::new();
+        for b in blocks {
+            let list = store.block(&self.data, STOP_BLOCKS, b as u64)?.ok_or(Halt::Damaged)?;
+            for (i, stop) in stops::read(&list).ok_or(Halt::Damaged)?.into_iter().enumerate() {
+                let away = stops::metres(at, (stop.lat, stop.lon));
+                if stop.classes != 0 && away <= metres {
+                    out.push(Near { number: b * STOPS + i as u32, stop, metres: away });
+                }
+            }
+        }
+        out.sort_by_key(|n| (n.metres, n.number));
+        Ok(out)
     }
 
     pub(crate) fn cells(
@@ -346,5 +404,66 @@ fn journey(net: &Net, f: &Found) -> Journey {
         departure: net.base + f.departure as i32,
         arrival: net.base + f.arrival as i32,
         legs: legs.collect(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use owm_store::{Codec, Kind, PackWriter, drive, retry};
+
+    use super::*;
+
+    #[test]
+    fn the_stops_near_a_place_are_found_in_one_go_across_all_borders() {
+        // around Greenwich and the equator, where the signs change, every tenth without service
+        let stop = |i: i32| Stop {
+            lat: (i * 7919) % 260_000 - 130_000,
+            lon: (i * 104_729) % 260_000 - 130_000,
+            classes: (i % 10 != 0) as u32,
+            ..Default::default()
+        };
+        let mut list: Vec<Stop> = (0..3000).map(stop).collect();
+        list.sort_by_key(|s| (s.lat / 20_000, s.lon));
+        let mut file = Vec::new();
+        let mut pack = PackWriter::new(&mut file);
+        pack.section(INFO, 1, Kind::Dense, Codec::Raw);
+        pack.block(0, &[1]).unwrap();
+        let mut squares = std::collections::BTreeMap::<u64, Vec<stops::Part>>::new();
+        pack.section(STOP_BLOCKS, 1, Kind::Dense, Codec::Raw);
+        for (b, part) in list.chunks(STOPS as usize).enumerate() {
+            pack.block(b as u64, &stops::write(part)).unwrap();
+            for (k, p) in stops::squares(b as u32, part) {
+                squares.entry(k).or_default().push(p);
+            }
+        }
+        pack.section(SQUARES, 1, Kind::Keyed, Codec::Raw);
+        squares.iter().for_each(|(k, p)| pack.block(*k, &stops::write_square(p)).unwrap());
+        let built = pack.finish().unwrap();
+        for (at, metres) in [
+            ((0, 0), 9_000),
+            ((100_100, -100_100), 15_000),
+            ((55_555, 44_444), 20_000),
+            ((-70_000, 3), 9_000),
+        ] {
+            let store = Store::new(1 << 20);
+            let timetable = Timetable::new(Dataset(vec![store.open(file.len() as u64, built.root)]));
+            let read = |r: owm_store::Range| {
+                file.get(r.offset as usize..r.offset as usize + r.len).map(<[u8]>::to_vec)
+            };
+            let (near, traffic) =
+                drive(&store, &mut retry(|s| timetable.near(s, at, metres)), 0, read).unwrap();
+            let mut all: Vec<(i32, u32)> = (0..)
+                .zip(&list)
+                .map(|(i, s)| (stops::metres(at, (s.lat, s.lon)), i))
+                .filter(|(m, i)| *m <= metres && list[*i as usize].classes != 0)
+                .collect();
+            all.sort_unstable();
+            assert_eq!(near.iter().map(|n| (n.metres, n.number)).collect::<Vec<_>>(), all);
+            assert!(!all.is_empty() && near.iter().all(|n| n.stop == list[n.number as usize]));
+            assert!(traffic.round_trips <= 3, "{traffic:?}");
+        }
+        // a degree is 111 km to the north, and half of that to the east at 60 degrees
+        assert_eq!(stops::metres((0, 0), (100_000, 0)), 111_200);
+        assert!((55_500..55_800).contains(&stops::metres((6_000_000, 0), (6_000_000, 100_000))));
     }
 }

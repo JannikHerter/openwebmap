@@ -3,6 +3,7 @@
 //! Question: `{"from": "<stop id>" | [["<stop id>", minutes on foot], …], "to": …, "time": minutes since 1970 UTC,
 //! "when": "after" | "before" | "arrive", "count": 5, "classes": bits, "able": bits}`.
 //! `"details": true` adds names and all stops of the rides. `{"board": ["<stop id>", …], "time": …, "minutes": 60}`: what leaves there.
+//! `{"near": [lat, lon], "metres": 500}`: stops with service around a place.
 //! `--live <file>`: news to take into account if they fit the question's `now` (ms since 1970). Each question starts with nothing loaded. `--warm N` answers it N times more (to count instructions).
 
 use std::collections::HashMap;
@@ -11,7 +12,7 @@ use std::io::BufRead;
 use std::os::unix::fs::FileExt;
 
 use owm_store::{Dataset, Range, Store, drive, retry};
-use owm_transit::{CellBlock, Departure, Journey, Live, Query, Timetable, TripView, When};
+use owm_transit::{CellBlock, Departure, Journey, Live, Near, Query, Timetable, TripView, When};
 use serde_json::{Value, json};
 
 fn main() {
@@ -41,6 +42,24 @@ fn main() {
         let q: Value = serde_json::from_str(&line.expect("a line")).expect("JSON");
         let store = Store::new(64 << 20);
         let timetable = Timetable::new(Dataset(vec![store.open(len, root)]));
+        if let Some(at) = q["near"].as_array() {
+            let degrees = |i: usize| (at[i].as_f64().unwrap_or(0.0) * 1e5).round() as i32;
+            let (at, metres) = ((degrees(0), degrees(1)), q["metres"].as_i64().unwrap_or(500) as i32);
+            let (found, traffic) =
+                drive(&store, &mut retry(|s| timetable.near(s, at, metres)), 8 << 10, read)
+                    .expect("sound data");
+            let row = |n: &Near| {
+                json!({"stop": id.get(&n.number), "station": id.get(&n.stop.station), "name": n.stop.name,
+                    "platform": n.stop.platform, "lat": n.stop.lat as f64 / 1e5, "lon": n.stop.lon as f64 / 1e5,
+                    "classes": n.stop.classes, "metres": n.metres})
+            };
+            println!(
+                "{}",
+                json!({"stops": found.iter().map(row).collect::<Vec<_>>(), "bytes": traffic.bytes,
+                    "roundTrips": traffic.round_trips})
+            );
+            continue;
+        }
         if let Some(stops) = q["board"].as_array() {
             let now = q["now"].as_u64().unwrap_or(0);
             let stops: Vec<u32> = stops.iter().filter_map(|s| number.get(s.as_str()?).copied()).collect();

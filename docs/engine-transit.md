@@ -1,0 +1,86 @@
+# Public transport from static files
+
+The public transport part of the engine ([ADR 0026](decisions/0026-engine-on-the-device.md)): the user's own device works out the connections. It loads a few
+blocks of one file with the timetable, plus one small file with the delays that is the same for everybody. Not in the apps yet. The judge is our MOTIS on the
+same timetables: every connection it finds has to be found, or a better one.
+
+| | |
+|---|---|
+| `engine/crates/owm-transit` | the search, the departure board and all about a trip, without any input or output of its own |
+| `engine/tools/transit-build` | builds the file from GTFS timetables, as the import for MOTIS prepares them (`prepare.sh`) |
+| `engine/tools/transit-live` | turns the operators' GTFS-Realtime into the file with the delays |
+| `engine/tools/transit-ask` | answers questions from a file, one JSON line each |
+| `engine/tools/transit-lab` | experiments, `scripts/against.py` (the comparison with MOTIS), `transit-lab diff` (what changes between two builds) |
+
+## How a connection is found
+
+The search itself is RAPTOR: round 1 finds all stops one can be at with one ride, round 2 with two rides, and so on up to 15, as MOTIS is set. It goes through all
+departures of a time span, the latest first, and keeps what is best by departure, arrival and number of rides. On a whole country that is exact, but it needs the whole
+timetable and up to 2 billion instructions for a question in Germany. Two ideas make it small:
+
+**1. Lines instead of trips.** All trips with the same stops are a *line*. A trip is only its start, a time profile it shares with others, and a set of days. So
+60 days of Germany take 5 MB instead of gigabytes, and the size hardly depends on the number of days.
+
+**2. Most of a country's stops only matter to people who start or end there.** The map is cut into a tree of cells: halves, quarters, and so on. Before the
+question, the builder works out for each cell: where do people get on and off who only *pass through* it? For a bus in a village that is nowhere, for an intercity in Utrecht it is
+nearly everywhere. This gives each stop of each line a level, the size of the largest cell whose passers-by need it.
+
+A question then needs one block in full (the smallest cell around its start), and one for each larger step: the cell next door, with only what passing through needs. The
+same at the destination. All of them are known once the two stops are, so they are loaded at the same time.
+
+```
+┌───────────────┬───────┬───────┐
+│               │       │ start │  the start's cell: everything
+│  only what    │  less ├───┬───┤
+│  passing      │       │   │   │  next door: what people need who
+│  through      ├───────┴───┴───┤  pass through
+│  needs        │     less      │
+└───────────────┴───────────────┘
+```
+
+The rules that keep it right:
+
+- A walk between two stops never crosses a border of cells.
+- The work beforehand is done for sample days. What one line needs on the way from one stop to the next, every line there gets: another day may have another line in its
+  place. Lines that run on none of the sample days get what others at the same station have.
+- Where nobody needs to get off the trip that was caught, but could from a later one of the same line, the later one counts. That is why delays do so little harm: every trip
+  of a line that is needed at all is in the file.
+
+## Delays
+
+`transit-live` compares the operators' news with the timetable and writes only the differences: trips that run late, are cancelled, skip a stop or leave from another platform, and extra
+trains. It needs the file and the lists beside it, not the timetables, so it can run anywhere. The device lays the news over the lines it has loaded and then searches as usual, so
+a connection that no longer works isn't found, and a new one is.
+
+- The file names the release of the timetable it was made for. With another one it isn't used: the numbers would be other trips.
+- News older than 5 minutes aren't used, and an answer says whether there were any.
+- An operator that says a bus is 15 seconds early means that it leaves in the minute before. We count it like that, MOTIS rounds to "on time".
+
+## The file
+
+A pack (`engine/crates/owm-store`) with the sections
+
+| section | block | content |
+|---|---|---|
+| `info` | one | first day, time zones, the sets of days, the release |
+| `stops` | 256 stops | names, platforms, coordinates, cell, station |
+| `squares` | 1 by 1 degree | which `stops` blocks have stops there: for the stops near a place |
+| `cells` | a cell on a level | what a question needs of it: stops with walks, lines, times |
+| `lines` | 16 lines | all stops and times of a line; names, colours, operators, destinations |
+
+Beside it are lists with the ids of the timetables (`.stops.tsv`, `.trips.tsv`, `.routes.tsv`) for the server that translates the news, and `.basis`: what the next day's build needs
+to give every stop and line the same number again.
+
+## Try it
+
+```bash
+cd engine && cargo build --release
+tools/transit-build/prepare.sh feeds 2027-01-04 30 lu                       # downloads Luxembourg's timetable
+target/release/transit-build lu.pack 20270104 30 6 1,5,6 feeds/lu           # 30 days, 64 cells, sample days 1, 5 and 6
+echo '{"near": [49.6, 6.1342], "metres": 200}' | target/release/transit-ask lu.pack   # stops at Luxembourg's main station
+echo '{"from": "000200405060", "to": "000140701022", "time": 29985540, "details": true}' | target/release/transit-ask lu.pack   # to Ettelbruck, Tuesday 8:00
+```
+
+`time` is in minutes since 1970 (UTC). Stops are platforms: for a station the asker lists them (`[["<stop id>", minutes on foot], …]`).
+
+`.github/workflows/transit-lab.yml` does it for several countries on a runner, asks MOTIS 1,750 questions on the same timetables and compares.

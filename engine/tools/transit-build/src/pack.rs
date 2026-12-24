@@ -7,8 +7,8 @@ use std::path::Path;
 use owm_store::{Built, Codec, Kind, PackWriter};
 use owm_transit::stops::{self, STOPS};
 use owm_transit::{
-    CELLS, CellBlock, Column, Days, INFO, LINE_BLOCKS, LINES, Line, LineBlock, Part, Profiles, STOP_BLOCKS,
-    Walk, key,
+    CELLS, CellBlock, Column, Days, INFO, LINE_BLOCKS, LINES, Line, LineBlock, Part, Profiles, SQUARES,
+    STOP_BLOCKS, Walk, key,
 };
 
 use crate::basis::{Basis, Numbering, places};
@@ -278,6 +278,11 @@ pub fn write<W: Write>(
     };
     pack.block(0, &days.write())?;
 
+    let mut classes = vec![0u32; tt.stops.len()];
+    for p in &tt.patterns {
+        p.stops.iter().for_each(|s| classes[*s as usize] |= 1 << tt.routes[p.route as usize].class.min(31));
+    }
+    let mut squares: BTreeMap<u64, Vec<stops::Part>> = BTreeMap::new();
     pack.section(STOP_BLOCKS, 1, Kind::Dense, Codec::Deflate);
     for (b, part) in places(&numbers.stop).chunks(STOPS as usize).enumerate() {
         let list = part.iter().map(|s| {
@@ -293,9 +298,16 @@ pub fn write<W: Write>(
                 lon: (stop.lon * 1e5).round() as i32,
                 cell: cells.leaf[*s as usize],
                 station: numbers.stop[if stop.parent == NONE { *s } else { stop.parent } as usize],
+                classes: classes[*s as usize],
             }
         });
-        pack.block(b as u64, &stops::write(&list.collect::<Vec<_>>()))?;
+        let list: Vec<_> = list.collect();
+        stops::squares(b as u32, &list).into_iter().for_each(|(k, p)| squares.entry(k).or_default().push(p));
+        pack.block(b as u64, &stops::write(&list))?;
+    }
+    pack.section(SQUARES, 1, Kind::Keyed, Codec::Deflate);
+    for (key, parts) in squares {
+        pack.block(key, &stops::write_square(&parts))?;
     }
 
     let mut content: BTreeMap<u64, Vec<Piece>> = BTreeMap::new();
