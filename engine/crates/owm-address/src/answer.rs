@@ -7,7 +7,7 @@ use crate::evidence::{
     Area, Evidence, Fact, PART, Road, RoadUse, Settlement, Size, Witness, Word, middle, spellings,
 };
 use crate::geo::{Bounds, Spot, distance2, inside, is_left, lines_distance2, metres_per_unit, units};
-use crate::names::{alike, extends, key};
+use crate::names::{alike, extends, key, numbered};
 use crate::reach::{ALONG, CITY, FAR, SEAT};
 use crate::thing::{Id, Shape, Tags, Thing, uses};
 
@@ -224,6 +224,7 @@ impl Evidence {
         answer.numbers = numbers(&thing.tags);
         (answer.same_as, answer.seat) = case.twins(&around);
         answer.kind = case.kind(&answer, &parts);
+        case.only_larger(&mut answer);
         if answer.numbers.is_empty() && answer.kind == Kind::House {
             let house = case.house_around(&street_keys).and_then(|w| w.number);
             answer.numbers = house.map_or(Vec::new(), |n| split_numbers(self.words.text(n)));
@@ -575,12 +576,16 @@ impl<'a> Case<'a> {
                 });
                 vague = settlement.is_some_and(|s| s.size <= Size::Town)
                     || border.is_some_and(|(role, _)| *role <= Role::Municipality);
-                // "Rennweg" in the municipality Rennweg am Katschberg, where the municipality is the town
+                // "Rennweg" in the municipality Rennweg am Katschberg, where the municipality is the town; not "Davos Wiesen"
+                // in Davos, which has another settlement of its name. "Praha 4" is a district of the post, whatever has that name
                 let whole = self.municipality.filter(|a| {
+                    let its_name = a.name.map_or("", |n| self.e.words.text(n));
+                    let is_seat = |t: &Settlement| self.seat(a).is_none_or(|s| s.id == t.id);
                     !country::village_is_town(&self.country)
-                        && settlement.is_some_and(here)
-                        && a.name.is_some_and(|n| extends(&name, self.e.words.text(n)))
+                        && (numbered(&name, its_name)
+                            || extends(&name, its_name) && settlement.is_some_and(|t| here(t) && is_seat(t)))
                 });
+                vague |= whole.is_some();
                 let named = match (whole, settlement, border) {
                     (Some(a), ..) => Named::Object(a.id),
                     (None, Some(s), _) => Named::Object(s.id),
@@ -649,6 +654,28 @@ impl<'a> Case<'a> {
             }
         }
         answer.parts.sort_by_key(|p| p.0);
+    }
+
+    /// A place lies only in larger ones: Esch-sur-Alzette isn't in the quarter Brill, though its middle is.
+    fn only_larger(&self, answer: &mut Answer) {
+        let smallest = match answer.kind {
+            Kind::Country => Role::Country,
+            Kind::State => Role::State,
+            Kind::County => Role::County,
+            Kind::City => Role::Section,
+            _ => Role::Neighbourhood,
+        };
+        let size = |id| self.e.settlement(id).map(|s| s.size);
+        let own = size(answer.seat.unwrap_or(self.thing.id));
+        answer.parts.retain(|(role, part)| {
+            let larger = match part {
+                Named::Object(id) if *role > Role::Section && *id != self.thing.id => {
+                    own.is_none() || size(*id).is_none_or(|s| Some(s) < own)
+                }
+                _ => true,
+            };
+            *role <= smallest && larger
+        });
     }
 
     /// What the object is. A settlement is a city if it is large or gives its municipality the name, else a district
