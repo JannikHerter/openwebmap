@@ -330,7 +330,7 @@ def nearest_cells(web, folder, model, run, wanted):
         np.savez_compressed(path.with_suffix(".tmp.npz"), **grid)
         path.with_suffix(".tmp.npz").rename(path)
     grid = np.load(path)
-    lat, lon = grid["CLAT"], grid["CLON"]
+    lat, lon, height = grid["CLAT"], grid["CLON"], grid["HSURF"]
     order = np.argsort(lat)
     from_south = lat[order]
     chosen = []
@@ -340,7 +340,7 @@ def nearest_cells(web, folder, model, run, wanted):
         if len(band) and away.min() < 0.1**2:
             cell = int(band[np.argmin(away)])
             chosen.append([name, p_lat, p_lon, cell, round(float(lat[cell]), 4), round(float(lon[cell]), 4),
-                           round(float(grid["HSURF"][cell]), 1)])
+                           round(float(height[cell]), 1)])
     return chosen
 
 
