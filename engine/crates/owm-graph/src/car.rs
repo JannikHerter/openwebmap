@@ -174,3 +174,15 @@ pub fn across(
     }
     ms + t * DENSITY[usize::from(n.density & 15)] / 10
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_road_for_carpools_only_is_closed() {
+        let open = |access: u64| Lane::new(&[90, access, 0, 0, 0, 0], false).open;
+        assert!(open(1) && open(CAR));
+        assert!(!open(1 << 7) && !open(0));
+    }
+}
