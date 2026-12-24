@@ -382,7 +382,8 @@ Finished pull requests with the label `merge-train` are tested together and merg
 several of them, and main can't go red because two that are fine alone don't fit together:
 
 1. Up to six are merged on top of main into a branch `train/<number>`. One that conflicts with main,
-   or whose own required checks failed, loses the label. One that conflicts with another in the train takes the next.
+   or whose own required checks failed, loses the label (at the train's next step: GitHub starts nothing for a pull
+   request with a conflict). One that conflicts with another in the train takes the next.
 2. `ci.yml` runs on it, and the web e2e suite and the Android UI tests (phone and tablet) if one of the
    pull requests touches their paths. What nothing in the train changes ends within seconds, as on a pull request.
 3. If all pass, main moves to exactly the tested commit, and GitHub shows the pull requests as merged. Main then
@@ -404,7 +405,8 @@ The commit status `merge train` on a pull request says where it is. While main i
   green. So take the label off before you change something.
 
 If a train seems stuck: `gh workflow run merge-train.yml` looks again and does the next step. To stop one, take the label
-off one of its pull requests and start that workflow.
+off one of its pull requests and start that workflow. A cancelled `next-step` on a pull request is no failure: a newer
+one looks at everything.
 
 ### Main's rules
 
