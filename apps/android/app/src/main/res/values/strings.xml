@@ -544,7 +544,7 @@
     <string name="bikeRoad">Road bike</string>
     <string name="bikeMountain">Mountain bike</string>
     <string name="bikeEbike">E-bike (pedelec)</string>
-    <string name="wheelchairRoute">Wheelchair-accessible route</string>
+    <string name="wheelchairAvoidSteps">Wheelchair: avoid steps</string>
     <string name="walkTypeWalk">Walk</string>
     <string name="walkTypeHike">Hike</string>
     <string name="hikeDifficulty">Hardest paths</string>
@@ -566,7 +566,9 @@
     <string name="routeShortHike">The way there may be harder than your hiking limit allows.</string>
     <string name="hikeDifficultyParts">Difficulty (SAC scale)</string>
     <string name="wheelchairSteps">No step-free way found: this route has steps or an escalator.</string>
+    <string name="wheelchairUnchecked">Kerbs, width and slope aren\'t checked: parts of this way may not be passable in a wheelchair.</string>
     <string name="wheelchairStepsShort">This route has steps or an escalator</string>
+    <string name="wheelchairUncheckedShort">Kerbs, width and slope not checked</string>
     <string name="motorwaySpeed">Speed on unrestricted motorways (km/h)</string>
     <string name="cyclingSpeed">Cycling speed (km/h)</string>
     <string name="walkingSpeed">Walking speed (km/h)</string>

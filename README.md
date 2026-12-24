@@ -12,7 +12,7 @@ An open-source, web-first alternative to Google Maps, built on OpenStreetMap, wi
 - **Search**: addresses and places with autocomplete, categories ("cafés nearby"),
   place details with opening hours ("open now · closes 18:00"), phone, website.
 - **Directions**: car, motorcycle, moped, truck (height/weight), bike (city, road, mountain,
-  e-bike) and walking (incl. wheelchair-accessible routes); alternative routes; stops with
+  e-bike) and walking (incl. a wheelchair option that avoids steps); alternative routes; stops with
   "optimise stop order"; avoid tolls, motorways or ferries; drag waypoints on the map;
   shareable links.
 - **Public transport**: connections and departures for Germany, the Netherlands,

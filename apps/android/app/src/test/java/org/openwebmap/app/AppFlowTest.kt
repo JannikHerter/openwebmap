@@ -930,6 +930,21 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    fun aWheelchairWalkSaysBesideStartWhatIsNotChecked() {
+        // (the same trip without steps: the recorded walk has some, and the footer would say those)
+        fakeHttp().routeFixture = "route/koeln-bike.json"
+        app.container.settings.update { it.copy(simulate = true) }
+        val link = "https://openwebmap.org/?dir=6.9583,50.9413;6.9745,50.948&names=Dom%7CRheinpark&mode=pedestrian&wc=1"
+        launch(Intent(Intent.ACTION_VIEW, Uri.parse(link)).setClass(app, MainActivity::class.java))
+        waitForTag("footerWarning")
+        // (the panel's note is out of sight on a phone when the sheet is low: said in full here)
+        val unchecked = app.getString(R.string.wheelchairUnchecked)
+        compose.onNodeWithTag("footerWarning").assert(hasContentDescription(unchecked)).assertIsDisplayed()
+        compose.onNodeWithTag("startButton").assertIsEnabled()
+        scrollToInSheet(hasTestTag("wheelchairUnchecked")).assert(hasText(unchecked))
+    }
+
+    @Test
     fun planFromTheMapBeforeChoosingADestination() {
         launch()
         compose.onNodeWithTag("locate").performClick()
