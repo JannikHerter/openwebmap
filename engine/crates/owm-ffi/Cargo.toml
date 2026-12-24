@@ -1,0 +1,20 @@
+[package]
+name = "owm-ffi"
+description = "The engine's one C interface, for WASM, JNI and Swift"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "staticlib", "rlib"]
+
+# What a module can be asked. The apps build one per area and load it when it's needed.
+[features]
+default = []
+
+[dependencies]
+owm-store = { path = "../owm-store" }
+
+[dev-dependencies]
+owm-store = { path = "../owm-store", features = ["write"] }
