@@ -388,15 +388,24 @@ are staged, swapped and rolled back with the graph's folder.
 
 ### After a start of Valhalla
 
-With nothing in memory, the first long drives wait for the disk: one from London to Rome looks at
-24,000 places of the lower bounds, one after another. So the container reads the parts that every long
-drive needs right after its start, in the background and several at once (`infra/valhalla/warm-up.py`):
+With nothing in memory, the first long drives wait for the disk: with the 48 countries, London to
+Rome took 15 s on openwebmap.org right after a restart and 3 s when asked again. So the container reads
+the parts that long drives share right after its start, in the background and several at once
+(`infra/valhalla/warm-up.py`):
 
 - the first page of every tile (the first route that uses a file of lower bounds compares it with all of them),
-- the arcs of the lower bounds for cars, trucks and motorcycles (`road.bounds`),
+- the arcs of the lower bounds for cars, trucks and motorcycles (`road.bounds`): all of them, the important
+  ones are spread over the whole file,
 - the motorways of the graph (level 0).
 
-@@NUMBERS@@
+For the 48 countries that is 3.8 GB (2.8 of it the arcs, 1.0 the motorways), read in 11 s on a GitHub
+runner. The load test there, with a limit of 10.5 GB, drives of
+600–1,400 km, median / 95 % / 99 % under (right after the start these are only 17, so the last two are the slowest one):
+
+| | without | with |
+|---|---|---|
+| right after the start | 0.99 / 5.4 / 5.4 s | 0.77 / 2.6 / 2.6 s |
+| 20 minutes of the usual load | 0.74 / 2.5 / 3.0 s | 0.70 / 2.0 / 2.7 s |
 
 - It happens after every start: a swap, a deploy, a crash, a reboot. `docker logs openwebmap-valhalla-1 | grep Warm-up` says
   what it read and how long it took.

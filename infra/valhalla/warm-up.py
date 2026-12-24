@@ -2,13 +2,13 @@
 """Reads what every long route needs, once, right after the container starts (start.sh runs it in the
 background; docs/hosting.md#after-a-start-of-valhalla).
 
-With nothing in memory yet, the first long drives wait for thousands of small reads one after
-another. The disk answers many at once, so this does the same work in seconds:
+With nothing in memory yet, the first long drives wait for thousands of small reads. Large ones,
+several at once, get the same from the disk in seconds:
 
 - each tile's first page: the first route that uses a file of lower bounds compares it with every
   tile of the graph (LowerBoundsFile::Open)
 - the arcs in the lower bounds for cars and trucks: a long drive looks at thousands of them, and
-  each one is a read of its own
+  the important ones are spread over the whole file
 - the graph's motorways (level 0). The other levels and the bounds for bikes are too large, and one
   route needs only a small part of them.
 
@@ -64,7 +64,7 @@ class Reader:
                 break
             self.left -= size
             fits.append((offset, size))
-        self.read += sum(self.pool.map(lambda place: len(os.pread(fd, place[1], place[0])), fits, chunksize=16))
+        self.read += sum(self.pool.map(lambda place: len(os.pread(fd, place[1], place[0])), fits))
 
 
 def blocks(start, end):
