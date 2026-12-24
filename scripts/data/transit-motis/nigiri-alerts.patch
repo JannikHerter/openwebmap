@@ -180,10 +180,10 @@ index 5d7615c..89a9d4c 100644
          ++stats.alert_direction_without_route_;
 diff --git a/test/rt/alert_id_start_test.cc b/test/rt/alert_id_start_test.cc
 new file mode 100644
-index 0000000..3dc88f6
+index 0000000..9d49c34
 --- /dev/null
 +++ b/test/rt/alert_id_start_test.cc
-@@ -0,0 +1,256 @@
+@@ -0,0 +1,257 @@
 +#include "gtest/gtest.h"
 +
 +#include <optional>
@@ -392,13 +392,16 @@ index 0000000..3dc88f6
 +
 +// The feeds of cancellations and alerts come in any order.
 +TEST_F(alert_id_start, cancelled_train_stays_cancelled) {
++  auto const seconds = [](sys_seconds const t) {
++    return static_cast<std::uint64_t>(t.time_since_epoch().count());
++  };
++
 +  auto td = transit_realtime::TripDescriptor{};
 +  td.set_trip_id("OCESN75F1187_F:a");
 +
 +  auto msg = transit_realtime::FeedMessage{};
 +  msg.mutable_header()->set_gtfs_realtime_version("2.0");
-+  msg.mutable_header()->set_timestamp(
-+      static_cast<std::uint64_t>((kDay + 6h).time_since_epoch().count()));
++  msg.mutable_header()->set_timestamp(seconds(kDay + 6h));
 +  auto* const e = msg.add_entity();
 +  e->set_id("1");
 +  *e->mutable_trip_update()->mutable_trip() = td;
@@ -409,10 +412,8 @@ index 0000000..3dc88f6
 +    auto a = transit_realtime::Alert{};
 +    a.add_informed_entity()->mutable_trip()->set_trip_id(id);
 +    auto* const p = a.add_active_period();
-+    p->set_start(
-+        static_cast<std::uint64_t>((kDay + 5h).time_since_epoch().count()));
-+    p->set_end(
-+        static_cast<std::uint64_t>((kDay + 20h).time_since_epoch().count()));
++    p->set_start(seconds(kDay + 5h));
++    p->set_end(seconds(kDay + 20h));
 +
 +    for (auto const alert_first : {false, true}) {
 +      auto rtt = rt::create_rt_timetable(tt_, kDay);
@@ -440,3 +441,37 @@ index 0000000..3dc88f6
 +    }
 +  }
 +}
+diff --git a/test/rt/rt_data_state_test.cc b/test/rt/rt_data_state_test.cc
+index 8959620..2d51360 100644
+--- a/test/rt/rt_data_state_test.cc
++++ b/test/rt/rt_data_state_test.cc
+@@ -134,7 +134,7 @@ TEST(rt, data_state_static_run) {
+             get_states(tt, rtt));
+ }
+ 
+-TEST(rt, data_state_rt_transport_from_alert) {
++TEST(rt, data_state_alert_only) {
+   timetable tt;
+   register_special_stations(tt);
+   tt.date_range_ = {date::sys_days{2019_y / March / 25},
+@@ -145,16 +145,18 @@ TEST(rt, data_state_rt_transport_from_alert) {
+   auto rtt = rt::create_rt_timetable(tt, kBaseDay);
+   auto stats = statistics{.total_entities_ = 0, .feed_timestamp_ = {}};
+ 
+-  // An alert for the trip creates an RT transport without any times.
++  // An alert for the trip is no real-time data and creates no RT transport.
+   auto a = transit_realtime::Alert{};
+   auto const td = a.add_informed_entity()->mutable_trip();
+   td->set_trip_id("T1");
+   td->set_start_date("20190501");
+   td->set_start_time("10:00:00");
+   handle_alert(kBaseDay, tt, rtt, source_idx_t{0}, "tag", a, stats);
++  EXPECT_EQ(1U, stats.alert_total_resolve_success_);
+ 
+   auto const fr = get_frun(tt, rtt);
+-  ASSERT_TRUE(fr.is_rt());
++  ASSERT_TRUE(fr.valid());
++  EXPECT_FALSE(fr.is_rt());
+   EXPECT_EQ((states_t{kNoRtData, kNoRtData, kNoRtData, kNoRtData, kNoRtData,
+                       kNoRtData, kNoRtData, kNoRtData}),
+             get_states(tt, rtt));
