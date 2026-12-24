@@ -574,6 +574,18 @@ describe("the service", () => {
     expect((await post(app(), "answer", outing(4))).status).toBe(429);
   });
 
+  it("names the kinds of places in the reader's language", async () => {
+    const names = await app().request("/v1/kinds/de");
+    expect(names.headers.get("cache-control")).toBe("public, max-age=86400");
+    expect(await names.json()).toMatchObject({
+      "shop=florist": "Blumenhändler",
+      "religion=muslim": "Moschee",
+      "rental=ski": "Skiverleih",
+    });
+    for (const no of ["xx", "constructor"])
+      expect((await app().request(`/v1/kinds/${no}`)).status).toBe(404);
+  });
+
   it("says that it has no facts", async () => {
     const a = createApp({ clock: () => clock, limits: { parse: limit(), answer: limit() } });
     expect((await a.request("/v1/status")).status).toBe(503);

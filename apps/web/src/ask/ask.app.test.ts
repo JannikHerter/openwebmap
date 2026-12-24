@@ -19,6 +19,7 @@ import {
   ask,
   asks,
   byRules,
+  KINDS,
   LINDE,
   PARSE,
   QUESTION,
@@ -214,4 +215,14 @@ test("a status that failed is asked for again when someone goes back to search",
   await fill(searchBox(), QUESTION);
   await option(`Ask the map: ${QUESTION}`);
   expect(app.asked(STATUS)).toHaveLength(2);
+});
+
+test("kinds of places the app has no word for are named by the service", async () => {
+  const shop = { ...LINDE, name: "Brettl", kind: "rental=ski" };
+  const query = asks({ stops: [{ find: ["rental=ski"], traits: [], nearby: [] }] });
+  const routes = service(byRules(query), answers({ fits: [shop] }));
+  const app = await ask("ski rental", routes);
+  expect(within(await result("Brettl")).getByText(/^Ski rental/)).toBeTruthy();
+  expect(app.asked(KINDS)).not.toEqual([]);
+  expect(app.$$(".ask-chips")[0]?.textContent).toContain("Ski rental");
 });

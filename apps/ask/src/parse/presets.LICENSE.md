@@ -1,6 +1,6 @@
-# presets.json
+# presets.json and ../kind-names.json
 
-The names of kinds of places come from OpenStreetMap's [id-tagging-schema](https://github.com/openstreetmap/id-tagging-schema):
+The names of kinds of places in both files come from OpenStreetMap's [id-tagging-schema](https://github.com/openstreetmap/id-tagging-schema):
 
 ## ISC License
 
