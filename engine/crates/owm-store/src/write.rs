@@ -5,6 +5,7 @@ use std::io::{self, Write};
 use crate::bytes::put_varint;
 use crate::crc::crc32;
 use crate::pack::{Codec, Kind, MAX_BLOCK, MAX_STORED, PAGE, Trailer, put_keys};
+use crate::patch;
 
 /// Directories up to this size are read together with the root.
 const INLINE_DIR: usize = 16 << 10;
@@ -110,7 +111,28 @@ impl<W: Write> PackWriter<W> {
                 let packed = miniz_oxide::deflate::compress_to_vec(data, self.level);
                 self.stored(key, &packed)
             }
+            Codec::Patch => {
+                let whole = self.tagged(&[patch::WHOLE], data);
+                self.stored(key, &whole)
+            }
         }
+    }
+
+    /// The same in a `Codec::Patch` section for a block that replaces `old` of the lowest pack, whose
+    /// [`Store::block_crc`](crate::Store::block_crc) is `crc`: as a patch if that is smaller.
+    pub fn block_against(&mut self, key: u64, data: &[u8], old: &[u8], crc: u32) -> io::Result<()> {
+        let codec = self.sections.last().expect("a section").codec;
+        if codec != Codec::Patch || data.len() > MAX_BLOCK || old.len() > MAX_BLOCK {
+            return self.block(key, data);
+        }
+        let whole = self.tagged(&[patch::WHOLE], data);
+        let [a, b, c, d] = crc.to_le_bytes();
+        let patched = self.tagged(&[patch::PATCHED, a, b, c, d], &patch::make(old, data));
+        self.stored(key, if patched.len() < whole.len() { &patched } else { &whole })
+    }
+
+    fn tagged(&self, tag: &[u8], data: &[u8]) -> Vec<u8> {
+        [tag, &miniz_oxide::deflate::compress_to_vec(data, self.level)].concat()
     }
 
     /// Says that a key has no block (any more): hides the one of the packs below.

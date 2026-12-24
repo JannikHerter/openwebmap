@@ -204,3 +204,91 @@ fn merges_near_ranges() {
     assert_eq!(merge(&ranges, 5, 1000), [r(0, 0, 25), r(0, 100, 10), r(1, 111, 10)]);
     assert_eq!(merge(&ranges, 5, 20).len(), 4);
 }
+
+/// The second delta on `base`: blocks that differ a little, one that is new, one that is gone.
+fn patches() -> (Vec<u8>, Built) {
+    let mut file = Vec::new();
+    let mut w = PackWriter::new(&mut file);
+    let ((old, built), data) = (base(), Dataset(vec![PackId(0)]));
+    let store = Store::new(1 << 20);
+    store.open(built.len, built.root);
+    let files = Files(vec![old]);
+    let patch = |w: &mut PackWriter<_>, section: &'static str, key, new: &[u8]| {
+        let mut job =
+            retry(|s: &Store| Ok((s.block(&data, section, key)?, s.block_crc(&data, section, key)?)));
+        let ((old, crc), _) = drive(&store, &mut job, 0, |r| files.read(r)).unwrap();
+        w.block_against(key, new, &old.unwrap(), crc.unwrap()).unwrap();
+    };
+    w.section("cells", 1, Kind::Keyed, Codec::Patch);
+    patch(&mut w, "cells", 4, &changed(2));
+    w.block(5, b"five").unwrap();
+    w.removed(6).unwrap();
+    patch(&mut w, "cells", 8, b"nothing of the old one");
+    w.section("dense", 3, Kind::Keyed, Codec::Patch);
+    patch(&mut w, "dense", 700, &changed(700));
+    let built = w.finish().unwrap();
+    (file, built)
+}
+
+fn changed(i: u64) -> Vec<u8> {
+    let old = block(i);
+    [&old[..300], b"put in", &old[300..600], &old[640..]].concat()
+}
+
+#[test]
+fn a_patched_block_comes_with_its_old_one() {
+    let ((old, a), (new, b)) = (base(), patches());
+    let files = Files(vec![old, delta().0, new]);
+    let open = || {
+        let store = Store::new(1 << 20);
+        let ids = [a, delta().1, b].map(|p| store.open(p.len, p.root));
+        (store, ids)
+    };
+    let keys = [("cells", 4), ("dense", 700)];
+    let (store, [bottom, middle, top]) = open();
+    let data = Dataset(vec![top, middle, bottom]);
+    let mut job = retry(|s: &Store| {
+        keys.iter().for_each(|(section, key)| s.prefetch(&data, section, [*key]));
+        keys.iter().map(|(section, key)| s.block(&data, section, *key)).collect::<Result<Vec<_>, _>>()
+    });
+    // the roots, the old blocks' directory pages (and the patches), the old blocks
+    let (got, t) = drive(&store, &mut job, 0, |r| files.read(r)).unwrap();
+    assert_eq!(t.round_trips, 3);
+    let got: Vec<_> = got.into_iter().map(|b| b.unwrap().to_vec()).collect();
+    assert_eq!(got, [changed(2), changed(700)]);
+    assert_eq!(drive(&store, &mut job, 0, |r| files.read(r)).unwrap().1.round_trips, 0);
+    let get = |key| {
+        let mut job = retry(|s: &Store| s.block(&data, "cells", key));
+        drive(&store, &mut job, 0, |r| files.read(r)).map(|(b, _)| b.map(|b| b.to_vec()))
+    };
+    assert_eq!(get(5), Some(Some(b"five".to_vec())));
+    assert_eq!(get(6), Some(None));
+    assert_eq!(get(8), Some(Some(b"nothing of the old one".to_vec())));
+    assert_eq!(get(10), Some(Some(block(5))));
+
+    // without the pack it belongs to, or on another one
+    for wrong in [vec![top], vec![top, middle]] {
+        let (store, _) = open();
+        let data = Dataset(wrong);
+        let mut job = retry(|s: &Store| s.block(&data, "cells", 4));
+        assert!(drive(&store, &mut job, 0, |r| files.read(r)).is_none());
+        assert_eq!(store.block(&data, "cells", 4), Err(Stop::Damaged));
+    }
+}
+
+#[test]
+fn a_damaged_patch_never_panics() {
+    let ((old, a), (new, b)) = (base(), patches());
+    for at in 0..new.len() {
+        let mut bad = new.clone();
+        bad[at] ^= 0xFF;
+        let store = Store::new(1 << 20);
+        let ids = [a, b].map(|p| store.open(p.len, p.root));
+        let data = Dataset(vec![ids[1], ids[0]]);
+        let files = Files(vec![old.clone(), bad]);
+        let mut job = retry(|s: &Store| s.block(&data, "cells", 4));
+        if let Some((got, _)) = drive(&store, &mut job, 0, |r| files.read(r)) {
+            assert_eq!(got.unwrap().to_vec(), changed(2));
+        }
+    }
+}
