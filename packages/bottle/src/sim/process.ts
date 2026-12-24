@@ -10,6 +10,20 @@ import type { Kernel, Owner, Scheduled } from "./kernel.ts";
 import { type Network, NetworkError, type WireRequest, type WireResponse } from "./network.ts";
 import type { Random } from "./random.ts";
 
+/** … and a page, which has its own events, elements and files. */
+const SHARED_WITH_PAGES = [
+  "Headers",
+  "Request",
+  "Response",
+  "ReadableStream",
+  "WritableStream",
+  "TransformStream",
+  "TextDecoder",
+  "TextEncoder",
+  "AbortController",
+  "structuredClone",
+] as const;
+
 /** What a process of the bottle lives in. */
 export interface Surroundings {
   kernel: Kernel;
@@ -32,6 +46,13 @@ export interface ProcessOptions {
   pid?: number;
   /** How far this computer's clock is off (ms). */
   skew?: number;
+  /** Another kind of global scope than Node's: a browser's page (phone.ts). */
+  page?: {
+    context: vm.Context;
+    program: () => Promise<Program>;
+    /** Its own globals, after the clock, timers and randomness are the bottle's. */
+    fill: (process: SimProcess, global: Record<string, unknown>) => void;
+  };
   /** A thread of another process. */
   thread?: { data: unknown; port: ThreadPort };
 }
@@ -100,7 +121,7 @@ export class SimProcess implements Owner {
   readonly signals = new EventEmitter();
   readonly context: vm.Context;
   readonly startedAt: number;
-  private readonly around: Surroundings;
+  readonly around: Surroundings;
   private readonly options: ProcessOptions;
   private readonly timers = new Map<number, Scheduled>();
   private lastTimer = 0;
@@ -116,7 +137,7 @@ export class SimProcess implements Owner {
     this.pid = options.pid ?? ++lastPid;
     this.startedAt = around.kernel.now;
     this.random = around.kernel.random.fork(`process ${options.name}`).fork(this.startedAt);
-    this.context = vm.createContext({});
+    this.context = options.page?.context ?? vm.createContext({});
     this.fillGlobals();
   }
 
@@ -132,7 +153,7 @@ export class SimProcess implements Owner {
   async start(): Promise<void> {
     const { kernel, patch } = this.around;
     running = kernel;
-    const code = await program(this.options.entry, patch);
+    const code = await (this.options.page?.program() ?? program(this.options.entry, patch));
     const module = await this.load(code);
     await kernel.happen(this, "starts", () => {
       module.evaluate().catch((error) => this.failed(error));
@@ -179,7 +200,7 @@ export class SimProcess implements Owner {
     this.exit(1, error);
   }
 
-  private log(line: string): void {
+  log(line: string): void {
     this.around.log(this.name, line);
   }
 
@@ -264,8 +285,10 @@ export class SimProcess implements Owner {
   private fillGlobals(): void {
     const { kernel } = this.around;
     const global = this.context as Record<string, unknown>;
-    for (const name of SHARED) global[name] = (globalThis as Record<string, unknown>)[name];
-    global.global = global;
+    const { page } = this.options;
+    for (const name of page ? SHARED_WITH_PAGES : SHARED)
+      global[name] = (globalThis as Record<string, unknown>)[name];
+    if (!page) global.global = global;
     const { random } = this;
     const now = () => this.now();
     (vm.runInContext(CLOCK, this.context) as (now: () => number, random: () => number) => void)(
@@ -274,8 +297,15 @@ export class SimProcess implements Owner {
     );
     const begin = kernel.now;
     const perf = () => kernel.now - begin;
-    global.performance = { now: perf, timeOrigin: begin, mark() {}, measure() {} };
-    global.crypto = {
+    const set = (name: string, value: unknown) =>
+      Object.defineProperty(global, name, {
+        value,
+        configurable: true,
+        writable: true,
+        enumerable: true,
+      });
+    set("performance", { now: perf, timeOrigin: begin, mark() {}, measure() {}, getEntriesByType: () => [], getEntriesByName: () => [] });
+    set("crypto", {
       subtle: crypto.webcrypto.subtle,
       randomUUID: () => random.uuid(),
       getRandomValues: <T extends ArrayBufferView>(array: T): T => {
@@ -284,7 +314,7 @@ export class SimProcess implements Owner {
         );
         return array;
       },
-    };
+    });
     const log = (...parts: unknown[]) =>
       this.log(
         parts.map((p) => (typeof p === "string" ? p : ((p as Error)?.stack ?? String(p)))).join(" "),
@@ -303,6 +333,10 @@ export class SimProcess implements Owner {
         return wholeStream((all) => (format === "gzip" ? zlib.gunzipSync : zlib.inflateSync)(all));
       }
     };
+    if (page) {
+      page.fill(this, global);
+      return;
+    }
     const { signals } = this;
     global.process = {
       env: { NODE_ENV: "production", TZ: "UTC", ...this.options.env },
@@ -416,7 +450,7 @@ export class SimProcess implements Owner {
     });
   }
 
-  private async fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  async fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
     const request = new Request(input, init);
     const { signal } = request;
     signal.throwIfAborted();

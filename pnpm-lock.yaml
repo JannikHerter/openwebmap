@@ -317,9 +317,18 @@ importers:
         specifier: workspace:*
         version: link:../valhalla-traffic
     devDependencies:
+      '@vitejs/plugin-react':
+        specifier: 6.3.0
+        version: 6.3.0(vite@8.3.8(@types/node@26.6.6))
+      happy-dom:
+        specifier: 21.0.4
+        version: 21.0.4
       rolldown:
         specifier: 1.2.19
         version: 1.2.19
+      vite:
+        specifier: 8.3.8
+        version: 8.3.8(@types/node@26.6.6)
 
   packages/shared: {}
 
