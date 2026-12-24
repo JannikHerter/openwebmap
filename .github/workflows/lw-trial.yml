@@ -47,7 +47,7 @@ jobs:
     strategy:
       fail-fast: false
       # each part compares the services with each other on its own runner
-      matrix: { part: [serial-0, serial-1, serial-2, serial-3, load] }
+      matrix: { part: [wait-0, wait-1] }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false, fetch-depth: 0 }
@@ -62,6 +62,7 @@ jobs:
       - run: |
           case ${{ matrix.part }} in
             load) node trial/run.ts load ;;
+            wait-*) trial/valhalla.sh; HALF=${PART#wait-} VALHALLA=8002 CLIENTS=1 node trial/run.ts load ;;
             lab-*) for i in 0 1 2 3; do gh run download 51551190279 -n "lw-serial-$i" -D "in/$i" & done; wait; zcat in/*/motis.jsonl.gz | gzip >w/motis.jsonl.gz; SHARD=${PART#lab-} node trial/lab.ts ;;
             *) SHARD=${PART#serial-} node trial/run.ts serial; zcat out/motis.jsonl.gz | python3 -I trial/heavy.py >out/heavy.json; node trial/run.ts cancel ;;
           esac

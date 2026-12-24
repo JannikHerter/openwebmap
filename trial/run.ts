@@ -169,14 +169,15 @@ async function cancel() {
 /** Four people at once, as France was measured; each service has a MOTIS of its own that starts with nothing in memory. */
 async function loadTest() {
   valhallaProxy(18300);
-  const qs = load(); const rand = mulberry(3); const mix = qs.map((q) => [rand(), q] as const).sort((a, b) => a[0] - b[0]).map((x) => x[1]);
+  const qs = load(); const rand = mulberry(3); const mix = qs.map((q) => [rand(), q] as const).sort((a, b) => a[0] - b[0]).map((x) => x[1]).filter((_, i) => !process.env.HALF || i % 2 === Number(process.env.HALF));
+  const streets = Number(process.env.VALHALLA ?? 18300); const each: any = {};
   const gb = process.env.GB ?? "2g"; const clients = Number(process.env.CLIENTS ?? 4);
   if (!process.env.LOCAL) sh(`docker rm -f one explore >/dev/null 2>&1 || true`);
   const names = Object.keys(dirs);
   for (const [i, n] of names.entries()) {
     const cg = await motis("busy", "w/rt", 18200, gb);
     const proxy = new MotisProxy(n, 18220 + i, () => 18200, false);
-    const p = await service(`${n}-load`, dirs[n]!, 18420 + i, 18220 + i, 18300);
+    const p = await service(`${n}-load`, dirs[n]!, 18420 + i, 18220 + i, streets);
     await sleep(process.env.LOCAL ? 100 : 130_000); // two rounds of realtime
     const cpu = () => Number(/usage_usec (\d+)/.exec(readFileSync(`${cg}/cpu.stat`, "utf8"))?.[1]) / 1e6;
     const c0 = cpu(), t0 = performance.now(); const ms: Record<string, number[]> = {}; let errors = 0, k = 0, rss = 0;
@@ -185,6 +186,7 @@ async function loadTest() {
       for (let q = mix[k++]; q; q = mix[k++]) {
         const r = await http(18420 + i, "GET", planPath(q)).catch(() => ({ status: 0, ms: 0 }));
         if (r.status !== 200) errors++;
+        (each[q.id] ??= {})[n] = r.ms;
         (ms[set(q.id)] ??= []).push(r.ms); (ms.all ??= []).push(r.ms);
       }
     }));
@@ -198,6 +200,7 @@ async function loadTest() {
     say(`   MOTIS answers: first p50 ${pct(first, 0.5).toFixed(0)} p95 ${pct(first, 0.95).toFixed(0)}, extra n=${far.length} p50 ${pct(far, 0.5).toFixed(0)} p95 ${pct(far, 0.95).toFixed(0)}`);
     writeFileSync(`out/load-${n}.json`, JSON.stringify({ ms, log: proxy.log }));
   }
+  writeFileSync("out/each.json", JSON.stringify(each));
 }
 await ({ questions, record, serial, cancel, load: loadTest } as Record<string, () => Promise<void>>)[mode!]!();
 process.exit(0);
