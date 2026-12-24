@@ -38,7 +38,7 @@ to leave out (another feed has them), whether the import needs it (`required`) a
 file may get.
 `transit-feeds.py`'s header explains each field. An import uses the feeds of the countries in
 `TIMETABLES` (`regions.sh`) that have no `off` and don't wait for an answer (`waits_for`). Today
-those are the seven below. `eu` is an entry of its own there, for the [coaches across
+those are the ones below. `eu` is an entry of its own there, for the [coaches across
 borders](transit-timetable.md#coaches-across-borders). The other
 countries' feeds wait in the list: a country can be on the map without its timetables, because
 every feed makes every trip search slower
@@ -52,7 +52,7 @@ unclear one, conversions by third parties, feeds whose trips another feed has, a
 is broken at the publisher.
 `at-oebb` and `be-tec` are usable but off, so that today's region imports the same as before.
 
-**France waits in the list**: 376 feeds (Monaco's one is off), and 33 more once [a question about their
+**France**: 376 feeds are on (Monaco's one is off), and 33 more once [a question about their
 transfer times](transit-timetable.md#files-that-wait-for-an-answer) is answered. All 409 were tried on a GitHub runner on
 2026-12-23, together with today's four. All 413 downloaded and imported:
 
@@ -85,7 +85,7 @@ What an earlier trial that day and this one found, and what became of it:
   works, and one request stop of TMR's, Les Fumeaux, isn't in it). SNCF's trains went "to 23376",
   their number, and now go to their last stop. These changes came after the trial and were tried in an
   import of the Swiss, SNCF's and Eurostar's files. SNCF's own names for its TGVs are line codes
-  ("612B"), also in the Swiss file.
+  ("612B"), also in the Swiss file: [the apps show the train number](#france-fr).
 - **Basel 5 min early** was not the timetable: SNCF's trains arrive at the same minute as in the
   Swiss file (65 train numbers compared, one of them differs by 2 min on some days). But SNCF has one
   point for the whole station, 370 m from the platforms the Swiss file gives these trains, so the walk
@@ -155,6 +155,7 @@ import would never run.
 | `ch` | [opentransportdata.swiss](https://opentransportdata.swiss/en/cookbook/timetable-cookbook/gtfs/) (SBB for the Federal Office of Transport) — "Timetable {year} (GTFS2020)" | All of Switzerland and Liechtenstein: SBB and every other operator, buses, trams, boats, cable cars | [opentransportdata.swiss terms](https://opentransportdata.swiss/en/terms-of-use/): "Commercial Allowed / Reference Not Required" (credited anyway) | weekly | GTFS-RT needs a free API key (see "Not included") |
 | `cz-pid` | [PID](https://pid.cz/o-systemu/opendata/) (Pražská integrovaná doprava, ROPID) | Prague and Central Bohemia: metro, trams, buses, ferries, and the trains of its tariff area | CC BY | daily | open to read, but its documentation asks for a key (see "Not included") |
 | `cz-brno` | [KORDIS JMK, Data Brno](https://data.brno.cz/datasets/379d2e9a7907460c8ca7fda1f3e84328/about) | Brno and South Moravia (IDS JMK): trams, trolleybuses, buses, boats, trains | CC BY | weekly | vehicle positions only, no delays |
+| `fr-…` (376 feeds) | SNCF and 375 networks and operators, from [transport.data.gouv.fr](https://transport.data.gouv.fr) | France in part: [below](#france-fr) | Licence Ouverte 2.0 (269), ODbL 1.0 (107) | by the publisher, some daily | GTFS-RT of 139 feeds, 248 addresses |
 | `cz-pmdp` | [PMDP](https://opendata.plzen.eu/public/opendata/detail/187) | Plzeň's trams, trolleybuses and buses | CC BY 4.0 | when it changes | none found |
 
 Attribution: under every transit result and every departures list the app shows "Timetables:
@@ -195,9 +196,10 @@ it). The legal notices link to the page too.
   at Basel SBB, 83 of 470 in Luxembourg), and every dropped train was still on the board. Not caught: a train
   that is regional in one file and long-distance in the other (railjets at Praha-Holešovice). Searches need no such rule: in 36 in France and across its borders MOTIS
   offered no connection twice.
-- **Buses and trams that two countries' files have** are listed once too. They have no number, so all of this
-  has to be the same: the mode, the line ("T3" and "3"), the first and last stop (within 500 m), this stop
-  (150 m), and the time at the first stop and here (a minute). The listing with a delay or cancellation stays, else the one of the
+- **Buses and trams that two countries' files have** are listed once too. All of this has to be the same: the
+  mode, the line ("T3" and "3"), this stop (150 m), the time at the first stop and here (a minute), and either the
+  trip's own number (four digits or more, few files have one) or the first and last stop (within 500 m). The number helps with SNCF's
+  coaches: the Swiss file has them with the same number, but often another position for the last stop (P72 at Lozanne). The listing with a delay or cancellation stays, else the one of the
   file with most of the board's buses and trams, else one with the line's colour. In a trial with France's files 16
   places near its borders had 7,464 such departures on 2026-12-29, 439 of them second listings: 289 of 602 at
   Annemasse's station, whose buses are in the Swiss file too. Left alone: lines that end where they start (their two
@@ -218,7 +220,20 @@ it). The legal notices link to the page too.
   nothing about lift service or step-free access. Wheelchair plans omit the hint.
 - `route_color` is set for only 773 of 30,269 routes (2026-11-16 feed); other lines get a
   colour per vehicle class (`DEFAULT_LINE_COLORS` in `apps/web/src/transit/motis.ts`).
-- 113k stops have a `platform_code` → "Pl. 4" in the UI.
+- 113k stops have a `platform_code` → "Pl. 4" in the UI. About 2,000 of them have the word in it
+  ("Gl. 3", "Bstg. 9", "Pos. 4"): the apps leave it out (`platformOf`), the label adds its own.
+- **Time to change:** three quarters of the rows from a stop to itself in `transfers.txt` say
+  180 s, a filler whatever the stop. MOTIS takes it as the least time a change needs, so a
+  change of 2 minutes between two village buses was never offered, only the trip an hour
+  earlier or with two more changes. The import (`filler_transfer` in `transit-feeds.jsonl`)
+  makes it 120 s between poles only buses call at, at most 72 m apart; trains, trams, other
+  times and times for certain lines stay. Compared with Baden-Württemberg's own planner
+  (EFA-BW), door to door on a school day (2027-01-11, 88 random pairs of stops 8–50 km apart,
+  timetable of 2026-12-19): of the 347 connections it offered, the app had none as good (2 min
+  tolerance) for 51 before and 42 after. EFA changes buses within 1 min there too:
+  that would have found a few more, but without delays for German buses (Realtime, below)
+  the app couldn't say when such a change is missed.
+  [Walks between stops](#walks-between-stops) have since brought the 42 down to 35.
 - **Realtime:** DELFI's official GTFS-RT is only on [Mobilithek](https://mobilithek.info)
   (free registration, contract). We use the public mirror
   `stc.traines.eu/mirror/german-delfi-gtfs-rt/latest.original.gtfs-sa.pbf` that Transitous also
@@ -386,11 +401,111 @@ downloaded daily, and the import's report calls for a look when most of its trip
   trips that one waits for the other. MOTIS takes such a row for everybody at the stop: 0 min to change
   at 231 of Prague's stops and 365 of Brno's. So the import leaves out these rows (6,207 and 91,966).
   The apps don't promise the connection the publisher guarantees, but show it when the time is enough.
-- **A few trains are there twice.** At Praha hl.n. it was about a dozen of 600 departures on 2026-12-29: DELFI has the
-  trains to Bayerisch Eisenstein, some to Mladá Boleslav and Mělník, and two railjets to and from Dresden, and
-  Prague's file has the part in its tariff area. The two copies end at different stations, so MOTIS doesn't
-  merge them. DELFI's can't be left out: they are the ones that go on.
+- **Some trains are there twice.** At Praha hl.n. it was 30 of 508 departures on 2026-12-28: 29 of DELFI's line "CD 070" (to
+  Všetaty, Turnov and Mladá Boleslav), which Prague's file has as S3, R21 and R43, mostly further than DELFI's, and railjet 172.
+  The two copies end at different stations, so MOTIS doesn't merge them. DELFI's line can't be left out: on 857 of its 6,294
+  trip days until 2027-02-21 Prague's file has no single train with the same stops within 5 minutes (22 of its 370 trains, 16
+  of them on no day; DELFI's file of 2026-12-19, Prague's of 2026-12-24). Whether those trains run or DELFI's file is out
+  of date, we don't know.
 - **Plzeň's file** has no headsigns (MOTIS shows the last stop), no line colours and no platforms.
+
+### France (FR)
+
+**France is covered in part**, and the apps say so under every result there (`PARTLY`, as for Czechia).
+
+- **There:** SNCF's trains in the whole country (TGV, Ouigo, Intercités, TER), Eurostar, Trenitalia and Renfe; the
+  city networks of Marseille, Lille, Bordeaux, Nice, Nantes, Strasbourg, Rennes, Montpellier, Grenoble, Caen and about 300
+  others; most regional coaches; some ferries.
+- **Missing:** the local transport of **Paris** and its region (metro, RER, Transilien, trams, buses:
+  the licence's "compatible use" clause, the owner decides), of **Lyon** (the open file is a changed copy from a third party, the
+  operator's own asks for a login) and of **Toulouse** (waits for [the answer about transfer
+  times](transit-timetable.md#files-that-wait-for-an-answer), with 32 smaller files). 17 files have no licence.
+- **Files that end soon.** Of 375 files downloaded on 2026-12-23 one ended within a week, 66 more within two (mostly
+  on 31 December or in early January), 271 went on for over three months. Without a new file from its publisher such a network drops out.
+- **Names.** SNCF's file has internal line codes for the TGVs and Intercités ("601A", "631B"). The transit service shows
+  "TGV 6607" and "IC 5955" instead, like "ICE 104" ([`names.ts`](../../apps/transit/src/names.ts)): a long-distance
+  train whose line has such a code gets its train number, and is "ICE" or "OUIGO" where SNCF's stop ids say so
+  (their product "Train" is Ouigo's slower trains, such as Paris – Nantes). Line "INCONNU" (some night trains) likewise. "K200", "C7" and "P34" are the regions' own line names and stay. Where
+  a file has a code for the direction ("5802"), MOTIS shows the last stop
+  ([what we change](transit-timetable.md#what-we-change)).
+- **Local lines across the border** are often in both countries' files. All local lines near the border were
+  compared with Germany's, Switzerland's, Luxembourg's and the Dutch file on 2026-12-24 (two days, up to 1,971 French
+  lines a day). Nearly all run at the same minutes in both: MOTIS joins some, and the boards list the others once. Two did not, and stood on the boards
+  twice with different times: Strasbourg's tram D (DELFI's copy) and Basel's tram 3 to Saint-Louis (Distribus' copy, 5 min
+  late). A third, the Saarbahn to Sarreguemines, is "T34" in SNCF's file with two stops only. The operator's own
+  file counts: its line in the list leaves out the other copy (`replaces_lines`). Should the operator's file be missing
+  or end within 14 days, the other copy is back with the next import. (The import has 60 days: if the operator's file ends
+  between, the days after its end have neither copy until then.)
+  That Strasbourg's file is the right one for tram D shows its own notice for 24 December 2026 ("trams 24.12", made on
+  10 December): the last trams leave Poteries at 18:35 (Homme de Fer 18:53, Kehl Rathaus 19:19) and Kehl Rathaus at
+  18:27 (Homme de Fer 18:54, Poteries 19:11). The file has both, to the minute at each of those stops.
+- **The same trip in two files.** MOTIS keeps one copy, and with it that file's stops and the times to change there.
+  Of two equally good copies the one from a country's main file stays (`required` in the list: Germany's,
+  Switzerland's, Luxembourg's and the Dutch one). Otherwise most Swiss trains into France would move to SNCF's
+  stops, and lose Switzerland's times to change and SBB's occupancy forecasts
+  ([our MOTIS](../../scripts/data/transit-motis/README.md)).
+  Trains across the border are also in two files, see [DELFI](#delfi-de).
+- **Eurostars to and from the Netherlands** are taken from the Dutch file only (`replaces_lines` in its line). It says
+  where NS sells no ride: within the Netherlands, and between the Netherlands and Belgium on the London trains.
+  Eurostar's file has no such rules, so MOTIS took its copy as the one that allows more, offered those rides, and
+  moved the trains to a stop 240 m away: boards at Rotterdam lost them. Of the 3,448 trains until March in
+  Eurostar's file the Dutch one has all but 35, on ten days whose changes it doesn't know yet, as today.
+  Eurostar's file still has the others: Paris, London, Brussels and Cologne. 127 times until March it has a train between Paris
+  and Brussels under two numbers (9300 and 9400), and boards list both.
+- **Known limit: check-in for London.** Eurostar's file has a column `checkin_duration` (45 minutes on all lines to and from
+  London, 0 on the others). It isn't part of GTFS, and MOTIS doesn't read it: a search can offer a change to a London train
+  that leaves too little time for the border control. The Dutch file's London trains have the same problem without France.
+- **Delays of a train that is in two files.** The delays reach the copy that stayed by the stop's number in the trip. SNCF's
+  and ZOU's feeds have no numbers, only stop ids, which that copy doesn't have: MOTIS had the train, but not its delay. Our build
+  goes by the order of the stops, else takes the closest one ([README](../../scripts/data/transit-motis/README.md#the-same-train-in-two-feeds)). On one copy of all live feeds
+  (2026-12-24, 9:17) that gave delays to 409 of 419 SNCF trains in the Swiss copy (none before), and to 278 instead of 35 of
+  ZOU's 316 trips in SNCF's or the Swiss copy. Of the other 20,922 trips asked for only 38 changed, by a few minutes, and not because
+  of this: envia and Kicéo send two different updates for some trips at two addresses, and MOTIS shows them in turns.
+- **Not proven yet: Eurostar's delays.** MOTIS found the train for all 397 updates of the trains taken from its file, but only one train had
+  new times at that moment, and it wasn't among those checked. The other updates cancelled trains or stops, or had no data.
+
+**What France costs the searches of today's countries** (2026-12-24: 240 searches, 60 of them near the French border, on days
+from 27 December to 5 January; two servers on one GitHub runner asked in turns, each with 2 GB and 3 processors; the file
+cache emptied before the start, all realtime feeds applied every minute). Compare within a row only, each ran on another
+runner. "Before" is the MOTIS until 23 December, "faster" the one with the changes for all of Europe. Czechia is in
+none of the timetables; both together weren't measured.
+
+| | Processor time, city / mid / long / near | One client, slowest 20th of long trips | Four clients, median / slowest 20th / slowest | Over 3 s, four clients | Read from disk |
+|---|---|---|---|---|---|
+| Faster MOTIS, without → with France | ×1.23 / 1.19 / 1.21 / 1.24 | 2.8 → 3.3 s | 0.5 / 3.3 / 8.3 → 0.6 / 4.2 / 9.8 s | 21 → 24 | 1.1 → 1.6 GB |
+| **Before, without France → faster, with France** | ×0.67 / 0.52 / 0.81 / 0.62 | 2.6 → 2.9 s | 1.0 / 4.0 / 6.6 → 0.5 / 3.5 / 8.4 s | 35 → 19 | 1.8 → 1.5 GB |
+
+So France makes searches about a fifth more expensive on average (91 of 240 by over 10 % and 50 ms), and with the faster
+MOTIS most are still cheaper than before.
+The slowest get slower: Purmerend to Laterns, from a Dutch to an Austrian village, takes 8.4 instead of 6.6 s with four
+clients. 20 of the 240 searches cost over 10 % (and 50 ms) more than before, up to 2.1 times. The answers: 206 the same,
+28 with a better or an additional trip, 5 with another name for a stop or line, and one where earlier trips push a later
+one off the first list. Of 1,335 trips in the first lists 27 are pushed off in that way: paging on finds all of them.
+
+**Searches within France, and memory.** The same with 180 searches within France between the others, from a station to a
+place 2–8 km, 50–150 km and over 300 km away. The slowest took 3.2 s alone and 6.9 s with four clients (near Montpellier to
+a village in Aisne); the long ones 0.85 s in the median and 2.1 s for the slowest 20th, alone. Right after the start one took 9.3 s.
+Everything France's MOTIS touched was 1.6 GB of file and 0.3 GB of its own, up to 0.7 GB with four clients. So **2 GB just
+do**: it read 44 MiB a second time in the whole run. The MOTIS before, without France, read 121 MiB again, but the faster
+one without France nothing, and it stayed at 1.7 GB; with France it used the whole limit (138 MiB read again in the table's
+first row). So France takes the reserve the faster MOTIS had brought. At 3 GB nothing was read
+twice, and no search was measurably faster. Another large country will probably need more than 2 GB: measure it with the import that adds it.
+No errors, never out of memory.
+
+**What changes for today's countries at the border** (2026-12-24, today's timetable and the one with France side by side):
+
+- **Trips.** All 570,413 trips that stop within 700 m of a stop of the French files, on six days until 16 February: 569,567 the
+  same, 575 as another file's copy at all stops, 185 by two copies together, 86 only in part, none gone. The 86 are all of Strasbourg's tram D.
+- **Connections.** 2,100 questions near the border: of 11,469 connections 18 (0.16 %) have no equally good one within two
+  minutes any more, all 18 with tram D. 3,322 connections of the new lists beat today's.
+- **Boards.** 1,500 places near the border, two whole days, 1.12 million departures: none missing but 119 of tram D, 460 a minute or two off. 271 more
+  second listings than today's 287, and why the boards' rules leave them: one file has the bus to its end and the other a round trip or only a part
+  of the way (169: Forbach's line 30, there and back in the French file, is 105 of them; coaches that a city's file has to its border), the stop is 150 to 225 m away
+  in the other file (60: Évian, Annemasse), DELFI calls SNCF's coach only "Bus" (30), and coupled trains with two numbers and two
+  destinations (12, not double at all).
+  MOTIS itself has 7,690 trips of the six days twice that it had once before; the boards' rules hide the others.
+- **Occupancy forecasts.** All 49,162 sections with one still have it.
+- **Elsewhere.** 6,101 stops more than about 20 km from France's, and around Rotterdam, Amsterdam and Schiphol, two whole days: all 249,204 departures the same.
 
 ### Occupancy forecasts at departure
 
@@ -455,9 +570,11 @@ registers.
    false`, no `osm:` (see [Streets](#streets)).
 3. **Sharing feeds:** `gbfs-feeds.json` (from `TRANSIT_GBFS_FEEDS`) for the transit service.
 4. **Swap:** reflink-copy to `data/transit/live` and restart `motis` and `transit`.
+5. **Walks between stops** this import lacked, from Valhalla, for the next one
+   ([Walks between stops](#walks-between-stops)).
 
 Where it runs: daily on GitHub Actions (`.github/workflows/transit-import.yml`), which uploads
-the result to the box (`upload-transit.sh`); the box checks it and does step 4
+the result to the box (`upload-transit.sh`) and then does step 5; the box checks it and does step 4
 (`TRANSIT_REFRESH=upload`). Or on the box itself, the fallback
 (`refresh-transit.sh`, [hosting.md#updating-data](../hosting.md#updating-data)).
 
@@ -501,7 +618,8 @@ the last + 7). MOTIS would read them into memory and keep their ids in `tt.bin`,
 use them: a quarter of DELFI's trips on 2026-12-10, 12 % of OpenOV's
 (`TRANSIT_FEED_WINDOW=0` keeps them). Calendars, stops, routes, shapes and `transfers.txt`
 stay complete (but for the stay-seated groups nigiri can't unroll, see
-[CH](#opentransportdataswiss-ch), and the stops of a collection's other networks, `only_agencies`),
+[CH](#opentransportdataswiss-ch), DELFI's filler times to change, see [DE](#delfi-de), and the
+stops of a collection's other networks, `only_agencies`),
 and the rows that are kept are copied byte for byte, but for the class and name of trains
 ([what we change](transit-timetable.md#what-we-change)). Two exceptions, each
 with a line in the import's log: trips that a stay-seated transfer (type 4) names are kept
@@ -752,7 +870,8 @@ reclaim any of it. Everything else is `mmap`ed page cache. No newer release chan
 **Patched image.** `scripts/data/build-transit-motis.sh` builds
 `localhost/openwebmap-motis:2.11.4-mmap` with the patches in `scripts/data/transit-motis/` (and
 an upstream PR draft there): both files are mapped copy-on-write instead. The build checks
-afterwards that the memory patches and the [ticketing fix](#import) are still applied.
+afterwards that the memory patches, the [ticketing fix](#import) and the
+[walks between stops](#walks-between-stops) are still applied.
 Two more patches make a search's memory and time depend on what it touches instead of the
 size of the timetable, with the same answers
 ([measurements](../../scripts/data/transit-motis/README.md#search-and-realtime-patches)). An
@@ -849,6 +968,8 @@ parameters and answer format, so the app didn't change.
   are placed off it first (a point next to the Reichstag landed on a supply tunnel).
   A tree takes 15–50 ms, placing ~150 stops on it ~10 ms; both sides in parallel, cached
   for a minute (the app asks for a quick and a full plan of the same trip).
+- **Longer walks** than the 15 min the apps ask for are offered when they are worth it:
+  [below](#longer-walks).
 - **Wheelchair:** with `pedestrianProfile=WHEELCHAIR` (the app's "Wheelchair: step-free
   walks") the walks to the first and from the last stop use Valhalla's pedestrian costing with
   `type: "wheelchair"`, with their own cached trees, and no shared vehicles. That costing
@@ -901,6 +1022,97 @@ parameters and answer format, so the app didn't change.
   parallel sharing requests (heap cap 256 MB). Per client (`X-Client-IP` from the gateway):
   30 plans at once then one per 2 s, plans with sharing 10 then one per 10 s (429 beyond).
 
+### Longer walks
+
+In Geisingen (Pfronstetten) a bus only comes when it is called, and school buses in term time. Two
+kilometres on, in Huldstetten, line 260 runs to Reutlingen without a change. The apps ask for walks of up
+to 15 min to and from the stops and asked for longer ones only if that found nothing, so that bus was
+never offered. Allowing 45 min everywhere is no answer: MOTIS doesn't look at how far people walk, and
+offers 40 min on foot to arrive a minute earlier *instead of* the bus round the corner.
+
+So the plan has two searches (`apps/transit/src/longwalks.ts`): the one asked for, whose trips all stay,
+and one for walks of up to 45 min (30 where more than 100 stops are near, a city) in the time the first
+one's page covers.
+
+- **What a long walk costs:** every minute beyond the limit asked for counts twice in the second search,
+  so of two long walks MOTIS takes the one that is worth it. The answer has the real times again.
+- **What is worth it:** a trip is offered if, against each trip already there, it saves more minutes
+  (leaves later, arrives earlier; a change less is 5) than it walks more. Minutes lost at the other end
+  count a third: nobody waits all night to be there half an hour earlier.
+- **On-call buses** (Rufbus, Anrufsammeltaxi) don't make a walk to a bus that runs pointless. The
+  second search leaves out those typed so: 3,762 of DELFI's lines (route type 715, MOTIS' `ODM`; 171,000 of
+  3.4 million trips). Others only say it in their name, as the A26 in Geisingen does ("Rufbus A26",
+  type 3). If the first search has one of those, the stops beyond the limit are searched on their own, or
+  MOTIS would drop the walk for the on-call bus. The apps don't say yet that such a bus has to be booked.
+- **Pages:** a trip is only compared with those on its page. At a page's edge one can show up that isn't
+  worth it next to a trip of the page before or after (6 of 445 on 396 pages); looking there too made the
+  search half as expensive again. A page has at most 5 trips more than the first search found. Where
+  little runs, a page can cover a week: then longer walks are looked for in 21 hours at a time until some
+  are found, and the page ends there. The next one goes on.
+- **Changes** don't use the [walks between stops](#walks-between-stops): MOTIS would drop trips for ones
+  that walk even more to arrive a minute earlier. Checking for that as the first search does cost
+  about a third more of MOTIS' CPU time per plan, and only 3 of 88 trips gained (2026-12-24).
+  At most one change more than on the page's own trips is looked for: more is worth it for 7 of 633 walks, and
+  takes MOTIS a tenth longer (in villages two thirds).
+- **Time:** the second search costs MOTIS about as much again as the first, for the same time of day. So it is left
+  out if that would be more than 2 s: across countries, and when MOTIS is busy. Where little runs, the first
+  one took long because it went through days: only the share of the 21 hours counts then (up to 8 s for the
+  first one). 3 s after the first search the plan goes out without the longer walks. MOTIS doesn't notice that
+  nobody waits any more, so the search tells it the time left (`timeout`).
+- **Not** in a wheelchair, nor for the duration on the mode tab (`numItineraries=1`), which the apps
+  ask for with every route.
+
+**What it brings and costs.** Measured on 2026-12-24 on GitHub's runners: 571 plans (200 from villages, 137 within
+big cities, the others over 3 to 700 km) on the timetable with France, MOTIS with 2 GB and 3 processors, a real
+Valhalla for the waiting times. 129 plans got a longer walk: 46 of the 200 from villages, 24 of 137 within big cities.
+What the first search finds stays, but trips at the end of a page that got too long move to the next one.
+"At first" is the version of the same morning (#786): 90 min around the page, all changes, up to three searches, and
+no limit for MOTIS.
+
+| | without longer walks | at first | now |
+|---|---|---|---|
+| MOTIS' processor time, four clients | 281 s | 698 s | 420 s |
+| Answer, four clients: median / slowest 20th | 0.16 / 3.3 s | 0.87 / 5.2 s | 0.42 / 3.8 s |
+| Plans that took over 3 s, four clients | 32 | 123 | 56 |
+| Plans that ran out of time for them, four clients | | 48 | 4 |
+| Answer, one client: median / slowest 20th | 0.13 / 2.0 s | 0.31 / 4.0 s | 0.30 / 2.8 s |
+| Wait added to a plan that takes under 0.3 s: median / slowest 20th | | 0.07 / 0.59 s | 0.07 / 0.36 s |
+| the same, 0.3–0.7 s | | 0.47 / 1.4 s | 0.37 / 1.2 s |
+| the same, 0.7–1.5 s | | 1.0 / 3.3 s | 0.83 / 1.7 s |
+| Plans with a longer walk | | 122 | 129 |
+
+Of 614 pages 600 have the same trips as at first; one plan lost its longer walks (from
+Westphalia to Friesland in the night of New Year's Eve), eight others got some. Memory isn't the problem: MOTIS used its 2 GB with and without the longer walks,
+read 2.0 to 2.3 GB from disk either way, and there were no errors. Not measured: plans with shared vehicles or park
+and ride, and a timetable with [walks between stops](#walks-between-stops).
+
+A tree for 30 min on foot takes Valhalla 194 ms in the middle of Berlin (15 min: 61 ms), one for 45 min 6 ms
+in Geisingen. Three plans at most look for longer walks at once, the others wait: in a city each
+holds ~30 MB.
+
+### Much slower than walking
+
+The apps ask for a walk the whole way of up to an hour (20 min with shared vehicles), and the first page has nothing
+slower than that walk. For longer ways nobody compared: from the Gare du Nord to the Gare de Lyon, 67 min on
+foot, the app offered trains by way of Strasbourg (3 h 27 to 7 h), because the metro isn't in the timetables.
+
+So a trip that takes three times as long as walking the whole way, or longer, is dropped, for walks of up to two
+hours (`withoutMuchSlowerThanWalking` in `plan.ts`). The walk is shown if no trip that is left is faster. A trip that
+is only slower than a long walk stays: many would rather sit in a bus. The street route is only asked for when a trip
+takes three times as long as the straight line, and after 2 s the plan goes out without the comparison. Wheelchair plans
+are left alone, because that walk isn't checked for steps. No walk the whole way takes a ferry, which may not run then
+(ferries with a timetable are trips); only walks of up to 15 min come from the walking tree, which can't tell.
+
+If nothing but the walk is left, the apps ask again with walks of up to 45 min to the stops, as always when they find
+nothing: such a search takes two plans. The web app lists the walk with the
+connections when none is faster (`withWalk`), in a wheelchair one with steps only when there are none.
+
+Measured on 2026-12-24 on 239 random trips of 1.5 to 11 km in Normandy, Baden-Württemberg's countryside, around
+Venlo, Brno, Paris, Lyon and Berlin, at noon, in the evening, at night and on a Sunday: 32 had trips and a walk
+of one to two hours. 4 of their 245 trips go (one took 14 hours, next to 45 min), and none loses its last one.
+
+### Compared with MOTIS' own street graph
+
 **Same results?** Measured on a copy of the timetable (no realtime) with and without the
 street graph: 250 random trips in 25 cities and between them (walk ≤ 15 min), and twice 80
 trips with sharing in 15 cities on one frozen snapshot of the 62 feeds, served to both
@@ -942,6 +1154,90 @@ deleted on 2026-12-18). Only `apps/transit/scripts/walkcmp.ts` is left (MOTIS wi
 `import-transit.sh` always writes into `data/transit` (in a worktree, a link to the main
 checkout's), and its default target swaps the result into the running stack.
 
+## Walks between stops
+
+Two lines often don't meet at one stop: people walk a few minutes from one to the other.
+MOTIS links stops at most 100 m apart as the crow flies (`link_stop_distance`) and those the
+feed links in `transfers.txt`. In Heidelberg, line 37 stops at "Neuenheim, Hirschgasse", and the
+S-Bahn across the Neckar at "Heidelberg, Altstadt": 286 m straight across the water, 8 minutes
+over the bridge. No feed says so. With a larger `link_stop_distance` MOTIS would send people through
+the river, and it would treat stops that far apart as one.
+
+So the import adds walks with their time over real streets, from Valhalla:
+
+1. Our MOTIS (`nigiri.walks.patch`) looks, at the end of an import, for stops that aren't linked
+   yet and where a walk of at most **7 minutes** is the best way to change: from stop A, B must be the
+   nearest stop of some line and direction, and the other way round. That leaves few pairs in a
+   city, where nearly every line has a stop closer by.
+2. It takes the walks' times from `data/transit/walks.txt`, plus a minute to spare, but never less
+   than either stop's own time to change. Pairs it has no time for go to
+   `data/transit/build/walks-wanted.txt`.
+3. After the import `transit-walks.py` asks Valhalla for those pairs, for the **next** import
+   (a new stop gets its walks a day later). So an import needs no Valhalla. Pairs without a way
+   are remembered as such. A walk is asked for again after 90 days, a pair without a way after 7:
+   a new country's timetables may come before its streets.
+
+The walks are in nigiri's second set of footpaths, the foot profile. The transit service asks for it
+with `useRoutedTransfers=true`. Without our patch, or without any known walks, that set is
+empty and MOTIS uses the default one: plans are as before. So the image, the timetable and the service
+can be updated in any order and the plans stay right. For their speed, update the server's
+[MOTIS image](#memory) before the first timetable with walks: an older build doesn't have the quick
+search for them, and a search takes about twice as long. Hikes and Tours by public transport still use the
+default set, and so do wheelchair plans: nobody checked these walks for steps.
+
+MOTIS compares trips by departure, arrival and changes, not by how far one walks. So a trip that
+walks 20 more minutes to leave 3 minutes later would replace the comfortable one. When a trip
+has a walk of 6 minutes or more to another stop, the service asks MOTIS a second time without our
+walks, only for the time around that trip (`withoutPointlessWalks` in `apps/transit/src/transfers.ts`).
+A trip that was pushed out comes back when it saves more minutes on foot than it loses (a change
+counts as 5). The one with the walk goes when it saves more than twice as many. The search for
+[longer walks to the stops](#longer-walks) doesn't use the walks between stops.
+The way on the map and its length come from Valhalla when the plan is made. After 2 s the plan goes
+out with a straight line instead.
+
+**What it brings** (Baden-Württemberg, 2027-01-11, door to door, against EFA-BW as under
+[DE](#delfi-de)):
+
+| | before | with walks |
+|---|---|---|
+| EFA's connections missed, the 88 trips the feature was built with (348 connections) | 42 | 35 |
+| the same for 40 new random trips (186 connections) | 15 | 15 |
+| earlier suggestions that got worse (of 1,560) | | 0 |
+| trips that arrive ≥ 5 min earlier at some time, leaving within 4 hours (of 128) | | 19 |
+
+So it helps some trips a lot (mostly by 20 min or more) and most not at all: the 40 new
+trips show that the first row is no promise. Of the 35 still missed, 14 change between
+stops more than 100 m apart that the rules above don't link. Walks of up to 10 minutes would
+find one of the 35, with more long walks in the results.
+
+**What it costs** (DE + NL + LU + CH):
+
+| | before | with walks |
+|---|---|---|
+| `tt.bin` | 1,535 MB | 1,586 MB (350,000 walks) |
+| import | ~1 min | + 3 s, same peak memory |
+| MOTIS' heap after some hundred plans | 289 MB | 304 MB |
+| plan, 62 rural trips, mean / p50 / p95 | 69 / 37 / 359 ms | 83 / 43 / 399 ms |
+| plan, 40 trips in and between cities, mean / p50 / p95 | 47 / 45 / 103 ms | 63 / 51 / 163 ms |
+
+The plans were timed on 2026-12-24 on a laptop, one at a time, four rounds in turns, before plans also
+looked for [longer walks](#longer-walks): with those both columns are higher. Nearly all of the
+extra time is the search without our walks (~40 ms), in a third of the plans. MOTIS' [quick
+search](../../scripts/data/transit-motis/README.md#quick-search-first) works with the walks too.
+
+For these four countries' files the first import wants ~550,000 pairs, ~100,000 requests. The daily run
+asks our server for 15 minutes, two at a time, so that takes about four days, and longer with
+more countries (France and Czechia weren't counted). A local
+import asks the local Valhalla for up to 20 minutes (`TRANSIT_WALKS_URL`,
+`TRANSIT_WALKS_MINUTES`; the whole list took 11 minutes here). `import-transit.sh walks` only asks.
+
+Check the import on a tiny feed, offline (a known walk is used, an unknown pair is asked
+for, a pair without a way isn't linked):
+
+```bash
+MOTIS_IMAGE=localhost/openwebmap-motis:2.11.4-mmap python3 -I scripts/ci/smoke-transit-walks.py
+```
+
 ## Local and regional transport only
 
 "Local and regional transport only" in the app (web `reg=1`, Android "Regional only") asks
@@ -954,6 +1250,12 @@ Deutschlandticket. A line's class is its GTFS `route_type`:
   the Deutschlandticket is valid (IC 56, IC 87 …) are coded as regional (106), so they stay.
   A few regional lines are coded as long-distance and are left out wrongly (SÜWEX RE 1
   as 102, RE 25 as 101; 2026-11-21 feed).
+  The long-distance trains of operators without lines of their own are coded as regional
+  too, all on a line "DRF": European Sleeper, WESTbahn, night and charter trains, also the
+  car shuttle to Sylt (8 operators, 208 trips in the 2026-12-19 file).
+  `transit-prepare-feed.py` gives them their operator's name and 102, or 105 when the
+  operator is a night train (`CLASS`). "DRB" are the regional ones and stay. One operator's
+  DRF line also has 4 trips of a museum railway (Schorndorf – Welzheim), left out with it.
 - **FlixBus, BlaBlaCar Bus:** plain buses (3) in their own files, coaches (200) with the list's `bus_class`.
 - **NL (OpenOV), LU (ATP):** every train is plain rail (2), which MOTIS treats as regional.
   For the long-distance ones `import-transit.sh` imports the unpacked feed with a
@@ -969,6 +1271,76 @@ Deutschlandticket. A line's class is its GTFS `route_type`:
   tickets, so Swiss trains aren't sorted further.
 
 The app says this next to the option and asks to check the ticket's conditions.
+
+## Missed changes
+
+MOTIS weighs departure, arrival and the number of changes, nothing else. A trip with five
+changes of 6 minutes is as good to it as a direct train a little later, and it doesn't say what
+happens when a change fails. The connection list of both apps therefore asks with
+`missedChanges=true` (ours, `apps/transit/src/changes.ts`), and the service
+
+- **looks for the way on** after every change that may fail: from that station, a minute after
+  the missed train left, to the destination, by any line. The trip's ride gets
+  `ifMissed: { risky, stranded?, itinerary? }`. No `itinerary`: there is no other connection within a day.
+  Ways of missing it that aren't covered: a train so late that the way on is missed too.
+- **marks a change `risky`** when a trip's changes cost 10 minutes or more on average (how often
+  each fails × how much later one arrives, only those that cost half an hour or more): the worst
+  of them, and any that reaches 10 minutes alone. The apps then say so in the list.
+- **suggests one** (`recommended`, first page only): the least of arrival (departure when
+  arriving by a time) + a quarter of the travel time + the changes + what missed changes cost on
+  average. A change is worth 8 % of the quickest trip, 5 to 25 minutes. The apps open that one
+  and label it, unless "Fewer transfers" or a preferred mode says otherwise. None is suggested where
+  [walking](#much-slower-than-walking) is quicker than all of them.
+- **leaves out trips** with more changes that save next to nothing: another trip with fewer
+  changes and no more risk leaves and arrives within half of what the changes are worth.
+
+**How often a change fails is a guess** (`lateChance`), from the class of the arriving train and
+the minutes left after the walk to the platform. We have no delays of German trains. Deutsche
+Bahn reports [60.1 % of long-distance trains](https://www.deutschebahn.com/resource/blob/13792052/bdef59b876537ee9fb47f0e2c59f9270/DB-Presseinformation-Bilanz-2025-data.pdf)
+less than 6 minutes late in 2025, which is where that curve starts. That regional trains (10 %)
+and buses, trams and metros (7 %) are late less often, and how fast it gets less likely with more
+minutes, is assumed, and the same in every country. The way on and its arrival are not a guess:
+they come from the timetable, with live times where a feed has them.
+
+**What it costs.** One MOTIS search per change with `timetableView=false` (one departure time
+instead of an hour of them), first up to 2 hours after the trip's own arrival, the whole day only
+if that finds nothing. Changes that fail in less than 3 % of cases aren't looked at, a train
+several trips change to once, at most 12 per plan (the likeliest to fail), 4 at a time. After 2.5 s the plan goes out
+with what is known. The time on the Transit tab, Outings and designed Tours don't ask for it.
+Measured on 22 trips (17 between cities, 5 in and around one) against openwebmap.org's MOTIS on
+2026-12-24 with `apps/transit/scripts/missed.ts`: 9.1 searches
+more per plan, MOTIS' computing time 0.55 → 1.44 s, the answer after 0.6 → 1.0 s (over an SSH tunnel;
+slowest 3.4 s, Trier–Greifswald). 15 of the trips MOTIS found were left out.
+
+Tried and left out: a second search with at least 15 minutes at every change, for the safer
+trips MOTIS drops. It added one trip in 66 plans.
+
+**With local and regional transport only** (the Deutschlandticket) the way on is looked for with
+the same modes: a missed change never leads to an ICE. That is Deutsche Bahn's rule too: also with
+a delay a long-distance train needs a ticket of its own, except when the last connection of the
+day fails ([bahn.de](https://www.bahn.de/faq/deutschlandticket-verspaetung-ice-nutzung), read
+2026-12-24). [§ 11 EVO](https://www.gesetze-im-internet.de/evo_2023/__11.html) says when: one can't
+get there before midnight any more, or was to arrive between 0:00 and 5:00 and is an hour late or
+more; up to €120 is paid back. The service marks such a change (`ifMissed.stranded`, by the clock at the
+destination), and the apps then name the exception if this option is on and the whole trip is on local
+transport in Germany (`deutschlandticketCovers`). That nothing arrives before midnight any more they
+say to everyone. Regional trips change far more often, so many small
+risks add up (14 trips between cities at 9:00 and 18:00 on a Tuesday, 2026-12-24):
+
+| | All trains | Regional only |
+|---|---|---|
+| Changes per listed trip | 1.1 | 2.8 |
+| Listed trips with a warning, each change judged alone (≥ 20 %, ≥ 30 min) | 41 of 132 | 18 of 135 |
+| … the changes of a trip judged together, as now | 42 of 132 | 45 of 135 |
+| MOTIS' computing time per plan | 0.33 → 0.73 s | 1.07 → 2.36 s |
+| Answer (over an SSH tunnel, without the longer walks) | 0.4 → 0.8 s | 1.2 → 1.8 s |
+
+With the [walks between stops](#walks-between-stops), later that day, 7 of the trips at 9:00 took MOTIS
+0.49 → 1.05 s and 1.35 → 2.91 s.
+
+Of the 202 regional changes that fail in 3 % of cases or more, 24 were left without an answer,
+none of them one that fails in 10 % or more. A second search with 5 minutes more at every change found a better
+trip in 1 of 30 regional plans.
 
 ## Bikes
 
@@ -1317,6 +1689,12 @@ Without upkeep the prices stop showing on their own (see "Dates"), they don't tu
   straight lines between their stops. MOTIS could compute missing shapes from OSM
   (`timetable.route_shapes`), at the cost of a much longer import.
 - **Belgium:** see "Not included". **Czechia:** only some regions ([above](#prague-brno-and-plzeň-cz)).
+- **Walks between two stops while changing** take at most 7 minutes, where the feed doesn't
+  list a longer one ([Walks between stops](#walks-between-stops)). Stops at most 100 m apart are
+  still linked as the crow flies (`link_stop_distance`), whatever is between them: in
+  Baden-Württemberg 542 of 57,724 such pairs are more than 400 s apart by street. Wheelchair
+  plans, hikes and Tours only have these and the feeds' links. A change the feed forbids
+  (`transfer_type` 3, none in the files of DE, NL, LU and CH) isn't known to MOTIS and may get a walk.
 - **Via points** are ignored for public transport (start → destination only).
 - **Step-free:** only the walks to and from the stops (see Streets); transfers, stations and
   vehicles are not checked.

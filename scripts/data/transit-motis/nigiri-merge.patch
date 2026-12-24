@@ -1,8 +1,21 @@
 diff --git a/src/loader/merge_duplicates.cc b/src/loader/merge_duplicates.cc
-index 7d3649e4..0f6d6aa0 100644
+index 7d3649e..bb4db6c 100644
 --- a/src/loader/merge_duplicates.cc
 +++ b/src/loader/merge_duplicates.cc
-@@ -63,9 +63,15 @@ void repoint_trips(timetable& tt,
+@@ -4,10 +4,12 @@
+ 
+ #include <cassert>
+ #include <cmath>
++#include <cstdlib>
+ #include <algorithm>
+ #include <filesystem>
+ #include <ranges>
+ #include <span>
++#include <string_view>
+ #include <vector>
+ 
+ #include "utl/equal_ranges_linear.h"
+@@ -63,9 +65,15 @@ void repoint_trips(timetable& tt,
    }
  }
  
@@ -19,7 +32,7 @@ index 7d3649e4..0f6d6aa0 100644
    auto const& bf_a = tt.bitfields_[tt.transport_traffic_days_[a]];
    auto const& bf_b = tt.bitfields_[tt.transport_traffic_days_[b]];
    auto const shared = bf_a & bf_b;
-@@ -75,19 +81,24 @@ transport_idx_t merge(timetable& tt,
+@@ -75,19 +83,24 @@ transport_idx_t merge(timetable& tt,
    auto const rest_b = bf_b & ~shared;
  
    // CASE (1): A is subset of B => A disappears
@@ -46,7 +59,7 @@ index 7d3649e4..0f6d6aa0 100644
    // CASE (3): Both trips survive (not 100% the same or subset relation)
    // => 3.1 Remove intersection from A (-> B now represents A for common days)
    // => 3.2 Point A's trip transport ranges to B
-@@ -139,6 +150,8 @@ void merge_route_pair(timetable& tt,
+@@ -139,6 +152,8 @@ void merge_route_pair(timetable& tt,
                        route_idx_t const b_route,
                        stop_idx_t const n_stops,
                        duration_t const threshold,
@@ -55,7 +68,7 @@ index 7d3649e4..0f6d6aa0 100644
                        vector_map<transport_idx_t, bitfield_idx_t> const& before,
                        merge_stats& stats) {
    auto const budget = static_cast<int>(2U * (n_stops - 1U)) * threshold.count();
-@@ -183,7 +196,7 @@ void merge_route_pair(timetable& tt,
+@@ -183,7 +198,7 @@ void merge_route_pair(timetable& tt,
          continue;
        }
  
@@ -64,7 +77,7 @@ index 7d3649e4..0f6d6aa0 100644
  
        ++stats.n_merges_;
        if (absorbed != transport_idx_t::invalid()) {
-@@ -358,6 +371,23 @@ void merge_duplicates(timetable& tt,
+@@ -358,6 +373,44 @@ void merge_duplicates(timetable& tt,
      return true;
    };
  
@@ -85,18 +98,43 @@ index 7d3649e4..0f6d6aa0 100644
 +    return true;
 +  };
 +
++  // The sources whose copy stays when either could (NIGIRI_MERGE_KEEP, their
++  // tags with blanks between them). Changes at a station follow the transfer
++  // times of the feed its stop is from: a ride of a country's own file that
++  // moves to another feed's stop loses the ones that file has for it.
++  auto const keeps = [&]() {
++    auto v = vector_map<source_idx_t, bool>{};
++    auto const* env = std::getenv("NIGIRI_MERGE_KEEP");
++    auto const list = std::string_view{env == nullptr ? "" : env};
++    for (auto const& tag : src_tags) {
++      v.push_back(std::ranges::any_of(
++          std::views::split(list, ' '), [&](auto const& x) {
++            return !tag.empty() && std::ranges::equal(x, tag);
++          }));
++    }
++    return v;
++  }();
++  auto const is_kept = [&](route_idx_t const r) {
++    auto const src = route_src(r);
++    return to_idx(src) < keeps.size() && keeps[src];
++  };
++
    auto const routes_of = [&](location_idx_t const root) {
      return std::ranges::equal_range(route_starts, root, {},
                                      &route_start::root_);
-@@ -393,13 +423,20 @@ void merge_duplicates(timetable& tt,
+@@ -393,13 +446,24 @@ void merge_duplicates(timetable& tt,
            continue;
          }
  
 +        // Within one feed the rules are the same here.
-+        auto const a_can_win = same_src || allows_all_of(a_route, b_route);
-+        auto const b_can_win = same_src || allows_all_of(b_route, a_route);
++        auto a_can_win = same_src || allows_all_of(a_route, b_route);
++        auto b_can_win = same_src || allows_all_of(b_route, a_route);
 +        if (!a_can_win && !b_can_win) {
 +          continue;
++        }
++        if (a_can_win && b_can_win && is_kept(a_route) != is_kept(b_route)) {
++          a_can_win = is_kept(a_route);
++          b_can_win = !a_can_win;
 +        }
 +
          // Merge a vs b route transport pairs.
@@ -110,8 +148,144 @@ index 7d3649e4..0f6d6aa0 100644
        }
      }
    };
+diff --git a/src/rt/gtfsrt_update.cc b/src/rt/gtfsrt_update.cc
+index 6af7305..3880488 100644
+--- a/src/rt/gtfsrt_update.cc
++++ b/src/rt/gtfsrt_update.cc
+@@ -102,6 +102,10 @@ std::ostream& operator<<(std::ostream& out, statistics const& s) {
+   return out;
+ }
+ 
++// Two feeds' stops of the same train are this close to each other: the same
++// limit as in loader/merge_duplicates.cc.
++constexpr auto const kSameStopDist = 600.0;  // [m]
++
+ struct delay_propagation {
+   unixtime_t pred_time_;
+   duration_t pred_delay_;
+@@ -325,6 +329,23 @@ bool add_rt_trip(source_idx_t const src,
+   return true;
+ }
+ 
++// Of a train that two feeds have, only one feed's copy stays (see
++// merge_duplicates). The other feed's updates name its own stops, which that
++// copy doesn't have. If the update has no stop sequence numbers (the trip's
++// own, also with another feed's copy), they are found by their place. With
++// numbers, a stop without one is an extra stop.
++bool is_by_place(source_idx_t const kept_src,
++                 source_idx_t const src,
++                 gtfsrt::TripUpdate const& tripUpdate) {
++  return kept_src != src &&
++         !utl::any_of(tripUpdate.stop_time_update(),
++                      [](gtfsrt::TripUpdate_StopTimeUpdate const& upd) {
++                        return upd.has_stop_sequence() ||
++                               upd.stop_time_properties()
++                                   .has_assigned_stop_id();
++                      });
++}
++
+ bool update_run(source_idx_t const src,
+                 timetable const& tt,
+                 rt_timetable& rtt,
+@@ -334,6 +355,22 @@ bool update_run(source_idx_t const src,
+   using std::begin;
+   using std::end;
+ 
++  auto const kept_src =
++      r.is_scheduled()
++          ? tt.locations_.src_
++                [stop{tt.route_location_seq_[tt.transport_route_[r.t_.t_idx_]]
++                                            [r.stop_range_.from_]}
++                     .location_idx()]
++          : src;
++  auto const by_place = is_by_place(kept_src, src, tripUpdate);
++  if (by_place &&
++      (r.is_rt() ? rtt.rt_transport_src_[r.rt_] == kept_src
++                 : !rtt.is_transport_active(r.t_.t_idx_, r.t_.day_))) {
++    // The feed whose copy stays has updated or cancelled the train: it knows
++    // better, whichever feed comes first.
++    return true;
++  }
++
+   if (!r.is_rt()) {
+     if (!add_rt_trip(src, tt, rtt, r, tripUpdate)) {
+       return false;
+@@ -363,9 +400,46 @@ bool update_run(source_idx_t const src,
+   auto const last_stop_idx_of_trip =
+       r.is_scheduled() ? static_cast<stop_idx_t>(r.stop_range_.to_ - 1U)
+                        : static_cast<stop_idx_t>(location_seq.size() - 1U);
++
++  // An update of all stops has them in order. Otherwise it is the closest stop
++  // from here on, not the first one in reach: a tram's are close together.
++  auto const& stus = tripUpdate.stop_time_update();
++  auto const has_all_stops = stus.size() == r.stop_range_.size();
++  auto const find_by_place = [&](gtfsrt::TripUpdate_StopTimeUpdate const& upd,
++                                 std::ptrdiff_t const nth)
++      -> std::optional<stop_idx_t> {
++    auto const it =
++        tt.locations_.location_id_to_idx_.find({upd.stop_id(), src});
++    if (it == end(tt.locations_.location_id_to_idx_)) {
++      return std::nullopt;
++    }
++    auto const pos_of = [&](location_idx_t const l) {
++      return tt.locations_.coordinates_[tt.locations_.get_root_idx(l)];
++    };
++    auto const pos = pos_of(it->second);
++    auto const dist_to = [&](stop_idx_t const i) {
++      return geo::distance(pos, pos_of(stop{location_seq[i]}.location_idx()));
++    };
++    if (has_all_stops) {
++      auto const i = static_cast<stop_idx_t>(r.stop_range_.from_ + nth);
++      if (i >= stop_idx && dist_to(i) < kSameStopDist) {
++        return i;
++      }
++    }
++    auto best = std::optional<stop_idx_t>{};
++    auto best_dist = kSameStopDist;
++    for (auto i = stop_idx; i <= last_stop_idx_of_trip; ++i) {
++      auto const dist = dist_to(i);
++      if (dist < best_dist) {
++        best = i;
++        best_dist = dist;
++      }
++    }
++    return best;
++  };
++
+   auto no_data = false;
+   auto seq_it = begin(seq_numbers);
+-  auto const& stus = tripUpdate.stop_time_update();
+   auto upd_it = begin(stus);
+   for (; seq_it != end(seq_numbers); ++stop_idx, ++seq_it) {
+     auto const loc_idx = stop{location_seq[stop_idx]}.location_idx();
+@@ -374,11 +448,15 @@ bool update_run(source_idx_t const src,
+       auto matches_any_loc = false;
+       auto next_seq_it = seq_it;
+       auto next_stop_idx = stop_idx;
++      auto const place =
++          by_place ? find_by_place(*upd_it, std::distance(begin(stus), upd_it))
++                   : std::nullopt;
+       for (; next_seq_it != end(seq_numbers); ++next_stop_idx, ++next_seq_it) {
+         auto const next_matches =
+             (r.is_scheduled() && upd_it->has_stop_sequence() &&
+              upd_it->stop_sequence() == *next_seq_it) ||
+-            (upd_it->has_stop_id() &&
++            (by_place && place == next_stop_idx) ||
++            (!by_place && upd_it->has_stop_id() &&
+              upd_it->stop_id() ==
+                  tt.locations_
+                      .ids_[stop{location_seq[next_stop_idx]}.location_idx()]
+@@ -409,7 +487,7 @@ bool update_run(source_idx_t const src,
+         rtt.dispatch_stop_change(r, stop_idx, event_type::kArr, l_idx, false);
+         rtt.dispatch_stop_change(r, stop_idx, event_type::kDep, l_idx, false);
+       } else if (upd_it->stop_time_properties().has_assigned_stop_id() ||
+-                 (upd_it->has_stop_id() &&
++                 (upd_it->has_stop_id() && !by_place &&
+                   upd_it->stop_id() != tt.locations_.ids_[loc_idx].view())) {
+         // Handle track change.
+         auto const& new_id =
 diff --git a/test/loader/merge_duplicates_test.cc b/test/loader/merge_duplicates_test.cc
-index af53b4f7..2768b172 100644
+index af53b4f..cad91a8 100644
 --- a/test/loader/merge_duplicates_test.cc
 +++ b/test/loader/merge_duplicates_test.cc
 @@ -1,6 +1,8 @@
@@ -123,7 +297,7 @@ index af53b4f7..2768b172 100644
  #include "gtest/gtest.h"
  
  #include "utl/to_vec.h"
-@@ -914,3 +916,132 @@ TEST(loader, merge_intra_src_attrs_differ) {
+@@ -914,3 +916,166 @@ TEST(loader, merge_intra_src_attrs_differ) {
    EXPECT_EQ(0U, n_merged("1", "0"));
    EXPECT_EQ(0U, n_merged("0", "1"));
  }
@@ -180,13 +354,19 @@ index af53b4f7..2768b172 100644
 +
 +  // The runs left on each day.
 +  auto const merged = [&](days_t const& days_a, std::string_view const rule_a,
-+                          days_t const& days_b, std::string_view const rule_b) {
++                          days_t const& days_b, std::string_view const rule_b,
++                          char const* keep = "") {
 +    auto tt = timetable{};
 +    tt.date_range_ = {kFirst, date::sys_days{2024_y / September / 8}};
 +    register_special_stations(tt);
 +    load_timetable({}, source_idx_t{0}, feed("a", days_a, rule_a), tt);
 +    load_timetable({}, source_idx_t{1}, feed("b", days_b, rule_b), tt);
-+    finalize(tt, false, false, true);
++    setenv("NIGIRI_MERGE_KEEP", keep, 1);
++    finalize(tt, finalize_options{.adjust_footpaths_ = false,
++                                  .merge_dupes_intra_src_ = false,
++                                  .merge_dupes_inter_src_ = true,
++                                  .src_tags_ = {"a", "b-1"}});
++    unsetenv("NIGIRI_MERGE_KEEP");
 +
 +    auto runs = std::map<unsigned, std::vector<run>>{};
 +    for (auto r = route_idx_t{0U}; r != tt.n_routes(); ++r) {
@@ -254,5 +434,316 @@ index af53b4f7..2768b172 100644
 +    for (auto const& [d, x] : merged(a, kFree, b, kFree)) {
 +      EXPECT_EQ(1U, x.size()) << "day " << d;
 +    }
++
++    // The same rules, and one of the two feeds is to keep its copies: they are
++    // there on all of its days, whichever comes first or has more days.
++    for (auto const& [keep, src, days] :
++         {std::tuple{"x a", source_idx_t{0}, a},
++          std::tuple{"b-1 x", source_idx_t{1}, b}}) {
++      for (auto const& [d, x] : merged(a, kFree, b, kFree, keep)) {
++        ASSERT_EQ(1U, x.size()) << "day " << d;
++        EXPECT_EQ(std::ranges::count(days, d) != 0, x[0].src_ == src)
++            << "day " << d << ", keep " << keep;
++      }
++      // but not at the price of a ride only the other one allows
++      for (auto const& [d, x] :
++           merged(a, src == source_idx_t{0} ? kNoIn : kFree, b,
++                  src == source_idx_t{0} ? kFree : kNoIn, keep)) {
++        auto const& others = src == source_idx_t{0} ? b : a;
++        ASSERT_EQ(1U, x.size()) << "day " << d;
++        EXPECT_EQ(std::ranges::count(others, d) == 0, x[0].src_ == src);
++      }
++    }
++    // Both, a part of a tag, none: as without the list, one copy per day.
++    for (auto const* keep : {"a b-1", "b", "x"}) {
++      auto const as_before = merged(a, kFree, b, kFree);
++      for (auto const& [d, x] : merged(a, kFree, b, kFree, keep)) {
++        ASSERT_EQ(1U, x.size()) << "day " << d;
++        EXPECT_EQ(as_before.at(d)[0].src_, x[0].src_) << keep;
++      }
++    }
 +  }
++}
+diff --git a/test/rt/merged_copy_update_test.cc b/test/rt/merged_copy_update_test.cc
+new file mode 100644
+index 0000000..01ca443
+--- /dev/null
++++ b/test/rt/merged_copy_update_test.cc
+@@ -0,0 +1,277 @@
++#include "gtest/gtest.h"
++
++#include <array>
++#include <cstdlib>
++#include <ostream>
++
++#include "fmt/core.h"
++
++#include "nigiri/loader/dir.h"
++#include "nigiri/loader/gtfs/load_timetable.h"
++#include "nigiri/loader/init_finish.h"
++#include "nigiri/rt/create_rt_timetable.h"
++#include "nigiri/rt/frun.h"
++#include "nigiri/rt/gtfsrt_resolve_run.h"
++#include "nigiri/rt/gtfsrt_update.h"
++#include "nigiri/rt/rt_timetable.h"
++#include "nigiri/timetable.h"
++
++#include "./util.h"
++
++using namespace nigiri;
++using namespace nigiri::loader;
++using namespace nigiri::loader::gtfs;
++using namespace nigiri::rt;
++using namespace date;
++using namespace std::chrono_literals;
++
++namespace {
++
++constexpr auto const kDay = date::sys_days{2024_y / September / 2};
++constexpr auto const kArr = event_type::kArr;
++constexpr auto const kDep = event_type::kDep;
++
++// Where the four stops are, in metres on a line to the north.
++using places = std::array<double, 4>;
++
++// The same tram in both feeds. Its stops are 400 m apart, so each is within
++// 600 m of its neighbours too, and feed b's are 100 m off.
++constexpr auto const kTram =
++    std::array{places{0, 400, 800, 1200}, places{-100, 300, 700, 1100}};
++
++// Feed b's stops are up to 45 m off, and the tram turns around: its third stop
++// is next to its first one.
++constexpr auto const kTurning =
++    std::array{places{0, 900, 40, -800}, places{25, 900, 45, -800}};
++
++mem_dir feed(std::string_view const tag, places const& at) {
++  auto const lat = [&](double const m) { return 48.0 + m / 111195.0; };
++  return mem_dir::read(fmt::format(
++      R"__(
++# agency.txt
++agency_id,agency_name,agency_url,agency_timezone
++AG,Agency {0},https://example.com,Europe/Berlin
++
++# calendar_dates.txt
++service_id,date,exception_type
++SVC,20240902,1
++
++# routes.txt
++route_id,agency_id,route_short_name,route_long_name,route_type
++R,AG,1,,0
++
++# stops.txt
++stop_id,stop_name,stop_lat,stop_lon
++S1_{0},Stop 1,{1:.6f},7.0
++S2_{0},Stop 2,{2:.6f},7.0
++S3_{0},Stop 3,{3:.6f},7.0
++S4_{0},Stop 4,{4:.6f},7.0
++FAR_{0},Elsewhere,48.5,7.0
++EXTRA_{0},Close to Stop 3,{5:.6f},7.0
++
++# trips.txt
++route_id,service_id,trip_id
++R,SVC,T_{0}
++
++# stop_times.txt
++trip_id,arrival_time,departure_time,stop_id,stop_sequence
++T_{0},09:00:00,09:00:00,S1_{0},1
++T_{0},09:02:00,09:02:00,S2_{0},2
++T_{0},09:04:00,09:04:00,S3_{0},3
++T_{0},09:06:00,09:06:00,S4_{0},4
++)__",
++      tag, lat(at[0]), lat(at[1]), lat(at[2]), lat(at[3]), lat(at[2] - 45)));
++}
++
++transit_realtime::FeedMessage message(
++    std::string_view const tag, std::vector<test::trip::delay> const& delays) {
++  return test::to_feed_msg(
++      {{.trip_id_ = fmt::format("T_{}", tag), .delays_ = delays}}, kDay + 6h);
++}
++
++struct result {
++  std::vector<int> delays_;  // S1 dep, S2 arr, S2 dep, S3 arr, S3 dep, S4 arr
++  std::vector<std::string> stops_;
++  std::string calls_{};  // of each stop: x if cancelled
++  friend bool operator==(result const&, result const&) = default;
++  friend std::ostream& operator<<(std::ostream& out, result const& r) {
++    for (auto const d : r.delays_) {
++      out << d << " ";
++    }
++    for (auto const& s : r.stops_) {
++      out << " " << s;
++    }
++    out << " " << r.calls_;
++    return out;
++  }
++};
++
++// What the updates of feeds a and b do, in this order, to the tram of which feed
++// `keep`'s copy stays.
++result update_all(
++    char const* keep,
++    std::vector<std::pair<char, transit_realtime::FeedMessage>> const& messages,
++    std::array<places, 2> const& at = kTram) {
++  auto tt = timetable{};
++  tt.date_range_ = {kDay - date::days{1}, kDay + date::days{2}};
++  register_special_stations(tt);
++  load_timetable({}, source_idx_t{0}, feed("a", at[0]), tt);
++  load_timetable({}, source_idx_t{1}, feed("b", at[1]), tt);
++  setenv("NIGIRI_MERGE_KEEP", keep, 1);
++  finalize(tt, finalize_options{.adjust_footpaths_ = false,
++                                .merge_dupes_intra_src_ = false,
++                                .merge_dupes_inter_src_ = true,
++                                .src_tags_ = {"a", "b"}});
++  unsetenv("NIGIRI_MERGE_KEEP");
++
++  auto rtt = rt::create_rt_timetable(tt, kDay);
++  for (auto const& [from, msg] : messages) {
++    rt::gtfsrt_update_msg(tt, rtt, source_idx_t{from == 'a' ? 0U : 1U},
++                          std::string_view{&from, 1U}, msg);
++  }
++
++  // Both feeds' trips are this run.
++  auto td = transit_realtime::TripDescriptor{};
++  td.set_trip_id("T_a");
++  auto const a = rt::gtfsrt_resolve_run(kDay, tt, &rtt, source_idx_t{0}, td);
++  td.set_trip_id("T_b");
++  auto const b = rt::gtfsrt_resolve_run(kDay, tt, &rtt, source_idx_t{1}, td);
++  EXPECT_TRUE(a.first.valid());
++  EXPECT_EQ(a.first.t_, b.first.t_);
++
++  auto x = result{};
++  auto const fr = frun{tt, &rtt, b.first};
++  for (auto const rs : fr) {
++    if (rs.stop_idx_ != 0U) {
++      x.delays_.push_back(static_cast<int>(rs.delay(kArr).count()));
++    }
++    if (rs.stop_idx_ != fr.size() - 1U) {
++      x.delays_.push_back(static_cast<int>(rs.delay(kDep).count()));
++    }
++    x.stops_.emplace_back(tt.locations_.ids_[rs.get_location_idx()].view());
++    x.calls_ += fr.is_cancelled() || rs.is_cancelled() ? 'x' : '.';
++  }
++  return x;
++}
++
++result update(char const* keep,
++              std::vector<test::trip::delay> const& delays,
++              std::array<places, 2> const& at = kTram) {
++  return update_all(keep, {{'b', message("b", delays)}}, at);
++}
++
++std::vector<std::string> stops_of(std::string_view const tag) {
++  auto v = std::vector<std::string>{};
++  for (auto const i : {1, 2, 3, 4}) {
++    v.push_back(fmt::format("S{}_{}", i, tag));
++  }
++  return v;
++}
++
++}  // namespace
++
++// Updates that name only stops reach the train, whichever feed's copy stays,
++// at the right stops, and the train keeps the stops it has.
++TEST(rt, merged_copy_update_by_stop_id) {
++  for (auto const* keep : {"a", "b"}) {
++    // The whole trip
++    EXPECT_EQ((result{{1, 1, 2, 2, 5, 5}, stops_of(keep), "...."}),
++              update(keep, {{"S1_b", std::nullopt, kDep, 1},
++                            {"S2_b", std::nullopt, kDep, 2},
++                            {"S3_b", std::nullopt, kDep, 5},
++                            {"S4_b", std::nullopt, kArr, 5}}))
++        << keep;
++    // Only stops further on, as when the tram has left the first ones
++    EXPECT_EQ((result{{0, 0, 0, 3, 3, 4}, stops_of(keep), "...."}),
++              update(keep, {{"S3_b", std::nullopt, kArr, 3},
++                            {"S4_b", std::nullopt, kArr, 4}}))
++        << keep;
++    EXPECT_EQ((result{{0, 0, 0, 0, 0, 4}, stops_of(keep), "...."}),
++              update(keep, {{"S4_b", std::nullopt, kArr, 4}}))
++        << keep;
++    // A stop the tram doesn't have, and one nobody knows
++    EXPECT_EQ((result{{0, 0, 3, 3, 3, 3}, stops_of(keep), "...."}),
++              update(keep, {{"FAR_b", std::nullopt, kDep, 9},
++                            {"UNKNOWN", std::nullopt, kDep, 8},
++                            {"S2_b", std::nullopt, kDep, 3}}))
++        << keep;
++    // No data from the third stop on. The tram leaves the second one at 09:05,
++    // so it can't be at the third one at 09:04.
++    EXPECT_EQ((result{{0, 0, 3, 1, 1, 0}, stops_of(keep), "...."}),
++              update(keep, {{"S2_b", std::nullopt, kDep, 3},
++                            {.stop_id_ = "S3_b",
++                             .ev_type_ = kDep,
++                             .no_data_ = true}}))
++        << keep;
++  }
++}
++
++// Stop sequence numbers count as before.
++TEST(rt, merged_copy_update_by_stop_sequence) {
++  for (auto const* keep : {"a", "b"}) {
++    EXPECT_EQ((std::vector{0, 0, 3, 3, 3, 4}),
++              update(keep, {{std::nullopt, 2U, kDep, 3},
++                            {std::nullopt, 4U, kArr, 4}})
++                  .delays_)
++        << keep;
++    // An extra stop, which has no number, isn't the third one.
++    EXPECT_EQ((std::vector{0, 0, 3, 4, 4, 5}),
++              update(keep, {{std::nullopt, 2U, kDep, 3},
++                            {"EXTRA_b", std::nullopt, kDep, 9},
++                            {std::nullopt, 3U, kArr, 4},
++                            {std::nullopt, 4U, kArr, 5}})
++                  .delays_)
++        << keep;
++  }
++}
++
++// The third stop is as close to the first one as its own. An update of all
++// stops has them in order.
++TEST(rt, merged_copy_update_of_all_stops) {
++  for (auto const* keep : {"a", "b"}) {
++    EXPECT_EQ((result{{1, 1, 2, 2, 3, 4}, stops_of(keep), "...."}),
++              update(keep,
++                     {{"S1_b", std::nullopt, kDep, 1},
++                      {"S2_b", std::nullopt, kDep, 2},
++                      {"S3_b", std::nullopt, kDep, 3},
++                      {"S4_b", std::nullopt, kArr, 4}},
++                     kTurning))
++        << keep;
++  }
++}
++
++// The feed whose copy stays knows better what its train does, whichever feed's
++// update comes last.
++TEST(rt, merged_copy_update_own_feed_wins) {
++  using namespace transit_realtime;
++  auto skips = message("a", {{"S1_a", std::nullopt, kDep, 0},
++                             {"S2_a", std::nullopt, kDep, 0},
++                             {"S3_a", std::nullopt, kDep, 2}});
++  for (auto const i : {0, 1}) {
++    skips.mutable_entity(0)
++        ->mutable_trip_update()
++        ->mutable_stop_time_update(i)
++        ->set_schedule_relationship(
++            TripUpdate_StopTimeUpdate_ScheduleRelationship_SKIPPED);
++  }
++  auto cancels = message("a", {});
++  cancels.mutable_entity(0)
++      ->mutable_trip_update()
++      ->mutable_trip()
++      ->set_schedule_relationship(
++          TripDescriptor_ScheduleRelationship_CANCELED);
++  auto const runs = message("b", {{"S1_b", std::nullopt, kDep, 5},
++                                  {"S2_b", std::nullopt, kDep, 5},
++                                  {"S3_b", std::nullopt, kDep, 5},
++                                  {"S4_b", std::nullopt, kArr, 5}});
++
++  EXPECT_EQ("....", update_all("a", {{'b', runs}}).calls_);
++  EXPECT_EQ("xx..", update_all("a", {{'a', skips}}).calls_);
++  auto const both = update_all("a", {{'a', skips}, {'b', runs}});
++  EXPECT_EQ("xx..", both.calls_);
++  EXPECT_EQ(2, both.delays_.back());
++  EXPECT_EQ("xx..", update_all("a", {{'b', runs}, {'a', skips}}).calls_);
++  EXPECT_EQ("xxxx", update_all("a", {{'a', cancels}}).calls_);
++  EXPECT_EQ("xxxx", update_all("a", {{'a', cancels}, {'b', runs}}).calls_);
++  EXPECT_EQ("xxxx", update_all("a", {{'b', runs}, {'a', cancels}}).calls_);
 +}

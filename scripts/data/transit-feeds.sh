@@ -13,7 +13,9 @@
 #                        realtime out.
 # TRANSIT_PREPARE        "id|option|value": options of transit-prepare-feed.py for a feed
 #                        (operators to leave out, the class of its trains)
-TRANSIT_FEEDS=() TRANSIT_RT_FEEDS=() TRANSIT_PREPARE=()
+# TRANSIT_KEEP           the ids of the countries' main files (`required`): of a trip in two files
+#                        their copy stays (transit-motis/README.md#the-same-train-in-two-feeds)
+TRANSIT_FEEDS=() TRANSIT_RT_FEEDS=() TRANSIT_PREPARE=() TRANSIT_KEEP=()
 transit_feeds() {
   local lines kind rest
   lines="$(python3 -I "$(dirname "${BASH_SOURCE[0]}")/transit-feeds.py" shell)" || return 1
@@ -22,6 +24,7 @@ transit_feeds() {
       feed) TRANSIT_FEEDS+=("$rest") ;;
       rt) TRANSIT_RT_FEEDS+=("$rest") ;;
       prepare) TRANSIT_PREPARE+=("$rest") ;;
+      keep) TRANSIT_KEEP+=("$rest") ;;
     esac
   done <<<"$lines"
 }

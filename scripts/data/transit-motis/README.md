@@ -8,9 +8,25 @@ This only changes the importer. Rebuild older `-mmap` images used for imports. O
 MOTIS pins a nigiri with that fix, drop this patch from the build and keep the
 [offline regression check](../../../docs/data-sources/transit.md#import).
 
+## Walks between stops
+
+`nigiri.walks.patch` is ours (`src/loader/add_walks.cc`), for the import only. At the end of an
+import it copies the default footpaths to nigiri's foot profile (`useRoutedTransfers=true` in
+MOTIS' API, otherwise empty here) and adds walks between stops that nothing links yet, with the
+times in the file `NIGIRI_WALKS`. It lists the pairs it lacks in `NIGIRI_WALKS_WANTED`.
+`import-transit.sh` sets both, `transit-walks.py` asks Valhalla for the list. How it picks the
+pairs, and what it brings and costs:
+[Walks between stops](../../../docs/data-sources/transit.md#walks-between-stops).
+
+The default profile and the timetable's format stay as they are: any 2.11.4 server reads the
+result. Without the patch or its variables an import has no such walks, and MOTIS falls back
+to the default profile. MOTIS can compute routed transfers itself (`osr_footpath`), but only
+with its own street graph, which we don't have (ADR 0012).
+`scripts/ci/smoke-transit-walks.py` checks it on a tiny feed.
+
 ## The same train in two feeds
 
-`nigiri-merge.patch` (import only) changes which copy stays when two feeds have the same train
+`nigiri-merge.patch` changes which copy stays when two feeds have the same train
 (`merge_dupes_inter_src`). nigiri keeps the copy whose days include all of the other's. On equal days,
 and for the common days when each has days of its own, it is usually the one whose feed id comes later in
 the alphabet (MOTIS sorts them). It doesn't look at the copies' boarding rules, so a
@@ -19,10 +35,25 @@ was replaced by SNCF's copy, which forbids it that day.
 
 With the patch a copy can stand for the other one only if passengers can board and alight wherever the
 other one lets them. When each allows something the other doesn't, both stay. Copies with the same
-rules are merged as before, and so are copies within one feed. nigiri's `master` still has the
-old rule (2026-12-23). An image built before this patch has the same name, so rebuild older `-mmap`
-images used for imports. The patch has a test (`loader.merge_inter_src_keeps_boarding`); the image
-build doesn't run it.
+rules are merged as before, and so are copies within one feed. One more rule, for a file added later next to
+the countries' main ones: of two copies that are equally good, the one from a feed named in
+`NIGIRI_MERGE_KEEP` stays (blanks between the ids; `import-transit.sh` names the `required` feeds), on all
+days it has. The times to change at a station come from the file its stop is from, so a Swiss train that moves to the French
+file's stop loses the Swiss ones. Near the French border this keeps connections by bus and train at Basel, and SBB's occupancy
+forecasts, that were lost without it: 18 of 11,469 connections got worse, all for another reason
+(2026-12-24, [the rest](../../../docs/data-sources/transit.md#france-fr)).
+The patch also changes what the server does with delays (`gtfsrt_update.cc`). Of a train that two feeds have
+one copy stays, with its feed's stops. The other feed's updates still found the train, but not its stops when they
+name them by id only (SNCF, ZOU): the train had no delay. Now an update of all stops has them in the train's order, and
+otherwise a stop is the closest of the train's remaining ones. Both only up to 600 m away (as far as two copies' stops may be
+apart). The train keeps its own stop and platform. If both feeds have an update for the train, that of the feed whose copy
+stayed counts, whichever comes first: ZOU's file has stops that SNCF has cancelled. The later one still counts when the other
+feed numbers its stops or cancels the whole train, and between two feeds when a third one's copy stayed.
+An update that numbers its stops, and every update for a feed's own copy, works as before (`rt.merged_copy_update_*`).
+
+nigiri's `master` still has the old rule (2026-12-23). An image built before this patch has the same name, so rebuild older `-mmap`
+images, for imports and on the server. The patch has tests (`loader.merge_inter_src_*`, `rt.merged_copy_update_*`); the image
+build doesn't run them.
 
 ## Memory patches
 
@@ -57,9 +88,8 @@ pages that were never touched show the new file contents). That rule already app
 every other MOTIS file (they're all `mmap`ed). `import-transit.sh` writes into
 `data/transit/build` and swaps in a copy, so the files the server maps are never touched.
 
-When an upstream release includes the memory and ticketing fixes, switch the import
-workflow and server back to the upstream image and remove the image cache, this directory and
-`build-transit-motis.sh`.
+When an upstream release includes the memory and ticketing fixes, the server can go back to the
+upstream image. The import needs its own image as long as it has `nigiri.walks.patch`.
 
 ## Search and realtime patches
 
@@ -170,16 +200,22 @@ Look at this again after changing `raptor.h`: asking for the lower bound at ever
 `nigiri-search.patch` replaces the earlier `nigiri-raptor.patch` (buffers by the number of
 via stops), which had stayed off because mixed requests lost journeys at the usual timeout.
 
-Nigiri's own tests pass with both patches (295, on the CPU; the CUDA code only follows the
+Nigiri's own tests pass with both patches (296, on the CPU; the CUDA code only follows the
 changed types and wasn't compiled). The patches add tests of their own: the lower bounds
 against the full search on 200 random graphs, the prefilled memory, the changed operating
 days, that a search leaves out the stops that became too late (it counts the lines), and
-both searches with the quick search against the range search without it on 200 random timetables.
+both searches with the quick search against the range search without it on 250 random timetables.
 Half of those are busy, with slow and fast lines and walks between the same stops: first versions
 lost journeys only there.
 
-**One intended difference:** with a walk profile other than the default one (`useRoutedTransfers`;
-our server has no such walks) and realtime data, the old search stopped riding a live trip at the
+The quick search is also for the foot profile, which has the [walks between
+stops](#walks-between-stops) that our plans ask for. Half of the random questions use it. On the real
+timetable with 350,000 walks, 254 questions with them (depart at, arrive by, night, a holiday, a
+4-hour window) got the answers of MOTIS without the search patches, in about half the time.
+Wheelchair plans (a profile of their own) don't get the quick search.
+
+**One intended difference:** with a walk profile other than the default one (`useRoutedTransfers`)
+and realtime data, the old search stopped riding a live trip at the
 first stop that it thought had no way to the destination. It judged that by the default walks, so
 it could miss a connection. The new one finds it.
 

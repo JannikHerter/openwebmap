@@ -350,17 +350,16 @@ days. Usable feeds and the size of their `stop_times.txt` (whole files, before t
 
 | Group | Country: feeds, MB of stop times | Sum |
 |---|---|---|
-| today | DE 1, 4,732 · CH and LI 1, 1,768 · NL 1, 1,075 · LU 1, 33 · CZ 3, 199 (Prague, Brno, Plzeň) | 7 feeds, 7.8 GB |
+| today | DE 1, 4,732 · CH and LI 1, 1,768 · NL 1, 1,075 · LU 1, 33 · CZ 3, 199 (Prague, Brno, Plzeň) · FR 376, at most 3,900 _(estimate)_ (without Paris) | 383 feeds, at most 11.7 GB |
 | 1 | SK 1, 46 · HR 1, 128 · BG 1, 62 · RS 3, 109 · LT 1, 87 · LV 2, 6 · IS 1, 29 · CY 7, 44 · SI 1, 13 · AL 1, 28 | 19 feeds, 0.6 GB |
 | 2 | PL 5, 348 · IE 2, 582 · SE 1, 424 · NO 1, 910 | 9 feeds, 2.3 GB |
-| 3 | FR 376, at most 3,900 _(estimate)_ (without Paris) | 376 feeds, 3.9 GB |
-| 4 | ES 13, 635 · IT 11, 839 · PT 3, 1,564 · FI 1, 2,204 | 28 feeds, 5.2 GB |
-| 5 | GB 12, 9,593 (buses) | 12 feeds, 9.6 GB |
+| 3 | ES 13, 635 · IT 11, 839 · PT 3, 1,564 · FI 1, 2,204 | 28 feeds, 5.2 GB |
+| 4 | GB 12, 9,593 (buses) | 12 feeds, 9.6 GB |
 
-- **France is a group of its own:** SNCF's file and those of 375 networks and operators, together less than Germany's one. Each is one more
+- **France:** SNCF's file and those of 375 networks and operators, together less than Germany's one. Each is one more
   download that can fail in the morning. The size is by the 49.4 million rows of 409 files, at 79 bytes each as in the 285 files measured before. 33 of the 409 (Toulouse is the
   biggest) [wait for an answer](data-sources/transit-timetable.md#files-that-wait-for-an-answer) since then.
-  A trial import together with today's four: [France waits in the list](data-sources/transit.md#feeds).
+  A trial import together with today's four: [France](data-sources/transit.md#feeds).
 - **Nothing usable yet**, because of the licence or an account: AT, BE, DK, MC and others (`off` in `scripts/data/transit-feeds.jsonl`).
 - **Coaches across borders** (`eu`: FlixBus, BlaBlaCar Bus, 29 MB) go with any group, or alone: the entry `eu` in `TIMETABLES`. Not in the apps'
   coverage lists, `eu` isn't a country. DELFI's FlixBus and FlixTrain trips are left out from then on, so check that the first import's
@@ -413,9 +412,13 @@ openwebmap.org: 337 GB of disk, of which 323 GB can be used, 16 GB of memory wit
 
 - **Nothing lies there twice but terrain.** The graph is packed while it downloads (`setup-packed-files.sh` of 2026-12-24 or later). Before that,
   35 + 20 GB of plain files lay next to its image: the peak was ~295 GB. The basemap is slimmed while it downloads: before that, the whole one
-  (43.5 GB) lay next to the slim one, and the peak was ~260 GB. On a server that can't pack a download, Europe's graph and
-  bounds arrive plain, there is no room to pack them (55 GB more), and they go live plain: 28 GB more in use, and even more at the next update.
-  So make sure that it can: `scripts/data/packed-files.sh can data/valhalla-next` prints nothing.
+  (43.5 GB) lay next to the slim one, and the peak was ~260 GB. Whether a server can: `scripts/data/packed-files.sh can data/valhalla-next`
+  prints nothing.
+- **A plain graph fits too** (`PACK_GRAPH=0` in `infra/.env`, faster where memory is short). The 48's graph, bounds and `traffic.tar` then take 55.8 GB
+  instead of 29.4, and the graph's moment in `map` 99 GB instead of 73 _(estimate, the graph's part measured)_. With the 10 GB that every step
+  keeps free, the step needs **110 GB free**. On 2026-12-24 the server had 166 before the first update, copies of the older data included (`data/keep`):
+  43 stay free at the tightest moment, 57 once the 48 are in service. That is too little for the next monthly update: delete
+  `data/keep` (69 GB by then) before it, and it has 127, 27 of them left at the tightest moment.
 - **All of Europe fits only with `region-update.sh`,** which takes one part after the other. `monthly-update.sh` stages index, terrain
   and layers as well, and copies the plain graph over: ~330 GB, too much.
 - **The daily timetable** needs ~47 GB more for a few minutes, for Europe: the upload and its checked copy (21 m each) and the image. By itself that is

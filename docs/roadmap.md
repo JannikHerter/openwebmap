@@ -70,7 +70,7 @@
   rebuild; [data-sources/addresses.md](data-sources/addresses.md)) (2026-12-11)
 - France (without its overseas territories), Monaco, Denmark, Czechia and Slovenia: map,
   search, routing, offline regions, forecasts, aerial photos of France, Monaco and Czechia,
-  France's live traffic and fuel prices; no timetables of their own yet but for Prague, Brno and Plzeň
+  France's live traffic and fuel prices; timetables for France without the local transport of Paris, Lyon and Toulouse, and for Prague, Brno and Plzeň, none of their own yet for the others
   ([research/2026-12-next-countries.md](research/2026-12-next-countries.md))
   (2026-12-23, live after the next data rebuild)
 - The rest of Europe, 48 countries in all: map, search, routing and offline regions, live traffic in
@@ -93,8 +93,7 @@ Feature gap analysis and the next batches: [research/2026-11-feature-gap.md](res
   3. Potsdam: traffic state (DATEX II v3.6)
   4. Autobahn GmbH NL Nord: detector speeds on the motorways of Lower Saxony, Bremen,
      Schleswig-Holstein and Hamburg (point detectors, like Meten-in-Vlaanderen)
-- **Traffic**: decode ALERT-C via the open Dutch VILD table (+18k NDW detector sites).
-  Options and order for more flow:
+- **Traffic**: options and order for more flow:
   [research/2026-12-traffic-flow-gap.md](research/2026-12-traffic-flow-gap.md).
 - Predicted speeds for trips planned ahead (depart at / arrive by and scheduled roadworks are
   in, durations are still typical speeds); planned bridge openings (NDW

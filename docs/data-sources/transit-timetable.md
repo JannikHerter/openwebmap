@@ -25,7 +25,7 @@ Before the import, per file
 1. Trips that run on none of the next 60 days (and a week on either side) are left out, unless a
    stay-seated transfer names them. A file with no trip in that time stays whole.
 2. Operators that another file has are left out (`drop_agencies` in the list, or `replaces` in the other
-   file's line). Of a region's collection
+   file's line), or one line of an operator (`replaces_lines`: three trams across the border). Of a region's collection
    only the networks without a usable file of their own are taken, with their stops
    (`only_agencies`).
 3. Trains named ICE, TGV, Eurostar, Nightjet … that the file calls plain rail (`route_type` 2) get
@@ -37,11 +37,17 @@ Before the import, per file
    direction (`trip_headsign`): that column is named `trip_short_name`, and MOTIS shows the last stop.
    FlixBus and BlaBlaCar Bus call their coaches plain buses (`route_type` 3), which are local transport:
    they get the class of a coach (`bus_class`). BlaBlaCar's directions are codes ("NCE" for Nice), so that
-   column gets a name that MOTIS doesn't read (`headsigns`).
+   column gets a name that MOTIS doesn't read (`headsigns`). In every file, a direction that is a code
+   by its shape ("5802", "R462-03-R", "310_1-4_Retour") is left out, and MOTIS shows the last stop.
+   One that names places stays as it is ("7h05 NIORT - LA ROCHELLE").
+   DELFI's file (Germany) calls the long-distance trains of small operators regional (`route_type` 106),
+   all on a line "DRF": they get the class of a long-distance or night train, and their operator's name
+   for a line name.
 4. Stay-seated transfers that link trips in more than 10,000 ways, or in a circle, are left out.
    So are, in files where the list says so (`trip_transfers`), transfers between two single trips:
    MOTIS would apply their time to everybody at the stop. Where such a row is the only link between two
-   stops it stays.
+   stops it stays. In DELFI's file, 180 s to change is a filler for nearly every stop
+   (`filler_transfer`): between poles that only buses call at, at most 72 m apart, it becomes 120 s.
 
 Everything else is copied byte for byte: stops, their names and coordinates, times.
 
@@ -52,7 +58,9 @@ settings that [`import-transit.sh`](../../scripts/data/import-transit.sh) writes
 
 5. **Walks between stops are added**: in one file between stops within 100 m, stops of the same name
    within 500 m and the platforms of a station, each at least 2 min; in two files between stops within
-   300 m.
+   300 m. A second set, which our plans use except with a wheelchair, also has walks of up to 7 min over
+   real streets where they are the best way to change. Their times come from OpenStreetMap's streets
+   ([Walks between stops](transit.md#walks-between-stops)).
 6. **Transfer times are computed anew**, from these walks and the files' own transfers:
    - Every time between two stops is raised to both stops' own change time. That is the smallest one
      the file gives, or 2 min.
@@ -89,7 +97,7 @@ countries, `TRANSIT_ONLY_FEEDS="fr-star fr-tag"` exactly these files. More in
 ## What the ODbL asks
 
 We may use 142 files under the [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/), all published at
-France's national access point, transport.data.gouv.fr. The owner decided that on 2026-12-23: 140 of French networks, once France's timetables are (`TIMETABLES` in `regions.sh`), of which 33
+France's national access point, transport.data.gouv.fr. The owner decided that on 2026-12-23: 140 of French networks, of which 33
 [wait for an answer](#files-that-wait-for-an-answer), and those of [FlixBus and BlaBlaCar
 Bus](#coaches-across-borders). This is our reading of the texts, not legal advice.
 
@@ -116,6 +124,13 @@ Its table says what has to be published again there, and what doesn't:
 | "Ajustement des temps de correspondance" | "Ajout des cheminements piéton géolocalisés pour une correspondance" | **Open**: MOTIS computes all transfer times anew, up or down (6 above). Whether such a computed step counts as an adjustment is a question to the access point. Until it is answered, files with transfers of their own [stay off](#files-that-wait-for-an-answer) |
 
 So other countries' timetables next to the French ones don't come under the ODbL.
+
+**Live data under the ODbL.** SNCF's delays and alerts are part of the [dataset of its
+timetable](https://transport.data.gouv.fr/datasets/horaires-sncf), under the same licence (read 2026-12-24; the page
+names no other licence for the live feeds and no limit of requests). The table above has "Horaires temps réel des
+prochains passages" among what needn't be published again. MOTIS holds them in memory, carries a delay on to
+the stops after it, and replaces them every minute. The credits page names SNCF, the licence and the
+dataset under live data too.
 
 **What we do for it:** the credits page names each publisher with its dataset and links the
 licence. It says that our changes are under the ODbL too, and links this page, which is the

@@ -37,6 +37,1031 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     licence: "CC BY 4.0",
     url: "https://opendata.plzen.eu/public/opendata/detail/187",
   },
+  {
+    name: "COMMUNAUTE DE COMMUNES COEUR DE MAURIENNE ARVAN",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/transport-urbain-3cma-bus",
+  },
+  {
+    name: "Collectivité de Corse",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/gtfs-transport-horaires-des-lignes-de-la-communaute-de-communes-corse-du-sud-a-berlina",
+  },
+  {
+    name: "Communauté de Communes du Sud Corse",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/reseau-a-citadina-porto-vecchio-horaires-theoriques-et-temps-reel",
+  },
+  {
+    name: "Communauté d'agglomération du grand Gueret",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/agglobus",
+  },
+  {
+    name: "Communauté d'Agglomération Gap-Tallard-Durance",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/horaires-theoriques-et-temps-reels-du-reseau-de-transports-lagglo-en-bus-communaute-dagglomeration-gap-tallard-durance",
+  },
+  {
+    name: "JVMALIN",
+    licence: "ODbL 1.0",
+    url: "https://transport.data.gouv.fr/datasets/agglobus-offre-theorique-mobilite-reseau-urbain-de-bourges",
+  },
+  {
+    name: "Open Data Rodez Agglomération",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/transport-du-reseau-urbain-agglobus-et-de-transports-scolaires-gtfs",
+  },
+  {
+    name: "L'agglo Foix-Varilhes",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/reseau-lagglo-bus-de-lagglo-foix-varilhes",
+  },
+  {
+    name: "Syndicat mixte Atoumod",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/base-de-donnees-multimodale-des-reseaux-de-transport-public-normands",
+  },
+  {
+    name: "Oise Mobilité - Syndicat mixte des transports collectifs de l'Oise",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/donnees-theoriques-et-temps-reel-du-reseau-airemob-communaute-de-communes-de-laire-cantilienne",
+  },
+  {
+    name: "Nouvelle-Aquitaine Mobilités",
+    licence: "ODbL 1.0",
+    url: "https://transport.data.gouv.fr/datasets/offre-de-transport-coban",
+  },
+  {
+    name: "ALEO",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/donnees-du-reseau-de-transport-aleo",
+  },
+  {
+    name: "Région des Pays de la Loire",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/arrets-horaires-et-circuits-des-lignes-de-transports-aleop-1",
+  },
+  {
+    name: "Syndicat Mixte du Bassin d'Alès - Réseau Ales'Y",
+    licence: "ODbL 1.0",
+    url: "https://transport.data.gouv.fr/datasets/horaires-theoriques-des-lignes-urbaines-et-interurbaines-sur-le-reseau-alesy-gtfs",
+  },
+  {
+    name: "Communauté d'agglomération Grand Auch Coeur de Gascogne",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/gtfs-reseau-alliance-bus-grand-auch",
+  },
+  {
+    name: "Communauté de Communes du Briançonnais",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/donnees-de-transport-en-commun-reseau-altigo-communaute-de-communes-du-brianconnais-format-gtfs",
+  },
+  {
+    name: "Agglomération Montargoise Et rives du loing",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/offre-de-transports-urbain-du-reseau-amelys-gtfs",
+  },
+  {
+    name: "Ametis",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/ametis",
+  },
+  {
+    name: "Communauté d'Agglomération du Caudrésis et du Catésis",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/gtfs-reseau-arc-en-ciel-secteur-nord-perimetre-caudresis-catesis",
+  },
+  {
+    name: "Communauté Urbaine d'Arras",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/reseau-de-transport-artis",
+  },
+  {
+    name: "Communauté de communes Cluses Arve et Montagne",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/gtfs-rentree",
+  },
+  {
+    name: "Métropole Rouen Normandie",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/donnees-statiques-et-temps-reel-du-reseau-astuce-metropole-rouen-normandie",
+  },
+  {
+    name: "Département de Loire-Atlantique",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/horaires-des-bacs-de-loire-en-loire-atlantique-gtfs",
+  },
+  {
+    name: "Réseau Urbain Bastibus",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/reseau-urbain-villefranche-de-rouergue",
+  },
+  {
+    name: "Réseau beeMob - Transports en commun de l'Agglomération Béziers Méditerranée",
+    licence: "ODbL 1.0",
+    url: "https://transport.data.gouv.fr/datasets/horaires-theoriques-et-temps-reel-du-reseau-de-transports-beemob-beziers-mediterranee",
+  },
+  {
+    name: "Brest métropole",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/horaires-theoriques-et-temps-reel-des-bus-et-tramways-circulant-sur-le-territoire-de-brest-metropole",
+  },
+  {
+    name: "Région Bretagne",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/breizhgo-bateaux",
+  },
+  {
+    name: "Transdev • Pays de la Loire",
+    licence: "ODbL 1.0",
+    url: "https://transport.data.gouv.fr/datasets/reseau-urbain-brevibus",
+  },
+  {
+    name: "Zenbus",
+    licence: "ODbL 1.0",
+    url: "https://transport.data.gouv.fr/datasets/horaires-theoriques-et-temps-reel-du-reseau-buss-saintes-gtfs-gtfs-rt",
+  },
+  {
+    name: "Communauté d'Agglomération du Puy-en-Velay",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/fichier-gtfs-des-transports-scolaires-de-la-communaute-dagglomeration-du-puy-en-velay",
+  },
+  {
+    name: "Grand Autunois Morvan",
+    licence: "ODbL 1.0",
+    url: "https://transport.data.gouv.fr/datasets/arrets-lignes-regulieres-reseau-de-transport-urbain-a-autun",
+  },
+  {
+    name: "COMMUNAUTE D'AGGLOMERATION DES 2 BAIES EN MONTREUILLOIS",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/reseau-ca2bm-a-compter-du-1er-juin-2025",
+  },
+  {
+    name: "Fluo Grand Est",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/fr-200052264-t0001-0000-1",
+  },
+  {
+    name: "Communauté d'Agglomération Hérault Méditerranée",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/gtfs-capbus",
+  },
+  {
+    name: "Communauté d'agglomération Le Cotentin",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/horaires-theoriques-et-en-temps-reel-des-bus-et-autocars-circulant-sur-le-reseau-cap-cotentin",
+  },
+  {
+    name: "Communauté d'Agglomération Royan Atlantique",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/donnees-gtfs-du-reseau-de-transport-public-cara-bus",
+  },
+  {
+    name: "Transdev Chamonix",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/gtfs-reseau-chamonix-mobilite",
+  },
+  {
+    name: "Agglo Pays d'Issoire",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/cherpa-horaires-lignes-regulieres",
+  },
+  {
+    name: "Transports Publics du Choletais",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/horaires-theoriques-reseau-choletbus",
+  },
+  {
+    name: "Valence Romans Mobilités",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/ce-jeu-de-donnees-contient-la-liste-des-arrets-des-horaires-et-des-parcours-theoriques-du-reseau-de-transport-urbain-et-interurbain-de-vrm",
+  },
+  {
+    name: "Le Grand Narbonne Communauté d'Agglomération",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/offre-de-transport-communaute-dagglomeration-le-grand-narbonne",
+  },
+  {
+    name: "CA Luberon Monts de Vaucluse",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/gtfs-reseau-cmonbus",
+  },
+  {
+    name: "CA ANNONAY RHONE AGGLO",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/gtfs-reseau-transport-urbain-coqueligo",
+  },
+  {
+    name: "Communauté d'Agglomération Beaune Côte et Sud",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/offre-de-transport-de-la-c-a-beaune-cote-sud-gtfs",
+  },
+  {
+    name: "Trans-Landes",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/reseau-couralin-grand-dax-1",
+  },
+  {
+    name: "CTS - Compagnie des Transports Strasbourgeois",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/donnees-theoriques-gtfs-et-temps-reel-siri-lite-du-reseau-cts",
+  },
+  {
+    name: "Communauté de Communes Chinon Vienne et Loire",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/reseau-cvlmobilite-plan-de-transport-theorique-ligne-a-format-gtfs",
+  },
+  {
+    name: "Transdev • Bretagne",
+    licence: "ODbL 1.0",
+    url: "https://transport.data.gouv.fr/datasets/reseau-urbain-dinamo",
+  },
+  {
+    name: "DiviaMobilités",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/gtfs-diviamobilites",
+  },
+  {
+    name: "Communauté Urbaine de Dunkerque / Réseau Dk Bus",
+    licence: "ODbL 1.0",
+    url: "https://transport.data.gouv.fr/datasets/offre-de-transports-reseau-dk-bus-de-la-communaute-urbaine-de-dunkerque-gtfs",
+  },
+  {
+    name: "Espace Communautaire Lons Agglomération",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/ecla-lons-agglo-mobilites",
+  },
+  {
+    name: "Communauté d'Agglomération du Grand Villeneuvois",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/elios-transports-urbains-du-grand-villeneuvois",
+  },
+  {
+    name: "ENVIA",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/donnees-statiques-et-temps-reels-reseau-envia",
+  },
+  {
+    name: "RENFE VIAJEROS SOCIEDAD MERCANTIL ESTATAL SA",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/horaires-ave-espagne-france",
+  },
+  {
+    name: "Eurostar",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/eurostar-gtfs-plan-de-transport-et-temps-reel",
+  },
+  {
+    name: "Communauté de communes pays d'Evian - vallée d'Abondance",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/donnees-du-reseau-evad-1",
+  },
+  {
+    name: "EVEOLE",
+    licence: "ODbL 1.0",
+    url: "https://transport.data.gouv.fr/datasets/eveole-douai-reseau-bus-du-syndicat-mixte-des-transports-du-douaisis-smtd",
+  },
+  {
+    name: "évolitY",
+    licence: "ODbL 1.0",
+    url: "https://transport.data.gouv.fr/datasets/evolity-horaires-theoriques-de-transport-public",
+  },
+  {
+    name: "Région Provence-Alpes-Côte-d'Azur",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/lignes-des-reseaux-transport-zou-provence-alpes-cote-d-azur-express-3-3",
+  },
+  {
+    name: "Communauté d'Agglomération de la Région de Château-Thierry",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/gtfs-reseau-fablio-lignes-regulieres",
+  },
+  {
+    name: "Tours Métropole Val de Loire",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/fil-bleu-syndicat-des-mobilites-gtfs-gtfs-rt",
+  },
+  {
+    name: "Filibus - Chartres Métropole Transports",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/reseau-filibus",
+  },
+  {
+    name: "NEMUS (Réseau de transports de Flers Agglo)",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/reseau-nemus",
+  },
+  {
+    name: "Communauté de Communes Haute-Tarentaise",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/funiculaire-des-arcs",
+  },
+  {
+    name: "GRAND BESANCON METROPOLE",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/gtfs-et-siri-du-reseau-ginko-besancon-lignes-urbaines-et-periurbaines",
+  },
+  {
+    name: "Auray Quiberon Terre Atlantique",
+    licence: "ODbL 1.0",
+    url: "https://transport.data.gouv.fr/datasets/reseau-urbain-glazgo",
+  },
+  {
+    name: "Communauté d'agglomération de l'Albigeois",
+    licence: "ODbL 1.0",
+    url: "https://transport.data.gouv.fr/datasets/offre-de-transports-du-grand-albigeois-gtfs",
+  },
+  {
+    name: "Communauté d'Agglomération du Grand Dole",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/reseau-de-transport-du-grand-dole",
+  },
+  {
+    name: "Armor Argoat Mobilité • Guingamp-Paimpol Mobilité",
+    licence: "ODbL 1.0",
+    url: "https://transport.data.gouv.fr/datasets/reseau-urbain-scolaire-guingamp-paimpol-mobilite",
+  },
+  {
+    name: "Pays de Saint Gilles Croix de Vie Agglomération",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/transport-urbain",
+  },
+  {
+    name: "Coeur de Flandre Agglo",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/hop-bus-le-reseau-100-gratuit-du-coeur-de-flandre",
+  },
+  {
+    name: "CHATEAUROUX METROPOLE",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/reseau-de-bus-urbain-horizon",
+  },
+  {
+    name: "Pau Béarn Pyrénées Mobilités",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/fichier-des-donnees-theoriques-du-reseau-idelis-au-format-gtfs",
+  },
+  {
+    name: "Métropole Européenne de Lille",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/ilevia-localisation-des-arrets-bus-metro-et-tram-gtfs",
+  },
+  {
+    name: "La Roche-sur-Yon Agglomération",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/reseau-de-transport-impulsyon-a-la-roche-sur-yon",
+  },
+  {
+    name: "Communauté d'Agglomération du Grand Sénonais INTERCOM",
+    licence: "ODbL 1.0",
+    url: "https://transport.data.gouv.fr/datasets/horaires-du-reseau-de-bus-intercom-3",
+  },
+  {
+    name: "Angers Loire Métropole",
+    licence: "ODbL 1.0",
+    url: "https://transport.data.gouv.fr/datasets/angers-loire-metropole-reseau-irigo-gtfs-gtfs-rt-siri",
+  },
+  {
+    name: "Lorient Agglomération",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/horaires-theoriques-du-reseau-izilo-format-gtfs-de-lorient-agglomeration",
+  },
+  {
+    name: "J'ybus",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/offre-de-transports-jybus-a-rumilly",
+  },
+  {
+    name: "Transdev GMVA Mobilités • Kicéo",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/reseau-urbain-kiceo",
+  },
+  {
+    name: "Communauté d'Agglomération de l'Auxerrois",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/reseau-de-transports-en-commun-de-la-communaute-dagglomeration-de-lauxerrois",
+  },
+  {
+    name: "Réseau de transport en commun Le Havre Seine Métropole LiA",
+    licence: "ODbL 1.0",
+    url: "https://transport.data.gouv.fr/datasets/reseau-de-transport-en-commun-lia-gtfs-siri",
+  },
+  {
+    name: "CA  de CASTRES - MAZAMET",
+    licence: "ODbL 1.0",
+    url: "https://transport.data.gouv.fr/datasets/offre-de-transport-du-reseau-libellus-gtfs",
+  },
+  {
+    name: "Ecov",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/lignes-de-covoiturage-covoitici-pays-nantais",
+  },
+  {
+    name: "Métropole Nice Côte d'Azur",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/donnees-statiques-et-dynamiques-du-reseau-de-transport-lignes-dazur",
+  },
+  {
+    name: "Syndicat Mixte des Mobilités de l'Aire Grenobloise",
+    licence: "ODbL 1.0",
+    url: "https://transport.data.gouv.fr/datasets/horaires-theoriques-des-lignes-m-covoit-ligne-plus",
+  },
+  {
+    name: "Transdev CapAtlantique Mobilités • Lila",
+    licence: "ODbL 1.0",
+    url: "https://transport.data.gouv.fr/datasets/reseau-urbain-scolaire-lila",
+  },
+  {
+    name: "Région Occitanie / Pyrénées Méditerranée",
+    licence: "ODbL 1.0",
+    url: "https://transport.data.gouv.fr/datasets/reseau-lio-occitanie",
+  },
+  {
+    name: "SPL D'UN POINT A L'AUTRE",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/reseau-de-transport-urbain-lisatis",
+  },
+  {
+    name: "Communauté d'Agglomération Gaillac Graulhet",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/reseau-urbain-lislenbus-commune-de-lisle-sur-tarn",
+  },
+  {
+    name: "Lulu en Bus (Ex. Lunéo)",
+    licence: "ODbL 1.0",
+    url: "https://transport.data.gouv.fr/datasets/horaires-theoriques-et-temps-reel-du-reseau-lulu-en-bus-ex-luneo-gtfs-gtfs-rt",
+  },
+  {
+    name: "Communauté d'agglomération Chauny-Tergnier-La Fère",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/gtfs-du-reseau-lyneo",
+  },
+  {
+    name: "Montluçon Communauté",
+    licence: "ODbL 1.0",
+    url: "https://transport.data.gouv.fr/datasets/horaires-theoriques-et-reel-du-reseau-maelis-montlucon-communaute-gtfs",
+  },
+  {
+    name: "Communauté d'agglomération du Boulonnais",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/horaires-theoriques-et-temps-reel-du-reseau-de-transport-marineo",
+  },
+  {
+    name: "Brittany Ferries",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/horaires-des-traversees-brittany-ferries",
+  },
+  {
+    name: "Corsica Ferries",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/programme-des-rotations-corsica-ferries",
+  },
+  {
+    name: "Transdev SMA Mobilités • MAT",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/reseau-urbain-mat",
+  },
+  {
+    name: "Eurométropole de Metz",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/fichiers-gtfs-eurometropole-de-metz",
+  },
+  {
+    name: "Métropole d'Aix-Marseille-Provence",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/reseaux-de-transports-en-commun-de-la-metropole-daix-marseille-provence-et-des-bouches-du-rhone",
+  },
+  {
+    name: "Communauté de communes de Millau Grands Causses",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/fiches-horaires-reseau-urbain-mio-ccmillaugrandscausses",
+  },
+  {
+    name: "Métropole Toulon Provence Méditerranée",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/reseau-de-transport-urbain-de-la-metropole-toulon-provence-mediterranee",
+  },
+  {
+    name: "Région Bourgogne-Franche-Comté",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/reseau-de-transport-interurbain-mobigo-en-bourgogne-franche-comte",
+  },
+  {
+    name: "STGA - réseau Möbius",
+    licence: "ODbL 1.0",
+    url: "https://transport.data.gouv.fr/datasets/horaires-theoriques-et-temps-reel-reseau-mobius",
+  },
+  {
+    name: "VICHY COMMUNAUTE",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/mobivie-reseau-urbain-vichy-communaute",
+  },
+  {
+    name: "monRéZO",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/arrets-horaires-et-parcours-theoriques-du-reseau-monrezo-cucm-gtfs-1",
+  },
+  {
+    name: "Communauté d'agglomération Les Sorgues du Comtat",
+    licence: "ODbL 1.0",
+    url: "https://transport.data.gouv.fr/datasets/reseau-de-transport-monten-bus",
+  },
+  {
+    name: "Société d'économie Mixte des Transports Montalbanais",
+    licence: "ODbL 1.0",
+    url: "https://transport.data.gouv.fr/datasets/gtfs-de-la-societe-de-transport-urbain-du-grand-montauban-semtm",
+  },
+  {
+    name: "Montélibus",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/horaires-montelibus",
+  },
+  {
+    name: "Réseau moova - Communauté d'Agglomération de Vesoul",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/horaires-theoriques-du-reseau-moova-communaute-dagglomeration-de-vesoul-gtfs",
+  },
+  {
+    name: "Communauté d'Agglomération Provence Verte",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/reseau-transport-mouv-enbus-agglomeration-provence-verte",
+  },
+  {
+    name: "Communauté d'Agglomération du Pays de Saint-Omer",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/transports-en-commun-audomarois-1",
+  },
+  {
+    name: "Alliance Atlantique",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/gtfs-move-vendome",
+  },
+  {
+    name: "Communauté d'Agglomération du Pays Ajaccien",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/information-sur-les-transports-en-commun",
+  },
+  {
+    name: "Nantes Métropole",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/reseau-de-transports-collectifs-naolib",
+  },
+  {
+    name: "TRENITALIA FRANCE",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/horaires-des-trains-trenitalia-france",
+  },
+  {
+    name: "LOIRE FOREZ AGGLOMERATION",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/navettes-de-loire-forez-agglomeration",
+  },
+  {
+    name: "Flibco.com",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/flibco-lille-airport-gtfs",
+  },
+  {
+    name: "Communauté de Communes des Montagnes du Giffre",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/les-navettes-du-giffre-horaires-hiver-2023-2024",
+  },
+  {
+    name: "UNION DES BATELIERS ARCACHONNAIS",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/uba-horaires-navettes-maritimes",
+  },
+  {
+    name: "Communauté de Communes de l'Ouest Vosgien",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/horaires-theoriques-du-reseau-neobus-communaute-de-communes-de-louest-vosgien-gtfs",
+  },
+  {
+    name: "Transdev • Centre-Val de Loire",
+    licence: "ODbL 1.0",
+    url: "https://transport.data.gouv.fr/datasets/reseau-urbain-nosbus",
+  },
+  {
+    name: "de l'Oust à Brocéliande communauté",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/ligne-de-bus-obc",
+  },
+  {
+    name: "Communauté d'Agglomération Lunel Agglo",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/offre-de-transport-du-reseau-ole-lunel-agglo-gtfs-gtfs-rt-netex",
+  },
+  {
+    name: "Région des Pays de la Loire",
+    licence: "ODbL 1.0",
+    url: "https://transport.data.gouv.fr/datasets/lignes-arrets-et-horaires-theorique-du-reseau-de-transport-gtfs-et-netex-les-sables-dolonne-agglomeration",
+  },
+  {
+    name: "Ondéa - COMPAGNIE DE TRANSPORT DU LAC DU BOURGET-CTLB",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/ctlb-donnees-theoriques-et-rt-aix-les-bains-lac-du-bourget",
+  },
+  {
+    name: "Grand Avignon",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/reseau-orizo-grand-avignon",
+  },
+  {
+    name: "Communauté de Communes Coeur du Var",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/ozcar-navette-intercommunale",
+  },
+  {
+    name: "Palmbus",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/horaires-theoriques-et-temps-reel-gtfs-gtfs-rt-du-reseau-palmbus-cannes-pays-de-lerins",
+  },
+  {
+    name: "Communauté de Communes Cœur de Loire",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/donnees-du-reseau-de-bus-papillon-a-cosne-cours-sur-loire",
+  },
+  {
+    name: "COMMUNAUTE DE COMMUNES DES PORTES EURELIENNES D'ILE DE FRANCE",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/ligne-reguliere-du-parc-dactivites-du-val-drouette-pem",
+  },
+  {
+    name: "PASTEL",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/bus-pastel-saint-quentin",
+  },
+  {
+    name: "Communauté de Communes du Pays des Écrins",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/transports-en-commun-pays-des-ecrins",
+  },
+  {
+    name: "Le Grand Charolais",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/bus-plm",
+  },
+  {
+    name: "Région Bretagne",
+    licence: "ODbL 1.0",
+    url: "https://transport.data.gouv.fr/datasets/finistair-region-bretagne",
+  },
+  {
+    name: "Quimper Bretagne Occidentale",
+    licence: "ODbL 1.0",
+    url: "https://transport.data.gouv.fr/datasets/horaires-theoriques-et-du-reseau-de-transports-qub-transports-urbains-de-quimper-bretagne-occidentale",
+  },
+  {
+    name: "REDON Agglomération",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/reseau-urbain-de-redon-agglomeration",
+  },
+  {
+    name: "REDON Agglomération",
+    licence: "ODbL 1.0",
+    url: "https://transport.data.gouv.fr/datasets/transport-scolaire-redon-agglomeration-format-gtfs",
+  },
+  {
+    name: "Intercom Bernay Terres de Normandie",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/reseau-transport-urbain-de-bernay",
+  },
+  {
+    name: "Estérel Côte d'Azur Agglomération",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/reseau-transport-urbain-le-bus",
+  },
+  {
+    name: "Transdev • Normandie",
+    licence: "ODbL 1.0",
+    url: "https://transport.data.gouv.fr/datasets/reseau-urbain-caux-seine-mobilite-rezobus",
+  },
+  {
+    name: "Keolis RIOM",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/horaires-rlv-mobilites",
+  },
+  {
+    name: "Carcassonne Agglo",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/reseau-rtca",
+  },
+  {
+    name: "Communauté d'agglomération Porte de l'Isère",
+    licence: "ODbL 1.0",
+    url: "https://transport.data.gouv.fr/datasets/reseau-ruban",
+  },
+  {
+    name: "Grand Bourg Agglomération",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/rubis-grand-bourg-mobilites-offre-de-transport-theorique-et-temps-reel",
+  },
+  {
+    name: "Sankéo",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/gtfs-sankeo",
+  },
+  {
+    name: "Syndicat intercommunal des Transports Urbains Soissonnais",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/transport-scolaire-scoltus",
+  },
+  {
+    name: "Sète Agglopole Méditerranée",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/reseau-bus-sete-agglopole-mobilite",
+  },
+  {
+    name: "SETRAM",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/gtfs-du-reseau-des-transports-bus-et-tramway-setram-circulant-sur-le-territoire-le-mans-metropole",
+  },
+  {
+    name: "Sibra",
+    licence: "ODbL 1.0",
+    url: "https://transport.data.gouv.fr/datasets/offre-de-transports-sibra-a-annecy-gtfs",
+  },
+  {
+    name: "Communauté d'agglomération du Pays de Grasse",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/lignes-regulieres-de-transports-sillages-en-pays-de-grasse-urbain-et-scolaire",
+  },
+  {
+    name: "Syndicat Intercommunal des Transports urbains de l’Agglomération du Calaisis",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/horaires-theoriques-et-temps-reel-aux-formats-gtfs-et-gtfs-rt-du-reseau-sitac",
+  },
+  {
+    name: "SNCF",
+    licence: "ODbL 1.0",
+    url: "https://transport.data.gouv.fr/datasets/horaires-sncf",
+  },
+  {
+    name: "STAR",
+    licence: "ODbL 1.0",
+    url: "https://transport.data.gouv.fr/datasets/versions-des-horaires-theoriques-des-lignes-de-bus-et-de-metro-du-reseau-star-dans-les-formats-gtfs-et-netex-ainsi-que-les-urls-dacces-au-gtfs-rt-1",
+  },
+  {
+    name: "Thonon Agglomération",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/thonon-agglomeration-donnees-gtfs",
+  },
+  {
+    name: "Saint-Etienne Métropole",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/horaires-du-reseau-stas",
+  },
+  {
+    name: "STIBUS",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/lot-gtfs-stibus",
+  },
+  {
+    name: "Agglomération Sud Sainte Baume",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/transport-urbain-sud-sainte-baume",
+  },
+  {
+    name: "Transdev Fougères • SURF",
+    licence: "ODbL 1.0",
+    url: "https://transport.data.gouv.fr/datasets/reseau-urbain-surf",
+  },
+  {
+    name: "Grand Chambéry",
+    licence: "ODbL 1.0",
+    url: "https://transport.data.gouv.fr/datasets/arrets-et-horaires-theoriques-bus-temps-reel",
+  },
+  {
+    name: "Communauté d'Agglomération Privas Centre Ardèche",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/reseau-urbain-interurbain-et-scolaire-de-la-communaute-dagglomeration-privas-centre-ardeche",
+  },
+  {
+    name: "Clermont Auvergne Métropole",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/syndicat-mixte-des-transports-en-commun-de-lagglomeration-clermontoise-smtc-ac-reseau-t2c-gtfs-gtfs-rt",
+  },
+  {
+    name: "Communauté d'Agglomération Annemasse - les Voirons Agglomération",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/offre-de-transports-reseau-tac-annemasse-agglo",
+  },
+  {
+    name: "Transdev Var",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/le-taco-1",
+  },
+  {
+    name: "Intercom de la Vire au Noireau",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/tiva-a-la-demande-service-de-transport-a-la-demande-intercom-de-la-vire-au-noireau-2025-2026",
+  },
+  {
+    name: "TADAO",
+    licence: "ODbL 1.0",
+    url: "https://transport.data.gouv.fr/datasets/gtfs-tadao",
+  },
+  {
+    name: "Montpellier Méditerranée Métropole",
+    licence: "ODbL 1.0",
+    url: "https://transport.data.gouv.fr/datasets/offre-de-transport-tam-en-temps-reel-gtfs-rt-urbain-et-suburbain",
+  },
+  {
+    name: "Communauté d'Agglomération de Nevers",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/versions-des-horaires-theoriques-des-lignes-du-reseau-de-bus-au-format-gtfs",
+  },
+  {
+    name: "Tango",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/offre-de-transport-du-reseau-tango-de-nimes-metropole-gtfs-gtfs-rt",
+  },
+  {
+    name: "Orléans Métropole",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/gtfs-netex-et-gtfs-rt-reseau-tao-orleans-metropole",
+  },
+  {
+    name: "TBK - Réseau de transports publics de Quimperlé",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/tbk-offre-theorique-et-temps-reel-du-reseau-de-transports-du-pays-de-quimperle",
+  },
+  {
+    name: "Bordeaux Métropole",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/offres-de-services-bus-tram-et-scolaire-au-format-gtfs-netex-gtfs-rt-siri-lite",
+  },
+  {
+    name: "TCAT - Transports en Commun de l'Agglomération Troyenne",
+    licence: "ODbL 1.0",
+    url: "https://transport.data.gouv.fr/datasets/donnees-tcat-troyes-champagne-metropole-1",
+  },
+  {
+    name: "Communauté de Communes du Pays d'Orange en Provence",
+    licence: "ODbL 1.0",
+    url: "https://transport.data.gouv.fr/datasets/transport-en-commun-de-la-ville-dorange-ccpop-1",
+  },
+  {
+    name: "Dracénie Provence Verdon agglomération",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/reseau-tedbus-lignes-regulieres-dracenie-provence-verdon-agglomeration",
+  },
+  {
+    name: "Loopi, Mobilité Touristique",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/telecabine-eau-dolle-express-allemond-oz",
+  },
+  {
+    name: "Tempo Bus",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/agen-gtfs-urbain",
+  },
+  {
+    name: "Transport du Grand Longwy",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/horaires-theoriques-du-reseau-tgl",
+  },
+  {
+    name: "TLP Mobilités",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/horaires-theoriques-du-reseau-tarbes-lourdes-tlp-mobilites-gtfs",
+  },
+  {
+    name: "Terre de Provence Agglomération",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/donnees-gtfs-reseau-topaz",
+  },
+  {
+    name: "Tout'enbus",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/donnees-theoriques-et-temps-reel",
+  },
+  {
+    name: "Durance Luberon Verdon Agglomération",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/reseau-de-transport-en-commun-trans-agglo-de-dlva",
+  },
+  {
+    name: "Communauté d'Agglomération Ventoux Comtat Venaissin",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/reseau-de-transport-transcove-de-la-communaute-dagglomeration-ventoux-comtat-venaissin",
+  },
+  {
+    name: "COMMUNAUTE D'AGGLOMERATION GRAND SUD CARAIBE",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/donnee-statistiques-transport",
+  },
+  {
+    name: "Transp'Or - Pays de l'Or Agglomération",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/offre-transport-en-commun-du-reseau-transpor-gtfs",
+  },
+  {
+    name: "Syndicat Intercommunal de Mobilité et d'Organisation Urbaine du Valenciennois",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/simouv-horaires-theoriques-format-gtfs-et-temps-reel-format-siri-transvilles-valenciennes",
+  },
+  {
+    name: "Mâconnais Beaujolais Agglomération",
+    licence: "ODbL 1.0",
+    url: "https://transport.data.gouv.fr/datasets/offre-de-transport-du-reseau-trema-gtfs",
+  },
+  {
+    name: "Saint-Brieuc Armor Agglomération",
+    licence: "ODbL 1.0",
+    url: "https://transport.data.gouv.fr/datasets/gtfs-du-reseau-de-transports-publics-de-saint-brieuc-armor-agglomeration",
+  },
+  {
+    name: "DECAZEVILLE COMMUNAUTE",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/transport-urbain-du-bassin",
+  },
+  {
+    name: "Communauté d'Agglomération de Cambrai",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/donnees-gtfs-reseau-tuc-communaute-dagglomeration-de-cambrai",
+  },
+  {
+    name: "PROVENCE-ALPES-AGGLOMERATION",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/reseau-de-transport-urbains-dignois",
+  },
+  {
+    name: "LAVAL Agglomération",
+    licence: "ODbL 1.0",
+    url: "https://transport.data.gouv.fr/datasets/offre-de-transport-du-reseau-de-laval-agglomeration-gtfs",
+  },
+  {
+    name: "Communauté d'Agglomération du Pays de Laon",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/horaires-theoriques-du-reseau-urbain-de-laon-tul-gtfs",
+  },
+  {
+    name: "Communauté d'Agglomération du Nord Grande-Terre",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/reseau-transport-urbain-du-nord-grande-terre-1",
+  },
+  {
+    name: "Syndicat des Mobilités Pays Basque-Adour",
+    licence: "ODbL 1.0",
+    url: "https://transport.data.gouv.fr/datasets/offre-transport-du-reseau-txik-txak",
+  },
+  {
+    name: "AGGLOMERATION DU GARD RHODANIEN",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/donnees-transport-2024",
+  },
+  {
+    name: "Vienne Condrieu Agglomération",
+    licence: "ODbL 1.0",
+    url: "https://transport.data.gouv.fr/datasets/reseau-lva",
+  },
+  {
+    name: "Communauté de communes de Serre-Ponçon",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/reseau-vai-embrun",
+  },
+  {
+    name: "Communauté d'Agglomération de Bastia",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/via-bastia-1",
+  },
+  {
+    name: "Transdev Vierzon Mobilités • Le Vib",
+    licence: "ODbL 1.0",
+    url: "https://transport.data.gouv.fr/datasets/reseau-urbain-le-vib",
+  },
+  {
+    name: "Communauté de communes Retz-en-Valois",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/donnees-de-mobilite",
+  },
+  {
+    name: "Grand Poitiers Open Data",
+    licence: "ODbL 1.0",
+    url: "https://transport.data.gouv.fr/datasets/mobilite-offre-de-transport-du-reseau-bus-gtfs-gtfs-rt",
+  },
+  {
+    name: "Saint-Nazaire agglo - La CARENE",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/yceo-arrets-horaires-et-lignes-urbaines-et-scolaires-gtfs-1",
+  },
+  {
+    name: "Trans-Landes",
+    licence: "ODbL 1.0",
+    url: "https://transport.data.gouv.fr/datasets/reseau-yego-macs",
+  },
+  {
+    name: "Keolis Menton Riviera",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/horaires-reseau-zest",
+  },
+  {
+    name: "Le Grand Chalon",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/reseauzoom-horaires-theoriques",
+  },
 ];
 
 /** The publishers of their delays and alerts, whose licence can be another one. */
@@ -50,5 +1075,430 @@ export const REALTIME: Array<{ name: string; licence: string; url: string }> = [
     name: "OpenOV",
     licence: "CC0",
     url: "https://gtfs.openov.nl/LICENSE.TXT",
+  },
+  {
+    name: "Communauté de Communes du Sud Corse",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/reseau-a-citadina-porto-vecchio-horaires-theoriques-et-temps-reel",
+  },
+  {
+    name: "Communauté d'Agglomération Gap-Tallard-Durance",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/horaires-theoriques-et-temps-reels-du-reseau-de-transports-lagglo-en-bus-communaute-dagglomeration-gap-tallard-durance",
+  },
+  {
+    name: "Oise Mobilité - Syndicat mixte des transports collectifs de l'Oise",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/donnees-theoriques-et-temps-reel-du-reseau-airemob-communaute-de-communes-de-laire-cantilienne",
+  },
+  {
+    name: "ALEO",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/donnees-du-reseau-de-transport-aleo",
+  },
+  {
+    name: "Région des Pays de la Loire",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/arrets-horaires-et-circuits-des-lignes-de-transports-aleop-1",
+  },
+  {
+    name: "Communauté d'agglomération Grand Auch Coeur de Gascogne",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/gtfs-reseau-alliance-bus-grand-auch",
+  },
+  {
+    name: "Ametis",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/ametis",
+  },
+  {
+    name: "Communauté Urbaine d'Arras",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/reseau-de-transport-artis",
+  },
+  {
+    name: "Syndicat mixte Atoumod",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/astrobus-lisieux-normandie",
+  },
+  {
+    name: "Métropole Rouen Normandie",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/donnees-statiques-et-temps-reel-du-reseau-astuce-metropole-rouen-normandie",
+  },
+  {
+    name: "Brest métropole",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/horaires-theoriques-et-temps-reel-des-bus-et-tramways-circulant-sur-le-territoire-de-brest-metropole",
+  },
+  {
+    name: "Région Bretagne",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/breizhgo-car",
+  },
+  {
+    name: "Communauté d'Agglomération Hérault Méditerranée",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/gtfs-capbus",
+  },
+  {
+    name: "Communauté d'agglomération Le Cotentin",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/horaires-theoriques-et-en-temps-reel-des-bus-et-autocars-circulant-sur-le-reseau-cap-cotentin",
+  },
+  {
+    name: "Transdev Chamonix",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/gtfs-reseau-chamonix-mobilite",
+  },
+  {
+    name: "Agglo Pays d'Issoire",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/cherpa-horaires-lignes-regulieres",
+  },
+  {
+    name: "Valence Romans Mobilités",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/ce-jeu-de-donnees-contient-la-liste-des-arrets-des-horaires-et-des-parcours-theoriques-du-reseau-de-transport-urbain-et-interurbain-de-vrm",
+  },
+  {
+    name: "Le Grand Narbonne Communauté d'Agglomération",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/offre-de-transport-communaute-dagglomeration-le-grand-narbonne",
+  },
+  {
+    name: "CA Luberon Monts de Vaucluse",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/gtfs-reseau-cmonbus",
+  },
+  {
+    name: "Fluo Grand Est",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/fr-200052264-t0027-0000-1",
+  },
+  {
+    name: "Communauté d'Agglomération Beaune Côte et Sud",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/offre-de-transport-de-la-c-a-beaune-cote-sud-gtfs",
+  },
+  {
+    name: "Communauté de Communes Chinon Vienne et Loire",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/reseau-cvlmobilite-plan-de-transport-theorique-ligne-a-format-gtfs",
+  },
+  {
+    name: "DiviaMobilités",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/gtfs-diviamobilites",
+  },
+  {
+    name: "ENVIA",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/donnees-statiques-et-temps-reels-reseau-envia",
+  },
+  {
+    name: "RENFE VIAJEROS SOCIEDAD MERCANTIL ESTATAL SA",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/horaires-ave-espagne-france",
+  },
+  {
+    name: "Eurostar",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/eurostar-gtfs-plan-de-transport-et-temps-reel",
+  },
+  {
+    name: "Communauté de communes pays d'Evian - vallée d'Abondance",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/donnees-du-reseau-evad-1",
+  },
+  {
+    name: "Région Provence-Alpes-Côte-d'Azur",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/lignes-des-reseaux-transport-zou-provence-alpes-cote-d-azur-express-3-3",
+  },
+  {
+    name: "Tours Métropole Val de Loire",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/fil-bleu-syndicat-des-mobilites-gtfs-gtfs-rt",
+  },
+  {
+    name: "NEMUS (Réseau de transports de Flers Agglo)",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/reseau-nemus",
+  },
+  {
+    name: "Communauté d'Agglomération du Grand Dole",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/reseau-de-transport-du-grand-dole",
+  },
+  {
+    name: "Coeur de Flandre Agglo",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/hop-bus-le-reseau-100-gratuit-du-coeur-de-flandre",
+  },
+  {
+    name: "Métropole Européenne de Lille",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/ilevia-localisation-des-arrets-bus-metro-et-tram-gtfs",
+  },
+  {
+    name: "La Roche-sur-Yon Agglomération",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/reseau-de-transport-impulsyon-a-la-roche-sur-yon",
+  },
+  {
+    name: "Lorient Agglomération",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/horaires-theoriques-du-reseau-izilo-format-gtfs-de-lorient-agglomeration",
+  },
+  {
+    name: "J'ybus",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/offre-de-transports-jybus-a-rumilly",
+  },
+  {
+    name: "Transdev GMVA Mobilités • Kicéo",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/reseau-urbain-kiceo",
+  },
+  {
+    name: "Communauté d'Agglomération de l'Auxerrois",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/reseau-de-transports-en-commun-de-la-communaute-dagglomeration-de-lauxerrois",
+  },
+  {
+    name: "Métropole Nice Côte d'Azur",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/donnees-statiques-et-dynamiques-du-reseau-de-transport-lignes-dazur",
+  },
+  {
+    name: "SPL D'UN POINT A L'AUTRE",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/reseau-de-transport-urbain-lisatis",
+  },
+  {
+    name: "Communauté d'agglomération du Boulonnais",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/horaires-theoriques-et-temps-reel-du-reseau-de-transport-marineo",
+  },
+  {
+    name: "Transdev SMA Mobilités • MAT",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/reseau-urbain-mat",
+  },
+  {
+    name: "Eurométropole de Metz",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/fichiers-gtfs-eurometropole-de-metz",
+  },
+  {
+    name: "Métropole Toulon Provence Méditerranée",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/reseau-de-transport-urbain-de-la-metropole-toulon-provence-mediterranee",
+  },
+  {
+    name: "VICHY COMMUNAUTE",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/mobivie-reseau-urbain-vichy-communaute",
+  },
+  {
+    name: "Montélibus",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/horaires-montelibus",
+  },
+  {
+    name: "Réseau moova - Communauté d'Agglomération de Vesoul",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/horaires-theoriques-du-reseau-moova-communaute-dagglomeration-de-vesoul-gtfs",
+  },
+  {
+    name: "Communauté d'Agglomération du Pays de Saint-Omer",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/transports-en-commun-audomarois-1",
+  },
+  {
+    name: "Alliance Atlantique",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/gtfs-move-vendome",
+  },
+  {
+    name: "Nantes Métropole",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/reseau-de-transports-collectifs-naolib",
+  },
+  {
+    name: "TRENITALIA FRANCE",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/horaires-des-trains-trenitalia-france",
+  },
+  {
+    name: "Communauté de Communes Haute-Tarentaise",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/navettes-tignes",
+  },
+  {
+    name: "Communauté d'Agglomération Lunel Agglo",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/offre-de-transport-du-reseau-ole-lunel-agglo-gtfs-gtfs-rt-netex",
+  },
+  {
+    name: "Ondéa - COMPAGNIE DE TRANSPORT DU LAC DU BOURGET-CTLB",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/ctlb-donnees-theoriques-et-rt-aix-les-bains-lac-du-bourget",
+  },
+  {
+    name: "Grand Avignon",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/reseau-orizo-grand-avignon",
+  },
+  {
+    name: "Communauté de Communes Coeur du Var",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/ozcar-navette-intercommunale",
+  },
+  {
+    name: "Palmbus",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/horaires-theoriques-et-temps-reel-gtfs-gtfs-rt-du-reseau-palmbus-cannes-pays-de-lerins",
+  },
+  {
+    name: "Communauté de Communes Cœur de Loire",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/donnees-du-reseau-de-bus-papillon-a-cosne-cours-sur-loire",
+  },
+  {
+    name: "Communauté de Communes du Pays des Écrins",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/transports-en-commun-pays-des-ecrins",
+  },
+  {
+    name: "Intercom Bernay Terres de Normandie",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/reseau-transport-urbain-de-bernay",
+  },
+  {
+    name: "Estérel Côte d'Azur Agglomération",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/reseau-transport-urbain-le-bus",
+  },
+  {
+    name: "Keolis RIOM",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/horaires-rlv-mobilites",
+  },
+  {
+    name: "Carcassonne Agglo",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/reseau-rtca",
+  },
+  {
+    name: "Grand Bourg Agglomération",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/rubis-grand-bourg-mobilites-offre-de-transport-theorique-et-temps-reel",
+  },
+  {
+    name: "Sankéo",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/gtfs-sankeo",
+  },
+  {
+    name: "Sète Agglopole Méditerranée",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/reseau-bus-sete-agglopole-mobilite",
+  },
+  {
+    name: "SETRAM",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/gtfs-du-reseau-des-transports-bus-et-tramway-setram-circulant-sur-le-territoire-le-mans-metropole",
+  },
+  {
+    name: "Syndicat Intercommunal des Transports urbains de l’Agglomération du Calaisis",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/horaires-theoriques-et-temps-reel-aux-formats-gtfs-et-gtfs-rt-du-reseau-sitac",
+  },
+  {
+    name: "SNCF",
+    licence: "ODbL 1.0",
+    url: "https://transport.data.gouv.fr/datasets/horaires-sncf",
+  },
+  {
+    name: "Saint-Etienne Métropole",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/horaires-du-reseau-stas",
+  },
+  {
+    name: "Clermont Auvergne Métropole",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/syndicat-mixte-des-transports-en-commun-de-lagglomeration-clermontoise-smtc-ac-reseau-t2c-gtfs-gtfs-rt",
+  },
+  {
+    name: "Communauté d'Agglomération Annemasse - les Voirons Agglomération",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/offre-de-transports-reseau-tac-annemasse-agglo",
+  },
+  {
+    name: "Transdev Var",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/le-taco-1",
+  },
+  {
+    name: "Tango",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/offre-de-transport-du-reseau-tango-de-nimes-metropole-gtfs-gtfs-rt",
+  },
+  {
+    name: "Orléans Métropole",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/gtfs-netex-et-gtfs-rt-reseau-tao-orleans-metropole",
+  },
+  {
+    name: "TBK - Réseau de transports publics de Quimperlé",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/tbk-offre-theorique-et-temps-reel-du-reseau-de-transports-du-pays-de-quimperle",
+  },
+  {
+    name: "Dracénie Provence Verdon agglomération",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/reseau-tedbus-lignes-regulieres-dracenie-provence-verdon-agglomeration",
+  },
+  {
+    name: "Tempo Bus",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/agen-gtfs-urbain",
+  },
+  {
+    name: "Transport du Grand Longwy",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/horaires-theoriques-du-reseau-tgl",
+  },
+  {
+    name: "TLP Mobilités",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/horaires-theoriques-du-reseau-tarbes-lourdes-tlp-mobilites-gtfs",
+  },
+  {
+    name: "Tout'enbus",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/donnees-theoriques-et-temps-reel",
+  },
+  {
+    name: "Transp'Or - Pays de l'Or Agglomération",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/offre-transport-en-commun-du-reseau-transpor-gtfs",
+  },
+  {
+    name: "Syndicat Intercommunal de Mobilité et d'Organisation Urbaine du Valenciennois",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/simouv-horaires-theoriques-format-gtfs-et-temps-reel-format-siri-transvilles-valenciennes",
+  },
+  {
+    name: "AGGLOMERATION DU GARD RHODANIEN",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/donnees-transport-2024",
+  },
+  {
+    name: "Keolis Menton Riviera",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/horaires-reseau-zest",
   },
 ];

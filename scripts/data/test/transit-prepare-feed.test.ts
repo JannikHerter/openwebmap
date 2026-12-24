@@ -100,6 +100,27 @@ describe("transit-prepare-feed.py", () => {
     expect(existsSync(join(dir, "out.part"))).toBe(false);
   });
 
+  it("classes and names DELFI's long-distance trains without a line (DRF) by their operator", () => {
+    const head =
+      '"route_id","agency_id","route_short_name","route_long_name","route_type","route_color"\n';
+    const same =
+      '"r3",3,"DRB","",106,""\n' + // the regional ones
+      '"r4",1,"RE1","",106,""\n' +
+      '"r5",1,"DRF","",3,""\n'; // a bus
+    const log = run(
+      feed({
+        ...FILES,
+        "agency.txt": '"agency_id","agency_name"\n1,"European Sleeper"\n2,"WESTbahn"\n3,"Molli"\n',
+        "routes.txt": `${head}"r1",1,"DRF","",106,""\n"r2",2,"DRF","",106,""\n${same}"r6",9,"DRF","",106,""\n`,
+      }),
+    );
+    expect(log).toContain("3 routes classed as long-distance: DRF, European Sleeper, WESTbahn");
+    // (r6's operator isn't in agency.txt: it keeps its name)
+    expect(out("routes.txt")).toBe(
+      `${head}r1,1,European Sleeper,,105,\nr2,2,WESTbahn,,102,\n${same}r6,9,DRF,,102,\n`,
+    );
+  });
+
   it("keeps only the trips with a day in the window (± 7 days), their rows byte for byte", () => {
     const zip = feed(FILES);
     const log = run(zip, "--first-day", "2026-12-10", "--days", "10");
@@ -334,6 +355,57 @@ describe("transit-prepare-feed.py", () => {
     expect(log).toContain("trips.txt: 4 of 7 rows run in the imported days");
   });
 
+  it("shortens a filler time to change between bus poles close together, and nothing else", () => {
+    const head =
+      "from_stop_id,to_stop_id,transfer_type,min_transfer_time,from_route_id,to_route_id\n";
+    // b1, b2: two poles of a bus stop (45 m apart), b3 230 m on; r1: a platform with a bus pole's
+    // distance to b1 (its train doesn't run in the window); m: buses and a tram; x: not in stops
+    const row = (a: string, b: string, s = "180", rest = ",") => `"${a}","${b}",2,${s},${rest}\n`;
+    const short = [
+      ["b1", "b1"],
+      ["b1", "b2"],
+      ["b2", "b1"],
+    ] as const;
+    const others =
+      row("b1", "b3") + // too far for a minute's walk
+      row("b1", "r1") + // to the train
+      row("r1", "r1") +
+      row("m", "m") +
+      row("b1", "x") +
+      row("b3", "b3", "300") + // a time of its own
+      row("b2", "b2", "180", "bus,bus") + // for certain lines
+      '"b2","b2",1,,,\n'; // a guaranteed change
+    const files = {
+      "routes.txt":
+        "route_id,route_short_name,route_type\nbus,1,3\ncoach,2,715\ntrain,RE,106\ntram,3,0\n",
+      "calendar.txt": FILES["calendar.txt"],
+      "trips.txt":
+        "route_id,service_id,trip_id\nbus,now,t1\ncoach,now,t2\ntrain,later,t3\ntram,now,t4\n",
+      "stop_times.txt":
+        "trip_id,stop_headsign,stop_id\n" +
+        't1,"a, b","b1"\nt1,,"b3"\nt1,,"m"\nt2,,"b2"\nt3,"a, b","r1"\nt4,,"m"\n',
+      "stops.txt":
+        "stop_id,stop_lat,stop_lon\n" +
+        "b1,50,7\nb2,50.0004,7\nb3,50.0025,7\nr1,50.0003,7\nm,50.1,7\n",
+      "transfers.txt": head + short.map(([a, b]) => row(a, b)).join("") + others,
+    };
+    const zip = feed(files);
+    const changed = `${head + short.map(([a, b]) => `${a},${b},2,120,,\n`).join("")}${others}`;
+    const window = ["--first-day", "2026-12-10", "--days", "10"];
+    expect(run(zip, ...window, "--filler-transfer", "180")).toContain(
+      "3 changes between buses take 120 s instead of the filler 180",
+    );
+    expect(out("transfers.txt")).toBe(changed);
+    expect(out("stop_times.txt")).not.toContain("t3");
+    // the same without a window, whose stop times are copied whole
+    run(zip, "--filler-transfer", "180");
+    expect(out("transfers.txt")).toBe(changed);
+    expect(out("stop_times.txt")).toBe(files["stop_times.txt"]);
+    // only for the feeds it is asked for
+    run(zip, ...window);
+    expect(out("transfers.txt")).toBe(files["transfers.txt"]);
+  });
+
   it("gives the files the same times again for the same download and window (MOTIS hashes them)", () => {
     const zip = feed(FILES);
     const times = () =>
@@ -389,6 +461,20 @@ describe("transit-prepare-feed.py", () => {
     rmSync(join(dir, "out"), { recursive: true });
     run(zip, "--drop-agency", "Flixbus GmbH", "--first-day", "2026-12-10", "--days", "10");
     expect(out("trips.txt")).toContain("r2,now,t2");
+    // one line of an operator, not another operator's of that name
+    rmSync(join(dir, "out"), { recursive: true });
+    run(
+      zip,
+      "--drop-line",
+      "FLX@FlixBus",
+      "--drop-line",
+      "1@FlixBus",
+      "--first-day",
+      "2026-12-10",
+      "--days",
+      "10",
+    );
+    expect(out("trips.txt")).toBe("route_id,service_id,trip_id\nr1,now,t1\n");
   });
 
   it("imports only the named operators of a collection", () => {
@@ -484,6 +570,25 @@ describe("transit-prepare-feed.py", () => {
     );
   });
 
+  it("empties the colours of white lines, which GTFS means by no colour", () => {
+    const routes = (rows: string[]) =>
+      `route_id,route_short_name,route_type,route_color,route_text_color\n${rows.join("\n")}`;
+    const zip = feed({
+      ...FILES,
+      "routes.txt": routes([
+        "r1,1,0,ffffff,000000",
+        'r2,"2, a",3,#FFFFFF,007f7f',
+        "r3,3,3,fffffe,000000",
+        "r4,4,3,,FFFFFF",
+        "r5,5,3,FFFFFF,000000", // no line break at the end
+      ]),
+    });
+    expect(run(zip)).toContain("3 white lines");
+    expect(out("routes.txt")).toBe(
+      routes(["r1,1,0,,", 'r2,"2, a",3,,', "r3,3,3,fffffe,000000", "r4,4,3,,FFFFFF", "r5,5,3,,"]),
+    );
+  });
+
   it("classes SNCF's trains by the product in their stop ids", () => {
     const products = {
       t1: "Train TER",
@@ -541,13 +646,42 @@ describe("transit-prepare-feed.py", () => {
   it.each([
     ["SNCF's headsigns are train numbers: the column gets that name", "sncf", "23376", true],
     ["one says where the train goes: the column stays", "sncf", "Paris Est", false],
-    ["another publisher's numbers can be anything: they stay", "101", "23376", false],
+    ["another publisher's numbers aren't known to be the trains'", "101", "Paris Est", false],
   ])("%s", (_, railClass, headsign, renamed) => {
     const trips = `route_id,service_id,trip_id,trip_headsign\nr1,now,t1,105241\nr2,now,t3,${headsign}\n`;
     const log = run(feed({ ...FILES, "trips.txt": trips }), "--rail-class", railClass);
     expect(out("trips.txt")).toBe(
-      renamed ? trips.replace("trip_headsign", "trip_short_name") : trips,
+      renamed
+        ? trips.replace("trip_headsign", "trip_short_name")
+        : railClass === "sncf"
+          ? trips
+          : trips.replace("105241", ""),
     );
     expect(log.includes("trip_headsign stays")).toBe(railClass === "sncf" && !renamed);
+  });
+
+  it("leaves out headsigns that are codes, and MOTIS shows the last stop", () => {
+    const codes = ["5802", "R462-03-R", "S1-1 7h49 13", "310_1-4_Retour", "HLP_L6_S_FDS_ALLER_1"];
+    const places = [
+      "Lyon",
+      "7h05 NIORT - LA ROCHELLE",
+      "112S01A_1 - POITIERS - CHATELLERAULT",
+      "1704 - Terminal Roulier",
+      "Eu",
+      "HÍ",
+      "Place Darche Mercy-E1S",
+      "100 Vjetori",
+      "ZI SUD_4TILLEULS",
+      "Gare Quai A1",
+      '"St-Denis, ""Mairie"" 2"',
+      "Аэропорт 2",
+      "",
+    ];
+    const trips = (signs: string[]) =>
+      `route_id,service_id,trip_id,trip_headsign,block_id\n${signs.map((s, i) => `r1,now,t${i},${s},b\n`).join("")}`;
+    const zip = feed({ ...FILES, "trips.txt": trips([...codes, ...places]) });
+    const log = run(zip);
+    expect(out("trips.txt")).toBe(trips([...codes.map(() => ""), ...places]));
+    expect(log).toContain(`${codes.length} trips have a code as headsign`);
   });
 });

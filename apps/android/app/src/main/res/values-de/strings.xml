@@ -12,6 +12,10 @@
         <item>Kartenstil von OpenWebMap</item>
         <item>Routenberechnung mit Valhalla</item>
     </string-array>
+    <string name="aboutTerrainTitle">Relief und Höhenlinien</string>
+    <string name="aboutTerrainMerged">Höhenmodelle vieler Stellen, von Mapterhorn zusammengeführt und von OpenWebMap verändert (gröbere Höhen)</string>
+    <string name="aboutTerrainLiability">Die Organisationen, die kraft Gesetzes oder durch Übertragung für das Copernicus-Programm zuständig sind, übernehmen keinerlei Haftung für jegliche Nutzung des Copernicus WorldDEM-30.</string>
+    <string name="aboutTerrainSources">Alle Herausgeber und Lizenzen der Höhendaten</string>
     <string name="aboutImageryTitle">Luft- und Satellitenbilder</string>
     <string name="attrAerial">Luftbilder der staatlichen Vermessungsverwaltungen</string>
     <string name="attrImagery">Satellitenbild – Europäische Union, enthält veränderte Copernicus-Sentinel-Daten (%1$d)</string>
@@ -365,6 +369,14 @@
     <string name="start">Starten</string>
     <string name="startSimulated">Start (simuliert)</string>
     <string name="stayOn">Sitzen bleiben</string>
+    <string name="recommendedConnection">Empfohlen</string>
+    <string name="riskyChange">Knapper Umstieg in %1$s (%2$s): Wenn Sie ihn verpassen, kommen Sie %3$s später an.</string>
+    <string name="riskyLastChange">Knapper Umstieg in %1$s (%2$s): Wenn Sie ihn verpassen, gibt es innerhalb eines Tages keine andere Verbindung.</string>
+    <string name="ifMissedLater">Falls Sie %1$s verpassen: Ankunft %2$s, %3$s später</string>
+    <string name="ifMissedOnTime">Falls Sie %1$s verpassen: Mit einer anderen Verbindung sind Sie trotzdem um %2$s da</string>
+    <string name="ifMissedNone">Falls Sie %1$s verpassen: keine andere Verbindung innerhalb eines Tages</string>
+    <string name="ifMissedMidnight">Keine spätere Verbindung kommt noch vor Mitternacht an.</string>
+    <string name="ifMissedLongDistance">Ist eine Verspätung oder ein Ausfall der Grund, dürfen Sie dann auch mit einem reinen Nahverkehrsticket wie dem Deutschlandticket mit IC oder ICE weiterfahren: Fahrkarte kaufen und bis zu 120 € erstatten lassen.</string>
     <string name="stepFree">Stufenlos</string>
     <string name="regionalOnly">Nur Nahverkehr</string>
     <string name="fewerTransfers">Weniger Umstiege</string>
@@ -531,7 +543,7 @@
     <string name="bikeRoad">Rennrad</string>
     <string name="bikeMountain">Mountainbike</string>
     <string name="bikeEbike">E-Bike (Pedelec)</string>
-    <string name="wheelchairRoute">Rollstuhlgerechte Route</string>
+    <string name="wheelchairAvoidSteps">Rollstuhl: Stufen vermeiden</string>
     <string name="walkTypeWalk">Spaziergang</string>
     <string name="walkTypeHike">Wanderung</string>
     <string name="hikeDifficulty">Schwierigste Wege</string>
@@ -553,7 +565,9 @@
     <string name="routeShortHike">Der Weg dorthin ist vielleicht schwieriger, als deine Wandergrenze erlaubt.</string>
     <string name="hikeDifficultyParts">Schwierigkeit (SAC-Skala)</string>
     <string name="wheelchairSteps">Kein stufenloser Weg gefunden: diese Route hat Stufen oder eine Rolltreppe.</string>
+    <string name="wheelchairUnchecked">Bordsteine, Breite und Steigung sind nicht geprüft: Teile dieses Weges können mit dem Rollstuhl unpassierbar sein.</string>
     <string name="wheelchairStepsShort">Diese Route hat Stufen oder eine Rolltreppe</string>
+    <string name="wheelchairUncheckedShort">Bordsteine, Breite, Steigung ungeprüft</string>
     <string name="motorwaySpeed">Tempo auf Autobahnen ohne Tempolimit (km/h)</string>
     <string name="cyclingSpeed">Fahrradtempo (km/h)</string>
     <string name="walkingSpeed">Gehtempo (km/h)</string>

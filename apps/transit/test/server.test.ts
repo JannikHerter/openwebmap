@@ -29,12 +29,24 @@ describe("server", () => {
   it("names the publishers with a plan", async () => {
     const answer = await (await plan(app(), "1.1.1.1")).json();
     const { credits } = answer as { credits: TransitCredits };
-    expect(credits.realtime).toContainEqual(
-      expect.objectContaining({ name: "DELFI e.V.", licence: "CC BY-SA 4.0" }),
-    );
     // all of the timetables' publishers, however many there are
     expect(credits.page).toBe("/api/transit/v1/credits");
     expect(parseTransitCredits(credits)).toEqual(credits);
+  });
+
+  it("names trains by their number on departure boards", async () => {
+    const train = { mode: "HIGHSPEED_RAIL", displayName: "601A", tripShortName: "6607" };
+    const motis = new FakeMotis([], () => ({ direct: [], itineraries: [] })).asMotis();
+    motis.stopTimes = async () => ({ stopTimes: [{ ...train, place: {} }] }) as never;
+    const a = createApp({
+      motis,
+      valhalla: new FakeValhalla([]),
+      maxPrePostS: 1800,
+      maxDirectS: 7200,
+      limits: { plans: new RateLimiter(2, 0.001), sharing: new RateLimiter(1, 0.001) },
+    });
+    const board = await (await a.request("/api/v6/stoptimes?stopId=x")).json();
+    expect(board).toMatchObject({ stopTimes: [{ displayName: "TGV 6607" }] });
   });
 
   it("answers 400 for places that aren't coordinates, and only GET plans", async () => {

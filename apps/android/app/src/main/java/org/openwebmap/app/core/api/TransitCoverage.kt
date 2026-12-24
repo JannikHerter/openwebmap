@@ -4,10 +4,10 @@ import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.countryAt
 
 /** Timetable feeds are independent of road imports. The Swiss feed covers Liechtenstein too. */
-private val TIMETABLES = setOf("de", "nl", "lu", "ch", "li", "cz")
+private val TIMETABLES = setOf("de", "nl", "lu", "ch", "li", "cz", "fr")
 
 /** Of those, the ones where the open timetables are only some regions' and cities'. */
-private val PARTLY = setOf("cz")
+private val PARTLY = setOf("cz", "fr")
 
 /*
  * Port of apps/web/src/transit/coverage.ts. The country of the first waypoint without local timetables.

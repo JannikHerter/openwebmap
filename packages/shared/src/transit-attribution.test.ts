@@ -21,9 +21,9 @@ it("reads what a server sends", () => {
 });
 
 it("names whose alerts these are when the server is from before that list", () => {
-  expect(parseTransitCredits({ timetables: [SNCF] })?.realtime).toContainEqual(
-    expect.objectContaining({ name: "DELFI e.V.", licence: "CC BY-SA 4.0" }),
-  );
+  // (the app's own list: empty while there are too many for a line, then the page names them)
+  const { realtime } = parseTransitCredits({ timetables: [SNCF] }) ?? {};
+  expect(realtime).toBe(TRANSIT_CREDITS.realtime);
 });
 
 it("keeps a name without a usable address or licence, and drops what isn't a name", () => {

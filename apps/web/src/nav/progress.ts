@@ -1,5 +1,12 @@
 import type { Route } from "../directions/valhalla.ts";
-import { cumulative, distanceM, type LngLat, type Snap, snapToLine } from "../lib/geo.ts";
+import {
+  cumulative,
+  distanceM,
+  type LngLat,
+  pointAlong,
+  type Snap,
+  snapToLine,
+} from "../lib/geo.ts";
 import type { Place } from "../search/photon.ts";
 
 /** Within this of a stop counts as having reached it. */
@@ -46,6 +53,10 @@ export function snapAhead(
   turnsAlongM: Array<number | undefined> = [],
   /** Distances already measured along this shape, reused between position fixes. */
   cum?: number[],
+  /** How many of these stops are reached: the way back from them may be the car's. */
+  reached = 0,
+  /** Set by `snapAhead` itself: not beyond here (see `comesBack`). */
+  limitM = Number.POSITIVE_INFINITY,
 ): Snap | undefined {
   if (lastAlongM === undefined) return snapToLine(shape, p);
   // (from as far before a stop as it counts as reached: 40 m, but not from before the middle
@@ -66,7 +77,7 @@ export function snapAhead(
   // (to where that stop's reach begins: the way back from it counts once the car got there)
   const untilM =
     next === undefined
-      ? Number.POSITIVE_INFINITY
+      ? limitM
       : next - Math.min(STOP_REACHED_M, Math.max(0, (next - (known[at] ?? 0)) / 2));
   const heading = near ? headingDeg : undefined;
   // a step back costs more only there too: elsewhere a car that turns round 45 m short of a
@@ -123,12 +134,44 @@ export function snapAhead(
     }
     along += segM;
   }
-  if (best && best.distanceM <= maxDistanceM) return best;
-  // nothing near in the window: the whole line, but near a stop not beyond the next one's
-  // reach (a car turned round early, after a gap, is off the route then, not past a stop it
-  // never got to)
-  const anywhere = snapToLine(shape, p);
-  return anywhere && anywhere.alongM > untilM ? (best ?? anywhere) : anywhere;
+  if (!best || best.distanceM > maxDistanceM) {
+    // nothing near in the window: the whole line, but near a stop not beyond the next one's
+    // reach (a car turned round early, after a gap, is off the route then, not past a stop it
+    // never got to)
+    const anywhere = snapToLine(shape, p);
+    if (!anywhere || anywhere.alongM <= untilM || !best) best = anywhere;
+  }
+  if (!best || near || Number.isFinite(limitM)) return best;
+  const stop = turnsAlongM.slice(reached).find((t) => t !== undefined && t > lastAlongM);
+  if (stop === undefined || !comesBack(shape, cum ?? cumulative(shape), lastAlongM, stop, best))
+    return best;
+  const limit = Math.max(lastAlongM, stop - STOP_REACHED_M);
+  return snapAhead(
+    shape,
+    p,
+    lastAlongM,
+    maxDistanceM,
+    headingDeg,
+    turnsAlongM,
+    cum,
+    reached,
+    limit,
+  );
+}
+
+/**
+ * Whether the route, from the stop ahead to `to`, comes back past the last spot. A car there
+ * got there from the last spot, not by way of the stop: it turned back before it, or drives
+ * away from it behind the start of a new route.
+ */
+function comesBack(shape: LngLat[], cum: number[], lastAlongM: number, stopM: number, to: Snap) {
+  if (to.alongM <= stopM) return false;
+  const last = pointAlong(shape, cum, lastAlongM).point;
+  // (also on the other carriageway; and less than to the stop, so that a road straight on
+  // past the stop doesn't count)
+  const nearM = Math.min(STOP_REACHED_M, distanceM(last, pointAlong(shape, cum, stopM).point) / 2);
+  const back = snapToLine(shape.slice(0, to.index + 2), last, 0, stopM);
+  return back !== undefined && back.distanceM <= nearM && to.alongM >= back.alongM - nearM;
 }
 
 /**
