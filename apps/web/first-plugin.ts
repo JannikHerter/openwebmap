@@ -73,20 +73,30 @@ export function firstMap(): Plugin {
           .join(" ");
         const css = await readFile(local("src/first/first.css"), "utf8");
         const small = css.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\s+/g, " ");
-        // The app's styles behind it: a script waits for those before it
-        const styles: string[] = [];
-        return html
-          .replace(/\s*<link rel="stylesheet"[^>]*>/g, (link) => {
-            styles.push(link.trim());
-            return "";
-          })
+        // The app's files wait in a template: a slow line brings the map first (app.ts). Not on
+        // the dev server, whose scripts depend on their order.
+        const tags: string[] = [];
+        const rest = ctx.server
+          ? html
+          : html.replace(
+              /\s*<(?:script type="module"[^>]*><\/script>|link rel="(?:owm-)?modulepreload"[^>]*>|link rel="stylesheet"[^>]*>)/g,
+              (tag) => {
+                tags.push(tag.trim());
+                return "";
+              },
+            );
+        const app = tags.length
+          ? `<template id="first-app">${tags.join("")}</template>` +
+            // where the inline scripts are blocked
+            `<script type="module" src="/first-app.js" fetchpriority="low"></script>`
+          : "";
+        return rest
           .replace("</head>", () => `<style>${small}</style></head>`)
           .replace(
             "<!--first-map-->",
             () =>
-              `<script>${code}</script>` +
-              `<script type="text/plain" id="first-data">${data}</script><script>${GIVE}</script>` +
-              styles.join(""),
+              `${app}<script>${code}</script>` +
+              `<script type="text/plain" id="first-data">${data}</script><script>${GIVE}</script>`,
           );
       },
     },

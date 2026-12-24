@@ -11,6 +11,7 @@ import {
   type Source,
   zxyToTileId,
 } from "pmtiles";
+import { firstMap } from "../first/started.ts";
 import { savesData } from "../lib/http.ts";
 
 /**
@@ -120,9 +121,10 @@ export class RangeSource implements Source {
       return { ...prefix, data: prefix.data.slice(offset, offset + length) };
     }
     const key = rangeUrl(this.url, offset, length);
-    const early = initialRanges.get(this.url);
+    // the start map has it, or the startup worker
+    const early = firstMap()?.ranges.get(key) ?? initialRanges.get(this.url)?.take(key);
     if (early && !this.mustReload) {
-      const result = await early.take(key);
+      const result = await early;
       signal?.throwIfAborted();
       if (result && !this.mustReload && (offset === 0 || (etag && result.etag === etag))) {
         if (offset === 0) this.prefix = result;

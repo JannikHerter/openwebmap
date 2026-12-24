@@ -142,6 +142,7 @@ describe("languages that aren't in the list of app files", () => {
   const release2 = {
     "/": release("new"),
     "/manifest.webmanifest": "",
+    "/first-app.js": "",
     "/icon.svg": "",
     "/icon-192.png": "",
     "/assets/index-new.js": "",
@@ -176,6 +177,7 @@ describe("languages that aren't in the list of app files", () => {
 describe("the service worker's install", () => {
   const complete = {
     "/manifest.webmanifest": "",
+    "/first-app.js": "",
     "/icon.svg": "",
     "/icon-192.png": "",
     "/": page("new"),
@@ -199,7 +201,12 @@ describe("the service worker's install", () => {
       ["owm-area-1", new MemoryCache()],
     ]);
   }
-  const shared = { "/manifest.webmanifest": "", "/icon.svg": "", "/icon-192.png": "" };
+  const shared = {
+    "/first-app.js": "",
+    "/manifest.webmanifest": "",
+    "/icon.svg": "",
+    "/icon-192.png": "",
+  };
   const cachedPage = async (caches: Map<string, MemoryCache>) =>
     (await caches.get(SHELL)?.match("/"))?.text();
 

@@ -114,6 +114,7 @@ if node -e '
 else
   echo "FAIL / blocks its inline scripts: $policy"; fail=1
 fi
+check /first-app.js
 # the map style's sprite, served from the app; a missing sheet is a 404, not the page
 sprite="$(cd "$DIST" && echo map-sprites/*)"
 for f in light dark light@2x dark@2x; do check "/$sprite/$f.json"; check "/$sprite/$f.png"; done

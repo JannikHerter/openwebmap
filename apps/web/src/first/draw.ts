@@ -108,8 +108,8 @@ export class Drawing {
     return evaluate(this.layers[0]?.look["background-color"], 0, { type: 0, props: {} }) as string;
   }
 
-  /** `filterZoom`: what the style's filters see, the tile's own zoom unless it covers several. */
-  add(bytes: Uint8Array, z: number, x: number, y: number, filterZoom = z): void {
+  /** Returns the tile's size in the world's square. `filterZoom`: what the style's filters see, the tile's own zoom unless it covers several. */
+  add(bytes: Uint8Array, z: number, x: number, y: number, filterZoom = z): number {
     const source = readTile(bytes);
     const size = 1 / 2 ** z;
     const tile: Tile = {
@@ -136,6 +136,7 @@ export class Drawing {
         });
     }
     this.tiles.push(tile);
+    return size;
   }
 
   private labelsOf(

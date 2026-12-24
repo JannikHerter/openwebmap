@@ -7,8 +7,12 @@
 import { type Box, type Camera, type Drawing, WORLD } from "./draw.ts";
 import { ROOM } from "./gestures.ts";
 
-/** `sparing`: the room only when a finger needs it. */
-export function sheetOn(drawing: Drawing, screen: HTMLElement, sparing: boolean) {
+/**
+ * `room`, around the screen: drawn in idle time, only when a finger needs it, or at once. That is
+ * for tiles: most of a tile's cost is the same for any part of it, and only those on the screen are
+ * there.
+ */
+export function sheetOn(drawing: Drawing, screen: HTMLElement, room: "idle" | "finger" | "now") {
   const canvas = document.createElement("canvas");
   const context = canvas.getContext("2d", { alpha: false }) as CanvasRenderingContext2D;
   let stopped = false;
@@ -29,15 +33,15 @@ export function sheetOn(drawing: Drawing, screen: HTMLElement, sparing: boolean)
       part,
     );
   const visible = (): Box => {
-    const room = Math.floor(ROOM * devicePixelRatio);
-    return [room, room, canvas.width - room, canvas.height - room];
+    const edge = Math.floor(ROOM * devicePixelRatio);
+    return [edge, edge, canvas.width - edge, canvas.height - edge];
   };
   /** One part per task: a tap or a key gets in between. What is on the screen comes first. */
   const next = () => {
     cancel();
     if (!missing.length || stopped) return;
     const urgent = missing.findIndex((part) => !isEmpty(overlap(part, visible())));
-    if (sparing && !hurried && urgent < 0) return;
+    if (room === "finger" && !hurried && urgent < 0) return;
     cancel = whenIdle(
       () => {
         paint(missing.splice(Math.max(urgent, 0), 1)[0] as Box);
@@ -88,6 +92,7 @@ export function sheetOn(drawing: Drawing, screen: HTMLElement, sparing: boolean)
         [canvas.width, canvas.height] = [width, height];
       drawn = { ...middle };
       missing = [];
+      if (room === "now") return paint([0, 0, width, height]);
       const [left, top, right, bottom] = visible();
       paint([left, top, right, bottom]);
       later([
@@ -96,6 +101,17 @@ export function sheetOn(drawing: Drawing, screen: HTMLElement, sparing: boolean)
         [0, 0, left, height],
         [right, 0, width, height],
       ]);
+    },
+    /** More of the map is there, in this part of the world's square. */
+    refresh(x: number, y: number, size: number) {
+      if (!drawn || stopped) return;
+      const world = WORLD(drawn.zoom) * devicePixelRatio;
+      const left = (x - drawn.x) * world + canvas.width / 2;
+      const top = (y - drawn.y) * world + canvas.height / 2;
+      // rounded as in `Drawing`: a pixel more would draw the tile beside it again
+      const tile = [left, top, left + size * world, top + size * world].map(Math.round) as Box;
+      const inside = overlap(tile, [0, 0, canvas.width, canvas.height]);
+      if (!isEmpty(inside)) paint(inside);
     },
     /** Until the next `draw`: what is drawn, larger by `scale` around a point of the canvas. */
     stretch(scale: number, x: number, y: number) {
