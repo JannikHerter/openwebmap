@@ -42,6 +42,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "owm-ffi"
+version = "0.1.0"
+dependencies = [
+ "owm-store",
+]
+
+[[package]]
 name = "owm-graph"
 version = "0.1.0"
 

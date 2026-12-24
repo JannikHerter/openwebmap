@@ -54,9 +54,20 @@ pub fn drive<J: Job>(
     gap: u64,
     mut read: impl FnMut(Range) -> Option<Vec<u8>>,
 ) -> Option<(J::Out, Traffic)> {
+    let id = store.begin();
+    let result = run(store, job, gap, &mut read);
+    store.end(id);
+    result
+}
+
+fn run<J: Job>(
+    store: &Store,
+    job: &mut J,
+    gap: u64,
+    read: &mut impl FnMut(Range) -> Option<Vec<u8>>,
+) -> Option<(J::Out, Traffic)> {
     let mut t = Traffic::default();
     let mut loaded: HashSet<(PackId, u64)> = HashSet::new();
-    store.begin();
     loop {
         match job.step(store) {
             Step::Done(out) => return Some((out, t)),
