@@ -262,6 +262,7 @@ class MarkerDrawing {
     let icon = marker.getIcon() as string | IconLike | null | undefined;
     if (typeof icon === "string") icon = icon ? { url: icon } : undefined;
     let labelAt: Px = { x: 0, y: -25 };
+    let ink = "#000";
     let anchor: Px = { x: 0, y: -PIN_SIZE.height };
 
     if (icon && icon.path !== undefined && icon.path !== null) {
@@ -286,6 +287,8 @@ class MarkerDrawing {
       body.append(image);
     } else {
       const look = (icon?.url && standIn(icon.url)) || { color: PIN_COLOR };
+      // (the API's black is made for a lighter pin)
+      if (look.color === PIN_COLOR) ink = "#fff";
       const img = doc.createElement("img");
       const size = icon?.scaledSize ?? icon?.size ?? PIN_SIZE;
       // (the stand-in keeps our pin's proportions in the size the site made room for)
@@ -310,7 +313,7 @@ class MarkerDrawing {
       el.style.cssText = "position:absolute";
       el.style.left = `${labelAt.x}px`;
       el.style.top = `${labelAt.y}px`;
-      el.style.color = label.color ?? "#000";
+      el.style.color = label.color ?? ink;
       el.style.fontSize = label.fontSize ?? "14px";
       el.style.fontWeight = label.fontWeight ?? "400";
       el.style.fontFamily = label.fontFamily ?? "Roboto, Arial, sans-serif";

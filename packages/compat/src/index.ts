@@ -1,4 +1,4 @@
-import { env } from "./base/env.ts";
+import { env, tell } from "./base/env.ts";
 import { reportAsync } from "./base/event.ts";
 import { type CreateEngine, provideEngine } from "./map/engine.ts";
 import { importLibrary, maps } from "./namespace.ts";
@@ -29,10 +29,12 @@ function start() {
     return module.createEngine;
   });
 
-  const w = window as unknown as { google?: { maps?: object } };
+  const w = window as unknown as { google?: { maps?: { Map?: unknown } } };
   w.google ??= {};
-  // (a loader may have put its own `importLibrary` there to fetch this script: ours takes over)
-  w.google.maps = Object.assign(w.google.maps ?? {}, maps, { importLibrary });
+  // A page may include the script twice, or still have the other one: the first stays, whole.
+  // (A loader may have put its own `importLibrary` there to fetch this script: ours takes over.)
+  if (w.google.maps?.Map) tell("google.maps is there already: this script changes nothing");
+  else w.google.maps = Object.assign(w.google.maps ?? {}, maps, { importLibrary });
 
   const callback = params.get("callback");
   if (!callback) return;

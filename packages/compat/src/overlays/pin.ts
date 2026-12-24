@@ -5,7 +5,8 @@
 
 const NS = "http://www.w3.org/2000/svg";
 
-export const PIN_COLOR = "#d6453d";
+/** OpenWebMap's green. */
+export const PIN_COLOR = "#15803d";
 
 export interface PinLook {
   color: string;
@@ -19,22 +20,26 @@ export interface PinLook {
 const attr = (v: string) =>
   v.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-/** 26 × 38, the tip at the bottom centre. */
+/**
+ * 26 × 38, the tip at the bottom centre: where sites expect a marker's place and its click. A disc
+ * on a needle in our own colour, on purpose no drop shape and not red: that pin is Google's
+ * (docs/research/2026-12-open-platform-law.md, section 3).
+ */
 export const PIN_SIZE = { width: 26, height: 38 };
 
 export function pinSvg(look: PinLook): string {
-  const border = look.border ?? "rgba(0,0,0,.35)";
+  const border = look.border ?? "#fff";
   const inside = look.text
     ? `<text x="13" y="17.500" text-anchor="middle" font-family="Roboto,Arial,sans-serif" font-size="13" font-weight="500" fill="${attr(look.textColor ?? "#fff")}">${attr(look.text)}</text>`
-    : `<circle cx="13" cy="13" r="4.500" fill="${attr(look.glyph ?? "rgba(0,0,0,.45)")}"/>`;
-  return `<svg xmlns="${NS}" width="26" height="38" viewBox="0 0 26 38"><path d="M13 37.200C12 30 1 22.500 1 13a12 12 0 0 1 24 0c0 9.500-11 17-12 24.200z" fill="${attr(look.color)}" stroke="${attr(border)}"/>${inside}</svg>`;
+    : `<circle cx="13" cy="13" r="4.500" fill="${attr(look.glyph ?? "#fff")}"/>`;
+  return `<svg xmlns="${NS}" width="26" height="38" viewBox="0 0 26 38"><path d="M13 37 9 23.200a11 11 0 1 1 8 0z" fill="${attr(look.color)}" stroke="rgba(0,0,0,.4)" stroke-width="2" stroke-linejoin="round"/><path d="M13 36.500 9 23.200a11 11 0 1 1 8 0z" fill="${attr(look.color)}" stroke="${attr(border)}" stroke-width="1" stroke-linejoin="round"/>${inside}</svg>`;
 }
 
 export const svgUrl = (svg: string) => `data:image/svg+xml,${encodeURIComponent(svg)}`;
 
 /** Colour names of the well-known marker pictures. */
 const NAMED: Record<string, string> = {
-  red: PIN_COLOR,
+  red: "#d6453d",
   blue: "#3f6fd8",
   green: "#2f9e4f",
   yellow: "#e8b923",
