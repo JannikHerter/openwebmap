@@ -35,7 +35,7 @@ jobs:
           if [[ -f kept.tar ]]; then tar -xf kept.tar; fi
           # the same timetable twice: without and with realtime (the big files are links)
           mkdir w/rt-server; cp -al w/new w/rt-dir; rm w/rt-dir/config.yml w/rt-dir/config-rt.yml; cp w/new/config-rt.yml w/rt-dir/
-          mv w/rt w/rt-server/feeds; mv w/rt-dir w/rt; python3 -I trial/withrt.py w/rt trial/odbl-rt.json
+          mv w/rt w/rt-server/feeds; mv w/rt-dir w/rt; python3 -I trial/withrt.py w/rt trial/odbl-rt.json || python3 -I trial/withrt.py w/rt
           cat w/new/config.yml | sed -n '/^limits/,$p' >out/config.txt; ls -la w/new >>out/config.txt; lscpu | grep Model | tee out/summary.txt; df -h / | tail -1
           npm i -g pnpm@12 >/dev/null 2>&1; pnpm install --frozen-lockfile >/dev/null
           IFS=' ' read -r -a svcs <<<"$SVCS"

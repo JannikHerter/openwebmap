@@ -1,0 +1,151 @@
+{
+ "fr-agglobus": [
+  "https://proxy.transport.data.gouv.fr/resource/agglobus-bourges-gtfs-rt-trip-update",
+  "https://proxy.transport.data.gouv.fr/resource/agglobus-bourges-gtfs-rt-alerts"
+ ],
+ "fr-alesy": [
+  "https://alesy.plateforme-2cloud.com/api/gtfsrt/2.0/tripupdates/ALESY-6574-4401-7572/bin"
+ ],
+ "fr-beemob": [
+  "https://feed-beemob-beziers.ratpdev.com/GTFS-RT_tripUpdate/gtfs-rt.bin"
+ ],
+ "fr-brevibus": [
+  "https://pysae.com/api/v2/groups/brevibus/gtfs-rt"
+ ],
+ "fr-buss": [
+  "https://zenbus.net/gtfs/rt/poll.proto?dataset=buss-cdasaintes"
+ ],
+ "fr-distribus-2": [
+  "http://h21.hanoverdisplays.com:52320/api-1.0/gtfs-rt/trip-updates"
+ ],
+ "fr-dk": [
+  "https://gtfs.bus-tracker.fr/gtfs-rt/dunkerque/"
+ ],
+ "fr-figeac": [
+  "https://zenbus.net/gtfs/rt/poll.proto?dataset=figeac"
+ ],
+ "fr-glazgo": [
+  "https://api.pysae.com/api/v4/groups/glazgo/gtfs-rt"
+ ],
+ "fr-guingamp-paimpol-mobilite": [
+  "https://proxy.transport.data.gouv.fr/resource/axeo-guingamp-gtfs-rt-trip-update"
+ ],
+ "fr-illygo": [
+  "https://pysae.com/api/v2/groups/illygo/gtfs-rt"
+ ],
+ "fr-irigo": [
+  "https://notify.ratpdev.com/api/networks/RD%20ANGERS/alerts/gtfsrt",
+  "https://ara-api.enroute.mobi/irigo/gtfs/trip-updates"
+ ],
+ "fr-lia": [
+  "https://opendata.transports-lia.fr/gtfs-rt/Alert.pb",
+  "https://opendata.transports-lia.fr/gtfs-rt/TripUpdate.pb",
+  "https://gtfs.bus-tracker.fr/gtfs-rt/lia/trip-updates"
+ ],
+ "fr-lila-presqu-ile": [
+  "https://proxy.transport.data.gouv.fr/resource/lila-presquile-cap-atlantique-gtfs-rt-service-alert",
+  "https://proxy.transport.data.gouv.fr/resource/lila-presquile-cap-atlantique-gtfs-rt-trip-update",
+  "https://proxy.transport.data.gouv.fr/resource/lila-presquile-cap-atlantique-gtfs-rt"
+ ],
+ "fr-linead": [
+  "https://gtfs.bus-tracker.fr/gtfs-rt/dreux/"
+ ],
+ "fr-lio-occitanie": [
+  "https://lio.2cloud.app/api/gtfsrt/2.0/tripupdates/LIO65-6765-2617-7480/bin"
+ ],
+ "fr-luneo": [
+  "https://pysae.com/api/v2/groups/luneo/gtfs-rt"
+ ],
+ "fr-maelis": [
+  "https://proxy.transport.data.gouv.fr/resource/maelis-montlucon-gtfs-rt-trip-update"
+ ],
+ "fr-may": [
+  "https://zenbus.net/gtfs/rt/poll.proto?dataset=maybus"
+ ],
+ "fr-mobius": [
+  "https://proxy.transport.data.gouv.fr/resource/mobius-angouleme"
+ ],
+ "fr-navette-aeroport-bordeaux": [
+  "https://zenbus.net/gtfs/rt/poll.proto?dataset=bordeaux-navettes-aeroport"
+ ],
+ "fr-navette-oloron-sainte": [
+  "https://zenbus.net/gtfs/rt/poll.proto?dataset=oloron"
+ ],
+ "fr-navettes-bagneres-bigorre": [
+  "https://zenbus.net/gtfs/rt/poll.proto?dataset=bigorre-mongie"
+ ],
+ "fr-navettes-saisonnieres-4": [
+  "https://zenbus.net/gtfs/rt/poll.proto?dataset=valmorel"
+ ],
+ "fr-nosbus": [
+  "https://api.pysae.com/api/v4/groups/nosbus/gtfs-rt"
+ ],
+ "fr-pondibus": [
+  "https://pysae.com/api/v2/groups/pondibus/gtfs-rt"
+ ],
+ "fr-qub": [
+  "https://notify.ratpdev.com/api/networks/RD%20QUIMPER/alerts/gtfsrt",
+  "https://feed-qub-quimper.ratpdev.com/GTFS-RT_tripUpdate/gtfs-rt.bin"
+ ],
+ "fr-remi": [
+  "https://api.okina.fr/gateway/cvl/gtfsrt/trip-updates?useoriginalId=true"
+ ],
+ "fr-reso": [
+  "https://gtfs-rt.infra-hubup.fr/reso/realtime"
+ ],
+ "fr-respire": [
+  "https://zenbus.net/gtfs/rt/poll.proto?dataset=iledere75923021"
+ ],
+ "fr-rezo-2": [
+  "https://app.pysae.com/api/v4/groups/caux-seine-agglo/gtfs-rt"
+ ],
+ "fr-ruban": [
+  "https://app.pysae.com/api/v2/groups/keolis-9cc4/gtfs-rt"
+ ],
+ "fr-sarlat": [
+  "https://zenbus.net/gtfs/rt/poll.proto?dataset=Sarlat"
+ ],
+ "fr-sncf-tgv-intercites-ter": [
+  "https://proxy.transport.data.gouv.fr/resource/sncf-gtfs-rt-trip-updates",
+  "https://proxy.transport.data.gouv.fr/resource/sncf-gtfs-rt-service-alerts"
+ ],
+ "fr-star": [
+  "https://proxy.transport.data.gouv.fr/resource/star-rennes-integration-gtfs-rt-trip-update",
+  "https://proxy.transport.data.gouv.fr/resource/star-rennes-integration-gtfs-rt-alerts"
+ ],
+ "fr-surf": [
+  "https://proxy.transport.data.gouv.fr/resource/surf-fougeres-gtfs-rt-trip-update"
+ ],
+ "fr-tadao": [
+  "https://ara-api.enroute.mobi/tadao_production/gtfs"
+ ],
+ "fr-tam": [
+  "https://gtfsproxy.e-tam.fr/COMMON/Alert.pb",
+  "https://gtfsproxy.e-tam.fr/COMMON/TripUpdate.pb"
+ ],
+ "fr-tcat": [
+  "http://94.143.218.42:13486/ProfilGtfsRt2_0RSProducer-TCAT/TripUpdate.pb"
+ ],
+ "fr-tcvo": [
+  "https://tcvo.2cloud.app/api/gtfsrt/2.0/tripupdates/TCVO-8420-1937-5506/bin"
+ ],
+ "fr-titus": [
+  "https://zenbus.net/gtfs/rt/poll.proto?dataset=reseau-titus"
+ ],
+ "fr-tum-2": [
+  "https://zenbus.net/gtfs/rt/poll.proto?dataset=MAX"
+ ],
+ "fr-va": [
+  "https://notify.ratpdev.com/api/networks/VIENNE%20MOBI/alerts/gtfsrt",
+  "https://proxy.transport.data.gouv.fr/resource/lva-vienne-gtfs-rt",
+  "https://proxy.transport.data.gouv.fr/resource/lva-vienne-gtfs-rt-alerts",
+  "https://feed-vienne-mobi.ratpdev.com/GTFS-RT/gtfs-rt.bin"
+ ],
+ "fr-vib": [
+  "https://proxy.transport.data.gouv.fr/resource/le-vib-vierzon-gtfs-rt-trip-update",
+  "https://proxy.transport.data.gouv.fr/resource/le-vib-vierzon-gtfs-rt-alerts"
+ ],
+ "fr-vitalis": [
+  "https://data.grandpoitiers.fr/data-fair/api/v1/datasets/offre-de-transport-du-reseau-vitalis/metadata-attachments/poitiers.pbf"
+ ]
+}
