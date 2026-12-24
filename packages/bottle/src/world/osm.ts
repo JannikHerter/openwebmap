@@ -11,10 +11,15 @@ export const BORDER_LON = lonLat([0, 0])[0];
 export const COUNTRY_BOX = [BORDER_LON - 1, 51.5, BORDER_LON + 1, 53] as const;
 
 type Tags = Record<string, string>;
+interface Member {
+  type: "node" | "way";
+  id: number;
+  role: string;
+}
 interface Osm {
   nodes: Array<{ id: number; at: Position; tags: Tags }>;
   ways: Array<{ id: number; nodes: number[]; tags: Tags }>;
-  relations: Array<{ id: number; ways: number[]; tags: Tags }>;
+  relations: Array<{ id: number; members: Member[]; tags: Tags }>;
 }
 
 const HIGHWAY = { service_other: "service" } as const;
@@ -40,7 +45,9 @@ function tagsOf(way: Way): Tags {
     tunnel: way.tunnel ? "yes" : undefined,
     layer: way.bridge ? "1" : way.tunnel ? "-1" : undefined,
     junction: way.roundabout ? "roundabout" : undefined,
-    access: way.private ? "private" : undefined,
+    access: way.private ? "private" : way.destination ? "destination" : undefined,
+    toll: way.toll ? "yes" : undefined,
+    duration: way.minutes ? `00:${String(way.minutes).padStart(2, "0")}` : undefined,
   };
   return Object.fromEntries(
     Object.entries(tags).filter((entry): entry is [string, string] => entry[1] !== undefined),
@@ -59,7 +66,7 @@ export function exitsOf(roads: Roads): Map<number, string> {
   return new Map(exits.map((n) => [n, String(1 + Math.floor(exits.indexOf(n) / 2))]));
 }
 
-/** Nodes, ways and the two countries' borders. */
+/** Nodes, ways, the two countries' borders and turn restrictions. */
 export function osmOf(roads: Roads): Osm {
   const osm: Osm = { nodes: [], ways: [], relations: [] };
   const used = new Set(roads.ways.flatMap((w) => w.nodes));
@@ -105,8 +112,20 @@ export function osmOf(roads: Roads): Osm {
   ).entries())
     osm.relations.push({
       id: i + 1,
-      ways: [lastWay + 1 + i, lastWay + 3],
+      members: [lastWay + 1 + i, lastWay + 3].map((id) => ({ type: "way", id, role: "outer" })),
       tags: { type: "boundary", ...admin, name, "ISO3166-1": iso, "ISO3166-1:alpha2": iso },
+    });
+  for (const { id, rule, from, via, to } of roads.restrictions ?? [])
+    osm.relations.push({
+      id,
+      members: [
+        { type: "way", id: from, role: "from" },
+        ...("node" in via
+          ? [{ type: "node" as const, id: via.node + 1, role: "via" }]
+          : via.ways.map((id) => ({ type: "way" as const, id, role: "via" }))),
+        { type: "way", id: to, role: "to" },
+      ],
+      tags: { type: "restriction", restriction: rule },
     });
   return osm;
 }
@@ -163,14 +182,14 @@ export function osmPbf(roads: Roads): Buffer {
     ),
     ways.map((w): Field => [3, message([1, w.id], ...tagged(w.tags), [8, deltas(w.nodes)])]),
     relations.map(
-      ({ id, ways: of, tags }): Field => [
+      ({ id, members, tags }): Field => [
         4,
         message(
           [1, id],
           ...tagged(tags),
-          [8, packed(of.map(() => text("outer")))],
-          [9, deltas(of)],
-          [10, packed(of.map(() => 1))],
+          [8, packed(members.map((m) => text(m.role)))],
+          [9, deltas(members.map((m) => m.id))],
+          [10, packed(members.map((m) => (m.type === "node" ? 0 : 1)))],
         ),
       ],
     ),

@@ -36,6 +36,51 @@ them: a bug of ours, a rule that is too strict, a stand-in that isn't like the r
 - `src/world/rules.ts` and `people.ts` hold the rules. They compare what our services say with the
   truth and give them the time they need: a feed that is read every five minutes can't know sooner.
 
+## Routing questions
+
+Questions to a routing engine whose answers are known by definition, on a country as OSM data:
+
+```bash
+node packages/bottle/src/routing-questions.ts 1 <folder>   # country.osm.pbf and questions.jsonl
+BOTTLE_VALHALLA=<folder> node packages/bottle/src/fidelity/routing-questions.ts 1 <folder> <work folder>
+```
+
+The second command adds the real Valhalla's `valhalla_tiles.tar` and its answers with the reason for
+each difference (`valhalla.jsonl`). The country is the seed's own plus a few roads and turn
+restrictions (`src/routing/country.ts`), the questions' format is in `src/routing/format.ts`. A
+direction is `forward` in the order of a way's nodes. Shares of a way always count in that order.
+
+The truth (`src/routing/truth.ts`) is the fastest way by car under these rules:
+
+- **Speed**: every way is driven at its `maxspeed`, a ferry takes its `duration`. Turns, junctions,
+  tolls and boarding cost nothing.
+- **Turn restrictions** also hold when the trip starts on the `from` way or ends on the `to` way, not
+  when it starts on a via way. Who comes over `from` and all via ways of an `only_*` must take `to`.
+  Whether it may leave the via ways earlier isn't clear in OSM: the answers are the same either way.
+- **Turning round**: only where the road ends. No true way does it.
+- **`access=private` and `destination`**: only at the start and the end of a trip, never through.
+- **Closures**: what counts is the moment the car gets to the closed part. It can't drive onto it from
+  `since` (included) to `until` (not included). If a closure begins while the car is on the part, it
+  drives on and off it. If it ends before the car gets there, the road is open. A car that starts
+  inside a closed part can't move in that direction, one whose destination is inside can't get there
+  in that direction. Nobody waits for a closure to end: questions in which that would help are left out.
+- **Jams**: at every moment the speed that is in force then, on the part it is given for.
+- **`exclude`** means never, not "rather not".
+
+A second way within 5 % or 10 seconds of the best makes a question one of taste. Such questions are left
+out, or marked `close: true` where a kind hardly has others. `forbidden` lists what the question is
+about and doesn't depend on speeds, except for closures with a time: those depend on when the car
+is there. `otherwise` is the answer of a router that misses the point.
+
+With "no route" `truth.reason` names the end that is cut off and the closures that do it. Valhalla
+nearly always answers these with 200 and a route that begins or ends elsewhere: such questions have a
+`note`.
+
+Ends lie on one road, 40 m from any other. On a motorway the other carriageway is at least 10 m away.
+
+Not in here: restrictions with times or for some vehicles, `only_u_turn` (Valhalla's import doesn't
+know it, so its tiles lack it), trucks, waiting at a barrier.
+
 ## What it can't see
 
 Pixels, layout and real taps (no browser), the speed of anything, memory, and whatever the stand-in
