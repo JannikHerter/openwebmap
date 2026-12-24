@@ -117,6 +117,23 @@ impl<'a> Tile<'a> {
         }
         out
     }
+    /// The tile's turn restrictions over several roads: Valhalla's three words and the ids of the roads.
+    pub fn restrictions(&self) -> Vec<([u64; 3], Vec<u64>)> {
+        let (mut p, end) = (u32_at(self.data, 96) as usize, u32_at(self.data, 100) as usize);
+        let mut out = Vec::new();
+        while p < end {
+            let w: [u64; 3] = std::array::from_fn(|k| u64_at(self.data, p + 8 * k));
+            let vias = bits(w[2], 16, 5) as usize;
+            let id = |v: u64| v & ((1 << 46) - 1);
+            let mut roads = vec![id(w[0])];
+            // the last one comes first
+            roads.extend((0..vias).rev().map(|k| id(u64_at(self.data, p + 24 + 8 * k))));
+            roads.push(id(w[1]));
+            out.push((w, roads));
+            p += 24 + 8 * vias;
+        }
+        out
+    }
     pub fn name(&self, name_info: u32) -> &'a [u8] {
         let p = self.text + (name_info & 0xff_ffff) as usize;
         let n = self.data[p..].iter().position(|&c| c == 0).unwrap();
@@ -198,6 +215,8 @@ pub struct Node {
     pub lat: i32,
     pub w: [u64; 4],
     pub tile: u32,
+    /// Its number in the tile.
+    pub index: u32,
     pub first: u32,
     pub count: u32,
 }
@@ -210,6 +229,8 @@ pub struct Edge {
     /// Index of the same road in the other direction, `NONE` with `to`.
     pub opposite: u32,
     pub tile: u32,
+    /// Its number in the tile.
+    pub index: u32,
 }
 
 pub struct Graph {
@@ -260,7 +281,15 @@ impl Graph {
                 }
                 if home == NONE {
                     home = nodes.len() as u32;
-                    nodes.push(Node { lon: pos.0, lat: pos.1, w, tile: k, first: 0, count: 0 });
+                    nodes.push(Node {
+                        lon: pos.0,
+                        lat: pos.1,
+                        w,
+                        tile: k,
+                        index: i as u32,
+                        first: 0,
+                        count: 0,
+                    });
                     members.push(Vec::new());
                 } else if (nodes[home as usize].lon, nodes[home as usize].lat) != pos {
                     lonely += 1;
@@ -284,7 +313,7 @@ impl Graph {
                         continue;
                     }
                     let to = index.get(&bits(w[0], 0, 46)).copied().unwrap_or(NONE);
-                    edges.push(Edge { w, to, opposite: NONE, tile: t.key });
+                    edges.push(Edge { w, to, opposite: NONE, tile: t.key, index: e as u32 });
                 }
             }
             edges[first..].sort_by_key(|e| bits(e.w[5], 32, 7));

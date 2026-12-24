@@ -1,6 +1,8 @@
 //! Makes the engine's road graph from a Valhalla graph, and checks that nothing was lost.
-//!   graph-pack <valhalla_tiles.tar> <west,south,east,north> [junctions per block]
+//!   graph-pack <valhalla_tiles.tar> <west,south,east,north> [junctions per block] [ways in the table]
+//!     [routes to compare with Valhalla] [its host:port]
 
+mod compare;
 mod convert;
 mod order;
 mod valhalla;
@@ -24,7 +26,8 @@ fn main() {
     let file = std::fs::File::open(&args[1]).unwrap();
     let map = unsafe { memmap2::Mmap::map(&file).unwrap() };
     let a = Archive::new(&map);
-    let g = Graph::read(&a, bbox.try_into().unwrap());
+    let bbox: [f64; 4] = bbox.try_into().unwrap();
+    let g = Graph::read(&a, bbox);
     let edges = g.edges.len() as f64;
     println!(
         "{} junctions, {} directed edges, without {} shortcuts",
@@ -75,18 +78,26 @@ fn main() {
     println!("junctions with turns that the rules don't give: {odd}");
     let shape_tables = Tables::train(&shape_counter);
     println!("{points} points between junctions; ends of shapes that aren't at their junction: {odd_shapes}");
+    println!(
+        "{} kinds of turn restrictions over several roads, {} reach beyond the box",
+        c.d.rules.len(),
+        c.cut_off
+    );
     let (mut core, mut border, mut lines) = (0, 0, 0);
-    let mut packed = Vec::new();
+    let (mut packed, mut borders) = (Vec::new(), Vec::new());
     for b in 0..c.blocks() {
         let mut x = c.block(b);
         let bytes = block::encode(&c.d, &tables, &mut x).unwrap();
         core += bytes.len();
-        border += block::encode_border(&x.border, |n| o.blocks[n as usize + 1] - o.blocks[n as usize]).len();
+        let size = |n: u32| Some(o.blocks.get(n as usize + 1)? - o.blocks[n as usize]);
+        let edge = block::encode_border(b as u32, &x.border, |n| size(n).unwrap());
+        border += edge.len();
         let mut y = block::decode(&c.d, &tables, &bytes).unwrap_or_else(|e| panic!("block {b}: {e}"));
-        y.border = x.border.clone();
+        block::decode_border(b as u32, &edge, size, &mut y.border).unwrap();
         c.check(b, &y).unwrap();
         assert!(x == y, "block {b} differs");
         packed.push(bytes);
+        borders.push(edge);
         let mut s = c.shapes(&a, b, &x, &mut odd_shapes);
         let bytes = shapes::encode(&x, &shape_tables, &mut s).unwrap();
         lines += bytes.len();
@@ -132,6 +143,19 @@ fn main() {
         spent.as_nanos() as f64 / edges,
         spent.as_micros() as f64 / c.blocks() as f64
     );
+    if let Some(n) = args.get(5) {
+        let sizes = o.blocks.windows(2).map(|w| w[1] - w[0]).collect();
+        let store = compare::Store::new(&c.d, &tables, packed, borders, sizes);
+        compare::run(
+            &a,
+            &g,
+            &o,
+            &store,
+            bbox,
+            n.parse().unwrap(),
+            args.get(6).map_or("localhost:8002", |v| v),
+        );
+    }
 }
 
 fn report(names: &[(&str, usize)], counter: &Counter, tables: &Tables, edges: f64) {

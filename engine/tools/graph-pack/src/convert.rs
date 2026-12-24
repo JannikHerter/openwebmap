@@ -3,7 +3,7 @@
 use crate::order::Order;
 use crate::valhalla::{Archive, Graph, NONE, bits, decode_shape, forward, length};
 use owm_graph::block::{
-    self, ARMS, BORDER, Block, Border, DEAD_END, Dictionary, Edge, Node, Way, mask, side,
+    self, ARMS, BORDER, Block, Border, DEAD_END, Dictionary, Edge, Longer, Node, Rule, Way, mask, side,
 };
 use owm_graph::shapes::Shapes;
 use std::collections::HashMap;
@@ -33,6 +33,62 @@ pub struct Converter<'a> {
     admins: HashMap<(u32, u32), u16>,
     /// How many kinds of ways the graph has, most of them rare.
     pub kinds: usize,
+    /// Turn restrictions over several roads by block, and how many reach beyond the part that was read.
+    longer: HashMap<u32, Vec<Longer>>,
+    pub cut_off: usize,
+}
+
+/// The restrictions over several roads, both ways round.
+fn longer(a: &Archive, g: &Graph, o: &Order) -> (HashMap<u32, Vec<Longer>>, Vec<Rule>, usize) {
+    let mut wanted: Vec<([u64; 3], Vec<u64>)> = a.tiles.values().flat_map(|t| t.restrictions()).collect();
+    wanted.sort_unstable();
+    wanted.dedup();
+    let mut roads: HashMap<u64, u32> = wanted.iter().flat_map(|w| w.1.iter().map(|&id| (id, NONE))).collect();
+    for (k, e) in g.edges.iter().enumerate() {
+        if let Some(r) = roads.get_mut(&(u64::from(e.tile) | u64::from(e.index) << 25)) {
+            *r = k as u32;
+        }
+    }
+    let start_of = |e: u32| g.nodes.partition_point(|n| n.first <= e) - 1;
+    let slot = |e: u32| (e - g.nodes[start_of(e)].first) as u8;
+    let mut found = Vec::new();
+    let mut rules: HashMap<Rule, u64> = HashMap::new();
+    let mut cut_off = 0;
+    for (w, ids) in wanted {
+        let path: Vec<u32> = ids.iter().map(|id| roads[id]).collect();
+        if path.iter().all(|&r| r == NONE) {
+            continue;
+        }
+        let joined = !path.contains(&NONE)
+            && path.iter().all(|&r| g.edges[r as usize].opposite != NONE)
+            && path.windows(2).all(|p| g.edges[p[0] as usize].to as usize == start_of(p[1]));
+        if !joined {
+            cut_off += 1;
+            continue;
+        }
+        let rule = [w[0] >> 46 << 46, w[1] >> 46 << 46, w[2] & !(31 << 16) & ((1 << 47) - 1)];
+        *rules.entry(rule).or_default() += 1;
+        found.push((rule, path));
+    }
+    let rules = by_frequency(rules);
+    let mut out: HashMap<u32, Vec<Longer>> = HashMap::new();
+    for (rule, path) in found {
+        let rule = rules.iter().position(|r| *r == rule).unwrap() as u16;
+        let mut add = |backwards, first: u32, slots| {
+            let n = start_of(first);
+            let block = o.block_of[o.position[n] as usize];
+            let before = (o.blocks[block as usize]..o.position[n])
+                .map(|p| g.nodes[o.nodes[p as usize] as usize].count)
+                .sum::<u32>();
+            let edge = before + u32::from(slot(first));
+            out.entry(block).or_default().push(Longer { backwards, edge, slots, rule });
+        };
+        add(false, path[0], path[1..].iter().map(|&r| slot(r)).collect());
+        let back = path[..path.len() - 1].iter().rev().map(|&r| slot(g.edges[r as usize].opposite)).collect();
+        add(true, path[path.len() - 1], back);
+    }
+    out.values_mut().for_each(|v| v.sort());
+    (out, rules, cut_off)
 }
 
 fn by_frequency<T: Copy + Ord>(counts: HashMap<T, u64>) -> Vec<T> {
@@ -56,7 +112,8 @@ impl<'a> Converter<'a> {
         for n in &g.nodes {
             *access.entry(bits(n.w[0], 52, 12) as u16).or_default() += 1;
         }
-        let d = Dictionary {
+        let mut d = Dictionary {
+            rules: Vec::new(),
             rare: by_frequency(rare),
             ways: ways[..known.min(ways.len())].to_vec(),
             access: by_frequency(access),
@@ -75,7 +132,9 @@ impl<'a> Converter<'a> {
         }
         let kinds = ways.len();
         let ways = d.ways.iter().copied().zip(0..).collect();
-        Converter { g, o, d, ways, admins, kinds }
+        let (longer, rules, cut_off) = longer(a, g, o);
+        d.rules = rules;
+        Converter { g, o, d, ways, admins, kinds, longer, cut_off }
     }
 
     pub fn blocks(&self) -> usize {
@@ -94,11 +153,12 @@ impl<'a> Converter<'a> {
                 let (to, back) = if q >= from && q < to && e.opposite != NONE {
                     (q - from, (e.opposite - g.nodes[e.to as usize].first) as u8)
                 } else {
-                    let border = if q == NONE {
-                        Border::default()
+                    let border = if q == NONE || e.opposite == NONE {
+                        Border { block: NONE, ..Border::default() }
                     } else {
                         let block = o.block_of[q as usize];
-                        Border { block, node: q - o.blocks[block as usize] }
+                        let back = (e.opposite - g.nodes[e.to as usize].first) as u8;
+                        Border { block, node: q - o.blocks[block as usize], back }
                     };
                     out.border.push(border);
                     (BORDER | (out.border.len() - 1) as u32, 0)
@@ -148,6 +208,7 @@ impl<'a> Converter<'a> {
                 drivable: bits(n.w[2], 24, 16) as u16,
             });
         }
+        out.longer = self.longer.get(&(b as u32)).cloned().unwrap_or_default();
         // the turns that the rules don't give
         let mut computed = Vec::new();
         for p in 0..out.nodes.len() {

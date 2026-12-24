@@ -13,6 +13,8 @@
 
 mod angles;
 pub mod block;
+pub mod car;
 pub mod rans;
+pub mod search;
 pub mod shapes;
 pub mod turns;

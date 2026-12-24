@@ -73,6 +73,22 @@ pub struct Border {
     /// The other block and the junction's number there.
     pub block: u32,
     pub node: u32,
+    /// Which road of that junction it is, seen from there.
+    pub back: u8,
+}
+
+/// A turn restriction over several roads: whoever drives along the first road may not go on over all of the
+/// others. Kept twice: with the block of its first road, and backwards with that of its last one, for searches
+/// that start at the destination.
+#[derive(Clone, Default, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Longer {
+    pub backwards: bool,
+    /// The road it begins with, going by its number in [`Block::edges`].
+    pub edge: u32,
+    /// Then at each junction: which of its roads.
+    pub slots: Vec<u8>,
+    /// For whom and when: number in [`Dictionary::rules`].
+    pub rule: u16,
 }
 
 #[derive(Clone, Default, Debug, PartialEq, Eq)]
@@ -84,6 +100,8 @@ pub struct Block {
     pub extra_ways: Vec<Way>,
     /// Junctions whose turns aren't what [`crate::turns`] computes: per road Valhalla's two words.
     pub odd_turns: Vec<(u32, Vec<u64>)>,
+    /// Sorted.
+    pub longer: Vec<Longer>,
 }
 
 impl Block {
@@ -94,6 +112,7 @@ impl Block {
             + size_of_val(&self.border[..])
             + size_of_val(&self.extra_ways[..])
             + self.odd_turns.iter().map(|x| 32 + 8 * x.1.len()).sum::<usize>()
+            + self.longer.iter().map(|x| size_of_val(x) + x.slots.len()).sum::<usize>()
     }
 }
 
@@ -105,7 +124,13 @@ pub struct Dictionary {
     pub rare: Vec<u64>,
     /// Who may pass a junction.
     pub access: Vec<u16>,
+    /// For whom and when a turn restriction holds: Valhalla's bits, see [`Rule`].
+    pub rules: Vec<Rule>,
 }
+
+/// Bits of Valhalla's three words of a restriction over several roads, without the roads: begin (first word),
+/// end (second), and kind, vehicles, days, minutes, probability (third).
+pub type Rule = [u64; 3];
 
 impl Dictionary {
     pub fn way<'a>(&'a self, b: &'a Block, way: u32) -> &'a Way {
@@ -223,6 +248,7 @@ contexts! {
     ODD_NAMES 1;
     ODD_TURNS 1;
     SPELLED 2 * FIELDS.len();
+    LONGER 5;
 }
 
 /// Names of the contexts, for reports.
@@ -250,6 +276,7 @@ pub const CONTEXT_NAMES: &[(&str, usize)] = &[
     ("names", NAMES),
     ("odd turns", ODD_TURNS),
     ("ways spelled out", SPELLED),
+    ("turn restrictions, longer", LONGER),
 ];
 
 /// The parts of one direction's words: (word, first bit, bits). Bits that no graph has set yet have fields
@@ -391,7 +418,53 @@ impl Model<'_> {
         for n in 0..count as usize {
             self.node(b, n, &mut borders, c)?;
         }
-        if self.open.is_empty() { Ok(()) } else { Err(DAMAGED) }
+        if !self.open.is_empty() {
+            return Err(DAMAGED);
+        }
+        self.longer(b, c)
+    }
+
+    /// The turn restrictions over several roads.
+    fn longer<C: Coder>(&mut self, b: &mut Block, c: &mut C) -> Checked<()> {
+        let mut count = b.longer.len() as u32;
+        number(c, LONGER, &mut count);
+        if count as usize > 64 * b.edges.len() {
+            return Err(DAMAGED);
+        }
+        let mut last = Longer::default();
+        for k in 0..count as usize {
+            let mut r = b.longer.get(k).cloned().unwrap_or_default();
+            let mut backwards = r.backwards;
+            flag(c, LONGER + 1, &mut backwards);
+            let before = if backwards == last.backwards { last.edge } else { 0 };
+            let mut step = r.edge.wrapping_sub(before);
+            number(c, LONGER + 2, &mut step);
+            let mut slots = r.slots.len() as u8;
+            symbol8(c, LONGER + 3, &mut slots);
+            let mut rule = u32::from(r.rule);
+            number(c, LONGER + 4, &mut rule);
+            if C::DECODES {
+                r = Longer {
+                    backwards,
+                    edge: before.wrapping_add(step),
+                    slots: vec![0; slots.into()],
+                    rule: rule as u16,
+                };
+                if r.edge as usize >= b.edges.len() || rule as usize >= self.d.rules.len() {
+                    return Err(DAMAGED);
+                }
+            }
+            for s in &mut r.slots {
+                let mut v = u32::from(*s);
+                number(c, LONGER + 3, &mut v);
+                *s = v as u8;
+            }
+            if C::DECODES {
+                b.longer.push(r.clone());
+            }
+            last = r;
+        }
+        Ok(())
     }
 
     fn node<C: Coder>(&mut self, b: &mut Block, n: usize, borders: &mut u32, c: &mut C) -> Checked<()> {
@@ -771,11 +844,12 @@ impl Dictionary {
     /// For the file; `t` has to be trained with [`Dictionary::count`] too.
     pub fn to_bytes(&self, t: &Tables) -> Vec<u8> {
         let mut out = Vec::new();
-        for n in [self.ways.len(), self.rare.len(), self.access.len()] {
+        for n in [self.ways.len(), self.rare.len(), self.access.len(), self.rules.len()] {
             out.extend_from_slice(&(n as u32).to_le_bytes());
         }
         self.rare.iter().for_each(|v| out.extend_from_slice(&v.to_le_bytes()));
         self.access.iter().for_each(|v| out.extend_from_slice(&v.to_le_bytes()));
+        self.rules.iter().flatten().for_each(|v| out.extend_from_slice(&v.to_le_bytes()));
         let mut e = Encoder::new(t);
         self.ways.iter().for_each(|w| spell(&mut e, &mut w.clone()));
         out.extend_from_slice(&e.finish());
@@ -784,12 +858,16 @@ impl Dictionary {
 
     pub fn from_bytes(b: &[u8], t: &Tables) -> Option<Self> {
         let word = |k: usize| Some(u32::from_le_bytes(b.get(k * 4..k * 4 + 4)?.try_into().ok()?) as usize);
-        let (ways, rare, access) = (word(0)?, word(1)?, word(2)?);
-        if ways.max(rare).max(access) > 1 << 24 {
+        let (ways, rare, access, rules) = (word(0)?, word(1)?, word(2)?, word(3)?);
+        if ways.max(rare).max(access).max(rules) > 1 << 24 {
             return None;
         }
-        let (r, rest) = b.get(12..)?.split_at_checked(rare * 8)?;
+        let (r, rest) = b.get(16..)?.split_at_checked(rare * 8)?;
         let (a, rest) = rest.split_at_checked(access * 2)?;
+        let (u, rest) = rest.split_at_checked(rules * 24)?;
+        let u64s = |x: &[u8]| -> Vec<u64> {
+            x.chunks_exact(8).map(|x| u64::from_le_bytes(x.try_into().unwrap())).collect()
+        };
         let mut c = Decoder::new(t, rest);
         let mut spelled = |_| {
             let mut w = Way::default();
@@ -799,7 +877,8 @@ impl Dictionary {
         let ways = (0..ways).map(&mut spelled).collect();
         Some(Dictionary {
             ways,
-            rare: r.chunks_exact(8).map(|x| u64::from_le_bytes(x.try_into().unwrap())).collect(),
+            rare: u64s(r),
+            rules: u64s(u).chunks_exact(3).map(|x| [x[0], x[1], x[2]]).collect(),
             access: a.chunks_exact(2).map(|x| u16::from_le_bytes([x[0], x[1]])).collect(),
         })
         .filter(|_| c.finished())
@@ -826,10 +905,11 @@ pub fn decode(d: &Dictionary, t: &Tables, bytes: &[u8]) -> Checked<Block> {
     if c.finished() { Ok(b) } else { Err(DAMAGED) }
 }
 
-/// Where the roads of a block lead: the blocks next to it, then per road which of them and the junction there.
-/// `sizes`: how many junctions a block has.
-pub fn encode_border(border: &[Border], sizes: impl Fn(u32) -> u32) -> Vec<u8> {
-    let mut near: Vec<u32> = border.iter().map(|x| x.block).collect();
+/// Where the roads of block `own` lead: the blocks next to it, then per road which of them and the junction
+/// there. `sizes`: how many junctions a block has. A road whose end isn't known has block `u32::MAX`.
+pub fn encode_border(own: u32, border: &[Border], sizes: impl Fn(u32) -> u32) -> Vec<u8> {
+    let block = |x: &Border| if x.block == u32::MAX { own } else { x.block };
+    let mut near: Vec<u32> = border.iter().map(block).collect();
     near.sort_unstable();
     near.dedup();
     let mut out = Bits::default();
@@ -838,16 +918,65 @@ pub fn encode_border(border: &[Border], sizes: impl Fn(u32) -> u32) -> Vec<u8> {
     for &n in &near {
         let step = n - last;
         let w = 32 - step.leading_zeros();
-        out.put(u64::from(w), 5);
+        out.put(u64::from(w), 6);
         out.put(u64::from(step), w);
         last = n;
     }
-    let w = width(near.len() as u32);
     for x in border {
-        out.put(near.binary_search(&x.block).unwrap() as u64, w);
-        out.put(u64::from(x.node), width(sizes(x.block)));
+        let k = near.binary_search(&block(x)).unwrap();
+        out.put(k as u64, width(near.len() as u32));
+        if near[k] != own {
+            out.put(u64::from(x.node), width(sizes(x.block)));
+            out.put(u64::from(x.back.min(7)), 3);
+            if x.back >= 7 {
+                out.put(u64::from(x.back), 8);
+            }
+        }
     }
     out.bytes
+}
+
+/// Fills in [`Block::border`], whose length the block knows already.
+pub fn decode_border(
+    own: u32,
+    bytes: &[u8],
+    sizes: impl Fn(u32) -> Option<u32>,
+    border: &mut [Border],
+) -> Checked<()> {
+    let mut at = 0;
+    let mut get = |n: u32| -> Checked<u32> {
+        let mut v = 0;
+        for i in 0..n {
+            v |= u32::from(bytes.get(at / 8).ok_or(DAMAGED)? >> (at % 8) & 1) << i;
+            at += 1;
+        }
+        Ok(v)
+    };
+    let count = get(16)?;
+    let mut near = Vec::new();
+    let mut last = 0u32;
+    for _ in 0..count {
+        let w = get(6)?;
+        last = last.checked_add(get(w.min(32))?).ok_or(DAMAGED)?;
+        near.push(last);
+    }
+    for x in border {
+        let block = *near.get(get(width(count))? as usize).ok_or(DAMAGED)?;
+        *x = Border { block: u32::MAX, ..Border::default() };
+        if block != own {
+            let size = sizes(block).ok_or(DAMAGED)?;
+            let node = get(width(size))?;
+            let mut back = get(3)?;
+            if back == 7 {
+                back = get(8)?;
+            }
+            if node >= size {
+                return Err(DAMAGED);
+            }
+            *x = Border { block, node, back: back as u8 };
+        }
+    }
+    Ok(())
 }
 
 /// Bits for a number below `n`.
