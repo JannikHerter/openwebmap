@@ -1244,8 +1244,8 @@ find one of the 35, with more long walks in the results.
 
 The plans were timed on 2026-12-24 on a laptop, one at a time, four rounds in turns, before plans also
 looked for [longer walks](#longer-walks): with those both columns are higher. Nearly all of the
-extra time is the search without our walks (~40 ms), in a third of the plans. MOTIS' [quick
-search](../../scripts/data/transit-motis/README.md#quick-search-first) works with the walks too.
+extra time is the search without our walks (~40 ms), in a third of the plans. MOTIS' [search by
+time](../../scripts/data/transit-motis/README.md#search-by-time-first-then-back) works with the walks too.
 
 For these four countries' files the first import wants ~550,000 pairs, ~100,000 requests. The daily run
 asks our server for 15 minutes, two at a time, so that takes about four days, and longer with

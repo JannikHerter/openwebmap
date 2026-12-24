@@ -274,7 +274,7 @@ shared: the destination's stops, the lower bounds of the travel times to them, a
 was a third of the work. What takes longer than 0.1 s is finished by up to four threads, as four
 requests at a time were before. Departures without a `maxTravelTime` get them from the start: these
 are long searches. All requests together get at most half as many extra threads as there are
-processors. There's no [quick search](#quick-search-first) first, because these
+processors. There's no [search with less time](#search-by-time-first-then-back) first, because these
 searches have a short time limit anyway.
 
 Tried and left out (129 plans with 1,025 departures, the timetable with France, 2026-12-24):
@@ -285,6 +285,9 @@ Tried and left out (129 plans with 1,025 departures, the timetable with France, 
 - **30 minutes first, then two hours:** 3 to 18 % more work.
 - **8, 12 or 24 hours before no limit**, in the second request: 2 % less with all trains, up to 11 %
   more with regional ones.
+- **The [search by time](#search-by-time-first-then-back) first**, then the search by rounds until an
+  hour after the earliest arrival: the same ways on, but as much work as a search each. Only in the
+  second request: 2 to 4 % more.
 - **Keeping the lower bounds** for the second request of a plan: 2 to 3 % less.
 
 The ways on after those 1,025 departures were all as good as with a search each, in two thirds of
