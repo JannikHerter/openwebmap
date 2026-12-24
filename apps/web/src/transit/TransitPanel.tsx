@@ -27,7 +27,7 @@ import {
 import { Icon } from "../ui/Icon.tsx";
 import { LicensedText } from "../ui/LicensedText.tsx";
 import { reveal } from "../ui/layout.ts";
-import { type Fare, itineraryFare } from "./fares.ts";
+import { deutschlandticketCovers, type Fare, itineraryFare } from "./fares.ts";
 import { frequencies } from "./frequency.ts";
 import { type Connection, departureGroups } from "./journeyDepartures.ts";
 import {
@@ -352,6 +352,99 @@ function WalkWarnings({ itinerary }: { itinerary: TransitItinerary }) {
   });
 }
 
+/** Minutes a trip arrives later when it goes on by `leg.ifMissed` (none: the next day or never). */
+function laterMin(itinerary: TransitItinerary, leg: TransitLeg): number {
+  const trip = leg.ifMissed?.trip;
+  return trip ? (trip.end - itinerary.end) / 60_000 : Number.POSITIVE_INFINITY;
+}
+
+/** The change that costs most when it fails, if that is likely enough to say so in the list. */
+function RiskyChange({ itinerary }: { itinerary: TransitItinerary }) {
+  const rides = itinerary.legs.filter((l) => l.kind === "transit");
+  const risky = rides.filter((l) => l.ifMissed?.risky);
+  const [worst] = risky.sort((a, b) => laterMin(itinerary, b) - laterMin(itinerary, a));
+  const before = worst && rides[rides.indexOf(worst) - 1];
+  if (!worst || !before) return null;
+  const change = { stop: worst.from.name, min: minutesBetween(before.end, worst.start) };
+  const later = laterMin(itinerary, worst);
+  return (
+    <span className="leg-alert">
+      <Icon name="warning" size={14} />
+      <span>
+        {Number.isFinite(later)
+          ? t("riskyChange", { ...change, later: formatDuration(later * 60) })
+          : t("riskyLastChange", change)}
+      </span>
+    </span>
+  );
+}
+
+/** Before a ride one changes to: how to go on if it is missed, its trains a tap away. */
+function IfMissed({ itinerary, leg }: { itinerary: TransitItinerary; leg: TransitLeg }) {
+  const zoneAt = useZoneAt();
+  const { options } = useAppState();
+  const countryAt = useCountryAt(true);
+  if (!leg.ifMissed) return null;
+  const line = leg.line ?? leg.headsign ?? leg.to.name;
+  const { trip, risky, stranded } = leg.ifMissed;
+  // (what a ticket allows then is said once a trip)
+  const first = itinerary.legs.find((l) => l.ifMissed?.stranded) === leg;
+  const hints = (
+    <>
+      {trip && stranded === "midnight" ? <p>{t("ifMissedMidnight")}</p> : null}
+      {first && options.regionalOnly && deutschlandticketCovers(itinerary, countryAt) ? (
+        <p>{t("ifMissedLongDistance")}</p>
+      ) : null}
+    </>
+  );
+  if (!trip) {
+    return (
+      <li className="leg walk-leg if-missed">
+        <Icon name="warning" size={18} />
+        <div>
+          <span className={risky ? "leg-alert" : undefined}>{t("ifMissedNone", { line })}</span>
+          {hints}
+        </div>
+      </li>
+    );
+  }
+  const later = laterMin(itinerary, leg);
+  const time = journeyTime(endsOf(trip, zoneAt)[1], endsOf(itinerary, zoneAt)[1]);
+  return (
+    <li className="leg walk-leg if-missed">
+      <Icon name={risky ? "warning" : "clock"} size={18} />
+      <div>
+        <details className="leg-stops">
+          <summary className={risky ? "leg-alert" : undefined}>
+            {later >= 1
+              ? t("ifMissedLater", { line, time, later: formatDuration(later * 60) })
+              : t("ifMissedOnTime", { line, time })}
+          </summary>
+          <ol>
+            {trip.legs.map((l) =>
+              l.kind === "transit" ? (
+                <li key={`${l.start}-${l.line ?? ""}`}>
+                  <span className="leg-stop-time">
+                    {journeyTime([l.start, zoneAt(l.from.lngLat)], endsOf(itinerary, zoneAt)[1])}
+                  </span>
+                  <span>
+                    <LineChip leg={l} /> <bdi>{l.from.name}</bdi>
+                    {l.from.track ? (
+                      <span className="track">{trackLabel(l.from.track, l.vehicle)}</span>
+                    ) : null}{" "}
+                    → <bdi>{l.to.name}</bdi> {formatTime(l.end, zoneAt(l.to.lngLat))}
+                  </span>
+                </li>
+              ) : null,
+            )}
+          </ol>
+        </details>
+        {hints}
+      </div>
+    </li>
+  );
+}
+
 function ItineraryOption({
   itinerary,
   everyMin,
@@ -376,10 +469,16 @@ function ItineraryOption({
       aria-pressed={selected}
       onClick={onSelect}
     >
-      <span className="itinerary-times">{formatSpan(...endsOf(itinerary, zoneAt))}</span>
+      <span className="itinerary-times">
+        {formatSpan(...endsOf(itinerary, zoneAt))}
+        {itinerary.recommended ? (
+          <span className="recommended">{t("recommendedConnection")}</span>
+        ) : null}
+      </span>
       <span className="route-time">{formatDuration(itinerary.durationS)}</span>
       <LegChips itinerary={itinerary} />
       <WalkWarnings itinerary={itinerary} />
+      <RiskyChange itinerary={itinerary} />
       {ride ? (
         <span className="itinerary-meta muted">
           {rentalLabel(ride)}
@@ -848,6 +947,7 @@ export function ItineraryDetails({ itinerary }: { itinerary: TransitItinerary })
                   <span>{t("transferMin", { min: transfer })}</span>
                 </li>
               ) : null}
+              <IfMissed itinerary={itinerary} leg={leg} />
               {leg.kind === "transit" ? (
                 <TransitLegView leg={leg} />
               ) : leg.kind === "rental" ? (
@@ -967,6 +1067,7 @@ function usePaging() {
         to: to.lngLat,
         arriveBy: transitTime.arriveBy,
         cursor,
+        missedChanges: true,
         ...(transitTime.time !== undefined ? { time: transitTime.time } : {}),
         ...optionsQuery(options),
       },
