@@ -80,9 +80,7 @@ fn main() -> std::io::Result<()> {
         })
     };
     let file = BufWriter::new(File::create(out)?);
-    // the next days count for all others too: who leaves on the last of them reads the blocks for those, and it may be a holiday
-    let all: std::collections::BTreeSet<&i32> = usual.iter().chain(&next).collect();
-    let mut need = Need::any(all.into_iter().map(of).collect());
+    let mut need = Need::any(usual.iter().map(of).collect());
     need.0.resize(tt.patterns.len(), None);
     let mut soon = next
         .iter()
@@ -91,8 +89,12 @@ fn main() -> std::io::Result<()> {
     if let Some((soon, _)) = &mut soon {
         soon.share(&tt, &old, &numbers, &cells);
     }
+    // The next days count for all others too: who leaves on the last of them reads the blocks for those, and it may be a holiday. But
+    // only after the guesses: for a line that ran just on a holiday, what others at the station have says more than that day.
     let new = need.0.iter().filter(|n| n.is_none()).count();
     let from = need.share(&tt, &old, &numbers, &cells);
+    need = Need::any([need].into_iter().chain(next.iter().map(of)).collect());
+    need.share(&tt, &old, &numbers, &cells);
     step(&format!(
         "{new} of {} patterns ran on none of the days; stops of theirs from the same hop, station hop, station, class in the cell, cell, nowhere: {from:?}",
         need.0.len()
