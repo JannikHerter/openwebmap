@@ -259,7 +259,7 @@ Rules (`src/sources/bw-roadworks.ts`):
   `<id>-gegen-sperrung` (the opposite direction). Each closure record is matched along its
   own line only (`closureEdges(…, { oneWay: true })`), so a closure covers exactly the
   directions it has records for — also on dual carriageways. The two directions are one
-  report. A few "gegen" lines are drawn like the forward one; they are turned round.
+  report. Many "gegen" lines are drawn like the forward one; they are turned round.
 - Only mandatory `roadClosed` / `carriagewayClosures` close a road, and only during their
   `validPeriod`s, however long they run: the long ones are real works (15 of 15 checked,
   docs/research/2026-12-long-closures.md; with the 5 km/h penalty they had before, routes ran
@@ -838,10 +838,10 @@ carriageway's closures and jams), so the service says when a report holds agains
   lane (the A1 near Muiden) with the open carriageways 20 m beside it, and the apps look 40 m around
   the route.
 
-On 2026-12-24, 530 of the 840 closures that affect routes had it (GIPOD 336 of 519, BW 194 of 288, NDW
-none of 33; Hamburg didn't answer), and 99 of the 156 that weren't in force yet (all BW's). Driven
-against their lines, 373 of the 451 the router applies were on the route the router chose, none by the
-line's direction alone; driven along them it was 370. A closure without the flag may still close
+On 2026-12-24, 547 of the 840 closures that affect routes had it (GIPOD 336 of 519, BW 211 of 288, NDW
+none of 33; Hamburg didn't answer), and 105 of the 156 that weren't in force yet (all BW's). Driven
+against their lines, 390 of the 468 the router applies were on the route the router chose, none by the
+line's direction alone; driven along them it was 387. A closure without the flag may still close
 both directions (one that couldn't be placed, for example): the apps then go by its line.
 
 ### Lines without a driving direction

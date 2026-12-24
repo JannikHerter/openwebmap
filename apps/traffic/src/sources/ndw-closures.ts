@@ -219,10 +219,12 @@ export function coverBothDirections([first, ...others]: readonly Position[][]): 
   if (!first) return false;
   const a = first[0] as Position;
   const b = first.at(-1) as Position;
+  const squared = (p: Position, q: Position) => distanceM(p, q) ** 2;
   return others.some((line) => {
     const c = line[0] as Position;
     const d = line.at(-1) as Position;
-    return distanceM(a, d) + distanceM(b, c) < distanceM(a, c) + distanceM(b, d);
+    // squared, this is the sign of the dot product of a→b and c→d, wherever the lines lie
+    return squared(a, d) + squared(b, c) < squared(a, c) + squared(b, d);
   });
 }
 

@@ -1,5 +1,4 @@
 import type { Position, TrafficEvent } from "@openwebmap/shared";
-import { distanceM } from "@openwebmap/shared/geo";
 import {
   child,
   childrenNamed,
@@ -46,7 +45,7 @@ import {
  * it has records for.
  *
  * Quirks:
- * - A few "gegen" lines are drawn the same way as the forward line; they are turned round.
+ * - Many "gegen" lines are drawn the same way as the forward line; they are turned round.
  * - Night closures come as many `validPeriod`s inside one overall period: only the periods
  *   close the road (the GeoJSON export of the same data drops them, hence DATEX II).
  * - Some closures are entered for years (permanent barriers); like NDW's, records of a year
@@ -131,8 +130,6 @@ const recordActive = (record: XmlNode, now: number) => {
   return textOf(child(validity, "validityStatus")) !== "suspended" && inPeriods(validity, now);
 };
 
-const sameEnd = (a: Position, b: Position) => distanceM(a, b) < 25;
-
 /**
  * One `situation` → its closures (with the lines to close, one per closed direction) and its
  * roadworks without a closure (display only). Pure, unit-tested.
@@ -173,11 +170,7 @@ export function parseBwSituation(situation: XmlNode, now: number): NdwClosure[] 
       const line = lineOf(r);
       if (!forwardLine || line.length < 2 || !isReverse(r.attrs.id as string)) return line;
       // a "gegen" line drawn like the forward one: turn it round
-      const first = line[0] as Position;
-      return sameEnd(first, forwardLine[0] as Position) &&
-        !sameEnd(first, forwardLine[forwardLine.length - 1] as Position)
-        ? [...line].reverse()
-        : line;
+      return coverBothDirections([forwardLine, line]) ? line : [...line].reverse();
     };
     const ordered = [...forward, ...reverse];
     const first = ordered[0] as XmlNode;
