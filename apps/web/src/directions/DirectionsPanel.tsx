@@ -1244,6 +1244,9 @@ export function DirectionsPanel() {
                     {r.via.length ? t("viaRoads", { roads: r.via.join(", ") }) : null}
                   </span>
                 ) : null}
+                {sunAlong.sun[i] ? (
+                  <span className="route-via">{sunText(sunAlong.sun[i])}</span>
+                ) : null}
                 {saving?.index === i ? (
                   <span className="route-via fact ok">
                     <Icon name="eco" size={16} />
@@ -1310,6 +1313,9 @@ export function DirectionsPanel() {
                 <span className="muted route-summary-via">
                   {t("viaRoads", { roads: route.via.join(", ") })}
                 </span>
+              ) : null}
+              {routes.length === 1 && sunAlong.sun[0] ? (
+                <span className="muted route-summary-via">{sunText(sunAlong.sun[0])}</span>
               ) : null}
               {detour ? (
                 <span className="route-detour">

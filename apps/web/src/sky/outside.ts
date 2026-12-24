@@ -104,16 +104,22 @@ export function sunOutside(
   return outside.day ? outside : undefined;
 }
 
-/** The streets of the archive's tile a place is in (with a rim of ~30 m around it). */
-export async function stretchesAround(
-  tiles: string,
-  [lon, lat]: LngLat,
-  signal: AbortSignal,
-): Promise<Stretch[]> {
+/** The tile a place is in. */
+export function tileOf([lon, lat]: LngLat): [x: number, y: number] {
   const n = 2 ** SKY_ZOOM;
   const phi = lat * (Math.PI / 180);
-  const x = Math.floor(((lon + 180) / 360) * n);
-  const y = Math.floor(((1 - Math.asinh(Math.tan(phi)) / Math.PI) / 2) * n);
+  return [
+    Math.floor(((lon + 180) / 360) * n),
+    Math.floor(((1 - Math.asinh(Math.tan(phi)) / Math.PI) / 2) * n),
+  ];
+}
+
+/** The streets of one of the archive's tiles (with a rim of ~30 m around it). */
+export async function stretchesIn(
+  tiles: string,
+  [x, y]: readonly [number, number],
+  signal: AbortSignal,
+): Promise<Stretch[]> {
   const archive = pmtilesArchive(`${window.location.origin}${tiles}`);
   const tile = await archive.getZxy(SKY_ZOOM, x, y, signal);
   if (!tile) return [];

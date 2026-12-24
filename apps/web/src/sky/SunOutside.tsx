@@ -5,7 +5,7 @@ import { t } from "../lib/i18n.ts";
 import { useZoneAt } from "../lib/zone.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { LicensedText } from "../ui/LicensedText.tsx";
-import { type Stretch, stretchAt, stretchesAround, sunOutside } from "./outside.ts";
+import { type Stretch, stretchAt, stretchesIn, sunOutside, tileOf } from "./outside.ts";
 import { useSky } from "./table.ts";
 
 /** A town or a park has no one street outside. */
@@ -43,7 +43,7 @@ export function SunOutside({
   useEffect(() => {
     if (!tiles) return;
     const controller = new AbortController();
-    stretchesAround(tiles, [lon, lat], controller.signal)
+    stretchesIn(tiles, tileOf([lon, lat]), controller.signal)
       .then((all) => {
         if (controller.signal.aborted) return;
         setFound({ stretch: stretchAt(all, [lon, lat]), at: `${lon},${lat}` });

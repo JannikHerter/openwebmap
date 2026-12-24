@@ -1,0 +1,121 @@
+import { bearingDeg, cumulative, type LngLat, pointAlong, snapToLine } from "../lib/geo.ts";
+import { type Stretch, stretchesIn, tileOf } from "./outside.ts";
+import type { SkyTable } from "./sky.ts";
+import { type Hidden, hiddenAt } from "./sun.ts";
+
+/** How much of a way lies in the sun, and how much behind trees: shares of its length. */
+export interface SunAlong {
+  sun: number;
+  trees: number;
+}
+
+export interface Way {
+  shape: LngLat[];
+  /** When it starts, and how long it takes. */
+  start: number;
+  timeS: number;
+}
+
+const STEP_M = 20;
+/** A street's line and the route's come from the same map: farther off it is another street. */
+const NEAR_M = 12;
+const PARALLEL_DEG = 30;
+/** With less of the way known, or the sun down for more of it, there is no share to tell. */
+const KNOWN = 0.8;
+/** The sun moves by a degree in four minutes. */
+const SAME_SUN_MS = 5 * 60_000;
+/** ~1.5 km each, up to ~80 kB in a big city: more isn't loaded for a line of text. */
+const MAX_TILES = 16;
+
+const CELL = 0.0005;
+const cellOf = (degrees: number) => Math.floor(degrees / CELL);
+/** At 60° north a degree of longitude is half as long as one of latitude. */
+const RIM = [0.00025, 0.00012] as const;
+
+/** The middles of streets, found by place. */
+function byPlace(stretches: Stretch[]) {
+  const cells = new Map<string, Stretch[]>();
+  for (const { line, s, ...kinds } of stretches) {
+    if (s) continue;
+    for (let i = 1; i < line.length; i++) {
+      const part = [line[i - 1], line[i]] as [LngLat, LngLat];
+      const stretch = { ...kinds, line: part };
+      const [[x0, y0], [x1, y1]] = part;
+      for (let x = cellOf(Math.min(x0, x1) - RIM[0]); x <= cellOf(Math.max(x0, x1) + RIM[0]); x++)
+        for (
+          let y = cellOf(Math.min(y0, y1) - RIM[1]);
+          y <= cellOf(Math.max(y0, y1) + RIM[1]);
+          y++
+        ) {
+          const key = `${x},${y}`;
+          const cell = cells.get(key);
+          if (cell) cell.push(stretch);
+          else cells.set(key, [stretch]);
+        }
+    }
+  }
+  return (p: LngLat) => cells.get(`${cellOf(p[0])},${cellOf(p[1])}`) ?? [];
+}
+
+/** The shares of one way; undefined where too little is known, or in the dark. */
+export function sunAlong(
+  sky: SkyTable,
+  near: (p: LngLat) => Stretch[],
+  { shape, start, timeS }: Way,
+): SunAlong | undefined {
+  const lengths = cumulative(shape);
+  const total = lengths.at(-1) ?? 0;
+  const steps = Math.max(1, Math.round(total / STEP_M));
+  const suns = new Map<number, Hidden | undefined>();
+  let [known, sun, trees] = [0, 0, 0];
+  for (let i = 0; i < steps; i++) {
+    const along = ((i + 0.5) * total) / steps;
+    const p = pointAlong(shape, lengths, along);
+    const ahead = pointAlong(shape, lengths, Math.min(total, along + 2));
+    const behind = pointAlong(shape, lengths, Math.max(0, along - 2));
+    const bearing = bearingDeg(behind, ahead);
+    let best: { stretch: Stretch; distance: number } | undefined;
+    for (const stretch of near(p)) {
+      const [a, b] = stretch.line as [LngLat, LngLat];
+      const turn = Math.abs(((bearingDeg(a, b) - bearing + 270) % 180) - 90);
+      if (turn > PARALLEL_DEG) continue;
+      const distance = snapToLine(stretch.line, p)?.distanceM ?? Number.POSITIVE_INFINITY;
+      if (distance <= NEAR_M && distance < (best?.distance ?? Number.POSITIVE_INFINITY))
+        best = { stretch, distance };
+    }
+    if (!best) continue;
+    const slot = Math.round((start + (along / total) * timeS * 1000) / SAME_SUN_MS);
+    if (!suns.has(slot)) suns.set(slot, hiddenAt(sky, slot * SAME_SUN_MS, p));
+    const hidden = suns.get(slot);
+    const { c, t } = best.stretch;
+    // the sun is down, or a table that doesn't have this kind
+    if (hidden?.solid[c] === undefined || hidden.trees[t] === undefined) continue;
+    known++;
+    if (hidden.solid[c]) continue;
+    if (hidden.trees[t]) trees++;
+    else sun++;
+  }
+  return known / steps >= KNOWN ? { sun: sun / known, trees: trees / known } : undefined;
+}
+
+/** The shares of a route and its alternatives, in their order. */
+export async function sunOf(
+  sky: SkyTable,
+  ways: Way[],
+  signal: AbortSignal,
+): Promise<(SunAlong | undefined)[]> {
+  const wanted = new Map<string, [number, number]>();
+  for (const { shape } of ways) {
+    const lengths = cumulative(shape);
+    for (let m = 0; m <= (lengths.at(-1) ?? 0); m += STEP_M) {
+      const tile = tileOf(pointAlong(shape, lengths, m));
+      wanted.set(String(tile), tile);
+    }
+    if (wanted.size > MAX_TILES) return [];
+  }
+  const parts = await Promise.all(
+    [...wanted.values()].map((tile) => stretchesIn(sky.tiles, tile, signal)),
+  );
+  const near = byPlace(parts.flat());
+  return ways.map((way) => sunAlong(sky, near, way));
+}

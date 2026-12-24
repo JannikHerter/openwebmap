@@ -1,0 +1,70 @@
+import { useEffect, useState } from "react";
+import { bboxOf } from "../lib/geo.ts";
+import { savesData } from "../lib/http.ts";
+import { t } from "../lib/i18n.ts";
+import { LicensedText } from "../ui/LicensedText.tsx";
+import type { SunAlong } from "./along.ts";
+import { useSky } from "./table.ts";
+
+interface Trip {
+  id: string;
+  shape: [number, number][];
+  timeS: number;
+  departAt?: number | undefined;
+}
+
+/**
+ * How much of each route on foot or by bike is in the sun, for the routes the server has the data
+ * for. Empty while it isn't known, at night, and for the other ways to travel.
+ */
+export function useRouteSun(routes: Trip[], wanted: boolean) {
+  const on = wanted && routes.length > 0 && !savesData();
+  const answer = useSky(on);
+  const sky = on && typeof answer === "object" ? answer : undefined;
+  const [found, setFound] = useState<{ routes: Trip[]; sun: (SunAlong | undefined)[] }>();
+
+  useEffect(() => {
+    if (!sky) return;
+    const covered = routes.every(({ shape }) => {
+      const [w, s, e, n] = bboxOf(shape);
+      const [west, south, east, north] = sky.bounds;
+      return w >= west && s >= south && e <= east && n <= north;
+    });
+    if (!covered) return;
+    const controller = new AbortController();
+    const ways = routes.map(({ shape, timeS, departAt }) => ({
+      shape,
+      timeS,
+      start: departAt ?? Date.now(),
+    }));
+    import("./along.ts")
+      .then(({ sunOf }) => sunOf(sky, ways, controller.signal))
+      .then((sun) => {
+        if (!controller.signal.aborted) setFound({ routes, sun });
+      })
+      // a line less on the routes: nothing to try again for
+      .catch(() => {});
+    return () => controller.abort();
+  }, [sky, routes]);
+
+  const sun = sky && found?.routes === routes ? found.sun : [];
+  return { sun, credit: sun.some(Boolean) ? sky?.credit : undefined };
+}
+
+/** To the nearest 10 %: a street's pavements and its middle differ by more. */
+const tens = (share: number) => Math.round(share * 10) * 10;
+
+/** "If it's clear: about 40 % in the sun, 20 % behind trees" */
+export function sunText({ sun, trees }: SunAlong): string {
+  return tens(trees)
+    ? t("routeSunTrees", { sun: tens(sun), trees: tens(trees) })
+    : t("routeSun", { sun: tens(sun) });
+}
+
+export function SunNote({ credit }: { credit: string }) {
+  return (
+    <p className="muted small">
+      {t("routeSunNote")} <LicensedText text={credit} />
+    </p>
+  );
+}
