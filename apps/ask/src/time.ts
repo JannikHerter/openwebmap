@@ -75,9 +75,10 @@ export interface Holidays {
 
 const KEPT = 5000;
 const parsed = new Map<string, OpeningHours | undefined>();
+const keyOf = (value: string, h: Holidays) => `${h.country} ${h.state ?? ""} ${value}`;
 
 function parse(value: string, lon: number, lat: number, h: Holidays): OpeningHours | undefined {
-  const key = `${h.country} ${h.state ?? ""} ${value}`;
+  const key = keyOf(value, h);
   if (parsed.has(key)) return parsed.get(key);
   let hours: OpeningHours | undefined;
   try {
@@ -179,6 +180,8 @@ function openIn(
           openEnd: !!vague && OPEN_END.test(remark ?? ""),
         }));
     } catch {
+      // (school holidays of a country the library has none for: it logs an error each time)
+      parsed.set(keyOf(value, holidays), undefined);
       return { verdict: "unknown" };
     }
     const next = plusDays(day, 1);
