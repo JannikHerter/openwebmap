@@ -193,7 +193,10 @@ impl Follow<'_> {
     fn open(&self, name: &str) -> io::Result<Store> {
         let store = Store::open(&self.dir.join(name))?;
         if store.kv.sequence == 0 {
-            return Err(broken(format!("there is no {name} store in {}", self.dir.display())));
+            return Err(broken(format!(
+                "{} has no {name} store, or one whose extract didn't say which daily file it is from",
+                self.dir.display()
+            )));
         }
         Ok(store)
     }
