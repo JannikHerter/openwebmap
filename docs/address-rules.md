@@ -212,7 +212,8 @@ weights of our search still fit.
 the same day.
 
 - **Truth**: the official register of the country (`truth.sh`; sources and licences in
-  [data-sources/addresses.md](data-sources/addresses.md), and for judging only: Czechia's RÚIAN from ČÚZK and France's Base Adresse Nationale). A house is matched by place and number only (≤ 60 m), never by the street that is to be
+  [data-sources/addresses.md](data-sources/addresses.md), and for judging only: Czechia's RÚIAN from ČÚZK, France's Base Adresse Nationale, Denmark's register as Overture hands it on, and the borders of the Dutch
+  municipalities from Kadaster, CC BY 4.0). A house is matched by place and number only (≤ 60 m), never by the street that is to be
   judged. A POI counts if all register addresses within 20 m agree. A road is matched by its name to register addresses ≤ 150 m away.
 - **Spelling isn't an error**: a street counts as right if it is, of all register streets within 500 m, the one most like the
   answer. A town or village counts with a word shortened too ("Waidhofen a.d. Thaya"). The same for both sides.
@@ -222,7 +223,9 @@ the same day.
 - Only `name` and `name:<language>` of an object count as named, because the dump shows no others.
 - The Belgian register's marks that tell two post offices apart ("Liège_", "Cuesmes (7033)") are taken off first.
 - **Held back**: a third of the map (cells of about 10 km, chosen by a hash) is only counted, never looked at while
-  looking for rules. Whole countries are held back too.
+  looking for rules. Whole countries are held back too: Flanders, the Netherlands, Denmark, Switzerland, Liechtenstein, Slovenia, Berlin,
+  Sachsen, Baden-Württemberg, Alsace and Auvergne. They are measured once, when the rules are done, and only the sums are looked at.
+- Denmark's register names the post's town and no municipality: there "town shown" means the post's town only.
 
 A whole country is judged in pieces (`country.ts`), from an extract with only what has a name or an address:
 
