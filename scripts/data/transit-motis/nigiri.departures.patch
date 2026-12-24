@@ -61,10 +61,10 @@ index 0000000..4f1dcca
 +}  // namespace nigiri::routing
 diff --git a/src/routing/raptor/search_departures.cc b/src/routing/raptor/search_departures.cc
 new file mode 100644
-index 0000000..2282f3a
+index 0000000..9c04c1c
 --- /dev/null
 +++ b/src/routing/raptor/search_departures.cc
-@@ -0,0 +1,242 @@
+@@ -0,0 +1,254 @@
 +#include "nigiri/routing/raptor/search_departures.h"
 +
 +#include <algorithm>
@@ -94,11 +94,13 @@ index 0000000..2282f3a
 +constexpr auto const kMaxThreads = std::size_t{4U};
 +
 +// Helpers come on top of the threads that the server has for its requests, so
-+// all requests together get only so many: each needs a raptor_state.
++// all requests together get only so many: each needs a raptor_state. One
++// request alone always gets all of its own.
 +struct slot {
 +  slot()
 +      : is_free_{n_taken_.fetch_add(1U) <
-+                 std::max(1U, std::thread::hardware_concurrency() / 2U)} {}
++                 std::max(static_cast<unsigned>(kMaxThreads) - 1U,
++                          std::thread::hardware_concurrency() / 2U)} {}
 +  slot(slot const&) = delete;
 +  slot(slot&&) = delete;
 +  slot& operator=(slot const&) = delete;
@@ -180,8 +182,12 @@ index 0000000..2282f3a
 +  auto const n_left = [&]() {
 +    return departures.size() - std::min(departures.size(), next.load());
 +  };
++  // A search doesn't look at the time. One that ends too late would cost the
++  // caller what the others found, so none starts that may take that long.
++  auto longest = std::atomic<std::chrono::milliseconds::rep>{0};
 +  auto const time_is_up = [&]() {
-+    return timeout.has_value() && elapsed() >= *timeout;
++    return timeout.has_value() &&
++           elapsed() + std::chrono::milliseconds{longest.load()} >= *timeout;
 +  };
 +
 +  // Takes one departure after the other until there are none left.
@@ -214,6 +220,7 @@ index 0000000..2282f3a
 +        break;
 +      }
 +
++      auto const began = elapsed();
 +      auto const& d = departures[i];
 +      my_q.start_ = d.start_;
 +      my_q.start_time_ = d.time_;
@@ -253,6 +260,11 @@ index 0000000..2282f3a
 +      utl::erase_if(journeys, [](journey const& j) {
 +        return !j.is_reconstructed_;
 +      });
++
++      auto const took = (elapsed() - began).count();
++      auto before = longest.load();
++      while (before < took && !longest.compare_exchange_weak(before, took)) {
++      }
 +    }
 +    return work{algo.get_stats(), elapsed() - from};
 +  };
