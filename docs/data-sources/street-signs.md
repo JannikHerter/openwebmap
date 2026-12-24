@@ -70,7 +70,8 @@ everybody, on the named road, and does the map say something else?
 | Germany, before the roadworks rule, two samples | 46 of 84 (55 %) | 29 | 9 |
 | Luxembourg City and seven French towns, an earlier version | 26 of 40 (65 %) | 9 | 5 |
 
-In all of Germany 28,170 signs could be placed. 5,042 agree with the map, and 865 roads are left to look at.
+The German samples come from a rectangle around the country (83 of the 84 and 41 of the 42 are inside its borders).
+In it, 28,170 signs could be placed, 5,042 agree with the map, and 865 roads are left to look at, 771 of them in Germany.
 Where there is a register, prefer it ([Flanders](#flanders)).
 
 What goes wrong, and why a person has to look:
