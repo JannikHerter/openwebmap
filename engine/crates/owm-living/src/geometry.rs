@@ -38,22 +38,31 @@ pub fn bounds(path: &[World]) -> Option<Bounds> {
 }
 
 fn covers(outer: Bounds, inner: Bounds) -> bool {
-    outer.min.x <= inner.min.x && outer.min.y <= inner.min.y && outer.max.x >= inner.max.x && outer.max.y >= inner.max.y
+    outer.min.x <= inner.min.x
+        && outer.min.y <= inner.min.y
+        && outer.max.x >= inner.max.x
+        && outer.max.y >= inner.max.y
 }
 
 /// Whether a point is inside a ring: a line from it to the right crosses the ring an odd number of times.
 pub fn inside(ring: &[World], p: World) -> bool {
-    let mut inside = false;
-    for s in ring.windows(2) {
-        let (a, b) = (s[0], s[1]);
-        if (a.y > p.y) != (b.y > p.y) {
-            // the side of the edge the point is on, without dividing
-            let cross = (b.x as i128 - a.x as i128) * (p.y as i128 - a.y as i128)
-                - (p.x as i128 - a.x as i128) * (b.y as i128 - a.y as i128);
-            inside ^= (cross > 0) == (b.y > a.y);
-        }
+    ring.windows(2).fold(false, |inside, s| inside ^ crosses(s[0], s[1], p))
+}
+
+/// Whether the line from `p` to the right crosses an edge.
+pub fn crosses(a: World, b: World, p: World) -> bool {
+    if (a.y > p.y) == (b.y > p.y) {
+        return false;
     }
-    inside
+    // the side of the edge the point is on, without dividing
+    let cross = (b.x as i128 - a.x as i128) * (p.y as i128 - a.y as i128)
+        - (p.x as i128 - a.x as i128) * (b.y as i128 - a.y as i128);
+    (cross > 0) == (b.y > a.y)
+}
+
+/// Whether any of a segment is in the window.
+pub fn segment_touches(a: World, b: World, w: &Window) -> bool {
+    clip_segment((a.x as i64, a.y as i64), (b.x as i64, b.y as i64), w).is_some()
 }
 
 /// A way's points as far as they are known, without points on top of each other.
@@ -73,7 +82,8 @@ pub fn rings(ways: &[&Way]) -> Vec<Path> {
     let mut rings = Vec::new();
     // open ends: node to the ways that end there
     let mut ends: BTreeMap<i64, Vec<usize>> = BTreeMap::new();
-    let mut free: Vec<bool> = ways.iter().map(|w| w.nodes.len() >= 2 && w.nodes.iter().all(|n| n.1.is_some())).collect();
+    let mut free: Vec<bool> =
+        ways.iter().map(|w| w.nodes.len() >= 2 && w.nodes.iter().all(|n| n.1.is_some())).collect();
     for (at, way) in ways.iter().enumerate() {
         if free[at] && is_closed(way) {
             rings.push(line(way));
@@ -120,7 +130,8 @@ pub fn polygons(mut rings: Vec<Path>) -> Vec<Polygon> {
     let mut depth: Vec<(usize, usize)> = Vec::new();
     for (at, ring) in rings.iter().enumerate() {
         let around = (0..at).rev().find(|&o| {
-            matches!((boxes[o], boxes[at]), (Some(o), Some(i)) if covers(o, i)) && ring_in_ring(ring, &rings[o])
+            matches!((boxes[o], boxes[at]), (Some(o), Some(i)) if covers(o, i))
+                && ring_in_ring(ring, &rings[o])
         });
         match around {
             Some(o) if depth[o].0 % 2 == 0 => {
@@ -215,7 +226,7 @@ impl Window {
             && self.max.1 >= b.min.y as i64
     }
 
-    fn holds(&self, b: Bounds) -> bool {
+    pub fn holds(&self, b: Bounds) -> bool {
         self.min.0 <= b.min.x as i64
             && self.max.0 >= b.max.x as i64
             && self.min.1 <= b.min.y as i64
@@ -415,7 +426,8 @@ mod tests {
 
     #[test]
     fn rings_nest() {
-        let all = polygons(vec![square(40, 40, 5), square(0, 0, 100), square(30, 30, 30), square(200, 0, 10)]);
+        let all =
+            polygons(vec![square(40, 40, 5), square(0, 0, 100), square(30, 30, 30), square(200, 0, 10)]);
         assert_eq!(all.len(), 3, "a lake's island is a polygon of its own");
         assert_eq!(all[0], Polygon { outer: square(0, 0, 100), holes: vec![square(30, 30, 30)] });
     }
@@ -426,7 +438,10 @@ mod tests {
             id,
             version: 1,
             tags: Tags::default(),
-            nodes: nodes.iter().map(|&(id, lon, lat)| (id, Some(Pos { lon: lon * 1000, lat: lat * 1000 }))).collect(),
+            nodes: nodes
+                .iter()
+                .map(|&(id, lon, lat)| (id, Some(Pos { lon: lon * 1000, lat: lat * 1000 })))
+                .collect(),
         };
         let a = way(1, &[(1, 0, 0), (2, 10, 0), (3, 10, 10)]);
         let b = way(2, &[(1, 0, 0), (4, 0, 10), (3, 10, 10)]);
@@ -439,10 +454,10 @@ mod tests {
     #[test]
     fn cutting_keeps_what_is_inside() {
         let w = Window { min: (10, 10), max: (20, 20) };
-        assert_eq!(clip_line(&path(&[(0, 15), (30, 15), (30, 12), (0, 12)]), &w), vec![
-            path(&[(10, 15), (20, 15)]),
-            path(&[(20, 12), (10, 12)]),
-        ]);
+        assert_eq!(
+            clip_line(&path(&[(0, 15), (30, 15), (30, 12), (0, 12)]), &w),
+            vec![path(&[(10, 15), (20, 15)]), path(&[(20, 12), (10, 12)]),]
+        );
         assert_eq!(area2(&clip_ring(&square(0, 0, 15), &w)), 2 * 25);
         assert_eq!(area2(&clip_ring(&square(0, 0, 100), &w)), 2 * 100, "a tile inside a polygon is full");
         assert!(clip_ring(&square(30, 30, 5), &w).is_empty());

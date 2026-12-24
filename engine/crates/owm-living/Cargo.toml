@@ -16,3 +16,5 @@ zstd = { version = "0.13", default-features = false }
 quick-xml = "0.38"
 # mercator: the standard library asks the system, which rounds differently from machine to machine
 libm = "0.2"
+# joins polygons in tiles (houses to blocks, lakes cut into pieces), in whole numbers: the same on every machine
+i_overlay = "9.3"

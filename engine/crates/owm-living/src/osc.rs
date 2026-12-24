@@ -30,18 +30,7 @@ fn broken(what: impl std::fmt::Display) -> io::Error {
 
 /// Reads a gzipped change file.
 pub fn read(path: &Path) -> io::Result<Vec<Change>> {
-    parse(&gunzip(&std::fs::read(path)?)?)
-}
-
-fn gunzip(data: &[u8]) -> io::Result<Vec<u8>> {
-    // the size is in the last four bytes (a change file is far below 4 GB)
-    let size = data.last_chunk().map_or(0, |n: &[u8; 4]| u32::from_le_bytes(*n)) as usize;
-    if size > data.len().saturating_mul(1100) {
-        return Err(broken("its size"));
-    }
-    let mut out = vec![0; size];
-    libdeflater::Decompressor::new().gzip_decompress(data, &mut out).map_err(broken)?;
-    Ok(out)
+    parse(&crate::blocks::gunzip(&std::fs::read(path)?)?)
 }
 
 /// An object while its tags, nodes and members are read.

@@ -28,10 +28,24 @@ pub enum Section {
     WayCells = 4,
     /// By object: the relations it is a member of.
     Parents = 5,
+    /// By cell: the relations a tile finds there (`places.rs`).
+    CellRelations = 6,
+    /// By relation id: the cells it is listed in.
+    RelationCells = 7,
+    /// By tile (`tile_number`): the map's vector tiles, gzip-packed.
+    Tiles = 8,
 }
 
-pub const SECTIONS: [Section; 5] =
-    [Section::Objects, Section::Relations, Section::NodeCells, Section::WayCells, Section::Parents];
+pub const SECTIONS: [Section; 8] = [
+    Section::Objects,
+    Section::Relations,
+    Section::NodeCells,
+    Section::WayCells,
+    Section::Parents,
+    Section::CellRelations,
+    Section::RelationCells,
+    Section::Tiles,
+];
 
 pub type Key = (Section, u64);
 

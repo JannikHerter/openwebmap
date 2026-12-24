@@ -1,0 +1,407 @@
+//! What an OSM object looks like on the map: its features (from the schema) with their shapes. Also as it was
+//! before a change, to know what has to be drawn again.
+
+use std::cell::OnceCell;
+use std::collections::HashMap;
+use std::io;
+use std::rc::Rc;
+
+use crate::apply::Delta;
+use crate::blocks::{INDEX_IDS, Index, Objects, RELATION_IDS, Relations, parents_block};
+use crate::cell::{Bounds, Cell, World};
+use crate::feature::{Feature, Geom, Parent, Shape, Source};
+use crate::geometry::{self, Path, Polygon};
+use crate::kv::Section;
+use crate::model::{Kind, Node, ObjId, Object, Relation, Way};
+use crate::places::{from_entry, is_area, is_parent, reach};
+use crate::schema::{self, Context};
+use crate::store::Store;
+
+/// The deepest zoom of the tiles.
+pub const MAX_ZOOM: u8 = 15;
+
+#[derive(Clone, PartialEq, Debug)]
+pub enum Form {
+    Point(World),
+    Line(Rc<Path>),
+    Area(Rc<Vec<Polygon>>),
+}
+
+/// A feature, where it is, and the first zoom it is drawn at.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Drawing {
+    pub feature: Feature,
+    pub form: Form,
+    pub from_zoom: u8,
+}
+
+/// A relation that says how a way is drawn, and the way's role in it.
+pub type ParentOf = (Rc<Relation>, String);
+
+/// One object of a cell, drawn when a tile first needs it.
+pub struct Item {
+    pub id: ObjId,
+    pub bounds: Bounds,
+    drawings: OnceCell<Rc<Vec<Drawing>>>,
+}
+
+/// Everything that can be on the map out of one cell.
+pub struct Listing {
+    pub items: Vec<Item>,
+    objects: Rc<Objects>,
+    parents: HashMap<i64, Vec<ParentOf>>,
+}
+
+/// Reads the store for drawing, now or before a change, and keeps what it read.
+pub struct Reader<'a> {
+    store: &'a Store,
+    context: Context<'a>,
+    before: Option<&'a Delta>,
+    /// For `before`: who was whose parent among the relations that changed.
+    old_parents: HashMap<ObjId, Vec<i64>>,
+    objects: HashMap<Cell, Rc<Objects>>,
+    way_cells: HashMap<u64, Rc<Index>>,
+    parents: HashMap<u64, Rc<Index>>,
+    relations: HashMap<u64, Rc<Relations>>,
+    listings: HashMap<Cell, Rc<Listing>>,
+}
+
+/// More blocks than this are thrown away together, so that a long run doesn't fill the memory.
+const MOST_CELLS: usize = 256;
+const MOST_INDEXES: usize = 20_000;
+
+fn cached<K: std::hash::Hash + Eq + Copy, V>(
+    cache: &mut HashMap<K, Rc<V>>,
+    most: usize,
+    key: K,
+    read: impl FnOnce() -> io::Result<V>,
+) -> io::Result<Rc<V>> {
+    if let Some(v) = cache.get(&key) {
+        return Ok(v.clone());
+    }
+    if cache.len() >= most {
+        cache.clear();
+    }
+    let v = Rc::new(read()?);
+    cache.insert(key, v.clone());
+    Ok(v)
+}
+
+impl<'a> Reader<'a> {
+    pub fn new(store: &'a Store, context: Context<'a>) -> Reader<'a> {
+        Reader {
+            store,
+            context,
+            before: None,
+            old_parents: HashMap::new(),
+            objects: HashMap::new(),
+            way_cells: HashMap::new(),
+            parents: HashMap::new(),
+            relations: HashMap::new(),
+            listings: HashMap::new(),
+        }
+    }
+
+    /// The store as it was before `delta`.
+    pub fn before(store: &'a Store, context: Context<'a>, delta: &'a Delta) -> Reader<'a> {
+        let mut reader = Reader::new(store, context);
+        reader.before = Some(delta);
+        for object in delta.before.values().flatten() {
+            if let Object::Relation(r) = object {
+                for member in &r.members {
+                    reader.old_parents.entry(member.object).or_default().push(r.id);
+                }
+            }
+        }
+        reader
+    }
+
+    fn objects(&mut self, cell: Cell) -> io::Result<Rc<Objects>> {
+        cached(&mut self.objects, MOST_CELLS, cell, || self.store.objects(cell))
+    }
+
+    pub fn way(&mut self, id: i64) -> io::Result<Option<Way>> {
+        if let Some(old) = self.before.and_then(|d| d.before.get(&ObjId { kind: Kind::Way, id })) {
+            return Ok(match old {
+                Some(Object::Way(way)) => Some(way.clone()),
+                _ => None,
+            });
+        }
+        let block = (id / INDEX_IDS) as u64;
+        let index =
+            cached(&mut self.way_cells, MOST_INDEXES, block, || self.store.index(Section::WayCells, block))?;
+        let Some(cell) = index.get(&id).and_then(|c| c.first()) else { return Ok(None) };
+        Ok(self.objects(Cell(*cell))?.ways.get(&id).cloned())
+    }
+
+    pub fn node(&mut self, id: i64) -> io::Result<Option<Node>> {
+        if let Some(old) = self.before.and_then(|d| d.before.get(&ObjId { kind: Kind::Node, id })) {
+            return Ok(match old {
+                Some(Object::Node(node)) => Some(node.clone()),
+                _ => None,
+            });
+        }
+        self.store.node(id)
+    }
+
+    pub fn relation(&mut self, id: i64) -> io::Result<Option<Rc<Relation>>> {
+        if let Some(old) = self.before.and_then(|d| d.before.get(&ObjId { kind: Kind::Relation, id })) {
+            return Ok(match old {
+                Some(Object::Relation(relation)) => Some(Rc::new(relation.clone())),
+                _ => None,
+            });
+        }
+        let block = (id / RELATION_IDS) as u64;
+        let relations = cached(&mut self.relations, MOST_INDEXES, block, || self.store.relations(block))?;
+        Ok(relations.get(&id).cloned().map(Rc::new))
+    }
+
+    /// The ids of the relations an object is a member of.
+    pub fn parent_ids(&mut self, id: ObjId) -> io::Result<Vec<i64>> {
+        let block = parents_block(id);
+        let index =
+            cached(&mut self.parents, MOST_INDEXES, block, || self.store.index(Section::Parents, block))?;
+        let mut ids: Vec<i64> = index.get(&id.id).into_iter().flatten().map(|id| *id as i64).collect();
+        if let Some(delta) = self.before {
+            ids.retain(|&id| !delta.before.contains_key(&ObjId { kind: Kind::Relation, id }));
+            ids.extend(self.old_parents.get(&id).into_iter().flatten());
+            ids.sort_unstable();
+            ids.dedup();
+        }
+        Ok(ids)
+    }
+
+    /// An object's drawings. It looks up everything it needs, for an object here and there; a tile takes
+    /// `listing`.
+    pub fn draw(&mut self, id: ObjId) -> io::Result<Vec<Drawing>> {
+        match id.kind {
+            Kind::Node => Ok(self.node(id.id)?.map(|n| self.draw_node(&n)).unwrap_or_default()),
+            Kind::Way => {
+                let Some(way) = self.way(id.id)? else { return Ok(Vec::new()) };
+                let mut parents = Vec::new();
+                for parent in self.parent_ids(id)? {
+                    if let Some(relation) = self.relation(parent)?.filter(|r| is_parent(r)) {
+                        parents.extend(roles(&relation, id).map(|role| (relation.clone(), role)));
+                    }
+                }
+                Ok(self.draw_way(&way, &parents))
+            }
+            Kind::Relation => match self.relation(id.id)? {
+                Some(relation) => self.draw_relation(&relation),
+                None => Ok(Vec::new()),
+            },
+        }
+    }
+
+    fn draw_node(&self, node: &Node) -> Vec<Drawing> {
+        if node.tags.is_empty() {
+            return Vec::new();
+        }
+        let source = Source {
+            id: ObjId { kind: Kind::Node, id: node.id },
+            tags: &node.tags,
+            shape: Shape::Point,
+            parents: &[],
+            country: None,
+            area: 0.0,
+            envelope_area: 0.0,
+            length: 0.0,
+        };
+        let at = World::from(node.pos);
+        self.drawings(&source, |geom| (geom == Geom::Point).then_some(Form::Point(at)))
+    }
+
+    fn draw_way(&self, way: &Way, parents: &[ParentOf]) -> Vec<Drawing> {
+        if way.tags.is_empty() && parents.is_empty() {
+            return Vec::new();
+        }
+        let line = Rc::new(geometry::line(way));
+        if line.len() < 2 {
+            return Vec::new();
+        }
+        let closed = geometry::is_closed(way) && geometry::area2(&line) != 0;
+        let shape = Shape::Way {
+            line: !closed || !way.tags.is("area", &["yes"]),
+            polygon: closed && !way.tags.is("area", &["no"]),
+        };
+        let area = if closed { geometry::polygons(vec![line.to_vec()]) } else { Vec::new() };
+        let area = Rc::new(area);
+        let parents: Vec<Parent> =
+            parents.iter().map(|(r, role)| Parent { id: r.id, tags: &r.tags, role }).collect();
+        let source = Source {
+            id: ObjId { kind: Kind::Way, id: way.id },
+            tags: &way.tags,
+            shape,
+            parents: &parents,
+            country: None,
+            area: share(area_of(&area)),
+            envelope_area: geometry::bounds(&line).map_or(0.0, envelope),
+            length: geometry::length(&line) / WORLD,
+        };
+        self.drawings(&source, |geom| match geom {
+            Geom::Line => Some(Form::Line(line.clone())),
+            other => area_form(other, &area),
+        })
+    }
+
+    fn draw_relation(&mut self, relation: &Relation) -> io::Result<Vec<Drawing>> {
+        if !is_area(relation) {
+            return Ok(Vec::new());
+        }
+        let mut ids: Vec<i64> =
+            relation.members.iter().filter(|m| m.object.kind == Kind::Way).map(|m| m.object.id).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        let mut ways = Vec::with_capacity(ids.len());
+        for id in ids {
+            ways.extend(self.way(id)?);
+        }
+        let area = Rc::new(geometry::polygons(geometry::rings(&ways.iter().collect::<Vec<_>>())));
+        let Some(around) = area.iter().filter_map(|p| geometry::bounds(&p.outer)).reduce(Bounds::with) else {
+            return Ok(Vec::new());
+        };
+        let source = Source {
+            id: ObjId { kind: Kind::Relation, id: relation.id },
+            tags: &relation.tags,
+            shape: Shape::MultiPolygon,
+            parents: &[],
+            country: None,
+            area: share(area_of(&area)),
+            envelope_area: envelope(around),
+            length: 0.0,
+        };
+        Ok(self.drawings(&source, |geom| area_form(geom, &area)))
+    }
+
+    fn drawings(&self, source: &Source, form: impl Fn(Geom) -> Option<Form>) -> Vec<Drawing> {
+        schema::features(source, &self.context)
+            .into_iter()
+            .filter_map(|feature| {
+                let form = form(feature.geom)?;
+                let from_zoom = first_zoom(&feature, &form)?;
+                Some(Drawing { feature, form, from_zoom })
+            })
+            .collect()
+    }
+
+    /// What a cell has for the map. Only for the store as it is now.
+    pub fn listing(&mut self, cell: Cell) -> io::Result<Rc<Listing>> {
+        if let Some(listing) = self.listings.get(&cell) {
+            return Ok(listing.clone());
+        }
+        let objects = self.objects(cell)?;
+        let mut items = Vec::new();
+        let mut parents: HashMap<i64, Vec<ParentOf>> = HashMap::new();
+        for entry in self.store.relations_in(cell)? {
+            let (id, home) = from_entry(entry);
+            let Some(relation) = self.relation(id)? else { continue };
+            if home {
+                // where it is follows from its cell: its shape is only put together when a tile needs it
+                items.push(Item {
+                    id: ObjId { kind: Kind::Relation, id },
+                    bounds: reach(cell),
+                    drawings: OnceCell::new(),
+                });
+                continue;
+            }
+            for member in relation.members.iter().filter(|m| m.object.kind == Kind::Way) {
+                if objects.ways.contains_key(&member.object.id) {
+                    parents
+                        .entry(member.object.id)
+                        .or_default()
+                        .push((relation.clone(), member.role.clone()));
+                }
+            }
+        }
+        for list in parents.values_mut() {
+            list.sort_by_key(|p| p.0.id);
+        }
+        for node in objects.nodes.values().filter(|n| !n.tags.is_empty()) {
+            let at = World::from(node.pos);
+            let bounds = Bounds { min: at, max: at };
+            items.push(Item {
+                id: ObjId { kind: Kind::Node, id: node.id },
+                bounds,
+                drawings: OnceCell::new(),
+            });
+        }
+        for way in objects.ways.values().filter(|w| !w.tags.is_empty() || parents.contains_key(&w.id)) {
+            let bounds = Bounds::of(way.nodes.iter().filter_map(|n| n.1).map(World::from));
+            if let Some(bounds) = bounds {
+                items.push(Item {
+                    id: ObjId { kind: Kind::Way, id: way.id },
+                    bounds,
+                    drawings: OnceCell::new(),
+                });
+            }
+        }
+        if self.listings.len() >= MOST_CELLS {
+            self.listings.clear();
+        }
+        let listing = Rc::new(Listing { items, objects, parents });
+        self.listings.insert(cell, listing.clone());
+        Ok(listing)
+    }
+
+    pub fn item_drawings(&mut self, listing: &Listing, item: &Item) -> io::Result<Rc<Vec<Drawing>>> {
+        if let Some(drawings) = item.drawings.get() {
+            return Ok(drawings.clone());
+        }
+        let drawings = match item.id.kind {
+            Kind::Node => {
+                listing.objects.nodes.get(&item.id.id).map(|n| self.draw_node(n)).unwrap_or_default()
+            }
+            Kind::Way => {
+                let parents = listing.parents.get(&item.id.id).map_or(&[][..], |p| p);
+                listing.objects.ways.get(&item.id.id).map(|w| self.draw_way(w, parents)).unwrap_or_default()
+            }
+            Kind::Relation => self.draw(item.id)?,
+        };
+        Ok(item.drawings.get_or_init(|| Rc::new(drawings)).clone())
+    }
+}
+
+/// The roles an object has in a relation: it can be in there twice.
+fn roles(r: &Relation, id: ObjId) -> impl Iterator<Item = String> {
+    r.members.iter().filter(move |m| m.object == id).map(|m| m.role.clone())
+}
+
+fn area_form(geom: Geom, area: &Rc<Vec<Polygon>>) -> Option<Form> {
+    match geom {
+        Geom::Polygon if !area.is_empty() => Some(Form::Area(area.clone())),
+        Geom::Centroid => geometry::centroid(area).map(Form::Point),
+        Geom::PointOnSurface => geometry::point_on_surface(area).map(Form::Point),
+        _ => None,
+    }
+}
+
+/// The world's width in world units.
+const WORLD: f64 = 4_294_967_296.0;
+
+/// Square world units as a share of the world.
+fn share(area: f64) -> f64 {
+    area / (WORLD * WORLD)
+}
+
+fn envelope(b: Bounds) -> f64 {
+    share((b.max.x - b.min.x) as f64 * (b.max.y - b.min.y) as f64)
+}
+
+fn area_of(polygons: &[Polygon]) -> f64 {
+    let area = |r: &Path| geometry::area2(r).unsigned_abs() as f64 / 2.0;
+    polygons.iter().map(|p| area(&p.outer) - p.holes.iter().map(area).sum::<f64>()).sum()
+}
+
+/// The first zoom a feature is drawn at: the schema's, or later while the thing is too small to see.
+fn first_zoom(feature: &Feature, form: &Form) -> Option<u8> {
+    // at the deepest zoom everything is drawn that isn't smaller than a step of the tile's grid
+    let min_size = |z| if z == MAX_ZOOM { 256.0 / 4096.0 } else { feature.min_size };
+    let pixels = |z: u8| 256.0 * (1u64 << z) as f64;
+    let visible = |z: u8| match form {
+        Form::Point(_) => true,
+        Form::Line(_) if feature.min_size == 0.0 => true,
+        Form::Line(line) => geometry::length(line) / WORLD * pixels(z) >= min_size(z),
+        Form::Area(area) => share(area_of(area)) * pixels(z) * pixels(z) >= min_size(z) * min_size(z),
+    };
+    (feature.min_zoom..=feature.max_zoom.min(MAX_ZOOM)).find(|z| visible(*z))
+}

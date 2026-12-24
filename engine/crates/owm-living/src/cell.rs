@@ -16,9 +16,9 @@ pub struct World {
 impl From<Pos> for World {
     fn from(p: Pos) -> World {
         // 360 degrees are 2^32 units. In whole numbers, so exact
-        let x = ((p.lon as i64 + 1_800_000_000).clamp(0, 3_599_999_999) << 32) / 3_600_000_000;
+        let x = (((p.lon as i64 + 1_800_000_000).clamp(0, 3_599_999_999) as u64) << 32) / 3_600_000_000;
         // `libm` and not the standard library, which asks the system: every machine has to get the same
-        let lat = (p.lat as f64 / 1e7).clamp(-85.051_128, 85.051_128).to_radians();
+        let lat = (p.lat as f64 / 1e7).clamp(-85.051_128_779, 85.051_128_779).to_radians();
         let y = 0.5 - libm::asinh(libm::tan(lat)) / (2.0 * std::f64::consts::PI);
         World { x: x as u32, y: (y * 4_294_967_296.0).clamp(0.0, 4_294_967_295.0) as u32 }
     }
@@ -125,8 +125,8 @@ mod tests {
         assert_eq!((w.x >> 18, w.y >> 18), (8470, 5583));
         let corner = World::from(Pos { lon: -1_800_000_000, lat: 900_000_000 });
         assert_eq!(corner.x, 0);
-        assert!(corner.y < 1000);
-        assert!(World::from(Pos { lon: 1_800_000_000, lat: 0 }).x > u32::MAX - 2);
+        assert!(corner.y < 2, "{corner:?}");
+        assert!(World::from(Pos { lon: 1_800_000_000, lat: 0 }).x >= u32::MAX - 2);
     }
 
     #[test]

@@ -51,6 +51,18 @@ fn unpack(data: &[u8]) -> io::Result<Vec<u8>> {
     zstd::bulk::decompress(data, (size as usize).min(MOST_BLOCK))
 }
 
+/// Unpacks gzip: change files, and tiles.
+pub fn gunzip(data: &[u8]) -> io::Result<Vec<u8>> {
+    // the size is in the last four bytes (ours are far below 4 GB)
+    let size = data.last_chunk().map_or(0, |n: &[u8; 4]| u32::from_le_bytes(*n)) as usize;
+    if size > data.len().saturating_mul(1100) {
+        return Err(broken());
+    }
+    let mut out = vec![0; size];
+    libdeflater::Decompressor::new().gzip_decompress(data, &mut out).map_err(|_| broken())?;
+    Ok(out)
+}
+
 /// The strings of a block, each once and sorted. The objects have their numbers.
 struct Strings<'a>(Vec<&'a str>);
 

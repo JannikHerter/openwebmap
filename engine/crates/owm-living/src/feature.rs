@@ -110,6 +110,8 @@ pub struct Grid {
 }
 
 /// One thing in one layer of the map. Pixels are those of a 256 px tile, as in Planetiler.
+// two functions with one address do the same, and one function with two only costs drawing a tile again
+#[allow(unpredictable_function_pointer_comparisons)]
 #[derive(Clone, PartialEq, Debug)]
 pub struct Feature {
     pub layer: Layer,
