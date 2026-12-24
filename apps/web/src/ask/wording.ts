@@ -1,7 +1,9 @@
 import type {
   AskCheck,
+  AskCurrency,
   AskEvidence,
   AskNearby,
+  AskNot,
   AskPlace,
   AskPrice,
   AskQuery,
@@ -12,7 +14,7 @@ import type {
   TraitId,
   Weekday,
 } from "@openwebmap/shared/ask";
-import { HOUR } from "../lib/format.ts";
+import { formatDuration, HOUR } from "../lib/format.ts";
 import { locale, type MessageKey, t } from "../lib/i18n.ts";
 import { cuisineLabel, kindLabel } from "../place/osmLabels.ts";
 import type { Place } from "../search/photon.ts";
@@ -66,6 +68,7 @@ const TRAIT: Record<TraitId, MessageKey> = {
   fenced: "askFenced",
   shade: "askShade",
   lit: "askLit",
+  independent: "askIndependent",
 };
 
 const PRICE: Record<AskPrice["of"], MessageKey> = {
@@ -77,11 +80,10 @@ const PRICE: Record<AskPrice["of"], MessageKey> = {
 /** A trait this version of the app doesn't know yet, by its own name. */
 const traitLabel = (id: TraitId): string => (TRAIT[id] ? t(TRAIT[id]) : id);
 
-/** 15 → "€15", 12.5 → "€12.50" */
-export function euros(amount: number): string {
+/** 15 → "€15", 12.5 → "€12.50"; only the number as long as nobody knows where it is paid. */
+export function money(amount: number, currency: AskCurrency | undefined): string {
   return new Intl.NumberFormat(locale, {
-    style: "currency",
-    currency: "EUR",
+    ...(currency ? { style: "currency", currency } : {}),
     minimumFractionDigits: Number.isInteger(amount) ? 0 : 2,
   }).format(amount);
 }
@@ -117,7 +119,13 @@ function clock(time: string): string {
   }).format(Date.UTC(2026, 0, 5, h, m));
 }
 
-export function timeLabel(time: AskTime, kitchen = time.kitchen === true): string {
+const ifPossible = (optional: boolean | undefined, wish: string) =>
+  optional ? t("askIfPossible", { wish }) : wish;
+
+export const timeLabel = (time: AskTime, kitchen = time.kitchen === true): string =>
+  ifPossible(time.optional, whenLabel(time, kitchen));
+
+function whenLabel(time: AskTime, kitchen: boolean): string {
   if (time.at === "now" && !time.until) return t(kitchen ? "askKitchenNow" : "openNow");
   const day = dayLabel(time.day);
   const at = time.at && time.at !== "now" ? clock(time.at) : undefined;
@@ -130,23 +138,26 @@ export function timeLabel(time: AskTime, kitchen = time.kitchen === true): strin
   return t(kitchen ? "askKitchen" : "openAtTime", { time: when });
 }
 
-export const priceLabel = (price: AskPrice) => t(PRICE[price.of], { price: euros(price.max) });
+const priceLabel = ({ of, max, optional }: AskPrice, currency: AskCurrency | undefined) =>
+  ifPossible(optional, t(PRICE[of], { price: money(max, currency) }));
 
 /** "Café · Changing table within 300 m" */
 export function nearbyLabel(near: AskNearby, distance: FormatDistance): string {
   const wish = t("askWithin", {
     place: [
       kindsLabel(near.find),
-      ...near.traits.map((trait) => traitLabel(trait.id)),
+      ...near.traits.map(wishedTrait),
       ...(near.time ? [timeLabel(near.time)] : []),
     ].join(" · "),
     distance: distance(near.withinM),
   });
-  return near.optional ? t("askIfPossible", { wish }) : wish;
+  return ifPossible(near.optional, wish);
 }
 
 const dishLabel = (dish: string[]) => t("askDish", { dish: some(dish) });
 const cuisinesLabel = (cuisine: string[]) => cuisineLabel(cuisine.join(";")) ?? some(cuisine);
+
+const MODES = { car: "car", bike: "bike", walk: "walk", transit: "transit" } as const;
 
 function whereLabel(where: AskWhere): string | undefined {
   if (where.kind === "me") return t("askNearYou");
@@ -155,6 +166,13 @@ function whereLabel(where: AskWhere): string | undefined {
     return where.from
       ? t("askWayFromTo", { from: where.from, to: where.to })
       : t("askWayTo", { to: where.to });
+  if (where.kind === "reach") {
+    const reach = t("askReach", {
+      mode: t(MODES[where.mode]),
+      time: formatDuration(where.withinMin * 60),
+    });
+    return where.from ? `${reach} · ${where.from}` : reach;
+  }
   return undefined;
 }
 
@@ -171,10 +189,21 @@ const omit = <T extends object, K extends keyof T>(from: T, key: K): Omit<T, K> 
   return rest;
 };
 
+/** What a stop must not be: "but no gallery", "not another pizzeria", "not Starbucks". */
+function notChips({ not }: AskStop): Array<[key: keyof AskNot, label: string]> {
+  const chips: Array<[keyof AskNot, string]> = [];
+  if (not?.find?.length) chips.push(["find", kindsLabel(not.find)]);
+  if (not?.cuisine?.length) chips.push(["cuisine", cuisinesLabel(not.cuisine)]);
+  if (not?.names?.length) chips.push(["names", some(not.names)]);
+  return chips.map(([key, wish]) => [key, t("askNot", { wish })]);
+}
+
 /** A query as chips: per stop what it looks for, and what is about the whole question. */
 export function chipsOf(
   query: AskQuery,
   distance: FormatDistance,
+  /** The answer's money, and the best place of the answer before ("something closer"). */
+  { currency, than }: { currency?: AskCurrency | undefined; than?: string | undefined } = {},
 ): { stops: Chip[][]; whole: Chip[] } {
   const stops = query.stops.map((stop, i): Chip[] => {
     const change = (next: AskStop): AskQuery => ({
@@ -190,25 +219,45 @@ export function chipsOf(
     if (stop.name) add("name", t("askNamed", { name: stop.name }), omit(stop, "name"));
     if (stop.cuisine?.length) add("cuisine", cuisinesLabel(stop.cuisine), omit(stop, "cuisine"));
     if (stop.dish?.length) add("dish", dishLabel(stop.dish), omit(stop, "dish"));
+    for (const [key, label] of notChips(stop))
+      add(`not-${key}`, label, { ...stop, not: omit(stop.not ?? {}, key) });
     for (const [j, trait] of stop.traits.entries())
       add(`trait-${trait.id}`, wishedTrait(trait), {
         ...stop,
         traits: stop.traits.filter((_, k) => k !== j),
       });
-    if (stop.price) add("price", priceLabel(stop.price), omit(stop, "price"));
+    if (stop.price) add("price", priceLabel(stop.price, currency), omit(stop, "price"));
     if (stop.time) add("time", timeLabel(stop.time), omit(stop, "time"));
     for (const [j, near] of stop.nearby.entries())
       add(`nearby-${j}`, nearbyLabel(near, distance), {
         ...stop,
         nearby: stop.nearby.filter((_, k) => k !== j),
       });
+    const where = stop.where && whereLabel(stop.where);
+    if (where) add("where", where, omit(stop, "where"));
     return chips;
   });
   const whole: Chip[] = [];
   const where = whereLabel(query.where);
   if (where)
-    whole.push({ key: "where", label: where, without: { ...query, where: { kind: "map" } } });
-  if (query.sort)
+    whole.push({
+      key: "where",
+      label: where,
+      without: { ...omit(query, "back"), where: { kind: "map" } },
+    });
+  if (query.back)
+    whole.push({
+      key: "back",
+      label: t("askBack", { time: clock(query.back) }),
+      without: omit(query, "back"),
+    });
+  if (query.than && than)
+    whole.push({
+      key: "than",
+      label: t(query.than === "closer" ? "askCloser" : "askCheaper", { place: than }),
+      without: omit(query, "than"),
+    });
+  else if (query.sort)
     whole.push({
       key: "sort",
       label: t(query.sort === "price" ? "fuelCheapestFirst" : "sortNearest"),
@@ -217,10 +266,14 @@ export function chipsOf(
   return { stops, whole };
 }
 
-const wishedTrait = ({ id, optional }: Pick<AskTrait, "id" | "optional">) =>
-  optional ? t("askIfPossible", { wish: traitLabel(id) }) : traitLabel(id);
+const wishedTrait = ({ id, optional, not }: AskTrait) =>
+  ifPossible(optional, not ? t("askNot", { wish: traitLabel(id) }) : traitLabel(id));
 
-export function wishLabel(wish: AskCheck["wish"], distance: FormatDistance): string {
+export function wishLabel(
+  wish: AskCheck["wish"],
+  distance: FormatDistance,
+  currency?: AskCurrency,
+): string {
   switch (wish.type) {
     case "trait":
       return wishedTrait(wish);
@@ -229,11 +282,13 @@ export function wishLabel(wish: AskCheck["wish"], distance: FormatDistance): str
     case "kitchen":
       return timeLabel(wish.time, true);
     case "price":
-      return priceLabel(wish.price);
+      return priceLabel(wish.price, currency);
     case "dish":
       return dishLabel(wish.dish);
     case "cuisine":
-      return cuisinesLabel(wish.cuisine);
+      return wish.not
+        ? t("askNot", { wish: cuisinesLabel(wish.cuisine) })
+        : cuisinesLabel(wish.cuisine);
     case "nearby":
       return nearbyLabel(wish.nearby, distance);
   }
@@ -276,28 +331,47 @@ const LIKELY = {
   kitchen: "askLikelyKitchen",
   always: "askLikelyAlways",
   free: "askLikelyFree",
+  noBrand: "askLikelyNoBrand",
+  noTraffic: "askLikelyNoTraffic",
 } as const;
 
 /** Why something is likely that nobody says. */
 export const likelyReason = ({ likely }: AskCheck): string | undefined =>
   likely && LIKELY[likely] && t(LIKELY[likely]);
 
-/** "Open Sunday: yes" */
-export const checkLabel = (check: AskCheck, distance: FormatDistance) =>
-  t("askVerdict", { wish: wishLabel(check.wish, distance), verdict: t(VERDICT[verdictOf(check)]) });
+const TURNED: Partial<Record<Verdict, Verdict>> = { yes: "no", no: "yes" };
+
+/** "Open Sunday: yes". Of what a place must not have, the fact itself: "Dogs allowed: no". */
+export function checkLabel(check: AskCheck, distance: FormatDistance, currency?: AskCurrency) {
+  const { wish } = check;
+  const verdict = verdictOf(check);
+  const not = "not" in wish && wish.not;
+  return t("askVerdict", {
+    wish: wishLabel(not ? { ...wish, not: false } : wish, distance, currency),
+    verdict: t(VERDICT[(not && TURNED[verdict]) || verdict]),
+  });
+}
 
 /**
  * What the answer rests on: hours, a dish and its price, the place close by. For an unsure one it
  * is what one source says, and has to be shown as that source's.
  */
-export function checkDetails(check: AskCheck, distance: FormatDistance): string[] {
+export function checkDetails(
+  check: AskCheck,
+  distance: FormatDistance,
+  currency?: AskCurrency,
+): string[] {
   // without a source they would read like an answer
   if (verdictOf(check) === "unknown" || !check.detail) return [];
-  const { hours, dish, price, place } = check.detail;
+  const { hours, dish, price, place, traffic } = check.detail;
   return [
     hours,
-    [dish, price === undefined ? undefined : euros(price)].filter(Boolean).join(" "),
+    [dish, price === undefined ? undefined : money(price, currency)].filter(Boolean).join(" "),
     place && `${place.name ?? kindsLabel(nearbyKinds(check))} (${distance(place.distanceM)})`,
+    traffic &&
+      t(traffic.by === "rail" ? "askRailway" : "askBigRoad", {
+        distance: distance(traffic.distanceM),
+      }),
   ].filter((part): part is string => !!part);
 }
 
@@ -336,15 +410,19 @@ export function pageUrl(url: string | undefined): string | undefined {
   }
 }
 
-const isOptional = (wish: AskCheck["wish"]) =>
-  (wish.type === "trait" && wish.optional) || (wish.type === "nearby" && wish.nearby.optional);
+function isOptional(wish: AskCheck["wish"]): boolean {
+  if (wish.type === "trait") return !!wish.optional;
+  if (wish.type === "nearby") return !!wish.nearby.optional;
+  if (wish.type === "price") return !!wish.price.optional;
+  return (wish.type === "open" || wish.type === "kitchen") && !!wish.time.optional;
+}
 
 /** The wishes a place misses, those not sure and those not known (not the "if possible" ones). */
-export function shortfall(place: AskPlace, distance: FormatDistance) {
+export function shortfall(place: AskPlace, distance: FormatDistance, currency?: AskCurrency) {
   const wishes = (verdict: Verdict) =>
     place.checks
       .filter((c) => verdictOf(c) === verdict && !isOptional(c.wish))
-      .map((c) => wishLabel(c.wish, distance));
+      .map((c) => wishLabel(c.wish, distance, currency));
   return { missed: wishes("no"), unsure: wishes("unsure"), unknown: wishes("unknown") };
 }
 

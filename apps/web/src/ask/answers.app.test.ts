@@ -185,6 +185,45 @@ test("a follow-up sends the earlier query along, and Back returns to its answer"
   expect(app.asked("/api/ask/*")).toHaveLength(requests);
 });
 
+const followUp = async (question: string) => {
+  await fill(screen.getByRole("textbox", { name: "Follow-up question" }), question);
+  await click(button("Ask"));
+};
+
+test("something closer than that, and something cheaper", async () => {
+  const price = (max: number): AskCheck => ({
+    wish: { type: "price", price: { max: 15, of: "main" } },
+    verdict: "yes",
+    detail: { dish: "Curry", price: max },
+  });
+  const pricey = asks({ stops: [stop({ price: { max: 15, of: "main" } })] });
+  const app = await ask(
+    QUESTION,
+    service(
+      ({ question }) =>
+        byRules({
+          ...pricey,
+          ...(question === "Something closer" ? { than: "closer" } : {}),
+          ...(question === "Something cheaper" ? { than: "cheaper" } : {}),
+        }),
+      answers({ fits: [found("n1", "Linde", [price(12.5)])] }),
+    ),
+  );
+  await result("Linde");
+  await followUp("Something closer");
+  await screen.findByRole("button", { name: "Remove Closer than Linde" });
+  await waitFor(async () => expect(await sent(app, ANSWER)).toHaveLength(2));
+  await result("Linde");
+  await followUp("Something cheaper");
+  await screen.findByRole("button", { name: "Remove Cheaper than Linde" });
+  await waitFor(async () => expect(await sent(app, ANSWER)).toHaveLength(3));
+  const [first, closer, cheaper] = await sent<AskAnswerRequest>(app, ANSWER);
+  // (measured from where the first was)
+  expect(closer).toMatchObject({ around: first?.around, nearerThanM: 350 });
+  expect(cheaper?.nearerThanM).toBeUndefined();
+  expect(cheaper?.query.stops[0]?.price?.max).toBeCloseTo(12.49);
+});
+
 const MOTHER = {
   ...{ id: "N77", name: "Mother", address: "Seestraße 5, Blaubeuren" },
   lngLat: [9.78, 48.41] as [number, number],
@@ -302,6 +341,98 @@ test("an outing: a list per stop, and the chosen ones become a trip", async () =
   await waitFor(() =>
     expect(new URL(location.href).searchParams.get("names")).toMatch(/Rot\|Schiff$/),
   );
+});
+
+test("each stop in its own place: the points go out, not the words for them", async () => {
+  const app = await ask(
+    "A quiet place near my mother, then a playground here",
+    service(
+      byRules(
+        asks({
+          stops: [
+            stop({ where: { kind: "place", text: "my mother" } }),
+            stop({ find: ["leisure=playground"] }),
+          ],
+        }),
+      ),
+      answers({ fits: [LINDE] }, { fits: [ADLER] }),
+    ),
+    { stored: { saved: [MOTHER] } },
+  );
+  await result("Linde");
+  expect(screen.getByText(/“my mother”: Mother/)).toBeTruthy();
+  const [request] = await sent<AskAnswerRequest>(app, ANSWER);
+  expect(request?.around).toEqual([10, 48.4]);
+  expect(request?.looks).toEqual([{ around: [9.78, 48.41] }, null]);
+  expect(JSON.stringify(request)).not.toMatch(/mother|Seestraße/i);
+});
+
+test("a day out: what a train reaches in time, the way there and the last one back", async () => {
+  const REACH = "/api/transit/v1/reach";
+  const PLAN = "/api/transit/v6/plan";
+  const train = (start: number, minutes: number) => {
+    const [from, to] = [start, start + minutes * 60_000].map((ms) => new Date(ms).toISOString());
+    const place = { name: "Stop", lat: 48.4, lon: 10 };
+    return {
+      ...{ startTime: from, endTime: to, duration: minutes * 60, transfers: 0 },
+      legs: [
+        {
+          ...{ mode: "REGIONAL_RAIL", routeShortName: "RE 3", tripId: "re3", headsign: "Aalen" },
+          ...{ duration: minutes * 60, realTime: false, startTime: from, endTime: to },
+          ...{ scheduledStartTime: from, scheduledEndTime: to },
+          from: { ...place, departure: from },
+          to: { ...place, arrival: to },
+          legGeometry: { points: "", precision: 6, length: 0 },
+        },
+      ],
+    };
+  };
+  const pool = {
+    ...found("w7", "Freibad", [
+      {
+        wish: { type: "open", time: { day: "sa", optional: true } },
+        verdict: "yes",
+        detail: { hours: "13:00–18:00" },
+      },
+    ]),
+    kind: "leisure=swimming_pool",
+  };
+  const app = await ask(
+    "A pool, an hour by train at most, home by seven",
+    {
+      ...service(
+        byRules(
+          asks({
+            stops: [stop({ find: ["leisure=swimming_pool"], time: { day: "sa" } })],
+            where: { kind: "reach", withinMin: 60, mode: "transit" },
+            back: "19:00",
+          }),
+        ),
+        answers({ fits: [pool] }),
+      ),
+      [REACH]: { stops: [[10.1, 48.5, 900]] },
+      [PLAN]: (_: Request, { searchParams: q }: URL) => {
+        const at = Date.parse(q.get("time") ?? "");
+        const back = q.get("arriveBy") === "true";
+        return { itineraries: [train(at + (back ? -60 : 10) * 60_000, 50)], direct: [] };
+      },
+    },
+    { position: [10.001234, 48.401234], now: "2026-06-10T08:00:00Z" },
+  );
+  await result("Freibad");
+  const [reach] = app.asked(REACH);
+  // (about where they are, not exactly)
+  expect(reach?.searchParams.get("lon")).toBe("10.0012");
+  expect(reach?.searchParams.get("max")).toBe("3600");
+  const [request] = await sent<AskAnswerRequest>(app, ANSWER);
+  expect(request?.reach).toEqual({ stops: [[10.1, 48.5, 900]] });
+  const day = await screen.findByRole("region", { name: "Day out by public transport" });
+  await waitFor(() => expect(day.textContent).toContain("Getting there"));
+  // 9:10 to 10:00 there, back from 18:00 to 18:50
+  expect(day.textContent).toMatch(/9:10.*10:00/);
+  expect(day.textContent).toContain("8 h");
+  expect(day.textContent).toContain("13:00–18:00");
+  expect(day.textContent).toMatch(/(18:00|6:00\sPM)–(18:50|6:50\sPM)/);
 });
 
 test("the places are on the map; a tap opens the card, and Back the answers", async () => {

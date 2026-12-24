@@ -252,6 +252,47 @@ describe("traits", () => {
       "🚫 Hunde erlaubt",
       "Hunde erlaubt × (Hygiene)",
       "Hunde erlaubt: ☐ ja ☒ nein",
+      "Hunde erlaubt\n☐ ja ☒ nein",
+      "Hunde erlaubt: [ ] ja [x] nein",
+      "Hunde erlaubt\n✖️",
+      "Hunde erlaubt\n⛔️",
+      // the words matched are only the start of what the cross is about
+      "Vegane Gerichte ❌",
+      "Kreditkarten akzeptiert ❌",
+      "Chiens acceptés ✗",
+      "Barrierefreie Räume ❌",
+      "Hunde erlaubt: ( ) ja (x) nein",
+      "Hunde erlaubt: ○ ja ● nein",
+      "Hunde erlaubt: [x] nein",
+      "☐\nHunde erlaubt",
+      "[ ]\nHunde erlaubt",
+      "Hunde erlaubt\n○ ja\n● nein",
+      "Hunde erlaubt: ◯ ja ◉ nein",
+      "Hunde erlaubt: ◻ ja ◼ nein",
+      "Hunde erlaubt: ja oder nein",
+      "Vegane Gerichte 👎",
+      "Hunde erlaubt\n👎🏻",
+      "Vegetarisch: ○ ja ○ nein",
+      "Vegetarisches Menü\nJa\nNein",
+      "Vegetarisches Menü\nBitte wählen\nJa\nNein",
+      "Vegane Gerichte\nJa, gerne\nNein, danke",
+      "Vegan option (Y or N)",
+      "Vegan: Y | N",
+      "Vegane Gerichte: Ja / N",
+      "Hunde erlaubt: N",
+      "Hunde erlaubt: 0",
+      "Hunde erlaubt: false",
+      "Vegane Speisen 🙅",
+      "Hunde erlaubt ⛝",
+      "Hunde erlaubt: Ja – Nein",
+      "Hunde erlaubt\n○\n●",
+      "Hunde erlaubt\nN",
+      "Hunde erlaubt\n0",
+      "Hunde erlaubt\nfalse",
+      "Hunde erlaubt: k.A.",
+      "Hunde erlaubt ❎",
+      "Chiens acceptés (O/N)",
+      "Vegane Gerichte\nJa ____________________________________(45)\nNein ____________________________________(45)",
     ])
       expect(Object.values(traits(s)), s).not.toContain(true);
     expect(traits("Ein Wickeltisch ist leider nicht vorhanden.")).toEqual({});
@@ -260,6 +301,11 @@ describe("traits", () => {
     expect(traits("Nicht nur vegane Gäste sind willkommen.")).toEqual({ vegan: true });
     expect(traits("Kostet das kostenlose WLAN etwas?\nNein.")).toEqual({});
     expect(traits("Täglich Mittagstisch –")).toEqual({ lunchMenu: true });
+    expect(traits("Chiens acceptés : n'hésitez pas")).toEqual({ dogs: true });
+    expect(traits("Hunde erlaubt\n10")).toEqual({ dogs: true });
+    expect(traits("Hunde erlaubt\nWLAN\nNo smoking\nNo reservations")).toMatchObject({
+      dogs: true,
+    });
     expect(traits("❌ Hunde erlaubt")).toEqual({});
     expect(traits("❌\nHunde erlaubt")).toEqual({});
     expect(traits("WLAN kostenlos\n❌\nHunde erlaubt\n✅")).toEqual({});
@@ -268,6 +314,7 @@ describe("traits", () => {
     expect(traits("Ausstattung: ❌ Hunde erlaubt ✅ kostenloses WLAN")).toEqual({ wifi: true });
     expect(traits("Ausstattung: ✅ Hunde erlaubt ❌ Barrierefreier Zugang")).toEqual({});
     expect(traits("✅ Hunde erlaubt ❌ Barrierefreier Zugang")).toEqual({ dogs: true });
+    expect(traits("WLAN kostenlos ✓ Vegane Speisen ✗")).toEqual({ wifi: true });
     expect(traits("✗ Hunde erlaubt ✓ WLAN kostenlos")).toEqual({ wifi: true });
     expect(traits("Hunde erlaubt ✗ WLAN kostenlos ✓")).toEqual({ wifi: true });
   });

@@ -10,6 +10,8 @@ import type {
 } from "@openwebmap/shared/ask";
 import { fold } from "../extract/match.ts";
 import { fitting, readQuery, shorten } from "../query.ts";
+import { ideally, takeClock } from "./clock.ts";
+import PRESETS from "./presets.json" with { type: "json" };
 import { takeBack, takeReach } from "./reach.ts";
 import * as W from "./words.ts";
 
@@ -19,8 +21,11 @@ import * as W from "./words.ts";
  */
 
 type Meaning =
-  | { is: "kind"; find: string[] }
+  /** `loose`: a name out of OSM's own word lists, for the kinds ours don't have. */
+  | { is: "kind"; find: string[]; loose?: true }
   | { is: "cuisine"; values: string[] }
+  /** `also`: OSM's own words for it. */
+  | { is: "dish"; also: string[] }
   | { is: "trait"; id: TraitId }
   | { is: "day"; day: AskTime["day"] }
   | { is: "part"; at: string; today: boolean }
@@ -87,6 +92,21 @@ learn(W.LOC, { is: "loc" });
 learn(W.BESIDE, { is: "beside" });
 learn(W.STOP, { is: "stop" });
 learn(W.NOT, { is: "not" });
+for (const [also, p] of W.DISHES) learn(p, { is: "dish", also: also.split("|") });
+for (const [find, p] of Object.entries(PRESETS))
+  for (const phrase of p.split("|"))
+    if (!LEXICON.has(phrase)) learn(phrase, { is: "kind", find: [find], loose: true });
+/** Where the next stop begins, in the question as typed. */
+const THEN = new RegExp(`(?<!\\p{L})(?:${W.THEN.replaceAll(" ", "\\s+")})(?!\\p{L})`, "giu");
+function thenAt(text: string): number {
+  // (not "Dann Kino …", "après 20h" or "après-midi")
+  const then = [...text.matchAll(THEN)].find(
+    (m) =>
+      /\p{L}/u.test(text.slice(0, m.index)) &&
+      !(/après/i.test(m[0]) && /^\P{L}*\d|^[ -]midi/iu.test(text.slice(m.index + m[0].length))),
+  );
+  return then?.index ?? Number.POSITIVE_INFINITY;
+}
 const GO_ON = new Set(W.GO_ON.split("|").map((p) => foldWords(p).join(" ")));
 
 /** German, Dutch and French endings: "vegane", "ruhiges", "barrierefreien". */
@@ -99,7 +119,8 @@ function meaningsOf(words: string[]): Meaning[] | undefined {
   for (const end of ENDINGS)
     if (last.length > end.length + 3 && last.endsWith(end)) {
       const stem = LEXICON.get([...words.slice(0, -1), last.slice(0, -end.length)].join(" "));
-      if (stem) return stem;
+      // (a "Burger" is no castle, "Burg")
+      if (stem && !(/^e[rsm]$/.test(end) && stem.every((m) => m.is === "kind"))) return stem;
     }
   return undefined;
 }
@@ -116,6 +137,8 @@ export interface Lexicon {
   isDish: (word: string) => boolean;
   /** A brand with several shops, folded words: "rewe", "burger king". What it is, and its name. */
   brand?: (words: string) => Brand | undefined;
+  /** A town or a part of one, folded words: "wien leopoldstadt" is two. */
+  isTown?: (words: string) => boolean;
 }
 export interface Brand {
   name: string;
@@ -139,23 +162,6 @@ const PRICE = new RegExp(
   `${UP_TO}\\s*(?:€\\s*)?${AMOUNT}\\s*${CURRENCY}|${UP_TO}\\s*€\\s*${AMOUNT}|(?:für|for|voor|pour)?\\s*${AMOUNT}\\s*${CURRENCY}`,
   "iu",
 );
-const CLOCK =
-  /(?<![\d.,€])([01]?\d|2[0-4])(?:[:.h]([0-5]\d))?\s*(uhr|h\b|o'?clock|uur|heures?|am\b|pm\b|a\.m\.|p\.m\.)|(?<![\d.,€])([01]?\d|2[0-4]):([0-5]\d)/giu;
-const UNTIL = /(bis|until|till|tot|jusqu'à|jusque)\s*$/i;
-const FILLER = /(um|ab|nach|gegen|at|after|from|om|na|vanaf|à|après|vers|so um|noch um)\s*$/i;
-
-/** "heute Abend um 8": which eight it is, the evening says. */
-const BARE =
-  /(?<!\p{L})(um|gegen|ab|bis|at|around|until|om|rond|tot|à|vers)\s+(1[0-2]|[1-9])(?![\d:.,]*\d)(?!\s*(?:€|eur|\p{L}*personen|people|leute|kinder|min|km|m\b))/iu;
-const LATE = /abend|nacht|evening|night|avond|soir|nuit/i;
-const EARLY = /morgens|früh|vormittag|morning|ochtend|matin/i;
-
-const IDEALLY = W.IDEALLY.replaceAll(" ", "\\P{L}+");
-const IDEALLY_BEFORE = new RegExp(`(?<!\\p{L})(?:${IDEALLY})(?:\\P{L}+\\p{L}+){0,2}\\P{L}*$`, "iu");
-const IDEALLY_AFTER = new RegExp(`^\\P{L}*(?:${IDEALLY})(?!\\p{L})\\P{L}*$`, "iu");
-/** "ideally under €15", "unter 15 Euro, wenn möglich" (at the end: else it is about what follows). */
-const ideally = (before: string, after: string) =>
-  IDEALLY_BEFORE.test(before) || IDEALLY_AFTER.test(after) ? { optional: true } : {};
 
 function takePrice(text: string): { rest: string; max?: number; optional?: boolean } {
   const m = PRICE.exec(text);
@@ -168,48 +174,21 @@ function takePrice(text: string): { rest: string; max?: number; optional?: boole
   };
 }
 
-interface TakenClock {
-  rest: string;
-  at?: string;
-  until?: string;
-  optional?: boolean;
-}
-function takeClock(text: string): TakenClock {
-  const out: TakenClock = { rest: text };
-  const bare = BARE.exec(text);
-  if (bare && !text.match(CLOCK) && (LATE.test(text) || EARLY.test(text))) {
-    const h = Number(bare[2]) + (LATE.test(text) && Number(bare[2]) < 12 ? 12 : 0);
-    const clock = `${String(h % 24).padStart(2, "0")}:00`;
-    return {
-      rest: text.replace(bare[0], " "),
-      [UNTIL.test(bare[1] ?? "") ? "until" : "at"]: clock,
-      ...ideally(text.slice(0, bare.index), text.slice(bare.index + bare[0].length)),
-    };
-  }
-  for (const m of text.matchAll(CLOCK)) {
-    let h = Number(m[1] ?? m[4]);
-    const unit = (m[3] ?? "").toLowerCase().replace(/\./g, "");
-    if (unit === "pm" && h < 12) h += 12;
-    if (unit === "am" && h === 12) h = 0;
-    const clock = `${String(h % 24).padStart(2, "0")}:${m[2] ?? m[5] ?? "00"}`;
-    const before = text.slice(0, m.index);
-    const lead = UNTIL.exec(before) ?? FILLER.exec(before);
-    if (UNTIL.test(before)) out.until = clock;
-    else out.at = clock;
-    Object.assign(out, ideally(before, text.slice(m.index + m[0].length)));
-    out.rest = out.rest.replace(`${lead?.[0] ?? ""}${m[0]}`, " ");
-  }
-  return out;
-}
-
 const tokensOf = (text: string): Token[] =>
   // "d'Ulm", "children's" and "Neu-Ulm" are two words, written together again in a name
   [...text.matchAll(/([-'’](?=[\p{L}\p{N}]))?([\p{L}\p{N}]+)/gu)]
-    .map(([, joint, raw = ""], i) => ({
+    .map(({ 1: joint, 2: raw = "", index }, i) => ({
       raw,
       text: fold(raw),
       capital: /^\p{Lu}/u.test(raw),
-      joint: i ? (joint ?? " ") : "",
+      // ("Utrecht 's avonds" is no "Utrecht's")
+      joint: !i
+        ? ""
+        : !joint
+          ? " "
+          : /[\p{L}\p{N}.-]/u.test(text[index - 1] ?? "")
+            ? joint
+            : ` ${joint}`,
     }))
     .flatMap(unglue);
 
@@ -249,9 +228,12 @@ function pieces(tokens: Token[]): Piece[] {
     }
     // "am See", "an der Oder": not the English "see" and not "or"
     const first = tokens[i] as Token;
-    const front = tokens[i - 1];
-    // ("am Starnberger See")
-    const at = front?.capital && front.text.endsWith("er") ? tokens[i - 2] : front;
+    // ("am Starnberger See", "am Großen Plöner See")
+    const names = (t: Token | undefined) => !!t?.capital && /e[rn]$/i.test(t.raw);
+    const at =
+      first.text === "see"
+        ? tokens.slice(0, i).findLast((t) => !names(t))
+        : tokens[i - (names(tokens[i - 1]) ? 2 : 1)];
     if (first.capital && /^(see|oder)$/.test(first.text) && AT.test(at?.text ?? ""))
       [found, n] = [undefined, 1];
     const size = Math.max(1, n);
@@ -266,7 +248,8 @@ const rawOf = (p: Piece[]) =>
     .flatMap((x) => x.words.map((t) => t.joint + t.raw))
     .join("")
     // (but "'s-Hertogenbosch" and "'t Zand")
-    .replace(/^(?:[- ]|['’](?![st][- ]))/, "");
+    .replace(/^ /, "")
+    .replace(/^(?:-|['’](?![st][- ]))/, "");
 const has = <T extends Meaning["is"]>(p: Piece | undefined, is: T) =>
   p?.meanings.find((m): m is Extract<Meaning, { is: T }> => m.is === is);
 /** Words that say what is wanted: a place's name ends in front of them. */
@@ -275,6 +258,7 @@ const speaks = (p: Piece) =>
     [
       "kind",
       "cuisine",
+      "dish",
       "trait",
       "day",
       "part",
@@ -292,6 +276,8 @@ const speaks = (p: Piece) =>
 const IN_NAMES = /^(d|de|du|des|der|of|van|von|aan|op|den)$/;
 /** "Bad Essen", "La Terrasse", "De Haven": what stands behind these is a name, whatever else it means. */
 const OPENS_NAME = /^(Bad|La|Le|Les|De|Den|Het|Sankt|Saint|St)$/;
+/** "Utrecht op Koningsdag", "op Kerstavond" */
+const HOLIDAY = /(dag|avond|nacht)$|^(pasen|pinksteren|hemelvaart|kerst|kerstmis|tweede|eerste)$/;
 /** "Langenau über Elchingen": the way, not the place. */
 const VIA = new Set(["über", "via", "over"].map(fold));
 
@@ -321,6 +307,7 @@ const HOURS = new Set(
     "ostern|pfingsten|weihnachten|silvester|neujahr|easter|christmas|" +
     "pasen|kerst|nieuwjaar|pâques|noël|januar|februar|märz|april|mai|juni|juli|august|september|" +
     "oktober|november|dezember|january|february|march|may|june|july|october|december|" +
+    "januari|februari|maart|mei|augustus|janvier|fevrier|mars|avril|juin|juillet|aout|septembre|octobre|novembre|decembre|" +
     "une|deux|trois|quatre|cinq|sept|huit|neuf|dix|onze|douze|midi|minuit"
   )
     .split("|")
@@ -340,7 +327,7 @@ function nameLength(parts: Piece[]): number {
     if (
       (j === 0 && isTown(q, parts[1])) ||
       // "Noordwijk-Binnen", "Bad Essen"
-      (j > 0 && /[-'’]/.test(q.words[0]?.joint ?? "")) ||
+      (j > 0 && /^[-'’]/.test(q.words[0]?.joint ?? "")) ||
       (OPENS_NAME.test(front?.raw ?? "") && q.words[0]?.capital)
     ) {
       named = true;
@@ -348,9 +335,10 @@ function nameLength(parts: Piece[]): number {
     }
     if (speaks(q) || has(q, "ideally") || has(q, "between")) return j;
     const word = q.words[0] as Token;
+    const after = parts[j + 1];
     const small =
-      // ("Marne La Vallée")
-      (has(q, "stop") && !OPENS_NAME.test(word.raw)) ||
+      // ("Marne La Vallée", but "Lyon. La terrasse")
+      (has(q, "stop") && !(OPENS_NAME.test(word.raw) && after && isName(after))) ||
       has(q, "loc") ||
       has(q, "beside") ||
       VIA.has(word.text);
@@ -364,14 +352,16 @@ function nameLength(parts: Piece[]): number {
       const goesOn =
         has(q, "loc") &&
         (name.capital || PLACE_WORDS.has(name.text) || (word.text !== "a" && !town));
-      if (!goesOn && !(IN_NAMES.test(word.text) && name.capital)) return j;
+      // (not "Utrecht op Koningsdag")
+      if (!goesOn && !(IN_NAMES.test(word.text) && name.capital && !HOLIDAY.test(name.text)))
+        return j;
     }
     if (
       // (what stands behind the last capital, or behind "Ulm | main station")
       (parts[j - 1]?.words.at(-1)?.capital ||
         (PLACE_WORDS.has(parts[j - 1]?.words.at(-1)?.text ?? "") &&
           parts.slice(0, j).some((n) => n.words[0]?.capital))) &&
-      word.joint === " " &&
+      word.joint.startsWith(" ") &&
       !word.capital &&
       !small &&
       !q.meanings.length &&
@@ -388,11 +378,15 @@ function nameLength(parts: Piece[]): number {
 const isTown = (q: Piece | undefined, next?: Piece) =>
   q?.words.length === 1 &&
   !!q.words[0]?.capital &&
+  !/^(a|the|uns|eine?[mnrs]?|kind(er)?n?|familien?)$/.test(q.words[0].text) &&
   (q.words[0].raw === "Essen" ||
+    !!has(q, "kind")?.loose ||
     // "Schwäbisch Gmünd"
     (!!has(q, "cuisine") && !!next?.words[0]?.capital && !next.meanings.length) ||
     // "Au", "Nahe"
     q.meanings.every((m) => ["stop", "loc", "beside", "not"].includes(m.is)));
+
+const isName = (q: Piece) => !!q.words[0]?.capital && !speaks(q);
 
 /** An end of a way: "Essen" is a town too, "zwischen Zoo und Bahnhof" is one, "between meals" isn't. */
 const isPlace = (q: Piece) =>
@@ -492,6 +486,15 @@ function readStop(
         continue;
       }
     }
+    // ("Burger King", though "burger" means something too)
+    const chain = p.words[0]?.capital && !stop.name ? brandAt(parts, i, lexicon) : undefined;
+    if (chain && chain.size > 1) {
+      stop.name = chain.name;
+      if (!stop.find.length || stop.find.some((f) => chain.find.includes(f)))
+        stop.find = chain.find;
+      i += chain.size - 1;
+      continue;
+    }
     // two things close to each other: "playground near a café", "Café mit Spielplatz"
     if ((stop.find.length || goesOn) && has(p, "beside") && kindNext !== undefined) {
       const kind = has(parts[kindNext], "kind") as { find: string[] };
@@ -582,6 +585,16 @@ function readStop(
     const cuisine = has(p, "cuisine");
     if (cuisine) {
       stop.cuisine = cuisine.values;
+      continue;
+    }
+    const dish = has(p, "dish");
+    if (dish) {
+      const known = (stop.dish ?? []).map(fold);
+      const words = [rawOf([p]), ...dish.also];
+      stop.dish = [
+        ...(stop.dish ?? []),
+        ...words.filter((w, j) => ![...known, ...words.slice(0, j).map(fold)].includes(fold(w))),
+      ];
       continue;
     }
     const day = has(p, "day");
@@ -676,6 +689,15 @@ function readStop(
       i += brand.size - 1;
       continue;
     }
+    // "Zahnarzt Augsburg", "cinema hasselt", "bioscoop den haag": people leave out the "in"
+    const article = has(p, "stop") && next && !next.meanings.length;
+    const town =
+      !where.is || where.is.kind === "me" ? townAt(parts, i, lexicon, article ? 2 : 1) : 0;
+    if (town && (article || (!p.meanings.length && !lexicon.isDish(word)))) {
+      where.is = { kind: "place", text: rawOf(parts.slice(i, i + town)) };
+      i += town - 1;
+      continue;
+    }
     if (has(p, "stop") || has(p, "loc") || has(p, "beside") || has(p, "then")) continue;
     if (!p.meanings.length && lexicon.isDish(word)) {
       stop.dish = [...(stop.dish ?? []), rawOf([p])];
@@ -701,6 +723,22 @@ function readStop(
     stop.traits[toilet] = { id: "wheelchair" };
   }
   return { stop, sort, than };
+}
+
+/** How many pieces are a town's name, with a part of it behind: "Wien Leopoldstadt". */
+function townAt(parts: Piece[], at: number, lexicon: Lexicon, least = 1): number {
+  for (let size = Math.min(4, parts.length - at); size >= least; size--) {
+    const some = parts.slice(at, at + size);
+    const words = some.flatMap((q) => q.words.map((t) => t.text)).join(" ");
+    if (!lexicon.isTown?.(words)) continue;
+    // (a short word without a capital is more likely a mistyped one)
+    if (!some[0]?.words[0]?.capital && words.length < 5) continue;
+    const next = parts[at + size];
+    return next && !next.meanings.length && next.words[0]?.capital
+      ? size + townAt(parts, at + size, lexicon)
+      : size;
+  }
+  return 0;
 }
 
 function brandAt(parts: Piece[], at: number, lexicon: Lexicon) {
@@ -731,7 +769,14 @@ export function parseRules(question: string, previous?: AskQuery, lexicon?: Lexi
   const price = takePrice(question.slice(0, 500));
   const back = takeBack(price.rest);
   const way = takeReach(back.rest);
-  const clock = takeClock(way.rest);
+  const asked = pieces(tokensOf(way.rest));
+  const talked = previous?.stops.at(-1)?.time?.at;
+  // (without a kind of place it goes on, too: "um 9 Uhr?")
+  const other = startsAnew(asked) && asked.some((p) => has(p, "kind"));
+  const clock = takeClock(
+    way.rest,
+    talked === "now" || other || asked.some(saysDay) ? undefined : talked,
+  );
   const all = pieces(tokensOf(clock.rest));
   // one stop after the other: "Frühstück, dann Museum"
   const groups: Piece[][] = [[]];
@@ -739,6 +784,14 @@ export function parseRules(question: string, previous?: AskQuery, lexicon?: Lexi
     if (has(p, "then") && (groups.at(-1) as Piece[]).some(speaks)) groups.push([]);
     else (groups.at(-1) as Piece[]).push(p);
   }
+  // "Kino, dann Bar bis 2 Uhr": the hours are the first stop's, another one's have no place here
+  const then = thenAt(way.rest);
+  for (const { as, text, index } of clock.said) {
+    if (groups.length < 2 || index < then) continue;
+    delete clock[as];
+    clock.unsure.push(text);
+  }
+  left.push(...clock.unsure);
   const where: { is?: AskWhere } = {};
   let sort: AskQuery["sort"];
   let than: AskQuery["than"];
@@ -810,7 +863,11 @@ export function parseRules(question: string, previous?: AskQuery, lexicon?: Lexi
 
   const goesOn = !!previous && stops.length === 1 && (!first.find.length || more);
   if (goesOn && previous)
-    return bounded(question, merge(previous, first, where.is, { sort, than }, left), left);
+    return bounded(
+      question,
+      merge(previous, first, where.is, { sort, than }, left, all.some(saysDay)),
+      left,
+    );
   if (stops.some((s) => !s.find.length)) return { left: left.length ? left : [question] };
   const query: AskQuery = {
     stops,
@@ -837,6 +894,22 @@ function startsAnew(all: Piece[]): boolean {
   return ![1, 2, 3].some((n) => GO_ON.has(words.slice(0, n).join(" ")));
 }
 
+const saysDay = (p: Piece) => !!has(p, "day") || !!has(p, "now") || !!has(p, "part")?.today;
+
+/** The earlier time with the new one: "und um 20 Uhr?" keeps the day, not when it was to end. */
+function mergeTime(old: AskTime | undefined, more: AskTime, day: boolean): AskTime {
+  if (!old || (day && more.day !== old.day)) return more;
+  // ("and is it open?" about Friday is about Friday)
+  if (!day && more.at === "now") return { ...old, ...(more.kitchen ? { kitchen: true } : {}) };
+  const { until, ...rest } = old;
+  return {
+    ...rest,
+    ...(until && !more.at ? { until } : {}),
+    ...more,
+    ...(day ? {} : { day: old.day }),
+  };
+}
+
 /** The earlier query with what the new words change. */
 function merge(
   previous: AskQuery,
@@ -844,6 +917,7 @@ function merge(
   where: AskWhere | undefined,
   { sort, than }: Pick<AskQuery, "sort" | "than">,
   left: string[],
+  day: boolean,
 ): AskQuery {
   // (what was cheaper or closer then is in the earlier answer)
   const { than: _then, ...before } = previous;
@@ -856,9 +930,7 @@ function merge(
     ...(more.cuisine ? { cuisine: more.cuisine } : {}),
     ...(more.dish ? { dish: more.dish } : {}),
     ...(more.price ? { price: more.price } : {}),
-    ...(more.time
-      ? { time: { ...(more.time.day === old.time?.day ? old.time : {}), ...more.time } }
-      : {}),
+    ...(more.time ? { time: mergeTime(old.time, more.time, day) } : {}),
     ...(more.name ? { name: more.name, find: more.find } : {}),
     ...(more.not ? { not: { ...old.not, ...more.not } } : {}),
     traits: [...old.traits.filter((t) => !more.traits.some((m) => m.id === t.id)), ...more.traits],

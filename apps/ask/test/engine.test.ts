@@ -1,4 +1,4 @@
-import type { AskAnswerRequest, AskQuery, AskStop } from "@openwebmap/shared/ask";
+import type { AskAnswerRequest, AskQuery, AskReach, AskStop } from "@openwebmap/shared/ask";
 import { RateLimiter } from "@openwebmap/shared/limits";
 import { encodePolyline } from "@openwebmap/shared/polyline";
 import { afterAll, describe, expect, it } from "vitest";
@@ -378,6 +378,30 @@ describe("answers come from stored facts only", () => {
     expect(ask({ find }, { nearerThanM: 449 }).fits).toEqual([]);
   });
 
+  it("looks in what one gets to in time: an area with a hole, or walks from stops", () => {
+    const find = ["leisure=playground"];
+    const north = (m: number) => 48.4 + m / 111_000;
+    const square = (m1: number, m2: number): string =>
+      encodePolyline(
+        [
+          [9.99, north(m1)],
+          [10.01, north(m1)],
+          [10.01, north(m2)],
+          [9.99, north(m2)],
+          [9.99, north(m1)],
+        ],
+        6,
+      );
+    const names = (reach: AskReach) => ask({ find }, { reach }).fits;
+    // (450 m and 1500 m north)
+    expect(names({ rings: [square(0, 2000)] })).toEqual(["Spielplatz", "Spielplatz weit"]);
+    expect(names({ rings: [square(0, 2000), square(400, 500)] })).toEqual(["Spielplatz weit"]);
+    expect(names({ stops: [[10, north(1400), 150]] })).toEqual(["Spielplatz weit"]);
+    expect(names({ stops: [[10, north(1300), 150]] })).toEqual([]);
+    // the train doesn't get anywhere: nothing is in reach, rather than everything around
+    expect(names({ stops: [] })).toEqual([]);
+  });
+
   it("finds a short name only as a word of its own", () => {
     expect(ask({ name: "Alt" }).fits).toEqual(["Alt"]);
     expect(ask({ name: "Inde" }).fits).toEqual([]);
@@ -417,6 +441,10 @@ describe("when a question means", () => {
   const day = (d: Date) => [d.getMonth() + 1, d.getDate(), d.getHours()];
   it("the coming Sunday, and an evening that ends in the small hours", () => {
     expect(day(spansOf({ day: "su", at: "11:00" }, now)[0]?.from as Date)).toEqual([1, 17, 11]);
+    // through the night: it ends the next morning
+    const club = spansOf({ day: "sa", at: "22:00", until: "06:00" }, now)[0];
+    expect([club?.from, club?.to].map((d) => d?.getHours())).toEqual([22, 6]);
+    expect(Number(club?.to) - Number(club?.from)).toBe(8 * 3_600_000);
     expect(day(spansOf({ day: "fr", at: "01:00" }, now)[0]?.from as Date)).toEqual([1, 16, 1]);
     const night = new Date(2027, 0, 12, 1, 30);
     expect(day(spansOf({ day: "today", at: "23:00" }, night)[0]?.from as Date)).toEqual([

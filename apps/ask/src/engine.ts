@@ -7,6 +7,7 @@ import type {
   AskNearby,
   AskPlace,
   AskPrice,
+  AskReach,
   AskStop,
   AskStopAnswer,
   AskTime,
@@ -15,13 +16,15 @@ import type {
 } from "@openwebmap/shared/ask";
 import { distanceLonLatM } from "@openwebmap/shared/geo";
 import { decodePolyline } from "@openwebmap/shared/polyline";
+import { currencyAt } from "./area.ts";
 import { fold } from "./extract/match.ts";
 import { mains } from "./extract/menu.ts";
 import type { Dish, Place, Source } from "./facts.ts";
 import { kindsOf, NAMESAKES } from "./places.ts";
 import type { Box, Known, Row, Store } from "./store.ts";
-import { type TagFact, traitFromTags } from "./tags.ts";
-import { type Holidays, openThen } from "./time.ts";
+import { isOutdoorPool, type TagFact, traitFromTags } from "./tags.ts";
+import { closedForNow, type Holidays, openThen } from "./time.ts";
+import { TRAFFIC } from "./traffic-noise.ts";
 
 /**
  * Answers a query from the store, and only from it: every wish is checked for every place, and
@@ -92,6 +95,15 @@ const tagSays = (place: Place, f: TagFact | undefined): Says | undefined =>
 
 const priced = (d: Dish): Detail => ({ dish: d.name, price: d.price });
 
+/** OSM's own proof is the map around the place, so the object is linked and not a tag. */
+function byTraffic(place: Known): Says {
+  const [by, m] = (place.tags[TRAFFIC] ?? "").split(" ");
+  const { quote: _, ...evidence } = fromTag(place, "");
+  if (by === "clear") return { verdict: "yes", likely: "noTraffic", evidence };
+  if (by !== "road" && by !== "rail") return { verdict: "unknown" };
+  return { verdict: "no", evidence, detail: { traffic: { by, distanceM: Number(m) } } };
+}
+
 export function checkTrait(place: Known, id: TraitId, now: Date): Says {
   const fact = place.facts.find((f) => f.type === "trait" && f.trait === id);
   let site: Says | undefined;
@@ -112,6 +124,7 @@ export function checkTrait(place: Known, id: TraitId, now: Date): Says {
     if (!name || place.id.startsWith("o") || place.tags[NAMESAKES]) return { verdict: "unknown" };
     return { verdict: "yes", likely: "noBrand", evidence: fromTag(place, `name=${name}`) };
   }
+  if (id === "quiet" && !site) return byTraffic(place);
   // (what is usually so doesn't contradict the place itself)
   return weigh(site, site && tags?.likely ? undefined : tags);
 }
@@ -426,9 +439,10 @@ export class Lookups {
   private square(find: string[], x: number, y: number): Row[] {
     // (a little more, because the index rounds; one on the line belongs to one square only)
     const [w, s, more] = [x * SQUARE, y * SQUARE, SQUARE / 100];
-    return this.store
-      .find(find, [w - more, s - more, w + SQUARE + more, s + SQUARE + more])
-      .filter((p) => Math.floor(p.lon / SQUARE) === x && Math.floor(p.lat / SQUARE) === y);
+    const box: Box = [w - more, s - more, w + SQUARE + more, s + SQUARE + more];
+    return [...this.store.find(find, box), ...this.store.edges(find, box)].filter(
+      (p) => Math.floor(p.lon / SQUARE) === x && Math.floor(p.lat / SQUARE) === y,
+    );
   }
 }
 
@@ -442,8 +456,11 @@ function once<K, V>(kept: Map<K, V>, key: K, make: () => V): V {
 }
 
 const SEASONS = ["winter", "spring", "summer", "autumn"];
-/** A fountain that is switched off in winter isn't there in winter. */
+/** Outdoor pools are open from May to September, a few weeks more or less. */
+const POOL_MONTHS = [4, 5, 6, 7, 8];
+/** A fountain that is switched off in winter isn't there in winter, and nobody swims outside. */
 const outOfSeason = (t: Record<string, string>, now: Date) => {
+  if (isOutdoorPool(t) && !t.opening_hours && !POOL_MONTHS.includes(now.getMonth())) return true;
   const listed = (t.seasonal ?? "").split(";").filter((s) => SEASONS.includes(s));
   const season = SEASONS[Math.floor(((now.getMonth() + 1) % 12) / 3)] as string;
   return listed.length > 0 && !listed.includes(season);
@@ -587,10 +604,11 @@ export class Engine {
       const look = once(lookups, at, () => new Lookups(this.store));
       if (!ways.has(at)) {
         const line = at.route && decodePolyline(at.route.polyline, 6);
+        const reached = at.reach && reachOf(at.reach, at.around);
         inside ||= (line ?? [at.around]).some(
           ([x, y]) => x >= area[0] && x <= area[2] && y >= area[1] && y <= area[3],
         );
-        ways.set(at, line && at.route && corridor(line, at.route.withinM, area));
+        ways.set(at, reached ?? (line && at.route && corridor(line, at.route.withinM, area)));
       }
       const along = ways.get(at);
       if (along) return this.stop(stop, request, at, clock, look, along);
@@ -608,7 +626,12 @@ export class Engine {
       }
       return answer;
     });
-    return { stops, area, currency: "EUR", ...(inside ? {} : { outside: true as const }) };
+    return {
+      stops,
+      area,
+      currency: currencyAt(...request.around),
+      ...(inside ? {} : { outside: true as const }),
+    };
   }
 
   private stop(
@@ -670,17 +693,41 @@ export class Engine {
     const fits = (f: (typeof found)[number]) =>
       all && f.checks.every((c) => c.verdict === "yes" || isOptional(c));
     const show = (f: (typeof found)[number]) => toPlace(f.p, kinds, f.distance, f.checks);
-    const good = found.filter(fits);
+    const shown: Place[] = [];
+    /** The first ones worth showing: each once, and none that is closed until spring. */
+    const best = (list: typeof found, most: number) => {
+      const out: AskPlace[] = [];
+      for (const f of list) {
+        if (out.length >= most) break;
+        const hours = f.p.tags.opening_hours;
+        const at = clock.holidays(f.p.lon, f.p.lat);
+        if (hours && closedForNow(hours, clock.now, f.p, at)) continue;
+        if (shown.some((p) => isTwin(p, f.p))) continue;
+        shown.push(f.p);
+        out.push(show(f));
+      }
+      return out;
+    };
+    const good = best(found.filter(fits), limit);
     return {
-      fits: good.slice(0, limit).map(show),
-      closest: found
-        .filter((f) => !fits(f))
-        // of a long list of places that nobody says anything about, a few are enough
-        .slice(0, good.length ? Math.min(5, limit) : Math.min(10, limit))
-        .map(show),
+      fits: good,
+      // of a long list of places that nobody says anything about, a few are enough
+      closest: best(
+        found.filter((f) => !fits(f)),
+        Math.min(good.length ? 5 : 10, limit),
+      ),
       looked,
     };
   }
+}
+
+/** The bench beside the bench, a pool's second basin, a pharmacy mapped twice. */
+const TWINS_M = 60;
+const NAMED_TWINS_M = 100;
+function isTwin(a: Place, b: Place): boolean {
+  if (fold(a.tags.name ?? "") !== fold(b.tags.name ?? "")) return false;
+  const most = a.tags.name ? NAMED_TWINS_M : TWINS_M;
+  return distanceLonLatM(a.lon, a.lat, b.lon, b.lat) <= most;
 }
 
 function toPlace(p: Place, kinds: string[], distance: number, checks: AskCheck[]): AskPlace {
@@ -720,6 +767,49 @@ const circle = (lon: number, lat: number, radius: number): Where => ({
     return m <= radius ? m : undefined;
   },
 });
+
+/** What one gets to in time: inside the area, or a walk from one of the stops. */
+export function reachOf({ rings = [], stops = [] }: AskReach, [lon, lat]: [number, number]): Where {
+  const outlines = rings.map((ring) => decodePolyline(ring, 6));
+  const points = [...outlines.flat(), ...stops];
+  const most = Math.max(0, ...stops.map(([, , r]) => r));
+  const lons = points.map(([x]) => x as number);
+  const lats = points.map(([, y]) => y as number);
+  const low = (all: number[]) => all.reduce((a, b) => Math.min(a, b), Infinity);
+  const high = (all: number[]) => all.reduce((a, b) => Math.max(a, b), -Infinity);
+  const [w, s] = box(low(lons), low(lats), most);
+  const [, , e, n] = box(high(lons), high(lats), most);
+  // the stops by squares, so that each place only looks at those around it
+  const squares = new Map<string, Array<[number, number, number]>>();
+  const square = (v: number) => Math.floor(v / REACH_SQUARE);
+  for (const [x, y, r] of stops) {
+    const [w1, s1, e1, n1] = box(x, y, r);
+    for (let i = square(w1); i <= square(e1); i++)
+      for (let j = square(s1); j <= square(n1); j++)
+        once(squares, `${i} ${j}`, () => []).push([x, y, r]);
+  }
+  const inside = (x: number, y: number) =>
+    // (an area in an area is a hole)
+    outlines.reduce((odd, ring) => odd !== within(ring, x, y), false) ||
+    !!squares
+      .get(`${square(x)} ${square(y)}`)
+      ?.some(([a, b, r]) => distanceLonLatM(a, b, x, y) <= r);
+  return {
+    box: points.length ? [w, s, e, n] : [lon, lat, lon, lat],
+    distance: (x, y) => (inside(x, y) ? distanceLonLatM(lon, lat, x, y) : undefined),
+  };
+}
+const REACH_SQUARE = 0.02;
+
+function within(ring: Array<[number, number]>, x: number, y: number): boolean {
+  let odd = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [ax, ay] = ring[i] as [number, number];
+    const [bx, by] = ring[j] as [number, number];
+    if (ay > y !== by > y && x < ((bx - ax) * (y - ay)) / (by - ay) + ax) odd = !odd;
+  }
+  return odd;
+}
 
 /** Bends closer together than this don't change what is on the way. */
 const BEND_M = 20;

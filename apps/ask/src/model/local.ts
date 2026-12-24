@@ -1,7 +1,8 @@
 import type { AskQuery } from "@openwebmap/shared/ask";
 import { readQuery } from "../query.ts";
-import { SCHEMA, SYSTEM, userMessage } from "./prompt.ts";
+import { userMessage } from "./prompt.ts";
 import type { QuestionModel, Reading } from "./reader.ts";
+import { SMALL_SCHEMA, SMALL_SYSTEM, withoutNulls } from "./small.ts";
 
 export interface LocalOptions {
   /** A server with OpenAI's chat API and JSON schemas on our own machine, like `llama-server`. */
@@ -13,7 +14,7 @@ export interface LocalOptions {
 
 /**
  * Asks a small open model on our own server to translate a question: it costs nothing by the
- * question, and none leaves the server. The same instructions and reply as Claude's.
+ * question, and none leaves the server. The same instructions as Claude's, in a stricter form.
  */
 export class LocalModel implements QuestionModel {
   readonly name: string;
@@ -37,14 +38,14 @@ export class LocalModel implements QuestionModel {
         body: JSON.stringify({
           model: this.name,
           temperature: 0,
-          max_tokens: this.options.maxTokens ?? 700,
+          max_tokens: this.options.maxTokens ?? 900,
           messages: [
-            { role: "system", content: SYSTEM },
+            { role: "system", content: SMALL_SYSTEM },
             { role: "user", content: userMessage(question, previous) },
           ],
           response_format: {
             type: "json_schema",
-            json_schema: { name: "query", strict: true, schema: SCHEMA },
+            json_schema: { name: "query", strict: true, schema: SMALL_SCHEMA },
           },
           chat_template_kwargs: { enable_thinking: false },
           // (the instructions are read once, and kept)
@@ -70,7 +71,7 @@ export class LocalModel implements QuestionModel {
       return { failed: choice?.finish_reason ?? "no reply", ...spent };
     let json: { stops?: unknown } | null;
     try {
-      json = JSON.parse(choice.message?.content ?? "");
+      json = withoutNulls(JSON.parse(choice.message?.content ?? "")) as typeof json;
     } catch {
       return { failed: "no JSON", ...spent };
     }

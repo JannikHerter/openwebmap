@@ -51,7 +51,8 @@ export function spansOf(time: AskTime, now: Date): Span[] {
     if (time.at) {
       const from = clock(time.at);
       const to = time.until ? clock(time.until) : from;
-      return { from, to: later(to, from), all: true };
+      // "from 22:00 to 6:00"
+      return { from, to: to < from ? at(plusDays(to, 1), time.until as string) : to, all: true };
     }
     if (time.until) {
       const to = clock(time.until);
@@ -74,9 +75,10 @@ export interface Holidays {
 
 const KEPT = 5000;
 const parsed = new Map<string, OpeningHours | undefined>();
+const keyOf = (value: string, h: Holidays) => `${h.country} ${h.state ?? ""} ${value}`;
 
 function parse(value: string, lon: number, lat: number, h: Holidays): OpeningHours | undefined {
-  const key = `${h.country} ${h.state ?? ""} ${value}`;
+  const key = keyOf(value, h);
   if (parsed.has(key)) return parsed.get(key);
   let hours: OpeningHours | undefined;
   try {
@@ -96,6 +98,31 @@ function parse(value: string, lon: number, lat: number, h: Holidays): OpeningHou
   return hours;
 }
 
+/** Where some states have holidays the others don't, by their codes (ISO 3166-2). */
+const STATES: Record<string, string> = {
+  de: "BW BY BE BB HB HH HE MV NI NW RP SL SN ST SH TH",
+  ch: "AG AI AR BE BL BS FR GE GL GR JU LU NE NW OW SG SH SO SZ TG TI UR VD VS ZG ZH",
+};
+const regional = new Map<string, string | undefined>();
+/** A state that has a holiday on that day when the whole country doesn't: "DE-BY" on 15 August. */
+function holidayState(day: Date, { country }: Holidays): string | undefined {
+  const states = STATES[country];
+  if (!states) return undefined;
+  const noon = new Date(day.getFullYear(), day.getMonth(), day.getDate(), 12);
+  const key = `${country} ${noon.toDateString()}`;
+  if (regional.has(key)) return regional.get(key);
+  const isHoliday = (h: Holidays) => parse("PH", 10, 48, h)?.getState(noon) ?? false;
+  const found = isHoliday({ country })
+    ? undefined
+    : states
+        .split(" ")
+        .map((s) => `${country.toUpperCase()}-${s}`)
+        .find((state) => isHoliday({ country, state }));
+  if (regional.size >= KEPT) regional.clear();
+  regional.set(key, found);
+  return found;
+}
+
 const hhmm = (d: Date) =>
   `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 
@@ -105,12 +132,57 @@ export interface OpenThen {
   hours?: string;
 }
 
+const DAY_MS = 86_400_000;
+const WEEKS = 3;
+
+/** Nobody gets in for the next weeks: an outdoor pool in winter, a shop that was given up. */
+export function closedForNow(
+  value: string,
+  now: Date,
+  place: { lon: number; lat: number },
+  holidays: Holidays,
+): boolean {
+  // (hours that name no month or date are the same every week)
+  if (
+    !/off|closed|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|easter|summer|winter|week/i.test(
+      value,
+    )
+  )
+    return false;
+  try {
+    const hours = parse(value, place.lon, place.lat, holidays);
+    return hours?.getOpenIntervals(now, plusDays(now, 7 * WEEKS)).length === 0;
+  } catch {
+    parsed.set(keyOf(value, holidays), undefined);
+    return false;
+  }
+}
+
 /** "17:00+" says when it opens, not when it closes: two hours are safe to assume. */
 const OPEN_END_MIN = 120;
 /** The library's own remark. Other vague hours ("by appointment") may be none at all. */
 const OPEN_END = /^Specified as open end/;
 
 export function openThen(
+  value: string,
+  time: AskTime,
+  now: Date,
+  place: { lon: number; lat: number },
+  holidays: Holidays,
+): OpenThen {
+  const said = openIn(value, time, now, place, holidays);
+  // 1 November is a holiday in half of Germany: where that changes the answer and nobody told us
+  // the state, nobody knows
+  if (holidays.state || !/PH/.test(value)) return said;
+  for (const span of spansOf(time, now)) {
+    const state = holidayState(span.from, holidays);
+    if (state && openIn(value, time, now, place, { ...holidays, state }).verdict !== said.verdict)
+      return { verdict: "unknown" };
+  }
+  return said;
+}
+
+function openIn(
   value: string,
   time: AskTime,
   now: Date,
@@ -134,6 +206,8 @@ export function openThen(
           openEnd: !!vague && OPEN_END.test(remark ?? ""),
         }));
     } catch {
+      // (school holidays of a country the library has none for: it logs an error each time)
+      parsed.set(keyOf(value, holidays), undefined);
       return { verdict: "unknown" };
     }
     const next = plusDays(day, 1);
@@ -141,7 +215,12 @@ export function openThen(
       intervals
         // (until one in the morning: that was the evening before)
         .filter((i) => i.from < next && i.from >= day && (i.from > day || i.to > at(day, "05:00")))
-        .map((i) => (i.openEnd ? `${hhmm(i.from)}+` : `${hhmm(i.from)}–${hhmm(i.to)}`))
+        .map((i) => {
+          if (i.openEnd) return `${hhmm(i.from)}+`;
+          // (we look until noon of the next day: open round the clock goes on after that)
+          const whole = i.to.getTime() - i.from.getTime() > DAY_MS;
+          return `${hhmm(i.from)}–${whole ? "24:00" : hhmm(i.to)}`;
+        })
         .join(", ") || undefined;
     const reaches = (i: (typeof intervals)[number], end: Date) =>
       !i.vague || (i.openEnd && end <= plusMinutes(i.from, OPEN_END_MIN));

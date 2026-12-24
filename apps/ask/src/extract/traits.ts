@@ -175,9 +175,9 @@ const TURN =
 
 /** "Rollstuhlgerecht: nein", or the no in the table's next cell. */
 const THEN_NO =
-  /^\P{L}*(leider\s+)?(nein|nee|non?|not|nicht|niet|pas|geen|kein(e|en|er|es)?)(?!\p{L})/iu;
+  /^\P{L}*(leider\s+)?(nein|nee|non?|not|nicht|niet|pas|geen|kein(e|en|er|es)?|false|falsch|faux)(?!\p{L})|^\P{L}*(n|k\. ?a\.)\s*$|^[\s:=]*0\s*$/iu;
 const ONLY_NO =
-  /^\P{L}*(leider\s+)?((nein|nee|non?|not|nicht|niet|kein(e|en|er|es)?)(\s+\p{L}+)?\P{L}*|[✗✘✕✖❌☒🚫⛔×x–-])$/iu;
+  /^\P{L}*(leider\s+)?((nein|nee|non?|not|nicht|niet|kein(e|en|er|es)?)(\s+\p{L}+)?\P{L}*|n|k\. ?a\.|false|falsch|faux|[✗✘✕✖❌❎☒🚫⛔👎🗙⊗⨯☓╳🙅⛝×x–-])$|^[\s:=]*0\s*$/iu;
 
 /**
  * A cross belongs to the claim behind it in "✓ WLAN ✗ Hunde", to the one in front of it in "WLAN ✓
@@ -185,17 +185,30 @@ const ONLY_NO =
  * no. (A dash is only a dash: "Täglich Mittagstisch –")
  */
 function crossed(s: string, from: number, to: number): boolean {
-  // a form: "Hunde erlaubt: ☐ ja ☒ nein"
-  if (s.includes("☐")) return true;
-  if (/^\P{L}*[✓✔✅☑✗✘✕✖❌☒🚫⛔]/u.test(s))
-    return /[✗✘✕✖❌☒🚫⛔][^✓✔✅☑]*$/u.test(s.slice(0, from));
+  if (/^\P{L}*[✓✔✅☑✗✘✕✖❌❎☒🚫⛔👎🗙⊗⨯☓╳🙅⛝]/u.test(s))
+    return /[✗✘✕✖❌❎☒🚫⛔👎🗙⊗⨯☓╳🙅⛝][^✓✔✅☑]*$/u.test(s.slice(0, from));
   // (the "×" of "3 × 5" is a cross only where no number follows)
-  const behind = /^(\P{L}*[✗✘✕✖❌☒🚫⛔]|\s*×(?!\s*\d))/u.test(s.slice(to));
-  if (/[✓✔✅☑✗✘✕✖❌☒🚫⛔]\P{L}*$/u.test(s)) return behind;
-  return behind || /[✗✘✕✖❌☒🚫⛔][^✓✔✅☑]*$/u.test(s.slice(0, from));
+  // ("Vegane Gerichte ❌": only "Vegane" was matched, so the cross is the next mark, not the next sign)
+  const behind = /^([^✓✔✅☑✗✘✕✖❌❎☒🚫⛔👎🗙⊗⨯☓╳🙅⛝]*[✗✘✕✖❌❎☒🚫⛔👎🗙⊗⨯☓╳🙅⛝]|\s*×(?!\s*\d))/u.test(
+    s.slice(to),
+  );
+  if (/[✓✔✅☑✗✘✕✖❌❎☒🚫⛔👎🗙⊗⨯☓╳🙅⛝]\P{L}*$/u.test(s)) return behind;
+  return behind || /[✗✘✕✖❌❎☒🚫⛔👎🗙⊗⨯☓╳🙅⛝][^✓✔✅☑]*$/u.test(s.slice(0, from));
 }
 
-const ONLY_CROSS = /^\P{L}*[✗✘✕✖❌☒🚫⛔]\P{L}*$/u;
+/** Something to tick, or both answers side by side. */
+const TICK =
+  /[☐□⬜◻▢]|\[ *\]|\( *\)|\[x\]|\(x\)|(?<!\p{L})((ja|yes|oui)(\P{L}*|\s+(oder|or|ou|of)\s+)(nein|nee|no|non)|(ja|yes|oui|[yjo]) ?([/|]|oder|or|ou|of) ?(nein|nee|non?|n))(?!\p{L})/iu;
+const EMPTY = /[○◯⚪]/u;
+const FULL = /[●◉⚫⦿⬤]/u;
+const isForm = (s: string) => TICK.test(s) || (EMPTY.test(s) && FULL.test(s));
+const ONLY_BOX = /^\P{L}*([☐□⬜◻▢○◯⚪]|\[ *\]|\( *\))\P{L}*$/u;
+/** "Ja", or "Ja, gerne", and nothing else. */
+const ANSWER = /^\P{L}*(ja|yes|oui|nein|nee|no|non)(\P{L}+\p{L}+)?\P{L}*$/iu;
+const IS_YES = /^\P{L}*(ja|yes|oui)(?!\p{L})/iu;
+/** "○ ja", below what it is about. */
+const BOX_FIRST = /^\s*[☐□⬜◻▢○◯⚪]\s*(ja|yes|oui|nein|nee|no|non)(?!\p{L})/iu;
+const ONLY_CROSS = /^\P{L}*[✗✘✕✖❌❎☒🚫⛔👎🗙⊗⨯☓╳🙅⛝]\P{L}*$/u;
 
 /** The first thing said in the affirmative. */
 function affirmed(yes: RegExp, s: string): RegExpExecArray | null {
@@ -234,11 +247,27 @@ const NOT_THE_PLACE =
 /** `menu`: words that a dish's name brings along don't describe the place. */
 export function extractTraits(doc: Doc): Fact[] {
   const out = new Map<TraitId, Fact>();
-  const all = sentences(doc.text);
+  // (an emoji's invisible second half and the colour of its skin)
+  const all = sentences(doc.text.replace(/\uFE0F|\p{Emoji_Modifier}/gu, ""));
   for (const [i, s] of all.entries()) {
     // (an FAQ's question)
-    const before = all[i - 1] ?? "";
+    const before = (all[i - 1] ?? "").slice(0, 600);
     if (s.length > 600 || s.length < 4 || NOT_THE_PLACE.test(s)) continue;
+    const form = isForm(s);
+    const following = (all[i + 1] ?? "").slice(0, 600);
+    // both answers in lines of their own: nobody has ticked one yet, or we can't see which
+    const nextForm =
+      isForm(following) ||
+      BOX_FIRST.test(following) ||
+      ONLY_BOX.test(following) ||
+      // ("Bitte wählen" may stand above them)
+      [1, 2, 3].some((k) => {
+        const [one = "", other = ""] = all.slice(i + k, i + k + 2);
+        const both = ANSWER.test(one) && ANSWER.test(other) && one !== other;
+        // (a line to fill in may stand behind them; two refusals are no choice)
+        const short = one.replace(/[^\p{L} ]/gu, "").length < 40;
+        return both && short && (IS_YES.test(one) || IS_YES.test(other));
+      });
     for (const [id, rule] of Object.entries(RULES) as Array<[TraitId, Rule]>) {
       const known = out.get(id);
       // a "no" outweighs a "yes": the exception is said once, the praise everywhere
@@ -249,9 +278,14 @@ export function extractTraits(doc: Doc): Fact[] {
       let m = rule.no?.exec(s);
       if (m) value = false;
       else {
-        const next = all[i + 1] ?? "";
         // the mark in a cell of its own: with a cross on either side nobody knows whose it is
-        const no = ONLY_NO.test(next) || ONLY_CROSS.test(before);
+        const no =
+          ONLY_NO.test(following) ||
+          ONLY_CROSS.test(before) ||
+          ONLY_BOX.test(before) ||
+          nextForm ||
+          // a form: "Hunde erlaubt: ☐ ja ☒ nein"
+          form;
         m = no ? null : affirmed(rule.yes, s);
         if (m) value = QUESTION.test(s) ? undefined : true;
         // "Dürfen Hunde mit?" – "Ja, …"

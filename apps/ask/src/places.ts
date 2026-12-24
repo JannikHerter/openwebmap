@@ -23,6 +23,12 @@ export const KIND_KEYS = [
   "place",
   "club",
   "emergency",
+  // (whose place of worship it is: a mosque is no church)
+  "religion",
+  // (a lake is no river, a fortress no palace, a staffed recycling centre no container)
+  "water",
+  "castle_type",
+  "recycling_type",
 ] as const;
 
 /** Street furniture that nobody asks for and that would be most of the table. */
@@ -42,14 +48,37 @@ const LEFT_OUT = new Set([
   "natural=scrub",
 ]);
 
+/** These say more about another tag, and nothing without it. */
+const DETAIL: Record<string, (t: Record<string, string>) => boolean> = {
+  religion: (t) => t.amenity === "place_of_worship",
+  water: (t) => t.natural === "water",
+  castle_type: (t) => t.historic === "castle",
+  recycling_type: (t) => t.amenity === "recycling",
+};
+/** Tagged as water, but nobody means them by "at the water". */
+const NO_WATERS =
+  /^(basin|fountain|wastewater|fish_pass|ditch|drain|reflecting_pool|lock|moat|cistern)$/;
+/** A mapped water without a word about what it is. "See", "Lac d'Annecy", "Bodensee" */
+const LAKE_NAME =
+  /(^|\s)(lac|lake|lago|loch|étang|meer|jezero|weiher|teich)(\s|$)|(see|weiher|meer|jezero|søen|sø)$/iu;
+
 /** "amenity=cafe" and the like, `;` lists taken apart. */
 export function kindsOf(tags: Record<string, string>): string[] {
   const out: string[] = [];
-  for (const key of KIND_KEYS)
-    for (const value of (tags[key] ?? "").split(";")) {
+  for (const key of KIND_KEYS) {
+    if (tags[key] === undefined || DETAIL[key]?.(tags) === false) continue;
+    for (const value of (tags[key] as string).split(";")) {
       const kind = `${key}=${value.trim()}`;
       if (value.trim() && value !== "no" && !LEFT_OUT.has(kind)) out.push(kind);
     }
+  }
+  const drop = (kind: string) => {
+    const i = out.indexOf(kind);
+    if (i >= 0) out.splice(i, 1);
+  };
+  if (NO_WATERS.test(tags.water ?? "") || tags.amenity === "fountain") drop("natural=water");
+  // an embassy in a castle: nobody gets in
+  if (tags.office && !tags.tourism) drop("historic=castle");
   // a cash machine inside a bank, the ice-cream café, the restaurant's beer garden
   const t = tags;
   const also = (when: boolean, kind: string) => when && !out.includes(kind) && out.push(kind);
@@ -62,6 +91,12 @@ export function kindsOf(tags: Record<string, string>): string[] {
       "amenity=toilets",
     );
     also(t.bakery === "yes", "shop=bakery");
+    also(t["service:bicycle:pump"] === "yes", "amenity=compressed_air");
+    const lake = /^(lake|reservoir|lagoon|oxbow|pond)$/.test(t.water ?? "");
+    also(
+      t.natural === "water" && (lake || (!t.water && LAKE_NAME.test(t.name ?? ""))),
+      "water=lake",
+    );
   }
   return out;
 }
@@ -96,13 +131,55 @@ function middle(geometry: Feature["geometry"]): [number, number] | undefined {
   return Number.isFinite(w) ? [(w + e) / 2, (s + n) / 2] : undefined;
 }
 
+/** So far apart are the points that stand for the edge of something big, and at most so many. */
+const EDGE_M = 100;
+const MOST_EDGE = 200;
+/** Smaller things are their middle. */
+const BIG_M = 150;
+const BIG =
+  /^(natural=(water|beach|wood)|leisure=(park|nature_reserve|garden|golf_course|marina)|tourism=(zoo|theme_park)|landuse=.*)$/;
+
+/** Points along the outline of a lake or a park: "at the lake" isn't at its middle. */
+function edgeOf(geometry: Feature["geometry"]): Ring | undefined {
+  const lines: Ring[] = [];
+  const walk = (c: unknown) => {
+    if (!Array.isArray(c) || !Array.isArray(c[0])) return;
+    if (typeof c[0][0] === "number") lines.push(c as Ring);
+    else for (const x of c) walk(x);
+  };
+  walk(geometry.coordinates);
+  const length = (line: Ring) =>
+    line.slice(1).reduce((sum, [x, y], i) => {
+      const [a, b] = line[i] as Ring[number];
+      return sum + distanceLonLatM(a, b, x, y);
+    }, 0);
+  const whole = lines.reduce((sum, line) => sum + length(line), 0);
+  if (whole < 2 * BIG_M) return undefined;
+  const step = Math.max(EDGE_M, whole / MOST_EDGE);
+  const out: Ring = [];
+  for (const line of lines) {
+    let left = 0;
+    for (const [i, [x, y]] of line.slice(1).entries()) {
+      const [a, b] = line[i] as Ring[number];
+      const m = distanceLonLatM(a, b, x, y);
+      for (; left < m; left += step) out.push([a + ((x - a) * left) / m, b + ((y - b) * left) / m]);
+      left -= m;
+    }
+  }
+  return out;
+}
+
 export function osmPlace(feature: Feature): Place | undefined {
   const { "@type": type, "@id": id, ...rest } = feature.properties;
   const tags = rest as Record<string, string>;
   if (!kindsOf(tags).length || closedOff(tags)) return undefined;
   const at = middle(feature.geometry);
   if (!at) return undefined;
-  return { id: `${String(type)[0]}${id}`, lon: at[0], lat: at[1], tags };
+  const edge = kindsOf(tags).some((k) => BIG.test(k)) ? edgeOf(feature.geometry) : undefined;
+  return {
+    ...{ id: `${String(type)[0]}${id}`, lon: at[0], lat: at[1], tags },
+    ...(edge ? { edge } : {}),
+  };
 }
 
 interface OverturePlace {
@@ -115,10 +192,14 @@ interface OverturePlace {
   extra?: Record<string, string>;
 }
 
+const SAUNA = /sauna|therm|banja|hammam|hamam|\bspa\b(?!.*(kosmetik|beauty|nail|hair))/i;
+
 export function overturePlace(p: OverturePlace): Place | undefined {
   const name = p.name?.name;
   const id = p.extra?.["overture:id"];
   if (!name || !id) return undefined;
+  // (most of its "saunas" are nail and hair salons)
+  if (p.osm_value === "sauna" && !SAUNA.test(name)) return undefined;
   const { "overture:id": _, ...extra } = p.extra ?? {};
   // "Lautenberg 1", "12 Rue du Port"
   const road = p.address?.street ?? "";
@@ -214,7 +295,7 @@ export function brandsOf(places: Place[]): BrandWords[] {
 }
 const BRAND_TAIL =
   /(?<=\p{L}{3}) (sud|nord|city|markt|supermarkt|drogerie ?markt|marken discount|express|market|center|store)$/u;
-const foldedWords = (text: string) =>
+export const foldedWords = (text: string) =>
   fold(text)
     .split(/[^\p{L}\p{N}]+/u)
     .filter(Boolean)
@@ -227,15 +308,25 @@ const NAMESAKES_M = 15_000;
 /** Marks the shops of a local chain that no mapper gave a brand: "Bäckerei Staib", 21 times. */
 export function markNamesakes(places: Place[]): void {
   const by = new Map<string, Place[]>();
+  const whole = new Set<string>();
   for (const p of places) {
     const kind = kindsOf(p.tags)[0];
     if (!p.tags.name || !kind) continue;
-    const key = `${kind} ${fold(p.tags.name)}`;
-    const same = by.get(key);
-    if (same) same.push(p);
-    else by.set(key, [p]);
+    const words = foldedWords(p.tags.name).split(" ");
+    whole.add(`${kind} ${words.join(" ")}`);
+    // ("Bäckerei Staib am Markt" is one of the "Bäckerei Staib")
+    for (let n = 1; n <= Math.min(5, words.length); n++) {
+      const key = `${kind} ${words.slice(0, n).join(" ")}`;
+      const same = by.get(key);
+      if (same) same.push(p);
+      else by.set(key, [p]);
+    }
+    if (words.length > 5) by.set(`${kind} ${words.join(" ")}`, [p]);
   }
-  for (const same of by.values()) {
+  for (const [key, same] of by) {
+    // (many a "Restaurant …" is no chain, but the shop that is only called "Staib" names one)
+    const words = key.slice(key.indexOf(" ") + 1);
+    if (!whole.has(key) || !nameWords(words).length) continue;
     if (same.length < 3) continue;
     same.sort((a, b) => a.lat - b.lat);
     for (const [i, p] of same.entries()) {

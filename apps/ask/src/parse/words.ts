@@ -163,7 +163,7 @@ export const KINDS: Array<[find: string, phrases: string]> = [
   ],
   [
     "amenity=charging_station",
-    "ladesäule|ladesäulen|ladestation|ladestationen|charging station|ev charger|laadpaal|laadpalen|borne de recharge",
+    "ladesäule|ladesäulen|ladestation|ladestationen|charging station|ev charger|ev charging|laadpaal|laadpalen|laadstation|borne de recharge|bornes de recharge",
   ],
   [
     "amenity=parking",
@@ -172,13 +172,42 @@ export const KINDS: Array<[find: string, phrases: string]> = [
   ["amenity=bicycle_parking", "fahrradständer|fahrradparkplatz|bike parking|fietsenstalling"],
   [
     "amenity=bicycle_repair_station",
-    "reparaturstation|fahrradpumpe|luftpumpe|bike pump|bike repair station|fietspomp",
+    "reparaturstation|fahrradreparaturstation|bike repair station",
   ],
-  ["amenity=doctors", "arzt|ärzte|hausarzt|doctor|doctors|huisarts|dokter|médecin"],
+  ["amenity=compressed_air", "fahrradpumpe|luftpumpe|bike pump|bicycle pump|fietspomp"],
+  ["amenity=doctors", "arzt|ärzte|hausarzt|doctor|doctors|huisarts|dokter|médecin|généraliste"],
+  [
+    "amenity=veterinary",
+    "tierarzt|tierärzte|tierärztin|tierklinik|vet|vets|dierenarts|vétérinaire",
+  ],
+  [
+    "shop=laundry",
+    "waschsalon|waschsalons|laundromat|laundromats|laundrette|launderette|wasserette|laverie|laverie automatique",
+  ],
+  [
+    "amenity=bicycle_rental",
+    "fahrradverleih|radverleih|fahrrad leihen|fahrräder leihen|bike hire|bike rental|bicycle hire|rent a bike|fietsverhuur|fiets huren|fietsen huren|location de vélos|louer des vélos|louer un vélo",
+  ],
+  [
+    "shop=shoe_repair,craft=shoemaker",
+    "schuster|schuhmacher|schuhreparatur|shoe repair|cobbler|schoenmaker|cordonnier",
+  ],
+  [
+    "natural=beach,leisure=bathing_place,leisure=swimming_area",
+    "strand|strände|badestrand|badesee|badeseen|badestelle|badestellen|baggersee|beach|beaches|bathing spot|swimming spot|swimming lake|stranden|zwemplek|zwemplas|plage|plages|lieu de baignade",
+  ],
+  ["shop=fabric", "stoffladen|stoffgeschäft|fabric shop|stoffenwinkel|magasin de tissus"],
+  [
+    "man_made=tower,tourism=viewpoint",
+    "aussichtsturm|aussichtstürme|uitkijktoren|observation tower",
+  ],
+  ["waterway=waterfall,natural=waterfall", "wasserfall"],
   ["amenity=dentist", "zahnarzt|zahnärzte|dentist|dentists|tandarts|dentiste"],
   ["amenity=hospital", "krankenhaus|klinik|hospital|ziekenhuis|hôpital"],
   ["amenity=kindergarten", "kindergarten|kita|kinderdagverblijf|crèche"],
-  ["amenity=place_of_worship", "kirche|kirchen|church|churches|moschee|mosque|kerk|kerken|église"],
+  ["religion=christian", "kirche|kirchen|church|churches|kerk|kerken|église|églises"],
+  ["religion=muslim", "moschee|moscheen|mosque|mosques|moskee|moskeeën|mosquée"],
+  ["religion=jewish", "synagoge|synagogen|synagogue|synagogues"],
   ["leisure=indoor_play", "indoorspielplatz|indoor playground|soft play|binnenspeeltuin"],
   [
     "shop=second_hand,shop=charity",
@@ -207,8 +236,49 @@ export const CUISINES: Array<[values: string, phrases: string]> = [
   ],
   ["steak_house", "steakhaus|steakhouse"],
   ["burger", "burgerladen|burger restaurant"],
+  ["crepe", "crêperie|creperie|crêperies"],
+  ["pancake", "pannenkoekenhuis|pannenkoekenrestaurant"],
+  ["friture", "frituur|frietkot|frietkraam|friterie"],
+  ["fish,seafood", "fischrestaurant|fish restaurant|visrestaurant|restaurant de poisson"],
   ["lebanese", "libanese|libanesisch|lebanese|libanais"],
   ["korean", "koreaner|koreanisch|korean|koreaans|coréen"],
+];
+
+/**
+ * Food people ask for by name everywhere: `also` are the words of OSM's `cuisine` for it. That a
+ * place has it still needs a proof.
+ */
+export const DISHES: Array<[also: string, phrases: string]> = [
+  ["burger", "burger|burgers|hamburger"],
+  ["sushi", "sushi"],
+  ["ramen", "ramen"],
+  ["pho", "pho|phở"],
+  ["noodle", "nudeln|noodles|noedels"],
+  ["pasta", "pasta|pâtes"],
+  ["pizza", "pizza|pizzas|pizze"],
+  ["kebab", "dürüm"],
+  ["falafel", "falafel"],
+  ["tapas", "tapas"],
+  ["fondue", "fondue|käsefondue"],
+  ["raclette", "raclette"],
+  ["curry", "curry|currys|curries"],
+  ["couscous", "couscous"],
+  ["steak", "steak|steaks"],
+  ["schnitzel", "schnitzel"],
+  ["fish and chips", "fish and chips"],
+  ["fish", "fisch|vis eten|poisson"],
+  ["friture|fries|chips", "pommes|friet|frites|patat"],
+  ["pancake|crepe", "pfannkuchen|pannenkoek|pannenkoeken|pancake|pancakes"],
+  ["crepe", "crêpe|crêpes"],
+  ["waffle", "waffel|waffeln|waffle|waffles|wafel|wafels|gaufre|gaufres"],
+  ["soup", "suppe|suppen|soup|soups|soep"],
+  ["salad", "salat|salate|salad|salads|salade|salades"],
+  ["sandwich", "sandwich|sandwiches"],
+  ["bagel", "bagel|bagels"],
+  ["dumpling|dumplings", "dumplings|teigtaschen"],
+  ["poke", "poke bowl"],
+  ["seafood", "meeresfrüchte|seafood|fruits de mer"],
+  ["bubble tea", "bubble tea"],
 ];
 
 /** "a day out by train": somewhere worth the way. */
@@ -303,7 +373,7 @@ export const TRAITS: Array<[TraitId, string]> = [
   ],
   [
     "view",
-    "aussicht|mit aussicht|blick|ausblick|schöner blick|donaublick|with a view|view|uitzicht|met uitzicht|vue|avec vue",
+    "aussicht|mit aussicht|blick|ausblick|schöner blick|with a view|view|uitzicht|met uitzicht|vue|avec vue",
   ],
   ["parking", "mit parkplatz|mit parkplätzen|with parking|met parkeerplaats|avec parking"],
   [
@@ -320,7 +390,7 @@ export const TRAITS: Array<[TraitId, string]> = [
   ],
   [
     "independent",
-    "keine kette|kein kettenrestaurant|keine ladenkette|inhabergeführt|unabhängig|no chain|no chains|not a chain|not chains|independent|family run|locally owned|geen keten|zelfstandig|pas une chaîne|pas de chaîne|indépendant",
+    "keine kette|kein kettenrestaurant|keine ketten|keine ladenkette|inhabergeführt|unabhängig|no chain|no chains|not a chain|not chains|independent|family run|locally owned|geen keten|zelfstandig|pas une chaîne|pas de chaîne|indépendant",
   ],
   ["shade", "schatten|schattig|im schatten|shade|shady|in the shade|schaduw|ombre|ombragé"],
   [
@@ -371,21 +441,28 @@ export const DAYS: Array<
 export const DAY_PARTS: Array<[string, string]> = [
   [
     "09:00",
-    "früh|morgens|vormittag|vormittags|morning|in the morning|ochtend|s ochtends|matin|le matin",
+    "früh|morgens|am morgen|jeden morgen|vormittag|vormittags|morning|in the morning|this morning|ochtend|s ochtends|vanochtend|vanmorgen|matin|le matin|ce matin",
   ],
   ["12:30", "mittag|mittags|noon|at noon|middag|tussen de middag|midi|à midi"],
-  ["15:00", "nachmittag|nachmittags|afternoon|in the afternoon|namiddag|après midi"],
+  [
+    "15:00",
+    "nachmittag|nachmittags|afternoon|in the afternoon|this afternoon|namiddag|vanmiddag|après midi|cet après midi",
+  ],
   [
     "19:00",
-    "abend|abends|evening|in the evening|tonight|avond|s avonds|vanavond|soir|le soir|ce soir",
+    "abend|abends|evening|in the evening|this evening|tonight|avond|s avonds|vanavond|soir|le soir|ce soir",
   ],
   [
     "23:00",
-    "nacht|nachts|spät|spätabends|spät abends|late|late at night|at night|night|laat|s nachts|tard|la nuit",
+    "nacht|nachts|spät|spätabends|spät abends|late|late at night|at night|night|laat|s nachts|vannacht|tard|la nuit|cette nuit",
   ],
 ];
 /** These say "today" as well. */
-export const TODAY_PARTS = new Set(["tonight", "vanavond", "ce soir"]);
+export const TODAY_PARTS = new Set(
+  "this morning|this afternoon|this evening|tonight|vanochtend|vanmorgen|vanmiddag|vanavond|vannacht|ce matin|cet après midi|ce soir|cette nuit".split(
+    "|",
+  ),
+);
 
 export const PRICED: Array<[AskPrice["of"], string]> = [
   ["coffee", "kaffee|coffee|koffie|café|cappuccino|espresso"],
@@ -397,7 +474,7 @@ export const LOC =
   "näher am|näher an|näher an der|näher beim|closer to|closer to the|dichter bij|dichter bij het|dichter bij de|plus près de|plus près du|plus près de la|in|bei|beim|am|an der|an dem|im|rund um|nahe|in der nähe von|in der nähe vom|in der nähe der|in der nähe des|near|near the|around|around the|close to|close to the|next to|by the|at the|at|bij|bij het|bij de|rond|vlakbij|in de buurt van|in de buurt van het|in de buurt van de|à|au|près de|près du|près de la|autour de|autour du|dans|vers";
 /** Two things close to each other. */
 export const BESIDE =
-  "neben|direkt neben|gleich neben|in der nähe von|in der nähe|nahe|bei|beim|nebenan|daneben|near|near a|near the|next to|close to|beside|with|mit|bij|naast|vlakbij|in de buurt van|met|près de|près d un|près d une|à côté de|à côté d un|à côté d une|avec";
+  "neben|direkt neben|gleich neben|in der nähe von|in der nähe|nahe|bei|beim|nebenan|daneben|near|near a|near the|next to|close to|beside|with|mit|bij|naast|vlakbij|in de buurt van|met|près de|près de la|près du|près des|près d un|près d une|à côté de|à côté d un|à côté d une|avec";
 export const ROUTE_TO =
   "auf dem weg zu|auf dem weg zum|auf dem weg zur|auf dem weg nach|auf dem weg in|unterwegs nach|unterwegs zu|on the way to|on my way to|en route to|along the way to|onderweg naar|op weg naar|sur le chemin de|sur la route de|sur le trajet vers|en allant à|en allant chez";
 export const BETWEEN = "zwischen|between|tussen|entre";
@@ -411,7 +488,9 @@ export const NOT =
   "nicht|kein|ohne|außer|nie|weder|no|not|without|except|never|don t|geen|niet|zonder|behalve|pas|sans|sauf|aucun|aucune";
 /** They ask, they don't say what for. Words of taste are here too: no fact makes food "good". */
 export const STOP =
-  "aber|but|maar|mais|wo|was|wer|welche|welcher|welches|wie|gibt|gibts|gibt s|es|ist|sind|kann|können|könnte|man|ich|wir|uns|mir|mich|mein|meine|meinem|meinen|meiner|ein|eine|einen|einem|einer|der|die|das|den|dem|des|zu|zum|zur|mit|und|oder|für|von|vom|auch|noch|nur|bitte|suche|such|finde|find|zeig|zeige|will|möchte|brauche|hätte|gern|gerne|haben|hat|habe|bekommt|bekomme|kriege|kriegt|gute|guter|gutes|guten|gut|schön|schöne|schönes|schöner|nett|nettes|nette|lecker|leckeres|leckere|tolle|tolles|beste|bester|bestes|besten|richtig|irgendwo|irgendein|etwas|was|wo man|gehen|geht|hin|dabei|sein|sollte|soll|muss|uhr|euro|ulm s|kinder|kind|kids|children|kinderen|enfants|familie|family|um|ab|gegen|nach|am|an|im|in|so|ganz|wenn|dass|da|dort|den|mal|hier" +
+  "aber|but|maar|mais|wo|was|wer|welche|welcher|welches|wie|gibt|gibts|gibt s|es|ist|sind|kann|können|könnte|man|ich|wir|uns|mir|mich|mein|meine|meinem|meinen|meiner|ein|eine|einen|einem|einer|der|die|das|den|dem|des|zu|zum|zur|mit|und|oder|für|von|vom|auch|noch|nur|bitte|suche|such|finde|find|zeig|zeige|will|möchte|brauche|hätte|gern|gerne|haben|hat|habe|bekommt|bekomme|kriege|kriegt|gute|guter|gutes|guten|gut|schön|schöne|schönes|schöner|nett|nettes|nette|lecker|leckeres|leckere|tolle|tolles|beste|bester|bestes|besten|richtig|irgendwo|irgendein|etwas|was|wo man|gehen|geht|hin|dabei|sein|sollte|soll|muss|uhr|euro|kinder|kind|kids|children|kinderen|enfants|familie|family|um|ab|gegen|nach|am|an|im|in|so|ganz|wenn|dass|da|dort|den|mal|hier" +
+  "|guten tag|vielen dank|moin|servus|grüß gott|gibts hier|leute|leuten|pls|plz|brauch|brauchen|n|rein|kriegen|super|dringend" +
+  "|goedemiddag|goedemorgen|goedenavond|aub|alsjeblieft|graag een|svp|s il vous plaît|bonsoir|good morning|good afternoon|urgently" +
   "|krieg|krieg ich|bekommen|bekomm|wär|wäre|wären|darf|dürfen|machen|mach|kannst|ins|erst|erstmal|zuerst|gutem|schönem|schönen|sich|sie|er|ihr|unser|unsere|unserem|unseren|zusammen|zu zweit|sitzen|frisch|kaufen|holen|besuchen|hallo|hi|danke|nem|ner|nen|ne|n|s|gut unterhalten|unterhalten" +
   "|m|re|ve|t|too|one|ones|anywhere|anything|something|this|these|if|when|grab|sit|take|visit|our|your|first|so|just a cup of|cup of|or less|see|hello|thanks|fresh" +
   "|ergens|iemand|mag|mogen|kunnen|onze|vers|verse|eerst|bezoeken|hallo" +

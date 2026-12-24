@@ -35,7 +35,7 @@ const QUERY: AskQuery = {
 };
 
 test("a query as chips, in words", () => {
-  const { stops, whole } = chipsOf(QUERY, metres);
+  const { stops, whole } = chipsOf(QUERY, metres, { currency: "EUR" });
   expect(stops.map((chips) => chips.map((chip) => chip.label))).toEqual([
     [
       "Restaurant",
@@ -154,6 +154,7 @@ test("details: hours, the dish with its price, the place close by", () => {
         detail: { dish: "Linsencurry", price: 12.5 },
       },
       metres,
+      "EUR",
     ),
   ).toEqual(["Linsencurry €12.50"]);
   expect(
@@ -217,4 +218,55 @@ test("an answer has the ids the rest of the app uses", () => {
   const overture = placeOf({ ...found, id: "o08f1-22" });
   expect(overture).toMatchObject({ id: "overture:08f1-22", name: "Café" });
   expect(overture.osm).toBeUndefined();
+});
+
+test("what must not be, may be, and what an answer is compared with", () => {
+  const query: AskQuery = {
+    stops: [
+      {
+        find: ["leisure=swimming_pool"],
+        not: { cuisine: ["pizza"] },
+        traits: [{ id: "dogs", not: true }],
+        price: { max: 10, of: "entry", optional: true },
+        time: { day: "su", optional: true },
+        nearby: [],
+        where: { kind: "place", text: "Ulm" },
+      },
+    ],
+    where: { kind: "reach", withinMin: 60, mode: "transit" },
+    back: "19:00",
+    than: "closer",
+    notUnderstood: [],
+  };
+  const { stops, whole } = chipsOf(query, metres, { currency: "CHF", than: "Westbad" });
+  const labels = stops[0]?.map((chip) => chip.label);
+  expect(labels?.slice(1)).toEqual([
+    "Not: Pizza",
+    "Not: Dogs allowed",
+    expect.stringMatching(/^If possible: .*CHF\s10$/),
+    "If possible: Open Sunday",
+    "Near Ulm",
+  ]);
+  expect(whole.map((chip) => chip.label)).toEqual([
+    expect.stringMatching(/1 h|60 min/),
+    expect.stringMatching(/19:00|7:00\sPM/),
+    expect.stringContaining("Westbad"),
+  ]);
+  expect(stops[0]?.[1]?.without?.stops[0]?.not).toEqual({});
+  // elsewhere there is no way home by seven
+  expect(whole[0]?.without).toMatchObject({ where: { kind: "map" } });
+  expect(whole[0]?.without?.back).toBeUndefined();
+  // without an answer before there is nothing it could be closer than
+  expect(chipsOf(query, metres).whole).toHaveLength(2);
+});
+
+test("a wish turned round is told as the fact itself", () => {
+  const dogs = (verdict: AskCheck["verdict"]): AskCheck => ({
+    wish: { type: "trait", id: "dogs", not: true },
+    verdict,
+  });
+  // the wish "no dogs" is met: dogs are not welcome
+  expect(checkLabel(dogs("yes"), metres)).toBe("Dogs allowed: no");
+  expect(checkLabel(dogs("no"), metres)).toBe("Dogs allowed: yes");
+  expect(checkLabel(dogs("unknown"), metres)).toBe("Dogs allowed: not known");
 });

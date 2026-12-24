@@ -1,14 +1,14 @@
 /**
  * Builds what the service answers from (src/store.ts):
  *   node apps/ask/scripts/build-store.ts <w,s,e,n> <osm.geojsonl> <overture.jsonl> <crawl.jsonl> <out.sqlite> [<pages.jsonl> [model|both]]
- * <osm.geojsonl>: `osmium export -f geojsonseq -a type,id` of the area; <overture.jsonl>: our
+ * An empty file (/dev/null) stands for a source there is none of. <osm.geojsonl>: `osmium export -f geojsonseq -a type,id` of the area; <overture.jsonl>: our
  * geocoder's import of Overture, cut to the area; <crawl.jsonl>: scripts/crawl.ts;
  * <pages.jsonl>: a language model's readings of the pages (eval/model.ts), to be used alone or
  * for what the rules don't find on a page.
  */
 import { createReadStream, existsSync, renameSync, rmSync } from "node:fs";
-import { createInterface } from "node:readline";
 import { distanceLonLatM } from "@openwebmap/shared/geo";
+import { geoJsonSeq } from "../../../scripts/data/lines.ts";
 import type { Site } from "../src/crawl/site.ts";
 import { dishWords, everyday, mentions, type Spread } from "../src/extract/mentions.ts";
 import { type PageReading, verified } from "../src/extract/model.ts";
@@ -24,12 +24,16 @@ import {
   websiteOf,
 } from "../src/places.ts";
 import { Store } from "../src/store.ts";
+import { TRAFFIC, Traffic } from "../src/traffic-noise.ts";
 
 const FOOD =
   /^(amenity=(restaurant|fast_food|cafe|bar|pub|biergarten|food_court|ice_cream)|shop=(bakery|pastry|confectionery|butcher))$/;
 
-const [area, osmFile, overtureFile, crawlFile, out, pagesFile, mode = "both"] =
-  process.argv.slice(2);
+const [area, osmFile, overtureFile, crawlFile, out, pagesFile, mode = "both"] = process.argv
+  .slice(2)
+  .filter((a) => !a.startsWith("--"));
+/** `--roads=<roads.geojsonl>` of scripts/extract-osm.sh, for how quiet parks and hotels are. */
+const roads = process.argv.find((a) => a.startsWith("--roads="))?.slice(8);
 if (!area || !osmFile || !overtureFile || !crawlFile || !out) {
   console.error(
     "build-store.ts <w,s,e,n> <osm.geojsonl> <overture.jsonl> <crawl.jsonl> <out.sqlite>",
@@ -37,28 +41,30 @@ if (!area || !osmFile || !overtureFile || !crawlFile || !out) {
   process.exit(2);
 }
 
-async function* lines(file: string) {
-  for await (const line of createInterface({ input: createReadStream(file, "utf8") })) {
-    // (geojsonseq puts a record separator in front)
-    const text = line.slice(Math.max(0, line.indexOf("{")));
-    if (text) yield JSON.parse(text);
-  }
-}
+const lines = <T>(file: string) => geoJsonSeq<T>(createReadStream(file));
 
 // (a closed way comes twice, as a line and as an area)
 const byId = new Map<string, Place>();
-for await (const f of lines(osmFile)) {
+for await (const f of lines<Parameters<typeof osmPlace>[0]>(osmFile)) {
   const p = osmPlace(f);
   if (p) byId.set(p.id, p);
 }
 const osm = [...byId.values()];
 const overture: Place[] = [];
-for await (const f of lines(overtureFile)) {
+for await (const f of lines<Parameters<typeof overturePlace>[0]>(overtureFile)) {
   const p = overturePlace(f);
   if (p) overture.push(p);
 }
 const places = [...osm, ...notInOsm(overture, osm)];
 markNamesakes(places);
+if (roads) {
+  const traffic = new Traffic(area.split(",").map(Number) as [number, number, number, number]);
+  for await (const way of lines<Parameters<Traffic["add"]>[0]>(roads)) traffic.add(way);
+  for (const p of places) {
+    const near = traffic.near(p);
+    if (near) p.tags[TRAFFIC] = near;
+  }
+}
 
 const bySite = new Map<string, Place[]>();
 for (const p of places) {
@@ -79,7 +85,7 @@ const townOf = (p: Place) => {
 };
 const pages = new Map<string, PageReading>();
 if (pagesFile)
-  for await (const p of lines(pagesFile) as AsyncIterable<{ id: string; reading?: PageReading }>)
+  for await (const p of lines<{ id: string; reading?: PageReading }>(pagesFile))
     if (p.reading) pages.set(p.id, p.reading);
 const readPage: ReadPage = (doc) => {
   const reading = pages.get(doc.sha256);
@@ -98,7 +104,7 @@ const readPage: ReadPage = (doc) => {
 };
 const read = new Map<string, Read>();
 let slow = 0;
-for await (const site of lines(crawlFile) as AsyncIterable<Site>) {
+for await (const site of lines<Site>(crawlFile)) {
   const linked = bySite.get(site.start) ?? [];
   if (site.outcome !== "ok") continue;
   for (const p of linked) {
