@@ -157,8 +157,20 @@
 [data-first] .app > :not(.map) {
   pointer-events: auto;
 }
+/* Not `opacity`: MapLibre's touch listeners may stop a scroll, so the browser would wait for the
+   busy page with every touch on them, seen or not. */
 [data-first] .map:not([data-shown]) {
-  opacity: 0;
+  visibility: hidden;
+}
+/* A layer for each control. As one, they would cover the map between them too, and the browser
+   had to ask the busy page what a finger there touches. */
+[data-first] .app > :not(.map),
+[data-first] .app > :not(.map) > * {
+  will-change: opacity;
+}
+/* there is a map to look at */
+[data-first] .map-loading {
+  display: none;
 }
 [data-first] .map * {
   pointer-events: none;

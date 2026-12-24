@@ -2,7 +2,7 @@
 import { execFileSync, spawn } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
-import { chromium, type Page } from "@playwright/test";
+import { CATEGORIES, connect, report } from "./cdp.ts";
 import { askUpstream, BACKEND, buildFile } from "./gateway.ts";
 
 const out = new URL("../phone-lab/", import.meta.url).pathname;
@@ -11,8 +11,11 @@ const dist = new URL("../dist", import.meta.url).pathname;
 const adb = (...args: string[]) => execFileSync("adb", args, { encoding: "utf8" });
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+let hold = false;
+const held: Array<() => void> = [];
 createServer(async (req, res) => {
   const path = req.url?.split("?")[0] ?? "/";
+  if (hold && path.startsWith("/assets/")) await new Promise<void>((r) => held.push(r));
   const answer = BACKEND.test(path)
     ? await askUpstream("https://openwebmap.org", req as never, Buffer.alloc(0))
     : buildFile(dist, path, true);
@@ -34,24 +37,32 @@ adb("shell", "am start -n com.android.chrome/com.google.android.apps.chrome.Main
 console.log(adb("shell", "dumpsys package com.android.chrome | grep versionName"));
 await pause(8000);
 adb("forward", "tcp:9222", "localabstract:chrome_devtools_remote");
-const browser = await chromium.connectOverCDP("http://127.0.0.1:9222");
-const context = browser.contexts()[0]!;
-const page = context.pages()[0]!;
-page.on("pageerror", (e) => console.log("ERROR", e.message));
-const cdp = await context.newCDPSession(page);
-const url = "http://localhost:8000/";
-const fresh = async (stored: Record<string, unknown> = {}) => {
-  await page.goto("http://localhost:8000/icon.svg");
-  await cdp.send("Storage.clearDataForOrigin", {
-    origin: "http://localhost:8000",
-    storageTypes: "all",
-  });
-  await page.evaluate((s) => {
-    for (const k in s) localStorage.setItem(`owm:${k}`, JSON.stringify(s[k]));
-  }, stored);
+const chrome = await connect(9222);
+const page = await chrome.page();
+await page.send("Page.enable");
+await page.send("Page.addScriptToEvaluateOnNewDocument", {
+  source: `new MutationObserver((l, o) => { if (document.querySelector(".map[data-shown]")) { performance.mark("owm-shown"); o.disconnect(); } }).observe(document, { subtree: true, childList: true, attributes: true });`,
+});
+const origin = "http://localhost:8000";
+const PAINTED = "window.__owmFirst?.painted";
+const GONE = "document.querySelector('.map[data-shown]') && !window.__owmFirst";
+const screen = (name: string) =>
+  writeFileSync(
+    `${out}${name}.png`,
+    execFileSync("adb", ["exec-out", "screencap", "-p"], { maxBuffer: 1e8 }),
+  );
+const go = async (url: string) => {
+  await page.send("Page.navigate", { url });
 };
-const shown = (p: Page) =>
-  p.waitForFunction(() => !window.__owmFirst, undefined, { timeout: 60_000 });
+const fresh = async (stored: Record<string, unknown> = {}) => {
+  await go(`${origin}/icon.svg`);
+  await page.until("location.pathname === '/icon.svg'");
+  await page.send("Storage.clearDataForOrigin", { origin, storageTypes: "all" });
+  await page.send("Network.clearBrowserCache");
+  await page.evaluate(
+    `for (const [k, v] of Object.entries(${JSON.stringify(stored)})) localStorage.setItem("owm:" + k, JSON.stringify(v))`,
+  );
+};
 
 // 1. how it looks: the start map and the app's map, in Android's own font
 for (const [name, stored] of [
@@ -59,67 +70,46 @@ for (const [name, stored] of [
   ["dark-en", { theme: "dark", language: "en" }],
   ["light-ar", { language: "ar" }],
 ] as const) {
-  try {
-    await fresh(stored);
-    let free = () => {};
-    const gate = new Promise<void>((r) => {
-      free = r;
-    });
-    await page.route("**/assets/*.js", async (route) => {
-      await gate;
-      await route.continue();
-    });
-    await page.goto(url, { waitUntil: "commit" });
-    await page.waitForFunction(() => window.__owmFirst?.painted, undefined, { timeout: 60_000 });
-    await pause(500);
-    await page.screenshot({ path: `${out}${name}-first.png` });
-    free();
-    await shown(page);
-    await pause(1500);
-    await page.screenshot({ path: `${out}${name}-app.png` });
-    await page.unroute("**/assets/*.js");
-    console.log("looked at", name);
-  } catch (e) {
-    console.log(name, String(e).slice(0, 300));
-    await page.unrouteAll({ behavior: "ignoreErrors" }).catch(() => {});
-  }
+  await fresh(stored);
+  hold = true;
+  await go(`${origin}/`);
+  await page.until(PAINTED);
+  await pause(700);
+  screen(`${name}-first`);
+  hold = false;
+  for (const free of held.splice(0)) free();
+  await page.until(GONE);
+  await pause(1500);
+  screen(`${name}-app`);
+  console.log("looked at", name);
 }
 
-// 2. drags while the app starts
-for (const rate of [1, 4]) {
+// 2. drags while the app starts, as on a slow connection
+for (const rate of [1, 3]) {
   await fresh({ language: "de" });
-  const record = spawn("adb", [
+  spawn("adb", [
     "shell",
     "screenrecord",
     "--time-limit",
-    "25",
+    "20",
     "--bit-rate",
-    "4000000",
+    "3000000",
     "/sdcard/lab.mp4",
   ]);
-  await cdp.send("Emulation.setCPUThrottlingRate", { rate });
-  await cdp.send("Network.enable");
-  await cdp.send("Network.emulateNetworkConditions", {
+  await pause(1000);
+  await page.send("Network.enable");
+  await page.send("Network.emulateNetworkConditions", {
     offline: false,
     latency: 150,
-    downloadThroughput: 200_000,
+    downloadThroughput: 400_000,
     uploadThroughput: 90_000,
   });
-  await browser.startTracing(page, {
-    categories: [
-      "cc",
-      "input",
-      "viz",
-      "toplevel",
-      "devtools.timeline",
-      "blink.user_timing",
-      "benchmark",
-    ],
-  });
-  await page.goto(url, { waitUntil: "commit" });
-  await page.waitForFunction(() => window.__owmFirst?.painted, undefined, { timeout: 60_000 });
+  await page.send("Emulation.setCPUThrottlingRate", { rate });
+  const stop = await chrome.trace(CATEGORIES);
+  await go(`${origin}/`);
+  await page.until(PAINTED);
   let over = false;
-  void shown(page).then(
+  void page.until(GONE).then(
     () => {
       over = true;
     },
@@ -137,63 +127,21 @@ for (const rate of [1, 4]) {
     );
     there = !there;
   }
-  const trace = await browser.stopTracing();
-  writeFileSync(`${out}trace-${rate}.json`, trace);
-  await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
-  await cdp.send("Network.emulateNetworkConditions", {
+  await page.send("Emulation.setCPUThrottlingRate", { rate: 1 });
+  await page.send("Network.emulateNetworkConditions", {
     offline: false,
     latency: 0,
     downloadThroughput: -1,
     uploadThroughput: -1,
   });
-  await page.screenshot({ path: `${out}after-${rate}.png` });
-  console.log("rate", rate, "taken over", over, await page.evaluate(() => location.hash));
-  record.kill("SIGINT");
+  const events = await stop();
+  console.log("== rate", rate, "taken over", over, await page.evaluate("location.hash"));
+  report(events);
+  screen(`after-${rate}`);
   adb("shell", "pkill -INT screenrecord || true");
-  await pause(2000);
+  await pause(2500);
   try {
     adb("pull", "/sdcard/lab.mp4", `${out}drag-${rate}.mp4`);
   } catch {}
-  report(JSON.parse(trace.toString()).traceEvents);
 }
 process.exit(0);
-
-// biome-ignore lint/suspicious/noExplicitAny: a trace event
-function report(t: any[]) {
-  const names = new Map(
-    t.filter((e) => e.name === "thread_name").map((e) => [`${e.pid}/${e.tid}`, e.args.name]),
-  );
-  const t0 = Math.min(...t.filter((e) => e.ts > 0).map((e) => e.ts));
-  const ms = (x: number) => Math.round((x - t0) / 1000);
-  const at = (name: RegExp) =>
-    t
-      .filter((e) => name.test(e.name) && e.ph !== "E" && e.ph !== "e")
-      .map((e) => ms(e.ts))
-      .sort((a, b) => a - b);
-  const draws = at(/^Display::DrawAndSwap$/);
-  const scrolls = at(/^InputHandler::ScrollUpdate$/);
-  console.log(
-    "frames",
-    draws.length,
-    "scroll updates",
-    scrolls.length,
-    "begins",
-    at(/^InputHandlerProxy::HandleGestureScrollBegin$/).length,
-    "asked the page",
-    at(/FindScrollTargetOnMainThread/).length,
-  );
-  const tasks = t.filter(
-    (e) =>
-      names.get(`${e.pid}/${e.tid}`) === "CrRendererMain" &&
-      /RunTask/.test(e.name) &&
-      e.dur > 100_000,
-  );
-  for (const e of tasks) {
-    const [a, b] = [ms(e.ts), ms(e.ts + e.dur)];
-    const within = (l: number[]) => l.filter((x) => x >= a && x <= b);
-    const all = [a, ...within(draws), b];
-    console.log(
-      `${a}-${b} (${b - a} ms): frames ${all.length - 2}, scroll updates ${within(scrolls).length}, longest gap ${Math.max(...all.slice(1).map((x, i) => x - all[i]!))}`,
-    );
-  }
-}
