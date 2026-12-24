@@ -35,16 +35,16 @@ jobs:
       - name: Two stores with their tiles, from the extracts of two days
         run: |
           B=engine/target/release/owm-living; t() { /usr/bin/time -f "%e s, %U s of CPU, %M KB" "$@"; }
-          for day in $OLD $NEW; do (t $B build data/$day.osm.pbf data/$day 4 && t $B tiles data/$day data/base.pmtiles) > logs/$day.log 2>&1 & done
+          for day in $OLD $NEW; do (t $B build data/$day.osm.pbf data/$day && t $B tiles data/$day data/base.pmtiles) > logs/$day.log 2>&1 & done
           bad=0; for p in $(jobs -p); do wait $p || bad=1; done; tail -n 40 logs/belgium-*.log; du -sh data/belgium-26????; exit $bad
       - name: The day between them, by the minute, by 60 minutes, and as the region's daily file
         run: |
           B=engine/target/release/owm-living; t() { /usr/bin/time -f "%e s, %U s of CPU, %M KB" "$@"; }
-          for f in one many; do $B fork data/$OLD data/$f 7419542 > /dev/null; done; $B fork data/$OLD data/daily 5001 > /dev/null
+          $B fork data/$OLD data/daily 5001 > /dev/null; t $B apply data/daily data/5002.osc.gz > logs/daily.log 2>&1
+          for f in one many; do $B fork data/$OLD data/$f 7419542 > /dev/null; done
           t $B minutes data/one data/belgium.poly 1 data/minutes/*.osc.gz > logs/one.log 2>&1 & p=$!
           t $B minutes data/many data/belgium.poly 60 data/minutes/*.osc.gz > logs/many.log 2>&1 & q=$!
-          t $B apply data/daily data/5002.osc.gz > logs/daily.log 2>&1 & r=$!
-          bad=0; for x in $p $q $r; do wait $x || bad=1; done; tail -n 3 logs/one.log logs/many.log logs/daily.log; du -sh data/one data/many data/daily; ls -la data/one; exit $bad
+          bad=0; for x in $p $q; do wait $x || bad=1; done; tail -n 3 logs/one.log logs/many.log logs/daily.log; du -sh data/one data/many data/daily; ls -la data/one; exit $bad
       - name: The judge
         run: |
           B=engine/target/release/owm-living
