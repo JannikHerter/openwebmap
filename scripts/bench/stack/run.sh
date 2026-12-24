@@ -210,6 +210,8 @@ PY
   for set in "${sets[@]}"; do
     set="$(xargs <<<"$set")" name="${set// /-}"
     start | tee -a "$out/start.txt"
+    # (trial)
+    if [[ -n ${AFTER_START:-} ]]; then bash -c "$AFTER_START" | tee -a "$out/start.txt"; fi
     for label in cold warm; do
       "${load[@]}" pass --set "$out/$name.json" --label "$label" --out "$out/$name.jsonl" \
         --without "${without[*]}"
@@ -218,6 +220,7 @@ PY
       "${load[@]}" rate --set "$out/$name.json" --label "$rate×" --out "$out/$name.jsonl" \
         --factor "$rate" --seconds "${SECONDS_PER_RATE:-120}" --without "${without[*]}"
     done
+    if [[ -n ${AFTER_SET:-} ]]; then { echo "after $set:"; bash -c "$AFTER_SET"; } | tee -a "$out/start.txt"; fi
     local before=()
     if [[ -s $out/before/$name.jsonl ]]; then before=(--before "$out/before/$name.jsonl"); fi
     {

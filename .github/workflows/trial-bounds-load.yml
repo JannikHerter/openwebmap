@@ -1,0 +1,191 @@
+name: Trial - the serving load with the 48 countries, lower bounds and a packed graph
+# Not for main. What the server will have right after its update: the release data-europe48-20261224, its graph
+# packed while it downloads (as Europe 31's rehearsal), today's timetable, main's images, the server's limits
+# (Valhalla 9.5 GB, MOTIS 2 GB). The requests of run C (51400778077). Then the same with the graph plain, and without bounds.
+on: { push: { branches: [t3/europe-bounds-load-trial] } }
+permissions: { contents: read, actions: read }
+defaults: { run: { shell: bash } }
+concurrency: { group: bounds-load-trial, cancel-in-progress: true }
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+  GENERATION: data-europe48-20261224
+  OWM_IMAGES: ghcr.io/jannikherter/openwebmap
+  OWM_VERSION: a44ebe7ef845ac6cff89880f9c0757deb22a8355
+  TIMETABLE: 51497719927/timetable-today
+  MOTIS: 51500146952/motis-image
+  REQUESTS: 51400778077/load-test
+  BOTH: "de nl be lu at ch li; all"
+  RATES: "1 5"
+  BERLIN: "http://127.0.0.1:8002/route?json=%7B%22locations%22%3A%5B%7B%22lat%22%3A52.5200%2C%22lon%22%3A13.4050%7D%2C%7B%22lat%22%3A52.4300%2C%22lon%22%3A13.2600%7D%5D%2C%22costing%22%3A%22auto%22%7D"
+jobs:
+  pack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - name: A serving host
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift /opt/hostedtoolcache/CodeQL /usr/share/miniconda /opt/microsoft /opt/google
+          sudo swapoff -a; sudo rm -f /swapfile /mnt/swapfile
+          docker image prune -af >/dev/null
+          sudo apt-get update -q >/dev/null
+          sudo apt-get install -yq --no-install-recommends libarchive-tools fio erofs-utils fuse3 libfuse2t64 >/dev/null
+          pip download -q --no-deps --no-binary :all: -d /tmp/f fusepy==3.0.1 && tar xzf /tmp/f/fusepy-*.tar.gz -C /tmp/f
+          sudo cp /tmp/f/fusepy-*/fuse.py /usr/lib/python3/dist-packages/fusepy.py
+          mkdir -p data/valhalla out
+          sudo scripts/setup-packed-files.sh
+          scripts/data/packed-files.sh can data/valhalla-next
+          { lscpu | grep "Model name"; uname -r; mkfs.erofs -V | head -1; lsblk -o NAME,SIZE,ROTA,TYPE,MOUNTPOINT; df -h /; } | tee out/host.txt
+          for s in valhalla geocoder transit traffic places gateway; do docker pull -q "$OWM_IMAGES/$s:$OWM_VERSION" & done; wait
+      - name: The graph, packed while it downloads
+        run: |
+          gh release download "$GENERATION" -p generation.json
+          scripts/data/region-release.py fetch generation.json routing data/fetched valhalla-next 'lower-bounds/*.bounds' valhalla_tiles.tar
+          rmdir data/valhalla; mv data/fetched/valhalla-next data/valhalla; rm -r data/fetched
+          scripts/data/packed-files.sh adopt data/valhalla
+          # (as run.sh does it for a plain graph)
+          python3 -I - data/valhalla/valhalla.json <<'PY'
+          import json, sys
+          c = json.load(open(sys.argv[1]))
+          c["mjolnir"].update(max_cache_size=1000000000, use_lru_mem_cache=False, lru_mem_cache_hard_control=False)
+          json.dump(c, open(sys.argv[1], "w"), indent=2)
+          PY
+          scripts/data/valhalla-limits.sh | tail -3
+          ls -l data/valhalla data/valhalla/lower-bounds; findmnt -t erofs; df -h /
+          sudo umount data/valhalla/packed
+          mkdir up && tar -C data/valhalla -cSf - . | split -b 4G - up/graph.tar.
+      - uses: actions/upload-artifact@v7
+        with: { name: packed-graph, path: up, retention-days: 3, compression-level: 0 }
+  warm:
+    needs: pack
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - name: A serving host
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift /opt/hostedtoolcache/CodeQL /usr/share/miniconda /opt/microsoft /opt/google
+          sudo swapoff -a; sudo rm -f /swapfile /mnt/swapfile
+          docker image prune -af >/dev/null
+          sudo apt-get update -q >/dev/null
+          sudo apt-get install -yq --no-install-recommends libarchive-tools fio erofs-utils fuse3 libfuse2t64 >/dev/null
+          pip download -q --no-deps --no-binary :all: -d /tmp/f fusepy==3.0.1 && tar xzf /tmp/f/fusepy-*.tar.gz -C /tmp/f
+          sudo cp /tmp/f/fusepy-*/fuse.py /usr/lib/python3/dist-packages/fusepy.py
+          mkdir -p data/valhalla out
+          sudo scripts/setup-packed-files.sh
+          scripts/data/packed-files.sh can data/valhalla-next
+          { lscpu | grep "Model name"; uname -r; mkfs.erofs -V | head -1; lsblk -o NAME,SIZE,ROTA,TYPE,MOUNTPOINT; df -h /; } | tee out/host.txt
+          for s in valhalla geocoder transit traffic places gateway; do docker pull -q "$OWM_IMAGES/$s:$OWM_VERSION" & done; wait
+      - name: Data
+        run: |
+          get() { # <run id>/<artifact>
+            local id
+            id="$(gh api "repos/$GH_REPO/actions/runs/${1%%/*}/artifacts?name=${1#*/}" --jq '[.artifacts[]|select(.expired|not)][0].id // empty')"
+            [[ -n $id ]] || { echo "::error::no artifact $1"; exit 1; }
+            mkdir -p "$2"; gh api "repos/$GH_REPO/actions/artifacts/$id/zip" | bsdtar -xf - -C "$2"
+          }
+          in="$RUNNER_TEMP/in"; mkdir -p "$in"
+          get "$GITHUB_RUN_ID/packed-graph" "$in/graph"
+          for f in "$in"/graph/graph.tar.*; do cat "$f"; rm "$f"; done | tar -C data/valhalla -xSf -
+          sudo systemctl restart owm-packed-files; findmnt -t erofs
+          { ls -l data/valhalla data/valhalla/lower-bounds; ls -lL data/valhalla/lower-bounds data/valhalla/valhalla_tiles.tar; sudo python3 -I .github/trial/cached.py data/valhalla; } | tee -a out/host.txt
+      - name: Which warm-up
+        run: |
+          node -e 'import("./scripts/bench/stack/places.ts").then((m) => console.log(JSON.stringify(m.EUROPE)))' >cities.json
+          sudo -E python3 .github/trial/warm.py "$OWM_IMAGES/valhalla:$OWM_VERSION" cities.json out/warm.json 2>&1 | tee out/warm.txt
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: { name: warm, path: out, retention-days: 30 }
+  load:
+    needs: pack
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - name: A serving host
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift /opt/hostedtoolcache/CodeQL /usr/share/miniconda /opt/microsoft /opt/google
+          sudo swapoff -a; sudo rm -f /swapfile /mnt/swapfile
+          docker image prune -af >/dev/null
+          sudo apt-get update -q >/dev/null
+          sudo apt-get install -yq --no-install-recommends libarchive-tools fio erofs-utils fuse3 libfuse2t64 >/dev/null
+          pip download -q --no-deps --no-binary :all: -d /tmp/f fusepy==3.0.1 && tar xzf /tmp/f/fusepy-*.tar.gz -C /tmp/f
+          sudo cp /tmp/f/fusepy-*/fuse.py /usr/lib/python3/dist-packages/fusepy.py
+          mkdir -p data/valhalla out
+          sudo scripts/setup-packed-files.sh
+          scripts/data/packed-files.sh can data/valhalla-next
+          { lscpu | grep "Model name"; uname -r; mkfs.erofs -V | head -1; lsblk -o NAME,SIZE,ROTA,TYPE,MOUNTPOINT; df -h /; } | tee out/host.txt
+          for s in valhalla geocoder transit traffic places gateway; do docker pull -q "$OWM_IMAGES/$s:$OWM_VERSION" & done; wait
+      - name: Data
+        run: |
+          get() { # <run id>/<artifact>
+            local id
+            id="$(gh api "repos/$GH_REPO/actions/runs/${1%%/*}/artifacts?name=${1#*/}" --jq '[.artifacts[]|select(.expired|not)][0].id // empty')"
+            [[ -n $id ]] || { echo "::error::no artifact $1"; exit 1; }
+            mkdir -p "$2"; gh api "repos/$GH_REPO/actions/artifacts/$id/zip" | bsdtar -xf - -C "$2"
+          }
+          in="$RUNNER_TEMP/in"; mkdir -p "$in"
+          get "$GITHUB_RUN_ID/packed-graph" "$in/graph"
+          for f in "$in"/graph/graph.tar.*; do cat "$f"; rm "$f"; done | tar -C data/valhalla -xSf -
+          sudo systemctl restart owm-packed-files; findmnt -t erofs
+          { ls -l data/valhalla data/valhalla/lower-bounds; ls -lL data/valhalla/lower-bounds data/valhalla/valhalla_tiles.tar; sudo python3 -I .github/trial/cached.py data/valhalla; } | tee -a out/host.txt
+          get "$MOTIS" "$in/motis"
+          image="$(find "$in/motis" -name '*.zst' -exec zstd -dc {} + | docker load | sed -n 's/^Loaded image: //p' | head -1)"
+          [[ -n $image ]] || { echo "::error::no MOTIS image"; exit 1; }
+          echo "MOTIS_IMAGE=$image" >>"$GITHUB_ENV"; rm -r "$in/motis"
+          get "$REQUESTS" "$in/requests"; ls "$in/requests"
+          get "$TIMETABLE" "$in/timetable"; scripts/bench/stack/run.sh data "$in/timetable"
+          gh release download "$GENERATION" -p generation.json -D "$in"
+          scripts/data/region-release.py fetch "$in/generation.json" search "$in/search"
+          mkdir -p data/geocoder; mv "$in/search/geocoder/index" data/geocoder/index
+          du -sh data/*; df -h /
+      - name: Load, the graph packed
+        run: |
+          export SETS_DIR="$RUNNER_TEMP/in/requests"
+          cat >routes.sh <<'SH'
+          # routes.sh <name> [disk]: the check for right after the swap, on Valhalla alone with nothing in memory
+          set -euo pipefail
+          sync; echo 3 | sudo tee /proc/sys/vm/drop_caches >/dev/null
+          docker run -d --name v48 --memory 9.5g --memory-swap 9.5g --user "$(id -u):$(id -g)" -p 127.0.0.1:8002:8002 -v "$PWD/data/valhalla:/custom_files" \
+            -e use_tiles_ignore_pbf=True -e build_admins=True -e build_time_zones=True -e build_elevation=False \
+            -e use_default_speeds_config=False -e traffic_name=traffic -e server_threads=6 "$OWM_IMAGES/valhalla:$OWM_VERSION" >/dev/null
+          scripts/dev/wait-http.sh http://127.0.0.1:8002/status --timeout 300
+          mkdir -p "out/$1"
+          if [[ ${2:-} == disk ]]; then python3 -I - data/valhalla/valhalla_tiles.tar "$BERLIN" <.github/trial/disk-read.py | tee "out/$1/disk-read.txt"; fi
+          python3 -I - http://127.0.0.1:8002 v48 <.github/trial/after-swap.py | tee "out/$1/after-swap.txt"
+          docker logs v48 2>&1 | grep -i "lower bounds" | sort -u | tee "out/$1/bounds.txt" || true
+          cat "/sys/fs/cgroup/system.slice/docker-$(docker inspect -f '{{.Id}}' v48).scope/io.stat" | tee "out/$1/io.stat"
+          docker rm -f v48 >/dev/null
+          SH
+          bash routes.sh packed
+          export AFTER_SET="sudo python3 -I .github/trial/cached.py data/valhalla"
+          TITLE="Packed, Valhalla 9.5 GB" COUNTRIES="$BOTH" scripts/bench/stack/run.sh test out/packed
+          export AFTER_SET="sudo python3 -I .github/trial/cached.py data/valhalla"
+          TITLE="Packed, Valhalla 7.5 GB" COUNTRIES=all VALHALLA_MEMORY=7.5g scripts/bench/stack/run.sh test out/packed-7.5g
+          TITLE="Packed, warmed up, Valhalla 9.5 GB" COUNTRIES=all AFTER_START=".github/trial/warm-up.sh openwebmap-valhalla-1 levels road route; $AFTER_SET" \
+            scripts/bench/stack/run.sh test out/packed-warm
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: { name: load-packed, path: out, retention-days: 30 }
+      - name: The same, the graph plain
+        run: |
+          export SETS_DIR="$RUNNER_TEMP/in/requests"
+          sudo rm -rf data/tiles/basemap.pmtiles
+          scripts/data/packed-files.sh unpack data/valhalla; df -h /
+          bash routes.sh plain disk
+          TITLE="Plain, Valhalla 9.5 GB" COUNTRIES="$BOTH" scripts/bench/stack/run.sh test out/plain
+          mv data/valhalla/lower-bounds data/lower-bounds.away
+          TITLE="Plain without the lower bounds, Valhalla 9.5 GB" COUNTRIES=all scripts/bench/stack/run.sh test out/plain-no-bounds
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: { name: load-all, path: out, retention-days: 30 }
