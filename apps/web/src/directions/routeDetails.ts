@@ -245,11 +245,12 @@ async function roadDetailsOf(
             ? e.speed_limit
             : undefined;
         previous = e.speed_limit;
-        // a metre into the edge: at a border its start still belongs to the country before
+        // The router says the new country from the end of the edge over the border on. A limit
+        // that changes on that edge is already the new country's: ask just past the edge's end.
         const mph =
           limit &&
           route.mph &&
-          mphAt(route.mph, pointAlong(route.shape, cum, offset + from + 1).index);
+          mphAt(route.mph, pointAlong(route.shape, cum, offset + to + 1).index);
         if (lanes >= 2 || e.traffic_signal || limit)
           streets.push({
             roadClass:
