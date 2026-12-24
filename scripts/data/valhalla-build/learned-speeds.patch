@@ -1,0 +1,112 @@
+diff --git a/src/mjolnir/CMakeLists.txt b/src/mjolnir/CMakeLists.txt
+index 8e69a38..ca98e4e 100644
+--- a/src/mjolnir/CMakeLists.txt
++++ b/src/mjolnir/CMakeLists.txt
+@@ -57,6 +57,7 @@ set(sources
+   restrictionbuilder.cc
+   servicedays.cc
+   shortcutbuilder.cc
++  learned_speeds.h
+   speed_assigner.h
+   sqlite3.cc
+   timeparsing.cc
+diff --git a/src/mjolnir/graphenhancer.cc b/src/mjolnir/graphenhancer.cc
+index 683b687..4d4f10b 100644
+--- a/src/mjolnir/graphenhancer.cc
++++ b/src/mjolnir/graphenhancer.cc
+@@ -18,6 +18,7 @@
+ #include "mjolnir/osmaccess.h"
+ #include "mjolnir/util.h"
+ #include "scoped_timer.h"
++#include "learned_speeds.h"
+ #include "speed_assigner.h"
+ 
+ #include <ankerl/unordered_dense.h>
+@@ -1280,6 +1281,7 @@ void enhance(const boost::property_tree::ptree& mjolnir_config,
+         // Speed assignment
+         speed_assigner.UpdateSpeed(directededge, density, infer_turn_channels, end_node_code,
+                                    end_node_state_code, e_offset.speed_limit());
++        LearnedSpeeds::Get().Apply(directededge, e_offset.wayid());
+ 
+         // Name continuity - on the directededge.
+         uint32_t ntrans = nodeinfo.local_edge_count();
+diff --git a/src/mjolnir/learned_speeds.h b/src/mjolnir/learned_speeds.h
+new file mode 100644
+index 0000000..beed800
+--- /dev/null
++++ b/src/mjolnir/learned_speeds.h
+@@ -0,0 +1,74 @@
++#pragma once
++
++#include <algorithm>
++#include <cstdint>
++#include <cstdlib>
++#include <cstring>
++#include <fstream>
++#include <stdexcept>
++#include <string>
++#include <vector>
++
++#include "baldr/directededge.h"
++#include "midgard/logging.h"
++
++namespace valhalla {
++namespace mjolnir {
++
++/**
++ * Speeds learned from measured roads, by OSM way and direction (scripts/data/valhalla-build/README.md).
++ * The file, little endian: "OWMSPD1\0", uint32 count, count way ids (uint32, ascending), count speeds
++ * along the way (uint8, km/h, 0: unknown), count speeds against it.
++ */
++class LearnedSpeeds {
++public:
++  static const LearnedSpeeds& Get() {
++    static const LearnedSpeeds speeds;
++    return speeds;
++  }
++
++  /** Gives the edge its learned speed, if there is one. Learned from cars: a truck gets no faster. */
++  void Apply(baldr::DirectedEdge& edge, const uint64_t way_id) const {
++    const auto way = std::lower_bound(ways_.begin(), ways_.end(), way_id);
++    if (way == ways_.end() || *way != way_id)
++      return;
++    const auto i = way - ways_.begin();
++    const uint32_t speed = edge.forward() ? forward_[i] : backward_[i];
++    if (!speed)
++      return;
++    const uint32_t truck = edge.truck_speed() ? edge.truck_speed() : edge.speed();
++    edge.set_truck_speed(std::min(truck, speed));
++    edge.set_speed(speed);
++  }
++
++private:
++  LearnedSpeeds() {
++    const char* asked = std::getenv("OWM_LEARNED_SPEEDS");
++    const std::string path = asked ? asked : "/usr/local/share/owm/learned-speeds.bin";
++    if (path.empty())
++      return; // OWM_LEARNED_SPEEDS= builds without
++    std::ifstream file(path, std::ios::binary);
++    char magic[8];
++    uint32_t count = 0;
++    file.read(magic, sizeof(magic));
++    file.read(reinterpret_cast<char*>(&count), sizeof(count));
++    if (!file || std::memcmp(magic, "OWMSPD1", sizeof(magic)) != 0)
++      throw std::runtime_error("No learned speeds in " + path);
++    ways_.resize(count);
++    forward_.resize(count);
++    backward_.resize(count);
++    file.read(reinterpret_cast<char*>(ways_.data()), count * sizeof(uint32_t));
++    file.read(reinterpret_cast<char*>(forward_.data()), count);
++    file.read(reinterpret_cast<char*>(backward_.data()), count);
++    if (!file || file.peek() != std::ifstream::traits_type::eof() ||
++        !std::is_sorted(ways_.begin(), ways_.end()))
++      throw std::runtime_error("The learned speeds in " + path + " are damaged");
++    LOG_INFO("Learned speeds of " + std::to_string(count) + " ways");
++  }
++
++  std::vector<uint32_t> ways_;
++  std::vector<uint8_t> forward_, backward_;
++};
++
++} // namespace mjolnir
++} // namespace valhalla

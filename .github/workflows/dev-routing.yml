@@ -32,7 +32,7 @@ jobs:
       - uses: actions/cache@v6
         with:
           path: valhalla-build.tar.zst
-          key: valhalla-build-${{ hashFiles('infra/valhalla/Dockerfile', 'scripts/data/build-routing-valhalla.sh', 'scripts/data/valhalla-build/Dockerfile', 'scripts/data/valhalla-build/*.patch') }}
+          key: valhalla-build-${{ hashFiles('infra/valhalla/Dockerfile', 'scripts/data/build-routing-valhalla.sh', 'scripts/data/valhalla-build/Dockerfile', 'scripts/data/valhalla-build/*.patch', 'scripts/data/valhalla-build/*.bin') }}
       - name: Load or compile Valhalla
         run: |
           if [[ -s valhalla-build.tar.zst ]]; then
