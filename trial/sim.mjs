@@ -2,6 +2,7 @@
 // The policy is the web app's (engine/host.ts, search.worker.ts, PlaceInput.tsx): four questions a letter, a new letter cancels all
 // but the oldest search. Computing is measured and takes SLOW times as long; loading is a model of one HTTP/2 connection.
 // Then the same with one cause taken away at a time.
+import { createHash } from "node:crypto";
 import { fstatSync, openSync, readFileSync, readSync, writeFileSync } from "node:fs";
 const [, , wasmFile, packFile, pairsFile, outFile] = process.argv;
 const SLOW = Number(process.env.SLOW ?? 4), KEY = 300, STORE = Number(process.env.STORE ?? 24) << 20, NET = process.env.NET;
@@ -134,7 +135,7 @@ async function run(pair, net, slow) {
       q, last: last.shown - last.at,
       each: list.map((s, i) => { const done = list.slice(i).filter((o) => o.shown !== null && !(o.cancelled && o.shown === null)).map((o) => o.shown); return Math.min(...done) - s.at; }),
       trips: list.map((s) => Math.max(0, ...Object.values(s.trips))), cpu: list.map((s) => s.cpu), steps: list.map((s) => s.steps), bytes: list.map((s) => s.bytes), requests: list.map((s) => s.requests),
-      cancelled: list.filter((s) => s.shown === null).length, answer: last.answers[0]?.length,
+      cancelled: list.filter((s) => s.shown === null).length, answers: createHash("sha1").update(JSON.stringify(last.answers)).digest("hex"),
     });
   }
   return out;
@@ -152,7 +153,7 @@ const all = {};
 for (const pair of pairs.slice(0, 6)) await run(pair, nets.fast, SLOW);
 for (const [name, net] of Object.entries(nets).filter(([n]) => !NET || n === NET)) {
   console.log(`\n### ${name}: ${net.rtt} ms there and back, ${(net.rate * 8) / 1000} Mbit/s, CPU ${SLOW}x slower\n\n| | 1st search: last letter | each letter | 2nd search: last letter | each letter |\n|---|---|---|---|---|`);
-  for (const [what, [n, slow]] of Object.entries(cases(net))) {
+  for (const [what, [n, slow]] of Object.entries(cases(net)).filter(([w]) => !process.env.CASES || process.env.CASES.split(",").includes(w))) {
     const runs = []; for (const pair of pairs) runs.push(await run(pair, n, slow));
     all[`${name}/${what}`] = runs;
     const c = [0, 1].map((k) => { const r = runs.map((x) => x[k]), each = r.flatMap((x) => x.each); return `${p(r.map((x) => x.last), 0.5)} / ${p(r.map((x) => x.last), 0.95)} | ${p(each, 0.5)} / ${p(each, 0.95)}`; });
