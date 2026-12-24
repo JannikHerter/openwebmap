@@ -7,7 +7,7 @@ use owm_graph::shapes::{Point, Shapes};
 use owm_route::cost::Car;
 use owm_route::route::{Request, Route, RouteJob};
 use owm_route::states::Roads;
-use owm_store::retry;
+use owm_store::{PackWriter, Trailer, retry};
 use route_build::packs::Files;
 use route_build::util::Rng;
 use route_build::{graph, tree};
@@ -196,7 +196,7 @@ fn town(seed: u64) -> Town {
             access: 0xfff,
             density: 4,
             flags: 1 << 3,
-            drivable: 0xffff >> (16 - 2 * count),
+            drivable: ((1u32 << (2 * count)) - 1) as u16,
             ..Node::default()
         });
     }
@@ -306,4 +306,91 @@ fn the_same_data_gives_the_same_files() {
     let before = ["graph.pack", "hierarchy.car.pack", "manifest.json"].map(read);
     build(9);
     assert!(before == ["graph.pack", "hierarchy.car.pack", "manifest.json"].map(read));
+}
+
+/// Writes a pack again with some bytes of one block changed. The checksums are right: this is what a faulty
+/// builder or somebody with bad intentions could publish.
+fn spoil(files: &mut Files, pack: usize, rng: &mut Rng) -> (Vec<u8>, String) {
+    let data = files.data.clone();
+    let set = [&data.graph, &data.tree][pack].clone();
+    let root = files.ask(&mut retry(|s| s.root(set.0[0]))).unwrap().0;
+    let which = rng.below(root.sections.len());
+    let mut out = Vec::new();
+    let mut w = PackWriter::new(&mut out);
+    let mut what = String::new();
+    for (i, x) in root.sections.iter().enumerate() {
+        w.section(&x.name, x.version, x.kind, x.codec);
+        w.meta(x.meta.clone());
+        let keys = files.ask(&mut retry(|s| s.keys(&set, &x.name))).unwrap().0;
+        let bad = keys[rng.below(keys.len())];
+        for key in keys {
+            let mut b = files.ask(&mut retry(|s| s.block(&set, &x.name, key))).unwrap().0.unwrap().to_vec();
+            if i == which && key == bad && !b.is_empty() {
+                match rng.below(4) {
+                    0 => b.truncate(rng.below(b.len())),
+                    1 => b.extend([rng.below(256) as u8; 3]),
+                    _ => {
+                        for _ in 0..=rng.below(3) {
+                            let at = rng.below(b.len());
+                            b[at] = rng.below(256) as u8;
+                        }
+                    }
+                }
+                what = format!("{} {key}", x.name);
+            }
+            w.block(key, &b).unwrap();
+        }
+    }
+    w.finish().unwrap();
+    (out, what)
+}
+
+/// Damage may cost the answer or make it a bad one. It may not stop the program.
+/// `ROUNDS=<n> SEED=<n>`: more than usual.
+#[test]
+fn damaged_files_never_panic() {
+    let (t, folder) = build(4);
+    let mut whole = Files::open(&folder);
+    let number = |name: &str, usual| std::env::var(name).map_or(usual, |v| v.parse().unwrap());
+    let mut rng = Rng(number("SEED", 5));
+    let rounds = number("ROUNDS", 60);
+    let (mut refused, mut changed) = (0, 0);
+    let broken = format!("{folder}-broken-{}", rng.0);
+    std::fs::create_dir_all(&broken).unwrap();
+    let names = ["graph", "hierarchy.car"];
+    for _ in 0..rounds {
+        let pack = rng.below(2);
+        let (bytes, what) = spoil(&mut whole, pack, &mut rng);
+        let trailer = Trailer::parse(&bytes).unwrap();
+        let other = names[1 - pack];
+        std::fs::copy(format!("{folder}/{other}.pack"), format!("{broken}/{other}.pack")).unwrap();
+        std::fs::write(format!("{broken}/{}.pack", names[pack]), &bytes).unwrap();
+        let manifest = std::fs::read_to_string(format!("{folder}/manifest.json")).unwrap();
+        let start = manifest.find(&format!("\"{}\":", names[pack])).unwrap();
+        let end = start + manifest[start..].find('}').unwrap();
+        let now = format!("\"{}\":{{\"len\":{},\"root\":{}", names[pack], bytes.len(), trailer.root);
+        std::fs::write(
+            format!("{broken}/manifest.json"),
+            [&manifest[..start], &now, &manifest[end..]].concat(),
+        )
+        .unwrap();
+        let mut files = Files::open(&broken);
+        for _ in 0..12 {
+            let ask = Request {
+                from: t.at[rng.below(t.at.len())],
+                to: t.at[rng.below(t.at.len())],
+                car: Car::default(),
+            };
+            let mut job = RouteJob::new(files.data.clone(), ask.clone());
+            let got = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| files.ask(&mut job)));
+            let Ok(got) = got else { panic!("{what}, {ask:?}") };
+            let right = whole.ask(&mut RouteJob::new(whole.data.clone(), ask)).unwrap().0;
+            match got {
+                None => refused += 1,
+                Some((r, _)) => changed += u64::from(r.map(|r| r.line) != right.map(|r| r.line)),
+            }
+        }
+    }
+    println!("{rounds} damaged blocks: {refused} questions refused, {changed} other answers");
+    assert!(refused > rounds / 2, "the damage doesn't get as far as the search");
 }

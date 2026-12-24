@@ -108,7 +108,7 @@ impl Data {
             return Ok(t.clone());
         }
         let bytes = s.block(&self.graph, "shared", 1)?.ok_or(Stop::Damaged)?;
-        let t = Rc::new(Tables::from_bytes(&bytes).ok_or(Stop::Damaged)?);
+        let t = Rc::new(Tables::from_bytes(&bytes, shapes::CONTEXTS).ok_or(Stop::Damaged)?);
         *self.shape_tables.borrow_mut() = Some(t.clone());
         Ok(t)
     }
