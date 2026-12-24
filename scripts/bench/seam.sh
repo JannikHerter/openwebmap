@@ -22,6 +22,30 @@ zstd -dq "$out/graph/valhalla_tiles.tar.zst" -o "$pieces/whole.tar"
 "$bin/graph-pack-all" "$pieces/whole.tar" "$pieces/whole.pack" | tee "$out/seam/whole.txt"
 rm "$pieces/whole.tar"
 
+osmium tags-filter --no-progress "$osm/region.osm.pbf" w/route=ferry -o "$pieces/ferries.osm.pbf"
+osmium export --no-progress --geometry-types=linestring,polygon -f geojsonseq -x print_record_separator=false \
+  "$pieces/ferries.osm.pbf" -o "$pieces/ferries.jsonl"
+
+# The land around the ends of all ferries, ~5 km: squares of a grid, as areas that overlap would cancel each other out
+python3 -I - "$pieces/ferries.jsonl" >"$pieces/ports.geojson" <<'PY'
+import json, math, sys
+
+STEP = 0.025
+squares = set()
+for line in open(sys.argv[1]):
+    g = json.loads(line)["geometry"]
+    line = g["coordinates"] if g["type"] == "LineString" else g["coordinates"][0][0]
+    for x, y in (line[0], line[-1]):
+        more = math.ceil(1 / math.cos(math.radians(y)))
+        column, row = math.floor(x / STEP), math.floor(y / STEP)
+        squares |= {(column + i, row + j) for i in range(-more, more + 1) for j in (-1, 0, 1)}
+ring = lambda x, y: [[[(x + i) * STEP, (y + j) * STEP] for i, j in ((0, 0), (1, 0), (1, 1), (0, 1), (0, 0))]]
+print(len(squares), "squares around the ends of ferries", file=sys.stderr)
+areas = {"type": "MultiPolygon", "coordinates": [ring(*q) for q in sorted(squares)]}
+json.dump({"type": "Feature", "properties": {}, "geometry": areas}, sys.stdout)
+PY
+osmium extract --no-progress -s complete_ways -p "$pieces/ports.geojson" "$osm/region.osm.pbf" -o "$pieces/ports.osm.pbf"
+
 n=0
 for box in again "$@"; do
   name="piece-$n" n=$((n + 1))
@@ -31,8 +55,10 @@ for box in again "$@"; do
     ln "$osm/region.osm.pbf" "$pbf"
     area=-180,-85,180,85
   else
-    osmium extract --no-progress -s complete_ways -b "$box" "$osm/region.osm.pbf" -o "$pbf"
-    area=$box
+    # A ferry that the rim cuts is a road with another end, however far inside its other end is: all ferries are whole
+    # in each piece, with the land around their ends.
+    osmium extract --no-progress -s complete_ways -b "$box" "$osm/region.osm.pbf" -o "$pieces/$name/box.osm.pbf"
+    osmium merge --no-progress "$pieces/$name/box.osm.pbf" "$pieces/ferries.osm.pbf" "$pieces/ports.osm.pbf" -o "$pbf"
   fi
   echo "==> $name: $box, $(stat -c %s "$pbf") bytes"
   OWM_DATA="$out/data" OUT="$pieces/build" IMAGE="$image" ELEV=0 VALHALLA_EXTRACT_MOVE=1 \
