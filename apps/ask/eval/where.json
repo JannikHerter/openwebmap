@@ -1,0 +1,39 @@
+{
+  "_": "Coordinates of the places the questions name (OSM), and the car routes of a local Valhalla (ODbL, OpenStreetMap contributors)",
+  "mutter": {
+    "route": "qj`i{A{m{`RaVnCkNn@Koe@D_WDuRyP_AoCWuFe@yJaAkMkAaX{DmCOcNw@cITaIf@qC^qDb@cIv@kALmAJ}@Ni@HgAPu@JmAR\\rEF`ATdDf@vHTlEXnEfAbSl@tKNnBLrBd@hFZlEPvCfCbd@XzEx@jNF`AD|@T~DXhFhApRb@bHZfEf@lHPvBTpC\\bEb@zEXzCN|Af@vEV|BRdBTxBl@jFn@zFt@`Gr@`F|C|Sf@vDZzCXtDJjBLpBVzC^xCfGv`@TrA~A`LsGnD{Az@{BvAaBpAiBjAkDnBwDjBoQpIkChAiCjAcN~GuEdCsE`CaDdB}BnAwBnA{BxAyBrAaJvEwB|@q^xP_Br@}HfDx@nEJj@Ln@f@vC`AfGTtAl@bElAvHj@|D`D`SlCbOnbA`cF^rGRxG`@zPNxd@KnJe@jFiA~Eu@hFgAxJ{@nPNhPrArNvBdMvCjKxFtPlBxFnCpVt@|Gr@tHjAnLlAlOl@|IDbDLzEd@lRD`BF~BVjH`@lLrAxa@RpGz@nWVlINpDZdIZzRl@~PnA|\\FrAh@zKpBxWdCfTvCdQfDjP|EzSz@xDbLdg@pCnNZzApChObDdSfErh@dBtYhAhXl@nLb@dI^lIbAtSFlAPdDlApSpAtVzBzf@JnCJzCDrEAlGSdYcAlh@}@`\\qAbb@oBdVcAnLa@tDkCtTUdBY`CmApIWlBm@jEy@bGiRp_BaC~W}@~Kq@hJq@jKeAtNoDhv@KjBUnGe@rMhFHjDVbRfH|CnFbLfTlHdNtFjJ`BtClFlJbChElExHnQlZdBtCpA|BnGnKd@l@b@l@hFlF`HfEbE|BrDrBjAp@rHpEhC`AvBXUjFi@bD_AbCyGxLs@pAcDbGcEtIfTbS`\\nZzD`JSdIiElO",
+    "withinM": 410
+  },
+  "wiblingen": {
+    "route": "i_ai{Aope`RlGSfRo@bPg@vK_@hDI|KUxVWdTWjIWhFIbCGh@A~FK`BClUe@xMWhIQdKUpHOnACTAlHSnEg@fAI`BKbDE|C|InHzQbFlLnQb[bBjMBlDe@jKeAlIcAjBeHjLqv@|wAgMtQeG|GmDtDiIrH}@n@wAzAiAhB}@|Bs@fDYnCKlCIjE\\rD`@`CThAn@zAzAxCzJrChDStCwAdCoC~@iChBgGr@{I`@sQbBiG\\{AXwAn@}Cx@oDdAmD`D_IjG}KvQq]nMe_@bC}G`cB}sCnd@em@hXc]dt@c~@|_@kk@jEuGrKsPpC}GdCoI|AgFn@oBvIiPfy@cdBdFoF~CsDnDcF~bBwmDjRab@|t@azAxT}^dPyRdO{Or\\kUrTwJ|SyFjYwE~V[fJ^`IZvDb@~NhBjTpE`SpNbBxBjAtBlAtCjBjGdDzPlBfHxAbEtBjDhClCtDpBxEnC|HlBlNnBlGpB`F`CvDfD`CxCnA|ACpCPnCf@bCz@pBjAxAlB`AtBNrBe@~@m@x@_AjMxB~A]vCq@xFaBhF}AdFgAtHi@bLItHd@nDX`b@nKfCl@t[vGbcAbVnr@vOpHxAf|@lNhG~@j`@pG`GrA`G|AxE~AnEbB~DjBzDtB~DdCrD`ClEdDtDnDtDzDdDjE`DbEtCtD|AtBbCjD|DxFrNdTxB~CbCvC`CdC|CdCrD|BnCrAxAl@pCbAnEnAhG~ApFt@pFZvBDfCBzFHzHOhJ_ArGsAhDcAtPuGvNeIxMuJhGiGjf@ug@dUoW`RaTjD_DnLeKfG}CrH}CzCcAzR{C`K_@lHh@dH`@fKnA~Db@lVpBfFh@jGl@fAJ|BVrEd@tEd@vGp@xGp@bHv@nEl@`Ep@lDr@jDv@vG~AlJlCvFjBfFpB|ExB`EnBnDdBjGrD~VdO~A`AbEbCzFhD|J~F~K`HrCdCrAxAtAdCnDnM`DtLRp@h@nBrCzKnCjKpBzHtAlBrAbAlBZtC@lJu@nAKjHk@xKeAv@GpPgBrFm@lEe@hFt@|AV\\JTJTLRVR\\Tb@TZZTTx@Np@Lx@Jx@H~@LlBHhADjABfA?z@?v@SvCi@tHMrBGlAEtACjAAlAInKG|GA|BK~UEzLCxGkCGaCZu@}DuFqc@oGqPcDxB",
+    "withinM": 600
+  },
+  "söflingen": {
+    "around": [9.9546, 48.3953],
+    "radiusM": 900
+  },
+  "friedrichsau": {
+    "around": [10.0127, 48.409],
+    "radiusM": 900
+  },
+  "münster": {
+    "around": [9.9916, 48.3984],
+    "radiusM": 1500
+  },
+  "minster": {
+    "around": [9.9916, 48.3984],
+    "radiusM": 1500
+  },
+  "duomo": {
+    "around": [9.9916, 48.3984],
+    "radiusM": 1500
+  },
+  "station": {
+    "around": [9.9826, 48.3994],
+    "radiusM": 1500
+  },
+  "gare": {
+    "around": [9.9826, 48.3994],
+    "radiusM": 1500
+  }
+}

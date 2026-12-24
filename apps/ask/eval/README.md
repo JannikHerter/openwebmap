@@ -1,0 +1,55 @@
+# Questions to measure "ask the map"
+
+`questions.json`: 55 questions about Ulm/Neu-Ulm, each with a gold query (`packages/shared/src/ask.ts`)
+and checked answers. Written without looking at `apps/ask/src`.
+
+**Reference:** Tuesday 2027-01-12 15:00 Europe/Berlin, the Minster [9.9916, 48.3984], radius 3 km.
+
+**How it was made:** the questions first, then the answers, searched in the raw OSM, Overture and
+website texts of December 2026. A script checked every piece of evidence: the tag has that value,
+the quote is on that page word for word, the place is open (or closed) then by its OSM hours, the
+other place is that close. Twenty entries were drawn at random (18 different ones) and read against
+the raw data.
+
+| | |
+|---|---|
+| Language | German 29, English 14, French 4, Dutch 3, Turkish 2, Italian 2, Spanish 1 |
+| Topic | eating 13, keyword 5, family 4, shops 4, sport 3, outdoors 3, accessibility 2, sights 2, route 2, work 1, dogs 1, rainy day 1, two things close together 1 |
+| Special | outings with several stops 3, follow-ups 3, no good answer 4, unrelated 3 |
+
+**Fields**
+
+- `query`: the smallest faithful reading; `null` for unrelated questions. `alternatives` are as good.
+  More values in `find` than the gold has are fine. `modelNeeded` is a guess.
+- `answers.good` / `bad`: places with evidence (for a website its address, not its words: those aren't ours to
+  publish). `complete: false` means there are more good ones, so
+  a place that is in no list is not an error. `total` is the size of the whole set, where known.
+- `answers.unsure`: may fit, not proven. Count it neither way.
+- `answers.none`: nothing fits, the right behaviour is to say so.
+- `answers.stops`: for outings, one such object per stop.
+- Good places can have another main tag than the gold's `find` (a bar that serves Kässpätzle). `note`
+  says so. Missing such a place is a gap of the tags, not of the query.
+
+**Measured** (2026-12-24, Ulm). "Stops": an outing counts once per stop.
+
+| | Right place first | Right place in the top ten | Good places found | Known-wrong shown |
+|---|---|---|---|---|
+| Today's search (name search and categories, 48 questions) | 2 | 4 | 8 % | 2 |
+| Word lists alone (54 stops) | 31 | 37 | 60 % | 3 |
+| The gold queries: the engine and the facts alone (54 stops) | 46 | 51 | 83 % | 6 |
+
+**The scripts**
+
+- `run.ts`: the answers, with the gold queries, the word lists or recorded readings.
+- `parse.ts`: only the reading, also on a set that you must not look at (`--ids`).
+- `proofs.ts`: every website proof the questions show, for a person to read.
+- `model.ts`: asks real models once and records what they said. Costs money, has a hard limit.
+
+**What I'm unsure of**
+
+- "Under 15 €" with a dish named is judged by that dish's price. Some menus are from 2022 to 2024.
+- "Quiet", "view" and "works for laptops" rest on what the places say about themselves.
+- "Near" (200 to 300 m) and "on the way" (about 300 m off the car route) are my thresholds.
+- OSM and the website disagree about the hours of some places (Billbar, Café Deins und Meins,
+  Hôi An). The answers here hold with both.
+- Good for a rainy day with children: only partly provable, `indoor` is hardly ever tagged.

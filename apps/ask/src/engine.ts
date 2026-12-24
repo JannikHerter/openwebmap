@@ -1,0 +1,584 @@
+import type {
+  AskAnswer,
+  AskAnswerRequest,
+  AskCheck,
+  AskEvidence,
+  AskNearby,
+  AskPlace,
+  AskPrice,
+  AskStop,
+  AskStopAnswer,
+  AskTime,
+  AskTrait,
+  TraitId,
+} from "@openwebmap/shared/ask";
+import { distanceLonLatM } from "@openwebmap/shared/geo";
+import { decodePolyline } from "@openwebmap/shared/polyline";
+import { fold } from "./extract/match.ts";
+import { mains } from "./extract/menu.ts";
+import type { Dish, Place, Source } from "./facts.ts";
+import { kindsOf } from "./places.ts";
+import type { Box, Known, Store } from "./store.ts";
+import { type TagFact, traitFromTags } from "./tags.ts";
+import { type Holidays, openThen } from "./time.ts";
+
+/**
+ * Answers a query from the store, and only from it: every wish is checked for every place, and
+ * a check without a stored fact is `unknown`. No model, no guessing.
+ */
+
+export interface Clock {
+  now: Date;
+  holidays: (lon: number, lat: number) => Holidays;
+}
+
+type Verdict = AskCheck["verdict"];
+type Detail = NonNullable<AskCheck["detail"]>;
+/** What one source says about one wish. */
+interface Says {
+  verdict: Verdict;
+  evidence?: AskEvidence;
+  detail?: Detail;
+  likely?: AskCheck["likely"];
+}
+
+const DAY_MS = 86_400_000;
+/** Hours and prices change: not shown when nobody read them again for so long. */
+const FRESH_DAYS = 90;
+const fresh = (seen: string, now: Date) => now.getTime() - Date.parse(seen) < FRESH_DAYS * DAY_MS;
+
+const fromSite = (s: Source): AskEvidence => ({
+  source: "website",
+  url: s.url,
+  ...(s.quote ? { quote: s.quote } : {}),
+  date: s.seen,
+});
+
+const OSM_TYPES: Record<string, string> = { n: "node", w: "way", r: "relation" };
+export function fromTag(place: Place, tag: string): AskEvidence {
+  const type = OSM_TYPES[place.id[0] ?? ""];
+  if (!type) return { source: "overture", quote: tag };
+  const key = tag.slice(0, tag.indexOf("="));
+  const date = place.tags[`check_date:${key}`] ?? place.tags.check_date ?? place.tags.survey_date;
+  return {
+    source: "osm",
+    url: `https://www.openstreetmap.org/${type}/${place.id.slice(1)}`,
+    quote: tag.slice(0, 200),
+    ...(date && /^\d{4}(-\d\d){0,2}$/.test(date) ? { date } : {}),
+  };
+}
+
+/**
+ * Two sources that agree count once, the place's own words first. If they contradict each other
+ * nobody knows, and we say what the place itself says.
+ */
+function weigh(site: Says | undefined, tags: Says | undefined): Says {
+  if (!site || (site.verdict === "unknown" && tags && tags.verdict !== "unknown"))
+    return tags ?? { verdict: "unknown" };
+  if (!tags || tags.verdict === "unknown" || tags.verdict === site.verdict) return site;
+  return { ...site, verdict: "unknown" };
+}
+
+/** A mistake here can make somebody ill or breaks a rule they live by: only a mapper's word. */
+const ONLY_ASK: ReadonlySet<TraitId> = new Set(["glutenFree", "halal"]);
+
+const tagSays = (place: Place, f: TagFact | undefined): Says | undefined =>
+  f && {
+    verdict: f.value === undefined ? "unknown" : f.value ? "yes" : "no",
+    evidence: fromTag(place, f.tag),
+  };
+
+const priced = (d: Dish): Detail => ({ dish: d.name, price: d.price });
+
+export function checkTrait(place: Known, id: TraitId, now: Date): Says {
+  const fact = place.facts.find((f) => f.type === "trait" && f.trait === id);
+  let site: Says | undefined;
+  if (fact?.type === "trait") {
+    const verdict = ONLY_ASK.has(id) && fact.value ? "unknown" : fact.value ? "yes" : "no";
+    site = { verdict, evidence: fromSite(fact) };
+  }
+  // a dish on the menu says it better than a word on the page
+  if ((id === "vegan" || id === "vegetarian") && site?.verdict !== "no") {
+    const dish = mains(place.dishes).find((d) => (id === "vegan" ? d.vegan : d.vegetarian));
+    if (dish && fresh(dish.seen, now))
+      site = { verdict: "yes", evidence: fromSite(dish), detail: priced(dish) };
+  }
+  return weigh(site, tagSays(place, traitFromTags(id, place.tags)));
+}
+
+function checkOpen(place: Known, time: AskTime, clock: Clock, kitchen: boolean): Says {
+  const read = (value: string, evidence: AskEvidence): Says => {
+    const then = openThen(value, time, clock.now, place, clock.holidays(place.lon, place.lat));
+    return {
+      verdict: then.verdict,
+      evidence,
+      ...(then.hours ? { detail: { hours: then.hours } } : {}),
+    };
+  };
+  const type = kitchen ? "kitchen" : "hours";
+  const key = kitchen ? "opening_hours:kitchen" : "opening_hours";
+  const fact = place.facts.find((f) => f.type === type);
+  const site =
+    fact && (fact.type === "hours" || fact.type === "kitchen") && fresh(fact.seen, clock.now)
+      ? read(fact.value, fromSite(fact))
+      : undefined;
+  const tag = place.tags[key];
+  const said = weigh(site, tag ? read(tag, fromTag(place, `${key}=${tag}`)) : undefined);
+  // a playground has no hours because it is always there
+  const always = said.evidence ? undefined : ALWAYS_THERE(place.tags);
+  if (always && !kitchen)
+    return { verdict: "yes", likely: "always", evidence: fromTag(place, always) };
+  if (!kitchen || said.evidence) return said;
+  const open = checkOpen(place, time, clock, false);
+  // a closed place has a closed kitchen, and a snack bar is open to sell food
+  if (open.verdict === "no") return open;
+  if (open.verdict === "yes" && place.tags.amenity === "fast_food")
+    return { ...open, likely: "kitchen" };
+  return { verdict: "unknown" };
+}
+
+const OUTSIDE =
+  /^(leisure=(playground|park|picnic_table|fitness_station|dog_park|nature_reserve|garden)|amenity=(bench|bbq|drinking_water|fountain|atm|post_box|parking|bicycle_parking)|tourism=(viewpoint|artwork|picnic_site)|historic=(memorial|monument|ruins|city_gate|citywalls))$/;
+const ALWAYS_THERE = (tags: Record<string, string>) =>
+  tags.indoor === "yes" ? undefined : kindsOf({ ...tags, atm: "" }).find((k) => OUTSIDE.test(k));
+
+const words = (s: string) => ` ${fold(s).replace(/[^a-z0-9]+/g, " ")} `;
+/** German glues words together: "Käsespätzle" is one of the "Spätzle". Short words stand alone. */
+const speaks = (text: string, word: string) => {
+  const w = words(word).trim();
+  return w.length > 4 ? text.includes(w) : new RegExp(` ${w}(s|en|n|e)? `).test(text);
+};
+const hasDish = (d: Dish, dish: string[]) => {
+  const text = words(`${d.name} ${d.text}`);
+  return dish.some((w) => speaks(text, w));
+};
+
+/** Called that, rather than served with it; not the children's portion if there is another. */
+function withDish(menu: Dish[], dish: string[]): Dish[] {
+  const all = menu.filter((d) => hasDish(d, dish));
+  const named = all.filter((d) => dish.some((w) => speaks(words(d.name), w)));
+  const list = named.length ? named : all;
+  const grown = list.filter((d) => d.course !== "kids" && d.course !== "side");
+  return grown.length ? grown : list;
+}
+
+/** A menu this long is likely all of it. */
+const WHOLE_MENU = 15;
+
+function checkDish(place: Known, dish: string[], now: Date): Says {
+  const menu = place.dishes.filter((d) => fresh(d.seen, now));
+  const found = withDish(menu, dish)[0];
+  if (found) return { verdict: "yes", evidence: fromSite(found), detail: priced(found) };
+  const mention = place.facts.find(
+    (f) => f.type === "mention" && dish.some((w) => speaks(` ${f.value} `, w)),
+  );
+  if (mention) return { verdict: "yes", evidence: fromSite(mention) };
+  for (const key of ["cuisine", "name", "description"]) {
+    const value = place.tags[key];
+    if (value && dish.some((w) => speaks(words(value), w)))
+      return { verdict: "yes", evidence: fromTag(place, `${key}=${value}`) };
+  }
+  const [any] = menu;
+  if (any && menu.length >= WHOLE_MENU)
+    return { verdict: "no", evidence: { source: "website", url: any.url, date: any.seen } };
+  return { verdict: "unknown" };
+}
+
+/** What "a coffee" is, the plain cup first. */
+const COFFEE = [
+  /(^|\P{L})(tasse )?(kaffee|coffee|koffie|caf[eé]( cr[eè]me?a?)?|americano|filterkaffee)(?!\p{L})/iu,
+  /cappuccino/i,
+  /espresso|crema/i,
+];
+/** So many (or so large a share) have to fit the budget: one soup doesn't make a place cheap. */
+const ENOUGH = 3;
+
+function checkPrice(place: Known, price: AskPrice, stop: AskStop, now: Date): Says {
+  if (price.of === "entry") {
+    const free = traitFromTags("free", place.tags);
+    if (free?.value)
+      return { verdict: "yes", evidence: fromTag(place, free.tag), detail: { price: 0 } };
+    const charge = /^(\d+(?:[.,]\d+)?)\s?(?:€|EUR)?$/i.exec(place.tags.charge ?? "")?.[1];
+    if (!charge) return { verdict: "unknown" };
+    const paid = Number(charge.replace(",", "."));
+    return {
+      verdict: paid <= price.max ? "yes" : "no",
+      evidence: fromTag(place, `charge=${place.tags.charge}`),
+      detail: { price: paid },
+    };
+  }
+  const menu = place.dishes.filter((d) => fresh(d.seen, now));
+  if (price.of === "coffee") {
+    const cups = menu.filter((d) => d.course === "coffee" && d.price >= 1 && d.price < 12);
+    const cup = COFFEE.map(
+      (re) => cups.filter((d) => re.test(d.name)).sort((a, b) => a.price - b.price)[0],
+    ).find(Boolean);
+    if (!cup) return { verdict: "unknown" };
+    return {
+      verdict: cup.price <= price.max ? "yes" : "no",
+      evidence: fromSite(cup),
+      detail: priced(cup),
+    };
+  }
+  // the price of what was asked for: a vegan dish, a burger
+  let list = mains(menu);
+  let named = false;
+  const only = (keep: (d: Dish) => boolean, from: Dish[]) => {
+    const some = from.filter(keep);
+    if (some.length) {
+      list = some;
+      named = true;
+    }
+  };
+  const dish = stop.dish;
+  if (dish?.length) {
+    // (what children pay isn't the price for everyone)
+    const some = withDish(menu, dish).filter((d) => d.course !== "kids");
+    if (!some.length) return { verdict: "unknown" };
+    only((d) => some.includes(d), menu);
+  }
+  const wants = (id: TraitId) => stop.traits.some((t) => t.id === id && !t.optional);
+  const diet = wants("vegan") ? "vegan" : wants("vegetarian") ? "vegetarian" : undefined;
+  if (diet && place.tags[`diet:${diet}`] !== "only") {
+    // the chicken's price says nothing to somebody who eats vegan
+    if (!list.some((d) => d[diet])) return { verdict: "unknown" };
+    only((d) => d[diet], list);
+  }
+  if (!list.length || (!named && list.length < ENOUGH)) return { verdict: "unknown" };
+  const cheap = list.filter((d) => d.price <= price.max);
+  const verdict: Verdict = !cheap.length
+    ? "no"
+    : named || cheap.length >= ENOUGH || cheap.length >= list.length / 4
+      ? "yes"
+      : "unknown";
+  // the example: the dearest that still fits is what people mean, not the side salad
+  const example = [...(cheap.length ? cheap : list)].sort((a, b) =>
+    cheap.length ? b.price - a.price : a.price - b.price,
+  )[0] as Dish;
+  return { verdict, evidence: fromSite(example), detail: priced(example) };
+}
+
+/** How places without a `cuisine` tag tend to be named. */
+const CUISINE_NAMES: Record<string, RegExp> = {
+  pizza: /pizz/i,
+  italian: /pizz|trattoria|osteria|ristorante/i,
+  chinese: /china/i,
+  japanese: /sushi|ramen/i,
+  sushi: /sushi/i,
+  indian: /\bindia|tandoori|curry/i,
+  thai: /\bthai/i,
+  vietnamese: /vietnam|\bpho\b/i,
+  kebab: /kebab|kebap|d[öo]ner/i,
+  greek: /gyros|taverna/i,
+  mexican: /taco|burrito|mexi/i,
+  burger: /burger/i,
+  asian: /\basia|\bwok\b/i,
+  spanish: /tapas|bodega/i,
+  ice_cream: /\beis|gelat/i,
+};
+
+function checkCuisine(place: Place, cuisine: string[]): Says {
+  const has = (place.tags.cuisine ?? "").split(";").map((c) => c.trim().toLowerCase());
+  if (has.some((c) => cuisine.some((w) => c === w || c.startsWith(`${w}_`) || c.endsWith(`_${w}`))))
+    return { verdict: "yes", evidence: fromTag(place, `cuisine=${place.tags.cuisine}`) };
+  if (cuisine.some((c) => CUISINE_NAMES[c]?.test(place.tags.name ?? "")))
+    return { verdict: "yes", evidence: fromTag(place, `name=${place.tags.name}`) };
+  if (place.tags.cuisine)
+    return { verdict: "no", evidence: fromTag(place, `cuisine=${place.tags.cuisine}`) };
+  return { verdict: "unknown" };
+}
+
+/** How far a place is from fitting: a no is worse than two unknowns, wishes "if possible" little. */
+const cost = (checks: AskCheck[]) =>
+  checks.reduce((sum, c) => {
+    const weight = isOptional(c) ? 0.1 : 1;
+    return (
+      sum +
+      weight *
+        (c.verdict === "yes" ? (c.likely === "kitchen" ? 0.15 : 0) : c.verdict === "no" ? 2.5 : 1)
+    );
+  }, 0);
+
+const isOptional = ({ wish }: AskCheck) =>
+  (wish.type === "trait" && wish.optional) || (wish.type === "nearby" && wish.nearby.optional);
+
+const box = (lon: number, lat: number, m: number): Box => {
+  const dLat = m / 111_000;
+  const dLon = dLat / Math.max(0.1, Math.cos((lat * Math.PI) / 180));
+  return [lon - dLon, lat - dLat, lon + dLon, lat + dLat];
+};
+
+const EATING = ["restaurant", "fast_food", "cafe", "bar", "pub", "biergarten", "food_court"].map(
+  (v) => `amenity=${v}`,
+);
+/** A bar can serve it too: with a dish or a coffee's price the kind of place matters less. */
+function kindsFor(stop: AskStop): string[] {
+  return (stop.dish?.length || stop.price?.of === "coffee") &&
+    stop.find.some((f) => EATING.includes(f))
+    ? [...new Set([...stop.find, ...EATING])]
+    : stop.find;
+}
+
+/** A place has it too if it is right beside it: the beer garden's playground is an object of its own. */
+const BESIDE: Partial<Record<TraitId, { find: string[]; m: number }>> = {
+  playArea: { find: ["leisure=playground"], m: 80 },
+  parking: { find: ["amenity=parking"], m: 150 },
+};
+
+const SEASONS = ["winter", "spring", "summer", "autumn"];
+/** A fountain that is switched off in winter isn't there in winter. */
+const outOfSeason = (t: Record<string, string>, now: Date) => {
+  const listed = (t.seasonal ?? "").split(";").filter((s) => SEASONS.includes(s));
+  const season = SEASONS[Math.floor(((now.getMonth() + 1) % 12) / 3)] as string;
+  return listed.length > 0 && !listed.includes(season);
+};
+
+export class Engine {
+  private readonly store: Store;
+
+  constructor(store: Store) {
+    this.store = store;
+  }
+
+  /** `when`: the time of the whole question, a place that is closed then is no use. */
+  private nearby(place: Place, wish: AskNearby, clock: Clock, when?: AskTime): Says {
+    let best: { says: Says; cost: number; m: number } | undefined;
+    for (const p of this.store.find(wish.find, box(place.lon, place.lat, wish.withinM))) {
+      const m = distanceLonLatM(place.lon, place.lat, p.lon, p.lat);
+      if (p.id === place.id || m > wish.withinM) continue;
+      const known = this.store.known(p);
+      const checks = this.traits(known, wish.traits, clock);
+      const time = wish.time ?? when;
+      if (time) {
+        const open = checkOpen(known, time, clock, false);
+        if (wish.time || open.verdict === "no")
+          checks.push({ wish: { type: "open", time }, ...open });
+      }
+      const c = cost(checks);
+      if (best && (best.cost < c || (best.cost === c && best.m <= m))) continue;
+      const needed = checks.filter((x) => !isOptional(x));
+      const verdict = needed.some((x) => x.verdict === "no")
+        ? "no"
+        : needed.some((x) => x.verdict === "unknown")
+          ? "unknown"
+          : "yes";
+      const evidence =
+        needed.find((x) => x.verdict === verdict && x.evidence)?.evidence ??
+        fromTag(p, kindsOf(p.tags).find((k) => wish.find.includes(k)) ?? "");
+      best = {
+        cost: c,
+        m,
+        says: {
+          verdict,
+          // (what is close by is a fact, but it doesn't prove the wish that nobody speaks of)
+          ...(verdict === "unknown" ? {} : { evidence }),
+          detail: {
+            place: {
+              ...(p.tags.name ? { name: p.tags.name } : {}),
+              id: p.id,
+              lat: p.lat,
+              lon: p.lon,
+              distanceM: Math.round(m),
+            },
+          },
+        },
+      };
+    }
+    return best?.says ?? { verdict: "no" };
+  }
+
+  private traits(place: Known, traits: AskTrait[], clock: Clock): AskCheck[] {
+    return traits.map(({ id, optional }) => {
+      let says = checkTrait(place, id, clock.now);
+      const beside = BESIDE[id];
+      if (says.verdict === "unknown" && beside) {
+        const near = this.nearby(
+          place,
+          { find: beside.find, traits: [], withinM: beside.m },
+          clock,
+        );
+        if (near.verdict === "yes") says = near;
+      }
+      return { wish: { type: "trait", id, ...(optional ? { optional } : {}) }, ...says };
+    });
+  }
+
+  checks(place: Known, stop: AskStop, clock: Clock): AskCheck[] {
+    const out: AskCheck[] = [];
+    if (stop.cuisine?.length)
+      out.push({
+        wish: { type: "cuisine", cuisine: stop.cuisine },
+        ...checkCuisine(place, stop.cuisine),
+      });
+    if (stop.dish?.length)
+      out.push({
+        wish: { type: "dish", dish: stop.dish },
+        ...checkDish(place, stop.dish, clock.now),
+      });
+    out.push(...this.traits(place, stop.traits, clock));
+    if (stop.price)
+      out.push({
+        wish: { type: "price", price: stop.price },
+        ...checkPrice(place, stop.price, stop, clock.now),
+      });
+    if (stop.time) {
+      out.push({
+        wish: { type: "open", time: stop.time },
+        ...checkOpen(place, stop.time, clock, false),
+      });
+      if (stop.time.kitchen)
+        out.push({
+          wish: { type: "kitchen", time: stop.time },
+          ...checkOpen(place, stop.time, clock, true),
+        });
+    }
+    for (const nearby of stop.nearby)
+      out.push({
+        wish: { type: "nearby", nearby },
+        ...this.nearby(place, nearby, clock, stop.time),
+      });
+    return out;
+  }
+
+  answer(request: AskAnswerRequest, clock: Clock): AskAnswer {
+    const { query, around } = request;
+    const [lon, lat] = around;
+    const area = this.store.area;
+    const line = request.route ? decodePolyline(request.route.polyline, 6) : undefined;
+    const inside = (line ?? [around]).some(
+      ([x, y]) => x >= area[0] && x <= area[2] && y >= area[1] && y <= area[3],
+    );
+    const stops = query.stops.map((stop): AskStopAnswer => {
+      if (line?.length && request.route)
+        return this.stop(stop, request, clock, corridor(line, request.route.withinM));
+      const asked = request.radiusM;
+      const rings = asked ? [asked, asked * 3] : [2000, 5000, 15_000];
+      let answer: AskStopAnswer = { fits: [], closest: [], looked: 0 };
+      for (const radius of rings) {
+        answer = this.stop(stop, request, clock, circle(lon, lat, radius));
+        // one good answer in the view is an answer; without a view a choice is better
+        if (answer.fits.length >= (asked ? 1 : 3)) break;
+      }
+      return answer;
+    });
+    return { stops, area, currency: "EUR", ...(inside ? {} : { outside: true as const }) };
+  }
+
+  private stop(
+    stop: AskStop,
+    request: AskAnswerRequest,
+    clock: Clock,
+    where: Where,
+  ): AskStopAnswer {
+    const [lon, lat] = request.around;
+    const limit = Math.min(50, request.limit ?? 20);
+    const kinds = kindsFor(stop);
+    const name = stop.name ? words(stop.name).trim() : undefined;
+    const found: Array<{ place: AskPlace; cost: number; order: number }> = [];
+    let looked = 0;
+    for (const p of this.store.find(kinds, where.box)) {
+      const off = where.distance(p.lon, p.lat);
+      if (off === undefined || outOfSeason(p.tags, clock.now)) continue;
+      if (
+        name &&
+        !words(p.tags.name ?? "").includes(name) &&
+        !words(p.tags.brand ?? "").includes(name)
+      )
+        continue;
+      looked++;
+      // another cuisine isn't "closest", it is something else
+      if (stop.cuisine?.length && checkCuisine(p, stop.cuisine).verdict === "no") continue;
+      const checks = this.checks(this.store.known(p), stop, clock);
+      const distance = where.along ? off : distanceLonLatM(lon, lat, p.lon, p.lat);
+      const price = checks.find((c) => c.wish.type === "price")?.detail?.price;
+      found.push({
+        // Overture's kinds are often wrong (a perfumery as a florist): those after OSM's
+        cost: cost(checks) + (p.id.startsWith("o") ? 0.05 : 0),
+        order: request.query.sort === "price" ? (price ?? 1000) * 1000 + distance / 100 : distance,
+        place: toPlace(p, kinds, distance, checks),
+      });
+    }
+    found.sort((a, b) => a.cost - b.cost || a.order - b.order);
+    // what we didn't understand nobody checked: then no place is sure to fit
+    const all = !request.query.notUnderstood.length;
+    const fits = (p: AskPlace) =>
+      all && p.checks.every((c) => c.verdict === "yes" || isOptional(c));
+    const good = found.filter((f) => fits(f.place));
+    return {
+      fits: good.slice(0, limit).map((f) => f.place),
+      closest: found
+        .filter((f) => !fits(f.place))
+        // of a long list of places that nobody says anything about, a few are enough
+        .slice(0, good.length ? Math.min(5, limit) : Math.min(10, limit))
+        .map((f) => f.place),
+      looked,
+    };
+  }
+}
+
+function toPlace(p: Place, kinds: string[], distance: number, checks: AskCheck[]): AskPlace {
+  const t = p.tags;
+  const address = [
+    [t["addr:street"], t["addr:housenumber"]].filter(Boolean).join(" "),
+    t["addr:city"],
+  ]
+    .filter(Boolean)
+    .join(", ");
+  return {
+    id: p.id,
+    kind: kindsOf(t).find((k) => kinds.includes(k)) ?? "",
+    ...(t.name ? { name: t.name } : {}),
+    lat: p.lat,
+    lon: p.lon,
+    ...(address ? { address } : {}),
+    distanceM: Math.round(distance),
+    ...(t["overture:source"] ? { credit: t["overture:source"] } : {}),
+    checks,
+  };
+}
+
+/** Where to look: a box for the index, and the distance, undefined for too far. */
+interface Where {
+  box: Box;
+  along?: true;
+  distance: (lon: number, lat: number) => number | undefined;
+}
+
+const circle = (lon: number, lat: number, radius: number): Where => ({
+  box: box(lon, lat, radius),
+  distance: (x, y) => {
+    const m = distanceLonLatM(lon, lat, x, y);
+    return m <= radius ? m : undefined;
+  },
+});
+
+/** Both sides of a way; the distance is the one off it. */
+export function corridor(line: Array<[number, number]>, within: number): Where {
+  let [w, s, e, n] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const [x, y] of line) {
+    w = Math.min(w, x);
+    e = Math.max(e, x);
+    s = Math.min(s, y);
+    n = Math.max(n, y);
+  }
+  const [w2, s2] = box(w, s, within);
+  const [, , e2, n2] = box(e, n, within);
+  return {
+    box: [w2, s2, e2, n2],
+    along: true,
+    distance: (x, y) => {
+      const kx = Math.cos((y * Math.PI) / 180) * 111_195;
+      const ky = 111_195;
+      let best = Infinity;
+      for (let i = 1; i < line.length; i++) {
+        const [ax, ay] = line[i - 1] as [number, number];
+        const [bx, by] = line[i] as [number, number];
+        const [px, py] = [(x - ax) * kx, (y - ay) * ky];
+        const [dx, dy] = [(bx - ax) * kx, (by - ay) * ky];
+        const t = Math.max(0, Math.min(1, (px * dx + py * dy) / (dx * dx + dy * dy || 1)));
+        best = Math.min(best, Math.hypot(px - t * dx, py - t * dy));
+      }
+      return best <= within ? best : undefined;
+    },
+  };
+}

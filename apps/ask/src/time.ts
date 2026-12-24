@@ -1,0 +1,156 @@
+import { type AskTime, WEEKDAYS } from "@openwebmap/shared/ask";
+import OpeningHours from "opening_hours";
+
+/**
+ * Is it open then? OSM's opening hours for a question's time. All dates are local ones, so the
+ * process runs in the region's time zone (`TZ`, main.ts); the clock comes from the caller.
+ */
+
+/** A span to be open in: all of it, or at some moment of it. */
+export interface Span {
+  from: Date;
+  to: Date;
+  all: boolean;
+}
+
+/** A day's evening ends in the small hours: "open until 2" on Friday is Friday. */
+const DAY_ENDS_H = 5;
+
+const at = (day: Date, clock: string) => {
+  const [h = 0, m = 0] = clock.split(":").map(Number);
+  return new Date(day.getFullYear(), day.getMonth(), day.getDate(), h, m);
+};
+const plusDays = (day: Date, n: number) =>
+  new Date(day.getFullYear(), day.getMonth(), day.getDate() + n);
+const later = (a: Date, b: Date) => (a.getTime() < b.getTime() ? b : a);
+const plusMinutes = (d: Date, n: number) => new Date(d.getTime() + n * 60_000);
+
+/** The spans a question's time can mean; open in one of them is enough. */
+export function spansOf(time: AskTime, now: Date): Span[] {
+  // before five in the morning "today" is still the evening that began yesterday
+  const today = plusDays(now, now.getHours() < DAY_ENDS_H ? -1 : 0);
+  const days: Date[] = [];
+  if (time.day === "today") days.push(today);
+  else if (time.day === "tomorrow") days.push(plusDays(today, 1));
+  else {
+    const wanted = time.day === "weekend" ? ["sa", "su"] : [time.day];
+    for (let i = 0; i < 7; i++) {
+      const day = plusDays(today, i);
+      if (wanted.includes(WEEKDAYS[(day.getDay() + 6) % 7] as string)) days.push(day);
+    }
+  }
+  return days.map((day) => {
+    const clock = (c: string) => {
+      const t = at(day, c);
+      return t.getHours() < DAY_ENDS_H ? at(plusDays(day, 1), c) : t;
+    };
+    if (time.at === "now") {
+      const to = time.until ? clock(time.until) : now;
+      return { from: now, to: later(to, now), all: true };
+    }
+    if (time.at) {
+      const from = clock(time.at);
+      const to = time.until ? clock(time.until) : from;
+      return { from, to: later(to, from), all: true };
+    }
+    if (time.until) {
+      const to = clock(time.until);
+      return { from: plusMinutes(to, -30), to, all: true };
+    }
+    const from = at(day, `0${DAY_ENDS_H}:00`);
+    return {
+      from: later(from, now),
+      to: at(plusDays(day, 1), `0${DAY_ENDS_H}:00`),
+      all: false,
+    };
+  });
+}
+
+/** The holidays to reckon with: a country, and a state where it has its own ("DE-BW"). */
+export interface Holidays {
+  country: string;
+  state?: string;
+}
+
+const KEPT = 5000;
+const parsed = new Map<string, OpeningHours | undefined>();
+
+function parse(value: string, lon: number, lat: number, h: Holidays): OpeningHours | undefined {
+  const key = `${h.country} ${h.state ?? ""} ${value}`;
+  if (parsed.has(key)) return parsed.get(key);
+  let hours: OpeningHours | undefined;
+  try {
+    hours = new OpeningHours(value, {
+      lat: String(lat),
+      lon: String(lon),
+      address: {
+        country_code: h.country,
+        ...(h.state ? { "ISO3166-2-lvl4": h.state } : {}),
+      },
+    } as unknown as ConstructorParameters<typeof OpeningHours>[1]);
+  } catch {
+    // a mapper's slip: nobody knows then
+  }
+  if (parsed.size >= KEPT) parsed.delete(parsed.keys().next().value as string);
+  parsed.set(key, hours);
+  return hours;
+}
+
+const hhmm = (d: Date) =>
+  `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+
+export interface OpenThen {
+  verdict: "yes" | "no" | "unknown";
+  /** That day's hours: "11:00–14:00, 17:00–22:00". */
+  hours?: string;
+}
+
+/** "17:00+" says when it opens, not when it closes: two hours are safe to assume. */
+const OPEN_END_MIN = 120;
+
+export function openThen(
+  value: string,
+  time: AskTime,
+  now: Date,
+  place: { lon: number; lat: number },
+  holidays: Holidays,
+): OpenThen {
+  const oh = parse(value, place.lon, place.lat, holidays);
+  if (!oh) return { verdict: "unknown" };
+  let best: OpenThen = { verdict: "no" };
+  for (const span of spansOf(time, now)) {
+    // the day the span is in, for its hours and for what runs past midnight
+    const day = plusDays(span.from, span.from.getHours() < DAY_ENDS_H ? -1 : 0);
+    let intervals: Array<{ from: Date; to: Date; vague: boolean }>;
+    try {
+      intervals = oh
+        .getOpenIntervals(day, at(plusDays(day, 1), "12:00"))
+        .map(([from, to, vague]) => ({ from, to, vague: !!vague }));
+    } catch {
+      return { verdict: "unknown" };
+    }
+    const next = plusDays(day, 1);
+    const hours =
+      intervals
+        // (until one in the morning: that was the evening before)
+        .filter((i) => i.from < next && i.from >= day && (i.from > day || i.to > at(day, "05:00")))
+        .map((i) => (i.vague ? `${hhmm(i.from)}+` : `${hhmm(i.from)}–${hhmm(i.to)}`))
+        .join(", ") || undefined;
+    const reaches = (i: (typeof intervals)[number], end: Date) =>
+      !i.vague || end <= plusMinutes(i.from, OPEN_END_MIN);
+    let verdict: OpenThen["verdict"] = "no";
+    for (const i of intervals) {
+      const hit = span.all
+        ? i.from <= span.from && (span.to > span.from ? i.to >= span.to : i.to > span.from)
+        : i.from < span.to && i.to > span.from;
+      if (!hit) continue;
+      const sure = span.all ? reaches(i, span.to) : reaches(i, later(i.from, span.from));
+      if (sure) verdict = "yes";
+      else if (verdict === "no") verdict = "unknown";
+    }
+    const found = { verdict, ...(hours ? { hours } : {}) };
+    if (verdict === "yes") return found;
+    if (verdict === "unknown" || !best.hours) best = found;
+  }
+  return best;
+}

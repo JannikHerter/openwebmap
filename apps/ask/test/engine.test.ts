@@ -1,0 +1,281 @@
+import type { AskAnswerRequest, AskQuery, AskStop } from "@openwebmap/shared/ask";
+import { RateLimiter } from "@openwebmap/shared/limits";
+import { encodePolyline } from "@openwebmap/shared/polyline";
+import { afterAll, describe, expect, it } from "vitest";
+import { type Clock, Engine } from "../src/engine.ts";
+import type { Dish, Fact } from "../src/facts.ts";
+import { Reader } from "../src/model/reader.ts";
+import { createApp } from "../src/server.ts";
+import { Store } from "../src/store.ts";
+import { spansOf } from "../src/time.ts";
+
+/** A Tuesday. */
+const now = new Date(2027, 0, 12, 15, 0);
+const clock: Clock = { now, holidays: () => ({ country: "de", state: "DE-BW" }) };
+const seen = "2027-01-02";
+const url = "https://linde.example/karte";
+
+const dish = (name: string, price: number, more: Partial<Dish> = {}): Dish => ({
+  name,
+  text: "",
+  price,
+  course: "main",
+  vegan: false,
+  vegetarian: false,
+  url,
+  quote: `${name} ${price} €`,
+  seen,
+  ...more,
+});
+const trait = (id: "vegan" | "quiet" | "glutenFree" | "wifi", value = true): Fact => ({
+  type: "trait",
+  trait: id,
+  value,
+  url,
+  quote: `«${id}»`,
+  seen,
+});
+
+const store = new Store(":memory:", true);
+store.setMeta("area", "[9.9,48.3,10.1,48.5]");
+let n = 0;
+/** `m` metres north of the middle. */
+function add(
+  name: string,
+  m: number,
+  tags: Record<string, string>,
+  facts: Fact[] = [],
+  dishes: Dish[] = [],
+) {
+  const id = `n${++n}`;
+  store.add({ id, lon: 10, lat: 48.4 + m / 111_000, tags: { name, ...tags } }, facts, dishes);
+  return id;
+}
+add(
+  "Linde",
+  100,
+  {
+    amenity: "restaurant",
+    opening_hours: "Tu-Su 11:00-22:00",
+    "opening_hours:kitchen": "Tu-Su 11:00-21:00",
+  },
+  [trait("vegan"), trait("quiet"), trait("glutenFree")],
+  [dish("Linsencurry", 13.5, { vegan: true, vegetarian: true }), dish("Rostbraten", 24)],
+);
+add("Krone", 200, { amenity: "restaurant", opening_hours: "Mo-Su 17:00+" }, [
+  { type: "hours", value: "Mo-Sa 17:00-23:00", url, quote: "Mo–Sa 17–23 Uhr", seen },
+]);
+add("Alt", 300, { amenity: "restaurant" }, [
+  { type: "hours", value: "Mo-Su 10:00-24:00", url, quote: "täglich", seen: "2026-05-01" },
+]);
+add("Stumm", 400, { amenity: "restaurant" });
+add("Café Rad", 500, { amenity: "cafe", changing_table: "yes" });
+add("Café Zu", 1450, { amenity: "cafe", opening_hours: "Mo-Fr 08:00-16:00" });
+add("Imbiss", 600, { amenity: "fast_food", opening_hours: "Mo-Su 11:00-23:00" });
+add("Spielplatz", 450, { leisure: "playground" });
+add("Spielplatz weit", 1500, { leisure: "playground" });
+afterAll(() => store.close());
+
+const engine = new Engine(store);
+function ask(
+  stop: Partial<AskStop>,
+  more: Partial<AskAnswerRequest> = {},
+  notUnderstood: string[] = [],
+) {
+  const query: AskQuery = {
+    stops: [{ find: ["amenity=restaurant"], traits: [], nearby: [], ...stop }],
+    where: { kind: "map" },
+    notUnderstood,
+  };
+  const { stops, ...rest } = engine.answer(
+    { query, around: [10, 48.4], radiusM: 2000, ...more },
+    clock,
+  );
+  const [first] = stops;
+  if (!first) throw new Error("no answer");
+  const names = (places: typeof first.fits) => places.map((p) => p.name);
+  const checksOf = (name: string) =>
+    [...first.fits, ...first.closest].find((p) => p.name === name)?.checks ?? [];
+  return {
+    ...rest,
+    looked: first.looked,
+    fits: names(first.fits),
+    closest: names(first.closest),
+    checksOf,
+  };
+}
+
+describe("answers come from stored facts only", () => {
+  it("shows the fact behind every yes, with its source, words and day", () => {
+    const { fits, closest, looked, checksOf } = ask({
+      traits: [{ id: "quiet" }, { id: "vegan" }],
+      price: { max: 15, of: "main" },
+      time: { day: "su" },
+    });
+    expect(fits).toEqual(["Linde"]);
+    expect(closest).not.toContain("Linde");
+    expect(looked).toBe(4);
+    expect(checksOf("Linde")).toMatchObject([
+      { verdict: "yes", evidence: { source: "website", url, quote: "«quiet»", date: seen } },
+      { verdict: "yes", detail: { dish: "Linsencurry", price: 13.5 } },
+      { verdict: "yes", detail: { dish: "Linsencurry", price: 13.5 } },
+      { verdict: "yes", evidence: { source: "osm" }, detail: { hours: "11:00–22:00" } },
+    ]);
+  });
+
+  it("never takes silence for a yes or a no", () => {
+    const { fits, checksOf } = ask({ traits: [{ id: "wifi" }] });
+    expect(fits).toEqual([]);
+    expect(checksOf("Stumm")).toEqual([
+      { wish: { type: "trait", id: "wifi" }, verdict: "unknown" },
+    ]);
+  });
+
+  it("isn't sure when a mapper and the website disagree", () => {
+    const { fits, checksOf } = ask({ time: { day: "su", at: "18:00" } });
+    expect(fits).toEqual(["Linde"]);
+    expect(checksOf("Krone")).toMatchObject([
+      { verdict: "unknown", evidence: { source: "website", quote: "Mo–Sa 17–23 Uhr" } },
+    ]);
+  });
+
+  it("forgets hours that nobody has read again for months", () => {
+    expect(ask({ time: { day: "mo", at: "12:00" } }).checksOf("Alt")).toMatchObject([
+      { verdict: "unknown" },
+    ]);
+  });
+
+  it("leaves a health question to the place itself", () => {
+    const { fits, checksOf } = ask({ traits: [{ id: "glutenFree" }] });
+    expect(fits).toEqual([]);
+    expect(checksOf("Linde")).toMatchObject([
+      { verdict: "unknown", evidence: { quote: "«glutenFree»" } },
+    ]);
+  });
+
+  it("tells an open door from an open kitchen", () => {
+    const at = (time: string, kitchen: boolean) =>
+      ask({ time: { day: "we", at: time, ...(kitchen ? { kitchen } : {}) } }).fits;
+    expect(at("21:30", false)).toContain("Linde");
+    expect(at("21:30", true)).not.toContain("Linde");
+    expect(at("20:30", true)).toContain("Linde");
+  });
+
+  it("says where it only assumes something", () => {
+    const snack = ask({
+      find: ["amenity=fast_food"],
+      time: { day: "we", at: "22:00", kitchen: true },
+    });
+    expect(snack.checksOf("Imbiss").at(-1)).toMatchObject({ verdict: "yes", likely: "kitchen" });
+    const playground = ask({ find: ["leisure=playground"], time: { day: "we", at: "22:00" } });
+    expect(playground.checksOf("Spielplatz")).toMatchObject([{ verdict: "yes", likely: "always" }]);
+    // hours that a source states are no assumption
+    expect(ask({ time: { day: "we", at: "20:30" } }).checksOf("Linde")[0]).not.toHaveProperty(
+      "likely",
+    );
+  });
+
+  it("finds no place that surely fits a wish nobody understood", () => {
+    const { fits, closest } = ask({ traits: [{ id: "vegan" }] }, {}, ["kosher"]);
+    expect(fits).toEqual([]);
+    expect(closest[0]).toBe("Linde");
+  });
+
+  it("finds two things close to each other", () => {
+    const { fits, checksOf } = ask({
+      find: ["leisure=playground"],
+      nearby: [{ find: ["amenity=cafe"], traits: [{ id: "changingTable" }], withinM: 300 }],
+    });
+    expect(fits).toEqual(["Spielplatz"]);
+    expect(checksOf("Spielplatz")[0]?.detail?.place).toMatchObject({ name: "Café Rad" });
+  });
+
+  it("doesn't count a place close by that is closed then", () => {
+    const beside = (time: AskStop["time"], optional = false) =>
+      ask({
+        find: ["leisure=playground"],
+        ...(time ? { time } : {}),
+        nearby: [
+          { find: ["amenity=cafe"], traits: [], withinM: 100, ...(optional ? { optional } : {}) },
+        ],
+      }).fits;
+    // the hours of Café Rad aren't known: that is no reason to leave it out
+    expect(beside({ day: "we", at: "11:00" })).toEqual(["Spielplatz", "Spielplatz weit"]);
+    expect(beside({ day: "su", at: "11:00" })).toEqual(["Spielplatz"]);
+    expect(beside({ day: "su", at: "11:00" }, true)).toEqual(["Spielplatz", "Spielplatz weit"]);
+  });
+
+  it("looks along a way, and says how far off it a place is", () => {
+    const line: [number, number][] = [
+      [9.95, 48.4],
+      [10.05, 48.4],
+    ];
+    const { fits } = ask({}, { route: { polyline: encodePolyline(line, 6), withinM: 250 } });
+    expect(fits).toEqual(["Linde", "Krone"]);
+  });
+
+  it("says when it has no facts for a place at all", () => {
+    expect(ask({}, { around: [13.4, 52.5] }).outside).toBe(true);
+    expect(ask({}).outside).toBeUndefined();
+  });
+});
+
+describe("when a question means", () => {
+  const day = (d: Date) => [d.getMonth() + 1, d.getDate(), d.getHours()];
+  it("the coming Sunday, and an evening that ends in the small hours", () => {
+    expect(day(spansOf({ day: "su", at: "11:00" }, now)[0]?.from as Date)).toEqual([1, 17, 11]);
+    expect(day(spansOf({ day: "fr", at: "01:00" }, now)[0]?.from as Date)).toEqual([1, 16, 1]);
+    const night = new Date(2027, 0, 12, 1, 30);
+    expect(day(spansOf({ day: "today", at: "23:00" }, night)[0]?.from as Date)).toEqual([
+      1, 11, 23,
+    ]);
+  });
+});
+
+describe("the service", () => {
+  const limit = () => new RateLimiter(3, 0.001, true);
+  const app = (limits = { parse: limit(), answer: limit() }) =>
+    createApp({
+      ask: {
+        area: store.area,
+        engine,
+        reader: new Reader({ lexicon: { isDish: () => false } }),
+      },
+      clock: () => clock,
+      limits,
+    });
+  const post = (a: ReturnType<typeof app>, path: string, body: unknown) =>
+    a.request(`/v1/${path}`, {
+      method: "POST",
+      body: typeof body === "string" ? body : JSON.stringify(body),
+    });
+
+  it("reads a question and answers its query", async () => {
+    const a = app();
+    expect(await (await a.request("/v1/status")).json()).toEqual({
+      area: [9.9, 48.3, 10.1, 48.5],
+      model: false,
+    });
+    const parsed = await post(a, "parse", { question: "quiet restaurant open on Sunday" });
+    expect(parsed.headers.get("cache-control")).toBe("no-store");
+    const { query } = (await parsed.json()) as { query: AskQuery };
+    const answer = await post(a, "answer", { query, around: [10, 48.4], radiusM: 1000 });
+    expect(await answer.json()).toMatchObject({ stops: [{ fits: [{ name: "Linde" }] }] });
+  });
+
+  it("refuses what isn't a question or a query, and too many of them", async () => {
+    const a = app();
+    expect((await post(a, "parse", "{")).status).toBe(400);
+    expect((await post(a, "parse", { question: "x".repeat(301) })).status).toBe(400);
+    expect((await post(a, "parse", { question: "y", previous: { stops: 1 } })).status).toBe(400);
+    expect((await post(a, "parse", { question: "restaurant" })).status).toBe(429);
+    expect((await post(a, "answer", { query: {}, around: [10, 48] })).status).toBe(400);
+    expect((await post(a, "answer", "x".repeat(100_000))).status).toBe(413);
+  });
+
+  it("says that it has no facts", async () => {
+    const a = createApp({ clock: () => clock, limits: { parse: limit(), answer: limit() } });
+    expect((await a.request("/v1/status")).status).toBe(503);
+    expect((await a.request("/health")).status).toBe(200);
+  });
+});

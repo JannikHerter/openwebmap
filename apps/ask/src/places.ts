@@ -1,0 +1,203 @@
+import { distanceLonLatM } from "@openwebmap/shared/geo";
+import { isPlatform } from "./crawl/site.ts";
+import { fold, nameWords } from "./extract/match.ts";
+import type { Place } from "./facts.ts";
+
+/** Places out of OSM (`osmium export`, with ids) and Overture (our geocoder's import). Pure. */
+
+/** Keys whose values say what a place is: a question's `find` is one of them with a value. */
+export const KIND_KEYS = [
+  "amenity",
+  "shop",
+  "leisure",
+  "tourism",
+  "sport",
+  "historic",
+  "natural",
+  "healthcare",
+  "office",
+  "craft",
+  "playground",
+  "man_made",
+  "railway",
+  "place",
+] as const;
+
+/** Street furniture that nobody asks for and that would be most of the table. */
+const LEFT_OUT = new Set([
+  "amenity=waste_basket",
+  "amenity=hunting_stand",
+  "amenity=grit_bin",
+  "amenity=parking_space",
+  "amenity=parking_entrance",
+  "amenity=trolley_bay",
+  "historic=boundary_stone",
+  "historic=bomb_crater",
+  "natural=tree",
+  "natural=tree_row",
+  "natural=scrub",
+]);
+
+/** "amenity=cafe" and the like, `;` lists taken apart. */
+export function kindsOf(tags: Record<string, string>): string[] {
+  const out: string[] = [];
+  for (const key of KIND_KEYS)
+    for (const value of (tags[key] ?? "").split(";")) {
+      const kind = `${key}=${value.trim()}`;
+      if (value.trim() && value !== "no" && !LEFT_OUT.has(kind)) out.push(kind);
+    }
+  // a cash machine inside a bank, the ice-cream café, the restaurant's beer garden
+  const t = tags;
+  const also = (when: boolean, kind: string) => when && !out.includes(kind) && out.push(kind);
+  if (out.length) {
+    also(t.atm === "yes", "amenity=atm");
+    also(/(^|;)\s*ice_cream\s*(;|$)/.test(t.cuisine ?? ""), "amenity=ice_cream");
+    also(t.biergarten === "yes" || t.outdoor_seating === "biergarten", "amenity=biergarten");
+    also(
+      t.toilets === "yes" && /^(yes|public)$/.test(t["toilets:access"] ?? ""),
+      "amenity=toilets",
+    );
+    also(t.bakery === "yes", "shop=bakery");
+  }
+  return out;
+}
+
+/** Not for everybody: a pool in a garden, a company's car park, a hotel's own playground. */
+const closedOff = (t: Record<string, string>) =>
+  /^(private|no|permit|residents|members|employees)$/.test(t.access ?? "") ||
+  (t.access === "customers" &&
+    /^(playground|pitch)$/.test(t.leisure ?? "") &&
+    t.amenity === undefined);
+
+type Ring = Array<[number, number]>;
+interface Feature {
+  geometry: { type: string; coordinates: unknown };
+  properties: Record<string, string | number>;
+}
+
+/** Middle of the box around a geometry: these are small. */
+function middle(geometry: Feature["geometry"]): [number, number] | undefined {
+  let [w, s, e, n] = [Infinity, Infinity, -Infinity, -Infinity];
+  const walk = (c: unknown) => {
+    if (!Array.isArray(c)) return;
+    if (typeof c[0] === "number") {
+      const [x, y] = c as unknown as Ring[number];
+      w = Math.min(w, x);
+      e = Math.max(e, x);
+      s = Math.min(s, y);
+      n = Math.max(n, y);
+    } else for (const x of c) walk(x);
+  };
+  walk(geometry.coordinates);
+  return Number.isFinite(w) ? [(w + e) / 2, (s + n) / 2] : undefined;
+}
+
+export function osmPlace(feature: Feature): Place | undefined {
+  const { "@type": type, "@id": id, ...rest } = feature.properties;
+  const tags = rest as Record<string, string>;
+  if (!kindsOf(tags).length || closedOff(tags)) return undefined;
+  const at = middle(feature.geometry);
+  if (!at) return undefined;
+  return { id: `${String(type)[0]}${id}`, lon: at[0], lat: at[1], tags };
+}
+
+interface OverturePlace {
+  osm_key: string;
+  osm_value: string;
+  name: Record<string, string>;
+  address?: { street?: string; city?: string };
+  postcode?: string;
+  centroid: [number, number];
+  extra?: Record<string, string>;
+}
+
+export function overturePlace(p: OverturePlace): Place | undefined {
+  const name = p.name?.name;
+  const id = p.extra?.["overture:id"];
+  if (!name || !id) return undefined;
+  const { "overture:id": _, ...extra } = p.extra ?? {};
+  // "Lautenberg 1", "12 Rue du Port"
+  const road = p.address?.street ?? "";
+  const m = /^(.*\D)\s+(\d+\s?[a-z]?)$/i.exec(road);
+  return {
+    id: `o${id}`,
+    lon: p.centroid[0],
+    lat: p.centroid[1],
+    tags: {
+      ...extra,
+      [p.osm_key]: p.osm_value,
+      name,
+      ...(road ? { "addr:street": m?.[1] ?? road } : {}),
+      ...(m?.[2] ? { "addr:housenumber": m[2] } : {}),
+      ...(p.postcode ? { "addr:postcode": p.postcode } : {}),
+      ...(p.address?.city ? { "addr:city": p.address.city } : {}),
+    },
+  };
+}
+
+export const websiteOf = (tags: Record<string, string>): string | undefined => {
+  for (const key of ["website", "contact:website", "url", "website:menu"]) {
+    const first = tags[key]?.split(";")[0]?.trim();
+    if (!first) continue;
+    try {
+      const host = new URL(/^https?:/i.test(first) ? first : `https://${first}`).hostname;
+      if (!isPlatform(host)) return first;
+    } catch {
+      // not an address
+    }
+  }
+  return undefined;
+};
+
+const hostOf = (url: string | undefined) => {
+  try {
+    return (
+      url && new URL(/^https?:/i.test(url) ? url : `https://${url}`).hostname.replace(/^www\./, "")
+    );
+  } catch {
+    return undefined;
+  }
+};
+const phoneOf = (t: Record<string, string>) =>
+  (t.phone ?? t["contact:phone"] ?? "").replace(/\D/g, "").slice(-7);
+
+/** Overture's places that OSM doesn't have: OSM's are checked by people and stay. */
+export function notInOsm(overture: Place[], osm: Place[]): Place[] {
+  const cell = (lon: number, lat: number) =>
+    `${Math.floor(lon / 0.004)} ${Math.floor(lat / 0.003)}`;
+  const grid = new Map<string, Place[]>();
+  const put = (p: Place) => {
+    const key = cell(p.lon, p.lat);
+    grid.set(key, [...(grid.get(key) ?? []), p]);
+  };
+  const near = (p: Place) => {
+    const out: Place[] = [];
+    for (let x = -1; x <= 1; x++)
+      for (let y = -1; y <= 1; y++)
+        out.push(...(grid.get(cell(p.lon + x * 0.004, p.lat + y * 0.003)) ?? []));
+    return out;
+  };
+  const same = (a: Place, b: Place) => {
+    const m = distanceLonLatM(a.lon, a.lat, b.lon, b.lat);
+    if (m > 250) return false;
+    const [x, y] = [a.tags.name ?? "", b.tags.name ?? ""];
+    if (fold(x) === fold(y)) return true;
+    const [phoneA, phoneB] = [phoneOf(a.tags), phoneOf(b.tags)];
+    if (phoneA.length === 7 && phoneA === phoneB) return true;
+    const host = hostOf(a.tags.website);
+    if (m < 120 && host && host === hostOf(websiteOf(b.tags))) return true;
+    const words = new Set(nameWords(x));
+    const others = nameWords(y);
+    const shared = others.filter((w) => words.has(w)).length;
+    return m < 150 && shared > 0 && shared >= Math.min(words.size, others.length);
+  };
+  for (const p of osm) if (p.tags.name) put(p);
+  const out: Place[] = [];
+  for (const p of overture) {
+    if (near(p).some((q) => same(p, q))) continue;
+    out.push(p);
+    // (and none of its own twins)
+    put(p);
+  }
+  return out;
+}
