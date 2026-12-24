@@ -8,11 +8,12 @@ on:
     paths: [.github/workflows/address-switch.yml]
 permissions:
   contents: read
+  actions: read
 env:
-  asked: 1
+  asked: 2
   REGION_COUNTRIES: lu
   OSM_DATE: 261219
-  FILES: luxembourg
+  FILES: luxemburg
   HEALTH_QUERY: Luxembourg
   HEALTH_REVERSE: lat=49.61&lon=6.13
   RECORDS_MEMORY: 12g
