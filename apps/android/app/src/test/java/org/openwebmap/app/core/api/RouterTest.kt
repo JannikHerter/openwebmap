@@ -601,6 +601,8 @@ class RouterTest {
             val route = toRoute(trip, "r", TravelMode.CAR) { "" }
             assertEquals(listOf(false, false, true, true, true, true), route.maneuvers.map { it.driveOnLeft })
             assertEquals(setOf("fr", "gb"), route.countries)
+            // the signs in Kent say miles per hour, on both legs
+            assertEquals(listOf(3, 4, 5, 6), (0..6).filter { i -> route.mph.any { i in it } })
         }
         // Limassol to Akrotiri: a British base, blank in the graph and in no country's borders
         val base = VSummary(admins = listOf(VAdmin("CY"), VAdmin("")), admin_crossings = listOf(VCrossing(0, 1, 1, 2)))
@@ -608,6 +610,7 @@ class RouterTest {
         val route = toRoute(VTrip(listOf(leg(cyprus, base, 26 to 2))), "r", TravelMode.CAR) { "" }
         assertEquals(listOf(true), route.maneuvers.map { it.driveOnLeft })
         assertEquals(setOf("cy"), route.countries)
+        assertEquals(emptyList<IntRange>(), route.mph)
     }
 
     @Test

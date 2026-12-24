@@ -42,6 +42,7 @@ import org.openwebmap.app.core.geo.decodePolyline
 import org.openwebmap.app.core.geo.densify
 import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.geo.drivesOnLeft
+import org.openwebmap.app.core.geo.signsInMph
 import org.openwebmap.app.core.geo.encodePolyline
 import org.openwebmap.app.core.geo.lineLength
 import org.openwebmap.app.core.geo.pointAlong
@@ -290,6 +291,7 @@ internal fun toRoute(trip: VTrip, id: String, mode: TravelMode, costing: String 
     val maneuvers = ArrayList<Maneuver>()
     // Valhalla lists all areas visited on each leg, including a trip out of a country and back
     val countries = LinkedHashSet<String>()
+    val mph = ArrayList<IntRange>()
     trip.legs.forEachIndexed { legIndex, leg ->
         val along = leg.countriesAlong()
         leg.summary?.admins?.mapNotNullTo(countries) { it.country_code.lowercase().ifBlank { null } }
@@ -298,6 +300,10 @@ internal fun toRoute(trip: VTrip, id: String, mode: TravelMode, costing: String 
         val offset = if (shape.isNotEmpty()) shape.size - 1 else 0
         val legShape = leg.points
         shape.addAll(if (shape.isNotEmpty()) legShape.drop(1) else legShape)
+        along.forEachIndexed { i, stretch ->
+            val end = along.getOrNull(i + 1)?.start ?: legShape.lastIndex
+            if (signsInMph(stretch.country)) mph += stretch.start + offset until end + offset
+        }
         for (m in leg.maneuvers) {
             val arrival = m.type == 4 || m.type == 5 || m.type == 6
             // the end of a leg before the last is a stop, not "you have arrived at your
@@ -343,6 +349,7 @@ internal fun toRoute(trip: VTrip, id: String, mode: TravelMode, costing: String 
         hasFerry = trip.summary.has_ferry,
         crossesBorder = countries.size > 1,
         countries = countries,
+        mph = mph,
         via = via,
         roads = roads,
         elevation = toElevation(trip),

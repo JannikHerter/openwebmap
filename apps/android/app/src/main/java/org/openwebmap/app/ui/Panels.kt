@@ -1604,6 +1604,7 @@ private fun sourceName(id: String): String = when (id) {
     "vegagerdin" -> "Vegagerðin"
     "a22" -> "Autostrada del Brennero"
     "barcelona-flow" -> "Ajuntament de Barcelona"
+    "sct" -> "Servei Català de Trànsit"
     else -> id
 }
 

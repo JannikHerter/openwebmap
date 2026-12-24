@@ -9,7 +9,9 @@ on:
         description: Single country extract
         type: choice
         options: [luxembourg, belgium, netherlands, austria, switzerland]
+  # (once it has the `ready-to-merge` label, before that by hand)
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
     paths:
       - .github/workflows/dev-routing.yml
       - scripts/data/build-routing-valhalla.sh
@@ -19,8 +21,22 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  # A pull request's run that skips its jobs (the `if:` of the first one, keep the two alike) has a
+  # group of its own, as in web-e2e.yml: it must not cancel one that builds.
+  group: >-
+    dev-routing-${{ (github.event_name != 'pull_request'
+    || (github.event.action == 'labeled' && github.event.label.name == 'ready-to-merge')
+    || (github.event.action != 'labeled' && contains(github.event.pull_request.labels.*.name, 'ready-to-merge')))
+    && (github.event_name == 'pull_request' && github.ref || github.run_id) || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   routing:
+    if: >-
+      github.event_name != 'pull_request' ||
+      (github.event.action == 'labeled' && github.event.label.name == 'ready-to-merge') ||
+      (github.event.action != 'labeled' && contains(github.event.pull_request.labels.*.name, 'ready-to-merge'))
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:

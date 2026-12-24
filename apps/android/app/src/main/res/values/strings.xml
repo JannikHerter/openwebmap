@@ -371,6 +371,7 @@
     <string name="skySnow">snow</string>
     <string name="skyThunder">thunderstorms</string>
     <string name="speedLimit">Speed limit %1$s km/h</string>
+    <string name="speedLimitMph">Speed limit %1$s mph</string>
     <string name="spokenMetres">%1$s metres</string>
     <string name="distanceUnits">Distance units</string>
     <string name="kilometres">Kilometres</string>

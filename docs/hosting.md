@@ -1210,7 +1210,8 @@ run exits with an error); yesterday's data stays live in each case. An upload wh
 `.stale-feeds` names feeds is swapped in, and then the run exits with an error that names
 them, like an import on the box: the other countries are fresh, and the monitor alerts all the
 same. The import's report on single feeds is in the box's log too, and so in the monitor's. A pull request that changes
-the import scripts runs the import too, without the upload. A run from the Actions tab
+the import scripts runs the import too, without the upload,
+once it has the `ready-to-merge` label. A run from the Actions tab
 (`workflow_dispatch` on main) uploads as well.
 
 **The import runs main's scripts, the box checks with its own checkout.** A merged change to

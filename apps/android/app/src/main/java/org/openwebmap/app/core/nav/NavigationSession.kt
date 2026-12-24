@@ -248,6 +248,9 @@ data class NavState(
     val remainingS: Double
         get() = if (arrived) 0.0 else (progress?.remainingS ?: route.timeS) + chargingMinutesLeft * 60
 
+    /** The signs here say miles per hour. */
+    val mph: Boolean get() = progress?.snap?.let { snap -> route.mph.any { snap.index in it } } == true
+
     /** Typing on the phone requires a current, stationary fix. Unknown speed is not zero. */
     val canSearchStops: Boolean
         get() = route.mode.motorised && !arrived && status == RouteStatus.READY && gps == null &&

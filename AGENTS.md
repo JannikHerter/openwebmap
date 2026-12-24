@@ -235,9 +235,9 @@ then every thread pays for reruns and a fix of its own.
   advisory) times the PR's build against main's on one runner and fails when it is clearly
   slower. Its summary has the table (docs/development.md#measuring-speed). CI's `android-perf` job ("Android speed",
   `android-perf.yml`, advisory) does the same for the Android app's host benchmarks of
-  `core/` (docs/android-performance.md#on-ci-the-android-perf-job). Both run only on PRs with
-  the `perf` label: add it when the change could affect speed, not by default (CI runs 20 jobs
-  at once, docs/development.md#ci-runners).
+  `core/` (docs/android-performance.md#on-ci-the-android-perf-job). Both run when
+  a PR gets the `perf` label, not on pushes: add it when the change could affect speed, not by
+  default (CI runs 20 jobs at once, docs/development.md#ci-runners).
 - In dev builds of the web app the map instance is available as `window.__owmMap` for debugging.
 - Transit service: compare plans with the old setup on the same data before changing how
   walks or rides are computed (`docs/data-sources/transit.md#streets`): per-stop walking
@@ -273,25 +273,17 @@ then every thread pays for reruns and a fix of its own.
 
 ## Merging
 
-**Merge with the merge train** (docs/development.md#merge-train). When the change is finished and
-reviewed, its required checks are green and you may merge it: `gh pr edit <n> --add-label merge-train`.
-The train tests up to six pull requests together on top of main, UI tests included, and merges them. Then
-wait for the merge (`watch_pull_request` in T3 Code), usually 10 to 20 minutes. If a train fails
-because of your pull request, it loses the label and gets a comment with the failed run: fix it and set
-the label again. Don't push while it is on a train (the status `merge train` says so): that stops the
-train for all.
-
-By hand (`gh pr merge <n> --merge`) go only: a pull request that changes `.github/workflows` (the train
-can't), and the fix while main is red. For those the UI tests (`web-e2e`, `android-ui`) run with the label
-`ready-to-merge`, when it is set and on every later push. **Don't merge before they have finished on the
-last commit**, and explain or fix each failure: they aren't required, so GitHub would let you. Set that
-label also when the user decides about the merge, so that the tests are done by then. Before that, run
-the specs your change touches yourself, and don't set it to get an early look
-(docs/development.md#ci-runners).
+The UI tests (`web-e2e`, `android-ui`) and the trial builds of the data scripts
+(`region-data`, `transit-import`, `dev-routing`) run once per pull request, not on every push. When the
+change is finished and reviewed, set `gh pr edit <n> --add-label ready-to-merge`: the ones for
+the files you changed start, and start again on every later push. **Don't merge before they
+have finished on the last commit**, and explain or fix each failure: they aren't required, so
+GitHub would let you. Before that, run the specs your change touches yourself, and don't set the
+label to get an early look (docs/development.md#ci-runners).
 
 Main requires the `check`, `geocoder`, `android`, `images` and `budgets` jobs of `ci.yml` to
-pass, not an up-to-date branch. If you merge by hand and main changed the code your PR builds on since
-its CI ran, `gh pr update-branch <n>` and wait for CI before merging. While main is red, merge nothing
+pass, not an up-to-date branch. If main changed the code your PR builds on since its CI ran,
+`gh pr update-branch <n>` and wait for CI before merging. While main is red, merge nothing
 but its fix. Never `--admin` (docs/development.md#merging).
 
 After merging a PR that touches `apps/geocoder`, `apps/places`, `apps/traffic`,
