@@ -13,23 +13,29 @@
 //! the same root are the same.
 //!
 //! A section's blocks are numbered 0..n (`Kind::Dense`) or have u64 keys in ascending order
-//! (`Kind::Keyed`, map cells for example). A directory is a row of pages of up to 512 entries,
-//! all pages but the last of one size, so where a block's entry is can be computed:
+//! (`Kind::Keyed`, map cells for example). A directory is a row of pages of [`PAGE`] entries, the
+//! last one shorter. The section table has each page's stored length, CRC and first key:
 //!
 //! ```text
-//! page              u64 offset of the first block, then per block:
-//! entry             (keyed: u64 key) u24 stored length, u32 CRC of the stored bytes
+//! page              varint offset of the first block
+//!                   per block: varint stored length
+//!                   keyed: the keys ([`put_keys`]); the first one is in the section table
+//!                   per block: u32 CRC of the stored bytes
 //! ```
+//!
+//! In memory a page is a row of entries of one size, so that a key is found by halving.
 //!
 //! A stored length of 0 says that there is no block with this key any more: in a delta pack
 //! that hides the block of the packs below it.
 
 use crate::bytes::Reader;
+#[cfg(feature = "write")]
+use crate::bytes::put_varint;
 use crate::crc::crc32;
 
-pub const MAGIC: [u8; 8] = *b"OWMPACK1";
+pub const MAGIC: [u8; 8] = *b"OWMPACK2";
 /// blocks of one directory page
-pub const PAGE: usize = 512;
+pub const PAGE: usize = 128;
 /// size of the trailer
 pub const TRAILER: usize = 32;
 /// largest stored block
@@ -51,7 +57,9 @@ pub enum Kind {
 }
 
 impl Kind {
-    pub(crate) fn entry(self) -> usize {
+    /// Bytes of an entry in memory: keyed ones start with the u64 key, then u24 stored length
+    /// and u32 CRC.
+    fn entry(self) -> usize {
         match self {
             Kind::Dense => 7,
             Kind::Keyed => 15,
@@ -62,6 +70,8 @@ impl Kind {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Section {
     pub name: String,
+    /// its place in the table
+    pub(crate) number: usize,
     /// version of what is in the blocks; its reader decides whether it knows it
     pub version: u16,
     pub codec: Codec,
@@ -70,18 +80,41 @@ pub struct Section {
     pub count: usize,
     /// a few bytes for the section's reader (sizes, small tables)
     pub meta: Vec<u8>,
-    pub(crate) dir: u64,
-    pub(crate) page_crcs: Vec<u32>,
+    pub(crate) pages: Vec<Page>,
     /// first key of each page (keyed sections)
     pub(crate) first_keys: Vec<u64>,
 }
 
+/// Where a directory page is in the file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Page {
+    pub offset: u64,
+    pub len: usize,
+    pub crc: u32,
+}
+
 impl Section {
-    /// Where a directory page is in the file.
-    pub(crate) fn page_range(&self, page: usize) -> (u64, usize) {
-        let full = 8 + PAGE * self.kind.entry();
-        let n = (self.count - page * PAGE).min(PAGE);
-        (self.dir.wrapping_add((page * full) as u64), 8 + n * self.kind.entry())
+    /// A stored directory page as [`Section::find`] reads it: u64 offset of the first block, then
+    /// the entries.
+    pub(crate) fn unpack_page(&self, page: usize, stored: &[u8]) -> Option<Vec<u8>> {
+        let n = self.count.checked_sub(page * PAGE)?.min(PAGE);
+        let mut r = Reader(stored);
+        let base = r.varint()?;
+        let lens = (0..n).map(|_| r.varint().filter(|l| *l < 1 << 24)).collect::<Option<Vec<_>>>()?;
+        let keys = match self.kind {
+            Kind::Dense => Vec::new(),
+            Kind::Keyed => take_keys(&mut r, *self.first_keys.get(page)?, n)?,
+        };
+        let mut out = Vec::with_capacity(8 + n * self.kind.entry());
+        out.extend_from_slice(&base.to_le_bytes());
+        for (i, len) in lens.into_iter().enumerate() {
+            if let Some(key) = keys.get(i) {
+                out.extend_from_slice(&key.to_le_bytes());
+            }
+            out.extend_from_slice(&len.to_le_bytes()[..3]);
+            out.extend_from_slice(r.take(4)?);
+        }
+        r.0.is_empty().then_some(out)
     }
 
     /// The page that has the key, if one can.
@@ -92,7 +125,7 @@ impl Section {
         }
     }
 
-    /// A block's place in the file and CRC, from its directory page.
+    /// A block's place in the file and CRC, from its unpacked directory page.
     pub(crate) fn find(&self, page: &[u8], key: u64) -> Option<Entry> {
         let size = self.kind.entry();
         let base = u64::from_le_bytes(page.get(..8)?.try_into().ok()?);
@@ -127,6 +160,28 @@ impl Section {
     }
 }
 
+/// Ascending keys, without the first: u8 number of zero bits all steps end with, then per key the
+/// step from the one before as a varint without those bits. (The keys of map cells end in zeros.)
+#[cfg(feature = "write")]
+pub(crate) fn put_keys(out: &mut Vec<u8>, keys: &[u64]) {
+    let steps = || keys.windows(2).map(|k| k[1] - k[0]);
+    let zeros = steps().fold(0, |a, b| a | b).trailing_zeros() % 64;
+    out.push(zeros as u8);
+    steps().for_each(|s| put_varint(out, s >> zeros));
+}
+
+fn take_keys(r: &mut Reader, first: u64, n: usize) -> Option<Vec<u64>> {
+    let zeros = u32::from(r.u8()?);
+    let mut key = first;
+    let mut keys = vec![first];
+    for _ in 1..n {
+        let step = r.varint()?;
+        key = key.checked_add(step.checked_shl(zeros).filter(|s| s >> zeros == step && step > 0)?)?;
+        keys.push(key);
+    }
+    Some(keys)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Entry {
     pub offset: u64,
@@ -140,7 +195,8 @@ pub(crate) struct Entry {
 pub struct Trailer {
     /// where the root starts
     pub root: u64,
-    pub(crate) table: u64,
+    /// where its section table starts
+    pub table: u64,
 }
 
 impl Trailer {
@@ -197,19 +253,29 @@ impl Root {
                 _ => return None,
             };
             let count = r.count()?;
-            let dir = r.varint()?;
+            let mut offset = r.varint()?;
             let len = r.count()?;
             let meta = r.take(len)?.to_vec();
             let pages = count.div_ceil(PAGE);
-            if pages > r.0.len() / 4 {
+            if pages > r.0.len() / 5 {
                 return None;
             }
-            let page_crcs = (0..pages).map(|_| r.u32()).collect::<Option<_>>()?;
+            let pages = (0..pages)
+                .map(|_| {
+                    let page = Page { offset, len: r.count()?, crc: r.u32()? };
+                    offset = offset.checked_add(page.len as u64)?;
+                    Some(page)
+                })
+                .collect::<Option<Vec<_>>>()?;
             let first_keys = match kind {
-                Kind::Dense => Vec::new(),
-                Kind::Keyed => (0..pages).map(|_| r.u64()).collect::<Option<_>>()?,
+                Kind::Keyed if !pages.is_empty() => {
+                    let first = r.u64()?;
+                    take_keys(&mut r, first, pages.len())?
+                }
+                _ => Vec::new(),
             };
-            sections.push(Section { name, version, codec, kind, count, meta, dir, page_crcs, first_keys });
+            let number = sections.len();
+            sections.push(Section { name, number, version, codec, kind, count, meta, pages, first_keys });
         }
         r.0.is_empty().then_some(Root { sections })
     }
