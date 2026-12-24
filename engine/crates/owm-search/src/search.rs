@@ -932,7 +932,8 @@ pub fn search(e: &dyn Index, p: &SearchParams) -> Answer<Vec<Hit>> {
             hits.sort_by(|a, b| b.score.total_cmp(&a.score).then(a.target.cmp(&b.target)));
         }
         // a house with the whole address: the postcode alone, which has less of it, comes after it
-        let best = hits.iter().filter(|h| rewritten.contains(&h.target)).map(|h| h.score).max_by(f64::total_cmp);
+        // (not for "1300 Wavre", where a house 1300 has the postcode for its number)
+        let best = hits.iter().filter(|_| house).filter(|h| rewritten.contains(&h.target)).map(|h| h.score).max_by(f64::total_cmp);
         if let Some(best) = best {
             for h in hits.iter_mut().filter(|h| h.score >= best) {
                 if let Target::Doc(id) = h.target {

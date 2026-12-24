@@ -6,7 +6,8 @@
  *   osmium export … -a id -f geojsonseq | node scripts/data/closed-ferries.ts cy-tr   # → w229499874 …
  *
  * A line belongs to the countries its ends are in, their waters (12 nautical miles) included. OSM may
- * have it in pieces that meet on the high seas: those count as one line.
+ * have it in pieces that meet on the high seas: those count as one line, also when a line to a third
+ * country meets them there. download.sh prints what was left out.
  */
 import { text } from "node:stream/consumers";
 import { countryAt } from "../../packages/shared/src/countries.ts";
@@ -51,7 +52,7 @@ export function closedFerries(ferries: Ferry[], pairs: string[]): number[] {
     if (all.some((a) => all.some((b) => closed.has(`${a}-${b}`))))
       out.push(...line.map((i) => (ferries[i] as Ferry).properties["@id"]));
   }
-  return out.sort((a, b) => a - b);
+  return [...new Set(out)].sort((a, b) => a - b); // (both countries' extracts have most of them)
 }
 
 if (import.meta.main) {

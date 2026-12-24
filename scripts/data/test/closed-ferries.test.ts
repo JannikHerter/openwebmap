@@ -33,6 +33,10 @@ describe("closedFerries", () => {
     expect(closedFerries(pieces, ["cy-tr"])).toEqual([1, 2]);
   });
 
+  it("names a line once that is in both countries' extracts", () => {
+    expect(closedFerries([...ferries, ...ferries], ["cy-tr"])).toEqual([1, 2]);
+  });
+
   it("leaves a line within one country alone", () => {
     expect(closedFerries([ferry(1, kyrenia, limassol)], ["cy-tr"])).toEqual([]);
   });

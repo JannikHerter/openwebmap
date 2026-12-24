@@ -146,8 +146,14 @@ What is missing to 100 % in the named streets are houses that OSM has twice unde
 The usual set (1,098 queries of all kinds) went from 93.0 to 97.0 %, its addresses from 90.8 to 98.2 %, and isn't slower.
 
 How: `numbered` and `quarters` in Türkiye's row, see [architecture.md](../architecture.md) (search). The rows apply only when their country is in the index,
-so nothing of it runs today. New for every country: "kat" and "daire" (floor, flat) are words before a flat's number.
-@@REG@@
+so they don't yet. New for every country, from today on:
+
+- "kat" and "daire" (floor, flat) are words before a flat's number. "Kat" is a floor in Croatian, Serbian and Bosnian too.
+- The letter stays in "27/D Kat:2": the house 27/D before the house 27.
+- A house found by the address in other words comes before its postcode alone, if a house number besides the postcode was typed.
+
+Do Türkiye's rules disturb the other countries once they apply? Tried with the index of the 48 countries and the rules switched on: over 9,473
+queries (all kinds in the 48 countries, and street names in two languages) every kind finds as much as main, first and among the first five.
 
 ## Street words in two languages
 

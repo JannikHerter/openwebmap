@@ -340,6 +340,7 @@ jobs:
           path: |
             data/valhalla/region.osm.pbf
             data/valhalla/region.inputs
+            data/valhalla/region.closed-ferries
           compression-level: 0
           if-no-files-found: error
           retention-days: 3
