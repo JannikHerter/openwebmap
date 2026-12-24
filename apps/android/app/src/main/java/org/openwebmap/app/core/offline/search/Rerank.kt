@@ -23,7 +23,10 @@ class View(
     val importance: Double = 0.0,
     /** the default name, the one on the map (normalized) */
     val local: String? = null,
-)
+) {
+    fun onStreet(street: String) =
+        View(name, secondary, others, old, housenumber, street, terms, countryCode, countryNames, importance, local)
+}
 
 class RerankQuery private constructor(val norm: String, val multiTerm: Boolean, val full: Boolean) {
     constructor(raw: String) : this(normPhrase(raw), raw.contains(','), raw.endsWith(' '))
@@ -117,6 +120,33 @@ private fun matchAddress(todo: StringBuilder, hn: String?, street: String?): Dou
         todo.append(byHn)
     }
     return m
+}
+
+/**
+ * How much of the query a result on a street explains, by the street's name that explains the
+ * most: a street has a name per language, and people type the one on the sign ("Gedimino pr. 16"
+ * with the app in German, where the street is Gediminas-Prospekt). The view returned has that
+ * name. (search.rs `rerank_street`)
+ */
+fun rerankStreet(q: RerankQuery, vw: View, names: Map<String, String>): Pair<Double, View> {
+    var best = rerank(q, vw) to vw
+    if (names.size < 2 && names.values.none { ';' in it }) return best
+    // (a street's other names in its own language count less, as a place's do: "Via Garibaldi" for
+    // Via Giuseppe Garibaldi isn't quite the street that is just called that)
+    val others = sortedMapOf<String, Double>()
+    for ((k, n) in names) {
+        if (k == "old") continue
+        val share = if (k == "alt" || k == "loc" || k == "reg") 0.9 else 1.0
+        for (name in n.split(';').map(::normPhrase)) {
+            if (name.isNotEmpty() && name != vw.street) others.merge(name, share, ::maxOf)
+        }
+    }
+    for ((name, share) in others) {
+        val other = vw.onStreet(name)
+        val rr = share * rerank(q, other)
+        if (rr > best.first) best = rr to other
+    }
+    return best
 }
 
 fun rerank(q: RerankQuery, r: View): Double {

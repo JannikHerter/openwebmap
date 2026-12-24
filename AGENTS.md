@@ -255,12 +255,14 @@ then every thread pays for reruns and a fix of its own.
   Don't queue them on this machine: push to your PR (a draft PR if it isn't ready) and read
   CI's result; use `core-test.sh` for `core/` while you work. Run Gradle here only to debug
   a failure CI reported or a UI test you are writing, and then only that task or test class.
-  The UI tests on the JVM are part of that job, at a phone's and a tablet's width; its
-  `android-ui-screens` artifact has the layouts: look there first. The few that need a device
-  (docs/android.md#where-a-ui-test-runs) run when `apps/android` changes: on a phone and a tablet
-  emulator on the merge train, and on main after a merge by hand; on the phone on your PR with the `ready-to-merge` label
-  ([Merging](#merging)); use the Android UI workflow's `test` input for a class or method. For the
-  map on a wide screen run both on your branch before you merge by hand
+  The UI tests on the JVM are part of that job; its `android-ui-screens` artifact has the
+  layouts: look there first. On a pull request it runs them at a phone's width only, on the merge
+  train and main at a tablet's too: after a change to a wide layout, run `--tests '*AppFlowTabletTest'`
+  of `:app:testDebugUnitTest` here (through `heavy-lock.sh`), or the train sends it back. The few that
+  need a device (docs/android.md#where-a-ui-test-runs) run when `apps/android` changes: on a phone and a
+  tablet emulator on the merge train, and on main after a merge by hand; on the phone on your PR with the
+  `ready-to-merge` label ([Merging](#merging)); use the Android UI workflow's `test` input for a class or
+  method. For the map on a wide screen run both on your branch before you merge by hand
   (`gh workflow run android-ui.yml --ref <branch>`); on a device of your own use `connected-test.sh`, always with a
   serial: without one Gradle runs on every connected device, a personal phone included. Try
   navigation with Settings → "Simulated drive". Android Auto: `docs/android.md#android-auto`.

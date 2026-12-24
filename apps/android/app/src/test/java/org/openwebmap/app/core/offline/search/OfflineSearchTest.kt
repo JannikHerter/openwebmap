@@ -96,6 +96,15 @@ class OfflineSearchTest {
     }
 
     @Test
+    fun `an address says its street's other names`() {
+        val hit = ask("/api", "q" to "Kleine Reutlinger Straße 16", marktplatz, marktplatzLat).first()
+        assertEquals("Reutlinger Straße", hit.s("street"))
+        assertEquals("16", hit.s("housenumber"))
+        assertEquals(listOf("Kleine Reutlinger Straße"), hit["street_names"]!!.jsonArray.map { it.jsonPrimitive.content })
+        assertFalse("street_names" in ask("/api", "q" to "Münzgasse 32", marktplatz, marktplatzLat).first())
+    }
+
+    @Test
     fun `finds a house whose city is not its street's by street, number and city`() {
         // search.rs `house_whose_city_is_not_its_streets`: the shop and the house next to it have
         // Rollingen as their city, the street Mersch (a hidden street of their own), and the

@@ -1312,6 +1312,39 @@ fn view(e: &dyn Index, d: &Doc, info: &Info, lang: &str) -> View {
     }
 }
 
+/// How much of the query a result on a street explains, by the street's name that explains the
+/// most: a street has a name per language, and people type the one on the sign ("Gedimino pr. 16"
+/// with the app in German, where the street is Gediminas-Prospekt). `vw.street` is that name then.
+fn rerank_street(w: &Weights, q: &rerank::Query, vw: &mut View, names: &Names) -> f64 {
+    let mut rr = rerank::rerank(w, q, vw);
+    if names.len() < 2 && !names.values().any(|n| n.contains(';')) {
+        return rr;
+    }
+    // (a street's other names in its own language count less, as a place's do: "Via Garibaldi" for
+    // Via Giuseppe Garibaldi isn't quite the street that is just called that)
+    let mut others: Vec<(String, f64)> = names
+        .iter()
+        .filter(|(k, _)| *k != "old")
+        .flat_map(|(k, n)| {
+            let share = if matches!(k.as_str(), "alt" | "loc" | "reg") { 0.9 } else { 1.0 };
+            n.split(';').map(move |n| (text::norm_phrase(n), share))
+        })
+        .filter(|(n, _)| !n.is_empty() && vw.street.as_ref() != Some(n))
+        .collect();
+    others.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.total_cmp(&a.1)));
+    others.dedup_by(|b, a| a.0 == b.0);
+    for (name, share) in others {
+        let shown = vw.street.replace(name);
+        let other = share * rerank::rerank(w, q, vw);
+        if other > rr {
+            rr = other;
+        } else {
+            vw.street = shown;
+        }
+    }
+    rr
+}
+
 fn word_set<'a>(it: impl Iterator<Item = &'a String>) -> HashSet<String> {
     let mut s = HashSet::new();
     for v in it {
@@ -1612,7 +1645,7 @@ fn score(
                         }
 
                         let (hlon, hlat) = (model::dec_coord(h.lon), model::dec_coord(h.lat));
-                        let rr = rerank::rerank(w, q, &vw);
+                        let rr = rerank_street(w, q, &mut vw, &info.n);
                         let street_name = vw.street.clone().unwrap_or_default();
                         let hkey = format!("{street_name} {}", vw.housenumber.as_deref().unwrap_or(""));
                         let (hloc, hdist) = missing.now(e.house_parts(i))?.unwrap_or_default();
@@ -1664,7 +1697,7 @@ fn score(
             _ => (lon, lat),
         };
         let other = d.kind == 8;
-        let vw = view(e, &d, &info, &p.lang);
+        let mut vw = view(e, &d, &info, &p.lang);
         // a postcode document whose postcode was typed ("97080 Würzburg", "1012 AB")
         let pc_hit = d.flags & model::F_POSTCODE != 0
             && info.n.get("default").is_some_and(|n| {
@@ -1677,7 +1710,10 @@ fn score(
         let rr = if fuzzy && corrected != ctx.words {
             typo_rerank(w, &ctx.words, &corrected, ctx.last_partial, &info.n, &ctx_words, &vw)
         } else {
-            rerank::rerank(w, q, &vw)
+            match &info.s {
+                Some(street) => rerank_street(w, q, &mut vw, street),
+                None => rerank::rerank(w, q, &vw),
+            }
         };
         let name_n = vw.local.unwrap_or_default();
         let all = m

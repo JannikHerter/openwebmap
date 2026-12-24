@@ -36,6 +36,8 @@ data class Place(
     val addr: PlaceAddr? = null,
     /** The map's default name when the displayed name is a translation. */
     val localName: String? = null,
+    /** An address's street in the other languages, only of a search result (web: `Place.streetNames`). */
+    @Transient val streetNames: List<String> = emptyList(),
     /** Only for a waypoint added by the EV planner, never part of a saved place. */
     @Transient val plannedChargingMinutes: Int = 0,
 ) {
