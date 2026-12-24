@@ -119,7 +119,12 @@ async function handle(
   try {
     answer = BACKEND.test(path)
       ? await backend(req, side)
-      : buildFile(dist, path, /\bbr\b/.test(String(req.headers["accept-encoding"] ?? "")), req.headers["if-none-match"]);
+      : buildFile(
+          dist,
+          path,
+          /\bbr\b/.test(String(req.headers["accept-encoding"] ?? "")),
+          req.headers["if-none-match"],
+        );
   } catch (e) {
     answer = { status: 502, headers: {}, body: Buffer.from(String(e)) };
   }

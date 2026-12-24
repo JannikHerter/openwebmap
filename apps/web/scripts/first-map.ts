@@ -229,10 +229,12 @@ for (const layer of layers) {
       const inside = ([x, y]: Point) =>
         x > AREA.left && x < AREA.right && y > AREA.top && y < AREA.bottom;
       if (!points.some(inside)) continue;
-      points = points.map(([x, y]) => [(x - PARENT.x * TILES) * units, (y - PARENT.y * TILES) * units]);
+      points = points.map(([x, y]) => [
+        (x - PARENT.x * TILES) * units,
+        (y - PARENT.y * TILES) * units,
+      ]);
       const seen = part.some(
-        ([x, y]) =>
-          x > SCREEN.left && x < SCREEN.right && y > SCREEN.top && y < SCREEN.bottom,
+        ([x, y]) => x > SCREEN.left && x < SCREEN.right && y > SCREEN.top && y < SCREEN.bottom,
       );
       const tolerance = (COARSE.has(name) ? 1.6 : 1.3) * (seen ? 1 : 2);
       if (type === 3) {
