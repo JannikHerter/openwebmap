@@ -148,8 +148,10 @@ class OfflineGeocoder(private val regions: SearchEngines) {
             }
         }
         if (failed == engines.size) throw NoAnswer()
+        // … and similar streets only if none has the street typed
         val typo = begun.values.none { it.strong }
-        return answer(begun.keys.toList(), sp.limit, lang) { begun.getValue(it).finish(typo) }
+        val foundStreet = begun.values.any { it.foundStreet }
+        return answer(begun.keys.toList(), sp.limit, lang) { begun.getValue(it).finish(typo, foundStreet) }
     }
 
     /**

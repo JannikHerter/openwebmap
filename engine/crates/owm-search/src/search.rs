@@ -921,12 +921,71 @@ pub fn search(e: &dyn Index, p: &SearchParams) -> Answer<Vec<Hit>> {
     // match for almost every query, and a typo search on each keystroke is the slowest thing
     // we do (Photon retries there too).
     let filtered = p.tags.iter().any(|t| t.kind != TagKind::Exclude);
-    if !strong
-        && !filtered
-        && !e.out_of_time()
-        && w.fuzzy_on > 0.0
-        && words.iter().any(|w| auto_distance(w) > 0)
-    {
+    let typos = !strong && !filtered && w.fuzzy_on > 0.0;
+    // fuzzy queries are the expensive ones: globally, in the country and in the bias cells only
+    let pools = || {
+        let mut pools = vec![Pool { country: None, cells: None, k: w.k_global }];
+        pools.extend(ctx.home.map(|cc| Pool { country: Some(cc), cells: None, k: w.k_global }));
+        // the bias cells and the finest level around the point
+        let z12 = ctx.cells.iter().skip(1).find(|c| c.z == 12);
+        let levels = ctx.cells.iter().take(1).chain(z12).take(w.fuzzy_on as usize - 1);
+        pools.extend(levels.map(|c| Pool { country: None, cells: Some(*c), k: w.k_local }));
+        pools
+    };
+    // An address with a typo ("Pfarrtsraße 19 Mariapfarr"): the house number is no word of the
+    // street, so the streets are asked for without it, and then for the house. Not when a street
+    // has the other words as typed: then it lacks the number, and a street with a similar name
+    // that has it is another address ("Neue Straße 22 Querfurt", not Neuwerkstraße 22 in Erfurt).
+    if typos && house && !found.values().any(|f| f.hn) {
+        let mut asked: Vec<&Vec<String>> = Vec::new();
+        let mut streets: HashMap<u32, Found> = HashMap::new();
+        for (_, _, rest) in &readings {
+            // ("12 a": what is found without the "a" includes what is found with it)
+            let known = asked.iter().any(|a| a.iter().all(|w| rest.contains(w)));
+            if known || asked.len() == 2 || rest.iter().all(|w| auto_distance(w) == 0) {
+                continue;
+            }
+            asked.push(rest);
+            let (mut exact, mut fuzzy) = (Vec::new(), Vec::new());
+            for word in rest {
+                match auto_distance(word) {
+                    0 => exact.push(ctx.need(word, Part::Anywhere)),
+                    max => fuzzy.push(Typo { word, max, typing: false }),
+                }
+            }
+            // with all words, else without one: that lets every street of the town in, and the
+            // query may mean something else ("Mark Schmelzer Wiesengrabeun 4", a ditch)
+            for less in 0..=usize::from(fuzzy.len() > 2) {
+                if e.out_of_time() {
+                    break;
+                }
+                let ids = e.typos(&Typos {
+                    exact: exact.clone(),
+                    words: fuzzy.clone(),
+                    required: fuzzy.len() - less,
+                    streets: true,
+                    filter: &ctx.filter,
+                    pools: pools(),
+                })?;
+                if !ids.is_empty() {
+                    add(&mut streets, ids, 1, true);
+                    break;
+                }
+            }
+        }
+        if !streets.is_empty() {
+            let mut more = score(e, p, &ctx, &q, &streets, &readings, bias.as_ref(), short, true)?.hits;
+            more.retain(|h| matches!(h.target, Target::Hn(_)) && !hits.iter().any(|x| x.target == h.target));
+            // (less than another typo loses: a house is a surer sign, and the town or the postcode
+            // alone, which has only some of the words, comes after it)
+            for h in &mut more {
+                h.score -= w.split;
+            }
+            hits.extend(more);
+            hits.sort_by(|a, b| b.score.total_cmp(&a.score).then(a.target.cmp(&b.target)));
+        }
+    }
+    if typos && !e.out_of_time() && words.iter().any(|w| auto_distance(w) > 0) {
         // short words ("de", "la") must match as typed: they are rarely typos, and an optional
         // clause with a huge posting list would make the query slow
         let (mut exact, mut fuzzy) = (Vec::new(), Vec::new());
@@ -944,17 +1003,17 @@ pub fn search(e: &dyn Index, p: &SearchParams) -> Answer<Vec<Hit>> {
         } else {
             n
         };
-        // fuzzy queries are the expensive ones: globally, in the country and in the bias cells only
-        let mut pools = vec![Pool { country: None, cells: None, k: w.k_global }];
-        pools.extend(ctx.home.map(|cc| Pool { country: Some(cc), cells: None, k: w.k_global }));
-        // the bias cells and the finest level around the point
-        let z12 = ctx.cells.iter().skip(1).find(|c| c.z == 12);
-        let levels = ctx.cells.iter().take(1).chain(z12).take(w.fuzzy_on as usize - 1);
-        pools.extend(levels.map(|c| Pool { country: None, cells: Some(*c), k: w.k_local }));
         let mut fz: HashMap<u32, Found> = HashMap::new();
         add(
             &mut fz,
-            e.typos(&Typos { exact, words: fuzzy, required, filter: &ctx.filter, pools })?,
+            e.typos(&Typos {
+                exact,
+                words: fuzzy,
+                required,
+                streets: false,
+                filter: &ctx.filter,
+                pools: pools(),
+            })?,
             1,
             false,
         );
@@ -1056,6 +1115,37 @@ fn matches(
         })
         .collect();
     (m, corrected)
+}
+
+/// How far a street found by the typo search is from the address typed: one for each letter to
+/// correct, two for a word that isn't in its name or address (also a short one that something
+/// only starts with, "b" and "Berlin" in "B 96 Berln"). None when no word is in the street's name
+/// (a short one as a whole, "Q7 24 Manheim"): that is some street of the town. None either when a
+/// longer word of the street typed is found nowhere ("Rue des Capucins 54" is not Rue des Charretiers
+/// 54): one before the number, or after it and before the town in "54 Rue des Capucins, Wiltz".
+fn slips(words: &[String], m: &[Match], numbers: &[(usize, String)], last_partial: bool) -> Option<u32> {
+    let (mut slips, mut named, mut street) = (0, false, true);
+    for (i, (word, k)) in words.iter().zip(m).enumerate() {
+        if numbers.iter().any(|(n, _)| *n == i) {
+            street &= i == 0;
+            continue;
+        }
+        let short = auto_distance(word) == 0;
+        let typing = last_partial && i + 1 == words.len();
+        if street && !short && *k == Match::None {
+            return None;
+        }
+        let number_first = numbers.iter().any(|(n, _)| *n == 0);
+        street &= !(number_first && matches!(k, Match::CtxWord | Match::CtxPrefix | Match::CtxFuzzy(_)));
+        named |= matches!(k, Match::NameWord | Match::NameFuzzy(_)) || (*k == Match::NamePrefix && !short);
+        slips += match k {
+            Match::NameFuzzy(d) | Match::CtxFuzzy(d) => u32::from(*d),
+            Match::None => 2,
+            Match::NamePrefix | Match::CtxPrefix if short && !typing => 2,
+            _ => 0,
+        };
+    }
+    named.then_some(slips)
 }
 
 /// A typo reranked as if the query had been typed right, corrected by each of the result's
@@ -1262,6 +1352,8 @@ fn score(
         tx: f64,
         rr: f64,
         sel: f64,
+        /// taken off the final score: the typos in a house's address
+        less: f64,
         /// every query word matched (word or prefix)
         all: bool,
         /// Photon's object type "other"
@@ -1427,6 +1519,18 @@ fn score(
             multi_term: q.multi_term,
             full: q.full,
         });
+        // (a house number typed is no typo of a postcode)
+        let as_named = as_named.or_else(|| {
+            (fuzzy && fl.hn && corrected != ctx.words).then(|| {
+                let mut words = corrected.clone();
+                for (n, _) in &hn_wanted {
+                    if let (Some(w), Some(typed)) = (words.get_mut(*n), ctx.words.get(*n)) {
+                        w.clone_from(typed);
+                    }
+                }
+                rerank::Query { norm: words.join(" "), multi_term: q.multi_term, full: q.full }
+            })
+        });
         let q = as_named.as_ref().unwrap_or(q);
         let qq = format!(" {} ", q.norm);
         let cov = coverage(&m, ctx.last_partial);
@@ -1439,7 +1543,9 @@ fn score(
         // an exact house number on this street: the address as its own candidate, for each
         // number typed that the street has ("Rue du 9 mai 1944 50B": 50B, not only 9), its
         // first reading the street has ("12 a": 12a, not 12 too)
-        if fl.hn && d.flags & model::F_HAS_HN != 0 {
+        let slips = if fuzzy && fl.hn { slips(&ctx.words, &m, &hn_wanted, ctx.last_partial) } else { Some(0) };
+        if let (true, Some(slips)) = (fl.hn && d.flags & model::F_HAS_HN != 0, slips) {
+            let less = w.slip * f64::from(slips);
             if let Some((first, count)) = info.h {
                 // the street's whole name is in the query: in the selection as much as a city
                 // named in it, so that "Rue de Strassen 14" isn't crowded out by the numbers 14
@@ -1527,7 +1633,9 @@ fn score(
                             sel: sel(all_words, rr, himp, hlon, hlat, false)
                                 + w.addr * w.sel_factor
                                 + street_sel
+                                - w.sel_rerank * less
                                 - w.sel_factor * border(place(&d, hlon, hlat), hlon, hlat, himp),
+                            less,
                             all: true,
                             other: false,
                             group: None,
@@ -1595,6 +1703,7 @@ fn score(
                 + if starts { w.sel_start } else { 0.0 }
                 + if rr >= 0.95 { w.sel_exact } else { 0.0 }
                 - w.sel_factor * border(place(&d, lon, lat), lon, lat, imp),
+            less: 0.0,
             all,
             other,
             group: feature_class(&info.o, &info.k)
@@ -1736,7 +1845,7 @@ fn score(
             // Photon's short queries demote objects of type "other" (POIs, land use …)
             let kind = if short && !c.other { w.short_final } else { 0.0 };
             let away = border(c.place, c.lon, c.lat, c.imp) + far_typed(c.place.0, c.rr, c.imp);
-            let s = text + c.rr + imp + loc + addr + kind + city - away - if rank >= head { 100.0 + rank as f64 } else { 0.0 };
+            let s = text + c.rr + imp + loc + addr + kind + city - away - c.less - if rank >= head { 100.0 + rank as f64 } else { 0.0 };
             let debug = p.debug.then(|| {
                 format!("score {s:.3} = text {text:.3} + rerank {:.3} + importance {imp:.4} + location {loc:.3} + address {addr} - away {:.3}; home {}; selection {:.2}", c.rr, away, home_cc.unwrap_or(""), c.sel)
             });
