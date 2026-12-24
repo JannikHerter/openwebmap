@@ -1982,8 +1982,18 @@ export async function tripTime(
   live: boolean,
   signal?: AbortSignal,
 ): Promise<number | null> {
-  const ask = [waypoints, mode, options, live, "summary", signal, undefined, []] as const;
-  const result = await request(...ask, true, false);
+  const result = await request(
+    waypoints,
+    mode,
+    options,
+    live,
+    "summary",
+    signal,
+    undefined,
+    [],
+    true,
+    false,
+  );
   return result.trip?.summary.time ?? null;
 }
 
