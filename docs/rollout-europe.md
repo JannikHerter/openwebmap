@@ -414,14 +414,14 @@ gateway 0.13 = 15.25. The server has 15.62.
 | Car route of 150–600 km | 150 / 299 ms m | 160 / 336 ms m |
 
 The server takes 2 to 4 times as long as the runner for the same request m: 2.1 times for plans, 2.4 for long bike rides, 3 to 4 for other
-routes ([how it was measured](research/2026-12-europe-one-box.md#what-the-server-would-need)). So all of Europe would take 1 to 2 of its 8 cores
-in today's busiest minute e, and 3 to 8 at five times that e (today's data: 2.6 to 5.2 e). The geocoder's factor wasn't measured.
+routes ([how it was measured](research/2026-12-europe-one-box.md#what-the-server-would-need)). So all of Europe would take 1 to 2.5 of its 8 cores
+in today's busiest minute e, and 3 to 8 at five times that e (today's data: 2.6 to 6.4 e). The geocoder's factor wasn't measured.
 
 The plans above are from before the faster search (#751, #770, #773). With it, and the feeds we may use, Europe's plans are faster than today's data
 was before: 253 / 488 ms over 30–300 km on another runner m.
 
-The server's disk answers a single read 2 to 4 times as slowly as the runner's m. With four at once it is as fast in blocks of 128 KiB m, and half
-as fast or less in single pages of 4 KiB m.
+The server's disk answers a single read 2 to 4 times as slowly as the runner's m. With four at once it is as fast in blocks of 128 KiB m, and about
+half as fast in single pages of 4 KiB m.
 
 ### Building
 
@@ -437,7 +437,8 @@ as fast or less in single pages of 4 KiB m.
 - None of these steps has run on the server, and the pull requests' data was never swapped in together. The commands of
   "Go back after step 3" weren't tried in this combination.
 - How long step 3 takes: the graph with lower bounds was never built for seven countries on this PC in one go.
-- The graph of 48 countries with lower bounds exists since 2026-12-24 (bounds 21 GB m), but it wasn't in the load test, and never on the server.
+- The graph of 48 countries with lower bounds exists since 2026-12-24 (bounds 21 GB m; graph and bounds packed 26.6 GB m, `traffic.tar`'s 2.8 come
+  on top), but it wasn't in the load test, and never on the server.
 - All of Europe ran on a runner, not on the server. How the server copes with it over days, its slower disk above all, is the open question
   ([above](#processor)).
 - Twenty countries were never served with these changes.

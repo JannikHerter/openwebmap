@@ -21,7 +21,7 @@ processor is probably fast enough too, but could be full at five times today's b
 3. **With today's limits it doesn't work** (run A): MOTIS at 2 GB reads its timetable from the disk again and again, and
    plans take up to 30 s.
 4. **The server takes two to four times as long as these runners** ([measured on 24 December](#what-the-server-would-need); this note first
-   said five to seven, which was wrong). With Europe, today's busiest minute would then take 1 to 2 of its 8 cores, five times that 3 to 8 _(estimate)_.
+   said five to seven, which was wrong). With Europe, today's busiest minute would then take 1 to 2.5 of its 8 cores, five times that 3 to 8 _(estimate)_.
    With the faster MOTIS of #751, #770 and #773 most plans are quicker than production's were before it: with Europe's data on a runner (run D), and
    with today's on the server.
 5. The gateway is killed when over a thousand requests wait, with today's data too (fixed in #746).
@@ -107,14 +107,15 @@ CPU seconds per request in production's log and in run C, and those were differe
 
 With two to four times the runner's CPU time _(estimates)_:
 
-| | Runner, cores busy | Server, of 8 |
+| | Runner, cores busy, runs C and D | Server, of 8 |
 |---|---|---|
-| today, busiest minute | 0.3 | 0.6–1.2 |
-| Europe, today's busiest minute | 0.4–0.5 | 0.8–2 |
-| today, five times that | 1.3 | 2.6–5.2 |
-| Europe, five times that | 1.6; with 42 countries' requests in run D 2.0 | 3.2–6.4; 4–8 |
+| today, busiest minute | 0.3–0.5 | 0.6–2 |
+| Europe, today's busiest minute | 0.4–0.6 | 0.8–2.4 |
+| today, five times that | 1.3–1.6 | 2.6–6.4 |
+| Europe, five times that | 1.6 | 3.2–6.4 |
+| Europe, five times that, requests from 42 countries | 1.6–2.0 | 3.2–8 |
 
-Run D's CPU (EPYC 7763) is a slower one, so its factor should be nearer to two, but none was measured on it. And the geocoder is counted with the
+Run D's numbers are the higher ones, without the load generator (C's include its 0.1). Its CPU (EPYC 7763) is a slower one, so its factor should be nearer to two, but none was measured on it. And the geocoder is counted with the
 others' factors.
 
 - **Plans, measured on the server:** asked a second time, 15 plans took 2.3 s (median, 6.7 s the slowest) with today's timetable, and 0.6 s (5.8 s) after #751, #770 and #773
@@ -126,7 +127,7 @@ What these numbers can't show is Europe's data under the server's own traffic fo
 
 ### The server's disk
 
-Random reads past the page cache on 24 December, a few seconds each, twice on the server and on a runner
+Random reads past the page cache on 24 December, a few seconds each, twice on the server and on two runners
 ([51535053098](https://github.com/JannikHerter/openwebmap/actions/runs/51535053098)):
 
 | | Server | Runner |
@@ -136,7 +137,7 @@ Random reads past the page cache on 24 December, a few seconds each, twice on th
 | 4 KiB, one after another | 0.24–0.28 ms (p50), 3,287–3,708/s | 0.13 ms, 6,349–7,539/s |
 | 4 KiB, four at a time | 8,625–14,492/s | 19,873–30,069/s |
 
-- **One read waits two to four times as long as on a runner,** but four at a time get about four times as much. In blocks of 128 KiB
+- **One read waits two to four times as long as on a runner,** but four at a time get three to four times as much. In blocks of 128 KiB
   that is 500 MB/s and more, where run C read 48. In single pages of 4 KiB, as the geocoder mostly reads, it is only 35–59 MB/s.
 - What gets slow is a request that reads thousands of blocks one after another: the first long route after a start.
 - Runners' disks differ, and the server's was measured in one minute of a quiet morning.
