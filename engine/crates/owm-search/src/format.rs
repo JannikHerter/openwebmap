@@ -1,6 +1,7 @@
 //! Photon's GeoJSON output (GeoJsonFormatter): a FeatureCollection whose features carry
 //! osm_type, osm_id, osm_key, osm_value, type, housenumber, name, local_name, street, locality, district,
-//! city, county, state, country, postcode, countrycode, extra, extent.
+//! city, county, state, country, postcode, countrycode, extra, extent. Ours beside Photon's:
+//! street_names.
 
 use serde_json::{Map, Value, json};
 
@@ -11,6 +12,23 @@ use crate::search::{Hit, Target, localized};
 fn put(m: &mut Map<String, Value>, k: &str, v: Option<&String>) {
     if let Some(v) = v {
         m.insert(k.to_string(), Value::String(v.clone()));
+    }
+}
+
+/// An address's street in the other languages (not its former names): the apps put the house whose
+/// address was typed first, and people type the name on the sign.
+fn street_names(m: &mut Map<String, Value>, street: Option<&Names>, lang: &str) {
+    let Some(names) = street else { return };
+    let shown = localized(names, lang, false).map(|s| s.as_str());
+    let others: std::collections::BTreeSet<&str> = names
+        .iter()
+        .filter(|(k, _)| *k != "old")
+        .flat_map(|(_, n)| n.split(';'))
+        .map(str::trim)
+        .filter(|n| !n.is_empty() && Some(*n) != shown)
+        .collect();
+    if !others.is_empty() {
+        m.insert("street_names".into(), json!(others));
     }
 }
 
@@ -64,6 +82,9 @@ pub fn feature(e: &dyn Index, h: &Hit, lang: &str) -> Answer<Value> {
                 put(&mut m, "local_name", local);
             }
             address(e, &mut m, &info, info.s.as_ref(), lang, (None, None))?;
+            if info.hn.is_some() {
+                street_names(&mut m, info.s.as_ref(), lang);
+            }
             put(&mut m, "postcode", info.pc.as_ref());
             m.insert("countrycode".into(), json!(info.cc));
             if !info.x.is_empty() {
@@ -89,6 +110,7 @@ pub fn feature(e: &dyn Index, h: &Hit, lang: &str) -> Answer<Value> {
             m.insert("type".into(), json!("house"));
             m.insert("housenumber".into(), json!(house.number));
             address(e, &mut m, &info, Some(&info.n), lang, e.house_parts(i)?)?;
+            street_names(&mut m, Some(&info.n), lang);
             put(&mut m, "postcode", house.postcode.as_ref().or(info.pc.as_ref()));
             m.insert("countrycode".into(), json!(info.cc));
         }
