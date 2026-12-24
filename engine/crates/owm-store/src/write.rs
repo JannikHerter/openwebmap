@@ -4,7 +4,7 @@ use std::io::{self, Write};
 
 use crate::bytes::put_varint;
 use crate::crc::crc32;
-use crate::pack::{Codec, Kind, MAX_BLOCK, MAX_STORED, PAGE, Trailer};
+use crate::pack::{Codec, Kind, MAX_BLOCK, MAX_STORED, PAGE, Trailer, put_keys};
 
 /// Directories up to this size are read together with the root.
 const INLINE_DIR: usize = 16 << 10;
@@ -16,10 +16,34 @@ struct Open {
     kind: Kind,
     meta: Vec<u8>,
     count: usize,
-    /// the directory's pages, one after the other
+    /// the directory's finished pages, one after the other, and their lengths
     dir: Vec<u8>,
+    pages: Vec<usize>,
     first_keys: Vec<u64>,
     last_key: Option<u64>,
+    /// of the page that is being filled: where its first block is, then per block
+    base: u64,
+    lens: Vec<usize>,
+    crcs: Vec<u32>,
+    keys: Vec<u64>,
+}
+
+impl Open {
+    fn end_page(&mut self) {
+        if self.lens.is_empty() {
+            return;
+        }
+        let start = self.dir.len();
+        put_varint(&mut self.dir, self.base);
+        self.lens.drain(..).for_each(|l| put_varint(&mut self.dir, l as u64));
+        if self.kind == Kind::Keyed {
+            self.first_keys.push(self.keys[0]);
+            put_keys(&mut self.dir, &self.keys);
+        }
+        self.keys.clear();
+        self.crcs.drain(..).for_each(|c| self.dir.extend_from_slice(&c.to_le_bytes()));
+        self.pages.push(self.dir.len() - start);
+    }
 }
 
 /// Writes a pack front to back.
@@ -56,8 +80,13 @@ impl<W: Write> PackWriter<W> {
             meta: Vec::new(),
             count: 0,
             dir: Vec::new(),
+            pages: Vec::new(),
             first_keys: Vec::new(),
             last_key: None,
+            base: 0,
+            lens: Vec::new(),
+            crcs: Vec::new(),
+            keys: Vec::new(),
         });
     }
 
@@ -101,18 +130,16 @@ impl<W: Write> PackWriter<W> {
         if !in_order {
             return Err(io::Error::other(format!("section {}: key {key} is out of order", s.name)));
         }
-        if s.count.is_multiple_of(PAGE) {
-            s.dir.extend_from_slice(&self.at.to_le_bytes());
-            if s.kind == Kind::Keyed {
-                s.first_keys.push(key);
-            }
+        if s.lens.is_empty() {
+            s.base = self.at;
         }
-        if s.kind == Kind::Keyed {
-            s.dir.extend_from_slice(&key.to_le_bytes());
-        }
-        s.dir.extend_from_slice(&(bytes.len() as u32).to_le_bytes()[..3]);
-        s.dir.extend_from_slice(&crc32(bytes).to_le_bytes());
+        s.lens.push(bytes.len());
+        s.crcs.push(crc32(bytes));
+        s.keys.push(key);
         s.count += 1;
+        if s.lens.len() == PAGE {
+            s.end_page();
+        }
         s.last_key = Some(key);
         self.out.write_all(bytes)?;
         self.at += bytes.len() as u64;
@@ -120,6 +147,7 @@ impl<W: Write> PackWriter<W> {
     }
 
     pub fn finish(mut self) -> io::Result<Built> {
+        self.sections.iter_mut().for_each(Open::end_page);
         // the large directories before the root, the small ones as its first part
         let mut places = Vec::new();
         let mut root_bytes = Vec::new();
@@ -145,11 +173,16 @@ impl<W: Write> PackWriter<W> {
             put_varint(table, place);
             put_varint(table, s.meta.len() as u64);
             table.extend_from_slice(&s.meta);
-            for page in s.dir.chunks(8 + PAGE * s.kind.entry()) {
+            let mut rest = &s.dir[..];
+            for len in &s.pages {
+                let (page, after) = rest.split_at(*len);
+                put_varint(table, *len as u64);
                 table.extend_from_slice(&crc32(page).to_le_bytes());
+                rest = after;
             }
-            for key in &s.first_keys {
-                table.extend_from_slice(&key.to_le_bytes());
+            if let Some(first) = s.first_keys.first() {
+                table.extend_from_slice(&first.to_le_bytes());
+                put_keys(table, &s.first_keys);
             }
         }
         let id = fnv128(&root_bytes[table_at..]);
