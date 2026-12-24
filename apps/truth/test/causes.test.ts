@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { findCauses } from "../src/causes.ts";
 import { type Check, hash, judgeTime, type Truth } from "../src/check.ts";
-import { compare, score, worstLosses } from "../src/score.ts";
+import { compare, mayReplace, score, worstLosses } from "../src/score.ts";
 
 const truth = (value: number): Truth => ({
   value,
@@ -86,24 +86,103 @@ test("an answer is only wrong outside the range the measurement can be wrong by"
   expect(judgeTime(30, truth(20))).toBe("ok");
 });
 
-test("a new engine that wins on average but loses on one kind of road is caught", () => {
-  const old = world(() => 0.2, "old");
-  const both = old.map((c, i) => {
-    const error = c.features.road === "secondary" ? 0.5 : ((i % 10) - 5) / 100;
+/** The same questions to a second engine. */
+const against = (checks: Check[], answer: (c: Check, i: number) => number | null): Check[] =>
+  checks.map((c, i) => {
+    const s = answer(c, i);
     return {
       ...c,
-      error: { ...c.error, new: error },
-      verdict: { ...c.verdict, new: error > 0.3 ? ("off" as const) : ("ok" as const) },
+      answers: { ...c.answers, new: s },
+      error: s === null ? c.error : { ...c.error, new: s / c.truth.value - 1 },
+      verdict: { ...c.verdict, new: judgeTime(s, c.truth) },
     };
   });
+const byRoad = (c: Check) => String(c.features.road);
+
+test("a road that only looks wrong once a larger cause is taken out is no cause", () => {
+  const causes = findCauses(
+    world((f) => (f.limit === 80 && f.road !== "motorway" ? 0.4 : 0)),
+    "today",
+  );
+  expect(causes.every((c) => c.bias > 0.2)).toBe(true);
+  // each wrong answer is counted once
+  expect(causes.reduce((n, c) => n + c.newlyOff, 0)).toBeLessThanOrEqual(
+    world((f) => (f.limit === 80 && f.road !== "motorway" ? 0.4 : 0)).filter(
+      (c) => c.verdict.today === "off",
+    ).length,
+  );
+});
+
+test("a new engine that wins on average but loses on one kind of road is caught", () => {
+  const both = against(
+    world(() => 0.2, "old"),
+    (c, i) => 200 * (c.features.road === "secondary" ? 1.5 : 1 + ((i % 10) - 5) / 100),
+  );
   expect(score(both, "new").typical).toBeLessThan(score(both, "old").typical);
-  const result = compare(both, "old", "new", (c) => String(c.features.road));
+  const result = compare(both, "old", "new", byRoad);
   expect(Object.fromEntries(result.map((r) => [r.group, r.result]))).toEqual({
     motorway: "better",
     primary: "better",
     secondary: "worse",
   });
+  expect(mayReplace(result)).toBe("no");
   expect(worstLosses(both, "old", "new", 3).every((c) => c.features.road === "secondary")).toBe(
     true,
   );
+});
+
+test("one repaired outlier doesn't pay for 59 new mistakes", () => {
+  const old = world(() => 0, "old").slice(0, 60);
+  const outlier = { ...old[0], answers: { old: 2400 }, error: { old: 11 } } as Check;
+  const both = against([outlier, ...old.slice(1)], (_, i) => (i ? 250 : 200));
+  expect(compare(both, "old", "new", () => "all")[0]?.result).toBe("worse");
+});
+
+test("no answer is a loss", () => {
+  const both = against(
+    world(() => 0, "old"),
+    (_, i) => (i % 5 ? 200 : null),
+  );
+  expect(score(both, "new").none).toBe(120);
+  expect(mayReplace(compare(both, "old", "new", byRoad))).toBe("no");
+});
+
+test("too few checks and too much noise decide nothing", () => {
+  const same = against(
+    world(() => 0, "old"),
+    () => 200,
+  );
+  expect(mayReplace(compare(same, "old", "new", byRoad))).toBe("yes");
+  expect(mayReplace(compare(same.slice(0, 59), "old", "new", byRoad))).toBe("not decided");
+  expect(mayReplace([])).toBe("not decided");
+  // both are wrong half of the time, each at other places: 80 of them don't tell who is better
+  const noisy = against(
+    world((f) => (f.lights === "some" ? 0.4 : 0), "old").slice(0, 80),
+    (_, i) => (i % 2 ? 280 : 200),
+  );
+  expect(mayReplace(compare(noisy, "old", "new", () => "all"))).toBe("not decided");
+});
+
+test("groups that are too small are judged together", () => {
+  const both = against(
+    world(() => 0, "old"),
+    () => 200,
+  ).slice(0, 200);
+  const groups = compare(
+    both,
+    "old",
+    "new",
+    (c) => `${byRoad(c)} ${c.features.limit} ${c.features.lights}`,
+    byRoad,
+    () => "NL",
+  );
+  expect(groups.every((g) => g.checks >= 60)).toBe(true);
+  expect(groups.some((g) => /others|all/.test(g.group))).toBe(true);
+});
+
+test("a change inside what the measurement can't tell is neither better nor worse", () => {
+  // car data is up to 30 % too fast in town: 5 % and 25 % above it are both right
+  const old = world(() => 0.25, "old").map((c) => ({ ...c, truth: { ...c.truth, high: 270 } }));
+  const both = against(old, () => 210);
+  expect(compare(both, "old", "new", () => "all")[0]?.result).toBe("same");
 });

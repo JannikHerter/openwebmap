@@ -31,6 +31,8 @@ test("two cars in front of cameras are no truth, three are", () => {
   const t = { id: camera.id, at: "2026-12-24T09:19:00Z", seconds: 100 };
   expect(isTrusted(camera, { ...t, inputs: 2 })).toBe(false);
   expect(isTrusted(camera, { ...t, inputs: 3 })).toBe(true);
+  // three cars that differ by a quarter: their mean says too little
+  expect(isTrusted(camera, { ...t, inputs: 3, spreadS: 25 })).toBe(false);
   // seven cars, one of them parked on the way: 144 s, give or take 262
   expect(times[0]).toMatchObject({ inputs: 7, spreadS: 354.15 });
   expect(isTrusted(camera, times[0] as NonNullable<(typeof times)[0]>)).toBe(false);
@@ -61,18 +63,36 @@ test("a time for another road is not judged", async () => {
     seconds: (cars.lengthM * 3.6) / 70,
     quality: 90,
   };
-  expect(await checkDrive(cars, t, { today: router(70, 1.2) })).toBeUndefined();
+  expect(await checkDrive(cars, t, { today: router(70, 1.2) })).toBe("another road");
   const check = await checkDrive(cars, t, { today: router(40), new: router(68) });
-  expect(check?.verdict).toEqual({ today: "off", new: "ok" });
-  expect(check?.features).toMatchObject({ road: "primary", limit: 80, lights: "none" });
+  if (typeof check === "string") throw new Error(check);
+  expect(check.verdict).toEqual({ today: "off", new: "ok" });
+  expect(check.features).toMatchObject({ road: "primary", limit: 80, lights: "none" });
+});
+
+test("an engine that has no answer where the other one has loses, a busy machine doesn't", async () => {
+  if (!cars) throw new Error("no fixture");
+  const t = {
+    id: cars.id,
+    at: "2026-12-24T09:19:00Z",
+    seconds: (cars.lengthM * 3.6) / 70,
+    quality: 90,
+  };
+  const check = await checkDrive(cars, t, { today: router(68), new: router(68, 1.2) });
+  if (typeof check === "string") throw new Error(check);
+  expect(check.answers.new).toBeNull();
+  expect(check.verdict).toEqual({ today: "ok", new: "off" });
+  expect(check.error).not.toHaveProperty("new");
+  const slow = { live: false, ask: () => Promise.reject(new DOMException("", "TimeoutError")) };
+  expect(await checkDrive(cars, t, { today: router(68), new: slow })).toBe("timed out");
 });
 
 test("live answers are never graded with the feeds they are made from", async () => {
   if (!cars || !loop) throw new Error("no fixture");
   const t = { at: "2026-12-24T09:19:00Z", seconds: 60, quality: 90 };
   const live = { live: router(40, 1, true) };
-  expect(await checkDrive(cars, { ...t, id: cars.id }, live)).toBeUndefined();
-  expect(await checkDrive(loop, { ...t, id: loop.id }, live)).toBeUndefined();
+  expect(await checkDrive(cars, { ...t, id: cars.id }, live)).toMatch(/live/);
+  expect(await checkDrive(loop, { ...t, id: loop.id }, live)).toMatch(/live/);
 });
 
 test("a line matched in two pieces has no time", () => {
@@ -85,4 +105,6 @@ test("a line matched in two pieces has no time", () => {
   });
   expect(parseTrace({ edges: [edge(72), edge(144)] })?.seconds).toBe(144);
   expect(parseTrace({ edges: [edge(72), edge(40)] })).toBeUndefined();
+  // the second piece may take longer than the first one did
+  expect(parseTrace({ edges: [edge(18), edge(72)] })).toBeUndefined();
 });

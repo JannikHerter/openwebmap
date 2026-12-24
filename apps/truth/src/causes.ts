@@ -6,7 +6,9 @@ export interface Cause {
   where: Record<string, string | number>;
   checks: number;
   off: number;
-  /** The common error: 0.43 = 43 % too long. */
+  /** How many of them no larger cause explains already. */
+  newlyOff: number;
+  /** The error in the median: 0.43 = 43 % too long. */
   bias: number;
   /** Share of the whole error that would go if this group's common error did. */
   explains: number;
@@ -28,7 +30,10 @@ const MIN_EXPLAINS = 0.02;
 export function findCauses(checks: Check[], engine: string, most = 8): Cause[] {
   const rows = checks
     .filter((c) => Number.isFinite(c.error[engine]))
-    .map((c) => ({ c, left: Math.log(1 + (c.error[engine] as number)) }));
+    .map((c) => {
+      const error = Math.log(1 + (c.error[engine] as number));
+      return { c, error, left: error };
+    });
   const total = rows.reduce((sum, r) => sum + Math.abs(r.left), 0);
   const groups = new Map<string, { where: Cause["where"]; rows: typeof rows }>();
   for (const row of rows) {
@@ -48,29 +53,39 @@ export function findCauses(checks: Check[], engine: string, most = 8): Cause[] {
     (g) => g.rows.length >= MIN_GROUP && g.rows.length <= MAX_SHARE * rows.length,
   );
   const causes: Cause[] = [];
+  const explained = new Set<Check>();
+  const found = new Set<unknown>();
   while (causes.length < most) {
-    let best: { group: (typeof candidates)[number]; bias: number; gain: number } | undefined;
+    let best:
+      | { group: (typeof candidates)[number]; bias: number; gain: number; score: number }
+      | undefined;
     for (const group of candidates) {
+      if (found.has(group)) continue;
       const bias = median(group.rows.map((r) => r.left));
+      // right before a larger cause was taken out of it, and only wrong since: not a cause
+      if (median(group.rows.map((r) => r.error)) / bias < 0.5) continue;
       const gain = group.rows.reduce((s, r) => s + Math.abs(r.left) - Math.abs(r.left - bias), 0);
       // the simpler description wins unless the pair explains clearly more
       const score = gain * (Object.keys(group.where).length > 1 ? 0.9 : 1);
-      if (!best || score > best.gain) best = { group, bias, gain: score };
+      if (!best || score > best.score) best = { group, bias, gain, score };
     }
     if (!best || best.gain < MIN_EXPLAINS * total) break;
     const { group, bias, gain } = best;
+    const off = group.rows.filter((r) => r.c.verdict[engine] === "off");
     causes.push({
       where: group.where,
       checks: group.rows.length,
-      off: group.rows.filter((r) => r.c.verdict[engine] === "off").length,
-      bias: Math.exp(bias) - 1,
+      off: off.length,
+      newlyOff: off.filter((r) => !explained.has(r.c)).length,
+      bias: Math.exp(median(group.rows.map((r) => r.error))) - 1,
       explains: gain / total,
-      examples: group.rows
-        .filter((r) => r.c.verdict[engine] === "off")
-        .sort((a, b) => Math.abs(a.left - bias) - Math.abs(b.left - bias))
+      examples: off
+        .toSorted((a, b) => Math.abs(a.left - bias) - Math.abs(b.left - bias))
         .slice(0, 3)
         .map((r) => r.c.id),
     });
+    found.add(group);
+    for (const r of off) explained.add(r.c);
     for (const r of group.rows) r.left -= bias;
   }
   return causes;

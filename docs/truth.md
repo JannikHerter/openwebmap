@@ -13,8 +13,10 @@ node apps/truth/src/main.ts drive --stretches reistijden_configuratie_meetlocati
 node apps/truth/src/main.ts report checks.ndjson --html scoreboard.html
 ```
 
-Ask a Valhalla of your own, never the server: 2,000 checks are 2,000 requests, two at a time.
-A second `--engine new=http://localhost:8003` asks the same questions of both.
+Ask a Valhalla of your own, never the server: `--n 1000` (the default) are 1,000 checks per way of measuring,
+and a request each, two at a time. Stretches without a check are asked too; the table at the end counts them.
+A second `--engine new=http://localhost:8003` asks the same questions of both. The first one named is the
+old one. Few cameras see enough cars in one minute: give the files of several minutes with more `--times`.
 
 ## One check
 
@@ -28,9 +30,12 @@ kinds of answers (departures, search) use the same lines, so `report` takes seve
   itself. Such a check is dropped from the report.
 - **Causes, not cases** (`src/causes.ts`). The report looks for the fact, or pair of facts, whose common error
   explains most of the total error, takes it out and looks again. "Primary roads: 35 % too long" is a
-  thing to fix, 71 wrong stretches are not.
-- **New against old** (`compare` in `src/score.ts`). Both get the same questions. The new one loses if any
-  group (country, truth, road class, limit) got worse beyond the noise. An average would hide the group that lost.
+  thing to fix, 71 wrong stretches are not. So far for driving times only. The facts are the first engine's map's.
+- **New against old** (`compare` in `src/score.ts`). Both get the same questions, and no answer counts as a
+  mistake. The new one may replace the old one only if *every* group (country, truth, road class, limit) is
+  shown to be better or about as good: with 95 % certainty at most 2 points further outside the truth's range and at
+  most 5 more wrong answers in 100. An average would hide the group that lost, and "no difference found" may only
+  mean that too few were asked: that is `not decided`. Groups under 60 checks are judged together.
 
 ## Driving times: what NDW measures
 

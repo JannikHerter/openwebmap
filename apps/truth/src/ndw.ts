@@ -7,8 +7,8 @@ import type { Truth } from "./check.ts";
  * Measured travel times of the Netherlands (NDW, CC0): `reistijden_configuratie_meetlocaties`
  * has the stretches with their lines, `reistijden_meetgegevens` one minute's times. DATEX II v3.
  *
- * The three ways to measure are what makes them a truth: our live traffic reads only the car data
- * (stretches with a normal time), never the cameras and loops.
+ * Our live traffic reads the car data and, from another file, the speeds at the loops. It never reads
+ * the cameras. Which of them may judge which engine: `checkDrive`.
  */
 export interface Stretch {
   id: string;
@@ -97,9 +97,15 @@ export function parseTime(xml: string): MeasuredTime | undefined {
   };
 }
 
+/** Student's t for 2, 3, … 10 degrees of freedom (95 %): three cars say little about their spread. */
+const T = [4.3, 3.18, 2.78, 2.57, 2.45, 2.36, 2.31, 2.26, 2.23];
+
 /** How far the mean of a few cars may be from that of all, as a share of it (95 %). */
-const cameraRange = (t: MeasuredTime) =>
-  (1.96 * (t.spreadS ?? 0)) / Math.sqrt(t.inputs ?? 1) / t.seconds;
+function cameraRange(t: MeasuredTime): number {
+  const cars = t.inputs ?? 0;
+  const factor = T[cars - 3] ?? 1.96 + 2.6 / (cars - 1);
+  return (factor * (t.spreadS ?? 0)) / Math.sqrt(cars) / t.seconds;
+}
 
 /** Good enough to call us wrong with? */
 export function isTrusted(s: Stretch, t: MeasuredTime): boolean {

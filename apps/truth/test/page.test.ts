@@ -15,6 +15,7 @@ it("shows a kind without times, and a source's name as text", () => {
         ok: 1941,
         off: 0,
         unclear: 59,
+        none: 0,
         bias: Number.NaN,
         typical: Number.NaN,
         p90: Number.NaN,

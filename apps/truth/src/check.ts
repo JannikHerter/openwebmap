@@ -11,11 +11,11 @@ export interface Check<Q = unknown, V = number> {
   place: { country: string; lon: number; lat: number };
   /** Enough to ask it again. */
   question: Q;
-  /** By engine, e.g. "today" and "new". Null: no answer. */
+  /** By engine, e.g. "today" and "new". Null: no answer, though another engine had one. */
   answers: Record<string, V | null>;
   truth: Truth<V>;
   verdict: Record<string, Verdict>;
-  /** By engine: (answer − truth) / truth for a time, metres for a place. */
+  /** By engine: (answer − truth) / truth for a time, metres for a place. Missing: no answer. */
   error: Record<string, number>;
   /** Plain facts to find causes with, e.g. road class, limit, hour. */
   features: Record<string, string | number>;
@@ -48,6 +48,18 @@ export function judgeTime(answerS: number | null, truth: Truth): Verdict {
     answerS < Math.min(low * (1 - OFF), low - OFF_S);
   if (wrong(truth.low ?? truth.value, truth.high ?? truth.value)) return "off";
   return wrong(truth.value, truth.value) ? "unclear" : "ok";
+}
+
+/**
+ * How much of an answer is a mistake for sure, 0 to 1: for a time what lies outside the truth's
+ * range (0.2: 20 % beyond it), for everything else its verdict. No answer is as bad as it gets.
+ */
+export function miss(c: Check, engine: string): number {
+  const answer = c.answers[engine];
+  if (answer === null || answer === undefined) return 1;
+  if (c.kind !== "drive-time") return { ok: 0, unclear: 0.5, off: 1 }[c.verdict[engine] ?? "off"];
+  const { value, low = value, high = value } = c.truth;
+  return Math.min(1, Math.max(0, low - answer, answer - high) / value);
 }
 
 export function median(values: readonly number[]): number {

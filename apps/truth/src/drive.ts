@@ -24,6 +24,7 @@ export interface DriveAnswer {
 export interface Engine {
   /** Answers with live traffic. */
   live: boolean;
+  /** Undefined: it has no answer. Rejects with a TimeoutError if it was too slow. */
   ask(line: Position[]): Promise<DriveAnswer | undefined>;
 }
 
@@ -80,11 +81,12 @@ export function parseTrace(json: unknown): DriveAnswer | undefined {
   const edges = (json as Trace).edges;
   const seconds = edges?.at(-1)?.end_node?.elapsed_time;
   if (!edges || !seconds) return undefined;
-  // a line that was matched in pieces: the time starts at 0 again with each
+  // A line that was matched in pieces: the time starts at 0 again with each. Otherwise it always
+  // grows by an edge's length at its speed, or more (500 Dutch stretches, 24 December 2026).
   let before = 0;
-  for (const { end_node } of edges) {
+  for (const { end_node, length, speed } of edges) {
     const at = end_node?.elapsed_time ?? before;
-    if (at < before) return undefined;
+    if (at - before < 0.9 * ((length * 3600) / speed) - 1) return undefined;
     before = at;
   }
   return {
@@ -122,25 +124,40 @@ export function featuresOf(edges: Edge[], lengthM: number): Check["features"] {
 export type DriveQuestion = { line: string; name: string };
 
 /**
- * One check per measured stretch: "how long does it take to drive this?". Undefined if the router's
- * map has another road there: a time for another road says nothing about our times.
+ * One check per measured stretch: "how long does it take to drive this?". An engine whose answer
+ * is more than 5 % longer or shorter than the stretch drove another road: that is no answer (a
+ * parallel road of the same length isn't noticed). A stretch no engine has an answer for is no check,
+ * but the reason why: it says nothing about our times. One that only some have is, or a new engine
+ * would be compared only where it works.
  */
 export async function checkDrive(
   s: Stretch,
   t: MeasuredTime,
   engines: Record<string, Engine>,
-): Promise<Check<DriveQuestion> | undefined> {
-  if (!isTrusted(s, t)) return undefined;
+): Promise<Check<DriveQuestion> | string> {
+  if (!isTrusted(s, t)) return "measured too vaguely";
   // live routes are fed with the car data and the loops: that would grade us with our own input
-  if (s.by !== "camera" && Object.values(engines).some((e) => e.live)) return undefined;
+  if (s.by !== "camera" && Object.values(engines).some((e) => e.live))
+    return "a live engine knows it";
   const names = Object.keys(engines);
-  const found = await Promise.all(names.map((n) => engines[n]?.ask(s.line)));
-  const shown = found.find((a) => a !== undefined);
-  if (!shown || found.some((a) => !a || Math.abs(a.lengthM / s.lengthM - 1) > 0.05))
-    return undefined;
+  let all: Array<DriveAnswer | undefined>;
+  try {
+    all = await Promise.all(names.map((n) => engines[n]?.ask(s.line)));
+  } catch (e) {
+    // a busy machine, not a wrong answer
+    if ((e as Error).name === "TimeoutError") return "timed out";
+    throw e;
+  }
+  const found = all.map((a) => (a && Math.abs(a.lengthM / s.lengthM - 1) <= 0.05 ? a : undefined));
+  const matched = found.filter((a) => a !== undefined);
+  const [shown] = matched;
+  if (!shown) return all.some(Boolean) ? "another road" : "no answer";
+  // the facts are the first engine's; the truth's range is the wider one if they disagree
   const features = featuresOf(shown.edges, shown.lengthM);
-  const limit = Number(features.limit);
-  const inTown = features.lights !== "none" || (limit > 0 && limit <= 50);
+  const inTown = matched.some((a) => {
+    const { lights, limit } = featuresOf(a.edges, a.lengthM);
+    return lights !== "none" || (Number(limit) > 0 && Number(limit) <= 50);
+  });
   const truth = truthOf(s, t, inTown);
   const [lon, lat] = s.line[0] as Position;
   const check: Check<DriveQuestion> = {
@@ -156,9 +173,9 @@ export async function checkDrive(
     features: { ...features, by: s.by, hour: Number(t.at.slice(11, 13)) },
   };
   names.forEach((name, i) => {
-    const seconds = (found[i] as DriveAnswer).seconds;
+    const seconds = found[i]?.seconds ?? null;
     check.answers[name] = seconds;
-    check.error[name] = seconds / truth.value - 1;
+    if (seconds !== null) check.error[name] = seconds / truth.value - 1;
     check.verdict[name] = judgeTime(seconds, truth);
   });
   return check;

@@ -7,6 +7,7 @@ export interface Report {
   to: string;
   scores: Array<Score & { country: string; kind: string; source: string; engine: string }>;
   causes: Record<string, Cause[]>;
+  compared?: { old: string; new: string; mayReplace: string };
   comparison: Comparison[];
 }
 
@@ -54,15 +55,13 @@ export function page(r: Report): string {
       (c) => `<tr><th>${Object.entries(c.where)
         .map(([k, v]) => `${esc(k)} ${esc(v)}`)
         .join(", ")}<small>${esc(engine)}</small></th>
-<td>${number(c.off)} of ${number(c.checks)}</td><td>${bias(c.bias)}</td><td>${pct(c.explains)}</td></tr>`,
+<td>${number(c.off)} of ${number(c.checks)}</td><td>${number(c.newlyOff)}</td><td>${bias(c.bias)}</td><td>${pct(c.explains)}</td></tr>`,
     ),
   );
-  const compared = r.comparison
-    .filter((c) => c.result !== "too few")
-    .map(
-      (c) => `<tr><th>${esc(c.group)}</th><td>${number(c.checks)}</td>
+  const compared = r.comparison.map(
+    (c) => `<tr><th>${esc(c.group)}</th><td>${number(c.checks)}</td>
 <td>${pct(c.old.typical)} → ${pct(c.new.typical)}</td><td>${number(c.old.off)} → ${number(c.new.off)}</td><td>${esc(c.result)}</td></tr>`,
-    );
+  );
   const table = (head: string[], body: string[]) =>
     `<div class="scroll"><table><thead><tr>${head.map((h) => `<th>${h}</th>`).join("")}</tr></thead><tbody>${body.join("\n")}</tbody></table></div>`;
   const day = (iso: string) => esc(iso.slice(0, 16).replace("T", " "));
@@ -86,8 +85,8 @@ small{display:block;color:var(--soft);font-weight:400}.wide{min-width:120px;widt
 <p>${number(checks)} answers compared with what was measured, ${day(r.from)} to ${day(r.to)} UTC. Most mistakes first.</p>
 <p class="key"><i class="right"></i>right<i class="undecided"></i>can't be decided<i class="wrong"></i>wrong</p>
 ${table(["", "", "Right", "Can't decide", "Wrong", "Off in the median", "Typical miss"], rows)}
-${causes.length ? `<h2>Why</h2><p>What the wrong answers have in common, the largest cause first.</p>${table(["Where", "Wrong", "Off in the median", "Share of all the error"], causes)}` : ""}
-${compared.length ? `<h2>New against old</h2><p>The new one may only replace the old one if no line says worse.</p>${table(["Group", "Checks", "Typical miss", "Wrong", "Result"], compared)}` : ""}
+${causes.length ? `<h2>Why</h2><p>What the wrong answers have in common, the largest cause first.</p>${table(["Where", "Wrong", "Not counted above", "Off in the median", "Share of all the error"], causes)}` : ""}
+${r.compared ? `<h2>May “${esc(r.compared.new)}” replace “${esc(r.compared.old)}”? ${esc(r.compared.mayReplace)}</h2><p>Only if every line says same or better. “Not decided” means that more checks are needed.</p>${table(["Group", "Checks", "Typical miss", "Wrong", "Result"], compared)}` : ""}
 </html>
 `;
 }
