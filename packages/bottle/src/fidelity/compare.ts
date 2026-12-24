@@ -24,10 +24,16 @@ import { type Answer, Real } from "./real.ts";
 /**
  * Asks the real Valhalla and the bottle's stand-in (world/router.ts) the same questions about
  * the same countries and tells where they differ:
- *   BOTTLE_VALHALLA=<folder> node src/fidelity/compare.ts <folder for the graphs> [seeds, e.g. 1-8]
+ *   BOTTLE_VALHALLA=<folder> node src/fidelity/compare.ts <folder for the graphs> [seeds, e.g. 1-8] [kinds]
+ * (`kinds`: a regular expression, to ask only some of the questions.)
  * Prints a table and writes every pair of answers that differ to <folder>/differences.json.
  */
-const [folder, seeds = "1-5"] = process.argv.slice(2) as [string, string?];
+const [folder, seeds = "1-5", kindsAsked = ""] = process.argv.slice(2) as [
+  string,
+  string?,
+  string?,
+];
+const asked = new RegExp(kindsAsked);
 const TAR = "/bottle/valhalla/traffic.tar";
 
 /** One side: its roads by `Edge.key`, a way to ask it and to change its speeds. */
@@ -419,6 +425,7 @@ for (let seed = from; seed <= (to as number); seed++) {
     if (missing) drives.set(JSON.stringify(missing), await freeEdges(missing));
     if (!all) continue;
     for (const question of all) {
+      if (!asked.test(question.kind)) continue;
       const { a } = await compare(question);
       // and what the web app asks about the real one's route next
       if (
@@ -475,7 +482,7 @@ for (const [group, real] of seen.real) {
   console.log(`  other type: ${types.map(([k, t]) => `${k} ${t}/${ours.get(k)}`).join(", ")}`);
 }
 writeFileSync(
-  join(folder, "differences.json"),
+  join(folder, `differences-${seeds}.json`),
   JSON.stringify(pairs.filter((p) => p.differs.length)),
 );
 const cpu = pairs.map((p) => p.real.cpuMs ?? 0);

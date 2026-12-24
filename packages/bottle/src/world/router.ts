@@ -13,6 +13,8 @@ import { type Edge, type Graph, lonLat, metres, type Spot, spotOf } from "./road
  * - live speeds count only for a trip that leaves now (`date_time.type` 0) and asks for "current";
  * - closed edges aren't used, nor can a trip start or end on one, unless `ignore_closures`;
  * - it opens `traffic.tar` when it starts and keeps that file, also when another takes its name;
+ * - a place from which less than 50 junctions can be reached (an island, a village behind a closure)
+ *   gets the nearest road elsewhere too, so a trip may begin or end far from it;
  * - its error codes (171 no road near, 442 no path, 443 no exact match).
  *
  * How true it is to the real one is measured apart (docs: packages/bottle/README.md).
@@ -128,10 +130,19 @@ export class Router {
     const stops = (body.locations as Array<{ lon: number; lat: number; radius?: number }>).map(
       ({ lon, lat, radius = 0 }) => {
         const usable = (edge: Edge) => !!cost(edge);
-        const found = this.candidates(spotOf([lon, lat]), Math.max(radius, 2000), usable);
-        const nearest = found[0];
-        if (!nearest) throw new Refusal(171, "No suitable edges near location");
-        return found.filter((c) => c.distanceM <= nearest.distanceM + Math.max(5, radius));
+        const found = this.nearest(spotOf([lon, lat]), Math.max(5, radius), usable);
+        if (!found.length) throw new Refusal(171, "No suitable edges near location");
+        // from roads that lead nowhere (an island, a village cut off) also the nearest that do
+        if (found.some((c) => this.leadsOn(c.edge, usable))) return found;
+        const main = this.nearest(
+          spotOf([lon, lat]),
+          Math.max(5, radius),
+          (edge) => usable(edge) && this.leadsOn(edge, usable),
+        );
+        return [
+          ...found,
+          ...main.map((c) => ({ ...c, extra: Math.min(c.distanceM ** 2, FAR_COST) })),
+        ];
       },
     );
     const trip = (penalty: Map<Edge, number>) => {
@@ -182,9 +193,11 @@ export class Router {
     for (const a of from)
       for (const b of to) {
         if (a.edge !== b.edge || b.along < a.along) continue;
-        const w = weight(a.edge, b.along - a.along);
-        if (w !== undefined && w < (best?.cost ?? limit))
-          best = { cost: w, steps: () => [step(a.edge, a.along, b.along, cost)] };
+        const share = weight(a.edge, b.along - a.along);
+        if (share === undefined) continue;
+        const all = share + (a.extra ?? 0) + (b.extra ?? 0);
+        if (all < (best?.cost ?? limit))
+          best = { cost: all, steps: () => [step(a.edge, a.along, b.along, cost)] };
       }
     const done = new Map<number, { cost: number; via?: Edge; start?: Candidate }>();
     const heap: Array<{ node: number; cost: number }> = [];
@@ -196,7 +209,7 @@ export class Router {
     };
     for (const a of from) {
       const w = weight(a.edge, 1 - a.along);
-      if (w !== undefined) reach(a.edge.to, w, undefined, a);
+      if (w !== undefined) reach(a.edge.to, w + (a.extra ?? 0), undefined, a);
     }
     const ends = new Map<number, Candidate[]>();
     for (const b of to) ends.set(b.edge.from, [...(ends.get(b.edge.from) ?? []), b]);
@@ -205,10 +218,12 @@ export class Router {
       if (so > (done.get(node)?.cost ?? 0)) continue;
       if (so >= (best?.cost ?? limit)) break;
       for (const b of ends.get(node) ?? []) {
-        const w = weight(b.edge, b.along);
-        if (w === undefined || so + w >= (best?.cost ?? limit)) continue;
+        const share = weight(b.edge, b.along);
+        if (share === undefined) continue;
+        const all = so + share + (b.extra ?? 0);
+        if (all >= (best?.cost ?? limit)) continue;
         best = {
-          cost: so + w,
+          cost: all,
           steps: () => {
             const steps = [step(b.edge, 0, b.along, cost)];
             for (let n = node; ; ) {
@@ -311,6 +326,26 @@ export class Router {
       if (found.some((c) => c.distanceM < ring * CELL)) break;
     }
     return found.sort((a, b) => a.distanceM - b.distanceM || a.edge.id - b.edge.id);
+  }
+
+  /** The nearest edges and those up to `more` metres farther away, however far they are. */
+  private nearest(at: Spot, more: number, usable: (edge: Edge) => boolean): Candidate[] {
+    const found = this.candidates(at, SEARCH_CUTOFF, usable);
+    const limit = (found[0]?.distanceM ?? 0) + more;
+    return found.filter((c) => c.distanceM <= limit);
+  }
+
+  /** At least 50 junctions can be reached from an edge, and it from 50 (`minimum_reachability`). */
+  private leadsOn(edge: Edge, usable: (edge: Edge) => boolean): boolean {
+    return [true, false].every((onward) => {
+      const seen = new Set([onward ? edge.to : edge.from]);
+      for (const node of seen) {
+        if (seen.size >= REACHABLE) break;
+        for (const e of this.graph.out.get(node) ?? [])
+          if (usable(onward ? e : e.opposite)) seen.add(e.to);
+      }
+      return seen.size >= REACHABLE;
+    });
   }
 
   // biome-ignore lint/suspicious/noExplicitAny: Valhalla's request
@@ -476,6 +511,8 @@ interface Candidate {
   distanceM: number;
   /** 0 = its start, 1 = its end. */
   along: number;
+  /** What it costs to begin or end here instead of nearer. */
+  extra?: number;
 }
 interface Step {
   edge: Edge;
@@ -497,6 +534,11 @@ class Refusal extends Error {
 }
 
 const CELL = 250;
+/** Valhalla's `search_cutoff` (m) and `minimum_reachability` (nodes). */
+const SEARCH_CUTOFF = 35_000;
+const REACHABLE = 50;
+/** The most Valhalla adds for a far edge (it adds the distance squared). */
+const FAR_COST = 43_200;
 const SIGMA = 4.07;
 const BETA = 3;
 /** Bikes rather take small roads. */
