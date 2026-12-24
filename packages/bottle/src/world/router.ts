@@ -388,11 +388,14 @@ export class Router {
   // biome-ignore lint/suspicious/noExplicitAny: Valhalla's request
   private locate(body: any): object[] {
     return body.locations.map(({ lon, lat, radius = 0 }: Record<string, number>) => {
-      const found = this.candidates(
+      // (the radius is no limit: with nothing in it, the nearest road however far it is)
+      const all = this.candidates(
         spotOf([lon as number, lat as number]),
-        Math.max(1, radius as number),
+        SEARCH_CUTOFF,
         (e) => e.car,
       );
+      const limit = Math.max(radius as number, (all[0]?.distanceM ?? 0) + 0.1);
+      const found = all.filter((c) => c.distanceM <= limit);
       return {
         input_lon: lon,
         input_lat: lat,
