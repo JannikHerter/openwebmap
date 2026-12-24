@@ -90,6 +90,7 @@ export function touches(files: string[], paths: string[]): boolean {
 
 interface Run {
   id: number;
+  event: string;
   path: string;
   status: string;
   conclusion: string | null;
@@ -188,14 +189,12 @@ function waitingCars(): Car[] {
       "list",
       "--repo",
       repo,
-      "--label",
-      LABEL,
       "--base",
       "main",
       "--limit",
-      "100",
+      "300",
       "--json",
-      "number,title,headRefName,headRefOid,isDraft,isCrossRepository",
+      "number,title,headRefName,headRefOid,isDraft,isCrossRepository,labels",
     ]),
   ) as {
     number: number;
@@ -204,23 +203,28 @@ function waitingCars(): Car[] {
     headRefOid: string;
     isDraft: boolean;
     isCrossRepository: boolean;
+    labels: { name: string }[];
   }[];
-  return pulls
-    .filter((pull) => !pull.isDraft && !pull.isCrossRepository)
-    .sort((a, b) => a.number - b.number)
-    .map((pull) => {
-      const statuses = api<{ context: string; description: string }[]>(
-        `commits/${pull.headRefOid}/statuses?per_page=100`,
-      );
-      const note = statuses.find((status) => status.context === STATUS)?.description ?? "";
-      return {
-        number: pull.number,
-        title: pull.title,
-        branch: pull.headRefName,
-        sha: pull.headRefOid,
-        group: /\(group ([\w-]+)\)/.exec(note)?.[1] ?? "",
-      };
-    });
+  return (
+    pulls
+      // (not `--label`: that asks GitHub's search, which knows a new label only later)
+      .filter((pull) => pull.labels.some((label) => label.name === LABEL))
+      .filter((pull) => !pull.isDraft && !pull.isCrossRepository)
+      .sort((a, b) => a.number - b.number)
+      .map((pull) => {
+        const statuses = api<{ context: string; description: string }[]>(
+          `commits/${pull.headRefOid}/statuses?per_page=100`,
+        );
+        const note = statuses.find((status) => status.context === STATUS)?.description ?? "";
+        return {
+          number: pull.number,
+          title: pull.title,
+          branch: pull.headRefName,
+          sha: pull.headRefOid,
+          group: /\(group ([\w-]+)\)/.exec(note)?.[1] ?? "",
+        };
+      })
+  );
 }
 
 /** Merges the pull requests that can go into a new train and starts its tests. */
@@ -329,6 +333,21 @@ function carsOf(head: string, base: string): Car[] {
     });
 }
 
+/**
+ * The last job of a train's test runs, `train`, starts this script, as GitHub sends no event for the end of a
+ * run that a workflow's token has started. So the run counts as over when all its other jobs are.
+ */
+function settled(run: Run | undefined): Run | undefined {
+  if (!run || run.status === "completed") return run;
+  const { jobs } = api<{ jobs: { name: string; status: string; conclusion: string | null }[] }>(
+    `actions/runs/${run.id}/jobs?per_page=100`,
+  );
+  const tests = jobs.filter((job) => job.name !== "train");
+  if (tests.length === jobs.length || tests.some((job) => job.status !== "completed")) return run;
+  const passed = tests.every((job) => ["success", "skipped"].includes(job.conclusion ?? ""));
+  return { ...run, status: "completed", conclusion: passed ? "success" : "failure" };
+}
+
 /** Looks after the train on `name`. True when it has left the track. */
 function follow(name: string, head: string, main: string): boolean {
   const base = git("merge-base", main, head);
@@ -336,7 +355,7 @@ function follow(name: string, head: string, main: string): boolean {
   const all = runsOf(head);
   const runs = testsFor(changedFiles(base, head)).map((test) => ({
     test,
-    run: lastRun(all, test),
+    run: settled(lastRun(all, test)),
   }));
   const failed = runs.find(
     ({ run }) => run?.status === "completed" && run.conclusion !== "success",
@@ -366,7 +385,13 @@ function follow(name: string, head: string, main: string): boolean {
     say(`${name} is still being tested.`);
     return false;
   } else {
-    arrive(name, head, main, base, cars);
+    arrive(
+      name,
+      head,
+      main,
+      cars,
+      runs.map(({ test }) => test),
+    );
   }
   for (const { run: test } of runs)
     if (test && test.status !== "completed")
@@ -375,35 +400,36 @@ function follow(name: string, head: string, main: string): boolean {
   return true;
 }
 
-function arrive(name: string, head: string, main: string, base: string, cars: Car[]): void {
+function arrive(name: string, head: string, main: string, cars: Car[], tests: string[]): void {
   // Main becomes the very commit that was tested. If somebody merged by hand in the meantime, the
   // pull requests are merged one by one: each has passed the required checks itself.
-  const exact = main === base && succeeds(() => git("push", "origin", `${head}:refs/heads/main`));
-  for (const car of cars) {
-    if (
-      !exact &&
-      !succeeds(() =>
-        api(
-          `pulls/${car.number}/merge`,
-          "-X",
-          "PUT",
-          "-f",
-          "merge_method=merge",
-          "-f",
-          `sha=${car.sha}`,
-        ),
-      )
-    ) {
-      takeOff(car, "GitHub couldn't merge it: does it conflict with main?");
-      continue;
-    }
-    setStatus(car, "success", `merged with ${name}`);
-  }
-  // a push with the workflow's token starts no workflow: main's images, caches and numbers
-  startTest("ci.yml", "main");
-  say(
-    `${name} has arrived: ${cars.map((car) => `#${car.number}`).join(", ")}${exact ? "" : " (one by one, main had moved)"}`,
-  );
+  const exact = succeeds(() => git("push", "origin", `${head}:refs/heads/main`));
+  if (!exact && git("ls-remote", "origin", "refs/heads/main").startsWith(main))
+    say("::warning::GitHub refused the tested commit though main hasn't moved. Why is in the log.");
+  const merge = (car: Car) =>
+    api(
+      `pulls/${car.number}/merge`,
+      "-X",
+      "PUT",
+      "-f",
+      "merge_method=merge",
+      "-f",
+      `sha=${car.sha}`,
+    );
+  const merged = cars.filter((car) => {
+    if (exact || succeeds(() => merge(car))) return true;
+    // right after another merge GitHub may still be busy with main
+    run("sleep", ["5"]);
+    return succeeds(() => merge(car));
+  });
+  // A push with the workflow's token starts no workflow: main's images, caches and numbers, and
+  // the UI tests if this isn't what the train has tested.
+  for (const test of exact ? ["ci.yml"] : tests) startTest(test, "main");
+  for (const car of cars)
+    if (merged.includes(car)) setStatus(car, "success", `merged with ${name}`);
+    else takeOff(car, "GitHub couldn't merge it: does it conflict with main?");
+  const list = merged.map((car) => `#${car.number}`).join(", ");
+  say(`${name} has arrived: ${list}${exact ? "" : " (one by one)"}`);
 }
 
 if (import.meta.main) {
@@ -423,7 +449,11 @@ if (import.meta.main) {
   const { workflow_runs } = api<{ workflow_runs: Run[] }>(
     "actions/workflows/ci.yml/runs?branch=main&status=completed&per_page=20",
   );
-  if (workflow_runs.find((run) => run.conclusion !== "cancelled")?.conclusion === "failure") {
+  // (a pull request from the branch `main` of a fork is listed here too)
+  const last = workflow_runs.find(
+    (run) => run.event !== "pull_request" && run.conclusion !== "cancelled",
+  );
+  if (last?.conclusion === "failure") {
     say("Main is red: no train departs before its fix is merged by hand.");
   } else if (free) {
     git("fetch", "--quiet", "origin", "+refs/heads/main:refs/remotes/origin/main");

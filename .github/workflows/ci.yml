@@ -326,3 +326,16 @@ jobs:
         run: |
           echo "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           scripts/ci/build-images.sh "$IMAGES" "$GITHUB_SHA" --push
+
+  # The end of a merge train's test: the train takes its next step (scripts/ci/merge-train.ts, which knows this
+  # job by its name). GitHub sends no event for a run that a workflow's token has started.
+  train:
+    if: ${{ always() && startsWith(github.ref, 'refs/heads/train/') }}
+    needs: [check, geocoder, android, images, budgets]
+    runs-on: ubuntu-26.04-arm
+    permissions:
+      actions: write
+    steps:
+      - run: gh workflow run merge-train.yml --repo "$GITHUB_REPOSITORY"
+        env:
+          GH_TOKEN: ${{ github.token }}

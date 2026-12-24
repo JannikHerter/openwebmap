@@ -62,6 +62,7 @@ interface State {
   runs: Record<string, Record<string, string | null>>;
   statuses: Record<string, string>;
   main: string;
+  jobs?: { name: string; status: string; conclusion: string | null }[];
 }
 
 let folder = "";
@@ -80,9 +81,10 @@ appendFileSync(__dirname + "/calls", args.join(" ").replaceAll(/[0-9a-f]{40}/g, 
 const answer = (x) => console.log(JSON.stringify(x));
 const runs = (sha) => Object.entries(s.runs[sha] ?? {}).map(([name, conclusion], id) => ({ id, path: ".github/workflows/" + name, status: conclusion ? "completed" : "in_progress", conclusion, html_url: "url" }));
 const path = (args[1] ?? "").replace("repos/o/r/", ""), field = (name) => args.find((a) => a.startsWith(name + "="))?.slice(name.length + 1);
-if (args[0] === "pr") answer(s.pulls.map((p) => ({ title: "t", isDraft: false, isCrossRepository: false, ...p })));
+if (args[0] === "pr") answer(s.pulls.map((p) => ({ title: "t", isDraft: false, isCrossRepository: false, labels: [{ name: "merge-train" }], ...p })));
 else if (/^commits\\//.test(path)) answer([{ context: "merge train", description: s.statuses[path.split("/")[1]] ?? "" }]);
 else if (/^actions\\/runs\\?/.test(path)) answer({ workflow_runs: runs(/head_sha=(\\w+)/.exec(path)[1]) });
+else if (/^actions\\/runs\\/.*jobs/.test(path)) answer({ jobs: s.jobs ?? [] });
 else if (/^actions\\/workflows/.test(path)) answer({ workflow_runs: [{ conclusion: s.main }] });
 else if (/^statuses\\//.test(path)) { s.statuses[path.split("/")[1]] = field("description"); writeFileSync(file, JSON.stringify(s)); }
 else if (args.includes("DELETE")) { s.pulls = s.pulls.filter((p) => p.number !== Number(path.split("/")[1])); writeFileSync(file, JSON.stringify(s)); }
@@ -170,7 +172,11 @@ it("tests two pull requests together, and main becomes the commit that was teste
 
   state.runs[tested] = { "ci.yml": "success", "web-e2e.yml": null };
   expect(step()).toEqual([]);
-  passed("ci.yml", "web-e2e.yml");
+  // the other run is over but for the job that wakes the train
+  state.jobs = [
+    { name: "web-e2e", status: "completed", conclusion: "success" },
+    { name: "train", status: "in_progress", conclusion: null },
+  ];
   // GitHub still lists the two as open: they don't go again
   expect(step()).toEqual(["workflow run ci.yml --ref main"]);
   expect(git("rev-parse", "origin/main")).toBe(tested);
