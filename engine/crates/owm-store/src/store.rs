@@ -125,6 +125,7 @@ impl Store {
     /// The ranges missed since the last call, in the order of the file. One may be on its way
     /// for another job: the host loads it once.
     pub fn take_wants(&self) -> Vec<Range> {
+        ROUND.with(|r| r.set(r.get() + 1));
         self.wants.take().into_iter().collect()
     }
 
@@ -221,7 +222,7 @@ impl Store {
         let p = packs.get(id.0 as usize).ok_or(Stop::Damaged)?;
         match &p.root {
             Some(r) => Ok(r.clone()),
-            None => Err(self.want(id, p.root_at, p.len.wrapping_sub(p.root_at) as usize, What::Root)),
+            None => { note("root", (id.0, p.root_at), (p.len - p.root_at) as usize); Err(self.want(id, p.root_at, p.len.wrapping_sub(p.root_at) as usize, What::Root)) }
         }
     }
 
@@ -243,7 +244,7 @@ impl Store {
         let near = self.packs.borrow()[id.0 as usize].near.get(&at.offset).cloned();
         match near.or_else(|| self.cached(id, at.offset)) {
             Some(bytes) => Ok(read(&bytes)),
-            None => Err(self.want(id, at.offset, at.len, What::Page(s.number, page))),
+ None => { note(&format!("pages of {}", s.name), (id.0, at.offset), at.len); Err(self.want(id, at.offset, at.len, What::Page(s.number, page))) }
         }
     }
 
@@ -303,7 +304,7 @@ impl Store {
                     return match self.cached(id, e.offset) {
                         Some(b) if !missing => Ok(Some(b)),
                         Some(_) => Err(Stop::Miss),
-                        None => Err(self.want(id, e.offset, e.len, What::Stored(codec, e.crc))),
+                        None => { note(section, (id.0, e.offset), e.len); Err(self.want(id, e.offset, e.len, What::Stored(codec, e.crc))) }
                     };
                 }
             }
@@ -348,4 +349,12 @@ pub fn merge(ranges: &[Range], gap: u64, max: usize) -> Vec<Range> {
         out.push(*r);
     }
     out
+}
+
+thread_local! {
+    pub static ROUND: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    pub static LOG: RefCell<std::collections::BTreeMap<(u32, u64), (String, usize, usize)>> = RefCell::default();
+}
+fn note(name: &str, at: (u32, u64), len: usize) {
+    LOG.with(|l| { l.borrow_mut().entry(at).or_insert_with(|| (name.to_string(), len, ROUND.with(|r| r.get()))); });
 }
