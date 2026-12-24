@@ -1,77 +1,65 @@
 name: Trial - longer walks, what they cost MOTIS
-# Not for main. trial/run.txt: the steps to run (record serial cancel load) and settings
+# Not for main
 on:
   push:
     branches: [t3/long-walks-trial]
     paths: [trial/run.txt]
-permissions: { contents: read }
+# (the timetables with France are in a draft release, which can't be read with less)
+permissions: { contents: write, actions: read }
 defaults: { run: { shell: bash } }
 env:
   MOTIS_IMAGE: localhost/openwebmap-motis:2.11.4-mmap
 jobs:
-  measure:
+  prepare:
     runs-on: ubuntu-latest
-    timeout-minutes: 180
-    # (the timetables with France are in a draft release, which can't be read with less)
-    permissions: { contents: write, actions: read }
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, fetch-depth: 0 }
+      - id: kept
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: kept.tar, lookup-only: true, key: "lw-kept-${{ hashFiles('trial/q.txt', 'trial/record.sh') }}" }
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: motis.tar, key: transit-motis-d9f952750d3b1b79f69cadf7c63d2fbf864a4ed0f85dd23b1302f6820addbf6f, fail-on-cache-miss: true } # the live server's (only the import changed since)
+      - if: steps.kept.outputs.cache-hit != 'true'
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: trial/setup.sh
+      - if: steps.kept.outputs.cache-hit != 'true'
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: trial/record.sh
+      - if: steps.kept.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: kept.tar, key: "${{ steps.kept.outputs.cache-primary-key }}" }
+  measure:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      # each part compares the services with each other on its own runner
+      matrix: { part: [serial-0, serial-1, serial-2, serial-3, load] }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false, fetch-depth: 0 }
       - uses: actions/setup-node@v7
         with: { node-version: 24 }
-      - id: motis
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with: { path: motis.tar, key: transit-motis-d9f952750d3b1b79f69cadf7c63d2fbf864a4ed0f85dd23b1302f6820addbf6f, fail-on-cache-miss: true } # the live server's (only the import changed since)
-      - id: kept
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with: { path: kept.tar, key: "lw-kept-${{ hashFiles('trial/q.txt') }}-3" }
-      - name: Data, services
-        env: { GH_TOKEN: "${{ github.token }}" }
-        run: |
-          mkdir -p w out; source <(grep -v '^#' trial/run.txt); echo "STEPS=$STEPS" >>"$GITHUB_ENV"
-          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift & sudo swapoff -a
-          docker load -qi motis.tar
-          gh release download trial-transit-countries -p with-fr.tar.zst -O - | tar -C w --zstd -x & gh release download trial-transit-countries -p rt-fr.tar -O - | tar -C w -x & wait
-          if [[ -f kept.tar ]]; then tar -xf kept.tar; fi
-          # the same timetable twice: without and with realtime (the big files are links)
-          mkdir w/rt-server; cp -al w/new w/rt-dir; rm w/rt-dir/config.yml w/rt-dir/config-rt.yml; cp w/new/config-rt.yml w/rt-dir/
-          mv w/rt w/rt-server/feeds; mv w/rt-dir w/rt; python3 -I trial/withrt.py w/rt trial/odbl-rt.json || python3 -I trial/withrt.py w/rt
-          cat w/new/config.yml | sed -n '/^limits/,$p' >out/config.txt; ls -la w/new >>out/config.txt; lscpu | grep Model | tee out/summary.txt; df -h / | tail -1
-          npm i -g pnpm@12 >/dev/null 2>&1; pnpm install --frozen-lockfile >/dev/null
-          IFS=' ' read -r -a svcs <<<"$SVCS"
-          for s in "${svcs[@]}"; do n=${s%%=*} c=${s#*=}; git worktree add -q "../lw-$n" "$c"; (cd "../lw-$n" && pnpm install --frozen-lockfile >/dev/null); list+=("$n=$(realpath "../lw-$n")"); done
-          # "before": without longer walks
-          if [[ -d ../lw-before ]]; then sed -i 's/const quick = params.get("numItineraries") === "1";/const quick = true;/' ../lw-before/apps/transit/src/plan.ts; grep -c 'const quick = true' ../lw-before/apps/transit/src/plan.ts; fi
-          echo "LIST=${list[*]}" >>"$GITHUB_ENV"
-          docker network create n >/dev/null
-          docker run -d --name transit --network n -v "$PWD/trial:/t:ro" -v "$PWD/w/rt-server:/w:ro" python:3-alpine python3 -I /t/rt.py serve /w/feeds 8096 >/dev/null
-          echo +io | sudo tee /sys/fs/cgroup/cgroup.subtree_control /sys/fs/cgroup/system.slice/cgroup.subtree_control >/dev/null
-      - name: Questions, and Valhalla's answers to them
-        if: steps.kept.outputs.cache-hit != 'true'
-        env: { GH_TOKEN: "${{ github.token }}" }
-        run: |
-          sudo apt-get install -y -qq libarchive-tools >/dev/null
-          node trial/run.ts questions
-          id="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/51412351388/artifacts?name=part-routing" --jq '.artifacts[0].id')"
-          mkdir -p "$RUNNER_TEMP/in"; gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" | bsdtar -xf - -C "$RUNNER_TEMP/in"
-          ls -la "$RUNNER_TEMP/in"; scripts/bench/stack/run.sh data "$RUNNER_TEMP/in"
-          v=; for c in $(git rev-list --first-parent 14aec7ec5); do if docker manifest inspect "ghcr.io/jannikherter/openwebmap/valhalla:$c" >/dev/null 2>&1; then v=$c; break; fi; done
-          export OWM_VERSION=$v OWM_IMAGES=ghcr.io/jannikherter/openwebmap; mkdir -p data/traffic data/tiles
-          docker compose -f infra/docker-compose.yml -f infra/compose.16gb.yml -f infra/compose.images.yml up -d --no-build --no-deps --quiet-pull valhalla 2>&1 | tail -3
-          scripts/dev/wait-http.sh http://127.0.0.1:8002/status --timeout 300 || { docker logs --tail 30 openwebmap-valhalla-1; exit 1; }
-          LIST_="$LIST"; SVCS="${LIST_}" node trial/run.ts record
-          docker rm -f openwebmap-valhalla-1 explore >/dev/null; sudo rm -rf data/valhalla
-          tar -cf kept.tar w/valhalla-answers out/questions.json
-      - if: steps.kept.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with: { path: kept.tar, key: "${{ steps.kept.outputs.cache-primary-key }}" }
-      - name: Measure
-        run: |
-          rm -f kept.tar motis.tar; source <(grep -v '^#' trial/run.txt | sed 's/^/export /'); export SVCS="$LIST"
-          for s in $STEPS; do echo "== $s"; if [[ $s == cancel ]]; then zcat out/motis.jsonl.gz | python3 -I trial/heavy.py serial >out/heavy.json; fi; node trial/run.ts "$s"; done
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: kept.tar, key: "lw-kept-${{ hashFiles('trial/q.txt', 'trial/record.sh') }}", fail-on-cache-miss: true }
+      - env: { GH_TOKEN: "${{ github.token }}" }
+        run: trial/setup.sh
+      - run: |
+          case ${{ matrix.part }} in
+            load) node trial/run.ts load ;;
+            *) SHARD=${PART#serial-} node trial/run.ts serial; zcat out/motis.jsonl.gz | python3 -I trial/heavy.py >out/heavy.json; node trial/run.ts cancel ;;
+          esac
+        env: { PART: "${{ matrix.part }}" }
       - if: ${{ !cancelled() }}
-        run: rm -f out/heavy.json; cat out/summary.txt | cut -c1-1500 | head -c 900000 | sed 's/^/    /' >>"$GITHUB_STEP_SUMMARY"
+        run: rm -f out/heavy.json; cut -c1-1500 out/summary.txt | sed 's/^/    /' >>"$GITHUB_STEP_SUMMARY"
       # answers to a few hundred questions, no timetable
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with: { name: lw, path: out, retention-days: 1 }
+        with: { name: "lw-${{ matrix.part }}", path: out, retention-days: 1 }

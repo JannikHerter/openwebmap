@@ -1,4 +1,3 @@
-# 2
-STEPS="serial cancel load"
+# 3
 SVCS="main=14aec7ec5 new=9b9dc0f0a before=14aec7ec5"
 GB=2g

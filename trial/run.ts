@@ -27,7 +27,8 @@ async function questions() {
     { id: "known-4", from: [48.2349, 9.4022], to: [52.525, 13.369], time: "2027-01-03T08:00:00Z", arriveBy: false },
   ];
   // villages: a point with a few stops within 2 km, to near a stop 8 to 40 km away
-  const boxes: Array<[string, number, number, number, number, number]> = [["de", 47.7, 53.9, 7.0, 13.5, 110], ["fr", 43.5, 50.3, -0.5, 6.8, 50], ["ch", 46.4, 47.6, 6.9, 9.3, 12], ["nl", 51.5, 53.2, 5.0, 6.7, 12], ["cz", 49.0, 50.4, 13.5, 17.5, 16]];
+  const few = !!process.env.LOCAL;
+  const boxes: Array<[string, number, number, number, number, number]> = few ? [["de", 47.7, 49.9, 8.0, 10.5, 3]] : [["de", 47.7, 53.9, 7.0, 13.5, 110], ["fr", 43.5, 50.3, -0.5, 6.8, 50], ["ch", 46.4, 47.6, 6.9, 9.3, 12], ["nl", 51.5, 53.2, 5.0, 6.7, 12], ["cz", 49.0, 50.4, 13.5, 17.5, 16]];
   for (const [c, s, n, w, e, count] of boxes)
     for (let i = 0; i < count; ) {
       const p: [number, number] = [s + rand() * (n - s), w + rand() * (e - w)];
@@ -40,8 +41,8 @@ async function questions() {
       out.push({ id: `village-${c}-${i}`, from: p, to: move([t.lat, t.lon], rand() * 600, rand() * 7), time: when(), arriveBy: rand() < 0.25, page: i % 4 === 0 });
     }
   const cities: Array<[string, number, number, number]> = [["berlin", 52.52, 13.4, 9000], ["hamburg", 53.55, 10.0, 7000], ["muenchen", 48.14, 11.57, 7000], ["koeln", 50.94, 6.95, 6000], ["frankfurt", 50.11, 8.68, 5500], ["stuttgart", 48.78, 9.18, 5000], ["leipzig", 51.34, 12.37, 5000], ["nuernberg", 49.45, 11.08, 4500], ["amsterdam", 52.37, 4.89, 5500], ["rotterdam", 51.92, 4.48, 5000], ["zuerich", 47.37, 8.54, 4500], ["praha", 50.08, 14.43, 6000], ["marseille", 43.3, 5.39, 5000], ["lille", 50.63, 3.06, 4500], ["bordeaux", 44.84, -0.58, 5000], ["nantes", 47.22, -1.55, 4500]];
-  for (const [c, lat, lon, r] of cities)
-    for (let i = 1; i <= 7; ) {
+  for (const [c, lat, lon, r] of few ? cities.slice(3, 4) : cities)
+    for (let i = 1; i <= (few ? 2 : 7); ) {
       const a = move([lat, lon], Math.sqrt(rand()) * r, rand() * 7), b = move([lat, lon], Math.sqrt(rand()) * r, rand() * 7);
       if (dist(a, b) < 1800) continue;
       out.push({ id: `big-${c}-${i}`, from: a, to: b, time: when(), arriveBy: rand() < 0.25, page: i === 1 });
@@ -52,7 +53,7 @@ async function questions() {
   for (const l of readFileSync("trial/q.txt", "utf8").trim().split("\n")) {
     const [s, a, b, c, d, t, arr] = l.split(" ") as string[];
     n[s!] = (n[s!] ?? 0) + 1;
-    if (n[s!]! > (s!.startsWith("in") ? 25 : 45)) continue;
+    if (n[s!]! > (few ? 0 : s!.startsWith("in") ? 25 : 45)) continue;
     let time = Number(t);
     while (time > 1799179200) time -= 604800;
     out.push({ id: `${s}-${n[s!]}`, from: [Number(a), Number(b)], to: [Number(c), Number(d)], time: new Date(time * 1000).toISOString(), arriveBy: arr === "1" });
@@ -83,7 +84,8 @@ async function record() {
 async function serial() {
   delete dirs.before;
   const only = process.env.ONLY ? new RegExp(process.env.ONLY) : undefined;
-  const qs = load().filter((q) => !only || only.test(q.id));
+  const shard = process.env.SHARD;
+  const qs = load().filter((q, i) => (!only || only.test(q.id)) && (shard === undefined || i % 4 === Number(shard)));
   valhallaProxy(18300);
   const cg = await motis("one", "w/new", 18200, "6g");
   const names = Object.keys(dirs);
@@ -148,7 +150,7 @@ function report(res: any[], log: Asked[], names: string[]) {
 
 /** Does a search that nobody waits for any more go on? */
 async function cancel() {
-  const cg = cgroup("one"); const cpu = () => Number(/usage_usec (\d+)/.exec(readFileSync(`${cg}/cpu.stat`, "utf8"))?.[1]) / 1000;
+  const cg = process.env.LOCAL ?? cgroup("one"); const cpu = () => Number(/usage_usec (\d+)/.exec(readFileSync(`${cg}/cpu.stat`, "utf8"))?.[1]) / 1000;
   const asked = readFileSync("out/heavy.json", "utf8").trim().split("\n").map((l) => JSON.parse(l));
   for (const h of asked) {
     const body = JSON.stringify({ fromOffsets: h.from, toOffsets: h.to });
@@ -169,13 +171,13 @@ async function loadTest() {
   valhallaProxy(18300);
   const qs = load(); const rand = mulberry(3); const mix = qs.map((q) => [rand(), q] as const).sort((a, b) => a[0] - b[0]).map((x) => x[1]);
   const gb = process.env.GB ?? "2g"; const clients = Number(process.env.CLIENTS ?? 4);
-  sh(`docker rm -f one explore >/dev/null 2>&1 || true`);
+  if (!process.env.LOCAL) sh(`docker rm -f one explore >/dev/null 2>&1 || true`);
   const names = Object.keys(dirs);
   for (const [i, n] of names.entries()) {
     const cg = await motis("busy", "w/rt", 18200, gb);
     const proxy = new MotisProxy(n, 18220 + i, () => 18200, false);
     const p = await service(`${n}-load`, dirs[n]!, 18420 + i, 18220 + i, 18300);
-    await sleep(130_000); // two rounds of realtime
+    await sleep(process.env.LOCAL ? 100 : 130_000); // two rounds of realtime
     const cpu = () => Number(/usage_usec (\d+)/.exec(readFileSync(`${cg}/cpu.stat`, "utf8"))?.[1]) / 1e6;
     const c0 = cpu(), t0 = performance.now(); const ms: Record<string, number[]> = {}; let errors = 0, k = 0, rss = 0;
     const watch = setInterval(() => { try { rss = Math.max(rss, Number(/VmRSS:\s+(\d+)/.exec(readFileSync(`/proc/${p.pid}/status`, "utf8"))?.[1]) / 1024); } catch {} }, 200);

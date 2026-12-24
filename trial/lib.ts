@@ -56,7 +56,9 @@ export interface Asked { q: string; svc: string; far: boolean; ms: number; cpu: 
 export class MotisProxy {
   q = ""; log: Asked[] = []; keep?: string; cg = "";
   private turn: Promise<unknown> = Promise.resolve();
-  constructor(readonly svc: string, port: number, readonly upstream: () => number, readonly serial: boolean) {
+  readonly svc: string; readonly upstream: () => number; readonly serial: boolean;
+  constructor(svc: string, port: number, upstream: () => number, serial: boolean) {
+    this.svc = svc; this.upstream = upstream; this.serial = serial;
     createServer(async (req, res) => {
       const c: Buffer[] = [];
       for await (const d of req) c.push(d as Buffer);
@@ -95,6 +97,7 @@ export function memory(cg: string) {
 }
 /** A MOTIS of its own, with nothing in the file cache. */
 export async function motis(name: string, dir: string, port: number, gb: string, cpus = 3) {
+  if (process.env.LOCAL) return process.env.LOCAL; // a try on another machine: a tunnel on the port, and a made up cgroup
   sh(`docker rm -f ${name} >/dev/null 2>&1 || true; sync; echo 3 | sudo tee /proc/sys/vm/drop_caches >/dev/null`);
   sh(`docker run -d --name ${name} --network n --cpus ${cpus} --memory ${gb} --memory-swap ${gb} -v "$PWD/${dir}:/data" -p 127.0.0.1:${port}:8080 localhost/openwebmap-motis:2.11.4-mmap /motis server -d /data`);
   for (let i = 0; ; i++) {
