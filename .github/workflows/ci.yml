@@ -82,7 +82,8 @@ jobs:
         with:
           fetch-depth: 2
       - id: changed
-        run: scripts/ci/skip-unchanged.sh apps/geocoder engine
+        # (engine/tools/map-pack builds on apps/tiles)
+        run: scripts/ci/skip-unchanged.sh apps/geocoder engine apps/tiles
         env:
           PASSED: geocoder
           GH_TOKEN: ${{ github.token }}
