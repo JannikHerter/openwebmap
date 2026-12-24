@@ -1,3 +1,4 @@
+import type { AskTime } from "@openwebmap/shared/ask";
 import { describe, expect, it } from "vitest";
 import { Engine } from "../src/engine.ts";
 import {
@@ -185,6 +186,20 @@ describe("indoors and in season", () => {
     expect(openThen("Mo-Su 18:00-02:00", { day: "today" }, now, HERE, DE).hours).toBe(
       "18:00–02:00",
     );
+  });
+
+  it("gives the night to the day it begins on, whatever the next day's rule says", () => {
+    const at = (hours: string, day: "mo" | "tu" | "th" | "fr", time: Partial<AskTime>) =>
+      openThen(hours, { day, ...time }, now, HERE, DE);
+    const bar = "Tu-Th 18:00-01:00; Fr-Sa 18:00-02:00";
+    expect(at(bar, "th", { until: "01:00" })).toEqual({ verdict: "yes", hours: "18:00–01:00" });
+    expect(at(bar, "th", { until: "02:00" }).verdict).toBe("no");
+    expect(at("Fr 17:00-02:00; Sa 17:00-24:00", "fr", {}).hours).toBe("17:00–02:00");
+    expect(at("Mo-Su 18:00-02:00; Tu off", "mo", { until: "02:00" }).verdict).toBe("yes");
+    // Tuesday's night there wasn't: nobody is there on Wednesday at one
+    expect(at("Mo-Su 18:00-02:00; Tu off", "tu", {}).verdict).toBe("no");
+    expect(at("Mo-Su 18:00-05:00; Fr 18:00-22:00", "fr", { until: "01:00" }).verdict).toBe("no");
+    expect(at("Mo-Th 00:00-24:00; Fr 00:00-20:00", "th", { until: "02:00" }).verdict).toBe("yes");
   });
 
   it("shows no hours for a remark, and says when nobody knows the end", () => {

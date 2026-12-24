@@ -22,6 +22,7 @@ const at = (day: Date, clock: string) => {
 };
 const plusDays = (day: Date, n: number) =>
   new Date(day.getFullYear(), day.getMonth(), day.getDate() + n);
+const earlier = (a: Date, b: Date) => (a.getTime() < b.getTime() ? a : b);
 const later = (a: Date, b: Date) => (a.getTime() < b.getTime() ? b : a);
 const plusMinutes = (d: Date, n: number) => new Date(d.getTime() + n * 60_000);
 
@@ -219,6 +220,69 @@ export function openThen(
   return said;
 }
 
+type Interval = [from: Date, to: Date, vague: boolean, remark: string | undefined];
+/** "18:00-02:00", "18:00-26:00", "20:00+" */
+const PAST_MIDNIGHT = (value: string) =>
+  [...value.matchAll(/(\d\d):(\d\d)\s*(?:-\s*(\d\d):(\d\d)|\+)/g)].some(
+    ([, h, m, toH, toM]) => !toH || `${toH}${toM}` <= `${h}${m}` || `${toH}${toM}` > "2400",
+  );
+
+/**
+ * "Fr 18:00-02:00; Sa 18:00-02:00": the night belongs to the day it begins on. For the library a
+ * day with a rule of its own begins at midnight, so that Friday's guests would have to go at
+ * twelve, and after "Mo-Su 18:00-02:00; Tu off" the bar opens on Wednesday at midnight.
+ */
+function nightsOf(
+  oh: OpeningHours,
+  value: string,
+  from: Date,
+  to: Date,
+  read: (rule: string) => OpeningHours | undefined,
+): Interval[] {
+  const found = oh.getOpenIntervals(from, to) as Interval[];
+  if (!/[;,|]/.test(value) || !PAST_MIDNIGHT(value)) return found;
+  let out = found;
+  for (let night = plusDays(from, 1); night < to; night = plusDays(night, 1)) {
+    const [before, behind] = [plusMinutes(night, -1), plusMinutes(night, 1)];
+    /** The hours over this midnight as the rule alone has them that holds at `at`. */
+    const alone = (at: Date): Interval | undefined => {
+      const rule = oh.getMatchingRule(at);
+      if (rule === undefined) return undefined;
+      const text = oh.prettifyValue({ rule_index: rule } as Parameters<
+        OpeningHours["prettifyValue"]
+      >[0]);
+      const hours = read(text)?.getOpenIntervals(plusMinutes(night, -12 * 60), at12(night));
+      return (hours as Interval[] | undefined)?.find(([a, b]) => a <= before && b >= behind);
+    };
+    const evening = out.find(([a, b]) => a <= before && b >= night);
+    const morning = out.find(([a, b]) => a <= night && b >= behind);
+    if (!evening && !morning) continue;
+    const same = oh.getMatchingRule(before) === oh.getMatchingRule(behind);
+    if (evening && morning && same) continue;
+    // the evening goes on, and a night isn't opened by an evening there wasn't
+    const until = (evening && alone(before)?.[1]) ?? night;
+    const stray = morning && alone(behind)?.[1];
+    out = out.flatMap((i): Interval[] => {
+      const parts: Interval[] = [];
+      if (i[0] < night) parts.push([i[0], earlier(i[1], night), i[2], i[3]]);
+      const from = later(i[0], i === morning && stray ? later(stray, until) : until);
+      if (i === evening && until > night) parts.push([night, until, i[2], i[3]]);
+      if (i[1] > from) parts.push([from, i[1], i[2], i[3]]);
+      return parts;
+    });
+    // (what goes on without a break is one)
+    out = out.reduce<Interval[]>((all, i) => {
+      const last = all.at(-1);
+      if (last && last[2] === i[2] && last[3] === i[3] && +last[1] === +i[0])
+        all[all.length - 1] = [last[0], i[1], i[2], i[3]];
+      else all.push(i);
+      return all;
+    }, []);
+  }
+  return out;
+}
+const at12 = (day: Date) => at(day, "12:00");
+
 function openIn(
   value: string,
   time: AskTime,
@@ -235,14 +299,14 @@ function openIn(
     const day = plusDays(span.from, span.from.getHours() < DAY_ENDS_H ? -1 : 0);
     let intervals: Array<{ from: Date; to: Date; vague: boolean; openEnd: boolean }>;
     try {
-      intervals = oh
-        .getOpenIntervals(day, at(plusDays(day, 1), "12:00"))
-        .map(([from, to, vague, remark]) => ({
-          from,
-          to,
-          vague: !!vague || ONLY_BY.test(remark ?? ""),
-          openEnd: !!vague && OPEN_END.test(remark ?? ""),
-        }));
+      intervals = nightsOf(oh, value, day, at12(plusDays(day, 1)), (rule) =>
+        parse(rule, place.lon, place.lat, holidays),
+      ).map(([from, to, vague, remark]) => ({
+        from,
+        to,
+        vague: !!vague || ONLY_BY.test(remark ?? ""),
+        openEnd: !!vague && OPEN_END.test(remark ?? ""),
+      }));
     } catch {
       // (school holidays of a country the library has none for: it logs an error each time)
       parsed.set(keyOf(value, place.lon, place.lat, holidays), undefined);

@@ -57,7 +57,7 @@ const FRENCH = new RegExp(
 );
 /** Behind a bare "at seven": not "from one bakery", "for seven people", "at Seven Dials". */
 const GOES_ON =
-  /^\s*(?:$|[,;.!?)]|(?:on|in|op|om|bij|by|within|close|nearby|around|or|oder|of|für|voor|pour|vanavond|vanmiddag|vanochtend|vanmorgen|tonight|tomorrow|today|and|near|with|for|at|am|im|heute|morgen|abends?|morgens|nachmittags|und|mit|vandaag|en|met|'s|ce|demain|\p{L}+(?:day|tag|dag|di))(?!\p{L}))/iu;
+  /^\s*(?:$|[,;.!?)]|(?:on|in|op|om|bij|by|within|close|nearby|around|or|oder|of(?! (?:the|these|those|my|our|your|its?)(?!\p{L}))|für|voor|pour|vanavond|vanmiddag|vanochtend|vanmorgen|tonight|tomorrow|today|and|near|with|for|at|am|im|heute|morgen|abends?|morgens|nachmittags|und|mit|vandaag|en|met|'s|ce|demain|\p{L}+(?:day|tag|dag|di))(?!\p{L}))/iu;
 /** Says which seven: "dinner", "Abend", "breakfast". */
 const WHICH =
   /abend|morgens|früh|vormittag|nachmittag|avond|ochtend|middag|evening|tonight|night|morning|afternoon|dinner|breakfast|brunch|lunch|mittag|ontbijt|déjeuner|d[îi]ner|soir|matin|midi/iu;
@@ -73,6 +73,9 @@ const MINUTES = /\d+[\s-]*min|stunde|hour|\d\s*h(?!\p{L})/iu;
 const FROM_THERE =
   /(?<!\p{L})(vo[nm] (?:der |dem )?)(\p{Lu}[\p{L}-]+)(?: aus)? (?:gut |leicht )?(?:zu fu(?:ß|ss)|fu(?:ß|ss)läufig) (?:gut |leicht )?(?:erreichbar|zu erreichen)(?!\p{L})/giu;
 const FREE_OF = /(?<!\p{L})(dog|child|kid|music|smoke)s?-free(?!\p{L})/giu;
+
+const LESS_THAN =
+  /(?<!\p{L})[àa] moins (?:de |d['’])(?:une|deux|trois|\d+)(?: ?h| heures?)(?![\p{L}\d])(?!\s+(?:en|à|a) )/iu;
 
 export interface Spoken {
   text: string;
@@ -135,7 +138,19 @@ export function spokenOut(question: string): Spoken {
     return `${lead} ${ours}`;
   };
   // ("rond een uur of acht")
-  let text = question
+  const french = question
+    .replace(/((?:avec|sert|servent|ont|a|vend) )du café(?!\p{L})/iu, (_all, front: string) => {
+      said.push(["coffee", "du café"]);
+      return `${front}coffee`;
+    })
+    // "un zoo à moins de 2h" (but "… en train" is read)
+    .replace(LESS_THAN, (all: string) => {
+      unsure.push(all.trim());
+      return " , ";
+    });
+  let text = french
+    // "Bäcker, bei dem es Kaffee gibt"
+    .replace(/(?<!\p{L})bei (?:dem|der|denen) (?=(?:man|es|ich|wir)(?!\p{L}))/giu, "wo ")
     .replace(/(?<!\p{L})een uur of (?=\p{L}|\d)/giu, "")
     .replace(/(minutes?|hours?)['’]s?(?= walk| drive| ride)/giu, "$1")
     .replace(FROM_THERE, ", fußläufig erreichbar $1$2 ,")

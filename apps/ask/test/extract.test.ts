@@ -3,7 +3,7 @@ import type { Doc } from "../src/crawl/site.ts";
 import { quoteOf } from "../src/engine.ts";
 import { extractHours, UNCLEAR } from "../src/extract/hours.ts";
 import { extractJsonLd } from "../src/extract/jsonld.ts";
-import { postcodes, signs, speaksOf, townsIn, trust } from "../src/extract/match.ts";
+import { postcodes, signs, speaksOf, townsIn, trust, wordsIn } from "../src/extract/match.ts";
 import { dishWords, everyday, mentions } from "../src/extract/mentions.ts";
 import { extractMenu, mains, outdated } from "../src/extract/menu.ts";
 import { type PageReading, verified } from "../src/extract/model.ts";
@@ -801,6 +801,7 @@ describe("whose website is it", () => {
   it("takes no menu and no car park of a branch in another town", () => {
     const towns = new Set(townsIn("Marktplatz 1, 88400 Biberach, und 73230 Kirchheim"));
     expect([...towns]).toEqual(["biberach", "kirchheim"]);
+    expect(wordsIn("Bei uns essen, hotel-biberach.example")).toEqual(["essen"]);
     const home = doc("Hirsch, Lange Straße 7, 89073 Ulm");
     const menu = [
       "Speisekarte",
@@ -825,6 +826,18 @@ describe("whose website is it", () => {
     const parking = "100 m vom Bahnhof Biberach: 109 Zimmer, hoteleigene Tiefgarage";
     expect(read("https://hirsch.example/", parking)[0]).toBe(0);
     expect(read("https://hirsch.example/", parking.replace(" Biberach", ""))[0]).toBe(1);
+  });
+
+  it("takes the warm kitchen's end, and a day with a stray blank", () => {
+    const table = "Öffnungszeiten\nDienstag bis Sonntag 11-23 Uhr\n";
+    const said = "Warme Küche täglich 12-20:30 Uhr und die kalte Küche bis 21:30 Uhr";
+    expect(hours(table + said).kitchen).toMatch(/12:00-20:30/);
+    expect(hours(table + said).kitchen).not.toMatch(/21:30/);
+    expect(hours("Öffnungszeiten\nDi . bis Do. 16:00 bis 24:00\nFr. 18-23 Uhr").hours).toBe(
+      "Tu-Th 16:00-24:00; Fr 18:00-23:00",
+    );
+    const fare = "Öffnungszeiten\nRegionale Küche mit internationalen Einflüssen.\nMo-Sa 11-23 Uhr";
+    expect(hours(fare).kitchen).toBeUndefined();
   });
 
   it("keeps hours of a shared site to the place whose page it is", () => {

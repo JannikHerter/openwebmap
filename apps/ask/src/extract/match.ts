@@ -81,6 +81,13 @@ export function postcodes(text: string): Set<string> {
   return out;
 }
 
+/**
+ * What is a word as well: "Essen", "Singen", where a text has it in small letters. Not in an
+ * address ("hotel-biberach").
+ */
+export const wordsIn = (text: string) =>
+  (text.match(/(?<=\p{L},? )\p{Ll}{5,}(?=[ ,.])/gu) ?? []).map(fold);
+
 /** The towns of the addresses in a text, folded: "88400 Biberach". */
 export function townsIn(text: string): string[] {
   return [...text.matchAll(/(?<![\d.,-])\d{5}\s+(\p{Lu}\p{Ll}{4,})(?![\p{L}-])/gu)].map((m) =>
@@ -154,9 +161,13 @@ function hasTown(address: string, city: string): boolean {
 export function isBranch(place: Place, near: Near = {}): boolean {
   const link = place.tags.website ?? place.tags["contact:website"] ?? "";
   const city = place.tags["addr:city"] ?? near.city;
-  if (!city || !URL.canParse(link)) return false;
-  const { hostname, pathname } = new URL(link);
-  return hasTown(`${hostname.split(".").slice(0, -2).join(".")}/${readable(pathname)}`, city);
+  return !!city && URL.canParse(link) && hasTown(pageOf(link), city);
+}
+
+/** An address without the site's own name: "ulm./hotels" of "ulm.hotels-ulm.example/hotels". */
+function pageOf(address: string): string {
+  const { hostname, pathname } = new URL(address);
+  return `${hostname.split(".").slice(0, -2).join(".")}/${readable(pathname)}`;
 }
 
 /** Whether a sentence or a page's address names another town and not this place's. */
@@ -176,7 +187,9 @@ export function speaksOf(place: Place, doc: Doc, level: Trust, near: Near = {}):
   const s = signs(place, text);
   if (s.street || s.phone) return true;
   const address = readable(doc.url);
-  if (hasTown(address, place.tags["addr:city"] ?? "")) return true;
+  // (where we only guess the town, "klinik-ulm.example" may be about all there is in it)
+  const city = place.tags["addr:city"];
+  if (city ? hasTown(address, city) : hasTown(pageOf(doc.url), near.city ?? "")) return true;
   if (namesOther(place, address, near)) return false;
   const own = place.tags["addr:postcode"];
   const others = [...postcodes(text)].filter((p) => p !== own);

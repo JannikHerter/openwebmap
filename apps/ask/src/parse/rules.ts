@@ -658,6 +658,8 @@ const GOODS = folded(
 /** A meal of its own, that not everybody has who sells food. */
 const MEAL = /mittag|abend|lunch|dinner|diner|d[eé]jeuner/i;
 /** Something to eat, and not only to drink. */
+const DRINK =
+  /^(kaffee|coffee|koffie|((einen )?kaffee|koffie) (trinken|drinken)|drink (a )?coffee|boire un cafe)$/;
 const FED = /mittag|abend|lunch|dinner|diner|d[eé]jeuner|food|essen|\beat\b|eten|manger/i;
 /** "my hotel", "unserer Kita": one of them, and only the user knows which. */
 const MINE = /^(my|our|mein(e[mnrs]?)?|unser(e[mnrs]?)?|mijn|onze?|mon|ma|mes|notre|nos)$/;
@@ -815,7 +817,8 @@ function isAnyBut(parts: Piece[], i: number): boolean {
     next && ["trait", "not", "beside", "loc", "open"].some((is) => has(next, is as "loc"));
   return !!next && !only && parts.slice(0, i).some((q) => q.words.some((w) => /^any/.test(w.text)));
 }
-const BEFORE_TIME = /^(und|and|en|et|am|an|in|on|at|the|der|den|dem|de|le|la|l|s|a|um|im|dans|op)$/;
+/** "Kneipe, wo man abends essen kann": what follows is about the one before. */
+const THERE_ONE = /^(wo|where|waar|which|that|who|qui|ou|dont|die|das|man|one|we|you|wir|je|jij)$/;
 /**
  * "Frühstück und abends essen", "café and tonight dinner": the meal behind the time of day is
  * another stop. But "Restaurant und abends Pizza" may be one place, "vegan und abends offen" is.
@@ -824,9 +827,9 @@ function isLaterMeal(group: Piece[], all: Piece[], k: number, lexicon: Lexicon):
   const [word] = all[k]?.words ?? [];
   const and = /^(und|and|en|et)$/.test(word?.text ?? "");
   if (!and && !word?.comma) return false;
-  // ("Kneipe, wo man abends essen kann": there)
   const until = all.slice(k).findIndex((q) => has(q, "part") || has(q, "day"));
-  if (all.slice(k, k + until).some((q) => !BEFORE_TIME.test(q.words[0]?.text ?? ""))) return false;
+  const said = all.slice(k, k + until).flatMap((q) => q.words.map((w) => w.text));
+  if (said.some((w) => THERE_ONE.test(w))) return false;
   const when = (q: Piece | undefined) => !!q && (!!has(q, "part") || !!has(q, "day"));
   const behind = all.slice(and ? k + 1 : k).filter((q) => speaks(q) || !q.meanings.length);
   // ("mittags und abends Pizza", "Samstag und Sonntag abends Pizza"; "Brunch am Sonntag und abends …")
@@ -951,10 +954,11 @@ function isNeedless(parts: Piece[], not: number): boolean {
 const RELATIVE = folded(/^(der|die|das|den|dem|wo|which|that|where|waar|qui|que|ou|dont)$/);
 /** Where one drinks, and may get nothing to eat. */
 const pours = (f: string) => /^amenity=(bar|pub|nightclub|biergarten)$/.test(f);
-const DINNER = /^(dinner|abendessen|avondeten|diner)$/;
+const DINNER = /^(dinner|abendessen|avondeten|diner)$|^zu abend essen$/;
 /** "a diner open on Sunday" is a place, the Dutch and French "diner" a meal. */
 const isDinner = (parts: Piece[], i: number) =>
-  DINNER.test(parts[i]?.words[0]?.text ?? "") &&
+  (DINNER.test(parts[i]?.words[0]?.text ?? "") ||
+    DINNER.test(parts[i]?.words.map((w) => w.text).join(" ") ?? "")) &&
   !(
     parts[i]?.words[0]?.raw.toLowerCase() === "diner" &&
     parts.some((q) =>
@@ -963,7 +967,10 @@ const isDinner = (parts: Piece[], i: number) =>
       ),
     )
   );
-const isLunch = (p: Piece) => /^(lunch|mittagessen|dejeuner)$/.test(p.words[0]?.text ?? "");
+const isLunch = (p: Piece) =>
+  /^(lunch|lunchen|mittagessen|dejeuner|zu mittag essen)( |$)/.test(
+    p.words.map((w) => w.text).join(" "),
+  );
 /** What a hotel or a gym may have itself. */
 const IN_HOUSE =
   /^(amenity=(restaurant|bar|cafe|pub|spa)|leisure=(swimming_pool|fitness_centre|sauna|hot_tub|spa|playground)|shop=massage|sport=.*)$/;
@@ -990,6 +997,8 @@ function readStop(
   let than: AskQuery["than"];
   /** Some of the time is a must. */
   let firm = false;
+  /** "a pub where I can eat …": of its food nobody knows, unless a dish is asked for. */
+  const dry: string[] = [];
   /** Marks the wish read last as one that isn't a must. */
   let ease: (() => void) | undefined;
   /** What the traits go to: the place itself, or the one close by. */
@@ -1203,9 +1212,8 @@ function readStop(
         ? close.every((f) => W.EATING.includes(f))
         : cooks(close) || close.every((f) => FOODISH.has(f));
       // ("Kaffee im Museum", "dinner at a pub": whether it has any, no query can say)
-      const fare = stop.traits.some((t) => EATEN.has(t.id));
-      const dry = FED.test(goods) && !fare && close.every(pours);
-      if (dry || (!both.length && !(eats && has))) left.push(goods);
+      if (FED.test(goods) && close.every(pours)) dry.push(goods);
+      else if (!both.length && !(eats && has)) left.push(goods);
       stop.find = both.length ? both : close;
       goods = undefined;
       i = kindNext as number;
@@ -1345,7 +1353,9 @@ function readStop(
     if (has(p, "ideally")) {
       // "with a terrace if possible", but "ideally with a terrace"
       const [here, after] = [p.words[0], next?.words[0]];
-      const ends = !after || AND.test(after.text) || (after.comma && !here?.comma);
+      // ("de préférence en terrasse": no "and")
+      const and = next?.words.length === 1 && AND.test(after?.text ?? "");
+      const ends = !after || and || (after.comma && !here?.comma);
       // ("Italian if possible": what a place is stays a must)
       if (ends && parts.slice(0, i).some(speaks)) ease?.();
       else idealUntil = idealEnd(parts, i);
@@ -1376,11 +1386,17 @@ function readStop(
     const join = joinOf(parts, i);
     const [either, both] = [join?.by === "or", join?.by === "and"];
     // "Kneipe, in der man auch essen kann": whether it has any food, that says nothing of
-    const aMeal =
-      kind?.find.join() === W.EATING.join() && !stop.traits.some((t) => EATEN.has(t.id));
+    const aMeal = kind?.find.join() === W.EATING.join();
     if (aMeal && stop.find.length && stop.find.every(pours)) {
-      left.push(rawOf([p]));
+      dry.push(rawOf([p]));
       continue;
+    }
+    // ("bakery that serves coffee": many do, and none of them says so)
+    if (kind && DRINK.test(fold(word)) && stop.find.some((f) => f !== "amenity=cafe") && !either) {
+      if (!VAGUE.has(stop.find.join())) {
+        left.push(rawOf([p]));
+        continue;
+      }
     }
     // "Italiener mit veganem Eis", "Burgerladen mit glutenfreien Brötchen": no ice cream shop
     if (
@@ -1815,17 +1831,16 @@ function readStop(
     if (i === 0 && GO_ON.has(word)) continue;
     left.push(rawOf([p]));
   }
-  // "dinner tomorrow", "Mittagessen am Sonntag": open in the morning won't do
+  if (!stop.dish && !stop.cuisine && !stop.traits.some((t) => EATEN.has(t.id))) left.push(...dry);
+  // "dinner tomorrow", "Mittagessen am Bahnhof": open in the morning won't do
   const meal = parts.findIndex((q, i) => isDinner(parts, i) || isLunch(q));
-  if (
-    time.day &&
-    !time.at &&
-    meal >= 0 &&
-    !/^(an?|the|fruh\w*|spat\w*|early|late|laat|late|tard)$/.test(
-      parts[meal - 1]?.words.at(-1)?.text ?? "",
-    )
-  )
+  const early = [parts[meal - 1]?.words.at(-1), parts[meal + 1]?.words[0]].some((w) =>
+    /^(fruh\w*|spat\w*|early|late|vroeg\w*|laat|late|tot|tard|tardif)$/.test(w?.text ?? ""),
+  );
+  if (!time.at && meal >= 0 && !early) {
     time.at = isLunch(parts[meal] as Piece) ? "12:30" : "19:00";
+    firm = true;
+  }
   // "lunch op zaterdagmiddag": the Dutch "middag" is noon, if one eats
   const middag = parts.some((q) => /^(s )?middags?$/.test(q.words.map((w) => w.text).join(" ")));
   const lunch = parts.some((q) => /^lunch/.test(q.words[0]?.text ?? ""));
@@ -2063,7 +2078,8 @@ function readSpoken(
   const reach: { from?: string } | undefined = way.minutes ? {} : undefined;
   // (a talk goes on without an "and" too: "something closer")
   const comparing = all.some((p) => has(p, "closer") || has(p, "cheaper"));
-  const more = !!previous && (comparing || !startsAnew(all) || addsOn(all));
+  const there = !!previous && ABOUT_IT.test(foldWords(spoken.text).join(" "));
+  const more = !!previous && (comparing || there || !startsAnew(all) || addsOn(all));
   const before = previous?.stops.at(-1)?.find ?? [];
   /** The places of later stops: each holds until the next one. */
   const later: AskWhere[] = [];
@@ -2083,6 +2099,19 @@ function readSpoken(
     if (read.stop.where) later.push(read.stop.where);
     return read.stop;
   });
+  const [only] = stops;
+  if (there && only?.find.length && stops.length === 1 && !only.name) {
+    const eats = only.find.join() === W.EATING.join();
+    const fed = only.dish || only.cuisine || only.traits.some((t) => EATEN.has(t.id));
+    const drinks = all.some((p) => DRINK.test(fold(rawOf([p]))));
+    const has1 = drinks
+      ? before.every((f) => f === "amenity=cafe")
+      : eats
+        ? !!fed || (before.some((f) => FOODISH.has(f)) && !before.every(pours))
+        : before.every((f) => only.find.includes(f));
+    if (!has1) left.push(...all.filter((p) => has(p, "kind")).map((p) => rawOf([p])));
+    only.find = [];
+  }
   // "ein Café am Wasser": any water, not the village of that name
   if (where.is?.kind === "place" && isNowhere(where.is.text)) {
     left.push(where.is.text);
@@ -2265,6 +2294,12 @@ const isNowhere = (name: string) => {
 const ENTRY =
   /^(tourism=(museum|gallery|zoo|theme_park|aquarium|attraction|viewpoint)|historic=.*|leisure=(?!fitness_centre|dance|hackerspace).*|amenity=(cinema|theatre|arts_centre|planetarium|nightclub|public_bath|toilets|parking|music_venue|events_venue|concert_hall|sauna|place_of_worship)|natural=.*|sport=.*|building=.*|attraction=.*)$/;
 
+/**
+ * "wo man auch essen kann", "where we can eat", "zum Mittagessen": about the place before. But
+ * "wo kann man essen?" asks for one.
+ */
+const ABOUT_IT =
+  /^((und|and|en|et|auch|lieber) )*((wo (auch )?(man|ich|wir|es)|where (one|we|you|i|they|it)|that (serves?|sells?|has|have|offers?)|in (dem|der) (man|ich|wir|es)|waar (je|we|men|ik|ze|jij)|ou (on|je|nous|l on)|qui (sert|vend|a|propose))|(zum|fur|for|pour|voor|au)( an?| ein| le| un| de| het| het)? (lunch|dinner|mittagessen|abendessen|essen|dejeuner|diner|avondeten|eten)$)( |$)/;
 /** Where the question before was about; "is there a bar" isn't. */
 const RIGHT_THERE =
   /(?<!\p{L})(dort|daar|là[- ]?bas|sur place|(?<!(is|are|be|was) )there(?!['’]?s| is| are))(?!\p{L})/iu;

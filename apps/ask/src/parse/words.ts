@@ -320,7 +320,10 @@ export const TRAITS: Array<[TraitId, string]> = [
   ],
   ["cozy", "gemütlich|urig|cozy|cosy|gezellig|chaleureux"],
   ["lively", "lebhaft|lively|levendig|animé"],
-  ["vegan", "vegan|veganes essen|vegan food|vegan options|veganistisch|végétalien|végane"],
+  [
+    "vegan",
+    "vegan|végan|végans|véganes|veganes essen|vegan food|vegan options|veganistisch|végétalien|végane",
+  ],
   [
     "vegetarian",
     "vegetarisch|vegetarier|vegetarian|veggie|végétarien|ohne fleisch|without meat|zonder vlees",

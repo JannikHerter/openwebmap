@@ -128,7 +128,7 @@ const RULES: Partial<Record<TraitId, Rule>> = {
   takeaway: {
     yes: /zum mitnehmen|to[- ]?go\b|abhol(ung|service|preis|karte|en)|take[- ]?away|take[- ]?out|afhalen|[àa] emporter/i,
     no: /keine? (abholung|abholservice|take[- ]?away|mitnahme)/i,
-    not: /gutschein|schl[üu]ssel|\bpost\b|leih|sammlung|gesch[äa]ftsstelle|schatzsuche|t[üu]v|glas zum|flughafen|gep[äa]ck|abfall|paket|wagen|fahrzeug|ausweis|dokument|unterlagen|b[üu]cher|medien/i,
+    not: /gutschein|schl[üu]ssel|\bpost\b|leih|sammlung|gesch[äa]ftsstelle|schatzsuche|t[üu]v|glas zum|flughafen|gep[äa]ck|abfall|paket|wagen|fahrzeug|ausweis|dokument|unterlagen|b[üu]cher|medien|fundsache/i,
   },
   delivery: {
     yes: /liefer(service|dienst|gebiet|zeiten)|wir liefern (\S+ ){0,8}(nach hause|zu (dir|euch|ihnen))|bringdienst|home delivery|we deliver|bezorg(en|dienst|ing)|livraison/i,

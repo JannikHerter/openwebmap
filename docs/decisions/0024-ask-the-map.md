@@ -78,6 +78,9 @@ Options looked at:
   asks for any of its dishes, so only an "or" joins them. "And then the cinema" adds a stop, and a bar "after the cinema at
   eight" has to be open an hour later at least. A word that only looks like ours without its dots is another word: "Küchen"
   (kitchens) aren't "Kuchen" (cake).
+- **A meal is a time, and a night belongs to the day it begins on.** "Restaurant for lunch" is open at half past twelve,
+  dinner at seven, today if nobody names a day, and the panel shows it. "Fr 18:00-02:00; Sa …" goes on until two on Saturday
+  morning: the library we read hours with ends it at midnight, because Saturday has a rule of its own (`nightsOf` in `time.ts`).
 - **Facts come from the places' own websites**, read slowly and with every "no" respected, by rules that keep the
   sentence they read ([website-facts.md](../data-sources/website-facts.md)).
 - **Off by default.** The service has a compose profile of its own (`ask`). Without it the app shows no sign of it.

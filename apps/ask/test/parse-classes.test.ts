@@ -1117,3 +1117,68 @@ it("takes a number for no village, and keeps an hour in front of a place", () =>
   }
   expect(ask("Restaurant in Zeven")?.where).toMatchObject({ text: "Zeven" });
 });
+
+it("opens at a meal's time, also when nobody names a day", () => {
+  for (const [question, at] of [
+    ...[["restaurant for lunch", "12:30"] as const, ["Mittagessen am Bahnhof", "12:30"] as const],
+    ...[["un resto pour déjeuner", "12:30"] as const, ["Restaurant zum Abendessen", "19:00"]],
+    ...[["zu Mittag essen", "12:30"] as const, ["lunchen met de hond", "12:30"] as const],
+  ])
+    expect(sure(question as string)?.time, question).toEqual({ day: "today", at });
+  expect(sure("zum Mittagessen", "Restaurant am Sonntag")).toMatchObject({
+    ...{ find: ["amenity=restaurant"], time: { day: "su", at: "12:30" } },
+  });
+  expect(sure("lunch now")?.time?.at).toBe("now");
+  expect(sure("dinner after 8pm")?.time).toEqual({ day: "today", at: "20:00" });
+});
+
+it("takes what is for tonight for another stop", () => {
+  for (const question of [
+    ...["breakfast and for tonight a restaurant", "Frühstück und für heute Abend ein Restaurant"],
+    ...["petit-déjeuner et pour ce soir un restaurant", "Café und noch heute Abend essen"],
+    ...["ontbijt en voor vanavond een restaurant", "Café und gegen Abend essen"],
+  ]) {
+    const { query, left } = parseRules(question, undefined, lexicon);
+    expect(left, question).toEqual([]);
+    expect(
+      query?.stops.map((s) => s.time?.at),
+      question,
+    ).toEqual([undefined, "19:00"]);
+  }
+});
+
+it("doesn't promise coffee at a bakery, and keeps what a follow-up is about", () => {
+  for (const [question, before, find] of [
+    ...[["bakery that serves coffee", undefined, "shop=bakery"] as const],
+    ...[["Bäcker, bei dem es Kaffee gibt", undefined, "shop=bakery"] as const],
+    ...[["Boulangerie avec du café", undefined, "shop=bakery"] as const],
+    ...[["wo man Kaffee trinken kann", "Bäckerei", "shop=bakery"] as const],
+    ...[["wo man auch essen kann", "Museum", "tourism=museum"] as const],
+    ...[["where we can eat", "pub", "amenity=pub"] as const],
+  ]) {
+    const { query, left } = parseRules(question, before && ask(before), lexicon);
+    expect(left.length, question).toBe(1);
+    expect(query?.stops[0]?.find, question).toContain(find);
+    expect(query?.stops[0]?.nearby, question).toEqual([]);
+  }
+  expect(sure("Café, wo man Kaffee trinken kann")).toBeDefined();
+  expect(sure("Pizza essen in einer Bar")?.dish).toEqual(["Pizza"]);
+  expect(sure("wo kann man essen", "Museum")?.find).toContain("amenity=restaurant");
+});
+
+it("tells how far from when, and eases the wish behind the French 'de préférence'", () => {
+  for (const question of [
+    ...["un musée ouvert dimanche à 1h de metz", "un musée ouvert dimanche à 1h en transports"],
+    ...["un zoo ouvert samedi à moins de 2h"],
+  ]) {
+    const { query, left } = parseRules(question, undefined, lexicon);
+    expect(left.length, question).toBeGreaterThan(0);
+    expect(query?.stops[0]?.time?.at, question).toBeUndefined();
+    expect(query?.where, question).toEqual({ kind: "map" });
+  }
+  expect(sure("bar ouvert samedi à 2h du matin")?.time?.at).toBe("02:00");
+  expect(sure("dîner à 20h de préférence en terrasse")).toMatchObject({
+    ...{ time: { day: "today", at: "20:00" }, traits: [{ id: "outdoorSeating", optional: true }] },
+  });
+  expect(sure("breakfast at one of the cafés near the station")).toBeDefined();
+});

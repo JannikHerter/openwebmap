@@ -10,7 +10,9 @@ const IDEALLY = WORDS.replaceAll(" ", "\\P{L}+");
 const LEADS = `(?:(?<=(?:^|[,;])\\s*)(?:${IDEALLY})\\s*,|(?<!\\p{L})(?:${IDEALLY}))(?!\\p{L})`;
 const IDEALLY_BEFORE = new RegExp(`${LEADS}[^\\p{L},;]*(?:\\p{L}+[^\\p{L},;]+)*$`, "iu");
 /** Behind it, and nothing that it could be about instead. */
-const ENDS = "(?!\\p{L})(?=\\P{L}*$|\\s*[,;.!?]|\\s+(?:und|and|en|et)\\s)";
+// ("de préférence en terrasse": the French "en" joins nothing)
+const ENDS =
+  "(?!\\p{L})(?=\\P{L}*$|\\s*[,;.!?]|\\s+(?:und|and|et|(?<!(?:pr[ée]f[ée]rence|possible|id[ée]alement)\\s+)en)\\s)";
 const IDEALLY_AFTER = new RegExp(
   `^(?:[^\\p{L},;]*(?:${IDEALLY})${ENDS}|\\P{L}*(?:${IDEALLY})\\P{L}*$)`,
   "iu",
@@ -100,8 +102,12 @@ const TRIP =
 /** "un lac à 2 heures": how far, unless something says that it is a time. */
 const FRENCH_TIME =
   /ouvert|soir|matin|midi|nuit|d[îi]ner|déjeuner|demain|aujourd|\p{L}{3,}di(?!\p{L})/iu;
+/** "à 1h de metz", "à 2h de bus" (but "2h du matin"): nobody asks for five hours that way. */
+const FROM =
+  /^\s*(?:(?:de|du|en)\s|d['’])(?!\s*(?:matin|soir|la nuit|l['’]apr|préf|pref|terrasse|ville|famille|semaine|centre|soirée))/iu;
 export const isFar = (lead: string, h: number, text: string, after: string) =>
-  /(^|\s)[àa]\s*$/iu.test(lead) && (TRIP.test(after) || (h < 5 && !FRENCH_TIME.test(text)));
+  /(^|\s)[àa]\s*$/iu.test(lead) &&
+  (TRIP.test(after) || (h < 5 && (FROM.test(after) || !FRENCH_TIME.test(text))));
 /** "Kinder ab 3", "kids until 6" is an age, "Gruppen ab 6" a number of people. */
 export const AGE =
   /(?:kind(?:er[nes]*)?|kids?|children|kinderen|enfants?|bab(?:y|ys|ies)|gruppen?|groups?|groep(?:en)?|groupes?|part(?:y|ies)|personen|people|leuten?)\s*(?:ab|von|from|vanaf|van|dès|à partir de|bis|until|till|tot|jusqu['’]à)\s*$/i;

@@ -91,6 +91,11 @@ const MONTH = [
   /^nov/,
   /^d[eé][zc]/,
 ];
+/** "… bis 20:30 Uhr und die kalte Küche bis 21:30 Uhr": who asks for the kitchen wants a warm one. */
+const COLD =
+  /(?:,|\bund|\band)?\s*(?:die |unsere |the )?(?:kalte k[üu]che|cold (?:kitchen|dishes))[^\d,.;]{0,30}\d{1,2}(?:[:.]\d\d)?(?:\s*uhr)?/giu;
+/** "Di . bis Do." */
+const APART = /\b(Mo|Di|Mi|Do|Fr|Sa|So) \.(?=\s)/g;
 /** The text without when its hours began; `day`: when it was read, "2026-12-24". */
 const byNow = (text: string, day: string) =>
   text.replace(SINCE, (all, date: string | undefined, month: string, year: string) => {
@@ -200,7 +205,7 @@ export function readBlock(lines: string[], read = ""): Block | "unclear" | undef
   let shut = false;
   table: for (const [at, written] of lines.entries()) {
     // ("ab 1. Januar 2026" isn't "from one o'clock")
-    const line = byNow(written, read);
+    const line = byNow(written, read).replace(COLD, "").replace(APART, "$1.");
     const hasTokens = [...line.matchAll(TOKENS)].filter((m) => !m.groups?.and);
     const rest = line.replace(TOKENS, "").replace(/[^\p{L}\d]+/gu, "");
     if (!hasTokens.length || rest.length > 45) {
@@ -236,7 +241,9 @@ export function readBlock(lines: string[], read = ""): Block | "unclear" | undef
     misses = 0;
     // "Küchenzeiten:" stands above its times
     inKitchen = kitchenAbove;
-    kitchenAbove = /k[üu]che/i.test(line) && !/\d/.test(line);
+    // (but "Regionale Küche mit internationalen Einflüssen" is about what one gets)
+    const besides = line.replace(/\p{L}*k[üu]che\p{L}*/giu, "").match(/\p{L}+/gu) ?? [];
+    kitchenAbove = /k[üu]che/i.test(line) && !/\d/.test(line) && besides.length < 3;
     let afterAnd = false;
     const hasDay = hasTokens.some(({ groups: g }) =>
       [g?.from, g?.day, g?.daily, g?.weekdays, g?.weekend].some(Boolean),
