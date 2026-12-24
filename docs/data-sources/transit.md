@@ -464,7 +464,7 @@ place 2–8 km, 50–150 km and over 300 km away. The slowest took 3.2 s alone a
 a village in Aisne); the long ones 0.85 s in the median and 2.1 s for the slowest 20th, alone. Right after the start one took 9.3 s.
 Everything France's MOTIS touched was 1.6 GB of file and 0.3 GB of its own, up to 0.7 GB with four clients. So **2 GB just
 do**: it read 44 MiB a second time in the whole run, less than the MOTIS before, without France, did (121 MiB). At 3 GB nothing was read
-twice, and no search was measurably faster. Another large country needs more than 2 GB, or it reads from disk all the time.
+twice, and no search was measurably faster. Another large country will probably need more than 2 GB: measure it with the import that adds it.
 No errors, never out of memory.
 
 **What changes for today's countries at the border** (2026-12-24, today's timetable and the one with France side by side):
