@@ -292,6 +292,10 @@ describe("when a question means", () => {
   const day = (d: Date) => [d.getMonth() + 1, d.getDate(), d.getHours()];
   it("the coming Sunday, and an evening that ends in the small hours", () => {
     expect(day(spansOf({ day: "su", at: "11:00" }, now)[0]?.from as Date)).toEqual([1, 17, 11]);
+    // through the night: it ends the next morning
+    const club = spansOf({ day: "sa", at: "22:00", until: "06:00" }, now)[0];
+    expect([club?.from, club?.to].map((d) => d?.getHours())).toEqual([22, 6]);
+    expect(Number(club?.to) - Number(club?.from)).toBe(8 * 3_600_000);
     expect(day(spansOf({ day: "fr", at: "01:00" }, now)[0]?.from as Date)).toEqual([1, 16, 1]);
     const night = new Date(2027, 0, 12, 1, 30);
     expect(day(spansOf({ day: "today", at: "23:00" }, night)[0]?.from as Date)).toEqual([

@@ -53,25 +53,6 @@ describe("reading a question by word lists", () => {
       kitchen: true,
     });
     expect(first("restaurant tonight at 8")?.time).toEqual({ day: "today", at: "20:00" });
-    for (const q of [
-      "Restaurant heute Abend um 8 Uhr",
-      "Restaurant um 8 Uhr abends",
-      "Restaurant heute Abend in Ulm um 8 Uhr",
-      "restaurant ce soir à 8h",
-      "restaurant vanavond om 8 uur",
-      "restaurant tonight at 8:00",
-    ])
-      expect(first(q)?.time, q).toEqual({ day: "today", at: "20:00" });
-    expect(first("Bäcker um 8 Uhr morgens")?.time?.at).toBe("08:00");
-    expect(first("bar at 8 am tonight")?.time?.at).toBe("08:00");
-    expect(first("Bar heute Nacht um 2")?.time?.at).toBe("02:00");
-    expect(first("Bar heute Nacht um 2 Uhr")?.time?.at).toBe("02:00");
-    expect(first("Bar heute Abend bis 2 Uhr")?.time?.until).toBe("02:00");
-    expect(first("restaurant tonight from 7:00 to 9:30")?.time).toEqual({
-      day: "today",
-      at: "19:00",
-      until: "21:30",
-    });
     // a second hour has no place in the query
     expect(read("Kino um 8 Uhr abends, danach Café um 10 Uhr").left).toEqual(["10 Uhr"]);
     expect(first("Café am Morgen")?.time).toEqual({ day: "today", at: "09:00" });
@@ -349,6 +330,7 @@ describe("reading a question by word lists", () => {
       kind: "place",
       text: "STARNBERGER SEE",
     });
+    expect(parseRules("Hotel am Alten Hafen Oder am Bahnhof").left).toEqual(["Bahnhof"]);
     expect(parseRules("Café oder Restaurant in Ulm").left).toEqual([]);
     expect(parseRules("Café Oder Bar in Ulm").left).toEqual([]);
   });

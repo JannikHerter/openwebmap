@@ -265,6 +265,12 @@ describe("traits", () => {
       "Hunde erlaubt: ○ ja ● nein",
       "Hunde erlaubt: [x] nein",
       "☐\nHunde erlaubt",
+      "[ ]\nHunde erlaubt",
+      "Hunde erlaubt\n○ ja\n● nein",
+      "Hunde erlaubt: ◯ ja ◉ nein",
+      "Hunde erlaubt: ◻ ja ◼ nein",
+      "Hunde erlaubt: ja oder nein",
+      "Vegane Gerichte 👎",
     ])
       expect(Object.values(traits(s)), s).not.toContain(true);
     expect(traits("Ein Wickeltisch ist leider nicht vorhanden.")).toEqual({});
