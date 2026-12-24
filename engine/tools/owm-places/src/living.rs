@@ -12,7 +12,7 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::sync_channel;
 
-use owm_address::Evidence;
+use owm_address::{Evidence, change};
 use owm_address::answer::Rules;
 use owm_address::geo::{self, Spot};
 use owm_address::reach::{NEAR, SEAT};
@@ -41,7 +41,7 @@ use crate::postcodes::{Key, Sum, stated};
 const PIECE: u8 = 12;
 /// Another number whenever this program or the rules write other records for the same data: a store with older ones
 /// has to be built again, not updated.
-pub const VERSION: u32 = 4;
+pub const VERSION: u32 = 5;
 /// More blocks than this are forgotten together.
 const MOST: usize = 400;
 
@@ -377,6 +377,15 @@ impl<'a> Near<'a> {
         let ranges = Cell::homes_near(b).into_iter();
         let cells = ranges.flat_map(|(first, last)| self.store.kv.numbers(section, first, last)).map(Cell);
         cells.filter(|c| places::reach(*c).meets(b)).collect()
+    }
+
+    /// Everything addresses can depend on that lies in one of `boxes`, and more.
+    fn things(&mut self, boxes: &[geo::Bounds]) -> io::Result<Vec<Rc<Vec<Item>>>> {
+        let mut all = BTreeSet::new();
+        for section in [Section::Objects, Section::Shapes, Section::Settlements] {
+            all.extend(boxes.iter().flat_map(|b| self.blocks(section, world(*b))).map(|cell| (section, cell)));
+        }
+        all.into_iter().map(|(section, cell)| self.items(section, cell)).collect()
     }
 
     /// The blocks of the objects whose records are in a piece.
@@ -802,17 +811,23 @@ pub struct Touched {
     objects: BTreeMap<Cell, BTreeSet<ObjId>>,
 }
 
-/// What others' records are made of: what the rules read, and what is written with an address.
-fn evidence(raw: &Raw) -> Option<(Thing, Vec<String>)> {
-    let t = raw.evidence()?;
-    let written = t.tags.iter().filter(|(k, _)| k.starts_with("name") || k.starts_with("ISO3166"));
+/// What of an object is written with others' addresses.
+fn written(t: &Thing) -> Vec<(&str, &str)> {
     let u = thing::uses(&t.tags);
-    let written = written.filter(|_| u.area || u.settlement || u.road);
-    Some((t.evidence()?, written.map(|(k, v)| format!("{k}={v}")).collect()))
+    let named = u.area || u.settlement || u.road;
+    let of_it = |k: &str| named && (k.starts_with("name") || k.starts_with("ISO3166"));
+    t.tags.iter().filter(|(k, _)| of_it(k)).collect()
 }
 
-/// Adds what `delta` touches, and gives the blocks that are others now.
-fn touch(touched: &mut Touched, store: &Store, delta: &Delta) -> io::Result<Wide> {
+/// A border that runs elsewhere now. The rules say where that is felt when they know what lies in `boxes`.
+struct Moved {
+    old: Thing,
+    new: Thing,
+    boxes: Vec<geo::Bounds>,
+}
+
+/// Adds what `delta` touches, but for what depends on moved borders. Gives them and the blocks that are others now.
+fn touch(touched: &mut Touched, store: &Store, delta: &Delta) -> io::Result<(Wide, Vec<Moved>)> {
     let mut now = Reader::new(store, tiles::context());
     let mut before = Reader::before(store, tiles::context(), delta);
     let mut ids: BTreeSet<ObjId> = delta.before.keys().copied().collect();
@@ -827,20 +842,27 @@ fn touch(touched: &mut Touched, store: &Store, delta: &Delta) -> io::Result<Wide
             ids.insert(ObjId { kind: Kind::Relation, id: parent });
         }
     }
-    let mut wide = Wide::default();
+    let (mut wide, mut moved) = (Wide::default(), vec![]);
     for id in ids {
         let (old, new) = (raw_of(&mut before, id)?, raw_of(&mut now, id)?);
         if old != new {
-            let is_felt = old.as_ref().and_then(evidence) != new.as_ref().and_then(evidence);
+            let things = [&old, &new].map(|raw| raw.as_ref().and_then(Raw::evidence));
+            // (the line of its border has a town's population and middle, which no address depends on)
+            let towns = things.iter().flatten().filter(|t| thing::uses(&t.tags).settlement);
+            touched.towns.extend(towns.filter_map(|t| Some(t.bounds()?.wider(SEAT))));
+            let [was, is] = things.each_ref().map(Option::as_ref);
+            if was.map(written) != is.map(written) {
+                touched.felt.extend(things.iter().flatten().filter_map(Thing::reach));
+            } else {
+                let boxes = change::changed(was, is);
+                if boxes.is_empty() {
+                    touched.felt.extend(change::felt(was, is, []));
+                } else if let [Some(old), Some(new)] = things {
+                    moved.push(Moved { old, new, boxes });
+                }
+            }
             for (raw, there) in [(old, false), (new, true)].into_iter().filter_map(|(o, t)| Some((o?, t))) {
                 wide.raw(&raw, there);
-                if let Some(item) = Item::new(&raw) {
-                    if is_felt {
-                        touched.felt.push(item.reach);
-                    } else if item.settlement {
-                        touched.towns.extend(item.thing.bounds().map(|b| b.wider(SEAT)));
-                    }
-                }
                 let piece = home_of(&raw.lines).ok_or_else(|| broken("shapes"))?.up_to(PIECE);
                 touched.objects.entry(piece).or_default().insert(id);
             }
@@ -864,7 +886,7 @@ fn touch(touched: &mut Touched, store: &Store, delta: &Delta) -> io::Result<Wide
             }
         }
     }
-    Ok(wide)
+    Ok((wide, moved))
 }
 
 /// After each `apply`. After the `last` one before a commit it makes the records again that can be others now. `all`:
@@ -882,12 +904,19 @@ pub fn update(
             "no records of this version in the store: `owm-places records` makes them",
         ));
     }
-    touch(all, store, delta)?.put(store)?;
+    let (wide, moved) = touch(all, store, delta)?;
+    wide.put(store)?;
+    // (everything as it is after this part, for all of them)
+    let mut near = Near::new(store);
+    for Moved { old, new, boxes } in moved {
+        let there = near.things(&boxes)?;
+        let there = there.iter().flat_map(|items| items.iter()).map(|i| &i.thing);
+        all.felt.extend(change::felt(Some(&old), Some(&new), there));
+    }
     if !last {
         return Ok(());
     }
     let Touched { felt, towns, objects } = std::mem::take(all);
-    let near = Near::new(store);
     let mut pieces: BTreeSet<Cell> = objects.keys().copied().collect();
     for b in felt.iter().chain(&towns) {
         for section in [Section::Objects, Section::Shapes] {
@@ -1265,7 +1294,29 @@ mod tests {
                 ],
                 house(1, "6"),
             ),
-            // the line of a town's border says what its point says
+            // a border's corner moves, and a house isn't in it any more
+            (
+                vec![
+                    around(&[]),
+                    border.clone(),
+                    node(9, 900, 900, &[("addr:housenumber", "7"), ("addr:street", "Weg")]),
+                ],
+                node(3, 500, 500, &[]),
+            ),
+            // the line of a town's border is where the middle of the town is, however little that moves
+            (
+                vec![
+                    around(&[]),
+                    border.clone(),
+                    node(5, 200, 200, &[]),
+                    node(6, 800, 200, &[]),
+                    node(7, 800, 800, &[]),
+                    node(8, 200, 800, &[]),
+                    way(2, &[5, 6, 7, 8, 5], &village),
+                ],
+                node(7, 700, 700, &[]),
+            ),
+            // … and says what its point says
             (vec![around(&[]), border, node(9, 500, 500, &village)], known.clone()),
             (vec![around(&[]), island, node(9, 500, 500, &village)], known),
         ];
@@ -1281,7 +1332,7 @@ mod tests {
             change(&mut store, vec![Change::Set(new)], &settings);
             let difference = compare(&store, &built(&state, &clean, &settings)).unwrap();
             assert!(difference.different.is_empty(), "case {n}: {:?}", difference.different);
-            if n >= 3 {
+            if n >= 5 {
                 let mut out = vec![];
                 export(&store, "", &mut out).unwrap();
                 let out = String::from_utf8(out).unwrap();
