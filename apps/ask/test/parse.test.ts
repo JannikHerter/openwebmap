@@ -63,6 +63,50 @@ describe("reading a question by word lists", () => {
     });
   });
 
+  it("ends a place's name in front of the small words behind it", () => {
+    const where = (question: string) => {
+      const { query, left } = parseRules(question);
+      return [query?.where, left];
+    };
+    expect(where("Café auf dem Weg nach Blaubeuren mit dem Fahrrad")).toEqual([
+      { kind: "route", to: "Blaubeuren" },
+      ["Fahrrad"],
+    ]);
+    expect(where("a playground on the way to my mother by train")).toEqual([
+      { kind: "route", to: "my mother" },
+      ["train"],
+    ]);
+    expect(where("Café zwischen Ulm und Blaubeuren für 10 Personen")).toEqual([
+      { kind: "route", from: "Ulm", to: "Blaubeuren" },
+      ["10", "Personen"],
+    ]);
+    expect(where("un café sur le chemin de la gare à vélo")).toEqual([
+      { kind: "route", to: "la gare" },
+      ["vélo"],
+    ]);
+    for (const to of ["Frankfurt am Main", "Weil der Stadt", "Neustadt an der Weinstraße"])
+      expect(where(`Café auf dem Weg nach ${to}`), to).toEqual([{ kind: "route", to }, []]);
+    expect(where("café on the way to my mother's house")[0]).toMatchObject({
+      to: "my mother's house",
+    });
+    expect(where("Café in Frankfurt am Main")).toEqual([
+      { kind: "place", text: "Frankfurt am Main" },
+      [],
+    ]);
+    // a place and a way: only one of them can be looked at
+    expect(where("Café in Ulm auf dem Weg nach Blaubeuren")).toEqual([
+      { kind: "route", to: "Blaubeuren" },
+      ["Ulm"],
+    ]);
+    expect(where("Café in 10 Minuten")).toEqual([{ kind: "map" }, ["10", "Minuten"]]);
+  });
+
+  it("widens what the 'or' stands behind", () => {
+    const stop = first("playground near a café or a restaurant");
+    expect(stop?.find).toEqual(["leisure=playground"]);
+    expect(stop?.nearby[0]?.find).toEqual(["amenity=cafe", "amenity=restaurant"]);
+  });
+
   it("reads two things close to each other, and an outing", () => {
     expect(first("playground near a café with a changing table")).toMatchObject({
       find: ["leisure=playground"],

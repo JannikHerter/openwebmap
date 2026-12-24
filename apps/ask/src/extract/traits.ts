@@ -179,6 +179,9 @@ const THEN_NO =
 const ONLY_NO =
   /^\P{L}*(leider\s+)?((nein|nee|non?|not|nicht|niet|kein(e|en|er|es)?)(\s+\p{L}+)?\P{L}*|[✗✘✕✖❌x–-])$/iu;
 
+/** "Rollstuhlgerecht ✗". (A dash there is only a dash: "Täglich Mittagstisch –") */
+const CROSSED = /^\P{L}*[✗✘✕✖❌]\P{L}*$/u;
+
 /** The first thing said in the affirmative. */
 function affirmed(yes: RegExp, s: string): RegExpExecArray | null {
   const turns = [...s.matchAll(TURN)].map((m) => m.index);
@@ -189,8 +192,9 @@ function affirmed(yes: RegExp, s: string): RegExpExecArray | null {
     const end = m.index + m[0].length;
     const turn = turns.find((t) => t >= end) ?? s.length;
     const part = s.slice(turns.findLast((t) => t < m.index) ?? 0, turn);
-    if (!NEGATED.test(part) && !THEN_NO.test(s.slice(turn)) && !ONLY_NO.test(s.slice(turn)))
-      return m;
+    const after = s.slice(turn);
+    const denied = THEN_NO.test(after) || ONLY_NO.test(after) || CROSSED.test(s.slice(end));
+    if (!NEGATED.test(part) && !denied) return m;
     from = end;
   }
   return null;

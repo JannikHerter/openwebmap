@@ -1,10 +1,11 @@
-import type {
-  AskAnswer,
-  AskAnswerRequest,
-  AskCheck,
-  AskParseResponse,
-  AskPlace,
-  AskQuery,
+import {
+  ASK_QUESTION_MAX,
+  type AskAnswer,
+  type AskAnswerRequest,
+  type AskCheck,
+  type AskParseResponse,
+  type AskPlace,
+  type AskQuery,
 } from "@openwebmap/shared/ask";
 import type { GeoJSONSource, MapLayerMouseEvent } from "maplibre-gl";
 import {
@@ -181,7 +182,20 @@ function Question({ asked }: { asked: Asked }) {
   );
   const [fetched, setFetched] = useState<{ request: AskAnswerRequest; answer: AskAnswer }>();
   const fresh = fetched?.request === request ? fetched?.answer : undefined;
-  const answer = useMemo(() => fresh ?? (request && keptAnswer(request)), [fresh, request]);
+  const [looks, setLooks] = useState(0);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `looks` sees whether it is still kept
+  const answer = useMemo(() => fresh ?? (request && keptAnswer(request)), [fresh, request, looks]);
+  // back in this tab after a while: "open now" was true then
+  useEffect(() => {
+    if (!request) return;
+    const look = () => {
+      if (document.hidden || keptAnswer(request)) return;
+      setFetched(undefined);
+      setLooks((n) => n + 1);
+    };
+    document.addEventListener("visibilitychange", look);
+    return () => document.removeEventListener("visibilitychange", look);
+  }, [request]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `attempt` asks once more
   useEffect(() => {
     if (!request || answer) return;
@@ -370,7 +384,7 @@ function Consent({
         <textarea
           rows={3}
           dir="auto"
-          maxLength={MAX_QUESTION}
+          maxLength={ASK_QUESTION_MAX}
           value={text}
           onChange={(e) => setText(e.target.value)}
         />
@@ -400,8 +414,6 @@ function Consent({
     </section>
   );
 }
-
-const MAX_QUESTION = 300;
 
 /** The question as chips to take away, what nobody can tell, and which places its words mean. */
 function Understood({
@@ -579,7 +591,7 @@ function FollowUp({ onAsk }: { onAsk: (question: string) => void }) {
         type="text"
         dir="auto"
         enterKeyHint="search"
-        maxLength={MAX_QUESTION}
+        maxLength={ASK_QUESTION_MAX}
         aria-label={t("askFollowUp")}
         placeholder={t("askFollowUpHint")}
         value={text}

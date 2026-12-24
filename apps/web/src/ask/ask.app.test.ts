@@ -1,6 +1,6 @@
 // @vitest-environment page
 import type { AskParseRequest, AskParseResponse } from "@openwebmap/shared/ask";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import {
   act,
   button,
@@ -189,4 +189,29 @@ test("a service that fails can be asked again", async () => {
   if (!note) throw new Error("not announced");
   await click(within(note).getByRole("button", { name: "Try again" }));
   await result("Linde");
+});
+
+test("a status that failed is asked for again when someone goes back to search", async () => {
+  let down = true;
+  const routes = service(byRules(asks()));
+  const app = await openApp(ULM, {
+    routes: {
+      ...routes,
+      [STATUS]: () =>
+        down
+          ? new Response("", { status: 502 })
+          : Response.json({ area: [9.9, 48.3, 10.1, 48.5], model: false }),
+    },
+  });
+  await act(async () => searchBox().focus());
+  await fill(searchBox(), QUESTION);
+  await waitFor(() => expect(app.asked(STATUS)).toHaveLength(1));
+  await option(/Add a missing place/);
+  down = false;
+  await act(async () => searchBox().blur());
+  vi.setSystemTime(Date.now() + 61_000);
+  await act(async () => searchBox().focus());
+  await fill(searchBox(), QUESTION);
+  await option(`Ask the map: ${QUESTION}`);
+  expect(app.asked(STATUS)).toHaveLength(2);
 });

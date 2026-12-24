@@ -23,18 +23,24 @@ export const parseQuestion = (request: AskParseRequest, signal: AbortSignal) =>
   post<AskParseResponse>("parse", request, signal, 30_000);
 
 const KEPT = 12;
+/** "Open now" and "today" are true for a while only. */
+const KEPT_MS = 5 * 60_000;
 /** The latest answers of this tab: back from a place's card the list is there at once. */
-const answers = new Map<string, AskAnswer>();
+const answers = new Map<string, { answer: AskAnswer; at: number }>();
 
-export const keptAnswer = (request: AskAnswerRequest): AskAnswer | undefined =>
-  answers.get(JSON.stringify(request));
+export function keptAnswer(request: AskAnswerRequest): AskAnswer | undefined {
+  const kept = answers.get(JSON.stringify(request));
+  return kept && Date.now() - kept.at < KEPT_MS ? kept.answer : undefined;
+}
 
 export async function fetchAnswer(
   request: AskAnswerRequest,
   signal: AbortSignal,
 ): Promise<AskAnswer> {
   const answer = await post<AskAnswer>("answer", request, signal, 20_000);
-  answers.set(JSON.stringify(request), answer);
+  const key = JSON.stringify(request);
+  answers.delete(key);
+  answers.set(key, { answer, at: Date.now() });
   // the oldest first (a Map keeps insertion order)
   if (answers.size > KEPT) answers.delete(answers.keys().next().value as string);
   return answer;

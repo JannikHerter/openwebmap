@@ -129,6 +129,9 @@ export interface AskQuery {
   notUnderstood: string[];
 }
 
+/** The longest question that is read, in characters. */
+export const ASK_QUESTION_MAX = 300;
+
 export type AskParser = "rules" | "model";
 
 export interface AskParseRequest {

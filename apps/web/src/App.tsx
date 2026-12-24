@@ -201,9 +201,9 @@ function SearchBar({ opening }: { opening: boolean }) {
   const dispatch = useDispatch();
   const [recent, setRecent] = useStored<Place[]>("recent", []);
   const [saved] = useSaved();
-  // whether the server answers questions: asked once someone goes to search
-  const [searching, setSearching] = useState(false);
-  const askStatus = useAskStatus(searching);
+  // whether the server answers questions: asked when someone goes to search
+  const [searches, setSearches] = useState(0);
+  const askStatus = useAskStatus(searches);
   const pending = view === "place" ? state.pendingLabel : undefined;
   const value = view === "place" && place && !place.isPin ? place : (pending ?? null);
   // words shared from another app (or ?q=): searched for once, when the app opens
@@ -272,7 +272,7 @@ function SearchBar({ opening }: { opening: boolean }) {
         }
         onFocusChange={(focused) => {
           if (!focused) return;
-          setSearching(true);
+          setSearches((n) => n + 1);
           void PlaceCard.preload();
           void CategoryPanel.preload();
         }}

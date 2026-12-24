@@ -1,4 +1,4 @@
-import type { AskStatus } from "@openwebmap/shared/ask";
+import { ASK_QUESTION_MAX, type AskStatus } from "@openwebmap/shared/ask";
 import { clientKey, type RateLimiter } from "@openwebmap/shared/limits";
 import { type Context, Hono, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
@@ -9,7 +9,6 @@ import { readAnswerRequest, readQuery } from "./query.ts";
 import type { Box } from "./store.ts";
 
 /** The longest question that is read; the app's field stops there too. */
-const QUESTION_MAX = 300;
 
 export interface AppDeps {
   /** Without facts there is nothing to ask. */
@@ -57,7 +56,7 @@ export function createApp({ ask, clock, limits }: AppDeps): Hono {
     const r = (await json(c)) as Record<string, unknown> | undefined;
     const question = typeof r?.question === "string" ? r.question.trim() : "";
     const previous = r?.previous == null ? undefined : readQuery(r.previous);
-    if (!question || question.length > QUESTION_MAX || (r?.previous != null && !previous))
+    if (!question || question.length > ASK_QUESTION_MAX || (r?.previous != null && !previous))
       return c.json({ error: "no question" }, 400);
     return c.json(
       await ask.reader.read(

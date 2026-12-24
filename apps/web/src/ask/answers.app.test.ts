@@ -1,7 +1,7 @@
 // @vitest-environment page
 import type { AskAnswerRequest, AskCheck } from "@openwebmap/shared/ask";
 import { decodePolyline } from "@openwebmap/shared/polyline";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import {
   act,
   box,
@@ -316,4 +316,31 @@ test("the places are on the map; a tap opens the card, and Back the answers", as
   await goBack();
   await result("Linde");
   expect(app.asked("/api/ask/*")).toHaveLength(requests);
+});
+
+test("an answer is asked for again after a while: what was open then may be closed", async () => {
+  let open = [LINDE];
+  const app = await ask(QUESTION, {
+    ...service(byRules(asks())),
+    [ANSWER]: () => answers({ fits: open }),
+  });
+  await result("Linde");
+  const back = () => act(async () => document.dispatchEvent(new Event("visibilitychange")));
+  open = [ADLER];
+  await back();
+  expect(app.asked(ANSWER)).toHaveLength(1);
+
+  // the page left open
+  vi.setSystemTime(Date.now() + 14 * 3600_000);
+  await back();
+  await result("Adler");
+  expect(app.asked(ANSWER)).toHaveLength(2);
+
+  // Back to the question from a place's card
+  open = [LINDE];
+  await click(await screen.findByRole("button", { name: /Adler/ }));
+  await screen.findByRole("heading", { name: "Adler" });
+  vi.setSystemTime(Date.now() + 14 * 3600_000);
+  await goBack();
+  await result("Linde"); // the new answer, not the "Adler" that was kept
 });

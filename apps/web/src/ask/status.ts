@@ -34,8 +34,11 @@ async function askStatus(): Promise<AskStatus | undefined> {
   return asking;
 }
 
-/** The service's status, asked for once `wanted` (when someone goes to search, say). */
-export function useAskStatus(wanted: boolean): AskStatus | undefined {
+/**
+ * The service's status, asked for once `wanted` (when someone goes to search, say). A count asks
+ * again each time it goes up, for as long as there is no answer.
+ */
+export function useAskStatus(wanted: boolean | number): AskStatus | undefined {
   const [status, setStatus] = useState(known);
   useEffect(() => {
     if (!wanted || status) return;

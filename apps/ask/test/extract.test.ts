@@ -244,6 +244,8 @@ describe("traits", () => {
       "Kartenzahlung möglich: nein",
       "Dogs allowed: no",
       "Rollstuhlgerecht: ✗",
+      "Rollstuhlgerecht ✗",
+      "WLAN kostenlos ❌",
       "Wickeltisch: -",
     ])
       expect(Object.values(traits(s)), s).not.toContain(true);
@@ -252,6 +254,7 @@ describe("traits", () => {
     expect(traits("Wir haben keinen Parkplatz, aber Hochstühle.")).toEqual({ highchair: true });
     expect(traits("Nicht nur vegane Gäste sind willkommen.")).toEqual({ vegan: true });
     expect(traits("Kostet das kostenlose WLAN etwas?\nNein.")).toEqual({});
+    expect(traits("Täglich Mittagstisch –")).toEqual({ lunchMenu: true });
   });
 
   it("tells a room, one day or another branch from the place", () => {

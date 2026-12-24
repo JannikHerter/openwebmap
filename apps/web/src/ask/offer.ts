@@ -1,3 +1,4 @@
+import { ASK_QUESTION_MAX } from "@openwebmap/shared/ask";
 import { sameName } from "../place/saved.ts";
 import { type ParsedQuery, parseQuery } from "../search/intent.ts";
 import type { Place } from "../search/photon.ts";
@@ -36,6 +37,7 @@ export function offersAsk(
   parsed: ParsedQuery = parseQuery(text),
 ): boolean {
   const words = text.trim();
+  if (words.length > ASK_QUESTION_MAX) return false;
   if (isQuestion(words)) return true;
   // (prices and ratings are understood there too, but only to say that nobody knows them)
   if (parsed.intent && !parsed.intent.notes.length) return false;

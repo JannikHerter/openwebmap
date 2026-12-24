@@ -245,6 +245,35 @@ const speaks = (p: Piece) =>
     ].includes(m.is),
   );
 
+/** "Weil der Stadt", "gare d'Ulm", "Museum of Bread": a name goes on behind these. */
+const IN_NAMES = /^(d|de|du|des|der|of|van|von)$/;
+/** "Langenau über Elchingen": the way, not the place. */
+const VIA = new Set(["über", "via", "over"].map(fold));
+
+/**
+ * How many of the pieces are a place's name. It ends in front of what is wanted, and at a small
+ * word: "Blaubeuren | mit dem Fahrrad", "my mother | by train". It goes on in "Frankfurt am
+ * Main", "my mother's house" and "my mother in Blaubeuren".
+ */
+function nameLength(parts: Piece[]): number {
+  let named = false;
+  for (const [j, q] of parts.entries()) {
+    if (speaks(q) || has(q, "ideally")) return j;
+    const word = q.words[0] as Token;
+    const small = has(q, "stop") || has(q, "loc") || has(q, "beside") || VIA.has(word.text);
+    if (named && small && !/^[-'’]/.test(word.joint)) {
+      const next = parts.slice(j + 1).find((n) => !has(n, "stop"));
+      const name = next?.words[0];
+      if (!name || next.meanings.length || !/^\p{L}/u.test(name.raw)) return j;
+      // ("à vélo" is no place, "à Ulm" is; "a" is what is left of "à")
+      const goesOn = has(q, "loc") && (word.text !== "a" || name.capital);
+      if (!goesOn && !(IN_NAMES.test(word.text) && name.capital)) return j;
+    }
+    named ||= word.capital || !q.meanings.length;
+  }
+  return parts.length;
+}
+
 const FOOD_TRAITS = new Set<TraitId>(
   "vegan vegetarian glutenFree halal breakfast brunch lunchMenu kidsMenu outdoorSeating beerGarden cake reservation cozy sportsTv".split(
     " ",
@@ -264,7 +293,7 @@ function readStop(
   let open = false;
   let sort: AskQuery["sort"];
   /** What the traits go to: the place itself, or the one close by. */
-  let target: { traits: AskStop["traits"] } = stop;
+  let target: Pick<AskStop, "find" | "traits"> = stop;
   let optional = false;
   for (let i = 0; i < parts.length; i++) {
     const p = parts[i] as Piece;
@@ -291,10 +320,10 @@ function readStop(
       continue;
     }
     if (has(p, "route")) {
-      const to = parts.slice(i + 1);
-      const end = to.findIndex(speaks);
-      const name = end < 0 ? to : to.slice(0, end);
+      const name = parts.slice(i + 1, i + 1 + nameLength(parts.slice(i + 1)));
       if (!name.length) left.push(word);
+      // "in Ulm auf dem Weg nach …": both can't be looked at
+      if (where.is?.kind === "place") left.push(where.is.text);
       where.is = { kind: "route", to: rawOf(name) };
       i += name.length;
       continue;
@@ -304,9 +333,9 @@ function readStop(
         (q, j) => j > i + 1 && /^(und|and|en|et)$/.test(q.words[0]?.text ?? ""),
       );
       if (and > 0) {
-        const tail = parts.slice(and + 1);
-        const end = tail.findIndex(speaks);
-        const to = end < 0 ? tail : tail.slice(0, end);
+        const to = parts.slice(and + 1, and + 1 + nameLength(parts.slice(and + 1)));
+        if (!to.length) left.push(word);
+        if (where.is?.kind === "place") left.push(where.is.text);
         where.is = { kind: "route", from: rawOf(parts.slice(i + 1, and)), to: rawOf(to) };
         i = and + to.length;
         continue;
@@ -337,9 +366,10 @@ function readStop(
       continue;
     }
     if (kind) {
-      // "Bäcker oder Café"
-      if (/^(oder|or|of|ou)$/.test(parts[i - 1]?.words[0]?.text ?? ""))
-        stop.find = [...new Set([...stop.find, ...kind.find])];
+      // "Bäcker oder Café", "playground near a café or a bakery"
+      const said = parts.slice(0, i).findLast((q) => !/^(ein|a|an|une?|een)/.test(rawOf([q])));
+      if (/^(oder|or|of|ou)$/.test(said?.words[0]?.text ?? ""))
+        target.find = [...new Set([...target.find, ...kind.find])];
       else if (kind.find.some((f) => stop.find.includes(f))) continue;
       else if (stop.find.join() === W.EATING.join()) stop.find = kind.find;
       else if (kind.find.join() !== W.EATING.join()) left.push(word);
@@ -385,24 +415,22 @@ function readStop(
     // "in Ulm", "am Münster": a name follows (known words are none, "in the evening")
     // ("à" is one, the English "a" isn't)
     if (has(p, "loc") && p.words[0]?.raw !== "a" && next && !speaks(next)) {
-      const name: Piece[] = [];
-      let articles = 0;
+      // "in der Friedrichsau"
       const rest = parts.slice(i + 1);
-      for (const [j, q] of rest.entries()) {
-        const word = q.words[0]?.text ?? "";
-        // "gare d'Ulm", "Museum of Bread"
-        const joins = /^(d|de|du|des|of|van|von)$/.test(word) && rest[j + 1]?.words[0]?.capital;
-        const stopped =
-          has(q, "stop") && !joins && name.some((n) => n.words[0]?.capital || !n.meanings.length);
-        if (speaks(q) || has(q, "beside") || has(q, "ideally") || stopped) break;
-        // (a dish's word in a place's name, "Alte Fischerei", has a capital in front of it)
-        if (!name.length && lexicon.isDish(word)) break;
-        // "in der Friedrichsau"
-        if (!name.length && has(q, "stop")) articles++;
-        else name.push(q);
-      }
-      if (name.some((n) => !n.meanings.length) && /\p{L}/u.test(rawOf(name))) {
-        where.is = { kind: "place", text: rawOf(name) };
+      const articles = Math.max(
+        0,
+        rest.findIndex((q) => !has(q, "stop")),
+      );
+      const from = rest.slice(articles);
+      // (a dish's word in a place's name, "Alte Fischerei", has a capital in front of it)
+      const name = lexicon.isDish(from[0]?.words[0]?.text ?? "")
+        ? []
+        : from.slice(0, nameLength(from));
+      // (not "in 10 Minuten", but "in 89073 Ulm")
+      if (name.some((n) => !n.meanings.length) && /^(\p{L}|\d{4,5} \p{L})/u.test(rawOf(name))) {
+        // one place only: what else is named wasn't understood
+        if (where.is && where.is.kind !== "me") left.push(rawOf(name));
+        else where.is = { kind: "place", text: rawOf(name) };
         i += articles + name.length;
         continue;
       }

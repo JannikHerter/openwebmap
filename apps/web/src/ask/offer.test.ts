@@ -46,3 +46,9 @@ test("a question mark or a question word makes a question", () => {
   expect(isQuestion("Isartor")).toBe(false);
   expect(isQuestion("Can Mustafa")).toBe(false);
 });
+
+test("what is longer than the service reads isn't offered", () => {
+  const long = "Wo gibt es Käsespätzle? ".repeat(20);
+  expect(isQuestion(long)).toBe(true);
+  expect(offersAsk(long, [])).toBe(false);
+});
