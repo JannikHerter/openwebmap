@@ -28,7 +28,8 @@ const compact = { OSM_KEEP_EXTRACTS: "0" };
 function run(env: Record<string, string> = {}, countries = "a b", target = "osm") {
   writeFileSync(
     join(root, "scripts/data/regions.sh"),
-    `GEOFABRIK_EXTRACTS=(${countries})\nCOUNTRY_RELATIONS=()\n`,
+    `GEOFABRIK_EXTRACTS=(${countries})\nCOUNTRY_RELATIONS=()
+CLOSED_FERRY_PAIRS=(\${PAIRS:-}) CLOSED_FERRY_EXTRACTS=(\${PAIRS:+europe/a europe/b})\n`,
   );
   return spawnSync("bash", [join(root, "scripts/data/download.sh"), target], {
     env: { PATH: `${root}/bin:${process.env.PATH}`, ...env },
@@ -74,6 +75,23 @@ if [[ $* == *"osmium fileinfo"* ]]; then
   done
   exit
 fi
+if [[ $* == *"osmium export"* ]]; then
+  for arg in "$@"; do case $arg in *:/out) out=\${arg%:/out} ;; esac; done
+  echo ferry >"$out/ferries.geojsonl"
+  exit
+fi
+if [[ $* == *"osmium removeid"* ]]; then
+  for arg in "$@"; do
+    case $arg in
+      *:/osm:ro) dir=\${arg%:/osm:ro} ;;
+      *:/out) out=\${arg%:/out} ;;
+      /osm/*) name=\${arg#/osm/} ;;
+      w[0-9]*) ids="\${ids:-} $arg" ;;
+    esac
+  done
+  echo "$(<"$dir/$name") without$ids" >"$out/$name"
+  exit
+fi
 if [[ $* != *"osmium merge"* ]]; then
   cp "${path(region)}" "${path("osm/admin-boundaries.osm.pbf.part")}"
   exit
@@ -83,6 +101,7 @@ for arg in "$@"; do
     --output-header=*) echo "$arg" >>"${path("headers")}" ;;
     *:/osm:ro) dir=\${arg%:/osm:ro} ;;
     /osm/*) cat "$dir/\${arg#/osm/}" >>"${path(`${region}.part`)}" ;;
+    /out/.closed-ferries/*) cat "${path("valhalla")}/\${arg#/out/}" >>"${path(`${region}.part`)}" ;;
   esac
 done
 if [[ \${FAIL_MERGE:-0} == 1 ]]; then exit 1; fi
@@ -94,6 +113,32 @@ if [[ \${FAIL_MERGE:-0} == 1 ]]; then exit 1; fi
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
 describe("download.sh osm", () => {
+  it("leaves closed ferries out of the merge, and merges again when the pairs change", () => {
+    const node = `#!/bin/bash\n[[ $2 == a-b ]] && cat >/dev/null && printf 'w1\\nw2\\n'\n`;
+    writeFileSync(join(root, "bin/node"), node, { mode: 0o755 });
+    const open = `${first}\n${second}\n`;
+    const closed = `${first} without w1 w2\n${second} without w1 w2\n`;
+    expect(run().status).toBe(0);
+    expect(contents(region)).toBe(open);
+    const r = run({ PAIRS: "a-b" });
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).toContain(`${first}: without 2 ferries (a-b)`);
+    expect(contents(region)).toBe(closed);
+    expect(contents(`osm/${first}`)).toBe(`${first}\n`);
+    expect(existsSync(path("valhalla/.closed-ferries"))).toBe(false);
+    expect(run({ PAIRS: "a-b" }, "a b", "merge").stdout).toContain("up to date");
+    expect(run().status).toBe(0);
+    expect(contents(region)).toBe(open);
+  });
+
+  it("fails when it finds no ferry of a closed pair", () => {
+    writeFileSync(join(root, "bin/node"), "#!/bin/bash\ncat >/dev/null\n", { mode: 0o755 });
+    const r = run({ PAIRS: "a-b" });
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toContain("no ferries of a-b");
+    expect(existsSync(path(region))).toBe(false);
+  });
+
   it("keeps country extracts by default and reuses the merge", () => {
     expect(run().status).toBe(0);
     expect(contents(`osm/${first}`)).toBe(`${first}\n`);

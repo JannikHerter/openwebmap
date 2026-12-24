@@ -326,6 +326,10 @@ jobs:
           sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup \
             /usr/share/swift /opt/hostedtoolcache/CodeQL
           df -h /
+      # (closed-ferries.ts)
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
       - env:
           OSM_DATE: ${{ needs.plan.outputs.osm_date }}
         run: |
