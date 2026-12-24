@@ -19,10 +19,10 @@ use crate::bytes::Writer;
 use crate::cell::World;
 use crate::draw::{Drawing, Form, MAX_ZOOM, Reader, is_kept, tolerance_of};
 use crate::far;
-use crate::feature::{Attr, Feature, Grid, Layer};
+use crate::feature::{Attr, Feature, Layer};
 use crate::geometry::{self, Path, Polygon, Window};
 use crate::lines::{self, Rules};
-use crate::model::ObjId;
+use crate::model::{Kind, ObjId};
 use crate::mvt::{self, EXTENT, LayerWriter, Point, Shape};
 use crate::schema::post::{self, Step};
 
@@ -98,6 +98,7 @@ pub fn buffer_of(feature: &Feature, z: u8) -> i64 {
 }
 
 /// A feature inside the tile.
+#[derive(PartialEq)]
 struct Item {
     /// Its place in the layer: sort key, then the object.
     order: (i32, ObjId, usize),
@@ -106,24 +107,77 @@ struct Item {
     shape: Shape,
 }
 
+/// Where a point competes with others for a place: the square of the grid, and how many stay there.
+type Square = (u64, u64, u32);
+
+/// What a tile gets of a drawing, and all it gets to know of it.
+#[derive(PartialEq)]
+struct Given {
+    layer: Layer,
+    square: Option<Square>,
+    item: Item,
+}
+
+fn is_on(drawing: &Drawing, z: u8) -> bool {
+    (drawing.from_zoom..=drawing.feature.max_zoom).contains(&z)
+}
+
+fn attrs_at(feature: &Feature, z: u8) -> impl Iterator<Item = &Attr> {
+    feature.attrs.iter().filter(move |a| a.min_zoom <= z)
+}
+
+/// `n`: its place among the object's drawings.
+fn given(object: ObjId, n: usize, drawing: &Drawing, tile: TileId) -> Option<Given> {
+    let feature = &drawing.feature;
+    if !is_on(drawing, tile.z) {
+        return None;
+    }
+    let shape = cut(drawing, tile)?;
+    let square = match (feature.grid.and_then(|grid| grid.at(tile.z)), &drawing.form) {
+        (Some(grid), Form::Point(at)) if grid.size > 0.0 && grid.limit > 0 => {
+            let size = pixels(tile.z, grid.size) as u64;
+            Some((at.x as u64 / size, at.y as u64 / size, grid.limit))
+        }
+        _ => None,
+    };
+    let attrs = attrs_at(feature, tile.z).cloned().collect();
+    let item = Item { order: (feature.sort_key, object, n), id: feature.id, attrs, shape };
+    Some(Given { layer: feature.layer, square, item })
+}
+
+/// Whether a tile is given the same of an object before and after a change: then it needn't be drawn again. A yes
+/// is certain, a no isn't always. The drawings are those of the tile's zoom, by their place.
+pub fn is_given_the_same(
+    object: ObjId,
+    old: &[(usize, Drawing)],
+    new: &[(usize, Drawing)],
+    tile: TileId,
+) -> bool {
+    let on = |list: &'_ [(usize, Drawing)]| -> Vec<usize> {
+        (0..list.len()).filter(|i| is_on(&list[*i].1, tile.z)).collect()
+    };
+    let (was, is) = (on(old), on(new));
+    let pairs = || was.iter().zip(&is).map(|(a, b)| (&old[*a], &new[*b]));
+    // what a look at the attributes says needs no cutting: a forest with another name can have thousands of tiles
+    let alike = |((n, a), (m, b)): (&(usize, Drawing), &(usize, Drawing))| {
+        let head = |d: &Drawing| (d.feature.layer, d.feature.id, d.feature.sort_key);
+        n == m && head(a) == head(b) && attrs_at(&a.feature, tile.z).eq(attrs_at(&b.feature, tile.z))
+    };
+    was.len() == is.len()
+        && pairs().all(alike)
+        && pairs().all(|((n, a), (_, b))| given(object, *n, a, tile) == given(object, *n, b, tile))
+}
+
 /// The tile, uncompressed. Empty if no object of the store is in it: then the base's own tile is the right one,
 /// if it has one, and it needn't be kept here.
 pub fn render(reader: &mut Reader, tile: TileId) -> io::Result<Vec<u8>> {
     let wide = tile.window(pixels(tile.z, WIDEST_BUFFER) as i64);
     let mut layers: BTreeMap<Layer, Vec<Item>> = BTreeMap::new();
-    let mut points: Vec<(Layer, Grid, World, Item)> = Vec::new();
-    let mut add = |object: ObjId, n: usize, drawing: &Drawing| {
-        let feature = &drawing.feature;
-        if tile.z < drawing.from_zoom || tile.z > feature.max_zoom {
-            return;
-        }
-        let Some(shape) = cut(drawing, tile) else { return };
-        let attrs = feature.attrs.iter().filter(|a| a.min_zoom <= tile.z).cloned().collect();
-        let item = Item { order: (feature.sort_key, object, n), id: feature.id, attrs, shape };
-        match (feature.grid.and_then(|grid| grid.at(tile.z)), &drawing.form) {
-            (Some(grid), Form::Point(at)) => points.push((feature.layer, grid, *at, item)),
-            _ => layers.entry(feature.layer).or_default().push(item),
-        }
+    let mut points: Vec<(Layer, Square, Item)> = Vec::new();
+    let mut add = |object: ObjId, n: usize, drawing: &Drawing| match given(object, n, drawing, tile) {
+        Some(Given { layer, square: Some(square), item }) => points.push((layer, square, item)),
+        Some(Given { layer, square: None, item }) => layers.entry(layer).or_default().push(item),
+        None => {}
     };
     if let Some(band) = far::band_of(tile.z) {
         for block in far::blocks_near(reader.store, band, wide.bounds()) {
@@ -134,14 +188,20 @@ pub fn render(reader: &mut Reader, tile: TileId) -> io::Result<Vec<u8>> {
     } else {
         for cell in reader.cells_near(wide.bounds()) {
             let listing = reader.listing(cell)?;
-            for item in listing.items.iter().filter(|i| wide.touches(i.bounds)) {
+            let items = listing.items.iter().filter(|i| i.id.kind != Kind::Relation);
+            for item in items.filter(|i| wide.touches(i.bounds)) {
                 for (n, drawing) in reader.item_drawings(&listing, item)?.iter().enumerate() {
                     add(item.id, n, drawing);
                 }
             }
         }
+        for block in far::areas_near(reader.store, wide.bounds()) {
+            for (object, n, _, drawing) in reader.areas(block)?.iter().filter(|a| wide.touches(a.2)) {
+                add(*object, *n as usize, drawing);
+            }
+        }
     }
-    for (layer, item) in thin_out(points, tile.z) {
+    for (layer, item) in thin_out(points) {
         layers.entry(layer).or_default().push(item);
     }
     if layers.is_empty() {
@@ -176,20 +236,16 @@ pub fn render(reader: &mut Reader, tile: TileId) -> io::Result<Vec<u8>> {
 
 /// Label grids: in each square of the grid only the most important points stay. The squares are the same
 /// ones in every tile.
-fn thin_out(mut points: Vec<(Layer, Grid, World, Item)>, z: u8) -> Vec<(Layer, Item)> {
-    points.sort_by_key(|p| (p.0, p.3.order));
+fn thin_out(mut points: Vec<(Layer, Square, Item)>) -> Vec<(Layer, Item)> {
+    points.sort_by_key(|p| (p.0, p.2.order));
     let mut seen: HashMap<(Layer, u64, u64), u32> = HashMap::new();
     let mut out = Vec::new();
-    for (layer, grid, at, item) in points {
-        if grid.size > 0.0 && grid.limit > 0 {
-            let size = pixels(z, grid.size) as u64;
-            let count = seen.entry((layer, at.x as u64 / size, at.y as u64 / size)).or_default();
-            *count += 1;
-            if *count > grid.limit {
-                continue;
-            }
+    for (layer, (x, y, limit), item) in points {
+        let count = seen.entry((layer, x, y)).or_default();
+        *count += 1;
+        if *count <= limit {
+            out.push((layer, item));
         }
-        out.push((layer, item));
     }
     out
 }

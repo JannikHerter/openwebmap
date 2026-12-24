@@ -1,6 +1,8 @@
 //! The map from far away. A tile of zoom 5 is a sixth of Germany: put together from every object there it would
 //! take minutes. So what is drawn on the outer zooms is kept a second time, simplified, in large cells:
-//! one set of blocks for a few zooms each. The closer zooms are drawn from the objects themselves.
+//! one set of blocks for a few zooms each. The closer zooms are drawn from the objects themselves, but for the areas
+//! that are relations: a forest or a nature park is hundreds of ways from all over a province, too many to
+//! read for one tile. They are kept here put together, in a set of their own (`AREAS`), not simplified.
 //!
 //! A simplified shape depends on its object alone, and the block it is in on that shape alone. So this is
 //! brought up to date like everything else, and most edits don't change it at all.
@@ -28,6 +30,10 @@ use crate::tile::pixels;
 const BANDS: [(u8, u8); 4] = [(3, 4), (6, 7), (9, 10), (11, 12)];
 /// From here on tiles are drawn from the objects.
 pub const NEAR: u8 = 12;
+/// The set after those: the relations' drawings for the close zooms, as they are.
+const AREAS: usize = BANDS.len();
+/// The level of its cells: two or three relations each in a town, and a tile of the last zoom still reads few.
+const AREAS_LEVEL: u8 = 13;
 /// Of what a tile's own simplifying may move a line, so much may already be gone here.
 const TOLERANCE: f64 = 0.25;
 
@@ -48,8 +54,16 @@ fn number(band: usize, cell: u64) -> u64 {
     (band as u64) << 32 | cell
 }
 
-/// The drawing as a set has it, if it is on any of its zooms.
-pub fn simplified(drawing: &Drawing, band: usize) -> Option<Drawing> {
+/// An object's drawing as a set has it, if it has it.
+fn kept(object: ObjId, drawing: &Drawing, set: usize) -> Option<Drawing> {
+    if set == AREAS {
+        return (object.kind == Kind::Relation && drawing.feature.max_zoom >= NEAR).then(|| drawing.clone());
+    }
+    simplified(drawing, set)
+}
+
+/// The drawing as a band has it, if it is on any of its zooms.
+fn simplified(drawing: &Drawing, band: usize) -> Option<Drawing> {
     let zooms = zooms(band);
     if drawing.from_zoom > *zooms.end() || drawing.feature.max_zoom < *zooms.start() {
         return None;
@@ -88,9 +102,19 @@ pub fn views(drawing: &Drawing) -> Vec<(RangeInclusive<u8>, Drawing)> {
     views
 }
 
+/// An object's drawings as a tile of this zoom reads them, each with its place among them.
+pub fn at_zoom(drawings: &[Drawing], z: u8) -> Vec<(usize, Drawing)> {
+    let drawings = drawings.iter().enumerate();
+    match band_of(z) {
+        Some(band) => drawings.filter_map(|(n, d)| Some((n, simplified(d, band)?))).collect(),
+        None => drawings.map(|(n, d)| (n, d.clone())).collect(),
+    }
+}
+
 /// The block a simplified drawing is in.
 fn block(band: usize, drawing: &Drawing) -> Option<Key> {
-    let cell = Cell::home(draw::bounds(&drawing.form)?).up_to(BANDS[band].1);
+    let level = BANDS.get(band).map_or(AREAS_LEVEL, |b| b.1);
+    let cell = Cell::home(draw::bounds(&drawing.form)?).up_to(level);
     Some((Section::Far, number(band, cell.0)))
 }
 
@@ -104,8 +128,8 @@ pub fn build(store: &mut Store, context: Context) -> io::Result<()> {
         let listing = reader.listing(Cell(cell))?;
         for item in &listing.items {
             for (n, drawing) in reader.item_drawings(&listing, item)?.iter().enumerate() {
-                for band in 0..BANDS.len() {
-                    let Some(drawing) = simplified(drawing, band) else { continue };
+                for band in 0..=AREAS {
+                    let Some(drawing) = kept(item.id, drawing, band) else { continue };
                     if let Some(key) = block(band, &drawing) {
                         blocks.entry(key).or_default().insert((item.id, n as u32), Rc::new(drawing));
                     }
@@ -125,14 +149,14 @@ pub fn update(store: &mut Store, changed: &[Changed]) -> io::Result<()> {
     type Edits = (Vec<(ObjId, u32)>, Entries);
     let mut edits: BTreeMap<Key, Edits> = BTreeMap::new();
     for c in changed {
-        for band in 0..BANDS.len() {
+        for band in 0..=AREAS {
             for (n, drawing) in c.old.iter().enumerate() {
-                if let Some(key) = simplified(drawing, band).and_then(|d| block(band, &d)) {
+                if let Some(key) = kept(c.object, drawing, band).and_then(|d| block(band, &d)) {
                     edits.entry(key).or_default().0.push((c.object, n as u32));
                 }
             }
             for (n, drawing) in c.new.iter().enumerate() {
-                let Some(drawing) = simplified(drawing, band) else { continue };
+                let Some(drawing) = kept(c.object, drawing, band) else { continue };
                 if let Some(key) = block(band, &drawing) {
                     edits.entry(key).or_default().1.insert((c.object, n as u32), Rc::new(drawing));
                 }
@@ -164,6 +188,11 @@ pub fn blocks_near(store: &Store, band: usize, b: Bounds) -> Vec<u64> {
     blocks.sort_unstable();
     blocks.dedup();
     blocks
+}
+
+/// The blocks with the relations that can be in a box, for the close zooms.
+pub fn areas_near(store: &Store, b: Bounds) -> Vec<u64> {
+    blocks_near(store, AREAS, b)
 }
 
 /// All blocks of a set.
