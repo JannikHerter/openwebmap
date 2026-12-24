@@ -1078,7 +1078,8 @@ Things to know when writing one:
 - **Exceptions the app only logs fail the test** (`nothingUnexpected`).
 - **Pictures.** `saveScreen("name")` (or `keepPicture`, for a part of the screen) writes to
   `app/build/outputs/ui-screens/<class>/`, with real fonts and colours and a blank map. In CI they are the `android-ui-screens` artifact
-  of the `CI` run: look there first for a changed layout. Pixels are drawn only for
+  of the `CI` run: look there first for a changed layout (a pull request's run has the phone's
+  only, main's also the tablet's). Pixels are drawn only for
   `captureToImage` (`uitest/ShadowScreen.kt`). The ripple of a click stays on the JVM and tints
   the colours of what was clicked.
 - **A timeout says what was on the screen instead**: the tags and texts, in the failure's message.
@@ -1096,7 +1097,7 @@ Android 11 and a small tablet (960 × 600 dp) on the target Android, with Google
 software rendering. The script creates the emulator, boots it while Gradle builds the APKs, and
 throws it away afterwards. The
 workflow (`.github/workflows/android-ui.yml`) runs only for changes under `apps/android`: the
-phone on a pull request with the `ready-to-merge` label, both on main ([why](development.md#ci-runners)). To run both on a
+phone on a pull request with the `ready-to-merge` label, both on the merge train and on main ([why](development.md#ci-runners)). To run both on a
 branch, for a change to the map on a wide screen or outside `apps/android`, start it under Actions →
 Android UI tests. The same works locally, and can't reach a connected phone:
 
@@ -1431,7 +1432,8 @@ The server builds them with `scripts/data/build-offline.sh` (regions in
 `/tiles/offline/` with the map. It cuts the search index with the geocoder's image (Docker)
 from `data/geocoder/index` and adds the Wikipedia texts (`scripts/data/offline-wiki-texts.py`,
 cached in `data/offline-wiki/`; the first run for a large region takes hours,
-`OFFLINE_WIKI=0` leaves them out). The map, POI and routing files are not copies but recipes
+`OFFLINE_WIKI=cached` takes only what is cached and asks nobody, `OFFLINE_WIKI=0` leaves them
+out). The map, POI and routing files are not copies but recipes
 ([ADR 0018](decisions/0018-offline-regions-as-recipes.md)): `<file>.virtual` names the byte
 ranges of the basemap, of `pois.pmtiles` (both linked into `data/tiles/offline/.sources`) and of the
 packed copy of Valhalla's tiles there ([below](#packed-routing-tiles)) that make the file, and the places service assembles it

@@ -565,6 +565,50 @@ Turned round, 11 of the other 58 would fit, so a name or a one-way street is wro
 **326 of the 418 (250 km) had a state at all** in December. Of those with one, 12 % were slow at 18 h and 2 to
 3 % at night.
 
+### Servei Català de Trànsit (ES) — `sct`
+
+| | |
+|---|---|
+| Publisher | Servei Català de Trànsit, Generalitat de Catalunya ([dataset](https://analisi.transparenciacatalunya.cat/d/uyam-bs37)) |
+| Endpoints | `http://www.gencat.cat/transit/opendata/incidenciesGML.xml` (GML, 120 KB) and the same reports as `incidenciesRSS.xml` (50 KB). No registration |
+| Content | Queues, closed roads, fog and works on all roads of Catalonia, which the DGT's feed leaves out: 126 to 135 reports on 24 December 2026, about 120 of them works, 4 to 10 queues and closures from noon on |
+| Locations | The road's number, two kilometres and one point. Where the kilometres are: the kilometre posts of Spain's transport network ([IGR-RT](https://www.scne.es/productos.php), Instituto Geográfico Nacional), 14,000 of them in `src/sources/catalonia-posts.txt` |
+| Refresh | "Contínua" (dataset page); we poll every 5 min |
+| Licence | [Llicència oberta d'ús d'informació - Catalunya](https://web.gencat.cat/ca/generalitat/dades-indicadors/dades-obertes/llicencies), the one the dataset names (read 2026-12-24): reuse, distribution and derived works are allowed; the source has to be named as "Generalitat de Catalunya. Departament de …", with the time of the last update (each report shows it), and the content's meaning must not be changed. Kilometre posts: CC BY 4.0 scne.es |
+
+Rules (`src/sources/sct.ts`), from the readings of 23 and 24 December 2026:
+- **Queues and closures are given from their head to their tail**, against the traffic: "C-17, km 33 to 28,
+  falling, towards Vic" is about the carriageway to Vic, where the kilometres rise. Works are given in driving
+  direction, mostly. Only the RSS has the compass direction ("Sentit Nord cap a VIC"): it agrees with this for
+  all 7 queues and closures of one reading, and for 19 of 23 works. A one-way report
+  without it isn't placed, nor is a stretch more than 67.5° off it (the coast road runs east to west for long parts,
+  where "north" fits neither way).
+- The posts have the id of a route, not the road's number. The route is the one that has both kilometres and
+  passes the report's point within 250 m: 90 of 141 reports have one within 220 m, then comes none until 430 m.
+  Whether it is the right road is checked by its number, as for every
+  [stretch](#stretches-given-by-their-two-ends), with the posts in between as `via`.
+- Between two posts the road isn't straight, so a stretch begins and ends at a post: queues reach out to the
+  next one and get the average speed (20 km/h in the queue, 80 on the rest), closures only back to the last one.
+  A closure between two posts (km 85.5 to 85) is shown, not applied.
+- A queue counts for 4 h after its last version. A closed road is closed in routing for 12 h, when an accident or a
+  breakdown is the cause and its text names no hours, lorries, residents or ramp.
+- The RSS also has reports that the GML leaves out (18 of 149, a queue on the B-30 among them). They have no
+  coordinates and aren't read.
+- **Works that close a road are only shown.** The reports don't say when: the C-28 over the Bonaigua pass is
+  closed for [nine hours a day](https://www.3cat.cat/3catinfo/restriccions-al-port-de-la-bonaigua-talls-de-9-hores-al-dia-des-de-dilluns-fins-a-la-primavera/noticia/3431202/)
+  and comes as closed since 2 November, another one is from February 2024 and lets residents through.
+- `Circulació intensa` (busy, not queued) and fog are only shown.
+
+Measured on a graph of Catalonia (2026-12-24) with the 140 different reports of three readings between 12:30 and
+14:18: 115 have a stretch between posts, among them 10 of 11 queues. Per direction 144 of the 192 different stretches
+find their road, among them the closure and 6 of the 10 queues. All run within 67.5° of the compass direction, none
+shares an edge with a stretch of the other direction, and they are 0.91 to 1.04 times as long as their kilometres (5th to 95th percentile).
+The other queues are around Barcelona, where the trace leaves the road at a post or OSM lacks its number for a while
+(514 m on the B-10). Three queues and two busy stretches had ended before the RSS was read: their compass directions were filled
+in from their destination. How long queues stay in the feed on a normal working day hasn't been seen.
+
+The posts change rarely. `scripts/data/catalonia-posts.ts` makes the file anew and says how to download them.
+
 ### Digitraffic messages and roadworks (FI) — `digitraffic`
 
 | | |
@@ -803,7 +847,7 @@ missing one, so a stretch that fails one check isn't placed:
   the number all along (hairpins up a pass);
 - at most 40 km.
 
-Some feeds also have points in between (`via`, the A22's). The trace then runs through them, and what it
+Some feeds also have points in between (`via`: the A22's, and Catalonia's kilometre posts). The trace then runs through them, and what it
 drives at either end without the road's number is cut off: an end at an interchange lies on a ramp as
 often as on the road (without this 19 of the A22's 83 closures were placed, with it 68). Each of these points
 has to lie within 40 m of what is left, and the ends within 50 m of the trace. An end edge counts from 300 m
@@ -955,9 +999,9 @@ See also [the region expansion research](../research/2026-11-region-expansion.md
 | DE (BY) | Munich "Baustellen – temporäre Einschränkungen" (geoportal.muenchen.de WFS) | ~2,700 works + ~2,600 parking bans, **polygons**, closure only in the text | Open, dl-de/by-2-0; display only at best |
 | DE (BE) | Berlin VIZ `api.viz.berlin.de/daten/baustellen_sperrungen.json` | Closures and roadworks | Still online but **not updated since 2025-07-02** (checked 2026-12-05) |
 | DE | Düsseldorf, Munich, NRW, Hessen, Bavaria | — | No open live flow found on GovData (2026-12-06): yearly counts only (Düsseldorf, BAYSIS DAUZ) |
-| ES | DGT | Closures, queues, works | ✅ written, needs Spain in the region and its licence confirmed (`dgt`) |
-| ES | Ajuntament de Barcelona | Traffic state of the main streets | ✅ written, needs Spain in the region (`barcelona-flow`) |
-| ES (Catalonia) | Servei Català de Trànsit | Closures and works, not in the DGT's feed: 127 reports, all works (2026-12-23, 22:52) | Open, but **one point per report, in the middle of its stretch**, with the kilometres as text: needs kilometre posts to place |
+| ES | DGT | Closures, queues, works | ✅ written, needs its licence confirmed (`dgt`) |
+| ES | Ajuntament de Barcelona | Traffic state of the main streets | ✅ live (`barcelona-flow`) |
+| ES (Catalonia) | Servei Català de Trànsit | Queues, closures, works | ✅ live (`sct`) |
 | ES (Basque Country) | Trafikoa | Its own reports: not in the DGT's feed | Not looked at |
 | FR | Bison Futé | Events and 6-minute speeds of the toll-free national roads | ✅ live (`bison-fute`, `bison-fute-flow`) |
 | FR | Toll motorways (Bison Futé's other feeds) | The same for the toll operators' motorways | Credentials |
@@ -966,11 +1010,11 @@ See also [the region expansion research](../research/2026-11-region-expansion.md
 | FR | Lyon `pvotrafic` | Traffic state of the main streets, every minute | Account (401 without, 2026-12-23) |
 | FR | Info route of Loire-Atlantique, works in Sarthe, closed roads in Mayenne | 19, 3 and 11 reports | Licence Ouverte; points only, or too few to be worth a source (2026-12-23) |
 | FR | Nantes "Fluidité des axes routiers" | State and speed of 889 segments | ODbL; averages of an hour, not used |
-| FI | Digitraffic | TMS speeds, traffic messages | ✅ written, needs Finland in the region (`digitraffic`, `digitraffic-tms`) |
-| LT | Via Lietuva (eismoinfo.lt) | Restrictions, counters with speeds | ✅ written, needs Lithuania in the region (`eismoinfo`, `eismoinfo-flow`) |
-| IS | Vegagerðin | Road conditions, incidents | ✅ written, needs Iceland in the region (`vegagerdin`) |
+| FI | Digitraffic | TMS speeds, traffic messages | ✅ live (`digitraffic`, `digitraffic-tms`) |
+| LT | Via Lietuva (eismoinfo.lt) | Restrictions, counters with speeds | ✅ live (`eismoinfo`, `eismoinfo-flow`) |
+| IS | Vegagerðin | Road conditions, incidents | ✅ live (`vegagerdin`) |
 | AT | ASFINAG | DATEX II, traffic message RSS | Registration |
-| IT | Autostrada del Brennero | Queues, closures, works on the A22 | ✅ written, needs Italy in the region (`a22`) |
+| IT | Autostrada del Brennero | Queues, closures, works on the A22 | ✅ live (`a22`) |
 | IT | Open Data Hub: A22 level of service (`lds_leggeri_desc`, 90 sections, every 5 min) | Free, slow or queued | CC0, but **noise**: "slow" in 35 % of the readings at 3 in the morning and 10 % at noon, and free flow in 19 of 25 during a reported queue (5 days, 2026-12-23). The speeds behind it aren't open |
 | IT | Open Data Hub: Province of South Tyrol (`PROVINCE_BZ`) | Closures and works on state and provincial roads | CC0; points only, the closure only in the text, many about cycle paths: display at best |
 | UK | National Highways (NTIS), NAP TDT | DATEX II | Registration |

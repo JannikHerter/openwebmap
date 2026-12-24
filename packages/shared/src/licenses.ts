@@ -111,6 +111,14 @@ const PATTERNS: Array<{ re: RegExp; url: (m: RegExpExecArray) => LicensePart }> 
     url: (m) => ({ text: m[0], url: "https://www.dati.gov.it/iodl/2.0/" }),
   },
   {
+    // the Catalan government's (its traffic reports)
+    re: /\bLlicència oberta d['’]ús d['’]informació [-–] Catalunya\b/gi,
+    url: (m) => ({
+      text: m[0],
+      url: "https://web.gencat.cat/ca/generalitat/dades-indicadors/dades-obertes/llicencies",
+    }),
+  },
+  {
     // opendata.swiss's terms "Open use. Must provide the source. Commercial use only with
     // permission" (the Swiss charging data, BFE)
     re: /\bOpendata BY ASK\b/gi,

@@ -4,6 +4,7 @@ import { get as httpsGet, request as httpsRequest } from "node:https";
 import { setTimeout as delay } from "node:timers/promises";
 import type { StopTime } from "./departures.ts";
 import { boxAround, distanceM, type LatLon } from "./geo.ts";
+import type { Notice } from "./notices.ts";
 
 /** The parts of MOTIS' API (v2.11, /api/v6) this service reads and writes. */
 export interface MotisPlace {
@@ -35,6 +36,7 @@ export interface MotisLeg {
   tripShortName?: string;
   /** What the apps show: the line's name, else the trip's. */
   displayName?: string;
+  alerts?: Notice[];
   intermediateStops?: MotisPlace[];
   distance?: number;
   legGeometry: { points: string; precision: number; length: number };

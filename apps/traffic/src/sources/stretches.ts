@@ -43,6 +43,15 @@ export function freshJam(versionAt: string | undefined, now: number, maxMs: numb
   return now - Date.parse(versionAt ?? "") <= maxMs;
 }
 
+/** In a queue whose speed the feed doesn't give. */
+export const QUEUE_KPH = 20;
+
+/** Average speed over a section of `km` with a queue of `queueKm` in it, the rest at `freeKph`. */
+export function speedWithQueue(km: number, queueKm: number, freeKph: number): number {
+  const queued = Math.min(km, queueKm);
+  return Math.round(km / (queued / QUEUE_KPH + (km - queued) / freeKph));
+}
+
 /** Nothing new in a whole country for this long: the publisher's file is frozen. */
 const FROZEN_MS = 24 * 3600_000;
 

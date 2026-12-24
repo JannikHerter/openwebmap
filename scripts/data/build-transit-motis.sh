@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds the MOTIS image with OpenWebMap's patches: for imports two fixes (GTFS ticketing, the
-# same train in two feeds) and the walks between stops, for serving those for memory and speed
-# and the delays of a train in two feeds (scripts/data/transit-motis/README.md).
+# same train in two feeds) and the walks between stops, for serving those for memory and speed,
+# the delays of a train in two feeds and SNCF's alerts (scripts/data/transit-motis/README.md).
 #
 #   scripts/data/build-transit-motis.sh     → image localhost/openwebmap-motis:<version>-mmap
 #
@@ -31,11 +31,11 @@ UPSTREAM_IMAGE="ghcr.io/motis-project/motis:$VERSION@sha256:594eff881d4319549387
 BUILD_IMAGE="ghcr.io/motis-project/docker-cpp-build@sha256:a83d26877020365e3b9c827eb2366c2e11d056b4d5e0b4c9f6075cf75342f17d"
 PATCHES="$ROOT/scripts/data/transit-motis"
 JOBS="${MOTIS_BUILD_JOBS:-4}"
-# the commits the patches were made for: MOTIS itself and its dependencies (v2.11.4's .pkg)
+# the commits the patches were made for (the dependencies' from motis v2.11.4's .pkg)
 declare -A DEP_COMMITS=([motis]=${MOTIS_COMMIT:0:7} [cista]=f89fd09 [nigiri]=18bf63c [osr]=248b798)
 # Separate patches so a tree with the mmap patches already applied can be reused.
-patches=(cista nigiri nigiri.ticketing nigiri-merge nigiri-search nigiri-rt nigiri.walks
-  nigiri.departures motis.departures osr)
+patches=(cista nigiri nigiri.ticketing nigiri-merge nigiri-alerts nigiri-search nigiri-rt nigiri.walks
+  nigiri.departures osr motis motis.departures)
 disabled=()
 suffix=""
 case ${MOTIS_COMPACT_IMPORT:-0} in
@@ -71,35 +71,35 @@ in_build_container() { # command, run in the motis source tree
     -c "git config --global --add safe.directory '*'; $1"
 }
 
-tree_of() { # where the sources of a patch are: MOTIS' own have its dependencies in deps/
-  [[ $1 == motis ]] && echo "$SRC/motis" || echo "$SRC/motis/deps/$1"
+dep_dir() { # patch name → the sources it changes: MOTIS itself, or the dependency it is named after
+  if [[ ${1%%[.-]*} == motis ]]; then echo "$SRC/motis"; else echo "$SRC/motis/deps/${1%%[.-]*}"; fi
 }
 
 patch_deps() { # apply before building, verify afterwards
-  local patch dep have tree
+  local patch dep dir have
   # A reused tree can have an older version of a patch, which neither applies nor
   # reverses: start again from that dependency's pinned sources.
   if [[ $1 == apply ]]; then
     for patch in "${patches[@]}"; do
-      dep=${patch%%[.-]*} tree=$(tree_of "${patch%%[.-]*}")
-      git -C "$tree" apply --reverse --check "$PATCHES/$patch.patch" 2>/dev/null && continue
-      [[ -z $(git -C "$tree" status --porcelain) ]] || echo "    $dep: reset to its pinned sources"
-      git -C "$tree" checkout -q -- .
-      git -C "$tree" clean -fdq # (not what .gitignore names: MOTIS' deps/ and build/)
+      dep=${patch%%[.-]*} dir=$(dep_dir "$patch")
+      git -C "$dir" apply --reverse --check "$PATCHES/$patch.patch" 2>/dev/null && continue
+      [[ -z $(git -C "$dir" status --porcelain) ]] || echo "    $dep: reset to its pinned sources"
+      git -C "$dir" checkout -q -- .
+      git -C "$dir" clean -fdq
     done
   fi
   for patch in "${patches[@]}"; do
-    dep=${patch%%[.-]*} tree=$(tree_of "${patch%%[.-]*}")
-    have="$(git -C "$tree" rev-parse --short=7 HEAD)"
+    dep=${patch%%[.-]*} dir=$(dep_dir "$patch")
+    have="$(git -C "$dir" rev-parse --short=7 HEAD)"
     [[ $have == "${DEP_COMMITS[$dep]}" ]] ||
-      { echo "$tree is at $have, the patches are for ${DEP_COMMITS[$dep]}" >&2; return 1; }
-    if git -C "$tree" apply --reverse --check "$PATCHES/$patch.patch" 2>/dev/null; then
+      { echo "$dep is at $have, the patches are for ${DEP_COMMITS[$dep]}" >&2; return 1; }
+    if git -C "$dir" apply --reverse --check "$PATCHES/$patch.patch" 2>/dev/null; then
       echo "    $patch: already applied"
     elif [[ $1 == apply ]]; then
-      git -C "$tree" apply "$PATCHES/$patch.patch"
+      git -C "$dir" apply "$PATCHES/$patch.patch"
       echo "    $patch: applied"
     else
-      echo "$tree: $patch.patch is not applied" >&2
+      echo "$dep: $patch.patch is not applied" >&2
       return 1
     fi
   done

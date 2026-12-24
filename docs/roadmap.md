@@ -73,6 +73,10 @@
   France's live traffic and fuel prices; timetables for France without the local transport of Paris, Lyon and Toulouse, and for Prague, Brno and Plzeň, none of their own yet for the others
   ([research/2026-12-next-countries.md](research/2026-12-next-countries.md))
   (2026-12-23, live after the next data rebuild)
+- The rest of Europe, 48 countries in all: map, search, routing and offline regions, live traffic in
+  Finland, Lithuania and Iceland, fuel prices in Italy and Portugal
+  ([which countries, and why not the others](rollout-europe.md#which-countries))
+  (2026-12-23, live after its own data build)
 
 Feature gap analysis and the next batches: [research/2026-11-feature-gap.md](research/2026-11-feature-gap.md)
 

@@ -48,7 +48,10 @@ Options looked at:
   profile the bounds are scaled. Everything else is searched as before. Beyond the old limits
   that would take minutes, so such a request is refused as too long (`required_beyond` in `valhalla-limits.sh`).
 - **Cars with alternatives below 1,000 km keep the search without bounds.** Alternatives are found by looking around
-  the best route, which is what the bounds save, and at that length the old search is quick.
+  the best route, which is what the bounds save, and at that length the old search is quick. It can miss the best
+  route, so that one comes from a search of its own with the bounds: the same as in an answer without alternatives.
+  Whatever is cheaper or faster than it, or mostly the same, isn't offered as an alternative. Of
+  288 drives of 500–1,000 km between cities of 40 countries 90 got a better first route, by up to 6.4 % (#816).
 - A file has a fingerprint of each tile it was made from and of the costs (profiles and Valhalla's version). With
   another graph or other costs it isn't used, and the router says so in its log.
 - The Valhalla image compiles the service from the release's source with the patch, instead of taking
@@ -60,14 +63,20 @@ Options looked at:
   routes with live traffic 115 are now the cheapest possible, 108 before.
 - A few routes got dearer: Vienna → Lugano by 2.4 %, Rome → Brussels by 0.6 %. Both cross customs posts, whose fee Valhalla's graph build lost
   on shortcuts ([customs posts](../research/2026-12-long-routes.md#found-on-the-way-customs-posts)). Graphs built with `border-control.patch` keep it.
-- With alternatives, long drives are hardly faster than before: looking for them is most of the work.
+- With alternatives, long drives are hardly faster than before: looking for them is most of the work. From
+  500 to 1,000 km the search for the best route comes on top: 0.21 → 0.26 s (median, GitHub runner).
 - Rides may now be 450 km instead of 300 ([why not more](../research/2026-12-long-routes.md#how-far-a-ride-may-be)): in
   the twelve countries' graph the slowest rides of 500 km would keep one of openwebmap.org's six threads busy for
   about 25 s _(estimate)_.
-- Disk: 5.8 GB for the seven countries (5.4 GiB: 0.9 for cars, 1.1 for each kind of bike) next to a graph of 8.4 GB, about 20 GB
-  for all of Europe _(estimate)_. Memory: only the pages in use (60 MB after a drive of 500 km, 150 MB after a ride of 700 km).
+- Disk: 5.8 GB for the seven countries (5.4 GiB: 0.9 for cars, 1.1 for each kind of bike) next to a graph of 8.4 GB, 21.2 GB
+  for the 48 countries of wave 2 next to 31.5. Memory: only the pages in use (60 MB after a drive of 500 km, 150 MB after a ride of 700 km).
 - A graph build takes longer: 18–23 min more for France on four cores.
 - Upgrading Valhalla takes longer than changing a number: the patch has to apply to the new release. The image's
   build fails if it doesn't. `valhalla_build_lower_bounds --check` compares the bounds with the graph they
   were made from.
 - The files are read as memory-mapped files, like the graph. They compete with it for the page cache.
+- The search fetches what it is about to read itself, in blocks of 32 KB and many at a time. Left to the kernel, each
+  spot would bring 128 KB into memory. `MADV_RANDOM` turns that off, and we had it first, but since Linux 6.3 it also
+  makes the kernel drop these pages before all others when memory is short, however often they are read: with 48
+  countries the cars' bounds were hardly ever in memory. The blocks cost memory too: the first drive from Vienna to
+  Hamburg reads 50 MB of the bounds instead of 23 (the figures above are from before).
