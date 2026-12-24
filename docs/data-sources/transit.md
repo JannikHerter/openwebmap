@@ -157,14 +157,13 @@ import would never run.
 | `cz-brno` | [KORDIS JMK, Data Brno](https://data.brno.cz/datasets/379d2e9a7907460c8ca7fda1f3e84328/about) | Brno and South Moravia (IDS JMK): trams, trolleybuses, buses, boats, trains | CC BY | weekly | vehicle positions only, no delays |
 | `fr-…` (376 feeds) | SNCF and 375 networks and operators, from [transport.data.gouv.fr](https://transport.data.gouv.fr) | France in part: [below](#france-fr) | Licence Ouverte 2.0 (269), ODbL 1.0 (107) | by the publisher, some daily | GTFS-RT of 139 feeds, 248 addresses |
 | `cz-pmdp` | [PMDP](https://opendata.plzen.eu/public/opendata/detail/187) | Plzeň's trams, trolleybuses and buses | CC BY 4.0 | when it changes | none found |
-| `sk-bratislava` | [City of Bratislava](https://data.bratislava.sk/datasets/aba12fd2cbac4843bc7406151bc66106/about) | [Bratislava's city transport](#eight-small-countries) | CC BY 4.0 | when it changes | not used |
-| `si-nap` | [DUJPP](https://nap.si/en/datasets_details?id=6fc3966a-5e3f-cf10-1df3-70d3af14d03d), file corrected by derp-si | [Slovenia](#eight-small-countries): trains, buses between places | CC BY-SA 4.0 | daily | not used |
-| `hr-zagreb` | [ZET](https://www.zet.hr/odredbe/datoteke-u-gtfs-formatu/669) | [Zagreb's trams and buses](#eight-small-countries) | Croatian Open Licence | when it changes | not used |
-| `rs-beograd`, `rs-beograd-suburban`, `rs-nis` | [Belgrade](https://data.gov.rs/sr/datasets/gradski-javni-prevoz-u-beogradu-gtfs/), [Niš](https://data.gov.rs/sr/datasets/javni-prevoz-i-gtfs/) | [Belgrade with its suburbs, Niš](#eight-small-countries) | Serbian Open Data Licence | when it changes | not used |
-| `al-tirana` | [Municipality of Tirana](https://urbani.tirana.al) | [Tirana's buses](#eight-small-countries) | CC BY-SA 4.0 | when it changes | not used |
-| `lv-vivi` | [Autotransporta direkcija](https://data.gov.lv/dati/lv/dataset?q=gtfs) | [Latvia's trains](#eight-small-countries) | CC0 1.0 | when it changes | not used |
-| `is` | [Strætó](https://www.straeto.is/en/open-data) | [Iceland](#eight-small-countries): Strætó's buses in Reykjavik and the country | its own terms: free, "Based on data from ASHB" | when it changes | not used |
-| `cy-…` (7 feeds) | [CYNAP](https://www.traffic4cyprus.org.cy/dataset/publictransportstatic) | [Cyprus](#eight-small-countries): all bus companies | CC BY 4.0 | when it changes | not used |
+| `sk-bratislava` | [City of Bratislava](https://data.bratislava.sk/datasets/aba12fd2cbac4843bc7406151bc66106/about) | [Bratislava's city transport](#seven-small-countries) | CC BY 4.0 | when it changes | not used |
+| `si-nap` | [DUJPP](https://nap.si/en/datasets_details?id=6fc3966a-5e3f-cf10-1df3-70d3af14d03d), file corrected by derp-si | [Slovenia](#seven-small-countries): trains, buses between places | CC BY-SA 4.0 | daily | not used |
+| `hr-zagreb` | [ZET](https://www.zet.hr/odredbe/datoteke-u-gtfs-formatu/669) | [Zagreb's trams and buses](#seven-small-countries) | Croatian Open Licence | when it changes | not used |
+| `rs-beograd`, `rs-beograd-suburban`, `rs-nis` | [Belgrade](https://data.gov.rs/sr/datasets/gradski-javni-prevoz-u-beogradu-gtfs/), [Niš](https://data.gov.rs/sr/datasets/javni-prevoz-i-gtfs/) | [Belgrade with its suburbs, Niš](#seven-small-countries) | Serbian Open Data Licence | when it changes | not used |
+| `al-tirana` | [Municipality of Tirana](https://urbani.tirana.al) | [Tirana's buses](#seven-small-countries) | CC BY-SA 4.0 | when it changes | not used |
+| `lv-vivi` | [Autotransporta direkcija](https://data.gov.lv/dati/lv/dataset?q=gtfs) | [Latvia's trains](#seven-small-countries) | CC0 1.0 | when it changes | not used |
+| `is` | [Strætó](https://www.straeto.is/en/open-data) | [Iceland](#seven-small-countries): Strætó's buses in Reykjavik and the country | its own terms: free, "Based on data from ASHB" | when it changes | not used |
 | `eu-flixbus` | [FlixBus](https://transport.data.gouv.fr/datasets/flixbus-horaires-theoriques-du-reseau-europeen-1), from transport.data.gouv.fr | FlixBus in all of Europe, FlixTrain: [coaches across borders](transit-timetable.md#coaches-across-borders) | ODbL 1.0 | when it changes | published, not used yet |
 | `eu-blablacar-bus` | [BlaBlaCar Bus](https://transport.data.gouv.fr/datasets/blablacar-bus-horaires-theoriques-et-temps-reel-du-reseau-europeen), from transport.data.gouv.fr | Its coaches in all of Europe | ODbL 1.0 | daily, with the rides on sale | published, not used yet |
 
@@ -522,10 +521,10 @@ No errors, never out of memory.
 - **Occupancy forecasts.** All 49,162 sections with one still have it.
 - **Elsewhere.** 6,101 stops more than about 20 km from France's, and around Rotterdam, Amsterdam and Schiphol, two whole days: all 249,204 departures the same.
 
-### Eight small countries
+### Seven small countries
 
-Slovakia, Slovenia, Croatia, Serbia, Albania, Latvia, Iceland and Cyprus. In most the open file is one city's or
-only the trains', and the apps say so under a result (`PARTLY` in the coverage lists), except in Iceland and Cyprus. Read and compared on 2026-12-24:
+Slovakia, Slovenia, Croatia, Serbia, Albania, Latvia and Iceland. In most the open file is one city's or
+only the trains', and the apps say so under a result (`PARTLY` in the coverage lists), for all seven. Read and compared on 2026-12-24:
 
 | | Has | Valid until | Compared with the publisher's site |
 |---|---|---|---|
@@ -536,17 +535,18 @@ only the trains', and the apps say so under a result (`PARTLY` in the coverage l
 | AL | Tirana | 31 Dec 2027 | not possible: the site has no timetable |
 | LV | Vivi's trains | 13 Dec 2027 | not possible: it refuses automated visits |
 | IS | Strætó | 14 Mar 2027 | route 1 on 24 December, a special timetable: the same |
-| CY | buses | 23 Mar 2027, Pame Express 29 Jan | Nicosia's holidays run as on a Sunday, as announced |
 
 - **Belgrade has no public holidays in its file for 2027:** on 1 January it shows the weekday timetable. We take it as published.
-- **Niš** publishes one file a year. The import takes the dataset's newest one; until the city has put up 2027's, there
-  is nothing after 31 December.
-- **Cyprus:** the files are the Republic's. No stop is in the north, and the apps don't say so there.
+- **Niš** publishes one file a year, 2026's on 21 January (its version is of 26 December 2025). So the city can be
+  empty from 1 January for some weeks: no departures, no trips, the apps' notice stays. The import goes on, names the ended file
+  in its report and takes the new one by itself.
 - **Zagreb** gives white as the colour of all its lines: white counts as no colour.
 - **Slovenia** writes the train's number behind the class ("EC 114"): `transit-prepare-feed.py` reads the class from it. About
   three trains a day stand twice on the boards of Ljubljana and Jesenice, Germany's copy with the number and the destination.
 - **None is `required`:** if one can't be loaded, the import goes on without it.
-- **Cyprus' portal** also asks to show CYNAP's logo. We name CYNAP in the credits; the logo is an open question for the owner.
+- **Cyprus waits** (`"waits_for": "cynap-logo"`): its seven files (CC BY 4.0, tried, all bus companies, no stop in the
+  north) are ready, but its [terms](https://www.traffic4cyprus.org.cy/pages/terms-and-conditions) also ask to show CYNAP's logo "in a
+  clearly visible position". That is an open question for the owner.
 - **Off:** Lithuania's and Sofia's files, whose licence we couldn't read at the publisher (the portal answers 403, the
   page shows a CAPTCHA), and Latvia's buses: the server answers GitHub's runners, where the import runs, with 403.
 
@@ -1747,7 +1747,7 @@ Without upkeep the prices stop showing on their own (see "Dates"), they don't tu
   straight lines between their stops. MOTIS could compute missing shapes from OSM
   (`timetable.route_shapes`), at the cost of a much longer import.
 - **Belgium:** see "Not included". **Czechia:** only some regions ([above](#prague-brno-and-plzeň-cz)). **Slovakia, Slovenia, Croatia, Serbia, Albania,
-  Latvia:** only [a part](#eight-small-countries).
+  Latvia:** only [a part](#seven-small-countries).
 - **Walks between two stops while changing** take at most 7 minutes, where the feed doesn't
   list a longer one ([Walks between stops](#walks-between-stops)). Stops at most 100 m apart are
   still linked as the crow flies (`link_stop_distance`), whatever is between them: in

@@ -48,7 +48,8 @@ describe("outsideTransitCoverage", () => {
     const ljubljana: LngLat = [14.5058, 46.0569];
     expect(partialTransitCoverage([ljubljana])).toBe("si"); // not the city's own buses
     expect(outsideTransitCoverage([reykjavik])).toBeUndefined();
-    expect(partialTransitCoverage([reykjavik])).toBeUndefined();
+    expect(partialTransitCoverage([reykjavik])).toBe("is"); // Strætó's buses only
+    expect(outsideTransitCoverage([[33.3823, 35.1856]])).toBe("cy"); // Nicosia: waits for an answer
     expect(outsideTransitCoverage([[25.2797, 54.6872]])).toBe("lt"); // Vilnius
   });
 

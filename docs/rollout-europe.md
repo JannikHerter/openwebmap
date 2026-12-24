@@ -356,8 +356,8 @@ days. Usable feeds and the size of their `stop_times.txt` (whole files, before t
 
 | Group | Country: feeds, MB of stop times | Sum |
 |---|---|---|
-| today | DE 1, 4,732 · CH and LI 1, 1,768 · NL 1, 1,075 · LU 1, 33 · CZ 3, 199 (Prague, Brno, Plzeň) · FR 376, at most 3,900 _(estimate)_ (without Paris) · coaches 2, 29 · SK 1, 46 · SI 1, 13 · HR 1, 128 · RS 3, 109 · AL 1, 28 · LV 1, 0.2 · IS 1, 29 · CY 7, 44 | 401 feeds, at most 12.1 GB |
-| 1, what is left | BG 1, 62 · LT 1, 87 (licence not readable at the publisher) · LV 1 (buses: refuses GitHub's runners), 6 | 3 feeds, 0.15 GB |
+| today | DE 1, 4,732 · CH and LI 1, 1,768 · NL 1, 1,075 · LU 1, 33 · CZ 3, 199 (Prague, Brno, Plzeň) · FR 376, at most 3,900 _(estimate)_ (without Paris) · coaches 2, 29 · SK 1, 46 · SI 1, 13 · HR 1, 128 · RS 3, 109 · AL 1, 28 · LV 1, 0.2 · IS 1, 29 | 394 feeds, at most 12.1 GB |
+| 1, what is left | CY 7, 44 (its access point's logo, an open question) · BG 1, 62 · LT 1, 87 (licence not readable at the publisher) · LV 1 (buses: refuses GitHub's runners), 6 | 10 feeds, 0.2 GB |
 | 2 | PL 5, 348 · IE 2, 582 · SE 1, 424 · NO 1, 910 | 9 feeds, 2.3 GB |
 | 3 | ES 13, 635 · IT 11, 839 · PT 3, 1,564 · FI 1, 2,204 | 28 feeds, 5.2 GB |
 | 4 | GB 12, 9,593 (buses) | 12 feeds, 9.6 GB |
@@ -370,9 +370,9 @@ days. Usable feeds and the size of their `stop_times.txt` (whole files, before t
 - **Coaches across borders** (`eu`: FlixBus, BlaBlaCar Bus, 29 MB) are on: the entry `eu` in `TIMETABLES`. Not in the apps'
   coverage lists, `eu` isn't a country. DELFI's FlixBus and FlixTrain trips are left out while FlixBus' file is there. Check that the first
   import's report doesn't name `eu-flixbus`: a file that breaks during that import, with no older copy, leaves both out until the next one. What it brings: [transit-timetable.md](data-sources/transit-timetable.md#coaches-across-borders).
-- **MOTIS' memory with today's group:** 2 GB run without an error, but the timetable's file no longer fits beside MOTIS' own memory:
+- **MOTIS' memory with today's group** (measured with Cyprus too)**:** 2 GB run without an error, but the timetable's file no longer fits beside MOTIS' own memory:
   on a runner it read 3.7 GB of it again from disk in 1,900 searches, at 3 GB nothing (2026-12-24). So give it 3 GB first:
-  `MOTIS_MEMORY=3g VALHALLA_MEMORY=8.5g` ([hosting.md](hosting.md)). Without the eight small countries 2 GB are enough.
+  `MOTIS_MEMORY=3g VALHALLA_MEMORY=8.5g` ([hosting.md](hosting.md)). Without the seven small countries 2 GB are enough.
 - **To add a group:** its codes in `TIMETABLES`, `node scripts/data/transit-credits.ts` (the publishers the apps name), and the countries
   in the apps' coverage lists (`apps/web/src/transit/coverage.ts`, Android's `TransitCoverage.kt`), also in `PARTLY` there if big parts are missing. Deploy it before the next daily import: until then the server refuses the whole upload if a new
   feed has realtime data, and keeps yesterday's timetable.

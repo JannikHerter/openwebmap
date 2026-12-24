@@ -28,11 +28,6 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     url: "https://urbani.tirana.al",
   },
   {
-    name: "CYNAP, Republic of Cyprus, Public Works Department",
-    licence: "CC BY 4.0",
-    url: "https://www.traffic4cyprus.org.cy/dataset/publictransportstatic",
-  },
-  {
     name: "KORDIS JMK, Data Brno",
     licence: "CC BY 4.0",
     url: "https://data.brno.cz/datasets/379d2e9a7907460c8ca7fda1f3e84328/about",

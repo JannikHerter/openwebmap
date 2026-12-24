@@ -16,7 +16,7 @@ An open-source, web-first alternative to Google Maps, built on OpenStreetMap, wi
   "optimise stop order"; avoid tolls, motorways or ferries; drag waypoints on the map;
   shareable links.
 - **Public transport**: connections and departures for Germany, the Netherlands,
-  Luxembourg, Switzerland, Liechtenstein, Iceland, Cyprus and parts of eight more countries
+  Luxembourg, Switzerland, Liechtenstein and parts of nine more countries
   (listed below).
   Live delays for Dutch trains; for buses, trams and metros only partly, the operators' feed
   often fails to parse. Belgium is not covered yet (its timetables need a registration).
@@ -65,9 +65,9 @@ An open-source, web-first alternative to Google Maps, built on OpenStreetMap, wi
 Current coverage: 48 countries of Europe, all but Belarus, Georgia, Russia, Türkiye and Ukraine
 ([why](docs/rollout-europe.md#which-countries)), without overseas territories. Map, search, and
 routing by car, bike and on foot work everywhere. Public transport: Germany, the Netherlands,
-Luxembourg, Switzerland, Liechtenstein, Iceland, Cyprus, and parts of France (not the local transport of
+Luxembourg, Switzerland, Liechtenstein, and parts of France (not the local transport of
 Paris, Lyon and Toulouse), Czechia (Prague, Brno, Plzeň), Slovakia (Bratislava), Slovenia (not the city
-buses), Croatia (Zagreb), Serbia (Belgrade, Niš), Albania (Tirana) and Latvia (trains), and long-distance
+buses), Croatia (Zagreb), Serbia (Belgrade, Niš), Albania (Tirana), Latvia (trains) and Iceland (Strætó), and long-distance
 coaches in all of Europe. Live traffic: Germany, the Netherlands, Belgium
 (Flanders), Luxembourg, Finland, Lithuania, Iceland and France's toll-free national roads,
 **much better in the Netherlands than in Germany for now**, see below.
