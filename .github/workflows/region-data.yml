@@ -151,7 +151,7 @@ jobs:
     timeout-minutes: 120
     strategy:
       fail-fast: false
-      max-parallel: 2 # (with "region-osm" or "routing" at most 3 of the account's 20 runners: CI needs them too)
+      max-parallel: 2 # (with "region-osm", "graph" or "routing" at most 3 of the account's 20 runners: CI needs them too)
       matrix:
         group: ${{ fromJSON(needs.plan.outputs.groups) }}
     steps:
@@ -328,7 +328,9 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
-  routing:
+  # (the graph and its lower bounds are a job each: for all of Europe, both together would come
+  # close to the six hours GitHub gives a job)
+  graph:
     needs: region-osm
     runs-on: ubuntu-latest
     timeout-minutes: 355
@@ -345,11 +347,43 @@ jobs:
           path: data/valhalla
       - env:
           SWAP: 0
+          LOWER_BOUNDS: 0
+          VALHALLA_BUILD_MEMORY: 14g
+          VALHALLA_BUILD_RELEASE_OSM: 1 # (room for the temporary files, three times its size)
         run: |
-          VALHALLA_BUILD_MEMORY=14g scripts/ci/measure.sh "routing graph" scripts/data/build-routing.sh
+          scripts/ci/measure.sh "routing graph" scripts/data/build-routing.sh
           rm -rf data/valhalla data/valhalla-elevation data/valhalla-next/{valhalla_tiles,elevation_data}
           # what remote-build.sh leaves out too
           rm -f data/valhalla-next/{region.osm.pbf,file_hashes.txt}
+          scripts/ci/measure.sh "pack the graph" scripts/data/region-release.py pack graph data part valhalla-next
+          ls -la data/valhalla-next part
+      - uses: actions/upload-artifact@v7
+        with:
+          name: graph
+          path: part
+          compression-level: 0
+          retention-days: 3
+
+  routing:
+    needs: graph
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - *space
+      - uses: actions/download-artifact@v8
+        with:
+          name: graph
+          path: graph
+      - env:
+          VALHALLA_BUILD_MEMORY: 14g
+        run: |
+          mkdir -p data
+          cat graph/graph.tar.zst.* | zstd -dc | tar x -C data
+          rm -rf graph
+          scripts/ci/measure.sh "lower bounds" scripts/data/build-routing.sh bounds
           scripts/ci/measure.sh "pack routing" scripts/data/region-release.py pack routing data part valhalla-next
           ls -la data/valhalla-next part
       - uses: actions/upload-artifact@v7
@@ -388,8 +422,10 @@ jobs:
         run: |
           [[ -n $GEOCODER_IMAGE ]] || unset GEOCODER_IMAGE
           [[ -z $HEALTH ]] || export HEALTH_QUERY="${HEALTH%%|*}" HEALTH_REVERSE="${HEALTH#*|}"
+          # (at once: both mostly wait for slow servers, and the dumps take the longer)
+          scripts/ci/measure.sh "address registers" scripts/data/download-addresses.sh &
           scripts/ci/measure.sh "Photon dumps" scripts/data/download.sh photon
-          scripts/ci/measure.sh "address registers" scripts/data/download-addresses.sh
+          wait $!
           rm -rf data/addresses/raw
           scripts/ci/measure.sh "search index" scripts/data/import-geocoder.sh
           mv data/geocoder/index.next data/geocoder/index

@@ -35,11 +35,12 @@ from itertools import islice
 USER_AGENT = os.environ.get("WIKI_USER_AGENT", "offline-region-builder/1.0 (python-urllib)")
 DELAY_S = float(os.environ.get("WIKI_DELAY_S", "0.5"))
 # Article languages by Photon country code, those the Android app has. English is always
-# included, and all there is for the countries not here (Slovenia).
+# included, and all there is for the countries not here.
 LANGUAGES = {
     "de": ["de"], "at": ["de"], "ch": ["de", "fr"], "li": ["de"],
     "nl": ["nl"], "be": ["nl", "fr"], "lu": ["fr", "de"], "fr": ["fr"], "mc": ["fr"],
-    "dk": ["da"], "cz": ["cs"],
+    "dk": ["da"], "fo": ["da"], "cz": ["cs"], "pl": ["pl"], "pt": ["pt"], "se": ["sv"], "fi": ["sv"],
+    "es": ["es"], "ad": ["es", "fr"], "gi": ["es"], "it": ["it"], "sm": ["it"], "va": ["it"],
 }
 ARTICLE_LANGS = {cc: (*langs, "en") for cc, langs in LANGUAGES.items()}
 WIKIDATA_BATCH = 50

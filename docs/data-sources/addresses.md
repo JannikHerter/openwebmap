@@ -236,6 +236,26 @@ Saxony), and ten of the 10,000 above, mostly for the same reason (two villages K
 "Kartlow 23"). Of the eval's 4,197 German queries one got worse: "2A, Hamburg", a building of
 that name.
 
+### A portal that doesn't answer
+
+When the download of one of the five states we read ourselves fails three times and there is no
+earlier conversion, `download-addresses.sh` takes that state's rows from Overture instead
+(`<id>.jsonl`, with a warning at the end of the log and on the page of a GitHub run; the next run
+asks the portal again). A file that was downloaded but doesn't convert still fails the script: then
+the publisher has changed something. The fallback is needed for
+North Rhine-Westphalia: on 2026-12-23 none of the state's servers (`*.nrw.de`, `it.nrw`) took a
+connection from GitHub's runners (three images, three regions of the US, all of Microsoft's
+network), while they answered a home connection and the production server.
+
+Overture's copy of that register (release 2026-12-16.0) against the state's own file of the same
+day: 4,457,346 different addresses (street, number, town) in the own file, 11,121 of them (0.25 %)
+not in the copy. The copy has about 41,000 more: buildings without an
+official number, whose quality code Overture drops. Most of those have a small number and look
+like any other; the numbers above 1999 are left out for all of Germany (9,378 in North
+Rhine-Westphalia, 291,867 in Baden-Württemberg's; the highest real ones are about 1500, in Cologne,
+apart from a university campus in Rheinland-Pfalz that numbers its buildings from 9901). Neither has
+postcodes. It takes 95 s and 1.8 GB on a laptop.
+
 ### Left out
 
 | Country | Covered by OSM alone | Why |
@@ -291,7 +311,7 @@ them is not. The rules per country:
   village, which stands in for the street, as in OSM's `addr:place`.
 - **The village in the street's name** (Germany): "Hauptstraße (Hohlstedt)", "An den Teichen,
   Carum" become the street and the locality; codes and number ranges in brackets go. Lübeck's
-  courtyards ("Große Kiesau 5/") and the number 999 (none yet) are left out. In Mecklenburg-Vorpommern the "town" is the
+  courtyards ("Große Kiesau 5/"), the number 999 (none yet) those above 1999 and North Rhine-Westphalia's "Pseudostraße" (no street) are left out. In Mecklenburg-Vorpommern the "town" is the
   cadastral district; it shows only on the 0.4 % of addresses whose street OSM lacks.
 - **Repeated**: the same number of a street within 150 m is one house (a flat, an entrance).
 - **Guessed points**: a point that four or more numbers of a street share is the street's, not
@@ -403,7 +423,8 @@ web app and Android already handle that (`photon.ts`: id from the coordinates).
   `data/addresses/raw/<id>` and converts it into `data/addresses/jsonl/<id>.jsonl`. A source
   that fails (a portal under maintenance, a format change that leaves < 1000 addresses) keeps
   its previous conversion, with a warning. **A source that fails and has none fails the
-  script**, and `update-region.sh` and `remote-build.sh`'s search phase then build no index:
+  script** (except [a German state's portal that doesn't answer](#a-portal-that-doesnt-answer)),
+  and `update-region.sh` and `remote-build.sh`'s search phase then build no index:
   the import takes the `*.jsonl` that are there and can't tell that one is missing, and its
   check before the swap counts documents (a register adds house numbers to streets, hardly
   any documents). On 2026-12-11 production's index lost Berlin's 17,392 house numbers that

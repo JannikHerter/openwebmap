@@ -955,8 +955,8 @@ See also [the region expansion research](../research/2026-11-region-expansion.md
 | DE (BY) | Munich "Baustellen – temporäre Einschränkungen" (geoportal.muenchen.de WFS) | ~2,700 works + ~2,600 parking bans, **polygons**, closure only in the text | Open, dl-de/by-2-0; display only at best |
 | DE (BE) | Berlin VIZ `api.viz.berlin.de/daten/baustellen_sperrungen.json` | Closures and roadworks | Still online but **not updated since 2025-07-02** (checked 2026-12-05) |
 | DE | Düsseldorf, Munich, NRW, Hessen, Bavaria | — | No open live flow found on GovData (2026-12-06): yearly counts only (Düsseldorf, BAYSIS DAUZ) |
-| ES | DGT | Closures, queues, works | ✅ written, needs Spain in the region and its licence confirmed (`dgt`) |
-| ES | Ajuntament de Barcelona | Traffic state of the main streets | ✅ written, needs Spain in the region (`barcelona-flow`) |
+| ES | DGT | Closures, queues, works | ✅ written, needs its licence confirmed (`dgt`) |
+| ES | Ajuntament de Barcelona | Traffic state of the main streets | ✅ live (`barcelona-flow`) |
 | ES (Catalonia) | Servei Català de Trànsit | Closures and works, not in the DGT's feed: 127 reports, all works (2026-12-23, 22:52) | Open, but **one point per report, in the middle of its stretch**, with the kilometres as text: needs kilometre posts to place |
 | ES (Basque Country) | Trafikoa | Its own reports: not in the DGT's feed | Not looked at |
 | FR | Bison Futé | Events and 6-minute speeds of the toll-free national roads | ✅ live (`bison-fute`, `bison-fute-flow`) |
@@ -966,11 +966,11 @@ See also [the region expansion research](../research/2026-11-region-expansion.md
 | FR | Lyon `pvotrafic` | Traffic state of the main streets, every minute | Account (401 without, 2026-12-23) |
 | FR | Info route of Loire-Atlantique, works in Sarthe, closed roads in Mayenne | 19, 3 and 11 reports | Licence Ouverte; points only, or too few to be worth a source (2026-12-23) |
 | FR | Nantes "Fluidité des axes routiers" | State and speed of 889 segments | ODbL; averages of an hour, not used |
-| FI | Digitraffic | TMS speeds, traffic messages | ✅ written, needs Finland in the region (`digitraffic`, `digitraffic-tms`) |
-| LT | Via Lietuva (eismoinfo.lt) | Restrictions, counters with speeds | ✅ written, needs Lithuania in the region (`eismoinfo`, `eismoinfo-flow`) |
-| IS | Vegagerðin | Road conditions, incidents | ✅ written, needs Iceland in the region (`vegagerdin`) |
+| FI | Digitraffic | TMS speeds, traffic messages | ✅ live (`digitraffic`, `digitraffic-tms`) |
+| LT | Via Lietuva (eismoinfo.lt) | Restrictions, counters with speeds | ✅ live (`eismoinfo`, `eismoinfo-flow`) |
+| IS | Vegagerðin | Road conditions, incidents | ✅ live (`vegagerdin`) |
 | AT | ASFINAG | DATEX II, traffic message RSS | Registration |
-| IT | Autostrada del Brennero | Queues, closures, works on the A22 | ✅ written, needs Italy in the region (`a22`) |
+| IT | Autostrada del Brennero | Queues, closures, works on the A22 | ✅ live (`a22`) |
 | IT | Open Data Hub: A22 level of service (`lds_leggeri_desc`, 90 sections, every 5 min) | Free, slow or queued | CC0, but **noise**: "slow" in 35 % of the readings at 3 in the morning and 10 % at noon, and free flow in 19 of 25 during a reported queue (5 days, 2026-12-23). The speeds behind it aren't open |
 | IT | Open Data Hub: Province of South Tyrol (`PROVINCE_BZ`) | Closures and works on state and provincial roads | CC0; points only, the closure only in the text, many about cycle paths: display at best |
 | UK | National Highways (NTIS), NAP TDT | DATEX II | Registration |

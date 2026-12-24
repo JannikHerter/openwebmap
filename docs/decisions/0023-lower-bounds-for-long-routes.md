@@ -68,8 +68,8 @@ Options looked at:
 - Rides may now be 450 km instead of 300 ([why not more](../research/2026-12-long-routes.md#how-far-a-ride-may-be)): in
   the twelve countries' graph the slowest rides of 500 km would keep one of openwebmap.org's six threads busy for
   about 25 s _(estimate)_.
-- Disk: 5.8 GB for the seven countries (5.4 GiB: 0.9 for cars, 1.1 for each kind of bike) next to a graph of 8.4 GB, about 20 GB
-  for all of Europe _(estimate)_. Memory: only the pages in use (60 MB after a drive of 500 km, 150 MB after a ride of 700 km).
+- Disk: 5.8 GB for the seven countries (5.4 GiB: 0.9 for cars, 1.1 for each kind of bike) next to a graph of 8.4 GB, 21.2 GB
+  for the 48 countries of wave 2 next to 31.5. Memory: only the pages in use (60 MB after a drive of 500 km, 150 MB after a ride of 700 km).
 - A graph build takes longer: 18–23 min more for France on four cores.
 - Upgrading Valhalla takes longer than changing a number: the patch has to apply to the new release. The image's
   build fails if it doesn't. `valhalla_build_lower_bounds --check` compares the bounds with the graph they
