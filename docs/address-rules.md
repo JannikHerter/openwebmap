@@ -103,6 +103,7 @@ same street say, what most of the 5 nearest say, the section, the nearest villag
 | a neighbour's town counts only if a settlement or border has that name | experiment | "Praha 5 - Radotín" isn't a place |
 | where villages have borders, a neighbour's word counts only for a village inside the same one, never for a hamlet | register | Namur, streets, town shown: 96.6 → 98.0 %; no false place 95.7 → 97.2 %. In Luxembourg, without such borders, hamlets are towns: 98.4 % without them, 99.0 % with |
 | a text is linked, within 15 km, to the settlement in the same municipality that shows this name, else to the municipality or the part of it with a border that shows it, else to a settlement that has it, here or elsewhere, else to a state or county of this name, else it stays as written | experiment | Waldviertel, houses, town shown: 97.3 → 99.8 %. The border "Katastralgemeinde Kapellerfeld" has "Kapellerfeld" only as `official_name`, and the village "St. Wolfgang" has the municipality's "St. Wolfgang im Salzkammergut". "Salzburg" written in the next village is the city, not the state around both |
+| where the municipality is the town, a settlement in it whose name is the municipality's with or without an addition means the municipality: "Rennweg" in Rennweg am Katschberg, "Grünbach bei Freistadt" in Grünbach | register | houses, town shown, in the part of the map that was looked at: Waldviertel 93.7 → 99.9 %, Prague 99.7 → 99.9 % |
 | what is shown is `name` and `name:<language>`, whole | data | "Zlín - centrum" isn't Zlín, though " - " divides two languages in "Rue Neuve - Nieuwstraat" |
 
 ### Parts of a town
@@ -127,7 +128,7 @@ same street say, what most of the 5 nearest say, the section, the nearest villag
 |---|---|
 | house | what has a number, a building, and everything people visit: shops, offices, sights, sports grounds, also a tree or a spring |
 | locality | farms, neighbourhoods, squares, named housing or industrial estates (`landuse=residential`, `industrial`, …) |
-| district, city | settlements: a village is a city if it gives its municipality the name. Borders: by the role of their level |
+| district, city | settlements: a village is a city if it gives its municipality the name. Borders: as their settlement ([one place](#one-place-twice-on-the-map)), else by the role of their level |
 | other | water, forest, fields, peaks, parks, nature reserves |
 
 Only a house has a street from the houses and roads around it; a village or a forest isn't on a street. A city, county or state has a
@@ -142,10 +143,11 @@ Wikidata can be on either.
 
 | Rule | Source | Evidence |
 |---|---|---|
-| a border and a settlement are one place if both show the same name and the settlement is inside the border, at most 7.5 km from its middle; of several the largest | data: 780 borders in Liège, Namur, Brussels, Prague and Vysočina that OSM links to a point of the same name ([roles](https://wiki.openstreetmap.org/wiki/Relation:boundary#Relation_members) `label` and `admin_centre`) | the same point for all but 5: none for 4, another for 1 (Hastière, which has two villages) |
-| only a municipality, what is inside one, or a city that is a state or county itself | names | Namur is a town, a municipality and a province. The province is another place |
-| a border inside a larger one of the same name is that one | names | Prague's cadastral areas, Belgium's former municipalities |
-| the row is the border's: only it has an extent, for the map to zoom to | experiment | the 137 points in Luxembourg that this leaves out are those that Photon's dump leaves out as well. In Czechia the dump has both for every third pair |
+| a border and a settlement are one place if their `name` is the same and the settlement is inside the border, at most 7.5 km from its middle; of several the largest | data: 780 borders in Liège, Namur, Brussels, Prague and Vysočina that OSM links to a point of the same name ([roles](https://wiki.openstreetmap.org/wiki/Relation:boundary#Relation_members) `label` and `admin_centre`) | the same point for 776, none for 5, never another |
+| only a municipality, what is inside one, or a city that is a state or county itself, never a country | names | Namur is a town, a municipality and a province. The province is another place |
+| only `name` counts, no other language | data | Vienna is "Wiedeń" in Polish, and Wieden is its 4th district |
+| a border inside a larger one of the same `name` is that one, if the larger one has the same settlement near its middle; without a settlement, if the larger one is a level that people write | names | Prague's cadastral areas, Belgium's former municipalities |
+| the row is the border's: only it has an extent, for the map to zoom to | experiment | the rule leaves out 226 points in Luxembourg. In Photon's dump all 226 borders have a row, 135 of the points have none and 91 are there twice. In Czechia the dump has both for every third pair |
 | one line of a border ("France - Luxembourg") is no place | wiki, [Tag:boundary=administrative](https://wiki.openstreetmap.org/wiki/Tag:boundary%3Dadministrative) | |
 
 7.5 km is half of the 15 km that a settlement is felt: two that could be the one of a border then always know of each other, also when a country is computed in pieces.
