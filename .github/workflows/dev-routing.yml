@@ -1,77 +1,94 @@
 name: Development routing build
-# Disposable runner, no deployment credentials, never swaps a live graph.
+# A measuring branch: files for our own routing engine (engine/tools/route-build) for a large box, and what long
+# routes load. Disposable runner, no deployment credentials.
 on:
   workflow_dispatch:
     inputs:
-      country:
-        # Hosted runners sometimes can't reach Geofabrik. Offer only countries
-        # also available on download.sh's openstreetmap.fr mirror.
-        description: Single country extract
-        type: choice
-        options: [luxembourg, belgium, netherlands, austria, switzerland]
-  pull_request:
-    paths:
-      - .github/workflows/dev-routing.yml
-      - scripts/data/build-routing-valhalla.sh
-      - scripts/data/valhalla-build/**
-      - infra/valhalla/**
+      graph:
+        description: "A finished Valhalla graph, artifact:run id"
+        type: string
+        default: "graph-europe-14g:51338860306"
+      box:
+        description: "west,south,east,north"
+        type: string
+        default: "2.0,48.3,14.0,52.8"
 permissions:
   contents: read
 
 jobs:
-  routing:
+  long-routes:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
-    env:
-      COUNTRY: ${{ inputs.country || 'luxembourg' }}
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        fast: [32768, 262144]
+    permissions:
+      contents: read
+      actions: read # (artifacts of another run)
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      # Compiling our Valhalla for builds takes ~6 min: keep the image.
-      - uses: actions/cache@v6
-        with:
-          path: valhalla-build.tar.zst
-          key: valhalla-build-${{ hashFiles('infra/valhalla/Dockerfile', 'scripts/data/build-routing-valhalla.sh', 'scripts/data/valhalla-build/Dockerfile', 'scripts/data/valhalla-build/*.patch') }}
-      - name: Load or compile Valhalla
+      - name: Compile
+        run: (cd engine && cargo build --release --locked -p route-build)
+      - id: graph
+        env:
+          GRAPH: ${{ inputs.graph }}
+          BOX: ${{ inputs.box }}
         run: |
-          if [[ -s valhalla-build.tar.zst ]]; then
-            zstd -dc valhalla-build.tar.zst | docker load
-          else
-            image=$(scripts/data/build-routing-valhalla.sh)
-            docker save "$image" | zstd -T0 -3 >valhalla-build.tar.zst
+          [[ $GRAPH =~ ^([a-z0-9-]+):([0-9]+)$ ]] || { echo "not artifact:run id: $GRAPH" >&2; exit 1; }
+          echo "name=${BASH_REMATCH[1]}" >>"$GITHUB_OUTPUT"
+          echo "run=${BASH_REMATCH[2]}" >>"$GITHUB_OUTPUT"
+          [[ $BOX =~ ^-?[0-9.]+(,-?[0-9.]+){3}$ ]] || { echo "not a box: $BOX" >&2; exit 1; }
+          nproc; free -g; df -h /
+          free=$(df -BG --output=avail . | tail -n 1 | tr -dc 0-9)
+          if ((free < 90)); then
+            sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift /opt/hostedtoolcache/CodeQL
+            df -h /
           fi
-      - name: Build a single-country graph in the disposable checkout
-        run: |
-          # regions.sh's row of the country: the extract, input filename, ISO code
-          # and boundary relation all describe the same single-country build.
-          region=scripts/data/regions.sh
-          export OWM_COUNTRIES="$(awk -v name="$COUNTRY" 'NF == 5 && $3 == name { print $1; exit }' "$region")"
-          source "$region"
-          [[ ${#GEOFABRIK_EXTRACTS[@]} == 1 && ${GEOFABRIK_EXTRACTS[0]} == "europe/$COUNTRY" ]]
-          [[ ${#COUNTRY_CODES[@]} == 1 && ${#COUNTRY_RELATIONS[@]} == 1 ]]
-          scripts/data/download.sh osm
-          SWAP=0 BUILD_ELEVATION=0 VALHALLA_BUILD_MEMORY=7g scripts/data/build-routing.sh
-          cd data/valhalla-next
-          du -h valhalla_tiles.tar traffic.tar
-          for file in valhalla.json admins.sqlite timezones.sqlite; do test -s "$file"; done
-          ls -l lower-bounds
-          test "$(ls lower-bounds/*.bounds | wc -l)" = 5
-      - name: Compare the lower bounds with the graph (ADR 0023)
-        run: |
-          mkdir check
-          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/data/valhalla-next:/custom_files:ro" -v "$PWD/check:/check" \
-            --entrypoint valhalla_build_lower_bounds "$(docker compose -f infra/docker-compose.yml config --images valhalla)" \
-            --check /custom_files/valhalla.json /check 4 road bicycle-city
-      - uses: actions/upload-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
-          name: routing-${{ env.COUNTRY }}
-          path: |
-            data/valhalla-next/valhalla_tiles.tar
-            data/valhalla-next/traffic.tar
-            data/valhalla-next/valhalla.json
-            data/valhalla-next/admins.sqlite
-            data/valhalla-next/timezones.sqlite
-            data/valhalla-next/lower-bounds
-          retention-days: 1
+          name: ${{ steps.graph.outputs.name }}
+          run-id: ${{ steps.graph.outputs.run }}
+          github-token: ${{ github.token }}
+          path: graph
+      - run: |
+          zstd -dq --rm graph/valhalla_tiles.tar.zst
+          # more memory than the runner has would only be needed for minutes
+          sudo fallocate -l 16G /mnt/more && sudo chmod 600 /mnt/more && sudo mkswap /mnt/more && sudo swapon /mnt/more || true
+          free -g; df -h /
+      - name: Build
+        env:
+          RUST_BACKTRACE: 1
+          BOX: ${{ inputs.box }}
+        run: |
+          set -o pipefail
+          mkdir out
+          scripts/ci/measure.sh "route-build" engine/target/release/route-build graph/valhalla_tiles.tar "$BOX" out --name long --fast ${{ matrix.fast }} 2>&1 | tee build.txt
+          ls -l out | tee -a build.txt
+          cp build.txt out/
+          cp graph/LICENCE.txt out/ || echo "Data: © OpenStreetMap contributors, ODbL 1.0, openstreetmap.org/copyright" >out/LICENCE.txt
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: routing-files-${{ matrix.fast }}
+          compression-level: 0
+          path: out
           if-no-files-found: error
+          retention-days: 14
+      - name: Long routes
+        run: |
+          for km in 5 20 50 100 250 500 800; do
+            echo "=== about $km km" | tee -a routes.txt
+            timeout 600 engine/target/release/route-ask out --routes 60 --km $km 2>&1 | tee -a routes.txt || true
+          done
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: long-routes-${{ matrix.fast }}
+          path: |
+            routes.txt
+            build.txt
+          if-no-files-found: error
+          retention-days: 14

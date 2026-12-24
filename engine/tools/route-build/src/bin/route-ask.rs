@@ -71,6 +71,14 @@ fn main() {
     if !args[2].starts_with("--") {
         let ask = Request { from: point(&args[2]), to: point(&args[3]), car: Car::default() };
         let from = cpu();
+        if has("--truth") {
+            let all: BTreeSet<BlockKey> = files.keys().iter().copied().collect();
+            let data = files.data.clone();
+            let whole = files.ask(&mut retry(move |s| data.roads(s, &all))).unwrap().0;
+            let mut job = RouteJob::new(files.data.clone(), ask.clone());
+            let best = files.ask(&mut retry(move |s| job.truth(s, &whole))).unwrap().0;
+            println!("truth: {:?}", best.map(|r| (r.time, r.length, r.cost)));
+        }
         let got = files.ask(&mut RouteJob::new(files.data.clone(), ask));
         let Some((Some(r), t)) = got else { return println!("{:?}", got.map(|x| x.1)) };
         println!(
@@ -129,7 +137,18 @@ fn main() {
         // a few metres beside the road
         (p.0 + rng.below(400) as i32 - 200, p.1 + rng.below(400) as i32 - 200)
     };
-    let mut asked: Vec<(Point, Point)> = (0..n).map(|_| (pick(&mut files), pick(&mut files))).collect();
+    let mut asked: Vec<(Point, Point)> = Vec::new();
+    // `--km 500`: places about so far apart in a straight line
+    let km = option("--km").map(|v| v.parse::<u64>().unwrap() * 1000);
+    let mut tries = 0;
+    while asked.len() < n {
+        let (a, b) = (pick(&mut files), pick(&mut files));
+        tries += 1;
+        assert!(tries < 2_000_000, "no places so far apart");
+        if km.is_none_or(|k| (k * 9 / 10..k * 11 / 10).contains(&owm_route::snap::metres(a, b))) {
+            asked.push((a, b));
+        }
+    }
     if let Some(metres) = option("--near") {
         let far = metres.parse::<usize>().unwrap() * 9;
         let mut by = |v: i32| v + rng.below(2 * far) as i32 - far as i32;
@@ -148,6 +167,7 @@ fn main() {
     let (mut trips, mut requests, mut kb, mut ms, mut inside, mut settled) =
         (vec![], vec![], vec![], vec![], vec![], vec![]);
     let (mut none, mut wrong, mut lines, mut off) = (0, 0, 0, Vec::new());
+    let mut sections: BTreeMap<String, [usize; 12]> = BTreeMap::new();
     let (mut slower, mut longer, mut theirs) = (Vec::new(), Vec::new(), 0);
     for &(a, b) in &asked {
         if !has("--warm") {
@@ -160,6 +180,18 @@ fn main() {
             continue;
         };
         ms.push(cpu() - from);
+        let log = owm_store::store::LOG.with(|l| l.take());
+        owm_store::store::ROUND.with(|r| r.set(0));
+        let mut sum = 0;
+        // noted in the last step = never loaded
+        for (name, len, round) in log.values().filter(|x| x.2 < t.round_trips) {
+            let e = sections.entry(name.clone()).or_insert([0usize; 12]);
+            e[0] += 1;
+            e[1] += len;
+            e[2 + (*round).min(8)] += len;
+            sum += len;
+        }
+        sections.entry("between (joined requests)".into()).or_insert([0; 12])[1] += t.bytes.saturating_sub(sum);
         trips.push(t.round_trips as f64);
         requests.push(t.requests as f64);
         kb.push(t.bytes as f64 / 1024.0);
@@ -214,6 +246,11 @@ fn main() {
         }
     }
     println!("{n} routes, {none} without a way");
+    println!("{:28} {:>7} {:>8}   KB by round trip", "section", "blocks", "KB");
+    for (k, v) in &sections {
+        let kb = |x: usize| x as f64 / 1024.0 / n as f64;
+        println!("{k:28} {:7.1} {:8.1}   {}", v[0] as f64 / n as f64, kb(v[1]), v[2..9].iter().map(|&x| format!("{:7.1}", kb(x))).collect::<String>());
+    }
     show("round trips", &trips);
     show("requests", &requests);
     show("KB", &kb);

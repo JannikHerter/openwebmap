@@ -13,7 +13,7 @@ pub mod cell;
 mod crc;
 mod job;
 mod pack;
-mod store;
+pub mod store;
 #[cfg(feature = "write")]
 mod write;
 
