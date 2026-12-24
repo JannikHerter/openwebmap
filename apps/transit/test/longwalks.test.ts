@@ -1,11 +1,14 @@
-import { describe, expect, it } from "vitest";
-import { onCall, pageOf, withLongWalks, worthWalking } from "../src/longwalks.ts";
-import type { MotisItinerary, MotisLeg, MotisPlan, PlanOffset } from "../src/motis.ts";
+import { describe, expect, it, vi } from "vitest";
+import { onCall, worthWalking } from "../src/longwalks.ts";
+import type { MotisItinerary, MotisLeg, PlanOffset } from "../src/motis.ts";
 import { plan } from "../src/plan.ts";
 import { FakeMotis, FakeValhalla, offset } from "./fakes.ts";
 
-const DAY = "2026-12-28T";
-const at = (hhmm: string) => Date.parse(`${DAY}${hhmm}:00Z`);
+/** "08:18", or a day in January: "4 05:30". */
+const at = (t: string) => {
+  const [, day, hhmm] = /^(?:(\d) )?(.*)$/.exec(t) ?? [];
+  return Date.parse(`${day ? `2027-01-0${day}` : "2026-12-28"}T${hhmm}:00Z`);
+};
 const iso = (ms: number) => new Date(ms).toISOString().replace(".000Z", "Z");
 
 /** A trip: walk to the first stop, one ride, 4 min on foot at the end. */
@@ -52,15 +55,15 @@ describe("longer walks", () => {
     { why: "waiting all night to be there 25 min earlier", far: ["01:00", "12:10"], kept: false },
   ])("$why: $kept", ({ far: [a = "", b = ""], kept }) => {
     const plain = [trip("11:18", "12:35", 9)];
-    expect(worthWalking(plain, [trip(a, b, 25)])).toHaveLength(kept ? 2 : 1);
+    expect(worthWalking(plain, [trip(a, b, 25)])).toHaveLength(kept ? 1 : 0);
   });
 
   it("offers a walk to a bus that runs next to one that has to be called", () => {
     const far = trip("08:18", "09:38", 25);
     const near = (o: object) => trip("08:18", "09:38", 9, { transfers: 1, ...o });
-    expect(worthWalking([near({})], [far])).toHaveLength(1);
-    expect(worthWalking([near({ headsign: "Rufbus A26" })], [far])).toHaveLength(2);
-    expect(worthWalking([near({ mode: "ODM" })], [far])).toHaveLength(2);
+    expect(worthWalking([near({})], [far])).toHaveLength(0);
+    expect(worthWalking([near({ headsign: "Rufbus A26" })], [far])).toHaveLength(1);
+    expect(worthWalking([near({ mode: "ODM" })], [far])).toHaveLength(1);
   });
 
   it("knows lines that have to be called by their names", () => {
@@ -74,79 +77,106 @@ describe("longer walks", () => {
       false,
     ]);
   });
+});
 
-  it("ends a page sooner when there are too many, and the next goes on from there", () => {
-    const res = (its: MotisItinerary[]): MotisPlan => ({
-      direct: [],
-      itineraries: its,
-      previousPageCursor: `EARLIER|${at("06:00") / 1000}`,
-      nextPageCursor: `LATER|${at("20:00") / 1000}`,
-    });
-    const plain = res([trip("06:30", "07:30", 9), trip("18:30", "19:30", 9)]);
-    const far = Array.from({ length: 9 }, (_, i) =>
-      trip(`${String(i + 8).padStart(2, "0")}:00`, `${String(i + 9).padStart(2, "0")}:00`, 25),
-    );
-    const cut = (query: string) => {
-      const page = pageOf(plain, new URLSearchParams(query));
-      return page && withLongWalks(plain, { page, trips: far });
-    };
-    const first = cut("");
-    expect(times(first?.itineraries ?? [])).toHaveLength(7);
-    expect(times(first?.itineraries ?? []).at(-1)).toBe("13:00-14:00");
-    expect(first?.nextPageCursor).toBe(`LATER|${at("14:00") / 1000}`);
-    expect(first?.previousPageCursor).toBe(plain.previousPageCursor);
-    // back in time (arrive by): the trips nearest to the time asked for stay
-    const by = cut("arriveBy=true");
-    expect(times(by?.itineraries ?? [])[0]).toBe("11:00-12:00");
-    expect(times(by?.itineraries ?? []).at(-1)).toBe("18:30-19:30");
-    expect(by?.previousPageCursor).toBe(`EARLIER|${at("11:01") / 1000}`);
-    expect(by?.nextPageCursor).toBe(plain.nextPageCursor);
-  });
+describe("plans with longer walks", () => {
+  const O = { lat: 48.2349, lon: 9.4022 };
+  const X = offset(O, 25_000, 0);
+  // 9 and 25 min on foot from the start, 4 min from the destination
+  const stops = [
+    { stopId: "near", name: "near", ...offset(O, 0, 600), modes: ["BUS"] },
+    { stopId: "far", name: "far", ...offset(O, 1800, 0), modes: ["BUS"] },
+    { stopId: "z", name: "z", ...offset(X, 0, 240), modes: ["BUS"] },
+  ];
 
-  it("asks MOTIS a second time with long walks charged twice, and shows their real times", async () => {
-    const O = { lat: 48.2349, lon: 9.4022 };
-    const X = offset(O, 25_000, 0);
-    const stops = [
-      { stopId: "near", name: "near", ...offset(O, 0, 600), modes: ["BUS"] },
-      // 25 min on foot
-      { stopId: "far", name: "far", ...offset(O, 1800, 0), modes: ["BUS"] },
-      { stopId: "z", name: "z", ...offset(X, 0, 240), modes: ["BUS"] },
-    ];
+  /**
+   * A MOTIS with these buses ([board, alight]) that covers the `page` asked for, or the
+   * search window; `plan` asks for one more page with a cursor.
+   */
+  function setup(near: string[][], far: string[][], first: [string, string]) {
     const asked: Array<{ query: URLSearchParams; from: PlanOffset[] }> = [];
     const motis = new FakeMotis(stops, () => ({ direct: [], itineraries: [] }));
+    let page = first;
     motis.plan = async (query, from) => {
       asked.push({ query, from });
-      const cursors = {
-        previousPageCursor: `EARLIER|${at("08:00") / 1000}`,
-        nextPageCursor: `LATER|${at("13:00") / 1000}`,
+      const arriveBy = query.get("arriveBy") === "true";
+      const long = query.get("numItineraries") === "0";
+      const time = Date.parse(query.get("time") ?? "");
+      const span = Number(query.get("searchWindow")) * 1000;
+      const [lo, hi] = long
+        ? arriveBy
+          ? [time - span, time + 60_000]
+          : [time, time + span]
+        : [at(page[0]), at(page[1])];
+      const itineraries = [
+        ...near.map((t) => ["near", ...t] as const),
+        ...far.map((t) => ["far", ...t] as const),
+      ].flatMap(([stopId, board = "", alight = ""]) => {
+        const o = from.find((f) => f.stopId === stopId);
+        if (!o) return [];
+        const start = iso(at(board) - o.duration * 1000);
+        const end = iso(at(alight) + 240_000);
+        const t = Date.parse(arriveBy ? end : start);
+        const it = trip("08:00", "09:00", 5, { stopId });
+        const [walk, ride, last] = it.legs as [MotisLeg, MotisLeg, MotisLeg];
+        const [b, a] = [iso(at(board)), iso(at(alight))];
+        return t >= lo && t < hi
+          ? {
+              ...it,
+              startTime: start,
+              endTime: end,
+              legs: [
+                { ...walk, duration: o.duration, startTime: start, endTime: b },
+                { ...ride, startTime: b, endTime: a },
+                { ...last, duration: 240, startTime: a, endTime: end },
+              ],
+            }
+          : [];
+      });
+      return {
+        direct: [],
+        itineraries,
+        previousPageCursor: `EARLIER|${lo / 1000}`,
+        nextPageCursor: `LATER|${hi / 1000}`,
       };
-      // 35 charged minutes are 25 real ones; the early trip starts at 07:25, before the page
-      const long = [trip("08:08", "09:38", 35, { stopId: "far" })];
-      const early = trip("07:15", "08:45", 35, { stopId: "far" });
-      return query.get("numItineraries") === "0"
-        ? { direct: [], itineraries: [early, ...long] }
-        : { direct: [], itineraries: [trip("11:18", "12:35", 9, { stopId: "near" })], ...cursors };
     };
-    const valhalla = new FakeValhalla(stops);
-    const deps = { motis: motis.asMotis(), valhalla, maxPrePostS: 1800, maxDirectS: 7200 };
-    const ask = (more: Record<string, string>) =>
-      plan(
-        deps,
+    const ask = (more: Record<string, string> = {}, at?: [string, string]) => {
+      page = at ?? first;
+      return plan(
+        {
+          motis: motis.asMotis(),
+          valhalla: new FakeValhalla(stops),
+          maxPrePostS: 1800,
+          maxDirectS: 7200,
+        },
         new URLSearchParams({
           fromPlace: `${O.lat},${O.lon}`,
           toPlace: `${X.lat},${X.lon}`,
-          time: `${DAY}08:00:00Z`,
           ...more,
         }),
       );
-    const res = await ask({});
+    };
+    return { asked, motis, ask };
+  }
+  const time = (t: string) => iso(at(t));
+  const hourly = (n: number, from: number, mm: string) =>
+    Array.from({ length: n }, (_, i) => [`${from + i}:${mm}`, `${from + i + 1}:${mm}`]);
+
+  it("charges long walks twice, and shows their real times", async () => {
+    // (the one at 08:20 can't be reached any more)
+    const { asked, ask } = setup(
+      [["11:27", "12:31"]],
+      [
+        ["08:20", "09:14"],
+        ["08:43", "09:34"],
+      ],
+      ["08:00", "13:00"],
+    );
+    const res = await ask({ time: time("08:00") });
     expect(asked[1]?.from).toEqual([
       { stopId: "near", duration: 540, mode: "WALK" },
       { stopId: "far", duration: 35 * 60, mode: "WALK" },
     ]);
-    // 30 min more before the page: a 45 min walk counts as 75
-    expect(asked[1]?.query.get("time")).toBe(`${DAY}07:30:00Z`);
-    expect(asked[1]?.query.get("searchWindow")).toBe(String(5.5 * 3600));
     expect(times(res.itineraries)).toEqual(["08:18-09:38", "11:18-12:35"]);
     expect(res.itineraries[0]?.legs[0]).toMatchObject({ duration: 1500, distance: 1800 });
     // only the plain search for the duration on the app's tab, and in a wheelchair
@@ -155,8 +185,92 @@ describe("longer walks", () => {
       ["pedestrianProfile", "WHEELCHAIR"],
     ] as const) {
       asked.length = 0;
-      expect(times((await ask({ [name]: value })).itineraries)).toEqual(["11:18-12:35"]);
+      const plain = await ask({ time: time("08:00"), [name]: value });
+      expect(times(plain.itineraries)).toEqual(["11:18-12:35"]);
       expect(asked).toHaveLength(1);
+    }
+  });
+
+  it("offers the same on two pages as on one, however they are cut", async () => {
+    // the bus at 18:50 isn't worth the walk next to the one at 18:27, which is on the first page
+    const { ask } = setup(
+      [
+        ["18:27", "19:34"],
+        ["19:27", "20:34"],
+      ],
+      [["18:50", "19:41"]],
+      ["18:00", "20:00"],
+    );
+    const q = { time: time("18:00") };
+    const one = times((await ask(q)).itineraries);
+    expect(one).toEqual(["18:18-19:38", "19:18-20:38"]);
+    const first = await ask(q, ["18:00", "18:19"]);
+    const second = await ask({ ...q, pageCursor: `LATER|${at("18:19") / 1000}` }, [
+      "18:19",
+      "20:00",
+    ]);
+    expect([...times(first.itineraries), ...times(second.itineraries)]).toEqual(one);
+    // but a trip before the time asked for can't be taken: then the walk is worth it
+    const later = await ask({ time: time("18:19") }, ["18:19", "19:00"]);
+    expect(times(later.itineraries)).toEqual(["18:25-19:45"]);
+  });
+
+  it("looks through a page of days, and ends it where it found something", async () => {
+    // Saturday afternoon to Monday noon, and a bus from the next village early on Monday
+    const { ask } = setup(
+      [["4 11:09", "4 12:00"]],
+      [["4 05:55", "4 06:46"]],
+      ["2 14:00", "4 12:00"],
+    );
+    const res = await ask({ time: time("2 14:00") });
+    expect(times(res.itineraries)).toEqual(["05:30-06:50"]);
+    // the one at 11:00 is on the next page
+    expect(res.nextPageCursor).toBe(`LATER|${at("4 08:00") / 1000}`);
+  });
+
+  it("ends a page sooner when there are too many, and the next goes on from there", async () => {
+    const { ask } = setup(
+      [
+        ["06:39", "07:26"],
+        ["18:39", "19:26"],
+      ],
+      hourly(9, 10, "25"),
+      ["06:00", "20:00"],
+    );
+    const res = await ask({ time: time("06:00") });
+    expect(times(res.itineraries)).toEqual([
+      "06:30-07:30",
+      ...hourly(6, 10, "00").map(([a, b]) => `${a}-${String(b).replace(":00", ":29")}`),
+    ]);
+    expect(res.nextPageCursor).toBe(`LATER|${at("16:00") / 1000}`);
+    // back in time (arrive by): the trips nearest to the time asked for stay
+    const by = await ask({ time: time("19:59"), arriveBy: "true" });
+    expect(times(by.itineraries)).toHaveLength(7);
+    expect(times(by.itineraries).at(-1)).toBe("18:30-19:30");
+    // (the walk at 18:00 isn't worth it next to that)
+    expect(by.previousPageCursor).toBe(`EARLIER|${at("12:30") / 1000}`);
+  });
+
+  it("doesn't keep a plan waiting for them", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+      const c = new AbortController();
+      setTimeout(() => c.abort(new DOMException("too slow", "TimeoutError")), ms);
+      return c.signal;
+    });
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const { motis, ask } = setup([["11:27", "12:31"]], [["08:43", "09:34"]], ["08:00", "13:00"]);
+      const answer = motis.plan;
+      motis.plan = (query, from, to) =>
+        query.get("numItineraries") === "0" ? new Promise(() => {}) : answer(query, from, to);
+      const res = ask({ time: time("08:00") });
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(times((await res).itineraries)).toEqual(["11:18-12:35"]);
+    } finally {
+      timeout.mockRestore();
+      log.mockRestore();
+      vi.useRealTimers();
     }
   });
 });

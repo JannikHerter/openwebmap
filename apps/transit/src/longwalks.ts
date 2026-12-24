@@ -10,17 +10,16 @@ import type { MotisItinerary, MotisLeg, MotisPlan, PlanOffset } from "./motis.ts
  * saves more time than it walks. (docs/data-sources/transit.md#longer-walks)
  */
 
-/** The longest such walk, and the longest where many stops are near (a city). */
+/** The longest such walk (in a city less: access.ts). */
 export const LONG_WALK_S = 45 * 60;
-export const CITY_WALK_S = 30 * 60;
-/** More stops than this within a long walk's reach (as the crow flies): a city. */
-export const CITY_STOPS = 100;
 /** A change more counts as this many minutes. */
 const CHANGE_MIN = 5;
 /** MOTIS refuses a search window of 12 hours (plan_max_search_window_minutes). */
 const MAX_WINDOW_S = 11 * 3600;
-/** Where little runs, a page covers days: longer walks are looked for in this much of it. */
-const MAX_PAGE_S = 21 * 3600;
+/** Where little runs, a page covers days: longer walks are looked for in this much of it at once. */
+const STRETCH_S = 21 * 3600;
+/** Trips this long before and after count when a trip is compared: the next page has them. */
+const AROUND_S = 90 * 60;
 /** At most this many trips more than the plain page has. */
 const MAX_ADDED = 5;
 
@@ -105,15 +104,13 @@ export interface Page {
   back: boolean;
 }
 
-const timeOn = (page: Page, it: MotisItinerary) =>
+/** The time that says which page a trip is on. */
+export const timeOn = (page: Page, it: MotisItinerary): number =>
   Date.parse(page.arriveBy ? it.endTime : it.startTime) / 1000;
 
-export const isOn = (page: Page, it: MotisItinerary): boolean => {
-  const t = timeOn(page, it);
-  return t >= page.from && t < page.to;
-};
+export const isOn = (page: Pick<Page, "from" | "to">, at: number): boolean =>
+  at >= page.from && at < page.to;
 
-/** The part of a page of MOTIS' answer nearest to the time asked for, a day at most. */
 export function pageOf(res: MotisPlan, query: URLSearchParams): Page | undefined {
   const at = (cursor: string | undefined) =>
     Number(/^(?:EARLIER|LATER)\|(\d+)$/.exec(cursor ?? "")?.[1]);
@@ -122,37 +119,68 @@ export function pageOf(res: MotisPlan, query: URLSearchParams): Page | undefined
   if (!(to > from)) return undefined;
   const arriveBy = query.get("arriveBy") === "true";
   const cursor = query.get("pageCursor");
-  const back = cursor ? cursor.startsWith("EARLIER") : arriveBy;
-  return back
-    ? { from: Math.max(from, to - MAX_PAGE_S), to, arriveBy, back }
-    : { from, to: Math.min(to, from + MAX_PAGE_S), arriveBy, back };
+  return { from, to, arriveBy, back: cursor ? cursor.startsWith("EARLIER") : arriveBy };
+}
+
+/** A page in parts of a day at most, the one nearest to the time asked for first. */
+export function stretches(page: Page): Page[] {
+  const out: Page[] = [];
+  if (page.back)
+    for (let to = page.to; to > page.from; to -= STRETCH_S)
+      out.push({ ...page, from: Math.max(page.from, to - STRETCH_S), to });
+  else
+    for (let from = page.from; from < page.to; from += STRETCH_S)
+      out.push({ ...page, from, to: Math.min(page.to, from + STRETCH_S) });
+  return out;
 }
 
 /**
- * MOTIS' answer with the longer walks worth offering. With too many trips, or beyond the time
- * searched for longer walks, the page ends sooner: the next one goes on from there.
+ * A stretch and the time around it, but nothing before the time asked for (after it, with
+ * arriveBy): those trips can't be taken.
+ */
+export function around(page: Page, asked: Date): Page {
+  const minute = Math.floor(asked.getTime() / 60_000) * 60;
+  let from = page.from - AROUND_S;
+  let to = page.to + AROUND_S;
+  if (!page.arriveBy && minute <= page.from) from = Math.max(from, minute);
+  if (page.arriveBy && minute + 60 >= page.to) to = Math.min(to, minute + 60);
+  return { ...page, from, to };
+}
+
+/** A trip and the time that says which page it is on: MOTIS', before its walks are filled in. */
+export interface PagedTrip {
+  it: MotisItinerary;
+  at: number;
+}
+
+/**
+ * MOTIS' answer with the longer walks found in the `stretch` of its page. After that stretch,
+ * or when there are too many trips, the page ends: the next one goes on from there.
  */
 export function withLongWalks(
   res: MotisPlan,
-  far: { page: Page; trips: MotisItinerary[] } | undefined,
+  plain: PagedTrip[],
+  added: PagedTrip[],
+  page: Page,
+  stretch: Page,
 ): MotisPlan {
-  if (!far) return res;
-  const all = worthWalking(res.itineraries, far.trips);
-  if (all.length === res.itineraries.length) return res;
-  const { page } = far;
-  const times = all.map((it) => timeOn(page, it)).sort((a, b) => (page.back ? b - a : a - b));
+  let from = page.back ? stretch.from : page.from;
+  let to = page.back ? page.to : stretch.to;
+  const all = [...plain, ...added].sort((a, b) => (page.back ? b.at - a.at : a.at - b.at));
   // the first trip (from the time asked for) that is too many
-  const over = times[res.itineraries.length + MAX_ADDED];
-  if (over !== undefined && over !== times[0]) {
-    if (page.back) page.from = Math.max(page.from, over + 60);
-    else page.to = Math.min(page.to, over);
+  const over = all[plain.length + MAX_ADDED]?.at;
+  if (over !== undefined && over !== all[0]?.at) {
+    if (page.back) from = Math.max(from, over + 60);
+    else to = Math.min(to, over);
   }
+  const ms = Date.parse;
   return {
     ...res,
-    itineraries: all.filter((it) => isOn(page, it)),
-    ...(page.back
-      ? { previousPageCursor: `EARLIER|${page.from}` }
-      : { nextPageCursor: `LATER|${page.to}` }),
+    itineraries: all
+      .filter((t) => isOn({ from, to }, t.at))
+      .map((t) => t.it)
+      .sort((a, b) => ms(a.startTime) - ms(b.startTime) || ms(a.endTime) - ms(b.endTime)),
+    ...(page.back ? { previousPageCursor: `EARLIER|${from}` } : { nextPageCursor: `LATER|${to}` }),
   };
 }
 
@@ -160,7 +188,7 @@ export function withLongWalks(
 const RUNNING_MODES =
   "TRAM,SUBWAY,FERRY,AIRPLANE,BUS,COACH,HIGHSPEED_RAIL,LONG_DISTANCE,NIGHT_RAIL,REGIONAL_FAST_RAIL,REGIONAL_RAIL,SUBURBAN,FUNICULAR,AERIAL_LIFT,CABLE_CAR,OTHER";
 
-/** The searches for trips with longer walks in the time a page covers. */
+/** The searches for trips with longer walks in this time. */
 export function longWalkQueries(
   plain: URLSearchParams,
   { from, to, arriveBy }: Page,
@@ -230,16 +258,16 @@ const saves = (far: Summary, near: Summary) => {
 };
 
 /**
- * The trips with longer walks (`far`) worth offering next to the `plain` ones, all in order of
- * departure. A trip with a bus that has to be called doesn't make one without pointless.
+ * The trips with longer walks (`far`) worth offering next to the others. One with a bus that has
+ * to be called doesn't make one without pointless.
  */
-export function worthWalking(plain: MotisItinerary[], far: MotisItinerary[]): MotisItinerary[] {
-  const kept = plain.map(summary);
-  const added: Summary[] = [];
+export function worthWalking(others: MotisItinerary[], far: MotisItinerary[]): MotisItinerary[] {
+  const known = others.map(summary);
+  const added: MotisItinerary[] = [];
   for (const f of far.map(summary).sort((a, b) => a.walk - b.walk || a.end - b.end)) {
-    if ([...kept, ...added].some((n) => (f.onCall || !n.onCall) && !saves(f, n))) continue;
-    added.push(f);
+    if (known.some((n) => (f.onCall || !n.onCall) && !saves(f, n))) continue;
+    known.push(f);
+    added.push(f.it);
   }
-  if (!added.length) return plain;
-  return [...kept, ...added].sort((a, b) => a.start - b.start || a.end - b.end).map((t) => t.it);
+  return added;
 }

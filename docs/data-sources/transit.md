@@ -920,14 +920,16 @@ one's page covers.
 - **What is worth it:** a trip is offered if, against each trip already there, it saves more minutes
   (leaves later, arrives earlier; a change less is 5) than it walks more. Minutes lost at the other end
   count a third: nobody waits all night to be there half an hour earlier.
-- **On-call buses** (Rufbus, Anrufsammeltaxi) don't make a walk to a bus that runs pointless, and the
-  second search leaves them out. DELFI types 3,762 lines so (route type 715, MOTIS' `ODM`; 171,000 of
-  3.4 million trips), others only say it in their name, as the A26 in Geisingen does ("Rufbus A26",
-  type 3). If the first search has one of those, the second only
-  gets the stops beyond the limit, or MOTIS would drop the walk for the on-call bus. The apps don't say
-  yet that such a bus has to be booked.
-- **Pages:** at most 5 trips more than the first search found, and at most 21 hours looked at (where
-  little runs, a page can cover a week). Beyond that the page ends sooner and the next one goes on there.
+- **On-call buses** (Rufbus, Anrufsammeltaxi) don't make a walk to a bus that runs pointless. The
+  second search leaves out those typed so: 3,762 of DELFI's lines (route type 715, MOTIS' `ODM`; 171,000 of
+  3.4 million trips). Others only say it in their name, as the A26 in Geisingen does ("Rufbus A26",
+  type 3). If the first search has one of those, the stops beyond the limit are searched on their own, or
+  MOTIS would drop the walk for the on-call bus. The apps don't say yet that such a bus has to be booked.
+- **Pages:** a trip is also compared with those up to 90 min before and after the page, so that a trip that
+  isn't worth it doesn't show up only because the better one is on the page before. A page has at most 5
+  trips more than the first search found. Where little runs, a page can cover a week: then longer walks
+  are looked for in 21 hours at a time until some are found, and the page ends there. The next one goes on.
+- **Time:** after 5 s the plan goes out without them.
 - **Not** in a wheelchair, nor for the duration on the mode tab (`numItineraries=1`), which the apps
   ask for with every route.
 
