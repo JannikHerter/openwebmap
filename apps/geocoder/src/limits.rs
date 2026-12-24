@@ -207,21 +207,29 @@ const UNREADABLE: f64 = 200.0;
 const DOWNLOAD: f64 = 50.0;
 const MB: f64 = 1_048_576.0;
 
-/// Every so many km as the crow flies a route costs as much again: a walk of 100 km is as much
-/// work as a drive of 3,000 (docs/research/2026-12-long-routes.md).
+/// How many times as much as a short route one costs that is so long as the crow flies. Cars hardly
+/// feel the distance. For the others the work grows with the area: fitted to what rides of 75 to
+/// 440 km take on openwebmap.org (0.3 to 8 s of a thread), and to walks and scooters, which have no
+/// lower bounds to help them (docs/research/2026-12-long-routes.md).
 fn far(costing: &str, km: f64) -> f64 {
-    let step = match costing {
-        "auto" | "truck" | "motorcycle" | "bus" | "taxi" => 300.0,
-        "motor_scooter" => 60.0,
-        "bicycle" => 30.0,
-        _ => 10.0,
-    };
-    1.0 + (km / step).floor()
+    1.0 + match costing {
+        "auto" | "truck" | "motorcycle" | "bus" | "taxi" => km / 300.0,
+        "bicycle" => km / 50.0 + (km / 110.0).powi(3),
+        _ => (km / 45.0).powi(2),
+    }
 }
 
+/// Valhalla refuses matrices with more pairs (scripts/data/valhalla-limits.sh).
+const MAX_PAIRS: usize = 100;
+
 fn matrix(costing: &str, from: &[Place], to: &[Place]) -> f64 {
+    let pairs = from.len() * to.len();
+    // (not looked at: thousands of places would keep the limits busy, and so out of the way)
+    if pairs > MAX_PAIRS {
+        return UNREADABLE;
+    }
     let longest = from.iter().flat_map(|a| to.iter().map(move |b| km(a, b))).fold(0.0, f64::max);
-    10.0 * ((from.len() * to.len()) as f64 / 25.0).ceil().max(1.0) * far(costing, longest)
+    10.0 * (pairs as f64 / 25.0).ceil().max(1.0) * far(costing, longest)
 }
 
 /// The points of a question to one of Valhalla's actions (its JSON, as the gateway sent it: base64).
@@ -229,7 +237,8 @@ fn routing(action: &str, question: &str) -> f64 {
     let read = decode(question).and_then(|json| serde_json::from_slice::<Question>(&json).ok());
     let Some(q) = read else { return UNREADABLE };
     let costing = q.costing.as_deref().unwrap_or("");
-    let length: f64 = q.locations.windows(2).map(|w| km(&w[0], &w[1])).sum();
+    // (from stop to stop: each is a search of its own)
+    let route = || ROUTE * q.locations.windows(2).fold(1.0, |n, w| n + far(costing, km(&w[0], &w[1])) - 1.0);
     match action {
         // (an area by distance is 25 km at most: scripts/data/valhalla-limits.sh)
         "isochrone" => {
@@ -238,8 +247,8 @@ fn routing(action: &str, question: &str) -> f64 {
         }
         "sources_to_targets" => matrix(costing, &q.sources, &q.targets),
         // first a matrix of all stops, for their order
-        "optimized_route" => ROUTE * far(costing, length) + matrix(costing, &q.locations, &q.locations),
-        _ => ROUTE * far(costing, length),
+        "optimized_route" => route() + matrix(costing, &q.locations, &q.locations),
+        _ => route(),
     }
 }
 
@@ -438,24 +447,35 @@ mod tests {
                 r#"{{"locations":[{{"lat":50,"lon":7}},{{"lat":{to},"lon":7.0,"type":"break"}}],"costing":"{costing}","alternates":2}}"#
             )
         };
-        assert_eq!(points("route", &trip("auto", 3.0)), 5.0);
-        assert_eq!(points("route", &trip("auto", 1001.0)), 20.0);
-        assert_eq!(points("route", &trip("bicycle", 101.0)), 20.0);
-        assert_eq!(points("route", &trip("pedestrian", 101.0)), 55.0);
+        for (costing, km, expected) in [
+            ("auto", 3.0, 5.0),
+            ("auto", 900.0, 20.0),
+            ("bicycle", 10.0, 6.0),
+            ("bicycle", 100.0, 19.0),
+            ("bicycle", 440.0, 369.0),
+            ("pedestrian", 10.0, 5.0),
+            ("pedestrian", 100.0, 30.0),
+            ("motor_scooter", 100.0, 30.0),
+        ] {
+            assert_eq!(points("route", &trip(costing, km)).round(), expected, "{costing} {km} km");
+        }
         // more than a route: a matrix, an area, the best order
         let places = r#"[{"lat":50,"lon":7},{"lat":50.1,"lon":7},{"lat":50,"lon":7.1}]"#;
         let matrix = |n: usize| {
             let targets = vec![r#"{"lat":50,"lon":7.2}"#; n].join(",");
             format!(r#"{{"sources":{places},"targets":[{targets}],"costing":"auto"}}"#)
         };
-        assert_eq!(points("sources_to_targets", &matrix(3)), 10.0);
-        assert_eq!(points("sources_to_targets", &matrix(33)), 40.0);
+        assert_eq!(points("sources_to_targets", &matrix(3)).round(), 11.0);
+        assert_eq!(points("sources_to_targets", &matrix(33)).round(), 42.0);
+        // (one that Valhalla refuses isn't worked out: 13 million distances)
+        let many = vec![r#"{"lat":1,"lon":1}"#; 3600].join(",");
+        assert_eq!(points("optimized_route", &format!(r#"{{"locations":[{many}]}}"#)), 5.0 + UNREADABLE);
         let area = |m: u32| {
             format!(r#"{{"locations":[{{"lat":50,"lon":7}}],"costing":"auto","contours":[{{"time":{m}}}]}}"#)
         };
         assert_eq!(points("isochrone", &area(10)), 10.0);
         assert_eq!(points("isochrone", &area(60)), 40.0);
-        assert_eq!(points("optimized_route", &format!(r#"{{"locations":{places},"costing":"auto"}}"#)), 15.0);
+        assert_eq!(points("optimized_route", &format!(r#"{{"locations":{places},"costing":"auto"}}"#)).round(), 16.0);
         // no cheap way round the price
         for odd in ["", "{", r#"{"locations":[{"lat":"50","lon":7}]}"#, r#"{"locations":[],"locations":[]}"#]
         {
@@ -533,6 +553,10 @@ mod tests {
             assert_eq!(refused, 0, "{who}");
             assert!(most.iter().all(|&m| m < 0.25), "{who}: {most:?}");
         }
+        // the dearest thing the apps ask for, a ride of 440 km, again and again
+        let far = r#"{"locations":[{"lat":50,"lon":7},{"lat":53.957,"lon":7}],"costing":"bicycle"}"#;
+        let rides = (0..150).map(|i| (i * 4_000, Kind::Route, points("route", far))).collect();
+        assert_eq!(crowd(1, &[rides], 1, 0).0, 0);
         // one address for many (a mobile network's, a school's), all starting within a minute:
         // 25 people who never pause, 30 who look at what they found for two minutes in between
         let all = [visit, bike, drive];

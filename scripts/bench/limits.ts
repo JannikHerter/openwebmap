@@ -25,13 +25,19 @@ const root = fileURLToPath(new URL("../..", import.meta.url));
 const docker = (...args: string[]) => execFileSync("docker", args, { encoding: "utf8" }).trim();
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** Two points of routing, 20 ms each (apps/geocoder/src/limits.rs), for every 300 km and one more. */
 const ROUTER_PLACES = 6;
+/** What the script asks for in turn: a drive of 500 km, and a bike ride of 290. */
 const FAR = { locations: [place(52.5, 13.4), place(48.1, 11.6)], costing: "auto" };
+const RIDE = { locations: [place(50.94, 6.96), place(48.78, 9.18)], costing: "bicycle" };
 const NEAR = { locations: [place(50.94, 6.96), place(50.73, 7.1)], costing: "auto" };
 function place(lat: number, lon: number) {
   return { lat, lon };
 }
+/** How long they keep openwebmap.org's router busy (docs/research/2026-12-long-routes.md); others 0.1 s. */
+const HOLD = new Map([
+  [JSON.stringify(FAR), 200],
+  [JSON.stringify(RIDE), 3000],
+]);
 const TILE = 16_384;
 const ARCHIVE = 64 * 1024 * 1024;
 
@@ -49,7 +55,7 @@ function router() {
     for await (const chunk of req) body += chunk;
     if (free > 0) free--;
     else await new Promise<void>((r) => waiting.push(r));
-    await sleep(body === JSON.stringify(FAR) ? 200 : 100);
+    await sleep(HOLD.get(body) ?? 100);
     const next = waiting.shift();
     if (next) next();
     else free++;
@@ -177,9 +183,9 @@ async function run(limited: boolean) {
     const attack = performance.now();
     const got = new Map<number, number>();
     const script = Promise.all(
-      Array.from({ length: 150 }, async () => {
-        while (!over) {
-          const { status } = await ask("203.0.113.66", "/api/route/route", FAR);
+      Array.from({ length: 150 }, async (_, i) => {
+        for (let far = i % 2 === 0; !over; far = !far) {
+          const { status } = await ask("203.0.113.66", "/api/route/route", far ? FAR : RIDE);
           got.set(status, (got.get(status) ?? 0) + 1);
           // (a real one wouldn't wait: this keeps the machine free for the measurement)
           if (status !== 200) await sleep(100);

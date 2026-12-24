@@ -35,11 +35,12 @@ Options looked at:
 
   | | at once | back per second | prices |
   |---|---|---|---|
-  | routing | 2,000 | 100 | a route 5, and as much again every 300 km by car, 30 km by bike, 10 km on foot; an area 10 per 15 min; a matrix 10 per 25 trips, times the distance; following a line 5 per 32 KB |
+  | routing | 2,000 | 100 | a route 5, 10 across 300 km by car, 19 for 100 km by bike and 370 for 440 km, 30 for 100 km on foot; an area 10 per 15 min; a matrix 10 per 25 trips, times the distance; following a line 5 per 32 KB |
   | search | 2,400 | 80 | 1 |
   | tiles | 10,000 | 200 | a tile 1, larger pieces 1 per MB, a whole archive 50 |
 
-  A point of routing is about 20 ms of one thread of the router. A question the service can't
+  A point of routing is about 20 ms of one thread of the router. By bike and on foot the work grows with the
+  area and not with the length, so the price does too ([measured](../research/2026-12-long-routes.md#times-bikes)). A question the service can't
   read costs 200, so that there is no cheap way round the price.
 - **Above that the answer is 429** with `Retry-After`, from the gateway, before the router hears of it. The
   apps say that there were too many requests from this connection, not that the service is down. Pieces of the
@@ -47,8 +48,11 @@ Options looked at:
 - **A client is an IPv4 address or an IPv6 /64.** It is kept as a hash with random keys of the process, in memory only,
   until its buckets are full again (at most 50 s after its last request, and the minute's round). The log has numbers only: how
   many requests of each kind were refused in the last minute, and to how many clients.
+- **Settings for following a line (`trace_options`) are refused** at the gateway: with them a short line can be a search over
+  a whole country. The apps don't send any; our traffic service does, but it asks the router itself.
 - **Any answer but 429 lets the request pass, and so does none** (300 ms to connect, 500 ms to answer): with the
-  container stopped, stuck or missing the map works as before, without limits.
+  container stopped, stuck or missing the map works as before, without limits. (400 and 431 don't: a request with
+  headers the service can't read must not be free.)
 - **Questions to the router go in the body of a POST only**, as the apps send them. Valhalla also reads them from the address
   and then ignores the body, which is what the price is made from.
 
@@ -58,10 +62,10 @@ Options looked at:
 
 | | fullest bucket |
 |---|---|
-| one person who plans without a pause for an hour | 6.5 % (routing) |
-| one person who drives with navigation and leaves the route again and again | 2 % |
-| 25 people behind one address who never pause | 39 % |
-| 30 people behind one address, all starting within a minute | 56 % |
+| one person who plans without a pause for an hour | 6 % (routing) |
+| one person who drives with navigation and leaves the route again and again | 1 % |
+| 25 people behind one address who never pause | 30 % |
+| 30 people behind one address, all starting within a minute | 52 % |
 
 For comparison: in its busiest minute until now all of openwebmap.org together used about 15 points of routing per second.
 `scripts/bench/limits.ts` lets a script with 150 connections loose on the real gateway and the real service, in front of a
@@ -87,3 +91,5 @@ The script got 599 routes and 46,903 refusals, and none of the 25 people's 4,240
   limits ([hosting.md](../hosting.md#client-addresses-behind-a-cdn)).
 - Every tile, search and route asks one more question inside the server.
 - When a client asks something new of Valhalla, its price has to be written in `limits.rs`.
+- Where one of several requests is refused in the background (the order of stops, a meeting point, the car's
+  spoken search), the apps still show their general message.

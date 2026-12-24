@@ -33,11 +33,11 @@ const limits = createServer((req, res) => {
   verdict(res);
 });
 
-const routed: Array<{ what: string; body: string }> = [];
+const routed: Array<{ what: string; body: string; type?: string }> = [];
 const router = createServer(async (req, res) => {
   let body = "";
   for await (const chunk of req) body += chunk;
-  routed.push({ what: `${req.method} ${req.url}`, body });
+  routed.push({ what: `${req.method} ${req.url}`, body, type: req.headers["content-type"] });
   res.end("{}");
 });
 
@@ -124,6 +124,11 @@ try {
       () => get("/tiles/basemap.pmtiles?r=0-9", { range: "bytes=0-9" }),
       "GET /archive bytes=0-9",
     ],
+    [
+      "all of the map in disguise",
+      () => get("/tiles/basemap.pmtiles", { range: "bytes=0-9", "if-range": '"old"' }),
+      'GET /archive bytes=0-9"old"',
+    ],
     ["a region", () => get("/tiles/offline/nl.1.routing.tar"), "GET /archive"],
     ["the regions' list", () => get("/tiles/offline/regions.json"), "GET /file  0"],
     ["a route's area", () => get("/tiles/offline/corridor/1-2.json"), "GET /file  0"],
@@ -144,6 +149,25 @@ try {
     (await post("route", " ".repeat(70_000))).status === 413 && !routed.length,
   );
 
+  // nor settings that make a short line a long search, however they are spelled
+  for (const [name, body, status] of [
+    ["settings for following a line", '{"trace_options":{"breakage_distance":1e6}}', 400],
+    ["… in disguise", String.raw`{"shape":"a\\u","trace\u005foptions":{}}`, 400],
+    ["a line with a backslash and a u", String.raw`{"encoded_polyline":"_p~iF\\u\\\\uU"}`, 200],
+    ["a huge line", " ".repeat(600_000), 413],
+  ] as const) {
+    routed.length = 0;
+    const res = await post("trace_attributes", body, { "content-type": "application/x-protobuf" });
+    check(`${name}: ${status}`, res.status === status, res.status);
+    check(
+      status === 200 ? "  reaches the router, whole and as JSON" : "  doesn't reach the router",
+      status === 200
+        ? routed[0]?.body === body && routed[0].type === "application/json"
+        : !routed.length,
+      routed,
+    );
+  }
+
   // a refusal
   verdict = (res) =>
     res
@@ -163,6 +187,10 @@ try {
       got,
     );
   }
+
+  // what the limits can't read isn't free
+  verdict = (res) => res.writeHead(400).end();
+  check("a header they can't read is refused", (await post("route")).status === 400);
 
   // without limits the map works
   verdict = (res) => res.writeHead(503).end("busy");

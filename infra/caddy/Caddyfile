@@ -32,9 +32,10 @@
 
 # Limits per client for routing, search and the map's tiles (ADR 0030). Before such a request goes
 # on, the gateway asks the limits container (apps/geocoder/src/limits.rs) whether the client may:
-# it says how much the request costs and counts, and its 429 goes to the client as it is. Any
-# other answer lets the request pass, and so does none: with the container stopped or stuck the
-# map works without limits (the second upstream, below, always says yes).
+# it says how much the request costs and counts, and its 429 goes to the client as it is. So do 400
+# and 431, for a header that it can't read: such a request must not be free. Any other answer lets
+# the request pass, and so does none: with the container stopped or stuck the map works without
+# limits (the second upstream, below, always says yes).
 #
 # It learns the client's address and what the price depends on, nothing else: no other header,
 # and not what somebody searches for.
@@ -58,7 +59,7 @@
 			keepalive_idle_conns 256
 			keepalive_idle_conns_per_host 128
 		}
-		@refused status 429
+		@refused status 400 429 431
 		handle_response @refused {
 			copy_response
 		}
@@ -82,15 +83,27 @@ http://:8004 {
 		import limit /route/{path.file} X-Question {http.request.body_base64}
 	}
 }
-# … or, along a line that is known already, in the length of the line
+# … or, along a line that is known already, in the length of the line. Only as long as the question
+# leaves Valhalla's settings for it alone (trace_options, which our traffic service needs and the
+# apps don't use): with a breakage_distance of its own a short line is a search over a whole
+# country. So it is refused, and so is a \u with which the name could be spelled another way (an
+# encoded line has \\u, a backslash and a u).
 &(limit-line) {
-	import limit /route/{path.file} X-Size {header.Content-Length}
+	route {
+		request_body {
+			max_size 512KiB
+		}
+		@settings vars_regexp {http.request.body} `trace_options|(^|[^\\])(\\\\)*\\u`
+		respond @settings 400
+		import limit /route/{path.file} X-Size {header.Content-Length}
+	}
 }
 &(limit-search) {
 	import limit /search X-Size 0
 }
 &(limit-archive) {
-	import limit /archive X-Range {header.Range}
+	# (with an If-Range that doesn't fit the answer is all of it)
+	import limit /archive X-Range {header.Range}{header.If-Range}
 }
 &(limit-file) {
 	import limit /file X-Size 0
@@ -167,6 +180,12 @@ http://:8080 {$OWM_SITE} {
 		method POST
 	}
 	invoke @question limit-question
+	# (Valhalla reads other formats too, which nobody here could price)
+	@routing {
+		path /api/route/*
+		method POST
+	}
+	request_header @routing Content-Type application/json
 	@line {
 		path /api/route/trace_attributes /api/route/trace_route
 		method POST
