@@ -2,7 +2,8 @@
 
 use owm_store::Reader;
 
-use crate::block::CellBlock;
+use crate::block::few;
+use crate::lines::LineBlock;
 
 /// From the stop `pos` on a trip is `departure` minutes late (at `pos` itself it arrives
 /// `arrival` minutes late) until the next `Step` says otherwise.
@@ -13,6 +14,20 @@ pub struct Step {
     pub departure: i16,
     /// doesn't stop here
     pub skipped: bool,
+}
+
+impl Change {
+    /// How late it comes to a stop and leaves it, and whether it skips it.
+    pub fn at(&self, pos: u16) -> (i16, i16, bool) {
+        let i = self.steps.partition_point(|s| s.pos < pos);
+        match self.steps.get(i) {
+            Some(s) if s.pos == pos => (s.arrival, s.departure, s.skipped),
+            _ => i.checked_sub(1).map_or((0, 0, false), |i| {
+                let late = self.steps[i].departure;
+                (late, late, false)
+            }),
+        }
+    }
 }
 
 /// News of one trip on one day.
@@ -32,18 +47,26 @@ pub struct Live {
     /// ascending by line, trip, day
     changes: Vec<Change>,
     /// Trips that aren't in the timetable, as lines with whole trips. Their numbers start at `EXTRA`.
-    pub extra: CellBlock,
+    pub extra: LineBlock,
+    /// another platform than planned: line, trip, day, place in the line's stops, its name; ascending
+    pub platforms: Vec<(u32, u32, u8, u16, String)>,
 }
 
 impl Live {
-    pub fn new(mut changes: Vec<Change>, extra: CellBlock) -> Live {
+    pub fn new(
+        mut changes: Vec<Change>,
+        extra: LineBlock,
+        mut platforms: Vec<(u32, u32, u8, u16, String)>,
+    ) -> Live {
         changes.sort_by_key(|c| (c.line, c.trip, c.day));
         changes.dedup_by_key(|c| (c.line, c.trip, c.day));
-        Live { changes, extra }
+        platforms.sort();
+        platforms.dedup_by(|b, a| (a.0, a.1, a.2, a.3) == (b.0, b.1, b.2, b.3));
+        Live { changes, extra, platforms }
     }
 
     pub fn is_empty(&self) -> bool {
-        self.changes.is_empty() && self.extra.lines.is_empty()
+        self.changes.is_empty() && self.extra.lines.lines.is_empty() && self.platforms.is_empty()
     }
 
     /// The news of a line, ascending by trip and day.
@@ -51,6 +74,17 @@ impl Live {
         let from = self.changes.partition_point(|c| c.line < line);
         let len = self.changes[from..].partition_point(|c| c.line == line);
         &self.changes[from..from + len]
+    }
+
+    pub fn of_trip(&self, line: u32, trip: u32, day: u8) -> Option<&Change> {
+        let news = self.of_line(line);
+        news.binary_search_by_key(&(trip, day), |c| (c.trip, c.day)).ok().map(|i| &news[i])
+    }
+
+    pub fn platform(&self, line: u32, trip: u32, day: u8, pos: u16) -> Option<&str> {
+        let key = (line, trip, day, pos);
+        let i = self.platforms.binary_search_by_key(&key, |p| (p.0, p.1, p.2, p.3)).ok()?;
+        Some(&self.platforms[i].4)
     }
 
     /// `None`: damaged.
@@ -80,7 +114,16 @@ impl Live {
             }
             changes.push(Change { line, trip, day, steps });
         }
-        Some(Live::new(changes, CellBlock::read(r.0, |_| true)?))
+        let mut platforms = Vec::new();
+        let mut line = 0u32;
+        for _ in 0..few(r.count()?, &r)? {
+            line = line.checked_add(r.varint()?.try_into().ok()?)?;
+            let (trip, day) = (r.varint()?.try_into().ok()?, r.u8()?);
+            let pos = r.varint()?.try_into().ok()?;
+            let n = r.count()?;
+            platforms.push((line, trip, day, pos, std::str::from_utf8(r.take(n)?).ok()?.into()));
+        }
+        Some(Live::new(changes, LineBlock::read(r.0)?, platforms))
     }
 
     #[cfg(feature = "write")]
@@ -112,6 +155,17 @@ impl Live {
                 (pos, late) = (s.pos, s.departure as i64);
             }
         }
+        put_varint(&mut out, self.platforms.len() as u64);
+        let mut line = 0;
+        for p in &self.platforms {
+            put_varint(&mut out, (p.0 - line) as u64);
+            line = p.0;
+            put_varint(&mut out, p.1 as u64);
+            out.push(p.2);
+            put_varint(&mut out, p.3 as u64);
+            put_varint(&mut out, p.4.len() as u64);
+            out.extend_from_slice(p.4.as_bytes());
+        }
         out.extend(self.extra.write());
         out
     }
@@ -131,12 +185,15 @@ mod tests {
                 change(9, 2, 0, vec![]),
                 change(4, 70, 2, vec![step(0, -3, 0, false)]),
             ],
-            CellBlock { walk_first: vec![0], ..Default::default() },
+            crate::lines::tests::block(crate::EXTRA),
+            vec![(9, 2, 1, 8, "12a".into()), (4, 70, 2, 3, "1".into())],
         );
         let bytes = live.write();
         assert_eq!(Live::read(&bytes), Some(live.clone()));
         assert_eq!(live.of_line(9).iter().map(|c| c.day).collect::<Vec<_>>(), [0, 1]);
         assert!(live.of_line(5).is_empty());
+        assert_eq!(live.platform(9, 2, 1, 8), Some("12a"));
+        assert_eq!(live.platform(9, 2, 0, 8), None);
         (0..bytes.len()).for_each(|i| assert!(Live::read(&bytes[..i]).is_none_or(|l| l != live)));
     }
 }

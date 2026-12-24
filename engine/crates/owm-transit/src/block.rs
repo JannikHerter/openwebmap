@@ -128,6 +128,10 @@ pub struct CellBlock {
 const COLUMNS: usize = 7;
 
 impl CellBlock {
+    pub fn empty() -> CellBlock {
+        CellBlock { walk_first: vec![0], ..Default::default() }
+    }
+
     pub fn walks_from(&self, i: usize) -> &[Walk] {
         &self.walks[self.walk_first[i] as usize..self.walk_first[i + 1] as usize]
     }
@@ -282,7 +286,7 @@ impl CellBlock {
 }
 
 /// A count that can't be more than the bytes left: a damaged file must not ask for gigabytes.
-fn few(n: usize, r: &Reader) -> Option<usize> {
+pub(crate) fn few(n: usize, r: &Reader) -> Option<usize> {
     (n <= r.0.len()).then_some(n)
 }
 

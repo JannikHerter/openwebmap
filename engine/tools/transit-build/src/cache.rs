@@ -31,7 +31,7 @@ impl R<'_> {
 }
 
 /// Goes up when what is written changes.
-const VERSION: u32 = 2;
+const VERSION: u32 = 3;
 
 pub fn load(dir: &Path, first: u32, days: u32) -> Timetable {
     let file = dir.join(format!("cache{VERSION}-{first}-{days}.bin"));

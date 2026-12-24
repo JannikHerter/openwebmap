@@ -6,11 +6,14 @@ use std::path::Path;
 
 use owm_store::{Built, Codec, Kind, PackWriter};
 use owm_transit::stops::{self, STOPS};
-use owm_transit::{CELLS, CellBlock, Column, Days, INFO, Line, Profiles, STOP_BLOCKS, Walk, key};
+use owm_transit::{
+    CELLS, CellBlock, Column, Days, INFO, LINE_BLOCKS, LINES, Line, LineBlock, Part, Profiles, STOP_BLOCKS,
+    Walk, key,
+};
 
 use crate::basis::{Basis, Numbering, places};
 use crate::curve_order;
-use crate::model::{NONE, Pattern, Timetable};
+use crate::model::{self, NONE, Numbered, Pattern, Timetable};
 use crate::net::Net;
 use crate::partition::Cells;
 use crate::ranks::Ranks;
@@ -287,12 +290,71 @@ pub fn write<W: Write>(
             }
         }
     }
+    pack.section(LINE_BLOCKS, 1, Kind::Dense, Codec::Deflate);
+    let mut parts_of: HashMap<u32, Vec<&model::Part>> = HashMap::new();
+    tt.parts.iter().for_each(|p| parts_of.entry(p.trip).or_default().push(p));
+    for (b, patterns) in places(&numbers.line).chunks(LINES as usize).enumerate() {
+        pack.block(b as u64, &lines(tt, walks, numbers, &parts_of, patterns).write())?;
+    }
+
     pack.section(CELLS, 1, Kind::Keyed, Codec::Deflate);
     for (key, mut parts) in content {
         parts.sort_unstable_by_key(|p| p.0);
         pack.block(key, &block(tt, walks, numbers, &parts).write())?;
     }
     pack.finish()
+}
+
+/// These patterns with all their stops and what their trips are called.
+fn lines(
+    tt: &Timetable,
+    walks: &Walks,
+    numbers: &Numbers,
+    parts_of: &HashMap<u32, Vec<&model::Part>>,
+    patterns: &[u32],
+) -> LineBlock {
+    let there = patterns.iter().filter(|p| **p != NONE);
+    let all = |p: &u32| {
+        let flags = tt.patterns[*p as usize].flags.iter().enumerate();
+        (numbers.line[*p as usize], *p, flags.map(|(i, f)| (i as u16, *f)).collect())
+    };
+    let parts: Vec<_> = there.map(all).collect();
+    let mut lines = block(tt, walks, numbers, &parts);
+    // only the way: walks are in the cells
+    lines.walks.clear();
+    lines.walk_first.fill(0);
+    let mut texts = Numbered::default();
+    texts.of(String::new());
+    let mut labels = Numbered::default();
+    let mut label = |trip: u32| {
+        let t = &tt.trips[trip as usize];
+        let mut part = |pos: u32, route: u32, sign: u32| {
+            let r = &tt.routes[route as usize];
+            let (sign, short) =
+                tt.texts.get(sign as usize).and_then(|t| t.split_once('\n')).unwrap_or_default();
+            let mut text = |t: &str| texts.of(t.to_string());
+            Part {
+                pos: pos as u16,
+                class: r.class,
+                name: text(&r.name),
+                agency: text(&r.agency),
+                color: text(&r.color),
+                text_color: text(&r.text_color),
+                sign: text(sign),
+                short: text(short),
+            }
+        };
+        let parts = match parts_of.get(&trip) {
+            Some(parts) => parts.iter().map(|p| part(p.pos, p.route, p.sign)).collect(),
+            None => vec![part(0, tt.patterns[t.pattern as usize].route, t.sign)],
+        };
+        labels.of(parts)
+    };
+    let of_trip = parts
+        .iter()
+        .map(|(_, p, _)| numbers.trips[*p as usize].iter().map(|t| label(*t)).collect())
+        .collect();
+    LineBlock { lines, texts: texts.list(), labels: labels.list(), of_trip }
 }
 
 fn block(

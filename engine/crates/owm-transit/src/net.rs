@@ -129,7 +129,7 @@ impl Net {
 
     pub fn new(blocks: &[Arc<CellBlock>], live: &Live, days: &Days, window: &Window) -> Net {
         let mut net = Net { base: window.from, ..Default::default() };
-        let blocks: Vec<&CellBlock> = blocks.iter().map(|b| &**b).chain([&live.extra]).collect();
+        let blocks: Vec<&CellBlock> = blocks.iter().map(|b| &**b).chain([&live.extra.lines]).collect();
 
         let mut stops: Vec<(u32, u16)> = Vec::with_capacity(blocks.iter().map(|b| b.stops.len()).sum());
         for b in &blocks {

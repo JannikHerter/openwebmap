@@ -7,14 +7,18 @@
 //! ([`Live`]) it makes a small network of one or two days ([`Net`]) and searches all of it ([`Search`]).
 
 mod block;
+mod lines;
 mod live;
 mod net;
 mod query;
+mod rides;
 mod search;
 pub mod stops;
 
 pub use block::{CellBlock, Column, Line, Profiles, Trip, Walk, key, keys};
+pub use lines::{EXTRA, LINES, LineBlock, Part};
 pub use live::{Change, Live, Step};
 pub use net::{Chain, Name, Net, Window};
-pub use query::{Answer, CELLS, Days, INFO, Journey, Leg, Query, STOP_BLOCKS, Timetable, When};
+pub use query::{Answer, CELLS, Days, INFO, Journey, LINE_BLOCKS, Leg, Query, STOP_BLOCKS, Timetable, When};
+pub use rides::{Call, Departure, TripView};
 pub use search::{Ends, Found, INF, RIDES, Ride, Search, Work};

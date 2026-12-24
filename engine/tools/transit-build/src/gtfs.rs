@@ -222,6 +222,7 @@ impl Timetable {
             "block_id",
             "wheelchair_accessible",
             "bikes_allowed",
+            "trip_short_name",
         ]
         .map(|n| t.col(n));
         while t.next() {
@@ -237,7 +238,7 @@ impl Timetable {
             raws.push(Raw {
                 route: *route,
                 days,
-                sign: texts.of(t.str(c[3])),
+                sign: texts.of(format!("{}\n{}", t.str(c[3]).replace('\n', " "), t.str(c[7]))),
                 able: (t.num(c[5]) == Some(1)) as u8 | (bikes as u8) << 1,
                 block: t.get(c[4]).trim_ascii().to_vec(),
             });

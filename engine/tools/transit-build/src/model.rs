@@ -33,7 +33,7 @@ pub struct Trip {
     pub days: u64,
     /// in `trip_ids`; of a joined trip: its first part
     pub id: u32,
-    /// headsign, in `texts`
+    /// in `texts`: the headsign and, after a line break, the number of the train
     pub sign: u32,
     /// bit 0: wheelchairs, bit 1: bicycles
     pub able: u8,

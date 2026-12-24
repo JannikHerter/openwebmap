@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use crate::Dice;
-use owm_transit::{CellBlock, Change, Step};
+use owm_transit::{Change, LineBlock, Step};
 
 use crate::model::{Timetable, day_number};
 use crate::pack::Numbers;
@@ -163,6 +163,6 @@ impl Live {
                 steps,
             });
         }
-        owm_transit::Live::new(changes, CellBlock { walk_first: vec![0], ..Default::default() })
+        owm_transit::Live::new(changes, LineBlock::empty(), Vec::new())
     }
 }

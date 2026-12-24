@@ -16,6 +16,7 @@ use crate::stops::{self, STOPS, Stop};
 pub const INFO: &str = "info";
 pub const CELLS: &str = "cells";
 pub const STOP_BLOCKS: &str = "stops";
+pub const LINE_BLOCKS: &str = "lines";
 
 /// The days of a timetable, the time zones and the sets of days trips run on.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -144,7 +145,7 @@ pub struct Answer {
 const HOURS: [i32; 2] = [24, 60];
 
 pub struct Timetable {
-    data: Dataset,
+    pub(crate) data: Dataset,
     /// the blocks of the last question, with the trips of these days
     cells: RefCell<((u32, u64), HashMap<u64, Arc<CellBlock>>)>,
 }
@@ -169,7 +170,7 @@ impl Timetable {
         numbers.iter().map(one).collect()
     }
 
-    fn cells(
+    pub(crate) fn cells(
         &self,
         store: &Store,
         wanted: &[u64],
