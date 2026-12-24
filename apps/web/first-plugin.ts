@@ -69,6 +69,7 @@ export async function firstScript(): Promise<string> {
 export function firstMap(): Plugin {
   let hashes = "";
   let start = { fileName: "", source: "" };
+  let helper = false;
   let script: Promise<string> | undefined;
   return {
     name: "owm-first-map",
@@ -79,9 +80,10 @@ export function firstMap(): Plugin {
       handler(code) {
         const inBody = code.replace(
           "document.head.appendChild(link)",
-          "document.body.append(link)",
+          "(document.body ?? document.head).append(link)",
         );
         if (inBody === code) throw new Error("Vite puts the styles of views elsewhere now");
+        helper = true;
         return { code: inBody, map: null };
       },
     },
@@ -128,6 +130,7 @@ export function firstMap(): Plugin {
       order: "post",
       handler() {
         this.emitFile({ type: "asset", fileName: "first-csp.txt", source: hashes });
+        if (!helper) throw new Error("Vite loads the styles of views in another way now");
         if (!start.source) throw new Error("the page has no entry to start");
         this.emitFile({ type: "asset", ...start });
       },
