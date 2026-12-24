@@ -21,7 +21,7 @@
       "budget": 13,
       "unit": "count",
       "tolerance": 0,
-      "what": "JS and CSS files of the first load: requests before the map can start. One of 200 bytes only starts the app where the page's inline scripts are blocked (ADR 0024)"
+      "what": "JS and CSS files of the first load: requests before the map can start. A small one only starts the app where the page's inline scripts are blocked (ADR 0024)"
     },
     "web.app.total": {
       "budget": 1312000,
