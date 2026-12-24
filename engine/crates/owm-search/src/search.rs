@@ -1377,6 +1377,11 @@ fn score(
             list.truncate(n);
         }
     }
+    // (where each street's houses are another file read)
+    if streets.len() > e.street_quota() {
+        streets.sort_unstable_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+        streets.iter_mut().skip(e.street_quota()).for_each(|s| s.2.hn = false);
+    }
     let pre = streets.into_iter().chain(rest);
     let mut cands: Vec<Cand> = Vec::with_capacity(pre_n * 2);
     let mut off_phrase: HashSet<u32> = HashSet::new();

@@ -37,6 +37,7 @@ fn limits(args: &[String]) -> Limits {
         together: number(args, "--together", d.together),
         typing_areas: number(args, "--typing-areas", d.typing_areas),
         named_areas: number(args, "--named-areas", d.named_areas),
+        streets: number(args, "--streets", d.streets),
         work: number(args, "--work", d.work),
     }
 }
@@ -72,6 +73,9 @@ fn main() -> std::io::Result<()> {
             println!("{:<24} {:>12} {:>12}", "section", "unpacked", "stored");
             for (name, raw, stored) in report.sections {
                 println!("{name:<24} {raw:>12} {stored:>12}");
+            }
+            for line in report.notes {
+                println!("{line}");
             }
         }
         Some(c @ ("ask" | "answer" | "typing" | "serve")) => {

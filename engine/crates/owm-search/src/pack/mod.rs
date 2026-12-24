@@ -66,6 +66,8 @@ pub struct Limits {
     /// areas of a town the query names, while its last word is being typed, and after
     pub typing_areas: usize,
     pub named_areas: usize,
+    /// streets of the typed name whose house numbers are loaded
+    pub streets: usize,
     /// places and points a search looks at before it leaves out what is optional. A count and
     /// no clock: the same question has the same answer on every device.
     pub work: u64,
@@ -82,6 +84,7 @@ impl Default for Limits {
             together: 24 << 10,
             typing_areas: 6,
             named_areas: 16,
+            streets: 16,
             work: 400_000,
         }
     }
@@ -978,6 +981,10 @@ impl Index for Searcher<'_> {
 
     fn weights(&self) -> &Weights {
         &self.pack.weights
+    }
+
+    fn street_quota(&self) -> usize {
+        self.pack.limits.streets
     }
 
     fn out_of_time(&self) -> bool {

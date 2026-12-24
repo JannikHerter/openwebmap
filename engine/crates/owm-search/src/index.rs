@@ -186,6 +186,10 @@ pub trait Index {
     fn country_at(&self, lon: f64, lat: f64) -> Answer<Option<String>>;
 
     fn weights(&self) -> &Weights;
+    /// of how many streets with the typed name the houses are looked at, the best ones first
+    fn street_quota(&self) -> usize {
+        usize::MAX
+    }
     /// time is up: leave out what is optional and answer with what there is. On a device a count
     /// of work and no clock, so that an answer doesn't depend on how fast it is.
     fn out_of_time(&self) -> bool {
