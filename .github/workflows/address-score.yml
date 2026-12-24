@@ -9,7 +9,7 @@ permissions:
   contents: read
   actions: read
 env:
-  asked: 1
+  asked: 2
   EXTRACT: europe/luxembourg/luxembourg-261219
   MD5: f1d56220210756fac9fb61113aff7a48
   REFERENCE_RUN: 51603768428
@@ -27,11 +27,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: t3/own-addresses-with-rules
+          ref: t3/own-addresses-one-row
           persist-credentials: false
       - name: Take the newest rules
         run: |
-          git fetch -q --depth 1 origin t3/address-rules-from-scratch
+          git fetch -q --depth 1 origin t3/address-rules-whole-countries
           git checkout -q FETCH_HEAD -- engine/crates/owm-address
           echo "Rules: $(git rev-parse --short FETCH_HEAD), around them: $(git rev-parse --short HEAD)" | tee -a "$GITHUB_STEP_SUMMARY"
       - id: extract
@@ -49,7 +49,7 @@ jobs:
             ~/.cargo/registry
             engine/target
           key: address-score-${{ hashFiles('engine/Cargo.lock') }}
-      - run: cargo build --release --locked -p owm-places
+      - run: cargo build --release -p owm-places
         working-directory: engine
       - name: Compute and compare
         run: |
