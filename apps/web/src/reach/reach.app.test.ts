@@ -63,7 +63,7 @@ test("a place's card opens the reachable view, Back returns to it; a failure is 
 
 test("too many requests from here: the panel says so, not that the service is down", async () => {
   const refused = () => Response.json({ error: "too many requests, try later" }, { status: 429 });
-  const app = await openApp(`/?reach=${DOM}&mode=bicycle&min=15`, {
+  await openApp(`/?reach=${DOM}&mode=bicycle&min=15`, {
     routes: {
       "/api/route/isochrone": refused,
       "/api/route/route": refused,
