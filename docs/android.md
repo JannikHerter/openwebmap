@@ -1078,7 +1078,8 @@ Things to know when writing one:
 - **Exceptions the app only logs fail the test** (`nothingUnexpected`).
 - **Pictures.** `saveScreen("name")` (or `keepPicture`, for a part of the screen) writes to
   `app/build/outputs/ui-screens/<class>/`, with real fonts and colours and a blank map. In CI they are the `android-ui-screens` artifact
-  of the `CI` run: look there first for a changed layout. Pixels are drawn only for
+  of the `CI` run: look there first for a changed layout (a pull request's run has the phone's
+  only, main's also the tablet's). Pixels are drawn only for
   `captureToImage` (`uitest/ShadowScreen.kt`). The ripple of a click stays on the JVM and tints
   the colours of what was clicked.
 - **A timeout says what was on the screen instead**: the tags and texts, in the failure's message.

@@ -191,8 +191,8 @@ jobs:
             apps/android/app/build
           key: android-build-${{ steps.tree.outputs.app }}
           restore-keys: android-build-
-      # Every unit test runs on every pull request (--rerun), also when Gradle finds nothing
-      # changed that it knows they read.
+      # Every unit test but AppFlowTabletTest (QUICK above) runs on every pull request (--rerun),
+      # also when Gradle finds nothing changed that it knows they read.
       # resolveUiTestDependencies: what android-ui.yml would otherwise fetch from Maven Central
       # on every run (app/build.gradle.kts). The -D: a download Central refuses with 429 (Too
       # Many Requests) is tried 6 times over ~2.5 min instead of 3 times over 3 s, as in
