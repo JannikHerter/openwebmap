@@ -177,8 +177,8 @@ describe("plans with longer walks", () => {
       { stopId: "near", duration: 540, mode: "WALK" },
       { stopId: "far", duration: 35 * 60, mode: "WALK" },
     ]);
-    // both with the walks between stops
-    expect(asked.map((a) => a.query.get("useRoutedTransfers"))).toEqual(["true", "true"]);
+    // without the walks between stops: MOTIS would drop trips for ones that walk even more
+    expect(asked.map((a) => a.query.get("useRoutedTransfers"))).toEqual(["true", "false"]);
     expect(times(res.itineraries)).toEqual(["08:18-09:38", "11:18-12:35"]);
     expect(res.itineraries[0]?.legs[0]).toMatchObject({ duration: 1500, distance: 1800 });
     // only the plain search for the duration on the app's tab, and in a wheelchair

@@ -1,5 +1,5 @@
 import { decodePolyline } from "@openwebmap/shared/polyline";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { MotisItinerary, MotisLeg, MotisPlace } from "../src/motis.ts";
 import { plan } from "../src/plan.ts";
 import { fillTransfers, withoutPointlessWalks } from "../src/transfers.ts";
@@ -161,6 +161,24 @@ describe("fillTransfers", () => {
     const [from, to] = stops(48.3, 240);
     const it = trip("t", 0, 60, 5, { from, to });
     expect(await walkOf(it, valhalla)).toEqual(it.legs[1]);
+  });
+});
+
+describe("fillTransfers", () => {
+  it("doesn't keep a plan waiting for a way", async () => {
+    const limit = new AbortController();
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(limit.signal);
+    try {
+      const valhalla = new FakeValhalla([]);
+      valhalla.route = () => new Promise(() => {});
+      const [from, to] = stops(48.4, 240);
+      const it = trip("t", 0, 60, 5, { from, to });
+      const filled = fillTransfers(valhalla, [it]);
+      limit.abort();
+      expect((await filled)[0]?.legs).toEqual(it.legs);
+    } finally {
+      timeout.mockRestore();
+    }
   });
 });
 

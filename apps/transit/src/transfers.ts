@@ -2,6 +2,7 @@ import { decodePolyline, encodePolyline } from "@openwebmap/shared/polyline";
 import { TtlCache } from "./cache.ts";
 import { distanceM } from "./geo.ts";
 import type { MotisItinerary, MotisLeg } from "./motis.ts";
+import { raceAbort } from "./plan.ts";
 import type { Valhalla } from "./valhalla.ts";
 
 /**
@@ -25,6 +26,9 @@ const LONG_S = 6 * 60;
 const SLACK_S = 60;
 /** MOTIS refuses a search window of 12 hours (plan_max_search_window_minutes). */
 const MAX_WINDOW_MIN = 700;
+
+/** After this a plan goes out with straight lines for the ways still missing. */
+const FILL_MS = 2_000;
 
 /** Ways between stops (public places, no one's start or destination), shared by all plans. */
 const ways = new TtlCache<{ way: Way | undefined }>(2000, 10 * 60_000);
@@ -151,12 +155,14 @@ export async function fillTransfers(
   itineraries: MotisItinerary[],
   signal?: AbortSignal,
 ): Promise<MotisItinerary[]> {
+  const limit = AbortSignal.timeout(FILL_MS);
   const asked = new Map<string, Promise<Way | undefined>>();
   const wayOf = (leg: MotisLeg) => {
     const key = `${leg.from.stopId}\u0000${leg.to.stopId}`;
     let v = asked.get(key);
     if (!v) {
-      v = findWay(valhalla, leg, signal).catch((e) => {
+      // (also bounds the wait for a turn at Valhalla. The way is kept for the next plan)
+      v = raceAbort(findWay(valhalla, leg, signal), limit).catch((e) => {
         // the trip is right without it
         if (signal?.aborted) throw e;
         return undefined;

@@ -1043,7 +1043,9 @@ one's page covers.
   is a bus the page before doesn't show, for an on-call one: then a walk is missing.) A page has at most 5
   trips more than the first search found. Where little runs, a page can cover a week: then longer walks
   are looked for in 21 hours at a time until some are found, and the page ends there. The next one goes on.
-- **Changes** may use the [walks between stops](#walks-between-stops), as in the first search.
+- **Changes** don't use the [walks between stops](#walks-between-stops): MOTIS would drop trips for ones
+  that walk even more to arrive a minute earlier. Checking for that as the first search does cost
+  about a third more of MOTIS' CPU time per plan, and only 3 of 88 trips gained (2026-12-24).
 - **Time:** after 5 s the plan goes out without them.
 - **Not** in a wheelchair, nor for the duration on the mode tab (`numItineraries=1`), which the apps
   ask for with every route.
@@ -1147,9 +1149,9 @@ has a walk of 6 minutes or more to another stop, the service asks MOTIS a second
 walks, only for the time around that trip (`withoutPointlessWalks` in `apps/transit/src/transfers.ts`).
 A trip that was pushed out comes back when it saves more minutes on foot than it loses (a change
 counts as 5). The one with the walk goes when it saves more than twice as many. The search for
-[longer walks to the stops](#longer-walks) uses the walks between stops too, but needs no second one: its
-trips are only offered when they are worth all their walking.
-The way on the map and its length come from Valhalla when the plan is made.
+[longer walks to the stops](#longer-walks) doesn't use the walks between stops.
+The way on the map and its length come from Valhalla when the plan is made. After 2 s the plan goes
+out with a straight line instead.
 
 **What it brings** (Baden-Württemberg, 2027-01-11, door to door, against EFA-BW as under
 [DE](#delfi-de)):

@@ -616,9 +616,8 @@ export async function plan(
   const query = new URLSearchParams(params);
   for (const p of STREET_PARAMS) query.delete(p);
   query.set("directModes", "");
-  // with the walks between stops of the import (transfers.ts). Not in a wheelchair: they are ways
-  // on foot, with whatever steps there are
-  query.set("useRoutedTransfers", String(!wheelchair));
+  // the walks between stops of the import (transfers.ts): only the first search has them
+  query.set("useRoutedTransfers", "false");
 
   const fill = async (res: MotisPlan) => {
     const kept = withoutPointlessDrives(
@@ -637,12 +636,13 @@ export async function plan(
       itineraries: [],
     };
   const search = async () => {
-    const res = await deps.motis.plan(query, fromOffsets, toOffsets, signal);
-    if (wheelchair) return res;
-    const without = new URLSearchParams(query);
-    without.set("useRoutedTransfers", "false");
+    // not in a wheelchair: they are ways on foot, with whatever steps there are
+    if (wheelchair) return deps.motis.plan(query, fromOffsets, toOffsets, signal);
+    const routed = new URLSearchParams(query);
+    routed.set("useRoutedTransfers", "true");
+    const res = await deps.motis.plan(routed, fromOffsets, toOffsets, signal);
     try {
-      const itineraries = await withoutPointlessWalks(res.itineraries, without, window?.time, (q) =>
+      const itineraries = await withoutPointlessWalks(res.itineraries, query, window?.time, (q) =>
         deps.motis.plan(q, fromOffsets, toOffsets, signal),
       );
       return { ...res, itineraries };
