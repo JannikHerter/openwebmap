@@ -37,7 +37,10 @@ interface Rules {
   two_numbers?: boolean;
 }
 const RULES = JSON.parse(
-  readFileSync(join(import.meta.dirname, "../src/countries.json"), "utf8"),
+  readFileSync(
+    join(import.meta.dirname, "../../../engine/crates/owm-search/src/countries.json"),
+    "utf8",
+  ),
 ) as Record<string, Rules>;
 
 /** What people there add to an address: the street word OSM leaves out, a flat, the script. */

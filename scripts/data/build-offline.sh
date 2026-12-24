@@ -168,7 +168,7 @@ if [[ -z ${GEOCODER_IMAGE:-} && -f infra/.env ]]; then
 fi
 if [[ -z ${GEOCODER_IMAGE:-} ]]; then
   GEOCODER_IMAGE=openwebmap/geocoder:local
-  docker build -q -t "$GEOCODER_IMAGE" -f infra/geocoder/Dockerfile apps/geocoder >/dev/null
+  docker build -q -t "$GEOCODER_IMAGE" -f infra/geocoder/Dockerfile . >/dev/null
 fi
 # The map and graph get hard links below. The geocoder image opens the
 # directory afresh for each region. Detect a swap even on an older host.

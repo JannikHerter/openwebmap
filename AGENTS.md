@@ -30,7 +30,8 @@ apps/places              Places service (Node + Hono): photos (Commons, Panorama
                          messengers (a page with Open Graph tags and a map image it draws).
 apps/geocoder            Search (/api/search): our geocoder in Rust on tantivy with Photon's HTTP
                          API (ADR 0011), built from the Photon dumps; eval/ compares it with
-                         Photon per category (TypeScript).
+                         Photon per category (TypeScript). The ranking itself is in
+                         engine/crates/owm-search, which reads an index through a trait.
 apps/tiles               `owm-tiles` (Rust): makes downloaded PMTiles archives smaller, tile by tile. `slim`
                          leaves out of the basemap what no app reads, by the rules in keep.json
                          (docs/map-style.md#slim-tiles), `terrain` coarsens the terrain's height
@@ -126,12 +127,12 @@ build, update-region) only there: through the links they change what the Docker 
 - TypeScript everywhere, strict mode, `noUncheckedIndexedAccess`. Node runs `.ts` files
   directly (type stripping), so **only erasable syntax**: no `enum`, no `namespace`, no
   constructor parameter properties. Import local files with the `.ts`/`.tsx` extension.
-- The one exception is Rust: `apps/geocoder` (ADR 0011) and `apps/tiles`. They build in Docker
+- The one exception is Rust: `apps/geocoder` (ADR 0011), `engine/` and `apps/tiles`. They build in Docker
   (`rust:1-slim-bookworm`, `infra/geocoder/Dockerfile`, `infra/tiles/Dockerfile`, which also runs
   the unit tests of `apps/tiles`), no local toolchain needed. After a geocoder
   ranking change, rerun its eval against Photon: every category must stay at least as good
   (Photon's index isn't kept locally: build it first, docs/development.md#search-geocoder).
-  The Android app's offline search is a port of `search.rs` (ADR 0014,
+  The Android app's offline search is a port of `owm-search`'s `search.rs` (ADR 0014,
   `core/offline/search`): port a ranking change there too, and compare the two on a region
   (`OfflineEvalServer`, docs/android.md#offline).
 - The other exception is `apps/android` (Kotlin, ADR 0013). Its `core/` package follows the web
@@ -285,7 +286,7 @@ pass, not an up-to-date branch. If main changed the code your PR builds on since
 but its fix. Never `--admin` (docs/development.md#merging).
 
 After merging a PR that touches `apps/geocoder`, `apps/places`, `apps/traffic`,
-`apps/transit`, `infra` or `packages`, run `scripts/dev/update-stack.sh` (from any checkout;
+`apps/transit`, `engine/crates/owm-search`, `infra` or `packages`, run `scripts/dev/update-stack.sh` (from any checkout;
 it waits for the heavy-lock queue), so the shared stack doesn't run old code.
 
 ## Adding a traffic source
