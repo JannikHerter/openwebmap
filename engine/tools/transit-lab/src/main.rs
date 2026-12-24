@@ -1,4 +1,5 @@
 mod count;
+mod diff;
 mod packs;
 mod size;
 
@@ -12,6 +13,9 @@ use transit_build::{Dice, cache, partition, ranks, walks};
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
+    if args[1] == "diff" {
+        return diff::run(&args[2], &args[3]);
+    }
     let clock = Instant::now();
     let tt = cache::load(Path::new(&args[2]), given("FIRST", 20270103), given("DAYS", 60));
     eprintln!("loaded in {:.1?}", clock.elapsed());

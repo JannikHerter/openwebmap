@@ -6,10 +6,11 @@ use std::path::Path;
 
 use owm_store::{Dataset, Range, Store, drive, retry};
 use owm_transit as ot;
+use transit_build::basis::Basis;
 use transit_build::live::Live;
 use transit_build::model::Timetable;
 use transit_build::net::{All, Net, Search};
-use transit_build::pack::{Need, write};
+use transit_build::pack::{Need, Numbers, write};
 use transit_build::{partition, ranks, walks};
 
 use crate::{count, questions};
@@ -28,12 +29,12 @@ pub fn run(tt: &Timetable, depth: u32, days: &str, each: usize) {
         .map(|(d, net)| ranks::kept(Path::new(&name(d)), || ranks::compute(net, &cells, depth, ranks::DAY, 2)))
         .collect();
     let mut need = Need::new(tt, &nets.iter().zip(&ranks).collect::<Vec<_>>());
+    let numbers = Numbers::new(tt, &Basis::default());
     let ran: Vec<bool> = need.0.iter().map(|n| n.is_some()).collect();
-    println!("needs of lines that ran on none of the days: {:?}", need.share(tt));
+    println!("needs of lines that ran on none of the days: {:?}", need.share(tt, &Basis::default(), &numbers));
     let file = format!("{keep}.pack");
-    let (built, numbers) =
-        write(std::io::BufWriter::new(File::create(&file).unwrap()), tt, &walks, &cells, &need)
-            .unwrap();
+    let out = std::io::BufWriter::new(File::create(&file).unwrap());
+    let built = write(out, tt, &walks, &cells, &need, &numbers).unwrap();
     println!("{file}: {} bytes, root {}", built.len, built.len - built.root);
 
     let news = match std::env::var("NEWS") {

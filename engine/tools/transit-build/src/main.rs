@@ -2,18 +2,20 @@
 //!
 //! A folder's name is its feed's; `KEEP="nl ch"` names the feeds whose copy of a train wins. Beside the pack: `.root` (where
 //! its root starts), `.stops.tsv` and `.trips.tsv` with what the numbers in it are in the timetable, for the server that
-//! translates realtime data, and for tests.
+//! translates realtime data, for tests, and `.basis`: `OLD=<yesterday's .basis>` makes a pack that differs from yesterday's only where the
+//! timetable does. Days `old`: yesterday's needs are enough.
 
 use std::fs::File;
 use std::io::{BufWriter, Write};
 use std::path::Path;
 use std::time::Instant;
 
+use transit_build::basis::Basis;
 use transit_build::live::Live;
 use transit_build::model::Timetable;
 use transit_build::net::Net;
-use transit_build::pack::{Need, write};
-use transit_build::{cache, duplicates, partition, ranks, walks};
+use transit_build::pack::{Need, Numbers, write};
+use transit_build::{cache, curve_order, duplicates, partition, ranks, walks};
 
 fn main() -> std::io::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -37,13 +39,16 @@ fn main() -> std::io::Result<()> {
     step(&format!("{twice} trips in two feeds"));
     let walks = walks::links(&tt, 100.0);
     step(&format!("{} walks", walks.1.len()));
-    let cells = partition::cut(&tt, &walks, depth);
+    let old = std::env::var("OLD").map_or_else(|_| Ok(Basis::default()), |f| Basis::read(Path::new(&f)))?;
+    let numbers = Numbers::new(&tt, &old);
+    let cells = if old.stops.is_empty() { partition::cut(&tt, &walks, depth) } else { old.cells(&tt, &curve_order(&tt)) };
+    let depth = cells.depth;
     let cut = |l: u32| walks.1.iter().filter(|w| cells.leaf[w.0 as usize] >> l != cells.leaf[w.1 as usize] >> l).count();
     step(&format!("cells; walks cut per level {:?}", (0..=depth).map(cut).collect::<Vec<_>>()));
     if ranked == "none" {
         return Ok(());
     }
-    let days: Vec<i32> = ranked.split(',').map(|d| number(d) as i32).collect();
+    let days: Vec<i32> = if ranked == "old" { Vec::new() } else { ranked.split(',').map(|d| number(d) as i32).collect() };
     let mut needs = Vec::new();
     for d in &days {
         needs.push(Need::kept(Path::new(&format!("{out}.{d}.needs")), &tt, || {
@@ -55,11 +60,12 @@ fn main() -> std::io::Result<()> {
     }
     let file = BufWriter::new(File::create(out)?);
     let mut need = Need::any(needs);
-    if !need.0.is_empty() {
-        let new = need.0.iter().filter(|n| n.is_none()).count();
-        println!("{new} of {} patterns ran on none of the days; stops of theirs from the same hop, station hop, station, nowhere: {:?}", need.0.len(), need.share(&tt));
-    }
-    let (built, numbers) = write(file, &tt, &walks, &cells, &need)?;
+    need.0.resize(tt.patterns.len(), None);
+    let new = need.0.iter().filter(|n| n.is_none()).count();
+    let from = need.share(&tt, &old, &numbers);
+    step(&format!("{new} of {} patterns ran on none of the days; stops of theirs from the same hop, station hop, station, nowhere: {from:?}", need.0.len()));
+    let built = write(file, &tt, &walks, &cells, &need, &numbers)?;
+    numbers.basis(&tt, &cells, &need).write(Path::new(&format!("{out}.basis")))?;
     std::fs::write(format!("{out}.root"), built.root.to_string())?;
     let mut stops = BufWriter::new(File::create(format!("{out}.stops.tsv"))?);
     // the last column: how many patterns stop there (none at a station: they do at its platforms)

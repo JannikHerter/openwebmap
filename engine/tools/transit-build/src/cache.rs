@@ -5,24 +5,24 @@ use std::path::Path;
 use crate::model::{Part, Pattern, Route, Stop, Timetable, Trip};
 
 #[derive(Default)]
-struct W(Vec<u8>);
+pub(crate) struct W(pub(crate) Vec<u8>);
 impl W {
-    fn n(&mut self, v: u64) {
+    pub(crate) fn n(&mut self, v: u64) {
         self.0.extend_from_slice(&v.to_le_bytes());
     }
-    fn s(&mut self, v: &str) {
+    pub(crate) fn s(&mut self, v: &str) {
         self.n(v.len() as u64);
         self.0.extend_from_slice(v.as_bytes());
     }
 }
-struct R<'a>(&'a [u8]);
+pub(crate) struct R<'a>(pub(crate) &'a [u8]);
 impl R<'_> {
-    fn n(&mut self) -> u64 {
+    pub(crate) fn n(&mut self) -> u64 {
         let (a, b) = self.0.split_first_chunk::<8>().unwrap();
         self.0 = b;
         u64::from_le_bytes(*a)
     }
-    fn s(&mut self) -> String {
+    pub(crate) fn s(&mut self) -> String {
         let n = self.n() as usize;
         let (a, b) = self.0.split_at(n);
         self.0 = b;

@@ -1,5 +1,6 @@
 //! From GTFS timetables to the packs of `owm-transit`.
 
+pub mod basis;
 pub mod cache;
 pub mod csv;
 pub mod duplicates;
