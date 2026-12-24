@@ -72,6 +72,8 @@ add("Alt", 300, { amenity: "restaurant" }, [
 add("Stumm", 400, { amenity: "restaurant" });
 add("مطعم دمشق", 1700, { amenity: "restaurant" });
 const restaurants = 5;
+add("Schloss Nah", 300, { historic: "manor" });
+add("Schloss Fern", 900, { historic: "manor", tourism: "attraction", wikipedia: "de:Fern" });
 add("Atelier", 420, { shop: "art", opening_hours: 'Mo-Fr 10:00-18:00 "nach Vereinbarung"' });
 add("Parkplatz", 410, { amenity: "parking" });
 add("Café Rad", 500, { amenity: "cafe", changing_table: "yes" });
@@ -468,6 +470,11 @@ describe("answers come from stored facts only", () => {
     expect(names({ rings: [square(0, 2000), square(400, 500)] })).toEqual(["Spielplatz weit"]);
     expect(names({ stops: [[10, north(1400), 150]] })).toEqual(["Spielplatz weit"]);
     expect(names({ stops: [[10, north(1300), 150]] })).toEqual([]);
+    // of what a train gets one to, the known ones first, and not the nearest
+    const sights = { find: ["historic=manor"] };
+    const all = { stops: [[10, 48.4, 3000]] } satisfies AskReach;
+    expect(ask(sights, { reach: all }).fits).toEqual(["Schloss Fern", "Schloss Nah"]);
+    expect(ask(sights, {}).fits).toEqual(["Schloss Nah", "Schloss Fern"]);
     // the train doesn't get anywhere: nothing is in reach, rather than everything around
     expect(names({ stops: [] })).toEqual([]);
   });

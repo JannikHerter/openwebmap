@@ -308,7 +308,7 @@ export const TRIP: [find: string, phrases: string] = [
 export const TRAITS: Array<[TraitId, string]> = [
   [
     "quiet",
-    "ruhig|ruhiges plätzchen|leise|ohne lärm|nicht so laut|nicht laut|quiet|calm|peaceful|not too loud|rustig|calme|tranquille",
+    "ruhig|ruhiges plätzchen|leise|ohne lärm|nicht so laut|nicht laut|abseits vom verkehr|weg vom verkehr|ohne verkehrslärm|abseits der hauptstraße|nicht an der hauptstraße|nicht an einer hauptstraße|nicht an einer großen straße|quiet|calm|peaceful|not too loud|away from traffic|away from the traffic|not near a main road|not near a busy road|not on a main road|not on a busy road|away from main roads|away from busy roads|without traffic noise|rustig|weg van het verkeer|niet aan een drukke weg|calme|tranquille|loin de la circulation|loin du bruit",
   ],
   ["cozy", "gemütlich|urig|cozy|cosy|gezellig|chaleureux"],
   ["lively", "lebhaft|lively|levendig|animé"],

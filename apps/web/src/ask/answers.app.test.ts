@@ -428,9 +428,8 @@ test("a day out: what a train reaches in time, the way there and the last one ba
   expect(request?.reach).toEqual({ stops: [[10.1, 48.5, 900]] });
   const day = await screen.findByRole("region", { name: "Day out by public transport" });
   await waitFor(() => expect(day.textContent).toContain("Getting there"));
-  // 9:10 to 10:00 there, back from 18:00 to 18:50
-  expect(day.textContent).toMatch(/9:10.*10:00/);
-  expect(day.textContent).toContain("8 h");
+  // at nine one would be there at ten, and it opens at one; back from 18:00 to 18:50
+  expect(day.textContent).toMatch(/12:00.*12:50/);
   expect(day.textContent).toContain("13:00–18:00");
   expect(day.textContent).toMatch(/(18:00|6:00\sPM)–(18:50|6:50\sPM)/);
 });

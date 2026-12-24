@@ -678,6 +678,9 @@ export class Engine {
       order: number;
     }> = [];
     let looked = 0;
+    const { sort } = request.query;
+    // an hour by train away everything is in reach: what is known for something comes first
+    const trip = !!at.reach?.stops && !sort;
     const offOf = (row: number, lon: number, lat: number) =>
       where.along ? look.off(row, lon, lat, where) : where.distance(lon, lat);
     const near = (...p: Parameters<typeof offOf>) => offOf(...p) !== undefined;
@@ -698,7 +701,12 @@ export class Engine {
         // Overture's kinds are often wrong (a perfumery as a florist): those after OSM's; and
         // the castle with a name before a piece of some wall
         cost: cost(checks) + (p.id.startsWith("o") ? 0.05 : 0) + (isNameless(p.tags) ? 0.03 : 0),
-        order: request.query.sort === "price" ? (price ?? 1000) * 1000 + distance / 100 : distance,
+        order:
+          sort === "price"
+            ? (price ?? 1000) * 1000 + distance / 100
+            : trip
+              ? distance - renown(p.tags) * 1e6
+              : distance,
         p,
         distance,
         checks,
@@ -738,8 +746,19 @@ export class Engine {
   }
 }
 
+/** Signs that people go there: an article about it, a sight to visitors, hours or a page of its own. */
+const renown = (t: Record<string, string>) =>
+  Number(!!(t.wikipedia || t.wikidata)) +
+  // (not a hotel)
+  Number(/^(attraction|museum|gallery|zoo|theme_park|aquarium|viewpoint)$/.test(t.tourism ?? "")) +
+  Number(!!(t.opening_hours || t.website || t["contact:website"]));
+
+/** (A pool without a name is most often a house's or a hotel's.) */
 const isNameless = (t: Record<string, string>) =>
-  !t.name && (!!t.historic || /^(attraction|museum|gallery|zoo|theme_park)$/.test(t.tourism ?? ""));
+  !t.name &&
+  (!!t.historic ||
+    t.leisure === "swimming_pool" ||
+    /^(attraction|museum|gallery|zoo|theme_park)$/.test(t.tourism ?? ""));
 
 /** The bench beside the bench, a pool's second basin, a pharmacy mapped twice. */
 const TWINS_M = 60;

@@ -97,3 +97,43 @@ test("nobody is sent somewhere without a way back unsaid", async () => {
   expect(day?.there).toBeDefined();
   expect(day?.home).toBeUndefined();
 });
+
+test("one gets there when it opens, not before", async () => {
+  const early = trip("2027-01-16T09:10", "2027-01-16T09:20");
+  const plan = vi.fn(
+    async ({ time, arriveBy }: { time: number; arriveBy: boolean }) =>
+      ({
+        itineraries: !arriveBy
+          ? [early]
+          : time === at("2027-01-16T10:00")
+            ? [
+                trip("2027-01-16T09:30", "2027-01-16T09:40"),
+                trip("2027-01-16T09:45", "2027-01-16T09:55"),
+              ]
+            : [trip("2027-01-16T22:00", "2027-01-16T22:10")],
+      }) as unknown as TransitPlan,
+  );
+  const signal = new AbortController().signal;
+  const there = async (hours: string | undefined) => {
+    const when = { leave: LEAVE, timeZone: ZONE, open: { hours, timeZone: ZONE } };
+    return (await planDay(TO, when, DEFAULT_ROUTE_OPTIONS, signal, plan as never))?.there.start;
+  };
+  expect(await there("10:00–18:00")).toBe(at("2027-01-16T09:45"));
+  plan.mockClear();
+  // open already, or nobody knows
+  for (const hours of ["09:20–12:00, 14:00–18:00", "by appointment", undefined])
+    expect(await there(hours), hours).toBe(early.start);
+  expect(plan).toHaveBeenCalledTimes(6);
+});
+
+test("around the corner one walks home", async () => {
+  const walk = (start: string, end: string) => ({ itineraries: [], walk: trip(start, end) });
+  const plan = async ({ arriveBy }: { arriveBy: boolean }) =>
+    (arriveBy
+      ? walk("2027-01-16T23:49", "2027-01-16T23:59")
+      : walk("2027-01-16T09:00", "2027-01-16T09:10")) as unknown as TransitPlan;
+  const when = { leave: LEAVE, timeZone: ZONE };
+  const { signal } = new AbortController();
+  const day = await planDay(TO, when, DEFAULT_ROUTE_OPTIONS, signal, plan as never);
+  expect(day?.home?.end).toBe(at("2027-01-16T23:59"));
+});
