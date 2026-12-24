@@ -62,15 +62,23 @@ the beginning of the trip id ("OCESN7375F", in the timetable "OCESN7375F1187_F:O
 trains of a feed (2026-12-24, [#837](https://github.com/JannikHerter/openwebmap/issues/837)). Its active period doesn't say the day either: it starts when the alert was
 written, often the evening before.
 
-When an alert's trip isn't found and it has no day or time, the patch looks at the trips of the same feed whose ids begin that way
-(never cutting a number in two). If exactly **one run** of them is in the alert's period, with the period's last day counted whole,
+When no trip has the alert's trip id and the alert has no day or time, the patch looks at the trips of the same feed whose ids begin that
+way (never cutting a number in two). If exactly **one run** of them is in the alert's period, with the period's last day counted whole,
 the alert belongs to it. With several, or without a period, nothing is shown: a train that runs must not look cancelled.
-Alerts for weeks (works, carriage positions) are left out that way. An alert alone doesn't make a train "on time" (`has_rt_data`).
+Alerts for weeks (works, carriage positions) are left out that way.
+
+The timetable begins the day before the import, so earlier runs are missing in the count: an alert for weeks would look clear on its
+last day. That's why a period may begin at most three days before the timetable does. Measured on SNCF's feed of 24 December with
+the timetable of that day: of the older notices 57 named other days than the train's and none its own. Of the others 136 named the
+train's day, 58 another one or a range of days. With a timetable that begins one day later the older ones were 508 to 28.
+
+An alert alone doesn't make a train "on time" (`has_rt_data`).
 
 **A cancelled train stays cancelled.** nigiri kept an alert with the train's real-time copy, and made one if there was none. That copy
-doesn't know of a cancellation, and the search uses it: with SNCF's alerts found, 7 cancelled trains of 553 ran again. The other way
+doesn't know of a cancellation, and the search uses it: on 2026-12-24 it offered cancelled Eurostar trains, and with SNCF's alerts found, 7
+of its cancelled trains ran again. The other way
 round, a train cancelled after its alert was read was still offered. The patch keeps an alert with the scheduled train (`alerts::transport_`),
-for all feeds, and makes no copy. `motis.patch` is the one line of MOTIS that asks for it. Tests: `alert_id_start.*`.
+for all GTFS-RT feeds, and makes no copy (VDV AUS and SIRI, which we have none of, still do). `motis.patch` is the one line of MOTIS that asks for it. Tests: `alert_id_start.*`.
 
 ## Memory patches
 
