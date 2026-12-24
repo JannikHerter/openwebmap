@@ -1,0 +1,16 @@
+# The shared logic in Rust (engine/) that the web app and the Android app carry: keeps what
+# engine/build.sh compiled, under a hash of its sources, so that a job compiles it only when the
+# Rust code has changed. The apps' own builds call build.sh. 20 kB for the web, 1 MB for Android.
+name: Shared logic (Rust)
+description: Keeps the built shared logic between runs
+inputs:
+  for:
+    description: what this job builds, as jobs that need other targets can't share an entry (web, android, android-device, android-host)
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/cache@v6
+      with:
+        path: ~/.cache/openwebmap/engine
+        key: engine-${{ inputs.for }}-${{ hashFiles('engine/build.sh', 'engine/Cargo.toml', 'engine/Cargo.lock', 'engine/rust-toolchain.toml', 'engine/crates/**') }}

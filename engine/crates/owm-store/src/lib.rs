@@ -9,6 +9,7 @@
 //! The layout of a pack is in `pack.rs`.
 
 mod bytes;
+pub mod cell;
 mod crc;
 mod job;
 mod pack;

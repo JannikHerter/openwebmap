@@ -1,0 +1,56 @@
+# Routes from static files
+
+The routing part of the engine ([ADR 0026](decisions/0026-engine-on-the-device.md)): the user's own device finds the way and loads only small parts of static files.
+Not in the apps yet. It answers the car's fastest way without live traffic, by the same rules and costs as our Valhalla.
+
+| | |
+|---|---|
+| `engine/crates/owm-route` | the search, without any input or output of its own |
+| `engine/crates/owm-ffi`, feature `route` | the job `route` for WebAssembly, JSON in and out (`owm-route/src/ask.rs`) |
+| `engine/tools/route-build` | builds the files from a Valhalla graph; `route-ask` reads them and compares |
+| `engine/tools/route-lab` | measures how large hierarchies get and what live speeds and wishes change |
+
+## How a route is found
+
+A driver has to remember things: a turn restriction that has begun, or that streets for residents are only for the end of the way. So the search doesn't run on junctions but on
+**states**: a directed road plus what is remembered (`states.rs`). All rules are in that graph, and a plain hierarchy on top of it works.
+
+The hierarchy counts tenths of a second. So it only says where to look, and of two ways that take nearly the same time the engine may take the other one. Its costs are those of a car
+that drives 140 km/h at most: a top speed below 100 km/h is refused, because the best way could be elsewhere.
+
+1. Snap both ends. A list by map cell says which blocks a route from there needs, so they are loaded together.
+2. Search around both ends up to the hierarchy, then climb it from both sides.
+3. The hierarchy names the blocks of the graph the best way passes.
+4. Search exactly in those blocks. That gives the roads and the line.
+
+## Files
+
+`graph.pack` has the road graph as `graph-pack` writes it, by map cell, plus the section `places`. `hierarchy.car.pack` has the hierarchy for one kind of costs. The sections are
+described in `owm-route/src/files.rs`. Those of the routing part have **version 0: they will change, so don't ship files with them.** `manifest.json` names both packs.
+
+```bash
+cd engine
+cargo build --release -p route-build
+target/release/route-build valhalla_tiles.tar 5.7,49.4,6.6,50.2 out --name try     # west,south,east,north
+target/release/route-ask out 6.13,49.61 5.98,49.49
+target/release/route-ask out --stdin < questions.jsonl                  # {"from":[6.13,49.61],"to":[5.98,49.49]} a line; answers as the apps get them
+target/release/route-ask out --routes 60 --truth                       # against a search over the whole graph
+target/release/route-ask out --routes 1000 --near 200 --truth          # destinations close to the start, often behind it on its road
+target/release/route-ask out --routes 100 --valhalla localhost:8002    # against a server with the same graph
+```
+
+Luxembourg takes 0.3 GB of memory and seconds, Belgium 2.3 GB and some minutes.
+
+`--truth` alone isn't enough: it uses our own rules, so a wrong rule passes. Compare with a server too, and look at every route that differs.
+
+## Lab
+
+`apps/web/engine-lab.html` is a page of the dev server only: a route computed in the browser next to the server's.
+
+```bash
+cargo build --profile wasm --target wasm32-unknown-unknown -p owm-ffi --no-default-features --features route
+cp target/wasm32-unknown-unknown/wasm/owm_ffi.wasm out/route.wasm
+OWM_TILES=$PWD/out pnpm dev:web
+```
+
+Open `/engine-lab.html` and tap the start and the destination, or add `?route=6.13,49.61;5.98,49.49`.

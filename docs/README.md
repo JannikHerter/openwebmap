@@ -8,6 +8,7 @@
 - [accessibility.md](accessibility.md) — the map by keyboard and screen reader (web), what TalkBack would need
 - [i18n.md](i18n.md) — interface languages: dictionaries, plurals, right-to-left, reviewing
 - [map-style.md](map-style.md) — our map style: POI categories and tiers, road shields, sprite, reference views
+- [engine-routing.md](engine-routing.md) — car routes computed on the user's device from static files: how, files, tools, lab page
 - [data-sources/traffic.md](data-sources/traffic.md) — traffic feeds and OSM mapping
 - [data-sources/imagery.md](data-sources/imagery.md) — aerial imagery publishers, licences, proxy
 - [data-sources/terrain.md](data-sources/terrain.md) — terrain (Mapterhorn), sizes, licences

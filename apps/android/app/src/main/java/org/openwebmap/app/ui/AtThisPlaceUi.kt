@@ -38,6 +38,7 @@ import org.openwebmap.app.core.geo.zoneAt
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.text.cuisineLabel
 import org.openwebmap.app.core.text.kindLabel
+import org.openwebmap.app.core.text.openingHours
 
 /** Places shown before "View all". */
 private const val FIRST = 4
@@ -167,7 +168,7 @@ private fun InsideRow(p: Place, language: String, onClick: () -> Unit) {
         onClick = onClick,
         testTag = "insidePlace",
         extra = {
-            p.tags["opening_hours"]?.let { openState(it, zoneAt(p.lngLat)) }?.let { (open, text) ->
+            openState(p.openingHours(), zoneAt(p.lngLat))?.let { (open, text) ->
                 Text(
                     text,
                     color = goodOrBad(open),

@@ -77,6 +77,7 @@ it("takes the Brotli copy's size where the build wrote one", () => {
     "web.initial.css": 0,
     "web.initial.files": 1,
     "web.app.total": 5 + 21,
+    "web.core": 0,
     "web.embed.initial": 21,
   });
 });
