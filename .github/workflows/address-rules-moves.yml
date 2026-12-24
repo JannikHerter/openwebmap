@@ -1,0 +1,54 @@
+name: Address rules moves
+# On a throwaway branch only, never merged: tests, clippy, and `address-lab moves` on six samples.
+on:
+  push:
+    branches: [t3/address-rules-moves-trial]
+permissions: { contents: read, actions: read }
+concurrency:
+  group: address-rules-moves
+  cancel-in-progress: false
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 2, minutes: 25 }
+  moves:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[matrix.slot] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { slot: 0, id: west, regions: "bru:be:be-bru:51633024826 kemper:fr:fr-breizh:51633024826 eifel:de:de-rp:51605092911", test: "" }
+          - { slot: 1, id: east, regions: "wald:at:at:51653723237 vysocina:cz:cz:51633024826 namur:be:be-wal:51633024826", test: "yes" }
+    env: { GH_TOKEN: "${{ github.token }}" }
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - name: Samples and programs, side by side
+        run: |
+          rustup update stable --no-self-update > /dev/null 2>&1; mkdir -p s osm out; ps=()
+          for r in ${{ matrix.regions }}; do IFS=: read n c a run <<< $r
+            gh run download $run -R $GITHUB_REPOSITORY -n sample-$a -D s/$n & ps+=($!)
+          done
+          (cd engine; cargo build --release --locked -p owm-living -p address-lab 2>&1 | tail -3; exit ${PIPESTATUS[0]}) & ps+=($!)
+          for p in ${ps[@]}; do wait $p; done; ls -la s/*
+      - name: Formatting, clippy, tests
+        if: matrix.test && !cancelled()
+        run: |
+          cd engine; rustup component add clippy rustfmt; cargo fmt --check -p owm-address -p address-lab
+          cargo clippy --release --locked --all-targets -p owm-address -p address-lab -- -D warnings
+          cargo test --release --locked -p owm-address -p address-lab
+      - name: Moved borders
+        if: ${{ !cancelled() }}
+        run: |
+          B=engine/target/release; bad=0
+          for r in ${{ matrix.regions }}; do IFS=: read n c a run <<< $r
+            $B/owm-living build s/$n/$n.osm.pbf osm/$n 2 | tail -1
+            echo "== $n" | tee -a out/moves.txt
+            /usr/bin/time -f "%e s, %M KB" $B/address-lab moves osm/$n $c 3 2>&1 | cut -c1-900 | tee -a out/moves.txt || bad=1
+          done; (echo '```'; cut -c1-200 out/moves.txt; echo '```') >> $GITHUB_STEP_SUMMARY; exit $bad
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: "moves-${{ matrix.id }}", path: out, retention-days: 30 }
