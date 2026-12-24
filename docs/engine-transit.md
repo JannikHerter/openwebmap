@@ -89,3 +89,17 @@ echo '{"from": "000200405060", "to": "000140701022", "time": 29985540, "details"
 `time` is in minutes since 1970 (UTC). Stops are platforms: for a station the asker lists them (`[["<stop id>", minutes on foot], …]`).
 
 `.github/workflows/transit-lab.yml` does it for several countries on a runner, asks MOTIS 1,750 questions on the same timetables and compares.
+
+### In the web app
+
+In development the web app can ask the engine instead of the server. It takes the same question as `/api/transit/v6/plan` and gives the same JSON (`owm-transit/src/ask.rs`), so nothing else in the app changes.
+
+```bash
+cd engine && cargo build --profile wasm --target wasm32-unknown-unknown -p owm-ffi --no-default-features --features transit
+mkdir -p ../data/transit-lab && cp target/wasm32-unknown-unknown/wasm/owm_ffi.wasm ../data/transit-lab/transit.wasm && cp lu.pack ../data/transit-lab/
+echo "{\"transit\":{\"url\":\"lu.pack\",\"len\":$(stat -c %s lu.pack),\"root\":$(cat lu.pack.root)}}" > ../data/transit-lab/manifest.json
+cd .. && OWM_TILES=$PWD/data/transit-lab pnpm dev:web:agent       # then open the address with ?engine=transit
+```
+
+The console says what each question cost. What the engine can't do yet (shared bikes, park and ride) goes to the server as before. Walks to and from the stops are estimated from the distance.
+From address to address a question takes 6 round trips: the pack's root; `info` and `patches`; directory pages; `stops` and the timetable; directory pages of `lines`; `lines` with the names and all stops.
