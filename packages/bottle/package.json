@@ -1,0 +1,20 @@
+{
+  "name": "@openwebmap/bottle",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "AGPL-3.0-only",
+  "description": "A small artificial country in which our real services run on one simulated clock.",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "bottle": "node --experimental-vm-modules --disable-warning=ExperimentalWarning src/cli.ts"
+  },
+  "dependencies": {
+    "@openwebmap/shared": "workspace:*",
+    "@openwebmap/valhalla-traffic": "workspace:*"
+  },
+  "devDependencies": {
+    "rolldown": "1.2.19"
+  }
+}

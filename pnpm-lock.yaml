@@ -308,6 +308,19 @@ importers:
         specifier: 8.3.8
         version: 8.3.8(@types/node@26.6.6)
 
+  packages/bottle:
+    dependencies:
+      '@openwebmap/shared':
+        specifier: workspace:*
+        version: link:../shared
+      '@openwebmap/valhalla-traffic':
+        specifier: workspace:*
+        version: link:../valhalla-traffic
+    devDependencies:
+      rolldown:
+        specifier: 1.2.19
+        version: 1.2.19
+
   packages/shared: {}
 
   packages/valhalla-traffic: {}
