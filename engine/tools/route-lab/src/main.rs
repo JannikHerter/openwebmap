@@ -130,12 +130,8 @@ fn main() {
         .collect();
     let arcs: Vec<(u32, u32)> =
         (0..count as u32).flat_map(|s| turns.out(s).iter().map(move |&t| (s, t))).collect();
-    let task = Task {
-        count,
-        arcs: &arcs,
-        group: &(0..count as u32).map(pair).collect::<Vec<_>>(),
-        position: &position,
-    };
+    let group: Vec<u32> = (0..count as u32).map(pair).collect();
+    let task = Task { count, arcs: &arcs, group: &group, position: &position };
     let h = Hierarchy::new(&task, &format!("{folder}/turns.rank"));
     let tenths = |ms: Vec<u32>| -> Vec<u32> {
         ms.into_iter().map(|w| if w >= INF { INF } else { (w + 50) / 100 }).collect()
@@ -143,7 +139,7 @@ fn main() {
     let none = |_: u32| Live::Unknown;
     let ms = states.all_costs(&turns, &Car::default(), &none);
     let usual = h.metric(arcs.iter().copied(), tenths(ms.clone()));
-    let l = Layout::new(&h, &usual, number("--cell", 2048) as u32, number("--kb", 32) as f32);
+    let l = Layout::new(&h, &usual, &group, number("--cell", 2048) as u32, number("--kb", 32) as f32);
 
     // from junction to junction, as the yardstick
     let mut rng = Rng(7);

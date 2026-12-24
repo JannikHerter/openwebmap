@@ -329,9 +329,12 @@ pub struct Layout {
 }
 
 impl Layout {
-    pub fn new(h: &Hierarchy, w: &Weighted, cell: u32, kb: f32) -> Self {
+    /// `group`: of each state. A group is above the cells as a whole or not at all.
+    pub fn new(h: &Hierarchy, w: &Weighted, group: &[u32], cell: u32, kb: f32) -> Self {
         let c = &h.c;
-        let cells = cells(c, &h.t, cell);
+        let mut cells = cells(c, &h.t, cell);
+        let groups = group.iter().max().map_or(0, |&g| g as usize + 1);
+        cells.whole_groups(c, groups, &|v| group[h.node[v as usize] as usize]);
         let cost: Vec<f32> = (0..c.n)
             .map(|v| 1.5 + c.up(v).map(|i| w.keep[i].count_ones() as f32 * 1.35).sum::<f32>())
             .collect();
