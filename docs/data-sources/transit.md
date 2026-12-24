@@ -983,8 +983,10 @@ So the import adds walks with their time over real streets, from Valhalla:
 
 The walks are in nigiri's second set of footpaths, the foot profile. The transit service asks for it
 with `useRoutedTransfers=true`. Without our patch, or without any known walks, that set is
-empty and MOTIS uses the default one: plans are as before. So the order of updating the image, the
-timetable and the service doesn't matter. Hikes and Tours by public transport still use the
+empty and MOTIS uses the default one: plans are as before. So the image, the timetable and the service
+can be updated in any order and the plans stay right. For their speed, update the server's
+[MOTIS image](#memory) before the first timetable with walks: an older build doesn't have the quick
+search for them, and a search takes about twice as long. Hikes and Tours by public transport still use the
 default set, and so do wheelchair plans: nobody checked these walks for steps.
 
 MOTIS compares trips by departure, arrival and changes, not by how far one walks. So a trip that
