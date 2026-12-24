@@ -1,7 +1,8 @@
 //! Compares two dumps, record by record: the share that is equal, by field and by kind, and the differences.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::io::{self, Write};
+use std::rc::Rc;
 
 use serde_json::Value;
 
@@ -39,7 +40,7 @@ const LETTER: [&str; 3] = ["street", "city", "postcode"];
 const NEAR_METRES: f64 = 100.0;
 const NEAR_IMPORTANCE: f64 = 0.05;
 
-type Fields = [Box<str>; N];
+type Fields = [Rc<str>; N];
 
 fn fields(row: &Value) -> Fields {
     let text = |v: &Value| v.as_str().unwrap_or("").to_string();
@@ -109,6 +110,8 @@ struct Count {
 pub struct Score {
     /// by object and house number
     ours: HashMap<(String, String), Vec<Fields>>,
+    /// Each text once: a town's names in a hundred languages stand in all of its houses.
+    texts: HashSet<Rc<str>>,
 }
 
 fn key(row: &Value) -> (String, String) {
@@ -119,7 +122,14 @@ impl Score {
     /// A line of our dump, all of them come first.
     pub fn add(&mut self, line: &Value) {
         for row in dump::records(line) {
-            self.ours.entry(key(row)).or_default().push(fields(row));
+            let once = fields(row).map(|text| match self.texts.get(&text) {
+                Some(there) => there.clone(),
+                None => {
+                    self.texts.insert(text.clone());
+                    text
+                }
+            });
+            self.ours.entry(key(row)).or_default().push(once);
         }
     }
 
