@@ -115,6 +115,14 @@ describe("reading a question by word lists", () => {
     ])
       expect(read(q, evening).left, q).not.toEqual([]);
     expect(sure("mit Hund bis 5 Uhr", morning).stops[0]?.time?.until).toBe("17:00");
+    // a long day of the question before stays as it was, there and in what goes on with it
+    const allDay = sure("Café von 9 Uhr bis 22 Uhr");
+    const unchanged = structuredClone(allDay);
+    for (const q of ["mit Hund", "in Neu-Ulm", "heute mit Hund"])
+      expect(sure(q, allDay).stops[0]?.time, q).toEqual(unchanged.stops[0]?.time);
+    expect(sure("mit Hund bis 23 Uhr", allDay).stops[0]?.time?.until).toBe("23:00");
+    expect(read("heute bis 5 Uhr", allDay).left).toEqual(["05:00"]);
+    expect(allDay).toEqual(unchanged);
     expect(read("Brunch um 1 Uhr").left).toEqual(["1 Uhr"]);
     expect(first("Café am Morgen")?.time).toEqual({ day: "today", at: "09:00" });
     expect(first("Kneipe bis 2 Uhr offen")?.time).toMatchObject({ until: "02:00" });
