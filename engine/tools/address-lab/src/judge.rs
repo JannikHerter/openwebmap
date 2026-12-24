@@ -4,8 +4,10 @@
 //! The register's address is found by place and house number alone, never by street or town, so that a wrong answer
 //! can't pick its own truth.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::{self, BufRead};
+use std::rc::Rc;
 
 use owm_address::geo::{Bounds, Grid, Spot, distance2, metres_per_unit, units};
 
@@ -27,7 +29,7 @@ pub struct Register {
     list: Vec<Truth>,
     grid: Grid,
     /// Every place name of the register: a name that is one of them, but not of this address, is wrong.
-    places: BTreeSet<String>,
+    places: BTreeSet<Box<str>>,
 }
 
 pub const ASKED: [&str; 7] =
@@ -54,7 +56,19 @@ impl Score {
 pub type Verdict = [Option<Result<(), bool>>; 7];
 
 /// A name reduced to what two spellings of it share, for judging only: the rules have their own, stricter, comparison.
-pub fn plain(name: &str) -> String {
+pub fn plain(name: &str) -> Rc<str> {
+    thread_local!(static KNOWN: RefCell<HashMap<Box<str>, Rc<str>>> = RefCell::default());
+    KNOWN.with_borrow_mut(|known| {
+        if let Some(p) = known.get(name) {
+            return p.clone();
+        }
+        let p: Rc<str> = reduce(name).into();
+        known.insert(name.into(), p.clone());
+        p
+    })
+}
+
+fn reduce(name: &str) -> String {
     let mut out = String::new();
     for c in name.chars().flat_map(char::to_lowercase) {
         match c {
@@ -120,7 +134,7 @@ impl Register {
                 municipality: names(municipality),
                 postcode: postcode.replace(' ', ""),
             };
-            r.places.extend(truth.place.iter().map(|p| plain(p)));
+            r.places.extend(truth.place.iter().map(|p| Box::from(&*plain(p))));
             r.grid.add(Bounds { min: truth.at, max: truth.at }, r.list.len() as u32);
             r.list.push(truth);
         }
@@ -222,7 +236,7 @@ impl Register {
         if agreed(|t| &t.place) {
             out[3] = verdict(same(&places, &first.place), !row.parts[CITY].is_empty());
             out[4] = verdict(same(&row.parts[CITY], &first.place), !row.parts[CITY].is_empty());
-            let known = |n: &String| self.places.contains(&plain(n));
+            let known = |n: &String| self.places.contains(&*plain(n));
             let fine = |n: &String| {
                 witnesses.iter().any(|w| {
                     same(std::slice::from_ref(n), &w.place) || same(std::slice::from_ref(n), &w.municipality)
