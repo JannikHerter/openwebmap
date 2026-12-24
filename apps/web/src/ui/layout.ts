@@ -165,9 +165,12 @@ export function useSheetHeight(onChange: () => void): void {
   }, [onChange]);
 }
 
-/** A question about a sign is open (signs/SignChecks.tsx): a sheet that goes down for it must not
- * take the map back to the place or the route. */
-export const questionOpen = () => document.querySelector(".sign-facts") !== null;
+/**
+ * The sheet went down for a question about a sign (signs/SignChecks.tsx): that must not take the
+ * map back to the place or the route. (When it comes up again, for a new place, the map follows.)
+ */
+export const questionOpen = () =>
+  document.querySelector(".app:has(.panel.collapsed) .sign-facts") !== null;
 
 function observeSheet() {
   const root = document.documentElement;
