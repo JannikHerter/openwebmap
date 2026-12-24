@@ -503,10 +503,10 @@ export const THEN =
 
 /** Turns the wish behind it around. */
 export const NOT =
-  "nicht|kein|ohne|außer|nie|weder|no|not|without|except|never|don t|geen|niet|zonder|behalve|pas|sans|sauf|aucun|aucune";
+  "nicht|kein|ohne|außer|nie|weder|no|not|without|except|never|neither|nor|ni|don t|geen|niet|zonder|behalve|pas|sans|sauf|aucun|aucune";
 /** They ask, they don't say what for. Words of taste are here too: no fact makes food "good". */
 export const STOP =
-  "aber|but|maar|mais|wo|was|wer|welche|welcher|welches|wie|gibt|gibts|gibt s|es|ist|sind|kann|können|könnte|man|ich|wir|uns|mir|mich|mein|meine|meinem|meinen|meiner|ein|eine|einen|einem|einer|der|die|das|den|dem|des|zu|zum|zur|mit|und|oder|für|von|vom|auch|noch|nur|bitte|suche|such|finde|find|zeig|zeige|will|möchte|brauche|hätte|gern|gerne|haben|hat|habe|bekommt|bekomme|kriege|kriegt|gute|guter|gutes|guten|gut|schön|schöne|schönes|schöner|nett|nettes|nette|lecker|leckeres|leckere|tolle|tolles|beste|bester|bestes|besten|richtig|irgendwo|irgendein|etwas|was|wo man|gehen|geht|hin|dabei|sein|sollte|soll|muss|uhr|euro|kinder|kind|kids|children|kinderen|enfants|familie|family|um|ab|gegen|nach|am|an|im|in|so|ganz|wenn|dass|da|dort|den|mal|hier" +
+  "aber|but|sondern|maar|mais|wo|was|wer|welche|welcher|welches|wie|gibt|gibts|gibt s|es|ist|sind|kann|können|könnte|man|ich|wir|uns|mir|mich|mein|meine|meinem|meinen|meiner|ein|eine|einen|einem|einer|der|die|das|den|dem|des|zu|zum|zur|mit|und|oder|für|von|vom|auch|noch|nur|bitte|suche|such|finde|find|zeig|zeige|will|möchte|brauche|hätte|gern|gerne|haben|hat|habe|bekommt|bekomme|kriege|kriegt|gute|guter|gutes|guten|gut|schön|schöne|schönes|schöner|nett|nettes|nette|lecker|leckeres|leckere|tolle|tolles|beste|bester|bestes|besten|richtig|irgendwo|irgendein|etwas|was|wo man|gehen|geht|hin|dabei|sein|sollte|soll|muss|uhr|euro|kinder|kind|kids|children|kinderen|enfants|familie|family|um|ab|gegen|nach|am|an|im|in|so|ganz|wenn|dass|da|dort|den|mal|hier" +
   "|guten tag|vielen dank|moin|servus|grüß gott|gibts hier|leute|leuten|pls|plz|brauch|brauchen|n|rein|kriegen|super|dringend" +
   "|goedemiddag|goedemorgen|goedenavond|aub|alsjeblieft|graag een|svp|s il vous plaît|bonsoir|good morning|good afternoon|urgently" +
   "|krieg|krieg ich|bekommen|bekomm|wär|wäre|wären|darf|dürfen|machen|mach|kannst|ins|erst|erstmal|zuerst|gutem|schönem|schönen|sich|sie|er|ihr|unser|unsere|unserem|unseren|zusammen|zu zweit|sitzen|frisch|kaufen|holen|besuchen|hallo|hi|danke|nem|ner|nen|ne|n|s|gut unterhalten|unterhalten" +

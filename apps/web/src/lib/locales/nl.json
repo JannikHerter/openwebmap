@@ -1247,6 +1247,8 @@
   "askBack": "Terug vóór {time}",
   "askCloser": "Dichterbij dan {place}",
   "askCheaper": "Goedkoper dan {place}",
+  "askNoPrice": "Er is geen prijs om mee te vergelijken. Daarom is niets zeker goedkoper.",
+  "askNoDistance": "Er is geen afstand om mee te vergelijken. Daarom is niets zeker dichterbij.",
   "askDayOut": "Dagje uit met het openbaar vervoer",
   "askDayNoWay": "We hebben dan geen verbinding met het openbaar vervoer gevonden.",
   "askDayStay": "Tijd daar: {time}",

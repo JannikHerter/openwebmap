@@ -1,4 +1,5 @@
 import type { AskMode } from "@openwebmap/shared/ask";
+import { TAKEN } from "./clock.ts";
 
 /**
  * How far one can get: "at most an hour by train", "10 minutes on foot from the station", "back
@@ -77,12 +78,17 @@ const modeOf = (words: string): AskMode =>
   [...MODES, ...WITH_TIME].find(([, w]) => new RegExp(`^(?:${w})$`, "iu").test(words))?.[0] ??
   "transit";
 
+const LONG_FOR = /(?<!\p{L})(?:for|für|voor|pour)\s+(?:(?:an?|eine?n?|een|une?)\s+)?$/iu;
+const LONG_CAN = /^\s*(?:kann|können|könnte|will|möchte|kan|kunnen|lang|long)(?!\p{L})/iu;
+
 export interface Reach {
   rest: string;
   mode?: AskMode;
   minutes?: number;
   /** "with the train": the words, if they turn out to mean nothing here. */
   words?: string;
+  /** A time that says something else than how far. */
+  unsure?: string;
 }
 
 export function takeReach(text: string): Reach {
@@ -100,7 +106,16 @@ export function takeReach(text: string): Reach {
               (COUNT[(hours ?? "").toLowerCase()] ?? Number((hours ?? "").replace(",", "."))) * 60,
             );
     if (!(minutes >= 1 && minutes <= 480)) continue;
-    return { rest: text.replace(m[0], " , "), mode: modeOf(m.groups.mode), minutes, words: m[0] };
+    // "a park for a 30 minute walk", "wo man 30 Minuten laufen kann": how long, not how far
+    const [front, behind] = [text.slice(0, m.index), text.slice(m.index + m[0].length)];
+    if (LONG_FOR.test(front) || LONG_CAN.test(behind))
+      return { rest: `${front} , ${behind}`, unsure: m[0].trim() };
+    return {
+      rest: text.replace(m[0], ` ${TAKEN}, `),
+      mode: modeOf(m.groups.mode),
+      minutes,
+      words: m[0],
+    };
   }
   const m = MODE.exec(text);
   if (!m?.groups?.mode) return { rest: text };
@@ -139,7 +154,7 @@ export function takeBack(text: string): { rest: string; back?: string; words?: s
     if (h < 12 && !/^a/i.test(m[3] ?? "") && (/^p/i.test(m[3] ?? "") || h < 10)) h += 12;
     if (h > 23) continue;
     return {
-      rest: text.replace(m[0], " , "),
+      rest: text.replace(m[0], ` ${TAKEN}, `),
       back: `${String(h).padStart(2, "0")}:${m[2] ?? "00"}`,
       words: m[0].trim(),
     };

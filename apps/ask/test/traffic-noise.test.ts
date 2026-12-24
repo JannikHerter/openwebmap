@@ -37,6 +37,24 @@ it("tells how near the big roads and railways are", () => {
   expect(near([way(10, { railway: "rail", tunnel: "yes" })], at(PARK))).toBe("clear");
 });
 
+it("hears a road through a big park, however far it is from the middle", () => {
+  // two kilometres across, with a point every hundred metres of its edge
+  const side = Array.from({ length: 20 }, (_, i) => -1000 + i * 100);
+  const [dx, dy] = [1 / (111_320 * Math.cos((LAT * Math.PI) / 180)), 1 / 111_320];
+  const edge = [
+    ...side.map((m) => [m, -1000]),
+    ...side.map((m) => [1000, m]),
+    ...side.map((m) => [-m, 1000]),
+    ...side.map((m) => [-1000, -m]),
+  ].map(([x = 0, y = 0]): [number, number] => [10 + x * dx, LAT + y * dy]);
+  const park = { ...at(PARK), edge };
+  expect(near([], park)).toBe("clear");
+  for (const road of ["motorway", "secondary", "tertiary"])
+    expect(near([way(700, { highway: road })], park)).toBe("some");
+  expect(near([way(700, { highway: "motorway" })], at(PARK))).toBe("clear");
+  expect(near([way(1700, { highway: "motorway" })], park)).toBe("clear");
+});
+
 it("says nothing where the street doesn't decide, and at the edge of what it knows", () => {
   expect(near([], at({ amenity: "cafe" }))).toBeUndefined();
   expect(near([], at(PARK, 9.951))).toBeUndefined();

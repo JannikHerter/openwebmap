@@ -81,8 +81,9 @@ const Way = ({ itinerary }: { itinerary: TransitItinerary }) =>
     <LegChips itinerary={itinerary} />
   );
 
+/** (Hours our sources don't agree on are nobody's plan.) */
 const hoursOf = (place: AskPlace) =>
-  place.checks.find((c) => c.wish.type === "open")?.detail?.hours;
+  place.checks.find((c) => c.wish.type === "open" && c.verdict !== "unknown")?.detail?.hours;
 
 function Day({
   plan: { there, home },

@@ -1247,6 +1247,8 @@
   "askBack": "Zurück bis {time}",
   "askCloser": "Näher als {place}",
   "askCheaper": "Günstiger als {place}",
+  "askNoPrice": "Es gibt keinen Preis zum Vergleichen. Darum ist nichts sicher günstiger.",
+  "askNoDistance": "Es gibt keine Entfernung zum Vergleichen. Darum ist nichts sicher näher.",
   "askDayOut": "Tagesausflug mit Bus und Bahn",
   "askDayNoWay": "Wir haben keine Verbindung mit Bus und Bahn dorthin gefunden.",
   "askDayStay": "Zeit dort: {time}",

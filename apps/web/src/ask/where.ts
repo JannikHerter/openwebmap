@@ -3,6 +3,7 @@ import { fetchRoutes, type RouteOptions, type TravelMode } from "../directions/v
 import type { LngLat } from "../lib/geo.ts";
 import { withTimeout } from "../lib/http.ts";
 import { t } from "../lib/i18n.ts";
+import { loadZones } from "../lib/zone.ts";
 import { isViewingLive } from "../live/LiveShare.tsx";
 import { currentView } from "../map/MapView.tsx";
 import type { SavedPlace } from "../place/saved.ts";
@@ -79,6 +80,22 @@ async function wayBetween(
 /** The router's longest isochrone, and the transit service's longest trip. */
 const MOST_MIN = 120;
 const MOST_TRANSIT_MIN = 180;
+const LEAST_TRANSIT_MIN = 10;
+
+/** "Five hours by train" as far as we can look, so that it is said what the answer is for. */
+export function withinReach(query: AskQuery): AskQuery {
+  const most = <T extends AskWhere | undefined>(where: T): T => {
+    if (where?.kind !== "reach") return where;
+    const [min, max] =
+      where.mode === "transit" ? [LEAST_TRANSIT_MIN, MOST_TRANSIT_MIN] : [1, MOST_MIN];
+    return { ...where, withinMin: Math.min(max, Math.max(min, where.withinMin)) };
+  };
+  return {
+    ...query,
+    where: most(query.where),
+    stops: query.stops.map((s) => (s.where ? { ...s, where: most(s.where) } : s)),
+  };
+}
 
 /** What one gets to in time. (Whole minutes from a rounded start: not exactly where they are.) */
 async function reachFrom(
@@ -95,7 +112,7 @@ async function reachFrom(
       lat: String(lat),
       lon: String(lon),
       time: String(leave),
-      max: String(Math.min(MOST_TRANSIT_MIN, Math.max(10, where.withinMin)) * 60),
+      max: String(Math.min(MOST_TRANSIT_MIN, Math.max(LEAST_TRANSIT_MIN, where.withinMin)) * 60),
     });
     const res = await fetch(`/api/transit/v1/reach?${q}`, { signal: withTimeout(signal, 60_000) });
     if (!res.ok) throw new Error(`transit/reach: HTTP ${res.status}`);
@@ -184,14 +201,18 @@ async function locate(
   if (!from) return { need: "place", text: START, among: [] };
   if ("need" in from) return from;
   if (where.kind === "reach" || !to) {
-    const leave =
-      where.kind === "reach" && where.mode === "transit"
-        ? (await import("./dayOut.ts")).leaveAt(time, where.withinMin, Date.now())
-        : undefined;
+    let [leave, day]: [leave?: number, day?: AskTime["day"]] = [];
+    if (where.kind === "reach" && where.mode === "transit") {
+      const { leaveAt, dayOf } = await import("./dayOut.ts");
+      const zone = (await loadZones([from.lngLat]))(from.lngLat);
+      leave = leaveAt(time, where.withinMin, Date.now(), zone);
+      day = dayOf(leave, zone);
+    }
     return {
       around: rounded(from.lngLat),
       reach: await reachFrom(from.lngLat, where, options, leave, signal),
       ...(leave === undefined ? {} : { leave }),
+      ...(day ? { day } : {}),
       places: [from],
     };
   }

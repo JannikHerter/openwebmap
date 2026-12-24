@@ -1,4 +1,10 @@
-import type { AskAnswerRequest, AskQuery, AskReach, AskStop } from "@openwebmap/shared/ask";
+import type {
+  AskAnswerRequest,
+  AskPrice,
+  AskQuery,
+  AskReach,
+  AskStop,
+} from "@openwebmap/shared/ask";
 import { RateLimiter } from "@openwebmap/shared/limits";
 import { encodePolyline } from "@openwebmap/shared/polyline";
 import { afterAll, describe, expect, it } from "vitest";
@@ -6,6 +12,7 @@ import { type Clock, corridor, Engine, Lookups, reachOf } from "../src/engine.ts
 import type { Dish, Fact } from "../src/facts.ts";
 import { Reader } from "../src/model/reader.ts";
 import { brandsOf, markNamesakes } from "../src/places.ts";
+import { readAnswerRequest } from "../src/query.ts";
 import { createApp } from "../src/server.ts";
 import { Store } from "../src/store.ts";
 import { spansOf } from "../src/time.ts";
@@ -448,6 +455,17 @@ describe("answers come from stored facts only", () => {
     expect(ask({ find }).fits).toEqual(["Spielplatz", "Spielplatz weit"]);
     expect(ask({ find }, { nearerThanM: 451 }).fits).toEqual(["Spielplatz"]);
     expect(ask({ find }, { nearerThanM: 449 }).fits).toEqual([]);
+    // "something closer" is about the last stop only
+    const both = engine.answer(
+      {
+        query: { stops: [stop, stop], where: { kind: "map" }, notUnderstood: [] },
+        ...{ around: [10, 48.4], radiusM: 2000, nearerThanM: 451 },
+      },
+      clock,
+    );
+    expect(both.stops.map((s) => s.fits.length)).toEqual([2, 1]);
+    // the client says that some words mean nothing, and keeps them
+    expect(ask({ find }, { unsure: true }).fits).toEqual([]);
   });
 
   it("looks in what one gets to in time: an area with a hole, or walks from stops", () => {
@@ -479,6 +497,58 @@ describe("answers come from stored facts only", () => {
     expect(names({ stops: [] })).toEqual([]);
   });
 
+  it("reads no more for an odd outline than for a real one", () => {
+    const query = { stops: [{ find: ["leisure=playground"] }], where: { kind: "map" } };
+    const request = (ring: Array<[number, number]>) =>
+      readAnswerRequest({ query, around: [10, 48.4], reach: { rings: [encodePolyline(ring, 6)] } });
+    const wide = (x: number, y: number): Array<[number, number]> => [
+      [-x, -y],
+      [x, -y],
+      [x, y],
+      [-x, y],
+    ];
+    // a box around the planet has no end
+    expect(request(wide(100_000, 100_000))).toBeUndefined();
+    expect(request(wide(181, 80))).toBeUndefined();
+    const planet = request(wide(170, 80)) as AskAnswerRequest;
+    expect(engine.answer(planet, clock).stops[0]?.fits).toHaveLength(2);
+    // thousands of corners, and twenty times the same
+    const zigzag = Array.from({ length: 5000 }, (_, i): [number, number] => [
+      i % 2 ? 9 : 11,
+      47 + i / 2500,
+    ]);
+    const ring = encodePolyline(zigzag, 6);
+    const where = reachOf({ rings: Array.from({ length: 20 }, () => ring) }, [10, 48.4]);
+    expect(where.bends).toBeLessThanOrEqual(1500);
+    expect(where.boxes.length).toBeLessThanOrEqual(1);
+  });
+
+  it("holds prices only against prices in the same money", () => {
+    const db = new Store(":memory:", true);
+    db.setMeta("area", "[8,47,15,51]");
+    const museum = (id: string, lon: number, lat: number, charge: string) =>
+      db.add({ id, lon, lat, tags: { tourism: "museum", name: id, charge } });
+    museum("n1", 14.42, 50.087, "5 EUR"); // Prague
+    museum("n2", 14.42, 50.088, "100 CZK");
+    museum("n3", 9.175, 47.66, "8 EUR"); // Konstanz
+    museum("n4", 9.17, 47.64, "8"); // Kreuzlingen, in francs
+    const fits = (around: [number, number], price: Omit<AskPrice, "of">) => {
+      const stop = { find: ["tourism=museum"], traits: [], nearby: [] };
+      const query: AskQuery = {
+        stops: [{ ...stop, price: { of: "entry", ...price } }],
+        where: { kind: "map" },
+        notUnderstood: [],
+      };
+      const answer = new Engine(db).answer({ query, around, radiusM: 5000 }, clock);
+      return answer.stops[0]?.fits.map((p) => p.id);
+    };
+    expect(fits([14.42, 50.087], { max: 150 })).toEqual(["n2"]);
+    expect(fits([14.42, 50.087], { max: 15, currency: "EUR" })).toEqual(["n1"]);
+    expect(fits([9.175, 47.66], { max: 15 })).toEqual(["n3"]);
+    expect(fits([9.175, 47.66], { max: 15, currency: "CHF" })).toEqual(["n4"]);
+    db.close();
+  });
+
   it("finds a short name only as a word of its own", () => {
     expect(ask({ name: "Alt" }).fits).toEqual(["Alt"]);
     expect(ask({ name: "Inde" }).fits).toEqual([]);
@@ -487,6 +557,12 @@ describe("answers come from stored facts only", () => {
   it("says when it has no facts for a place at all", () => {
     expect(ask({}, { around: [13.4, 52.5] }).outside).toBe(true);
     expect(ask({}).outside).toBeUndefined();
+    // a trip that starts just outside gets there
+    const reach: AskReach = { stops: [[10, 48.4, 900]] };
+    expect(ask({}, { around: [10.2, 48.4], reach }).outside).toBeUndefined();
+    expect(ask({}, { around: [13.4, 52.5], reach: { stops: [[13.4, 52.5, 900]] } }).outside).toBe(
+      true,
+    );
   });
 });
 

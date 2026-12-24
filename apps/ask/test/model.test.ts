@@ -252,6 +252,26 @@ describe("rules first, then the model", () => {
     return { r, sent, budget, file, log };
   }
 
+  it("keeps the money that the question names, for a model gives the number only", async () => {
+    const price = { max: 20, of: "main" as const };
+    const stops = [{ find: ["amenity=restaurant"], traits: [], nearby: [], price }];
+    const r = new Reader({
+      lexicon: { isDish: () => false },
+      model: {
+        name: "test",
+        most: () => 0,
+        read: async () => ({ query: { stops, where: { kind: "map" }, notUnderstood: [] } }),
+      },
+      budget: new Budget(join(folder(), "b.json"), 1, () => new Date("2026-12-24T10:00Z")),
+    });
+    const money = async (question: string) => {
+      const answer = await r.read({ question, model: true }, "a");
+      return answer.query?.stops[0]?.price?.currency;
+    };
+    expect(await money("kosher for under 20 francs")).toBe("CHF");
+    expect(await money("kosher for under 20")).toBeUndefined();
+  });
+
   it("keeps easy questions to itself, and asks before it sends a hard one", async () => {
     const { r, sent } = reader();
     expect(await r.read({ question: "quiet café in Ulm", model: true }, "a")).toMatchObject({

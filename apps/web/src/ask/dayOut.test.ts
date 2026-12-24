@@ -20,6 +20,18 @@ test.each([
     NOW,
     "2027-01-14T13:00",
   ],
+  [
+    "tomorrow, said in the night",
+    { day: "tomorrow" } as const,
+    at("2027-01-13T01:30"),
+    "2027-01-13T09:00",
+  ],
+  [
+    "open now, early",
+    { day: "today", at: "now" } as const,
+    at("2027-01-13T06:00"),
+    "2027-01-13T06:00",
+  ],
   ["open now", { day: "today", at: "now" } as const, NOW, "2027-01-13T10:00"],
 ])("when a day out begins: %s", (_, time, now, leave) => {
   expect(new Date(leaveAt(time, 60, now, ZONE)).toISOString()).toBe(

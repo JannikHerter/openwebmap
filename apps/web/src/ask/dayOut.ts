@@ -21,6 +21,13 @@ const DAYS = ["su", "mo", "tu", "we", "th", "fr", "sa"];
 const MORNING = "09:00";
 /** Later than this nobody leaves for a day out any more: tomorrow then. */
 const LAST_HOUR = "17:00";
+/** As the service has it (apps/ask/src/time.ts). */
+const NIGHT_ENDS = "05:00";
+
+/** A trip whose start has passed that long ago isn't the one the question means now. */
+const OLD_MS = 3_600_000;
+export const isPast = (leave: number | undefined, now: number) =>
+  leave !== undefined && leave < now - OLD_MS;
 
 /** When a day out begins: in time for the hour asked for, else in the morning, never before now. */
 export function leaveAt(
@@ -32,14 +39,17 @@ export function leaveAt(
   const clock = toLocalInput(now, timeZone);
   const today = DAYS.indexOf(weekday(clock));
   const wanted = time?.day === "weekend" ? (today === 0 ? 0 : 6) : DAYS.indexOf(time?.day ?? "");
-  let days = time?.day === "tomorrow" ? 1 : wanted >= 0 ? (wanted - today + 7) % 7 : 0;
+  // (at one in the morning "tomorrow" is after the night)
+  const late = clock.slice(11) < NIGHT_ENDS;
+  let days = time?.day === "tomorrow" ? (late ? 0 : 1) : wanted >= 0 ? (wanted - today + 7) % 7 : 0;
   if (!time && clock.slice(11) >= LAST_HOUR) days = 1;
   const on = (h: string) =>
     fromLocalInput(
       `${new Date(Date.parse(`${clock.slice(0, 10)}T12:00Z`) + days * 86_400_000).toISOString().slice(0, 10)}T${h}`,
       timeZone,
     ) as number;
-  const at = time?.at && time.at !== "now" ? on(time.at) - withinMin * 60_000 : on(MORNING);
+  if (time?.at === "now") return now;
+  const at = time?.at ? on(time.at) - withinMin * 60_000 : on(MORNING);
   return Math.max(now, at);
 }
 const weekday = (clock: string) => DAYS[new Date(`${clock.slice(0, 10)}T12:00Z`).getUTCDay()] ?? "";

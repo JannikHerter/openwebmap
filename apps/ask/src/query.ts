@@ -13,10 +13,12 @@ import {
   type AskTime,
   type AskTrait,
   type AskWhere,
+  CURRENCIES,
   PRICED,
   TRAITS,
   WEEKDAYS,
 } from "@openwebmap/shared/ask";
+import { decodePolyline } from "@openwebmap/shared/polyline";
 import { KIND_KEYS } from "./places.ts";
 
 /**
@@ -92,7 +94,12 @@ function readTime(v: unknown): AskTime {
 
 function readPrice(v: unknown): AskPrice {
   const p = object(v, "price");
-  return { max: number(p.max, 0.01, 10_000), of: oneOf(PRICED)(p.of), ...optional(p) };
+  return {
+    max: number(p.max, 0.01, 10_000),
+    of: oneOf(PRICED)(p.of),
+    ...(p.currency != null ? { currency: oneOf(CURRENCIES)(p.currency) } : {}),
+    ...optional(p),
+  };
 }
 
 const kinds = (v: unknown) => {
@@ -221,9 +228,18 @@ export function shorten(texts: string[]): string[] {
   return all.map((s) => (s.length > MAX.text ? `${s.slice(0, MAX.text - 1)}…` : s));
 }
 
+/** An encoded line that stays on the planet: a box around anything else has no end. */
+function line(v: unknown): string {
+  if (typeof v !== "string" || v.length > ASK_ROUTE_MAX) return wrong("line");
+  const onEarth = decodePolyline(v, 6).every(
+    ([lon, lat]) => Math.abs(lon) <= 180 && Math.abs(lat) <= 90,
+  );
+  return onEarth ? v : wrong("line");
+}
+
 function readReach(v: unknown): AskReach {
   const r = object(v, "reach");
-  const rings = list(r.rings, 20, "rings", (x) => (typeof x === "string" ? x : wrong("ring")));
+  const rings = list(r.rings, 20, "rings", line);
   if (rings.reduce((sum, ring) => sum + ring.length, 0) > ASK_ROUTE_MAX) return wrong("rings");
   const stops = list(r.stops, ASK_REACH_STOPS, "stops", (x): [number, number, number] =>
     Array.isArray(x) && x.length === 3
@@ -237,14 +253,11 @@ function readLook(v: unknown): AskLook {
   const r = object(v, "look");
   if (!Array.isArray(r.around) || r.around.length !== 2) return wrong("around");
   const route = r.route != null ? object(r.route, "route") : undefined;
-  const polyline = route?.polyline;
-  if (route && (typeof polyline !== "string" || polyline.length > ASK_ROUTE_MAX))
-    return wrong("polyline");
   return {
     around: [number(r.around[0], -180, 180), number(r.around[1], -90, 90)],
     ...(r.radiusM != null ? { radiusM: number(r.radiusM, 1, MAX.radiusM) } : {}),
     ...(route
-      ? { route: { polyline: polyline as string, withinM: number(route.withinM, 1, 3000) } }
+      ? { route: { polyline: line(route.polyline), withinM: number(route.withinM, 1, 3000) } }
       : {}),
     ...(r.reach != null ? { reach: readReach(r.reach) } : {}),
   };
@@ -259,6 +272,7 @@ export const readAnswerRequest = (v: unknown): AskAnswerRequest | undefined =>
       query,
       ...readLook(r),
       ...(looks.some(Boolean) ? { looks } : {}),
+      ...(r.unsure === true ? { unsure: true as const } : {}),
       ...(r.nearerThanM != null ? { nearerThanM: number(r.nearerThanM, 0, 1_000_000) } : {}),
       ...(r.limit != null ? { limit: Math.round(number(r.limit, 1, 50)) } : {}),
     };

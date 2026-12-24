@@ -12,6 +12,9 @@ const IDEALLY_AFTER = new RegExp(`^\\P{L}*(?:${IDEALLY})(?!\\p{L})\\P{L}*$`, "iu
 export const ideally = (before: string, after: string) =>
   IDEALLY_BEFORE.test(before) || IDEALLY_AFTER.test(after) ? { optional: true } : {};
 
+/** Stands where a price or hours were, so that "ideally until ten, vegan" isn't "ideally vegan". */
+export const TAKEN = "\u0001";
+
 export interface TakenClock {
   /** The question without its hours. */
   rest: string;
@@ -236,7 +239,7 @@ export function takeClock(text: string, talked?: string): TakenClock {
       if (!/[ap]\.?m\.?\s*[-–]\s*$/i.test(before)) h = undefined;
     // (the German "am" stays)
     const taken = m[3] && !unit ? m[0].slice(0, -m[3].length) : m[0];
-    out.rest = out.rest.replace(`${lead?.[0] ?? ""}${taken}`, " ");
+    out.rest = out.rest.replace(`${lead?.[0] ?? ""}${taken}`, ` ${TAKEN} `);
     end = m.index + m[0].length;
     if (h === undefined || (until ? out.until : (out.at ?? out.until)))
       out.unsure.push(m[0].trim());

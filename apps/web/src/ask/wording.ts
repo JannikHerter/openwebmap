@@ -139,8 +139,10 @@ function whenLabel(time: AskTime, kitchen: boolean): string {
   return t(kitchen ? "askKitchen" : "openAtTime", { time: when });
 }
 
-const priceLabel = ({ of, max, optional }: AskPrice, currency: AskCurrency | undefined) =>
-  ifPossible(optional, t(PRICE[of], { price: money(max, currency) }));
+const priceLabel = (
+  { of, max, currency: said, optional }: AskPrice,
+  currency: AskCurrency | undefined,
+) => ifPossible(optional, t(PRICE[of], { price: money(max, said ?? currency) }));
 
 /** "Café · Changing table within 300 m" */
 export function nearbyLabel(near: AskNearby, distance: FormatDistance): string {
@@ -365,9 +367,12 @@ export function checkDetails(
   // without a source they would read like an answer
   if (verdictOf(check) === "unknown" || !check.detail) return [];
   const { hours, dish, price, place, traffic } = check.detail;
+  const said = check.wish.type === "price" ? check.wish.price.currency : undefined;
   return [
     hours,
-    [dish, price === undefined ? undefined : money(price, currency)].filter(Boolean).join(" "),
+    [dish, price === undefined ? undefined : money(price, said ?? currency)]
+      .filter(Boolean)
+      .join(" "),
     place && `${place.name ?? kindsLabel(nearbyKinds(check))} (${distance(place.distanceM)})`,
     traffic &&
       t(traffic.by === "rail" ? "askRailway" : "askBigRoad", {

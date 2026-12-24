@@ -2,7 +2,7 @@ import { createHmac, randomBytes } from "node:crypto";
 import type { AskParseRequest, AskParseResponse, AskQuery } from "@openwebmap/shared/ask";
 import type { RateLimiter } from "@openwebmap/shared/limits";
 import type { Lexicon } from "../parse/rules.ts";
-import { parseRules } from "../parse/rules.ts";
+import { moneyIn, parseRules } from "../parse/rules.ts";
 import { readQuery, shorten } from "../query.ts";
 import type { Budget } from "./budget.ts";
 import { redact, redactAll, restore } from "./redact.ts";
@@ -71,10 +71,17 @@ export class Reader {
     const { text, taken } = redact(question);
     // (what the question before was about can hold an address too)
     const before = previous && redactAll(previous, taken);
+    // (a model gives the number only)
+    const money = moneyIn(question) ?? previous?.stops.at(-1)?.price?.currency;
     const whole = (read: AskQuery) => {
       const back = restore(read, taken);
       // (a long link in the place of a name makes it no query any more)
-      const query = readQuery({ ...back, notUnderstood: shorten(back.notUnderstood) });
+      const stops = back.stops.map((s) =>
+        s.price && !s.price.currency && money
+          ? { ...s, price: { ...s.price, currency: money } }
+          : s,
+      );
+      const query = readQuery({ ...back, stops, notUnderstood: shorten(back.notUnderstood) });
       return query ? { query, by: "model" as const } : without("unrelated");
     };
     const known = this.kept.get(this.key(text, before));
