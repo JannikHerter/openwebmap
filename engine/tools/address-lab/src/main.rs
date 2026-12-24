@@ -215,6 +215,11 @@ fn change(rules: &mut Rules, rule: &str) -> io::Result<()> {
     match name {
         "asked" => rules.asked = value as usize,
         "road_weight" => rules.road_weight = value,
+        "unknown" => rules.unknown = value,
+        "next" => rules.next = value,
+        "silent" => rules.silent = value,
+        "along" => rules.along = value as usize,
+        "denied" => rules.denied = value,
         "path_farther" => rules.path_farther = value,
         "inside_share" => rules.inside_share = value,
         _ => return Err(io::Error::other(format!("no rule {name}"))),

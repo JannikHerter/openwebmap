@@ -1,7 +1,7 @@
 //! What OSM says about addresses, sorted by place: borders, settlements, roads and the objects that state their own
 //! address.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::country::{self, Role};
 use crate::geo::{Bounds, Grid, Spot, distance2, inside, lines_distance2, units};
@@ -65,6 +65,7 @@ pub enum Size {
 pub struct Settlement {
     pub id: Id,
     pub at: Spot,
+    bounds: Bounds,
     pub rings: Vec<Vec<Spot>>,
     pub size: Size,
     pub keys: Vec<Word>,
@@ -76,6 +77,9 @@ pub struct Road {
     pub class: Word,
     pub name: Word,
     pub key: Word,
+    /// The names of its two sides where a border runs along it
+    /// (https://wiki.openstreetmap.org/wiki/Multilingual_names#Combination_with_name:left_and_name:right).
+    pub sides: Option<[Word; 2]>,
     /// Of all its names, `key` too.
     pub keys: Vec<Word>,
     pub postcode: Option<Word>,
@@ -111,6 +115,8 @@ pub struct Evidence {
     pub by_name: HashMap<Word, Vec<u32>>,
     /// Members of `associatedStreet` relations to the street's name.
     pub grouped: HashMap<Id, Word>,
+    /// The borders around every square of the map that has something in it and that no border runs through.
+    squares: HashMap<(u32, u32), Vec<u32>>,
     area_grid: Grid,
     settlement_grid: Grid,
     road_grid: Grid,
@@ -122,10 +128,31 @@ pub struct Evidence {
 pub const PART: [&str; 5] =
     ["addr:suburb", "addr:quarter", "addr:neighbourhood", "addr:hamlet", "addr:place"];
 
+/// The size of [`Evidence::squares`]: 2^17 units, about 800 m in Europe.
+const SQUARE: u32 = 17;
+
+fn square(p: Spot) -> (u32, u32) {
+    (p.x >> SQUARE, p.y >> SQUARE)
+}
+
 /// Tags with a name of a place or road: the local one, those in other languages, and other names in use.
 pub fn is_name(tag: &str) -> bool {
     matches!(tag, "name" | "alt_name" | "official_name" | "short_name" | "loc_name" | "old_name")
-        || tag.strip_prefix("name:").is_some_and(|l| l.len() <= 3 && l != "prefix")
+        || tag.strip_prefix("name:").is_some_and(|l| {
+            let l = l.strip_prefix("left:").or(l.strip_prefix("right:")).unwrap_or(l);
+            l.len() <= 3 || l == "left" || l == "right"
+        })
+}
+
+/// The names in one text: the whole, and what `;` divides. Where two languages are official, a road's name has both:
+/// "Rue Neuve - Nieuwstraat" (https://wiki.openstreetmap.org/wiki/Multilingual_names).
+pub fn spellings(name: &str) -> impl Iterator<Item = &str> {
+    [name].into_iter().chain(
+        name.split(';')
+            .flat_map(|n| n.split(" - "))
+            .flat_map(|n| n.split(" / "))
+            .filter(move |n| n.len() < name.len()),
+    )
 }
 
 /// A point that stands for a shape: the middle of a line along the way, the centre of gravity of an area if it lies
@@ -260,8 +287,7 @@ impl Evidence {
             self.area_grid.add(a.bounds, n as u32);
         }
         for (n, s) in self.settlements.iter().enumerate() {
-            let bounds = Bounds::of(s.rings.iter().flatten().chain([&s.at]));
-            self.settlement_grid.add(bounds.unwrap_or(Bounds { min: s.at, max: s.at }), n as u32);
+            self.settlement_grid.add(s.bounds, n as u32);
             for k in &s.keys {
                 self.by_name.entry(*k).or_default().push(n as u32);
             }
@@ -282,10 +308,55 @@ impl Evidence {
         {
             grid.close();
         }
+        self.fill_squares();
+    }
+
+    /// Most points are far from any border: what is around them is found once per square.
+    fn fill_squares(&mut self) {
+        let mut crossed: HashSet<(u32, u32)> = HashSet::new();
+        for piece in self.areas.iter().flat_map(|a| &a.rings).flat_map(|r| r.windows(2)) {
+            let Some(b) = Bounds::of(piece) else { continue };
+            let (min, max) = (square(b.min), square(b.max));
+            crossed.extend((min.0..=max.0).flat_map(|x| (min.1..=max.1).map(move |y| (x, y))));
+        }
+        let mut squares = HashMap::new();
+        let spots = self
+            .witnesses
+            .iter()
+            .map(|w| w.at)
+            .chain(self.roads.iter().filter_map(|r| r.lines.first()?.first().copied()));
+        for p in spots {
+            let s = square(p);
+            if !crossed.contains(&s) && !squares.contains_key(&s) {
+                squares.insert(s, self.areas_at(p));
+            }
+        }
+        self.squares = squares;
+    }
+
+    pub fn is_in(&self, p: Spot, area: &Area) -> bool {
+        match self.squares.get(&square(p)) {
+            Some(around) => around.iter().any(|n| self.areas[*n as usize].id == area.id),
+            None => area.bounds.has(p) && inside(&area.rings, p),
+        }
+    }
+
+    /// The numbers of the borders around a point, the largest first.
+    fn areas_at(&self, p: Spot) -> Vec<u32> {
+        if let Some(known) = self.squares.get(&square(p)) {
+            return known.clone();
+        }
+        let mut around = self.area_grid.near(p, 0.0);
+        around.retain(|n| {
+            let a = &self.areas[*n as usize];
+            a.bounds.has(p) && inside(&a.rings, p)
+        });
+        around.sort_by_key(|n| (self.areas[*n as usize].level, *n));
+        around
     }
 
     fn keys(&mut self, tags: &Tags) -> Vec<Word> {
-        let names = tags.iter().filter(|(k, _)| is_name(k)).flat_map(|(_, v)| v.split(';'));
+        let names = tags.iter().filter(|(k, _)| is_name(k)).flat_map(|(_, v)| spellings(v));
         let mut keys: Vec<Word> =
             names.map(key).filter(|k| !k.is_empty()).map(|k| self.words.number(&k)).collect();
         keys.sort_unstable();
@@ -321,7 +392,8 @@ impl Evidence {
         let Some(at) = middle(&t.shape) else { return };
         let rings = if let Shape::Area(rings) = &t.shape { rings.clone() } else { Vec::new() };
         let keys = self.keys(&t.tags);
-        self.settlements.push(Settlement { id: t.id, at, rings, size, keys });
+        let bounds = Bounds::of(rings.iter().flatten().chain([&at])).unwrap_or(Bounds { min: at, max: at });
+        self.settlements.push(Settlement { id: t.id, at, bounds, rings, size, keys });
     }
 
     fn add_road(&mut self, t: &Thing) {
@@ -336,7 +408,9 @@ impl Evidence {
         let (name, key) = (self.words.number(name), self.words.number(&own));
         let keys = self.keys(&t.tags);
         let postcode = t.tags.first(&["postal_code", "addr:postcode"]).map(|p| self.words.number(p));
-        self.roads.push(Road { id: t.id, lines, class, name, key, keys, postcode });
+        let sides = t.tags.get("name:left").zip(t.tags.get("name:right"));
+        let sides = sides.map(|(l, r)| [self.words.number(l), self.words.number(r)]);
+        self.roads.push(Road { id: t.id, lines, class, name, key, sides, keys, postcode });
     }
 
     fn add_witness(&mut self, t: &Thing) {
@@ -374,10 +448,7 @@ impl Evidence {
 
     /// The borders around a point, the largest first.
     pub fn around(&self, p: Spot) -> Vec<&Area> {
-        let near = self.area_grid.near(p, 0.0).into_iter().map(|n| &self.areas[n as usize]);
-        let mut around: Vec<&Area> = near.filter(|a| a.bounds.has(p) && inside(&a.rings, p)).collect();
-        around.sort_by_key(|a| (a.level, a.id));
-        around
+        self.areas_at(p).into_iter().map(|n| &self.areas[n as usize]).collect()
     }
 
     /// The witnesses within `metres`, nearest first: to their outline if they have one, and for what is inside of it
@@ -422,7 +493,9 @@ impl Evidence {
     pub fn settlements_near(&self, p: Spot, metres: f64) -> Vec<(f64, &Settlement)> {
         let reach = units(p, metres);
         let near = self.settlement_grid.near(p, reach).into_iter().map(|n| &self.settlements[n as usize]);
-        self.nearest(near, reach, |s| if inside(&s.rings, p) { 0.0 } else { distance2(p, s.at) })
+        self.nearest(near, reach, |s| {
+            if s.bounds.has(p) && inside(&s.rings, p) { 0.0 } else { distance2(p, s.at) }
+        })
     }
 
     /// Distances in units, not squared, nearest first; the same distance: by the order of the objects.

@@ -58,6 +58,18 @@ pub fn lines_distance2(p: Spot, lines: &[Vec<Spot>]) -> f64 {
     lines.iter().map(|l| line_distance2(p, l)).fold(f64::INFINITY, f64::min)
 }
 
+/// Whether a point is on the left of the piece of these lines that is nearest to it.
+pub fn is_left(p: Spot, lines: &[Vec<Spot>]) -> bool {
+    let pieces = lines.iter().flat_map(|l| l.windows(2));
+    let nearest =
+        pieces.min_by(|a, b| segment_distance2(p, a[0], a[1]).total_cmp(&segment_distance2(p, b[0], b[1])));
+    nearest.is_some_and(|w| {
+        let d = |a: u32, b: u32| i128::from(a) - i128::from(b);
+        // y grows to the south, so left is where the product is negative
+        d(w[1].x, w[0].x) * d(p.y, w[0].y) - d(w[1].y, w[0].y) * d(p.x, w[0].x) < 0
+    })
+}
+
 /// Whether a ring's edge from `a` to `b` is to the right of `p`: an odd number of them means inside.
 fn crosses(a: Spot, b: Spot, p: Spot) -> bool {
     if (a.y > p.y) == (b.y > p.y) {
@@ -164,6 +176,13 @@ mod tests {
             let expected = 40_075_016.685_578_5 / 4_294_967_296.0 / t.cosh();
             assert!((metres_per_unit(Spot { x: 0, y }) / expected - 1.0).abs() < 1e-12);
         }
+    }
+
+    #[test]
+    fn left_of_a_road_to_the_east_is_the_north() {
+        let road = [vec![Spot { x: 0, y: 100 }, Spot { x: 100, y: 100 }]];
+        assert!(is_left(Spot { x: 50, y: 90 }, &road));
+        assert!(!is_left(Spot { x: 50, y: 110 }, &road));
     }
 
     #[test]
