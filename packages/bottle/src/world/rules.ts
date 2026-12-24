@@ -1,4 +1,3 @@
-import type { Host } from "./plan.ts";
 import type { World } from "./world.ts";
 
 const MIN = 60_000;
@@ -60,8 +59,7 @@ export class Rules {
     const { now } = kernel;
     if (!router) return;
     const speeds = router.liveSpeeds();
-    const touched = (key: string): Host =>
-      truth.edge(key).way.country === "DE" ? "autobahn" : "ndw";
+    const touched = (key: string) => (truth.edge(key).way.country === "DE" ? "autobahn" : "ndw");
     const calm = { autobahn: world.calmSince("autobahn"), ndw: world.calmSince("ndw") };
     const services = world.calmSince();
     const should = truth.closed(now);
@@ -136,28 +134,23 @@ export class Rules {
   /** A jam somebody measures is in the router. */
   private jams(now: number, speeds: (edge: { id: number }) => number | undefined): void {
     const { world } = this;
-    const { truth, router } = world;
+    const { truth, router, feeds } = world;
+    const calm = Math.max(world.calmSince(), world.calmSince("ndw"), world.calmSince("autobahn"));
+    if (now - calm < SETTLE_MS + 5 * MIN) return;
     const closed = truth.closed(now);
-    for (const jam of truth.jams) {
-      const settled = Math.max(
-        jam.from + 10 * MIN,
-        world.calmSince(),
-        world.calmSince("ndw"),
-        world.calmSince("autobahn"),
+    // what a sensor has said all the while: a jam on a part of its road may not show
+    const shown = [2, 5, 8, 11, 14].map((m) => feeds.slowed(now - m * MIN));
+    for (const [key, ratio] of shown[0] as Map<string, number>) {
+      if (closed.has(key) || !shown.every((at) => (at.get(key) ?? 1) < 0.5)) continue;
+      const free = truth.edge(key).speedKph;
+      const live = speeds(router?.graph.byKey.get(key) as { id: number });
+      this.check(
+        "jam-is-in-the-router",
+        live !== undefined && live < free * 0.75,
+        `${key}@${Math.floor(now / (60 * MIN))}`,
+        () =>
+          `${this.road(key)}: ${Math.round(ratio * free)} instead of ${free} km/h by its sensor, the router has ${live ?? "nothing"}`,
       );
-      if (now < settled + SETTLE_MS + 5 * MIN || now > jam.to) continue;
-      for (const key of jam.edges) {
-        const free = truth.edge(key).speedKph;
-        if (!world.measured.has(key) || jam.speedKph > free * 0.4 || closed.has(key)) continue;
-        const live = speeds(router?.graph.byKey.get(key) as { id: number });
-        this.check(
-          "jam-is-in-the-router",
-          live !== undefined && live < free * 0.7,
-          `${jam.id}|${key}`,
-          () =>
-            `${this.road(key)}: ${jam.speedKph} km/h for ${Math.round((now - jam.from) / MIN)} minutes, the router has ${live ?? "nothing"}`,
-        );
-      }
     }
   }
 
@@ -290,7 +283,7 @@ export class Rules {
         }>
       | undefined;
     for (const s of sources ?? []) {
-      const host: Host = s.id === "autobahn" ? "autobahn" : "ndw";
+      const host = s.id === "autobahn" ? "autobahn" : "ndw";
       const calm = Math.max(world.calmSince(), world.calmSince(host));
       if (now - calm < 2 * s.pollIntervalS * 1000 + 2 * MIN) continue;
       this.check(

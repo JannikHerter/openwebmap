@@ -85,6 +85,11 @@ export class Driver implements Owner {
     const { rules, kernel } = world;
     const [lon, lat] = lonLat(this.to);
     await phone.open(`/?dir=;${lon},${lat}&names=|Home&mode=auto`);
+    yield 1500;
+    // where from? "Your location"
+    await phone.click("Start", "[role=combobox]");
+    yield 700;
+    await phone.click("Your location", "[role=option]");
     // a route, sooner or later
     let waited = 0;
     for (; !this.shown(); waited++) {
@@ -106,7 +111,7 @@ export class Driver implements Owner {
     await this.look();
     this.planned();
     yield this.random.between(3, 25) * 1000;
-    if (!(await phone.click("Start"))) {
+    if (!(await phone.click("Start", "button"))) {
       rules.check(
         "driving-can-start",
         world.kernel.now - world.calmSince() < MIN,

@@ -84,7 +84,6 @@ export class World {
   readonly feeds: Feeds;
   readonly rules: Rules;
   readonly around: Surroundings;
-  readonly measured: Set<string>;
   /** The routing engine that runs, if one does. */
   router: Router | undefined;
   graph: Graph;
@@ -116,7 +115,6 @@ export class World {
     this.graph = this.build();
     this.truth = new Truth(plan, this.graph);
     this.feeds = new Feeds(this.truth, this.graph, random.fork("feeds"));
-    this.measured = this.feeds.measured();
     this.rules = new Rules(this);
     const print = options.print ?? (() => {});
     this.around = {

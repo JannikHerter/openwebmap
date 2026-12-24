@@ -118,7 +118,10 @@ export class Phone {
   }
 
   /** A button, link or option by its name, as somebody would look for it. */
-  find(name: string | RegExp, selector = "button, a[href], [role=option], [role=tab]") {
+  find(
+    name: string | RegExp,
+    selector = "button, a[href], [role=option], [role=tab], [role=combobox]",
+  ) {
     const fits = (text: string | null | undefined) =>
       !!text && (typeof name === "string" ? text.trim() === name : name.test(text));
     return [...this.document.querySelectorAll(selector)].find(
@@ -130,10 +133,21 @@ export class Phone {
     );
   }
 
-  async click(name: string | RegExp): Promise<boolean> {
-    const el = this.find(name) as unknown as HTMLElement | undefined;
+  /** Taps something by its name. `false`: it isn't there. */
+  async click(name: string | RegExp, selector?: string): Promise<boolean> {
+    const el = this.find(name, selector) as unknown as HTMLElement | undefined;
     if (!el) return false;
-    await this.act(`clicks ${name}`, () => el.click());
+    await this.act(`clicks ${name}`, () => {
+      // what a finger sets off, as the app tests' click does (apps/web/src/test/app.tsx)
+      const { PointerEvent, MouseEvent } = this.window as unknown as typeof globalThis;
+      const init = { bubbles: true, cancelable: true, composed: true, button: 0, detail: 1 };
+      el.dispatchEvent(new PointerEvent("pointerdown", init));
+      if (el.dispatchEvent(new MouseEvent("mousedown", init)))
+        el.closest<HTMLElement>("button, a[href], input, select, textarea, [tabindex]")?.focus();
+      el.dispatchEvent(new PointerEvent("pointerup", init));
+      el.dispatchEvent(new MouseEvent("mouseup", init));
+      el.click();
+    });
     return true;
   }
 

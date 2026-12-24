@@ -80,10 +80,17 @@ export class Feeds {
       }
   }
 
-  /** Edges whose live speed some site knows. */
-  measured(): Set<string> {
-    const sites = [...this.loops, ...this.routes].filter((s) => !s.dead);
-    return new Set(sites.flatMap((s) => s.edges.map((e) => e.key)));
+  /** By edge: the share of its free speed that a sensor says is driven there at a time. */
+  slowed(at: number): Map<string, number> {
+    const out = new Map<string, number>();
+    for (const { edges, dead, cut } of [...this.loops, ...this.routes]) {
+      if (dead) continue;
+      const time = (speed: (e: Edge) => number) =>
+        edges.reduce((sum, e) => sum + e.lengthM / speed(e), 0);
+      const ratio = time((e) => e.speedKph) / time((e) => this.truth.speed(e.key, at));
+      for (const e of edges) out.set(e.key, Math.min(ratio, out.get(e.key) ?? cut[1]));
+    }
+    return out;
   }
 
   /** What every id of a closure's records has in it. */
