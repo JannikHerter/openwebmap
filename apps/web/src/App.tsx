@@ -16,6 +16,7 @@ import {
 } from "./lib/url.ts";
 import { LiveViewer, useViewingLive } from "./live/LiveShare.tsx";
 import { IndoorLevels } from "./map/IndoorLevels.tsx";
+import { useMapLayers } from "./map/layers.ts";
 import { MapInteractions } from "./map/MapInteractions.tsx";
 import { MapKeyboard } from "./map/MapKeyboard.tsx";
 import { currentView, MapFailure, MapView, useMap } from "./map/MapView.tsx";
@@ -64,6 +65,7 @@ const SettingsPanel = lazyNamed(() => import("./ui/SettingsPanel.tsx"), "Setting
 const MeasureTool = lazyNamed(() => import("./measure/MeasureTool.tsx"), "MeasureTool");
 const ReportDialog = lazyNamed(() => import("./ui/ReportDialog.tsx"), "ReportDialog");
 const AddPlacePanel = lazyNamed(() => import("./ui/AddPlacePanel.tsx"), "AddPlacePanel");
+const SignChecks = lazyNamed(() => import("./signs/SignChecks.tsx"), "SignChecks");
 const Navigation = lazyNamed(() => import("./nav/Navigation.tsx"), "Navigation");
 
 /**
@@ -580,6 +582,7 @@ export function App() {
   /** The 3D driving view is on: streets at their real width, with markings (`Navigation` says). */
   const [driving3d, setDriving3d] = useState(false);
   const watchingLive = useViewingLive();
+  const [{ speedSigns }] = useMapLayers();
   const [expanded, setExpanded] = useState(true);
   // A card or list closed (Escape, ×): focus would fall to the page; back to the search box,
   // where the journey started. Not on touch screens: that would open the keyboard.
@@ -646,6 +649,9 @@ export function App() {
           <AirQualityLayer />
           <ErrorBoundary>
             <StreetPhotosLayer browsing={!watchingLive && view !== "navigating"} />
+          </ErrorBoundary>
+          <ErrorBoundary>
+            {speedSigns && !watchingLive && view !== "navigating" ? <SignChecks /> : null}
           </ErrorBoundary>
           <IndoorLevels />
           <RoutePopups />

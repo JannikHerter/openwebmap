@@ -51,6 +51,8 @@ export const OVERLAY_LAYERS = [
   "owm-street-tile-pictures",
   "owm-street-tile-picture-hit",
   "owm-street-hit",
+  // it opens the question about the sign
+  "owm-signs-hit",
   "owm-routes-hiking",
   "owm-routes-cycling",
   // a station of the air quality layer opens its own popup

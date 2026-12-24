@@ -211,6 +211,7 @@ const icons: Record<string, LucideIcon> = {
   wikipedia: BookOpenText,
   menu: ScrollText,
   camera: Camera,
+  "speed-sign": Gauge,
   landmark: Landmark,
   "chevron-left": ChevronLeft,
   "chevron-right": ChevronRight,

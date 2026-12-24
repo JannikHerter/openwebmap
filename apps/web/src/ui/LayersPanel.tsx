@@ -5,6 +5,7 @@ import { t } from "../lib/i18n.ts";
 import { IMAGERY_YEARS, useMapLayers } from "../map/layers.ts";
 import { useMap } from "../map/MapView.tsx";
 import { IMAGERY_FROM } from "../map/style.ts";
+import { hasSignChecks } from "../signs/available.ts";
 import { useAppState, useDispatch } from "../state.tsx";
 import { Icon } from "./Icon.tsx";
 import { LicensedText } from "./LicensedText.tsx";
@@ -61,6 +62,17 @@ export function LayersPanel({
         const active = document.activeElement;
         if (!active || active === document.body) opener.focus();
       });
+    };
+  }, []);
+
+  const [signs, setSigns] = useState(layers.speedSigns);
+  useEffect(() => {
+    let open = true;
+    void hasSignChecks().then((has) => {
+      if (open && has) setSigns(true);
+    });
+    return () => {
+      open = false;
     };
   }, []);
 
@@ -144,6 +156,17 @@ export function LayersPanel({
       on: layers.globe,
       toggle: () => setLayers({ globe: !layers.globe }),
     },
+    ...(signs
+      ? [
+          {
+            id: "speed-signs",
+            icon: "speed-sign",
+            label: t("layerSpeedSigns"),
+            on: layers.speedSigns,
+            toggle: () => setLayers({ speedSigns: !layers.speedSigns }),
+          },
+        ]
+      : []),
   ];
 
   return (

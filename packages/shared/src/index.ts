@@ -458,6 +458,48 @@ export interface StreetViewpointsResponse {
   pictures: StreetPicture[];
 }
 
+// --- Speed limits to check (data/tiles/speed-signs.json, written by apps/signs) --------------
+
+/** A road whose limit on the map differs from the sign beside it. */
+export interface SignCheck {
+  /** OSM way. */
+  way: number;
+  name?: string;
+  /** km/h on the map; null = none entered. */
+  map: number | "unlimited" | null;
+  /** km/h on the sign. */
+  sign: number;
+  zone?: true;
+  lngLat: [number, number];
+  /** Where the traffic it speaks to drives, in degrees clockwise from north. */
+  heading: number;
+  /** The day it was last seen or, from a register, put up. */
+  last: string;
+  /** How many photos show it; from a register: undefined. */
+  photos?: number;
+  /** The nearest photo, and the sign in it in pixels of the full photo (left, top, right, bottom). */
+  photo?: StreetPictureRef & {
+    box: [number, number, number, number];
+    size: [number, number];
+  };
+  /** A person looked at it: the sign is right. */
+  confirmed?: true;
+}
+
+export interface SignChecks {
+  /** The day the list was made. */
+  made: string;
+  signs: SignCheck[];
+}
+
+/** What a person said about a sign. "right": its limit holds there, for every car at all times. */
+export type SignAnswer = "right" | "wrong" | "unclear";
+
+/** Answers are kept by road and limit, so they outlive a new list. */
+export function signId({ way, sign }: Pick<SignCheck, "way" | "sign">): string {
+  return `${way} ${sign}`;
+}
+
 // --- EV charging (apps/places /v1/charging) ---------------------------------------------
 
 /** Plug standard, simplified for display. */

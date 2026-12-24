@@ -55,6 +55,7 @@ export function feature(f: Finding, edited?: string) {
         collection: s.sighting.run,
         picture: s.sighting.photo,
         box: s.sighting.box,
+        size: s.sighting.size,
         distance: Math.round(s.distanceM),
       })),
     },

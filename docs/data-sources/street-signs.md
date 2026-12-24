@@ -83,6 +83,30 @@ What goes wrong, and why a person has to look:
 - **Yards and car parks** with road-sized signs, and signs at a junction where the road ends.
 - **Old photos.** The sign may be gone, so look at `last`.
 
+## Checking the findings in the web app
+
+Layers → **Speed limits to check** shows the findings as dots, and asks one question each: does
+the sign's limit apply on this road, for every car at any time? The card cuts the sign out of its
+nearest photo, with the space below it, where a panel would hang.
+
+```bash
+node apps/signs/src/publish.ts speed-signs.json photos.geojson flanders.geojson \
+  --answers sign-answers.json
+```
+
+- **The list** is one file, `data/tiles/speed-signs.json` (`SignChecks` in `packages/shared`), served
+  as `/tiles/speed-signs.json`. A server without it doesn't offer the layer. To try a list without
+  touching the shared data: `OWM_TILES=<its folder> pnpm dev:web:agent`. All findings of December
+  2026 (2,236) are 129 KB compressed, loaded when the layer is on.
+- **Answers stay in the browser** (`localStorage`). "Save answers" writes them to
+  `sign-answers.json`; the next `publish.ts` takes any number of these files. A sign called right is
+  shown to everybody as a speed sign, one called wrong is left out, and if two people disagree it
+  stays a question. Answers belong to a road and a limit, so they also count for later lists.
+- **A confirmed sign is only drawn on the map.** Routes and the limit shown while driving still
+  come from OpenStreetMap: the finding knows where the sign stands, not where its limit ends.
+- The photos and their credit come through `apps/places` (`/v1/street`), like the street photo
+  viewer's. When Panoramax' catalogue is down, the card says so.
+
 ## Flanders
 
 | | |

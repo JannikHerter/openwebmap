@@ -273,15 +273,17 @@ http://:8080 {$OWM_SITE} {
 		# the region (region_json in scripts/data/regions.sh): asked for at every start, and a data
 		# build can add countries. A server with older tiles has none: not an error, the apps
 		# then use the region they were built with
-		@region path /region.json
+		# The speed limits to check (apps/signs) likewise: asked for when the layer picker opens, and
+		# a server without the list doesn't offer that layer.
+		@region path /region.json /speed-signs.json
 		header @region Cache-Control "no-cache"
 		@noRegion {
-			path /region.json
+			path /region.json /speed-signs.json
 			not file
 		}
 		respond @noRegion 204
 		@tiles {
-			not path /region.json /offline/regions.json
+			not path /region.json /speed-signs.json /offline/regions.json
 			not path_regexp ^/offline/corridor/[^/]+\.json$
 		}
 		header @tiles Cache-Control "public, max-age=86400"

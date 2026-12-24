@@ -1,0 +1,131 @@
+/* "Speed limits to check": loaded with it, after styles.css. Where the measuring tool's bar is. */
+
+.sign-card {
+  position: absolute;
+  z-index: 3;
+  top: 72px;
+  /* the middle of the map beside the side panel */
+  inset-inline: calc(var(--panel-width) + 16px) var(--controls-space);
+  margin-inline: auto;
+  width: min(460px, 100vw - var(--panel-width) - var(--controls-space) - 16px);
+  max-height: calc(100dvh - 88px);
+  overflow-y: auto;
+  padding: 12px 14px;
+  border-radius: var(--radius);
+  background: var(--bg-elevated);
+  color: var(--fg);
+  box-shadow: var(--shadow);
+}
+
+.sign-card header,
+.sign-facts,
+.sign-limits,
+.sign-answers,
+.sign-more {
+  display: flex;
+  gap: 8px 12px;
+}
+
+.sign-card header {
+  align-items: center;
+  justify-content: space-between;
+}
+
+.sign-card h2 {
+  margin: 0;
+  font-size: 1.05em;
+  overflow-wrap: anywhere;
+}
+
+.sign-card p {
+  margin: 8px 0;
+}
+
+.sign-start p:first-child {
+  margin-top: 0;
+}
+
+.sign-photo {
+  flex: 0 0 148px;
+  margin: 0;
+  font-size: 0.7em;
+  overflow-wrap: anywhere;
+}
+
+/* the crop's parts are placed by percent (signCrop): from the left in every language */
+.sign-photo > div {
+  position: relative;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  aspect-ratio: 1;
+  overflow: hidden;
+  direction: ltr;
+  border-radius: 8px;
+  background: var(--bg-hover);
+  text-align: center;
+}
+
+.sign-photo img {
+  position: absolute;
+  max-width: none;
+}
+
+.sign-limits {
+  margin: 0;
+  gap: 20px;
+}
+
+.sign-limits dt {
+  color: var(--fg-muted);
+  font-size: 0.85em;
+}
+
+.sign-limits dd {
+  --nav-speed-size: 48px;
+  display: flex;
+  align-items: center;
+  min-height: 48px;
+  margin: 4px 0 0;
+}
+
+.sign-limits .speed-sign {
+  border-width: 5px;
+  box-shadow: none;
+}
+
+.sign-limits .speed-sign.none {
+  border-width: 2px;
+}
+
+.sign-answers,
+.sign-more {
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.sign-more {
+  margin-top: 8px;
+}
+
+.sign-credit {
+  font-size: 0.85em;
+}
+
+.sign-start p:last-child {
+  margin-bottom: 0;
+}
+
+@media (width < 768px) {
+  .sign-card {
+    /* under the search box and chips */
+    top: calc(env(safe-area-inset-top) + 126px);
+    inset-inline: 8px;
+    width: auto;
+    max-height: calc(100dvh - 200px);
+  }
+
+  .sign-photo {
+    flex-basis: 128px;
+  }
+}
