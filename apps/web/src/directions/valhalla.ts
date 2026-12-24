@@ -1262,7 +1262,7 @@ async function closuresToAvoid(
     for (const f of events?.features ?? []) {
       // only what the router would enforce then, not display-only reports
       if (!f.properties.routable || closures.has(String(f.properties.id))) continue;
-      if (!matches(f)) continue;
+      if (!matches({ ...f.properties, geometry: f.geometry })) continue;
       const found = closureSpots({ geometry: f.geometry });
       for (const [i, spot] of found.entries()) spots.set(`${f.properties.id}#${i}`, spot);
       if (found.length) {
