@@ -1,0 +1,65 @@
+name: Trial - our own addresses for a large country
+# How long the records of a large country take in the living store, with how much memory, whether a day of changes
+# leads to what a new computation gives, and what a day changes. To run it: change `asked` below, or start an old run again.
+on:
+  push:
+    branches: [t3/address-reference]
+    paths: [.github/workflows/address-large.yml]
+permissions:
+  contents: read
+env:
+  asked: 1
+  EXTRACT: europe/germany-261219
+  MD5: 77f19bf875ebdd64bb527f2aa1455eb7
+  UPDATES: https://download.geofabrik.de/europe/germany-updates
+  DAYS: 1
+jobs:
+  country:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    steps:
+      - name: Room
+        run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup; df -h /
+      - uses: actions/checkout@v7
+        with:
+          ref: t3/own-addresses-large
+          persist-credentials: false
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            engine/target
+          key: address-large-${{ hashFiles('engine/Cargo.lock') }}
+      - run: cargo build --release --locked -p owm-places -p owm-living
+        working-directory: engine
+      - run: |
+          curl -fsSL -A osm-replication-client --retry 4 --retry-delay 30 --retry-all-errors -o map.osm.pbf "https://download.geofabrik.de/$EXTRACT.osm.pbf"
+          echo "$MD5  map.osm.pbf" | md5sum -c
+      - name: Records in the living store
+        run: |
+          set -o pipefail
+          mkdir -p out; b=engine/target/release; git rev-parse --short HEAD | tee out/version.txt; df -h /; free -g; nproc
+          timed() { /usr/bin/time -f "%E, %U s of all cores, %M KB: $1" -a -o out/times.txt "${@:2}"; }
+          timed "the store" $b/owm-living build map.osm.pbf store 1024 | tail -12
+          rm map.osm.pbf; df -h /
+          timed "all records" $b/owm-places records store 2>&1 | tee out/records.txt
+          $b/owm-living info store | tee out/store.txt; df -h /
+          first=$(( $(sed -n 's/^sequence //p' store/manifest) + 1 ))
+          $b/owm-living fork store mark $((first - 1)) > /dev/null
+          for n in $(seq $first $((first + DAYS - 1))); do
+            p=$(printf %09d $n); curl -fsSL -A osm-replication-client -o $p.osc.gz "$UPDATES/${p:0:3}/${p:3:3}/${p:6:3}.osc.gz"
+            timed "day $n" $b/owm-places apply store $p.osc.gz | tee -a out/days.txt
+          done
+          timed "what changed" $b/owm-places since mark store out/changed.jsonl; wc -l out/changed.jsonl | tee -a out/days.txt
+          zstd -10 -q --rm out/changed.jsonl
+          rm -r mark; df -h /
+          timed "check" $b/owm-places check store fresh 2>&1 | tee -a out/days.txt
+      - if: always()
+        run: |
+          { echo '```'; cat out/times.txt out/records.txt out/days.txt out/store.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"; df -h /
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: address-large
+          path: out/
+          retention-days: 30
