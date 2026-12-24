@@ -1,0 +1,16 @@
+name: Research - kerbs from laser scans
+on:
+  push:
+    branches: [research/every-kerb]
+    paths: [research/every-kerb/run.txt, .github/workflows/research-every-kerb.yml]
+permissions: { contents: read }
+jobs:
+  fetch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - run: pip install numpy scipy shapely 'laspy[lazrs]' requests
+      - run: cd research/every-kerb && python fetch.py sample2.json sample_chb.json && tar cf nodes.tar nodes
+      - uses: actions/upload-artifact@v4
+        with: { name: nodes, path: research/every-kerb/nodes.tar, retention-days: 7, compression-level: 0 }
