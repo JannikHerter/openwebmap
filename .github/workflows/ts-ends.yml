@@ -1,4 +1,4 @@
-# 1: earlier and later pages, against main's image of the same day
+# 1: earlier and later pages, against main's image (run 51679232202)
 name: Trial - search from both ends
 on:
   push:
@@ -18,7 +18,7 @@ jobs:
     concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[matrix.slot] }}", queue: max }
     runs-on: ubuntu-latest
     timeout-minutes: 150
-    strategy: { matrix: { include: [{ image: main, slot: 0 }, { image: new, slot: 1 }] } }
+    strategy: { matrix: { include: [{ image: new, slot: 0 }] } }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false, ref: "${{ matrix.image == 'main' && 'main' || github.sha }}" }
@@ -56,7 +56,7 @@ jobs:
         run: |
           W=$RUNNER_TEMP/w; echo "W=$W" >>"$GITHUB_ENV"; mkdir -p "$W/logs" "$W/dl"
           sudo swapoff -a; sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift
-          gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n image-main -D "$W/dl/main"; zstd -dc "$W/dl/main/image.tar.zst" | docker load -q; docker tag "$MOTIS_IMAGE" localhost/motis:prod
+          gh run download 51679232202 -R "$GITHUB_REPOSITORY" -n image-main -D "$W/dl/main"; zstd -dc "$W/dl/main/image.tar.zst" | docker load -q; docker tag "$MOTIS_IMAGE" localhost/motis:prod
           gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n image-new -D "$W/dl"; zstd -dc "$W/dl/image.tar.zst" | docker load -q; docker tag "$MOTIS_IMAGE" localhost/motis:new
           for i in prod new; do docker run --rm --entrypoint sha256sum localhost/motis:$i /motis; done | tee "$W/logs/binaries.txt"
           gh release download trial-transit-countries -R "$GITHUB_REPOSITORY" -p with-fr.tar.zst -p today-fr.tar.zst -p rt-fr.tar -D "$W/dl"

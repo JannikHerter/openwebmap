@@ -2677,7 +2677,7 @@ index f150d66a..7696cb09 100644
    auto const is_wheelchair = q.prf_idx_ == kWheelchairProfile;
  
 diff --git a/src/routing/raptor/pong.cc b/src/routing/raptor/pong.cc
-index 914c6a2d..eb73f81a 100644
+index 914c6a2d..60a5a91b 100644
 --- a/src/routing/raptor/pong.cc
 +++ b/src/routing/raptor/pong.cc
 @@ -17,6 +17,7 @@
@@ -2974,7 +2974,7 @@ index 914c6a2d..eb73f81a 100644
      // ----
      // PING
      // ----
-@@ -259,120 +410,466 @@ routing_result pong(timetable const& tt,
+@@ -259,120 +410,471 @@ routing_result pong(timetable const& tt,
                 q.via_stops_, q.max_start_offset_, q.start_match_mode_,
                 q.use_start_footpaths_, starts, false, q.prf_idx_,
                 q.transfer_time_settings_);
@@ -3124,14 +3124,19 @@ index 914c6a2d..eb73f81a 100644
 +      utl::sort(ping_results, [](journey const& a, journey const& b) {
 +        return a.transfers_ > b.transfers_;
 +      });
-+
+ 
+-      if (match == end(s_state.results_)) {
+-        throw utl::fail(
+-            "no pong for transfers={}, start_time={} found, journeys={}",
+-            ping_j.transfers_, ping_j.dest_time_,
+-            s_state.results_.els_ | std::views::transform(to_tuple));
 +      // ----
 +      // PONG
 +      // ----
 +      if constexpr (kPruneWithPingBounds) {
 +        // Turns the round times of the ping search into bounds.
 +        ping.fill_bounds(ping_results.begin()->transfers_ + std::size_t{1U});
-+      }
+       }
 +      q.flip_dir();
 +      pong.reset_arrivals();
 +      auto const run_pong = [&](auto& po, journey& ping_j) {
@@ -3152,7 +3157,11 @@ index 914c6a2d..eb73f81a 100644
 +              ping_j.transfers_, ping_j.dest_time_,
 +              s_state.results_.els_ | std::views::transform(to_tuple));
 +        }
-+
+ 
+-      trace_pong("---- HIT [updating ping start time {} -> {}]\n",
+-                 ping_j.start_time_, match->dest_time_);
+-      if (!match->is_reconstructed_ && !match->error_) {
+-        po.reconstruct(q, *match);
 +        trace_pong("---- HIT [updating ping start time {} -> {}]\n",
 +                   ping_j.start_time_, match->dest_time_);
 +        if (!match->is_reconstructed_ && !match->error_) {
@@ -3162,23 +3171,14 @@ index 914c6a2d..eb73f81a 100644
 +      };
 +      for (auto& ping_j : ping_results) {
 +        trace_pong("-- PING RESULT: {}", to_tuple(ping_j));
- 
--      if (match == end(s_state.results_)) {
--        throw utl::fail(
--            "no pong for transfers={}, start_time={} found, journeys={}",
--            ping_j.transfers_, ping_j.dest_time_,
--            s_state.results_.els_ | std::views::transform(to_tuple));
++
 +        if constexpr (kPruneWithPingBounds) {
 +          pong.set_bounds(ping_j.transfers_ + 1U);
 +        }
 +        run_pong(pong, ping_j);
-       }
++      }
 +      q.flip_dir();
- 
--      trace_pong("---- HIT [updating ping start time {} -> {}]\n",
--                 ping_j.start_time_, match->dest_time_);
--      if (!match->is_reconstructed_ && !match->error_) {
--        po.reconstruct(q, *match);
++
 +      for (auto const& j : ping_results) {
 +        set_next(j.start_time_);
        }
@@ -3493,6 +3493,7 @@ index 914c6a2d..eb73f81a 100644
 +          (kFwd ? page->longest_.to_ : page->longest_.from_) =
 +              *page->last_ + duration_t{kFwd ? 1 : 0};
 +        }
++        page->last_ = page->searched_until_;
 +        start_time = farthest;
 +        last_start = std::nullopt;
 +        last_lines = 0U;
@@ -3526,12 +3527,16 @@ index 914c6a2d..eb73f81a 100644
 +  }
 +
 +  if (is_page) {
++    if (first_turn) {
++      // Out of time before those with fewer lines were known.
++      page->last_ = page->searched_until_;
++    }
 +    result.algo_stats_ = (ping.get_stats() + pong.get_stats()).to_map();
 +    return result;
    }
  
    utl::erase_if(s_state.results_, [&](journey const& j) {
-@@ -479,6 +976,118 @@ routing_result pong(timetable const& tt,
+@@ -479,6 +981,118 @@ routing_result pong(timetable const& tt,
    return result;
  }
  
@@ -3993,10 +3998,10 @@ index 00000000..d916ddba
 +}
 diff --git a/test/routing/pong_quick_search_test.cc b/test/routing/pong_quick_search_test.cc
 new file mode 100644
-index 00000000..08bccf21
+index 00000000..e6962c74
 --- /dev/null
 +++ b/test/routing/pong_quick_search_test.cc
-@@ -0,0 +1,848 @@
+@@ -0,0 +1,860 @@
 +#include "gtest/gtest.h"
 +
 +#include <algorithm>
@@ -4206,7 +4211,8 @@ index 00000000..08bccf21
 +    routing::search_state& search_state,
 +    routing::raptor_state& algo_state,
 +    routing::query q,
-+    unsigned& n_stopped) {
++    unsigned& n_stopped,
++    std::optional<std::chrono::seconds> const timeout = std::nullopt) {
 +  q.sanitize(tt);
 +  auto s = routing::search<
 +      SearchDir,
@@ -4220,7 +4226,7 @@ index 00000000..08bccf21
 +  }
 +  ++n_stopped;
 +  return routing::page_search(tt, rtt, search_state, algo_state, q, SearchDir,
-+                              *s.searched_until_);
++                              *s.searched_until_, timeout);
 +}
 +
 +}  // namespace
@@ -4663,6 +4669,17 @@ index 00000000..08bccf21
 +                 sys_days{2026_y / June / 11} + 13_hours}}),
 +            plain);
 +  EXPECT_EQ(plain, page);
++
++  // No time left: the page ends where the range search stopped, so the next one
++  // finds the rest.
++  auto search_state = routing::search_state{};
++  auto algo_state = routing::raptor_state{};
++  auto const cut_off = stopped_search<direction::kBackward, false>(
++      tt, nullptr, search_state, algo_state, q, n_stopped,
++      std::chrono::seconds{0});
++  ASSERT_TRUE(cut_off.has_value());
++  EXPECT_TRUE(cut_off->journeys_->empty());
++  EXPECT_LE(cut_off->interval_.to_, from + 1_hours);
 +}
 +
 +TEST(routing, quick_search_walks) {
