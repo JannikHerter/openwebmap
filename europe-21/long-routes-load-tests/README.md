@@ -5,3 +5,6 @@ Reports of the runs on GitHub's runners (report.md, start.txt, one JSON line per
 - lasts: does a warm-up last (before #861). btw: #843 against main.
 - trial-branches.bundle: the deleted trial branches (`git fetch trial-branches.bundle '<branch>:<branch>'` in the repo).
 ../read-ahead: the lab for cold reads and #861.
+- less: run 51664387013 (24 December, 22:27 to 00:22), three splits of the memory one after another on one machine, warm-up on, timetables
+  with coaches and eight more countries: v85-m30 (Valhalla 8.5 GB, MOTIS 3 GB, also 5x), v90-m25, v95-m20. less/branch: what the
+  deleted branch t3/europe-less-for-valhalla changed against main.

@@ -1,0 +1,101 @@
+name: Trial - the 48 countries with less memory for Valhalla and more for MOTIS
+# Not for main. The live graph (plain), main's images, the timetables with eight more countries and coaches:
+# Valhalla 8.5 GB and MOTIS 3 GB with the likely mix (80 % from the twelve) for 20 minutes, then five times that;
+# after it, on the same machine, two other pairs of limits for 20 minutes each.
+on: { push: { branches: [t3/europe-less-for-valhalla] } }
+permissions: { contents: read, actions: read }
+defaults: { run: { shell: bash } }
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+  GENERATION: data-europe48-20261224
+  OWM_IMAGES: ghcr.io/jannikherter/openwebmap
+  OWM_VERSION: ae561e4722985699f65c7ba0232d4d8bb078234c
+  # Europe 32's: what is live, coaches and eight more countries. A draft release, never publish it
+  TIMETABLE: trial-transit-countries/set-all.tar.zst
+  MOTIS: 51639207058/motis-image
+  TWELVE: "de nl be lu at ch li fr mc dk cz si"
+  EUROPE: "de nl be lu at ch li fr mc gb ie es pt ad it mt dk se no fi is ee lv lt pl cz sk hu si hr ba rs me mk al gr bg ro md cy"
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 1, minutes: 120 }
+  load:
+    needs: slots
+    # (a draft release can't be read with less)
+    permissions: { contents: write, actions: read }
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - name: Is everything there?
+        run: |
+          for a in "$MOTIS" 51558580708/twelve 51575832412/lasts 51536810156/packed-graph; do
+            n="$(gh api "repos/$GH_REPO/actions/runs/${a%%/*}/artifacts?name=${a#*/}" --jq '[.artifacts[]|select(.expired|not)]|length')"
+            ((n > 0)) || { echo "::error::no artifact $a"; exit 1; }
+          done
+          gh release view "${TIMETABLE%/*}" --json assets -q '.assets[].name' | grep -qx "${TIMETABLE#*/}"
+      - name: A serving host
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift /opt/hostedtoolcache/CodeQL /usr/share/miniconda /opt/microsoft /opt/google
+          sudo swapoff -a; sudo rm -f /swapfile /mnt/swapfile
+          docker image prune -af >/dev/null
+          sudo apt-get update -q >/dev/null
+          sudo apt-get install -yq --no-install-recommends libarchive-tools fio erofs-utils fuse3 libfuse2t64 >/dev/null
+          pip download -q --no-deps --no-binary :all: -d /tmp/f fusepy==3.0.1 && tar xzf /tmp/f/fusepy-*.tar.gz -C /tmp/f
+          sudo cp /tmp/f/fusepy-*/fuse.py /usr/lib/python3/dist-packages/fusepy.py
+          mkdir -p data/valhalla out
+          sudo scripts/setup-packed-files.sh
+          scripts/data/packed-files.sh can data/valhalla-next
+          { lscpu | grep "Model name"; uname -r; lsblk -o NAME,SIZE,ROTA,TYPE,MOUNTPOINT; df -h /; } | tee out/host.txt
+          for s in valhalla geocoder transit traffic places gateway; do docker pull -q "$OWM_IMAGES/$s:$OWM_VERSION" & done; wait
+      - name: Requests, timetable, search
+        run: |
+          get() { # <run id>/<artifact>
+            local id
+            id="$(gh api "repos/$GH_REPO/actions/runs/${1%%/*}/artifacts?name=${1#*/}" --jq '[.artifacts[]|select(.expired|not)][0].id // empty')"
+            [[ -n $id ]] || { echo "::error::no artifact $1"; exit 1; }
+            mkdir -p "$2"; gh api "repos/$GH_REPO/actions/artifacts/$id/zip" | bsdtar -xf - -C "$2"
+          }
+          in="$RUNNER_TEMP/in"; mkdir -p "$in" requests
+          get "$MOTIS" "$in/motis"
+          image="$(find "$in/motis" -name '*.zst' -exec zstd -dc {} + | docker load | sed -n 's/^Loaded image: //p' | head -1)"
+          [[ -n $image ]] || { echo "::error::no MOTIS image"; exit 1; }
+          echo "MOTIS_IMAGE=$image" >>"$GITHUB_ENV"; rm -r "$in/motis"
+          get 51558580708/twelve "$in/twelve"; get 51575832412/lasts "$in/europe"
+          cp "$(find "$in/twelve" -name "${TWELVE// /-}.json" | head -1)" "$(find "$in/europe" -name "${EUROPE// /-}.json" | head -1)" requests/
+          python3 -I .github/trial/mix.py "requests/${TWELVE// /-}.json" "requests/${EUROPE// /-}.json" requests/mix.json
+          mkdir "$in/timetable"; gh release download "${TIMETABLE%/*}" -p "${TIMETABLE#*/}" -O - | tar -C "$in/timetable" --zstd -xf -
+          scripts/bench/stack/run.sh data "$in/timetable"
+          grep -E "first_day|num_days" data/transit/live/config.yml | tee -a out/host.txt
+          scripts/data/region-release.py wait "$GH_REPO" "$GENERATION" none.json "$in/generation.json"
+          scripts/data/region-release.py fetch "$in/generation.json" search "$in/search"
+          mkdir -p data/geocoder; mv "$in/search/geocoder/index" data/geocoder/index
+      - name: The live graph, plain
+        run: |
+          id="$(gh api "repos/$GH_REPO/actions/runs/51536810156/artifacts?name=packed-graph" --jq '.artifacts[0].id')"
+          mkdir "$RUNNER_TEMP/graph"; gh api "repos/$GH_REPO/actions/artifacts/$id/zip" | bsdtar -xf - -C "$RUNNER_TEMP/graph"
+          for f in "$RUNNER_TEMP"/graph/graph.tar.*; do cat "$f"; rm "$f"; done | tar -C data/valhalla -xSf -
+          sudo systemctl restart owm-packed-files; findmnt -t erofs
+          scripts/data/packed-files.sh unpack data/valhalla
+          scripts/data/valhalla-limits.sh
+          { ls -l data/valhalla data/valhalla/lower-bounds; du -sh data/transit/live data/geocoder/index; df -h /; } | tee -a out/host.txt
+          [[ -z $(find data/valhalla -type l) && ! -e data/valhalla/packed.erofs ]]
+      - name: Valhalla 8.5 GB, MOTIS 3 GB
+        run: VALHALLA_MEMORY=8.5g MOTIS_MEMORY=3g COUNTRIES=mix RATES="1 5" SECONDS_PER_RATE=1200 RATE_5_SECONDS=180 .github/trial/go.sh v85-m30
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with: { name: less-1, path: out, retention-days: 30 }
+      - name: Valhalla 9 GB, MOTIS 2.5 GB
+        if: ${{ !cancelled() }}
+        run: VALHALLA_MEMORY=9g MOTIS_MEMORY=2560m COUNTRIES=mix RATES="1" SECONDS_PER_RATE=1200 .github/trial/go.sh v90-m25
+      - name: Valhalla 9.5 GB, MOTIS 2 GB, as live
+        if: ${{ !cancelled() }}
+        run: VALHALLA_MEMORY=9.5g MOTIS_MEMORY=2g COUNTRIES=mix RATES="1" SECONDS_PER_RATE=1200 .github/trial/go.sh v95-m20
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: { name: less-2, path: out, retention-days: 30 }

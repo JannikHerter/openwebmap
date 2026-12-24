@@ -1,0 +1,41 @@
+Model name:                              Intel(R) Xeon(R) 6975P-C
+7.0.0-1021-aws
+NAME           SIZE ROTA TYPE MOUNTPOINT
+loop0           74M    0 loop /snap/core22/3177
+loop1         32.5M    0 loop /snap/snapd/28332
+zram0            3G    0 disk 
+nvme0n1        150G    0 disk 
+├─nvme0n1p13  1023M    0 part /boot
+├─nvme0n1p14     4M    0 part 
+├─nvme0n1p15   106M    0 part /boot/efi
+└─nvme0n1p1  148.9G    0 part 
+  └─cow-root 148.9G    0 dm   /
+nvme1n1      220.7G    0 disk 
+└─cow-root   148.9G    0 dm   /
+Filesystem            Size  Used Avail Use% Mounted on
+/dev/mapper/cow-root  145G   24G  121G  17% /
+  first_day: 2026-12-24
+  num_days: 60
+data/valhalla:
+total 33761480
+-rw-r--r-- 1 runner runner        1066 Dec 24 02:53 admins.regions
+-rw-r--r-- 1 runner runner   143998976 Dec 24 00:37 admins.sqlite
+-rw-r--r-- 1 runner runner     2740486 Dec 24 02:08 default_speeds.json
+drwxr-xr-x 2 runner runner        4096 Dec 24 22:11 lower-bounds
+-rw-r--r-- 1 runner runner        1088 Dec 24 00:10 region.inputs
+-rw-r--r-- 1 runner runner   123133952 Dec 24 00:37 timezones.sqlite
+-rw-r--r-- 1 runner runner  2785679360 Dec 24 02:53 traffic.tar
+-rw-r--r-- 1 runner runner        9885 Dec 24 22:11 valhalla.json
+-rw-r--r-- 1 runner runner 31516160000 Dec 24 02:53 valhalla_tiles.tar
+
+data/valhalla/lower-bounds:
+total 20689824
+-rw-r--r-- 1 runner runner 4358350780 Dec 24 03:51 bicycle-city.bounds
+-rw-r--r-- 1 runner runner 4350334972 Dec 24 04:11 bicycle-electric.bounds
+-rw-r--r-- 1 runner runner 4444061044 Dec 24 04:56 bicycle-mountain.bounds
+-rw-r--r-- 1 runner runner 4329383008 Dec 24 04:30 bicycle-road.bounds
+-rw-r--r-- 1 runner runner 3704218532 Dec 24 03:32 road.bounds
+4.4G	data/transit/live
+16G	data/geocoder/index
+Filesystem            Size  Used Avail Use% Mounted on
+/dev/mapper/cow-root  145G   98G   47G  68% /
