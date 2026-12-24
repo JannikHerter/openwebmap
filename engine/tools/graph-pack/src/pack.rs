@@ -166,7 +166,7 @@ impl<'a> Reader<'a> {
         let shared = load(&store, file, &data, "shared", 0)?.ok_or(Stop::Damaged)?;
         let (d, tables) = block::shared_from_bytes(&shared).ok_or(Stop::Damaged)?;
         let shapes = load(&store, file, &data, "shared", 1)?.ok_or(Stop::Damaged)?;
-        let shapes = Tables::from_bytes(&shapes).ok_or(Stop::Damaged)?;
+        let shapes = Tables::from_bytes(&shapes, shapes::CONTEXTS).ok_or(Stop::Damaged)?;
         Ok(Reader { file, store, data, d, tables, shapes, open: RefCell::default() })
     }
 

@@ -1035,7 +1035,7 @@ pub fn shared_to_bytes(d: &Dictionary, t: &Tables) -> Vec<u8> {
 pub fn shared_from_bytes(b: &[u8]) -> Option<(Dictionary, Tables)> {
     let (n, rest) = b.split_first_chunk()?;
     let (tables, d) = rest.split_at_checked(u32::from_le_bytes(*n) as usize)?;
-    let t = Tables::from_bytes(tables)?;
+    let t = Tables::from_bytes(tables, CONTEXTS)?;
     Some((Dictionary::from_bytes(d, &t)?, t))
 }
 
