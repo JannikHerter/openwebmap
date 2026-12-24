@@ -108,7 +108,8 @@ jobs:
       - run: |
           mkdir out
           python scripts/research/street-weather/state/tiles.py fit sky out/sky.json
-          python scripts/research/street-weather/state/tiles.py lines sky out/sky.json sky.geojsonl blocks/index.json
+          # one process per core already: with threads of their own each block costs twice the CPU time
+          OPENBLAS_NUM_THREADS=1 python scripts/research/street-weather/state/tiles.py lines sky out/sky.json sky.geojsonl blocks/index.json
           TILES=$(python -c 'import json; print(json.load(open("out/sky.json"))["tiles"])')
           docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/data" datatools tippecanoe -q -o "out/$TILES" -Z14 -z14 -P \
             --simplification=2 --no-feature-limit --no-tile-size-limit -l sky -y c -y t -y s -y m -n "Street sky" sky.geojsonl
