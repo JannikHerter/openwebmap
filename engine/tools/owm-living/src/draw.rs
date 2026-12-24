@@ -149,7 +149,15 @@ impl<'a> Reader<'a> {
                 _ => None,
             });
         }
-        self.store.node(id)
+        let mut found = None;
+        for cell in self.store.node_cells(id)? {
+            let objects = self.objects(cell)?;
+            if let Some(node) = objects.nodes.get(&id) {
+                return Ok(Some(node.clone()));
+            }
+            found = found.or_else(|| position_in(&objects, id));
+        }
+        Ok(found.map(|pos| Node { id, version: 0, pos, tags: Default::default() }))
     }
 
     pub fn relation(&mut self, id: i64) -> io::Result<Option<Rc<Relation>>> {

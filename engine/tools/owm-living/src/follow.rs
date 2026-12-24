@@ -10,7 +10,7 @@ use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-use crate::apply::apply;
+use crate::apply::{Delta, apply};
 use crate::base::Base;
 use crate::kv::Section;
 use crate::osc::{self, Change};
@@ -82,6 +82,17 @@ pub fn take(
     changes: Vec<Change>,
     sequence: u64,
 ) -> io::Result<Taken> {
+    take_with(store, base, changes, sequence, |_, _| Ok(()))
+}
+
+/// `more`: what another program keeps in the store. It is told what changed, and is committed with it.
+pub fn take_with(
+    store: &mut Store,
+    base: Option<&Base>,
+    changes: Vec<Change>,
+    sequence: u64,
+    more: impl FnOnce(&mut Store, &Delta) -> io::Result<()>,
+) -> io::Result<Taken> {
     let mut taken = Taken { changes: changes.len(), ..Taken::default() };
     if !changes.is_empty() {
         let delta = apply(store, changes)?;
@@ -91,6 +102,7 @@ pub fn take(
             let drawn = tiles::update(store, base, &delta, first_zoom)?;
             (taken.tiles_drawn, taken.tiles_changed) = (drawn.tiles, drawn.changed);
         }
+        more(store, &delta)?;
     }
     store.kv.sequence = sequence;
     (taken.blocks, taken.bytes) = store.kv.commit()?;

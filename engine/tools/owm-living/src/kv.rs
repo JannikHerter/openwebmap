@@ -36,9 +36,18 @@ pub enum Section {
     Tiles = 8,
     /// By zooms and cell: what is drawn from far away, simplified (`far.rs`).
     Far = 9,
+    // The search's records (`owm-places`, living.rs):
+    /// By cell: relations with their shapes.
+    Shapes = 10,
+    /// By the cell of how far they reach: villages and towns.
+    Settlements = 11,
+    /// By cell: the ids of relations about a street.
+    Streets = 12,
+    /// By piece, a cell: the records of its objects.
+    Records = 13,
 }
 
-pub const SECTIONS: [Section; 9] = [
+pub const SECTIONS: [Section; 13] = [
     Section::Objects,
     Section::Relations,
     Section::NodeCells,
@@ -48,6 +57,10 @@ pub const SECTIONS: [Section; 9] = [
     Section::RelationCells,
     Section::Tiles,
     Section::Far,
+    Section::Shapes,
+    Section::Settlements,
+    Section::Streets,
+    Section::Records,
 ];
 
 pub type Key = (Section, u64);

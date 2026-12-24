@@ -98,33 +98,27 @@ impl Region {
         for c in changes {
             region.change(osc::read(c)?);
         }
+        for (id, pos) in region.ways.values_mut().flat_map(|w| &mut w.nodes) {
+            *pos = region.nodes.get(id).copied();
+        }
         Ok(region)
     }
+}
 
-    /// The way as a line, without the nodes that aren't there.
-    pub fn line(&self, way: &Way) -> Option<Vec<Pos>> {
-        let mut line: Vec<Pos> = way.nodes.iter().filter_map(|(n, _)| self.nodes.get(n).copied()).collect();
-        line.dedup();
-        (line.len() > 1).then_some(line)
-    }
+/// The way as a line, without the nodes that aren't there.
+pub fn line(way: &Way) -> Option<Vec<Pos>> {
+    let mut line: Vec<Pos> = way.nodes.iter().filter_map(|(_, pos)| *pos).collect();
+    line.dedup();
+    (line.len() > 1).then_some(line)
+}
 
-    pub fn is_ring(&self, way: &Way, line: &[Pos]) -> bool {
-        is_closed(way) && line.len() > 3 && line.first() == line.last()
-    }
+pub fn is_ring(way: &Way, line: &[Pos]) -> bool {
+    is_closed(way) && line.len() > 3 && line.first() == line.last()
+}
 
-    /// The ways of a relation.
-    pub fn lines(&self, r: &Relation) -> Vec<Vec<Pos>> {
-        let ways = r.members.iter().filter(|m| m.object.kind == Kind::Way);
-        ways.filter_map(|m| self.line(self.ways.get(&m.object.id)?)).collect()
-    }
-
-    /// A member that isn't there, or a part of it, leaves a hole in a border.
-    pub fn has_gaps(&self, r: &Relation) -> bool {
-        let whole =
-            |w: &Way| self.line(w).is_some() && w.nodes.iter().all(|(n, _)| self.nodes.contains_key(n));
-        let mut ways = r.members.iter().filter(|m| m.object.kind == Kind::Way);
-        !ways.all(|m| self.ways.get(&m.object.id).is_some_and(whole))
-    }
+/// Whether all of it is there. A member that isn't, or a part of it, leaves a hole in a border.
+pub fn is_whole(way: &Way) -> bool {
+    line(way).is_some() && way.nodes.iter().all(|(_, pos)| pos.is_some())
 }
 
 fn is_closed(way: &Way) -> bool {

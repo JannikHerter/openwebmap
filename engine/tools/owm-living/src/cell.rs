@@ -91,7 +91,7 @@ impl Cell {
     }
 
     /// The first and the last number of the cells in this one, itself included.
-    fn inside(self) -> (u64, u64) {
+    pub fn inside(self) -> (u64, u64) {
         let below = (self.0 & self.0.wrapping_neg()) - 1;
         (self.0 - below, self.0 + below)
     }

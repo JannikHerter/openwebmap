@@ -1,6 +1,3 @@
-// Which relations are read is ported from Nominatim 5.3.3 (https://nominatim.org), lib-lua/themes/nominatim/init.lua,
-// licensed under the Apache License, Version 2.0 (see LICENSE-APACHE; Nominatim's README says so, the file doesn't):
-// Copyright (C) 2025 by the Nominatim developer community. For a full list of authors see its git log.
 //! From OSM to a dump in one go, with the address rules of `owm-address`.
 
 use std::collections::HashMap;
@@ -8,34 +5,16 @@ use std::io::{self, BufRead};
 
 use owm_address::answer::{Kind as What, Rules};
 use owm_address::country::Role;
-use owm_address::geo::Spot;
-use owm_address::thing::{self, Group, Id, Shape, Thing};
+use owm_address::thing::{self, Group, Id};
 use owm_address::{Answer, Evidence, Named};
-use owm_living::cell::World;
-use owm_living::model::{Kind, ObjId, Pos, Relation, Tags};
+use owm_living::model::{Relation, Tags};
 use serde_json::{Value, json};
 
-use crate::extract::{Region, joined, rings};
+use crate::extract::Region;
 use crate::importance::{self, Views};
+use crate::objects::{Object, Raw, group};
 use crate::records::{Head, Parts, country};
-use crate::{middle, tags};
-
-fn spot(p: &Pos) -> Spot {
-    let w = World::from(*p);
-    Spot { x: w.x, y: w.y }
-}
-
-fn spots(lines: &[Vec<Pos>]) -> Vec<Vec<Spot>> {
-    lines.iter().map(|l| l.iter().map(spot).collect()).collect()
-}
-
-fn id_of(o: ObjId) -> Id {
-    match o.kind {
-        Kind::Node => Id::Node(o.id),
-        Kind::Way => Id::Way(o.id),
-        Kind::Relation => Id::Relation(o.id),
-    }
-}
+use crate::tags;
 
 /// What a dump calls it.
 fn word(kind: What) -> &'static str {
@@ -65,67 +44,18 @@ fn part(role: &Role) -> &'static str {
     }
 }
 
-/// An object with all that is asked and written about it.
-struct Object {
-    thing: Thing,
-    center: Pos,
-    bounds: (Pos, Pos),
-    admin_level: i16,
-    rows: Vec<tags::Row>,
-}
-
-fn object(id: Id, all: &Tags, lines: Vec<Vec<Pos>>, area: bool) -> Option<Object> {
-    let (way, relation) = (matches!(id, Id::Way(_)), matches!(id, Id::Relation(_)));
-    let tags::Found { admin_level, mut rows, .. } = tags::read(all.iter(), way, relation);
-    // a way is only a piece of a border, the border is the relation
-    rows.retain(|r| relation || r.key != "boundary");
-    let tags = thing::Tags::new(all.iter());
-    if rows.is_empty() && !thing::uses(&tags).any() {
-        return None;
-    }
-    let bounds = middle::bounds(&lines)?;
-    let center = if area { middle::of_area(&lines)? } else { middle::of_lines(&lines)? };
-    let shape = match id {
-        Id::Node(_) => Shape::Point(spot(&bounds.0)),
-        _ if area => Shape::Area(spots(&lines)),
-        _ => Shape::Lines(spots(&lines)),
-    };
-    Some(Object { thing: Thing { id, tags, shape }.settle(), center, bounds, admin_level, rows })
-}
-
-fn collect(region: &Region) -> (Vec<Object>, Vec<Group>) {
+fn collect(region: &Region) -> io::Result<(Vec<Object>, Vec<Group>)> {
     let (mut all, mut groups) = (vec![], vec![]);
-    for n in region.tagged.values() {
-        all.extend(object(Id::Node(n.id), &n.tags, vec![vec![n.pos]], false));
-    }
-    for w in region.ways.values().filter(|w| !w.tags.is_empty()) {
-        if let Some(line) = region.line(w) {
-            let ring = region.is_ring(w, &line);
-            all.extend(object(Id::Way(w.id), &w.tags, vec![line], ring));
-        }
-    }
+    all.extend(region.tagged.values().filter_map(|n| Raw::of_node(n).object()));
+    all.extend(region.ways.values().filter_map(|w| Raw::of_way(w)?.object()));
     for r in region.relations.values() {
-        let id = Id::Relation(r.id);
-        match r.tags.get("type") {
-            Some("associatedStreet" | "street") => {
-                let members = r.members.iter().map(|m| (id_of(m.object), m.role.as_str().into())).collect();
-                groups.push(Group { id, tags: thing::Tags::new(r.tags.iter()), members });
-            }
-            Some(kind @ ("multipolygon" | "boundary" | "waterway")) => {
-                let lines = region.lines(r);
-                let area = if kind == "waterway" || region.has_gaps(r) { None } else { rings(lines.clone()) };
-                all.extend(match area {
-                    Some(rings) => object(id, &r.tags, rings, true),
-                    None if lines.is_empty() => None,
-                    None => object(id, &r.tags, joined(lines), false),
-                });
-            }
-            _ => {}
-        }
+        groups.extend(group(r));
+        let raw = Raw::of_relation(r, |way| Ok(region.ways.get(&way).cloned()))?;
+        all.extend(raw.and_then(|raw| raw.object()));
     }
     all.sort_by_key(|o| o.thing.id);
     groups.sort_by_key(|g| g.id);
-    (all, groups)
+    Ok((all, groups))
 }
 
 fn parts(answer: &Answer, own: Id, by_id: &HashMap<Id, &thing::Tags>) -> Parts {
@@ -163,17 +93,17 @@ fn object_id(id: Id) -> (&'static str, i64) {
 }
 
 /// What has to be known to write about an object.
-struct Knowledge<'a> {
-    evidence: Evidence,
-    rules: Rules,
+pub struct Knowledge<'a> {
+    pub evidence: Evidence,
+    pub rules: Rules,
     /// the country of what lies in no country's border
-    home: &'a str,
-    by_id: HashMap<Id, &'a thing::Tags>,
-    views: Views,
+    pub home: &'a str,
+    pub by_id: HashMap<Id, &'a thing::Tags>,
+    pub views: &'a Views,
 }
 
 /// The lines of an object: one for each of its main tags.
-fn lines_of(o: &Object, know: &Knowledge) -> Vec<Value> {
+pub fn lines_of(o: &Object, know: &Knowledge) -> Vec<Value> {
     let Some(answer) = know.evidence.ask(&know.rules, &o.thing, know.home) else { return vec![] };
     let parts = parts(&answer, o.thing.id, &know.by_id);
     let mut rows: Vec<&tags::Row> = o.rows.iter().collect();
@@ -196,10 +126,14 @@ fn lines_of(o: &Object, know: &Knowledge) -> Vec<Value> {
     rows.into_iter().filter_map(line).collect()
 }
 
+/// What a dump starts with.
+pub fn first_line() -> Value {
+    json!({"type": "NominatimDumpFile", "content": {"version": "0.1.0", "generator": "owm-places"}})
+}
+
 /// The names of the countries whose borders are here, whole or not.
-fn countries(region: &Region) -> Value {
-    let mut all: Vec<_> =
-        region.relations.values().filter(|r| r.tags.get("admin_level") == Some("2")).collect();
+pub fn countries<'a>(relations: impl Iterator<Item = &'a Relation>) -> Value {
+    let mut all: Vec<_> = relations.filter(|r| r.tags.get("admin_level") == Some("2")).collect();
     all.sort_by_key(|r| r.id);
     let code = |t: &Tags| Some(t.get("ISO3166-1:alpha2").or(t.get("ISO3166-1"))?.to_string());
     let line = |r: &&Relation| {
@@ -219,19 +153,19 @@ pub fn run(
     mut each: impl FnMut(Value) -> io::Result<()>,
 ) -> io::Result<()> {
     let start = std::time::Instant::now();
-    let (all, groups) = collect(region);
+    let (all, groups) = collect(region)?;
     let took = |what: &str| eprintln!("{:>7} ms: {what}", start.elapsed().as_millis());
     took("collected");
     let useful = all.iter().map(|o| &o.thing).filter(|t| thing::uses(&t.tags).any());
     let evidence = Evidence::new(useful, &groups);
     took("evidence");
-    each(json!({"type": "NominatimDumpFile", "content": {"version": "0.1.0", "generator": "owm-places"}}))?;
-    each(countries(region))?;
+    each(first_line())?;
+    each(countries(region.relations.values()))?;
     let items = all.iter().filter_map(|o| importance::first_item(o.thing.tags.get("wikidata")?));
     let views = Views::read(items, views)?;
     took("views");
     let by_id = all.iter().map(|o| (o.thing.id, &o.thing.tags)).collect();
-    let know = Knowledge { evidence, rules: Rules::default(), home, by_id, views };
+    let know = Knowledge { evidence, rules: Rules::default(), home, by_id, views: &views };
     let asked: Vec<&Object> = all.iter().filter(|o| !o.rows.is_empty()).collect();
     let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
     // some thousand at a time, so that they don't pile up; each thread's part is written in turn: always the same order
