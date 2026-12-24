@@ -219,6 +219,37 @@ and realtime data, the old search stopped riding a live trip at the
 first stop that it thought had no way to the destination. It judged that by the default walks, so
 it could miss a connection. The new one finds it.
 
+## Several departures in one request
+
+`nigiri.departures.patch` and `motis.departures.patch` are ours: one request to `POST /api/v6/plan`
+may carry up to a dozen departures to the same destination, each with stops, a time and a longest
+travel time of its own. The transit service asks for the ways on after [missed
+changes](../../../docs/data-sources/transit.md#missed-changes) with it.
+
+- **Request:** `departures: [{time, maxTravelTime, fromOffsets}]` in the body, next to `toOffsets`,
+  with `directModes=` empty and no `arriveBy`.
+- **Answer:** `departure` on every itinerary is the index of its departure.
+  `debugOutput.n_departures` is how many were searched. `timeout` ends the request between two of
+  them: a single search of nigiri's doesn't look at the time at all.
+- **An older MOTIS** ignores the field and leaves `n_departures` out. The service then asks for one
+  departure at a time, as it used to (`Motis.departures`), until it restarts.
+
+Each departure is a search of its own and finds what it would find alone. Only the preparation is
+shared: the destination's stops, the lower bounds of the travel times to them, and the memory. That
+was a third of the work. There's no [quick search](#quick-search-first) first, because these
+searches have a short time limit anyway.
+
+Tried and left out (129 plans with 1,025 departures, the timetable with France, 2026-12-24):
+
+- **One search back from the destination**, to leave out the stops that are of no use to the
+  forward searches. It looked up more departures itself (145 million) than all the forward
+  searches together (120 million), also when it only went where somebody could be by then.
+- **30 minutes first, then two hours:** 5 to 17 % more work.
+- **Keeping the lower bounds** for the second request of a plan: 2 to 3 % less.
+
+nigiri's test asks for random departures on 150 random timetables, half of them with delayed and
+cancelled trips, and compares each with a search of its own.
+
 ## Optional build: compact import
 
 `MOTIS_COMPACT_IMPORT=1` (off by default) allocates GTFS Flex, frequency, stay-seated and
