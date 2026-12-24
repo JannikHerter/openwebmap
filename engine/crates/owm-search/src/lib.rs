@@ -14,6 +14,7 @@ pub mod countries;
 pub mod format;
 pub mod index;
 pub mod model;
+pub mod pack;
 pub mod rerank;
 pub mod search;
 pub mod text;

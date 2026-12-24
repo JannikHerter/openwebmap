@@ -1,0 +1,23 @@
+[package]
+name = "search-pack"
+description = "Writes the search's static pack from the server's finished index, and measures it"
+version = "0.1.0"
+edition = "2024"
+license = "AGPL-3.0-only"
+publish = false
+
+# its own workspace: tantivy and zstd (C) stay out of the engine's Cargo.lock
+[workspace]
+
+[dependencies]
+# the index that is read
+openwebmap-geocoder = { path = "../../../apps/geocoder" }
+# the pack's format, both ways
+owm-search = { path = "../../crates/owm-search", features = ["write"] }
+owm-store = { path = "../../crates/owm-store", features = ["write"] }
+serde_json = "1"
+
+[profile.release]
+opt-level = 3
+codegen-units = 16
+debug = 1

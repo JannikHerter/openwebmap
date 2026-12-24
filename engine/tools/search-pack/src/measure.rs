@@ -1,0 +1,386 @@
+//! Asks a pack as an app would, and counts what it loads.
+
+use std::collections::BTreeMap;
+use std::fs::File;
+use std::io::{self, BufRead, BufReader, Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::os::unix::fs::FileExt;
+use std::path::Path;
+use std::rc::Rc;
+use std::sync::Arc;
+use std::time::Instant;
+
+use owm_search::api::{self, Error};
+use owm_search::pack::{Limits, Pack, Searcher};
+use owm_store::{PackId, Range, Stop, Store, TRAILER, Trailer, merge};
+use serde_json::{Value, json};
+
+/// Ranges at most so far apart are loaded with one request (contract, section 5).
+const GAP: u64 = 8 << 10;
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Traffic {
+    pub round_trips: usize,
+    pub requests: usize,
+    pub bytes: usize,
+    /// passes over the ranking, and their time
+    pub steps: usize,
+    pub ms: f64,
+}
+
+impl std::ops::AddAssign for Traffic {
+    fn add_assign(&mut self, t: Traffic) {
+        self.round_trips += t.round_trips;
+        self.requests += t.requests;
+        self.bytes += t.bytes;
+        self.steps += t.steps;
+        self.ms += t.ms;
+    }
+}
+
+/// A pack's file and what is loaded of it.
+pub struct Host {
+    file: Arc<File>,
+    len: u64,
+    root: u64,
+    pub store: Rc<Store>,
+    id: PackId,
+    pack: Option<Pack>,
+    limits: Limits,
+    /// bytes by section
+    pub by_section: BTreeMap<String, (usize, usize)>,
+}
+
+impl Host {
+    pub fn open(file: Arc<File>, budget: usize, limits: Limits) -> io::Result<Host> {
+        let len = file.metadata()?.len();
+        let mut tail = vec![0; TRAILER];
+        file.read_exact_at(&mut tail, len - TRAILER as u64)?;
+        let root = Trailer::parse(&tail).ok_or_else(|| io::Error::other("no pack"))?.root;
+        let store = Rc::new(Store::new(budget));
+        let id = store.open(len, root);
+        Ok(Host { file, len, root, store, id, pack: None, limits, by_section: BTreeMap::new() })
+    }
+
+    fn read(&self, r: Range) -> io::Result<Vec<u8>> {
+        assert!(r.offset + r.len as u64 <= self.len && self.root > 0);
+        let mut b = vec![0; r.len];
+        self.file.read_exact_at(&mut b, r.offset)?;
+        Ok(b)
+    }
+
+    /// Requests sent at the same moment: they load together. A path with its query, each.
+    pub fn round(&mut self, requests: &[String]) -> io::Result<(Vec<(u16, String)>, Traffic)> {
+        let mut t = Traffic::default();
+        let store = self.store.clone();
+        let id = store.begin();
+        while self.pack.is_none() {
+            match Pack::open(&store, self.id) {
+                Ok(mut p) => {
+                    p.limits = self.limits;
+                    self.pack = Some(p);
+                }
+                Err(Stop::Miss) => {
+                    self.load(&store, &mut t)?;
+                }
+                Err(Stop::Damaged) => return Err(io::Error::other("the pack's root is damaged")),
+            }
+        }
+        // (the pack is taken out so that `load` can change the rest)
+        let pack = self.pack.take().expect("opened above");
+        let mut out: Vec<Option<(u16, String)>> = vec![None; requests.len()];
+        let result = (|| -> io::Result<()> {
+            let searchers: Vec<Searcher> = requests.iter().map(|_| pack.searcher(&store)).collect();
+            loop {
+                let started = Instant::now();
+                for (i, r) in requests.iter().enumerate().filter(|(i, _)| out[*i].is_none()).collect::<Vec<_>>() {
+                    let (path, query) = r.split_once('?').unwrap_or((r, ""));
+                    match api::route(&searchers[i], path, query) {
+                        Ok(a) => out[i] = Some(a.unwrap_or((404, "{}".into()))),
+                        Err(Stop::Miss) => {}
+                        Err(Stop::Damaged) => out[i] = Some((500, "{\"message\":\"damaged\"}".into())),
+                    }
+                    t.steps += 1;
+                }
+                t.ms += started.elapsed().as_secs_f64() * 1000.0;
+                if out.iter().all(Option::is_some) {
+                    return Ok(());
+                }
+                if !self.load(&store, &mut t)? {
+                    return Err(io::Error::other(format!("{requests:?} waits for nothing")));
+                }
+            }
+        })();
+        store.end(id);
+        self.pack = Some(pack);
+        result?;
+        Ok((out.into_iter().flatten().collect(), t))
+    }
+
+    fn load(&mut self, store: &Store, t: &mut Traffic) -> io::Result<bool> {
+        let wants = store.take_wants();
+        if wants.is_empty() {
+            return Ok(false);
+        }
+        t.round_trips += 1;
+        if let Ok(root) = store.root(self.id) {
+            for r in &wants {
+                let name = root.sections.iter().rfind(|s| s.start() <= r.offset).map_or("?", |s| &s.name);
+                let e = self.by_section.entry(name.to_string()).or_default();
+                *e = (e.0 + 1, e.1 + r.len);
+            }
+        }
+        for r in merge(&wants, GAP, 4 << 20) {
+            let bytes = self.read(r)?;
+            t.requests += 1;
+            t.bytes += bytes.len();
+            store.provide(r.pack, r.offset, &bytes);
+        }
+        Ok(true)
+    }
+}
+
+fn encode(s: &str) -> String {
+    s.bytes()
+        .map(|b| match b {
+            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (b as char).to_string(),
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
+}
+
+/// A line of the evaluation's query sets.
+pub struct Query {
+    pub id: String,
+    pub category: String,
+    path: String,
+    params: BTreeMap<String, Vec<String>>,
+}
+
+impl Query {
+    fn parse(line: &str) -> Option<Query> {
+        let v: Value = serde_json::from_str(line).ok()?;
+        let text = |v: &Value| v.as_str().map(str::to_string);
+        let params = v["params"].as_object()?.iter().map(|(k, v)| {
+            let list = v.as_array().map(|a| a.iter().filter_map(text).collect());
+            (k.clone(), list.unwrap_or_else(|| text(v).into_iter().collect()))
+        });
+        Some(Query {
+            id: text(&v["id"])?,
+            category: text(&v["category"])?,
+            path: text(&v["path"])?,
+            params: params.collect(),
+        })
+    }
+
+    fn get(&self, k: &str) -> &str {
+        self.params.get(k).and_then(|v| v.first()).map_or("", String::as_str)
+    }
+
+    /// The request as the set has it.
+    pub fn url(&self) -> String {
+        let all = self.params.iter().flat_map(|(k, v)| v.iter().map(move |v| format!("{k}={}", encode(v))));
+        format!("{}?{}", self.path, all.collect::<Vec<_>>().join("&"))
+    }
+
+    /// What the web app sends after a key (`searchRequests` in apps/web/src/search/photon.ts).
+    fn typed(&self, text: &str) -> Vec<String> {
+        let q = encode(text.trim());
+        let n = text.trim().chars().count();
+        if n == 0 {
+            return Vec::new();
+        }
+        let lang = self.get("lang");
+        let near = format!(
+            "lon={}&lat={}&zoom={}&location_bias_scale=0.3",
+            self.get("lon"),
+            self.get("lat"),
+            self.get("zoom")
+        );
+        // (the space at the end says that a word is complete)
+        let q = if text.ends_with(' ') { format!("{q}%20") } else { q };
+        let mut out = vec![format!("/api?q={q}&limit=8&lang={lang}&{near}")];
+        if n >= 3 {
+            let round = |k: &str| self.get(k).parse::<f64>().unwrap_or(0.0);
+            out.push(format!(
+                "/api?q={q}&limit=5&lang={lang}&lon={:.1}&lat={:.1}&zoom=4",
+                round("lon"),
+                round("lat")
+            ));
+            out.push(format!("/api?q={q}&limit=8&lang=default&{near}"));
+        }
+        if n >= 5 {
+            out.push(format!("/api?q={q}&limit=1&lang={lang}&osm_tag=aeroway:aerodrome"));
+        }
+        out
+    }
+}
+
+pub fn queries(path: &Path, every: usize) -> io::Result<Vec<Query>> {
+    let lines = BufReader::new(File::open(path)?).lines();
+    let all: Vec<Query> = lines.map_while(Result::ok).filter_map(|l| Query::parse(&l)).collect();
+    Ok(all.into_iter().enumerate().filter(|(i, _)| i % every == 0).map(|(_, q)| q).collect())
+}
+
+fn percentiles(mut v: Vec<f64>) -> String {
+    v.sort_by(f64::total_cmp);
+    let at = |p: f64| v.get(((v.len() as f64 * p) as usize).min(v.len().saturating_sub(1))).copied().unwrap_or(0.0);
+    let mean = v.iter().sum::<f64>() / v.len().max(1) as f64;
+    format!("p50 {:>7.1}  p95 {:>7.1}  max {:>7.1}  mean {:>7.1}", at(0.5), at(0.95), at(1.0), mean)
+}
+
+fn table(name: &str, list: &[Traffic]) {
+    println!("{name} ({} rounds)", list.len());
+    let col = |f: &dyn Fn(&Traffic) -> f64| percentiles(list.iter().map(f).collect());
+    println!("  round trips  {}", col(&|t| t.round_trips as f64));
+    println!("  requests     {}", col(&|t| t.requests as f64));
+    println!("  kB           {}", col(&|t| t.bytes as f64 / 1000.0));
+    println!("  CPU ms       {}", col(&|t| t.ms));
+}
+
+const TYPED: [&str; 7] =
+    ["full_name", "popular_far", "name_city", "address", "multilingual", "typo", "postcode"];
+
+/// Types every query letter by letter: cold, and with the area loaded by another search before.
+pub fn typing(file: &Arc<File>, queries: &[Query], limits: Limits, worst: usize) -> io::Result<()> {
+    let mut keys: [Vec<Traffic>; 2] = Default::default();
+    let (mut first, mut pasted, mut sessions) = (Vec::new(), Vec::new(), Vec::new());
+    let mut by_category: BTreeMap<&str, Vec<Traffic>> = BTreeMap::new();
+    let mut held = Vec::new();
+    let mut sections: BTreeMap<String, (usize, usize)> = BTreeMap::new();
+    let mut slow: Vec<(usize, usize, String)> = Vec::new();
+    let mut opened = Vec::new();
+    for q in queries.iter().filter(|q| TYPED.contains(&q.category.as_str())) {
+        let text: Vec<char> = q.get("q").chars().collect();
+        // all at once, with nothing loaded
+        let mut host = Host::open(file.clone(), 64 << 20, limits)?;
+        let whole: String = text.iter().collect();
+        pasted.push(host.round(&q.typed(&whole))?.1);
+        // letter by letter
+        let mut host = Host::open(file.clone(), 64 << 20, limits)?;
+        let mut total = Traffic::default();
+        for n in 1..=text.len() {
+            let typed: String = text[..n].iter().collect();
+            let requests = q.typed(&typed);
+            if requests.is_empty() {
+                continue;
+            }
+            let (_, t) = host.round(&requests)?;
+            total += t;
+            if n == 1 {
+                first.push(t);
+            } else {
+                keys[0].push(t);
+                by_category.entry(&q.category).or_default().push(t);
+                slow.push((t.round_trips, t.bytes, format!("{} {typed:?}", q.id)));
+            }
+        }
+        sessions.push(total);
+        held.push(host.store.held() as f64 / 1e6);
+        for (k, v) in &host.by_section {
+            let e = sections.entry(k.clone()).or_default();
+            *e = (e.0 + v.0, e.1 + v.1);
+        }
+        // the same with the area there: what a tap into the search field can load ahead
+        let mut host = Host::open(file.clone(), 64 << 20, limits)?;
+        opened.push(host.round(&q.typed("a"))?.1);
+        for n in 1..=text.len() {
+            let requests = q.typed(&text[..n].iter().collect::<String>());
+            if !requests.is_empty() {
+                keys[1].push(host.round(&requests)?.1);
+            }
+        }
+    }
+    table("pasted, nothing loaded", &pasted);
+    table("first letter, nothing loaded", &first);
+    table("each further letter", &keys[0]);
+    table("each letter, the area loaded before", &keys[1]);
+    table("(loading the area before)", &opened);
+    table("a whole search, all letters", &sessions);
+    println!("unpacked MB at the end: {}", percentiles(held));
+    println!("each further letter, by category");
+    for (c, list) in by_category {
+        let over = |f: &dyn Fn(&Traffic) -> bool| 100.0 * list.iter().filter(|t| f(t)).count() as f64 / list.len() as f64;
+        println!(
+            "  {c:<14} kB {}   >1 round trip {:.1} %  >50 kB {:.1} %",
+            percentiles(list.iter().map(|t| t.bytes as f64 / 1000.0).collect()),
+            over(&|t| t.round_trips > 1),
+            over(&|t| t.bytes > 50_000)
+        );
+    }
+    println!("a whole search, by section (blocks, kB)");
+    for (k, (n, bytes)) in sections {
+        let per = |v: usize| v as f64 / sessions.len().max(1) as f64;
+        println!("  {k:<10} {:>8.1} {:>8.1}", per(n), per(bytes) / 1000.0);
+    }
+    slow.sort_by_key(|s| std::cmp::Reverse((s.0, s.1)));
+    for s in slow.iter().take(worst) {
+        println!("  {} round trips, {} kB: {}", s.0, s.1 / 1000, s.2);
+    }
+    Ok(())
+}
+
+/// Answers one request, and says what it took.
+pub fn ask(file: &Arc<File>, url: &str, limits: Limits) -> io::Result<()> {
+    let mut host = Host::open(file.clone(), 64 << 20, limits)?;
+    let (answers, t) = host.round(&[url.to_string()])?;
+    let v: Value = serde_json::from_str(&answers[0].1).unwrap_or(Value::Null);
+    for f in v["features"].as_array().into_iter().flatten() {
+        println!("{} {}", f["geometry"]["coordinates"], f["properties"]);
+    }
+    println!("{} {t:?} {:?}", answers[0].0, host.by_section);
+    Ok(())
+}
+
+/// A server with Photon's API for the evaluation (apps/geocoder/eval/run.ts). Each worker keeps
+/// what it has loaded.
+pub fn serve(file: Arc<File>, listen: &str, workers: usize, limits: Limits) -> io::Result<()> {
+    let listener = Arc::new(TcpListener::bind(listen)?);
+    eprintln!("listening on {listen}");
+    let threads: Vec<_> = (0..workers)
+        .map(|_| {
+            let (listener, file) = (listener.clone(), file.clone());
+            std::thread::spawn(move || -> io::Result<()> {
+                let mut host = Host::open(file, 256 << 20, limits)?;
+                loop {
+                    let (stream, _) = listener.accept()?;
+                    if let Err(e) = answer(stream, &mut host) {
+                        eprintln!("{e}");
+                    }
+                }
+            })
+        })
+        .collect();
+    for t in threads {
+        t.join().expect("a worker")?;
+    }
+    Ok(())
+}
+
+fn answer(mut stream: TcpStream, host: &mut Host) -> io::Result<()> {
+    let mut head = Vec::new();
+    let mut byte = [0; 1024];
+    while !head.windows(4).any(|w| w == b"\r\n\r\n") {
+        match stream.read(&mut byte)? {
+            0 => break,
+            n => head.extend_from_slice(&byte[..n]),
+        }
+        if head.len() > 64 << 10 {
+            return Err(io::Error::other("a long request"));
+        }
+    }
+    let line = String::from_utf8_lossy(&head);
+    let url = line.split(' ').nth(1).unwrap_or("/").to_string();
+    let (status, body) = match url.as_str() {
+        "/status" => (200, json!({ "status": "Ok" }).to_string()),
+        _ => host.round(&[url.clone()]).map(|(mut a, _)| a.remove(0)).unwrap_or_else(|e| {
+            eprintln!("{url}: {e}");
+            (500, json!({ "message": e.to_string() }).to_string())
+        }),
+    };
+    write!(
+        stream,
+        "HTTP/1.1 {status} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+        body.len()
+    )
+}
