@@ -1,0 +1,50 @@
+name: Living map trial, Germany
+# On a throwaway branch only, never merged: what a large country costs, first build, a day at once and by the minute.
+on:
+  push:
+    branches: [t3/living-map-trial-germany]
+permissions:
+  contents: read
+concurrency:
+  group: living-map-trial-germany
+  cancel-in-progress: true
+jobs:
+  germany:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Compile and download, side by side
+        run: |
+          mkdir -p data/minutes logs; cd data
+          get() { curl -fsSL --retry 8 --retry-delay 20 --retry-all-errors --connect-timeout 30 -o "$2" "$1"; }
+          G=https://download.geofabrik.de/europe
+          (get $G/germany/germany-261222.osm.pbf old.osm.pbf; get $G/germany.poly germany.poly; get $G/germany/updates/000/005/008.osc.gz 5008.osc.gz) & a=$!
+          for ((s=7426613;s<=7428029;s++)); do f=$(printf %09d $s); printf 'url=https://planet.openstreetmap.org/replication/minute/%s/%s/%s.osc.gz\noutput=minutes/%s.osc.gz\n' ${f:0:3} ${f:3:3} ${f:6:3} $f; done > list
+          curl -fsSL --rate 5/s --retry 5 --retry-all-errors -K list & c=$!
+          (cd ../engine; rustup update stable --no-self-update > /dev/null 2>&1; cargo build --release -p owm-living 2>&1 | tail -3) & d=$!
+          for p in $a $c $d; do wait $p; done
+          ls -la . | head -20; ls minutes | wc -l; df -h . | tail -1; nproc; free -m | head -2
+      - name: A store with its tiles (without the ocean, which comes from another file)
+        run: |
+          B=engine/target/release/owm-living; t() { /usr/bin/time -f "%e s, %U s of CPU, %M KB" "$@"; }
+          t $B build data/old.osm.pbf data/old > logs/build.log 2>&1 || { cat logs/build.log; exit 1; }
+          cat logs/build.log; rm data/old.osm.pbf
+          t $B tiles data/old > logs/tiles.log 2>&1 || { cat logs/tiles.log; exit 1; }
+          cat logs/tiles.log; du -sh data/old; df -h . | tail -1
+      - name: The day after it, as the region's daily file, by the minute and by 60 minutes
+        run: |
+          B=engine/target/release/owm-living; t() { /usr/bin/time -f "%e s, %U s of CPU, %M KB" "$@"; }
+          for f in one many; do $B fork data/old data/$f 7426612 > /dev/null; done; $B fork data/old data/daily 5007 > /dev/null
+          t $B apply data/daily data/5008.osc.gz > logs/daily.log 2>&1; cat logs/daily.log
+          t $B minutes data/one data/germany.poly 1 data/minutes/*.osc.gz > logs/one.log 2>&1; tail -n 2 logs/one.log
+          t $B minutes data/many data/germany.poly 60 data/minutes/*.osc.gz > logs/many.log 2>&1; tail -n 2 logs/many.log
+          for f in one many; do echo "=== $f against the daily file"; $B compare data/$f data/daily > logs/compare-$f.txt || true; grep "differ$" logs/compare-$f.txt; done | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: logs
+          path: logs
+          retention-days: 14
