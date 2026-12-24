@@ -790,10 +790,10 @@ pub fn json(id: &str, [before, now]: &[Option<Vec<u8>>; 2]) -> io::Result<Value>
     Ok(json!({"id": id, "is": is, "records": records}))
 }
 
-/// What a batch of changes touches.
+/// What changes touch. Those of a long list are collected from all its parts and asked once: most pieces of a large
+/// country have something in every part of a day.
 #[derive(Default)]
-struct Touched {
-    wide: Wide,
+pub struct Touched {
     /// Where the addresses of others can depend on something that changed.
     felt: Vec<geo::Bounds>,
     /// Where a town changed in what only the line of its border says.
@@ -811,7 +811,8 @@ fn evidence(raw: &Raw) -> Option<(Thing, Vec<String>)> {
     Some((t.evidence()?, written.map(|(k, v)| format!("{k}={v}")).collect()))
 }
 
-fn touched(store: &Store, delta: &Delta) -> io::Result<Touched> {
+/// Adds what `delta` touches, and gives the blocks that are others now.
+fn touch(touched: &mut Touched, store: &Store, delta: &Delta) -> io::Result<Wide> {
     let mut now = Reader::new(store, tiles::context());
     let mut before = Reader::before(store, tiles::context(), delta);
     let mut ids: BTreeSet<ObjId> = delta.before.keys().copied().collect();
@@ -826,13 +827,13 @@ fn touched(store: &Store, delta: &Delta) -> io::Result<Touched> {
             ids.insert(ObjId { kind: Kind::Relation, id: parent });
         }
     }
-    let mut touched = Touched::default();
+    let mut wide = Wide::default();
     for id in ids {
         let (old, new) = (raw_of(&mut before, id)?, raw_of(&mut now, id)?);
         if old != new {
             let is_felt = old.as_ref().and_then(evidence) != new.as_ref().and_then(evidence);
             for (raw, there) in [(old, false), (new, true)].into_iter().filter_map(|(o, t)| Some((o?, t))) {
-                touched.wide.raw(&raw, there);
+                wide.raw(&raw, there);
                 if let Some(item) = Item::new(&raw) {
                     if is_felt {
                         touched.felt.push(item.reach);
@@ -852,7 +853,7 @@ fn touched(store: &Store, delta: &Delta) -> io::Result<Touched> {
         for (r, reader, there) in [(old, &mut before, false), (new, &mut now, true)] {
             let Some(r) = r.filter(|r| group(r).is_some()) else { continue };
             if let Some(cell) = street_home(&r, reader)? {
-                touched.wide.streets.entry(cell).or_default().insert(r.id as u64, there);
+                wide.streets.entry(cell).or_default().insert(r.id as u64, there);
             }
             for member in r.members.iter().filter(|_| !same) {
                 let Some(raw) = raw_of(reader, member.object)? else { continue };
@@ -863,19 +864,29 @@ fn touched(store: &Store, delta: &Delta) -> io::Result<Touched> {
             }
         }
     }
-    Ok(touched)
+    Ok(wide)
 }
 
-/// After `apply`: makes the records again that can be others now.
-pub fn update(store: &mut Store, delta: &Delta, settings: &Settings) -> io::Result<()> {
+/// After each `apply`. After the `last` one before a commit it makes the records again that can be others now. `all`:
+/// what the parts before it touched. If it has more, from a try that failed, more is asked than has to be, that's all.
+pub fn update(
+    store: &mut Store,
+    delta: &Delta,
+    last: bool,
+    all: &mut Touched,
+    settings: &Settings,
+) -> io::Result<()> {
     if store.kv.records != Some(VERSION) {
         // only the changed ones would be there
         return Err(io::Error::other(
             "no records of this version in the store: `owm-places records` makes them",
         ));
     }
-    let Touched { wide, felt, towns, objects } = touched(store, delta)?;
-    wide.put(store)?;
+    touch(all, store, delta)?.put(store)?;
+    if !last {
+        return Ok(());
+    }
+    let Touched { felt, towns, objects } = std::mem::take(all);
     let near = Near::new(store);
     let mut pieces: BTreeSet<Cell> = objects.keys().copied().collect();
     for b in felt.iter().chain(&towns) {
@@ -1094,7 +1105,7 @@ mod tests {
     fn change(store: &mut Store, changes: Vec<Change>, settings: &Settings) {
         let delta = apply(store, changes).unwrap();
         places::update(store, &delta).unwrap();
-        update(store, &delta, settings).unwrap();
+        update(store, &delta, true, &mut Touched::default(), settings).unwrap();
         store.kv.commit().unwrap();
     }
 
@@ -1125,11 +1136,13 @@ mod tests {
                     }
                 }
                 // a long list comes in parts (`follow::take_with`), and what they need of each other isn't there yet
+                let mut touched = Touched::default();
                 while !changes.is_empty() {
                     let rest = changes.split_off(1 + random.below(changes.len() as u64) as usize);
                     let delta = apply(&mut store, std::mem::replace(&mut changes, rest)).unwrap();
                     places::update(&mut store, &delta).unwrap();
-                    update(&mut store, &delta, &settings).unwrap();
+                    let last = changes.is_empty();
+                    update(&mut store, &delta, last, &mut touched, &settings).unwrap();
                     store.kv.relieve(random.below(20_000) as usize).unwrap();
                 }
                 store.kv.commit().unwrap();

@@ -95,8 +95,9 @@ pub fn take(
 }
 
 /// Updates what another program keeps in the store. It is told what changed, and is committed with it. A long list of
-/// changes comes in parts, each with its own delta. In between a relation can be there before its new member.
-pub type More<'a> = dyn Fn(&mut Store, &Delta) -> io::Result<()> + 'a;
+/// changes comes in parts, each with its own delta. In between a relation can be there before its new member. `true`:
+/// it is the last part, so what costs much can wait for it and be done once.
+pub type More<'a> = dyn Fn(&mut Store, &Delta, bool) -> io::Result<()> + 'a;
 
 pub fn take_with(
     store: &mut Store,
@@ -123,7 +124,7 @@ pub fn take_with(
             touched.append(&mut tiles::touched(store, &delta)?);
         }
         if let Some(more) = more {
-            more(store, &delta)?;
+            more(store, &delta, changes.is_empty())?;
         }
         store.kv.relieve(WAITING)?;
     }
