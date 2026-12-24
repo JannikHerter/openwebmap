@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { Engine } from "../src/engine.ts";
-import { kindsOf, markNamesakes, NAMESAKES, osmPlace, overturePlace } from "../src/places.ts";
+import {
+  kindsOf,
+  markNamesakes,
+  NAMESAKES,
+  notInOsm,
+  osmPlace,
+  overturePlace,
+} from "../src/places.ts";
 import { Store } from "../src/store.ts";
 import { isOutdoorPool, traitFromTags } from "../src/tags.ts";
 import { closedForNow, openThen } from "../src/time.ts";
@@ -84,6 +91,16 @@ describe("what a place is", () => {
     expect(place("Nail Art Lounge")).toBeUndefined();
     expect(place("Day Spa Kosmetik")).toBeUndefined();
     expect(place("Sauna am Park")).toBeDefined();
+  });
+
+  it("tells a restaurant from the bus stop with its name", () => {
+    const place = (id: string, tags: Record<string, string>) => ({
+      ...{ id, lon: 10, lat: 48.4 },
+      tags: { name: "Hirsch", ...tags } as Record<string, string>,
+    });
+    const overture = [place("o1", { amenity: "restaurant" })];
+    expect(notInOsm(overture, [place("n1", { highway: "bus_stop" })])).toHaveLength(1);
+    expect(notInOsm(overture, [place("n2", { amenity: "restaurant" })])).toEqual([]);
   });
 
   it("finds a chain by names that begin alike", () => {

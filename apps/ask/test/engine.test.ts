@@ -349,12 +349,14 @@ describe("answers come from stored facts only", () => {
     at("n2", 20, { leisure: "playground" });
     at("n3", 500, { amenity: "cafe" });
     at("n4", 550, { leisure: "playground" });
+    at("n5", 1000, { amenity: "biergarten" });
+    at("n6", 1050, { leisure: "playground" });
     const stop: AskStop = { find: ["amenity=cafe"], traits: [{ id: "playArea" }], nearby: [] };
     const verdict = (id: string) => {
       const place = db.byRef(id);
       return place && new Engine(db).checks(place, stop, clock)[0]?.verdict;
     };
-    expect([verdict("n1"), verdict("n3")]).toEqual(["yes", "unknown"]);
+    expect([verdict("n1"), verdict("n3"), verdict("n5")]).toEqual(["yes", "unknown", "yes"]);
     db.close();
   });
 

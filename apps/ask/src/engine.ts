@@ -368,8 +368,12 @@ function kindsFor(stop: AskStop): string[] {
 }
 
 /** A place has it too if it is right beside it: the beer garden's playground is an object of its own. */
-const BESIDE: Partial<Record<TraitId, AskNearby>> = {
-  playArea: { find: ["leisure=playground"], traits: [], withinM: 30 },
+const BESIDE: Partial<Record<TraitId, { indoors: AskNearby; outdoors: AskNearby }>> = {
+  playArea: {
+    indoors: { find: ["leisure=playground"], traits: [], withinM: 30 },
+    // (measured from the middle of a big one)
+    outdoors: { find: ["leisure=playground"], traits: [], withinM: 80 },
+  },
 };
 
 /** So many neighbours are measured for one request, about a second's work. */
@@ -540,7 +544,8 @@ export class Engine {
   private traits(place: Known, traits: AskTrait[], clock: Clock, look: Lookups): AskCheck[] {
     return traits.map(({ id, optional, not }) => {
       let says = checkTrait(place, id, clock.now);
-      const beside = BESIDE[id];
+      const outdoors = kindsOf(place.tags).includes("amenity=biergarten");
+      const beside = BESIDE[id]?.[outdoors ? "outdoors" : "indoors"];
       if (says.verdict === "unknown" && beside) {
         const near = this.nearby(place, beside, clock, look);
         if (near.verdict === "yes") says = near;
