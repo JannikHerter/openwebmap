@@ -303,7 +303,13 @@ http://:8080 {$OWM_SITE} {
 			request_header -If-Range
 			header {
 				Cache-Control "public, max-age=2592000, s-maxage=86400"
+				# (or Go guesses gzip from the tile's first bytes)
+				Content-Type application/octet-stream
 				>Accept-Ranges none
+				# Firefox takes the size of the whole archive from Content-Range, and keeps no file that
+				# big. So the slice names its bytes here, and the reader checks them.
+				-Content-Range
+				X-Owm-Slice {query.s}
 			}
 			intercept {
 				@partial status 206

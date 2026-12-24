@@ -127,6 +127,10 @@ if curl -s -H 'Range: bytes=5-6' -H 'If-Range: "x"' "http://$HTTP$slice" |
 else
   echo "FAIL $slice has other bytes"; fail=1
 fi
+named="$(curl -s -o /dev/null -w '%header{x-owm-slice} %header{content-range}' "http://$HTTP$slice")"
+if [[ "$named" == "1000-2999 " ]]; then echo "ok   $slice names its bytes"; else
+  echo "FAIL $slice names its bytes as '$named' (with a Content-Range Firefox doesn't cache it)"; fail=1
+fi
 tile_cache "/tiles/basemap.pmtiles?s=0-1,5-6&b=x" "200 public, max-age=86400"
 tile_cache "/tiles/none.pmtiles?s=0-1&b=x" "404 public, max-age=86400"
 tile_cache /tiles/junctions/cycling-10-104.json "200 public, max-age=86400"

@@ -219,13 +219,17 @@ export class RangeSource implements Source {
     if (response.status >= 300) throw new Error(`tile range: HTTP ${response.status}`);
     // a server that ignores the range sends the whole file: never read that
     const size = Number(response.headers.get("content-length"));
-    if (response.status === 200 && !(size <= length)) {
-      void response.body?.cancel();
-      if (slice) {
+    // (the service worker answers a slice from a saved area, with 206)
+    if (slice && response.status === 200) {
+      const named = response.headers.get("x-owm-slice");
+      if (named !== `${offset}-${offset + length - 1}` || size !== length) {
         // the gateway went back to a version without slices since it sent the header
+        void response.body?.cancel();
         this.slices = false;
         return this.read(offset, length, reload, signal, etag);
       }
+    } else if (response.status === 200 && !(size <= length)) {
+      void response.body?.cancel();
       throw new Error("the tile server doesn't answer range requests");
     }
     return [response, await response.arrayBuffer()];

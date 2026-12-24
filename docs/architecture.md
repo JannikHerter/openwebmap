@@ -762,6 +762,9 @@ Slices instead of range requests because browsers cache 206 answers badly (Decem
 - Elsewhere Chrome's cache can end an answer early after a cancelled download and a new build.
   The reader checks the length.
 
+A slice has no `Content-Range`: Firefox takes the archive's size from it and keeps no file that big.
+It names its bytes in `X-Owm-Slice`, and the reader takes no others.
+
 An answer's `X-Owm-Slices` says that the gateway has slices. Without it (an older gateway, areas
 saved for offline use) the app sends range requests as before. The Android app does so always.
 

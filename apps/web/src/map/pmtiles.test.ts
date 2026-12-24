@@ -255,10 +255,14 @@ describe("RangeSource", () => {
       const { etag } = await source.getBytes(0, 4);
       return { asked, read: () => source.getBytes(100, 4, undefined, etag) };
     }
-    const bytes = (etag: string, status: number, size = 4) =>
+    const bytes = (etag: string, status: number, size = 4, slice = "100-103") =>
       new Response(new Uint8Array(4), {
         status,
-        headers: { etag, "content-length": `${size}` },
+        headers: {
+          etag,
+          "content-length": `${size}`,
+          ...(status === 200 ? { "x-owm-slice": slice } : {}),
+        },
       });
 
     it("asks for a file of its own that names the build, without a range", async () => {
@@ -274,9 +278,12 @@ describe("RangeSource", () => {
       await expect(read()).rejects.toBeInstanceOf(EtagMismatch);
     });
 
-    it("goes back to ranges when the server sends the whole archive", async () => {
+    it.each([
+      ["the whole archive", 24e9, ""],
+      ["another slice", 4, "0-3"],
+    ])("goes back to ranges when the server sends %s", async (_, size, slice) => {
       const { asked, read } = await open((url) =>
-        url.includes("s=") ? bytes(HEADER, 200, 24e9) : bytes(HEADER, 206),
+        url.includes("s=") ? bytes(HEADER, 200, size, slice) : bytes(HEADER, 206),
       );
       await read();
       await read();
