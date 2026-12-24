@@ -1083,6 +1083,35 @@ mod tests {
             }
         }
 
+        /// Large areas around the three places: borders and a village, each with four corners of its own (nodes 61–76)
+        /// that random edits leave alone. Their sides run through the first and the last place.
+        fn areas(&mut self) -> Vec<Osm> {
+            let mut all: Vec<Osm> = (61..=76).map(|id| self.corner(id)).collect();
+            for (n, first) in (61..=73).step_by(4).enumerate() {
+                let id = 100_000 + n as i64;
+                let tags = |t: &[(&str, &str)]| {
+                    Tags::new(t.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect())
+                };
+                let border = [RELATIONS[1], RELATIONS[2], RELATIONS[3]].get(n);
+                let nodes = [0, 1, 2, 3, 0].map(|corner| (first + corner, None)).to_vec();
+                let own = if border.is_some() { &[][..] } else { NODES[4] };
+                all.push(Osm::Way(Way { id, version: 1, tags: tags(own), nodes }));
+                all.extend(border.map(|t| {
+                    let way = Member { object: ObjId { kind: Kind::Way, id }, role: "outer".into() };
+                    Osm::Relation(Relation { id, version: 1, tags: tags(t), members: vec![way] })
+                }));
+            }
+            all
+        }
+
+        fn corner(&mut self, id: i64) -> Osm {
+            let (east, north) =
+                [(false, false), (true, false), (true, true), (false, true)][(id - 61) as usize % 4];
+            let lon = if east { 63_100_000 } else { 60_700_000 } + self.below(700_000) as i32;
+            let lat = if north { 496_010_000 } else { 495_800_000 } + self.below(230_000) as i32;
+            Osm::Node(Node { id, version: 1, pos: Pos { lon, lat }, tags: Tags::default() })
+        }
+
         /// Nodes 1–20, 21–40 and 41–60 are three places 9 km apart: near enough for a village, not for a street.
         fn object(&mut self, id: ObjId) -> Osm {
             match id.kind {
@@ -1150,7 +1179,7 @@ mod tests {
         let (mut differ, mut postcodes) = (0, 0);
         for seed in 0..12 {
             let mut random = Random(seed);
-            let mut state: BTreeMap<ObjId, Osm> = BTreeMap::new();
+            let mut state: BTreeMap<ObjId, Osm> = random.areas().into_iter().map(|o| (o.id(), o)).collect();
             let (at, clean) = (folder(format!("edits-{seed}")), folder(format!("clean-{seed}")));
             let mut store = built(&state, &at, &settings);
             let mark = folder(format!("mark-{seed}"));
@@ -1159,6 +1188,13 @@ mod tests {
                 let edits = if step % 10 == 0 { 60 } else { 1 };
                 let mut changes = vec![];
                 for _ in 0..edits {
+                    if random.below(3) == 0 {
+                        let corner = 61 + random.below(16) as i64;
+                        let corner = random.corner(corner);
+                        state.insert(corner.id(), corner.clone());
+                        changes.push(Change::Set(corner));
+                        continue;
+                    }
                     let id = random.id();
                     if random.below(5) == 0 {
                         state.remove(&id);
@@ -1305,18 +1341,38 @@ mod tests {
                 ],
                 node(3, 500, 500, &[]),
             ),
-            // the line of a town's border is where the middle of the town is, however little that moves
+            // a border gets a small dent, and the village isn't in it any more that a house 4 km away belongs to
             (
                 vec![
-                    around(&[]),
+                    way(1, &[11, 12, 15, 13, 14, 11], &[]),
+                    node(15, 1_100_000, 500_000, &[]),
                     border.clone(),
-                    node(5, 200, 200, &[]),
-                    node(6, 800, 200, &[]),
-                    node(7, 800, 800, &[]),
-                    node(8, 200, 800, &[]),
+                    node(11, -100_000, -100_000, &[]),
+                    node(12, 1_100_000, -100_000, &[]),
+                    node(13, 1_100_000, 1_100_000, &[]),
+                    node(14, -100_000, 1_100_000, &[]),
+                    node(8, 1_097_000, 500_000, &[("place", "village"), ("name", "Weiler")]),
+                    node(9, 600_000, 800_000, &[("addr:housenumber", "7"), ("addr:street", "Weg")]),
+                ],
+                node(15, 1_090_000, 500_000, &[]),
+            ),
+            // the line of a town's border is where the middle of the town is, however little that moves, and however
+            // far from it the town's outline did
+            (
+                vec![
+                    way(1, &[11, 12, 13, 14, 11], &[]),
+                    border.clone(),
+                    node(11, -100_000, -100_000, &[]),
+                    node(12, 1_100_000, -100_000, &[]),
+                    node(13, 1_100_000, 1_100_000, &[]),
+                    node(14, -100_000, 1_100_000, &[]),
+                    node(5, 0, 0, &[]),
+                    node(6, 1_000_000, 0, &[]),
+                    node(7, 1_000_000, 1_000_000, &[]),
+                    node(8, 0, 1_000_000, &[]),
                     way(2, &[5, 6, 7, 8, 5], &village),
                 ],
-                node(7, 700, 700, &[]),
+                node(7, 999_000, 999_000, &[]),
             ),
             // … and says what its point says
             (vec![around(&[]), border, node(9, 500, 500, &village)], known.clone()),
@@ -1334,7 +1390,7 @@ mod tests {
             change(&mut store, vec![Change::Set(new)], &settings);
             let difference = compare(&store, &built(&state, &clean, &settings)).unwrap();
             assert!(difference.different.is_empty(), "case {n}: {:?}", difference.different);
-            if n >= 5 {
+            if n >= 6 {
                 let mut out = vec![];
                 export(&store, "", &mut out).unwrap();
                 let out = String::from_utf8(out).unwrap();
