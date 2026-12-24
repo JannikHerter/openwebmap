@@ -2898,6 +2898,15 @@ open class AppFlowTest : AppTest() {
         runBlocking { phone.moveTo(LngLat(9.7471, 47.5031)) } // Bregenz
         refresh.performClick()
         waitForText(app.getString(R.string.transitNotIn, "Austria"))
+
+        // Only some regions' timetables: said with and without a connection.
+        runBlocking { phone.moveTo(LngLat(14.4353, 50.083)) } // Prague
+        refresh.performClick()
+        waitForTag("transitIncomplete")
+        fakeHttp().noTransitRoute = false
+        refresh.performClick()
+        waitForTag("itinerary-0")
+        waitForTag("transitIncomplete")
     }
 
     @Test

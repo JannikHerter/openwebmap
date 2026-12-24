@@ -5,28 +5,7 @@
  * it). Empty when they are too many for a line. The apps always link to the server's page that names
  * all of them too (/api/transit/v1/credits).
  */
-export const TIMETABLE_PUBLISHERS: Array<{ name: string; licence: string; url: string }> = [
-  {
-    name: "DELFI e.V.",
-    licence: "CC BY 4.0",
-    url: "https://www.opendata-oepnv.de",
-  },
-  {
-    name: "OpenOV",
-    licence: "CC0",
-    url: "https://gtfs.openov.nl",
-  },
-  {
-    name: "ATP Luxembourg",
-    licence: "CC BY 4.0",
-    url: "https://data.public.lu/fr/datasets/horaires-et-arrets-des-transport-publics-gtfs/",
-  },
-  {
-    name: "opentransportdata.swiss",
-    licence: "open data",
-    url: "https://opentransportdata.swiss/en/terms-of-use/",
-  },
-];
+export const TIMETABLE_PUBLISHERS: Array<{ name: string; licence: string; url: string }> = [];
 
 /** The publishers of their delays and alerts, whose licence can be another one. */
 export const REALTIME_PUBLISHERS: Array<{ name: string; licence: string; url: string }> = [

@@ -39,6 +39,9 @@ Before the import, per file
    they get the class of a coach (`bus_class`). BlaBlaCar's directions are codes ("NCE" for Nice), so that
    column gets a name that MOTIS doesn't read (`headsigns`).
 4. Stay-seated transfers that link trips in more than 10,000 ways, or in a circle, are left out.
+   So are, in files where the list says so (`trip_transfers`), transfers between two single trips:
+   MOTIS would apply their time to everybody at the stop. Where such a row is the only link between two
+   stops it stays.
 
 Everything else is copied byte for byte: stops, their names and coordinates, times.
 

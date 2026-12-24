@@ -38,7 +38,7 @@ to leave out (another feed has them), whether the import needs it (`required`) a
 file may get.
 `transit-feeds.py`'s header explains each field. An import uses the feeds of the countries in
 `TIMETABLES` (`regions.sh`) that have no `off` and don't wait for an answer (`waits_for`). Today
-those are the four below. `eu` is an entry of its own there, for the [coaches across
+those are the seven below. `eu` is an entry of its own there, for the [coaches across
 borders](transit-timetable.md#coaches-across-borders). The other
 countries' feeds wait in the list: a country can be on the map without its timetables, because
 every feed makes every trip search slower
@@ -129,9 +129,10 @@ feed's fault.
 
 **The report** (`transit-feeds.py report`): every feed that failed, with the file used instead.
 It ends up on the workflow run's page and in the box's log. It calls for a look (exit 1, the
-monitor alerts) only when a `required` feed is missing, has ended or was last confirmed longer
-ago than its `max_age_days` (the Dutch 1, the other three 3), or when more than 5 % of the feeds
-and more than three failed at once. Until December 2026 any failed download alerted.
+monitor alerts) only when a watched feed is missing, has ended, loses most of its trips within days
+or was last confirmed longer ago than its `max_age_days` (the Dutch 1, Prague's 7, the other three 3),
+or when more than 5 % of the feeds and more than three failed at once. Watched are the `required` ones and
+those with `max_age_days`: Prague's isn't required, so without it the other countries' timetables are still renewed. Until December 2026 any failed download alerted.
 
 **Measured on a GitHub runner** (2026-12-23, 4 vCPU, 16 GB, the unchanged MOTIS with a 13 GB
 limit): all 363 feeds that were on, 23 countries, 5.9 GB zipped. Downloaded in 6:45 min (353 of
@@ -152,16 +153,19 @@ import would never run.
 | `nl` | [OpenOV](https://gtfs.openov.nl) (formerly OVapi) | All Dutch public transport incl. NS, Arriva, Keolis, GVB, RET, HTM, ferries; international trains | CC0 1.0 | daily | GTFS-RT `tripUpdates`, `trainUpdates`, `alerts` (CC0), every 60 s |
 | `lu` | [Administration des transports publics](https://data.public.lu/fr/datasets/horaires-et-arrets-des-transport-publics-gtfs/) (ATP, via data.public.lu) | All of Luxembourg: RGTR, AVL, TICE buses, CFL trains, Luxtram | CC BY 4.0 | weekly | none published openly |
 | `ch` | [opentransportdata.swiss](https://opentransportdata.swiss/en/cookbook/timetable-cookbook/gtfs/) (SBB for the Federal Office of Transport) — "Timetable {year} (GTFS2020)" | All of Switzerland and Liechtenstein: SBB and every other operator, buses, trams, boats, cable cars | [opentransportdata.swiss terms](https://opentransportdata.swiss/en/terms-of-use/): "Commercial Allowed / Reference Not Required" (credited anyway) | weekly | GTFS-RT needs a free API key (see "Not included") |
+| `cz-pid` | [PID](https://pid.cz/o-systemu/opendata/) (Pražská integrovaná doprava, ROPID) | Prague and Central Bohemia: metro, trams, buses, ferries, and the trains of its tariff area | CC BY | daily | open to read, but its documentation asks for a key (see "Not included") |
+| `cz-brno` | [KORDIS JMK, Data Brno](https://data.brno.cz/datasets/379d2e9a7907460c8ca7fda1f3e84328/about) | Brno and South Moravia (IDS JMK): trams, trolleybuses, buses, boats, trains | CC BY | weekly | vehicle positions only, no delays |
+| `cz-pmdp` | [PMDP](https://opendata.plzen.eu/public/opendata/detail/187) | Plzeň's trams, trolleybuses and buses | CC BY 4.0 | when it changes | none found |
 
 Attribution: under every transit result and every departures list the app shows "Timetables:
-DELFI e.V. (CC BY 4.0) · OpenOV (CC0) · ATP Luxembourg (CC BY 4.0) · opentransportdata.swiss (open
-data) · all publishers and licences · MOTIS (MIT)", and below it "Delays and alerts: DELFI e.V.
+all publishers and licences · MOTIS (MIT)", with the publishers' names before it while there are at most
+six ("DELFI e.V. (CC BY 4.0) · OpenOV (CC0) · …"), and below it "Delays and alerts: DELFI e.V.
 (CC BY-SA 4.0) · OpenOV (CC0)": the apps quote the alerts' texts, and their licence isn't the
 timetable's. The names come from the server: the
 transit service sends `credits` with every plan and departure board
 (`packages/shared/src/transit-attribution.ts`), so an installed app also names the publishers of a
 country added after it was built. They are generated from the feed list
-(`scripts/data/transit-credits.ts`; more than six publishers aren't named in the line). The
+(`scripts/data/transit-credits.ts`). The
 Android app's own copy (`TRANSIT_CREDITS` in `core/api/Transit.kt`) is only for a server that
 doesn't send any yet. "All publishers and licences" (`credits.page`) links to
 `/api/transit/v1/credits` (`apps/transit/src/credits.ts`), which names every feed of the running
@@ -358,6 +362,36 @@ it). The legal notices link to the page too.
   limit hit (swapping) and a 6.9 GB `tt.bin` instead of 2.1 GB. That was before the import
   unpacked feeds (PR #127).
 
+### Prague, Brno and Plzeň (CZ)
+
+**Czechia is covered in part**: Prague with Central Bohemia, South Moravia and the city of Plzeň. The
+apps say so under every result there (`PARTLY` in `apps/web/src/transit/coverage.ts` and Android's
+`TransitCoverage.kt`). Trains are in it as far as the two regions' tariffs reach, and those across the
+border that DELFI has, FlixBus' coaches among them (Prague to Brno or Olomouc too). The country's own
+long-distance trains and coaches are missing.
+
+**Prague's metro, trams, buses and ferries are there for 14 days only**, its trains to the end of the
+timetable year (file of 2026-12-23: until 2027-01-05). A search for a later day finds trains and coaches, but
+no metro. So the notice in the apps says "some only for the next two weeks", the file has to be
+downloaded daily, and the import's report calls for a look when most of its trips end within days. Brno's reaches four months ahead, Plzeň's six.
+
+- **Licences**, read at the publishers on 2026-12-23. Prague: "Data, která lze stáhnout přímo zde z webu,
+  jsou … opatřena licencí CC-BY", naming the author and any changes. Brno: "CC BY". Plzeň: "Data jsou
+  opatřena licencí CC_BY. Data lze šířit dále, je potřeba uvést autora dat a případné změny".
+- **Not usable.** The national timetables (trains and buses, CIS JŘ, `portal.cisjr.cz`): we found no licence
+  for them. The conversions at Oběhy (`cz-czptt`, `cz-jdf-merged`) say that theirs covers their own rights
+  only and that "the sources' terms still apply". Olomouc and Zlín: no licence. Liberec: nothing found. The Ústí
+  region's page didn't answer.
+- **Transfers between two trips** (`trip_transfers`). Prague's and Brno's files say for single pairs of
+  trips that one waits for the other. MOTIS takes such a row for everybody at the stop: 0 min to change
+  at 231 of Prague's stops and 365 of Brno's. So the import leaves out these rows (6,207 and 91,966).
+  The apps don't promise the connection the publisher guarantees, but show it when the time is enough.
+- **A few trains are there twice.** At Praha hl.n. it was about a dozen of 600 departures on 2026-12-29: DELFI has the
+  trains to Bayerisch Eisenstein, some to Mladá Boleslav and Mělník, and two railjets to and from Dresden, and
+  Prague's file has the part in its tariff area. The two copies end at different stations, so MOTIS doesn't
+  merge them. DELFI's can't be left out: they are the ones that go on.
+- **Plzeň's file** has no headsigns (MOTIS shows the last stop), no line colours and no platforms.
+
 ### Occupancy forecasts at departure
 
 The daily timetable import with `ch` downloads SBB's [occupancy forecast](https://opentransportdata.swiss/en/cookbook/realtime-prediction-cookbook/belegungsprognose/)
@@ -397,6 +431,7 @@ has no forecast here. VBB's separate Fahrinfo API documents forecasts, but requi
 | **mobiliteit.lu** (LU realtime) | HAFAS API | API key on request | Would need a converter to GTFS-RT |
 | **Mobilitätsverbünde Österreich** (AT, all transport associations + ÖBB) | GTFS, one feed for rail and one per transport authority ([data.mobilitaetsverbuende.at](https://data.mobilitaetsverbuende.at)) | Downloads need an account and accepting their licence (reuse allowed with attribution); unclear whether a script may download with it | Register, ask about scripted downloads (licence-requests.md); until then Austria only has the trains of the DE feed |
 | **opentransportdata.swiss GTFS-RT** (CH realtime) | Trip updates, service alerts | Free API key | Register, then the fetch needs an `Authorization` header |
+| **Golemio GTFS-RT** (Prague realtime) | Delays, positions, alerts. All 1,408 trips of a snapshot matched the timetable (2026-12-23) | The [documentation](https://api.golemio.cz/docs/openapi/) asks for a personal key, though the server answers without one | Register for a free key, then the fetch needs a header; or ask Golemio whether the feed may be read without |
 
 Without SNCB, De Lijn, STIB and TEC, **Belgium only has the international/cross-border
 trains contained in the DE and NL feeds** (ICE/Eurostar to Brussels, IC Amsterdam–Brussels,
@@ -1281,7 +1316,7 @@ Without upkeep the prices stop showing on their own (see "Dates"), they don't tu
 - **Leg geometry** comes from the feeds' `shapes.txt`; trips without a shape are drawn as
   straight lines between their stops. MOTIS could compute missing shapes from OSM
   (`timetable.route_shapes`), at the cost of a much longer import.
-- **Belgium:** see "Not included".
+- **Belgium:** see "Not included". **Czechia:** only some regions ([above](#prague-brno-and-plzeň-cz)).
 - **Via points** are ignored for public transport (start → destination only).
 - **Step-free:** only the walks to and from the stops (see Streets); transfers, stations and
   vehicles are not checked.

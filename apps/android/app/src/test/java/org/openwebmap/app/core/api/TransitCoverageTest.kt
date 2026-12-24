@@ -30,4 +30,13 @@ class TransitCoverageTest {
         // a trip from München to Salzburg: the Austrian end counts
         assertEquals("at", outsideTransitCoverage(listOf(LngLat(11.5583, 48.1402), austrian[1])))
     }
+
+    @Test
+    fun knowsWhereOnlySomeTimetablesAreThere() {
+        val prague = LngLat(14.4353, 50.083)
+        val dresden = LngLat(13.732, 51.0405)
+        assertEquals(null, outsideTransitCoverage(listOf(prague)))
+        assertEquals("cz", partialTransitCoverage(listOf(dresden, prague)))
+        assertEquals(null, partialTransitCoverage(listOf(dresden)))
+    }
 }
