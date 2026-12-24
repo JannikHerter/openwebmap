@@ -111,7 +111,8 @@ pub fn parse_double(text: &str) -> Option<f64> {
         Number::Whole(number) => Some(number as f64),
         Number::Decimal(number) => Some(number),
     })?;
-    number.is_finite().then_some(number)
+    // not "-0", which equals 0 and is written differently
+    number.is_finite().then_some(number + 0.0)
 }
 
 /// Java's `Double.parseDouble`, without its hexadecimal numbers.

@@ -10,8 +10,6 @@ use crate::model::{Kind, Member, Node, ObjId, Object, Pos, Relation, Tags, Way};
 /// How far the file's data goes: the change file it includes, for the updates that follow.
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
 pub struct Header {
-    /// Seconds since 1970.
-    pub timestamp: u64,
     pub sequence: u64,
 }
 
@@ -107,10 +105,8 @@ fn read_header(data: &[u8]) -> Header {
     let mut header = Header::default();
     let mut r = Reader::new(data);
     while !r.is_empty() {
-        match field(&mut r) {
-            Field::Number(32, v) => header.timestamp = v,
-            Field::Number(33, v) => header.sequence = v,
-            _ => {}
+        if let Field::Number(33, v) = field(&mut r) {
+            header.sequence = v
         }
     }
     header

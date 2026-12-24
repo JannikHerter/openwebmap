@@ -28,6 +28,8 @@ struct Entry {
 
 pub struct Base {
     file: File,
+    /// Of the header and the first directory, which know where everything else is: another archive has another one.
+    pub fingerprint: u64,
     root: Rc<Vec<Entry>>,
     leaves_at: u64,
     tiles_at: u64,
@@ -85,13 +87,15 @@ impl Base {
         }
         let base = Base {
             file,
+            fingerprint: 0,
             root: Rc::new(Vec::new()),
             leaves_at: number(40),
             tiles_at: number(56),
             leaves: RefCell::default(),
         };
-        let root = Rc::new(directory(&base.bytes(number(8), number(16))?)?);
-        Ok(Base { root, ..base })
+        let root = base.bytes(number(8), number(16))?;
+        let fingerprint = (libdeflater::crc32(&head) as u64) << 32 | libdeflater::crc32(&root) as u64;
+        Ok(Base { root: Rc::new(directory(&root)?), fingerprint, ..base })
     }
 
     fn bytes(&self, at: u64, len: u64) -> io::Result<Vec<u8>> {

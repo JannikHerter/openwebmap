@@ -81,12 +81,13 @@ impl Random {
         Tags::new((0..n).map(|_| (format!("k{}", self.below(4)), format!("v{}", self.below(4)))).collect())
     }
 
-    /// Mostly close together, sometimes far away: ways of every size.
-    fn pos(&mut self) -> Pos {
+    /// Mostly close together, sometimes far away: ways of every size. On the map nodes 1–20, 21–40 and 41–60 are
+    /// three places some tiles apart, so that a relation can have parts that don't see each other.
+    fn pos(&mut self, id: i64) -> Pos {
         if self.map {
-            let spread = [5_000, 20_000, 200_000][self.below(3) as usize];
+            let spread = [5_000, 20_000, 20_000, 200_000][self.below(4) as usize];
             let mut at = || self.below(spread) as i32 - spread as i32 / 2;
-            return Pos { lon: 61_000_000 + at(), lat: 496_000_000 + at() };
+            return Pos { lon: 61_000_000 + (id as i32 - 1) / 20 * 400_000 + at(), lat: 496_000_000 + at() };
         }
         let spread = [20_000, 20_000, 2_000_000, 1_700_000_000][self.below(4) as usize];
         let mut at = || self.below(spread) as i32 - spread as i32 / 2;
@@ -98,7 +99,7 @@ impl Random {
         match self.below(6) {
             0..3 => {
                 let id = 1 + self.below(60) as i64;
-                Object::Node(Node { id, version, pos: self.pos(), tags: self.tags(Kind::Node) })
+                Object::Node(Node { id, version, pos: self.pos(id), tags: self.tags(Kind::Node) })
             }
             3..5 => {
                 let first = 1 + self.below(60) as i64;
@@ -128,7 +129,7 @@ impl Random {
         let at = self.below(state.len().max(1) as u64) as usize;
         let mut object = state.values().nth(at)?.clone();
         match &mut object {
-            Object::Node(node) => node.pos = self.pos(),
+            Object::Node(node) => node.pos = self.pos(node.id),
             Object::Way(way) if way.nodes.len() > 1 => {
                 let at = self.below(way.nodes.len() as u64 - 1) as usize;
                 let closed = way.nodes.first() == way.nodes.last();
@@ -153,8 +154,15 @@ impl Random {
                 }
             }
             Object::Way(way) => way.tags = self.tags(Kind::Way),
-            Object::Relation(relation) if relation.members.len() > 1 => relation.members.rotate_left(1),
-            Object::Relation(relation) => relation.tags = self.tags(Kind::Relation),
+            Object::Relation(relation) => match self.below(4) {
+                0 => relation.tags = self.tags(Kind::Relation),
+                1 if relation.members.len() > 1 => relation.members.rotate_left(1),
+                2 => drop(relation.members.pop()),
+                _ => {
+                    let object = ObjId { kind: Kind::Way, id: 1 + self.below(25) as i64 * 700 };
+                    relation.members.push(Member { object, role: "outer".to_owned() });
+                }
+            },
         }
         Some(object)
     }
@@ -269,40 +277,51 @@ fn any_history_ends_in_the_same_tiles_as_a_rebuild() {
     compare_histories(100..200, true);
 }
 
-/// Two states of a way one after the other, and the comparison with a rebuild of the second.
-fn compare_ways(name: &str, tags: &[(&str, &str)], old: &[i64], new: &[i64]) {
-    let at = |n: i64| Pos {
-        lon: 61_000_000 + (n * 7919 % 97) as i32 * 200,
-        lat: 496_000_000 + (n * 3571 % 89) as i32 * 150,
-    };
-    let mut state: BTreeMap<ObjId, Object> = (1..=9)
-        .map(|id| Object::Node(Node { id, version: 1, pos: at(id), tags: Tags::default() }))
-        .map(|node| (node.id(), node))
-        .collect();
+/// Two states of the map one after the other, and the comparison with a rebuild of the second.
+fn compare_states(name: &str, old: &[Object], new: &[Object]) {
     let dir = dir(name.to_owned());
     let mut store = Store::open(&dir).unwrap();
-    let mut changes: Vec<Change> = state.values().cloned().map(Change::Set).collect();
-    for (version, nodes) in [old, new].into_iter().enumerate() {
-        let tags = Tags::new(tags.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect());
-        let nodes = nodes.iter().map(|n| (*n, None)).collect();
-        let way = Object::Way(Way { id: 1, version: version as u32 + 1, tags, nodes });
-        state.insert(way.id(), way.clone());
-        changes.push(Change::Set(way));
-        let delta = apply(&mut store, std::mem::take(&mut changes)).unwrap();
+    for objects in [old, new] {
+        let delta = apply(&mut store, objects.iter().cloned().map(Change::Set).collect()).unwrap();
         places::update(&mut store, &delta).unwrap();
         tiles::update(&mut store, None, &delta, MIN_ZOOM).unwrap();
         store.kv.commit().unwrap();
     }
+    let state = old.iter().chain(new).map(|o| (o.id(), o.clone())).collect();
     let result = compare(&store, &rebuilt(&state, format!("{name}-clean"), true)).unwrap();
     assert!(result.different.is_empty(), "{name}: {} blocks differ", result.different.len());
 }
 
+fn tags(list: &[(&str, &str)]) -> Tags {
+    Tags::new(list.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect())
+}
+
+fn node(id: i64, lon: i32, lat: i32) -> Object {
+    let pos = Pos { lon: 61_000_000 + lon, lat: 496_000_000 + lat };
+    Object::Node(Node { id, version: 1, pos, tags: Tags::default() })
+}
+
+fn way(id: i64, list: &[(&str, &str)], nodes: &[i64]) -> Object {
+    Object::Way(Way { id, version: 1, tags: tags(list), nodes: nodes.iter().map(|n| (*n, None)).collect() })
+}
+
+/// The same for one way, around nine nodes that are close together.
+fn compare_ways(name: &str, list: &[(&str, &str)], old: &[i64], new: &[i64]) {
+    let mut before: Vec<Object> =
+        (1..=9).map(|n| node(n, (n * 7919 % 97) as i32 * 200, (n * 3571 % 89) as i32 * 150)).collect();
+    before.push(way(1, list, old));
+    compare_states(name, &before, &[way(1, list, new)]);
+}
+
+const FOREST: &[(&str, &str)] = &[("landuse", "forest")];
+
 #[test]
 fn a_spike_that_goes_away_is_a_change() {
-    // seen in Luxembourg, way 457990378 in December 2026: there and back again encloses nothing, but it is drawn
-    let forest = [("landuse", "forest")];
-    compare_ways("spike", &forest, &[1, 2, 3, 4, 3, 5, 1], &[1, 2, 3, 5, 1]);
-    compare_ways("new-spike", &forest, &[1, 2, 3, 5, 1], &[1, 2, 3, 4, 3, 5, 1]);
+    // seen in Luxembourg, way 457990378 in December 2026: there and back again
+    for list in [FOREST, &[("highway", "residential")]] {
+        compare_ways("spike", list, &[1, 2, 3, 4, 3, 5, 1], &[1, 2, 3, 5, 1]);
+        compare_ways("new-spike", list, &[1, 2, 3, 5, 1], &[1, 2, 3, 4, 3, 5, 1]);
+    }
 }
 
 #[test]
@@ -310,10 +329,46 @@ fn the_same_edges_in_another_order_are_a_change() {
     // two loops that meet in node 1, the second one the other way round
     let loops =
         [&[1, 2, 3, 1, 4, 5, 1][..], &[1, 2, 3, 1, 5, 4, 1], &[1, 4, 5, 1, 2, 3, 1], &[3, 1, 4, 5, 1, 2, 3]];
-    for tags in [("landuse", "forest"), ("highway", "residential")] {
-        for new in &loops[1..] {
-            compare_ways("loops", &[tags], loops[0], new);
+    // the same with an edge between them that is there twice, and a line that has one three times
+    let bridge = [&[1, 2, 3, 4, 2, 1, 5, 6, 1][..], &[1, 2, 4, 3, 2, 1, 5, 6, 1]];
+    let often = [&[3, 1, 2, 4, 1, 2, 5, 1, 2, 6][..], &[3, 1, 2, 5, 1, 2, 4, 1, 2, 6]];
+    for list in [FOREST, &[("highway", "residential")]] {
+        for group in [&loops[..], &bridge, &often] {
+            for new in &group[1..] {
+                compare_ways("loops", list, group[0], new);
+            }
         }
+    }
+}
+
+#[test]
+fn a_part_far_away_changes_nothing_here() {
+    // an area of two parts, 10 km apart, the first one with a spike. The second one goes away
+    let parts = |ways: &[i64]| {
+        let member = |id: &i64| Member { object: ObjId { kind: Kind::Way, id: *id }, role: "outer".into() };
+        let tags = tags(&[("type", "multipolygon"), ("landuse", "forest")]);
+        Object::Relation(Relation { id: 1, version: 1, tags, members: ways.iter().map(member).collect() })
+    };
+    let mut old = vec![node(1, 0, 0), node(2, 9_000, 0), node(3, 9_000, 9_000), node(4, 15_000, 12_000)];
+    old.extend([node(5, 0, 9_000), node(6, 1_400_000, 0), node(7, 1_409_000, 0), node(8, 1_409_000, 9_000)]);
+    old.extend([way(1, &[], &[1, 2, 3, 4, 3, 5, 1]), way(2, &[], &[6, 7, 8, 6]), parts(&[1, 2])]);
+    compare_states("far-part", &old, &[parts(&[1])]);
+}
+
+#[test]
+fn where_a_ring_starts_is_no_change() {
+    // half of the inner ring is outside of the outer one, an L: a mistake, but then too the start doesn't matter
+    let mut old = vec![node(1, 0, 0), node(2, 20_000, 0), node(3, 20_000, 20_000), node(4, 40_000, 20_000)];
+    old.extend([node(5, 40_000, 30_000), node(6, 0, 30_000)]);
+    old.extend((0..10).map(|n| node(10 + n, 10_000 + n as i32 * 900, 5_000 + n as i32 * 10)));
+    old.extend((0..10).map(|n| node(20 + n, 30_000 - n as i32 * 900, 9_000 + n as i32 * 10)));
+    let ring = |from: i64| (0..=20).map(|n| 10 + (from + n) % 20).collect::<Vec<_>>();
+    let member = |id| Member { object: ObjId { kind: Kind::Way, id }, role: String::new() };
+    let tags = tags(&[("type", "multipolygon"), ("landuse", "forest")]);
+    old.push(Object::Relation(Relation { id: 1, version: 1, tags, members: vec![member(1), member(2)] }));
+    old.extend([way(1, &[], &[1, 2, 3, 4, 5, 6, 1]), way(2, &[], &ring(0))]);
+    for from in [5, 10, 15] {
+        compare_states("ring-start", &old, &[way(2, &[], &ring(from))]);
     }
 }
 

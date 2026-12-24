@@ -89,8 +89,8 @@ pub fn build(store: &mut Store) -> io::Result<()> {
         for relation in store.relations(block)?.values() {
             let cells = cells_of(relation, |way| {
                 let block = (way / INDEX_IDS) as u64;
-                if !way_cells.contains_key(&block) {
-                    way_cells.insert(block, store.index(Section::WayCells, block)?);
+                if let std::collections::btree_map::Entry::Vacant(e) = way_cells.entry(block) {
+                    e.insert(store.index(Section::WayCells, block)?);
                 }
                 Ok(way_cells[&block].get(&way).and_then(|c| c.first()).map(|c| Cell(*c)))
             })?;
@@ -136,8 +136,8 @@ pub fn update(store: &mut Store, delta: &Delta) -> io::Result<()> {
     let mut by_relation: BTreeMap<u64, Index> = BTreeMap::new();
     for id in relations {
         let block = (id / INDEX_IDS) as u64;
-        if !by_relation.contains_key(&block) {
-            by_relation.insert(block, store.index(Section::RelationCells, block)?);
+        if let std::collections::btree_map::Entry::Vacant(e) = by_relation.entry(block) {
+            e.insert(store.index(Section::RelationCells, block)?);
         }
         let Some(index) = by_relation.get_mut(&block) else { continue };
         let old: BTreeSet<(Cell, u64)> =

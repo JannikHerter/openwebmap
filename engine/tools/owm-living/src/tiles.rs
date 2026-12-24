@@ -146,5 +146,5 @@ pub fn update(store: &mut Store, base: Option<&Base>, delta: &Delta, min_zoom: u
 
 /// A tile, uncompressed, for a test or a server.
 pub fn read(store: &Store, tile: TileId) -> io::Result<Option<Vec<u8>>> {
-    Ok(store.kv.get((Section::Tiles, tile.number()))?.map(|data| blocks::gunzip(&data)).transpose()?)
+    store.kv.get((Section::Tiles, tile.number()))?.map(|data| blocks::gunzip(&data)).transpose()
 }

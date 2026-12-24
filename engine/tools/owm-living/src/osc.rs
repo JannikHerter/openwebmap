@@ -15,15 +15,6 @@ pub enum Change {
     Delete(ObjId),
 }
 
-impl Change {
-    pub fn id(&self) -> ObjId {
-        match self {
-            Change::Set(object) => object.id(),
-            Change::Delete(id) => *id,
-        }
-    }
-}
-
 fn broken(what: impl std::fmt::Display) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, format!("broken change file: {what}"))
 }

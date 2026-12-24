@@ -129,7 +129,8 @@ pub fn sort_key(min_zoom: i32, kind_rank: i32, population: i64, name: &str) -> i
 
     // On a logarithmic scale, turned round so that the largest comes first
     let population = (MAX_POPULATION / population as f64).clamp(1.0, MAX_POPULATION);
-    let level = (population.ln() / MAX_POPULATION.ln() * f64::from(POPULATION_LEVELS)).floor() as i32;
+    let level =
+        (libm::log(population) / libm::log(MAX_POPULATION) * f64::from(POPULATION_LEVELS)).floor() as i32;
 
     let mut key = (min_zoom * 10).clamp(0, 150);
     key = key * 13 + kind_rank.clamp(0, 12);

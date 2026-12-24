@@ -107,12 +107,4 @@ impl Object {
             Object::Relation(r) => ObjId { kind: Kind::Relation, id: r.id },
         }
     }
-
-    pub fn tags(&self) -> &Tags {
-        match self {
-            Object::Node(n) => &n.tags,
-            Object::Way(w) => &w.tags,
-            Object::Relation(r) => &r.tags,
-        }
-    }
 }

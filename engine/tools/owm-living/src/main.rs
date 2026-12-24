@@ -7,7 +7,7 @@ use owm_living::apply::apply;
 use owm_living::base::Base;
 use owm_living::build::build;
 use owm_living::draw::MAX_ZOOM;
-use owm_living::kv::Section;
+use owm_living::kv::{Section, TilesFrom};
 use owm_living::osc;
 use owm_living::store::{Store, compare};
 use owm_living::tile::TileId;
@@ -74,7 +74,8 @@ fn run_build(pbf: &str, dir: &str, parts: usize) -> io::Result<bool> {
 
 fn run_apply(dir: &str, files: &[&str]) -> io::Result<bool> {
     let mut store = Store::open(Path::new(dir))?;
-    let (base, min_zoom) = (base_of(dir)?, tile_zoom(&store));
+    let from = store.kv.tiles.clone();
+    let base = from.as_ref().map(open_base).transpose()?.flatten();
     for file in files {
         let start = Instant::now();
         let changes = osc::read(Path::new(file))?;
@@ -83,8 +84,8 @@ fn run_apply(dir: &str, files: &[&str]) -> io::Result<bool> {
         let delta = apply(&mut store, changes)?;
         places::update(&mut store, &delta)?;
         let applied = start.elapsed();
-        let drawn = match min_zoom {
-            Some(z) => tiles::update(&mut store, base.as_ref(), &delta, z)?,
+        let drawn = match &from {
+            Some(from) => tiles::update(&mut store, base.as_ref(), &delta, from.first_zoom)?,
             None => Default::default(),
         };
         let tiled = start.elapsed();
@@ -106,28 +107,29 @@ fn run_apply(dir: &str, files: &[&str]) -> io::Result<bool> {
     Ok(true)
 }
 
-/// The first zoom a store has tiles for, if it has any.
-fn tile_zoom(store: &Store) -> Option<u8> {
-    let first = store.kv.keys().into_iter().find(|k| k.0 == Section::Tiles)?;
-    Some(TileId::from_number(first.1).z)
-}
-
-/// The store remembers its base: an update with another one would mix the two.
-fn base_of(dir: &str) -> io::Result<Option<Base>> {
-    match std::fs::read_to_string(Path::new(dir).join("base")) {
-        Ok(path) => Base::open(Path::new(path.trim())).map(Some),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(e),
+/// The archive the store's tiles were drawn with. Another one, even at the same place, would mix the two.
+fn open_base(from: &TilesFrom) -> io::Result<Option<Base>> {
+    let Some((fingerprint, path)) = &from.base else { return Ok(None) };
+    let base = Base::open(Path::new(path))?;
+    if base.fingerprint != *fingerprint {
+        let what =
+            format!("{path} isn't the archive this store's tiles were drawn with: draw them all again");
+        return Err(io::Error::new(io::ErrorKind::InvalidData, what));
     }
+    Ok(Some(base))
 }
 
 fn run_tiles(dir: &str, base: Option<&str>, min_zoom: u8) -> io::Result<bool> {
     let start = Instant::now();
     let mut store = Store::open(Path::new(dir))?;
-    if let Some(base) = base {
-        std::fs::write(Path::new(dir).join("base"), base)?;
+    let path = base;
+    let base = path.map(|path| Base::open(Path::new(path))).transpose()?;
+    let from = path.zip(base.as_ref()).map(|(path, base)| (base.fingerprint, path.to_owned()));
+    store.kv.tiles = Some(TilesFrom { first_zoom: min_zoom, base: from });
+    // all of them again: none of an earlier run stays
+    for old in store.kv.numbers(Section::Tiles, 0, u64::MAX) {
+        store.kv.put((Section::Tiles, old), Vec::new())?;
     }
-    let base = base_of(dir)?;
     far::build(&mut store, tiles::context())?;
     println!("the map from far away: {:.1} s", start.elapsed().as_secs_f64());
     for zooms in [min_zoom..=far::NEAR - 1, min_zoom.max(far::NEAR)..=MAX_ZOOM] {
@@ -160,6 +162,9 @@ fn run_export(dir: &str, file: &str, bounds: &str) -> io::Result<bool> {
 
 fn run_compare(a: &str, b: &str) -> io::Result<bool> {
     let (a, b) = (Store::open(Path::new(a))?, Store::open(Path::new(b))?);
+    if a.kv.sequence != b.kv.sequence {
+        println!("not the same data: sequence {} and {}", a.kv.sequence, b.kv.sequence);
+    }
     let result = compare(&a, &b)?;
     println!("{} blocks, {} differ", result.blocks, result.different.len());
     for key in result.different.iter().take(20) {

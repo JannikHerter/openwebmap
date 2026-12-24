@@ -101,9 +101,9 @@ type Edge = (World, World);
 
 /// Marks the tiles where one of two forms of the same feature is and the other isn't.
 fn mark_between(a: &Drawing, b: Option<&Drawing>, zooms: &RangeInclusive<u8>, tiles: &mut BTreeSet<TileId>) {
-    // What both have is no difference. Of each form the edges, and at each corner which two neighbours it
-    // connects: the same edges can be run through in another order. Two forms with the same edges and the same
-    // corners are the same
+    // What both have is no difference. Of an area the edges count: only what they enclose is drawn
+    // (`tile::clip_area`). A line can run through the same edges in another order: there it is also which two
+    // neighbours each corner connects. That says it all, unless the line has an edge more than once
     let mut edges: BTreeMap<Edge, i32> = BTreeMap::new();
     let mut corners: BTreeMap<(World, Edge), i32> = BTreeMap::new();
     let filled = matches!(a.form, Form::Area(_));
@@ -111,34 +111,28 @@ fn mark_between(a: &Drawing, b: Option<&Drawing>, zooms: &RangeInclusive<u8>, ti
         // a ring is the same one in the other direction, a line isn't
         let pair = |a: World, b: World| if filled && b < a { (b, a) } else { (a, b) };
         let mut edge = |a: World, b: World| *edges.entry(pair(a, b)).or_default() += side;
-        let mut corner = |at: World, a: World, b: World| {
-            *corners.entry((at, pair(a, b))).or_default() += side;
-        };
         match &drawing.form {
             Form::Point(p) => edge(*p, *p),
             Form::Line(line) => {
                 line.windows(2).for_each(|s| edge(s[0], s[1]));
-                line.windows(3).for_each(|s| corner(s[1], s[0], s[2]));
+                line.windows(3).for_each(|s| *corners.entry((s[1], (s[0], s[2]))).or_default() += side);
                 // where it starts and ends counts too: a closed one can start elsewhere
                 line.first().into_iter().chain(line.last()).for_each(|p| edge(*p, *p));
             }
             Form::Area(area) => {
                 for ring in area.iter().flat_map(Polygon::rings) {
                     ring.windows(2).for_each(|s| edge(s[0], s[1]));
-                    ring.windows(3).for_each(|s| corner(s[1], s[0], s[2]));
-                    if let [first, second, .., last, _] = ring[..] {
-                        corner(first, last, second);
-                    }
                 }
             }
         }
     }
     // What is left of an area's edges encloses exactly what one has and the other hasn't, holes and all: a point
     // is inside if a line from it crosses them an odd number of times. Edges that are there twice, there
-    // and back, enclose nothing, but they are drawn
+    // and back, enclose nothing, but where they cross others the overlay rounds
     let odd = |e: &(&Edge, &i32)| filled && e.1 % 2 != 0;
     let outline: Vec<Edge> = edges.iter().filter(odd).map(|(e, _)| *e).collect();
-    let changed = edges.iter().filter(|(_, n)| **n != 0).map(|(e, _)| *e);
+    let any = !filled && [Some(a), b].into_iter().flatten().any(has_an_edge_twice);
+    let changed = edges.iter().filter(|(_, n)| any || **n != 0).map(|(e, _)| *e);
     let changed: Vec<Edge> =
         changed.chain(corners.iter().filter(|(_, n)| **n != 0).map(|(c, _)| (c.0, c.0))).collect();
     if changed.is_empty() {
@@ -147,6 +141,13 @@ fn mark_between(a: &Drawing, b: Option<&Drawing>, zooms: &RangeInclusive<u8>, ti
     let (first, last) = (a.from_zoom.max(*zooms.start()), a.feature.max_zoom.min(*zooms.end()));
     let mark = Marker { feature: &a.feature, first, last, outline: &outline };
     mark.tile(TileId { z: 0, x: 0, y: 0 }, &changed, tiles);
+}
+
+fn has_an_edge_twice(drawing: &Drawing) -> bool {
+    let Form::Line(line) = &drawing.form else { return false };
+    let mut edges: Vec<Edge> = line.windows(2).map(|s| (s[0].min(s[1]), s[0].max(s[1]))).collect();
+    edges.sort_unstable();
+    edges.windows(2).any(|e| e[0] == e[1])
 }
 
 struct Marker<'a> {

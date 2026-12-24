@@ -84,6 +84,10 @@ impl Pack {
 
 pub struct Kv {
     dir: PathBuf,
+    /// As it was read, or written since.
+    manifest: String,
+    /// Held from the first write on: one writer at a time.
+    lock: Option<File>,
     /// Oldest first.
     packs: Vec<Pack>,
     /// Written since the last commit. `None`: removed.
@@ -91,6 +95,15 @@ pub struct Kv {
     next: u64,
     /// The change file the data includes.
     pub sequence: u64,
+    pub tiles: Option<TilesFrom>,
+}
+
+/// What the store's tiles were drawn from: an update has to go on with the same.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct TilesFrom {
+    pub first_zoom: u8,
+    /// The archive with the ocean: its fingerprint and its path.
+    pub base: Option<(u64, String)>,
 }
 
 fn broken(what: &str) -> io::Error {
@@ -101,21 +114,67 @@ impl Kv {
     /// Opens the store in `dir`, an empty one if there is none.
     pub fn open(dir: &Path) -> io::Result<Kv> {
         fs::create_dir_all(dir)?;
-        let mut kv =
-            Kv { dir: dir.to_owned(), packs: Vec::new(), changed: BTreeMap::new(), next: 1, sequence: 0 };
-        let manifest = match fs::read_to_string(dir.join("manifest")) {
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(kv),
-            other => other?,
-        };
-        for line in manifest.lines() {
-            match line.split_once(' ') {
-                Some(("sequence", v)) => kv.sequence = v.parse().map_err(|_| broken("the manifest"))?,
-                Some(("next", v)) => kv.next = v.parse().map_err(|_| broken("the manifest"))?,
-                Some(("pack", name)) => kv.packs.push(open_pack(dir, name)?),
-                _ => return Err(broken("the manifest")),
+        let mut manifest = read_manifest(dir)?;
+        loop {
+            match Kv::from_manifest(dir, manifest.clone()) {
+                // a writer put the packs together after we read which ones there are
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                    let now = read_manifest(dir)?;
+                    if now == manifest {
+                        return Err(e);
+                    }
+                    manifest = now;
+                }
+                other => return other,
             }
         }
+    }
+
+    fn from_manifest(dir: &Path, manifest: String) -> io::Result<Kv> {
+        let mut kv = Kv {
+            dir: dir.to_owned(),
+            manifest: String::new(),
+            lock: None,
+            packs: Vec::new(),
+            changed: BTreeMap::new(),
+            next: 1,
+            sequence: 0,
+            tiles: None,
+        };
+        let wrong = || broken("the manifest");
+        for line in manifest.lines() {
+            let (what, v) = line.split_once(' ').ok_or_else(wrong)?;
+            match (what, &mut kv.tiles) {
+                ("sequence", _) => kv.sequence = v.parse().map_err(|_| wrong())?,
+                ("next", _) => kv.next = v.parse().map_err(|_| wrong())?,
+                ("tiles", tiles) => {
+                    *tiles = Some(TilesFrom { first_zoom: v.parse().map_err(|_| wrong())?, base: None });
+                }
+                ("base", Some(tiles)) => {
+                    let (fingerprint, path) = v.split_once(' ').ok_or_else(wrong)?;
+                    tiles.base = Some((fingerprint.parse().map_err(|_| wrong())?, path.to_owned()));
+                }
+                ("pack", _) => kv.packs.push(open_pack(dir, v)?),
+                _ => return Err(wrong()),
+            }
+        }
+        kv.manifest = manifest;
         Ok(kv)
+    }
+
+    /// Before the first file is written: two writers would overwrite each other's packs.
+    fn lock(&mut self) -> io::Result<()> {
+        if self.lock.is_some() {
+            return Ok(());
+        }
+        let lock = File::create(self.dir.join("lock"))?;
+        let busy = |why| io::Error::new(io::ErrorKind::ResourceBusy, why);
+        lock.try_lock().map_err(|_| busy("another program writes to this store"))?;
+        if read_manifest(&self.dir)? != self.manifest {
+            return Err(busy("another program wrote to this store since it was opened"));
+        }
+        self.lock = Some(lock);
+        Ok(())
     }
 
     pub fn get(&self, key: Key) -> io::Result<Option<Arc<[u8]>>> {
@@ -171,6 +230,7 @@ impl Kv {
 
     /// Writes what changed. Gives the number of blocks and bytes.
     pub fn commit(&mut self) -> io::Result<(usize, u64)> {
+        self.lock()?;
         let changed = std::mem::take(&mut self.changed);
         let mut writer = PackWriter::create(&self.dir, &mut self.next)?;
         // the first pack hides nothing: a removed block needs no mark
@@ -189,12 +249,14 @@ impl Kv {
 
     /// For the first pack, which is written block by block: a whole country doesn't fit into memory.
     pub fn start_pack(&mut self) -> io::Result<PackWriter> {
+        self.lock()?;
         PackWriter::create(&self.dir, &mut self.next)
     }
 
+    /// The store is there with the next commit.
     pub fn finish_first(&mut self, writer: PackWriter) -> io::Result<()> {
         self.packs = vec![writer.finish(&self.dir)?.0];
-        self.write_manifest()
+        Ok(())
     }
 
     /// Puts all packs into one.
@@ -208,8 +270,14 @@ impl Kv {
         Ok(())
     }
 
-    fn write_manifest(&self) -> io::Result<()> {
+    fn write_manifest(&mut self) -> io::Result<()> {
         let mut text = format!("sequence {}\nnext {}\n", self.sequence, self.next);
+        if let Some(tiles) = &self.tiles {
+            text += &format!("tiles {}\n", tiles.first_zoom);
+            if let Some((fingerprint, path)) = &tiles.base {
+                text += &format!("base {fingerprint} {path}\n");
+            }
+        }
         for pack in &self.packs {
             text += &format!("pack {}\n", pack.name);
         }
@@ -219,6 +287,7 @@ impl Kv {
         file.sync_all()?;
         fs::rename(&new, self.dir.join("manifest"))?;
         File::open(&self.dir)?.sync_all()?;
+        self.manifest = text;
         // packs no manifest names any more (an open reader keeps its own)
         for entry in fs::read_dir(&self.dir)? {
             let name = entry?.file_name().to_string_lossy().into_owned();
@@ -240,6 +309,14 @@ impl Kv {
             }
         }
         sizes
+    }
+}
+
+/// Empty for a new store.
+fn read_manifest(dir: &Path) -> io::Result<String> {
+    match fs::read_to_string(dir.join("manifest")) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(String::new()),
+        other => other,
     }
 }
 
@@ -345,6 +422,19 @@ mod tests {
             assert_eq!(kv.numbers(Section::Objects, 0, u64::MAX), vec![7, 100 + i]);
             assert_eq!(kv.numbers(Section::Objects, 8, 100 + i), vec![100 + i]);
         }
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn only_one_writes() {
+        let dir = dir("lock");
+        let (mut a, mut b) = (Kv::open(&dir).unwrap(), Kv::open(&dir).unwrap());
+        a.commit().unwrap();
+        assert!(b.commit().is_err());
+        drop(a);
+        // the lock is free, but `b` doesn't know what `a` wrote
+        assert!(b.commit().is_err());
+        Kv::open(&dir).unwrap().commit().unwrap();
         fs::remove_dir_all(dir).unwrap();
     }
 

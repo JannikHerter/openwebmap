@@ -134,7 +134,7 @@ pub fn polygons(mut rings: Vec<Path>) -> Vec<Polygon> {
                 && ring_in_ring(ring, &rings[o])
         });
         match around {
-            Some(o) if depth[o].0 % 2 == 0 => {
+            Some(o) if depth[o].0.is_multiple_of(2) => {
                 polygons[depth[o].1].holes.push(ring.clone());
                 depth.push((depth[o].0 + 1, 0));
             }
@@ -412,7 +412,7 @@ pub fn point_on_surface(polygons: &[Polygon]) -> Option<World> {
             }
         }
         crossings.sort_unstable();
-        for pair in crossings.chunks_exact(2) {
+        for pair in crossings.as_chunks::<2>().0 {
             let width = pair[1] - pair[0];
             if best.is_none_or(|(w, _)| width > w) {
                 best = Some((width, world(((pair[0] + pair[1]) / 2, y2 / 2))));

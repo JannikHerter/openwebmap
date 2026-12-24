@@ -27,8 +27,9 @@ Looked at:
   after. A change is drawn as it was and as it is, and only tiles that see a difference are drawn.
 - The first zooms (0–11) are drawn from simplified copies in larger cells, kept up to date the same way.
 - The ocean, the land and the landcover aren't single OSM objects. They come from Protomaps' archive.
-- It is a program for our own machines: files, C code (zstd, libdeflate) and hundreds of MB of memory are
-  fine here. Nothing in a client depends on it.
+- It is a program for our own machines: files and C code (zstd, libdeflate) are fine here, and so is memory
+  (1 GB to build Luxembourg; a large country needs far more until the build is done in parts). Nothing in a client
+  depends on it.
 
 ## Consequences
 - Nothing uses it yet. The monthly update stays as it is until the whole way to the users is there and

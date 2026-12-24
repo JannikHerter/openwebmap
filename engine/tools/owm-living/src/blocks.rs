@@ -59,8 +59,9 @@ pub fn gunzip(data: &[u8]) -> io::Result<Vec<u8>> {
         return Err(broken());
     }
     let mut out = vec![0; size];
-    libdeflater::Decompressor::new().gzip_decompress(data, &mut out).map_err(|_| broken())?;
-    Ok(out)
+    let unpacked = libdeflater::Decompressor::new().gzip_decompress(data, &mut out).map_err(|_| broken())?;
+    // less: there is a second file behind the first one
+    if unpacked == size { Ok(out) } else { Err(broken()) }
 }
 
 /// The strings of a block, each once and sorted. The objects have their numbers.

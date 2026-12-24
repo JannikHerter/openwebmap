@@ -29,7 +29,7 @@ impl Positions {
     }
 }
 
-/// Builds the store in `dir`, which must be empty, from a PBF file. Ways are read in `parts` rounds: more
+/// Builds the store in `dir`, which must be empty, from a PBF file. The caller commits, after `places::build`. Ways are read in `parts` rounds: more
 /// take longer and less memory.
 pub fn build(pbf_file: &Path, dir: &Path, parts: usize) -> io::Result<Kv> {
     build_from(|wanted, each| pbf::read(pbf_file, wanted, each), dir, parts)
@@ -58,7 +58,7 @@ pub fn build_from(
         }
     })?;
     if unsorted {
-        return Err(io::Error::new(io::ErrorKind::InvalidData, "the objects aren't sorted by id"));
+        return Err(not_sorted());
     }
     positions.used = vec![false; positions.ids.len()];
 
@@ -66,6 +66,7 @@ pub fn build_from(
     let mut way_cells: Vec<(i64, Cell)> = Vec::new();
     read(&[Kind::Way], &mut |o| {
         let Object::Way(mut way) = o else { return };
+        unsorted |= way_cells.last().is_some_and(|last| last.0 >= way.id);
         locate(&mut way, &positions);
         for (id, _) in &way.nodes {
             if let Some(at) = positions.find(*id) {
@@ -74,6 +75,9 @@ pub fn build_from(
         }
         way_cells.push((way.id, way_home(&way)));
     })?;
+    if unsorted {
+        return Err(not_sorted());
+    }
 
     // the nodes that are objects of their own: tagged, or in no way
     let mut points: Vec<(Cell, Node)> = tagged.into_iter().map(|n| (node_home(n.pos), n)).collect();
@@ -142,6 +146,10 @@ pub fn build_from(
     kv.sequence = header.sequence;
     kv.finish_first(writer)?;
     Ok(kv)
+}
+
+fn not_sorted() -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, "the objects aren't sorted by id")
 }
 
 fn locate(way: &mut Way, positions: &Positions) {

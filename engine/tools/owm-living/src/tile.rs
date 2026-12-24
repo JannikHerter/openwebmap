@@ -3,7 +3,6 @@
 //! are cut first and simplified after: the other way round, a node moved here could change a
 //! line a hundred tiles away.
 
-use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 use std::io;
 
@@ -241,11 +240,10 @@ fn cut(drawing: &Drawing, tile: TileId) -> Option<Shape> {
 /// The part of an area inside a window.
 ///
 /// `clip_ring` leaves lines along the window's sides that go there and back, and where they are depends on
-/// what the ring does outside of the window. Putting all rings together again removes them.
-fn clip_area<'a>(area: &'a [Polygon], window: &Window, z: u8) -> Cow<'a, [Polygon]> {
-    if area.iter().all(|p| geometry::bounds(&p.outer).is_some_and(|b| window.holds(b))) {
-        return Cow::Borrowed(area);
-    }
+/// what the ring does outside of the window. Putting all rings together again removes them. That is done for an
+/// area that lies in the window too, though it needs no cut: which ring is a hole of which, where rings start, and
+/// lines there and back would otherwise be drawn, and `dirty.rs` relies on only what is filled being drawn.
+fn clip_area(area: &[Polygon], window: &Window, z: u8) -> Vec<Polygon> {
     // only the first zooms' windows are too large for 32 bits
     let shift = 4u32.saturating_sub(z as u32);
     let rings: Vec<Vec<IntPoint<i32>>> = area
@@ -260,7 +258,7 @@ fn clip_area<'a>(area: &'a [Polygon], window: &Window, z: u8) -> Cow<'a, [Polygo
         .filter(|r: &Vec<_>| r.len() >= 3)
         .collect();
     if rings.is_empty() {
-        return Cow::Owned(Vec::new());
+        return Vec::new();
     }
     let back = |ring: Vec<IntPoint<i32>>| -> Path {
         let at = |v: i32, min: i64| (((v as i64) << shift) + min).clamp(0, u32::MAX as i64) as u32;
@@ -274,7 +272,7 @@ fn clip_area<'a>(area: &'a [Polygon], window: &Window, z: u8) -> Cow<'a, [Polygo
         let mut rings = shape.into_iter().map(back);
         Some(Polygon { outer: rings.next()?, holes: rings.collect() })
     });
-    Cow::Owned(polygons.collect())
+    polygons.collect()
 }
 
 fn run_step(step: Step, layer: Layer, z: u8, mut items: Vec<Item>) -> Vec<Item> {

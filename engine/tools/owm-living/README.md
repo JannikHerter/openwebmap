@@ -8,7 +8,7 @@ Nothing in production uses it yet.
 cd engine && cargo build --release -p owm-living
 
 owm-living build luxembourg.osm.pbf store        # a new store out of an extract
-owm-living tiles store base.pmtiles              # all its map tiles; base: a Protomaps archive, for ocean and landcover
+owm-living tiles store base.pmtiles              # all its map tiles; base: a Protomaps archive, for ocean and landcover (it has to stay there)
 owm-living apply store 4927.osc.gz 4928.osc.gz   # takes changes, and redraws the tiles that differ
 owm-living compare store other-store             # equal, byte by byte?
 owm-living export store map.pmtiles 5.7,49.4,6.6,50.2
