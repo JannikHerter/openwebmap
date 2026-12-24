@@ -373,7 +373,7 @@ def trips_not_by_bus(z):
 
 def cell(line, col):
     """One field of a line of a CSV, without parsing the rest of the line where that is safe."""
-    cells = line.split(b",", col + 1)
+    cells = line.rstrip(b"\r\n").split(b",", col + 1)
     if len(cells) > col:
         v = cells[col]
         if len(v) > 1 and v[:1] == b'"' == v[-1:]:
@@ -513,6 +513,7 @@ def filter_rows(src, dst, keep_trip, route_of=None, headsigns=None, calls_of=(),
     rows = kept = 0
     for line in src:
         rows += 1
+        r = None
         if col == 0 and not line.startswith(b'"'):  # the usual layout: no CSV parsing
             tid = line.split(b",", 1)[0].decode("utf-8")
         else:
@@ -526,9 +527,10 @@ def filter_rows(src, dst, keep_trip, route_of=None, headsigns=None, calls_of=(),
                 r[head.index("route_id")] = route_of[tid]
                 line = csv_line(r, line)
             if sign is not None:
-                r = fields(line)
-                if len(r) > sign and is_code(r[sign]):
-                    codes.append(r[sign])
+                headsign = cell(line, sign) if r is None else r[sign] if len(r) > sign else None
+                if headsign and is_code(headsign):
+                    codes.append(headsign)
+                    r = r or fields(line)
                     r[sign] = ""
                     line = csv_line(r, line)
             dst.write(line)
@@ -693,7 +695,8 @@ def prepare(feed, out, first_day=None, days=None, drop_agencies=(), only_agencie
                     src = io.BufferedReader(raw, 1 << 20)
                     # (MOTIS trims the trip id of a frequencies row, of the others not)
                     trimmed = name == "frequencies.txt"
-                    codes = [] if name == "trips.txt" and not headsigns else None
+                    # SNCF's numbers are the trains' names: better as a headsign than nowhere
+                    codes = [] if name == "trips.txt" and not headsigns and rail_class != "sncf" else None
                     rows, kept = filter_rows(
                         src, dst, lambda t: keep is None or (trim(t) if trimmed else t) in keep,
                         moved if name == "trips.txt" else None, headsigns if name == "trips.txt" else None,

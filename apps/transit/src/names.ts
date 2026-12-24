@@ -1,12 +1,18 @@
-/** SNCF's codes for the lines of its long-distance trains: "601A", in Switzerland's file "IC190A" too. */
-const LINE_CODE = /^(?:IC)?\d{3}[A-Z]$/;
+/**
+ * SNCF's names for the lines of its long-distance trains: "601A", in Switzerland's file "IC190A" too,
+ * and "INCONNU" (unknown) for some night trains.
+ */
+const LINE_CODE = /^(?:(?:IC)?\d{3}[A-Z]|INCONNU)$/;
 const CLASS: Record<string, string> = {
   HIGHSPEED_RAIL: "TGV",
   LONG_DISTANCE: "IC",
   NIGHT_RAIL: "IC",
 };
-/** SNCF's stop ids name the product. These two aren't TGVs for passengers. */
-const PRODUCT = /StopPoint:OCE(ICE|OUIGO)-/;
+/**
+ * SNCF's stop ids name the product: these aren't TGVs or Intercités for passengers. "Train" is Ouigo's
+ * slower one (Paris to Nantes, Rennes, Bordeaux and Brussels).
+ */
+const PRODUCT = /StopPoint:OCE(ICE|OUIGO|Train)-/;
 
 export interface Named {
   mode: string;
@@ -27,7 +33,8 @@ export function nameTrains(rows: Iterable<Named>): void {
   for (const row of rows) {
     const number = row.tripShortName?.match(/^0*([1-9]\d*)$/)?.[1];
     const stopId = (row.from ?? row.place)?.stopId;
-    const cls = CLASS[row.mode] && (stopId?.match(PRODUCT)?.[1] ?? CLASS[row.mode]);
+    const product = stopId?.match(PRODUCT)?.[1]?.replace("Train", "OUIGO");
+    const cls = CLASS[row.mode] && (product ?? CLASS[row.mode]);
     if (cls && number && LINE_CODE.test(row.displayName ?? ""))
       row.displayName = `${cls} ${number}`;
   }

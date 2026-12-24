@@ -13,6 +13,7 @@ describe("nameTrains", () => {
     expect(named("LONG_DISTANCE", "180A", "004663")).toBe("IC 4663");
     expect(named("LONG_DISTANCE", "IC190A", "4302")).toBe("IC 4302"); // Switzerland's file
     expect(named("NIGHT_RAIL", "410B", "3731")).toBe("IC 3731");
+    expect(named("NIGHT_RAIL", "INCONNU", "5741")).toBe("IC 5741");
   });
 
   it("says ICE and Ouigo where SNCF's stop ids do", () => {
@@ -21,12 +22,14 @@ describe("nameTrains", () => {
     const rows = [
       { ...train, from: at("ICE") },
       { ...train, place: at("OUIGO") },
+      { ...train, mode: "LONG_DISTANCE", place: at("Train") },
       { ...train, place: at("TGV INOUI") },
       { ...train, place: at("Lyria") },
     ];
     nameTrains(rows);
     expect(rows.map((r) => r.displayName)).toEqual([
       "ICE 9551",
+      "OUIGO 9551",
       "OUIGO 9551",
       "TGV 9551",
       "TGV 9551",
@@ -38,6 +41,7 @@ describe("nameTrains", () => {
       ["REGIONAL_RAIL", "K200", "96207"], // the region's name for the line
       ["REGIONAL_RAIL", "601A", "6607"],
       ["BUS", "101A", "5802"],
+      ["COACH", "INCONNU", "60417"],
       ["HIGHSPEED_RAIL", "601A", ""], // no number to show
       ["HIGHSPEED_RAIL", "601A", "A12"],
       ["HIGHSPEED_RAIL", "43", "000104"], // DELFI's: the apps show "ICE 104"

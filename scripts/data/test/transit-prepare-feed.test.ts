@@ -651,7 +651,11 @@ describe("transit-prepare-feed.py", () => {
     const trips = `route_id,service_id,trip_id,trip_headsign\nr1,now,t1,105241\nr2,now,t3,${headsign}\n`;
     const log = run(feed({ ...FILES, "trips.txt": trips }), "--rail-class", railClass);
     expect(out("trips.txt")).toBe(
-      renamed ? trips.replace("trip_headsign", "trip_short_name") : trips.replace("105241", ""),
+      renamed
+        ? trips.replace("trip_headsign", "trip_short_name")
+        : railClass === "sncf"
+          ? trips
+          : trips.replace("105241", ""),
     );
     expect(log.includes("trip_headsign stays")).toBe(railClass === "sncf" && !renamed);
   });
