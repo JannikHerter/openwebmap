@@ -327,10 +327,11 @@ export function StreetViewer({
     return () => request.current?.abort();
   }, [lngLat, selected, load]);
 
-  // a phone's bottom sheet goes down while the viewer is open: the map shows where one is
+  // a phone's bottom sheet goes down while the viewer is open: the map shows where one is.
+  // Was it down before (for a question about a sign), it stays there.
   const setSheet = useContext(SheetExpanded);
   useEffect(() => {
-    if (!isMobile()) return;
+    if (!isMobile() || document.querySelector(".panel.collapsed")) return;
     setSheet(false);
     return () => setSheet(true);
   }, [setSheet]);

@@ -10,6 +10,7 @@ import {
   type Routes,
   screen,
   waitFor,
+  within,
 } from "../test/app.tsx";
 import { catchDownloads } from "../test/downloads.ts";
 
@@ -145,8 +146,14 @@ test("on a phone a tapped sign puts a place's sheet down, but keeps the cards at
     expect(card().textContent).toContain("Hauptstraße");
     return app.$(".panel.collapsed") !== null;
   };
-  expect(await collapsed("/?place=6.1,50.7&name=Test")).toBe(true);
   expect(await collapsed(HERE)).toBe(false);
+  expect(await collapsed("/?place=6.1,50.7&name=Test")).toBe(true);
+  // the sign's street photos leave it down too
+  await click(within(card()).getByRole("button", { name: "Street photos" }));
+  const viewer = await screen.findByRole("dialog", { name: "Street photos" });
+  await click(within(viewer).getByRole("button", { name: "Close" }));
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Street photos" })).toBeNull());
+  expect(document.querySelector(".panel.collapsed")).not.toBeNull();
 });
 
 test("the start card goes away, the dots stay", async () => {
