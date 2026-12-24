@@ -5,6 +5,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { type Clock, corridor, Engine, Lookups } from "../src/engine.ts";
 import type { Dish, Fact } from "../src/facts.ts";
 import { Reader } from "../src/model/reader.ts";
+import { brandsOf, markNamesakes } from "../src/places.ts";
 import { createApp } from "../src/server.ts";
 import { Store } from "../src/store.ts";
 import { spansOf } from "../src/time.ts";
@@ -282,10 +283,134 @@ describe("answers come from stored facts only", () => {
     expect(where.distance(10, 48.402)).toBeCloseTo(222, 0);
   });
 
+  it("counts a wish that isn't a must only for the order", () => {
+    const price = { max: 15, of: "main" as const };
+    expect(ask({ price }).fits).toEqual([]);
+    expect(ask({ price: { ...price, optional: true } }).fits).toHaveLength(restaurants);
+    expect(ask({ time: { day: "mo", at: "12:00", optional: true } }).fits).toContain("Linde");
+  });
+
+  it("proves a no as well as a yes", () => {
+    // a mapper says that the café has a changing table, of the others nobody says a word
+    const cafes = ask({
+      find: ["amenity=cafe"],
+      traits: [{ id: "changingTable", not: true }],
+    });
+    expect(cafes.fits).toEqual([]);
+    expect(cafes.checksOf("Café Rad")).toMatchObject([{ verdict: "no" }]);
+    expect(cafes.checksOf("Café Zu")).toMatchObject([{ verdict: "unknown" }]);
+    // what is usually so proves nothing
+    const free = ask({ find: ["leisure=playground"], traits: [{ id: "free", not: true }] });
+    expect(free.checksOf("Spielplatz")).toMatchObject([{ verdict: "unknown" }]);
+  });
+
+  it("leaves out kinds, cuisines and names nobody wants", () => {
+    const find = ["amenity=restaurant", "amenity=cafe"];
+    expect(ask({ find, not: { find: ["amenity=cafe"] } }).looked).toBe(restaurants);
+    const named = ask({ not: { names: ["Linde"] } });
+    expect([...named.fits, ...named.closest]).not.toContain("Linde");
+    // nobody says what they cook, so nobody knows
+    const { fits, checksOf } = ask({ not: { cuisine: ["pizza"] } });
+    expect(fits).toEqual([]);
+    expect(checksOf("Krone")).toEqual([
+      { wish: { type: "cuisine", cuisine: ["pizza"], not: true }, verdict: "unknown" },
+    ]);
+  });
+
+  it("calls a place no chain only as probable, and not if others share its name", () => {
+    const shops = new Store(":memory:", true);
+    shops.setMeta("area", "[9.9,48.3,10.1,48.5]");
+    const places = [
+      ["Staib", {}],
+      ["Staib", {}],
+      ["Staib", {}],
+      ["Brot & Zeit", {}],
+      ["Kamps", { brand: "Kamps" }],
+    ].map(([name, tags], i) => ({
+      id: `n${i}`,
+      lon: 10,
+      lat: 48.4 + i / 1000,
+      tags: { name, shop: "bakery", ...(tags as object) } as Record<string, string>,
+    }));
+    markNamesakes(places);
+    for (const p of places) shops.add(p);
+    const { stops } = new Engine(shops).answer(
+      {
+        query: {
+          stops: [{ find: ["shop=bakery"], traits: [{ id: "independent" }], nearby: [] }],
+          where: { kind: "map" },
+          notUnderstood: [],
+        },
+        around: [10, 48.4],
+      },
+      clock,
+    );
+    expect(stops[0]?.fits.map((p) => [p.name, p.checks[0]?.likely])).toEqual([
+      ["Brot & Zeit", "noBrand"],
+    ]);
+    expect(stops[0]?.closest.map((p) => p.checks[0]?.verdict).sort()).toEqual([
+      "no",
+      "unknown",
+      "unknown",
+      "unknown",
+    ]);
+    shops.close();
+  });
+
+  it("looks for each stop where it was asked for, and only nearer if somebody wants that", () => {
+    const stop = { find: ["leisure=playground"], traits: [], nearby: [] };
+    const answer = engine.answer(
+      {
+        query: { stops: [stop, stop], where: { kind: "map" }, notUnderstood: [] },
+        around: [10, 48.4],
+        radiusM: 600,
+        looks: [null, { around: [10, 48.4 + 1500 / 111_000], radiusM: 600 }],
+      },
+      clock,
+    );
+    expect(answer.stops.map((s) => s.fits.map((p) => p.name))).toEqual([
+      ["Spielplatz"],
+      ["Spielplatz weit"],
+    ]);
+    const find = ["leisure=playground"];
+    expect(ask({ find }).fits).toEqual(["Spielplatz", "Spielplatz weit"]);
+    expect(ask({ find }, { nearerThanM: 451 }).fits).toEqual(["Spielplatz"]);
+    expect(ask({ find }, { nearerThanM: 449 }).fits).toEqual([]);
+  });
+
+  it("finds a short name only as a word of its own", () => {
+    expect(ask({ name: "Alt" }).fits).toEqual(["Alt"]);
+    expect(ask({ name: "Inde" }).fits).toEqual([]);
+  });
+
   it("says when it has no facts for a place at all", () => {
     expect(ask({}, { around: [13.4, 52.5] }).outside).toBe(true);
     expect(ask({}).outside).toBeUndefined();
   });
+});
+
+it("learns what the chains are called", () => {
+  const shops = (brand: string, n: number, name = brand, shop = "supermarket") =>
+    Array.from({ length: n }, (_, i) => ({
+      id: `n${i}`,
+      lon: 10,
+      lat: 48,
+      tags: { brand, name, shop },
+    }));
+  expect(
+    brandsOf([
+      ...shops("Aldi Süd", 4),
+      ...shops("REWE", 3, "REWE City"),
+      ...shops("Seldom", 2),
+      ...shops("dm", 5, "dm", "chemist"),
+    ]),
+  ).toEqual([
+    { words: "aldi sud", name: "Aldi Süd", find: ["shop=supermarket"] },
+    { words: "aldi", name: "Aldi", find: ["shop=supermarket"] },
+    { words: "rewe", name: "REWE", find: ["shop=supermarket"] },
+    { words: "rewe city", name: "REWE City", find: ["shop=supermarket"] },
+    { words: "dm", name: "dm", find: ["shop=chemist"] },
+  ]);
 });
 
 describe("when a question means", () => {

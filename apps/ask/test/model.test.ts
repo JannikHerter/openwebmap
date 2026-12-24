@@ -23,6 +23,25 @@ describe("a query from outside", () => {
     expect(readQuery(QUERY)).toEqual(QUERY);
     expect(readQuery({ ...QUERY, extra: "x" })).toEqual(QUERY);
     const stop = QUERY.stops[0];
+    const full = {
+      stops: [
+        {
+          ...stop,
+          traits: [{ id: "dogs", not: true }],
+          not: { find: ["tourism=gallery"], cuisine: ["pizza"], names: ["Starbucks"] },
+          price: { max: 15, of: "main", optional: true },
+          time: { day: "su", optional: true },
+          where: { kind: "place", text: "Blaubeuren" },
+        },
+      ],
+      where: { kind: "reach", mode: "transit", withinMin: 90, from: "Ulm" },
+      than: "closer",
+      back: "19:00",
+      notUnderstood: [],
+    };
+    expect(readQuery(full)).toEqual(full);
+    expect(readQuery({ ...full, than: "better" })).toBeUndefined();
+    expect(readQuery({ ...full, where: { ...full.where, withinMin: 9999 } })).toBeUndefined();
     const bad = (change: object) => readQuery({ ...QUERY, stops: [{ ...stop, ...change }] });
     expect(bad({ find: ["amenity=restaurant; DROP TABLE place"] })).toBeUndefined();
     expect(bad({ find: ["name=Anna"] })).toBeUndefined();
