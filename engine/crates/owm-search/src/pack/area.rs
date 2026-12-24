@@ -127,6 +127,8 @@ pub struct Header {
     pub points: Link,
     /// every word there is ([`vocabulary`]), for words with typos
     pub words: Link,
+    /// what the streets in the sheets begin with ([`Starts`])
+    pub starts: Link,
     /// the sheets with the area's houses, and the box of each
     pub sheets: Vec<(u32, [i32; 4])>,
     /// words that too many places have: only the best known of them are listed
@@ -147,6 +149,7 @@ impl Header {
         };
         let points = link(&mut r)?;
         let words = link(&mut r)?;
+        let starts = link(&mut r)?;
         let mut buckets: Vec<Bucket> = Vec::new();
         let mut first_id = area.first_id;
         for _ in 0..r.count()? {
@@ -177,7 +180,17 @@ impl Header {
             countries.push((country, from_corner(&mut r, 0)?, from_corner(&mut r, 1)?));
         }
         let addresses = addresses(&mut r, shared)?;
-        Some(Header { first_id: area.first_id, addresses, buckets, points, words, sheets, common, countries })
+        Some(Header {
+            first_id: area.first_id,
+            addresses,
+            buckets,
+            points,
+            words,
+            starts,
+            sheets,
+            common,
+            countries,
+        })
     }
 
     /// The blocks that have the word, or with `prefix` words that start with it.
@@ -205,6 +218,78 @@ impl Header {
 
     pub fn places(&self, bytes: &[u8], shared: &Shared) -> Option<Vec<Place>> {
         places(&mut Reader(bytes), shared, self.first_id, &self.addresses)
+    }
+}
+
+/// What the words of the streets in each sheet of houses begin with, and about how high their
+/// house numbers go: which sheets may have "315, Be".
+#[derive(Debug, Default)]
+pub struct Starts {
+    /// the first two letters of words
+    list: Vec<String>,
+    /// per street: its sheet, `height` of its highest number, its words in `of`
+    streets: Vec<(u32, u8, std::ops::Range<usize>)>,
+    of: Vec<u32>,
+}
+
+/// How many letters of a word `Starts` knows.
+const START: usize = 2;
+
+/// A house number, higher ones with less detail: 1 to 16, then eight steps up to its double.
+pub fn height(number: &str) -> u8 {
+    let digits = number.bytes().take_while(u8::is_ascii_digit).take(6);
+    let n = digits.fold(0u32, |n, d| n * 10 + (d - b'0') as u32);
+    match n {
+        0..16 => n as u8,
+        _ => ((n.ilog2() - 2) * 8 + (n >> (n.ilog2() - 3) & 7)) as u8,
+    }
+}
+
+impl Starts {
+    pub fn parse(bytes: &[u8], sheets: usize) -> Option<Starts> {
+        let mut r = Reader(bytes);
+        let mut out = Starts::default();
+        for _ in 0..r.count()? {
+            out.list.push(string(&mut r)?);
+        }
+        for sheet in 0..sheets {
+            for _ in 0..r.count()? {
+                let height = r.count()?.try_into().ok()?;
+                let from = out.of.len();
+                for _ in 0..r.count()? {
+                    let i = r.count()?;
+                    out.list.get(i)?;
+                    out.of.push(i as u32);
+                }
+                out.streets.push((sheet as u32, height, from..out.of.len()));
+            }
+        }
+        Some(out)
+    }
+
+    /// Per sheet whether a street in it may have all the words (each in one of its forms) and so
+    /// high a number: `Some(true)`, or `Some(false)` if it needs a word of `other` to be elsewhere.
+    pub fn sheets(&self, forms: &[super::Form], height: u8, other: u32) -> Vec<Option<bool>> {
+        let bit = |i: usize| 1u32 << (i % 32);
+        let all = forms.iter().fold(0, |all, f| all | bit(f.0));
+        let fits = |start: &String| {
+            let own = forms.iter().filter(|(_, word, prefix)| {
+                let typed = word.char_indices().nth(START).map_or(*word, |(end, _)| &word[..end]);
+                typed == start || *prefix && start.starts_with(typed)
+            });
+            own.fold(0, |all, f| all | bit(f.0))
+        };
+        let words: Vec<u32> = self.list.iter().map(fits).collect();
+        let mut out = Vec::new();
+        for (sheet, highest, of) in &self.streets {
+            let named = self.of[of.clone()].iter().fold(0, |named, i| named | words[*i as usize]);
+            out.resize(out.len().max(*sheet as usize + 1), None);
+            if named != 0 && named | other | !all == u32::MAX && *highest >= height {
+                let best = &mut out[*sheet as usize];
+                *best = Some(best.unwrap_or(false) || named == all);
+            }
+        }
+        out
     }
 }
 
@@ -277,6 +362,7 @@ pub mod write {
     pub struct Parts<'a> {
         pub points: Link,
         pub words: Link,
+        pub starts: Link,
         /// first word, block, primary places
         pub buckets: &'a [(String, Link, u32)],
         pub first_sheet: u32,
@@ -296,6 +382,7 @@ pub mod write {
         };
         link(&mut out, &p.points);
         link(&mut out, &p.words);
+        link(&mut out, &p.starts);
         put_varint(&mut out, p.buckets.len() as u64);
         let mut last = "";
         for (from, l, primary) in p.buckets {
@@ -335,6 +422,39 @@ pub mod write {
         let shared = same.map(|(a, _)| a.len_utf8()).sum();
         put_varint(out, shared as u64);
         put_string(out, &word[shared..]);
+    }
+
+    /// The streets of each sheet: the words of its names, its highest number ([`Starts`]).
+    pub fn starts(sheets: &[Vec<(Vec<String>, u8)>]) -> Vec<u8> {
+        let begin = |w: &String| w.chars().take(START).collect::<String>();
+        let mut counts: std::collections::BTreeMap<String, u32> = Default::default();
+        for w in sheets.iter().flatten().flat_map(|s| &s.0) {
+            *counts.entry(begin(w)).or_default() += 1;
+        }
+        // (the most frequent first: small numbers)
+        let mut list: Vec<(u32, String)> = counts.into_iter().map(|(w, n)| (n, w)).collect();
+        list.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+        let numbers: std::collections::HashMap<&str, usize> =
+            list.iter().enumerate().map(|(i, w)| (w.1.as_str(), i)).collect();
+        let mut out = Vec::new();
+        put_varint(&mut out, list.len() as u64);
+        for (_, w) in &list {
+            put_string(&mut out, w);
+        }
+        for streets in sheets {
+            put_varint(&mut out, streets.len() as u64);
+            for (words, height) in streets {
+                let mut own: Vec<usize> = words.iter().map(|w| numbers[begin(w).as_str()]).collect();
+                own.sort_unstable();
+                own.dedup();
+                put_varint(&mut out, *height as u64);
+                put_varint(&mut out, own.len() as u64);
+                for i in own {
+                    put_varint(&mut out, i as u64);
+                }
+            }
+        }
+        out
     }
 
     /// Sorted words, each once.

@@ -10,7 +10,7 @@ use crate::context::Context;
 use openwebmap_geocoder::engine::Engine;
 use owm_search::model::{self, Doc, House, Info, Meta, Names, tile};
 use owm_search::pack::VERSION;
-use owm_search::pack::area::{Area, REACH, tag_word, write as area_write};
+use owm_search::pack::area::{Area, REACH, height, tag_word, write as area_write};
 use owm_search::pack::houses::IN_SHEET;
 use owm_search::pack::houses::write::{SourceHouse, SourceStreet, sheet};
 use owm_search::pack::place::write::{FullAddress, Source, Table, put_places, put_string};
@@ -454,11 +454,12 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
     };
     let (mut raw, mut n_houses) = (0u64, 0u64);
     let mut n_sheets = 0u32;
-    let mut area_sheets: Vec<(u32, Vec<[i32; 4]>)> = Vec::new();
+    let mut area_sheets: Vec<Sheets> = Vec::new();
     let mut firsts: HashMap<u32, u64> = HashMap::new();
     for p in &plans {
         let first_sheet = n_sheets;
         let mut boxes = Vec::new();
+        let mut starts = Vec::new();
         // the streets, near ones together (as the points are)
         let streets: Vec<Street> = points[p.cell.range.clone()]
             .iter()
@@ -482,6 +483,7 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
                     b = [b[0].min(lon), b[1].min(lat), b[2].max(lon), b[3].max(lat)];
                 }
                 boxes.push(b);
+                starts.push(list.iter().map(beginning).collect());
             }
             Ok(number)
         };
@@ -531,7 +533,7 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
             }
             at += 1;
         }
-        area_sheets.push((first_sheet, boxes));
+        area_sheets.push(Sheets { first: first_sheet, boxes, starts });
     }
     input.houses = firsts;
     sections.push(("houses", raw, n_sheets as u64 * owm_store::SHEET as u64));
@@ -544,7 +546,7 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
     area_write::put_all(&mut area_list, all, !plans.is_empty());
     let mut address_words: BTreeMap<String, (u32, Vec<(u32, u32)>)> = BTreeMap::new();
     let (mut raw, mut stored, mut head) = (0u64, 0u64, 0u64);
-    let mut parts_of = [0u64; 3];
+    let mut parts_of = [0u64; 4];
     let mut reaches = Vec::new();
     in_order(
         plans.len(),
@@ -578,6 +580,7 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
     sections.push(("  top", 0, parts_of[0]));
     sections.push(("  points", 0, parts_of[1]));
     sections.push(("  word lists", 0, parts_of[2]));
+    sections.push(("  street starts", 0, parts_of[3]));
     log("areas written");
 
     // the tree
@@ -817,6 +820,19 @@ impl Street {
     }
 }
 
+/// The words of a street and how high its numbers go, for `area::Starts`.
+fn beginning(s: &SourceStreet) -> (Vec<String>, u8) {
+    let words = s.place.info.n.values().flat_map(|n| text::words(n)).collect();
+    (words, s.houses.iter().map(|h| height(&text::norm_housenumber(&h.house.number))).max().unwrap_or(0))
+}
+
+/// The sheets of an area's houses: the number of the first, the box of each, its streets.
+struct Sheets {
+    first: u32,
+    boxes: Vec<[i32; 4]>,
+    starts: Vec<Vec<(Vec<String>, u8)>>,
+}
+
 /// Set for the count of a word that only is in the names of streets.
 const STREET: u32 = 1 << 31;
 
@@ -972,7 +988,7 @@ fn write_area(
     input: &Input,
     all_words: &[String],
     p: &Plan,
-    (first_sheet, boxes): &(u32, Vec<[i32; 4]>),
+    sheets: &Sheets,
     points: &[At],
     importance: &[f32],
     shared: &Shared,
@@ -1055,7 +1071,7 @@ fn write_area(
         header: Link::default(),
         top: top_link,
     };
-    let corners = boxes.iter().flat_map(|b| [(b[0], b[1]), (b[2], b[3])]);
+    let corners = sheets.boxes.iter().flat_map(|b| [(b[0], b[1]), (b[2], b[3])]);
     let further = members.iter().flat_map(|i| &sources[i].info.pts);
     let further = further.map(|p| (model::enc_coord(p[0] as f64), model::enc_coord(p[1] as f64)));
     for (lon, lat) in corners.chain(further) {
@@ -1096,14 +1112,19 @@ fn write_area(
     raw += bytes.len() as u64;
     let own_words = packer.pack(&bytes);
     let words_link = Link { at: 0, len: own_words.len() as u32, crc: owm_store::crc32(&own_words) };
+    let bytes = area_write::starts(&sheets.starts);
+    raw += bytes.len() as u64;
+    let starts = packer.pack(&bytes);
+    let starts_link = Link { at: 0, len: starts.len() as u32, crc: owm_store::crc32(&starts) };
     let header = area_write::header(
         &area,
         &area_write::Parts {
             points: points_link,
             words: words_link,
+            starts: starts_link,
             buckets: &buckets,
-            first_sheet: *first_sheet,
-            sheets: boxes,
+            first_sheet: sheets.first,
+            sheets: &sheets.boxes,
             common: &p.common,
             countries: &at_border,
             addresses: &table,
@@ -1117,7 +1138,7 @@ fn write_area(
     Written {
         area,
         header,
-        blocks: [top, where_, own_words].into_iter().chain(blocks).collect(),
+        blocks: [top, where_, own_words, starts].into_iter().chain(blocks).collect(),
         raw,
         words: list,
     }

@@ -78,6 +78,8 @@ pub struct Ask<'a> {
     pub one_in_name: bool,
     /// only streets with house numbers, and the hidden ones too. Else no hidden ones.
     pub streets: bool,
+    /// the house number typed with them ("": none). Only a hint where to look first.
+    pub number: &'a str,
     pub filter: &'a Filter,
     pub country: Option<&'a str>,
     pub cells: Option<Cells>,
