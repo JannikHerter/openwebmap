@@ -21,6 +21,7 @@ export function nameTrains(rows: Iterable<Named>): void {
   for (const row of rows) {
     const cls = CLASS[row.mode];
     const number = row.tripShortName?.match(/^0*([1-9]\d*)$/)?.[1];
-    if (cls && number && LINE_CODE.test(row.displayName ?? "")) row.displayName = `${cls} ${number}`;
+    if (cls && number && LINE_CODE.test(row.displayName ?? ""))
+      row.displayName = `${cls} ${number}`;
   }
 }
