@@ -146,7 +146,9 @@ export class Rules {
       const free = truth.edge(key).speedKph;
       const live = speeds(router?.graph.byKey.get(key) as { id: number });
       const right = live !== undefined && live < free * 0.75;
-      const since = right ? now : (this.freed.get(key) ?? now);
+      // a round without a value frees the road until the next one: the feed's doing
+      const gap = now - (feeds.gaps.get(key) ?? 0) < 4 * MIN;
+      const since = right || gap ? now : (this.freed.get(key) ?? now);
       this.freed.set(key, since);
       this.check(
         "jam-is-in-the-router",
@@ -327,12 +329,5 @@ export class Rules {
         () => `${url}: ${hasty} of ${times.length} requests came within 50 s of the one before`,
       );
     }
-    for (const [name, busiest] of world.busiestMinute)
-      this.check(
-        "no-request-storm",
-        busiest <= 90,
-        name,
-        () => `${name} sent ${busiest} requests in one minute`,
-      );
   }
 }

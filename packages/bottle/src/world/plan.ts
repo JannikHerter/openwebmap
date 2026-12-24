@@ -134,6 +134,9 @@ export function fromLocal(wall: number): number {
 }
 /** The wall clock at a time, written as if it were UTC. */
 export const toLocal = (utc: number) => utc + cetOffset(utc);
+/** Out of the hour that the clocks show twice: a feed that writes "02:40" can't say which. */
+const clear = (utc: number) =>
+  [utc - HOUR, utc + HOUR].some((other) => toLocal(other) === toLocal(utc)) ? utc + 2 * HOUR : utc;
 
 const STARTS: Array<[weight: number, iso: string, why: string]> = [
   [5, "2026-11-10T05:00:00Z", "an ordinary Tuesday"],
@@ -310,8 +313,8 @@ function closure(id: string, r: Random, roads: Stretches, start: number): Closur
   const windows: Closure["windows"] = [];
   if (form === "span" || form === "none") {
     // to the minute, as the feeds write them
-    const from = minute(start + r.between(-12, 20) * HOUR);
-    const to = minute(from + r.latency(4 * HOUR, 0.9));
+    const from = clear(minute(start + r.between(-12, 20) * HOUR));
+    const to = clear(minute(from + r.latency(4 * HOUR, 0.9)));
     windows.push([from, form === "none" && publisher === "ndw" ? null : to]);
   } else {
     const [open, shut] = r.pick([

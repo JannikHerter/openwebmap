@@ -176,7 +176,7 @@ export class Planner extends Person {
       !over || said || now - this.calm() < KNOWN_MS,
       this.name,
       () =>
-        `${this.name} plans for ${when} and is led over ${rules.road((over as Way["edges"][number]).edge.key)}, announced to be closed then, without a word`,
+        `${this.name} plans for ${when} and is led over ${rules.road((over as Way["edges"][number]).edge.key)}, announced to be closed then, without a word: ${phone.text().slice(-700)}`,
     );
   }
 }
@@ -328,7 +328,8 @@ export class Driver extends Person {
     if (!shape || shape === this.shape) return;
     const way = this.wayOf(shape.map(spotOf));
     const here = project(way.line, this.spot);
-    if (here.distanceM > 40) return;
+    // before the drive one walks to the car, and drives it to the first road
+    if (here.distanceM > (this.driveBegan ? 40 : 500)) return;
     this.shape = shape;
     this.way = way;
     this.alongM = here.along * way.lengthM;

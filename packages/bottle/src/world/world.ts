@@ -22,6 +22,8 @@ import { Truth } from "./truth.ts";
 
 const MIN = 60_000;
 export const SITE = "openwebmap.org";
+/** More requests of one page in a minute than any use of it needs. */
+const STORM = 60;
 const TAR = "/bottle/valhalla/traffic.tar";
 const TILES = "/bottle/valhalla/valhalla_tiles.tar";
 
@@ -90,10 +92,9 @@ export class World {
   traffic: SimProcess | undefined;
   /** When each address of a feed was asked. */
   readonly asked = new Map<string, number[]>();
-  readonly busiestMinute = new Map<string, number>();
   /** Restarts and new graphs so far. */
   upheavals = 0;
-  private readonly minutes = new Map<string, { minute: number; n: number }>();
+  private readonly minutes = new Map<string, { minute: number; paths: string[] }>();
   /** The end of the last trouble by what it touches; "" = the services themselves. */
   private readonly calm = new Map<Host | "", number>();
   private readonly dir: string;
@@ -443,11 +444,21 @@ export class World {
   private seen(request: WireRequest, answer: WireResponse | NetworkError): void {
     const minute = Math.floor(this.kernel.now / MIN);
     const last = this.minutes.get(request.from);
-    const n = last?.minute === minute ? last.n + 1 : 1;
-    this.minutes.set(request.from, { minute, n });
-    // the service reads all its feeds and matches them: only people's pages and the gateway count
+    const paths = last?.minute === minute ? last.paths : [];
+    this.minutes.set(request.from, { minute, paths });
+    paths.push(new URL(request.url).pathname);
+    // the service reads all its feeds and matches them: only people's pages count
     if (/^[tpw]\d/.test(request.from))
-      this.busiestMinute.set(request.from, Math.max(n, this.busiestMinute.get(request.from) ?? 0));
+      this.rules.check(
+        "no-request-storm",
+        paths.length <= STORM,
+        `${request.from}|${minute}`,
+        () => {
+          const count = (path: string) => paths.filter((other) => other === path).length;
+          const all = [...new Set(paths)].map((path) => `${count(path)} × ${path}`);
+          return `${request.from} sends more than ${STORM} requests in one minute: ${all.join(", ")}`;
+        },
+      );
     if (!/^[tpw]\d/.test(request.from) || answer instanceof NetworkError) return;
     const { pathname } = new URL(request.url);
     if (answer.status < 400 || answer.status >= 500) return;

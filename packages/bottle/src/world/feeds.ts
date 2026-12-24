@@ -80,6 +80,9 @@ export class Feeds {
       }
   }
 
+  /** By edge: when a feed last had no usable value for its road. */
+  readonly gaps = new Map<string, number>();
+
   /** By edge: the share of its free speed that a sensor says is driven there at a time. */
   slowed(at: number): Map<string, number> {
     const out = new Map<string, number>();
@@ -269,10 +272,12 @@ export class Feeds {
     const values = this.loops.map((site) => {
       const at = this.measuredAt(site, now);
       const key = (site.edges[0] as Edge).key;
+      let silent = 0;
       const lanes = [0, 1].map((lane) => {
         const r = this.noise.fork(`${site.id}|${lane}|${at}`);
         // nobody passed, or the loop is broken
         const nothing = site.dead === "nodata" || r.chance(0.04);
+        if (nothing && ++silent === 2) this.gaps.set(key, now);
         const speed =
           site.dead === "stuck" ? 9 : this.truth.speed(key, at) * site.bias * r.between(0.95, 1.05);
         return `<measuredValue index="${2 * lane + 1}"><measuredValue><basicData xsi:type="TrafficFlow"><vehicleFlow><vehicleFlowRate>${nothing ? 0 : 720}</vehicleFlowRate></vehicleFlow></basicData></measuredValue></measuredValue><measuredValue index="${2 * lane + 2}"><measuredValue><basicData xsi:type="TrafficSpeed"><averageVehicleSpeed numberOfInputValuesUsed="${nothing ? 0 : 12}"><speed>${nothing ? -1 : speed.toFixed(0)}</speed></averageVehicleSpeed></basicData></measuredValue></measuredValue>`;
@@ -290,7 +295,9 @@ export class Feeds {
       const r = this.noise.fork(`${site.id}|${at}`);
       const free = seconds((e) => e.speedKph);
       const now_ = site.dead ? free * 9 : seconds((e) => this.truth.speed(e.key, at));
-      const quality = `accuracy="100.0" numberOfInputValuesUsed="9" supplierCalculatedDataQuality="${r.chance(0.05) ? 12 : 90}"`;
+      const poor = r.chance(0.05);
+      if (poor) for (const { key } of site.edges) this.gaps.set(key, now);
+      const quality = `accuracy="100.0" numberOfInputValuesUsed="9" supplierCalculatedDataQuality="${poor ? 12 : 90}"`;
       return this.measurement(
         site.id,
         at,

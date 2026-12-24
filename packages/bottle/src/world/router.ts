@@ -129,9 +129,15 @@ export class Router {
       ({ lon, lat, radius = 0 }) => {
         const usable = (edge: Edge) => !!cost(edge);
         const found = this.candidates(spotOf([lon, lat]), Math.max(radius, 2000), usable);
-        const nearest = found[0];
+        // a road that leads nowhere counts only if there is no other (Valhalla's `reachability`)
+        const nearest =
+          mode === "car" ? (found.find((c) => this.leads(c.edge)) ?? found[0]) : found[0];
         if (!nearest) throw new Refusal(171, "No suitable edges near location");
-        return found.filter((c) => c.distanceM <= nearest.distanceM + Math.max(5, radius));
+        return found.filter(
+          (c) =>
+            c.distanceM <= nearest.distanceM + Math.max(5, radius) &&
+            (mode !== "car" || this.leads(c.edge) === this.leads(nearest.edge)),
+        );
       },
     );
     const trip = (penalty: Map<Edge, number>) => {
@@ -291,6 +297,25 @@ export class Router {
   // --- places on edges ----------------------------------------------------------------------
 
   /** Directed edges near a place, nearest first (by id where they are equally near). */
+  private readonly reach = new Map<Edge, boolean>();
+  /** Whether a car gets from here to 50 other roads, and from 50 others to here. */
+  private leads(edge: Edge): boolean {
+    const known = this.reach.get(edge);
+    if (known !== undefined) return known;
+    const far = (next: (e: Edge) => Edge[]) => {
+      const seen = new Set([edge]);
+      for (const e of seen) {
+        if (seen.size > 50) return true;
+        for (const other of next(e)) if (other.car) seen.add(other);
+      }
+      return false;
+    };
+    const from = (node: number) => this.graph.out.get(node) ?? [];
+    const leads = far((e) => from(e.to)) && far((e) => from(e.from).map((other) => other.opposite));
+    this.reach.set(edge, leads);
+    return leads;
+  }
+
   private candidates(at: Spot, radius: number, usable: (edge: Edge) => boolean): Candidate[] {
     const found: Candidate[] = [];
     const seen = new Set<Edge>();
@@ -308,7 +333,8 @@ export class Router {
           }
         }
       // nothing in a farther ring can be nearer than this
-      if (found.some((c) => c.distanceM < ring * CELL)) break;
+      if (found.some((c) => c.distanceM < ring * CELL && (!c.edge.car || this.leads(c.edge))))
+        break;
     }
     return found.sort((a, b) => a.distanceM - b.distanceM || a.edge.id - b.edge.id);
   }
