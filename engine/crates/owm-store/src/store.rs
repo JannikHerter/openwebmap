@@ -41,15 +41,16 @@ struct Pack {
     root_at: u64,
     len: u64,
     root: Option<Arc<Root>>,
-    /// the bytes from `root_at` on (they have the small directories)
-    head: Block,
+    /// the pages of the small directories, which come with the root, by their place in the file
+    near: HashMap<u64, Block>,
 }
 
 /// What a wanted range is.
 #[derive(Clone, Copy)]
 enum What {
     Root,
-    Page(u32),
+    /// a directory page: which one of which section
+    Page(usize, usize),
     Stored(Codec, u32),
 }
 
@@ -97,7 +98,7 @@ impl Store {
     /// Adds a pack: its file's length and where its root starts, as the manifest says.
     pub fn open(&self, len: u64, root_at: u64) -> PackId {
         let mut packs = self.packs.borrow_mut();
-        packs.push(Pack { root_at, len, root: None, head: Arc::from([]) });
+        packs.push(Pack { root_at, len, root: None, near: HashMap::new() });
         PackId(packs.len() as u32 - 1)
     }
 
@@ -147,12 +148,23 @@ impl Store {
             What::Root => {
                 let root = Root::parse(bytes)?;
                 let pack = &mut self.packs.borrow_mut()[r.pack.0 as usize];
+                for s in &root.sections {
+                    for (i, page) in s.pages.iter().enumerate() {
+                        let Some(at) = page.offset.checked_sub(r.offset) else { continue };
+                        let stored = bytes.get(usize::try_from(at).ok()?..)?.get(..page.len)?;
+                        pack.near.insert(page.offset, s.unpack_page(i, stored)?.into());
+                    }
+                }
                 pack.root = Some(Arc::new(root));
-                pack.head = bytes.into();
                 return Some(());
             }
-            What::Page(crc) | What::Stored(_, crc) if crc32(bytes) != crc => return None,
-            What::Page(_) | What::Stored(Codec::Raw, _) => bytes.into(),
+            What::Page(section, page) => {
+                let root = self.packs.borrow()[r.pack.0 as usize].root.clone()?;
+                let s = &root.sections[section];
+                (crc32(bytes) == s.pages[page].crc).then(|| s.unpack_page(page, bytes))??.into()
+            }
+            What::Stored(_, crc) if crc32(bytes) != crc => return None,
+            What::Stored(Codec::Raw, _) => bytes.into(),
             What::Stored(Codec::Deflate, _) => {
                 miniz_oxide::inflate::decompress_to_vec_with_limit(bytes, MAX_BLOCK).ok()?.into()
             }
@@ -216,18 +228,11 @@ impl Store {
     /// Where a key's block is in one pack: `None` if the pack says nothing about the key.
     fn entry(&self, id: PackId, s: &Section, key: u64) -> Result<Option<Entry>, Stop> {
         let Some(page) = s.page_of(key) else { return Ok(None) };
-        let (offset, len) = s.page_range(page);
-        {
-            let packs = self.packs.borrow();
-            let p = &packs[id.0 as usize];
-            if let Some(at) = offset.checked_sub(p.root_at) {
-                let bytes = p.head.get(at as usize..).and_then(|b| b.get(..len)).ok_or(Stop::Damaged)?;
-                return Ok(s.find(bytes, key));
-            }
-        }
-        match self.cached(id, offset) {
+        let at = s.pages[page];
+        let near = self.packs.borrow()[id.0 as usize].near.get(&at.offset).cloned();
+        match near.or_else(|| self.cached(id, at.offset)) {
             Some(bytes) => Ok(s.find(&bytes, key)),
-            None => Err(self.want(id, offset, len, What::Page(s.page_crcs[page]))),
+            None => Err(self.want(id, at.offset, at.len, What::Page(s.number, page))),
         }
     }
 
