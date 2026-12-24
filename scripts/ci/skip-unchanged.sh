@@ -9,15 +9,25 @@
 # second time (docs/development.md#ci-runners). Needs a checkout with fetch-depth 2: a pull
 # request's commit is its merge with main, and the first parent is main.
 #
+# On a merge train (scripts/ci/merge-train.ts) it compares with $TRAIN_BASE, the commit of main
+# the train is built on.
+#
 # Never skips on main, which checks everything, nor on a pull request into another branch: when
 # it is pointed at main later, its checks count without a new run, but its changes are more.
 set -euo pipefail
-[[ ${GITHUB_EVENT_NAME:-} == pull_request && ${GITHUB_BASE_REF:-} == main ]] || exit 0
+if [[ ${GITHUB_REF:-} == refs/heads/train/* && -n ${TRAIN_BASE:-} ]]; then
+  base="$TRAIN_BASE"
+  git cat-file -e "$base^{commit}" 2>/dev/null || git fetch --quiet --depth 1 origin "$base"
+elif [[ ${GITHUB_EVENT_NAME:-} == pull_request && ${GITHUB_BASE_REF:-} == main ]]; then
+  base=HEAD^1
+else
+  exit 0
+fi
 for path in "$@"; do
   # a path that moved would otherwise never count as changed again
   [[ $path == :* || -e $path ]] || { echo "::error::$path is gone: correct the job's list in ci.yml, or the Dockerfile's COPY line"; exit 1; }
 done
-changed="$(git diff --name-only --no-renames HEAD^1 HEAD -- "$@" .github/workflows/ci.yml scripts/ci/skip-unchanged.sh)"
+changed="$(git diff --name-only --no-renames "$base" HEAD -- "$@" .github/workflows/ci.yml scripts/ci/skip-unchanged.sh)"
 if [[ -n $changed ]]; then
   printf 'This job checks:\n%s\n' "$changed"
 else

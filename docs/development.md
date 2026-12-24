@@ -375,6 +375,31 @@ it finds the stack's containers by their compose project.
 
 ## Merging
 
+### Merge train
+
+Finished pull requests with the label `merge-train` are tested together and merged together
+(`scripts/ci/merge-train.ts`, started by `merge-train.yml`), so that the long tests run once for
+several of them, and main can't go red because two that are fine alone don't fit together:
+
+1. Up to six are merged on top of main into a branch `train/<number>`. One that conflicts with main,
+   or whose own required checks failed, loses the label. One that conflicts with another in the train takes the next.
+2. `ci.yml` runs on it, and the web e2e suite and the Android UI tests (phone and tablet) if one of the
+   pull requests touches their paths. What nothing in the train changes ends within seconds, as on a pull request.
+3. If all pass, main moves to exactly the tested commit, and GitHub shows the pull requests as merged. Main then
+   gets its own `ci.yml` run for the images, the caches and the budgets' numbers. If somebody merged by hand
+   meanwhile, the pull requests are merged one by one instead.
+4. If one fails, the train is split in two, and each half goes alone. A pull request that fails twice alone loses
+   the label and gets a comment with the run. So a test that fails by chance costs a second train, and nobody has to look.
+
+The commit status `merge train` on a pull request says where it is. A pull request that changes a workflow
+can't go along: GitHub doesn't let a workflow's token push one. One that touches the data scripts first
+needs their trial build to pass (`ready-to-merge` starts it). While main is red no train departs.
+
+If a train seems stuck: `gh workflow run merge-train.yml` looks again and does the next step. To stop one, take the label
+off one of its pull requests.
+
+### Main's rules
+
 Main's ruleset ("Protect main") requires the `check`, `geocoder`, `android`, `images` and
 `budgets` jobs of `ci.yml` to pass on a pull request before it merges. A pull request's CI runs on the
 branch merged with main as it was at the push: a push while main is red goes red too, but a
@@ -400,8 +425,8 @@ Never `--admin`. Renaming or removing one of the five jobs needs the ruleset cha
 it (and a new job is only required once the ruleset lists it): a required check that never
 reports blocks every pull request. The Android UI tests (`android-ui.yml`) aren't required
 for that reason: they run only when `apps/android` or their workflow changes, and like the web
-e2e suite only with the `ready-to-merge` label. Wait for both before you merge. A merge queue would test each combination without these rules, but GitHub offers
-it only to repositories owned by an organisation.
+e2e suite only with the `ready-to-merge` label. Wait for both before you merge. GitHub's own merge queue would do what the merge train does, but
+GitHub offers it only to repositories owned by an organisation.
 
 ### CI runners
 
