@@ -23,6 +23,7 @@ import { trackSavedMap } from "../offline/savedMap.ts";
 import { desktopQuery, isMobile } from "../ui/layout.ts";
 import { trackBuildingParts } from "./buildings3d.ts";
 import { loadContours } from "./contours.ts";
+import { DEFAULT_VIEW } from "./defaultView.ts";
 import { guardHashWrites } from "./hashGuard.ts";
 import { trackLabelOcclusion } from "./labelOcclusion.ts";
 import { readMapLayers, useMapLayers } from "./layers.ts";
@@ -68,8 +69,6 @@ export function useMap(): MapLibreMap | null {
 }
 
 let protocolRegistered = false;
-
-const DEFAULT_VIEW = { center: [8.6, 51.3] as [number, number], zoom: 5.6, bearing: 0, pitch: 0 };
 
 /**
  * Reads `#map=zoom/lat/lon[/bearing/pitch]`. We parse it ourselves because MapLibre's hash

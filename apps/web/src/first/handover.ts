@@ -79,16 +79,15 @@ export function takeOverSearch(): void {
     search.removeBar();
     if (pressed !== undefined) bar?.querySelectorAll<HTMLElement>(".icon-button")[pressed]?.click();
     if (!text) return search.remove();
-    const app = document.getElementById("root") as HTMLElement;
     const done = () => {
       clearTimeout(late);
       observer.disconnect();
       search.remove();
     };
     const observer = new MutationObserver(() => {
-      if (app.querySelector(".place-results [role=option]")) done();
+      if (document.querySelector(".place-results [role=option]")) done();
     });
-    observer.observe(app, { childList: true, subtree: true });
+    observer.observe(document.body, { childList: true, subtree: true });
     const late = setTimeout(done, 3000);
   });
 }

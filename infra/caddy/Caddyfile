@@ -86,7 +86,10 @@ http://:8080 {$OWM_SITE} {
 	# would get the embed's header on the app that try_files falls back to)
 	@framingDenied not path_regexp ^/embed(\.html)?$
 	header @framingDenied {
-		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
+		# The page's own inline scripts (the start map, apps/web/src/first) by their hashes, which
+		# the web build writes next to it. Without that file they don't run and the app starts
+		# without the start map.
+		Content-Security-Policy "default-src 'self'; script-src 'self' {file./srv/web/first-csp.txt}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
 		X-Frame-Options DENY
 	}
 	# The map other websites embed (apps/web/embed.html, src/embed/params.ts): any site may

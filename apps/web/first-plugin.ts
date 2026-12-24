@@ -6,7 +6,7 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { build, type Plugin } from "vite";
+import { build, type Plugin, runnerImport } from "vite";
 import { LANGUAGES } from "./src/lib/languages.ts";
 
 const local = (path: string) => fileURLToPath(new URL(path, import.meta.url));
@@ -14,7 +14,10 @@ const local = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 const TEXTS = ["searchPlaceholder", "settings", "directions"];
 
 export async function firstScript(): Promise<string> {
-  const { firstStyle } = await import("./src/first/style.ts");
+  // not `import`: that would make the app's style a part of vite.config.ts
+  const {
+    module: { firstStyle },
+  } = await runnerImport<typeof import("./src/first/style.ts")>(local("src/first/style.ts"));
   const texts = await Promise.all(
     LANGUAGES.map(async ({ id }) => {
       const all = JSON.parse(await readFile(local(`src/lib/locales/${id}.json`), "utf8"));

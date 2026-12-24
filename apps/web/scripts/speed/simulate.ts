@@ -197,7 +197,7 @@ export class Simulator {
     try {
       answer = BACKEND.test(path)
         ? await this.recording.answer(req)
-        : buildFile(this.dist, path, /\bbr\b/.test(String(req.headers["accept-encoding"] ?? "")));
+        : buildFile(this.dist, path, /\bbr\b/.test(String(req.headers["accept-encoding"] ?? "")), req.headers["if-none-match"]);
     } catch (e) {
       session.failure ??= e as Error;
       answer = { status: 502, headers: {}, body: Buffer.alloc(0) };
