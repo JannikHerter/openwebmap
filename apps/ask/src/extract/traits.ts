@@ -177,7 +177,7 @@ const TURN =
 const THEN_NO =
   /^\P{L}*(leider\s+)?(nein|nee|non?|not|nicht|niet|pas|geen|kein(e|en|er|es)?|(?<!['’])n(?!['’](?:hésit|oubli)|\. ?(?:vereinb|abspr))|nö|nope|k\. ?a|false|falsch|faux)(?!\p{L})|^[\s:=]*0\.?\s*$/iu;
 const ONLY_NO =
-  /^\P{L}*(leider\s+)?((nein|nee|non?|not|nicht|niet|kein(e|en|er|es)?)([\s,]+\p{L}+)?\P{L}*|(n|n[./] ?a|n\. ?v\. ?t|k\. ?a|nö|nope|false|falsch|faux)\P{L}*|[✗✘✕✖❌❎☒🚫⛔👎🗙⊗⨯☓╳🙅⛝×x–-])$|^[\s:=]*0\.?\s*$/iu;
+  /^\P{L}*(leider\s+)?((nein|nee|non?|not|nicht|niet|kein(e|en|er|es)?)([\s,]+\p{L}+)?\P{L}*|(n|n[./] ?a|n\. ?v\. ?t|k\. ?a|nö|nope|false|falsch|faux)\P{L}*|[✗✘✕✖❌❎☒🚫⛔👎🗙⊗⨯☓╳🙅⛝×x—–-])$|^[\s:=]*0\.?\s*$/iu;
 
 /**
  * A cross belongs to the claim behind it in "✓ WLAN ✗ Hunde", to the one in front of it in "WLAN ✓
@@ -207,7 +207,7 @@ const ONLY_BOX = /^\P{L}*([☐□⬜◻▢○◯⚪]|\[ *\]|\( *\))\P{L}*$/u;
 const ANSWER = /^\P{L}*(ja|yes|oui|nein|nee|no|non|[jyon])(\P{L}+\p{L}+)?\P{L}*$/iu;
 /** The words of a no to whatever stands above; "No smoking" is about a thing of its own. */
 const REFUSING = new Set(
-  "nein nee no non none kein keine keinen geen aucun aucune nö nope n na nvt ka nicht not niet pas false falsch faux 0 verboten interdit forbidden".split(
+  "nein nee no non none kein keine keinen geen aucun aucune nö nope n na nvt nv nz ka nicht not niet pas nie niemals never nooit jamais entfällt false falsch faux 0 verboten interdit forbidden".split(
     " ",
   ),
 );
@@ -223,7 +223,7 @@ function refuses(s: string): boolean {
     .toLowerCase()
     // (a footnote)
     .replace(/[¹²³⁴-⁹*]|(?<=\p{L}) ?\d\)$/gu, "")
-    .replace(/(?<!\p{L})(?:n ?[./] ?a|k\. ?a|n\. ?v\. ?t)(?!\p{L})/gu, (m) =>
+    .replace(/(?<!\p{L})(?:n ?[./] ?[avz]|k\. ?a|n\. ?v\. ?t)(?!\p{L})/gu, (m) =>
       m.replace(/\P{L}/gu, ""),
     )
     .match(/[\p{L}\p{N}]+/gu);
@@ -232,10 +232,12 @@ function refuses(s: string): boolean {
   );
 }
 const deniedBy = (s: string) => ONLY_NO.test(s) || refuses(s);
-const ONLY_TICK = /^\P{L}*[✓✔✅☑]\P{L}*$/u;
+/** "✓", or "✓ kostenlos"; "✓ WLAN" is a claim of its own. */
+const ONLY_TICK =
+  /^\P{L}*[✓✔✅☑]\P{L}*((kostenlos|kostenfrei|gratis|free|gratuite?|inklusive|included|inclus|vorhanden|verfügbar|erlaubt|möglich|allowed|possible|available)\P{L}*)?$/iu;
 const answers = (s: string) =>
   ANSWER.test(s) || ONLY_TICK.test(s) || ONLY_CROSS.test(s) || refuses(s);
-const IS_YES = /^\P{L}*(ja|yes|oui|[jyo])(?!\p{L})|^\P{L}*[✓✔✅☑]\P{L}*$/iu;
+const isYes = (s: string) => /^\P{L}*(ja|yes|oui|[jyo])(?!\p{L})/iu.test(s) || ONLY_TICK.test(s);
 /** "○ ja", below what it is about. */
 const BOX_FIRST = /^\s*[☐□⬜◻▢○◯⚪]\s*(ja|yes|oui|nein|nee|no|non)(?!\p{L})/iu;
 const ONLY_CROSS = /^\P{L}*[✗✘✕✖❌❎☒🚫⛔👎🗙⊗⨯☓╳🙅⛝]\P{L}*$/u;
@@ -254,7 +256,8 @@ function affirmed(yes: RegExp, s: string): RegExpExecArray | null {
     const denied =
       THEN_NO.test(after) ||
       ONLY_NO.test(after) ||
-      refuses(s.slice(end)) ||
+      // ("Chiens acceptés: aucune" was read up to "accept")
+      refuses(s.slice(end).replace(/^\p{L}+/u, "")) ||
       crossed(s, m.index, end);
     if (!NEGATED.test(part) && !denied) return m;
     from = end;
@@ -302,7 +305,7 @@ export function extractTraits(doc: Doc): Fact[] {
         if (refuses(one) && refuses(other)) return true;
         // (a line to fill in may stand behind them)
         const short = one.replace(/[^\p{L} ]/gu, "").length < 40;
-        return both && short && (k === 1 || IS_YES.test(one) || IS_YES.test(other));
+        return both && short && (k === 1 || isYes(one) || isYes(other));
       });
     for (const [id, rule] of Object.entries(RULES) as Array<[TraitId, Rule]>) {
       const known = out.get(id);
