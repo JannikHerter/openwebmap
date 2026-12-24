@@ -283,7 +283,7 @@ fn show(store: &str, country: &str, ids: &[&str]) -> io::Result<()> {
 }
 
 /// Every object's answer from all evidence, and again from only what its piece of the map needs. They have to be equal: that
-/// shows both that pieces have no seams, and that nothing beyond `Thing::reach` can change an answer.
+/// shows both that pieces have no seams, and that nothing beyond `Thing::reach` and `Thing::evidence` can change an answer.
 fn pieces(store: &str, country: &str, metres: &str) -> io::Result<()> {
     let (things, groups) = osm::read(Path::new(store), |_, t| uses(t).any())?;
     let (rules, all) = (Rules::default(), Evidence::new(&things, &groups));
@@ -300,7 +300,8 @@ fn pieces(store: &str, country: &str, metres: &str) -> io::Result<()> {
         let Some(piece) = Bounds::of(&corners) else { return Vec::new() };
         // the other way round, so that an order that matters shows
         let needed = things.iter().rev().filter(|t| t.reach().is_some_and(|r| r.meets(piece)));
-        let part = Evidence::new(needed, &groups);
+        let needed: Vec<Thing> = needed.filter_map(Thing::evidence).collect();
+        let part = Evidence::new(&needed, &groups);
         let differs = |t: &&&Thing| all.ask(&rules, t, country) != part.ask(&rules, t, country);
         asked
             .iter()

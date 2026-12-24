@@ -1,9 +1,9 @@
 //! How far a change can be felt. Both ways of not computing everything rest on it: after an edit only the objects
 //! near it are asked again, and a continent is computed in pieces, each from what lies in and around it.
 
-use crate::evidence::middle;
+use crate::evidence::{is_name, middle};
 use crate::geo::{Bounds, Spot, units};
-use crate::thing::{Id, Shape, Thing, uses};
+use crate::thing::{Id, Shape, Tags, Thing, uses};
 
 /// Metres in which roads and objects with an address are looked for.
 pub const NEAR: f64 = 500.0;
@@ -41,6 +41,23 @@ impl Thing {
         }
     }
 
+    /// What other objects' addresses can depend on: the object with only the tags the rules read. `None`: nothing.
+    ///
+    /// An edit that leaves this as it was (a shop's opening hours, a village's population) changes no address but the
+    /// object's own, whatever [`Thing::reach`] says.
+    pub fn evidence(&self) -> Option<Thing> {
+        let u = uses(&self.tags);
+        let named = u.area || u.settlement || u.road;
+        let read = |k: &str| {
+            (named && is_name(k))
+                || k.starts_with("addr:")
+                || k.starts_with("ISO3166-1")
+                || matches!(k, "place" | "boundary" | "admin_level" | "highway" | "postal_code" | "ref")
+        };
+        let tags = Tags::new(self.tags.iter().filter(|(k, _)| read(k)));
+        u.any().then(|| Thing { id: self.id, tags, shape: self.shape.clone() })
+    }
+
     /// Where the addresses of other objects can depend on this one: only objects whose bounds meet it. `None`: nobody's.
     ///
     /// After a change ask again: the object itself, and what meets the reach of its old or its new state. For
@@ -68,5 +85,25 @@ impl crate::thing::Group {
     /// The objects whose address can depend on this relation.
     pub fn members(&self) -> impl Iterator<Item = Id> {
         self.members.iter().map(|m| m.0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_what_the_rules_read_is_evidence() {
+        let shop = |tags: &[(&str, &str)]| Thing {
+            id: Id::Node(1),
+            tags: Tags::new(tags.iter().copied()),
+            shape: Shape::Point(Spot { x: 1, y: 1 }),
+        };
+        let before = shop(&[("shop", "bakery"), ("name", "Alt"), ("addr:street", "Ring")]);
+        let renamed = shop(&[("shop", "books"), ("name", "Neu"), ("addr:street", "Ring")]);
+        let moved = shop(&[("shop", "bakery"), ("name", "Alt"), ("addr:street", "Markt")]);
+        assert_eq!(before.evidence(), renamed.evidence());
+        assert_ne!(before.evidence(), moved.evidence());
+        assert_eq!(shop(&[("shop", "bakery"), ("name", "Alt")]).evidence(), None);
     }
 }
