@@ -321,7 +321,7 @@ struct Session {
     pages: HashMap<u64, Rc<Page>>,
     /// what stands below a node, by where its block is
     below: HashMap<u64, Rc<Vec<Entry>>>,
-    words: HashMap<u64, Rc<Vec<Word>>>,
+    words: HashMap<u64, Rc<Vec<Rc<Word>>>>,
     vocabularies: HashMap<u64, Rc<Vec<String>>>,
     starts: HashMap<u64, Rc<Starts>>,
     /// whether no place has a word (or one that starts like it)
@@ -643,14 +643,14 @@ impl<'a> Searcher<'a> {
     }
 
     /// The words of addresses that are this word, or start with it.
-    fn address_words(&self, word: &str, prefix: bool) -> Answer<Vec<Word>> {
+    fn address_words(&self, word: &str, prefix: bool) -> Answer<Vec<Rc<Word>>> {
         let mut words = self.all_address_words(word, prefix)?;
         words.retain(|w| !only_known(w));
         Ok(words)
     }
 
     /// … also those of which it is only known that there are some.
-    fn all_address_words(&self, word: &str, prefix: bool) -> Answer<Vec<Word>> {
+    fn all_address_words(&self, word: &str, prefix: bool) -> Answer<Vec<Rc<Word>>> {
         let pages = &self.pack.words;
         let Some(first) = pages.page_of(word) else { return Ok(Vec::new()) };
         let pending = Pending::default();
@@ -664,14 +664,16 @@ impl<'a> Searcher<'a> {
             let list = match known {
                 Some(l) => l,
                 None => {
-                    let l = pending.now(self.unpacked("pages", *link, words::parse))?;
+                    let parse = |b: &[u8]| Some(words::parse(b)?.into_iter().map(Rc::new).collect());
+                    let l: Option<Rc<Vec<_>>> = pending.now(self.unpacked("pages", *link, parse))?;
                     let Some(l) = l else { continue };
                     self.session.borrow_mut().words.insert(link.at, l.clone());
                     l
                 }
             };
-            let fits = |w: &&Word| w.word == word || prefix && w.word.starts_with(word);
-            out.extend(list.iter().filter(fits).cloned());
+            let from = list.partition_point(|w| w.word.as_str() < word);
+            let fits = |w: &&Rc<Word>| w.word == word || prefix && w.word.starts_with(word);
+            out.extend(list[from..].iter().take_while(fits).cloned());
         }
         pending.check()?;
         Ok(out)
@@ -1015,11 +1017,11 @@ impl<'a> Searcher<'a> {
 
     /// The words of addresses that a word with a typo may mean: those next to it in the list that
     /// are about the same, so its first letters have to be right.
-    fn address_words_about(&self, word: &str, max: u8) -> Answer<Vec<Word>> {
+    fn address_words_about(&self, word: &str, max: u8) -> Answer<Vec<Rc<Word>>> {
         self.address_words(word, false)?;
         let Some(page) = self.pack.words.page_of(word) else { return Ok(Vec::new()) };
         let list = self.session.borrow().words.get(&self.pack.words.0[page].1.at).cloned();
-        let about = |w: &&Word| !only_known(w) && place::about(word, &w.word, max, false).is_some();
+        let about = |w: &&Rc<Word>| !only_known(w) && place::about(word, &w.word, max, false).is_some();
         Ok(list.iter().flat_map(|l| l.iter()).filter(about).cloned().collect())
     }
 
@@ -1295,7 +1297,7 @@ impl<'a> Searcher<'a> {
         // (area, about how many places there)
         type Areas = Vec<(u32, u32)>;
         let mut best: Vec<(u32, f64, usize, Areas, Areas)> = Vec::new();
-        let areas = |words: &[&Word]| -> Areas {
+        let areas = |words: &[Rc<Word>]| -> Areas {
             let mut areas: BTreeMap<u32, u32> = BTreeMap::new();
             for (a, n) in words.iter().flat_map(|w| &w.areas) {
                 let places = areas.entry(*a).or_default();
@@ -1304,19 +1306,16 @@ impl<'a> Searcher<'a> {
             areas.into_iter().collect()
         };
         for (i, word, max) in words {
-            let Some(mut found) = pending.now(self.address_words(word, true))? else { continue };
+            let Some(found) = pending.now(self.address_words(word, true))? else { continue };
+            // the word itself, if it is one: "neustadt" is no "neustadt-glewe" yet
+            let (mut own, mut longer): (Vec<_>, Vec<_>) = found.into_iter().partition(|w| w.word == word);
             if max > 0 {
-                let about = pending.now(self.address_words_about(word, max))?.unwrap_or_default();
+                let mut about = pending.now(self.address_words_about(word, max))?.unwrap_or_default();
                 if !about.is_empty() {
-                    found = about
-                        .into_iter()
-                        .filter(|w| !w.cut)
-                        .map(|w| Word { word: word.into(), ..w })
-                        .collect();
+                    about.retain(|w| !w.cut);
+                    (own, longer) = (about, Vec::new());
                 }
             }
-            // the word itself, if it is one: "neustadt" is no "neustadt-glewe" yet
-            let (mut own, mut longer): (Vec<&Word>, Vec<&Word>) = found.iter().partition(|w| w.word == word);
             if own.is_empty() {
                 own = std::mem::take(&mut longer);
             }

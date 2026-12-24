@@ -6,7 +6,7 @@
 //! places           count, then a column per field
 //! ```
 
-use std::cell::OnceCell;
+use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::sync::{Arc, OnceLock};
@@ -39,7 +39,15 @@ pub struct Addresses {
     parts: Vec<PartOf>,
     list: Vec<Address>,
     country_words: Arc<Vec<Vec<String>>>,
+    /// words asked for (also as the start of one), and which addresses have them: thousands of places
+    /// share an address
+    asked: RefCell<Vec<(String, bool, Vec<bool>)>>,
+    /// addresses looked at since `asked` is full
+    looked: Cell<usize>,
 }
+
+/// Words that `Addresses` knows the answer for at most.
+const ASKED: usize = 16;
 
 #[derive(Debug, Default)]
 struct PartOf {
@@ -69,8 +77,33 @@ impl Addresses {
 
     /// Whether an address has a word (or with `prefix` one that starts with it).
     pub fn has_word(&self, word: &str, prefix: bool) -> bool {
-        (0..self.list.len())
-            .any(|i| self.has(i as u32, &|w: &String| w == word || prefix && w.starts_with(word)))
+        (0..self.list.len() as u32).any(|i| self.is_in(i, word, prefix))
+    }
+
+    /// The same of one address.
+    fn is_in(&self, address: u32, word: &str, prefix: bool) -> bool {
+        let fits = |w: &String| w == word || prefix && w.starts_with(word);
+        let mut asked = self.asked.borrow_mut();
+        let known = asked.iter().position(|a| a.1 == prefix && a.0 == word);
+        let known = known.unwrap_or_else(|| {
+            if asked.len() == ASKED {
+                // (the words of earlier letters, or a query with more words than that: to forget one
+                // for each place would cost more than to look)
+                self.looked.set(self.looked.get() + 1);
+                if self.looked.get() <= self.list.len() {
+                    return ASKED;
+                }
+                self.looked.set(0);
+                asked.clear();
+            }
+            let all = (0..self.list.len() as u32).map(|i| self.has(i, &fits)).collect();
+            asked.push((word.to_string(), prefix, all));
+            asked.len() - 1
+        });
+        match asked.get(known) {
+            Some(a) => a.2.get(address as usize).is_some_and(|has| *has),
+            None => self.has(address, &fits),
+        }
     }
 
     fn has(&self, address: u32, fits: &impl Fn(&String) -> bool) -> bool {
@@ -166,7 +199,7 @@ impl Place {
     /// A word of its address is this one, or starts with it.
     pub fn addressed(&self, word: &str, prefix: bool) -> bool {
         let fits = |w: &String| w == word || prefix && w.starts_with(word);
-        self.words().street.iter().any(fits) || self.table.has(self.address, &fits)
+        self.words().street.iter().any(fits) || self.table.is_in(self.address, word, prefix)
     }
 
     /// Everything about it, as the server's index has it. `None` if the pack is damaged.
@@ -665,5 +698,34 @@ pub mod write {
             put_varint(out, first);
             put_varint(out, count as u64);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn addresses_know_their_words_however_many_are_asked_for() {
+        let part = |n: String| PartOf { names: vec![(0, n)], words: OnceCell::new() };
+        let address =
+            |i: u32| Address { parts: [i, 0, 0, 0, 0, 0], postcode: format!("10{i}"), ..Address::default() };
+        let table = Addresses {
+            parts: (1..=40).map(|i| part(format!("Ort{i} am See"))).collect(),
+            list: (1..=40).map(address).collect(),
+            ..Addresses::default()
+        };
+        // all words of one address after the other, then the next address: more than are kept
+        for i in 0..40 {
+            for word in 1..=40 {
+                assert_eq!(table.is_in(i, &format!("ort{word}"), false), word == i + 1);
+                assert_eq!(table.is_in(i, &format!("10{word}"), false), word == i + 1);
+            }
+            assert!(table.is_in(i, "se", true) && !table.is_in(i, "se", false));
+            assert!(table.asked.borrow().len() <= ASKED);
+        }
+        assert!(table.has_word("ort4", true) && table.has_word("ort40", false));
+        assert!(!table.has_word("ort41", true));
+        assert!(!table.is_in(40, "see", false));
     }
 }
