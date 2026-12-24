@@ -12,8 +12,8 @@ import {
 } from "../sim/network.ts";
 import { responseOf, SimProcess, type Surroundings } from "../sim/process.ts";
 import { type Country, makeCountry } from "./country.ts";
-import { Driver } from "./driver.ts";
 import { Feeds } from "./feeds.ts";
+import { Driver, Planner, Watcher } from "./people.ts";
 import { type Closure, type Host, makePlan, type Plan } from "./plan.ts";
 import { buildGraph, type Graph } from "./roads.ts";
 import { closeRouters, json, Router } from "./router.ts";
@@ -198,10 +198,16 @@ export class World {
           this.upset(this.touches(item.host));
         });
       }
-      if (item.kind === "trip") {
-        const driver = new Driver(this, item);
-        this.at(item.at, `${item.id} begins`, () => driver.begin());
-      }
+      const person =
+        item.kind === "trip"
+          ? new Driver(this, item)
+          : item.kind === "planned"
+            ? new Planner(this, item)
+            : item.kind === "watch"
+              ? new Watcher(this, item)
+              : undefined;
+      if (person)
+        this.at((item as { at: number }).at, `${person.name} begins`, () => person.begin());
     }
     const minute = () => {
       if (kernel.now >= end) return;
@@ -440,9 +446,9 @@ export class World {
     const n = last?.minute === minute ? last.n + 1 : 1;
     this.minutes.set(request.from, { minute, n });
     // the service reads all its feeds and matches them: only people's pages and the gateway count
-    if (request.from.startsWith("t") && request.from !== "traffic")
+    if (/^[tpw]\d/.test(request.from))
       this.busiestMinute.set(request.from, Math.max(n, this.busiestMinute.get(request.from) ?? 0));
-    if (!/^t\d/.test(request.from) || answer instanceof NetworkError) return;
+    if (!/^[tpw]\d/.test(request.from) || answer instanceof NetworkError) return;
     const { pathname } = new URL(request.url);
     if (answer.status < 400 || answer.status >= 500) return;
     // the router says 400 for "no way there" too: a person sees that as an answer
@@ -459,6 +465,16 @@ export class World {
   // --- looking at the services from outside ------------------------------------------------------
 
   private look(): void {
+    this.honest();
+    if (this.traffic?.alive && this.kernel.now - this.traffic.startedAt > 30 * MIN) {
+      const { timers, files } = this.traffic.holds();
+      this.rules.check(
+        "nothing-piles-up",
+        timers < 80 && files < 40,
+        "traffic",
+        () => `the traffic service has ${timers} timers and ${files} files open`,
+      );
+    }
     const box = "bbox=6.6,52.1,7.4,52.4&zoom=13";
     const paths = {
       sources: "/v1/sources",
@@ -491,6 +507,40 @@ export class World {
           });
         },
       );
+  }
+
+  private etag: string | undefined;
+  /** An address asked with the ETag of the last answer, and at once without it. */
+  private honest(): void {
+    const ask = (headers: Record<string, string>, then: (answer: WireResponse) => void) =>
+      this.network.send(
+        {
+          method: "GET",
+          url: "http://traffic:8090/v1/events?bbox=6.6,52.1,7.4,52.4&zoom=13",
+          headers: { "x-client-ip": "203.0.113.251", ...headers },
+          body: null,
+          from: "looker",
+        },
+        this.people,
+        (answer) => {
+          if (!(answer instanceof NetworkError)) then(answer);
+        },
+      );
+    const last = this.etag;
+    ask(last ? { "if-none-match": last } : {}, (first) =>
+      ask({}, (whole) => {
+        const now = whole.headers.etag;
+        this.etag = now;
+        if (last && first.status === 304)
+          this.rules.check(
+            "etag-is-honest",
+            now === last,
+            "events",
+            () => `304 for ${last}, but the answer's ETag is ${now}`,
+          );
+        this.rules.check("etag-is-honest", !!now, "none", () => "the events have no ETag");
+      }),
+    );
   }
 
   /** Roads within reach of a detector on this one: the edge and those next to it, twice. */

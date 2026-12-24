@@ -37,6 +37,13 @@ export class Truth {
     return closure.windows.some(([from, to]) => from <= t && (to === null || t < to));
   }
 
+  /** Whether what is known now says that it will be in force all through a time ahead. */
+  announced(closure: Closure, now: number, [from, to]: [number, number]): boolean {
+    if (closure.means !== "closed" || closure.form === "none") return false;
+    if (closure.shown[0] > now || now >= closure.shown[1]) return false;
+    return closure.windows.some(([a, b]) => a <= from && (b === null || to <= b));
+  }
+
   /** Closures in force that the feed has. */
   told(closure: Closure, t: number): boolean {
     return t >= closure.shown[0] && this.inForce(closure, t);

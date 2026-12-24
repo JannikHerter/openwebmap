@@ -15,7 +15,7 @@ export interface Plan {
   items: Item[];
 }
 
-export type Item = Closure | Jam | Trouble | Trip;
+export type Item = Closure | Jam | Trouble | Trip | Planned | Watch;
 
 export type Window = [from: number, to: number];
 
@@ -93,6 +93,25 @@ export interface Trip {
     forS: number;
     what: "offline" | "hidden" | "tunnel";
   }>;
+}
+
+/** Somebody looks up a drive for later, from their sofa. */
+export interface Planned {
+  kind: "planned";
+  id: string;
+  at: number;
+  departs: number;
+  from: number;
+  to: number;
+}
+
+/** Somebody leaves the map of the country open. */
+export interface Watch {
+  kind: "watch";
+  id: string;
+  at: number;
+  forS: number;
+  troubles: Trip["troubles"];
 }
 
 const MIN = 60_000;
@@ -200,6 +219,27 @@ export function makePlan(seed: number, random: Random, country: Country, graph: 
   const trips = random.fork("trips");
   for (let i = 0; i < trips.int(1, 3); i++)
     items.push(trip(`t${i}`, trips.fork(i), country, start + trips.between(0.4, hours - 2) * HOUR));
+
+  const others = random.fork("others");
+  for (let i = 0; i < others.int(1, 3); i++) {
+    const r = others.fork(i);
+    const at = start + r.between(0.4, hours - 2) * HOUR;
+    const { from, to } = trip("", r, country, at);
+    const departs = minute(at + r.between(0.5, 30) * HOUR);
+    items.push({ kind: "planned", id: `p${i}`, at, departs, from, to });
+  }
+  if (others.chance(0.6)) {
+    const at = start + others.between(0.4, hours - 3) * HOUR;
+    const forS = Math.round(others.between(0.5, 2.5) * 3600);
+    const troubles: Trip["troubles"] = [];
+    while (others.chance(0.5))
+      troubles.push({
+        afterS: Math.round(others.between(60, forS)),
+        forS: Math.round(others.latency(900, 1)),
+        what: others.pick(["offline", "hidden"] as const),
+      });
+    items.push({ kind: "watch", id: "w0", at, forS, troubles });
+  }
 
   return { seed, start, hours, items };
 }

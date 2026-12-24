@@ -175,6 +175,11 @@ export class SimProcess implements Owner {
     for (const db of this.databases) if (db.isOpen) db.close();
   }
 
+  /** What it has open now. */
+  holds(): { timers: number; files: number } {
+    return { timers: this.timers.size, files: this.opened.size };
+  }
+
   /** Asks it to end, as `docker stop` does first. */
   signal(name: "SIGTERM" | "SIGINT"): void {
     this.around.kernel.after(0, this, name, () => {
