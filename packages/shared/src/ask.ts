@@ -1,0 +1,253 @@
+/**
+ * Ask the map: the contract between the clients and `apps/ask`.
+ *
+ * A question becomes an `AskQuery`, by our rules or by a language model, and only our own code
+ * answers a query, from stored facts. So a model never sees a place, and no place's website can
+ * reach the model that reads questions. A query holds nothing about the person: where they are
+ * and what "my mother" means stays with the client, which puts it in when it asks for answers.
+ */
+
+/** Properties of a place that we can check against facts. */
+export const TRAITS = [
+  "quiet",
+  "cozy",
+  "lively",
+  "vegan",
+  "vegetarian",
+  "glutenFree",
+  "halal",
+  "organic",
+  "regional",
+  "breakfast",
+  "brunch",
+  "lunchMenu",
+  "cake",
+  "outdoorSeating",
+  "beerGarden",
+  "playArea",
+  "kidsMenu",
+  "highchair",
+  "changingTable",
+  "wheelchair",
+  "wheelchairToilet",
+  "toilets",
+  "dogs",
+  "wifi",
+  "laptop",
+  "cards",
+  "cashOnly",
+  "reservation",
+  "takeaway",
+  "delivery",
+  "groups",
+  "liveMusic",
+  "sportsTv",
+  "view",
+  "parking",
+  "free",
+  "indoor",
+  "outdoor",
+  "fenced",
+  "shade",
+  "lit",
+] as const;
+export type TraitId = (typeof TRAITS)[number];
+
+export const WEEKDAYS = ["mo", "tu", "we", "th", "fr", "sa", "su"] as const;
+export type Weekday = (typeof WEEKDAYS)[number];
+
+/** When a place has to be open. Relative, so that the same question has the same query. */
+export interface AskTime {
+  day: "today" | "tomorrow" | "weekend" | Weekday;
+  /** "HH:MM", or "now"; without it any time that day will do. */
+  at?: string;
+  /** Still open then ("until 22:00"). */
+  until?: string;
+  /** The kitchen has to be open too ("something warm at 11 pm"). */
+  kitchen?: boolean;
+}
+
+export const PRICED = ["main", "coffee", "entry"] as const;
+
+export interface AskPrice {
+  max: number;
+  of: (typeof PRICED)[number];
+}
+
+export interface AskTrait {
+  id: TraitId;
+  /** "if possible", "ideally": counts for the order, not for whether a place fits. */
+  optional?: boolean;
+}
+
+/** Something else that has to be close to the place ("a playground near a café"). */
+export interface AskNearby {
+  find: string[];
+  traits: AskTrait[];
+  withinM: number;
+  /** It has to be open then too; without it, it only mustn't be known to be closed. */
+  time?: AskTime;
+  /** Counts for the order, not for whether a place fits. */
+  optional?: boolean;
+}
+
+export interface AskStop {
+  /** OSM tags, any of them: "amenity=restaurant", "sport=climbing". */
+  find: string[];
+  /** Values of the OSM key `cuisine`, any of them. */
+  cuisine?: string[];
+  /** Words of a dish or product, any of them, as a menu would print them. */
+  dish?: string[];
+  /** A name or brand the place has to have. */
+  name?: string;
+  traits: AskTrait[];
+  price?: AskPrice;
+  time?: AskTime;
+  nearby: AskNearby[];
+}
+
+/** Where to look, as the question says it. */
+export type AskWhere =
+  /** Nothing said: the map in view. */
+  | { kind: "map" }
+  /** "near me" */
+  | { kind: "me" }
+  /** "in Ulm", "near the Minster" */
+  | { kind: "place"; text: string }
+  /** "on the way to my mother": an end is a place's name or the user's own words for one. */
+  | { kind: "route"; to: string; from?: string; mode?: "car" | "bike" | "walk" | "transit" };
+
+export interface AskQuery {
+  /** Usually one. Several make an outing, in their order. */
+  stops: AskStop[];
+  where: AskWhere;
+  sort?: "distance" | "price";
+  /**
+   * Demands that no fact can answer ("kosher"), in the user's words: said, not ignored, and no
+   * place fits for sure then. Words of taste ("good", "nice") are left out, they aren't checks.
+   */
+  notUnderstood: string[];
+}
+
+export type AskParser = "rules" | "model";
+
+export interface AskParseRequest {
+  question: string;
+  /** What this question follows on ("and with a terrace?"): the query, not the earlier text. */
+  previous?: AskQuery;
+  /** The user agreed that this question's text goes to Anthropic. */
+  model?: boolean;
+}
+
+export type AskParseResponse =
+  | { query: AskQuery; by: AskParser }
+  /**
+   * Our rules don't understand all of it. `consent`: the model could, if the user agrees;
+   * the rest: not now (switched off, the day's budget or the visitor's share is used up, an
+   * error, or the model says it isn't a question about places). `query` is what we did get.
+   */
+  | {
+      query?: AskQuery;
+      by: "rules";
+      model: "consent" | "off" | "budget" | "visitor" | "failed" | "unrelated";
+    };
+
+/** What the service can do here, asked once (`GET /v1/status`). */
+export interface AskStatus {
+  /** The box we have facts for, [west, south, east, north]. */
+  area: [number, number, number, number];
+  /** Whether a language model may be asked, with the user's consent. */
+  model: boolean;
+}
+
+/** The longest `route.polyline` the service reads, in characters: simplify a longer way. */
+export const ASK_ROUTE_MAX = 60_000;
+
+export interface AskAnswerRequest {
+  query: AskQuery;
+  /** The point to look around, as [lon, lat]; on a route its start. */
+  around: [number, number];
+  /** At most this far from it. */
+  radiusM?: number;
+  /** For `where.kind` "route": the way, as an encoded polyline (6 digits), and how far off it. */
+  route?: { polyline: string; withinM: number };
+  limit?: number;
+}
+
+export interface AskEvidence {
+  source: "osm" | "overture" | "website";
+  /** The page or the OSM object it says so. */
+  url?: string;
+  /** The words of the page, cut short; the tag for OSM. Untrusted text: never HTML. */
+  quote?: string;
+  /** When we read it, or when a mapper last checked it: "2026-12-24". */
+  date?: string;
+}
+
+/** One wish of the question, checked for one place. */
+export interface AskCheck {
+  wish:
+    | { type: "trait"; id: TraitId; optional?: boolean }
+    | { type: "open"; time: AskTime }
+    | { type: "kitchen"; time: AskTime }
+    | { type: "price"; price: AskPrice }
+    | { type: "dish"; dish: string[] }
+    | { type: "cuisine"; cuisine: string[] }
+    | { type: "nearby"; nearby: AskNearby };
+  /**
+   * `unknown`: no source says anything. With `evidence`: our sources contradict each other, or
+   * what the website says isn't enough for us (gluten-free, halal). Never shown as a yes.
+   */
+  verdict: "yes" | "no" | "unknown";
+  /**
+   * With a yes that no source says in so many words, but that usually follows from what it says.
+   * `kitchen`: a snack bar sells food while it is open. `always`: a playground without hours is
+   * there day and night. Shown as "probably", with this reason.
+   */
+  likely?: "kitchen" | "always";
+  evidence?: AskEvidence;
+  /** Opening hours that day ("17:00–23:00"), a dish and its price, or the place close by. */
+  detail?: {
+    hours?: string;
+    dish?: string;
+    price?: number;
+    place?: { name?: string; id: string; lat: number; lon: number; distanceM: number };
+  };
+}
+
+export interface AskPlace {
+  /** "n123", "w123", "r123" for OSM, "o<uuid>" for Overture. */
+  id: string;
+  /** The tag it was found by: "amenity=cafe". */
+  kind: string;
+  name?: string;
+  lat: number;
+  lon: number;
+  address?: string;
+  /** From `around`; on a route how far off the way. */
+  distanceM: number;
+  /** Not from OSM: who to credit ("Overture Maps Foundation, Meta"). */
+  credit?: string;
+  checks: AskCheck[];
+}
+
+export interface AskStopAnswer {
+  /** Every wish is a yes. Best first. */
+  fits: AskPlace[];
+  /** What comes closest: at least one wish is unknown or a no. */
+  closest: AskPlace[];
+  /** Places of the kind that were looked at. */
+  looked: number;
+}
+
+/** For prices: the area's currency (ISO 4217). */
+export type AskCurrency = "EUR" | "CHF" | "CZK" | "DKK";
+
+export interface AskAnswer {
+  stops: AskStopAnswer[];
+  /** The box we have facts for, [west, south, east, north]. */
+  area: [number, number, number, number];
+  /** `around` isn't in it; on a route: no part of the way is. */
+  outside?: true;
+  currency: AskCurrency;
+}

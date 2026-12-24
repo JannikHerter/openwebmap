@@ -1,0 +1,246 @@
+import type { Doc } from "../crawl/site.ts";
+import { type Course, type Dish, quote } from "../facts.ts";
+
+/**
+ * Dishes with their prices from a menu's text. Menus come as "name, description, price" or
+ * "name, price, description", one per line or glued together, so the price is the anchor and
+ * the words around it are the dish. Pure.
+ */
+
+/** "12,90", "€ 12.90", "12,–"; whole euros ("11 €") only with their sign, "3, 11" are allergens. */
+const PRICE =
+  /(?<![\d.,])(?:(?:€\s?)?(\d{1,3})[.,](\d{2}|\s?-{1,2}|\s?–)(?:\s?(?:€|eur\b|euro\b))?|(\d{1,3})\s?(?:€|euro\b))(?![\d.,]*\d)/giu;
+const MONEY = /€|\beur(o)?\b/i;
+
+/** Headings of a menu's parts, in the languages menus here are printed in. */
+const COURSES: Array<[RegExp, Course]> = [
+  [
+    /kaffee|coffee|hei(ß|ss)getr[äa]nke|hei(ß|ss)es|warme getr[äa]nke|caff[èe]|espresso|warme dranken|boissons chaudes/i,
+    "coffee",
+  ],
+  [
+    /getr[äa]nke|alkohol|wein|weine\b|bier|drinks|cocktail|longdrink|spirituosen|limonad|s[äa]fte|softdrink|aperitif|aperitivo|spritz|whisk|\bgin\b|\brum\b|vodka|schn[äa]ps|digestif|\btee\b|dranken|bieren|wijn|boissons|\bvins?\b|bevande|\bvini\b|birr[ae]|sekt|champagn|shots|mineralwasser|smoothie|milkshake/i,
+    "drink",
+  ],
+  [/kinder|\bkids\b|kleinen g[äa]ste|children|enfants|bambini/i, "kids"],
+  [
+    /vorspeise|starter|antipast|suppe|soups?\b|zuppe|entr[ée]es|voorgerecht|appetizer|kleine gerichte|kleinigkeit|tapas|mezze|meze\b|snacks?\b|fingerfood/i,
+    "starter",
+  ],
+  [
+    /dessert|nachspeise|nachtisch|\beis\b|eisbecher|dolc[ei]|s[üu](ß|ss)es|s[üu](ß|ss)speise|kuchen|torten|nagerecht|sweets|geb[äa]ck/i,
+    "dessert",
+  ],
+  [
+    /beilage|side ?dish|\bsides\b|extras?\b|contorni|so(ß|ss)en|saucen|\bdips?\b|zutaten|bijgerecht|toppings?|aufpreis|accompagnement/i,
+    "side",
+  ],
+  [/fr[üu]hst[üu]ck|breakfast|brunch|ontbijt|petit[- ]d[ée]jeuner/i, "breakfast"],
+  [
+    /platte|party|catering|buffet|f[üu]r (2|zwei|4|vier) personen|gutschein|men[üu]s? f[üu]r|jumbo|familie/i,
+    "party",
+  ],
+  [
+    /hauptgericht|hauptspeise|main (course|dish)|mains\b|hoofdgerecht|\bplats\b|secondi|\bprimi\b|pizz|pasta|nudel|burger|schnitzel|fleisch|fisch|steak|curry|curries|gerichte|salate|insalat|pinsa|bowls?\b|flammkuchen|wok|sushi|d[öo]ner|vom grill|schw[äa]bisch|maultaschen|sp[äa]tzle|vegetarisch|vegan|speisen|mittagstisch|tagesessen|reisgerichte|spezialit/i,
+    "main",
+  ],
+];
+
+/** Drinks and extras under a wrong or missing heading. */
+const DRINK =
+  /\b0[.,]\d{1,2}\s?(l|cl|ltr)?\b|\b\d{1,2}\s?cl\b|\bflasche\b|\bglas\b|\bcola\b|fanta|sprite|mineralwasser|apfelsaft|schorle|\bpils\b|weizen(bier)?\b|\bhelles\b|radler|spezi\b|red ?bull|spritz|\bgin\b|prosecco|riesling|chardonnay|merlot|primitivo|limonade|ayran|\beistee\b|\btee\b|\btea\b|hugo\b|aperol/i;
+const COFFEE =
+  /cappuccino|latte|espresso|caf[eé] cr[eè]me|milchkaffee|americano|flat white|\bkaffee\b(?! (und|&))|filterkaffee|\bkoffie\b/i;
+const EXTRA = /^(\+|mit\b|zzgl|aufpreis|extra|portion|zusätzlich|pfand|inkl)/i;
+/** What goes into a coffee isn't one: "mit Cappuccino 1,20", "verfeinern Sie Ihren Kaffee mit …". */
+const ADDED = /^(…\s*)?(\+|mit |with |aufpreis|extra )|verfeiner|\b(flavou?r|sirup|syrup)s?\b/i;
+const NOT_FOOD =
+  /gutschein|versand|eintritt|miete|pro (stunde|person|nacht|tag)|\bkurs\b|ticket|lieferung|mindestbestell|bestellwert|kaution|geb[üu]hr|parken|umsatz|warenkorb|rabatt|geschenk|kg\b|spende|mitglied/i;
+
+const TIME_OR_DATE = /\buhr\b|\bjahre?\b|\btel\b|telefon|januar|februar|\bbis\b.*\d|^eur$|öffnung/i;
+
+export const VEGAN = /\bvegan(e[rnms]?)?\b|\bv[ée]g[ée]tal|\bveganistisch/i;
+export const VEGETARIAN = /\bvegetari|\bveggie|\bv[ée]g[ée]tarien/i;
+
+/** "vegane Hähnchenalternative", "veganer Mozzarella": no chicken and no cheese. */
+const INSTEAD =
+  /\b(vegan|veggie|vegetarisch|v[ée]g[ée]tarien)\w*\s+[\p{L}-]+(\s[\p{Lu}][\p{L}-]+)?/giu;
+const MEAT =
+  /rind|h[äa]hnch|h[üu]hn|chicken|poulet|kip\b|\bente|\bduck|gans\b|pute|truthahn|turkey|schwein|\bpork|\bham\b|schinken|speck|bacon|salami|wurst|w[üu]rst|fleisch|\bbeef|\bsteak|lamm|lamb|kalb|hack|chorizo|leber|lachs|salmon|zalm|thun|tuna|fisch|\bfish|forelle|garnele|shrimp|scampi|prawn|krabbe|pulpo|calamar|tintenfisch|unagi|surimi|sardelle|muschel|merguez|d[öo]ner|gyros|souvlaki|schnitzel|rostbraten|braten\b|carne|pollo/i;
+const ANIMAL =
+  /k[äa]se|cheese|kaas\b|fromage|mozzarella|gorgonzola|parmesan|feta|gouda|paneer|ricotta|halloumi|mascarpone|latte|honig|honey|miel\b|\beier\b|\bei\b|\begg|spiegelei|r[üu]hrei|sahne|rahm|cream|joghurt|yogh?urt|tzatziki|quark|butter(?!nut)|milch|\bmilk|baileys/i;
+/** "Vegetarisch oder vegan" says that one of the two is meant. */
+const EITHER = /vegetari\w*\W{1,4}(oder|und|or|and|of|en|ou|et)?\W{0,3}vegan/i;
+
+/**
+ * Whether a dish's own words call it that. The heading above and the lines around it don't count:
+ * "vegan" printed next to a chicken curry has been the usual mistake.
+ */
+function called(name: string, own: string, word: RegExp, never: RegExp): boolean {
+  if (word.test(name)) return !never.test(name.replace(INSTEAD, ""));
+  return word.test(own) && !EITHER.test(own) && !never.test(own.replace(INSTEAD, ""));
+}
+
+/** A few words on both sides of `at`. */
+const around = (text: string, at: number) => {
+  const from = at < 25 ? 0 : text.indexOf(" ", at - 25) + 1;
+  return text.slice(Math.min(from, at), at + 40).trim();
+};
+
+/** What is in a dish rather than what it is called. */
+const DESCRIPTION = /^(mit|with|met|avec|aus|auf|dazu|serviert|\p{Ll}|\d+ )|,.*,|.{60}/u;
+
+/** "klein 2,50 €" under "Kaffee": the heading is the name. */
+const SIZE =
+  /^(kleine?|gro(ß|ss)e?|normale?|mittel|small|medium|large|regular|einfach|doppelt|tasse|kännchen|glas|portion)\W*$/i;
+
+const KIDS = /\bkinder|\bkids?\b|\bkleine g[äa]ste|\benfants?\b|\bchildren/i;
+const SHOP = /^(normaler|regul[äa]rer|verkaufs|sonder)?\s*-?preis$|^(einzel)?preis je$/i;
+
+/** Lines that a shop system puts under every price. */
+const NOISE =
+  /^(inkl\.|zzgl\.|in den warenkorb|ausw[äa]hlen|details|mehr|neu|bio|scharf|vegan|vegetarisch|[a-z0-9]{1,2}(,\s?[a-z0-9]{1,2})*|\W*)$/i;
+
+const clean = (s: string) =>
+  s
+    .replace(/\.{3,}|_{3,}|…{2,}/g, " ")
+    // allergen codes and the dish's number
+    .replace(/\([a-z0-9,\s/]{1,40}\)/gi, (codes) => (/[a-z0-9]{3}/i.test(codes) ? codes : " "))
+    .replace(/^\s*(?:nr\.?\s*)?\d{1,3}[a-z]?[.)]?\s+(?=\p{L})/iu, "")
+    .replace(/[\s,;:|/·•*–-]+$/u, "")
+    .replace(/^[\s,;:|/·•*–-]+/u, "")
+    .replace(/\s+/g, " ")
+    .trim();
+
+const courseOf = (line: string): Course | undefined => {
+  if (line.length > 48 || /[.!?]$/.test(line)) return undefined;
+  return COURSES.find(([re]) => re.test(line))?.[1];
+};
+
+/** Prices older than this aren't today's. */
+const MENU_AGE_DAYS = 550;
+/** "/uploads/2023/05/", "speisekarte_nov_2022.pdf", "getraenke-11-22.pdf": a file that says its age. */
+function printed(url: string): number | undefined {
+  const path = url.slice(url.indexOf("/", 8)).toLowerCase();
+  const folder = /\/(20[12]\d)\/(0[1-9]|1[0-2])\//.exec(path);
+  if (folder) return Date.UTC(Number(folder[1]), Number(folder[2]) - 1, 28);
+  if (!path.endsWith(".pdf")) return undefined;
+  const short = /(?<!\d)(0[1-9]|1[0-2])[-_.](?:20)?([12]\d)(?!\d)/.exec(path);
+  if (short) return Date.UTC(2000 + Number(short[2]), Number(short[1]) - 1, 28);
+  // (a year alone: its last day)
+  const year = /(?<!\d)(20[12]\d)(?!\d)/.exec(path);
+  return year ? Date.UTC(Number(year[1]), 11, 31) : undefined;
+}
+export const outdated = (doc: Pick<Doc, "url" | "fetchedAt">) =>
+  Date.parse(doc.fetchedAt) - (printed(doc.url) ?? Number.POSITIVE_INFINITY) >
+  MENU_AGE_DAYS * 86_400_000;
+
+export function extractMenu(doc: Doc): Dish[] {
+  if (outdated(doc)) return [];
+  // (a line of a whole page's length is a shop's data, not a menu)
+  const lines = doc.text.split("\n").map((l) => l.slice(0, 1000));
+  const priced = lines.map((l) => [...l.matchAll(PRICE)]);
+  const count = priced.reduce((n, p) => n + p.length, 0);
+  // some price lists print no "€" at all; a page with a few numbers needs it on each
+  const list = count >= 10 && MONEY.test(doc.text + doc.url);
+  const bare = count >= 15 && /speise|karte|menu|menü|carte|kaart/i.test(`${doc.url} ${doc.title}`);
+  const out: Dish[] = [];
+  const seen = new Set<string>();
+  let course: Course = "other";
+  let heading = "";
+  /** Lines since the last price: a heading, a name, a description. */
+  let gap: string[] = [];
+  lines.forEach((line, i) => {
+    const hits = (priced[i] ?? []).filter((m) => list || bare || MONEY.test(m[0]));
+    if (!hits.length) {
+      const found = courseOf(line);
+      const next = lines[i + 1] ?? "";
+      // "Pizza Salami" right above its price is a dish, "Pizza" above dishes a heading
+      if (found && !(priced[i + 1]?.length && !clean(next.replace(PRICE, "")))) {
+        // "Veggieburger", then what is on it, then the price: a dish, not a heading
+        if (DESCRIPTION.test(next) && !priced[i + 1]?.length && gap.length < 2) gap = [line];
+        else {
+          course = found;
+          heading = line;
+          gap = [];
+        }
+      } else if (!NOISE.test(line)) gap.push(line);
+      return;
+    }
+    let at = 0;
+    for (const m of hits) {
+      const before = clean(line.slice(at, m.index));
+      at = m.index + m[0].length;
+      const price = Number(m[1] ?? m[3]) + (/\d/.test(m[2] ?? "") ? Number(m[2]) / 100 : 0);
+      const near = gap.slice(-3);
+      const own = before.replace(/[^\p{L}]/gu, "").length >= 3 && !EXTRA.test(before);
+      // the name: on the price's line, else the first line since the last price that is short
+      let name = clean(
+        own
+          ? before
+          : (near.find((l) => !DESCRIPTION.test(l) && !/^\W/.test(l)) ??
+              near.find((l) => l.length <= 70) ??
+              near.at(-1) ??
+              ""),
+      );
+      const after = own && !(priced[i + 1]?.length ?? 0) ? (lines[i + 1] ?? "") : "";
+      const words = own ? before : near.join(" ");
+      const text = clean(`${words} ${after}`);
+      // (the next line belongs to this dish only if it says what is in it)
+      const itself = DESCRIPTION.test(after) ? `${words} ${after}` : words;
+      gap = [];
+      if (TIME_OR_DATE.test(name)) continue;
+      if (SIZE.test(name) && heading) name = `${heading} ${name}`;
+      const bareName = name.replace(VEGAN, "").replace(VEGETARIAN, "").replace(SHOP, "");
+      if (bareName.replace(/[^\p{L}]/gu, "").length < 3 || !price || price > 400) continue;
+      if (NOT_FOOD.test(name) || NOT_FOOD.test(line)) continue;
+      const kind: Course = KIDS.test(name)
+        ? "kids"
+        : ADDED.test(name)
+          ? "drink"
+          : COFFEE.test(name)
+            ? "coffee"
+            : DRINK.test(`${name} ${line}`)
+              ? "drink"
+              : course;
+      // "Cola 0,33" is how much, not how dear
+      if (kind === "drink" && price < 1) continue;
+      const key = `${name.toLowerCase()} ${price}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const vegan = called(name, itself, VEGAN, new RegExp(`${MEAT.source}|${ANIMAL.source}`, "i"));
+      const vegetarian = vegan || called(name, itself, VEGETARIAN, MEAT);
+      const cost = m[0].trim();
+      // whoever reads the proof has to find the word in it
+      const word = (vegan ? VEGAN : VEGETARIAN).exec(itself)?.index;
+      const proof =
+        (vegan || vegetarian) && word !== undefined && !(vegan ? VEGAN : VEGETARIAN).test(name)
+          ? `${name} · ${around(itself, word)} · ${cost}`
+          : own
+            ? `${before} ${cost}`
+            : `${name} · ${cost}`;
+      out.push({
+        name: name.slice(0, 80),
+        text: text.slice(0, 300),
+        price,
+        course: kind,
+        vegan,
+        vegetarian,
+        url: doc.url,
+        quote: quote(proof, Math.max(0, proof.search(vegan ? VEGAN : VEGETARIAN))),
+        seen: doc.fetchedAt.slice(0, 10),
+      });
+    }
+  });
+  // a news page with three prices isn't a menu
+  return out.length >= 4 ? out : [];
+}
+
+/** Main dishes: what stands under a main heading, or what is priced like one on a plain list. */
+export function mains(dishes: Dish[]): Dish[] {
+  const main = dishes.filter((d) => d.course === "main" && d.price >= 5 && d.price <= 60);
+  if (main.length >= 3) return main;
+  return dishes.filter(
+    (d) => (d.course === "main" || d.course === "other") && d.price >= 7 && d.price <= 60,
+  );
+}

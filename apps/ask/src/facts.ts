@@ -1,0 +1,62 @@
+import type { TraitId } from "@openwebmap/shared/ask";
+
+/** A place as our stores know it (OSM or Overture), before any website is read. */
+export interface Place {
+  /** "n123", "w123", "r123", or "o<uuid>" (Overture). */
+  id: string;
+  lat: number;
+  lon: number;
+  tags: Record<string, string>;
+}
+
+/** Where a fact stands: the page, its words, and when we read them. */
+export interface Source {
+  url: string;
+  quote: string;
+  seen: string;
+}
+
+export type Fact = Source &
+  (
+    | { type: "trait"; trait: TraitId; value: boolean }
+    /** A dish the site names without a price, as a folded word. */
+    | { type: "mention"; value: string }
+    /** OSM's `opening_hours` syntax. */
+    | { type: "hours" | "kitchen"; value: string }
+  );
+
+export type Course =
+  | "main"
+  | "starter"
+  | "dessert"
+  | "drink"
+  | "coffee"
+  | "side"
+  | "kids"
+  | "breakfast"
+  | "party"
+  | "other";
+
+export interface Dish extends Source {
+  name: string;
+  /** Everything the menu says about it, for finding a dish by a word. */
+  text: string;
+  price: number;
+  course: Course;
+  vegan: boolean;
+  vegetarian: boolean;
+}
+
+export const QUOTE_MAX = 120;
+
+/** A sentence cut to what we show: around the words that count, on word borders. */
+export function quote(text: string, from = 0, to = from): string {
+  const t = text.replace(/\s+/g, " ").trim();
+  if (t.length <= QUOTE_MAX) return t;
+  const middle = (from + to) / 2;
+  let a = Math.max(0, Math.min(from, Math.round(middle - QUOTE_MAX / 2)));
+  let b = Math.min(t.length, a + QUOTE_MAX);
+  if (a > 0) a = t.indexOf(" ", a) + 1 || a;
+  if (b < t.length) b = Math.max(t.lastIndexOf(" ", b), Math.min(to, t.length));
+  return `${a > 0 ? "… " : ""}${t.slice(a, b).trim()}${b < t.length ? " …" : ""}`;
+}

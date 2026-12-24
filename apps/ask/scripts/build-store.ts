@@ -1,0 +1,135 @@
+/**
+ * Builds what the service answers from (src/store.ts):
+ *   node apps/ask/scripts/build-store.ts <w,s,e,n> <osm.geojsonl> <overture.jsonl> <crawl.jsonl> <out.sqlite> [<pages.jsonl> [model|both]]
+ * <osm.geojsonl>: `osmium export -f geojsonseq -a type,id` of the area; <overture.jsonl>: our
+ * geocoder's import of Overture, cut to the area; <crawl.jsonl>: scripts/crawl.ts;
+ * <pages.jsonl>: a language model's readings of the pages (eval/model.ts), to be used alone or
+ * for what the rules don't find on a page.
+ */
+import { createReadStream, existsSync, renameSync, rmSync } from "node:fs";
+import { createInterface } from "node:readline";
+import { distanceLonLatM } from "@openwebmap/shared/geo";
+import type { Site } from "../src/crawl/site.ts";
+import { dishWords, mentions } from "../src/extract/mentions.ts";
+import { type PageReading, verified } from "../src/extract/model.ts";
+import { byRules, type Read, type ReadPage, readSite, withinMs } from "../src/extract/site.ts";
+import type { Place } from "../src/facts.ts";
+import { notInOsm, osmPlace, overturePlace, websiteOf } from "../src/places.ts";
+import { Store } from "../src/store.ts";
+
+const [area, osmFile, overtureFile, crawlFile, out, pagesFile, mode = "both"] =
+  process.argv.slice(2);
+if (!area || !osmFile || !overtureFile || !crawlFile || !out) {
+  console.error(
+    "build-store.ts <w,s,e,n> <osm.geojsonl> <overture.jsonl> <crawl.jsonl> <out.sqlite>",
+  );
+  process.exit(2);
+}
+
+async function* lines(file: string) {
+  for await (const line of createInterface({ input: createReadStream(file, "utf8") })) {
+    // (geojsonseq puts a record separator in front)
+    const text = line.slice(Math.max(0, line.indexOf("{")));
+    if (text) yield JSON.parse(text);
+  }
+}
+
+// (a closed way comes twice, as a line and as an area)
+const byId = new Map<string, Place>();
+for await (const f of lines(osmFile)) {
+  const p = osmPlace(f);
+  if (p) byId.set(p.id, p);
+}
+const osm = [...byId.values()];
+const overture: Place[] = [];
+for await (const f of lines(overtureFile)) {
+  const p = overturePlace(f);
+  if (p) overture.push(p);
+}
+const places = [...osm, ...notInOsm(overture, osm)];
+
+const bySite = new Map<string, Place[]>();
+for (const p of places) {
+  const site = websiteOf(p.tags);
+  if (site) bySite.set(site, [...(bySite.get(site) ?? []), p]);
+}
+// the town around places without an address: the nearest one that has it
+const addressed = places.filter((p) => p.tags["addr:city"] && p.tags["addr:postcode"]);
+const townOf = (p: Place) => {
+  let best: { m: number; at?: Place } = { m: 1000 };
+  if (!p.tags["addr:city"])
+    for (const q of addressed) {
+      const m = distanceLonLatM(p.lon, p.lat, q.lon, q.lat);
+      if (m < best.m) best = { m, at: q };
+    }
+  const t = best.at?.tags;
+  return t ? { city: t["addr:city"] as string, postcode: t["addr:postcode"] as string } : {};
+};
+const pages = new Map<string, PageReading>();
+if (pagesFile)
+  for await (const p of lines(pagesFile) as AsyncIterable<{ id: string; reading?: PageReading }>)
+    if (p.reading) pages.set(p.id, p.reading);
+const readPage: ReadPage = (doc) => {
+  const reading = pages.get(doc.sha256);
+  if (!reading) return byRules(doc);
+  const model = verified(doc, reading);
+  if (mode === "model") return model;
+  const rules = byRules(doc);
+  const known = new Set(rules.facts.map((f) => (f.type === "trait" ? f.trait : f.type)));
+  return {
+    facts: [
+      ...rules.facts,
+      ...model.facts.filter((f) => !known.has(f.type === "trait" ? f.trait : f.type)),
+    ],
+    dishes: model.dishes.length ? model.dishes : rules.dishes,
+  };
+};
+const read = new Map<string, Read>();
+let slow = 0;
+for await (const site of lines(crawlFile) as AsyncIterable<Site>) {
+  const linked = bySite.get(site.start) ?? [];
+  if (site.outcome !== "ok") continue;
+  for (const p of linked) {
+    const got = withinMs(5000, () =>
+      readSite(
+        p,
+        site.docs,
+        linked.filter((o) => o !== p),
+        townOf(p),
+        readPage,
+      ),
+    );
+    if (got) read.set(p.id, got);
+    else slow++;
+  }
+}
+
+const dishes = dishWords([...read.values()].map((r) => r.dishes));
+for (const r of read.values())
+  for (const [value, doc] of mentions(r.pages, dishes))
+    r.facts.push({
+      type: "mention",
+      value,
+      url: doc.url,
+      quote: "",
+      seen: doc.fetchedAt.slice(0, 10),
+    });
+
+const temporary = `${out}.new`;
+rmSync(temporary, { force: true });
+const store = new Store(temporary, true);
+store.transaction(() => {
+  store.setMeta("area", JSON.stringify(area.split(",").map(Number)));
+  store.setMeta("built", new Date().toISOString());
+  for (const p of places) {
+    const got = read.get(p.id);
+    store.add(p, got?.facts, got?.dishes);
+  }
+});
+console.log(
+  JSON.stringify({ osm: osm.length, overture: overture.length, ...store.counts(), slow }),
+);
+store.close();
+// (a service that has the old file open keeps it)
+if (existsSync(out)) rmSync(out);
+renameSync(temporary, out);
