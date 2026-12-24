@@ -1,9 +1,9 @@
 diff --git a/include/nigiri/routing/raptor/search_departures.h b/include/nigiri/routing/raptor/search_departures.h
 new file mode 100644
-index 0000000..3d3b5e8
+index 0000000..13535bc
 --- /dev/null
 +++ b/include/nigiri/routing/raptor/search_departures.h
-@@ -0,0 +1,51 @@
+@@ -0,0 +1,55 @@
 +#pragma once
 +
 +#include <chrono>
@@ -35,12 +35,15 @@ index 0000000..3d3b5e8
 +  // One for each departure, in the same order. Fewer if the time was up.
 +  std::vector<pareto_set<journey>> journeys_;
 +  std::map<std::string, std::uint64_t> stats_;
-+  std::chrono::milliseconds execute_time_{0LL};
++  std::chrono::milliseconds execute_time_{0LL};  // of all threads together
 +};
 +
 +// Several departures to the same destination, each from its own stops at its
 +// own time: finds what raptor_search() finds for each of them. What a search
 +// has to know about the destination is prepared once for all of them.
++//
++// What takes longer than `alone` is finished by up to four threads: together
++// they are done as soon as one search each would be.
 +//
 +// There is no quick search first: this is for time limits that are short.
 +//
@@ -52,20 +55,23 @@ index 0000000..3d3b5e8
 +    raptor_state&,
 +    query,
 +    std::vector<departure> const&,
-+    std::optional<std::chrono::milliseconds> timeout = std::nullopt);
++    std::optional<std::chrono::milliseconds> timeout = std::nullopt,
++    std::chrono::milliseconds alone = std::chrono::milliseconds{100});
 +
 +}  // namespace nigiri::routing
 diff --git a/src/routing/raptor/search_departures.cc b/src/routing/raptor/search_departures.cc
 new file mode 100644
-index 0000000..915b750
+index 0000000..d51630e
 --- /dev/null
 +++ b/src/routing/raptor/search_departures.cc
-@@ -0,0 +1,156 @@
+@@ -0,0 +1,211 @@
 +#include "nigiri/routing/raptor/search_departures.h"
 +
 +#include <algorithm>
 +#include <array>
++#include <atomic>
 +#include <exception>
++#include <future>
 +#include <utility>
 +
 +#include "utl/erase_if.h"
@@ -83,6 +89,8 @@ index 0000000..915b750
 +
 +namespace {
 +
++constexpr auto const kMaxThreads = 4U;
++
 +template <bool Rt>
 +departures_result search_departures(
 +    timetable const& tt,
@@ -90,7 +98,8 @@ index 0000000..915b750
 +    raptor_state& state,
 +    query q,
 +    std::vector<departure> const& departures,
-+    std::optional<std::chrono::milliseconds> const timeout) {
++    std::optional<std::chrono::milliseconds> const timeout,
++    std::chrono::milliseconds const alone) {
 +  auto const processing_start_time = std::chrono::steady_clock::now();
 +  auto const elapsed = [&]() {
 +    return std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -128,71 +137,120 @@ index 0000000..915b750
 +          rtt == nullptr ? nullptr : &rtt->fwd_search_lb_graph_has_edges_,
 +          rtt == nullptr ? nullptr : &rtt->fwd_search_lb_graph_);
 +
-+  auto algo = raptor<direction::kForward, Rt, 0U, search_mode::kOneToOne>{
-+      tt,
-+      rtt,
-+      state,
-+      is_dest,
-+      is_via,
-+      dist_to_dest,
-+      q.td_dest_,
-+      lb,
-+      q.via_stops_,
-+      base,
-+      q.allowed_claszes_,
-+      q.require_bike_transport_,
-+      q.require_car_transport_,
-+      q.prf_idx_ == kWheelchairProfile,
-+      q.no_compulsory_reservation_,
-+      tts,
-+      q.prf_idx_};
++  result.journeys_.resize(departures.size());
++  auto next = std::atomic_size_t{0U};
++  auto const time_is_up = [&]() {
++    return timeout.has_value() && elapsed() >= *timeout;
++  };
 +
-+  auto starts = std::vector<start>{};
-+  for (auto const& d : departures) {
-+    if (timeout.has_value() && elapsed() >= *timeout) {
-+      break;
-+    }
++  struct work {
++    raptor_stats stats_;
++    std::chrono::milliseconds time_{0LL};
++  };
 +
-+    q.start_ = d.start_;
-+    q.start_time_ = d.time_;
-+    auto const fastest_direct = get_fastest_direct(tt, q, direction::kForward);
++  // Takes one departure after the other until there are none left.
++  auto const search = [&](raptor_state& s, query my_q, auto&& before_each) {
++    auto const from = elapsed();
++    auto algo = raptor<direction::kForward, Rt, 0U, search_mode::kOneToOne>{
++        tt,
++        rtt,
++        s,
++        is_dest,
++        is_via,
++        dist_to_dest,
++        my_q.td_dest_,
++        lb,
++        my_q.via_stops_,
++        base,
++        my_q.allowed_claszes_,
++        my_q.require_bike_transport_,
++        my_q.require_car_transport_,
++        my_q.prf_idx_ == kWheelchairProfile,
++        my_q.no_compulsory_reservation_,
++        my_q.transfer_time_settings_,
++        my_q.prf_idx_};
 +
-+    starts.clear();
-+    get_starts(direction::kForward, tt, rtt, d.time_, q.start_, q.td_start_,
-+               q.via_stops_, q.max_start_offset_, q.start_match_mode_,
-+               q.use_start_footpaths_, starts, false, q.prf_idx_, tts);
-+    algo.reset_arrivals();
-+    algo.next_start_time();
-+    for (auto const& s : starts) {
-+      algo.add_start(s.stop_, s.time_at_stop_);
-+    }
-+    auto& journeys = result.journeys_.emplace_back();
-+    // A minute more, like search::search_interval()
-+    auto const max_travel_time =
-+        std::min(fastest_direct, std::clamp(d.max_travel_time_, 0_minutes,
-+                                            kMaxTravelTime)) +
-+        1_minutes;
-+    algo.execute(d.time_, q.max_transfers_, d.time_ + max_travel_time,
-+                 journeys);
-+    for (auto& j : journeys) {
-+      if (j.travel_time() >= fastest_direct) {
-+        continue;
++    auto starts = std::vector<start>{};
++    while (!time_is_up()) {
++      before_each();
++      auto const i = next.fetch_add(1U);
++      if (i >= departures.size()) {
++        break;
 +      }
-+      try {
-+        algo.reconstruct(q, j);
-+      } catch (std::exception const& e) {
-+        j.error_ = true;
-+        log(log_lvl::error, "search_departures", "reconstruct failed: {}",
-+            e.what());
++
++      auto const& d = departures[i];
++      my_q.start_ = d.start_;
++      my_q.start_time_ = d.time_;
++      auto const fastest_direct =
++          get_fastest_direct(tt, my_q, direction::kForward);
++
++      starts.clear();
++      get_starts(direction::kForward, tt, rtt, d.time_, my_q.start_,
++                 my_q.td_start_, my_q.via_stops_, my_q.max_start_offset_,
++                 my_q.start_match_mode_, my_q.use_start_footpaths_, starts,
++                 false, my_q.prf_idx_, my_q.transfer_time_settings_);
++      algo.reset_arrivals();
++      algo.next_start_time();
++      for (auto const& x : starts) {
++        algo.add_start(x.stop_, x.time_at_stop_);
 +      }
++      auto& journeys = result.journeys_[i];
++      // A minute more, like search::search_interval()
++      auto const max_travel_time =
++          std::min(fastest_direct, std::clamp(d.max_travel_time_, 0_minutes,
++                                              kMaxTravelTime)) +
++          1_minutes;
++      algo.execute(d.time_, my_q.max_transfers_, d.time_ + max_travel_time,
++                   journeys);
++      for (auto& j : journeys) {
++        if (j.travel_time() >= fastest_direct) {
++          continue;
++        }
++        try {
++          algo.reconstruct(my_q, j);
++        } catch (std::exception const& e) {
++          j.error_ = true;
++          log(log_lvl::error, "search_departures", "reconstruct failed: {}",
++              e.what());
++        }
++      }
++      utl::erase_if(journeys, [](journey const& j) {
++        return !j.is_reconstructed_;
++      });
 +    }
-+    utl::erase_if(journeys, [](journey const& j) {
-+      return !j.is_reconstructed_;
-+    });
++    return work{algo.get_stats(), elapsed() - from};
++  };
++
++  auto const prepared = elapsed();
++  auto helpers = std::vector<std::future<work>>{};
++  auto const own = search(state, q, [&]() {
++    auto const n_left = departures.size() - std::min(departures.size(),
++                                                     next.load());
++    if (!helpers.empty() || n_left < 2U || elapsed() - prepared < alone) {
++      return;
++    }
++    // All threads read the lower bounds, so nobody may continue their search.
++    lb.all();
++    for (auto i = 1U; i < std::min<std::size_t>(kMaxThreads, n_left); ++i) {
++      helpers.emplace_back(std::async(std::launch::async, [&]() {
++        auto s = raptor_state{};
++        return search(s, q, []() {});
++      }));
++    }
++  });
++
++  auto const add = [&](work const& w) {
++    for (auto const& [k, v] : w.stats_.to_map()) {
++      result.stats_[k] += v;
++    }
++    result.execute_time_ += w.time_;
++  };
++  result.execute_time_ = prepared;
++  add(own);
++  for (auto& h : helpers) {
++    add(h.get());
 +  }
-+
-+  result.stats_ = algo.get_stats().to_map();
-+  result.execute_time_ = elapsed();
++  result.journeys_.resize(std::min(next.load(), departures.size()));
 +  return result;
 +}
 +
@@ -204,25 +262,26 @@ index 0000000..915b750
 +    raptor_state& state,
 +    query q,
 +    std::vector<departure> const& departures,
-+    std::optional<std::chrono::milliseconds> const timeout) {
++    std::optional<std::chrono::milliseconds> const timeout,
++    std::chrono::milliseconds const alone) {
 +  utl::verify(q.via_stops_.empty(), "departures: vias not supported");
 +  utl::verify(q.td_start_.empty() && q.td_dest_.empty(),
 +              "departures: offsets that change with time not supported");
 +  q.sanitize(tt);
 +  return rtt == nullptr
 +             ? search_departures<false>(tt, rtt, state, std::move(q),
-+                                        departures, timeout)
++                                        departures, timeout, alone)
 +             : search_departures<true>(tt, rtt, state, std::move(q), departures,
-+                                       timeout);
++                                       timeout, alone);
 +}
 +
 +}  // namespace nigiri::routing
 diff --git a/test/routing/search_departures_test.cc b/test/routing/search_departures_test.cc
 new file mode 100644
-index 0000000..f016260
+index 0000000..2250662
 --- /dev/null
 +++ b/test/routing/search_departures_test.cc
-@@ -0,0 +1,229 @@
+@@ -0,0 +1,231 @@
 +#include "gtest/gtest.h"
 +
 +#include <algorithm>
@@ -404,8 +463,10 @@ index 0000000..f016260
 +      }
 +
 +      auto state = routing::raptor_state{};
-+      auto const result =
-+          routing::search_departures(tt, rt, state, q, departures);
++      // some with several threads from the start
++      auto const result = routing::search_departures(
++          tt, rt, state, q, departures, std::nullopt,
++          std::chrono::milliseconds{i < 2 ? 0 : 10'000});
 +      ASSERT_EQ(departures.size(), result.journeys_.size());
 +
 +      for (auto d = 0U; d != departures.size(); ++d) {
