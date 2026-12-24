@@ -71,6 +71,8 @@ pub struct Scan<'a> {
     touched: Vec<u32>,
     ends: Vec<i32>,
     ready: [Vec<i32>; 2],
+    /// when the first vehicle gets to a stop: from there one may walk on, unlike somebody who came on foot
+    came: [Vec<i32>; 2],
     boarded: [Vec<u32>; 2],
     parent: Vec<(u32, u32)>,
     value: Vec<f32>,
@@ -115,6 +117,7 @@ impl<'a> Scan<'a> {
             // (a trip that is over can't be boarded: skipping it tells nobody anything)
             ends: w.starts.iter().map(|t| w.calls_of(*t).iter().map(|c| if c.real_arr < NEVER { c.real_arr.max(c.arr) } else { c.arr }).max().unwrap_or(0)).collect(),
             ready: [vec![NEVER; stops], vec![NEVER; stops]],
+            came: [vec![NEVER; stops], vec![NEVER; stops]],
             boarded: [vec![NO; trips], vec![NO; trips]],
             parent: vec![(NO, NO); stops],
             value: vec![f32::MAX; trips],
@@ -144,7 +147,7 @@ impl<'a> Scan<'a> {
             self.trip_dist[t] = NO;
         }
         self.boarded.iter_mut().for_each(|b| b.fill(NO));
-        self.ready.iter_mut().for_each(|r| r.fill(NEVER));
+        self.ready.iter_mut().chain(&mut self.came).for_each(|r| r.fill(NEVER));
         self.parent.fill((NO, NO));
         for s in self.used.drain(..) {
             self.takes[s as usize].clear();
@@ -302,7 +305,9 @@ impl<'a> Scan<'a> {
                 continue;
             }
             let from = *b;
-            let before = self.ready[k][to.stop as usize];
+            let came = &mut self.came[k][to.stop as usize];
+            let first = arr < *came;
+            *came = arr.min(*came);
             let ready = &mut self.ready[k];
             let mut reach = |s: u32, at: i32| {
                 if at < ready[s as usize] {
@@ -314,8 +319,7 @@ impl<'a> Scan<'a> {
                 }
                 false
             };
-            // (unless one can be here on foot before this vehicle is)
-            if arr < before {
+            if first {
                 reach(to.stop, arr + w.change[to.stop as usize]);
                 w.walks[to.stop as usize].iter().for_each(|(s, walk)| {
                     reach(*s, arr + walk);
@@ -543,13 +547,14 @@ impl<'a> Scan<'a> {
 pub struct Sure<'a> {
     w: &'a World,
     ready: Vec<i32>,
+    came: Vec<i32>,
     boarded: Vec<u32>,
     parent: Vec<(u32, u32)>,
 }
 
 impl<'a> Sure<'a> {
     pub fn new(w: &'a World) -> Sure<'a> {
-        Sure { w, ready: Vec::new(), boarded: Vec::new(), parent: Vec::new() }
+        Sure { w, ready: Vec::new(), came: Vec::new(), boarded: Vec::new(), parent: Vec::new() }
     }
 
     /// Walks on from stop to stop, as the travellers may: from `stop`, reached at `at`. The first arrival at the destination on foot.
@@ -575,6 +580,8 @@ impl<'a> Sure<'a> {
         let w = self.w;
         self.ready.clear();
         self.ready.resize(w.keys.len(), NEVER);
+        self.came.clear();
+        self.came.resize(w.keys.len(), NEVER);
         self.boarded.clear();
         self.boarded.resize(w.trips.len(), NO);
         self.parent.clear();
@@ -620,7 +627,8 @@ impl<'a> Sure<'a> {
                 last = (self.boarded[t], *c + 1);
             }
             let way = (self.boarded[t], *c + 1);
-            if arr < self.ready[to.stop as usize] {
+            if arr < self.came[to.stop as usize] {
+                self.came[to.stop as usize] = arr;
                 if real {
                     let end = self.on_foot(to.stop, arr, way, &ends);
                     if end < best {

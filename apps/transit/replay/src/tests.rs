@@ -85,7 +85,10 @@ fn earliest(w: &World, from: u32, start: i32, dest: u32, real: bool) -> i32 {
         }
         // in reality from stop to stop on foot, too (the plans go to the next one only)
         for s in 0..w.keys.len() {
-            for (next, walk) in w.walks[s].iter().filter(|_| real && ready[s] < NEVER) {
+            if !real || ready[s] == NEVER {
+                continue;
+            }
+            for (next, walk) in &w.walks[s] {
                 let at = ready[s] + walk;
                 ready[*next as usize] = ready[*next as usize].min(at);
                 if *next == dest {
