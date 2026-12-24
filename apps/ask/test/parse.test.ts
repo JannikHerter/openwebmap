@@ -62,6 +62,24 @@ describe("reading a question by word lists", () => {
       kitchen: true,
     });
     expect(first("restaurant tonight at 8")?.time).toEqual({ day: "today", at: "20:00" });
+    // the end of the bar isn't the cinema's
+    expect(read("Kino um 8 Uhr abends und dann Bar bis 2 Uhr")).toMatchObject({
+      left: ["2 Uhr"],
+      query: { stops: [{ time: { at: "20:00" } }, {}] },
+    });
+    const noon = first("Restaurant am Freitag von 12 Uhr bis 14 Uhr")?.time;
+    expect(noon).toEqual({ day: "fr", at: "12:00", until: "14:00" });
+    // a talk that goes on keeps the day, not the end
+    const before = read("Restaurant am Freitag von 12 Uhr bis 14 Uhr").query;
+    expect(read("und um 20 Uhr?", before).query?.stops[0]?.time).toEqual({
+      day: "fr",
+      at: "20:00",
+    });
+    expect(read("und etwas Warmes?", before).query?.stops[0]?.time).toEqual({
+      ...noon,
+      kitchen: true,
+    });
+    expect(read("und am Samstag?", before).query?.stops[0]?.time).toEqual({ day: "sa" });
     // a second hour has no place in the query
     expect(read("Kino um 8 Uhr abends, danach Café um 10 Uhr").left).toEqual(["10 Uhr"]);
     expect(first("Café am Morgen")?.time).toEqual({ day: "today", at: "09:00" });

@@ -96,6 +96,8 @@ for (const [also, p] of W.DISHES) learn(p, { is: "dish", also: also.split("|") }
 for (const [find, p] of Object.entries(PRESETS))
   for (const phrase of p.split("|"))
     if (!LEXICON.has(phrase)) learn(phrase, { is: "kind", find: [find], loose: true });
+/** Where the next stop begins, in the question as typed. */
+const THEN = new RegExp(`(?<!\\p{L})(?:${W.THEN.replaceAll(" ", "\\s+")})(?!\\p{L})`, "iu");
 const GO_ON = new Set(W.GO_ON.split("|").map((p) => foldWords(p).join(" ")));
 
 /** German, Dutch and French endings: "vegane", "ruhiges", "barrierefreien". */
@@ -758,8 +760,7 @@ export function parseRules(question: string, previous?: AskQuery, lexicon?: Lexi
   const price = takePrice(question.slice(0, 500));
   const back = takeBack(price.rest);
   const way = takeReach(back.rest);
-  const clock = takeClock(way.rest);
-  left.push(...clock.unsure);
+  const clock = takeClock(way.rest, previous?.stops.at(-1)?.time?.at);
   const all = pieces(tokensOf(clock.rest));
   // one stop after the other: "Frühstück, dann Museum"
   const groups: Piece[][] = [[]];
@@ -767,6 +768,14 @@ export function parseRules(question: string, previous?: AskQuery, lexicon?: Lexi
     if (has(p, "then") && (groups.at(-1) as Piece[]).some(speaks)) groups.push([]);
     else (groups.at(-1) as Piece[]).push(p);
   }
+  // "Kino, dann Bar bis 2 Uhr": the hours are the first stop's, another one's have no place here
+  const then = THEN.exec(way.rest)?.index ?? Number.POSITIVE_INFINITY;
+  for (const { as, text, index } of clock.said) {
+    if (groups.length < 2 || index < then) continue;
+    delete clock[as];
+    clock.unsure.push(text);
+  }
+  left.push(...clock.unsure);
   const where: { is?: AskWhere } = {};
   let sort: AskQuery["sort"];
   let than: AskQuery["than"];
@@ -838,7 +847,11 @@ export function parseRules(question: string, previous?: AskQuery, lexicon?: Lexi
 
   const goesOn = !!previous && stops.length === 1 && (!first.find.length || more);
   if (goesOn && previous)
-    return bounded(question, merge(previous, first, where.is, { sort, than }, left), left);
+    return bounded(
+      question,
+      merge(previous, first, where.is, { sort, than }, left, all.some(saysDay)),
+      left,
+    );
   if (stops.some((s) => !s.find.length)) return { left: left.length ? left : [question] };
   const query: AskQuery = {
     stops,
@@ -865,6 +878,22 @@ function startsAnew(all: Piece[]): boolean {
   return ![1, 2, 3].some((n) => GO_ON.has(words.slice(0, n).join(" ")));
 }
 
+const saysDay = (p: Piece) => !!has(p, "day") || !!has(p, "now") || !!has(p, "part")?.today;
+
+/** The earlier time with the new one: "und um 20 Uhr?" keeps the day, not when it was to end. */
+function mergeTime(old: AskTime | undefined, more: AskTime, day: boolean): AskTime {
+  if (!old || (day && more.day !== old.day)) return more;
+  // ("and is it open?" about Friday is about Friday)
+  if (!day && more.at === "now") return { ...old, ...(more.kitchen ? { kitchen: true } : {}) };
+  const { until, ...rest } = old;
+  return {
+    ...rest,
+    ...(until && !more.at ? { until } : {}),
+    ...more,
+    ...(day ? {} : { day: old.day }),
+  };
+}
+
 /** The earlier query with what the new words change. */
 function merge(
   previous: AskQuery,
@@ -872,6 +901,7 @@ function merge(
   where: AskWhere | undefined,
   { sort, than }: Pick<AskQuery, "sort" | "than">,
   left: string[],
+  day: boolean,
 ): AskQuery {
   // (what was cheaper or closer then is in the earlier answer)
   const { than: _then, ...before } = previous;
@@ -884,9 +914,7 @@ function merge(
     ...(more.cuisine ? { cuisine: more.cuisine } : {}),
     ...(more.dish ? { dish: more.dish } : {}),
     ...(more.price ? { price: more.price } : {}),
-    ...(more.time
-      ? { time: { ...(more.time.day === old.time?.day ? old.time : {}), ...more.time } }
-      : {}),
+    ...(more.time ? { time: mergeTime(old.time, more.time, day) } : {}),
     ...(more.name ? { name: more.name, find: more.find } : {}),
     ...(more.not ? { not: { ...old.not, ...more.not } } : {}),
     traits: [...old.traits.filter((t) => !more.traits.some((m) => m.id === t.id)), ...more.traits],
