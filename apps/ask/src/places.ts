@@ -180,6 +180,12 @@ export function brandsOf(places: Place[]): BrandWords[] {
     const kind = kindsOf(tags)[0];
     if (!kind) continue;
     const called = new Map([tags.brand, tags.name ?? ""].map((n) => [foldedWords(n), n]));
+    // people say "Aldi" and "Netto"
+    for (const [words, name] of [...called]) {
+      const short = words.replace(BRAND_TAIL, "");
+      if (short !== words && !called.has(short))
+        called.set(short, name.split(/[^\p{L}\p{N}'’]+/u, short.split(" ").length).join(" "));
+    }
     for (const [words, name] of called) {
       if (words.length < 2) continue;
       const b = by.get(words) ?? { names: new Map(), kinds: new Map() };
@@ -206,6 +212,8 @@ export function brandsOf(places: Place[]): BrandWords[] {
   }
   return out;
 }
+const BRAND_TAIL =
+  /(?<=\p{L}{3}) (sud|nord|city|markt|supermarkt|drogerie ?markt|marken discount|express|market|center|store)$/u;
 const foldedWords = (text: string) =>
   fold(text)
     .split(/[^\p{L}\p{N}]+/u)

@@ -540,9 +540,10 @@ function readStop(
       const said = parts.slice(0, i).findLast((q) => !/^(ein|a|an|une?|een)/.test(rawOf([q])));
       if (/^(oder|or|of|ou)$/.test(said?.words[0]?.text ?? ""))
         target.find = [...new Set([...target.find, ...kind.find])];
+      // "essen beim Italiener", "ein Ausflug ins Museum": the second one says it better
+      else if (VAGUE.has(stop.find.join())) stop.find = kind.find;
       else if (kind.find.some((f) => stop.find.includes(f))) continue;
-      else if (stop.find.join() === W.EATING.join()) stop.find = kind.find;
-      else if (kind.find.join() !== W.EATING.join()) left.push(word);
+      else if (!VAGUE.has(kind.find.join())) left.push(word);
       continue;
     }
     const cuisine = has(p, "cuisine");
@@ -659,14 +660,22 @@ function brandAt(parts: Piece[], at: number, lexicon: Lexicon) {
   for (let size = Math.min(3, parts.length - at); size > 0; size--) {
     const some = parts.slice(at, at + size);
     const brand = lexicon.brand?.(some.flatMap((q) => q.words.map((t) => t.text)).join(" "));
-    // "real food" and "action" are words too: without a capital only if nothing else is looked for
-    const capital = at > 0 && some[0]?.words[0]?.capital;
-    if (brand && !capital && parts.some((q) => has(q, "kind") || has(q, "trait"))) continue;
-    if (brand) return { ...brand, size };
+    if (!brand) continue;
+    // "real food" and "action" are words too: without a capital only if nothing else is looked for,
+    // and at the start, where every word has one, only if there is no other kind of place
+    const other = parts.some((q) => {
+      const kind = has(q, "kind");
+      return kind && !kind.find.some((f) => brand.find.includes(f));
+    });
+    const capital = some[0]?.words[0]?.capital && (at > 0 || !other);
+    const more = parts.some((q) => has(q, "kind") || has(q, "trait"));
+    if (size === 1 && !capital && more) continue;
+    return { ...brand, size };
   }
   return undefined;
 }
 
+const VAGUE = new Set([W.EATING.join(), W.TRIP[0]]);
 const isFood = (stop: AskStop) => stop.find.some((f) => W.EATING.includes(f));
 
 export function parseRules(question: string, previous?: AskQuery, lexicon?: Lexicon): RulesResult {

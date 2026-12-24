@@ -627,7 +627,9 @@ export class Engine {
     const name = stop.name === undefined ? undefined : whole(stop.name);
     const called = (p: Place, name: string) => {
       const part = name.length > 6 ? name.trim() : name;
-      return !!name.trim() && [p.tags.name, p.tags.brand].some((n) => words(n ?? "").includes(part));
+      return (
+        !!name.trim() && [p.tags.name, p.tags.brand].some((n) => words(n ?? "").includes(part))
+      );
     };
     const notNames = (stop.not?.names ?? []).map(whole);
     const notKinds = stop.not?.find ?? [];
