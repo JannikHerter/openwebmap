@@ -53,13 +53,30 @@ export interface Way {
   roundabout?: boolean;
   /** Only for who lives there. */
   private?: boolean;
+  /** No through traffic (`access=destination`). */
+  destination?: boolean;
+  toll?: boolean;
+  /** How long a ferry takes from end to end. */
+  minutes?: number;
   lanes?: number;
+}
+
+/** Who comes over way `from` and `via` must (`only_`) or must not (`no_`) go on over way `to`. */
+export interface Restriction {
+  id: number;
+  rule: `${"no" | "only"}_${"left_turn" | "right_turn" | "straight_on" | "u_turn"}`;
+  from: number;
+  /** A node's number, or ways one after the other. */
+  via: { node: number } | { ways: number[] };
+  to: number;
 }
 
 /** What OSM would hold: points and lines, without a routing graph. */
 export interface Roads {
   nodes: Spot[];
   ways: Way[];
+  /** Only `routing/` has them: the router of a bottle's day (router.ts) doesn't know them. */
+  restrictions?: Restriction[];
 }
 
 export interface Edge {

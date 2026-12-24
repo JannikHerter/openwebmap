@@ -2,22 +2,13 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Position } from "@openwebmap/shared";
 import { decodePolyline } from "@openwebmap/shared/polyline";
-import { packSpeeds, sortSpeeds } from "../../../../apps/traffic/src/edge-speeds.ts";
-import { LiveTrafficWriter } from "../../../../apps/traffic/src/live-traffic.ts";
 import { Files } from "../sim/files.ts";
 import { Kernel } from "../sim/kernel.ts";
 import { makeCountry } from "../world/country.ts";
-import {
-  buildGraph,
-  type Edge,
-  type Graph,
-  lonLat,
-  metres,
-  type Spot,
-  spotOf,
-} from "../world/roads.ts";
-import { closeRouters, placeOn, Router } from "../world/router.ts";
+import { buildGraph, type Edge, metres, type Spot, spotOf } from "../world/roads.ts";
+import { closeRouters, Router } from "../world/router.ts";
 import { buildReal } from "./build.ts";
+import { idsIn, writer } from "./live.ts";
 import { aboutLine, type Live, type Question, questions, routeBody } from "./questions.ts";
 import { type Answer, Real } from "./real.ts";
 
@@ -51,52 +42,6 @@ interface Pair {
   differs: string[];
   /** What was measured: ratios of time and length … */
   numbers: Record<string, number>;
-}
-
-function writer(tar: string, tiles: string, ids: Map<string, number>) {
-  const traffic = new LiveTrafficWriter(tar, tiles);
-  traffic.init();
-  if (traffic.status.error) throw new Error(traffic.status.error);
-  let last = "{}";
-  return (speeds: Live) => {
-    const now = JSON.stringify(speeds);
-    if (now === last) return;
-    last = now;
-    traffic.apply(
-      sortSpeeds(
-        packSpeeds(
-          new Map(
-            Object.entries(speeds).map(([key, speedKph]) => [
-              ids.get(key) as number,
-              { speedKph, closed: speedKph === 0, origin: "compare" },
-            ]),
-          ),
-        ),
-      ),
-    );
-  };
-}
-
-/** Finds the graph's edges in the real one: by `/locate` in the middle of each. */
-async function idsIn(real: Real, graph: Graph): Promise<Map<string, number>> {
-  const ids = new Map<string, number>();
-  for (const costing of ["auto", "pedestrian"])
-    for (const edge of graph.edges) {
-      if (ids.has(edge.key) || !(costing === "auto" ? edge.car : edge.foot)) continue;
-      const [lon, lat] = lonLat(placeOn(edge.shape, 0.5));
-      const { body } = await real.ask("/locate", {
-        locations: [{ lon, lat, radius: 3 }],
-        costing,
-        verbose: true,
-      });
-      const found = (body[0]?.edges ?? []).find(
-        // biome-ignore lint/suspicious/noExplicitAny: Valhalla's answer
-        (e: any) => e.edge_info.way_id === edge.way.id && e.edge.forward === edge.forward,
-      );
-      if (found) ids.set(edge.key, found.edge_id.value);
-      else console.log(`not in the real graph: ${edge.key} for ${costing}`);
-    }
-  return ids;
 }
 
 interface Piece {
