@@ -1,0 +1,21 @@
+[package]
+name = "owm-store"
+description = "Packs: static files read block by block, over HTTP ranges, a saved copy or a memory map"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# writing packs (the builders; not in the apps)
+write = []
+
+[dependencies]
+miniz_oxide.workspace = true
+
+[dev-dependencies]
+owm-store = { path = ".", features = ["write"] }
+
+[[example]]
+name = "demo"
+required-features = ["write"]
