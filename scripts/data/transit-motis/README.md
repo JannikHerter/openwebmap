@@ -68,7 +68,7 @@ on how big the timetable is. The answers stay the same.
 
 | Patch | Before | Now |
 |---|---|---|
-| `nigiri-search.patch` | Every search fills arrays for all stops: arrival labels per transfer round and via stop, copied once more as PONG's bounds, and a travel time bound to the destination for every stop of the timetable | The labels are copy-on-write pages of a small prefilled file: only touched ones take memory, and only touched blocks of 64 stops are cleared. The bounds are used in place. The lower bounds are searched only as far as the query asks. Once a search knows an arrival, it drops the stops it had put aside before that and that can't beat it any more |
+| `nigiri-search.patch` | Every search fills arrays for all stops: arrival labels per transfer round and via stop, copied once more as PONG's bounds, and a travel time bound to the destination for every stop of the timetable | The labels are copy-on-write pages of a small prefilled file: only touched ones take memory, and only touched blocks of 64 stops are cleared. The bounds are used in place. The lower bounds are searched only as far as the query asks. Once a search knows an arrival, it drops the stops it had put aside before that and that can't beat it any more. And it tries a tight time limit first ([below](#quick-search-first)) |
 | `nigiri-rt.patch` | Each realtime update (every minute) copies the operating days of all transports: 4 bytes each | It keeps only those that realtime changed |
 
 All of Europe (1,225 feeds, 21.8 M trips, 4.0 M stops, `tt.bin` 10.6 GB), 2026-12-23 on
@@ -92,41 +92,96 @@ without the two patches; "now" is a first version of them, before the last speed
   need 1.4 GB of heap next to it.
 - Reading `tt.bin` without read-ahead (`MADV_RANDOM`) is worse: at 2 GB 16 answers differ, and
   plans between cities take 11 s (p50).
-- Long trips cost as much time as before: the search spreads over large parts of the network.
+- Long trips cost as much time as before in this first version: the search spreads over large parts
+  of the network. The quick search below is for them.
 
-On a small timetable (DE, NL, LU and CH, 669,000 stops, `tt.bin` 1.5 GB) the patches save
-memory, not time. Both servers on one GitHub runner, 2 GB and one CPU each, huge pages on
-like on the server, asked in turns (220 plans, 160 departure boards, 204 trips; 2026-12-23):
+On a small timetable (DE, NL, LU and CH, 669,000 stops, `tt.bin` 1.5 GB) they save memory and
+time. Both servers on one GitHub runner, 2 GB and one CPU each, huge pages on like on the
+server, asked in turns (220 plans, 160 departure boards, 204 trips; 2026-12-24). None of the
+440 plans took over 10 % and 50 ms more:
 
 | | before | now | same answers |
 |---|---|---|---|
-| Plan p50 / p95, no realtime | 760 / 2,548 ms | 709 / 2,718 ms | 584 of 584 |
-| Plan p50 / p95, with realtime | 679 / 2,503 ms | 662 / 2,723 ms | 582 of 582 |
-| Highest heap, without / with realtime | 386 / 465 MB | **204 / 354 MB** | |
+| Plan p50 / p95, no realtime | 620 / 2,048 ms | **142 / 1,545 ms** | 584 of 584 |
+| Plan p50 / p95, with realtime | 579 / 2,023 ms | **189 / 1,693 ms** | 581 of 581 |
+| CPU time, all plans / longest twentieth, no realtime | | −49 % / −27 % | |
+| CPU time, all plans / longest twentieth, with realtime | | −39 % / −22 % | |
+| 120 plans from four clients, without / with realtime | 53.5 / 51.9 s | **31.4 / 32.4 s** | 240 of 240 |
+| Highest heap, without / with realtime | 374 / 476 MiB | **210 / 342 MiB** | |
 
-In CPU time of the server per plan, all together need 3 % less (1 % with realtime) and the
-shorter half 11 % less (6 %), but the longest fifth 4 % more and the longest twentieth 11 %
-more (7 %).
+### Quick search first
 
-The CPU work alone, from nigiri's own benchmark, which counts the same instructions on
-every run:
+A search used to look up to five days ahead until it knew its first arrival, and spread over
+the whole network meanwhile. Now it first allows only twice the lower bound of the travel time
+plus an hour. If it finds nothing, it tries three times as much, and after a day the full
+limit. What it finds limits the rest of the search. Slower connections with fewer changes get a
+search of their own, only where one is possible. Each start time does all of this for itself: that
+nobody who left at 10:00 was there before noon doesn't mean that nobody who leaves at 10:20 is. For
+a stop reached on foot the search forgets the vehicles that get there later, and the walks from them.
 
-| Instructions | before | now |
+Earlier pages of a "depart at" search and later pages of an "arrive by" one do the same. MOTIS
+runs nigiri's range search for them, which goes through the departures one by one. If no vehicle
+gets to the destination within the longest travel time (a village with only a school bus, in the
+holidays), it skips the departure. Those were the slowest pages.
+
+Hard cases, where the quick search may find nothing: at night, the last connection, arrive-by,
+villages, holidays, wheelchair, park and ride, long walks, one connection only, a station on
+the way (`via`), and two pages later and two earlier (40 questions each, same runner):
+
+- All 880 answers are the same (440 without, 440 with realtime), paging included.
+- Each kind needs less CPU in total: 39 to 52 % less without realtime, 35 to 49 % with it, `via`
+  22 and 23 %.
+- **15 of the 880 cost over 10 % and 50 ms more**, at worst 0.7 s, or 1.9 times as much. Nothing
+  goes there for about a day or more (a holiday, a weekend): the searches with less time find
+  nothing, and then the full one does their work again.
+- Searches with `via` don't use the quick search. The slowest ones (over 3 s) take as
+  long as before (0.90 to 1.05 times).
+
+The CPU work alone, from nigiri's own benchmark, which counts the same instructions on every
+run (24 trips each, in today's countries). "All of Europe" starts from the first version of the
+patches and ends with an earlier version of the quick search:
+
+| Instructions | today's timetable | all of Europe |
 |---|---|---|
-| 8 trips between random stops of all four countries | 121.8 G | 123.7 G |
-| 40 trips within Berlin | 69.3 G | **53.3 G** |
-| 8 searches over a range of departures | 109.5 G | 109.7 G |
+| in a city | 26.6 → **5.4 G** | 77 → **15 G** |
+| 30–300 km | 200 → **49 G** | 591 → **101 G** |
+| 300–900 km | 299 → **152 G** | 1,195 → **479 G** |
 
-Look at this again after changing `raptor.h`: asking for the lower bound at every departure
-in `get_earliest_transport`, in a function call, cost 10 % more on the first row.
+With more countries, trips inside today's (40 questions each, three CPUs per server, no realtime,
+p50 / p95). "Our feeds" are those of `transit-feeds.jsonl` for all countries, 2026-12-24; "Transitous'
+set" is bigger (1,225 feeds):
+
+| | today's timetable, before | our feeds, now | Transitous' set, now |
+|---|---|---|---|
+| in a city | 90 / 559 ms | **33 / 390 ms** | 58 / 710 ms |
+| 30–300 km | 790 / 2,214 ms | **385 / 1,968 ms** | 480 / 2,522 ms |
+| 300–900 km | 1.4 / **2.6 s** | **1.0** / 4.3 s | 1.9 / 7.8 s |
+| all 120 from four clients | 46.8 s | 44.7 s | 78.3 s |
+
+So with our feeds only the slowest long trips are clearly slower than before: rides of 10 hours or
+more, most with a night, a weekend or a holiday in between. Until the search knows an arrival, it
+spreads over the continent, sometimes first with a day's limit for nothing and then with the full
+one. One question of Transitous' set reaches the 20 s time limit. What could help next: going on with
+a search where its limit stopped it instead of starting again, or searching from both ends.
+
+Look at this again after changing `raptor.h`: asking for the lower bound at every departure in
+`get_earliest_transport` cost up to 10 % more than it saved.
 
 `nigiri-search.patch` replaces the earlier `nigiri-raptor.patch` (buffers by the number of
 via stops), which had stayed off because mixed requests lost journeys at the usual timeout.
 
-Nigiri's own tests pass with both patches (292, on the CPU; the CUDA code only follows the
+Nigiri's own tests pass with both patches (295, on the CPU; the CUDA code only follows the
 changed types and wasn't compiled). The patches add tests of their own: the lower bounds
 against the full search on 200 random graphs, the prefilled memory, the changed operating
-days, and that a search leaves out the stops that became too late (it counts the lines).
+days, that a search leaves out the stops that became too late (it counts the lines), and
+both searches with the quick search against the range search without it on 200 random timetables.
+Half of those are busy, with slow and fast lines and walks between the same stops: first versions
+lost journeys only there.
+
+**One intended difference:** with a walk profile other than the default one (`useRoutedTransfers`;
+our server has no such walks) and realtime data, the old search stopped riding a live trip at the
+first stop that it thought had no way to the destination. It judged that by the default walks, so
+it could miss a connection. The new one finds it.
 
 ## Optional build: compact import
 
