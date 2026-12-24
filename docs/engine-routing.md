@@ -18,7 +18,8 @@ A driver has to remember things: a turn restriction that has begun, or that stre
 The hierarchy counts tenths of a second. So it only says where to look, and of two ways that take nearly the same time the engine may take the other one. Its costs are those of a car
 that drives 140 km/h at most: a top speed below 100 km/h is refused, because the best way could be elsewhere.
 
-1. Snap both ends. A list by map cell says which blocks a route from there needs, so they are loaded together.
+1. Snap both ends. A list by map cell says which blocks a route from there needs, so they are loaded together. Within 5 m of a junction, or where the nearest point is one,
+   the route can begin or end on each of its roads, as with Valhalla.
 2. Search around both ends up to the hierarchy, then climb it from both sides.
 3. The hierarchy names the blocks of the graph the best way passes.
 4. Search exactly in those blocks. That gives the roads and the line.

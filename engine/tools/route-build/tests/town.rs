@@ -327,6 +327,36 @@ fn routes_are_the_best_and_break_no_rule() {
     }
 }
 
+/// At a junction every road is there to begin or end on: that is never worse than a place a few metres along one of
+/// them, however good that road is.
+#[test]
+fn at_a_junction_all_its_roads_count() {
+    let (t, folder) = build(6);
+    let mut files = Files::open(&folder);
+    let mut cost = |from: Point, to: Point| {
+        let ask = Request { from, to, car: Car::default() };
+        files.ask(&mut RouteJob::new(files.data.clone(), ask)).unwrap().0.map(|r| r.cost)
+    };
+    let mut compared = 0;
+    for i in 0..60 {
+        let inside = |k: usize| (k % (TOWN - 2) + 1) + (k / 7 % (TOWN - 2) + 1) * TOWN;
+        let (a, b) = (inside(i * 389 + 7), inside(i * 601 + 90));
+        let Some(whole) = cost(t.at[a], t.at[b]) else { continue };
+        for (at, start) in [(a, true), (b, false)] {
+            for next in [at - 1, at + 1, at - TOWN, at + TOWN] {
+                let part = |a: i32, b: i32| a + (b - a) / 10;
+                let p = (part(t.at[at].0, t.at[next].0), part(t.at[at].1, t.at[next].1));
+                let other = if start { cost(p, t.at[b]) } else { cost(t.at[a], p) };
+                // the few metres themselves
+                let Some(other) = other.map(|c| c + 4000) else { continue };
+                assert!(whole <= other, "{a} to {b}: {whole}, by a road of {at} {other}");
+                compared += 1;
+            }
+        }
+    }
+    assert!(compared > 300, "only {compared}");
+}
+
 #[test]
 fn the_same_data_gives_the_same_files() {
     let (_, a) = build(9);

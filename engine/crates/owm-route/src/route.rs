@@ -12,7 +12,7 @@
 use crate::cost::{Car, Live};
 use crate::data::{Data, gather};
 use crate::files::{Around, Parent};
-use crate::snap::{Snap, cell_of, directions, metres, small_cell, snap};
+use crate::snap::{Snap, cell_of, metres, small_cell, snap};
 use crate::states::{BlockKey, Graph, INF, NONE, Roads};
 use owm_graph::shapes::{Point, Shapes};
 use owm_store::{Job, Step, Stop, Store};
@@ -72,7 +72,7 @@ struct End {
     /// All states it came to: cost, the one before, block and road.
     reached: Reached,
     roads: Vec<(BlockKey, u32)>,
-    /// The blocks both junctions of the snapped road are in.
+    /// The blocks both junctions of these roads are in.
     own: BTreeSet<BlockKey>,
 }
 
@@ -138,11 +138,15 @@ impl RouteJob {
         }
         let snaps = [(self.ask.from, true), (self.ask.to, false)]
             .map(|(p, leaving)| snap(&self.data, s, p, leaving, &|n| self.ask_for(s, n, leaving)));
-        let Ok([Some(mut from), Some(to)]) = <[_; 2]>::try_from(gather(snaps)?) else {
+        let Ok([Some(mut from), Some(mut to)]) = <[_; 2]>::try_from(gather(snaps)?) else {
             self.ends = Some([None, None]);
             return Ok(());
         };
-        if (from.block, from.edge) == (to.block, to.edge) {
+        if from.junction == to.junction {
+            // a way from a junction to itself would lead around: only the roads next to the points count
+            (from.junction, to.junction) = (None, None);
+        }
+        if from.junction.or(to.junction).is_none() && (from.block, from.edge) == (to.block, to.edge) {
             self.behind(s, &mut from, to.share)?;
         }
         let to = self.labels(s, to, &[], false)?;
@@ -232,12 +236,9 @@ impl RouteJob {
 
     /// The states of a road at an end and what each costs: from the point to the end of the road, or, for the
     /// destination, minus what lies behind it.
-    fn begin(&self, g: &mut Graph, snap: &Snap, sides: [u32; 2], leaving: bool) -> Vec<(u32, u32)> {
+    fn begin(&self, g: &mut Graph, sides: &[(u32, u32)], leaving: bool) -> Vec<(u32, u32)> {
         let mut out = Vec::new();
-        for (road, share) in sides.into_iter().zip([snap.share, 65536 - snap.share]) {
-            if road == NONE {
-                continue;
-            }
+        for &(road, share) in sides {
             let along = self.ask.car.along(&g.r.lane(road), g.r.edge(road).1, Live::Unknown).min(ZERO / 2);
             let rest = ((u64::from(along) * u64::from(65536 - share)) >> 16) as u32;
             if leaving {
@@ -271,17 +272,16 @@ impl RouteJob {
                 }
             }
         }
-        let road = roads.edges[roads.find(snap.block).ok_or(Stop::Damaged)? as usize] + snap.edge;
-        let sides = directions(&roads, &links, road, leaving);
+        let sides = snap.sides(&roads, &links, leaving)?;
         let place = |road: u32| {
             let (b, k) = roads.place(road);
             (roads.keys[b as usize], k)
         };
-        let own =
-            [road, roads.opposite(road)].into_iter().filter(|&r| r != NONE).map(|r| place(r).0).collect();
+        let own = sides.iter().flat_map(|&(r, _)| [r, roads.opposite(r)]);
+        let own = own.filter(|&r| r != NONE).map(|r| place(r).0).collect();
         let mut labels = Vec::new();
         let mut reached = Reached::default();
-        let ends = self.begin(&mut g, &snap, sides, leaving);
+        let ends = self.begin(&mut g, &sides, leaving);
         if leaving {
             let mut next = Vec::new();
             for &(s, x) in &ends {
@@ -325,7 +325,7 @@ impl RouteJob {
                     *k += 1;
                 }
             }
-            for (s, x) in self.begin(&mut g, &snap, sides, false) {
+            for (s, x) in self.begin(&mut g, &sides, false) {
                 reached.offer(s, x, NONE);
             }
             while let Some((d, v)) = reached.next() {
@@ -465,12 +465,11 @@ impl RouteJob {
     ) -> Result<Answer, Stop> {
         let mut g = Graph::new(roads);
         let none = BTreeMap::new();
-        let place = |s: &Snap| Some(roads.edges[roads.find(s.block)? as usize] + s.edge);
-        let (a, b) = (place(from).ok_or(Stop::Damaged)?, place(to).ok_or(Stop::Damaged)?);
-        let ends = self.begin(&mut g, to, directions(roads, &none, b, false), false);
+        let (first, last) = (from.sides(roads, &none, true)?, to.sides(roads, &none, false)?);
+        let ends = self.begin(&mut g, &last, false);
         let goal: HashMap<u32, u32> = ends.iter().map(|&(s, x)| (g.states[s as usize].road, x)).collect();
         let least = goal.values().copied().min().unwrap_or(0);
-        let starts = self.begin(&mut g, from, directions(roads, &none, a, true), true);
+        let starts = self.begin(&mut g, &first, true);
         let mut reached = Reached::default();
         let mut best = (u32::MAX, NONE);
         let mut next = Vec::new();
@@ -522,8 +521,9 @@ impl RouteJob {
         way.reverse();
 
         // how much of the first and the last road is driven
-        let share = |s: &Snap, road: u32, own: u32| if road == own { s.share } else { 65536 - s.share };
-        let (begin, end) = (share(from, way[0], a), share(to, way[way.len() - 1], b));
+        let share = |sides: &[(u32, u32)], road: u32| sides.iter().find(|x| x.0 == road).map(|x| x.1);
+        let begin = share(&first, way[0]).ok_or(Stop::Damaged)?;
+        let end = share(&last, way[way.len() - 1]).ok_or(Stop::Damaged)?;
         let (waits, mut times): (Vec<_>, Vec<_>) =
             roads.time(&self.ask.car, &no_news, &way).into_iter().unzip();
         let mut lengths: Vec<u32> = way.iter().map(|&r| roads.edge(r).1.length).collect();
@@ -540,8 +540,15 @@ impl RouteJob {
             way.iter().map(|&r| roads.keys[roads.place(r).0 as usize]).collect();
         // a road's shape may be with its other direction
         keys.extend(way.iter().filter_map(|&r| roads.end(r)).map(|(j, _)| roads.keys[j.0 as usize]));
-        let shapes = keys.iter().copied().zip(gather(keys.iter().map(|&b| shapes_of(b)))?).collect();
-        let line = draw(roads, &shapes, &way, from.at, to.at, (begin, end))?;
+        let shapes: BTreeMap<_, _> =
+            keys.iter().copied().zip(gather(keys.iter().map(|&b| shapes_of(b)))?).collect();
+        let place = |s: &Snap| match s.junction {
+            Some((b, n)) => {
+                shapes.get(&b).and_then(|x| x.positions.get(n as usize)).copied().ok_or(Stop::Damaged)
+            }
+            None => Ok(s.at),
+        };
+        let line = draw(roads, &shapes, &way, place(from)?, place(to)?, (begin, end))?;
         let mut work = self.work;
         work.blocks = roads.blocks.len();
         work.states = reached.cost.iter().filter(|&&x| x < u32::MAX).count();

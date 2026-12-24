@@ -42,6 +42,8 @@ pub struct Snap {
     pub at: Point,
     /// From the point asked for, in centimetres.
     pub away: u64,
+    /// The place is at a junction (block and number there): a route can begin or end on each of its roads.
+    pub junction: Option<(BlockKey, u32)>,
     /// What a route needs that begins or ends here.
     pub near: Around,
 }
@@ -57,6 +59,9 @@ fn offset(p: Point, from: Point) -> (i64, i64) {
 
 /// 111.32 km a degree.
 const CENTIMETRES: u64 = 11;
+
+/// As near to a junction as this, a place is at the junction: Valhalla's `node_snap_tolerance`.
+const AT_JUNCTION: u64 = 500;
 
 /// The small cells within so many metres, by map cell.
 fn cells_within(p: Point, metres: i32) -> BTreeMap<u64, Vec<usize>> {
@@ -79,9 +84,14 @@ pub fn root(v: u64) -> u64 {
     (v as f64).sqrt() as u64
 }
 
-pub fn metres(a: Point, b: Point) -> u64 {
+/// The square of the distance, in units of a millionth of a degree of latitude.
+fn square(a: Point, b: Point) -> u64 {
     let (x, y) = offset(b, a);
-    root((x * x + y * y) as u64) * 1113 / 10_000
+    (x * x + y * y) as u64
+}
+
+pub fn metres(a: Point, b: Point) -> u64 {
+    root(square(a, b)) * 1113 / 10_000
 }
 
 /// The whole line of a road whose shape this block keeps. The last point is `None` where it lies in another block.
@@ -222,8 +232,19 @@ fn nearest_road(
                 if best.as_ref().is_some_and(|s| s.away <= away) || !usable(all, links, first + e, leaving) {
                     continue;
                 }
+                let ends = [
+                    (l[0], all.find(*key).map(|b| (b, n as u32))),
+                    (l[l.len() - 1], all.end(first + e).map(|x| x.0)),
+                ];
+                let junction = ends
+                    .into_iter()
+                    .filter(|&(q, _)| q == at || root(square(q, p)) * CENTIMETRES < AT_JUNCTION)
+                    .find_map(|(_, j)| j)
+                    .filter(|&j| !roads_at(all, links, j, leaving).is_empty())
+                    .map(|(b, n)| (all.keys[b as usize], n));
                 open_best = next;
-                best = Some(Snap { block: *key, edge: e, share, at, away, near: Around::default() });
+                best =
+                    Some(Snap { block: *key, edge: e, share, at, away, junction, near: Around::default() });
             }
         }
     }
@@ -239,7 +260,7 @@ fn usable(all: &Roads, links: &BTreeMap<BlockKey, Links>, road: u32, leaving: bo
 }
 
 /// The road and its other direction, `NONE` where a car can't use it for its start or its end.
-pub fn directions(all: &Roads, links: &BTreeMap<BlockKey, Links>, road: u32, leaving: bool) -> [u32; 2] {
+fn directions(all: &Roads, links: &BTreeMap<BlockKey, Links>, road: u32, leaving: bool) -> [u32; 2] {
     [road, all.opposite(road)].map(|r| {
         if r == NONE || !all.lane(r).open {
             return NONE;
@@ -251,4 +272,36 @@ pub fn directions(all: &Roads, links: &BTreeMap<BlockKey, Links>, road: u32, lea
         });
         if island { NONE } else { r }
     })
+}
+
+/// The roads a car can leave a junction by, or those by which it can get there.
+fn roads_at(
+    all: &Roads,
+    links: &BTreeMap<BlockKey, Links>,
+    (b, n): (u32, u32),
+    leaving: bool,
+) -> Vec<(u32, u32)> {
+    let first = all.road(b, n);
+    let count = all.blocks[b as usize].nodes[n as usize].count;
+    let ways = (first..first + count).map(|r| directions(all, links, r, leaving));
+    ways.map(|[out, back]| if leaving { (out, 0) } else { (back, 65536) }).filter(|x| x.0 != NONE).collect()
+}
+
+impl Snap {
+    /// The roads, each in one direction, on which a route can begin or end here, and how much of each lies behind
+    /// this place, of 65536.
+    pub fn sides(
+        &self,
+        all: &Roads,
+        links: &BTreeMap<BlockKey, Links>,
+        leaving: bool,
+    ) -> Result<Vec<(u32, u32)>, Stop> {
+        let number = |key| all.find(key).ok_or(Stop::Damaged);
+        if let Some((key, n)) = self.junction {
+            return Ok(roads_at(all, links, (number(key)?, n), leaving));
+        }
+        let road = all.edges[number(self.block)? as usize] + self.edge;
+        let both = directions(all, links, road, leaving).into_iter().zip([self.share, 65536 - self.share]);
+        Ok(both.filter(|x| x.0 != NONE).collect())
+    }
 }
