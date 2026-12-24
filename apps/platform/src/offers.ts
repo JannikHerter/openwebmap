@@ -17,6 +17,9 @@ const OSM: Credit = {
   url: "https://www.openstreetmap.org/copyright",
 };
 
+/** All address registers and place sources with their licences: too many to name in each answer. */
+const CREDITS_PAGE = "https://openwebmap.org/legal-notice.html";
+
 /** Who has to be named next to an answer. A site that shows the answer has to show these. */
 export const CREDITS: Record<Offer, Credit[]> = {
   search: [
@@ -25,6 +28,16 @@ export const CREDITS: Record<Offer, Credit[]> = {
       name: "Overture Maps Foundation",
       licence: "CDLA-Permissive-2.0",
       url: "https://overturemaps.org",
+    },
+    {
+      name: "Foursquare",
+      licence: "Apache-2.0",
+      url: "https://openwebmap.org/foursquare-places-notice.txt",
+    },
+    {
+      name: "Address registers and other sources",
+      licence: "CC BY 4.0 and others",
+      url: CREDITS_PAGE,
     },
   ],
   route: [OSM],

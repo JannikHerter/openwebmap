@@ -32,6 +32,7 @@ distance matrix, place search and autocomplete (the classes from before 2025).
 - No aerial images: `satellite` and `hybrid` show the road map. No Street View, no 3D globe.
 - Places have no ratings, photos and prices. Place ids are ours: ids you stored from elsewhere aren't found.
 - Newer parts that are there: `Place`, `AutocompleteSuggestion`, `gmp-place-autocomplete` (without opening hours, photos, ratings), `gmp-map` and `gmp-advanced-marker`.
+- A route has at most eight stops between its start and end.
 - Not yet: the new `routes.*` classes and the other web components (`gmp-place-details` …).
 - The page's console says it once when a page asks for something we don't have.
 
@@ -47,22 +48,33 @@ All are `GET`, answer JSON, need no key and allow every site (CORS). `lat`, `lon
 
 | Address | Points | Question | Answer |
 |---|---|---|---|
-| `/v1/search` | 1 | `q`, and `lat`, `lon`, `zoom` (what is near counts more), `lang`, `limit` up to 50, `bbox`, `osm_tag`, `layer` | GeoJSON, [Photon's](https://github.com/komoot/photon#api) form |
-| `/v1/reverse` | 1 | `lat`, `lon`, `radius` up to 50 km, `lang`, `limit` | the same |
-| `/v1/route` | 5, and 5 more for every 300 km | `json`: [Valhalla's](https://valhalla.github.io/valhalla/api/turn-by-turn/api-reference/) question with up to 10 `locations`, `costing`, `costing_options`, `alternates` up to 2, `units`, `language`, `date_time` | Valhalla's |
-| `/v1/route/optimized` | the same | the same: the order of the stops between is ours to choose | Valhalla's |
-| `/v1/matrix` | 5 for every 10 pairs | `json`: `sources`, `targets`, `costing`, up to 100 pairs | Valhalla's |
-| `/v1/isochrone` | 10 | `json`: one place, `costing`, `contours` up to 60 min or km | GeoJSON |
-| `/v1/transit/plan` | 25 | `fromPlace`, `toPlace` (`lat,lon`), `time`, `arriveBy`, `numItineraries` up to 6, `transitModes`, `maxTransfers` | [MOTIS's](https://github.com/motis-project/motis) v6 |
+| `/v1/search` | 1 | `q`, and `lat`, `lon`, `zoom` (what is near counts more), `lang`, `limit` up to 50, `bbox`, `osm_tag` and `layer` (up to 10 each) | GeoJSON, [Photon's](https://github.com/komoot/photon#api) form |
+| `/v1/reverse` | 1 | `lat`, `lon`, `radius` up to 50 km, `lang`, `limit`, `osm_tag`, `layer` | the same |
+| `/v1/route` | 5, and 5 more for every 300 km (scooter 60, bike 30, on foot 10) | `json`: [Valhalla's](https://valhalla.github.io/valhalla/api/turn-by-turn/api-reference/) question with up to 10 `locations`, `costing`, `costing_options`, `alternates` up to 2, `units`, `language`, `directions_type`, `directions_options`, `date_time` | Valhalla's |
+| `/v1/route/optimized` | the same, and 5 for every 10 of stops × stops | the same: the order of the stops between is ours to choose | Valhalla's |
+| `/v1/matrix` | 5 for every 10 pairs, times the distance as for a route | `json`: `sources`, `targets`, `costing`, up to 100 pairs | Valhalla's |
+| `/v1/isochrone` | 10 | `json`: one place, `costing`, `contours` up to 2, each `time` up to 60 (minutes) or `distance` up to 25 (km), `polygons` | GeoJSON |
+| `/v1/transit/plan` | 25 | `fromPlace`, `toPlace` (`lat,lon`), `time`, `arriveBy`, `numItineraries` up to 6, `transitModes`, `maxTransfers`, `pageCursor`, `language` | [MOTIS's](https://github.com/motis-project/motis) v6 |
 | `/v1/status` | 0 | | what this server offers, its area, how busy it is |
 
-Longest route: 1,500 km by car, 150 km by bike, 50 km on foot.
+Longest route: 1,500 km by car, 300 km by scooter, 150 km by bike, 50 km on foot. In a matrix and for
+`route/optimized`, two places may be 400 km apart by car, 200 by scooter, and as far as a route by bike and on foot.
 
 **Show the credits.** Each answer has `attribution`: name, licence and address of who made the data. Show them next to it.
 The map shows its own.
 
-**Errors** are `{"error": {"code", "message"}}`: 400 `bad_request` or `too_far`, 404 `not_offered`, 429 `visitor`, `site` or `all` (with
-`Retry-After`), 503 `busy`. `RateLimit-Limit` and `RateLimit-Remaining` say what your site has left today.
+**Errors** are `{"error": {"code", "message"}}`. Go by the code, the message may change:
+
+| | |
+|---|---|
+| 400 | `bad_request`, `too_far`, `no_route` (there is no way, or no street near a place) |
+| 403 | `blocked`: this site can't use this server |
+| 404 | `not_offered`, `not_found` |
+| 429 | `visitor`, `site` or `all`: whose amount is used up. `Retry-After` says when to ask again |
+| 502, 504 | `unavailable`, `too_large`, `timeout` |
+| 503 | `busy`: ask again in a few seconds. It cost no points |
+
+`RateLimit-Limit` and `RateLimit-Remaining` say what your site has left today.
 
 ## Limits
 
@@ -71,7 +83,8 @@ The map shows its own.
 | first map views (a visitor's later views aren't counted) | 20,000 | 500,000 |
 | points | 5,000 | 500,000 |
 
-And a visitor may use 60 points at once, gets 2 back each second, and has 2,000 a day. No downloading of whole areas, no collecting
+And a visitor may use 60 points at once, gets 2 back each second, and has 2,000 for a day
+(they come back little by little, not at midnight). No downloading of whole areas, no collecting
 of all addresses of a town. For more: your own server.
 
 ## What you can count on
@@ -87,7 +100,8 @@ Text for your privacy notice. It isn't legal advice, please check it:
 
 > This page shows a map from OpenWebMap ([operator, address]). To load it, your browser contacts the
 > operator's server in [country], which receives your IP address, as every web server does. It uses it to send the map
-> and to limit excessive use, and doesn't store it. It learns that a visitor of this website asked, not which page. It sets no cookies, stores nothing in
+> and to limit excessive use: for that it keeps a salted hash of it in memory, for a minute as a rule and for up to a day
+after heavy use. It doesn't store the address. It learns that a visitor of this website asked, not which page. It sets no cookies, stores nothing in
 > your browser beyond its normal cache, and doesn't pass data to others. Legal basis: [our legitimate interest in showing our location].
 
 We are responsible for our server ourselves and don't work on your behalf, so there is no processing contract. Whether your page needs consent is
@@ -105,7 +119,8 @@ OWM_PLATFORM_SITE=api.maps.example.org OWM_PLATFORM_OFFERS=search,route OWM_PLAT
 
 - `OWM_PLATFORM_OFFERS`: `search`, `route`, `transit`. Empty: only the map. `OWM_PLATFORM_COMPAT=1`: the layer too.
 - `OWM_PLATFORM_SITE_POINTS`, `_ALL_POINTS`, `_SITE_MAPS`, `_ALL_MAPS`: the limits above.
-- `OWM_PLATFORM_SITES`: a file with other amounts for single sites, 0 blocks:
+- `OWM_PLATFORM_VISITOR_BURST`, `_VISITOR_PER_SECOND`, `_VISITOR_PER_DAY`: a visitor's.
+- `OWM_PLATFORM_SITES`: the absolute path of a file with other amounts for single sites, 0 blocks:
   `{"example.org": {"points": 100000, "maps": 200000}, "spam.example": {"points": 0, "maps": 0}}`.
 - `docker compose exec platform node -e 'fetch("http://localhost:8097/health").then(r=>r.text()).then(console.log)'` shows what the sites used today.
 - To close it again: the same command without that file, and `--remove-orphans`.

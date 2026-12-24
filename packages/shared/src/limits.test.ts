@@ -25,6 +25,31 @@ describe("clients on a private network", () => {
   });
 });
 
+describe("what a limiter remembers", () => {
+  it("is gone as soon as the bucket is full, not a whole day after a single request", () => {
+    const aDay = new RateLimiter(2000, 2000 / 86_400);
+    aDay.take("203.0.113.5", 0);
+    aDay.take("203.0.113.6", 0, 1000);
+    aDay.sweep(60_000);
+    expect(aDay.size).toBe(1);
+    aDay.sweep(43_200_000);
+    expect(aDay.size).toBe(0);
+  });
+
+  it("isn't looked through again with every request of a crowd", () => {
+    const limiter = new RateLimiter(2, 0.001);
+    let sweeps = 0;
+    const sweep = limiter.sweep.bind(limiter);
+    limiter.sweep = (now) => {
+      sweeps++;
+      sweep(now);
+    };
+    for (let i = 0; i < 30_000; i++) limiter.take(`client ${i}`, 0);
+    expect(limiter.size).toBe(30_000);
+    expect(sweeps).toBe(2);
+  });
+});
+
 describe("clientKey", () => {
   it("takes the address of a client on the private network that doesn't say who it is", () => {
     // a dev server's proxy straight to the service (no gateway, no X-Client-IP)

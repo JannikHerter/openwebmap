@@ -44,8 +44,7 @@ const MAX_ANSWER = 5_000_000;
 /** All of it may be read by any site: no answer depends on who the visitor is, there are no cookies. */
 const CORS = {
   "access-control-allow-origin": "*",
-  "access-control-expose-headers":
-    "Retry-After, RateLimit-Limit, RateLimit-Remaining, RateLimit-Reset",
+  "access-control-expose-headers": "Retry-After, RateLimit-Limit, RateLimit-Remaining",
   "cross-origin-resource-policy": "cross-origin",
 };
 
@@ -57,14 +56,43 @@ const SAY: Record<Refusal | "maps", string> = {
   blocked: "This site can't use this server. The operator's contact is in the imprint.",
 };
 
+/** A host name's 253 characters, `https://` and a port. */
+const MAX_ORIGIN = 253 + 8 + 6;
+
 /** The site that asks: browsers set it for every request of another site, and scripts can't change it. */
 export function siteOf(origin: string | undefined): string {
-  if (!origin || origin === "null") return "(no site)";
+  // (no host name is longer: made-up ones of many kilobytes would fill the memory)
+  if (!origin || origin === "null" || origin.length > MAX_ORIGIN) return "(no site)";
   try {
     return new URL(origin).hostname.toLowerCase().replace(/^www\./, "") || "(no site)";
   } catch {
     return "(no site)";
   }
+}
+
+/** Valhalla's numbers for "no way there" and "no street near this place". */
+const NO_ROUTE = new Set([170, 171, 441, 442]);
+const TOO_FAR = 154;
+
+/**
+ * What one of our services didn't like about a question, in our own form: which program answers
+ * behind an interface may change, the interface's errors may not.
+ */
+function refusal(text: string): { code: string; message: string } {
+  let said: { error?: unknown; message?: unknown; error_code?: unknown } | null = null;
+  try {
+    said = JSON.parse(text);
+  } catch {
+    // not JSON: nothing of it is passed on
+  }
+  const message = [said?.error, said?.message].find((m) => typeof m === "string") as
+    | string
+    | undefined;
+  const number = Number(said?.error_code);
+  return {
+    code: NO_ROUTE.has(number) ? "no_route" : number === TOO_FAR ? "too_far" : "bad_request",
+    message: message?.slice(0, 200) ?? "This question can't be answered.",
+  };
 }
 
 export function defaultLanes(): Record<Offer, Lanes> {
@@ -113,27 +141,40 @@ export function createApp(deps: AppDeps): Hono {
         },
       );
 
-    const leave = await lanes[offer].enter(c.req.raw.signal);
-    if (!leave)
+    // no time for it: it costs nothing
+    const busy = () => {
+      verdict.giveBack?.();
       return fail(503, "busy", "The server is busy. Try again in a moment.", {
         "retry-after": "5",
       });
+    };
+    // (the wait for a place counts, too)
+    const signal = AbortSignal.any([c.req.raw.signal, AbortSignal.timeout(TIMEOUT_MS)]);
+    const leave = await lanes[offer].enter(signal);
+    if (!leave) return busy();
     try {
+      const client = c.req.header("x-client-ip");
       const response = await ask(question.url, {
-        signal: AbortSignal.any([c.req.raw.signal, AbortSignal.timeout(TIMEOUT_MS)]),
+        signal,
+        // the transit service has limits per visitor of its own
+        ...(offer === "transit" && client ? { headers: { "x-client-ip": client } } : {}),
       });
       const text = await response.text();
       if (text.length > MAX_ANSWER) return fail(502, "too_large", "The answer is too large.");
+      if (response.status === 429 || response.status === 503) return busy();
       if (response.status >= 500) return fail(502, "unavailable", "Not available right now.");
+      if (!response.ok) {
+        const { code, message } = refusal(text);
+        return fail(400, code, message, limits);
+      }
       return new Response(credited(text, offer), {
-        status: response.status,
         headers: {
           ...CORS,
           ...limits,
           "content-type": "application/json",
           // the same question by the same visitor soon after: from their browser. Never from a
           // cache on the way, which would learn what people look for
-          "cache-control": response.ok ? "private, max-age=300" : "no-store",
+          "cache-control": "private, max-age=300",
         },
       });
     } catch (error) {
@@ -216,6 +257,15 @@ export function createApp(deps: AppDeps): Hono {
   app.get("/health", (c) =>
     c.json({ ok: true, today: deps.budget.report(), maps: deps.maps?.report() }),
   );
+  let told = 0;
+  app.onError((error) => {
+    // once a minute: whoever finds such a question can ask it a thousand times
+    if (Date.now() - told > 60_000) {
+      told = Date.now();
+      console.error(new Date().toISOString(), error);
+    }
+    return fail(500, "internal", "Something went wrong here.");
+  });
   app.notFound(() => fail(404, "not_found", "There is nothing here."));
   return app;
 }

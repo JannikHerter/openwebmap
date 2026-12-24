@@ -8,6 +8,8 @@
 # OWM_PLATFORM_OFFERS  what other sites may ask: search, route, transit. Empty: only the map
 # OWM_PLATFORM_COMPAT  1: also the layer for sites that come from the Google Maps JavaScript API.
 #                      It can be taken away alone: the interfaces and the map stay
+# OWM_PLATFORM_SITES   a file with amounts of their own for single sites (docs/platform.md), as an
+#                      absolute path
 #
 # To close it again: the same command without this file, and `up -d --remove-orphans`.
 services:
@@ -28,7 +30,19 @@ services:
       OWM_PLATFORM_ALL_POINTS: "${OWM_PLATFORM_ALL_POINTS:-}"
       OWM_PLATFORM_SITE_MAPS: "${OWM_PLATFORM_SITE_MAPS:-}"
       OWM_PLATFORM_ALL_MAPS: "${OWM_PLATFORM_ALL_MAPS:-}"
+      OWM_PLATFORM_VISITOR_BURST: "${OWM_PLATFORM_VISITOR_BURST:-}"
+      OWM_PLATFORM_VISITOR_PER_SECOND: "${OWM_PLATFORM_VISITOR_PER_SECOND:-}"
+      OWM_PLATFORM_VISITOR_PER_DAY: "${OWM_PLATFORM_VISITOR_PER_DAY:-}"
+      OWM_PLATFORM_SITES: "${OWM_PLATFORM_SITES:+/etc/owm-platform/sites.json}"
       NODE_OPTIONS: "--max-old-space-size=96"
+    volumes:
+      - "${OWM_PLATFORM_SITES:-/dev/null}:/etc/owm-platform/sites.json:ro"
+    # as in docker-compose.yml, whose anchor this file can't use
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     # the least of our services: it passes text on and counts
     mem_limit: 192m
     memswap_limit: 192m
@@ -48,5 +62,9 @@ services:
   gateway:
     environment:
       OWM_PLATFORM_SITE: "${OWM_PLATFORM_SITE:?set OWM_PLATFORM_SITE, e.g. api.maps.example.org}"
+      # Other sites' routes take up to two of Valhalla's six threads (Lanes in
+      # apps/platform/src/server.ts). Two fewer than usual for our own apps' background searches,
+      # so that two are still always left for whoever waits (docs/hosting.md#router-queue)
+      VALHALLA_BACKGROUND_SEARCHES: "${VALHALLA_BACKGROUND_SEARCHES:-2}"
     volumes:
       - ./caddy/platform:/etc/caddy/platform:ro

@@ -2,11 +2,11 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { Budget, type BudgetOptions } from "../src/budget.ts";
+import { Budget, type BudgetOptions, networkOf } from "../src/budget.ts";
 import { parseSites } from "../src/config.ts";
 import { Lanes } from "../src/lanes.ts";
 import { OFFERS, type Offer, parseOffers } from "../src/offers.ts";
-import { type AppDeps, createApp } from "../src/server.ts";
+import { type AppDeps, createApp, siteOf } from "../src/server.ts";
 
 const upstreams = { geocoder: "http://geo", valhalla: "http://val", transit: "http://tra" };
 const at = (lat: number, lon: number) => ({ lat, lon });
@@ -94,6 +94,12 @@ describe("other sites' questions", () => {
       ["route", { costing: "multimodal", locations: [at(52, 4), at(52, 5)] }],
       ["matrix", { costing: "auto", sources: many, targets: many }],
       ["isochrone", { costing: "auto", locations: [at(52, 4)], contours: [{ time: 240 }] }],
+      ["isochrone", { costing: "auto", locations: [at(52, 4)], contours: [null] }],
+      ["isochrone", { costing: "auto", locations: [at(52, 4)], contours: [{ time: "9" }] }],
+      ["isochrone", { costing: "auto", locations: [at(52, 4)], contours: [{ distance: 26 }] }],
+      ["isochrone", { costing: "auto", locations: [at(52, 4)] }],
+      ["matrix", { costing: "auto", sources: [at(52, 4)], targets: [at(52, 13)] }],
+      ["route", { costing: "motor_scooter", locations: [at(52, 4), at(52, 9)] }],
       ["route", { costing: "auto", locations: [at(52, 4), { lat: "x", lon: 4 }] }],
     ] as const)
       expect((await get(`/v1/${path}?${json(body)}`)).status).toBe(400);
@@ -101,6 +107,67 @@ describe("other sites' questions", () => {
     expect((await get("/v1/transit/plan?fromPlace=a&toPlace=52,4")).status).toBe(400);
     expect(asked).toEqual([]);
     expect((await get("/v1/search?q=Dam")).headers.get("ratelimit-remaining")).toBe("99");
+  });
+
+  it("counts more for more work, by the way one moves", async () => {
+    const { get, json } = setup({ sitePerDay: 10_000, allPerDay: 10_000, visitorPerDay: 10_000 });
+    const cost = async (path: string, body: object, visitor: string) => {
+      const site = `https://${visitor}.example`;
+      const left = (await get(`/v1/${path}?${json(body)}`, site, visitor)).headers;
+      return 10_000 - Number(left.get("ratelimit-remaining"));
+    };
+    // about 45 km
+    const locations = [at(52, 4), at(52.4, 4)];
+    expect(await cost("route", { costing: "auto", locations }, "a")).toBe(5);
+    expect(await cost("route", { costing: "bicycle", locations }, "b")).toBe(10);
+    expect(await cost("route", { costing: "pedestrian", locations }, "c")).toBe(25);
+    const ten = Array.from({ length: 10 }, (_, i) => at(52 + i / 100, 4));
+    expect(await cost("route", { costing: "auto", locations: ten }, "d")).toBe(5);
+    expect(await cost("route/optimized", { costing: "auto", locations: ten }, "e")).toBe(55);
+    expect(await cost("matrix", { costing: "auto", sources: ten, targets: ten }, "f")).toBe(50);
+  });
+
+  it("speaks of our services' refusals in its own words", async () => {
+    let said = Response.json({ error_code: 442, error: "No path", status: "x" }, { status: 400 });
+    const { get } = setup({}, { fetch: (async () => said) as unknown as typeof fetch });
+    const refused = await get("/v1/search?q=Dam");
+    expect(refused.status).toBe(400);
+    expect(await refused.json()).toEqual({ error: { code: "no_route", message: "No path" } });
+    said = new Response("<h1>nginx</h1>", { status: 404 });
+    expect(await (await get("/v1/search?q=Dam")).text()).not.toContain("nginx");
+  });
+
+  it("answers other sites even when it stumbles itself", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const budget = {
+      take: () => {
+        throw new Error("oh");
+      },
+    } as unknown as Budget;
+    const { get } = setup({}, { budget });
+    for (let i = 0; i < 3; i++) {
+      const response = await get("/v1/search?q=Dam");
+      expect(response.status).toBe(500);
+      expect(response.headers.get("access-control-allow-origin")).toBe("*");
+    }
+    expect(log).toHaveBeenCalledTimes(1);
+    log.mockRestore();
+  });
+
+  it("tells the transit service who asks, for its own limits, and nobody else", async () => {
+    const heads: unknown[] = [];
+    const { get } = setup(
+      {},
+      {
+        fetch: (async (_url: string, init: RequestInit) => {
+          heads.push(init.headers);
+          return Response.json({});
+        }) as typeof fetch,
+      },
+    );
+    await get("/v1/transit/plan?fromPlace=52,4&toPlace=52.1,4.1");
+    await get("/v1/search?q=Dam");
+    expect(heads).toEqual([{ "x-client-ip": "1.2.3.4" }, undefined]);
   });
 
   it("doesn't pass on our own services' errors", async () => {
@@ -179,6 +246,41 @@ describe("limits", () => {
     expect((await ask("https://club.example", "3.3.3.3")).status).toBe(200);
     now += 3_600_000;
     expect((await ask("https://shop.example", "1.1.1.1")).status).toBe(200);
+  });
+
+  it("takes only what can be a host name for a site", () => {
+    expect(siteOf("https://www.Shop.example:8443")).toBe("shop.example");
+    expect(siteOf(`https://${"a".repeat(15_000)}.example`)).toBe("(no site)");
+    expect(siteOf("null")).toBe("(no site)");
+  });
+
+  it("counts a home's whole network as one visitor for the day", async () => {
+    expect(networkOf("2001:db8:7:12ab::/64")).toBe("2001:db8:7:1200::/56");
+    expect(networkOf("2001:db8:7:ab::/64")).toBe("2001:db8:7:0000::/56");
+    expect(networkOf("1.2.3.4")).toBe("1.2.3.4");
+    const { get } = setup({ visitorPerDay: 2 });
+    const ask = async (visitor: string) => (await get("/v1/search?q=a", undefined, visitor)).status;
+    expect(await ask("2001:db8:7:1::1")).toBe(200);
+    expect(await ask("2001:db8:7:2::1")).toBe(200);
+    expect(await ask("2001:db8:7:3::1")).toBe(429);
+    expect(await ask("2001:db8:8:3::1")).toBe(200);
+  });
+
+  it("takes nothing for a question it had no time for", async () => {
+    const full = () => new Lanes(0, 0);
+    const lanes = { search: full(), route: new Lanes(1, 0), transit: full() };
+    const { get, json } = setup(
+      {},
+      { lanes, fetch: (async () => new Response("", { status: 429 })) as unknown as typeof fetch },
+    );
+    const route = json({ costing: "auto", locations: [at(52, 4), at(52.1, 4)] });
+    for (const path of ["search?q=a", `route?${route}`]) {
+      const busy = await get(`/v1/${path}`);
+      expect(busy.status).toBe(503);
+      expect(busy.headers.get("retry-after")).toBe("5");
+    }
+    const health = (await (await get("/health")).json()) as { today: { total: number } };
+    expect(health.today.total).toBe(0);
   });
 
   it("one visitor can't use up a site's amount", async () => {

@@ -400,7 +400,8 @@ So the clients mark these searches (`X-Owm-Lane: background`; web `valhalla.ts`,
 `VALHALLA_BACKGROUND_SEARCHES` of them at a time (4, as many as Valhalla had threads before).
 The others wait in the gateway, in the order they came. Everything else goes straight to
 Valhalla: the route of the selected tab, every car route, shorter trips, map matching and the
-transit service. Two of the six threads are always left for it.
+transit service. Two of the six threads are always left for it. With
+[other sites](#other-websites), whose routes take up to two threads, the compose file for them lowers it to 2.
 
 The slowest of these searches, over 100 km (`X-Owm-Lane: background-far`), get at most
 `VALHALLA_FAR_SEARCHES` (3) of the four places. One of them can take 7–16 s on openwebmap.org, so
@@ -768,7 +769,8 @@ of the static files is the answer.
 
 `infra/compose.platform.yml` opens a second host for other sites: the map's files, search and routing with limits
 per site, and the layer for code written for the Google Maps JavaScript API. Off unless named, and opening it on
-openwebmap.org is the owner's decision ([ADR 0027](decisions/0027-open-platform.md)). How to: [platform.md](platform.md#your-own-server), what it
+openwebmap.org is the owner's decision. The privacy page says senders are forgotten after a few minutes: for heavy
+users of the platform it is up to a day (their amount for the day), and that has to be in it first ([ADR 0027](decisions/0027-open-platform.md)). How to: [platform.md](platform.md#your-own-server), what it
 costs: [2026-12-open-platform.md](research/2026-12-open-platform.md#who-carries-the-load).
 
 ## Protecting the free service
