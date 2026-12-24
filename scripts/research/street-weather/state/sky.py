@@ -21,9 +21,9 @@ SIDE = {'primary': 8, 'secondary': 7, 'tertiary': 6, 'unclassified': 5, 'residen
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
-def points(line, shift):
+def points(line, shift, n=None):
     d = np.r_[0, np.cumsum(np.hypot(*np.diff(line, axis=0).T))]
-    n = max(1, round(d[-1] / STEP))
+    n = n or max(1, round(d[-1] / STEP))
     q = (np.arange(n) + .5) * d[-1] / n
     j = np.searchsorted(d, q).clip(1, len(d) - 1)
     along = (line[j] - line[j - 1]) / np.maximum(d[j] - d[j - 1], 1e-6)[:, None]
