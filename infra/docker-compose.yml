@@ -292,6 +292,8 @@ services:
       TRANSIT_TERRAIN_FILE: "/tiles/terrain.pmtiles"
       # realtime feeds MOTIS fetches from here (one request at a time per publisher)
       TRANSIT_RT_FEEDS_FILE: "/transit/live/gtfsrt-feeds.json"
+      # their last copies, so live data is there right after a restart or an update
+      TRANSIT_RT_DIR: "/realtime"
       # seconds between two requests to one realtime publisher (more after errors)
       TRANSIT_RT_HOST_GAP_S: "${TRANSIT_RT_HOST_GAP_S:-30}"
       # parallel requests to Valhalla: its worker threads (VALHALLA_THREADS) plus a little queue
@@ -307,6 +309,8 @@ services:
     volumes:
       - ../data/transit:/transit:ro
       - ../data/tiles:/tiles:ro
+      # (a volume, not a folder in data/: Docker makes it with the image's permissions)
+      - transit-realtime:/realtime
     ports:
       - "127.0.0.1:8096:8096"
     restart: unless-stopped
@@ -406,3 +410,4 @@ services:
 
 volumes:
   caddy-data:
+  transit-realtime:

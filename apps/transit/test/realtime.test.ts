@@ -1,8 +1,17 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import {
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import {
+  copiesDir,
   feedMessageProblem,
   type RtAnswer,
   type RtFeed,
@@ -44,7 +53,8 @@ function setup(extra: Partial<ConstructorParameters<typeof RtRelay>[0]> = {}) {
     new Response(body.slice(), { headers: etag ? { etag } : {} });
   const fetch = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input);
-    calls.push({ url, at: now, headers: (init?.headers ?? {}) as Record<string, string> });
+    const at = (extra.now ?? clock.now)();
+    calls.push({ url, at, headers: (init?.headers ?? {}) as Record<string, string> });
     const queue = answers.get(url);
     const next = queue && (queue.length > 1 ? queue.shift() : queue[0]);
     return next ? next() : ok(url.includes("alerts") ? ALERTS : TRIPS)();
@@ -495,6 +505,165 @@ describe("RtRelay", () => {
     expect(t.relay.status().find((f) => f.id === "nl-1")?.error).toBe(
       "response larger than 100 bytes",
     );
+  });
+});
+
+describe("RtRelay.restore", () => {
+  // the message's own timestamp (s): the clock starts there, not hours later
+  const made = feedMessageProblem(TRIPS).timestamp ?? 0;
+  const startAtMade = (t: ReturnType<typeof setup>) => t.clock.advance(made - t.clock.now() / 1000);
+  const TRIPS_ONLY = FEEDS.filter((f) => !f.url.includes("alerts"));
+
+  /** A relay that has all its copies, and `again()`: one started on its folder after it. */
+  async function before(extra: Parameters<typeof setup>[0] = {}) {
+    const t = setup({ feeds: TRIPS_ONLY, hostGaps: {}, ...extra });
+    startAtMade(t);
+    await run(t, 80);
+    expect(t.relay.status().every((f) => f.served)).toBe(true);
+    t.calls.length = 0;
+    const again = (more: Parameters<typeof setup>[0] = {}) => {
+      const next = setup({
+        feeds: TRIPS_ONLY,
+        hostGaps: {},
+        ...extra,
+        dir: t.dir,
+        now: t.clock.now,
+        ...more,
+      });
+      return { ...next, clock: t.clock };
+    };
+    return { ...t, again };
+  }
+
+  it("serves the copies of before the restart at once", async () => {
+    const t = await before();
+    t.clock.advance(20);
+    const u = t.again();
+    expect(u.relay.get("nl-1").status).toBe(503);
+    expect(await u.relay.restore()).toBe(3);
+    expect(await bytesOf(u.relay.get("nl-1"))).toEqual(TRIPS);
+    expect(u.relay.status().every((f) => f.served && f.feedAgeS !== null)).toBe(true);
+    // nobody was asked for that
+    expect(u.calls).toEqual([]);
+  });
+
+  it("doesn't ask a publisher sooner than without the restart", async () => {
+    const t = setup({ hostGaps: { "gtfs.openov.nl": 30 }, feeds: FEEDS.slice(0, 2) });
+    startAtMade(t);
+    await run(t, 31);
+    const u = setup({
+      feeds: FEEDS.slice(0, 2),
+      hostGaps: { "gtfs.openov.nl": 30 },
+      dir: t.dir,
+      now: t.clock.now,
+    });
+    await u.relay.restore();
+    await run({ ...u, clock: t.clock }, 90);
+    const asked = [...t.calls, ...u.calls].map((c) => [
+      FEEDS.find((f) => f.url === c.url)?.id,
+      c.at / 1000 - made,
+    ]);
+    expect(asked).toEqual([
+      ["nl-1", 0],
+      ["nl-2", 30],
+      ["nl-1", 60],
+      ["nl-2", 90],
+      ["nl-1", 120],
+    ]);
+  });
+
+  it("serves no copy longer than restoredMaxAgeS after the publisher's last answer", async () => {
+    const t = await before({ restoredMaxAgeS: 120 });
+    const down = () => new Response(null, { status: 500 });
+    const u = t.again();
+    for (const f of TRIPS_ONLY) u.answers.set(f.url, [down]);
+    t.clock.advance(30);
+    expect(await u.relay.restore()).toBe(3);
+    await run(u, 1);
+    expect(u.relay.get("nl-1").status).toBe(200);
+    // without a restart it would be served for 10 min
+    t.clock.advance(120);
+    expect(u.relay.get("nl-1").status).toBe(503);
+    expect(t.relay.get("nl-1").status).toBe(200);
+    // after a long stop: gone, the file too
+    const v = t.again();
+    expect(await v.relay.restore()).toBe(0);
+    expect(readdirSync(t.dir)).toEqual([]);
+  });
+
+  it("goes by the feed's own timestamp too, until the publisher answers again", async () => {
+    const t = await before();
+    // the publisher still answers, with the same old message
+    t.clock.advance(300);
+    await run(t, 70);
+    expect(t.relay.get("nl-1").status).toBe(200);
+    const u = t.again();
+    expect(await u.relay.restore()).toBe(0);
+    expect(u.relay.get("nl-1").status).toBe(503);
+    await run(u, 70);
+    expect(u.relay.get("nl-1").status).toBe(200);
+  });
+
+  it("keeps a restored copy by the usual rules once the publisher has answered", async () => {
+    const t = await before();
+    const u = t.again();
+    expect(await u.relay.restore()).toBe(3);
+    await run(u, 70);
+    t.clock.advance(400);
+    expect(u.relay.get("nl-1").status).toBe(200);
+  });
+
+  it("counts a 304 as an answer: the copy's age starts again", async () => {
+    const t = setup({ feeds: FEEDS.slice(0, 1), restoredMaxAgeS: 100 });
+    startAtMade(t);
+    t.answers.set(FEEDS[0]?.url ?? "", [
+      t.ok(TRIPS, '"a"'),
+      () => new Response(null, { status: 304 }),
+    ]);
+    await run(t, 61); // 200 at 0 s, 304 at 60 s
+    expect(t.calls).toHaveLength(2);
+    const file = readdirSync(t.dir)[0] ?? "";
+    expect(statSync(join(t.dir, file)).mtimeMs).toBe((made + 60) * 1000);
+  });
+
+  it("uses no broken file, no copy of another URL, and deletes what it doesn't need", async () => {
+    const t = await before();
+    const files = readdirSync(t.dir).sort(); // de-1, nl-1, nl-2
+    expect(files).toHaveLength(3);
+    const at = new Date(t.clock.now());
+    const put = (name: string, bytes: Uint8Array) => {
+      writeFileSync(join(t.dir, name), bytes);
+      utimesSync(join(t.dir, name), at, at);
+    };
+    const nl1 = files[1] ?? "";
+    put(nl1, readFileSync(join(t.dir, nl1)).subarray(0, -20)); // cut off
+    put(`${nl1}.tmp`, new Uint8Array([1, 2]));
+    put("notes.txt", new Uint8Array([1]));
+    // a new import: nl-2 is another feed now, de-1 is gone
+    const feeds = [FEEDS[0], { id: "nl-2", url: "https://gtfs.openov.nl/other.pb" }] as RtFeed[];
+    const u = t.again({ feeds });
+    expect(await u.relay.restore()).toBe(0);
+    expect(readdirSync(t.dir)).toEqual(["notes.txt"]);
+    await run(u, 70);
+    expect(u.relay.status().every((f) => f.served)).toBe(true);
+    // one file per feed, however often they are written
+    await run(u, 200);
+    expect(readdirSync(t.dir)).toHaveLength(3);
+  });
+});
+
+describe("copiesDir", () => {
+  it("falls back when the folder can't be used", () => {
+    const dir = mkdtempSync(join(tmpdir(), "gtfs-rt-"));
+    onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+    const logs: string[] = [];
+    const log = (m: string) => logs.push(m);
+    expect(copiesDir("", "/tmp/x", log)).toBe("/tmp/x");
+    expect(copiesDir(join(dir, "new"), "/tmp/x", log)).toBe(join(dir, "new"));
+    expect(logs).toEqual([]);
+    writeFileSync(join(dir, "file"), "");
+    expect(copiesDir(join(dir, "file", "sub"), "/tmp/x", log)).toBe("/tmp/x");
+    expect(logs).toHaveLength(1);
   });
 });
 

@@ -15,6 +15,10 @@ COPY packages/shared packages/shared
 COPY apps/transit/src apps/transit/src
 COPY apps/transit/scripts apps/transit/scripts
 
+# The realtime feeds' copies (TRANSIT_RT_DIR). Compose mounts a volume here, which gets this
+# folder's permissions: the service runs as whichever user owns data/.
+RUN mkdir -m 1777 /realtime
+
 ENV NODE_ENV=production
 # Freed response buffers go back to the OS sooner: fewer malloc arenas, and large blocks always
 # mapped on their own (glibc otherwise raises that limit up to 32 MB as they are freed). With
