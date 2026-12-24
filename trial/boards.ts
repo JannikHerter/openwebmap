@@ -14,7 +14,8 @@ async function board(port: string, [la, lo]: number[], day: string) {
   const q = new URLSearchParams({ center: `${la},${lo}`, radius: "150", time: `${day}T03:00:00Z`, arriveBy: "false", direction: "LATER", n: "1", window: "79200" });
   const r = await fetch(`http://127.0.0.1:${port}/api/v6/stoptimes?${q}`);
   if (!r.ok) throw new Error(`${r.status} ${await r.text()}`);
-  return ((await r.json()) as any).stopTimes.filter((x: any) => x.place.scheduledDeparture);
+  const end = Date.parse(`${day}T03:00:00Z`) + 79200000; // (n=1 brings the next one, however late, when the day has none)
+  return ((await r.json()) as any).stopTimes.filter((x: any) => x.place.scheduledDeparture && at(x) < end);
 }
 function twice(rows: any[]) {
   const o: [any, any][] = [], by = new Map<number, any[]>();
@@ -30,10 +31,10 @@ await Promise.all([0, 1, 2, 3].map(async () => {
     T.boards++; T.today += A.length;
     for (const r of A) {
       const off = Math.min(...B.filter((o) => same(o, r)).map((o) => Math.abs(at(o) - at(r)) / 60000), 99);
-      if (off > 2) { T.missing++; const k = `${feed(r)} ${r.agencyName} ${r.routeShortName}`; miss[k] ??= { n: 0, eg: p(r), near: B.filter((o) => Math.abs(at(o) - at(r)) <= 300000).slice(0, 4).map(p) }; miss[k].n++; } else if (off > 0) T["a minute or two off"]++;
+      if (off > 2) { T.missing++; const k = `${feed(r)} ${r.agencyName} ${r.routeShortName}`; miss[k] ??= { n: 0, eg: p(r), near: B.filter((o) => kind(o) === kind(r) && Math.abs(at(o) - at(r)) <= 900000).slice(0, 5).map(p), raw: b.filter((o: any) => same(o, r) && Math.abs(at(o) - at(r)) <= 900000).slice(0, 4).map(p) }; miss[k].n++; } else if (off > 0) T["a minute or two off"]++;
     }
     T.twiceBefore += twice(A).length; T.twiceRaw += twice(b).length;
-    for (const [x, y] of twice(B)) { T.twiceShown++; const k = `${feed(x)}/${feed(y)} ${x.routeShortName}/${y.routeShortName}`; dup[k] ??= { n: 0, eg: [p(x), p(y)] }; dup[k].n++; }
+    for (const [x, y] of twice(B)) { T.twiceShown++; const k = `${feed(x)}/${feed(y)} ${x.routeShortName}/${y.routeShortName}`; dup[k] ??= { n: 0, eg: [p(x), p(y)], from: [x, y].map((r) => [r.place.stopId, r.place.lat, r.place.lon, r.tripFrom, r.tripTo].map((v: any) => (v?.stopId ? [v.name, v.lat, v.lon] : v))) }; dup[k].n++; }
   }
 }));
 console.log(T);
