@@ -18,6 +18,9 @@ export type FromWorker =
   | { id: number; status: number; body: Uint8Array<ArrayBuffer>; bytes: number; trips: number }
   | { id: number; error: string };
 
+/** Unpacked blocks kept in memory: enough for the searches in a town. */
+const STORE = 24 << 20;
+
 /** the manifest's URL */
 const manifest = new URL(self.name, self.location.href);
 const running = new Map<number, AbortController>();
@@ -29,7 +32,8 @@ async function open(): Promise<EngineHost> {
   const { module, pack } = (await response.json()) as Manifest;
   const code = await fetch(new URL(module, manifest));
   if (!code.ok) throw new Error(`${module}: HTTP ${code.status}`);
-  const host = await EngineHost.load(await WebAssembly.compileStreaming(code), readRange);
+  const compiled = await WebAssembly.compileStreaming(code);
+  const host = await EngineHost.load(compiled, readRange, STORE);
   host.dataset("search", [{ ...pack, url: new URL(pack.url, manifest).href }]);
   return host;
 }
