@@ -12,6 +12,9 @@ const files = () => readStored<string | null>("searchFiles", null);
 
 let device: Promise<import("../engine/search.ts").DeviceSearch> | undefined;
 
+/** Whether this browser searches by itself. */
+export const searchesHere = () => !!files();
+
 function onDevice() {
   const manifest = files();
   if (!manifest) return undefined;

@@ -128,6 +128,9 @@ export class EngineHost {
     const asked = new Set<string>();
     try {
       for (;;) {
+        // each step in a task of its own: what was cancelled meanwhile doesn't compute any more
+        await nextTask();
+        signal?.throwIfAborted();
         const state = this.wasm.owm_step(this.engine, job);
         if (state === DONE) {
           this.wasm.owm_output(this.engine, job, this.out);
@@ -205,6 +208,17 @@ export class EngineHost {
       this.wasm.owm_dealloc(at, bytes.length);
     }
   }
+}
+
+const tasks = new MessageChannel();
+const steps: (() => void)[] = [];
+tasks.port1.onmessage = () => steps.shift()?.();
+
+function nextTask(): Promise<void> {
+  return new Promise((go) => {
+    steps.push(go);
+    tasks.port2.postMessage(null);
+  });
 }
 
 const utf8 = new TextEncoder();

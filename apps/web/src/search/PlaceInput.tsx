@@ -22,6 +22,7 @@ import { Icon } from "../ui/Icon.tsx";
 import { scheduleSearch, searchDelay, stillMatching } from "./asYouType.ts";
 import { parseCoordinates } from "./coords.ts";
 import { placeList } from "./floatingList.ts";
+import { searchesHere } from "./geocoder.ts";
 import { parseQuery, type QueryIntent } from "./intent.ts";
 import { intentDetails, intentTitle } from "./intentLabels.ts";
 import { withOwnMatches } from "./order.ts";
@@ -277,6 +278,7 @@ export function PlaceInput({
 
   // Search as you type (asYouType.ts), biased to the visible map area (or the user on it).
   // A search is not cancelled by the next key: its results show what fits until newer come.
+  // (Except one on this device.)
   // biome-ignore lint/correctness/useExhaustiveDependencies: onBrand only says whether to ask for chains
   useEffect(() => {
     const query = text.trim();
@@ -320,6 +322,8 @@ export function PlaceInput({
         const searches = pending.current;
         let request = searches.get(key);
         if (!request) {
+          // there they would compute one after the other, and this one last
+          if (searchesHere()) cancelAll(searches);
           if (!cached) lastSent.current = performance.now();
           request = startSearch(words, !town, locate, bias);
           searches.set(key, request);
