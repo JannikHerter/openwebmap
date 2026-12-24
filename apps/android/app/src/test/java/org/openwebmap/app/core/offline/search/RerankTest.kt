@@ -4,7 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Port of apps/geocoder/src/rerank.rs's tests. */
+/** Port of engine/crates/owm-search/src/rerank.rs's tests. */
 class RerankTest {
     @Test
     fun `house number in the street name`() {

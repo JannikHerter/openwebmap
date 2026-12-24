@@ -382,6 +382,10 @@ parameters and GeoJSON properties the web app uses, incl. `osm_tag` filters, `la
 `zoom`/`location_bias_scale`, `bbox`, `layer`). Photon stays available as the compose profile
 `photon`; the gateway uses it only when the geocoder is down.
 
+The ranking, how a query is read and Photon's JSON are in `engine/crates/owm-search`, without
+files, threads or a clock. It asks an index through the trait `Index` (`src/index.rs`):
+`apps/geocoder/src/index.rs` answers with tantivy.
+
 **Index** (`scripts/data/import-geocoder.sh` → `data/geocoder/index`), built from the same
 GraphHopper/Nominatim dumps Photon imports, so names, the address hierarchy and importance
 are Nominatim's:
@@ -548,7 +552,7 @@ number 21 and 16), "no." and "s/n" and with either way to write
 an abbreviation, without the generic street word, and with the street word joined to the name;
 these results rank 0.2 below the same match as typed. An offline region's file has the rows of its
 countries, so the Android port has no table of its own
-(`testdata/address-vectors.json` compares the two).
+(`engine/crates/owm-search/testdata/address-vectors.json` compares the two).
 While a word is being typed (no trailing space) it counts as a prefix even where it is a
 whole word ("Haupt" in "Landpension Haupt" is no better than in "Hauptstraße"); names that
 start with the query get a selection bonus like Photon's `name.prefix` field, a name that is
