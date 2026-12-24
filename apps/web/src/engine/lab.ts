@@ -1,0 +1,227 @@
+import "maplibre-gl/dist/maplibre-gl.css";
+import { decodePolyline } from "@openwebmap/shared/polyline";
+import type { GeoJSONSource } from "maplibre-gl";
+import { loadGl } from "../map/gl.ts";
+import { pmtilesTile } from "../map/pmtiles.ts";
+import { buildStyle, LABELS_START_LAYER } from "../map/style.ts";
+import { type Cost, EngineHost } from "./host.ts";
+import { readRange } from "./read.ts";
+
+/**
+ * Development only (engine-lab.html): a route the browser computes from static files, next to the
+ * server's. Tap the map for the start, again for the destination. The files come from
+ * /tiles/ (OWM_TILES=<folder> pnpm dev:web), the module next to them as route.wasm.
+ */
+
+type Point = [number, number];
+
+interface Pack {
+  url: string;
+  len: number;
+  root: number;
+}
+
+interface Answer {
+  release: string;
+  route: { time: number; length: number; cost: number; line: string } | null;
+  work: { roads: number; blocks: number; states: number };
+  error?: string;
+}
+
+interface Result {
+  time: number;
+  length: number;
+  line: Point[];
+  /** until the answer was there, and computing only */
+  wait: number;
+  compute?: number;
+  cost?: Cost;
+}
+
+const params = new URLSearchParams(location.search);
+const base = params.get("files") ?? "/tiles/";
+const panel = document.getElementById("panel") as HTMLElement;
+
+/** Milliseconds the engine waited for ranges in the current question. */
+let loading: { from: number; to: number }[] = [];
+
+async function openEngine(): Promise<{ engine: EngineHost; box: number[] }> {
+  const manifest = await (await fetch(`${base}manifest.json`)).json();
+  const module = await WebAssembly.compile(
+    await (await fetch(`${base}route.wasm?${params.get("wasm") ?? ""}`)).arrayBuffer(),
+  );
+  const engine = await EngineHost.load(module, async (...args) => {
+    const from = performance.now();
+    const bytes = await readRange(...args);
+    loading.push({ from, to: performance.now() });
+    return bytes;
+  });
+  for (const name of ["graph", "hierarchy.car"]) {
+    const pack = manifest[name] as Pack;
+    engine.dataset(name, [{ ...pack, url: base + pack.url }]);
+  }
+  return { engine, box: manifest.box };
+}
+
+/** How long at least one range was on its way. */
+function waited(): number {
+  let sum = 0;
+  let end = 0;
+  for (const { from, to } of loading.toSorted((a, b) => a.from - b.from)) {
+    sum += Math.max(0, to - Math.max(from, end));
+    end = Math.max(end, to);
+  }
+  return sum;
+}
+
+async function here(engine: EngineHost, from: Point, to: Point): Promise<Result | undefined> {
+  loading = [];
+  const start = performance.now();
+  const question = new TextEncoder().encode(JSON.stringify({ from, to }));
+  const { answer, cost } = await engine.ask("route", question);
+  const wait = performance.now() - start;
+  const a = JSON.parse(new TextDecoder().decode(answer)) as Answer;
+  if (a.error) throw new Error(a.error);
+  if (!a.route) return undefined;
+  const line = decodePolyline(a.route.line, 6) as Point[];
+  return { ...a.route, line, wait, compute: wait - waited(), cost };
+}
+
+async function server(from: Point, to: Point): Promise<Result | undefined> {
+  const start = performance.now();
+  const response = await fetch("/api/route/route", {
+    method: "POST",
+    body: JSON.stringify({
+      locations: [from, to].map(([lon, lat]) => ({ lon, lat })),
+      costing: "auto",
+      // as the files here: without live speeds
+      costing_options: { auto: { speed_types: ["freeflow", "constrained"] } },
+      directions_type: "none",
+    }),
+  });
+  if (!response.ok) return undefined;
+  const { trip } = await response.json();
+  const { time, length } = trip.summary;
+  const line = decodePolyline(trip.legs[0].shape, 6) as Point[];
+  return { time, length: length * 1000, line, wait: performance.now() - start };
+}
+
+function show(a: Result | undefined, b: Result | undefined) {
+  const row = (name: string, of: (r: Result) => string | undefined) => {
+    const tr = document.createElement("tr");
+    for (const text of [name, a && of(a), b && of(b)]) {
+      const td = document.createElement("td");
+      td.textContent = text ?? "–";
+      tr.append(td);
+    }
+    return tr;
+  };
+  const head = document.createElement("tr");
+  for (const [text, name] of [
+    ["", ""],
+    ["on this device", "here"],
+    ["server", "server"],
+  ] as const) {
+    const td = document.createElement("td");
+    td.textContent = text;
+    td.className = name;
+    head.append(td);
+  }
+  const table = document.createElement("table");
+  table.append(
+    head,
+    row(
+      "Travel time",
+      (r) => `${Math.floor(r.time / 60)}:${String(Math.round(r.time % 60)).padStart(2, "0")} min`,
+    ),
+    row("Distance", (r) => `${(r.length / 1000).toFixed(1)} km`),
+    row("Answer after", (r) => `${Math.round(r.wait)} ms`),
+    row("… of it computing", (r) =>
+      r.compute === undefined ? undefined : `${Math.round(r.compute)} ms`,
+    ),
+    row("Loaded", (r) => r.cost && `${Math.round(r.cost.bytes / 1024)} KB`),
+    row("Round trips", (r) => r.cost && String(r.cost.roundTrips)),
+  );
+  panel.replaceChildren(table, note("Tap the map for another start."));
+}
+
+function note(text: string) {
+  const p = document.createElement("p");
+  p.textContent = text;
+  return p;
+}
+
+const line = (points: Point[]) =>
+  ({
+    type: "Feature",
+    properties: {},
+    geometry: { type: "LineString", coordinates: points },
+  }) as const;
+
+panel.append(note("Loading the engine …"));
+const [gl, { engine, box }] = await Promise.all([loadGl(), openEngine()]);
+gl.addProtocol("pmtiles", pmtilesTile);
+const [west = 0, south = 0, east = 0, north = 0] = box;
+const map = new gl.Map({
+  container: "map",
+  style: buildStyle({ dark: false, base: "map", terrain: false, terrain3d: false }),
+  bounds: [west, south, east, north],
+});
+await map.once("load");
+for (const [id, color, width] of [
+  ["server", "#f97316", 9],
+  ["here", "#2563eb", 4],
+] as const) {
+  map.addSource(id, { type: "geojson", data: line([]) });
+  map.addLayer(
+    {
+      id,
+      type: "line",
+      source: id,
+      layout: { "line-join": "round", "line-cap": "round" },
+      paint: { "line-color": color, "line-width": width },
+    },
+    LABELS_START_LAYER,
+  );
+}
+
+const ends = [new gl.Marker({ color: "#16a34a" }), new gl.Marker({ color: "#dc2626" })] as const;
+
+async function route(from: Point, to: Point) {
+  ends[0].setLngLat(from).addTo(map);
+  ends[1].setLngLat(to).addTo(map);
+  panel.replaceChildren(note("Searching …"));
+  // one after the other: they would share the line and this device's cores
+  const a = await here(engine, from, to);
+  const b = await server(from, to);
+  for (const [id, r] of [
+    ["here", a],
+    ["server", b],
+  ] as const)
+    map.getSource<GeoJSONSource>(id)?.setData(line(r?.line ?? []));
+  show(a, b);
+  document.body.dataset.route = "done";
+}
+
+let first: Point | undefined;
+map.on("click", ({ lngLat }) => {
+  const p: Point = [lngLat.lng, lngLat.lat];
+  if (first) {
+    void route(first, p);
+    first = undefined;
+  } else {
+    first = p;
+    ends[0].setLngLat(p).addTo(map);
+    ends[1].remove();
+    panel.replaceChildren(note("Tap the destination."));
+  }
+});
+panel.replaceChildren(note("Tap the map for the start."));
+
+// ?route=6.13,49.61;5.98,49.50
+const asked = params
+  .get("route")
+  ?.split(";")
+  .map((p) => p.split(",").map(Number) as Point);
+if (asked?.[0] && asked[1]) await route(asked[0], asked[1]);
+Object.assign(window, { ask: (from: Point, to: Point) => here(engine, from, to) });

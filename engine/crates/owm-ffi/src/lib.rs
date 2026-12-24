@@ -43,6 +43,8 @@ pub struct Engine {
     last: u32,
     /// what `owm_wants` returned last
     wants: Vec<u8>,
+    #[cfg(feature = "route")]
+    route: Option<std::rc::Rc<owm_route::data::Data>>,
 }
 
 impl Engine {
@@ -53,6 +55,8 @@ impl Engine {
             jobs: BTreeMap::new(),
             last: 0,
             wants: Vec::new(),
+            #[cfg(feature = "route")]
+            route: None,
         }
     }
 
@@ -63,6 +67,13 @@ impl Engine {
     /// The packs of a dataset, the newest first.
     pub fn dataset(&mut self, name: &str, packs: Vec<PackId>) {
         self.data.insert(name.into(), Dataset(packs));
+        #[cfg(feature = "route")]
+        {
+            // what was unpacked may be of the release before
+            self.route = self.data.get("graph").zip(self.data.get("hierarchy.car")).map(|(graph, tree)| {
+                std::rc::Rc::new(owm_route::data::Data::new(graph.clone(), tree.clone()))
+            });
+        }
     }
 
     /// 0 for a kind this module doesn't have, or a dataset that isn't open.
@@ -86,6 +97,9 @@ impl Engine {
                     Ok(s.block(&data, &section, key)?.map(|b| b.to_vec()).unwrap_or_default())
                 })))
             }
+            // owm_route::ask
+            #[cfg(feature = "route")]
+            "route" => Some(Box::new(owm_route::ask::Asked::new(self.route.clone()?, request))),
             _ => None,
         }
     }

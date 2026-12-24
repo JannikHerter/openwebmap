@@ -1,0 +1,172 @@
+//! Questions and answers as JSON, for the apps.
+//!
+//! ```text
+//! {"from": [6.1296, 49.6116], "to": [5.98, 49.4958], "top_speed": 130, "now": 1798000000000}
+//! {"release": "…", "live": null, "route": {"time": 1409.2, "length": 19736, "cost": 1691.9, "line": "…"}, "work": …}
+//! ```
+//!
+//! Places are longitude and latitude, times seconds, lengths metres, the line an encoded polyline with six digits.
+//! `route` is null if there is no way or no road near an end. A question with something this engine doesn't know
+//! (yet) is refused with `{"error": "…"}` instead of being answered as if it weren't there.
+
+use crate::cost::Car;
+use crate::data::Data;
+use crate::route::{Answer, Request, RouteJob};
+use owm_graph::shapes::Point;
+use owm_store::{Job, Step, Store};
+use std::fmt::Write;
+use std::rc::Rc;
+
+/// A question's fields: a number, or a list of numbers.
+fn fields(text: &str) -> Option<Vec<(&str, Vec<f64>)>> {
+    let mut rest = text.trim().strip_prefix('{')?.strip_suffix('}')?.trim();
+    let mut out = Vec::new();
+    while !rest.is_empty() {
+        let (name, after) = rest.strip_prefix('"')?.split_once('"')?;
+        let after = after.trim_start().strip_prefix(':')?.trim_start();
+        let (list, after) = match after.strip_prefix('[') {
+            Some(l) => l.split_once(']')?,
+            None => after.split_at(after.find(',').unwrap_or(after.len())),
+        };
+        let numbers = list.split(',').map(|v| v.trim().parse::<f64>().ok().filter(|v| v.is_finite()));
+        out.push((name, numbers.collect::<Option<_>>()?));
+        rest = after.trim_start();
+        if let Some(more) = rest.strip_prefix(',') {
+            rest = more.trim_start();
+            if rest.is_empty() {
+                return None;
+            }
+        } else if !rest.is_empty() {
+            return None;
+        }
+    }
+    Some(out)
+}
+
+fn point(v: &[f64]) -> Option<Point> {
+    let &[lon, lat] = v else { return None };
+    let inside = lon.abs() <= 180.0 && lat.abs() <= 85.0;
+    inside.then(|| ((lon * 1e6).round() as i32, (lat * 1e6).round() as i32))
+}
+
+pub fn parse(text: &str) -> Result<Request, String> {
+    let (mut from, mut to, mut car) = (None, None, Car::default());
+    for (name, v) in fields(text).ok_or("not a question")? {
+        let wrong = || format!("{name} is wrong");
+        match name {
+            "from" => from = Some(point(&v).ok_or_else(wrong)?),
+            "to" => to = Some(point(&v).ok_or_else(wrong)?),
+            "top_speed" => match v[..] {
+                [s] if (10.0..=250.0).contains(&s) => car.top_speed = s as u32,
+                _ => return Err(wrong()),
+            },
+            // for live speeds, which this answer says it doesn't have
+            "now" => {}
+            _ => return Err(format!("{} is unknown", name.escape_default().to_string().replace('\\', ""))),
+        }
+    }
+    Ok(Request { from: from.ok_or("from is missing")?, to: to.ok_or("to is missing")?, car })
+}
+
+/// Google's encoded polyline, with six digits.
+fn polyline(line: &[Point], out: &mut String) {
+    let mut last = (0, 0);
+    for p in line {
+        for d in [p.1 - last.1, p.0 - last.0] {
+            let mut v = (d << 1 ^ d >> 31) as u32;
+            while v >= 32 {
+                out.push(char::from((v & 31 | 32) as u8 + 63));
+                v >>= 5;
+            }
+            out.push(char::from(v as u8 + 63));
+        }
+        last = *p;
+    }
+}
+
+pub fn write(release: &str, a: &Answer) -> String {
+    let mut out = format!("{{\"release\":\"{release}\",\"live\":null,\"route\":");
+    let Some(r) = a else { return out + "null}" };
+    let seconds = |ms: u32| format!("{}.{}", ms / 1000, ms / 100 % 10);
+    let _ = write!(out, "{{\"time\":{},\"length\":{},\"cost\":{},\"line\":\"", seconds(r.time), r.length, seconds(r.cost));
+    let mut line = String::new();
+    polyline(&r.line, &mut line);
+    // the only one of its letters JSON wants escaped
+    out += &line.replace('\\', "\\\\");
+    let w = &r.work;
+    let _ = write!(
+        out,
+        "\"}},\"work\":{{\"roads\":{},\"nodes\":{},\"arcs\":{},\"blocks\":{},\"states\":{}}}}}",
+        r.roads.len(),
+        w.nodes,
+        w.arcs,
+        w.blocks,
+        w.states
+    );
+    out
+}
+
+/// A question as the apps ask it.
+pub enum Asked {
+    Refused(String),
+    Running(Rc<Data>, RouteJob),
+}
+
+impl Asked {
+    pub fn new(data: Rc<Data>, request: &[u8]) -> Self {
+        match str::from_utf8(request).map_err(|_| "not a text".into()).and_then(parse) {
+            Ok(r) => Asked::Running(data.clone(), RouteJob::new(data, r)),
+            Err(e) => Asked::Refused(e),
+        }
+    }
+}
+
+impl Job for Asked {
+    type Out = Vec<u8>;
+    fn step(&mut self, s: &Store) -> Step<Vec<u8>> {
+        match self {
+            Asked::Refused(e) => Step::Done(format!("{{\"error\":\"{e}\"}}").into_bytes()),
+            Asked::Running(data, job) => match job.step(s) {
+                Step::Load => Step::Load,
+                Step::Failed => Step::Failed,
+                Step::Done(a) => match data.release(s) {
+                    Ok(release) => Step::Done(write(&release, &a).into_bytes()),
+                    Err(_) => Step::Failed,
+                },
+            },
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_question_is_read() {
+        let r = parse("{\"from\": [6.1296, 49.6116], \"to\":[5.98,-49.4958] , \"top_speed\": 100,\"now\":1.7e12}").unwrap();
+        assert_eq!((r.from, r.to, r.car.top_speed), ((6_129_600, 49_611_600), (5_980_000, -49_495_800), 100));
+    }
+
+    #[test]
+    fn what_it_does_not_know_is_refused() {
+        let wrong = [
+            ("", "not a question"),
+            ("{\"from\":[1,2],}", "not a question"),
+            ("{\"from\":[1,2]}", "to is missing"),
+            ("{\"from\":[1,99],\"to\":[1,2]}", "from is wrong"),
+            ("{\"from\":[1,2],\"to\":[1,2],\"avoid\":1}", "avoid is unknown"),
+            ("{\"from\":[1,nan]}", "not a question"),
+        ];
+        for (text, why) in wrong {
+            assert_eq!(parse(text).unwrap_err(), why, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_line_is_encoded_as_everywhere() {
+        let mut out = String::new();
+        polyline(&[(-120_200_000, 38_500_000), (-120_950_000, 40_700_000)], &mut out);
+        assert_eq!(out, "_izlhA~rlgdF_{geC~ywl@");
+    }
+}

@@ -46,6 +46,7 @@ dependencies = [
 name = "owm-ffi"
 version = "0.1.0"
 dependencies = [
+ "owm-route",
  "owm-store",
 ]
 

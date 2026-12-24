@@ -87,6 +87,13 @@ impl Data {
         Ok(x)
     }
 
+    /// The name of the release, as its builder wrote it: letters, digits, dots and dashes.
+    pub fn release(&self, s: &Store) -> Result<String, Stop> {
+        let root = s.root(*self.graph.0.last().ok_or(Stop::Damaged)?)?;
+        let name = &root.section("shared").ok_or(Stop::Damaged)?.meta;
+        Ok(name.iter().map(|&b| char::from(b)).filter(|c| c.is_ascii_alphanumeric() || "-._".contains(*c)).collect())
+    }
+
     fn shape_tables(&self, s: &Store) -> Result<Rc<Tables>, Stop> {
         if let Some(t) = &*self.shape_tables.borrow() {
             return Ok(t.clone());
@@ -99,7 +106,7 @@ impl Data {
 
     /// Asks for what every route needs first.
     pub fn prefetch(&self, s: &Store) {
-        let _ = (self.shared(s), self.shape_tables(s), s.root(self.tree.0[0]));
+        let _ = (self.shared(s), self.shape_tables(s), self.tree.0.iter().map(|&p| s.root(p)).count());
     }
 
     pub fn block(&self, s: &Store, key: BlockKey) -> Result<Rc<Block>, Stop> {

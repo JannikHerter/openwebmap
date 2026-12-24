@@ -12,9 +12,11 @@ crate-type = ["cdylib", "staticlib", "rlib"]
 # What a module can be asked. The apps build one per area and load it when it's needed.
 [features]
 default = []
+route = ["dep:owm-route"]
 
 [dependencies]
 owm-store = { path = "../owm-store" }
+owm-route = { path = "../owm-route", optional = true }
 
 [dev-dependencies]
 owm-store = { path = "../owm-store", features = ["write"] }
