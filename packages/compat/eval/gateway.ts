@@ -5,12 +5,15 @@
  * is kept on disk: the server is asked once for each thing, however often a page is run.
  *
  *   node eval/gateway.ts [--port 18200] [--from https://openwebmap.org] [--cache <folder>]
+ *
+ * It also listens on a Unix socket in the cache folder: the runner's container has no network
+ * and reaches it there (run.sh).
  */
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { createServer } from "node:http";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
@@ -40,7 +43,7 @@ const CORS = {
 let asked = 0;
 const running = new Map<string, Promise<void>>();
 
-createServer(async (req, res) => {
+const gateway = async (req: IncomingMessage, res: ServerResponse) => {
   const url = new URL(req.url ?? "/", "http://x");
   const send = (status: number, headers: Record<string, string>, body?: Buffer | string) => {
     res.writeHead(status, { ...headers, ...CORS });
@@ -111,6 +114,12 @@ createServer(async (req, res) => {
   }
   const meta = JSON.parse(readFileSync(`${path}.json`, "utf8"));
   send(meta.status, meta.headers, readFileSync(path));
-}).listen(Number(values.port), values.host, () =>
-  console.log(`gateway on http://${values.host}:${values.port}`),
+};
+
+const socket = join(cache, "socket", "gateway.sock");
+mkdirSync(dirname(socket), { recursive: true });
+rmSync(socket, { force: true });
+createServer(gateway).listen(socket);
+createServer(gateway).listen(Number(values.port), values.host, () =>
+  console.log(`gateway on http://${values.host}:${values.port} and ${socket}`),
 );
