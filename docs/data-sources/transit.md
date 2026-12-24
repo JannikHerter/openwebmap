@@ -453,8 +453,9 @@ downloaded daily, and the import's report calls for a look when most of its trip
 - **Delays of a train that is in two files.** The delays reach the copy that stayed by the stop's number in the trip. SNCF's
   and ZOU's feeds have no numbers, only stop ids, which that copy doesn't have: MOTIS had the train, but not its delay. Our build
   takes the closest stop ([README](../../scripts/data/transit-motis/README.md#the-same-train-in-two-feeds)). On one copy of all live feeds
-  (2026-12-24, @TIME@) that gave delays to @NEWCH@ of @CH@ SNCF trains in the Swiss copy and to @NEWZOU@ of @ZOU@ of ZOU's trips in SNCF's or
-  the Swiss copy. No other trip of the 21,657 asked for changed.
+  (2026-12-24, 9:17) that gave delays to 409 of 419 SNCF trains in the Swiss copy (none before), and to 278 instead of 35 of
+  ZOU's 316 trips in SNCF's or the Swiss copy. Of the other 20,922 trips asked for only 38 changed, by a few minutes, and not because
+  of this: envia and Kicéo send two different updates for some trips at two addresses, and MOTIS shows them in turns.
 - **Not proven yet: Eurostar's delays.** MOTIS found the train for all 397 updates of the trains taken from its file, but only one train had
   new times at that moment, and it wasn't among those checked. The other updates cancelled trains or stops, or had no data.
 
