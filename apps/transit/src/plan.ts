@@ -661,10 +661,27 @@ export async function plan(
     const { res, filled } = await plain;
     return { ...res, itineraries: await withoutSteps(deps.valhalla, filled, signal, window) };
   }
-  const shown = async (res: MotisPlan) => ({
-    ...res,
-    itineraries: await fillTransfers(deps.valhalla, res.itineraries, signal),
-  });
+  const shown = async (found: MotisPlan) => {
+    let res = found;
+    // (a walk known already has dropped all that is slower)
+    if (directModes.has("WALK") && !Number.isFinite(fast.walk))
+      try {
+        res = await withoutMuchSlowerThanWalking(
+          found,
+          distanceM(from, to) / deps.valhalla.walkSpeed,
+          () =>
+            directWalk(deps.valhalla, from, to, deps.maxDirectS, time, arriveBy, signal, walkFrom),
+          firstPage,
+        );
+      } catch (e) {
+        if (signal?.aborted) throw e;
+        console.error(
+          `${new Date().toISOString()} walk to compare with failed:`,
+          e instanceof Error ? e.message : e,
+        );
+      }
+    return { ...res, itineraries: await fillTransfers(deps.valhalla, res.itineraries, signal) };
+  };
   // not for one trip only (the duration on the app's tab, asked for with every route): they
   // take MOTIS as long again
   const quick = params.get("numItineraries") === "1";
@@ -704,6 +721,37 @@ export async function plan(
   });
   const { res } = await plain;
   return shown((await longer) ?? res);
+}
+
+/** A trip that takes this many times as long as walking the whole way is none. */
+const MUCH_SLOWER = 3;
+
+/**
+ * The apps ask for a walk of up to an hour (20 min with shared vehicles). Beyond that nobody
+ * compared: from the Gare du Nord to the Gare de Lyon, 67 min on foot, came trains by way of
+ * Strasbourg. Such trips are dropped, and the walk is shown if no trip that is left is faster.
+ * One that is only slower than a long walk stays: many would rather sit in a bus.
+ * (docs/data-sources/transit.md#much-slower-than-walking)
+ */
+export async function withoutMuchSlowerThanWalking(
+  res: MotisPlan,
+  /** no walk is faster (seconds): most plans need no route */
+  atLeastS: number,
+  walk: () => Promise<MotisItinerary | undefined>,
+  /** the direct ways are on the first page only */
+  firstPage: boolean,
+): Promise<MotisPlan> {
+  if (!res.itineraries.some((it) => it.duration >= MUCH_SLOWER * atLeastS)) return res;
+  const onFoot = await walk();
+  if (!onFoot) return res;
+  const itineraries = res.itineraries.filter((it) => it.duration < MUCH_SLOWER * onFoot.duration);
+  if (itineraries.length === res.itineraries.length) return res;
+  const faster = itineraries.some((it) => it.duration < onFoot.duration);
+  return {
+    ...res,
+    itineraries,
+    direct: firstPage && !faster ? [onFoot, ...(res.direct ?? [])] : res.direct,
+  };
 }
 
 /**
