@@ -89,6 +89,21 @@ export function AskPanel() {
 const whereOf = ({ where, stops }: AskQuery) =>
   JSON.stringify([where, ...stops.map((stop) => stop.where)]);
 
+/** ... and when: another day the trains reach something else. */
+const whenOf = ({ where, stops }: AskQuery) =>
+  [where, ...stops.map((stop) => stop.where)].some(
+    (w) => w?.kind === "reach" && w.mode === "transit",
+  )
+    ? JSON.stringify(stops[0]?.time ?? null)
+    : "";
+const isThere = (a: AskQuery, b: AskQuery) => whereOf(a) === whereOf(b) && whenOf(a) === whenOf(b);
+
+/** The day a later stop names for itself: "a museum on Saturday, then a pool on Sunday". */
+const ownDay = ({ stops }: AskQuery, i: number) => {
+  const day = stops[i]?.time?.day;
+  return day && day !== stops[0]?.time?.day ? day : undefined;
+};
+
 const lookAt = ({ around, radiusM, route, reach }: AskedAt): AskLook => ({
   around,
   ...(radiusM ? { radiusM } : {}),
@@ -115,20 +130,30 @@ const omitOptional = ({ optional: _, ...price }: AskPrice): AskPrice => price;
 
 /** Cheaper than what costs nothing, or a cent, is nothing. */
 const LEAST = 0.01;
-/** Whether "cheaper" or "closer" has something to hold against: `same`, the distance's place. */
-const comparable = ({ than }: AskQuery, before: AskedBefore | undefined, same: boolean) =>
-  than === "cheaper" ? (before?.price?.max ?? 0) > LEAST : !than || (!!before && same);
+/** Whether "cheaper" or "closer" has something to hold against: `near`, the distance's place. */
+function comparable({ than, stops }: AskQuery, before: AskedBefore | undefined, near: boolean) {
+  if (than !== "cheaper") return !than || (!!before && near);
+  const [was, own] = [before?.price, stops.at(-1)?.price];
+  return (was?.max ?? 0) > LEAST && (!own || (own.of === was?.of && inSameMoney(own, was)));
+}
+const inSameMoney = (a: AskPrice, b: AskPrice) =>
+  !a.currency || !b.currency || a.currency === b.currency;
 
-/** "Cheaper" than the place before: that is a price like any other. */
+/** "Cheaper" than the place before: that is a price like any other, "under €10" holds too. */
 function compared(query: AskQuery, before: AskedBefore | undefined): AskQuery {
   const price = query.than === "cheaper" ? before?.price : undefined;
   if (!price) return query;
   const last = query.stops.length - 1;
   return {
     ...query,
-    stops: query.stops.map((stop, i) =>
-      i === last ? { ...stop, price: { ...price, max: Math.max(LEAST, price.max - LEAST) } } : stop,
-    ),
+    stops: query.stops.map((stop, i) => {
+      if (i !== last) return stop;
+      const own = stop.price && !stop.price.optional ? stop.price.max : Infinity;
+      return {
+        ...stop,
+        price: { ...price, max: Math.min(own, Math.max(LEAST, price.max - LEAST)) },
+      };
+    }),
   };
 }
 
@@ -146,12 +171,12 @@ function understood(asked: Asked, answer: AskParseResponse): Asked {
 
 /** The question with another query. Where to look stays, unless that is what changed. */
 function withQuery({ at, taken: _taken, ...asked }: Asked, query: AskQuery): Asked {
-  const same = asked.query && whereOf(asked.query) === whereOf(query);
+  const same = asked.query && isThere(asked.query, query);
   return { ...asked, query, ...(at && same ? { at } : {}) };
 }
 
 function Question({ asked }: { asked: Asked }) {
-  const { id, question, previous, before, agreed, query, model, picked, at } = asked;
+  const { id, question, previous, before, agreed, query, model, picked, moved, at } = asked;
   const { options } = useAppState();
   const dispatch = useDispatch();
   const area = useAskStatus(true)?.area ?? WORLD;
@@ -203,10 +228,14 @@ function Question({ asked }: { asked: Asked }) {
 
   // 2. Where? Found out on the device.
   const where = undecided ? undefined : query?.where;
-  const whereKey = where && query && whereOf(query);
+  const whereKey = where && query && `${whereOf(query)} ${whenOf(query)}`;
   // "closer" than a place was means from where that was measured
-  const kept = before?.at && !isPast(before.at.leave, Date.now()) ? before.at : undefined;
-  const same = !!query?.than && !!previous && whereOf(previous) === whereKey && kept;
+  const near =
+    query?.than && previous && !moved && whereOf(previous) === whereOf(query)
+      ? before?.at
+      : undefined;
+  const same =
+    near && previous && query && isThere(previous, query) && !isPast(near.leave, Date.now());
   // yesterday's question about "tomorrow" is about another day now
   const stale = !!at && isPast(at.leave, Date.now());
   // biome-ignore lint/correctness/useExhaustiveDependencies: `whereKey` stands for all places of the query, and `same` comes with it; a changed route option or area asks nothing again
@@ -214,13 +243,18 @@ function Question({ asked }: { asked: Asked }) {
     setMissing(undefined);
     if (!query || !where || (at && !stale)) return;
     if (same) {
-      update((asked) => ({ ...asked, at: same }));
+      update((asked) => ({ ...asked, at: near }));
       return;
     }
     const controller = new AbortController();
     const { signal } = controller;
     setFailed(false);
-    const known = { picked: picked ?? {}, saved: readStored<SavedPlace[]>("saved", []) };
+    // (closer on another day: the trains are others, where one starts isn't)
+    const start = where.kind === "reach" && !where.from ? near?.places[0] : undefined;
+    const known = {
+      picked: { ...(start ? { [START]: start } : {}), ...picked },
+      saved: readStored<SavedPlace[]>("saved", []),
+    };
     locateAll(query, area, options, known, signal)
       .then((found) => {
         if (signal.aborted) return;
@@ -232,7 +266,7 @@ function Question({ asked }: { asked: Asked }) {
   }, [whereKey, picked, at, stale, update, attempt]);
 
   // 3. The places
-  const unsure = !!query && (query.notUnderstood.length > 0 || !comparable(query, before, !!same));
+  const unsure = !!query && (query.notUnderstood.length > 0 || !comparable(query, before, !!near));
   const request = useMemo<AskAnswerRequest | undefined>(
     () =>
       query && at && !stale && !undecided
@@ -244,7 +278,7 @@ function Question({ asked }: { asked: Asked }) {
               // (words nobody understood are the user's own)
               notUnderstood: [],
               stops: compared(query, before).stops.map(({ where: _where, ...stop }, i) => {
-                const day = at.stops?.[i]?.day ?? at.day;
+                const day = ownDay(query, i) ? undefined : (at.stops?.[i]?.day ?? at.day);
                 return {
                   ...stop,
                   // a day out says when it is open that day, asked or not
@@ -264,10 +298,10 @@ function Question({ asked }: { asked: Asked }) {
                   }),
                 }
               : {}),
-            ...(query.than === "closer" && before && same ? { nearerThanM: before.distanceM } : {}),
+            ...(query.than === "closer" && before && near ? { nearerThanM: before.distanceM } : {}),
           }
         : undefined,
-    [query, at, stale, before, same, unsure, undecided],
+    [query, at, stale, before, near, unsure, undecided],
   );
   const [fetched, setFetched] = useState<{ request: AskAnswerRequest; answer: AskAnswer }>();
   const fresh = fetched?.request === request ? fetched?.answer : undefined;
@@ -382,7 +416,7 @@ function Question({ asked }: { asked: Asked }) {
         <Understood
           asked={asked}
           query={query}
-          compares={comparable(query, before, !!same)}
+          compares={comparable(query, before, !!near)}
           currency={answer?.currency}
           onChange={(next) => {
             // (the pressed chip goes away: the focus mustn't go with it)
@@ -393,6 +427,7 @@ function Question({ asked }: { asked: Asked }) {
             update(({ at: _at, ...asked }) => ({
               ...asked,
               picked: { ...asked.picked, [words]: place },
+              moved: true,
             }))
           }
           missing={missing}
@@ -818,6 +853,7 @@ function Answers({
     const all = [...fits, ...closest];
     return all.find((p) => p.id === taken?.[i]) ?? all[0];
   });
+  const ownDays = query.stops.some((_, i) => (ownDay(query, i) ?? at?.day) !== at?.day);
   const planTrip = () => {
     const mode = travelMode(where);
     const [from = null, to] = where.kind === "place" ? [] : (at?.places ?? []);
@@ -892,7 +928,7 @@ function Answers({
           </section>
         );
       })}
-      {at?.leave && at.places[0] && chosen.some(Boolean) ? (
+      {at?.leave && at.places[0] && chosen.some(Boolean) && !ownDays ? (
         <Suspense fallback={null}>
           <DayOut
             from={at.places[0].lngLat}

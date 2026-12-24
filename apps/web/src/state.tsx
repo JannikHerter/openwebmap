@@ -92,6 +92,8 @@ export interface Asked {
   model?: Extract<AskParseResponse, { model: string }>["model"] | "declined";
   /** Places the user chose for words of theirs ("my mother"), by the words. Never sent along. */
   picked?: Record<string, Place>;
+  /** ... one of them on this page: "closer" is from somewhere else then. */
+  moved?: true;
   /** Where to look, once found out. */
   at?: AskedAt;
   /** An outing: the place taken for each stop, by its number (else the best one). */

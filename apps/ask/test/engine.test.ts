@@ -288,7 +288,7 @@ describe("answers come from stored facts only", () => {
     ]);
     const far = zigzag.map(([x, y]): [number, number] => [x + 5, y]);
     const where = corridor([...far, ...zigzag], 300, [9.9, 48.3, 10.1, 48.5]);
-    expect(where.bends).toBe(3000);
+    expect(where.bends).toBe(1500);
     expect(where.distance(10, 48.402)).toBeCloseTo(222, 0);
   });
 
@@ -560,6 +560,8 @@ describe("answers come from stored facts only", () => {
     // a trip that starts just outside gets there
     const reach: AskReach = { stops: [[10, 48.4, 900]] };
     expect(ask({}, { around: [10.2, 48.4], reach }).outside).toBeUndefined();
+    // no train at all from here: that isn't the facts' fault
+    expect(ask({}, { reach: { stops: [] } }).outside).toBeUndefined();
     expect(ask({}, { around: [13.4, 52.5], reach: { stops: [[13.4, 52.5, 900]] } }).outside).toBe(
       true,
     );

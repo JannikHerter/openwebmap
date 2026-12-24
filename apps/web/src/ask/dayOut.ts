@@ -29,13 +29,16 @@ const OLD_MS = 3_600_000;
 export const isPast = (leave: number | undefined, now: number) =>
   leave !== undefined && leave < now - OLD_MS;
 
-/** When a day out begins: in time for the hour asked for, else in the morning, never before now. */
-export function leaveAt(
+/**
+ * When a day out begins: in time for the hour asked for, else in the morning, never before now.
+ * And which day that is; half past midnight on Saturday still is one's Saturday.
+ */
+export function startOf(
   time: AskTime | undefined,
   withinMin: number,
   now: number,
   timeZone?: string,
-): number {
+): { leave: number; day: AskTime["day"] } {
   const clock = toLocalInput(now, timeZone);
   const today = DAYS.indexOf(weekday(clock));
   const wanted = time?.day === "weekend" ? (today === 0 ? 0 : 6) : DAYS.indexOf(time?.day ?? "");
@@ -43,20 +46,18 @@ export function leaveAt(
   const late = clock.slice(11) < NIGHT_ENDS;
   let days = time?.day === "tomorrow" ? (late ? 0 : 1) : wanted >= 0 ? (wanted - today + 7) % 7 : 0;
   if (!time && clock.slice(11) >= LAST_HOUR) days = 1;
+  const day = weekday(plusDays(clock, days)) as AskTime["day"];
+  if (time?.at === "now") return { leave: now, day };
   const on = (h: string) =>
-    fromLocalInput(
-      `${new Date(Date.parse(`${clock.slice(0, 10)}T12:00Z`) + days * 86_400_000).toISOString().slice(0, 10)}T${h}`,
-      timeZone,
-    ) as number;
-  if (time?.at === "now") return now;
+    fromLocalInput(`${plusDays(clock, days + (h < NIGHT_ENDS ? 1 : 0))}T${h}`, timeZone) as number;
   const at = time?.at ? on(time.at) - withinMin * 60_000 : on(MORNING);
-  return Math.max(now, at);
+  return { leave: Math.max(now, at), day };
 }
 const weekday = (clock: string) => DAYS[new Date(`${clock.slice(0, 10)}T12:00Z`).getUTCDay()] ?? "";
-
-/** The day it is, for the opening hours of a question that names none. */
-export const dayOf = (leave: number, timeZone?: string) =>
-  weekday(toLocalInput(leave, timeZone)) as AskTime["day"];
+const plusDays = (clock: string, days: number) =>
+  new Date(Date.parse(`${clock.slice(0, 10)}T12:00Z`) + days * 86_400_000)
+    .toISOString()
+    .slice(0, 10);
 
 export interface DayPlan {
   there: TransitItinerary;
@@ -84,7 +85,13 @@ export async function planDay(
 ): Promise<DayPlan | undefined> {
   const asked = optionsQuery({ ...options, sharing: false });
   const day = toLocalInput(leave, timeZone).slice(0, 10);
-  const until = (back && fromLocalInput(`${day}T${back}`, timeZone)) || endOfDay(leave, timeZone);
+  // (home "by midnight" or "by one" is in the night after)
+  const homeBy = (on: string) => fromLocalInput(`${on}T${back}`, timeZone) ?? 0;
+  const until = !back
+    ? endOfDay(leave, timeZone)
+    : homeBy(day) > leave
+      ? homeBy(day)
+      : homeBy(plusDays(day, 1));
   const [out, ret] = await Promise.all([
     plan({ from, to, time: leave, arriveBy: false, ...asked }, signal),
     plan({ from: last, to: from, time: until, arriveBy: true, ...asked }, signal),
@@ -100,11 +107,11 @@ export async function planDay(
     there = bestItinerary(ways, true) ?? there;
   }
   const arrived = there.end;
-  const home = bestItinerary(
+  const wayHome = bestItinerary(
     waysOf(ret).filter((it) => it.start > arrived && it.end <= until),
     true,
   );
-  return { there, ...(home ? { home } : {}) };
+  return { there, ...(wayHome ? { home: wayHome } : {}) };
 }
 
 /** "10:00–12:00, 17:00+" → its spans, each to midnight at most. */

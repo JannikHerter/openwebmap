@@ -252,6 +252,19 @@ describe("rules first, then the model", () => {
     return { r, sent, budget, file, log };
   }
 
+  it("takes the place of an only stop as the question's", () => {
+    const ulm = { kind: "place", text: "Ulm" } as const;
+    const stop = { find: ["amenity=cafe"], traits: [], nearby: [] };
+    const read = (...[stops, where]: [unknown[], unknown]) =>
+      readQuery({ stops, where, notUnderstood: [] });
+    const plain = { stops: [stop], where: ulm, notUnderstood: [] };
+    expect(read([{ ...stop, where: ulm }], { kind: "map" })).toEqual(plain);
+    expect(read([{ ...stop, where: ulm }], ulm)).toEqual(plain);
+    // two places are two places
+    const two = [{ ...stop, where: ulm }, stop];
+    expect(read(two, { kind: "me" })).toMatchObject({ stops: two, where: { kind: "me" } });
+  });
+
   it("keeps the money that the question names, for a model gives the number only", async () => {
     const price = { max: 20, of: "main" as const };
     const stops = [{ find: ["amenity=restaurant"], traits: [], nearby: [], price }];

@@ -125,6 +125,7 @@ export const KINDS: Array<[find: string, phrases: string]> = [
     "picknicktisch|picknicktische|picknickplatz|picknick|picnic|picnic table|picnic tables|picnic spot|picknicktafel|picknickplek|table de pique nique|pique nique",
   ],
   ["amenity=bench", "bank zum sitzen|sitzbank|parkbank|bench|benches|bankje|banc"],
+  ["historic=castle", "schloss|schlösser|château|châteaux|kasteel|kastelen"],
   ["tourism=museum", "museum|museen|museums|musea|musée|musées"],
   ["tourism=gallery", "galerie|galerien|kunstgalerie|art gallery|gallery|galleries"],
   [
