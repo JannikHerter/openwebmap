@@ -12,11 +12,11 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::sync_channel;
 
-use owm_address::{Evidence, change};
 use owm_address::answer::Rules;
 use owm_address::geo::{self, Spot};
 use owm_address::reach::{NEAR, SEAT};
 use owm_address::thing::{self, Group, Id, Thing};
+use owm_address::{Evidence, change};
 use owm_living::apply::Delta;
 use owm_living::blocks::{Index, encode_index, pack, unpack};
 use owm_living::bytes::{Reader as Bytes, Writer};
@@ -383,7 +383,9 @@ impl<'a> Near<'a> {
     fn things(&mut self, boxes: &[geo::Bounds]) -> io::Result<Vec<Rc<Vec<Item>>>> {
         let mut all = BTreeSet::new();
         for section in [Section::Objects, Section::Shapes, Section::Settlements] {
-            all.extend(boxes.iter().flat_map(|b| self.blocks(section, world(*b))).map(|cell| (section, cell)));
+            all.extend(
+                boxes.iter().flat_map(|b| self.blocks(section, world(*b))).map(|cell| (section, cell)),
+            );
         }
         all.into_iter().map(|(section, cell)| self.items(section, cell)).collect()
     }
