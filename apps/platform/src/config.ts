@@ -33,6 +33,8 @@ export const config = {
    * apps, but may not hand on in every case (the law note's question 7).
    */
   live: env.OWM_PLATFORM_LIVE_TRAFFIC === "1",
+  /** The layer is a switch of its own: it can go without the interfaces. */
+  compatDir: env.OWM_PLATFORM_COMPAT === "1" ? env.COMPAT_DIR || "packages/compat/dist" : undefined,
   budget: {
     // 5,000 searches, or 1,000 routes: a shop's or a club's page never gets there
     sitePerDay: number("OWM_PLATFORM_SITE_POINTS", 5_000),

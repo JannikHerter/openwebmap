@@ -92,6 +92,11 @@ async function buildCore() {
 if (values.only !== "core" || !existsSync(named)) await buildEngine();
 if (values.only !== "engine") await buildCore();
 
+// (for the service that hands them out, apps/platform; not while developing)
+if (mode === "production")
+  for (const file of readdirSync(dist).filter((f) => f.endsWith(".js")))
+    writeFileSync(join(dist, `${file}.br`), brotliCompressSync(readFileSync(join(dist, file))));
+
 if (values.sizes)
   for (const file of readdirSync(dist)) {
     const path = join(dist, file);

@@ -1,3 +1,5 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { clientKey } from "@openwebmap/shared/limits";
 import { REGION_BOX, REGION_CODES } from "@openwebmap/shared/region";
 import { type Context, Hono } from "hono";
@@ -21,6 +23,8 @@ export interface AppDeps {
   budget: Budget;
   /** Whether other sites' routes use the live traffic. */
   live: boolean;
+  /** The folder with the built layer (packages/compat); none: it isn't served. */
+  compatDir?: string;
   /** How many questions of all sites together may run at our services at once. */
   lanes?: Record<Offer, Lanes>;
   fetch?: typeof fetch;
@@ -162,6 +166,27 @@ export function createApp(deps: AppDeps): Hono {
       { headers: { ...CORS, "cache-control": "public, max-age=60" } },
     ),
   );
+  // The layer for sites that come from the Google Maps JavaScript API. Its files' names carry a
+  // hash, but for the script a site names: an hour, so that a correction reaches every site
+  const layer = deps.compatDir ? layerFiles(deps.compatDir) : undefined;
+  app.get("/compat/v1/:file", (c) => {
+    const name = c.req.param("file");
+    const file = layer?.get(name);
+    if (!file) return fail(404, "not_found", "There is nothing here.");
+    const brotli = /\bbr\b/.test(c.req.header("accept-encoding") ?? "") ? file.br : undefined;
+    return new Response(brotli ?? file.raw, {
+      headers: {
+        ...CORS,
+        "content-type": "text/javascript; charset=utf-8",
+        "cache-control":
+          name === "maps.js"
+            ? "public, max-age=3600, stale-while-revalidate=86400"
+            : "public, max-age=31536000, immutable",
+        vary: "Accept-Encoding",
+        ...(brotli ? { "content-encoding": "br" } : {}),
+      },
+    });
+  });
   app.options(
     "*",
     () =>
@@ -171,6 +196,21 @@ export function createApp(deps: AppDeps): Hono {
   app.get("/health", (c) => c.json({ ok: true, today: deps.budget.report() }));
   app.notFound(() => fail(404, "not_found", "There is nothing here."));
   return app;
+}
+
+type Bytes = Uint8Array<ArrayBuffer>;
+/** The scripts of the build, read once: a megabyte or two. */
+function layerFiles(dir: string): Map<string, { raw: Bytes; br?: Bytes }> {
+  const read = (name: string) => new Uint8Array(readFileSync(join(dir, name)));
+  const names = readdirSync(dir);
+  return new Map(
+    names
+      .filter((name) => name.endsWith(".js"))
+      .map((name) => [
+        name,
+        { raw: read(name), ...(names.includes(`${name}.br`) ? { br: read(`${name}.br`) } : {}) },
+      ]),
+  );
 }
 
 /** Puts the credits into the answer's object, without reading all of it. */

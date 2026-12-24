@@ -423,3 +423,6 @@ http://:8080 {$OWM_SITE} {
 		}
 	}
 }
+
+# For other websites, with an address of its own: only there with infra/compose.platform.yml
+import platform/*.caddy

@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { Budget, type BudgetOptions } from "../src/budget.ts";
 import { parseSites } from "../src/config.ts";
@@ -97,6 +100,29 @@ describe("other sites' questions", () => {
     const response = await get("/v1/search?q=Dam");
     expect(response.status).toBe(502);
     expect(await response.text()).not.toContain("stack");
+  });
+});
+
+describe("the layer's script", () => {
+  it("is there only when it is switched on, and is asked for again after an hour", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "owm-compat-"));
+    writeFileSync(join(dir, "maps.js"), "plain");
+    writeFileSync(join(dir, "maps.js.br"), "small");
+    writeFileSync(join(dir, "engine-abc.js"), "engine");
+    writeFileSync(join(dir, "engine.json"), "{}");
+    expect((await setup().get("/compat/v1/maps.js")).status).toBe(404);
+    const { app } = setup({}, { compatDir: dir });
+    const get = (file: string, encoding = "") =>
+      app.request(`/compat/v1/${file}`, { headers: { "accept-encoding": encoding } });
+    const script = await get("maps.js", "gzip, br");
+    expect(script.headers.get("content-encoding")).toBe("br");
+    expect(script.headers.get("cache-control")).toContain("max-age=3600");
+    expect(await script.text()).toBe("small");
+    expect(await (await get("maps.js")).text()).toBe("plain");
+    expect((await get("engine-abc.js")).headers.get("cache-control")).toContain("immutable");
+    expect((await get("engine.json")).status).toBe(404);
+    expect((await get("..%2Fpackage.json")).status).toBe(404);
+    rmSync(dir, { recursive: true });
   });
 });
 

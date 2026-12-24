@@ -7,6 +7,7 @@ const app = createApp({
   upstreams: config.upstreams,
   offers: config.offers,
   live: config.live,
+  ...(config.compatDir ? { compatDir: config.compatDir } : {}),
   budget: new Budget(config.budget),
 });
 serve({ fetch: app.fetch, port: config.port }, ({ port }) =>

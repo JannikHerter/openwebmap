@@ -1,0 +1,49 @@
+# Opens this server to other websites (ADR 0024). Off unless this file is named:
+#
+#   OWM_PLATFORM_SITE=api.maps.example.org OWM_PLATFORM_OFFERS=search,route \
+#     docker compose -f infra/docker-compose.yml … -f infra/compose.platform.yml … up -d
+#
+# OWM_PLATFORM_SITE    the host name (it must point at this box; with compose.tls.yml it gets its
+#                      certificate by itself). For a test without TLS: http://api.localhost:8080
+# OWM_PLATFORM_OFFERS  what other sites may ask: search, route, transit. Empty: only the map
+# OWM_PLATFORM_COMPAT  1: also the layer for sites that come from the Google Maps JavaScript API.
+#                      It can be taken away alone: the interfaces and the map stay
+#
+# To close it again: the same command without this file, and `up -d --remove-orphans`.
+services:
+  platform:
+    build:
+      context: ..
+      dockerfile: infra/platform/Dockerfile
+    image: openwebmap/platform:local
+    environment:
+      GEOCODER_URL: "http://geocoder:2322"
+      VALHALLA_URL: "http://valhalla:8002"
+      TRANSIT_URL: "http://transit:8096"
+      OWM_PLATFORM_OFFERS: "${OWM_PLATFORM_OFFERS:-}"
+      OWM_PLATFORM_COMPAT: "${OWM_PLATFORM_COMPAT:-}"
+      OWM_PLATFORM_LIVE_TRAFFIC: "${OWM_PLATFORM_LIVE_TRAFFIC:-}"
+      OWM_PLATFORM_SITE_POINTS: "${OWM_PLATFORM_SITE_POINTS:-}"
+      OWM_PLATFORM_ALL_POINTS: "${OWM_PLATFORM_ALL_POINTS:-}"
+      NODE_OPTIONS: "--max-old-space-size=96"
+    # the least of our services: it passes text on and counts
+    mem_limit: 192m
+    memswap_limit: 192m
+    read_only: true
+    restart: unless-stopped
+    healthcheck:
+      # bash's /dev/tcp: a second node process would cost ~75 MB in the container's limit
+      test:
+        - CMD
+        - bash
+        - -c
+        - "exec 3<>/dev/tcp/127.0.0.1/8097 && printf 'GET /health HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q ' 200 ' <&3"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+  gateway:
+    environment:
+      OWM_PLATFORM_SITE: "${OWM_PLATFORM_SITE:?set OWM_PLATFORM_SITE, e.g. api.maps.example.org}"
+    volumes:
+      - ./caddy/platform:/etc/caddy/platform:ro
