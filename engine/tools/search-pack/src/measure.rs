@@ -533,14 +533,14 @@ pub fn ask(file: &Arc<File>, url: &str, limits: Limits) -> io::Result<()> {
 
 /// A server with Photon's API for the evaluation (apps/geocoder/eval/run.ts). Each worker keeps
 /// what it has loaded.
-pub fn serve(file: Arc<File>, listen: &str, workers: usize, limits: Limits) -> io::Result<()> {
+pub fn serve(file: Arc<File>, listen: &str, workers: usize, store: usize, limits: Limits) -> io::Result<()> {
     let listener = Arc::new(TcpListener::bind(listen)?);
     eprintln!("listening on {listen}");
     let threads: Vec<_> = (0..workers)
         .map(|_| {
             let (listener, file) = (listener.clone(), file.clone());
             std::thread::spawn(move || -> io::Result<()> {
-                let mut host = Host::open(file, 256 << 20, limits)?;
+                let mut host = Host::open(file, store, limits)?;
                 loop {
                     let (stream, _) = listener.accept()?;
                     if let Err(e) = answer(stream, &mut host) {

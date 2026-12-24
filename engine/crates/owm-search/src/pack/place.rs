@@ -13,6 +13,7 @@ use std::sync::{Arc, OnceLock};
 
 use owm_store::Reader;
 
+use super::houses::IN_SHEET;
 use crate::model::{self, Doc, Info, Names};
 use crate::text;
 
@@ -467,7 +468,7 @@ pub fn places(r: &mut Reader, shared: &Shared, first_id: u32, table: &Rc<Address
         }
     }
     for (p, _) in out.iter_mut().zip(has).filter(|(_, h)| *h & HAS_HOUSES != 0) {
-        p.houses = Some((r.varint()?, r.count()?.try_into().ok()?));
+        p.houses = Some((r.varint()?, r.count()?.try_into().ok().filter(|n| *n <= 1 << IN_SHEET)?));
     }
     Some(out)
 }

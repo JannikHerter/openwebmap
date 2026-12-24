@@ -107,7 +107,8 @@ fn main() -> std::io::Result<()> {
                 }
                 "serve" => {
                     let listen = arg(&args, "--listen").unwrap_or("127.0.0.1:2333".into());
-                    measure::serve(file, &listen, number(&args, "--workers", 2), limits)?;
+                    let store = number(&args, "--store", 256) << 20;
+                    measure::serve(file, &listen, number(&args, "--workers", 2), store, limits)?;
                 }
                 "pasted" => {
                     let path = PathBuf::from(arg(&args, "--queries").expect("--queries FILE"));
