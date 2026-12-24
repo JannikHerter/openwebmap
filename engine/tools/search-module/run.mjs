@@ -46,7 +46,10 @@ function answer(url) {
 
 // (the pack's last bytes say where its root is, `Trailer` in owm-store)
 m.open_pack(BigInt(size), rootOf(size));
-const all = readFileSync(queries, "utf8").trim().split("\n").map((l) => JSON.parse(l));
+const all = readFileSync(queries, "utf8")
+  .trim()
+  .split("\n")
+  .map((l) => JSON.parse(l));
 const times = [];
 let different = 0;
 let filled = 0;
@@ -56,16 +59,20 @@ for (const q of all) {
   const url = `${q.path ?? (q.params.q === undefined ? "/reverse" : "/api")}?${p}`;
   const a = answer(url);
   times.push(a.ms);
-  if (process.env.MEMORY) console.log((m.memory.buffer.byteLength / 1e6).toFixed(1), a.ms.toFixed(1), url.slice(0, 90));
+  if (process.env.MEMORY)
+    console.log((m.memory.buffer.byteLength / 1e6).toFixed(1), a.ms.toFixed(1), url.slice(0, 90));
   if (JSON.parse(a.body).features?.length) filled++;
   if (server) {
     const b = await (await fetch(server + url)).text();
-    if (a.body !== b && ++different <= 5) console.log(`differs: ${url}\n  ${a.body.slice(0, 300)}\n  ${b.slice(0, 300)}`);
+    if (a.body !== b && ++different <= 5)
+      console.log(`differs: ${url}\n  ${a.body.slice(0, 300)}\n  ${b.slice(0, 300)}`);
   }
 }
 times.sort((a, b) => a - b);
 const at = (p) => times[Math.min(times.length - 1, Math.floor(times.length * p))].toFixed(1);
-console.log(`${all.length} queries, ${filled} with results, ${server ? `${different} answered differently, ` : ""}ms p50 ${at(0.5)} p95 ${at(0.95)} max ${at(1)}, memory ${(m.memory.buffer.byteLength / 1e6).toFixed(1)} MB`);
+console.log(
+  `${all.length} queries, ${filled} with results, ${server ? `${different} answered differently, ` : ""}ms p50 ${at(0.5)} p95 ${at(0.95)} max ${at(1)}, memory ${(m.memory.buffer.byteLength / 1e6).toFixed(1)} MB`,
+);
 
 function rootOf(size) {
   return read(size - 32, 32).readBigUInt64LE(8);

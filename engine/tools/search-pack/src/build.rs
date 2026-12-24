@@ -518,7 +518,7 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
             'size: loop {
                 // (nothing is written before every part fits)
                 for part in s.houses.chunks(size) {
-                    if w.packed(&sheet(&[s.part(part, 0)], &shared)).len() > owm_store::SHEET - 4 {
+                    if w.packed(&sheet(&[s.part(part, 0)], &shared))?.len() > owm_store::SHEET - 4 {
                         size = size * 7 / 8;
                         continue 'size;
                     }
@@ -850,7 +850,7 @@ impl Packer {
     fn pack(&self, data: &[u8]) -> Vec<u8> {
         let mut w = PackWriter::new(io::sink());
         w.section("x", 0, Kind::Linked, Codec::Deflate);
-        w.packed(data).into_owned()
+        w.packed(data).expect("a block of 64 MB at most").into_owned()
     }
 }
 
