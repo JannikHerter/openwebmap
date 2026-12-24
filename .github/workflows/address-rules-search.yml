@@ -1,0 +1,61 @@
+name: Address rules search trial
+# On a throwaway branch only, never merged: the search with the dump's importance and with ours.
+on:
+  push:
+    branches: [t3/address-rules-search-trial]
+permissions:
+  contents: read
+concurrency:
+  group: address-rules-trial
+  cancel-in-progress: false
+jobs:
+  search:
+    runs-on: ubuntu-latest
+    timeout-minutes: 170
+    env:
+      CARGO_PROFILE_RELEASE_LTO: "off"
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v6
+        with: { node-version: 24 }
+      - name: Room, and the programs
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL; df -h . | tail -1
+          sudo apt-get install -yqq zstd > /dev/null
+          rustup update stable --no-self-update > /dev/null 2>&1
+          (cd engine && cargo build --release -p address-lab 2>&1 | tail -1)
+          cargo build --release --locked --manifest-path apps/geocoder/Cargo.toml 2>&1 | tail -1
+          cp engine/target/release/address-lab apps/geocoder/target/release/geocoder /usr/local/bin/ || sudo cp engine/target/release/address-lab apps/geocoder/target/release/geocoder /usr/local/bin/
+          rm -rf engine/target apps/geocoder/target
+      - name: Dumps
+        run: |
+          mkdir -p dump ours out
+          get() { curl -fsSL --retry 8 --retry-delay 20 --retry-all-errors --connect-timeout 30 -o "$2" "$1"; }
+          for c in germany netherlands belgium luxemburg; do
+            get https://download1.graphhopper.com/public/europe/$c/photon-dump-$c-release-261220.jsonl.zst dump/$c.jsonl.zst; done
+          get https://qrank.wmcloud.org/download/qrank.csv.gz qrank.csv.gz
+          ls -la dump
+          for c in luxemburg belgium netherlands germany; do
+            zstd -dc dump/$c.jsonl.zst > all.jsonl
+            zcat qrank.csv.gz | address-lab important all.jsonl - | zstd -q -T3 -o ours/$c.jsonl.zst; rm all.jsonl; done
+          ls -la ours; df -h . | tail -1
+      - name: Indexes
+        run: |
+          for d in dump ours; do
+            zstd -dc $d/{germany,netherlands,belgium,luxemburg}.jsonl.zst | geocoder build --out $PWD/index-$d --tmp $PWD/tmp --mem-mb 4000 --threads 4 2>&1 | tail -3
+            rm -rf tmp; done; du -sh index-*; free -m
+      - name: Questions and answers
+        run: |
+          node apps/geocoder/eval/gen.ts --dumps dump --out out/queries.jsonl | tail -5
+          node apps/geocoder/eval/landmarks.ts --out out/landmarks.jsonl | tail -3
+          geocoder serve --index index-dump --listen 127.0.0.1:2401 > serve1.txt 2>&1 &
+          geocoder serve --index index-ours --listen 127.0.0.1:2402 > serve2.txt 2>&1 &
+          curl -sf --retry 60 --retry-delay 2 --retry-connrefused "http://127.0.0.1:2401/api?q=Berlin" | head -c 200
+          curl -sf --retry 60 --retry-delay 2 --retry-connrefused "http://127.0.0.1:2402/api?q=Berlin" | head -c 200
+          E="--engine dump=http://127.0.0.1:2401 --engine ours=http://127.0.0.1:2402"
+          node apps/geocoder/eval/run.ts --queries out/queries.jsonl $E --out out/report.json | tee out/score.txt
+          node apps/geocoder/eval/run.ts --queries out/landmarks.jsonl $E --out out/landmarks-report.json | tee out/landmarks.txt
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: search, path: out, retention-days: 30 }
