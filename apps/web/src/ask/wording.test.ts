@@ -35,7 +35,7 @@ const QUERY: AskQuery = {
 };
 
 test("a query as chips, in words", () => {
-  const { stops, whole } = chipsOf(QUERY, metres);
+  const { stops, whole } = chipsOf(QUERY, metres, { currency: "EUR" });
   expect(stops.map((chips) => chips.map((chip) => chip.label))).toEqual([
     [
       "Restaurant",
@@ -154,6 +154,7 @@ test("details: hours, the dish with its price, the place close by", () => {
         detail: { dish: "Linsencurry", price: 12.5 },
       },
       metres,
+      "EUR",
     ),
   ).toEqual(["Linsencurry €12.50"]);
   expect(

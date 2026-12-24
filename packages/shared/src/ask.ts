@@ -206,7 +206,18 @@ export interface AskLook {
   radiusM?: number;
   /** For `where.kind` "route": the way, as an encoded polyline (6 digits), and how far off it. */
   route?: { polyline: string; withinM: number };
+  /** For `where.kind` "reach": what one gets to in time. */
+  reach?: AskReach;
 }
+
+export interface AskReach {
+  /** On a street: the outlines of the area, as encoded polylines (6 digits). */
+  rings?: string[];
+  /** By public transport: the stops, and how far one can still walk from each. */
+  stops?: Array<[lon: number, lat: number, radiusM: number]>;
+}
+/** The most stops of a reach the service reads: put those close together into one. */
+export const ASK_REACH_STOPS = 1500;
 
 export interface AskAnswerRequest extends AskLook {
   query: AskQuery;

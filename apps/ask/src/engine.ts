@@ -7,6 +7,7 @@ import type {
   AskNearby,
   AskPlace,
   AskPrice,
+  AskReach,
   AskStop,
   AskStopAnswer,
   AskTime,
@@ -599,10 +600,11 @@ export class Engine {
       const look = once(lookups, at, () => new Lookups(this.store));
       if (!ways.has(at)) {
         const line = at.route && decodePolyline(at.route.polyline, 6);
+        const reached = at.reach && reachOf(at.reach, at.around);
         inside ||= (line ?? [at.around]).some(
           ([x, y]) => x >= area[0] && x <= area[2] && y >= area[1] && y <= area[3],
         );
-        ways.set(at, line && at.route && corridor(line, at.route.withinM, area));
+        ways.set(at, reached ?? (line && at.route && corridor(line, at.route.withinM, area)));
       }
       const along = ways.get(at);
       if (along) return this.stop(stop, request, at, clock, look, along);
@@ -737,6 +739,49 @@ const circle = (lon: number, lat: number, radius: number): Where => ({
     return m <= radius ? m : undefined;
   },
 });
+
+/** What one gets to in time: inside the area, or a walk from one of the stops. */
+export function reachOf({ rings = [], stops = [] }: AskReach, [lon, lat]: [number, number]): Where {
+  const outlines = rings.map((ring) => decodePolyline(ring, 6));
+  const points = [...outlines.flat(), ...stops];
+  const most = Math.max(0, ...stops.map(([, , r]) => r));
+  const lons = points.map(([x]) => x as number);
+  const lats = points.map(([, y]) => y as number);
+  const low = (all: number[]) => all.reduce((a, b) => Math.min(a, b), Infinity);
+  const high = (all: number[]) => all.reduce((a, b) => Math.max(a, b), -Infinity);
+  const [w, s] = box(low(lons), low(lats), most);
+  const [, , e, n] = box(high(lons), high(lats), most);
+  // the stops by squares, so that each place only looks at those around it
+  const squares = new Map<string, Array<[number, number, number]>>();
+  const square = (v: number) => Math.floor(v / REACH_SQUARE);
+  for (const [x, y, r] of stops) {
+    const [w1, s1, e1, n1] = box(x, y, r);
+    for (let i = square(w1); i <= square(e1); i++)
+      for (let j = square(s1); j <= square(n1); j++)
+        once(squares, `${i} ${j}`, () => []).push([x, y, r]);
+  }
+  const inside = (x: number, y: number) =>
+    // (an area in an area is a hole)
+    outlines.reduce((odd, ring) => odd !== within(ring, x, y), false) ||
+    !!squares
+      .get(`${square(x)} ${square(y)}`)
+      ?.some(([a, b, r]) => distanceLonLatM(a, b, x, y) <= r);
+  return {
+    box: points.length ? [w, s, e, n] : [lon, lat, lon, lat],
+    distance: (x, y) => (inside(x, y) ? distanceLonLatM(lon, lat, x, y) : undefined),
+  };
+}
+const REACH_SQUARE = 0.02;
+
+function within(ring: Array<[number, number]>, x: number, y: number): boolean {
+  let odd = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [ax, ay] = ring[i] as [number, number];
+    const [bx, by] = ring[j] as [number, number];
+    if (ay > y !== by > y && x < ((bx - ax) * (y - ay)) / (by - ay) + ax) odd = !odd;
+  }
+  return odd;
+}
 
 /** Bends closer together than this don't change what is on the way. */
 const BEND_M = 20;

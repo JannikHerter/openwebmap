@@ -1,6 +1,7 @@
-import type { AskWhere } from "@openwebmap/shared/ask";
+import type { AskQuery, AskReach, AskTime, AskWhere } from "@openwebmap/shared/ask";
 import { fetchRoutes, type RouteOptions, type TravelMode } from "../directions/valhalla.ts";
 import type { LngLat } from "../lib/geo.ts";
+import { withTimeout } from "../lib/http.ts";
 import { t } from "../lib/i18n.ts";
 import { isViewingLive } from "../live/LiveShare.tsx";
 import { currentView } from "../map/MapView.tsx";
@@ -9,7 +10,7 @@ import { myLocationPlace, searchBias } from "../search/PlaceInput.tsx";
 import { type Place, searchPlaces } from "../search/photon.ts";
 import { type Bounds, lastPosition, PIVOT_POSITION_MAX_AGE_MS } from "../search/pivot.ts";
 import type { AskedAt } from "../state.tsx";
-import { alongWay, aroundView, reach, rounded } from "./around.ts";
+import { alongWay, aroundView, outlines, reach, rounded } from "./around.ts";
 import { ownWords, savedFor } from "./ownWords.ts";
 
 /**
@@ -59,7 +60,7 @@ async function findMe(use: "route" | "nearby"): Promise<Place | undefined> {
 
 const MODES = { car: "auto", bike: "bicycle", walk: "pedestrian", transit: "transit" } as const;
 export const travelMode = (where: AskWhere): TravelMode | undefined =>
-  where.kind === "route" ? MODES[where.mode ?? "car"] : undefined;
+  where.kind === "route" || where.kind === "reach" ? MODES[where.mode ?? "car"] : undefined;
 
 async function wayBetween(
   from: LngLat,
@@ -75,9 +76,85 @@ async function wayBetween(
   return (plan.itineraries[0] ?? plan.walk)?.legs.flatMap((leg) => leg.shape) ?? [];
 }
 
-/** Turns "near me", "in Ulm" or "on the way to my mother" into a point or a line. */
-export async function locate(
+/** The router's longest isochrone, and the transit service's longest trip. */
+const MOST_MIN = 120;
+const MOST_TRANSIT_MIN = 180;
+
+/** What one gets to in time. (Whole minutes from a rounded start: not exactly where they are.) */
+async function reachFrom(
+  from: LngLat,
   where: AskWhere,
+  options: RouteOptions,
+  leave: number | undefined,
+  signal: AbortSignal,
+): Promise<AskReach> {
+  if (where.kind !== "reach") return {};
+  if (leave !== undefined) {
+    const [lon, lat] = rounded(from);
+    const q = new URLSearchParams({
+      lat: String(lat),
+      lon: String(lon),
+      time: String(leave),
+      max: String(Math.min(MOST_TRANSIT_MIN, Math.max(10, where.withinMin)) * 60),
+    });
+    const res = await fetch(`/api/transit/v1/reach?${q}`, { signal: withTimeout(signal, 60_000) });
+    if (!res.ok) throw new Error(`transit/reach: HTTP ${res.status}`);
+    return (await res.json()) as AskReach;
+  }
+  if (where.mode === "transit") return {};
+  const { fetchIsochrone } = await import("../reach/isochrone.ts");
+  const { features } = await fetchIsochrone(
+    rounded(from),
+    Math.min(MOST_MIN, where.withinMin),
+    MODES[where.mode],
+    options,
+    signal,
+  );
+  return {
+    rings: outlines(
+      features.flatMap(({ geometry: g }) =>
+        g.type === "Polygon"
+          ? g.coordinates
+          : g.type === "MultiPolygon"
+            ? g.coordinates.flat()
+            : [],
+      ) as LngLat[][],
+    ),
+  };
+}
+
+/** Where all the stops are: the question's place, and those of stops that have one of their own. */
+export async function locateAll(
+  { where, stops }: Pick<AskQuery, "where" | "stops">,
+  area: Bounds,
+  options: RouteOptions,
+  known: Known,
+  signal: AbortSignal,
+): Promise<AskedAt | Missing> {
+  // (two stops in one place are looked up once)
+  const found = new Map<string, Promise<AskedAt | Missing>>();
+  const at = (where: AskWhere) => {
+    const key = JSON.stringify(where);
+    const place = found.get(key) ?? locate(where, stops[0]?.time, area, options, known, signal);
+    found.set(key, place);
+    return place;
+  };
+  const all = await at(where);
+  if ("need" in all) return all;
+  const own: Record<number, AskedAt> = {};
+  for (const [i, stop] of stops.entries()) {
+    if (!stop.where) continue;
+    const place = await at(stop.where);
+    if ("need" in place) return place;
+    own[i] = place;
+  }
+  return Object.keys(own).length ? { ...all, stops: own } : all;
+}
+
+/** Turns "near me", "in Ulm" or "on the way to my mother" into a point or a line. */
+async function locate(
+  where: AskWhere,
+  time: AskTime | undefined,
   area: Bounds,
   options: RouteOptions,
   known: Known,
@@ -99,13 +176,25 @@ export async function locate(
       places: [place],
     };
   }
-  const to = await findPlace(where.to, known, signal);
-  if ("need" in to) return to;
+  const to = where.kind === "route" ? await findPlace(where.to, known, signal) : undefined;
+  if (to && "need" in to) return to;
   const from = where.from
     ? await findPlace(where.from, known, signal)
     : (known.picked[START] ?? (await findMe("route")));
   if (!from) return { need: "place", text: START, among: [] };
   if ("need" in from) return from;
+  if (where.kind === "reach" || !to) {
+    const leave =
+      where.kind === "reach" && where.mode === "transit"
+        ? (await import("./dayOut.ts")).leaveAt(time, where.withinMin, Date.now())
+        : undefined;
+    return {
+      around: rounded(from.lngLat),
+      reach: await reachFrom(from.lngLat, where, options, leave, signal),
+      ...(leave === undefined ? {} : { leave }),
+      places: [from],
+    };
+  }
   const mode = travelMode(where) ?? "auto";
   const line = await wayBetween(from.lngLat, to.lngLat, mode, options, signal).catch((err) => {
     signal.throwIfAborted();

@@ -2,6 +2,7 @@ import type {
   AskAnswerRequest,
   AskParseResponse,
   AskParser,
+  AskPrice,
   AskQuery,
 } from "@openwebmap/shared/ask";
 import { createContext, type Dispatch, type ReactNode, useContext, useReducer } from "react";
@@ -79,6 +80,8 @@ export interface Asked {
   question: string;
   /** A follow-up question: the query of the page before. */
   previous?: AskQuery;
+  /** ... and its best place, for "something closer" or "cheaper". Never sent along. */
+  before?: AskedBefore;
   /** The user agreed that this question's text goes to the language model. */
   agreed?: true;
   /** How it was understood, without the wishes the user took away since. */
@@ -94,12 +97,26 @@ export interface Asked {
   taken?: Record<number, string>;
 }
 
+/** The best place of the answer a question follows on. */
+export interface AskedBefore {
+  name: string;
+  distanceM: number;
+  price?: AskPrice;
+  /** What that distance is from. */
+  at: AskedAt;
+}
+
 export interface AskedAt {
   around: LngLat;
   radiusM?: number;
   route?: NonNullable<AskAnswerRequest["route"]>;
+  reach?: NonNullable<AskAnswerRequest["reach"]>;
+  /** Epoch ms: when a day out by public transport begins. */
+  leave?: number;
   /** What the words for the place were taken for, or the two ends of the way. */
   places: Place[];
+  /** For the stops that are somewhere else, by their number. */
+  stops?: Record<number, AskedAt>;
 }
 
 export type View =
@@ -288,7 +305,13 @@ export type Action =
       searched?: boolean | undefined;
     }
   /** "Ask the map" a question, maybe one that follows on the one before. */
-  | { type: "ask"; question: string; previous?: AskQuery; picked?: Asked["picked"] }
+  | {
+      type: "ask";
+      question: string;
+      previous?: AskQuery;
+      picked?: Asked["picked"];
+      before?: AskedBefore;
+    }
   /** More about a question: only if it is still the one on screen. */
   | { type: "updateAsk"; id: number; changes: (asked: Asked) => Asked }
   /** The words into the search box, on the start page. */
@@ -736,7 +759,7 @@ export function reducer(state: AppState, action: Action): AppState {
     case "ask": {
       // (a reload keeps the question, not the count)
       const id = Math.max(state.asks ?? 0, state.ask?.id ?? 0) + 1;
-      const { question, previous, picked } = action;
+      const { question, previous, picked, before } = action;
       return {
         ...home(afterTour(state)),
         view: "ask",
@@ -745,6 +768,7 @@ export function reducer(state: AppState, action: Action): AppState {
           id,
           question,
           ...(previous ? { previous } : {}),
+          ...(before ? { before } : {}),
           ...(picked ? { picked } : {}),
         },
       };

@@ -1,5 +1,6 @@
 import {
   ASK_MODES,
+  ASK_REACH_STOPS,
   ASK_ROUTE_MAX,
   type AskAnswerRequest,
   type AskLook,
@@ -7,6 +8,7 @@ import {
   type AskNot,
   type AskPrice,
   type AskQuery,
+  type AskReach,
   type AskStop,
   type AskTime,
   type AskTrait,
@@ -219,6 +221,18 @@ export function shorten(texts: string[]): string[] {
   return all.map((s) => (s.length > MAX.text ? `${s.slice(0, MAX.text - 1)}…` : s));
 }
 
+function readReach(v: unknown): AskReach {
+  const r = object(v, "reach");
+  const rings = list(r.rings, 20, "rings", (x) => (typeof x === "string" ? x : wrong("ring")));
+  if (rings.reduce((sum, ring) => sum + ring.length, 0) > ASK_ROUTE_MAX) return wrong("rings");
+  const stops = list(r.stops, ASK_REACH_STOPS, "stops", (x): [number, number, number] =>
+    Array.isArray(x) && x.length === 3
+      ? [number(x[0], -180, 180), number(x[1], -90, 90), number(x[2], 1, 5000)]
+      : wrong("stop"),
+  );
+  return { ...(rings.length ? { rings } : {}), ...(stops.length ? { stops } : {}) };
+}
+
 function readLook(v: unknown): AskLook {
   const r = object(v, "look");
   if (!Array.isArray(r.around) || r.around.length !== 2) return wrong("around");
@@ -232,6 +246,7 @@ function readLook(v: unknown): AskLook {
     ...(route
       ? { route: { polyline: polyline as string, withinM: number(route.withinM, 1, 3000) } }
       : {}),
+    ...(r.reach != null ? { reach: readReach(r.reach) } : {}),
   };
 }
 
