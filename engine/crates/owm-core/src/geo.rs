@@ -132,6 +132,12 @@ impl Line {
 
     /// The nearest place on the line from `from_m` on.
     pub fn nearest(&self, p: LngLat, from_m: f64, max_m: f64) -> Option<Snap> {
+        self.nearest_until(p, from_m, usize::MAX, max_m)
+    }
+
+    /// … up to the end of the stretch `last`.
+    pub fn nearest_until(&self, p: LngLat, from_m: f64, last: usize, max_m: f64) -> Option<Snap> {
+        let end = (self.shape.len() - 1).min(last.saturating_add(1));
         let flat = Flat::around(p);
         let first = if from_m > 0.0 { self.stretch_at(from_m) } else { 0 };
         let mut best: Option<(usize, f64, f64, (f64, f64))> = None;
@@ -143,7 +149,7 @@ impl Line {
             if west > radius || south > radius || east < -radius || north < -radius {
                 continue;
             }
-            for i in first.max(block * BLOCK)..((block + 1) * BLOCK).min(self.shape.len() - 1) {
+            for i in first.max(block * BLOCK)..((block + 1) * BLOCK).min(end) {
                 let (ax, ay) = flat.of(self.shape[i]);
                 let (bx, by) = flat.of(self.shape[i + 1]);
                 let length = self.metres[i + 1] - self.metres[i];

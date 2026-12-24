@@ -446,6 +446,9 @@ impl Drive {
                 let speech = speech(&mut r)?;
                 self.from_here = r.u8()? != 0;
                 self.on = OnRoute::read(&mut r)?;
+                // Asked from where the car is, it begins there: not at the nearest spot, which may be
+                // on the way back beyond a stop when the car drove on away from it meanwhile.
+                self.on.last_m = self.from_here.then_some(0.0);
                 if let Some(fix) = self.fix {
                     self.on.progress(&fix);
                 }

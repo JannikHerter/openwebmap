@@ -183,6 +183,28 @@ fn a_stop_already_reached_does_not_hold_the_position_back() {
 }
 
 #[test]
+fn a_car_that_drives_away_from_its_stop_is_not_matched_beyond_it_on_the_way_back() {
+    let snap = |shape: &[LngLat], p, last_m, heading, stop_m, reached| {
+        let route = route(shape.to_vec(), vec![]);
+        route.snap(p, last_m, 50.0, heading, &[Some(stop_m)], reached).unwrap()
+    };
+    // a new route: 200 m to the stop and back past where it was asked for
+    let turn = road(&[0.0, 200.0, -3000.0]);
+    near(snap(&turn, at(-30.0, 0.0), 0.0, WEST, 200.0, 0).along_m, 0.0);
+    // further on it is off the route (and gets a new one)
+    let off = snap(&turn, at(-80.0, 0.0), 0.0, WEST, 200.0, 0);
+    near(off.along_m, 0.0);
+    near(off.distance_m, 80.0);
+    // … but once the stop is reached the way back is the car's
+    near(snap(&turn, at(-80.0, 0.0), 0.0, WEST, 200.0, 1).along_m, 480.0);
+    // turned round 150 m short of the stop, the way back being the other carriageway
+    let divided = [at(0.0, 0.0), at(400.0, 0.0), at(400.0, 15.0), at(0.0, 15.0)];
+    near(snap(&divided, at(240.0, 15.0), 250.0, WEST, 400.0, 0).along_m, 240.0);
+    // a stop passed in a gap between two positions, on a road straight on
+    near(snap(&road(&[0.0, 1000.0]), at(300.0, 0.0), 100.0, EAST, 200.0, 0).along_m, 300.0);
+}
+
+#[test]
 fn on_a_long_route_a_position_is_as_far_along_as_its_stops_and_turns() {
     // 200 km to the north-east
     let shape: Vec<_> =

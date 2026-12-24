@@ -1,7 +1,7 @@
 //! The route being driven, and what a position means on it.
 
 use super::STOP_REACHED_M;
-use crate::geo::{Flat, Line, LngLat, SAME_M, Snap, angle_between, bearing_deg, closest};
+use crate::geo::{Flat, Line, LngLat, SAME_M, Snap, angle_between, bearing_deg, closest, distance_m};
 use crate::wire::Reader;
 
 /// The next position may lie this far behind the last one (GPS jitter) …
@@ -129,6 +129,8 @@ impl Route {
     /// positions are matched only up to where the reach of the next stop begins that isn't among
     /// the `reached` first ones. A car that turns round long before its stop stays on the way out
     /// (and gets a new route to the stop), not on the way back beyond the stop.
+    ///
+    /// Nor does it jump from before a stop that isn't reached to the way back beyond it (`comes_back`).
     pub fn snap(
         &self,
         p: LngLat,
@@ -154,10 +156,46 @@ impl Route {
                 Some(next - reach_m(*next, known[i], STOP_REACHED_M))
             })
             .unwrap_or(f64::INFINITY);
-        let heading = heading.filter(|_| at.is_some());
+        if at.is_some() {
+            return self.search(p, last_m, max_m, true, heading, until_m);
+        }
+        let best = self.search(p, last_m, max_m, false, None, until_m)?;
+        match stops.iter().skip(reached).flatten().find(|&&stop| stop > last_m) {
+            Some(&stop) if self.comes_back(last_m, stop, &best) => {
+                self.search(p, last_m, max_m, false, None, last_m.max(stop - STOP_REACHED_M))
+            }
+            _ => Some(best),
+        }
+    }
+
+    /// Whether the route, from the stop ahead to `to`, comes back past the last spot. A car there got
+    /// there from the last spot, not by way of the stop: it turned back before it, or drives away
+    /// from it behind the start of a new route.
+    fn comes_back(&self, last_m: f64, stop_m: f64, to: &Snap) -> bool {
+        if to.along_m <= stop_m {
+            return false;
+        }
+        let last = self.line.point_at(last_m);
+        // (also on the other carriageway; and less than to the stop, so that a road straight on past
+        // the stop doesn't count)
+        let near_m = STOP_REACHED_M.min(distance_m(last, self.line.point_at(stop_m)) / 2.0);
+        let back = self.line.nearest_until(last, stop_m, to.index, near_m);
+        back.is_some_and(|back| to.along_m >= back.along_m - near_m)
+    }
+
+    /// The best spot around the last one and up to `until_m`, or else on the whole line.
+    fn search(
+        &self,
+        p: LngLat,
+        last_m: f64,
+        max_m: f64,
+        near_stop: bool,
+        heading: Option<f64>,
+        until_m: f64,
+    ) -> Option<Snap> {
         // a step back costs more only there too: elsewhere a car that turns round 45 m short of a
         // stop is behind on the way out, not beyond the stop on the way back
-        let back_weight = if at.is_some() { BACK_WEIGHT } else { ALONG_WEIGHT };
+        let back_weight = if near_stop { BACK_WEIGHT } else { ALONG_WEIGHT };
 
         let flat = Flat::around(p);
         let from_m = last_m - SNAP_BACK_M;
