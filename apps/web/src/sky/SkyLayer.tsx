@@ -9,8 +9,10 @@ import { useZoneAt } from "../lib/zone.ts";
 import { useMapLayers } from "../map/layers.ts";
 import { useMap } from "../map/MapView.tsx";
 import { LABELS_START_LAYER } from "../map/style.ts";
+import { useAppState } from "../state.tsx";
 import { LicensedText } from "../ui/LicensedText.tsx";
-import { type Hidden, hiddenAt, SKY_TILES, SKY_ZOOM } from "./sky.ts";
+import { SKY_ZOOM } from "./sky.ts";
+import { type Hidden, hiddenAt } from "./sun.ts";
 import { askForSky, useSky } from "./table.ts";
 
 const SOURCE = "owm-sky";
@@ -44,14 +46,17 @@ function colorOf(hidden: Hidden, dark: boolean): ExpressionSpecification {
   ] as never;
 }
 
-function addLayers(map: maplibregl.Map) {
+function addLayers(map: maplibregl.Map, tiles: string) {
   if (map.getSource(SOURCE)) return;
   map.addSource(SOURCE, {
     type: "vector",
-    url: `pmtiles://${window.location.origin}${SKY_TILES}`,
+    url: `pmtiles://${window.location.origin}${tiles}`,
     attribution: `© <a href="https://openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>`,
   });
-  const before = map.getLayer(LABELS_START_LAYER) ? LABELS_START_LAYER : undefined;
+  // under a route and the live traffic, whichever was there first, and under the labels
+  const before = map
+    .getLayersOrder()
+    .find((id) => id === LABELS_START_LAYER || /^owm-(route|flow|events)/.test(id));
   const common = {
     type: "line" as const,
     source: SOURCE,
@@ -101,7 +106,8 @@ function addLayers(map: maplibregl.Map) {
 
 /**
  * Which stretches of street are in the sun, now and in the next 48 hours, each pavement for
- * itself. Worked out here from the tiles, so nobody learns where someone looks for shade.
+ * itself. Worked out here from the tiles, so the server sees
+ * which map tiles are loaded, as for the map itself, but not for which time.
  *
  * It is the sun of a sky without clouds, and says so. A street without a line has no data: it is
  * never drawn as if it were sunny or shady.
@@ -109,7 +115,9 @@ function addLayers(map: maplibregl.Map) {
 export function SkyLayer() {
   const map = useMap();
   const [layers] = useMapLayers();
-  const on = layers.sky;
+  // (not while navigating: the turn and the warnings need the room of the bar)
+  const { view: page } = useAppState();
+  const on = layers.sky && page !== "navigating";
   const sky = useSky(on);
   const table = typeof sky === "object" ? sky : undefined;
   const dark = useDark() || layers.base === "satellite";
@@ -122,7 +130,9 @@ export function SkyLayer() {
   // the slider starts now, also in a tab left open
   useEffect(() => {
     if (!on) return;
-    const timer = setInterval(() => setNow(Math.floor(Date.now() / STEP_MS) * STEP_MS), 60_000);
+    const update = () => setNow(Math.floor(Date.now() / STEP_MS) * STEP_MS);
+    update();
+    const timer = setInterval(update, 60_000);
     return () => clearInterval(timer);
   }, [on]);
 
@@ -156,7 +166,7 @@ export function SkyLayer() {
   useEffect(() => {
     if (!map || !on || !table) return;
     const draw = () => {
-      addLayers(map);
+      addLayers(map, table.tiles);
       for (const id of [MIDDLE, SIDES]) {
         // after sunset there is neither sun nor shade
         map.setLayoutProperty(id, "visibility", hidden ? "visible" : "none");
@@ -177,7 +187,7 @@ export function SkyLayer() {
   }, [map, on]);
 
   if (!on) return null;
-  const className = `radar-bar sky-bar${layers.radar || layers.air ? " above-radar" : ""}`;
+  const className = `radar-bar sky-bar${layers.radar ? " above-radar" : ""}${layers.air ? " above-air" : ""}`;
   if (sky === "failed" || sky === "none")
     return (
       <div className={className} role="alert">

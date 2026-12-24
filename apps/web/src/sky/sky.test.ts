@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
-import { hiddenAt, parseSky, sunAt } from "./sky.ts";
+import { parseSky } from "./sky.ts";
+import { hiddenAt, sunAt } from "./sun.ts";
 
 const MUENSTER = [7.63, 51.96] as const;
 const at = (iso: string) => Date.parse(iso);
@@ -21,6 +22,7 @@ const file = (solid: string, trees: string) => ({
   levels: LEVELS,
   solid,
   trees,
+  tiles: "sky-1a2b3c4d.pmtiles",
   bounds: [5.8, 50.3, 9.5, 52.6],
   credit: "Geobasis NRW (dl-de/zero-2-0)",
 });
@@ -86,6 +88,7 @@ test("a file of another format is no data", () => {
     { ...good, trees: btoa("short") },
     { ...good, trees: undefined },
     { ...good, solid: "" },
+    { ...good, tiles: "../elsewhere.pmtiles" },
     { ...good, bounds: [1, 2, 3] },
     { ...good, credit: undefined },
   ])

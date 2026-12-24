@@ -4553,8 +4553,21 @@ details[open] > summary:not(.plain)::after {
   padding: 8px 12px;
 }
 
+/* the radar's bar is one line high, the air quality's legend about four */
 .radar-bar.sky-bar.above-radar {
-  bottom: 132px;
+  bottom: 116px;
+}
+
+.radar-bar.sky-bar.above-air {
+  bottom: 162px;
+}
+
+.radar-bar.sky-bar.above-radar.above-air {
+  bottom: 214px;
+}
+
+.app:has(> .sky-bar) > .radar-bar:is(.traffic-alert, .street-alert, .street-hint) {
+  bottom: 172px;
 }
 
 .sky-time {
@@ -4593,7 +4606,19 @@ details[open] > summary:not(.plain)::after {
 
 @media (width < 768px) {
   .radar-bar.sky-bar.above-radar {
-    bottom: calc(var(--sheet-h, 0px) + 34px + 108px);
+    bottom: calc(var(--sheet-h, 0px) + 34px + 92px);
+  }
+
+  .radar-bar.sky-bar.above-air {
+    bottom: calc(var(--sheet-h, 0px) + 34px + 150px);
+  }
+
+  .radar-bar.sky-bar.above-radar.above-air {
+    bottom: calc(var(--sheet-h, 0px) + 34px + 202px);
+  }
+
+  .app:has(> .sky-bar) > .radar-bar:is(.traffic-alert, .street-alert, .street-hint) {
+    bottom: calc(var(--sheet-h, 0px) + 34px + 160px);
   }
 
   .radar-bar.air-legend.above-radar {

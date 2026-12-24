@@ -11,6 +11,7 @@ const SKY = {
   levels: LEVELS,
   solid: TWO,
   trees: TWO,
+  tiles: "sky-1a2b3c4d.pmtiles",
   bounds: [5.8, 50.3, 9.5, 52.6],
   credit: "Geobasis NRW (dl-de/zero-2-0)",
 };
@@ -52,9 +53,14 @@ test("sun and shade on the streets, now and later", async () => {
     await waitFor(() => expect(app.map.getLayer("owm-sky-sides")).toBeDefined());
     expect(drawn(app.map)).toEqual([WALLS_HIDE_IT, WALLS_HIDE_IT]);
     expect(app.map.getSource("owm-sky").url).toBe(
-      "pmtiles://http://localhost:5173/tiles/sky.pmtiles",
+      "pmtiles://http://localhost:5173/tiles/sky-1a2b3c4d.pmtiles",
     );
     const bar = screen.getByRole("region", { name: "Sun and shade" });
+    // under the live traffic, which was there first
+    const order = app.map.getLayersOrder();
+    expect(order).toContain("owm-flow-line");
+    for (const id of LAYERS)
+      expect(order.indexOf(id)).toBeLessThan(order.indexOf("owm-flow-casing"));
     // what it isn't: clouds are not in it, and no line means not known
     expect(bar.textContent).toContain(
       "For a sky without clouds. Streets without a line: not known.",
@@ -80,6 +86,13 @@ test("sun and shade on the streets, now and later", async () => {
     await click(button("Sun and shade"));
     await waitFor(() => expect(app.map.getSource("owm-sky")).toBeUndefined());
     expect(screen.queryByRole("region", { name: "Sun and shade" })).toBeNull();
+
+    // switched on again hours later, "Now" is now
+    vi.setSystemTime(new Date("2026-12-21T20:00:00Z"));
+    await click(button("Sun and shade"));
+    const again = await screen.findByRole("region", { name: "Sun and shade" });
+    await act(async () => app.map.jumpTo({ center: [7.6, 52], zoom: 16 }));
+    expect(again.textContent).toContain("The sun is down.");
   } finally {
     real();
   }
