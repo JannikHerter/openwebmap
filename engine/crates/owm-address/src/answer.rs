@@ -508,10 +508,12 @@ impl<'a> Case<'a> {
     fn town(&self, street: &[Word], borders: &[(Role, &Area)]) -> Option<(String, Why)> {
         let municipality = self.municipality.filter(|_| !country::village_is_town(&self.country));
         if let Some(own) = self.own(&["addr:city", "addr:town", "addr:village", "addr:hamlet"]) {
-            // ("Praha 5" is a part of the town, and is named as one)
+            // ("Praha 5" is a part of the town, and is named as one: there is no village with this name)
             let k = self.e.words.find(&key(own));
             let is = |a: Option<&Area>| a.zip(k).is_some_and(|(a, k)| a.keys.contains(&k));
-            if municipality.is_none() || is(municipality) || !is(self.section) {
+            let is_village =
+                || self.section.and_then(|a| self.seat(a)).is_some_and(|s| s.size <= Size::Village);
+            if municipality.is_none() || is(municipality) || !is(self.section) || is_village() {
                 return Some((own.to_string(), "own"));
             }
         }
@@ -533,7 +535,7 @@ impl<'a> Case<'a> {
             |s: &Settlement| self.section.is_none() || (s.size <= Size::Village && self.is_here(s.at));
         let key = self.e.words.find(&key(self.e.words.text(name)));
         key.is_some_and(|k| {
-            borders.iter().any(|(_, a)| a.keys.contains(&k)) || self.settlement(k, FAR).is_some_and(can_be)
+            borders.iter().any(|(_, a)| a.keys.contains(&k)) || self.settlement(k, can_be).is_some()
         })
     }
 
@@ -554,7 +556,12 @@ impl<'a> Case<'a> {
             Some((name, why)) => {
                 let k = self.e.words.find(&key(&name));
                 // the settlement of this name, or the municipality or section
-                let settlement = k.and_then(|k| self.settlement(k, FAR));
+                // (a town of the next municipality only if it is named in an address, never for a namesake)
+                let here = |s: &Settlement| self.municipality.is_none_or(|a| self.e.is_in(s.at, a));
+                let settlement = k.and_then(|k| {
+                    let far = || self.settlement(k, |_| why != "municipality");
+                    self.settlement(k, here).or_else(far)
+                });
                 let border = k.and_then(|k| borders.iter().rfind(|(_, a)| a.shown.contains(&k)));
                 vague = settlement.is_some_and(|s| s.size <= Size::Town)
                     || border.is_some_and(|(role, _)| *role <= Role::Municipality);
@@ -593,12 +600,12 @@ impl<'a> Case<'a> {
         };
         if let Some(name) = part {
             let k = self.e.words.find(&key(&name));
-            match k.and_then(|k| self.settlement(k, FAR)) {
-                // (a neighbour can be wrong: this one is in another town)
-                Some(s) if !ring(s) => {}
-                Some(s) => found.push((smaller(s.size).unwrap_or(Role::Suburb), Named::Object(s.id))),
-                None if k.is_none_or(|k| !known(k)) => found.push((Role::Suburb, Named::Text(name))),
-                None => {}
+            let own = self.own(&PART).is_some();
+            if let Some(s) = k.and_then(|k| self.settlement(k, ring)) {
+                found.push((smaller(s.size).unwrap_or(Role::Suburb), Named::Object(s.id)));
+            } else if k.is_none_or(|k| !known(k) && (own || self.settlement(k, |_| true).is_none())) {
+                // (a neighbour can be wrong: not if the only place with this name is in another town)
+                found.push((Role::Suburb, Named::Text(name)));
             }
         }
         // or the nearest, where the town is only as exact as the municipality
@@ -695,15 +702,17 @@ impl<'a> Case<'a> {
 
     /// The settlement a border has its name from.
     fn seat(&self, area: &Area) -> Option<&'a Settlement> {
-        let named = area.keys.iter().filter_map(|k| self.settlement(*k, FAR));
-        named.filter(|s| s.id != area.id).min_by_key(|s| (s.size, s.id))
+        let inside = |s: &Settlement| s.id != area.id && self.e.is_in(s.at, area);
+        let named = area.keys.iter().filter_map(|k| self.settlement(*k, inside));
+        named.min_by_key(|s| (s.size, s.id))
     }
 
-    /// The nearest settlement with this name.
-    fn settlement(&self, name: Word, metres: f64) -> Option<&'a Settlement> {
-        let reach = units(self.at, metres);
+    /// The nearest settlement with this name, of those that are allowed.
+    fn settlement(&self, name: Word, allowed: impl Fn(&Settlement) -> bool) -> Option<&'a Settlement> {
+        let reach = units(self.at, FAR);
         let all = self.e.by_name.get(&name)?.iter().map(|n| &self.e.settlements[*n as usize]);
-        let near = all.map(|s| (distance2(s.at, self.at), s)).filter(|s| s.0 <= reach * reach);
+        let near =
+            all.map(|s| (distance2(s.at, self.at), s)).filter(|s| s.0 <= reach * reach && allowed(s.1));
         near.min_by(|a, b| a.0.total_cmp(&b.0)).map(|s| s.1)
     }
 

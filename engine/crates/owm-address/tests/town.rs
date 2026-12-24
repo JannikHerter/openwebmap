@@ -252,3 +252,46 @@ fn what_others_can_feel_of_an_object_is_near_it() {
     assert_eq!(village.evidence(), None);
     assert!(Evidence::new([&village], &[]).settlements.is_empty());
 }
+
+/// A municipality with a village of its own name far away, and a place in the next one that has an old name in common.
+fn namesakes() -> Vec<Thing> {
+    let border = "boundary=administrative, admin_level=8, name=";
+    vec![
+        area(Id::Relation(1), (-5000.0, -500.0), (1000.0, 500.0), &format!("{border}Thaya")),
+        area(Id::Relation(2), (1000.0, -500.0), (5000.0, 500.0), &format!("{border}Nachbar")),
+        point(1, (-4500.0, 0.0), "place=village, name=Thaya"),
+        point(2, (1500.0, 0.0), "place=hamlet, name=Oberndorf, old_name=Thaya"),
+        point(3, (1600.0, 0.0), "place=hamlet, name=Neuhof"),
+    ]
+}
+
+#[test]
+fn a_namesake_across_the_border_is_another_place() {
+    let town = namesakes();
+    let answer = ask("at", &town, &[], &shop(0.0, 0.0));
+    assert_eq!(answer.town.unwrap().0, Named::Object(Id::Node(1)));
+    let own = point(9, (0.0, 0.0), "shop=bakery, addr:suburb=Neuhof");
+    let parts = ask("at", &town, &[], &own).parts;
+    assert!(parts.contains(&(Role::Suburb, Named::Text("Neuhof".into()))), "{parts:?}");
+}
+
+#[test]
+fn a_section_is_the_town_of_an_address_only_if_it_is_a_place() {
+    let border = "boundary=administrative, name=";
+    let ask_in = |place: &str| {
+        let town = [
+            area(
+                Id::Relation(1),
+                (-5000.0, -5000.0),
+                (5000.0, 5000.0),
+                &format!("{border}Stadt, admin_level=8"),
+            ),
+            area(Id::Relation(2), (-900.0, -900.0), (900.0, 900.0), &format!("{border}Ort, admin_level=9")),
+            point(1, (0.0, 0.0), place),
+        ];
+        let town = ask("de", &town, &[], &point(9, (0.0, 0.0), "shop=bakery, addr:city=Ort")).town;
+        town.unwrap().0
+    };
+    assert_eq!(ask_in("place=village, name=Ort"), Named::Object(Id::Node(1)));
+    assert_eq!(ask_in("place=suburb, name=Ort"), Named::Object(Id::Relation(1)));
+}

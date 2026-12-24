@@ -87,8 +87,9 @@ pub fn role(country: &str, level: u8) -> Option<Role> {
 
 /// Where people write the village into an address, not the municipality it belongs to. Measured in OSM itself: of the
 /// objects with `addr:city` that stand in a village of another name than the municipality, how many name which
-/// (`address-lab towns`). Elsewhere the municipality leads, by 88 to 99.8 %.
-const VILLAGE_IS_TOWN: [&str; 2] = ["be", "lu"];
+/// (`address-lab towns`). Elsewhere the municipality leads, by 88 to 99.8 %. The Netherlands aren't measured: their borders
+/// of level 10 are the "woonplaatsen" of addresses (https://wiki.openstreetmap.org/wiki/Template:Admin_level).
+const VILLAGE_IS_TOWN: [&str; 3] = ["be", "lu", "nl"];
 
 pub fn village_is_town(country: &str) -> bool {
     VILLAGE_IS_TOWN.contains(&country)
