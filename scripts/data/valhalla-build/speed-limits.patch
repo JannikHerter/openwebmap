@@ -12,7 +12,7 @@ index 8eb332b..683b687 100644
          // Name continuity - on the directededge.
          uint32_t ntrans = nodeinfo.local_edge_count();
 diff --git a/src/mjolnir/speed_assigner.h b/src/mjolnir/speed_assigner.h
-index 526d5cb..069bbf5 100644
+index 526d5cb..bbce6f8 100644
 --- a/src/mjolnir/speed_assigner.h
 +++ b/src/mjolnir/speed_assigner.h
 @@ -6,7 +6,9 @@
@@ -25,7 +25,7 @@ index 526d5cb..069bbf5 100644
  #include <cstdint>
  #include <unordered_map>
  
-@@ -190,6 +192,35 @@ protected:
+@@ -190,6 +192,40 @@ protected:
      return speed_table.way[rc];
    }
  
@@ -42,16 +42,21 @@ index 526d5cb..069bbf5 100644
 +  static uint32_t WithLimit(const valhalla::baldr::DirectedEdge& directededge,
 +                            const uint32_t average,
 +                            const uint32_t speed_limit) {
++    // lanes keep the average: their high limits are only the general one of the countryside, and
++    // bicycle costing takes a road's speed for its stress
 +    if (directededge.speed_type() != valhalla::baldr::SpeedType::kTagged ||
++        directededge.classification() > valhalla::baldr::RoadClass::kTertiary ||
 +        directededge.use() != valhalla::baldr::Use::kRoad || directededge.link() ||
 +        directededge.roundabout() ||
 +        directededge.surface() >= valhalla::baldr::Surface::kPavedRough)
 +      return average;
-+    // no limit: Germany's recommended speed
-+    uint32_t limit = speed_limit == valhalla::baldr::kUnlimitedSpeedLimit ? 130 : directededge.speed();
-+    // on small roads a high limit is only the general one of the countryside
-+    if (directededge.classification() > valhalla::baldr::RoadClass::kTertiary)
-+      limit = std::min(limit, 60u);
++    uint32_t limit = directededge.speed();
++    if (speed_limit == valhalla::baldr::kUnlimitedSpeedLimit) {
++      // elsewhere than on fast roads "none" is a mistake
++      if (directededge.classification() > valhalla::baldr::RoadClass::kTrunk)
++        return average;
++      limit = 130; // Germany's recommended speed
++    }
 +    if (limit <= 50)
 +      return average;
 +    const double speed = std::pow(limit, 0.7) * std::pow(average, 0.3);
@@ -61,7 +66,7 @@ index 526d5cb..069bbf5 100644
  public:
    SpeedAssigner(const boost::optional<std::string>& config_file) {
      if (!config_file) {
-@@ -247,6 +278,7 @@ public:
+@@ -247,6 +283,7 @@ public:
     * @param infer_turn_channels  Flag indicating if turn channels were inferred
     * @param country_code         2 letter country code
     * @param state_code           2 letter state code
@@ -69,7 +74,7 @@ index 526d5cb..069bbf5 100644
     * @return  true if config based speeds were used to update the edge.
     *          false indicates the conventional heuristic based approach was used
     */
-@@ -254,7 +286,8 @@ public:
+@@ -254,7 +291,8 @@ public:
                     const uint32_t density,
                     bool infer_turn_channels,
                     const std::string& country_code,
@@ -79,12 +84,16 @@ index 526d5cb..069bbf5 100644
  
      // See if we can get a valid speed loaded from configuration
      auto configured_speed = FromConfig(directededge, density, country_code, state_code);
-@@ -264,7 +297,7 @@ public:
+@@ -264,7 +302,11 @@ public:
          valhalla::mjolnir::build_stats::get().increment(
              valhalla::mjolnir::build_stats::kExceededMaxAssignerSpeed);
        }
 -      directededge.set_speed(configured_speed);
-+      directededge.set_speed(WithLimit(directededge, configured_speed, speed_limit));
++      const uint32_t speed = WithLimit(directededge, configured_speed, speed_limit);
++      // measured for cars: trucks keep the average
++      if (speed != configured_speed && !directededge.truck_speed())
++        directededge.set_truck_speed(configured_speed);
++      directededge.set_speed(speed);
        directededge.set_speed_type(valhalla::baldr::SpeedType::kClassified);
        return true;
      }

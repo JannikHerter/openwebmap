@@ -74,8 +74,10 @@ at 106 instead of 122. For roads with a limit above 50 km/h the patch takes
     speed = limit^0.7 · average^0.3, at least the average, at most the limit
 
 - Up to 50 km/h the average stays: in Rotterdam it is within 8 % of what number plate cameras measure.
-- "No limit" counts as 130. Below tertiary roads a limit counts as at most 60: a lane's 100 is
-  only the general limit of the countryside.
+- "No limit" counts as 130 on motorways and trunk roads.
+- Below tertiary roads the average stays: a lane's 100 is only the general limit of the countryside.
+- Trucks keep the average (as the edge's truck speed, unless `maxspeed:hgv` is tagged): only cars were
+  measured.
 - Links, roundabouts, driveways and rough surfaces keep their own values.
 
 Fitted on 558 stretches of Dutch roads that aren't motorways (NDW's travel times of 23 December 2026,
@@ -123,6 +125,7 @@ git clone --recurse-submodules --branch <version> https://github.com/valhalla/va
 git apply --3way <this folder>/build.patch     # fix conflicts, then:
 git diff HEAD >…/scripts/data/valhalla-build/build.patch
 git commit -am build && git apply --3way <this folder>/border-control.patch     # the same again
+git commit -am border && git apply --3way <this folder>/speed-limits.patch      # and again
 ```
 
 Then check that the graph is still upstream's with build.patch alone: build a country with each
