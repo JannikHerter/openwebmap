@@ -103,7 +103,8 @@ same street say, what most of the 5 nearest say, the section, the nearest villag
 | a neighbour's town counts only if a settlement or border has that name | experiment | "Praha 5 - Radotín" isn't a place |
 | where villages have borders, a neighbour's word counts only for a village inside the same one, never for a hamlet | register | Namur, streets, town shown: 96.6 → 98.0 %; no false place 95.7 → 97.2 %. In Luxembourg, without such borders, hamlets are towns: 98.4 % without them, 99.0 % with |
 | a text is linked, within 15 km, to the settlement in the same municipality that shows this name, else to the municipality or the part of it with a border that shows it, else to a settlement that has it, here or elsewhere, else to a state or county of this name, else it stays as written | experiment | Waldviertel, houses, town shown: 97.3 → 99.8 %. The border "Katastralgemeinde Kapellerfeld" has "Kapellerfeld" only as `official_name`, and the village "St. Wolfgang" has the municipality's "St. Wolfgang im Salzkammergut". "Salzburg" written in the next village is the city, not the state around both |
-| where the municipality is the town, a settlement in it whose name is the municipality's with or without an addition means the municipality: "Rennweg" in Rennweg am Katschberg, "Grünbach bei Freistadt" in Grünbach | register | houses, town shown, in the part of the map that was looked at: Waldviertel 93.7 → 99.9 %, Prague 99.7 → 99.9 % |
+| where the municipality is the town, a settlement in it whose name is the municipality's with or without an addition or such a name that nothing on the map has, means the municipality: "Rennweg" in Rennweg am Katschberg, "Grünbach bei Freistadt" in Grünbach. The settlement stays as a part. Not "Davos Wiesen" in Davos, where another settlement within 15 km has the municipality's name | register | houses, town shown, in the part of the map that was looked at: Waldviertel 93.7 → 99.9 %, Mühlviertel 96.8 → 99.1 %. Tried and left out: names with other words missing ("Spittal/Drau") or only spelled alike, which won nothing and cost 2.4 points in the part of the Waldviertel nobody looks at |
+| there, the municipality's name with a number after it ("Praha 4", "Praha 412") means the municipality too | register | Prague, houses, town shown: 99.86 → 99.99 % |
 | what is shown is `name` and `name:<language>`, whole | data | "Zlín - centrum" isn't Zlín, though " - " divides two languages in "Rue Neuve - Nieuwstraat" |
 
 ### Parts of a town
@@ -118,6 +119,7 @@ same street say, what most of the 5 nearest say, the section, the nearest villag
 | else the nearest village and the nearest settlement of any size, both inside the smallest border. Not where the town is already a village | register | Tirol, houses: place right 96.4 → 97.2 % |
 | if only a hamlet is known, or a written name that isn't on the map, the nearest village too, inside the same part of the municipality with a border | register | Waldviertel, houses: place right 97.1 → 97.8 %, no false place 99.4 → 98.9 %; only for hamlets 97.4 %. Not beside a suburb, which changes no score. Without the condition on the border Vysočina loses 0.6 points of "no false place" and gains nothing |
 | "nearest" is the distance ÷ a radius: city 6, town 3, village 1, hamlet 0.7, suburb 1.5, quarter 0.8, neighbourhood 0.5 | experiment | Tirol, houses: village 1.5 → 97.1, **1** → 97.3; hamlet 0.5 → 97.2, **0.7** → 97.3. City, town and quarter: assumed |
+| a settlement or border lies only in places larger than itself, a farm also in a hamlet | meaning of the words | Esch-sur-Alzette's middle is in its quarter Brill |
 
 ### What an object is, and what it has no address for
 
@@ -143,7 +145,7 @@ Wikidata can be on either.
 
 | Rule | Source | Evidence |
 |---|---|---|
-| a border and a settlement are one place if their `name` is the same and the settlement is inside the border, at most 7.5 km from its middle; of several the largest | data: 780 borders in Liège, Namur, Brussels, Prague and Vysočina that OSM links to a point of the same name ([roles](https://wiki.openstreetmap.org/wiki/Relation:boundary#Relation_members) `label` and `admin_centre`) | the same point for 776, none for 5, never another |
+| a border and a settlement are one place if their `name` is the same and the settlement is inside the border, at most 7.5 km from its middle; of several the largest | data: 781 borders in Liège, Namur, Brussels, Prague and Vysočina that OSM links to a point of the same name ([roles](https://wiki.openstreetmap.org/wiki/Relation:boundary#Relation_members) `label` and `admin_centre`) | the same point for 776, none for 5, never another |
 | only a municipality, what is inside one, or a city that is a state or county itself, never a country | names | Namur is a town, a municipality and a province. The province is another place |
 | only `name` counts, no other language | data | Vienna is "Wiedeń" in Polish, and Wieden is its 4th district |
 | a border inside a larger one of the same `name` is that one, if the larger one has the same settlement near its middle; without a settlement, if the larger one is a level that people write | names | Prague's cadastral areas, Belgium's former municipalities |

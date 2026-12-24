@@ -76,6 +76,14 @@ pub fn extends(a: &str, b: &str) -> bool {
     !a.is_empty() && !b.is_empty() && a.len() != b.len() && a.iter().zip(&b).all(same_word)
 }
 
+/// Whether a name is another one and then a number: "Praha 4", "Praha 4 - Háje".
+pub fn numbered(name: &str, town: &str) -> bool {
+    let (name, town) = (words(name), words(town));
+    let same = !town.is_empty() && name.iter().zip(&town).all(same_word);
+    // (in digits: "Kostelec v Horách" isn't Kostelec the fifth)
+    same && name.get(town.len()).is_some_and(|w| w.0.starts_with(|c: char| c.is_ascii_digit()))
+}
+
 /// As many of their pairs of letters have two spellings of one name in common.
 const ALIKE: f64 = 0.85;
 
@@ -133,6 +141,9 @@ mod tests {
         {
             assert!(!extends(a, b), "{a} and {b}");
         }
+        assert!(numbered("Praha 4 - Háje", "Praha") && !numbered("Praha", "Praha"));
+        assert!(!numbered("Praha-Kunratice", "Praha") && !numbered("Lyon 3", "Praha"));
+        assert!(!numbered("Kostelec v Horách", "Kostelec"));
     }
 
     #[test]
