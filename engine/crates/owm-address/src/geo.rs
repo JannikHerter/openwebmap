@@ -1,0 +1,179 @@
+//! Positions and distances. Everything that decides something is computed in whole numbers, or with + - * / and
+//! square roots, which every processor rounds alike: the same data has to give the same address on every machine.
+
+/// A position on the web mercator square, 2^32 units wide and high, (0, 0) at the top left. The projection keeps
+/// angles, so near a point "closer" is the same as on the ground and needs no trigonometry.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub struct Spot {
+    pub x: u32,
+    pub y: u32,
+}
+
+/// Metres on the ground per unit at this height of the map. 1 / cosh(t) with cosh as a series: 24 terms are exact to
+/// the last bits for every latitude the map has (t ≤ π).
+pub fn metres_per_unit(at: Spot) -> f64 {
+    const PI: f64 = std::f64::consts::PI;
+    const EQUATOR: f64 = 40_075_016.685_578_5;
+    let t = PI * (1.0 - f64::from(at.y) / 2_147_483_648.0);
+    let (mut term, mut cosh) = (1.0, 1.0);
+    for n in 1..=24 {
+        term *= t * t / f64::from((2 * n - 1) * (2 * n));
+        cosh += term;
+    }
+    EQUATOR / 4_294_967_296.0 / cosh
+}
+
+/// How many units `metres` are here.
+pub fn units(at: Spot, metres: f64) -> f64 {
+    metres / metres_per_unit(at)
+}
+
+/// Squared distance in units.
+pub fn distance2(a: Spot, b: Spot) -> f64 {
+    let (dx, dy) = (f64::from(a.x) - f64::from(b.x), f64::from(a.y) - f64::from(b.y));
+    dx * dx + dy * dy
+}
+
+/// Squared distance in units from a point to a piece of a line.
+pub fn segment_distance2(p: Spot, a: Spot, b: Spot) -> f64 {
+    let (ax, ay) = (f64::from(a.x) - f64::from(p.x), f64::from(a.y) - f64::from(p.y));
+    let (dx, dy) = (f64::from(b.x) - f64::from(a.x), f64::from(b.y) - f64::from(a.y));
+    let len2 = dx * dx + dy * dy;
+    let t = if len2 > 0.0 { (-(ax * dx + ay * dy) / len2).clamp(0.0, 1.0) } else { 0.0 };
+    let (x, y) = (ax + t * dx, ay + t * dy);
+    x * x + y * y
+}
+
+/// Squared distance to a line, or to its one point.
+pub fn line_distance2(p: Spot, line: &[Spot]) -> f64 {
+    match line {
+        [] => f64::INFINITY,
+        [only] => distance2(p, *only),
+        _ => line.windows(2).map(|w| segment_distance2(p, w[0], w[1])).fold(f64::INFINITY, f64::min),
+    }
+}
+
+/// Squared distance to the nearest of several lines.
+pub fn lines_distance2(p: Spot, lines: &[Vec<Spot>]) -> f64 {
+    lines.iter().map(|l| line_distance2(p, l)).fold(f64::INFINITY, f64::min)
+}
+
+/// Whether a ring's edge from `a` to `b` is to the right of `p`: an odd number of them means inside.
+fn crosses(a: Spot, b: Spot, p: Spot) -> bool {
+    if (a.y > p.y) == (b.y > p.y) {
+        return false;
+    }
+    let (ax, ay, bx, by) = (i128::from(a.x), i128::from(a.y), i128::from(b.x), i128::from(b.y));
+    let (px, py) = (i128::from(p.x), i128::from(p.y));
+    // px < ax + (py - ay) (bx - ax) / (by - ay)
+    let left = (px - ax) * (by - ay);
+    let right = (py - ay) * (bx - ax);
+    if by > ay { left < right } else { left > right }
+}
+
+pub fn inside(rings: &[Vec<Spot>], p: Spot) -> bool {
+    rings.iter().flat_map(|r| r.windows(2)).filter(|w| crosses(w[0], w[1], p)).count() % 2 == 1
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Bounds {
+    pub min: Spot,
+    pub max: Spot,
+}
+
+impl Bounds {
+    pub fn of<'a>(spots: impl IntoIterator<Item = &'a Spot>) -> Option<Bounds> {
+        let mut spots = spots.into_iter();
+        let first = *spots.next()?;
+        Some(spots.fold(Bounds { min: first, max: first }, |b, s| Bounds {
+            min: Spot { x: b.min.x.min(s.x), y: b.min.y.min(s.y) },
+            max: Spot { x: b.max.x.max(s.x), y: b.max.y.max(s.y) },
+        }))
+    }
+
+    pub fn has(self, p: Spot) -> bool {
+        (self.min.x..=self.max.x).contains(&p.x) && (self.min.y..=self.max.y).contains(&p.y)
+    }
+}
+
+/// Things by place. Each lies in the squares it touches at the level where it is about as large as a square, so a
+/// country costs no more than a house.
+#[derive(Default)]
+pub struct Grid {
+    /// (level, x, y) of a square, and the number of a thing; sorted by [`Grid::close`]. Squares of level n are 2^n
+    /// units wide.
+    entries: Vec<(u64, u32)>,
+    levels: u32,
+}
+
+/// The smallest squares: about 100 m in Europe.
+const SMALLEST: u32 = 14;
+
+fn square(level: u32, x: u32, y: u32) -> u64 {
+    u64::from(level) << 40 | u64::from(x) << 20 | u64::from(y)
+}
+
+impl Grid {
+    pub fn add(&mut self, b: Bounds, number: u32) {
+        let size = (b.max.x - b.min.x).max(b.max.y - b.min.y);
+        let level = (32 - size.leading_zeros()).clamp(SMALLEST, 31);
+        self.levels |= 1 << level;
+        for x in b.min.x >> level..=b.max.x >> level {
+            for y in b.min.y >> level..=b.max.y >> level {
+                self.entries.push((square(level, x, y), number));
+            }
+        }
+    }
+
+    /// Has to be called after the last [`Grid::add`].
+    pub fn close(&mut self) {
+        self.entries.sort_unstable();
+        self.entries.shrink_to_fit();
+    }
+
+    /// The numbers near `p`, each once, ascending: all of those within `reach` units, and some that are farther.
+    pub fn near(&self, p: Spot, reach: f64) -> Vec<u32> {
+        let reach = reach.clamp(0.0, 4_294_967_295.0) as u32;
+        let (min, max) = (
+            Spot { x: p.x.saturating_sub(reach), y: p.y.saturating_sub(reach) },
+            Spot { x: p.x.saturating_add(reach), y: p.y.saturating_add(reach) },
+        );
+        let mut found = Vec::new();
+        for level in (SMALLEST..32).filter(|l| self.levels >> l & 1 == 1) {
+            for x in min.x >> level..=max.x >> level {
+                let first = square(level, x, min.y >> level);
+                let last = square(level, x, max.y >> level);
+                let from = self.entries.partition_point(|e| e.0 < first);
+                found.extend(self.entries[from..].iter().take_while(|e| e.0 <= last).map(|e| e.1));
+            }
+        }
+        found.sort_unstable();
+        found.dedup();
+        found
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn metres_agree_with_the_cosine() {
+        for y in [0u32, 1 << 30, 1_430_000_000, 1 << 31, 3 << 30, u32::MAX] {
+            let t = std::f64::consts::PI * (1.0 - f64::from(y) / 2_147_483_648.0);
+            let expected = 40_075_016.685_578_5 / 4_294_967_296.0 / t.cosh();
+            assert!((metres_per_unit(Spot { x: 0, y }) / expected - 1.0).abs() < 1e-12);
+        }
+    }
+
+    #[test]
+    fn a_hole_is_outside() {
+        let square = |a: u32, b: u32| {
+            [(a, a), (b, a), (b, b), (a, b), (a, a)].iter().map(|&(x, y)| Spot { x, y }).collect::<Vec<_>>()
+        };
+        let rings = [square(0, 100), square(40, 60)];
+        assert!(inside(&rings, Spot { x: 20, y: 50 }));
+        assert!(!inside(&rings, Spot { x: 50, y: 50 }));
+        assert!(!inside(&rings, Spot { x: 150, y: 50 }));
+    }
+}

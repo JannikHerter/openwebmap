@@ -1,0 +1,295 @@
+use std::collections::{BTreeMap, HashMap};
+use std::fs::File;
+use std::io::{self, BufRead, BufReader, BufWriter, Write};
+use std::path::Path;
+use std::process::ExitCode;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Instant;
+
+use address_lab::judge::{ASKED, Register, Score, Table, count, held_back};
+use address_lab::osm;
+use address_lab::row::{self, FIELDS, Row, Sort};
+use owm_address::Evidence;
+use owm_address::answer::Rules;
+use owm_address::thing::{Id, Thing, uses};
+
+const USAGE: &str = "address-lab: addresses for an OSM extract, and how good they are
+
+  score <register.tsv> <dump.jsonl>            Photon's dump against a register
+  compare <register.tsv> <store> <country> <dump.jsonl>   our rules and the dump on the same objects
+  fit <register.tsv> <store> <country> <dump.jsonl> <rule=value,value,…>…
+                                               one rule changed at a time: how often are we right?
+  roads <store>                                which kinds of road houses name as their street
+  misses <register.tsv> <store> <country> <dump.jsonl> <field> <sort>
+                                               where we are wrong (never from the held-back third)";
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let result = match args[..] {
+        ["score", register, dump] => score(register, dump),
+        ["roads", store] => roads(store),
+        ["fit", register, store, country, dump, ref rules @ ..] => fit(register, store, country, dump, rules),
+        ["compare", register, store, country, dump] => compare(register, store, country, dump, "/dev/null", &[]),
+        ["compare", register, store, country, dump, misses, ref rules @ ..] => {
+            compare(register, store, country, dump, misses, rules)
+        }
+        _ => {
+            eprintln!("{USAGE}");
+            return ExitCode::from(2);
+        }
+    };
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("{e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// A file, or what is piped in ("-"): the dumps are packed with zstd.
+fn open(path: &str) -> io::Result<Box<dyn BufRead>> {
+    Ok(match path {
+        "-" => Box::new(BufReader::with_capacity(1 << 20, io::stdin())),
+        path => Box::new(BufReader::with_capacity(1 << 20, File::open(path)?)),
+    })
+}
+
+fn score(register: &str, dump: &str) -> io::Result<()> {
+    let register = Register::read(open(register)?)?;
+    let mut tables = [Table::new(), Table::new()];
+    row::read_dump(open(dump)?, |row, _| {
+        let verdict = register.judge(&row, &register.witnesses(&row));
+        count(&mut tables[usize::from(held_back(row.at))], row.sort, &verdict);
+    })?;
+    for (name, table) in ["seen", "held back"].iter().zip(&tables) {
+        println!("{name}");
+        print(table);
+    }
+    Ok(())
+}
+
+fn print(table: &Table) {
+    for ((sort, field), s) in table.iter().filter(|(_, s)| s.all() > 0) {
+        println!(
+            "  {:6} {:15} {:7.3} %  of {:7}  wrong {:6}  missing {:6}",
+            format!("{sort:?}"),
+            ASKED[*field],
+            100.0 * s.share(),
+            s.all(),
+            s.wrong,
+            s.missing
+        );
+    }
+}
+
+fn roads(store: &str) -> io::Result<()> {
+    let (things, groups) = osm::read(Path::new(store), |_, t| uses(t).any())?;
+    for (kind, (right, all)) in Evidence::new(&things, &groups).road_kinds() {
+        println!("{kind:16} {:6.1} % of {all:7}", 100.0 * right as f64 / all as f64);
+    }
+    Ok(())
+}
+
+/// A row in one line, for reading.
+fn line(row: &Row) -> String {
+    let mut out = format!("pc={}", row.postcode.as_deref().unwrap_or(""));
+    for (name, values) in FIELDS.iter().zip(&row.parts).filter(|(n, v)| !v.is_empty() && !["county", "state"].contains(n)) {
+        let mut values = values.clone();
+        values.sort();
+        values.dedup();
+        out += &format!(" {name}={}", values[..values.len().min(3)].join("|"));
+    }
+    out
+}
+
+struct Case {
+    register: Register,
+    /// What the dump says about the objects the register knows something about.
+    rows: BTreeMap<Id, Row>,
+    things: Vec<Thing>,
+    evidence: Evidence,
+}
+
+fn load(register: &str, store: &str, dump: &str) -> io::Result<Case> {
+    let register = Register::read(open(register)?)?;
+    let mut rows: BTreeMap<Id, Row> = BTreeMap::new();
+    row::read_dump(open(dump)?, |row, _| {
+        if let (false, Some(id)) = (register.witnesses(&row).is_empty(), id(&row.id)) {
+            rows.insert(id, row);
+        }
+    })?;
+    let (things, groups) = osm::read(Path::new(store), |id, t| uses(t).any() || rows.contains_key(&id))?;
+    let evidence = Evidence::new(&things, &groups);
+    Ok(Case { register, rows, things, evidence })
+}
+
+fn change(rules: &mut Rules, rule: &str) -> io::Result<()> {
+    let (name, value) = rule.split_once('=').ok_or_else(|| io::Error::other(format!("no value in {rule}")))?;
+    let value: f64 = value.parse().map_err(io::Error::other)?;
+    match name {
+        "asked" => rules.asked = value as usize,
+        "road_weight" => rules.road_weight = value,
+        "path_farther" => rules.path_farther = value,
+        "inside_share" => rules.inside_share = value,
+        _ => return Err(io::Error::other(format!("no rule {name}"))),
+    }
+    Ok(())
+}
+
+fn fit(register: &str, store: &str, country: &str, dump: &str, set: &[&str]) -> io::Result<()> {
+    let Case { register, rows, things, evidence } = load(register, store, dump)?;
+    let by_id: HashMap<Id, &Thing> = things.iter().map(|t| (t.id, t)).collect();
+    // houses mostly say themselves where they are: a tenth of them is plenty
+    let few = |n: usize, row: &Row| !held_back(row.at) && (row.sort != Sort::House || n % 10 == 0);
+    let list: Vec<(&Id, &Row)> = rows.iter().enumerate().filter(|(n, r)| few(*n, r.1)).map(|r| r.1).collect();
+    let mut settings = vec!["asked=5".to_string()];
+    for rule in set {
+        let (name, values) = rule.split_once('=').unwrap_or((rule, ""));
+        settings.extend(values.split(',').map(|v| format!("{name}={v}")));
+    }
+    for setting in settings {
+        let mut rules = Rules::default();
+        change(&mut rules, &setting)?;
+        let judged = in_parallel(&list, |(id, theirs)| {
+            let answer = evidence.ask(&rules, by_id.get(id)?, country)?;
+            let ours = row::ours(theirs, by_id[id], &answer, &by_id);
+            Some(register.judge(&ours, &register.witnesses(theirs)))
+        });
+        let mut table = Table::new();
+        for ((_, row), verdict) in list.iter().zip(judged) {
+            count(&mut table, row.sort, &verdict.unwrap_or_default());
+        }
+        print!("{setting:18}");
+        for ((sort, field), s) in table.iter().filter(|(k, s)| s.all() > 0 && [0, 1, 3, 5].contains(&k.1)) {
+            print!(" {}{:.7} {:6.2}", &format!("{sort:?}")[..1], ASKED[*field], 100.0 * s.share());
+        }
+        println!();
+    }
+    Ok(())
+}
+
+/// Asks our rules about every object of the dump the register knows something about, and scores both.
+fn compare(register: &str, store: &str, country: &str, dump: &str, misses: &str, set: &[&str]) -> io::Result<()> {
+    let start = Instant::now();
+    let Case { register, rows, things, evidence } = load(register, store, dump)?;
+    let by_id: HashMap<Id, &Thing> = things.iter().map(|t| (t.id, t)).collect();
+    let mut rules = Rules::default();
+    for rule in set {
+        change(&mut rules, rule)?;
+    }
+    let mut misses = BufWriter::new(File::create(misses)?);
+    let mut tables: [[Table; 2]; 2] = Default::default();
+    let mut whys: BTreeMap<(Sort, &str, &str), Score> = BTreeMap::new();
+    let mut gone = 0;
+    let list: Vec<(&Id, &Row)> = rows.iter().collect();
+    let judged = in_parallel(&list, |(id, theirs)| {
+        let thing = by_id.get(id)?;
+        let answer = evidence.ask(&rules, thing, country)?;
+        let ours = row::ours(theirs, thing, &answer, &by_id);
+        let witnesses = register.witnesses(theirs);
+        Some((answer, register.judge(theirs, &witnesses), register.judge(&ours, &witnesses), ours))
+    });
+    for ((id, theirs), judged) in list.iter().zip(judged) {
+        let Some((answer, a, b, ours)) = judged else {
+            gone += 1;
+            continue;
+        };
+        let back = usize::from(held_back(theirs.at));
+        count(&mut tables[back][0], theirs.sort, &a);
+        count(&mut tables[back][1], theirs.sort, &b);
+        let why = [
+            (0, answer.street.as_ref().map_or("none", |s| s.1)),
+            (1, answer.postcode.as_ref().map_or("none", |s| s.1)),
+            (3, answer.town.as_ref().map_or("none", |s| s.1)),
+        ];
+        for (f, why) in why {
+            let s = whys.entry((theirs.sort, ASKED[f], why)).or_default();
+            match b[f] {
+                Some(Ok(())) => s.right += 1,
+                Some(Err(false)) => s.wrong += 1,
+                Some(Err(true)) => s.missing += 1,
+                None => {}
+            }
+        }
+        if back == 1 {
+            continue;
+        }
+        for (f, v) in b.iter().enumerate().filter(|(_, v)| matches!(v, Some(Err(_)))) {
+            debug_assert!(v.is_some());
+            let witnesses = register.witnesses(theirs);
+            let t = witnesses[0];
+            let why = why.iter().find(|w| w.0 == f).map_or("", |w| w.1);
+            // one line: field, sort, whether the dump has it right, and the three answers
+            writeln!(
+                misses,
+                "{} {:?}\t{} {id} {} [{why}]\t    ours   {}\t    dump   {}\t    truth  {} {} | {} | {} | {}",
+                ASKED[f],
+                theirs.sort,
+                if a[f] == Some(Ok(())) { "LOST" } else { "both" },
+                ours.number.as_deref().unwrap_or("-"),
+                line(&ours),
+                line(theirs),
+                t.street.join("|"),
+                t.numbers.join("/"),
+                t.postcode,
+                t.place.join("|"),
+                t.municipality.join("|")
+            )?;
+        }
+    }
+    eprintln!("answers, {:.1} s; {gone} objects of the dump aren't in the store", start.elapsed().as_secs_f64());
+    for (name, [theirs, ours]) in ["seen", "held back"].iter().zip(&tables) {
+        println!("{name:24}      n     dump %     ours %");
+        for ((sort, field), a) in theirs.iter().filter(|(_, s)| s.all() > 0) {
+            let b = ours[&(*sort, *field)];
+            let sign = if b.right < a.right { "  <<" } else { "" };
+            println!(
+                "  {:6} {:15} {:7} {:10.2} {:10.2}{sign}",
+                format!("{sort:?}"),
+                ASKED[*field],
+                a.all(),
+                100.0 * a.share(),
+                100.0 * b.share()
+            );
+        }
+    }
+    println!("which rule is how often right");
+    for ((sort, field, why), s) in whys.iter().filter(|w| w.1.all() > 0) {
+        println!("  {:6} {field:9} {why:20} {:7} {:7.2} %", format!("{sort:?}"), s.all(), 100.0 * s.share());
+    }
+    Ok(())
+}
+
+/// `f` of everything, in the same order, on two threads: the machine is shared.
+fn in_parallel<T: Sync, R: Send>(all: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    let next = AtomicUsize::new(0);
+    let piece = 1000;
+    let mut done: Vec<(usize, Vec<R>)> = std::thread::scope(|scope| {
+        let work = || {
+            let mut done = Vec::new();
+            loop {
+                let from = next.fetch_add(piece, Ordering::Relaxed);
+                if from >= all.len() {
+                    return done;
+                }
+                done.push((from, all[from..all.len().min(from + piece)].iter().map(&f).collect()));
+            }
+        };
+        let threads: Vec<_> = (0..2).map(|_| scope.spawn(work)).collect();
+        threads.into_iter().flat_map(|t| t.join().expect("a rule panicked")).collect()
+    });
+    done.sort_by_key(|d| d.0);
+    done.into_iter().flat_map(|d| d.1).collect()
+}
+
+fn id(text: &str) -> Option<Id> {
+    let number = text.get(1..)?.parse().ok()?;
+    Some(match text.as_bytes().first()? {
+        b'N' => Id::Node(number),
+        b'W' => Id::Way(number),
+        b'R' => Id::Relation(number),
+        _ => return None,
+    })
+}

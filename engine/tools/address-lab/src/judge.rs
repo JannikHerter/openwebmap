@@ -1,0 +1,247 @@
+//! Scores answers against an official register: what does the register say about the address at this place, and
+//! does the answer say the same?
+//!
+//! The register's address is found by place and house number alone, never by street or town, so that a wrong answer
+//! can't pick its own truth.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::io::{self, BufRead};
+
+use owm_address::geo::{Bounds, Grid, Spot, distance2, units};
+
+use crate::row::{CITY, Row, STREET, Sort, spot};
+
+/// One address of a register. A name in several languages has several spellings.
+pub struct Truth {
+    pub at: Spot,
+    /// Reduced to letters and digits; a Czech house has several (123/4a, 4a, 123).
+    pub numbers: Vec<String>,
+    pub street: Vec<String>,
+    /// The village or postal town, as people write it.
+    pub place: Vec<String>,
+    pub municipality: Vec<String>,
+    pub postcode: String,
+}
+
+pub struct Register {
+    list: Vec<Truth>,
+    grid: Grid,
+    /// Every place name of the register: a name that is one of them, but not of this address, is wrong.
+    places: BTreeSet<String>,
+}
+
+pub const ASKED: [&str; 6] = ["street", "postcode", "municipality", "place", "town shown", "no false place"];
+
+/// For a field: right, wrong, and no answer.
+#[derive(Clone, Copy, Default, Debug)]
+pub struct Score {
+    pub right: u64,
+    pub wrong: u64,
+    pub missing: u64,
+}
+
+impl Score {
+    pub fn all(self) -> u64 {
+        self.right + self.wrong + self.missing
+    }
+
+    pub fn share(self) -> f64 {
+        self.right as f64 / self.all().max(1) as f64
+    }
+}
+
+pub type Verdict = [Option<Result<(), bool>>; 6];
+
+/// A name reduced to what two spellings of it share, for judging only: the rules have their own, stricter, comparison.
+pub fn plain(name: &str) -> String {
+    let mut out = String::new();
+    for c in name.chars().flat_map(char::to_lowercase) {
+        match c {
+            'à' | 'á' | 'â' | 'ã' | 'å' | 'ā' | 'ă' | 'ą' => out.push('a'),
+            'ä' | 'æ' => out.push_str("ae"),
+            'ç' | 'č' | 'ć' => out.push('c'),
+            'ď' => out.push('d'),
+            'è' | 'é' | 'ê' | 'ë' | 'ě' | 'ę' | 'ē' => out.push('e'),
+            'ì' | 'í' | 'î' | 'ï' | 'ī' => out.push('i'),
+            'ł' | 'ľ' | 'ĺ' => out.push('l'),
+            'ñ' | 'ň' | 'ń' => out.push('n'),
+            'ò' | 'ó' | 'ô' | 'õ' | 'ő' => out.push('o'),
+            'ö' | 'ø' | 'œ' => out.push_str("oe"),
+            'ř' | 'ŕ' => out.push('r'),
+            'š' | 'ś' | 'ş' | 'ș' => out.push('s'),
+            'ß' => out.push_str("ss"),
+            'ť' | 'ț' | 'ţ' => out.push('t'),
+            'ù' | 'ú' | 'û' | 'ů' | 'ű' => out.push('u'),
+            'ü' => out.push_str("ue"),
+            'ý' | 'ÿ' => out.push('y'),
+            'ž' | 'ź' | 'ż' => out.push('z'),
+            c if c.is_alphanumeric() => out.push(c),
+            _ => {}
+        }
+    }
+    for (long, short) in [("strasse", "str"), ("straat", "str"), ("saint", "st"), ("sankt", "st")] {
+        out = out.replace(long, short);
+    }
+    out
+}
+
+fn same(answer: &[String], truth: &[String]) -> bool {
+    answer.iter().any(|a| truth.iter().any(|t| plain(a) == plain(t)))
+}
+
+fn number(n: &str) -> String {
+    n.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
+}
+
+/// Whether the part of the map around `at` is held back: a third of the cells of about 10 km. Their misses are
+/// counted, and not shown to whoever writes the rules.
+pub fn held_back(at: Spot) -> bool {
+    let cell = u64::from(at.x >> 21) << 32 | u64::from(at.y >> 21);
+    (cell.wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 40) % 3 == 0
+}
+
+impl Register {
+    /// Reads lines of `lon lat number street place municipality postcode` with tabs between, and `|` between
+    /// spellings.
+    pub fn read(from: impl BufRead) -> io::Result<Register> {
+        let names = |s: &str| s.split('|').filter(|n| !n.is_empty()).map(str::to_string).collect::<Vec<_>>();
+        let mut r = Register { list: Vec::new(), grid: Grid::default(), places: BTreeSet::new() };
+        for line in from.lines() {
+            let line = line?;
+            let f: Vec<&str> = line.split('\t').collect();
+            let [lon, lat, n, street, place, municipality, postcode] = f[..] else { continue };
+            let (Ok(lon), Ok(lat)) = (lon.parse(), lat.parse()) else { continue };
+            let truth = Truth {
+                at: spot(lon, lat),
+                numbers: n.split('|').map(number).collect(),
+                street: names(street),
+                place: names(place),
+                municipality: names(municipality),
+                postcode: postcode.replace(' ', ""),
+            };
+            r.places.extend(truth.place.iter().map(|p| plain(p)));
+            r.grid.add(Bounds { min: truth.at, max: truth.at }, r.list.len() as u32);
+            r.list.push(truth);
+        }
+        r.grid.close();
+        Ok(r)
+    }
+
+    /// The register's addresses within `metres`, nearest first.
+    fn around(&self, at: Spot, metres: f64) -> Vec<(f64, &Truth)> {
+        let reach = units(at, metres);
+        let mut near: Vec<(f64, &Truth)> = self
+            .grid
+            .near(at, reach)
+            .into_iter()
+            .map(|n| &self.list[n as usize])
+            .map(|t| (distance2(at, t.at), t))
+            .filter(|(d, _)| *d <= reach * reach)
+            .collect();
+        near.sort_by(|a, b| a.0.total_cmp(&b.0));
+        near
+    }
+
+    /// The addresses that speak for a row. Empty: the register can't judge it.
+    pub fn witnesses(&self, row: &Row) -> Vec<&Truth> {
+        match row.sort {
+            Sort::House => {
+                let n = number(row.number.as_deref().unwrap_or(""));
+                let same: Vec<_> =
+                    self.around(row.at, 60.0).into_iter().filter(|(_, t)| t.numbers.contains(&n)).collect();
+                match same[..] {
+                    // two streets' number 5 at the same distance: nobody knows which it is
+                    [a, b, ..] if b.0 < 4.0 * a.0 && b.1.street != a.1.street => Vec::new(),
+                    [a, ..] => vec![a.1],
+                    [] => Vec::new(),
+                }
+            }
+            Sort::Poi => self.around(row.at, 20.0).into_iter().map(|(_, t)| t).collect(),
+            Sort::Street => {
+                let near = self.around(row.at, 150.0).into_iter().map(|(_, t)| t);
+                near.filter(|t| same(&row.parts[STREET], &t.street)).collect()
+            }
+            Sort::Other => Vec::new(),
+        }
+    }
+
+    /// Whether a street spelled differently ("Rue Dr Klein", "Rue Docteur Klein") is the one of `truth`: of all
+    /// streets the register has within 500 m, it has to be the most similar, and clearly similar.
+    fn means(&self, answer: &[String], truth: &Truth) -> bool {
+        let pairs = |s: &str| {
+            let c: Vec<char> = plain(s).chars().collect();
+            c.windows(2).map(|w| (w[0], w[1])).collect::<BTreeSet<_>>()
+        };
+        let answer: Vec<_> = answer.iter().map(|a| pairs(a)).collect();
+        let like = |t: &Truth| {
+            let of = |a: &BTreeSet<_>, b: &BTreeSet<_>| {
+                2.0 * a.intersection(b).count() as f64 / (a.len() + b.len()).max(1) as f64
+            };
+            let all = answer.iter().flat_map(|a| t.street.iter().map(move |s| of(a, &pairs(s))));
+            all.fold(0.0, f64::max)
+        };
+        let own = like(truth);
+        if own < 0.6 {
+            return false;
+        }
+        let others: BTreeMap<&Vec<String>, &Truth> =
+            self.around(truth.at, 500.0).into_iter().map(|(_, t)| (&t.street, t)).collect();
+        !others.values().any(|t| t.street != truth.street && like(t) >= own)
+    }
+
+    /// Right (`Ok`), wrong (`Err(false)`) or missing (`Err(true)`) for each of [`ASKED`]; `None` where the register
+    /// doesn't say or its witnesses don't agree.
+    pub fn judge(&self, row: &Row, witnesses: &[&Truth]) -> Verdict {
+        let Some(first) = witnesses.first() else { return Default::default() };
+        let agreed = |f: fn(&Truth) -> &Vec<String>| {
+            !f(first).is_empty() && witnesses.iter().all(|w| same(f(w), f(first)))
+        };
+        let verdict = |right: bool, there: bool| Some(if right { Ok(()) } else { Err(!there) });
+        // everything but the street is a place of some size
+        let places: Vec<String> = row.parts[STREET + 1..].iter().flatten().cloned().collect();
+        let mut out: Verdict = Default::default();
+        if row.sort != Sort::Street && agreed(|t| &t.street) {
+            let ours = &row.parts[STREET];
+            out[0] = verdict(same(ours, &first.street) || self.means(ours, first), !ours.is_empty());
+        }
+        if !first.postcode.is_empty() && witnesses.iter().all(|w| w.postcode == first.postcode) {
+            let ours = row.postcode.as_deref().map(|p| p.replace(' ', ""));
+            out[1] = verdict(ours.as_deref() == Some(&*first.postcode), ours.is_some());
+        }
+        if agreed(|t| &t.municipality) {
+            out[2] = verdict(same(&places, &first.municipality), !row.parts[CITY].is_empty());
+        }
+        if agreed(|t| &t.place) {
+            out[3] = verdict(same(&places, &first.place), !row.parts[CITY].is_empty());
+            out[4] = verdict(same(&row.parts[CITY], &first.place), !row.parts[CITY].is_empty());
+            let known = |n: &String| self.places.contains(&plain(n));
+            let fine = |n: &String| {
+                witnesses.iter().any(|w| {
+                    same(std::slice::from_ref(n), &w.place) || same(std::slice::from_ref(n), &w.municipality)
+                })
+            };
+            // counties and states are often named after a town
+            let small = [1, 2, 3, 6, 7].map(|f| &row.parts[f]);
+            let false_place = small.into_iter().any(|names| {
+                // a part has its name in many languages: it is wrong when none of them is right
+                !names.is_empty() && names.iter().any(known) && !names.iter().any(fine)
+            });
+            out[5] = verdict(!false_place, true);
+        }
+        out
+    }
+}
+
+pub type Table = BTreeMap<(Sort, usize), Score>;
+
+pub fn count(table: &mut Table, sort: Sort, verdict: &Verdict) {
+    for (field, v) in verdict.iter().enumerate() {
+        let score = table.entry((sort, field)).or_default();
+        match v {
+            Some(Ok(())) => score.right += 1,
+            Some(Err(false)) => score.wrong += 1,
+            Some(Err(true)) => score.missing += 1,
+            None => {}
+        }
+    }
+}

@@ -1,0 +1,10 @@
+[package]
+name = "owm-address"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Which street, town, municipality and postcode everything in OpenStreetMap belongs to"
+
+# none: the rules are plain Rust, so that a server, a runner and a phone can all use them
+[dependencies]
