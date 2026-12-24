@@ -1,0 +1,26 @@
+name: Trial - a delayed train that is then cancelled
+on:
+  push:
+    branches: [t3/transit-countries-trial]
+    paths: [trial/cancel.run]
+permissions: { contents: read }
+defaults: { run: { shell: bash } }
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: The new test without the change, then all tests with it
+        run: |
+          P=$PWD/scripts/data/transit-motis; I=$(sed -n 's/^BUILD_IMAGE="\(.*\)"/\1/p' scripts/data/build-transit-motis.sh)
+          mkdir w; git clone -q https://github.com/motis-project/nigiri.git w/nigiri; git -C w/nigiri checkout -q 18bf63c
+          for p in nigiri nigiri.ticketing nigiri-merge nigiri-alerts nigiri-search nigiri-rt nigiri.walks; do git -C w/nigiri apply "$P/$p.patch"; done
+          cp "$P/cista.patch" w/; cp trial/cancel_after_delay_test.cc w/nigiri/test/rt/
+          run() { docker run --rm -u "$(id -u):$(id -g)" -e HOME=/w/.home -v "$PWD/w:/w" -w /w/nigiri --entrypoint sh "$I" -c "$1"; }
+          run "mkdir -p /w/.home; git config --global --add safe.directory '*'
+            /opt/pkg -l && git -C deps/cista apply /w/cista.patch && (cmake -G Ninja -S . -B build --preset=linux-amd64-release || cmake -G Ninja -S . -B build -DCMAKE_BUILD_TYPE=Release) && cmake --build build --target nigiri-test -j4 2>&1 | tail -30"
+          { echo "== without the change"; run "./build/nigiri-test --gtest_filter='cancel_after_delay.*'" || echo "(failed)"; } 2>&1 | tail -80 | tee before.txt
+          python3 -I trial/cancel.py w/nigiri/src/rt/rt_timetable.cc
+          echo "== with it"; run "cmake --build build --target nigiri-test -j4 2>&1 | tail -5 && ./build/nigiri-test --gtest_filter='cancel_after_delay.*' && ./build/nigiri-test --gtest_brief=1"

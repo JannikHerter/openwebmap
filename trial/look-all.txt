@@ -1,0 +1,51 @@
+Praha Florenc > Brno Hotel Grand
+Berlin Hbf > Koeln Hbf
+Berlin Hbf > Hamburg Hbf
+Berlin ZOB > Praha Florenc
+Paris Bercy Seine > Lyon Perrache
+Paris Bercy Seine > Lille Europe
+Bruxelles Nord > Paris Bercy Seine
+Amsterdam Sloterdijk > Bruxelles Nord
+Muenchen ZOB > Zuerich Sihlquai
+Wien Erdberg > Bratislava Most SNP
+Wien Erdberg > Budapest Nepliget
+Zuerich Sihlquai > Milano Lampugnano
+Zagreb Glavni kolodvor > Ljubljana
+Bratislava hl.st. > Bratislava Petrzalka
+Bratislava hl.st. > Bratislava Most SNP
+Wien Hbf > Bratislava hl.st.
+Wien Hbf > Bratislava Petrzalka
+Breclav > Bratislava hl.st.
+Bratislava hl.st. > Kosice
+Zagreb Glavni kolodvor > Zagreb Crnomerec
+Zagreb Glavni kolodvor > Zagreb Aerodrom
+Zagreb Glavni kolodvor > Split
+Ljubljana > Zagreb Glavni kolodvor
+Beograd Slavija > Beograd Zemun
+Beograd Centar > Beograd Slavija
+Beograd Centar > Novi Sad
+Beograd Centar > Nis
+Nis > Nis Aerodrom
+Riga station > Riga centrs
+Riga station > Jurmala Majori
+Riga station > Daugavpils
+Riga station > Liepaja
+Riga station > Riga Airport
+Reykjavik Hlemmur > Reykjavik Mjodd
+Reykjavik Mjodd > Akureyri
+Reykjavik Mjodd > Keflavik Airport
+Nicosia Solomos > Nicosia Mall
+Nicosia Solomos > Larnaca Finikoudes
+Nicosia Solomos > Limassol Old Hospital
+Limassol Old Hospital > Limassol Port
+Limassol Old Hospital > Pafos Karavella
+Larnaca Airport > Larnaca Finikoudes
+Larnaca Finikoudes > Ayia Napa
+Ljubljana > Maribor
+Ljubljana > Koper
+Ljubljana > Bled
+Ljubljana > Ljubljana Bavarski dvor
+Graz Hbf > Maribor
+Villach Hbf > Ljubljana
+Wien Hbf > Ljubljana
+Tirana Skanderbeg > Tirana TEG
