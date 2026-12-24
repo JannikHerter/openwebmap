@@ -38,7 +38,7 @@ to leave out (another feed has them), whether the import needs it (`required`) a
 file may get.
 `transit-feeds.py`'s header explains each field. An import uses the feeds of the countries in
 `TIMETABLES` (`regions.sh`) that have no `off` and don't wait for an answer (`waits_for`). Today
-those are the seven below. `eu` is an entry of its own there, for the [coaches across
+those are the ones below. `eu` is an entry of its own there, for the [coaches across
 borders](transit-timetable.md#coaches-across-borders). The other
 countries' feeds wait in the list: a country can be on the map without its timetables, because
 every feed makes every trip search slower
@@ -52,7 +52,7 @@ unclear one, conversions by third parties, feeds whose trips another feed has, a
 is broken at the publisher.
 `at-oebb` and `be-tec` are usable but off, so that today's region imports the same as before.
 
-**France waits in the list**: 376 feeds (Monaco's one is off), and 33 more once [a question about their
+**France**: 376 feeds are on (Monaco's one is off), and 33 more once [a question about their
 transfer times](transit-timetable.md#files-that-wait-for-an-answer) is answered. All 409 were tried on a GitHub runner on
 2026-12-23, together with today's four. All 413 downloaded and imported:
 
@@ -155,6 +155,7 @@ import would never run.
 | `ch` | [opentransportdata.swiss](https://opentransportdata.swiss/en/cookbook/timetable-cookbook/gtfs/) (SBB for the Federal Office of Transport) — "Timetable {year} (GTFS2020)" | All of Switzerland and Liechtenstein: SBB and every other operator, buses, trams, boats, cable cars | [opentransportdata.swiss terms](https://opentransportdata.swiss/en/terms-of-use/): "Commercial Allowed / Reference Not Required" (credited anyway) | weekly | GTFS-RT needs a free API key (see "Not included") |
 | `cz-pid` | [PID](https://pid.cz/o-systemu/opendata/) (Pražská integrovaná doprava, ROPID) | Prague and Central Bohemia: metro, trams, buses, ferries, and the trains of its tariff area | CC BY | daily | open to read, but its documentation asks for a key (see "Not included") |
 | `cz-brno` | [KORDIS JMK, Data Brno](https://data.brno.cz/datasets/379d2e9a7907460c8ca7fda1f3e84328/about) | Brno and South Moravia (IDS JMK): trams, trolleybuses, buses, boats, trains | CC BY | weekly | vehicle positions only, no delays |
+| `fr-…` (376 feeds) | SNCF and 375 networks and operators, from [transport.data.gouv.fr](https://transport.data.gouv.fr) | France in part: [below](#france-fr) | Licence Ouverte 2.0 (269), ODbL 1.0 (107) | by the publisher, some daily | GTFS-RT of 138 feeds, 246 addresses |
 | `cz-pmdp` | [PMDP](https://opendata.plzen.eu/public/opendata/detail/187) | Plzeň's trams, trolleybuses and buses | CC BY 4.0 | when it changes | none found |
 
 Attribution: under every transit result and every departures list the app shows "Timetables:
@@ -195,9 +196,10 @@ it). The legal notices link to the page too.
   at Basel SBB, 83 of 470 in Luxembourg), and every dropped train was still on the board. Not caught: a train
   that is regional in one file and long-distance in the other (railjets at Praha-Holešovice). Searches need no such rule: in 36 in France and across its borders MOTIS
   offered no connection twice.
-- **Buses and trams that two countries' files have** are listed once too. They have no number, so all of this
-  has to be the same: the mode, the line ("T3" and "3"), the first and last stop (within 500 m), this stop
-  (150 m), and the time at the first stop and here (a minute). The listing with a delay or cancellation stays, else the one of the
+- **Buses and trams that two countries' files have** are listed once too. All of this has to be the same: the
+  mode, the line ("T3" and "3"), this stop (150 m), the time at the first stop and here (a minute), and either the
+  trip's own number (four digits or more, few files have one) or the first and last stop (within 500 m). The number helps with SNCF's
+  coaches: the Swiss file has them with the same number, but often another position for the last stop (P72 at Lozanne). The listing with a delay or cancellation stays, else the one of the
   file with most of the board's buses and trams, else one with the line's colour. In a trial with France's files 16
   places near its borders had 7,464 such departures on 2026-12-29, 439 of them second listings: 289 of 602 at
   Annemasse's station, whose buses are in the Swiss file too. Left alone: lines that end where they start (their two
@@ -398,11 +400,105 @@ downloaded daily, and the import's report calls for a look when most of its trip
   trips that one waits for the other. MOTIS takes such a row for everybody at the stop: 0 min to change
   at 231 of Prague's stops and 365 of Brno's. So the import leaves out these rows (6,207 and 91,966).
   The apps don't promise the connection the publisher guarantees, but show it when the time is enough.
-- **A few trains are there twice.** At Praha hl.n. it was about a dozen of 600 departures on 2026-12-29: DELFI has the
-  trains to Bayerisch Eisenstein, some to Mladá Boleslav and Mělník, and two railjets to and from Dresden, and
-  Prague's file has the part in its tariff area. The two copies end at different stations, so MOTIS doesn't
-  merge them. DELFI's can't be left out: they are the ones that go on.
+- **Some trains are there twice.** At Praha hl.n. it was 30 of 508 departures on 2026-12-28: 29 of DELFI's line "CD 070" (to
+  Všetaty, Turnov and Mladá Boleslav), which Prague's file has as S3, R21 and R43, mostly further than DELFI's, and railjet 172.
+  The two copies end at different stations, so MOTIS doesn't merge them. DELFI's line can't be left out: on 857 of its 6,294
+  trip days until 2027-02-21 Prague's file has no single train with the same stops within 5 minutes (22 of its 370 trains, 16
+  of them on no day; DELFI's file of 2026-12-19, Prague's of 2026-12-24). Whether those trains run or DELFI's file is out
+  of date, we don't know.
 - **Plzeň's file** has no headsigns (MOTIS shows the last stop), no line colours and no platforms.
+
+### France (FR)
+
+**France is covered in part**, and the apps say so under every result there (`PARTLY`, as for Czechia).
+
+- **There:** SNCF's trains in the whole country (TGV, Ouigo, Intercités, TER), Eurostar, Trenitalia and Renfe; the
+  city networks of Marseille, Lille, Bordeaux, Nice, Nantes, Strasbourg, Rennes, Montpellier, Grenoble, Caen and about 300
+  others; most regional coaches; some ferries.
+- **Missing:** the local transport of **Paris** and its region (metro, RER, Transilien, trams, buses:
+  the licence's "compatible use" clause, the owner decides), of **Lyon** (the open file is a changed copy from a third party, the
+  operator's own asks for a login) and of **Toulouse** (waits for [the answer about transfer
+  times](transit-timetable.md#files-that-wait-for-an-answer), with 32 smaller files). 17 files have no licence.
+- **Files that end soon.** Of 375 files downloaded on 2026-12-23 one ended within a week, 66 more within two (mostly
+  on 31 December or in early January), 271 went on for over three months. Without a new file from its publisher such a network drops out.
+- **Names.** SNCF's file has line codes for the TGVs ("601A", "631B"); the train number is shown beside them.
+- **Local lines across the border** are often in both countries' files. All local lines near the border were
+  compared with Germany's, Switzerland's, Luxembourg's and the Dutch file on 2026-12-24 (two days, up to 1,971 French
+  lines a day). Nearly all run at the same minutes in both: MOTIS joins some, and the boards list the others once. Two did not, and stood on the boards
+  twice with different times: Strasbourg's tram D (DELFI's copy) and Basel's tram 3 to Saint-Louis (Distribus' copy, 5 min
+  late). A third, the Saarbahn to Sarreguemines, is "T34" in SNCF's file with two stops only. The operator's own
+  file counts: its line in the list leaves out the other copy (`replaces_lines`). Should the operator's file be missing
+  or end within 14 days, the other copy is back with the next import. (The import has 60 days: if the operator's file ends
+  between, the days after its end have neither copy until then.)
+  That Strasbourg's file is the right one for tram D shows its own notice for 24 December 2026 ("trams 24.12", made on
+  10 December): the last trams leave Poteries at 18:35 (Homme de Fer 18:53, Kehl Rathaus 19:19) and Kehl Rathaus at
+  18:27 (Homme de Fer 18:54, Poteries 19:11). The file has both, to the minute at each of those stops.
+- **The same trip in two files.** MOTIS keeps one copy, and with it that file's stops and the times to change there.
+  Of two equally good copies the one from a country's main file stays (`required` in the list: Germany's,
+  Switzerland's, Luxembourg's and the Dutch one). Otherwise most Swiss trains into France would move to SNCF's
+  stops, and lose Switzerland's times to change and SBB's occupancy forecasts
+  ([our MOTIS](../../scripts/data/transit-motis/README.md)).
+  Trains across the border are also in two files, see [DELFI](#delfi-de).
+- **Eurostars to and from the Netherlands** are taken from the Dutch file only (`replaces_lines` in its line). It says
+  where NS sells no ride: within the Netherlands, and between the Netherlands and Belgium on the London trains.
+  Eurostar's file has no such rules, so MOTIS took its copy as the one that allows more, offered those rides, and
+  moved the trains to a stop 240 m away: boards at Rotterdam lost them. Of the 3,448 trains until March in
+  Eurostar's file the Dutch one has all but 35, on ten days whose changes it doesn't know yet, as today.
+  Eurostar's file still has the others: Paris, London, Brussels and Cologne. 127 times until March it has a train between Paris
+  and Brussels under two numbers (9300 and 9400), and boards list both.
+- **Known limit: check-in for London.** Eurostar's file has a column `checkin_duration` (45 minutes on all lines to and from
+  London, 0 on the others). It isn't part of GTFS, and MOTIS doesn't read it: a search can offer a change to a London train
+  that leaves too little time for the border control. The Dutch file's London trains have the same problem without France.
+- **Known limit: some French delays don't show** (a copy of all French realtime feeds of 2026-12-24, 05:47 UTC). Where a trip
+  is in two files, the delays reach the copy that stayed only if both number the stops alike: MOTIS matches by the stop's
+  number in the trip or by its id. ZOU's feed sends ids only. Its delays show on its own trips (1,081 of 1,129 late stops),
+  but hardly on its trains whose copy from SNCF's or the Swiss file stayed (24 of 427). Distribus' feed has the numbers: 23 of
+  25 late stops on trips in the Swiss copy. SNCF's own trains have no realtime address in our list yet.
+  Not proven yet: Eurostar's delays. MOTIS found the train for all 397 updates of the trains taken from its file, but only one train had
+  new times at that moment, and it wasn't among those checked. The other updates cancelled trains or stops, or had no data.
+
+**What France costs the searches of today's countries** (2026-12-24: 240 searches, 60 of them near the French border, on days
+from 27 December to 5 January; two servers on one GitHub runner asked in turns, each with 2 GB and 3 processors; the file
+cache emptied before the start, all realtime feeds applied every minute). Compare within a row only, each ran on another
+runner. "Before" is the MOTIS until 23 December, "faster" the one with the changes for all of Europe. Czechia is in
+none of the timetables; both together weren't measured.
+
+| | Processor time, city / mid / long / near | One client, slowest 20th of long trips | Four clients, median / slowest 20th / slowest | Over 3 s, four clients | Read from disk |
+|---|---|---|---|---|---|
+| Faster MOTIS, without → with France | ×1.23 / 1.19 / 1.21 / 1.24 | 2.8 → 3.3 s | 0.5 / 3.3 / 8.3 → 0.6 / 4.2 / 9.8 s | 21 → 24 | 1.1 → 1.6 GB |
+| **Before, without France → faster, with France** | ×0.67 / 0.52 / 0.81 / 0.62 | 2.6 → 2.9 s | 1.0 / 4.0 / 6.6 → 0.5 / 3.5 / 8.4 s | 35 → 19 | 1.8 → 1.5 GB |
+
+So France makes searches about a fifth more expensive on average (91 of 240 by over 10 % and 50 ms), and with the faster
+MOTIS most are still cheaper than before.
+The slowest get slower: Purmerend to Laterns, from a Dutch to an Austrian village, takes 8.4 instead of 6.6 s with four
+clients. 20 of the 240 searches cost over 10 % (and 50 ms) more than before, up to 2.1 times. The answers: 206 the same,
+28 with a better or an additional trip, 5 with another name for a stop or line, and one where earlier trips push a later
+one off the first list. Of 1,335 trips in the first lists 27 are pushed off in that way: paging on finds all of them.
+
+**Searches within France, and memory.** The same with 180 searches within France between the others, from a station to a
+place 2–8 km, 50–150 km and over 300 km away. The slowest took 3.2 s alone and 6.9 s with four clients (near Montpellier to
+a village in Aisne); the long ones 0.85 s in the median and 2.1 s for the slowest 20th, alone. Right after the start one took 9.3 s.
+Everything France's MOTIS touched was 1.6 GB of file and 0.3 GB of its own, up to 0.7 GB with four clients. So **2 GB just
+do**: it read 44 MiB a second time in the whole run. The MOTIS before, without France, read 121 MiB again, but the faster
+one without France nothing, and it stayed at 1.7 GB; with France it used the whole limit (138 MiB read again in the table's
+first row). So France takes the reserve the faster MOTIS had brought. At 3 GB nothing was read
+twice, and no search was measurably faster. Another large country will probably need more than 2 GB: measure it with the import that adds it.
+No errors, never out of memory.
+
+**What changes for today's countries at the border** (2026-12-24, today's timetable and the one with France side by side):
+
+- **Trips.** All 570,413 trips that stop within 700 m of a stop of the French files, on six days until 16 February: 569,567 the
+  same, 575 as another file's copy at all stops, 185 by two copies together, 86 only in part, none gone. The 86 are all of Strasbourg's tram D.
+- **Connections.** 2,100 questions near the border: of 11,469 connections 18 (0.16 %) have no equally good one within two
+  minutes any more, all 18 with tram D. 3,322 connections of the new lists beat today's.
+- **Boards.** 1,500 places near the border, two whole days, 1.12 million departures: none missing but 119 of tram D, 460 a minute or two off. 271 more
+  second listings than today's 287, and why the boards' rules leave them: one file has the bus to its end and the other a round trip or only a part
+  of the way (169: Forbach's line 30, there and back in the French file, is 105 of them; coaches that a city's file has to its border), the stop is 150 to 225 m away
+  in the other file (60: Évian, Annemasse), DELFI calls SNCF's coach only "Bus" (30), and coupled trains with two numbers and two
+  destinations (12, not double at all).
+  MOTIS itself has 7,690 trips of the six days twice that it had once before; the boards' rules hide the others.
+- **Occupancy forecasts.** All 49,162 sections with one still have it.
+- **Elsewhere.** 6,101 stops more than about 20 km from France's, and around Rotterdam, Amsterdam and Schiphol, two whole days: all 249,204 departures the same.
 
 ### Occupancy forecasts at departure
 
@@ -1026,8 +1122,9 @@ The plans were timed on 2026-12-24 on a laptop, one at a time, four rounds in tu
 extra time is the second search (~40 ms), in a third of the plans. MOTIS' [quick
 search](../../scripts/data/transit-motis/README.md#quick-search-first) works with the walks too.
 
-The first import wants ~550,000 pairs, ~100,000 requests. The daily run asks our server
-for 15 minutes, two at a time, so it takes about four days until all walks are there. A local
+For these four countries' files the first import wants ~550,000 pairs, ~100,000 requests. The daily run
+asks our server for 15 minutes, two at a time, so that takes about four days, and longer with
+more countries (France and Czechia weren't counted). A local
 import asks the local Valhalla for up to 20 minutes (`TRANSIT_WALKS_URL`,
 `TRANSIT_WALKS_MINUTES`; the whole list took 11 minutes here). `import-transit.sh walks` only asks.
 
@@ -1050,6 +1147,12 @@ Deutschlandticket. A line's class is its GTFS `route_type`:
   the Deutschlandticket is valid (IC 56, IC 87 …) are coded as regional (106), so they stay.
   A few regional lines are coded as long-distance and are left out wrongly (SÜWEX RE 1
   as 102, RE 25 as 101; 2026-11-21 feed).
+  The long-distance trains of operators without lines of their own are coded as regional
+  too, all on a line "DRF": European Sleeper, WESTbahn, night and charter trains, also the
+  car shuttle to Sylt (8 operators, 208 trips in the 2026-12-19 file).
+  `transit-prepare-feed.py` gives them their operator's name and 102, or 105 when the
+  operator is a night train (`CLASS`). "DRB" are the regional ones and stay. One operator's
+  DRF line also has 4 trips of a museum railway (Schorndorf – Welzheim), left out with it.
 - **FlixBus, BlaBlaCar Bus:** plain buses (3) in their own files, coaches (200) with the list's `bus_class`.
 - **NL (OpenOV), LU (ATP):** every train is plain rail (2), which MOTIS treats as regional.
   For the long-distance ones `import-transit.sh` imports the unpacked feed with a
@@ -1418,7 +1521,7 @@ Without upkeep the prices stop showing on their own (see "Dates"), they don't tu
   still linked as the crow flies (`link_stop_distance`), whatever is between them: in
   Baden-Württemberg 542 of 57,724 such pairs are more than 400 s apart by street. Wheelchair
   plans, hikes and Tours only have these and the feeds' links. A change the feed forbids
-  (`transfer_type` 3, none in today's four feeds) isn't known to MOTIS and may get a walk.
+  (`transfer_type` 3, none in the files of DE, NL, LU and CH) isn't known to MOTIS and may get a walk.
 - **Via points** are ignored for public transport (start → destination only).
 - **Step-free:** only the walks to and from the stops (see Streets); transfers, stations and
   vehicles are not checked.

@@ -100,6 +100,27 @@ describe("transit-prepare-feed.py", () => {
     expect(existsSync(join(dir, "out.part"))).toBe(false);
   });
 
+  it("classes and names DELFI's long-distance trains without a line (DRF) by their operator", () => {
+    const head =
+      '"route_id","agency_id","route_short_name","route_long_name","route_type","route_color"\n';
+    const same =
+      '"r3",3,"DRB","",106,""\n' + // the regional ones
+      '"r4",1,"RE1","",106,""\n' +
+      '"r5",1,"DRF","",3,""\n'; // a bus
+    const log = run(
+      feed({
+        ...FILES,
+        "agency.txt": '"agency_id","agency_name"\n1,"European Sleeper"\n2,"WESTbahn"\n3,"Molli"\n',
+        "routes.txt": `${head}"r1",1,"DRF","",106,""\n"r2",2,"DRF","",106,""\n${same}"r6",9,"DRF","",106,""\n`,
+      }),
+    );
+    expect(log).toContain("3 routes classed as long-distance: DRF, European Sleeper, WESTbahn");
+    // (r6's operator isn't in agency.txt: it keeps its name)
+    expect(out("routes.txt")).toBe(
+      `${head}r1,1,European Sleeper,,105,\nr2,2,WESTbahn,,102,\n${same}r6,9,DRF,,102,\n`,
+    );
+  });
+
   it("keeps only the trips with a day in the window (± 7 days), their rows byte for byte", () => {
     const zip = feed(FILES);
     const log = run(zip, "--first-day", "2026-12-10", "--days", "10");
@@ -440,6 +461,20 @@ describe("transit-prepare-feed.py", () => {
     rmSync(join(dir, "out"), { recursive: true });
     run(zip, "--drop-agency", "Flixbus GmbH", "--first-day", "2026-12-10", "--days", "10");
     expect(out("trips.txt")).toContain("r2,now,t2");
+    // one line of an operator, not another operator's of that name
+    rmSync(join(dir, "out"), { recursive: true });
+    run(
+      zip,
+      "--drop-line",
+      "FLX@FlixBus",
+      "--drop-line",
+      "1@FlixBus",
+      "--first-day",
+      "2026-12-10",
+      "--days",
+      "10",
+    );
+    expect(out("trips.txt")).toBe("route_id,service_id,trip_id\nr1,now,t1\n");
   });
 
   it("imports only the named operators of a collection", () => {
@@ -532,6 +567,25 @@ describe("transit-prepare-feed.py", () => {
     );
     expect(out("trips.txt")).toBe(
       "route_id,service_id,trip_id,trip_headsign_code\nr1,now,t1,NCE\n",
+    );
+  });
+
+  it("empties the colours of white lines, which GTFS means by no colour", () => {
+    const routes = (rows: string[]) =>
+      `route_id,route_short_name,route_type,route_color,route_text_color\n${rows.join("\n")}`;
+    const zip = feed({
+      ...FILES,
+      "routes.txt": routes([
+        "r1,1,0,ffffff,000000",
+        'r2,"2, a",3,#FFFFFF,007f7f',
+        "r3,3,3,fffffe,000000",
+        "r4,4,3,,FFFFFF",
+        "r5,5,3,FFFFFF,000000", // no line break at the end
+      ]),
+    });
+    expect(run(zip)).toContain("3 white lines");
+    expect(out("routes.txt")).toBe(
+      routes(["r1,1,0,,", 'r2,"2, a",3,,', "r3,3,3,fffffe,000000", "r4,4,3,,FFFFFF", "r5,5,3,,"]),
     );
   });
 

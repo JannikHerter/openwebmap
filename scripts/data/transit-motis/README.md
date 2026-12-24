@@ -35,8 +35,14 @@ was replaced by SNCF's copy, which forbids it that day.
 
 With the patch a copy can stand for the other one only if passengers can board and alight wherever the
 other one lets them. When each allows something the other doesn't, both stay. Copies with the same
-rules are merged as before, and so are copies within one feed. nigiri's `master` still has the
-old rule (2026-12-23). An image built before this patch has the same name, so rebuild older `-mmap`
+rules are merged as before, and so are copies within one feed. One more rule, for a file added later next to
+the countries' main ones: of two copies that are equally good, the one from a feed named in
+`NIGIRI_MERGE_KEEP` stays (blanks between the ids; `import-transit.sh` names the `required` feeds), on all
+days it has. The times to change at a station come from the file its stop is from, so a Swiss train that moves to the French
+file's stop loses the Swiss ones. Near the French border this keeps connections by bus and train at Basel, and SBB's occupancy
+forecasts, that were lost without it: 18 of 11,469 connections got worse, all for another reason
+(2026-12-24, [the rest](../../../docs/data-sources/transit.md#france-fr)).
+nigiri's `master` still has the old rule (2026-12-23). An image built before this patch has the same name, so rebuild older `-mmap`
 images used for imports. The patch has a test (`loader.merge_inter_src_keeps_boarding`); the image
 build doesn't run it.
 

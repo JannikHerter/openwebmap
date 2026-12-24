@@ -25,7 +25,7 @@ Before the import, per file
 1. Trips that run on none of the next 60 days (and a week on either side) are left out, unless a
    stay-seated transfer names them. A file with no trip in that time stays whole.
 2. Operators that another file has are left out (`drop_agencies` in the list, or `replaces` in the other
-   file's line). Of a region's collection
+   file's line), or one line of an operator (`replaces_lines`: three trams across the border). Of a region's collection
    only the networks without a usable file of their own are taken, with their stops
    (`only_agencies`).
 3. Trains named ICE, TGV, Eurostar, Nightjet … that the file calls plain rail (`route_type` 2) get
@@ -38,6 +38,9 @@ Before the import, per file
    FlixBus and BlaBlaCar Bus call their coaches plain buses (`route_type` 3), which are local transport:
    they get the class of a coach (`bus_class`). BlaBlaCar's directions are codes ("NCE" for Nice), so that
    column gets a name that MOTIS doesn't read (`headsigns`).
+   DELFI's file (Germany) calls the long-distance trains of small operators regional (`route_type` 106),
+   all on a line "DRF": they get the class of a long-distance or night train, and their operator's name
+   for a line name.
 4. Stay-seated transfers that link trips in more than 10,000 ways, or in a circle, are left out.
    So are, in files where the list says so (`trip_transfers`), transfers between two single trips:
    MOTIS would apply their time to everybody at the stop. Where such a row is the only link between two
@@ -92,7 +95,7 @@ countries, `TRANSIT_ONLY_FEEDS="fr-star fr-tag"` exactly these files. More in
 ## What the ODbL asks
 
 We may use 142 files under the [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/), all published at
-France's national access point, transport.data.gouv.fr. The owner decided that on 2026-12-23: 140 of French networks, once France's timetables are (`TIMETABLES` in `regions.sh`), of which 33
+France's national access point, transport.data.gouv.fr. The owner decided that on 2026-12-23: 140 of French networks, of which 33
 [wait for an answer](#files-that-wait-for-an-answer), and those of [FlixBus and BlaBlaCar
 Bus](#coaches-across-borders). This is our reading of the texts, not legal advice.
 

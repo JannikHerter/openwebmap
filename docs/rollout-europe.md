@@ -306,17 +306,16 @@ days. Usable feeds and the size of their `stop_times.txt` (whole files, before t
 
 | Group | Country: feeds, MB of stop times | Sum |
 |---|---|---|
-| today | DE 1, 4,732 · CH and LI 1, 1,768 · NL 1, 1,075 · LU 1, 33 · CZ 3, 199 (Prague, Brno, Plzeň) | 7 feeds, 7.8 GB |
+| today | DE 1, 4,732 · CH and LI 1, 1,768 · NL 1, 1,075 · LU 1, 33 · CZ 3, 199 (Prague, Brno, Plzeň) · FR 376, at most 3,900 _(estimate)_ (without Paris) | 383 feeds, at most 11.7 GB |
 | 1 | SK 1, 46 · HR 1, 128 · BG 1, 62 · RS 3, 109 · LT 1, 87 · LV 2, 6 · IS 1, 29 · CY 7, 44 · SI 1, 13 · AL 1, 28 | 19 feeds, 0.6 GB |
 | 2 | PL 5, 348 · IE 2, 582 · SE 1, 424 · NO 1, 910 | 9 feeds, 2.3 GB |
-| 3 | FR 376, at most 3,900 _(estimate)_ (without Paris) | 376 feeds, 3.9 GB |
-| 4 | ES 13, 635 · IT 11, 839 · PT 3, 1,564 · FI 1, 2,204 | 28 feeds, 5.2 GB |
-| 5 | GB 12, 9,593 (buses) | 12 feeds, 9.6 GB |
+| 3 | ES 13, 635 · IT 11, 839 · PT 3, 1,564 · FI 1, 2,204 | 28 feeds, 5.2 GB |
+| 4 | GB 12, 9,593 (buses) | 12 feeds, 9.6 GB |
 
-- **France is a group of its own:** SNCF's file and those of 375 networks and operators, together less than Germany's one. Each is one more
+- **France:** SNCF's file and those of 375 networks and operators, together less than Germany's one. Each is one more
   download that can fail in the morning. The size is by the 49.4 million rows of 409 files, at 79 bytes each as in the 285 files measured before. 33 of the 409 (Toulouse is the
   biggest) [wait for an answer](data-sources/transit-timetable.md#files-that-wait-for-an-answer) since then.
-  A trial import together with today's four: [France waits in the list](data-sources/transit.md#feeds).
+  A trial import together with today's four: [France](data-sources/transit.md#feeds).
 - **Nothing usable yet**, because of the licence or an account: AT, BE, DK, MC and others (`off` in `scripts/data/transit-feeds.jsonl`).
 - **Coaches across borders** (`eu`: FlixBus, BlaBlaCar Bus, 29 MB) go with any group, or alone: the entry `eu` in `TIMETABLES`. Not in the apps'
   coverage lists, `eu` isn't a country. DELFI's FlixBus and FlixTrain trips are left out from then on, so check that the first import's
@@ -404,7 +403,7 @@ gateway 0.13 = 15.25. The server has 15.62.
 
 ### Processor
 
-**This is the open limit for all of Europe.** Median and 95th percentile on that runner, one request at a time (#756):
+**Probably fast enough, but possibly full at five times today's requests e.** Median and 95th percentile on that runner, one request at a time (#756):
 
 | | Today's data | All of Europe |
 |---|---|---|
@@ -413,12 +412,15 @@ gateway 0.13 = 15.25. The server has 15.62.
 | Search while typing | 9.5 / 25 ms m | 7.1 / 28 ms m |
 | Car route of 150–600 km | 150 / 299 ms m | 160 / 336 ms m |
 
-The server's cores are about 5 to 7 times slower than the runner's e (measured for Valhalla only). So on the server, all of Europe would take:
+The server takes 2 to 4 times as long as the runner for the same request m: 2.1 times for plans, 2.4 for long bike rides, 3 to 4 for other
+routes ([how it was measured](research/2026-12-europe-one-box.md#what-the-server-would-need)). So all of Europe would take 1 to 2.5 of its 8 cores
+in today's busiest minute e, and 3 to 8 at five times that e (today's data: 2.6 to 6.4 e). The geocoder's factor wasn't measured.
 
-- 2 to 3.5 of its 8 cores in today's busiest minute e, and 8 to 11 at five times that e: too much (today's data: 6.5 to 9 e),
-- 6 to 8 s for a plan over 30–300 km instead of 2 to 3 e. The slowest plans would reach MOTIS' limit of 20 s and fail e.
+The plans above are from before the faster search (#751, #770, #773). With it, and the feeds we may use, Europe's plans are faster than today's data
+was before: 253 / 488 ms over 30–300 km on another runner m.
 
-The server's disk wasn't measured for this either.
+The server's disk answers a single read 2 to 4 times as slowly as the runner's m. With four at once it is as fast in blocks of 128 KiB m, and about
+half as fast in single pages of 4 KiB m.
 
 ### Building
 
@@ -434,7 +436,8 @@ The server's disk wasn't measured for this either.
 - None of these steps has run on the server, and the pull requests' data was never swapped in together. The commands of
   "Go back after step 3" weren't tried in this combination.
 - How long step 3 takes: the graph with lower bounds was never built for seven countries on this PC in one go.
-- All of Europe's routing graph exists (36.25 GB, built on 2026-12-23), but without lower bounds. Their size and build time are projections, and so is
-  the graph's size once packed.
-- All of Europe ran on a runner, not on the server: its processor and its disk are the open question ([above](#processor)).
+- The graph of 48 countries with lower bounds exists since 2026-12-24 (bounds 21 GB m; graph and bounds packed 26.6 GB m, `traffic.tar`'s 2.8 come
+  on top), but it wasn't in the load test, and never on the server.
+- All of Europe ran on a runner, not on the server. How the server copes with it over days, its slower disk above all, is the open question
+  ([above](#processor)).
 - Twenty countries were never served with these changes.

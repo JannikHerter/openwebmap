@@ -955,6 +955,13 @@ gh workflow run serving-load-test.yml -f countries="de nl be lu at ch li" \
   -f routing=<run id>/<artifact> -f timetable=<run id>/<artifact> -f search=<run id>/<artifact>
 ```
 
+- **Which artifacts:** a folder with the graph (its lower bounds too, if it has them), the search index or
+  MOTIS' data, or the "Region data" workflow's `part-routing` and `part-search`.
+- **Timetables stay in an artifact for a day at most** (`retention-days: 1`), and the feeds they are
+  built from never go into one: anybody with a GitHub account can download a public repository's artifacts, and
+  not every publisher allows passing the data on. So build the timetable shortly before the test, with a trial
+  workflow that runs `scripts/data/download-transit.sh` and `import-transit.sh build`. Graphs and search
+  indexes come from OpenStreetMap and may stay longer.
 - **What it sends** (`scripts/bench/stack/requests.ts`): first every request once with nothing in the
   page cache (cold) and again (warm), then arrivals at 1, 5 and 10 times production's busiest
   minute, whether or not the earlier ones are answered. The requests are drawn from a seed.

@@ -16,7 +16,7 @@ class TransitCoverageTest {
             LngLat(8.5417, 47.3769), LngLat(9.5215, 47.141), LngLat(9.6842, 47.5459), LngLat(12.9, 47.72),
         )
         for (p in others) assertEquals("$p", null, outsideTransitCoverage(listOf(p)))
-        assertEquals("fr", outsideTransitCoverage(listOf(LngLat(3.0573, 50.6292)))) // Lille
+        assertEquals("dk", outsideTransitCoverage(listOf(LngLat(12.5683, 55.6761)))) // Copenhagen
         assertEquals(null, outsideTransitCoverage(listOf(LngLat(4.0, 56.0)))) // the North Sea
         // a trip from Aachen to Brussels starts outside, ends inside
         assertEquals("be", outsideTransitCoverage(listOf(others[0], belgian[0])))
@@ -38,5 +38,8 @@ class TransitCoverageTest {
         assertEquals(null, outsideTransitCoverage(listOf(prague)))
         assertEquals("cz", partialTransitCoverage(listOf(dresden, prague)))
         assertEquals(null, partialTransitCoverage(listOf(dresden)))
+        val paris = LngLat(2.3522, 48.8566)
+        assertEquals(null, outsideTransitCoverage(listOf(paris)))
+        assertEquals("fr", partialTransitCoverage(listOf(paris)))
     }
 }
