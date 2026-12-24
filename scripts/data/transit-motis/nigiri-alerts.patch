@@ -1,0 +1,327 @@
+diff --git a/src/rt/gtfsrt_alert.cc b/src/rt/gtfsrt_alert.cc
+index 5d7615c..211ca3d 100644
+--- a/src/rt/gtfsrt_alert.cc
++++ b/src/rt/gtfsrt_alert.cc
+@@ -1,5 +1,6 @@
+ #include "nigiri/rt/gtfsrt_alert.h"
+ 
++#include <algorithm>
+ #include <ranges>
+ 
+ #include "utl/verify.h"
+@@ -74,6 +75,91 @@ alert_severity convert(transit_realtime::Alert_SeverityLevel x) {
+   throw utl::fail("unknown Alert_SeverityLevel");
+ }
+ 
++namespace {
++
++// Is `start` the beginning of `id`, and not in the middle of a number? "75F" is
++// one of "75F1187_F:OUI", "7" isn't.
++bool is_id_start(std::string_view const start, std::string_view const id) {
++  auto const is_digit = [](char const c) { return c >= '0' && c <= '9'; };
++  return !start.empty() && id.size() > start.size() && id.starts_with(start) &&
++         is_digit(start.back()) != is_digit(id[start.size()]);
++}
++
++// SNCF's alerts name a train by the beginning of its trip id and don't say of
++// which day. The active period doesn't either: it starts when the alert was
++// written, often the day before. So it is clear only if a single run is left in
++// it, of all trips whose ids begin that way. Invalid otherwise.
++// The last day of a period counts whole: some end at 00:00 of the day they are
++// about.
++run resolve_by_id_start(timetable const& tt,
++                        source_idx_t const src,
++                        transit_realtime::Alert const& a,
++                        transit_realtime::TripDescriptor const& td) {
++  if (!td.has_trip_id() || td.has_start_date() || td.has_start_time()) {
++    return run{};
++  }
++
++  auto const start = std::string_view{td.trip_id()};
++  auto const first_day = tt.internal_interval_days().from_;
++  auto found = run{};
++  for (auto it = std::lower_bound(
++           begin(tt.trip_id_to_idx_), end(tt.trip_id_to_idx_), start,
++           [&](pair<trip_id_idx_t, trip_idx_t> const& x, std::string_view id) {
++             return std::tuple{tt.trip_id_src_[x.first],
++                               tt.trip_id_strings_[x.first].view()} <
++                    std::tuple{src, id};
++           });
++       it != end(tt.trip_id_to_idx_) && tt.trip_id_src_[it->first] == src &&
++       tt.trip_id_strings_[it->first].view().starts_with(start);
++       ++it) {
++    if (!is_id_start(start, tt.trip_id_strings_[it->first].view())) {
++      continue;
++    }
++
++    for (auto const [t, stop_range] : tt.trip_transport_ranges_[it->second]) {
++      auto const utc_offset =
++          tt.transport_first_dep_offset_[t].to_offset().second;
++      auto const local_day = [&](unixtime_t const x) {
++        return std::chrono::floor<date::days>(x + utc_offset);
++      };
++
++      for (auto const& p : a.active_period()) {
++        auto const from = sec_to_unixtime(p.start());
++        auto const to = p.has_end() && p.end() != 0U
++                            ? sec_to_unixtime(p.end())
++                            : unixtime_t::max() - date::days{2};
++        // (a train may have left some days before the period)
++        auto const day = [&](unixtime_t const x, int const more) {
++          return static_cast<unsigned>(std::clamp(
++              static_cast<int>(
++                  (std::chrono::floor<date::days>(x) - first_day).count()) +
++                  more,
++              0, static_cast<int>(kMaxDays)));
++        };
++        for (auto d = day(from, -4), last = day(to, 2); d < last; ++d) {
++          if (!tt.is_transport_active(t, day_idx_t{d})) {
++            continue;
++          }
++          auto const x = transport{t, day_idx_t{d}};
++          if (tt.event_time(x, static_cast<stop_idx_t>(stop_range.to_ - 1U),
++                            event_type::kArr) < from ||
++              local_day(tt.event_time(x, stop_range.from_, event_type::kDep)) >
++                  local_day(to)) {
++            continue;
++          }
++          if (found.valid() && found.t_ != x) {
++            return run{};
++          }
++          found = run{.t_ = x, .stop_range_ = stop_range};
++        }
++      }
++    }
++  }
++  return found;
++}
++
++}  // namespace
++
+ void handle_alert(date::sys_days const today,
+                   timetable const& tt,
+                   rt_timetable& rtt,
+@@ -109,6 +195,12 @@ void handle_alert(date::sys_days const today,
+ 
+     if (x.has_trip()) {
+       auto [r, trip] = gtfsrt_resolve_run(today, tt, &rtt, src, x.trip());
++      if (!r.valid()) {
++        r = resolve_by_id_start(tt, src, a, x.trip());
++        if (r.valid()) {
++          resolve_rt(rtt, r, x.trip().trip_id(), src);
++        }
++      }
+       if (!r.valid()) {
+         ++stats.alert_trip_not_found_;
+         log(log_lvl::debug, "rt.gtfs.resolve.alert",
+diff --git a/test/rt/alert_id_start_test.cc b/test/rt/alert_id_start_test.cc
+new file mode 100644
+index 0000000..a4f9aa0
+--- /dev/null
++++ b/test/rt/alert_id_start_test.cc
+@@ -0,0 +1,205 @@
++#include "gtest/gtest.h"
++
++#include <optional>
++#include <string>
++#include <vector>
++
++#include "nigiri/loader/dir.h"
++#include "nigiri/loader/gtfs/load_timetable.h"
++#include "nigiri/loader/init_finish.h"
++#include "nigiri/rt/create_rt_timetable.h"
++#include "nigiri/rt/gtfsrt_alert.h"
++#include "nigiri/rt/gtfsrt_resolve_run.h"
++#include "nigiri/rt/gtfsrt_update.h"
++#include "nigiri/rt/rt_timetable.h"
++#include "nigiri/timetable.h"
++
++#include "./util.h"
++
++using namespace nigiri;
++using namespace nigiri::loader;
++using namespace nigiri::loader::gtfs;
++using namespace nigiri::rt;
++using namespace date;
++using namespace std::chrono_literals;
++
++namespace {
++
++constexpr auto const kDay = date::sys_days{2024_y / September / 2};
++
++// Trains with SNCF's ids: number, F or R, then what an alert leaves out. Local
++// time is two hours ahead of UTC.
++//   75F    10:00 to 12:00, 2 and 4 September
++//   75F    10:30 to 12:00, 3 September (the same number, another id)
++//   750F   10:00, 2 September
++//   8F     23:00 to 01:00, every night from 2 to 4 September
++//   9F     10:00, twice on 2 September
++mem_dir feed() {
++  return mem_dir::read(R"__(
++# agency.txt
++agency_id,agency_name,agency_url,agency_timezone
++AG,Agency,https://example.com,Europe/Paris
++
++# calendar_dates.txt
++service_id,date,exception_type
++A,20240902,1
++A,20240904,1
++B,20240903,1
++C,20240902,1
++D,20240902,1
++D,20240903,1
++D,20240904,1
++
++# routes.txt
++route_id,agency_id,route_short_name,route_long_name,route_type
++R,AG,1,,2
++
++# stops.txt
++stop_id,stop_name,stop_lat,stop_lon
++S1,Stop 1,48.0,7.0
++S2,Stop 2,49.0,7.0
++
++# trips.txt
++route_id,service_id,trip_id
++R,A,OCESN75F1187_F:a
++R,B,OCESN75F1187_F:b
++R,C,OCESN750F1187_F:c
++R,D,OCESN8F1187_F:d
++R,C,OCESN9F1187_F:e
++R,C,OCESN9F1187_F:f
++
++# stop_times.txt
++trip_id,arrival_time,departure_time,stop_id,stop_sequence
++OCESN75F1187_F:a,10:00:00,10:00:00,S1,1
++OCESN75F1187_F:a,12:00:00,12:00:00,S2,2
++OCESN75F1187_F:b,10:30:00,10:30:00,S1,1
++OCESN75F1187_F:b,12:00:00,12:00:00,S2,2
++OCESN750F1187_F:c,10:00:00,10:00:00,S1,1
++OCESN750F1187_F:c,12:00:00,12:00:00,S2,2
++OCESN8F1187_F:d,23:00:00,23:00:00,S1,1
++OCESN8F1187_F:d,25:00:00,25:00:00,S2,2
++OCESN9F1187_F:e,10:00:00,10:00:00,S1,1
++OCESN9F1187_F:e,12:00:00,12:00:00,S2,2
++OCESN9F1187_F:f,10:00:00,10:00:00,S1,1
++OCESN9F1187_F:f,13:00:00,13:00:00,S2,2
++)__");
++}
++
++struct period {
++  std::optional<sys_seconds> from_, to_;
++};
++
++struct alert_id_start : public testing::Test {
++  alert_id_start() {
++    tt_.date_range_ = {kDay - date::days{1}, kDay + date::days{5}};
++    register_special_stations(tt_);
++    load_timetable({}, source_idx_t{0}, feed(), tt_);
++    finalize(tt_);
++  }
++
++  // The departures (UTC) of the runs that an alert with this trip id reaches.
++  std::vector<unixtime_t> reached(
++      std::string const& trip_id,
++      std::vector<period> const& periods,
++      std::optional<std::string> const& start_date = std::nullopt) {
++    auto rtt = rt::create_rt_timetable(tt_, kDay);
++    auto a = transit_realtime::Alert{};
++    auto* const trip = a.add_informed_entity()->mutable_trip();
++    trip->set_trip_id(trip_id);
++    if (start_date.has_value()) {
++      trip->set_start_date(*start_date);
++    }
++    for (auto const& p : periods) {
++      auto* const x = a.add_active_period();
++      if (p.from_.has_value()) {
++        x->set_start(static_cast<std::uint64_t>(
++            p.from_->time_since_epoch().count()));
++      }
++      if (p.to_.has_value()) {
++        x->set_end(
++            static_cast<std::uint64_t>(p.to_->time_since_epoch().count()));
++      }
++    }
++    auto stats = statistics{.total_entities_ = 0, .feed_timestamp_ = {}};
++    handle_alert(kDay, tt_, rtt, source_idx_t{0}, "tag", a, stats);
++
++    auto deps = std::vector<unixtime_t>{};
++    for (auto const& [t, rt_t] : rtt.static_trip_lookup_) {
++      if (!rtt.alerts_.rt_transport_[rt_t].empty()) {
++        deps.push_back(tt_.event_time(t, stop_idx_t{0U}, event_type::kDep));
++      }
++    }
++    EXPECT_EQ(deps.size(), stats.alert_total_resolve_success_);
++    EXPECT_EQ(deps.empty() ? 1U : 0U, stats.alert_trip_not_found_);
++    return deps;
++  }
++
++  timetable tt_;
++};
++
++using runs = std::vector<unixtime_t>;
++
++}  // namespace
++
++TEST_F(alert_id_start, one_run_in_the_period) {
++  // of today, and written the evening before for tomorrow: not today's
++  EXPECT_EQ((runs{kDay + 8h}),
++            reached("OCESN75F", {{kDay + 5h, kDay + 20h}}));
++  EXPECT_EQ((runs{kDay + 32h + 30min}),
++            reached("OCESN75F", {{kDay + 16h, kDay + 40h}}));
++  // written on the way
++  EXPECT_EQ((runs{kDay + 8h}),
++            reached("OCESN75F", {{kDay + 9h, kDay + 10h}}));
++  // after the arrival there is none left
++  EXPECT_EQ(runs{}, reached("OCESN75F", {{kDay + 11h, kDay + 20h}}));
++}
++
++TEST_F(alert_id_start, several_runs_none) {
++  EXPECT_EQ(runs{}, reached("OCESN75F", {{kDay + 5h, kDay + 40h}}));
++  EXPECT_EQ(runs{}, reached("OCESN75F", {{kDay + 5h, std::nullopt}}));
++  EXPECT_EQ(runs{}, reached("OCESN75F", {{kDay + 5h, kDay + 20h},
++                                         {kDay + 29h, kDay + 40h}}));
++  // two trains with the number on the same day
++  EXPECT_EQ(runs{}, reached("OCESN9F", {{kDay + 5h, kDay + 20h}}));
++  // no period: any day could be meant
++  EXPECT_EQ(runs{}, reached("OCESN75F", {}));
++}
++
++TEST_F(alert_id_start, last_day_counts_whole) {
++  // until 00:00 (local) of the 3rd: is it about the 2nd or the 3rd?
++  EXPECT_EQ(runs{}, reached("OCESN75F", {{kDay + 5h, kDay + 22h}}));
++  EXPECT_EQ((runs{kDay + 8h}),
++            reached("OCESN75F", {{kDay + 5h, kDay + 22h - 1min}}));
++  // until 00:00 of the 4th, written after the 3rd's train
++  EXPECT_EQ((runs{kDay + 56h}),
++            reached("OCESN75F", {{kDay + 36h, kDay + 46h}}));
++}
++
++TEST_F(alert_id_start, train_over_midnight) {
++  // the 2nd's train arrives on the 3rd at 01:00
++  EXPECT_EQ((runs{kDay + 21h}),
++            reached("OCESN8F", {{kDay + 10h, kDay + 21h + 30min}}));
++  EXPECT_EQ((runs{kDay + 45h}),
++            reached("OCESN8F", {{kDay + 30h, kDay + 45h}}));
++}
++
++TEST_F(alert_id_start, only_whole_numbers) {
++  auto const today = std::vector<period>{{kDay + 5h, kDay + 20h}};
++  EXPECT_EQ((runs{kDay + 8h}), reached("OCESN750F", today));
++  // (75F's, not 750F's: two runs would be none)
++  EXPECT_EQ((runs{kDay + 8h}), reached("OCESN75", today));
++  EXPECT_EQ(runs{}, reached("OCESN7", today));
++  EXPECT_EQ(runs{}, reached("OCESN751F", today));
++  EXPECT_EQ(runs{}, reached("", today));
++}
++
++TEST_F(alert_id_start, whole_id_and_day_as_before) {
++  auto const today = std::vector<period>{{kDay + 5h, kDay + 40h}};
++  EXPECT_EQ((runs{kDay + 8h}), reached("OCESN75F1187_F:a", today));
++  // (b runs tomorrow only)
++  EXPECT_EQ(runs{}, reached("OCESN75F1187_F:b", today));
++  EXPECT_EQ((runs{kDay + 32h + 30min}),
++            reached("OCESN75F1187_F:b", today, "20240903"));
++  // the beginning of an id with a day isn't looked for
++  EXPECT_EQ(runs{}, reached("OCESN75F", today, "20240902"));
++}
