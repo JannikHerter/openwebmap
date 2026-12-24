@@ -1,6 +1,6 @@
 //! Requests to a pack as jobs: what the engine's interface runs on a device.
 
-use std::cell::{Cell, OnceCell, RefCell};
+use std::cell::{OnceCell, RefCell};
 use std::rc::Rc;
 
 use owm_store::{Job, PackId, Step, Stop, Store};
@@ -52,14 +52,7 @@ impl Request {
             }
         };
         let session = RefCell::new(std::mem::take(&mut self.session));
-        let searcher = Searcher {
-            pack,
-            store,
-            session,
-            center: Cell::new(None),
-            guess: Cell::new(None),
-            work: Cell::new(0),
-        };
+        let searcher = Searcher { session, ..Searcher::new(pack, store) };
         let answer = searcher.route(&self.path, &self.query);
         self.work = searcher.work.get();
         self.session = searcher.session.into_inner();

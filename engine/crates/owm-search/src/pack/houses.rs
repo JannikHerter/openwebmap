@@ -3,21 +3,28 @@
 //! place in it (lower 16). A street that needs more than one sheet has them alone, all with the
 //! same number of houses but the last.
 //!
+//! The streets stand here whole: near ones are in one sheet, so the sheets around the map have
+//! the streets of "17, Rue" there. No list of words does: too many places have such a word.
+//!
 //! ```text
-//! streets          count, per street: id (from the one before), houses in this sheet
+//! streets          their addresses and records (`place.rs`)
+//! counts           houses in this sheet per street. Of a single one also: the sheets it has
+//!                  before this one, its houses in all of them
 //! postcodes        names of localities and districts (`put_names`)
 //! houses           a column each: number, postcode, locality, district, lon, lat, OSM object
 //! ```
 
 use owm_store::Reader;
 
-use super::place::{STEP, Shared, names, string};
+use super::place::{Place, STEP, Shared, addresses, names, places, string};
 use crate::model::{House, Names};
 use crate::text;
 
 pub const IN_SHEET: u32 = 16;
 
 pub struct Sheet {
+    /// its streets' ids, and whether all their houses are here
+    pub streets: Vec<(u32, bool)>,
     pub houses: Vec<House>,
     /// as `text::norm_housenumber` writes them
     pub numbers: Vec<String>,
@@ -27,17 +34,25 @@ pub struct Sheet {
 }
 
 impl Sheet {
-    pub fn parse(bytes: &[u8], shared: &Shared) -> Option<Sheet> {
+    /// The sheet of that number, and its streets.
+    pub fn parse(bytes: &[u8], number: u32, shared: &Shared) -> Option<(Sheet, Vec<Place>)> {
         let mut r = Reader(bytes);
-        let mut streets = Vec::new();
-        let mut id = 0i64;
-        for _ in 0..r.count()? {
-            id = id.checked_add(r.signed()?)?;
+        let table = addresses(&mut r, shared)?;
+        let mut found = places(&mut r, shared, 0, &table)?;
+        let alone = found.len() == 1;
+        let (mut streets, mut whole) = (Vec::new(), Vec::new());
+        for s in &mut found {
             let n = r.count()?;
             if n > bytes.len() {
                 return None;
             }
-            streets.extend(std::iter::repeat_n(u32::try_from(id).ok()?, n));
+            let (first, all) = match alone {
+                true => ((number.checked_sub(r.varint()?.try_into().ok()?)? as u64) << IN_SHEET, r.count()?),
+                false => ((number as u64) << IN_SHEET | streets.len() as u64, n),
+            };
+            s.houses = Some((first, all.try_into().ok()?));
+            whole.push((s.id, all == n));
+            streets.extend(std::iter::repeat_n(s.id, n));
         }
         let postcodes: Vec<String> = (0..r.count()?).map(|_| string(&mut r)).collect::<Option<_>>()?;
         let parts: Vec<Names> =
@@ -77,7 +92,7 @@ impl Sheet {
             h.osm = (kind as u64) << 61 | id & ((1 << 61) - 1);
         }
         let numbers = houses.iter().map(|h| text::norm_housenumber(&h.number)).collect();
-        Some(Sheet { houses, numbers, own, parts })
+        Some((Sheet { streets: whole, houses, numbers, own, parts }, found))
     }
 
     /// A house's own locality and district.
@@ -91,7 +106,7 @@ impl Sheet {
 pub mod write {
     use owm_store::{put_varint, zigzag};
 
-    use super::super::place::write::{put_names, put_string};
+    use super::super::place::write::{Source, Table, put_names, put_places, put_string};
     use super::*;
 
     #[derive(Clone, Debug, Default)]
@@ -101,17 +116,34 @@ pub mod write {
         pub parts: [Names; 2],
     }
 
-    /// A sheet's bytes: streets (id, their houses).
-    pub fn sheet(streets: &[(u32, &[SourceHouse])], shared: &Shared) -> Vec<u8> {
+    /// A street with its houses in one sheet.
+    pub struct SourceStreet<'a> {
+        pub id: u32,
+        /// (without `Info.h`)
+        pub place: &'a Source,
+        pub houses: &'a [SourceHouse],
+        /// sheets before this one, houses in all
+        pub before: u32,
+        pub all: u32,
+    }
+
+    pub fn sheet(streets: &[SourceStreet], shared: &Shared) -> Vec<u8> {
         let mut out = Vec::new();
-        put_varint(&mut out, streets.len() as u64);
-        let mut last = 0;
-        for (id, houses) in streets {
-            put_varint(&mut out, zigzag(*id as i64 - last));
-            put_varint(&mut out, houses.len() as u64);
-            last = *id as i64;
+        let mut table = Table::default();
+        for s in streets {
+            table.add(&s.place.address);
         }
-        let all = || streets.iter().flat_map(|s| s.1);
+        table.write(&mut out, shared);
+        let places: Vec<(u32, bool, &Source)> = streets.iter().map(|s| (s.id, false, s.place)).collect();
+        put_places(&mut out, shared, &places, |a| table.id(a));
+        for s in streets {
+            put_varint(&mut out, s.houses.len() as u64);
+            if streets.len() == 1 {
+                put_varint(&mut out, s.before as u64);
+                put_varint(&mut out, s.all as u64);
+            }
+        }
+        let all = || streets.iter().flat_map(|s| s.houses);
         let mut postcodes: Vec<&String> = all().filter_map(|h| h.house.postcode.as_ref()).collect();
         postcodes.sort();
         postcodes.dedup();

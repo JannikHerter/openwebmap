@@ -1474,7 +1474,8 @@ fn score(
     // (where each street's houses are another file read)
     if streets.len() > e.street_quota() {
         sort_by(&mut streets, |a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
-        streets.iter_mut().skip(e.street_quota()).for_each(|s| s.2.hn = false);
+        let far = streets.iter_mut().filter(|s| !e.is_at_hand(s.1));
+        far.skip(e.street_quota()).for_each(|s| s.2.hn = false);
     }
     let pre = streets.into_iter().chain(rest);
     let mut cands: Vec<Cand> = Vec::with_capacity(pre_n * 2);

@@ -23,6 +23,8 @@ pub fn tag_word(kv: &str) -> String {
 
 /// Steps of a sheet's box and of the lines between areas, in 1e-7° (the ranking's unit).
 const STEP: i64 = 1000;
+/// Steps of `Area::reach`: 0.001°, some 100 m.
+pub const REACH: i32 = 10_000;
 
 /// An area as the list of all of them knows it.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -35,12 +37,26 @@ pub struct Area {
     pub country: u16,
     /// there are others too
     pub border: bool,
+    /// how far its streets and their houses may be outside of `bounds`, on each side in `REACH`
+    pub reach: [u32; 4],
     /// its header, then the best known places (for one or two letters); the other blocks follow
     pub header: Link,
     pub top: Link,
 }
 
 impl Area {
+    /// The box with all its streets and their houses, in 1e-7°.
+    pub fn outer(&self) -> [i32; 4] {
+        let far = |i: usize| i32::try_from(self.reach[i] as i64 * REACH as i64).unwrap_or(i32::MAX);
+        let [w, s, e, n] = self.bounds;
+        [
+            w.saturating_sub(far(0)),
+            s.saturating_sub(far(1)),
+            e.saturating_add(far(2)),
+            n.saturating_add(far(3)),
+        ]
+    }
+
     /// Distance from a point to the area, in km.
     pub fn distance(&self, lon: f64, lat: f64) -> f64 {
         let [w, s, e, n] = self.bounds.map(crate::model::dec_coord);
@@ -77,11 +93,15 @@ pub fn areas(r: &mut Reader) -> Option<Vec<Area>> {
         }
         let places = r.varint()?.try_into().ok()?;
         let country = r.varint()?;
+        let mut reach = [0; 4];
+        for v in &mut reach {
+            *v = r.varint()?.try_into().ok()?;
+        }
         let header = Link { at, len: r.varint()?.try_into().ok()?, crc: r.u32()? };
         let top_at = at.checked_add(header.len as u64)?;
         let top = Link { at: top_at, len: r.varint()?.try_into().ok()?, crc: r.u32()? };
         let (country, border) = ((country >> 1).try_into().ok()?, country & 1 != 0);
-        out.push(Area { bounds, first_id: id, places, country, border, header, top });
+        out.push(Area { bounds, first_id: id, places, country, border, reach, header, top });
         id = id.checked_add(places)?;
         at = at.checked_add(r.varint()?)?;
     }
@@ -243,7 +263,8 @@ pub mod write {
 
     pub fn put_area(out: &mut Vec<u8>, a: &Area, bytes: u64) {
         out.push(0);
-        for v in [a.places, (a.country as u32) << 1 | a.border as u32, a.header.len] {
+        let [w, s, e, n] = a.reach;
+        for v in [a.places, (a.country as u32) << 1 | a.border as u32, w, s, e, n, a.header.len] {
             put_varint(out, v as u64);
         }
         out.extend_from_slice(&a.header.crc.to_le_bytes());
