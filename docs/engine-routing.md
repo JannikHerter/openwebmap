@@ -33,6 +33,7 @@ cd engine
 cargo build --release -p route-build
 target/release/route-build valhalla_tiles.tar 5.7,49.4,6.6,50.2 out --name try     # west,south,east,north
 target/release/route-ask out 6.13,49.61 5.98,49.49
+target/release/route-ask out --stdin < questions.jsonl                  # {"from":[6.13,49.61],"to":[5.98,49.49]} a line; answers as the apps get them
 target/release/route-ask out --routes 60 --truth                       # against a search over the whole graph
 target/release/route-ask out --routes 1000 --near 200 --truth          # destinations close to the start, often behind it on its road
 target/release/route-ask out --routes 100 --valhalla localhost:8002    # against a server with the same graph
