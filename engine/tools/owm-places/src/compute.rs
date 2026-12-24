@@ -4,7 +4,7 @@
 //! From OSM to a dump in one go, with the address rules of `owm-address`.
 
 use std::collections::HashMap;
-use std::io;
+use std::io::{self, BufRead};
 
 use owm_address::answer::{Kind as What, Rules};
 use owm_address::country::Role;
@@ -16,8 +16,9 @@ use owm_living::model::{Kind, ObjId, Pos, Relation, Tags};
 use serde_json::{Value, json};
 
 use crate::extract::{Region, joined, rings};
+use crate::importance::{self, Views};
 use crate::records::{Head, Parts, country};
-use crate::{importance, middle, tags};
+use crate::{middle, tags};
 
 fn spot(p: &Pos) -> Spot {
     let w = World::from(*p);
@@ -161,16 +162,20 @@ fn object_id(id: Id) -> (&'static str, i64) {
     }
 }
 
+/// What has to be known to write about an object.
+struct Knowledge<'a> {
+    evidence: Evidence,
+    rules: Rules,
+    /// the country of what lies in no country's border
+    home: &'a str,
+    by_id: HashMap<Id, &'a thing::Tags>,
+    views: Views,
+}
+
 /// The lines of an object: one for each of its main tags.
-fn records(
-    o: &Object,
-    evidence: &Evidence,
-    rules: &Rules,
-    home: &str,
-    by_id: &HashMap<Id, &thing::Tags>,
-) -> Vec<Value> {
-    let Some(answer) = evidence.ask(rules, &o.thing, home) else { return vec![] };
-    let parts = parts(&answer, o.thing.id, by_id);
+fn lines_of(o: &Object, know: &Knowledge) -> Vec<Value> {
+    let Some(answer) = know.evidence.ask(&know.rules, &o.thing, know.home) else { return vec![] };
+    let parts = parts(&answer, o.thing.id, &know.by_id);
     let mut rows: Vec<&tags::Row> = o.rows.iter().collect();
     rows.sort_by(|a, b| (&a.key, &a.value).cmp(&(&b.key, &b.value)));
     let line = |row| {
@@ -181,7 +186,7 @@ fn records(
             kind: word(answer.kind),
             country: &answer.country,
             postcode: answer.postcode.as_ref().map(|p| &*p.0),
-            importance: importance::of(word(answer.kind)),
+            importance: know.views.importance(word(answer.kind), o.thing.tags.get("wikidata")),
             center: o.center,
             bounds: o.bounds,
             parts: &parts,
@@ -206,7 +211,13 @@ fn countries(region: &Region) -> Value {
 }
 
 /// `home`: the country of what lies in no country's border. Empty if the extract has the border of its country.
-pub fn run(region: &Region, home: &str, mut each: impl FnMut(Value) -> io::Result<()>) -> io::Result<()> {
+/// `views`: QRank's lines.
+pub fn run(
+    region: &Region,
+    home: &str,
+    views: impl BufRead,
+    mut each: impl FnMut(Value) -> io::Result<()>,
+) -> io::Result<()> {
     let start = std::time::Instant::now();
     let (all, groups) = collect(region);
     let took = |what: &str| eprintln!("{:>7} ms: {what}", start.elapsed().as_millis());
@@ -216,17 +227,18 @@ pub fn run(region: &Region, home: &str, mut each: impl FnMut(Value) -> io::Resul
     took("evidence");
     each(json!({"type": "NominatimDumpFile", "content": {"version": "0.1.0", "generator": "owm-places"}}))?;
     each(countries(region))?;
-    let by_id: HashMap<Id, &thing::Tags> = all.iter().map(|o| (o.thing.id, &o.thing.tags)).collect();
-    let rules = Rules::default();
+    let items = all.iter().filter_map(|o| importance::first_item(o.thing.tags.get("wikidata")?));
+    let views = Views::read(items, views)?;
+    took("views");
+    let by_id = all.iter().map(|o| (o.thing.id, &o.thing.tags)).collect();
+    let know = Knowledge { evidence, rules: Rules::default(), home, by_id, views };
     let asked: Vec<&Object> = all.iter().filter(|o| !o.rows.is_empty()).collect();
     let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
     // some thousand at a time, so that they don't pile up; each thread's part is written in turn: always the same order
     for some in asked.chunks(4096 * cores) {
         let records = std::thread::scope(|threads| {
             let parts = some.chunks(some.len().div_ceil(cores)).map(|part| {
-                threads.spawn(|| {
-                    part.iter().flat_map(|o| records(o, &evidence, &rules, home, &by_id)).collect::<Vec<_>>()
-                })
+                threads.spawn(|| part.iter().flat_map(|o| lines_of(o, &know)).collect::<Vec<_>>())
             });
             let parts: Vec<_> = parts.collect();
             parts.into_iter().flat_map(|p| p.join().expect("a thread stopped")).collect::<Vec<_>>()

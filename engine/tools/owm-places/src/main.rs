@@ -17,7 +17,8 @@ use std::process::ExitCode;
 
 use serde_json::Value;
 
-const USAGE: &str = "owm-places compute <country> <dump.jsonl> <osm.pbf> [<changes.osc.gz> …]
+const USAGE: &str =
+    "owm-places compute [--views <qrank.csv>] <country> <dump.jsonl> <osm.pbf> [<changes.osc.gz> …]
 owm-places changes <dump before> <dump.jsonl> <changes.jsonl>
 owm-places score <our dump> <dump.jsonl> <differences.tsv>";
 
@@ -46,12 +47,17 @@ fn write(
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(|a| &**a).collect();
+    let (views, args) = match &args[..] {
+        ["compute", "--views", file, rest @ ..] => (*file, [&["compute"], rest].concat()),
+        all => ("/dev/null", all.to_vec()),
+    };
     let done = match &args[..] {
-        ["compute", home, out, pbf, changes @ ..] => {
+        ["compute", home, out, pbf, changes @ ..] => (|| {
             let changes: Vec<PathBuf> = changes.iter().map(PathBuf::from).collect();
-            let region = extract::Region::read(Path::new(pbf), &changes);
-            region.and_then(|r| write(out, |each| compute::run(&r, home, each)))
-        }
+            let region = extract::Region::read(Path::new(pbf), &changes)?;
+            let views = BufReader::with_capacity(1 << 20, File::open(views)?);
+            write(out, |each| compute::run(&region, home, views, each))
+        })(),
         ["changes", before, after, out] => (|| {
             let (mut old, mut new) = (changes::Sums::default(), changes::Sums::default());
             read(before, |l| Ok(old.add(&l)))?;
