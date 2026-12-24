@@ -2,14 +2,14 @@
 //! destination: the expected arrival with every vehicle one could sit in, where a missed change counts with its chance and with
 //! what is left then (Dibbelt, Strasser, Wagner: Delay-Robust Journeys in Timetable Networks with Minimum Expected Arrival Time).
 
-use crate::model::{Model, Seen, WEIGHTS, state, unseen};
+use crate::model::{Event, Model, Seen, WEIGHTS, event, state, unseen};
 use crate::world::{NEVER, World};
 
 const NO: u32 = u32::MAX;
 /// A train that leaves this long before one is there by the forecast is still looked at: it may be late.
 const MAYBE: i32 = 900;
 /// Connections are looked at until this long after the first possible arrival.
-pub const BEYOND: i32 = 3 * 3600;
+pub const BEYOND: i32 = 2 * 3600;
 /// Nothing found within that: counts as so much later than the end of the search.
 const LOST: f32 = 3600.0;
 /// Getting on once more has to win a minute.
@@ -28,6 +28,16 @@ pub struct Take {
     /// expected arrival at the destination
     pub value: f32,
     dist: u32,
+    departs: Event,
+    runs: f32,
+}
+
+#[derive(Clone, Copy)]
+struct Hop {
+    dep: i32,
+    call: u32,
+    trip: u32,
+    stop: u32,
 }
 
 /// Where the traveller is.
@@ -45,6 +55,8 @@ pub struct Scan<'a> {
     pub w: &'a World,
     info: Vec<Seen>,
     moved: Vec<bool>,
+    /// of each call, when nothing is known of the trip yet: arrival, departure
+    fresh: Vec<[Event; 2]>,
     touched: Vec<u32>,
     ends: Vec<i32>,
     ready: [Vec<i32>; 2],
@@ -54,6 +66,8 @@ pub struct Scan<'a> {
     trip_dist: Vec<u32>,
     takes: Vec<Vec<Take>>,
     used: Vec<u32>,
+    /// the timetable by departure, with all that is needed to pass over a connection side by side
+    main: Vec<Hop>,
     side: Vec<(i32, u32)>,
     line: Vec<(i32, u32)>,
     end_walk: Vec<i32>,
@@ -76,6 +90,16 @@ impl<'a> Scan<'a> {
             w,
             info: w.trips.iter().map(|t| unseen(t.class, w.calls[t.first as usize].dep)).collect(),
             moved: vec![false; trips],
+            fresh: w
+                .calls
+                .iter()
+                .zip(&w.trip_of)
+                .map(|(c, t)| {
+                    let trip = &w.trips[*t as usize];
+                    let s = unseen(trip.class, w.calls[trip.first as usize].dep);
+                    [event(s, c.arr, true), event(s, c.dep, false)]
+                })
+                .collect(),
             touched: Vec::new(),
             // (a trip that is over can't be boarded: skipping it tells nobody anything)
             ends: w.starts.iter().map(|t| w.calls_of(*t).iter().map(|c| if c.real_arr < NEVER { c.real_arr.max(c.arr) } else { c.arr }).max().unwrap_or(0)).collect(),
@@ -86,6 +110,7 @@ impl<'a> Scan<'a> {
             trip_dist: vec![NO; trips],
             takes: vec![Vec::new(); stops],
             used: Vec::new(),
+            main: w.order.iter().map(|c| Hop { dep: w.calls[*c as usize].dep, call: *c, trip: w.trip_of[*c as usize], stop: w.calls[*c as usize].stop }).collect(),
             side: Vec::new(),
             line: Vec::new(),
             end_walk: vec![NEVER; stops],
@@ -185,22 +210,31 @@ impl<'a> Scan<'a> {
         let beyond = if forward { 0 } else { BEYOND };
         let side = std::mem::take(&mut self.side);
         let mut side_at = 0;
-        let mut main = w.order[w.order.partition_point(|c| w.calls[*c as usize].dep < now)..].iter().copied();
-        let mut next = main.next();
+        let main = std::mem::take(&mut self.main);
+        let mut at = main.partition_point(|h| h.dep < now);
         loop {
-            let planned = next.map_or(NEVER, |c| w.calls[c as usize].dep);
+            // most connections leave from where one can't be yet
+            while let Some(h) = main.get(at) {
+                let (t, s) = (h.trip as usize, h.stop as usize);
+                if self.boarded[1][t] == NO && self.ready[1][s] > h.dep + maybe && h.dep <= self.best.saturating_add(beyond) && side.get(side_at).is_none_or(|x| x.0 > h.dep) {
+                    at += 1;
+                } else {
+                    break;
+                }
+            }
+            let planned = main.get(at).map_or(NEVER, |h| h.dep);
             let (dep, c) = match side.get(side_at) {
                 Some(s) if s.0 <= planned => {
                     side_at += 1;
                     *s
                 }
                 _ => {
-                    let Some(c) = next else { break };
-                    next = main.next();
-                    if self.moved[w.trip_of[c as usize] as usize] {
+                    let Some(h) = main.get(at) else { break };
+                    at += 1;
+                    if self.moved[h.trip as usize] {
                         continue;
                     }
-                    (planned, c)
+                    (planned, h.call)
                 }
             };
             if dep > self.best.saturating_add(beyond) {
@@ -209,6 +243,7 @@ impl<'a> Scan<'a> {
             self.forward(dep, c, now, maybe);
         }
         self.side = side;
+        self.main = main;
         self.looked += self.line.len() as u64;
         if !forward {
             self.backward(here, model, spread);
@@ -300,10 +335,10 @@ impl<'a> Scan<'a> {
             let trip = &w.trips[t as usize];
             let known = trip.cut && trip.told <= now;
             let (call, to) = (&w.calls[*c as usize], &w.calls[*c as usize + 1]);
-            let s = self.info[t as usize];
+            let (s, moved) = (self.info[t as usize], self.moved[t as usize]);
             let mut v = self.value[t as usize];
             if !(known && to.real_arr == NEVER) {
-                let (atoms, n) = model.atoms(s, to.arr, now);
+                let (atoms, n) = model.atoms(if moved { event(s, to.arr, true) } else { self.fresh[*c as usize + 1][0] }, now);
                 let weights: &[f32] = if n == 1 { &[1.0] } else { &WEIGHTS };
                 let mut off = f32::MAX;
                 let end = self.end_walk[to.stop as usize];
@@ -334,7 +369,10 @@ impl<'a> Scan<'a> {
                 self.stay[(*c - trip.first) as usize] = v;
             }
             if v < f32::MAX && !(known && call.real_dep == NEVER) {
-                let take = Take { leave: *dep - w.change[call.stop as usize], walk: 0, call: *c, value: v + BOARD, dist: self.trip_dist[t as usize] };
+                let take = Take { leave: *dep - w.change[call.stop as usize], walk: 0, call: *c, value: (v + BOARD).min(self.lost), dist: self.trip_dist[t as usize],
+                    departs: if moved { event(s, call.dep, false) } else { self.fresh[*c as usize][1] },
+                    runs: model.runs(trip.class, s),
+                };
                 self.offer(call.stop, take);
                 for (s, walk) in &w.walks[call.stop as usize] {
                     self.offer(*s, Take { leave: dep - walk, walk: *walk, ..take });
@@ -359,14 +397,11 @@ impl<'a> Scan<'a> {
     }
 
     /// The chance to catch `take` for somebody who arrived at `at`.
-    fn catch(&self, model: &Model, take: &Take, need: i32, now: i32) -> f32 {
-        let t = self.w.trip_of[take.call as usize];
-        let s = self.info[t as usize];
-        let planned = self.w.calls[take.call as usize].dep;
-        if planned + s.late + 2700 < need {
+    fn catch(model: &Model, take: &Take, need: i32, now: i32) -> f32 {
+        if take.departs.at + 2700 < need {
             return 0.0;
         }
-        model.later(s, planned, false, need, now) * model.runs(self.w.trips[t as usize].class, s)
+        model.later(take.departs, need, now) * take.runs
     }
 
     fn each(&self, model: &Model, stop: u32, atoms: &[i32], weights: &[f32], now: i32, mut f: impl FnMut(f32, &Take)) -> f32 {
@@ -376,7 +411,7 @@ impl<'a> Scan<'a> {
             let mut left = 1.0;
             for take in self.takes[stop as usize].iter().rev() {
                 let need = a + if take.walk == 0 { change } else { take.walk + model.buffer() };
-                let p = self.catch(model, take, need, now);
+                let p = Self::catch(model, take, need, now);
                 if p > 0.0 {
                     f(w * left * p, take);
                     left *= 1.0 - p;
@@ -395,8 +430,11 @@ impl<'a> Scan<'a> {
 
     /// Expected arrival of somebody who gets off at `stop` at one of the times `atoms`; MAX if it can't be less than `limit`.
     fn wait(&self, model: &Model, stop: u32, atoms: &[i32], weights: &[f32], now: i32, limit: f32) -> f32 {
-        if self.takes[stop as usize].last().is_none_or(|t| t.value >= limit) {
-            return f32::MAX;
+        let Some(first) = self.takes[stop as usize].last().filter(|t| t.value < limit) else { return f32::MAX };
+        // mostly there is no doubt
+        let need = atoms[atoms.len() - 1] + model.buffer() + if first.walk == 0 { self.w.change[stop as usize] } else { first.walk };
+        if Self::catch(model, first, need, now) > 0.995 {
+            return first.value;
         }
         let mut sum = 0.0;
         let none = self.each(model, stop, atoms, weights, now, |p, t| sum += p * t.value);
@@ -426,7 +464,7 @@ impl<'a> Scan<'a> {
     pub fn target(&self, here: Here, model: &Model) -> Option<(Take, f32)> {
         self.takes[here.stop as usize].iter().rev().find_map(|t| {
             let need = if t.walk == 0 { here.ready } else { here.now + t.walk };
-            let p = self.catch(model, t, need, here.now);
+            let p = Self::catch(model, t, need, here.now);
             (p >= if t.walk == 0 { 0.02 } else { 0.5 }).then_some((*t, p))
         })
     }

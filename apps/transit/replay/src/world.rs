@@ -305,25 +305,15 @@ impl World {
                 }
             }
         }
-        // the parts of one station that have numbers of their own: "Berlin Hbf", "Berlin Hbf (tief)"
+        // the parts of one station with numbers of their own ("Frankfurt (Main) Hbf", and its platforms underground) share the name
         if metres == 0.0 {
-            let mut same: HashMap<String, Vec<u32>> = HashMap::new();
-            for (i, n) in self.names.iter().enumerate() {
-                let base = n.split(" (").next().unwrap_or(n).trim_end_matches(" tief").trim_end_matches(" (S-Bahn)").to_string();
-                same.entry(base).or_default().push(i as u32);
+            let mut same: HashMap<&str, Vec<u32>> = HashMap::new();
+            for (i, n) in self.names.iter().enumerate().filter(|(_, n)| !n.is_empty()) {
+                same.entry(n).or_default().push(i as u32);
             }
-            // names like "Halle (Saale) Hbf" lose more than the part: only where a station has the bare name too
-            for (base, group) in same {
-                if group.len() < 2 || !group.iter().any(|i| self.names[*i as usize] == base) {
-                    continue;
-                }
-                let tail = |i: &u32| self.names[*i as usize][base.len()..].trim().to_string();
-                let part = |i: &&u32| matches!(tail(i).as_str(), "" | "(tief)" | "tief" | "(S-Bahn)" | "(S)" | "(oben)" | "(U)");
-                let group: Vec<u32> = group.iter().filter(part).copied().collect();
-                for a in &group {
-                    for b in group.iter().filter(|b| *b != a) {
-                        self.walks[*a as usize].push((*b, 360));
-                    }
+            for group in same.values() {
+                for a in group {
+                    self.walks[*a as usize].extend(group.iter().filter(|b| *b != a).map(|b| (*b, 360)));
                 }
             }
         }

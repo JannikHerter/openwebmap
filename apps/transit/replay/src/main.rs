@@ -120,11 +120,22 @@ fn main() {
                     loop {
                         let i = next.fetch_add(1, Ordering::Relaxed);
                         let Some(q) = q.get(i) else { break };
+                        let mut lap = (std::time::Instant::now(), 0, 0);
+                        let mut timed = |scan: &Scan, what: &str| {
+                            if std::env::var_os("LAPS").is_some() {
+                                eprintln!("{i} {what}: {} searches of {} in {:.2?}", scan.scans - lap.1, (scan.looked - lap.2) / (scan.scans - lap.1).max(1), lap.0.elapsed());
+                            }
+                            lap = (std::time::Instant::now(), scan.scans, scan.looked);
+                        };
                         let real = sure.first(q.from, q.start, q.to, true).map_or(30 * 3600, |r| r.0);
                         let today = ride::follow(&mut scan, q.from, q.start, q.to, &buffers[0]);
+                        timed(&scan, "today");
                         let live: Vec<_> = buffers.iter().map(|m| ride::adaptive(&mut scan, q.from, q.start, q.to, m, false)).collect();
+                        timed(&scan, "live and buffers");
                         let guessed = ride::adaptive(&mut scan, q.from, q.start, q.to, &guess, false);
+                        timed(&scan, "guess");
                         let strategy = ride::adaptive(&mut scan, q.from, q.start, q.to, &learned, true);
+                        timed(&scan, "strategy");
                         let mut row = format!("{name}\t{i}\t{}\t{}\t{}\t{}\t{}\t{real}\t{}", w.keys[q.from as usize], w.keys[q.to as usize], q.start, q.rides, q.planned, today.arrival);
                         for a in live.iter().map(|t| t.arrival).chain([guessed.arrival, strategy.arrival]).chain(strategy.by.iter().copied()) {
                             row += &format!("\t{a}");

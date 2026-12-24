@@ -4,8 +4,13 @@ use crate::model::Model;
 use crate::scan::{Here, Scan};
 use crate::world::{NEVER, World};
 
-/// How often somebody who waits looks at the news.
+/// How often somebody who waits looks at the news: every three minutes, less often while there is a lot of time.
 const LOOK: i32 = 180;
+fn look(wait: i32) -> i32 {
+    (wait / 3).clamp(LOOK, 900)
+}
+/// Aboard, every stop where getting off was an option, and the others after that long.
+const LOOK_ABOARD: i32 = 300;
 /// Not there by then: stays there.
 const GIVE_UP: i32 = 30 * 3600;
 
@@ -25,12 +30,12 @@ pub fn adaptive(s: &mut Scan, from: u32, start: i32, dest: u32, model: &Model, s
     let mut trace = Trace { arrival: GIVE_UP, ..Trace::default() };
     let mut here = Here { now: start, stop: from, ready: start, aboard: None };
     let walk_to = |a: u32, b: u32| if a == b { Some(0) } else { w.walks[a as usize].iter().find(|(o, _)| *o == b).map(|(_, t)| *t) };
-    'stops: for look in 0..600 {
+    'stops: for step in 0..600 {
         if here.now >= GIVE_UP {
             break;
         }
-        s.plan(here, dest, model, spread && look == 0, false);
-        if look == 0 && spread {
+        s.plan(here, dest, model, spread && step == 0, false);
+        if step == 0 && spread {
             trace.by = s.by(here, model, &[0.5, 0.8, 0.9, 0.95]);
         }
         let target = s.target(here, model);
@@ -48,15 +53,16 @@ pub fn adaptive(s: &mut Scan, from: u32, start: i32, dest: u32, model: &Model, s
             // no need to go yet: something better may turn up
             let go = take.leave - 120;
             if go > here.now {
-                here.now = go.min(here.now + LOOK);
+                here.now = go.min(here.now + look(go - here.now));
                 continue;
             }
             here = Here { now: here.now + take.walk, stop: w.calls[take.call as usize].stop, ready: here.now + take.walk, aboard: None };
             continue;
         }
         let leaves = w.calls[take.call as usize].real_dep;
-        if leaves > here.now + LOOK {
-            here.now += LOOK;
+        let pause = look(take.leave - here.now);
+        if leaves > here.now + pause {
+            here.now += pause;
             continue;
         }
         if leaves < here.ready {
@@ -88,7 +94,7 @@ pub fn adaptive(s: &mut Scan, from: u32, start: i32, dest: u32, model: &Model, s
             let at = Here { now, stop: call.stop, ready: now + w.change[call.stop as usize], aboard: Some(c) };
             let last = !(c + 1..end).any(|c| w.calls[c as usize].real_arr < NEVER);
             let i = (c - trip.first) as usize;
-            if !last && now - looked < 120 && off.as_ref().is_some_and(|o| !o[i]) {
+            if !last && now - looked < LOOK_ABOARD && off.as_ref().is_some_and(|o| !o[i]) {
                 continue;
             }
             let leave = last || {

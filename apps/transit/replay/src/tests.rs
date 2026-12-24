@@ -1,7 +1,7 @@
 //! Small random networks, compared with trying everything.
 
 use crate::Dice;
-use crate::model::{Model, WEIGHTS, unseen};
+use crate::model::{Model, WEIGHTS, event, unseen};
 use crate::ride;
 use crate::scan::{BEYOND, Here, Scan, Sure};
 use crate::world::{Call, NEVER, World};
@@ -147,7 +147,7 @@ impl Every<'_> {
         if let Some(v) = self.seen.get(&(stop, arrived + change)) {
             return *v;
         }
-        let mut best = self.lost;
+        let mut best = f32::MAX;
         let mut from = vec![(stop, arrived + change)];
         for (s, walk) in &self.w.walks[stop as usize] {
             from.push((*s, arrived + walk));
@@ -164,6 +164,8 @@ impl Every<'_> {
                 }
             }
         }
+        // nothing is worse than not getting there within the time looked at
+        best = best.min(self.lost);
         self.seen.insert((stop, arrived + change), best);
         best
     }
@@ -171,10 +173,10 @@ impl Every<'_> {
     fn aboard(&mut self, c: u32) -> f32 {
         let trip = self.w.trips[self.w.trip_of[c as usize] as usize];
         let to = self.w.calls[c as usize + 1];
-        let (atoms, n) = self.m.atoms(unseen(trip.class, self.w.calls[trip.first as usize].dep), to.arr, self.now);
+        let (atoms, n) = self.m.atoms(event(unseen(trip.class, self.w.calls[trip.first as usize].dep), to.arr, true), self.now);
         let change = self.w.change[to.stop as usize];
         let off: f32 = (0..n).map(|i| WEIGHTS[i] * self.at_stop(to.stop, atoms[i], change)).sum();
-        if c + 2 < trip.first + trip.calls { off.min(self.aboard(c + 1)) } else { off }
+        if c + 2 < trip.first + trip.calls && to.dep <= self.until { off.min(self.aboard(c + 1)) } else { off }
     }
 }
 

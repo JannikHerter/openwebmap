@@ -1,0 +1,63 @@
+name: Replay
+
+# Sends travellers through past days, once per way of planning (apps/transit/replay/README.md). Runs on pushes to its research
+# branch that change this file. Run number: 1.
+
+on:
+  push:
+    branches: [t3/moonshot-backup-plans]
+    paths: [.github/workflows/replay.yml]
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: replay
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # try-out days
+          - country: ch
+            data: 51596483976
+            places: days/gtfs
+            learn: days/2026-11-0[4-9].* days/2026-11-1?.* days/2026-11-2[0-2].*
+            test: days/2026-11-2[3-9].* days/2026-11-30.*
+            questions: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: replay-${{ matrix.country }}
+          path: days
+          run-id: ${{ matrix.data }}
+          github-token: ${{ github.token }}
+      - run: cargo build --release --manifest-path apps/transit/replay/Cargo.toml
+      - name: Learn
+        run: |
+          mkdir -p out
+          time apps/transit/replay/target/release/transit-replay learn out/${{ matrix.country }}.model ${{ matrix.country }} ${{ matrix.places }} ${{ matrix.learn }}
+      - name: Replay
+        run: |
+          time timeout 40m apps/transit/replay/target/release/transit-replay replay out/${{ matrix.country }}.model ${{ matrix.country }} \
+            ${{ matrix.places }} ${{ matrix.questions }} 1 ${{ matrix.test }} > out/${{ matrix.country }}.tsv || echo "stopped early"
+          python3 apps/transit/replay/score.py out/${{ matrix.country }}.tsv | tee "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: replay-result-${{ matrix.country }}
+          path: out
+          retention-days: 90

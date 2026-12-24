@@ -30,6 +30,17 @@ pub struct Seen {
     pub since: i32,
 }
 
+/// An arrival or departure to come: which curve it follows, and when it is as late as the vehicle is now.
+#[derive(Clone, Copy, Debug)]
+pub struct Event {
+    pub at: i32,
+    cell: u32,
+}
+
+pub fn event(s: Seen, planned: i32, arrival: bool) -> Event {
+    Event { at: planned + s.late, cell: cell(s.row, planned - s.since, arrival) as u32 }
+}
+
 pub fn unseen(class: u8, start: i32) -> Seen {
     Seen { row: (class as usize * STATES) as u16, late: 0, since: start }
 }
@@ -234,39 +245,43 @@ impl Model {
         }
     }
 
-    /// The chance that the event planned for `planned` happens at `y` or later; it hasn't by `now`.
+    /// The chance that the event happens at `y` or later; it hasn't by `now`.
     #[inline]
-    pub fn later(&self, s: Seen, planned: i32, arrival: bool, y: i32, now: i32) -> f32 {
+    pub fn later(&self, e: Event, y: i32, now: i32) -> f32 {
         if y <= now {
             return 1.0;
         }
         match self {
-            Model::Point { .. } => f32::from((planned + s.late).max(now) >= y),
+            Model::Point { .. } => f32::from(e.at.max(now) >= y),
             Model::Curves { tail, .. } => {
-                let row = &tail[cell(s.row, planned - s.since, arrival) * BINS..][..BINS];
+                let row = &tail[e.cell as usize * BINS..][..BINS];
                 let at = |y: i32| {
-                    let x = (y - planned - s.late - LOW) as f32 / STEP as f32 + 1.0;
+                    let x = (y - e.at - LOW) as f32 / STEP as f32 + 1.0;
                     if x <= 0.0 {
                         return 1.0;
                     }
                     let b = x as usize;
                     if b + 1 >= BINS { row[BINS - 1] * 0.5 } else { row[b] + (row[b + 1] - row[b]) * (x - b as f32) }
                 };
+                if e.at + LOW - STEP > now {
+                    return at(y);
+                }
                 let (p, all) = (at(y), at(now));
                 if all < 1e-4 { f32::from(y <= now + 60) } else { (p / all).min(1.0) }
             }
         }
     }
 
+    /// Likely times of an arrival, ascending.
     #[inline]
-    pub fn atoms(&self, s: Seen, planned: i32, now: i32) -> ([i32; ATOMS], usize) {
+    pub fn atoms(&self, e: Event, now: i32) -> ([i32; ATOMS], usize) {
         match self {
             Model::Point { .. } => {
                 let mut a = [0; ATOMS];
-                a[0] = (planned + s.late).max(now);
+                a[0] = e.at.max(now);
                 (a, 1)
             }
-            Model::Curves { atoms, .. } => (atoms[cell(s.row, planned - s.since, true)].map(|d| (planned + s.late + d).max(now)), ATOMS),
+            Model::Curves { atoms, .. } => (atoms[e.cell as usize].map(|d| (e.at + d).max(now)), ATOMS),
         }
     }
 
@@ -291,18 +306,18 @@ mod tests {
         let m = Model::guessed();
         let s = unseen(0, 0);
         for minutes in [1, 5, 10, 20] {
-            let p = m.later(s, 36_000, true, 36_000 + minutes * 60, 0);
+            let p = m.later(event(s, 36_000, true), 36_000 + minutes * 60, 0);
             let want = 0.65 * (-minutes as f32 / 12.0).exp();
             assert!((p - want).abs() < 0.02, "{minutes}: {p} {want}");
         }
-        assert_eq!(m.later(s, 36_000, false, 36_000, 0), 1.0);
-        assert!(m.later(s, 36_000, false, 36_060, 0) < 0.01);
+        assert_eq!(m.later(event(s, 36_000, false), 36_000, 0), 1.0);
+        assert!(m.later(event(s, 36_000, false), 36_060, 0) < 0.01);
     }
 
     #[test]
     fn atoms_have_the_mean_of_the_curve() {
         let m = Model::guessed();
-        let (a, n) = m.atoms(unseen(1, 0), 10_000, 0);
+        let (a, n) = m.atoms(event(unseen(1, 0), 10_000, true), 0);
         let mean: f32 = a[..n].iter().zip(WEIGHTS).map(|(a, w)| (*a - 10_000) as f32 * w).sum();
         // 0.35 * 5 minutes, and half a bin for what is on time
         assert!((mean - 105.0).abs() < 25.0, "{mean}");

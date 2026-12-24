@@ -14,13 +14,17 @@ import duckdb
 file, folder = sys.argv[1], Path(sys.argv[2])
 folder.mkdir(parents=True, exist_ok=True)
 db = duckdb.connect()
-db.execute("SET memory_limit='8GB'; SET preserve_insertion_order=false")
-# the ride's id ends with its start: -7874571842864554321-2611180600
+db.execute("SET threads=2; SET memory_limit='2GB'; SET preserve_insertion_order=false")
+# A stop's id is the ride's, its start and the stop's number: -5787702072789798988-2609302347-4. The type of a train is often its
+# operator ("HLB"): the line tells more ("RB75", "S9").
 db.execute(
     """
     CREATE TABLE calls AS
-    SELECT train_line_ride_id AS ride, left(split_part(train_line_ride_id, '-', -1), 6) AS day,
-      train_line_station_num AS num, eva, station_name AS name, train_type AS kind, train_number AS number,
+    SELECT regexp_replace(id, '-[0-9]+$', '') AS ride, regexp_extract(id, '-([0-9]{6})[0-9]{4}-[0-9]+$', 1) AS day,
+      train_line_station_num AS num, ltrim(eva, '0') AS eva, station_name AS name,
+      CASE WHEN regexp_matches(train_type, '^(ICE|IC|EC|ECE|TGV|RJ|RJX|NJ|EN|FLX|ES|EST|THA|WB|D|IRE|S)$') THEN train_type
+        WHEN regexp_matches(line_number, '^S ?[0-9]') THEN 'S'
+        WHEN regexp_matches(line_number, '^(RE|MEX|FEX|IRE|RRX)') OR train_type IN ('RE', 'MEX', 'FEX') THEN 'RE' ELSE 'RB' END AS kind, train_number AS number,
       coalesce(line_number, '') AS line, is_additional_stop AS added, is_replacement_train AS replacement,
       arrival_is_canceled AS no_arr, departure_is_canceled AS no_dep,
       arrival_planned_time AS pa, arrival_change_time AS aa, departure_planned_time AS pd, departure_change_time AS ad
