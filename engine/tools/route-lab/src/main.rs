@@ -142,7 +142,7 @@ fn main() {
     };
     let none = |_: u32| Live::Unknown;
     let ms = states.all_costs(&turns, &Car::default(), &none);
-    let usual = h.metric(&arcs, &tenths(ms.clone()));
+    let usual = h.metric(arcs.iter().copied(), tenths(ms.clone()));
     let l = Layout::new(&h, &usual, number("--cell", 2048) as u32, number("--kb", 32) as f32);
 
     // from junction to junction, as the yardstick
@@ -406,7 +406,10 @@ fn main() {
         let known = live.iter().filter(|x| **x != Live::Unknown).count();
         let closed = live.iter().filter(|x| **x == Live::Closed).count();
         println!("\nlive: {known} roads, {closed} of them closed");
-        let now = h.metric(&arcs, &tenths(states.all_costs(&turns, &Car::default(), &|r| live[r as usize])));
+        let now = h.metric(
+            arcs.iter().copied(),
+            tenths(states.all_costs(&turns, &Car::default(), &|r| live[r as usize])),
+        );
         l.changes(&h, &usual, &now);
     }
     for (name, car) in [
@@ -419,7 +422,7 @@ fn main() {
     .filter(|_| wanted("options"))
     {
         println!("\n{name}");
-        let m = h.metric(&arcs, &tenths(states.all_costs(&turns, &car, &none)));
+        let m = h.metric(arcs.iter().copied(), tenths(states.all_costs(&turns, &car, &none)));
         l.changes(&h, &usual, &m);
     }
     println!("peak {} MB", rss_mb());

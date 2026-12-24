@@ -224,7 +224,9 @@ impl Data {
         }
         let section = if up { "up" } else { "down" };
         let bytes = s.block(&self.tree, section, block.into())?.ok_or(Stop::Damaged)?;
-        let part = Part::from_bytes(&bytes).ok_or(Stop::Damaged)?;
+        // a block above has a lower number: otherwise the way up could go round in circles
+        let sound = |p: &Part| p.above.is_none_or(|a| a < block);
+        let part = Part::from_bytes(&bytes).filter(sound).ok_or(Stop::Damaged)?;
         Ok(keep(&self.parts, (up, block), part, &self.clock))
     }
 

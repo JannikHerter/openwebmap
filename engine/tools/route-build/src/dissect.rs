@@ -473,13 +473,13 @@ fn split(
 /// The order of a graph given as undirected edges: node → rank.
 pub fn nested_dissection(
     n: usize,
-    edges: impl Fn() -> Box<dyn Iterator<Item = (u32, u32)>>,
+    edges: Vec<(u32, u32)>,
     pos: &[(i32, i32)],
     threads: usize,
     dirs: usize,
 ) -> Vec<u32> {
     let mut first = vec![0u32; n + 1];
-    for (a, b) in edges() {
+    for &(a, b) in &edges {
         first[a as usize + 1] += 1;
         first[b as usize + 1] += 1;
     }
@@ -488,13 +488,13 @@ pub fn nested_dissection(
     }
     let mut at = first.clone();
     let mut head = vec![0u32; first[n] as usize];
-    for (a, b) in edges() {
+    for &(a, b) in &edges {
         head[at[a as usize] as usize] = b;
         at[a as usize] += 1;
         head[at[b as usize] as usize] = a;
         at[b as usize] += 1;
     }
-    drop(at);
+    drop((at, edges));
     // 1. leaves, again and again; then 2. degree-2 nodes, chain by chain, their middles last
     let mut deg: Vec<u32> = (0..n).map(|v| first[v + 1] - first[v]).collect();
     let mut rank = vec![u32::MAX; n];

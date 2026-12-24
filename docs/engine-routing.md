@@ -20,14 +20,16 @@ that drives 140 km/h at most: a top speed below 100 km/h is refused, because the
 
 1. Snap both ends. A list by map cell says which blocks a route from there needs, so they are loaded together. Within 5 m of a junction, or where the nearest point is one,
    the route can begin or end on each of its roads, as with Valhalla.
-2. Search around both ends up to the hierarchy, then climb it from both sides.
+2. Search around both ends up to the hierarchy, then climb it from both sides. A short trip stops early: it reads the search blocks up to the lowest one above both ends and three
+   more. Every way over the blocks left out has to go up into them and come down again. If the cheapest way up plus the cheapest way down costs at least as much as the best way
+   found, they can't matter. Otherwise the search reads more of them.
 3. The hierarchy names the blocks of the graph the best way passes.
 4. Search exactly in those blocks. That gives the roads and the line.
 
 **Fast roads.** In the middle of a long route almost no road matters: long ways use one in fifteen. So a hierarchy's shortcut says whether it begins high up (at least 65,536 states
 below its lower end, `--fast`). All turns behind such shortcuts are in the sections `fast` and `fast-shapes`, by block of the graph, with their costs worked out. In the middle the last
-search reads only these, near the ends whole blocks, and where the way changes from one to the other both. The route is the same one as from whole blocks. With a wish
-to avoid something it reads whole blocks everywhere, because the fast roads are those of the usual car.
+search reads only these, near the ends whole blocks, and where the way changes from one to the other both. The route is the same one as from whole blocks. A lower
+top speed counts there too, but only the usual car's fast roads are compared. With a wish to avoid something it reads whole blocks everywhere.
 
 ## Files
 
