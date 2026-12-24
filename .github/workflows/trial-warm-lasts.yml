@@ -68,7 +68,7 @@ jobs:
         run: |
           printf 'FROM %s\nUSER root\nCOPY warm-up.py start.sh /usr/local/bin/\nENTRYPOINT ["/usr/local/bin/start.sh"]\nCMD ["build_tiles"]\n' "$OWM_IMAGES/valhalla:$OWM_VERSION" |
             docker build -q -t "$OWM_IMAGES/valhalla:$OWM_VERSION" -f - infra/valhalla
-          export RATES=5 SECONDS_PER_RATE=900 TRIPS=3000 COUNTRIES=all
+          export RATES=1 SECONDS_PER_RATE=1200 TRIPS=2000 COUNTRIES=all
           for on in 1 0; do
             export VALHALLA_WARM_UP=$on
             sudo rm -f data/tiles/basemap.pmtiles
