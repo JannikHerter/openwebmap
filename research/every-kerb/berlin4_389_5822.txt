@@ -1,0 +1,6 @@
+389_5822 9072935 ground points
+0 cm: 0 kerbs, free 0, step 0; measured 0, height 5/50/95 % 
+3 cm: 351 kerbs, free 56, step 17; measured 338, height 5/50/95 % [-2.8  3.   6.5]
+over 3 cm: 417 kerbs, free 20, step 149; measured 333, height 5/50/95 % [-5.7  7.9 16.5]
+said free: 76, wrong 20 = 26.3% (95 %: 16.9% to 37.7%)
+said step: 166, wrong 17 = 10.2% (95 %: 6.1% to 15.9%)

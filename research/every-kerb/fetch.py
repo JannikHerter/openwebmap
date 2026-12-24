@@ -29,7 +29,7 @@ if __name__=='__main__':
     for s in sys.argv[1:]:
         for e in json.load(open(s)): by[(int(e['xy'][0]//1000)*1000,int(e['xy'][1]//1000)*1000,e['jaar'])].append(e)
     t0=time.time(); n=0; bad=collections.Counter()
-    with ProcessPoolExecutor(6) as ex:
+    with ProcessPoolExecutor(4) as ex:
         for k,(a,b) in enumerate(ex.map(tile,sorted(by.items()))):
             n+=a; bad[b]+=bool(b)
             if k%100==0: print(k,'of',len(by),'tiles',n,'kerbs',round(time.time()-t0),'s',flush=True)

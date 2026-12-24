@@ -30,7 +30,7 @@ for x in L['bd_bordstein']:
     if w is None or w.is_empty: continue
     o=dict(bor=x['properties']['bor'],xy=[p.x+O[0],p.y+O[1]],dist=0,at=at,len=l.length); rr=edge(T,P,l,w,around=at,reach=4)
     if len(rr): g=guard(T,P,l,w,at); o['guard']=g[0] if g else None; o['rows']=np.round(rr,4).tolist()
-    o['free']=free(o); o['step']='rows' in o and step(o); R.append(o)
+    o['free']=bool(free(o)); o['step']=bool('rows' in o and step(o)); R.append(o)
 json.dump(R,open(f'berlin4_{name}.json','w')); print(name,len(P),'ground points')
 for b,n in((3,'0 cm'),(2,'3 cm'),(1,'over 3 cm')):
     k=[r for r in R if r['bor']==b]; h=[np.median([q[3] for q in r['rows'] if abs(q[0]-r['at'])<=.51])*100 for r in k if 'rows' in r]; h=[v for v in h if v==v]
