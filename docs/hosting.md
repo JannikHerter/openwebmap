@@ -906,16 +906,18 @@ box: fetch, check, swap  ◄──https──┘
 
 The checkout on the box must know the countries (`regions.sh`): deploy first, then update.
 
-**Before each update: make room.** The copies kept for a way back from the last one (`data/keep`) are as large as
-the live data they came from. Once the new data has proven itself for some days, delete them, and look at the disk:
+**Before each update: make room,** also when the timer starts it. The update itself keeps no copies, but a switch
+by hand does: `data/keep` ([step 0](rollout-europe.md#step-0-keep-a-way-back)) becomes as large as the data that was live before.
+Once the new data has proven itself for some days, delete it (not while it is the only copy from before 2026-12-23), and
+look at the disk:
 
 ```bash
 rm -rf data/keep
-df -h data    # the 48 countries need 110 GB free with a plain graph (PACK_GRAPH=0), 85 with a packed one
+df -h data    # with the 48 countries in service: 110 GB free for a plain graph (PACK_GRAPH=0), 90 for a packed one
 ```
 
-With less, the update stops at the part that doesn't fit, before its download, and the live data stays
-([what each step needs](#disk-during-an-update)).
+With less, the update stops at the part that doesn't fit, before its download: this part and the later ones stay
+as they were, those swapped in before it are new ([what each step needs](#disk-during-an-update)).
 
 **Interrupted?** Start the unit again: finished parts are kept, the one it was at is downloaded
 again unless it was complete, and a swap that was cut before its health check is taken back and

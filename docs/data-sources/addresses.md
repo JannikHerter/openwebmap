@@ -262,8 +262,8 @@ runner downloaded all three files from 23:33 to 23:41. Two other builds and nine
 it too. So the "Region data" workflow asks for the registers in a job
 of its own (`registers`), and for those still missing at its end once more on another runner
 (`registers-again`), while the map's layers are built. If that one gets no answer either, the job fails;
-"Re-run failed jobs" then repeats only it and what waits for it. (A German state isn't asked for again: Overture's
-copy has taken its place by then. That happened to Baden-Württemberg's in another build.)
+"Re-run failed jobs" then repeats only it and what waits for it. (A German state that doesn't answer isn't asked for again: Overture's
+copy has taken its place by then, if that can be had. That happened to Baden-Württemberg's in another build.)
 
 **Belgium doesn't come from Overture,** although Overture has the same three registers (CC BY 4.0). Its rows don't
 have the registers' `status`, so in Flanders houses that are gone or only planned can't be told from

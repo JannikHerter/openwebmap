@@ -15,7 +15,7 @@
 # (default 30; the German states publish quarterly, BOSA and Luxembourg weekly) is kept. A
 # source that fails keeps its previous conversion (with a warning), so one publisher's portal
 # being down doesn't stop the import. A source that fails and has no previous conversion is tried
-# twice more after all the others, with ADDRESSES_RETRY_WAIT_S (default 300) in between (on
+# twice more after all the others (ADDRESSES_ROUNDS, default 3), with ADDRESSES_RETRY_WAIT_S (default 300) in between (on
 # 2026-12-23 two minutes without an answer from one portal cost a build its hour). A German
 # state's register that still can't be downloaded then comes from Overture, whose addresses are
 # copies of the same registers: North Rhine-Westphalia's portal doesn't answer GitHub's runners at
@@ -277,7 +277,7 @@ for s in "${SOURCES[@]}"; do
     missing+=("$s")
   fi
 done
-for again in 1 2; do
+for ((again = 1; again < ${ADDRESSES_ROUNDS:-3}; again++)); do
   ((${#missing[@]} > 0)) || break
   log "trying again in ${ADDRESSES_RETRY_WAIT_S:-300} s: ${missing[*]%%|*}"
   sleep "${ADDRESSES_RETRY_WAIT_S:-300}"

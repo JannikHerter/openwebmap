@@ -417,13 +417,19 @@ jobs:
         timeout-minutes: 105
         env:
           ADDRESSES_ALLOW_MISSING: 1
-        run: scripts/ci/measure.sh "address registers" scripts/data/download-addresses.sh
+          # (a portal that stalls takes minutes per file: its next try is the second runner's)
+          ADDRESSES_ROUNDS: 2
+        run: |
+          scripts/ci/measure.sh "address registers" scripts/data/download-addresses.sh
+          # (never an empty artifact: "search" fails without it)
+          mkdir -p data/addresses/jsonl
+          ls data/addresses/jsonl | tee data/addresses/jsonl/registers.txt
       - uses: actions/upload-artifact@v7
         with:
           name: registers
           path: data/addresses/jsonl
           compression-level: 1 # (3.9 GB of text for 48 countries, 1.5 so)
-          if-no-files-found: ignore # (none answered)
+          if-no-files-found: error
           retention-days: 3
 
   registers-again:
@@ -458,8 +464,8 @@ jobs:
     # Never without the registers: "registers-again" may only be skipped when nothing was missing. The
     # results by name, because a job that ran out of time is "cancelled", which failure() doesn't see.
     if: >-
-      ${{ !cancelled() && contains(fromJSON(needs.plan.outputs.parts), 'search')
-      && needs.layer.result == 'success' && needs.registers.result == 'success'
+      ${{ !cancelled() && needs.layer.result == 'success'
+      && contains(fromJSON(needs.plan.outputs.parts), 'search') && needs.registers.result == 'success'
       && (needs.registers-again.result == 'success'
       || (needs.registers-again.result == 'skipped' && needs.registers.outputs.missing == '')) }}
     runs-on: ubuntu-latest
@@ -476,11 +482,16 @@ jobs:
         with:
           name: layer-places
           path: data
+      # (by name: a pattern that finds nothing isn't an error, and it finds an earlier attempt's too)
       - uses: actions/download-artifact@v8
         with:
-          pattern: registers*
+          name: registers
           path: data/addresses/jsonl
-          merge-multiple: true
+      - if: needs.registers-again.result == 'success'
+        uses: actions/download-artifact@v8
+        with:
+          name: registers-again
+          path: data/addresses/jsonl
       - env:
           GEOCODER_IMAGE: ${{ inputs.geocoder_image }}
           HEALTH: ${{ github.event_name == 'pull_request' && 'Luxembourg|lat=49.611&lon=6.13' || inputs.health }}
