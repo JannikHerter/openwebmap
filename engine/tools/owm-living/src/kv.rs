@@ -113,20 +113,24 @@ fn broken(what: &str) -> io::Error {
 }
 
 impl Kv {
-    /// Opens the store in `dir`, an empty one if there is none.
-    pub fn open(dir: &Path) -> io::Result<Kv> {
-        fs::create_dir_all(dir)?;
-        let mut manifest = read_manifest(dir)?;
+    /// Opens the store in `path`, an empty one if there is none.
+    pub fn open(path: &Path) -> io::Result<Kv> {
+        fs::create_dir_all(path)?;
+        let mut last = None;
         loop {
-            match Kv::from_manifest(dir, manifest.clone()) {
-                // a writer put the packs together after we read which ones there are
+            // `path` can be a link that leads to another store the next moment (`follow.rs`): stay with one
+            let dir = fs::canonicalize(path)?;
+            let manifest = read_manifest(&dir)?;
+            match Kv::from_manifest(&dir, manifest.clone()) {
+                // a writer put the packs together after we read which ones there are, or the store is gone
                 Err(e) if e.kind() == io::ErrorKind::NotFound => {
-                    let now = read_manifest(dir)?;
-                    if now == manifest {
+                    let now = Some((dir, manifest));
+                    if now == last {
                         return Err(e);
                     }
-                    manifest = now;
+                    last = now;
                 }
+                Ok(kv) if kv.manifest.is_empty() && !dir.exists() => {}
                 other => return other,
             }
         }
@@ -372,6 +376,11 @@ impl PackWriter {
     fn create(dir: &Path, next: &mut u64) -> io::Result<PackWriter> {
         let name = format!("{next:08}.pack");
         *next += 1;
+        // one of that name can be left from a crash, and it can be another store's too (`fork`): not into it
+        match fs::remove_file(dir.join(&name)) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+            _ => {}
+        }
         let file = BufWriter::with_capacity(1 << 20, File::create(dir.join(&name))?);
         Ok(PackWriter { name, file, blocks: Vec::new(), size: 0 })
     }

@@ -7,7 +7,7 @@
 
 use std::collections::BTreeSet;
 use std::fs;
-use std::io;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use crate::apply::apply;
@@ -147,6 +147,7 @@ pub struct Follow<'a> {
 impl Follow<'_> {
     /// Takes the region's new days, if there are any, and starts the live store again from there.
     pub fn days(&self) -> io::Result<()> {
+        let _alone = self.lock()?;
         let mut base = Store::open(&self.dir.join("base"))?;
         if base.kv.keys().is_empty() {
             return Err(broken(format!("{} has no base store: build it first", self.dir.display())));
@@ -172,12 +173,19 @@ impl Follow<'_> {
         remove(&new)?;
         let mut live = Store { kv: base.kv.fork(&new, from)? };
         self.catch_up(&mut live, self.newest()?.sequence)?;
-        self.switch(&name, &live)?;
+        // the one before stays open, wherever `live` leads
+        let link = self.dir.join("live");
+        let old = link.exists().then(|| Store::open(&link));
+        self.switch(&name)?;
+        if let Some(Err(e)) = old.map(|old| self.say_how_wrong(old?, &live)) {
+            (self.say)(format!("{name}: not compared with the one before: {e}"));
+        }
         self.tidy(&name, from)
     }
 
     /// Takes the planet's new minutes into the live store. Gives what it has now.
     pub fn minutes(&self) -> io::Result<State> {
+        let _alone = self.lock()?;
         let live = self.dir.join("live");
         if !live.exists() {
             return Err(broken("there is no live store yet: the region's days come first".to_owned()));
@@ -185,6 +193,15 @@ impl Follow<'_> {
         let newest = self.newest()?;
         self.catch_up(&mut Store::open(&live)?, newest.sequence)?;
         Ok(newest)
+    }
+
+    /// Two of these programs would take each other's files away.
+    fn lock(&self) -> io::Result<fs::File> {
+        let lock = fs::File::create(self.dir.join("lock"))?;
+        let busy =
+            |_| io::Error::new(io::ErrorKind::ResourceBusy, "another program follows OSM in this folder");
+        lock.try_lock().map_err(busy)?;
+        Ok(lock)
     }
 
     fn newest(&self) -> io::Result<State> {
@@ -210,8 +227,13 @@ impl Follow<'_> {
         let file = dir.join(format!("{sequence:09}.osc.gz"));
         if !file.exists() {
             fs::create_dir_all(&dir)?;
+            let data = self.source.get(&numbered(self.minutely, sequence, "osc.gz"))?;
+            // what is kept isn't asked for again: it has to be whole, and on the disk before it gets its name
+            osc::parse(&crate::blocks::gunzip(&data)?)?;
             let part = dir.join("part");
-            fs::write(&part, self.source.get(&numbered(self.minutely, sequence, "osc.gz"))?)?;
+            let mut to = fs::File::create(&part)?;
+            to.write_all(&data)?;
+            to.sync_all()?;
             fs::rename(part, &file)?;
         }
         Ok(file)
@@ -241,20 +263,27 @@ impl Follow<'_> {
         Ok(before)
     }
 
-    /// Readers find the new store under `live` from here on. Says how far the old one was off.
-    fn switch(&self, name: &str, new: &Store) -> io::Result<()> {
-        let link = self.dir.join("live");
-        if link.exists() {
-            let mut old = Store::open(&link)?;
-            self.catch_up(&mut old, new.kv.sequence)?;
-            let different = compare(&old, new)?.different;
-            let tiles = different.iter().filter(|k| k.0 == Section::Tiles).count();
-            (self.say)(format!("{name}: {} blocks were not right before, {tiles} tiles", different.len()));
-        }
+    /// Readers find the new store under `live` from here on.
+    fn switch(&self, name: &str) -> io::Result<()> {
         let part = self.dir.join("live.new");
         let _ = fs::remove_file(&part);
         std::os::unix::fs::symlink(name, &part)?;
-        fs::rename(part, link)
+        fs::rename(part, self.dir.join("live"))
+    }
+
+    /// How much the minutes got wrong since the day before. Only for the log: nothing is downloaded for it, and the
+    /// old store may be broken.
+    fn say_how_wrong(&self, mut old: Store, new: &Store) -> io::Result<()> {
+        let missing = old.kv.sequence + 1..=new.kv.sequence;
+        let there = |n| self.dir.join("minutes").join(format!("{n:09}.osc.gz")).exists();
+        if old.kv.sequence > new.kv.sequence || !missing.clone().all(there) {
+            return Err(broken(format!("it is at minute {}", old.kv.sequence)));
+        }
+        self.catch_up(&mut old, new.kv.sequence)?;
+        let different = compare(&old, new)?.different;
+        let tiles = different.iter().filter(|k| k.0 == Section::Tiles).count();
+        (self.say)(format!("{} blocks were not right before, {tiles} tiles", different.len()));
+        Ok(())
     }
 
     fn tidy(&self, live: &str, from: u64) -> io::Result<()> {
