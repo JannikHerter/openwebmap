@@ -42,6 +42,7 @@ pub struct Area {
     pub id: Id,
     outline: Outline,
     bounds: Bounds,
+    pub middle: Spot,
     pub level: u8,
     pub name: Option<Word>,
     /// The value of a postcode's area.
@@ -390,6 +391,10 @@ impl Evidence {
         }
     }
 
+    pub fn settlement(&self, id: Id) -> Option<&Settlement> {
+        self.settlements.binary_search_by_key(&id, |s| s.id).ok().map(|n| &self.settlements[n])
+    }
+
     /// The numbers of the borders around a point, the largest first.
     fn areas_at(&self, p: Spot) -> Vec<u32> {
         if let Some(known) = self.squares.get(&square(p)) {
@@ -422,6 +427,7 @@ impl Evidence {
     fn add_area(&mut self, t: &Thing) {
         let Shape::Area(rings) = &t.shape else { return };
         let Some(bounds) = Bounds::of(rings.iter().flatten()) else { return };
+        let Some(middle) = middle(&t.shape) else { return };
         let postal = t.tags.get("boundary") == Some("postal_code");
         let level = t.tags.get("admin_level").and_then(|l| l.parse().ok()).unwrap_or(0);
         if !postal && !(2..=11).contains(&level) {
@@ -440,6 +446,7 @@ impl Evidence {
             id: t.id,
             outline: Outline::new(rings),
             bounds,
+            middle,
             level: if postal { 0 } else { level },
             postcode,
             keys,

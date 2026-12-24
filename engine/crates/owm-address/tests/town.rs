@@ -363,3 +363,52 @@ fn beside_a_hamlet_the_village_is_named_too_but_not_beside_a_suburb() {
     // the hamlet that the section is called after
     assert!(has_village("Weiler", ""));
 }
+
+#[test]
+fn a_border_and_the_settlement_it_is_named_after_are_one_place() {
+    let border = |id: i64, half: f64, level: u8, name: &str| {
+        let what = format!("boundary=administrative, admin_level={level}, name={name}");
+        area(Id::Relation(id), (-half, -half), (half, half), &what)
+    };
+    let town = [
+        border(1, 6000.0, 8, "Rombach"),
+        border(2, 2000.0, 9, "Rombach"),
+        border(3, 1000.0, 10, "Arsdorf"),
+        point(1, (1500.0, 0.0), "place=town, name=Rombach"),
+        point(2, (100.0, 0.0), "place=village, name=Arsdorf"),
+        // namesakes: a smaller one, and one outside
+        point(3, (200.0, 0.0), "place=hamlet, name=Arsdorf"),
+        point(4, (6500.0, 0.0), "place=city, name=Rombach"),
+    ];
+    let twins = |country: &str, n: usize| {
+        let answer = ask(country, &town, &[], &town[n]);
+        (answer.same_as, answer.seat, answer.kind)
+    };
+    let (relation, node) = (|n| Some(Id::Relation(n)), |n| Some(Id::Node(n)));
+    assert_eq!(twins("at", 0), (None, node(1), Kind::City));
+    assert_eq!(twins("at", 1), (relation(1), node(1), Kind::City));
+    assert_eq!(twins("at", 2), (None, node(2), Kind::District));
+    assert_eq!(twins("at", 3).0, relation(1));
+    assert_eq!(twins("at", 4).0, relation(3));
+    assert_eq!([twins("at", 5).0, twins("at", 6).0], [None, None]);
+    // a level that nobody writes in an address is the border of a village too
+    assert_eq!((twins("lu", 2), twins("lu", 4).0), ((None, node(2), Kind::District), relation(3)));
+
+    let line = Thing { shape: Shape::Lines(vec![vec![at(0.0, 0.0), at(50.0, 0.0)]]), ..town[0].clone() };
+    assert_eq!(ask("at", &[], &[], &line).kind, Kind::Other);
+}
+
+#[test]
+fn a_city_that_is_a_state_is_one_place_and_a_county_of_its_name_is_another() {
+    let city = |level: u8, below: &[Thing]| {
+        let what = format!("boundary=administrative, admin_level={level}, name=Berlin");
+        let state = area(Id::Relation(1), (-9000.0, -9000.0), (9000.0, 9000.0), &what);
+        let node = point(1, (3000.0, 0.0), "place=city, name=Berlin");
+        let things = [below, &[state.clone(), node.clone()]].concat();
+        (ask("de", &things, &[], &state).kind, ask("de", &things, &[], &node).same_as)
+    };
+    assert_eq!(city(4, &[]), (Kind::City, Some(Id::Relation(1))));
+    let what = "boundary=administrative, admin_level=8, name=Berlin";
+    let municipality = area(Id::Relation(2), (-4000.0, -4000.0), (4000.0, 4000.0), what);
+    assert_eq!(city(6, &[municipality]), (Kind::County, Some(Id::Relation(2))));
+}

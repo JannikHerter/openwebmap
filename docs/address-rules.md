@@ -133,6 +133,23 @@ same street say, what most of the 5 nearest say, the section, the nearest villag
 Only a house has a street from the houses and roads around it; a village or a forest isn't on a street. A city, county or state has a
 postcode only if it says so itself, because the one at its centre isn't the only one.
 
+### One place, twice on the map
+
+A town is in OSM as a point and as a border, a merged village often as a border in a border. Who searches for it wants it once. So an
+answer can say `same_as`: the object that is the same place and has the row. A border says with `seat` which settlement it is the
+border of: that one knows what kind of place it is and where its centre is. The row takes the higher importance of the two, because the link to
+Wikidata can be on either.
+
+| Rule | Source | Evidence |
+|---|---|---|
+| a border and a settlement are one place if both show the same name and the settlement is inside the border, at most 7.5 km from its middle; of several the largest | data: 780 borders in Liège, Namur, Brussels, Prague and Vysočina that OSM links to a point of the same name ([roles](https://wiki.openstreetmap.org/wiki/Relation:boundary#Relation_members) `label` and `admin_centre`) | the same point for all but 5: none for 4, another for 1 (Hastière, which has two villages) |
+| only a municipality, what is inside one, or a city that is a state or county itself | names | Namur is a town, a municipality and a province. The province is another place |
+| a border inside a larger one of the same name is that one | names | Prague's cadastral areas, Belgium's former municipalities |
+| the row is the border's: only it has an extent, for the map to zoom to | experiment | the 137 points in Luxembourg that this leaves out are those that Photon's dump leaves out as well. In Czechia the dump has both for every third pair |
+| one line of a border ("France - Luxembourg") is no place | wiki, [Tag:boundary=administrative](https://wiki.openstreetmap.org/wiki/Tag:boundary%3Dadministrative) | |
+
+7.5 km is half of the 15 km that a settlement is felt: two that could be the one of a border then always know of each other, also when a country is computed in pieces.
+
 ### Borders
 
 Which `admin_level` is a state, county, municipality or part of one is a table for 46 countries in `country.rs`, from the wiki's

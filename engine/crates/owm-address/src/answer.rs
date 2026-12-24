@@ -8,7 +8,7 @@ use crate::evidence::{
 };
 use crate::geo::{Bounds, Spot, distance2, inside, is_left, lines_distance2, metres_per_unit, units};
 use crate::names::{alike, key};
-use crate::reach::{ALONG, CITY, FAR};
+use crate::reach::{ALONG, CITY, FAR, SEAT};
 use crate::thing::{Id, Shape, Tags, Thing, uses};
 
 /// Something with a name: the object that carries it, or only the text somebody wrote.
@@ -55,6 +55,11 @@ pub struct Answer {
     pub town: Option<(Named, Why)>,
     /// The larger and smaller places around it, large to small.
     pub parts: Vec<(Role, Named)>,
+    /// The object is on the map twice, as a town's point and as its border say, and this is the other one. Where every place is
+    /// wanted once, as in a search, that one is enough.
+    pub same_as: Option<Id>,
+    /// Of a border: the settlement it is the border of, which says what kind of place this is and where its centre is.
+    pub seat: Option<Id>,
 }
 
 /// Distances in metres that the rules use. Where each comes from: `docs/address-rules.md`.
@@ -217,6 +222,7 @@ impl Evidence {
         let part = case.part(&street_keys);
         case.places(&mut answer, town, part, &parts);
         answer.numbers = numbers(&thing.tags);
+        (answer.same_as, answer.seat) = case.twins(&around);
         answer.kind = case.kind(&answer, &parts);
         if answer.numbers.is_empty() && answer.kind == Kind::House {
             let house = case.house_around(&street_keys).and_then(|w| w.number);
@@ -645,9 +651,18 @@ impl<'a> Case<'a> {
         if self.is_road {
             return Kind::Street;
         }
-        if let Some(level) =
-            tags.get("admin_level").filter(|_| tags.get("boundary") == Some("administrative"))
-        {
+        // (one line of a border, "France - Luxembourg", isn't a country)
+        let is_border =
+            tags.get("boundary") == Some("administrative") && matches!(self.thing.shape, Shape::Area(_));
+        if let Some(level) = tags.get("admin_level").filter(|_| is_border) {
+            let seat = answer.seat.and_then(|id| self.e.settlement(id)).map(|s| s.size);
+            let is_municipality = self.municipality.is_some_and(|a| a.id == self.thing.id);
+            match seat {
+                Some(size) if size <= Size::Town || is_municipality => return Kind::City,
+                Some(Size::Neighbourhood) => return Kind::Locality,
+                Some(_) => return Kind::District,
+                None => {}
+            }
             return match level.parse().ok().and_then(|l| country::role(&self.country, l)) {
                 Some(Role::Country) => Kind::Country,
                 Some(Role::State) => Kind::State,
@@ -696,6 +711,38 @@ impl<'a> Case<'a> {
             }
             _ => Kind::House,
         }
+    }
+
+    /// The object that is the same place as this one, and the settlement that this border is the border of.
+    fn twins(&self, around: &[&'a Area]) -> (Option<Id>, Option<Id>) {
+        let is_border = |a: &Area| {
+            let local = a.postcode.is_none() && country::is_local(&self.country, a.level);
+            local || self.municipality.is_some_and(|m| m.id == a.id)
+        };
+        // (largest first)
+        let mut borders = around.iter().filter(|a| is_border(a));
+        if let Some(own) = borders.clone().find(|a| a.id == self.thing.id) {
+            let same = |a: &&&Area| a.level < own.level && a.shown.iter().any(|k| own.shown.contains(k));
+            return (borders.find(same).map(|a| a.id), self.seat_of(own).map(|s| s.id));
+        }
+        if self.e.settlement(self.thing.id).is_none() {
+            return (None, None);
+        }
+        (borders.find(|a| self.seat_of(a).is_some_and(|s| s.id == self.thing.id)).map(|a| a.id), None)
+    }
+
+    /// The settlement that is the same place as a border: it shows the same name and is near the middle. Whoever asks
+    /// gets the same.
+    fn seat_of(&self, area: &Area) -> Option<&'a Settlement> {
+        let reach = units(area.middle, SEAT).powi(2);
+        let named = area.shown.iter().filter_map(|k| self.e.by_name.get(k)).flatten();
+        let all = named.map(|n| &self.e.settlements[*n as usize]).filter(|s| {
+            s.id != area.id
+                && s.shown.iter().any(|k| area.shown.contains(k))
+                && distance2(s.at, area.middle) <= reach
+                && self.e.is_in(s.at, area)
+        });
+        all.min_by_key(|s| (s.size, s.id))
     }
 
     /// Whether a border is the one of a city or town with its name.
