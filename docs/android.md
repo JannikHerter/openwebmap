@@ -1432,7 +1432,8 @@ The server builds them with `scripts/data/build-offline.sh` (regions in
 `/tiles/offline/` with the map. It cuts the search index with the geocoder's image (Docker)
 from `data/geocoder/index` and adds the Wikipedia texts (`scripts/data/offline-wiki-texts.py`,
 cached in `data/offline-wiki/`; the first run for a large region takes hours,
-`OFFLINE_WIKI=0` leaves them out). The map, POI and routing files are not copies but recipes
+`OFFLINE_WIKI=cached` takes only what is cached and asks nobody, `OFFLINE_WIKI=0` leaves them
+out). The map, POI and routing files are not copies but recipes
 ([ADR 0018](decisions/0018-offline-regions-as-recipes.md)): `<file>.virtual` names the byte
 ranges of the basemap, of `pois.pmtiles` (both linked into `data/tiles/offline/.sources`) and of the
 packed copy of Valhalla's tiles there ([below](#packed-routing-tiles)) that make the file, and the places service assembles it
