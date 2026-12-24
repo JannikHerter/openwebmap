@@ -322,6 +322,53 @@ services:
       timeout: 5s
       retries: 3
 
+  # Records the traffic and realtime feeds for good (apps/archive, docs/data-sources/archive.md).
+  # Off unless asked for (`--profile archive`). It only reads from the two services above, and is
+  # the first to go when something is short: little memory, half a core at the lowest share, the
+  # first one the kernel kills, and it stops writing before the disk is full. Needs a
+  # folder this user can write to: `mkdir -p data/archive` before the first start
+  archive:
+    build:
+      context: ..
+      dockerfile: infra/archive/Dockerfile
+    image: openwebmap/archive:local
+    user: "${UID:-1000}:${GID:-1000}"
+    environment:
+      ARCHIVE_DIR: "/data/archive"
+      ARCHIVE_HOST: "0.0.0.0"
+      ARCHIVE_TRAFFIC_URL: "http://traffic:8090"
+      ARCHIVE_TRANSIT_URL: "http://transit:8096"
+      # GB: never larger than this, and never less than that free on the disk
+      ARCHIVE_MAX_GB: "${ARCHIVE_MAX_GB:-20}"
+      ARCHIVE_MIN_FREE_GB: "${ARCHIVE_MIN_FREE_GB:-30}"
+    volumes:
+      - type: bind
+        source: ../data/archive
+        target: /data/archive
+        # Docker would create it as root, and nothing could be written
+        bind: { create_host_path: false }
+    mem_limit: "${ARCHIVE_MEMORY:-384m}"
+    memswap_limit: "${ARCHIVE_MEMORY:-384m}"
+    cpus: 0.5
+    cpu_shares: 64
+    oom_score_adj: 900
+    restart: unless-stopped
+    # it writes the trips that are under way before it stops
+    stop_grace_period: 30s
+    logging: *logging
+    profiles: ["archive"]
+    healthcheck:
+      # unhealthy: nothing recorded for 30 min, or no room (the log and /health say which)
+      test:
+        - CMD
+        - bash
+        - -c
+        - "exec 3<>/dev/tcp/127.0.0.1/8097 && printf 'GET /health HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q ' 200 ' <&3"
+      interval: 60s
+      timeout: 5s
+      retries: 3
+      start_period: 1m
+
   gateway:
     image: caddy:2.11
     environment:

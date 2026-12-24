@@ -1,0 +1,175 @@
+import { describe, expect, it } from "vitest";
+import { NONE, readTripUpdates } from "../src/gtfs-rt.ts";
+import { mergeTrip, type PatternLine, type TripLine, TripsRecorder } from "../src/trips.ts";
+import { archive, type FakeStop, fakeFeed, fakeService, MIN, T0 } from "./fakes.ts";
+
+const S0 = T0 / 1000;
+
+describe("readTripUpdates", () => {
+  it("reads times, delays (also early ones), skipped stops and cancellations", () => {
+    const { timestamp, trips } = readTripUpdates(
+      fakeFeed(S0, [
+        {
+          trip: "t1",
+          stops: [
+            { seq: 1, id: "A", dep: [S0 + 60, -45] },
+            { seq: 2, id: "B", skipped: true },
+            { seq: 3, id: "C", arr: [S0 + 300, 120], dep: [S0 + 330, 90] },
+          ],
+        },
+        { trip: "t2", rel: 3, stops: [] },
+        // a dial-a-ride bus for one passenger
+        { trip: "t3", rel: 1, stops: [{ id: "A", dep: [S0, 0] }] },
+      ]),
+    );
+    expect(timestamp).toBe(S0);
+    expect(trips.map((t) => [t.trip, t.date, t.route, t.rel])).toEqual([
+      ["t1", "20261224", "line 1", 0],
+      ["t2", "20261224", "line 1", 3],
+    ]);
+    expect(trips[0]?.stops).toEqual(["1 A", "2 B", "3 C"]);
+    expect(trips[0]?.skipped).toEqual([1]);
+    expect([...(trips[0]?.times ?? [])]).toEqual([
+      ...[NONE, NONE, S0 + 60, -45],
+      ...[NONE, NONE, NONE, NONE],
+      ...[S0 + 300, 120, S0 + 330, 90],
+    ]);
+  });
+});
+
+const trip = (stops: FakeStop[]) => {
+  const [t] = readTripUpdates(fakeFeed(S0, [{ trip: "t", stops }])).trips;
+  if (!t) throw new Error("no trip");
+  return t;
+};
+const arrivals = (t: { times: Int32Array }) => [...t.times].filter((_, i) => i % 4 === 0);
+
+describe("mergeTrip", () => {
+  it("keeps the stops a feed leaves out once they are passed", () => {
+    const old = trip([
+      { seq: 1, id: "A", arr: [10, 0] },
+      { seq: 2, id: "B", arr: [20, 0] },
+      { seq: 3, id: "C", arr: [30, 0] },
+    ]);
+    const merged = mergeTrip(old, trip([{ seq: 3, id: "C", arr: [35, 5] }]));
+    expect(merged.stops).toEqual(["1 A", "2 B", "3 C"]);
+    expect(arrivals(merged)).toEqual([10, 20, 35]);
+    // a stop it didn't mention before, in its place
+    const other = mergeTrip(old, trip([{ seq: 4, id: "D", arr: [40, 0] }]));
+    expect(other.stops).toEqual(["1 A", "2 B", "3 C", "4 D"]);
+  });
+
+  it("finds the right one of a loop's two visits to a stop", () => {
+    const old = trip([
+      { id: "A", arr: [10, 0] },
+      { id: "B", arr: [20, 0] },
+      { id: "A", arr: [30, 0] },
+    ]);
+    expect(arrivals(mergeTrip(old, trip([{ id: "A", arr: [31, 1] }])))).toEqual([10, 20, 31]);
+    const all = trip([
+      { id: "A", arr: [11, 1] },
+      { id: "B", arr: [21, 1] },
+      { id: "A", arr: [31, 1] },
+    ]);
+    expect(arrivals(mergeTrip(old, all))).toEqual([11, 21, 31]);
+  });
+
+  it("keeps the times when a trip is cancelled on the way", () => {
+    const old = trip([{ seq: 1, id: "A", arr: [10, 0] }]);
+    const merged = mergeTrip(old, { ...trip([]), rel: 3 });
+    expect([merged.rel, merged.stops]).toEqual([3, ["1 A"]]);
+  });
+});
+
+describe("TripsRecorder", () => {
+  async function setup(opts?: Parameters<typeof archive>[0]) {
+    const a = await archive(opts);
+    let feed = fakeFeed(S0, []);
+    let version = 0;
+    const { service } = fakeService({
+      "/internal/gtfs-rt/nl-1": () =>
+        new Response(new Uint8Array(feed), { headers: { "last-modified": String(version) } }),
+    });
+    const recorder = new TripsRecorder(service, "nl-1", a.writer("trips/nl-1"));
+    const round = async (min: number, ...trips: Parameters<typeof fakeFeed>[1]) => {
+      feed = fakeFeed(S0 + min * 60, trips);
+      version++;
+      await recorder.record(T0 + min * MIN);
+    };
+    const lines = async () => (await a.read<PatternLine | TripLine>("trips/nl-1")).flat();
+    return { a, recorder, round, lines };
+  }
+  const at = (min: number, delayMin: number): [number, number] => [S0 + min * 60, delayMin * 60];
+
+  it("writes a trip once, after it ended, with its last times", async () => {
+    const { recorder, round, lines } = await setup();
+    await round(0, {
+      trip: "1",
+      stops: [
+        { id: "A", dep: at(1, 0) },
+        { id: "B", arr: at(8, 0) },
+      ],
+    });
+    await round(5, {
+      trip: "1",
+      stops: [
+        { id: "A", dep: at(2, 1) },
+        { id: "B", arr: at(11, 3) },
+      ],
+    });
+    await round(12);
+    expect(await lines()).toEqual([]);
+    await round(16);
+    await round(40);
+    await round(80);
+    expect(recorder.size).toBe(0);
+    expect(await lines()).toEqual([
+      { p: 0, route: "line 1", stops: [" A", " B"] },
+      {
+        trip: "1",
+        date: "20261224",
+        pattern: 0,
+        seen: S0 + 300,
+        t: [null, S0 + 120, 540, null],
+        d: [null, 60, 120, null],
+      },
+    ]);
+    // the vehicle would tell which driver was where
+    expect(JSON.stringify(await lines())).not.toMatch(/4711|XY|e-1/);
+  });
+
+  it("writes a cancelled trip that stays in the feed for days once", async () => {
+    const { recorder, round, lines } = await setup();
+    const cancelled = {
+      trip: "1",
+      rel: 3,
+      stops: [{ id: "A", dep: at(1, 0), skipped: true as const }],
+    };
+    for (const min of [0, 50, 65, 100, 200, 300]) await round(min, cancelled);
+    const trips = (await lines()).filter((l) => "trip" in l);
+    expect(trips).toHaveLength(1);
+    expect(trips[0]).toMatchObject({ rel: 3, skip: [0] });
+    await recorder.stop(T0 + 301 * MIN);
+    expect((await lines()).filter((l) => "trip" in l)).toHaveLength(1);
+  });
+
+  it("keeps the ended trips for the next try when they can't be written", async () => {
+    let free = 0;
+    const { round, lines } = await setup({ minFreeBytes: 1, free: async () => free });
+    const stops = [{ id: "A", dep: at(1, 0) }];
+    await round(0, { trip: "1", stops });
+    await round(15);
+    await round(40);
+    expect(await lines()).toEqual([]);
+    free = 1e12;
+    await round(75);
+    expect(await lines()).toMatchObject([{ p: 0 }, { trip: "1", pattern: 0 }]);
+  });
+
+  it("writes the trips under way when it stops, marked as open", async () => {
+    const { recorder, round, lines } = await setup();
+    await round(0, { trip: "1", stops: [{ id: "A", dep: at(1, 0) }] });
+    await recorder.stop(T0 + MIN);
+    expect((await lines()).filter((l) => "trip" in l)).toMatchObject([{ trip: "1", open: 1 }]);
+  });
+});

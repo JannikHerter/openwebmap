@@ -344,6 +344,13 @@ A small Node process, designed to run as a **single instance per routing graph**
    costs 90–120 ms of the one thread to build (shapes) and under 1 ms from there on, a 304
    included.
 
+### Feed archive (`apps/archive`)
+
+Records what the feeds say, for weekly patterns ([ADR 0024](decisions/0024-feed-archive.md),
+[format and licences](data-sources/archive.md)). A small Node process that nothing depends on: every 5 minutes it asks the
+traffic service for all speeds and reports, every 2 minutes the transit service for the realtime feeds, and appends the
+differences to files in `data/archive`.
+
 ### Routing: Valhalla
 
 Chosen because it supports **live traffic without restarts**: `mjolnir.traffic_extract`

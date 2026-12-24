@@ -1,0 +1,18 @@
+{
+  "name": "@openwebmap/archive",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "AGPL-3.0-only",
+  "description": "Records the live traffic and public transport feeds, compactly, so that there is a history to learn from.",
+  "scripts": {
+    "dev": "node --watch src/main.ts",
+    "start": "node src/main.ts",
+    "stats": "node src/stats.ts",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@openwebmap/shared": "workspace:*"
+  }
+}

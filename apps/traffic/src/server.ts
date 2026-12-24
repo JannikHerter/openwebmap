@@ -8,6 +8,7 @@ import { type Context, Hono } from "hono";
 import { compress } from "hono/compress";
 import { etag } from "hono/etag";
 import { LineIndex } from "./along.ts";
+import { archiveRoutes } from "./archive-feed.ts";
 import type { LiveTrafficStatus } from "./live-traffic.ts";
 import type { Matcher } from "./matcher.ts";
 import { acceptsGzip, type CachedBody, ResponseCache } from "./response-cache.ts";
@@ -57,6 +58,9 @@ export function createApp(deps: {
 }): Hono {
   const { state, live, matcher } = deps;
   const app = new Hono();
+
+  // before the compression: the archive asks for a lot, over the local network
+  app.route("/internal/archive", archiveRoutes(state));
 
   app.use("*", compress());
 

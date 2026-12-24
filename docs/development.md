@@ -88,7 +88,7 @@ worktree and never changes the main checkout.
 | --- | --- |
 | `osm`, `photon`, `tiles`, `geocoder`, `valhalla`, `valhalla-elevation`, `transit`, `bin` | link to the main checkout's |
 | `assets` | T3 Code makes its own git worktree of it; linked when missing |
-| `traffic` (match cache), `places-cache` | the worktree's own, empty: a branch may change what its service writes there |
+| `traffic` (match cache), `places-cache`, `archive` | the worktree's own, empty: a branch may change what its service writes there |
 | everything else (`geocoder-eval`, `offline-search`, logs, screenshots, …) | not set up: their tools write reports, indexes and control files there. Read an input of the main checkout's by its absolute path (e.g. `--queries`, `index=` of the offline eval server) |
 
 The links share the data, so a lock taken in one checkout (`traffic.tar.lock`,
