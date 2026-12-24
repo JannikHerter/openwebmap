@@ -4,8 +4,8 @@
 use crate::net::Net;
 
 pub const INF: i16 = i16::MAX;
-/// Most rides of a journey.
-pub const RIDES: usize = 8;
+/// Most rides of a journey. MOTIS has the same limit; long ones across a country with buses at both ends do need more than 8.
+pub const RIDES: usize = 15;
 
 /// Earliest per number of rides.
 type Labels = [i16; RIDES + 1];
