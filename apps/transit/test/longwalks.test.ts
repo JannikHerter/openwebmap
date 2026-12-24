@@ -314,5 +314,62 @@ describe("plans with longer walks", () => {
       await vi.advanceTimersByTimeAsync(6_500);
       expect(times((await res).itineraries)).toEqual(["08:18-09:38", "11:18-12:35"]);
     });
+
+    it("looks at one day only after a slow search, at the others after a quick one", async () => {
+      for (const [plainMs, days] of [
+        [2000, 6],
+        [6000, 1],
+      ] as const) {
+        const { asked, motis, ask } = setup([["11:27", "12:31"]], [], ["08:00", "2 08:00"]);
+        const answer = motis.plan;
+        motis.plan = async (query, from, to) => {
+          const wait = query.get("numItineraries") === "0" ? 0 : plainMs;
+          await new Promise((done) => setTimeout(done, wait));
+          return answer(query, from, to);
+        };
+        const res = ask({ time: time("08:00") });
+        await vi.advanceTimersByTimeAsync(plainMs + 100);
+        expect((await res).itineraries).toHaveLength(1);
+        const starts = asked.slice(1).map((a) => Date.parse(a.query.get("time") ?? ""));
+        const last = Math.max(...starts) - Math.min(...starts);
+        expect(Math.floor(last / (21 * 3600_000)) + 1).toBe(days);
+      }
+    });
+
+    it("gives the searches after a slow first one 30 % of its time", async () => {
+      for (const [plainMs, doneMs, timeout] of [
+        [2000, 4000, null],
+        [6000, 7800, "2"],
+      ] as const) {
+        const { asked, motis, ask } = setup([["11:27", "12:31"]], [], ["08:00", "13:00"]);
+        const answer = motis.plan;
+        motis.plan = async (query, from, to) => {
+          const first = query.get("useRoutedTransfers") === "true";
+          const res = await answer(query, from, to);
+          // (a walk of 10 minutes to another stop: that is looked at without the walks)
+          const bus = res.itineraries[0]?.legs[1];
+          if (first && bus)
+            res.itineraries[0]?.legs.splice(2, 0, {
+              ...bus,
+              mode: "WALK",
+              duration: 600,
+              from: { ...bus.from, name: "A", stopId: "a" },
+              to: { ...bus.to, name: "B", stopId: "b", lat: bus.to.lat + 0.005 },
+            });
+          await new Promise((done) => setTimeout(done, first ? plainMs : 2000));
+          return res;
+        };
+        let done = 0;
+        const began = Date.now();
+        const res = ask({ time: time("08:00"), numItineraries: "1" }).then((r) => {
+          done = Date.now() - began;
+          return r;
+        });
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(times((await res).itineraries)).toEqual(["11:18-12:35"]);
+        expect(done).toBe(doneMs);
+        expect(asked.map((a) => a.query.get("timeout"))).toEqual([null, timeout]);
+      }
+    });
   });
 });
