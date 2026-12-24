@@ -373,7 +373,7 @@ impl RouteJob {
                 if base != NONE && !above.contains_key(&base) {
                     let (block, n) = roads.start(r);
                     let first = roads.road(block, n);
-                    let count = u32::from(roads.blocks[block as usize].nodes[n as usize].count);
+                    let count = roads.blocks[block as usize].nodes[n as usize].count;
                     todo.extend((first..first + count).map(|r| roads.opposite(r)));
                 }
             }
