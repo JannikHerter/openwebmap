@@ -152,7 +152,37 @@ fn parts(answer: &Answer, own: Id, by_id: &HashMap<Id, &thing::Tags>) -> Parts {
     parts
 }
 
-/// `home`: the country of what lies in no country's border, because an extract hasn't got it whole.
+/// All records of an object.
+fn records(
+    o: &Object,
+    evidence: &Evidence,
+    rules: &Rules,
+    home: &str,
+    by_id: &HashMap<Id, &thing::Tags>,
+) -> Vec<Value> {
+    let Some(answer) = evidence.ask(rules, &o.thing, home) else { return vec![] };
+    let parts = parts(&answer, o.thing.id, by_id);
+    let mut rows: Vec<&tags::Row> = o.rows.iter().collect();
+    rows.sort_by(|a, b| (&a.key, &a.value).cmp(&(&b.key, &b.value)));
+    let mut out = vec![];
+    for row in rows {
+        let head = Head {
+            id: &format!("{}/{}", o.thing.id, row.key),
+            kind: word(answer.kind),
+            center: o.center,
+            name: &row.name,
+            country: Some(&answer.country),
+            postcode: answer.postcode.as_ref().map(|p| &*p.0),
+        };
+        out.extend(answer.numbers.iter().map(|n| head.record(Some(n), &parts, None)));
+        if answer.numbers.is_empty() && row.name.keys().any(|k| k.contains("name")) {
+            out.push(head.record(None, &parts, None));
+        }
+    }
+    out
+}
+
+/// `home`: the country of what lies in no country's border. Empty if the extract has the border of its country.
 pub fn run(region: &Region, home: &str, mut each: impl FnMut(Value) -> io::Result<()>) -> io::Result<()> {
     let start = std::time::Instant::now();
     let (all, groups) = collect(region);
@@ -163,28 +193,20 @@ pub fn run(region: &Region, home: &str, mut each: impl FnMut(Value) -> io::Resul
     took("evidence");
     let by_id: HashMap<Id, &thing::Tags> = all.iter().map(|o| (o.thing.id, &o.thing.tags)).collect();
     let rules = Rules::default();
-    for o in all.iter().filter(|o| !o.rows.is_empty()) {
-        let Some(answer) = evidence.ask(&rules, &o.thing, home) else { continue };
-        let parts = parts(&answer, o.thing.id, &by_id);
-        let mut rows: Vec<&tags::Row> = o.rows.iter().collect();
-        rows.sort_by(|a, b| (&a.key, &a.value).cmp(&(&b.key, &b.value)));
-        for row in rows {
-            let head = Head {
-                id: &format!("{}/{}", o.thing.id, row.key),
-                kind: word(answer.kind),
-                center: o.center,
-                name: &row.name,
-                country: Some(&answer.country),
-                postcode: answer.postcode.as_ref().map(|p| &*p.0),
-            };
-            if answer.numbers.is_empty() {
-                if row.name.keys().any(|k| k.contains("name")) {
-                    each(head.record(None, &parts, None))?;
-                }
-            } else {
-                answer.numbers.iter().try_for_each(|n| each(head.record(Some(n), &parts, None)))?;
-            }
-        }
+    let asked: Vec<&Object> = all.iter().filter(|o| !o.rows.is_empty()).collect();
+    let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
+    // some thousand at a time, so that they don't pile up; each thread's part is written in turn: always the same order
+    for some in asked.chunks(4096 * cores) {
+        let records = std::thread::scope(|threads| {
+            let parts = some.chunks(some.len().div_ceil(cores)).map(|part| {
+                threads.spawn(|| {
+                    part.iter().flat_map(|o| records(o, &evidence, &rules, home, &by_id)).collect::<Vec<_>>()
+                })
+            });
+            let parts: Vec<_> = parts.collect();
+            parts.into_iter().flat_map(|p| p.join().expect("a thread stopped")).collect::<Vec<_>>()
+        });
+        records.into_iter().try_for_each(&mut each)?;
     }
     took("records");
     Ok(())

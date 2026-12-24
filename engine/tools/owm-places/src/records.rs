@@ -225,7 +225,8 @@ impl Maker {
             country: at.country.as_deref(),
             postcode: at.postcode.as_deref(),
         };
-        let with = |number: Option<String>, street: Option<&str>| head.record(number.as_deref(), &parts, street);
+        let with =
+            |number: Option<String>, street: Option<&str>| head.record(number.as_deref(), &parts, street);
         let place_name = address.get("place").map(|p| p.trim()).filter(|p| !p.is_empty());
         let mut all = vec![];
         if place_name.is_some() {
