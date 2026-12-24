@@ -31,14 +31,6 @@ jobs:
               apps/ask/scripts/extract-osm.sh in.osm.pbf "$box" "out/$name"
               wc -l out/$name/*.geojsonl
             done < towns.tsv
-            case $x in *netherlands)
-              /usr/bin/time -v apps/ask/scripts/extract-osm.sh in.osm.pbf all big 2>&1 | grep -E "Elapsed|Maximum"
-              ls -l big; wc -l big/*.geojsonl
-              /usr/bin/time -v node --max-old-space-size=13000 apps/ask/scripts/build-store.ts --roads=big/roads.geojsonl 3.3,50.7,7.3,53.6 big/pois.geojsonl /dev/null /dev/null store.sqlite 2>&1 | grep -E "places|rror|Elapsed|Maximum" || true
-              ls -l store.sqlite; rm -rf big
-              TZ=Europe/Berlin node apps/ask/eval/scale.ts store.sqlite 8 || true
-              rm -f store.sqlite;;
-            esac
             rm in.osm.pbf
           done
           tar -c out | zstd -10 -T0 -o places.tar.zst; ls -l places.tar.zst
@@ -47,3 +39,12 @@ jobs:
           name: places
           path: places.tar.zst
           retention-days: 5
+      - run: |
+          set -euo pipefail
+          curl -sfL --retry 3 -o in.osm.pbf "https://download.geofabrik.de/europe/netherlands-latest.osm.pbf"
+          /usr/bin/time -v apps/ask/scripts/extract-osm.sh in.osm.pbf all big 2>&1 | grep -E "Elapsed|Maximum"
+          ls -l big; wc -l big/*.geojsonl
+          /usr/bin/time -v node --max-old-space-size=13000 apps/ask/scripts/build-store.ts --roads=big/roads.geojsonl 3.3,50.7,7.3,53.6 big/pois.geojsonl /dev/null /dev/null store.sqlite 2>&1 | grep -E "places|rror|Elapsed|Maximum" || true
+          ls -l store.sqlite; rm -rf big
+          TZ=Europe/Berlin node apps/ask/eval/scale.ts store.sqlite 8 || true
+          rm -f store.sqlite
