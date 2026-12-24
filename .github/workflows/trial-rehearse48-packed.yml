@@ -1,0 +1,67 @@
+name: Trial - the server's update with the joined release
+# Not for main: region-update.sh as the server runs it (wait, disk, search, layers, map), with the published release
+# data-europe48-20261224 and packed files. Stand-ins: swap-staged.sh only moves a stage into place, no basemap download.
+on: { push: { branches: [t3/rehearse-48] } }
+permissions: { contents: read }
+defaults: { run: { shell: bash } }
+env:
+  GENERATION: data-europe48-20261224
+  REGION_UPDATE_REPO: ${{ github.repository }}
+  COMPOSE: "true"
+  # (runners share their addresses: GitHub's 60 requests an hour without a token are used up there)
+  REGION_UPDATE_TOKEN: ${{ github.token }}
+jobs:
+  rehearse:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - name: A serving host
+        run: |
+          mkdir -p data/geocoder/index data/tiles data/valhalla
+          cp .github/trial/meta-live.json data/geocoder/index/meta.json
+          # (this Ubuntu has no python3-fusepy, Debian 13 on the server does: the same module from PyPI, under Debian's name)
+          sudo apt-get update -q >/dev/null; sudo apt-get install -yq --no-install-recommends erofs-utils fuse3 libfuse2t64 >/dev/null
+          pip download -q --no-deps --no-binary :all: -d /tmp/f fusepy==3.0.1 && tar xzf /tmp/f/fusepy-*.tar.gz -C /tmp/f
+          sudo cp /tmp/f/fusepy-*/fuse.py /usr/lib/python3/dist-packages/fusepy.py
+          python3 -I -c 'import fusepy; print("fusepy", fusepy.__name__)'; mkfs.erofs -V | head -1
+          sudo scripts/setup-packed-files.sh
+          scripts/data/packed-files.sh can data/valhalla-next
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift /opt/hostedtoolcache/CodeQL
+          cat >scripts/data/swap-staged.sh <<'X'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          echo "== swap-staged.sh ${*:2} inputs=${STAGED_ROUTING_INPUTS:-}"
+          cd "$1/data"
+          for what in "${@:2}"; do
+            case $what in
+              search) rm -rf geocoder/index; mv geocoder/index.next geocoder/index ;;
+              tiles) (cd tiles/.upload && stat -c '%n %i %s' -- *.* >/tmp/now && grep -v '^junctions/' .done | diff - <(sort /tmp/now) && echo "every layer is there as noted") ;;
+              routing) [[ $(<valhalla-next/region.inputs) == "$STAGED_ROUTING_INPUTS" ]] || { echo "the graph's extracts aren't the release's"; exit 1; }; rm -rf valhalla; mv valhalla-next valhalla ;;
+            esac
+          done
+          X
+          sed -i 's/^  tiles_stage basemap$/  log "rehearsal: no basemap"/' scripts/data/region-update.sh; grep -n "rehearsal" scripts/data/region-update.sh
+          df -h .
+      - run: scripts/data/region-update.sh wait
+      - run: scripts/data/region-update.sh disk | tee sizes.txt; jq 'del(.parts)' data/jobs/region-update/$GENERATION/generation.json; jq -r '.parts|keys[]' data/jobs/region-update/$GENERATION/generation.json
+      - run: |
+          time scripts/data/region-update.sh map
+          ls -lL data/valhalla data/valhalla/lower-bounds; ls -l data/valhalla/packed.erofs data/valhalla/lower-bounds; du -sB1 data/valhalla/packed.erofs; findmnt -t erofs; df -h .
+      - name: The services start with it and answer
+        run: |
+          docker build -q -t v:patched infra/valhalla
+          scripts/data/valhalla-limits.sh
+          docker run -d --name valhalla --memory 8g --user "$(id -u):$(id -g)" -p 127.0.0.1:8002:8002 -v "$PWD/data/valhalla:/custom_files" \
+            -e use_tiles_ignore_pbf=True -e build_admins=True -e build_time_zones=True -e build_elevation=False \
+            -e use_default_speeds_config=False -e traffic_name=traffic -e server_threads=2 v:patched
+          scripts/dev/wait-http.sh http://127.0.0.1:8002/status --timeout 300 || docker logs valhalla | tail -30
+          ok=1
+          ask() { curl -s -m 120 http://127.0.0.1:8002/route -d "{\"locations\":[{\"lat\":$2,\"lon\":$3},{\"lat\":$4,\"lon\":$5}],\"costing\":\"$1\"}" -w '\n%{time_total}\n' | { read -r j; read -r t; jq -r --arg t "$t" 'if .trip then "\(.trip.summary.length) km, \(.trip.summary.time/3600|floor) h, \($t) s" else "FAILED \(.error)" end' <<<"$j"; }; }
+          { echo "Lisboa–Warszawa car: $(ask auto 38.7223 -9.1393 52.2297 21.0122)"; echo "București–Athina truck: $(ask truck 44.4268 26.1025 37.9838 23.7275)"
+            echo "Dublin–Cork bike: $(ask bicycle 53.3498 -6.2603 51.8985 -8.4756)"; echo "Oslo walk: $(ask pedestrian 59.9139 10.7522 59.9500 10.7700)"; } | tee routes.txt
+          docker logs valhalla 2>&1 | grep -i "lower bounds" | head; docker stats --no-stream
+          ! grep FAILED routes.txt && ((ok))
