@@ -54,14 +54,17 @@ the way. A trip through side streets can be wrong for reasons these checks don't
 
 A quiet morning before Christmas, no rush hour. Without live traffic:
 
-| Roads | Our time, median | Checks |
-|---|---|---|
-| Dutch primary roads with limit 80 | 43 % too long (we plan 49 km/h, cars drive 70) | 332 |
-| Dutch secondary roads with limit 50 | 20 % too long | car data |
-| Dutch motorways | 4 % too long | 1,001 against loops |
+| Dutch roads | Limit | Our time, median | Stretches | Judged by |
+|---|---|---|---|---|
+| Primary | 80 | 38 % too long | 334 | car data |
+| Secondary | 80 | 54 % too long | 67 | car data |
+| Primary | 50 | 17 % too long | 110 | car data, itself 9 % too fast in town |
+| Secondary | 50 | 27 % too long | 148 | car data, itself 9 % too fast in town |
+| Motorway | 100 | 4 % too long | 2,328 | loops |
 
 The cause: Valhalla's graph takes the average speed of the road class and ignores a tagged
-limit, so an 80 road and a 50 road of one class get the same speed.
+limit, so an 80 road and a 50 road of one class get the same speed. The fix is `speed-limits.patch`
+(scripts/data/valhalla-build/README.md).
 
 **Is a disagreement really our mistake?** 100 of the 227 large ones among 1,000 random stretches were judged one by one, twice. The first
 judge found 78 ours, 21 unclear and one false alarm; a stricter second one, who didn't know the first's
