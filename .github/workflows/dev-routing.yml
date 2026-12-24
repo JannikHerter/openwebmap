@@ -25,6 +25,11 @@ on:
         description: Or one pack of a graph larger than the memory, with graph-pack-all (its artifact:run id)
         type: string
         default: ""
+      pieces:
+        # e.g. "2,49,4.8,52 4.2,49,7,52"
+        description: With "extracts", also build these boxes of it on their own and compare (scripts/bench/seam.sh)
+        type: string
+        default: ""
   pull_request:
     paths:
       - .github/workflows/dev-routing.yml
@@ -174,6 +179,23 @@ jobs:
       - env:
           EXTRACT: ${{ matrix.region.path }}
         run: scripts/ci/measure.sh "graph $EXTRACT" scripts/bench/planet-region.sh build "$EXTRACT" osm out
+      - name: The same region in pieces
+        if: ${{ inputs.pieces }}
+        env:
+          PIECES: ${{ inputs.pieces }}
+        run: |
+          read -ra pieces <<<"$PIECES"
+          for p in "${pieces[@]}"; do [[ $p =~ ^[0-9.,-]+$ ]] || { echo "not a box: $p" >&2; exit 1; }; done
+          sudo apt-get install -yq --no-install-recommends osmium-tool
+          (cd engine && cargo build --release --locked -p graph-pack --bins --examples)
+          scripts/bench/seam.sh osm out engine/target/release "${pieces[@]}"
+      - if: ${{ !cancelled() && inputs.pieces }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: seam-${{ matrix.region.id }}
+          path: out/seam
+          compression-level: 0
+          retention-days: 14
       - uses: actions/upload-artifact@v7
         with:
           name: stats-${{ matrix.region.id }}
