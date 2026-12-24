@@ -3,6 +3,7 @@ import { join } from "node:path";
 import type { TrafficEvent } from "@openwebmap/shared";
 import { encodePolyline } from "@openwebmap/shared/polyline";
 import { describe, expect, it } from "vitest";
+import type { MatchRequest } from "../src/matcher.ts";
 import { germanTime, parseSchedule, scheduleActive } from "../src/schedule.ts";
 import { type AutobahnItem, parseAutobahnItem } from "../src/sources/autobahn.ts";
 import { streamRecords, type XmlNode } from "../src/xml.ts";
