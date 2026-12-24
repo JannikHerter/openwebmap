@@ -1,0 +1,283 @@
+//! An artificial town, from its blocks to the files and back to routes: every route must be as good as a search
+//! over the whole town finds it, and break no rule.
+
+use owm_graph::block::{BORDER, Block, Border, Dictionary, Edge, Longer, Node, walk};
+use owm_graph::shapes::{Point, Shapes};
+use owm_route::cost::Car;
+use owm_route::route::{Request, Route, RouteJob};
+use owm_route::states::Roads;
+use owm_store::retry;
+use route_build::packs::Files;
+use route_build::util::Rng;
+use route_build::{graph, tree};
+use std::rc::Rc;
+
+/// Junctions along one side of a block, blocks along one side of the town.
+const SIDE: usize = 8;
+const BLOCKS: usize = 4;
+const TOWN: usize = SIDE * BLOCKS;
+
+struct Street {
+    to: usize,
+    way: u32,
+    reversed: bool,
+    length: u32,
+    heading: u8,
+    points: Vec<Point>,
+}
+
+struct Town {
+    d: Dictionary,
+    blocks: Vec<Block>,
+    shapes: Vec<Shapes>,
+    /// Longitude, latitude.
+    at: Vec<Point>,
+}
+
+/// One direction of a way: Valhalla's words.
+fn side(speed: u64, class: u64, open: bool, back: bool, residents: bool) -> [u64; 3] {
+    [speed | class << 54, u64::from(open) | u64::from(back) << 12, u64::from(residents)]
+}
+
+fn block_of(j: usize) -> usize {
+    let (x, y) = (j % TOWN, j / TOWN);
+    y / SIDE * BLOCKS + x / SIDE
+}
+
+fn town(seed: u64) -> Town {
+    let mut rng = Rng(seed);
+    let mut ways = Vec::new();
+    for class in [0, 2, 4, 6] {
+        let speed = [110, 0, 70, 0, 45, 0, 25][class as usize];
+        for (there, back, residents) in
+            [(true, true, false), (true, false, false), (true, true, true), (false, false, false)]
+        {
+            let (a, b) =
+                (side(speed, class, there, back, residents), side(speed, class, back, there, residents));
+            ways.push([a[0], a[1], a[2], b[0], b[1], b[2]]);
+        }
+    }
+    let d = Dictionary { ways, rare: vec![0], access: vec![0xfff], rules: vec![[0, 0, 1 << 4]] };
+    let at: Vec<Point> = (0..TOWN * TOWN)
+        .map(|j| {
+            let mut near = |v: usize| (v * 1500) as i32 + rng.below(700) as i32;
+            (6_000_000 + near(j % TOWN), 49_500_000 + near(j / TOWN))
+        })
+        .collect();
+    let mut streets: Vec<Vec<Street>> = (0..at.len()).map(|_| Vec::new()).collect();
+    let mut join = |a: usize, b: usize, class: usize, rng: &mut Rng| {
+        let kind = [0, 0, 0, 0, 0, 0, 1, 1, 2, 3][rng.below(10)];
+        let way = (class * 4 + kind) as u32;
+        let (dx, dy) = (f64::from(at[b].0 - at[a].0) * 0.65, f64::from(at[b].1 - at[a].1));
+        let length = ((dx * dx + dy * dy).sqrt() * 0.1113) as u32 + 1;
+        let turns = dx.atan2(dy) / std::f64::consts::TAU;
+        let heading = |t: f64| (t.rem_euclid(1.0) * 255.0) as u8;
+        let mut points = Vec::new();
+        if rng.below(2) == 0 {
+            points.push(((at[a].0 + at[b].0) / 2 + 40, (at[a].1 + at[b].1) / 2 - 30));
+        }
+        let turned = rng.below(2) == 0;
+        streets[a].push(Street {
+            to: b,
+            way,
+            reversed: turned,
+            length,
+            heading: heading(turns),
+            points: points.clone(),
+        });
+        streets[b].push(Street {
+            to: a,
+            way,
+            reversed: !turned,
+            length,
+            heading: heading(turns + 0.5),
+            points,
+        });
+    };
+    for j in 0..TOWN * TOWN {
+        let (x, y) = (j % TOWN, j / TOWN);
+        for (more, to, line) in [(x + 1 < TOWN, j + 1, y), (y + 1 < TOWN, j + TOWN, x)] {
+            let class = if line % 11 == 5 {
+                0
+            } else if line % 5 == 2 {
+                1
+            } else {
+                2 + rng.below(2)
+            };
+            if more && rng.below(10) != 0 {
+                join(j, to, class, &mut rng);
+            }
+        }
+    }
+    let slot_back = |a: usize, k: usize| {
+        let s = &streets[a][k];
+        streets[s.to].iter().position(|o| o.to == a).unwrap()
+    };
+    let mut blocks = vec![Block::default(); BLOCKS * BLOCKS];
+    let mut shapes = vec![Shapes::default(); BLOCKS * BLOCKS];
+    // block by block, and in each as the format wants them: along the roads
+    let mut order = Vec::new();
+    let mut number = vec![0; at.len()];
+    for b in 0..blocks.len() {
+        let mut own: Vec<usize> = (0..at.len()).filter(|&j| block_of(j) == b).collect();
+        let place = |j: usize| own.iter().position(|&o| o == j).map(|k| k as u32);
+        let near = |k: u32| {
+            streets[own[k as usize]].iter().filter_map(|s| place(s.to)).collect::<Vec<_>>().into_iter()
+        };
+        own = walk(own.len() as u32, near).iter().map(|&k| own[k as usize]).collect();
+        own.iter().zip(0..).for_each(|(&j, k)| number[j] = k);
+        order.extend(own);
+    }
+    for &j in &order {
+        let b = block_of(j);
+        let block = &mut blocks[b];
+        shapes[b].positions.push(at[j]);
+        let first = block.edges.len() as u32;
+        for (k, s) in streets[j].iter().enumerate() {
+            let (tb, tn) = (block_of(s.to), number[s.to]);
+            let back = slot_back(j, k) as u8;
+            let to = if tb == b {
+                tn
+            } else {
+                block.border.push(Border { block: tb as u32, node: tn, back });
+                BORDER | (block.border.len() as u32 - 1)
+            };
+            let many = streets[s.to].len();
+            // now and then a turn that isn't allowed, or one after the next road
+            let restrictions = if rng.below(8) == 0 { 1 << rng.below(many) } else { 0 };
+            if rng.below(12) == 0 {
+                let on = rng.below(many);
+                let then = rng.below(streets[streets[s.to][on].to].len());
+                let slots = vec![on as u8, then as u8];
+                block.longer.push(Longer { backwards: false, edge: first + k as u32, slots, rule: 0 });
+            }
+            let edge = Edge {
+                to,
+                back,
+                reversed: s.reversed,
+                way: s.way,
+                length: s.length,
+                density: 3,
+                restrictions,
+                heading: s.heading,
+                ..Edge::default()
+            };
+            block.edges.push(edge);
+        }
+        let count = block.edges.len() as u32 - first;
+        block.nodes.push(Node {
+            first,
+            count,
+            access: 0xfff,
+            density: 4,
+            flags: 1 << 3,
+            drivable: 0xffff >> (16 - 2 * count),
+            ..Node::default()
+        });
+    }
+    // the shapes, once the blocks know their roads
+    let mut done = vec![0; blocks.len()];
+    for &j in &order {
+        let b = block_of(j);
+        for s in &streets[j] {
+            let shape = &mut shapes[b];
+            let start = shape.points.len() as u32;
+            let mut line = (0, 0);
+            if Shapes::keeps(&blocks[b], done[b]) {
+                shape.points.extend(&s.points);
+                line = (start, shape.points.len() as u32);
+            }
+            shape.lines.push(line);
+            done[b] += 1;
+        }
+    }
+    Town { d, blocks, shapes, at }
+}
+
+/// Goes along a route and looks for anything a driver may not do. Written without the engine's own rules.
+fn check(roads: &Roads, d: &Dictionary, r: &Route) {
+    let way: Vec<u32> = r.roads.iter().map(|x| roads.edges[x.0.0 as usize] + x.0.1).collect();
+    let slot = |road: u32| road - roads.road(roads.start(road).0, roads.start(road).1);
+    for (i, &road) in way.iter().enumerate() {
+        let (_, e) = roads.edge(road);
+        let w = d.ways[e.way as usize];
+        assert_eq!(if e.reversed { w[4] } else { w[1] } & 1, 1, "against a one-way street");
+        let Some(&next) = way.get(i + 1) else { continue };
+        let (at, came) = roads.end(road).unwrap();
+        assert_eq!(at, roads.start(next), "a gap");
+        assert_eq!(e.restrictions >> slot(next) & 1, 0, "a turn that isn't allowed");
+        if slot(next) == came as u32 {
+            assert!(!way[..i].contains(&next), "back and forth");
+        }
+        let (b, k) = roads.place(road);
+        for x in roads.blocks[b as usize].longer.iter().filter(|x| x.edge == k) {
+            let turns: Vec<u8> = way[i + 1..].iter().take(x.slots.len()).map(|&r| slot(r) as u8).collect();
+            assert_ne!(turns, x.slots, "a restriction over several roads");
+        }
+    }
+}
+
+fn build(seed: u64) -> (Town, String) {
+    let t = town(seed);
+    let folder = format!("{}/town-{seed}", env!("CARGO_TARGET_TMPDIR"));
+    std::fs::create_dir_all(&folder).unwrap();
+    let source = graph::Source {
+        d: &t.d,
+        count: t.blocks.len(),
+        block: &|b| t.blocks[b].clone(),
+        shapes: &|b, _| t.shapes[b].clone(),
+        guide: &|_, _| vec![0; 4],
+    };
+    graph::write(&source, &folder, "town", "6,49.5,6.05,49.55");
+    // small cells, so that a town this size has a hierarchy
+    tree::write(&folder, &tree::Options { cell: 60, kb: 2.0 });
+    (t, folder)
+}
+
+#[test]
+fn routes_are_the_best_and_break_no_rule() {
+    for seed in 1..=3 {
+        let (t, folder) = build(seed);
+        let blocks = t.blocks.iter().cloned().map(Rc::new).zip(0..).map(|(b, k)| (k, b)).collect();
+        let roads = Roads::new(Rc::new(t.d.clone()), blocks);
+        let mut files = Files::open(&folder);
+        let mut rng = Rng(seed + 100);
+        let (mut found, mut far) = (0, 0);
+        for _ in 0..150 {
+            let mut place = || {
+                let p = t.at[rng.below(t.at.len())];
+                (p.0 + rng.below(1200) as i32 - 600, p.1 + rng.below(1200) as i32 - 600)
+            };
+            let ask = Request { from: place(), to: place(), car: Car::default() };
+            let got = files.ask(&mut RouteJob::new(files.data.clone(), ask.clone())).unwrap().0;
+            let mut job = RouteJob::new(files.data.clone(), ask.clone());
+            let truth = files.ask(&mut retry(|s| job.truth(s, &roads))).unwrap().0;
+            let (Some(got), Some(truth)) = (&got, &truth) else {
+                assert_eq!(got.is_some(), truth.is_some(), "{ask:?}");
+                continue;
+            };
+            check(&roads, &t.d, got);
+            // the hierarchy counts tenths of seconds: among nearly equal ways it may take the other one
+            let slack = 100 * got.roads.len() as u32;
+            assert!(
+                got.cost >= truth.cost && got.cost <= truth.cost + slack,
+                "{ask:?}: {} {}",
+                got.cost,
+                truth.cost
+            );
+            found += 1;
+            far += usize::from(got.work.expected != u32::MAX);
+        }
+        assert!(found > 120, "only {found} routes");
+        assert!(far > 100, "only {far} by the hierarchy");
+    }
+}
+
+#[test]
+fn the_same_data_gives_the_same_files() {
+    let (_, a) = build(9);
+    let read = |name: &str| std::fs::read(format!("{a}/{name}")).unwrap();
+    let before = ["graph.pack", "hierarchy.car.pack", "manifest.json"].map(read);
+    build(9);
+    assert!(before == ["graph.pack", "hierarchy.car.pack", "manifest.json"].map(read));
+}

@@ -6,53 +6,12 @@
 
 use owm_graph::shapes::Point;
 use owm_route::cost::{Car, Lane};
-use owm_route::data::Data;
 use owm_route::route::{Request, RouteJob};
-use owm_store::{Dataset, Job, Store, Traffic, drive, retry};
+use owm_store::retry;
+use route_build::packs::Files;
 use route_build::util::{Rng, pct};
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs::File;
 use std::io::{Read, Write};
-use std::os::unix::fs::FileExt;
-use std::rc::Rc;
-
-struct Files {
-    store: Store,
-    data: Rc<Data>,
-    files: Vec<File>,
-    /// Bytes by section would need the root: by file.
-    loaded: Vec<usize>,
-}
-
-fn field(manifest: &str, pack: &str, name: &str) -> u64 {
-    let m = manifest.split_once(&format!("\"{pack}\":")).unwrap().1;
-    let v = m.split_once(&format!("\"{name}\":")).unwrap().1;
-    v.split(|c: char| !c.is_ascii_digit()).next().unwrap().parse().unwrap()
-}
-
-impl Files {
-    fn open(folder: &str) -> Self {
-        let manifest = std::fs::read_to_string(format!("{folder}/manifest.json")).unwrap();
-        let store = Store::new(256 << 20);
-        let mut files = Vec::new();
-        let sets = ["graph", "hierarchy.car"].map(|name| {
-            files.push(File::open(format!("{folder}/{name}.pack")).unwrap());
-            Dataset(vec![store.open(field(&manifest, name, "len"), field(&manifest, name, "root"))])
-        });
-        let [graph, tree] = sets;
-        Files { store, data: Rc::new(Data::new(graph, tree)), files, loaded: vec![0; 2] }
-    }
-
-    fn ask<J: Job>(&mut self, job: &mut J) -> Option<(J::Out, Traffic)> {
-        let (files, loaded) = (&self.files, &mut self.loaded);
-        drive(&self.store, job, 8 << 10, |r| {
-            let mut b = vec![0; r.len];
-            files[r.pack.0 as usize].read_exact_at(&mut b, r.offset).ok()?;
-            loaded[r.pack.0 as usize] += r.len;
-            Some(b)
-        })
-    }
-}
 
 /// CPU time of this thread in milliseconds.
 fn cpu() -> f64 {
