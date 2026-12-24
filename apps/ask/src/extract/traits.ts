@@ -175,9 +175,11 @@ const TURN =
 
 /** "Rollstuhlgerecht: nein", or the no in the table's next cell. */
 const THEN_NO =
-  /^\P{L}*(leider\s+)?(nein|nee|non?|not|nicht|niet|pas|geen|kein(e|en|er|es)?|false|falsch|faux)(?!\p{L})|^\P{L}*(n|k\. ?a\.)\s*$|^[\s:=]*0\s*$/iu;
+  /^\P{L}*(leider\s+)?(nein|nee|non?|not|nicht|niet|pas|geen|kein(e|en|er|es)?|n(?!['’]hésit|\. ?vereinb)|nö|k\. ?a|false|falsch|faux)(?!\p{L})|^[\s:=]*0\.?\s*$/iu;
+/** "Hunde erlaubt (N)", "Hunde erlaubt = N" */
+const N_BEHIND = /^\s*[(=]\s*(n|0)\s*\)?\s*$/iu;
 const ONLY_NO =
-  /^\P{L}*(leider\s+)?((nein|nee|non?|not|nicht|niet|kein(e|en|er|es)?)(\s+\p{L}+)?\P{L}*|n|k\. ?a\.|false|falsch|faux|[✗✘✕✖❌❎☒🚫⛔👎🗙⊗⨯☓╳🙅⛝×x–-])$|^[\s:=]*0\s*$/iu;
+  /^\P{L}*(leider\s+)?((nein|nee|non?|not|nicht|niet|kein(e|en|er|es)?)([\s,]+\p{L}+)?\P{L}*|(n|n[./] ?a|n\. ?v\. ?t|k\. ?a|nö|false|falsch|faux)\P{L}*|[✗✘✕✖❌❎☒🚫⛔👎🗙⊗⨯☓╳🙅⛝×x–-])$|^[\s:=]*0\.?\s*$/iu;
 
 /**
  * A cross belongs to the claim behind it in "✓ WLAN ✗ Hunde", to the one in front of it in "WLAN ✓
@@ -204,8 +206,8 @@ const FULL = /[●◉⚫⦿⬤]/u;
 const isForm = (s: string) => TICK.test(s) || (EMPTY.test(s) && FULL.test(s));
 const ONLY_BOX = /^\P{L}*([☐□⬜◻▢○◯⚪]|\[ *\]|\( *\))\P{L}*$/u;
 /** "Ja", or "Ja, gerne", and nothing else. */
-const ANSWER = /^\P{L}*(ja|yes|oui|nein|nee|no|non)(\P{L}+\p{L}+)?\P{L}*$/iu;
-const IS_YES = /^\P{L}*(ja|yes|oui)(?!\p{L})/iu;
+const ANSWER = /^\P{L}*(ja|yes|oui|nein|nee|no|non|[jyon])(\P{L}+\p{L}+)?\P{L}*$/iu;
+const IS_YES = /^\P{L}*(ja|yes|oui|[jyo])(?!\p{L})/iu;
 /** "○ ja", below what it is about. */
 const BOX_FIRST = /^\s*[☐□⬜◻▢○◯⚪]\s*(ja|yes|oui|nein|nee|no|non)(?!\p{L})/iu;
 const ONLY_CROSS = /^\P{L}*[✗✘✕✖❌❎☒🚫⛔👎🗙⊗⨯☓╳🙅⛝]\P{L}*$/u;
@@ -221,7 +223,11 @@ function affirmed(yes: RegExp, s: string): RegExpExecArray | null {
     const turn = turns.find((t) => t >= end) ?? s.length;
     const part = s.slice(turns.findLast((t) => t < m.index) ?? 0, turn);
     const after = s.slice(turn);
-    const denied = THEN_NO.test(after) || ONLY_NO.test(after) || crossed(s, m.index, end);
+    const denied =
+      THEN_NO.test(after) ||
+      ONLY_NO.test(after) ||
+      N_BEHIND.test(s.slice(end)) ||
+      crossed(s, m.index, end);
     if (!NEGATED.test(part) && !denied) return m;
     from = end;
   }
@@ -264,9 +270,9 @@ export function extractTraits(doc: Doc): Fact[] {
       [1, 2, 3].some((k) => {
         const [one = "", other = ""] = all.slice(i + k, i + k + 2);
         const both = ANSWER.test(one) && ANSWER.test(other) && one !== other;
-        // (a line to fill in may stand behind them; two refusals are no choice)
+        // (a line to fill in may stand behind them; two refusals further down are no choice)
         const short = one.replace(/[^\p{L} ]/gu, "").length < 40;
-        return both && short && (IS_YES.test(one) || IS_YES.test(other));
+        return both && short && (k === 1 || IS_YES.test(one) || IS_YES.test(other));
       });
     for (const [id, rule] of Object.entries(RULES) as Array<[TraitId, Rule]>) {
       const known = out.get(id);
