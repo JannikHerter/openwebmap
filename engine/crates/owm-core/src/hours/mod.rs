@@ -1,0 +1,330 @@
+//! OSM's `opening_hours`: whether a place is open, until when, and the week ahead.
+//!
+//! The host gives the time on the place's own clock, so no time zones are needed here, and writes
+//! the times and weekdays in its language itself. What matters of a value is what it says about
+//! whole minutes of local days: a day becomes a list of stretches, and all answers come from those.
+
+mod holidays;
+mod parse;
+mod sun;
+
+use crate::calendar::{DAY, Day, date_of, day_of, easter, iso_week, nth_weekday, weekday};
+use crate::wire::{Reader, Writer};
+use holidays::Holidays;
+pub use parse::State;
+use parse::{Point, PointDay, Rule, Season, Span, Steps, Time, Weekday, parse};
+
+/// How far ahead the next change is looked for, in days.
+const AHEAD: usize = 8;
+
+/// The time at a place, by its own clock.
+#[derive(Clone, Copy, Debug)]
+pub struct Clock {
+    pub day: Day,
+    /// minutes after midnight
+    pub minute: i32,
+    /// minutes ahead of UTC at noon of each day from today on: only for sunrise and sunset
+    pub offsets: [i32; AHEAD + 1],
+}
+
+/// Where a place is.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct At<'a> {
+    /// ISO code in lower case, if known
+    pub country: &'a str,
+    /// as the geocoder names it, in any language
+    pub state: &'a str,
+    pub lon: f64,
+    pub lat: f64,
+}
+
+/// From this minute of the day on, up to the next stretch.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Stretch {
+    pub from: i32,
+    pub state: State,
+}
+
+pub struct Hours<'a> {
+    rules: Vec<Rule>,
+    holidays: Holidays,
+    at: At<'a>,
+    clock: Clock,
+}
+
+impl<'a> Hours<'a> {
+    /// None for a value that can't be read.
+    pub fn read(value: &str, at: At<'a>, clock: Clock) -> Option<Hours<'a>> {
+        let rules = parse(value)?;
+        let asks = |w: &Weekday| matches!(w, Weekday::Public(_) | Weekday::School);
+        let holidays = if rules.iter().any(|r| r.weekdays.iter().chain(&r.holidays).any(asks)) {
+            Holidays::around(at.country, at.state, clock.day)
+        } else {
+            Holidays::default()
+        };
+        Some(Hours { rules, holidays, at, clock })
+    }
+
+    /// The state now, and in how many minutes from today's midnight on it changes: on the clock,
+    /// which may skip or repeat an hour until then. None: not in the next eight days.
+    pub fn now(&self) -> (State, Option<i32>) {
+        let minute = self.clock.minute;
+        let mut state = State::Closed;
+        for (ahead, start) in (0..=AHEAD).map(|n| (n, n as i32 * DAY)) {
+            for stretch in self.day(ahead) {
+                let from = start + stretch.from;
+                if from <= minute {
+                    state = stretch.state;
+                } else if from >= minute + AHEAD as i32 * DAY {
+                    return (state, None);
+                } else if stretch.state != state {
+                    return (state, Some(from));
+                }
+            }
+        }
+        (state, None)
+    }
+
+    /// A day from today on, without gaps, starting at midnight.
+    pub fn day(&self, ahead: usize) -> Vec<Stretch> {
+        let day = self.clock.day + ahead as i32;
+        let rules = self.rules_on(day);
+        // the state only changes where a time begins or ends
+        let mut edges = vec![0];
+        for on in &rules {
+            for span in &self.rules[on.rule].times {
+                let Some((from, to)) = self.on_day(span, day, ahead, on.night) else { continue };
+                for edge in [from, to] {
+                    if let (0..DAY, Err(place)) = (edge, edges.binary_search(&edge)) {
+                        edges.insert(place, edge);
+                    }
+                }
+            }
+        }
+        let mut out: Vec<Stretch> = Vec::new();
+        for from in edges {
+            let state = self.state(&rules, day, ahead, from);
+            if out.last().is_none_or(|s| s.state != state) {
+                out.push(Stretch { from, state });
+            }
+        }
+        out
+    }
+
+    /// From, to, state of a day's hours, without the closed ones.
+    fn open_on(&self, ahead: usize) -> Vec<(i32, i32, State)> {
+        let day = self.day(ahead);
+        let ends = day.iter().skip(1).map(|s| s.from).chain([DAY]);
+        day.iter()
+            .zip(ends)
+            .filter(|(s, _)| s.state != State::Closed)
+            .map(|(s, to)| (s.from, to, s.state))
+            .collect()
+    }
+
+    /// The rules that count on a day: a later one for it replaces those before, also a night
+    /// that ran into it.
+    fn rules_on(&self, day: Day) -> Vec<On> {
+        let mut out = Vec::new();
+        let mut before_daily = false;
+        for (i, rule) in self.rules.iter().enumerate() {
+            if self.applies(rule, day) {
+                // ("off" closes the hours before it, it doesn't replace them)
+                let replaces = !rule.additional && !rule.fallback && rule.state != State::Closed;
+                let daily = rule.is_daily();
+                if replaces && (!daily || rule.state == State::Open && before_daily) {
+                    out.clear();
+                }
+                out.push(On { rule: i, night: false });
+            }
+            if rule.times.iter().any(|t| t.overnight) && self.applies(rule, day - 1) {
+                out.push(On { rule: i, night: true });
+            }
+            before_daily = rule.is_daily();
+        }
+        out
+    }
+
+    fn state(&self, rules: &[On], day: Day, ahead: usize, minute: i32) -> State {
+        let mut state = State::Closed;
+        for on in rules {
+            let rule = &self.rules[on.rule];
+            if rule.fallback && state != State::Closed {
+                continue;
+            }
+            if rule.times.is_empty() {
+                state = rule.state;
+            }
+            for span in &rule.times {
+                let perhaps = span.open_end && rule.state == State::Open;
+                let within =
+                    self.on_day(span, day, ahead, on.night).is_some_and(|(a, b)| a <= minute && minute < b);
+                if within
+                    && !(rule.fallback && state != State::Closed)
+                    && !(perhaps && self.is_over(rules, span, day, ahead, on.night, minute))
+                {
+                    state = if perhaps { State::Unknown } else { rule.state };
+                }
+            }
+        }
+        state
+    }
+
+    /// Whether an open end ("11:00+") is over because the next hours began since.
+    fn is_over(&self, rules: &[On], end: &Span, day: Day, ahead: usize, night: bool, minute: i32) -> bool {
+        if night {
+            // (the hours of its own day)
+            let rules = self.rules_on(day - 1);
+            return self.is_over(&rules, end, day - 1, ahead.saturating_sub(1), false, minute + DAY);
+        }
+        rules.iter().any(|on| {
+            let rule = &self.rules[on.rule];
+            let began = |span: &Span| {
+                let from = self.on_day(span, day, ahead, false).map_or(0, |(from, _)| from);
+                !span.open_end && end.from.usual() < from && from <= minute
+            };
+            !on.night && !rule.fallback && rule.state == State::Open && rule.times.iter().any(began)
+        })
+    }
+
+    /// The minutes of a day a time covers, or those of the night after it (`night`: `day` is the
+    /// day after the rule's). None if the sun doesn't rise or set, or not in that order.
+    fn on_day(&self, span: &Span, day: Day, ahead: usize, night: bool) -> Option<(i32, i32)> {
+        let minute = |time| match time {
+            Time::At(minutes) => Some(minutes),
+            Time::Sun(sun, plus) => {
+                Some(plus + sun::minute(sun, day, self.at.lon, self.at.lat, self.clock.offsets[ahead])?)
+            }
+        };
+        let after_midnight = |time| match time {
+            Time::At(minutes) => Some(minutes - DAY),
+            sun => minute(sun),
+        };
+        let (from, to) = if night {
+            if !span.overnight {
+                return None;
+            }
+            let from = match span.from {
+                // "18:00-02:00+": the open end begins after midnight
+                Time::At(from) if from >= DAY => from - DAY,
+                _ => 0,
+            };
+            (from, after_midnight(span.to)?)
+        } else {
+            (minute(span.from)?, if span.overnight { DAY } else { minute(span.to)? })
+        };
+        (from < to).then_some((from, to))
+    }
+
+    fn applies(&self, rule: &Rule, day: Day) -> bool {
+        let (year, ..) = date_of(day);
+        let any = |list: &[Weekday]| list.is_empty() || list.iter().any(|w| self.is_weekday(*w, day));
+        (rule.years.is_empty() || rule.years.iter().any(|s| s.contain(year)))
+            && (rule.seasons.is_empty() || rule.seasons.iter().any(|s| in_season(s, day)))
+            && (rule.weeks.is_empty() || rule.weeks.iter().any(|s| s.contain(iso_week(day))))
+            && any(&rule.weekdays)
+            && any(&rule.holidays)
+    }
+
+    fn is_weekday(&self, wanted: Weekday, day: Day) -> bool {
+        match wanted {
+            Weekday::Days(from, to) => {
+                let today = weekday(day);
+                if from <= to { from <= today && today <= to } else { today >= from || today <= to }
+            }
+            Weekday::Nth(which, n, plus) => {
+                let base = day - plus;
+                let (year, month, _) = date_of(base);
+                weekday(base) == which && nth_weekday(year, month, which, n) == base
+            }
+            Weekday::Public(plus) => self.holidays.is_public(day - plus),
+            Weekday::School => self.holidays.is_school(day),
+        }
+    }
+}
+
+/// Answers for a whole list at once, a place card being a list of one.
+///
+/// Request: the clocks (day, minute, offset of each day), then the places: number of its clock,
+/// country, state, longitude, latitude, value, and 1 for the week as well. Answer, per place: the
+/// state (3: unreadable, nothing follows), the minute it changes (-1: not soon), and for the week
+/// seven lists of from, to, state.
+pub fn answer(request: &[u8]) -> Option<Vec<u8>> {
+    let mut r = Reader(request);
+    let mut clocks = Vec::new();
+    for _ in 0..r.count()? {
+        let mut clock = Clock { day: r.i32()?, minute: r.i32()?, offsets: [0; AHEAD + 1] };
+        for offset in &mut clock.offsets {
+            *offset = r.i32()?;
+        }
+        clocks.push(clock);
+    }
+    let mut w = Writer::default();
+    for _ in 0..r.count()? {
+        let clock = *clocks.get(r.count()?)?;
+        let at = At { country: r.text()?, state: r.text()?, lon: r.f64()?, lat: r.f64()? };
+        let value = r.text()?;
+        let week = r.u8()? != 0;
+        let Some(hours) = Hours::read(value, at, clock) else {
+            w.u8(3);
+            continue;
+        };
+        let (state, next) = hours.now();
+        w.u8(state as u8);
+        w.i32(next.unwrap_or(-1));
+        for ahead in 0..if week { 7 } else { 0 } {
+            let open = hours.open_on(ahead);
+            w.count(open.len());
+            for (from, to, state) in open {
+                w.i32(from);
+                w.i32(to);
+                w.u8(state as u8);
+            }
+        }
+    }
+    Some(w.0)
+}
+
+/// A rule that counts on a day, or the part of it after the midnight before.
+struct On {
+    rule: usize,
+    night: bool,
+}
+
+impl Steps {
+    fn contain(self, n: i32) -> bool {
+        self.0 <= n && n <= self.1 && (n - self.0) % self.2 == 0
+    }
+}
+
+fn in_season(season: &Season, day: Day) -> bool {
+    let (year, month, of_month) = date_of(day);
+    match *season {
+        Season::Months(from, to) if from <= to => from <= month && month <= to,
+        Season::Months(from, to) => month >= from || month <= to,
+        Season::Days(only, in_month, from, to, step) => {
+            only.is_none_or(|y| y == year) && month == in_month && Steps(from, to, step).contain(of_month)
+        }
+        Season::Range(from, None) => day >= on(from, year),
+        Season::Range(from, Some(to)) => {
+            let (from_day, to_day) = (on(from, year), on(to, year));
+            if from.year.is_some() || from_day <= to_day {
+                from_day <= day && day <= to_day
+            } else {
+                // over New Year
+                day >= from_day || day <= to_day
+            }
+        }
+    }
+}
+
+fn on(point: Point, year: i32) -> Day {
+    let year = point.year.unwrap_or(year);
+    point.plus
+        + match point.day {
+            // 29 February of other years: the day after the 28th
+            PointDay::Date(month, day) => day_of(year, month, day),
+            PointDay::Easter => easter(year),
+            PointDay::Nth(month, which, n) => nth_weekday(year, month, which, n),
+        }
+}
