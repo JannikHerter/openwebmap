@@ -39,7 +39,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p recordings
-          last=$(gh run list --workflow street-weather-record.yml --branch main --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty') || true
+          # not from a pull request: a fork's branch can be called main as well
+          last=$(gh run list --workflow street-weather-record.yml --branch main --status success --limit 20 \
+            --json databaseId,event --jq 'map(select(.event != "pull_request"))[0].databaseId // empty') || true
           if [[ -n "$last" ]]; then
             gh run download "$last" --dir last && mv last/*/* recordings/ || echo "::warning::no recordings of run $last"
           fi

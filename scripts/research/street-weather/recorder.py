@@ -211,15 +211,20 @@ def record_german(web, store, points):
                     db.execute("insert or ignore into raw values(?,?,?)", (name, modified, zlib.compress(body, 9)))
                 new += 1
     # Where the stations are, from what is stored and not from what is new: a restart brings nothing
-    # new. Two offices can share a folder, and some offices' reports take turns, so the newest two of each.
+    # new. Two offices can share a folder, and some offices' reports take turns, so the newest two of each,
+    # and every twelfth older one for stations that report late.
     seen = {}
     for day in sorted(f.name[3:13] for f in store.folder.glob("de-*.sqlite"))[-2:]:
         for name, body in store.db("de", day).execute("select name, body from raw order by name"):
             seen.setdefault(re.sub(r"\d", "", name), {})[re.search(r"-(\d{10})-", name)[1]] = body
     for reports in seen.values():
-        for stamp in sorted(reports)[-2:]:
-            for name, lat, lon in bufr_stations(zlib.decompress(reports[stamp])):
-                points[f"{name}@{lat},{lon}"] = [name, lat, lon]
+        stamps = sorted(reports)
+        for stamp in {*stamps[-2:], *stamps[::12]}:
+            try:
+                for name, lat, lon in bufr_stations(zlib.decompress(reports[stamp])):
+                    points[f"{name}@{lat},{lon}"] = [name, lat, lon]
+            except ec.CodesInternalError as problem:
+                log("a german report of", stamp, "is unreadable:", problem)
     return new
 
 
@@ -366,7 +371,13 @@ def record_forecasts(web, store, points, state, deadline):
                         continue
                     values = grib_values(body)
                     if len(values) != grid_size(store.folder, model):
-                        raise IOError(f"{model} has another grid now: remove grid-{model}.npz")
+                        # Start this run again with the new grid's cells.
+                        (store.folder / f"grid-{model}.npz").unlink()
+                        grid_size.cache_clear()
+                        with db:
+                            db.execute("delete from field where model=? and run=?", (model, run))
+                            db.execute("delete from points where model=? and run=?", (model, run))
+                        raise IOError(f"{model} has another grid now")
                     values = values[cells].astype("<f4")
                     published = parsedate_to_datetime(modified).strftime("%Y-%m-%dT%H:%M:%SZ") if modified else ""
                     with db:
