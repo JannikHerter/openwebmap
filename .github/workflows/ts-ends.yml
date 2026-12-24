@@ -1,4 +1,4 @@
-# 2: the image of run 51572532898 against main's before the walks (the same search for a timetable without them)
+# 3: with the search by rounds after days without service; against main's before the walks (the same search for a timetable without them)
 name: Trial - search from both ends
 on:
   push:
@@ -10,7 +10,29 @@ env:
   MOTIS_IMAGE: localhost/openwebmap-motis:2.11.4-mmap
   BUILD_IMAGE: ghcr.io/motis-project/docker-cpp-build@sha256:a83d26877020365e3b9c827eb2366c2e11d056b4d5e0b4c9f6075cf75342f17d
 jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: |
+          scripts/data/build-transit-motis.sh >build.log 2>&1 || { grep -A12 'error:\|FAILED' build.log | head -150; tail -20 build.log; exit 1; }
+          tail -8 build.log; docker run --rm --entrypoint sha256sum "$MOTIS_IMAGE" /motis
+          python3 -I scripts/ci/smoke-transit-ticketing.py && python3 -I scripts/ci/smoke-transit-walks.py
+          docker save "$MOTIS_IMAGE" | zstd -T0 -q -o image.tar.zst; ls -la image.tar.zst
+      - uses: actions/upload-artifact@v7
+        with: { name: image, path: image.tar.zst, retention-days: 3, compression-level: 0 }
+      - name: nigiri's own tests
+        run: |
+          src=data/transit/motis-src; ls $src; owner=$(stat -c %u:%g $src/motis)
+          docker run --rm -u "$owner" -e HOME=/w/.home -v "$PWD/$src:/w" -w /w/motis --entrypoint sh "$BUILD_IMAGE" -c \
+            "git config --global --add safe.directory '*'; cmake --build build --target nigiri-test -j5" >test-build.log 2>&1 || { grep -A12 'error:\|FAILED' test-build.log | head -100; tail -20 test-build.log; exit 1; }
+          t=$(cd $src/motis && find build -name nigiri-test -type f | head -1)
+          docker run --rm -u "$owner" -v "$PWD/$src:/w" -w /w/motis/deps/nigiri --entrypoint "/w/motis/$t" "$BUILD_IMAGE" >test.log 2>&1 || bad=1
+          grep -aE '^\[  (FAILED|PASSED)|tests ran|Failure' -A6 test.log | head -150 || true; tail -5 test.log; [[ -z ${bad:-} ]]
   ask:
+    needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 120
     permissions: { contents: write, actions: read } # (write: drafts are only visible with it)
@@ -29,7 +51,7 @@ jobs:
           W=$RUNNER_TEMP/w; echo "W=$W" >>"$GITHUB_ENV"; mkdir -p "$W/logs" "$W/dl"
           sudo swapoff -a; sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift
           docker load -qi motis.tar; rm motis.tar; docker tag "$MOTIS_IMAGE" localhost/motis:prod
-          gh run download "51572532898" -R "$GITHUB_REPOSITORY" -n image -D "$W/dl"; zstd -dc "$W/dl/image.tar.zst" | docker load -q; docker tag "$MOTIS_IMAGE" localhost/motis:new
+          gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n image -D "$W/dl"; zstd -dc "$W/dl/image.tar.zst" | docker load -q; docker tag "$MOTIS_IMAGE" localhost/motis:new
           for i in prod new; do docker run --rm --entrypoint sha256sum localhost/motis:$i /motis; done | tee "$W/logs/binaries.txt"
           gh release download trial-transit-countries -R "$GITHUB_REPOSITORY" -p with-fr.tar.zst -p today-fr.tar.zst -p rt-fr.tar -D "$W/dl"
           for x in with-fr today-fr; do mkdir "$W/$x"; tar -C "$W/$x" --zstd -xf "$W/dl/$x.tar.zst"; done; tar -C "$W" -xf "$W/dl/rt-fr.tar"; rm -r "$W/dl"; find "$W" -maxdepth 3 | head -40; df -h / | tail -1; lscpu | grep Model

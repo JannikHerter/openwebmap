@@ -2545,7 +2545,7 @@ index f150d66a..7696cb09 100644
    auto const is_wheelchair = q.prf_idx_ == kWheelchairProfile;
  
 diff --git a/src/routing/raptor/pong.cc b/src/routing/raptor/pong.cc
-index 914c6a2d..d2c62cde 100644
+index 914c6a2d..3f3570a2 100644
 --- a/src/routing/raptor/pong.cc
 +++ b/src/routing/raptor/pong.cc
 @@ -17,6 +17,7 @@
@@ -2645,10 +2645,10 @@ index 914c6a2d..d2c62cde 100644
  
    q.flip_dir();
  
-+  // Without vias and wheelchairs, it starts with a search by time:
-+  // when can one be there at the earliest, with any number of lines? From that
-+  // arrival, a search back finds who leaves last. Those with fewer lines that
-+  // take longer come at the end.
++  // Without vias and wheelchairs, it starts with a search by time: when can one
++  // be there at the earliest, with any number of lines? From that arrival, a
++  // search back finds who leaves last. Those with fewer lines that take longer
++  // come at the end.
 +  //
 +  // Each start time looks for itself: that nobody arrived before t doesn't mean
 +  // that nobody who starts later does. A stop reached on foot hides the
@@ -2686,7 +2686,7 @@ index 914c6a2d..d2c62cde 100644
    auto const get_result_count = [&](bool const include_too_slow) {
      return utl::count_if(*result.journeys_, [&](journey const& j) {
        return is_validated(j) &&
-@@ -259,120 +291,382 @@ routing_result pong(timetable const& tt,
+@@ -259,120 +291,414 @@ routing_result pong(timetable const& tt,
                 q.via_stops_, q.max_start_offset_, q.start_match_mode_,
                 q.use_start_footpaths_, starts, false, q.prf_idx_,
                 q.transfer_time_settings_);
@@ -2981,9 +2981,28 @@ index 914c6a2d..d2c62cde 100644
 +          auto const ping_before = n_visited(ping);
 +          auto const pong_before = n_visited(pong);
 +          ping.set_lines_to_dest(nullptr);
-+          start_ping();
-+          ping.begin_by_time(start_time, known.value_or(latest));
-+          count_ping();
++          auto const begin = [&]() {
++            start_ping();
++            ping.begin_by_time(start_time, known.value_or(latest));
++            count_ping();
++          };
++          // The search by rounds, for those who are there by then.
++          auto const search_until = [&](unixtime_t const arrival) {
++            ping.set_lb_far(travel_time(arrival).count());
++            ping.set_next_arrival([&](unixtime_t const t) {
++              return is_better(arrival, t) ? std::optional{t} : std::nullopt;
++            });
++            run_ping(travel_time(arrival), q.max_transfers_, []() {});
++            ping.set_next_arrival({});
++            utl::erase_if(ping_results, [&](journey const& j) {
++              return is_better(arrival, j.dest_time_);
++            });
++            run_pongs();
++            return get_fewest_lines(arrival) != kManyLines;
++          };
++
++          auto searched_by_rounds = false;
++          begin();
 +          while (true) {
 +            // Twice as far each time.
 +            auto const n_ping = n_visited(ping) - ping_before;
@@ -3026,7 +3045,20 @@ index 914c6a2d..d2c62cde 100644
 +                return next_arrival;
 +              }
 +              if (pong.gave_up()) {
-+                break;
++                // No service for a day or longer: then one probably arrives
++                // with the first vehicle after it. If not, that was much work
++                // for nothing, so not before the easy ways have failed.
++                constexpr auto const kLong = duration_t{24 * 60};
++                constexpr auto const kManyRoutes = 6U * kMoreRoutes;
++                if (searched_by_rounds || budget < kManyRoutes ||
++                    travel_time(*next_arrival) < kLong) {
++                  break;
++                }
++                searched_by_rounds = true;
++                if (search_until(*next_arrival)) {
++                  return next_arrival;
++                }
++                begin();
 +              }
 +              nobody_until = next_arrival;
 +            }
