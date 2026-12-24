@@ -290,6 +290,28 @@ describe("traits", () => {
       "Hunde erlaubt\n0",
       "Hunde erlaubt\nfalse",
       "Hunde erlaubt: k.A.",
+      "Hunde erlaubt: k.A",
+      "Hunde erlaubt: N/A",
+      "Dogs allowed: N/A",
+      "Hunde erlaubt: N.",
+      "Hunde erlaubt: n.a.",
+      "Honden toegestaan: n.v.t.",
+      "Hunde erlaubt: N, WLAN: J",
+      "Hunde erlaubt: N (Hygiene)",
+      "Chiens acceptés : n'est pas possible",
+      "Hunde erlaubt: nö",
+      "Hunde erlaubt: 0.",
+      "Hunde erlaubt (N)",
+      "Hunde erlaubt = N",
+      "Hunde erlaubt\nN/A",
+      "Hunde erlaubt\nn.a.",
+      "Hunde erlaubt\n(N)",
+      "Hunde erlaubt\nfalse.",
+      "Dogs allowed\nNo, sorry",
+      "Dogs allowed\nNo, sorry\nNon, désolé",
+      "Hunde erlaubt\nNein, danke\nNee",
+      "Hunde erlaubt\nJ\nN",
+      "Chiens acceptés\nO\nN",
       "Hunde erlaubt ❎",
       "Chiens acceptés (O/N)",
       "Vegane Gerichte\nJa ____________________________________(45)\nNein ____________________________________(45)",
@@ -302,6 +324,7 @@ describe("traits", () => {
     expect(traits("Kostet das kostenlose WLAN etwas?\nNein.")).toEqual({});
     expect(traits("Täglich Mittagstisch –")).toEqual({ lunchMenu: true });
     expect(traits("Chiens acceptés : n'hésitez pas")).toEqual({ dogs: true });
+    expect(traits("Hunde erlaubt; n. Vereinbarung")).toEqual({ dogs: true });
     expect(traits("Hunde erlaubt\n10")).toEqual({ dogs: true });
     expect(traits("Hunde erlaubt\nWLAN\nNo smoking\nNo reservations")).toMatchObject({
       dogs: true,

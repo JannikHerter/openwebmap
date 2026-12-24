@@ -596,12 +596,24 @@ export function parseRules(question: string, previous?: AskQuery, lexicon?: Lexi
   const price = takePrice(question.slice(0, 500));
   const asked = pieces(tokensOf(price.rest));
   const talked = previous?.stops.at(-1)?.time?.at;
-  // (without a kind of place it goes on, too: "um 9 Uhr?")
-  const other = startsAnew(asked) && asked.some((p) => has(p, "kind"));
-  const clock = takeClock(
-    price.rest,
-    talked === "now" || other || asked.some(saysDay) ? undefined : talked,
+  // (with nothing else to look for it goes on, too: "um 9 Uhr?")
+  const other = asked.some(
+    (p) =>
+      has(p, "kind") ||
+      has(p, "cuisine") ||
+      has(p, "trait") ||
+      words.isDish(p.words.map((w) => w.text).join(" ")),
   );
+  const alone = takeClock(price.rest);
+  const clock =
+    talked === undefined || talked === "now" || (other && startsAnew(asked)) || asked.some(saysDay)
+      ? alone
+      : takeClock(price.rest, talked);
+  // "und Frühstück bis 11 Uhr" after an evening: nobody knows which day's eleven
+  if (other && clock.until !== alone.until && clock.until) {
+    clock.unsure.push(clock.said.find((s) => s.as === "until")?.text ?? clock.until);
+    delete clock.until;
+  }
   // "Kino, dann Bar bis 2 Uhr": the hours are the first stop's, another one's have no place here
   const then = thenAt(price.rest);
   const later = (more: number) => clock.said.filter((s) => more > 1 && s.index > then);

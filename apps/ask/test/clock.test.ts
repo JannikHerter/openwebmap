@@ -85,6 +85,7 @@ it("hands back an hour nobody can place", () => {
     ["restaurant tonight until 09:00", ["09:00"]],
     ["restaurant for lunch 12:30 - 02:00", ["02:00"]],
     ["museum open from 09:00 to 05:00", ["05:00"]],
+    ["Brunch bis 02:00", ["02:00"]],
   ] as const)
     expect(takeClock(q).unsure, q).toEqual(left);
   // without a part of the day a bare number is no hour at all

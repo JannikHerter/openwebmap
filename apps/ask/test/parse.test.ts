@@ -91,6 +91,13 @@ describe("reading a question by word lists", () => {
     expect(read("um 9 Uhr?", evening).left).toEqual(["9 Uhr"]);
     expect(sure("bis 10 Uhr?", evening).stops[0]?.time?.until).toBe("22:00");
     expect(sure("Café um 9 Uhr", evening).stops[0]?.time?.at).toBe("09:00");
+    expect(read("um 12 Uhr?", evening).left).toEqual(["12 Uhr"]);
+    // something else to look for has hours of its own
+    for (const q of ["Frühstück bis 11 Uhr", "breakfast until 10:00", "und Frühstück bis 11 Uhr"])
+      expect(read(q, evening).left, q).toHaveLength(1);
+    const morning = sure("Café um 9 Uhr");
+    expect(sure("italienisch bis 1 Uhr", morning).stops[0]?.time?.until).toBe("01:00");
+    expect(sure("Maultaschen bis 2 Uhr", morning).stops[0]?.time?.until).toBe("02:00");
     expect(first("Café am Morgen")?.time).toEqual({ day: "today", at: "09:00" });
     expect(first("Kneipe bis 2 Uhr offen")?.time).toMatchObject({ until: "02:00" });
     expect(first("Bäcker am Sonntagmorgen")?.time).toEqual({ day: "su", at: "09:00" });

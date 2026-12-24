@@ -182,6 +182,7 @@ export function takeClock(text: string, talked?: string): TakenClock {
         const parts = part ? [part] : words.map((w) => partOf(w) as Part);
         if (behind !== "morning" && parts.some((p) => hourOf(typed, p, until) !== typed))
           h = undefined;
+        if (until && from === undefined && typed < 5 && BRUNCH.test(text)) h = undefined;
         if (!part && from !== undefined && clock(typed) <= from)
           if (wait(typed) > LONG_MIN || BRUNCH.test(text)) h = undefined;
       } else if (from !== undefined && !part) {
@@ -192,7 +193,11 @@ export function takeClock(text: string, talked?: string): TakenClock {
       else if (behind === "morning") h = typed < 12 ? typed : undefined;
       else if (until && typed < 5 && FORENOON.test(before.slice(0, lead?.index))) h = typed + 12;
       else if (part) h = hourOf(typed, part, until);
-      else if (typed === 12 ? EVENING.test(text) : late || (until && BRUNCH.test(before)))
+      else if (
+        typed === 12
+          ? EVENING.test(text) || (talked ?? "") >= "18:00"
+          : late || (until && BRUNCH.test(before))
+      )
         h = undefined;
     }
     // "12:00 - 2:00 am Bahnhof" or "12:00 - 2:00 am Near Me"
