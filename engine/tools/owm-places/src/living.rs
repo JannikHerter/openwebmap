@@ -15,7 +15,7 @@ use std::sync::mpsc::sync_channel;
 use owm_address::Evidence;
 use owm_address::answer::Rules;
 use owm_address::geo::{self, Spot};
-use owm_address::reach::NEAR;
+use owm_address::reach::{NEAR, SEAT};
 use owm_address::thing::{self, Group, Id, Thing};
 use owm_living::apply::Delta;
 use owm_living::blocks::{Index, encode_index, pack, unpack};
@@ -41,7 +41,7 @@ use crate::postcodes::{Key, Sum, stated};
 const PIECE: u8 = 12;
 /// Another number whenever this program or the rules write other records for the same data: a store with older ones
 /// has to be built again, not updated.
-pub const VERSION: u32 = 3;
+pub const VERSION: u32 = 4;
 /// More blocks than this are forgotten together.
 const MOST: usize = 400;
 
@@ -316,6 +316,8 @@ impl Item {
 struct Again<'a> {
     objects: &'a BTreeSet<ObjId>,
     felt: Vec<geo::Bounds>,
+    /// Borders ask here too.
+    towns: Vec<geo::Bounds>,
 }
 
 impl Again<'_> {
@@ -324,11 +326,15 @@ impl Again<'_> {
         self.objects.contains(&raw.id)
             || middle::bounds(&raw.lines)
                 .and_then(|(a, b)| Bounds::of([a.into(), b.into()]))
-                .is_some_and(|b| self.felt.iter().any(|f| world(*f).meets(b)))
+                .is_some_and(|b| self.felt(raw).any(|f| world(*f).meets(b)))
     }
 
     fn has(&self, raw: &Raw, looks_at: geo::Bounds) -> bool {
-        self.objects.contains(&raw.id) || self.felt.iter().any(|f| f.meets(looks_at))
+        self.objects.contains(&raw.id) || self.felt(raw).any(|f| f.meets(looks_at))
+    }
+
+    fn felt(&self, raw: &Raw) -> impl Iterator<Item = &geo::Bounds> {
+        self.felt.iter().chain(self.towns.iter().filter(|_| raw.tags.has("boundary")))
     }
 }
 
@@ -408,7 +414,7 @@ impl<'a> Near<'a> {
             u.area || u.settlement || u.road
         });
         let know = Knowledge {
-            by_id: named.map(|t| (t.id, &t.tags)).collect(),
+            by_id: named.map(|t| (t.id, t)).collect(),
             evidence: Evidence::new(things(), &self.groups(near)?),
             rules: Rules::default(),
             home: settings.home,
@@ -790,6 +796,8 @@ struct Touched {
     wide: Wide,
     /// Where the addresses of others can depend on something that changed.
     felt: Vec<geo::Bounds>,
+    /// Where a town changed in what only the line of its border says.
+    towns: Vec<geo::Bounds>,
     /// To be asked in any case, by piece. Also what is gone.
     objects: BTreeMap<Cell, BTreeSet<ObjId>>,
 }
@@ -825,7 +833,13 @@ fn touched(store: &Store, delta: &Delta) -> io::Result<Touched> {
             let is_felt = old.as_ref().and_then(evidence) != new.as_ref().and_then(evidence);
             for (raw, there) in [(old, false), (new, true)].into_iter().filter_map(|(o, t)| Some((o?, t))) {
                 touched.wide.raw(&raw, there);
-                touched.felt.extend(Item::new(&raw).filter(|_| is_felt).map(|i| i.reach));
+                if let Some(item) = Item::new(&raw) {
+                    if is_felt {
+                        touched.felt.push(item.reach);
+                    } else if item.settlement {
+                        touched.towns.extend(item.thing.bounds().map(|b| b.wider(SEAT)));
+                    }
+                }
                 let piece = home_of(&raw.lines).ok_or_else(|| broken("shapes"))?.up_to(PIECE);
                 touched.objects.entry(piece).or_default().insert(id);
             }
@@ -860,11 +874,11 @@ pub fn update(store: &mut Store, delta: &Delta, settings: &Settings) -> io::Resu
             "no records of this version in the store: `owm-places records` makes them",
         ));
     }
-    let Touched { wide, felt, objects } = touched(store, delta)?;
+    let Touched { wide, felt, towns, objects } = touched(store, delta)?;
     wide.put(store)?;
     let near = Near::new(store);
     let mut pieces: BTreeSet<Cell> = objects.keys().copied().collect();
-    for b in &felt {
+    for b in felt.iter().chain(&towns) {
         for section in [Section::Objects, Section::Shapes] {
             pieces.extend(near.blocks(section, world(*b)).into_iter().map(|c| c.up_to(PIECE)));
         }
@@ -874,8 +888,11 @@ pub fn update(store: &mut Store, delta: &Delta, settings: &Settings) -> io::Resu
     let ask = |near: &mut Near, piece: &Cell| {
         let own = objects.get(piece).unwrap_or(&none);
         let around = places::reach(*piece);
-        let felt: Vec<geo::Bounds> = felt.iter().copied().filter(|f| world(*f).meets(around)).collect();
-        let new = near.ask(*piece, settings, Some(Again { objects: own, felt }))?;
+        let here = |all: &[geo::Bounds]| -> Vec<_> {
+            all.iter().copied().filter(|f| world(*f).meets(around)).collect()
+        };
+        let again = Again { objects: own, felt: here(&felt), towns: here(&towns) };
+        let new = near.ask(*piece, settings, Some(again))?;
         let old = read_records(near.store, piece.0)?;
         let mut all = old.clone();
         // (one that changed can be gone, and then it isn't asked)
@@ -964,12 +981,13 @@ mod tests {
     use owm_living::store::compare;
 
     // (names that differ: a change that is missed has to be seen)
-    const NODES: [&[(&str, &str)]; 9] = [
+    const NODES: [&[(&str, &str)]; 10] = [
         &[("addr:housenumber", "7"), ("addr:street", "Weg"), ("addr:postcode", "4790")],
         &[("addr:housenumber", "8"), ("addr:street", "Gasse"), ("addr:postcode", "4791"), ("shop", "bakery")],
         &[("addr:housenumber", "9")],
         &[("addr:postcode", "4790")],
         &[("place", "village"), ("name", "Dorf")],
+        &[("place", "village"), ("name", "Dorf"), ("population", "90")],
         &[("place", "village"), ("name", "Ort"), ("name:fr", "Lieu")],
         &[("place", "hamlet"), ("name", "Weiler")],
         &[("amenity", "restaurant"), ("name", "Zur Post")],
@@ -985,8 +1003,9 @@ mod tests {
         &[("amenity", "school"), ("name", "Schule")],
         &[],
     ];
-    const RELATIONS: [&[(&str, &str)]; 6] = [
+    const RELATIONS: [&[(&str, &str)]; 7] = [
         &[("type", "boundary"), ("boundary", "administrative"), ("admin_level", "8"), ("name", "Gemeinde")],
+        &[("type", "boundary"), ("boundary", "administrative"), ("admin_level", "8"), ("name", "Dorf")],
         &[("type", "boundary"), ("boundary", "administrative"), ("admin_level", "6"), ("name", "Kreis")],
         &[("type", "boundary"), ("boundary", "postal_code"), ("postal_code", "4799")],
         &[("type", "multipolygon"), ("building", "yes"), ("addr:housenumber", "5"), ("addr:street", "Weg")],
@@ -1194,6 +1213,12 @@ mod tests {
         let ring = [(1, 0, 0), (2, 1000, 0), (3, 1000, 1000), (4, 0, 1000)];
         let ring = ring.map(|(id, x, y)| node(id, x, y, &[]));
         let around = |t: &[(&str, &str)]| way(1, &[1, 2, 3, 4, 1], t);
+        let village = [("place", "village"), ("name", "Dorf")];
+        let border = [("type", "boundary"), ("boundary", "administrative"), ("admin_level", "8")];
+        let border = [&border[..], &[("name", "Dorf")]].concat();
+        let island = relation(1, &[(Kind::Way, 1)], &[&border[..], &[("place", "island")]].concat());
+        let border = relation(1, &[(Kind::Way, 1)], &border);
+        let known = node(9, 500, 500, &[&village[..], &[("population", "90")]].concat());
         let cases = [
             // it has its number from the building around it
             (
@@ -1224,6 +1249,9 @@ mod tests {
                 ],
                 house(1, "6"),
             ),
+            // the line of a town's border says what its point says
+            (vec![around(&[]), border, node(9, 500, 500, &village)], known.clone()),
+            (vec![around(&[]), island, node(9, 500, 500, &village)], known),
         ];
         let settings = Settings { home: "lu", views: &Views::NONE };
         for (n, (objects, new)) in cases.into_iter().enumerate() {
@@ -1237,6 +1265,21 @@ mod tests {
             change(&mut store, vec![Change::Set(new)], &settings);
             let difference = compare(&store, &built(&state, &clean, &settings)).unwrap();
             assert!(difference.different.is_empty(), "case {n}: {:?}", difference.different);
+            if n >= 3 {
+                let mut out = vec![];
+                export(&store, "", &mut out).unwrap();
+                let out = String::from_utf8(out).unwrap();
+                let lines: Vec<Value> =
+                    out.lines().skip(2).map(|l| serde_json::from_str(l).unwrap()).collect();
+                assert_eq!(lines.len(), 1, "a town has one line: {out}");
+                let line = &lines[0]["content"][0];
+                assert_eq!(
+                    [&line["object_type"], &line["osm_key"], &line["osm_value"], &line["name"]["name"]],
+                    ["R", "place", "village", "Dorf"]
+                );
+                assert_eq!(line["extra"], json!({"admin_level": "8", "population": "90"}));
+                assert_eq!(line["centroid"], json!([6.10005, 49.60005]), "where its point is");
+            }
             let _ = [at, clean].map(std::fs::remove_dir_all);
         }
     }

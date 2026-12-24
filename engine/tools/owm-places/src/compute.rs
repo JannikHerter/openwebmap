@@ -1,13 +1,15 @@
 //! From OSM to a dump in one go, with the address rules of `owm-address`.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 use std::io::{self, BufRead};
 
 use owm_address::answer::{Kind as What, Rules};
 use owm_address::country::Role;
-use owm_address::thing::{self, Group, Id};
+use owm_address::geo::Spot;
+use owm_address::thing::{self, Group, Id, Shape, Thing};
 use owm_address::{Answer, Evidence, Named};
-use owm_living::model::{Relation, Tags};
+use owm_living::model::{Pos, Relation, Tags};
 use serde_json::{Value, json};
 
 use crate::extract::Region;
@@ -15,7 +17,7 @@ use crate::importance::{self, Views};
 use crate::objects::{Object, Raw, group};
 use crate::postcodes::{self, Sum, position};
 use crate::records::{self, Head, Parts, country};
-use crate::tags;
+use crate::{middle, tags};
 
 /// What a dump calls it.
 fn word(kind: What) -> &'static str {
@@ -58,12 +60,12 @@ fn collect(region: &Region) -> io::Result<(Vec<Object>, Vec<Group>)> {
     Ok((all, groups))
 }
 
-fn parts(answer: &Answer, own: Id, by_id: &HashMap<Id, &thing::Tags>) -> Parts {
+fn parts(answer: &Answer, own: Id, by_id: &HashMap<Id, &Thing>) -> Parts {
     let what = word(answer.kind);
     let mut parts = Parts::default();
     // the tags of an object, or a name that is only written somewhere
     let mut add = |kind: &str, object: Option<Id>, name: Option<&str>| {
-        let tags = object.and_then(|o| by_id.get(&o)).into_iter().flat_map(|t| t.iter());
+        let tags = object.and_then(|o| by_id.get(&o)).into_iter().flat_map(|t| t.tags.iter());
         // (of two that are the same the last counts)
         parts.add(what, kind, &tags.chain(name.map(|n| ("name", n))).collect::<Vec<_>>());
     };
@@ -92,13 +94,48 @@ fn object_id(id: Id) -> (&'static str, i64) {
     }
 }
 
+fn is_place(row: &tags::Row) -> bool {
+    row.key == "place" || row.key == "boundary"
+}
+
+/// The row of a town that is on the map as a border and as a point: what the border says, and what only the point says.
+fn town(border: &tags::Row, admin_level: i16, seat: &Thing) -> tags::Row {
+    let (way, relation) = (matches!(seat.id, Id::Way(_)), matches!(seat.id, Id::Relation(_)));
+    let seat_row = tags::read(seat.tags.iter(), way, relation).rows.into_iter().find(is_place);
+    let seat_row = seat_row.unwrap_or_default();
+    let mut row = border.clone();
+    if (&*row.key, &*row.value) == ("boundary", "administrative") {
+        row.extra.insert("admin_level".into(), admin_level.to_string());
+    }
+    row.extra.remove("place");
+    (row.key, row.value) = ("place".into(), seat.tags.get("place").unwrap_or("yes").into());
+    for (all, more) in [(&mut row.name, seat_row.name), (&mut row.extra, seat_row.extra)] {
+        for (k, v) in more {
+            all.entry(k).or_insert(v);
+        }
+    }
+    row
+}
+
+/// Where a settlement is shown.
+fn center(seat: &Thing) -> Option<Pos> {
+    let lines = |all: &[Vec<Spot>]| -> Vec<Vec<Pos>> {
+        all.iter().map(|l| l.iter().map(|s| position(*s)).collect()).collect()
+    };
+    match &seat.shape {
+        Shape::Point(at) => Some(position(*at)),
+        Shape::Lines(all) => middle::of_lines(&lines(all)),
+        Shape::Area(all) => middle::of_area(&lines(all)),
+    }
+}
+
 /// What has to be known to write about an object.
 pub struct Knowledge<'a> {
     pub evidence: Evidence,
     pub rules: Rules,
     /// the country of what lies in no country's border
     pub home: &'a str,
-    pub by_id: HashMap<Id, &'a thing::Tags>,
+    pub by_id: HashMap<Id, &'a Thing>,
     pub views: &'a Views,
 }
 
@@ -107,21 +144,36 @@ impl Knowledge<'_> {
         self.evidence.ask(&self.rules, &o.thing, self.home)
     }
 
-    /// The lines of an object: one for each of its main tags.
+    /// The lines of an object: one for each of its main tags. A town that is on the map twice has one line.
     pub fn lines(&self, o: &Object, answer: &Answer) -> Vec<Value> {
         let parts = parts(answer, o.thing.id, &self.by_id);
-        let mut rows: Vec<&tags::Row> = o.rows.iter().collect();
-        rows.sort_by(|a, b| (&a.key, &a.value).cmp(&(&b.key, &b.value)));
-        let line = |row| {
+        let importance = |of: &Thing| self.views.importance(word(answer.kind), of.tags.get("wikidata"));
+        let own = importance(&o.thing);
+        let mut rows: Vec<_> = o.rows.iter().map(|r| (Cow::Borrowed(r), o.center, own)).collect();
+        if answer.same_as.is_some() {
+            rows.retain(|r| !is_place(&r.0));
+        }
+        if let Some(seat) = answer.seat.and_then(|id| self.by_id.get(&id)) {
+            // (an island's border can have a row for the island too; the border comes first)
+            let mut first = true;
+            rows.retain(|r| !is_place(&r.0) || std::mem::take(&mut first));
+            for (row, at, known) in rows.iter_mut().filter(|r| is_place(&r.0)) {
+                *row = Cow::Owned(town(row, o.admin_level, seat));
+                *at = center(seat).unwrap_or(*at);
+                *known = known.max(importance(seat));
+            }
+        }
+        rows.sort_by(|(a, ..), (b, ..)| (&a.key, &a.value).cmp(&(&b.key, &b.value)));
+        let line = |(row, center, importance): (Cow<tags::Row>, Pos, f64)| {
             let head = Head {
                 object: object_id(o.thing.id),
-                row,
+                row: &row,
                 admin_level: o.admin_level,
                 kind: word(answer.kind),
                 country: &answer.country,
                 postcode: answer.postcode.as_ref().map(|p| &*p.0),
-                importance: self.views.importance(word(answer.kind), o.thing.tags.get("wikidata")),
-                center: o.center,
+                importance,
+                center,
                 bounds: o.bounds,
                 parts: &parts,
             };
@@ -185,7 +237,7 @@ pub fn run(
     let items = all.iter().filter_map(|o| importance::first_item(o.thing.tags.get("wikidata")?));
     let views = Views::read(items, views)?;
     took("views");
-    let by_id = all.iter().map(|o| (o.thing.id, &o.thing.tags)).collect();
+    let by_id = all.iter().map(|o| (o.thing.id, &o.thing)).collect();
     let know = Knowledge { evidence, rules: Rules::default(), home, by_id, views: &views };
     let asked: Vec<&Object> = all.iter().filter(|o| o.is_asked()).collect();
     let mut sums: BTreeMap<postcodes::Key, Sum> = BTreeMap::new();
