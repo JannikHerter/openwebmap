@@ -1,4 +1,5 @@
 import { event, type MapsEventListener } from "../base/event.ts";
+import { first } from "../base/first.ts";
 import { LatLng, type LatLngLike, toLatLng } from "../base/latlng.ts";
 import { MVCObject, MVCObjectImpl } from "../base/mvc.ts";
 import { publish } from "../base/publish.ts";
@@ -279,7 +280,7 @@ export class DataImpl extends MVCObjectImpl {
     for (const feature of [...this._features().keys()]) callback(feature);
   }
   getFeatureById(id: string | number): FeatureImpl | undefined {
-    return [...this._features().keys()].find((f) => String(f.getId()) === String(id));
+    return first(this._features().keys(), (f) => String(f.getId()) === String(id));
   }
   addGeoJson(json: object, options?: { idPropertyName?: string } | null): FeatureImpl[] {
     const g = json as { type?: string; features?: object[]; geometry?: GeoJsonGeometry };

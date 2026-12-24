@@ -24,7 +24,7 @@ export const CSS = `
 .owm-compat .owm-iw{position:absolute;left:0;top:0;width:0;height:0;cursor:auto}
 .owm-compat .gm-style-iw-a{position:absolute;bottom:0;left:0;width:0}
 .owm-compat .gm-style-iw-t{position:absolute;bottom:0;left:0;filter:drop-shadow(0 1px 5px rgba(0,0,0,.35))}
-:where(.owm-compat .gm-style-iw-c){position:absolute;box-sizing:border-box;bottom:12px;left:0;transform:translateX(-50%);background:#fff;color:#202124;border-radius:8px;padding:0 0 12px 12px;min-width:80px;width:max-content;display:flex;flex-direction:column;overflow:hidden;font:400 13px/18px Roboto,Arial,sans-serif}
+:where(.owm-compat .gm-style-iw-c){position:absolute;box-sizing:border-box;bottom:12px;left:0;transform:translateX(-50%);background:#fff;color:#202124;border-radius:8px;padding:0 0 12px 12px;min-width:80px;width:max-content;display:flex;flex-direction:column;overflow:hidden;font:400 13px/1.4 Roboto,Arial,sans-serif}
 :where(.owm-compat .gm-style-iw-chr){display:flex;align-items:flex-start;min-height:28px}
 :where(.owm-compat .gm-style-iw-ch){flex:1;padding-block-start:12px;font-weight:500;font-size:16px}
 :where(.owm-compat .gm-style-iw-d){overflow:auto;padding-inline-end:12px;user-select:text;overflow-wrap:break-word}
@@ -34,7 +34,7 @@ export const CSS = `
 .owm-compat button.gm-ui-hover-effect:hover{background:none;opacity:1}
 .owm-compat .owm-controls{position:absolute;inset:0;z-index:1000000;pointer-events:none}
 .owm-compat .owm-corner{position:absolute;display:flex;pointer-events:none}
-.owm-compat .owm-corner>*{pointer-events:auto;flex:none}
+.owm-compat .owm-corner>*,.owm-compat .owm-controls>:not(.owm-corner){pointer-events:auto;flex:none}
 .owm-compat .owm-ctl button{box-sizing:border-box;display:flex;align-items:center;justify-content:center;float:none;position:static;width:40px;min-width:0;max-width:none;height:40px;min-height:0;margin:0;padding:0;border:0;border-radius:0;box-shadow:none;background:#fff;color:#444;cursor:pointer;font:500 15px/1 Roboto,Arial,sans-serif;letter-spacing:normal;text-transform:none;text-shadow:none}
 .owm-compat .owm-ctl button:hover,.owm-compat .owm-ctl button:focus{color:#000;background:#f4f4f4}
 .owm-compat .owm-ctl{margin:10px;border-radius:4px;overflow:hidden;box-shadow:0 1px 4px rgba(0,0,0,.3);background:#fff}

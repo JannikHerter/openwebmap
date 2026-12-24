@@ -38,18 +38,36 @@ function start() {
 
   const callback = params.get("callback");
   if (!callback) return;
-  const run = () => {
+  const run = (): boolean => {
     const fn = find(callback);
-    if (typeof fn === "function") {
-      try {
-        fn();
-      } catch (error) {
-        reportAsync(error);
-      }
-    } else reportAsync(new Error(`InvalidValueError: ${callback} is not a function`));
+    if (typeof fn !== "function") return false;
+    try {
+      fn();
+    } catch (error) {
+      reportAsync(error);
+    }
+    return true;
   };
-  // like the API: after this script, never in the middle of it
-  setTimeout(run);
+  // Like the API after this script, never in the middle of it. This one is small and often in the
+  // browser's cache: with `async` it may be here before the page has got to its own function
+  setTimeout(() => {
+    if (run()) return;
+    const missing = () =>
+      reportAsync(new Error(`InvalidValueError: ${callback} is not a function`));
+    const atLoad = () => {
+      if (!run()) missing();
+    };
+    if (document.readyState === "complete") return missing();
+    if (document.readyState === "interactive")
+      return window.addEventListener("load", atLoad, { once: true });
+    document.addEventListener(
+      "DOMContentLoaded",
+      () => {
+        if (!run()) window.addEventListener("load", atLoad, { once: true });
+      },
+      { once: true },
+    );
+  });
 }
 
 start();

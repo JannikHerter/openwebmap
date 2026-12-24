@@ -1,4 +1,5 @@
 import { env, text } from "../base/env.ts";
+import { first } from "../base/first.ts";
 import { MVCArray } from "../base/mvc.ts";
 import { MapTypeControlStyle, ControlPosition as P } from "../constants.ts";
 import type { MapImpl } from "./map.ts";
@@ -82,6 +83,8 @@ export class Controls {
   readonly lists: MVCArray<HTMLElement>[] = [];
   private readonly corners = new Map<number, HTMLElement>();
   private readonly own = new Map<string, HTMLElement>();
+  /** The site's elements that stand on the map itself, by position. */
+  private readonly loose = new Map<number, HTMLElement[]>();
   private readonly layer: HTMLElement;
   private readonly credit: HTMLElement;
   private readonly doc: Document;
@@ -159,9 +162,24 @@ export class Controls {
       .filter((el) => el && typeof el === "object" && "nodeType" in el);
     const index = (el: HTMLElement) => Number((el as { index?: number }).index ?? 0);
     const sorted = [...site].sort((a, b) => index(a) - index(b));
+    // the API places the site's controls itself: a `position` from the site's stylesheet, meant for
+    // the time before, must not take one out of its corner
+    // (one that insists on its sides with `!important` gets them, measured from the map's edges)
+    for (const el of sorted) Object.assign(el.style, { position: "relative", inset: "auto" });
     const own = [...this.own.values()].filter((el) => Number(el.dataset.position) === at);
     const before = sorted.filter((el) => index(el) < 0);
     corner.replaceChildren(...before, ...own, ...sorted.filter((el) => index(el) >= 0));
+    for (const el of this.loose.get(at) ?? []) {
+      if (el.parentNode === this.layer && !sorted.includes(el)) el.remove();
+    }
+    this.loose.set(at, sorted);
+    for (const el of sorted) {
+      const { top, right, bottom, left } = getComputedStyle(el);
+      if (![top, right, bottom, left].some((side) => Number.parseFloat(side))) continue;
+      const { css } = PLACES[at] as (typeof PLACES)[number];
+      this.layer.append(el);
+      el.style.cssText += `;inset:auto;${css};position:absolute`;
+    }
   }
 
   private show(name: string, on: boolean, position: number, make: () => HTMLElement) {
@@ -330,7 +348,7 @@ export class Controls {
     const metres = (156543.03392 * Math.cos((camera.lat * Math.PI) / 180)) / 2 ** camera.zoom;
     const max = metres * 90;
     const power = 10 ** Math.floor(Math.log10(max));
-    const nice = [5, 2, 1].map((n) => n * power).find((n) => n <= max) ?? power;
+    const nice = (first([5, 2, 1], (n) => n * power <= max) ?? 1) * power;
     this.scale.style.width = `${Math.round(nice / metres)}px`;
     this.scale.textContent = nice >= 1000 ? `${nice / 1000} km` : `${nice} m`;
   }

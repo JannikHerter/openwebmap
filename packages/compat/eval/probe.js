@@ -7,7 +7,9 @@
   /** Our own two on each map (watch, below) aren't the page's. */
   const OURS = new Set(["bounds_changed", "tilesloaded"]);
   const listenersOf = (o) => {
-    const symbol = Object.getOwnPropertySymbols(o).find((s) => o[s]?.listeners instanceof Map);
+    // (a loop: old pages put a `find` of their own on every array)
+    let symbol;
+    for (const s of Object.getOwnPropertySymbols(o)) if (o[s]?.listeners instanceof Map) symbol = s;
     if (!symbol) return [];
     return [...o[symbol].listeners]
       .filter(

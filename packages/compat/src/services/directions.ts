@@ -308,6 +308,8 @@ function routingStatus(error: unknown): string {
     const code = (error.body as { error_code?: number } | undefined)?.error_code;
     if (code === 442 || code === 441 || code === 170) return "ZERO_RESULTS";
     if (code === 171) return "ZERO_RESULTS";
+    const ours = (error.body as { error?: { code?: string } } | undefined)?.error?.code;
+    if (ours === "too_far") return "MAX_ROUTE_LENGTH_EXCEEDED";
     if (code === 154 || code === 150) return "MAX_WAYPOINTS_EXCEEDED";
   }
   return statusOf(error);

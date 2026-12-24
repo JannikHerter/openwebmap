@@ -8,7 +8,13 @@ export interface Question {
   weight: number;
 }
 
-export class BadRequest extends Error {}
+export class BadRequest extends Error {
+  readonly code: "bad_request" | "too_far";
+  constructor(message: string, code: BadRequest["code"] = "bad_request") {
+    super(message);
+    this.code = code;
+  }
+}
 
 export interface Upstreams {
   geocoder: string;
@@ -160,7 +166,7 @@ export function route(
     if (cells < 1 || cells > MAX_MATRIX)
       throw new BadRequest(`sources × targets must be 1 to ${MAX_MATRIX}`);
     if (from.some((a) => to.some((b) => km(a, b) > farthest)))
-      throw new BadRequest(`farther than ${farthest} km`);
+      throw new BadRequest(`farther than ${farthest} km`, "too_far");
     weight = Math.ceil(cells / 10);
   } else {
     const stops = locations(json.locations, "locations");
@@ -169,7 +175,7 @@ export function route(
     if (stops.length < least || stops.length > MAX_STOPS)
       throw new BadRequest(`locations must be ${least} to ${MAX_STOPS}`);
     const length = stops.reduce((sum, s, i) => sum + (i ? km(stops[i - 1] as Location, s) : 0), 0);
-    if (length > farthest) throw new BadRequest(`longer than ${farthest} km`);
+    if (length > farthest) throw new BadRequest(`longer than ${farthest} km`, "too_far");
     weight = 1 + Math.floor(length / 300);
     if (Number(json.alternates ?? 0) > 2) throw new BadRequest("alternates must be 0 to 2");
     if (action === "isochrone") {

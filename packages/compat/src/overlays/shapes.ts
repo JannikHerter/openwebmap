@@ -1,4 +1,5 @@
 import { event } from "../base/event.ts";
+import { first } from "../base/first.ts";
 import {
   LatLng,
   LatLngBounds,
@@ -474,7 +475,8 @@ class ShapeDrawing {
     const svg = canvasOf(this.view);
     const z = Number(this.shape.get("zIndex") ?? 0) || 0;
     this.group.dataset.z = String(z);
-    const after = [...svg.children].find(
+    const after = first(
+      svg.children,
       (g) => g !== this.group && Number((g as SVGGElement).dataset.z) > z,
     );
     svg.insertBefore(this.group, after ?? null);

@@ -87,7 +87,7 @@ export function createApp(deps: AppDeps): Hono {
     try {
       question = make(new URL(c.req.url).searchParams);
     } catch (error) {
-      if (error instanceof BadRequest) return fail(400, "bad_request", error.message);
+      if (error instanceof BadRequest) return fail(400, error.code, error.message);
       throw error;
     }
     const { offer } = question;

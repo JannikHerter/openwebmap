@@ -1,3 +1,4 @@
+import { tell } from "./env.ts";
 import { type Listener, stateOf } from "./state.ts";
 
 type Handler = (...args: never[]) => unknown;
@@ -12,8 +13,11 @@ const callable = (handler: unknown): Handler =>
 
 function add(instance: object, name: string, given: Handler, once: boolean): MapsEventListener {
   const handler = callable(given);
-  if (instance === null || instance === undefined)
-    throw new TypeError("addListener: the instance is missing");
+  if (instance === null || instance === undefined) {
+    // a page that listens on a map it hasn't made yet: the rest of its code goes on
+    tell(`addListener("${name}"): the object to listen on is missing`);
+    return { remove() {} };
+  }
   const listeners = stateOf(instance).listeners;
   const listener: Listener = {
     instance,

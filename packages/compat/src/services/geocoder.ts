@@ -1,4 +1,5 @@
 import { env, tell } from "../base/env.ts";
+import { first } from "../base/first.ts";
 import {
   type LatLngBounds,
   type LatLngBoundsLiteral,
@@ -46,19 +47,19 @@ const COORDINATES = /^\s*(-?\d{1,2}(?:\.\d+)?)\s*[,\s]\s*(-?\d{1,3}(?:\.\d+)?)\s
 export function around(features: Found[]): GeocoderResult[] {
   if (!features.length) return [];
   // a house with a number is what a site wants from a click on the map, not the bench beside it
-  const house = features.find((f) => f.properties.housenumber && f.properties.street);
-  const first = house ?? (features[0] as Found);
-  const p = first.properties;
+  const house = first(features, (f) => f.properties.housenumber && f.properties.street);
+  const best = house ?? (features[0] as Found);
+  const p = best.properties;
   const levels: Level[] = [];
-  if (levelOf(first) === "address") levels.push("address");
-  if (p.street || levelOf(first) === "street") levels.push("street");
+  if (levelOf(best) === "address") levels.push("address");
+  if (p.street || levelOf(best) === "street") levels.push("street");
   if (p.district) levels.push("district");
   if (p.postcode) levels.push("postcode");
-  if (p.city || levelOf(first) === "city") levels.push("city");
+  if (p.city || levelOf(best) === "city") levels.push("city");
   if (p.county) levels.push("county");
   if (p.state) levels.push("state");
   if (p.countrycode) levels.push("country");
-  return levels.map((level) => geocoderResult(first, level));
+  return levels.map((level) => geocoderResult(best, level));
 }
 
 async function find(request: GeocoderRequest): Promise<GeocoderResult[]> {

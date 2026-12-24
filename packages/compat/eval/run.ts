@@ -97,11 +97,28 @@ const recorder =
     : "";
 const probe = readFileSync("/eval/probe.js", "utf8");
 
+/** (Runs in the page.) When the page has the function: this script is here sooner than a real one. */
+function callThePage(callback: string | null) {
+  if (!callback) return;
+  const find = () => callback.split(".").reduce<unknown>((o, k) => (o as never)?.[k], window);
+  const run = (last = false) => {
+    const f = find();
+    if (typeof f === "function") f();
+    else if (last || document.readyState === "complete") throw new Error("callback missing");
+    else window.addEventListener("load", () => run(true), { once: true });
+  };
+  setTimeout(() => {
+    if (document.readyState === "loading" && typeof find() !== "function")
+      document.addEventListener("DOMContentLoaded", () => run(), { once: true });
+    else run();
+  });
+}
+
 /** What the maps script's address answers with. `callback` is called as the API does. */
 async function script(url: URL): Promise<string> {
   const callback = url.searchParams.get("callback");
   if (mode === "before")
-    return `${recorder}\n;${callback ? `setTimeout(()=>{const f=${JSON.stringify(callback)}.split(".").reduce((o,k)=>o?.[k],window);if(typeof f==="function")f();else throw new Error("callback missing")})` : ""}`;
+    return `${recorder}\n;(${callThePage.toString()})(${JSON.stringify(callback)})`;
   const core = await (await fetch(`http://127.0.0.1:${GATEWAY}/compat/v1/maps.js`)).text();
   // the one line that changes: our address instead of the old one, the rest of it as it was
   const src = `http://127.0.0.1:${GATEWAY}/compat/v1/maps.js${url.search}`;
@@ -264,6 +281,15 @@ async function open(id: string) {
       .catch(() => {});
     await settle();
     await drawn();
+    const toTheMap = () =>
+      page
+        .locator(".gm-style >> visible=true")
+        .first()
+        // at once, also on a page that scrolls softly
+        .evaluate((el) => el.scrollIntoView({ block: "center", behavior: "instant" }), null, {
+          timeout: 500,
+        })
+        .catch(() => {});
     const first = await look();
     Object.assign(result, {
       ...first,
@@ -271,11 +297,7 @@ async function open(id: string) {
       errorsAtLoad: errors.length,
     });
     // where the first map is, if the page is longer than the window
-    await page
-      .locator(".gm-style")
-      .first()
-      .scrollIntoViewIfNeeded({ timeout: 500 })
-      .catch(() => {});
+    await toTheMap();
     await page.screenshot({ path: join("/out", `${id}.png`) });
 
     const steps: object[] = [];
@@ -360,6 +382,8 @@ async function open(id: string) {
       shownAfter: last.shown,
       unknown: last.unknown,
     });
+    if (process.env.LOOK) console.log(id, await page.evaluate(process.env.LOOK));
+    await toTheMap();
     await page.screenshot({ path: join("/out", `${id}-used.png`) });
   } catch (error) {
     result.failed = String(error).slice(0, 300);

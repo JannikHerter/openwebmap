@@ -1,5 +1,6 @@
 import { tell } from "../base/env.ts";
 import { event } from "../base/event.ts";
+import { first } from "../base/first.ts";
 import { Point, Size } from "../base/latlng.ts";
 import { MVCObject, MVCObjectImpl } from "../base/mvc.ts";
 import { publish } from "../base/publish.ts";
@@ -198,7 +199,7 @@ export class TileLayers {
       tell("a map type without getTile() isn't drawn");
     const old = this.layers;
     this.layers = wanted.map(
-      (type) => old.find((l) => l.type === type) ?? new Layer(this.view, type),
+      (type) => first(old, (l) => l.type === type) ?? new Layer(this.view, type),
     );
     for (const layer of old) if (!this.layers.includes(layer)) layer.remove();
     for (const layer of this.layers) this.view.panes.mapPane.append(layer.el);

@@ -72,6 +72,8 @@ export class View {
   private observer: ResizeObserver | undefined;
   private removed = false;
   private snapping = false;
+  /** Where a movement under way will end: `panTo(place)` and then `setZoom(15)` ends at the place. */
+  private goal: Camera | undefined;
   private zoomBefore = 0;
 
   constructor(container: HTMLElement, events: ViewEvents, gestures: Gestures, look: Look) {
@@ -161,6 +163,8 @@ export class View {
     if (this.removed || !this.measure()) return;
     this.engine?.resize();
     this.redraw();
+    // (it ends a movement under way)
+    if (this.goal) this.setCamera({});
     this.events.onResize();
   }
 
@@ -284,7 +288,8 @@ export class View {
   /** At once, from code. */
   setCamera(next: Partial<Camera>) {
     this.snapping = false;
-    this.camera = this.allowed({ ...this.camera, ...next });
+    this.camera = this.allowed({ ...(this.goal ?? this.camera), ...next });
+    this.goal = undefined;
     this.engine?.stop();
     this.engine?.jumpTo(this.camera);
     this.place();
@@ -293,7 +298,7 @@ export class View {
 
   /** In a short movement if there is an engine to move, and it isn't far. */
   ease(next: Partial<Camera>, ms: number, around?: Xy) {
-    const to = this.allowed({ ...this.camera, ...next });
+    const to = this.allowed({ ...(this.goal ?? this.camera), ...next });
     const p = this.toContainer(to.lat, to.lng);
     const near =
       Math.abs(p.x - this.width / 2) <= this.width &&
@@ -302,6 +307,7 @@ export class View {
       this.setCamera(to);
       return;
     }
+    this.goal = to;
     this.engine.easeTo(to, ms, around && this.fromContainer(around.x, around.y));
   }
 
@@ -312,6 +318,7 @@ export class View {
   }
 
   private moveEnded(byUser: boolean) {
+    this.goal = undefined;
     const { zoom } = this.camera;
     const whole = Math.round(zoom);
     if (byUser && !this.fractional && !this.snapping && Math.abs(zoom - whole) > 0.001) {

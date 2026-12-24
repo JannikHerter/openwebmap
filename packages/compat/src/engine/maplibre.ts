@@ -179,6 +179,8 @@ export const createEngine: CreateEngine = ({
       syncWorld();
     },
     easeTo(next, ms, around) {
+      // the end of an older movement isn't the end of this one
+      engine.stop();
       user = false;
       map.easeTo({
         ...view(next),

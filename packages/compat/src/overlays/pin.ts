@@ -3,6 +3,8 @@
  * pictures many sites load from Google's servers: they would tell Google about every visitor.
  */
 
+import { first } from "../base/first.ts";
+
 const NS = "http://www.w3.org/2000/svg";
 
 /** OpenWebMap's green. */
@@ -88,7 +90,7 @@ export function standIn(url: string): PinLook | undefined {
   }
   const file = path.split("/").pop() ?? "";
   // marker_greenA.png, markerB.png, green_MarkerC.png, red-dot.png, blue.png, icon_red.png
-  const color = Object.keys(NAMED).find((c) =>
+  const color = first(Object.keys(NAMED), (c) =>
     new RegExp(`(^|[^a-z])${c}([^a-z]|[A-Z]|$)`).test(file),
   );
   const letter = /[Mm]arker(?:_[a-z]+)?([A-Z])\.png$/.exec(file)?.[1];

@@ -46,7 +46,7 @@ export const config = {
   live: env.OWM_PLATFORM_LIVE_TRAFFIC === "1",
   /** The layer is a switch of its own: it can go without the interfaces. */
   compatDir: env.OWM_PLATFORM_COMPAT === "1" ? env.COMPAT_DIR || "packages/compat/dist" : undefined,
-  /** 20,000 first views are about 16 GB; 500,000 about 400 GB, a third of what the box may send. */
+  /** 20,000 first views are about 20 GB; 500,000 about 500 GB, half of what the box may send in a day. */
   maps: {
     sitePerDay: number("OWM_PLATFORM_SITE_MAPS", 20_000),
     allPerDay: number("OWM_PLATFORM_ALL_MAPS", 500_000),

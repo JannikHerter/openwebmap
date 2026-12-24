@@ -45,6 +45,16 @@ describe("Map", () => {
     expect(log).toEqual(["dragstart", "center_changed", "dragend", "idle"]);
     expect(map.getCenter().lat()).toBe(52);
   });
+  it("ends at the place when a zoom follows a movement at once", async () => {
+    const map = new g.Map(box(), { center: berlin, zoom: 12 });
+    await settle();
+    const engine = StubEngine.all.at(-1) as StubEngine;
+    engine.easeTo = () => {}; // under way, nothing has moved yet
+    map.panTo({ lat: 52.52, lng: 13.4 });
+    map.setZoom(15);
+    expect(map.getZoom()).toBe(15);
+    expect(map.getCenter().lng()).toBeCloseTo(13.4, 6);
+  });
   it("fits a boundary at a whole zoom", () => {
     const map = new g.Map(box(), { center: berlin, zoom: 3 });
     map.fitBounds({ south: 52.3, west: 13, north: 52.6, east: 13.8 }, 0);
@@ -93,6 +103,26 @@ describe("what lies over the map", () => {
     map.setMapTypeId("terrain");
     expect(credit()).toContain("Mapterhorn");
   });
+  it("lets a control whose stylesheet insists on its sides stand there on the map", () => {
+    const div = box();
+    const style = document.createElement("style");
+    style.textContent = "#insists { top: initial !important; bottom: 85px !important }";
+    document.head.append(style);
+    const map = new g.Map(div, { center: berlin, zoom: 10 });
+    const field = document.createElement("input");
+    const plain = document.createElement("input");
+    field.id = "insists";
+    const list = map.controls[g.ControlPosition.TOP_LEFT];
+    list.push(field);
+    list.push(plain);
+    expect(field.parentElement?.className).toBe("owm-controls");
+    expect(field.style.position).toBe("absolute");
+    expect(plain.parentElement?.className).toBe("owm-corner");
+    list.removeAt(0);
+    expect(field.isConnected).toBe(false);
+    expect(plain.isConnected).toBe(true);
+    style.remove();
+  });
   it("has a menu of map types and a camera control for a site that asks for them", () => {
     const div = box();
     const map = new g.Map(div, {
@@ -110,6 +140,31 @@ describe("what lies over the map", () => {
     button("Map")?.click();
     button("Terrain")?.click();
     expect(map.getMapTypeId()).toBe("terrain");
+  });
+});
+
+describe("a page with old scripts", () => {
+  it("may have its own `find` on every array", () => {
+    const original = Array.prototype.find;
+    // biome-ignore lint/suspicious/noExplicitAny: what such a page does
+    (Array.prototype as any).find = () => [0];
+    try {
+      const map = new g.Map(box(), { center: berlin, zoom: 12 });
+      new g.Marker({
+        map,
+        position: berlin,
+        icon: "http://maps.google.com/mapfiles/ms/icons/blue-dot.png",
+      });
+      map.data.addGeoJson({
+        type: "Feature",
+        id: 7,
+        geometry: { type: "Point", coordinates: [13, 52] },
+        properties: { a: 1 },
+      });
+      expect(map.data.getFeatureById(7).getProperty("a")).toBe(1);
+    } finally {
+      Array.prototype.find = original;
+    }
   });
 });
 
