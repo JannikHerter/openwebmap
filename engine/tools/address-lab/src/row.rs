@@ -1,0 +1,101 @@
+//! An answer as the judge sees it, whoever gave it: Photon's dump or our rules.
+
+use std::io::{self, BufRead};
+
+use owm_address::geo::Spot;
+use owm_living::cell::World;
+use owm_living::model::Pos;
+use serde_json::Value;
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub enum Sort {
+    /// Has a house number.
+    House,
+    /// Has a name or a kind, but no number: a shop, a bus stop.
+    Poi,
+    Street,
+    Other,
+}
+
+/// The fields of Photon's address, in the order from small to large. "other" holds names without a role.
+pub const FIELDS: [&str; 8] =
+    ["street", "neighbourhood", "suburb", "city", "county", "state", "other", "district"];
+pub const STREET: usize = 0;
+pub const CITY: usize = 3;
+
+#[derive(Clone, Debug)]
+pub struct Row {
+    pub id: String,
+    pub sort: Sort,
+    pub at: Spot,
+    pub country: String,
+    pub number: Option<String>,
+    pub postcode: Option<String>,
+    /// The names of each of [`FIELDS`], in all languages.
+    pub parts: [Vec<String>; 8],
+}
+
+pub fn spot(lon: f64, lat: f64) -> Spot {
+    let w = World::from(Pos { lon: (lon * 1e7).round() as i32, lat: (lat * 1e7).round() as i32 });
+    Spot { x: w.x, y: w.y }
+}
+
+fn text(v: &Value) -> Option<String> {
+    v.as_str().map(str::to_string)
+}
+
+/// Reads a dump of Photon (JSON lines), calls `each` with every row that is an OSM object.
+pub fn read_dump(from: impl BufRead, mut each: impl FnMut(Row, &Value)) -> io::Result<()> {
+    for line in from.lines() {
+        let line = line?;
+        let line: Value = serde_json::from_str(&line)?;
+        if line["type"] != "Place" {
+            continue;
+        }
+        let one = [line["content"].clone()];
+        for c in line["content"].as_array().map_or(&one[..], |list| &list[..]) {
+            let Some(id) = c["object_id"].as_i64() else { continue };
+            let number = text(&c["housenumber"]);
+            let sort = match c["address_type"].as_str() {
+                Some("street") => Sort::Street,
+                Some("house") if number.is_some() => Sort::House,
+                Some("house") => Sort::Poi,
+                _ => Sort::Other,
+            };
+            let mut parts: [Vec<String>; 8] = Default::default();
+            let mut add = |key: &str, value: &Value| {
+                let base = key.split(':').next().unwrap_or(key);
+                if let Some(at) = FIELDS.iter().position(|f| *f == base) {
+                    match value {
+                        Value::Array(list) => parts[at].extend(list.iter().filter_map(text)),
+                        value => parts[at].extend(text(value)),
+                    }
+                }
+            };
+            for (key, value) in c["address"].as_object().into_iter().flatten() {
+                add(key, value);
+            }
+            // a street's own name is the street of its address
+            if sort == Sort::Street {
+                for (key, value) in c["name"].as_object().into_iter().flatten() {
+                    if key.starts_with("name") || key == "alt_name" {
+                        add("street", value);
+                    }
+                }
+            }
+            let at = &c["centroid"];
+            let (Some(lon), Some(lat)) = (at[0].as_f64(), at[1].as_f64()) else { continue };
+            let row = Row {
+                id: format!("{}{id}", c["object_type"].as_str().unwrap_or("?")),
+                sort,
+                at: spot(lon, lat),
+                country: text(&c["country_code"]).unwrap_or_default(),
+                number,
+                postcode: text(&c["postcode"]),
+                parts,
+            };
+            each(row, c);
+        }
+    }
+    Ok(())
+}
