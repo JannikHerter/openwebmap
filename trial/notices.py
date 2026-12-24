@@ -32,7 +32,7 @@ def runs(p):
             yield t,d,base+span[t][0],base+span[t][1]
 # Which trains should carry a notice (the rule of nigiri-alerts.patch), and do they, in MOTIS A (before) and B (after)?
 tx=lambda x: {dict(fields(v)).get(2,b'').decode():dict(fields(v)).get(1,b'').decode() for k,v in fields(x) if k==1}
-one={}; many=set(); at={}; stopped=0
+one={}; many=set(); at={}; stopped=old=0
 for f,v in fields(open(F,'rb').read()):
     if f!=2: continue
     for g,e in fields(v):
@@ -44,10 +44,11 @@ for f,v in fields(open(F,'rb').read()):
             x=dict(fields(x)); t=dict(fields(x.get(4,b''))).get(1,b'').decode()
             if not t: continue
             if 5 in x: stopped+=1; continue # (about one stop of the train: MOTIS shows it there)
+            if a<dt.datetime(2026,12,20,1,tzinfo=TZ).timestamp(): old+=1; continue # (the timetable begins on the 23rd)
             r=[r for r in runs(t) if r[2]<last and r[3]>=a]
             if len(r)==1: at.setdefault(r[0][:3],[]).append((a,last)); one.setdefault(r[0][:3],set()).add(tx(dict(al).get(10,b'')).get('fr',''))
             else: many|={q[:3] for q in r}
-many-=set(one); print('references with a stop',stopped)
+many-=set(one); print('references with a stop',stopped,'of a period from before the timetable',old)
 def ask(port,r):
     h=dt.datetime.fromtimestamp(r[2],TZ).strftime('%H:%M'); u=f"http://127.0.0.1:{port}/api/v6/trip?"+urllib.parse.urlencode(dict(tripId=f"{r[1]}_{h}_{TAG}_{r[0]}",language="fr"))
     try: l=json.load(urllib.request.urlopen(u,timeout=60))["legs"][0]
