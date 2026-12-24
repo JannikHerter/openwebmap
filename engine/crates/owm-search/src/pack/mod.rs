@@ -518,8 +518,7 @@ impl<'a> Searcher<'a> {
         if let Some(p) = self.session.borrow().buckets.get(&link.at) {
             return Ok(p.clone());
         }
-        let places =
-            self.unpacked("areas", link, |b| h.places(b, &self.pack.shared).map(place::counted))?;
+        let places = self.unpacked("areas", link, |b| h.places(b, &self.pack.shared).map(place::counted))?;
         let places = self.known(&places);
         self.session.borrow_mut().buckets.insert(link.at, places.clone());
         Ok(places)
