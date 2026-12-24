@@ -323,7 +323,7 @@ if ((${#missing[@]} > 0)); then
       "go on without it: ADDRESSES_ALLOW_MISSING=1" >&2
     exit 1
   fi
-  echo "WARNING: no conversion of: ${missing[*]} (ADDRESSES_ALLOW_MISSING=1: the index is built" \
-    "without their house numbers)" >&2
+  echo "WARNING: no conversion of: ${missing[*]} (going on, ADDRESSES_ALLOW_MISSING=1: an index" \
+    "built now would lack their house numbers)" >&2
 fi
 log "address registers ready: $DIR/jsonl"
