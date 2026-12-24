@@ -100,6 +100,10 @@ fun SettingsPanel(vm: AppViewModel, prefs: Prefs, requestLocation: () -> Unit = 
         GuidanceVoiceSetting(vm.strings.locale, prefs.guidanceVoice, vm::setGuidanceVoice)
         SwitchRow(stringResource(R.string.navigationNorthUp), prefs.navigationNorthUp, onChange = vm::setNavigationNorthUp)
         SwitchRow(stringResource(R.string.simulation), prefs.simulate, hint = stringResource(R.string.simulationHint)) { vm.setSimulate(it) }
+        // (for comparing them on the road; it goes with the old rules, so it isn't translated)
+        if (BuildConfig.DEBUG) {
+            SwitchRow("Shared navigation rules", prefs.sharedNavigationRules, hint = "Test: the rules the web app has too, from the next trip on.", onChange = vm::setSharedNavigationRules)
+        }
 
         Title(stringResource(R.string.distanceUnits))
         FlowRow(Modifier.selectableGroup()) {

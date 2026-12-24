@@ -4652,6 +4652,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (layers.air != air) syncAir()
     }
     fun setSimulate(simulate: Boolean) = c.settings.update { it.copy(simulate = simulate) }
+    fun setSharedNavigationRules(shared: Boolean) = c.settings.update { it.copy(sharedNavigationRules = shared) }
     fun setRememberRecent(on: Boolean) = c.settings.update { it.copy(rememberRecent = on) }
 
     fun setGuidanceVoice(name: String?) = c.settings.update { it.copy(guidanceVoice = name) }
