@@ -1,0 +1,78 @@
+# 0030 — Routing, search and tiles have a limit per client
+
+Status: accepted (2026-12-24)
+
+## Context
+Traffic, places and public transport limit each client themselves. Routing, search and the map's
+tiles had no limit: they are Valhalla, the geocoder and files, behind a Caddy without a rate limiter. One
+script that asks for long routes without a pause keeps all six of the router's threads busy, and then
+nobody gets a route.
+
+What a limit has to do here:
+- count *work*, not requests. A route across the city takes the router 0.1 s, an area of an hour or a
+  matrix of 200 trips many times that.
+- never hit people, also when many share one address (a mobile network, a school).
+- keep the promises of the privacy page: no address stored or logged.
+- run next to everything else on one server with 16 GB, and never be the reason that the map is down.
+
+Options looked at:
+1. **Cloudflare's rate limiting**: one rule on the free plan, counts requests only, and Cloudflare sees all
+   traffic.
+2. **A Caddy module** (`caddy-ratelimit`, or our own): counts requests only, or is Go code of ours. Either way
+   we would build and update our own Caddy, on every development machine too.
+3. **In places or transit** (Node): their event loops block for tens of ms on large jobs, and every tile would
+   wait for that. A Node service of its own takes 45–70 MB.
+4. **A small program the gateway asks first** (chosen): in Rust, a second command of the geocoder's
+   binary, whose HTTP server it uses. 3 MB of memory, 11 MB with 100,000 clients at once.
+
+## Decision
+- **`geocoder limits` runs as a container of its own** (`limits`, `apps/geocoder/src/limits.rs`). Before the
+  gateway passes on a request to `/api/route`, `/api/search` or `/tiles`, it asks this service with the
+  client's address and what the price depends on: the question to the router, the length of a line to
+  follow, or a tile's byte range. Not what somebody searches for.
+- **A client has three buckets of points**, one each for routing, search and tiles. A request takes out its
+  price, and points come back every second:
+
+  | | at once | back per second | prices |
+  |---|---|---|---|
+  | routing | 2,000 | 100 | a route 5, and as much again every 300 km by car, 30 km by bike, 10 km on foot; an area 10 per 15 min; a matrix 10 per 25 trips, times the distance; following a line 5 per 32 KB |
+  | search | 2,400 | 80 | 1 |
+  | tiles | 10,000 | 200 | a tile 1, larger pieces 1 per MB, a whole archive 50 |
+
+  A point of routing is about 20 ms of one thread of the router. A question the service can't
+  read costs 200, so that there is no cheap way round the price.
+- **Above that the answer is 429** with `Retry-After`, from the gateway, before the router hears of it. The
+  apps say that there were too many requests from this connection, not that the service is down. Pieces of the
+  map wait the time the server names and are then asked for again.
+- **A client is an IPv4 address or an IPv6 /64.** It is kept as a hash with random keys of the process, in memory only,
+  until its buckets are full again (at most 50 s after its last request, and the minute's round). The log has numbers only: how
+  many requests of each kind were refused in the last minute, and to how many clients.
+- **Any answer but 429 lets the request pass, and so does none** (300 ms to connect, 500 ms to answer): with the
+  container stopped, stuck or missing the map works as before, without limits.
+- **Questions to the router go in the body of a POST only**, as the apps send them. Valhalla also reads them from the address
+  and then ignores the body, which is what the price is made from.
+
+## How we know that people don't hit it
+`journeys_stay_far_below_the_limits` replays what the web app really asked during visits to openwebmap.org
+(`apps/geocoder/testdata/limits`), with a clock of its own:
+
+| | fullest bucket |
+|---|---|
+| one person who plans without a pause for an hour | 6.5 % (routing) |
+| one person who drives with navigation and leaves the route again and again | 2 % |
+| 25 people behind one address who never pause | 39 % |
+| 30 people behind one address, all starting within a minute | 56 % |
+
+For comparison: in its busiest minute until now all of openwebmap.org together used about 15 points of routing per second.
+`scripts/bench/limits.ts` lets a script loose on the real gateway and the real service, with and without the limits.
+
+## Consequences
+- A script still gets a lot: all of the router for its first seconds (2,000 points are 40 s of one thread), then a
+  third of it. Three such clients at once still make routing slow. The limits can be changed without a new
+  version (`LIMIT_ROUTE`, `LIMIT_SEARCH`, `LIMIT_TILES`).
+- This isn't protection against an attack from many addresses, or with thousands of open connections.
+  There is no limit on how many downloads one client runs at the same time either.
+- Behind a proxy the gateway doesn't trust, or Docker's userland proxy, all visitors would share one client's
+  limits ([hosting.md](../hosting.md#client-addresses-behind-a-cdn)).
+- Every tile, search and route asks one more question inside the server: about 0.1 ms.
+- When a client asks something new of Valhalla, its price has to be written in `limits.rs`.

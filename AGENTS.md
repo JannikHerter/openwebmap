@@ -31,7 +31,8 @@ apps/places              Places service (Node + Hono): photos (Commons, Panorama
 apps/geocoder            Search (/api/search): our geocoder in Rust on tantivy with Photon's HTTP
                          API (ADR 0011), built from the Photon dumps; eval/ compares it with
                          Photon per category (TypeScript). The ranking itself is in
-                         engine/crates/owm-search, which reads an index through a trait.
+                         engine/crates/owm-search, which reads an index through a trait. Also `geocoder limits`,
+                         what one client may ask of routing, search and tiles (ADR 0030), a container of its own.
 engine/                  Rust that apps and server share (ADR 0026): `owm-store` reads packs, static files of
                          blocks, by byte range; `owm-search` is the search's ranking.
 apps/tiles               `owm-tiles` (Rust): makes downloaded PMTiles archives smaller, tile by tile. `slim`

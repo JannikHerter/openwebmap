@@ -707,6 +707,16 @@ building; format 3 should take less than half of the index and a fifth of that d
 documents, 114 M house numbers, a 15 GB index, built on GitHub runners in 34.5 min (4 GB of its own memory)
 and 50 min (2.3 GB, a slower machine) ([research/2026-12-search-index-europe.md](research/2026-12-search-index-europe.md)).
 
+### Limits per client (`geocoder limits`)
+
+What one client may ask of routing, search and the map's tiles (ADR 0030,
+[hosting.md](hosting.md#limits-per-client)). The gateway asks this small server before it passes such a request on, and
+hands its 429 to the client. Everything else, an error or no answer too, lets the request pass. A request costs points by
+how much work it is (`cost` in `apps/geocoder/src/limits.rs`: a new kind of question to the router needs a price there).
+It is in the geocoder's binary for its HTTP server, and a container of its own (`limits`). The web app throws `TooManyRequests` for a
+429 (`src/lib/http.ts`), the Android app `TooManyRequestsException`, and both say so; pieces of the map are asked for again after
+`Retry-After` (`fetchPatiently`; MapLibre Native does that itself).
+
 ### Map layers: aerial imagery and terrain
 
 - **Satellite**: open orthophotos of the national/state mapping agencies, fetched and cached
