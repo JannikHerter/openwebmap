@@ -1,0 +1,63 @@
+name: Replay data
+
+# The days that apps/transit/replay sends travellers through, as small files (an artifact per country). On a runner because one
+# day of Switzerland is 670 MB. Runs on pushes to its research branch that change this file. Run number: 1.
+
+on:
+  push:
+    branches: [t3/moonshot-backup-plans]
+    paths: [.github/workflows/replay-data.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: replay-data
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  switzerland:
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: timeout 90m apps/transit/replay/data/swiss_days.sh days
+      - name: Stops and times to change, from the timetable
+        if: always()
+        run: |
+          sleep 10
+          curl -fsSL -A openwebmap-research -o gtfs.zip https://data.opentransportdata.swiss/dataset/timetable-2026-gtfs2020/permalink
+          mkdir -p days/gtfs && unzip -q -o gtfs.zip stops.txt transfers.txt -d days/gtfs && zstd -q --rm days/gtfs/*.txt && ls -l days/gtfs
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: replay-ch
+          path: days
+          retention-days: 90
+          compression-level: 0
+
+  germany:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: |
+          pip install -q duckdb
+          for month in 2026-10 2026-11; do
+            curl -fsSL -o month.parquet "https://huggingface.co/datasets/piebro/deutsche-bahn-data/resolve/main/monthly_processed_data/data-$month.parquet"
+            python3 apps/transit/replay/data/german_month.py month.parquet "days/$month"
+          done
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: replay-de
+          path: days
+          retention-days: 90
+          compression-level: 0
