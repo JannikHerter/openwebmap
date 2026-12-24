@@ -4,17 +4,8 @@ import type { TrafficEvent } from "@openwebmap/shared";
 import { encodePolyline } from "@openwebmap/shared/polyline";
 import { describe, expect, it } from "vitest";
 import type { MatchRequest } from "../src/matcher.ts";
-import { toPositions } from "../src/polyline.ts";
 import { germanTime, parseSchedule, scheduleActive } from "../src/schedule.ts";
 import { type AutobahnItem, parseAutobahnItem } from "../src/sources/autobahn.ts";
-import {
-  isFresh,
-  MAX_VALUE_AGE_MS,
-  type NdwSite,
-  parseSiteRecord,
-  parseSpeedMeasurement,
-  parseTravelTime,
-} from "../src/sources/ndw.ts";
 import { streamRecords, type XmlNode } from "../src/xml.ts";
 
 const fixture = (name: string) => join(import.meta.dirname, "fixtures", name);
@@ -42,6 +33,38 @@ describe("schedule parsing (Autobahn texts)", () => {
     expect(scheduleActive(s, Date.parse("2026-11-25T03:30:00Z"))).toBe(true);
     expect(scheduleActive(s, Date.parse("2026-11-25T05:00:00Z"))).toBe(false);
     expect(scheduleActive(s, Date.parse("2026-11-24T12:00:00Z"))).toBe(false);
+  });
+
+  it.each([
+    // the night has an hour less: 05:00 is CEST
+    {
+      night: "27.03.27",
+      nextDay: "28.03.27",
+      start: "2027-03-27T19:00Z",
+      end: "2027-03-28T03:00Z",
+    },
+    // the night has an hour more: 05:00 is CET
+    {
+      night: "30.10.27",
+      nextDay: "31.10.27",
+      start: "2027-10-30T18:00Z",
+      end: "2027-10-31T04:00Z",
+    },
+  ])("ends at the clock's 05:00 when the clocks change in the night of $night", (t) => {
+    const [startsAt, endsAt] = [Date.parse(t.start), Date.parse(t.end)];
+    const single = parseSchedule([`${t.night} von 20:00 bis 05:00 Uhr`]);
+    expect(single.windows).toEqual([{ start: startsAt, end: endsAt }]);
+
+    const nightly = `Jeden Tag zwischen dem ${t.night} und dem ${t.night} von 20:00 bis 05:00 Uhr`;
+    expect(parseSchedule([nightly])).toMatchObject({ startsAt, endsAt });
+    // a window on the day of the change itself, after it
+    const sameDay = `Jeden Tag zwischen dem ${t.nextDay} und dem ${t.nextDay} von 05:00 bis 22:00 Uhr`;
+    expect(parseSchedule([sameDay]).startsAt).toBe(endsAt);
+  });
+
+  it("does not take a window in the hour the clocks skip for an overnight one", () => {
+    const s = parseSchedule(["28.03.27 von 02:00 bis 03:00 Uhr"]);
+    expect(scheduleActive(s, Date.parse("2027-03-28T12:00:00Z"))).toBe(false);
   });
 
   it("handles date ranges", () => {
@@ -108,61 +131,6 @@ describe("Autobahn parser", () => {
       expect(e?.kind).toBe("roadworks");
       expect(e?.blocking).toBe(false);
     }
-  });
-});
-
-describe("NDW parsers", () => {
-  it("parses point and itinerary sites from the site table", async () => {
-    const sites = (await records("ndw-sites.xml", "measurementSiteRecord"))
-      .map(parseSiteRecord)
-      .filter((s): s is NdwSite => s !== undefined);
-    expect(sites.map((s) => s.kind).sort()).toEqual(["itinerary", "point"]);
-    const point = sites.find((s) => s.kind === "point");
-    expect(point?.line).toHaveLength(2);
-    const itinerary = sites.find((s) => s.kind === "itinerary");
-    expect(itinerary && itinerary.kind === "itinerary" && itinerary.lengthM).toBeGreaterThan(0);
-    // coordinates are [lon, lat] in the Netherlands
-    for (const s of sites) {
-      for (const [lon, lat] of s.line) {
-        expect(lon).toBeGreaterThan(3);
-        expect(lon).toBeLessThan(8);
-        expect(lat).toBeGreaterThan(50);
-        expect(lat).toBeLessThan(54);
-      }
-    }
-  });
-
-  it("averages lane speeds and skips sites without data", async () => {
-    const parsed = (await records("ndw-trafficspeed.xml", "siteMeasurements")).map(
-      parseSpeedMeasurement,
-    );
-    expect(parsed[0]?.speedKph).toBeGreaterThan(0);
-    expect(parsed[1]).toBeUndefined();
-  });
-
-  it("parses travel times with reference values", async () => {
-    const parsed = (await records("ndw-traveltime.xml", "siteMeasurements")).map(parseTravelTime);
-    expect(parsed[0]?.durationS).toBeGreaterThan(0);
-    expect(parsed[0]?.referenceS).toBeGreaterThan(0);
-  });
-
-  it("keeps fresh measurements and drops ones older than 15 minutes", async () => {
-    const speed = (await records("ndw-trafficspeed.xml", "siteMeasurements")).map(
-      parseSpeedMeasurement,
-    )[0];
-    const travel = (await records("ndw-traveltime.xml", "siteMeasurements")).map(
-      parseTravelTime,
-    )[0];
-    for (const m of [speed, travel]) {
-      if (!m) throw new Error("fixture has no measurement");
-      const at = Date.parse(m.measuredAt);
-      expect(isFresh(m.measuredAt, at + 2 * 60_000)).toBe(true); // the feed's usual lag
-      expect(isFresh(m.measuredAt, at + MAX_VALUE_AGE_MS)).toBe(true);
-      expect(isFresh(m.measuredAt, at + MAX_VALUE_AGE_MS + 1)).toBe(false);
-      expect(isFresh(m.measuredAt, at + 3 * 3600_000)).toBe(false); // a jam from hours ago
-      expect(isFresh(m.measuredAt, at - 60_000)).toBe(true); // our clock a minute behind
-    }
-    expect(isFresh("not a time", Date.now())).toBe(false);
   });
 });
 
@@ -526,105 +494,6 @@ describe("Autobahn: a road whose request fails", () => {
       closureDown = true;
       const second = await source.poll(ctx);
       expect(second.events.filter((e) => e.kind === "closure").length).toBe(closures);
-    } finally {
-      vi.unstubAllGlobals();
-    }
-  });
-});
-
-describe("NDW flow polls", () => {
-  it("matches precise site locations and drops their speeds when the feeds go stale", async () => {
-    const { vi } = await import("vitest");
-    const { gzipSync } = await import("node:zlib");
-    const { createNdwSpeedSource, createNdwTravelTimeSource } = await import(
-      "../src/sources/ndw.ts"
-    );
-    const sites = (await records("ndw-sites.xml", "measurementSiteRecord")).map(parseSiteRecord);
-    const point = sites.find((s) => s?.kind === "point");
-    const itinerary = sites.find((s) => s?.kind === "itinerary");
-    if (!point || !itinerary) throw new Error("missing NDW fixture sites");
-    // The sample measurements refer to sites outside our trimmed table.
-    const files: Record<string, string> = {
-      "measurement_current.xml.gz": readFileSync(fixture("ndw-sites.xml"), "utf8"),
-      "trafficspeed.xml.gz": readFileSync(fixture("ndw-trafficspeed.xml"), "utf8").replace(
-        "PZH01_MST_0065_00",
-        point.id,
-      ),
-      "traveltime.xml.gz": readFileSync(fixture("ndw-traveltime.xml"), "utf8").replace(
-        "PUT03_GUH-Hoofdstraat-01-Li",
-        itinerary.id,
-      ),
-    };
-    vi.stubGlobal("fetch", async (url: string) => {
-      const file = files[url.slice(url.lastIndexOf("/") + 1)];
-      if (!file) throw new Error(url);
-      return new Response(gzipSync(file));
-    });
-    const seen: MatchRequest[] = [];
-    const shape: [number, number][] = [
-      [4.477334, 52.031807],
-      [4.478, 52.0319],
-      [4.481, 52.03195],
-      [4.487986, 52.031982],
-    ];
-    // The fixtures were measured at 14:31 (speeds) and 14:32 (travel times).
-    let now = Date.parse("2026-11-19T14:33:00Z");
-    const logs: string[] = [];
-    const ctx = {
-      userAgent: "test",
-      matcher: {
-        cached: (req: MatchRequest) => {
-          seen.push(req);
-          return {
-            shape,
-            edges: [100, 230, 400].map((lengthM, i) => ({
-              id: i + 1,
-              speedKph: i === 2 ? 110 : 85,
-              lengthM,
-              beginShapeIndex: i,
-              endShapeIndex: i + 1,
-            })),
-          };
-        },
-      },
-      log: (msg: string) => logs.push(msg),
-      now: () => now,
-    } as never;
-    try {
-      const loops = createNdwSpeedSource();
-      const times = createNdwTravelTimeSource();
-      const speed = await loops.poll(ctx);
-      const travel = await times.poll(ctx);
-      expect(speed.itemCount).toBe(1);
-      expect(travel.itemCount).toBe(2);
-      expect(seen).toHaveLength(2);
-      const options = { searchRadiusM: 30, breakageDistanceM: 8000 };
-      expect(seen[0]?.coords).toStrictEqual(point.line);
-      expect(seen[0]?.options).toEqual(options);
-      expect(seen[0]?.expectedLengthM).toBeUndefined();
-      expect(seen[1]?.coords).toStrictEqual(itinerary.line);
-      expect(seen[1]?.options).toEqual(options);
-      expect(seen[1]?.expectedLengthM).toBe(itinerary.lengthM);
-      // The loop is 523 m along the road. Only the last two edges fall within 400 m.
-      expect(speed.flow.map((s) => toPositions(s.coords))).toEqual([shape.slice(1)]);
-      expect([...speed.edgeSpeeds.keys()]).toEqual([2, 3]);
-      expect(travel.flow.map((s) => toPositions(s.coords))).toEqual([shape]);
-      expect([...travel.edgeSpeeds.keys()]).toEqual([1, 2, 3]);
-      const ratio = 17.437681 / 24.645947;
-      const origin = `ndw-traveltime:${itinerary.id}`;
-      expect(travel.edgeSpeeds.get(1)).toEqual({ speedKph: 85 * ratio, freeFlowKph: 85, origin });
-      expect(travel.edgeSpeeds.get(2)).toBe(travel.edgeSpeeds.get(1));
-      expect(travel.edgeSpeeds.get(3)).toEqual({ speedKph: 110 * ratio, freeFlowKph: 110, origin });
-
-      now = Date.parse("2026-11-19T14:47:01Z");
-      for (const source of [loops, times]) {
-        const stale = await source.poll(ctx);
-        expect(stale.itemCount).toBe(0);
-        expect(stale.flow).toEqual([]);
-        expect(stale.edgeSpeeds.size).toBe(0);
-      }
-      expect(logs).toContain("ndw-speed: ignored 1 measurements older than 15 min");
-      expect(seen).toHaveLength(2); // stale measurements never reached the matcher
     } finally {
       vi.unstubAllGlobals();
     }

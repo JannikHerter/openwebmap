@@ -246,7 +246,9 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   motorcycle, moped, truck with its height and weight: Valhalla's costing of each, kept on the
   route for what is asked about it after), fuel-saving (at most 100 km/h), the kind of bike, a
   route for a wheelchair on foot (asked again around steps and escalators, said when there is
-  no way round; the same setting as step-free walks in public transport). A car route shows a
+  no way round; it always says that kerbs, width and slope aren't checked,
+  [why](accessibility.md#wheelchair-routes-what-they-check-and-what-they-dont); the same setting
+  as step-free walks in public transport). A car route shows a
   rough [fuel and CO₂ estimate](#car-energy-estimates) for petrol, diesel or a petrol hybrid, or the
   energy of an electric car with its range: then fast chargers to stop at when the range
   doesn't cover the trip (numbered on the map in the order they come), added as stops with one tap (`core/api/Ev.kt` and `Charging.kt`,
@@ -442,7 +444,8 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   screens): the chosen route's duration, distance and arrival with Start and Steps (and one
   line for what may stop the route, the most pressing of: a part closed at this time, steps
   on a step-free walk, planned closures that can't be avoided, a closure reported near the
-  route, an electric car's charging (no charger, or the stops suggested), traffic reports or
+  route, that a wheelchair walk's kerbs, width and slope aren't checked,
+  an electric car's charging (no charger, or the stops suggested), traffic reports or
   planned works, the charger lookup on its way or failed, else a low-emission zone;
   `ui/FooterWarning.kt`, unit-tested), so folded the sheet shows only that and the route is free on the map. The map
   keeps clear what the sheet takes once it rests. Panels fade in, the search bar slides away
