@@ -416,7 +416,12 @@ impl Graph {
                         edges[e as usize].opposite = o;
                         edges[o as usize].opposite = e;
                     }
-                    None => no_opposite += 1,
+                    None => {
+                        no_opposite += 1;
+                        if no_opposite <= 5 {
+                            describe(a, &nodes, &members, n, &edge);
+                        }
+                    }
                 }
             }
         }
@@ -435,6 +440,38 @@ impl Graph {
     pub fn out(&self, n: usize) -> &[Edge] {
         let n = &self.nodes[n];
         &self.edges[n.first as usize..(n.first + n.count) as usize]
+    }
+}
+
+/// Prints a road without another direction, and every road (shortcuts too) at its two ends.
+fn describe(a: &Archive, nodes: &[Node], members: &[Vec<u64>], n: usize, edge: &Edge) {
+    let place = |id: u64| format!("{}/{}/{}", id & 7, tile_of(id) >> 3, index_of(id));
+    println!("no opposite edge: {}/{}/{}", edge.tile & 7, edge.tile >> 3, edge.index);
+    for v in [n, edge.to as usize] {
+        println!("  junction {v} at {},{} (1e-7 degrees, lat,lon)", nodes[v].lat, nodes[v].lon);
+        for &id in &members[v] {
+            let t = &a.tiles[&tile_of(id)];
+            let w = t.node(index_of(id));
+            for e in bits(w[1], 0, 21)..bits(w[1], 0, 21) + bits(w[1], 21, 7) {
+                let w = t.edge(e as usize);
+                println!(
+                    "    {} edge {e} to {} way {} info {} length {} forward {} slot {} opposite slot {} shortcut {} class {} use {} access {:x}/{:x}",
+                    place(id),
+                    place(bits(w[0], 0, 46)),
+                    t.info(bits(w[1], 0, 25) as usize).way,
+                    bits(w[1], 0, 25),
+                    length(&w),
+                    forward(&w),
+                    bits(w[5], 32, 7),
+                    bits(w[5], 39, 7),
+                    bits(w[5], 60, 1),
+                    bits(w[2], 54, 3),
+                    bits(w[2], 40, 6),
+                    bits(w[3], 0, 12),
+                    bits(w[3], 12, 12)
+                );
+            }
+        }
     }
 }
 
