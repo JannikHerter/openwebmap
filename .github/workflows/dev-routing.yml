@@ -286,8 +286,6 @@ jobs:
           name=${{ steps.graph.outputs.name }}
           scripts/ci/measure.sh "pack" engine/target/release/graph-pack-all graph/valhalla_tiles.tar "out/$name.pack" \
             --name "$name" 2>&1 | tee out/pack.txt
-          scripts/ci/measure.sh "pack, 16384 ways" engine/target/release/graph-pack-all graph/valhalla_tiles.tar other.pack \
-            --name "$name" --ways 16384 --no-check 2>&1 | tee out/ways-16384.txt
           cp graph/LICENCE.txt out/ || echo "Data: © OpenStreetMap contributors, ODbL 1.0, openstreetmap.org/copyright" >out/LICENCE.txt
           ls -l out
       - if: ${{ !cancelled() }}
