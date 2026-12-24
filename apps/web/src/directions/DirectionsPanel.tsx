@@ -850,7 +850,10 @@ function useModeTime(tab: TravelMode, { points, options, when, mode, currentS, a
     let time: Promise<number | null>;
     if (tab === "transit") {
       if (!transit) return;
-      time = planTransit(transit, signal).then((plan) => shortest(plan.itineraries) ?? null);
+      // (the walk when there is nothing else, as in the tab's results)
+      time = planTransit(transit, signal).then(
+        (plan) => shortest(plan.itineraries) ?? plan.walk?.durationS ?? null,
+      );
     } else {
       // The tab open now decides how much to ask for. Opening another one doesn't start over:
       // that would throw away seconds of searching.

@@ -223,6 +223,24 @@ test("removing a skipped stop keeps the chosen transit connection", async () => 
   expect(asked(PLAN)).toHaveLength(before);
 });
 
+test("the walk is shown when there is no connection, with later ones a tap away", async () => {
+  const [first] = structuredClone(connections).itineraries;
+  const legs = [{ ...leg(first?.legs, 0), duration: 3993, distance: 4700 }];
+  const walk = { ...first, duration: 3993, transfers: 0, legs };
+  const plan = (_: Request, { searchParams }: URL) =>
+    searchParams.has("pageCursor")
+      ? structuredClone(connections)
+      : { ...structuredClone(connections), itineraries: [], direct: [walk] };
+  const app = await openApp(KOELN_DUESSELDORF, { routes: { ...driveRoutes, [PLAN]: plan } });
+  const rows = () => app.$$(".itinerary-option");
+  await waitFor(() => expect(rows()).toHaveLength(1));
+  expect(rows()[0]?.textContent).toContain("1 h 7 min");
+  expect(app.$(".status.error")).toBeNull();
+  // the walk stays next to the connections of the next page
+  await click(button("Later connections"));
+  await waitFor(() => expect(rows()).toHaveLength(4));
+});
+
 test("a station's place card shows its departures, other cards don't ask for them", async () => {
   const routes = { "/api/transit/v6/stoptimes": board };
   const station = await openApp("/?place=6.9583,50.943&name=Köln Hbf&cat=railway=station", {

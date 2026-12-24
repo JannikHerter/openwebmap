@@ -1072,14 +1072,18 @@ holds ~30 MB.
 
 ### Much slower than walking
 
-The apps ask for a walk the whole way of up to an hour (20 min with shared vehicles), and nothing slower than
-that walk is offered. For longer ways nobody compared: from the Gare du Nord to the Gare de Lyon, 67 min on
+The apps ask for a walk the whole way of up to an hour (20 min with shared vehicles), and the first page has nothing
+slower than that walk. For longer ways nobody compared: from the Gare du Nord to the Gare de Lyon, 67 min on
 foot, the app offered trains by way of Strasbourg (3 h 27 to 7 h), because the metro isn't in the timetables.
 
 So a trip that takes three times as long as walking the whole way, or longer, is dropped, for walks of up to two
 hours (`withoutMuchSlowerThanWalking` in `plan.ts`). The walk is shown if no trip that is left is faster. A trip that
 is only slower than a long walk stays: many would rather sit in a bus. The street route is only asked for when a trip
-takes three times as long as the straight line. Wheelchair plans are left alone, because that walk isn't checked for steps.
+takes three times as long as the straight line, and after 2 s the plan goes out without the comparison. Wheelchair plans
+are left alone, because that walk isn't checked for steps, and so are ways with a ferry, which may not run then.
+
+If nothing but the walk is left, the apps ask again with walks of up to 45 min to the stops, as always when they find
+nothing: such a search takes two plans. The walk stands in the list, with earlier and later connections next to it.
 
 Measured on 2026-12-24 on 239 random trips of 1.5 to 11 km in Normandy, Baden-Württemberg's countryside, around
 Venlo, Brno, Paris, Lyon and Berlin, at noon, in the evening, at night and on a Sunday: 32 had trips and a walk

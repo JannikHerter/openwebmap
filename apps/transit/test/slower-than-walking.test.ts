@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { MotisItinerary, MotisPlan } from "../src/motis.ts";
 import { plan } from "../src/plan.ts";
 import { FakeMotis, FakeValhalla, offset } from "./fakes.ts";
@@ -24,13 +24,19 @@ function trip(minutes: number): MotisItinerary {
 }
 
 /** Plans a trip as the apps do, with MOTIS answering trips of these minutes. */
-async function ask(km: number, minutes: number[], extra: Record<string, string> = {}) {
+async function ask(
+  km: number,
+  minutes: number[],
+  extra: Record<string, string> = {},
+  route?: FakeValhalla["route"],
+) {
   const from = { lat: 48.88, lon: 2.35 };
   const to = offset(from, 0, km * 1000);
   const a = { stopId: "A", name: "A", ...offset(from, 0, 200), modes: ["BUS"] };
   const b = { stopId: "B", name: "B", ...offset(to, 0, -200), modes: ["BUS"] };
   const answer = (): MotisPlan => ({ direct: [], itineraries: minutes.map(trip) });
   const valhalla = new FakeValhalla([a, b]);
+  if (route) valhalla.route = route;
   const motis = new FakeMotis([a, b], answer).asMotis();
   const res = await plan(
     { motis, valhalla, maxPrePostS: 1800, maxDirectS: 7200 },
@@ -47,9 +53,12 @@ async function ask(km: number, minutes: number[], extra: Record<string, string> 
   return {
     trips: res.itineraries.map((i) => i.duration / 60),
     walks: res.direct.map((d) => Math.round(d.duration / 60)),
+    walkEnds: res.direct.map((d) => d.endTime),
     routes: valhalla.calls.filter((c) => c === "route pedestrian").length,
   };
 }
+
+afterEach(() => vi.restoreAllMocks());
 
 // (the fake walks 5 km in 69 min)
 describe("trips that take three times as long as walking", () => {
@@ -82,5 +91,33 @@ describe("trips that take three times as long as walking", () => {
   it("leaves wheelchair plans alone: nobody checked the walk for steps", async () => {
     const chair = { pedestrianProfile: "WHEELCHAIR" };
     expect(await ask(5, [280], chair)).toMatchObject({ trips: [280], walks: [] });
+  });
+
+  it("does so in the usual plan of five trips, and when arriving by a time", async () => {
+    const five = { numItineraries: "5" };
+    expect(await ask(5, [280, 295, 300, 400, 846], five)).toMatchObject({ trips: [], walks: [69] });
+    const by = await ask(5, [280], { arriveBy: "true" });
+    expect(by).toMatchObject({ trips: [], walks: [69] });
+    expect(by.walkEnds.map((t) => Date.parse(t))).toEqual([T0]);
+  });
+
+  it("doesn't compare with a way that takes a ferry: none may run then", async () => {
+    const route = async () => ({ timeS: 5500, distM: 9000, shape: "", ferry: true });
+    expect(await ask(5, [846], {}, route)).toMatchObject({ trips: [846], walks: [] });
+  });
+
+  it("answers with the trips as they are when the walk can't be found, or not in time", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const broken = () => Promise.reject(new Error("down"));
+    expect(await ask(5, [45, 846], {}, broken)).toMatchObject({ trips: [45, 846], walks: [] });
+    // the time is up as soon as the way is asked for, and its answer never comes
+    const limit = new AbortController();
+    vi.spyOn(AbortSignal, "timeout").mockReturnValue(limit.signal);
+    const hanging = () => {
+      limit.abort(new Error("too late"));
+      return new Promise<never>(() => {});
+    };
+    expect(await ask(5, [45, 846], {}, hanging)).toMatchObject({ trips: [45, 846], walks: [] });
   });
 });

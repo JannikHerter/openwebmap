@@ -141,7 +141,8 @@ export function RouteController() {
           commit({
             type: "itinerariesLoaded",
             requestedAt,
-            itineraries: plan.itineraries,
+            // on foot when there is nothing else, with earlier and later connections next to it
+            itineraries: plan.itineraries.length || !plan.walk ? plan.itineraries : [plan.walk],
             cursors: { earlier: plan.earlierCursor, later: plan.laterCursor },
           }),
         )

@@ -219,6 +219,8 @@ export async function directWalk(
   /** the start's walking tree: short walks come from it, like the walks to the stops */
   walkFrom?: WalkAccess,
   costing: WalkCosting = "pedestrian",
+  /** `false`: no way that takes a ferry, which may not run then */
+  ferries = true,
 ): Promise<MotisItinerary | undefined> {
   // farther than one can walk in that time: don't ask
   if (distanceM(from, to) > maxS * valhalla.walkSpeed) return undefined;
@@ -228,6 +230,7 @@ export async function directWalk(
     r = { timeS: reach.timeS, distM: reach.distM, shape: walkFrom.tree.path(reach, to) };
   else {
     const routed = await valhalla.route(from, to, costing, signal);
+    if (routed?.ferry && !ferries) return undefined;
     if (routed)
       r = {
         timeS: routed.timeS,
@@ -664,13 +667,27 @@ export async function plan(
   const shown = async (found: MotisPlan) => {
     let res = found;
     // (a walk known already has dropped all that is slower)
-    if (directModes.has("WALK") && !Number.isFinite(fast.walk))
+    if (directModes.has("WALK") && directMax > 0 && !Number.isFinite(fast.walk)) {
+      const deadline = AbortSignal.timeout(COMPARE_MS);
+      const stop = signal ? AbortSignal.any([signal, deadline]) : deadline;
+      const walk = () =>
+        directWalk(
+          deps.valhalla,
+          from,
+          to,
+          deps.maxDirectS,
+          time,
+          arriveBy,
+          stop,
+          walkFrom,
+          "pedestrian",
+          false,
+        );
       try {
         res = await withoutMuchSlowerThanWalking(
           found,
           distanceM(from, to) / deps.valhalla.walkSpeed,
-          () =>
-            directWalk(deps.valhalla, from, to, deps.maxDirectS, time, arriveBy, signal, walkFrom),
+          () => raceAbort(walk(), stop),
           firstPage,
         );
       } catch (e) {
@@ -680,6 +697,7 @@ export async function plan(
           e instanceof Error ? e.message : e,
         );
       }
+    }
     return { ...res, itineraries: await fillTransfers(deps.valhalla, res.itineraries, signal) };
   };
   // not for one trip only (the duration on the app's tab, asked for with every route): they
@@ -722,6 +740,9 @@ export async function plan(
   const { res } = await plain;
   return shown((await longer) ?? res);
 }
+
+/** After this a plan goes out without comparing it with a long walk. */
+const COMPARE_MS = 2_000;
 
 /** A trip that takes this many times as long as walking the whole way is none. */
 const MUCH_SLOWER = 3;
