@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { decodePolyline, encodePolyline } from "@openwebmap/shared/polyline";
 import { ROAD_ROUTE_LIMIT_M } from "@openwebmap/shared/region";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { distanceM } from "../lib/geo.ts";
 import recorded from "./fixtures/alternatives-geisingen-reutlingen.json" with { type: "json" };
 import muenster from "./fixtures/alternatives-muenster-bicycle.json" with { type: "json" };
 import {
@@ -25,6 +26,13 @@ import {
   type TravelMode,
   valhallaDateTime,
 } from "./valhalla.ts";
+
+/**
+ * Whether the app asks if a closure is why a car's route misses its stops. The tests that answer
+ * every trip with one recorded elsewhere leave these requests out.
+ */
+const asksThroughClosures = (init: RequestInit) =>
+  String(init.body).includes('"ignore_closures":true');
 
 describe("truck dimensions", () => {
   const truck = { ...DEFAULT_ROUTE_OPTIONS, vehicle: "truck" as const };
@@ -775,6 +783,7 @@ describe("long bike and walking searches nobody is waiting for", () => {
     const asked: Array<{ costing: string; extra: boolean; lane: string | null }> = [];
     vi.stubGlobal("fetch", async (input: string, init: RequestInit) => {
       if (!input.endsWith("/route")) return new Response("{}", { status: 500 }); // road labels
+      if (asksThroughClosures(init)) return new Response("{}", { status: 500 });
       const body = JSON.parse(init.body as string) as { costing: string; alternates?: number };
       const extra = !body.alternates;
       asked.push({
@@ -1216,7 +1225,7 @@ describe("fetchModeDuration: the router's distance limits", () => {
       const body = JSON.parse(init.body as string) as { costing: string; directions_type?: string };
       costings.push(body.costing);
       directions.push(body.directions_type);
-      return new Response(JSON.stringify({ trip: { summary: { time: 3600, length: 1 } } }));
+      return Response.json({ trip: { legs: [], summary: { time: 3600, length: 1 } } });
     });
     const times = Object.fromEntries(
       await Promise.all(
@@ -1274,7 +1283,8 @@ describe("the deadline of a far ride or walk", () => {
     const timeout = vi.spyOn(AbortSignal, "timeout");
     const deadlines: Array<[string, number | undefined]> = [];
     vi.stubGlobal("fetch", async (input: string, init: RequestInit) => {
-      if (!input.endsWith("/route")) return new Response(null, { status: 503 });
+      if (!input.endsWith("/route") || asksThroughClosures(init))
+        return new Response(null, { status: 503 });
       const { costing } = JSON.parse(init.body as string) as { costing: string };
       // the request's deadline is made right before it is sent
       deadlines.push([costing, timeout.mock.calls.at(-1)?.[0]]);
@@ -1453,7 +1463,7 @@ describe("fetchRoutes: no path to a stop", () => {
       const [route] = await fetchRoutes(stops, "auto", DEFAULT_ROUTE_OPTIONS);
       expect(route?.timeRestricted).toBeFalsy();
       expect(route?.passesClosure).toBeFalsy();
-      expect(asked).toEqual([
+      expect(asked.filter((r) => !r.through)).toEqual([
         { timed: true, nearby: [] },
         { timed: false, nearby: [] },
         { timed: true, nearby: unreachable },
@@ -1573,6 +1583,108 @@ describe("fetchRoutes: no path to a stop", () => {
     expect(routes[0]?.passesClosure).toBeFalsy();
     expect(routes[0]?.timeRestricted).toBe(true);
     expect(asked).toEqual([]);
+  });
+});
+
+describe("a stop the router moved away from a live closure", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const village: [number, number] = [7, 51];
+  const town: [number, number] = [7.2, 51];
+  const between: [number, number] = [7.1, 51];
+  const north = ([lon, lat]: [number, number], m: number): [number, number] => [
+    lon,
+    lat + m / 111_195,
+  ];
+
+  /**
+   * The router moves the stops by `live` metres, and by `through` when closures are ignored
+   * (undefined: no answer). Returns how often that was asked.
+   */
+  function router(live: number[], through?: number[]) {
+    const asked = { through: 0 };
+    vi.stubGlobal("fetch", async (input: string, init: RequestInit) => {
+      if (!input.endsWith("/route")) return new Response("{}", { status: 500 }); // road labels
+      const ignoring = asksThroughClosures(init);
+      if (ignoring) asked.through++;
+      const off = ignoring ? through : live;
+      if (!off) return new Response("{}", { status: 503 });
+      const body = JSON.parse(init.body as string) as { locations: { lon: number; lat: number }[] };
+      const stops = body.locations.map(({ lon, lat }, i) => north([lon, lat], off[i] ?? 0));
+      const summary = { length: 14, time: 900 };
+      const legs = stops.slice(1).map((to, i) => ({
+        shape: encodePolyline([stops[i] as [number, number], to], 6),
+        summary,
+        maneuvers: [
+          { type: 1, instruction: "", begin_shape_index: 0, end_shape_index: 1, ...summary },
+        ],
+      }));
+      return Response.json({ trip: { legs, summary } });
+    });
+    return asked;
+  }
+  const first = async (stops: [number, number][], when?: { time: number; arriveBy: boolean }) =>
+    (await fetchRoutes(stops, "auto", DEFAULT_ROUTE_OPTIONS, undefined, when))[0];
+
+  it("is reached through the closure, and the route says so", async () => {
+    for (const [stops, live, through] of [
+      [[village, town], [1246, 0], []],
+      [[town, village], [0, 3861], []],
+      [[town, between, village], [0, 900, 0], []],
+      // a hut 1 km from the road, which is closed
+      [
+        [town, village],
+        [0, 4000],
+        [0, 1000],
+      ],
+    ] as Array<[[number, number][], number[], number[]]>) {
+      const asked = router(live, through);
+      const route = await first(stops);
+      expect(route?.passesClosure).toBe(true);
+      expect(distanceM(route?.shape[0] as [number, number], stops[0] as [number, number])).toBe(0);
+      expect(asked.through).toBe(1);
+      // a reroute as well
+      const reroute = await fetchLiveRoute(stops, "auto", DEFAULT_ROUTE_OPTIONS);
+      expect(reroute.passesClosure).toBe(true);
+    }
+  });
+
+  it("stays where a car can get to when no closure is why, or another road is about as near", async () => {
+    for (const through of [
+      [0, 1200],
+      [0, 700],
+      undefined, // the router didn't answer
+    ]) {
+      const asked = router([0, 1200], through);
+      const route = await first([town, village]);
+      expect(route?.passesClosure).toBeFalsy();
+      expect(route?.shape.at(-1)?.[1]).toBeCloseTo(north(village, 1200)[1], 5);
+      expect(asked.through).toBe(1);
+    }
+  });
+
+  it("isn't asked about for the last metres on foot, nor for a trip planned ahead", async () => {
+    const near = router([0, 450], []);
+    expect((await first([town, village]))?.passesClosure).toBeFalsy();
+    expect(near.through).toBe(0);
+    const planned = router([0, 3000], []);
+    const later = { time: Date.UTC(2030, 6, 12, 9), arriveBy: false };
+    expect((await first([town, village], later))?.passesClosure).toBeFalsy();
+    expect(planned.through).toBe(0);
+  });
+
+  it("has no time on the place card, which can't show the warning", async () => {
+    const time = () =>
+      fetchPlaceDuration(
+        town,
+        village,
+        "auto",
+        DEFAULT_ROUTE_OPTIONS,
+        new AbortController().signal,
+      );
+    router([0, 3000], []);
+    await expect(time()).rejects.toMatchObject({ noRoute: true });
+    router([0, 3000], [0, 3000]);
+    expect(await time()).toBeGreaterThan(0);
   });
 });
 

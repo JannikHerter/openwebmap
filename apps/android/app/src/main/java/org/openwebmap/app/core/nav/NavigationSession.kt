@@ -559,7 +559,7 @@ class NavigationSession(
                         // phone found meanwhile, round the closures it knows of)
                         if (_state.value?.route === route) {
                             onRoute = placeEvents(
-                                known.usable().filter { it.active && it.kind != TrafficEventKind.ROADWORKS && eventOnRoute(it.geometry, line) },
+                                known.usable().filter { it.active && it.kind != TrafficEventKind.ROADWORKS && eventOnRoute(it, line) },
                                 line,
                             )
                             dropStale()
@@ -860,6 +860,7 @@ class NavigationSession(
             // (the direction decides only near a stop, where the route may turn back)
             turnsAlongM = stops,
             metres = cum,
+            reached = reachedStops,
         ) ?: return null
         if (snap.distanceM <= OFF_ROUTE_M && precise) lastAlong = snap.alongM
         val total = cum.lastOrNull() ?: 0.0
@@ -1069,6 +1070,9 @@ class NavigationSession(
             congestion = emptyList(),
         )
         beginRoute()
+        // Asked from where the car is, it begins there: not at the nearest spot, which may be on
+        // the way back beyond a stop when the car drove on away from it meanwhile.
+        lastAlong = 0.0
         // where we are on the new route, without waiting for the next fix
         s.fix?.let { fix ->
             val progress = progressAt(route, fix)
