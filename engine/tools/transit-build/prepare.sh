@@ -15,6 +15,5 @@ for id in "$@"; do
     if [[ ${line%%|*} == "$id" ]]; then own+=("${rest%%|*}" "${rest#*|}"); fi
   done
   python3 -I scripts/data/transit-prepare-feed.py "data/transit/feeds/$id.gtfs.zip" "$out/$id" --first-day "$first" --days "$days" "${own[@]}"
-  # the only copy that is needed from here on
-  rm -f "data/transit/feeds/$id.gtfs.zip" "$out/$id/shapes.txt"
+  rm -f "$out/$id/shapes.txt"
 done

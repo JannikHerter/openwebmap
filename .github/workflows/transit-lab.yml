@@ -2,7 +2,7 @@ name: Transit lab
 
 # Builds the public transport packs of several countries for the engine (engine/tools/transit-build) on a runner,
 # because a developer's PC is too small for it. Runs on pushes to its research branch that change this file.
-# Nothing is deployed; the result is an artifact of the run. Change this number to run it again: 3.
+# Nothing is deployed; the result is an artifact of the run. Change this number to run it again: 4.
 
 on:
   push:
@@ -23,6 +23,8 @@ env:
   DEPTH: 12
   # Tuesday 5, Saturday 9 and Sunday 10 January 2027
   NEEDS: 12,16,17
+  # questions to MOTIS, per kind (seven kinds)
+  EACH: 150
 
 defaults:
   run:
@@ -36,12 +38,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # the feeds as parsed: small, and the publishers are asked once
+      # the feeds as parsed and MOTIS' answers on them: small, and the publishers are asked once
       - id: read
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: work/feeds
-          key: transit-lab-1-${{ env.FIRST }}-${{ env.DAYS }}-${{ hashFiles('engine/tools/transit-build/src/gtfs.rs', 'engine/tools/transit-build/src/seated.rs', 'engine/tools/transit-build/src/cache.rs', 'engine/tools/transit-build/src/model.rs') }}
+          key: transit-lab-2-${{ env.FIRST }}-${{ env.DAYS }}-${{ hashFiles('engine/tools/transit-build/src/gtfs.rs', 'engine/tools/transit-build/src/seated.rs', 'engine/tools/transit-build/src/cache.rs', 'engine/tools/transit-build/src/model.rs') }}
       - name: Build the programs
         run: cargo build --release --manifest-path engine/Cargo.toml -p transit-build -p transit-ask
       - name: Read the feeds
@@ -54,11 +56,6 @@ jobs:
             find "work/feeds/$id" -type f ! -name 'cache*' -delete
           done
           du -sh work/feeds/*
-      - if: steps.read.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: work/feeds
-          key: ${{ steps.read.outputs.cache-primary-key }}
       - name: Build the pack
         run: |
           mkdir -p work/out
@@ -66,6 +63,41 @@ jobs:
           for id in $FEEDS; do folders+=("work/feeds/$id"); done
           KEEP="de nl lu ch" THREADS=4 /usr/bin/time -v engine/target/release/transit-build work/out/all.pack \
             "${FIRST//-/}" "$DAYS" "$DEPTH" "$NEEDS" "${folders[@]}" 2>&1 | tee work/out/build.log
+      # today's engine on the same files: the judge. Its image comes from the cache of transit-import.yml
+      - id: motis
+        if: steps.read.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: motis.tar
+          key: transit-motis-${{ hashFiles('scripts/data/build-transit-motis.sh', 'scripts/data/transit-motis/*.patch') }}
+      - name: Ask MOTIS
+        if: steps.read.outputs.cache-hit != 'true'
+        env:
+          MOTIS_IMAGE: localhost/openwebmap-motis:2.11.4-mmap
+          TRANSIT_IMPORT_MEM: none
+          TRANSIT_RT: 0
+          TRANSIT_GBFS: 0
+          THREADS: 4
+        run: |
+          if [[ -s motis.tar ]]; then docker load -i motis.tar && rm motis.tar; else scripts/data/build-transit-motis.sh; fi
+          scripts/data/import-transit.sh build 2>&1 | stdbuf -oL tr '\r' '\n' | sed -u 's/\x1b\[[0-9;]*[A-Za-z]//g; /^ *[a-z_]*: \[/d; /^$/d'
+          grep -A1 first_day data/transit/build/data/config.yml
+          docker run -d --name motis -u "$(id -u):$(id -g)" -p 127.0.0.1:18080:8080 -v "$PWD/data/transit/build/data:/data" \
+            "$MOTIS_IMAGE" /motis server -d /data
+          scripts/dev/wait-http.sh http://127.0.0.1:18080/
+          python3 -I engine/tools/transit-lab/scripts/against.py ask work/out/all.pack http://127.0.0.1:18080 work/feeds/answers.jsonl "$FIRST" "$EACH"
+          docker rm -f motis
+          rm -rf data/transit
+      - if: steps.read.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: work/feeds
+          key: ${{ steps.read.outputs.cache-primary-key }}
+      - name: Compare with MOTIS
+        run: |
+          cp work/feeds/answers.jsonl work/out/
+          SHOW=12 python3 -I engine/tools/transit-lab/scripts/against.py check engine/target/release/transit-ask \
+            work/out/all.pack work/out/answers.jsonl 2>&1 | tee work/out/compare.log
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:

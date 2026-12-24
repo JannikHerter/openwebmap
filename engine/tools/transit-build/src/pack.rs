@@ -16,7 +16,7 @@ use crate::ranks::Ranks;
 use crate::walks::Walks;
 
 /// Highest level on which getting on / off is needed, per pattern and stop, over all its trips and the days given.
-/// `None`: runs on none of those days, see `guess`.
+/// `None`: runs on none of those days, see `share`.
 pub struct Need(pub Vec<Option<Box<[(u8, u8)]>>>);
 
 type Key<'a> = (&'a [u32], &'a [u8], u32);
@@ -72,10 +72,11 @@ impl Need {
         all.unwrap_or(Need(Vec::new()))
     }
 
-    /// Lines that ran on none of the days get what others need who run the same way: a holiday's or a building site's variant of a line mostly
-    /// differs in a few stops. Says how many stops of lines got theirs from the same hop, the same hop between stations, others of the
-    /// class at the station, and nothing.
-    pub fn guess(&mut self, tt: &Timetable) -> [usize; 4] {
+    /// A need belongs to the way between two stops, not to the line that happened to be the best there on the days looked at: each line gets
+    /// what others need on the same hop. A line that ran on none of the days (a holiday's or a building site's variant mostly differs in a few
+    /// stops) also gets it from the same hop between stations, else from others of its class at the station, else counts as needed
+    /// everywhere. Says how many stops of such lines got theirs from which of the four.
+    pub fn share(&mut self, tt: &Timetable) -> [usize; 4] {
         let station = |s: u32| if tt.stops[s as usize].parent == NONE { s } else { tt.stops[s as usize].parent };
         let class = |p: &Pattern| tt.routes[p.route as usize].class as u32;
         // getting on: this stop and the next, getting off: the one before and this one; at last the station and the class
@@ -97,7 +98,14 @@ impl Need {
             }
         }
         let mut from = [0; 4];
-        for (p, need) in tt.patterns.iter().zip(&mut self.0).filter(|(_, n)| n.is_none()) {
+        for (p, need) in tt.patterns.iter().zip(&mut self.0) {
+            if let Some(need) = need {
+                for (i, n) in need.iter_mut().enumerate() {
+                    let of = |on: bool| most.get(&names(p, i, on)[0]).copied().unwrap_or(0);
+                    *n = (n.0.max(of(true)), n.1.max(of(false)));
+                }
+                continue;
+            }
             let mut one = |i: usize, on: bool| {
                 let known = names(p, i, on).iter().enumerate().find_map(|(k, name)| Some((k, *most.get(name)?)));
                 let (k, n) = known.unwrap_or((3, u8::MAX));

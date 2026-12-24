@@ -29,9 +29,7 @@ pub fn run(tt: &Timetable, depth: u32, days: &str, each: usize) {
         .collect();
     let mut need = Need::new(tt, &nets.iter().zip(&ranks).collect::<Vec<_>>());
     let ran: Vec<bool> = need.0.iter().map(|n| n.is_some()).collect();
-    if std::env::var("GUESS").is_ok() {
-        println!("needs of lines that ran on none of the days: {:?}", need.guess(tt));
-    }
+    println!("needs of lines that ran on none of the days: {:?}", need.share(tt));
     let file = format!("{keep}.pack");
     let (built, numbers) =
         write(std::io::BufWriter::new(File::create(&file).unwrap()), tt, &walks, &cells, &need)
