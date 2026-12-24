@@ -37,11 +37,14 @@ export type SourceId =
   | "bison-fute-flow"
   | "bordeaux-flow"
   | "rennes-flow"
+  | "strasbourg-flow"
   | "digitraffic"
   | "digitraffic-tms"
   | "eismoinfo"
   | "eismoinfo-flow"
-  | "vegagerdin";
+  | "vegagerdin"
+  | "a22"
+  | "barcelona-flow";
 
 export type TrafficEventKind =
   | "closure"
