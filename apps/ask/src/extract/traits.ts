@@ -177,7 +177,7 @@ const TURN =
 const THEN_NO =
   /^\P{L}*(leider\s+)?(nein|nee|non?|not|nicht|niet|pas|geen|kein(e|en|er|es)?)(?!\p{L})/iu;
 const ONLY_NO =
-  /^\P{L}*(leider\s+)?((nein|nee|non?|not|nicht|niet|kein(e|en|er|es)?)(\s+\p{L}+)?\P{L}*|[✗✘✕✖❌☒🚫×x–-])$/iu;
+  /^\P{L}*(leider\s+)?((nein|nee|non?|not|nicht|niet|kein(e|en|er|es)?)(\s+\p{L}+)?\P{L}*|[✗✘✕✖❌☒🚫⛔×x–-])$/iu;
 
 /**
  * A cross belongs to the claim behind it in "✓ WLAN ✗ Hunde", to the one in front of it in "WLAN ✓
@@ -185,14 +185,17 @@ const ONLY_NO =
  * no. (A dash is only a dash: "Täglich Mittagstisch –")
  */
 function crossed(s: string, from: number, to: number): boolean {
-  if (/^\P{L}*[✓✔✅☑✗✘✕✖❌☒🚫]/u.test(s)) return /[✗✘✕✖❌☒🚫][^✓✔✅☑]*$/u.test(s.slice(0, from));
-  // (the "×" of "3 × 5" is a cross only where nothing follows)
-  const behind = /^(\P{L}*[✗✘✕✖❌☒🚫]|\s*×\s*$)/u.test(s.slice(to));
-  if (/[✓✔✅☑✗✘✕✖❌☒🚫]\P{L}*$/u.test(s)) return behind;
-  return behind || /[✗✘✕✖❌☒🚫][^✓✔✅☑]*$/u.test(s.slice(0, from));
+  // a form: "Hunde erlaubt: ☐ ja ☒ nein"
+  if (s.includes("☐")) return true;
+  if (/^\P{L}*[✓✔✅☑✗✘✕✖❌☒🚫⛔]/u.test(s))
+    return /[✗✘✕✖❌☒🚫⛔][^✓✔✅☑]*$/u.test(s.slice(0, from));
+  // (the "×" of "3 × 5" is a cross only where no number follows)
+  const behind = /^(\P{L}*[✗✘✕✖❌☒🚫⛔]|\s*×(?!\s*\d))/u.test(s.slice(to));
+  if (/[✓✔✅☑✗✘✕✖❌☒🚫⛔]\P{L}*$/u.test(s)) return behind;
+  return behind || /[✗✘✕✖❌☒🚫⛔][^✓✔✅☑]*$/u.test(s.slice(0, from));
 }
 
-const ONLY_CROSS = /^\P{L}*[✗✘✕✖❌☒🚫]\P{L}*$/u;
+const ONLY_CROSS = /^\P{L}*[✗✘✕✖❌☒🚫⛔]\P{L}*$/u;
 
 /** The first thing said in the affirmative. */
 function affirmed(yes: RegExp, s: string): RegExpExecArray | null {

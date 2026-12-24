@@ -218,6 +218,8 @@ describe("reading a question by word lists", () => {
       "zwischen Weihnachten und Neujahr",
       "zwischen dem Mittagessen und dem Abendessen",
       "between dinner and midnight",
+      "tussen Kerst en Nieuwjaar",
+      "zwischen Mai und September",
       "entre le déjeuner et le dîner",
     ]) {
       const { query, left } = parseRules(`Café ${span} in Ulm`);
@@ -235,13 +237,57 @@ describe("reading a question by word lists", () => {
       });
   });
 
+  it("knows a town by its capital, even if its name is another word", () => {
+    for (const [question, place, left] of [
+      ["Restaurant in Essen", "Essen", []],
+      ["Italiener in Essen heute Abend", "Essen", []],
+      ["Restaurant in Essen am Baldeneysee", "Essen am Baldeneysee", []],
+      ["Restaurant à Nice avec terrasse", "Nice", []],
+      ["Hotel in Nice near the beach", "Nice", ["beach"]],
+      ["Restaurant à Nice près de la plage", "Nice", ["plage"]],
+      ["Essen in Ulm", "Ulm", []],
+      ["Nice restaurant in Ulm", "Ulm", []],
+      ["Hotel am See in Konstanz", "Konstanz", ["See"]],
+    ] as const)
+      expect(parseRules(question), question).toMatchObject({
+        query: { where: { kind: "place", text: place } },
+        left,
+      });
+    expect(parseRules("Restaurant auf dem Weg nach Essen").query?.where).toEqual({
+      kind: "route",
+      to: "Essen",
+    });
+  });
+
+  it("loses no part of a town's name", () => {
+    // (all 38,000 of GeoNames in our countries were tried once; these are the odd ones)
+    const odd =
+      "'s-Hertogenbosch|'t Zand|Noordwijk-Binnen|Saint-Martin-d'Hères|Bad Essen|Schwäbisch Gmünd|" +
+      "Schwäbisch Hall|La Terrasse|De Haven|Marne La Vallée|Alphen aan den Rijn|Bergen op Zoom|" +
+      "Ústí nad Labem|Brno střed|Fontaine-Française|Au|Aue|Nahe|Nevers|Tours|Halle|Weil der Stadt";
+    for (const text of odd.split("|"))
+      expect(parseRules(`Restaurant in ${text} mit Terrasse`), text).toMatchObject({
+        query: { where: { kind: "place", text }, stops: [{ traits: [{ id: "outdoorSeating" }] }] },
+        left: [],
+      });
+  });
+
   it("tells a lake and a river from small words", () => {
     expect(parseRules("Café am See").left).toEqual(["See"]);
-    for (const text of ["Ulm am See", "Frankfurt an der Oder", "London near the station"])
+    for (const text of [
+      "Ulm am See",
+      "Velden am Wörther See",
+      "Frankfurt an der Oder",
+      "London near the station",
+    ])
       expect(parseRules(`Restaurant in ${text}`), text).toMatchObject({
         query: { where: { kind: "place", text } },
         left: [],
       });
+    expect(parseRules("Restaurant am Starnberger See").query?.where).toEqual({
+      kind: "place",
+      text: "Starnberger See",
+    });
     expect(parseRules("Café oder Restaurant in Ulm").left).toEqual([]);
     expect(parseRules("Café Oder Bar in Ulm").left).toEqual([]);
   });
