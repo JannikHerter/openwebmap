@@ -104,7 +104,7 @@ fn late(tt: &Timetable, depth: u32, levels: u32, each: usize, news: &str) {
     let plan = Net::new(tt, 1, &walks, &Live::default());
     let cells = partition::cut(tt, &walks, depth);
     let file = std::env::var("KEEP").expect("KEEP: where to keep the ranks");
-    let ranks = ranks::kept(Path::new(&file), || ranks::compute(&plan, &cells, levels, 300..1560, 2));
+    let ranks = ranks::kept(Path::new(&file), || ranks::compute(&plan, &cells, levels, ranks::DAY, 2));
     let live = match news {
         "storm" => Live::storm(tt, given("SHARE", 30) as usize, given("MEAN", 8) as f64),
         file => Live::read(tt, &std::fs::read_to_string(file).unwrap()),
@@ -119,7 +119,7 @@ fn late(tt: &Timetable, depth: u32, levels: u32, each: usize, news: &str) {
     let mut s = Search::new(&plan);
     let changed = asked.iter().zip(&truth).filter(|((_, a, b), t)| day(s.run(&All, &[(*a, 0)], &[(*b, 0)], window.0, window.1)) != **t).count();
     println!("{changed} of {} answers are not those of the plan", asked.len());
-    let fresh = std::env::var("FRESH").is_ok().then(|| ranks::compute(&net, &cells, levels, 300..1560, 2));
+    let fresh = std::env::var("FRESH").is_ok().then(|| ranks::compute(&net, &cells, levels, ranks::DAY, 2));
     for (name, wide) in [("plan's ranks", 0), ("1 trip wider", 1), ("2 trips wider", 2), ("4 trips wider", 4), ("whole line", 10_000), ("fresh ranks", 0)] {
         let carried = match (name, &fresh) {
             ("fresh ranks", None) => continue,

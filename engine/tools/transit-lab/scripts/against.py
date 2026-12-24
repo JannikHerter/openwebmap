@@ -16,7 +16,7 @@ text = lambda m: datetime.datetime.fromtimestamp(m * 60, utc).strftime("%Y-%m-%d
 hours = 2
 # classes as nigiri numbers them; the app's "regional only": no high-speed, long-distance, coach, night trains or planes
 REGIONAL = ["REGIONAL_RAIL", "REGIONAL_FAST_RAIL", "SUBURBAN", "SUBWAY", "TRAM", "BUS", "FERRY", "FUNICULAR", "AERIAL_LIFT", "OTHER"]
-CLASSES = sum(1 << c for c in range(6, 32)) & ~(1 << 5)
+CLASSES = sum(1 << c for c in (6, 7, 8, 9, 10, 11, 13, 14, 15))
 
 
 def motis(kind, a, b, t):

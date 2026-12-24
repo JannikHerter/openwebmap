@@ -12,6 +12,10 @@ use crate::partition::Cells;
 
 const NONE: u32 = u32::MAX;
 
+/// People who come into a cell in these minutes of the day (UTC) are looked at, until they leave it: a whole day, because night
+/// trains and the first ones in the morning are needed too.
+pub const DAY: std::ops::Range<i16> = 120..1560;
+
 pub struct Ranks {
     /// per stop and trip, like `Net::times`: highest level where getting on / off here is needed
     pub board: Vec<u8>,

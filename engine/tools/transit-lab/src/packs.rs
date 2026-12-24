@@ -25,7 +25,7 @@ pub fn run(tt: &Timetable, depth: u32, days: &str, each: usize) {
     let ranks: Vec<_> = days
         .iter()
         .zip(&nets)
-        .map(|(d, net)| ranks::kept(Path::new(&name(d)), || ranks::compute(net, &cells, depth, 300..1560, 2)))
+        .map(|(d, net)| ranks::kept(Path::new(&name(d)), || ranks::compute(net, &cells, depth, ranks::DAY, 2)))
         .collect();
     let mut need = Need::new(tt, &nets.iter().zip(&ranks).collect::<Vec<_>>());
     let ran: Vec<bool> = need.0.iter().map(|n| n.is_some()).collect();
@@ -85,8 +85,7 @@ pub fn run(tt: &Timetable, depth: u32, days: &str, each: usize) {
         // four hours of departures at most: the exact search over a whole day takes seconds
         let last = (answer.searched.1 - base).min(from + 239) as i16;
         let truth = exact.run(&All, &[(a, 0)], &[(b, 0)], from as i16, last);
-        // the exact search knows one day and what still runs from the day before, the ranks were made for arrivals until 2:00
-        let until = 1560.min(from + 1440) as i16;
+        let until = (from + 1440) as i16;
         let ours = answer.journeys.iter().map(|j| ((j.departure - base) as i16, (j.arrival - base) as i16, j.legs.len() as u8));
         let all: Vec<_> = ours.filter(|j| j.1 < until).collect();
         // one that leaves after these hours may be better than the last ones in them

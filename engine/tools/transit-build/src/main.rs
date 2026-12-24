@@ -50,7 +50,7 @@ fn main() -> std::io::Result<()> {
             let net = Net::new(&tt, *d, &walks, &Live::default());
             step(&format!("day {d}: {} lines, {} times", net.lines.len(), net.times.len()));
             let threads = std::env::var("THREADS").map_or(2, |t| t.parse().expect("a number"));
-            Need::new(&tt, &[(&net, &ranks::compute(&net, &cells, depth, 300..1560, threads))])
+            Need::new(&tt, &[(&net, &ranks::compute(&net, &cells, depth, ranks::DAY, threads))])
         }));
     }
     let file = BufWriter::new(File::create(out)?);
