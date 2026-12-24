@@ -270,6 +270,10 @@ fn a_namesake_across_the_border_is_another_place() {
     let town = namesakes();
     let answer = ask("at", &town, &[], &shop(0.0, 0.0));
     assert_eq!(answer.town.unwrap().0, Named::Object(Id::Node(1)));
+    // also if it is written, and the municipality has no village of its name
+    let written = point(9, (0.0, 0.0), "shop=bakery, addr:city=Thaya");
+    let answer = ask("at", &[&town[..2], &town[3..]].concat(), &[], &written);
+    assert_eq!(answer.town.unwrap().0, Named::Object(Id::Relation(1)));
     let own = point(9, (0.0, 0.0), "shop=bakery, addr:suburb=Neuhof");
     let parts = ask("at", &town, &[], &own).parts;
     assert!(parts.contains(&(Role::Suburb, Named::Text("Neuhof".into()))), "{parts:?}");
@@ -292,6 +296,6 @@ fn a_section_is_the_town_of_an_address_only_if_it_is_a_place() {
         let town = ask("de", &town, &[], &point(9, (0.0, 0.0), "shop=bakery, addr:city=Ort")).town;
         town.unwrap().0
     };
-    assert_eq!(ask_in("place=village, name=Ort"), Named::Object(Id::Node(1)));
+    assert_eq!(ask_in("place=hamlet, name=Ort"), Named::Object(Id::Node(1)));
     assert_eq!(ask_in("place=suburb, name=Ort"), Named::Object(Id::Relation(1)));
 }
