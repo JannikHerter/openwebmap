@@ -144,7 +144,7 @@ async function run(limited: boolean) {
     }
     lines.push(`a tile: ${percentile(tiles, 0.5) / 1000} ms (median)`);
 
-    // 20 people behind one address, each doing what was recorded (apps/geocoder/testdata/limits)
+    // 20 people behind one address, one more every two seconds, each doing what was recorded (apps/geocoder/testdata/limits)
     const visits = ["visit", "bike", "drive"].map((file) =>
       readFileSync(`${root}/apps/geocoder/testdata/limits/${file}.tsv`, "utf8").trim().split("\n"),
     );
@@ -154,8 +154,9 @@ async function run(limited: boolean) {
         const answers: Array<Promise<Answer>> = [];
         for (const line of visits[person % visits.length] ?? []) {
           const [at, what = "", detail = ""] = line.split("\t");
-          const wait = Number(at) + person * 300 - (performance.now() - start);
-          if (Number(at) > 40_000) break;
+          const when = Number(at) + person * 2000;
+          if (when > 45_000) break;
+          const wait = when - (performance.now() - start);
           if (wait > 0) await sleep(wait);
           const kind = what.replace("/route/", "/api/route/");
           if (what === "/archive") {
@@ -239,3 +240,5 @@ try {
 } finally {
   rmSync(folder, { recursive: true });
 }
+// (the routes nobody waits for any more would keep the stand-in busy for minutes)
+process.exit();

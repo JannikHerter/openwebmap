@@ -72,7 +72,6 @@ Options looked at:
 | 15 people behind one address who never pause | 23 % |
 | 20 people behind one address, all starting within a minute | 48 % |
 
-For comparison: in its busiest minute until now all of openwebmap.org together used about 15 points of routing per second.
 `scripts/bench/limits.ts` lets a script with 150 connections loose on the real gateway and the real service, in front of a
 stand-in for the router (six places, 0.1 to 0.2 s per route), while 25 people behind one address use the map. On a GitHub
 runner (2026-12-24):
