@@ -180,6 +180,31 @@ test("groups that are too small are judged together", () => {
   expect(groups.some((g) => /others|all/.test(g.group))).toBe(true);
 });
 
+test("gains on many large roads don't pay for a few small ones that got worse", () => {
+  const old = world(() => 0, "old");
+  const both = against(
+    // one in ten large roads was wrong and is repaired, all 40 small ones become wrong
+    old.map((c, i) => ({
+      ...c,
+      features: { road: i < 40 ? "trunk" : "motorway" },
+      verdict: { old: i >= 40 && i % 10 === 0 ? ("off" as const) : ("ok" as const) },
+      answers: { old: i >= 40 && i % 10 === 0 ? 400 : 200 },
+    })),
+    (_, i) => (i < 40 ? 320 : 200),
+  );
+  const result = compare(both, "old", "new", byRoad, () => "NL");
+  expect(result.find((r) => r.group === "trunk")?.result).toBe("worse");
+  expect(mayReplace(result)).toBe("no");
+});
+
+test("a tiny change that is certain is no loss", () => {
+  const both = against(
+    world(() => 0.1, "old"),
+    (c) => (c.answers.old as number) * 1.01,
+  );
+  expect(mayReplace(compare(both, "old", "new", byRoad))).toBe("yes");
+});
+
 test("a change inside what the measurement can't tell is neither better nor worse", () => {
   // car data is up to 30 % too fast in town: 5 % and 25 % above it are both right
   const old = world(() => 0.25, "old").map((c) => ({ ...c, truth: { ...c.truth, high: 270 } }));

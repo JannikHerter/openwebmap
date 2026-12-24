@@ -100,8 +100,8 @@ async function report(files: string[]): Promise<void> {
   const texts = await Promise.all(files.map((file) => readFile(file, "utf8")));
   const checks = texts.flatMap((text) =>
     text
-      .trim()
       .split("\n")
+      .filter(Boolean)
       .map((l) => JSON.parse(l) as Check),
   );
   const counted = checks.filter((c) => c.truth.heldOut);
@@ -115,7 +115,14 @@ async function report(files: string[]): Promise<void> {
   const [old, next] = engines;
   if (engines.length > 2) console.log(`Only ${old} and ${next} are compared`);
   // no answer is a loss; a check the other one wasn't asked is none
-  const both = counted.filter((c) => old && next && old in c.answers && next in c.answers);
+  // The same question in several runs is one check: asking again tells nothing new
+  const both = [
+    ...new Map(
+      counted
+        .filter((c) => old && next && old in c.answers && next in c.answers)
+        .map((c) => [c.id, c]),
+    ).values(),
+  ];
   const comparison =
     old && next
       ? compare(

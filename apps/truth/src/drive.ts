@@ -24,7 +24,7 @@ export interface DriveAnswer {
 export interface Engine {
   /** Answers with live traffic. */
   live: boolean;
-  /** Undefined: it has no answer. Rejects with a TimeoutError if it was too slow. */
+  /** Undefined: it has no answer. Rejects with a TimeoutError if it was too slow or too busy. */
   ask(line: Position[]): Promise<DriveAnswer | undefined>;
 }
 
@@ -59,6 +59,7 @@ export function valhalla(url: string, live = false): Engine {
         },
       }),
     });
+    if (res.status >= 500) throw new DOMException(`${url}: ${res.status}`, "TimeoutError");
     if (!res.ok) return undefined;
     return parseTrace(await res.json());
   };

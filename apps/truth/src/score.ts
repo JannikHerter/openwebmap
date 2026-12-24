@@ -87,7 +87,8 @@ function range(d: number[], z: number): Range {
  * Both answered the same questions, so the noise is that of the differences.
  *
  * `keys` go from fine to coarse. What is too few on its own is judged together with the others of
- * the next key, and if that is too few as well with all of the last one.
+ * the next key, and if that is too few as well with all of the last one. A merged group can still
+ * veto on its own, when clearly more of its answers are wrong: gains elsewhere don't pay for them.
  */
 export function compare(
   checks: Check[],
@@ -96,6 +97,7 @@ export function compare(
   ...keys: Array<(c: Check) => string>
 ): Comparison[] {
   const groups: Array<[string, Check[]]> = [];
+  const merged: Array<[string, Check[]]> = [];
   let rest = checks;
   keys.forEach((key, i) => {
     const taken = new Set<Check>();
@@ -104,19 +106,26 @@ export function compare(
       if (enough) groups.push([i ? `${g}, others` : g, cs]);
       else if (i === keys.length - 1)
         groups.push([`${g}, all`, checks.filter((c) => key(c) === g)]);
+      else merged.push([g, cs]);
       if (enough) for (const c of cs) taken.add(c);
     }
     rest = rest.filter((c) => !taken.has(c));
   });
   // one of many groups looks worse by chance sooner than one alone: "worse" has to be surer
-  const sure = deviations(0.025 / Math.max(1, groups.length));
-  return groups
+  const sure = deviations(0.025 / Math.max(1, groups.length + merged.length));
+  const isOff = (c: Check, engine: string) => Number(c.verdict[engine] === "off");
+  // as if one more had changed each way: none of 60 doesn't mean never
+  const offsOf = (cs: Check[]) => [
+    ...cs.map((c) => isOff(c, newEngine) - isOff(c, oldEngine)),
+    1,
+    -1,
+  ];
+  const vetoes = merged.filter(([, cs]) => range(offsOf(cs), sure).from > 0);
+  const vetoed = new Set(vetoes.map(([, cs]) => cs));
+  return [...groups, ...vetoes]
     .map(([group, cs]): Comparison => {
       const d = cs.map((c) => miss(c, newEngine) - miss(c, oldEngine));
-      const isOff = (c: Check, engine: string) => Number(c.verdict[engine] === "off");
-      const off = cs.map((c) => isOff(c, newEngine) - isOff(c, oldEngine));
-      // as if one more had changed each way: none of 60 doesn't mean never
-      const offs = [...off, 1, -1];
+      const offs = offsOf(cs);
       const [change, offChange] = [range(d, 1.96), range(offs, 1.96)];
       const worse = range(d, sure).from > 0 || range(offs, sure).from > 0;
       const good = change.to < MARGIN.miss && offChange.to < MARGIN.off;
@@ -127,16 +136,17 @@ export function compare(
         new: score(cs, newEngine),
         change,
         offChange,
-        result:
-          cs.length < MIN_CHECKS
+        result: vetoed.has(cs)
+          ? "worse"
+          : cs.length < MIN_CHECKS
             ? "not decided"
-            : worse
-              ? "worse"
-              : !good
-                ? "not decided"
-                : change.to < 0
-                  ? "better"
-                  : "same",
+            : good
+              ? change.to < 0
+                ? "better"
+                : "same"
+              : worse
+                ? "worse"
+                : "not decided",
       };
     })
     .sort((a, b) => b.checks - a.checks);

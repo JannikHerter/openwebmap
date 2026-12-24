@@ -86,7 +86,7 @@ small{display:block;color:var(--soft);font-weight:400}.wide{min-width:120px;widt
 <p class="key"><i class="right"></i>right<i class="undecided"></i>can't be decided<i class="wrong"></i>wrong</p>
 ${table(["", "", "Right", "Can't decide", "Wrong", "Off in the median", "Typical miss"], rows)}
 ${causes.length ? `<h2>Why</h2><p>What the wrong answers have in common, the largest cause first.</p>${table(["Where", "Wrong", "Not counted above", "Off in the median", "Share of all the error"], causes)}` : ""}
-${r.compared ? `<h2>May “${esc(r.compared.new)}” replace “${esc(r.compared.old)}”? ${esc(r.compared.mayReplace)}</h2><p>Only if every line says same or better. “Not decided” means that more checks are needed.</p>${table(["Group", "Checks", "Typical miss", "Wrong", "Result"], compared)}` : ""}
+${r.compared ? `<h2>May “${esc(r.compared.new)}” replace “${esc(r.compared.old)}”? ${esc(r.compared.mayReplace)}</h2><p>Only if every line says same or better. “Not decided” means that more places have to be asked.</p>${table(["Group", "Checks", "Typical miss", "Wrong", "Result"], compared)}` : ""}
 </html>
 `;
 }
