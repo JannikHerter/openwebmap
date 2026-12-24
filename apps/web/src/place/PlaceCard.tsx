@@ -10,6 +10,7 @@ import { DesignTour, isTourGoal } from "../outing/DesignTour.tsx";
 import { isCarPark, ParkingInfo } from "../parking/ParkingInfo.tsx";
 import { cardLocalName, type Place } from "../search/photon.ts";
 import { plusCodeOf } from "../search/plusCode.ts";
+import { SunOutside } from "../sky/SunOutside.tsx";
 import { useAppState, useDispatch } from "../state.tsx";
 import { StreetViewer } from "../street/StreetViewer.tsx";
 import { Departures } from "../transit/Departures.tsx";
@@ -417,6 +418,7 @@ export function PlaceCard({ place, lookupFailed }: { place: Place; lookupFailed:
       <WeatherWarnings points={[place.lngLat]} />
       <Forecast lngLat={place.lngLat} />
       <AirQualityInfo lngLat={place.lngLat} />
+      <SunOutside lngLat={place.lngLat} bbox={place.bbox} />
       {isChargingStation(place) ? <ChargingInfo place={place} /> : null}
       {isCarPark(place) ? <ParkingInfo place={place} /> : null}
       {venue ? (
