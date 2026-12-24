@@ -1,6 +1,6 @@
 //! Makes the engine's road graph from a Valhalla graph, and checks that nothing was lost.
 //! `--limits`: with driving speeds that follow the tagged speed limit instead of Valhalla's.
-//!   graph-pack <valhalla_tiles.tar> <west,south,east,north> [junctions per block] [ways in the table]
+//!   graph-pack <valhalla_tiles.tar> <west,south,east,north> [junctions per block: 1024] [ways in the table]
 //!     [routes to compare with Valhalla: 40, or 40-80] [its host:port]
 
 use graph_pack::valhalla::{Archive, Graph};
@@ -13,7 +13,7 @@ use owm_graph::shapes;
 fn main() {
     let (flags, args): (Vec<String>, Vec<String>) = std::env::args().partition(|a| a.starts_with("--"));
     let bbox: Vec<f64> = args[2].split(',').map(|v| v.parse().unwrap()).collect();
-    let max: usize = args.get(3).map_or(512, |v| v.parse().unwrap());
+    let max: usize = args.get(3).map_or(1024, |v| v.parse().unwrap());
     let file = std::fs::File::open(&args[1]).unwrap();
     let map = unsafe { memmap2::Mmap::map(&file).unwrap() };
     let a = Archive::new(&map);

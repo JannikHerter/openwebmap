@@ -236,7 +236,7 @@ pub fn run(
                     touched.insert((n.tile, 272 / 4096 + n.index as usize * 32 / 4096));
                 }
                 pages += touched.len();
-                second += usize::from(relaxed);
+                second += usize::from(relaxed && ours.is_some());
                 break;
             }
         }
