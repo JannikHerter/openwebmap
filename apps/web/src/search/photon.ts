@@ -32,6 +32,8 @@ export interface Place {
   /** A pin named after the place of the index nearest to it: "Near …" on its card. */
   namedNear?: boolean;
   isMyLocation?: boolean;
+  /** The car's direction of travel there: a route asked for while driving begins in it. */
+  headingDeg?: number;
   /** Photon result type: house, street, city, district, county, state, country, other … */
   kind?: string;
   /** ISO country code, lower case ("de"), and the state as the search named it. */
