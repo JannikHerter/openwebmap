@@ -72,6 +72,8 @@ pub struct Rules {
     pub next: f64,
     /// How many houses are asked for that.
     pub along: usize,
+    /// How far a settlement reaches, compared to others: from [`Size::City`] to [`Size::Neighbourhood`].
+    pub radius: [f64; 7],
     /// Paths for bicycles and on foot are streets of an address less often: they count as this much farther.
     pub path_farther: f64,
 }
@@ -85,6 +87,7 @@ impl Default for Rules {
             silent: 10.0,
             denied: 50.0,
             next: 15.0,
+            radius: [6.0, 3.0, 1.0, 0.7, 1.5, 0.8, 0.5],
             along: 20,
             path_farther: 5.0,
         }
@@ -450,14 +453,17 @@ impl<'a> Case<'a> {
         self.poll(Fact::Postcode, None, can_be).and_then(word).map(|p| (p, "neighbours"))
     }
 
-    /// The part of the town, as addresses here name it.
+    /// The part of the town, as addresses here name it. The section around it ("Praha 12") is no news.
     fn part(&self, street: &[Word]) -> Option<String> {
         if let Some(own) = self.own(&PART) {
             return Some(own.to_string());
         }
-        let part = self
-            .poll(Fact::Part, Some(street), |_| true)
-            .or_else(|| self.poll(Fact::Part, None, |_| true))?;
+        let is_news = |part: Word| {
+            let key = self.e.words.find(&key(self.e.words.text(part)));
+            key.is_none_or(|k| !self.section.is_some_and(|a| a.keys.contains(&k)))
+        };
+        let part =
+            self.poll(Fact::Part, Some(street), is_news).or_else(|| self.poll(Fact::Part, None, is_news))?;
         Some(self.e.words.text(part).to_string())
     }
 
@@ -494,12 +500,15 @@ impl<'a> Case<'a> {
             answer.parts.push((*role, Named::Object(area.id)));
         }
         let ring = |s: &Settlement| self.is_here(s.at);
+        let mut vague = false;
         match town {
             Some((name, why)) => {
                 let k = self.e.words.find(&key(&name));
                 // the settlement of this name, or the municipality or section
                 let settlement = k.and_then(|k| self.settlement(k, 15_000.0));
                 let border = k.and_then(|k| borders.iter().rfind(|(_, a)| a.keys.contains(&k)));
+                vague = settlement.is_some_and(|s| s.size <= Size::Town)
+                    || border.is_some_and(|(role, _)| *role <= Role::Municipality);
                 let named = match (settlement, border) {
                     (Some(s), _) => Named::Object(s.id),
                     (None, Some((_, a))) => Named::Object(a.id),
@@ -519,6 +528,7 @@ impl<'a> Case<'a> {
         // parts of a town that have an outline with the object in it
         let mut inner: Vec<&Settlement> =
             self.e.settlements_near(self.at, 0.0).into_iter().map(|s| s.1).collect();
+        inner.retain(|s| !borders.iter().any(|(_, a)| a.id == s.id));
         inner.sort_by_key(|s| (s.size, s.id));
         let mut found: Vec<(Role, Named)> =
             inner.into_iter().filter_map(|s| Some((smaller(s.size)?, Named::Object(s.id)))).collect();
@@ -526,24 +536,25 @@ impl<'a> Case<'a> {
         let known = |k: Word| borders.iter().any(|(_, a)| a.keys.contains(&k));
         if let Some(name) = part {
             let k = self.e.words.find(&key(&name));
-            let settlement = k.and_then(|k| self.settlement(k, 15_000.0)).filter(|s| ring(s));
-            match settlement {
+            match k.and_then(|k| self.settlement(k, 15_000.0)) {
+                // (a neighbour can be wrong: this one is in another town)
+                Some(s) if !ring(s) => {}
                 Some(s) => found.push((smaller(s.size).unwrap_or(Role::Suburb), Named::Object(s.id))),
                 None if k.is_none_or(|k| !known(k)) => found.push((Role::Suburb, Named::Text(name))),
                 None => {}
             }
         }
-        // or the nearest, in a town. A village that people wrote as the town is small enough
-        let small = |id: &Id| {
-            let named = self.e.settlements.binary_search_by_key(id, |s| s.id);
-            named.is_ok_and(|n| self.e.settlements[n].size > Size::Town)
-        };
-        if found.is_empty()
-            && self.section.is_none()
-            && !matches!(&answer.town, Some((Named::Object(id), _)) if small(id))
-            && let Some(s) = self.nearest_settlement(ring)
-        {
-            found.push((smaller(s.size).unwrap_or(Role::Suburb), Named::Object(s.id)));
+        // or the nearest, where the town is only as exact as the municipality, and no section says more: one that is a
+        // place itself, not "Praha 12"
+        let is_place =
+            |a: &Area| a.keys.iter().any(|k| self.settlement(*k, 15_000.0).is_some_and(|s| s.id != a.id));
+        if found.is_empty() && vague && !self.section.is_some_and(is_place) {
+            let smallest = borders.iter().rfind(|(r, _)| *r >= Role::Municipality).map(|(_, a)| *a);
+            let here = |s: &Settlement| smallest.is_none_or(|a| s.id != a.id && self.e.is_in(s.at, a));
+            // a hamlet belongs to a village, and people write either
+            let village = self.nearest_settlement(|s| s.size <= Size::Village && here(s));
+            let near = [village, self.nearest_settlement(here)].into_iter().flatten();
+            found.extend(near.map(|s| (smaller(s.size).unwrap_or(Role::Suburb), Named::Object(s.id))));
         }
         let town = answer.town.as_ref().map(|t| t.0.clone());
         for (role, name) in found {
@@ -607,19 +618,13 @@ impl<'a> Case<'a> {
 
     /// The village or town this is probably in: the nearest, a large one counting as nearer.
     fn nearest_settlement(&self, allowed: impl Fn(&Settlement) -> bool) -> Option<&'a Settlement> {
-        let radius = |size| match size {
-            Size::City => 6.0,
-            Size::Town => 3.0,
-            Size::Village | Size::Suburb => 1.5,
-            Size::Quarter => 0.8,
-            Size::Hamlet | Size::Neighbourhood => 0.5,
-        };
         // a city is found from 6 times as far: after a best one of 400 (metres ÷ radius) nothing beyond 6 × 400 m can win
         [2_500.0, 15_000.0].into_iter().find_map(|reach| {
             let near = self.e.settlements_near(self.at, reach).into_iter().filter(|(_, s)| allowed(s));
-            let weighed = near.map(|(d, s)| (d * self.metres / radius(s.size), s));
+            let radius = |s: &Settlement| self.rules.radius[s.size as usize];
+            let weighed = near.map(|(d, s)| (d * self.metres / radius(s), s));
             let best = weighed.min_by(|a, b| a.0.total_cmp(&b.0))?;
-            (best.0 * 6.0 <= reach || reach == 15_000.0).then_some(best.1)
+            (best.0 * self.rules.radius[0] <= reach || reach == 15_000.0).then_some(best.1)
         })
     }
 }

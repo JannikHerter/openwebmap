@@ -262,6 +262,13 @@ fn change(rules: &mut Rules, rule: &str) -> io::Result<()> {
         "silent" => rules.silent = value,
         "along" => rules.along = value as usize,
         "denied" => rules.denied = value,
+        "city" => rules.radius[0] = value,
+        "town" => rules.radius[1] = value,
+        "village" => rules.radius[2] = value,
+        "hamlet" => rules.radius[3] = value,
+        "suburb" => rules.radius[4] = value,
+        "quarter" => rules.radius[5] = value,
+        "neighbourhood" => rules.radius[6] = value,
         "path_farther" => rules.path_farther = value,
         _ => return Err(io::Error::other(format!("no rule {name}"))),
     }
