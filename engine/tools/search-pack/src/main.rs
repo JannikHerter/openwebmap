@@ -4,7 +4,7 @@
 //! search-pack build --index DIR --out FILE [--bbox W,S,E,N] [--threads 2] [--area 8000] …
 //! search-pack ask --pack FILE '/api?q=…'          one answer, and what it loaded
 //! search-pack answer --pack FILE < questions.ndjson > answers.ndjson    (measure.rs: `answers`)
-//! search-pack typing --pack FILE --queries FILE [--every 10] [--worst 20]
+//! search-pack typing --pack FILE --queries FILE [--every 10] [--worst 20] [--ahead]
 //! search-pack serve --pack FILE [--listen 127.0.0.1:2333] [--workers 2]
 //! ```
 
@@ -31,6 +31,7 @@ fn number<T: std::str::FromStr>(args: &[String], name: &str, default: T) -> T {
 fn limits(args: &[String]) -> Limits {
     let d = Limits::default();
     Limits {
+        short_places: number(args, "--short-places", d.short_places),
         near_places: number(args, "--near-places", d.near_places),
         near_areas: number(args, "--near-areas", d.near_areas),
         buckets: number(args, "--buckets", d.buckets),
@@ -39,6 +40,7 @@ fn limits(args: &[String]) -> Limits {
         together: number(args, "--together", d.together),
         anywhere: number(args, "--anywhere", d.anywhere),
         typo_areas: number(args, "--typo-areas", d.typo_areas),
+        typo_places: number(args, "--typo-places", d.typo_places),
         parts: number(args, "--parts", d.parts),
         typing_areas: number(args, "--typing-areas", d.typing_areas),
         named_areas: number(args, "--named-areas", d.named_areas),
@@ -102,7 +104,7 @@ fn main() -> std::io::Result<()> {
                 _ => {
                     let path = PathBuf::from(arg(&args, "--queries").expect("--queries FILE"));
                     let queries = measure::queries(&path, number(&args, "--every", 10))?;
-                    measure::typing(&file, &queries, limits, number(&args, "--worst", 20))?;
+                    measure::typing(&file, &queries, limits, number(&args, "--worst", 20), args.iter().any(|a| a == "--ahead"))?;
                 }
             }
         }

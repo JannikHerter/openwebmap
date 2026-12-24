@@ -239,8 +239,9 @@ fn table(name: &str, list: &[Traffic]) {
 const TYPED: [&str; 7] =
     ["full_name", "popular_far", "name_city", "address", "multilingual", "typo", "postcode"];
 
-/// Types every query letter by letter: cold, and with the area loaded by another search before.
-pub fn typing(file: &Arc<File>, queries: &[Query], limits: Limits, worst: usize) -> io::Result<()> {
+/// Types every query letter by letter: cold, and if wanted (`ahead`) with
+/// the area loaded by another search before.
+pub fn typing(file: &Arc<File>, queries: &[Query], limits: Limits, worst: usize, ahead: bool) -> io::Result<()> {
     let mut keys: [Vec<Traffic>; 2] = Default::default();
     let (mut first, mut pasted, mut sessions) = (Vec::new(), Vec::new(), Vec::new());
     let mut by_category: BTreeMap<&str, Vec<Traffic>> = BTreeMap::new();
@@ -294,6 +295,9 @@ pub fn typing(file: &Arc<File>, queries: &[Query], limits: Limits, worst: usize)
             *e = (e.0 + v.0, e.1 + v.1);
         }
         // the same with the area there: what a tap into the search field can load ahead
+        if !ahead {
+            continue;
+        }
         let mut host = Host::open(file.clone(), 64 << 20, limits)?;
         opened.push(host.round(&q.typed("a"))?.1);
         for n in 1..=text.len() {
@@ -306,8 +310,10 @@ pub fn typing(file: &Arc<File>, queries: &[Query], limits: Limits, worst: usize)
     table("pasted, nothing loaded", &pasted);
     table("first letter, nothing loaded", &first);
     table("each further letter", &keys[0]);
-    table("each letter, the area loaded before", &keys[1]);
-    table("(loading the area before)", &opened);
+    if ahead {
+        table("each letter, the area loaded before", &keys[1]);
+        table("(loading the area before)", &opened);
+    }
     table("a whole search, all letters", &sessions);
     println!("unpacked MB at the end: {}", percentiles(held));
     println!("answers that depend on what was loaded: {} of {} {changed:?}", changed.len(), sessions.len());
@@ -340,7 +346,7 @@ pub fn typing(file: &Arc<File>, queries: &[Query], limits: Limits, worst: usize)
 }
 
 /// Answers questions, a JSON object per line: `q`, and if wanted `lat`, `lon`, `zoom` (14),
-/// `lang`, `limit` (5), `id`. A line each: `id`, `q` and the results in order.
+/// `location_bias_scale`, `lang`, `limit` (5), `id`. A line each: `id`, `q` and the results in order.
 pub fn answers(file: &Arc<File>, limits: Limits, from: impl BufRead, mut to: impl Write) -> io::Result<()> {
     let mut host = Host::open(file.clone(), 256 << 20, limits)?;
     for line in from.lines() {
@@ -359,8 +365,8 @@ pub fn answers(file: &Arc<File>, limits: Limits, from: impl BufRead, mut to: imp
         if let (Some(lon), Some(lat)) = (text("lon"), text("lat")) {
             url += &format!("&lon={lon}&lat={lat}&zoom={}", text("zoom").unwrap_or("14".into()));
         }
-        if let Some(lang) = text("lang") {
-            url += &format!("&lang={}", encode(&lang));
+        for k in ["lang", "location_bias_scale"] {
+            url += &text(k).map(|v| format!("&{k}={}", encode(&v))).unwrap_or_default();
         }
         let (status, body) = host.round(&[url])?.0.remove(0);
         let body: Value = serde_json::from_str(&body)?;

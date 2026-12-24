@@ -54,7 +54,9 @@ pub const VERSION: u16 = 2;
 /// How much is loaded for a query. The numbers are from measuring (docs/research, search pack).
 #[derive(Clone, Copy, Debug)]
 pub struct Limits {
-    /// places in the areas around the map, and how many areas at most
+    /// places in the areas around the map, for one or two letters and for more, and how many areas
+    /// at most
+    pub short_places: u32,
     pub near_places: u32,
     pub near_areas: usize,
     /// blocks per area for a word that has just begun
@@ -73,6 +75,9 @@ pub struct Limits {
     pub named_areas: usize,
     /// … and when its words may have typos
     pub typo_areas: usize,
+    /// `near_places` when the words may have typos. More, as the tree doesn't find those: what is
+    /// written right is found there, however far it is.
+    pub typo_places: u32,
     /// streets of the typed name whose house numbers are loaded
     pub streets: usize,
     /// places and points a search looks at before it leaves out what is optional. A count and
@@ -83,17 +88,19 @@ pub struct Limits {
 impl Default for Limits {
     fn default() -> Self {
         Limits {
-            near_places: 24_000,
+            short_places: 24_000,
+            near_places: 36_000,
             near_areas: 9,
             buckets: 3,
             like: 3,
-            alone: 6 << 10,
+            alone: 32 << 10,
             together: 24 << 10,
             anywhere: 96 << 10,
             parts: 2,
             typing_areas: 6,
             named_areas: 16,
             typo_areas: 2,
+            typo_places: 48_000,
             streets: 16,
             work: 400_000,
         }
@@ -178,15 +185,15 @@ impl Pack {
         (id - self.areas[i].first_id < self.areas[i].places).then_some(i)
     }
 
-    /// The areas around a point, the nearest first: enough for a town, not more than needed.
-    fn around(&self, lon: f64, lat: f64) -> Vec<usize> {
+    /// The areas around a point with about so many places, the nearest first.
+    fn around(&self, lon: f64, lat: f64, most: u32) -> Vec<usize> {
         let mut near: Vec<(f64, usize)> =
             self.areas.iter().enumerate().map(|(i, a)| (a.distance(lon, lat), i)).collect();
         sort_by(&mut near, |a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
         let mut places = 0;
         let mut out = Vec::new();
         for (km, i) in near {
-            if km > MAX_KM || out.len() == self.limits.near_areas || places >= self.limits.near_places {
+            if km > MAX_KM || out.len() == self.limits.near_areas || places >= most {
                 break;
             }
             places += self.areas[i].places;
@@ -471,8 +478,9 @@ impl Searcher<'_> {
         Ok(out)
     }
 
-    fn near(&self) -> Vec<usize> {
-        self.center.get().map(|(lon, lat)| self.pack.around(lon, lat)).unwrap_or_default()
+    /// The areas around the map with about so many places.
+    fn near(&self, places: u32) -> Vec<usize> {
+        self.center.get().map(|(lon, lat)| self.pack.around(lon, lat, places)).unwrap_or_default()
     }
 
     /// The blocks of an area with all places that have a word in their names, if they are few.
@@ -645,7 +653,9 @@ impl Searcher<'_> {
         let several = ask.words.len() > 1;
         // (of letters that no area has a list for: their block with the header)
         let short = forms.iter().all(|(_, word, prefix)| is_short(word, *prefix));
-        for area in self.near() {
+        // (such a block has the best places of its area: more areas say little more)
+        let limits = &self.pack.limits;
+        for area in self.near(if short { limits.short_places } else { limits.near_places }) {
             if short {
                 let _ = self.store.linked(self.pack.id, "areas", self.pack.areas[area].top);
             }
@@ -986,7 +996,7 @@ impl Index for Searcher<'_> {
     fn typos(&self, ask: &Typos) -> Answer<Vec<u32>> {
         let pending = Pending::default();
         let mut lists: Vec<Rc<Places>> = Vec::new();
-        let mut areas = self.near();
+        let mut areas = self.near(self.pack.limits.typo_places);
         if ask.words.len() > 1 {
             // and in the town, if that is written right or its first letters are
             let words = ask.words.iter().enumerate().map(|(i, t)| (i, t.word, t.max));
@@ -1109,7 +1119,7 @@ impl Index for Searcher<'_> {
     }
 
     fn country_at(&self, lon: f64, lat: f64) -> Answer<Option<String>> {
-        let Some(&area) = self.pack.around(lon, lat).first() else { return Ok(None) };
+        let Some(&area) = self.pack.around(lon, lat, 1).first() else { return Ok(None) };
         let Area { mut country, border, .. } = self.pack.areas[area];
         if border {
             // the nearest of some well known places tells
