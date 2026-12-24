@@ -183,6 +183,27 @@ describe("import-geocoder.sh", () => {
     expect(build("index")).toBe("old");
   });
 
+  it("builds from our own records only when it is told to", async () => {
+    const dumps = () => read("state/calls.log")?.match(/\/dumps\/\S+/g);
+    const missing = await importGeocoder({ GEOCODER_RECORDS: "own" });
+    expect(missing.code).not.toBe(0);
+    expect(missing.out).toContain("run scripts/data/build-search-records.sh");
+    expect(build("index")).toBe("old");
+
+    mkdirSync(join(root, "data/records"));
+    writeFileSync(join(root, "data/records/region.jsonl.zst"), "");
+    const own = await importGeocoder({ GEOCODER_RECORDS: "own", GEOCODER_STAGE: "1" });
+    expect(own.code, own.out).toBe(0);
+    expect(dumps()).toEqual(["/dumps/region.jsonl.zst"]);
+
+    rmSync(join(root, "state/calls.log"));
+    await importGeocoder({ GEOCODER_STAGE: "1" });
+    expect(dumps()).toEqual([
+      "/dumps/germany.jsonl.zst",
+      "/dumps/switzerland-liechtenstein.jsonl.zst",
+    ]);
+  });
+
   it("checks each country's documents and houses by code before staging", async () => {
     // The builder assigns codes in document order, which can change between builds.
     const live = {
