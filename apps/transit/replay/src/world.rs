@@ -6,9 +6,12 @@ use std::process::{Command, Stdio};
 
 pub const NEVER: i32 = i32::MAX / 4;
 pub const DAY: i32 = 86_400;
-/// Cancelled trips are announced this long before they would have started. The data doesn't say when; the same for everyone.
+/// A cancellation is announced this long before the first departure that doesn't happen. The data doesn't say when; the same for
+/// everyone. What is closed all day is known before: see [`World::closures`].
 /// (`NOTICE` in the environment, in minutes, to see how much hangs on it.)
 const CANCEL_NOTICE: i32 = 600;
+/// So many runs of a line from one stop to the next, all cancelled: closed.
+const CLOSED: usize = 4;
 /// The same for trips that aren't in the timetable.
 const EXTRA_NOTICE: i32 = 1800;
 pub const CLASSES: usize = 8;
@@ -35,6 +38,8 @@ pub struct Trip {
     pub cut: bool,
     /// when everybody hears that it is extra, cancelled or cut short
     pub told: i32,
+    /// from then on it would be known if it didn't start
+    pub sure: i32,
 }
 
 #[derive(Default)]
@@ -63,7 +68,9 @@ pub struct World {
     /// the calls that make a hop, by planned departure
     pub hops: Vec<Vec<u32>>,
     pub dropped: [usize; 2],
-    notice: i32,
+    pub notice: i32,
+    /// hops that were cancelled, and those of them on which nothing ran all day
+    pub cancelled: [usize; 2],
 }
 
 /// Coordinates and times to change by station number.
@@ -193,7 +200,7 @@ impl World {
     }
 
     fn read(&mut self, input: &mut dyn Read, shift: i32, stops: &mut HashMap<String, u32>, lines: &mut HashMap<String, u32>) {
-        let mut head: Option<(u8, u32, bool, bool)> = None;
+        let mut head: Option<(u8, u32, bool)> = None;
         let mut raw: Vec<RawCall> = Vec::new();
         for line in BufReader::with_capacity(1 << 20, input).lines() {
             let line = line.expect("line");
@@ -205,7 +212,8 @@ impl World {
                     }
                     let n = lines.len() as u32;
                     let line = *lines.entry(format!("{} {} {}", f[2], f[4], f[5])).or_insert(n);
-                    head = Some((class(f[3], f[4]), line, f[7].contains('x'), f[7].contains('c')));
+                    // (the Swiss trip's own "cancelled" is only its first stop's: what counts is said at each stop)
+                    head = Some((class(f[3], f[4]), line, f[7].contains('x')));
                 }
                 "S" => {
                     if let Some(i) = stops.get(&station(f[1])) {
@@ -243,7 +251,7 @@ impl World {
         }
     }
 
-    fn add(&mut self, (class, line, extra, gone): (u8, u32, bool, bool), raw: &mut Vec<RawCall>, shift: i32) {
+    fn add(&mut self, (class, line, extra): (u8, u32, bool), raw: &mut Vec<RawCall>, shift: i32) {
         let mut raw = std::mem::take(raw);
         raw.retain(|c| c.arr.is_some() || c.dep.is_some());
         let start = raw.first().and_then(|c| c.dep.or(c.arr)).unwrap_or(NEVER);
@@ -261,7 +269,7 @@ impl World {
                 before = t;
             }
         }
-        let gone = gone || raw.iter().all(|c| c.no_arr && c.no_dep);
+        let gone = raw.iter().all(|c| c.no_arr && c.no_dep);
         let known = |c: &RawCall| c.late_arr.is_some() || c.late_dep.is_some();
         if !gone && !raw.iter().any(known) {
             // nobody reported how it went: not in the replay at all, neither as punctual nor as cancelled
@@ -290,8 +298,14 @@ impl World {
             });
             self.trip_of.push(self.trips.len() as u32);
         }
-        let told = start - if extra { EXTRA_NOTICE } else { self.notice };
-        self.trips.push(Trip { first, calls: raw.len() as u32, class, line, extra, cut, told });
+        let sure = start - self.notice;
+        let told = if extra {
+            start - EXTRA_NOTICE
+        } else {
+            let calls = &self.calls[first as usize..];
+            calls.windows(2).find(|c| c[0].real_dep == NEVER || c[1].real_arr == NEVER).map_or(sure, |c| c[0].dep - self.notice)
+        };
+        self.trips.push(Trip { first, calls: raw.len() as u32, class, line, extra, cut, told, sure });
     }
 
     fn find_walks(&mut self, metres: f64) {
@@ -339,8 +353,6 @@ impl World {
         };
         self.order = (0..self.calls.len() as u32).filter(|c| !last(self, *c)).collect();
         self.order.sort_by_key(|c| (self.calls[*c as usize].dep, *c));
-        self.cuts = (0..self.trips.len() as u32).filter(|t| self.trips[*t as usize].cut && !self.trips[*t as usize].extra).collect();
-        self.cuts.sort_by_key(|t| self.trips[*t as usize].told);
         self.hop = vec![u32::MAX; self.calls.len()];
         let mut ids: HashMap<(u32, u32, u32), u32> = HashMap::new();
         for c in &self.order {
@@ -355,6 +367,9 @@ impl World {
                 self.hops[id as usize].push(*c);
             }
         }
+        self.closures();
+        self.cuts = (0..self.trips.len() as u32).filter(|t| self.trips[*t as usize].cut && !self.trips[*t as usize].extra).collect();
+        self.cuts.sort_by_key(|t| self.trips[*t as usize].told);
         let mut order = Vec::with_capacity(self.order.len());
         for t in 0..self.trips.len() as u32 {
             let first = self.trips[t as usize].first;
@@ -372,6 +387,43 @@ impl World {
         self.starts.sort_by_key(|t| self.calls[self.trips[*t as usize].first as usize].dep);
     }
 
+    /// Where no vehicle of a line runs all day although several should, everybody knows it in the morning (works on the line,
+    /// mostly). A storm that lasts all day counts too, which helps those who believe the timetable.
+    fn closures(&mut self) {
+        let mut open = vec![false; self.trips.len()];
+        for hop in &self.hops {
+            for day in [false, true] {
+                let runs = || hop.iter().filter(|c| (self.calls[**c as usize].dep >= DAY) == day);
+                let gone = runs().filter(|c| !self.went(**c)).count();
+                let closed = gone >= CLOSED && gone == runs().count();
+                if !closed {
+                    runs().filter(|c| !self.went(**c)).for_each(|c| open[self.trip_of[*c as usize] as usize] = true);
+                }
+                if !day {
+                    self.cancelled[0] += gone;
+                    self.cancelled[1] += if closed { gone } else { 0 };
+                }
+            }
+        }
+        for (trip, open) in self.trips.iter_mut().zip(open) {
+            if trip.cut && !trip.extra && !open {
+                trip.told = -DAY;
+            }
+        }
+    }
+
+    /// For tests: a day in the format of the converters.
+    #[cfg(test)]
+    pub fn from_text(day: &str) -> World {
+        let mut w = World { notice: CANCEL_NOTICE, ..World::default() };
+        w.read(&mut day.as_bytes(), 0, &mut HashMap::new(), &mut HashMap::new());
+        w.change = vec![120; w.keys.len()];
+        w.place = vec![None; w.keys.len()];
+        w.walks = vec![Vec::new(); w.keys.len()];
+        w.finish();
+        w
+    }
+
     /// For tests: trips as lists of calls.
     #[cfg(test)]
     pub fn from_trips(stops: usize, trips: &[(u8, Vec<Call>)], change: i32) -> World {
@@ -382,7 +434,7 @@ impl World {
         for (class, calls) in trips {
             let first = w.calls.len() as u32;
             let cut = calls.iter().any(|c| c.real_dep == NEVER);
-            w.trips.push(Trip { first, calls: calls.len() as u32, class: *class, line: 0, extra: false, cut, told: -NEVER });
+            w.trips.push(Trip { first, calls: calls.len() as u32, class: *class, line: 0, extra: false, cut, told: -NEVER, sure: -NEVER });
             w.calls.extend(calls);
             w.trip_of.extend(calls.iter().map(|_| w.trips.len() as u32 - 1));
         }
@@ -393,6 +445,11 @@ impl World {
     /// Whether the vehicle went from this call to the next.
     pub fn went(&self, c: u32) -> bool {
         self.calls[c as usize].real_dep < NEVER && self.calls[c as usize + 1].real_arr < NEVER
+    }
+
+    /// Whether everybody knew in the morning that this trip is cut.
+    pub fn known(&self, c: u32) -> bool {
+        self.trips[self.trip_of[c as usize] as usize].told == -DAY
     }
 
     pub fn calls_of(&self, trip: u32) -> &[Call] {

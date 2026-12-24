@@ -118,11 +118,15 @@ impl Learner {
         for hop in &w.hops {
             for (i, c) in hop.iter().enumerate() {
                 let class = w.trips[w.trip_of[*c as usize] as usize].class as usize;
+                // (what is closed all day is known: nothing to learn for the others)
+                if w.known(*c) {
+                    continue;
+                }
                 self.hops[class][usize::from(!w.went(*c))] += 1;
                 if w.went(*c) {
                     continue;
                 }
-                for d in &hop[i + 1..] {
+                for d in hop[i + 1..].iter().filter(|d| !w.known(**d)) {
                     let lag = (w.calls[*d as usize].dep - w.calls[*c as usize].dep) / 60;
                     if lag > 480 {
                         break;

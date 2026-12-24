@@ -225,7 +225,7 @@ fn as_good_as_every(m: &Model) {
     let (mut there, mut exact) = (0, 0);
     for seed in 0..300 {
         let mut w = country(&mut Dice(seed), 7, 16, 300, false);
-        w.trips.iter_mut().for_each(|t| t.told = NEVER);
+        w.trips.iter_mut().for_each(|t| (t.told, t.sure) = (NEVER, NEVER));
         let here = Here { now: 21_540, stop: 2, ready: 21_540, aboard: None };
         let mut s = Scan::new(&w);
         s.plan(here, 3, m, true, false);
@@ -282,4 +282,24 @@ fn a_line_that_is_cut_is_not_waited_for() {
     // (a few cases alone don't make it give up on a line)
     (0..20).for_each(|_| l.day(&w));
     assert_eq!(ride::adaptive(&mut Scan::new(&w), 0, 8 * hour, 2, &Model::learned(&l), true).arrival, 29_700 + 2 * hour);
+}
+
+/// What is cancelled, and when one hears of it, as the converters write it down.
+#[test]
+fn a_cancellation_is_only_where_it_is_said() {
+    let stop = |id: u32, at: i32, flag: &str| format!("85{id:05}\t{at}\t0\tR\t{at}\t0\tR\t{flag}\n");
+    // cancelled to the third stop, and running from there; the "c" of the trip is the first stop's
+    let mut day = format!("T\t1\tSBB\tZug\tRE\tRE1\t\tc\n{}{}{}{}", stop(1, 600, "c"), stop(2, 620, "c"), stop(3, 640, ""), stop(4, 660, ""));
+    // runs to the third stop, and is cut short there
+    day += &format!("T\t2\tSBB\tZug\tRE\tRE1\t\t\n{}{}{}{}", stop(1, 700, ""), stop(2, 720, ""), stop(3, 760, ""), stop(4, 780, "c"));
+    // closed all day between 5 and 6
+    for i in 0..4 {
+        day += &format!("T\t{}\tSBB\tZug\tS\tS1\t\t\n{}{}", 10 + i, stop(5, 700 + 60 * i as i32, "c"), stop(6, 710 + 60 * i as i32, "c"));
+    }
+    let w = World::from_text(&day);
+    let went = |t: usize| (w.trips[t].first..w.trips[t].first + 3).map(|c| w.went(c)).collect::<Vec<_>>();
+    assert_eq!((went(0), w.trips[0].told), (vec![false, false, true], 590 * 60));
+    assert_eq!((went(1), w.trips[1].told, w.trips[1].sure), (vec![true, true, false], 750 * 60, 690 * 60));
+    assert!((2..6).all(|t| w.known(w.trips[t].first)) && !w.known(0) && !w.known(4));
+    assert_eq!(w.cancelled, [7, 4]);
 }

@@ -177,8 +177,8 @@ fn main() {
         });
         let (scans, looked) = *work.lock().expect("lock");
         eprintln!(
-            "{name}: {} trips, {} calls, {} not reported, {} odd, {} questions; loaded in {loaded:.1?}, {scans} searches of {} connections, {:.1?}",
-            w.trips.len(), w.calls.len(), w.dropped[0], w.dropped[1], q.len(), looked / scans.max(1), begun.elapsed()
+            "{name}: {} trips, {} calls, {} not reported, {} odd, {} hops cancelled ({} closed all day), {} questions; loaded in {loaded:.1?}, {scans} searches of {} connections, {:.1?}",
+            w.trips.len(), w.calls.len(), w.dropped[0], w.dropped[1], w.cancelled[0], w.cancelled[1], q.len(), looked / scans.max(1), begun.elapsed()
         );
     }
 }

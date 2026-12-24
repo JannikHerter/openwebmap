@@ -5,6 +5,7 @@ from collections import defaultdict
 
 TRAVELLERS = "foresight today today_wary naive live buffer2 buffer5 roomy1 roomy2 roomy5 wary wary1 borrowed guess strategy".split()
 NEVER = 500_000_000
+RIVAL = "guess"  # the best simple rule of the try-out days
 
 rows = []
 head = None
@@ -38,12 +39,12 @@ def report(title, rows):
     m = marks(rows)
     plan = sum(r["timetable"] - r["start"] for r in rows) / len(rows) / 60
     print(f"\n## {title}: {len(rows)} trips on {len(days)} days, {plan:.1f} minutes by the timetable\n")
-    print("| | Minutes later than the timetable | Median | Worst tenth | At most 5 min late | More than 30 min late | Minutes won against `live` | On time, points against `live` |")
+    print(f"| | Minutes later than the timetable | Median | Worst tenth | At most 5 min late | More than 30 min late | Minutes won against `{RIVAL}` | On time, points against `{RIVAL}` |")
     print("|---|---|---|---|---|---|---|---|")
     dice = random.Random(1)
     keys = list(days)
     again = defaultdict(list)
-    sums = {d: {t: (sum((r["live"] - r[t]) / 60 for r in rs), sum((r[t] - r["timetable"] <= 300) - (r["live"] - r["timetable"] <= 300) for r in rs), len(rs))
+    sums = {d: {t: (sum((r[RIVAL] - r[t]) / 60 for r in rs), sum((r[t] - r["timetable"] <= 300) - (r[RIVAL] - r["timetable"] <= 300) for r in rs), len(rs))
                 for t in TRAVELLERS} for d, rs in days.items()}
     for _ in range(2000):
         pick = [sums[dice.choice(keys)] for _ in keys]
@@ -53,11 +54,11 @@ def report(title, rows):
     for t in TRAVELLERS:
         mean, med, worst, ok, bad = m[t]
         won, pts = (sorted(x[i] for x in again[t]) for i in (0, 1))
-        print(f"| {t} | {mean:.2f} | {med:.1f} | {worst:.1f} | {ok:.1f} % | {bad:.1f} % | {m['live'][0] - mean:+.2f} ({won[50]:+.2f} to {won[1949]:+.2f}) | "
-              f"{ok - m['live'][3]:+.1f} ({pts[50]:+.1f} to {pts[1949]:+.1f}) |")
-    # (a time that can't be named is no promise kept)
+        print(f"| {t} | {mean:.2f} | {med:.1f} | {worst:.1f} | {ok:.1f} % | {bad:.1f} % | {m[RIVAL][0] - mean:+.2f} ({won[50]:+.2f} to {won[1949]:+.2f}) | "
+              f"{ok - m[RIVAL][3]:+.1f} ({pts[50]:+.1f} to {pts[1949]:+.1f}) |")
+    # (a time that can't be named isn't shown: said how often that is, and what the share is if it counts as broken)
     said = {p: [r for r in rows if r["p" + str(p)] < NEVER] for p in (50, 80, 90, 95)}
-    sure = [f"{p} %: {100 * sum(r['strategy'] <= r['p' + str(p)] for r in rs) / max(1, len(rs)):.1f} % ({100 * len(rs) / len(rows):.0f} % got a time)"
+    sure = [f"{p} %: {100 * sum(r['strategy'] <= r['p' + str(p)] for r in rs) / max(1, len(rs)):.1f} % (named for {100 * len(rs) / len(rows):.0f} %, of all trips {100 * sum(r['strategy'] <= r['p' + str(p)] < NEVER for r in rs) / len(rows):.1f} %)"
             for p, rs in said.items()]
     wait = sorted((r["p95"] - r["timetable"]) / 60 for r in rows)
     print(f"\nSaid and true: {', '.join(sure)}. The 95 % time is {wait[len(wait) // 2]:.0f} minutes after the timetable's (median). "

@@ -236,14 +236,15 @@ impl<'a> Scan<'a> {
         }
     }
 
-    /// The chance that this trip goes from this call to the next. Once its start is near all is known: see `Trip::told`.
+    /// The chance that this trip goes from this call to the next, and whether its line is in trouble here. Once the departure is near
+    /// all is known. (Not to be told apart from here: a trip that will be cut short later, and one that won't.)
     fn goes(&self, model: &Model, c: u32, trip: &Trip, now: i32) -> (f32, bool) {
-        if trip.told <= now || trip.extra {
+        if (trip.cut && trip.told <= now) || trip.extra || self.w.calls[c as usize].dep - self.w.notice <= now {
             return (1.0, false);
         }
         let cancelled = self.trouble.get(self.w.hop[c as usize] as usize).copied().unwrap_or(0);
         let after = self.w.calls[c as usize].dep - cancelled;
-        if cancelled > 0 && after > 0 { (model.runs(trip.class, Some(after)), true) } else { (model.runs(trip.class, None), false) }
+        if cancelled > 0 && after > 0 { (model.runs(trip.class, Some(after)), true) } else if trip.sure <= now { (1.0, false) } else { (model.runs(trip.class, None), false) }
     }
 
     #[cfg(test)]
@@ -278,7 +279,7 @@ impl<'a> Scan<'a> {
         if self.end_walk[here.stop as usize] < NEVER {
             self.best = now + self.end_walk[here.stop as usize];
         }
-        let maybe = if matches!(model, Model::Point { .. }) { 0 } else { MAYBE };
+        let maybe = if forward { 0 } else { MAYBE };
         let until = |best: i32| if forward { best } else { until(best) };
         let side = std::mem::take(&mut self.side);
         let mut side_at = 0;

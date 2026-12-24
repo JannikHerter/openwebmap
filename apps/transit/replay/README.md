@@ -49,7 +49,19 @@ same margins. On the same days we saw that a cancelled train is a strong sign fo
 express: 5 % are cancelled, but 80 % after a cancelled one). The strategy learns that, so the simple rules got it too (`wary`), and count
 as rivals like the others.
 
-## Frozen on 24 December 2026, 20:30, before opening a sealed day
+## Frozen on 24 December 2026, 20:30, and reopened at 21:30, before opening a sealed day
+
+A review before the final test found four things that would have made it worthless. No sealed day had been read. Corrected since:
+
+- Swiss trains cancelled on a part of their way were taken for cancelled altogether (200 to 550 a day).
+- Works that close a line all day were "announced" ten minutes before each train, so `guess` stood in Solothurn for twelve hours. Now everybody knows in
+  the morning of a stretch on which nothing of a line runs all day (4 runs or more, all cancelled). This helps those who believe the timetable most.
+  A train that is cut short on its way is announced ten minutes before that, not before it starts.
+- The simple travellers didn't see changes that work only by their own forecast.
+- The score compared with `live` instead of `guess`, and hid how often no time could be named for "95 % sure".
+
+**The table below is from before these corrections.** It stays here to show how much they matter.
+
 
 The program is the one of the commit that adds this section. On the try-out days, trips with a change, minutes later than the timetable and
 share at most 5 minutes late:
