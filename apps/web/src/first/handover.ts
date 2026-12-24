@@ -16,11 +16,16 @@ export function takeOver(map: MapLibreMap): void {
   let following = false;
   let shown = false;
 
-  const follow = () => {
+  const isThere = () => {
     const { center, zoom } = first.camera();
-    const now = map.getCenter();
+    const { lng, lat } = map.getCenter();
+    const apart = [lng - center[0], lat - center[1], map.getZoom() - zoom];
+    return apart.every((by) => Math.abs(by) < 1e-6);
+  };
+  const follow = () => {
     // a jump to the same place would still end the downloads for the first view (startup.ts)
-    if (now.lng === center[0] && now.lat === center[1] && map.getZoom() === zoom) return;
+    if (isThere()) return;
+    const { center, zoom } = first.camera();
     following = true;
     map.jumpTo({ center, zoom });
     following = false;
@@ -32,7 +37,7 @@ export function takeOver(map: MapLibreMap): void {
     if (shown) return;
     shown = true;
     map.off("render", look);
-    map.off("movestart", other);
+    map.off("move", other);
     container.animate([{ opacity: 0 }, { opacity: 1 }], { duration: FADE_MS });
     container.dataset.shown = "";
     setTimeout(() => {
@@ -43,15 +48,17 @@ export function takeOver(map: MapLibreMap): void {
   const look = () => {
     if (map.isStyleLoaded() && map.areTilesLoaded()) show();
   };
-  /** The app moves its map itself (a link, "my location"): that is what should be seen. */
+  /**
+   * The app moves its map itself (a link, "my location"): that is what should be seen. MapLibre
+   * tells of a move after a resize too, as when the keyboard opens.
+   */
   const other = () => {
-    if (!following) show();
+    if (!following && !isThere()) show();
   };
   follow();
   first.follow(follow, finish);
   map.on("render", look);
-  map.on("movestart", other);
-  map.once("remove", show);
+  map.on("move", other);
 }
 
 /**

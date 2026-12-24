@@ -46,6 +46,10 @@ export function startSearch(
     };
   });
 
+  /** What the list is for. */
+  let listed = "";
+  /** Enter came before the results for what is typed. */
+  let entered = false;
   let sent = 0;
   let shown = 0;
   let timer = 0;
@@ -67,7 +71,7 @@ export function startSearch(
       });
       try {
         const answer = await fetch(`/api/search/api?${params}`);
-        found = (await answer.json()).features;
+        found = (await answer.json()).features ?? [];
       } catch {
         return; // the app's search says what is wrong
       }
@@ -75,9 +79,15 @@ export function startSearch(
     // a late answer doesn't replace a newer one
     if (id < shown) return;
     shown = id;
-    list.replaceChildren(...found.map(row));
-    input.ariaExpanded = String(found.length > 0);
+    listed = q;
+    show(found.map(row));
+    if (entered && q === input.value.trim()) choose();
   };
+  const show = (rows: HTMLElement[]) => {
+    list.replaceChildren(...rows);
+    input.ariaExpanded = String(rows.length > 0);
+  };
+  const choose = () => (list.firstElementChild as HTMLElement | null)?.click();
   const row = ({ properties: p, geometry }: Found) => {
     const street = [p.street, p.housenumber].filter(Boolean).join(" ");
     const name = String(p.name ?? street);
@@ -97,12 +107,15 @@ export function startSearch(
       if (p.osm_id) place.set("osm", `${String(p.osm_type).toLowerCase()}${p.osm_id}`);
       if (p.osm_key) place.set("cat", `${p.osm_key}=${p.osm_value}`);
       const url = `/?${place}`;
-      if (document.querySelector(".app")) location.assign(url);
-      else history.replaceState(null, "", url);
+      if (document.querySelector(".app")) {
+        // it is there already, and opens the address as after the browser's Back
+        history.pushState(null, "", url);
+        dispatchEvent(new PopStateEvent("popstate"));
+      } else history.replaceState(null, "", url);
       input.value = name;
-      input.blur();
-      list.replaceChildren();
       chosen = true;
+      show([]);
+      input.blur();
     };
     return option;
   };
@@ -110,6 +123,7 @@ export function startSearch(
   input.oninput = () => {
     typed = performance.now();
     chosen = false;
+    entered = false;
     clearTimeout(timer);
     timer = window.setTimeout(search, DEBOUNCE_MS);
   };
@@ -119,9 +133,17 @@ export function startSearch(
   input.addEventListener("compositionend", () => {
     composing = false;
   });
+  // a tap on the map: the list goes, and comes back with the cursor
+  input.onblur = () => show([]);
+  input.onfocus = () => {
+    if (input.value && !chosen) search();
+  };
   form.onsubmit = (e) => {
     e.preventDefault();
-    (list.firstElementChild as HTMLElement | null)?.click();
+    if (listed === input.value.trim()) return choose();
+    entered = true;
+    clearTimeout(timer);
+    search();
   };
 
   return {
@@ -134,9 +156,16 @@ export function startSearch(
     whenQuiet(run) {
       const wait = typed + QUIET_MS - performance.now();
       if (composing || wait > 0) setTimeout(() => this.whenQuiet(run), Math.max(wait, 50));
-      else run();
+      else {
+        // the cursor moves on to the app's box, the list stays until that has its own
+        input.onblur = null;
+        run();
+      }
     },
-    removeBar: () => bar.remove(),
+    // its place stays: the list would move up over the app's box
+    removeBar() {
+      bar.style.visibility = "hidden";
+    },
     remove: () => form.remove(),
   };
 }

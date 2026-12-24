@@ -51,6 +51,9 @@ for (const [language, theme] of [
     const opened = page.goto("/");
     await page.waitForFunction(() => window.__owmFirst?.painted);
     const before = await box(page, "#first-bar");
+    // it scrolls the same way in every language: its middle is the view's
+    const middle = await page.evaluate(() => document.getElementById("first-map")?.scrollLeft);
+    expect(Math.round(middle as number)).toBe(200);
     start();
     await opened;
     await expect(page.locator("#first-bar")).toHaveCount(0);

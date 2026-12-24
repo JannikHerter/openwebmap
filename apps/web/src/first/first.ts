@@ -122,8 +122,6 @@ function start(texts: Record<string, Texts>) {
   html.dataset.theme = dark ? "dark" : "light";
   html.lang = language;
   html.dir = language === "ar" ? "rtl" : "ltr";
-  html.dataset.first = "";
-  document.getElementById("first")?.classList.add("on");
 
   const drawing = new Drawing(
     FIRST_STYLE[dark ? "dark" : "light"],
@@ -153,7 +151,7 @@ function start(texts: Record<string, Texts>) {
     },
     hide: sheet.stop,
     remove() {
-      // twice where React starts everything twice (the dev server): only once here
+      // once, though React's StrictMode starts two maps that take over
       if (window.__owmFirst !== first) return;
       removeEventListener("resize", resized);
       gestures?.stop();
@@ -168,6 +166,9 @@ function start(texts: Record<string, Texts>) {
     search: startSearch(texts[language] as Texts, language, () => first.camera()),
   };
   window.__owmFirst = first;
+  // only now: this hides the page's boot screen and the app's map until it takes over
+  html.dataset.first = "";
+  document.getElementById("first")?.classList.add("on");
   const begin = () => {
     gestures = listen({
       element,
