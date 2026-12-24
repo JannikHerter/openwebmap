@@ -25,7 +25,7 @@ fn maneuver(begin: usize, stop: Option<usize>) -> Maneuver {
 
 fn snap(shape: &[LngLat], p: LngLat, last_m: Option<f64>, heading: Option<f64>, stops: &[f64]) -> Snap {
     let stops: Vec<_> = stops.iter().copied().map(Some).collect();
-    route(shape.to_vec(), vec![]).snap(p, last_m, 50.0, heading, &stops).unwrap()
+    route(shape.to_vec(), vec![]).snap(p, last_m, 50.0, heading, &stops, 0).unwrap()
 }
 
 /// Where the last of these positions along the road is on the route.
@@ -61,6 +61,19 @@ fn a_position_stays_on_its_part_of_a_route_that_passes_itself() {
     // the first position has nothing to prefer, and after a gap the whole route is searched
     assert_eq!(snap(&shape, at(720.0, 4.0), None, None, &[]).index, 1);
     assert_eq!(snap(&shape, at(343.0, 0.0), Some(2700.0), None, &[]).index, 0);
+}
+
+#[test]
+fn of_two_places_equally_near_the_first_counts() {
+    // out and back on one road, beside which the car is: the rounding must not choose
+    for i in 0..200 {
+        let (a, b, c) = (at(0.3, 0.1), at(610.7 + f64::from(i), 333.3), at(1200.1, 90.9));
+        let p = at(300.0 + f64::from(i), 100.0 + f64::from(i % 7) * 13.0);
+        assert_eq!(snap(&[a, b, c, b, a], p, None, None, &[]).index, 0, "{i}");
+        // and at a vertex the turn there is still ahead
+        assert_eq!(snap(&[a, b, c], b, Some(600.0), None, &[]).index, 0, "{i}");
+        assert_eq!(snap(&[a, b, c], b, None, None, &[]).index, 0, "{i}");
+    }
 }
 
 #[test]
@@ -112,6 +125,18 @@ fn stops_close_together_are_passed_one_after_the_other() {
     // turned round early after a gap, back on a road 15 m beside: not past the next stop
     let shape = [at(0.0, 0.0), at(400.0, 0.0), at(400.0, 15.0), at(0.0, 15.0)];
     assert!(snap(&shape, at(30.0, 15.0), Some(200.0), None, &[200.0, 300.0]).along_m < 300.0);
+}
+
+#[test]
+fn a_stop_already_reached_does_not_hold_the_position_back() {
+    // two stops 23 m apart, both reached from the car park beside the first; then the car drives on
+    let route = route(road(&[0.0, 1000.0]), vec![]);
+    let snap = |reached| {
+        let stops = [Some(200.0), Some(223.0)];
+        route.snap(at(260.0, 15.0), Some(200.0), 50.0, None, &stops, reached).unwrap().along_m
+    };
+    near(snap(1), 211.5);
+    near(snap(2), 260.0);
 }
 
 #[test]

@@ -79,6 +79,11 @@ pub struct Line {
 
 const BLOCK: usize = 32;
 
+/// Two places are equally near when less than this many metres apart in distance: the way out and
+/// the way back on one road, or two stretches at the vertex between them. The first one counts;
+/// without this, the last digit of the rounding would choose.
+pub const SAME_M: f64 = 1e-6;
+
 impl Line {
     pub fn new(shape: Vec<LngLat>) -> Line {
         let mut metres = Vec::with_capacity(shape.len());
@@ -132,7 +137,7 @@ impl Line {
         let mut best: Option<(usize, f64, f64, (f64, f64))> = None;
         for (block, b) in self.boxes.iter().enumerate().skip(first / BLOCK) {
             // (a little room for rounding at the edge of a box)
-            let radius = best.map_or(max_m, |(_, d, ..)| d) + 1e-6;
+            let radius = best.map_or(max_m, |(_, d, ..)| d) + SAME_M;
             let (west, south) = flat.of(LngLat { lon: b[0], lat: b[1] });
             let (east, north) = flat.of(LngLat { lon: b[2], lat: b[3] });
             if west > radius || south > radius || east < -radius || north < -radius {
@@ -148,7 +153,7 @@ impl Line {
                 let t = if len2 == 0.0 { 0.0 } else { (-(ax * dx + ay * dy) / len2).min(1.0).max(lowest) };
                 let at = (ax + dx * t, ay + dy * t);
                 let d = (at.0 * at.0 + at.1 * at.1).sqrt();
-                if d <= max_m && best.is_none_or(|(_, least, ..)| d < least) {
+                if d <= max_m && best.is_none_or(|(_, least, ..)| d < least - SAME_M) {
                     best = Some((i, d, t, at));
                 }
             }

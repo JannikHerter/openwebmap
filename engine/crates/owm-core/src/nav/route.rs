@@ -1,7 +1,7 @@
 //! The route being driven, and what a position means on it.
 
 use super::STOP_REACHED_M;
-use crate::geo::{Flat, Line, LngLat, Snap, angle_between};
+use crate::geo::{Flat, Line, LngLat, SAME_M, Snap, angle_between};
 use crate::wire::Reader;
 
 /// The next position may lie this far behind the last one (GPS jitter) …
@@ -71,9 +71,9 @@ impl Route {
     ///
     /// `stops`: where along the route the trip's stops are. Only within a stop's reach (where the
     /// route may turn back, and the stop counts as reached anyway) does the direction decide, and
-    /// positions are matched only up to where the next stop's reach begins. A car that turns round
-    /// long before its stop stays on the way out (and gets a new route to the stop), not on the
-    /// way back beyond the stop.
+    /// positions are matched only up to where the reach of the next stop begins that isn't among
+    /// the `reached` first ones. A car that turns round long before its stop stays on the way out
+    /// (and gets a new route to the stop), not on the way back beyond the stop.
     pub fn snap(
         &self,
         p: LngLat,
@@ -81,10 +81,12 @@ impl Route {
         max_m: f64,
         heading: Option<f64>,
         stops: &[Option<f64>],
+        reached: usize,
     ) -> Option<Snap> {
         let anywhere = || self.line.nearest(p, 0.0, f64::INFINITY);
         let Some(last_m) = last_m else { return anywhere() };
         let known: Vec<f64> = stops.iter().flatten().copied().collect();
+        let behind = stops.iter().take(reached).flatten().count();
         // of two stops close together, the later one whose reach the car is in
         let at = (0..known.len()).rev().find(|&i| {
             let before = if i > 0 { known[i - 1] } else { 0.0 };
@@ -95,7 +97,7 @@ impl Route {
         // road is no turn at this one (that stop would be passed unvisited)
         let until_m = at
             .and_then(|i| {
-                let next = known[i + 1..].iter().find(|&&stop| stop > last_m)?;
+                let next = known[(i + 1).max(behind)..].iter().find(|&&stop| stop > last_m)?;
                 Some(next - reach_m(*next, known[i], STOP_REACHED_M))
             })
             .unwrap_or(f64::INFINITY);
@@ -119,7 +121,7 @@ impl Route {
             let (ax, ay) = flat.of(shape[i]);
             let (bx, by) = flat.of(shape[i + 1]);
             // whatever else counts against it, a stretch this far away can't be the best
-            let far = least + 1e-6;
+            let far = least + SAME_M;
             if ax.min(bx) > far || ax.max(bx) < -far || ay.min(by) > far || ay.max(by) < -far {
                 continue;
             }
@@ -146,7 +148,7 @@ impl Route {
             let score = distance_m
                 + if ahead >= 0.0 { ahead * ALONG_WEIGHT } else { -ahead * back_weight }
                 + if against { AGAINST_M } else { 0.0 };
-            if score < least {
+            if score < least - SAME_M {
                 least = score;
                 best = Some(Snap { index: i, point: flat.back(at), distance_m, along_m });
             }
