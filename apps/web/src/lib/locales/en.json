@@ -685,7 +685,7 @@
   "bikeRoad": "Road bike",
   "bikeMountain": "Mountain bike",
   "bikeEbike": "E-bike (pedelec)",
-  "wheelchairRoute": "Wheelchair: avoid steps",
+  "wheelchairAvoidSteps": "Wheelchair: avoid steps",
   "walkType": "On foot",
   "walkTypeWalk": "Walk",
   "walkTypeHike": "Hike",

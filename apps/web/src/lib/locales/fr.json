@@ -685,7 +685,7 @@
   "bikeRoad": "Vélo de route",
   "bikeMountain": "VTT",
   "bikeEbike": "Vélo électrique",
-  "wheelchairRoute": "Fauteuil roulant : éviter les marches",
+  "wheelchairAvoidSteps": "Fauteuil roulant : éviter les marches",
   "walkType": "À pied",
   "walkTypeWalk": "Promenade",
   "walkTypeHike": "Randonnée",

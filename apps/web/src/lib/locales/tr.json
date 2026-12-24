@@ -685,7 +685,7 @@
   "bikeRoad": "Yol bisikleti",
   "bikeMountain": "Dağ bisikleti",
   "bikeEbike": "Elektrikli bisiklet (pedelec)",
-  "wheelchairRoute": "Tekerlekli sandalye: basamaklardan kaçın",
+  "wheelchairAvoidSteps": "Tekerlekli sandalye: basamaklardan kaçın",
   "walkType": "Yürüyerek",
   "walkTypeWalk": "Yürüyüş",
   "walkTypeHike": "Doğa yürüyüşü",

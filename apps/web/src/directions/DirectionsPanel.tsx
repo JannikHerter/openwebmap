@@ -375,7 +375,7 @@ function RouteOptionsFields({ mode, options }: { mode: StreetMode; options: Rout
             checked={options.wheelchair}
             onChange={(e) => set({ wheelchair: e.target.checked })}
           />
-          {t("wheelchairRoute")}
+          {t("wheelchairAvoidSteps")}
         </label>
       ) : null}
       {speedApplies(mode, options) ? <SpeedField key={mode} mode={mode} options={options} /> : null}

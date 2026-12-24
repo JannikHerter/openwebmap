@@ -16,7 +16,8 @@ class FooterWarningTest {
         zone: Boolean = false,
         passesClosure: Boolean = false,
         crossesBorder: Boolean = false,
-    ) = pickFooterWarning(timeRestricted, passesClosure, steps, plannedImpossible, closure, evLoad, evStops, reports, zone, crossesBorder)
+        wheelchair: Boolean = false,
+    ) = pickFooterWarning(timeRestricted, passesClosure, steps, plannedImpossible, closure, evLoad, evStops, reports, zone, crossesBorder, wheelchair)
 
     @Test
     fun `nothing to say`() {
@@ -64,6 +65,14 @@ class FooterWarningTest {
         assertEquals(FooterKind.BORDER, pick(crossesBorder = true))
         assertEquals(FooterKind.BORDER, pick(reports = 1, crossesBorder = true))
         assertEquals(FooterKind.CLOSURE, pick(closure = true, crossesBorder = true))
+    }
+
+    @Test
+    fun `a wheelchair walk always says what isn't checked, unless something worse is known`() {
+        assertEquals(FooterKind.WHEELCHAIR_UNCHECKED, pick(wheelchair = true))
+        assertEquals(FooterKind.WHEELCHAIR_UNCHECKED, pick(wheelchair = true, crossesBorder = true, reports = 2, zone = true))
+        assertEquals(FooterKind.STEPS, pick(wheelchair = true, steps = true))
+        assertEquals(FooterKind.CLOSURE, pick(wheelchair = true, closure = true))
     }
 
     @Test

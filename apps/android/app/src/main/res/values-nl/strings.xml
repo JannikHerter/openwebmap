@@ -526,7 +526,7 @@
     <string name="bikeRoad">Racefiets</string>
     <string name="bikeMountain">Mountainbike</string>
     <string name="bikeEbike">E-bike</string>
-    <string name="wheelchairRoute">Rolstoel: trappen vermijden</string>
+    <string name="wheelchairAvoidSteps">Rolstoel: trappen vermijden</string>
     <string name="walkTypeWalk">Lopen</string>
     <string name="walkTypeHike">Bergwandeling</string>
     <string name="hikeDifficulty">Moeilijkste paden</string>
@@ -550,6 +550,7 @@
     <string name="wheelchairSteps">Geen drempelvrije weg gevonden: deze route heeft trappen of een roltrap.</string>
     <string name="wheelchairUnchecked">Stoepranden, breedte en helling zijn niet gecontroleerd: delen van deze weg kunnen met een rolstoel onbegaanbaar zijn.</string>
     <string name="wheelchairStepsShort">Deze route heeft trappen of een roltrap</string>
+    <string name="wheelchairUncheckedShort">Stoepranden, breedte, helling ongecontroleerd</string>
     <string name="motorwaySpeed">Snelheid op snelwegen zonder snelheidslimiet (km/u)</string>
     <string name="cyclingSpeed">Fietssnelheid (km/u)</string>
     <string name="walkingSpeed">Loopsnelheid (km/u)</string>

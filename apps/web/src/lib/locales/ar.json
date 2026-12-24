@@ -753,7 +753,7 @@
   "bikeRoad": "دراجة طريق",
   "bikeMountain": "دراجة جبلية",
   "bikeEbike": "دراجة كهربائية (بيدليك)",
-  "wheelchairRoute": "كرسي متحرك: تجنّب الدرج",
+  "wheelchairAvoidSteps": "كرسي متحرك: تجنّب الدرج",
   "walkType": "سيرًا على الأقدام",
   "walkTypeWalk": "مشي",
   "walkTypeHike": "تنزّه جبلي",

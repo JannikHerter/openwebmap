@@ -685,7 +685,7 @@
   "bikeRoad": "Rennrad",
   "bikeMountain": "Mountainbike",
   "bikeEbike": "E-Bike (Pedelec)",
-  "wheelchairRoute": "Rollstuhl: Stufen vermeiden",
+  "wheelchairAvoidSteps": "Rollstuhl: Stufen vermeiden",
   "walkType": "Zu Fuß",
   "walkTypeWalk": "Spaziergang",
   "walkTypeHike": "Wanderung",
