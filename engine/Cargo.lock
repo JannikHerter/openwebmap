@@ -54,9 +54,27 @@ name = "owm-graph"
 version = "0.1.0"
 
 [[package]]
+name = "owm-route"
+version = "0.1.0"
+dependencies = [
+ "owm-graph",
+]
+
+[[package]]
 name = "owm-store"
 version = "0.1.0"
 dependencies = [
  "miniz_oxide",
  "owm-store",
+]
+
+[[package]]
+name = "route-lab"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "memmap2",
+ "miniz_oxide",
+ "owm-graph",
+ "owm-route",
 ]

@@ -1,0 +1,14 @@
+[package]
+name = "route-lab"
+description = "Measures how large hierarchies with turns, live speeds and options get, and whether their routes are right"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+owm-graph = { path = "../../crates/owm-graph" }
+owm-route = { path = "../../crates/owm-route" }
+libc = "0.2"
+memmap2 = "0.9"
+miniz_oxide.workspace = true
