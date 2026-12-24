@@ -46,3 +46,95 @@ fn plain_letter(c: char) -> Option<&'static str> {
         _ => return None,
     })
 }
+
+/// Whether two streets **beside each other** are probably one, spelled differently: "St.Ulrichs-Weg" and "Sankt
+/// Ulrichs-Weg", "Rue Capitaine Fernémont" and "Rue du Capitaine Fernémont". Only for names without the same [`key`].
+pub fn alike(a: &str, b: &str) -> bool {
+    let (a, b) = (words(a), words(b));
+    let numbers = |words: &[(String, bool)]| {
+        words.iter().filter(|w| is_number(&w.0)).map(|w| w.0.clone()).collect::<Vec<_>>()
+    };
+    if numbers(&a) != numbers(&b) {
+        return false; // Souběžná II and III
+    }
+    let same = |(a, b): (&(String, bool), &(String, bool))| {
+        a.0 == b.0 || (a.1 && shortens(&a.0, &b.0)) || (b.1 && shortens(&b.0, &a.0))
+    };
+    if a.len() == b.len() && a.iter().zip(&b).all(same) {
+        return true;
+    }
+    let (a, b) = (pairs(&a), pairs(&b));
+    let both = a.iter().filter(|p| b.contains(p)).count();
+    2.0 * both as f64 >= ALIKE * (a.len() + b.len()) as f64
+}
+
+/// As many of their pairs of letters have two spellings of one name in common.
+const ALIKE: f64 = 0.85;
+
+/// The words of a name, and whether a dot ends them.
+fn words(name: &str) -> Vec<(String, bool)> {
+    let split = name.split_inclusive(|c: char| !c.is_alphanumeric());
+    split.map(|w| (key(w), w.ends_with('.'))).filter(|w| !w.0.is_empty()).collect()
+}
+
+/// Digits, or a Roman number in letters or in one sign ("Ⅱ").
+fn is_number(word: &str) -> bool {
+    let roman = |c| matches!(c, 'i' | 'v' | 'x' | 'ⅰ'..='ⅿ');
+    word.starts_with(|c: char| c.is_ascii_digit()) || word.chars().all(roman)
+}
+
+/// Whether a short form has the first letter of a word, and all its other letters come in the word in the same order:
+/// "Dr." is "Doktor" and "Docteur", "St." is "Sankt" and "Saint", "Str." is "Straße".
+fn shortens(short: &str, word: &str) -> bool {
+    let mut left = word.chars();
+    short.len() < word.len()
+        && short.chars().next() == word.chars().next()
+        && short.chars().all(|c| left.any(|l| l == c))
+}
+
+fn pairs(words: &[(String, bool)]) -> Vec<(char, char)> {
+    let letters: Vec<char> = words.iter().flat_map(|w| w.0.chars()).collect();
+    let mut pairs: Vec<(char, char)> = letters.windows(2).map(|w| (w[0], w[1])).collect();
+    pairs.sort_unstable();
+    pairs.dedup();
+    pairs
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_same_name() {
+        for (a, b) in [
+            ("Straße des 17. Juni", "STRASSE DES 17 JUNI"),
+            ("Rue Émile-Zola", "rue emile zola"),
+            ("Møllegade", "Moellegade"),
+        ] {
+            assert_eq!(key(a), key(b));
+        }
+    }
+
+    #[test]
+    fn alike_beside_each_other() {
+        for (a, b) in [
+            ("St.Ulrichs-Weg", "Sankt Ulrichs-Weg"),
+            ("Franz-M.-Omasta-Weg", "Franz-Maria-Omasta-Weg"),
+            ("Dr.-Marx-Straße", "Doktor-Marx-Straße"),
+            ("Quinter Str.", "Quinter Straße"),
+            ("Rue Capitaine Fernémont", "Rue du Capitaine Fernémont"),
+            ("Jan De Keersmaeckerstraat", "Jan De Keersmaekerstraat"),
+        ] {
+            assert!(alike(a, b) && alike(b, a), "{a} and {b}");
+        }
+        for (a, b) in [
+            ("Souběžná III", "Souběžná II"),
+            ("Podnikatelská", "Podnikatelská Ⅱ"),
+            ("Birkenstraße", "Rosenstraße"),
+            ("Lindengasse", "Liniengasse"),
+            ("Rue Amiral de Kerguélen", "Boulevard Amiral de Kerguélen"),
+        ] {
+            assert!(!alike(a, b) && !alike(b, a), "{a} and {b}");
+        }
+    }
+}

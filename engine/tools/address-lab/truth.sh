@@ -16,6 +16,8 @@ sql() { "$DUCKDB" -no-agent -c "SET memory_limit='4GB'; SET preserve_insertion_o
 wgs() { echo "ST_Transform(ST_Point($1), '$2', 'EPSG:4326', always_xy := true)"; }
 # several spellings as one text, without the empty ones
 names() { local IFS=,; echo "array_to_string(list_distinct(list_filter([$*], lambda x: x IS NOT NULL AND trim(x) <> '')), '|')"; }
+# "Cuesmes (7033)", "Liège_": the Belgian register tells post offices of one name apart
+post() { echo "regexp_replace(replace($1, '/', '|'), '(\s*\([^)]*\)|_)\$', '')"; }
 csv() { echo "read_csv('$1', delim='$2', header=$3, all_varchar=true, quote='\"', ignore_errors=true, union_by_name=true)"; }
 
 hauskoordinaten() { # the German states' common format, without a header; the coordinates' zone
@@ -42,7 +44,7 @@ case $region in
     unzip -qo "$raw/be.zip" -d "$raw"
     sql "SELECT DISTINCT \"EPSG:4326_lon\", \"EPSG:4326_lat\", house_number,
         $(names "regexp_replace(streetname_fr, '\s*\([^)]*\)\$', '')" "regexp_replace(streetname_nl, '\s*\([^)]*\)\$', '')" "regexp_replace(streetname_de, '\s*\([^)]*\)\$', '')"),
-        $(names "replace(postname_fr, '/', '|')" "replace(postname_nl, '/', '|')"),
+        $(names "$(post postname_fr)" "$(post postname_nl)"),
         $(names municipality_name_fr municipality_name_nl municipality_name_de), postcode
       FROM $(csv "$raw/openaddress-${region/-/}.csv" , true) WHERE status = 'current' AND house_number <> ''" ;;
   de-nw)
