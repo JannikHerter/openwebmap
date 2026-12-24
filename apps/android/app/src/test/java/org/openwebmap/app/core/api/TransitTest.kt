@@ -506,7 +506,7 @@ class TransitTest {
         // too many publishers for a line: the server's page names them
         assertEquals("", api.credits.value.timetables.line())
         assertEquals("/api/transit/v1/credits", api.credits.value.page)
-        assertEquals("DELFI e.V. (CC BY-SA 4.0) · OpenOV (CC0)", api.credits.value.realtime.line())
+        assertEquals("", api.credits.value.realtime.line())
         val named = """"timetables":[{"name":"SNCF","licence":"ODbL","url":"https://example.org"},{"licence":"?"}],"realtime":[],"sharing":[{"name":"Vélib","licence":"ODbL"}]"""
         http.on("/api/transit/v6/stoptimes") { ok("""{"stopTimes":[],"credits":{$named,"page":"/api/transit/v1/credits"}}""") }
         http.on("/api/transit/v6/plan") { ok("""{"itineraries":[],"direct":[],"credits":{$named,"page":"//elsewhere.example"}}""") }

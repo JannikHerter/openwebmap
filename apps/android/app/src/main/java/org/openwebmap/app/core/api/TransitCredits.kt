@@ -9,7 +9,4 @@ package org.openwebmap.app.core.api
 val TIMETABLE_PUBLISHERS: List<Pair<String, String>> = listOf()
 
 /** The publishers of their delays and alerts, whose licence can be another one. */
-val REALTIME_PUBLISHERS: List<Pair<String, String>> = listOf(
-    "DELFI e.V." to "CC BY-SA 4.0",
-    "OpenOV" to "CC0",
-)
+val REALTIME_PUBLISHERS: List<Pair<String, String>> = listOf()

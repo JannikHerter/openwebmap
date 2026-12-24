@@ -13,7 +13,7 @@ re-architecting.
 | Valhalla | C++ service | ~3 GB RAM: 1–1.5 GB process ([with jemalloc](#valhalla-memory)) + page cache for the mmap'd tiles; ~10 GB disk | more replicas |
 | Traffic service | Node process | ~0.6 GB RAM (heap cap 768 MB) | one per graph (see below) |
 | Places service | Node process (media, imagery, radar, EV, air, live relay) | ~0.5–0.7 GB RAM ([heap cap 432 MB](#places-memory)), up to 4 GB imagery cache + image cache on disk | one (in-memory live shares) |
-| Public transport | MOTIS 2 (timetables, no street graph) | 2 GB limit with realtime (1.5 GB works, departures a little slower: [transit.md](data-sources/transit.md#opentransportdataswiss-ch)); 2.4 GB disk | more replicas |
+| Public transport | MOTIS 2 (timetables, no street graph) | 2 GB limit with realtime (with France they just do, 1.5 GB isn't measured: [transit.md](data-sources/transit.md#france-fr)); 4 GB disk | more replicas |
 | Transit service | Node process (walks and shared vehicles for MOTIS' plans, via Valhalla; ADR 0012) | ~0.2 GB, up to ~0.45 GB, ~0.7 GB with all of Europe's sharing systems (heap cap 256 MB, `TRANSIT_HEAP_MB`) | more replicas |
 | Terrain | one static file (~1.9 GB PMTiles) | storage only | CDN |
 | Gateway | Caddy | tiny | — |
@@ -43,8 +43,9 @@ serving. 8 GB works with slower routing ([Smaller boxes](#smaller-boxes)).
   graph. `mjolnir.max_cache_size` doesn't matter (the tiles are read from the mmap'd tar).
 - **Search:** ~0.1 GB process, its limit is index cache (`architecture.md`).
 - **Public transport:** MOTIS ~0.4 GB heap with realtime plus the timetable in the page
-  cache: 2 GB is fine with the Swiss timetable, 1.5 GB works a little slower (departures;
-  measured 2026-12-11, data-sources/transit.md), 1 GB is slow. The transit service ~0.2 GB, up to
+  cache: with France 2 GB just do (it uses 1.6 GB of the timetable; 2026-12-24, data-sources/transit.md).
+  1.5 GB, the default for the 8 and 12 GB boxes, isn't measured with France: probably it reads from disk
+  all the time. Without France it worked a little slower (2026-12-11), 1 GB was slow. The transit service ~0.2 GB, up to
   ~0.45 GB while it computes plans with shared vehicles (three at a time; 512 MB limit). It asks Valhalla
   for one tree per side for walks and up to ~35 for a plan with sharing, so Valhalla's CPU
   and cache are shared with it ([data-sources/transit.md#streets](data-sources/transit.md#streets)).
@@ -1192,7 +1193,7 @@ data to `data/transit/upload.partial`, accepts it (as `live.upload`) only if the
 manifest lists with those contents (regular files only), and only if its MOTIS config and
 feed lists name no address that the box's own `transit-feeds.jsonl` doesn't list (or the
 transit service's realtime relay), and only if it is newer than the live data; then it
-swaps it in like its own import. The copy (2.4 GB with the Swiss timetable; a full copy on the box's ext4, no reflinks) is what makes a new upload arriving meanwhile
+swaps it in like its own import. The copy (4 GB with France; a full copy on the box's ext4, no reflinks) is what makes a new upload arriving meanwhile
 harmless. In this mode the box doesn't import: a day without an upload is a day without a run, and
 the refresh check on healthchecks.io (cron `0 5 * * *`, grace 2 h) alerts. So do a failed
 import (the workflow fails and uploads nothing), a rejected upload and a failed swap (the
@@ -1238,7 +1239,7 @@ fails without one, so that it can't count as the day's run for the monitor.
 5. Right away (an upload older than the box's next own import would be refused): run the
    workflow once from the Actions tab, check that it passed, and look at the box:
    `journalctl --user -u owm-transit-refresh` there shows the upload checked and swapped.
-   `data/transit/build` (2.4 GB) and the feeds are only needed for the fallback.
+   `data/transit/build` (4 GB) and the feeds are only needed for the fallback.
 6. The box's start of the daily run (GitHub's schedule alone isn't reliable): a fine-grained
    token (GitHub → Settings → Developer settings → Fine-grained tokens) with access to this
    repository only and the one permission "Actions: Read and write", with an expiry date you

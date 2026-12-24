@@ -64,7 +64,8 @@ An open-source, web-first alternative to Google Maps, built on OpenStreetMap, wi
 Current coverage: 48 countries of Europe, all but Belarus, Georgia, Russia, Türkiye and Ukraine
 ([why](docs/rollout-europe.md#which-countries)), without overseas territories. Map, search, and
 routing by car, bike and on foot work everywhere. Public transport: Germany, the Netherlands,
-Luxembourg, Switzerland, Liechtenstein and parts of Czechia. Live traffic: Germany, the Netherlands, Belgium
+Luxembourg, Switzerland, Liechtenstein and parts of Czechia and France (not the local transport of
+Paris, Lyon and Toulouse). Live traffic: Germany, the Netherlands, Belgium
 (Flanders), Luxembourg, Finland, Lithuania, Iceland and France's toll-free national roads,
 **much better in the Netherlands than in Germany for now**, see below.
 
