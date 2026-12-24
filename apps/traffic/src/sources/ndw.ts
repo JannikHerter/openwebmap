@@ -1,8 +1,11 @@
 import { type FlowSegment, flowLevel, type Position } from "@openwebmap/shared";
+import { parsePosList } from "../datex3.ts";
 import { PreparedMatch } from "../matcher.ts";
 import { CoordPool } from "../polyline.ts";
-import { connectedParts, type MatchResult, splitFlow } from "../valhalla.ts";
+import type { RoadPoint } from "../road-point.ts";
+import { connectedParts, type MatchedEdge, type MatchResult, splitFlow } from "../valhalla.ts";
 import {
+  child,
   childrenNamed,
   descendants,
   fetchStream,
@@ -12,7 +15,7 @@ import {
   textOf,
   type XmlNode,
 } from "../xml.ts";
-import { isSlowDown } from "./detectors.ts";
+import { addSlowEdge, REACH_M, referenceSpeed } from "./detectors.ts";
 import {
   type EdgeSpeed,
   emptySnapshot,
@@ -24,12 +27,13 @@ import {
 } from "./types.ts";
 
 /**
- * NDW (Nationaal Dataportaal Wegverkeer, Netherlands) open data — DATEX II 2.3.
+ * NDW (Nationaal Dataportaal Wegverkeer, Netherlands) open data — DATEX II 3.6, profile
+ * "Verkeersdata NL". Two pairs of files, each a site table and the values of the last minute:
  *
- * - measurement_current.xml.gz: site table. ~20k loop-detector sites (points with an
- *   OpenLR point-along-line reference) and ~68k travel-time itineraries (lines).
- * - trafficspeed.xml.gz: per-minute speeds from loop detectors (mostly motorways).
- * - traveltime.xml.gz: per-minute travel times incl. a free-flow reference value. These
+ * - snelheden_en_intensiteiten_*: speeds and flows of ~21k detector sites, points with the
+ *   driving direction. A value has only an index: the site table says which lane and
+ *   vehicles it is for.
+ * - reistijden_*: travel times of ~67k stretches (lines) incl. a free-flow reference. These
  *   are partly based on floating-car data and also cover urban roads.
  */
 
@@ -37,8 +41,14 @@ const BASE = "https://opendata.ndw.nu";
 const SITE_TABLE_TTL_MS = 24 * 3600_000;
 /** Max new (uncached) map-matching requests per poll, so the first start doesn't flood Valhalla. */
 const MATCH_BUDGET_PER_POLL = 4000;
-/** Loop-detector speeds are applied to the road this far before/after the detector. */
-const DETECTOR_REACH_M = 400;
+/**
+ * With fewer vehicles in the minute a speed is shown, but not routed with: often it is one truck.
+ * On 2026-12-24 such "slow" main road detectors read 22 km/h (median) less than the travel
+ * times over the same road; `miv` has the same limit.
+ */
+const MIN_VEHICLES = 3;
+/** An edge longer than this per detector on it is mostly road nobody measures. */
+const MAX_EDGE_M = 2 * REACH_M;
 /**
  * Older measurements are dropped. On 2026-12-09 every value in both feeds was 1–3 minutes old
  * (data/ndw-staleness), so this only cuts off a feed that keeps answering but stops updating:
@@ -52,114 +62,120 @@ export function isFresh(measuredAt: string, now: number): boolean {
   return now - Date.parse(measuredAt) <= MAX_VALUE_AGE_MS;
 }
 
-export interface PointSite {
-  kind: "point";
-  id: string;
-  name?: string;
-  /** Road stretch the detector sits on (OpenLR LRP → last LRP) and its offset along it. */
-  line: Position[];
-  offsetM: number;
+// --- parsers --------------------------------------------------------------------------------
+
+/** Where a lane's values for all vehicles together are among a site's values. */
+export interface LaneIndexes {
+  speed: string;
+  flow: string;
 }
 
-export interface ItinerarySite {
-  kind: "itinerary";
+export interface DetectorSite extends RoadPoint {
   id: string;
-  name?: string;
+  lanes: readonly LaneIndexes[];
+}
+
+/** Parses one `measurementSite` of the detectors' site table. */
+export function parseDetectorSite(site: XmlNode): DetectorSite | undefined {
+  const { id } = site.attrs;
+  const point = path(site, "measurementSiteLocation", "pointByCoordinates");
+  const lat = numberOf(path(point, "pointCoordinates", "latitude"));
+  const lon = numberOf(path(point, "pointCoordinates", "longitude"));
+  const bearing = numberOf(child(point, "bearing"));
+  if (!id || lat === undefined || lon === undefined || bearing === undefined) return undefined;
+
+  const lanes = new Map<string, Partial<LaneIndexes>>();
+  for (const item of childrenNamed(site, "measurementSpecificCharacteristics")) {
+    const what = child(item, "measurementSpecificCharacteristics");
+    // the other values are the same vehicles again, by length
+    const vehicles = path(what, "specificVehicleCharacteristics", "vehicleType");
+    if (textOf(vehicles) !== "anyVehicle" || !item.attrs.index) continue;
+    const lane = child(what, "specificLane");
+    // a hard shoulder has a usage instead of a number
+    const key = textOf(child(lane, "laneNumber")) ?? textOf(child(lane, "laneUsage")) ?? "";
+    const indexes = lanes.get(key) ?? {};
+    lanes.set(key, indexes);
+    const type = textOf(child(what, "specificMeasurementValueType"));
+    if (type === "trafficSpeed") indexes.speed = item.attrs.index;
+    else if (type === "trafficFlow") indexes.flow = item.attrs.index;
+  }
+  const complete = [...lanes.values()].flatMap(({ speed, flow }) =>
+    speed && flow ? [{ speed, flow }] : [],
+  );
+  return complete.length
+    ? { id, position: [lon, lat], bearing: ((bearing % 360) + 360) % 360, lanes: complete }
+    : undefined;
+}
+
+export interface TravelTimeSite {
+  id: string;
   line: Position[];
   lengthM: number;
 }
 
-export type NdwSite = PointSite | ItinerarySite;
-
-function coordOf(node: XmlNode | undefined): Position | undefined {
-  const lat = numberOf(path(node, "latitude"));
-  const lon = numberOf(path(node, "longitude"));
-  return lat !== undefined && lon !== undefined ? [lon, lat] : undefined;
+/** Parses one `measurementSite` of the travel times' site table. */
+export function parseTravelTimeSite(site: XmlNode): TravelTimeSite | undefined {
+  const { id } = site.attrs;
+  const line: Position[] = [];
+  let lengthM = 0;
+  for (const item of childrenNamed(
+    child(site, "measurementSiteLocation"),
+    "locationContainedInItinerary",
+  )) {
+    const location = child(item, "location");
+    const part = parsePosList(textOf(path(location, "gmlLineString", "posList")), "EPSG:4326");
+    if (part.length < 2) return undefined;
+    const last = line[line.length - 1];
+    const joined = last && last[0] === part[0]?.[0] && last[1] === part[0]?.[1];
+    line.push(...(joined ? part.slice(1) : part));
+    lengthM +=
+      numberOf(path(location, "supplementaryPositionalDescription", "lengthAffected")) ?? 0;
+  }
+  return id && line.length >= 2 && lengthM > 0 ? { id, line, lengthM } : undefined;
 }
 
-/** Parses one `measurementSiteRecord` of the NDW site table. */
-export function parseSiteRecord(record: XmlNode): NdwSite | undefined {
-  const id = record.attrs.id;
-  const location = path(record, "measurementSiteLocation");
-  if (!id || !location) return undefined;
-  const name = textOf(path(record, "measurementSiteName", "values", "value"));
-  const type = location.attrs.type;
-
-  if (type === "Point") {
-    const along = path(
-      location,
-      "pointExtension",
-      "openlrExtendedPoint",
-      "openlrPointLocationReference",
-      "openlrPointAlongLine",
-    );
-    const first = coordOf(path(along, "openlrLocationReferencePoint", "openlrCoordinate"));
-    const last = coordOf(path(along, "openlrLastLocationReferencePoint", "openlrCoordinate"));
-    if (!first || !last) return undefined;
-    const site: PointSite = {
-      kind: "point",
-      id,
-      line: [first, last],
-      offsetM: numberOf(path(along, "openlrPositiveOffset")) ?? 0,
-    };
-    if (name) site.name = name;
-    return site;
-  }
-
-  if (type === "ItineraryByIndexedLocations") {
-    const line: Position[] = [];
-    let lengthM = 0;
-    for (const item of childrenNamed(location, "locationContainedInItinerary")) {
-      const loc = path(item, "location");
-      const coords = path(loc, "linearExtension", "linearByCoordinatesExtension");
-      const start = coordOf(path(coords, "linearCoordinatesStartPoint", "pointCoordinates"));
-      const end = coordOf(path(coords, "linearCoordinatesEndPoint", "pointCoordinates"));
-      if (!start || !end) return undefined;
-      const last = line[line.length - 1];
-      if (!last || last[0] !== start[0] || last[1] !== start[1]) line.push(start);
-      line.push(end);
-      lengthM +=
-        numberOf(
-          path(
-            loc,
-            "supplementaryPositionalDescription",
-            "affectedCarriagewayAndLanes",
-            "lengthAffected",
-          ),
-        ) ?? 0;
-    }
-    if (line.length < 2 || lengthM <= 0) return undefined;
-    const site: ItinerarySite = { kind: "itinerary", id, line, lengthM };
-    if (name) site.name = name;
-    return site;
-  }
-  return undefined;
+/** The site and time of one `siteMeasurements`. */
+function measurementOf(node: XmlNode): { siteId: string; measuredAt: string } | undefined {
+  const siteId = child(node, "measurementSiteReference")?.attrs.id;
+  const measuredAt = textOf(path(node, "measurementTimeDefault", "timeValue"));
+  return siteId && measuredAt ? { siteId, measuredAt } : undefined;
 }
 
 export interface SpeedMeasurement {
   siteId: string;
   speedKph: number;
+  /** Vehicles in the minute, all lanes. */
+  vehicles: number;
   measuredAt: string;
 }
 
-/** Averages the lane speeds of one `siteMeasurements` element of trafficspeed.xml. */
-export function parseSpeedMeasurement(node: XmlNode): SpeedMeasurement | undefined {
-  const siteId = path(node, "measurementSiteReference")?.attrs.id;
-  const measuredAt = textOf(path(node, "measurementTimeDefault"));
-  if (!siteId || !measuredAt) return undefined;
+/**
+ * The mean speed of the vehicles that passed a site: each lane's, weighted with its vehicles. A
+ * lane without vehicles has the speed -1 or 0.
+ */
+export function parseSpeedMeasurement(
+  node: XmlNode,
+  lanesOf: (siteId: string) => readonly LaneIndexes[] | undefined,
+): SpeedMeasurement | undefined {
+  const measurement = measurementOf(node);
+  const lanes = measurement && lanesOf(measurement.siteId);
+  if (!lanes) return undefined;
+  const values = new Map(
+    childrenNamed(node, "physicalQuantity").map((q) => [
+      q.attrs.index,
+      path(q, "physicalQuantity", "basicData"),
+    ]),
+  );
   let weighted = 0;
-  let weight = 0;
-  for (const basic of descendants(node, "basicData")) {
-    if (basic.attrs.type !== "TrafficSpeed") continue;
-    const avg = path(basic, "averageVehicleSpeed");
-    const speed = numberOf(path(avg, "speed"));
-    if (speed === undefined || speed <= 0) continue;
-    const n = Number(avg?.attrs.numberOfInputValuesUsed ?? 1) || 1;
-    weighted += speed * n;
-    weight += n;
+  let vehicles = 0;
+  for (const lane of lanes) {
+    const speed = numberOf(path(values.get(lane.speed), "averageVehicleSpeed", "speed")) ?? 0;
+    const perHour = numberOf(path(values.get(lane.flow), "vehicleFlow", "vehicleFlowRate")) ?? 0;
+    if (speed <= 0 || perHour <= 0) continue;
+    weighted += speed * (perHour / 60);
+    vehicles += perHour / 60;
   }
-  if (weight === 0) return undefined;
-  return { siteId, speedKph: weighted / weight, measuredAt };
+  return vehicles > 0 ? { ...measurement, speedKph: weighted / vehicles, vehicles } : undefined;
 }
 
 export interface TravelTimeMeasurement {
@@ -171,95 +187,101 @@ export interface TravelTimeMeasurement {
 }
 
 export function parseTravelTime(node: XmlNode): TravelTimeMeasurement | undefined {
-  const siteId = path(node, "measurementSiteReference")?.attrs.id;
-  const measuredAt = textOf(path(node, "measurementTimeDefault"));
-  const measured = path(node, "measuredValue", "measuredValue");
-  const travelTime = path(measured, "basicData", "travelTime");
-  const durationS = numberOf(path(travelTime, "duration"));
-  if (!siteId || !measuredAt || durationS === undefined || durationS <= 0) return undefined;
-  const reference = numberOf(
-    path(
-      measured,
-      "measuredValueExtension",
-      "measuredValueExtended",
-      "basicDataReferenceValue",
-      "travelTimeData",
-      "travelTime",
-      "duration",
-    ),
-  );
-  const result: TravelTimeMeasurement = { siteId, durationS, measuredAt };
+  const measurement = measurementOf(node);
+  const data = descendants(node, "basicData")[0];
+  const travelTime = child(data, "travelTime");
+  const durationS = numberOf(child(travelTime, "duration"));
+  if (!measurement || durationS === undefined || durationS <= 0) return undefined;
+  const result: TravelTimeMeasurement = { ...measurement, durationS };
+  const reference = numberOf(path(data, "normallyExpectedTravelTime", "duration"));
   if (reference !== undefined && reference > 0) result.referenceS = reference;
   const quality = Number(travelTime?.attrs.supplierCalculatedDataQuality);
   if (Number.isFinite(quality)) result.quality = quality;
   return result;
 }
 
-// --- site table ---------------------------------------------------------------------------
+// --- feeds ------------------------------------------------------------------------------------
 
-const MATCH_OPTIONS = Object.freeze({ searchRadiusM: 30, breakageDistanceM: 8000 });
-type Site = { id: string; req: PreparedMatch } & (
-  | { kind: "point"; offsetM: number }
-  | { kind: "itinerary"; lengthM: number }
-);
-
-let siteTable: { loadedAt: number; sites: Map<string, Site> } | undefined;
-let siteTableLoading: Promise<Map<string, Site>> | undefined;
-
-async function loadSiteTable(ctx: SourceContext): Promise<Map<string, Site>> {
-  if (siteTable && ctx.now() - siteTable.loadedAt < SITE_TABLE_TTL_MS) return siteTable.sites;
-  siteTableLoading ??= (async () => {
-    const sites = new Map<string, Site>();
-    const lines = new CoordPool();
-    const stream = await fetchStream(`${BASE}/measurement_current.xml.gz`, {
-      userAgent: ctx.userAgent,
-    });
-    await streamRecords(stream, "measurementSiteRecord", (record) => {
-      const site = parseSiteRecord(record);
-      if (!site) return;
-      const { id, kind } = site;
-      const req = new PreparedMatch(
-        {
-          coords: site.line,
-          options: MATCH_OPTIONS,
-          expectedLengthM: kind === "itinerary" ? site.lengthM : undefined,
-        },
-        lines,
-      );
-      sites.set(
-        id,
-        kind === "point"
-          ? { id, kind, req, offsetM: site.offsetM }
-          : { id, kind, req, lengthM: site.lengthM },
-      );
-    });
-    siteTable = { loadedAt: ctx.now(), sites };
-    ctx.log(`ndw: site table loaded (${sites.size} sites)`);
-    return sites;
-  })().finally(() => {
-    siteTableLoading = undefined;
-  });
-  return siteTableLoading;
+/** The site table `file`, loaded once a day. While NDW doesn't answer, the known one stays. */
+function siteTable<S extends { id: string }>(
+  file: string,
+  newParser: () => (n: XmlNode) => S | undefined,
+) {
+  let known: { loadedAt: number; sites: Map<string, S> } | undefined;
+  return async (ctx: SourceContext): Promise<Map<string, S>> => {
+    if (known && ctx.now() - known.loadedAt < SITE_TABLE_TTL_MS) return known.sites;
+    try {
+      const sites = new Map<string, S>();
+      const parse = newParser();
+      const stream = await fetchStream(`${BASE}/${file}`, { userAgent: ctx.userAgent });
+      await streamRecords(stream, "measurementSite", (node) => {
+        const site = parse(node);
+        if (site) sites.set(site.id, site);
+      });
+      if (!sites.size) throw new Error(`${file} has no sites`);
+      known = { loadedAt: ctx.now(), sites };
+      ctx.log(`ndw: ${sites.size} sites loaded from ${file}`);
+    } catch (err) {
+      if (!known) throw err;
+      ctx.log(`ndw: keeping the known sites: ${(err as Error).message}`);
+    }
+    return known.sites;
+  };
 }
 
-// --- geometry helpers -----------------------------------------------------------------------
+/** The current measurements in `file`. */
+async function readMeasurements<M extends { measuredAt: string }>(
+  ctx: SourceContext,
+  source: string,
+  file: string,
+  parse: (node: XmlNode) => M | undefined,
+): Promise<M[]> {
+  const measurements: M[] = [];
+  const stream = await fetchStream(`${BASE}/${file}`, { userAgent: ctx.userAgent });
+  const now = ctx.now();
+  let stale = 0;
+  await streamRecords(stream, "siteMeasurements", (node) => {
+    const m = parse(node);
+    if (!m) return;
+    if (isFresh(m.measuredAt, now)) measurements.push(m);
+    else stale++;
+  });
+  if (stale) ctx.log(`${source}: ignored ${stale} measurements older than 15 min`);
+  return measurements;
+}
 
-/** Cuts the matched edges/shape down to the stretch [fromM, toM] along the match. */
-function sliceMatch(match: MatchResult, fromM: number, toM: number) {
-  const edges = [];
-  let pos = 0;
-  let firstShape = Number.POSITIVE_INFINITY;
-  let lastShape = 0;
-  for (const edge of match.edges) {
-    const start = pos;
-    pos += edge.lengthM;
-    if (pos < fromM || start > toM) continue;
-    edges.push(edge);
-    firstShape = Math.min(firstShape, edge.beginShapeIndex);
-    lastShape = Math.max(lastShape, edge.endShapeIndex);
-  }
-  const shape = Number.isFinite(firstShape) ? match.shape.slice(firstShape, lastShape + 1) : [];
-  return { edges, shape };
+/** Matches each measurement's site and hands the matches to `use`. */
+async function withMatches<M extends { siteId: string }, S>(
+  ctx: SourceContext,
+  source: string,
+  measurements: readonly M[],
+  sites: ReadonlyMap<string, S>,
+  matcher: {
+    cached(site: S): MatchResult | undefined | null;
+    match(site: S): Promise<MatchResult | undefined>;
+  },
+  use: (m: M, site: S, match: MatchResult) => void,
+): Promise<void> {
+  let budget = MATCH_BUDGET_PER_POLL;
+  let errors = 0;
+  await mapConcurrent(measurements, 8, async (m) => {
+    const site = sites.get(m.siteId);
+    if (!site) return;
+    let match = matcher.cached(site);
+    if (match === null) {
+      if (budget <= 0) return;
+      budget--;
+      try {
+        match = await matcher.match(site);
+      } catch {
+        errors++;
+        return;
+      }
+    }
+    if (match && match.shape.length >= 2) use(m, site, match);
+  });
+  if (errors) ctx.log(`${source}: ${errors} map-matching requests failed`);
+  if (budget <= 0) ctx.log(`${source}: match budget used up, more sites next poll`);
 }
 
 // --- sources ------------------------------------------------------------------------------
@@ -272,22 +294,24 @@ const ndwInfo = {
   homepage: "https://opendata.ndw.nu",
 } as const;
 
-interface Budget {
-  remaining: number;
-}
-
-/** Matches a site, spending budget only on cache misses. Returns undefined when skipped. */
-async function matchSite(ctx: SourceContext, { req }: Site, budget: Budget) {
-  const cached = ctx.matcher.cached(req);
-  if (cached === null) {
-    if (budget.remaining <= 0) return undefined;
-    budget.remaining--;
-    return ctx.matcher.match(req);
-  }
-  return cached;
+/** `parseDetectorSite`, sharing the lanes: 21k sites have some 65 different layouts. */
+function detectorSites() {
+  const layouts = new Map<string, readonly LaneIndexes[]>();
+  return (node: XmlNode): DetectorSite | undefined => {
+    const site = parseDetectorSite(node);
+    if (!site) return undefined;
+    const key = JSON.stringify(site.lanes);
+    const lanes = layouts.get(key) ?? site.lanes;
+    layouts.set(key, lanes);
+    return { ...site, lanes };
+  };
 }
 
 export function createNdwSpeedSource(): TrafficSource {
+  const loadSites = siteTable(
+    "snelheden_en_intensiteiten_configuratie_meetlocaties.xml.gz",
+    detectorSites,
+  );
   return {
     info: {
       id: "ndw-speed",
@@ -297,77 +321,91 @@ export function createNdwSpeedSource(): TrafficSource {
       ...ndwInfo,
     },
     async poll(ctx): Promise<SourceSnapshot> {
-      const sites = await loadSiteTable(ctx);
-      const measurements: SpeedMeasurement[] = [];
-      const stream = await fetchStream(`${BASE}/trafficspeed.xml.gz`, { userAgent: ctx.userAgent });
-      const now = ctx.now();
-      let stale = 0;
-      await streamRecords(stream, "siteMeasurements", (node) => {
-        const m = parseSpeedMeasurement(node);
-        if (!m) return;
-        if (isFresh(m.measuredAt, now)) measurements.push(m);
-        else stale++;
-      });
-      if (stale) ctx.log(`ndw-speed: ignored ${stale} measurements older than 15 min`);
-
+      const sites = await loadSites(ctx);
+      const measurements = await readMeasurements(
+        ctx,
+        "ndw-speed",
+        "snelheden_en_intensiteiten_meetgegevens.xml.gz",
+        (node) => parseSpeedMeasurement(node, (id) => sites.get(id)?.lanes),
+      );
       const snapshot = emptySnapshot();
       const compactFlow = flowCompactor();
       snapshot.itemCount = measurements.length;
-      const budget = { remaining: MATCH_BUDGET_PER_POLL };
-      let matchErrors = 0;
+      /** Per edge: its detectors, the sum of 1 / speed, and the slowest one. */
+      const measured = new Map<
+        number,
+        { edge: MatchedEdge; count: number; pace: number; slowest: number; origin: string }
+      >();
 
-      await mapConcurrent(measurements, 8, async (m) => {
-        const site = sites.get(m.siteId);
-        if (site?.kind !== "point") return;
-        let match: MatchResult | undefined;
-        try {
-          match = await matchSite(ctx, site, budget);
-        } catch {
-          matchErrors++;
-          return;
-        }
-        if (!match) return;
-        const { edges, shape } = sliceMatch(
-          match,
-          site.offsetM - DETECTOR_REACH_M,
-          site.offsetM + DETECTOR_REACH_M,
-        );
-        if (!edges.length || shape.length < 2) return;
+      const matcher = {
+        cached: (site: DetectorSite) => ctx.matcher.cachedPoint(site),
+        match: (site: DetectorSite) => ctx.matcher.placePoint(site),
+      };
+      await withMatches(ctx, "ndw-speed", measurements, sites, matcher, (m, site, match) => {
+        const edge = match.edges[0];
+        if (!edge) return;
         snapshot.matchedCount++;
-
-        const freeFlowKph = edges[0]?.speedLimitKph ?? edges[0]?.speedKph;
+        const freeFlowKph = referenceSpeed(edge);
         const segment: FlowSegment = {
           id: `ndw-speed:${site.id}`,
           source: "ndw-speed",
           speedKph: Math.round(m.speedKph),
+          freeFlowKph,
           level: flowLevel(m.speedKph, freeFlowKph),
           measuredAt: m.measuredAt,
-          geometry: { type: "LineString", coordinates: shape },
+          geometry: { type: "LineString", coordinates: match.shape },
         };
-        if (freeFlowKph) segment.freeFlowKph = freeFlowKph;
-        if (edges[0]?.roadClass) segment.roadClass = edges[0].roadClass;
+        if (edge.roadClass) segment.roadClass = edge.roadClass;
         snapshot.flow.push(compactFlow(segment));
 
-        for (const edge of edges) {
-          const limit = edge.speedLimitKph ?? edge.speedKph;
-          // Only slow-downs are written to the router; free flow keeps Valhalla's own speeds.
-          if (isSlowDown(m.speedKph, limit, edge)) {
-            snapshot.edgeSpeeds.set(edge.id, {
-              speedKph: m.speedKph,
-              freeFlowKph: limit,
-              origin: segment.id,
-            });
-          }
-        }
+        if (m.vehicles < MIN_VEHICLES) return;
+        const known = measured.get(edge.id);
+        const slowest = !known || m.speedKph < known.slowest;
+        measured.set(edge.id, {
+          edge,
+          count: (known?.count ?? 0) + 1,
+          pace: (known?.pace ?? 0) + 1 / m.speedKph,
+          slowest: slowest ? m.speedKph : known.slowest,
+          origin: slowest ? segment.id : known.origin,
+        });
       });
-      if (matchErrors) ctx.log(`ndw-speed: ${matchErrors} map-matching requests failed`);
-      if (budget.remaining <= 0) ctx.log("ndw-speed: match budget used up, more sites next poll");
+
+      // A motorway edge is often kilometres long, with a detector every 500 m: the time it takes
+      // is the mean of their paces. The slowest one alone would stretch a short jam to all of it.
+      for (const { edge, count, pace, origin } of measured.values()) {
+        if (edge.lengthM > count * MAX_EDGE_M) continue;
+        addSlowEdge(snapshot.edgeSpeeds, edge, count / pace, referenceSpeed(edge), origin);
+      }
       return snapshot;
     },
   };
 }
 
+const MATCH_OPTIONS = Object.freeze({ searchRadiusM: 30, breakageDistanceM: 8000 });
+
+interface PreparedSite {
+  id: string;
+  lengthM: number;
+  req: PreparedMatch;
+}
+
+/** `parseTravelTimeSite` as kept between polls. */
+function travelTimeSites() {
+  const lines = new CoordPool();
+  return (node: XmlNode): PreparedSite | undefined => {
+    const site = parseTravelTimeSite(node);
+    if (!site) return undefined;
+    const { id, line, lengthM } = site;
+    const req = new PreparedMatch(
+      { coords: line, options: MATCH_OPTIONS, expectedLengthM: lengthM },
+      lines,
+    );
+    return { id, lengthM, req };
+  };
+}
+
 export function createNdwTravelTimeSource(): TrafficSource {
+  const loadSites = siteTable("reistijden_configuratie_meetlocaties.xml.gz", travelTimeSites);
   return {
     info: {
       id: "ndw-traveltime",
@@ -377,40 +415,25 @@ export function createNdwTravelTimeSource(): TrafficSource {
       ...ndwInfo,
     },
     async poll(ctx): Promise<SourceSnapshot> {
-      const sites = await loadSiteTable(ctx);
-      const measurements: TravelTimeMeasurement[] = [];
-      const stream = await fetchStream(`${BASE}/traveltime.xml.gz`, { userAgent: ctx.userAgent });
-      const now = ctx.now();
-      let stale = 0;
-      await streamRecords(stream, "siteMeasurements", (node) => {
-        const m = parseTravelTime(node);
-        if (!m) return;
-        if (isFresh(m.measuredAt, now)) measurements.push(m);
-        else stale++;
-      });
-      if (stale) ctx.log(`ndw-traveltime: ignored ${stale} measurements older than 15 min`);
-
+      const sites = await loadSites(ctx);
+      const measurements = await readMeasurements(
+        ctx,
+        "ndw-traveltime",
+        "reistijden_meetgegevens.xml.gz",
+        parseTravelTime,
+      );
       const snapshot = emptySnapshot();
       const compactFlow = flowCompactor();
       snapshot.itemCount = measurements.length;
-      const budget = { remaining: MATCH_BUDGET_PER_POLL };
-      let matchErrors = 0;
+      // Ignore very low-quality estimates
+      const usable = measurements.filter((m) => m.quality === undefined || m.quality >= 25);
 
-      await mapConcurrent(measurements, 8, async (m) => {
-        const site = sites.get(m.siteId);
-        if (site?.kind !== "itinerary") return;
-        // Ignore very low-quality estimates
-        if (m.quality !== undefined && m.quality < 25) return;
-        let match: MatchResult | undefined;
-        try {
-          match = await matchSite(ctx, site, budget);
-        } catch {
-          matchErrors++;
-          return;
-        }
-        if (!match || match.shape.length < 2) return;
+      const matcher = {
+        cached: (site: PreparedSite) => ctx.matcher.cached(site.req),
+        match: (site: PreparedSite) => ctx.matcher.match(site.req),
+      };
+      await withMatches(ctx, "ndw-traveltime", usable, sites, matcher, (m, site, match) => {
         snapshot.matchedCount++;
-
         const speedKph = (site.lengthM / m.durationS) * 3.6;
         const freeFlowKph = m.referenceS ? (site.lengthM / m.referenceS) * 3.6 : undefined;
         const segment: FlowSegment = {
@@ -444,9 +467,6 @@ export function createNdwTravelTimeSource(): TrafficSource {
           snapshot.edgeSpeeds.set(edge.id, speed);
         }
       });
-      if (matchErrors) ctx.log(`ndw-traveltime: ${matchErrors} map-matching requests failed`);
-      if (budget.remaining <= 0)
-        ctx.log("ndw-traveltime: match budget used up, more sites next poll");
       return snapshot;
     },
   };
