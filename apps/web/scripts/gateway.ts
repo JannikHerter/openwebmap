@@ -85,7 +85,12 @@ export async function askUpstream(
   const url = new URL(`${upstream}${req.url}`);
   const res = await new Promise<IncomingMessage>((resolve, reject) => {
     const ask = url.protocol === "https:" ? httpsRequest : httpRequest;
-    ask(url, { method: req.method, headers }, resolve).on("error", reject).end(payload);
+    ask(url, { method: req.method, headers }, resolve)
+      // for `localhost` Node's error has no message
+      .on("error", (e: NodeJS.ErrnoException) =>
+        reject(new Error(`${upstream} doesn't answer (${e.code ?? e.message})`, { cause: e })),
+      )
+      .end(payload);
   });
   const chunks: Buffer[] = [];
   for await (const chunk of res) chunks.push(chunk as Buffer);
