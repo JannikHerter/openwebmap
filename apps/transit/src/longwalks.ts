@@ -182,7 +182,7 @@ export function longWalkQueries(
   { from, to, arriveBy }: Page,
   preMaxS: number,
   postMaxS: number,
-  maxTransfers: number,
+  maxTransfers: number | undefined,
   timeoutS: number,
 ): URLSearchParams[] {
   // MOTIS sees a long walk start that much earlier, or end that much later, than it does
@@ -197,7 +197,7 @@ export function longWalkQueries(
     q.set("searchWindow", String(end - start));
     // only this time, however few there are
     q.set("numItineraries", "0");
-    q.set("maxTransfers", String(maxTransfers));
+    if (maxTransfers !== undefined) q.set("maxTransfers", String(maxTransfers));
     q.set("timeout", String(timeoutS));
     const modes = plain.get("transitModes");
     q.set(

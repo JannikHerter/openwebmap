@@ -1038,16 +1038,20 @@ one's page covers.
   3.4 million trips). Others only say it in their name, as the A26 in Geisingen does ("Rufbus A26",
   type 3). If the first search has one of those, the stops beyond the limit are searched on their own, or
   MOTIS would drop the walk for the on-call bus. The apps don't say yet that such a bus has to be booked.
-- **Pages:** a trip is also compared with those up to 90 min before and after the page, so that a trip that
-  isn't worth it doesn't show up only because the better one is on the page before. (Rarely that better one
-  is a bus the page before doesn't show, for an on-call one: then a walk is missing. And if it changes with a
-walk between stops, this search doesn't know it: then there is a walk too many.) A page has at most 5
-  trips more than the first search found. Where little runs, a page can cover a week: then longer walks
-  are looked for in 21 hours at a time until some are found, and the page ends there. The next one goes on.
+- **Pages:** a trip is only compared with those on its page. At a page's edge one can show up that isn't
+  worth it next to a trip of the page before or after (6 of 445 on 396 pages); looking there too made the
+  search nearly twice as expensive. A page has at most 5 trips more than the first search found. Where
+  little runs, a page can cover a week: then longer walks are looked for in 21 hours at a time until some
+  are found, and the page ends there. The next one goes on.
 - **Changes** don't use the [walks between stops](#walks-between-stops): MOTIS would drop trips for ones
   that walk even more to arrive a minute earlier. Checking for that as the first search does cost
   about a third more of MOTIS' CPU time per plan, and only 3 of 88 trips gained (2026-12-24).
-- **Time:** after 5 s the plan goes out without them.
+  At most one change more than on the page's own trips is looked for: more is worth it for 7 of 633 walks, and
+  takes MOTIS a tenth longer (in villages two thirds).
+- **Time:** the second search only starts within 2 s of the first one, and after 5 s the plan goes out without
+  it. It costs MOTIS about as much again as the first, so it is left out where that is already slow: across
+  countries, and when MOTIS is busy. MOTIS doesn't notice that nobody waits any more, so the search tells
+  it the time left (`timeout`).
 - **Not** in a wheelchair, nor for the duration on the mode tab (`numItineraries=1`), which the apps
   ask for with every route.
 
