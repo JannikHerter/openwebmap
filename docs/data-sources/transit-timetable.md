@@ -169,9 +169,8 @@ DELFI's service alerts are under it too, but come in while the server runs and a
 
 ## Coaches across borders
 
-FlixBus (with FlixTrain) and BlaBlaCar Bus each publish one file for all of Europe. They are loaded when `eu` is in
-`TIMETABLES` (`regions.sh`), whichever countries are in it. `eu` isn't there yet: adding it is
-a decision of its own, because the next daily import then has them.
+FlixBus (with FlixTrain) and BlaBlaCar Bus each publish one file for all of Europe. They are loaded because `eu` is in
+`TIMETABLES` (`regions.sh`), whichever countries are in it.
 
 - **Licence:** the ODbL, as the pages of [FlixBus'](https://transport.data.gouv.fr/datasets/flixbus-horaires-theoriques-du-reseau-europeen-1)
   and [BlaBlaCar's](https://transport.data.gouv.fr/datasets/blablacar-bus-horaires-theoriques-et-temps-reel-du-reseau-europeen)
@@ -189,10 +188,12 @@ a decision of its own, because the next daily import then has them.
   trips on those 21 days FlixBus' own file has all but 35. MOTIS joins most of the two (1,140 of
   1,280 in a small import), but every eighth trip is listed with other stops and would be there twice,
   some under the bare number ("820"). So DELFI's are left out while FlixBus' file is used (`replaces`).
+  Without it, or when it ends within two weeks, the next import has DELFI's again.
 - **Not said by the files:** which rides can't be booked. Both allow boarding and alighting at every stop.
 - **BlaBlaCar's file ends early:** the one of 2026-12-23 is complete until 3 January and has nothing after the
-  5th. Later dates find its coaches only once a newer file has them, and its averages in the table count the
-  empty days. FlixBus' goes to June 2027.
+  5th. It puts up a new one every day, at the same address, with the rides on sale: the daily import takes it.
+  Later dates find its coaches only once a newer file has them. Until then they are missing without a notice, and
+  the import goes on. Its averages in the table count the empty days. FlixBus' goes to June 2027.
 - FlixBus also publishes delays there. They aren't used yet.
 
 ## The same trips in two files
