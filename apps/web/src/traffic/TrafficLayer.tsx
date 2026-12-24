@@ -74,6 +74,7 @@ const SOURCE_NAMES: Record<string, string> = {
   vegagerdin: "Vegagerðin",
   a22: "Autostrada del Brennero (A22)",
   "barcelona-flow": "Ajuntament de Barcelona",
+  sct: "Servei Català de Trànsit",
 } satisfies Record<SourceId, string>;
 
 const below = { "owm:below-labels": true };
