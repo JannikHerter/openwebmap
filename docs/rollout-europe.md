@@ -146,7 +146,7 @@ more have to be uploaded (uncompressed: 19 min at 40 Mbit/s).
 | Shields (#729) | the Autobahn number is a hexagon, Swiss motorways are red |
 | Region (#712) | `curl -s https://openwebmap.org/tiles/region.json` names seven countries |
 | Matching in less memory (#744) | `grep -A3 '"grid"' data/valhalla/valhalla.json` has `"cache_size": 200` |
-| Lower bounds (#730) | `docker logs openwebmap-valhalla-1 2>&1 \| grep -i "lower bounds"` after a long route says `Lower bounds …: … vertices`, not `No lower bounds`; a bike ride Köln–Berlin works |
+| Lower bounds (#730) | `docker logs openwebmap-valhalla-1 2>&1 \| grep -i "lower bounds"` after a long route says `Lower bounds …: … vertices`, not `No lower bounds`; a bike ride Köln–Hamburg (356 km in a straight line, more than the 300 without bounds) works |
 | Packed graph (#717) | `findmnt -t erofs` lists `data/valhalla/packed`; `ls -l data/valhalla/valhalla_tiles.tar` is a link |
 | Offline regions | `tail data/logs/build-offline.log` ends without an error (1–3 h later) |
 
@@ -182,8 +182,8 @@ more have to be uploaded (uncompressed: 19 min at 40 Mbit/s).
 From the copies of step 0, on the server in `~/openwebmap`, only the part that is bad:
 
 ```bash
-# routing (also needed before an older Valhalla image: that one would take 1,000 km bike rides
-# without the bounds and be busy with one for minutes)
+# routing (also needed before an older Valhalla image: that one would take 450 km bike rides
+# without the bounds and be busy with one for a minute or so)
 scripts/data/packed-files.sh drop data/valhalla-old
 cp -al data/keep/valhalla data/valhalla-old
 if [ -e data/valhalla-old/packed.erofs ]; then   # the kept graph was packed already
@@ -343,16 +343,20 @@ days. Usable feeds and the size of their `stop_times.txt` (whole files, before t
 | Group | Country: feeds, MB of stop times | Sum |
 |---|---|---|
 | today | DE 1, 4,732 · CH and LI 1, 1,768 · NL 1, 1,075 · LU 1, 33 | 4 feeds, 7.6 GB |
-| 1 | CZ 2, 182 (Prague, Brno) · SK 1, 46 · HR 1, 128 · BG 1, 62 · RS 3, 109 · LT 1, 87 · LV 2, 6 · IS 1, 29 · CY 7, 44 | 19 feeds, 0.7 GB |
+| 1 | CZ 2, 182 (Prague, Brno) · SK 1, 46 · HR 1, 128 · BG 1, 62 · RS 3, 109 · LT 1, 87 · LV 2, 6 · IS 1, 29 · CY 7, 44 · SI 1, 13 · AL 1, 28 | 21 feeds, 0.7 GB |
 | 2 | PL 5, 348 · IE 2, 582 · SE 1, 424 · NO 1, 910 | 9 feeds, 2.3 GB |
-| 3 | FR 409, about 3,900 _(estimate)_ (without Paris) | 409 feeds, 3.9 GB |
+| 3 | FR 376, at most 3,900 _(estimate)_ (without Paris) | 376 feeds, 3.9 GB |
 | 4 | ES 13, 635 · IT 11, 839 · PT 3, 1,564 · FI 1, 2,204 | 28 feeds, 5.2 GB |
 | 5 | GB 12, 9,593 (buses) | 12 feeds, 9.6 GB |
 
-- **France is a group of its own:** SNCF's file and those of 408 networks and operators, together less than Germany's one. Each is one more
-  download that can fail in the morning. The size is by its 49.4 million rows, at 79 bytes each as in the 285 files measured before.
+- **France is a group of its own:** SNCF's file and those of 375 networks and operators, together less than Germany's one. Each is one more
+  download that can fail in the morning. The size is by the 49.4 million rows of 409 files, at 79 bytes each as in the 285 files measured before. 33 of the 409 (Toulouse is the
+  biggest) [wait for an answer](data-sources/transit-timetable.md#files-that-wait-for-an-answer) since then.
   A trial import together with today's four: [France waits in the list](data-sources/transit.md#feeds).
-- **Nothing usable yet**, because of the licence or an account: AT, BE, DK, MC, SI and others (`off` in `scripts/data/transit-feeds.jsonl`).
+- **Nothing usable yet**, because of the licence or an account: AT, BE, DK, MC and others (`off` in `scripts/data/transit-feeds.jsonl`).
+- **Coaches across borders** (`eu`: FlixBus, BlaBlaCar Bus, 29 MB) go with any group, or alone: the entry `eu` in `TIMETABLES`. Not in the apps'
+  coverage lists, `eu` isn't a country. DELFI's FlixBus and FlixTrain trips are left out from then on, so check that the first import's
+  report doesn't name `eu-flixbus`: without its file they would be missing everywhere (later its last good file is used). What it brings: [transit-timetable.md](data-sources/transit-timetable.md#coaches-across-borders).
 - **To add a group:** its codes in `TIMETABLES`, `node scripts/data/transit-credits.ts` (the publishers the apps name), and the countries
   in the apps' coverage lists (`apps/web/src/transit/coverage.ts`, Android's `TransitCoverage.kt`). Deploy it before the next daily import: until then the server refuses the whole upload if a new
   feed has realtime data, and keeps yesterday's timetable.

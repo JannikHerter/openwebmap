@@ -19,12 +19,14 @@ export interface CreditedFeed {
 }
 
 const TEXTS = {
+  // (`ours`: no full stop right after the licence, licenseParts would take it for a longer version)
   en: {
     title: "Timetables",
     intro:
       "Public transport timetables in OpenWebMap come from these publishers. We join them into one timetable, leave out trips outside the next weeks, and add transfers between stops (changed data).",
     method: "How we make this timetable, and how to build the same",
     odbl: "The databases under the ODbL are available under that licence, and so are our changes to them.",
+    ours: "Our own rights in this merged timetable are licensed under CC BY-SA 4.0, the publishers' data in it stays under the licence listed with each of them.",
     publisher: "Publisher",
     licence: "Licence",
     updated: "File of",
@@ -39,6 +41,7 @@ const TEXTS = {
       "Die Fahrpläne in OpenWebMap stammen von diesen Stellen. Wir fügen sie zu einem Fahrplan zusammen, lassen Fahrten außerhalb der nächsten Wochen weg und ergänzen Umstiege zwischen Haltestellen (veränderte Daten).",
     method: "Wie wir diesen Fahrplan erstellen und wie man denselben baut",
     odbl: "Die Datenbanken unter der ODbL sind unter dieser Lizenz verfügbar, ebenso unsere Änderungen daran.",
+    ours: "Unsere eigenen Rechte an diesem zusammengeführten Fahrplan stehen unter CC BY-SA 4.0, die Daten der Herausgeber darin bleiben unter der jeweils genannten Lizenz.",
     publisher: "Herausgeber",
     licence: "Lizenz",
     updated: "Datei vom",
@@ -53,6 +56,7 @@ const TEXTS = {
       "De dienstregelingen in OpenWebMap komen van deze uitgevers. We voegen ze samen tot één dienstregeling, laten ritten buiten de komende weken weg en voegen overstappen tussen haltes toe (gewijzigde gegevens).",
     method: "Hoe we deze dienstregeling maken en hoe je dezelfde bouwt",
     odbl: "De databases onder de ODbL zijn onder die licentie beschikbaar, net als onze wijzigingen erin.",
+    ours: "Onze eigen rechten op deze samengevoegde dienstregeling vallen onder CC BY-SA 4.0, de gegevens van de uitgevers daarin blijven onder de licentie die bij elk van hen staat.",
     publisher: "Uitgever",
     licence: "Licentie",
     updated: "Bestand van",
@@ -67,6 +71,7 @@ const TEXTS = {
       "Les horaires des transports publics dans OpenWebMap viennent de ces producteurs. Nous les réunissons en un seul horaire, retirons les courses hors des prochaines semaines et ajoutons des correspondances entre arrêts (données modifiées).",
     method: "Comment nous construisons cet horaire, et comment refaire le même",
     odbl: "Les bases de données sous ODbL sont disponibles sous cette licence, tout comme nos modifications.",
+    ours: "Nos propres droits sur cet horaire réuni sont placés sous CC BY-SA 4.0, les données des producteurs qu'il contient restent sous la licence indiquée pour chacun.",
     publisher: "Producteur",
     licence: "Licence",
     updated: "Fichier du",
@@ -81,6 +86,7 @@ const TEXTS = {
       "OpenWebMap'teki toplu taşıma tarifeleri bu yayıncılardan gelir. Onları tek bir tarifede birleştirir, önümüzdeki haftaların dışındaki seferleri çıkarır ve duraklar arası aktarmaları ekleriz (değiştirilmiş veriler).",
     method: "Bu tarifeyi nasıl oluşturuyoruz ve aynısı nasıl oluşturulur",
     odbl: "ODbL kapsamındaki veritabanları ve bunlarda yaptığımız değişiklikler bu lisansla kullanılabilir.",
+    ours: "Birleştirilmiş bu tarife üzerindeki kendi haklarımız CC BY-SA 4.0 ile lisanslanmıştır. İçindeki yayıncı verileri, her biri için belirtilen lisansa tabi kalır.",
     publisher: "Yayıncı",
     licence: "Lisans",
     updated: "Dosya tarihi",
@@ -95,6 +101,7 @@ const TEXTS = {
       "تأتي جداول مواعيد النقل العام في OpenWebMap من هذه الجهات الناشرة. نجمعها في جدول واحد، ونحذف الرحلات الواقعة خارج الأسابيع القادمة، ونضيف التنقلات بين المحطات (بيانات معدّلة).",
     method: "كيف نُعدّ هذا الجدول وكيف يمكن إنشاء الجدول نفسه",
     odbl: "قواعد البيانات الخاضعة لترخيص ODbL متاحة بموجب هذا الترخيص، وكذلك تعديلاتنا عليها.",
+    ours: "حقوقنا الخاصة في هذا الجدول المدمج مرخَّصة بموجب CC BY-SA 4.0، وتبقى بيانات الجهات الناشرة فيه خاضعة للترخيص المذكور لكل منها.",
     publisher: "الجهة الناشرة",
     licence: "الترخيص",
     updated: "تاريخ الملف",
@@ -161,6 +168,8 @@ export function creditsPage(feeds: CreditedFeed[], wanted: string): string {
     groups.set(name, [...(groups.get(name) ?? []), f]);
   }
   const odbl = feeds.some((f) => f.licence?.startsWith("ODbL"));
+  // CC BY-SA asks it of who shares a database made from theirs, so not for alerts, which aren't in it
+  const shareAlike = feeds.some((f) => !f.realtime && f.licence?.startsWith("CC BY-SA"));
   const compare = new Intl.Collator(locale).compare;
   const sections = [...groups]
     .sort(([a], [b]) => compare(a, b))
@@ -196,7 +205,7 @@ export function creditsPage(feeds: CreditedFeed[], wanted: string): string {
 <nav><a href="${t.legalPath}">${t.legal}</a></nav></header>
 <main>
 <h1>${t.title}</h1>
-<p>${t.intro} ${link(t.method, METHOD)}.${odbl ? ` ${licensed(t.odbl)}` : ""}</p>
+<p>${t.intro} ${link(t.method, METHOD)}.${odbl ? ` ${licensed(t.odbl)}` : ""}${shareAlike ? ` ${licensed(t.ours)}` : ""}</p>
 ${sections.join("\n")}
 </main>
 </body>
