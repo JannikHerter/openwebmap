@@ -158,13 +158,33 @@ impl<'a> Hours<'a> {
             for span in &rule.times {
                 let within =
                     self.on_day(span, day, ahead, on.night).is_some_and(|(a, b)| a <= minute && minute < b);
-                if within && !(rule.fallback && state != State::Closed) {
+                if within
+                    && !(rule.fallback && state != State::Closed)
+                    && !(span.open_end && self.is_over(rules, span, day, ahead, on.night, minute))
+                {
                     state =
                         if span.open_end && rule.state == State::Open { State::Unknown } else { rule.state };
                 }
             }
         }
         state
+    }
+
+    /// Whether an open end ("11:00+") is over because the next hours began since.
+    fn is_over(&self, rules: &[On], end: &Span, day: Day, ahead: usize, night: bool, minute: i32) -> bool {
+        if night {
+            // (the hours of its own day)
+            let rules = self.rules_on(day - 1);
+            return self.is_over(&rules, end, day - 1, ahead.saturating_sub(1), false, minute + DAY);
+        }
+        rules.iter().any(|on| {
+            let rule = &self.rules[on.rule];
+            let began = |span: &Span| {
+                let from = self.on_day(span, day, ahead, false).map_or(0, |(from, _)| from);
+                !span.open_end && end.from.usual() < from && from <= minute
+            };
+            !on.night && !rule.fallback && rule.state == State::Open && rule.times.iter().any(began)
+        })
     }
 
     /// The minutes of a day a time covers, or those of the night after it (`night`: `day` is the

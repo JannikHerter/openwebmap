@@ -29,7 +29,7 @@ pub enum Time {
 
 impl Time {
     /// What the order of two times is judged by, before the day is known.
-    fn usual(self) -> i32 {
+    pub fn usual(self) -> i32 {
         match self {
             Time::At(minutes) => minutes,
             Time::Sun(sun, plus) => {
@@ -357,7 +357,6 @@ impl Parser<'_> {
                 fallback,
             };
             self.rule(&mut rule)?;
-            close_open_ends(&mut rule.times);
             rules.push(rule);
             additional = true;
         }
@@ -685,7 +684,7 @@ impl Parser<'_> {
             return None;
         }
         if self.take(b'+') {
-            out.push(open_end(from));
+            out.push(if from == Time::At(0) { ALL_DAY } else { open_end(from) });
             return Some(());
         }
         // a point in time ("Mo 10:00") is no opening time
@@ -750,23 +749,6 @@ fn open_end(from: Time) -> Span {
         _ => DAY,
     };
     Span { from, to: Time::At(to), overnight: to > DAY, open_end: true }
-}
-
-/// "11:30-14:30+,17:00-22:00": the first end is open until 17:00 at most. "00:00+" is always open.
-fn close_open_ends(times: &mut [Span]) {
-    for i in 0..times.len() {
-        let Span { from, to, open_end: true, .. } = times[i] else { continue };
-        if from == Time::At(0) {
-            times[i] = ALL_DAY;
-            continue;
-        }
-        let known = times.iter().filter(|t| !t.open_end).map(|t| t.from.usual());
-        if let Some(next) = known.filter(|next| *next > from.usual()).min()
-            && next < to.usual()
-        {
-            times[i] = Span { from, to: Time::At(next), overnight: false, open_end: true };
-        }
-    }
 }
 
 fn is_date(month: i32, day: i32) -> bool {

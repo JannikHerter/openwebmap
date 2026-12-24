@@ -189,6 +189,13 @@ fn perhaps() {
     assert_eq!(on("Mo 10:00-18:00+", "2026-11-23"), "10:00-18:00,18:00-24:00?");
     // open until the next hours begin at most
     assert_eq!(on("Mo 11:30-14:30+,17:00-22:00", "2026-11-23"), "11:30-14:30,14:30-17:00?,17:00-22:00");
+    // … also when another rule has them, and then not again after them or in the night
+    let two_rules = "Mo,Tu,Th 07:30-11:00+, Mo,Tu 15:00-17:00";
+    assert_eq!(on(two_rules, "2026-11-23"), "07:30-11:00,11:00-15:00?,15:00-17:00");
+    assert_eq!(on(two_rules, "2026-11-26"), "07:30-11:00,11:00-24:00?");
+    let evening = "Mo 18:00-20:00+, Mo 21:00-22:00";
+    assert_eq!(on(evening, "2026-11-23"), "18:00-20:00,20:00-21:00?,21:00-22:00");
+    assert_eq!(on(evening, "2026-11-24"), "-");
     assert_eq!(on("Mo-Su 00:00+", "2026-11-23"), "00:00-24:00");
     assert_eq!(on("\"by appointment\"", "2026-11-23"), "00:00-24:00?");
     assert_eq!(
