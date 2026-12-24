@@ -68,8 +68,8 @@ A quiet morning before Christmas, no rush hour. Without live traffic:
 | Motorway | 100 | 4 % too long | 2,328 | loops |
 
 The cause: Valhalla's graph takes the average speed of the road class and ignores a tagged
-limit, so an 80 road and a 50 road of one class get the same speed. The fix is `speed-limits.patch`
-(scripts/data/valhalla-build/README.md).
+limit, so an 80 road and a 50 road of one class get the same speed. The fix, a patch of
+the graph build (`speed-limits.patch`), has a pull request of its own.
 
 **Is a disagreement really our mistake?** 100 of the 227 large ones among 1,000 random stretches were judged one by one, twice. The first
 judge found 78 ours, 21 unclear and one false alarm; a stricter second one, who didn't know the first's
