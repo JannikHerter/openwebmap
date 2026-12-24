@@ -1,0 +1,223 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { FeedsResponse } from "@openwebmap/shared";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { AirQualityStore } from "../src/air/uba.ts";
+import { ChargingStore, FEEDS } from "../src/charging/store.ts";
+import { askIdle, feedOf, statusOf } from "../src/feeds.ts";
+import type { FeedStation, FuelFeed } from "../src/fuel/feeds.ts";
+import { PackedStations } from "../src/fuel/packed.ts";
+import { FuelStore } from "../src/fuel/store.ts";
+import { ParkingStore } from "../src/parking.ts";
+import { ImageCache } from "../src/proxy.ts";
+import { ForeignRadar } from "../src/radar/foreign.ts";
+import { OperaRadar } from "../src/radar/opera.ts";
+import { RadarService } from "../src/radar.ts";
+import { createApp } from "../src/server.ts";
+import { WarningStore } from "../src/weather/dwd.ts";
+import { MeteoAlarm } from "../src/weather/meteoalarm.ts";
+import { MetnoForecasts } from "../src/weather/metno.ts";
+import { ForecastService } from "../src/weather/mosmix.ts";
+
+const HOUR = 3600_000;
+const NOW = Date.parse("2026-12-24T12:00:00Z");
+const answers = (answer: (url: string) => Response) =>
+  (async (url: string) => answer(String(url))) as unknown as typeof fetch;
+const down = answers(() => new Response("", { status: 503 }));
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe("the feeds' status", () => {
+  it("is what /v1/sources answers, for the readers that are on", async () => {
+    const air = new AirQualityStore("test");
+    const app = createApp({
+      images: new ImageCache(tmpdir(), 0, "test"),
+      userAgent: "test",
+      secret: "s",
+      publicPrefix: "",
+      feeds: () => statusOf([air]),
+    });
+    const { sources } = (await (await app.request("/v1/sources")).json()) as FeedsResponse;
+    expect(sources).toMatchObject([
+      { id: "uba", country: "DE", provides: ["air-quality"], itemCount: 0 },
+    ]);
+  });
+
+  it("keeps a source's error, and its last success from the copy on disk", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "owm-feeds-"));
+    try {
+      const chargy = FEEDS.find((f) => f.source === "chargy") as (typeof FEEDS)[number];
+      expect(chargy).toBeDefined();
+      const feed = {
+        ...chargy,
+        parse: () => [
+          { id: "chargy:1", lngLat: [6, 49] as [number, number], connectors: [], source: "chargy" },
+        ],
+      } as (typeof FEEDS)[number];
+      writeFileSync(join(dir, "charging-chargy.bin"), "x");
+      const store = new ChargingStore("test", down, dir);
+      expect(store.loadCached(feed)).toBe(true);
+      const [cached] = statusOf([store]);
+      expect(cached).toMatchObject({ id: "chargy", itemCount: 1 });
+      expect(cached?.lastSuccessAt).toBeDefined();
+    } finally {
+      rmSync(dir, { recursive: true });
+    }
+  });
+
+  it("has the newest report of the car parks, and an error for a list without any", async () => {
+    const list = (items: unknown[]) =>
+      answers((url) =>
+        url.endsWith("/sources")
+          ? Response.json({ items: [{ id: 7, uid: "a", attribution_license: "CC0" }] })
+          : Response.json({ items }),
+      );
+    const site = (id: number, at: string) => ({
+      id,
+      lat: 48 + id,
+      lon: 9,
+      has_realtime_data: true,
+      realtime_free_capacity: 4,
+      realtime_data_updated_at: at,
+      source_id: 7,
+    });
+    const full = new ParkingStore(
+      "test",
+      list([site(1, "2026-12-20T10:00:00Z"), site(2, "2026-12-21T10:00:00Z")]),
+    );
+    await full.refreshGermany();
+    expect(statusOf([full])[0]).toMatchObject({
+      id: "mobidata-bw",
+      itemCount: 2,
+      dataAt: "2026-12-21T10:00:00.000Z",
+    });
+    const empty = new ParkingStore("test", list([]));
+    await empty.refreshGermany();
+    expect(statusOf([empty])[0]).toMatchObject({ lastError: "no car parks with live counts" });
+    expect(statusOf([empty])[0]).not.toHaveProperty("lastSuccessAt");
+  });
+
+  it("dates a country's fuel prices by the newest one, not by one from the future", async () => {
+    const station = (id: string, wall: string): FeedStation => ({
+      id,
+      name: id,
+      lngLat: [9, 45],
+      prices: { diesel: 1.7 },
+      times: { diesel: Date.parse(`${wall}Z`) },
+    });
+    const feed = {
+      id: "it",
+      country: "it",
+      timeZone: "Europe/Rome",
+      everyMs: HOUR,
+      urls: ["https://example.org/it"],
+      read: () => [
+        station("a", "2026-12-23T08:00:00"),
+        station("b", "2026-12-22T08:00:00"),
+        station("c", "2027-06-01T08:00:00"),
+      ],
+    } as unknown as FuelFeed;
+    expect(new Date(new PackedStations(feed, feed.read([])).newest(NOW)).toISOString()).toBe(
+      "2026-12-23T07:00:00.000Z",
+    );
+    const store = new FuelStore("test", down, () => ["it"], [feed]);
+    await store.refreshFeeds(() => {});
+    const it = statusOf([store]).find((s) => s.id === "fuel-it");
+    expect(it?.lastError).toContain("HTTP 503");
+  });
+});
+
+describe("the warnings' status", () => {
+  it("counts an unchanged KNMI list as news: a new file comes only with new warnings", async () => {
+    vi.useFakeTimers({ now: NOW, toFake: ["Date"] });
+    const store = new WarningStore(
+      "test",
+      answers((url) =>
+        url.includes("/files?")
+          ? Response.json({ files: [{ filename: "a.json" }] })
+          : url.endsWith("/url")
+            ? Response.json({ temporaryDownloadUrl: "https://example.org/a.json" })
+            : Response.json({ warnings: [] }),
+      ),
+    );
+    const at = () => statusOf([store]).find((s) => s.id === "warnings-nl")?.lastSuccessAt;
+    await store.refreshKnmi();
+    vi.setSystemTime(NOW + HOUR);
+    await store.refreshKnmi();
+    expect(at()).toBe("2026-12-24T13:00:00.000Z");
+  });
+
+  it("has a line per MeteoAlarm country, which a file that can't be read doesn't stop", async () => {
+    const entry = (name: string) =>
+      `<entry><polygon/><expires>2099-01-01T00:00:00Z</expires><link type="application/cap+xml" href="https://feeds.meteoalarm.org/api/v1/warnings/feeds-x/${name}"/></entry>`;
+    const alarm = (files: string[], good: string[]) =>
+      new MeteoAlarm(
+        ["ch", "li"],
+        "test",
+        answers((url) => {
+          if (url.includes("/feeds/"))
+            return new Response(`<feed>${files.map(entry).join("")}</feed>`);
+          return good.some((g) => url.endsWith(g))
+            ? new Response(`<alert><identifier>${url}</identifier></alert>`)
+            : new Response("", { status: 404 });
+        }),
+      );
+    const one = alarm(["a", "b", "c"], ["a", "b"]);
+    await one.poll();
+    const [ch, ...others] = statusOf([one]);
+    expect(others).toEqual([]);
+    expect(ch).toMatchObject({ id: "warnings-ch", publisher: "MeteoSwiss", maxAgeS: 7200 });
+    expect(ch?.lastSuccessAt).toBeDefined();
+    expect(ch?.lastError).toContain("1 of 3 files not read");
+
+    const most = alarm(["a", "b", "c"], ["a"]);
+    await most.poll();
+    expect(statusOf([most])[0]).not.toHaveProperty("lastSuccessAt");
+  });
+});
+
+describe("askIdle", () => {
+  it("asks a feed only when nobody has for an hour, and keeps going after a failure", async () => {
+    const [idle, used] = [feedOf("radar-ch"), feedOf("radar-de")];
+    idle.ok(1, { at: NOW - 2 * HOUR });
+    used.ok(1, { at: NOW - HOUR / 2 });
+    const asked: string[] = [];
+    const entry = (feed: typeof idle, fails = false) => ({
+      feed,
+      ask: async () => {
+        asked.push(feed.status.id);
+        if (fails) throw new Error("HTTP 500");
+      },
+    });
+    const never = feedOf("radar-eu");
+    await askIdle([entry(idle, true), entry(used), entry(never)], NOW);
+    expect(asked).toEqual(["radar-ch", "radar-eu"]);
+    expect(idle.status.lastError).toBe("HTTP 500");
+  });
+
+  it("reaches every radar product and forecast, each with its own error", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const radar = new RadarService(
+      "test",
+      down,
+      { radar: new ForeignRadar("test", down), outlines: {} },
+      { radar: new OperaRadar("test", down), around: () => undefined },
+    );
+    const forecast = new ForecastService("test", down, undefined, new MetnoForecasts("test", down));
+    await askIdle([...radar.onDemand(), ...forecast.onDemand()]);
+    warn.mockRestore();
+    const status = statusOf([radar, forecast]);
+    expect(status.map((s) => s.id)).toEqual([
+      "radar-de",
+      "radar-ch",
+      "radar-at",
+      "radar-eu",
+      "forecast-dwd",
+      "forecast-metno",
+    ]);
+    for (const s of status) expect(s.lastError, s.id).toBeDefined();
+  });
+});
