@@ -137,6 +137,14 @@ export interface PlanOffset {
   mode: "WALK" | "BIKE" | "CAR";
 }
 
+/** One of several departures to the same destination (Motis.departures). */
+export interface Departure {
+  time: string;
+  /** Minutes. */
+  maxTravelTime: number;
+  fromOffsets: PlanOffset[];
+}
+
 export class MotisError extends Error {
   readonly status: number;
   readonly body: string;
@@ -337,17 +345,79 @@ export class Motis {
     return [...out.values()];
   }
 
+  /**
+   * Whether MOTIS takes several departures in one request, which only our build does
+   * (scripts/data/transit-motis, nigiri.departures). Not asked again: another build comes with a
+   * new timetable, and with that this service restarts too.
+   */
+  private takesDepartures = true;
+
+  /**
+   * The trips of each departure, in the same order. `undefined`: not searched within `limitMs`.
+   * MOTIS is told about the limit: it doesn't notice when nobody waits for its answer any more.
+   */
+  async departures(
+    query: URLSearchParams,
+    departures: Departure[],
+    toOffsets: PlanOffset[],
+    limitMs: number,
+    signal?: AbortSignal,
+  ): Promise<Array<MotisItinerary[] | undefined>> {
+    const [first, ...others] = departures;
+    if (!first) return [];
+    const one = (d: Departure) => {
+      const q = new URLSearchParams(query);
+      q.set("time", d.time);
+      q.set("maxTravelTime", String(d.maxTravelTime));
+      return q;
+    };
+    const out = new Array<MotisItinerary[] | undefined>(departures.length).fill(undefined);
+    if (this.takesDepartures) {
+      // (the first one also as MOTIS' own parameters, for a build that knows only these)
+      const q = one(first);
+      q.set("timeout", String(Math.max(1, Math.floor(limitMs / 1000))));
+      const body = { fromOffsets: first.fromOffsets, toOffsets, departures };
+      const { itineraries, debugOutput } = await this.postPlan(q, body, signal);
+      const done = (debugOutput as { n_departures?: number } | undefined)?.n_departures;
+      if (done !== undefined) {
+        for (let i = 0; i < done; i++) out[i] = itineraries.filter((it) => it.departure === i);
+        return out;
+      }
+      this.takesDepartures = false;
+      console.warn(`${new Date().toISOString()} MOTIS takes one departure at a time: slower`);
+      out[0] = itineraries;
+    } else others.unshift(first);
+    const next = others.entries();
+    const skipped = departures.length - others.length;
+    const worker = async () => {
+      for (const [i, d] of next) {
+        const found = await this.plan(one(d), d.fromOffsets, toOffsets, signal).catch(() => null);
+        if (found) out[i + skipped] = found.itineraries;
+      }
+    };
+    await Promise.all(Array.from({ length: 4 }, worker));
+    return out;
+  }
+
   /** POST /api/v6/plan: the query string as for GET, the offsets in the body. */
-  async plan(
+  plan(
     query: URLSearchParams,
     fromOffsets: PlanOffset[],
     toOffsets: PlanOffset[],
     signal?: AbortSignal,
   ): Promise<MotisPlan> {
+    return this.postPlan(query, { fromOffsets, toOffsets }, signal);
+  }
+
+  private async postPlan(
+    query: URLSearchParams,
+    body: unknown,
+    signal?: AbortSignal,
+  ): Promise<MotisPlan> {
     const res = await this.fetch(`${this.base}/api/v6/plan?${query}`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ fromOffsets, toOffsets }),
+      body: JSON.stringify(body),
       // MOTIS itself stops at routing_max_timeout_seconds (20 s)
       signal: withTimeout(signal, 30_000),
     });
