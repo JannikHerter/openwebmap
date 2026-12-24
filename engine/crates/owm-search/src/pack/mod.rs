@@ -73,6 +73,8 @@ pub struct Limits {
     /// areas of a town the query names, while its last word is being typed, and after
     pub typing_areas: usize,
     pub named_areas: usize,
+    /// a town in at most so many areas is looked for as a name there too
+    pub small_town: usize,
     /// … and when its words may have typos
     pub typo_areas: usize,
     /// `near_places` when the words may have typos. More, as the tree doesn't find those: what is
@@ -99,6 +101,7 @@ impl Default for Limits {
             parts: 2,
             typing_areas: 6,
             named_areas: 16,
+            small_town: 3,
             typo_areas: 2,
             typo_places: 48_000,
             streets: 16,
@@ -211,9 +214,6 @@ const SHORT: usize = 3;
 
 /// Areas looked in for towns whose name only begins with the word, if there is one of that name.
 const LONGER: usize = 2;
-
-/// A town in at most so many areas is looked for as a name there too.
-const SMALL: usize = 3;
 
 fn is_short(word: &str, prefix: bool) -> bool {
     prefix && word.chars().count() < SHORT && !word.starts_with('\u{1}')
@@ -775,7 +775,7 @@ impl Searcher<'_> {
         let Some((town, areas)) = found else { return Ok(()) };
         for &area in &areas {
             for (j, n) in ask.words.iter().enumerate().filter(|(j, _)| !whole[*j]) {
-                if letters(n) < 2 || j == town && areas.len() > SMALL {
+                if letters(n) < 2 || j == town && areas.len() > self.pack.limits.small_town {
                     continue;
                 }
                 pending.now(self.in_area(area, (text::prefix_term(n.word), true), true, lists))?;
