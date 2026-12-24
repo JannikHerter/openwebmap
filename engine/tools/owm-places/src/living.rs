@@ -498,7 +498,7 @@ fn obj_id(id: Id) -> ObjId {
 }
 
 /// Does `work` with each of `all` on every core, each core with its own reader. `each` gets the results one by one, in
-/// the order of `all`: few of them are in memory at once.
+/// the order of `all`. Usually few of them are in memory at once: while one takes long, the later ones wait for it.
 fn on_all_cores<T: Sync, R: Send>(
     store: &Store,
     all: &[T],
@@ -603,6 +603,8 @@ pub fn build(store: &mut Store, settings: &Settings) -> io::Result<()> {
     let numbers = |store: &Store, section| store.kv.numbers(section, 0, u64::MAX);
     let old = OURS.map(|s| numbers(store, s).into_iter().map(move |n| (s, n)).collect::<Vec<_>>()).concat();
     if !old.is_empty() {
+        // (should this stop halfway, nobody takes what is left for complete)
+        store.kv.records = None;
         old.into_iter().try_for_each(|key| store.kv.put(key, vec![]))?;
         store.kv.commit()?;
     }
