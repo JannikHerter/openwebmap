@@ -27,6 +27,7 @@ fn main() -> io::Result<()> {
     let done = |what: &str| println!("{:7.1} s  {what}", start.elapsed().as_secs_f64());
 
     // what can fail at once does so before the long work
+    let file = File::open(&args[1]).unwrap_or_else(|e| panic!("{}: {e}", args[1]));
     let others = option("--tables").map(|path| {
         let bytes = std::fs::read(path).unwrap_or_else(|e| panic!("{path}: {e}"));
         let root = option("--root").expect("--root").parse().unwrap();
@@ -41,7 +42,6 @@ fn main() -> io::Result<()> {
         file.unwrap_or_else(|e| panic!("{path}: {e}"))
     });
 
-    let file = File::open(&args[1])?;
     let map = unsafe { memmap2::Mmap::map(&file)? };
     let a = Archive::new(&map);
     let bbox = option("--box")
