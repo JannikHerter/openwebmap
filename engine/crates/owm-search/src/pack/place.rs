@@ -270,8 +270,8 @@ pub struct Rare {
     more: OnceLock<Box<Rare>>,
 }
 
-/// So many of them are kept.
-const RARE: u32 = 1 << 16;
+/// So many of them are kept: the writer refuses an index with more.
+pub const RARE: u32 = 1 << 16;
 
 impl Rare {
     fn get(&self, i: usize) -> Option<&str> {
@@ -301,15 +301,21 @@ pub(crate) fn string(r: &mut Reader) -> Option<String> {
     Some(std::str::from_utf8(r.take(n)?).ok()?.to_string())
 }
 
-/// Bytes that the strings of one block may take which are stored without what they begin with
-/// like another one: a damaged block could repeat a long one for two bytes each time.
+/// Memory that the strings of one block may take which repeat another one or its beginning: a
+/// damaged block could do that with a long one for a byte or two each time.
 pub(crate) const ROOM: usize = 16 << 20;
 
-/// A string without what it begins with like `last`; takes its length from `room`.
+/// Takes the memory of a string from `room`.
+pub(crate) fn fits(s: &str, room: &mut usize) -> Option<()> {
+    *room = room.checked_sub(s.len() + size_of::<String>())?;
+    Some(())
+}
+
+/// A string without what it begins with like `last`; takes its memory from `room`.
 pub(crate) fn string_after(r: &mut Reader, last: &str, room: &mut usize) -> Option<String> {
     let shared = r.count()?;
     let s = format!("{}{}", last.get(..shared)?, string(r)?);
-    *room = room.checked_sub(s.len())?;
+    fits(&s, room)?;
     Some(s)
 }
 
@@ -355,6 +361,9 @@ pub fn addresses(r: &mut Reader, shared: &Shared) -> Option<Rc<Addresses>> {
     Some(Rc::new(out))
 }
 
+/// Places of a block at most.
+pub const PLACES: usize = 1 << 16;
+
 /// A coordinate that many steps after `from`.
 fn axis_at(from: i64, steps: u64) -> Option<i32> {
     from.checked_add(steps.try_into().ok()?)?.checked_mul(STEP as i64)?.try_into().ok()
@@ -369,8 +378,8 @@ fn beside(at: i32, r: &mut Reader) -> Option<f64> {
 /// The places of a block. `first_id`, `table`: the id of the area's first place, its addresses.
 pub fn places(r: &mut Reader, shared: &Shared, first_id: u32, table: &Rc<Addresses>) -> Option<Vec<Place>> {
     let n = r.count()?;
-    // (a place takes several bytes: a damaged count can't fill the memory)
-    if n > r.0.len() {
+    // (a damaged count can't fill the memory)
+    if n > r.0.len().min(PLACES) {
         return None;
     }
     let has = r.take(n)?;
@@ -569,6 +578,7 @@ pub mod write {
         places: &[(u32, bool, &Source)],
         mut address: impl FnMut(&FullAddress) -> usize,
     ) {
+        assert!(places.len() <= PLACES, "{} places in a block", places.len());
         let all = || places.iter().map(|p| p.2);
         put_varint(out, places.len() as u64);
         for (_, primary, p) in places {

@@ -221,6 +221,11 @@ fn houses_come_back_as_they_were() {
     let last = sheet(&[street(900, &places[0], &a, 2, 405)], &shared);
     let (s, streets) = Sheet::parse(&last, 12, &shared).unwrap();
     assert_eq!((streets[0].houses, &s.streets[..]), (Some((10 << 16, 405)), &[(900, false)][..]));
+    // a long postcode that every house repeats
+    let long = "4".repeat(100_000);
+    let many: Vec<SourceHouse> = (0..500).map(|i| house("1", i, Some(&long), "")).collect();
+    let many = sheet(&[street(900, &places[0], &many, 0, 500)], &shared);
+    assert!(Sheet::parse(&many, 1, &shared).is_none());
     for i in 0..last.len() {
         for v in [0, 1, 0x7F, 0x80, 0xFF] {
             let mut b = last.clone();
