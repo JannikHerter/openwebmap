@@ -1,6 +1,6 @@
 //! Asks a pack as an app would, and counts what it loads.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -92,7 +92,7 @@ impl Host {
     }
 
     /// `round` for measuring: a pack that doesn't answer has no numbers.
-    fn measured(&mut self, requests: &[String]) -> io::Result<(Vec<(u16, String)>, Traffic)> {
+    pub fn measured(&mut self, requests: &[String]) -> io::Result<(Vec<(u16, String)>, Traffic)> {
         let (answers, t) = self.round(requests)?;
         match answers.iter().zip(requests).find(|(a, _)| a.0 != 200) {
             Some((a, r)) => Err(io::Error::other(format!("{r}: {} {}", a.0, a.1))),
@@ -429,7 +429,8 @@ pub fn town(
             .map(|o| (owm_search::search::dist_km(lon, lat, at(o).0, at(o).1), *o))
             .collect();
         near.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.id.cmp(&b.1.id)));
-        near.dedup_by(|a, b| a.1.get("q") == b.1.get("q"));
+        let mut texts = HashSet::new();
+        near.retain(|n| texts.insert(n.1.get("q")));
         near.truncate(SEARCHES - 1);
         // (further away nobody would call it the same town)
         if near.len() < SEARCHES - 1 || near.iter().any(|n| n.0 > 15.0) {
@@ -531,7 +532,7 @@ pub fn answers(file: &Arc<File>, limits: Limits, from: impl BufRead, mut to: imp
         }
         writeln!(to, "{out}")?;
     }
-    Ok(())
+    to.flush()
 }
 
 /// Answers one request, and says what it took.

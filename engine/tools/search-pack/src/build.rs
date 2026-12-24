@@ -834,6 +834,10 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
     w.meta(packed);
     let built = w.finish()?;
     sections.push(("all", 0, built.len));
+    // (whatever a reader refuses of the root is an error here)
+    let file = std::sync::Arc::new(std::fs::File::open(out)?);
+    let mut reader = crate::measure::Host::open(file, crate::measure::STORE, Default::default())?;
+    reader.measured(&["/api?q=a&limit=1".into()])?;
     log(&format!("done, the root is {} bytes", built.len - built.root));
     io::stderr().flush()?;
     Ok(Report { sections, notes })
