@@ -124,20 +124,21 @@ describe("what a stop costs", () => {
   const maneuver = (from: number, to: number, timeS: number, stop?: number) =>
     ({ beginShapeIndex: from, endShapeIndex: to, timeS, stop }) as Maneuver;
 
-  /** 1,000 s to each place and on from it, `straight` without one. */
-  async function detours(maneuvers: Maneuver[], alongM: number[], straight: number) {
+  /** 1,000 s to each place and on from it, `straight` without one; no way from source `missed`. */
+  async function detours(ms: Maneuver[], alongM: number[], straight: number, missed?: number) {
     const ends: string[] = [];
     const matrix = vi.spyOn(router, "travelTimes").mockImplementation(async (from, to) => {
       ends.push(`${from[0]?.[1].toFixed(2)} - ${to.at(-1)?.[1].toFixed(2)}`);
-      return from.map((_, i) => to.map((_, j) => (!i && j === to.length - 1 ? straight : 1000)));
+      const time = (i: number, j: number) => (!i && j === to.length - 1 ? straight : 1000);
+      return from.map((_, i) => to.map((_, j) => (i === missed ? null : time(i, j))));
     });
     const seconds: Array<number | null> = [];
     try {
       await findDetours(
-        { shape: line, maneuvers },
+        { shape: line, maneuvers: ms },
         alongM.map(at),
         { mode: "auto", options: {} as RouteOptions, live: true },
-        (more) => void seconds.push(...more.map(([, s]) => s)),
+        (_, s) => void seconds.push(s),
         new AbortController().signal,
       );
     } finally {
@@ -162,5 +163,13 @@ describe("what a stop costs", () => {
     expect((await detours([maneuver(0, 20, 1900)], [12_000], 1500)).seconds).toEqual([100]);
     // (a little is only timed differently)
     expect((await detours([maneuver(0, 20, 1600)], [12_000], 1500)).seconds).toEqual([500]);
+  });
+
+  it("asks for a route where the matrix misses the way to a service area", async () => {
+    const trip = vi.spyOn(router, "tripTime").mockResolvedValue(2100);
+    const missed = await detours([maneuver(0, 20, 1500)], [5_000, 6_000], 1500, 1);
+    expect(missed.seconds).toEqual([600, 500]);
+    expect(trip.mock.calls.map(([points]) => points[1])).toEqual([at(5_000).lngLat]);
+    trip.mockRestore();
   });
 });

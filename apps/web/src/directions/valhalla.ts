@@ -1971,10 +1971,25 @@ export async function fetchModeDuration(
   return result.trip?.summary.time ?? null;
 }
 
+/** Seconds for a trip through these points; null when there is no way. */
+export async function tripTime(
+  waypoints: LngLat[],
+  mode: StreetMode,
+  options: RouteOptions,
+  live: boolean,
+  signal?: AbortSignal,
+): Promise<number | null> {
+  const result = await request(waypoints, mode, options, live, "summary", signal);
+  return result.trip?.summary.time ?? null;
+}
+
 /** Router limit for one matrix request (scripts/data/valhalla-limits.sh). */
 export const MAX_MATRIX_PAIRS = 100;
 
-/** Seconds from each source to each target; null where there is no way. */
+/**
+ * Seconds from each source to each target; null where the router found no way. It misses some a
+ * route finds, to and from the service areas of motorways above all.
+ */
 export async function travelTimes(
   sources: LngLat[],
   targets: LngLat[],

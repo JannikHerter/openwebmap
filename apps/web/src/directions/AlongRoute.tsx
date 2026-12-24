@@ -137,8 +137,8 @@ export function AlongRoute({ route }: { route: Route }) {
         if (signal.aborted) return;
         setAnswer(result);
         if (mode === "transit") return;
-        const tell = (more: Array<[string, number | null]>) =>
-          setDetours((known) => new Map([...known, ...more]));
+        const tell = (id: string, seconds: number | null) =>
+          setDetours((known) => new Map(known).set(id, seconds));
         void findDetours(
           { shape, maneuvers },
           result.places,

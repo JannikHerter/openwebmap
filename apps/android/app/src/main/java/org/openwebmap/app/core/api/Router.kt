@@ -2116,9 +2116,19 @@ class Router(
         return parseIsochrone(res.body)?.takeIf { res.ok } ?: throw RoutingException(error ?: "isochrone failed: HTTP ${res.status}")
     }
 
+    /** Seconds for a trip through these points; null when there is no way, or no answer (web: `tripTime`). */
+    suspend fun tripTime(waypoints: List<LngLat>, mode: TravelMode, options: RouteOptions, live: Boolean): Double? = try {
+        request(waypoints, mode, options, live, alternates = 0, purpose = Purpose.MODE_TIME).trip?.summary?.time
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
+    }
+
     /**
      * How long each source takes to each target (`sources_to_targets`), in seconds; null where
-     * there is no way. Throws ApiException when the router doesn't answer.
+     * the router found no way. It misses some a route finds, to and from the service areas of
+     * motorways above all. Throws ApiException when the router doesn't answer.
      */
     suspend fun travelTimes(
         sources: List<LngLat>, targets: List<LngLat>, mode: TravelMode, options: RouteOptions, live: Boolean = true,

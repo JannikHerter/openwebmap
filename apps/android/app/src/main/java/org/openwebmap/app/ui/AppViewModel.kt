@@ -4315,7 +4315,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val options = routing
         fun show(change: (AlongSearch) -> AlongSearch) = _ui.update {
             val along = it.along
-            if (along?.category != search.category || along?.text != search.text || it.route?.shape !== route.shape) it
+            if (along == null || along.category != search.category || along.text != search.text || it.route?.shape !== route.shape) it
             else it.copy(along = change(along))
         }
         alongJob = viewModelScope.launch {
@@ -4325,7 +4325,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 // (the phone's own router has no answer to this)
                 if (route.onPhone) return@launch
                 c.computeForServer(server) {
-                    findDetours(c.router, route, found.places, options) { more -> show { it.copy(detours = it.detours + more) } }
+                    findDetours(c.router, route, found.places, options) { id, seconds -> show { it.copy(detours = it.detours + (id to seconds)) } }
                 }
             } catch (e: CancellationException) {
                 throw e

@@ -36,7 +36,7 @@ private fun reachOf(mode: TravelMode) = when (mode) {
 
 /** Each place is a source and a target, beside the part's two ends. */
 private val MAX_PLACES = sqrt(MAX_MATRIX_PAIRS.toDouble()).toInt() - 1
-private const val AT_ONCE = 3
+private const val AT_ONCE = 2
 
 /** The chosen route is a slower one than the router's between the same points, not only timed a little differently. */
 private const val SLOWER_S = 180
@@ -68,8 +68,8 @@ private fun timeTo(route: Route, cum: DoubleArray, alongM: Double): Double {
     return time
 }
 
-/** Tells the seconds each stop (by its place's id) adds as they become known, null when the router has no way there. */
-suspend fun findDetours(router: Router, route: Route, places: List<AlongPlace>, options: RouteOptions, tell: (Map<String, Double?>) -> Unit) = coroutineScope {
+/** Tells the seconds each stop (by its place's id) adds as it becomes known, null when the router has no way there. */
+suspend fun findDetours(router: Router, route: Route, places: List<AlongPlace>, options: RouteOptions, tell: (String, Double?) -> Unit) = coroutineScope {
     val reach = reachOf(route.mode)
     val cum = cumulative(route.shape)
     val stopsM = route.maneuvers.filter { it.stop != null }.map { cum.getOrElse(it.beginShapeIndex) { 0.0 } }
@@ -80,28 +80,28 @@ suspend fun findDetours(router: Router, route: Route, places: List<AlongPlace>, 
             val last = group.last().alongM
             val from = max(max(first - reach.leadM, 0.0), stopsM.filter { it <= first }.maxOrNull() ?: 0.0)
             val to = min(min(last + reach.leadM, cum.last()), stopsM.filter { it > last }.minOrNull() ?: cum.last())
+            val (before, after) = listOf(from, to).map { pointAlong(route.shape, cum, it).point }
             val stops = group.map { it.place.lngLat }
-            val times = try {
-                slots.withPermit {
-                    router.travelTimes(
-                        listOf(pointAlong(route.shape, cum, from).point) + stops,
-                        stops + pointAlong(route.shape, cum, to).point,
-                        route.mode, options, live = route.departAt == null,
-                    )
+            val live = route.departAt == null
+            slots.withPermit {
+                val times = try {
+                    router.travelTimes(listOf(before) + stops, stops + after, route.mode, options, live)
+                } catch (_: ApiException) {
+                    emptyList()
                 }
-            } catch (_: ApiException) {
-                emptyList()
-            }
-            val quickest = times.firstOrNull()?.getOrNull(stops.size)
-            val chosen = timeTo(route, cum, to) - timeTo(route, cum, from)
-            val straight = if (quickest != null && chosen > quickest + SLOWER_S) chosen else quickest
-            tell(
-                group.withIndex().associate { (i, p) ->
+                val quickest = times.firstOrNull()?.getOrNull(stops.size)
+                val chosen = timeTo(route, cum, to) - timeTo(route, cum, from)
+                val straight = if (quickest == null || chosen > quickest + SLOWER_S) chosen else quickest
+                group.forEachIndexed { i, p ->
                     val there = times.firstOrNull()?.getOrNull(i)
                     val on = times.getOrNull(i + 1)?.getOrNull(stops.size)
-                    p.place.id to if (straight != null && there != null && on != null) max(0.0, there + on - straight) else null
-                },
-            )
+                    val through = if (there != null && on != null) there + on
+                    // (no answer at all: the router is down or busy, no reason to ask it more)
+                    else if (times.isEmpty()) null
+                    else router.tripTime(listOf(before, p.place.lngLat, after), route.mode, options, live)
+                    tell(p.place.id, through?.let { max(0.0, it - straight) })
+                }
+            }
         }
     }.awaitAll()
     Unit

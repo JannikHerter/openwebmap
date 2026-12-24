@@ -5,7 +5,7 @@ import { expect, test } from "vitest";
 import type { LngLat } from "../lib/geo.ts";
 import { type App, box, click, openApp, screen, waitFor, within } from "../test/app.tsx";
 import { bodyOf } from "../test/drive.ts";
-import { askedRouter, stopsOf, straightRoutes, straightTrip } from "../test/router.ts";
+import { askedRouter, noPath, stopsOf, straightRoutes, straightTrip } from "../test/router.ts";
 
 const START: LngLat = [13.413636, 52.521981];
 const END: LngLat = [13.369661, 52.524945];
@@ -57,7 +57,10 @@ const details = ({ $$ }: App) => $$(".along-list .result-address").map((row) => 
 test("a stop's row says how many minutes it costs, if the router knows", async () => {
   const app = await openApp(`${TRIP}&mode=auto`, {
     routes: {
-      ...straightRoutes(),
+      ...straightRoutes((asked) => {
+        const stops = stopsOf(asked);
+        return stops.length > 2 ? noPath() : { trip: straightTrip(stops) };
+      }),
       ...places("amenity:toilets"),
       // from the start and both places, to both places and the end: no way to the second
       "/api/route/sources_to_targets": {

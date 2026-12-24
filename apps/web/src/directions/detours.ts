@@ -6,6 +6,7 @@ import {
   type RouteOptions,
   type StreetMode,
   travelTimes,
+  tripTime,
 } from "./valhalla.ts";
 
 /**
@@ -24,7 +25,7 @@ const REACH: Record<StreetMode, { leadM: number; spanM: number }> = {
 };
 /** Each place is a source and a target, beside the part's two ends. */
 const MAX_PLACES = Math.floor(Math.sqrt(MAX_MATRIX_PAIRS)) - 1;
-const AT_ONCE = 3;
+const AT_ONCE = 2;
 /** The chosen route is a slower one than the router's between the same points, not only timed a
  * little differently. */
 const SLOWER_S = 180;
@@ -58,12 +59,12 @@ function timeTo({ maneuvers }: Line, cum: number[], alongM: number): number {
   return time;
 }
 
-/** Tells the seconds each stop adds as they become known, null when the router has no way there. */
+/** Tells the seconds each stop adds as it becomes known, null when the router has no way there. */
 export async function findDetours(
   route: Line,
   places: AlongPlace[],
   { mode, options, live }: { mode: StreetMode; options: RouteOptions; live: boolean },
-  tell: (detours: Array<[id: string, seconds: number | null]>) => void,
+  tell: (id: string, seconds: number | null) => void,
   signal: AbortSignal,
 ): Promise<void> {
   const { leadM, spanM } = REACH[mode];
@@ -91,14 +92,18 @@ export async function findDetours(
       if (signal.aborted) return;
       const quickest = times[0]?.[stops.length];
       const chosen = timeTo(route, cum, to) - timeTo(route, cum, from);
-      const straight = quickest != null && chosen > quickest + SLOWER_S ? chosen : quickest;
-      tell(
-        group.map(({ id }, i) => {
-          const [there, on] = [times[0]?.[i], times[i + 1]?.[stops.length]];
-          const known = straight != null && there != null && on != null;
-          return [id, known ? Math.max(0, there + on - straight) : null];
-        }),
-      );
+      const straight = quickest == null || chosen > quickest + SLOWER_S ? chosen : quickest;
+      for (const [i, { id, lngLat }] of group.entries()) {
+        const [there, on] = [times[0]?.[i], times[i + 1]?.[stops.length]];
+        let through = there != null && on != null ? there + on : null;
+        // (no answer at all: the router is down or busy, no reason to ask it more)
+        if (through === null && times.length)
+          through = await tripTime([before, lngLat, after], mode, options, live, signal).catch(
+            () => null,
+          );
+        if (signal.aborted) return;
+        tell(id, through === null ? null : Math.max(0, through - straight));
+      }
     }
   };
   await Promise.all(Array.from({ length: AT_ONCE }, work));

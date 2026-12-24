@@ -161,18 +161,19 @@ class AlongRouteTest {
         Maneuver(type = 1, instruction = "", stop = stop, lengthM = 0.0, timeS = timeS, beginShapeIndex = from, endShapeIndex = to)
 
     /** 1,000 s to each place and on from it, 1,500 s without one: what each place adds, and the ends asked for. */
-    private suspend fun detours(maneuvers: List<Maneuver>, vararg alongM: Double): Pair<List<Double?>, List<String>> {
-        val router = FakeHttp()
+    private suspend fun detours(
+        maneuvers: List<Maneuver>, vararg alongM: Double, missed: Int? = null, router: FakeHttp = FakeHttp(),
+    ): Pair<List<Double?>, List<String>> {
         router.on("/api/route/sources_to_targets") { r ->
             val (from, to) = listOf("sources", "targets").map { r.json[it]!!.jsonArray.size }
-            val rows = List(from) { i -> List(to) { j -> """{"time":${if (i == 0 && j == to - 1) 1500 else 1000}}""" } }
-            ok("""{"sources_to_targets":$rows}""")
+            fun time(i: Int, j: Int) = if (i == missed) null else if (i == 0 && j == to - 1) 1500 else 1000
+            ok("""{"sources_to_targets":${List(from) { i -> List(to) { j -> """{"time":${time(i, j)}}""" } }}}""")
         }
         val route = Route(id = "0", mode = TravelMode.CAR, shape = line, maneuvers = maneuvers, lengthM = 22_000.0, timeS = 1500.0)
         val known = mutableMapOf<String, Double?>()
-        findDetours(Router(router, { "en" }) { "" }, route, alongM.map(::at), RouteOptions()) { known += it }
+        findDetours(Router(router, { "en" }) { "" }, route, alongM.map(::at), RouteOptions()) { id, seconds -> known[id] = seconds }
         fun lat(p: kotlinx.serialization.json.JsonElement) = "%.2f".format(java.util.Locale.ROOT, p.jsonObject["lat"]!!.jsonPrimitive.double)
-        return known.values.toList() to router.requests.map { lat(it.json["sources"]!!.jsonArray.first()) + " - " + lat(it.json["targets"]!!.jsonArray.last()) }
+        return known.values.toList() to router.to("/api/route/sources_to_targets").map { lat(it.json["sources"]!!.jsonArray.first()) + " - " + lat(it.json["targets"]!!.jsonArray.last()) }
     }
 
     @Test
@@ -184,6 +185,15 @@ class AlongRouteTest {
         // compared with the chosen route where that is slower than the router's, not only timed differently
         assertEquals(listOf(100.0), detours(listOf(maneuver(0, 20, 1900.0)), 12_000.0).first)
         assertEquals(listOf(500.0), detours(listOf(maneuver(0, 20, 1600.0)), 12_000.0).first)
+    }
+
+    @Test
+    fun `a route is asked for where the matrix misses the way to a service area`() = runTest {
+        val router = FakeHttp()
+        router.on("/api/route/route") { ok("""{"trip":{"summary":{"time":2100,"length":30},"legs":[]}}""") }
+        val route = listOf(maneuver(0, 20, 1500.0))
+        assertEquals(listOf(600.0, 500.0), detours(route, 5_000.0, 6_000.0, missed = 1, router = router).first)
+        assertEquals(3, router.to("/api/route/route").single().json["locations"]!!.jsonArray.size)
     }
 
     @Test
