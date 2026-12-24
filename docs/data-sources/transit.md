@@ -934,18 +934,19 @@ one's page covers.
   ask for with every route.
 
 Measured on 2026-12-24 with openwebmap.org's MOTIS and Valhalla, on random trips on school days, in the
-holidays and on Sundays: 27 of 60 in Baden-Württemberg's countryside got at least one more trip, and 1 of 32
+holidays and on Sundays: 18 of 60 in Baden-Württemberg's countryside got at least one more trip, and 1 of 32
 within Berlin, Köln, Stuttgart and Amsterdam. What the first search finds stays, but trips at the end of a page
 that got too long move to the next one.
 
-What a plan costs, in MOTIS' own time (first search + longer walks) and Valhalla's:
+What a plan costs, in MOTIS' own time (first search, then those for longer walks, which run at once):
 
 | | MOTIS |
 |---|---|
-| Geisingen → Reutlingen (an on-call bus: two searches) | 24 + 26 + 49 ms |
-| within Köln | 35 + 44 ms |
-| within Berlin | 146 + 275 ms |
-| Geisingen → Berlin | 452 + 738 ms |
+| Geisingen → Reutlingen (an on-call bus: three searches) | 31, then 29, 33 and 38 ms |
+| within Köln | 29, then 66 ms |
+| within Berlin | 136, then 490 ms |
+| Berlin → Köln | 350, then 684 ms |
+| Geisingen → Berlin (on-call bus) | 429, then 1,004, 991 and 1,157 ms |
 
 A tree for 30 min on foot takes Valhalla 194 ms in the middle of Berlin (15 min: 61 ms), one for 45 min 6 ms
 in Geisingen. Three plans at most look for longer walks at once, the others wait: in a city each
