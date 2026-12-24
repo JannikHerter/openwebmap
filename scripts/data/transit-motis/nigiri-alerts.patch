@@ -1,5 +1,57 @@
+diff --git a/include/nigiri/rt/service_alert.h b/include/nigiri/rt/service_alert.h
+index 96dc7f3..2ebddea 100644
+--- a/include/nigiri/rt/service_alert.h
++++ b/include/nigiri/rt/service_alert.h
+@@ -1,5 +1,6 @@
+ #pragma once
+ 
++#include "nigiri/rt/run.h"
+ #include "nigiri/string_store.h"
+ #include "nigiri/timetable.h"
+ #include "nigiri/types.h"
+@@ -97,7 +98,7 @@ struct alerts {
+   hash_set<alert_idx_t> get_alerts(timetable const& tt,
+                                    source_idx_t const src,
+                                    trip_idx_t const t,
+-                                   rt_transport_idx_t const rt_t,
++                                   rt::run const& r,
+                                    location_idx_t const l,
+                                    bool const fuzzy_stop) const {
+     auto const route_id_idx = tt.trip_route_id_[t];
+@@ -118,8 +119,17 @@ struct alerts {
+ 
+     auto alerts = hash_set<alert_idx_t>{};
+ 
+-    if (rt_t != rt_transport_idx_t::invalid()) {
+-      for (auto const& a : rt_transport_[rt_t]) {
++    if (r.is_scheduled()) {
++      if (auto const it = transport_.find(r.t_); it != end(transport_)) {
++        for (auto const& a : it->second) {
++          if (matches_location(a.l_)) {
++            alerts.insert(a.alert_);
++          }
++        }
++      }
++    }
++    if (r.is_rt()) {
++      for (auto const& a : rt_transport_[r.rt_]) {
+         if (matches_location(a.l_)) {
+           alerts.insert(a.alert_);
+         }
+@@ -156,6 +166,11 @@ struct alerts {
+     return alerts;
+   }
+ 
++  // Alerts of scheduled runs, whether they have real-time data or not. (A
++  // real-time transport made for an alert would run even if the train is
++  // cancelled: the routing sees only the traffic days.)
++  hash_map<transport, std::vector<by_rt_transport>> transport_;
++  // Alerts of additional trips.
+   paged_vecvec<rt_transport_idx_t, by_rt_transport> rt_transport_;
+   vector_map<source_idx_t, paged_vecvec<route_id_idx_t, by_route_id>> route_id_;
+   paged_vecvec<provider_idx_t, by_agency> agency_;
 diff --git a/src/rt/gtfsrt_alert.cc b/src/rt/gtfsrt_alert.cc
-index 5d7615c..211ca3d 100644
+index 5d7615c..89a9d4c 100644
 --- a/src/rt/gtfsrt_alert.cc
 +++ b/src/rt/gtfsrt_alert.cc
 @@ -1,5 +1,6 @@
@@ -101,25 +153,37 @@ index 5d7615c..211ca3d 100644
  void handle_alert(date::sys_days const today,
                    timetable const& tt,
                    rt_timetable& rtt,
-@@ -109,6 +195,12 @@ void handle_alert(date::sys_days const today,
+@@ -109,6 +195,9 @@ void handle_alert(date::sys_days const today,
  
      if (x.has_trip()) {
        auto [r, trip] = gtfsrt_resolve_run(today, tt, &rtt, src, x.trip());
 +      if (!r.valid()) {
 +        r = resolve_by_id_start(tt, src, a, x.trip());
-+        if (r.valid()) {
-+          resolve_rt(rtt, r, x.trip().trip_id(), src);
-+        }
 +      }
        if (!r.valid()) {
          ++stats.alert_trip_not_found_;
          log(log_lvl::debug, "rt.gtfs.resolve.alert",
+@@ -116,10 +205,11 @@ void handle_alert(date::sys_days const today,
+             remove_nl(x.trip().DebugString()));
+         continue;
+       }
+-      if (!r.is_rt()) {
+-        r.rt_ = rtt.add_rt_transport(src, tt, r.t_);
++      if (r.is_scheduled()) {
++        alerts.transport_[r.t_].push_back({stop, alert_idx});
++      } else {
++        alerts.rt_transport_[r.rt_].push_back({stop, alert_idx});
+       }
+-      alerts.rt_transport_[r.rt_].push_back({stop, alert_idx});
+     } else if (x.has_route_id()) {  // 1) by route_id / direction_id -> stop_id
+       if (x.has_direction_id() && !x.has_route_id()) {
+         ++stats.alert_direction_without_route_;
 diff --git a/test/rt/alert_id_start_test.cc b/test/rt/alert_id_start_test.cc
 new file mode 100644
-index 0000000..a4f9aa0
+index 0000000..3dc88f6
 --- /dev/null
 +++ b/test/rt/alert_id_start_test.cc
-@@ -0,0 +1,205 @@
+@@ -0,0 +1,256 @@
 +#include "gtest/gtest.h"
 +
 +#include <optional>
@@ -130,6 +194,7 @@ index 0000000..a4f9aa0
 +#include "nigiri/loader/gtfs/load_timetable.h"
 +#include "nigiri/loader/init_finish.h"
 +#include "nigiri/rt/create_rt_timetable.h"
++#include "nigiri/rt/frun.h"
 +#include "nigiri/rt/gtfsrt_alert.h"
 +#include "nigiri/rt/gtfsrt_resolve_run.h"
 +#include "nigiri/rt/gtfsrt_update.h"
@@ -246,11 +311,10 @@ index 0000000..a4f9aa0
 +    handle_alert(kDay, tt_, rtt, source_idx_t{0}, "tag", a, stats);
 +
 +    auto deps = std::vector<unixtime_t>{};
-+    for (auto const& [t, rt_t] : rtt.static_trip_lookup_) {
-+      if (!rtt.alerts_.rt_transport_[rt_t].empty()) {
-+        deps.push_back(tt_.event_time(t, stop_idx_t{0U}, event_type::kDep));
-+      }
++    for (auto const& [t, _] : rtt.alerts_.transport_) {
++      deps.push_back(tt_.event_time(t, stop_idx_t{0U}, event_type::kDep));
 +    }
++    EXPECT_EQ(0U, rtt.n_rt_transports());
 +    EXPECT_EQ(deps.size(), stats.alert_total_resolve_success_);
 +    EXPECT_EQ(deps.empty() ? 1U : 0U, stats.alert_trip_not_found_);
 +    return deps;
@@ -324,4 +388,55 @@ index 0000000..a4f9aa0
 +            reached("OCESN75F1187_F:b", today, "20240903"));
 +  // the beginning of an id with a day isn't looked for
 +  EXPECT_EQ(runs{}, reached("OCESN75F", today, "20240902"));
++}
++
++// The feeds of cancellations and alerts come in any order.
++TEST_F(alert_id_start, cancelled_train_stays_cancelled) {
++  auto td = transit_realtime::TripDescriptor{};
++  td.set_trip_id("OCESN75F1187_F:a");
++
++  auto msg = transit_realtime::FeedMessage{};
++  msg.mutable_header()->set_gtfs_realtime_version("2.0");
++  msg.mutable_header()->set_timestamp(
++      static_cast<std::uint64_t>((kDay + 6h).time_since_epoch().count()));
++  auto* const e = msg.add_entity();
++  e->set_id("1");
++  *e->mutable_trip_update()->mutable_trip() = td;
++  e->mutable_trip_update()->mutable_trip()->set_schedule_relationship(
++      transit_realtime::TripDescriptor_ScheduleRelationship_CANCELED);
++
++  for (auto const id : {"OCESN75F", "OCESN75F1187_F:a"}) {
++    auto a = transit_realtime::Alert{};
++    a.add_informed_entity()->mutable_trip()->set_trip_id(id);
++    auto* const p = a.add_active_period();
++    p->set_start(
++        static_cast<std::uint64_t>((kDay + 5h).time_since_epoch().count()));
++    p->set_end(
++        static_cast<std::uint64_t>((kDay + 20h).time_since_epoch().count()));
++
++    for (auto const alert_first : {false, true}) {
++      auto rtt = rt::create_rt_timetable(tt_, kDay);
++      auto stats = statistics{.total_entities_ = 0, .feed_timestamp_ = {}};
++      if (alert_first) {
++        handle_alert(kDay, tt_, rtt, source_idx_t{0}, "tag", a, stats);
++      }
++      gtfsrt_update_msg(tt_, rtt, source_idx_t{0}, "tag", msg);
++      if (!alert_first) {
++        handle_alert(kDay, tt_, rtt, source_idx_t{0}, "tag", a, stats);
++      }
++
++      auto const fr = frun{
++          tt_, &rtt,
++          gtfsrt_resolve_run(kDay, tt_, &rtt, source_idx_t{0}, td).first};
++      ASSERT_TRUE(fr.valid());
++      EXPECT_TRUE(fr.is_cancelled());
++      // no transport that the routing could use
++      EXPECT_EQ(0U, rtt.n_rt_transports());
++      EXPECT_FALSE(rtt.is_transport_active(fr.t_.t_idx_, fr.t_.day_));
++      EXPECT_EQ(1U, rtt.alerts_
++                        .get_alerts(tt_, source_idx_t{0}, fr.trip_idx(), fr,
++                                    location_idx_t::invalid(), false)
++                        .size());
++    }
++  }
 +}
