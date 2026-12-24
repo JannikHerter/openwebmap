@@ -76,6 +76,18 @@ questions (`apps/ask`).
   each road's live and usual speed (`edge.speeds_non_faded`: `current_flow` / `no_flow`,
   `src/directions/routeTraffic.ts`); stretches below 75 % of the usual speed are drawn
   yellow, orange or red over the route line.
+- **Cut off by a closure** (web and Android): when a live closure shuts the only road of a
+  village, Valhalla either finds no path or moves the trip's end, without a word, to the nearest
+  road from which 50 junctions can be reached (`minimum_reachability`), perhaps kilometres away.
+  So when a drive misses its start, a stop or its destination by 500 m or more, the app asks
+  once more with `ignore_closures`. If that comes at least twice as near, the closure is why: the
+  route goes through it and says that there is no way round, as after "no path"
+  (`passesClosure`). Otherwise the route stays, without a note: the rest is a walk. Why 500 m: of
+  1,500 trips to random spots within 2 km of a real closure (2026-12-24), 167 ended 200 m or
+  more away and 21 ended 500 m or more away. Those that a closure had moved by 200 to 500 m
+  mostly had an open road about as near as the closed one, where the way through the closure
+  would be worse. Closures of a trip planned ahead (`exclude_locations`) don't move an end:
+  there the router says "no path".
 - **Walking directions** favour footways, sidewalks and tracks over walking along a road
   (the wheelchair profile keeps its own defaults). Where that isn't enough, both clients look at
   the roads of each walk they get (`trace_attributes`, `busyRoads` in `valhalla.ts`) for

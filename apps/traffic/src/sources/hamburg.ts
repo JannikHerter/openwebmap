@@ -158,6 +158,7 @@ export function parseHamburgFeatures(features: HamburgFeature[], now: number): C
       out.push({
         event,
         lines: active ? lines : [],
+        allLines: lines,
         rampOnly,
         oneWay,
         ...(active ? { closure: trust } : {}),

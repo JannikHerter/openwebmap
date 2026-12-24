@@ -41,7 +41,7 @@ import { fetchSources } from "../traffic/api.ts";
 import { causeLabel, eventTitle } from "../traffic/labels.ts";
 import { useRouteIncidents } from "../traffic/useRouteIncidents.ts";
 import { outsideTransitCoverage, partialTransitCoverage } from "../transit/coverage.ts";
-import { optionsQuery, planTransit } from "../transit/motis.ts";
+import { optionsQuery, planTransit, withWalk } from "../transit/motis.ts";
 import {
   RentalResults,
   TransitDateTime,
@@ -375,7 +375,7 @@ function RouteOptionsFields({ mode, options }: { mode: StreetMode; options: Rout
             checked={options.wheelchair}
             onChange={(e) => set({ wheelchair: e.target.checked })}
           />
-          {t("wheelchairRoute")}
+          {t("wheelchairAvoidSteps")}
         </label>
       ) : null}
       {speedApplies(mode, options) ? <SpeedField key={mode} mode={mode} options={options} /> : null}
@@ -850,7 +850,7 @@ function useModeTime(tab: TravelMode, { points, options, when, mode, currentS, a
     let time: Promise<number | null>;
     if (tab === "transit") {
       if (!transit) return;
-      time = planTransit(transit, signal).then((plan) => shortest(plan.itineraries) ?? null);
+      time = planTransit(transit, signal).then((plan) => shortest(withWalk(plan)) ?? null);
     } else {
       // The tab open now decides how much to ask for. Opening another one doesn't start over:
       // that would throw away seconds of searching.
@@ -1404,6 +1404,13 @@ export function DirectionsPanel() {
                 <p className="fact bad">
                   <Icon name="wheelchair" size={16} />
                   <span>{t("wheelchairSteps")}</span>
+                </p>
+              ) : null}
+              {/* the router knows steps, but no kerbs, widths or slopes (docs/accessibility.md) */}
+              {mode === "pedestrian" && options.wheelchair ? (
+                <p className="fact info">
+                  <Icon name="warning" size={16} />
+                  <span>{t("wheelchairUnchecked")}</span>
                 </p>
               ) : null}
               <WeatherWarnings points={warningPoints} />

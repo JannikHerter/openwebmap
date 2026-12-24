@@ -34,7 +34,7 @@ async function openBikeTrip(wait?: Promise<void>) {
       if (body.costing === "bicycle") {
         asked.rides.push(body);
         await wait;
-      } else if (body.costing === "auto" && body.alternates) asked.drives++;
+      } else if (body.alternates && !body.costing_options.auto?.ignore_closures) asked.drives++;
       return { trip, alternates: [{ trip }] };
     },
   };
