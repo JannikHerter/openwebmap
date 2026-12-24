@@ -232,7 +232,7 @@ fn compare_histories(seeds: std::ops::Range<u64>, map: bool) {
             }
             // in parts, as `follow::take` takes a long list
             let part = 1 + random.below(20) as usize;
-            let mut take = |store: &mut Store| {
+            let mut take = |store: &mut Store, memory: usize| {
                 let mut touched = BTreeSet::new();
                 for part in changes.chunks(part) {
                     let delta = apply(store, part.to_vec()).unwrap();
@@ -240,9 +240,10 @@ fn compare_histories(seeds: std::ops::Range<u64>, map: bool) {
                     if map {
                         touched.append(&mut tiles::touched(store, &delta).unwrap());
                     }
+                    store.kv.relieve(memory).unwrap();
                 }
                 if map {
-                    let result = tiles::update(store, None, touched, MIN_ZOOM).unwrap();
+                    let result = tiles::update(store, None, touched, MIN_ZOOM, memory).unwrap();
                     drawn += result.tiles;
                     changed += result.changed;
                 }
@@ -250,15 +251,15 @@ fn compare_histories(seeds: std::ops::Range<u64>, map: bool) {
             if !map {
                 // it stops before the commit: nothing of it is there, and it can be taken again
                 let was = store.kv.keys();
-                take(&mut store);
+                take(&mut store, LITTLE);
                 store = Store::open(&at).unwrap();
                 assert!(store.kv.keys() == was, "seed {seed}, step {step}: half a change is there");
             }
-            take(&mut store);
+            take(&mut store, if step % 2 == 0 { LITTLE } else { usize::MAX });
             store.kv.commit().unwrap();
             if !map {
                 // the same changes a second time are none
-                take(&mut store);
+                take(&mut store, usize::MAX);
                 let written = store.kv.commit().unwrap().0;
                 assert_eq!(written, 0, "seed {seed}, step {step}: taken twice");
             }
@@ -298,7 +299,7 @@ fn compare_states(name: &str, old: &[Object], new: &[Object]) {
         let delta = apply(&mut store, objects.iter().cloned().map(Change::Set).collect()).unwrap();
         places::update(&mut store, &delta).unwrap();
         let touched = tiles::touched(&mut store, &delta).unwrap();
-        tiles::update(&mut store, None, touched, MIN_ZOOM).unwrap();
+        tiles::update(&mut store, None, touched, MIN_ZOOM, usize::MAX).unwrap();
         store.kv.commit().unwrap();
     }
     let state = old.iter().chain(new).map(|o| (o.id(), o.clone())).collect();

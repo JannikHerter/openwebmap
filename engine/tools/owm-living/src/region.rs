@@ -73,6 +73,11 @@ impl Region {
     }
 }
 
+/// So many blocks of the store are kept decoded, of the indexes and of the objects. An hour of Germany reads up to
+/// 19,000 of the indexes' blocks, a day ten times as many.
+const MOST_INDEXES: usize = 20_000;
+const MOST_CELLS: usize = 2_000;
+
 /// What several change files, one after the other, mean for a region's store. It gives the same as a store that
 /// takes them one by one.
 pub struct Picked<'a> {
@@ -80,6 +85,7 @@ pub struct Picked<'a> {
     region: &'a Region,
     /// Of each object the last change.
     changes: BTreeMap<ObjId, Change>,
+    /// Read from the store, which stays as it is: they can go at any time.
     indexes: HashMap<(Section, u64), Index>,
     cells: HashMap<u64, Objects>,
 }
@@ -184,6 +190,9 @@ impl<'a> Picked<'a> {
         }
         for cell in self.list(Section::NodeCells, node)? {
             if !self.cells.contains_key(&cell) {
+                if self.cells.len() >= MOST_CELLS {
+                    self.cells.clear();
+                }
                 self.cells.insert(cell, self.store.objects(crate::cell::Cell(cell))?);
             }
             let objects = &self.cells[&cell];
@@ -198,6 +207,9 @@ impl<'a> Picked<'a> {
     fn list(&mut self, section: Section, id: i64) -> io::Result<Vec<u64>> {
         let block = (section, (id / INDEX_IDS) as u64);
         if !self.indexes.contains_key(&block) {
+            if self.indexes.len() >= MOST_INDEXES {
+                self.indexes.clear();
+            }
             self.indexes.insert(block, self.store.index(section, block.1)?);
         }
         Ok(self.indexes[&block].get(&id).cloned().unwrap_or_default())

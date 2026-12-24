@@ -79,6 +79,9 @@ impl std::fmt::Display for Taken {
 /// ten thousand. What comes out is the same.
 const PART: usize = 10_000;
 
+/// Blocks of about so many bytes wait for the commit in memory, more are written before it.
+const WAITING: usize = 256 << 20;
+
 /// Takes changes into a store and everything that is made from it, all or nothing.
 pub fn take(
     store: &mut Store,
@@ -97,9 +100,10 @@ pub fn take(
         if first_zoom.is_some() {
             touched.append(&mut tiles::touched(store, &delta)?);
         }
+        store.kv.relieve(WAITING)?;
     }
     if let Some(first_zoom) = first_zoom {
-        let drawn = tiles::update(store, base, touched, first_zoom)?;
+        let drawn = tiles::update(store, base, touched, first_zoom, WAITING)?;
         (taken.tiles_drawn, taken.tiles_changed) = (drawn.tiles, drawn.changed);
     }
     store.kv.sequence = sequence;

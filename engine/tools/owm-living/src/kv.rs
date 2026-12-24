@@ -96,6 +96,8 @@ pub struct Kv {
     changed: BTreeMap<Key, Option<Arc<[u8]>>>,
     /// Bytes in there.
     waiting: usize,
+    /// Blocks and bytes in packs since the last commit.
+    written: (usize, u64),
     next: u64,
     /// The change file the data includes.
     pub sequence: u64,
@@ -153,6 +155,7 @@ impl Kv {
             packs: Vec::new(),
             changed: BTreeMap::new(),
             waiting: 0,
+            written: (0, 0),
             next: 1,
             sequence: 0,
             tiles: None,
@@ -253,14 +256,14 @@ impl Kv {
 
     /// Writes what changed. Gives the number of blocks and bytes.
     pub fn commit(&mut self) -> io::Result<(usize, u64)> {
-        let written = self.write_changed()?;
+        self.write_changed()?;
         self.merge_small()?;
         self.write_manifest()?;
-        Ok(written)
+        Ok(std::mem::take(&mut self.written))
     }
 
-    /// For a build, whose blocks don't fit into memory: writes what changed if it is more than `most` bytes. It is in
-    /// the store with the next commit, and without one it is gone.
+    /// For a build or a long list of changes, whose blocks don't fit into memory: writes what changed if it is more
+    /// than `most` bytes. It is in the store with the next commit, and without one it is gone.
     pub fn relieve(&mut self, most: usize) -> io::Result<()> {
         if self.waiting > most {
             self.write_changed()?;
@@ -273,12 +276,12 @@ impl Kv {
         &self.dir
     }
 
-    fn write_changed(&mut self) -> io::Result<(usize, u64)> {
+    fn write_changed(&mut self) -> io::Result<()> {
         self.lock()?;
         let changed = std::mem::take(&mut self.changed);
         self.waiting = 0;
         if changed.is_empty() && !self.packs.is_empty() {
-            return Ok((0, 0));
+            return Ok(());
         }
         let mut writer = PackWriter::create(&self.dir, &mut self.next)?;
         // the first pack hides nothing: a removed block needs no mark
@@ -286,9 +289,9 @@ impl Kv {
             writer.add(*key, data.as_deref().unwrap_or(&[]))?;
         }
         let (pack, size) = writer.finish(&self.dir)?;
-        let written = (pack.blocks.len(), size);
+        self.written = (self.written.0 + pack.blocks.len(), self.written.1 + size);
         self.packs.push(pack);
-        Ok(written)
+        Ok(())
     }
 
     /// Another store with the same content, which goes its own way from here on. The packs are shared (hard links):
