@@ -81,9 +81,13 @@ round, a train cancelled after its alert was read was still offered. The patch k
 for all GTFS-RT feeds, and makes no copy (VDV AUS and SIRI, which we have none of, still do). `motis.patch` is the one line of MOTIS that asks for it. Tests: `alert_id_start.*`.
 
 The same happened without an alert, when a train had a real-time copy from a delay and was then cancelled in the same round, by the same
-feed or another one: `cancel_run` only set a flag on the copy, which the search doesn't read. `nigiri-rt.patch` closes the copy's
-stops too, as nigiri does with a skipped stop. Boards still list the train as cancelled. Should another feed report a delay for it after that, in the same round, it
-stays out of the trips. Tests: `cancel_after_delay.*` (two of its three fail without the change).
+feed or another one: `cancel_run` only set a flag on the copy, which the search doesn't read. `nigiri-rt.patch` closes the trip's stops in
+the copy too, as nigiri does with a skipped stop. Boards still list the train as cancelled. Other trips of the same block (`block_id`: one
+stays seated) share the copy and are still offered. (The flag is the whole copy's,
+so boards show them as cancelled until they get an update of their own, as before the patch.) A cancellation without a copy takes the whole block out, as nigiri does it.
+If a feed reports on the train again after that, in the same round, the last message counts: the stops it names are open again (one alone isn't enough
+for a train), and a train without a copy gets a new one with all its stops. Tests:
+`cancel_after_delay.*`.
 
 ## Memory patches
 

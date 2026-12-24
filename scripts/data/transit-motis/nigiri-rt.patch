@@ -47,7 +47,7 @@ index bd61f05d..dbff399e 100644
  
    // Location -> RT transports that stop at this location
 diff --git a/src/routing/gpu/raptor.cu b/src/routing/gpu/raptor.cu
-index e5ba8958..5f7e4c94 100644
+index a71be0fb..88a3f74f 100644
 --- a/src/routing/gpu/raptor.cu
 +++ b/src/routing/gpu/raptor.cu
 @@ -216,6 +216,15 @@ struct gpu_rt_timetable::impl {
@@ -89,7 +89,7 @@ index 9f8fb10b..1ff990c9 100644
    rtt.base_day_idx_ = tt.day_idx(rtt.base_day_);
    // resize for later memory accesses
 diff --git a/src/rt/rt_timetable.cc b/src/rt/rt_timetable.cc
-index 05b5b963..2e05ee8a 100644
+index 05b5b963..919a5e1a 100644
 --- a/src/rt/rt_timetable.cc
 +++ b/src/rt/rt_timetable.cc
 @@ -30,7 +30,7 @@ rt_transport_idx_t rt_timetable::add_rt_transport(
@@ -101,14 +101,25 @@ index 05b5b963..2e05ee8a 100644
    } else {
      auto const rt_add_idx =
          rt_add_trip_id_idx_t{additional_trips_.at(src).transports_.size()};
-@@ -330,11 +330,16 @@ void rt_timetable::update_lbs(timetable const& tt) {
+@@ -330,11 +330,27 @@ void rt_timetable::update_lbs(timetable const& tt) {
  void rt_timetable::cancel_run(rt::run const& r) {
    if (r.is_rt()) {
      rt_transport_is_cancelled_.set(to_idx(r.rt_), true);
++
 +    // The search doesn't look at the flag, only at where one can get on and
-+    // off: as with a train that skips all its stops.
-+    for (auto& s : rt_transport_location_seq_[r.rt_]) {
-+      s = stop{stop{s}.location_idx(), false, false, false, false}.value();
++    // off: close the trip's stops, as with a train that skips them all. Other
++    // trips of its block share the copy: where it meets one, only its own side.
++    auto seq = rt_transport_location_seq_[r.rt_];
++    auto const n = static_cast<stop_idx_t>(seq.size());
++    auto const to = std::min(r.stop_range_.to_, n);
++    for (auto i = r.stop_range_.from_; i < to; ++i) {
++      auto const s = stop{seq[i]};
++      auto const in = i + 1U == to && to != n;
++      auto const out = i == r.stop_range_.from_ && i != 0U;
++      seq[i] = stop{s.location_idx(), in && s.in_allowed(),
++                    out && s.out_allowed(), in && s.in_allowed_wheelchair(),
++                    out && s.out_allowed_wheelchair()}
++                   .value();
 +    }
    }
    if (r.is_scheduled()) {
@@ -121,10 +132,10 @@ index 05b5b963..2e05ee8a 100644
        dispatch_stop_change(r, i, event_type::kArr, std::nullopt, false);
 diff --git a/test/rt/cancel_after_delay_test.cc b/test/rt/cancel_after_delay_test.cc
 new file mode 100644
-index 00000000..cd326878
+index 00000000..8200c088
 --- /dev/null
 +++ b/test/rt/cancel_after_delay_test.cc
-@@ -0,0 +1,135 @@
+@@ -0,0 +1,202 @@
 +#include "gtest/gtest.h"
 +
 +#include "nigiri/loader/gtfs/load_timetable.h"
@@ -148,7 +159,8 @@ index 00000000..cd326878
 +
 +constexpr auto const kDay = date::sys_days{2024_y / September / 2};
 +
-+// One train, 10:00 to 12:00, in UTC.
++// One train T, 10:00 to 12:00, and one that is two trips: B1 from S3 to S4, then
++// B2 to S5. In UTC.
 +mem_dir feed() {
 +  return mem_dir::read(R"__(
 +# agency.txt
@@ -167,15 +179,24 @@ index 00000000..cd326878
 +stop_id,stop_name,stop_lat,stop_lon
 +S1,Stop 1,48.0,7.0
 +S2,Stop 2,49.0,7.0
++S3,Stop 3,50.0,7.0
++S4,Stop 4,51.0,7.0
++S5,Stop 5,52.0,7.0
 +
 +# trips.txt
-+route_id,service_id,trip_id
-+R,A,T
++route_id,service_id,trip_id,block_id
++R,A,T,
++R,A,B1,B
++R,A,B2,B
 +
 +# stop_times.txt
 +trip_id,arrival_time,departure_time,stop_id,stop_sequence
 +T,10:00:00,10:00:00,S1,1
 +T,12:00:00,12:00:00,S2,2
++B1,10:00:00,10:00:00,S3,1
++B1,11:00:00,11:00:00,S4,2
++B2,11:00:00,11:05:00,S4,1
++B2,12:00:00,12:00:00,S5,2
 +)__");
 +}
 +
@@ -188,19 +209,20 @@ index 00000000..cd326878
 +    rtt_ = rt::create_rt_timetable(tt_, kDay);
 +  }
 +
-+  static transit_realtime::FeedMessage delayed() {
-+    return test::to_feed_msg({{.trip_id_ = "T",
++  static transit_realtime::FeedMessage delayed(std::string const& trip = "T") {
++    return test::to_feed_msg({{.trip_id_ = trip,
 +                               .delays_ = {{.seq_ = 1U,
 +                                            .ev_type_ = event_type::kDep,
 +                                            .delay_minutes_ = 5}}}},
 +                             kDay + 6h);
 +  }
 +
-+  static void add_cancelled(transit_realtime::FeedMessage& msg) {
++  static void add_cancelled(transit_realtime::FeedMessage& msg,
++                            std::string const& trip = "T") {
 +    auto* const e = msg.add_entity();
-+    e->set_id("cancelled");
++    e->set_id("cancelled " + trip);
 +    auto* const td = e->mutable_trip_update()->mutable_trip();
-+    td->set_trip_id("T");
++    td->set_trip_id(trip);
 +    td->set_schedule_relationship(
 +        transit_realtime::TripDescriptor_ScheduleRelationship_CANCELED);
 +  }
@@ -209,13 +231,22 @@ index 00000000..cd326878
 +    gtfsrt_update_msg(tt_, rtt_, source_idx_t{0}, "tag", msg);
 +  }
 +
-+  std::size_t n_offered(direction const dir) {
++  std::size_t n_offered(direction const dir,
++                        std::string_view const from = "S1",
++                        std::string_view const to = "S2") {
 +    return (dir == direction::kForward
-+                ? test::raptor_search(tt_, &rtt_, "S1", "S2",
++                ? test::raptor_search(tt_, &rtt_, from, to,
 +                                      "2024-09-02 09:30 UTC", dir)
-+                : test::raptor_search(tt_, &rtt_, "S2", "S1",
++                : test::raptor_search(tt_, &rtt_, to, from,
 +                                      "2024-09-02 12:30 UTC", dir))
 +        .size();
++  }
++
++  void expect_offered(std::size_t const n,
++                      std::string_view const from,
++                      std::string_view const to) {
++    EXPECT_EQ(n, n_offered(direction::kForward, from, to)) << from << to;
++    EXPECT_EQ(n, n_offered(direction::kBackward, from, to)) << from << to;
 +  }
 +
 +  void expect_gone() {
@@ -260,6 +291,53 @@ index 00000000..cd326878
 +  update(msg);
 +  expect_gone();
 +}
++
++TEST_F(cancel_after_delay, other_trip_of_the_block_runs) {
++  auto msg = delayed("B2");
++  update(msg);
++  expect_offered(1U, "S3", "S4");
++  expect_offered(1U, "S3", "S5");
++  expect_offered(1U, "S4", "S5");
++
++  add_cancelled(msg, "B1");
++  update(msg);
++  EXPECT_EQ(1U, rtt_.n_rt_transports());
++  expect_offered(0U, "S3", "S4");
++  expect_offered(0U, "S3", "S5");
++  expect_offered(1U, "S4", "S5");
++
++  add_cancelled(msg, "B2");
++  update(msg);
++  expect_offered(0U, "S4", "S5");
++}
++
++TEST_F(cancel_after_delay, first_trip_of_the_block_runs) {
++  auto msg = delayed("B1");
++  add_cancelled(msg, "B2");
++  update(msg);
++  expect_offered(1U, "S3", "S4");
++  expect_offered(0U, "S3", "S5");
++  expect_offered(0U, "S4", "S5");
++}
++
++// The last message counts, for the stops it names.
++TEST_F(cancel_after_delay, updated_again) {
++  auto msg = delayed();
++  add_cancelled(msg);
++  update(msg);
++  update(delayed());
++  expect_gone();
++
++  update(test::to_feed_msg({{.trip_id_ = "T",
++                             .delays_ = {{.seq_ = 1U,
++                                          .ev_type_ = event_type::kDep,
++                                          .delay_minutes_ = 5},
++                                         {.seq_ = 2U,
++                                          .ev_type_ = event_type::kArr,
++                                          .delay_minutes_ = 5}}}},
++                           kDay + 6h));
++  expect_offered(1U, "S1", "S2");
++}
 diff --git a/test/rt/gtfsrt_resolve_trip_test.cc b/test/rt/gtfsrt_resolve_trip_test.cc
 index a3f461b8..2855693d 100644
 --- a/test/rt/gtfsrt_resolve_trip_test.cc
@@ -273,3 +351,37 @@ index a3f461b8..2855693d 100644
    rtt.base_day_ = date::sys_days{2019_y / May / 3};
    rtt.base_day_idx_ = tt.day_idx(rtt.base_day_);
    rtt.location_rt_transports_[location_idx_t{tt.n_locations() - 1U}];
+diff --git a/test/rt/rt_traffic_days_test.cc b/test/rt/rt_traffic_days_test.cc
+new file mode 100644
+index 00000000..47203d73
+--- /dev/null
++++ b/test/rt/rt_traffic_days_test.cc
+@@ -0,0 +1,28 @@
++#include "gtest/gtest.h"
++
++#include "nigiri/rt/rt_timetable.h"
++
++using namespace nigiri;
++
++TEST(rt, traffic_days_store_only_changes) {
++  auto s = vector_map<transport_idx_t, bitfield_idx_t>{};
++  for (auto i = 0U; i != 100U; ++i) {
++    s.push_back(bitfield_idx_t{i / 2U});
++  }
++
++  auto days = rt_traffic_days{};
++  days.init(s);
++  days.set(transport_idx_t{7U}, bitfield_idx_t{1000U});
++  days.set(transport_idx_t{99U}, bitfield_idx_t{1001U});
++  days.set(transport_idx_t{7U}, bitfield_idx_t{1002U});
++
++  auto const copy = days;  // incremental updates start with a copy
++  days.set(transport_idx_t{8U}, bitfield_idx_t{1003U});
++
++  EXPECT_EQ(2U, copy.changes_.size());
++  for (auto i = 0U; i != 100U; ++i) {
++    auto const t = transport_idx_t{i};
++    EXPECT_EQ(i == 7U ? 1002U : i == 99U ? 1001U : i / 2U, to_idx(copy[t]));
++  }
++  EXPECT_EQ(1003U, to_idx(days[transport_idx_t{8U}]));
++}
