@@ -68,6 +68,8 @@ if (
   const inputs = [
     ...common,
     "apps/web/public",
+    // terrain-credits.ts writes its table
+    "docs/data-sources/terrain.md",
     "apps/android/app/src/main/java/org/openwebmap/app/core/geo/RegionData.kt",
     "apps/places/src/sources.ts",
     "apps/android/app/src/main/res",
