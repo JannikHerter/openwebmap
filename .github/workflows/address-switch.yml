@@ -1,0 +1,66 @@
+name: Trial - search built from our own records with the data scripts
+# The data scripts from end to end, twice: the search index from the downloaded dumps as today, and with
+# GEOCODER_RECORDS=own from the records we make out of the extract. Both answer the same questions.
+# To run it: change `asked` below, or start an old run again. Whole countries only between 23:00 and 7:00.
+on:
+  push:
+    branches: [t3/address-reference]
+    paths: [.github/workflows/address-switch.yml]
+permissions:
+  contents: read
+env:
+  asked: 1
+  REGION_COUNTRIES: lu
+  OSM_DATE: 261219
+  FILES: luxembourg
+  HEALTH_QUERY: Luxembourg
+  HEALTH_REVERSE: lat=49.61&lon=6.13
+  RECORDS_MEMORY: 12g
+  GEOCODER_ADDRESSES: ""
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 1, minutes: 60 }
+  switch:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Room
+        run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup; df -h /
+      - uses: actions/checkout@v7
+        with:
+          ref: t3/own-addresses-switch
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Today's way
+        run: |
+          mkdir -p out; git rev-parse --short HEAD | tee out/version.txt
+          scripts/data/download.sh osm; scripts/data/download.sh photon
+          scripts/data/import-geocoder.sh; mv data/geocoder data/geocoder-dump
+      - name: Our own records
+        env:
+          GEOCODER_RECORDS: own
+        run: |
+          set -o pipefail
+          mkdir -p data/geocoder; cp -r data/geocoder-dump/index data/geocoder/index
+          /usr/bin/time -f "%E with the image" scripts/data/build-search-records.sh 2>&1 | tee out/records.txt
+          ls -la data/records; df -h /
+          scripts/data/import-geocoder.sh 2>&1 | tail -20 | tee out/import.txt
+      - name: The same questions to both
+        run: |
+          serve() { docker run -d --name "$1" --user "$(id -u):$(id -g)" -p "127.0.0.1:$2:2322" -v "$PWD/data/$3:/data:ro" openwebmap/geocoder:local serve --index /data/index --listen 0.0.0.0:2322; }
+          serve dump 2401 geocoder-dump; serve ours 2402 geocoder
+          for p in 2401 2402; do curl -fsS --retry 30 --retry-delay 1 --retry-all-errors "http://127.0.0.1:$p/status"; echo; done
+          node apps/geocoder/eval/gen-europe.ts --dumps data/photon --files "$FILES" --n 100 --out out/queries.jsonl | tail -5
+          node apps/geocoder/eval/run.ts --queries out/queries.jsonl --engine dump=http://127.0.0.1:2401 --engine ours=http://127.0.0.1:2402 --out out/report.json | tee out/table.txt
+          { echo '```'; cat out/version.txt out/records.txt out/table.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: address-switch
+          path: out/
+          retention-days: 30
