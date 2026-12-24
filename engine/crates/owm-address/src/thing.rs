@@ -1,7 +1,7 @@
 //! What goes in: OSM objects with their tags and shape.
 //!
 //! The format as text is one JSON object per line, for programs that aren't written in Rust and for looking at it:
-//! `{"id":"W123","tags":{"highway":"residential","name":"Rue X"},"line":[[x,y],…]}`, with `at` for a point and `rings`
+//! `{"id":"W123","tags":{"highway":"residential","name":"Rue X"},"lines":[[[x,y],…],…]}`, `at` for a point and `rings`
 //! for an area (outer rings counter-clockwise or not, holes among them: a point is inside if it is in an odd number).
 
 use crate::geo::Spot;
@@ -30,7 +30,8 @@ pub struct Tags(Vec<(Box<str>, Box<str>)>);
 
 impl Tags {
     pub fn new<'a>(tags: impl IntoIterator<Item = (&'a str, &'a str)>) -> Tags {
-        let mut tags: Vec<(Box<str>, Box<str>)> = tags.into_iter().map(|(k, v)| (k.into(), v.into())).collect();
+        let mut tags: Vec<(Box<str>, Box<str>)> =
+            tags.into_iter().map(|(k, v)| (k.into(), v.into())).collect();
         tags.sort();
         tags.dedup_by(|b, a| a.0 == b.0);
         Tags(tags)
@@ -54,7 +55,8 @@ impl Tags {
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Shape {
     Point(Spot),
-    Line(Vec<Spot>),
+    /// One line, or several: a relation, or an area that isn't closed.
+    Lines(Vec<Vec<Spot>>),
     /// Closed rings (the last corner is the first again), outer ones and holes in any order.
     Area(Vec<Vec<Spot>>),
 }
@@ -64,6 +66,23 @@ pub struct Thing {
     pub id: Id,
     pub tags: Tags,
     pub shape: Shape,
+}
+
+impl Thing {
+    /// A way whose last node is its first can be an area or a line that comes back: a roundabout, a circular path
+    /// (https://wiki.openstreetmap.org/wiki/Area#Tags_implying_area_status). Turns the latter into lines.
+    pub fn settle(mut self) -> Thing {
+        let line = |keys: &[&str]| keys.iter().any(|k| self.tags.get(k).is_some());
+        let line = match self.tags.get("area") {
+            Some("yes") => false,
+            Some("no") => true,
+            _ => line(&["highway", "barrier", "railway", "waterway"]) && !line(&["building"]),
+        };
+        if let (Shape::Area(rings), true, Id::Way(_)) = (&mut self.shape, line, self.id) {
+            self.shape = Shape::Lines(std::mem::take(rings));
+        }
+        self
+    }
 }
 
 /// What a relation says about its members, when it isn't an area: `associatedStreet` and `street`.
@@ -95,8 +114,18 @@ impl Use {
 
 /// The keys an object states its own address with (https://wiki.openstreetmap.org/wiki/Key:addr:*).
 const ADDRESS: [&str; 13] = [
-    "addr:housenumber", "addr:street", "addr:place", "addr:city", "addr:postcode", "addr:suburb", "addr:village",
-    "addr:hamlet", "addr:district", "addr:municipality", "addr:conscriptionnumber", "addr:streetnumber",
+    "addr:housenumber",
+    "addr:street",
+    "addr:place",
+    "addr:city",
+    "addr:postcode",
+    "addr:suburb",
+    "addr:village",
+    "addr:hamlet",
+    "addr:district",
+    "addr:municipality",
+    "addr:conscriptionnumber",
+    "addr:streetnumber",
     "addr:housename",
 ];
 

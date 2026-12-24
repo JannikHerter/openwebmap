@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, HashMap};
 use std::fs::File;
-use std::io::{self, BufRead, BufReader};
+use std::io::{self, BufRead, BufReader, BufWriter, Write};
 use std::path::Path;
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -17,6 +17,8 @@ const USAGE: &str = "address-lab: addresses for an OSM extract, and how good the
 
   score <register.tsv> <dump.jsonl>            Photon's dump against a register
   compare <register.tsv> <store> <country> <dump.jsonl>   our rules and the dump on the same objects
+  fit <register.tsv> <store> <country> <dump.jsonl> <rule=value,value,…>…
+                                               one rule changed at a time: how often are we right?
   roads <store>                                which kinds of road houses name as their street
   misses <register.tsv> <store> <country> <dump.jsonl> <field> <sort>
                                                where we are wrong (never from the held-back third)";
@@ -27,9 +29,12 @@ fn main() -> ExitCode {
     let result = match args[..] {
         ["score", register, dump] => score(register, dump),
         ["roads", store] => roads(store),
-        ["compare", register, store, country, dump] => compare(register, store, country, dump, None),
-        ["misses", register, store, country, dump, field, sort] => {
-            compare(register, store, country, dump, Some((field, sort)))
+        ["fit", register, store, country, dump, ref rules @ ..] => fit(register, store, country, dump, rules),
+        ["compare", register, store, country, dump] => {
+            compare(register, store, country, dump, "/dev/null", &[])
+        }
+        ["compare", register, store, country, dump, misses, ref rules @ ..] => {
+            compare(register, store, country, dump, misses, rules)
         }
         _ => {
             eprintln!("{USAGE}");
@@ -92,7 +97,9 @@ fn roads(store: &str) -> io::Result<()> {
 /// A row in one line, for reading.
 fn line(row: &Row) -> String {
     let mut out = format!("pc={}", row.postcode.as_deref().unwrap_or(""));
-    for (name, values) in FIELDS.iter().zip(&row.parts).filter(|(n, v)| !v.is_empty() && !["county", "state"].contains(n)) {
+    for (name, values) in
+        FIELDS.iter().zip(&row.parts).filter(|(n, v)| !v.is_empty() && !["county", "state"].contains(n))
+    {
         let mut values = values.clone();
         values.sort();
         values.dedup();
@@ -101,29 +108,93 @@ fn line(row: &Row) -> String {
     out
 }
 
-/// Asks our rules about every object of the dump the register knows something about, and scores both.
-fn compare(register: &str, store: &str, country: &str, dump: &str, show: Option<(&str, &str)>) -> io::Result<()> {
-    let start = Instant::now();
+struct Case {
+    register: Register,
+    /// What the dump says about the objects the register knows something about.
+    rows: BTreeMap<Id, Row>,
+    things: Vec<Thing>,
+    evidence: Evidence,
+}
+
+fn load(register: &str, store: &str, dump: &str) -> io::Result<Case> {
     let register = Register::read(open(register)?)?;
     let mut rows: BTreeMap<Id, Row> = BTreeMap::new();
-    let mut wanted = BTreeMap::new();
     row::read_dump(open(dump)?, |row, _| {
-        let witnesses = register.witnesses(&row).len();
-        if let (true, Some(id)) = (witnesses > 0, id(&row.id)) {
-            wanted.insert(id, witnesses);
+        if let (false, Some(id)) = (register.witnesses(&row).is_empty(), id(&row.id)) {
             rows.insert(id, row);
         }
     })?;
-    eprintln!("{} rows to judge, {:.1} s", rows.len(), start.elapsed().as_secs_f64());
     let (things, groups) = osm::read(Path::new(store), |id, t| uses(t).any() || rows.contains_key(&id))?;
     let evidence = Evidence::new(&things, &groups);
-    eprintln!("evidence, {:.1} s", start.elapsed().as_secs_f64());
+    Ok(Case { register, rows, things, evidence })
+}
+
+fn change(rules: &mut Rules, rule: &str) -> io::Result<()> {
+    let (name, value) =
+        rule.split_once('=').ok_or_else(|| io::Error::other(format!("no value in {rule}")))?;
+    let value: f64 = value.parse().map_err(io::Error::other)?;
+    match name {
+        "asked" => rules.asked = value as usize,
+        "road_weight" => rules.road_weight = value,
+        "path_farther" => rules.path_farther = value,
+        "inside_share" => rules.inside_share = value,
+        _ => return Err(io::Error::other(format!("no rule {name}"))),
+    }
+    Ok(())
+}
+
+fn fit(register: &str, store: &str, country: &str, dump: &str, set: &[&str]) -> io::Result<()> {
+    let Case { register, rows, things, evidence } = load(register, store, dump)?;
     let by_id: HashMap<Id, &Thing> = things.iter().map(|t| (t.id, t)).collect();
-    let rules = Rules::default();
+    // houses mostly say themselves where they are: a tenth of them is plenty
+    let few = |n: usize, row: &Row| !held_back(row.at) && (row.sort != Sort::House || n.is_multiple_of(10));
+    let list: Vec<(&Id, &Row)> = rows.iter().enumerate().filter(|(n, r)| few(*n, r.1)).map(|r| r.1).collect();
+    let mut settings = vec!["asked=5".to_string()];
+    for rule in set {
+        let (name, values) = rule.split_once('=').unwrap_or((rule, ""));
+        settings.extend(values.split(',').map(|v| format!("{name}={v}")));
+    }
+    for setting in settings {
+        let mut rules = Rules::default();
+        change(&mut rules, &setting)?;
+        let judged = in_parallel(&list, |(id, theirs)| {
+            let answer = evidence.ask(&rules, by_id.get(id)?, country)?;
+            let ours = row::ours(theirs, by_id[id], &answer, &by_id);
+            Some(register.judge(&ours, &register.witnesses(theirs)))
+        });
+        let mut table = Table::new();
+        for ((_, row), verdict) in list.iter().zip(judged) {
+            count(&mut table, row.sort, &verdict.unwrap_or_default());
+        }
+        print!("{setting:18}");
+        for ((sort, field), s) in table.iter().filter(|(k, s)| s.all() > 0 && [0, 1, 3, 5].contains(&k.1)) {
+            print!(" {}{:.7} {:6.2}", &format!("{sort:?}")[..1], ASKED[*field], 100.0 * s.share());
+        }
+        println!();
+    }
+    Ok(())
+}
+
+/// Asks our rules about every object of the dump the register knows something about, and scores both.
+fn compare(
+    register: &str,
+    store: &str,
+    country: &str,
+    dump: &str,
+    misses: &str,
+    set: &[&str],
+) -> io::Result<()> {
+    let start = Instant::now();
+    let Case { register, rows, things, evidence } = load(register, store, dump)?;
+    let by_id: HashMap<Id, &Thing> = things.iter().map(|t| (t.id, t)).collect();
+    let mut rules = Rules::default();
+    for rule in set {
+        change(&mut rules, rule)?;
+    }
+    let mut misses = BufWriter::new(File::create(misses)?);
     let mut tables: [[Table; 2]; 2] = Default::default();
     let mut whys: BTreeMap<(Sort, &str, &str), Score> = BTreeMap::new();
     let mut gone = 0;
-    let field = show.map(|s| ASKED.iter().position(|f| *f == s.0).unwrap_or(0));
     let list: Vec<(&Id, &Row)> = rows.iter().collect();
     let judged = in_parallel(&list, |(id, theirs)| {
         let thing = by_id.get(id)?;
@@ -154,30 +225,36 @@ fn compare(register: &str, store: &str, country: &str, dump: &str, show: Option<
                 None => {}
             }
         }
-        if let (Some(f), Some((_, sort)), 0) = (field, show, back) {
-            if matches!(b[f], Some(Err(_))) && format!("{:?}", theirs.sort) == sort {
-                let witnesses = register.witnesses(theirs);
-                let t = witnesses[0];
-                let why = why.iter().find(|w| w.0 == f).map_or("", |w| w.1);
-                let verdict = if a[f] == Some(Ok(())) { "LOST" } else { "both" };
-                println!(
-                    "{verdict} {id} {} [{why}]\n    ours   {}\n    dump   {}\n    truth  {} {} | {} | {} | {}",
-                    ours.number.as_deref().unwrap_or("-"),
-                    line(&ours),
-                    line(theirs),
-                    t.street.join("|"),
-                    t.numbers.join("/"),
-                    t.postcode,
-                    t.place.join("|"),
-                    t.municipality.join("|")
-                );
-            }
+        if back == 1 {
+            continue;
+        }
+        for (f, v) in b.iter().enumerate().filter(|(_, v)| matches!(v, Some(Err(_)))) {
+            debug_assert!(v.is_some());
+            let witnesses = register.witnesses(theirs);
+            let t = witnesses[0];
+            let why = why.iter().find(|w| w.0 == f).map_or("", |w| w.1);
+            // one line: field, sort, whether the dump has it right, and the three answers
+            writeln!(
+                misses,
+                "{} {:?}\t{} {id} {} [{why}]\t    ours   {}\t    dump   {}\t    truth  {} {} | {} | {} | {}",
+                ASKED[f],
+                theirs.sort,
+                if a[f] == Some(Ok(())) { "LOST" } else { "both" },
+                ours.number.as_deref().unwrap_or("-"),
+                line(&ours),
+                line(theirs),
+                t.street.join("|"),
+                t.numbers.join("/"),
+                t.postcode,
+                t.place.join("|"),
+                t.municipality.join("|")
+            )?;
         }
     }
-    eprintln!("answers, {:.1} s; {gone} objects of the dump aren't in the store", start.elapsed().as_secs_f64());
-    if show.is_some() {
-        return Ok(());
-    }
+    eprintln!(
+        "answers, {:.1} s; {gone} objects of the dump aren't in the store",
+        start.elapsed().as_secs_f64()
+    );
     for (name, [theirs, ours]) in ["seen", "held back"].iter().zip(&tables) {
         println!("{name:24}      n     dump %     ours %");
         for ((sort, field), a) in theirs.iter().filter(|(_, s)| s.all() > 0) {
