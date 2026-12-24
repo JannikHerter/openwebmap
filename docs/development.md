@@ -794,6 +794,8 @@ Slowdowns built into a copy of the app on purpose, compared 1,000 times each
 - when exactly a request left. One of the page's `fetch` counts from the instruction that sent
   it. One from a worker counts from when that worker got its work, one of the HTML parser or an
   `import()` from the start of the task.
+- a worker's own timers: they run in real time. The tool knows the one that matters, the first
+  tiles' worker telling the page that it is alive, and lets the page's clock do that (`page.ts`).
 - a short script that blocks the start of `<head>` (tried: about 50 ms), in `load`. The browser
   asks for the app's files before it runs, so it falls into the wait for the network. It shows in
   `reload`.
