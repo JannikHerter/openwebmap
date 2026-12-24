@@ -120,6 +120,7 @@ ssh root@62.83.174.116 'cd /home/owm/openwebmap && scripts/setup-packed-files.sh
 ```
 
 - **It worked when** the last line is `==> ready: the next swap of a routing graph or timetable packs it`. Nothing is packed yet.
+- **Done on 2026-12-24,** with `PACK_TIMETABLES=0`: only graphs are packed there for now.
 - **Go back:** the commands are at the top of `scripts/setup-packed-files.sh`. To pack only one of the two: `PACK_GRAPH=0` or
   `PACK_TIMETABLES=0` in `infra/.env`.
 
@@ -331,7 +332,8 @@ For the 48, box −24.6,34.5,34.7,71.2:
   **Fuel prices:** Italy and Portugal start with `region.json`.
 - **Built** on GitHub's runners on 2026-12-24, release `data-europe48-20261224`: the search index in 3 h 6 min (16.6 GB), the graph in 2 h 43 min
   (31.5 GB, `traffic.tar` 2.8) and its lower bounds in 1 h 43 min (21.2 GB), our layers (3.4 GB). To download: 39.9 GB.
-- **Checked** on runners: `region-update.sh` takes the release, and geocoder and router start with it. Search: today's seven countries find as much as before
+  Packed, graph and bounds take 26.6 GB. Packing them while they download took 33 min on a runner, longer on the server's slower cores.
+- **Checked** on runners: `region-update.sh` takes the release, packs the graph, and geocoder and router start with it. Search: today's seven countries find as much as before
   (right answer first 77.9 %, 78.0 with twelve countries), every capital comes first, no OSM object appears in two countries. Routes: 121 long ones up to
   5,389 km, none failed. Of 1,330 inside the twelve countries none got lost, 19 got faster (Marseille–Ljubljana by car, now through Italy: 14.9 → 10.5 h) and
   one ride slower (Salzburg–Ljubljana, 19.6 → 20.8 h).
@@ -394,6 +396,8 @@ openwebmap.org: 337 GB of disk, of which 323 GB can be used, 16 GB of memory wit
 | **Room for the swaps** (`region-update.sh`) | | ~21 e | ~48 e | ~73 e | see below |
 | **Peak during an update** | | **~91 e** | **~158 e** | **~250 e** | of 323 |
 
+- **Measured for the 48** (2026-12-24, the column "All of Europe" is for 53): search index 16.6, our layers 3.4, graph and bounds packed 26.6 and `traffic.tar`
+  2.8. `region-update.sh disk` asks for 20.4 GB of room for the index, 9.7 for the layers and 38.3 for the graph.
 - **Offline regions:** they also link the graph they were made from. Today that is the one in service, so it takes no room of
   its own. After the next swap it would have been 8.4 GB more; the new offline regions (#717) don't need it.
 - **Room for the swaps:** what lies next to everything in service, step by step (the other steps need less). For Europe _(estimates)_:
@@ -475,7 +479,5 @@ The server's disk wasn't measured for this either.
 - None of these steps has run on the server, and the pull requests' data was never swapped in together. The commands of
   "Go back after step 3" weren't tried in this combination.
 - How long step 3 takes: the graph with lower bounds was never built for seven countries on this PC in one go.
-- All of Europe's routing graph exists (36.25 GB, built on 2026-12-23), but without lower bounds. Their size and build time are projections, and so is
-  the graph's size once packed.
 - All of Europe ran on a runner, not on the server: its processor and its disk are the open question ([above](#processor)).
 - Twenty countries were never served with these changes.
