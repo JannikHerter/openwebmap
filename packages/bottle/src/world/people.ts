@@ -10,6 +10,8 @@ import { SITE, type World } from "./world.ts";
 const MIN = 60_000;
 /** A closure the feeds have told of for this long is known to the app (5 min feed, 3 min app). */
 const KNOWN_MS = 14 * MIN;
+/** … and for what our own router knows: navigation asks every two minutes. */
+const ASKS_MS = 5 * MIN;
 const TICK_S = 2;
 
 /** The road under a line the app shows. */
@@ -240,6 +242,8 @@ export class Driver extends Person {
   /** Seconds the app said when the route was looked up. */
   private promised: number | undefined;
   private switches = 0;
+  /** The closed road the car stands before. */
+  private barrier: Edge | undefined;
 
   constructor(world: World, trip: Trip) {
     const { nodes } = world.country.roads;
@@ -300,7 +304,7 @@ export class Driver extends Person {
         const [longitude, latitude] = lonLat([wobble(this.spot[0]), wobble(this.spot[1])]);
         await phone.move({ longitude, latitude, speed: drove / TICK_S, accuracy: 2 * off });
       }
-      if (metres(this.spot, this.to) < 60 && !drove) {
+      if (!drove && this.atTheEnd()) {
         this.judged(seconds);
         yield 6000;
         const text = phone.text();
@@ -312,6 +316,18 @@ export class Driver extends Person {
           last || /You have arrived/.test(text),
           trip.id,
           () => `${trip.id} is there, the app says: ${text.slice(0, 300)}`,
+        );
+        return;
+      }
+      const { barrier } = this;
+      if (barrier && stuck >= ASKS_MS / 1000 && rules.knownFor(barrier.key) >= ASKS_MS) {
+        const calm = kernel.now - this.calm();
+        rules.check(
+          "a-way-round-is-offered",
+          calm < ASKS_MS + MIN || trip.troubles.length > 0 || !this.wayRound(),
+          trip.id,
+          () =>
+            `${trip.id} stands before ${rules.road(barrier.key)} for ${stuck} s, the router knows a way round, the app says ${phone.text().slice(0, 300)}`,
         );
         return;
       }
@@ -327,6 +343,24 @@ export class Driver extends Person {
         return;
       }
     }
+  }
+
+  /** At the door, or where the route ends: the last metres may be private. */
+  private atTheEnd(): boolean {
+    const { way, spot, to } = this;
+    const left = metres(spot, to);
+    return left < 60 || (!!way && way.lengthM - this.alongM < 3 && left < 600);
+  }
+
+  /** Whether the router would get this car to its goal from where it stands. */
+  private wayRound(): boolean {
+    const locations = [this.spot, this.to].map((spot) => {
+      const [lon, lat] = lonLat(spot);
+      return { lon, lat };
+    });
+    const costing_options = { auto: { speed_types: ["current"] } };
+    const body = { locations, costing: "auto", costing_options, date_time: { type: 0 } };
+    return this.world.matcher().routes(body);
   }
 
   /** What the app promised against what it took, for the scoreboard of apps/truth. */
@@ -449,9 +483,11 @@ export class Driver extends Person {
       closed.has(ahead.edge.key) &&
       !closed.has(on.edge.key)
     ) {
+      this.barrier = ahead.edge;
       this.standsBefore(ahead.edge);
       return 0;
     }
+    this.barrier = undefined;
     const speed = truth.speed(on.edge.key, kernel.now) / 3.6;
     const metresOn = Math.min(left, speed * seconds);
     this.alongM += metresOn;
@@ -462,22 +498,17 @@ export class Driver extends Person {
   /** In front of barriers: the app should have known. */
   private standsBefore(edge: Edge): void {
     const { world, phone, trip } = this;
-    const { truth, kernel, rules } = world;
-    const known = truth.closures.some(
-      (c) => truth.closes(c).includes(edge.key) && world.steady(c, kernel.now, KNOWN_MS) === true,
-    );
-    if (!known) return;
+    const { kernel, rules } = world;
+    const known = rules.knownFor(edge.key);
+    if (known < ASKS_MS) return;
     const calm = kernel.now - this.calm();
     const heard = [...phone.said, phone.text()].some((s) => /clos|passable/i.test(s));
     rules.check(
       "warned-before-the-barrier",
-      heard ||
-        calm < KNOWN_MS ||
-        trip.troubles.length > 0 ||
-        kernel.now - this.driveBegan < 4 * MIN,
+      heard || calm < ASKS_MS || trip.troubles.length > 0 || kernel.now - this.driveBegan < ASKS_MS,
       `${this.name}|${edge.key}`,
       () =>
-        `${this.name} stands before ${rules.road(edge.key)}, known to be closed for ${KNOWN_MS / MIN} minutes, and wasn't told`,
+        `${this.name} stands before ${rules.road(edge.key)}, closed in the router for ${Math.round(known / MIN)} minutes, and wasn't told`,
     );
   }
 }

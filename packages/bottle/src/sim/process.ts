@@ -60,6 +60,14 @@ export interface ProcessOptions {
 /** `process.exit()` doesn't return: this ends the code that called it. */
 class Exit extends Error {}
 
+/** One class for all: Node never lets go of a class made from a native one, nor of what it knows. */
+class Database extends DatabaseSync {
+  override exec(sql: string) {
+    // nothing waits for the disk in here
+    super.exec(sql.replace(/PRAGMA synchronous = \w+/g, "PRAGMA synchronous = OFF"));
+  }
+}
+
 class ThreadPort extends EventEmitter {
   postMessage: (value: unknown, transfer?: unknown) => void = () => {};
   close: () => void = () => {};
@@ -525,16 +533,13 @@ export class SimProcess implements Owner {
   private database() {
     const { files } = this.around;
     const { databases } = this;
-    return class extends DatabaseSync {
-      constructor(path: string, options?: object) {
-        super(files.at(path), options ?? {});
-        databases.add(this);
-      }
-      override exec(sql: string) {
-        // nothing waits for the disk in here
-        super.exec(sql.replace(/PRAGMA synchronous = \w+/g, "PRAGMA synchronous = OFF"));
-      }
-    };
+    // (`new` on a function that returns an object gives that object)
+    function Opened(path: string, options?: object) {
+      const database = new Database(files.at(path), options ?? {});
+      databases.add(database);
+      return database;
+    }
+    return Opened;
   }
 
   private workerThreads(): Record<string, unknown> {

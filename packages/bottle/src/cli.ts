@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { FAULTS } from "./faults.ts";
@@ -26,7 +27,7 @@ const diff = value("patch");
 const patch = diff ? fromDiff(diff) : fault ? FAULTS[fault]?.() : undefined;
 if (fault && !patch) throw new Error(`faults: ${Object.keys(FAULTS).join(", ")}`);
 
-const [from, to = from] = which.split("-").map(Number) as [number, number?];
+const [from, to = from] = which.split("-").map(Number) as [number, number];
 const seconds = (since: NodeJS.CpuUsage) => {
   const { user, system } = process.cpuUsage(since);
   return ((user + system) / 1e6).toFixed(1);
@@ -55,7 +56,26 @@ if (file) {
   for (const [outcome, n] of prints) console.log(`${n} × ${outcome}`);
   process.exit(prints.size === 1 ? 0 : 1);
 }
-for (let seed = from; seed <= (to as number); seed++) {
+// Node 24 never frees a `vm.SourceTextModule` and what it reaches, about 60 MB a day of ours: many
+// days run in several processes, one after the other
+const BLOCK = 10;
+if (to - from >= BLOCK) {
+  let failed = false;
+  for (let first = from; first <= to; first += BLOCK) {
+    const days = `${first}-${Math.min(to, first + BLOCK - 1)}`;
+    const args = [
+      ...process.execArgv,
+      process.argv[1] as string,
+      days,
+      ...flags.filter((f) => f !== which),
+    ];
+    const { status } = spawnSync(process.execPath, args, { stdio: "inherit" });
+    failed ||= status !== 0;
+    if (status && flags.includes("--until-found")) break;
+  }
+  process.exit(failed ? 1 : 0);
+}
+for (let seed = from; seed <= to; seed++) {
   const log = flags.includes("--log") && ((line: string) => console.log(line));
   const cpu = process.cpuUsage();
   const result = await day(seed, { ...(log && { print: log }), ...(patch && { patch }) });

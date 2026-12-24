@@ -72,6 +72,17 @@ export class Router {
     }
   }
 
+  /** Whether there is a route. */
+  // biome-ignore lint/suspicious/noExplicitAny: Valhalla's request
+  routes(body: any): boolean {
+    try {
+      return !!this.route(body);
+    } catch (error) {
+      if (error instanceof Refusal) return false;
+      throw error;
+    }
+  }
+
   // --- live speeds -----------------------------------------------------------------------
 
   /** km/h now by edge (0 = closed), undefined = no live speed. Reads the file once. */

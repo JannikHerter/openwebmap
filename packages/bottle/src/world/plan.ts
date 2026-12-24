@@ -58,7 +58,8 @@ export type Host = "autobahn" | "ndw" | "router" | "gateway";
 /**
  * `down` 503, `refused` nobody listens, `silent` no answer ever, `html` a page with 200,
  * `cut` the body breaks off, `empty` a valid list without items, `frozen` the answers of when it
- * began, `flaky` every third request fails, `slow` 8 seconds each.
+ * began, `flaky` every third request fails, `partly` some addresses fail all the while, `slow`
+ * 8 seconds each.
  */
 export type Ill =
   | "down"
@@ -69,6 +70,7 @@ export type Ill =
   | "empty"
   | "frozen"
   | "flaky"
+  | "partly"
   | "slow";
 
 export type Trouble =
@@ -160,11 +162,11 @@ export function makePlan(seed: number, random: Random, country: Country, graph: 
 
   const closures = random.fork("closures");
   const roads = stretches(graph);
-  for (let i = 0; i < closures.int(4, 9); i++)
+  for (let i = 0, n = closures.int(4, 9); i < n; i++)
     items.push(closure(`c${i}`, closures.fork(i), roads, start));
 
   const jams = random.fork("jams");
-  for (let i = 0; i < jams.int(2, 6); i++) {
+  for (let i = 0, n = jams.int(2, 6); i < n; i++) {
     const r = jams.fork(i);
     const from = start + r.between(0.5, hours - 2) * HOUR;
     const road = r.pick(r.chance(0.7) ? roads.motorway : roads.nl);
@@ -178,10 +180,36 @@ export function makePlan(seed: number, random: Random, country: Country, graph: 
     });
   }
 
+  const trips = random.fork("trips");
+  const drives: Trip[] = [];
+  for (let i = 0, n = trips.int(2, 5); i < n; i++) {
+    const at = start + trips.between(0.4, hours - 2) * HOUR;
+    const drive = trip(`t${i}`, trips.fork(i), country, at);
+    drives.push(drive);
+    // a road on the way that is closed while they drive
+    const r = trips.fork(`on the way ${i}`);
+    const way = r.chance(0.5) && onTheWay(drive, r, graph);
+    if (way) items.push(closure(`d${i}`, r, roads, start, way));
+  }
+  items.push(...drives);
+
+  // when it hurts: something begins or ends, somebody is on the road
+  const moments = items
+    .flatMap((i): number[] =>
+      i.kind === "closure"
+        ? i.windows.flatMap(([a, b]) => (b === null ? [a] : [a, b]))
+        : "at" in i
+          ? [i.at + 8 * MIN]
+          : [],
+    )
+    .filter((t) => t > start + 0.3 * HOUR && t < start + (hours - 1.5) * HOUR);
   const trouble = random.fork("trouble");
-  for (let i = 0; i < trouble.int(0, 5); i++) {
+  for (let i = 0, n = trouble.int(1, 6); i < n; i++) {
     const r = trouble.fork(i);
-    const at = start + r.between(0.3, hours - 1.5) * HOUR;
+    const at =
+      moments.length && r.chance(0.6)
+        ? r.pick(moments) + r.between(-10, 12) * MIN
+        : start + r.between(0.3, hours - 1.5) * HOUR;
     const what = r.next();
     if (what < 0.3)
       items.push({
@@ -211,6 +239,8 @@ export function makePlan(seed: number, random: Random, country: Country, graph: 
               "empty",
               "frozen",
               "flaky",
+              "partly",
+              "partly",
               "slow",
             ] as const),
       );
@@ -219,12 +249,8 @@ export function makePlan(seed: number, random: Random, country: Country, graph: 
     }
   }
 
-  const trips = random.fork("trips");
-  for (let i = 0; i < trips.int(1, 3); i++)
-    items.push(trip(`t${i}`, trips.fork(i), country, start + trips.between(0.4, hours - 2) * HOUR));
-
   const others = random.fork("others");
-  for (let i = 0; i < others.int(1, 3); i++) {
+  for (let i = 0, n = others.int(1, 3); i < n; i++) {
     const r = others.fork(i);
     const at = start + r.between(0.4, hours - 2) * HOUR;
     const { from, to } = trip("", r, country, at);
@@ -296,24 +322,71 @@ function piece(line: Edge[], random: Random, min: number, max: number): Edge[] {
   return out;
 }
 
-function closure(id: string, r: Random, roads: Stretches, start: number): Closure {
+/** A piece of the way of a drive, not at its start, and when it is closed. */
+function onTheWay(
+  drive: Trip,
+  r: Random,
+  graph: Graph,
+): { edges: Edge[]; from: number } | undefined {
+  const time = new Map([[drive.from, 0]]);
+  const by = new Map<number, Edge>();
+  const open = new Set([drive.from]);
+  while (open.size) {
+    const node = [...open].reduce((a, b) => ((time.get(b) ?? 0) < (time.get(a) ?? 0) ? b : a));
+    open.delete(node);
+    for (const edge of graph.out.get(node) ?? []) {
+      if (!edge.car || edge.way.private) continue;
+      const at = (time.get(node) as number) + edge.lengthM / edge.speedKph;
+      if (at >= (time.get(edge.to) ?? Number.POSITIVE_INFINITY)) continue;
+      time.set(edge.to, at);
+      by.set(edge.to, edge);
+      open.add(edge.to);
+    }
+  }
+  const way: Edge[] = [];
+  for (let edge = by.get(drive.to); edge; edge = by.get(edge.from)) way.unshift(edge);
+  const told = way.slice(Math.floor(way.length * 0.35)).filter(
+    // somebody publishes closures of it
+    ({ way: { roadClass, use, country } }) =>
+      use === "road" &&
+      (roadClass === "motorway" ||
+        (country === "NL" && (roadClass === "primary" || roadClass === "secondary"))),
+  );
+  if (!told.length) return undefined;
+  const edges = piece(told, r, 100, 1500);
+  const joined = edges.findIndex((e, i) => i > 0 && e.from !== edges[i - 1]?.to);
+  return {
+    edges: joined > 0 ? edges.slice(0, joined) : edges,
+    from: minute(drive.at + r.between(-6, 8) * MIN),
+  };
+}
+
+function closure(
+  id: string,
+  r: Random,
+  roads: Stretches,
+  start: number,
+  sudden?: { edges: Edge[]; from: number },
+): Closure {
   const line = r.pick(r.chance(0.6) ? roads.motorway : roads.nl);
-  const edges = piece(line, r, 300, 3500);
+  const edges = sudden?.edges ?? piece(line, r, 300, 3500);
   const first = edges[0] as Edge;
   const publisher = first.way.country === "DE" ? "autobahn" : "ndw";
-  const form = r.pick(
-    publisher === "autobahn"
-      ? (["span", "span", "nights", "rule", "none"] as const)
-      : (["span", "span", "nights", "none"] as const),
-  );
+  const form = sudden
+    ? "none"
+    : r.pick(
+        publisher === "autobahn"
+          ? (["span", "span", "nights", "rule", "none"] as const)
+          : (["span", "span", "nights", "none"] as const),
+      );
   const means =
-    publisher === "autobahn" || r.chance(0.7)
+    sudden || publisher === "autobahn" || r.chance(0.7)
       ? "closed"
       : r.pick(["lanes", "advisory", "suspended"] as const);
   const windows: Closure["windows"] = [];
   if (form === "span" || form === "none") {
     // to the minute, as the feeds write them
-    const from = clear(minute(start + r.between(-12, 20) * HOUR));
+    const from = sudden?.from ?? clear(minute(start + r.between(-12, 20) * HOUR));
     const to = clear(minute(from + r.latency(4 * HOUR, 0.9)));
     windows.push([from, form === "none" && publisher === "ndw" ? null : to]);
   } else {

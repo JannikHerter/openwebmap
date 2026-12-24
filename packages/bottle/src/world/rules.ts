@@ -51,7 +51,15 @@ export class Rules {
 
   /** Since when an edge isn't as the truth has it. */
   private readonly wrong = new Map<string, number>();
-  private readonly wasClosed = new Set<string>();
+  /** Since when the router has a road closed. */
+  private readonly closedSince = new Map<string, number>();
+  /** Roads that some report of the day is about. */
+  private reported: Set<string> | undefined;
+
+  /** How long the router has known that a road is closed, to the minute. */
+  knownFor(key: string): number {
+    return this.world.kernel.now - (this.closedSince.get(key) ?? this.world.kernel.now);
+  }
 
   everyMinute(): void {
     const { world } = this;
@@ -63,6 +71,8 @@ export class Rules {
     const calm = { autobahn: world.calmSince("autobahn"), ndw: world.calmSince("ndw") };
     const services = world.calmSince();
     const should = truth.closed(now);
+    this.reported ??= new Set(truth.closures.flatMap((c) => truth.closes(c)));
+    const { reported } = this;
     for (const edge of router.graph.edges) {
       if (!edge.car) continue;
       const { key } = edge;
@@ -70,9 +80,16 @@ export class Rules {
       const closed = live === 0;
       const expected = should.has(key);
       const host = touched(key);
-      const before = this.wasClosed.has(key);
-      if (closed) this.wasClosed.add(key);
-      else this.wasClosed.delete(key);
+      const before = this.closedSince.has(key);
+      if (!closed) this.closedSince.delete(key);
+      else if (!before) this.closedSince.set(key, now);
+      if (closed)
+        this.check(
+          "no-other-road-is-closed",
+          reported.has(key),
+          `${key}@${Math.floor(now / (60 * MIN))}`,
+          () => `${this.road(key)} is closed in the router, and no report of the day is about it`,
+        );
       if (closed === expected) {
         this.wrong.delete(key);
         this.check(expected ? "closed-road-is-closed" : "open-road-is-open", true, key, String);

@@ -11,6 +11,7 @@ import {
   type WireResponse,
 } from "../sim/network.ts";
 import { responseOf, SimProcess, type Surroundings } from "../sim/process.ts";
+import { Random } from "../sim/random.ts";
 import { type Country, makeCountry } from "./country.ts";
 import { Feeds } from "./feeds.ts";
 import { Driver, Planner, Watcher } from "./people.ts";
@@ -301,10 +302,17 @@ export class World {
     const how = name && this.illness(name)?.how;
     if (how === "refused" || how === "silent") return { kind: how };
     if (how === "slow") return { kind: "slow", ms: 8000 };
+    if (how === "partly" && this.hit(request.url, name as Host)) return { kind: "reset" };
     if (how === "flaky" && this.flaky++ % 3 === 0) return { kind: "reset" };
     if (how === "down" && (name === "router" || name === "gateway"))
       return { kind: "answer", response: page(503) };
     return undefined;
+  }
+
+  /** Whether an address is one of those that fail all through a `partly`. */
+  private hit(url: string, host: Host): boolean {
+    const from = this.illness(host)?.from;
+    return new Random(`${this.plan.seed} ${from} ${url}`).chance(0.4);
   }
 
   /** A feed's answer when the feed isn't well. */
