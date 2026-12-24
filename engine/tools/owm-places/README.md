@@ -18,7 +18,7 @@ is that of the OSM ids, and there are no time stamps.
 | `extract <places> <osm.pbf> [<changes.osc.gz> …]` | Finds the places in an extract, brought up to date with change files |
 | `records <places> <addresses> <records>` | Puts names and addresses together, as Photon does |
 | `changes <records before> <records> <changes>` | The places that were added, changed or removed |
-| `score <records> <dump> <differences>` | Compares with an unpacked dump: the share of equal rows, by kind and field |
+| `score <records> <dump> <differences>` | Compares with an unpacked dump: the share of equal rows, by kind and field, and of those with the same street, town and postcode ("letter") |
 
 ## The files
 
