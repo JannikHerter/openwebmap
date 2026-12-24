@@ -25,7 +25,9 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with: { path: motis.tar, key: "transit-motis-${{ hashFiles('scripts/data/build-transit-motis.sh', 'scripts/data/transit-motis/*.patch') }}" }
       - if: steps.motis.outputs.cache-hit != 'true'
-        run: scripts/data/build-transit-motis.sh && docker save -o motis.tar ""
+        run: scripts/data/build-transit-motis.sh && docker save -o motis.tar "$MOTIS_IMAGE"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with: { name: motis-image, path: motis.tar, retention-days: 1, compression-level: 0 }
       - if: steps.motis.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with: { path: motis.tar, key: "${{ steps.motis.outputs.cache-primary-key }}" }
@@ -51,8 +53,8 @@ jobs:
         with: { persist-credentials: false, fetch-depth: 0 }
       - uses: actions/setup-node@v7
         with: { node-version: 24 }
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with: { path: motis.tar, key: "transit-motis-${{ hashFiles('scripts/data/build-transit-motis.sh', 'scripts/data/transit-motis/*.patch') }}", fail-on-cache-miss: true }
+      - env: { GH_TOKEN: "${{ github.token }}" }
+        run: gh run download ${{ github.run_id }} -n motis-image -D .
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with: { path: kept.tar, key: "lw-kept-${{ hashFiles('trial/q.txt', 'trial/record.sh') }}", fail-on-cache-miss: true }
       - env: { GH_TOKEN: "${{ github.token }}" }
