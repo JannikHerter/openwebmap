@@ -29,6 +29,15 @@ jobs:
           (cd engine && cargo build -p owm-ffi --profile wasm --target wasm32-unknown-unknown --no-default-features --features search 2>&1 | tail -5) || bad=1
           f=target/wasm32-unknown-unknown/wasm/owm_ffi.wasm; ls -l $f; brotli -q 11 -c $f | wc -c
           mkdir -p files && cp $f files/new.wasm
+          # the same with the functions' names, for the profile
+          (cd engine && CARGO_PROFILE_WASM_STRIP=none CARGO_PROFILE_WASM_DEBUG=0 cargo build -p owm-ffi --profile wasm --target wasm32-unknown-unknown --no-default-features --features search 2>&1 | tail -2) || bad=1
+          cp $f files/names.wasm
+          # the same built for speed instead of size
+          for o in 2 3; do
+            (cd engine && CARGO_PROFILE_WASM_OPT_LEVEL=$o cargo build -p owm-ffi --profile wasm --target wasm32-unknown-unknown --no-default-features --features search 2>&1 | tail -1) || bad=1
+            cp $f files/speed$o.wasm; echo "opt-level $o, Brotli: $(brotli -q 11 -c $f | wc -c)"
+          done
+          ls -l files
           [ -z "$bad" ]
         shell: bash -o pipefail {0}
       # trial/pack-run: the run whose artifact has the pack; trial/base: the commit to compare with
@@ -46,12 +55,17 @@ jobs:
           # both at the same time on one machine: what slows one slows the other
           for net in slow fast; do
             jobs=
-            for m in old new; do NET=$net CASES="as it is,no CPU,only round trips" node trial/sim.mjs files/$m.wasm files/search.pack files/pairs.json times-$net-$m.json > result-$net-$m.md & jobs="$jobs $!"; done
+            for m in old new speed3; do NET=$net CASES="as it is,no CPU,only round trips" node trial/sim.mjs files/$m.wasm files/search.pack files/pairs.json times-$net-$m.json > result-$net-$m.md & jobs="$jobs $!"; done
             for j in $jobs; do wait $j || failed=1; done
           done
           for r in result-*.md; do echo "## $r"; cat $r; done | tee -a "$GITHUB_STEP_SUMMARY"
           for net in slow fast; do node -e 'const [a, b] = process.argv.slice(1).map((f) => JSON.parse(require("fs").readFileSync(f, "utf8")).all); let same = 0, other = []; for (const k in a) a[k].forEach((r, i) => r.forEach((s, j) => s.answers === b[k][i][j].answers ? same++ : other.push(`${k}: ${s.q}`))); console.log(same, "same,", other.length, "other", other)' times-$net-old.json times-$net-new.json; done | tee -a "$GITHUB_STEP_SUMMARY"
           [ -z "$failed" ]
+      - name: Which functions take the time
+        if: hashFiles('trial/pack-run') != ''
+        run: |
+          NET=fast CASES="as it is,only round trips" node --cpu-prof --cpu-prof-name=search.cpuprofile trial/sim.mjs files/names.wasm files/search.pack files/pairs.json
+          node trial/profile.mjs search.cpuprofile 60 | tee result-profile.txt
       - uses: actions/upload-artifact@v7
         if: always() && hashFiles('trial/pack-run') != ''
-        with: { name: times, path: "times-*.json\nresult-*.md" }
+        with: { name: times, path: "times-*.json\nresult-*\nsearch.cpuprofile" }
