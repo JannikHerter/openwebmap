@@ -17,6 +17,7 @@ use crate::snap::{Snap, cell_of, metres, small_cell, snap};
 use crate::states::{BlockKey, Graph, INF, NONE, Roads};
 use owm_graph::shapes::{Point, Shapes};
 use owm_store::{Job, Step, Stop, Store};
+use std::cell::RefCell;
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, BinaryHeap, HashMap};
 use std::rc::Rc;
@@ -51,6 +52,7 @@ pub struct Work {
     /// Blocks of the graph in the last search, those of which only the fast roads were read, and states it came to.
     pub blocks: usize,
     pub fast: usize,
+    pub again: usize,
     pub states: usize,
     /// What the hierarchy expects the route to cost, `u32::MAX` if it found none.
     pub expected: u32,
@@ -143,8 +145,17 @@ impl RouteJob {
         if self.ends.is_some() {
             return Ok(());
         }
-        let snaps = [(self.ask.from, true), (self.ask.to, false)]
-            .map(|(p, leaving)| snap(&self.data, s, p, leaving, &|n| self.ask_for(s, n, leaving)));
+        // what a route from the places needs is known before they are
+        let near = RefCell::new([None, None]);
+        let snaps = [(self.ask.from, true), (self.ask.to, false)].map(|(p, leaving)| {
+            snap(&self.data, s, p, leaving, &|n| {
+                near.borrow_mut()[usize::from(!leaving)] = Some(n.clone());
+                self.ask_for(s, n)
+            })
+        });
+        if let [Some(from), Some(to)] = &*near.borrow() {
+            self.ask_above(s, [from, to], lowest_common(from, to));
+        }
         let Ok([Some(mut from), Some(mut to)]) = <[_; 2]>::try_from(gather(snaps)?) else {
             self.ends = Some([None, None]);
             return Ok(());
@@ -177,7 +188,7 @@ impl RouteJob {
         if let Some((_, near)) = self.data.places(s, cell)? {
             near.add(small, &mut from.near);
         }
-        self.ask_for(s, &from.near, true)
+        self.ask_for(s, &from.near)
     }
 
     fn run(&mut self, s: &Store) -> Result<Answer, Stop> {
@@ -255,16 +266,24 @@ impl RouteJob {
         ways.min()
     }
 
-    /// Loads what a search needs that begins or ends in a map cell.
-    fn ask_for(&self, s: &Store, n: &Around, leaving: bool) -> Result<(), Stop> {
+    /// Asks for the search blocks above both ends, from number `least` on.
+    fn ask_above(&self, s: &Store, near: [&Around; 2], least: u32) {
+        for (up, n) in [true, false].into_iter().zip(near) {
+            for &b in n.search.range(least..) {
+                self.data.prefetch_ways(s, up, b);
+                let _ = self.data.part(s, up, b);
+            }
+        }
+    }
+
+    /// Loads the roads that a search needs that begins or ends in a map cell.
+    fn ask_for(&self, s: &Store, n: &Around) -> Result<(), Stop> {
         let blocks = gather(n.blocks.iter().map(|&b| Ok((self.data.block(s, b), self.data.links(s, b)))));
-        n.search.iter().for_each(|&b| self.data.prefetch_ways(s, leaving, b));
-        let parts = gather(n.search.iter().map(|&b| self.data.part(s, leaving, b)));
         for (block, links) in blocks? {
             block?;
             links?;
         }
-        parts.map(|_| ())
+        Ok(())
     }
 
     /// The states of a road at an end and what each costs: from the point to the end of the road, or, for the
@@ -384,14 +403,28 @@ impl RouteJob {
     /// The best way between two ends over the hierarchy.
     fn hierarchy(&self, s: &Store, from: &End, to: &End, work: &mut Work) -> Result<Option<Found>, Stop> {
         let labels = [from, to].map(|e| e.labels.iter().map(|l| l.0).collect::<Vec<_>>());
-        let sides = gather([self.climb(s, &labels[0], true, work), self.climb(s, &labels[1], false, work)])?;
-        let [up, down] = &sides[..] else { return Err(Stop::Damaged) };
-        let mut best = (u32::MAX, (0, 0));
-        for (at, &i) in &up.place {
-            if let Some(&j) = down.place.get(at) {
-                let cost = up.nodes[i].cost.saturating_add(down.nodes[j].cost);
-                best = best.min((cost, *at));
+        let mut least = lowest_common(&from.snap.near, &to.snap.near);
+        let (up, down, best) = loop {
+            let sides = [self.climb(s, &labels[0], true, least), self.climb(s, &labels[1], false, least)];
+            let Ok([up, down]) = <[Climb; 2]>::try_from(gather(sides)?) else { return Err(Stop::Damaged) };
+            let mut best = (u32::MAX, (0, 0));
+            for (at, &i) in &up.place {
+                if let Some(&j) = down.place.get(at) {
+                    let cost = up.nodes[i].cost.saturating_add(down.nodes[j].cost);
+                    best = best.min((cost, *at));
+                }
             }
+            // no way over the blocks above can be better: it has to go up to them and come down again
+            if least == 0 || up.out.saturating_add(down.out) >= best.0 {
+                break (up, down, best);
+            }
+            least = 0;
+            work.again += 1;
+            self.ask_above(s, [&from.snap.near, &to.snap.near], 0);
+        };
+        for side in [&up, &down] {
+            work.nodes += side.nodes.iter().filter(|n| n.cost < INF).count();
+            work.arcs += side.arcs;
         }
         if best.0 >= INF {
             return Ok(None);
@@ -400,7 +433,7 @@ impl RouteJob {
         work.expected = best.0.saturating_sub(ZERO / 100).saturating_mul(100);
         let mut arcs = Vec::new();
         let mut states = [NONE; 2];
-        for (k, (side, upwards)) in [(up, true), (down, false)].into_iter().enumerate() {
+        for (k, (side, upwards)) in [(&up, true), (&down, false)].into_iter().enumerate() {
             let mut at = side.place[&best.1];
             while let Some((before, block, arc)) = side.nodes[at].by {
                 arcs.push((upwards, block, arc));
@@ -412,16 +445,17 @@ impl RouteJob {
         Ok(Some(Found { cost: work.expected, arcs, states }))
     }
 
-    /// From some nodes of the hierarchy to all above them.
-    fn climb(&self, s: &Store, from: &[Label], up: bool, work: &mut Work) -> Result<Climb, Stop> {
+    /// From some nodes of the hierarchy to all above them in the search blocks from number `least` on: a block has a
+    /// higher number than the one above it.
+    fn climb(&self, s: &Store, from: &[Label], up: bool, least: u32) -> Result<Climb, Stop> {
         // the blocks from here to the top
         let mut parts = BTreeMap::new();
         let mut missing = Ok(());
-        let mut next: BTreeSet<u32> = from.iter().map(|l| l.0.0).collect();
+        let mut next: BTreeSet<u32> = from.iter().map(|l| l.0.0).filter(|&b| b >= least).collect();
         while let Some(b) = next.pop_first() {
             match self.data.part(s, up, b) {
                 Ok(p) => {
-                    next.extend(p.above.filter(|a| !parts.contains_key(a)));
+                    next.extend(p.above.filter(|a| *a >= least && !parts.contains_key(a)));
                     parts.insert(b, p);
                 }
                 Err(e) => missing = Err(e),
@@ -429,8 +463,12 @@ impl RouteJob {
         }
         missing?;
         // the nodes above, each once
-        let mut c = Climb::default();
+        let mut c = Climb { out: INF, ..Climb::default() };
         for &(at, cost) in from {
+            if at.0 < least {
+                c.out = c.out.min(cost);
+                continue;
+            }
             let (mut at, mut child) = (at, None);
             loop {
                 let known = c.place.get(&at).copied();
@@ -451,7 +489,10 @@ impl RouteJob {
                 child = Some(i as u32);
                 at = match part.parent[at.1 as usize] {
                     Parent::Here(k) => (at.0, k),
-                    Parent::Above(k) => (part.above.ok_or(Stop::Damaged)?, k),
+                    Parent::Above(k) => match part.above.ok_or(Stop::Damaged)? {
+                        b if b < least => break,
+                        b => (b, k),
+                    },
                     Parent::Top => break,
                 };
             }
@@ -465,20 +506,23 @@ impl RouteJob {
             if cost >= INF {
                 continue;
             }
-            work.nodes += 1;
             let part = &parts[&at.0];
             let arcs = part.first[at.1 as usize]..part.first[at.1 as usize + 1];
             let mut to = i;
             for a in arcs {
                 let (depth, w) = part.arcs[a as usize];
-                while c.nodes[to].depth > depth {
+                c.arcs += 1;
+                let x = cost.saturating_add(w).min(INF);
+                while to != usize::MAX && c.nodes[to].depth > depth {
                     to = c.nodes[to].above;
-                    if to == usize::MAX {
+                }
+                if to == usize::MAX {
+                    if least == 0 {
                         return Err(Stop::Damaged);
                     }
+                    c.out = c.out.min(x);
+                    continue;
                 }
-                work.arcs += 1;
-                let x = cost.saturating_add(w).min(INF);
                 if x < c.nodes[to].cost {
                     c.nodes[to].cost = x;
                     c.nodes[to].by = Some((i, at.0, a));
@@ -746,6 +790,13 @@ impl Middle {
     }
 }
 
+/// The lowest search block above both ends; 0 = the top one. Every way between them goes over it or one above.
+fn lowest_common(a: &Around, b: &Around) -> u32 {
+    let k: usize = std::env::var("K").map_or(0, |v| v.parse().unwrap());
+    let all: Vec<u32> = a.search.intersection(&b.search).copied().collect();
+    all.len().checked_sub(k + 1).map_or(0, |i| all[i])
+}
+
 /// A way over the hierarchy.
 struct Found {
     cost: u32,
@@ -767,6 +818,9 @@ struct Climbed {
 
 #[derive(Default)]
 struct Climb {
+    /// The cheapest way into a block that was left out.
+    out: u32,
+    arcs: usize,
     nodes: Vec<Climbed>,
     place: BTreeMap<(u32, u32), usize>,
 }
