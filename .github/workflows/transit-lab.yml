@@ -21,10 +21,10 @@ env:
   FIRST: 2026-12-24
   DAYS: 60
   DEPTH: 12
-  # Tuesday 5, Saturday 9 and Sunday 10 January 2027
-  NEEDS: 12,16,17
+  # Tuesday 5 January 2027: what is needed on one day has been enough for every other day so far
+  NEEDS: 12
   # questions to MOTIS, per kind (seven kinds)
-  EACH: 150
+  EACH: 250
 
 defaults:
   run:
@@ -84,7 +84,7 @@ jobs:
           grep -A1 first_day data/transit/build/data/config.yml
           docker run -d --name motis -u "$(id -u):$(id -g)" -p 127.0.0.1:18080:8080 -v "$PWD/data/transit/build/data:/data" \
             "$MOTIS_IMAGE" /motis server -d /data
-          scripts/dev/wait-http.sh http://127.0.0.1:18080/
+          scripts/dev/wait-http.sh http://127.0.0.1:18080/api/v1/map/initial
           python3 -I engine/tools/transit-lab/scripts/against.py ask work/out/all.pack http://127.0.0.1:18080 work/feeds/answers.jsonl "$FIRST" "$EACH"
           docker rm -f motis
           rm -rf data/transit

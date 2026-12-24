@@ -9,7 +9,7 @@ against.py check <transit-ask> <pack> <answers.jsonl>
 Kinds: near far abroad arrive before regional bike (default: all). Half of the stops are any that has service, half are taken by how many
 lines stop there. ONLY: only stops whose id starts with it. TAG: prefix of the stop ids in MOTIS that the pack leaves out. SHOW: how many
 differences per kind to print. Stops are platforms: for a whole station the asker lists them."""
-import collections, concurrent.futures, datetime, json, os, random, subprocess, sys, urllib.parse, urllib.request
+import collections, concurrent.futures, datetime, json, os, random, subprocess, sys, urllib.error, urllib.parse, urllib.request
 
 TAG = os.environ.get("TAG", "")
 KINDS = ["near", "far", "abroad", "arrive", "before", "regional", "bike"]
@@ -33,7 +33,11 @@ def motis(server, kind, q):
     body = dict(fromOffsets=[dict(stopId=a, duration=0, mode="WALK")], toOffsets=[dict(stopId=b, duration=0, mode="WALK")])
     r = urllib.request.Request(f"{server}/api/v6/plan?{urllib.parse.urlencode(p)}", json.dumps(body).encode(), {"content-type": "application/json"})
     leg = lambda l: [l["mode"], l.get("tripId"), l["from"].get("stopId"), minute(l["startTime"]), l["to"].get("stopId"), minute(l["endTime"])]
-    found = json.load(urllib.request.urlopen(r, timeout=90))["itineraries"]
+    try:
+        found = json.load(urllib.request.urlopen(r, timeout=90))["itineraries"]
+    except urllib.error.HTTPError as e:
+        print(kind, json.dumps(q), text(t), e.code, e.read()[:300], file=sys.stderr)
+        return None
     return [[minute(i["startTime"]), minute(i["endTime"]), i["transfers"] + 1, [leg(l) for l in i["legs"]]] for i in found]
 
 
@@ -69,7 +73,8 @@ def ask(pack, server, out, first, each, *kinds):
     todo = list(questions(pack, first, int(each), kinds or KINDS))
     with concurrent.futures.ThreadPoolExecutor(int(os.environ.get("THREADS", 1))) as pool, open(out, "w") as f:
         for (kind, q), found in zip(todo, pool.map(lambda x: motis(server, *x), todo)):
-            f.write(json.dumps({"kind": kind, "question": q, "journeys": found}) + "\n")
+            if found is not None:
+                f.write(json.dumps({"kind": kind, "question": q, "journeys": found}) + "\n")
     print(len(todo), "questions asked")
 
 
