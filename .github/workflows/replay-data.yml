@@ -1,7 +1,7 @@
 name: Replay data
 
 # The days that apps/transit/replay sends travellers through, as small files (an artifact per country). On a runner because one
-# day of Switzerland is 670 MB. Runs on pushes to its research branch that change this file. Run number: 3.
+# day of Switzerland is 670 MB. Runs on pushes to its research branch that change this file. Run number: 4.
 # A country that is there already is switched off below.
 
 on:
@@ -14,6 +14,7 @@ permissions:
 
 concurrency:
   group: replay-data
+  cancel-in-progress: true
 
 defaults:
   run:

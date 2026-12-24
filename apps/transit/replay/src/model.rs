@@ -5,13 +5,15 @@ use std::io::Write;
 
 /// How late it is now: not started yet, then from "a minute early" to "over half an hour late".
 const LATE: [i32; 8] = [-30, 30, 90, 180, 300, 480, 900, 1800];
-const STATES: usize = LATE.len() + 2;
+/// Longer than foreseen without news: it hasn't come, and the longer that lasts the longer it still takes.
+const OVERDUE: [i32; 5] = [150, 330, 660, 1200, 2100];
+const STATES: usize = LATE.len() + 2 + OVERDUE.len() + 1;
 /// Planned seconds from the last news to the event (not started: from the start of the trip).
 const AHEAD: [i32; 7] = [90, 210, 420, 780, 1500, 2700, 5400];
 const AHEADS: usize = AHEAD.len() + 1;
 const LOW: i32 = -1200;
 const STEP: i32 = 30;
-const BINS: usize = 122;
+const BINS: usize = 202;
 const CELLS: usize = CLASSES * STATES * AHEADS * 2;
 /// The arrival as a few possible times: the middle of each of these parts of its distribution.
 const CUTS: [f32; ATOMS + 1] = [0.0, 0.15, 0.35, 0.55, 0.72, 0.85, 0.93, 0.975, 1.0];
@@ -48,6 +50,14 @@ pub fn unseen(class: u8, start: i32) -> Seen {
 pub fn seen(class: u8, late: i32, planned: i32) -> Seen {
     Seen { row: (class as usize * STATES + 1 + bucket(&LATE, late)) as u16, late, since: planned }
 }
+
+/// `by` seconds after it was foreseen, the event planned for `planned` hasn't happened; `late` as if it did right now.
+pub fn overdue(class: u8, late: i32, by: i32, planned: i32) -> Seen {
+    Seen { row: (class as usize * STATES + 2 + LATE.len() + bucket(&OVERDUE, by)) as u16, late, since: planned }
+}
+
+/// Overdue by less counts as on its way.
+pub const PATIENCE: i32 = 60;
 
 /// What was last known at `t`: the last arrival, or departure before `t` (one that leaves right now can still be caught).
 pub fn state(w: &World, trip: u32, t: i32) -> Option<Seen> {
@@ -116,8 +126,20 @@ impl Learner {
                 }
             };
             from(unseen(trip.class, calls[0].dep), 0, false);
+            for wait in [90, 240, 500, 900, 1600, 2700] {
+                if calls[0].real_dep - calls[0].dep > wait {
+                    from(overdue(trip.class, wait, wait, calls[0].dep), 0, false);
+                }
+            }
             for (k, c) in calls.iter().enumerate().take(calls.len() - 1) {
                 dice = dice.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                // waiting for it at the next stop
+                let gain = calls[k + 1].real_arr - calls[k + 1].arr - (c.real_dep - c.dep);
+                let wait = [90, 240, 500, 900, 1600, 2700][(dice >> 8) as usize % 6];
+                if gain > wait {
+                    let next = calls[k + 1];
+                    from(overdue(trip.class, c.real_dep - c.dep + wait, wait, next.arr), k, true);
+                }
                 match dice >> 29 {
                     0 if k > 0 => from(seen(trip.class, c.real_arr - c.arr, c.arr), k, false),
                     1 | 2 => from(seen(trip.class, c.real_dep - c.dep, c.dep), k, true),
@@ -161,8 +183,9 @@ impl Learner {
 
 /// How arrivals and departures are foreseen.
 pub enum Model {
-    /// As late as now; a change needs this many seconds more than it takes.
-    Point { buffer: i32 },
+    /// One time for everything: as late as now, or as such vehicles usually are then (`usual`, per curve). A change needs
+    /// `buffer` seconds more than it takes.
+    Point { buffer: i32, usual: Vec<i32> },
     /// `tail`: the chance of at least so much more delay than now, per bin. `atoms`: likely values of it.
     Curves { tail: Vec<f32>, atoms: Vec<[i32; ATOMS]>, runs: [f32; CLASSES] },
 }
@@ -199,6 +222,13 @@ impl Model {
         }
         let runs = l.trips.map(|[ran, gone]| if ran + gone == 0 { 1.0 } else { ran as f32 / (ran + gone) as f32 });
         Model::Curves { tail, atoms, runs }
+    }
+
+    /// The middle of each curve, as one forecast.
+    pub fn usual(l: &Learner, buffer: i32) -> Model {
+        let Model::Curves { tail, .. } = Model::learned(l) else { unreachable!() };
+        let usual = tail.chunks(BINS).map(|t| LOW + (t.partition_point(|p| *p > 0.5) as i32 - 1) * STEP - STEP / 2).collect();
+        Model::Point { buffer, usual }
     }
 
     /// The transit service's `lateChance` (#800): the arriving train is more than x minutes late with a chance of
@@ -252,7 +282,7 @@ impl Model {
             return 1.0;
         }
         match self {
-            Model::Point { .. } => f32::from(e.at.max(now) >= y),
+            Model::Point { usual, .. } => f32::from((e.at + usual.get(e.cell as usize).unwrap_or(&0)).max(now) >= y),
             Model::Curves { tail, .. } => {
                 let row = &tail[e.cell as usize * BINS..][..BINS];
                 let at = |y: i32| {
@@ -267,7 +297,7 @@ impl Model {
                     return at(y);
                 }
                 let (p, all) = (at(y), at(now));
-                if all < 1e-4 { f32::from(y <= now + 60) } else { (p / all).min(1.0) }
+                if all < 0.01 { (-(y - now) as f32 / 900.0).exp() } else { (p / all).min(1.0) }
             }
         }
     }
@@ -276,9 +306,9 @@ impl Model {
     #[inline]
     pub fn atoms(&self, e: Event, now: i32) -> ([i32; ATOMS], usize) {
         match self {
-            Model::Point { .. } => {
+            Model::Point { usual, .. } => {
                 let mut a = [0; ATOMS];
-                a[0] = e.at.max(now);
+                a[0] = (e.at + usual.get(e.cell as usize).unwrap_or(&0)).max(now);
                 (a, 1)
             }
             Model::Curves { atoms, .. } => (atoms[e.cell as usize].map(|d| (e.at + d).max(now)), ATOMS),
@@ -293,7 +323,7 @@ impl Model {
     }
 
     pub fn buffer(&self) -> i32 {
-        if let Model::Point { buffer } = self { *buffer } else { 0 }
+        if let Model::Point { buffer, .. } = self { *buffer } else { 0 }
     }
 }
 

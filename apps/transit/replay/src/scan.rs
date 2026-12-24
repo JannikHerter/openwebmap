@@ -2,7 +2,7 @@
 //! destination: the expected arrival with every vehicle one could sit in, where a missed change counts with its chance and with
 //! what is left then (Dibbelt, Strasser, Wagner: Delay-Robust Journeys in Timetable Networks with Minimum Expected Arrival Time).
 
-use crate::model::{Event, Model, Seen, WEIGHTS, event, state, unseen};
+use crate::model::{Event, Model, PATIENCE, Seen, WEIGHTS, event, overdue, state, unseen};
 use crate::world::{NEVER, World};
 
 const NO: u32 = u32::MAX;
@@ -166,6 +166,15 @@ impl<'a> Scan<'a> {
             self.touched.push(t);
             if let Some(s) = state(w, t, now) {
                 self.info[t as usize] = s;
+            }
+            // the next thing it should have done, and hasn't
+            let known = self.info[t as usize].late;
+            let next = w.calls_of(t).iter()
+                // (an arrival right now has happened, a departure right now can still be caught)
+                .flat_map(|c| [(c.arr, c.real_arr - 1), (c.dep, c.real_dep)])
+                .find(|(_, real)| *real >= now && *real < NEVER - 1);
+            if let Some((planned, _)) = next.filter(|(planned, _)| now - planned - known > PATIENCE) {
+                self.info[t as usize] = overdue(trip.class, now - planned, now - planned - known, planned);
             }
             let late = self.info[t as usize].late;
             for c in trip.first..trip.first + trip.calls - 1 {

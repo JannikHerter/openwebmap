@@ -3,7 +3,7 @@ import random
 import sys
 from collections import defaultdict
 
-TRAVELLERS = "foresight today live buffer1 buffer2 buffer3 buffer5 guess strategy".split()
+TRAVELLERS = "foresight today naive live buffer1 buffer2 buffer3 buffer5 guess strategy".split()
 NEVER = 500_000_000
 
 rows = []

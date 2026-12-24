@@ -99,11 +99,13 @@ fn main() {
         total.into_inner().expect("lock").save(&args[1]);
         return;
     }
-    let learned = Model::learned(&Learner::load(&args[1]));
+    let counts = Learner::load(&args[1]);
+    let learned = Model::learned(&counts);
+    let naive = Model::Point { buffer: 0, usual: Vec::new() };
     let guess = Model::guessed();
-    let buffers: Vec<Model> = [0, 60, 120, 180, 300].map(|buffer| Model::Point { buffer }).into();
+    let buffers: Vec<Model> = [0, 60, 120, 180, 300].map(|buffer| Model::usual(&counts, buffer)).into();
     let (n, seed): (usize, u64) = (args[4].parse().expect("number"), args[5].parse().expect("number"));
-    println!("day\tquestion\tfrom\tto\tstart\trides\ttimetable\tforesight\ttoday\tlive\tbuffer1\tbuffer2\tbuffer3\tbuffer5\tguess\tstrategy\tp50\tp80\tp90\tp95\tlive_rides\tstrategy_rides");
+    println!("day\tquestion\tfrom\tto\tstart\trides\ttimetable\tforesight\ttoday\tnaive\tlive\tbuffer1\tbuffer2\tbuffer3\tbuffer5\tguess\tstrategy\tp50\tp80\tp90\tp95\tlive_rides\tstrategy_rides");
     for pair in args[6..].windows(2) {
         let begun = std::time::Instant::now();
         let w = World::load(&pair[0], Some(&pair[1]), &places, &options);
@@ -128,7 +130,8 @@ fn main() {
                             lap = (std::time::Instant::now(), scan.scans, scan.looked);
                         };
                         let real = sure.first(q.from, q.start, q.to, true).map_or(30 * 3600, |r| r.0);
-                        let today = ride::follow(&mut scan, q.from, q.start, q.to, &buffers[0]);
+                        let today = ride::follow(&mut scan, q.from, q.start, q.to, &naive);
+                        let simple = ride::adaptive(&mut scan, q.from, q.start, q.to, &naive, false);
                         timed(&scan, "today");
                         let live: Vec<_> = buffers.iter().map(|m| ride::adaptive(&mut scan, q.from, q.start, q.to, m, false)).collect();
                         timed(&scan, "live and buffers");
@@ -136,7 +139,20 @@ fn main() {
                         timed(&scan, "guess");
                         let strategy = ride::adaptive(&mut scan, q.from, q.start, q.to, &learned, true);
                         timed(&scan, "strategy");
+                        if std::env::var_os("LAPS").is_some() {
+                            let clock = |t: i32| format!("{:02}:{:02}", t / 3600, t / 60 % 60);
+                            eprintln!("{i} {} to {} at {}, timetable {}, foresight {}", w.names[q.from as usize], w.names[q.to as usize], clock(q.start), clock(q.planned), clock(real));
+                            for (who, t) in [("today", &today), ("live", &live[0]), ("strategy", &strategy)] {
+                                eprint!("  {i} {who} {}:", clock(t.arrival));
+                                for (on, off) in &t.took {
+                                    let (a, b) = (&w.calls[*on as usize], &w.calls[*off as usize]);
+                                    eprint!(" [{} {} (planned {}) - {} (planned {}) {}]", w.names[a.stop as usize], clock(a.real_dep), clock(a.dep), clock(b.real_arr.min(360_000)), clock(b.arr), w.names[b.stop as usize]);
+                                }
+                                eprintln!();
+                            }
+                        }
                         let mut row = format!("{name}\t{i}\t{}\t{}\t{}\t{}\t{}\t{real}\t{}", w.keys[q.from as usize], w.keys[q.to as usize], q.start, q.rides, q.planned, today.arrival);
+                        row += &format!("\t{}", simple.arrival);
                         for a in live.iter().map(|t| t.arrival).chain([guessed.arrival, strategy.arrival]).chain(strategy.by.iter().copied()) {
                             row += &format!("\t{a}");
                         }

@@ -21,7 +21,7 @@ db.execute(
     """
     CREATE TABLE calls AS
     SELECT regexp_replace(id, '-[0-9]+$', '') AS ride, regexp_extract(id, '-([0-9]{6})[0-9]{4}-[0-9]+$', 1) AS day,
-      train_line_station_num AS num, ltrim(eva, '0') AS eva, station_name AS name,
+      train_line_station_num AS num, ltrim(eva, '0') AS eva, coalesce(station_name, xml_station_name) AS name,
       CASE WHEN regexp_matches(train_type, '^(ICE|IC|EC|ECE|TGV|RJ|RJX|NJ|EN|FLX|ES|EST|THA|WB|D|IRE|S)$') THEN train_type
         WHEN regexp_matches(line_number, '^S ?[0-9]') THEN 'S'
         WHEN regexp_matches(line_number, '^(RE|MEX|FEX|IRE|RRX)') OR train_type IN ('RE', 'MEX', 'FEX') THEN 'RE' ELSE 'RB' END AS kind, train_number AS number,

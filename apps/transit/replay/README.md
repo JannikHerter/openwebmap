@@ -25,7 +25,8 @@ and how late. Nobody knows a delay before it has happened.
 |---|---|
 | `timetable` | what the timetable promises (not a traveller) |
 | `today` | follows today's answer, looks for a new one when it no longer works |
-| `live` | **the rival**: at every stop and every few minutes takes the connection that arrives first as things stand, delays included |
+| `live` | **the rival**: at every stop and every few minutes takes the connection that arrives first as things stand. Each vehicle is foreseen as late as such vehicles usually are by then, given how late it is now |
+| `naive` | the same with "as late as it is now" as the forecast |
 | `buffer` | simple rule: like `live`, with extra minutes at each change (the best number of minutes from the try-out days) |
 | `guess` | simple rule: weighs missed changes with one fixed guess of delays, the one in the transit service since #800 |
 | `strategy` | weighs missed changes with the delays learned before |
