@@ -306,7 +306,7 @@ test("the app's own camera moves during a lookup don't keep the results out of v
 
 test("the same chargers keep their counts until a new search has newer ones", async () => {
   const open = { opening_hours: "24/7" };
-  const { charging, badges, busy } = await nearby([
+  const { charging, texts, badges, busy } = await nearby([
     osm(1, "East", "charging_station", 0.0015, open),
     osm(2, "West", "charging_station", 0.004, open),
   ]);
@@ -317,6 +317,8 @@ test("the same chargers keep their counts until a new search has newer ones", as
     capped(station("East", 0.0015, east), station("West", 0.004, west));
   await (await charging.call(1)).answer(counts(1, 2));
   await waitFor(() => expect(badges()).toEqual(["1 of 4 free", "2 of 4 free"]));
+  // (what reads the hours has arrived: until then "Open now" empties the list)
+  await waitFor(() => expect(texts(".result-open")).toHaveLength(2));
   await click(button("Open now"));
   await (await charging.call(2)).answer(capped());
   // The new list is there and asks for its counts, for the stations it had before.

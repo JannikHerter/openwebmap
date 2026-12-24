@@ -1,7 +1,7 @@
 // @vitest-environment page
 import { decodePolyline } from "@openwebmap/shared/polyline";
 import { expect, test, vi } from "vitest";
-import { act, box, click, openApp, option, screen, tick, waitFor } from "../test/app.tsx";
+import { act, box, click, guiding, openApp, option, screen, tick, waitFor } from "../test/app.tsx";
 import { bodyOf, DRIVE, DRIVE_FROM_HERE, driveRoutes, recorded, START } from "../test/drive.ts";
 
 /** Driving at that speed with the first position, and no further one yet. */
@@ -13,7 +13,7 @@ async function oneFix(speed: number) {
   });
   await click(await screen.findByRole("button", { name: "Start" }));
   await app.device.move(START, { speed });
-  await waitFor(() => expect(app.$(".nav-distance")).not.toBeNull());
+  await guiding();
   return app;
 }
 
@@ -82,7 +82,7 @@ test("guidance ignores coarse positions and follows real turns through arrival",
   expect($(".nav-position")).toBeNull();
 
   await device.move(START);
-  expect($(".nav-distance")).not.toBeNull();
+  await guiding();
   expect($(".nav-main")?.textContent).toContain("Im Brünnle");
   await device.move([9.45, 48.24], COARSE);
   expect(waiting()).toEqual(WAITING);

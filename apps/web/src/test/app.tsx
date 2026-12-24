@@ -317,6 +317,10 @@ function stubDevice(start: AppOptions["position"]) {
   };
 }
 
+/** Until a drive shows its first turn: its rules (nav.wasm) arrive some time after Start. */
+export const guiding = () =>
+  waitFor(() => expect(document.querySelector(".nav-distance")).not.toBeNull());
+
 /** A voice of the browser; an online one sends what it says to its maker. */
 export const voice = (name: string, lang: string, localService = true) => ({
   name,

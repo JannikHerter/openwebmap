@@ -6,6 +6,7 @@ import {
   box,
   button,
   click,
+  guiding,
   later,
   openApp,
   option,
@@ -40,7 +41,7 @@ test("navigation from a trip planned elsewhere says it starts from the user's lo
   );
   driving = true;
   await click(button("Start"));
-  await waitFor(() => expect($(".navigation")).not.toBeNull());
+  await guiding();
   // the reroute waits for three positions
   for (let i = 1; i <= 3; i++) await device.move([here[0] + i * 0.00001, here[1]]);
   await waitFor(() => expect($(".nav-status")?.textContent).toBe("Route from your location…"));
