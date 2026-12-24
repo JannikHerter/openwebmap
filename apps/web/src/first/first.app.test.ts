@@ -215,6 +215,19 @@ test("Enter before the results opens the best one for what is typed", async () =
   expect(answers).toHaveLength(2);
   answers[1]?.();
   await waitFor(() => expect(location.search).toContain("name=K%C3%B6ln"));
+
+  // Enter while the request is already on its way: asked once, and a late answer brings no list
+  type("Bonn");
+  await waitFor(() => expect(answers).toHaveLength(3));
+  type("Bonn Hbf");
+  await waitFor(() => expect(answers).toHaveLength(4));
+  document.querySelector("#first-search")?.dispatchEvent(new Event("submit"));
+  expect(answers).toHaveLength(4);
+  answers[3]?.();
+  await waitFor(() => expect(location.search).toContain("name=Bonn+Hbf"));
+  answers[2]?.();
+  await new Promise((done) => setImmediate(done));
+  expect(document.querySelector("#first-list [role=option]")).toBeNull();
 });
 
 test("a place chosen in the old list opens in the app that has arrived meanwhile", async () => {

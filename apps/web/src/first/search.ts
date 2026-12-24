@@ -46,7 +46,8 @@ export function startSearch(
     };
   });
 
-  /** What the list is for. */
+  /** What the newest request is for, and what the list. */
+  let asked = "";
   let listed = "";
   /** Enter came before the results for what is typed. */
   let entered = false;
@@ -58,6 +59,7 @@ export function startSearch(
   const search = async () => {
     const q = input.value.trim();
     const id = ++sent;
+    asked = q;
     let found: Found[] = [];
     if (q.length > 1) {
       const { center, zoom } = view();
@@ -73,6 +75,7 @@ export function startSearch(
         const answer = await fetch(`/api/search/api?${params}`);
         found = (await answer.json()).features ?? [];
       } catch {
+        asked = "";
         return; // the app's search says what is wrong
       }
     }
@@ -86,6 +89,14 @@ export function startSearch(
   const show = (rows: HTMLElement[]) => {
     list.replaceChildren(...rows);
     input.ariaExpanded = String(rows.length > 0);
+  };
+  /** Somebody has chosen or left: an answer still on its way changes nothing any more. */
+  const drop = () => {
+    clearTimeout(timer);
+    shown = ++sent;
+    entered = false;
+    asked = listed = "";
+    show([]);
   };
   const choose = () => (list.firstElementChild as HTMLElement | null)?.click();
   const row = ({ properties: p, geometry }: Found) => {
@@ -114,8 +125,9 @@ export function startSearch(
       } else history.replaceState(null, "", url);
       input.value = name;
       chosen = true;
-      show([]);
-      input.blur();
+      drop();
+      // this box, or the app's after the handover
+      (document.activeElement as HTMLElement | null)?.blur();
     };
     return option;
   };
@@ -134,14 +146,16 @@ export function startSearch(
     composing = false;
   });
   // a tap on the map: the list goes, and comes back with the cursor
-  input.onblur = () => show([]);
+  input.onblur = drop;
   input.onfocus = () => {
     if (input.value && !chosen) search();
   };
   form.onsubmit = (e) => {
     e.preventDefault();
-    if (listed === input.value.trim()) return choose();
+    const q = input.value.trim();
+    if (listed === q) return choose();
     entered = true;
+    if (asked === q) return;
     clearTimeout(timer);
     search();
   };
@@ -166,6 +180,9 @@ export function startSearch(
     removeBar() {
       bar.style.visibility = "hidden";
     },
-    remove: () => form.remove(),
+    remove() {
+      drop();
+      form.remove();
+    },
   };
 }
