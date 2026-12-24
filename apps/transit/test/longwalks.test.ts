@@ -215,6 +215,18 @@ describe("plans with longer walks", () => {
     expect(times(later.itineraries)).toEqual(["18:25-19:45"]);
   });
 
+  it("doesn't drop a walk for a bus that an on-call one hides", async () => {
+    const { motis, ask } = setup([["08:25", "09:30"]], [["08:40", "09:28"]], ["08:00", "10:00"]);
+    const answer = motis.plan;
+    const called = trip("08:21", "09:24", 9, { mode: "ODM", stopId: "near" });
+    motis.plan = async (query, from, to) => {
+      const res = await answer(query, from, to);
+      return query.get("numItineraries") === "0" ? res : { ...res, itineraries: [called] };
+    };
+    const res = await ask({ time: time("08:00") });
+    expect(times(res.itineraries)).toEqual(["08:15-09:32", "08:21-09:24"]);
+  });
+
   it("looks through a page of days, and ends it where it found something", async () => {
     // Saturday afternoon to Monday noon, and a bus from the next village early on Monday
     const { ask } = setup(

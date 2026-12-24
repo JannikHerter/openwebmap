@@ -387,7 +387,8 @@ async function planLongWalks(
       const at = timeOn(page, long ?? it);
       if (!isOn(time, at) || slowerThanDirect(long ?? it, q.fast)) continue;
       if (long) far.set(await fillLegs(long, start, dest), at);
-      else others.push(it);
+      // on the page only those it shows count: this one may have gone for an on-call bus
+      else if (!isOn(page, at)) others.push(it);
     }
     const added = worthWalking(others, [...far.keys()])
       .map((it) => ({ it, at: far.get(it) ?? 0 }))
