@@ -36,8 +36,9 @@ use std::sync::Arc;
 use owm_store::{Codec, Link, PackId, Reader, Stop, Store, unpack};
 
 use crate::api;
-use crate::countries::{Rules, country_words, indexed_names};
+use crate::countries::{Rules, country_words, indexed_names, texts};
 use crate::index::{Answer, Ask, Cells, Field, Filter, First, Index, Need, Part, Point, Typo, Typos};
+use crate::json;
 use crate::model::{self, Doc, House, Info, Meta, Names, REV_ZOOM, tile};
 use crate::search::{TagFilter, TagKind, Target, dist_km, tags_pass};
 use crate::sort::{sort, sort_by};
@@ -138,6 +139,27 @@ pub struct Pack {
     pub limits: Limits,
 }
 
+/// What a pack says about its places (`Meta` as JSON, the fields a reader needs).
+fn read_meta(meta: &[u8]) -> Option<Meta> {
+    let v = json::read(str::from_utf8(meta).ok()?)?;
+    let names = |v: &serde_json::Value| -> Option<Names> {
+        v.as_object()?.iter().map(|(k, v)| Some((k.clone(), v.as_str()?.to_string()))).collect()
+    };
+    Some(Meta {
+        languages: texts(&v["languages"]),
+        place_languages: texts(&v["place_languages"]),
+        countries: v["countries"]
+            .as_object()?
+            .iter()
+            .map(|(cc, n)| Some((cc.clone(), names(n)?)))
+            .collect::<Option<_>>()?,
+        country_codes: texts(&v["country_codes"]),
+        kv: texts(&v["kv"]),
+        docs: v["docs"].as_u64()?,
+        ..Meta::default()
+    })
+}
+
 impl Pack {
     /// Reads the root (`Stop::Miss` until it is there).
     pub fn open(store: &Store, id: PackId) -> Answer<Pack> {
@@ -150,7 +172,7 @@ impl Pack {
         let bytes = unpack(Codec::Deflate, packed)?;
         let mut r = Reader(&bytes);
         let len = r.count()?;
-        let meta: Meta = serde_json::from_slice(r.take(len)?).ok()?;
+        let meta = read_meta(r.take(len)?)?;
         let mut lists = [Vec::new(), Vec::new()];
         for l in &mut lists {
             for _ in 0..r.count()? {
@@ -900,16 +922,16 @@ impl Searcher<'_> {
                     ask.words.iter().enumerate().filter(move |(i, _)| (known[*i] != Typed::Unknown) == is)
                 };
                 let closest = meant.iter().flat_map(|m| m.iter()).filter(|m| m.1.address).map(|m| m.0).min();
-                let others = meant.iter().enumerate().flat_map(|(i, m)| {
+                let mut others = meant.iter().enumerate().flat_map(|(i, m)| {
                     m.iter()
                         .filter(|m| m.1.address && Some(m.0) == closest)
                         .map(move |m| (i, m.1.word.as_str(), 0))
                 });
                 let slipped = match closest {
-                    Some(_) => self.named_town(others, usize::MAX),
-                    None => self.named_town(typed(false).map(|(i, t)| (i, t.word, t.max)), usize::MAX),
+                    Some(_) => self.named_town(&mut others, usize::MAX),
+                    None => self.named_town(&mut typed(false).map(|(i, t)| (i, t.word, t.max)), usize::MAX),
                 };
-                let right = self.named_town(typed(true).map(|(i, t)| (i, t.word, 0)), usize::MAX);
+                let right = self.named_town(&mut typed(true).map(|(i, t)| (i, t.word, 0)), usize::MAX);
                 for town in [right, slipped] {
                     towns.extend(pending.now(town)?.flatten());
                 }
@@ -973,9 +995,9 @@ impl Searcher<'_> {
     /// the one that the most addresses of an area have: "Duc" is in all of the Grand Duché.)
     /// `words`: those that may be it, by their place in the query of `count` words, and how many
     /// typos they may have. A word that some address has may have some too: "Münchn" is in 167.
-    fn named_town<'q>(
+    fn named_town(
         &self,
-        words: impl Iterator<Item = (usize, &'q str, u8)>,
+        words: &mut dyn Iterator<Item = (usize, &str, u8)>,
         count: usize,
     ) -> Answer<Option<(usize, Vec<usize>)>> {
         let pending = Pending::default();
@@ -1050,7 +1072,7 @@ impl Searcher<'_> {
                 ask.words.iter().zip(whole).enumerate().any(|(j, (o, w))| j != *i && !w && letters(o) > 1);
             n.part == Part::Anywhere && letters(n) >= SHORT && others
         });
-        let found = self.named_town(towns.map(|(i, n)| (i, n.word, 0)), ask.words.len())?;
+        let found = self.named_town(&mut towns.map(|(i, n)| (i, n.word, 0)), ask.words.len())?;
         let Some((town, areas)) = found else { return Ok(()) };
         for &area in &areas {
             for (j, n) in ask.words.iter().enumerate().filter(|(j, _)| !whole[*j]) {

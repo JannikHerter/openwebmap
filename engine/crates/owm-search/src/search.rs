@@ -842,7 +842,7 @@ pub fn search(e: &dyn Index, p: &SearchParams) -> Answer<Vec<Hit>> {
             for h in &mut more {
                 h.score -= w.split;
                 if let Some(d) = &mut h.debug {
-                    d.push_str(&format!("; written apart: {sraw:?} - {}", w.split));
+                    d.push_str(&format!("; written apart: {sraw:?} - {}", thousandths(w.split)));
                 }
             }
             strong |= scored.strong;
@@ -909,7 +909,7 @@ pub fn search(e: &dyn Index, p: &SearchParams) -> Answer<Vec<Hit>> {
                 }
                 h.score -= less;
                 if let Some(d) = &mut h.debug {
-                    d.push_str(&format!("; in other words: {rraw:?} - {less}"));
+                    d.push_str(&format!("; in other words: {rraw:?} - {}", thousandths(less)));
                 }
                 hits.push(h);
             }
@@ -1854,13 +1854,21 @@ fn score(
             let away = border(c.place, c.lon, c.lat, c.imp) + far_typed(c.place.0, c.rr, c.imp);
             let s = text + c.rr + imp + loc + addr + kind + city - away - c.less - if rank >= head { 100.0 + rank as f64 } else { 0.0 };
             let debug = p.debug.then(|| {
-                format!("score {s:.3} = text {text:.3} + rerank {:.3} + importance {imp:.4} + location {loc:.3} + address {addr} - away {:.3}; home {}; selection {:.2}", c.rr, away, home_cc.unwrap_or(""), c.sel)
+                let [s, text, rr, imp, loc, addr, away, sel] = [s, text, c.rr, imp, loc, addr, away, c.sel].map(thousandths);
+                let home = home_cc.unwrap_or("");
+                format!("score {s} = text {text} + rerank {rr} + importance {imp} + location {loc} + address {addr} - away {away}; home {home}; selection {sel}")
             });
             Hit { target: c.target, score: s, lon: c.lon, lat: c.lat, debug }
         })
         .collect();
     sort_by(&mut hits, |a, b| b.score.total_cmp(&a.score).then(a.target.cmp(&b.target)));
     Ok(Scored { hits, strong, near, off_phrase })
+}
+
+/// A number with three decimals. (Rust's own way, exact to any digit, is 5 kB more to download.)
+fn thousandths(v: f64) -> String {
+    let n = (v * 1000.0).round() as i64;
+    format!("{}{}.{:03}", if n < 0 { "-" } else { "" }, n.abs() / 1000, n.abs() % 1000)
 }
 
 /// Whether an airport's codes ("FRA", "EDDF", names of their own kind) count as its names: for

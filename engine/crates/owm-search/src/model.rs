@@ -179,9 +179,11 @@ pub const REV_ZOOM: u32 = 16;
 pub fn tile(lon: f64, lat: f64, z: u32) -> (u32, u32) {
     let n = (1u64 << z) as f64;
     let lat = lat.clamp(-85.0511, 85.0511);
-    let x = ((lon + 180.0) / 360.0 * n).floor().clamp(0.0, n - 1.0);
-    let y =
-        ((1.0 - lat.to_radians().tan().asinh() / std::f64::consts::PI) / 2.0 * n).floor().clamp(0.0, n - 1.0);
+    let x = ((lon + 180.0) / 360.0 * n).floor().max(0.0).min(n - 1.0);
+    let y = ((1.0 - lat.to_radians().tan().asinh() / std::f64::consts::PI) / 2.0 * n)
+        .floor()
+        .max(0.0)
+        .min(n - 1.0);
     (x as u32, y as u32)
 }
 
