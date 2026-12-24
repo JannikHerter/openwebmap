@@ -1182,8 +1182,9 @@ Things that cost runs before:
   (`androidx.compose.ui.test.junit4.v2.*`): they run it on the main thread, as the app does.
 - **A test fails only on the small phone**: suspect a snackbar first. They sit at the bottom
   edge, where `performScrollTo()` leaves the target, and swallow the click.
-- **"keyboard … not selected"** at a test's start: the device wouldn't select the test APK's
-  keyboard (`ime set`, `KeyboardRule`). Check `adb shell ime list -a` for
+- **"keyboard … not selected"** or **"Android doesn't list the keyboard …"** at a test's start: the
+  device wouldn't select the test APK's keyboard (`ime set`, `KeyboardRule`), or didn't notice it
+  within a minute of the install. Check `adb shell ime list -a` for
   `org.openwebmap.app.debug.test/org.openwebmap.app.NoKeyboard`.
 - **The web e2e suite's public-transport tests time out** while an emulator and Gradle run at
   the same time: rerun them on an otherwise idle machine before believing the failure. Emulators
