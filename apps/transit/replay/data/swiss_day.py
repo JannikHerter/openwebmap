@@ -1,7 +1,7 @@
 """One day of the Swiss actual data (CSV on stdin) as a small text file on stdout, without looking at what happened.
 
     T <trip> <operator> <product> <kind> <line> <vehicle's day> <x: extra><c: cancelled>
-    <stop> <planned arrival> <seconds late> <how known> <planned departure> <seconds late> <how known> <p: passes through>
+    <stop> <planned arrival> <seconds late> <how known> <planned departure> <seconds late> <how known> <p: passes through><c: cancelled here>
     S <stop> <name>
 
 Tab separated. Planned times in minutes since midnight of the operating day, "-" where there is none. How known: R real,
@@ -55,7 +55,7 @@ def main() -> None:
             out(f"T\t{trip}\t{op}\t{product}\t{kind}\t{line}\t{block}\t{'x' if extra == 'true' else ''}{'c' if gone == 'true' else ''}\n")
         names.setdefault(stop, name)
         stops += 1
-        out(f"{stop}\t{event(pa, aa, sa, day)}\t{event(pd, ad, sd, day)}\t{'p' if by == 'true' else ''}\n")
+        out(f"{stop}\t{event(pa, aa, sa, day)}\t{event(pd, ad, sd, day)}\t{'p' if by == 'true' else ''}{'c' if gone == 'true' else ''}\n")
     for stop, name in names.items():
         out(f"S\t{stop}\t{name}\n")
     print(f"{trips} trips, {stops} calls, {len(names)} stops, {odd} odd rows", file=sys.stderr)
