@@ -1,7 +1,7 @@
 //! All best connections for a range of departures: round by round one ride more (RAPTOR), the last
 //! departure first, so that what a later one reached cuts the search of an earlier one (rRAPTOR).
 
-use crate::net::{Chain, Net};
+use crate::net::Net;
 
 pub const INF: i16 = i16::MAX;
 /// Most rides of a journey.
@@ -102,10 +102,11 @@ impl<'a> Search<'a> {
         for (s, walk) in starts {
             for (c, i) in self.net.calls_at(*s) {
                 let chain = &self.net.chains[*c as usize];
-                if self.net.flags[(chain.first + i) as usize] & 1 != 0 {
-                    let times = column(self.net, chain, *i);
-                    let first = times.partition_point(|t| t.1 < from.saturating_add(*walk));
-                    departures.extend(times[first..].iter().map(|t| t.1 - walk).take_while(|d| *d <= to));
+                let place = &self.net.places[(chain.first + i) as usize];
+                if place.flags & 1 != 0 {
+                    let (times, trips) = (self.net.times(chain, place), chain.trips as usize);
+                    let first = times.first(trips, from.saturating_add(*walk));
+                    departures.extend((first..trips).map(|t| times.at(t).1.saturating_sub(*walk)).take_while(|d| *d <= to));
                 }
             }
         }
@@ -136,7 +137,7 @@ impl<'a> Search<'a> {
         while p.round > 0 {
             rides.push(p.ride);
             let chain = &self.net.chains[p.ride.chain as usize];
-            let on = self.net.stops[chain.first as usize + p.ride.on as usize];
+            let on = self.net.places[chain.first as usize + p.ride.on as usize].stop;
             p = self.parent[on as usize][p.round as usize - 1];
         }
         rides.reverse();
@@ -180,12 +181,13 @@ impl<'a> Search<'a> {
                         continue;
                     }
                     let chain = &net.chains[*c as usize];
-                    let times = column(net, chain, *i);
-                    if net.flags[(chain.first + i) as usize] & 1 == 0 || times[times.len() - 1].1 < ready {
+                    let place = &net.places[(chain.first + i) as usize];
+                    if place.flags & 1 == 0 {
                         continue;
                     }
-                    let next = if times[0].1 >= ready { 0 } else { times.partition_point(|t| t.1 < ready) };
-                    if times[next].1 >= self.goal[round] {
+                    let (times, trips) = (net.times(chain, place), chain.trips as usize);
+                    let next = times.first(trips, ready);
+                    if next == trips || times.at(next).1 >= self.goal[round] {
                         continue;
                     }
                     if *from == u32::MAX {
@@ -230,17 +232,15 @@ impl<'a> Search<'a> {
         let start = std::mem::replace(&mut self.chain_from[c as usize], u32::MAX);
         let chain = net.chains[c as usize];
         let trips = chain.trips as usize;
-        let range = (chain.first + start) as usize..(chain.first + chain.len) as usize;
-        let mut times = &net.times[(chain.times + start * chain.trips) as usize..];
+        let places = &net.places[(chain.first + start) as usize..(chain.first + chain.len) as usize];
         let (mut trip, mut on) = (trips, 0);
         self.work.chains += 1;
-        self.work.stops += range.len() as u64;
-        for (i, (&s, &flags)) in net.stops[range.clone()].iter().zip(&net.flags[range]).enumerate() {
-            let (column, rest) = times.split_at(trips);
-            times = rest;
+        self.work.stops += places.len() as u64;
+        for (i, at) in places.iter().enumerate() {
+            let (s, flags) = (at.stop, at.flags);
             let place = (start as usize + i) as u16;
             if trip < trips && flags & 2 != 0 {
-                let arrival = column[trip].0;
+                let arrival = net.times(&chain, at).at(trip).0;
                 let off = &mut self.off[s as usize];
                 if arrival < off[round].min(self.goal[round]) {
                     let ride = Ride { chain: c, trip: trip as u32, on, off: place };
@@ -264,10 +264,11 @@ impl<'a> Search<'a> {
             // an older label has been tried already
             if flags & 1 != 0 && self.fresh[s as usize] == self.now {
                 let ready = self.ready[s as usize][round - 1];
+                let times = net.times(&chain, at);
                 let k = if trip == trips {
-                    column.partition_point(|t| t.1 < ready)
+                    times.first(trips, ready)
                 } else {
-                    trip - column[..trip].iter().rev().take_while(|t| t.1 >= ready).count()
+                    trip - (0..trip).rev().take_while(|t| times.at(*t).1 >= ready).count()
                 };
                 if k < trip {
                     (trip, on) = (k, place);
@@ -275,9 +276,4 @@ impl<'a> Search<'a> {
             }
         }
     }
-}
-
-fn column<'a>(net: &'a Net, chain: &Chain, i: u32) -> &'a [(i16, i16)] {
-    let at = (chain.times + i * chain.trips) as usize;
-    &net.times[at..at + chain.trips as usize]
 }

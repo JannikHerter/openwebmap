@@ -6,7 +6,7 @@ use std::path::Path;
 
 use owm_store::{Built, Codec, Kind, PackWriter};
 use owm_transit::stops::{self, STOPS};
-use owm_transit::{CELLS, CellBlock, Column, Days, INFO, Line, Profiles, STOP_BLOCKS, Trip, Walk, key};
+use owm_transit::{CELLS, CellBlock, Column, Days, INFO, Line, Profiles, STOP_BLOCKS, Walk, key};
 
 use crate::curve_order;
 use crate::model::{NONE, Pattern, Timetable};
@@ -201,7 +201,7 @@ fn block(tt: &Timetable, walks: &Walks, numbers: &Numbers, set_no: &HashMap<u64,
         let pattern = &tt.patterns[*p as usize];
         let mut rows: HashMap<Vec<(i16, i16)>, u32> = HashMap::new();
         let mut profiles = Profiles::default();
-        let trips = numbers.trips[*p as usize].iter().enumerate().map(|(number, t)| {
+        let trips = numbers.trips[*p as usize].iter().map(|t| {
             let t = &tt.trips[*t as usize];
             let full = &tt.profiles[t.profile as usize];
             let base = full[columns[0].0 as usize].0;
@@ -212,21 +212,16 @@ fn block(tt: &Timetable, walks: &Walks, numbers: &Numbers, set_no: &HashMap<u64,
                 profiles.0.extend_from_slice(row);
                 next
             });
-            Trip { number: number as u32, start: t.start + base as i32, profile, days: set_no[&t.days], able: t.able }
+            (t.start + base as i32, profile, set_no[&t.days], t.able)
         });
-        let trips = trips.collect();
-        out.lines.push(Line {
-            number: *line,
-            route: pattern.route,
-            class: tt.routes[pattern.route as usize].class,
-            zone: tt.routes[pattern.route as usize].zone as u8,
-            columns: columns
-                .iter()
-                .map(|(i, flags)| Column { stop: place[&stop_of(*p, *i)], pos: *i, flags: *flags })
-                .collect(),
-            profiles,
-            trips,
-        });
+        let trips: Vec<_> = trips.collect();
+        let route = &tt.routes[pattern.route as usize];
+        let columns = columns.iter().map(|(i, flags)| Column { stop: place[&stop_of(*p, *i)], pos: *i, flags: *flags });
+        let mut one = Line::new(*line, pattern.route, route.class, route.zone as u8, columns.collect(), profiles);
+        for (number, (start, profile, days, able)) in trips.into_iter().enumerate() {
+            one.push(number as u32, start, profile, days, able);
+        }
+        out.lines.push(one);
     }
     out
 }

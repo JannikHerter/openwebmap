@@ -133,7 +133,7 @@ fn tell(store: &Store, query: &ot::Query, base: i32, counter: &count::Instructio
         let t4 = counter.now();
         let found = search.run(&ends[0], &ends[1], 0, 59, (hours * 60) as i16);
         let t5 = counter.now();
-        print!("; {hours} h: net {:.1} ({} chains, {} times), new {:.1}, search {:.1} {:?} found {}", (t3 - t) as f64 / 1e6, net.chains.len(), net.times.len(), (t4 - t3) as f64 / 1e6, (t5 - t4) as f64 / 1e6, search.work, found.len());
+        print!("; {hours} h: net {:.1} ({} chains, {} places), new {:.1}, search {:.1} {:?} found {}", (t3 - t) as f64 / 1e6, net.chains.len(), net.places.len(), (t4 - t3) as f64 / 1e6, (t5 - t4) as f64 / 1e6, search.work, found.len());
     }
     println!();
 }

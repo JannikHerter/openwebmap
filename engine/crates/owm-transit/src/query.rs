@@ -280,9 +280,8 @@ fn journey(net: &Net, f: &Found) -> Journey {
         let c = &net.chains[r.chain as usize];
         let name = net.trips[(c.names + r.trip) as usize];
         let at = |i: u16| {
-            let place = c.first as usize + i as usize;
-            let time = net.times[(c.times + i as u32 * c.trips + r.trip) as usize];
-            ((net.numbers[net.stops[place] as usize], net.positions[place]), time)
+            let place = &net.places[c.first as usize + i as usize];
+            ((net.numbers[place.stop as usize], place.pos), net.times(c, place).at(r.trip as usize))
         };
         let ((from, on), (to, off)) = (at(r.on), at(r.off));
         Leg {

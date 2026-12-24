@@ -58,6 +58,8 @@ pub struct Trip {
     pub days: u32,
     /// bit 0: wheelchairs, bit 1: bicycles
     pub able: u8,
+    /// latest start of the trips up to this one: they are nearly in the order they start, but not quite
+    latest: i32,
 }
 
 /// Arrival and departure at each column in minutes after `Trip::start`, one row per profile.
@@ -74,6 +76,34 @@ pub struct Line {
     pub profiles: Profiles,
     /// ascending by number
     pub trips: Vec<Trip>,
+    /// how much sooner than an earlier one a trip starts at most
+    slack: i32,
+    /// most minutes from the first column to the last
+    longest: i32,
+}
+
+impl Line {
+    pub fn new(number: u32, route: u32, class: u8, zone: u8, columns: Vec<Column>, profiles: Profiles) -> Line {
+        let lasts = profiles.0.iter().skip(columns.len().saturating_sub(1)).step_by(columns.len().max(1));
+        let longest = lasts.map(|t| t.0 as i32).max().unwrap_or(0);
+        Line { number, route, class, zone, columns, profiles, trips: Vec::new(), slack: 0, longest }
+    }
+
+    pub fn push(&mut self, number: u32, start: i32, profile: u32, days: u32, able: u8) {
+        let latest = self.trips.last().map_or(start, |t| t.latest.max(start));
+        self.slack = self.slack.max(latest.saturating_sub(start));
+        self.trips.push(Trip { number, start, profile, days, able, latest });
+    }
+
+    /// Before this place no trip is at the last column at `from` or later.
+    pub fn first_at(&self, from: i32) -> usize {
+        self.trips.partition_point(|t| t.latest.saturating_add(self.longest) < from)
+    }
+
+    /// From this place on no trip is at the first column by `to`.
+    pub fn end_at(&self, to: i32) -> usize {
+        self.trips.partition_point(|t| t.latest.saturating_sub(self.slack) <= to)
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -120,15 +150,9 @@ impl CellBlock {
         for _ in 0..few(lines.count()?, lines)? {
             number = number.checked_add(lines.signed()?)?;
             route = route.checked_add(lines.signed()?)?;
-            let mut line = Line {
-                number: number.try_into().ok()?,
-                route: route.try_into().ok()?,
-                class: lines.u8()?,
-                zone: lines.u8()?,
-                columns: Vec::new(),
-                profiles: Profiles::default(),
-                trips: Vec::new(),
-            };
+            let (number, route) = (number.try_into().ok()?, route.try_into().ok()?);
+            let (class, zone) = (lines.u8()?, lines.u8()?);
+            let mut columns = Vec::new();
             let (mut stop, mut pos) = (0i64, 0u16);
             for _ in 0..few(lines.count()?, lines)? {
                 let step = lines.varint()?;
@@ -139,27 +163,28 @@ impl CellBlock {
                 if stop < 0 || stop as usize >= out.stops.len() {
                     return None;
                 }
-                line.columns.push(Column { stop: stop as u32, pos, flags: lines.u8()? ^ 3 });
+                columns.push(Column { stop: stop as u32, pos, flags: lines.u8()? ^ 3 });
                 pos = pos.checked_add(1)?;
             }
-            let width = line.columns.len();
+            let width = columns.len();
             let rows = few(profiles.count()?, profiles)?;
-            line.profiles.0.reserve(few(rows.checked_mul(width)?, profiles)?);
+            let mut table: Vec<(i16, i16)> = Vec::with_capacity(few(rows.checked_mul(width)?, profiles)?);
             for row in 0..rows {
                 let mut now = 0i64;
                 for i in 0..width {
                     let usual = match (row, i) {
                         (_, 0) => 0,
                         (0, _) => 1,
-                        _ => line.profiles.0[i].0 as i64 - line.profiles.0[i - 1].1 as i64,
+                        _ => table[i].0 as i64 - table[i - 1].1 as i64,
                     };
                     let v = profiles.varint()?;
                     let arrival: i16 = (now + usual).checked_add(owm_store::unzigzag(v >> 1))?.try_into().ok()?;
                     let wait: u16 = if v & 1 == 1 { profiles.varint()?.try_into().ok()? } else { 0 };
                     now = arrival as i64 + wait as i64;
-                    line.profiles.0.push((arrival, now.try_into().ok()?));
+                    table.push((arrival, now.try_into().ok()?));
                 }
             }
+            let mut line = Line::new(number, route, class, zone, columns, Profiles(table));
             let trips = few(starts.count()?, starts)?;
             let mut start = 0i64;
             for number in 0..trips as u32 {
@@ -169,7 +194,7 @@ impl CellBlock {
                     return None;
                 }
                 if wanted(days) {
-                    line.trips.push(Trip { number, start: start.try_into().ok()?, profile: profile as u32, days, able });
+                    line.push(number, start.try_into().ok()?, profile as u32, days, able);
                 }
             }
             out.lines.push(line);
@@ -259,23 +284,17 @@ mod tests {
 
     fn block() -> CellBlock {
         let column = |stop, pos, flags| Column { stop, pos, flags };
+        let columns = vec![column(2, 4, 1), column(0, 5, 3), column(1, 17, 2)];
+        let profiles = Profiles(vec![(0, 2), (5, 5), (30, 31), (0, 0), (3, 4), (29, 29)]);
+        let mut line = Line::new(12, 3, 4, 1, columns, profiles);
+        line.push(0, 400, 1, 300, 1);
+        line.push(1, 395, 0, 0, 3);
         CellBlock {
             stops: vec![7, 9, 400],
             change: vec![2, 0, 5],
             walks: vec![Walk { to: 9, minutes: 3 }, Walk { to: 7, minutes: 3 }, Walk { to: 5000, minutes: 1 }],
             walk_first: vec![0, 1, 3, 3],
-            lines: vec![Line {
-                number: 12,
-                route: 3,
-                class: 4,
-                zone: 1,
-                columns: vec![column(2, 4, 1), column(0, 5, 3), column(1, 17, 2)],
-                profiles: Profiles(vec![(0, 2), (5, 5), (30, 31), (0, 0), (3, 4), (29, 29)]),
-                trips: vec![
-                    Trip { number: 0, start: 400, profile: 1, days: 300, able: 1 },
-                    Trip { number: 1, start: 395, profile: 0, days: 0, able: 3 },
-                ],
-            }],
+            lines: vec![line],
         }
     }
 
@@ -283,8 +302,16 @@ mod tests {
     fn a_block_comes_back_as_it_was_written() {
         assert_eq!(CellBlock::read(&block().write(), |_| true), Some(block()));
         let some = CellBlock::read(&block().write(), |days| days == 0).unwrap();
-        assert_eq!(some.lines[0].trips, block().lines[0].trips[1..]);
+        assert_eq!(some.lines[0].trips.iter().map(|t| (t.number, t.start)).collect::<Vec<_>>(), [(1, 395)]);
         assert_eq!(CellBlock::read(&CellBlock { walk_first: vec![0], ..Default::default() }.write(), |_| true).unwrap().stops, []);
+    }
+
+    #[test]
+    fn trips_of_a_time_are_found_though_not_quite_in_order() {
+        let line = &block().lines[0];
+        // the second one starts at 395 and is at the end at 425, the first one at 429
+        assert_eq!([395, 429, 430, 431].map(|t| line.first_at(t)), [0, 0, 0, 2]);
+        assert_eq!([394, 395, 400].map(|t| line.end_at(t)), [0, 2, 2]);
     }
 
     #[test]
