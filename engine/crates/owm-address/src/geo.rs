@@ -87,6 +87,35 @@ pub fn inside(rings: &[Vec<Spot>], p: Spot) -> bool {
     rings.iter().flat_map(|r| r.windows(2)).filter(|w| crosses(w[0], w[1], p)).count() % 2 == 1
 }
 
+/// The edges of an outline, sorted into strips from west to east: whether a point is inside depends only on those in its
+/// strip, and a country has hundreds of thousands.
+pub struct Outline {
+    edges: Vec<(u32, [Spot; 2])>,
+}
+
+/// The height of a strip: 2^16 units, about 400 m in Europe.
+const STRIP: u32 = 16;
+
+impl Outline {
+    pub fn new(rings: &[Vec<Spot>]) -> Outline {
+        let mut edges = Vec::new();
+        for w in rings.iter().flat_map(|r| r.windows(2)).filter(|w| w[0].y != w[1].y) {
+            let (top, bottom) = (w[0].y.min(w[1].y), w[0].y.max(w[1].y));
+            edges.extend((top >> STRIP..=bottom >> STRIP).map(|s| (s, [w[0], w[1]])));
+        }
+        edges.sort_unstable();
+        edges.shrink_to_fit();
+        Outline { edges }
+    }
+
+    pub fn has(&self, p: Spot) -> bool {
+        let strip = p.y >> STRIP;
+        let from = self.edges.partition_point(|e| e.0 < strip);
+        let here = self.edges[from..].iter().take_while(|e| e.0 == strip);
+        here.filter(|e| crosses(e.1[0], e.1[1], p)).count() % 2 == 1
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Bounds {
     pub min: Spot,
@@ -194,5 +223,23 @@ mod tests {
         assert!(inside(&rings, Spot { x: 20, y: 50 }));
         assert!(!inside(&rings, Spot { x: 50, y: 50 }));
         assert!(!inside(&rings, Spot { x: 150, y: 50 }));
+    }
+
+    #[test]
+    fn strips_say_the_same_as_all_edges() {
+        // a star over many strips, with corners at uneven places
+        let corner =
+            |n: u32| Spot { x: 1 << 20 | n * 77_777 % 900_001, y: 1 << 20 | n * 123_457 % 1_000_003 };
+        let mut ring: Vec<Spot> = (0..40).map(corner).collect();
+        ring.push(corner(0));
+        let rings = [ring];
+        let outline = Outline::new(&rings);
+        let spots = (0..2000)
+            .map(|n| Spot { x: 1 << 20 | n * 7919 % 1_000_003, y: 1 << 20 | n * 104_729 % 1_000_003 });
+        let found = spots.filter(|p| {
+            assert_eq!(outline.has(*p), inside(&rings, *p), "{p:?}");
+            outline.has(*p)
+        });
+        assert!((100..1900).contains(&found.count()));
     }
 }

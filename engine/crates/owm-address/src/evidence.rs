@@ -4,7 +4,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::country::{self, Role};
-use crate::geo::{Bounds, Grid, Spot, distance2, inside, lines_distance2, units};
+use crate::geo::{Bounds, Grid, Outline, Spot, distance2, inside, lines_distance2, units};
 use crate::names::key;
 use crate::thing::{Group, Id, Shape, Tags, Thing, uses};
 
@@ -40,7 +40,7 @@ impl Words {
 /// A border.
 pub struct Area {
     pub id: Id,
-    pub rings: Vec<Vec<Spot>>,
+    outline: Outline,
     bounds: Bounds,
     pub level: u8,
     /// The value of a postcode's area.
@@ -104,6 +104,24 @@ pub struct Witness {
     pub postcode: Option<Word>,
 }
 
+/// What an object can say about its address besides its number and street.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Fact {
+    Postcode,
+    Town,
+    Part,
+}
+
+impl Witness {
+    pub fn says(&self, fact: Fact) -> Option<Word> {
+        match fact {
+            Fact::Postcode => self.postcode,
+            Fact::Town => self.town,
+            Fact::Part => self.part,
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct Evidence {
     pub words: Words,
@@ -117,10 +135,14 @@ pub struct Evidence {
     pub grouped: HashMap<Id, Word>,
     /// The borders around every square of the map that has something in it and that no border runs through.
     squares: HashMap<(u32, u32), Vec<u32>>,
+    /// The squares that a border runs through, only while the evidence is put together.
+    crossed: HashSet<(u32, u32)>,
     area_grid: Grid,
     settlement_grid: Grid,
     road_grid: Grid,
     witness_grid: Grid,
+    /// Only those that say something about a [`Fact`]: in many countries they are few.
+    fact_grids: [Grid; 3],
 }
 
 /// The tags for a part of a town (https://wiki.openstreetmap.org/wiki/Key:addr:*). In Czechia `addr:place` is one next to
@@ -302,10 +324,15 @@ impl Evidence {
         }
         for (n, w) in self.witnesses.iter().enumerate() {
             self.witness_grid.add(w.bounds, n as u32);
+            for fact in [Fact::Postcode, Fact::Town, Fact::Part] {
+                if w.says(fact).is_some() {
+                    self.fact_grids[fact as usize].add(w.bounds, n as u32);
+                }
+            }
         }
-        for grid in
-            [&mut self.area_grid, &mut self.settlement_grid, &mut self.road_grid, &mut self.witness_grid]
-        {
+        let grids =
+            [&mut self.area_grid, &mut self.settlement_grid, &mut self.road_grid, &mut self.witness_grid];
+        for grid in grids.into_iter().chain(&mut self.fact_grids) {
             grid.close();
         }
         self.fill_squares();
@@ -313,12 +340,7 @@ impl Evidence {
 
     /// Most points are far from any border: what is around them is found once per square.
     fn fill_squares(&mut self) {
-        let mut crossed: HashSet<(u32, u32)> = HashSet::new();
-        for piece in self.areas.iter().flat_map(|a| &a.rings).flat_map(|r| r.windows(2)) {
-            let Some(b) = Bounds::of(piece) else { continue };
-            let (min, max) = (square(b.min), square(b.max));
-            crossed.extend((min.0..=max.0).flat_map(|x| (min.1..=max.1).map(move |y| (x, y))));
-        }
+        let crossed = std::mem::take(&mut self.crossed);
         let mut squares = HashMap::new();
         let spots = self
             .witnesses
@@ -337,7 +359,7 @@ impl Evidence {
     pub fn is_in(&self, p: Spot, area: &Area) -> bool {
         match self.squares.get(&square(p)) {
             Some(around) => around.iter().any(|n| self.areas[*n as usize].id == area.id),
-            None => area.bounds.has(p) && inside(&area.rings, p),
+            None => area.bounds.has(p) && area.outline.has(p),
         }
     }
 
@@ -349,7 +371,7 @@ impl Evidence {
         let mut around = self.area_grid.near(p, 0.0);
         around.retain(|n| {
             let a = &self.areas[*n as usize];
-            a.bounds.has(p) && inside(&a.rings, p)
+            a.bounds.has(p) && a.outline.has(p)
         });
         around.sort_by_key(|n| (self.areas[*n as usize].level, *n));
         around
@@ -372,13 +394,17 @@ impl Evidence {
         if !postal && !(2..=11).contains(&level) {
             return;
         }
+        for b in rings.iter().flat_map(|r| r.windows(2)).filter_map(Bounds::of) {
+            let (min, max) = (square(b.min), square(b.max));
+            self.crossed.extend((min.0..=max.0).flat_map(|x| (min.1..=max.1).map(move |y| (x, y))));
+        }
         let postcode = t.tags.first(&["postal_code", "ref", "name"]).filter(|_| postal);
         let postcode = postcode.map(|p| self.words.number(p));
         let country = t.tags.first(&["ISO3166-1:alpha2", "ISO3166-1"]).filter(|_| level == 2 && !postal);
         let keys = self.keys(&t.tags);
         self.areas.push(Area {
             id: t.id,
-            rings: rings.clone(),
+            outline: Outline::new(rings),
             bounds,
             level: if postal { 0 } else { level },
             postcode,
@@ -451,25 +477,22 @@ impl Evidence {
         self.areas_at(p).into_iter().map(|n| &self.areas[n as usize]).collect()
     }
 
-    /// The witnesses within `metres`, nearest first: to their outline if they have one, and for what is inside of it
-    /// a `share` of the distance to the centre (a small house is sure to be the address, a shopping centre isn't).
-    pub fn witnesses_near(&self, p: Spot, metres: f64, share: f64) -> Vec<(f64, &Witness)> {
+    /// The witnesses within `metres`, nearest first, by the distance to their outline if they have one: 0 inside. With
+    /// a `fact`, only those that say something about it.
+    pub fn witnesses_near(&self, p: Spot, metres: f64, fact: Option<Fact>) -> Vec<(f64, &Witness)> {
         let (reach, close) = (units(p, metres), units(p, 200.0).powi(2));
-        self.nearest(
-            self.witness_grid.near(p, reach).into_iter().map(|n| &self.witnesses[n as usize]),
-            reach,
-            |w| {
-                let centre = distance2(p, w.at);
-                // (outlines only matter close by)
-                if w.rings.is_empty() || centre > close {
-                    centre
-                } else if w.bounds.has(p) && inside(&w.rings, p) {
-                    centre * share * share
-                } else {
-                    lines_distance2(p, &w.rings).min(centre)
-                }
-            },
-        )
+        let grid = fact.map_or(&self.witness_grid, |f| &self.fact_grids[f as usize]);
+        self.nearest(grid.near(p, reach).into_iter().map(|n| &self.witnesses[n as usize]), reach, |w| {
+            let centre = distance2(p, w.at);
+            // (outlines only matter close by)
+            if w.rings.is_empty() || centre > close {
+                centre
+            } else if w.bounds.has(p) && inside(&w.rings, p) {
+                0.0
+            } else {
+                lines_distance2(p, &w.rings).min(centre)
+            }
+        })
     }
 
     pub fn roads_near(&self, p: Spot, metres: f64) -> Vec<(f64, &Road)> {

@@ -1,11 +1,10 @@
 //! The rules: from what is known around an object to its address.
 
 use std::cell::OnceCell;
-use std::collections::HashMap;
 
 use crate::country::{self, Role};
 use crate::evidence::{
-    Area, Evidence, PART, Road, RoadUse, Settlement, Size, Witness, Word, middle, spellings,
+    Area, Evidence, Fact, PART, Road, RoadUse, Settlement, Size, Witness, Word, middle, spellings,
 };
 use crate::geo::{Bounds, Spot, distance2, inside, is_left, lines_distance2, metres_per_unit, units};
 use crate::names::key;
@@ -75,8 +74,6 @@ pub struct Rules {
     pub along: usize,
     /// Paths for bicycles and on foot are streets of an address less often: they count as this much farther.
     pub path_farther: f64,
-    /// How much of the distance to its centre counts for a house the object is in.
-    pub inside_share: f64,
 }
 
 impl Default for Rules {
@@ -90,7 +87,6 @@ impl Default for Rules {
             next: 15.0,
             along: 20,
             path_farther: 5.0,
-            inside_share: 0.0,
         }
     }
 }
@@ -153,9 +149,13 @@ struct Case<'a> {
     country: String,
     is_road: bool,
     municipality: Option<&'a Area>,
+    /// The smallest part of it with a border.
+    section: Option<&'a Area>,
     /// The witnesses within [`STEPS`] of it, each step only when it is asked for: those that share a building
     /// with it, then all others, nearest first.
     near: [OnceCell<Vec<(f64, &'a Witness)>>; 3],
+    /// The same for each [`Fact`], of those that say something about it.
+    informed: [[OnceCell<Vec<(f64, &'a Witness)>>; 3]; 3],
 }
 
 /// Metres. Most questions are answered by the first houses around.
@@ -170,7 +170,8 @@ impl Evidence {
         let is_road = uses(&thing.tags).road && !matches!(thing.shape, Shape::Point(_));
         let metres = metres_per_unit(at);
         let parts = self.parts(&country, &around);
-        let municipality = parts.iter().rfind(|(r, _)| *r == Role::Municipality).map(|(_, a)| *a);
+        let last = |role| parts.iter().rfind(|(r, _)| *r == role).map(|(_, a)| *a);
+        let (municipality, section) = (last(Role::Municipality), last(Role::Section));
         let case = Case {
             e: self,
             rules,
@@ -180,7 +181,9 @@ impl Evidence {
             country,
             is_road,
             municipality,
+            section,
             near: Default::default(),
+            informed: Default::default(),
         };
         let mut answer = Answer { country: case.country.clone(), ..Answer::default() };
         let street_keys = if is_road {
@@ -205,17 +208,21 @@ impl Evidence {
 
 impl<'a> Case<'a> {
     fn near(&self, step: usize) -> &[(f64, &'a Witness)] {
-        self.near[step].get_or_init(|| self.witnesses(STEPS[step]))
+        self.near[step].get_or_init(|| self.witnesses(STEPS[step], None))
+    }
+
+    fn informed(&self, fact: Fact, step: usize) -> &[(f64, &'a Witness)] {
+        self.informed[fact as usize][step].get_or_init(|| self.witnesses(STEPS[step], Some(fact)))
     }
 
     /// The witnesses that can speak for the object; for a road, by their distance to its line.
-    fn witnesses(&self, reach: f64) -> Vec<(f64, &'a Witness)> {
+    fn witnesses(&self, reach: f64, fact: Option<Fact>) -> Vec<(f64, &'a Witness)> {
         if let (true, Shape::Lines(lines)) = (self.is_road, &self.thing.shape) {
             let long = lines.iter().flatten().map(|p| distance2(*p, self.at)).fold(0.0, f64::max).sqrt()
                 * self.metres;
             let mut near: Vec<(f64, &Witness)> = self
                 .e
-                .witnesses_near(self.at, reach + long.min(5000.0), 1.0)
+                .witnesses_near(self.at, reach + long.min(5000.0), fact)
                 .into_iter()
                 .map(|(_, w)| (lines_distance2(w.at, lines).sqrt() * self.metres, w))
                 .filter(|w| w.0 <= reach)
@@ -223,13 +230,13 @@ impl<'a> Case<'a> {
             near.sort_by(|a, b| a.0.total_cmp(&b.0));
             return near;
         }
-        let mut near = self.e.witnesses_near(self.at, reach, self.rules.inside_share);
+        let mut near = self.e.witnesses_near(self.at, reach, fact);
         near.iter_mut().for_each(|w| w.0 *= self.metres);
         near.retain(|w| w.1.id != self.thing.id);
         // an entrance or a shop with an address inside this building speaks for all of it
-        if let Shape::Area(rings) = &self.thing.shape {
+        if let (Shape::Area(rings), Some(bounds)) = (&self.thing.shape, self.thing.bounds()) {
             for w in &mut near {
-                if inside(rings, w.1.at) {
+                if bounds.has(w.1.at) && inside(rings, w.1.at) {
                     w.0 = 0.0;
                 }
             }
@@ -393,32 +400,27 @@ impl<'a> Case<'a> {
         Street { name: name.to_string(), road }
     }
 
-    /// Whether a point is in the same municipality. On a border street the houses across the road have another town.
+    /// Whether a point is in the same municipality, and in the same section of it. On a border street the houses across
+    /// the road have another town.
     fn is_here(&self, p: Spot) -> bool {
-        self.municipality.is_none_or(|m| self.e.is_in(p, m))
+        self.section.or(self.municipality).is_none_or(|a| self.e.is_in(p, a))
     }
 
-    /// As many witnesses as there are to ask, from as near as they can be found, and what most of them say.
-    fn poll(&self, may: impl Fn(&Witness) -> bool, says: impl Fn(&Witness) -> Option<Word>) -> Option<Word> {
+    /// What most houses on a street, or of all around, say about a fact: as many as there are to ask, from as near as
+    /// they can be found, of those whose word is `valid`.
+    fn poll(&self, fact: Fact, street: Option<&[Word]>, valid: impl Fn(Word) -> bool) -> Option<Word> {
+        let asked = |w: &Witness| street.is_none_or(|s| w.street_key.is_some_and(|k| s.contains(&k)));
         let mut found = Vec::new();
         for step in 0..STEPS.len() {
-            let near = self.near(step).iter().filter(|(_, w)| may(w));
-            let said = near.filter_map(|(d, w)| Some((*d, says(w).filter(|_| self.is_here(w.at))?)));
-            found = said.take(self.rules.asked).collect();
+            let near = self.informed(fact, step).iter().filter(|(_, w)| asked(w));
+            let said = near.filter_map(|(d, w)| Some((*d, w.says(fact).filter(|v| valid(*v))?, w)));
+            let here = said.filter(|(.., w)| self.is_here(w.at)).map(|(d, word, _)| (d, word));
+            found = here.take(self.rules.asked).collect();
             if found.len() == self.rules.asked {
                 break;
             }
         }
         vote(found.into_iter(), |w| self.e.words.text(w))
-    }
-
-    fn on_street(&self, street: &[Word], says: impl Fn(&Witness) -> Option<Word>) -> Option<Word> {
-        let on_street = |w: &Witness| w.street_key.is_some_and(|k| street.contains(&k));
-        if street.is_empty() { None } else { self.poll(on_street, says) }
-    }
-
-    fn neighbours(&self, says: impl Fn(&Witness) -> Option<Word>) -> Option<Word> {
-        self.poll(|_| true, says)
     }
 
     /// The `postal_code` of the nearest road with this name.
@@ -438,14 +440,14 @@ impl<'a> Case<'a> {
         if let Some(code) = around.iter().find_map(|a| word(a.postcode?)) {
             return Some((code, "postcode area"));
         }
-        let says = |w: &Witness| w.postcode.filter(|p| word(*p).is_some());
-        if let Some(code) = self.on_street(street, says) {
+        let can_be = |w: Word| word(w).is_some();
+        if let Some(code) = self.poll(Fact::Postcode, Some(street), can_be) {
             return Some((word(code)?, "same street"));
         }
         if let Some(code) = self.road_postcode(street).and_then(word) {
             return Some((code, "road"));
         }
-        self.neighbours(says).and_then(word).map(|p| (p, "neighbours"))
+        self.poll(Fact::Postcode, None, can_be).and_then(word).map(|p| (p, "neighbours"))
     }
 
     /// The part of the town, as addresses here name it.
@@ -453,7 +455,9 @@ impl<'a> Case<'a> {
         if let Some(own) = self.own(&PART) {
             return Some(own.to_string());
         }
-        let part = self.on_street(street, |w| w.part).or_else(|| self.neighbours(|w| w.part))?;
+        let part = self
+            .poll(Fact::Part, Some(street), |_| true)
+            .or_else(|| self.poll(Fact::Part, None, |_| true))?;
         Some(self.e.words.text(part).to_string())
     }
 
@@ -464,11 +468,11 @@ impl<'a> Case<'a> {
         }
         let text = |w: Word| self.e.words.text(w).to_string();
         // (somebody else's town only if there is a place with this name: "Praha 5 - Radotín" isn't one)
-        let says = |w: &Witness| w.town.filter(|t| self.is_place(*t, borders));
-        if let Some(town) = self.on_street(street, says) {
+        let is_place = |town: Word| self.is_place(town, borders);
+        if let Some(town) = self.poll(Fact::Town, Some(street), is_place) {
             return Some((text(town), "same street"));
         }
-        self.neighbours(says).map(|t| (text(t), "neighbours"))
+        self.poll(Fact::Town, None, is_place).map(|t| (text(t), "neighbours"))
     }
 
     fn is_place(&self, name: Word, borders: &[(Role, &Area)]) -> bool {
@@ -535,6 +539,7 @@ impl<'a> Case<'a> {
             named.is_ok_and(|n| self.e.settlements[n].size > Size::Town)
         };
         if found.is_empty()
+            && self.section.is_none()
             && !matches!(&answer.town, Some((Named::Object(id), _)) if small(id))
             && let Some(s) = self.nearest_settlement(ring)
         {
@@ -602,21 +607,19 @@ impl<'a> Case<'a> {
 
     /// The village or town this is probably in: the nearest, a large one counting as nearer.
     fn nearest_settlement(&self, allowed: impl Fn(&Settlement) -> bool) -> Option<&'a Settlement> {
-        let near = self.e.settlements_near(self.at, 15_000.0).into_iter();
-        let weighed = near.filter(|(_, s)| allowed(s)).filter_map(|(d, s)| {
-            let radius = match s.size {
-                Size::City => 6.0,
-                Size::Town => 3.0,
-                Size::Village => 1.5,
-                Size::Suburb => 1.5,
-                Size::Quarter => 0.8,
-                Size::Hamlet | Size::Neighbourhood => 0.5,
-            };
-            Some((d / radius, s))
-        });
-        weighed.min_by(|a, b| a.0.total_cmp(&b.0)).map(|s| s.1)
+        let radius = |size| match size {
+            Size::City => 6.0,
+            Size::Town => 3.0,
+            Size::Village | Size::Suburb => 1.5,
+            Size::Quarter => 0.8,
+            Size::Hamlet | Size::Neighbourhood => 0.5,
+        };
+        // a city is found from 6 times as far: after a best one of 400 (metres ÷ radius) nothing beyond 6 × 400 m can win
+        [2_500.0, 15_000.0].into_iter().find_map(|reach| {
+            let near = self.e.settlements_near(self.at, reach).into_iter().filter(|(_, s)| allowed(s));
+            let weighed = near.map(|(d, s)| (d * self.metres / radius(s.size), s));
+            let best = weighed.min_by(|a, b| a.0.total_cmp(&b.0))?;
+            (best.0 * 6.0 <= reach || reach == 15_000.0).then_some(best.1)
+        })
     }
 }
-
-/// How often each text appears, for the numbers in the documentation.
-pub type Counts = HashMap<Why, u64>;

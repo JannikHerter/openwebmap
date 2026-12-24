@@ -119,7 +119,7 @@ fn show(store: &str, country: &str, ids: &[&str]) -> io::Result<()> {
         println!("{} {}\n  {:?}", t.id, tags.join(" "), evidence.ask(&Rules::default(), t, country));
         let Some(at) = middle(&t.shape) else { continue };
         let (text, metres) = (|w| evidence.words.text(w), metres_per_unit(at));
-        for (d, w) in evidence.witnesses_near(at, 100.0, 0.0).into_iter().take(8) {
+        for (d, w) in evidence.witnesses_near(at, 100.0, None).into_iter().take(8) {
             let says: Vec<&str> =
                 [w.number, w.street, w.place, w.town, w.postcode].into_iter().flatten().map(text).collect();
             let outline = if w.rings.is_empty() { "" } else { " outline" };
@@ -221,7 +221,6 @@ fn change(rules: &mut Rules, rule: &str) -> io::Result<()> {
         "along" => rules.along = value as usize,
         "denied" => rules.denied = value,
         "path_farther" => rules.path_farther = value,
-        "inside_share" => rules.inside_share = value,
         _ => return Err(io::Error::other(format!("no rule {name}"))),
     }
     Ok(())
