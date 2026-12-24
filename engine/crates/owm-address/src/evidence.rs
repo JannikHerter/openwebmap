@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 
 use crate::country::{self, Role};
-use crate::geo::{Bounds, Grid, Spot, distance2, inside, line_distance2, units};
+use crate::geo::{Bounds, Grid, Spot, distance2, inside, lines_distance2, units};
 use crate::names::key;
 use crate::thing::{Group, Id, Shape, Tags, Thing, uses};
 
@@ -72,7 +72,7 @@ pub struct Settlement {
 
 pub struct Road {
     pub id: Id,
-    pub line: Vec<Spot>,
+    pub lines: Vec<Vec<Spot>>,
     pub class: Word,
     pub name: Word,
     pub keys: Vec<Word>,
@@ -124,7 +124,10 @@ pub fn is_name(tag: &str) -> bool {
 pub fn middle(shape: &Shape) -> Option<Spot> {
     match shape {
         Shape::Point(p) => Some(*p),
-        Shape::Line(line) => {
+        // of several, the longest
+        Shape::Lines(lines) => {
+            let long = |l: &Vec<Spot>| l.windows(2).map(|w| distance2(w[0], w[1]).sqrt()).sum::<f64>();
+            let line = lines.iter().rev().max_by(|a, b| long(a).total_cmp(&long(b)))?;
             let length = |w: &[Spot]| distance2(w[0], w[1]).sqrt();
             let half = line.windows(2).map(length).sum::<f64>() / 2.0;
             let mut gone = 0.0;
@@ -259,7 +262,7 @@ impl Evidence {
         }
         for (n, r) in self.roads.iter().enumerate() {
             // piece by piece, or a long road would be near everything
-            for piece in r.line.windows(2) {
+            for piece in r.lines.iter().flat_map(|l| l.windows(2)) {
                 if let Some(b) = Bounds::of(piece) {
                     self.road_grid.add(b, n as u32);
                 }
@@ -313,16 +316,13 @@ impl Evidence {
     }
 
     fn add_road(&mut self, t: &Thing) {
-        let line = match &t.shape {
-            Shape::Line(line) => line.clone(),
-            Shape::Area(rings) => rings.concat(),
-            Shape::Point(_) => return,
-        };
+        let (Shape::Lines(lines) | Shape::Area(lines)) = &t.shape else { return };
+        let lines = lines.clone();
         let Some(name) = t.tags.first(&["name"]) else { return };
         let (name, class) = (self.words.number(name), self.words.number(t.tags.get("highway").unwrap_or("")));
         let keys = self.keys(&t.tags);
         let postcode = t.tags.first(&["postal_code", "addr:postcode"]).map(|p| self.words.number(p));
-        self.roads.push(Road { id: t.id, line, class, name, keys, postcode });
+        self.roads.push(Road { id: t.id, lines, class, name, keys, postcode });
     }
 
     fn add_witness(&mut self, t: &Thing) {
@@ -364,7 +364,7 @@ impl Evidence {
             } else if w.bounds.has(p) && inside(&w.rings, p) {
                 centre * share * share
             } else {
-                w.rings.iter().map(|r| line_distance2(p, r)).fold(centre, f64::min)
+                lines_distance2(p, &w.rings).min(centre)
             }
         })
     }
@@ -372,7 +372,7 @@ impl Evidence {
     pub fn roads_near(&self, p: Spot, metres: f64) -> Vec<(f64, &Road)> {
         let reach = units(p, metres);
         self.nearest(self.road_grid.near(p, reach).into_iter().map(|n| &self.roads[n as usize]), reach, |r| {
-            line_distance2(p, &r.line)
+            lines_distance2(p, &r.lines)
         })
     }
 

@@ -28,16 +28,6 @@ fn tags(t: &owm_living::model::Tags) -> Tags {
     Tags::new(t.iter())
 }
 
-/// Whether a closed way is a line all the same: a roundabout, a circular path
-/// (https://wiki.openstreetmap.org/wiki/Area#Tags_implying_area_status).
-fn is_line(t: &owm_living::model::Tags) -> bool {
-    match t.get("area") {
-        Some("yes") => false,
-        Some("no") => true,
-        _ => ["highway", "barrier", "railway", "waterway"].iter().any(|k| t.has(k)) && !t.has("building"),
-    }
-}
-
 /// Everything tagged, with its shape. `wanted` sees the tags first, so that a country fits into memory.
 pub fn read(dir: &Path, wanted: impl Fn(Id, &Tags) -> bool) -> io::Result<(Vec<Thing>, Vec<Group>)> {
     let store = Store::open(dir)?;
@@ -73,9 +63,9 @@ pub fn read(dir: &Path, wanted: impl Fn(Id, &Tags) -> bool) -> io::Result<(Vec<T
                 if line.is_empty() {
                     continue;
                 }
-                let closed = geometry::is_closed(&w) && line.len() > 3 && !is_line(&w.tags);
-                let shape = if closed { Shape::Area(vec![line]) } else { Shape::Line(line) };
-                things.push(Thing { id: Id::Way(w.id), tags: t, shape });
+                let closed = geometry::is_closed(&w) && line.len() > 3;
+                let shape = if closed { Shape::Area(vec![line]) } else { Shape::Lines(vec![line]) };
+                things.push(Thing { id: Id::Way(w.id), tags: t, shape }.settle());
             }
             if needed.contains(&w.id) {
                 parts.insert(w.id, w);

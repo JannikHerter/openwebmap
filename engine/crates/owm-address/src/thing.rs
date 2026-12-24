@@ -1,7 +1,7 @@
 //! What goes in: OSM objects with their tags and shape.
 //!
 //! The format as text is one JSON object per line, for programs that aren't written in Rust and for looking at it:
-//! `{"id":"W123","tags":{"highway":"residential","name":"Rue X"},"line":[[x,y],…]}`, with `at` for a point and `rings`
+//! `{"id":"W123","tags":{"highway":"residential","name":"Rue X"},"lines":[[[x,y],…],…]}`, `at` for a point and `rings`
 //! for an area (outer rings counter-clockwise or not, holes among them: a point is inside if it is in an odd number).
 
 use crate::geo::Spot;
@@ -54,7 +54,8 @@ impl Tags {
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Shape {
     Point(Spot),
-    Line(Vec<Spot>),
+    /// One line, or several: a relation, or an area that isn't closed.
+    Lines(Vec<Vec<Spot>>),
     /// Closed rings (the last corner is the first again), outer ones and holes in any order.
     Area(Vec<Vec<Spot>>),
 }
@@ -64,6 +65,23 @@ pub struct Thing {
     pub id: Id,
     pub tags: Tags,
     pub shape: Shape,
+}
+
+impl Thing {
+    /// A way whose last node is its first can be an area or a line that comes back: a roundabout, a circular path
+    /// (https://wiki.openstreetmap.org/wiki/Area#Tags_implying_area_status). Turns the latter into lines.
+    pub fn settle(mut self) -> Thing {
+        let line = |keys: &[&str]| keys.iter().any(|k| self.tags.get(k).is_some());
+        let line = match self.tags.get("area") {
+            Some("yes") => false,
+            Some("no") => true,
+            _ => line(&["highway", "barrier", "railway", "waterway"]) && !line(&["building"]),
+        };
+        if let (Shape::Area(rings), true, Id::Way(_)) = (&mut self.shape, line, self.id) {
+            self.shape = Shape::Lines(std::mem::take(rings));
+        }
+        self
+    }
 }
 
 /// What a relation says about its members, when it isn't an area: `associatedStreet` and `street`.

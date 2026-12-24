@@ -17,6 +17,8 @@ const USAGE: &str = "address-lab: addresses for an OSM extract, and how good the
 
   score <register.tsv> <dump.jsonl>            Photon's dump against a register
   compare <register.tsv> <store> <country> <dump.jsonl>   our rules and the dump on the same objects
+  fit <register.tsv> <store> <country> <dump.jsonl> <rule=value,value,…>…
+                                               one rule changed at a time: how often are we right?
   roads <store>                                which kinds of road houses name as their street
   misses <register.tsv> <store> <country> <dump.jsonl> <field> <sort>
                                                where we are wrong (never from the held-back third)";
@@ -27,6 +29,7 @@ fn main() -> ExitCode {
     let result = match args[..] {
         ["score", register, dump] => score(register, dump),
         ["roads", store] => roads(store),
+        ["fit", register, store, country, dump, ref rules @ ..] => fit(register, store, country, dump, rules),
         ["compare", register, store, country, dump] => compare(register, store, country, dump, "/dev/null", &[]),
         ["compare", register, store, country, dump, misses, ref rules @ ..] => {
             compare(register, store, country, dump, misses, rules)
@@ -101,34 +104,80 @@ fn line(row: &Row) -> String {
     out
 }
 
-/// Asks our rules about every object of the dump the register knows something about, and scores both.
-fn compare(register: &str, store: &str, country: &str, dump: &str, misses: &str, set: &[&str]) -> io::Result<()> {
-    let start = Instant::now();
+struct Case {
+    register: Register,
+    /// What the dump says about the objects the register knows something about.
+    rows: BTreeMap<Id, Row>,
+    things: Vec<Thing>,
+    evidence: Evidence,
+}
+
+fn load(register: &str, store: &str, dump: &str) -> io::Result<Case> {
     let register = Register::read(open(register)?)?;
     let mut rows: BTreeMap<Id, Row> = BTreeMap::new();
-    let mut wanted = BTreeMap::new();
     row::read_dump(open(dump)?, |row, _| {
-        let witnesses = register.witnesses(&row).len();
-        if let (true, Some(id)) = (witnesses > 0, id(&row.id)) {
-            wanted.insert(id, witnesses);
+        if let (false, Some(id)) = (register.witnesses(&row).is_empty(), id(&row.id)) {
             rows.insert(id, row);
         }
     })?;
-    eprintln!("{} rows to judge, {:.1} s", rows.len(), start.elapsed().as_secs_f64());
     let (things, groups) = osm::read(Path::new(store), |id, t| uses(t).any() || rows.contains_key(&id))?;
     let evidence = Evidence::new(&things, &groups);
-    eprintln!("evidence, {:.1} s", start.elapsed().as_secs_f64());
+    Ok(Case { register, rows, things, evidence })
+}
+
+fn change(rules: &mut Rules, rule: &str) -> io::Result<()> {
+    let (name, value) = rule.split_once('=').ok_or_else(|| io::Error::other(format!("no value in {rule}")))?;
+    let value: f64 = value.parse().map_err(io::Error::other)?;
+    match name {
+        "asked" => rules.asked = value as usize,
+        "road_weight" => rules.road_weight = value,
+        "path_farther" => rules.path_farther = value,
+        "inside_share" => rules.inside_share = value,
+        _ => return Err(io::Error::other(format!("no rule {name}"))),
+    }
+    Ok(())
+}
+
+fn fit(register: &str, store: &str, country: &str, dump: &str, set: &[&str]) -> io::Result<()> {
+    let Case { register, rows, things, evidence } = load(register, store, dump)?;
+    let by_id: HashMap<Id, &Thing> = things.iter().map(|t| (t.id, t)).collect();
+    // houses mostly say themselves where they are: a tenth of them is plenty
+    let few = |n: usize, row: &Row| !held_back(row.at) && (row.sort != Sort::House || n % 10 == 0);
+    let list: Vec<(&Id, &Row)> = rows.iter().enumerate().filter(|(n, r)| few(*n, r.1)).map(|r| r.1).collect();
+    let mut settings = vec!["asked=5".to_string()];
+    for rule in set {
+        let (name, values) = rule.split_once('=').unwrap_or((rule, ""));
+        settings.extend(values.split(',').map(|v| format!("{name}={v}")));
+    }
+    for setting in settings {
+        let mut rules = Rules::default();
+        change(&mut rules, &setting)?;
+        let judged = in_parallel(&list, |(id, theirs)| {
+            let answer = evidence.ask(&rules, by_id.get(id)?, country)?;
+            let ours = row::ours(theirs, by_id[id], &answer, &by_id);
+            Some(register.judge(&ours, &register.witnesses(theirs)))
+        });
+        let mut table = Table::new();
+        for ((_, row), verdict) in list.iter().zip(judged) {
+            count(&mut table, row.sort, &verdict.unwrap_or_default());
+        }
+        print!("{setting:18}");
+        for ((sort, field), s) in table.iter().filter(|(k, s)| s.all() > 0 && [0, 1, 3, 5].contains(&k.1)) {
+            print!(" {}{:.7} {:6.2}", &format!("{sort:?}")[..1], ASKED[*field], 100.0 * s.share());
+        }
+        println!();
+    }
+    Ok(())
+}
+
+/// Asks our rules about every object of the dump the register knows something about, and scores both.
+fn compare(register: &str, store: &str, country: &str, dump: &str, misses: &str, set: &[&str]) -> io::Result<()> {
+    let start = Instant::now();
+    let Case { register, rows, things, evidence } = load(register, store, dump)?;
     let by_id: HashMap<Id, &Thing> = things.iter().map(|t| (t.id, t)).collect();
     let mut rules = Rules::default();
-    for (name, value) in set.iter().filter_map(|r| r.split_once('=')) {
-        let value: f64 = value.parse().map_err(io::Error::other)?;
-        match name {
-            "asked" => rules.asked = value as usize,
-            "road_weight" => rules.road_weight = value,
-            "path_farther" => rules.path_farther = value,
-            "inside_share" => rules.inside_share = value,
-            _ => return Err(io::Error::other(format!("no rule {name}"))),
-        }
+    for rule in set {
+        change(&mut rules, rule)?;
     }
     let mut misses = BufWriter::new(File::create(misses)?);
     let mut tables: [[Table; 2]; 2] = Default::default();

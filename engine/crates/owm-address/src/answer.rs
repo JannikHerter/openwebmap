@@ -5,9 +5,9 @@ use std::collections::HashMap;
 
 use crate::country::{self, Role};
 use crate::evidence::{Area, Evidence, RoadUse, Settlement, Size, Witness, Word, middle};
-use crate::geo::{Spot, distance2, inside, line_distance2, metres_per_unit, units};
+use crate::geo::{Spot, distance2, inside, lines_distance2, metres_per_unit, units};
 use crate::names::key;
-use crate::thing::{Id, Shape, Thing, uses};
+use crate::thing::{Id, Shape, Tags, Thing, uses};
 
 /// Something with a name: the object that carries it, or only the text somebody wrote.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -26,9 +26,27 @@ pub struct Street {
 /// Which rule gave an answer (`docs/address-rules.md`), for finding out why something is wrong.
 pub type Why = &'static str;
 
+/// What an object is, in the words of Photon's dumps.
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+pub enum Kind {
+    House,
+    Street,
+    Locality,
+    District,
+    City,
+    County,
+    State,
+    Country,
+    #[default]
+    Other,
+}
+
 #[derive(Clone, PartialEq, Eq, Default, Debug)]
 pub struct Answer {
+    pub kind: Kind,
     pub country: String,
+    /// Its house numbers, one row each.
+    pub numbers: Vec<String>,
     pub street: Option<(Street, Why)>,
     pub postcode: Option<(String, Why)>,
     /// The town as people write it on a letter.
@@ -52,8 +70,23 @@ pub struct Rules {
 
 impl Default for Rules {
     fn default() -> Rules {
-        Rules { asked: 5, road_weight: 1.0, path_farther: 3.0, inside_share: 0.0 }
+        Rules { asked: 5, road_weight: 0.6, path_farther: 5.0, inside_share: 0.0 }
     }
+}
+
+/// The house numbers an object states. Several are divided by `;` or `,`
+/// (https://wiki.openstreetmap.org/wiki/Key:addr:housenumber); "5-7" stays one, as people write it so.
+pub fn numbers(tags: &Tags) -> Vec<String> {
+    let Some(written) = tags.first(&["addr:housenumber", "addr:conscriptionnumber", "addr:streetnumber"]) else {
+        return Vec::new();
+    };
+    let mut numbers: Vec<String> = Vec::new();
+    for n in written.split([';', ',']).map(str::trim).filter(|n| !n.is_empty()) {
+        if !numbers.iter().any(|m| m == n) {
+            numbers.push(n.to_string());
+        }
+    }
+    numbers
 }
 
 /// The value most witnesses give, the near ones counting more. Same weight: the one that sorts first.
@@ -107,6 +140,8 @@ impl Evidence {
         answer.postcode = case.postcode(&street_keys, &around);
         let town = case.town(&street_keys);
         case.places(&mut answer, town, &parts);
+        answer.numbers = numbers(&thing.tags);
+        answer.kind = case.kind(&answer, &parts);
         Some(answer)
     }
 }
@@ -118,13 +153,13 @@ impl<'a> Case<'a> {
 
     /// The witnesses that can speak for the object; for a road, by their distance to its line.
     fn witnesses(&self, reach: f64) -> Vec<(f64, &'a Witness)> {
-        if let (true, Shape::Line(line)) = (self.is_road, &self.thing.shape) {
-            let long = line.iter().map(|p| distance2(*p, self.at)).fold(0.0, f64::max).sqrt() * self.metres;
+        if let (true, Shape::Lines(lines)) = (self.is_road, &self.thing.shape) {
+            let long = lines.iter().flatten().map(|p| distance2(*p, self.at)).fold(0.0, f64::max).sqrt() * self.metres;
             let mut near: Vec<(f64, &Witness)> = self
                 .e
                 .witnesses_near(self.at, reach + long.min(5000.0), 1.0)
                 .into_iter()
-                .map(|(_, w)| (line_distance2(w.at, line).sqrt() * self.metres, w))
+                .map(|(_, w)| (lines_distance2(w.at, lines).sqrt() * self.metres, w))
                 .filter(|w| w.0 <= reach)
                 .collect();
             near.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -318,6 +353,45 @@ impl<'a> Case<'a> {
             };
             answer.parts.push((role, Named::Object(s.id)));
         }
+    }
+
+    /// What the object is. A settlement is a city if it is large or gives its municipality the name, else a district
+    /// of it; borders have the role of their level.
+    fn kind(&self, answer: &Answer, borders: &[(Role, &Area)]) -> Kind {
+        let tags = &self.thing.tags;
+        if self.is_road {
+            return Kind::Street;
+        }
+        if let Some(level) = tags.get("admin_level").filter(|_| tags.get("boundary") == Some("administrative")) {
+            return match level.parse().ok().and_then(|l| country::role(&self.country, l)) {
+                Some(Role::Country) => Kind::Country,
+                Some(Role::State) => Kind::State,
+                Some(Role::County) => Kind::County,
+                Some(Role::Municipality | Role::Town) => Kind::City,
+                Some(Role::Section | Role::Suburb) => Kind::District,
+                Some(Role::Neighbourhood) => Kind::Locality,
+                None => Kind::Other,
+            };
+        }
+        match tags.get("place") {
+            Some("city" | "town") => return Kind::City,
+            Some("village" | "municipality") => {
+                let own = tags.first(&["name"]).map(key).and_then(|k| self.e.words.find(&k));
+                let seat = |(role, a): &(Role, &Area)| {
+                    *role == Role::Municipality && own.is_some_and(|k| a.keys.contains(&k))
+                };
+                return if borders.iter().any(seat) { Kind::City } else { Kind::District };
+            }
+            Some("suburb" | "borough" | "quarter") => return Kind::District,
+            Some("hamlet" | "isolated_dwelling" | "farm" | "neighbourhood" | "locality") => return Kind::Locality,
+            Some("county" | "district") => return Kind::County,
+            Some("state" | "province" | "region") => return Kind::State,
+            Some("country") => return Kind::Country,
+            _ => {}
+        }
+        let nature = ["natural", "waterway", "landuse", "boundary", "geological"];
+        let house = !answer.numbers.is_empty() || tags.get("building").is_some();
+        if !house && nature.iter().any(|k| tags.get(k).is_some()) { Kind::Other } else { Kind::House }
     }
 
     /// The nearest settlement with this name.

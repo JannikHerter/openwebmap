@@ -53,6 +53,11 @@ pub fn line_distance2(p: Spot, line: &[Spot]) -> f64 {
     }
 }
 
+/// Squared distance to the nearest of several lines.
+pub fn lines_distance2(p: Spot, lines: &[Vec<Spot>]) -> f64 {
+    lines.iter().map(|l| line_distance2(p, l)).fold(f64::INFINITY, f64::min)
+}
+
 /// Whether a ring's edge from `a` to `b` is to the right of `p`: an odd number of them means inside.
 fn crosses(a: Spot, b: Spot, p: Spot) -> bool {
     if (a.y > p.y) == (b.y > p.y) {
