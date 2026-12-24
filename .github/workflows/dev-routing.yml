@@ -15,6 +15,11 @@ on:
         description: Instead, Geofabrik paths, each with the OSM relation of its country (path:relation, spaces between)
         type: string
         default: ""
+      pack:
+        # The engine's packer on graphs that "extracts" has built: "africa/kenya:51550775793"
+        description: Or run engine/tools/graph-pack on finished graphs (path:run id, spaces between)
+        type: string
+        default: ""
   pull_request:
     paths:
       - .github/workflows/dev-routing.yml
@@ -26,7 +31,7 @@ permissions:
 
 jobs:
   routing:
-    if: ${{ !inputs.extracts }}
+    if: ${{ !inputs.extracts && !inputs.pack }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
@@ -84,7 +89,7 @@ jobs:
           if-no-files-found: error
 
   plan:
-    if: ${{ inputs.extracts }}
+    if: ${{ inputs.extracts || inputs.pack }}
     runs-on: ubuntu-26.04-arm
     timeout-minutes: 5
     outputs:
@@ -92,16 +97,17 @@ jobs:
     steps:
       - id: regions
         env:
-          EXTRACTS: ${{ inputs.extracts }}
+          EXTRACTS: ${{ inputs.extracts || inputs.pack }}
         run: |
           read -ra extracts <<<"$EXTRACTS"
-          for e in "${extracts[@]}"; do [[ $e =~ ^[a-z0-9/-]+:[0-9]+$ ]] || { echo "not path:relation: $e" >&2; exit 1; }; done
+          for e in "${extracts[@]}"; do [[ $e =~ ^[a-z0-9/-]+:[0-9]+$ ]] || { echo "not path:number: $e" >&2; exit 1; }; done
           printf '%s\n' "${extracts[@]}" |
-            jq -Rnc '[inputs | split(":") | {path: .[0], relation: .[1], id: (.[0] | gsub("/"; "-"))}] | "regions=\(tojson)"' -r |
+            jq -Rnc '[inputs | split(":") | {path: .[0], number: .[1], id: (.[0] | gsub("/"; "-"))}] | "regions=\(tojson)"' -r |
             tee -a "$GITHUB_OUTPUT"
 
   # Geofabrik refuses GitHub's runners on AWS, where a part of ubuntu-latest is, none of the Arm ones so far.
   region-osm:
+    if: ${{ inputs.extracts }}
     needs: plan
     runs-on: ubuntu-26.04-arm
     timeout-minutes: 45
@@ -117,7 +123,7 @@ jobs:
           persist-credentials: false
       - env:
           EXTRACT: ${{ matrix.region.path }}
-          RELATION: ${{ matrix.region.relation }}
+          RELATION: ${{ matrix.region.number }}
         run: scripts/bench/planet-region.sh fetch "$EXTRACT" "$RELATION" osm
       - uses: actions/upload-artifact@v7
         with:
@@ -130,7 +136,7 @@ jobs:
   region-graph:
     needs: [plan, region-osm]
     # (one failed download doesn't stop the other regions)
-    if: ${{ !cancelled() && needs.plan.result == 'success' }}
+    if: ${{ !cancelled() && inputs.extracts && needs.plan.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 180
     strategy:
@@ -174,5 +180,56 @@ jobs:
           name: graph-${{ matrix.region.id }}
           path: out/graph
           compression-level: 0
+          if-no-files-found: error
+          retention-days: 14
+
+  graph-pack:
+    if: ${{ inputs.pack && !inputs.extracts }}
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      actions: read # (artifacts of another run)
+    strategy:
+      fail-fast: false # (a region the packer can't do is a finding)
+      max-parallel: 2
+      matrix:
+        region: ${{ fromJSON(needs.plan.outputs.regions) }}
+    name: pack ${{ matrix.region.path }}
+    env:
+      ID: ${{ matrix.region.id }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: graph-${{ matrix.region.id }}
+          run-id: ${{ matrix.region.number }}
+          github-token: ${{ github.token }}
+          path: graph
+      - name: Unpack the graph and compile the packer
+        run: |
+          zstd -dq --rm graph/valhalla_tiles.tar.zst & unpack=$!
+          (cd engine && cargo build --release --locked -p graph-pack)
+          wait "$unpack"
+      - name: Pack
+        env:
+          RUST_BACKTRACE: 1
+        run: |
+          set -o pipefail
+          mkdir out
+          echo "graph-pack of $(git rev-parse HEAD) on $ID, 4096 junctions, 4096 ways" >"out/$ID.txt"
+          code=0
+          scripts/ci/measure.sh "pack $ID" engine/target/release/graph-pack graph/valhalla_tiles.tar -180,-85,180,85 4096 4096 \
+            2>&1 | tee -a "out/$ID.txt" || code=$?
+          echo "exit $code" >>"out/$ID.txt"
+          exit "$code"
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: pack-${{ matrix.region.id }}
+          path: out
           if-no-files-found: error
           retention-days: 14
