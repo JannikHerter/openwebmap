@@ -23,6 +23,7 @@ use crate::geometry::{self, Path, Polygon};
 use crate::kv::{Key, Section};
 use crate::model::{Kind, ObjId};
 use crate::schema::Context;
+use crate::sorter::Sorter;
 use crate::store::Store;
 use crate::tile::{NARROW_BUFFER, buffer_at, pixels};
 
@@ -125,11 +126,14 @@ fn block(band: usize, drawing: &Drawing) -> Option<Key> {
     Some((Section::Far, number(band, cell.0)))
 }
 
-/// For a new store, after its relations are listed.
-pub fn build(store: &mut Store, context: Context) -> io::Result<()> {
+/// For a new store, after its relations are listed. `memory`: about how many bytes to use.
+pub fn build(store: &mut Store, context: Context, memory: usize) -> io::Result<()> {
     let mut cells: BTreeSet<u64> = store.kv.numbers(Section::Objects, 0, u64::MAX).into_iter().collect();
     cells.extend(store.kv.numbers(Section::CellRelations, 0, u64::MAX));
+    // parts of blocks, as many times as the memory was full: by block, then in turn
+    let mut parts = Sorter::new(store.kv.dir(), memory / 2);
     let mut blocks: BTreeMap<Key, Entries> = BTreeMap::new();
+    let (mut corners, mut turn) = (0, 0);
     let mut reader = draw::Reader::new(store, context);
     for cell in cells {
         let listing = reader.listing(Cell(cell))?;
@@ -138,17 +142,52 @@ pub fn build(store: &mut Store, context: Context) -> io::Result<()> {
                 for band in 0..=APART {
                     let Some(drawing) = kept(item.id, drawing, band) else { continue };
                     if let Some(key) = block(band, &drawing) {
+                        corners += 1 + draw::corners(&drawing.form);
                         blocks.entry(key).or_default().insert((item.id, n as u32), Rc::new(drawing));
                     }
                 }
             }
         }
+        if corners * size_of::<World>() > memory / 8 {
+            put_away(&mut blocks, &mut parts, turn)?;
+            (corners, turn) = (0, turn + 1);
+        }
     }
+    put_away(&mut blocks, &mut parts, turn)?;
     drop(reader);
-    for (key, entries) in blocks {
-        store.kv.put(key, encode(&entries)?)?;
+    let mut open: (u64, Vec<Vec<u8>>) = Default::default();
+    for part in parts.sorted()? {
+        let ((number, _), data) = part?;
+        if number != open.0 {
+            put_together(store, &open)?;
+            store.kv.relieve(memory / 4)?;
+            open = (number, Vec::new());
+        }
+        open.1.push(data);
+    }
+    put_together(store, &open)
+}
+
+fn put_away(blocks: &mut BTreeMap<Key, Entries>, parts: &mut Sorter, turn: u64) -> io::Result<()> {
+    for ((_, number), entries) in std::mem::take(blocks) {
+        parts.push((number, turn), &encode(&entries)?)?;
     }
     Ok(())
+}
+
+fn put_together(store: &mut Store, (number, parts): &(u64, Vec<Vec<u8>>)) -> io::Result<()> {
+    let data = match &parts[..] {
+        [] => return Ok(()),
+        [all] => all.clone(),
+        parts => {
+            let mut entries = Entries::new();
+            for part in parts {
+                entries.extend(decode(part)?);
+            }
+            encode(&entries)?
+        }
+    };
+    store.kv.put((Section::Far, *number), data)
 }
 
 /// After a change: takes the old drawings out and puts the new ones in.

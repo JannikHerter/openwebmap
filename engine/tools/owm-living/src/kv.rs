@@ -242,10 +242,33 @@ impl Kv {
 
     /// Writes what changed. Gives the number of blocks and bytes.
     pub fn commit(&mut self) -> io::Result<(usize, u64)> {
+        let written = self.write_changed()?;
+        // the manifest has them all already if nothing changed
+        if self.packs.last().is_some_and(|p| !self.manifest.contains(&format!("pack {}\n", p.name))) {
+            self.merge_small()?;
+        }
+        self.write_manifest()?;
+        Ok(written)
+    }
+
+    /// For a build, whose blocks don't fit into memory: writes what changed if it is more than `most` bytes. It is in
+    /// the store with the next commit, and without one it is gone.
+    pub fn relieve(&mut self, most: usize) -> io::Result<()> {
+        if self.changed.values().flatten().map(|data| data.len()).sum::<usize>() > most {
+            self.write_changed()?;
+        }
+        Ok(())
+    }
+
+    /// Where the store is.
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+
+    fn write_changed(&mut self) -> io::Result<(usize, u64)> {
         self.lock()?;
         let changed = std::mem::take(&mut self.changed);
         if changed.is_empty() && !self.packs.is_empty() {
-            self.write_manifest()?;
             return Ok((0, 0));
         }
         let mut writer = PackWriter::create(&self.dir, &mut self.next)?;
@@ -256,8 +279,6 @@ impl Kv {
         let (pack, size) = writer.finish(&self.dir)?;
         let written = (pack.blocks.len(), size);
         self.packs.push(pack);
-        self.merge_small()?;
-        self.write_manifest()?;
         Ok(written)
     }
 

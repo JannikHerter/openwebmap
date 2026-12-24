@@ -419,6 +419,14 @@ pub fn bounds(form: &Form) -> Option<Bounds> {
     }
 }
 
+pub fn corners(form: &Form) -> usize {
+    match form {
+        Form::Point(_) => 1,
+        Form::Line(line) => line.len(),
+        Form::Area(area) => area.iter().flat_map(Polygon::rings).map(Vec::len).sum(),
+    }
+}
+
 /// The world's width in world units.
 const WORLD: f64 = 4_294_967_296.0;
 

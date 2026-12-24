@@ -26,6 +26,7 @@ pub mod places;
 pub mod pmtiles;
 pub mod region;
 pub mod schema;
+pub mod sorter;
 pub mod store;
 pub mod tile;
 pub mod tiles;
