@@ -169,7 +169,7 @@ class NavigationService : LifecycleService() {
             progress != null -> "${formatDuration(state.remainingS, strings)} · ${formatDistance(progress.remainingM, locale, strings.distanceUnits)}"
             else -> state.destination?.name
         }
-        val icon = if (next != null && turn == TurnShown.LIVE) maneuverIcon(next.type) else R.drawable.ic_navigation
+        val icon = if (next != null && turn == TurnShown.LIVE) maneuverIcon(next.type, next.driveOnLeft) else R.drawable.ic_navigation
         // a trip while the location is shared: said too, and it can be stopped from here
         return Shown(icon, title, if (sharing != null) listOfNotNull(text, getString(R.string.liveLocationShared)).joinToString(" · ") else text, mode = state.route.mode, live = sharing != null)
     }

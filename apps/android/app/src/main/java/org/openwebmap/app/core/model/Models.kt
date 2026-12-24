@@ -175,6 +175,8 @@ data class Maneuver(
     val beginShapeIndex: Int,
     val endShapeIndex: Int,
     val roundaboutExit: Int? = null,
+    /** Where people drive on the left: roundabouts go clockwise. */
+    val driveOnLeft: Boolean = false,
     val sign: ManeuverSign? = null,
     /** On a motorway (Valhalla's `highway`). */
     val highway: Boolean = false,
@@ -325,8 +327,14 @@ data class SpeedLimitSpan(val fromM: Double, val toM: Double, val kph: Int?)
 /**
  * A lane before a maneuver (Valhalla's OSRM-format `intersections[].lanes`; web:
  * directions/routeDetails.ts `Lane`). `indications`: "left", "straight", "slight right" …
+ * `driveOnLeft`: where people drive on the left, a U-turn goes to the right.
  */
-data class Lane(val indications: List<String>, val valid: Boolean, val validIndication: String? = null) {
+data class Lane(
+    val indications: List<String>,
+    val valid: Boolean,
+    val validIndication: String? = null,
+    val driveOnLeft: Boolean = false,
+) {
     /** The arrow to draw: the indication that applies to a lane to take, else its first (web: `laneIcon`). */
     val arrow: String
         get() = (validIndication?.takeIf { valid } ?: indications.firstOrNull() ?: "straight").let {

@@ -1539,7 +1539,7 @@ const Maneuvers = memo(function Maneuvers({
                 if (panel) setPreview({ index, button, top, panel, maneuvers });
               }}
             >
-              <Icon name={maneuverIcon(m.type)} />
+              <Icon name={maneuverIcon(m)} />
               <span>
                 {/* Valhalla's language, English in an Arabic UI: its own direction */}
                 <bdi lang={speechLanguage}>

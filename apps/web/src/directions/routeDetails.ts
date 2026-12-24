@@ -26,6 +26,8 @@ export interface Lane {
   valid: boolean;
   /** The indication that applies when the lane is valid. */
   validIndication?: string;
+  /** Where people drive on the left: a U-turn goes to the right. */
+  driveOnLeft?: boolean;
 }
 
 export interface RouteDetails {
@@ -322,7 +324,8 @@ async function lanesOf(route: RouteTrace, signal?: AbortSignal): Promise<Map<num
     const point = route.shape[m.beginShapeIndex];
     if (!point) return;
     const hit = atManeuvers.find((a) => distanceM(a.location, point) < 15);
-    if (hit) lanes.set(i, hit.lanes);
+    if (hit)
+      lanes.set(i, m.driveOnLeft ? hit.lanes.map((l) => ({ ...l, driveOnLeft: true })) : hit.lanes);
   });
   return lanes;
 }
@@ -366,7 +369,7 @@ export function laneIcon(lane: Lane): string {
     case "sharp right":
       return "arrow-sharp-right";
     case "uturn":
-      return "uturn-left";
+      return lane.driveOnLeft ? "uturn-right" : "uturn-left";
     default:
       return "arrow-straight";
   }
