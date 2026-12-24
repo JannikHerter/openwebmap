@@ -21,8 +21,11 @@ cd "$(dirname "${BASH_SOURCE[0]}")"
 platform=""
 [[ $what != host ]] || platform="-$(uname -sm | tr ' ' -)"
 # (every crate, also one that this module leaves out: a list by hand would miss the next one)
-sources=$(find Cargo.toml Cargo.lock rust-toolchain.toml build.sh crates -type f | LC_ALL=C sort)
-hash=$(xargs sha256sum <<<"$sources" | sha256sum | cut -c1-16)
+hash_sources() {
+  find Cargo.toml Cargo.lock rust-toolchain.toml build.sh crates -type f | LC_ALL=C sort |
+    xargs sha256sum | sha256sum | cut -c1-16
+}
+hash=$(hash_sources)
 cache="${OWM_ENGINE_CACHE:-$HOME/.cache/openwebmap/engine}"
 kept="$cache/$hash/$what$platform"
 
@@ -95,6 +98,11 @@ case $what in
     ;;
   *) echo "engine/build.sh: what is \"$what\"?" >&2; exit 1 ;;
 esac
+if [[ $(hash_sources) != "$hash" ]]; then
+  echo "engine: a source changed during the build, building again" >&2
+  rm -rf "$new"
+  exec "$PWD/build.sh" "$what" "$out"
+fi
 # (another checkout may have been faster)
 mv -T "$new" "$kept" 2>/dev/null || [[ -d $kept ]]
 deliver

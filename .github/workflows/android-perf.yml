@@ -79,7 +79,7 @@ jobs:
           GRADLE_BUILD_ACTION_CACHE_KEY_JOB_EXECUTION: ui1-${{ hashFiles('apps/android/gradle/libs.versions.toml', 'apps/android/gradle/wrapper/gradle-wrapper.properties', 'apps/android/gradle.properties', 'apps/android/settings.gradle.kts', 'apps/android/build.gradle.kts') }}
       - uses: ./.github/actions/engine
         with:
-          for: android
+          for: android-host
       # the verdict (TypeScript, no packages)
       - uses: actions/setup-node@v7
         with:

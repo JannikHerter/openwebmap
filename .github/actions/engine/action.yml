@@ -5,7 +5,7 @@ name: Shared logic (Rust)
 description: Keeps the built shared logic between runs
 inputs:
   for:
-    description: web or android
+    description: what this job builds, as jobs that need other targets can't share an entry (web, android, android-device, android-host)
     required: true
 runs:
   using: composite
