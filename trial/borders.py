@@ -60,6 +60,7 @@ def paged(port, stop, day):
         if not k or k[-1][1] >= end or k[-1][1] == t: return s
         t = k[-1][1]
 FEED = re.compile(r"^\d{8}_\d\d:\d\d_([^_]+)_"); feed = lambda t: (FEED.match(t) or [0, "?"])[1]
+kind = lambda m: "rail" if m in ("REGIONAL_RAIL", "REGIONAL_FAST_RAIL", "LONG_DISTANCE", "HIGHSPEED_RAIL", "NIGHT_RAIL", "SUBURBAN") else "bus" if m in ("BUS", "COACH") else m
 num = lambda s: re.sub(r"^\D*0*(?=\d)", "", s or "").lower()
 often_ = []; copied = set(); tot = collections.defaultdict(lambda: collections.Counter()); ex = collections.defaultdict(list)
 for day in days:
@@ -87,7 +88,7 @@ for day in days:
                     for j in (-1, 0, 1):
                         for o, q in at.get((arr, m + d, (c[0] + i, c[1] + j)), ()):
                             r = dist(p, q)
-                            if r <= 700 and MB[o][0].split("_")[-1] == MA[t][0].split("_")[-1]:
+                            if r <= 700 and kind(MB[o][0]) == kind(MA[t][0]):
                                 z = hits[o].get((arr, s, m))
                                 if z is None or (r, abs(d)) < z: hits[o][arr, s, m] = (r, abs(d))
         # best: the most of its events, then the same line, then the nearest. Two copies may share the work
