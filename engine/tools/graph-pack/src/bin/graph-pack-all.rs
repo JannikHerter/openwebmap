@@ -2,6 +2,8 @@
 //! a few areas.
 //!   graph-pack-all <valhalla_tiles.tar> <out.pack> [--name release] [--limits] [--no-check] [--box west,south,east,north] [--threads 4]
 //!     [--block junctions: 1024] [--ways in the table: 4096] [--area junctions: 200000] [--train every n-th area: 1]
+//!     [--tables other.pack --root where its root starts]
+//! `--tables`: with those of another pack, so that equal cells have equal bytes in both.
 //! `<out.pack>.shapes` and `.guide` are there while it runs. The check reads every cell back from the pack and
 //! compares it with Valhalla's records, and follows each road from one area into another and back.
 
@@ -67,19 +69,28 @@ fn main() -> io::Result<()> {
     }
     println!("           turn restrictions that reach beyond the graph: {cut_off}");
 
-    let step = number("--train", 1);
-    let mut counters: Option<[Counter; 2]> = None;
-    let count = |k: usize| {
-        let (g, o) = read(k * step);
-        pack::count(&a, &Converter::with(&a, &g, &o, d.clone()))
+    let (d, t) = match option("--tables") {
+        Some(path) => {
+            let bytes = std::fs::read(path)?;
+            let root = option("--root").expect("--root").parse().unwrap();
+            Reader::new(&bytes, root).map_err(|_| io::Error::other("no pack"))?.into_tables()
+        }
+        None => {
+            let step = number("--train", 1);
+            let mut counters: Option<[Counter; 2]> = None;
+            let count = |k: usize| {
+                let (g, o) = read(k * step);
+                pack::count(&a, &Converter::with(&a, &g, &o, d.clone()))
+            };
+            each(areas.div_ceil(step), threads, count, |x| match &mut counters {
+                Some(sum) => sum.iter_mut().zip(&x).for_each(|(sum, x)| sum.add(x)),
+                None => counters = Some(x),
+            });
+            let mut counters = counters.expect("a graph with roads");
+            d.count(&mut counters[0]);
+            (d, Trained::from(counters))
+        }
     };
-    each(areas.div_ceil(step), threads, count, |x| match &mut counters {
-        Some(sum) => sum.iter_mut().zip(&x).for_each(|(sum, x)| sum.add(x)),
-        None => counters = Some(x),
-    });
-    let mut counters = counters.expect("a graph with roads");
-    d.count(&mut counters[0]);
-    let t = Trained::from(counters);
     done("tables");
 
     let spill = ["shapes", "guide"].map(|x| format!("{}.{x}", args[2]));
