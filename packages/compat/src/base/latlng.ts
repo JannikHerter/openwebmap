@@ -36,6 +36,13 @@ export class LatLngImpl {
     // own functions, not fields: `JSON.stringify` and `{...latLng}` then behave as documented
     Object.defineProperty(this, "_lat", { value: la });
     Object.defineProperty(this, "_lng", { value: ln });
+    // `const { lat, lng } = place.geometry.location; lat()`: they work without the object too
+    // (but a class that extends this one, or a site's own `prototype.lat`, has the last word)
+    const own = { writable: true, configurable: true };
+    if (this.lat === LatLngImpl.prototype.lat)
+      Object.defineProperty(this, "lat", { ...own, value: () => la });
+    if (this.lng === LatLngImpl.prototype.lng)
+      Object.defineProperty(this, "lng", { ...own, value: () => ln });
   }
   declare readonly _lat: number;
   declare readonly _lng: number;

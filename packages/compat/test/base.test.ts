@@ -110,6 +110,8 @@ describe("positions", () => {
     expect(new LatLng(95, 190).toJSON()).toEqual({ lat: 90, lng: -170 });
     expect(new LatLng(1.23456789, 2).toUrlValue()).toBe("1.234568,2");
     expect(new LatLng(1, 2).equals(new LatLng(1, 2))).toBe(true);
+    const { lat, lng } = new LatLng(1, 2);
+    expect([lat(), lng(), Object.keys(new LatLng(1, 2))]).toEqual([1, 2, []]);
   });
   it("a boundary grows, also over the date line", () => {
     const bounds = new LatLngBounds();
