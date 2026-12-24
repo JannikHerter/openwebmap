@@ -79,14 +79,21 @@ at 106 instead of 122. For roads with a limit above 50 km/h the patch takes
 - Links, roundabouts, driveways and rough surfaces keep their own values.
 
 Fitted on 558 stretches of Dutch roads that aren't motorways (NDW's travel times of 23 December 2026,
-12:15), then compared with roads the fit never saw. "Off" is our time against the measured one in the
-median, computed from the old graph's edges:
+12:15). Checked on a graph of the Netherlands built with the patch, against NDW's times of the next morning.
+"Off" is our time against the measured one in the median, without live traffic:
 
-| Never used for the fit | Stretches | Time off, before | After | Wrong by more than 25 % |
+| Dutch roads | Stretches | Time off, before | After | More than 25 % off |
 |---|---:|---:|---:|---:|
-| Zeeland, Groningen, Gelderland, above 50 km/h | 130 | +25 % | 0 % | 53 % → 8 % |
-| Dutch motorways, loops in the road | 686 | +2.7 % | +0.1 % | |
-| German motorways, cars of 2019, 9-15 h | 416 | +12.3 % | −0.4 % | |
+| Above 50 km/h, Zeeland, Groningen, Gelderland (not in the fit) | 265 | +28 % | 0 % | 54 % → 8 % |
+| Above 50 km/h, elsewhere | 480 | +30 % | +4 % | 57 % → 7 % |
+| Motorways, loops in the road | 2,446 | +4 % | +1 % | 2 % → 1 % |
+| Limit of 50 or less | 354 | +21 % | +20 % | 47 % → 44 % |
+| Links | 160 | +26 % | +26 % | 56 % → 56 % |
+
+The times of the first two rows, the last two and part of the fit come from cars' positions, which miss some of
+the waiting at lights: against cameras they are 9 % too short in town. Links are the next cause to look at.
+On 416 sections of German motorways (cars of 2019, 9-15 h) our time was 12 % too long; the formula makes
+that 0 %, computed from the old graph's edges, not from a built one.
 
 It changes routes, not only times: fast roads win more often against short cuts.
 The table's speeds are those of a quiet day. The rush hour is live traffic's job.
