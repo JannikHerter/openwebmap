@@ -43,7 +43,7 @@ jobs:
           for s in valhalla geocoder transit traffic places gateway; do docker pull -q "$OWM_IMAGES/$s:$OWM_VERSION" & done; wait
       - name: The graph, packed while it downloads
         run: |
-          gh release download "$GENERATION" -p generation.json
+          scripts/data/region-release.py wait "$GH_REPO" "$GENERATION" none.json generation.json
           scripts/data/region-release.py fetch generation.json routing data/fetched valhalla-next 'lower-bounds/*.bounds' valhalla_tiles.tar
           rmdir data/valhalla; mv data/fetched/valhalla-next data/valhalla; rm -r data/fetched
           scripts/data/packed-files.sh adopt data/valhalla
@@ -145,7 +145,7 @@ jobs:
           echo "MOTIS_IMAGE=$image" >>"$GITHUB_ENV"; rm -r "$in/motis"
           get "$REQUESTS" "$in/requests"; ls "$in/requests"
           get "$TIMETABLE" "$in/timetable"; scripts/bench/stack/run.sh data "$in/timetable"
-          gh release download "$GENERATION" -p generation.json -D "$in"
+          scripts/data/region-release.py wait "$GH_REPO" "$GENERATION" none.json "$in/generation.json"
           scripts/data/region-release.py fetch "$in/generation.json" search "$in/search"
           mkdir -p data/geocoder; mv "$in/search/geocoder/index" data/geocoder/index
           du -sh data/*; df -h /
