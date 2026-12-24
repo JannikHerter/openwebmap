@@ -1275,7 +1275,8 @@ happens when a change fails. The connection list of both apps therefore asks wit
 - **suggests one** (`recommended`, first page only): the least of arrival (departure when
   arriving by a time) + a quarter of the travel time + the changes + what missed changes cost on
   average. A change is worth 8 % of the quickest trip, 5 to 25 minutes. The apps open that one
-  and label it, unless "Fewer transfers" or a preferred mode says otherwise.
+  and label it, unless "Fewer transfers" or a preferred mode says otherwise. None is suggested where
+  [walking](#much-slower-than-walking) is quicker than all of them.
 - **leaves out trips** with more changes that save next to nothing: another trip with fewer
   changes and no more risk leaves and arrives within half of what the changes are worth.
 
