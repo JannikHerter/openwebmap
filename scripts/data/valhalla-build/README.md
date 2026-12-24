@@ -105,13 +105,28 @@ NDW's times of the next morning. "Off" is our time against the measured one in t
 | Links | 169 | +28 % | +28 % | 56 % → 56 % |
 
 Except on the motorways the measured times come from cars' positions, which miss some of the waiting at
-lights: against cameras they are 9 % too short in town. Links are the next cause to look at.
+lights: against cameras they are 9 % too short in town. This table is from before ramps got their rule.
 On 416 sections of German motorways (cars of 2019, 9-15 h) our time was 12 % too long; the formula makes
 that 0 %, computed from the old graph's edges, not from a built one.
 
 It changes routes, not only times. Between the same two graphs 35 of 291 car trips take another way (less than 80 %
 shared). Over all trips the planned time is 3 to 7 % shorter in the median, by distance. Bikes read a road's speed as stress: 4 of 110 rides changed, with as many
 kilometres on main roads without a bike lane as before. Trucks: 1 of 105.
+
+The ramps' rule was fitted on 920 Dutch ramps (24 December 2026, noon). Checked with two more graphs from the same map data, with
+and without it, against NDW's times of the same day, 13:19; both on quiet roads:
+
+| Dutch ramps | Stretches | Time off, before | After | More than 25 % off |
+|---|---:|---:|---:|---:|
+| Measured by cars' positions, all | 793 | +24 % | +5 % | 52 % → 22 % |
+| of these in Zeeland, Groningen, Gelderland (not in the fit) | 95 | +32 % | +6 % | 56 % → 26 % |
+| of these with traffic lights | 98 | +20 % | −18 % | 54 % → 39 % |
+| Loops in the road | 129 | +13 % | +7 % | 29 % → 15 % |
+
+None of 28 groups of all 15,870 stretches got worse, but the camera stretches (17) are too few to tell. Ramps that end at traffic lights are now
+planned too fast, though closer than before: the wait isn't in the graph. 13 of 387 car trips take another way, and the
+planned time is 1 to 3 % shorter in the median, by distance. No bike (110) or truck (105) trip does.
+
 The table's speeds are those of a quiet day. The rush hour is live traffic's job.
 
 ## Limits
