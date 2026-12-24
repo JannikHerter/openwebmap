@@ -929,6 +929,9 @@ pub fn update(
         };
         let again = Again { objects: own, felt: here(&felt), towns: here(&towns) };
         let new = near.ask(*piece, settings, Some(again))?;
+        if new.is_empty() && own.is_empty() {
+            return Ok((None, Sums::new()));
+        }
         let old = read_records(near.store, piece.0)?;
         let mut all = old.clone();
         // (one that changed can be gone, and then it isn't asked)
