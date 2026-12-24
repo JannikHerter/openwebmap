@@ -1,0 +1,58 @@
+name: Living map trial
+# On a throwaway branch only, never merged: a larger country, the same proof, and what it costs.
+on:
+  push:
+    branches: [t3/living-map-trial]
+permissions:
+  contents: read
+concurrency:
+  group: living-map-trial
+  cancel-in-progress: true
+jobs:
+  belgium:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    env:
+      OLD: belgium-261216
+      NEW: belgium-261217
+      BBOX: 2.3,49.3,6.6,51.7
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Compile and download, side by side
+        run: |
+          mkdir -p data/minutes logs; cd data
+          get() { curl -fsSL --retry 5 --retry-all-errors --connect-timeout 30 -o "$2" "$1"; }
+          G=https://download.geofabrik.de/europe
+          (get $G/belgium/$OLD.osm.pbf $OLD.osm.pbf; get $G/belgium/$NEW.osm.pbf $NEW.osm.pbf; get $G/belgium.poly belgium.poly; get $G/belgium-updates/000/005/001.osc.gz 5001.osc.gz) & a=$!
+          docker run --rm -u "$(id -u)" -v "$PWD:/d" protomaps/go-pmtiles:latest extract https://build.protomaps.com/20261223.pmtiles /d/base.pmtiles --bbox=$BBOX > ../logs/extract.log 2>&1 & b=$!
+          for ((s=7418126;s<=7419542;s++)); do f=$(printf %09d $s); printf 'url=https://planet.openstreetmap.org/replication/minute/%s/%s/%s.osc.gz\noutput=minutes/%s.osc.gz\n' ${f:0:3} ${f:3:3} ${f:6:3} $f; done > list
+          curl -fsSL --rate 5/s --retry 5 --retry-all-errors -K list & c=$!
+          (cd ../engine; rustup update stable --no-self-update > /dev/null 2>&1; cargo build --release -p owm-living 2>&1 | tail -3) & d=$!
+          for p in $a $b $c $d; do wait $p; done
+          ls -la . | head -20; ls minutes | wc -l; df -h . | tail -1; nproc; free -m | head -2
+      - name: Two stores with their tiles, from the extracts of two days
+        run: |
+          B=engine/target/release/owm-living; t() { /usr/bin/time -f "%e s, %U s of CPU, %M KB" "$@"; }
+          for day in $OLD $NEW; do (t $B build data/$day.osm.pbf data/$day 4 && t $B tiles data/$day data/base.pmtiles) > logs/$day.log 2>&1 & done
+          bad=0; for p in $(jobs -p); do wait $p || bad=1; done; tail -n 40 logs/belgium-*.log; du -sh data/belgium-26????; exit $bad
+      - name: The day between them, by the minute, by 60 minutes, and as the region's daily file
+        run: |
+          B=engine/target/release/owm-living; t() { /usr/bin/time -f "%e s, %U s of CPU, %M KB" "$@"; }
+          for f in one many; do $B fork data/$OLD data/$f 7418125 > /dev/null; done; $B fork data/$OLD data/daily 5000 > /dev/null
+          t $B minutes data/one data/belgium.poly 1 data/minutes/*.osc.gz > logs/one.log 2>&1 & p=$!
+          t $B minutes data/many data/belgium.poly 60 data/minutes/*.osc.gz > logs/many.log 2>&1 & q=$!
+          t $B apply data/daily data/5001.osc.gz > logs/daily.log 2>&1 & r=$!
+          bad=0; for x in $p $q $r; do wait $x || bad=1; done; tail -n 3 logs/one.log logs/many.log logs/daily.log; du -sh data/one data/many data/daily; ls -la data/one; exit $bad
+      - name: The judge
+        run: |
+          B=engine/target/release/owm-living
+          for f in one many daily; do echo "=== $f against the fresh build"; $B compare data/$f data/$NEW > logs/compare-$f.txt || true; grep "differ$" logs/compare-$f.txt; done | tee -a "$GITHUB_STEP_SUMMARY"
+          $B compare data/$OLD data/$NEW | grep "differ$" || true
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: logs
+          path: logs
+          retention-days: 14
