@@ -277,6 +277,9 @@ export class Driver extends Person {
     await this.look();
     const usual = this.way ? (this.way.lengthM / 30) * 3.6 : 0;
     let stuck = 0;
+    // some phones first guess from a cell tower, some say nothing while the car stands
+    let coarse = this.random.chance(0.25) ? this.random.int(1, 3) : 0;
+    const quiet = this.random.chance(0.3);
     for (;;) {
       yield TICK_S * 1000;
       const seconds = (kernel.now - this.driveBegan) / 1000;
@@ -289,10 +292,11 @@ export class Driver extends Person {
           (t) => t.what === what && t.afterS <= seconds && seconds < t.afterS + t.forS,
         );
       // a phone in the pocket gets no positions, one in a tunnel neither
-      if (!on("tunnel") && !on("hidden")) {
-        const wobble = (n: number) => n + this.random.between(-3, 3);
+      if (!on("tunnel") && !on("hidden") && !(quiet && !drove)) {
+        const off = coarse-- > 0 ? 700 : 3;
+        const wobble = (n: number) => n + this.random.between(-off, off);
         const [longitude, latitude] = lonLat([wobble(this.spot[0]), wobble(this.spot[1])]);
-        await phone.move({ longitude, latitude, speed: drove / TICK_S, accuracy: 6 });
+        await phone.move({ longitude, latitude, speed: drove / TICK_S, accuracy: 2 * off });
       }
       if (metres(this.spot, this.to) < 60 && !drove) {
         yield 6000;

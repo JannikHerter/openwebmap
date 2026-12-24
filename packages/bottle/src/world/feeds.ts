@@ -44,10 +44,14 @@ export class Feeds {
   private readonly loops: Site[] = [];
   private readonly routes: Site[] = [];
   private readonly noise: Random;
+  /** How far the publisher's clock is off. */
+  private readonly skew: number;
 
   constructor(truth: Truth, graph: Graph, random: Random) {
     this.truth = truth;
     this.noise = random.fork("noise");
+    const clock = random.fork("clock");
+    this.skew = clock.chance(0.3) ? clock.pick([-2, -1, 1, 2]) * MIN : 0;
     const roads = stretches(graph);
     const dead = random.fork("dead");
     const place = random.fork("sites");
@@ -308,7 +312,7 @@ export class Feeds {
   }
 
   private measurement(id: string, at: number, values: string): string {
-    return `<siteMeasurements><measurementSiteReference id="${id}" version="1" targetClass="MeasurementSiteRecord"/><measurementTimeDefault>${iso(at)}</measurementTimeDefault>${values}</siteMeasurements>`;
+    return `<siteMeasurements><measurementSiteReference id="${id}" version="1" targetClass="MeasurementSiteRecord"/><measurementTimeDefault>${iso(at + this.skew)}</measurementTimeDefault>${values}</siteMeasurements>`;
   }
 
   private measures(now: number): string {
