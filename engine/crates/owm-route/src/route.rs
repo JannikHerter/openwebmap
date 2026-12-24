@@ -70,10 +70,15 @@ type Label = ((u32, u32), u32);
 type Side = ((BlockKey, u32), u32);
 
 /// An end of the route, and the search around it.
-struct End {
+pub(crate) struct End {
     snap: Snap,
     /// Where the route can begin or end: block and road, and what that costs as [`RouteJob::begin`] says.
     sides: Vec<Side>,
+    /// By state the milliseconds from the start to the end of its road, or from there to the destination (less than
+    /// nothing on the destination's own road, which isn't driven to its end).
+    times: Vec<i64>,
+    /// The search blocks a list of times was made with, and the climb over them.
+    climbed: RefCell<Option<(u32, Rc<Climb>)>>,
     /// Where the search met the hierarchy, with the state there.
     labels: Vec<(Label, u32)>,
     /// All states it came to: cost, the one before, block and road.
@@ -329,6 +334,7 @@ impl RouteJob {
             }
         }
         let sides = snap.sides(&roads, &links, leaving)?;
+        let starts = sides.clone();
         let place = |road: u32| {
             let (b, k) = roads.place(road);
             (roads.keys[b as usize], k)
@@ -414,7 +420,44 @@ impl RouteJob {
         sides.dedup();
         reached.fill(g.states.len());
         let all = (0..g.states.len() as u32).map(place).collect();
-        Ok(End { snap, sides, labels, reached, roads: all, own })
+        let times = self.times(&roads, &g, &reached, &starts, leaving);
+        Ok(End { snap, sides, times, climbed: RefCell::default(), labels, reached, roads: all, own })
+    }
+
+    /// How long the ways of the search around an end take: [`End::times`].
+    fn times(
+        &self,
+        roads: &Roads,
+        g: &Graph,
+        reached: &Reached,
+        sides: &[(u32, u32)],
+        leaving: bool,
+    ) -> Vec<i64> {
+        let road = |s: u32| g.states[s as usize].road;
+        let time = |way: &[u32]| roads.time(&self.ask.car, &no_news, way);
+        let mut out: Vec<Option<i64>> = vec![None; reached.cost.len()];
+        let mut way = Vec::new();
+        for s in (0..reached.cost.len() as u32).filter(|&s| reached.cost[s as usize] < u32::MAX) {
+            let mut v = s;
+            while v != NONE && out[v as usize].is_none() {
+                way.push(v);
+                v = reached.by[v as usize];
+            }
+            while let Some(v) = way.pop() {
+                let by = reached.by[v as usize];
+                out[v as usize] = Some(if by == NONE {
+                    let along = time(&[road(v)])[0].1;
+                    let share = sides.iter().find(|x| x.0 == road(v)).map_or(0, |x| x.1);
+                    let rest = (u64::from(along) * u64::from(65536 - share)) >> 16;
+                    if leaving { rest as i64 } else { -(rest as i64) }
+                } else {
+                    let pair = if leaving { [road(by), road(v)] } else { [road(v), road(by)] };
+                    let (wait, along) = time(&pair)[1];
+                    out[by as usize].unwrap_or(0) + i64::from(wait) + i64::from(along)
+                });
+            }
+        }
+        out.into_iter().map(|t| t.unwrap_or(0)).collect()
     }
 
     /// The best way between two ends over the hierarchy.
@@ -856,7 +899,7 @@ struct Climbed {
 }
 
 #[derive(Default)]
-struct Climb {
+pub(crate) struct Climb {
     /// The cheapest way into a block that was left out.
     out: u32,
     arcs: usize,

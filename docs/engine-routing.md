@@ -37,7 +37,7 @@ top speed counts there too, but only the usual car's fast roads are compared. Wi
 For a list of search results only the times matter, not the ways (`owm-route/src/route/many.rs`). A question with several destinations (at most 100) searches from the start once, and
 each destination adds only the few roads around it and its own climb. The hierarchy counts what the driver minds, which isn't the time, so the sections `times-up` and `times-down`
 say for every shortcut how much of its cost is time: one byte. That is exact to a quarter of a percent. In Belgium the times differ from those of the single routes by 0.1 %, at most
-0.3 %. Twenty places within 5 km take 4 round trips and 630 KB.
+0.3 %. Twenty places within 5 km take 4 round trips and 630 KB. The search around each destination is kept: for the same 100 places from another start a PC needs 18 ms in the browser.
 
 A destination on one of the start's own roads is answered as a route of its own.
 
@@ -72,4 +72,5 @@ cp target/wasm32-unknown-unknown/wasm/owm_ffi.wasm out/route.wasm
 OWM_TILES=$PWD/out pnpm dev:web
 ```
 
-Open `/engine-lab.html` and tap the start and the destination, or add `?route=6.13,49.61;5.98,49.49`.
+Open `/engine-lab.html` and tap the start and the destination, or add `?route=6.13,49.61;5.98,49.49`. With `?times=6.13,49.61` it shows the driving times to
+100 places around a pin that can be dragged.

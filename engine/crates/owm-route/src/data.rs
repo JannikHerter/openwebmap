@@ -1,7 +1,9 @@
 //! The files behind a route: unpacks their blocks and keeps those used last.
 
+use crate::cost::Car;
 use crate::fast::{self, Fast};
 use crate::files::{self, LISTS, Links, Near, PLACES_ZOOM, Part, Places};
+use crate::route::End;
 use crate::snap;
 use crate::states::{BlockKey, Roads};
 use owm_graph::block::{self, Block, Dictionary};
@@ -32,6 +34,8 @@ pub struct Data {
     blocks: Kept<BlockKey, Block>,
     parts: Kept<(bool, u32), Part>,
     fast: Kept<BlockKey, Fast>,
+    /// The searches around destinations that were asked about, `None` where there is no road.
+    ends: Kept<(Point, Car), Option<End>>,
 }
 
 /// All results, or what stopped them. Goes on after a miss, so that everything missing is asked for at once.
@@ -95,6 +99,7 @@ impl Data {
             blocks: Kept::default(),
             parts: Kept::default(),
             fast: Kept::default(),
+            ends: Kept::default(),
         }
     }
 
@@ -158,6 +163,15 @@ impl Data {
             pages(s, &self.tree, "fast", &line);
             pages(s, &self.tree, "fast-shapes", &line);
         }
+    }
+
+    /// The search around a destination, if it has been made: `None` in it means that there is no road.
+    pub(crate) fn end(&self, at: Point, car: Car) -> Option<Rc<Option<End>>> {
+        known(&self.ends, (at, car), &self.clock)
+    }
+
+    pub(crate) fn keep_end(&self, at: Point, car: Car, end: Option<End>) -> Rc<Option<End>> {
+        keep(&self.ends, (at, car), end, &self.clock)
     }
 
     /// How long an arc of the hierarchy takes, in milliseconds.

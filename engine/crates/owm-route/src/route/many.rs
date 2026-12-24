@@ -24,7 +24,7 @@ pub struct ManyJob {
     one: RouteJob,
     to: Vec<Point>,
     from: Option<Option<End>>,
-    ends: Vec<Option<Option<End>>>,
+    ends: Vec<Option<Rc<Option<End>>>>,
     /// The destinations on the start's own roads: each is a route of its own.
     close: BTreeMap<usize, RouteJob>,
     found: Vec<Option<Option<Trip>>>,
@@ -49,7 +49,7 @@ impl ManyJob {
             one: RouteJob::new(data, one),
             to: ask.to,
             from: None,
-            ends: (0..n).map(|_| None).collect(),
+            ends: vec![None; n],
             close: BTreeMap::new(),
             found: vec![None; n],
         }
@@ -62,35 +62,29 @@ impl ManyJob {
         // the destinations next to the start don't wait for the others
         let close = self.close.iter_mut().map(|(&i, job)| Ok((i, job.run(s)?)));
         let close = gather(close);
-        let mut open = Vec::new();
+        let mut open: Vec<(usize, &End)> = Vec::new();
         for (i, to) in self.ends.iter().enumerate() {
-            match to {
-                Some(Some(to)) if self.found[i].is_none() && !self.close.contains_key(&i) => {
-                    open.push((i, to))
-                }
-                _ => {}
-            }
+            let to = to.as_deref().and_then(|e| e.as_ref());
+            open.extend(to.filter(|_| !self.close.contains_key(&i)).map(|to| (i, to)));
         }
-        let labels = |e: &End| e.labels.iter().map(|l| l.0).collect::<Vec<_>>();
-        let start = labels(from);
         for more in MORE.iter().map(Some).chain([None]) {
+            open.retain(|x| self.found[x.0].is_none());
             let of = |to: &End| more.map_or(0, |&m| common(&from.snap.near, &to.snap.near, m));
             let Some(least) = open.iter().map(|x| of(x.1)).min() else { break };
             for (_, to) in &open {
                 self.ask_above(s, [&from.snap.near, &to.snap.near], least);
             }
-            let up = self.one.climb(s, &start, true, least);
-            let downs = gather(open.iter().map(|x| self.one.climb(s, &labels(x.1), false, least)));
+            let up = self.climbed(s, from, true, least);
+            let downs = gather(open.iter().map(|x| self.climbed(s, x.1, false, least)));
             let (up, downs) = (up?, downs?);
             let trips = open.iter().zip(&downs).map(|(&(i, to), down)| {
                 let best = best(&up, down);
                 let done = least == 0 || proven(&up, down, best.0);
-                Ok((i, if done { Some(self.trip(s, from, to, &up, down, best)?) } else { None }))
+                Ok((i, if done { Some(self.trip(s, [from, to], [&up, down], best)?) } else { None }))
             });
             for (i, trip) in gather(trips)? {
                 self.found[i] = trip;
             }
-            open.retain(|x| self.found[x.0].is_none());
         }
         for (i, r) in close? {
             self.found[i] = Some(r.map(|r| Trip { cost: r.cost, time: r.time }));
@@ -98,55 +92,75 @@ impl ManyJob {
         Ok(self.found.iter().map(|f| f.flatten()).collect())
     }
 
-    /// The search around the start and around every destination.
+    /// The search around the start and around every destination. Those around destinations are kept for the next
+    /// question: the same places from somewhere else cost next to nothing.
     fn find_ends(&mut self, s: &Store) -> Result<(), Stop> {
-        if self.from.is_some() && self.ends.iter().all(|e| e.is_some()) {
+        let car = self.one.ask.car;
+        for (end, &at) in self.ends.iter_mut().zip(&self.to) {
+            if end.is_none() {
+                *end = self.one.data.end(at, car);
+            }
+        }
+        let left: Vec<usize> = (0..self.to.len()).filter(|&i| self.ends[i].is_none()).collect();
+        if self.from.is_some() && left.is_empty() {
             return Ok(());
         }
-        let places: Vec<Point> = std::iter::once(self.one.ask.from).chain(self.to.iter().copied()).collect();
+        let start = self.one.ask.from;
+        let places: Vec<Point> = left.iter().map(|&i| self.to[i]).chain([start]).collect();
         self.one.data.prefetch_ends(s, &places);
-        let near = RefCell::new(vec![None; places.len()]);
-        let snaps: Vec<_> = (0..places.len())
-            .map(|i| {
-                snap(&self.one.data, s, places[i], i == 0, &|n| {
-                    near.borrow_mut()[i] = Some(n.clone());
-                    self.one.ask_for(s, n)
-                })
-            })
-            .collect();
-        let near = near.into_inner();
-        if let Some(from) = &near[0] {
-            for to in near[1..].iter().flatten() {
+        // one place after the other to its end, so that a few unpacked blocks are enough for all
+        let mut missing = Ok(());
+        let mut near = None;
+        if self.from.is_none() {
+            match self.end(s, start, true, &mut near) {
+                Ok(end) => self.from = Some(end),
+                Err(e) => missing = Err(e),
+            }
+        }
+        if let Some(Some(from)) = &self.from {
+            near = Some(from.snap.near.clone());
+        }
+        for i in left {
+            let mut there = None;
+            match self.end(s, self.to[i], false, &mut there) {
+                Ok(end) => self.ends[i] = Some(self.one.data.keep_end(self.to[i], car, end)),
+                Err(e) => missing = Err(e),
+            }
+            if let (Some(from), Some(to)) = (&near, &there) {
                 self.ask_above(s, [from, to], common(from, to, MORE[0]));
             }
         }
-        let mut snaps = gather(snaps)?.into_iter();
-        let Some(from) = snaps.next().flatten() else {
-            self.from = Some(None);
-            self.ends.iter_mut().for_each(|e| *e = Some(None));
-            return Ok(());
+        missing?;
+        let Some(Some(from)) = &self.from else { return Ok(()) };
+        let same = |to: &End| {
+            from.snap.junction.is_some() && from.snap.junction == to.snap.junction
+                || from.sides.iter().any(|x| to.sides.iter().any(|y| x.0 == y.0))
+                || (from.snap.block, from.snap.edge) == (to.snap.block, to.snap.edge)
         };
-        for (i, to) in snaps.enumerate() {
-            let same = |to: &Snap| {
-                from.junction.is_some() && from.junction == to.junction
-                    || (from.block, from.edge) == (to.block, to.edge)
-            };
-            if to.as_ref().is_some_and(same) {
-                self.close(i);
-                self.ends[i] = Some(None);
-            } else {
-                self.ends[i] = Some(to.map(|to| self.one.labels(s, to, &[], false)).transpose()?);
+        for (i, end) in self.ends.iter().enumerate() {
+            if end.as_deref().and_then(|e| e.as_ref()).is_some_and(same) {
+                let ask = Request { to: self.to[i], ..self.one.ask.clone() };
+                self.close.insert(i, RouteJob::new(self.one.data.clone(), ask));
             }
         }
-        let from = self.one.labels(s, from, &[], true)?;
-        for i in 0..self.ends.len() {
-            let Some(Some(to)) = &self.ends[i] else { continue };
-            if from.sides.iter().any(|x| to.sides.iter().any(|y| x.0 == y.0)) {
-                self.close(i);
-            }
-        }
-        self.from = Some(Some(from));
         Ok(())
+    }
+
+    /// The search around a place. `near` is what a route from there needs, as soon as that is known.
+    fn end(
+        &self,
+        s: &Store,
+        at: Point,
+        leaving: bool,
+        near: &mut Option<Around>,
+    ) -> Result<Option<End>, Stop> {
+        let known = RefCell::new(None);
+        let snap = snap(&self.one.data, s, at, leaving, &|n| {
+            *known.borrow_mut() = Some(n.clone());
+            self.one.ask_for(s, n)
+        });
+        *near = known.into_inner();
+        snap?.map(|snap| self.one.labels(s, snap, &[], leaving)).transpose()
     }
 
     fn ask_above(&self, s: &Store, near: [&Around; 2], least: u32) {
@@ -156,69 +170,39 @@ impl ManyJob {
         }
     }
 
-    fn close(&mut self, i: usize) {
-        let ask = Request { to: self.to[i], ..self.one.ask.clone() };
-        self.close.insert(i, RouteJob::new(self.one.data.clone(), ask));
+    fn climbed(&self, s: &Store, end: &End, up: bool, least: u32) -> Result<Rc<Climb>, Stop> {
+        if let Some((_, c)) = end.climbed.borrow().as_ref().filter(|c| c.0 == least) {
+            return Ok(c.clone());
+        }
+        let labels: Vec<Label> = end.labels.iter().map(|l| l.0).collect();
+        let c = Rc::new(self.one.climb(s, &labels, up, least)?);
+        *end.climbed.borrow_mut() = Some((least, c.clone()));
+        Ok(c)
     }
 
     /// Cost and time of the best way: over the hierarchy, or one that doesn't come to it.
     fn trip(
         &self,
         s: &Store,
-        from: &End,
-        to: &End,
-        up: &Climb,
-        down: &Climb,
+        [from, to]: [&End; 2],
+        sides: [&Climb; 2],
         best: (u32, (u32, u32)),
     ) -> Result<Option<Trip>, Stop> {
-        let far = path([from, to], [up, down], best)?;
+        let far = path([from, to], sides, best)?;
         let near = RouteJob::direct(from, to);
-        if let Some((cost, state)) = near.filter(|x| far.as_ref().is_none_or(|f| x.0 <= f.cost)) {
-            let time =
-                self.time(s, from, state, true)? - self.rest(s, to, from.roads[state as usize], false)?;
-            return Ok(Some(Trip { cost, time: time.max(0) as u32 }));
-        }
-        let Some(f) = far else { return Ok(None) };
-        let ends = [self.time(s, from, f.states[0], true), self.time(s, to, f.states[1], false)];
-        let arcs = f.arcs.iter().map(|&(up, block, arc)| self.one.data.time(s, up, block, arc));
-        let arcs = gather(arcs).map(|x| x.into_iter().map(i64::from).sum());
-        let time: i64 = gather(ends.into_iter().chain([arcs]))?.into_iter().sum();
-        Ok(Some(Trip { cost: f.cost, time: time.clamp(0, INF.into()) as u32 }))
-    }
-
-    /// How long the way between a state and an end takes. The road of this state counts with the start.
-    fn time(&self, s: &Store, end: &End, state: u32, leaving: bool) -> Result<i64, Stop> {
-        let mut way = Vec::new();
-        let mut v = state;
-        while v != NONE {
-            way.push(end.roads[v as usize]);
-            v = end.reached.by[v as usize];
-        }
-        let place = way[way.len() - 1];
-        if leaving {
-            way.reverse();
-        }
-        let roads = self.one.data.roads(s, &way.iter().map(|r| r.0).collect())?;
-        let way: Vec<u32> = way
-            .iter()
-            .map(|&(b, k)| Ok(roads.edges[roads.find(b).ok_or(Stop::Damaged)? as usize] + k))
-            .collect::<Result<_, Stop>>()?;
-        let times = roads.time(&self.one.ask.car, &no_news, &way);
-        let all: i64 = times[usize::from(!leaving)..].iter().map(|t| i64::from(t.0) + i64::from(t.1)).sum();
-        Ok(all - self.rest(s, end, place, leaving)?)
-    }
-
-    /// The part of a road at an end that isn't driven.
-    fn rest(&self, s: &Store, end: &End, road: (BlockKey, u32), leaving: bool) -> Result<i64, Stop> {
-        let mut keys = end.own.clone();
-        keys.insert(end.snap.block);
-        keys.extend(end.snap.junction.map(|j| j.0));
-        let roads = self.one.data.roads(s, &keys)?;
-        let r = roads.edges[roads.find(road.0).ok_or(Stop::Damaged)? as usize] + road.1;
-        let sides = end.snap.sides(&roads, &BTreeMap::new(), leaving)?;
-        let share = sides.iter().find(|x| x.0 == r).ok_or(Stop::Damaged)?.1;
-        let time = roads.time(&self.one.ask.car, &no_news, &[r])[0].1;
-        let driven = |share: u32| ((u64::from(time) * u64::from(share)) >> 16) as i64;
-        Ok(if leaving { driven(share) } else { i64::from(time) - driven(share) })
+        let (cost, time) = match (near, far) {
+            (Some((cost, state)), f) if f.as_ref().is_none_or(|f| cost <= f.cost) => {
+                let road = from.roads[state as usize];
+                let last = (0..to.roads.len()).find(|&v| to.roads[v] == road && to.reached.by[v] == NONE);
+                (cost, from.times[state as usize] + to.times[last.ok_or(Stop::Damaged)?])
+            }
+            (_, Some(f)) => {
+                let arcs = f.arcs.iter().map(|&(up, block, arc)| self.one.data.time(s, up, block, arc));
+                let arcs: i64 = gather(arcs)?.into_iter().map(i64::from).sum();
+                (f.cost, from.times[f.states[0] as usize] + arcs + to.times[f.states[1] as usize])
+            }
+            _ => return Ok(None),
+        };
+        Ok(Some(Trip { cost, time: time.clamp(0, INF.into()) as u32 }))
     }
 }
