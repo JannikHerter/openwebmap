@@ -711,6 +711,7 @@ export const PlacesServiceStatus = {
 } as const;
 export const RankBy = { PROMINENCE: 0, DISTANCE: 1 } as const;
 export const BusinessStatus = {
+  FUTURE_OPENING: "FUTURE_OPENING",
   CLOSED_PERMANENTLY: "CLOSED_PERMANENTLY",
   CLOSED_TEMPORARILY: "CLOSED_TEMPORARILY",
   OPERATIONAL: "OPERATIONAL",

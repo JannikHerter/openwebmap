@@ -1,0 +1,218 @@
+// @vitest-environment happy-dom
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { maps } from "../src/namespace.ts";
+import { answerWith, box, StubEngine, settle, useStubEngine } from "./stub.ts";
+
+// biome-ignore lint/suspicious/noExplicitAny: written as the sites' JavaScript is
+const g = maps as any;
+const berlin = { lat: 52.5163, lng: 13.3777 };
+const markersOn = (div: HTMLElement) => div.querySelectorAll(".owm-markerLayer > *").length;
+
+beforeEach(() => {
+  document.body.replaceChildren();
+  useStubEngine();
+});
+
+describe("Map", () => {
+  it("answers at once, before anything has loaded", async () => {
+    const map = new g.Map(box(), { center: berlin, zoom: 10 });
+    expect([map.getZoom(), map.getCenter().toJSON(), map.getMapTypeId()]).toEqual([
+      10,
+      berlin,
+      "roadmap",
+    ]);
+    // as documented: not before the map is initialised
+    expect(map.getBounds()).toBeUndefined();
+    await settle();
+    // 600 × 400 px of a world of 256 · 2^10 px
+    const { west, east } = map.getBounds()?.toJSON() ?? { west: 0, east: 0 };
+    expect(east - west).toBeCloseTo((600 / (256 * 2 ** 10)) * 360, 6);
+  });
+  it("says idle after it was made, after a change and after a gesture", async () => {
+    const map = new g.Map(box(), { center: berlin, zoom: 10 });
+    const log: string[] = [];
+    for (const n of ["idle", "zoom_changed", "center_changed", "dragstart", "dragend"])
+      map.addListener(n, () => log.push(n));
+    await settle();
+    expect(log.filter((n) => n === "idle")).toHaveLength(1);
+    log.length = 0;
+    map.setZoom(12);
+    await settle();
+    expect(log).toEqual(["zoom_changed", "idle"]);
+    log.length = 0;
+    StubEngine.all[0]?.gesture({ lat: 52 });
+    await settle();
+    expect(log).toEqual(["dragstart", "center_changed", "dragend", "idle"]);
+    expect(map.getCenter().lat()).toBe(52);
+  });
+  it("fits a boundary at a whole zoom", () => {
+    const map = new g.Map(box(), { center: berlin, zoom: 3 });
+    map.fitBounds({ south: 52.3, west: 13, north: 52.6, east: 13.8 }, 0);
+    expect(map.getZoom()).toBe(10);
+    expect(map.getCenter().lng()).toBeCloseTo(13.4);
+  });
+  it("passes a site's own style on to the engine", async () => {
+    const styles = [{ featureType: "water", stylers: [{ color: "#000000" }] }];
+    const map = new g.Map(box(), { center: berlin, zoom: 3, styles });
+    await settle();
+    expect(StubEngine.all[0]?.look.styles).toEqual(styles);
+    map.setOptions({ styles: [] });
+    expect(StubEngine.all[0]?.look.styles).toEqual([]);
+  });
+  it("still shows markers when the base map can't load", async () => {
+    const div = box();
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { provideEngine } = await import("../src/map/engine.ts");
+    provideEngine(() => Promise.reject(new Error("offline")));
+    const map = new g.Map(div, { center: berlin, zoom: 10 });
+    new g.Marker({ position: berlin, map });
+    await settle();
+    expect(markersOn(div)).toBe(1);
+    error.mockRestore();
+  });
+});
+
+describe("Marker and InfoWindow", () => {
+  it("goes on and off the map", () => {
+    const div = box();
+    const map = new g.Map(div, { center: berlin, zoom: 10 });
+    const marker = new g.Marker({ position: berlin, map, title: "Gate", custom: 7 });
+    expect([markersOn(div), marker.custom, marker.getTitle()]).toEqual([1, 7, "Gate"]);
+    marker.setMap(null);
+    expect(markersOn(div)).toBe(0);
+  });
+  it("opens a window with a node or with HTML, and closes it", async () => {
+    const div = box();
+    const map = new g.Map(div, { center: berlin, zoom: 10 });
+    const marker = new g.Marker({ position: berlin, map });
+    const info = new g.InfoWindow({ content: "<b id='x'>Hi</b>" });
+    const ready = vi.fn();
+    info.addListener("domready", ready);
+    marker.addListener("click", () => info.open(map, marker));
+    g.event.trigger(marker, "click");
+    await settle();
+    expect(document.querySelector("#x")?.textContent).toBe("Hi");
+    expect(ready).toHaveBeenCalledOnce();
+    expect(info.getMap()).toBe(map);
+    info.close();
+    expect(document.querySelector("#x")).toBeNull();
+    expect(info.getMap() ?? null).toBeNull();
+  });
+  it("never asks Google for a marker's picture", () => {
+    const div = box();
+    const map = new g.Map(div, { center: berlin, zoom: 10 });
+    for (const icon of [
+      "http://maps.google.com/mapfiles/ms/icons/blue-dot.png",
+      "https://maps.gstatic.com/mapfiles/place_api/icons/lodging-71.png",
+      { url: "https://chart.googleapis.com/chart?chst=d_map_pin_letter&chld=A|FF0000" },
+    ])
+      new g.Marker({ position: berlin, map, icon });
+    expect(markersOn(div)).toBe(3);
+    expect(div.innerHTML).not.toMatch(/https?:\/\/[^"]*(google|gstatic)/);
+  });
+  it("is one tag on the page when advanced", () => {
+    const div = box();
+    const map = new g.Map(div, { center: berlin, zoom: 10 });
+    const content = document.createElement("i");
+    const marker = new g.marker.AdvancedMarkerElement({ map, position: berlin, content });
+    expect(marker.contains(content)).toBe(true);
+    expect(markersOn(div)).toBe(1);
+    marker.map = null;
+    expect(markersOn(div)).toBe(0);
+  });
+});
+
+describe("Data", () => {
+  const json = {
+    type: "FeatureCollection",
+    features: [
+      {
+        type: "Feature",
+        id: 1,
+        properties: { n: "a" },
+        geometry: { type: "Point", coordinates: [13, 52] },
+      },
+      {
+        type: "Feature",
+        properties: {},
+        geometry: {
+          type: "Polygon",
+          coordinates: [
+            [
+              [13, 52],
+              [14, 52],
+              [14, 53],
+              [13, 52],
+            ],
+          ],
+        },
+      },
+    ],
+  };
+  it("takes GeoJSON and gives it back", () => {
+    const map = new g.Map(box(), { center: berlin, zoom: 6 });
+    map.data.addGeoJson(json);
+    const back = vi.fn();
+    map.data.toGeoJson(back);
+    expect(back.mock.calls[0]?.[0]).toEqual(json);
+    expect(map.data.getFeatureById(1).getProperty("n")).toBe("a");
+    map.data.forEach((f: object) => {
+      map.data.remove(f);
+    });
+    map.data.toGeoJson(back);
+    expect(back.mock.calls[1]?.[0].features).toEqual([]);
+  });
+});
+
+describe("Geocoder", () => {
+  const house = {
+    type: "Feature",
+    geometry: { type: "Point", coordinates: [13.41, 52.52] },
+    properties: {
+      osm_type: "N",
+      osm_id: 5,
+      osm_key: "place",
+      osm_value: "house",
+      type: "house",
+      housenumber: "1",
+      street: "Alexanderplatz",
+      postcode: "10178",
+      city: "Berlin",
+      state: "Berlin",
+      countrycode: "DE",
+      country: "Deutschland",
+    },
+  };
+  it("answers a callback and a promise in the API's form", async () => {
+    const asked = answerWith({ "/api/search/api": { features: [house] } });
+    const back = vi.fn();
+    const { results } = await new g.Geocoder().geocode({ address: "Alexanderplatz 1" }, back);
+    expect(back).toHaveBeenCalledWith(results, "OK");
+    expect(results[0].geometry.location.toJSON()).toEqual({ lat: 52.52, lng: 13.41 });
+    expect(results[0].geometry.location_type).toBe("ROOFTOP");
+    expect(results[0].formatted_address).toMatch(/^Alexanderplatz 1, 10178 Berlin/);
+    const parts = Object.fromEntries(
+      results[0].address_components.map((c: { types: string[]; long_name: string }) => [
+        c.types[0],
+        c.long_name,
+      ]),
+    );
+    expect(parts).toMatchObject({
+      street_number: "1",
+      route: "Alexanderplatz",
+      locality: "Berlin",
+    });
+    expect(asked[0]?.searchParams.get("q")).toBe("Alexanderplatz 1");
+  });
+  it("says when there is nothing, and when we are asked too often", async () => {
+    answerWith({ "/api/search/api": { features: [] } });
+    const back = vi.fn();
+    new g.Geocoder().geocode({ address: "nowhere" }, back);
+    await settle();
+    expect(back).toHaveBeenCalledWith([], "ZERO_RESULTS");
+    globalThis.fetch = async () => Response.json({}, { status: 429 });
+    await expect(new g.Geocoder().geocode({ address: "x" })).rejects.toMatchObject({
+      code: "OVER_QUERY_LIMIT",
+    });
+  });
+});

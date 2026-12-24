@@ -1,4 +1,4 @@
-/** The enums of the API: names and values as documented (and typed in @types/google.maps, which `constants.test.ts` compares them with). */
+/** The enums of the API: names and values as documented (and typed in @types/google.maps, which `../test/conformance.test.ts` compares them with). */
 
 const same = <const T extends string[]>(...names: T) =>
   Object.fromEntries(names.map((n) => [n, n])) as { [K in T[number]]: K };
@@ -121,7 +121,7 @@ export const TrafficModel = {
   OPTIMISTIC: "optimistic",
   PESSIMISTIC: "pessimistic",
 } as const;
-export const TransitMode = same("BUS", "RAIL", "SUBWAY", "TRAIN", "TRAM");
+export const TransitMode = same("BUS", "LIGHT_RAIL", "RAIL", "SUBWAY", "TRAIN", "TRAM");
 export const TransitRoutePreference = same("FEWER_TRANSFERS", "LESS_WALKING");
 export const VehicleType = same(
   "BUS",

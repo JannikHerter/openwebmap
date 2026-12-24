@@ -1,11 +1,11 @@
 <!doctype html>
-<html><head><meta charset="utf-8"><title>Basic</title>
+<html lang="en"><head><meta charset="utf-8"><title>Basic</title>
 <style>#map{height:480px;width:800px} img{max-width:100%}</style></head><body>
 <h3>Restaurant</h3><div id="map"></div><pre id="log"></pre>
 <script src="http://127.0.0.1:18200/compat/v1/js?key=abc&libraries=places,geometry"></script>
 <script>
   // synchronous use right after the script, as most old pages do
-  const log = (...a) => { document.getElementById("log").textContent += a.join(" ") + "\n"; };
+  const log = (...a) => { document.getElementById("log").textContent += `${a.join(" ")}\n`; };
   const berlin = new google.maps.LatLng(52.5163, 13.3777);
   const map = new google.maps.Map(document.getElementById("map"), { zoom: 15, center: berlin, mapTypeId: google.maps.MapTypeId.ROADMAP });
   window.map = map;

@@ -1,10 +1,8 @@
 /** Uses eval/pages/classes.html like a visitor: node eval/classes.ts [chromium|firefox|webkit] [out.png] */
-import { createRequire } from "node:module";
+import { chromium, firefox, webkit } from "@playwright/test";
 
-const require = createRequire(new URL("../../../apps/web/package.json", import.meta.url));
-const playwright = require("@playwright/test") as typeof import("@playwright/test");
 const name = (process.argv[2] ?? "chromium") as "chromium" | "firefox" | "webkit";
-const browser = await playwright[name].launch(
+const browser = await { chromium, firefox, webkit }[name].launch(
   name === "chromium" ? { args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] } : {},
 );
 const page = await browser.newPage({ viewport: { width: 1000, height: 760 } });

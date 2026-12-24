@@ -1,8 +1,6 @@
 /** Opens a page and takes a picture: node eval/shot.ts <url> <out.png> [js to run before] */
-import { createRequire } from "node:module";
+import { chromium } from "@playwright/test";
 
-const require = createRequire(new URL("../../../apps/web/package.json", import.meta.url));
-const { chromium } = require("@playwright/test") as typeof import("@playwright/test");
 const [url = "", out = "", code] = process.argv.slice(2);
 const browser = await chromium.launch({
   args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"],
