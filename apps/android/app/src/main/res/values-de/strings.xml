@@ -538,7 +538,7 @@
     <string name="bikeRoad">Rennrad</string>
     <string name="bikeMountain">Mountainbike</string>
     <string name="bikeEbike">E-Bike (Pedelec)</string>
-    <string name="wheelchairRoute">Rollstuhlgerechte Route</string>
+    <string name="wheelchairAvoidSteps">Rollstuhl: Stufen vermeiden</string>
     <string name="walkTypeWalk">Spaziergang</string>
     <string name="walkTypeHike">Wanderung</string>
     <string name="hikeDifficulty">Schwierigste Wege</string>
@@ -560,7 +560,9 @@
     <string name="routeShortHike">Der Weg dorthin ist vielleicht schwieriger, als deine Wandergrenze erlaubt.</string>
     <string name="hikeDifficultyParts">Schwierigkeit (SAC-Skala)</string>
     <string name="wheelchairSteps">Kein stufenloser Weg gefunden: diese Route hat Stufen oder eine Rolltreppe.</string>
+    <string name="wheelchairUnchecked">Bordsteine, Breite und Steigung sind nicht geprüft: Teile dieses Weges können mit dem Rollstuhl unpassierbar sein.</string>
     <string name="wheelchairStepsShort">Diese Route hat Stufen oder eine Rolltreppe</string>
+    <string name="wheelchairUncheckedShort">Bordsteine, Breite, Steigung ungeprüft</string>
     <string name="motorwaySpeed">Tempo auf Autobahnen ohne Tempolimit (km/h)</string>
     <string name="cyclingSpeed">Fahrradtempo (km/h)</string>
     <string name="walkingSpeed">Gehtempo (km/h)</string>

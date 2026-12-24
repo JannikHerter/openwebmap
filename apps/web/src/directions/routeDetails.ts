@@ -423,6 +423,13 @@ export function signalPositions(edges: EdgeKinds[], offsetM: number): number[] {
 
 /** A stop this far from where the route reaches it was moved by the router: the UI says so. */
 export const MISSED_STOP_M = 200;
+/**
+ * A car's stop this far from its route may have been cut off by a live closure (valhalla.ts asks
+ * the router). Nearer it is a walk from where a car can get to: a park, a pedestrian zone, or a
+ * closed street with an open one beside it, where the way through the closure would be worse
+ * (docs/architecture.md, "Cut off by a closure", with the measurements).
+ */
+export const CUT_OFF_M = 500;
 
 /**
  * The stop the route misses most, when by `MISSED_STOP_M` or more. The router takes the nearest

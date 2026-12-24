@@ -87,6 +87,8 @@ class RouterTest {
 
     // directions_type=none keeps each leg's line but omits its maneuvers.
     private val summary = """{"trip":{"summary":{"length":6,"time":450},"legs":[{"shape":"??okhB?"}]}}"""
+    private fun straight(stops: List<LngLat>) = """{"trip":{"summary":{"length":6,"time":450},"legs":[""" +
+        stops.zipWithNext { a, b -> """{"shape":${JsonPrimitive(encodePolyline(listOf(a, b), 6))}}""" }.joinToString() + "]}}"
 
     private suspend fun failure(block: suspend () -> Any?): RoutingException {
         try {
@@ -1290,7 +1292,9 @@ class RouterTest {
             val route = router.routes(stops, TravelMode.CAR, RouteOptions()).first()
             assertFalse(route.timeRestricted)
             assertFalse(route.passesClosure)
-            assertEquals(listOf(true to emptyList(), false to emptyList(), true to unreachable), asked())
+            // (the recorded answer is far from these stops: the last one asks if a closure is why)
+            assertEquals(listOf(true to emptyList(), false to emptyList(), true to unreachable, true to unreachable), asked())
+            assertEquals(listOf(false, false, false, true), routeRequests().filter { it.live }.map { it.through })
             assertEquals(unreachable, route.nearbyStops)
             // a reroute as well
             assertEquals(unreachable, router.liveRoute(stops, TravelMode.CAR, RouteOptions(), "live-1").nearbyStops)
@@ -1387,7 +1391,7 @@ class RouterTest {
 
     @Test
     fun `place time asks only for the chosen mode and never retries through a closure`() = runTest {
-        http.on("/api/route/route") { ok(summary) }
+        http.on("/api/route/route") { ok(straight(listOf(dom, rheinpark))) }
         assertEquals(450.0, router.placeDuration(dom, rheinpark, TravelMode.CAR, RouteOptions()))
         val request = routeRequests().single().json
         assertEquals("auto", request["costing"].text)
@@ -1439,7 +1443,7 @@ class RouterTest {
         val far = router.modeDurations(listOf(dom, LngLat(13.4, 52.52)), RouteOptions(), skip = null)
         assertNull(far[TravelMode.WALK])
         assertNull(far[TravelMode.BIKE])
-        assertEquals(1, routeRequests().size)
+        assertTrue(routeRequests().all { it.json["costing"].text == "auto" })
     }
 
     @Test
@@ -1452,7 +1456,7 @@ class RouterTest {
                     ok(withTripTime(summary, 914.5))
                 }
                 "pedestrian" -> error(154)
-                else -> ok(summary)
+                else -> ok(straight(listOf(dom, rheinpark)))
             }
         }
         val seen = mutableListOf<Pair<TravelMode, Double?>>()
@@ -2101,6 +2105,66 @@ class RouterTest {
         // the previews warn too
         val routes = router.routes(listOf(ehrenfeld, messe), TravelMode.CAR, RouteOptions())
         assertTrue(routes.all { it.passesClosure && !it.timeRestricted })
+    }
+
+    /**
+     * The router moves the stops of a trip north by `live` metres, and by `through` when closures
+     * are ignored (null: no answer). The requests that ignored them.
+     */
+    private fun answerMoved(live: List<Int>, through: List<Int>?): () -> List<Request> {
+        http.requests.clear()
+        http.on("/api/route/route") { r ->
+            val off = if (r.through) through else live
+            val stops = r.json["locations"]!!.jsonArray.mapIndexed { i, at ->
+                LngLat(at.jsonObject["lon"]!!.jsonPrimitive.double, at.jsonObject["lat"]!!.jsonPrimitive.double + (off?.getOrNull(i) ?: 0) / 111_195.0)
+            }
+            if (off == null) HttpResponse(503, "{}") else ok(straight(stops))
+        }
+        return { routeRequests().filter { it.through } }
+    }
+
+    @Test
+    fun `a stop the router moved away from a live closure is reached through it, and said`() = runTest {
+        for ((stops, live, through) in listOf(
+            Triple(listOf(dom, messe), listOf(1246, 0), emptyList<Int>()),
+            Triple(listOf(dom, messe), listOf(0, 3861), emptyList()),
+            Triple(listOf(dom, ehrenfeld, messe), listOf(0, 900, 0), emptyList()),
+            // a hut 1 km from the road, which is closed
+            Triple(listOf(dom, messe), listOf(0, 4000), listOf(0, 1000)),
+        )) {
+            val asked = answerMoved(live, through)
+            assertTrue(router.routes(stops, TravelMode.CAR, RouteOptions()).first().passesClosure)
+            assertEquals(1, asked().size)
+            // a reroute as well
+            assertTrue(router.liveRoute(stops, TravelMode.CAR, RouteOptions(), "live-1").passesClosure)
+        }
+    }
+
+    @Test
+    fun `a stop stays where a car can get to when no closure is why, or another road is about as near`() = runTest {
+        for (through in listOf(listOf(0, 1200), listOf(0, 700), null)) {
+            val asked = answerMoved(listOf(0, 1200), through)
+            val route = router.liveRoute(listOf(dom, messe), TravelMode.CAR, RouteOptions(), "live-1")
+            assertFalse(route.passesClosure)
+            assertEquals(messe.lat + 1200 / 111_195.0, route.shape.last().lat, 1e-5)
+            assertEquals(1, asked().size)
+        }
+        // the last metres on foot, and a trip planned ahead: not asked
+        val near = answerMoved(listOf(0, 450), emptyList())
+        assertFalse(router.liveRoute(listOf(dom, messe), TravelMode.CAR, RouteOptions(), "live-1").passesClosure)
+        assertEquals(0, near().size)
+        val planned = answerMoved(listOf(0, 3000), emptyList())
+        val later = PlannedTime(atMs = 1_800_000_000_000, arriveBy = false)
+        assertFalse(router.liveRoute(listOf(dom, messe), TravelMode.CAR, RouteOptions(), "live-1", planned = later).passesClosure)
+        assertEquals(0, planned().size)
+    }
+
+    @Test
+    fun `a place behind a closure has no time on its card, which can't show the warning`() = runTest {
+        answerMoved(listOf(0, 3000), emptyList())
+        assertNull(router.placeDuration(dom, messe, TravelMode.CAR, RouteOptions()))
+        answerMoved(listOf(0, 3000), listOf(0, 3000))
+        assertEquals(450.0, router.placeDuration(dom, messe, TravelMode.CAR, RouteOptions()))
     }
 
     @Test

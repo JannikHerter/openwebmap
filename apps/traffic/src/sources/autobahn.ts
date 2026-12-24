@@ -9,7 +9,7 @@ import {
 } from "@openwebmap/shared";
 import { lineLengthM, thinLine } from "../polyline.ts";
 import { parseSchedule, scheduleActive } from "../schedule.ts";
-import { connectedParts, splitFlow } from "../valhalla.ts";
+import { closedRoadsOf, connectedParts, splitFlow } from "../valhalla.ts";
 import {
   type EdgeSpeed,
   emptySnapshot,
@@ -261,10 +261,11 @@ async function applyToRouting(
   events: TrafficEvent[],
   snapshot: SourceSnapshot,
 ) {
+  const applies = (e: TrafficEvent) =>
+    e.blocking || ((e.kind === "jam" || e.kind === "slow-traffic") && !!e.averageSpeedKph);
+  // of a scheduled closure only the road, for trips planned ahead
   const relevant = events.filter(
-    (e) =>
-      e.geometry.type === "LineString" &&
-      (e.blocking || ((e.kind === "jam" || e.kind === "slow-traffic") && e.averageSpeedKph)),
+    (e) => e.geometry.type === "LineString" && (applies(e) || e.routable),
   );
 
   let matchErrors = 0;
@@ -281,16 +282,19 @@ async function applyToRouting(
       lastError = (err as Error).message;
       return;
     }
-    if (!match) {
+    const rampOnly = event.title.endsWith("(Anschlussstelle)");
+    const edges = (match?.edges ?? []).filter(
+      (e) => !rampOnly || e.use === "ramp" || e.use === "turn_channel",
+    );
+    if (match && edges.length && event.routable) event.closedRoads = closedRoadsOf(match, edges);
+    if (!applies(event)) return;
+    // (ramp-only records whose match contains no ramp edge don't reach the router)
+    if (!match || !edges.length) {
       snapshot.unmatched.push(event.id);
       return;
     }
 
-    const rampOnly = event.title.endsWith("(Anschlussstelle)");
-    let applied = 0;
-    for (const edge of match.edges) {
-      if (rampOnly && edge.use !== "ramp" && edge.use !== "turn_channel") continue;
-      applied++;
+    for (const edge of edges) {
       const speed: EdgeSpeed = event.blocking
         ? { speedKph: 0, closed: true, origin: event.id }
         : {
@@ -299,11 +303,6 @@ async function applyToRouting(
             origin: event.id,
           };
       snapshot.edgeSpeeds.set(edge.id, speed);
-    }
-    // ramp-only records whose match contains no ramp edge did not reach the router
-    if (applied === 0) {
-      snapshot.unmatched.push(event.id);
-      return;
     }
     snapshot.matchedCount++;
 

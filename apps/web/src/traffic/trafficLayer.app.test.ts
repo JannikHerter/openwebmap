@@ -272,3 +272,74 @@ test("a traffic report shows before flow lines arrive and stays if they fail", a
   await waitFor(() => expect(geometries()).toEqual([]));
   expect(shown()).toEqual(["none", "none", "none"]);
 });
+
+test("while the service is down a moving map asks less and less often, a new view at once", async () => {
+  let service: "up" | "down" | "hangs" = "up";
+  const line: [number, number][] = [
+    [4.884, 52.373],
+    [4.896, 52.373],
+  ];
+  const answer = (json: object) => {
+    if (service === "hangs") return new Promise<Response>(() => {});
+    return service === "up" ? json : new Response("", { status: 503 });
+  };
+  const app = await openApp(AMSTERDAM(17), {
+    now: START,
+    routes: {
+      [SHAPES]: () => answer(shapes(line)),
+      [SPEEDS]: () => answer(speeds(46, 0)),
+      [EVENTS]: () => answer(noReports),
+    },
+  });
+  const rounds = () => app.asked(EVENTS).length;
+  const alert = () => screen.queryByText(/Live traffic can't be loaded/);
+  /** The camera follows a car for so long, a move a second, up and down one street. */
+  const drive = async (seconds: number) => {
+    for (let s = 0; s < seconds; s++) {
+      const lng = 4.89 + 0.0001 * (s % 10);
+      await act(async () => void app.map.jumpTo({ center: [lng, 52.373] }));
+      await tick(1000);
+    }
+  };
+  await tick(400);
+  await waitFor(() => expect(flow(app)?.speedKph).toBe(46));
+  service = "down";
+  await drive(65);
+  await waitFor(() => expect(alert()).not.toBeNull());
+  // what is known stays on the map
+  expect(flow(app)?.speedKph).toBe(46);
+
+  // the pauses grow to about a minute: 8 rounds or so in five minutes, not one with each move
+  let before = rounds();
+  await drive(300);
+  expect(rounds() - before).toBeGreaterThanOrEqual(4);
+  expect(rounds() - before).toBeLessThanOrEqual(12);
+
+  // each of these asks at once, whatever the pause
+  const asksAtOnce = async (action: () => unknown) => {
+    before = rounds();
+    await action();
+    await tick(400);
+    expect(rounds() - before).toBe(1);
+  };
+  await asksAtOnce(() => click(button("Try again")));
+  await asksAtOnce(() => act(async () => void window.dispatchEvent(new Event("online"))));
+  await asksAtOnce(() =>
+    act(async () => void document.dispatchEvent(new Event("visibilitychange"))),
+  );
+  const panTo = (center: [number, number]) => act(async () => void app.map.jumpTo({ center }));
+  await asksAtOnce(() => panTo([4.47, 51.92]));
+  // also back where it failed, while another view's answer is still awaited
+  service = "hangs";
+  await asksAtOnce(() => panTo([4.89, 52.373]));
+  service = "down";
+  await asksAtOnce(() => panTo([4.47, 51.92]));
+
+  // back again: noticed without a move or a tap, and then once a minute as usual
+  service = "up";
+  await tick(80_000);
+  await waitFor(() => expect(alert()).toBeNull());
+  before = rounds();
+  await tick(120_000);
+  expect(rounds() - before).toBe(2);
+});
