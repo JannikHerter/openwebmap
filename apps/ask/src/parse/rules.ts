@@ -582,6 +582,9 @@ function nameLength(parts: Piece[]): number {
       VIA.has(word.text);
     // ("in Ulm, near the station": two places)
     if (named && CLOSE_TO.test(q.words.map((w) => w.text).join(" "))) return j;
+    // ("Hähnchen am Spieß | in Ulm")
+    if (named && has(q, "loc") && AT_TABLE.test(foldWords(rawOf(parts.slice(0, j))).join(" ")))
+      return j;
     if (named && small && !/^[-'’]/.test(word.joint)) {
       const next = parts.slice(j + 1).find((n) => !has(n, "stop"));
       const name = next?.words[0];

@@ -415,6 +415,78 @@ describe("answers come from stored facts only", () => {
     expect(answer(all, 9)?.looked).toBeLessThan(160);
     expect(answer(["Speise"], 9)?.looked).toBe(163);
     db.close();
+    // (160,000 lines take their time on a busy machine)
+  }, 60_000);
+
+  it("proves a dish by no other whose name ends the same, nor by what comes with it", () => {
+    const db = new Store(":memory:", true);
+    db.setMeta("area", "[9.9,48.3,10.1,48.5]");
+    for (const [id, name, price] of [
+      ["n1", "Kleiner Salat", 7],
+      ["n2", "Gebackenes Seelachsfilet", 17],
+      ["n3", "Lachsfilet", 19],
+      ["n4", "Gemüse-Patty / Salat / Tomaten", 6],
+      ["n5", "Pizza Mumbai mit Putenstreifen und Curry", 11],
+      ["n6", "Gemüse-Curry", 12],
+      ["n7", "Maultaschen mit Kartoffelsalat", 14],
+      ["n8", "Kartoffelsalat", 5],
+    ] as const) {
+      const tags = { amenity: "restaurant", name: id };
+      db.add({ id, lon: 10, lat: 48.4, tags }, [], [dish(name, price)]);
+    }
+    const fits = (dish: string, max: number) => {
+      const price = { max, of: "main" as const };
+      const stop = { find: ["amenity=restaurant"], traits: [], nearby: [], dish: [dish], price };
+      const query = { stops: [stop], where: { kind: "map" as const }, notUnderstood: [] };
+      const { stops } = new Engine(db).answer({ query, around: [10, 48.4] }, clock);
+      return stops[0]?.fits.map((p) => p.id);
+    };
+    expect(fits("Lachs", 25)).toEqual(["n3"]);
+    expect(fits("Seelachs", 25)).toEqual(["n2"]);
+    // (a potato salad is a salad)
+    expect(fits("Salat", 9)).toEqual(["n1", "n8"]);
+    expect(fits("Kartoffelsalat", 15)).toEqual(["n8"]);
+    expect(fits("Curry", 15)).toEqual(["n6"]);
+    db.close();
+  });
+
+  it("proves a cake's price by a cake, and a latte's by no tea", () => {
+    const db = new Store(":memory:", true);
+    db.setMeta("area", "[9.9,48.3,10.1,48.5]");
+    const add = (id: string, dishes: Dish[]) =>
+      db.add(
+        { id, lon: 10, lat: 48.4, tags: { amenity: "cafe", cuisine: "cake", name: id } },
+        [],
+        dishes,
+      );
+    const cakes = (...prices: number[]) => prices.map((p, i) => dish(`Kuchen ${i}`, p));
+    const savoury = ["Flammkuchen Elsässer Art", "Pfannkuchen", "Pancakes", "Tortellini"];
+    add("n1", [...savoury.map((name) => dish(name, 6)), ...cakes(8, 8.5, 9)]);
+    add("n2", [...cakes(4, 4.2), dish("Schwarzwälder Kirschtorte", 4.5)]);
+    const cups = (list: Array<[string, number]>) =>
+      list.map(([name, price]) => dish(name, price, { course: "coffee" }));
+    add(
+      "n3",
+      cups([
+        ["Matcha Latte", 3],
+        ["Latte Macchiato", 4.6],
+      ]),
+    );
+    add("n4", cups([["Caffè Latte", 3.5]]));
+    const fits = (question: string) => {
+      const isDish = (w: string) => w === "latte";
+      const { query, left } = parseRules(question, undefined, { isDish });
+      expect(left, question).toEqual([]);
+      const { stops } = new Engine(db).answer(
+        { query: query as AskQuery, around: [10, 48.4] },
+        clock,
+      );
+      return stops[0]?.fits.map((p) => p.id);
+    };
+    expect(fits("Café mit Kuchen unter 7 €")).toEqual(["n2"]);
+    expect(fits("Kuchen unter 10 €")).toEqual(["n1", "n2"]);
+    expect(fits("latte under €4")).toEqual(["n4"]);
+    db.close();
   });
 
   it("looks at everything in reach of a day out by train, the nearest first", () => {

@@ -1359,3 +1359,117 @@ it("knows whose 'Indisch' it is, and where a name ends before the price", () => 
   }
   expect(sure("somewhere warm to sit until 6pm")).toBeUndefined();
 });
+
+it("gives a second meal or another place on the same day its own hour", () => {
+  for (const [question, before] of [
+    ["and breakfast?", "dinner tonight"],
+    ["und Frühstück?", "Restaurant heute Abend"],
+    ["et un petit-déjeuner ?", "restaurant ce soir"],
+    ["en ontbijt?", "restaurant vanavond"],
+  ]) {
+    const stop = sure(question as string, before);
+    expect(stop?.time, question).toEqual({ day: "today" });
+    expect(stop?.traits, question).toEqual([{ id: "breakfast" }]);
+  }
+  // the other meal, and not both in one place
+  for (const [question, before] of [
+    ["und Abendessen?", "Frühstück morgen"],
+    ["and dinner?", "breakfast tomorrow"],
+    ["et dîner ?", "petit-déjeuner demain"],
+    ["en avondeten?", "ontbijt morgen"],
+  ]) {
+    const stop = sure(question as string, before);
+    expect(stop?.time, question).toEqual({ day: "tomorrow", at: "19:00" });
+    expect(stop?.traits, question).toEqual([]);
+  }
+  for (const [question, before] of [
+    ["und ein Museum heute?", "Restaurant heute um 20 Uhr"],
+    ["and a museum today?", "restaurant today at 8 pm"],
+    ["et un musée aujourd'hui ?", "restaurant ce soir"],
+    ["en een museum vandaag?", "restaurant vanavond"],
+  ]) {
+    const stop = sure(question as string, before);
+    expect(stop?.find, question).toEqual(["tourism=museum"]);
+    expect(stop?.time, question).toEqual({ day: "today" });
+  }
+  // (the same dinner on another day, only outside or Italian)
+  for (const [question, before, at] of [
+    ["und morgen mit Terrasse?", "Restaurant heute um 20 Uhr", "20:00"],
+    ["and Italian tomorrow?", "dinner tonight at 8", "20:00"],
+    ["und morgen Pizza?", "Italiener heute Abend", "19:00"],
+  ])
+    expect(sure(question as string, before)?.time, question).toEqual({ day: "tomorrow", at });
+});
+
+it("looks for breakfast elsewhere if somebody asks where to have it", () => {
+  for (const [question, before] of [
+    ["und wo kann ich frühstücken?", "Museum"],
+    ["and where can I have breakfast?", "Park"],
+    ["en waar kan ik ontbijten?", "museum"],
+    ["und wo kann ich danach frühstücken?", "Zoo"],
+    ["et où prendre le petit-déjeuner ?", "musée"],
+  ]) {
+    const stop = sure(question as string, before);
+    expect(stop?.find, question).toContain("amenity=restaurant");
+    expect(stop?.traits, question).toEqual([{ id: "breakfast" }]);
+  }
+});
+
+it("takes neither what is in a dish nor how one eats it for a place", () => {
+  const read = (question: string) => {
+    const { query, left } = parseRules(question, undefined, {
+      isDish: (w) => ["pizza", "sandwich", "steak", "schnitzel", "hahnchen"].includes(w),
+    });
+    return [query?.where, left];
+  };
+  const map = { kind: "map" };
+  const place = (text: string) => ({ kind: "place", text });
+  for (const [question, left] of [
+    ["une pizza au thon", "au thon"],
+    ["une glace au chocolat", "au chocolat"],
+    ["un sandwich au jambon", "au jambon"],
+    ["un steak au poivre", "au poivre"],
+    ["Essen am Kamin", "Kamin"],
+    ["Schnitzel in Rahmsoße", "Rahmsoße"],
+    ["Hähnchen am Spieß", "Spieß"],
+  ] as const) {
+    expect(read(question), question).toEqual([map, [left]]);
+    const town = question.startsWith("un") ? "à Metz" : "in Ulm";
+    expect(read(`${question} ${town}`), `${question} ${town}`).toEqual([
+      ...[place(town.slice(-4).trim()), [left]],
+    ]);
+  }
+  // but these are places
+  expect(read("une pizza au Mans")).toEqual([place("Mans"), []]);
+  expect(read("un steak au centre-ville")).toEqual([place("centre-ville"), []]);
+  expect(read("Restaurant am Münster")).toEqual([place("Münster"), []]);
+  // and this is a drink
+  const milky = sure("café au lait à moins de 4 €");
+  expect(milky?.dish).toContain("milchkaffee");
+  expect(milky?.price).toMatchObject({ max: 4, of: "coffee" });
+});
+
+it("asks for the cake's price in a café with cake, and for the coffee's otherwise", () => {
+  for (const [question, of] of [
+    ["Café mit Kuchen unter 5 €", "main"],
+    ["café with cake under €5", "main"],
+    ["Kaffee und Kuchen unter 5 €", "coffee"],
+    ["Kaffee unter 3 €", "coffee"],
+  ])
+    expect(sure(question as string)?.price?.of, question).toBe(of);
+});
+
+it("reads the English article in a follow-up, and a Dutch menu's 'Indisch'", () => {
+  for (const [question, find] of [
+    ["and a bar?", "amenity=bar"],
+    ["and a museum?", "tourism=museum"],
+    ["and a hotel?", "tourism=hotel"],
+  ])
+    expect(sure(question as string, "restaurant")?.find, question).toContain(find);
+  // (the French "à", with or without its accent)
+  expect(parseRules("à Ulm", parseRules("restaurant").query).query?.where).toEqual({
+    ...{ kind: "place", text: "Ulm" },
+  });
+  expect(sure("Indisch restaurant in Den Haag")?.cuisine).toEqual(["indonesian"]);
+  expect(sure("Indisches Restaurant in Ulm")?.cuisine).toEqual(["indian"]);
+});

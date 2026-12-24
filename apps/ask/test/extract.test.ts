@@ -385,6 +385,26 @@ Gutschein 50,00 €`,
     expect(dishes.map((d) => d.price)).toEqual([9.5, 12, 8, 5]);
   });
 
+  it("keeps the dish in front of a 'more', and takes no price that isn't its own", () => {
+    const lines = [
+      ...["Schnitzel 12,90 € Mehr erfahren", "Burger 9,90 € mehr Infos"],
+      ...["Pizza Margherita 8,50 € extra Käse 1,50 €", "Döner 6,50 € extra scharf"],
+      ...["Frühstück Plus 12,50 €", "Suppe 5,00 €"],
+      // that much less, and a second price behind the first
+      ...["Ohne Beilagen erhältst Du 2,90", "MATCHA LATTE 5.90 · 1.00"],
+    ];
+    const dishes = extractMenu(doc(["Speisekarte", "Alle Preise in €", ...lines].join("\n")));
+    expect(dishes.map((d) => [d.name, d.price])).toEqual([
+      ["Schnitzel", 12.9],
+      ["Burger", 9.9],
+      ["Pizza Margherita", 8.5],
+      ["Döner", 6.5],
+      ["Frühstück Plus", 12.5],
+      ["Suppe", 5],
+      ["MATCHA LATTE", 5.9],
+    ]);
+  });
+
   it("calls a dish vegan only for its own words, and shows them", () => {
     const menu = extractMenu(
       doc(
