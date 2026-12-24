@@ -1,0 +1,58 @@
+import { type NamedPatch, planted } from "./patch.ts";
+
+/**
+ * Faults made up to test the bottle itself: rules that never fail prove nothing. None of them is
+ * a past bug of ours. `pnpm --filter @openwebmap/bottle bottle 1-8 --fault=<name>`.
+ */
+const T = "apps/traffic/src";
+const W = "apps/web/src";
+export const FAULTS: Record<string, () => NamedPatch> = {
+  "a closure blocks outside its hours": () =>
+    planted(
+      `${T}/sources/autobahn.ts`,
+      "const blocking = active && routable;",
+      "const blocking = routable;",
+    ),
+  "a dead detector counts": () =>
+    planted(
+      `${T}/sources/ndw.ts`,
+      "return now - Date.parse(measuredAt) <= MAX_VALUE_AGE_MS;",
+      "return true;",
+    ),
+  "German summer time all year": () =>
+    planted(
+      `${T}/schedule.ts`,
+      "let t = guess - offsetMs(guess);\n  const corrected = guess - offsetMs(t);",
+      "let t = guess - 2 * 3600_000;\n  const corrected = t;",
+    ),
+  "a silent feed is believed for ever": () =>
+    planted(`${T}/state.ts`, "s.status.pollIntervalS * 1000 * 4", "Number.POSITIVE_INFINITY"),
+  "a new graph gets the old roads' numbers": () =>
+    planted(
+      `${T}/live-worker.ts`,
+      "      speeds.clear();\n      writer.reopen();",
+      "      writer.reopen();",
+    ),
+  "the archive isn't opened again": () =>
+    planted(`${T}/live-worker.ts`, "      writer.reopen();\n", ""),
+  "one failed request opens the roads": () =>
+    planted(`${T}/sources/autobahn.ts`, "KEEP_LAST_MS = 30 * 60_000", "KEEP_LAST_MS = 0"),
+  "the open map isn't refreshed": () =>
+    planted(
+      `${W}/traffic/TrafficLayer.tsx`,
+      'setInterval(() => refresh("force"), REFRESH_MS)',
+      "setInterval(() => {}, REFRESH_MS)",
+    ),
+  "nobody looks at closures ahead": () =>
+    planted(
+      `${W}/nav/traffic.ts`,
+      "return ahead.filter((a) => a.event.blocking && a.aheadM > 0)",
+      "return ahead.filter(() => false)",
+    ),
+  "routes without live traffic": () =>
+    planted(
+      `${W}/directions/valhalla.ts`,
+      '["freeflow", "constrained", "predicted", "current"]',
+      '["freeflow", "constrained", "predicted"]',
+    ),
+};
