@@ -134,8 +134,41 @@ Czechia with their registers too. That data is stricter in places (Liechtenstein
 
 ### When two spellings are one name
 
-`names.rs`: case, spaces, signs and accents don't count, and a letter equals what people type instead of it (ä = ae, ø = oe, ß = ss).
-**Assumed**, to be checked against pairs of names from registers and OSM.
+`names.rs`. **The same**, everywhere: case, spaces, signs and accents don't count, and a letter equals what people type instead of it
+(ä = ae, ø = oe, ß = ss). A name in two languages ("Rue Neuve - Nieuwstraat") is also each of its halves
+([wiki](https://wiki.openstreetmap.org/wiki/Multilingual_names)).
+
+How often that isn't enough: `address-lab spelled` lists the houses whose `addr:street` no road within 500 m has. In eleven regions it is
+0.1 to 1 % of them, in Finistère 2.5 %. So there is no table of abbreviations for each language, only a rule for
+**probably the same**, which links such a house to a road within 200 m and is never used farther away:
+
+- the numbers in both are the same ("Souběžná II" isn't "Souběžná III"), and
+- word by word they are equal or one is the short form of the other: it ends with a dot, begins with the same letter, and its letters come in
+  the word in the same order. That covers "St." for Sankt and Saint, "Dr." for Doktor and Docteur, "Str.", "M." for Maria; or
+- 85 % of their pairs of letters are the same. Data: of the pairs above 0.85 in the list nearly all are one street ("Rue Capitaine
+  Fernémont", "Rue du Capitaine Fernémont"), below 0.8 many aren't ("Lindengasse", "Liniengasse").
+
+It only finds the road (for its name in other languages); using it to choose streets for objects without an address made that 0.1 to 0.3 points worse.
+
+### The list of postcodes
+
+`postcodes.rs`: each postcode at the middle of the objects that state it. Counted in whole numbers, so pieces and edits add up to the same
+list. Luxembourg: 4,129 of the register's 4,200, the same as the dump; the middle is 4 m (median) from the register's.
+
+### Importance
+
+`importance.rs`, 0 to 1: how many people want to know about a place. (log10(views) − 1) ÷ 8, so ten times the readers is an eighth more.
+
+| Rule | Source | Evidence |
+|---|---|---|
+| views: how often the articles of its Wikidata item are read in a year | [QRank](https://qrank.wmcloud.org) (CC0), made from Wikimedia's public page views | Luxembourg: correlates with the dump's importance (0.77), and the dump has none for half of the places with a few hundred views (Chambre des Députés, "The Family of Man") |
+| no article: from the population, 51 × people^0.605, and a quarter of that | data | 1,648 places with both in ten regions: correlation 0.76 |
+| neither: from the kind, what 9 of 10 with an article have | data | the same ten regions, table in the code |
+| a shop's, office's or restaurant's article is its chain's: at most 5,000 | **assumed** | "E.Leclerc" was the third most important place of Luxembourg |
+| streets: 25 | **assumed** | |
+
+The scale (− 1, ÷ 8) is close to the straight line through the dump's numbers (black box: 0.126 × log10(views) − 0.126), so that the
+weights of our search still fit.
 
 ## How it is measured
 
@@ -149,19 +182,28 @@ the same day.
   answer. The same for both sides.
 - **Town shown**: is the town on the card the register's place or its municipality?
 - **No false place**: does a field for a smaller place name *another* locality of the register?
+- The Belgian register's marks that tell two post offices apart ("Liège_", "Cuesmes (7033)") are taken off first.
 - **Held back**: a third of the map (cells of about 10 km, chosen by a hash) is only counted, never looked at while
   looking for rules. Whole countries are held back too.
+
+A whole country is judged in pieces (`country.ts`), from an extract with only what has a name or an address:
+
+```bash
+osmium tags-filter country.osm.pbf -o osm.pbf 'nwr/name,name:*,alt_name,old_name,loc_name,official_name,short_name,int_name' \
+  'nwr/addr:*' nwr/postal_code nwr/boundary=postal_code r/type=associatedStreet,street
+```
 
 Known weakness: where a register was imported into OSM, its houses agree with it for that reason. Luxembourg is such a case. POIs and
 roads, which have no address of their own, say more there than houses do.
 
 ## Updates, and countries in pieces
 
-`Thing::reach()` says how far a change can be felt: 500 m around the object for a house or road, 15 km for a settlement, the whole area for a
-border. If something changes, the answers inside its reach (before and after the change) are computed anew, no others.
+`Thing::looks_at()` says where an object's answer comes from: its middle, or for a road its line. `Thing::reach()` says how far a change can be felt: 500 m around the object for a house or road, 15 km for a settlement, the whole area for a
+border. If something changes, the answers inside its reach (before and after the change) are computed anew, no others. `Thing::evidence()` is the object with only the tags
+the rules read: if an edit leaves that as it was, only the object itself is asked again.
 
 `address-lab pieces` proves it. It cuts a country into squares, gives each square only what its reach can feel, and compares with the
-answers of the whole at once. Luxembourg in 62 pieces (208,437 objects) and Finistère in 272 (102,540 objects): **0 differ**. With a reach
+answers of the whole at once. Luxembourg in 62 pieces (208,437 objects) and Finistère in 390 (102,540 objects): **0 differ**. With a reach
 made smaller on purpose the comparison fails, so it does look.
 
 ## When the address was never there
@@ -198,6 +240,8 @@ Bold: the dump is better. What those are:
   definition. In Belgium and Luxembourg we show the village as people there do, and sometimes the wrong one of two. In Prague
   these are houses that say "Praha 5" themselves.
 - **Tirol, place**: small places inside a village (a hamlet of Maurach): we name the hamlet and leave the village out.
+
+What isn't there yet: numbers along a line of `addr:interpolation`. There are 55 such lines in all eleven regions together.
 
 What the rules can't know: in Finistère's countryside a house's number is its distance along a road ("Route de Quimper 2400"), and where OSM
 has no address nobody can guess the road.
