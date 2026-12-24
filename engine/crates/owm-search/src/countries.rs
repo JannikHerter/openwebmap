@@ -198,7 +198,7 @@ impl Rules {
     pub fn of<S: AsRef<str>>(codes: &[S]) -> Rules {
         let mut r = Rules::default();
         let mut codes: Vec<&str> = codes.iter().map(AsRef::as_ref).collect();
-        codes.sort_unstable();
+        crate::sort::sort(&mut codes);
         codes.dedup();
         for c in codes.into_iter().filter_map(|c| table().get(c)) {
             for p in c.postcodes.iter().map(|p| Pattern::new(p)) {
@@ -228,7 +228,7 @@ impl Rules {
             }
         }
         // the longest first: "9999 aa" before "9999"
-        r.postcodes.sort_by_key(|p| std::cmp::Reverse(p.parts.len()));
+        crate::sort::sort_by(&mut r.postcodes, |a, b| b.parts.len().cmp(&a.parts.len()));
         r
     }
 

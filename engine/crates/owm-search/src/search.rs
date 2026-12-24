@@ -14,6 +14,7 @@ use crate::countries::{self, NUMBER_SUFFIXES, Rewrite, Rules, Words, is_hn_word,
 use crate::index::{Answer, Ask, Cells, Field, Filter, First, Index, Need, Part, Pool, Stop, Typo, Typos};
 use crate::model::{self, Doc, Info, Names};
 use crate::rerank::{self, View};
+use crate::sort::{keep_first, sort, sort_by};
 use crate::text;
 use crate::translit;
 use crate::weights::Weights;
@@ -845,7 +846,7 @@ pub fn search(e: &dyn Index, p: &SearchParams) -> Answer<Vec<Hit>> {
             // those without the words next to each other may still be typo matches
             seen.extend(sfound.keys().filter(|id| !scored.off_phrase.contains(id)));
             hits.extend(more);
-            hits.sort_by(|a, b| b.score.total_cmp(&a.score).then(a.target.cmp(&b.target)));
+            sort_by(&mut hits, |a, b| b.score.total_cmp(&a.score).then(a.target.cmp(&b.target)));
         }
     }
 
@@ -910,7 +911,7 @@ pub fn search(e: &dyn Index, p: &SearchParams) -> Answer<Vec<Hit>> {
             }
             strong |= scored.strong;
             seen.extend(rfound.keys());
-            hits.sort_by(|a, b| b.score.total_cmp(&a.score).then(a.target.cmp(&b.target)));
+            sort_by(&mut hits, |a, b| b.score.total_cmp(&a.score).then(a.target.cmp(&b.target)));
         }
     }
 
@@ -965,7 +966,7 @@ pub fn search(e: &dyn Index, p: &SearchParams) -> Answer<Vec<Hit>> {
                 h.score -= w.fuzzy;
             }
             hits.extend(more);
-            hits.sort_by(|a, b| b.score.total_cmp(&a.score).then(a.target.cmp(&b.target)));
+            sort_by(&mut hits, |a, b| b.score.total_cmp(&a.score).then(a.target.cmp(&b.target)));
         }
     }
     finish(e, p, hits)
@@ -1366,20 +1367,17 @@ fn score(
             .map(|i| (e.importance(&rest[i].3), i))
             .filter(|&(imp, _)| imp >= w.known_from)
             .collect();
-        known.sort_by(|a, b| b.0.total_cmp(&a.0).then(rest[a.1].1.cmp(&rest[b.1].1)));
+        sort_by(&mut known, |a, b| b.0.total_cmp(&a.0).then(rest[a.1].1.cmp(&rest[b.1].1)));
         for &(_, i) in known.iter().take(w.best_known * 2) {
             rest[i].0 += 50.0;
         }
     }
     for (list, n) in [(&mut streets, pre_n), (&mut rest, pre_n)] {
-        if list.len() > n {
-            list.select_nth_unstable_by(n, |a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
-            list.truncate(n);
-        }
+        keep_first(list, n, |a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
     }
     // (where each street's houses are another file read)
     if streets.len() > e.street_quota() {
-        streets.sort_unstable_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+        sort_by(&mut streets, |a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
         streets.iter_mut().skip(e.street_quota()).for_each(|s| s.2.hn = false);
     }
     let pre = streets.into_iter().chain(rest);
@@ -1486,7 +1484,7 @@ fn score(
                         }
                     }
                 }
-                his.sort_unstable();
+                sort(&mut his);
                 his.dedup();
                 for i in his {
                     if let Some(h) = missing.now(e.house(i))?.flatten() {
@@ -1624,7 +1622,7 @@ fn score(
         (matches!(c.target, Target::Hn(_)) || (c.all && c.rr >= w.strong_near))
             && bias.is_none_or(|b| decay(b, c.lon, c.lat) >= 0.5)
     });
-    cands.sort_by(|a, b| b.sel.total_cmp(&a.sel).then(a.target.cmp(&b.target)));
+    sort_by(&mut cands, |a, b| b.sel.total_cmp(&a.sel).then(a.target.cmp(&b.target)));
     // Photon reranks the best `limit * 1.5`; the next ones follow in selection order, as a
     // reserve for when duplicates are removed
     // Photon's index has one document per way, so for a short prefix its candidates are
@@ -1641,9 +1639,9 @@ fn score(
     // "Krakau" isn't crowded out by the streets and stops called so in the next towns
     let mut known: Vec<usize> =
         (0..cands.len()).filter(|&i| cands[i].rr >= 0.95 && cands[i].imp >= w.known_from).collect();
-    known.sort_by(|&a, &b| cands[b].imp.total_cmp(&cands[a].imp).then(a.cmp(&b)));
+    sort_by(&mut known, |&a, &b| cands[b].imp.total_cmp(&cands[a].imp).then(a.cmp(&b)));
     known.truncate(w.best_known);
-    known.sort_unstable();
+    sort(&mut known);
     for i in known {
         // to the front: the last ones of the head become the first of the reserve
         cands[..=i].rotate_right(1);
@@ -1748,7 +1746,7 @@ fn score(
             Hit { target: c.target, score: s, lon: c.lon, lat: c.lat, debug }
         })
         .collect();
-    hits.sort_by(|a, b| b.score.total_cmp(&a.score).then(a.target.cmp(&b.target)));
+    sort_by(&mut hits, |a, b| b.score.total_cmp(&a.score).then(a.target.cmp(&b.target)));
     Ok(Scored { hits, strong, near, off_phrase })
 }
 

@@ -107,7 +107,7 @@ pub fn rescoring_terms(mut terms: Vec<String>, postcode: Option<&str>) -> Vec<St
         terms.push(crate::text::norm_postcode(pc));
     }
     terms.retain(|s| !s.is_empty());
-    terms.sort();
+    crate::sort::sort(&mut terms);
     terms.dedup();
     terms
 }

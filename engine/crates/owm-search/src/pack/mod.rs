@@ -39,6 +39,7 @@ use crate::countries::{Rules, country_words, indexed_names};
 use crate::index::{Answer, Ask, Cells, Field, Filter, First, Index, Need, Part, Point, Typos};
 use crate::model::{self, Doc, House, Info, Meta, Names, REV_ZOOM, tile};
 use crate::search::{TagFilter, TagKind, Target, dist_km, tags_pass};
+use crate::sort::{sort, sort_by};
 use crate::text;
 use crate::weights::Weights;
 
@@ -167,7 +168,7 @@ impl Pack {
     fn around(&self, lon: f64, lat: f64) -> Vec<usize> {
         let mut near: Vec<(f64, usize)> =
             self.areas.iter().enumerate().map(|(i, a)| (a.distance(lon, lat), i)).collect();
-        near.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        sort_by(&mut near, |a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
         let mut places = 0;
         let mut out = Vec::new();
         for (km, i) in near {
@@ -536,7 +537,7 @@ impl Searcher<'_> {
                 out.push(p.clone());
             }
         }
-        out.sort_by(|a, b| by_importance(a, b));
+        sort_by(&mut out, |a, b| by_importance(a, b));
         out.dedup_by_key(|p| p.id);
         let all = match ask.one_in_name {
             true => whole.iter().all(|w| *w),
@@ -625,7 +626,7 @@ impl Searcher<'_> {
             _ => 0.0,
         };
         let weight = |a: &(u32, u32)| (a.1 as f64).ln_1p() - 0.7 * (1.0 + km(a.0) / 50.0).ln();
-        areas.sort_by(|a, b| weight(b).total_cmp(&weight(a)).then(a.0.cmp(&b.0)));
+        sort_by(&mut areas, |a, b| weight(b).total_cmp(&weight(a)).then(a.0.cmp(&b.0)));
         areas.truncate(most);
         for (area, _) in areas.into_iter().filter(|a| (a.0 as usize) < self.pack.areas.len()) {
             for (j, n) in ask.words.iter().enumerate().filter(|(j, _)| *j != town && !whole[*j]) {
@@ -670,7 +671,7 @@ impl Searcher<'_> {
         pending.check()?;
         let mut out: Places = lists.iter().flat_map(|l| l.iter().cloned()).collect();
         self.worked(out.len());
-        out.sort_by(|a, b| by_importance(a, b));
+        sort_by(&mut out, |a, b| by_importance(a, b));
         out.dedup_by_key(|p| p.id);
         Ok(out)
     }
@@ -848,7 +849,7 @@ impl Index for Searcher<'_> {
             out.extend(found.places.iter().filter(fits).cloned());
         }
         pending.check()?;
-        out.sort_by(|a, b| by_importance(a, b));
+        sort_by(&mut out, |a, b| by_importance(a, b));
         out.dedup_by_key(|p| p.id);
         Ok(out.iter().map(|p| p.id).take(k).collect())
     }
@@ -865,7 +866,7 @@ impl Index for Searcher<'_> {
                 // the closest ones, whatever places they lead to
                 let mut like: Vec<(usize, &String)> =
                     words.iter().filter_map(|w| Some((place::about(t.word, w, t.max, t.typing)?, w))).collect();
-                like.sort_unstable();
+                sort(&mut like);
                 let mut blocks: Vec<Link> = Vec::new();
                 for b in like.iter().flat_map(|(_, w)| h.with_word(w, false)) {
                     if blocks.len() < self.pack.limits.like && !blocks.contains(&b.link) {
@@ -890,7 +891,7 @@ impl Index for Searcher<'_> {
                 && ask.words.iter().filter(|t| p.named_about(t.word, t.max, t.typing)).count() >= ask.required
         };
         let mut found: Places = lists.iter().flat_map(|l| l.iter()).filter(|p| fits(p)).cloned().collect();
-        found.sort_by(|a, b| by_importance(a, b));
+        sort_by(&mut found, |a, b| by_importance(a, b));
         found.dedup_by_key(|p| p.id);
         let mut out = Vec::new();
         for pool in &ask.pools {
@@ -920,7 +921,7 @@ impl Index for Searcher<'_> {
             ids.extend(places.iter().filter(|p| p.named(word, prefix)).map(|p| p.id));
         }
         pending.check()?;
-        ids.sort_unstable();
+        sort(&mut ids);
         ids.dedup();
         Ok(ids.len() as f64)
     }
