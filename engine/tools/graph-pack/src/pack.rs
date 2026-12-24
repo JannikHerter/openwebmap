@@ -29,6 +29,7 @@ pub struct Cell {
 pub const VERSION: u16 = 2;
 
 pub struct Trained {
+    /// What the tables were made from; empty if they are another pack's.
     pub counters: [Counter; 2],
     pub roads: Tables,
     pub shapes: Tables,
@@ -165,7 +166,7 @@ impl<'a> Reader<'a> {
         let shared = load(&store, file, &data, "shared", 0)?.ok_or(Stop::Damaged)?;
         let (d, tables) = block::shared_from_bytes(&shared).ok_or(Stop::Damaged)?;
         let shapes = load(&store, file, &data, "shared", 1)?.ok_or(Stop::Damaged)?;
-        let shapes = Tables::from_bytes(&shapes).ok_or(Stop::Damaged)?;
+        let shapes = Tables::from_bytes(&shapes, shapes::CONTEXTS).ok_or(Stop::Damaged)?;
         Ok(Reader { file, store, data, d, tables, shapes, open: RefCell::default() })
     }
 
@@ -226,16 +227,31 @@ impl<'a> Reader<'a> {
                 }
             }
             let here = x.nodes.partition_point(|n| n.first <= border.edge) - 1;
-            // never longer than the road
-            let (p, q) = (positions[&key][here], positions[&border.cell][n as usize]);
-            let north = f64::from(p.1 - q.1) * 0.1113;
-            let east = f64::from(p.0 - q.0) * 0.1113 * (f64::from(p.1) * 1e-6).to_radians().cos();
-            if north.hypot(east) > f64::from(e.length) * 1.02 + 20.0 {
+            // never further away than the road is long, on a sphere (ferries lead to Iceland)
+            let ends = [positions[&key][here], positions[&border.cell][n as usize]];
+            let [p, q] = ends.map(|p| [p.0, p.1].map(|v| (f64::from(v) * 1e-6).to_radians()));
+            let half = |a: f64, b: f64| ((a - b) / 2.0).sin().powi(2);
+            let sine = (half(p[1], q[1]) + p[1].cos() * q[1].cos() * half(p[0], q[0])).sqrt();
+            if 2.0 * 6_378_137.0 * sine.min(1.0).asin() > f64::from(e.length) * 1.02 + 20.0 {
                 return Err(failed("a road ends too far away"));
             }
             number += 1;
         }
         Ok(number)
+    }
+
+    /// The keys of all cells.
+    pub fn keys(&self, section: &str) -> Result<Vec<Key>, Stop> {
+        let mut job = owm_store::retry(|s| s.keys(&self.data, section));
+        let read =
+            |r: owm_store::Range| Some(self.file.get(r.offset as usize..)?.get(..r.len as usize)?.to_vec());
+        owm_store::drive(&self.store, &mut job, 0, read).map(|x| x.0).ok_or(Stop::Damaged)
+    }
+
+    /// The pack's dictionary and tables, for more cells that go with it.
+    pub fn into_tables(self) -> (Dictionary, Trained) {
+        let counters = [Counter::new(0), Counter::new(0)];
+        (self.d, Trained { counters, roads: self.tables, shapes: self.shapes })
     }
 
     pub fn stored(&self, section: &str, key: Key) -> Result<Option<owm_store::Block>, Stop> {

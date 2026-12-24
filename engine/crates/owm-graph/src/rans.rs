@@ -129,8 +129,12 @@ impl Tables {
         out
     }
 
-    pub fn from_bytes(b: &[u8]) -> Option<Self> {
+    /// `contexts`: how many the reader will ask for.
+    pub fn from_bytes(b: &[u8], contexts: usize) -> Option<Self> {
         let n = u16::from_le_bytes([*b.first()?, *b.get(1)?]) as usize;
+        if n != contexts {
+            return None;
+        }
         let mut p = 2;
         let mut frequencies = Vec::with_capacity(n);
         for _ in 0..n {
@@ -338,7 +342,8 @@ mod tests {
             &mut values,
         );
         // a value the table has never seen
-        let tables = Tables::from_bytes(&Tables::train(&counter).to_bytes()).unwrap();
+        let tables = Tables::from_bytes(&Tables::train(&counter).to_bytes(), counter.counts.len()).unwrap();
+        assert!(Tables::from_bytes(&tables.to_bytes(), counter.counts.len() + 1).is_none());
         values.push((0, 254));
         let mut e = Encoder::new(&tables);
         run(&mut |k, v| if k >= 100 { e.raw(k as u32 - 100, v) } else { e.symbol(k, v) }, &mut values);
