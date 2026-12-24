@@ -210,11 +210,18 @@ function takeClock(text: string): TakenClock {
 const tokensOf = (text: string): Token[] =>
   // "d'Ulm", "children's" and "Neu-Ulm" are two words, written together again in a name
   [...text.matchAll(/([-'’](?=[\p{L}\p{N}]))?([\p{L}\p{N}]+)/gu)]
-    .map(([, joint, raw = ""], i) => ({
+    .map(({ 1: joint, 2: raw = "", index }, i) => ({
       raw,
       text: fold(raw),
       capital: /^\p{Lu}/u.test(raw),
-      joint: i ? (joint ?? " ") : "",
+      // ("Utrecht 's avonds" is no "Utrecht's")
+      joint: !i
+        ? ""
+        : !joint
+          ? " "
+          : /[\p{L}\p{N}.-]/u.test(text[index - 1] ?? "")
+            ? joint
+            : ` ${joint}`,
     }))
     .flatMap(unglue);
 
@@ -256,7 +263,7 @@ function pieces(tokens: Token[]): Piece[] {
     const first = tokens[i] as Token;
     const front = tokens[i - 1];
     // ("am Starnberger See")
-    const at = front?.capital && front.text.endsWith("er") ? tokens[i - 2] : front;
+    const at = front?.capital && /e[rn]$/.test(front.raw) ? tokens[i - 2] : front;
     if (first.capital && /^(see|oder)$/.test(first.text) && AT.test(at?.text ?? ""))
       [found, n] = [undefined, 1];
     const size = Math.max(1, n);
@@ -271,7 +278,8 @@ const rawOf = (p: Piece[]) =>
     .flatMap((x) => x.words.map((t) => t.joint + t.raw))
     .join("")
     // (but "'s-Hertogenbosch" and "'t Zand")
-    .replace(/^(?:[- ]|['’](?![st][- ]))/, "");
+    .replace(/^ /, "")
+    .replace(/^(?:-|['’](?![st][- ]))/, "");
 const has = <T extends Meaning["is"]>(p: Piece | undefined, is: T) =>
   p?.meanings.find((m): m is Extract<Meaning, { is: T }> => m.is === is);
 /** Words that say what is wanted: a place's name ends in front of them. */
@@ -326,6 +334,7 @@ const HOURS = new Set(
     "ostern|pfingsten|weihnachten|silvester|neujahr|easter|christmas|" +
     "pasen|kerst|nieuwjaar|pâques|noël|januar|februar|märz|april|mai|juni|juli|august|september|" +
     "oktober|november|dezember|january|february|march|may|june|july|october|december|" +
+    "januari|februari|maart|mei|augustus|janvier|fevrier|mars|avril|juin|juillet|aout|septembre|octobre|novembre|decembre|" +
     "une|deux|trois|quatre|cinq|sept|huit|neuf|dix|onze|douze|midi|minuit"
   )
     .split("|")
@@ -345,7 +354,7 @@ function nameLength(parts: Piece[]): number {
     if (
       (j === 0 && isTown(q, parts[1])) ||
       // "Noordwijk-Binnen", "Bad Essen"
-      (j > 0 && /[-'’]/.test(q.words[0]?.joint ?? "")) ||
+      (j > 0 && /^[-'’]/.test(q.words[0]?.joint ?? "")) ||
       (OPENS_NAME.test(front?.raw ?? "") && q.words[0]?.capital)
     ) {
       named = true;
@@ -353,9 +362,10 @@ function nameLength(parts: Piece[]): number {
     }
     if (speaks(q) || has(q, "ideally") || has(q, "between")) return j;
     const word = q.words[0] as Token;
+    const after = parts[j + 1];
     const small =
-      // ("Marne La Vallée")
-      (has(q, "stop") && !OPENS_NAME.test(word.raw)) ||
+      // ("Marne La Vallée", but "Lyon. La terrasse")
+      (has(q, "stop") && !(OPENS_NAME.test(word.raw) && after && isName(after))) ||
       has(q, "loc") ||
       has(q, "beside") ||
       VIA.has(word.text);
@@ -369,14 +379,16 @@ function nameLength(parts: Piece[]): number {
       const goesOn =
         has(q, "loc") &&
         (name.capital || PLACE_WORDS.has(name.text) || (word.text !== "a" && !town));
-      if (!goesOn && !(IN_NAMES.test(word.text) && name.capital)) return j;
+      // (not "Utrecht op Koningsdag")
+      if (!goesOn && !(IN_NAMES.test(word.text) && name.capital && !/dag$/.test(name.text)))
+        return j;
     }
     if (
       // (what stands behind the last capital, or behind "Ulm | main station")
       (parts[j - 1]?.words.at(-1)?.capital ||
         (PLACE_WORDS.has(parts[j - 1]?.words.at(-1)?.text ?? "") &&
           parts.slice(0, j).some((n) => n.words[0]?.capital))) &&
-      word.joint === " " &&
+      word.joint.startsWith(" ") &&
       !word.capital &&
       !small &&
       !q.meanings.length &&
@@ -393,12 +405,15 @@ function nameLength(parts: Piece[]): number {
 const isTown = (q: Piece | undefined, next?: Piece) =>
   q?.words.length === 1 &&
   !!q.words[0]?.capital &&
+  !/^(a|the|uns|eine?[mnrs]?|kind(er)?n?|familien?)$/.test(q.words[0].text) &&
   (q.words[0].raw === "Essen" ||
     !!has(q, "kind")?.loose ||
     // "Schwäbisch Gmünd"
     (!!has(q, "cuisine") && !!next?.words[0]?.capital && !next.meanings.length) ||
     // "Au", "Nahe"
     q.meanings.every((m) => ["stop", "loc", "beside", "not"].includes(m.is)));
+
+const isName = (q: Piece) => !!q.words[0]?.capital && !speaks(q);
 
 /** An end of a way: "Essen" is a town too, "zwischen Zoo und Bahnhof" is one, "between meals" isn't. */
 const isPlace = (q: Piece) =>

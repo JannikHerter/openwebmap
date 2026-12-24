@@ -79,7 +79,7 @@ for (const language of LANGUAGES) {
   }
 }
 const byKind: Record<string, string[]> = {};
-for (const [w, { kind }] of out) (byKind[kind] ??= []).push(w);
+for (const [w, { kind }] of out) byKind[kind] = [...(byKind[kind] ?? []), w];
 const sorted = Object.entries(byKind).sort(([a], [b]) => (a < b ? -1 : 1));
 console.log(
   `{\n${sorted.map(([k, w]) => `  ${JSON.stringify(k)}: ${JSON.stringify(w.join("|"))}`).join(",\n")}\n}`,
