@@ -10,7 +10,7 @@ permissions:
   contents: read
   actions: read
 env:
-  asked: 2
+  asked: 3
   REGION_COUNTRIES: lu
   OSM_DATE: 261219
   FILES: luxemburg
@@ -32,7 +32,7 @@ jobs:
         run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup; df -h /
       - uses: actions/checkout@v7
         with:
-          ref: t3/own-addresses-switch
+          ref: t3/own-addresses-one-row
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:
