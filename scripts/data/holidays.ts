@@ -60,7 +60,9 @@ const { holidayDefinitions } = (await import(
 )) as { holidayDefinitions: Record<string, Country> };
 
 const MONTHS =
-  "January February March April May June July August September October November December".split(" ");
+  "January February March April May June July August September October November December".split(
+    " ",
+  );
 const DAYS = "Monday Tuesday Wednesday Thursday Friday Saturday Sunday".split(" ");
 const LENGTH = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 
@@ -103,16 +105,18 @@ function shift(rule: string): string {
     }
     return 0;
   });
-  return moves
-    .map((n) => (n === 0 ? "0" : String.fromCharCode(n > 0 ? 96 + n : 123 + n)))
-    .join("");
+  return moves.map((n) => (n === 0 ? "0" : String.fromCharCode(n > 0 ? 96 + n : 123 + n))).join("");
 }
 
 const signed = (n: number) => (n > 0 ? `+${n}` : n < 0 ? String(n) : "");
 
 /** Nothing for a holiday only in states nobody can name. */
 function publicHoliday(h: Holiday, codes: Map<string, string>): string[] {
-  const { base, plus, shift: moved } = h.fixed_date
+  const {
+    base,
+    plus,
+    shift: moved,
+  } = h.fixed_date
     ? { base: h.fixed_date.join("."), plus: 0, shift: undefined }
     : movable(h.variable_date ?? "");
   if (moved && (h.offset || h.shift_rule || h.substitute_rule)) throw new Error(h.name);

@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+# Builds the shared logic (owm-core behind owm-ffi) as the apps load it, and copies it to a folder:
+#
+#   engine/build.sh wasm <folder>      core.wasm for the browser
+#   engine/build.sh android <folder>   <abi>/libowm.so for each processor, needs ANDROID_NDK_HOME
+#   engine/build.sh host <folder>      libowm.so for this computer (the Android app's JVM tests)
+#
+# The apps' builds call this themselves (apps/web/engine-plugin.ts, apps/android/app/build.gradle.kts).
+# A build is kept under a hash of its sources, for all checkouts on this computer: only a change
+# in the Rust code compiles anything. With rustup installed that takes seconds, otherwise it runs
+# in Docker (rust:<version>), so nobody has to install Rust.
+#
+# Env: OWM_ENGINE_CACHE (default ~/.cache/openwebmap/engine)
+set -euo pipefail
+what="${1:?usage: engine/build.sh wasm|android|host <folder>}"
+out="${2:?usage: engine/build.sh wasm|android|host <folder>}"
+mkdir -p "$out"
+out="$(cd "$out" && pwd)"
+cd "$(dirname "${BASH_SOURCE[0]}")"
+
+platform=""
+[[ $what != host ]] || platform="-$(uname -sm | tr ' ' -)"
+sources=$(find Cargo.toml Cargo.lock rust-toolchain.toml build.sh crates/owm-core crates/owm-ffi -type f | LC_ALL=C sort)
+hash=$(xargs sha256sum <<<"$sources" | sha256sum | cut -c1-16)
+kept="${OWM_ENGINE_CACHE:-$HOME/.cache/openwebmap/engine}/$hash/$what$platform"
+
+# A file that is already right keeps its date: the apps' builds then have nothing to do.
+deliver() {
+  local file
+  (cd "$kept" && find . -type f) | while read -r file; do
+    cmp -s "$kept/$file" "$out/$file" && continue
+    mkdir -p "$(dirname "$out/$file")"
+    cp "$kept/$file" "$out/$file.$$"
+    mv "$out/$file.$$" "$out/$file"
+  done
+}
+if [[ -d $kept ]]; then
+  deliver
+  exit
+fi
+
+if ! command -v rustup >/dev/null; then
+  version=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
+  echo "engine: building $what in Docker (rust:$version)" >&2
+  mounts=(-v "$PWD:/engine" -v "$(dirname "$(dirname "$kept")"):/cache" -v "owm-engine-rustup:/usr/local/rustup" -v "$out:/out")
+  [[ $what != android ]] ||
+    mounts+=(-v "${ANDROID_NDK_HOME:?the folder of the Android NDK}:/ndk:ro" -e ANDROID_NDK_HOME=/ndk)
+  mkdir -p "$(dirname "$(dirname "$kept")")"
+  exec docker run --rm --memory 3g --cpus 2 --user "$(id -u):$(id -g)" -e HOME=/tmp -e CARGO_HOME=/tmp/cargo \
+    -e CARGO_TARGET_DIR=/tmp/target -e OWM_ENGINE_CACHE=/cache "${mounts[@]}" "rust:$version-slim-bookworm" /engine/build.sh "$what" /out
+fi
+
+echo "engine: building $what" >&2
+target_dir="${CARGO_TARGET_DIR:-$PWD/target}"
+new="$kept.$$"
+trap 'rm -rf "$new"' EXIT
+mkdir -p "$new"
+# the core alone: the engine for the data files is another module
+build() { cargo build --locked -p owm-ffi --no-default-features --features core "$@" >&2; }
+
+case $what in
+  wasm)
+    build --profile wasm --target wasm32-unknown-unknown
+    cp "$target_dir/wasm32-unknown-unknown/wasm/owm_ffi.wasm" "$new/core.wasm"
+    ;;
+  host)
+    build --profile phone
+    cp "$target_dir/phone/libowm_ffi.so" "$new/libowm.so"
+    ;;
+  android)
+    bin=$(echo "${ANDROID_NDK_HOME:?the folder of the Android NDK}"/toolchains/llvm/prebuilt/*/bin)
+    # 26: the app's minSdk
+    export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$bin/aarch64-linux-android26-clang"
+    export CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_LINKER="$bin/armv7a-linux-androideabi26-clang"
+    export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$bin/x86_64-linux-android26-clang"
+    build --profile phone --target aarch64-linux-android --target armv7-linux-androideabi --target x86_64-linux-android
+    for abi in arm64-v8a:aarch64-linux-android armeabi-v7a:armv7-linux-androideabi x86_64:x86_64-linux-android; do
+      mkdir -p "$new/${abi%%:*}"
+      cp "$target_dir/${abi#*:}/phone/libowm_ffi.so" "$new/${abi%%:*}/libowm.so"
+    done
+    ;;
+  *) echo "engine/build.sh: what is \"$what\"?" >&2; exit 1 ;;
+esac
+# (another checkout may have been faster)
+mv -T "$new" "$kept" 2>/dev/null || [[ -d $kept ]]
+deliver

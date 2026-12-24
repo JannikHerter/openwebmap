@@ -12,6 +12,7 @@ import { defineConfig, type HtmlTagDescriptor, type Plugin } from "vite";
 import { REGION_CODES } from "../../packages/shared/src/region.ts";
 import { checkoutEndpoint, devPort, previewPort } from "./dev-server.ts";
 import { compactDictionaries, dictionaryLanguage } from "./dictionaries.ts";
+import { engineWasm } from "./engine-plugin.ts";
 import { testWorkers } from "./scripts/test-workers.ts";
 import { isFollowing } from "./src/lib/languages.ts";
 import { SPRITE_VERSION } from "./src/map/basemap/sprite-version.ts";
@@ -177,7 +178,7 @@ function localTiles(dir: string | undefined): Plugin {
 const brotli = promisify(brotliCompress);
 
 /** What the gateway would otherwise compress for every request (text of a kilobyte or more). */
-const COMPRESSIBLE = /\.(?:js|mjs|css|html|svg|json|webmanifest)$/;
+const COMPRESSIBLE = /\.(?:js|mjs|css|html|svg|json|webmanifest|wasm)$/;
 
 /**
  * Writes a Brotli copy (`<file>.br`, best quality) next to every text file of the build. The
@@ -283,6 +284,7 @@ export default defineConfig({
   },
   plugins: [
     react(),
+    engineWasm(),
     compactDictionaries(),
     coveredCountries(),
     parallelDownloads(),

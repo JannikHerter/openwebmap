@@ -91,8 +91,8 @@ impl Holiday {
         if !applies {
             return None;
         }
-        let (base, plus) = match text.find(['+', '-']) {
-            Some(at) => (&text[..at], text[at..].parse().ok()?),
+        let (base, plus) = match text.find(['+', '-']).and_then(|at| text.split_at_checked(at)) {
+            Some((base, plus)) => (base, plus.parse().ok()?),
             None => (text, 0),
         };
         let day = plus
@@ -152,7 +152,8 @@ fn german_state(name: &str) -> &'static str {
     GERMAN_STATES
         .lines()
         .find(|line| line.split('|').any(|known| same_name(known, name)))
-        .map_or("", |line| &line[..2])
+        .and_then(|line| line.get(..2))
+        .unwrap_or("")
 }
 
 /// Without regard to upper case in ASCII letters and the few others the names start with.

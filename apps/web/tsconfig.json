@@ -15,6 +15,7 @@
     "dev-server.test.ts",
     "dictionaries.ts",
     "dictionaries.test.ts",
+    "engine-plugin.ts",
     "third-party-licenses.ts",
     "third-party-licenses.test.ts"
   ]

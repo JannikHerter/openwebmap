@@ -143,45 +143,75 @@ enum Token {
     Sign(u8),
 }
 
-/// Words, each with what it stands for. The first block is the specification's.
-const WORDS: &[(&str, Token)] = {
-    use Token::*;
-    &[
-        ("mo", Weekday(0)),
-        ("tu", Weekday(1)),
-        ("we", Weekday(2)),
-        ("th", Weekday(3)),
-        ("fr", Weekday(4)),
-        ("sa", Weekday(5)),
-        ("su", Weekday(6)),
-        ("jan", Month(1)),
-        ("feb", Month(2)),
-        ("mar", Month(3)),
-        ("apr", Month(4)),
-        ("may", Month(5)),
-        ("jun", Month(6)),
-        ("jul", Month(7)),
-        ("aug", Month(8)),
-        ("sep", Month(9)),
-        ("oct", Month(10)),
-        ("nov", Month(11)),
-        ("dec", Month(12)),
-        ("ph", Holiday(self::Weekday::Public(0))),
-        ("sh", Holiday(self::Weekday::School)),
-        ("off", State(self::State::Closed)),
-        ("closed", State(self::State::Closed)),
-        ("open", State(self::State::Open)),
-        ("unknown", State(self::State::Unknown)),
-        ("sunrise", Sun(self::Sun::Rise)),
-        ("sunset", Sun(self::Sun::Set)),
-        ("dawn", Sun(self::Sun::Dawn)),
-        ("dusk", Sun(self::Sun::Dusk)),
-        ("easter", Easter),
-        ("week", Week),
-        ("day", Days),
-        ("days", Days),
-    ]
-};
+/// A line per meaning, in the order of `meaning`: the specification's word, then what mappers
+/// write instead in the languages of the countries we cover.
+const WORDS: &str = "\
+mo|mon|monday|mondays|montag|montags|lu|lun|lundi|maandag
+tu|tue|tues|tuesday|di|die|dienstag|dienstags|ma|mardi|dinsdag
+we|wed|wednesday|mi|mit|mittwoch|mittwochs|me|mer|mercredi|wo|woe|woensdag
+th|thu|thur|thurs|thursday|do|don|donnerstag|donnerstags|je|jeu|jeudi|donderdag
+fr|fri|friday|freitag|freitags|ve|ven|vendredi|vr|vrijdag
+sa|sat|saturday|samstag|samstags|sam|samedi|za|zat|zaterdag
+su|sun|sunday|so|son|sonntag|sonntags|dim|dimanche|zo|zon|zondag
+jan|january|januar|janvier|januari
+feb|february|februar|février|februari
+mar|march|mär|märz|mars|maart|mrt
+apr|april|avril
+may|mai|mei
+jun|june|juni|juin
+jul|july|juli|juillet
+aug|august|août|augustus
+sep|sept|september|septembre
+oct|october|okt|oktober|octobre
+nov|november|novembre
+dec|december|dez|dezember|déc|décembre
+ph|feiertag|feiertage|feiertags|feiertagen
+sh|schulferien|ferien
+off|closed|geschlossen|ruhetag|fermé|gesloten
+open|offen
+unknown
+sunrise
+sunset
+dawn
+dusk
+easter|ostern
+week
+day|days
+and|und|u|et|en
+to|bis|à|tot|until|till
+uhr|hrs|von|geöffnet|täglich|daily";
+
+/// None: a word that says nothing ("täglich", "Uhr").
+fn meaning(line: usize) -> Option<Token> {
+    Some(match line {
+        0..=6 => Token::Weekday(line as i32),
+        7..=18 => Token::Month(line as i32 - 6),
+        19 => Token::Holiday(Weekday::Public(0)),
+        20 => Token::Holiday(Weekday::School),
+        21 => Token::State(State::Closed),
+        22 => Token::State(State::Open),
+        23 => Token::State(State::Unknown),
+        24 => Token::Sun(Sun::Rise),
+        25 => Token::Sun(Sun::Set),
+        26 => Token::Sun(Sun::Dawn),
+        27 => Token::Sun(Sun::Dusk),
+        28 => Token::Easter,
+        29 => Token::Week,
+        30 => Token::Days,
+        31 => Token::Sign(b','),
+        32 => Token::Sign(b'-'),
+        _ => return None,
+    })
+}
+
+/// The first characters that pass, and the rest.
+fn split(text: &str, pass: impl Fn(char) -> bool) -> (&str, &str) {
+    text.find(|c| !pass(c)).and_then(|end| text.split_at_checked(end)).unwrap_or((text, ""))
+}
+
+fn is_letter(c: char) -> bool {
+    c.is_ascii_alphabetic() || ('À'..='ž').contains(&c)
+}
 
 fn tokens(value: &str) -> Option<Vec<Token>> {
     let mut out = Vec::new();
@@ -191,49 +221,53 @@ fn tokens(value: &str) -> Option<Vec<Token>> {
             out.push(Token::Always);
             rest = after;
         } else if first.is_ascii_digit() {
-            let end = rest.find(|c: char| !c.is_ascii_digit()).unwrap_or(rest.len());
-            let number: i32 = rest[..end].parse().ok()?;
+            let (digits, after) = split(rest, |c| c.is_ascii_digit());
+            let number: i32 = digits.parse().ok()?;
             out.push(if number > 1900 { Token::Year(number) } else { Token::Number(number) });
-            rest = &rest[end..];
-        } else if first.is_alphabetic() {
-            let end = rest.find(|c: char| !c.is_alphabetic()).unwrap_or(rest.len());
-            word(&rest[..end], &mut out)?;
-            rest = &rest[end..];
-            // "Mo. - Fr."
-            if let Some(after) = rest.strip_prefix('.') {
-                rest = after;
-            }
-        } else {
-            let after = &rest[first.len_utf8()..];
             rest = after;
-            match first {
+        } else if is_letter(first) {
+            let (word, after) = split(rest, is_letter);
+            rest = after;
+            if word.eq_ignore_ascii_case("h") {
+                // "9h30", "9 h"
+                if rest.starts_with(|c: char| c.is_ascii_digit()) {
+                    out.push(Token::Sign(b':'));
+                }
+                continue;
+            }
+            let known = |line: &str| line.split('|').any(|known| known.eq_ignore_ascii_case(word));
+            out.extend(meaning(WORDS.split('\n').position(known)?));
+            // "Mo. - Fr."
+            rest = rest.strip_prefix('.').unwrap_or(rest);
+        } else {
+            let mut after = rest.chars();
+            after.next();
+            rest = after.as_str();
+            let sign = match first {
                 '"' | '„' | '“' | '”' | '«' | '\'' => {
-                    let end = after.find(['"', '“', '”', '»', '\''])?;
-                    let closing = after[end..].chars().next()?;
+                    rest = match first {
+                        '"' | '\'' => rest.split_once(first),
+                        _ => rest.split_once(['"', '“', '”', '»']),
+                    }?
+                    .1;
                     out.push(Token::Comment);
-                    rest = &after[end + closing.len_utf8()..];
+                    continue;
                 }
                 '|' => {
-                    out.push(Token::Sign(b'|'));
-                    rest = after.strip_prefix('|')?;
+                    rest = rest.strip_prefix('|')?;
+                    first
                 }
-                '.' => out.push(Token::Sign(b':')),
-                '–' | '—' | '−' | '‐' | '‑' | '‒' => out.push(Token::Sign(b'-')),
-                ';' | ',' | '-' | '+' | ':' | '/' | '(' | ')' | '[' | ']' => {
-                    out.push(Token::Sign(first as u8))
-                }
-                c if c.is_whitespace() => {}
+                '.' => ':',
+                '&' => ',',
+                '–' | '—' | '−' | '‐' | '‑' | '‒' => '-',
+                ';' | ',' | '-' | '+' | ':' | '/' | '(' | ')' | '[' | ']' => first,
+                ' ' | '\t' | '\n' | '\r' | '\u{a0}' | '\u{ad}' | '\u{200b}' | '\u{202f}' => continue,
                 _ => return None,
-            }
+            };
+            out.push(Token::Sign(sign as u8));
         }
     }
     Some(out)
-}
-
-fn word(word: &str, out: &mut Vec<Token>) -> Option<()> {
-    let token = WORDS.iter().find(|(known, _)| known.eq_ignore_ascii_case(word))?.1;
-    out.push(token);
-    Some(())
 }
 
 /// None for a value that can't be read: nobody knows then whether the place is open.
@@ -293,6 +327,12 @@ impl Parser<'_> {
         }
     }
 
+    /// "10:00", but not the day in "Jan 1: off" or "May 10: 10:00-21:00"
+    fn is_time(&self, ahead: usize) -> bool {
+        let number = |ahead| matches!(self.peek(ahead), Some(Token::Number(_)));
+        number(ahead) && self.is(ahead + 1, b':') && number(ahead + 2) && !self.is(ahead + 3, b':')
+    }
+
     fn at_end(&self) -> bool {
         matches!(self.peek(0), None | Some(Token::Sign(b';' | b'|')))
     }
@@ -313,6 +353,7 @@ impl Parser<'_> {
                 fallback,
             };
             self.rule(&mut rule)?;
+            close_open_ends(&mut rule.times);
             rules.push(rule);
             additional = true;
         }
@@ -343,7 +384,7 @@ impl Parser<'_> {
                         Some(Token::Easter) => true,
                         // (not "2026 Dec 10:00-12:00")
                         Some(Token::Month(_)) => match self.peek(2) {
-                            Some(Token::Number(_)) => !self.is(3, b':'),
+                            Some(Token::Number(_)) => !self.is_time(2),
                             Some(Token::Weekday(_)) => self.is(3, b'['),
                             _ => false,
                         },
@@ -524,7 +565,7 @@ impl Parser<'_> {
     fn season(&mut self, out: &mut Vec<Season>) -> Option<()> {
         if let (Some(Token::Month(from)), next) = (self.peek(0), self.peek(1)) {
             // "Dec 10:00-12:00": the number is an hour
-            let hour = matches!(next, Some(Token::Number(_))) && self.is(2, b':');
+            let hour = self.is_time(1);
             let nth = matches!(next, Some(Token::Weekday(_))) && self.is(2, b'[');
             if hour || !nth && !matches!(next, Some(Token::Number(_))) {
                 self.at += 1;
@@ -584,7 +625,7 @@ impl Parser<'_> {
             out.push(Season::Days(from.year, month, first, last, step));
             match (self.is(0, b','), self.peek(1)) {
                 // (not the hour of a time)
-                (true, Some(Token::Number(next))) if !self.is(2, b':') => {
+                (true, Some(Token::Number(next))) if !self.is_time(1) => {
                     self.at += 2;
                     first = next;
                 }
@@ -705,6 +746,23 @@ fn open_end(from: Time) -> Span {
         _ => DAY,
     };
     Span { from, to: Time::At(to), overnight: to > DAY, open_end: true }
+}
+
+/// "11:30-14:30+,17:00-22:00": the first end is open until 17:00 at most. "00:00+" is always open.
+fn close_open_ends(times: &mut [Span]) {
+    for i in 0..times.len() {
+        let Span { from, to, open_end: true, .. } = times[i] else { continue };
+        if from == Time::At(0) {
+            times[i] = ALL_DAY;
+            continue;
+        }
+        let known = times.iter().filter(|t| !t.open_end).map(|t| t.from.usual());
+        if let Some(next) = known.filter(|next| *next > from.usual()).min()
+            && next < to.usual()
+        {
+            times[i] = Span { from, to: Time::At(next), overnight: false, open_end: true };
+        }
+    }
 }
 
 fn is_date(month: i32, day: i32) -> bool {

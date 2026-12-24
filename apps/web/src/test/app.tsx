@@ -128,7 +128,10 @@ export async function openApp(url = "/", options: AppOptions = {}) {
 
   const requests: Request[] = [];
   const table = [...Object.entries(routes), ...Object.entries(NOTHING)];
+  const { fetch: download } = globalThis;
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+    // the shared Rust code (engine-plugin.ts)
+    if (String(input).startsWith("data:")) return download(input);
     const request = new Request(
       new URL(String(input instanceof Request ? input.url : input), location.href),
       init,

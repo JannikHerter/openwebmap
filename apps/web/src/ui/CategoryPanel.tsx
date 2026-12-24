@@ -24,6 +24,7 @@ import {
   placeFromLocation,
 } from "../charging/charging.ts";
 import { type ChargerFilter, hasChargerData, matchesCharger } from "../charging/filters.ts";
+import { loadCore } from "../engine/core.ts";
 import { MAX_SOURCES, MTSK_SOURCE } from "../fuel/FuelInfo.tsx";
 import {
   assignStations,
@@ -157,7 +158,7 @@ const openTime = (at: number, timeZone: string) =>
 function openStatesOf(
   places: Place[],
   at?: number,
-  onPending?: (known: Map<string, OpenState>) => void,
+  onPending?: () => void,
 ): Promise<Map<string, OpenState>> {
   return evaluateOpenStates(
     places
@@ -603,13 +604,11 @@ export function CategoryPanel() {
   const [evaluated, setEvaluated] = useState<{
     at: number | undefined;
     states: Map<string, OpenState>;
-    /** Only the simple schedules so far: enough for the rows' lines, not to filter by. */
+    /** Still waiting for what reads them. */
     pending?: boolean;
   }>();
   const openStates =
-    evaluated && evaluated.at === at && !(openOnly && evaluated.pending)
-      ? evaluated.states
-      : NO_STATES;
+    evaluated && evaluated.at === at && !evaluated.pending ? evaluated.states : NO_STATES;
   const [editingHours, setEditingHours] = useState(false);
   // what a search asked for ("vegan pizza with a terrace"): chips that can be switched off
   // (asked of the geocoder, unlike the chips made from the results' tags below)
@@ -877,6 +876,9 @@ export function CategoryPanel() {
     };
   }, [brand, results, at]);
 
+  // what reads the opening hours: on its way with the search, not after it
+  useEffect(() => void loadCore().catch(() => {}), []);
+
   // load places for the selected categories
   useEffect(() => {
     if (!center || brand) return;
@@ -1072,11 +1074,12 @@ export function CategoryPanel() {
           : undefined;
         // Only the geocoder's places carry opening hours. With "open now", never publish
         // them without their states. Otherwise the list needn't wait for the hours parser.
-        // The hours known without it come in the same render as the rows and pins.
         const evaluating = openStatesOf(
           geocoded,
           at,
-          openOnly || adding ? undefined : (states) => setEvaluated({ at, states, pending: true }),
+          openOnly || adding
+            ? undefined
+            : () => setEvaluated({ at, states: NO_STATES, pending: true }),
         );
         const statesFirst = openOnly ? await evaluating : undefined;
         if (loading && tap.current) await tap.current;

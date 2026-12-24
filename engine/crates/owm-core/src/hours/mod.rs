@@ -93,14 +93,14 @@ impl<'a> Hours<'a> {
         let mut edges = vec![0];
         for on in &rules {
             for span in &self.rules[on.rule].times {
-                if let Some((from, to)) = self.on_day(span, day, ahead, on.night) {
-                    edges.extend([from, to]);
+                let Some((from, to)) = self.on_day(span, day, ahead, on.night) else { continue };
+                for edge in [from, to] {
+                    if let (0..DAY, Err(place)) = (edge, edges.binary_search(&edge)) {
+                        edges.insert(place, edge);
+                    }
                 }
             }
         }
-        edges.retain(|m| (0..DAY).contains(m));
-        edges.sort_unstable();
-        edges.dedup();
         let mut out: Vec<Stretch> = Vec::new();
         for from in edges {
             let state = self.state(&rules, day, ahead, from);
