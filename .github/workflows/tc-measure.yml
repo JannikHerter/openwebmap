@@ -43,7 +43,7 @@ jobs:
           for f in today with; do gh release download trial-transit-countries -p "$f-$NEW.tar.zst" -O - | tar -C w --zstd -x & done; wait
           if [[ -n $RT ]]; then # with realtime, from one copy of each feed
             gh release download trial-transit-countries -p "rt-$NEW.tar" -O - | tar -C w -x
-            for d in today new; do cp "w/$d/config-rt.yml" "w/$d/config.yml"; done
+            python3 -I trial/withrt.py w/today; if [[ $RT == rtall ]]; then python3 -I trial/withrt.py w/new trial/odbl-rt.json; else python3 -I trial/withrt.py w/new; fi | tee out/rt.txt
           fi
           ls w; sudo swapoff -a; lscpu | grep Model | tee out/summary.txt; df -h / | tail -1
       - name: Ask in turns, then four clients
