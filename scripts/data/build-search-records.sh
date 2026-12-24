@@ -9,9 +9,11 @@
 # In:  the region's extract, default data/valhalla/region.osm.pbf (download.sh osm). All countries
 #      in one file: a house near a border belongs to a country only if its border is in there.
 # Out: data/records/region.jsonl.zst, only ever complete. The store it is made in
-#      (data/records/store, about as large as the extract) is removed again.
+#      (data/records/store) is removed again. It needs up to about three times the extract's
+#      size for a while: its files are merged into new ones before the old ones go.
 #
-# Env: OWM_DATA (default <checkout>/data), RECORDS_MEMORY (the container's limit, default 8g),
+# Env: OWM_DATA (default <checkout>/data), RECORDS_MEMORY (the container's limit, default 12g:
+#      the positions of all nodes are in memory, about 6.3 bytes each, 9 GB for twelve countries),
 #      RECORDS_SORT_MB (for sorting while the store is built, default 1024).
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -24,7 +26,7 @@ docker build -q -t openwebmap/records:local -f "$ROOT/infra/records/Dockerfile" 
 trap 'docker rm -f "$name" >/dev/null 2>&1 || true; rm -rf "$out/store" "$out/region.jsonl.zst.part"' EXIT
 rm -rf "$out/store"
 start=$(date +%s)
-docker run --rm --name "$name" --network none --cpu-shares 128 --memory "${RECORDS_MEMORY:-8g}" \
+docker run --rm --init --name "$name" --network none --cpu-shares 128 --memory "${RECORDS_MEMORY:-12g}" \
   --user "$(id -u):$(id -g)" -v "$in:/in.osm.pbf:ro" -v "$out:/out" openwebmap/records:local bash -c '
     set -eo pipefail
     owm-living build /in.osm.pbf /out/store "$1"
