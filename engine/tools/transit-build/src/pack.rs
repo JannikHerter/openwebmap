@@ -8,7 +8,7 @@ use std::path::Path;
 use owm_store::{Built, Codec, Kind, PackWriter};
 use owm_transit::stops::{self, STOPS};
 use owm_transit::{
-    CELLS, CellBlock, Column, Days, INFO, LINE_BLOCKS, LINES, Line, LineBlock, PATCHES, Part, Profiles, SOON,
+    AROUND, CELLS, CellBlock, Column, Days, INFO, LINE_BLOCKS, LINES, Line, LineBlock, Part, Profiles, SOON,
     STOP_BLOCKS, Walk, key,
 };
 
@@ -76,6 +76,17 @@ impl Need {
         }
         std::fs::write(file, out).expect("room for the needs");
         need
+    }
+
+    /// The day on which most trips run of lines that this knows nothing of.
+    pub fn missing(&self, tt: &Timetable) -> Option<i32> {
+        let mut trips = [0u32; 64];
+        for t in tt.trips.iter().filter(|t| self.0[t.pattern as usize].is_none()) {
+            (0..64).filter(|d| t.days >> d & 1 == 1).for_each(|d| trips[d] += 1);
+        }
+        // who leaves on the last days would still be on the way when the timetable ends
+        let days = 0..tt.zones[0].len().saturating_sub(2);
+        days.filter(|d| trips[*d] > 0).max_by_key(|d| (trips[*d], std::cmp::Reverse(*d))).map(|d| d as i32)
     }
 
     /// With what `other` says of lines this one knows nothing of.
@@ -342,7 +353,7 @@ pub fn write<W: Write>(
         stops::patches(b as u32, &list).for_each(|(s, p)| patches.entry(s).or_default().push(p));
         pack.block(b as u64, &stops::write(&list))?;
     }
-    pack.section(PATCHES, 1, Kind::Keyed, Codec::Deflate);
+    pack.section(AROUND, 1, Kind::Keyed, Codec::Deflate);
     for (square, patches) in patches {
         pack.block(square, &stops::write_patches(&patches))?;
     }

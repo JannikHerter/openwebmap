@@ -1,7 +1,8 @@
 //! transit-build <out.pack> <first day, YYYYMMDD> <days> <depth> <days whose needs count> <GTFS folder>…
 //!
 //! Working out what people need who only pass through takes longest, so it is done for a few days, counted from the first one:
-//! `1,2,3/12,15,17` = the next days themselves, for questions about them, and a Tuesday, a Friday and a Sunday of a usual week for all others.
+//! `1,2,3/12,15,17+2` = the next days themselves, for questions about them, and a Tuesday, a Friday and a Sunday of a usual week for all others;
+//! then two more days, each the one on which most trips run of lines that ran on none so far, for just those lines (a new timetable in February).
 //!
 //! A folder's name is its feed's; `KEEP="nl ch"` names the feeds whose copy of a train wins. Beside the pack: `.root` (where
 //! its root starts), `.stops.tsv`, `.trips.tsv` and `.routes.tsv` with what the numbers in it are in the timetable, for the server that
@@ -69,6 +70,7 @@ fn main() -> std::io::Result<()> {
     let list = |days: &str| -> Vec<i32> {
         days.split(',').filter(|d| !d.is_empty() && *d != "old").map(|d| number(d) as i32).collect()
     };
+    let (usual, more) = usual.split_once('+').map_or((usual, 0), |(u, n)| (u, number(n)));
     let (next, usual) = (list(next), list(usual));
     let of = |d: &i32| {
         Need::kept(Path::new(&format!("{out}.{d}.needs")), &tt, &walks, &cells, || {
@@ -81,6 +83,10 @@ fn main() -> std::io::Result<()> {
     let file = BufWriter::new(File::create(out)?);
     let mut need = Need::any(usual.iter().map(of).collect());
     need.0.resize(tt.patterns.len(), None);
+    for _ in 0..more {
+        let Some(day) = need.missing(&tt) else { break };
+        need = need.or(&of(&day));
+    }
     // who leaves on one of the next days may be on the way for two more
     let mut soon =
         next.iter().max().map(|last| (Need::any(next.iter().map(of).collect()).or(&need), *last as u32 + 3));
@@ -97,12 +103,19 @@ fn main() -> std::io::Result<()> {
     numbers.basis(&tt, &cells, &need).write(Path::new(&format!("{out}.basis")))?;
     std::fs::write(format!("{out}.root"), built.root.to_string())?;
     let mut stops = BufWriter::new(File::create(format!("{out}.stops.tsv"))?);
-    // the last column: how many patterns stop there (none at a station: they do at its platforms)
-    let mut served = vec![0; tt.stops.len()];
-    tt.patterns.iter().flat_map(|p| p.stops.iter()).for_each(|s| served[*s as usize] += 1);
+    // the last columns: how many patterns stop there (none at a station: they do at its platforms), and how many that take bikes
+    let mut bikes = vec![0; tt.patterns.len()];
+    tt.trips.iter().for_each(|t| bikes[t.pattern as usize] |= t.able >> 1 & 1);
+    let mut served = vec![(0, 0); tt.stops.len()];
+    for (p, bikes) in tt.patterns.iter().zip(bikes) {
+        for s in &p.stops {
+            served[*s as usize].0 += 1;
+            served[*s as usize].1 += bikes as u32;
+        }
+    }
     let clean = |t: &str| t.replace(['\t', '\n', '\r'], " ");
     for ((s, n), served) in tt.stops.iter().zip(&numbers.stop).zip(served) {
-        writeln!(stops, "{n}\t{}\t{}\t{served}", s.id, clean(&s.name))?;
+        writeln!(stops, "{n}\t{}\t{}\t{}\t{}", s.id, clean(&s.name), served.0, served.1)?;
     }
     let mut trips = BufWriter::new(File::create(format!("{out}.trips.tsv"))?);
     for (p, line) in numbers.line.iter().enumerate() {

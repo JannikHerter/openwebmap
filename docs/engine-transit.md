@@ -68,7 +68,7 @@ A pack (`engine/crates/owm-store`) with the sections
 |---|---|---|
 | `info` | one | first day, time zones, the sets of days, the release |
 | `stops` | 256 stops | names, platforms, coordinates, cell, station |
-| `patches` | a map cell of level 6 (`owm_store::cell`) | for each `stops` block and leaf cell where the stops with service are: which blocks to read for a place, before its stops are known |
+| `around` | a map cell of level 6 (`owm_store::cell`) | for each `stops` block and leaf cell where the stops with service are: which blocks to read for a place, before its stops are known |
 | `cells` | a cell on a level | what a question needs of it: stops with walks, lines, times |
 | `soon` | the same | … with only the trips of the next days |
 | `lines` | 16 lines | all stops and times of a line; names, colours, operators, destinations |
@@ -88,7 +88,18 @@ echo '{"from": "000200405060", "to": "000140701022", "time": 29985540, "details"
 
 `time` is in minutes since 1970 (UTC). Stops are platforms: for a station the asker lists them (`[["<stop id>", minutes on foot], …]`).
 
-`.github/workflows/transit-lab.yml` does it for several countries on a runner, asks MOTIS 1,750 questions on the same timetables and compares.
+`.github/workflows/transit-lab.yml` does it for several countries on a runner, asks MOTIS 2,000 questions on the same timetables and compares.
+
+**How good is it?** _(24 December 2026, days other than the sampled ones, planned times, stop to stop, two hours of departures; only questions with a journey count)_
+
+| | questions with a journey | the same | MOTIS' journeys | lost | one cold question, middle / 95 % |
+|---|---|---|---|---|---|
+| Netherlands, a sampled day | 180 | 180 | 759 | 0 | 243 / 313 kB, 3 round trips |
+| Denmark, asked by somebody else | 269 | 267 | 1,349 | 2 | 128 / 225 kB, 3 round trips |
+| Germany, Netherlands, Luxembourg, Switzerland, three Czech cities in one file | 649 | 630 | 1,874 | 23 | 1.5 to 2.0 / 2.4 MB, 5 round trips |
+
+The lost ones wait for a day or more, or need a line that ran on none of the sampled days, or ran there on another kind of day: what people need of it was guessed. Three days left 6.7 % of the trips
+to a guess, `+1` in the list of days leaves 1.2 %, `+2` 0.5 %. Bikes aren't shown to be right yet: only two journeys of 250 questions had any.
 
 ### In the web app
 
@@ -102,4 +113,4 @@ cd .. && OWM_TILES=$PWD/data/transit-lab pnpm dev:web:agent       # then open th
 ```
 
 The console says what each question cost. What the engine can't do yet (shared bikes, park and ride) goes to the server as before. Walks to and from the stops are estimated from the distance.
-From address to address a question takes 6 round trips: the pack's root; `info` and `patches`; directory pages; `stops` and the timetable; directory pages of `lines`; `lines` with the names and all stops.
+From address to address a question takes 6 round trips: the pack's root; `info` and `around`; directory pages; `stops` and the timetable; directory pages of `lines`; `lines` with the names and all stops.

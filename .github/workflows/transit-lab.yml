@@ -24,7 +24,7 @@ env:
   # for questions about the next days (here Christmas) those days themselves; for later ones Tuesday 5, Friday 8 and Sunday 10
   # January 2027: night coaches run on other days than buses to work. (The daily build looks at one more day each time and keeps
   # the needs of the last ones.)
-  NEEDS: 1,2,3/12,15,17
+  NEEDS: 1,2,3/12,15,17+2
   # questions to MOTIS, per kind (eight kinds)
   EACH: 250
 

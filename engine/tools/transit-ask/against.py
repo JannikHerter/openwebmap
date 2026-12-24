@@ -10,7 +10,7 @@ against.py pages <transit-ask> <pack> <answers.jsonl>
     five pages of three journeys, forwards and backwards, must give what one long question gives.
 
 Kinds: soon near far abroad arrive before regional bike (default: all). `soon` is near and far on the first two days, the others are later. Half of the stops are any that has service, half are taken by how many
-lines stop there. ONLY: only stops whose id starts with it. TAG: prefix of the stop ids in MOTIS that the pack leaves out. SHOW: how many
+lines stop there; those with bikes start and end where a line takes them. ONLY: only stops whose id starts with it. TAG: prefix of the stop ids in MOTIS that the pack leaves out. SHOW: how many
 differences per kind to print. AT: with delays, as of this time (like 2026-12-24T09:42:00Z), asking for the five hours after it; check then
 needs LIVE, the file of `transit-live`. Stops are platforms: for a whole station the asker lists them."""
 import collections, concurrent.futures, datetime, json, os, random, subprocess, sys, urllib.error, urllib.parse, urllib.request
@@ -50,13 +50,14 @@ def motis(server, kind, q):
 
 def questions(pack, first, each, kinds):
     rows = [l.rstrip("\n").split("\t") for l in open(pack + ".stops.tsv")]
-    rows = sorted((int(r[0]), r[1], int(r[3])) for r in rows if r[1].startswith(os.environ.get("ONLY", "")) and r[3] != "0")
-    # stop numbers follow a curve over the map, so close numbers are mostly close stops
-    ids, weights = [r[1] for r in rows], [r[2] for r in rows]
+    rows = [r for r in rows if r[1].startswith(os.environ.get("ONLY", ""))]
     feed = lambda s: s.split("_")[0]
     dice = random.Random(4711)
     midnight = int(datetime.datetime.fromisoformat(first + "T00:00:00+00:00").timestamp()) // 60
     for kind in kinds:
+        # stop numbers follow a curve over the map, so close numbers are mostly close stops
+        served = sorted((int(r[0]), r[1], int(r[4 if kind == "bike" else 3])) for r in rows)
+        ids, weights = zip(*[(s[1], s[2]) for s in served if s[2]])
         for i in range(each):
             busy = i % 2 == 1
             pick = lambda: dice.choices(range(len(ids)), weights)[0] if busy else dice.randrange(len(ids))
@@ -143,9 +144,10 @@ def check(program, pack, truth):
         x, y = {j for j in ours if both(j)}, {j for j in theirs if both(j)}
         lost = sorted(j for j in y if not any(covers(o, j) for o in ours))
         extra = sorted(j for j in x if not any(covers(o, j) for o in theirs))
-        c["same"] += not lost and not extra
+        # no journey on either side is no proof of anything
+        c["with journeys"] += bool(x or y)
+        c["same"] += bool(x or y) and not lost and not extra
         c["journeys"] += len(y)
-        c["without any"] += not y
         c["lost"] += len(lost)
         c["extra"] += len(extra)
         size[kind].append((answer["bytes"], answer["roundTrips"]))

@@ -20,8 +20,11 @@ pub const CELLS: &str = "cells";
 pub const SOON: &str = "soon";
 pub const STOP_BLOCKS: &str = "stops";
 /// which blocks of stops and which cells there are around a place: a block for each of `stops::squares`
-pub const PATCHES: &str = "patches";
+pub const AROUND: &str = "around";
 pub const LINE_BLOCKS: &str = "lines";
+
+/// Goes up when the blocks of a pack change: another program would find nothing in them, or nonsense.
+pub const FORMAT: u64 = 2;
 
 /// The days of a timetable, the time zones and the sets of days trips run on.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -68,6 +71,9 @@ impl Days {
 
     pub fn read(bytes: &[u8]) -> Option<Days> {
         let mut r = Reader(bytes);
+        if r.varint()? != FORMAT {
+            return None;
+        }
         let mut out = Days {
             first: r.varint()?.try_into().ok()?,
             count: r.varint()?.try_into().ok()?,
@@ -91,7 +97,7 @@ impl Days {
     #[cfg(feature = "write")]
     pub fn write(&self) -> Vec<u8> {
         let mut out = Vec::new();
-        for v in [self.first as u64, self.count as u64, self.depth as u64, self.soon as u64] {
+        for v in [FORMAT, self.first as u64, self.count as u64, self.depth as u64, self.soon as u64] {
             owm_store::put_varint(&mut out, v);
         }
         out.extend(self.release.to_le_bytes());
@@ -233,10 +239,10 @@ impl Timetable {
         let side = (metres as i64 * 1000 / wide(at.0 - up).min(wide(at.0 + up)) as i64) as i32 + 1;
         let to = [at.0 - up, at.1 - side, at.0 + up, at.1 + side].map(|v| v.div_euclid(1000));
         let squares = || stops::squares([to[0], to[1], to[2] + 1, to[3] + 1]);
-        store.prefetch(&self.data, PATCHES, squares());
+        store.prefetch(&self.data, AROUND, squares());
         let mut out = Vec::new();
         for s in squares() {
-            if let Some(block) = store.block(&self.data, PATCHES, s)? {
+            if let Some(block) = store.block(&self.data, AROUND, s)? {
                 out.extend(stops::read_patches(&block).ok_or(Halt::Damaged)?);
             }
         }
@@ -490,7 +496,7 @@ mod tests {
             pack.block(b as u64, &stops::write(part)).unwrap();
             stops::patches(b as u32, part).for_each(|(s, p)| patches.entry(s).or_default().push(p));
         }
-        pack.section(PATCHES, 1, Kind::Keyed, Codec::Raw);
+        pack.section(AROUND, 1, Kind::Keyed, Codec::Raw);
         patches.iter().for_each(|(s, p)| pack.block(*s, &stops::write_patches(p)).unwrap());
         let built = pack.finish().unwrap();
         for (at, metres) in [
