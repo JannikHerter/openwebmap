@@ -721,6 +721,11 @@ describe("answers come from stored facts only", () => {
     db.close();
   });
 
+  it("isn't confused by a kitchen that is called like something of JavaScript's", () => {
+    for (const cuisine of ["constructor", "__proto__", "toString"])
+      expect(ask({ cuisine: [cuisine] }).fits, cuisine).toEqual([]);
+  });
+
   it("finds a short name only as a word of its own", () => {
     expect(ask({ name: "Alt" }).fits).toEqual(["Alt"]);
     expect(ask({ name: "Inde" }).fits).toEqual([]);

@@ -43,8 +43,12 @@ export interface CrawlOptions {
   now?: () => Date;
 }
 
-/** Twelve requests with the longest pause a site may ask for still end within the hour. */
 const MAX_DELAY_S = 60;
+/**
+ * Pages, imprint, redirects and the rules of every host. With the longest pause a site may ask for
+ * that still ends within the hour, and no site sends us from one subdomain to the next for ever.
+ */
+const MAX_REQUESTS = 40;
 
 /**
  * Pages on other companies' platforms: their terms and their database, not the place's own site.
@@ -135,6 +139,8 @@ export async function crawlSite(start: string, o: CrawlOptions): Promise<Site> {
   const now = o.now ?? (() => new Date());
   const hosts = new Map<string, Promise<HostRules>>();
   /** (`ask`: false for the files that hold the rules themselves) */
+  /** Where the site is, once its first page was found: a redirect may lead to another company. */
+  let home: string | undefined;
   const get = async (url: URL, accept: string, maxBytes: number, ask: boolean) => {
     let delayMs = 0;
     const res = await fetchPublic(url, {
@@ -144,6 +150,7 @@ export async function crawlSite(start: string, o: CrawlOptions): Promise<Site> {
       allow: async (u) => {
         if (isPlatform(u.hostname)) throw new Refused("platform");
         if (!ask) return true;
+        if (home && !sameSite(u.hostname, home)) throw new Refused("another site");
         const rules = await rulesOf(u);
         const path = u.pathname + u.search;
         if (rules.reserved(path)) throw new Refused("mining reserved in tdmrep.json");
@@ -153,7 +160,8 @@ export async function crawlSite(start: string, o: CrawlOptions): Promise<Site> {
         delayMs = delayS * 1000;
         return allows(path);
       },
-      turn: (u, address) => {
+      turn: async (u, address) => {
+        if (site.requests >= MAX_REQUESTS) throw new Refused("too many requests");
         site.requests++;
         return turns.take(u.hostname, address, delayMs);
       },
@@ -228,16 +236,17 @@ export async function crawlSite(start: string, o: CrawlOptions): Promise<Site> {
     if (isPlatform(first.hostname)) return { ...site, outcome: "platform" };
     const res = await get(first, accept, 5_000_000, true);
     if (res.status >= 400) return { ...site, outcome: "error", detail: `HTTP ${res.status}` };
-    const home = await docOf(res);
-    if (typeof home === "string")
-      return { ...site, outcome: home === "reserved" ? "reserved" : "error", detail: home };
-    if (bansMining(home.doc.text)) throw new Refused("mining reserved on the page");
-    const terms = home.page ? legalLinks(home.page, res.url) : [];
+    home = res.url.hostname;
+    const front = await docOf(res);
+    if (typeof front === "string")
+      return { ...site, outcome: front === "reserved" ? "reserved" : "error", detail: front };
+    if (bansMining(front.doc.text)) throw new Refused("mining reserved on the page");
+    const terms = front.page ? legalLinks(front.page, res.url) : [];
     for (const url of terms) await checkTerms(url);
-    site.docs.push(home.doc);
-    const queue = home.page ? rankLinks(home.page, res.url) : [];
+    site.docs.push(front.doc);
+    const queue = front.page ? rankLinks(front.page, res.url) : [];
     const seen = new Set([res.url.href, ...queue.map((u) => u.href)]);
-    const hashes = new Set([home.doc.sha256]);
+    const hashes = new Set([front.doc.sha256]);
     // a tag may lead to a deep page (".../kontakt"): the front page has the links
     const root = new URL("/", res.url);
     if (!seen.has(root.href)) queue.unshift(root);

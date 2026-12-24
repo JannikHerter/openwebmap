@@ -43,8 +43,8 @@ async function findPlace(
 ): Promise<Place | Missing> {
   const chosen = picked[text];
   if (chosen) return chosen;
-  const among = savedFor(text, saved);
-  if (among.length === 1 && among[0]) return among[0];
+  const { among, sure } = savedFor(text, saved);
+  if (sure && among.length === 1 && among[0]) return among[0];
   // the search would find some bar called "Mother"
   if (among.length || ownWords(text).own) return { need: "place", text, among };
   const [found] = await searchPlaces(text, { ...searchBias(), limit: 1, signal });

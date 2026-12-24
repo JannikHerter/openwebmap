@@ -400,7 +400,10 @@ it("adds a where to the question before, or hands it back, and never starts anew
   for (const before of ["Restaurant", "Hotel", "Café", "Pizza", "Museum"]) {
     const previous = parseRules(before, undefined, lexicon).query;
     for (const where of wheres)
-      for (const lead of ["", "und ", "aber "]) {
+      for (const lead of [
+        ...["", "und ", "aber ", "bitte ", "etwas ", "am liebsten ", "am besten ", "wenn möglich "],
+        ...["something ", "one ", "ideally ", "preferably ", "please ", "liefst "],
+      ]) {
         const question = `${before} > ${lead}${where}`;
         const { query, left } = parseRules(`${lead}${where}`, previous, lexicon);
         expect(query?.stops, question).toHaveLength(1);
@@ -435,4 +438,86 @@ it("reads a word with its accent the other way round, and the Swiss without an �
 it("takes no food and no town for a kind of place", () => {
   for (const word of ["Chai", "Chai Latte", "Grill", "Plaza", "Bay", "Restaurant in Regen"])
     expect(sure(word), word).toBeUndefined();
+});
+
+it("gets what one eats or drinks where the question says, or hands it back", () => {
+  const goods = ["Kaffee", "Eis", "Brötchen", "Mittagessen", "Abendessen", "etwas essen", "Kuchen"];
+  const houses = ["Bäcker", "Metzger", "Imbiss", "Café", "Restaurant", "Hotel", "Museum", "Kino"];
+  for (const thing of goods)
+    for (const house of houses)
+      for (const at of ["beim", "im"]) {
+        const question = `${thing} ${at} ${house}`;
+        const { query, left } = parseRules(question, undefined, lexicon);
+        const [stop] = query?.stops ?? [];
+        if (at === "beim" && ["Museum", "Kino"].includes(house)) {
+          expect(stop?.nearby, question).toHaveLength(1);
+          continue;
+        }
+        // never near one, and never only the coffee
+        if (stop?.nearby.length) expect(left, question).not.toEqual([]);
+        if (!left.length)
+          expect(sure(house)?.find, question).toEqual(expect.arrayContaining(stop?.find ?? ["-"]));
+      }
+  for (const [question, find] of [
+    ["coffee at a bakery", "shop=bakery"],
+    ["koffie bij de bakker", "shop=bakery"],
+    ["Eis bei der Eisdiele", "amenity=ice_cream"],
+    ["vegan essen beim Bäcker", "shop=bakery"],
+  ] as const)
+    expect(sure(question), question).toMatchObject({ find: [find], nearby: [] });
+  expect(sure("Mittagessen beim Metzger")).toBeUndefined();
+  for (const thing of goods) {
+    const { query, left } = parseRules(`${thing} in Essen`, undefined, lexicon);
+    expect([query?.where, left], thing).toEqual([{ kind: "place", text: "Essen" }, []]);
+  }
+  // a place beside another one stays that
+  for (const question of ["Café beim Bäcker", "Kaffee neben einem Bäcker", "Hotel beim Bäcker"])
+    expect(sure(question)?.nearby, question).toMatchObject([{ find: ["shop=bakery"] }]);
+});
+
+it("knows that only the user knows which hotel is theirs", () => {
+  const theirs = [
+    [
+      ["mein", "unser"],
+      ["Hotel", "Büro", "Campingplatz"],
+      ["in der Nähe von %sem", "bei %sem"],
+    ],
+    [
+      ["mein", "unser"],
+      ["Kita", "Zahnärztin"],
+      ["in der Nähe von %ser", "neben %ser"],
+    ],
+    [
+      ["my", "our"],
+      ["hotel", "gym", "dentist", "campsite"],
+      ["near %s", "close to %s"],
+    ],
+    [
+      ["mijn", "onze"],
+      ["hotel", "camping"],
+      ["bij %s", "in de buurt van %s"],
+    ],
+    [["mon", "notre"], ["hôtel", "camping"], ["près de %s"]],
+  ] as const;
+  for (const [whose, places, nears] of theirs)
+    for (const who of whose)
+      for (const place of places)
+        for (const near of nears) {
+          const own = `${near.replace("%s", who)} ${place}`;
+          const question = `Café ${own}`;
+          const { query, left } = parseRules(question, undefined, lexicon);
+          expect(query?.stops[0]?.nearby ?? [], question).toEqual([]);
+          const { where } = query ?? {};
+          const asks = where?.kind === "place" && where.text.endsWith(place);
+          expect(asks || left.length > 0, question).toBe(true);
+          // as an addition, too
+          const next = parseRules(own, query, lexicon);
+          expect(next.query?.stops[0]?.find, own).toEqual(["amenity=cafe"]);
+        }
+  expect(parseRules("Café auf dem Weg zu meinem Hotel", undefined, lexicon).query?.where).toEqual({
+    ...{ kind: "route", to: "meinem Hotel" },
+  });
+  // what is eaten there is nobody's place
+  for (const question of ["Wo gibt es mein Frühstück", "I need my coffee", "für mein Mittagessen"])
+    expect(sure(question), question).toBeDefined();
 });

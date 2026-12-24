@@ -283,13 +283,22 @@ const NOT_THE_PLACE =
 
 /** What was, will be, or is for some only is nothing that a guest finds there. */
 const NOT_NOW =
-  /(?<!\p{L})(ehemalig\p{L}*|vormalig\p{L}*|einstig\p{L}*|früher(e[rnms]?)?|eingestellt|vorübergehend|bis auf weiteres|geschlossen|nicht mehr|in planung|geplant|demnächst|in kürze|bald|coming soon|soon|former(ly)?|temporarily|(currently|permanently) closed|no longer|used to|binnenkort|voormalige?|tijdelijk|niet meer|bientôt|ancien(ne)?|temporairement|ne plus)(?!\p{L})/iu;
+  /(?<!\p{L})(ehemalig\p{L}*|vormalig\p{L}*|einstig\p{L}*|früher(e[rnms]?)?|eingestellt|vorübergehend|bis auf weiteres|geschlossen|nicht mehr|in planung|geplant|demnächst|in kürze|(?<!bis )bald|coming soon|soon|former(ly)?|temporarily|(currently|permanently) closed|no longer|used to|binnenkort|voormalige?|tijdelijk|niet meer|bientôt|ancien(ne)?|temporairement|ne plus)(?!\p{L})/iu;
+/** "Wir planen einen Biergarten", "Our beer garden will open in spring", "bis 2024 hatten wir": */
+const OTHER_TIMES =
+  /(?<!\p{L})(planen|plant|plans?|planned|planning|wir hatten|es gab|gab es|we had|there was|used to|will (open|be)|opens in|eröffnen|entsteht|hadden|komt er|nous avions|il y avait|ouvrira|(bis|until|till|tot|jusqu'en) (ende |anfang |mitte |\p{L}+ )?20\d\d)(?!\p{L})/iu;
+/** What a sentence says about another time than the day it was read (`year`). */
+const notNow = (s: string, year: number) =>
+  NOT_NOW.test(s) ||
+  OTHER_TIMES.test(s) ||
+  [...s.matchAll(/(?<!\d)20\d\d(?!\d)/g)].some(([y]) => Number(y) > year);
 const FOR_SOME =
   /(nur|ausschlie(ß|ss)lich|exklusiv|only|alleen|uniquement|réservé\p{L}*) (\S+ ){0,2}(für|for|voor|pour|aux?) (\S+ ){0,3}(haus|hotel|übernachtungs|pensions)?-?(gäste|guests|gasten|clients|mitglieder|members|bewohner)|(haus|hotel|pensions|übernachtungs|overnight|resident)[- ]?(gäste|guests|gasten)|(guests|members|residents) only/iu;
 
 /** `menu`: words that a dish's name brings along don't describe the place. */
 export function extractTraits(doc: Doc): Fact[] {
   const out = new Map<TraitId, Fact>();
+  const year = Number(doc.fetchedAt.slice(0, 4));
   // (an emoji's invisible second half and the colour of its skin)
   const all = sentences(doc.text.replace(/\uFE0F|\p{Emoji_Modifier}/gu, ""));
   for (const [i, s] of all.entries()) {
@@ -334,7 +343,7 @@ export function extractTraits(doc: Doc): Fact[] {
           // a form: "Hunde erlaubt: ☐ ja ☒ nein"
           form;
         m = no ? null : affirmed(rule.yes, s);
-        const apart = NOT_NOW.test(s) || FOR_SOME.test(s);
+        const apart = notNow(s, year) || FOR_SOME.test(s);
         if (m) value = QUESTION.test(s) || apart ? undefined : true;
         // "Dürfen Hunde mit?" – "Ja, …"
         else if (QUESTION.test(before) && before.length < 160 && (YES.test(s) || NO.test(s))) {

@@ -39,15 +39,27 @@ test("home, work, a name, a list and a note are found among the saved places", (
   const mother = saved("3", "Mother", { list: "Family" });
   const aunt = saved("4", "Seeblick 1", { list: "Family", note: "my aunt Ida lives here" });
   const all = [home, work, mother, aunt];
-  const ids = (text: string) => savedFor(text, all).map((p) => p.id);
+  const ids = (text: string) => savedFor(text, all).among.map((p) => p.id);
   expect(ids("nach Hause")).toEqual(["1"]);
   expect(ids("my office")).toEqual(["2"]);
   expect(ids("my mother")).toEqual(["3"]);
   expect(ids("my aunt")).toEqual(["4"]);
   expect(ids("family")).toEqual(["3", "4"]);
   // a town, not the note that happens to say so
-  expect(savedFor("Ulm", [saved("5", "Bakery", { note: "the best in Ulm" })])).toEqual([]);
+  expect(savedFor("Ulm", [saved("5", "Bakery", { note: "the best in Ulm" })]).among).toEqual([]);
   expect(ids("my dentist")).toEqual([]);
+  // the user's name for it, or only a word in it, which they are asked about
+  expect(savedFor("my mother", all).sure).toBe(true);
+  expect(savedFor("mir nach Hause", all)).toEqual({ among: [home], sure: true });
+  for (const [text, name] of [
+    ["my house", "Opera House"],
+    ["work", "Work of Bread"],
+    ["my hotel", "Hotel Adler"],
+  ] as const)
+    expect(savedFor(text, [saved("6", name)]), text).toMatchObject({
+      among: [{ id: "6" }],
+      sure: false,
+    });
 });
 
 const AREA: Bounds = [9.9, 48.3, 10.1, 48.5];

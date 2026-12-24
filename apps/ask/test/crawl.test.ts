@@ -61,6 +61,23 @@ describe("robots.txt", () => {
     expect(matches("/a.b", "/aXb")).toBe(false);
   });
 
+  it("knows a path and a bot however they are written", () => {
+    for (const written of ["/getränke", "/getr%c3%a4nke", "/getr%C3%A4nke", "/%67etr%C3%A4nke"]) {
+      const { allows } = parseRobots(`User-agent: *\nDisallow: ${written}`, "testreader");
+      expect(allows("/getr%C3%A4nke/wein"), written).toBe(false);
+      expect(allows("/speisen"), written).toBe(true);
+    }
+    for (const name of ["TestReader/1.0", "TestReader 2", "TESTREADER", "TestReader # us"])
+      expect(parseRobots(`User-agent: ${name}\nDisallow: /`, "testreader").allows("/"), name).toBe(
+        false,
+      );
+    for (const all of ["*", "/", "/*", "/**"])
+      expect(reservesMining(`User-agent: GPTBot\nDisallow: ${all}`), all).toBe(true);
+    // (a line of spaces took a time that grew with its square: this one took minutes)
+    const spaces = " ".repeat(400_000);
+    expect(parseRobots(`${spaces}x\nallow${spaces}`, "testreader").allows("/")).toBe(true);
+  });
+
   it("takes a ban on AI bots and Content-Signal as a no, a ban on training alone not", () => {
     expect(reservesMining("User-agent: GPTBot\nDisallow: /")).toBe(true);
     expect(reservesMining("User-agent: GPTBot\nDisallow: /admin")).toBe(false);
@@ -148,6 +165,13 @@ describe("html", () => {
     expect(p.text).toBe("Karte\nKäsespätzle 12,90 €\nSalat");
   });
 
+  it("reads an old page that doesn't say how it is written", () => {
+    expect(decode(Buffer.from("K\xe4sesp\xe4tzle", "latin1"), "text/html")).toBe("Käsespätzle");
+    // one broken letter is a broken letter
+    const text = Buffer.concat([Buffer.from("Käsespätzle, Öl "), Buffer.from([0xe4])]);
+    expect(decode(text, null)).toBe("Käsespätzle, Öl \uFFFD");
+  });
+
   it("drops invisible characters and reads the page's charset", () => {
     expect(tidy("ve\u200bg\u00adan \u{e0041} x")).toBe("vegan x");
     expect(decode(new Uint8Array([0x4b, 0xe4, 0x73, 0x65]), "text/html; charset=iso-8859-1")).toBe(
@@ -226,6 +250,42 @@ describe("a site", () => {
     });
     expect(site.outcome).toBe("platform");
     expect(asked.some((u) => u.includes("instagram"))).toBe(false);
+  });
+
+  it("reads no other company's page that this one leads to", async () => {
+    const { site, asked } = await crawl({
+      "https://gasthof.example/": page('<a href="/karte">Speisekarte</a>'),
+      "https://gasthof.example/karte": {
+        status: 302,
+        headers: { location: "https://other.example/menu" },
+      },
+      "https://other.example/menu": page("<p>Schnitzel 12,50</p>"),
+    });
+    expect(site.outcome).toBe("ok");
+    expect(site.docs.map((d) => d.url)).toEqual(["https://gasthof.example/"]);
+    expect(asked.filter((url) => url.includes("other.example"))).toEqual([]);
+    // but its own first page may have moved
+    const moved = await crawl({
+      "https://gasthof.example/": { status: 301, headers: { location: "https://neu.example/" } },
+      "https://neu.example/": page('<a href="/karte">Speisekarte</a>'),
+      "https://neu.example/karte": page("<p>Schnitzel 12,50</p>"),
+    });
+    expect(moved.site.docs).toHaveLength(2);
+  });
+
+  it("doesn't follow a site from one subdomain to the next for ever", async () => {
+    let n = 0;
+    const links = Array.from({ length: 30 }, (_, i) => `<a href="/karte${i}">Speisekarte</a>`);
+    const pages = new Proxy({} as Web, {
+      get: (_, url: string) => {
+        if (/robots|tdmrep/.test(url)) return undefined;
+        if (url === "https://gasthof.example/") return page(links.join(""));
+        return { status: 302, headers: { location: `https://a${n++}.gasthof.example/` } };
+      },
+    });
+    const { site, asked } = await crawl(pages);
+    expect(asked.length).toBeLessThanOrEqual(40);
+    expect(site.requests).toBe(asked.length);
   });
 
   it("ranks the menu before the contact page and leaves the rest", () => {

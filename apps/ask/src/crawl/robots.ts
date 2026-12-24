@@ -26,16 +26,19 @@ function groups(text: string): Group[] {
   let current: Group | undefined;
   let inAgents = false;
   for (const line of text.split(/\r\n?|\n/)) {
-    const m = /^\s*([a-z-]+)\s*:\s*(.*?)\s*(?:#.*)?$/i.exec(line);
-    if (!m) continue;
-    const key = (m[1] ?? "").toLowerCase();
-    const value = m[2] ?? "";
+    // (no RegExp: a line may be half a million spaces)
+    const [said = ""] = line.split("#", 1);
+    const colon = said.indexOf(":");
+    if (colon < 0) continue;
+    const key = said.slice(0, colon).trim().toLowerCase();
+    const value = said.slice(colon + 1).trim();
     if (key === "user-agent") {
       if (!inAgents || !current) {
         current = { agents: [], rules: [] };
         out.push(current);
       }
-      current.agents.push(value.toLowerCase());
+      // ("OpenWebMapBot/1.0" is us)
+      current.agents.push((value.split(/[/\s]/, 1)[0] ?? "").toLowerCase());
       inAgents = true;
       continue;
     }
@@ -43,7 +46,7 @@ function groups(text: string): Group[] {
     if (key === "allow" || key === "disallow") {
       inAgents = false;
       // an empty Disallow allows everything
-      if (value) current.rules.push({ allow: key === "allow", pattern: value });
+      if (value) current.rules.push({ allow: key === "allow", pattern: normal(value) });
     } else if (key === "crawl-delay") {
       inAgents = false;
       const s = Number(value);
@@ -51,6 +54,16 @@ function groups(text: string): Group[] {
     }
   }
   return out;
+}
+
+/** One way to write an address: "/getränke", "/getr%c3%a4nke" and "/getr%C3%A4nke" are the same. */
+function normal(path: string): string {
+  return path
+    .replace(/[^\x21-\x7e]+/gu, (s) => encodeURIComponent(s.replace(/\p{Surrogate}/gu, "\uFFFD")))
+    .replace(/%[0-9a-f]{2}/gi, (code) => {
+      const char = String.fromCharCode(Number.parseInt(code.slice(1), 16));
+      return /[\w.~-]/.test(char) ? char : code.toUpperCase();
+    });
 }
 
 /** `*` any characters, `$` the end; otherwise a prefix. No RegExp: the pattern is untrusted. */
@@ -79,7 +92,8 @@ export function parseRobots(text: string, bot: string): Robots {
   const rules = picked.flatMap((g) => g.rules);
   const delay = picked.find((g) => g.delayS !== undefined)?.delayS;
   // the longest pattern wins, Allow on a tie
-  const allows = (path: string) => {
+  const allows = (asked: string) => {
+    const path = normal(asked);
     let best = { length: -1, allow: true };
     for (const r of rules)
       if (matches(r.pattern, path)) {
@@ -107,8 +121,6 @@ export function reservesMining(text: string): boolean {
   const all = groups(text);
   return MINING_BOTS.some((bot) => {
     const own = all.filter((g) => g.agents.includes(bot));
-    return own.some((g) =>
-      g.rules.some((r) => !r.allow && (r.pattern === "/" || r.pattern === "/*")),
-    );
+    return own.some((g) => g.rules.some((r) => !r.allow && /^[/*]+$/.test(r.pattern)));
   });
 }

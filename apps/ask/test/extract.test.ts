@@ -96,11 +96,16 @@ describe("opening hours", () => {
       expect(hours(`Öffnungszeiten\nMo-So 10:00-22:00 ${but}`).hours, but).toMatch(
         /^Mo-Su 10:00-22/,
       );
-    for (const since of ["ab Januar 2026", "seit dem 1. Mai 2025", "from March 2026"])
-      expect(hours(`Neue Öffnungszeiten ${since}\nMo-So 10:00-22:00`), since).toEqual({
-        hours: "Mo-Su 10:00-22:00",
-      });
-    for (const later of ["ab Januar 2027", "ab April", "ab April 2026 bis Oktober"])
+    for (const since of [
+      ...["ab Januar 2026", "ab 1. Januar 2026", "seit dem 1. Mai 2025", "from March 2026"],
+      ...["ab 10. März 2026:", "gültig ab 1. März 2026", "Stand: Januar 2026"],
+    ])
+      for (const text of [`${since}\nMo-So 10:00-22:00`, `\nMo-So 10:00-22:00\n${since}`])
+        expect(hours(`Neue Öffnungszeiten ${text}`), text).toEqual({ hours: "Mo-Su 10:00-22:00" });
+    for (const later of [
+      ...["ab Januar 2027", "ab 1. März 2027", "ab April", "ab April 2026 bis Oktober"],
+      ...["ab Mai", "im Mai", "ab Mai 2027", "bis Ende Mai", "from May"],
+    ])
       expect(hours(`Neue Öffnungszeiten ${later}\nMo-So 10:00-22:00`), later).toEqual({});
   });
 
@@ -109,6 +114,62 @@ describe("opening hours", () => {
       expect(hours(`Öffnungszeiten\n${all} 10-22 Uhr\nDienstag Ruhetag`), all).toEqual({
         hours: "Mo 10:00-22:00; Tu off; We-Su 10:00-22:00",
       });
+  });
+
+  it("takes no hours if a day has two sorts of them, or half a day is closed", () => {
+    for (const table of ["Täglich 11-23 Uhr", "Mo-So 11:30-14 Uhr & 17-23 Uhr", "Di-So 11-22 Uhr"])
+      for (const but of [
+        ...[
+          "Sonntag Abend geschlossen",
+          "Samstag Mittag geschlossen",
+          "Mittwochnachmittag geschlossen",
+        ],
+        ...["Mittwoch Nachmittag geschlossen", "Sonntag 12-20 Uhr", "Sonntag bis 21 Uhr"],
+        ...["Fr. und Sa. bis 1 Uhr", "(Fr & Sa bis 24 Uhr)"],
+      ])
+        expect(hours(`Öffnungszeiten\n${table}\n${but}`), `${table} ${but}`).toEqual({});
+    // nor out of a second table on that page
+    expect(
+      hours(
+        "Öffnungszeiten\nTäglich 11-23 Uhr\nSonntag 12-20 Uhr\nDie Bar ist im Hof und hat für alle eine lange Theke.\nImpressum\nÖffnungszeiten\nTäglich 11-23 Uhr",
+      ),
+    ).toEqual({});
+    // but what is closed in between is said already, and another house has its own table
+    expect(hours("Öffnungszeiten\nMo-Fr 9-12 Uhr, nachmittags geschlossen")).toEqual({
+      hours: "Mo-Fr 09:00-12:00",
+    });
+    expect(
+      hours("Öffnungszeiten\nMo-Sa 16-24 Uhr\nWeinstube\nMontag\n16-20 Uhr\nDienstag\n17-20 Uhr"),
+    ).toEqual({ hours: "Mo-Sa 16:00-24:00" });
+    // and a kitchen's two tables are nobody's opening hours
+    expect(
+      hours("Küchenzeiten\nMo-Fr 8-11 Uhr\nDi-Fr 12-14 Uhr\nKüche Di-Fr 12-14 Uhr").hours,
+    ).toBe(undefined);
+  });
+
+  it("reads schema.org's hours however they are written", () => {
+    const ld = (o: object) =>
+      extractJsonLd(doc("", { jsonLd: [JSON.stringify(o)] })).map((f) => "value" in f && f.value);
+    expect(ld({ openingHours: ["Mo-Fr 11:30-14:00", "Mo-Fr 17:00-22:00"] })).toEqual([
+      "Mo-Fr 11:30-14:00,17:00-22:00",
+    ]);
+    const spec = (opens: string, closes: string) => ({
+      openingHoursSpecification: [{ dayOfWeek: "Monday", opens, closes }],
+    });
+    expect(ld(spec("11:00 AM", "9:00 PM"))).toEqual(["Mo 11:00-21:00"]);
+    expect(ld(spec("12:00 PM", "12:00 AM"))).toEqual(["Mo 12:00-24:00"]);
+    expect(ld(spec("T09:00:00", "18:00:00+01:00"))).toEqual(["Mo 09:00-18:00"]);
+    // twenty-two hours, times that are none
+    for (const [a, b] of [
+      ["11:00", "09:00"],
+      ["25:00", "27:00"],
+      ["11 Uhr", "20 Uhr"],
+      ["13:00 PM", "15:00 PM"],
+    ] as const)
+      expect(ld(spec(a, b)), a).toEqual([]);
+    // (more than fits into one call)
+    const many = Object.fromEntries(Array.from({ length: 200_000 }, (_, i) => [`k${i}`, {}]));
+    expect(ld(many)).toEqual([]);
   });
 
   it("knows which half of the day an hour is in, or takes none", () => {
@@ -141,7 +202,7 @@ describe("opening hours", () => {
     const days = ["Tuesday", "https://schema.org/Wednesday"];
     expect(
       ld({ openingHoursSpecification: { dayOfWeek: days, opens: "17:00", closes: "00:00" } }),
-    ).toEqual(["Tu 17:00-24:00; We 17:00-24:00"]);
+    ).toEqual(["Tu-We 17:00-24:00"]);
     expect(ld({ openingHours: ["Mo-Fr 09:00-18:00", "Sa 09:00-14:00"] })).toEqual([
       "Mo-Fr 09:00-18:00; Sa 09:00-14:00",
     ]);
@@ -258,6 +319,11 @@ describe("traits", () => {
         `${thing} nur für Hausgäste`,
         `${thing} (ausschließlich für unsere Hotelgäste)`,
         `${thing} only for hotel guests`,
+        `Wir planen für 2027 einen ${thing}`,
+        `Our ${thing} will open in spring 2027`,
+        `${thing} ab Frühjahr 2027`,
+        `Wir hatten bis 2024 einen ${thing}`,
+        `Bis 2020 gab es ${thing}`,
       ])
         expect(Object.values(traits(text)), text).not.toContain(true);
     }

@@ -4,7 +4,7 @@ import { normalize } from "../search/intent.ts";
 /** What "home" or "my mother" means: looked up among the places saved on this device. Pure. */
 
 const HOME =
-  /^(home|house|zuhause|hause|haus|daheim|heim|thuis|huis|maison|domicile|moi|ev|eve|evim|evime|البيت|المنزل|بيتي|منزلي)$/u;
+  /^(home|house|zuhause|hause|haus|daheim|heim|thuis|huis|maison|domicile|moi|mir|uns|ev|eve|evim|evime|البيت|المنزل|بيتي|منزلي)$/u;
 const WORK =
   /^(work|office|job|arbeit|buro|werk|kantoor|travail|bureau|boulot|is|ise|isim|isyeri|ofis|ofisim|العمل|عملي|المكتب|مكتبي)$/u;
 /** Whose it is: the words after it are no place's name. */
@@ -14,7 +14,7 @@ const MINE =
 const PERSON =
   /^(mom|mum|dad|grandma|grandpa|granny|mama|mami|mutti|papa|papi|vati|oma|opa|omi|opi|maman|mamie|papy|papi|annem(e)?|babam(a)?|anneannem|babaannem|dedem|kardesim|ablam|abim|امي|أمي|والدتي|أبي|ابي|والدي|أختي|اختي|أخي|اخي|جدتي|جدي)$/u;
 const BEFORE =
-  /^(the|to|at|from|near|zu|zum|zur|nach|bei|beim|von|der|die|das|den|dem|naar|bij|van|de|het|a|au|chez|la|le|les|l|du|إلى|الى|عند|من)$/u;
+  /^(mir|uns|the|to|at|from|near|zu|zum|zur|nach|bei|beim|von|der|die|das|den|dem|naar|bij|van|de|het|a|au|chez|la|le|les|l|du|إلى|الى|عند|من)$/u;
 
 /** (composed again: the lists above are, and "أ" comes apart) */
 const plain = (text: string) => normalize(text).normalize("NFC");
@@ -45,15 +45,20 @@ const hasWords = (text: string | undefined, words: string) =>
  * The saved places the words can mean: home and work, else places of that name, else a list of
  * that name, else, for the user's own words, those with the words in name, list or note ("my
  * mother": "Mother's flat"). Not that last one for a name like "Ulm", which is a town.
+ * `sure`: it is the user's name for the place, not only a word in it ("my house": "Opera House").
  */
-export function savedFor(text: string, saved: SavedPlace[]): SavedPlace[] {
+export function savedFor(
+  text: string,
+  saved: SavedPlace[],
+): { among: SavedPlace[]; sure: boolean } {
   const { words, own } = ownWords(text);
   const label = HOME.test(words) ? "home" : WORK.test(words) ? "work" : undefined;
   const labelled = label ? saved.filter((p) => p.label === label) : [];
-  if (labelled.length) return labelled;
+  if (labelled.length) return { among: labelled, sure: true };
   const named = saved.filter((p) => sameName(p.name, text) || sameName(p.name, words));
-  if (named.length) return named;
+  if (named.length) return { among: named, sure: true };
   const listed = saved.filter((p) => p.list && (sameName(p.list, text) || sameName(p.list, words)));
-  if (listed.length || !own) return listed;
-  return saved.filter((p) => [p.name, p.list, p.note].some((own) => hasWords(own, words)));
+  if (listed.length || !own) return { among: listed, sure: true };
+  const among = saved.filter((p) => [p.name, p.list, p.note].some((own) => hasWords(own, words)));
+  return { among, sure: false };
 }

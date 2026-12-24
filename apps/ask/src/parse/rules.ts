@@ -452,6 +452,11 @@ function nameLength(parts: Piece[]): number {
       named = true;
       continue;
     }
+    // "my hotel"
+    if (j > 0 && MINE.test(front?.text ?? "") && has(q, "kind")) {
+      named = true;
+      continue;
+    }
     if (speaks(q) || has(q, "ideally") || has(q, "between")) return j;
     const word = q.words[0] as Token;
     const after = parts[j + 1];
@@ -507,6 +512,15 @@ const isTown = (q: Piece | undefined, next?: Piece) =>
 
 /** "am See", "an einem Spielplatz", "at the beach": beside it, if it is outside. */
 const ON = /^(am|an|an dem|an der|by the|at the|at|by|aan)$/;
+/** "Kaffee beim Bäcker", "coffee at a bakery": there, and not near it. */
+const THERE = /^(bei|beim|bij|at|in|im|ins|chez|dans|à|a|au)( (der|dem|den|het|de|the|la))?$/;
+/** Kinds of places by what one gets there: "Kaffee", "Eis", "Mittagessen". */
+const GOODS =
+  /^(kaffee|coffee|koffie|eis|ice cream|ijs|ijsje|glace|brotchen|brot|bread|brood|broodjes|pain|food|lunch|dinner|diner|dejeuner|manger|eat|to eat|eten|.*(essen|to eat|trinken|eten))$/;
+/** A meal of its own, that not everybody has who sells food. */
+const MEAL = /mittag|abend|lunch|dinner|diner|d[eé]jeuner/i;
+/** "my hotel", "unserer Kita": one of them, and only the user knows which. */
+const MINE = /^(my|our|mein(e[mnrs]?)?|unser(e[mnrs]?)?|mijn|onze?|mon|ma|mes|notre|nos)$/;
 const bareLoc = (p: Piece) =>
   /^(in|near|nahe|bei|around|à|rond|bij|dans|vlakbij)$/i.test(rawOf([p]));
 
@@ -773,6 +787,8 @@ function readStop(
     nearHas = to === target;
     return to;
   };
+  /** What was read as a kind of place, if it is something one gets there. */
+  let goods: string | undefined;
   /** The question before was about something to eat, wherever. */
   const ate = before.join() === W.EATING.join();
   /** "ideally" holds for what follows, up to here. */
@@ -835,6 +851,23 @@ function readStop(
           }
         : undefined;
       i = not.to;
+      continue;
+    }
+    // "near my hotel": the user's own words for a place, as "my mother" is
+    const mine = (() => {
+      const j = MINE.test(word) ? i : kindNext === undefined ? -1 : kindNext - 1;
+      const owned = parts[j + 1];
+      if (j < i || !MINE.test(parts[j]?.words.map((t) => t.text).join(" ") ?? "")) return undefined;
+      const what = owned?.words.map((t) => t.text).join(" ") ?? "";
+      return (has(owned, "kind") && !GOODS.test(what)) || has(owned, "cuisine") ? j : undefined;
+    })();
+    if (mine !== undefined && (mine === i || has(p, "beside") || has(p, "loc") || ON.test(word))) {
+      const near = mine > i && !WITH.test(word);
+      const text = rawOf(parts.slice(near ? mine : i, mine + 2));
+      if (near && (!where.is || where.is.kind === "me")) where.is = { kind: "place", text };
+      else left.push(text);
+      ease = undefined;
+      i = mine + 1;
       continue;
     }
     const more = has(p, "closer") ? "closer" : has(p, "cheaper") ? "cheaper" : undefined;
@@ -908,12 +941,30 @@ function readStop(
     const said =
       !!stop.cuisine || !!stop.dish || stop.traits.some((t) => EATEN.has(t.id)) || (goesOn && ate);
     // "Frühstück beim Bäcker" is at the baker's, not near one
-    const at =
-      /^(bei|beim|bij)( |$)/.test(word) &&
-      !stop.find.length &&
-      said &&
-      !!close &&
-      (cooks(close) || close.some((f) => STAYS.test(f)));
+    // (but "beim Museum" is near it)
+    const house = !!close && (cooks(close) || close.some((f) => STAYS.test(f)));
+    const by = /^(bei|beim|bij)( |$)/.test(word);
+    const at = by && house && said && !stop.find.length;
+    if (
+      goods &&
+      close &&
+      // ("Mittagessen in Essen")
+      !(bareLoc(p) && isTown(parts[kindNext ?? i], parts[(kindNext ?? i) + 1])) &&
+      THERE.test(word) &&
+      (house || !(by || close.every((f) => OUTSIDE.test(f))))
+    ) {
+      const both = stop.find.filter((f) => close.includes(f));
+      const eats = stop.find.join() === W.EATING.join();
+      const has = MEAL.test(goods)
+        ? close.every((f) => W.EATING.includes(f))
+        : cooks(close) || close.every((f) => FOODISH.has(f));
+      // ("Kaffee im Museum": whether it has any, no query can say)
+      if (!both.length && !(eats && has)) left.push(goods);
+      stop.find = both.length ? both : close;
+      goods = undefined;
+      i = kindNext as number;
+      continue;
+    }
     // two things close to each other: "playground near a café", "Café mit Spielplatz"
     const beside =
       (has(p, "beside") && !at) ||
@@ -1040,6 +1091,7 @@ function readStop(
     const [either, both] = [join?.by === "or", join?.by === "and"];
     if (kind && !stop.find.length) {
       stop.find = kind.find;
+      if (GOODS.test(word)) goods = rawOf([p]);
       const eats = stop.cuisine || stop.dish;
       const fare = stop.traits.find((t) => EATEN.has(t.id));
       // "Frühstück, Museum", "vegan im Park": but "veganer Supermarkt", "Kuchen im Museum"
@@ -1697,8 +1749,16 @@ function isToo(all: Piece[]): boolean {
 }
 
 /** "ohne Hunde", "mit Spielplatz": nobody begins with that. (But "mit Kindern ins Museum".) */
-function addsOn(all: Piece[]): boolean {
-  if (isToo(all)) return true;
+function addsOn(pieces: Piece[]): boolean {
+  if (isToo(pieces)) return true;
+  // "am liebsten am See", "something by the lake": the small words in front say nothing
+  const begins = pieces.findIndex(
+    (p) =>
+      ["not", "beside", "loc"].some((is) => has(p, is as "loc")) ||
+      speaks(p) ||
+      ON.test(p.words.map((w) => w.text).join(" ")),
+  );
+  const all = pieces.slice(Math.max(0, begins));
   if (has(all[0], "not")) return true;
   const what = all.some((p) => has(p, "kind") || has(p, "cuisine"));
   if (!what && WITH.test(all[0]?.words[0]?.text ?? "")) return true;

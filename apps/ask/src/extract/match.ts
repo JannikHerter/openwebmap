@@ -120,6 +120,15 @@ export function trust(
   return postcodes(all).size > 6 ? "chain" : "own";
 }
 
+/** An address with its letters; one in an old encoding ("%E4") stays as it is. */
+const readable = (url: string) => {
+  try {
+    return decodeURIComponent(url);
+  } catch {
+    return url;
+  }
+};
+
 /** Whether a page of a trusted site speaks of this place. */
 export function speaksOf(place: Place, doc: Doc, level: Trust): boolean {
   if (level === "no") return false;
@@ -127,7 +136,7 @@ export function speaksOf(place: Place, doc: Doc, level: Trust): boolean {
   const s = signs(place, text);
   if (s.street || s.phone) return true;
   const city = fold(place.tags["addr:city"] ?? "");
-  const address = fold(decodeURIComponent(doc.url.replace(/%(?![0-9a-f]{2})/gi, "")));
+  const address = fold(readable(doc.url));
   const inUrl =
     city.length > 2 &&
     new RegExp(`(^|[^a-z])${city.replace(/[^a-z]+/g, "\\W?")}([^a-z]|$)`).test(address);

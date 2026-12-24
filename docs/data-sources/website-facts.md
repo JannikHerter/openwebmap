@@ -44,7 +44,8 @@ why a contradiction is shown as "unknown" instead of picking one.
   (`/uploads/2023/05/karte.pdf`): no prices.
 - Only a table for every week counts. A season ("April bis Oktober"), a rhythm ("jeden 1. Sonntag im Monat"), an exception
   ("täglich außer Montag") or an unclear half of the day ("9 to 5") means no hours: we'd rather know less than say "open" at a
-  closed door. "Täglich 10–22 Uhr" and "Dienstag Ruhetag" below it are read together. What a page keeps elsewhere (a picture,
+  closed door. "Täglich 10–22 Uhr" and "Dienstag Ruhetag" below it are read together; "Sonntag 12–20 Uhr" below it is unclear,
+  and then the whole page gives no hours. What a page keeps elsewhere (a picture,
   a notice about next week) we can't see.
 - What is gone, planned or for hotel guests only ("ehemaliger Biergarten", "nur für Hausgäste") is no trait.
 - "Vegan" needs the dish's own words. By the heading above it, half of 477 dishes were wrong.

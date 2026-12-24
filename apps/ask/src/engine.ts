@@ -340,27 +340,29 @@ function checkPrice(place: Known, price: AskPrice, stop: AskStop, now: Date): Sa
 }
 
 /** How places without a `cuisine` tag tend to be named. */
-const CUISINE_NAMES: Record<string, RegExp> = {
-  pizza: /pizz/i,
-  italian: /pizz|trattoria|osteria|ristorante/i,
-  chinese: /\bchina/i,
-  // (not "Sacramento")
-  japanese: /sushi|\bramen/i,
-  sushi: /sushi/i,
-  // (a "Curry" often is a sausage)
-  indian: /\bindia|tandoori|masala/i,
-  thai: /\bthai/i,
-  vietnamese: /vietnam|\bpho\b/i,
-  kebab: /kebab|kebap|d[öo]ner/i,
-  // (a "Taverna" may be Italian, and a Dutch "Bodega" is a bar)
-  greek: /gyros|souvlaki|\bgriech|\bgreek/i,
-  mexican: /\btacos?\b|burrito|mexi/i,
-  // (not "Freiburger" or "Bürger", nor what belongs to Hamburg)
-  burger: /(?<!\p{L})burger/iu,
-  asian: /\basia|\bwok\b/i,
-  spanish: /tapas/i,
-  ice_cream: /\beis(diele|caf|salon|\b)|gelat/i,
-};
+const CUISINE_NAMES = new Map<string, RegExp>(
+  Object.entries({
+    pizza: /pizz/i,
+    italian: /pizz|trattoria|osteria|ristorante/i,
+    chinese: /\bchina/i,
+    // (not "Sacramento")
+    japanese: /sushi|\bramen/i,
+    sushi: /sushi/i,
+    // (a "Curry" often is a sausage)
+    indian: /\bindia|tandoori|masala/i,
+    thai: /\bthai/i,
+    vietnamese: /vietnam|\bpho\b/i,
+    kebab: /kebab|kebap|d[öo]ner/i,
+    // (a "Taverna" may be Italian, and a Dutch "Bodega" is a bar)
+    greek: /gyros|souvlaki|\bgriech|\bgreek/i,
+    mexican: /\btacos?\b|burrito|mexi/i,
+    // (not "Freiburger" or "Bürger", nor what belongs to Hamburg)
+    burger: /(?<!\p{L})burger/iu,
+    asian: /\basia|\bwok\b/i,
+    spanish: /tapas/i,
+    ice_cream: /\beis(diele|caf|salon|\b)|gelat/i,
+  }),
+);
 
 const table = (lines: string[]) =>
   new Map(
@@ -422,7 +424,7 @@ function checkCuisine(place: Place, cuisine: string[]): Says {
     !!PART_OF.get(w)?.has(c);
   if (has.some((c) => cuisine.some((w) => is(c, w))))
     return { verdict: "yes", evidence: fromTag(place, `cuisine=${place.tags.cuisine}`) };
-  if (cuisine.some((c) => CUISINE_NAMES[c]?.test(place.tags.name ?? "")))
+  if (cuisine.some((c) => CUISINE_NAMES.get(c)?.test(place.tags.name ?? "")))
     return { verdict: "yes", evidence: fromTag(place, `name=${place.tags.name}`) };
   // ("asian" may be Chinese, or not)
   const may = (c: string) =>

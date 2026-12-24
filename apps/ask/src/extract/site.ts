@@ -68,11 +68,13 @@ export function readSite(
   for (const type of ["hours", "kitchen"] as const) {
     const [first] = hours[type];
     // two pages with different hours: one is old, and we can't tell which
-    if (
-      first &&
-      hours[type].every((f) => "value" in f && f.value === (first as { value: unknown }).value)
-    )
-      facts.set(type, first);
+    // ("Su off" and not a word about Sundays aren't different)
+    const open = (f: Fact) =>
+      String("value" in f && f.value)
+        .split("; ")
+        .filter((rule) => !rule.endsWith(" off"))
+        .join();
+    if (first && hours[type].every((f) => open(f) === open(first))) facts.set(type, first);
   }
   return { facts: [...facts.values()], dishes: [...dishes.values()].slice(0, 400), pages };
 }

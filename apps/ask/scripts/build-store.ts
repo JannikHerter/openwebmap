@@ -8,7 +8,7 @@
  */
 import { createReadStream, existsSync, renameSync, rmSync } from "node:fs";
 import { distanceLonLatM } from "@openwebmap/shared/geo";
-import { geoJsonSeq } from "../../../scripts/data/lines.ts";
+import { geoJsonSeq, lines as textLines } from "../../../scripts/data/lines.ts";
 import type { Site } from "../src/crawl/site.ts";
 import { dishWords, everyday, mentions, type Spread } from "../src/extract/mentions.ts";
 import { type PageReading, verified } from "../src/extract/model.ts";
@@ -104,19 +104,36 @@ const readPage: ReadPage = (doc) => {
 };
 const read = new Map<string, Read>();
 let slow = 0;
-for await (const site of lines<Site>(crawlFile)) {
+/** Lines that a crawl which was cut off left, and sites our code stumbles over: one site less. */
+let broken = 0;
+for await (const line of textLines(createReadStream(crawlFile))) {
+  if (!line.trim()) continue;
+  let site: Site;
+  try {
+    site = JSON.parse(line) as Site;
+  } catch {
+    broken++;
+    continue;
+  }
   const linked = bySite.get(site.start) ?? [];
   if (site.outcome !== "ok") continue;
   for (const p of linked) {
-    const got = withinMs(5000, () =>
-      readSite(
-        p,
-        site.docs,
-        linked.filter((o) => o !== p),
-        townOf(p),
-        readPage,
-      ),
-    );
+    let got: Read | undefined;
+    try {
+      got = withinMs(5000, () =>
+        readSite(
+          p,
+          site.docs,
+          linked.filter((o) => o !== p),
+          townOf(p),
+          readPage,
+        ),
+      );
+    } catch (e) {
+      console.error(`${site.start}: ${e}`);
+      broken++;
+      continue;
+    }
     if (got) read.set(p.id, got);
     else slow++;
   }
@@ -155,7 +172,7 @@ store.transaction(() => {
   for (const b of brandsOf(places)) store.addBrand(b);
 });
 console.log(
-  JSON.stringify({ osm: osm.length, overture: overture.length, ...store.counts(), slow }),
+  JSON.stringify({ osm: osm.length, overture: overture.length, ...store.counts(), slow, broken }),
 );
 store.close();
 // (a service that has the old file open keeps it)

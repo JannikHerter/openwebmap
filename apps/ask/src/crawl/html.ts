@@ -129,8 +129,15 @@ export function decode(body: Uint8Array, contentType: string | null): string {
   const head = new TextDecoder("latin1").decode(body.subarray(0, 2048));
   const name =
     /charset=["']?([\w-]+)/i.exec(contentType ?? "")?.[1] ??
-    /<meta[^>]+charset=["']?([\w-]+)/i.exec(head)?.[1] ??
-    "utf-8";
+    /<meta[^>]+charset=["']?([\w-]+)/i.exec(head)?.[1];
+  if (!name) {
+    const text = new TextDecoder().decode(body);
+    const count = (what: RegExp) => text.match(what)?.length ?? 0;
+    // an old page that doesn't say how it is written (one broken letter makes it none)
+    return count(/\uFFFD/g) > count(/[\u0080-\uFFFC]/g)
+      ? new TextDecoder("windows-1252").decode(body)
+      : text;
+  }
   try {
     return new TextDecoder(name).decode(body);
   } catch {
