@@ -80,8 +80,8 @@ at 106 instead of 122. For roads with a limit above 50 km/h the patch takes
 - Below tertiary roads the average stays: a lane's 100 is only the general limit of the countryside.
 - Trucks never get more than the average (as the edge's truck speed), nor more than a tagged `maxspeed:hgv`: only
   cars were measured.
-- Ramps have a rule of their own: `speed = √(limit · average)`, with at most 100 km/h as the limit. The average of a
-  ramp is further off than that of a road (39 km/h where cars drive 62), and a limit above 100 makes nobody drive a bend faster.
+- Ramps have a rule of their own: `speed = √(limit · average)`, with at most 100 km/h as the limit. The average is
+  further off there than on roads (primary roads' ramps: 39 km/h where cars drive 62), and a limit above 100 makes nobody drive a bend faster.
   Turn lanes at junctions keep the average.
 - Roundabouts, driveways and rough surfaces keep their own values.
 - Roads without a tagged limit keep the average. Two equal roads can so differ by a third or more in speed because
@@ -113,18 +113,20 @@ It changes routes, not only times. Between the same two graphs 35 of 291 car tri
 shared). Over all trips the planned time is 3 to 7 % shorter in the median, by distance. Bikes read a road's speed as stress: 4 of 110 rides changed, with as many
 kilometres on main roads without a bike lane as before. Trucks: 1 of 105.
 
-The ramps' rule was fitted on 920 Dutch ramps (24 December 2026, noon). Checked with two more graphs from the same map data, with
+The ramps' rule was fitted on 883 Dutch ramps (24 December 2026, noon). Checked with two more graphs from the same map data, with
 and without it, against NDW's times of the same day, 13:19; both on quiet roads:
 
 | Dutch ramps | Stretches | Time off, before | After | More than 25 % off |
 |---|---:|---:|---:|---:|
 | Measured by cars' positions, all | 793 | +24 % | +5 % | 52 % → 22 % |
 | of these in Zeeland, Groningen, Gelderland (not in the fit) | 95 | +32 % | +6 % | 56 % → 26 % |
-| of these with traffic lights | 98 | +20 % | −18 % | 54 % → 39 % |
+| of these with traffic lights | 126 | +22 % | −13 % | 57 % → 37 % |
 | Loops in the road | 129 | +13 % | +7 % | 29 % → 15 % |
 
-None of 28 groups of all 15,870 stretches got worse, but the camera stretches (17) are too few to tell. Ramps that end at traffic lights are now
-planned too fast, though closer than before: the wait isn't in the graph. 13 of 387 car trips take another way, and the
+Two kinds got worse, both on motorways, where we were already too fast: ramps with a limit of 130 (25 stretches, 14 % too fast → 22 %)
+and ramps with traffic lights (21 stretches, 20 % → 26 %). The wait at lights isn't in the graph. German ramps tagged
+`maxspeed=none` may do the same: not measured. Of the tool's 28 groups (by source, class and limit, ramps and roads together) none got
+worse, but the camera stretches (17) are too few to tell. 13 of 387 car trips take another way, and the
 planned time is 1 to 3 % shorter in the median, by distance. No bike (110) or truck (105) trip does.
 
 The table's speeds are those of a quiet day. The rush hour is live traffic's job.
