@@ -204,7 +204,7 @@ PY
       log "requests for $set: those of an earlier run"
     else
       "${load[@]}" build --countries "$set" --time "$departure" --without "${without[*]}" --out "$out/$name.json" \
-        --tile-file data/tiles/basemap.pmtiles
+        --tile-file data/tiles/basemap.pmtiles --trips "${TRIPS:-400}"
     fi
   done
   for set in "${sets[@]}"; do
