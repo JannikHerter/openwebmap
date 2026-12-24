@@ -78,10 +78,13 @@ archive's other tiles (`packages/shared/src/coarser-tile.ts`). All of them can s
 
 - **The web app must be deployed before the first such archive.** Versions before this say "The map can't be loaded right now" at zoom 17.
   Released Android apps are fine.
-- **The coarser tile has to be there.** Leave out a tile only with an ancestor up to 10 zooms above it that is a real one.
+- **The coarser tile has to be there.** Leave out a tile only with a real one above it, and keep the basemap whole up to zoom 10 at least:
+  an area saved offline reaches 5 zooms up from the view, at most from zoom 15.
+- **Contour lines** end a tile before the edge on the web: each tile needs its eight neighbours.
 - What reads tiles itself (search in saved maps, contours, height profiles, the link preview's image) takes a left-out
   tile for none.
-- Android's 3D view reads tiles in a WebView and has rules of its own (`TerrainClient`): 404 for a left-out tile, zero bytes for a missing one.
+- Android's 3D view reads tiles in a WebView and has an answer of its own (`TerrainTiles.answer`): 404 for a left-out tile, zero bytes
+  for a missing one and for one that couldn't be read.
 
 ## POIs
 

@@ -12,7 +12,6 @@ import androidx.core.net.toUri
 import kotlinx.coroutines.runBlocking
 import okhttp3.Request
 import org.openwebmap.app.AppContainer
-import org.openwebmap.app.core.geo.COARSER_TILE
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.model.MapLayers
 import org.openwebmap.app.core.shields.shieldCountriesAround
@@ -111,12 +110,8 @@ internal class TerrainClient(
             val h = archives.header(name) ?: return@runBlocking missing()
             json("""{"tiles":["$STYLE_ORIGIN/tiles/$name/{z}/{x}/{y}"],"minzoom":${h.minZoom},"maxzoom":${h.maxZoom},"sparse":true}""")
         } else {
-            // A `sparse` source enlarges the coarser tile for a 404: right for one that was left out,
-            // while a place without a tile, such as the open sea, stays empty.
             val terrain = name == "terrain.pmtiles"
-            val bytes = archives.tile(name, z.toInt(), x.toInt(), y.toInt())
-                ?: if (terrain) return@runBlocking missing() else ByteArray(0)
-            if (bytes.contentEquals(COARSER_TILE)) return@runBlocking missing()
+            val bytes = archives.answer(name, z.toInt(), x.toInt(), y.toInt(), terrain) ?: return@runBlocking missing()
             val type = if (terrain) "image/webp" else "application/x-protobuf"
             WebResourceResponse(type, null, bytes.inputStream())
         }
