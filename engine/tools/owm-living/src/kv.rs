@@ -204,11 +204,11 @@ impl Kv {
         if let Some(changed) = self.changed.get(&key) {
             return Ok(changed.clone());
         }
-        self.get_committed(key)
+        self.get_written(key)
     }
 
-    /// The block as of the last commit.
-    pub fn get_committed(&self, key: Key) -> io::Result<Option<Arc<[u8]>>> {
+    /// The block as it is in the packs, also in those written since the last commit.
+    fn get_written(&self, key: Key) -> io::Result<Option<Arc<[u8]>>> {
         for pack in self.packs.iter().rev() {
             if let Some(place) = pack.find(key) {
                 return if place.len == 0 { Ok(None) } else { Ok(Some(pack.read(place)?.into())) };
@@ -221,7 +221,7 @@ impl Kv {
     pub fn put(&mut self, key: Key, data: Vec<u8>) -> io::Result<()> {
         let data: Option<Arc<[u8]>> = if data.is_empty() { None } else { Some(data.into()) };
         let size = data.as_ref().map_or(0, |data| data.len());
-        let old = if self.get_committed(key)? == data {
+        let old = if self.get_written(key)? == data {
             self.changed.remove(&key)
         } else {
             self.waiting += size;
