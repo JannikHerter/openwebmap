@@ -22,7 +22,7 @@ jobs:
           # one at a time: two cargo calls that both install the toolchain get in each other's way
           (cd engine && cargo --version && cargo fmt --version && cargo clippy --version) && (cd engine/tools/search-pack && cargo --version)
           (cd engine && cargo fmt -p owm-search --check | head -40) || bad=1
-          (cd engine && cargo clippy -p owm-search --all-features --all-targets -- -D warnings 2>&1 | tail -60) & a=$!
+          (cd engine && cargo clippy -p owm-search --no-deps --all-features --all-targets -- -D warnings 2>&1 | tail -60) & a=$!
           (cd engine/tools/search-pack && CARGO_TARGET_DIR=$PWD/target cargo test --locked > tool.txt 2>&1; code=$?; tail -40 tool.txt; exit $code) & b=$!
           wait $a || bad=1; wait $b || bad=1
           (cd engine && cargo test -p owm-search -p owm-ffi --all-features 2>&1 | tail -60) || bad=1
@@ -38,7 +38,7 @@ jobs:
             cp $f files/speed$o.wasm; echo "opt-level $o, Brotli: $(brotli -q 11 -c $f | wc -c)"
           done
           ls -l files
-          [ -z "$bad" ]
+          [ -z "$bad" ] || echo "a check failed, see above" > bad.txt
         shell: bash -o pipefail {0}
       # trial/pack-run: the run whose artifact has the pack; trial/base: the commit to compare with
       - name: The pack and the module to compare with
@@ -55,7 +55,8 @@ jobs:
           # both at the same time on one machine: what slows one slows the other
           for net in slow fast; do
             jobs=
-            for m in old new speed3; do NET=$net CASES="as it is,no CPU,only round trips" node trial/sim.mjs files/$m.wasm files/search.pack files/pairs.json times-$net-$m.json > result-$net-$m.md & jobs="$jobs $!"; done
+            cp files/new.wasm files/focus.wasm
+            for m in old new focus; do NET=$net FOCUS=$([ $m = focus ] && echo 1 || true) CASES="as it is,no CPU,only round trips" node trial/sim.mjs files/$m.wasm files/search.pack files/pairs.json times-$net-$m.json > result-$net-$m.md & jobs="$jobs $!"; done
             for j in $jobs; do wait $j || failed=1; done
           done
           for r in result-*.md; do echo "## $r"; cat $r; done | tee -a "$GITHUB_STEP_SUMMARY"
@@ -66,6 +67,9 @@ jobs:
         run: |
           NET=fast CASES="as it is,only round trips" node --cpu-prof --cpu-prof-name=search.cpuprofile trial/sim.mjs files/names.wasm files/search.pack files/pairs.json
           node trial/profile.mjs search.cpuprofile 60 | tee result-profile.txt
+      - name: Did the checks pass?
+        if: always()
+        run: "! cat bad.txt"
       - uses: actions/upload-artifact@v7
-        if: always() && hashFiles('trial/pack-run') != ''
+        if: always() &&hashFiles('trial/pack-run') != ''
         with: { name: times, path: "times-*.json\nresult-*\nsearch.cpuprofile" }

@@ -289,3 +289,36 @@ Made typos in 763 holdout addresses: right house in the first five 0.3 -> 89.5 %
 - `/reverse` with a limit above 1 gives a named place with a house number twice (the place, and its house): being fixed in the reader. **The 600 comparisons with the server all had limit=1.** Due: the same with a
   limit of 5 to 10, on the Benelux pack (runner), then the 7 countries.
 - Known, for later, new packs only: of a street the pack has at most 64 points for `/reverse`, the server all (to count: streets with more, and the size); `osm_tag=highway:bus_stop` finds nothing (no app asks that).
+
+## Reader and writer are pull requests (24 December, 23:30)
+
+| | Base | Head | |
+|---|---|---|---|
+| #901 formats | `t3/search-two-indexes` (#884) | 1c7bf2430 | CI green, approved |
+| #905 reader | `t3/search-pack-formats` | 8a855b006 | CI green, approved after 5 rounds |
+| #906 writer | `t3/search-pack-reader` | 3b7f5e934 | CI green, approved after 2 rounds |
+
+Reviews by sub-agents, a fresh one each round; e45ec2ea9 (three small notes of the last round, only `tools/search-pack`) wasn't reviewed. Work branch `t3/moonshot-engine` e45ec2ea9: format 4, ranking unchanged,
+190,056 B with Brotli. The cut without cargo: `work/engine/search/cut-no-cargo.sh` (`CUT=<clean worktree>`, needs the two `store-limits` patches beside it, pushes nothing).
+
+Still to compare on a large pack: 6a30977fe (layer without a tag), df3494e9b (countries' names), 8f77bf0c7 with eb3983949 (rare street words, **build the "with" pack from eb3983949 or later**), `/reverse` with a limit above 1.
+Nothing after 6805dc516 was compared with `all4.pack`; `many.jsonl` and `number-begin.jsonl` not at all.
+
+Known differences from the server, left: `candidates` may say "these are all" too early (street plus town); 64 points of a street for `/reverse`; `osm_tag` finds only the listed kinds (no `highway:`, `office`); a country's
+name counts as very rare; a rare layer beyond the nearest 16,384 places isn't found; the first word of an address isn't found by its beginning; about 1 m of rounding at the edge of the nearest places.
+Earlier traffic numbers counted the root twice: 56 kB and one request too many where "nothing loaded" was the start.
+`ci.yml` doesn't cover `engine/tools` and runs no clippy there: a change can break the writer unseen. A small job for it is worth it.
+
+## Less computing (24 December, 23:23, run 51676197275)
+
+`t3/search-shared-blocks` ("shelf": blocks taken apart are kept for all questions of a search and the next letters) against without it, both at once on one runner, same model and pack as "Taken apart". 360 last answers compared, 0 differ.
+
+| ms, middle / 95 % | fast, 1st search: last letter | each letter | fast, 2nd: last | each | slow, 1st: last | each | slow, 2nd: last | each |
+|---|---|---|---|---|---|---|---|---|
+| without | 384 / 896 | 245 / 1560 | 381 / 1200 | 282 / 2102 | 968 / 3537 | 1410 / 5649 | 854 / 3866 | 1057 / 4150 |
+| with | 151 / 426 | 158 / 693 | 131 / 639 | 130 / 728 | 864 / 2985 | 1348 / 5551 | 543 / 3658 | 843 / 4858 |
+| with, built for speed (`opt-level = 3`) | 137 / 362 | 149 / 585 | 105 / 588 | 115 / 588 | 803 / 3070 | 1338 / 5570 | 484 / 3528 | 825 / 4728 |
+
+Computing a letter (4x): 172 -> 66 ms in the first search, 198 -> 85 in the second. Size 198,275 B with Brotli; for speed 227,487 (`opt-level = 2`: 221,647), over the limit and not worth it: 10 to 25 ms.
+Profile of what is left: a fifth is comparing words with the addresses of each place, then the tree's lists copied to look into them, the ranking itself, memory. The first two are changed in 8ab745ae9, being measured.
+On the slow network the second letter is the worst: 190 kB of what lies around the map (first search). Being measured: to load it when the search box is tapped.

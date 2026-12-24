@@ -1,6 +1,6 @@
 # Engine · OpenWebMap without a server (Moonshot 1, lead)
 
-Updated 2026-12-24, last change 22:10 on the laptop. Branch `t3/moonshot-engine` (pushed; the search delegate works in it), first PR on `t3/engine-foundation` (#803). Contract: [CONTRACT.md](CONTRACT.md) 0.17.
+Updated 2026-12-24, last change 23:40 on the laptop. Branch `t3/moonshot-engine` (pushed; the search delegate works in it), first PR on `t3/engine-foundation` (#803). Contract: [CONTRACT.md](CONTRACT.md) 0.17.
 
 ## What works
 
@@ -41,10 +41,11 @@ The lead goes on from the laptop. Notes and scripts are on the branch `t3/engine
 
 **On the laptop since 21:57** (the shutdown state is below):
 - **#803 and #840 are merged** (by the coordinating thread, which says the owner agreed at 21:59). #884 has `main` as its base; before its merge its branch has to be brought up to `main` and checked again.
-- Delegate "Search pack: recut, review, pull requests": reader and writer branches, works in its own worktree and commits fixes to `t3/moonshot-engine`.
+- **Reader and writer are open: #905 and #906** (on #901, on #884), green and approved (the delegate is done; engine-search.md, "Reader and writer are pull requests").
+- #884 has main (with #886) since 23:35, head b84df9898; its answers are compared with main's on the 48 countries again (run 51678331361). Then the owner is asked for #884, after it #901, #905, #906.
 - `t3/trial-search-time` (run 51666175489): builds a pack of Benelux and western Germany (bbox 2.5,49.4,9.5,53.6) from the release `data-europe48-20261224`, and replays typing with the real module against
   a modelled network and a slow CPU, then takes away one cause at a time (`trial/sim.mjs`). The pack is kept as the run's artifact `pack` for 14 days; `trial/pack-run` with the run's id uses it again.
-- `t3/search-shared-blocks`: blocks taken apart once for all questions (each letter asks up to four, which unpack the same places again). `t3/trial-search-variants` tests it on a runner: tests pass, 197,147 B with Brotli (limit 200,000), clippy and speed not known yet (run 51674732190).
+- `t3/search-shared-blocks`: blocks taken apart once for all questions (each letter asks up to four, which unpack the same places again). `t3/trial-search-variants` tests it on a runner: **computing a letter less than half, the last letter 384 -> 151 ms on a fast network, same answers** (engine-search.md, "Less computing"). 198,275 B with Brotli (limit 200,000). Its own pull request after #906.
 - **Where the time goes (22:57): on a fast network computing, on a slow one bytes and then computing; round trips hardly matter** (engine-search.md, "Taken apart"). So first less computing, then fewer bytes at the second letter; format 5 only for Europe's size.
 - To do when the PC is on again: tell Moonshot 11 about `/reverse` (their thread is there), copy these notes back.
 
