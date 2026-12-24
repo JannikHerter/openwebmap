@@ -6,13 +6,15 @@ test("a request grows at any value", () => {
   for (let before = 1010; before <= 1030; before++) {
     for (const last of ["u8", "i32", "f64", "text"] as const) {
       const w = new Writer();
-      for (let i = 0; i < before; i++) w.u8(i % 251);
+      const filler = Array.from({ length: before }, (_, i) => i % 251);
+      for (const n of filler) w.u8(n);
       if (last === "text") w.text("Straße");
       else w[last](7);
       w.i32(-5);
       const bytes = w.bytes();
       const r = new Reader(bytes);
-      for (let i = 0; i < before; i++) expect(r.u8()).toBe(i % 251);
+      // (compared once: an expect per byte takes seconds on a busy machine)
+      expect(filler.map(() => r.u8())).toEqual(filler);
       if (last === "u8") expect(r.u8()).toBe(7);
       if (last === "i32") expect(r.i32()).toBe(7);
       if (last === "f64") {
