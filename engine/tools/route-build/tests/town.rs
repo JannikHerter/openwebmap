@@ -540,6 +540,11 @@ fn damaged_files_never_panic() {
         let pack = rng.below(2);
         let (bytes, what) = spoil(&mut whole, pack, &mut rng);
         let mut files = open(pack, &bytes);
+        let to = (0..8).map(|_| t.at[rng.below(t.at.len())]).collect();
+        let ask = Many { from: t.at[rng.below(t.at.len())], to, car: Car::default() };
+        let mut job = ManyJob::new(files.data.clone(), ask);
+        let got = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| files.ask(&mut job)));
+        assert!(got.is_ok(), "{what}, times");
         for _ in 0..12 {
             let ask = Request {
                 from: t.at[rng.below(t.at.len())],
