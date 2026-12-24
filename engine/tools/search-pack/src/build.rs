@@ -1247,6 +1247,43 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    /// `/reverse` with a layer and no tag has no list of its places: it looks at the nearest ones. With
+    /// all of them it answers as the server; with only some it leaves out the furthest.
+    #[test]
+    fn a_layer_around_a_point_has_the_nearest_places() {
+        let dir = packed("layers");
+        let e = Engine::open(&dir.join("index")).unwrap();
+        let host = |limits| {
+            Host::open(Arc::new(std::fs::File::open(dir.join("pack")).unwrap()), 1 << 24, limits).unwrap()
+        };
+        let few = Limits { nearest: 3, ..Limits::default() };
+        let near = Limits { nearest_of: 1, ..Limits::default() };
+        let mut hosts = [host(Limits::default()), host(few), host(near)];
+        let mut fewer = [0; 3];
+        for d in (0..e.n_docs).filter_map(|i| e.doc(i)) {
+            let (lon, lat) = (model::dec_coord(d.doc.lon), model::dec_coord(d.doc.lat));
+            for what in ["layer=street", "layer=city", "layer=street&osm_tag=!highway:service"] {
+                let q = format!("lon={lon}&lat={lat}&radius=50&limit=50&{what}");
+                let places = |answer: &str| -> Vec<String> {
+                    let v: Value = serde_json::from_str(answer).unwrap();
+                    let places = v["features"].as_array().unwrap().iter();
+                    // (not which one: two may be at the same point)
+                    places.map(|f| f["geometry"].to_string()).collect()
+                };
+                let server = places(&server::handle_reverse(&e, &q).unwrap());
+                for (k, host) in hosts.iter_mut().enumerate() {
+                    let (answers, _) = host.round(&[format!("/reverse?{q}")]).unwrap();
+                    assert_eq!(answers[0].0, 200);
+                    let found = places(&answers[0].1);
+                    assert!(server.starts_with(&found), "{k} {q}: {found:?} of {server:?}");
+                    fewer[k] += server.len() - found.len();
+                }
+            }
+        }
+        assert!(fewer[0] == 0 && fewer[1] > 0 && fewer[2] > 0, "{fewer:?}");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     /// Whoever types a name sees what the server finds, after every letter: in a deep tree of small
     /// blocks, where a place stands in the nodes above its word or in one below.
     #[test]

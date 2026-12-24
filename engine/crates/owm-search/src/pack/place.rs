@@ -468,7 +468,8 @@ pub fn places(r: &mut Reader, shared: &Shared, first_id: u32, table: &Rc<Address
         }
     }
     for (p, _) in out.iter_mut().zip(has).filter(|(_, h)| *h & HAS_HOUSES != 0) {
-        p.houses = Some((r.varint()?, r.count()?.try_into().ok().filter(|n| *n <= 1 << IN_SHEET)?));
+        let first = r.varint().filter(|h| h >> IN_SHEET <= u32::MAX as u64)?;
+        p.houses = Some((first, r.count()?.try_into().ok().filter(|n| *n <= 1 << IN_SHEET)?));
     }
     Some(out)
 }

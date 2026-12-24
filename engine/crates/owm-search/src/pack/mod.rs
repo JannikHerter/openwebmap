@@ -94,6 +94,10 @@ pub struct Limits {
     pub streets: usize,
     /// sheets of houses around the map, for the streets of "17, Rue"
     pub near_sheets: usize,
+    /// places nearest to a point that are looked at whatever they are, and places in the areas
+    /// they are taken from (about ten areas)
+    pub nearest: usize,
+    pub nearest_of: u32,
     /// places and points a search looks at before it leaves out what is optional. A count and
     /// no clock: the same question has the same answer on every device.
     pub work: u64,
@@ -122,6 +126,8 @@ impl Default for Limits {
             meant_areas: 8,
             streets: 16,
             near_sheets: 12,
+            nearest: 16_384,
+            nearest_of: 96_000,
             work: 400_000,
         }
     }
@@ -191,6 +197,11 @@ impl Pack {
         }
         let [name_keys, extra_keys] = lists;
         let countries = meta.country_codes.clone();
+        // (each has a copy of its names)
+        let mut codes = HashSet::new();
+        if !countries.iter().all(|cc| codes.insert(cc)) {
+            return None;
+        }
         // the names by which a country's places are found, and its code
         let named = |cc: &String| {
             let names = meta.countries.get(cc).map(|n| indexed_names(&meta, cc, n)).unwrap_or_default();
@@ -1242,7 +1253,8 @@ impl<'a> Searcher<'a> {
         let areas = |words: &[&Word]| -> Areas {
             let mut areas: BTreeMap<u32, u32> = BTreeMap::new();
             for (a, n) in words.iter().flat_map(|w| &w.areas) {
-                *areas.entry(*a).or_default() += 1 << n;
+                let places = areas.entry(*a).or_default();
+                *places = places.saturating_add(1 << n);
             }
             areas.into_iter().collect()
         };
@@ -1338,32 +1350,68 @@ impl<'a> Searcher<'a> {
         pending.check()
     }
 
-    /// The places with a tag in some cells.
+    /// The places of some areas that are nearest to the map's middle, as many as may be looked at:
+    /// all there are up to some distance, so no other place is nearer than one of them.
+    fn nearest(&self, areas: &[usize], cells: Cells) -> Answer<Places> {
+        let Some((lon, lat)) = self.center.get() else { return Ok(Vec::new()) };
+        let limits = &self.pack.limits;
+        let mut areas: Vec<(f64, usize)> =
+            areas.iter().map(|i| (self.pack.areas[*i].distance(lon, lat), *i)).collect();
+        sort_by(&mut areas, |a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        let km = |x: i32, y: i32| dist_km(lon, lat, model::dec_coord(x), model::dec_coord(y));
+        let pending = Pending::default();
+        let (mut near, mut places, mut within) = (Vec::new(), 0u32, f64::INFINITY);
+        for (far, i) in areas {
+            if places >= limits.nearest_of {
+                within = far;
+                break;
+            }
+            places = places.saturating_add(self.pack.areas[i].places);
+            let Some(h) = pending.now(self.header(i))? else { continue };
+            let Some(points) = pending.now(self.points_of(i, &h))? else { continue };
+            let here = points.iter().filter(|p| {
+                let (x, y) = tile(model::dec_coord(p.1), model::dec_coord(p.2), cells.z);
+                (cells.x.0..=cells.x.1).contains(&x) && (cells.y.0..=cells.y.1).contains(&y)
+            });
+            near.extend(here.map(|p| (km(p.1, p.2), p.0)));
+        }
+        pending.check()?;
+        sort_by(&mut near, |a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        if let Some(p) = near.get(limits.nearest) {
+            within = within.min(p.0);
+        }
+        near.truncate(near.partition_point(|p| p.0 < within));
+        let mut ids: Vec<u32> = near.iter().map(|p| p.1).collect();
+        sort(&mut ids);
+        ids.dedup();
+        let mut out = Vec::new();
+        for id in ids {
+            out.extend(pending.now(self.place(id))?.flatten());
+        }
+        pending.check()?;
+        // (a street may have only another of its points there)
+        out.retain(|p| km(p.doc.lon, p.doc.lat) < within);
+        Ok(out)
+    }
+
+    /// The places with a tag in some cells. Without a tag that they must have: the nearest ones.
     fn tagged(&self, tags: &[TagFilter], cells: Cells) -> Answer<Places> {
         let n = (1u64 << cells.z) as f64;
         let lon = |x: u32| x as f64 / n * 360.0 - 180.0;
         let lat = |y: u32| (std::f64::consts::PI * (1.0 - 2.0 * y as f64 / n)).sinh().atan().to_degrees();
         let (w, e, north, s) = (lon(cells.x.0), lon(cells.x.1 + 1), lat(cells.y.0), lat(cells.y.1 + 1));
+        let there = |a: &Area| {
+            let b = a.bounds.map(model::dec_coord);
+            b[0] < e && b[2] > w && b[1] < north && b[3] > s
+        };
+        let areas: Vec<usize> = (0..self.pack.areas.len()).filter(|i| there(&self.pack.areas[*i])).collect();
         let pending = Pending::default();
         let mut lists = Vec::new();
-        // (without a tag that they must have, all places there are looked at)
         let wanted: Vec<&TagFilter> = tags.iter().filter(|t| t.kind != TagKind::Exclude).collect();
-        let inside = |lon: i32, lat: i32| {
-            let (x, y) = tile(model::dec_coord(lon), model::dec_coord(lat), cells.z);
-            (cells.x.0..=cells.x.1).contains(&x) && (cells.y.0..=cells.y.1).contains(&y)
-        };
-        for (i, a) in self.pack.areas.iter().enumerate() {
-            let b = a.bounds.map(model::dec_coord);
-            if b[0] >= e || b[2] <= w || b[1] >= north || b[3] <= s {
-                continue;
-            }
-            if wanted.is_empty() {
-                let Some(h) = pending.now(self.header(i))? else { continue };
-                let Some(points) = pending.now(self.points_of(i, &h))? else { continue };
-                for (id, ..) in points.iter().filter(|p| inside(p.1, p.2)) {
-                    lists.extend(pending.now(self.place(*id))?.flatten().map(|p| Rc::new(vec![p])));
-                }
-            }
+        if wanted.is_empty() {
+            lists.push(Rc::new(self.nearest(&areas, cells)?));
+        }
+        for i in areas {
             for t in &wanted {
                 let (word, prefix) = match (&t.key, &t.value, t.kind) {
                     (Some(k), Some(v), TagKind::Include) => (area::tag_word(&format!("{k}={v}")), false),

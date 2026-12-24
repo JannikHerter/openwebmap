@@ -53,6 +53,8 @@ fn limits(args: &[String]) -> Limits {
         small_town: number(args, "--small-town", d.small_town),
         streets: number(args, "--streets", d.streets),
         near_sheets: number(args, "--near-sheets", d.near_sheets),
+        nearest: number(args, "--nearest", d.nearest),
+        nearest_of: number(args, "--nearest-of", d.nearest_of),
         work: number(args, "--work", d.work),
     }
 }
