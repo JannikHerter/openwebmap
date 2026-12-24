@@ -10,6 +10,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc::sync_channel;
 
 use owm_address::Evidence;
 use owm_address::answer::Rules;
@@ -40,7 +41,7 @@ use crate::postcodes::{Key, Sum, stated};
 const PIECE: u8 = 12;
 /// Another number whenever this program or the rules write other records for the same data: a store with older ones
 /// has to be built again, not updated.
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 3;
 /// More blocks than this are forgotten together.
 const MOST: usize = 400;
 
@@ -81,6 +82,24 @@ fn home_of(lines: &[Vec<Pos>]) -> Option<Cell> {
 /// Where a village is found: everywhere it reaches.
 fn settlement_home(raw: &Raw) -> Option<Cell> {
     Item::new(raw).filter(|i| i.settlement).map(|i| Cell::home(world(i.reach)))
+}
+
+/// The blocks an object is in besides its own cell's: that of relations, and that of villages.
+fn wide_homes(raw: &Raw) -> impl Iterator<Item = (Section, Cell)> {
+    let shape = (raw.id.kind == Kind::Relation && raw.object().is_some()).then(|| home_of(&raw.lines));
+    let homes = [(Section::Shapes, shape.flatten()), (Section::Settlements, settlement_home(raw))];
+    homes.into_iter().filter_map(|(section, cell)| Some((section, cell?)))
+}
+
+fn raw_of(reader: &mut Reader, id: ObjId) -> io::Result<Option<Raw>> {
+    Ok(match id.kind {
+        Kind::Node => reader.node(id.id)?.filter(|n| !n.tags.is_empty()).as_ref().map(Raw::of_node),
+        Kind::Way => reader.way(id.id)?.as_ref().and_then(Raw::of_way),
+        Kind::Relation => match reader.relation(id.id)? {
+            Some(r) => Raw::of_relation(&r, |way| reader.way(way))?,
+            None => None,
+        },
+    })
 }
 
 /// Where a relation about a street is: its ways, tagged nodes and houses with yards.
@@ -160,12 +179,8 @@ fn raws(store: &Store, section: Section, cell: Cell) -> io::Result<BTreeMap<ObjI
     store.kv.get((section, cell.0))?.map_or(Ok(BTreeMap::new()), |data| decode_raws(&data))
 }
 
-/// What a piece has: the lines of its objects as they are written, and those of the postcodes whose middle is there.
-#[derive(Clone, Default, PartialEq)]
-struct Records {
-    objects: BTreeMap<ObjId, Written>,
-    postcodes: BTreeMap<Key, (Spot, Vec<u8>)>,
-}
+/// What a piece has: its objects with what is written about them.
+type Records = BTreeMap<ObjId, Written>;
 
 /// About an object: its lines, and the postcode it was counted for.
 #[derive(Clone, Default, PartialEq)]
@@ -173,6 +188,9 @@ struct Written {
     lines: Vec<u8>,
     stated: Option<(Key, Spot)>,
 }
+
+/// The lines of the postcodes whose middle is in a piece.
+type Postcodes = BTreeMap<Key, (Spot, Vec<u8>)>;
 
 fn write_key(out: &mut Writer, key: &Key, at: Spot) {
     out.bytes(key.0.as_bytes());
@@ -186,44 +204,57 @@ fn read_key(r: &mut Bytes) -> (Key, Spot) {
     (key, Spot { x: r.u() as u32, y: r.u() as u32 })
 }
 
-impl Records {
-    fn encode(&self) -> io::Result<Vec<u8>> {
-        if self.objects.is_empty() && self.postcodes.is_empty() {
-            return Ok(vec![]);
-        }
-        let mut out = Writer::default();
-        out.u(self.objects.len() as u64);
-        for (id, written) in &self.objects {
-            out.u((id.kind as u64) << 1 | written.stated.is_some() as u64);
-            out.i(id.id);
-            out.bytes(&written.lines);
-            written.stated.iter().for_each(|(key, at)| write_key(&mut out, key, *at));
-        }
-        for (key, (at, line)) in &self.postcodes {
-            write_key(&mut out, key, *at);
-            out.bytes(line);
-        }
-        pack(&out.0)
+fn encode_records(records: &Records) -> io::Result<Vec<u8>> {
+    if records.is_empty() {
+        return Ok(vec![]);
     }
+    let mut out = Writer::default();
+    for (id, written) in records {
+        out.u((id.kind as u64) << 1 | written.stated.is_some() as u64);
+        out.i(id.id);
+        out.bytes(&written.lines);
+        written.stated.iter().for_each(|(key, at)| write_key(&mut out, key, *at));
+    }
+    pack(&out.0)
+}
 
-    fn read(store: &Store, piece: Cell) -> io::Result<Records> {
-        let mut records = Records::default();
-        let Some(data) = store.kv.get((Section::Records, piece.0))? else { return Ok(records) };
-        let data = unpack(&data)?;
-        let mut r = Bytes::new(&data);
-        for _ in 0..r.count() {
-            let head = r.u();
-            let id = ObjId { kind: kind(head >> 1)?, id: r.i() };
-            let lines = r.bytes().to_vec();
-            let stated = (head & 1 == 1).then(|| read_key(&mut r));
-            records.objects.insert(id, Written { lines, stated });
-        }
-        while !r.is_empty() && r.ok() {
-            let (key, at) = read_key(&mut r);
-            records.postcodes.insert(key, (at, r.bytes().to_vec()));
-        }
-        if r.ok() { Ok(records) } else { Err(broken("records")) }
+fn read_records(store: &Store, piece: u64) -> io::Result<Records> {
+    let mut records = Records::new();
+    let Some(data) = store.kv.get((Section::Records, piece))? else { return Ok(records) };
+    let data = unpack(&data)?;
+    let mut r = Bytes::new(&data);
+    while !r.is_empty() && r.ok() {
+        let head = r.u();
+        let id = ObjId { kind: kind(head >> 1)?, id: r.i() };
+        let lines = r.bytes().to_vec();
+        let stated = (head & 1 == 1).then(|| read_key(&mut r));
+        records.insert(id, Written { lines, stated });
     }
+    if r.ok() { Ok(records) } else { Err(broken("records")) }
+}
+
+fn encode_postcodes(postcodes: &Postcodes) -> io::Result<Vec<u8>> {
+    if postcodes.is_empty() {
+        return Ok(vec![]);
+    }
+    let mut out = Writer::default();
+    for (key, (at, line)) in postcodes {
+        write_key(&mut out, key, *at);
+        out.bytes(line);
+    }
+    pack(&out.0)
+}
+
+fn read_postcodes(store: &Store, piece: u64) -> io::Result<Postcodes> {
+    let mut postcodes = Postcodes::new();
+    let Some(data) = store.kv.get((Section::PostcodeRecords, piece))? else { return Ok(postcodes) };
+    let data = unpack(&data)?;
+    let mut r = Bytes::new(&data);
+    while !r.is_empty() && r.ok() {
+        let (key, at) = read_key(&mut r);
+        postcodes.insert(key, (at, r.bytes().to_vec()));
+    }
+    if r.ok() { Ok(postcodes) } else { Err(broken("postcodes")) }
 }
 
 /// The block a postcode is counted in: those of a country that start alike.
@@ -304,10 +335,15 @@ impl Again<'_> {
 /// Reads what is near, and keeps what it read.
 struct Near<'a> {
     store: &'a Store,
+    reader: Reader<'a>,
     items: HashMap<(Section, Cell), Rc<Vec<Item>>>,
 }
 
-impl Near<'_> {
+impl<'a> Near<'a> {
+    fn new(store: &'a Store) -> Near<'a> {
+        Near { store, reader: Reader::new(store, tiles::context()), items: HashMap::new() }
+    }
+
     fn items(&mut self, section: Section, cell: Cell) -> io::Result<Rc<Vec<Item>>> {
         if let Some(items) = self.items.get(&(section, cell)) {
             return Ok(items.clone());
@@ -382,12 +418,7 @@ impl Near<'_> {
     }
 
     /// What is written about a piece's objects: all of them, or some again. Also about whom nothing is written.
-    fn ask(
-        &mut self,
-        piece: Cell,
-        settings: &Settings,
-        only: Option<Again>,
-    ) -> io::Result<BTreeMap<ObjId, Written>> {
+    fn ask(&mut self, piece: Cell, settings: &Settings, only: Option<Again>) -> io::Result<Records> {
         // Large objects have a large piece in common, but look at places far from each other
         let mut asked: BTreeMap<Cell, Vec<(geo::Bounds, Object)>> = BTreeMap::new();
         for (section, cell) in self.own(piece) {
@@ -403,7 +434,7 @@ impl Near<'_> {
                 }
             }
         }
-        let mut all = BTreeMap::new();
+        let mut all = Records::new();
         for objects in asked.into_values() {
             let Some(b) = objects.iter().map(|o| o.0).reduce(both) else { continue };
             self.know(b, settings, |know| {
@@ -424,15 +455,11 @@ impl Near<'_> {
     }
 
     /// The lines of postcodes whose middle is in one piece.
-    fn ask_postcodes(
-        &mut self,
-        postcodes: &Sums,
-        settings: &Settings,
-    ) -> io::Result<BTreeMap<Key, (Spot, Vec<u8>)>> {
+    fn ask_postcodes(&mut self, postcodes: &Sums, settings: &Settings) -> io::Result<Postcodes> {
         let spots = postcodes.values().filter_map(Sum::middle).map(|at| geo::Bounds { min: at, max: at });
-        let Some(b) = spots.reduce(both) else { return Ok(BTreeMap::new()) };
+        let Some(b) = spots.reduce(both) else { return Ok(Postcodes::new()) };
         self.know(b, settings, |know| {
-            let mut all = BTreeMap::new();
+            let mut all = Postcodes::new();
             for (key, sum) in postcodes {
                 if let (Some(at), Some(line)) = (sum.middle(), know.postcode(key, sum)) {
                     let mut lines = vec![];
@@ -470,36 +497,49 @@ fn obj_id(id: Id) -> ObjId {
     ObjId { kind, id }
 }
 
-/// Does `work` with each of `all` on every core, each core with its own reader. In the order of `all`.
+/// Does `work` with each of `all` on every core, each core with its own reader. `each` gets the results one by one, in
+/// the order of `all`. Usually few of them are in memory at once: while one takes long, the later ones wait for it.
 fn on_all_cores<T: Sync, R: Send>(
     store: &Store,
     all: &[T],
     work: impl Fn(&mut Near, &T) -> io::Result<R> + Sync,
-) -> io::Result<Vec<R>> {
+    mut each: impl FnMut(&T, R) -> io::Result<()>,
+) -> io::Result<()> {
     let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
     let next = AtomicUsize::new(0);
-    let one = || -> io::Result<Vec<(usize, R)>> {
-        let mut near = Near { store, items: HashMap::new() };
-        let mut done = vec![];
-        loop {
-            // some neighbours at a time: they read the same around them
-            let from = next.fetch_add(8, Ordering::Relaxed);
-            for at in from..from + 8 {
-                let Some(t) = all.get(at) else { return Ok(done) };
-                done.push((at, work(&mut near, t)?));
+    std::thread::scope(|threads| {
+        let (send, receive) = sync_channel(8 * cores);
+        for _ in 0..cores {
+            let (send, next, work) = (send.clone(), &next, &work);
+            threads.spawn(move || {
+                let mut near = Near::new(store);
+                loop {
+                    // some neighbours at a time: they read the same around them
+                    let from = next.fetch_add(8, Ordering::Relaxed);
+                    let some = all.get(from..all.len().min(from + 8)).unwrap_or_default();
+                    if some.is_empty() {
+                        return;
+                    }
+                    for (at, one) in some.iter().enumerate() {
+                        // (after an error nobody takes it any more)
+                        if send.send((from + at, work(&mut near, one))).is_err() {
+                            return;
+                        }
+                    }
+                }
+            });
+        }
+        drop(send);
+        let (mut early, mut first) = (BTreeMap::new(), 0);
+        for (at, done) in receive {
+            early.insert(at, done?);
+            while let Some(done) = early.remove(&first) {
+                each(&all[first], done)?;
+                first += 1;
             }
         }
-    };
-    let parts = std::thread::scope(|threads| {
-        let threads: Vec<_> = (0..cores).map(|_| threads.spawn(one)).collect();
-        threads.into_iter().map(|t| t.join().expect("a thread stopped")).collect::<Vec<_>>()
-    });
-    let mut done = vec![];
-    for part in parts {
-        done.extend(part?);
-    }
-    done.sort_by_key(|(at, _)| *at);
-    Ok(done.into_iter().map(|(_, r)| r).collect())
+        Ok(())
+    })
 }
 
 /// The blocks of relations, villages and streets that change.
@@ -512,10 +552,8 @@ struct Wide {
 impl Wide {
     /// `there`: it is there now, or was before.
     fn raw(&mut self, raw: &Raw, there: bool) {
-        let shape = (raw.id.kind == Kind::Relation && raw.object().is_some()).then(|| home_of(&raw.lines));
-        let places = [(Section::Shapes, shape.flatten()), (Section::Settlements, settlement_home(raw))];
-        for (section, cell) in places.into_iter().filter_map(|(s, c)| Some((s, c?))) {
-            self.raws.entry((section, cell)).or_default().insert(raw.id, there.then(|| raw.clone()));
+        for home in wide_homes(raw) {
+            self.raws.entry(home).or_default().insert(raw.id, there.then(|| raw.clone()));
         }
     }
 
@@ -549,92 +587,136 @@ impl Wide {
 }
 
 /// Everything that is made here.
-const OURS: [Section; 5] =
-    [Section::Shapes, Section::Settlements, Section::Streets, Section::Records, Section::Postcodes];
+const OURS: [Section; 6] = [
+    Section::Shapes,
+    Section::Settlements,
+    Section::Streets,
+    Section::Records,
+    Section::Postcodes,
+    Section::PostcodeRecords,
+];
 
-/// Makes all records, whatever is there.
+/// Makes all records, whatever is there. The caller commits.
 pub fn build(store: &mut Store, settings: &Settings) -> io::Result<()> {
     let start = std::time::Instant::now();
     let took = |what: &str| eprintln!("{:>7} ms: {what}", start.elapsed().as_millis());
     let numbers = |store: &Store, section| store.kv.numbers(section, 0, u64::MAX);
-    for section in OURS {
-        for number in numbers(store, section) {
-            store.kv.put((section, number), vec![])?;
-        }
+    let old = OURS.map(|s| numbers(store, s).into_iter().map(move |n| (s, n)).collect::<Vec<_>>()).concat();
+    if !old.is_empty() {
+        // (should this stop halfway, nobody takes what is left for complete)
+        store.kv.records = None;
+        old.into_iter().try_for_each(|key| store.kv.put(key, vec![]))?;
+        store.kv.commit()?;
     }
-    let mut wide = Wide::default();
-    let mut reader = Reader::new(store, tiles::context());
-    for block in numbers(store, Section::Relations) {
-        for r in store.relations(block)?.values() {
-            if let Some(raw) = Raw::of_relation(r, |way| reader.way(way))? {
-                wide.raw(&raw, true);
-            }
-            if group(r).is_some()
-                && let Some(cell) = street_home(r, &mut reader)?
-            {
-                wide.streets.entry(cell).or_default().insert(r.id as u64, true);
+
+    // first where everything goes, then block by block: the shapes of all relations don't fit into memory
+    let mut homes: Vec<(Section, Cell, ObjId)> = vec![];
+    let blocks =
+        [Section::Relations, Section::Objects].map(|s| numbers(store, s).into_iter().map(move |n| (s, n)));
+    let blocks: Vec<_> = blocks.into_iter().flatten().collect();
+    let find = |near: &mut Near, (section, block): &(Section, u64)| {
+        let mut homes = vec![];
+        let mut add =
+            |raw: Raw| homes.extend(wide_homes(&raw).map(|(section, cell)| (section, cell, raw.id)));
+        if *section == Section::Objects {
+            let block = near.store.objects(Cell(*block))?;
+            block.nodes.values().filter(|n| n.tags.has("place")).map(Raw::of_node).for_each(&mut add);
+            block.ways.values().filter(|w| w.tags.has("place")).filter_map(Raw::of_way).for_each(&mut add);
+            return Ok(homes);
+        }
+        let mut streets = vec![];
+        for r in near.store.relations(*block)?.values() {
+            Raw::of_relation(r, |way| near.reader.way(way))?.into_iter().for_each(&mut add);
+            if group(r).is_some() {
+                let id = ObjId { kind: Kind::Relation, id: r.id };
+                streets.extend(street_home(r, &mut near.reader)?.map(|cell| (Section::Streets, cell, id)));
             }
         }
-    }
-    took("relations");
-    let cells = numbers(store, Section::Objects);
-    let settlements = on_all_cores(store, &cells, |near, cell| {
-        let block = near.store.objects(Cell(*cell))?;
-        let nodes = block.nodes.values().filter(|n| n.tags.has("place")).map(Raw::of_node);
-        let ways = block.ways.values().filter(|w| w.tags.has("place")).filter_map(Raw::of_way);
-        Ok(nodes.chain(ways).collect::<Vec<_>>())
+        homes.extend(streets);
+        Ok(homes)
+    };
+    on_all_cores(store, &blocks, find, |_, found| {
+        homes.extend(found);
+        Ok(())
     })?;
-    settlements.iter().flatten().for_each(|raw| wide.raw(raw, true));
-    took("settlements");
-    wide.put(store)?;
+    took("where the relations and villages are");
+    homes.sort_unstable();
+    let homes: Vec<_> = homes.chunk_by(|a, b| (a.0, a.1) == (b.0, b.1)).collect();
+    let mut writer = store.kv.start_pack()?;
+    let encode = |near: &mut Near, home: &&[(Section, Cell, ObjId)]| {
+        if home[0].0 == Section::Streets {
+            return encode_index(&Index::from([(0, home.iter().map(|h| h.2.id as u64).collect())]));
+        }
+        let mut raws = BTreeMap::new();
+        for (_, _, id) in *home {
+            raws.extend(raw_of(&mut near.reader, *id)?.map(|raw| (*id, raw)));
+        }
+        encode_raws(&raws)
+    };
+    on_all_cores(store, &homes, encode, |home, block| writer.add((home[0].0, home[0].1.0), &block))?;
+    store.kv.add_pack(writer)?;
+    took("relations and villages");
+
     let cells = [Section::Objects, Section::Shapes].map(|s| numbers(store, s)).concat();
     let pieces: BTreeSet<Cell> = cells.into_iter().map(|c| Cell(c).up_to(PIECE)).collect();
     let pieces: Vec<Cell> = pieces.into_iter().collect();
-    let asked = on_all_cores(store, &pieces, |near, piece| {
-        let mut records = Records { objects: near.ask(*piece, settings, None)?, ..Records::default() };
-        records.objects.retain(|_, w| *w != Written::default());
-        let stated: Vec<_> = records.objects.values().filter_map(|w| w.stated.clone()).collect();
-        Ok((records.encode()?, stated))
+    let mut writer = store.kv.start_pack()?;
+    let mut counted = Sums::new();
+    let ask = |near: &mut Near, piece: &Cell| {
+        let mut records = near.ask(*piece, settings, None)?;
+        records.retain(|_, w| *w != Written::default());
+        let mut counted = Sums::new();
+        for (key, at) in records.values().filter_map(|w| w.stated.clone()) {
+            counted.entry(key).or_default().add(at);
+        }
+        Ok((encode_records(&records)?, counted))
+    };
+    on_all_cores(store, &pieces, ask, |piece, (block, some)| {
+        for (key, sum) in some {
+            counted.entry(key).or_default().join(&sum);
+        }
+        if block.is_empty() { Ok(()) } else { writer.add((Section::Records, piece.0), &block) }
     })?;
     took("records");
-    let mut counted = Counted::default();
-    for (piece, (block, stated)) in pieces.iter().zip(asked) {
-        store.kv.put((Section::Records, piece.0), block)?;
-        counted.new.extend(stated);
+
+    let (mut blocks, mut pieces) = (BTreeMap::<u64, Sums>::new(), BTreeMap::<Cell, Sums>::new());
+    for (key, sum) in counted {
+        let piece = sum.middle().map(piece_at).ok_or_else(|| broken("postcodes"))?;
+        pieces.entry(piece).or_default().insert(key.clone(), sum);
+        blocks.entry(postcode_block(&key)).or_default().insert(key, sum);
     }
-    put_postcodes(store, settings, counted, &[])?;
+    for (block, sums) in blocks {
+        writer.add((Section::Postcodes, block), &encode_sums(&sums)?)?;
+    }
+    let pieces: Vec<_> = pieces.into_iter().collect();
+    let ask =
+        |near: &mut Near, (_, sums): &(Cell, Sums)| encode_postcodes(&near.ask_postcodes(sums, settings)?);
+    on_all_cores(store, &pieces, ask, |(piece, _), block| {
+        if block.is_empty() { Ok(()) } else { writer.add((Section::PostcodeRecords, piece.0), &block) }
+    })?;
+    store.kv.add_pack(writer)?;
     store.kv.records = Some(VERSION);
     took("postcodes");
     Ok(())
 }
 
-/// Houses that are counted for a postcode now, and those that aren't any more.
-#[derive(Default)]
-struct Counted {
-    old: Vec<(Key, Spot)>,
-    new: Vec<(Key, Spot)>,
-}
-
-/// Counts, and makes the records of the postcodes again that changed or lie in `felt`.
+/// Counts `changes`, and makes the records of the postcodes again that changed or lie in `felt`.
 fn put_postcodes(
     store: &mut Store,
     settings: &Settings,
-    counted: Counted,
+    changes: Sums,
     felt: &[geo::Bounds],
 ) -> io::Result<()> {
     let mut blocks: BTreeMap<u64, (Sums, Sums)> = BTreeMap::new();
-    for (stated, there) in [(counted.new, true), (counted.old, false)] {
-        for (key, at) in stated {
-            let block = match blocks.entry(postcode_block(&key)) {
-                Entry::Occupied(e) => e.into_mut(),
-                Entry::Vacant(e) => {
-                    let sums = read_sums(store, *e.key())?;
-                    e.insert((sums.clone(), sums))
-                }
-            };
-            let sum = block.1.entry(key).or_default();
-            if there { sum.add(at) } else { sum.remove(at) }
-        }
+    for (key, change) in changes {
+        let block = match blocks.entry(postcode_block(&key)) {
+            Entry::Occupied(e) => e.into_mut(),
+            Entry::Vacant(e) => {
+                let sums = read_sums(store, *e.key())?;
+                e.insert((sums.clone(), sums))
+            }
+        };
+        block.1.entry(key).or_default().join(&change);
     }
     // by piece: what is asked there, and what is gone from there
     let mut asked: BTreeMap<Cell, (Sums, BTreeSet<Key>)> = BTreeMap::new();
@@ -650,10 +732,11 @@ fn put_postcodes(
             asked.entry(piece).or_default().0.insert(key, sum);
         }
     }
-    let near = Near { store, items: HashMap::new() };
-    let around: BTreeSet<Cell> = felt.iter().flat_map(|b| near.blocks(Section::Records, world(*b))).collect();
+    let near = Near::new(store);
+    let around: BTreeSet<Cell> =
+        felt.iter().flat_map(|b| near.blocks(Section::PostcodeRecords, world(*b))).collect();
     for piece in around {
-        for (key, (at, _)) in Records::read(store, piece)?.postcodes {
+        for (key, (at, _)) in read_postcodes(store, piece.0)? {
             let (sums, gone) = asked.entry(piece).or_default();
             let at = geo::Bounds { min: at, max: at };
             if !gone.contains(&key) && !sums.contains_key(&key) && felt.iter().any(|f| f.meets(at)) {
@@ -664,19 +747,18 @@ fn put_postcodes(
     }
     let asked: Vec<_> =
         asked.into_iter().filter(|(_, (sums, gone))| !sums.is_empty() || !gone.is_empty()).collect();
-    let answers = on_all_cores(store, &asked, |near, (piece, (sums, gone))| {
-        let mut records = Records::read(near.store, *piece)?;
-        let new = near.ask_postcodes(sums, settings)?;
-        for key in gone.iter().chain(sums.keys()).collect::<BTreeSet<_>>() {
-            records.postcodes.remove(key);
-        }
-        records.postcodes.extend(new);
-        records.encode()
+    let mut answers = vec![];
+    let ask = |near: &mut Near, (piece, (sums, gone)): &(Cell, (Sums, BTreeSet<Key>))| {
+        let mut postcodes = read_postcodes(near.store, piece.0)?;
+        postcodes.retain(|key, _| !gone.contains(key) && !sums.contains_key(key));
+        postcodes.extend(near.ask_postcodes(sums, settings)?);
+        encode_postcodes(&postcodes)
+    };
+    on_all_cores(store, &asked, ask, |(piece, _), block| {
+        answers.push((*piece, block));
+        Ok(())
     })?;
-    for ((piece, _), block) in asked.iter().zip(answers) {
-        store.kv.put((Section::Records, piece.0), block)?;
-    }
-    Ok(())
+    answers.into_iter().try_for_each(|(p, block)| store.kv.put((Section::PostcodeRecords, p.0), block))
 }
 
 /// The lines of an object or a postcode before and now, by its id as in `dump::id`. Without those that are the same.
@@ -737,18 +819,8 @@ fn touched(store: &Store, delta: &Delta) -> io::Result<Touched> {
         }
     }
     let mut touched = Touched::default();
-    let raw = |reader: &mut Reader, id: ObjId| -> io::Result<Option<Raw>> {
-        Ok(match id.kind {
-            Kind::Node => reader.node(id.id)?.filter(|n| !n.tags.is_empty()).as_ref().map(Raw::of_node),
-            Kind::Way => reader.way(id.id)?.as_ref().and_then(Raw::of_way),
-            Kind::Relation => match reader.relation(id.id)? {
-                Some(r) => Raw::of_relation(&r, |way| reader.way(way))?,
-                None => None,
-            },
-        })
-    };
     for id in ids {
-        let (old, new) = (raw(&mut before, id)?, raw(&mut now, id)?);
+        let (old, new) = (raw_of(&mut before, id)?, raw_of(&mut now, id)?);
         if old != new {
             let is_felt = old.as_ref().and_then(evidence) != new.as_ref().and_then(evidence);
             for (raw, there) in [(old, false), (new, true)].into_iter().filter_map(|(o, t)| Some((o?, t))) {
@@ -769,7 +841,7 @@ fn touched(store: &Store, delta: &Delta) -> io::Result<Touched> {
                 touched.wide.streets.entry(cell).or_default().insert(r.id as u64, there);
             }
             for member in r.members.iter().filter(|_| !same) {
-                let Some(raw) = raw(reader, member.object)? else { continue };
+                let Some(raw) = raw_of(reader, member.object)? else { continue };
                 if let Some(cell) = home_of(&raw.lines) {
                     touched.objects.entry(cell.up_to(PIECE)).or_default().insert(member.object);
                     touched.felt.extend(Item::new(&raw).map(|i| i.reach));
@@ -790,7 +862,7 @@ pub fn update(store: &mut Store, delta: &Delta, settings: &Settings) -> io::Resu
     }
     let Touched { wide, felt, objects } = touched(store, delta)?;
     wide.put(store)?;
-    let near = Near { store, items: HashMap::new() };
+    let near = Near::new(store);
     let mut pieces: BTreeSet<Cell> = objects.keys().copied().collect();
     for b in &felt {
         for section in [Section::Objects, Section::Shapes] {
@@ -799,60 +871,73 @@ pub fn update(store: &mut Store, delta: &Delta, settings: &Settings) -> io::Resu
     }
     let pieces: Vec<Cell> = pieces.into_iter().collect();
     let none = BTreeSet::new();
-    let asked = on_all_cores(store, &pieces, |near, piece| {
+    let ask = |near: &mut Near, piece: &Cell| {
         let own = objects.get(piece).unwrap_or(&none);
         let around = places::reach(*piece);
         let felt: Vec<geo::Bounds> = felt.iter().copied().filter(|f| world(*f).meets(around)).collect();
         let new = near.ask(*piece, settings, Some(Again { objects: own, felt }))?;
-        let old = Records::read(near.store, *piece)?;
+        let old = read_records(near.store, piece.0)?;
         let mut all = old.clone();
         // (one that changed can be gone, and then it isn't asked)
-        own.iter().for_each(|id| drop(all.objects.remove(id)));
-        all.objects.extend(new);
-        all.objects.retain(|_, w| *w != Written::default());
-        let ids: BTreeSet<ObjId> = old.objects.keys().chain(all.objects.keys()).copied().collect();
-        let sides = ids.into_iter().map(|id| [old.objects.get(&id).cloned(), all.objects.get(&id).cloned()]);
-        let changed: Vec<[Option<Written>; 2]> = sides.filter(|[a, b]| a != b).collect();
+        own.iter().for_each(|id| drop(all.remove(id)));
+        all.extend(new);
+        all.retain(|_, w| *w != Written::default());
+        let mut counted = Sums::new();
+        differ(&old, &all, |_, side, written| {
+            if let Some((key, at)) = &written.stated {
+                let sum = counted.entry(key.clone()).or_default();
+                if side == 0 { sum.remove(*at) } else { sum.add(*at) }
+            }
+        });
         // most are as they were
-        Ok((if changed.is_empty() { None } else { Some(all.encode()?) }, changed))
+        Ok((if old == all { None } else { Some(encode_records(&all)?) }, counted))
+    };
+    let (mut blocks, mut counted) = (vec![], Sums::new());
+    on_all_cores(store, &pieces, ask, |piece, (block, some)| {
+        blocks.extend(block.map(|block| (*piece, block)));
+        for (key, sum) in some {
+            counted.entry(key).or_default().join(&sum);
+        }
+        Ok(())
     })?;
-    let mut counted = Counted::default();
-    for (piece, (block, changed)) in pieces.iter().zip(asked) {
-        if let Some(block) = block {
-            store.kv.put((Section::Records, piece.0), block)?;
-        }
-        for [old, new] in changed {
-            counted.old.extend(old.iter().filter_map(|w| w.stated.clone()));
-            counted.new.extend(new.iter().filter_map(|w| w.stated.clone()));
-        }
+    for (piece, block) in blocks {
+        store.kv.put((Section::Records, piece.0), block)?;
     }
     put_postcodes(store, settings, counted, &felt)
+}
+
+/// Calls `each` with what isn't the same in both, and the side: 0 old, 1 new.
+fn differ<K: Ord, V: PartialEq>(
+    old: &BTreeMap<K, V>,
+    new: &BTreeMap<K, V>,
+    mut each: impl FnMut(&K, usize, &V),
+) {
+    for (all, other, side) in [(old, new, 0), (new, old, 1)] {
+        all.iter().filter(|(k, v)| other.get(k) != Some(v)).for_each(|(k, v)| each(k, side, v));
+    }
 }
 
 /// What is different in `now` from `before`, of which one began as a fork of the other.
 pub fn since(before: &Store, now: &Store) -> io::Result<Changes> {
     let mut changes = Changes::new();
     for piece in now.kv.may_differ(&before.kv, Section::Records)? {
-        let (old, new) = (Records::read(before, Cell(piece))?, Records::read(now, Cell(piece))?);
-        for (records, other, side) in [(&old, &new, 0), (&new, &old, 1)] {
-            let objects = records.objects.iter().filter(|(id, w)| other.objects.get(id) != Some(w));
-            for (id, written) in objects {
-                note(&mut changes, id_of(*id).to_string(), side, &written.lines);
-            }
-            let postcodes = records.postcodes.iter().filter(|(key, p)| other.postcodes.get(key) != Some(p));
-            for (key, (_, line)) in postcodes {
-                note(&mut changes, format!("{} {}", key.0, key.1), side, line);
-            }
-        }
+        differ(&read_records(before, piece)?, &read_records(now, piece)?, |id, side, written| {
+            note(&mut changes, id_of(*id).to_string(), side, &written.lines);
+        });
+    }
+    for piece in now.kv.may_differ(&before.kv, Section::PostcodeRecords)? {
+        differ(&read_postcodes(before, piece)?, &read_postcodes(now, piece)?, |key, side, (_, line)| {
+            note(&mut changes, format!("{} {}", key.0, key.1), side, line);
+        });
     }
     // (something moved from one piece to another, and is else as it was)
     changes.retain(|_, [before, now]| before != now);
     Ok(changes)
 }
 
-/// Writes the store's records as a dump.
-pub fn export(store: &Store, mut out: impl io::Write) -> io::Result<()> {
-    dump::write(&first_line(), &mut out)?;
+/// Writes the store's records as a dump. `time`: of its data.
+pub fn export(store: &Store, time: &str, mut out: impl io::Write) -> io::Result<()> {
+    dump::write(&first_line(time), &mut out)?;
     let mut borders: Vec<Relation> = vec![];
     for block in store.kv.numbers(Section::Relations, 0, u64::MAX) {
         borders
@@ -860,11 +945,10 @@ pub fn export(store: &Store, mut out: impl io::Write) -> io::Result<()> {
     }
     dump::write(&countries(borders.iter()), &mut out)?;
     for piece in store.kv.numbers(Section::Records, 0, u64::MAX) {
-        let records = Records::read(store, Cell(piece))?;
-        let postcodes = records.postcodes.values().map(|(_, line)| line);
-        for lines in records.objects.values().map(|w| &w.lines).chain(postcodes) {
-            out.write_all(lines)?;
-        }
+        read_records(store, piece)?.values().try_for_each(|w| out.write_all(&w.lines))?;
+    }
+    for piece in store.kv.numbers(Section::PostcodeRecords, 0, u64::MAX) {
+        read_postcodes(store, piece)?.values().try_for_each(|(_, line)| out.write_all(line))?;
     }
     Ok(())
 }
@@ -981,7 +1065,7 @@ mod tests {
             Ok(Header::default())
         };
         let _ = std::fs::remove_dir_all(dir);
-        let mut store = Store { kv: build_from(read, dir, 1).unwrap() };
+        let mut store = Store { kv: build_from(read, dir, 1 << 20).unwrap() };
         places::build(&mut store).unwrap();
         build(&mut store, settings).unwrap();
         store.kv.commit().unwrap();
@@ -1021,7 +1105,15 @@ mod tests {
                         changes.push(Change::Set(object));
                     }
                 }
-                change(&mut store, changes, &settings);
+                // a long list comes in parts (`follow::take_with`), and what they need of each other isn't there yet
+                while !changes.is_empty() {
+                    let rest = changes.split_off(1 + random.below(changes.len() as u64) as usize);
+                    let delta = apply(&mut store, std::mem::replace(&mut changes, rest)).unwrap();
+                    places::update(&mut store, &delta).unwrap();
+                    update(&mut store, &delta, &settings).unwrap();
+                    store.kv.relieve(random.below(20_000) as usize).unwrap();
+                }
+                store.kv.commit().unwrap();
                 let difference = compare(&store, &built(&state, &clean, &settings)).unwrap();
                 assert!(
                     difference.different.is_empty(),
@@ -1032,7 +1124,7 @@ mod tests {
                 // what is said to be different is all that is, some steps later too
                 let lines = |store: &Store| {
                     let mut out = vec![];
-                    export(store, &mut out).unwrap();
+                    export(store, "", &mut out).unwrap();
                     let lines = String::from_utf8(out).unwrap();
                     let lines = lines.lines().skip(2).map(|l| serde_json::from_str::<Value>(l).unwrap());
                     lines.map(|l| (dump::id(&l["content"][0]), l)).collect::<BTreeMap<_, _>>()

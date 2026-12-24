@@ -18,7 +18,7 @@ input always makes the same bytes: the order is that of the OSM ids, and there a
 | `compute [--views <qrank.csv>] <country> <dump> <osm.pbf> [<changes.osc.gz> …]` | Makes a dump of an extract, brought up to date with change files. `country`: two small letters for what lies in no border, or `""` if the extract has the border of its country. `qrank.csv`: page views, see [importance](#importance) |
 | `changes <dump before> <dump> <changes>` | The objects whose records were added, changed or removed |
 | `score <our dump> <dump> <differences>` | Compares record by record: the share that is equal, by kind and field, and of those with the same street, town and postcode ("letter"). It prints which fields count. Every difference is a line in a file |
-| `records <store> [<dump>]` | The same inside a store of [`owm-living`](../owm-living): makes all records if there are none of this version, and writes them as a dump |
+| `records <store> [<dump> [<time>]]` | The same inside a store of [`owm-living`](../owm-living): makes all records if there are none of this version, and writes them as a dump, or to a pipe if it is `-`. `<time>`: how old the data is, for the dump's header |
 | `apply <store> <changes.osc.gz> …` | Takes the region's daily files into the store, records included |
 | `follow <folder> <region.poly> <daily url> [once]` | `owm-living follow` with records: keeps `<folder>/live` up to date with OSM |
 | `since <mark> <store> <changes>` | Which records changed since `<mark>`, with what they are now, and sets the mark anew |
@@ -56,7 +56,7 @@ What differs from a downloaded dump:
 - `importance` is our own number, see below
 - a postcode is in the middle of the houses that have it, and its box is two standard deviations of theirs to each side
 - there are no records for the houses along an `addr:interpolation`
-- the header doesn't say how old the data is
+- the header says how old the data is only if `records` was told
 - a position is a point on the place near its middle; a town isn't shown at its label
 
 **Change files** should be the region's own. The planet's work too, but at the edge they bring in new objects of the

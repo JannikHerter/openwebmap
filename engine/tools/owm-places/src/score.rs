@@ -100,6 +100,8 @@ struct Count {
     rows: u64,
     equal: u64,
     missing: u64,
+    /// rows only we have
+    more: u64,
     letter: u64,
     /// by field: the dump has a value and we don't, we have one and it doesn't, both have another
     differ: [[u64; 3]; N],
@@ -121,7 +123,8 @@ fn key(row: &Value) -> (String, String) {
 impl Score {
     /// A line of our dump, all of them come first.
     pub fn add(&mut self, line: &Value) {
-        for row in dump::records(line) {
+        // (postcodes aren't objects of OSM and aren't compared)
+        for row in dump::records(line).filter(|r| !r["object_id"].is_null()) {
             let once = fields(row).map(|text| match self.texts.get(&text) {
                 Some(there) => there.clone(),
                 None => {
@@ -219,7 +222,7 @@ impl Score {
             let ours = left.get(&**object).map(|n| n.join(";")).unwrap_or_default();
             writeln!(out, "{what}\t{}\t{object}\t{number}\t{ours}\t{}", theirs[kind_at], theirs[11])?;
         }
-        let (mut more, mut elsewhere) = (0, 0);
+        let mut elsewhere = 0;
         let ours: BTreeMap<_, _> = self.ours.iter().collect();
         for ((object, number), rows) in ours {
             for r in rows {
@@ -227,19 +230,24 @@ impl Score {
                     elsewhere += 1;
                     continue;
                 }
-                more += 1;
+                all.more += 1;
+                by_kind.entry(r[kind_at].to_string()).or_default().more += 1;
                 writeln!(out, "more\t{}\t{object}\t{}\t{number}", r[kind_at], r[11])?;
             }
         }
-        println!("{:<10} {:>8} {:>8} {:>8} {:>8}", "kind", "rows", "equal %", "letter %", "missing");
+        println!(
+            "{:<10} {:>8} {:>8} {:>8} {:>8} {:>8}",
+            "kind", "rows", "equal %", "letter %", "missing", "only we"
+        );
         for (kind, c) in by_kind.iter().chain([(&"all".to_string(), &all)]) {
-            let share = |n: u64| format!("{:.2}", 100.0 * n as f64 / c.rows as f64);
+            let share = |n: u64| format!("{:.2}", 100.0 * n as f64 / c.rows.max(1) as f64);
             println!(
-                "{kind:<10} {:>8} {:>8} {:>8} {:>8}",
+                "{kind:<10} {:>8} {:>8} {:>8} {:>8} {:>8}",
                 c.rows,
                 share(c.equal),
                 share(c.letter),
-                c.missing
+                c.missing,
+                c.more
             );
         }
         println!("equal: {} are equal", FIELDS[..EQUAL].join(", "));
@@ -256,7 +264,7 @@ impl Score {
             "both"
         );
         for (f, field) in FIELDS.iter().enumerate() {
-            let share = |c: &Count| format!("{:>8.2}", 100.0 * c.fields[f] as f64 / c.rows as f64);
+            let share = |c: &Count| format!("{:>8.2}", 100.0 * c.fields[f] as f64 / c.rows.max(1) as f64);
             let kinds: Vec<_> = by_kind.values().map(share).collect();
             let [dump, we, both] = all.differ[f];
             println!("{field:<14} {} {} {dump:>10} {we:>10} {both:>10}", share(&all), kinds.join(" "));
@@ -278,7 +286,7 @@ impl Score {
             numbers[2]
         );
         println!(
-            "rows only we have: {more}, and {elsewhere} in no country or one that the dump doesn't have"
+            "besides, {elsewhere} rows only we have lie in no country or one that the dump doesn't have"
         );
         println!("the dump's postcode rows, not compared: {postcodes}");
         out.flush()

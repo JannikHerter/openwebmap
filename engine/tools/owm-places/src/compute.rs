@@ -143,9 +143,13 @@ impl Knowledge<'_> {
     }
 }
 
-/// What a dump starts with.
-pub fn first_line() -> Value {
-    json!({"type": "NominatimDumpFile", "content": {"version": "0.1.0", "generator": "owm-places"}})
+/// What a dump starts with. `time`: how old the data is, empty if nobody said it.
+pub fn first_line(time: &str) -> Value {
+    let mut content = json!({"version": "0.1.0", "generator": "owm-places"});
+    if !time.is_empty() {
+        content["data_timestamp"] = time.into();
+    }
+    json!({"type": "NominatimDumpFile", "content": content})
 }
 
 /// The names of the countries whose borders are here, whole or not.
@@ -176,7 +180,7 @@ pub fn run(
     let useful = all.iter().map(|o| &o.thing).filter(|t| thing::uses(&t.tags).any());
     let evidence = Evidence::new(useful, &groups);
     took("evidence");
-    each(first_line())?;
+    each(first_line(""))?;
     each(countries(region.relations.values()))?;
     let items = all.iter().filter_map(|o| importance::first_item(o.thing.tags.get("wikidata")?));
     let views = Views::read(items, views)?;

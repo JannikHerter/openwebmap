@@ -14,7 +14,7 @@ mod score;
 mod tags;
 
 use std::fs::File;
-use std::io::{self, BufRead, BufReader, BufWriter};
+use std::io::{self, BufRead, BufReader, BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -25,7 +25,7 @@ use serde_json::Value;
 
 const USAGE: &str =
     "owm-places compute [--views <qrank.csv>] <country> <dump.jsonl> <osm.pbf> [<changes.osc.gz> …]
-owm-places records <store> [<records.jsonl>]              the same inside a store of owm-living: `apply` keeps them up to date
+owm-places records <store> [<records.jsonl or -> [<time>]]  the same inside a store of owm-living: `apply` keeps them up to date
 owm-places apply <store> <changes.osc.gz>…                  takes the region's daily files into the store
 owm-places follow <folder> <region.poly> <daily url> [once] keeps <folder>/live up to date with OSM: `owm-living follow`, with records
 owm-places since <mark> <store> <changes.jsonl>             which records changed since <mark>, and sets it anew. It is a fork
@@ -74,16 +74,22 @@ fn main() -> ExitCode {
             let views = BufReader::with_capacity(1 << 20, File::open(views)?);
             write(out, |each| compute::run(&region, home, views, each))
         })(),
-        ["records", dir, out @ ..] if out.len() < 2 => (|| {
+        ["records", dir, out @ ..] if out.len() <= 2 => (|| {
             let mut store = Store::open(Path::new(dir))?;
             if store.kv.records != Some(living::VERSION) {
                 living::build(&mut store, &SETTINGS)?;
                 store.kv.commit()?;
             }
-            out.iter().try_for_each(|out| {
+            let time = out.get(1).unwrap_or(&"");
+            out.iter().take(1).try_for_each(|out| {
+                if *out == "-" {
+                    let mut out = BufWriter::with_capacity(1 << 20, io::stdout());
+                    living::export(&store, time, &mut out)?;
+                    return out.flush();
+                }
                 let part = format!("{out}.part");
                 let mut file = BufWriter::with_capacity(1 << 20, File::create(&part)?);
-                living::export(&store, &mut file)?;
+                living::export(&store, time, &mut file)?;
                 file.into_inner().map_err(|e| e.into_error())?.sync_all()?;
                 std::fs::rename(part, out)
             })

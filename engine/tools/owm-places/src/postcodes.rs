@@ -31,15 +31,27 @@ pub struct Sum {
 impl Sum {
     pub fn add(&mut self, at: Spot) {
         let (x, y) = (at.x as u64, at.y as u64);
-        (self.count, self.x, self.y) = (self.count + 1, self.x + x, self.y + y);
-        (self.xx, self.yy) = (self.xx + (x * x) as u128, self.yy + (y * y) as u128);
+        self.join(&Sum { count: 1, x, y, xx: (x * x) as u128, yy: (y * y) as u128 });
     }
 
-    /// Takes one out that was added before.
+    /// Takes one out. If it was added to another sum, that is right once the two are joined.
     pub fn remove(&mut self, at: Spot) {
-        let (x, y) = (at.x as u64, at.y as u64);
-        (self.count, self.x, self.y) = (self.count - 1, self.x - x, self.y - y);
-        (self.xx, self.yy) = (self.xx - (x * x) as u128, self.yy - (y * y) as u128);
+        let mut one = Sum::default();
+        one.add(at);
+        self.join(&Sum {
+            count: one.count.wrapping_neg(),
+            x: one.x.wrapping_neg(),
+            y: one.y.wrapping_neg(),
+            xx: one.xx.wrapping_neg(),
+            yy: one.yy.wrapping_neg(),
+        });
+    }
+
+    pub fn join(&mut self, other: &Sum) {
+        for (sum, more) in [(&mut self.count, other.count), (&mut self.x, other.x), (&mut self.y, other.y)] {
+            *sum = sum.wrapping_add(more);
+        }
+        (self.xx, self.yy) = (self.xx.wrapping_add(other.xx), self.yy.wrapping_add(other.yy));
     }
 
     pub fn middle(&self) -> Option<Spot> {
