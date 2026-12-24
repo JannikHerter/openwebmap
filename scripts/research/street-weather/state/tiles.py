@@ -1,7 +1,8 @@
 """From the skies of sky.py to a small map. Every stretch of street gets one of 1,024 kinds of houses and hills around it, and one of
 1,024 kinds of the same with trees. (One table for both together was right less often: 94.5 instead of 95.9 % of the time.)
 tiles.py fit <sky folder> <sky.json>                      the tables: 1,024 kinds x 16 directions each
-tiles.py lines <sky folder> <sky.json> <out.geojsonl>     stretches with their kinds `c` (solid) and `t` (with trees), `s` = -1 / 1 for
+tiles.py lines <sky folder> <sky.json> <out.geojsonl> <index of tiles_index.py>
+                                                          stretches with their kinds `c` (solid) and `t` (with trees), `s` = -1 / 1 for
                                                           the left / right pavement, `m` = 1: a pavement has its own line
 Then: tippecanoe -Z14 -z14 into the file sky.json names under `tiles` (see street-sky-trial.yml). Which kinds are in the sun is a question of date, time and place: the app asks."""
 import base64, hashlib, json, math, os, sys, time
@@ -9,7 +10,6 @@ from concurrent.futures import ProcessPoolExecutor
 import numpy as np
 
 LEVELS = [0, 2, 4, 6.5, 9, 12, 15, 18.5, 22, 26, 30, 35, 41, 48, 57, 72]
-CREDIT = 'Geobasis NRW (dl-de/zero-2-0)'
 KINDS, KEEP, SLACK = int(os.environ.get('KINDS', 1024)), 1.25, float(os.environ.get('SLACK', .1))  # a stretch keeps its kind while that fits at most this much worse than the best one
 
 
@@ -194,6 +194,7 @@ if __name__ == '__main__':
                 P, R = P + points, R + runs
                 box = [*map(min, box[:2], b[:2]), *map(max, box[2:], b[2:])]
         d = json.load(open(js))
-        d |= {'bounds': [round(float(v), 4) for v in box], 'credit': CREDIT}
+        with open(sys.argv[5]) as f: credit = json.load(f)['credit']
+        d |= {'bounds': [round(float(v), 4) for v in box], 'credit': credit}
         json.dump(d, open(js, 'w'))
         print(f'{P} points, {R} stretches, {time.time() - t0:.0f} s')

@@ -16,7 +16,9 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  OSM: https://download.geofabrik.de/europe/germany/nordrhein-westfalen-latest.osm.pbf
+  # nw: its server doesn't answer runners (lidar-reach.yml, 2026-12-24)
+  STATE: ni
+  OSM: https://download.geofabrik.de/europe/germany/niedersachsen-latest.osm.pbf
   # km in UTM32 (x0,y0,x1,y1), empty: the whole state
   BOX: ""
   # a run whose sorted streets are taken over instead of reading the extract again
@@ -39,7 +41,8 @@ jobs:
         run: |
           curl -sSfL --retry 3 -o in.osm.pbf "$OSM"
           python scripts/research/street-weather/state/streets.py in.osm.pbf blocks
-          mkdir packed && tar --zstd -cf packed/blocks.tar.zst blocks && ls -l packed
+          mkdir -p packed && tar --zstd -cf packed/blocks.tar.zst blocks && ls -l packed
+      - run: mkdir -p packed && python scripts/research/street-weather/state/tiles_index.py "$STATE" packed/index.json
       - uses: actions/upload-artifact@v7
         with:
           name: street-blocks
@@ -66,7 +69,7 @@ jobs:
           tar --zstd -xf blocks.tar.zst && rm blocks.tar.zst
           cd scripts/research/street-weather/state
           gcc -O3 -march=native -ffast-math -fno-finite-math-only -shared -fPIC horizon.c -o horizon.so -lm
-      - run: python scripts/research/street-weather/state/sky.py blocks sky ${{ matrix.part }}/4 ${BOX:+"$BOX"}
+      - run: python scripts/research/street-weather/state/sky.py index.json blocks sky ${{ matrix.part }}/4 ${BOX:+"$BOX"}
       - if: always()
         run: du -sh sky; df -h . | tail -1
       - uses: actions/upload-artifact@v7
@@ -89,11 +92,16 @@ jobs:
           pattern: street-sky-?
           path: sky
           merge-multiple: true
+      - uses: actions/download-artifact@v8
+        with:
+          name: street-blocks
+          path: blocks
       - run: |
           mkdir out
           python scripts/research/street-weather/state/tiles.py fit sky out/sky.json
-          python scripts/research/street-weather/state/tiles.py lines sky out/sky.json sky.geojsonl
-          docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/data" datatools tippecanoe -q -o out/sky.pmtiles -Z14 -z14 -P \
+          python scripts/research/street-weather/state/tiles.py lines sky out/sky.json sky.geojsonl blocks/index.json
+          TILES=$(python -c 'import json; print(json.load(open("out/sky.json"))["tiles"])')
+          docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/data" datatools tippecanoe -q -o "out/$TILES" -Z14 -z14 -P \
             --simplification=2 --no-feature-limit --no-tile-size-limit -l sky -y c -y t -y s -y m -n "Street sky" sky.geojsonl
           ls -l out sky.geojsonl
       - uses: actions/upload-artifact@v7

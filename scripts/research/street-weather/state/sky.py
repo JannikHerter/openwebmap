@@ -1,6 +1,6 @@
 """The sky over every ~10 m of street, block by block, with the height model streamed: a square kilometre is downloaded when the
 first block needs it and deleted after the last one, so a whole state never lies on the disk.
-sky.py <streets folder> <out folder> <part>/<parts> [x0,y0,x1,y1 in km, UTM32]   needs horizon.so next to it
+sky.py <index of tiles_index.py> <streets folder> <out folder> <part>/<parts> [x0,y0,x1,y1 in km, UTM32]   needs horizon.so next to it
 
 Out: <x>_<y>.npz per block of 5 x 5 km. `way`, `kind`, `flags`, `side` (0 middle, -1 left, 1 right) and `n` points per line,
 `line` its corners (cm), `at` where they start; per point `known` and `sky`: 16 directions for solid things, then 16 for solid things
@@ -12,7 +12,6 @@ import numpy as np, rasterio
 from numpy.ctypeslib import ndpointer
 from rasterio.features import rasterize
 
-BASE = 'https://www.opengeodata.nrw.de/produkte/geobasis/hm'
 KM, REACH, AZ, STEP, EYE = 5, 400, 48, 10, .3
 LEVELS = np.array([0, 2, 4, 6.5, 9, 12, 15, 18.5, 22, 26, 30, 35, 41, 48, 57, 72], np.float32)  # degrees, finer near the horizon
 ROOFED, BRIDGE = 1, 2
@@ -119,17 +118,12 @@ def get(url, timeout):
 
 
 def main():
-    streets, out, part = sys.argv[1:4]
+    index, streets, out, part = sys.argv[1:5]
     part, parts = map(int, part.split('/'))
-    box = tuple(map(int, sys.argv[4].split(','))) if len(sys.argv) > 4 else (0, 0, 10**6, 10**6)
+    box = tuple(map(int, sys.argv[5].split(','))) if len(sys.argv) > 5 else (0, 0, 10**6, 10**6)
     os.makedirs(out, exist_ok=True)
     os.makedirs('lidar', exist_ok=True)
-    have = {}
-    for i, kind in enumerate(('dom1', 'dgm1')):
-        for f in json.loads(get(f'{BASE}/{kind}_tiff/{kind}_tiff/index.json', 120))['datasets'][0]['files']:
-            _, _, kx, ky, *_ = f['name'].split('_')
-            have.setdefault((int(kx), int(ky)), [None, None])[i] = f['name']
-    have = {k: v for k, v in have.items() if None not in v}
+    with open(index) as f: have = {tuple(map(int, k.split('_'))): v for k, v in json.load(f)['files'].items()}
     todo = []
     for f in sorted(os.listdir(streets)):
         x, y = map(int, f[:-4].split('_'))
@@ -145,9 +139,8 @@ def main():
 
     def fetch(k):
         names = []
-        for name in have[k]:
-            kind = name[:4]
-            data = get(f'{BASE}/{kind}_tiff/{kind}_tiff/{name}', 60)
+        for url in have[k]:
+            data, name = get(url, 60), url.rsplit('/', 1)[1]
             with open(f'lidar/{name}', 'wb') as f: f.write(data)
             names.append(f'lidar/{name}')
             with lock: bytes_[0] += len(data)
@@ -181,6 +174,7 @@ def main():
                 except Exception as e:  # one bad block must not lose the others
                     failed.append(b)
                     print('FAILED', b, repr(e), flush=True)
+                    if len(failed) == done + 1 == 20: sys.exit('nothing works, stopping')
                 done += 1
                 for k in around[b]:
                     left[k] -= 1
