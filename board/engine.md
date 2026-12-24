@@ -44,7 +44,8 @@ The lead goes on from the laptop. Notes and scripts are on the branch `t3/engine
 - Delegate "Search pack: recut, review, pull requests": reader and writer branches, works in its own worktree and commits fixes to `t3/moonshot-engine`.
 - `t3/trial-search-time` (run 51666175489): builds a pack of Benelux and western Germany (bbox 2.5,49.4,9.5,53.6) from the release `data-europe48-20261224`, and replays typing with the real module against
   a modelled network and a slow CPU, then takes away one cause at a time (`trial/sim.mjs`). The pack is kept as the run's artifact `pack` for 14 days; `trial/pack-run` with the run's id uses it again.
-- `t3/search-shared-blocks`: blocks taken apart once for all questions (each letter asks up to four, which unpack the same places again). `t3/trial-search-variants` tests it on a runner. **Not compiled or measured yet.**
+- `t3/search-shared-blocks`: blocks taken apart once for all questions (each letter asks up to four, which unpack the same places again). `t3/trial-search-variants` tests it on a runner: tests pass, 197,147 B with Brotli (limit 200,000), clippy and speed not known yet (run 51674732190).
+- **Where the time goes (22:57): on a fast network computing, on a slow one bytes and then computing; round trips hardly matter** (engine-search.md, "Taken apart"). So first less computing, then fewer bytes at the second letter; format 5 only for Europe's size.
 - To do when the PC is on again: tell Moonshot 11 about `/reverse` (their thread is there), copy these notes back.
 
 **State at the shutdown:** everything pushed, no process and no GitHub run of this thread going.

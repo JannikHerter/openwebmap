@@ -50,7 +50,24 @@ The module and the pack's root are loaded before the first key. The same first a
 | device, first search, empty cache | 677 / 5910 | 2586 / 2841 | 1090 / 6186 | 20 % | 57 % |
 | device, second | 1582 / 2983 | 1896 / 2346 | 1172 / 3346 | 16 % | 40 % |
 
-**The device is slower than the server on both networks**, on a phone this slow clearly so while typing. On the slow network it is the bytes, on the other one probably mostly the CPU (not taken apart yet).
+**The device is slower than the server on both networks**, on a phone this slow clearly so while typing. On the slow network it is the bytes, on the other one the CPU, as taken apart below.
+
+**Taken apart (24 December, 22:57, laptop; run 51666175489).** A model, not a browser: the real module, computing measured on a GitHub runner and counted 4 times, loading modelled as one connection; 30 pairs of
+searches, Benelux and western Germany (2.0 GB, 4.8 million places), format 4, 6805dc516 without the shared blocks. ms, middle / 95 %:
+
+| | fast, 1st search: last letter | each letter | fast, 2nd: last | each | slow, 1st: last | each | slow, 2nd: last | each |
+|---|---|---|---|---|---|---|---|---|
+| as it is | 297 / 1374 | 272 / 1974 | 425 / 1326 | 295 / 1908 | 1018 / 3401 | 1385 / 5693 | 838 / 3813 | 1066 / 4088 |
+| without the CPU | 75 / 193 | 75 / 308 | 0 / 197 | 68 / 269 | 783 / 3018 | 1317 / 5303 | 411 / 3401 | 778 / 4846 |
+| without round trips | 247 / 1200 | 141 / 1614 | 382 / 1200 | 234 / 1916 | 774 / 3955 | 1105 / 5384 | 782 / 2825 | 725 / 4891 |
+| without a limit of bytes | 335 / 1200 | 196 / 1581 | 390 / 1200 | 239 / 1800 | 397 / 1480 | 370 / 1800 | 468 / 1200 | 358 / 1800 |
+
+- **Fast network: the CPU** (without it the last letter takes 75 ms and 0 ms). **Slow network: the bytes**, then the CPU. Round trips are 1 to 2 a letter and matter least: format 5 (list of areas in two steps) is
+  needed for Europe's size, it doesn't make typing faster by itself.
+- The second search is not faster because its computing isn't saved by kept bytes: 285 ms a letter (4x) from the 16th letter on, though it loads nearly nothing there. It loads as much as the first (811 kB against 782).
+- The most bytes come with the second letter: 195 kB in 17 requests (1st search), 124 kB (2nd). The module is built for size (`opt-level = "s"`).
+- Scripts: `work/engine/search/time/`. Next: the shared blocks against without, a build for speed, a profile (run 51674732190).
+
 What to do with older letters' searches, both measured at the same time: *cancel all* against *the oldest goes on, those between are cancelled* (in the table, and in the branch). Each letter, 95 %: 1448 -> 1197 and 1687 -> 949
 (fast network, first and second search), 7676 -> 6186 and 5106 -> 3346 (slow). The last letter is sometimes later: middle 543 -> 677 and 1228 -> 1582 on the slow network, worst first search 745 -> 1209 on the fast one.
 Raw: `$S/browser/log/v-oldest4g-1.jsonl`, `v-oldestslow-1.jsonl`, `v-all4g-1.jsonl`, `v-allslow-1.jsonl`. Module: 192,694 B with Brotli (limit 200,000).
