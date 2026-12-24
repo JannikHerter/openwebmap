@@ -312,7 +312,10 @@ def grid_size(folder, model):
 def nearest_cells(web, folder, model, run, wanted):
     """The model's cell of each point. The grid hardly ever changes, so its centres are kept."""
     path = folder / f"grid-{model}.npz"
-    first = grib_values(web.get(DWD, f"{NWP}{model}/p/T_2M/r/{quote(run)}/s/PT000H00M.grib2")[0])
+    first, _ = web.get(DWD, f"{NWP}{model}/p/T_2M/r/{quote(run)}/s/PT000H00M.grib2")
+    if first is None:
+        return None  # the server is just deleting this run
+    first = grib_values(first)
     if path.exists() and grid_size(folder, model) != len(first):
         path.unlink()
         grid_size.cache_clear()
@@ -327,6 +330,8 @@ def nearest_cells(web, folder, model, run, wanted):
                 inner += quote(files[0][0])
                 files = web.list(inner)
             grid[name] = grib_values(web.get(DWD, inner + quote(files[0][0]))[0]).astype(np.float32)
+        if len(grid["CLAT"]) != len(first):
+            raise IOError(f"{model} {run} has another grid than the newest run")
         np.savez_compressed(path.with_suffix(".tmp.npz"), **grid)
         path.with_suffix(".tmp.npz").rename(path)
     grid = np.load(path)
@@ -365,6 +370,8 @@ def record_forecasts(web, store, points, state, deadline):
                 chosen = unpack(row[0])
             else:
                 chosen = nearest_cells(web, store.folder, model, run, list(points.values()))
+                if chosen is None:
+                    continue
                 with db:
                     db.execute("insert into points values(?,?,?)", (model, run, pack(chosen)))
             cells = np.array([row[3] for row in chosen])
