@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Builds the MOTIS image with the GTFS ticketing fix and the walks between stops for imports
-# and OpenWebMap's memory patches for serving (scripts/data/transit-motis/README.md).
+# Builds the MOTIS image with OpenWebMap's patches: for imports two fixes (GTFS ticketing, the
+# same train in two feeds) and the walks between stops, for serving those for memory and speed
+# (scripts/data/transit-motis/README.md).
 #
 #   scripts/data/build-transit-motis.sh     → image localhost/openwebmap-motis:<version>-mmap
 #
@@ -18,9 +19,8 @@
 #   MOTIS_BUILD_MEM   memory limit of the build container (default 6g, + 2g swap)
 #   MOTIS_BUILD_JOBS  parallel compile jobs (default 4; ~1–1.5 GB per job)
 #   MOTIS_SRC         where sources and build output go (default data/transit/motis-src)
-#   MOTIS_RAPTOR_BY_VIA=1  size CPU search buffers by via count (adds -raptor)
 #   MOTIS_COMPACT_IMPORT=1 allocate optional trip fields on demand (adds -compact)
-# Both experiments have separate image tags and default source directories.
+# The experiment has its own image tag and default source directory.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -34,14 +34,9 @@ JOBS="${MOTIS_BUILD_JOBS:-4}"
 # the dependency commits the patches were made for (motis v2.11.4's .pkg)
 declare -A DEP_COMMITS=([cista]=f89fd09 [nigiri]=18bf63c [osr]=248b798)
 # Separate patches so a tree with the mmap patches already applied can be reused.
-patches=(cista nigiri nigiri.ticketing nigiri.walks osr)
+patches=(cista nigiri nigiri.ticketing nigiri-merge nigiri-search nigiri-rt nigiri.walks osr)
 disabled=()
 suffix=""
-case ${MOTIS_RAPTOR_BY_VIA:-0} in
-  0) disabled+=(nigiri-raptor) ;;
-  1) patches+=(nigiri-raptor); suffix+="-raptor" ;;
-  *) echo "MOTIS_RAPTOR_BY_VIA must be 0 or 1" >&2; exit 1 ;;
-esac
 case ${MOTIS_COMPACT_IMPORT:-0} in
   0) disabled+=(nigiri-compact) ;;
   1) patches+=(nigiri-compact); suffix+="-compact" ;;
@@ -77,6 +72,17 @@ in_build_container() { # command, run in the motis source tree
 
 patch_deps() { # apply before building, verify afterwards
   local patch dep have
+  # A reused tree can have an older version of a patch, which neither applies nor
+  # reverses: start again from that dependency's pinned sources.
+  if [[ $1 == apply ]]; then
+    for patch in "${patches[@]}"; do
+      dep=${patch%%[.-]*}
+      git -C "$SRC/motis/deps/$dep" apply --reverse --check "$PATCHES/$patch.patch" 2>/dev/null && continue
+      [[ -z $(git -C "$SRC/motis/deps/$dep" status --porcelain) ]] || echo "    $dep: reset to its pinned sources"
+      git -C "$SRC/motis/deps/$dep" checkout -q -- .
+      git -C "$SRC/motis/deps/$dep" clean -fdq
+    done
+  fi
   for patch in "${patches[@]}"; do
     dep=${patch%%[.-]*}
     have="$(git -C "$SRC/motis/deps/$dep" rev-parse --short=7 HEAD)"

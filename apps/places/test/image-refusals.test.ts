@@ -87,6 +87,19 @@ describe("an image server that refuses us", () => {
       if (i) expect(at - (times[i - 1] as number)).toBeGreaterThanOrEqual(1000);
   });
 
+  it("isn't asked for a tile whose client left during the disk read, even if it's free", async () => {
+    refusals = [{}];
+    await settled([tile(1)]);
+    const before = asked.length;
+    await vi.advanceTimersByTimeAsync(1000);
+    const gone = new AbortController();
+    const left = tile(2, gone.signal);
+    gone.abort();
+    const [result] = await settled([left]);
+    expect(result).toMatchObject({ status: "rejected", reason: gone.signal.reason });
+    expect(asked.length).toBe(before);
+  });
+
   it("isn't asked for files fetched ahead for a while, nor again for one it refused", async () => {
     const ahead = (name: string) => settled([cache.get(`${HOST}/${name}`, undefined, "ahead")]);
     await ahead("a");

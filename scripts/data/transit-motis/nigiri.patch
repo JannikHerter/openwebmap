@@ -1,13 +1,17 @@
 diff --git a/src/timetable.cc b/src/timetable.cc
-index d2cc952a..a6a164b6 100644
+index d2cc952a..ce85f9e7 100644
 --- a/src/timetable.cc
 +++ b/src/timetable.cc
-@@ -273,7 +273,7 @@ day_list timetable::days(bitfield const& bf) const {
+@@ -273,7 +273,11 @@ day_list timetable::days(bitfield const& bf) const {
  }
  
  cista::wrapped<timetable> timetable::read(std::filesystem::path const& p) {
 -  return cista::read<timetable>(p);
-+  return cista::read_mmap<timetable>(p, cista::mmap::protection::PRIVATE);
++  // Without comparing the checksum: that would read the whole file on each start.
++  return cista::read_mmap<timetable, cista::mode::WITH_STATIC_VERSION |
++                                         cista::mode::SKIP_INTEGRITY |
++                                         cista::mode::UNCHECKED>(
++      p, cista::mmap::protection::PRIVATE);
  }
  
  void timetable::write(std::filesystem::path const& p) const {

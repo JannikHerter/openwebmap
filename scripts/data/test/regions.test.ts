@@ -82,6 +82,22 @@ describe("regions.sh", () => {
     }
   });
 
+  it("imports the timetables of its own list only, and only of served countries", () => {
+    const timetables = (env: Record<string, string>) =>
+      execFileSync("bash", ["-euc", 'source "$1"; echo "$TRANSIT_COUNTRIES"', "bash", REGIONS], {
+        encoding: "utf8",
+        env: { PATH: process.env.PATH, ...env },
+      })
+        .trim()
+        // (the coaches across borders, which aren't a country's)
+        .replace(/ eu\b/, "");
+    const today = timetables({}).split(" ");
+    expect(region().codes?.split(" ")).toEqual(expect.arrayContaining(today));
+    expect(timetables({ OWM_COUNTRIES: `${FIRST_SEVEN} fr mc` })).toBe(FIRST_SEVEN);
+    expect(timetables({ OWM_COUNTRIES: "lu" })).toBe("lu");
+    expect(timetables({ TRANSIT_COUNTRIES: "fr mc" })).toBe("fr mc");
+  });
+
   it("stops a build on a country that is unknown, listed twice or missing", () => {
     for (const [countries, message] of [
       ["de xx", "not in EUROPE_TABLE: xx"],

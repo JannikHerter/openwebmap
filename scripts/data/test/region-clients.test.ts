@@ -45,7 +45,7 @@ it("uses the chosen driving limit in the real Valhalla config and leaves other l
     const updated = readFileSync(json, "utf8");
     const limits = JSON.parse(updated).service_limits;
     for (const mode of modes.slice(0, 3)) expect(limits[mode].max_distance).toBe(2500000);
-    expect(limits.bicycle.max_distance).toBe(1000000);
+    expect(limits.bicycle.max_distance).toBe(450000);
     for (const mode of ["motor_scooter", "pedestrian"])
       expect(limits[mode].max_distance).toBe(300000);
     // without lower bounds the router takes no longer trips than before it had any (ADR 0023)

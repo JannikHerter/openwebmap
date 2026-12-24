@@ -602,6 +602,7 @@ val TRANSIT_CREDITS = TransitCredits(
         Credit("Donkey Republic", "CC0"),
         Credit("esel.ac", "CC BY 4.0"),
     ),
+    page = "/api/transit/v1/credits",
 )
 
 /** The router, named after the timetables. */

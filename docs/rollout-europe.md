@@ -14,6 +14,9 @@ box=owm@62.83.174.116                                         # ~/openwebmap, as
 
 ## 1. The rollout for today's seven countries
 
+From wave 1's code on (France, Monaco, Denmark, Czechia, Slovenia), `monthly-update.sh` builds all twelve: then take the command of
+[section 2, step 5](#2-adding-the-next-country) for step 3, and the tables' "seven countries" and sizes no longer hold.
+
 | Step | Where | Takes | Brings into service |
 |---|---|---|---|
 | [0 Keep a way back](#step-0-keep-a-way-back) | server | 1 min | |
@@ -30,36 +33,41 @@ there before the scripts that write the new offline regions. The other way round
 new image works with today's data. Step 2 comes before step 3 because files are packed
 during a swap.
 
-Between step 1 and step 3 two texts are ahead of the data: the apps say "at most 1,000 km" for a bike ride
-of 400 km that the router still refuses, and road shields keep their old look.
+Between step 1 and step 3 road shields keep their old look, and the router still refuses rides over 300 km and drives over
+1,500 km. Apps from before wave 1 (France, Monaco, Denmark, Czechia, Slovenia) name the new limits, 1,000 and 5,000 km, when it does.
 
 ### Step 0: keep a way back
 
 The updates delete the previous version once the new one passed its check. These hard links keep it.
 They take no room until step 3, then about 30 GB (measured).
 
+First look whether another update is under way or waits to be swapped in. This prints nothing if not. It can't see an update that
+is still building on somebody's PC, so ask about that too.
+
 ```bash
 ssh $box
 cd openwebmap
+ls -d data/tiles/.{next,upload}/*.pmtiles* data/geocoder/index.next* data/valhalla-next* 2>/dev/null
+for l in data/.region-{stage,fetch,search,update}.lock data/tiles/offline/.build.lock data/transit/.lock; do
+  [ ! -e "$l" ] || flock -n "$l" true || echo "running: $l"
+done
+```
+
+- `running:` wait until it ends, then look again. A swap in the middle of the copy or of step 1 would mix two versions.
+- Only files: left over, or from an update whose PC is still building and then swaps by itself. Ask whose it is before you go on.
+  If it is left over, steps 1, 2 and 4 leave it alone and step 3 replaces it.
+
+Is there a `data/keep` from an earlier update? Delete it first (`rm -rf data/keep`), or, while it is the only copy from before
+2026-12-23, move it: `mv data/keep data/keep-before`.
+
+Then make the copy:
+
+```bash
 sed -n 's/^OWM_VERSION=//p' infra/.env           # note it: the version to go back to
 mkdir -p data/keep/tiles
 cp -alx data/valhalla data/geocoder/index data/keep/   # -x: not into a packed graph's mount
 cp -al data/tiles/*.pmtiles data/tiles/*.json data/tiles/lez.geojson* data/tiles/junctions data/keep/tiles/
 ```
-
-Is there a `data/keep` from an earlier update? Delete it first (`rm -rf data/keep`), or, while it is the only copy from before
-2026-12-23, move it: `mv data/keep data/keep-before`.
-
-Then look whether another update is under way or waits to be swapped in. These print nothing if not:
-
-```bash
-ls -d data/tiles/.next/*.pmtiles* data/geocoder/index.next* data/valhalla-next* 2>/dev/null
-for p in data/jobs/*.pid; do
-  [ -e "${p%.pid}.exit" ] || ! kill -0 "$(cat "$p")" 2>/dev/null || echo "running: $p"
-done
-```
-
-Steps 1, 2 and 4 leave that data alone. Step 3 replaces it: ask whose it is before you start step 3.
 
 Not in it: the timetables (a new one comes every day) and the offline regions (built again in 1–3 h). To go back with the whole
 map, our own layers included, for example after a change of countries:
@@ -133,7 +141,7 @@ more have to be uploaded (uncompressed: 19 min at 40 Mbit/s).
 | Shields (#729) | the Autobahn number is a hexagon, Swiss motorways are red |
 | Region (#712) | `curl -s https://openwebmap.org/tiles/region.json` names seven countries |
 | Matching in less memory (#744) | `grep -A3 '"grid"' data/valhalla/valhalla.json` has `"cache_size": 200` |
-| Lower bounds (#730) | `docker logs openwebmap-valhalla-1 2>&1 \| grep -i "lower bounds"` after a long route says `Lower bounds …: … vertices`, not `No lower bounds`; a bike ride Köln–Berlin works |
+| Lower bounds (#730) | `docker logs openwebmap-valhalla-1 2>&1 \| grep -i "lower bounds"` after a long route says `Lower bounds …: … vertices`, not `No lower bounds`; a bike ride Köln–Hamburg (356 km in a straight line, more than the 300 without bounds) works |
 | Packed graph (#717) | `findmnt -t erofs` lists `data/valhalla/packed`; `ls -l data/valhalla/valhalla_tiles.tar` is a link |
 | Offline regions | `tail data/logs/build-offline.log` ends without an error (1–3 h later) |
 
@@ -169,8 +177,8 @@ more have to be uploaded (uncompressed: 19 min at 40 Mbit/s).
 From the copies of step 0, on the server in `~/openwebmap`, only the part that is bad:
 
 ```bash
-# routing (also needed before an older Valhalla image: that one would take 1,000 km bike rides
-# without the bounds and be busy with one for minutes)
+# routing (also needed before an older Valhalla image: that one would take 450 km bike rides
+# without the bounds and be busy with one for a minute or so)
 scripts/data/packed-files.sh drop data/valhalla-old
 cp -al data/keep/valhalla data/valhalla-old
 if [ -e data/valhalla-old/packed.erofs ]; then   # the kept graph was packed already
@@ -225,7 +233,7 @@ server packs what it gets (#717). To see it earlier: Actions → "Transit import
 After a few good days, on the server. The first line ends the way back of step 0.
 
 ```bash
-rm -rf data/keep                              # ~30 GB
+rm -rf data/keep data/keep-before             # ~30 GB each
 rm -rf data/geocoder/index.v2                 # 6.2 GB, the index format before December
 rm -rf data/transit/build data/transit/feeds  # 3.4 GB, from imports on the server until 2026-12-10
 ```
@@ -257,9 +265,8 @@ Example: France and Monaco (`fr`, `mc`; one extract has both). The complete chec
    Then [take a newer one](data-sources/addresses.md#a-new-release) first.
 
 2. **Decide what starts** with the country:
-   - *Timetables:* all its usable feeds come with it. France has 285 (4 today in all). To leave them out at first, set
-     `TRANSIT_COUNTRIES: "de nl be lu at ch li"` as an environment variable of the import in
-     `.github/workflows/transit-import.yml`.
+   - *Timetables:* none, until the country is also in `TIMETABLES` in `scripts/data/regions.sh`
+     ([in which order](#timetables)).
    - *Traffic:* its feeds start with the next deploy.
    - *Fuel prices:* those of France, Italy and Portugal start with the country, without a deploy (#747).
    - *Search:* a name alone can now find a namesake there. #748 keeps the own country's places in front: with all 53 countries of
@@ -268,8 +275,6 @@ Example: France and Monaco (`fr`, `mc`; one extract has both). The complete chec
 3. **Change the code**, on a branch:
    - `scripts/data/regions.sh`: add `fr` and `mc` to `SERVED`, one per line.
    - `node scripts/data/region-clients.ts` and `node scripts/data/transit-credits.ts`.
-   - Tests that name today's set, with these five countries: `apps/traffic/test/enabled.test.ts`, `apps/transit/test/server.test.ts`,
-     `apps/web/src/transit/connections.app.test.ts`, `scripts/data/test/transit-feeds.test.ts`.
    - Country names in `README.md`, `AGENTS.md`, `docs/architecture.md`, `docs/development.md`.
    - `pnpm check`, then a pull request.
 4. **Deploy** as in step 1. The traffic service has its countries built in, so it needs the new image.
@@ -289,7 +294,37 @@ Example: France and Monaco (`fr`, `mc`; one extract has both). The complete chec
    `grep workingset_refault_file` in the `memory.stat` of MOTIS and Valhalla. If it keeps growing, the limit is too small.
 
 **Go back:** the data of step 0. Only if that has no `region.json`, write it with the old countries, on the server:
-`(OWM_COUNTRIES="de nl be lu at ch li"; . scripts/data/regions.sh; region_json 20261211 >data/tiles/region.json)`.
+`(OWM_COUNTRIES="de nl be lu at ch li"; . scripts/data/regions.sh; region_json 20261211 >data/tiles/region.json.tmp && mv data/tiles/region.json.tmp data/tiles/region.json)`.
+(Not straight into the file: step 0's copy may share it.)
+
+### Timetables
+
+A country gets its map, search and routing without its timetables: `TIMETABLES` in `scripts/data/regions.sh` lists the countries
+whose feeds are imported. A plan costs the server more CPU with every feed in the timetable, also for trips far away from it, so
+they follow one group after the other, small national feeds first. After each group, watch the plans' times and the CPU for a few
+days. Usable feeds and the size of their `stop_times.txt` (whole files, before the import's 60-day window, 2026-12-23):
+
+| Group | Country: feeds, MB of stop times | Sum |
+|---|---|---|
+| today | DE 1, 4,732 · CH and LI 1, 1,768 · NL 1, 1,075 · LU 1, 33 · CZ 3, 199 (Prague, Brno, Plzeň) | 7 feeds, 7.8 GB |
+| 1 | SK 1, 46 · HR 1, 128 · BG 1, 62 · RS 3, 109 · LT 1, 87 · LV 2, 6 · IS 1, 29 · CY 7, 44 · SI 1, 13 · AL 1, 28 | 19 feeds, 0.6 GB |
+| 2 | PL 5, 348 · IE 2, 582 · SE 1, 424 · NO 1, 910 | 9 feeds, 2.3 GB |
+| 3 | FR 376, at most 3,900 _(estimate)_ (without Paris) | 376 feeds, 3.9 GB |
+| 4 | ES 13, 635 · IT 11, 839 · PT 3, 1,564 · FI 1, 2,204 | 28 feeds, 5.2 GB |
+| 5 | GB 12, 9,593 (buses) | 12 feeds, 9.6 GB |
+
+- **France is a group of its own:** SNCF's file and those of 375 networks and operators, together less than Germany's one. Each is one more
+  download that can fail in the morning. The size is by the 49.4 million rows of 409 files, at 79 bytes each as in the 285 files measured before. 33 of the 409 (Toulouse is the
+  biggest) [wait for an answer](data-sources/transit-timetable.md#files-that-wait-for-an-answer) since then.
+  A trial import together with today's four: [France waits in the list](data-sources/transit.md#feeds).
+- **Nothing usable yet**, because of the licence or an account: AT, BE, DK, MC and others (`off` in `scripts/data/transit-feeds.jsonl`).
+- **Coaches across borders** (`eu`: FlixBus, BlaBlaCar Bus, 29 MB) go with any group, or alone: the entry `eu` in `TIMETABLES`. Not in the apps'
+  coverage lists, `eu` isn't a country. DELFI's FlixBus and FlixTrain trips are left out from then on, so check that the first import's
+  report doesn't name `eu-flixbus`: without its file they would be missing everywhere (later its last good file is used). What it brings: [transit-timetable.md](data-sources/transit-timetable.md#coaches-across-borders).
+- **To add a group:** its codes in `TIMETABLES`, `node scripts/data/transit-credits.ts` (the publishers the apps name), and the countries
+  in the apps' coverage lists (`apps/web/src/transit/coverage.ts`, Android's `TransitCoverage.kt`), also in `PARTLY` there if big parts are missing. Deploy it before the next daily import: until then the server refuses the whole upload if a new
+  feed has realtime data, and keeps yesterday's timetable.
+- **Go back:** take the codes out again and run the import.
 
 ## 3. What fits on the server
 
@@ -360,7 +395,7 @@ without the file cache.
 
 So **the timetables are the first thing that doesn't fit**, before the disk: with many countries' feeds MOTIS needs a higher limit
 (`MOTIS_MEMORY`), taken from Valhalla's (`VALHALLA_MEMORY`), and packed timetables need it more than plain ones.
-Without new timetables (`TRANSIT_COUNTRIES`) this doesn't come up.
+Without new timetables ([`TIMETABLES`](#timetables)) this doesn't come up.
 
 **All of Europe fits into 16 GB** m: graph, timetables and index ran together on one GitHub runner (4 vCPU) on 2026-12-23, with these services'
 images, #751's patches, plain files, and without lower bounds. Nothing was killed, and at five times today's requests none of 9,883 failed (with requests from

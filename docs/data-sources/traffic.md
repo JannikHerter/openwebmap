@@ -468,15 +468,15 @@ Rules (`src/sources/bison-fute-flow.ts`):
 - As for the other detectors: only slow-downs reach the router, nothing older than 15 min, nothing
   below 36 vehicles an hour.
 
-### Traffic states of Bordeaux and Rennes (FR) — `bordeaux-flow`, `rennes-flow`
+### Traffic states of Bordeaux, Rennes and Strasbourg (FR) — `bordeaux-flow`, `rennes-flow`, `strasbourg-flow`
 
-| | `bordeaux-flow` | `rennes-flow` |
-|---|---|---|
-| Publisher | Bordeaux Métropole ([dataset](https://opendata.bordeaux-metropole.fr/explore/dataset/ci_trafi_l/)), the ring road from the DIRA | Rennes Métropole ([dataset](https://data.rennesmetropole.fr/explore/dataset/etat-du-trafic-en-temps-reel/information/)), from Autoroutes Trafic |
-| Endpoint | `/api/explore/v2.1/catalog/datasets/ci_trafi_l/exports/geojson` | the same with `etat-du-trafic-en-temps-reel`. Neither needs a registration |
-| Content | 687 segments with a state (`FLUIDE`, `DENSE`, `EMBOUTEILLE`, `INCONNU`): ring road and main streets | 2,859 segments with km/h, the number of cars and a state (`freeFlow`, `heavy`, `congested`, `unknown`) |
-| Refresh | Every few minutes | Every few minutes, 3 min old. We poll both every 5 min |
-| Licence | "Licence Ouverte" (dataset API, 2026-12-23) | "Open Database License (ODbL)" (dataset API, 2026-12-23) |
+| | `bordeaux-flow` | `rennes-flow` | `strasbourg-flow` |
+|---|---|---|---|
+| Publisher | Bordeaux Métropole ([dataset](https://opendata.bordeaux-metropole.fr/explore/dataset/ci_trafi_l/)), the ring road from the DIRA | Rennes Métropole ([dataset](https://data.rennesmetropole.fr/explore/dataset/etat-du-trafic-en-temps-reel/information/)), from Autoroutes Trafic | Ville et Eurométropole de Strasbourg ([dataset](https://data.strasbourg.eu/explore/dataset/sirac_flux_trafic/)), from its traffic control SIRAC |
+| Endpoint | `/api/explore/v2.1/catalog/datasets/ci_trafi_l/exports/geojson` | the same with `etat-du-trafic-en-temps-reel` | the same with `sirac_flux_trafic`. None needs a registration |
+| Content | 687 segments with a state (`FLUIDE`, `DENSE`, `EMBOUTEILLE`, `INCONNU`): ring road and main streets | 2,859 segments with km/h, the number of cars and a state (`freeFlow`, `heavy`, `congested`, `unknown`) | 391 road segments with a line (161 km): a state (1 free, 2 dense, 3 saturated, 0 unknown), vehicles in the last minutes and an hour (over 30 min), occupancy |
+| Refresh | Every few minutes | Every few minutes, 3 min old | "toutes les 3 minutes" (dataset page), about 10 min old when read. We poll all three every 5 min |
+| Licence | "Licence Ouverte" (dataset API, 2026-12-23) | "Open Database License (ODbL)" (dataset API, 2026-12-23) | "Licence Ouverte (Etalab)" (dataset API, 2026-12-23) |
 
 Rules (`src/sources/french-cities-flow.ts`):
 - The states go through the same code as [Hamburg's](#verkehrslage-hamburg-de--hamburg-flow): free = `fliessend`,
@@ -484,8 +484,17 @@ Rules (`src/sources/french-cities-flow.ts`):
   street in town is drawn and not slowed. Rennes' measured km/h replace the estimate.
 - The lines run the way the traffic drives. Checked by which carriageway they lie on: 126 of 126 on
   Bordeaux's ring road and motorways, 93 of 95 on Rennes' national roads (the other two unclear).
+  Strasbourg's lie beside the middle of the road: 323 of 349 to the right of it, 6 to the left, 20 on it.
 - **Rennes: a slow-down needs two cars.** 1,242 of 2,859 values rest on a single car. At full speed it shows
   that the road is free; a slow one may be parking.
+- **Strasbourg: over a quarter of its records aren't a road's traffic.** Of 483 with a line, 92 are cycle paths:
+  `Cyclistes …`, `Cyc. …`, and some without a telling name, which count but have no speed (`vitessebrp`):
+  what has none isn't read. 44 detectors send nothing: their rate is -1, whatever their state says (18 of the
+  21 "dense" ones on 2026-12-23, 22:54). That left 331 segments with a state.
+- Strasbourg: a slow-down needs vehicles in the last minutes and 100 an hour over the last half hour
+  (`debitlisse`). Below that a detector is occupied by someone parked or waiting for green, or hangs.
+  All 5 "saturated" readings of two late evening snapshots fell to these rules; a rush hour wasn't looked at yet.
+- `etatexp` (closed, works, diversion …) was 0 everywhere and isn't read.
 - Half of Rennes' segments are shorter than 76 m, and an edge can be over a kilometre long. So a jam slows
   its edge by the time it costs: the jammed metres at their speed, the rest at Valhalla's. Over all of Rennes
   that adds 1,623 s of delay where the readings have 1,646 s; slowing whole edges added 2,126 s.
@@ -500,8 +509,39 @@ Rules (`src/sources/french-cities-flow.ts`):
   the speeds of all sources merged for the router aren't published. Routes and the drawn map are
   Produced Works and need a notice (§ 4.3): today that is the panel's.
 - Measured on the graph of France with the feeds of 2026-12-23, 13:15: 545 of 554 current segments placed in
-  Bordeaux, 2,177 of 2,182 in Rennes; 99 % of the matches stay within 11 m of the city's line.
+  Bordeaux, 2,177 of 2,182 in Rennes; 99 % of the matches stay within 11 m of the city's line. Strasbourg on a graph
+  of Alsace: 388 of 391 (the other 3 lie on a one-way street against its direction), 95 % within 15 m.
 - Nantes (ODbL too) isn't used: its speeds are averages of an hour.
+
+### Traffic state of Barcelona (ES) — `barcelona-flow`
+
+| | |
+|---|---|
+| Publisher | Ajuntament de Barcelona, Open Data BCN: [states](https://opendata-ajuntament.barcelona.cat/data/en/dataset/trams), [sections](https://opendata-ajuntament.barcelona.cat/data/en/dataset/transit-relacio-trams) |
+| Endpoint | `https://www.bcn.cat/transit/dades/dadestrams.dat` (`section#time#state#forecast`, 13 KB) and a CSV with the sections' names and lines. No registration |
+| Content | 534 sections of the main streets: 0 no data, 1 very fluid, 2 fluid, 3 dense, 4 very dense, 5 congested, 6 closed. No speeds |
+| Refresh | "Five minutes" (dataset page; December's archive mostly has one every 10). We poll every 5 min, the sections once a day |
+| Licence | CC BY 4.0 (dataset pages, 2026-12-23). The [terms](https://opendata-ajuntament.barcelona.cat/en/condicions-us) ask for "Source of the data: Barcelona City Council" and that changed data is marked as such |
+
+Rules (`src/sources/barcelona-flow.ts`), from the 3,438 files of 1 to 23 December 2026:
+- **The lines run in either direction; the names tell which way the traffic goes**: "Numància (Diagonal a
+  Travessera de les Corts)". Other sections show where those cross streets are. 476 of 527 sections get a
+  direction that way, the rest isn't used. Of 135 pairs of opposite sections, 125 then lie right of each other.
+  In most of the others the city's lines look swapped, not the names: they lie on the opposite carriageway.
+- A match has to follow the line: 90 % of either within 30 m of the other. Against a one-way street Valhalla
+  drives round the block instead of finding nothing.
+- 1 and 2 = `fliessend`, 3 = `dicht`, 4 = `zäh`, 5 = `stockend` (a fifth of the limit), through
+  [Hamburg's](#verkehrslage-hamburg-de--hamburg-flow) code.
+- **A slow state counts only where the street was free within the last 24 h.** Some sections are broken: one on the
+  Ronda de Dalt was "very dense" for all of December, others change between "no data" and a jam, at night too.
+  This drops 58 % of the jams between 2 and 5 h and 6 % of those between 7 and 21 h. After a restart jams are
+  missing until their street has been free once.
+- 6 isn't used: it stays for weeks where nothing is closed. Half of the states are 0.
+
+Measured on a graph of Catalonia (2026-12-23): of the 476 sections 418 find their road the way the names say.
+Turned round, 11 of the other 58 would fit, so a name or a one-way street is wrong there; they aren't used. Only
+**326 of the 418 (250 km) had a state at all** in December. Of those with one, 12 % were slow at 18 h and 2 to
+3 % at night.
 
 ### Digitraffic messages and roadworks (FI) — `digitraffic`
 
@@ -605,6 +645,40 @@ Rules (`src/sources/vegagerdin.ts`):
 - Of the other states only extremely slippery and heavy going are shown. In winter two of three
   stretches are slippery somewhere.
 
+### A22, the Brenner motorway (IT) — `a22`
+
+| | |
+|---|---|
+| Publisher | Autostrada del Brennero SpA, through the [Open Data Hub](https://opendatahub.com/) of South Tyrol (NOI Techpark) |
+| Endpoint | `https://tourism.api.opendatahub.com/v1/Announcement?source=a22&begin=<now>`, JSON, no registration (without one: 10 requests a second). `begin` leaves out what has ended and keeps what is announced |
+| Content | Queues with their length, closed sections and ramps, works, slow traffic, snow and fog on the 313 km from the Brenner to Modena: 2,158 reports from March to December 2026 (none from June), some of them twice |
+| Locations | A line or a point, with the kilometres of its ends and the carriageway (`Nord`, `Sud`, `Entrambe`) |
+| Refresh | The hub reads the operator's reports every 10 min; we poll every 5 min (3 KB gzipped) |
+| Licence | CC0, in the `LicenseInfo` of every record: "The data is in the public domain and can be freely reused without restrictions." ([licensing](https://docs.opendatahub.com/licensing), read 2026-12-23) |
+
+Rules (`src/sources/a22.ts`), from those 2,158 reports:
+- What a report says is only in its Italian text, from a small fixed vocabulary.
+- **The line runs southwards whatever the carriageway** (kilometre 0 is the Brenner), so its ends are
+  swapped for `Nord`. It has a point per kilometre (median 4 m from the motorway, 97 % within 49 m); they
+  keep the trace off the state road beside it ([stretches](#stretches-given-by-their-two-ends)).
+- "Coda di 2 km" often fills only a part of the section it is reported for (2 of 15.9 km, 100 of 586
+  queues): the section gets the average speed of 20 km/h in the queue and 110 on the rest.
+- Half of the queues end within 2 h and 95 % within 8. Two stood for weeks, so one counts for 6 h after
+  its last change.
+- `chiusura tratto stradale` closes the section for a night: the 85 reports (52 different closures) have a planned
+  end, at most 9 h after the start, and were usually announced hours before. One without a start or an end, for
+  more than a day, for certain hours (`fascia oraria`) or for lorries (`mezzi`, `autocarri`, tonnes …) is only shown.
+- Shown, not applied: closed ramps (the report doesn't say where on the interchange), lorry queues, slow
+  traffic (sections of 10 to 130 km), works (one carriageway led over the other), weather, `uscita
+  obbligatoria`.
+- Closed toilets, empty petrol pumps and speed cameras are left out.
+
+Measured with 1,682 reports on a graph of north-eastern Italy (2026-12-23), counted per direction: 68 of 83
+closures and 541 of 580 queues are placed. 11 and 23 of the rest lie in Lombardy, which that graph doesn't
+have. The 358 different stretches take 887 edges: all motorway, none for both directions. Replayed one at a
+time through the service, 14 closures (12 different stretches) sent a trip from before them to after them off
+the motorway and back (8 to 38 min and at most 8 km longer), and the other direction stayed open.
+
 ### Traffic reports of the police reporting offices (DE) — `bw-incidents`, `hamburg`
 
 The Landesmeldestellen of the police write the traffic reports radio stations read out
@@ -705,6 +779,12 @@ missing one, so a stretch that fails one check isn't placed:
   either it is at most 1.6 times the straight line, or 4 times on a two-way road that carries
   the number all along (hairpins up a pass);
 - at most 40 km.
+
+Some feeds also have points in between (`via`, the A22's). The trace then runs through them, and what it
+drives at either end without the road's number is cut off: an end at an interchange lies on a ramp as
+often as on the road (without this 19 of the A22's 83 closures were placed, with it 68). Each of these points
+has to lie within 40 m of what is left, and the ends within 50 m of the trace. An end edge counts from 300 m
+on (or half of it) instead of 60, so that a closure up to an interchange leaves the ramp behind it open.
 
 Of the road found, only the edges that carry the number are taken, so a closure can't close a road
 it crosses. An edge at either end that the stretch barely touches (less than half of it and less
@@ -827,16 +907,27 @@ See also [the region expansion research](../research/2026-11-region-expansion.md
 | DE (BE) | Berlin VIZ `api.viz.berlin.de/daten/baustellen_sperrungen.json` | Closures and roadworks | Still online but **not updated since 2025-07-02** (checked 2026-12-05) |
 | DE | Düsseldorf, Munich, NRW, Hessen, Bavaria | — | No open live flow found on GovData (2026-12-06): yearly counts only (Düsseldorf, BAYSIS DAUZ) |
 | ES | DGT | Closures, queues, works | ✅ written, needs Spain in the region and its licence confirmed (`dgt`) |
-| ES (Catalonia, Basque Country) | Servei Català de Trànsit, Trafikoa | Their own reports: not in the DGT's feed | Not looked at |
-| FR | Bison Futé | Events and 6-minute speeds of the toll-free national roads | ✅ written, needs France in the region (`bison-fute`, `bison-fute-flow`) |
+| ES | Ajuntament de Barcelona | Traffic state of the main streets | ✅ written, needs Spain in the region (`barcelona-flow`) |
+| ES (Catalonia) | Servei Català de Trànsit | Closures and works, not in the DGT's feed: 127 reports, all works (2026-12-23, 22:52) | Open, but **one point per report, in the middle of its stretch**, with the kilometres as text: needs kilometre posts to place |
+| ES (Basque Country) | Trafikoa | Its own reports: not in the DGT's feed | Not looked at |
+| FR | Bison Futé | Events and 6-minute speeds of the toll-free national roads | ✅ live (`bison-fute`, `bison-fute-flow`) |
 | FR | Toll motorways (Bison Futé's other feeds) | The same for the toll operators' motorways | Credentials |
-| FR | Bordeaux, Rennes | Traffic states of city streets, in Rennes with km/h | ✅ written, needs France in the region (`bordeaux-flow`, `rennes-flow`) |
+| FR | DiaLog (traffic orders of towns and départements, transport.data.gouv.fr) | ~7,000 orders, DATEX II 3 | Licence Ouverte, but **not used: an order in force doesn't mean a closed road** (checked 2026-12-23). End dates are placeholders (a pass "closed" until 25 December had opened on 12 June; the order that lifts it is another one), hours the export can't read are dropped (5 of 13 night closures looked up in the orders themselves were published as round the clock). What passes stricter rules is 5 to 31 closures in all of France. Worth another look when orders get lifted in the feed |
+| FR | Bordeaux, Rennes, Strasbourg | Traffic states of city streets, in Rennes with km/h | ✅ live (`bordeaux-flow`, `rennes-flow`, `strasbourg-flow`) |
+| FR | Lyon `pvotrafic` | Traffic state of the main streets, every minute | Account (401 without, 2026-12-23) |
+| FR | Info route of Loire-Atlantique, works in Sarthe, closed roads in Mayenne | 19, 3 and 11 reports | Licence Ouverte; points only, or too few to be worth a source (2026-12-23) |
 | FR | Nantes "Fluidité des axes routiers" | State and speed of 889 segments | ODbL; averages of an hour, not used |
 | FI | Digitraffic | TMS speeds, traffic messages | ✅ written, needs Finland in the region (`digitraffic`, `digitraffic-tms`) |
 | LT | Via Lietuva (eismoinfo.lt) | Restrictions, counters with speeds | ✅ written, needs Lithuania in the region (`eismoinfo`, `eismoinfo-flow`) |
 | IS | Vegagerðin | Road conditions, incidents | ✅ written, needs Iceland in the region (`vegagerdin`) |
 | AT | ASFINAG | DATEX II, traffic message RSS | Registration |
+| IT | Autostrada del Brennero | Queues, closures, works on the A22 | ✅ written, needs Italy in the region (`a22`) |
+| IT | Open Data Hub: A22 level of service (`lds_leggeri_desc`, 90 sections, every 5 min) | Free, slow or queued | CC0, but **noise**: "slow" in 35 % of the readings at 3 in the morning and 10 % at noon, and free flow in 19 of 25 during a reported queue (5 days, 2026-12-23). The speeds behind it aren't open |
+| IT | Open Data Hub: Province of South Tyrol (`PROVINCE_BZ`) | Closures and works on state and provincial roads | CC0; points only, the closure only in the text, many about cycle paths: display at best |
 | UK | National Highways (NTIS), NAP TDT | DATEX II | Registration |
+| UK (Wales) | Traffic Wales RSS (`traffic.wales`) | Incidents and roadworks, one point each | No registration, OGL, credit asked; 1 incident and 1 roadwork on 2026-12-23: display at best |
+| UK (Northern Ireland) | TrafficwatchNI RSS (`rss.trafficwatchni.com`) | 1,610 roadworks, incidents as text (2026-12-23) | No registration, OGL; **no coordinates**, not usable |
+| SK, RO | National access points | — | No open live feed found (2026-12-23). The EU's monitoring page has Slovakia's with "no operations running" |
 | US | 511 APIs, WZDx feed registry, NYC DOT speeds | Work zones, incidents, speeds | Mostly API key |
 
 The best index of open feeds: <https://github.com/graphhopper/open-traffic-collection>.

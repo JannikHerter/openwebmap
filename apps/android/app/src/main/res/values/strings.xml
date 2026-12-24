@@ -22,6 +22,7 @@
         <item>Netherlands – NDW</item>
         <item>Luxembourg – CITA</item>
         <item>Flanders – Verkeerscentrum, Meten-in-Vlaanderen and GIPOD</item>
+        <item>France – Bison Futé, Bordeaux Métropole, Rennes Métropole and Eurométropole de Strasbourg</item>
     </string-array>
     <string name="aboutAddressesTitle">House numbers in search</string>
     <string name="aboutAddressesIntro">Where OpenStreetMap lacks house numbers, OpenWebMap converts data from official address registers and adds the missing numbers to the search index.</string>
@@ -1025,6 +1026,7 @@
     <string name="trafficPartlyUnknown">No live traffic data for part of this route.</string>
     <string name="transitNotIn">%1$s: public transport is not available yet, its timetables are not in OpenWebMap.</string>
     <string name="transitPartlyIn">%1$s: local buses, trams and trains aren\'t included yet. Only lines crossing the border are shown here.</string>
+    <string name="transitIncomplete">%1$s: only the timetables of some regions and cities are included so far, some only for the next two weeks. Connections may be missing.</string>
     <string name="networkInternational">International route</string>
     <string name="networkNational">National route</string>
     <string name="networkRegional">Regional route</string>

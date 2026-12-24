@@ -50,7 +50,7 @@ function plan(env: Record<string, string> = {}, groups = "3") {
 }
 
 it("takes the newest day all countries have, and the map style's tile schema", () => {
-  const r = plan();
+  const r = plan({ REGION_COUNTRIES: "de nl be lu at ch li" });
   expect(r.code, r.err).toBe(0);
   expect(r.out).toMatchObject({ osm_date: "261222", basemap_build: "20261221.pmtiles" });
   const groups: { id: number; extracts: string }[] = JSON.parse(r.out.groups ?? "");

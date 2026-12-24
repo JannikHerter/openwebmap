@@ -15,26 +15,45 @@ made of them (docs/data-sources/transit.md#feeds).
 
 The list is transit-feeds.jsonl, one feed per line:
     id            the MOTIS dataset (prefix of stop and trip ids) and the file's name. a-z, 0-9, -
-    country       ISO code. The region's feeds are those of the countries in regions.sh, and
-                  those of "eu" (coaches and trains across borders)
+    country       ISO code, or "eu" for coaches and trains across borders. The import takes the
+                  feeds of TIMETABLES in regions.sh, where "eu" is an entry of its own
     url           the address, or one that a resolver turns into today's (see resolve)
     licence, licence_at    its licence, and the publisher's page where it was read
     credit, credit_url     who to name (/api/transit/v1/credits, the line under every result:
                   run transit-credits.ts after a change)
     required      the import doesn't run without it, and is reported as failed once its
                   last confirmed copy is older than max_age_days
+    max_age_days  (7). Without `required`: the import runs without the feed, and only reports it
     drop_agencies operators left out of the import: another feed has them
+    replaces      {feed id: operators}: left out of that feed while this one is used, because
+                  this file has their trips too
+    only_agencies the only operators imported: a region's collection for the networks without a
+                  feed of their own. A network it names otherwise one day is missing then
+    rail_class    what its plain rail (route_type 2, regional for MOTIS) is instead: a GTFS
+                  route_type for all of it ("101": high-speed), or "sncf": by the product in
+                  SNCF's stop ids (transit-prepare-feed.py, 3.)
+    rail_name     the line name of the trains rail_class classes, where the file has none that
+                  people know
+    bus_class     the same for its plain buses (route_type 3): "200" for coaches, which are
+                  otherwise local transport
+    headsigns     "none": they are codes, MOTIS shows the last stop instead
+    trip_transfers "drop": its transfers between two trips would change the time to change for
+                  everybody (transit-prepare-feed.py, 6.)
+    filler_transfer    the seconds it gives as the time to change whatever the stop; shorter between
+                  bus poles next to each other (transit-prepare-feed.py, 7.)
     rt            its realtime feeds (GTFS-RT), fetched by apps/transit/src/realtime.ts
     rt_licence, rt_licence_at    their licence, which can be another one than the timetable's,
                   and its page if that isn't licence_at. Without it they aren't used
-    off           why it isn't used (the licence, an overlap …). A feed without it is used
+    off           why it isn't used (the licence, an overlap …)
+    waits_for     the open question it waits for (QUESTIONS below): not used until that has a yes
+                  A feed with neither is used
 
 transit-hosts.json has what one server allows, where that differs from the defaults: `downloads`
 at once (2) and `rt_gap_s`, the seconds between two realtime requests (without it a minute
 shared among the server's feeds, see apps/transit/src/realtime.ts).
 
 Environment:
-    TRANSIT_COUNTRIES         countries instead of those of regions.sh ("de nl")
+    TRANSIT_COUNTRIES         countries instead of TIMETABLES in regions.sh ("de nl")
     TRANSIT_ONLY_FEEDS        exactly these feeds, also ones that are off (for trials)
     TRANSIT_FEEDS_FILE        another list
     TRANSIT_DOWNLOAD_MINUTES  the whole download's time (60); what isn't done by then keeps its
@@ -83,6 +102,18 @@ LICENCES = {
     "Straeto-open-data": ("Strætó open data", "https://www.straeto.is/en/open-data"),
     "CRTM-open-data": ("CRTM", "https://www.crtm.es/licencia-de-uso"),
     "opentransportdata.swiss": ("open data", "https://opentransportdata.swiss/en/terms-of-use/"),
+    # share-alike: only France's access point limits that to what our import does
+    # (docs/data-sources/transit-timetable.md)
+    "ODbL-1.0": ("ODbL 1.0", "https://opendatacommons.org/licenses/odbl/1-0/"),
+}
+
+# Questions that feeds wait for (`waits_for`): True once the answer is yes, and all of them are used.
+QUESTIONS = {
+    # Asked at France's access point, transport.data.gouv.fr: MOTIS computes all transfer times anew,
+    # also those a file gives itself. Is that the "ajustement des temps de correspondance" which
+    # its conditions for the ODbL want published again? Waiting: the ODbL files with a
+    # transfers.txt of their own (docs/data-sources/transit-timetable.md#files-that-wait-for-an-answer)
+    "transfer-times": False,
 }
 
 # a zip must at least have these
@@ -111,7 +142,7 @@ def region_countries():
         return os.environ["TRANSIT_COUNTRIES"].split()
     # (its own shell: regions.sh sets much more than the countries)
     return subprocess.run(
-        ["bash", "-ec", 'source "$1"; printf "%s\\n" "${COUNTRY_CODES[@]}"', "bash", os.path.join(HERE, "regions.sh")],
+        ["bash", "-ec", 'source "$1"; echo "$TRANSIT_COUNTRIES"', "bash", os.path.join(HERE, "regions.sh")],
         check=True, stdout=subprocess.PIPE, text=True).stdout.split()
 
 
@@ -124,6 +155,8 @@ def active():
         # (ids become file names and shell words, the shell's lines are split at "|")
         if not ID.fullmatch(f["id"]) or any("|" in str(v) or "\n" in str(v) for v in f.values()):
             raise SystemExit(f"{path}: {f['id']!r}: an id or text that can't be used")
+        if f.get("waits_for") and f["waits_for"] not in QUESTIONS:
+            raise SystemExit(f"{path}: {f['id']!r} waits for an unknown question")
     if len({f["id"] for f in feeds}) != len(feeds):
         raise SystemExit(f"{path}: an id twice")
     if os.environ.get("TRANSIT_ONLY_FEEDS"):
@@ -131,8 +164,9 @@ def active():
         if only - {f["id"] for f in feeds}:
             raise SystemExit(f"not on the list: {' '.join(sorted(only - {f['id'] for f in feeds}))}")
         return [f for f in feeds if f["id"] in only]
-    countries = {*region_countries(), "eu"}
-    return [f for f in feeds if f["country"] in countries and not f.get("off")]
+    countries = region_countries()
+    return [f for f in feeds
+            if f["country"] in countries and not f.get("off") and QUESTIONS.get(f.get("waits_for"), True)]
 
 
 def realtime(f):
@@ -146,7 +180,8 @@ def hosts():
 
 
 def shell():
-    """Lines for transit-feeds.sh: "feed id|url|licence|credit" and "rt id|url|gap"."""
+    """Lines for transit-feeds.sh: "feed id|url|licence|credit", "rt id|url|gap" and
+    "prepare id|option|value" (of transit-prepare-feed.py)."""
     known = hosts()
     feeds = active()
     for f in feeds:
@@ -156,8 +191,23 @@ def shell():
             gap = known.get(urllib.parse.urlparse(url).netloc, {}).get("rt_gap_s", "")
             print("rt", f"{f['id']}|{url}|{gap}")
     for f in feeds:
-        for name in f.get("drop_agencies", []):
-            print("drop", f"{f['id']}|{name}")
+        others = [name for g in feeds for name in g.get("replaces", {}).get(f["id"], [])]
+        for name in f.get("drop_agencies", []) + others:
+            print("prepare", f"{f['id']}|--drop-agency|{name}")
+        for name in f.get("only_agencies", []):
+            print("prepare", f"{f['id']}|--only-agency|{name}")
+        if f.get("rail_class"):
+            print("prepare", f"{f['id']}|--rail-class|{f['rail_class']}")
+        if f.get("rail_name"):
+            print("prepare", f"{f['id']}|--rail-name|{f['rail_name']}")
+        if f.get("bus_class"):
+            print("prepare", f"{f['id']}|--bus-class|{f['bus_class']}")
+        if f.get("headsigns"):
+            print("prepare", f"{f['id']}|--headsigns|{f['headsigns']}")
+        if f.get("trip_transfers"):
+            print("prepare", f"{f['id']}|--trip-transfers|{f['trip_transfers']}")
+        if f.get("filler_transfer"):
+            print("prepare", f"{f['id']}|--filler-transfer|{f['filler_transfer']}")
 
 
 def publishers():
@@ -217,7 +267,7 @@ def server(url):
     """The server a feed is downloaded from (for the limit per server)."""
     if url.startswith("data.public.lu:"):
         return "data.public.lu"
-    return urllib.parse.urlparse(re.sub(r"^(index|ckan):", "", url)).netloc
+    return urllib.parse.urlparse(re.sub(r"^(index|ckan|saved):", "", url)).netloc
 
 
 def resolve(url):
@@ -228,6 +278,9 @@ def resolve(url):
     ckan:https://PORTAL#DATASET         the newest zip of a dataset on a CKAN portal
     index:https://…/{year}/{month}/#RE  the last name matching RE in a web server's directory of
                                         this month, else of the month before
+    saved:https://…/api/datasets/DATASET#ID  the last copy France's access point saved of its
+                                        resource ID (it looks for a new file four times a day):
+                                        for a publisher whose server doesn't answer GitHub's
     """
     # (the timetable year changes at midnight in Switzerland)
     now = today() if os.environ.get("OWM_TODAY") else (dt.datetime.now(dt.timezone.utc) + dt.timedelta(hours=1)).date()
@@ -237,6 +290,10 @@ def resolve(url):
         elif url.startswith("ckan:"):
             base, dataset = url[5:].split("#", 1)
             files = json.loads(get(f"{base}/api/3/action/package_show?id={dataset}"))["result"]["resources"]
+        elif url.startswith("saved:"):
+            dataset, rid = url[6:].split("#", 1)
+            copies = [c["payload"] for c in json.loads(get(dataset))["history"] if str(c["resource_id"]) == rid]
+            return max(copies, key=lambda p: p["download_datetime"])["permanent_url"]
         elif url.startswith("index:"):
             base, name = url[6:].split("#", 1)
             for day in (now, now.replace(day=1) - dt.timedelta(days=1)):
@@ -335,6 +392,20 @@ def check(path, first):
 def trips_on(stats, day):
     i = (day - dt.date.fromisoformat(stats["from"])).days
     return stats["trips"][i] if 0 <= i < len(stats["trips"]) else 0
+
+
+def runs_out(stats, day):
+    """Whether most trips end within days although the file goes on: Prague's has metro, trams and
+    buses for 14 days and trains for a year. Then the publisher stopped renewing it."""
+    week = [day + dt.timedelta(days=i) for i in range(3, 10)]
+    if "trips" not in stats or stats["last_day"] <= week[-1].isoformat():
+        return False  # (the whole file ends: a timetable year, whose next file comes on its first day)
+    until = (week[-1] - dt.date.fromisoformat(stats["from"])).days
+    if until >= len(stats["trips"]):
+        return False  # (counted too long ago to say)
+    # (not the days after: a file of the holidays has more once they are over)
+    busiest = max(stats["trips"][:until + 1])
+    return busiest >= 20 and max(trips_on(stats, d) for d in week) < busiest / 2
 
 
 def refuse(new, old, day):
@@ -522,9 +593,9 @@ def required():
 
 
 def report(out):
-    """Prints the report (Markdown). Exit 1 when somebody should look: a required feed is
-    missing, has ended, or its last confirmed copy is too old, or more than 5 % of the feeds
-    (at least 4) failed. With `out` also writes, next to the import's data:
+    """Prints the report (Markdown). Exit 1 when somebody should look: a feed that is required or has
+    max_age_days is missing, has ended or is about to, or its last confirmed copy is too old, or more
+    than 5 % of the feeds (at least 4) failed. With `out` also writes, next to the import's data:
         .stale-feeds   the ids to look at, for the box's monitor (none: no file)
         feeds.json     the feeds imported and their realtime, for the credits page (apps/transit/src/credits.ts)
         report.md      this report, which the box's log repeats
@@ -537,15 +608,17 @@ def report(out):
         confirmed = (st.get("checked") or "")[:10] or (
             dt.date.fromtimestamp(os.path.getmtime(zip_of(fid))).isoformat() if there else "")
         ended = there and st.get("last_day", "9999") < day.isoformat()
-        if f.get("required") and (
-                not there or ended or (day - dt.date.fromisoformat(confirmed)).days > f.get("max_age_days", 7)):
+        fading = there and not ended and runs_out(st, day)
+        watched = f.get("required") or "max_age_days" in f
+        if watched and (not there or ended or fading
+                        or (day - dt.date.fromisoformat(confirmed)).days > f.get("max_age_days", 7)):
             look.append(fid)
         if st.get("error"):
             failed.append(fid)
-        if st.get("error") or not there or ended:
+        if st.get("error") or not there or ended or fading and watched:
             uses = "left out" if not there else f"file of {st.get('date') or confirmed}, last confirmed {confirmed}"
             table.append(f"| {fid} | {uses}{', ended ' + st['last_day'] if ended else ''} | "
-                         f"{(st.get('error') or 'not downloaded').replace('|', '/')} |")
+                         f"{(st.get('error') or ('most trips end within days' if fading else 'not downloaded')).replace('|', '/')} |")
         if there:
             name, licence_url = LICENCES.get(f.get("licence"), (f.get("licence"), f.get("licence_at")))
             credits.append({"id": fid, "country": f["country"], "credit": f.get("credit") or fid, "url": f.get("credit_url"),
@@ -560,7 +633,7 @@ def report(out):
         look = sorted({*look, *failed})
     text = f"Timetables of {day}: {len(credits)} of {len(feeds)} feeds imported, {len(failed)} failed today.\n"
     if look:
-        text += f"\n**Look at:** {' '.join(look)}" + (" (many failed at once)\n" if many else " (required)\n")
+        text += f"\n**Look at:** {' '.join(look)}" + (" (many failed at once)\n" if many else " (required or watched)\n")
     if table:
         text += "\n| Feed | In the import | Problem |\n|---|---|---|\n" + "\n".join(table) + "\n"
     print(text, end="")

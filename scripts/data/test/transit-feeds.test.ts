@@ -36,10 +36,19 @@ interface Feed {
   required?: boolean;
   max_age_days?: number;
   drop_agencies?: string[];
+  only_agencies?: string[];
+  replaces?: Record<string, string[]>;
+  rail_class?: string;
+  rail_name?: string;
+  trip_transfers?: "drop";
+  filler_transfer?: number;
+  bus_class?: string;
+  headsigns?: string;
   rt?: string[];
   rt_licence?: string;
   rt_licence_at?: string;
   off?: string;
+  waits_for?: string;
 }
 
 const python = (code: string, ...args: string[]) =>
@@ -64,8 +73,14 @@ describe("transit-feeds.jsonl", () => {
       expect(licences, f.id).toContain(f.licence);
       expect(f.licence_at, f.id).toMatch(/^https?:\/\//);
       expect(f.credit, f.id).toBeTruthy();
+      // a name for all its plain rail: only where that is all of one kind
+      if (f.rail_name) expect(f.rail_class, f.id).toMatch(/^1\d\d$/);
       for (const url of f.rt ?? []) expect(url, f.id).toMatch(/^https?:\/\//);
       if (f.rt_licence) expect(licences, f.id).toContain(f.rt_licence);
+      // share-alike: ODbL only with the French access point's conditions
+      // (docs/data-sources/transit-timetable.md)
+      if (f.licence?.startsWith("ODbL"))
+        expect(f.licence_at, f.id).toMatch(/^https:\/\/transport\.data\.gouv\.fr\/datasets\//);
     }
     // no key or token in an address
     for (const f of feeds) {
@@ -73,22 +88,52 @@ describe("transit-feeds.jsonl", () => {
     }
   });
 
-  it("gives today's region the four feeds it always had", () => {
+  it("gives the region today's four feeds and Czechia's three", () => {
     const sh = execFileSync(
       "bash",
       [
         "-c",
-        `source "$1/transit-feeds.sh"; printf '%s\\n' "\${TRANSIT_FEEDS[@]%%|*}" "\${TRANSIT_RT_FEEDS[@]%%|*}" "drop \${#TRANSIT_DROP_AGENCIES[@]}"`,
+        `source "$1/transit-feeds.sh"; printf '%s\\n' "\${TRANSIT_FEEDS[@]%%|*}" "\${TRANSIT_RT_FEEDS[@]%%|*}" "prepare \${#TRANSIT_PREPARE[@]}"`,
         "_",
         SCRIPTS,
       ],
       { encoding: "utf8", env: { PATH: process.env.PATH } },
     );
-    expect(sh.trim().split("\n")).toEqual("de nl lu ch de nl nl nl".split(" ").concat("drop 0"));
+    expect(sh.trim().split("\n")).toEqual(
+      "de nl lu ch cz-brno cz-pid cz-pmdp de nl nl nl".split(" ").concat("prepare 3"),
+    );
     for (const id of ["de", "nl", "lu", "ch"]) {
       expect(feeds.find((f) => f.id === id)?.required, id).toBe(true);
     }
   });
+});
+
+it("takes the coaches across borders only where the countries have eu, as coaches", async () => {
+  list(
+    { id: "a" },
+    { id: "c", country: "eu", bus_class: "200", headsigns: "none", replaces: { a: ["C-de"] } },
+  );
+  const without = (await run(["shell"])).out;
+  expect(without).toContain("feed a|");
+  expect(without).not.toMatch(/feed c|prepare/);
+  const { out } = await run(["shell"], { TRANSIT_COUNTRIES: "de eu" });
+  expect(out).toMatch(/^feed c\|/m);
+  // whose trips the country's own file then leaves out
+  expect(out).toMatch(/^prepare a\|--drop-agency\|C-de$/m);
+  expect(out).toMatch(/^prepare c\|--bus-class\|200\nprepare c\|--headsigns\|none$/m);
+});
+
+it("leaves out the feeds that wait for an answer, until it is a yes", async () => {
+  list({ id: "a" }, { id: "b", waits_for: "transfer-times" });
+  const script = join(root, "scripts/data/transit-feeds.py");
+  const source = readFileSync(script, "utf8");
+  for (const answer of ["False", "True"]) {
+    writeFileSync(script, source.replace(/("transfer-times": )\w+/, `$1${answer}`));
+    expect((await run(["shell"])).out.includes("feed b|")).toBe(answer === "True");
+  }
+  // a typing error doesn't switch a feed on
+  list({ id: "b", waits_for: "transfer-time" });
+  expect((await run(["shell"])).code).not.toBe(0);
 });
 
 it("uses a feed's realtime only once its own licence was read", async () => {
@@ -102,15 +147,17 @@ it("uses a feed's realtime only once its own licence was read", async () => {
 
 describe("transit-credits.ts", () => {
   it("keeps the publishers in the apps in step with the list", () => {
-    const { ts, kt } = clientCredits(publishers());
+    const { ts, page, kt } = clientCredits(publishers());
     expect(readFileSync(FILES.ts, "utf8")).toBe(ts);
+    expect(readFileSync(FILES.page, "utf8")).toBe(page);
     expect(readFileSync(FILES.kt, "utf8")).toBe(kt);
   });
 
   it("leaves them to the page once they don't fit into a line", () => {
     const many = publishers("de fr gb");
     expect(many.timetables.length).toBeGreaterThan(100);
-    const { ts, kt } = clientCredits(many);
+    const { ts, page, kt } = clientCredits(many);
+    expect(page.match(/ name: /g)?.length).toBeGreaterThan(100);
     expect(ts).toContain(
       "TIMETABLE_PUBLISHERS: Array<{ name: string; licence: string; url: string }> = [];",
     );
@@ -334,7 +381,20 @@ describe("transit-feeds.py download", { timeout: 60_000 }, () => {
     list(
       { id: "a", url: `ckan:${host}#set` },
       { id: "b", url: `index:${host}/{year}/{month}/#b_[0-9]+\\.zip` },
+      { id: "c", url: `saved:${host}/api/datasets/set#7` },
     );
+    const copy = (resource_id: number, day: string) => ({
+      resource_id,
+      payload: { download_datetime: day, permanent_url: `${host}/${resource_id}.${day}.zip` },
+    });
+    files["/api/datasets/set"] = {
+      body: Buffer.from(
+        JSON.stringify({
+          history: [copy(8, "2026-12-22"), copy(7, "2026-12-20"), copy(7, "2026-12-21")],
+        }),
+      ),
+    };
+    files["/7.2026-12-21.zip"] = { body: gtfs(3) };
     const resources = [
       { url: `${host}/new.zip`, format: "GTFS", last_modified: "2026-12-02" },
       { url: `${host}/old.zip`, format: "GTFS", last_modified: "2026-11-02" },
@@ -348,7 +408,7 @@ describe("transit-feeds.py download", { timeout: 60_000 }, () => {
       body: Buffer.from('<a href="b_1.zip"><a href="b_3.zip"><a href="b_2.zip"><a href="c_9.zip">'),
     };
     files["/new.zip"] = files["/2026/11/b_3.zip"] = { body: gtfs(3) };
-    expect((await run(["download"])).out).toContain("2 up to date, 0 failed");
+    expect((await run(["download"])).out).toContain("3 up to date, 0 failed");
   });
 });
 
@@ -389,6 +449,45 @@ describe("transit-feeds.py after the import", { timeout: 60_000 }, () => {
     const a = await run(["broken", "a", "why"]);
     expect(a.code, a.out).toBe(1);
     expect(existsSync(zipPath("a"))).toBe(true);
+  });
+
+  it("notices when most of a file's trips end soon, though a few go on for months", async () => {
+    // metro and buses for 14 days, trains until March
+    const service = (id: string, end: string) => `${id},1,1,1,1,1,1,1,20261201,${end}\n`;
+    const body = gtfs(0, "20261201", "20270301", {
+      "calendar.txt":
+        "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\n" +
+        service("metro", "20270105") +
+        service("train", "20270301"),
+      "trips.txt": `route_id,service_id,trip_id\n${Array.from(
+        { length: 60 },
+        (_, i) => `r,${i < 50 ? "metro" : "train"},t${i}\n`,
+      ).join("")}`,
+    });
+    // watched, but the import would run without it
+    list({ id: "a", max_age_days: 7 });
+    files["/a.zip"] = { body, date: "2026-12-23" };
+    await run(["download"]);
+    expect((await run(["required"])).code).toBe(0);
+    const st = state();
+    const report = (day: string) => {
+      // the server goes on confirming the same file
+      st.a.checked = `${day}T05:00:00+00:00`;
+      writeFileSync(join(feedDir(), "state.json"), JSON.stringify(st));
+      return run(["report"], { OWM_TODAY: day });
+    };
+    expect((await report("2027-01-02")).code).toBe(0);
+    const late = await report("2027-01-03");
+    expect(late.code).toBe(1);
+    expect(late.out).toContain("most trips end within days");
+    expect((await report("2027-01-08")).code).toBe(1);
+
+    // not when the whole file ends, as with the timetable year
+    files["/a.zip"] = { body: gtfs(60, "20261201", "20270105"), date: "2026-12-24" };
+    await run(["download"]);
+    Object.assign(st, state());
+    expect((await report("2027-01-04")).code).toBe(0);
+    expect((await report("2027-01-06")).code).toBe(1);
   });
 
   it("reports every problem, and calls for a look only for old required feeds or many", async () => {

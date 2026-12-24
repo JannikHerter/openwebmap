@@ -2,7 +2,6 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { REALTIME_PUBLISHERS, TIMETABLE_PUBLISHERS } from "@openwebmap/shared/transit-credits";
 import { expect, it } from "vitest";
 import { type CreditedFeed, creditsPage, loadCredits } from "../src/credits.ts";
 import { type AppDeps, createApp } from "../src/server.ts";
@@ -38,6 +37,25 @@ it("names every publisher once, by country, with licence and date, and trusts no
   expect(page).not.toContain("javascript:");
 });
 
+it("says how the timetable is made, and that ODbL databases stay under the ODbL", () => {
+  const odbl = 'href="https://opendatacommons.org/licenses/odbl/1-0/"';
+  for (const lang of ["en", "de", "nl", "fr", "tr", "ar"]) {
+    expect(creditsPage(FEEDS, lang), lang).toContain(odbl);
+    const without = creditsPage(FEEDS.slice(0, 3), lang);
+    expect(without, lang).not.toContain(odbl);
+    expect(without, lang).toContain("/docs/data-sources/transit-timetable.md");
+  }
+});
+
+it("puts our own rights under CC BY-SA once a timetable under it is loaded, not for its alerts", () => {
+  const bySa = 'href="https://creativecommons.org/licenses/by-sa/4.0/"';
+  const slovenia = { country: "si", credit: "DUJPP", licence: "CC BY-SA 4.0" };
+  for (const lang of ["en", "de", "nl", "fr", "tr", "ar"]) {
+    expect(creditsPage(FEEDS, lang), lang).not.toContain(bySa);
+    expect(creditsPage([...FEEDS, slovenia], lang), lang).toContain(bySa);
+  }
+});
+
 it("speaks the language asked for, then the browser's", async () => {
   const app = createApp({ credits: FEEDS } as AppDeps);
   const ask = async (query: string, header = "") => {
@@ -56,9 +74,10 @@ it("reads the running import's list, and names the build's publishers without on
   const dir = mkdtempSync(join(tmpdir(), "owm-credits-"));
   try {
     const file = join(dir, "feeds.json");
-    expect(loadCredits(file).map((f) => f.credit)).toEqual(
-      [...TIMETABLE_PUBLISHERS, ...REALTIME_PUBLISHERS].map((p) => p.name),
-    );
+    const build = loadCredits(file).map((f) => `${f.credit}, ${f.licence}`);
+    // also when they are too many for the line under a result, which then only links here
+    expect(build).toContain("DELFI e.V., CC BY 4.0");
+    expect(build).toContain("DELFI e.V., CC BY-SA 4.0"); // its alerts
     writeFileSync(file, JSON.stringify(FEEDS));
     expect(loadCredits(file)).toEqual(FEEDS);
   } finally {

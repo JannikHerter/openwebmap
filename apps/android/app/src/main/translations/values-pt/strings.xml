@@ -94,6 +94,7 @@
     <string name="followingLocation">A seguir a sua localização</string>
     <string name="forecast">Tempo</string>
     <string name="forecastSource">Previsão: Deutscher Wetterdienst (CC BY 4.0), estação %1$s</string>
+    <string name="forecastSourceMetno">Previsão: com base em dados do MET Norway (CC BY 4.0)</string>
     <string name="fromPoint">Ponto de partida</string>
     <string name="fuel">Postos de abastecimento</string>
     <string name="gpsDenied">O acesso à localização exata está desativado: permita-o para o OpenWebMap nas definições do sistema.</string>
@@ -229,6 +230,7 @@
     <string name="opensAt">abre às %1$s</string>
     <string name="options">Opções</string>
     <string name="optionsOn">ativas: %1$s</string>
+    <string name="outsideRegion">Sem percurso: o OpenWebMap ainda não abrange este país (%1$s).</string>
     <string name="outsideRoutingArea">Uma paragem está fora da zona em que o OpenWebMap consegue planear percursos.</string>
     <string name="parking">Estacionamento</string>
     <string name="pharmacy">Farmácias</string>
@@ -350,6 +352,8 @@
     <string name="themeSystem">Igual ao sistema</string>
     <string name="thenLabel">Depois</string>
     <string name="timetableData">Horários:</string>
+    <string name="timetablePublishers">todos os fornecedores e licenças</string>
+    <string name="realtimeData">Atrasos e avisos:</string>
     <string name="to">Destino</string>
     <string name="toilets">Casas de banho</string>
     <string name="post">Correios</string>
@@ -570,6 +574,15 @@
     <string name="wxSourceKnmi">Fonte: KNMI (CC BY 4.0)</string>
     <string name="wxSourceGeosphere">Fonte: GeoSphere Austria (CC BY 4.0)</string>
     <string name="wxSourceMeteolux">Fonte: MeteoLux (CC0)</string>
+    <string name="wxSnowIce">neve ou gelo</string>
+    <string name="wxFlood">inundações</string>
+    <string name="wxCoastal">perigo na costa</string>
+    <string name="wxMarine">perigo no mar</string>
+    <string name="wxAvalanche">avalanches</string>
+    <string name="wxFire">risco de incêndio florestal</string>
+    <string name="wxDrought">seca</string>
+    <string name="wxIssued">emitido: %1$s</string>
+    <string name="wxSourceMeteoalarm">Fonte: EUMETNET – MeteoAlarm (condições equivalentes a CC BY 4.0)</string>
     <string name="airQuality">Qualidade do ar</string>
     <string name="airVeryGood">Muito boa</string>
     <string name="airGood">Boa</string>
@@ -591,6 +604,7 @@
     <string name="radarFramesLoading">A carregar o radar de chuva…</string>
     <string name="radarNow">Agora</string>
     <string name="radarForecast">previsão</string>
+    <string name="radarForecastArea">apenas Europa Central</string>
     <string name="radarPause">Pausar o radar de chuva</string>
     <string name="radarPlay">Reproduzir o radar de chuva</string>
     <string name="radarTime">Hora do radar de chuva</string>
@@ -949,6 +963,8 @@
     <string name="avoidsAClosure">Evita um corte de estrada</string>
     <string name="avoidsClosure">Evita um corte: %1$s</string>
     <string name="trafficPartlyUnknown">Não há dados de trânsito em tempo real para parte deste percurso.</string>
+    <string name="transitNotIn">%1$s: os transportes públicos ainda não estão disponíveis, os seus horários não estão no OpenWebMap.</string>
+    <string name="transitPartlyIn">%1$s: os autocarros, elétricos e comboios do país ainda não estão incluídos. Aqui só são mostradas as linhas que atravessam a fronteira.</string>
     <string name="networkInternational">Percurso internacional</string>
     <string name="networkNational">Percurso nacional</string>
     <string name="networkRegional">Percurso regional</string>
@@ -973,6 +989,8 @@
     <string name="causeObstruction">Obstáculo</string>
     <string name="causeWeather">Meteorologia</string>
     <string name="arriveAround">chegada às %1$s</string>
+    <string name="localTime">%1$s, hora local</string>
+    <string name="localTimes">As horas são as locais de cada paragem.</string>
     <string name="chooseCategory">Escolha uma ou mais categorias.</string>
     <string name="timeline">Cronologia</string>
     <string name="timelineRecord">Registar uma cronologia</string>
@@ -1023,6 +1041,7 @@
     </plurals>
     <string name="fuelPrices">Preços dos combustíveis</string>
     <string name="fuelMaxPrices">Preços máximos</string>
+    <string name="fuelMaxNote">%1$s: preços máximos oficiais a partir de %2$s – os postos podem cobrar menos.</string>
     <string name="fuelMaxBadge">%1$s preço máx. %2$s</string>
     <string name="fuelExample">Dados de exemplo, não são preços reais</string>
     <string name="fuelReportedFor">Comunicado para: %1$s</string>

@@ -22,6 +22,7 @@
         <item>Pays-Bas – NDW</item>
         <item>Luxembourg – CITA</item>
         <item>Flandre – Verkeerscentrum, Meten-in-Vlaanderen et GIPOD</item>
+        <item>France – Bison Futé, Bordeaux Métropole, Rennes Métropole et Eurométropole de Strasbourg</item>
     </string-array>
     <string name="aboutAddressesTitle">Numéros de maison dans la recherche</string>
     <string name="aboutAddressesIntro">Lorsque des numéros de maison manquent dans OpenStreetMap, OpenWebMap convertit les données des registres officiels d’adresses et ajoute les numéros manquants à l’index de recherche.</string>
@@ -1012,6 +1013,7 @@
     <string name="trafficPartlyUnknown">Pas de données de trafic en direct pour une partie de cet itinéraire.</string>
     <string name="transitNotIn">%1$s : les transports en commun ne sont pas encore disponibles, leurs horaires ne sont pas dans OpenWebMap.</string>
     <string name="transitPartlyIn">%1$s : les bus, trams et trains du pays ne sont pas encore inclus. Seules les lignes transfrontalières sont affichées ici.</string>
+    <string name="transitIncomplete">%1$s : seuls les horaires de certaines régions et villes sont inclus pour l\'instant, parfois seulement pour les deux prochaines semaines. Des trajets peuvent manquer.</string>
     <string name="networkInternational">Itinéraire international</string>
     <string name="networkNational">Itinéraire national</string>
     <string name="networkRegional">Itinéraire régional</string>
@@ -1090,7 +1092,7 @@
     <!-- fuel prices (web: fuel/FuelInfo.tsx, FuelComplaintDialog.tsx) -->
     <string name="fuelPrices">Prix des carburants</string>
     <string name="fuelMaxPrices">Prix maximums</string>
-    <string name="fuelMaxNote">%1$s : prix maximums officiels à partir du %2$s. Les stations peuvent vendre moins cher.</string>
+    <string name="fuelMaxNote">%1$s : prix maximums officiels à partir du %2$s – les stations peuvent vendre moins cher.</string>
     <string name="fuelMaxBadge">%1$s prix max. %2$s</string>
     <string name="fuelExample">Données d’exemple, pas de vrais prix</string>
     <string name="fuelReportedFor">Déclaré pour %1$s</string>

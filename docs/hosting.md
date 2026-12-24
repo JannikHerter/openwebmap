@@ -374,7 +374,7 @@ are staged, swapped and rolled back with the graph's folder.
   says so in its log: `Lower bounds …: 32649071 vertices` or `No lower bounds, long routes will be slow: …`.
 - Without them (or with an upstream image) everything works as before 2026-12-23, within the old lengths:
   the router refuses longer trips (`required_beyond` in `valhalla-limits.sh`), and the apps
-  say that the trip is too far, with the limit that holds with bounds.
+  say that the trip is too far, with the limit the router names in its answer.
 - They also fit only the costs they were made for. After a change to the profiles in `lower_bounds.cc` or a
   new Valhalla version, build them again (`build-routing.sh bounds`) before the new image goes out.
 - For a graph that has none: `scripts/data/build-routing.sh bounds`, then Valhalla restarts.
@@ -632,9 +632,9 @@ on the box (which would compile Rust and bundle the app next to the running serv
   four threads): otherwise one person's searches can still hold every thread, as before.
 - **The lower bounds for long routes** (since 2026-12-23, [Long routes](#long-routes)): the new
   Valhalla image first, then a graph with bounds, whose swap also sets the new limits. In the other
-  order the old image would take rides of 1,000 km without bounds and be busy with one for minutes.
-  Until the graph is there the router refuses the same trips as before, but the apps then name
-  the new limit ("at most 1,000 km" for a ride of 400 km).
+  order the old image would take rides of 450 km without bounds and be busy with one for a minute or so _(estimate)_.
+  Until the graph is there the router refuses the same trips as before. The apps then name the router's
+  limit of 300 km for a ride of 400, and the new one of 450 for a ride beyond that.
 - **The gateway and the apps for the router queue** can go out in any order; the box first is
   better. The web app is in the gateway's image, so both change together. A browser tab or an
   Android app from before sends no mark: its hidden searches still go straight to the router, as
@@ -782,9 +782,10 @@ of the static files is the answer.
   IPv6 visitor reaches the gateway as the Docker bridge's address (below), and behind a proxy
   the gateway doesn't trust every visitor has the proxy's address.
 - Valhalla `service_limits`: run `scripts/data/valhalla-limits.sh` after the first graph
-  build (defaults allow 5,000 km car routes with 20 stops; we set 5,000 km / 10 stops, 1,000 km
+  build (defaults allow 5,000 km car routes with 20 stops; we set 5,000 km / 10 stops, 450 km
   by bike and 300 km on foot, measured as the crow flies; without the [lower bounds](#long-routes)
-  the router still refuses drives over 1,500 km and rides over 300 km). The apps read the limit
+  the router still refuses drives over 1,500 km and rides over 300 km). How far a ride may be is a question
+  of its search time ([measured](research/2026-12-long-routes.md#how-far-a-ride-may-be)). The apps read the limit
   for cars from the server ([region.json](architecture.md#the-region)) and keep a copy of the others
   (`valhalla.ts`, `Router.kt`), to name them and to skip requests beyond them; a box set up
   before 2026-12-10 still refuses walks over 100 km: run the script again and restart Valhalla.
@@ -1182,7 +1183,7 @@ once the dispatch token has expired (`journalctl --user -u owm-transit-dispatch`
    2026-12 it kept it as rsync's basis, which took 2.2 GB there and still sent 0.86 GB a day
    (OpenOV renumbers its trips every night). A feed that failed is in the import with its older
    file, so one publisher's outage doesn't hold the other countries back. When somebody should
-   look (a required feed too old, many failures at once), the import names the feeds in
+   look (a watched feed too old or running out, many failures at once), the import names the feeds in
    `.stale-feeds`, and the run fails after the upload.
 4. After the upload it asks the box's own Valhalla (the public `/api/route`) for the
    [walks between stops](data-sources/transit.md#walks-between-stops) this import lacked, two

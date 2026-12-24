@@ -5,6 +5,25 @@ only at live traffic, and its step 1 (Luxembourg + Belgium) is done. Since then 
 grown a lot of per-country features, so this note compares candidates on all of them, plus
 what they cost in hardware.
 
+**Update 2026-12-23:** France, Monaco, Denmark, Czechia and Slovenia are in the region: map,
+search and routing, France also with live traffic and fuel prices. Their timetables come later
+([order](../rollout-europe.md#timetables)). Czechia's traffic events can now be pulled, and the Danish
+events and timetables are listed as CC BY 4.0. Both are described below as they looked on
+2026-12-09; the current state and the sign-ups are in
+[licence-requests.md](../data-sources/licence-requests.md). France's
+[events](https://www.data.gouv.fr/datasets/62558686864eeafd3af07eac) and
+[speeds](https://www.data.gouv.fr/datasets/626113a9e7a3010e25422e7f) need no sign-up.
+
+| Input | Seven countries | Twelve |
+|---|---|---|
+| OSM extracts | 8.5 GB | 15.4 GB |
+| Photon dumps | 4.0 GB | 6.1 GB |
+| Basemap, terrain, shields | 12.6 + 2.4 + 0.25 GB | 24 + 5.5 + 0.54 GB |
+| Routing graph | 7.5 GB | at most 16 GB _(estimate: the tiles of a 20-country test graph inside the box)_ |
+
+Sizes of 16 December's data, not slimmed. How it goes live:
+[rollout-europe.md](../rollout-europe.md#2-adding-the-next-country).
+
 Facts marked _(verify)_ come from search results or secondary sources, not from the
 publisher's own terms.
 

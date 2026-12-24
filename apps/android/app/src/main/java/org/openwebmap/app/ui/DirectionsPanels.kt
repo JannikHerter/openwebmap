@@ -124,6 +124,7 @@ import org.openwebmap.app.core.api.fastestRouteIndex
 import org.openwebmap.app.core.api.shortestRouteIndex
 import org.openwebmap.app.core.api.hasSteps
 import org.openwebmap.app.core.api.outsideTransitCoverage
+import org.openwebmap.app.core.api.partialTransitCoverage
 import org.openwebmap.app.core.api.routeEnergy
 import org.openwebmap.app.core.api.routeLimitM
 import org.openwebmap.app.core.api.missedStop
@@ -295,6 +296,8 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                } else {
+                    TransitIncomplete(vm, locale)
                 }
                 if (ui.transitSearch?.preferredModesMissing == true) {
                     Text(
@@ -318,9 +321,10 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
                     if (uncovered != null) stringResource(R.string.transitNotIn, countryName(uncovered, locale))
                     else stringResource(if (prefs.transit) R.string.transitNone else R.string.noRoute),
                 )
+                if (prefs.transit && uncovered == null) TransitIncomplete(vm, locale)
             }
             ui.routeLoad == RouteLoad.TOO_FAR ->
-                StatusRow(stringResource(R.string.routeTooFar, displayDistance(routeLimitM(prefs.mode, prefs.routeOptions), locale)))
+                StatusRow(stringResource(R.string.routeTooFar, displayDistance(ui.tooFarM ?: routeLimitM(prefs.mode, prefs.routeOptions), locale)))
             ui.routeLoad == RouteLoad.OUTSIDE_REGION ->
                 StatusRow(
                     ui.outsideCountry?.let { stringResource(R.string.outsideRegion, countryName(it, locale)) }
@@ -1753,4 +1757,16 @@ private fun RouteActions(vm: AppViewModel, ui: UiState, mode: TravelMode, enable
         if (ui.activeTrack == null) PinRouteButton(vm.tripLink(forShortcut = true), ui.to, mode.icon, enabled = enabled)
     }
     if (failed) Text(resources.getString(R.string.exportFailed), Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.error)
+}
+
+/** Says so where only some regions' and cities' timetables are there. */
+@Composable
+private fun TransitIncomplete(vm: AppViewModel, locale: Locale) {
+    val country = partialTransitCoverage(vm.transitEndpoints()) ?: return
+    Text(
+        stringResource(R.string.transitIncomplete, countryName(country, locale)),
+        Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("transitIncomplete"),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }
