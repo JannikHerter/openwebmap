@@ -1100,3 +1100,69 @@ fn tree_block(input: &Input, places: &[u32], shared: &Shared) -> Vec<u8> {
     put_places(&mut out, shared, &list, |a| table.id(a));
     out
 }
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+    use std::sync::Arc;
+
+    use super::*;
+    use crate::measure::Host;
+    use openwebmap_geocoder::{build as index, server};
+    use owm_search::pack::Limits;
+    use serde_json::Value;
+
+    const PLACES: &str = include_str!("../../../../apps/geocoder/testdata/fixture.jsonl");
+
+    /// The places of an answer. (Not their order: two streets of the same name are equally good.)
+    fn found(answer: &str) -> BTreeSet<u64> {
+        let v: Value = serde_json::from_str(answer).unwrap();
+        v["features"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|f| f["properties"]["osm_id"].as_u64().unwrap_or(0))
+            .collect()
+    }
+
+    /// Whoever types a name sees what the server finds, after every letter: in a deep tree of small
+    /// blocks, where a place stands in the nodes above its word or in one below.
+    #[test]
+    fn answers_as_the_server_after_every_letter() {
+        let dir = std::env::temp_dir().join(format!("search-pack-test-{}", std::process::id()));
+        let options = index::Options {
+            out: dir.join("index"),
+            tmp: dir.join("tmp"),
+            mem_mb: 256,
+            threads: 2,
+            languages: ["de", "nl", "en", "fr"].map(String::from).to_vec(),
+            place_languages: Vec::new(),
+            extra_tags: Vec::new(),
+            max_bad_ratio: 0.001,
+            names: None,
+        };
+        index::build(PLACES.as_bytes(), &options).unwrap();
+        let shape = Shape { node: 2, ..Options::default().shape };
+        build(&options.out, &dir.join("pack"), &Options { area: 8, shape, ..Options::default() }).unwrap();
+        let e = Engine::open(&options.out).unwrap();
+        let mut host =
+            Host::open(Arc::new(std::fs::File::open(dir.join("pack")).unwrap()), 1 << 24, Limits::default())
+                .unwrap();
+        let names: Vec<String> =
+            (0..e.n_docs).filter_map(|i| e.info(&e.doc(i)?)).flat_map(|i| i.n.into_values()).collect();
+        assert!(names.len() > 20);
+        for name in names {
+            let ends = name.char_indices().skip(1).map(|c| c.0).chain([name.len()]);
+            for end in ends {
+                let typed = &name[..end];
+                let q: String = typed.bytes().map(|b| format!("%{b:02X}")).collect();
+                let q = format!("q={q}&limit=15");
+                let server = found(&server::handle_search(&e, &q).unwrap());
+                let (answers, _) = host.round(&[format!("/api?{q}")]).unwrap();
+                assert_eq!(answers[0].0, 200);
+                assert_eq!(found(&answers[0].1), server, "{typed}");
+            }
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}
