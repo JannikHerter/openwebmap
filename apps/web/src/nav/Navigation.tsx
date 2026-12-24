@@ -752,7 +752,9 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
     // position's error: drift while standing)
     // a new route: nothing of the one before (its first render already counts stops)
     if (lastAlong.current.shape !== route.shape) {
-      lastAlong.current = { shape: route.shape };
+      // One asked from where the car is begins there: not at the nearest spot, which may be on
+      // the way back beyond a stop when the car drove on away from it meanwhile.
+      lastAlong.current = { shape: route.shape, m: rerouted.current ? 0 : undefined };
       moved.current = {};
     }
     // A fix as vague as the route is wide moves neither the last spot along it nor where the
@@ -774,6 +776,7 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
       // (the direction decides only near a stop, where the route may turn back)
       stops,
       cum,
+      reached.current.shape === route.shape ? reached.current.n : 0,
     );
     if (!snap) return undefined;
     if (snap.distanceM <= OFF_ROUTE_M && precise) lastAlong.current.m = snap.alongM;

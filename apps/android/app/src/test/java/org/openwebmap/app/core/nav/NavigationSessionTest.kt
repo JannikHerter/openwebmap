@@ -2217,6 +2217,43 @@ class NavigationSessionTest {
     }
 
     @Test
+    fun `turned round before a stop, driving on away from it does not reach it on the way back`() = navTest {
+        // one straight street, out to the bakery and back home
+        fun street(m: Double) = LngLat(6.95 + m / 70_120, 50.943)
+        fun leg(from: Double, to: Double) = """{"shape":${JsonPrimitive(encodePolyline(listOf(street(from), street(to)), 6))},"maneuvers":[
+            {"type":1,"instruction":"Go.","length":1,"time":60,"begin_shape_index":0,"end_shape_index":1},
+            {"type":4,"instruction":"Arrive.","length":0,"time":0,"begin_shape_index":1,"end_shape_index":1}]}"""
+        fun answer(from: Double) = """{"trip":{"legs":[${leg(from, 1500.0)},${leg(1500.0, 0.0)}],"summary":{"length":2,"time":120}}}"""
+        val home = Place(id = "N1", name = "Home", lngLat = street(0.0))
+        val bakery = Place(id = "N8", name = "Bäckerei", lngLat = street(1500.0))
+        http.on("/api/route/route") { ok(answer(0.0)) }
+        session.start(router.liveRoute(listOf(home, bakery, home).map { it.lngLat }, TravelMode.CAR, RouteOptions(), "r0"), listOf(home, bakery, home), RouteOptions())
+        // the router's answer takes the car 30 m further
+        val answered = CompletableDeferred<Unit>()
+        http.on("/api/route/route") { request ->
+            val from = (locations(request).first().lon - 6.95) * 70_120
+            answered.await()
+            ok(answer(from))
+        }
+        fun drive(m: Double, bearing: Double) = session.onFix(fix(street(m)).copy(bearingDeg = bearing))
+        for (m in listOf(0.0, 700.0, 1350.0)) drive(m, 90.0)
+        // (the new route begins at 1300 m)
+        for (m in listOf(1340.0, 1330.0, 1320.0, 1310.0, 1300.0, 1290.0, 1280.0, 1270.0)) drive(m, 270.0)
+        settle()
+        answered.complete(Unit)
+        settle()
+        assertEquals(RouteStatus.READY, state.status)
+        // still away from the bakery: a new route that goes there, not on past it
+        for (m in listOf(1260.0, 1250.0, 1240.0, 1230.0, 1220.0)) drive(m, 270.0)
+        settle()
+        assertFalse(voice.texts.any { it.startsWith("Stop reached") })
+        assertSamePlace(bakery.lngLat, locations(http.to("/api/route/route").last())[1])
+        assertSamePlace(street(1220.0), locations(http.to("/api/route/route").last())[0])
+        for (m in listOf(1230.0, 1350.0, 1480.0)) drive(m, 90.0)
+        assertEquals(1, voice.texts.count { it == "Stop reached: Bäckerei" })
+    }
+
+    @Test
     fun `without a bearing from the device, the direction comes from where the car was`() = navTest {
         val withStop = routeFixture("route/koeln-car-stop.json")
         val station = Place(id = "N3", name = "Hauptbahnhof", lngLat = LngLat(6.9573, 50.9430))
