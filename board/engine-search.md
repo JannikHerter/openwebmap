@@ -341,3 +341,22 @@ On the slow network the second letter is the worst: 190 kB of what lies around t
 - The question near the map first, the others after it: nothing gained (each letter 118 -> 108 on the fast network, 1336 -> 1500 on the slow one). Dropped.
 - **What is loaded, kB a search in the mean** (first / second search): the question near the map 830 / 839, of it areas 449 / 402, tree 324 / 357, pages 53 / 56; far away 36 / 64; airports 37 / 36; local names 0.
   So on slow networks only fewer or smaller blocks for the question near the map help: the areas' lists and the tree. That belongs into format 5.
+
+## Which part of a place takes how many bytes (25 December, run 51685263992, box 4.5,51.2,7.5,52.5)
+
+Every 20th block packed again without each of its columns (`t3/trial-pack-columns`; the whole table: `work/engine/search/size/columns.txt`). How much smaller the packed block is:
+
+| | lists of the areas | tree |
+|---|---:|---:|
+| the extra tags (hours, website, phone, wikidata, Overture's id, ...) | **36.6 %** | **24.3 %** |
+| names | 15.1 % | 9.8 % |
+| point | 10.7 % | 9.5 % |
+| names of the street | 9.0 % | 6.6 % |
+| OSM id / extent | 4.8 / 4.6 % | 3.8 / 4.5 % |
+| names in other languages | 3.2 % | 2.9 % |
+
+Each place is there 2.62 times in the areas and about 2.1 times in the tree, with all of it. Idea for format 5: the extra tags once, in a section of their own, loaded for the places an answer shows (one more
+round trip). While typing the web app itself reads only `name`, `brand`, `wikidata`, `iata`, `icao` and `overture:id` of them; the filters (`osm_extra`) read cuisine, diet, wheelchair and the like for every candidate.
+What typing gains is being measured with packs that lack them (`t3/trial-pack-details`).
+
+The new writer's pack of Benelux and western Germany: 2,011,373,250 bytes against 2,011,292,394 before (+81 kB, the words of rare streets).
