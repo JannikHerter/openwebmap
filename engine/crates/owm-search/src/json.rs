@@ -8,7 +8,12 @@ const DECIMALS: u32 = 7;
 /// Lists in lists, at most.
 const DEPTH: usize = 16;
 
+/// (On a server serde writes: its index has coordinates with more decimals than `DECIMALS`.)
 pub fn write(v: &Value) -> String {
+    if cfg!(target_arch = "wasm32") { own(v) } else { v.to_string() }
+}
+
+fn own(v: &Value) -> String {
     let mut out = String::new();
     put(&mut out, v);
     out
@@ -153,7 +158,7 @@ impl Reader<'_> {
         let (n, rest) = self.rest.split_at(end);
         self.rest = rest;
         let whole = n.parse::<u64>().map(Value::from).or_else(|_| n.parse::<i64>().map(Value::from));
-        whole.ok().or_else(|| Some(Value::from(number(n)?)))
+        whole.ok().or_else(|| Some(Value::from(own_number(n)?)))
     }
 
     /// The rest of a text whose first quote is taken.
@@ -187,9 +192,15 @@ impl Reader<'_> {
     }
 }
 
-/// A number as people and programs write it: "52.5", "-.5", "1e-7". Up to 15 digits it is the
-/// closest f64, like Rust's own parser; after that the last bit may differ.
+/// A number as people and programs write it: "52.5", "-.5", "1e-7". (On a server Rust's own parser
+/// reads it, "inf" and "nan" too.)
 pub fn number(text: &str) -> Option<f64> {
+    if cfg!(target_arch = "wasm32") { own_number(text) } else { text.parse().ok() }
+}
+
+/// Up to 15 digits it is the closest f64, like Rust's own parser; after that the last bit may
+/// differ.
+fn own_number(text: &str) -> Option<f64> {
     let (negative, rest) = match text.as_bytes().first()? {
         b'-' => (true, &text[1..]),
         b'+' => (false, &text[1..]),
@@ -244,16 +255,16 @@ mod tests {
             "empty": [{}, []], "id": 13_000_000_000u64, "less": -3,
             "at": [13.404954, -0.1278, 0.0, 180.0, -180.0, 7.0, 0.00001, 47.0000001],
         });
-        assert_eq!(write(&v), v.to_string());
+        assert_eq!(own(&v), v.to_string());
         assert_eq!(read(&v.to_string()), Some(v.clone()));
         assert_eq!(read(&serde_json::to_string_pretty(&v).unwrap()), Some(v));
         // every coordinate comes back as it was
         for n in (-1_800_000_000i32..1_800_000_000).step_by(1_234_567) {
             let v = json!(crate::model::dec_coord(n));
             if n.unsigned_abs() > 100 {
-                assert_eq!(write(&v), v.to_string());
+                assert_eq!(own(&v), v.to_string());
             }
-            assert_eq!(number(&write(&v)), v.as_f64());
+            assert_eq!(own_number(&own(&v)), v.as_f64());
         }
     }
 
@@ -302,16 +313,16 @@ mod tests {
             "1e-999",
             "00012.50",
         ] {
-            assert_eq!(number(s), s.parse().ok(), "{s}");
+            assert_eq!(own_number(s), s.parse().ok(), "{s}");
         }
         // as JavaScript writes 13.1 + 0.3
         for s in ["13.399999999999999", "6.129600000000000001234567890", "123456789012345678901234567890"] {
-            let (own, exact) = (number(s).unwrap(), s.parse::<f64>().unwrap());
+            let (own, exact) = (own_number(s).unwrap(), s.parse::<f64>().unwrap());
             assert!((own / exact - 1.0).abs() < 1e-15, "{s}: {own}");
         }
         for s in ["", "-", ".", "e5", "1e", "1,5", "nan", "inf", "1.2.3", "0x10", " 1", "--1", "ä", "1e5.5"]
         {
-            assert_eq!(number(s), None, "{s}");
+            assert_eq!(own_number(s), None, "{s}");
         }
     }
 }

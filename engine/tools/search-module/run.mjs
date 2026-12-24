@@ -56,7 +56,7 @@ for (const q of all) {
   const url = `${q.path ?? (q.params.q === undefined ? "/reverse" : "/api")}?${p}`;
   const a = answer(url);
   times.push(a.ms);
-  if (process.env.MEMORY) console.log((m.memory.buffer.byteLength / 1e6).toFixed(1), a.ms.toFixed(0), url.slice(0, 90));
+  if (process.env.MEMORY) console.log((m.memory.buffer.byteLength / 1e6).toFixed(1), a.ms.toFixed(1), url.slice(0, 90));
   if (JSON.parse(a.body).features?.length) filled++;
   if (server) {
     const b = await (await fetch(server + url)).text();

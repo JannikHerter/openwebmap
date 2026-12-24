@@ -29,7 +29,7 @@ pub mod tree;
 pub mod words;
 
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -285,6 +285,8 @@ struct Session {
     vocabularies: HashMap<u64, Rc<Vec<String>>>,
     /// whether no place has a word (or one that starts like it)
     nowhere: HashMap<(String, bool), bool>,
+    /// whether an address of an area has it
+    in_address: HashMap<(usize, String, bool), bool>,
     /// what a word with a slip may mean
     meant: HashMap<String, Rc<Vec<(usize, Meant)>>>,
     sheets: HashMap<u32, Rc<Sheet>>,
@@ -785,7 +787,7 @@ impl Searcher<'_> {
             }
             let of = |i: usize| forms.iter().filter(move |f| f.0 == i);
             let in_address = |i: usize| {
-                ask.words[i].part == Part::Anywhere && of(i).any(|f| h.addresses.has_word(f.1, f.2))
+                ask.words[i].part == Part::Anywhere && of(i).any(|f| self.in_address(area, &h, f.1, f.2))
             };
             let listed = |i: usize| of(i).all(|f| self.listed(&h, f.1, f.2, several).is_some());
             let all = 0..ask.words.len();
@@ -802,6 +804,13 @@ impl Searcher<'_> {
             }
         }
         pending.check()
+    }
+
+    /// Whether an address of an area has a word, or with `prefix` one that starts with it.
+    fn in_address(&self, area: usize, h: &Header, word: &str, prefix: bool) -> bool {
+        let mut session = self.session.borrow_mut();
+        let known = session.in_address.entry((area, word.to_string(), prefix));
+        *known.or_insert_with(|| h.addresses.has_word(word, prefix))
     }
 
     /// The words of addresses that a word with a typo may mean: those next to it in the list that
@@ -1038,21 +1047,23 @@ impl Searcher<'_> {
         }
         pending.check()?;
         let work = lists.iter().map(|l| l.len() as u64).sum();
+        // (the rarest word first: nearly all places fail there)
+        let mut rarest: Vec<(u32, usize)> = count.iter().copied().zip(0..).collect();
+        sort(&mut rarest);
         let fits = |p: &Place| {
-            ask.exact.iter().all(|n| has_word(p, n, n.part))
-                && ask
-                    .words
-                    .iter()
-                    .filter(|t| {
-                        p.named_about(t.word, t.max, t.typing)
-                            || ask.streets && p.addressed_about(t.word, t.max)
-                    })
-                    .count()
-                    >= ask.required
+            let mut spare = ask.words.len() - ask.required;
+            rarest.iter().map(|(_, i)| &ask.words[*i]).all(|t| {
+                p.named_about(t.word, t.max, t.typing) || ask.streets && p.addressed_about(t.word, t.max) || {
+                    let missing = spare > 0;
+                    spare = spare.saturating_sub(1);
+                    missing
+                }
+            }) && ask.exact.iter().all(|n| has_word(p, n, n.part))
         };
-        let mut found: Places = lists.iter().flat_map(|l| l.iter()).filter(|p| fits(p)).cloned().collect();
+        let mut seen = HashSet::new();
+        let all = lists.iter().flat_map(|l| l.iter()).filter(|p| seen.insert(p.id));
+        let mut found: Places = all.filter(|p| fits(p)).cloned().collect();
         sort_by(&mut found, |a, b| by_importance(a, b));
-        found.dedup_by_key(|p| p.id);
         Ok(About { places: found, clear: clear && known.contains(&Typed::Unknown), work })
     }
 
