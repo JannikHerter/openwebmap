@@ -1,8 +1,7 @@
 import type { Position, TrafficEvent } from "@openwebmap/shared";
 import { distanceM } from "@openwebmap/shared/geo";
-import { lineLengthM } from "../polyline.ts";
+import { cutLine, lineLengthM } from "../polyline.ts";
 import { localParts } from "../schedule.ts";
-import { cutLine } from "./detectors.ts";
 import { applyItems, type Classified } from "./situations.ts";
 import {
   mapConcurrent,
@@ -362,6 +361,7 @@ function closure(
   return {
     event,
     lines: trust ? ways : [],
+    allLines: ways,
     rampOnly: false,
     oneWay,
     maxSnapM: LINE_SNAP_M,

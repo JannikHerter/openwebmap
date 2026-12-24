@@ -1282,9 +1282,13 @@ function selectTransitDefault(state: AppState): AppState {
   const rows = transitOrder(state);
   const preferred = rows.filter(([, it]) => usesPreferredMode(it, state));
   const choices = preferred.length ? preferred : rows;
-  // Normally "arrive by" selects the last connection. With "fewer transfers" on, the
-  // latest of the equally simple trips is already at the top.
-  const choice = state.transitTime.arriveBy && !state.fewerTransfers ? choices.at(-1) : choices[0];
+  // The one the service suggests. Else (an older one) "arrive by" selects the last connection.
+  // With "fewer transfers" on, the latest of the equally simple trips is already at the top.
+  const last = state.transitTime.arriveBy && !state.fewerTransfers;
+  const suggested = state.fewerTransfers
+    ? undefined
+    : choices.find(([, it]) => it.recommended && !it.cancelled);
+  const choice = suggested ?? (last ? choices.at(-1) : choices[0]);
   return { ...state, selectedRoute: choice?.[0] ?? 0 };
 }
 

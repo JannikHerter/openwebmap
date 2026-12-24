@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds the MOTIS image with OpenWebMap's patches: for imports two fixes (GTFS ticketing, the
 # same train in two feeds) and the walks between stops, for serving those for memory and speed
-# (scripts/data/transit-motis/README.md).
+# and the delays of a train in two feeds (scripts/data/transit-motis/README.md).
 #
 #   scripts/data/build-transit-motis.sh     → image localhost/openwebmap-motis:<version>-mmap
 #

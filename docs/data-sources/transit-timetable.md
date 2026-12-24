@@ -125,6 +125,13 @@ Its table says what has to be published again there, and what doesn't:
 
 So other countries' timetables next to the French ones don't come under the ODbL.
 
+**Live data under the ODbL.** SNCF's delays and alerts are part of the [dataset of its
+timetable](https://transport.data.gouv.fr/datasets/horaires-sncf), under the same licence (read 2026-12-24; the page
+names no other licence for the live feeds and no limit of requests). The table above has "Horaires temps réel des
+prochains passages" among what needn't be published again. MOTIS holds them in memory, carries a delay on to
+the stops after it, and replaces them every minute. The credits page names SNCF, the licence and the
+dataset under live data too.
+
 **What we do for it:** the credits page names each publisher with its dataset and links the
 licence. It says that our changes are under the ODbL too, and links this page, which is the
 method. If we ever correct a French file ourselves (a stop's name, a time), the corrected file has to
