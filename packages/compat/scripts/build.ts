@@ -1,7 +1,7 @@
 /**
  * Builds the compatibility layer into dist/:
  *
- *   js                 the script a site includes. Classic, not a module, so that `google.maps` is
+ *   maps.js            the script a site includes. Classic, not a module, so that `google.maps` is
  *                      there for the inline script right after it
  *   engine-<hash>.js   MapLibre and our style, loaded behind it; and its worker
  *
@@ -83,7 +83,7 @@ async function buildCore() {
         entry: join(root, "src/index.ts"),
         formats: ["iife"],
         name: "owmCompat",
-        fileName: () => "js",
+        fileName: () => "maps.js",
       },
     },
   });

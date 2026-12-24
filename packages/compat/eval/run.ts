@@ -101,9 +101,9 @@ async function script(url: URL): Promise<string> {
   const callback = url.searchParams.get("callback");
   if (mode === "before")
     return `${recorder}\n;${callback ? `setTimeout(()=>{const f=${JSON.stringify(callback)}.split(".").reduce((o,k)=>o?.[k],window);if(typeof f==="function")f();else throw new Error("callback missing")})` : ""}`;
-  const core = await (await fetch(`http://127.0.0.1:${GATEWAY}/compat/v1/js`)).text();
+  const core = await (await fetch(`http://127.0.0.1:${GATEWAY}/compat/v1/maps.js`)).text();
   // the one line that changes: our address instead of the old one, the rest of it as it was
-  const src = `http://127.0.0.1:${GATEWAY}/compat/v1/js${url.search}`;
+  const src = `http://127.0.0.1:${GATEWAY}/compat/v1/maps.js${url.search}`;
   if (!core.includes("document.currentScript")) throw new Error("the layer changed: see run.ts");
   return `${core.replace("document.currentScript", () => `({src:${JSON.stringify(src)}})`)}\n${probe}`;
 }

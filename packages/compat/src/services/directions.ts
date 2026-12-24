@@ -284,7 +284,7 @@ async function route(
     },
   };
   const { trip, alternates } = await ask<{ trip: Trip; alternates?: Array<{ trip: Trip }> }>(
-    optimize ? "/api/route/optimized_route" : "/api/route/route",
+    optimize ? "/v1/route/optimized" : "/v1/route",
     { json: JSON.stringify(json) },
   );
   const order = optimize
@@ -496,7 +496,7 @@ async function matrix(request: Record<string, unknown>) {
       ? (
           await ask<{
             sources_to_targets: Array<Array<{ distance: number | null; time: number | null }>>;
-          }>("/api/route/sources_to_targets", {
+          }>("/v1/matrix", {
             json: JSON.stringify({ sources: a.map(place), targets: b.map(place), costing }),
           })
         ).sources_to_targets

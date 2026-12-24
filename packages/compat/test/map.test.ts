@@ -184,7 +184,7 @@ describe("Geocoder", () => {
     },
   };
   it("answers a callback and a promise in the API's form", async () => {
-    const asked = answerWith({ "/api/search/api": { features: [house] } });
+    const asked = answerWith({ "/v1/search": { features: [house] } });
     const back = vi.fn();
     const { results } = await new g.Geocoder().geocode({ address: "Alexanderplatz 1" }, back);
     expect(back).toHaveBeenCalledWith(results, "OK");
@@ -205,7 +205,7 @@ describe("Geocoder", () => {
     expect(asked[0]?.searchParams.get("q")).toBe("Alexanderplatz 1");
   });
   it("says when there is nothing, and when we are asked too often", async () => {
-    answerWith({ "/api/search/api": { features: [] } });
+    answerWith({ "/v1/search": { features: [] } });
     const back = vi.fn();
     new g.Geocoder().geocode({ address: "nowhere" }, back);
     await settle();

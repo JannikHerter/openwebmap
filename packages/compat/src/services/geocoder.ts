@@ -72,7 +72,7 @@ async function find(request: GeocoderRequest): Promise<GeocoderResult[]> {
   if (typed) at = toLatLng({ lat: Number(typed[1]), lng: Number(typed[2]) });
 
   if (at) {
-    const { features } = await ask<Answer>("/api/search/reverse", {
+    const { features } = await ask<Answer>("/v1/reverse", {
       lat: at.lat(),
       lon: at.lng(),
       limit: 10,
@@ -91,7 +91,7 @@ async function find(request: GeocoderRequest): Promise<GeocoderResult[]> {
   );
   const box = toBounds(request.bounds);
   const centre = box?.getCenter();
-  const { features } = await ask<Answer>("/api/search/api", {
+  const { features } = await ask<Answer>("/v1/search", {
     q: [address, request.componentRestrictions?.postalCode, request.componentRestrictions?.locality]
       .filter(Boolean)
       .join(", "),

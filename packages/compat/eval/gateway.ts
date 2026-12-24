@@ -16,6 +16,9 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { Budget } from "../../../apps/platform/src/budget.ts";
+import { OFFERS } from "../../../apps/platform/src/offers.ts";
+import { createApp } from "../../../apps/platform/src/server.ts";
 
 const { values } = parseArgs({
   options: {
@@ -39,6 +42,25 @@ const CORS = {
   "access-control-expose-headers": "ETag, Content-Range, Content-Length",
   "cross-origin-resource-policy": "cross-origin",
 };
+
+const self = `http://127.0.0.1:${values.port}`;
+const platform = createApp({
+  // through the cache below
+  upstreams: {
+    geocoder: `${self}/api/search`,
+    valhalla: `${self}/api/route`,
+    transit: `${self}/api/transit`,
+  },
+  offers: new Set(OFFERS),
+  live: false,
+  // the runs of all projects are one visitor
+  budget: new Budget({
+    sitePerDay: 1e6,
+    allPerDay: 1e6,
+    visitorBurst: 1e5,
+    visitorPerSecond: 1e3,
+  }),
+});
 
 let asked = 0;
 const running = new Map<string, Promise<void>>();
@@ -75,6 +97,15 @@ const gateway = async (req: IncomingMessage, res: ServerResponse) => {
       sprite[2] === "png" ? "image/png" : "application/json",
       60,
     );
+  // the public interfaces, through the real front door (apps/platform)
+  if (url.pathname.startsWith("/v1/")) {
+    const answer = await platform.request(url.pathname + url.search, {
+      headers: { origin: req.headers.origin ?? "", "x-client-ip": "127.0.0.1" },
+    });
+    if (answer.status >= 400) console.log(`${answer.status} ${url.pathname}${url.search}`);
+    res.writeHead(answer.status, Object.fromEntries(answer.headers));
+    return res.end(Buffer.from(await answer.arrayBuffer()));
+  }
   if (!OPEN.test(url.pathname)) return send(404, {});
 
   const range = req.headers.range ?? "";

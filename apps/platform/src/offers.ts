@@ -1,0 +1,40 @@
+import type { Credit } from "@openwebmap/shared/transit-attribution";
+
+/**
+ * What other websites may ask us for. Each offer has a switch that is off until the operator turns
+ * it on (OWM_PLATFORM_OFFERS), because our right to *show* data in our own apps doesn't always
+ * include handing it to others (docs/research/2026-12-open-platform-law.md, section 4).
+ *
+ * Not offered at all, for that reason: Swiss charging stations, MeteoAlarm's warnings, closures
+ * of the Autobahn GmbH, aerial images.
+ */
+export const OFFERS = ["search", "route", "transit"] as const;
+export type Offer = (typeof OFFERS)[number];
+
+const OSM: Credit = {
+  name: "© OpenStreetMap contributors",
+  licence: "ODbL",
+  url: "https://www.openstreetmap.org/copyright",
+};
+
+/** Who has to be named next to an answer. A site that shows the answer has to show these. */
+export const CREDITS: Record<Offer, Credit[]> = {
+  search: [
+    OSM,
+    {
+      name: "Overture Maps Foundation",
+      licence: "CDLA-Permissive-2.0",
+      url: "https://overturemaps.org",
+    },
+  ],
+  route: [OSM],
+  // (and the timetables' publishers, which the transit service names in `credits`)
+  transit: [OSM],
+};
+
+export function parseOffers(text: string | undefined): Set<Offer> {
+  const asked = (text ?? "").split(/[,\s]+/).filter(Boolean);
+  const unknown = asked.filter((o) => !(OFFERS as readonly string[]).includes(o));
+  if (unknown.length) throw new Error(`OWM_PLATFORM_OFFERS: unknown ${unknown.join(", ")}`);
+  return new Set(asked as Offer[]);
+}

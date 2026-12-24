@@ -44,17 +44,17 @@ export class RateLimiter {
     return this.buckets.size;
   }
 
-  /** `client` as `clientKey` gives it. */
-  take(client: string, now = Date.now()): boolean {
+  /** `client` as `clientKey` gives it. `amount`: what the request costs, all of it or nothing. */
+  take(client: string, now = Date.now(), amount = 1): boolean {
     if (!this.privateClients && isPrivateAddress(client)) return true;
     const key = createHash("sha256").update(`${this.salt}:${client}`).digest("hex").slice(0, 16);
     const b = this.buckets.get(key) ?? { tokens: this.burst, at: now };
     const tokens = Math.min(this.burst, b.tokens + ((now - b.at) / 1000) * this.perSecond);
-    if (tokens < 1) {
+    if (tokens < amount) {
       this.buckets.set(key, { tokens, at: now });
       return false;
     }
-    this.buckets.set(key, { tokens: tokens - 1, at: now });
+    this.buckets.set(key, { tokens: tokens - amount, at: now });
     if (this.buckets.size > 10_000) this.sweep(now);
     return true;
   }

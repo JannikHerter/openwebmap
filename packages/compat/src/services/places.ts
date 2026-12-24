@@ -169,7 +169,7 @@ function fits(f: Found, types: string[] | undefined): boolean {
 }
 
 async function search(s: Search): Promise<Found[]> {
-  const url = new URL("/api/search/api", env.origin);
+  const url = new URL("/v1/search", env.origin);
   url.searchParams.set("q", s.text);
   const narrowed = !!s.countries?.length || !!s.types?.length;
   url.searchParams.set("limit", String(narrowed ? 20 : (s.limit ?? 5)));
@@ -318,7 +318,7 @@ async function lookUp(id: string): Promise<Found | undefined> {
   if (known) return known;
   const at = /^at:(-?[\d.]+),(-?[\d.]+)$/.exec(id);
   if (at) {
-    const { features } = await ask<Answer>("/api/search/reverse", {
+    const { features } = await ask<Answer>("/v1/reverse", {
       lat: at[1],
       lon: at[2],
       limit: 1,
@@ -387,7 +387,7 @@ export class PlacesServiceImpl {
       this._answer(search({ text, bias: centre, tags, limit: 50 }).then(within), callback);
       return;
     }
-    const url = new URL("/api/search/reverse", env.origin);
+    const url = new URL("/v1/reverse", env.origin);
     url.searchParams.set("lat", String(centre.lat()));
     url.searchParams.set("lon", String(centre.lng()));
     url.searchParams.set("radius", String(Math.max(0.1, radius / 1000)));

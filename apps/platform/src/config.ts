@@ -1,0 +1,47 @@
+import { readFileSync } from "node:fs";
+import type { SiteRule } from "./budget.ts";
+import { parseOffers } from "./offers.ts";
+
+const { env } = process;
+const number = (name: string, fallback: number) => {
+  const value = Number(env[name] || fallback);
+  if (!Number.isFinite(value) || value < 0) throw new Error(`${name} must be a number`);
+  return value;
+};
+
+/** `{"example.org": {"perDay": 100000}, "spam.example": {"perDay": 0}}` */
+export function parseSites(json: string): Map<string, SiteRule> {
+  return new Map(
+    Object.entries(JSON.parse(json) as Record<string, SiteRule>).map(([site, rule]) => {
+      if (!Number.isFinite(rule?.perDay)) throw new Error(`sites: ${site} needs perDay`);
+      return [site.toLowerCase().replace(/^www\./, ""), { perDay: rule.perDay }];
+    }),
+  );
+}
+
+export const config = {
+  port: number("PORT", 8097),
+  upstreams: {
+    geocoder: env.GEOCODER_URL || "http://localhost:2322",
+    valhalla: env.VALHALLA_URL || "http://localhost:8002",
+    transit: env.TRANSIT_URL || "http://localhost:8096",
+  },
+  /** Empty: nothing is offered. */
+  offers: parseOffers(env.OWM_PLATFORM_OFFERS),
+  /**
+   * Live traffic in other sites' routes: off. It is made from closures we may show in our own
+   * apps, but may not hand on in every case (the law note's question 7).
+   */
+  live: env.OWM_PLATFORM_LIVE_TRAFFIC === "1",
+  budget: {
+    // 5,000 searches, or 1,000 routes: a shop's or a club's page never gets there
+    sitePerDay: number("OWM_PLATFORM_SITE_POINTS", 5_000),
+    allPerDay: number("OWM_PLATFORM_ALL_POINTS", 500_000),
+    // a search as somebody types, a few routes one after the other
+    visitorBurst: number("OWM_PLATFORM_VISITOR_BURST", 60),
+    visitorPerSecond: number("OWM_PLATFORM_VISITOR_PER_SECOND", 2),
+    ...(env.OWM_PLATFORM_SITES
+      ? { sites: parseSites(readFileSync(env.OWM_PLATFORM_SITES, "utf8")) }
+      : {}),
+  },
+};
