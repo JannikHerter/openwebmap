@@ -195,9 +195,9 @@ today's countries, with France, walks at both ends):
 
 | Instructions | before | now |
 |---|---|---|
-| in a city | 6.2 G | 6.0 G |
-| 30–300 km | 55 G | **36 G** |
-| 300–900 km | 177 G | **84 G** |
+| in a city | 6.2 G | 6.2 G |
+| 30–300 km | 55 G | **38 G** |
+| 300–900 km | 177 G | **91 G** |
 
 Time gains less than instructions: the search by time jumps around in memory more.
 
