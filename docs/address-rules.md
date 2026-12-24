@@ -99,10 +99,10 @@ same street say, what most of the 5 nearest say, the section, the nearest villag
 | Rule | Source | Evidence |
 |---|---|---|
 | a city that is a state (Berlin, Prague) is the town too | register | Prague, streets: town right 64.1 → 99.9 % |
-| an `addr:city` that is only the section's name ("Praha 5") is a part, not the town, unless a village of that name is in the section | register | Prague, houses, town shown: 97.8 → 99.9 % |
+| an `addr:city` that is only the section's name ("Praha 5") is a part, not the town, unless a village or hamlet of that name is in the section | register | Prague, houses, town shown: 97.8 → 99.9 % |
 | a neighbour's town counts only if a settlement or border has that name | experiment | "Praha 5 - Radotín" isn't a place |
 | where villages have borders, a neighbour's word counts only for a village inside the same one, never for a hamlet | register | Namur, streets, town shown: 96.6 → 98.0 %; no false place 95.7 → 97.2 %. In Luxembourg, without such borders, hamlets are towns: 98.4 % without them, 99.0 % with |
-| a text is linked to the settlement of that name within 15 km, else to the border around the object, if that shows this name. The border "Katastralgemeinde Kapellerfeld" has "Kapellerfeld" only as `official_name`: then the text stays as written. Of several settlements with the name one in the same municipality comes first; if the name is the municipality's own, no other counts | experiment | Waldviertel, houses, town shown: 97.3 → 99.8 % |
+| a text is linked to the settlement of that name within 15 km, else to the border around the object, if that shows this name. The border "Katastralgemeinde Kapellerfeld" has "Kapellerfeld" only as `official_name`: then the text stays as written. Of several settlements with the name one in the same municipality comes first; if the name is the municipality's or section's own, no other counts | experiment | Waldviertel, houses, town shown: 97.3 → 99.8 % |
 
 ### Parts of a town
 

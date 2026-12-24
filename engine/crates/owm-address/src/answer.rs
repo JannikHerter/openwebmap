@@ -508,11 +508,11 @@ impl<'a> Case<'a> {
     fn town(&self, street: &[Word], borders: &[(Role, &Area)]) -> Option<(String, Why)> {
         let municipality = self.municipality.filter(|_| !country::village_is_town(&self.country));
         if let Some(own) = self.own(&["addr:city", "addr:town", "addr:village", "addr:hamlet"]) {
-            // ("Praha 5" is a part of the town, and is named as one: there is no village with this name)
+            // ("Praha 5" is a part of the town, and is named as one: there is no village or hamlet with this name)
             let k = self.e.words.find(&key(own));
             let is = |a: Option<&Area>| a.zip(k).is_some_and(|(a, k)| a.keys.contains(&k));
             let is_village =
-                || self.section.and_then(|a| self.seat(a)).is_some_and(|s| s.size <= Size::Village);
+                || self.section.and_then(|a| self.seat(a)).is_some_and(|s| s.size <= Size::Hamlet);
             if municipality.is_none() || is(municipality) || !is(self.section) || is_village() {
                 return Some((own.to_string(), "own"));
             }
@@ -556,10 +556,11 @@ impl<'a> Case<'a> {
             Some((name, why)) => {
                 let k = self.e.words.find(&key(&name));
                 // the settlement of this name, or the municipality or section
-                // (a town of the next municipality only if it is named in an address, never for a namesake)
+                // (one in the next municipality only if the borders around the object don't have that name themselves)
                 let here = |s: &Settlement| self.municipality.is_none_or(|a| self.e.is_in(s.at, a));
                 let settlement = k.and_then(|k| {
-                    let far = || self.settlement(k, |_| why != "municipality");
+                    let own = |a: Option<&Area>| a.is_some_and(|a| a.shown.contains(&k));
+                    let far = || self.settlement(k, |_| !own(self.municipality) && !own(self.section));
                     self.settlement(k, here).or_else(far)
                 });
                 let border = k.and_then(|k| borders.iter().rfind(|(_, a)| a.shown.contains(&k)));
