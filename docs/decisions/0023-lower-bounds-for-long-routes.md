@@ -71,3 +71,7 @@ Options looked at:
   build fails if it doesn't. `valhalla_build_lower_bounds --check` compares the bounds with the graph they
   were made from.
 - The files are read as memory-mapped files, like the graph. They compete with it for the page cache.
+- The search fetches what it is about to read itself, in blocks of 32 KB and many at a time. Left to the kernel, each
+  spot would bring 128 KB into memory. `MADV_RANDOM` turns that off, and we had it first, but since Linux 6.3 it also
+  makes the kernel drop these pages before all others when memory is short, however often they are read: with 48
+  countries the cars' bounds were hardly ever in memory.
