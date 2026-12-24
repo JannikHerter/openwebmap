@@ -268,3 +268,7 @@ Made typos in 763 holdout addresses: right house in the first five 0.3 -> 89.5 %
   stays, `all4.pack` keeps the fault). To measure: size and answers of the Benelux pack with and without it.
 - `frequency` counts a country's name in addresses as 0 (the server: all places there), so the ranking takes it for a very rare word. Known, changes scores: measure with `all4.pack`.
 - #901 gets one more line: a crafted file could make `pack/tree.rs` loop for ever.
+- Rare street words are in (work branch 8f77bf0c7); used only to know whether a word is nowhere.
+- `/reverse` with a limit above 1 gives a named place with a house number twice (the place, and its house): being fixed in the reader. **The 600 comparisons with the server all had limit=1.** Due: the same with a
+  limit of 5 to 10, on the Benelux pack (runner), then the 7 countries.
+- Known, for later, new packs only: of a street the pack has at most 64 points for `/reverse`, the server all (to count: streets with more, and the size); `osm_tag=highway:bus_stop` finds nothing (no app asks that).

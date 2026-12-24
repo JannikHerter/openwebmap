@@ -40,7 +40,7 @@ The lead goes on from the laptop. Notes and scripts are on the branch `t3/engine
 (`search/*.jsonl`, `*-report.json`), `route-bytes/`, the toolchain. All can be built again from branches, except that the judged pack must stay as it is: its verdict holds only for that file.
 
 **On the laptop since 21:57** (the shutdown state is below):
-- **#803 is merged** (c0f29ca43, by the coordinating thread, which says the owner agreed at 21:59); #840 follows from there. Then #884 gets `main` as its base. #884 and #901 still need the owner's yes.
+- **#803 and #840 are merged** (by the coordinating thread, which says the owner agreed at 21:59). #884 has `main` as its base; before its merge its branch has to be brought up to `main` and checked again.
 - Delegate "Search pack: recut, review, pull requests": reader and writer branches, works in its own worktree and commits fixes to `t3/moonshot-engine`.
 - `t3/trial-search-time` (run 51666175489): builds a pack of Benelux and western Germany (bbox 2.5,49.4,9.5,53.6) from the release `data-europe48-20261224`, and replays typing with the real module against
   a modelled network and a slow CPU, then takes away one cause at a time (`trial/sim.mjs`). The pack is kept as the run's artifact `pack` for 14 days; `trial/pack-run` with the run's id uses it again.
