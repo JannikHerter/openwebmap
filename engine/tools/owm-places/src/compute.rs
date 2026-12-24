@@ -71,7 +71,9 @@ struct Object {
 
 fn object(id: Id, all: &Tags, lines: Vec<Vec<Pos>>, area: bool) -> Option<Object> {
     let (way, relation) = (matches!(id, Id::Way(_)), matches!(id, Id::Relation(_)));
-    let rows = tags::read(all.iter(), way, relation).rows;
+    let mut rows = tags::read(all.iter(), way, relation).rows;
+    // a way is only a piece of a border, the border is the relation
+    rows.retain(|r| relation || r.key != "boundary");
     let tags = thing::Tags::new(all.iter());
     if rows.is_empty() && !thing::uses(&tags).any() {
         return None;
