@@ -2,7 +2,7 @@
 //! nothing. Random edits, of the kinds that are hard: nodes shared by ways, moved, untagged, deleted while a
 //! way still has them, ways that come before their nodes, relations of relations.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use owm_living::apply::apply;
@@ -230,11 +230,19 @@ fn compare_histories(seeds: std::ops::Range<u64>, map: bool) {
                     changes.push(Change::Set(object));
                 }
             }
+            // in parts, as `follow::take` takes a long list
+            let part = 1 + random.below(20) as usize;
             let mut take = |store: &mut Store| {
-                let delta = apply(store, changes.clone()).unwrap();
-                places::update(store, &delta).unwrap();
+                let mut touched = BTreeSet::new();
+                for part in changes.chunks(part) {
+                    let delta = apply(store, part.to_vec()).unwrap();
+                    places::update(store, &delta).unwrap();
+                    if map {
+                        touched.append(&mut tiles::touched(store, &delta).unwrap());
+                    }
+                }
                 if map {
-                    let result = tiles::update(store, None, &delta, MIN_ZOOM).unwrap();
+                    let result = tiles::update(store, None, touched, MIN_ZOOM).unwrap();
                     drawn += result.tiles;
                     changed += result.changed;
                 }
@@ -289,7 +297,8 @@ fn compare_states(name: &str, old: &[Object], new: &[Object]) {
     for objects in [old, new] {
         let delta = apply(&mut store, objects.iter().cloned().map(Change::Set).collect()).unwrap();
         places::update(&mut store, &delta).unwrap();
-        tiles::update(&mut store, None, &delta, MIN_ZOOM).unwrap();
+        let touched = tiles::touched(&mut store, &delta).unwrap();
+        tiles::update(&mut store, None, touched, MIN_ZOOM).unwrap();
         store.kv.commit().unwrap();
     }
     let state = old.iter().chain(new).map(|o| (o.id(), o.clone())).collect();
