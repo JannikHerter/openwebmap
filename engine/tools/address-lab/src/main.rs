@@ -11,8 +11,10 @@ use address_lab::osm;
 use address_lab::row::{self, FIELDS, Row, Sort};
 use owm_address::Evidence;
 use owm_address::answer::{Rules, numbers};
-use owm_address::evidence::middle;
+use owm_address::country::Role;
+use owm_address::evidence::{Size, middle};
 use owm_address::geo::{Bounds, metres_per_unit, units};
+use owm_address::names::key;
 use owm_address::thing::{Id, Thing, uses};
 
 const USAGE: &str = "address-lab: addresses for an OSM extract, and how good they are
@@ -27,6 +29,7 @@ const USAGE: &str = "address-lab: addresses for an OSM extract, and how good the
   show <store> <country> <id>…                 an object (N1, W2, R3), what is near it, and our answer
   tag <store> <key>                            every object with this tag, and its value
   pieces <store> <country> <metres>            does the map in pieces of this size give the same answers as at once?
+  towns <store> <country>                      whether addresses name the municipality or the place in it
   roads <store>                                which kinds of road houses name as their street
   misses <register.tsv> <store> <country> <dump.jsonl> <field> <sort>
                                                where we are wrong (never from the held-back third)";
@@ -40,6 +43,7 @@ fn main() -> ExitCode {
         ["slim", dump] => slim(dump),
         ["roads", store] => roads(store),
         ["show", store, country, ref ids @ ..] => show(store, country, ids),
+        ["towns", store, country] => towns(store, country),
         ["tag", store, key] => tag(store, key),
         ["pieces", store, country, metres] => pieces(store, country, metres),
         ["fit", register, store, country, dump, ref rules @ ..] => fit(register, store, country, dump, rules),
@@ -133,6 +137,38 @@ fn roads(store: &str) -> io::Result<()> {
     let (things, groups) = osm::read(Path::new(store), |_, t| uses(t).any())?;
     for (kind, (right, all)) in Evidence::new(&things, &groups).road_kinds() {
         println!("{kind:16} {:6.1} % of {all:7}", 100.0 * right as f64 / all as f64);
+    }
+    Ok(())
+}
+
+/// Who names the town in addresses: the municipality, or the place in it? Of all objects that state a town and stand
+/// nearest to a place of another name than their municipality's.
+fn towns(store: &str, country: &str) -> io::Result<()> {
+    let (things, groups) = osm::read(Path::new(store), |_, t| uses(t).any())?;
+    let evidence = Evidence::new(&things, &groups);
+    let mut counts: BTreeMap<&str, u64> = BTreeMap::new();
+    for t in &things {
+        let (Some(town), Some(at)) = (t.tags.get("addr:city"), middle(&t.shape)) else { continue };
+        let parts = evidence.parts(country, &evidence.around(at));
+        let named = |keys: &[_]| evidence.words.find(&key(town)).is_some_and(|k| keys.contains(&k));
+        let of = |role| parts.iter().rfind(|(r, _)| *r == role).map(|(_, a)| *a);
+        let Some(m) = of(Role::Municipality) else { continue };
+        let near = evidence.settlements_near(at, 15_000.0);
+        let Some((_, place)) = near.iter().find(|(_, s)| s.size <= Size::Hamlet) else { continue };
+        if place.keys.iter().any(|k| m.keys.contains(k)) {
+            continue;
+        }
+        let who = match () {
+            () if named(&m.keys) => "municipality",
+            () if named(&place.keys) => "place",
+            () if of(Role::Section).is_some_and(|s| named(&s.keys)) => "section",
+            () => "other",
+        };
+        *counts.entry(who).or_default() += 1;
+    }
+    let all: u64 = counts.values().sum();
+    for (who, n) in counts {
+        println!("{who:14}{:6.1} % of {all}", 100.0 * n as f64 / all as f64);
     }
     Ok(())
 }

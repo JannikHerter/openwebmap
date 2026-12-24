@@ -235,7 +235,9 @@ impl Register {
         }
         if agreed(|t| &t.place) {
             out[3] = verdict(same(&places, &first.place), !row.parts[CITY].is_empty());
-            out[4] = verdict(same(&row.parts[CITY], &first.place), !row.parts[CITY].is_empty());
+            let shown = &row.parts[CITY];
+            let right = same(shown, &first.place) || same(shown, &first.municipality);
+            out[4] = verdict(right, !shown.is_empty());
             let known = |n: &String| self.places.contains(&*plain(n));
             let fine = |n: &String| {
                 witnesses.iter().any(|w| {
