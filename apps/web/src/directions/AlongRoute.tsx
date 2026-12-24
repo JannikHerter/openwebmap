@@ -1,6 +1,7 @@
 import type { GeoJSONSource, MapLayerMouseEvent } from "maplibre-gl";
 import { useEffect, useState } from "react";
 import { useDistances } from "../lib/DistanceSettings.tsx";
+import { type Failure, failureOf } from "../lib/http.ts";
 import { t } from "../lib/i18n.ts";
 import { useMap } from "../map/MapView.tsx";
 import type { Place } from "../search/photon.ts";
@@ -90,7 +91,7 @@ export function AlongRoute({ route }: { route: Route }) {
   const dispatch = useDispatch();
   const [category, setCategory] = useState<CategoryId | undefined>();
   const [places, setPlaces] = useState<AlongPlace[]>([]);
-  const [status, setStatus] = useState<"idle" | "loading" | "ready" | "error">("idle");
+  const [status, setStatus] = useState<"idle" | "loading" | "ready" | Failure>("idle");
   useAlongLayer(category ? places : undefined);
 
   // Keep the search when a faster route arrives. Only a new mode changes the categories.
@@ -112,7 +113,7 @@ export function AlongRoute({ route }: { route: Route }) {
         setStatus("ready");
       })
       .catch((err: unknown) => {
-        if ((err as Error).name !== "AbortError") setStatus("error");
+        if ((err as Error).name !== "AbortError") setStatus(failureOf(err));
       });
     return () => controller.abort();
   }, [category, route.shape]);
@@ -149,6 +150,9 @@ export function AlongRoute({ route }: { route: Route }) {
       </div>
       {category && status === "loading" ? <p className="status">{t("searchingAlong")}</p> : null}
       {category && status === "error" ? <p className="status error">{t("searchError")}</p> : null}
+      {category && status === "too-many" ? (
+        <p className="status error">{t("tooManyRequests")}</p>
+      ) : null}
       {category && status === "ready" && !places.length ? (
         <p className="muted">{t("nothingAlong")}</p>
       ) : null}

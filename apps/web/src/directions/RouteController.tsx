@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import type { LngLat } from "../lib/geo.ts";
+import { TooManyRequests } from "../lib/http.ts";
 import {
   type Action,
   activeTrack,
@@ -114,6 +115,7 @@ export function RouteController() {
         noRoute: (err instanceof RoutingError || err instanceof TransitError) && err.noRoute,
         tooFar: err instanceof RoutingError && err.tooFar,
         limitM: err instanceof RoutingError ? err.limitM : undefined,
+        tooMany: err instanceof TooManyRequests,
       });
     };
     const [pts, m, opts, when] = JSON.parse(key) as [

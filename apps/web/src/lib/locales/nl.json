@@ -469,6 +469,7 @@
   "noResults": "Geen resultaten",
   "searching": "Zoeken…",
   "searchError": "Zoeken is nu niet beschikbaar.",
+  "tooManyRequests": "Er kwamen te veel verzoeken van je verbinding. Wacht een minuut en probeer het dan opnieuw.",
   "searchOffline": "Je bent offline. Zoeken vindt alleen namen op kaarten die je eerder hebt bewaard.",
   "routeOffline": "Je bent offline: routeplanning heeft een verbinding nodig.",
   "coordinates": "Coördinaten",

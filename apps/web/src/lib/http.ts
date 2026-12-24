@@ -9,6 +9,54 @@ export function withTimeout(signal?: AbortSignal, ms = REQUEST_TIMEOUT_MS): Abor
   return signal ? AbortSignal.any([signal, deadline]) : deadline;
 }
 
+/** The server has had more than its share of requests from this connection (429, ADR 0030). */
+export class TooManyRequests extends Error {
+  constructor() {
+    super("too many requests");
+    this.name = "TooManyRequests";
+  }
+}
+
+/** For every answer of routing and search, before it is read. */
+export function checkShare(res: Response): Response {
+  if (res.status === 429) throw new TooManyRequests();
+  return res;
+}
+
+/** What a panel says about a request that failed. */
+export type Failure = "error" | "too-many";
+export const failureOf = (err: unknown): Failure =>
+  err instanceof TooManyRequests ? "too-many" : "error";
+
+/**
+ * Like `fetch`, for pieces of the map: when the server has had more than its share from this
+ * connection, once more after the time it names. Nobody sees a tile fail, only come later.
+ */
+export async function fetchPatiently(url: string, init: RequestInit): Promise<Response> {
+  for (;;) {
+    const res = await fetch(url, init);
+    if (res.status !== 429) return res;
+    void res.body?.cancel();
+    const seconds = Number(res.headers.get("retry-after")) || 1;
+    await pause(Math.min(seconds, 60) * 1000, init.signal);
+  }
+}
+
+function pause(ms: number, signal?: AbortSignal | null): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const stop = () => {
+      clearTimeout(timer);
+      reject(signal?.reason);
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", stop);
+      resolve();
+    }, ms);
+    if (signal?.aborted) stop();
+    else signal?.addEventListener("abort", stop, { once: true });
+  });
+}
+
 /** What the browser knows about the connection. Only Chromium says. */
 function connection() {
   return (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } })

@@ -1,7 +1,7 @@
 import type { ChargeLocation } from "@openwebmap/shared";
 import { streetLine, townLine } from "@openwebmap/shared/addresses";
 import { distanceM, type LngLat } from "../lib/geo.ts";
-import { withTimeout } from "../lib/http.ts";
+import { checkShare, withTimeout } from "../lib/http.ts";
 import { language, t } from "../lib/i18n.ts";
 
 /** A place shown in the UI (search result, POI, dropped pin, ...). */
@@ -667,6 +667,7 @@ async function recentPlaces(url: string, signal?: AbortSignal, brand = false): P
   const hit = cachedAnswer(url);
   if (hit) return hit.places;
   const res = await fetch(url, { signal: withTimeout(signal) });
+  checkShare(res);
   if (!res.ok && !(brand && res.status === 404))
     throw new Error(`${brand ? "brand " : ""}search failed: ${res.status}`);
   const places = res.ok ? ((await res.json()) as PhotonResponse).features.map(placeFromPhoton) : [];
@@ -1023,6 +1024,7 @@ export async function nearbyStep(
         params.delete("min_results");
         res = await request();
       }
+      checkShare(res);
       if (!res.ok) throw new Error(`nearby search failed: ${res.status}`);
       const data = (await res.json()) as PhotonResponse & { radius_km?: number };
       return keepAnswer(url, data.features.map(placeFromPhoton), data.radius_km);
