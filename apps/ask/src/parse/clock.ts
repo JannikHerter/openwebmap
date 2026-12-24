@@ -223,7 +223,8 @@ export function takeClock(text: string, talked?: string): TakenClock {
       out.unsure.push(m[0].trim());
     else if (until) {
       out.until = clock(h);
-      const typedOnly = typed >= 1 && typed <= 12 && !/^[ap]m$/.test(unit) && !part;
+      // ("01:00" is a 24 hour clock)
+      const typedOnly = /^([1-9]|1[0-2])$/.test(said) && !/^[ap]m$/.test(unit) && !part;
       if (typedOnly && !out.at && !talked) out.vague = m[0].trim();
       // "heute Nacht bis 8 Uhr (morgens)": tomorrow's eight, so the night is in it
       const night = [...before.matchAll(ANY)].some((w) => /evening|night/.test(partOf(w) ?? ""));

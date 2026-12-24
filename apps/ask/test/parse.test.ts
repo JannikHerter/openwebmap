@@ -133,6 +133,7 @@ describe("reading a question by word lists", () => {
       ["heute bis 22 Uhr", "22:00"],
       ["today until 1 am", "01:00"],
       ["bis 1 Uhr nachts", "01:00"],
+      ["heute bis 01:00 Uhr", "01:00"],
     ] as const)
       expect(sure(q, morning).stops[0]?.time, q).toMatchObject({ at: "09:00", until });
     expect(allDay).toEqual(unchanged);
