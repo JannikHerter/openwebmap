@@ -96,7 +96,8 @@ internal fun DepartureBoard(vm: AppViewModel, place: Place, server: String) {
     val answers = remember { mutableStateMapOf<BoardQuery, Answer>() }
     var failed by remember { mutableStateOf<BoardQuery?>(null) }
     var attempt by remember { mutableIntStateOf(0) }
-    var lines by remember { mutableStateOf(emptyList<BoardLine>()) }
+    // (saved like the filter: without them there are no chips to take it back)
+    var lines by rememberSaveable { mutableStateOf(emptyList<BoardLine>()) }
     var now by remember { mutableLongStateOf(vm.now()) }
     var selected by remember { mutableStateOf<Departure?>(null) }
     val zone = zoneAt(place.lngLat)
@@ -122,7 +123,7 @@ internal fun DepartureBoard(vm: AppViewModel, place: Place, server: String) {
     // the selected ride stays open, also when its row has left the board
     selected?.let { TripStopsDialog(vm, it, zone, server) { selected = null } }
     // no error on the card of a stop that never had a board
-    if (lines.isEmpty()) return
+    if (lines.isEmpty() && answers.values.all { it.rows.isEmpty() }) return
 
     val answer = answers[query]
     // of all kinds, until the one with more of this kind is there
