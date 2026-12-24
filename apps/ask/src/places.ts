@@ -23,6 +23,8 @@ export const KIND_KEYS = [
   "place",
   "club",
   "emergency",
+  // (whose place of worship it is: a mosque is no church)
+  "religion",
 ] as const;
 
 /** Street furniture that nobody asks for and that would be most of the table. */
@@ -45,7 +47,9 @@ const LEFT_OUT = new Set([
 /** "amenity=cafe" and the like, `;` lists taken apart. */
 export function kindsOf(tags: Record<string, string>): string[] {
   const out: string[] = [];
-  for (const key of KIND_KEYS)
+  for (const key of KIND_KEYS.filter(
+    (k) => k !== "religion" || tags.amenity === "place_of_worship",
+  ))
     for (const value of (tags[key] ?? "").split(";")) {
       const kind = `${key}=${value.trim()}`;
       if (value.trim() && value !== "no" && !LEFT_OUT.has(kind)) out.push(kind);

@@ -133,7 +133,21 @@ const FILLER = /(um|ab|nach|gegen|at|after|from|om|na|vanaf|à|après|vers|so um
 const BARE =
   /(?<!\p{L})(um|gegen|ab|bis|at|around|until|om|rond|tot|à|vers)\s+(1[0-2]|[1-9])(?![\d:.,]*\d)(?!\s*(?:€|eur|\p{L}*personen|people|leute|kinder|min|km|m\b))/iu;
 const LATE = /abend|nacht|evening|night|avond|soir|nuit/i;
+const NIGHT = /nacht|night(?<!tonight)|nuit/i;
 const EARLY = /morgens|früh|vormittag|morning|ochtend|matin/i;
+
+/** An evening's eight is 20:00, its twelve midnight; the small hours stay what they are. */
+const lateHour = (h: number, night: boolean) =>
+  h === 12 ? 0 : h < 12 && h >= (night ? 8 : 5) ? h + 12 : h;
+
+const EVENING = "(?:abends?|evening|tonight|avonds?|vanavond|soirs?|nachts?|night|nuit)(?!\\p{L})";
+/** Up to so many words between the evening and its clock, none of them the start of something else. */
+const between = (n: number) =>
+  `(?:\\s+(?!(?:und|and|en|et|dann|then|daarna|puis|danach)\\s)[\\p{L}'’]+){0,${n}}\\s*`;
+const EVENING_BEFORE = new RegExp(`(?<!\\p{L})(${EVENING})${between(4)}$`, "iu");
+const EVENING_AFTER = new RegExp(`^${between(3)}(?<!\\p{L})(${EVENING})`, "iu");
+const MORNING_AFTER =
+  /^\s*(?:am |in the |du |'?s )?(?:morgen|früh|vormittag|morning|ochtend|matin)/i;
 
 function takePrice(text: string): { rest: string; max?: number } {
   const m = PRICE.exec(text);
@@ -142,27 +156,50 @@ function takePrice(text: string): { rest: string; max?: number } {
   return { rest: text.replace(m[0], " "), max: Number(amount.replace(",", ".")) };
 }
 
-function takeClock(text: string): { rest: string; at?: string; until?: string } {
-  const out: { rest: string; at?: string; until?: string } = { rest: text };
+interface Clock {
+  rest: string;
+  at?: string;
+  until?: string;
+  /** A second hour, for something else. */
+  more?: string[];
+}
+/** "7:00 to 9:30" */
+const TO = /^\s*(?:to|und|and|en|et|à|-|–)\s*$/i;
+
+function takeClock(text: string): Clock {
+  const out: Clock = { rest: text };
   const bare = BARE.exec(text);
   if (bare && !text.match(CLOCK) && (LATE.test(text) || EARLY.test(text))) {
-    const h = Number(bare[2]) + (LATE.test(text) && Number(bare[2]) < 12 ? 12 : 0);
+    const h = LATE.test(text) ? lateHour(Number(bare[2]), NIGHT.test(text)) : Number(bare[2]);
     const clock = `${String(h % 24).padStart(2, "0")}:00`;
     return {
       rest: text.replace(bare[0], " "),
       [UNTIL.test(bare[1] ?? "") ? "until" : "at"]: clock,
     };
   }
+  /** "tonight from 8:00 to 9:30": the second one is as late as the first. */
+  let evening: number | undefined;
+  let end = 0;
   for (const m of text.matchAll(CLOCK)) {
     let h = Number(m[1] ?? m[4]);
     const unit = (m[3] ?? "").toLowerCase().replace(/\./g, "");
     if (unit === "pm" && h < 12) h += 12;
     if (unit === "am" && h === 12) h = 0;
-    const clock = `${String(h % 24).padStart(2, "0")}:${m[2] ?? m[5] ?? "00"}`;
     const before = text.slice(0, m.index);
     const lead = UNTIL.exec(before) ?? FILLER.exec(before);
-    if (UNTIL.test(before)) out.until = clock;
+    const after = text.slice(m.index + m[0].length);
+    const span = evening !== undefined && /^\P{L}*(?:\p{L}+\P{L}*)?$/u.test(before.slice(evening));
+    const late = (EVENING_BEFORE.exec(before.slice(0, lead?.index)) ??
+      EVENING_AFTER.exec(after))?.[1];
+    if (!/^[ap]m$/.test(unit) && !MORNING_AFTER.test(after) && (late || span)) {
+      h = lateHour(h, NIGHT.test(late ?? ""));
+      evening = m.index + m[0].length;
+    }
+    const clock = `${String(h % 24).padStart(2, "0")}:${m[2] ?? m[5] ?? "00"}`;
+    if (UNTIL.test(before) || (out.at && TO.test(before.slice(end)))) out.until = clock;
+    else if (out.at) out.more = [...(out.more ?? []), m[0].trim()];
     else out.at = clock;
+    end = m.index + m[0].length;
     out.rest = out.rest.replace(`${lead?.[0] ?? ""}${m[0]}`, " ");
   }
   return out;
@@ -222,9 +259,8 @@ function pieces(tokens: Token[]): Piece[] {
     }
     // "am See", "an der Oder": not the English "see" and not "or"
     const first = tokens[i] as Token;
-    const front = tokens[i - 1];
-    // ("am Starnberger See")
-    const at = front?.capital && /e[rn]$/.test(front.raw) ? tokens[i - 2] : front;
+    // ("am Starnberger See", "am Großen Plöner See")
+    const at = tokens.slice(0, i).findLast((t) => !(t.capital && /e[rn]$/i.test(t.raw)));
     if (first.capital && /^(see|oder)$/.test(first.text) && AT.test(at?.text ?? ""))
       [found, n] = [undefined, 1];
     const size = Math.max(1, n);
@@ -266,6 +302,8 @@ const speaks = (p: Piece) =>
 const IN_NAMES = /^(d|de|du|des|der|of|van|von|aan|op|den)$/;
 /** "Bad Essen", "La Terrasse", "De Haven": what stands behind these is a name, whatever else it means. */
 const OPENS_NAME = /^(Bad|La|Le|Les|De|Den|Het|Sankt|Saint|St)$/;
+/** "Utrecht op Koningsdag", "op Kerstavond" */
+const HOLIDAY = /(dag|avond|nacht)$|^(pasen|pinksteren|hemelvaart|kerst|kerstmis|tweede|eerste)$/;
 /** "Langenau über Elchingen": the way, not the place. */
 const VIA = new Set(["über", "via", "over"].map(fold));
 
@@ -341,7 +379,7 @@ function nameLength(parts: Piece[]): number {
         has(q, "loc") &&
         (name.capital || PLACE_WORDS.has(name.text) || (word.text !== "a" && !town));
       // (not "Utrecht op Koningsdag")
-      if (!goesOn && !(IN_NAMES.test(word.text) && name.capital && !/dag$/.test(name.text)))
+      if (!goesOn && !(IN_NAMES.test(word.text) && name.capital && !HOLIDAY.test(name.text)))
         return j;
     }
     if (
@@ -614,6 +652,7 @@ export function parseRules(question: string, previous?: AskQuery, lexicon?: Lexi
   const left: string[] = [];
   const price = takePrice(question.slice(0, 500));
   const clock = takeClock(price.rest);
+  left.push(...(clock.more ?? []));
   const all = pieces(tokensOf(clock.rest));
   // one stop after the other: "Frühstück, dann Museum"
   const groups: Piece[][] = [[]];

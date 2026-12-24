@@ -178,7 +178,9 @@ export const KINDS: Array<[find: string, phrases: string]> = [
   ["amenity=dentist", "zahnarzt|zahnärzte|dentist|dentists|tandarts|dentiste"],
   ["amenity=hospital", "krankenhaus|klinik|hospital|ziekenhuis|hôpital"],
   ["amenity=kindergarten", "kindergarten|kita|kinderdagverblijf|crèche"],
-  ["amenity=place_of_worship", "kirche|kirchen|church|churches|moschee|mosque|kerk|kerken|église"],
+  ["religion=christian", "kirche|kirchen|church|churches|kerk|kerken|église|églises"],
+  ["religion=muslim", "moschee|moscheen|mosque|mosques|moskee|moskeeën|mosquée"],
+  ["religion=jewish", "synagoge|synagogen|synagogue|synagogues"],
   ["leisure=indoor_play", "indoorspielplatz|indoor playground|soft play|binnenspeeltuin"],
   [
     "shop=second_hand,shop=charity",
@@ -356,7 +358,7 @@ export const DAYS: Array<
 export const DAY_PARTS: Array<[string, string]> = [
   [
     "09:00",
-    "früh|morgens|vormittag|vormittags|morning|in the morning|ochtend|s ochtends|matin|le matin",
+    "früh|morgens|am morgen|jeden morgen|vormittag|vormittags|morning|in the morning|ochtend|s ochtends|matin|le matin",
   ],
   ["12:30", "mittag|mittags|noon|at noon|middag|tussen de middag|midi|à midi"],
   ["15:00", "nachmittag|nachmittags|afternoon|in the afternoon|namiddag|après midi"],

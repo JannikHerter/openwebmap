@@ -190,12 +190,15 @@ function crossed(s: string, from: number, to: number): boolean {
   if (/^\P{L}*[✓✔✅☑✗✘✕✖❌☒🚫⛔]/u.test(s))
     return /[✗✘✕✖❌☒🚫⛔][^✓✔✅☑]*$/u.test(s.slice(0, from));
   // (the "×" of "3 × 5" is a cross only where no number follows)
-  const behind = /^(\P{L}*[✗✘✕✖❌☒🚫⛔]|\s*×(?!\s*\d))/u.test(s.slice(to));
+  // ("Vegane Gerichte ❌": only "Vegane" was matched, so the cross is the next mark, not the next sign)
+  const behind = /^([^✓✔✅☑✗✘✕✖❌☒🚫⛔]*[✗✘✕✖❌☒🚫⛔]|\s*×(?!\s*\d))/u.test(s.slice(to));
   if (/[✓✔✅☑✗✘✕✖❌☒🚫⛔]\P{L}*$/u.test(s)) return behind;
   return behind || /[✗✘✕✖❌☒🚫⛔][^✓✔✅☑]*$/u.test(s.slice(0, from));
 }
 
-const FORM = /[☐□⬜]|\[ ?\]/u;
+const FORM =
+  /[☐□⬜]|\[ ?\]|\( ?\)|\[x\]|\(x\)|○.*●|●.*○|(?<!\p{L})(ja|yes|oui) ?\/ ?(nein|nee|no|non)(?!\p{L})/iu;
+const ONLY_BOX = /^\P{L}*[☐□⬜○]\P{L}*$/u;
 const ONLY_CROSS = /^\P{L}*[✗✘✕✖❌☒🚫⛔]\P{L}*$/u;
 
 /** The first thing said in the affirmative. */
@@ -253,7 +256,8 @@ export function extractTraits(doc: Doc): Fact[] {
       else {
         const next = all[i + 1] ?? "";
         // the mark in a cell of its own: with a cross on either side nobody knows whose it is
-        const no = ONLY_NO.test(next) || ONLY_CROSS.test(before) || FORM.test(next);
+        const no =
+          ONLY_NO.test(next) || ONLY_CROSS.test(before) || ONLY_BOX.test(before) || FORM.test(next);
         m = no ? null : affirmed(rule.yes, s);
         if (m) value = QUESTION.test(s) ? undefined : true;
         // "Dürfen Hunde mit?" – "Ja, …"
