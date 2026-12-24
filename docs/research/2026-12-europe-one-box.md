@@ -10,8 +10,8 @@ runners (4 vCPU, 16 GB), unless marked _(estimate)_.
 
 ## Short answer
 
-**With new limits and December's Europe changes, the memory was enough in a test of 14 minutes without live data. Whether the server's
-processor and disk are fast enough isn't proven, and at five times today's busiest minute probably not.**
+**With new limits and December's Europe changes, the memory was enough in a test of 14 minutes without live data. The server's
+processor should be fast enough too, with little left at five times today's busiest minute _(estimate)_. How its slower disk copes with days of use isn't proven.**
 
 1. **Everything of Europe runs together in 16 GB** (run C below): routing graph (34 GB), timetable (20 GB) and search
    index (15 GB), with 4 GB for MOTIS and 7.5 GB for Valhalla. Nothing was killed, and at 5 times today's busiest minute 0 of 9,883 requests
@@ -20,9 +20,9 @@ processor and disk are fast enough isn't proven, and at five times today's busie
    1.3 times in a city, 2 to 3 times between cities, because MOTIS computes 2.8 times as much.
 3. **With today's limits it doesn't work** (run A): MOTIS at 2 GB reads its timetable from the disk again and again, and
    plans take up to 30 s.
-4. **The server is slower than these runners, five to seven times per core** _(estimate, [below](#what-the-server-would-need))_. The busiest minute of
-   today would then take 2 to 3.5 of its 8 cores, five times that all of them or more than there are. A typical plan between cities
-   would take 6 to 8 s, with today's data 2 to 3, and the slowest would run into MOTIS' limit of 20 s.
+4. **The server takes two to four times as long as these runners** ([measured on 24 December](#what-the-server-would-need); this note first
+   said five to seven, which was wrong). With Europe, today's busiest minute would then take 1 to 2 of its 8 cores, five times that 3 to 6.5 _(estimate)_.
+   With the faster MOTIS of #751, #770 and #773 plans are quicker than production's were before it, Europe or not (run D).
 5. The gateway is killed when over a thousand requests wait, with today's data too (fixed in #746).
 
 ## All of Europe together (run C)
@@ -66,33 +66,74 @@ ran with today's limits, Europe with `MOTIS_MEMORY=4g VALHALLA_MEMORY=7.5g`. The
   three times as long with Europe's index on the same CPU model (search-only run below).
 - **From a cold start** (nothing cached) nothing failed either: plans 30–300 km p95 3.3 s (4.9 with 42 countries), car routes 30–150 km 0.5 s (0.2).
 - **Both limits are used up with requests from 42 countries.** Valhalla's process took 1.2 GB and its cached files 6.3 GB, so at 5× it
-  had to drop some and read 7 GB in two minutes; MOTIS 0.9 and 3.1 GB, which read 1.5 GB
-  again even with one request at a time. All containers together read 95 MB/s at 5×. The runner's disk is quick enough for that (190 MB/s in
-  random 4 kB reads); the server's isn't measured.
+  had to drop some and read 3.5 GB in two minutes; MOTIS 0.9 and 3.1 GB, which read 0.7 GB
+  again even with one request at a time. All containers together read 48 MB/s at 5×. The runner's disk is quick enough for that (190 MB/s in
+  random 4 kB reads); [the server's](#the-servers-disk) is slower. (This note first gave twice these amounts: the kernel lists each read twice
+  on this kind of runner, once for the disk and once for the device on top of it.)
 - **Not explained:** three map matchings in 42 countries got HTTP 400 (one at 1×, two at 5×). And 21 of 400 car trips there had no route,
   6 of 400 in the seven countries (islands or closed borders would explain them, not checked).
 
+## With the faster MOTIS and our own feeds (run D)
+
+[51501243789](https://github.com/JannikHerter/openwebmap/actions/runs/51501243789), 24 December, CPU EPYC 7763. First today's data with the MOTIS
+production had until then, then Europe's graph and index with the timetable of all feeds we may use (11 GB unpacked) and the MOTIS of #751, #770 and
+#773. Limits as in run C. p50 / p95 in ms, one of a kind at a time, everything cached, the seven countries' requests:
+
+| | Today | Europe |
+|---|---|---|
+| plan in a city (40) | 204 / 417 | 142 / 287 |
+| plan 30–300 km (14) | 489 / 1,533 | 253 / 488 |
+| plan 300–900 km (6) | 526 / 1,722 | 352 / 1,310 |
+
+- No plan failed, at 5× neither, and nothing was killed. MOTIS took at most 0.4 GB of its own and 2.0 GB of cached files, where run C's took 0.9 and 3.1
+  (with more feeds).
+- Valhalla was at its limit again with requests from 42 countries at 5×, and read 3.6 GB in two minutes.
+- Which part of the gain is the faster search and which the smaller timetable isn't separated.
+
 ## What the server would need
 
-A core of openwebmap.org is slower than a runner's: about five times by one bike ride (#730's research note), six to seven times by
-production's log, where Valhalla used 0.15 CPU seconds a request (1,159 s for about 7,650, see [Load](#load)) and in this run with
-today's data at 1× 0.023 (16.9 s for about 740; the mix is similar, not the same, and there are no live speeds here). Both are Valhalla only. How
-much slower MOTIS and the geocoder are there isn't measured, and the runners differ too.
+The same single requests, sent to openwebmap.org by hand while it was idle and to runners. How many times as long the server took:
 
-With five to seven times the runner's CPU time _(estimates)_:
+| | Server ÷ runner | Measured with |
+|---|---|---|
+| MOTIS | **2.1** (median; 2.0–2.8 for the 11 plans that took over 0.4 s on the runner) | 14 plans, 24 December, one at a time, both before #751; the server with live data, the runner without ([51435999856](https://github.com/JannikHerter/openwebmap/actions/runs/51435999856)) |
+| Valhalla, long bike rides | **2.4** (median; 2.2–2.8) | 6 rides of 260–440 km, 24 December, the graph of twelve countries with lower bounds, each asked a second time. For four of them the runner's number is CPU time, not time on the clock |
+| Valhalla, other routes | **3.1–4.1** (medians on nine runners; single routes 2.7–6.6) | 9 routes by bike, truck, car and on foot, 23 December, no lower bounds; asked once on the server and a second time on the runners, which makes the server look slower than it is |
+| geocoder, gateway | not compared | |
+
+The runners were EPYC 9V74 and 9V45, Xeon 6975P and 8370C, and differ among themselves. This note first said five to seven times. That came from
+CPU seconds per request in production's log and in run C, and those were different requests; and from one bike ride (#730's research note).
+
+With two to four times the runner's CPU time _(estimates)_:
 
 | | Runner, cores busy | Server, of 8 |
 |---|---|---|
-| today, busiest minute | 0.3 | 1.5–2 |
-| Europe, today's busiest minute | 0.4–0.5 | 2–3.5 |
-| today, five times that | 1.3 | 6.5–9: nearly full or too much |
-| Europe, five times that | 1.6 | 8–11: full or too much |
+| today, busiest minute | 0.3 | 0.6–1.2 |
+| Europe, today's busiest minute | 0.4–0.5 | 0.8–2 |
+| today, five times that | 1.3 | 2.6–5.2 |
+| Europe, five times that | 1.6 | 3.2–6.4 |
 
-- A typical plan of 30–300 km would take 6–8 s instead of 2–3 s with today's data.
-- **The slowest plans would be cut off:** MOTIS stops searching after 20 s and the transit service gives up after 30. That is 3 to 4 s and 4 to 6 s
-  on this runner, and run C has plans above both (300–900 km at 5×: p95 6.9 s).
+- **Plans, measured on the server:** 15 plans took 2.3 s (median, 6.7 s the slowest) with today's timetable, and 0.6 s (5.8 s) after #751, #770 and #773
+  went live on 24 December. MOTIS stops searching after 20 s.
+- **Several at once:** the four slowest plans asked together took up to 16 % longer than alone. On a runner with 3 CPUs for them it was
+  2.2 times as long, so the server's 8 cores do help there.
 
-Only a run on such a server would show it: a second one for a day, or this one with its own traffic after the switch.
+What these numbers can't show is Europe's data under the server's own traffic for days.
+
+### The server's disk
+
+Random reads past the page cache on 24 December, a few seconds each, twice on the server and on a runner
+([51535053098](https://github.com/JannikHerter/openwebmap/actions/runs/51535053098)):
+
+| | Server | Runner |
+|---|---|---|
+| 128 KiB, one after another | 0.76–0.84 ms (p50), 1,066–1,231/s | 0.21–0.28 ms, 2,446–4,442/s |
+| 128 KiB, four at a time | 4,043–4,790/s | 3,030–5,999/s |
+| 4 KiB, one after another | 0.24–0.28 ms (p50), 3,287–3,708/s | 0.13 ms |
+
+- **One read waits two to four times as long as on a runner,** but four at a time get four times as much. So the server isn't short of bandwidth
+  (500 MB/s and more, run C read 48). What gets slow is a request that reads thousands of pages one after another: the first long route after a start.
+- Runners' disks differ, and the server's was measured in one minute of a quiet morning.
 
 ## Timetable and index alone (runs A and B)
 
@@ -189,12 +230,12 @@ Highest process memory and the file cache at the end with Europe's data at 5×, 
 
 ## What this doesn't say
 
-- **How fast the server is.** It has 8 slower vCPU instead of 4, and another disk. More cores help with many requests at
+- **How fast Europe is on the server.** It has 8 slower vCPU instead of 4, and [another disk](#the-servers-disk). More cores help with many requests at
   once, not with one plan that computes for a second. Memory use carries over, times only as "today → Europe" within one run.
 - **What days of use do.** The run with Europe's data took 14 minutes. Over days more different parts of the 34 GB
   graph and the 20 GB timetable are asked for than fit in memory, so more is read from the disk.
-- **Long routes with their speed-up:** #730's extra file for long routes (about 20 GB for Europe _(estimate)_) wasn't built for
-  this graph. It would share Valhalla's 7.5 GB too.
+- **Long routes with their speed-up:** none of these runs had #730's extra files for long routes (the lower bounds, 21 GB for the graph of 48
+  countries built on 24 December). They share Valhalla's 7.5 GB too.
 - **Whether answers are as good:** the test counts answers, errors and plans without a connection,
   not what is in them.
 - Live speeds, realtime and shared vehicles were off: no public feed was asked. A process that does
@@ -212,21 +253,24 @@ Highest process memory and the file cache at the end with Europe's data at 5×, 
 
 ## Running it again
 
-Run C, with `--ref` a branch that has the Europe changes (`version=build` makes its images; on main, once they are merged, leave
-both out). It was started from a trial branch, because GitHub offers the workflow only once it is on main:
+All of the Europe changes and the workflow are on main now, so without `--ref` and `version` it tests main's newest images:
 
 ```bash
-gh workflow run serving-load-test.yml --ref <branch> -f version=build \
-  -f before="51350500530/graph-seven 51350500530/timetable-seven 51337545767/index-new-seven" \
-  -f routing=51338860306/graph-europe-14g -f timetable=51337300123/data \
-  -f search=51337545767/index-new-europe -f motis_image=51385679186/image \
+gh workflow run serving-load-test.yml \
+  -f before="51350500530/graph-seven <run id>/<today's timetable> 51337545767/index-new-seven" \
+  -f routing=51338860306/graph-europe-14g -f timetable=<run id>/<Europe's timetable> \
+  -f search=51337545767/index-new-europe \
   -f limits="MOTIS_MEMORY=4g VALHALLA_MEMORY=7.5g" -f rates="1 5" \
   -f countries="de nl be lu at ch li; all"
 ```
 
-It sends the seven countries' requests to both datasets, then requests from 42 countries to Europe's. The artifacts
-expire: the timetable on 24 December 2026, 13:24 UTC, index and MOTIS image on 26 December, the seven
-countries' on 30 December. Later, name newer ones.
+It sends the seven countries' requests to both datasets, then requests from 42 countries to Europe's.
+
+- **The two timetables have to be built first,** by a trial workflow: they are kept for [a day at most](../development.md#serving-load-test),
+  so the ones of run C are gone.
+- **The other artifacts expire too:** the search indexes on 26 December 2026, the seven countries' graph on 30 December, Europe's graph on
+  6 January. Later, name newer ones, such as `part-routing` and `part-search` of a "Region data" run.
+- `motis_image` is only needed for a MOTIS that main's daily import hasn't built yet.
 
 ## Load
 
