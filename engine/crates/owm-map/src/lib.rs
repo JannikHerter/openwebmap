@@ -13,8 +13,8 @@
 //! A tile with anything else, such as an unknown layer or field, is refused by [`encode`]. [`plain`] stores it as it is.
 //!
 //! No IO, and no trust in the bytes: damaged ones mostly give an error, sometimes another tile (there is no
-//! checksum), never a panic, and they can't claim more memory than the limits in `tile.rs` allow (below
-//! 128 MB).
+//! checksum), never a panic, and they can't claim more memory than the limits in `tile.rs` allow (the worst tile
+//! made for that took 165 MB).
 
 mod contexts;
 mod geometry;
