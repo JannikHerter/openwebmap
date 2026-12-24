@@ -11,11 +11,11 @@ import org.openwebmap.app.core.model.TravelMode
 
 /**
  * Icon for a Valhalla maneuver type (valhalla/proto/descriptors/directions.proto,
- * TripLeg.Maneuver.Type). Right-hand traffic: roundabouts are driven counter-clockwise.
- * The same mapping as the web app's directions/maneuvers.ts.
+ * TripLeg.Maneuver.Type). Roundabouts are driven counter-clockwise, and clockwise where people
+ * drive on the left. The same mapping as the web app's directions/maneuvers.ts.
  */
 @DrawableRes
-fun maneuverIcon(type: Int): Int = when (type) {
+fun maneuverIcon(type: Int, driveOnLeft: Boolean): Int = when (type) {
     1, 2, 3 -> R.drawable.ic_depart
     4, 5, 6 -> R.drawable.ic_arrive
     9, 18, 20 -> R.drawable.ic_arrow_slight_right // slight right, ramp right, exit right
@@ -31,8 +31,8 @@ fun maneuverIcon(type: Int): Int = when (type) {
     25 -> R.drawable.ic_merge
     37 -> R.drawable.ic_merge_right
     38 -> R.drawable.ic_merge_left
-    26 -> R.drawable.ic_roundabout_enter
-    27 -> R.drawable.ic_roundabout_exit
+    26 -> if (driveOnLeft) R.drawable.ic_roundabout_enter_clockwise else R.drawable.ic_roundabout_enter
+    27 -> if (driveOnLeft) R.drawable.ic_roundabout_exit_clockwise else R.drawable.ic_roundabout_exit
     28, 29 -> R.drawable.ic_ferry
     else -> R.drawable.ic_arrow_straight // continue, becomes, stay straight, ramp straight, ...
 }
@@ -46,7 +46,7 @@ fun laneIcon(lane: Lane): Int = when (lane.arrow) {
     "slight right" -> R.drawable.ic_arrow_slight_right
     "sharp left" -> R.drawable.ic_arrow_sharp_left
     "sharp right" -> R.drawable.ic_arrow_sharp_right
-    "uturn" -> R.drawable.ic_uturn_left
+    "uturn" -> if (lane.driveOnLeft) R.drawable.ic_uturn_right else R.drawable.ic_uturn_left
     else -> R.drawable.ic_arrow_straight
 }
 

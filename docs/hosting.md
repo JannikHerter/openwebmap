@@ -380,8 +380,8 @@ are staged, swapped and rolled back with the graph's folder.
   new Valhalla version, build them again (`build-routing.sh bounds`) before the new image goes out.
 - For a graph that has none: `scripts/data/build-routing.sh bounds`, then Valhalla restarts.
   Not on a serving box, it needs the cores for a while: 18–23 min for France on 4 cores, about an
-  hour for the seven countries on two busy ones, 4 GB of memory.
-- Disk and memory: 5.8 GB for the seven countries (3.4 packed), about 20 GB for all of Europe _(estimate)_. A drive
+  hour for the seven countries on two busy ones, 1 h 43 min for the 48 on 4, 4 GB of memory.
+- Disk and memory: 5.8 GB for the seven countries (3.4 packed), 21.2 GB for the 48. A drive
   of 500 km reads 60 MB of them, a ride of 700 km 150 MB, and rides and drives all over the seven
   countries 0.6 GB per file. They are memory-mapped like the graph and count towards the
   container's limit only as page cache.
@@ -859,7 +859,7 @@ the box starts the run and downloads the result like anybody could.
 box: region-update.sh ──start──► GitHub: region-data.yml
                                    plan ─► extracts (a job per group of countries) ─► layer-data
                                             ├─► layer: places, routes, transit, boundaries, small ─► layers
-                                            ├─► region-osm ─► routing        (all from one day's OSM data)
+                                            ├─► region-osm ─► graph ─► routing   (all from one day's OSM data; "routing": the lower bounds)
                                             └─► search (with the job "places")
                                    publish ─► release data-… (chunks + generation.json)
 box: fetch, check, swap  ◄──https──┘
@@ -966,12 +966,13 @@ generation under way.
 
 | Step | Downloaded before the swap | Seven countries | Europe _(estimate)_ |
 |---|---|---|---|
-| `search` | the index | 4 GB | 17 GB |
+| `search` | the index | 4 GB | 20 GB, measured |
 | `layers` | our layers | 1 GB | 4 GB, measured (3.8 GB) |
 | `terrain` | every 90 days (whole and coarsened for a while) | 4 GB | 32 GB |
 | `map`, first | basemap ([slimmed while it downloads](#the-tiles-phase)), overview and shields | 11 GB | 39 GB |
-| `map`, then | the same still, and the graph with its [lower bounds](#long-routes), [packed on arrival](#packed-data-files), its traffic archive and two chunks of the download | 11 + 10 GB (measured) | 39 + 34 GB |
-| the same on a host that can't pack a download | the graph and its bounds plain, then their image next to them | 11 + 22 GB | 39 + 85 GB (more than is free: they stay plain, 58) |
+| `map`, then | the same still, and the graph with its [lower bounds](#long-routes), [packed on arrival](#packed-data-files), its traffic archive and two chunks of the download | 11 + 10 GB (measured) | 39 + 38 GB (the graph's measured) |
+| the same with `PACK_GRAPH=0` | the graph and its bounds plain | 11 + 19 GB | 39 + 60 GB (the graph's measured) |
+| the same on a host that can't pack a download | the graph and its bounds plain, then their image next to them | 11 + 22 GB | 39 + 85 GB (without that room they stay plain) |
 | `offline` | the regions' new recipes and search files | 7 GB | 22 GB |
 
 (Seven countries: the box on 2026-12-23. Europe: the sizes in
@@ -1209,7 +1210,8 @@ run exits with an error); yesterday's data stays live in each case. An upload wh
 `.stale-feeds` names feeds is swapped in, and then the run exits with an error that names
 them, like an import on the box: the other countries are fresh, and the monitor alerts all the
 same. The import's report on single feeds is in the box's log too, and so in the monitor's. A pull request that changes
-the import scripts runs the import too, without the upload. A run from the Actions tab
+the import scripts runs the import too, without the upload,
+once it has the `ready-to-merge` label. A run from the Actions tab
 (`workflow_dispatch` on main) uploads as well.
 
 **The import runs main's scripts, the box checks with its own checkout.** A merged change to
@@ -1491,7 +1493,8 @@ from ~18 GB to the routing graph's ~12 GB.
   (Node, curl and unzip; `ADDRESSES_IMAGE`), as the user that owns the data, within 3 GB
   with a 2.5 GB Node heap. The converter keeps duplicate keys in a temporary SQLite
   database under `data/addresses`. A register that fails keeps its previous conversion
-  on the box. When it has none, the job fails
+  on the box. When it has none, a German state's that can't be downloaded comes from Overture
+  ([addresses.md](data-sources/addresses.md#a-portal-that-doesnt-answer)); for any other the job fails
   before the import and the live index stays, for the same reason as above: the index would
   be staged without that register's house numbers and pass the swap's check (2026-12-11:
   Berlin's, [addresses.md](data-sources/addresses.md#production)).

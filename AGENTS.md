@@ -9,8 +9,8 @@ Its differentiator is **live traffic from public open-data feeds**: road-authori
 (DATEX II national access points, motorway operators) is matched onto the OSM road network
 and fed into the router, so routes avoid closures and jams.
 
-Current region: **Germany, Netherlands, Belgium, Luxembourg, Austria, Switzerland,
-Liechtenstein, France, Monaco, Denmark, Czechia, Slovenia** (see `scripts/data/regions.sh`).
+Current region: **48 countries of Europe**, all but Belarus, Georgia, Russia, Türkiye and Ukraine
+(see `scripts/data/regions.sh` and docs/rollout-europe.md#which-countries).
 
 ## Repository layout
 
@@ -235,9 +235,9 @@ then every thread pays for reruns and a fix of its own.
   advisory) times the PR's build against main's on one runner and fails when it is clearly
   slower. Its summary has the table (docs/development.md#measuring-speed). CI's `android-perf` job ("Android speed",
   `android-perf.yml`, advisory) does the same for the Android app's host benchmarks of
-  `core/` (docs/android-performance.md#on-ci-the-android-perf-job). Both run only on PRs with
-  the `perf` label: add it when the change could affect speed, not by default (CI runs 20 jobs
-  at once, docs/development.md#ci-runners).
+  `core/` (docs/android-performance.md#on-ci-the-android-perf-job). Both run when
+  a PR gets the `perf` label, not on pushes: add it when the change could affect speed, not by
+  default (CI runs 20 jobs at once, docs/development.md#ci-runners).
 - In dev builds of the web app the map instance is available as `window.__owmMap` for debugging.
 - Transit service: compare plans with the old setup on the same data before changing how
   walks or rides are computed (`docs/data-sources/transit.md#streets`): per-stop walking
@@ -273,7 +273,8 @@ then every thread pays for reruns and a fix of its own.
 
 ## Merging
 
-The UI tests (`web-e2e`, `android-ui`) run once per pull request, not on every push. When the
+The UI tests (`web-e2e`, `android-ui`) and the trial builds of the data scripts
+(`region-data`, `transit-import`, `dev-routing`) run once per pull request, not on every push. When the
 change is finished and reviewed, set `gh pr edit <n> --add-label ready-to-merge`: the ones for
 the files you changed start, and start again on every later push. **Don't merge before they
 have finished on the last commit**, and explain or fix each failure: they aren't required, so
@@ -347,6 +348,9 @@ it waits for the heavy-lock queue), so the shared stack doesn't run old code.
   use `device_close` with `shutdown: true` when done, including on failure. Never `./gradlew --stop` or
   `pkill java`/`gradle`: that kills other worktrees' builds; stop only your own daemon, by
   PID. Don't put big copies or build outputs in `/tmp` (it is RAM).
+- **Experiments on GitHub's runners** (a trial workflow on your branch) share a few slots, so that
+  they don't hold up the pull requests' checks: start the workflow with `experiment-slots.yml`
+  and give each job its slot (docs/development.md#experiments-on-githubs-runners).
 - **Waiting**: no hand-written `until …; do sleep …; done` loops. Run a command that should
   finish in the background; wait for a condition with `scripts/dev/wait-stack.sh`,
   `wait-device.sh`, `wait-log.sh` or `wait-http.sh`, started in the background or with

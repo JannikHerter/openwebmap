@@ -16,6 +16,7 @@ const regionOf = (countries: string) =>
 const REGIONS = join(import.meta.dirname, "../../../../scripts/data/regions.sh");
 
 const OURS = regionOf("");
+const GERMANY = regionOf("de");
 const THREE_MORE = regionOf("de nl be lu at ch li fr es pt");
 const EUROPE = regionOf("all");
 
@@ -55,6 +56,21 @@ test.each([
   expect(camera(again)).toEqual(margin(region.bounds));
 });
 
+test("another region than the build's leaves the view and the chosen layers as they are", async () => {
+  const app = await openApp("/#map=12/52.52/13.405", {
+    stored: { "map-layers": { base: "satellite", terrain: true } },
+    routes: served(EUROPE),
+  });
+  await waitFor(() => expect(detailed(app)).toEqual(EUROPE.bounds));
+  const { layers, sources } = app.map.getStyle();
+  expect(layers.map((l: { id: string }) => l.id)).toEqual(
+    expect.arrayContaining(["owm-imagery", "owm-hillshade"]),
+  );
+  expect(sources["owm-imagery"]).toMatchObject({ bounds: margin(EUROPE.bounds) });
+  expect(app.map.getZoom()).toBe(12);
+  expect(app.map.getCenter().lng).toBeCloseTo(13.405);
+});
+
 test("the first map doesn't wait for the server's region, and a failure changes nothing", async () => {
   let answer = (_: Response) => {};
   const app = await openApp("/", {
@@ -81,7 +97,7 @@ test("too far is what the server's limit says, not the app's", async () => {
     "Path distance exceeds the max distance limit: 1500000 meters without lower bounds for these options";
   for (const [region, answer, message] of [
     // Portugal isn't there: that is the reason, whatever the distance
-    [OURS, {}, "No route: OpenWebMap doesn't cover this country yet (Portugal)."],
+    [GERMANY, {}, "No route: OpenWebMap doesn't cover this country yet (Portugal)."],
     [EUROPE, {}, /^Too far for this way of travelling \(at most 5000 km/],
     [EUROPE, { error }, /^Too far for this way of travelling \(at most 1500 km/],
   ] as const) {

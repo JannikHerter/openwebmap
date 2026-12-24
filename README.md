@@ -61,13 +61,13 @@ An open-source, web-first alternative to Google Maps, built on OpenStreetMap, wi
   Italian, Polish, Portuguese, Czech, Danish and Swedish; the Android app has all but Turkish
   and Arabic.
 
-Current coverage: 🇩🇪 Germany, 🇳🇱 the Netherlands, 🇧🇪 Belgium, 🇱🇺 Luxembourg, 🇦🇹 Austria,
-🇨🇭 Switzerland, 🇱🇮 Liechtenstein, 🇫🇷 France (without its overseas territories), 🇲🇨 Monaco,
-🇩🇰 Denmark, 🇨🇿 Czechia and 🇸🇮 Slovenia (map, search, and routing by car, bike and on foot
-everywhere; public transport in Germany, the Netherlands, Luxembourg, Switzerland,
-Liechtenstein and parts of France (not the local transport of Paris, Lyon and Toulouse) and Czechia; live traffic in Germany, the Netherlands, Belgium (Flanders), Luxembourg and on
-France's toll-free national roads, **much better in the Netherlands than in Germany for now**,
-see below).
+Current coverage: 48 countries of Europe, all but Belarus, Georgia, Russia, Türkiye and Ukraine
+([why](docs/rollout-europe.md#which-countries)), without overseas territories. Map, search, and
+routing by car, bike and on foot work everywhere. Public transport: Germany, the Netherlands,
+Luxembourg, Switzerland, Liechtenstein and parts of Czechia and France (not the local transport of
+Paris, Lyon and Toulouse). Live traffic: Germany, the Netherlands, Belgium
+(Flanders), Luxembourg, Finland, Lithuania, Iceland and France's toll-free national roads,
+**much better in the Netherlands than in Germany for now**, see below.
 
 ## How the traffic works
 

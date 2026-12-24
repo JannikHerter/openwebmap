@@ -667,6 +667,7 @@
   "exitNumber": "Ausfahrt {n}",
   "lanes": "Fahrspuren",
   "speedLimit": "Tempolimit {speed} km/h",
+  "speedLimitMph": "Tempolimit {speed} mph",
   "noSpeedLimit": "Kein Tempolimit",
   "currentSpeed": "Aktuelle Geschwindigkeit",
   "vehicle": "Fahrzeug",
