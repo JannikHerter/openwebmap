@@ -93,7 +93,8 @@ if (wants("hover")) {
 }
 
 if (wants("state")) {
-  // pages that keep what the map says and set it again a moment later (React does)
+  // Pages that keep what the map says and set it again a moment later (React does). On a busy
+  // machine it may come a frame late, and is another place then: run this one alone.
   for (const later of ["(f) => queueMicrotask(f)", "(f) => setTimeout(f)"]) {
     await open({ center: berlin, zoom: 10 });
     await ask(`map.addListener("center_changed", () => { const c = map.getCenter().toJSON();

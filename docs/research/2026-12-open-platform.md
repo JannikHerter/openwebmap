@@ -4,10 +4,10 @@ The experiments behind [ADR 0027](../decisions/0027-open-platform.md). The law i
 
 ## Short answer
 
-**Yes, with one condition: our data has to know the site's country.** Of 45 real projects 40 work with only the script's address
-changed (we wanted 30 of 50). The other 5 run too, but ask our search or routing about Sydney, New York, London or the
-Philippines, and we only know 13 countries there. On 18 projects nobody had looked at, 10 worked at the first try: that is the
-number to expect for a site we have never seen. After correcting what they showed, 14 do.
+**Yes, with one condition: our data has to know the site's country.** Of 50 real projects 43 work with only the script's address
+changed (we wanted 30). The other 7 run too, but ask our search or routing about Sydney, New York, Tokyo or the
+Philippines, and we only know 13 countries there. On 20 projects nobody had looked at, 12 worked at the first try: that is the
+number to expect for a site we have never seen. After correcting what they showed, 16 do.
 
 The traffic of 1,000 small sites fits into what our one server has left. 100,000 would need about four more, € 70 a month.
 
@@ -21,9 +21,12 @@ objects there, every step works, and the picture looks as the code says.
 
 | | works | only our data is missing | partly or not |
 |---|---|---|---|
-| main set, 45 of 50 so far, after we corrected the layer with them | **40** | 5 | 0 |
-| kept aside, 18 of 20 so far, first try | **10** | 3 | 5 |
-| kept aside, after correcting what they showed | 14 | 3 | 1 |
+| main set, 50, after we corrected the layer with them | **43** | 7 | 0 |
+| kept aside, 20, first try | **12** | 3 | 5 |
+| kept aside, after correcting what they showed | 16 | 3 | 1 |
+
+"Only our data is missing" was tested, not guessed: in copies of these 10 projects we put a place in Germany where theirs was, and changed
+nothing else. All 10 then worked. One of them (48) didn't at first and showed a mistake of ours that "no data for Tokyo" would have hidden.
 
 The first try is the honest number for a site we don't know. Its five: a class we lacked stopped the whole page (`Settings`, now there); an old
 library put its own `isOpen` on our info window (corrected) and asked for the weather library, which the original lost in 2015; deck.gl looks for
@@ -34,6 +37,7 @@ What broke in the main set until it was corrected, because it will come again:
 - **Old pages change JavaScript itself.** Ext JS has its own `Array.prototype.find`. The layer uses its own helpers now.
 - **A site's CSS counts on how things stand on the map:** controls with `!important` sides, plugins that look for an element by its `z-index`.
 - **Order of events:** a callback defined after the script, `panTo` and `setZoom` in one breath, options read back as plain properties.
+- **Values taken off their object:** `const { lat, lng } = place.geometry.location; lat()`.
 - **An empty class is worse than none.** With a stand-in for `WebGLOverlayView`, deck.gl trusted it and drew nothing.
 
 A page of ours that uses every class like a visitor would (`eval/classes.ts`) passes in Chromium, Firefox and WebKit, Safari's engine. Not
