@@ -45,6 +45,22 @@ sun of about 11:40 UTC, at 17,490 points of street:
 Sun and shade together are right at 91.0 % of the points. With every point's own sky instead of
 the kinds it would be 93.2 %.
 
+### The line on the place card
+
+"Sun outside if it's clear: about 14:00 – 17:30" is for the nearest street with data, at most 40 m
+away, and for the pavement on the place's side if there is one. The browser reads the tile the place is in
+and tries every five minutes until the next sunset. With the kinds instead of the point's own sky (4,000
+points of Münster), the longest stay in the sun begins or lasts this much differently:
+
+| Day | Median | At most 30 minutes | Only one of the two finds sun at all |
+|---|---|---|---|
+| 20 March | 15 min | 73 % | 4 % |
+| 21 June | 20 min | 72 % | 0.1 % |
+| 21 December | 20 min | 65 % | 7 % |
+
+So the card says "about", and rounds to half hours. Places larger than 300 m have no line, and where no
+street with data is near, the card says nothing.
+
 ## What it doesn't know
 
 - **Clouds.** It is the sun of a clear sky, and the layer says so.

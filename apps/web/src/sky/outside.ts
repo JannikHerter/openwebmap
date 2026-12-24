@@ -2,7 +2,8 @@ import { VectorTile } from "@mapbox/vector-tile";
 import { PbfReader } from "pbf";
 import { type LngLat, snapToLine } from "../lib/geo.ts";
 import { pmtilesArchive } from "../map/pmtiles.ts";
-import { hiddenAt, SKY_TILES, SKY_ZOOM, type SkyTable } from "./sky.ts";
+import { SKY_ZOOM, type SkyTable } from "./sky.ts";
+import { hiddenAt } from "./sun.ts";
 
 /** A stretch of street of the tiles: its kinds of sky, and which part of the street it is. */
 export interface Stretch {
@@ -43,13 +44,18 @@ export function stretchAt(stretches: Stretch[], place: LngLat): Stretch | undefi
 }
 
 const STEP_MS = 5 * 60_000;
+/**
+ * As exact as the times are: half of them are more than 15 to 20 minutes from those of the
+ * point's own sky (docs/data-sources/street-sky.md).
+ */
+const ROUND_MS = 30 * 60_000;
 /** A gap between two roofs is no time in the sun. */
 const SHORTEST_MS = 10 * 60_000;
 
 export interface Outside {
   /** The rest of today's daylight, or the next day's. */
   day: number;
-  /** When the sun reaches the stretch. */
+  /** When the sun reaches the stretch, to the half hour. */
   sun: { from: number; to: number }[];
   /** At other times it only comes through trees. */
   trees: boolean;
@@ -83,17 +89,32 @@ export function sunOutside(
     if (last?.to === at) last.to = at + STEP_MS;
     else outside.sun.push({ from: at, to: at + STEP_MS });
   }
-  outside.sun = outside.sun.filter(({ from, to }) => to - from >= SHORTEST_MS);
+  const rounded = (at: number) => Math.round(at / ROUND_MS) * ROUND_MS;
+  const sun: Outside["sun"] = [];
+  for (const span of outside.sun) {
+    if (span.to - span.from < SHORTEST_MS) continue;
+    // in the sun now: not "from in ten minutes"
+    const from = span.from === now ? now - (now % ROUND_MS) : rounded(span.from);
+    const to = Math.max(rounded(span.to), from + ROUND_MS);
+    const last = sun.at(-1);
+    if (last && last.to >= from) last.to = to;
+    else sun.push({ from, to });
+  }
+  outside.sun = sun;
   return outside.day ? outside : undefined;
 }
 
-/** The streets of the tile a place is in (with a rim of ~30 m around it). */
-export async function stretchesAround([lon, lat]: LngLat, signal: AbortSignal): Promise<Stretch[]> {
+/** The streets of the archive's tile a place is in (with a rim of ~30 m around it). */
+export async function stretchesAround(
+  tiles: string,
+  [lon, lat]: LngLat,
+  signal: AbortSignal,
+): Promise<Stretch[]> {
   const n = 2 ** SKY_ZOOM;
   const phi = lat * (Math.PI / 180);
   const x = Math.floor(((lon + 180) / 360) * n);
   const y = Math.floor(((1 - Math.asinh(Math.tan(phi)) / Math.PI) / 2) * n);
-  const archive = pmtilesArchive(`${window.location.origin}${SKY_TILES}`);
+  const archive = pmtilesArchive(`${window.location.origin}${tiles}`);
   const tile = await archive.getZxy(SKY_ZOOM, x, y, signal);
   if (!tile) return [];
   const layer = new VectorTile(new PbfReader(new Uint8Array(tile.data))).layers.sky;

@@ -4439,6 +4439,11 @@ details[open] > summary:not(.plain)::after {
   margin-inline: 18px 0;
 }
 
+/* one long text: it wraps between the icon and the arrow */
+.sun-outside summary {
+  flex-wrap: nowrap;
+}
+
 .air-dot {
   width: 10px;
   height: 10px;

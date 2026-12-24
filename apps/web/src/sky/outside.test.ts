@@ -36,7 +36,13 @@ test("a place gets the pavement on its side of the street", () => {
 const kinds = Float32Array.from({ length: 32 }, (_, i) =>
   i < 16 || i === 26 || i === 27 ? 0 : 72,
 );
-const sky: SkyTable = { solid: kinds, trees: kinds, bounds: [5, 50, 10, 53], credit: "" };
+const sky: SkyTable = {
+  tiles: "",
+  solid: kinds,
+  trees: kinds,
+  bounds: [5, 50, 10, 53],
+  credit: "",
+};
 const day = (iso: string) => Date.parse(iso);
 const hours = (o: ReturnType<typeof sunOutside>) =>
   o?.sun.map(({ from, to }) => [from, to].map((at) => new Date(at).toISOString().slice(11, 16)));
@@ -46,13 +52,14 @@ test("the sun outside until sunset, and after it the next day's", () => {
   const yard: Stretch = { line: STREET, c: 1, t: 1 };
   const morning = sunOutside(sky, open, EAST_HOUSE, day("2027-03-20T08:00:00Z"));
   // an open street: from now to sunset (the sun's centre at 0° at 17:39 UTC, without refraction)
-  expect(hours(morning)).toEqual([["08:00", "17:40"]]);
+  expect(hours(morning)).toEqual([["08:00", "17:30"]]);
+  // the last minutes of it are not "no sun any more"
+  const last = sunOutside(sky, open, EAST_HOUSE, day("2027-03-20T17:20:00Z"));
+  expect(hours(last)).toEqual([["17:00", "17:30"]]);
   // open to the south-west (225° to 247.5°), the walls beside it falling off to there: by hand,
   // the sun is over them at 217° (13:38 UTC) and until 252° (16:05 UTC)
-  const [[from, to] = []] =
-    hours(sunOutside(sky, yard, EAST_HOUSE, day("2027-03-20T08:00:00Z"))) ?? [];
-  expect(from?.slice(0, 2)).toBe("13");
-  expect(to?.slice(0, 2)).toBe("16");
+  const afternoon = sunOutside(sky, yard, EAST_HOUSE, day("2027-03-20T08:00:00Z"));
+  expect(hours(afternoon)).toEqual([["13:30", "16:00"]]);
   const night = sunOutside(sky, open, EAST_HOUSE, day("2027-03-20T20:00:00Z"));
   expect(new Date(night?.day ?? 0).toISOString().slice(0, 10)).toBe("2027-03-21");
 });

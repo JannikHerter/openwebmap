@@ -12,7 +12,7 @@ import { useSky } from "./table.ts";
 const LARGEST_M = 300;
 
 /**
- * "Sun outside: 10:20 – 14:30": when the sun reaches the pavement in front of a place, today or,
+ * "Sun outside if it's clear: about 10:30 – 14:30": when the sun reaches the pavement in front of a place, today or,
  * after sunset, tomorrow. Nothing where the server has no data or no street is near: what isn't
  * known isn't shown as shade.
  */
@@ -30,18 +30,20 @@ export function SunOutside({
   const [lon, lat] = lngLat;
   const at = `${lon},${lat}`;
   const large = !!bbox && distanceM([bbox[0], bbox[1]], [bbox[2], bbox[3]]) > LARGEST_M;
-  const covered =
-    !!table &&
+  const tiles =
+    table &&
     !large &&
     lon >= table.bounds[0] &&
     lat >= table.bounds[1] &&
     lon <= table.bounds[2] &&
-    lat <= table.bounds[3];
+    lat <= table.bounds[3]
+      ? table.tiles
+      : undefined;
 
   useEffect(() => {
-    if (!covered) return;
+    if (!tiles) return;
     const controller = new AbortController();
-    stretchesAround([lon, lat], controller.signal)
+    stretchesAround(tiles, [lon, lat], controller.signal)
       .then((all) => {
         if (controller.signal.aborted) return;
         setFound({ stretch: stretchAt(all, [lon, lat]), at: `${lon},${lat}` });
@@ -49,24 +51,26 @@ export function SunOutside({
       // a line less on the card: nothing to try again for
       .catch(() => {});
     return () => controller.abort();
-  }, [covered, lon, lat]);
+  }, [tiles, lon, lat]);
 
   const stretch = found?.at === at ? found.stretch : undefined;
   const outside = useMemo(
     () => (table && stretch ? sunOutside(table, stretch, [lon, lat], Date.now()) : undefined),
     [table, stretch, lon, lat],
   );
-  if (!covered || !table || !outside) return null;
+  if (!tiles || !table || !outside) return null;
   const zone = zoneAt([lon, lat]);
   const today = sameDay([Date.now(), zone], [outside.day, zone]);
   const times = outside.sun.map(({ from, to }) => formatSpan([from, zone], [to, zone])).join(", ");
   return (
-    <details className="air-quality">
+    <details className="air-quality sun-outside">
       <summary>
         <Icon name="sun" size={16} />
-        {times
-          ? t(today ? "sunOutside" : "sunOutsideTomorrow", { times })
-          : t(today ? "sunOutsideNone" : "sunOutsideNoneTomorrow")}
+        <span>
+          {times
+            ? t(today ? "sunOutside" : "sunOutsideTomorrow", { times })
+            : t(today ? "sunOutsideNone" : "sunOutsideNoneTomorrow")}
+        </span>
       </summary>
       <p className="muted">
         {outside.trees ? `${t("sunOutsideTrees")} ` : ""}
