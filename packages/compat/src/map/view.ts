@@ -306,12 +306,15 @@ export class View {
     };
   }
 
-  /** The visitor is moving it: under way, but not to a goal. */
-  get dragged(): boolean {
-    return this.gliding && !this.goal;
+  /** Under way, by a gesture or to a goal. */
+  get moving(): boolean {
+    return this.gliding;
   }
 
-  /** Whether setting this would change nothing, within the limits. On the way to a goal it does. */
+  /**
+   * Whether setting this would change nothing, within the limits. With a goal it does, unless
+   * the page only says again what the map told it on the way.
+   */
   rests(next: Partial<Camera>, evenOnTheWay = false): boolean {
     if (this.goal && !evenOnTheWay) return false;
     return this.same(this.allowed({ ...this.camera, ...next }));

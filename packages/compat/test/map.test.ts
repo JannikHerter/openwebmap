@@ -155,11 +155,14 @@ describe("a view that is changed while it changes", () => {
     map.setCenter({ lat: 50, lng: 8 });
     expect([stop.mock.calls.length, engine.camera.lat]).toEqual([1, 50]);
     onMoveEnd(true);
-    // and on its way to a place it can be stopped where it is
+    // so on its way to a place: only another one is a new wish
     engine.easeTo = () => onMove({ ...engine.camera, lat: 50.1 });
     map.panTo({ lat: 50.2, lng: 8 });
+    stop.mockClear();
     map.setCenter(map.getCenter());
-    expect(engine.camera.lat).toBeCloseTo(50.1);
+    expect(stop).not.toHaveBeenCalled();
+    map.setCenter({ lat: 49, lng: 8 });
+    expect(engine.camera.lat).toBe(49);
   });
   it("comes to rest when a page asks for what its limits don't allow", async () => {
     const map = new g.Map(box(), { center: berlin, zoom: 10, maxZoom: 12 });

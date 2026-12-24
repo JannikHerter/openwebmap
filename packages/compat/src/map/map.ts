@@ -432,7 +432,7 @@ export class MapImpl extends MVCObjectImpl {
     const later = state.laterFit as LaterFit | undefined;
     const to: Partial<Camera> = {};
     // (a wheel is between two zooms while the map says the nearer one)
-    const says = state.publishing === true || view.dragged;
+    const says = state.publishing === true || view.moving;
     let first = false;
     for (const key of CAMERA) {
       if (!(key in values)) continue;

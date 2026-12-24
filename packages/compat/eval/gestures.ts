@@ -106,6 +106,19 @@ if (wants("state")) {
     const lng = (await ask("map.getCenter().lng()")) as number;
     const wide = (200 / (256 * 2 ** 10)) * 360;
     check(`a drag while the page sets the centre again by ${later}`, lng > 13.4 + wide * 0.8, lng);
+    const panned = still();
+    await ask("map.panTo({ lat: 52.5, lng: 13.9 })");
+    await panned;
+    const there = await ask("map.getCenter().lng()");
+    check("and panTo", Math.abs(there - 13.9) < 1e-6, there);
+    const zoomed = still();
+    const under = "map._view().fromContainer(100, 200).lng";
+    await page.mouse.move(100, 200);
+    const before = await ask(under);
+    for (let i = 0; i < 3; i++) await page.mouse.wheel(0, -100);
+    await zoomed;
+    const slid = Math.abs((await ask(under)) - before) / (wide / 200);
+    check("and a wheel keeps the place under the pointer (px)", slid < 2, slid);
   }
   await open({ center: berlin, zoom: 9, maxZoom: 10 });
   const limits = await ask(`(async () => {
