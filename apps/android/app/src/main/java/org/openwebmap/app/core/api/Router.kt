@@ -805,7 +805,7 @@ private const val EDGE_WALK_FAILED = 443
  */
 private val COSTING_LIMIT_M = mapOf(
     "motor_scooter" to 300_000.0,
-    "bicycle" to 1_000_000.0,
+    "bicycle" to 450_000.0,
     "pedestrian" to 300_000.0,
 )
 

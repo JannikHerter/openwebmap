@@ -56,6 +56,9 @@ Options looked at:
 - A few routes got dearer: Vienna → Lugano by 2.4 %, Rome → Brussels by 0.6 %. Both cross customs posts, whose fee Valhalla's graph build lost
   on shortcuts ([customs posts](../research/2026-12-long-routes.md#found-on-the-way-customs-posts)). Graphs built with `border-control.patch` keep it.
 - With alternatives, long drives are hardly faster than before: looking for them is most of the work.
+- Rides may now be 450 km instead of 300 ([why not more](../research/2026-12-long-routes.md#how-far-a-ride-may-be)): in
+  the twelve countries' graph the slowest rides of 500 km would keep one of openwebmap.org's six threads busy for
+  about 25 s _(estimate)_.
 - Disk: 5.8 GB for the seven countries (5.4 GiB: 0.9 for cars, 1.1 for each kind of bike) next to a graph of 8.4 GB, about 20 GB
   for all of Europe _(estimate)_. Memory: only the pages in use (60 MB after a drive of 500 km, 150 MB after a ride of 700 km).
 - A graph build takes longer: 18–23 min more for France on four cores.
