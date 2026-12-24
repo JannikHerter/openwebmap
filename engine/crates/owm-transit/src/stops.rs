@@ -1,6 +1,7 @@
 //! Stops in blocks of [`STOPS`], numbered along a curve that keeps neighbours together.
 
 use owm_store::Reader;
+use owm_store::cell::{self, Key};
 
 use crate::block::few;
 
@@ -26,6 +27,9 @@ pub struct Stop {
     pub classes: u32,
 }
 
+/// The level of the map cells that `Patch`es are kept in.
+pub const LEVEL: u32 = 6;
+
 /// Where the stops with service are that share a block and a leaf cell. South, west, north and east in hundredths of a degree.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Patch {
@@ -34,12 +38,15 @@ pub struct Patch {
     pub area: [i32; 4],
 }
 
-/// The blocks of patches for an area: squares of 4 degrees to the north and 6 to the east, few enough that a directory
-/// of all of Europe's comes with the pack's root.
-pub fn squares([south, west, north, east]: [i32; 4]) -> impl Iterator<Item = u64> {
-    let of = |v: i32, size: i32| (v.div_euclid(size) + 32).clamp(0, 63) as u64;
-    (of(south, 400)..=of(north, 400))
-        .flat_map(move |y| (of(west, 600)..=of(east, 600)).map(move |x| y * 64 + x))
+/// The map cells whose blocks of patches an area like `Patch::area` needs: about 400 km wide, few enough that a
+/// directory of all of Europe's comes with the pack's root.
+pub fn squares([south, west, north, east]: [i32; 4]) -> impl Iterator<Item = Key> {
+    let at = |lon: i32, lat: i32| {
+        let (x, y) = cell::mercator(lon.clamp(-18_000, 18_000) * 100_000, lat.clamp(-9_000, 9_000) * 100_000);
+        (x >> (32 - LEVEL), y >> (32 - LEVEL))
+    };
+    let ((left, top), (right, bottom)) = (at(west, north), at(east, south));
+    (top..=bottom).flat_map(move |y| (left..=right).filter_map(move |x| cell::from_place(x, y, LEVEL)))
 }
 
 pub fn read_patches(bytes: &[u8]) -> Option<Vec<Patch>> {
@@ -139,7 +146,7 @@ pub fn write(stops: &[Stop]) -> Vec<u8> {
 
 /// The patches of a block of stops, for each square they are in.
 #[cfg(feature = "write")]
-pub fn patches(block: u32, stops: &[Stop]) -> impl Iterator<Item = (u64, Patch)> {
+pub fn patches(block: u32, stops: &[Stop]) -> impl Iterator<Item = (Key, Patch)> {
     let mut out = std::collections::BTreeMap::new();
     for s in stops.iter().filter(|s| s.classes != 0) {
         let (y, x) = (s.lat.div_euclid(1000), s.lon.div_euclid(1000));
@@ -148,7 +155,7 @@ pub fn patches(block: u32, stops: &[Stop]) -> impl Iterator<Item = (u64, Patch)>
     }
     out.into_iter().flat_map(move |(cell, a)| {
         let patch = Patch { block, cell, area: a };
-        squares([a[0], a[1], a[2] - 1, a[3] - 1]).map(move |s| (s, patch))
+        squares(a).map(move |s| (s, patch))
     })
 }
 

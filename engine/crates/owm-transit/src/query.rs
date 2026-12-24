@@ -232,9 +232,10 @@ impl Timetable {
         let wide = |lat: i32| stops::metres((lat, 0), (lat, 1000)).max(20);
         let side = (metres as i64 * 1000 / wide(at.0 - up).min(wide(at.0 + up)) as i64) as i32 + 1;
         let to = [at.0 - up, at.1 - side, at.0 + up, at.1 + side].map(|v| v.div_euclid(1000));
-        store.prefetch(&self.data, PATCHES, stops::squares(to));
+        let squares = || stops::squares([to[0], to[1], to[2] + 1, to[3] + 1]);
+        store.prefetch(&self.data, PATCHES, squares());
         let mut out = Vec::new();
-        for s in stops::squares(to) {
+        for s in squares() {
             if let Some(block) = store.block(&self.data, PATCHES, s)? {
                 out.extend(stops::read_patches(&block).ok_or(Halt::Damaged)?);
             }

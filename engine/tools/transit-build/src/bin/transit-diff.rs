@@ -47,7 +47,7 @@ fn main() {
     let mut lists: Vec<(String, &str, Vec<u64>)> = vec![
         ("days".into(), INFO, vec![0]),
         ("stops".into(), STOP_BLOCKS, (0..=numbers("stops.tsv") / stops::STOPS as u64).collect()),
-        ("patches".into(), PATCHES, (0..64 * 64).collect()),
+        ("patches".into(), PATCHES, stops::squares([-9000, -18_000, 9000, 18_000]).collect()),
         ("lines".into(), LINE_BLOCKS, (0..=numbers("trips.tsv") / LINES as u64).collect()),
     ];
     for level in 0..=depth {
