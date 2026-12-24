@@ -1,0 +1,61 @@
+import { expect, type Page, test } from "./fixtures.ts";
+
+/**
+ * The start page's search box must lie exactly under the app's: src/first/first.css repeats what
+ * styles.css says. Only a browser lays both out.
+ */
+const box = (page: Page, bar: string) =>
+  page.evaluate((selector) => {
+    const root = document.querySelector(selector) as HTMLElement;
+    const at = (element: Element | null) => {
+      const { x, y, width, height } = (element as Element).getBoundingClientRect();
+      return [x, y, width, height].map(Math.round);
+    };
+    const [first, last] = [...root.querySelectorAll("button")].filter((b) => b.offsetWidth);
+    const input = root.querySelector("input") as HTMLInputElement;
+    const { backgroundColor, borderRadius } = getComputedStyle(root);
+    const { fontSize, fontFamily, color } = getComputedStyle(input);
+    const text =
+      input.getBoundingClientRect().left + parseFloat(getComputedStyle(input).paddingLeft);
+    return {
+      bar: at(root),
+      icons: [first, last].map((button) => at(button?.querySelector("svg") ?? null)),
+      text: Math.round(text),
+      placeholder: input.placeholder,
+      look: { backgroundColor, borderRadius, fontSize, fontFamily, color },
+    };
+  }, bar);
+
+for (const [language, theme] of [
+  ["de", "light"],
+  ["ar", "dark"],
+] as const)
+  test(`the app's search box takes the start page's place (${language}, ${theme})`, {
+    tag: "@phone",
+  }, async ({ page }) => {
+    await page.addInitScript(
+      ([l, t]) => {
+        localStorage.setItem("owm:language", JSON.stringify(l));
+        localStorage.setItem("owm:theme", JSON.stringify(t));
+      },
+      [language, theme],
+    );
+    let start = () => {};
+    const looked = new Promise<void>((resolve) => {
+      start = resolve;
+    });
+    await page.route(/\/assets\/.*\.js$/, async (route) => {
+      await looked;
+      await route.continue();
+    });
+    const opened = page.goto("/");
+    await page.waitForFunction(() => window.__owmFirst?.painted);
+    const before = await box(page, "#first-bar");
+    start();
+    await opened;
+    await expect(page.locator("#first-bar")).toHaveCount(0);
+    expect(await box(page, ".search-bar")).toEqual(before);
+    // the app's map has drawn the same place
+    await expect(page.locator(".map[data-shown]")).toBeVisible();
+    await expect(page.locator("#first-map")).toHaveCount(0);
+  });

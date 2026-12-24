@@ -284,6 +284,18 @@ let viewsLoaded = false;
 async function codeLoaded(page: Page): Promise<void> {
   const views = !viewsLoaded;
   for (let attempt = 1; ; attempt++) {
+    // the start map lets its first tile go before the app's files (src/first/app.ts): the page's
+    // `load` may come before them
+    await page
+      .waitForFunction(
+        () =>
+          "__owmLoadAll" in window ||
+          !document.querySelector('meta[name="owm-e2e"]') ||
+          matchMedia("(scripting: none)").matches,
+        undefined,
+        { timeout: 20_000 },
+      )
+      .catch(() => {}); // said below
     try {
       const { entryRan, bundled } = await page.evaluate(async (first) => {
         const bundled = Boolean(document.querySelector('meta[name="owm-e2e"]'));
