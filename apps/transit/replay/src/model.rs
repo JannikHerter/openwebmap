@@ -1,6 +1,6 @@
 //! How late a vehicle will be, given what is known of it now: learned as plain counts from past days, or one fixed guess.
 
-use crate::world::{CLASSES, NEVER, World};
+use crate::world::{CLASSES, World};
 use std::io::Write;
 
 /// How late it is now: not started yet, then from "a minute early" to "over half an hour late".
@@ -95,12 +95,13 @@ pub struct Learner {
     counts: Vec<u32>,
     /// after a cancelled run: how many of the later ones ran, and how many didn't
     again: [[u32; 2]; CLASSES * AFTERS],
-    trips: [[u32; 2]; CLASSES],
+    /// from one stop to the next: how many went, and how many were cancelled
+    hops: [[u32; 2]; CLASSES],
 }
 
 impl Default for Learner {
     fn default() -> Self {
-        Learner { counts: vec![0; CELLS * BINS], again: [[0; 2]; CLASSES * AFTERS], trips: [[0; 2]; CLASSES] }
+        Learner { counts: vec![0; CELLS * BINS], again: [[0; 2]; CLASSES * AFTERS], hops: [[0; 2]; CLASSES] }
     }
 }
 
@@ -115,8 +116,12 @@ fn bin(diff: i32) -> usize {
 impl Learner {
     pub fn day(&mut self, w: &World) {
         for hop in &w.hops {
-            for (i, c) in hop.iter().enumerate().filter(|(_, c)| !w.went(**c)) {
+            for (i, c) in hop.iter().enumerate() {
                 let class = w.trips[w.trip_of[*c as usize] as usize].class as usize;
+                self.hops[class][usize::from(!w.went(*c))] += 1;
+                if w.went(*c) {
+                    continue;
+                }
                 for d in &hop[i + 1..] {
                     let lag = (w.calls[*d as usize].dep - w.calls[*c as usize].dep) / 60;
                     if lag > 480 {
@@ -132,8 +137,6 @@ impl Learner {
             if calls[0].dep >= crate::world::DAY || trip.extra {
                 continue;
             }
-            let gone = calls.iter().all(|c| c.real_dep == NEVER && c.real_arr == NEVER);
-            self.trips[trip.class as usize][usize::from(gone)] += 1;
             if trip.cut {
                 continue;
             }
@@ -174,7 +177,7 @@ impl Learner {
 
     pub fn merge(&mut self, other: &Learner) {
         self.counts.iter_mut().zip(&other.counts).for_each(|(a, b)| *a += b);
-        for (a, b) in self.trips.iter_mut().chain(&mut self.again).zip(other.trips.iter().chain(&other.again)) {
+        for (a, b) in self.hops.iter_mut().chain(&mut self.again).zip(other.hops.iter().chain(&other.again)) {
             a[0] += b[0];
             a[1] += b[1];
         }
@@ -182,7 +185,7 @@ impl Learner {
 
     pub fn save(&self, path: &str) {
         let mut f = std::io::BufWriter::new(std::fs::File::create(path).expect("model file"));
-        for t in self.trips.iter().chain(&self.again) {
+        for t in self.hops.iter().chain(&self.again) {
             writeln!(f, "{} {}", t[0], t[1]).expect("write");
         }
         for (i, c) in self.counts.iter().enumerate().filter(|(_, c)| **c > 0) {
@@ -196,7 +199,7 @@ impl Learner {
             let (a, b) = line.split_once(' ').expect("two numbers");
             if n < CLASSES + CLASSES * AFTERS {
                 let pair = [a.parse().expect("number"), b.parse().expect("number")];
-                if n < CLASSES { l.trips[n] = pair } else { l.again[n - CLASSES] = pair }
+                if n < CLASSES { l.hops[n] = pair } else { l.again[n - CLASSES] = pair }
             } else {
                 l.counts[a.parse::<usize>().expect("number")] = b.parse().expect("number");
             }
@@ -245,7 +248,7 @@ impl Model {
             }
             Self::fill(&p, &mut tail[c * BINS..][..BINS], &mut atoms[c]);
         }
-        let runs = l.trips.map(|[ran, gone]| if ran + gone == 0 { 1.0 } else { ran as f32 / (ran + gone) as f32 });
+        let runs = l.hops.map(|[ran, gone]| if ran + gone == 0 { 1.0 } else { ran as f32 / (ran + gone) as f32 });
         // (a little of "it runs" where there is little to learn from)
         let again = l.again.map(|[ran, not]| (ran as f32 + 5.0) / ((ran + not) as f32 + 5.0));
         Model::Curves { tail, atoms, runs, again }
