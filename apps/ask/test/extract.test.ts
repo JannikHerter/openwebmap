@@ -256,6 +256,10 @@ describe("traits", () => {
     expect(traits("Nicht nur vegane Gäste sind willkommen.")).toEqual({ vegan: true });
     expect(traits("Kostet das kostenlose WLAN etwas?\nNein.")).toEqual({});
     expect(traits("Täglich Mittagstisch –")).toEqual({ lunchMenu: true });
+    expect(traits("❌ Hunde erlaubt")).toEqual({});
+    expect(traits("✅ Hunde erlaubt ❌ Barrierefreier Zugang")).toEqual({ dogs: true });
+    expect(traits("✗ Hunde erlaubt ✓ WLAN kostenlos")).toEqual({ wifi: true });
+    expect(traits("Hunde erlaubt ✗ WLAN kostenlos ✓")).toEqual({ wifi: true });
   });
 
   it("tells a room, one day or another branch from the place", () => {

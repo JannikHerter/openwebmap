@@ -179,8 +179,14 @@ const THEN_NO =
 const ONLY_NO =
   /^\P{L}*(leider\s+)?((nein|nee|non?|not|nicht|niet|kein(e|en|er|es)?)(\s+\p{L}+)?\P{L}*|[✗✘✕✖❌x–-])$/iu;
 
-/** "Hunde erlaubt ✗ WLAN ✓". (A dash there is only a dash: "Täglich Mittagstisch –") */
-const CROSSED = /^\P{L}*[✗✘✕✖❌]/u;
+/**
+ * A cross belongs to the claim behind it in "✓ WLAN ✗ Hunde", to the one in front of it in "WLAN ✓
+ * Hunde ✗": how the line begins says which. (A dash is only a dash: "Täglich Mittagstisch –")
+ */
+function crossed(s: string, from: number, to: number): boolean {
+  if (/^\P{L}*[✓✔✅☑✗✘✕✖❌]/u.test(s)) return /[✗✘✕✖❌][^✓✔✅☑]*$/u.test(s.slice(0, from));
+  return /^\P{L}*[✗✘✕✖❌]/u.test(s.slice(to));
+}
 
 /** The first thing said in the affirmative. */
 function affirmed(yes: RegExp, s: string): RegExpExecArray | null {
@@ -193,7 +199,7 @@ function affirmed(yes: RegExp, s: string): RegExpExecArray | null {
     const turn = turns.find((t) => t >= end) ?? s.length;
     const part = s.slice(turns.findLast((t) => t < m.index) ?? 0, turn);
     const after = s.slice(turn);
-    const denied = THEN_NO.test(after) || ONLY_NO.test(after) || CROSSED.test(s.slice(end));
+    const denied = THEN_NO.test(after) || ONLY_NO.test(after) || crossed(s, m.index, end);
     if (!NEGATED.test(part) && !denied) return m;
     from = end;
   }
