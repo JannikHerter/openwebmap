@@ -210,8 +210,9 @@ pub fn below(node: &Entry, bytes: &[u8]) -> Option<Vec<Entry>> {
     if node.key.len().saturating_mul(list.len()) > ROOM {
         return None;
     }
-    // (a node below itself: whoever follows a word down would never arrive)
-    if list.iter().any(|e| e.key.is_empty()) {
+    // (nodes that are below themselves: whoever follows a word down would never arrive. Each has a block
+    // of its own, and it ends before that of the node above.)
+    if list.iter().any(|e| e.key.is_empty() || e.link.len == 0) {
         return None;
     }
     for e in &mut list {

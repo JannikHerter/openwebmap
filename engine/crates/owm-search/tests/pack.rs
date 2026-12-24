@@ -603,16 +603,18 @@ fn the_tree_finds_what_a_look_at_every_word_finds() {
 
 #[test]
 fn a_node_isnt_below_itself() {
-    let node = |key: &str, at| Entry {
+    let node = |key: &str, at, len| Entry {
         key: key.into(),
         kind: tree::Kind::Node { pairs: 1, exact: 1, bytes: 0, small: false },
-        link: Link { at, len: 0, crc: 0 },
+        link: Link { at, len, crc: 0 },
     };
-    let list = |key: &str| {
+    let list = |key: &str, len: u32| {
         let mut out = Vec::new();
-        tree::write_entries(&mut out, &[node(key, 100)], 100);
-        tree::below(&node("h", 100), &out)
+        tree::write_entries(&mut out, &[node(key, 100 - len as u64, len)], 100);
+        tree::below(&node("h", 100, 10), &out)
     };
-    assert_eq!(list("a").unwrap()[0].key, "ha");
-    assert_eq!(list(""), None);
+    assert_eq!(list("a", 10).unwrap()[0].key, "ha");
+    assert_eq!(list("", 10), None);
+    // "ha" where "h" is
+    assert_eq!(list("a", 0), None);
 }

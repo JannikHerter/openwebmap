@@ -170,7 +170,7 @@ fn read_meta(meta: &[u8]) -> Option<Meta> {
 }
 
 /// Bytes of the root at most (7 countries: 76 kB).
-const ROOT: usize = 4 << 20;
+pub const ROOT: usize = 4 << 20;
 
 /// Bytes at most of a kind of place ("key=value") and of all names of a country: each place found
 /// has copies of them.
@@ -277,7 +277,7 @@ fn only_known(w: &Word) -> bool {
 const MAX_KM: f64 = 60.0;
 
 /// Sheets of a street at most.
-const SHEETS: u32 = 4096;
+pub const SHEETS: u32 = 4096;
 
 /// Letters from which on an area's blocks have the places of a word that has just begun.
 const SHORT: usize = 3;
@@ -1715,7 +1715,10 @@ impl Index for Searcher<'_> {
                 }
                 let Some(sheet) = pending.now(self.sheet(*number))? else { continue };
                 self.worked_once((true, *number), sheet.houses.len());
-                for (k, house) in sheet.houses.iter().enumerate().filter(|(_, h)| inside(h.lon, h.lat)) {
+                // (a named place has its own point)
+                let own = |h: &House| h.osm != model::HN_DOC_UNLINKED && model::hn_doc(h.osm).is_none();
+                let here = sheet.houses.iter().enumerate().filter(|(_, h)| inside(h.lon, h.lat) && own(h));
+                for (k, house) in here {
                     let target = Target::Hn((*number as u64) << IN_SHEET | k as u64);
                     out.push(Point { lon: house.lon, lat: house.lat, target });
                 }

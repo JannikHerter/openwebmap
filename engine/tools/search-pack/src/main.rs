@@ -27,7 +27,11 @@ fn arg(args: &[String], name: &str) -> Option<String> {
 }
 
 fn number<T: std::str::FromStr>(args: &[String], name: &str, default: T) -> T {
-    arg(args, name).and_then(|v| v.parse().ok()).unwrap_or(default)
+    let Some(v) = arg(args, name) else { return default };
+    v.parse().unwrap_or_else(|_| {
+        eprintln!("{name} {v}: not a number");
+        std::process::exit(2)
+    })
 }
 
 fn limits(args: &[String]) -> Limits {
