@@ -253,6 +253,44 @@ fn what_others_can_feel_of_an_object_is_near_it() {
     assert!(Evidence::new([&village], &[]).settlements.is_empty());
 }
 
+#[test]
+fn the_town_is_what_shows_the_written_name() {
+    let border = |name: &str| {
+        area(
+            Id::Relation(1),
+            (-5000.0, -5000.0),
+            (5000.0, 5000.0),
+            &format!("boundary=administrative, admin_level=8, name={name}"),
+        )
+    };
+    let town = |name: &str, place: &str| {
+        let shop = point(9, (0.0, 0.0), &format!("shop=bakery, addr:city={name}"));
+        ask("at", &[border(name), point(1, (100.0, 0.0), place)], &[], &shop).town.unwrap().0
+    };
+    let (its_border, its_place) = (Named::Object(Id::Relation(1)), Named::Object(Id::Node(1)));
+    assert_eq!(town("Zell am See", "place=town, name=Zell am See"), its_place);
+    assert_eq!(
+        town(
+            "St. Wolfgang im Salzkammergut",
+            "place=village, name=St. Wolfgang, official_name=St. Wolfgang im Salzkammergut"
+        ),
+        its_border
+    );
+    // (" - " stands between two languages too)
+    assert_eq!(town("Zlín", "place=suburb, name=Zlín - centrum"), its_border);
+    // the state has the name of the city next door: the city is meant
+    let state = area(
+        Id::Relation(4),
+        (-9000.0, -9000.0),
+        (9000.0, 9000.0),
+        "boundary=administrative, admin_level=4, name=Salzburg",
+    );
+    let city = point(1, (7000.0, 0.0), "place=city, name=Salzburg");
+    let shop = point(9, (0.0, 0.0), "shop=bakery, addr:city=Salzburg");
+    let answer = ask("at", &[state, border("Bergheim"), city], &[], &shop);
+    assert_eq!(answer.town.unwrap().0, its_place);
+}
+
 /// A municipality with a village of its own name far away, and a place in the next one that has an old name in common.
 fn namesakes() -> Vec<Thing> {
     let border = "boundary=administrative, admin_level=8, name=";
@@ -298,4 +336,79 @@ fn a_section_is_the_town_of_an_address_only_if_it_is_a_place() {
     };
     assert_eq!(ask_in("place=hamlet, name=Ort"), Named::Object(Id::Node(1)));
     assert_eq!(ask_in("place=suburb, name=Ort"), Named::Object(Id::Relation(1)));
+}
+
+#[test]
+fn beside_a_hamlet_the_village_is_named_too_but_not_beside_a_suburb() {
+    let has_village = |section: &str, own: &str| {
+        let border = "boundary=administrative, admin_level";
+        let town = [
+            area(Id::Relation(1), (-5000.0, -5000.0), (5000.0, 5000.0), &format!("{border}=8, name=Stadt")),
+            area(
+                Id::Relation(2),
+                (-3000.0, -3000.0),
+                (3000.0, 3000.0),
+                &format!("{border}=9, name={section}"),
+            ),
+            point(1, (100.0, 0.0), "place=hamlet, name=Weiler"),
+            point(2, (0.0, 100.0), "place=suburb, name=Vorstadt"),
+            point(3, (2000.0, 0.0), "place=village, name=Dorf"),
+        ];
+        let shop = point(9, (0.0, 0.0), &format!("shop=bakery, addr:city=Stadt{own}"));
+        ask("at", &town, &[], &shop).parts.iter().any(|p| p.1 == Named::Object(Id::Node(3)))
+    };
+    assert!(has_village("Nord", ", addr:suburb=Weiler"));
+    assert!(has_village("Nord", ", addr:suburb=Not on the map"));
+    assert!(!has_village("Nord", ", addr:suburb=Vorstadt"));
+    // the hamlet that the section is called after
+    assert!(has_village("Weiler", ""));
+}
+
+#[test]
+fn a_border_and_the_settlement_it_is_named_after_are_one_place() {
+    let border = |id: i64, half: f64, level: u8, name: &str| {
+        let what = format!("boundary=administrative, admin_level={level}, name={name}");
+        area(Id::Relation(id), (-half, -half), (half, half), &what)
+    };
+    let town = [
+        border(1, 6000.0, 8, "Rombach"),
+        border(2, 2000.0, 9, "Rombach"),
+        border(3, 1000.0, 10, "Arsdorf"),
+        point(1, (1500.0, 0.0), "place=town, name=Rombach"),
+        point(2, (100.0, 0.0), "place=village, name=Arsdorf"),
+        // namesakes: a smaller one, and one outside
+        point(3, (200.0, 0.0), "place=hamlet, name=Arsdorf"),
+        point(4, (6500.0, 0.0), "place=city, name=Rombach"),
+    ];
+    let twins = |country: &str, n: usize| {
+        let answer = ask(country, &town, &[], &town[n]);
+        (answer.same_as, answer.seat, answer.kind)
+    };
+    let (relation, node) = (|n| Some(Id::Relation(n)), |n| Some(Id::Node(n)));
+    assert_eq!(twins("at", 0), (None, node(1), Kind::City));
+    assert_eq!(twins("at", 1), (relation(1), node(1), Kind::City));
+    assert_eq!(twins("at", 2), (None, node(2), Kind::District));
+    assert_eq!(twins("at", 3).0, relation(1));
+    assert_eq!(twins("at", 4).0, relation(3));
+    assert_eq!([twins("at", 5).0, twins("at", 6).0], [None, None]);
+    // a level that nobody writes in an address is the border of a village too
+    assert_eq!((twins("lu", 2), twins("lu", 4).0), ((None, node(2), Kind::District), relation(3)));
+
+    let line = Thing { shape: Shape::Lines(vec![vec![at(0.0, 0.0), at(50.0, 0.0)]]), ..town[0].clone() };
+    assert_eq!(ask("at", &[], &[], &line).kind, Kind::Other);
+}
+
+#[test]
+fn a_city_that_is_a_state_is_one_place_and_a_county_of_its_name_is_another() {
+    let city = |level: u8, below: &[Thing]| {
+        let what = format!("boundary=administrative, admin_level={level}, name=Berlin");
+        let state = area(Id::Relation(1), (-9000.0, -9000.0), (9000.0, 9000.0), &what);
+        let node = point(1, (3000.0, 0.0), "place=city, name=Berlin");
+        let things = [below, &[state.clone(), node.clone()]].concat();
+        (ask("de", &things, &[], &state).kind, ask("de", &things, &[], &node).same_as)
+    };
+    assert_eq!(city(4, &[]), (Kind::City, Some(Id::Relation(1))));
+    let what = "boundary=administrative, admin_level=8, name=Berlin";
+    let municipality = area(Id::Relation(2), (-4000.0, -4000.0), (4000.0, 4000.0), what);
+    assert_eq!(city(6, &[municipality]), (Kind::County, Some(Id::Relation(2))));
 }
