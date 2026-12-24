@@ -2,7 +2,7 @@ import type * as maplibregl from "maplibre-gl";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { LngLat } from "../lib/geo.ts";
 import { useAppState, useDispatch } from "../state.tsx";
-import { fitPadding, mapPadding, useSheetHeight } from "../ui/layout.ts";
+import { fitPadding, mapPadding, questionOpen, useSheetHeight } from "../ui/layout.ts";
 import { gl } from "./gl.ts";
 import { routePin } from "./MapInteractions.tsx";
 import { prepareView, useMap } from "./MapView.tsx";
@@ -164,6 +164,7 @@ export function Markers() {
     [map],
   );
   const onSheetChange = useCallback(() => {
+    if (questionOpen()) return;
     if (!map?.isMoving()) sentElsewhere.current = false;
     showPin();
   }, [map, showPin]);

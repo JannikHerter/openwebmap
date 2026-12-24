@@ -49,6 +49,8 @@ export function SignChecks() {
   const map = useMap();
   const { measure, picking, view } = useAppState();
   const setSheet = useContext(SheetExpanded);
+  const atHome = useRef(true);
+  atHome.current = view === "home";
   const selecting = useRef(false);
   selecting.current = Boolean(measure) || picking !== undefined || view === "addPlace";
   const [signs, setSigns] = useState<SignCheck[]>();
@@ -170,7 +172,7 @@ export function SignChecks() {
       if (!sign) return;
       setCurrent(sign);
       // the sheet of a place or the directions would lie on the answers
-      if (isMobile()) setSheet(false);
+      if (isMobile() && !atHome.current) setSheet(false);
     };
     map.on("click", LAYERS[3], onClick);
     return () => {

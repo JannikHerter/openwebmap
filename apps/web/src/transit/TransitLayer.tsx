@@ -5,7 +5,7 @@ import { useMap } from "../map/MapView.tsx";
 import { updateOverlay } from "../map/overlay.ts";
 import { LABELS_START_LAYER } from "../map/style.ts";
 import { useAppState } from "../state.tsx";
-import { fitTrip, useSheetHeight } from "../ui/layout.ts";
+import { fitTrip, questionOpen, useSheetHeight } from "../ui/layout.ts";
 import type { TransitItinerary } from "./motis.ts";
 
 const SOURCE = "owm-transit";
@@ -208,6 +208,7 @@ export function TransitLayer() {
   // refit when the sidebar / bottom sheet changes size
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const onSheetChange = useCallback(() => {
+    if (questionOpen()) return;
     clearTimeout(timer.current);
     timer.current = setTimeout(() => {
       if (viewRef.current === "directions") fit(300);

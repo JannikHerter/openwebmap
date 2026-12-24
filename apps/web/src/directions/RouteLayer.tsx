@@ -11,7 +11,7 @@ import { addPill } from "../map/pill.ts";
 import { LABELS_START_LAYER } from "../map/style.ts";
 import type { TraveledLine } from "../nav/progress.ts";
 import { useAppState, useDispatch } from "../state.tsx";
-import { fitTrip, useSheetHeight } from "../ui/layout.ts";
+import { fitTrip, questionOpen, useSheetHeight } from "../ui/layout.ts";
 import { type CongestionSpan, fetchRouteTraffic } from "./routeTraffic.ts";
 import { isMotorised, type Route } from "./valhalla.ts";
 
@@ -498,6 +498,7 @@ export function RouteLayer({ driving3d }: { driving3d: boolean }) {
   // Refit when the sidebar/bottom sheet changes size (e.g. route list appears, sheet collapsed)
   const refitTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const onSheetChange = useCallback(() => {
+    if (questionOpen()) return;
     clearTimeout(refitTimer.current);
     refitTimer.current = setTimeout(() => {
       if (viewRef.current === "directions") fit(300);

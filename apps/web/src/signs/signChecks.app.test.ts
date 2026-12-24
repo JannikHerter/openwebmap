@@ -129,6 +129,26 @@ test("a dot on a measured road opens the sign, not the road's popup", async () =
   expect(app.$(".traffic-popup")).toBeNull();
 });
 
+test("on a phone a tapped sign puts a place's sheet down, but keeps the cards at home", async () => {
+  const collapsed = async (url: string) => {
+    const app = await openApp(url, {
+      routes: routes(),
+      stored: { "map-layers": { speedSigns: true } },
+      mobile: true,
+    });
+    await waitFor(() => expect(drawn(app)).toHaveLength(3));
+    const [feature] = app.map.data("owm-signs");
+    await act(async () => {
+      app.map.features = [{ ...feature, layer: { id: "owm-signs-hit" } }];
+      app.map.pointer("click", near.lngLat);
+    });
+    expect(card().textContent).toContain("Hauptstraße");
+    return app.$(".panel.collapsed") !== null;
+  };
+  expect(await collapsed("/?place=6.1,50.7&name=Test")).toBe(true);
+  expect(await collapsed(HERE)).toBe(false);
+});
+
 test("the start card goes away, the dots stay", async () => {
   const app = await open();
   await screen.findByRole("button", { name: "Start" });
