@@ -8,18 +8,42 @@ pub type Key = u64;
 /// Smallest cells: 2 cm.
 pub const LEVELS: u32 = 31;
 
+/// The latitude at which the plane ends, as high as it is wide.
+const EDGE: i32 = 850_511_287;
+
 /// Web mercator as two 32-bit numbers, x to the east and y to the south, from 1e-7 degrees. What is nearer to a
 /// pole than the plane reaches (85.05 degrees) is at its edge.
 ///
-/// The last bit of `ln` and `sin` can differ between a phone, a browser and a server. So the cell something is
-/// in is the one its writer has put it in; a reader who works out the cell of a point close to an edge has to
-/// look into the next one too.
+/// Only with the operations that every processor rounds alike, and not `sin` and `ln`: a phone, a browser and a
+/// server have to find a point in the same cell.
 pub fn mercator(lon: i32, lat: i32) -> (u32, u32) {
-    let x = (f64::from(lon) * 1e-7 + 180.0) / 360.0;
-    let s = (f64::from(lat) * 1e-7).to_radians().sin();
-    let y = 0.5 - ((1.0 + s) / (1.0 - s)).ln() / (4.0 * std::f64::consts::PI);
-    let f = |v: f64| (v * 4294967296.0).clamp(0.0, 4294967295.0) as u32;
+    let x = (f64::from(lon) + 1.8e9) / 3.6e9;
+    let y = 0.5 - stretched(f64::from(lat.clamp(-EDGE, EDGE)) * 1e-7) / std::f64::consts::TAU;
+    let f = |v: f64| (v * 4_294_967_296.0).clamp(0.0, 4_294_967_295.0) as u32;
     (f(x), f(y))
+}
+
+/// atanh(sin(latitude)), which is 2 atanh(tan(latitude / 2)).
+fn stretched(degrees: f64) -> f64 {
+    let half = degrees * (std::f64::consts::PI / 360.0);
+    // |half| < 0.75
+    let (mut sin, mut cos, mut term) = (0.0, 0.0, 1.0);
+    for n in 0..20 {
+        let signed = if n % 4 < 2 { term } else { -term };
+        *(if n % 2 == 0 { &mut cos } else { &mut sin }) += signed;
+        term *= half / f64::from(n + 1);
+    }
+    // atanh(t) is 2 atanh(t / (1 + sqrt(1 - t²))): from 0.92 down to 0.2, where the series is short
+    let mut t: f64 = sin / cos;
+    for _ in 0..3 {
+        t /= 1.0 + (1.0 - t * t).sqrt();
+    }
+    let (mut sum, mut power) = (0.0, t);
+    for n in 0..13 {
+        sum += power / f64::from(2 * n + 1);
+        power *= t * t;
+    }
+    16.0 * sum
 }
 
 pub fn morton(x: u32, y: u32) -> u64 {
@@ -76,6 +100,21 @@ pub fn inside(key: Key) -> std::ops::RangeInclusive<Key> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_plane_is_web_mercator() {
+        for k in -170..=170 {
+            let lat = k * 5_000_000 + k * 1_237;
+            let s = (f64::from(lat) * 1e-7).to_radians().sin();
+            let y = 0.5 - ((1.0 + s) / (1.0 - s)).ln() / (4.0 * std::f64::consts::PI);
+            let off = (y * 4_294_967_296.0).clamp(0.0, 4_294_967_295.0) - f64::from(mercator(0, lat).1);
+            assert!((-0.01..1.01).contains(&off), "{lat}: {off}");
+        }
+        assert_eq!(mercator(-1_800_000_000, 900_000_000).0, 0);
+        assert!(mercator(0, 900_000_000).1 < 16 && mercator(0, -900_000_000).1 > u32::MAX - 16);
+        // these bits are in every pack: a change here moves junctions into other cells
+        assert_eq!(mercator(61_296_000, 496_116_000), (2_220_612_624, 1_463_795_708));
+    }
 
     #[test]
     fn keys_and_places() {

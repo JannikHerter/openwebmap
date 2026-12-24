@@ -72,7 +72,7 @@ fn follow(a: &Archive, g: &Graph, mut n: usize, line: &[(i32, i32)], to: usize) 
     let mut k = 0;
     while k + 1 < line.len() || (n != to && out.len() < line.len()) {
         let mut best: Option<(usize, u32)> = None;
-        for (s, e) in g.out(n).iter().enumerate().filter(|x| x.1.to != NONE && x.1.w[3] & 0x81 != 0) {
+        for (s, e) in g.out(n).iter().enumerate().filter(|x| x.1.to != NONE && x.1.w[3] & 1 == 1) {
             let mut shape = decode_shape(a.tiles[&e.tile].info(bits(e.w[1], 0, 25) as usize).shape);
             if forward(&e.w) == 0 {
                 shape.reverse();
@@ -137,7 +137,7 @@ pub fn run(
     };
     let (mut same, mut cheaper, mut dearer, mut strange, mut neither, mut priced, mut odd_price) =
         (0, 0, 0, 0, 0, 0, 0);
-    let mut second = 0;
+    let (mut second, mut agreed) = (0, 0);
     let (mut outside, mut asked, mut better, mut gain, mut stored, mut searches) = (0, 0, 0, 0.0, 0, 0);
     let b = bbox.map(|d| (d * 1e6) as i32);
     let (mut spent, mut settled, mut blocks, mut pages) = (0.0, 0, 0, 0);
@@ -147,21 +147,24 @@ pub fn run(
         if from == to || q < which.start {
             continue;
         }
-        let place = |n: usize| {
+        let place = |lon: f64, lat: f64, kind: &str| {
+            format!(
+                "{{\"lat\":{lat:.7},\"lon\":{lon:.7},\"type\":\"{kind}\",\"radius\":0,\"minimum_reachability\":0,\"node_snap_tolerance\":2}}"
+            )
+        };
+        let junction = |n: usize| {
             let n = &g.nodes[n];
+            place(f64::from(n.lon) * 1e-7, f64::from(n.lat) * 1e-7, "break")
+        };
+        // `through`: places on the way, each with a comma after it
+        let request = |through: &str, exact: bool| {
             format!(
-                "{{\"lat\":{:.7},\"lon\":{:.7},\"radius\":0,\"minimum_reachability\":0,\"node_snap_tolerance\":2}}",
-                f64::from(n.lat) * 1e-7,
-                f64::from(n.lon) * 1e-7
+                "{{\"locations\":[{},{through}{}],\"costing\":\"auto\",\"costing_options\":{{\"auto\":{{\"speed_types\":[],\"disable_hierarchy_pruning\":{exact}}}}},\"directions_type\":\"none\"}}",
+                junction(from),
+                junction(to)
             )
         };
-        let body = |exact: bool| {
-            format!(
-                "{{\"locations\":[{},{}],\"costing\":\"auto\",\"costing_options\":{{\"auto\":{{\"speed_types\":[],\"disable_hierarchy_pruning\":{exact}}}}},\"directions_type\":\"none\"}}",
-                place(from),
-                place(to)
-            )
-        };
+        let body = |exact: bool| request("", exact);
         let answer = ask(host, &body(true));
         let price = |answer: &str| -> Option<f64> { field(answer, "cost").and_then(|v| v.parse().ok()) };
         let theirs = price(&answer);
@@ -242,6 +245,27 @@ pub fn run(
             note = "can't follow its line".into();
         }
         let difference = cost - theirs;
+        if difference < -0.5 - theirs * 1e-4 {
+            // would Valhalla drive our way, if it had thought of it? Asked with the middles of some of its roads
+            // (a request may have 10 places)
+            let some = (1..9).map(|k| back(ours.roads[k * (ours.roads.len() - 1) / 9]));
+            let through: String = some
+                .map(|e| {
+                    let e = &g.edges[e as usize];
+                    let line = decode_shape(a.tiles[&e.tile].info(bits(e.w[1], 0, 25) as usize).shape);
+                    let (p, q) = (line[(line.len() - 1) / 2], line[line.len() / 2]);
+                    let middle = |p: i32, q: i32| f64::from(p + q) / 2e6;
+                    place(middle(p.0, q.0), middle(p.1, q.1), "through") + ","
+                })
+                .collect();
+            // (the last one is the whole trip's)
+            let answer = ask(host, &request(&through, true));
+            let led = answer.rfind("\"cost\":").and_then(|at| price(&answer[at..]));
+            note += &led.map_or(format!(" led along our way: {answer}"), |v| {
+                format!(" led along our way it pays {v:.1}")
+            });
+            agreed += usize::from(led.is_some_and(|v| (v - cost).abs() <= 0.5 + cost * 1e-4));
+        }
         worst = worst.max(difference);
         if difference.abs() <= 0.5 + theirs * 1e-4 {
             same += 1;
@@ -266,6 +290,7 @@ pub fn run(
     println!(
         "not compared: {outside} where Valhalla leaves the box, {neither} without a way in both; {strange} in one only"
     );
+    println!("led along our cheaper way, Valhalla pays what we do: {agreed} of {cheaper}");
     println!("found at the second try, with streets for residents: {second}");
     println!("Valhalla's ways at our prices: {} of {priced} equal", priced - odd_price);
     println!(
