@@ -109,12 +109,13 @@ fn draw(
 ) -> io::Result<Drawn> {
     let mut drawn = Drawn::default();
     let mut order: Vec<TileId> = tiles.into_iter().collect();
-    // what needs the same blocks after each other: the close zooms of a place together
+    // what needs the same blocks after each other: the close zooms of a place together, each tile before those in it
     let above = |t: &TileId| {
         let up = t.z.saturating_sub(far::NEAR);
         TileId { z: t.z - up, x: t.x >> up, y: t.y >> up }
     };
-    order.sort_by_key(|t| (t.z.min(far::NEAR), above(t).number(), t.z, t.number()));
+    let corner = |t: &TileId| Cell::new(MAX_ZOOM, t.x << (MAX_ZOOM - t.z), t.y << (MAX_ZOOM - t.z));
+    order.sort_by_key(|t| (t.z.min(far::NEAR), above(t).number(), corner(t), t.z));
     let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
     let mut places = order.chunk_by(|a, b| above(a) == above(b)).peekable();
     while places.peek().is_some() {
