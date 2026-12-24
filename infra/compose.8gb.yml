@@ -13,7 +13,8 @@
 # Every limit can be changed in the environment.
 services:
   # timetable + realtime: 1.5 GB runs with the patched image (measured 2026-12-11 with the
-  # Swiss timetable: no OOM, departures a little slower than at 2 GB; transit.md)
+  # Swiss timetable: no OOM, departures a little slower than at 2 GB; transit.md). Not measured
+  # with France, which uses 1.6 GB of the timetable: better 2 GB, or `fr` out of TIMETABLES
   # (MOTIS_IMAGE, build-transit-motis.sh). The upstream image holds the timetable in its heap:
   # ~1.9 GB with realtime before CH, peaks above 2 GB (killed at 2 GB; give it MOTIS_MEMORY=3g,
   # more with CH: not measured)

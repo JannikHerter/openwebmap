@@ -390,9 +390,10 @@ downloaded daily, and the import's report calls for a look when most of its trip
   The apps don't promise the connection the publisher guarantees, but show it when the time is enough.
 - **Some trains are there twice.** At Praha hl.n. it was 30 of 508 departures on 2026-12-28: 29 of DELFI's line "CD 070" (to
   Všetaty, Turnov and Mladá Boleslav), which Prague's file has as S3, R21 and R43, mostly further than DELFI's, and railjet 172.
-  The two copies end at different stations, so MOTIS doesn't merge them. DELFI's line can't be left out: on 914 of its 6,294
-  trip days until 2027-02-21 Prague's file has no train with the same stops within 5 minutes (DELFI's file of 2026-12-16,
-  Prague's of 2026-12-23). Whether those trains run or DELFI's file is out of date, we don't know.
+  The two copies end at different stations, so MOTIS doesn't merge them. DELFI's line can't be left out: on 857 of its 6,294
+  trip days until 2027-02-21 Prague's file has no single train with the same stops within 5 minutes (22 of its 370 trains, 16
+  of them on no day; DELFI's file of 2026-12-19, Prague's of 2026-12-24). Whether those trains run or DELFI's file is out
+  of date, we don't know.
 - **Plzeň's file** has no headsigns (MOTIS shows the last stop), no line colours and no platforms.
 
 ### France (FR)
@@ -447,14 +448,16 @@ downloaded daily, and the import's report calls for a look when most of its trip
 **What France costs the searches of today's countries** (2026-12-24: 240 searches, 60 of them near the French border, on days
 from 27 December to 5 January; two servers on one GitHub runner asked in turns, each with 2 GB and 3 processors; the file
 cache emptied before the start, all realtime feeds applied every minute). Compare within a row only, each ran on another
-runner. "Before" is the MOTIS until 23 December, "faster" the one with the changes for all of Europe.
+runner. "Before" is the MOTIS until 23 December, "faster" the one with the changes for all of Europe. Czechia is in
+none of the timetables; both together weren't measured.
 
 | | Processor time, city / mid / long / near | One client, slowest 20th of long trips | Four clients, median / slowest 20th / slowest | Over 3 s, four clients | Read from disk |
 |---|---|---|---|---|---|
 | Faster MOTIS, without → with France | ×1.23 / 1.19 / 1.21 / 1.24 | 2.8 → 3.3 s | 0.5 / 3.3 / 8.3 → 0.6 / 4.2 / 9.8 s | 21 → 24 | 1.1 → 1.6 GB |
 | **Before, without France → faster, with France** | ×0.67 / 0.52 / 0.81 / 0.62 | 2.6 → 2.9 s | 1.0 / 4.0 / 6.6 → 0.5 / 3.5 / 8.4 s | 35 → 19 | 1.8 → 1.5 GB |
 
-So France makes every search about a fifth more expensive, and with the faster MOTIS most are still cheaper than before.
+So France makes searches about a fifth more expensive on average (91 of 240 by over 10 % and 50 ms), and with the faster
+MOTIS most are still cheaper than before.
 The slowest get slower: Purmerend to Laterns, from a Dutch to an Austrian village, takes 8.4 instead of 6.6 s with four
 clients. 20 of the 240 searches cost over 10 % (and 50 ms) more than before, up to 2.1 times. The answers: 206 the same,
 28 with a better or an additional trip, 5 with another name for a stop or line, and one where earlier trips push a later
@@ -464,7 +467,9 @@ one off the first list. Of 1,335 trips in the first lists 27 are pushed off in t
 place 2–8 km, 50–150 km and over 300 km away. The slowest took 3.2 s alone and 6.9 s with four clients (near Montpellier to
 a village in Aisne); the long ones 0.85 s in the median and 2.1 s for the slowest 20th, alone. Right after the start one took 9.3 s.
 Everything France's MOTIS touched was 1.6 GB of file and 0.3 GB of its own, up to 0.7 GB with four clients. So **2 GB just
-do**: it read 44 MiB a second time in the whole run, less than the MOTIS before, without France, did (121 MiB). At 3 GB nothing was read
+do**: it read 44 MiB a second time in the whole run. The MOTIS before, without France, read 121 MiB again, but the faster
+one without France nothing, and it stayed at 1.7 GB; with France it used the whole limit (138 MiB read again in the table's
+first row). So France takes the reserve the faster MOTIS had brought. At 3 GB nothing was read
 twice, and no search was measurably faster. Another large country will probably need more than 2 GB: measure it with the import that adds it.
 No errors, never out of memory.
 
