@@ -13,7 +13,7 @@ use crate::feature::Feature;
 use crate::geometry::{self, Path, Polygon};
 use crate::model::{Kind, ObjId, Object, Relation};
 use crate::places::{is_area, relation_id, ways_touched};
-use crate::tile::{TileId, buffer_of, pixels};
+use crate::tile::{TileId, buffer_of, is_given_the_same, pixels};
 
 /// Every object that may be drawn differently: the changed ones, areas whose ways changed, and ways
 /// of relations that say how to draw them.
@@ -67,8 +67,9 @@ pub fn changed(now: &mut Reader, before: &mut Reader, objects: &BTreeSet<ObjId>)
 
 /// The tiles that show a difference.
 pub fn tiles(changed: &[Changed]) -> BTreeSet<TileId> {
-    let mut tiles = BTreeSet::new();
+    let mut all = BTreeSet::new();
     for c in changed {
+        let mut tiles = BTreeSet::new();
         let views = |drawings: &[Drawing]| drawings.iter().flat_map(far::views).collect::<Vec<_>>();
         let (mut old, mut new) = (views(&c.old), views(&c.new));
         // what is there on both sides is no change
@@ -88,8 +89,18 @@ pub fn tiles(changed: &[Changed]) -> BTreeSet<TileId> {
             mark_between(&was, is.as_ref(), &zooms, &mut tiles);
         }
         new.iter().for_each(|(zooms, d)| mark(d, zooms, &mut tiles));
+        // most edits are smaller than a step of the outer zooms' tiles, and those cost the most to draw
+        let mut sides = BTreeMap::new();
+        for tile in tiles.into_iter().filter(|t| !all.contains(t)).collect::<Vec<_>>() {
+            let (old, new) = sides
+                .entry(far::band_of(tile.z))
+                .or_insert_with(|| (far::at_zoom(&c.old, tile.z), far::at_zoom(&c.new, tile.z)));
+            if !is_given_the_same(c.object, old, new, tile) {
+                all.insert(tile);
+            }
+        }
     }
-    tiles
+    all
 }
 
 /// The tiles of these zooms a drawing is in.

@@ -83,7 +83,9 @@ fn follows_and_starts_again_from_each_day() {
     let say = |what: String| said.borrow_mut().push(what);
     let follow =
         Follow { dir: &dir, region: &region, daily: "daily", minutely: "minute", source: &server, say: &say };
-    assert!(follow.minutes().is_err());
+    // looking at the live store before there is one doesn't make one
+    assert!(Store::open(&dir.join("live")).unwrap().kv.keys().is_empty());
+    assert!(follow.minutes().is_err() && !dir.join("live").exists());
     follow.days().unwrap();
     assert_eq!(follow.minutes().unwrap().sequence, 2103);
     let live = || Store::open(&dir.join("live")).unwrap();
@@ -104,14 +106,23 @@ fn follows_and_starts_again_from_each_day() {
     server.add("daily", 8, &time(1104), &day);
     server.add("minute", 2104, &time(1104), "");
     server.add("minute", 2105, &time(1105), &node(1, 2, 6.15));
-    let lost = server.files.borrow_mut().remove("minute/000/002/105.osc.gz").unwrap();
-    assert!(follow.days().is_err());
-    // the old one is still there, whole
-    assert_eq!((live().kv.sequence, ends(4)), (2103, Some(vec![true, false])));
-    server.files.borrow_mut().insert("minute/000/002/105.osc.gz".into(), lost);
+    let right = server.files.borrow().get("minute/000/002/105.osc.gz").cloned().unwrap();
+    for wrong in [None, Some(Vec::new()), Some(b"<html>502</html>".to_vec()), Some(right[..40].to_vec())] {
+        let mut files = server.files.borrow_mut();
+        files.remove("minute/000/002/105.osc.gz");
+        files.extend(wrong.map(|data| ("minute/000/002/105.osc.gz".to_owned(), data)));
+        drop(files);
+        assert!(follow.days().is_err() && follow.minutes().is_err());
+        // the old one is still there, whole
+        assert_eq!((live().kv.sequence, ends(4)), (2103, Some(vec![true, false])));
+    }
+    server.files.borrow_mut().insert("minute/000/002/105.osc.gz".into(), right);
     follow.days().unwrap();
     assert_eq!((live().kv.sequence, ends(4)), (2105, Some(vec![true, true])));
-    assert!(said.borrow().iter().any(|s| s.starts_with("live-8: ") && !s.contains(": 0 blocks")), "{said:?}");
+    assert!(
+        said.borrow().iter().any(|s| s.contains(" were not right before") && !s.starts_with("0 ")),
+        "{said:?}"
+    );
 
     // the same as a store that took the region's day and then the last minute
     let mut fresh = Store::open(&dir.join("fresh")).unwrap();
@@ -122,6 +133,12 @@ fn follows_and_starts_again_from_each_day() {
     // what isn't needed any more is gone
     let there = |name: &str| dir.join(name).exists();
     assert!(!there("live-7") && !there("minutes/000002104.osc.gz") && there("minutes/000002105.osc.gz"));
+    // a live store that is broken doesn't keep the next one from its place
+    std::fs::write(dir.join("live/manifest"), "sequence").unwrap();
+    server.add("daily", 9, &time(1105), &node(1, 2, 6.15));
+    assert!(follow.minutes().is_err());
+    follow.days().unwrap();
+    assert_eq!((live().kv.sequence, there("live-8"), there("live-9")), (2105, false, true));
     // nothing new: nothing to do
     let asked = server.asked.borrow().len();
     follow.days().unwrap();

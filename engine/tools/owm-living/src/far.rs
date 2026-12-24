@@ -1,6 +1,9 @@
 //! The map from far away. A tile of zoom 5 is a sixth of Germany: put together from every object there it would
 //! take minutes. So what is drawn on the outer zooms is kept a second time, simplified, in large cells:
-//! one set of blocks for a few zooms each. The closer zooms are drawn from the objects themselves.
+//! one set of blocks for a few zooms each. The closer zooms are drawn from the objects themselves, but for what
+//! would make every tile read far beyond its edges: areas that are relations (a forest or a nature park is hundreds
+//! of ways from all over a province) and names that are drawn far out of their tile. They are kept here as they are,
+//! put together, in a set of their own (`APART`).
 //!
 //! A simplified shape depends on its object alone, and the block it is in on that shape alone. So this is
 //! brought up to date like everything else, and most edits don't change it at all.
@@ -21,13 +24,17 @@ use crate::kv::{Key, Section};
 use crate::model::{Kind, ObjId};
 use crate::schema::Context;
 use crate::store::Store;
-use crate::tile::pixels;
+use crate::tile::{NARROW_BUFFER, buffer_at, pixels};
 
 /// The last zoom of each set, and the level of its cells: four to a tile of that zoom. Larger ones pack a little
 /// better, but an edit writes a whole one again.
 const BANDS: [(u8, u8); 4] = [(3, 4), (6, 7), (9, 10), (11, 12)];
 /// From here on tiles are drawn from the objects.
 pub const NEAR: u8 = 12;
+/// The set after those, for the close zooms.
+const APART: usize = BANDS.len();
+/// The level of its cells: a few things each in a town, and a tile of the last zoom still reads few cells.
+const APART_LEVEL: u8 = 13;
 /// Of what a tile's own simplifying may move a line, so much may already be gone here.
 const TOLERANCE: f64 = 0.25;
 
@@ -48,8 +55,22 @@ fn number(band: usize, cell: u64) -> u64 {
     (band as u64) << 32 | cell
 }
 
-/// The drawing as a set has it, if it is on any of its zooms.
-pub fn simplified(drawing: &Drawing, band: usize) -> Option<Drawing> {
+/// Whether tiles of the close zooms have a drawing from here and not from its object.
+pub fn is_apart(object: ObjId, feature: &Feature) -> bool {
+    object.kind == Kind::Relation || (NEAR..=MAX_ZOOM).any(|z| buffer_at(feature, z) > NARROW_BUFFER)
+}
+
+/// An object's drawing as a set has it, if it has it.
+fn kept(object: ObjId, drawing: &Drawing, set: usize) -> Option<Drawing> {
+    if set == APART {
+        let is_in = drawing.feature.max_zoom >= NEAR && is_apart(object, &drawing.feature);
+        return is_in.then(|| drawing.clone());
+    }
+    simplified(drawing, set)
+}
+
+/// The drawing as a band has it, if it is on any of its zooms.
+fn simplified(drawing: &Drawing, band: usize) -> Option<Drawing> {
     let zooms = zooms(band);
     if drawing.from_zoom > *zooms.end() || drawing.feature.max_zoom < *zooms.start() {
         return None;
@@ -88,9 +109,19 @@ pub fn views(drawing: &Drawing) -> Vec<(RangeInclusive<u8>, Drawing)> {
     views
 }
 
+/// An object's drawings as a tile of this zoom reads them, each with its place among them.
+pub fn at_zoom(drawings: &[Drawing], z: u8) -> Vec<(usize, Drawing)> {
+    let drawings = drawings.iter().enumerate();
+    match band_of(z) {
+        Some(band) => drawings.filter_map(|(n, d)| Some((n, simplified(d, band)?))).collect(),
+        None => drawings.map(|(n, d)| (n, d.clone())).collect(),
+    }
+}
+
 /// The block a simplified drawing is in.
 fn block(band: usize, drawing: &Drawing) -> Option<Key> {
-    let cell = Cell::home(draw::bounds(&drawing.form)?).up_to(BANDS[band].1);
+    let level = BANDS.get(band).map_or(APART_LEVEL, |b| b.1);
+    let cell = Cell::home(draw::bounds(&drawing.form)?).up_to(level);
     Some((Section::Far, number(band, cell.0)))
 }
 
@@ -104,8 +135,8 @@ pub fn build(store: &mut Store, context: Context) -> io::Result<()> {
         let listing = reader.listing(Cell(cell))?;
         for item in &listing.items {
             for (n, drawing) in reader.item_drawings(&listing, item)?.iter().enumerate() {
-                for band in 0..BANDS.len() {
-                    let Some(drawing) = simplified(drawing, band) else { continue };
+                for band in 0..=APART {
+                    let Some(drawing) = kept(item.id, drawing, band) else { continue };
                     if let Some(key) = block(band, &drawing) {
                         blocks.entry(key).or_default().insert((item.id, n as u32), Rc::new(drawing));
                     }
@@ -125,14 +156,14 @@ pub fn update(store: &mut Store, changed: &[Changed]) -> io::Result<()> {
     type Edits = (Vec<(ObjId, u32)>, Entries);
     let mut edits: BTreeMap<Key, Edits> = BTreeMap::new();
     for c in changed {
-        for band in 0..BANDS.len() {
+        for band in 0..=APART {
             for (n, drawing) in c.old.iter().enumerate() {
-                if let Some(key) = simplified(drawing, band).and_then(|d| block(band, &d)) {
+                if let Some(key) = kept(c.object, drawing, band).and_then(|d| block(band, &d)) {
                     edits.entry(key).or_default().0.push((c.object, n as u32));
                 }
             }
             for (n, drawing) in c.new.iter().enumerate() {
-                let Some(drawing) = simplified(drawing, band) else { continue };
+                let Some(drawing) = kept(c.object, drawing, band) else { continue };
                 if let Some(key) = block(band, &drawing) {
                     edits.entry(key).or_default().1.insert((c.object, n as u32), Rc::new(drawing));
                 }
@@ -164,6 +195,11 @@ pub fn blocks_near(store: &Store, band: usize, b: Bounds) -> Vec<u64> {
     blocks.sort_unstable();
     blocks.dedup();
     blocks
+}
+
+/// The blocks of what is kept apart and can be in a box.
+pub fn apart_near(store: &Store, b: Bounds) -> Vec<u64> {
+    blocks_near(store, APART, b)
 }
 
 /// All blocks of a set.
