@@ -16,6 +16,7 @@ dependencies = [
  "memmap2",
  "miniz_oxide",
  "owm-graph",
+ "owm-store",
 ]
 
 [[package]]

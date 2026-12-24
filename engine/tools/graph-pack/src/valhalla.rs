@@ -273,6 +273,7 @@ impl<'a> Archive<'a> {
     }
 }
 
+#[derive(Clone, Copy)]
 pub struct Node {
     /// 1e-7 degrees
     pub lon: i32,

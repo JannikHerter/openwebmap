@@ -2,51 +2,11 @@
 //! costs: equal prices show that the costs are right, and no answer of ours may be dearer than Valhalla's.
 
 use crate::order::Order;
+use crate::pack::Reader;
 use crate::valhalla::{Archive, Graph, NONE, bits, decode_shape, forward};
-use owm_graph::block::{self, Block, Dictionary};
-use owm_graph::rans::Tables;
 use owm_graph::search::{Blocks, Id, Search};
-use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::io::{Read, Write};
-use std::rc::Rc;
-
-/// Packed blocks in memory, unpacked when a search comes to them.
-pub struct Store<'a> {
-    pub d: &'a Dictionary,
-    t: &'a Tables,
-    packed: Vec<Vec<u8>>,
-    borders: Vec<Vec<u8>>,
-    sizes: Vec<u32>,
-    open: RefCell<HashMap<u32, Rc<Block>>>,
-}
-
-impl<'a> Store<'a> {
-    pub fn new(
-        d: &'a Dictionary,
-        t: &'a Tables,
-        packed: Vec<Vec<u8>>,
-        borders: Vec<Vec<u8>>,
-        sizes: Vec<u32>,
-    ) -> Self {
-        Store { d, t, packed, borders, sizes, open: RefCell::default() }
-    }
-}
-
-impl Blocks for Store<'_> {
-    type Miss = &'static str;
-    fn block(&self, b: u32) -> Result<Rc<Block>, &'static str> {
-        if let Some(x) = self.open.borrow().get(&b) {
-            return Ok(x.clone());
-        }
-        let k = b as usize;
-        let mut x = block::decode(self.d, self.t, &self.packed[k])?;
-        block::decode_border(b, &self.borders[k], |n| self.sizes.get(n as usize).copied(), &mut x.border)?;
-        let x = Rc::new(x);
-        self.open.borrow_mut().insert(b, x.clone());
-        Ok(x)
-    }
-}
 
 fn ask(host: &str, body: &str) -> String {
     let mut s = std::net::TcpStream::connect(host).unwrap();
@@ -137,15 +97,15 @@ pub fn run(
     a: &Archive,
     g: &Graph,
     o: &Order,
-    store: &Store,
+    store: &Reader,
     bbox: [f64; 4],
     which: std::ops::Range<usize>,
     host: &str,
 ) {
     let id = |n: usize| -> Id {
         let p = o.position[n];
-        let b = o.block_of[p as usize];
-        (b, p - o.blocks[b as usize])
+        let b = o.block_of[p as usize] as usize;
+        (o.keys[b], p - o.blocks[b])
     };
     let road = |e: u32| -> Id {
         let n = g.nodes.partition_point(|n| n.first <= e) - 1;
@@ -155,7 +115,8 @@ pub fn run(
     let back = |r: Id| -> u32 {
         let b = store.block(r.0).unwrap();
         let k = b.nodes.partition_point(|n| n.first <= r.1) - 1;
-        g.nodes[o.nodes[o.blocks[r.0 as usize] as usize + k] as usize].first + r.1 - b.nodes[k].first
+        let first = o.blocks[o.keys.binary_search(&r.0).unwrap()] as usize;
+        g.nodes[o.nodes[first + k] as usize].first + r.1 - b.nodes[k].first
     };
     // junctions where cars come from and go to
     let drives = |e: &crate::valhalla::Edge| e.to != NONE && e.opposite != NONE && e.w[3] & 1 == 1;
@@ -168,7 +129,7 @@ pub fn run(
         })
         .collect();
     // unpack everything first: the time below is that of the searches alone
-    (0..store.packed.len()).for_each(|b| _ = store.block(b as u32).unwrap());
+    o.keys.iter().for_each(|&b| _ = store.block(b).unwrap());
     let mut seed = 1u64;
     let mut random = |n: usize| {
         seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
@@ -212,17 +173,15 @@ pub fn run(
         let mut ours = None;
         for relaxed in [false, true] {
             let t = crate::cpu();
-            let mut s = Search::new(store.d, store, relaxed);
+            let mut s = Search::new(&store.d, store, relaxed);
             ours = s.run(id(from), id(to)).unwrap();
             if ours.is_some() || relaxed {
                 spent += (crate::cpu() - t).as_secs_f64();
                 let w = s.work();
                 settled += w.settled;
                 blocks += w.blocks;
-                stored += s
-                    .touched()
-                    .map(|b| store.packed[b as usize].len() + store.borders[b as usize].len())
-                    .sum::<usize>();
+                stored +=
+                    s.touched().map(|b| store.stored("roads", b).unwrap().unwrap().len()).sum::<usize>();
                 searches += 1;
                 let mut touched = HashSet::new();
                 for r in s.roads() {
@@ -254,7 +213,7 @@ pub fn run(
             continue;
         };
         // our own way, added up once more from its start to its end
-        let again = Search::new(store.d, store, false).price(&ours.roads).unwrap();
+        let again = Search::new(&store.d, store, false).price(&ours.roads).unwrap();
         assert_eq!(again, (ours.cost, None), "route {q}");
         let cost = f64::from(ours.cost) / 1000.0;
         let path = follow(a, g, from, &line, to);
@@ -269,7 +228,7 @@ pub fn run(
         let mut note = String::new();
         if let Some(path) = &path {
             let roads: Vec<Id> = path.iter().map(|&e| road(e)).collect();
-            let (sum, forbidden) = Search::new(store.d, store, false).price(&roads).unwrap();
+            let (sum, forbidden) = Search::new(&store.d, store, false).price(&roads).unwrap();
             let sum = f64::from(sum) / 1000.0;
             priced += 1;
             if (sum - theirs).abs() > 0.5 + theirs * 1e-4 {
