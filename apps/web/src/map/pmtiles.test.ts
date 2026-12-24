@@ -1,5 +1,6 @@
 import { EtagMismatch } from "pmtiles";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { rangeUrl } from "../lib/rangeUrl.ts";
 import { rangeKey } from "../offline/ranges.ts";
 import {
   InitialRanges,
@@ -8,7 +9,6 @@ import {
   pmtilesTile,
   prepareDirectory,
   RangeSource,
-  rangeUrl,
   SharedTiles,
   setSavedTiles,
   type TileData,

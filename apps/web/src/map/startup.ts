@@ -1,5 +1,6 @@
 import { findTile, type RangeResponse, SharedPromiseCache, zxyToTileId } from "pmtiles";
-import { canPrepare, InitialRanges, initialRanges, RangeSource, rangeUrl } from "./pmtiles.ts";
+import { rangeUrl } from "../lib/rangeUrl.ts";
+import { canPrepare, InitialRanges, initialRanges, RangeSource } from "./pmtiles.ts";
 
 type Camera = { center: [number, number]; zoom: number; pitch: number; bearing: number };
 type View = Camera & { width: number; height: number };

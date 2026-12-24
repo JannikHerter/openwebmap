@@ -12,6 +12,7 @@ import {
   zxyToTileId,
 } from "pmtiles";
 import { savesData } from "../lib/http.ts";
+import { rangeUrl } from "../lib/rangeUrl.ts";
 
 /**
  * How the map reads its PMTiles archives (basemap, terrain, overlays …): one protocol for
@@ -40,12 +41,6 @@ const noStore =
   typeof navigator !== "undefined" &&
   navigator.userAgent.includes("Windows") &&
   /Chrome|Chromium|Edg|OPR|Brave/.test(navigator.userAgent);
-
-/** The URL of one byte range of an archive: a cache entry of its own (see above). */
-export function rangeUrl(url: string, offset: number, length: number): string {
-  const separator = url.includes("?") ? "&" : "?";
-  return `${url}${separator}r=${offset}-${offset + length - 1}`;
-}
 
 /** One archive's first view. Either side can arrive first, including a tile request
  * while the worker is still decoding the directory that gives it the byte range. */

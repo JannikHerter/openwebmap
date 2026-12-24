@@ -1,4 +1,4 @@
-import { rangeUrl } from "../map/pmtiles.ts";
+import { rangeUrl } from "../lib/rangeUrl.ts";
 import type { ReadRange } from "./host.ts";
 
 /** Loads a byte range. Its URL names it, as for the map's tiles (see `pmtilesProtocol`). */

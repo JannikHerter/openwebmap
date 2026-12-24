@@ -1,6 +1,7 @@
 import type { Map as MapLibreMap, VectorTileSource } from "maplibre-gl";
 import { withTimeout } from "../lib/http.ts";
-import { pmtilesArchive, rangeUrl } from "../map/pmtiles.ts";
+import { rangeUrl } from "../lib/rangeUrl.ts";
+import { pmtilesArchive } from "../map/pmtiles.ts";
 import { BASEMAP_SOURCE, SHIELD_TILES_SOURCE } from "../map/style.ts";
 import { archives, areasKey, cacheName, rangeKey, readAreas } from "./offline.ts";
 
