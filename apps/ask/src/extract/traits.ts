@@ -93,7 +93,7 @@ const RULES: Partial<Record<TraitId, Rule>> = {
     no: /(nicht|leider nicht|nur (eingeschr[äa]nkt|teilweise|bedingt)|kein) (\S+ )?(barrierefrei|rollstuhlgerecht|stufenlos)|not wheelchair|niet rolstoel/i,
     // (one room or a parking space says nothing about the door)
     not: new RegExp(
-      `${WEBSITE.source}|zimmer|app?arte?ment|wohnung|suite|parkpl|stellpl|parking|dusche|toiletten sind`,
+      `${WEBSITE.source}|zimmer|app?arte?ment|wohnung|wohnheim|\\bwgs?\\b|suite|parkpl|stellpl|parking|dusche|toiletten sind`,
       "i",
     ),
   },
@@ -128,7 +128,7 @@ const RULES: Partial<Record<TraitId, Rule>> = {
   takeaway: {
     yes: /zum mitnehmen|to[- ]?go\b|abhol(ung|service|preis|karte|en)|take[- ]?away|take[- ]?out|afhalen|[àa] emporter/i,
     no: /keine? (abholung|abholservice|take[- ]?away|mitnahme)/i,
-    not: /gutschein|schl[üu]ssel|\bpost\b|leih|sammlung|gesch[äa]ftsstelle|schatzsuche|t[üu]v|glas zum|flughafen|gep[äa]ck|abfall|paket|wagen|fahrzeug/i,
+    not: /gutschein|schl[üu]ssel|\bpost\b|leih|sammlung|gesch[äa]ftsstelle|schatzsuche|t[üu]v|glas zum|flughafen|gep[äa]ck|abfall|paket|wagen|fahrzeug|ausweis|dokument|unterlagen|b[üu]cher|medien/i,
   },
   delivery: {
     yes: /liefer(service|dienst|gebiet|zeiten)|wir liefern (\S+ ){0,8}(nach hause|zu (dir|euch|ihnen))|bringdienst|home delivery|we deliver|bezorg(en|dienst|ing)|livraison/i,
@@ -136,7 +136,7 @@ const RULES: Partial<Record<TraitId, Rule>> = {
     not: /liste an|l[äa]nder|versand|lieferzeit(en)? betr|dhl|werktage/i,
   },
   groups: {
-    yes: /(familien|betriebs|firmen|geburtstags|hochzeits)-?(feier(?!tag)|fest(?!tag)|essen)|weihnachts(feier(?!tag)|essen)|(gruppen|gesellschaften) (bis|ab|von)|nebenzimmer|nebenraum|private (dining|events|parties)|groepen (tot|vanaf)/i,
+    yes: /(familien|betriebs|firmen|geburtstags|hochzeits)-?(feier(?!tag)|fest(?!tag)|essen)|weihnachts(feier(?!tag)|essen)|(gruppen|gesellschaften) (bis|ab|von)|nebenzimmer|nebenraum(?=.{0,40}(f[üu]r|bis|person|feier|gruppe|gesellschaft))|private (dining|events|parties)|groepen (tot|vanaf)/i,
     not: /kinderbetreuung|gruppenkurs|schulleitung|wir hatten|traditionellen weihnachtsfeier/i,
   },
   liveMusic: {

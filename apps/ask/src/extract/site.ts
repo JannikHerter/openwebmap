@@ -5,7 +5,7 @@ import type { Doc } from "../crawl/site.ts";
 import { type Dish, type Fact, namesPerson, type Place } from "../facts.ts";
 import { extractHours, UNCLEAR } from "./hours.ts";
 import { extractJsonLd } from "./jsonld.ts";
-import { signs, speaksOf, trust } from "./match.ts";
+import { isBranch, type Near, namesOther, signs, speaksOf, trust } from "./match.ts";
 import { extractMenu } from "./menu.ts";
 import { extractTraits } from "./traits.ts";
 
@@ -38,12 +38,13 @@ export function readSite(
   place: Place,
   docs: Doc[],
   others: Place[] = [],
-  near: { postcode?: string; city?: string } = {},
+  near: Near = {},
   readPage: ReadPage = byRules,
 ): Read {
   const level = trust(place, docs, near);
+  const branch = isBranch(place, near);
   const pages = docs.filter((d) => {
-    if (!speaksOf(place, d, level)) return false;
+    if (!speaksOf(place, d, level, near)) return false;
     const text = `${d.title}\n${d.text}`;
     return signs(place, text).street || !others.some((o) => signs(o, text).street);
   });
@@ -57,6 +58,8 @@ export function readSite(
     const said = readPage(doc);
     for (const f of said.facts) {
       if (f.type === "trait") {
+        // ("100 m vom Bahnhof Biberach, mit Tiefgarage")
+        if ((branch || level === "chain") && namesOther(place, f.quote, near)) continue;
         const old = facts.get(f.trait);
         if (!old || (old.type === "trait" && old.value && !f.value))
           facts.set(f.trait, { ...f, quote: shown(doc, f.quote) });
@@ -65,6 +68,8 @@ export function readSite(
     }
     // (a menu for guests from over the border: which of its prices are in our money, nobody knows)
     if (!paidIn || !READ.has(paidIn) || moneysOn(text).some((m) => m !== paidIn)) continue;
+    // a branch's prices are its own ("speisekarte-kirchheim.pdf")
+    if (branch && !speaksOf(place, doc, "chain", near)) continue;
     for (const d of said.dishes) {
       const key = `${d.name.toLowerCase()} ${d.price}`;
       if (!dishes.has(key)) dishes.set(key, { ...d, quote: shown(doc, d.quote) });

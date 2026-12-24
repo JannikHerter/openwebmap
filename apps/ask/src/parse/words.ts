@@ -240,7 +240,7 @@ export const KINDS: Array<[find: string, phrases: string]> = [
 /** OSM `cuisine` values; on their own they mean a place to eat. */
 export const CUISINES: Array<[values: string, phrases: string]> = [
   ["pizza", "pizzeria|pizzerien|pizzerias"],
-  ["italian,pizza", "italiener|italienisch|italian|italiaans|italien|italienne"],
+  ["italian,pizza", "italiener|italienisch|italian|italiaans|italiaan|italien|italienne"],
   ["chinese", "chinese|chinesisch|chinees|chinois"],
   ["japanese,sushi", "japaner|japanisch|japanese|japans|japonais"],
   ["indian", "inder|indisch|indian|indiaas|indien"],

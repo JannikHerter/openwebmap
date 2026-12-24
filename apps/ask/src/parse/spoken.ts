@@ -57,7 +57,7 @@ const FRENCH = new RegExp(
 );
 /** Behind a bare "at seven": not "from one bakery", "for seven people", "at Seven Dials". */
 const GOES_ON =
-  /^\s*(?:$|[,;.!?)]|(?:on|in|tonight|tomorrow|today|and|near|with|for|at|am|im|heute|morgen|abends?|morgens|nachmittags|und|mit|vandaag|en|met|'s|ce|demain|\p{L}+(?:day|tag|dag|di))(?!\p{L}))/iu;
+  /^\s*(?:$|[,;.!?)]|(?:on|in|op|om|bij|by|within|close|nearby|around|or|oder|of|für|voor|pour|vanavond|vanmiddag|vanochtend|vanmorgen|tonight|tomorrow|today|and|near|with|for|at|am|im|heute|morgen|abends?|morgens|nachmittags|und|mit|vandaag|en|met|'s|ce|demain|\p{L}+(?:day|tag|dag|di))(?!\p{L}))/iu;
 /** Says which seven: "dinner", "Abend", "breakfast". */
 const WHICH =
   /abend|morgens|früh|vormittag|nachmittag|avond|ochtend|middag|evening|tonight|night|morning|afternoon|dinner|breakfast|brunch|lunch|mittag|ontbijt|déjeuner|d[îi]ner|soir|matin|midi/iu;
@@ -107,7 +107,7 @@ export function spokenOut(question: string): Spoken {
     if (!part && !unit && AGE.test(front)) return all;
     if (/^\s*heure/i.test(unit ?? "") && isFar(front, h, whole, behind)) {
       // ("à une heure en train" is read with how one gets there)
-      if (/^\s+(?:en|à|de|du)(?!\p{L}| soir| matin| l['’]apr)/iu.test(behind)) return all;
+      if (!/^\s+d['’]/u.test(behind) && /^\s+\p{L}/u.test(behind)) return all;
       unsure.push(all.trim());
       return " , ";
     }

@@ -50,7 +50,7 @@ const BARE =
   /(?<=(?<!\p{L})(?:um|gegen|ab|bis|at|around|until|om|rond|tot|à|vers)\s+)(1[0-2]|[1-9])(?![\d:.,]*\d)(?!\s*(?:€|eur|\p{L}*personen|people|leute|kinder|min|km|m\b))/iu;
 const UNTIL = /(bis|until|till|tot|jusqu'à|jusque)\s*$/i;
 const FILLER =
-  /([àa] partir d[e'’]|um|gegen|ab|nach|von|at|around|after|from|om|rond|na|van|vanaf|de|à|après|vers|dès|so um|noch um)\s*$/i;
+  /([àa] partir d[e'’]|past|um|gegen|ab|nach|von|at|around|after|from|om|rond|na|van|vanaf|de|à|après|vers|dès|so um|noch um)\s*$/i;
 /** "7:00 to 9:30" */
 const TO = /^\s*(?:to|und|and|en|et|à|-|–)\s*$/i;
 
@@ -95,7 +95,8 @@ const GERMAN_AM = /^\s+(?:\p{L}*(?:tag|abend|morgen|nacht|mittag)|mittwoch|woche
 const CAPITAL = /^\s+\p{Lu}/u;
 const GERMAN = /(?<!\p{L})(?:um|gegen|ab|bis|von|nach)\s*$/iu;
 /** "à 1h30 de Nantes en train" says how far, not when. */
-const TRIP = /^\s*(?:(?:de|en)(?!\p{L}| l['’]apr)|d['’]|du (?!soir|matin))/iu;
+const TRIP =
+  /^\s*(?:en (?:train|voiture|bus|car|avion|bateau|tram|métro|vélo)(?!\p{L})|(?:de (?:la |l['’])?|d['’]|du )(?=\p{Lu}|ici))/u;
 /** "un lac à 2 heures": how far, unless something says that it is a time. */
 const FRENCH_TIME =
   /ouvert|soir|matin|midi|nuit|d[îi]ner|déjeuner|demain|aujourd|\p{L}{3,}di(?!\p{L})/iu;

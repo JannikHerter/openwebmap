@@ -3,7 +3,7 @@ import type { Doc } from "../src/crawl/site.ts";
 import { quoteOf } from "../src/engine.ts";
 import { extractHours, UNCLEAR } from "../src/extract/hours.ts";
 import { extractJsonLd } from "../src/extract/jsonld.ts";
-import { postcodes, signs, speaksOf, trust } from "../src/extract/match.ts";
+import { postcodes, signs, speaksOf, townsIn, trust } from "../src/extract/match.ts";
 import { dishWords, everyday, mentions } from "../src/extract/mentions.ts";
 import { extractMenu, mains, outdated } from "../src/extract/menu.ts";
 import { type PageReading, verified } from "../src/extract/model.ts";
@@ -465,6 +465,8 @@ Gutschein 50,00 €`,
 
   it("is no menu with a few prices in a text", () => {
     expect(extractMenu(doc("Unsere Kurse kosten 12,00 €.\nEintritt 5,00 €"))).toEqual([]);
+    const tickets = "Feb\n18 €\nVVK 15,00 €\nErm. 12,00 €\nAbendkasse 20,00 €\nErmäßigt 9,00 €";
+    expect(extractMenu(doc(tickets))).toEqual([]);
   });
 
   it("reads a page made to be slow in no time to speak of", () => {
@@ -707,11 +709,15 @@ describe("traits", () => {
       "An einigen Standorten gibt es Hochstühle.",
       "Mittwochs freier Eintritt",
       "4 rollstuhlgerechte Apartements im Wohnhaus",
+      "1 rollstuhlgerechte 2er-WG in der Gartenstraße",
       "Jeden 1. Freitag im Monat freier Eintritt",
     ])
       expect(traits(s), s).not.toMatchObject({ wheelchair: true });
     expect(traits("Mittwochs freier Eintritt")).toEqual({});
     expect(traits("Heiligabend - Eintritt frei!")).toEqual({});
+    expect(traits("Die Abholung von Ausweisdokumenten ist nur hier möglich.")).toEqual({});
+    expect(traits("Die Cucina ist unsere Küche im neuen Nebenraum des Cafés.")).toEqual({});
+    expect(traits("Unser Nebenraum ist für 30 Personen.")).toEqual({ groups: true });
     expect(traits("An einigen Standorten gibt es Hochstühle.")).toEqual({});
   });
 
@@ -790,6 +796,35 @@ describe("whose website is it", () => {
     expect(
       speaksOf(place, doc("Karte", { url: "https://hirsch.example/ulm/karte" }), "chain"),
     ).toBe(true);
+  });
+
+  it("takes no menu and no car park of a branch in another town", () => {
+    const towns = new Set(townsIn("Marktplatz 1, 88400 Biberach, und 73230 Kirchheim"));
+    expect([...towns]).toEqual(["biberach", "kirchheim"]);
+    const home = doc("Hirsch, Lange Straße 7, 89073 Ulm");
+    const menu = [
+      "Speisekarte",
+      ..."Pizza Pasta Lasagne Salat".split(" ").map((d) => `${d} 9,50 €`),
+    ];
+    const read = (url: string, text: string, website = "https://ulm.hirsch.example/") => {
+      const tags = { ...place.tags, website };
+      const { facts, dishes } = readSite({ ...place, tags }, [home, doc(text, { url })], [], {
+        towns,
+      });
+      return [facts.length, dishes.length];
+    };
+    const karte = menu.join("\n");
+    expect(read("https://hirsch.example/karte-kirchheim.pdf", karte)).toEqual([0, 0]);
+    expect(
+      read("https://hirsch.example/karte-kirchheim.pdf", karte, "https://hirsch.example/"),
+    ).toEqual([0, 0]);
+    // (the same for all branches, or another one's: the page doesn't say)
+    expect(read("https://hirsch.example/karte.pdf", karte)[1]).toBe(0);
+    expect(read("https://hirsch.example/karte-ulm.pdf", karte)[1]).toBe(4);
+    expect(read("https://hirsch.example/karte.pdf", karte, "https://hirsch.example/")[1]).toBe(4);
+    const parking = "100 m vom Bahnhof Biberach: 109 Zimmer, hoteleigene Tiefgarage";
+    expect(read("https://hirsch.example/", parking)[0]).toBe(0);
+    expect(read("https://hirsch.example/", parking.replace(" Biberach", ""))[0]).toBe(1);
   });
 
   it("keeps hours of a shared site to the place whose page it is", () => {

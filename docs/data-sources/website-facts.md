@@ -37,7 +37,8 @@ why a contradiction is shown as "unknown" instead of picking one.
 
 ## From text to facts (`apps/ask/src/extract`)
 - `match.ts` first asks whether the site is this place's: address, phone, or name and town. On a chain's site only pages that
-  name this branch count.
+  name this branch count. A page whose address names another town (`speisekarte-kirchheim.pdf`) never does, and if the map
+  links a page for this town (`hotels.example/hotel-ulm`), prices count only from pages that name this branch: they may differ.
 - `hours.ts`, `menu.ts`, `traits.ts`, `jsonld.ts` read by rules. A rule needs a phrase that can hardly mean
   something else, and keeps the sentence as the proof (120 characters at most, none if it names a person).
 - Two pages with different hours: no hours. A menu whose address says that it is more than 550 days old

@@ -1074,3 +1074,46 @@ it("hands back the person's own words", () => {
   });
   expect(ask("restaurant within 10 minutes' walk")?.where).toMatchObject({ withinMin: 10 });
 });
+
+it("eats at noon and in the evening, also behind a pub or a hotel", () => {
+  for (const question of [
+    "lunch zaterdagmiddag",
+    "zaterdagmiddag lunchen",
+    "lunch op zaterdagmiddag",
+  ])
+    expect(sure(question)?.time, question).toEqual({ day: "sa", at: "12:30" });
+  expect(sure("zwembad woensdagmiddag open")?.time?.at).toBe("15:00");
+  for (const [before, question] of [
+    ...[["pub", "pizza on Friday night"] as const, ["bar", "sushi on Friday night"] as const],
+    ...[["Hotel in Ulm", "Pizza am Freitagabend"] as const],
+  ])
+    expect(sure(question, before)?.time, question).toEqual({ day: "fr", at: "19:00" });
+  expect(sure("on Friday night", "pub")?.time?.at).toBe("23:00");
+});
+
+it("doesn't promise food at a bar", () => {
+  for (const question of [
+    ...["dinner at a pub", "Kneipe, wo man abends essen kann", "a bar where one can eat"],
+    ...["un bar où on peut manger", "een kroeg waar je kan eten", "Biergarten zum Mittagessen"],
+  ]) {
+    const { query, left } = parseRules(question, undefined, lexicon);
+    expect(query?.stops.length, question).toBe(1);
+    expect(left.length, question).toBe(1);
+  }
+  for (const question of ["Café, in dem man abends essen kann", "vegan essen in einer Bar"])
+    expect(sure(question), question).toBeDefined();
+});
+
+it("takes a number for no village, and keeps an hour in front of a place", () => {
+  expect(sure("restaurant rond een uur of acht vanavond")?.time?.at).toBe("20:00");
+  expect(sure("dîner à 20h en terrasse")?.time?.at).toBe("20:00");
+  for (const question of [
+    "restaurant rond acht personen",
+    "restaurant at one close to the station",
+  ]) {
+    const { query, left } = parseRules(question, undefined, lexicon);
+    expect(left.length, question).toBeGreaterThan(0);
+    expect(JSON.stringify(query?.where), question).not.toMatch(/acht|one/);
+  }
+  expect(ask("Restaurant in Zeven")?.where).toMatchObject({ text: "Zeven" });
+});

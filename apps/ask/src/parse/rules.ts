@@ -539,7 +539,7 @@ const HOURS = new Set(
 );
 
 const CLOSE_TO = folded(
-  /^(in der nahe|nahe |nahe$|near|close to|next to|neben|vlakbij|in de buurt|pres d|a cote d|a proximite)/,
+  /^(in der nahe|nahe |nahe$|near|close to|next to|neben|vlakbij|in de buurt|op loopafstand|pres d|a cote d|a proximite)/,
 );
 /**
  * How many of the pieces are a place's name. It ends in front of what is wanted, and at a small
@@ -657,6 +657,8 @@ const GOODS = folded(
 );
 /** A meal of its own, that not everybody has who sells food. */
 const MEAL = /mittag|abend|lunch|dinner|diner|d[eé]jeuner/i;
+/** Something to eat, and not only to drink. */
+const FED = /mittag|abend|lunch|dinner|diner|d[eé]jeuner|food|essen|\beat\b|eten|manger/i;
 /** "my hotel", "unserer Kita": one of them, and only the user knows which. */
 const MINE = /^(my|our|mein(e[mnrs]?)?|unser(e[mnrs]?)?|mijn|onze?|mon|ma|mes|notre|nos)$/;
 const bareLoc = (p: Piece) =>
@@ -813,6 +815,7 @@ function isAnyBut(parts: Piece[], i: number): boolean {
     next && ["trait", "not", "beside", "loc", "open"].some((is) => has(next, is as "loc"));
   return !!next && !only && parts.slice(0, i).some((q) => q.words.some((w) => /^any/.test(w.text)));
 }
+const BEFORE_TIME = /^(und|and|en|et|am|an|in|on|at|the|der|den|dem|de|le|la|l|s|a|um|im|dans|op)$/;
 /**
  * "Frühstück und abends essen", "café and tonight dinner": the meal behind the time of day is
  * another stop. But "Restaurant und abends Pizza" may be one place, "vegan und abends offen" is.
@@ -821,6 +824,9 @@ function isLaterMeal(group: Piece[], all: Piece[], k: number, lexicon: Lexicon):
   const [word] = all[k]?.words ?? [];
   const and = /^(und|and|en|et)$/.test(word?.text ?? "");
   if (!and && !word?.comma) return false;
+  // ("Kneipe, wo man abends essen kann": there)
+  const until = all.slice(k).findIndex((q) => has(q, "part") || has(q, "day"));
+  if (all.slice(k, k + until).some((q) => !BEFORE_TIME.test(q.words[0]?.text ?? ""))) return false;
   const when = (q: Piece | undefined) => !!q && (!!has(q, "part") || !!has(q, "day"));
   const behind = all.slice(and ? k + 1 : k).filter((q) => speaks(q) || !q.meanings.length);
   // ("mittags und abends Pizza", "Samstag und Sonntag abends Pizza"; "Brunch am Sonntag und abends …")
@@ -943,6 +949,8 @@ function isNeedless(parts: Piece[], not: number): boolean {
 }
 /** "a playground, which is fenced": the comma doesn't end what is said about it. */
 const RELATIVE = folded(/^(der|die|das|den|dem|wo|which|that|where|waar|qui|que|ou|dont)$/);
+/** Where one drinks, and may get nothing to eat. */
+const pours = (f: string) => /^amenity=(bar|pub|nightclub|biergarten)$/.test(f);
 const DINNER = /^(dinner|abendessen|avondeten|diner)$/;
 /** "a diner open on Sunday" is a place, the Dutch and French "diner" a meal. */
 const isDinner = (parts: Piece[], i: number) =>
@@ -1194,8 +1202,10 @@ function readStop(
       const has = MEAL.test(goods)
         ? close.every((f) => W.EATING.includes(f))
         : cooks(close) || close.every((f) => FOODISH.has(f));
-      // ("Kaffee im Museum": whether it has any, no query can say)
-      if (!both.length && !(eats && has)) left.push(goods);
+      // ("Kaffee im Museum", "dinner at a pub": whether it has any, no query can say)
+      const fare = stop.traits.some((t) => EATEN.has(t.id));
+      const dry = FED.test(goods) && !fare && close.every(pours);
+      if (dry || (!both.length && !(eats && has))) left.push(goods);
       stop.find = both.length ? both : close;
       goods = undefined;
       i = kindNext as number;
@@ -1365,8 +1375,20 @@ function readStop(
     }
     const join = joinOf(parts, i);
     const [either, both] = [join?.by === "or", join?.by === "and"];
+    // "Kneipe, in der man auch essen kann": whether it has any food, that says nothing of
+    const aMeal =
+      kind?.find.join() === W.EATING.join() && !stop.traits.some((t) => EATEN.has(t.id));
+    if (aMeal && stop.find.length && stop.find.every(pours)) {
+      left.push(rawOf([p]));
+      continue;
+    }
     // "Italiener mit veganem Eis", "Burgerladen mit glutenfreien Brötchen": no ice cream shop
-    if (kind && (!stop.find.length || VAGUE.has(stop.find.join())) && (stop.cuisine || stop.dish)) {
+    if (
+      kind &&
+      !isMeal(kind.find) &&
+      (!stop.find.length || VAGUE.has(stop.find.join())) &&
+      (stop.cuisine || stop.dish)
+    ) {
       let j = i - 1;
       while (
         j > 0 &&
@@ -1691,6 +1713,8 @@ function readStop(
       const nameless =
         [...front, ...(small && head ? [head] : [])].some(isOneOf) ||
         isNowhere(rawOf(from.slice(0, nameLength(from)))) ||
+        // ("rond acht" is no place, but Zeven is a town)
+        (HOURS.has(head?.text ?? "") && !head?.capital) ||
         // (Norden is a town as well)
         ((word !== "in" || articles > 0) &&
           TOWARDS.test(foldWords(rawOf(from.slice(0, nameLength(from)))).join(" "))) ||
@@ -1802,9 +1826,16 @@ function readStop(
     )
   )
     time.at = isLunch(parts[meal] as Piece) ? "12:30" : "19:00";
+  // "lunch op zaterdagmiddag": the Dutch "middag" is noon, if one eats
+  const middag = parts.some((q) => /^(s )?middags?$/.test(q.words.map((w) => w.text).join(" ")));
+  const lunch = parts.some((q) => /^lunch/.test(q.words[0]?.text ?? ""));
+  if (time.at === "15:00" && middag && lunch) time.at = "12:30";
   // "Italian on Friday night": the English night begins with the evening, only bars wait for it
   const night = parts.findIndex((q) => /^(night|nights)$/.test(q.words[0]?.text ?? ""));
-  const base = stop.find.length ? stop.find : before;
+  // ("pizza" after a pub is about places to eat)
+  const aboutFood =
+    stop.cuisine || stop.dish || time.kitchen || stop.traits.some((t) => FOOD_TRAITS.has(t.id));
+  const base = stop.find.length ? stop.find : aboutFood ? W.EATING : before;
   const late = base.length > 0 && base.every((f) => /=(bar|pub|nightclub)$/.test(f));
   const isLate = parts.some((q) => q.words.some((w) => /^(late|later)$/.test(w.text)));
   if (night >= 0 && time.at === "23:00" && !late && !isLate)
@@ -1834,8 +1865,6 @@ function readStop(
       ...(time.kitchen ? { kitchen: true } : {}),
       ...(firm ? {} : { optional: true }),
     };
-  const aboutFood =
-    stop.cuisine || stop.dish || time.kitchen || stop.traits.some((t) => FOOD_TRAITS.has(t.id));
   if (!stop.find.length && aboutFood) stop.find = W.EATING;
   // "rollstuhlgerechte Toilette" and nothing else: the toilet is what is looked for
   const toilet = stop.traits.findIndex((t) => t.id === "wheelchairToilet");

@@ -10,6 +10,7 @@ import { createReadStream, existsSync, renameSync, rmSync } from "node:fs";
 import { distanceLonLatM } from "@openwebmap/shared/geo";
 import { geoJsonSeq, lines as textLines } from "../../../scripts/data/lines.ts";
 import type { Site } from "../src/crawl/site.ts";
+import { townsIn } from "../src/extract/match.ts";
 import { dishWords, everyday, mentions, type Spread } from "../src/extract/mentions.ts";
 import { type PageReading, verified } from "../src/extract/model.ts";
 import { byRules, type Read, type ReadPage, readSite, withinMs } from "../src/extract/site.ts";
@@ -102,6 +103,10 @@ const readPage: ReadPage = (doc) => {
     dishes: model.dishes.length ? model.dishes : rules.dishes,
   };
 };
+/** Which towns there are: those of the addresses on all these websites. */
+const towns = new Set<string>();
+for await (const line of textLines(createReadStream(crawlFile)))
+  for (const town of townsIn(line)) towns.add(town);
 const read = new Map<string, Read>();
 let slow = 0;
 /** Lines that a crawl which was cut off left, and sites our code stumbles over: one site less. */
@@ -125,7 +130,7 @@ for await (const line of textLines(createReadStream(crawlFile))) {
           p,
           site.docs,
           linked.filter((o) => o !== p),
-          townOf(p),
+          { ...townOf(p), towns },
           readPage,
         ),
       );
