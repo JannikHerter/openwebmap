@@ -848,12 +848,21 @@ export async function directRentals(from: LngLat, to: LngLat, signal: AbortSigna
     .map(parseItinerary);
 }
 
+/** Development only: plans are worked out on this device (see engine/transit.ts). */
+const HERE =
+  import.meta.env.DEV &&
+  new URLSearchParams(globalThis.location?.search).get("engine") === "transit";
+
 /** One plan request, without planTransit's second try with long walks. */
 export async function planOnce(q: TransitQuery, signal?: AbortSignal): Promise<TransitPlan> {
+  const url = planUrl(q);
+  if (import.meta.env.DEV && HERE) {
+    const { planHere } = await import("../engine/transit.ts");
+    const plan = await planHere(url.slice(url.indexOf("?") + 1), signal);
+    if (plan) return parsePlan(plan as MotisPlanResponse);
+  }
   // shared bikes and scooters make MOTIS search many more ways: give it longer
-  return parsePlan(
-    await getJson<MotisPlanResponse>(planUrl(q), signal, q.sharing ? 30_000 : undefined),
-  );
+  return parsePlan(await getJson<MotisPlanResponse>(url, signal, q.sharing ? 30_000 : undefined));
 }
 
 /**
