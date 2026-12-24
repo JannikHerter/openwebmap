@@ -1,0 +1,56 @@
+name: Trial - where the search on the device takes its time
+on: { push: { branches: [t3/trial-search-time] } }
+permissions: { contents: read, actions: read }
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 1, minutes: 50 }
+  measure:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env: { GH_TOKEN: "${{ github.token }}" }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      # trial/pack-run: the run whose artifact has the pack; without it the pack is built
+      - name: The module
+        run: |
+          (cd engine && cargo build -p owm-ffi --profile wasm --target wasm32-unknown-unknown --no-default-features --features search 2>&1 | tail -3)
+          mkdir -p files && cp engine/target/wasm32-unknown-unknown/wasm/owm_ffi.wasm files/search.wasm && ls -l files
+      - name: The pack of an earlier run
+        if: hashFiles('trial/pack-run') != ''
+        run: gh run download "$(cat trial/pack-run)" -n pack -D files && ls -l files
+      - name: Build the pack
+        if: hashFiles('trial/pack-run') == ''
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /usr/share/swift /opt/ghc /usr/local/.ghcup
+          mkdir -p data
+          (set -euo pipefail
+           for i in 0 1 2 3 4 5; do
+             curl -sfL --retry 5 "https://github.com/JannikHerter/openwebmap/releases/download/data-europe48-20261224/search.tar.zst.00$i"
+           done | zstd -dc --long=31 | tar -x -C data; echo "unpacked: $(du -sh data)") & load=$!
+          export CARGO_TARGET_DIR=$PWD/target
+          (cd apps/geocoder && cargo build --release --locked 2>&1 | tail -2)
+          (cd engine/tools/search-pack && cargo build --release --locked 2>&1 | tail -2)
+          wait $load
+          index=$(dirname "$(find data -name docs.bin | head -1)")
+          target/release/geocoder serve --index "$index" --listen 127.0.0.1:2331 --workers 4 2> geocoder.log & server=$!
+          scripts/dev/wait-http.sh http://127.0.0.1:2331/status --timeout 300
+          node trial/questions.mjs http://127.0.0.1:2331 > files/pairs.json
+          kill $server
+          /usr/bin/time -v target/release/search-pack build --index "$index" --out files/search.pack --bbox 2.5,49.4,9.5,53.6 --threads 4 2> time.txt | tee files/build.txt
+          grep -E "Maximum|Elapsed" time.txt; ls -l files; df -h . | tail -1
+      - uses: actions/upload-artifact@v7
+        if: hashFiles('trial/pack-run') == ''
+        with: { name: pack, path: "files/*.pack\nfiles/pairs.json\nfiles/build.txt", compression-level: 0, retention-days: 14 }
+      - name: Measure
+        run: |
+          head -c 1500 files/pairs.json
+          node trial/sim.mjs files/search.wasm files/search.pack files/pairs.json times.json | tee result.md
+          cat result.md >> "$GITHUB_STEP_SUMMARY"; exit ${PIPESTATUS[0]}
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: times, path: "times.json\nresult.md" }
