@@ -2,7 +2,7 @@ import vm from "node:vm";
 import type { AskCurrency } from "@openwebmap/shared/ask";
 import { currencyAt, moneysOn } from "../area.ts";
 import type { Doc } from "../crawl/site.ts";
-import type { Dish, Fact, Place } from "../facts.ts";
+import { type Dish, type Fact, namesPerson, type Place } from "../facts.ts";
 import { extractHours, UNCLEAR } from "./hours.ts";
 import { extractJsonLd } from "./jsonld.ts";
 import { signs, speaksOf, trust } from "./match.ts";
@@ -27,11 +27,8 @@ export const byRules: ReadPage = (doc) => ({
   dishes: extractMenu(doc),
 });
 
-/** People aren't facts about a place: a line that may name one isn't shown. */
-const PERSON =
-  /\b(herrn?|frau|inhaber(in)?|gesch[äa]ftsf[üu]hr\S*|chefin|k[üu]chenchef\S*|familie|owner|manager|mrs?|eigenaar)\b\.?\s+\p{Lu}|@|\b0\d{2,5}[ /-]?\d{3,}/iu;
 export const shown = (doc: Doc, quote: string) =>
-  doc.noSnippet || PERSON.test(quote) ? "" : quote;
+  doc.noSnippet || namesPerson(quote) ? "" : quote;
 
 /**
  * `others`: places that link the same website. A page that names their address, or several

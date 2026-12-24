@@ -198,6 +198,11 @@ const isLocal = (p: Place) =>
 const SIGHT =
   /^(water|natural|boundary|historic)=|^tourism=(attraction|theme_park)$|^place=(city|town|island|region|state)$/;
 const isKnown = (p: Place) => isTown(p) || !!p.tags?.wikidata;
+/** A town that has more to its name than was said: "Naumburg (Saale)", "Biberach an der Riß". */
+const isShort = (p: Place, words: string) =>
+  isBig(p) &&
+  plain(p.name).replace(/ ?\(.*\)$| (an|am|im|in|bei|ob|vor|aan|op|a\.) .*$/, "") === plain(words);
+const REGION_M = 60_000;
 /** "The minster" is this town's; the one of the next town over isn't, if a city has that name. */
 const IN_TOWN_M = 10_000;
 /**
@@ -233,6 +238,20 @@ export async function pick(
   const river = found.some((p) => isRiver(p) && isCalled(p, words));
   const sure = (p: Place | undefined) =>
     p && river && (BUSINESS.test(p.category ?? "") || !isCalled(p, words)) ? undefined : p;
+  // Ehingen (Donau) and Geislingen an der Steige: the town near here, by its short name
+  const small = /^place=(town|village|hamlet|suburb)$|^boundary=administrative$/;
+  const short = found.filter((p) => isShort(p, words) && !isCalled(p, words));
+  if (!isNear(first, near) && small.test(first.category ?? "")) {
+    const [here] = short.filter((p) => away(p) < REGION_M);
+    if (here) return here;
+  }
+  // (Freiburg: the canton or the city?)
+  if (first.category === "place=state" && short.some((p) => away(p) < away(first)))
+    return undefined;
+  // (nor is Brunnen a municipality in Bavaria, seen from Luzern)
+  const village = called.find((p) => p.category === "place=village" && isNear(p, near));
+  if (first.category === "boundary=administrative" && !isNear(first, near) && village)
+    return village;
   if (meant.includes(first)) {
     if (!isLocal(first) || (isNear(first, near) && isCalled(first, words))) return sure(first);
     const other =

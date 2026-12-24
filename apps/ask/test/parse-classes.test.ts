@@ -798,7 +798,7 @@ it("never looks for what somebody wants anything but", () => {
       const wants = stop?.dish || stop?.cuisine || stop?.find.some((f) => /museum|bar/.test(f));
       expect(left.length > 0 || !wants, said).toBe(true);
     }
-  for (const said of ["any restaurant but Italian", "any place but a museum"])
+  for (const said of ["any restaurant but Italian", "any place but a museum", "any shop but Aldi"])
     expect(parseRules(said, undefined, lexicon).left.length, said).toBeGreaterThan(0);
   expect(parseRules("any café but with wifi", undefined, lexicon).left).toEqual([]);
 });
@@ -859,4 +859,56 @@ it("stays where the question before was, for what is wanted there", () => {
     expect(parseRules(said, ask("Restaurant in Ulm"), lexicon).query, said).toMatchObject({
       ...{ stops: [{ find: ["amenity=parking"] }], where: { kind: "place", text: "Ulm" } },
     });
+});
+
+it("keeps an outing on its day, and says when it can't check one of two times", () => {
+  const days = { "Am Samstag": "sa", Morgen: "tomorrow", "Am Sonntag": "su" };
+  for (const [said, day] of Object.entries(days))
+    for (const and of ["und abends", "dann abends", "und danach"]) {
+      const question = `${said} ins Museum ${and} essen gehen`;
+      const { query, left } = parseRules(question, undefined, lexicon);
+      expect(left, question).toEqual([]);
+      expect(
+        query?.stops.map((s) => s.time?.day),
+        question,
+      ).toEqual([day, day]);
+    }
+  expect(
+    ask("Am Samstag ins Museum und heute Abend essen gehen")?.stops.map((s) => s.time?.day),
+  ).toEqual(["sa", "today"]);
+  for (const question of [
+    ...["Restaurant, das mittags und abends geöffnet hat", "restaurant ouvert midi et soir"],
+    ...["restaurant open at noon and in the evening", "Schwimmbad morgens oder abends"],
+    ...["Tankstelle rund um die Uhr", "supermarkt die 24 uur open is", "open around the clock"],
+    ...["bakery open before 6 am", "bakker die voor 8 uur open is", "Friseur vor 8 Uhr"],
+  ])
+    expect(parseRules(question, undefined, lexicon).left.length, question).toBeGreaterThan(0);
+  expect(ask("Bar bis 24 Uhr")?.stops[0]?.time?.until).toBe("00:00");
+});
+
+it("opens for dinner in the evening, and for lunch at noon", () => {
+  for (const [question, at] of [
+    ...[["dinner tomorrow", "19:00"] as const, ["Abendessen am Samstag", "19:00"] as const],
+    ...[
+      ["Mittagessen am Sonntag", "12:30"] as const,
+      ["dinner on Friday at 8 pm", "20:00"] as const,
+    ],
+    ...[["a diner open on Sunday", undefined] as const],
+  ])
+    expect(ask(question)?.stops[0]?.time?.at, question).toBe(at);
+});
+
+it("doesn't look for a second bar near a bar with cocktails", () => {
+  for (const question of ["Bar mit Cocktails", "bar with cocktails", "Bäckerei mit Kaffee"]) {
+    const { query, left } = parseRules(question, undefined, lexicon);
+    expect([left.length, query?.stops[0]?.nearby], question).toEqual([1, []]);
+  }
+});
+
+it("takes a direction for no town, but Norden for one", () => {
+  for (const question of ["Restaurant im Norden", "restaurant in the south", "Hotel im Osten"])
+    expect(parseRules(question, undefined, lexicon), question).toMatchObject({
+      ...{ query: { where: { kind: "map" } }, left: [expect.any(String)] },
+    });
+  expect(ask("Hotel in Norden")?.where).toEqual({ kind: "place", text: "Norden" });
 });

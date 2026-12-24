@@ -799,8 +799,10 @@ function unwantedFrom(parts: Piece[], from: number, lexicon: Lexicon, found: boo
 /** "any restaurant but Italian", but not "any café, but a quiet one", "any bar but with wifi" */
 function isAnyBut(parts: Piece[], i: number): boolean {
   const next = parts.slice(i + 1).find((q) => speaks(q) || !q.meanings.length);
-  const what = next && (has(next, "kind") || has(next, "cuisine") || has(next, "dish"));
-  return !!what && parts.slice(0, i).some((q) => q.words.some((w) => /^any/.test(w.text)));
+  // (a brand has no meaning yet)
+  const only =
+    next && ["trait", "not", "beside", "loc", "open"].some((is) => has(next, is as "loc"));
+  return !!next && !only && parts.slice(0, i).some((q) => q.words.some((w) => /^any/.test(w.text)));
 }
 /**
  * "Frühstück und abends essen", "café and tonight dinner": the meal behind the time of day is
@@ -809,17 +811,22 @@ function isAnyBut(parts: Piece[], i: number): boolean {
 function isLaterMeal(group: Piece[], all: Piece[], k: number, lexicon: Lexicon): boolean {
   if (!/^(und|and|en|et)$/.test(all[k]?.words[0]?.text ?? "")) return false;
   const when = (q: Piece | undefined) => !!q && (!!has(q, "part") || !!has(q, "day"));
-  if (when(all[k - 1])) return false;
   const behind = all.slice(k + 1).filter((q) => speaks(q) || !q.meanings.length);
+  // ("mittags und abends Pizza", "Samstag und Sonntag abends Pizza"; "Brunch am Sonntag und abends …")
+  const last = all[k - 1];
+  if (has(last, "part") || (has(last, "day") && has(behind[0], "day"))) return false;
   const first = behind.findIndex((q) => !when(q));
   const meal = behind[first];
   if (first < 1 || !meal || !behind.slice(0, first).some((q) => has(q, "part"))) return false;
   const isStop = (q: Piece) => !!has(q, "kind") || MEALS.has(has(q, "trait")?.id as TraitId);
   const eats = (q: Piece) => !!has(q, "kind")?.find.includes("amenity=restaurant");
+  // ("Café und nachmittags Kuchen", "Hotel und morgens Frühstück": there)
+  const offers = (q: Piece) => !!has(q, "kind")?.find.some((f) => FOODISH.has(f) || STAYS.test(f));
+  if (has(meal, "trait") && !has(meal, "kind") && group.some(offers)) return false;
   const food =
     !!has(meal, "cuisine") ||
     isDish(meal, lexicon) ||
-    !!has(meal, "trait") ||
+    MEALS.has(has(meal, "trait")?.id as TraitId) ||
     !!has(meal, "kind")?.find.some((f) => W.EATING.includes(f) && !/bar|pub/.test(f));
   // ("Italiener und abends in eine Bar" are two, "Italiener und heute Abend essen" is one)
   const before = (q: Piece) => isStop(q) || (!food && isFare(q, lexicon));
@@ -921,6 +928,8 @@ function isNeedless(parts: Piece[], not: number): boolean {
 }
 /** "a playground, which is fenced": the comma doesn't end what is said about it. */
 const RELATIVE = folded(/^(der|die|das|den|dem|wo|which|that|where|waar|qui|que|ou|dont)$/);
+const DINNER = /^(dinner|abendessen|avondeten|diner)$/;
+const isLunch = (p: Piece) => /^(lunch|mittagessen|dejeuner)$/.test(p.words[0]?.text ?? "");
 /** What a hotel or a gym may have itself. */
 const IN_HOUSE =
   /^(amenity=(restaurant|bar|cafe|pub)|leisure=(swimming_pool|fitness_centre|sauna)|sport=.*)$/;
@@ -1010,7 +1019,8 @@ function readStop(
       // "ohne Spielplatz (in der Nähe)": what it must not have or be close to, no query can say
       const behind = parts[not.to + 1];
       const close =
-        has(behind, "nearMe") || /^(nebenan|daneben|ernaast)$/.test(behind?.words[0]?.text ?? "");
+        has(behind, "nearMe") ||
+        /^(nebenan|daneben|ernaast|erbij)$/.test(behind?.words[0]?.text ?? "");
       const base = stop.find.length ? stop.find : before;
       const kindOf = not.all.find((u) => u.as === "find")?.values;
       // ("Schwimmbad, kein Freibad": no query can tell them apart)
@@ -1225,6 +1235,13 @@ function readStop(
         }
         left.push(rawOf(parts.slice(i, to + 1)));
         i = to;
+        continue;
+      }
+      // "Bar mit Cocktails", "Bäckerei mit Kaffee": what it sells, and no second one close by
+      const wares = stop.find.length ? stop.find : before;
+      if (WITH.test(word) && kind.find.some((f) => wares.includes(f))) {
+        left.push(rawOf(parts.slice(i, kindNext + 1)));
+        i = kindNext;
         continue;
       }
       const pool = poolOf(parts[kindNext]?.words.map((w) => w.text).join(" ") ?? "");
@@ -1552,6 +1569,8 @@ function readStop(
       continue;
     }
     if (part) {
+      // "mittags und abends geöffnet": a query asks for one time
+      if (time.at && time.at !== part.at) left.push(rawOf([p]));
       time.at ??= part.at;
       if (part.today) time.day = "today";
       open = true;
@@ -1626,6 +1645,9 @@ function readStop(
       const nameless =
         [...front, ...(small && head ? [head] : [])].some(isOneOf) ||
         isNowhere(rawOf(from.slice(0, nameLength(from)))) ||
+        // (Norden is a town as well)
+        ((word !== "in" || articles > 0) &&
+          TOWARDS.test(foldWords(rawOf(from.slice(0, nameLength(from)))).join(" "))) ||
         // (Hof is a town as well)
         (NOWHERE.test(head?.text ?? "") && !(word === "in" && !articles && head?.raw === "Hof")) ||
         from.slice(0, nameLength(from)).some((q) => DAY_OR_HOURS.test(q.words[0]?.text ?? "")) ||
@@ -1723,6 +1745,17 @@ function readStop(
     if (i === 0 && GO_ON.has(word)) continue;
     left.push(rawOf([p]));
   }
+  // "dinner tomorrow", "Mittagessen am Sonntag": open in the morning won't do
+  const meal = parts.findIndex((q) => DINNER.test(q.words[0]?.text ?? "") || isLunch(q));
+  if (
+    time.day &&
+    !time.at &&
+    meal >= 0 &&
+    !/^(an?|the|fruh\w*|spat\w*|early|late|laat|late|tard)$/.test(
+      parts[meal - 1]?.words.at(-1)?.text ?? "",
+    )
+  )
+    time.at = isLunch(parts[meal] as Piece) ? "12:30" : "19:00";
   // "Sonntag" alone says when, "offen" alone says now
   if (time.day || time.at || time.kitchen || open)
     stop.time = {
@@ -1813,6 +1846,9 @@ function brandAt(parts: Piece[], at: number, lexicon: Lexicon) {
 
 const VAGUE = new Set([W.EATING.join(), W.TRIP[0]]);
 
+const ALWAYS =
+  /(?<!\p{L})(rund um die uhr|a?round the clock|jour et nuit|nuit et jour|dag en nacht|tag und nacht|day and night|(?<!(om|tot|vanaf|tegen) )24 ?(uur|h)(?! ?[/.]| ?\d)( per dag| op een dag)?|24 ?h ?(\/|sur) ?24)(?!\p{L})/iu;
+
 export function parseRules(question: string, previous?: AskQuery, lexicon?: Lexicon): RulesResult {
   const given = lexicon ?? { isDish: () => false };
   // ("only under €15" isn't about the shops called "Only", "Only" alone is)
@@ -1823,7 +1859,10 @@ export function parseRules(question: string, previous?: AskQuery, lexicon?: Lexi
       behind.length && name === begins && GO_ON.has(name) ? undefined : given.brand?.(name),
   };
   const left: string[] = [];
-  const price = takePrice(question.slice(0, 500));
+  // "rund um die Uhr" is no time and no place: nothing says it of a query yet
+  const always = ALWAYS.exec(question)?.[0];
+  if (always) left.push(always);
+  const price = takePrice(question.slice(0, 500).replace(always ?? "", " "));
   const back = takeBack(price.rest);
   const way = takeReach(back.rest);
   const asked = pieces(tokensOf(way.rest));
@@ -2003,7 +2042,11 @@ export function parseRules(question: string, previous?: AskQuery, lexicon?: Lexi
   const dated = stops[said]?.time;
   if (dated && said > 0)
     for (const s of stops.slice(0, said)) s.time = { ...s.time, day: dated.day };
-  for (const s of stops.slice(1)) if (!s.time && first.time) s.time = { day: first.time.day };
+  // ("Am Samstag ins Museum und abends in eine Bar": that Saturday's evening)
+  for (const [i, s] of stops.entries()) {
+    const day = stops[i - 1]?.time?.day;
+    if (day && !groups[i]?.some(saysDay)) s.time = { ...s.time, day };
+  }
 
   // "vegan" after a café is about the café, what it says to look for is only our guess
   const named = kind || first.name || first.cuisine || first.dish || first.time?.kitchen;
@@ -2089,9 +2132,14 @@ const ANYWHERE =
 const WHEN = folded(
   /^(der |den |dem |the |de |het |la |les |l |mein(e[mnrs]?)? |unser(e[mnrs]?)? |my |our )?(winter|sommer|fruhling|fruhjahr|herbst|\p{L}*ferien|urlaub|feiertage?n?|weihnachten|ostern|pfingsten|silvester|neujahr|advent|fasching|karneval|schnee|sonne|schatten|dunkeln?|dunkelheit|\p{L}*pause|summer|spring|autumn|fall|holidays?|vacation|christmas|easter|snow|sun|rain|dark|shade|zomer|lente|herfst|vakantie|kerst|pasen|regen|zon|donker|hiver|ete|printemps|automne|vacances|noel|paques|pluie|soleil|neige|noir|ombre|januar|februar|marz|april|mai|juni|juli|august|september|oktober|november|dezember|january|february|march|may|june|july|october|december|januari|februari|maart|mei|augustus|janvier|fevrier|mars|avril|juin|juillet|aout|septembre|octobre|novembre|decembre)$/u,
 );
+/** "im Norden", "in the north of Ulm": the engine knows no such part of a town. */
+const TOWARDS =
+  /^(der |the |het |le |l )?(norden|suden|osten|westen|north|south|east|west|noorden|zuiden|oosten|nord|sud|est|ouest)( (von|of|van|der|des|de|du|d) .*)?$/;
+/** "at most 2 km away" */
+const LIMIT = /^(most|least) /;
 const isNowhere = (name: string) => {
   const words = foldWords(name).join(" ");
-  return ANYWHERE.test(words) || WHEN.test(words);
+  return ANYWHERE.test(words) || WHEN.test(words) || LIMIT.test(words);
 };
 
 /** What one can pay to get into. */

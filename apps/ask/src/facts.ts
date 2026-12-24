@@ -54,6 +54,11 @@ export interface Dish extends Source {
 export const QUOTE_MAX = 120;
 
 /** A sentence cut to what we show: around the words that count, on word borders. */
+/** People aren't facts about a place: a line that may name one isn't shown. */
+const PERSON =
+  /\b(herrn?|frau|inhaber(in)?|gesch[äa]ftsf[üu]hr\S*|chefin|k[üu]chenchef\S*|familie|owner|manager|mrs?|eigenaar)\b\.?\s+\p{Lu}|@|\b0\d{2,5}[ /-]?\d{3,}/iu;
+export const namesPerson = (text: string) => PERSON.test(text);
+
 export function quote(text: string, from = 0, to = from): string {
   const t = text.replace(/\s+/g, " ").trim();
   if (t.length <= QUOTE_MAX) return t;

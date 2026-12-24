@@ -245,6 +245,8 @@ export function takeClock(text: string, talked?: string): TakenClock {
         h = undefined;
     }
     Object.assign(out, ideally(before, after));
+    // "before 6 am": from when, nobody said
+    if (/(?<!\p{L})(vor|before|voor|avant)\s*$/iu.test(before)) h = undefined;
     // "mit Hund bis 13 Uhr" after an evening: nobody means the whole next morning
     if (until && !out.at && talked && h !== undefined) if (farOff(talked, clock(h))) h = undefined;
     // "12:00 - 2:00 am Bahnhof" or "12:00 - 2:00 am Near Me"

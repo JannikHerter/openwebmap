@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Doc } from "../src/crawl/site.ts";
+import { quoteOf } from "../src/engine.ts";
 import { extractHours, UNCLEAR } from "../src/extract/hours.ts";
 import { extractJsonLd } from "../src/extract/jsonld.ts";
 import { postcodes, signs, speaksOf, trust } from "../src/extract/match.ts";
@@ -88,6 +89,8 @@ describe("opening hours", () => {
       ["Mo n.V., Di-Fr 9-17 Uhr", "Tu-Fr 09:00-17:00"],
       ["Mo: - Di: 9-17 Uhr Mi: 9-17 Uhr", "Tu-We 09:00-17:00"],
       ["Montag zu, Di-So 11-22 Uhr", "Tu-Su 11:00-22:00"],
+      // (from Monday to Friday, or not on Mondays?)
+      ["Montag: - Freitag: 9-17 Uhr", undefined],
       // (columns: which times are whose, a text doesn't say)
       ["Mo Di Mi\n9-18 Uhr 9-12 Uhr 14-18 Uhr", undefined],
     ])
@@ -838,6 +841,17 @@ describe("whose website is it", () => {
     expect(read("Hunde sind bei uns willkommen.")).toEqual(["Hunde sind bei uns willkommen."]);
     expect(read("Hunde sind bei uns willkommen.", { noSnippet: true })).toEqual([""]);
     expect(read("Inhaber Max Muster: Hunde sind bei uns willkommen.")).toEqual([""]);
+    // nor in the proof of what is in a dish, which is cut when somebody asks for it
+    const proof = (text: string, more: Partial<Doc> = {}) => {
+      const menu = `${home}\nRostbraten\n${text}\n19,50 €\nSuppe 5,50 €\nSalat 6,50 €\nEis 4,50 €`;
+      const { dishes } = readSite(place, [doc(menu, more)]);
+      return quoteOf(dishes[0] as Dish, ["Spätzle"]);
+    };
+    expect(proof("mit Spätzle und Soße")).toContain("Spätzle");
+    expect(proof("mit Spätzle und Soße", { noSnippet: true })).toBe("");
+    expect(proof("mit Spätzle nach dem Rezept von Frau Muster")).not.toContain("Muster");
+    const long = `mit Spätzle und ${"feinem Gemüse und ".repeat(12)}Soße`;
+    expect(proof(long).length).toBeLessThanOrEqual(QUOTE_MAX + 4);
   });
 });
 

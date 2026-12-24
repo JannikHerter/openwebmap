@@ -20,7 +20,7 @@ import { decodePolyline } from "@openwebmap/shared/polyline";
 import { currencyAt, moneysOn } from "./area.ts";
 import { fold } from "./extract/match.ts";
 import { mains } from "./extract/menu.ts";
-import type { Dish, Place, Source } from "./facts.ts";
+import { type Dish, namesPerson, type Place, quote, type Source } from "./facts.ts";
 import { EDGE_M, kindsOf, NAMESAKES } from "./places.ts";
 import { type Box, type Known, type Row, type Spot, SQUARE, type Store } from "./store.ts";
 import { isOutdoorPool, type TagFact, traitFromTags } from "./tags.ts";
@@ -221,14 +221,22 @@ function withDish(menu: Dish[], dish: string[]): Dish[] {
   return grown.length ? grown : list;
 }
 
+/**
+ * What is in a dish may stand below its name: whoever reads the proof has to find the word. But
+ * a line without a quote has none for a reason (`shown`), and nor has one that names somebody.
+ */
+export function quoteOf({ quote: own, text }: Dish, dish: string[]): string {
+  if (!own || dish.some((w) => serves(own, w)) || namesPerson(text)) return own;
+  const word = [...text.matchAll(/[\p{L}\p{N}]+/gu)].find((m) => dish.some((w) => serves(m[0], w)));
+  return word ? quote(text, word.index, word.index + word[0].length) : own;
+}
+
 /** Never a no: a dish that isn't on the menu we read may be on another one. */
 function checkDish(place: Known, dish: string[], now: Date): Says {
   const menu = place.dishes.filter((d) => fresh(d.seen, now));
   const found = withDish(menu, dish)[0];
   if (found) {
-    // (what is in it may stand below its name: whoever reads the proof has to find the word)
-    const shows = dish.some((w) => serves(found.quote, w));
-    const proof = shows ? found : { ...found, quote: found.text };
+    const proof = { ...found, quote: quoteOf(found, dish) };
     return { verdict: "yes", evidence: fromSite(proof), detail: priced(found) };
   }
   const mention = place.facts.find(

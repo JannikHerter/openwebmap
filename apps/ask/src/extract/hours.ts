@@ -253,7 +253,12 @@ export function readBlock(lines: string[], read = ""): Block | "unclear" | undef
       const g = m.groups ?? {};
       // ("Montag nach Vereinbarung, Dienstag 9-17 Uhr": the comma doesn't join the two days)
       const words = SPOKEN.test(line.slice(end, m.index));
+      const end0 = end;
       end = m.index + m[0].length;
+      // ("Montag: - Freitag: 9-17 Uhr": from Monday, or not on Mondays?)
+      const dash = /^\s*:\s*[-–—]\s*$/.test(line.slice(end0, m.index));
+      if (dash && g.day && days.length && !timed && dayOf(g.day) !== ((days.at(-1) ?? 0) + 1) % 7)
+        return undefined;
       spoke ||= words;
       if (g.and) {
         afterAnd = !words;
