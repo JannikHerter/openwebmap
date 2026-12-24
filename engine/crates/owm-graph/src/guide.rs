@@ -16,7 +16,8 @@ pub struct Way {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum What {
-    /// Valhalla's type and flags, number in [`Guide::texts`].
+    /// Valhalla's type and flags (256: a road number; 512: tagged), number in [`Guide::texts`]. Names of the
+    /// junction itself (types 6 and 9, and 255 with flag 256) are with the first road that starts there.
     Sign(u16, u32),
     /// One mask of arrows per lane.
     Lanes(u32),
@@ -141,7 +142,8 @@ impl Guide {
         let (mut last, mut seen) = (0, 0);
         for _ in 0..c.count()? {
             last = match c.small()? {
-                0 => last,
+                0 if seen > 0 => last,
+                0 => return None,
                 1 => {
                     seen += 1;
                     seen - 1

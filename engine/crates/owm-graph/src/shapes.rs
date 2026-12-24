@@ -157,11 +157,14 @@ fn step<C: Coder>(c: &mut C, last: bool, left: u32, direction: Point, v: &mut Po
 /// About the length of a step, in units of 1e-6 degrees of latitude.
 fn reach(v: Point, latitude: i32) -> u32 {
     let d = (latitude.unsigned_abs() / 1_000_000).min(90) as usize;
-    let x = u64::from(v.0.unsigned_abs()) * COSINE[d] as u64 >> 14;
+    let x = (u64::from(v.0.unsigned_abs()) * COSINE[d] as u64) >> 14;
     let y = u64::from(v.1.unsigned_abs());
     // within 4 % of the root of the squares
     (x.max(y) + x.min(y) * 3 / 8).min(u64::from(u32::MAX)) as u32
 }
+
+/// A block may say it has so many: a few damaged bytes don't fill the memory.
+const MOST_POINTS: usize = 1 << 20;
 
 fn run<C: Coder>(b: &Block, s: &mut Shapes, c: &mut C) -> Result<(), &'static str> {
     let n = b.nodes.len();
@@ -193,10 +196,10 @@ fn run<C: Coder>(b: &Block, s: &mut Shapes, c: &mut C) -> Result<(), &'static st
             let mut count = s.lines[e].1 - s.lines[e].0;
             let bend = usize::from(edge.curvature > 0) * (1 + usize::from(edge.curvature > 2));
             number(c, COUNT + bend * 12 + long, &mut count);
+            if s.points.len() + if C::DECODES { count as usize } else { 0 } > MOST_POINTS {
+                return Err("damaged block");
+            }
             if C::DECODES {
-                if count > 1 << 20 {
-                    return Err("damaged block");
-                }
                 s.lines[e] = (s.points.len() as u32, s.points.len() as u32 + count);
             }
             // the end is new if the walk gets there by this road

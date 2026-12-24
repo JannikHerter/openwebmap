@@ -3,7 +3,8 @@
 use crate::order::Order;
 use crate::valhalla::{Archive, Graph, NONE, bits, decode_shape, forward, length};
 use owm_graph::block::{
-    self, ARMS, BORDER, Block, Border, DEAD_END, Dictionary, Edge, Longer, Node, Rule, TABLE, Way, mask, side,
+    self, ARMS, BORDER, Block, Border, DEAD_END, Dictionary, Edge, Longer, MOST_WAYS, Node, Rule, TABLE, Way,
+    mask, side,
 };
 use owm_graph::guide::{self, Guide, What};
 use owm_graph::shapes::Shapes;
@@ -102,17 +103,29 @@ pub fn use_limits(a: &Archive, g: &mut Graph) -> usize {
 
 /// Things few roads have, by (tile, edge).
 pub struct More<'a> {
-    signs: HashMap<(u32, u32), Vec<(u16, &'a [u8])>>,
+    signs: Signs<'a>,
+    /// By (tile, node).
+    names: Signs<'a>,
     lanes: HashMap<(u32, u32), &'a [u8]>,
     limits: HashMap<(u32, u32), Vec<(u32, u64)>>,
 }
 
+type Signs<'a> = HashMap<(u32, u32), Vec<(u16, &'a [u8])>>;
+
 impl<'a> More<'a> {
     pub fn new(a: &Archive<'a>, g: &Graph) -> Self {
-        let mut m = More { signs: HashMap::new(), lanes: HashMap::new(), limits: HashMap::new() };
+        let mut m = More {
+            signs: HashMap::new(),
+            names: HashMap::new(),
+            lanes: HashMap::new(),
+            limits: HashMap::new(),
+        };
         let tiles: std::collections::BTreeSet<u32> = g.edges.iter().map(|e| e.tile).collect();
         for t in tiles.iter().map(|k| &a.tiles[k]) {
-            t.signs().for_each(|(e, kind, x)| m.signs.entry((t.key, e)).or_default().push((kind, x)));
+            for (node, k, kind, x) in t.signs() {
+                let signs = if node { &mut m.names } else { &mut m.signs };
+                signs.entry((t.key, k)).or_default().push((kind, x));
+            }
             t.lanes().for_each(|(e, x)| _ = m.lanes.insert((t.key, e), x));
             t.limits().for_each(|(e, k, v)| m.limits.entry((t.key, e)).or_default().push((k, v)));
         }
@@ -206,6 +219,12 @@ impl Kinds {
         self.admins.extend(other.admins);
     }
 
+    /// Countries and states that another graph's dictionary doesn't have: a block can't spell them out.
+    pub fn foreign(&self, d: &Dictionary) -> Vec<String> {
+        let missing = self.admins.iter().filter(|x| !d.admins.contains(x));
+        missing.map(|x| String::from_utf8_lossy(x).replace('\0', " ")).collect()
+    }
+
     pub fn dictionary(&self, known: usize) -> Dictionary {
         // (the first one is "nothing special", whatever a graph has)
         let mut rare = by_frequency(&self.rare, usize::MAX);
@@ -215,7 +234,7 @@ impl Kinds {
         Dictionary {
             rules: by_frequency(&self.rules, TABLE),
             rare,
-            ways: by_frequency(&self.ways, known),
+            ways: by_frequency(&self.ways, known.min(MOST_WAYS)),
             access: by_frequency(&self.access, TABLE),
             admins: std::iter::once(vec![])
                 .chain(self.admins.iter().filter(|x| !x.is_empty()).cloned())
@@ -387,8 +406,8 @@ impl<'a> Converter<'a> {
             let r = |v: i32| (v + if v < 0 { -5 } else { 5 }) / 10;
             (r(n.lon), r(n.lat))
         };
-        let mut s = Shapes::default();
-        s.positions = (from..o.blocks[b + 1]).map(|p| round(node(p))).collect();
+        let positions = (from..o.blocks[b + 1]).map(|p| round(node(p))).collect();
+        let mut s = Shapes { positions, ..Shapes::default() };
         for p in from..o.blocks[b + 1] {
             for e in g.out(o.nodes[p as usize] as usize) {
                 let mut line_at = (0, 0);
@@ -449,9 +468,13 @@ impl<'a> Converter<'a> {
             }
             out.roads.push(w);
         }
-        for (k, e) in edges().enumerate() {
+        let first =
+            (o.blocks[b]..o.blocks[b + 1]).map(|p| &g.nodes[o.nodes[p as usize] as usize]).flat_map(|n| {
+                (0..n.count).map(|s| (s == 0).then(|| more.names.get(&(n.tile, n.index))).flatten())
+            });
+        for ((k, e), names) in edges().enumerate().zip(first) {
             let key = (e.tile, e.index);
-            for &(kind, t) in more.signs.get(&key).into_iter().flatten() {
+            for &(kind, t) in [names, more.signs.get(&key)].into_iter().flatten().flatten() {
                 out.more.push((k as u32, What::Sign(kind, number(t))));
             }
             if let Some(t) = more.lanes.get(&key) {
@@ -466,8 +489,9 @@ impl<'a> Converter<'a> {
         out
     }
 
-    /// Puts Valhalla's words together again from a decoded block and compares them, bit by bit. Left out is only
-    /// what has a meaning in Valhalla's files alone: positions of records and shortcuts.
+    /// Puts Valhalla's words together again from a decoded block and compares them, bit by bit. Left out are
+    /// the elevation of junctions and roads (their slopes are there), and what has a meaning in Valhalla's files
+    /// alone: positions of records and shortcuts.
     pub fn check(&self, a: &Archive, b: usize, got: &Block) -> Result<(), String> {
         let (g, o) = (self.g, self.o);
         let from = o.blocks[b];
@@ -534,7 +558,7 @@ impl<'a> Converter<'a> {
                 }
                 x[5] = turns[s] >> 32 | common[2] & mask::WAY_5 | slots;
                 let mut w = was.w;
-                w[0] &= !((1 << 46) - 1 | 0x7f << 54 | 1 << 62);
+                w[0] &= !(((1 << 46) - 1) | (0x7f << 54) | 1 << 62);
                 w[1] &= !0x1ff_ffff;
                 w[5] &= !(0x7fff << 46);
                 if x != w {
