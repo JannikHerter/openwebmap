@@ -1,0 +1,98 @@
+// @vitest-environment page
+import { expect, test, vi } from "vitest";
+import { act, button, click, fill, openApp, screen, waitFor } from "../test/app.tsx";
+
+const PATH = "/tiles/sky.json";
+const LEVELS = [0, 2, 4, 6.5, 9, 12, 15, 18.5, 22, 26, 30, 35, 41, 48, 57, 72];
+/** Two kinds of each: nothing in the way, and 72° high all around. */
+const TWO = btoa("\0".repeat(8) + "\xff".repeat(8));
+const SKY = {
+  version: 1,
+  levels: LEVELS,
+  solid: TWO,
+  trees: TWO,
+  bounds: [5.8, 50.3, 9.5, 52.6],
+  credit: "Geobasis NRW (dl-de/zero-2-0)",
+};
+const AT = "/#map=16/51.96/7.63";
+const LAYERS = ["owm-sky-middle", "owm-sky-sides"];
+
+/** For each layer, which kinds the map draws in the shade, and which under trees. */
+const drawn = (map: { getPaintProperty(id: string, name: string): unknown }) =>
+  LAYERS.map((id) =>
+    [
+      ...JSON.stringify(map.getPaintProperty(id, "line-color")).matchAll(/"literal",(\[.*?\])/g),
+    ].map((m) => JSON.parse(m[1] ?? "")),
+  );
+const WALLS_HIDE_IT = [
+  [false, true],
+  [false, true],
+];
+
+function clock(iso: string) {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date(iso) });
+  return () => vi.useRealTimers();
+}
+
+test("a server without the tiles doesn't offer sun and shade", async () => {
+  const app = await openApp(AT, { routes: { [PATH]: () => new Response(null, { status: 204 }) } });
+  expect(app.asked(PATH)).toHaveLength(0);
+  await click(button("Map layers"));
+  await waitFor(() => expect(app.asked(PATH)).toHaveLength(1));
+  await waitFor(() => expect(button("Air quality")).toBeTruthy());
+  expect(screen.queryByRole("button", { name: "Sun and shade" })).toBeNull();
+});
+
+test("sun and shade on the streets, now and later", async () => {
+  const real = clock("2026-12-21T11:30:00Z");
+  try {
+    const app = await openApp(AT, { routes: { [PATH]: SKY } });
+    await click(button("Map layers"));
+    await click(await screen.findByRole("button", { name: "Sun and shade" }));
+    await waitFor(() => expect(app.map.getLayer("owm-sky-sides")).toBeDefined());
+    expect(drawn(app.map)).toEqual([WALLS_HIDE_IT, WALLS_HIDE_IT]);
+    expect(app.map.getSource("owm-sky").url).toBe(
+      "pmtiles://http://localhost:5173/tiles/sky.pmtiles",
+    );
+    const bar = screen.getByRole("region", { name: "Sun and shade" });
+    // what it isn't: clouds are not in it, and no line means not known
+    expect(bar.textContent).toContain(
+      "For a sky without clouds. Streets without a line: not known.",
+    );
+    expect(bar.querySelector("a")?.href).toBe("https://www.govdata.de/dl-de/zero-2-0");
+
+    // eight hours later the sun is down: no colours, and no legend for them
+    const slider = screen.getByRole<HTMLInputElement>("slider", { name: "Time for sun and shade" });
+    expect(slider.getAttribute("aria-valuetext")).toBe("Now");
+    await fill(slider, "32");
+    expect(bar.textContent).toContain("The sun is down.");
+    expect(app.map.getLayoutProperty("owm-sky-sides", "visibility")).toBe("none");
+    await fill(slider, "96");
+    expect(app.map.getLayoutProperty("owm-sky-sides", "visibility")).toBe("visible");
+    expect(slider.getAttribute("aria-valuetext")).toContain("Dec 22");
+
+    // away from the data it says so, and further out why there are no lines
+    await act(async () => app.map.jumpTo({ center: [13.4, 52.5], zoom: 16 }));
+    expect(bar.textContent).toContain("No sun and shade data here yet.");
+    await act(async () => app.map.jumpTo({ center: [7.6, 52], zoom: 11 }));
+    expect(bar.textContent).toContain("Zoom in to see the streets.");
+
+    await click(button("Sun and shade"));
+    await waitFor(() => expect(app.map.getSource("owm-sky")).toBeUndefined());
+    expect(screen.queryByRole("region", { name: "Sun and shade" })).toBeNull();
+  } finally {
+    real();
+  }
+});
+
+test("a failed request can be tried again", async () => {
+  let down = true;
+  const app = await openApp(AT, {
+    stored: { "map-layers": { sky: true } },
+    routes: { [PATH]: () => (down ? new Response("", { status: 503 }) : Response.json(SKY)) },
+  });
+  const alert = await screen.findByText("Sun and shade can't be loaded right now.");
+  down = false;
+  await click(alert.parentElement?.querySelector("button") as HTMLElement);
+  await waitFor(() => expect(app.map.getLayer("owm-sky-middle")).toBeDefined());
+});

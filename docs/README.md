@@ -15,6 +15,7 @@
 - [data-sources/charging.md](data-sources/charging.md) — EV charging, charging stops on long drives
 - [data-sources/parking.md](data-sources/parking.md) — car park occupancy
 - [data-sources/occupancy.md](data-sources/occupancy.md) — how busy other places are, from operators' open counts
+- [data-sources/street-sky.md](data-sources/street-sky.md) — sun and shade on the streets
 - [data-sources/weather.md](data-sources/weather.md) — weather warnings, rain radar, air quality
 - [data-sources/places.md](data-sources/places.md) — photos, descriptions, reviews (reading and writing), street photos
 - [data-sources/map-layers.md](data-sources/map-layers.md) — our own hiking, cycling and indoor tiles, outlines of selected places

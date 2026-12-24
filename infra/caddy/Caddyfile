@@ -273,15 +273,17 @@ http://:8080 {$OWM_SITE} {
 		# the region (region_json in scripts/data/regions.sh): asked for at every start, and a data
 		# build can add countries. A server with older tiles has none: not an error, the apps
 		# then use the region they were built with
-		@region path /region.json
+		@region path /region.json /sky.json
 		header @region Cache-Control "no-cache"
+		# … and the kinds of sky for sun and shade on the streets: without them the web app
+		# doesn't offer that layer
 		@noRegion {
-			path /region.json
+			path /region.json /sky.json
 			not file
 		}
 		respond @noRegion 204
 		@tiles {
-			not path /region.json /offline/regions.json
+			not path /region.json /sky.json /offline/regions.json
 			not path_regexp ^/offline/corridor/[^/]+\.json$
 		}
 		header @tiles Cache-Control "public, max-age=86400"

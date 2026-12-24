@@ -4545,7 +4545,57 @@ details[open] > summary:not(.plain)::after {
   color: var(--fg-muted);
 }
 
+/* sun and shade on the streets: a time slider over the three colours */
+.radar-bar.sky-bar {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  padding: 8px 12px;
+}
+
+.radar-bar.sky-bar.above-radar {
+  bottom: 132px;
+}
+
+.sky-time {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sky-time input {
+  flex: 1;
+  min-width: 80px;
+  margin: 0;
+}
+
+.sky-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.8em;
+}
+
+.sky-legend li {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.sky-swatch {
+  width: 18px;
+  height: 5px;
+  border-radius: 3px;
+}
+
 @media (width < 768px) {
+  .radar-bar.sky-bar.above-radar {
+    bottom: calc(var(--sheet-h, 0px) + 34px + 108px);
+  }
+
   .radar-bar.air-legend.above-radar {
     bottom: calc(var(--sheet-h, 0px) + 34px + 92px);
   }

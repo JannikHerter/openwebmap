@@ -5,6 +5,7 @@ import { t } from "../lib/i18n.ts";
 import { IMAGERY_YEARS, useMapLayers } from "../map/layers.ts";
 import { useMap } from "../map/MapView.tsx";
 import { IMAGERY_FROM } from "../map/style.ts";
+import { useSky } from "../sky/table.ts";
 import { useAppState, useDispatch } from "../state.tsx";
 import { Icon } from "./Icon.tsx";
 import { LicensedText } from "./LicensedText.tsx";
@@ -24,6 +25,8 @@ export function LayersPanel({
 }) {
   const [layers, setLayers] = useMapLayers();
   const { trafficVisible } = useAppState();
+  // only a server with the tiles offers it
+  const sky = typeof useSky(true) === "object";
   const dispatch = useDispatch();
   const ref = useRef<HTMLDivElement>(null);
 
@@ -87,6 +90,17 @@ export function LayersPanel({
       on: layers.air,
       toggle: () => setLayers({ air: !layers.air }),
     },
+    ...(sky || layers.sky
+      ? [
+          {
+            id: "sky",
+            icon: "sun" as const,
+            label: t("layerSky"),
+            on: layers.sky,
+            toggle: () => setLayers({ sky: !layers.sky }),
+          },
+        ]
+      : []),
     {
       id: "contours",
       icon: "contours",

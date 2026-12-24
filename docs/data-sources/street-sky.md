@@ -1,0 +1,53 @@
+# Sun and shade on the streets
+
+The map layer "Sun and shade" says for every ~10 m of street, and for each pavement, whether it is
+in the sun, under trees or in the shade of houses and hills, now and in the next 48 hours. The
+browser works that out itself: the server only has two static files, and never learns where someone
+looks for shade.
+
+**The layer is off without the files.** `/tiles/sky.json` is asked for when someone opens the map
+layers. The gateway answers 204 while it isn't there, and the layer isn't offered.
+
+| File | Content |
+|---|---|
+| `/tiles/sky.json` | `version` (1), `levels` (16 heights above the horizon in degrees), `solid` and `trees` (the kinds of sky: base64, 8 bytes per kind = 16 directions clockwise from north, a level of 4 bits each), `bounds`, `credit` (publisher and licence of the heights) |
+| `/tiles/sky.pmtiles` | Zoom 14, layer `sky`: stretches of street with `c` (which kind of `solid`), `t` (which kind of `trees`), `s` (−1 left, 1 right pavement; none: the middle), `m` = 1 (a pavement here has its own line, so the middle is only drawn below zoom 16) |
+
+Both belong to one build: a table with other tiles would draw nonsense. Replace them together.
+
+## How it is made
+
+For now with the research scripts of the "Street weather" project (branch
+`t3/moonshot-street-weather`, `scripts/research/street-weather/state/`), which read:
+
+- **Heights:** the surface (`dom1`) and the ground (`dgm1`) at 1 m from Geobasis NRW, 164 GB for the state,
+  read a square kilometre at a time and not kept. Licence: Datenlizenz Deutschland – Zero – Version 2.0
+  ([terms](https://www.bezreg-koeln.nrw.de/system/files/media/document/file/lizenzbedingungen_geobasis_nrw.pdf), read 2026-12-24).
+- **Streets and houses:** OpenStreetMap (ODbL). What is more than 2 m high and no house in OSM counts as a tree.
+
+For each point the scripts look 400 m far in 48 directions for what reaches highest, keep 16 of
+them, and sort the results into 1,024 kinds for houses and hills and 1,024 for the same with trees.
+
+## How right it is
+
+Measured in Münster (2026-12-24) against the aerial photo of 27 February 2026, whose shadows show the
+sun of about 11:40 UTC, at 17,490 points of street:
+
+| Drawn as | Really dark in the photo |
+|---|---|
+| Sun | 9 % |
+| Under trees (bare in February) | 46 % |
+| Shade | 91 % |
+
+Sun and shade together are right at 91.0 % of the points. With every point's own sky instead of
+the kinds it would be 93.2 %.
+
+## What it doesn't know
+
+- **Clouds.** It is the sun of a clear sky, and the layer says so.
+- **Leaves.** "Under trees" is one state all year. How dark it is there in summer isn't measured yet.
+- **Changes since the flight** (Münster: January 2024): new houses, felled trees.
+- **Hills more than 400 m away**, which matter when the sun is low.
+- **Streets without a line are unknown,** never "sunny": tunnels, roofed ways, squares, and the last
+  400 m before the edge of the height data.
+- It says nothing about ice. Shade is no ice warning, and sun is no all-clear.
