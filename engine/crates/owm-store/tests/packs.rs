@@ -148,9 +148,11 @@ fn a_block_outside_the_file_is_damage() {
     for offset in [u64::MAX - 3, u64::MAX, 1 << 40] {
         let (file, built) = delta();
         let (blocks, rest) = file.split_at(built.root as usize);
-        let table = Trailer::parse(&file).unwrap().table as usize - blocks.len();
-        // the only directory page starts with the place of its first block, 0
-        let (page, rest) = rest.split_at(table);
+        // the trailer says where the section table starts; before it is the only directory page,
+        // and that starts with the place of its first block, 0
+        let trailer = rest.len() - TRAILER;
+        let table = u64::from_le_bytes(rest[trailer + 16..trailer + 24].try_into().unwrap());
+        let (page, rest) = rest.split_at(table as usize - blocks.len());
         let mut bad = Vec::new();
         put_varint(&mut bad, offset);
         bad.extend_from_slice(&page[1..]);

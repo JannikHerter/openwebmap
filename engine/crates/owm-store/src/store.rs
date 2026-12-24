@@ -148,9 +148,12 @@ impl Store {
             What::Root => {
                 let root = Root::parse(bytes)?;
                 let pack = &mut self.packs.borrow_mut()[r.pack.0 as usize];
+                // the pages lie next to each other: no root names more than it has
+                let mut rest = bytes.len();
                 for s in &root.sections {
                     for (i, page) in s.pages.iter().enumerate() {
                         let Some(at) = page.offset.checked_sub(r.offset) else { continue };
+                        rest = rest.checked_sub(page.len)?;
                         let stored = bytes.get(usize::try_from(at).ok()?..)?.get(..page.len)?;
                         pack.near.insert(page.offset, s.unpack_page(i, stored)?.into());
                     }

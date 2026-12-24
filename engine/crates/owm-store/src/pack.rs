@@ -36,6 +36,8 @@ use crate::crc::crc32;
 pub const MAGIC: [u8; 8] = *b"OWMPACK2";
 /// blocks of one directory page
 pub const PAGE: usize = 128;
+/// more than a stored page can have (18 bytes an entry and 11 more)
+const MAX_PAGE: usize = 4096;
 /// size of the trailer
 pub const TRAILER: usize = 32;
 /// largest stored block
@@ -195,8 +197,7 @@ pub(crate) struct Entry {
 pub struct Trailer {
     /// where the root starts
     pub root: u64,
-    /// where its section table starts
-    pub table: u64,
+    pub(crate) table: u64,
 }
 
 impl Trailer {
@@ -257,12 +258,10 @@ impl Root {
             let len = r.count()?;
             let meta = r.take(len)?.to_vec();
             let pages = count.div_ceil(PAGE);
-            if pages > r.0.len() / 5 {
-                return None;
-            }
             let pages = (0..pages)
                 .map(|_| {
-                    let page = Page { offset, len: r.count()?, crc: r.u32()? };
+                    let len = r.count().filter(|l| *l <= MAX_PAGE)?;
+                    let page = Page { offset, len, crc: r.u32()? };
                     offset = offset.checked_add(page.len as u64)?;
                     Some(page)
                 })
