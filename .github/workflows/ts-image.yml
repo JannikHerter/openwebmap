@@ -9,7 +9,7 @@ permissions: { contents: read }
 concurrency: { group: ts-image, cancel-in-progress: true }
 env:
   # the reviewed commit (on main after the merge)
-  COMMIT: "02845a32ec43ccb1a2a6489bc9508bb605b95ab3"
+  COMMIT: "c54bdf848e30f5db86aaebdce3e9d0c4233310c9"
   # (its name in build-transit-motis.sh and smoke-transit-ticketing.py)
   MOTIS_IMAGE: localhost/openwebmap-motis:2.11.4-mmap
 jobs:
