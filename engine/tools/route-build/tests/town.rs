@@ -393,35 +393,50 @@ fn spoil(files: &mut Files, pack: usize, rng: &mut Rng) -> (Vec<u8>, String) {
     let data = files.data.clone();
     let set = [&data.graph, &data.tree][pack].clone();
     let root = files.ask(&mut retry(|s| s.root(set.0[0]))).unwrap().0;
-    let which = rng.below(root.sections.len());
+    let x = &root.sections[rng.below(root.sections.len())].name;
+    let keys = files.ask(&mut retry(|s| s.keys(&set, x))).unwrap().0;
+    let bad = keys[rng.below(keys.len())];
+    let change = |b: &mut Vec<u8>| match rng.below(4) {
+        _ if b.is_empty() => {}
+        0 => b.truncate(rng.below(b.len())),
+        1 => b.extend([rng.below(256) as u8; 3]),
+        _ => {
+            for _ in 0..=rng.below(3) {
+                let at = rng.below(b.len());
+                b[at] = rng.below(256) as u8;
+            }
+        }
+    };
+    (with_block(files, pack, (x, bad), change), format!("{x} {bad}"))
+}
+
+/// A pack with one block changed.
+fn with_block(
+    files: &mut Files,
+    pack: usize,
+    bad: (&str, u64),
+    change: impl FnOnce(&mut Vec<u8>),
+) -> Vec<u8> {
+    let data = files.data.clone();
+    let set = [&data.graph, &data.tree][pack].clone();
+    let root = files.ask(&mut retry(|s| s.root(set.0[0]))).unwrap().0;
+    let mut change = Some(change);
     let mut out = Vec::new();
     let mut w = PackWriter::new(&mut out);
-    let mut what = String::new();
-    for (i, x) in root.sections.iter().enumerate() {
+    for x in &root.sections {
         w.section(&x.name, x.version, x.kind, x.codec);
         w.meta(x.meta.clone());
         let keys = files.ask(&mut retry(|s| s.keys(&set, &x.name))).unwrap().0;
-        let bad = keys[rng.below(keys.len())];
         for key in keys {
             let mut b = files.ask(&mut retry(|s| s.block(&set, &x.name, key))).unwrap().0.unwrap().to_vec();
-            if i == which && key == bad && !b.is_empty() {
-                match rng.below(4) {
-                    0 => b.truncate(rng.below(b.len())),
-                    1 => b.extend([rng.below(256) as u8; 3]),
-                    _ => {
-                        for _ in 0..=rng.below(3) {
-                            let at = rng.below(b.len());
-                            b[at] = rng.below(256) as u8;
-                        }
-                    }
-                }
-                what = format!("{} {key}", x.name);
+            if (&x.name[..], key) == bad {
+                change.take().unwrap()(&mut b);
             }
             w.block(key, &b).unwrap();
         }
     }
     w.finish().unwrap();
-    (out, what)
+    out
 }
 
 /// Damage may cost the answer or make it a bad one. It may not stop the program.
@@ -437,13 +452,11 @@ fn damaged_files_never_panic() {
     let broken = format!("{folder}-broken-{}", rng.0);
     std::fs::create_dir_all(&broken).unwrap();
     let names = ["graph", "hierarchy.car"];
-    for _ in 0..rounds {
-        let pack = rng.below(2);
-        let (bytes, what) = spoil(&mut whole, pack, &mut rng);
-        let trailer = Trailer::parse(&bytes).unwrap();
+    let open = |pack: usize, bytes: &[u8]| {
+        let trailer = Trailer::parse(bytes).unwrap();
         let other = names[1 - pack];
         std::fs::copy(format!("{folder}/{other}.pack"), format!("{broken}/{other}.pack")).unwrap();
-        std::fs::write(format!("{broken}/{}.pack", names[pack]), &bytes).unwrap();
+        std::fs::write(format!("{broken}/{}.pack", names[pack]), bytes).unwrap();
         let manifest = std::fs::read_to_string(format!("{folder}/manifest.json")).unwrap();
         let start = manifest.find(&format!("\"{}\":", names[pack])).unwrap();
         let end = start + manifest[start..].find('}').unwrap();
@@ -453,7 +466,18 @@ fn damaged_files_never_panic() {
             [&manifest[..start], &now, &manifest[end..]].concat(),
         )
         .unwrap();
-        let mut files = Files::open(&broken);
+        Files::open(&broken)
+    };
+    // a search block that says it is below one that is below it
+    let round = with_block(&mut whole, 1, ("up", 0), |b| b[0] = 2);
+    for (files, right) in [(&mut whole, true), (&mut open(1, &round), false)] {
+        let data = files.data.clone();
+        assert_eq!(files.ask(&mut retry(|s| data.part(s, true, 0))).is_some(), right);
+    }
+    for _ in 0..rounds {
+        let pack = rng.below(2);
+        let (bytes, what) = spoil(&mut whole, pack, &mut rng);
+        let mut files = open(pack, &bytes);
         for _ in 0..12 {
             let ask = Request {
                 from: t.at[rng.below(t.at.len())],
