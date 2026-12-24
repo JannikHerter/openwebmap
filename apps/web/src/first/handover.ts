@@ -1,0 +1,94 @@
+/** The app's map takes over from the start map (first.ts), also under a finger. */
+import type { Map as MapLibreMap } from "maplibre-gl";
+import type { FirstMap } from "./first.ts";
+
+const FADE_MS = 200;
+
+export const firstMap = (): FirstMap | undefined =>
+  typeof window === "undefined" ? undefined : window.__owmFirst;
+
+/**
+ * Until `map` has drawn the start map's view it stays invisible above it and follows its camera.
+ * Then it fades in. A gesture that is under way ends where it began, on the start map's element,
+ * and moves both.
+ */
+export function takeOver(map: MapLibreMap): void {
+  const first = firstMap();
+  if (!first) return;
+  const container = map.getContainer();
+  let following = false;
+  let shown = false;
+
+  const follow = () => {
+    following = true;
+    map.jumpTo(first.camera());
+    following = false;
+  };
+  const finish = () => {
+    if (shown && !first.active()) first.remove();
+  };
+  const show = () => {
+    if (shown) return;
+    shown = true;
+    map.off("render", look);
+    map.off("movestart", other);
+    container.animate([{ opacity: 0 }, { opacity: 1 }], { duration: FADE_MS });
+    container.dataset.shown = "";
+    setTimeout(() => {
+      first.hide();
+      finish();
+    }, FADE_MS);
+  };
+  const look = () => {
+    if (map.isStyleLoaded() && map.areTilesLoaded()) show();
+  };
+  /** The app moves its map itself (a link, "my location"): that is what should be seen. */
+  const other = () => {
+    if (!following) show();
+  };
+  follow();
+  first.follow(follow, finish);
+  map.on("render", look);
+  map.on("movestart", other);
+  map.once("remove", show);
+}
+
+/**
+ * The app's search box takes over from the start page's, in the same place: with what is typed,
+ * the cursor and the results until it has its own.
+ */
+export function takeOverSearch(): void {
+  const search = firstMap()?.search;
+  if (!search) return;
+  search.whenQuiet(() => {
+    const bar = document.querySelector<HTMLElement>(".search-bar");
+    const input = bar?.querySelector("input");
+    const { text, focused, selection, pressed } = search.state();
+    if (input && focused) {
+      input.focus({ preventScroll: true });
+      if (text) {
+        // as if typed there: React listens to the event, and to the value only through the setter
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(
+          input,
+          text,
+        );
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+      input.setSelectionRange(...selection);
+    }
+    search.removeBar();
+    if (pressed !== undefined) bar?.querySelectorAll<HTMLElement>(".icon-button")[pressed]?.click();
+    if (!text) return search.remove();
+    const app = document.getElementById("root") as HTMLElement;
+    const done = () => {
+      clearTimeout(late);
+      observer.disconnect();
+      search.remove();
+    };
+    const observer = new MutationObserver(() => {
+      if (app.querySelector(".place-results [role=option]")) done();
+    });
+    observer.observe(app, { childList: true, subtree: true });
+    const late = setTimeout(done, 3000);
+  });
+}

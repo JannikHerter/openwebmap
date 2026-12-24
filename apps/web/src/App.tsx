@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { RefreshRoute } from "./directions/RefreshRoute.tsx";
 import { RouteController } from "./directions/RouteController.tsx";
 import { RouteLayer } from "./directions/RouteLayer.tsx";
+import { takeOverSearch } from "./first/handover.ts";
 import { distanceM, type LngLat } from "./lib/geo.ts";
 import { t } from "./lib/i18n.ts";
 import { incomingFromSearch, parseNavigationUri } from "./lib/incoming.ts";
@@ -577,6 +578,8 @@ function Panel({
 
 export function App() {
   const { view, trafficVisible, measure, report, mode, tripImport } = useAppState();
+  // before the first frame with both search boxes
+  useLayoutEffect(takeOverSearch, []);
   /** The 3D driving view is on: streets at their real width, with markings (`Navigation` says). */
   const [driving3d, setDriving3d] = useState(false);
   const watchingLive = useViewingLive();

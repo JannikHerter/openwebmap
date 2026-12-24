@@ -1,0 +1,142 @@
+/** The start page's search box: finds places by name until the app's own is there (handover.ts). */
+import type { Texts } from "./first.ts";
+
+export interface FirstSearch {
+  state(): {
+    text: string;
+    focused: boolean;
+    selection: [number, number];
+    /** The button that was pressed: 0 settings, 1 directions. */
+    pressed?: number;
+  };
+  /** Not in the middle of a word: a keyboard that composes one would lose it. */
+  whenQuiet(run: () => void): void;
+  removeBar(): void;
+  remove(): void;
+}
+
+interface Found {
+  geometry: { coordinates: [number, number] };
+  properties: Record<string, string | number | undefined>;
+}
+
+const DEBOUNCE_MS = 120;
+const QUIET_MS = 300;
+
+export function startSearch(
+  texts: Texts,
+  language: string,
+  view: () => { center: [number, number]; zoom: number },
+): FirstSearch {
+  const form = document.getElementById("first-search") as HTMLFormElement;
+  const input = form.querySelector("input") as HTMLInputElement;
+  const list = document.getElementById("first-list") as HTMLElement;
+  const bar = document.getElementById("first-bar") as HTMLElement;
+  const buttons = [...form.querySelectorAll("button")];
+  input.placeholder = texts.searchPlaceholder;
+  input.ariaLabel = texts.searchPlaceholder;
+  for (const [i, name] of [texts.settings, texts.directions].entries())
+    (buttons[i] as HTMLElement).ariaLabel = name;
+
+  let pressed: number | undefined;
+  buttons.forEach((button, i) => {
+    button.onclick = () => {
+      pressed = i;
+      for (const b of buttons) b.classList.toggle("waiting", b === button);
+    };
+  });
+
+  let sent = 0;
+  let shown = 0;
+  let timer = 0;
+  let typed = Number.NEGATIVE_INFINITY;
+  let composing = false;
+  const search = async () => {
+    const q = input.value.trim();
+    const id = ++sent;
+    let found: Found[] = [];
+    if (q.length > 1) {
+      const { center, zoom } = view();
+      const params = new URLSearchParams({
+        q,
+        limit: "5",
+        lang: language,
+        lon: center[0].toFixed(1),
+        lat: center[1].toFixed(1),
+        zoom: String(Math.round(Math.min(16, zoom + 2))),
+      });
+      try {
+        const answer = await fetch(`/api/search/api?${params}`);
+        found = (await answer.json()).features;
+      } catch {
+        return; // the app's search says what is wrong
+      }
+    }
+    // a late answer doesn't replace a newer one
+    if (id < shown) return;
+    shown = id;
+    list.replaceChildren(...found.map(row));
+    input.ariaExpanded = String(found.length > 0);
+  };
+  const row = ({ properties: p, geometry }: Found) => {
+    const street = [p.street, p.housenumber].filter(Boolean).join(" ");
+    const name = String(p.name ?? street);
+    const town = [p.postcode, p.city].filter(Boolean).join(" ");
+    const option = document.createElement("div");
+    option.role = "option";
+    option.textContent = name;
+    const address = document.createElement("small");
+    address.textContent = [street, town, p.country].filter((s) => s && s !== name).join(", ");
+    option.append(address);
+    // the list goes when the box loses the focus: not before the click
+    option.onpointerdown = (e) => e.preventDefault();
+    option.onclick = () => {
+      // the address the app opens this place with (lib/url.ts); read when it starts
+      const [lon, lat] = geometry.coordinates;
+      const place = new URLSearchParams({ place: `${lon},${lat}`, name });
+      if (p.osm_id) place.set("osm", `${String(p.osm_type).toLowerCase()}${p.osm_id}`);
+      if (p.osm_key) place.set("cat", `${p.osm_key}=${p.osm_value}`);
+      const url = `/?${place}`;
+      if (document.querySelector(".app")) location.assign(url);
+      else history.replaceState(null, "", url);
+      input.value = name;
+      input.blur();
+      list.replaceChildren();
+      chosen = true;
+    };
+    return option;
+  };
+  let chosen = false;
+  input.oninput = () => {
+    typed = performance.now();
+    chosen = false;
+    clearTimeout(timer);
+    timer = window.setTimeout(search, DEBOUNCE_MS);
+  };
+  input.addEventListener("compositionstart", () => {
+    composing = true;
+  });
+  input.addEventListener("compositionend", () => {
+    composing = false;
+  });
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    (list.firstElementChild as HTMLElement | null)?.click();
+  };
+
+  return {
+    state: () => ({
+      text: chosen ? "" : input.value,
+      focused: document.activeElement === input,
+      selection: [input.selectionStart ?? 0, input.selectionEnd ?? 0],
+      ...(pressed === undefined ? {} : { pressed }),
+    }),
+    whenQuiet(run) {
+      const wait = typed + QUIET_MS - performance.now();
+      if (composing || wait > 0) setTimeout(() => this.whenQuiet(run), Math.max(wait, 50));
+      else run();
+    },
+    removeBar: () => bar.remove(),
+    remove: () => form.remove(),
+  };
+}

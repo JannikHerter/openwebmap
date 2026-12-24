@@ -13,6 +13,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { desktopCameraBounds, phoneCameraBounds } from "../config.ts";
+import { firstMap, takeOver } from "../first/handover.ts";
 import { useDistances } from "../lib/DistanceSettings.tsx";
 import { t } from "../lib/i18n.ts";
 import { onRegionChange, refreshRegion, servedRegion } from "../lib/servedRegion.ts";
@@ -467,6 +468,8 @@ export function MapView({
       started = new gl.Map({
         container: container.current,
         ...INITIAL_VIEW,
+        // where a finger has moved the start map meanwhile
+        ...firstMap()?.camera(),
         ...(startRatio !== undefined ? { pixelRatio: startRatio } : {}),
         // keeps "#map=zoom/lat/lon" in the URL so links and reloads keep the view
         hash: "map",
@@ -508,6 +511,7 @@ export function MapView({
     instance.once("idle", stopInitialTiles);
     currentInstance = instance;
     addWithoutValidation(instance);
+    takeOver(instance);
     // the basemap not loading (server down, offline without a saved area) shouldn't look like
     // a blank map
     const onError = (e: maplibregl.ErrorEvent & { sourceId?: string }) => {
