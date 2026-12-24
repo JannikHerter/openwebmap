@@ -113,6 +113,10 @@ pub struct Kv {
     packs: Vec<Pack>,
     /// Written since the last commit. `None`: removed.
     changed: BTreeMap<Key, Option<Arc<[u8]>>>,
+    /// Bytes in there.
+    waiting: usize,
+    /// Blocks and bytes in packs since the last commit.
+    written: (usize, u64),
     next: u64,
     /// The change file the data includes.
     pub sequence: u64,
@@ -122,6 +126,8 @@ pub struct Kv {
 /// What the store's tiles were drawn from: an update has to go on with the same.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct TilesFrom {
+    /// How they are stored (`tiles::FORMAT`), 1 if the manifest doesn't say it.
+    pub format: u32,
     pub first_zoom: u8,
     /// The archive with the ocean: its fingerprint and its path.
     pub base: Option<(u64, String)>,
@@ -167,6 +173,8 @@ impl Kv {
             lock: None,
             packs: Vec::new(),
             changed: BTreeMap::new(),
+            waiting: 0,
+            written: (0, 0),
             next: 1,
             sequence: 0,
             tiles: None,
@@ -178,7 +186,10 @@ impl Kv {
                 ("sequence", _) => kv.sequence = v.parse().map_err(|_| wrong())?,
                 ("next", _) => kv.next = v.parse().map_err(|_| wrong())?,
                 ("tiles", tiles) => {
-                    *tiles = Some(TilesFrom { first_zoom: v.parse().map_err(|_| wrong())?, base: None });
+                    let (first_zoom, format) = v.split_once(' ').unwrap_or((v, "1"));
+                    let first_zoom = first_zoom.parse().map_err(|_| wrong())?;
+                    let format = format.parse().map_err(|_| wrong())?;
+                    *tiles = Some(TilesFrom { format, first_zoom, base: None });
                 }
                 ("base", Some(tiles)) => {
                     let (fingerprint, path) = v.split_once(' ').ok_or_else(wrong)?;
@@ -212,11 +223,11 @@ impl Kv {
         if let Some(changed) = self.changed.get(&key) {
             return Ok(changed.clone());
         }
-        self.get_committed(key)
+        self.get_written(key)
     }
 
-    /// The block as of the last commit.
-    pub fn get_committed(&self, key: Key) -> io::Result<Option<Arc<[u8]>>> {
+    /// The block as it is in the packs, also in those written since the last commit.
+    fn get_written(&self, key: Key) -> io::Result<Option<Arc<[u8]>>> {
         for pack in self.packs.iter().rev() {
             if let Some(place) = pack.find(key) {
                 return if place.len == 0 { Ok(None) } else { Ok(Some(pack.read(place)?.into())) };
@@ -228,11 +239,14 @@ impl Kv {
     /// Sets a block. An empty one is removed. One that is what it was before isn't written again.
     pub fn put(&mut self, key: Key, data: Vec<u8>) -> io::Result<()> {
         let data: Option<Arc<[u8]>> = if data.is_empty() { None } else { Some(data.into()) };
-        if self.get_committed(key)? == data {
-            self.changed.remove(&key);
+        let size = data.as_ref().map_or(0, |data| data.len());
+        let old = if self.get_written(key)? == data {
+            self.changed.remove(&key)
         } else {
-            self.changed.insert(key, data);
-        }
+            self.waiting += size;
+            self.changed.insert(key, data)
+        };
+        self.waiting -= old.flatten().map_or(0, |data| data.len());
         Ok(())
     }
 
@@ -279,11 +293,32 @@ impl Kv {
 
     /// Writes what changed. Gives the number of blocks and bytes.
     pub fn commit(&mut self) -> io::Result<(usize, u64)> {
+        self.write_changed()?;
+        self.merge_small()?;
+        self.write_manifest()?;
+        Ok(std::mem::take(&mut self.written))
+    }
+
+    /// For a build or a long list of changes, whose blocks don't fit into memory: writes what changed if it is more
+    /// than `most` bytes. It is in the store with the next commit, and without one it is gone.
+    pub fn relieve(&mut self, most: usize) -> io::Result<()> {
+        if self.waiting > most {
+            self.write_changed()?;
+        }
+        Ok(())
+    }
+
+    /// Where the store is.
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+
+    fn write_changed(&mut self) -> io::Result<()> {
         self.lock()?;
         let changed = std::mem::take(&mut self.changed);
+        self.waiting = 0;
         if changed.is_empty() && !self.packs.is_empty() {
-            self.write_manifest()?;
-            return Ok((0, 0));
+            return Ok(());
         }
         let mut writer = PackWriter::create(&self.dir, &mut self.next)?;
         // the first pack hides nothing: a removed block needs no mark
@@ -291,11 +326,9 @@ impl Kv {
             writer.add(*key, data.as_deref().unwrap_or(&[]))?;
         }
         let (pack, size) = writer.finish(&self.dir)?;
-        let written = (pack.blocks.len(), size);
+        self.written = (self.written.0 + pack.blocks.len(), self.written.1 + size);
         self.packs.push(pack);
-        self.merge_small()?;
-        self.write_manifest()?;
-        Ok(written)
+        Ok(())
     }
 
     /// Another store with the same content, which goes its own way from here on. The packs are shared (hard links):
@@ -337,10 +370,13 @@ impl Kv {
 
     /// Puts the newest packs into one, as long as the next older one isn't twice as large. So there are few packs
     /// (each at least twice as large as the ones after it together), and a large one is rarely written again: a
-    /// change every minute doesn't move the whole store.
+    /// change every minute doesn't move the whole store. The new ones, which no manifest names yet, are several
+    /// after a build.
     fn merge_small(&mut self) -> io::Result<()> {
+        let is_new = |p: &Pack| !self.manifest.contains(&format!("pack {}\n", p.name));
+        let Some(mut first) = self.packs.iter().position(is_new) else { return Ok(()) };
         let sizes: Vec<u64> = self.packs.iter().map(Pack::size).collect();
-        let (mut first, mut size) = (sizes.len() - 1, sizes[sizes.len() - 1]);
+        let mut size: u64 = sizes[first..].iter().sum();
         while first > 0 && sizes[first - 1] < 2 * size {
             first -= 1;
             size += sizes[first];
@@ -366,7 +402,7 @@ impl Kv {
     fn write_manifest(&mut self) -> io::Result<()> {
         let mut text = format!("sequence {}\nnext {}\n", self.sequence, self.next);
         if let Some(tiles) = &self.tiles {
-            text += &format!("tiles {}\n", tiles.first_zoom);
+            text += &format!("tiles {} {}\n", tiles.first_zoom, tiles.format);
             if let Some((fingerprint, path)) = &tiles.base {
                 text += &format!("base {fingerprint} {path}\n");
             }

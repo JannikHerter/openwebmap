@@ -18,6 +18,10 @@ owm-living export store map.pmtiles 5.7,49.4,6.6,50.2
 
 Extracts and their daily change files: [Geofabrik](https://download.geofabrik.de).
 
+Several countries in one store: merge their extracts (`osmium merge`), and put their `.poly` files one after the other.
+`follow` can't keep that one right yet: the daily files are each country's own, and what one of them deletes can still be
+in its neighbour.
+
 ## Where is what
 
 | File | What |
@@ -25,12 +29,13 @@ Extracts and their daily change files: [Geofabrik](https://download.geofabrik.de
 | `pbf.rs`, `osc.rs` | read OSM's files |
 | `cell.rs`, `kv.rs`, `blocks.rs`, `store.rs` | the store: cells, packs of blocks, what is in a block, reading |
 | `build.rs`, `apply.rs` | a new store, and changes to one. They share only the encoding of the blocks |
+| `sorter.rs` | sorts what doesn't fit into memory, for a new store |
 | `follow.rs`, `region.rs` | follows OSM by the minute, and what of the planet's changes belongs to a region |
 | `places.rs` | which relations a tile has to look at |
 | `schema/` | which features an object becomes (Protomaps' basemap, see `LICENSE-protomaps`) |
 | `draw.rs`, `geometry.rs`, `tile.rs`, `mvt.rs` | an object's shapes, and a tile out of them |
 | `lines.rs` | joins a tile's lines, so that a road is one long line with room for its name (from Planetiler, see `LICENSE-planetiler`) |
-| `far.rs` | simplified copies for the first zooms |
+| `far.rs` | simplified copies for the first zooms, and for the close ones what would make a tile read far beyond its edges |
 | `dirty.rs`, `tiles.rs` | which tiles a change touches, and drawing them |
 | `base.rs`, `pmtiles.rs` | layers from a finished archive, and writing one |
 

@@ -14,7 +14,7 @@ use crate::far::{self, Entries};
 use crate::feature::{Feature, Geom, Parent, Shape, Source};
 use crate::geometry::{self, Path, Polygon};
 use crate::kv::Section;
-use crate::model::{Kind, Node, ObjId, Object, Relation, Way};
+use crate::model::{Kind, Node, ObjId, Object, Relation, Tags, Way};
 use crate::places::{from_entry, is_area, is_parent, reach};
 use crate::schema::{self, Context};
 use crate::store::{Store, position_in};
@@ -64,33 +64,78 @@ pub struct Reader<'a> {
     before: Option<&'a Delta>,
     /// For `before`: who was whose parent among the relations that changed.
     old_parents: HashMap<ObjId, Vec<i64>>,
-    objects: HashMap<Cell, Rc<Objects>>,
-    way_cells: HashMap<u64, Rc<Index>>,
-    parents: HashMap<u64, Rc<Index>>,
-    relations: HashMap<u64, Rc<Relations>>,
-    listings: HashMap<Cell, Rc<Listing>>,
-    far: HashMap<u64, Rc<Entries>>,
+    objects: Cache<Cell, Objects>,
+    way_cells: Cache<u64, Index>,
+    parents: Cache<u64, Index>,
+    relations: Cache<u64, Relations>,
+    listings: Cache<Cell, Listing>,
+    far: Cache<u64, Entries>,
+    apart: Cache<u64, Apart>,
 }
 
-/// More blocks than this are thrown away together, so that a long run doesn't fill the memory.
-const MOST_CELLS: usize = 256;
-const MOST_INDEXES: usize = 20_000;
+/// A block of what is kept apart: the object, its how manieth drawing it is, where, and the drawing.
+pub type Apart = Vec<(ObjId, u32, Bounds, Rc<Drawing>)>;
 
-fn cached<K: std::hash::Hash + Eq + Copy, V>(
-    cache: &mut HashMap<K, Rc<V>>,
+/// What was read, by where it was. When it is more than `most` bytes all of it is thrown away, so that a long run
+/// doesn't fill the memory: each thread that draws has several of these. (Keeping what was used last was no faster.)
+struct Cache<K, V> {
+    map: HashMap<K, Rc<V>>,
+    size: usize,
     most: usize,
-    key: K,
-    read: impl FnOnce() -> io::Result<V>,
-) -> io::Result<Rc<V>> {
-    if let Some(v) = cache.get(&key) {
-        return Ok(v.clone());
+}
+
+const MOST: usize = 128 << 20;
+/// What a tile of zoom 12 in a city lists takes up to about 160 MB (Luxembourg), and the closer tiles in it need it
+/// again.
+const MOST_LISTED: usize = 256 << 20;
+
+impl<K: std::hash::Hash + Eq + Copy, V> Cache<K, V> {
+    fn new(most: usize) -> Cache<K, V> {
+        Cache { map: HashMap::new(), size: 0, most }
     }
-    if cache.len() >= most {
-        cache.clear();
+
+    /// `size`: about how many bytes a value takes in memory.
+    fn get(
+        &mut self,
+        key: K,
+        read: impl FnOnce() -> io::Result<V>,
+        size: impl FnOnce(&V) -> usize,
+    ) -> io::Result<Rc<V>> {
+        if let Some(v) = self.map.get(&key) {
+            return Ok(v.clone());
+        }
+        let v = Rc::new(read()?);
+        let size = size(&v);
+        if self.size + size > self.most {
+            self.map.clear();
+            self.size = 0;
+        }
+        self.size += size;
+        self.map.insert(key, v.clone());
+        Ok(v)
     }
-    let v = Rc::new(read()?);
-    cache.insert(key, v.clone());
-    Ok(v)
+}
+
+fn size_of_tags(tags: &Tags) -> usize {
+    // two strings of their own, mostly short
+    tags.len() * 100
+}
+
+fn size_of_objects(o: &Objects) -> usize {
+    let nodes = o.nodes.values().map(|n| 80 + size_of_tags(&n.tags));
+    nodes.chain(o.ways.values().map(|w| 100 + size_of_tags(&w.tags) + 24 * w.nodes.len())).sum()
+}
+
+fn size_of_index(index: &Index) -> usize {
+    index.values().map(|list| 60 + 8 * list.len()).sum()
+}
+
+fn size_of_relations(relations: &Relations) -> usize {
+    relations.values().map(|r| 100 + size_of_tags(&r.tags) + 60 * r.members.len()).sum()
+}
+
+fn size_of_drawing(d: &Drawing) -> usize {
+    300 + 100 * d.feature.attrs.len() + size_of::<World>() * corners(&d.form)
 }
 
 impl<'a> Reader<'a> {
@@ -101,12 +146,13 @@ impl<'a> Reader<'a> {
             context,
             before: None,
             old_parents: HashMap::new(),
-            objects: HashMap::new(),
-            way_cells: HashMap::new(),
-            parents: HashMap::new(),
-            relations: HashMap::new(),
-            listings: HashMap::new(),
-            far: HashMap::new(),
+            objects: Cache::new(MOST),
+            way_cells: Cache::new(MOST),
+            parents: Cache::new(MOST),
+            relations: Cache::new(MOST),
+            listings: Cache::new(MOST_LISTED),
+            far: Cache::new(MOST),
+            apart: Cache::new(MOST),
         }
     }
 
@@ -125,7 +171,7 @@ impl<'a> Reader<'a> {
     }
 
     fn objects(&mut self, cell: Cell) -> io::Result<Rc<Objects>> {
-        cached(&mut self.objects, MOST_CELLS, cell, || self.store.objects(cell))
+        self.objects.get(cell, || self.store.objects(cell), size_of_objects)
     }
 
     pub fn way(&mut self, id: i64) -> io::Result<Option<Way>> {
@@ -137,7 +183,7 @@ impl<'a> Reader<'a> {
         }
         let block = (id / INDEX_IDS) as u64;
         let index =
-            cached(&mut self.way_cells, MOST_INDEXES, block, || self.store.index(Section::WayCells, block))?;
+            self.way_cells.get(block, || self.store.index(Section::WayCells, block), size_of_index)?;
         let Some(cell) = index.get(&id).and_then(|c| c.first()) else { return Ok(None) };
         Ok(self.objects(Cell(*cell))?.ways.get(&id).cloned())
     }
@@ -168,15 +214,14 @@ impl<'a> Reader<'a> {
             });
         }
         let block = (id / RELATION_IDS) as u64;
-        let relations = cached(&mut self.relations, MOST_INDEXES, block, || self.store.relations(block))?;
+        let relations = self.relations.get(block, || self.store.relations(block), size_of_relations)?;
         Ok(relations.get(&id).cloned().map(Rc::new))
     }
 
     /// The ids of the relations an object is a member of.
     pub fn parent_ids(&mut self, id: ObjId) -> io::Result<Vec<i64>> {
         let block = parents_block(id);
-        let index =
-            cached(&mut self.parents, MOST_INDEXES, block, || self.store.index(Section::Parents, block))?;
+        let index = self.parents.get(block, || self.store.index(Section::Parents, block), size_of_index)?;
         let mut ids: Vec<i64> = index.get(&id.id).into_iter().flatten().map(|id| *id as i64).collect();
         if let Some(delta) = self.before {
             ids.retain(|&id| !delta.before.contains_key(&ObjId { kind: Kind::Relation, id }));
@@ -301,7 +346,19 @@ impl<'a> Reader<'a> {
     }
 
     pub fn far(&mut self, block: u64) -> io::Result<Rc<Entries>> {
-        cached(&mut self.far, MOST_CELLS, block, || far::read(self.store, block))
+        self.far.get(
+            block,
+            || far::read(self.store, block),
+            |entries| entries.values().map(|d| size_of_drawing(d)).sum(),
+        )
+    }
+
+    pub fn apart(&mut self, block: u64) -> io::Result<Rc<Apart>> {
+        let read = || -> io::Result<Apart> {
+            let entries = far::read(self.store, block)?;
+            Ok(entries.into_iter().filter_map(|((id, n), d)| Some((id, n, bounds(&d.form)?, d))).collect())
+        };
+        self.apart.get(block, read, |list| list.iter().map(|a| size_of_drawing(&a.3)).sum())
     }
 
     /// The cells that can have something in a box. Only for the store as it is now.
@@ -317,7 +374,7 @@ impl<'a> Reader<'a> {
 
     /// What a cell has for the map. Only for the store as it is now.
     pub fn listing(&mut self, cell: Cell) -> io::Result<Rc<Listing>> {
-        if let Some(listing) = self.listings.get(&cell) {
+        if let Some(listing) = self.listings.map.get(&cell) {
             return Ok(listing.clone());
         }
         let objects = self.objects(cell)?;
@@ -366,12 +423,9 @@ impl<'a> Reader<'a> {
                 });
             }
         }
-        if self.listings.len() >= MOST_CELLS {
-            self.listings.clear();
-        }
-        let listing = Rc::new(Listing { items, objects, parents });
-        self.listings.insert(cell, listing.clone());
-        Ok(listing)
+        // with room for the drawings, which come later
+        let size = |l: &Listing| 4 * size_of_objects(&l.objects);
+        self.listings.get(cell, || Ok(Listing { items, objects, parents }), size)
     }
 
     pub fn item_drawings(&mut self, listing: &Listing, item: &Item) -> io::Result<Rc<Vec<Drawing>>> {
@@ -412,6 +466,14 @@ pub fn bounds(form: &Form) -> Option<Bounds> {
         Form::Point(at) => Some(Bounds { min: *at, max: *at }),
         Form::Line(line) => geometry::bounds(line),
         Form::Area(area) => area.iter().filter_map(|p| geometry::bounds(&p.outer)).reduce(Bounds::with),
+    }
+}
+
+pub fn corners(form: &Form) -> usize {
+    match form {
+        Form::Point(_) => 1,
+        Form::Line(line) => line.len(),
+        Form::Area(area) => area.iter().flat_map(Polygon::rings).map(Vec::len).sum(),
     }
 }
 

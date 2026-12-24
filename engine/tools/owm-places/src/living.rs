@@ -1068,9 +1068,14 @@ mod tests {
                         changes.push(Change::Set(object));
                     }
                 }
-                let delta = apply(&mut store, changes).unwrap();
-                places::update(&mut store, &delta).unwrap();
-                update(&mut store, &delta, &settings).unwrap();
+                // a long list comes in parts (`follow::take_with`), and what they need of each other isn't there yet
+                while !changes.is_empty() {
+                    let rest = changes.split_off(1 + random.below(changes.len() as u64) as usize);
+                    let delta = apply(&mut store, std::mem::replace(&mut changes, rest)).unwrap();
+                    places::update(&mut store, &delta).unwrap();
+                    update(&mut store, &delta, &settings).unwrap();
+                    store.kv.relieve(random.below(20_000) as usize).unwrap();
+                }
                 store.kv.commit().unwrap();
 
                 let read = |wanted: &[Kind], each: &mut dyn FnMut(Osm)| {
@@ -1078,7 +1083,7 @@ mod tests {
                     Ok(Header::default())
                 };
                 let _ = std::fs::remove_dir_all(&clean);
-                let mut fresh = Store { kv: build_from(read, &clean, 1).unwrap() };
+                let mut fresh = Store { kv: build_from(read, &clean, 1 << 20).unwrap() };
                 places::build(&mut fresh).unwrap();
                 build(&mut fresh, &settings).unwrap();
                 let difference = compare(&store, &fresh).unwrap();
