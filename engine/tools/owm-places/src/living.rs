@@ -41,7 +41,7 @@ use crate::postcodes::{Key, Sum, stated};
 const PIECE: u8 = 12;
 /// Another number whenever this program or the rules write other records for the same data: a store with older ones
 /// has to be built again, not updated.
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 3;
 /// More blocks than this are forgotten together.
 const MOST: usize = 400;
 
