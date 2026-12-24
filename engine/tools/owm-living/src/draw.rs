@@ -85,7 +85,8 @@ struct Cache<K, V> {
 }
 
 const MOST: usize = 128 << 20;
-/// A tile of zoom 12 in a city lists over 25 cells of about 24 MB, and the closer tiles in it need them again.
+/// What a tile of zoom 12 in a city lists takes up to about 160 MB (Luxembourg), and the closer tiles in it need it
+/// again.
 const MOST_LISTED: usize = 256 << 20;
 
 impl<K: std::hash::Hash + Eq + Copy, V> Cache<K, V> {
