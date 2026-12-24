@@ -443,21 +443,29 @@ downloaded daily, and the import's report calls for a look when most of its trip
   Not proven yet: Eurostar's delays. MOTIS found the train for all 397 updates of the trains taken from its file, but only one train had
   new times at that moment, and it wasn't among those checked. The other updates cancelled trains or stops, or had no data.
 
-**What France costs the searches of today's countries** (240 searches, 60 of them near the French border, days
-from 27 December to 5 January; two servers on one GitHub runner asked in turns, each with 2 GB and 3 processors; 2026-12-24).
-"Faster search" is the MOTIS build with the changes for all of Europe. Compare within a row only, each ran on another runner:
+**What France costs the searches of today's countries** (2026-12-24: 240 searches, 60 of them near the French border, on days
+from 27 December to 5 January; two servers on one GitHub runner asked in turns, each with 2 GB and 3 processors; the file
+cache emptied before the start, all realtime feeds applied every minute). Compare within a row only, each ran on another
+runner. "Before" is the MOTIS until 23 December, "faster" the one with the changes for all of Europe.
 
-| | Processor time, city / mid / long / near | Long trips, slowest 20th | Four clients, median / slowest 20th | Over 3 s, four clients | Memory, peak |
+| | Processor time, city / mid / long / near | One client, slowest 20th of long trips | Four clients, median / slowest 20th / slowest | Over 3 s, four clients | Read from disk |
 |---|---|---|---|---|---|
-| Today's MOTIS, without → with France (before the rule for whose copy stays) | ×1.29 / 1.21 / 1.19 / 1.21 | 2.6 → 3.2 s | 1.0 / 3.9 → 1.2 / 4.9 s | 33 → 44 | 1,031 → 1,346 MiB |
-| The faster search, without → with France | ×1.18 / 1.11 / 1.13 / 1.10 | 2.5 → 2.7 s | 0.4 / 2.9 → 0.5 / 3.3 s | 11 → 14 | 395 → 516 MiB |
-| **Today's MOTIS without France → the faster search with it** | ×0.54 / 0.46 / 0.71 / 0.49 | 2.5 → 2.5 s | 0.9 / 3.6 → 0.4 / 2.9 s | 24 → 11 | 1,056 → 522 MiB |
+| Faster MOTIS, without → with France | ×1.23 / 1.19 / 1.21 / 1.24 | 2.8 → 3.3 s | 0.5 / 3.3 / 8.3 → 0.6 / 4.2 / 9.8 s | 21 → 24 | 1.1 → 1.6 GB |
+| **Before, without France → faster, with France** | ×0.67 / 0.52 / 0.81 / 0.62 | 2.6 → 2.9 s | 1.0 / 4.0 / 6.6 → 0.5 / 3.5 / 8.4 s | 35 → 19 | 1.8 → 1.5 GB |
 
-So France comes with the faster search or after it, not before. The slowest single search gets slower, with four clients
-from 5.8 to 7.4 s in the last row (on other runners up to 10 s): Purmerend to Laterns, from a Dutch to an Austrian village.
-Seven of the 240 searches cost over 10 % more processor time than today, up to 1.9 times and 0.9 s. The answers: 206 the same, 28 with a better or an additional
-trip, 5 with another name for a stop or line, and one where earlier trips push a later one off the first list. Of 1,335 trips in
-the first lists 27 are pushed off in that way: paging on finds all of them. No errors, never out of memory. Not measured yet: with the French realtime addresses.
+So France makes every search about a fifth more expensive, and with the faster MOTIS most are still cheaper than before.
+The slowest get slower: Purmerend to Laterns, from a Dutch to an Austrian village, takes 8.4 instead of 6.6 s with four
+clients. 20 of the 240 searches cost over 10 % (and 50 ms) more than before, up to 2.1 times. The answers: 206 the same,
+28 with a better or an additional trip, 5 with another name for a stop or line, and one where earlier trips push a later
+one off the first list. Of 1,335 trips in the first lists 27 are pushed off in that way: paging on finds all of them.
+
+**Searches within France, and memory.** The same with 180 searches within France between the others, from a station to a
+place 2–8 km, 50–150 km and over 300 km away. The slowest took 3.2 s alone and 6.9 s with four clients (near Montpellier to
+a village in Aisne); the long ones 0.85 s in the median and 2.1 s for the slowest 20th, alone. Right after the start one took 9.3 s.
+Everything France's MOTIS touched was 1.6 GB of file and 0.3 GB of its own, up to 0.7 GB with four clients. So **2 GB just
+do**: it read 44 MiB a second time in the whole run, less than the MOTIS before, without France, did (121 MiB). At 3 GB nothing was read
+twice, and no search was measurably faster. Another large country needs more than 2 GB, or it reads from disk all the time.
+No errors, never out of memory.
 
 **What changes for today's countries at the border** (2026-12-24, today's timetable and the one with France side by side):
 
