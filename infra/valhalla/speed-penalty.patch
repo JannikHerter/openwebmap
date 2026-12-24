@@ -14,3 +14,16 @@ index 729513d..400887c 100644
  constexpr ranged_default_t<float> kSpeedPenaltyFactorRange{0.0f, kDefaultSpeedPenaltyFactor, 1.0f};
  
  constexpr ranged_default_t<uint32_t> kFixedSpeedRange{0, baldr::kDisableFixedSpeed,
+diff --git a/src/sif/motorscootercost.cc b/src/sif/motorscootercost.cc
+index 8732339..f5b7ee9 100644
+--- a/src/sif/motorscootercost.cc
++++ b/src/sif/motorscootercost.cc
+@@ -132,6 +132,8 @@ BaseCostingOptionsConfig GetBaseCostOptsConfig() {
+   BaseCostingOptionsConfig cfg{};
+   // override defaults
+   cfg.dest_only_penalty_.def = kDefaultDestinationOnlyPenalty;
++  // OpenWebMap: as before. A moped at 45 km/h is better off on slower roads.
++  cfg.speed_penalty_factor_.def = 0.05f;
+   cfg.disable_toll_booth_ = true;
+   cfg.disable_rail_ferry_ = true;
+   return cfg;

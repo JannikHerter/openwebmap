@@ -229,10 +229,12 @@ class RoutingHttp(
      * Valhalla makes every road faster than `top_speed` dearer: an eco car (100 km/h) would leave
      * the motorway for hours of country roads. The server's router has that off by default
      * (infra/valhalla/speed-penalty.patch), the phone's is Valhalla's own build and has to be told.
+     * On both, mopeds keep the penalty: at 45 km/h they are better off on slower roads.
      */
     private fun withoutSpeedPenalty(body: String): String {
         val request = top(body) ?: return body
-        val costing = (request["costing"] as? JsonPrimitive)?.contentOrNull?.takeIf { it in MOTOR_COSTINGS } ?: return body
+        val costing = (request["costing"] as? JsonPrimitive)?.contentOrNull ?: return body
+        if (costing == "motor_scooter" || costing !in MOTOR_COSTINGS) return body
         val all = (request["costing_options"] as? JsonObject).orEmpty()
         val own = (all[costing] as? JsonObject).orEmpty() + ("speed_penalty_factor" to JsonPrimitive(0))
         return JsonObject(request + ("costing_options" to JsonObject(all + (costing to JsonObject(own))))).toString()
