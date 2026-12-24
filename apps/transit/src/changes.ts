@@ -39,9 +39,8 @@ const ms = (iso: string) => Date.parse(iso);
 const MAX_CHANGES = 12;
 /** A change that fails less often than this isn't looked at: each search costs the server. */
 const MIN_CHANCE = 0.03;
-/** Minutes after the trip's own arrival in which a way on is looked for first, and then. */
+/** Minutes after the trip's own arrival in which a way on is looked for first. */
 const FIRST_LOOK_MIN = 120;
-const DAY_MIN = 1440;
 /** To another platform after missing a train; the search starts everywhere in the station. */
 const OTHER_PLATFORM_S = 120;
 /** What a lost connection counts at most, also with no way on at all. */
@@ -167,8 +166,8 @@ export async function findWaysOn(
     if (missed.has(key)) continue;
     if (chanceOf(change) >= MIN_CHANCE && missed.size < MAX_CHANGES) missed.set(key, change);
   }
-  /** The changes without a way on that arrives at most `later` minutes after the trip itself. */
-  const without = async (changes: Array<[string, Change]>, later: number) => {
+  /** The changes without a way on (that arrives at most `later` minutes after the trip itself). */
+  const without = async (changes: Array<[string, Change]>, later?: number) => {
     if (!changes.length || signal.aborted) return [];
     const departures = changes.map(([, change]) => departureAfter(change, later));
     const found = await search(queryOn(query, changes[0]?.[1].onward), departures);
@@ -179,9 +178,9 @@ export async function findWaysOn(
     });
   };
   const look = async () => {
-    // there almost always is one that isn't much later: far less work than the whole day
+    // there almost always is one that isn't much later: far less work than without a limit
     const late = await without([...missed], FIRST_LOOK_MIN);
-    for (const [key] of await without(late, DAY_MIN)) ways.set(key, null);
+    for (const [key] of await without(late)) ways.set(key, null);
   };
   const ended = new Promise<void>((resolve) => {
     if (signal.aborted) resolve();
@@ -207,11 +206,12 @@ function queryOn(query: URLSearchParams, onward: MotisLeg | undefined): URLSearc
   return q;
 }
 
-function departureAfter(change: Change, later: number): Departure {
+function departureAfter(change: Change, later: number | undefined): Departure {
   const left = ms(change.onward.startTime) + MIN;
   return {
     time: new Date(left).toISOString(),
-    maxTravelTime: Math.ceil((ms(change.end) - left) / MIN) + later,
+    maxTravelTime:
+      later === undefined ? undefined : Math.ceil((ms(change.end) - left) / MIN) + later,
     fromOffsets: stationOffsets(change),
   };
 }

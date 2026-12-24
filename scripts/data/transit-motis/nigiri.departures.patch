@@ -1,9 +1,9 @@
 diff --git a/include/nigiri/routing/raptor/search_departures.h b/include/nigiri/routing/raptor/search_departures.h
 new file mode 100644
-index 0000000..a744550
+index 0000000..3d3b5e8
 --- /dev/null
 +++ b/include/nigiri/routing/raptor/search_departures.h
-@@ -0,0 +1,50 @@
+@@ -0,0 +1,51 @@
 +#pragma once
 +
 +#include <chrono>
@@ -35,6 +35,7 @@ index 0000000..a744550
 +  // One for each departure, in the same order. Fewer if the time was up.
 +  std::vector<pareto_set<journey>> journeys_;
 +  std::map<std::string, std::uint64_t> stats_;
++  std::chrono::milliseconds execute_time_{0LL};
 +};
 +
 +// Several departures to the same destination, each from its own stops at its
@@ -56,10 +57,10 @@ index 0000000..a744550
 +}  // namespace nigiri::routing
 diff --git a/src/routing/raptor/search_departures.cc b/src/routing/raptor/search_departures.cc
 new file mode 100644
-index 0000000..bbea88f
+index 0000000..915b750
 --- /dev/null
 +++ b/src/routing/raptor/search_departures.cc
-@@ -0,0 +1,158 @@
+@@ -0,0 +1,156 @@
 +#include "nigiri/routing/raptor/search_departures.h"
 +
 +#include <algorithm>
@@ -191,9 +192,7 @@ index 0000000..bbea88f
 +  }
 +
 +  result.stats_ = algo.get_stats().to_map();
-+  result.stats_.emplace("n_execute_fwd", result.journeys_.size());
-+  result.stats_.emplace("execute_time",
-+                        static_cast<std::uint64_t>(elapsed().count()));
++  result.execute_time_ = elapsed();
 +  return result;
 +}
 +

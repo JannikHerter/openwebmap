@@ -1,6 +1,7 @@
 import { stat } from "node:fs/promises";
 import { get as httpGet, request as httpRequest } from "node:http";
 import { get as httpsGet, request as httpsRequest } from "node:https";
+import { setTimeout as delay } from "node:timers/promises";
 import type { StopTime } from "./departures.ts";
 import { boxAround, distanceM, type LatLon } from "./geo.ts";
 
@@ -137,11 +138,14 @@ export interface PlanOffset {
   mode: "WALK" | "BIKE" | "CAR";
 }
 
+/** What is left of a time limit for MOTIS' answer to get here, once its search is over. */
+const ANSWER_MS = 300;
+
 /** One of several departures to the same destination (Motis.departures). */
 export interface Departure {
   time: string;
-  /** Minutes. */
-  maxTravelTime: number;
+  /** Minutes. Without: MOTIS' longest, five days. */
+  maxTravelTime?: number | undefined;
   fromOffsets: PlanOffset[];
 }
 
@@ -160,7 +164,7 @@ export class MotisError extends Error {
  * fetch with node:http, for MOTIS: undici's (Node 24) fails an assertion that ends the process when
  * a large answer is ended by closing the connection, as MOTIS' are (no Content-Length).
  */
-const httpFetch = ((url: string, init: RequestInit = {}) =>
+export const httpFetch = ((url: string, init: RequestInit = {}) =>
   new Promise<Response>((resolve, reject) => {
     const { method = "GET", headers, body, signal } = init;
     const request = url.startsWith("https:") ? httpsRequest : httpRequest;
@@ -368,14 +372,19 @@ export class Motis {
     const one = (d: Departure) => {
       const q = new URLSearchParams(query);
       q.set("time", d.time);
-      q.set("maxTravelTime", String(d.maxTravelTime));
+      if (d.maxTravelTime === undefined) q.delete("maxTravelTime");
+      else q.set("maxTravelTime", String(d.maxTravelTime));
       return q;
     };
     const out = new Array<MotisItinerary[] | undefined>(departures.length).fill(undefined);
+    // (MOTIS takes whole seconds, and not zero)
+    const timeout = Math.floor((limitMs - ANSWER_MS) / 1000);
+    if (timeout < 1) return out;
+    const began = Date.now();
     if (this.takesDepartures) {
       // (the first one also as MOTIS' own parameters, for a build that knows only these)
       const q = one(first);
-      q.set("timeout", String(Math.max(1, Math.floor(limitMs / 1000))));
+      q.set("timeout", String(timeout));
       const body = { fromOffsets: first.fromOffsets, toOffsets, departures };
       const { itineraries, debugOutput } = await this.postPlan(q, body, signal);
       const done = (debugOutput as { n_departures?: number } | undefined)?.n_departures;
@@ -395,8 +404,13 @@ export class Motis {
         if (found) out[i + skipped] = found.itineraries;
       }
     };
-    await Promise.all(Array.from({ length: 4 }, worker));
-    return out;
+    const all = Promise.all(Array.from({ length: 4 }, worker));
+    // what is there by then counts
+    const late = delay(Math.max(0, began + limitMs - ANSWER_MS - Date.now()), undefined, {
+      ref: false,
+    });
+    await Promise.race([all, late]);
+    return [...out];
   }
 
   /** POST /api/v6/plan: the query string as for GET, the offsets in the body. */

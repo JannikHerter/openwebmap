@@ -4,7 +4,7 @@
 
 import type { IfMissed } from "../src/changes.ts";
 import { config } from "../src/config.ts";
-import { Motis, type MotisItinerary } from "../src/motis.ts";
+import { httpFetch, Motis, type MotisItinerary } from "../src/motis.ts";
 import { type PlanDeps, plan } from "../src/plan.ts";
 import { Valhalla } from "../src/valhalla.ts";
 
@@ -36,16 +36,17 @@ const [time = new Date().toISOString(), arriveBy = "false", regional] = process.
 // (as the apps' "Local and regional transport only": REGIONAL_MODES in apps/web's motis.ts)
 const REGIONAL =
   "TRAM,SUBWAY,METRO,FERRY,BUS,REGIONAL_FAST_RAIL,REGIONAL_RAIL,SUBURBAN,FUNICULAR,AERIAL_LIFT,CABLE_CAR,OTHER";
-const motis = new Motis(config.motisUrl);
 let searches = 0;
-const ask = motis.plan.bind(motis);
 let cpu = 0;
-motis.plan = async (...a) => {
-  searches++;
-  const res = await ask(...a);
-  cpu += Number((res.debugOutput as { execute_time?: number } | undefined)?.execute_time ?? 0);
+const motis = new Motis(config.motisUrl, async (...a) => {
+  const res = await httpFetch(...a);
+  const plan = (await res.clone().json()) as {
+    debugOutput?: { n_departures?: number; execute_time?: number };
+  };
+  searches += plan.debugOutput?.n_departures ?? 1;
+  cpu += plan.debugOutput?.execute_time ?? 0;
   return res;
-};
+});
 const deps: PlanDeps = {
   motis,
   valhalla: new Valhalla({ baseUrl: config.valhallaUrl, walkSpeed: 1.2, bikeSpeed: 4.2 }),

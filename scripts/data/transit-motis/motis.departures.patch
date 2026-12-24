@@ -62,7 +62,7 @@ index 11c039d..336a3cf 100644
            type: string
            description: |
 diff --git a/src/endpoints/routing.cc b/src/endpoints/routing.cc
-index d932f4f..d7b3566 100644
+index d932f4f..5cb9b6d 100644
 --- a/src/endpoints/routing.cc
 +++ b/src/endpoints/routing.cc
 @@ -17,6 +17,7 @@
@@ -95,7 +95,7 @@ index d932f4f..d7b3566 100644
      auto r = n::routing::routing_result{};
      auto algorithm = query.algorithm_;
      auto search_state = n::routing::search_state{};
-@@ -1194,6 +1203,53 @@ api::plan_response routing::route(api::plan_params const& query,
+@@ -1194,6 +1203,55 @@ api::plan_response routing::route(api::plan_params const& query,
          query.timetableView_ &&
          query.arriveBy_ != start_time.extend_interval_later_;
      while (true) {
@@ -143,13 +143,15 @@ index d932f4f..d7b3566 100644
 +        r.journeys_ = &search_state.results_;
 +        r.algo_stats_ = std::move(found.stats_);
 +        r.algo_stats_.emplace("n_departures", found.journeys_.size());
++        r.search_stats_.execute_time_ = found.execute_time_;
++        r.search_stats_.n_execute_fwd_ = found.journeys_.size();
 +        break;
 +      }
 +
  #if defined(NIGIRI_CUDA)
        if (algorithm != api::algorithmEnum::TB && gpu_supported &&
            run_on_gpu(/*use_pong=*/pong_applicable &&
-@@ -1260,7 +1316,7 @@ api::plan_response routing::route(api::plan_params const& query,
+@@ -1260,7 +1318,7 @@ api::plan_response routing::route(api::plan_params const& query,
  
      auto journeys = r.journeys_->els_;
      auto search_interval = r.interval_;
@@ -158,7 +160,7 @@ index d932f4f..d7b3566 100644
        search_interval = shrink(start_time.extend_interval_earlier_,
                                 static_cast<std::size_t>(*query.maxItineraries_),
                                 r.interval_, journeys);
-@@ -1299,6 +1355,9 @@ api::plan_response routing::route(api::plan_params const& query,
+@@ -1299,6 +1357,9 @@ api::plan_response routing::route(api::plan_params const& query,
                    : alternatives_context{},
                &fares_time, one_to_many_view{&otm_searches});
          });
@@ -169,7 +171,7 @@ index d932f4f..d7b3566 100644
      return {
          .debugOutput_ =
 diff --git a/test/routing_test.cc b/test/routing_test.cc
-index 6a981c5..d2d6d4c 100644
+index 6a981c5..4eb0120 100644
 --- a/test/routing_test.cc
 +++ b/test/routing_test.cc
 @@ -14,6 +14,7 @@
@@ -180,7 +182,7 @@ index 6a981c5..d2d6d4c 100644
  #include "nigiri/rt/gtfsrt_update.h"
  
  #include "net/not_found_exception.h"
-@@ -521,6 +522,53 @@ TEST(motis, routing_post_client_offsets) {
+@@ -521,6 +522,54 @@ TEST(motis, routing_post_client_offsets) {
      }));
    }
  
@@ -217,6 +219,7 @@ index 6a981c5..d2d6d4c 100644
 +                          .fromOffsets_ = from(21)}}}});
 +    auto res = post(url, several);
 +    EXPECT_EQ(2U, res.debugOutput_.at("n_departures"));
++    EXPECT_EQ(2U, res.debugOutput_.at("n_execute_fwd"));
 +    ASSERT_EQ(one.itineraries_.size(), res.itineraries_.size());
 +    for (auto i = 0U; i != res.itineraries_.size(); ++i) {
 +      EXPECT_EQ(1, res.itineraries_[i].departure_);
