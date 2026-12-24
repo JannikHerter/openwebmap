@@ -2,11 +2,12 @@
 //! nothing. Random edits, of the kinds that are hard: nodes shared by ways, moved, untagged, deleted while a
 //! way still has them, ways that come before their nodes, relations of relations.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use owm_living::apply::apply;
 use owm_living::build::build_from;
+use owm_living::cell::World;
 use owm_living::draw::MAX_ZOOM;
 use owm_living::far;
 use owm_living::kv::{Key, Section};
@@ -186,6 +187,9 @@ fn dir(name: String) -> PathBuf {
 /// All of them.
 const MIN_ZOOM: u8 = 0;
 
+/// So little memory that a build puts everything into files that it can.
+const LITTLE: usize = 1 << 12;
+
 /// A store of `state`, built from nothing.
 fn rebuilt(state: &BTreeMap<ObjId, Object>, name: String, map: bool) -> Store {
     let read = |wanted: &[Kind], each: &mut dyn FnMut(Object)| {
@@ -193,11 +197,11 @@ fn rebuilt(state: &BTreeMap<ObjId, Object>, name: String, map: bool) -> Store {
         Ok(Header::default())
     };
     let dir = dir(name);
-    let mut store = Store { kv: build_from(read, &dir, 3).unwrap() };
+    let mut store = Store { kv: build_from(read, &dir, LITTLE).unwrap() };
     places::build(&mut store).unwrap();
     if map {
-        far::build(&mut store, tiles::context()).unwrap();
-        tiles::build(&mut store, None, MIN_ZOOM..=MAX_ZOOM).unwrap();
+        far::build(&mut store, tiles::context(), LITTLE).unwrap();
+        tiles::build(&mut store, None, MIN_ZOOM..=MAX_ZOOM, LITTLE).unwrap();
     }
     store
 }
@@ -226,11 +230,20 @@ fn compare_histories(seeds: std::ops::Range<u64>, map: bool) {
                     changes.push(Change::Set(object));
                 }
             }
-            let mut take = |store: &mut Store| {
-                let delta = apply(store, changes.clone()).unwrap();
-                places::update(store, &delta).unwrap();
+            // in parts, as `follow::take` takes a long list
+            let part = 1 + random.below(20) as usize;
+            let mut take = |store: &mut Store, memory: usize| {
+                let mut touched = BTreeSet::new();
+                for part in changes.chunks(part) {
+                    let delta = apply(store, part.to_vec()).unwrap();
+                    places::update(store, &delta).unwrap();
+                    if map {
+                        touched.append(&mut tiles::touched(store, &delta).unwrap());
+                    }
+                    store.kv.relieve(memory).unwrap();
+                }
                 if map {
-                    let result = tiles::update(store, None, &delta, MIN_ZOOM).unwrap();
+                    let result = tiles::update(store, None, touched, MIN_ZOOM, memory).unwrap();
                     drawn += result.tiles;
                     changed += result.changed;
                 }
@@ -238,15 +251,15 @@ fn compare_histories(seeds: std::ops::Range<u64>, map: bool) {
             if !map {
                 // it stops before the commit: nothing of it is there, and it can be taken again
                 let was = store.kv.keys();
-                take(&mut store);
+                take(&mut store, LITTLE);
                 store = Store::open(&at).unwrap();
                 assert!(store.kv.keys() == was, "seed {seed}, step {step}: half a change is there");
             }
-            take(&mut store);
+            take(&mut store, if step % 2 == 0 { LITTLE } else { usize::MAX });
             store.kv.commit().unwrap();
             if !map {
                 // the same changes a second time are none
-                take(&mut store);
+                take(&mut store, usize::MAX);
                 let written = store.kv.commit().unwrap().0;
                 assert_eq!(written, 0, "seed {seed}, step {step}: taken twice");
             }
@@ -285,7 +298,8 @@ fn compare_states(name: &str, old: &[Object], new: &[Object]) {
     for objects in [old, new] {
         let delta = apply(&mut store, objects.iter().cloned().map(Change::Set).collect()).unwrap();
         places::update(&mut store, &delta).unwrap();
-        tiles::update(&mut store, None, &delta, MIN_ZOOM).unwrap();
+        let touched = tiles::touched(&mut store, &delta).unwrap();
+        tiles::update(&mut store, None, touched, MIN_ZOOM, usize::MAX).unwrap();
         store.kv.commit().unwrap();
     }
     let state = old.iter().chain(new).map(|o| (o.id(), o.clone())).collect();
@@ -420,6 +434,33 @@ fn a_tile_in_the_middle_of_a_change_has_none_of_its_edges() {
     compare_states("planted", &old, &[way(1, FOREST, &[1, 2, 3, 4, 1])]);
     old.push(way(1, FOREST, &[1, 2, 3, 4, 1]));
     compare_states("felled", &old, &[way(1, FOREST, &[1, 2, 5, 4, 1])]);
+}
+
+/// A rebuild reads as far as an update does, so comparing the two doesn't show if both stop too early.
+#[test]
+fn a_tile_has_the_names_from_beyond_its_edge() {
+    // tile 16,940 of zoom 15 starts here, and a pixel is 429 of OSM's units there
+    let (edge, lat) = (83_984, 5_000);
+    let (cafe, lake) = (edge - 6 * 429, edge - 100 * 429);
+    let inside = World::from(Pos { lon: 61_000_000 + edge + 100, lat: 496_000_000 + lat });
+    let tile = TileId { z: 15, x: inside.x >> 17, y: inside.y >> 17 };
+    assert_eq!(tile.x, 16_940);
+    let mut named = node(1, cafe, lat);
+    if let Object::Node(n) = &mut named {
+        n.tags = tags(&[("amenity", "cafe"), ("name", "Six pixels away")]);
+    }
+    let mut objects = vec![named];
+    objects.extend(
+        [(2, 0, 0), (3, 4_000, 0), (4, 4_000, 4_000), (5, 0, 4_000)]
+            .map(|(id, x, y)| node(id, lake + x, lat + y)),
+    );
+    objects.push(way(1, &[("natural", "water"), ("name", "A hundred away")], &[2, 3, 4, 5, 2]));
+    let state = objects.into_iter().map(|o| (o.id(), o)).collect();
+    let store = rebuilt(&state, "names".into(), true);
+    let data = tiles::read(&store, tile).unwrap().unwrap_or_default();
+    for name in ["Six pixels away", "A hundred away"] {
+        assert!(data.windows(name.len()).any(|w| w == name.as_bytes()), "{name} is missing");
+    }
 }
 
 #[test]

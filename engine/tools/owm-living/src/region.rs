@@ -16,34 +16,44 @@ use crate::model::{Kind, ObjId, Object, Pos};
 use crate::osc::Change;
 use crate::store::{Store, position_in};
 
-/// Rings, inside by the even-odd rule: a hole is a ring in a ring.
-pub struct Region(Vec<Vec<Pos>>);
+type Rings = Vec<Vec<Pos>>;
+
+/// One or several outlines, which can overlap. Each is rings, inside by the even-odd rule: a hole is a ring in a ring.
+pub struct Region(Vec<Rings>);
 
 impl Region {
-    /// Osmosis' polygon format, as Geofabrik publishes it (`luxembourg.poly`).
+    /// Osmosis' polygon format, as Geofabrik publishes it (`luxembourg.poly`). For several countries their files one
+    /// after the other.
     pub fn parse(text: &str) -> io::Result<Region> {
         let wrong = |line: &str| {
             io::Error::new(io::ErrorKind::InvalidData, format!("not a region's polygon: {line:?}"))
         };
-        let (mut rings, mut ring) = (Vec::new(), None);
-        // the first line is a name
-        for line in text.lines().skip(1).map(str::trim).filter(|l| !l.is_empty()) {
-            match (&mut ring, line) {
-                (None, "END") => break,
-                (None, _) => ring = Some(Vec::new()),
-                (Some(_), "END") => rings.extend(ring.take()),
-                (Some(ring), _) => {
+        let mut lines = text.lines().map(str::trim).filter(|l| !l.is_empty());
+        let mut outlines = Vec::new();
+        // the first line of each is a name
+        while lines.next().is_some() {
+            let mut rings = Vec::new();
+            // a ring starts with a name too
+            while lines.next().ok_or_else(|| wrong("it doesn't end"))? != "END" {
+                let mut ring = Vec::new();
+                loop {
+                    let line = lines.next().ok_or_else(|| wrong("it doesn't end"))?;
+                    if line == "END" {
+                        break;
+                    }
                     let numbers: Vec<f64> = line.split_whitespace().filter_map(|n| n.parse().ok()).collect();
                     let [lon, lat] = numbers[..] else { return Err(wrong(line)) };
                     let at = |degrees: f64| (degrees * 1e7).round() as i32;
                     ring.push(Pos { lon: at(lon), lat: at(lat) });
                 }
+                rings.push(ring);
             }
+            outlines.push(rings);
         }
-        if ring.is_some() || rings.is_empty() {
-            return Err(wrong("it doesn't end"));
+        if outlines.iter().flatten().next().is_none() {
+            return Err(wrong("it has no ring"));
         }
-        Ok(Region(rings))
+        Ok(Region(outlines))
     }
 
     pub fn has(&self, p: Pos) -> bool {
@@ -56,10 +66,17 @@ impl Region {
                 && (wide(p.lon) - wide(a.lon)) * (wide(b.lat) - wide(a.lat))
                     < (wide(p.lat) - wide(a.lat)) * (wide(b.lon) - wide(a.lon))
         };
-        let edges = self.0.iter().flat_map(|ring| ring.iter().zip(ring.iter().cycle().skip(1)));
-        edges.fold(false, |inside, (a, b)| inside ^ crosses(*a, *b))
+        self.0.iter().any(|rings| {
+            let edges = rings.iter().flat_map(|ring| ring.iter().zip(ring.iter().cycle().skip(1)));
+            edges.fold(false, |inside, (a, b)| inside ^ crosses(*a, *b))
+        })
     }
 }
+
+/// So many blocks of the store are kept decoded, of the indexes and of the objects. An hour of Germany reads up to
+/// 19,000 of the indexes' blocks, a day ten times as many.
+const MOST_INDEXES: usize = 20_000;
+const MOST_CELLS: usize = 2_000;
 
 /// What several change files, one after the other, mean for a region's store. It gives the same as a store that
 /// takes them one by one.
@@ -68,6 +85,7 @@ pub struct Picked<'a> {
     region: &'a Region,
     /// Of each object the last change.
     changes: BTreeMap<ObjId, Change>,
+    /// Read from the store, which stays as it is: they can go at any time.
     indexes: HashMap<(Section, u64), Index>,
     cells: HashMap<u64, Objects>,
 }
@@ -172,6 +190,9 @@ impl<'a> Picked<'a> {
         }
         for cell in self.list(Section::NodeCells, node)? {
             if !self.cells.contains_key(&cell) {
+                if self.cells.len() >= MOST_CELLS {
+                    self.cells.clear();
+                }
                 self.cells.insert(cell, self.store.objects(crate::cell::Cell(cell))?);
             }
             let objects = &self.cells[&cell];
@@ -186,6 +207,9 @@ impl<'a> Picked<'a> {
     fn list(&mut self, section: Section, id: i64) -> io::Result<Vec<u64>> {
         let block = (section, (id / INDEX_IDS) as u64);
         if !self.indexes.contains_key(&block) {
+            if self.indexes.len() >= MOST_INDEXES {
+                self.indexes.clear();
+            }
             self.indexes.insert(block, self.store.index(section, block.1)?);
         }
         Ok(self.indexes[&block].get(&id).cloned().unwrap_or_default())
@@ -204,6 +228,13 @@ mod tests {
         let has = |lon: f64, lat: f64| region.has(Pos { lon: (lon * 1e7) as i32, lat: (lat * 1e7) as i32 });
         assert!(has(1.0, 1.0) && has(3.9, 5.0) && has(6.1, 5.0) && has(9.9, 9.9));
         assert!(!has(5.0, 5.0) && !has(-0.1, 5.0) && !has(10.1, 5.0) && !has(5.0, 10.1));
+        // with a neighbour that overlaps it
+        let both = text.to_owned() + "y\n1\n 9 0\n 20 0\n 20 10\n 9 10\nEND\nEND\n";
+        let region = Region::parse(&both).unwrap();
+        let has = |lon: i32, lat: i32| region.has(Pos { lon: lon * 1_000_000, lat: lat * 1_000_000 });
+        assert!(has(10, 10) && has(95, 50) && has(150, 50));
+        assert!(!has(50, 50) && !has(201, 50));
+        assert!(Region::parse(&both[..both.len() - 4]).is_err());
         assert!(Region::parse("x\n1\n 0 0\n 1 1\n").is_err());
         assert!(Region::parse("<html>").is_err());
     }

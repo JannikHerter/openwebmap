@@ -61,7 +61,7 @@ fn numbered(url: &str, sequence: u64, ending: &str) -> String {
 #[derive(Default, Debug)]
 pub struct Taken {
     pub changes: usize,
-    /// Objects that aren't what they were.
+    /// Objects that aren't what they were (one can count again in the next part of a long list).
     pub objects: usize,
     pub tiles_drawn: usize,
     pub tiles_changed: usize,
@@ -77,6 +77,13 @@ impl std::fmt::Display for Taken {
     }
 }
 
+/// So many changes are taken at a time. All cells they touch are open meanwhile, and a day of a large country touches
+/// ten thousand. What comes out is the same.
+const PART: usize = 10_000;
+
+/// Blocks of about so many bytes wait for the commit in memory, more are written before it.
+const WAITING: usize = 256 << 20;
+
 /// Takes changes into a store and everything that is made from it, all or nothing.
 pub fn take(
     store: &mut Store,
@@ -87,13 +94,14 @@ pub fn take(
     take_with(store, base, changes, sequence, None)
 }
 
-/// Updates what another program keeps in the store. It is told what changed, and is committed with it.
+/// Updates what another program keeps in the store. It is told what changed, and is committed with it. A long list of
+/// changes comes in parts, each with its own delta. In between a relation can be there before its new member.
 pub type More<'a> = dyn Fn(&mut Store, &Delta) -> io::Result<()> + 'a;
 
 pub fn take_with(
     store: &mut Store,
     base: Option<&Base>,
-    changes: Vec<Change>,
+    mut changes: Vec<Change>,
     sequence: u64,
     more: Option<&More>,
 ) -> io::Result<Taken> {
@@ -104,25 +112,37 @@ pub fn take_with(
         ));
     }
     let mut taken = Taken { changes: changes.len(), ..Taken::default() };
-    if !changes.is_empty() {
-        let delta = apply(store, changes)?;
+    let first_zoom = store.kv.tiles.as_ref().map(|t| t.first_zoom);
+    let mut touched = BTreeSet::new();
+    while !changes.is_empty() {
+        let rest = changes.split_off(changes.len().min(PART));
+        let delta = apply(store, std::mem::replace(&mut changes, rest))?;
         places::update(store, &delta)?;
-        taken.objects = delta.before.len();
-        if let Some(first_zoom) = store.kv.tiles.as_ref().map(|t| t.first_zoom) {
-            let drawn = tiles::update(store, base, &delta, first_zoom)?;
-            (taken.tiles_drawn, taken.tiles_changed) = (drawn.tiles, drawn.changed);
+        taken.objects += delta.before.len();
+        if first_zoom.is_some() {
+            touched.append(&mut tiles::touched(store, &delta)?);
         }
         if let Some(more) = more {
             more(store, &delta)?;
         }
+        store.kv.relieve(WAITING)?;
+    }
+    if let Some(first_zoom) = first_zoom {
+        let drawn = tiles::update(store, base, touched, first_zoom, WAITING)?;
+        (taken.tiles_drawn, taken.tiles_changed) = (drawn.tiles, drawn.changed);
     }
     store.kv.sequence = sequence;
     (taken.blocks, taken.bytes) = store.kv.commit()?;
     Ok(taken)
 }
 
-/// The archive a store's tiles were drawn with. Another one, even at the same place, would mix the two.
+/// The archive a store's tiles were drawn with. Another one, even at the same place, would mix the two, and so would
+/// another version of this program.
 pub fn open_base(store: &Store) -> io::Result<Option<Base>> {
+    if store.kv.tiles.as_ref().is_some_and(|from| from.format != tiles::FORMAT) {
+        let dir = store.kv.dir().display();
+        return Err(broken(format!("another version drew the tiles of {dir}: draw them all again")));
+    }
     let base = store.kv.tiles.as_ref().and_then(|from| from.base.as_ref());
     let Some((fingerprint, path)) = base else { return Ok(None) };
     let base = Base::open(Path::new(path))?;
