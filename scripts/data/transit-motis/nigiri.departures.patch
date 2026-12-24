@@ -61,10 +61,10 @@ index 0000000..4f1dcca
 +}  // namespace nigiri::routing
 diff --git a/src/routing/raptor/search_departures.cc b/src/routing/raptor/search_departures.cc
 new file mode 100644
-index 0000000..ec996ff
+index 0000000..2282f3a
 --- /dev/null
 +++ b/src/routing/raptor/search_departures.cc
-@@ -0,0 +1,241 @@
+@@ -0,0 +1,242 @@
 +#include "nigiri/routing/raptor/search_departures.h"
 +
 +#include <algorithm>
@@ -266,7 +266,8 @@ index 0000000..ec996ff
 +    }
 +    // All threads read the lower bounds, so nobody may continue their search.
 +    lb.all();
-+    for (auto i = std::size_t{1U}; i < std::min(kMaxThreads, n_left()); ++i) {
++    auto const n_threads = std::min(kMaxThreads, n_left());
++    for (auto i = std::size_t{1U}; i < n_threads; ++i) {
 +      start_thread(helpers, [&]() {
 +        auto const own = slot{};
 +        auto s = raptor_state{};
