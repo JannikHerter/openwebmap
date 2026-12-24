@@ -2,7 +2,8 @@
 """Compares transit-ask with MOTIS on the same feeds, journey by journey.
 
 against.py ask <pack> <MOTIS url> <answers.jsonl> <first day, YYYY-MM-DD> <questions per kind> [kind …]
-    asks MOTIS (stops from <pack>.stops.tsv) and keeps its answers: small, and good for every later version of the pack
+    asks MOTIS (stops from <pack>.stops.tsv) and keeps its answers: small, and good for every later version of the pack.
+    URL `none`: only questions, to see how much they read
 against.py check <transit-ask> <pack> <answers.jsonl>
     asks the pack the same. A journey is lost if ours has none that is as good or better, extra if MOTIS has none.
 
@@ -23,6 +24,8 @@ CLASSES = sum(1 << c for c in (6, 7, 8, 9, 10, 11, 13, 14, 15))
 
 
 def motis(server, kind, q):
+    if server == "none":
+        return []
     late = kind == "before"
     a, b, t = TAG + q["from"], TAG + q["to"], q["time"] - late * HOURS * 60
     p = dict(fromPlace=a, toPlace=b, time=text(t), timetableView="true", searchWindow=HOURS * 3600, numItineraries=0,

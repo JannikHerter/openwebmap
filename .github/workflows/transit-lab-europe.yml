@@ -1,0 +1,92 @@
+name: Transit lab Europe
+
+# How big do the public transport packs of the engine get with every timetable we may use (scripts/data/transit-feeds.jsonl),
+# and how much does a question read? Runs on pushes to its research branch that change this file. The feeds are fetched
+# once and kept in the cache; nothing is deployed, and only logs leave the run. Change this number to run it again: 1.
+
+on:
+  push:
+    branches: [t3/on-device-europe-transit-routing]
+    paths: [.github/workflows/transit-lab-europe.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: transit-lab-europe
+  cancel-in-progress: true
+
+env:
+  FIRST: 2026-12-24
+  DAYS: 60
+  DEPTH: 14
+  NEEDS: 12
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: read
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: work/feeds
+          key: transit-europe-1-${{ env.FIRST }}-${{ env.DAYS }}-${{ hashFiles('engine/tools/transit-build/src/gtfs.rs', 'engine/tools/transit-build/src/seated.rs', 'engine/tools/transit-build/src/cache.rs', 'engine/tools/transit-build/src/model.rs') }}
+      - name: Build the programs
+        run: cargo build --release --manifest-path engine/Cargo.toml -p transit-build -p transit-ask
+      - name: Read the feeds
+        if: steps.read.outputs.cache-hit != 'true'
+        run: |
+          df -h .
+          export TRANSIT_COUNTRIES
+          TRANSIT_COUNTRIES=$(python3 -c 'import json; print(*sorted({json.loads(l)["country"] for l in open("scripts/data/transit-feeds.jsonl")}))')
+          ids=$(python3 -I scripts/data/transit-feeds.py shell | sed -n 's/^feed \([^|]*\)|.*/\1/p')
+          wc -w <<< "$ids"
+          mkdir -p work/feeds
+          scripts/data/download-transit.sh 2>&1 | tail -40 || true
+          du -sh data/transit/feeds; ls data/transit/feeds/*.zip | wc -l
+          one() {
+            if [[ -s data/transit/feeds/$1.gtfs.zip ]] &&
+              HAVE=1 engine/tools/transit-build/prepare.sh work/feeds "$FIRST" "$DAYS" "$1" > "work/$1.log" 2>&1 &&
+              engine/target/release/transit-build work/none "${FIRST//-/}" "$DAYS" 1 none "work/feeds/$1" >> "work/$1.log" 2>&1; then
+              find "work/feeds/$1" -type f ! -name 'cache*' -delete
+            else
+              echo "without $1: $(tail -n 2 "work/$1.log" 2>&1 | tr '\n' ' ' | cut -c1-300)"
+              rm -rf "work/feeds/$1"
+            fi
+            rm -f "data/transit/feeds/$1.gtfs.zip"
+          }
+          export -f one
+          xargs -P 3 -I{} bash -c 'one {}' <<< "$ids"
+          ls work/feeds | wc -l
+          du -s work/feeds/* | sort -n | tail -30
+          du -sh work/feeds
+      - if: steps.read.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: work/feeds
+          key: ${{ steps.read.outputs.cache-primary-key }}
+      - name: Build the pack
+        run: |
+          mkdir -p work/out
+          keep=$(python3 -c 'import json; print(*[f["id"] for f in map(json.loads, open("scripts/data/transit-feeds.jsonl")) if f.get("required")])')
+          KEEP="$keep" THREADS=4 /usr/bin/time -v engine/target/release/transit-build work/out/europe.pack \
+            "${FIRST//-/}" "$DAYS" "$DEPTH" "$NEEDS" work/feeds/* 2>&1 | tee work/out/build.log
+      - name: What questions read
+        run: |
+          python3 -I engine/tools/transit-lab/scripts/against.py ask work/out/europe.pack none work/questions.jsonl "$FIRST" 200 near far abroad
+          SHOW=0 python3 -I engine/tools/transit-lab/scripts/against.py check engine/target/release/transit-ask \
+            work/out/europe.pack work/questions.jsonl 2>&1 | tee work/out/questions.log
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: transit-europe-logs
+          path: work/out/*.log
+          retention-days: 14

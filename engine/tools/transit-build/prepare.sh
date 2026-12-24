@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # prepare.sh <out folder> <first day, YYYY-MM-DD> <days> <feed id>…: downloads the feeds (scripts/data/download-transit.sh)
-# and unpacks them as MOTIS gets them, one folder each.
+# and unpacks them as MOTIS gets them, one folder each. HAVE=1: they are downloaded already.
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
 out=$1 first=$2 days=$3
 shift 3
 source scripts/data/transit-feeds.sh
-scripts/data/download-transit.sh "$@"
+[[ -n ${HAVE:-} ]] || scripts/data/download-transit.sh "$@"
 mkdir -p "$out"
 for id in "$@"; do
   own=()
