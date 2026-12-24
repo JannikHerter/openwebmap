@@ -227,11 +227,12 @@ impl<'a> Reader<'a> {
                 }
             }
             let here = x.nodes.partition_point(|n| n.first <= border.edge) - 1;
-            // never longer than the road
-            let (p, q) = (positions[&key][here], positions[&border.cell][n as usize]);
-            let north = f64::from(p.1 - q.1) * 0.1113;
-            let east = f64::from(p.0 - q.0) * 0.1113 * (f64::from(p.1) * 1e-6).to_radians().cos();
-            if north.hypot(east) > f64::from(e.length) * 1.02 + 20.0 {
+            // never further away than the road is long, on a sphere (ferries lead to Iceland)
+            let ends = [positions[&key][here], positions[&border.cell][n as usize]];
+            let [p, q] = ends.map(|p| [p.0, p.1].map(|v| (f64::from(v) * 1e-6).to_radians()));
+            let half = |a: f64, b: f64| ((a - b) / 2.0).sin().powi(2);
+            let sine = (half(p[1], q[1]) + p[1].cos() * q[1].cos() * half(p[0], q[0])).sqrt();
+            if 2.0 * 6_378_137.0 * sine.min(1.0).asin() > f64::from(e.length) * 1.02 + 20.0 {
                 return Err(failed("a road ends too far away"));
             }
             number += 1;
