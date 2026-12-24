@@ -24,7 +24,16 @@ createServer(async (req, res) => {
   res.end(answer.body);
 }).listen(8000);
 
-adb("root");
+for (let attempt = 1; ; attempt++) {
+  try {
+    adb("wait-for-device");
+    adb("root");
+    break;
+  } catch (error) {
+    if (attempt === 5) throw error;
+    await pause(3000);
+  }
+}
 await pause(3000);
 adb("wait-for-device");
 adb(

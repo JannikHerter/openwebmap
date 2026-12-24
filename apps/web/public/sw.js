@@ -12,7 +12,7 @@
  * touch: until the new release is complete there, install fails and the old one keeps serving.
  */
 const SHELL_CACHE = "owm-shell-v2";
-const SHELL = ["/", "/manifest.webmanifest", "/icon.svg", "/icon-192.png"];
+const SHELL = ["/", "/first-app.js", "/manifest.webmanifest", "/icon.svg", "/icon-192.png"];
 const MAX_SHELL_ENTRIES = 150;
 /** How long the server may take before a saved copy opens instead (a phone can say it is online
  * for minutes without anything getting through). Well above a slow phone's first connection. */
