@@ -10,8 +10,9 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Instant;
 
-use owm_search::pack::{Limits, Pack, Searcher};
-use owm_store::{PackId, Range, Stop, Store, TRAILER, Trailer, merge};
+use owm_search::pack::Limits;
+use owm_search::pack::request::{Request, SearchPack};
+use owm_store::{Job, PackId, Range, Step, Store, TRAILER, Trailer, merge};
 use serde_json::{Value, json};
 
 /// Ranges at most so far apart are loaded with one request (contract, section 5).
@@ -47,8 +48,7 @@ pub struct Host {
     root: u64,
     pub store: Rc<Store>,
     id: PackId,
-    pack: Option<Pack>,
-    limits: Limits,
+    pack: SearchPack,
     /// bytes by section
     pub by_section: BTreeMap<String, (usize, usize)>,
 }
@@ -61,7 +61,7 @@ impl Host {
         let root = Trailer::parse(&tail).ok_or_else(|| io::Error::other("no pack"))?.root;
         let store = Rc::new(Store::new(budget));
         let id = store.open(len, root);
-        Ok(Host { file, len, root, store, id, pack: None, limits, by_section: BTreeMap::new() })
+        Ok(Host { file, len, root, store, id, pack: SearchPack::new(id, limits), by_section: BTreeMap::new() })
     }
 
     fn read(&self, r: Range) -> io::Result<Vec<u8>> {
@@ -75,48 +75,38 @@ impl Host {
     pub fn round(&mut self, requests: &[String]) -> io::Result<(Vec<(u16, String)>, Traffic)> {
         let mut t = Traffic::default();
         let store = self.store.clone();
+        let mut jobs: Vec<Request> = requests
+            .iter()
+            .map(|r| {
+                let (path, query) = r.split_once('?').unwrap_or((r, ""));
+                self.pack.request(path, query)
+            })
+            .collect();
+        let mut out: Vec<Option<(u16, String)>> = vec![None; jobs.len()];
         let id = store.begin();
-        while self.pack.is_none() {
-            match Pack::open(&store, self.id) {
-                Ok(mut p) => {
-                    p.limits = self.limits;
-                    self.pack = Some(p);
+        let result = loop {
+            let started = Instant::now();
+            for (job, out) in jobs.iter_mut().zip(&mut out).filter(|j| j.1.is_none()) {
+                match job.step(&store) {
+                    Step::Done(a) => *out = Some(a),
+                    Step::Load => {}
+                    Step::Failed => *out = Some((500, "{\"message\":\"damaged\"}".into())),
                 }
-                Err(Stop::Miss) => {
-                    self.load(&store, &mut t)?;
-                }
-                Err(Stop::Damaged) => return Err(io::Error::other("the pack's root is damaged")),
+                t.steps += 1;
             }
-        }
-        // (the pack is taken out so that `load` can change the rest)
-        let pack = self.pack.take().expect("opened above");
-        let mut out: Vec<Option<(u16, String)>> = vec![None; requests.len()];
-        let result = (|| -> io::Result<()> {
-            let searchers: Vec<Searcher> = requests.iter().map(|_| pack.searcher(&store)).collect();
-            loop {
-                let started = Instant::now();
-                for (i, r) in requests.iter().enumerate().filter(|(i, _)| out[*i].is_none()).collect::<Vec<_>>() {
-                    let (path, query) = r.split_once('?').unwrap_or((r, ""));
-                    match searchers[i].route(path, query) {
-                        Ok(a) => out[i] = Some(a.unwrap_or((404, "{}".into()))),
-                        Err(Stop::Miss) => {}
-                        Err(Stop::Damaged) => out[i] = Some((500, "{\"message\":\"damaged\"}".into())),
-                    }
-                    t.steps += 1;
-                }
-                t.ms += started.elapsed().as_secs_f64() * 1000.0;
-                if out.iter().all(Option::is_some) {
-                    t.work = searchers.iter().map(|s| s.work()).max().unwrap_or(0);
-                    return Ok(());
-                }
-                if !self.load(&store, &mut t)? {
-                    return Err(io::Error::other(format!("{requests:?} waits for nothing")));
-                }
+            t.ms += started.elapsed().as_secs_f64() * 1000.0;
+            if out.iter().all(Option::is_some) {
+                break Ok(());
             }
-        })();
+            match self.load(&store, &mut t) {
+                Ok(true) => {}
+                Ok(false) => break Err(io::Error::other(format!("{requests:?} waits for nothing"))),
+                Err(e) => break Err(e),
+            }
+        };
         store.end(id);
-        self.pack = Some(pack);
         result?;
+        t.work = jobs.iter().map(Request::work).max().unwrap_or(0);
         Ok((out.into_iter().flatten().collect(), t))
     }
 

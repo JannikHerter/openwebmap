@@ -23,6 +23,7 @@
 pub mod area;
 pub mod houses;
 pub mod place;
+pub mod request;
 pub mod tree;
 pub mod words;
 
@@ -148,11 +149,6 @@ impl Pack {
         Some(Pack { id, meta, shared, rules, weights, areas, pages, words, limits })
     }
 
-    /// The index for one request, to be asked again (`Searcher::route`) after each load.
-    pub fn searcher<'a>(&'a self, store: &'a Store) -> Searcher<'a> {
-        Searcher { pack: self, store, session: RefCell::default(), center: Cell::new(None), work: Cell::new(0) }
-    }
-
     fn area_of(&self, id: u32) -> Option<usize> {
         let i = self.areas.partition_point(|a| a.first_id <= id).checked_sub(1)?;
         (id - self.areas[i].first_id < self.areas[i].places).then_some(i)
@@ -215,6 +211,7 @@ struct Found {
 /// The words of a question, how they are meant, the ways to write them.
 type AskKey = (Vec<(String, u8, Vec<String>)>, bool, bool, Option<String>, Option<usize>);
 
+/// The index for one request (`request.rs`).
 pub struct Searcher<'a> {
     pack: &'a Pack,
     store: &'a Store,
@@ -253,11 +250,6 @@ impl Searcher<'_> {
         self.work.set(0);
         self.center.set(api::center(query));
         api::route(self, path, query)
-    }
-
-    /// Places and points the last pass looked at.
-    pub fn work(&self) -> u64 {
-        self.work.get()
     }
 
     fn worked(&self, n: usize) {
