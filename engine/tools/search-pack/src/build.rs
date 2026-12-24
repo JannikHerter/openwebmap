@@ -20,7 +20,7 @@ use owm_search::pack::tree;
 use owm_search::pack::tree::write::{Builder, Pair, Shape, below, ends, link, pages, top};
 use owm_search::pack::tree::{KINDS, Pages, country_word, kind_word, write_entries};
 use owm_search::pack::words::{AREAS, Word, write as write_words};
-use owm_search::pack::{TEXT, VERSION};
+use owm_search::pack::{FEW, TEXT, VERSION};
 use owm_search::text;
 use owm_store::{Codec, Kind, Link, PackWriter, put_varint};
 
@@ -726,7 +726,9 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
     let mut of_addresses: Vec<String> = Vec::new();
     for (word, (places, areas)) in address_words {
         let mut areas: Vec<(u32, u32)> = areas.into_iter().filter(|a| a.1 & STREET == 0).collect();
-        if areas.is_empty() && places < 20 {
+        // (some word of a street: a reader has to know that there is one, if no name says so)
+        let few = areas.is_empty() && places < FEW;
+        if few && words.binary_search(&word).is_ok() {
             continue;
         }
         let cut = areas.len() > AREAS || areas.is_empty();
@@ -735,7 +737,9 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
         areas.sort_unstable();
         let areas: Vec<(u32, u8)> = areas.into_iter().map(|(a, n)| (a, n.max(1).ilog2() as u8)).collect();
         size += 6 + areas.len() * 2;
-        of_addresses.push(word.clone());
+        if !few {
+            of_addresses.push(word.clone());
+        }
         page.push(Word { word, places, areas, cut });
         if size > o.page * 3 / 2 {
             put(&mut w, &mut page)?;
@@ -1247,10 +1251,11 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    /// A country's name is a word of its places' addresses, also if no place has it in its name.
+    /// A place is found with a word that is in no name: its country's, or that of a street which isn't
+    /// a place itself.
     #[test]
-    fn a_place_is_found_with_its_country() {
-        let dir = packed("country");
+    fn a_word_that_is_only_in_an_address_is_known() {
+        let dir = packed("known");
         let e = Engine::open(&dir.join("index")).unwrap();
         let bytes = std::fs::read(dir.join("pack")).unwrap();
         let root = Trailer::parse(&bytes[bytes.len() - TRAILER..]).unwrap().root;
@@ -1261,10 +1266,17 @@ mod tests {
         let mut host =
             Host::open(Arc::new(std::fs::File::open(dir.join("pack")).unwrap()), 1 << 24, Limits::default())
                 .unwrap();
-        for (country, there) in [("allemagne", true), ("allem", true), ("duitsland", false)] {
+        for (name, word, there) in [
+            ("koln", "allemagne", true),
+            ("koln", "allem", true),
+            ("koln", "duitsland", false),
+            ("dom", "lustgarten", true),
+            ("dom", "lustg", true),
+            ("dom", "lustgarden", false),
+        ] {
             let need = |word| Need { word, part: Part::Anywhere, same: &[] };
             let ask = Ask {
-                words: vec![need("koln"), need(country)],
+                words: vec![need(name), need(word)],
                 one_in_name: false,
                 streets: false,
                 number: "",
@@ -1274,10 +1286,10 @@ mod tests {
             };
             let mut job = retry(|s| Searcher::new(&pack, s).first_k(&ask, 10));
             let first = drive(&store, &mut job, 0, read).unwrap().0;
-            assert_eq!(!first.ids.is_empty(), there, "{country}");
-            let q = format!("q=K%C3%B6ln%20{country}&limit=15");
+            assert_eq!(!first.ids.is_empty(), there, "{name} {word}");
+            let q = format!("q={name}%20{word}&limit=15");
             let (answers, _) = host.round(&[format!("/api?{q}")]).unwrap();
-            assert_eq!(found(&answers[0].1), found(&server::handle_search(&e, &q).unwrap()), "{country}");
+            assert_eq!(found(&answers[0].1), found(&server::handle_search(&e, &q).unwrap()), "{q}");
         }
         std::fs::remove_dir_all(&dir).unwrap();
     }

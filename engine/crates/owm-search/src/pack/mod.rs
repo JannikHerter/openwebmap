@@ -263,6 +263,16 @@ impl Pack {
     }
 }
 
+/// A word that only the streets of fewer places have stands in the list of the addresses' words only if
+/// no name has it.
+pub const FEW: u32 = 20;
+
+/// Whether a word of addresses is one of those: it says that some place has it, and nothing else. It is
+/// often a street written wrong, which must not count as written right.
+fn only_known(w: &Word) -> bool {
+    w.cut && w.places < FEW
+}
+
 /// Areas further away are not "around the map".
 const MAX_KM: f64 = 60.0;
 
@@ -612,6 +622,13 @@ impl<'a> Searcher<'a> {
 
     /// The words of addresses that are this word, or start with it.
     fn address_words(&self, word: &str, prefix: bool) -> Answer<Vec<Word>> {
+        let mut words = self.all_address_words(word, prefix)?;
+        words.retain(|w| !only_known(w));
+        Ok(words)
+    }
+
+    /// … also those of which it is only known that there are some.
+    fn all_address_words(&self, word: &str, prefix: bool) -> Answer<Vec<Word>> {
         let pages = &self.pack.words;
         let Some(first) = pages.page_of(word) else { return Ok(Vec::new()) };
         let pending = Pending::default();
@@ -697,7 +714,7 @@ impl<'a> Searcher<'a> {
             return Ok(*n);
         }
         let nowhere = (|| {
-            if !self.address_words(word, prefix)?.is_empty() {
+            if !self.all_address_words(word, prefix)?.is_empty() {
                 return Ok(false);
             }
             let b = self.branch(word, prefix)?;
@@ -979,7 +996,7 @@ impl<'a> Searcher<'a> {
         self.address_words(word, false)?;
         let Some(page) = self.pack.words.page_of(word) else { return Ok(Vec::new()) };
         let list = self.session.borrow().words.get(&self.pack.words.0[page].1.at).cloned();
-        let about = |w: &&Word| place::about(word, &w.word, max, false).is_some();
+        let about = |w: &&Word| !only_known(w) && place::about(word, &w.word, max, false).is_some();
         Ok(list.iter().flat_map(|l| l.iter()).filter(about).cloned().collect())
     }
 
