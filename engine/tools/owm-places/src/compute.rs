@@ -147,7 +147,7 @@ impl Knowledge<'_> {
     /// The lines of an object: one for each of its main tags. A town that is on the map twice has one line.
     pub fn lines(&self, o: &Object, answer: &Answer) -> Vec<Value> {
         let parts = parts(answer, o.thing.id, &self.by_id);
-        let importance = |of: &Thing| self.views.importance(word(answer.kind), of.tags.get("wikidata"));
+        let importance = |of: &Thing| self.views.of(word(answer.kind), &of.tags);
         let own = importance(&o.thing);
         let mut rows: Vec<_> = o.rows.iter().map(|r| (Cow::Borrowed(r), o.center, own)).collect();
         if answer.same_as.is_some() {

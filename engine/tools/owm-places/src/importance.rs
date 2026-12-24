@@ -6,9 +6,15 @@
 use std::collections::BTreeMap;
 use std::io::{self, BufRead};
 
+use owm_address::thing::Tags;
+
 /// Views by Wikidata item, of those that are asked for.
 #[derive(Default)]
-pub struct Views(BTreeMap<u64, u64>);
+pub struct Views {
+    of: BTreeMap<u64, u64>,
+    /// Trial: with the formula of the address rules.
+    pub by_rules: bool,
+}
 
 fn item(id: &str) -> Option<u64> {
     id.trim().strip_prefix('Q')?.parse().ok()
@@ -20,7 +26,7 @@ pub fn first_item(tag: &str) -> Option<u64> {
 }
 
 impl Views {
-    pub const NONE: Views = Views(BTreeMap::new());
+    pub const NONE: Views = Views { of: BTreeMap::new(), by_rules: false };
 
     /// `wanted`: only these are kept, the file has 34 million. `file`: QRank's lines, "Q64,123456".
     pub fn read(wanted: impl Iterator<Item = u64>, file: impl BufRead) -> io::Result<Views> {
@@ -33,7 +39,19 @@ impl Views {
                 *v = n;
             }
         }
-        Ok(Views(views))
+        Ok(Views { of: views, by_rules: std::env::var_os("OWM_IMPORTANCE").is_some_and(|v| v == "rules") })
+    }
+
+    pub fn of(&self, kind: &str, tags: &Tags) -> f64 {
+        let wikidata = tags.get("wikidata");
+        if self.by_rules {
+            return owm_address::importance::importance(tags, self.views(wikidata));
+        }
+        self.importance(kind, wikidata)
+    }
+
+    fn views(&self, wikidata: Option<&str>) -> Option<u64> {
+        wikidata.and_then(first_item).and_then(|q| self.of.get(&q)).copied()
     }
 
     /// `kind`: what most places of a kind have in the dumps we use today. The line through the views is what fits
@@ -50,7 +68,7 @@ impl Views {
             "street" => 0.05,
             _ => 0.0,
         };
-        let views = wikidata.and_then(first_item).and_then(|q| self.0.get(&q)).copied().unwrap_or(0);
+        let views = self.views(wikidata).unwrap_or(0);
         let known = if views == 0 { 0.0 } else { 0.141 * libm::log10(views as f64) - 0.179 };
         // (four digits: a machine with another logarithm writes the same)
         (known.clamp(least, 1.0) * 1e4).round() / 1e4
