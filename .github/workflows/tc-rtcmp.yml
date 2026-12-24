@@ -44,6 +44,8 @@ jobs:
           { for i in 0 1 2 3 4 5; do [ $i = 0 ] || sleep 60; cpu | sed "s/^/$i /"; done; } | tee out/cpu.txt | awk '{ if ($2 in c) printf "round %s %s: %.2f s CPU, %d MiB\n", $1, $2, ($3 - c[$2]) / 1e6, $4 / 1048576; c[$2] = $3 }'
           echo "== MOTIS before and after, both with SNCF's delays"
           timeout 700 python3 -I trial/rtcmp.py 18201 18202 w/rt data/transit/feeds out/rtcmp.json 2>&1 | tee out/rtcmp.txt | cut -c1-400
+          echo "== are the delays shown those sent?"
+          timeout 700 python3 -I trial/rtcheck.py 18202 w/rt data/transit/feeds out/rtcheck.json 2>&1 | tee out/rtcheck.txt | cut -c1-400
           echo "== today and after"
           timeout 700 python3 -I trial/rtcmp.py 18200 18202 w/rt data/transit/feeds out/rtcmp-today.json 2>&1 | tee out/rtcmp-today.txt | cut -c1-400
       - if: ${{ !cancelled() }}
