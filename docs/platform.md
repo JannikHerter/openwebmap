@@ -100,8 +100,8 @@ Text for your privacy notice. It isn't legal advice, please check it:
 
 > This page shows a map from OpenWebMap ([operator, address]). To load it, your browser contacts the
 > operator's server in [country], which receives your IP address, as every web server does. It uses it to send the map
-> and to limit excessive use: for that it keeps a salted hash of it in memory, for a minute as a rule and for up to a day
-after heavy use. It doesn't store the address. It learns that a visitor of this website asked, not which page. It sets no cookies, stores nothing in
+> and to limit excessive use: for that it keeps a salted hash of it in memory, for a minute to a day,
+depending on how much was asked. It doesn't store the address. It learns that a visitor of this website asked, not which page. It sets no cookies, stores nothing in
 > your browser beyond its normal cache, and doesn't pass data to others. Legal basis: [our legitimate interest in showing our location].
 
 We are responsible for our server ourselves and don't work on your behalf, so there is no processing contract. Whether your page needs consent is

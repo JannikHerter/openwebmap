@@ -151,7 +151,9 @@ export function createApp(deps: AppDeps): Hono {
     // (the wait for a place counts, too)
     const signal = AbortSignal.any([c.req.raw.signal, AbortSignal.timeout(TIMEOUT_MS)]);
     const leave = await lanes[offer].enter(signal);
-    if (!leave) return busy();
+    // who hangs up while waiting has paid: or opening and dropping questions would hold the
+    // queue for nothing
+    if (!leave) return c.req.raw.signal.aborted ? c.body(null, 499 as 400) : busy();
     try {
       const client = c.req.header("x-client-ip");
       const response = await ask(question.url, {
