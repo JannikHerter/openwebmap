@@ -1477,6 +1477,11 @@ fn places_along_a_line() {
     assert_eq!(along("q=lidl").0, [4100]);
     // farther off the line when asked
     assert!(along("osm_tag=amenity:fuel&within=8000&limit=100").1["total"] == 181);
+    // a far longer line, read by several threads: the same places
+    let far = encoded(&[a, b, c, (7.0, 57.0)]);
+    let out = server::handle_along(&e, &format!("line={far}&osm_tag=amenity:fuel&limit=100")).unwrap();
+    let v: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!((v["total"].as_u64(), v["complete"].as_bool()), (Some(180), Some(true)));
 
     for bad in ["", "line=abc&osm_tag=amenity:fuel", "line=_p~iF~ps%7CU&osm_tag=amenity:fuel"] {
         assert!(server::handle_along(&e, bad).is_err(), "{bad}");

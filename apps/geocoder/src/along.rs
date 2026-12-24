@@ -30,16 +30,19 @@ pub const MAX_WITHIN_KM: f64 = 10.0;
 const MAX_LENGTH_KM: f64 = 5000.0;
 /// Longer straight stretches are divided, so that each only touches the map cells near it.
 const MAX_STRETCH_KM: f64 = 2.0;
-/// Zoom of the map cells asked for (1.6 km wide in the middle of Germany).
-const ZOOM: u32 = 14;
+/// Zoom of the map cells asked for (6 km wide in the middle of Germany). Of zoom 14 fewer places
+/// would be too far off, but there are many more cells to look up: three times the work for the
+/// same answer on Hamburg–Barcelona.
+const ZOOM: u32 = 12;
 /// Matches read in one row of cells at most.
 const MAX_ROW: usize = 50_000;
 /// The rows are asked in this many rounds over the whole route: when time runs out, what was found
 /// is from everywhere along it, not from its beginning.
 const ROUNDS: usize = 8;
 /// Threads that read the rows of a long line. An index that isn't in memory answers a row after
-/// some reads from the disk, one after another: 1,800 km of motorway are some thousand. The
-/// threads wait for the disk side by side, there is little to compute (0.05 s for that line).
+/// some reads from the disk, one after another: Hamburg–Barcelona is hundreds to some thousand.
+/// The threads wait for the disk side by side, there is little to compute (0.1 s for its
+/// restaurants).
 const READERS: usize = 8;
 /// Rows a further thread is worth.
 const MIN_ROWS: usize = 32;
