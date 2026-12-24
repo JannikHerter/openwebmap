@@ -279,16 +279,16 @@ fn a_patched_block_comes_with_its_old_one() {
 #[test]
 fn a_damaged_patch_never_panics() {
     let ((old, a), (new, b)) = (base(), patches());
-    for at in 0..new.len() {
-        let mut bad = new.clone();
-        bad[at] ^= 0xFF;
+    let mut files = Files(vec![old, new]);
+    for at in 0..files.0[1].len() {
+        files.0[1][at] ^= 0xFF;
         let store = Store::new(1 << 20);
         let ids = [a, b].map(|p| store.open(p.len, p.root));
         let data = Dataset(vec![ids[1], ids[0]]);
-        let files = Files(vec![old.clone(), bad]);
         let mut job = retry(|s: &Store| s.block(&data, "cells", 4));
         if let Some((got, _)) = drive(&store, &mut job, 0, |r| files.read(r)) {
             assert_eq!(got.unwrap().to_vec(), changed(2));
         }
+        files.0[1][at] ^= 0xFF;
     }
 }

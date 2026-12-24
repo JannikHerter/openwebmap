@@ -321,8 +321,9 @@ impl Store {
         Ok(new)
     }
 
-    /// The CRC of a key's block without loading it: the version a live layer names. A patched block has the CRC of
-    /// its patch, not of the same block in a pack that has it whole.
+    /// The CRC of a key's block without loading it: the version a live layer names. A block of a `Codec::Patch`
+    /// section has the CRC of what is stored there (its kind and the patch or the whole block), not that of the same
+    /// block in another pack.
     pub fn block_crc(&self, data: &Dataset, section: &str, key: u64) -> Result<Option<u32>, Stop> {
         for &id in &data.0 {
             let root = self.root(id)?;
