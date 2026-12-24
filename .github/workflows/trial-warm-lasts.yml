@@ -74,7 +74,7 @@ jobs:
             sudo rm -f data/tiles/basemap.pmtiles
             mkdir -p "out/warm-up-$on"
             export AFTER_START=".github/trial/watch.sh out/warm-up-$on >/dev/null 2>&1 &"
-            export AFTER_SET="docker logs openwebmap-valhalla-1 2>&1 | grep -a -e Warm-up -e 'ower bounds'; sudo python3 -I .github/trial/cached.py data/valhalla; sudo python3 -I .github/trial/lasts.py openwebmap-valhalla-1"
+            export AFTER_SET="docker logs openwebmap-valhalla-1 2>&1 | grep -a -e Warm-up -e 'ower bounds'; sudo python3 -I .github/trial/cached.py data/valhalla; sudo python3 -I .github/trial/lasts.py openwebmap-valhalla-1 || true"
             TITLE="Warm-up $on" scripts/bench/stack/run.sh test "out/warm-up-$on"
             export SETS_DIR="$PWD/out/warm-up-1"
           done

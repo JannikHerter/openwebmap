@@ -13,17 +13,34 @@ ROUTES = [
     ("auto", "madrid", "athina"), ("auto", "oslo", "palermo"), ("auto", "stockholm", "milano"), ("auto", "porto", "krakow"),
     ("auto", "tallinn", "sofia"), ("truck", "malaga", "vilnius"), ("truck", "roma", "oslo"), ("bicycle", "konstanz", "maastricht"),
 ]  # fmt: skip
+if "twelve" in sys.argv:
+    CITY.update(
+        brest=(48.3904, -4.4861), kobenhavn=(55.676, 12.568), amsterdam=(52.373, 4.9), nice=(43.7102, 7.262), marseille=(43.297, 5.37),
+        aarhus=(56.163, 10.204), bordeaux=(44.838, -0.579), praha=(50.076, 14.438), hamburg=(53.5511, 9.9937), ljubljana=(46.051, 14.506),
+        lille=(50.629, 3.057), graz=(47.071, 15.439), toulouse=(43.605, 1.444), berlin=(52.52, 13.405), brno=(49.195, 16.607), nantes=(47.218, -1.554),
+        lyon=(45.764, 4.836),
+    )  # fmt: skip
+    ROUTES = [
+        ("auto", "brest", "kobenhavn"), ("auto", "amsterdam", "nice"), ("auto", "marseille", "aarhus"), ("auto", "bordeaux", "praha"),
+        ("auto", "hamburg", "ljubljana"), ("auto", "lille", "graz"), ("auto", "toulouse", "berlin"), ("truck", "brno", "nantes"),
+        ("truck", "lyon", "hamburg"), ("bicycle", "konstanz", "maastricht"),
+    ]  # fmt: skip
 box = sys.argv[1]
 number = subprocess.run(["docker", "inspect", "-f", "{{.Id}}", box], capture_output=True, text=True, check=True).stdout.strip()
 scope = f"/sys/fs/cgroup/system.slice/docker-{number}.scope"
-source = subprocess.run(["findmnt", "-no", "SOURCE", "/"], capture_output=True, text=True).stdout.strip()
-disk = subprocess.run(["lsblk", "-no", "PKNAME", source], capture_output=True, text=True).stdout.split()
-disk = os.path.basename(disk[0] if disk else re.sub(r"p?\d+$", "", source))
 
 
 def state():
-    s = open(f"/sys/block/{disk}/stat").read().split()
-    return int(s[0]), int(s[2]) * 512, int(open(f"{scope}/cpu.stat").readline().split()[1]) / 1e6
+    """Reads and bytes of each disk, and Valhalla's CPU seconds."""
+    disks = {}
+    for name in os.listdir("/sys/block"):
+        v = open(f"/sys/block/{name}/stat").read().split()
+        disks[name] = (int(v[0]), int(v[2]) * 512)
+    return disks, int(open(f"{scope}/cpu.stat").readline().split()[1]) / 1e6
+
+
+def between(a, b):  # (a read is counted again for the devices on top of the disk: the largest)
+    return max(((b[n][0] - a[n][0], b[n][1] - a[n][1]) for n in b if n in a), key=lambda x: x[1])
 
 
 def ask(kind, a, b):
@@ -39,9 +56,10 @@ def ask(kind, a, b):
 
 print(f"{'':<30}{'first':>7}{'again':>7}   CPU  reads    MB  server's disk")
 for route in ROUTES:
-    r0, b0, c0 = state()
+    d0, c0 = state()
     first, text = ask(*route)
-    r1, b1, c1 = state()
+    d1, c1 = state()
     again, _ = ask(*route)
-    disk_s = (r1 - r0) * 0.26e-3 + (b1 - b0) / 1024 * 4.5e-6
-    print(f"{' '.join(route):<30}{first:>6.2f}s{again:>6.2f}s{c1 - c0:>6.2f}{r1 - r0:>7}{(b1 - b0) / 1e6:>6.0f}{disk_s:>7.1f} s  {text}", flush=True)
+    reads, size = between(d0, d1)
+    disk_s = reads * 0.26e-3 + size / 1024 * 4.5e-6
+    print(f"{' '.join(route):<30}{first:>6.2f}s{again:>6.2f}s{c1 - c0:>6.2f}{reads:>7}{size / 1e6:>6.0f}{disk_s:>7.1f} s  {text}", flush=True)
