@@ -15,7 +15,7 @@ use owm_search::pack::request::{Request, SearchPack};
 use owm_store::{Job, PackId, Range, Step, Store, TRAILER, Trailer, merge};
 use serde_json::{Value, json};
 
-/// Ranges at most so far apart are loaded with one request (contract, section 5).
+/// Ranges at most so far apart are loaded with one request.
 const GAP: u64 = 2 << 10;
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -270,7 +270,7 @@ pub fn typing(
     let mut opened = Vec::new();
     // what the round trips of a letter load, one after the other: how often, and their bytes
     let mut chains: BTreeMap<String, (usize, usize)> = BTreeMap::new();
-    // the answers must not depend on what was loaded before (contract, section 2)
+    // the answers must not depend on what was loaded before
     let mut changed: Vec<&str> = Vec::new();
     for q in queries.iter().filter(|q| TYPED.contains(&q.category.as_str())) {
         let text: Vec<char> = q.get("q").chars().collect();
