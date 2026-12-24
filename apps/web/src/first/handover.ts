@@ -38,7 +38,8 @@ export function takeOver(map: MapLibreMap): void {
     shown = true;
     map.off("render", look);
     map.off("move", other);
-    container.animate([{ opacity: 0 }, { opacity: 1 }], { duration: FADE_MS });
+    // under a moving finger the two are a little apart, and every name would be there twice
+    if (!first.active()) container.animate([{ opacity: 0 }, { opacity: 1 }], { duration: FADE_MS });
     container.dataset.shown = "";
     setTimeout(() => {
       first.hide();

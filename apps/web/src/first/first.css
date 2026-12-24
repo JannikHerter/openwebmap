@@ -183,6 +183,10 @@
 [data-first] .app > :not(.map) > * {
   will-change: opacity;
 }
+/* As a layer the search box keeps its list of results in it: above the chips that come after it. */
+[data-first] .search-bar {
+  z-index: 1;
+}
 /* there is a map to look at */
 [data-first] .map-loading {
   display: none;

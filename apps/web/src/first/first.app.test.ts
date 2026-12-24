@@ -288,6 +288,7 @@ test.each([
   const now = vi.spyOn(performance, "now").mockReturnValue(performance.now() - ago);
   type("Kö");
   now.mockRestore();
+  const fades = vi.spyOn(Element.prototype, "animate");
   const app = await openApp("/", { mobile: true, routes: { "/api/search/*": COLOGNE } });
   const { lng, lat } = app.map.getCenter();
   expect(lng).toBeCloseTo(seen.center[0], 6);
@@ -299,6 +300,9 @@ test.each([
 
   // the finger is still down: it moves the app's map too, which is shown by now
   expect(window.__owmFirst).toBeDefined();
+  expect(app.$(".map")?.dataset.shown).toBeDefined();
+  // at once: in a fade the names of both would be seen, a little apart
+  expect(fades.mock.contexts).not.toContain(app.$(".map"));
   await act(async () => scroll(element, 40, 0));
   expect(app.map.getCenter().lng).toBeCloseTo(camera().center[0], 6);
   await act(async () => {

@@ -62,3 +62,29 @@ for (const [language, theme] of [
     await expect(page.locator(".map[data-shown]")).toBeVisible();
     await expect(page.locator("#first-map")).toHaveCount(0);
   });
+
+/** Which of them is on top, only a browser knows: the start map makes layers of the app's controls. */
+test("results lie above the chips while the start map is still there", {
+  tag: "@phone",
+}, async ({ page }) => {
+  // the app's map never gets to draw
+  await page.route("**/tiles/**", () => {});
+  await page.route("**/api/search/api?*", (route) =>
+    route.fulfill({
+      json: {
+        features: ["Köln", "Kölleda", "Kölpin"].map((name, i) => ({
+          type: "Feature",
+          geometry: { type: "Point", coordinates: [6.95 + i, 50.94] },
+          properties: { osm_type: "N", osm_id: i + 1, osm_key: "place", osm_value: "city", name },
+        })),
+      },
+    }),
+  );
+  await page.goto("/");
+  await expect(page.locator("#first-bar")).toHaveCount(0);
+  await expect(page.locator(".search-chips")).toBeVisible();
+  await page.locator(".search-bar input").fill("Köl");
+  // a trial: would a tap in its middle reach it?
+  await page.locator(".place-results [role=option]").first().click({ trial: true });
+  expect(await page.evaluate(() => !!window.__owmFirst)).toBe(true);
+});
