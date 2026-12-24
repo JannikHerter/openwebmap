@@ -1,9 +1,10 @@
 //! The files behind a route: unpacks their blocks and keeps those used last.
 
-use crate::files::{self, LISTS, Links, Near, Part, Places};
+use crate::files::{self, LISTS, Links, Near, PLACES_ZOOM, Part, Places};
 use crate::snap;
 use crate::states::{BlockKey, Roads};
 use owm_graph::block::{self, Block, Dictionary};
+use owm_graph::cell;
 use owm_graph::rans::Tables;
 use owm_graph::shapes::{self, Point, Shapes};
 use owm_store::{Dataset, PAGE, Stop, Store};
@@ -85,7 +86,7 @@ impl Data {
             return Ok(x.clone());
         }
         let bytes = s.block(&self.graph, "shared", 0)?.ok_or(Stop::Damaged)?;
-        let (d, t) = files::shared(&bytes).ok_or(Stop::Damaged)?;
+        let (d, t) = block::shared_from_bytes(&bytes).ok_or(Stop::Damaged)?;
         let x = (Rc::new(d), Rc::new(t));
         *self.dictionary.borrow_mut() = Some(x.clone());
         Ok(x)
@@ -120,31 +121,30 @@ impl Data {
         }
     }
 
-    /// Asks for the pages of the directories that say where the blocks between two points are. Only a hint: a page
-    /// it leaves out costs another round trip.
-    pub fn prefetch_pages(&self, s: &Store, from: Point, to: Point) -> Result<(), Stop> {
-        let root = s.root(*self.graph.0.last().ok_or(Stop::Damaged)?)?;
-        let boxes = files::pages(&root.section("roads").ok_or(Stop::Damaged)?.meta).ok_or(Stop::Damaged)?;
-        let near = |c: (u32, u32)| {
-            let beside = |v: u32, from: u32, to: u32| v + 1 >= from && v <= to.saturating_add(1);
-            let boxes = boxes.iter().zip(0u64..);
-            boxes.filter(move |(b, _)| beside(c.0, b[0], b[2]) && beside(c.1, b[1], b[3])).map(|x| x.1)
-        };
+    /// Asks for the pages of the directories that say where the blocks around two points and on the line between
+    /// them are. Only a hint: a page it leaves out costs another round trip.
+    pub fn prefetch_pages(&self, s: &Store, from: Point, to: Point) {
         let [a, b] = [from, to].map(snap::cell);
-        let mut pages: BTreeSet<u64> = near(a).chain(near(b)).collect();
+        let mut cells: BTreeSet<(u32, u32)> = BTreeSet::new();
+        for (x, y) in [a, b] {
+            // a cell more on each side
+            cells.extend((0..9).map(|k| ((x + k % 3).saturating_sub(1), (y + k / 3).saturating_sub(1))));
+        }
         let steps = i64::from(a.0.abs_diff(b.0).max(a.1.abs_diff(b.1)));
         if steps <= FAR {
             let at =
                 |a: u32, b: u32, i: i64| (i64::from(a) + (i64::from(b) - i64::from(a)) * i / steps) as u32;
-            pages.extend((1..steps).flat_map(|i| near((at(a.0, b.0, i), at(a.1, b.1, i)))));
+            cells.extend((1..steps).map(|i| (at(a.0, b.0, i), at(a.1, b.1, i))));
         }
-        let sections = ["roads", "borders", "shapes"].map(|n| (&self.graph, n));
-        for (pack, section) in sections.into_iter().chain([(&self.tree, "links")]) {
-            for &p in &pages {
-                let _ = s.block_crc(pack, section, p * PAGE as u64);
+        let keys: BTreeSet<BlockKey> =
+            cells.iter().filter_map(|&(x, y)| cell::from_place(x, y, PLACES_ZOOM)).collect();
+        for (pack, section) in [(&self.graph, "roads"), (&self.graph, "shapes"), (&self.tree, "links")] {
+            for inside in keys.iter().map(|&k| cell::inside(k)) {
+                // whether there is a block with these keys or not: the page is the same
+                let _ = s.block_crc(pack, section, *inside.start());
+                let _ = s.block_crc(pack, section, *inside.end());
             }
         }
-        Ok(())
     }
 
     /// Asks for the pages that say where the lists of a search block's arcs are.
@@ -160,17 +160,14 @@ impl Data {
         if let Some(b) = known(&self.blocks, key, &self.clock) {
             return Ok(b);
         }
-        let parts = [s.block(&self.graph, "roads", key.into()), s.block(&self.graph, "borders", key.into())];
-        let shared = self.shared(s);
-        let [Some(roads), Some(border)] = &gather(parts)?[..] else { return Err(Stop::Damaged) };
-        let (d, t) = shared?;
-        let mut b = block::decode(&d, &t, roads).map_err(|_| Stop::Damaged)?;
-        files::border(key, border, &mut b).ok_or(Stop::Damaged)?;
+        let roads = s.block(&self.graph, "roads", key);
+        let (d, t) = self.shared(s)?;
+        let b = block::decode(&d, &t, key, &roads?.ok_or(Stop::Damaged)?).map_err(|_| Stop::Damaged)?;
         Ok(keep(&self.blocks, key, b, &self.clock))
     }
 
     pub fn shapes(&self, s: &Store, key: BlockKey) -> Result<Shapes, Stop> {
-        let bytes = s.block(&self.graph, "shapes", key.into());
+        let bytes = s.block(&self.graph, "shapes", key);
         let tables = self.shape_tables(s);
         let block = self.block(s, key)?;
         shapes::decode(&block, &*tables?, &bytes?.ok_or(Stop::Damaged)?).map_err(|_| Stop::Damaged)
@@ -178,7 +175,7 @@ impl Data {
 
     /// Asks for shapes without unpacking them.
     pub fn prefetch_shapes(&self, s: &Store, keys: &BTreeSet<BlockKey>) {
-        s.prefetch(&self.graph, "shapes", keys.iter().map(|&k| k.into()));
+        s.prefetch(&self.graph, "shapes", keys.iter().copied());
     }
 
     /// Some blocks as one graph.
@@ -199,10 +196,10 @@ impl Data {
     }
 
     pub fn links(&self, s: &Store, key: BlockKey) -> Result<Links, Stop> {
-        let bytes = s.block(&self.tree, "links", key.into())?.ok_or(Stop::Damaged)?;
+        let bytes = s.block(&self.tree, "links", key)?.ok_or(Stop::Damaged)?;
         let links = Links::from_bytes(&bytes).ok_or(Stop::Damaged)?;
         // a hierarchy that was made for other roads than these
-        if s.block_crc(&self.graph, "roads", key.into())? != Some(links.crc) {
+        if s.block_crc(&self.graph, "roads", key)? != Some(links.crc) {
             return Err(Stop::Damaged);
         }
         Ok(links)

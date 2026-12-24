@@ -2,7 +2,7 @@
 
 use owm_route::data::Data;
 use owm_route::files::VERSION;
-use owm_store::{Built, Codec, Dataset, Job, Kind, PackWriter, Store, Traffic, drive};
+use owm_store::{Built, Codec, Dataset, Job, Kind, PackWriter, Store, Traffic, drive, retry};
 use std::fs::File;
 use std::io::BufWriter;
 use std::os::unix::fs::FileExt;
@@ -14,24 +14,20 @@ pub fn open(path: &str) -> Pack {
     PackWriter::new(BufWriter::new(File::create(path).unwrap()))
 }
 
-pub fn section(p: &mut Pack, name: &str, codec: Codec, blocks: impl IntoIterator<Item = Vec<u8>>) {
-    p.section(name, VERSION, Kind::Dense, codec);
-    let mut bytes = 0;
-    let mut n = 0;
-    for (i, b) in blocks.into_iter().enumerate() {
-        bytes += b.len();
-        n = i + 1;
-        p.block(i as u64, &b).unwrap();
-    }
-    println!(
-        "  {name}: {n} blocks, {:.3} MB{}",
-        bytes as f64 / 1e6,
-        if codec == Codec::Raw { "" } else { " before deflating" }
-    );
+/// A section of ours whose blocks are numbered.
+pub fn section(p: &mut Pack, name: &str, blocks: impl IntoIterator<Item = Vec<u8>>) {
+    p.section(name, VERSION, Kind::Dense, Codec::Deflate);
+    fill(p, name, (0..).zip(blocks));
 }
 
+/// A section of ours, by key.
 pub fn keyed(p: &mut Pack, name: &str, blocks: impl IntoIterator<Item = (u64, Vec<u8>)>) {
     p.section(name, VERSION, Kind::Keyed, Codec::Deflate);
+    fill(p, name, blocks);
+}
+
+/// The blocks of a section that has begun.
+pub fn fill(p: &mut Pack, name: &str, blocks: impl IntoIterator<Item = (u64, Vec<u8>)>) {
     let mut bytes = 0;
     let mut n = 0;
     for (k, b) in blocks {
@@ -39,7 +35,7 @@ pub fn keyed(p: &mut Pack, name: &str, blocks: impl IntoIterator<Item = (u64, Ve
         n += 1;
         p.block(k, &b).unwrap();
     }
-    println!("  {name}: {n} blocks, {:.3} MB before deflating", bytes as f64 / 1e6);
+    println!("  {name}: {n} blocks, {:.3} MB unpacked", bytes as f64 / 1e6);
 }
 
 /// What a manifest says about a pack.
@@ -78,6 +74,12 @@ impl Files {
         });
         let [graph, tree] = sets;
         Files { store, data: Rc::new(Data::new(graph, tree)), files, loaded: vec![0; 2] }
+    }
+
+    /// The keys of the graph's blocks.
+    pub fn keys(&mut self) -> Vec<u64> {
+        let data = self.data.clone();
+        self.ask(&mut retry(move |s| s.keys(&data.graph, "roads"))).unwrap().0
     }
 
     pub fn ask<J: Job>(&mut self, job: &mut J) -> Option<(J::Out, Traffic)> {

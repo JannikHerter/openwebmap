@@ -1,13 +1,13 @@
 //! Writes the pack `hierarchy.car` for the `graph` in the same folder.
 
-use crate::graph::{Cells, add_cells};
+use crate::graph::{Cells, Crossings, add_cells};
 use crate::hierarchy::{Hierarchy, Layout, Task, Ways, Weighted};
 use crate::packs::{Files, entry, keyed, open, section};
 use owm_graph::shapes::Point;
 use owm_route::cost::{Car, Live};
 use owm_route::files::{self, Around, Link, Links, Near, Parent, Part};
 use owm_route::states::{Graph, INF, NONE, Roads, Turns};
-use owm_store::{Codec, retry};
+use owm_store::retry;
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Instant;
 
@@ -110,17 +110,14 @@ pub fn write(folder: &str, o: &Options) {
         println!("[{:.0} s, {} MB] {what}", start.elapsed().as_secs_f32(), crate::util::rss_mb())
     };
     let mut files = Files::open(folder);
-    let data = files.data.clone();
-    let count =
-        files.ask(&mut retry(move |s| Ok(s.root(data.graph.0[0])?.section("roads").map_or(0, |x| x.count))));
-    let n = count.unwrap().0;
+    let keys = files.keys();
     let mut blocks = Vec::new();
     let mut all_shapes = Vec::new();
     let mut crcs = Vec::new();
-    for b in 0..n as u32 {
+    for &b in &keys {
         let data = files.data.clone();
         let one = files.ask(&mut retry(move |s| {
-            Ok((data.block(s, b)?, data.shapes(s, b)?, s.block_crc(&data.graph, "roads", b.into())?))
+            Ok((data.block(s, b)?, data.shapes(s, b)?, s.block_crc(&data.graph, "roads", b)?))
         }));
         let (block, shapes, crc) = one.unwrap().0;
         blocks.push((b, block));
@@ -128,9 +125,11 @@ pub fn write(folder: &str, o: &Options) {
         crcs.push(crc.unwrap());
     }
     let positions: Vec<Vec<Point>> = all_shapes.iter().map(|s| s.positions.clone()).collect();
+    let mut crossings = Crossings::default();
+    blocks.iter().zip(&positions).for_each(|(b, p)| crossings.add(&b.1, p));
     let mut small = Cells::new();
-    for ((b, block), s) in blocks.iter().zip(&all_shapes) {
-        add_cells(*b, block, s, &positions, &mut small);
+    for (b, s) in (0..).zip(&all_shapes) {
+        add_cells(b, &blocks[b as usize].1, s, &crossings, &mut small);
     }
     drop(all_shapes);
     let data = files.data.clone();
@@ -174,7 +173,7 @@ pub fn write(folder: &str, o: &Options) {
     let tree = Tree { h: &h, w: &w, l: &l, index };
     say("weights are there");
 
-    let block_of = |s: u32| roads.place(states.states[s as usize].road).0;
+    let cell_of = |road: u32| keys[roads.place(road).0 as usize];
     // Below the hierarchy the graph falls into parts. Around each: its roads, the junctions they lead to, the
     // roads by which one leaves and enters it, and the search blocks above it.
     let mut part = vec![NONE; count];
@@ -186,18 +185,18 @@ pub fn write(folder: &str, o: &Options) {
             part[v] = around.len() as u32;
             let mut a = Around::default();
             for i in h.c.up(v) {
-                a.blocks.insert(block_of(h.node[h.c.head[i] as usize]));
+                a.blocks.insert(cell_of(states.states[h.node[h.c.head[i] as usize] as usize].road));
                 tree.chain(h.c.head[i], &mut a.search);
             }
             around.push(a);
         }
         let road = states.states[h.node[v] as usize].road;
-        around[part[v] as usize].blocks.extend([road, roads.opposite(road)].map(|r| roads.place(r).0));
+        around[part[v] as usize].blocks.extend([road, roads.opposite(road)].map(cell_of));
     }
     let [entered, left] = mainland(&turns, count);
     let mut links = Vec::new();
     let mut lost = [0, 0];
-    for b in 0..n as u32 {
+    for b in 0..keys.len() as u32 {
         let mut x = Links { crc: crcs[b as usize], ..Links::default() };
         for road in roads.edges[b as usize]..roads.edges[b as usize + 1] {
             let k = road - roads.edges[b as usize];
@@ -238,7 +237,7 @@ pub fn write(folder: &str, o: &Options) {
             let road = roads.edges[b as usize] + e;
             for r in [road, roads.opposite(road)].into_iter().filter(|&r| r != NONE) {
                 for s in states.all(r) {
-                    a.blocks.insert(roads.place(r).0);
+                    a.blocks.insert(cell_of(r));
                     match part[h.rank[s as usize] as usize] {
                         NONE => tree.chain(h.rank[s as usize], &mut a.search),
                         p => {
@@ -277,9 +276,9 @@ pub fn write(folder: &str, o: &Options) {
     let mut p = open(&format!("{folder}/hierarchy.car.pack"));
     let kinds = [("up", "ways-up", true), ("down", "ways-down", false)];
     for (name, _, up) in kinds {
-        section(&mut p, name, Codec::Deflate, (0..l.blocks.nodes.len()).map(|b| tree.part(b, up).to_bytes()));
+        section(&mut p, name, (0..l.blocks.nodes.len()).map(|b| tree.part(b, up).to_bytes()));
     }
-    section(&mut p, "links", Codec::Deflate, links);
+    keyed(&mut p, "links", keys.iter().copied().zip(links));
     keyed(&mut p, "near", near.iter().map(|(k, cells)| (*k, Near::new(cells).to_bytes())));
     for (_, name, up) in kinds {
         keyed(
@@ -292,7 +291,7 @@ pub fn write(folder: &str, o: &Options) {
                     .map(|(i, x)| {
                         (
                             files::ways_key(b as u32, i as u32 * files::LISTS).0,
-                            files::put_lists(x.iter().copied()),
+                            files::put_lists(x.iter().copied(), &keys),
                         )
                     })
                     .collect::<Vec<_>>()

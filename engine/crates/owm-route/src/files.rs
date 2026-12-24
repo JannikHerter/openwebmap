@@ -1,12 +1,10 @@
 //! The blocks of the files a route is found with, except the graph's own (`owm-graph`). All numbers are varints.
 //!
-//! **PROVISIONAL**: sections have version 0 until the graph's own pack is there.
+//! **PROVISIONAL**: these sections have version 0, so that nobody ships them.
 //!
-//! Pack `graph`, by block of the graph unless it says otherwise:
-//! - `shared`: 0 = dictionary and tables of the roads, 1 = tables of the shapes ([`shared`])
-//! - `roads`, `shapes`, `guide`: what `owm-graph` writes
-//! - `borders`: the junctions its roads lead to in other blocks ([`put_border`])
-//! - `places`, by map cell: which blocks have roads there ([`Places`])
+//! Pack `graph`, by the cell of a block unless it says otherwise:
+//! - `shared`, `roads`, `shapes`, `guide`: what `owm-graph` reads
+//! - `places`, by map cell of zoom 12: which blocks have roads there ([`Places`])
 //!
 //! Pack `hierarchy.car`:
 //! - `links`, by block of the graph: which of its states are in the hierarchy, and where ([`Links`])
@@ -15,13 +13,15 @@
 //! - `ways-up`, `ways-down`: which blocks of the graph an arc passes through ([`ways_key`], [`put_lists`])
 
 use crate::states::{BlockKey, Phase};
-use owm_graph::block::{self, Block, Border, Dictionary};
-use owm_graph::rans::Tables;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub const VERSION: u16 = 0;
 
-pub fn put(out: &mut Vec<u8>, mut v: u32) {
+pub fn put(out: &mut Vec<u8>, v: u32) {
+    put_long(out, v.into());
+}
+
+fn put_long(out: &mut Vec<u8>, mut v: u64) {
     while v >= 128 {
         out.push(v as u8 | 128);
         v >>= 7;
@@ -37,13 +37,17 @@ pub struct Input<'a>(pub &'a [u8]);
 
 impl<'a> Input<'a> {
     pub fn get(&mut self) -> Option<u32> {
-        let mut v = 0u64;
-        for shift in (0..35).step_by(7) {
+        self.long()?.try_into().ok()
+    }
+
+    fn long(&mut self) -> Option<u64> {
+        let mut v = 0;
+        for shift in (0..64).step_by(7) {
             let (&b, rest) = self.0.split_first()?;
             self.0 = rest;
             v |= u64::from(b & 127) << shift;
             if b < 128 {
-                return v.try_into().ok();
+                return Some(v);
             }
         }
         None
@@ -93,65 +97,32 @@ fn get_set(b: &mut Input) -> Option<Vec<u32>> {
         .collect()
 }
 
-pub fn put_shared(d: &Dictionary, t: &Tables) -> Vec<u8> {
-    let t_bytes = t.to_bytes();
-    let mut out = Vec::new();
-    put(&mut out, t_bytes.len() as u32);
-    out.extend(t_bytes);
-    out.extend(d.to_bytes(t));
-    out
-}
-
-pub fn shared(bytes: &[u8]) -> Option<(Dictionary, Tables)> {
-    let mut b = Input(bytes);
-    let n = b.get()? as usize;
-    let t = Tables::from_bytes(b.bytes(n)?)?;
-    Some((Dictionary::from_bytes(b.0, &t)?, t))
-}
-
-/// [`Block::border`] with what is needed to read it: how many junctions the blocks next to it have.
-pub fn put_border(own: BlockKey, border: &[Border], sizes: impl Fn(BlockKey) -> u32) -> Vec<u8> {
-    let mut near: Vec<BlockKey> = border.iter().map(|x| x.block).filter(|&b| b != u32::MAX).collect();
-    near.sort_unstable();
-    near.dedup();
-    let mut out = Vec::new();
-    put_set(&mut out, &near);
-    for &n in &near {
-        put(&mut out, sizes(n));
+/// Ascending keys of blocks. Those of large cells end in many zeros: how many all have is said once.
+fn put_keys(out: &mut Vec<u8>, keys: &[BlockKey]) {
+    let zeros = keys.iter().fold(0, |a, k| a | k).trailing_zeros() % 64;
+    put(out, keys.len() as u32);
+    out.push(zeros as u8);
+    let mut last = 0;
+    for &k in keys {
+        put_long(out, (k - last) >> zeros);
+        last = k;
     }
-    out.extend(block::encode_border(own, border, sizes));
-    out
 }
 
-pub fn border(own: BlockKey, bytes: &[u8], b: &mut Block) -> Option<()> {
-    let mut i = Input(bytes);
-    let near = get_set(&mut i)?;
-    let sizes: Vec<u32> = near.iter().map(|_| i.get()).collect::<Option<_>>()?;
-    let size = |n: u32| near.binary_search(&n).ok().map(|k| sizes[k]);
-    block::decode_border(own, i.0, size, &mut b.border).ok()
+fn get_keys(b: &mut Input) -> Option<Vec<BlockKey>> {
+    let n = b.count()?;
+    let zeros = b.bytes(1)?[0] & 63;
+    let mut last = 0u64;
+    (0..n)
+        .map(|_| {
+            last = last.checked_add(b.long()?.checked_mul(1 << zeros)?)?;
+            Some(last)
+        })
+        .collect()
 }
 
 /// Web mercator at this zoom: the map cells of [`Places`]. Each is cut again into 16 × 16 small ones.
 pub const PLACES_ZOOM: u32 = 12;
-
-/// Where the blocks of each directory page lie, as corners in map cells: x and y from, x and y to. In the `meta`
-/// of the section `roads`, so that the pages around a route are asked for before any block names them.
-pub fn put_pages(pages: &[[u32; 4]]) -> Vec<u8> {
-    let mut out = Vec::new();
-    for p in pages {
-        p.iter().for_each(|&v| put(&mut out, v));
-    }
-    out
-}
-
-pub fn pages(bytes: &[u8]) -> Option<Vec<[u32; 4]>> {
-    let mut b = Input(bytes);
-    let mut out = Vec::new();
-    while !b.0.is_empty() {
-        out.push([b.get()?, b.get()?, b.get()?, b.get()?]);
-    }
-    Some(out)
-}
 
 /// Which blocks have roads in a map cell, for finding the road next to a point.
 #[derive(Default, Debug, PartialEq, Eq)]
@@ -164,7 +135,7 @@ pub struct Places {
 impl Places {
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut out = Vec::new();
-        put_set(&mut out, &self.blocks);
+        put_keys(&mut out, &self.blocks);
         for c in &self.cells {
             put_set(&mut out, c);
         }
@@ -173,7 +144,7 @@ impl Places {
 
     pub fn from_bytes(bytes: &[u8]) -> Option<Self> {
         let mut b = Input(bytes);
-        let blocks = get_set(&mut b)?;
+        let blocks = get_keys(&mut b)?;
         let cells: Vec<Vec<u32>> = (0..256).map(|_| get_set(&mut b)).collect::<Option<_>>()?;
         let known = |c: &Vec<u32>| c.last().is_none_or(|&k| (k as usize) < blocks.len());
         cells.iter().all(known).then_some(Places { blocks, cells })
@@ -199,13 +170,14 @@ pub struct Around {
 
 impl Near {
     pub fn new(cells: &BTreeMap<usize, Around>) -> Self {
-        let table = |f: &dyn Fn(&Around) -> &BTreeSet<u32>| -> Vec<u32> {
-            cells.values().flat_map(f).copied().collect::<BTreeSet<_>>().into_iter().collect()
-        };
-        let (blocks, search) = (table(&|a| &a.blocks), table(&|a| &a.search));
-        let places = |all: &[u32], set: &BTreeSet<u32>| -> Vec<u32> {
+        fn table<T: Ord + Copy>(sets: impl Iterator<Item = T>) -> Vec<T> {
+            sets.collect::<BTreeSet<_>>().into_iter().collect()
+        }
+        fn places<T: Ord>(all: &[T], set: &BTreeSet<T>) -> Vec<u32> {
             set.iter().map(|b| all.binary_search(b).unwrap() as u32).collect()
-        };
+        }
+        let blocks = table(cells.values().flat_map(|a| a.blocks.iter().copied()));
+        let search = table(cells.values().flat_map(|a| a.search.iter().copied()));
         let of = |k| cells.get(&k).map(|a| (places(&blocks, &a.blocks), places(&search, &a.search)));
         let cells = (0..256).map(|k| of(k).unwrap_or_default()).collect();
         Near { blocks, search, cells }
@@ -219,7 +191,7 @@ impl Near {
 
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut out = Vec::new();
-        put_set(&mut out, &self.blocks);
+        put_keys(&mut out, &self.blocks);
         put_set(&mut out, &self.search);
         for c in &self.cells {
             put_set(&mut out, &c.0);
@@ -232,12 +204,12 @@ impl Near {
 
     pub fn from_bytes(bytes: &[u8]) -> Option<Self> {
         let mut b = Input(bytes);
-        let (blocks, search) = (get_set(&mut b)?, get_set(&mut b)?);
-        let mut sets = |all: &[u32]| -> Option<Vec<Vec<u32>>> {
-            let known = |c: &Vec<u32>| c.last().is_none_or(|&k| (k as usize) < all.len());
+        let (blocks, search) = (get_keys(&mut b)?, get_set(&mut b)?);
+        let mut sets = |all: usize| -> Option<Vec<Vec<u32>>> {
+            let known = |c: &Vec<u32>| c.last().is_none_or(|&k| (k as usize) < all);
             (0..256).map(|_| get_set(&mut b).filter(known)).collect()
         };
-        let cells = sets(&blocks)?.into_iter().zip(sets(&search)?).collect();
+        let cells = sets(blocks.len())?.into_iter().zip(sets(search.len())?).collect();
         Some(Near { blocks, search, cells })
     }
 }
@@ -286,7 +258,7 @@ impl Links {
             if !l.carry.is_empty() {
                 put(&mut out, l.carry.len() as u32);
                 for &(b, n, done) in &l.carry {
-                    put(&mut out, b);
+                    put_long(&mut out, b);
                     put(&mut out, n);
                     out.push(done);
                 }
@@ -313,7 +285,7 @@ impl Links {
             let mut carry = Vec::new();
             if flags & 8 == 0 {
                 for _ in 0..b.count()? {
-                    carry.push((b.get()?, b.get()?, b.bytes(1)?[0]));
+                    carry.push((b.long()?, b.get()?, b.bytes(1)?[0]));
                 }
             }
             if flags & 16 == 0 {
@@ -429,15 +401,19 @@ pub fn ways_key(block: u32, arc: u32) -> (u64, usize) {
     (u64::from(block) << 24 | u64::from(arc / LISTS), (arc % LISTS) as usize)
 }
 
-/// Lists of blocks, each in driving order.
-pub fn put_lists<'a>(lists: impl Iterator<Item = &'a [BlockKey]>) -> Vec<u8> {
+/// Lists of blocks, each in driving order. `keys`: of all blocks, by the numbers in the lists.
+pub fn put_lists<'a>(lists: impl Iterator<Item = &'a [u32]> + Clone, keys: &[BlockKey]) -> Vec<u8> {
     let mut out = Vec::new();
+    let known: BTreeSet<u32> = lists.clone().flatten().copied().collect();
+    let known: Vec<u32> = known.into_iter().collect();
+    put_keys(&mut out, &known.iter().map(|&b| keys[b as usize]).collect::<Vec<_>>());
     let mut last = 0;
     for l in lists {
         put(&mut out, l.len() as u32);
-        for &b in l {
-            put_near(&mut out, b, last);
-            last = b;
+        for b in l {
+            let k = known.binary_search(b).unwrap() as u32;
+            put_near(&mut out, k, last);
+            last = k;
         }
     }
     out
@@ -445,6 +421,7 @@ pub fn put_lists<'a>(lists: impl Iterator<Item = &'a [BlockKey]>) -> Vec<u8> {
 
 pub fn list(bytes: &[u8], which: usize) -> Option<Vec<BlockKey>> {
     let mut b = Input(bytes);
+    let known = get_keys(&mut b)?;
     let mut last = 0;
     for _ in 0..which {
         for _ in 0..b.count()? {
@@ -454,7 +431,7 @@ pub fn list(bytes: &[u8], which: usize) -> Option<Vec<BlockKey>> {
     (0..b.count()?)
         .map(|_| {
             last = b.near(last)?;
-            Some(last)
+            known.get(last as usize).copied()
         })
         .collect()
 }
@@ -471,15 +448,15 @@ mod tests {
             crc: 0xdead_beef,
             links: vec![
                 link(3, Phase::Out, false, &[], (7, 900)),
-                link(3, Phase::In, true, &[(12, 0, 1), (12, 4, 2)], (7, 20)),
+                link(3, Phase::In, true, &[(u64::MAX, 0, 1), (u64::MAX, 4, 2)], (7, 20)),
                 link(900, Phase::In, false, &[], (2, 21)),
             ],
             no_exit: vec![1, 2, 80],
             no_entry: vec![],
         };
         assert_eq!(Links::from_bytes(&l.to_bytes()).as_ref(), Some(&l));
-        let one = Around { blocks: [1, 500].into(), search: [0, 3].into() };
-        let other = Around { blocks: [2, 500].into(), search: [3].into() };
+        let one = Around { blocks: [1 << 40, 500 << 40].into(), search: [0, 3].into() };
+        let other = Around { blocks: [2 << 40, 500 << 40].into(), search: [3].into() };
         let n = Near::new(&[(4, one.clone()), (255, other)].into());
         assert_eq!(Near::from_bytes(&n.to_bytes()).as_ref(), Some(&n));
         let mut found = Around::default();
@@ -510,9 +487,12 @@ mod tests {
     #[test]
     fn a_list_is_found_among_others() {
         let lists: [&[u32]; 4] = [&[5, 6, 7], &[], &[900], &[1, 2, 1]];
-        let bytes = put_lists(lists.into_iter());
+        // cells of different sizes, the smallest there is among them
+        let keys: Vec<BlockKey> = (1..=1000).map(|k| k << 40 | 1 << (k % 40)).collect();
+        let bytes = put_lists(lists.into_iter(), &keys);
         for (i, l) in lists.iter().enumerate() {
-            assert_eq!(list(&bytes, i).as_deref(), Some(*l));
+            let l = l.iter().map(|&b| keys[b as usize]).collect();
+            assert_eq!(list(&bytes, i), Some(l));
         }
         assert_eq!(list(&bytes, 4), None);
     }

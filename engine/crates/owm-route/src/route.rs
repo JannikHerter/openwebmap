@@ -147,10 +147,7 @@ impl RouteJob {
     fn run(&mut self, s: &Store) -> Result<Answer, Stop> {
         self.data.prefetch(s);
         if self.ends.is_none() {
-            match self.data.prefetch_pages(s, self.ask.from, self.ask.to) {
-                Err(Stop::Damaged) => return Err(Stop::Damaged),
-                Ok(()) | Err(Stop::Miss) => {}
-            }
+            self.data.prefetch_pages(s, self.ask.from, self.ask.to);
         }
         self.find_ends(s)?;
         let Some([Some(from), Some(to)]) = &self.ends else { return Ok(None) };

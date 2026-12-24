@@ -1,36 +1,52 @@
 //! Writes the pack `graph` from blocks, wherever they come from.
 
-use crate::packs::{entry, keyed, open, section};
+use crate::packs::{entry, fill, keyed, open};
+use graph_pack::pack::VERSION;
 use owm_graph::block::{self, BORDER, Block, CONTEXTS, Dictionary};
+use owm_graph::cell::Key;
 use owm_graph::rans::{Counter, Tables};
 use owm_graph::shapes::{self, Point, Shapes};
-use owm_route::files::{self, Places};
-use owm_route::snap::{cell, cell_of, small_cell};
-use owm_store::{Codec, PAGE};
-use std::collections::{BTreeMap, BTreeSet};
+use owm_route::files::Places;
+use owm_route::snap::{cell_of, small_cell};
+use owm_store::{Codec, Kind};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// A graph as blocks, each made when it is asked for.
 pub struct Source<'a> {
     pub d: &'a Dictionary,
     pub count: usize,
+    /// By ascending keys.
     pub block: &'a dyn Fn(usize) -> Block,
     pub shapes: &'a dyn Fn(usize, &Block) -> Shapes,
     /// [`owm_graph::guide::Guide::to_bytes`]
     pub guide: &'a dyn Fn(usize, &Block) -> Vec<u8>,
 }
 
-/// By map cell and small cell: block and road.
+/// By map cell and small cell: block (its place among all) and road.
 pub type Cells = BTreeMap<u64, BTreeMap<usize, Vec<(u32, u32)>>>;
 
+/// Where the roads between two blocks begin: by the block they begin in, the other one and their rank.
+#[derive(Default)]
+pub struct Crossings(HashMap<(Key, Key, u32), Point>);
+
+impl Crossings {
+    pub fn add(&mut self, b: &Block, positions: &[Point]) {
+        for x in &b.border {
+            let n = b.nodes.partition_point(|n| n.first <= x.edge) - 1;
+            self.0.insert((b.key, x.cell, x.rank), positions[n]);
+        }
+    }
+}
+
 /// The small map cells a block's roads pass through.
-pub fn add_cells(number: u32, b: &Block, s: &Shapes, positions: &[Vec<Point>], to: &mut Cells) {
+pub fn add_cells(number: u32, b: &Block, s: &Shapes, crossings: &Crossings, to: &mut Cells) {
     let far = |e: usize| {
         let to = b.edges[e].to;
         if to & BORDER == 0 {
             return Some(s.positions[to as usize]);
         }
         let x = b.border[(to & !BORDER) as usize];
-        Some(positions.get(x.block as usize)?[x.node as usize])
+        crossings.0.get(&(x.cell, b.key, x.rank)).copied()
     };
     for (cell, roads) in cells_of(b, s, far) {
         let (key, which) = cell_of(cell);
@@ -71,40 +87,32 @@ fn cells_of(
     out
 }
 
-/// The map cells some blocks' junctions lie in, from the smallest to the largest.
-fn corners(blocks: &[Vec<Point>]) -> [u32; 4] {
-    blocks
-        .iter()
-        .flatten()
-        .map(|&p| cell(p))
-        .fold([u32::MAX, u32::MAX, 0, 0], |b, (x, y)| [b[0].min(x), b[1].min(y), b[2].max(x), b[3].max(y)])
-}
-
+/// Writes `graph.pack` in the format of `graph-pack`, with the section `places`, and the manifest.
 /// `release`: letters, digits, dots and dashes. `bbox`: for the manifest.
 pub fn write(g: &Source, folder: &str, release: &str, bbox: &str) {
-    let n = g.count;
     let mut counter = Counter::new(CONTEXTS);
     g.d.count(&mut counter);
     let mut shape_counter = Counter::new(shapes::CONTEXTS);
-    let mut positions = Vec::new();
-    for b in 0..n {
+    let mut crossings = Crossings::default();
+    let mut keys = Vec::new();
+    for b in 0..g.count {
         let mut x = (g.block)(b);
         let mut s = (g.shapes)(b, &x);
         block::count(g.d, &mut x, &mut counter).unwrap();
         shapes::count(&x, &mut s, &mut shape_counter).unwrap();
-        positions.push(s.positions);
+        crossings.add(&x, &s.positions);
+        keys.push(x.key);
     }
     let (tables, shape_tables) = (Tables::train(&counter), Tables::train(&shape_counter));
-    let mut packed: [Vec<Vec<u8>>; 4] = Default::default();
+    let mut packed: [Vec<Vec<u8>>; 3] = Default::default();
     let mut small = Cells::new();
-    for b in 0..n {
+    for b in 0..g.count {
         let mut x = (g.block)(b);
         let mut s = (g.shapes)(b, &x);
-        add_cells(b as u32, &x, &s, &positions, &mut small);
+        add_cells(b as u32, &x, &s, &crossings, &mut small);
         packed[0].push(block::encode(g.d, &tables, &mut x).unwrap());
-        packed[1].push(files::put_border(b as u32, &x.border, |b| positions[b as usize].len() as u32));
-        packed[2].push(shapes::encode(&x, &shape_tables, &mut s).unwrap());
-        packed[3].push((g.guide)(b, &x));
+        packed[1].push(shapes::encode(&x, &shape_tables, &mut s).unwrap());
+        packed[2].push((g.guide)(b, &x));
     }
     let places = small.iter().map(|(&key, cells)| {
         let only = |roads: &Vec<(u32, u32)>| roads.iter().map(|r| r.0).collect::<BTreeSet<u32>>();
@@ -112,17 +120,18 @@ pub fn write(g: &Source, folder: &str, release: &str, bbox: &str) {
         let place = |b: u32| blocks.binary_search(&b).unwrap() as u32;
         let of = |k| cells.get(&k).map(|r| only(r).into_iter().map(place).collect()).unwrap_or_default();
         let cells = (0..256).map(of).collect();
+        let blocks = blocks.iter().map(|&b| keys[b as usize]).collect();
         (key, Places { blocks, cells }.to_bytes())
     });
     let mut p = open(&format!("{folder}/graph.pack"));
-    section(&mut p, "shared", Codec::Deflate, [files::put_shared(g.d, &tables), shape_tables.to_bytes()]);
+    p.section("shared", VERSION, Kind::Dense, Codec::Deflate);
     p.meta(release.into());
-    let [roads, borders, lines, guide] = packed;
-    section(&mut p, "roads", Codec::Raw, roads);
-    p.meta(files::put_pages(&positions.chunks(PAGE).map(corners).collect::<Vec<_>>()));
-    section(&mut p, "borders", Codec::Raw, borders);
-    section(&mut p, "shapes", Codec::Raw, lines);
-    section(&mut p, "guide", Codec::Deflate, guide);
+    fill(&mut p, "shared", [(0, block::shared_to_bytes(g.d, &tables)), (1, shape_tables.to_bytes())]);
+    let sections = [("roads", Codec::Raw), ("shapes", Codec::Raw), ("guide", Codec::Deflate)];
+    for ((name, codec), blocks) in sections.into_iter().zip(packed) {
+        p.section(name, VERSION, Kind::Keyed, codec);
+        fill(&mut p, name, keys.iter().copied().zip(blocks));
+    }
     keyed(&mut p, "places", places);
     let built = p.finish().unwrap();
     let manifest = format!("{{\"release\":\"{release}\",\"box\":[{bbox}],{}}}\n", entry("graph", &built));

@@ -7,6 +7,7 @@
 use owm_graph::shapes::Point;
 use owm_route::cost::{Car, Lane};
 use owm_route::route::{Request, RouteJob};
+use owm_route::states::BlockKey;
 use owm_store::retry;
 use route_build::packs::Files;
 use route_build::util::{Rng, pct};
@@ -100,14 +101,13 @@ fn main() {
     let bbox: Vec<f64> = bbox.split(',').map(|v| v.parse().unwrap()).collect();
     // places next to junctions anywhere in the graph
     let n: usize = option("--routes").map_or(100, |v| v.parse().unwrap());
-    let (data, tree) = (files.data.clone(), files.data.clone());
-    let mut count = retry(move |s| Ok(s.root(data.graph.0[0])?.section("roads").map_or(0, |x| x.count)));
-    let count = files.ask(&mut count).unwrap().0 as u32;
-    let all: BTreeSet<u32> = (0..count).collect();
+    let tree = files.data.clone();
+    let keys = files.keys();
+    let all: BTreeSet<BlockKey> = keys.iter().copied().collect();
     let mut rng = Rng(11);
-    let mut places: BTreeMap<u32, Vec<Point>> = BTreeMap::new();
+    let mut places: BTreeMap<BlockKey, Vec<Point>> = BTreeMap::new();
     let mut pick = |files: &mut Files| {
-        let b = rng.below(count as usize) as u32;
+        let b = keys[rng.below(keys.len())];
         let list = places.entry(b).or_insert_with(|| {
             let data = files.data.clone();
             files.ask(&mut retry(move |s| data.shapes(s, b))).unwrap().0.positions

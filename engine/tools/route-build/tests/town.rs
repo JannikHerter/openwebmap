@@ -2,6 +2,7 @@
 //! over the whole town finds it, and break no rule.
 
 use owm_graph::block::{BORDER, Block, Border, Dictionary, Edge, Longer, Node, walk};
+use owm_graph::cell::{self, Key};
 use owm_graph::shapes::{Point, Shapes};
 use owm_route::cost::Car;
 use owm_route::route::{Request, Route, RouteJob};
@@ -10,6 +11,7 @@ use owm_store::retry;
 use route_build::packs::Files;
 use route_build::util::Rng;
 use route_build::{graph, tree};
+use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 /// Junctions along one side of a block, blocks along one side of the town.
@@ -39,9 +41,15 @@ fn side(speed: u64, class: u64, open: bool, back: bool, residents: bool) -> [u64
     [speed | class << 54, u64::from(open) | u64::from(back) << 12, u64::from(residents)]
 }
 
+/// The blocks are numbered as their keys sort: four by four, and four of those.
 fn block_of(j: usize) -> usize {
-    let (x, y) = (j % TOWN, j / TOWN);
-    y / SIDE * BLOCKS + x / SIDE
+    let (x, y) = (j % TOWN / SIDE, j / TOWN / SIDE);
+    x & 1 | (y & 1) << 1 | (x & 2) << 1 | (y & 2) << 2
+}
+
+fn key(b: usize) -> Key {
+    let (x, y) = (b & 1 | b >> 1 & 2, b >> 1 & 1 | b >> 2 & 2);
+    cell::from_place(2116 + x as u32, 1392 + y as u32, 12).unwrap()
 }
 
 fn town(seed: u64) -> Town {
@@ -57,7 +65,13 @@ fn town(seed: u64) -> Town {
             ways.push([a[0], a[1], a[2], b[0], b[1], b[2]]);
         }
     }
-    let d = Dictionary { ways, rare: vec![0], access: vec![0xfff], rules: vec![[0, 0, 1 << 4]] };
+    let d = Dictionary {
+        ways,
+        rare: vec![0],
+        access: vec![0xfff],
+        rules: vec![[0, 0, 1 << 4]],
+        admins: vec![vec![]],
+    };
     let at: Vec<Point> = (0..TOWN * TOWN)
         .map(|j| {
             let mut near = |v: usize| (v * 1500) as i32 + rng.below(700) as i32;
@@ -113,7 +127,17 @@ fn town(seed: u64) -> Town {
         let s = &streets[a][k];
         streets[s.to].iter().position(|o| o.to == a).unwrap()
     };
-    let mut blocks = vec![Block::default(); BLOCKS * BLOCKS];
+    // the roads between two blocks have numbers that both know
+    let mut between: BTreeMap<(usize, usize), BTreeSet<(usize, usize)>> = BTreeMap::new();
+    let pair = |a: usize, b: usize| (a.min(b), a.max(b));
+    for (j, s) in streets.iter().enumerate().flat_map(|(j, all)| all.iter().map(move |s| (j, s))) {
+        between.entry(pair(block_of(j), block_of(s.to))).or_default().insert(pair(j, s.to));
+    }
+    let rank = |a: usize, b: usize| {
+        between[&pair(block_of(a), block_of(b))].iter().position(|&x| x == pair(a, b)).unwrap() as u32
+    };
+    let mut blocks: Vec<Block> =
+        (0..BLOCKS * BLOCKS).map(|b| Block { key: key(b), ..Block::default() }).collect();
     let mut shapes = vec![Shapes::default(); BLOCKS * BLOCKS];
     // block by block, and in each as the format wants them: along the roads
     let mut order = Vec::new();
@@ -135,12 +159,11 @@ fn town(seed: u64) -> Town {
         let first = block.edges.len() as u32;
         for (k, s) in streets[j].iter().enumerate() {
             let (tb, tn) = (block_of(s.to), number[s.to]);
-            let back = slot_back(j, k) as u8;
-            let to = if tb == b {
-                tn
+            let (to, back) = if tb == b {
+                (tn, slot_back(j, k) as u8)
             } else {
-                block.border.push(Border { block: tb as u32, node: tn, back });
-                BORDER | (block.border.len() as u32 - 1)
+                block.border.push(Border { cell: key(tb), rank: rank(j, s.to), edge: first + k as u32 });
+                (BORDER | (block.border.len() as u32 - 1), 0)
             };
             let many = streets[s.to].len();
             // now and then a turn that isn't allowed, or one after the next road
@@ -196,7 +219,8 @@ fn town(seed: u64) -> Town {
 
 /// Goes along a route and looks for anything a driver may not do. Written without the engine's own rules.
 fn check(roads: &Roads, d: &Dictionary, r: &Route) {
-    let way: Vec<u32> = r.roads.iter().map(|x| roads.edges[x.0.0 as usize] + x.0.1).collect();
+    let way: Vec<u32> =
+        r.roads.iter().map(|x| roads.edges[roads.find(x.0.0).unwrap() as usize] + x.0.1).collect();
     let slot = |road: u32| road - roads.road(roads.start(road).0, roads.start(road).1);
     for (i, &road) in way.iter().enumerate() {
         let (_, e) = roads.edge(road);
@@ -238,7 +262,7 @@ fn build(seed: u64) -> (Town, String) {
 fn routes_are_the_best_and_break_no_rule() {
     for seed in 1..=3 {
         let (t, folder) = build(seed);
-        let blocks = t.blocks.iter().cloned().map(Rc::new).zip(0..).map(|(b, k)| (k, b)).collect();
+        let blocks = t.blocks.iter().map(|b| (b.key, Rc::new(b.clone()))).collect();
         let roads = Roads::new(Rc::new(t.d.clone()), blocks);
         let mut files = Files::open(&folder);
         let mut rng = Rng(seed + 100);

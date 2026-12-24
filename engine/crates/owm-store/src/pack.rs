@@ -92,6 +92,20 @@ impl Section {
         }
     }
 
+    /// The keys of a page and their blocks' stored lengths.
+    pub(crate) fn keys(&self, page: usize, bytes: &[u8]) -> Vec<(u64, usize)> {
+        let entries = bytes.get(8..).unwrap_or_default().chunks_exact(self.kind.entry());
+        let first = (page * PAGE) as u64;
+        entries
+            .zip(first..)
+            .map(|(e, place)| {
+                let (key, rest) = e.split_at(e.len() - 7);
+                let key = key.try_into().map_or(place, u64::from_le_bytes);
+                (key, u32::from_le_bytes([rest[0], rest[1], rest[2], 0]) as usize)
+            })
+            .collect()
+    }
+
     /// A block's place in the file and CRC, from its directory page.
     pub(crate) fn find(&self, page: &[u8], key: u64) -> Option<Entry> {
         let size = self.kind.entry();

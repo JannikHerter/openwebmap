@@ -4,6 +4,7 @@
 
 use graph_pack::{convert, order, valhalla};
 use owm_graph::block::Block;
+use owm_graph::cell::Key;
 use owm_graph::search::{Blocks, Search};
 use owm_route::cost::{Car, Live};
 use owm_route::states::{Graph, INF, LAST_RESORT, NONE, Phase, Roads};
@@ -11,11 +12,11 @@ use route_build::hierarchy::{self as lab, Hierarchy, Layout, Task};
 use route_build::util::*;
 use std::rc::Rc;
 
-struct Memory<'a>(&'a [Rc<Block>]);
+struct Memory<'a>(&'a Roads);
 impl Blocks for Memory<'_> {
     type Miss = ();
-    fn block(&self, b: u32) -> Result<Rc<Block>, ()> {
-        Ok(self.0[b as usize].clone())
+    fn block(&self, b: Key) -> Result<Rc<Block>, ()> {
+        Ok(self.0.blocks[self.0.find(b).ok_or(())? as usize].clone())
     }
 }
 
@@ -67,7 +68,7 @@ fn main() {
     let g = valhalla::Graph::read(&a, bbox.try_into().unwrap());
     let o = order::order(&g, number("--block", 1024));
     let c = convert::Converter::new(&a, &g, &o, 4096);
-    let blocks: Vec<Rc<Block>> = (0..c.blocks()).map(|b| Rc::new(c.block(b))).collect();
+    let blocks: Vec<(Key, Rc<Block>)> = (0..c.blocks()).map(|b| (c.key(b), Rc::new(c.block(b)))).collect();
     let d = c.d.clone();
     // our number of each road of Valhalla's
     let mut ours = vec![0u32; g.edges.len()];
@@ -82,7 +83,7 @@ fn main() {
         }
     }
     drop(c);
-    let roads = Roads::new(Rc::new(d), (0..).zip(blocks).collect());
+    let roads = Roads::new(Rc::new(d), blocks);
     let mut states = Graph::new(&roads);
     let turns = states.complete();
     let states = states;
@@ -150,6 +151,7 @@ fn main() {
         let b = roads.nodes.partition_point(|&k| k <= j) as u32 - 1;
         (b, j - roads.nodes[b as usize])
     };
+    let named = |j: u32| (roads.keys[at(j).0 as usize], at(j).1);
     let out = |j: u32| {
         let (b, n) = at(j);
         let first = roads.road(b, n);
@@ -184,7 +186,7 @@ fn main() {
     }
 
     // right?
-    let store = Memory(&roads.blocks);
+    let store = Memory(&roads);
     let (mut same, mut worse, mut better, mut only, mut forced, mut bad) = (0, 0, 0, 0, 0, 0);
     let mut work = lab::Work::default();
     for &(x, y) in &asked {
@@ -204,11 +206,15 @@ fn main() {
         if number("--yardstick", 1) == 0 {
             continue;
         }
-        let ask = |relaxed| Search::new(&roads.d, &store, relaxed).run(at(x), at(y)).unwrap().map(|f| f.cost);
+        let ask =
+            |relaxed| Search::new(&roads.d, &store, relaxed).run(named(x), named(y)).unwrap().map(|f| f.cost);
         // where our rules leave the yardstick's way
         let explain = || {
-            let Some(f) = Search::new(&roads.d, &store, false).run(at(x), at(y)).unwrap() else { return };
-            let way: Vec<u32> = f.roads.iter().map(|&(b, k)| roads.edges[b as usize] + k).collect();
+            let Some(f) = Search::new(&roads.d, &store, false).run(named(x), named(y)).unwrap() else {
+                return;
+            };
+            let way: Vec<u32> =
+                f.roads.iter().map(|&(b, k)| roads.edges[roads.find(b).unwrap() as usize] + k).collect();
             let mut now: Vec<(u32, u32)> =
                 from.iter().copied().filter(|x| states.states[x.0 as usize].road == way[0]).collect();
             for (k, &r) in way.iter().enumerate().skip(1) {

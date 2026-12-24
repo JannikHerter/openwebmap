@@ -9,7 +9,7 @@
 //!   not in its middle ([`Phase`]). Breaking that rule costs [`LAST_RESORT`].
 
 use crate::cost::{Car, Lane, Live, begins_u_turn, drive_time, junction_time, passable};
-use owm_graph::block::{ARMS, BORDER, Block, Dictionary, Edge, Node, Rule, arm};
+use owm_graph::block::{ARMS, BORDER, Block, Border, Dictionary, Edge, Node, Rule, arm};
 use owm_graph::turns::{Arm, Turn, turn};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -41,8 +41,8 @@ pub struct State {
     pub carry: u32,
 }
 
-/// Which block. A number for now; the graph's own pack will use the key of its map cell.
-pub type BlockKey = u32;
+/// Which block: its map cell.
+pub type BlockKey = owm_graph::cell::Key;
 
 /// Some blocks of the graph, unpacked, with one numbering of their roads: all blocks for a builder, those around
 /// a way for a search.
@@ -54,13 +54,15 @@ pub struct Roads {
     /// Before each block: how many junctions and roads.
     pub nodes: Vec<u32>,
     pub edges: Vec<u32>,
+    /// Per block and road into another block where it ends: `None` if that one isn't here.
+    ends: Vec<Vec<Option<End>>>,
 }
 
 /// Where a road ends: the junction and which of its roads we come by.
 pub type End = ((u32, u32), usize);
 
 impl Roads {
-    /// `blocks`: sorted by key, their borders filled in.
+    /// `blocks`: sorted by key.
     pub fn new(d: Rc<Dictionary>, blocks: Vec<(BlockKey, Rc<Block>)>) -> Self {
         let (keys, blocks): (Vec<_>, Vec<_>) = blocks.into_iter().unzip();
         let sums = |count: &dyn Fn(&Block) -> usize| {
@@ -74,7 +76,25 @@ impl Roads {
         };
         let nodes = sums(&|b| b.nodes.len());
         let edges = sums(&|b| b.edges.len());
-        Roads { d, keys, blocks, nodes, edges }
+        // of each block its roads into others, by which one that is
+        let crossings: Vec<Vec<(BlockKey, u32, u32)>> = blocks
+            .iter()
+            .map(|b| {
+                let mut all: Vec<_> = b.border.iter().map(|x| (x.cell, x.rank, x.edge)).collect();
+                all.sort_unstable();
+                all
+            })
+            .collect();
+        let end = |own: BlockKey, x: &Border| {
+            let i = keys.binary_search(&x.cell).ok()?;
+            let k = crossings[i].binary_search_by_key(&(own, x.rank), |c| (c.0, c.1)).ok()?;
+            let (nodes, edge) = (&blocks[i].nodes, crossings[i][k].2);
+            let n = nodes.partition_point(|n| n.first <= edge).checked_sub(1)?;
+            Some(((i as u32, n as u32), (edge - nodes[n].first) as usize))
+        };
+        let ends = keys.iter().zip(&blocks).map(|(&own, b)| b.border.iter().map(|x| end(own, x)).collect());
+        let ends = ends.collect();
+        Roads { d, keys, blocks, nodes, edges, ends }
     }
 
     /// How many directed roads.
@@ -84,9 +104,6 @@ impl Roads {
 
     /// The place of a block in the list.
     pub fn find(&self, key: BlockKey) -> Option<u32> {
-        if self.keys.get(key as usize) == Some(&key) {
-            return Some(key);
-        }
         self.keys.binary_search(&key).ok().map(|i| i as u32)
     }
 
@@ -120,8 +137,7 @@ impl Roads {
         if e.to & BORDER == 0 {
             return Some(((b, e.to), e.back.into()));
         }
-        let x = block.border[(e.to & !BORDER) as usize];
-        Some(((self.find(x.block)?, x.node), x.back.into()))
+        self.ends[b as usize][(e.to & !BORDER) as usize]
     }
 
     /// The road's other direction, `NONE` where [`Roads::end`] is.
@@ -132,7 +148,7 @@ impl Roads {
     /// Whether the graph knows where a road leads.
     fn leads_on(&self, road: u32) -> bool {
         let (b, e) = self.edge(road);
-        e.to & BORDER == 0 || b.border[(e.to & !BORDER) as usize].block != NONE
+        e.to & BORDER == 0 || b.border[(e.to & !BORDER) as usize].cell != 0
     }
 
     /// A junction's number in the whole list.
@@ -225,7 +241,6 @@ pub struct Graph<'a> {
     extra: HashMap<(u32, Phase, bool, u32), u32>,
     carries: Vec<Carry>,
     known: HashMap<Carry, u32>,
-    rules: Vec<bool>,
     /// How many turns the signs forbid.
     pub banned: usize,
 }
@@ -264,7 +279,6 @@ impl<'a> Graph<'a> {
             extra: HashMap::new(),
             carries: vec![Vec::new()],
             known: HashMap::from([(Vec::new(), 0)]),
-            rules: r.d.rules.iter().map(holds).collect(),
             banned: 0,
         }
     }
@@ -458,7 +472,7 @@ impl<'a> Graph<'a> {
             .iter()
             .zip(from as u32..)
             .take_while(|(x, _)| !x.backwards && x.edge == k)
-            .filter(|(x, _)| self.rules[usize::from(x.rule)])
+            .filter(|(x, _)| holds(r.d.rule(&r.blocks[b as usize], x.rule)))
             .map(|(_, n)| (key, n, 0));
         let going = self.carries[s.carry as usize].iter().copied().chain(begin);
         let mut now = Carry::new();

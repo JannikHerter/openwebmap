@@ -5,6 +5,7 @@ use crate::files::{Around, Links, PLACES_ZOOM};
 use crate::states::{BlockKey, NONE, Roads};
 use owm_graph::angles::COSINE;
 use owm_graph::block::Block;
+use owm_graph::cell;
 use owm_graph::shapes::{Point, Shapes};
 use owm_store::{Stop, Store};
 use std::collections::{BTreeMap, BTreeSet};
@@ -38,12 +39,6 @@ fn gudermann(degrees: f64) -> f64 {
     2.0 * sum
 }
 
-/// The key of a map cell: Morton code.
-pub fn morton(x: u32, y: u32) -> u64 {
-    let spread = |v: u32| (0..32).fold(0u64, |a, i| a | u64::from(v >> i & 1) << (2 * i));
-    spread(x) | spread(y) << 1
-}
-
 /// The small cell of a point: (x, y) at zoom [`PLACES_ZOOM`] + 4.
 pub fn small_cell(p: Point) -> (u32, u32) {
     let (x, y) = mercator(p);
@@ -58,7 +53,10 @@ pub fn cell(p: Point) -> (u32, u32) {
 
 /// The key of the map cell a small one is in, and which one of it.
 pub fn cell_of(small: (u32, u32)) -> (u64, usize) {
-    (morton(small.0 >> 4, small.1 >> 4), (small.0 & 15 | (small.1 & 15) << 4) as usize)
+    (
+        cell::from_place(small.0 >> 4, small.1 >> 4, PLACES_ZOOM).unwrap_or(0),
+        (small.0 & 15 | (small.1 & 15) << 4) as usize,
+    )
 }
 
 /// A place on a road.
