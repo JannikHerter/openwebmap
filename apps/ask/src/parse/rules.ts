@@ -596,17 +596,27 @@ export function parseRules(question: string, previous?: AskQuery, lexicon?: Lexi
   const price = takePrice(question.slice(0, 500));
   const asked = pieces(tokensOf(price.rest));
   const talked = previous?.stops.at(-1)?.time?.at;
-  // (with nothing else to look for it goes on, too: "um 9 Uhr?")
-  const other = asked.some(
-    (p) =>
-      has(p, "kind") ||
-      has(p, "cuisine") ||
-      has(p, "trait") ||
-      words.isDish(p.words.map((w) => w.text).join(" ")),
+  // ("Frühstück bis 11 Uhr" names a time of its own like a kind of place does)
+  const kind = asked.some(
+    (p) => has(p, "kind") || ["breakfast", "brunch"].includes(has(p, "trait")?.id ?? ""),
   );
+  // "italienisch bis 1 Uhr", "warme Küche bis 1 Uhr": the same talk, or something new? But
+  // "mit Hund bis 10 Uhr" only goes on: it says nothing to look for
+  const other =
+    kind ||
+    price.max !== undefined ||
+    asked.some((p) => {
+      const trait = has(p, "trait")?.id;
+      return (
+        has(p, "cuisine") ||
+        has(p, "warm") ||
+        (trait && (FOOD_TRAITS.has(trait) || trait === "wheelchairToilet")) ||
+        words.isDish(p.words.map((w) => w.text).join(" "))
+      );
+    });
   const alone = takeClock(price.rest);
   const clock =
-    talked === undefined || talked === "now" || (other && startsAnew(asked)) || asked.some(saysDay)
+    talked === undefined || talked === "now" || (kind && startsAnew(asked)) || asked.some(saysDay)
       ? alone
       : takeClock(price.rest, talked);
   // "und Frühstück bis 11 Uhr" after an evening: nobody knows which day's eleven
