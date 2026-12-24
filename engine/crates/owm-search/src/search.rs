@@ -937,6 +937,7 @@ pub fn search(e: &dyn Index, p: &SearchParams) -> Answer<Vec<Hit>> {
     // street, so the streets are asked for without it, and then for the house.
     let mut asked: Vec<&Vec<String>> = Vec::new();
     let mut streets: HashMap<u32, Found> = HashMap::new();
+    let mut all_words = true;
     if typos && house {
         for (_, _, rest) in &readings {
             let typo = |(i, word): (usize, &'_ String)| match auto_distance(word) {
@@ -948,7 +949,8 @@ pub fn search(e: &dyn Index, p: &SearchParams) -> Answer<Vec<Hit>> {
                 continue;
             }
             asked.push(rest);
-            // with all words, else without one: that lets every street of the town in
+            // with all words, else without one: that lets every street of the town in, and the
+            // query may mean something else ("Mark Schmelzer Wiesengrabeun 4", a ditch)
             for less in 0..=usize::from(long.len() > 2) {
                 let ask = Typos {
                     exact: Vec::new(),
@@ -961,6 +963,7 @@ pub fn search(e: &dyn Index, p: &SearchParams) -> Answer<Vec<Hit>> {
                 let ids = e.typos(&ask)?;
                 if !ids.is_empty() {
                     add(&mut streets, ids, 1, true);
+                    all_words &= less == 0;
                     break;
                 }
             }
@@ -970,7 +973,7 @@ pub fn search(e: &dyn Index, p: &SearchParams) -> Answer<Vec<Hit>> {
     if !streets.is_empty() {
         let mut more = score(e, p, &ctx, &q, &streets, &readings, bias.as_ref(), short, true)?.hits;
         more.retain(|h| matches!(h.target, Target::Hn(_)) && !hits.iter().any(|x| x.target == h.target));
-        found_house = !more.is_empty();
+        found_house = all_words && !more.is_empty();
         // (less than another typo loses: a house is a surer sign, and the town or the postcode
         // alone, which has only some of the words, comes after it)
         for h in &mut more {
