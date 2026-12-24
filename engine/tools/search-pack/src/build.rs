@@ -14,7 +14,7 @@ use owm_search::pack::area::{Area, REACH, height, tag_word, write as area_write}
 use owm_search::pack::houses::IN_SHEET;
 use owm_search::pack::houses::write::{SourceHouse, SourceStreet, sheet};
 use owm_search::pack::place::write::{FullAddress, Source, Table, put_places, put_string};
-use owm_search::pack::place::{RARE, Shared, postcode_words};
+use owm_search::pack::place::{KEY, RARE, Shared, postcode_words};
 use owm_search::pack::slips::Meant;
 use owm_search::pack::slips::write::{Slips, about};
 use owm_search::pack::tree;
@@ -395,6 +395,9 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
         kv: kinds.clone(),
         ..Shared::default()
     };
+    if let Some(key) = shared.name_keys.iter().chain(&shared.extra_keys).find(|k| k.len() > KEY) {
+        return Err(io::Error::other(format!("the key {key:?} is too long for a reader")));
+    }
 
     // the areas
     let mut points: Vec<At> = (0..n as u32)
@@ -521,7 +524,7 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
             'size: loop {
                 // (nothing is written before every part fits)
                 for part in s.houses.chunks(size) {
-                    if w.packed(&sheet(&[s.part(part, 0)], &shared))?.len() > owm_store::SHEET - 4 {
+                    if w.packed_sheet(&sheet(&[s.part(part, 0)], &shared))?.is_none() {
                         size = size * 7 / 8;
                         continue 'size;
                     }
@@ -853,7 +856,7 @@ impl Packer {
     fn pack(&self, data: &[u8]) -> Vec<u8> {
         let mut w = PackWriter::new(io::sink());
         w.section("x", 0, Kind::Linked, Codec::Deflate);
-        w.packed(data).expect("a block of 64 MB at most").into_owned()
+        w.packed(data).expect("a block of 1 MB at most").into_owned()
     }
 }
 
