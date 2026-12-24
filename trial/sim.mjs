@@ -116,6 +116,10 @@ async function run(pair, net, slow) {
   const out = [];
   for (const q of pair.q) {
     const letters = [...q], begun = now + 1000, list = [], running = [];
+    // FOCUS: what lies around the map is asked for when the search box is tapped (800 ms before the first
+    // key, by a letter that says nothing), and with the first letter, whose answer nobody sees
+    const early = { trips: {}, cpu: 0, steps: 0, bytes: 0, requests: 0 };
+    if (process.env.FOCUS) for (const [t, l] of [[begun - 800, "e"], [begun, letters[0]]]) at(t, () => ask(requests(l, pair)[0], early, () => {}));
     letters.forEach((_, i) => {
       const text = letters.slice(0, i + 1).join("").trim();
       if ([...text].length < 2) return;
@@ -132,7 +136,7 @@ async function run(pair, net, slow) {
     drain();
     const last = list.at(-1);
     out.push({
-      q, last: last.shown - last.at,
+      q, early: early.bytes, last: last.shown - last.at,
       each: list.map((s, i) => { const done = list.slice(i).filter((o) => o.shown !== null && !(o.cancelled && o.shown === null)).map((o) => o.shown); return Math.min(...done) - s.at; }),
       trips: list.map((s) => Math.max(0, ...Object.values(s.trips))), cpu: list.map((s) => s.cpu), steps: list.map((s) => s.steps), bytes: list.map((s) => s.bytes), requests: list.map((s) => s.requests),
       cancelled: list.filter((s) => s.shown === null).length, answers: createHash("sha1").update(JSON.stringify(last.answers)).digest("hex"),

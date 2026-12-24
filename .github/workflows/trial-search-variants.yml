@@ -55,7 +55,8 @@ jobs:
           # both at the same time on one machine: what slows one slows the other
           for net in slow fast; do
             jobs=
-            for m in old new speed3; do NET=$net CASES="as it is,no CPU,only round trips" node trial/sim.mjs files/$m.wasm files/search.pack files/pairs.json times-$net-$m.json > result-$net-$m.md & jobs="$jobs $!"; done
+            cp files/new.wasm files/focus.wasm
+            for m in old new focus; do NET=$net FOCUS=${m#[!f]*} CASES="as it is,no CPU,only round trips" node trial/sim.mjs files/$m.wasm files/search.pack files/pairs.json times-$net-$m.json > result-$net-$m.md & jobs="$jobs $!"; done
             for j in $jobs; do wait $j || failed=1; done
           done
           for r in result-*.md; do echo "## $r"; cat $r; done | tee -a "$GITHUB_STEP_SUMMARY"
