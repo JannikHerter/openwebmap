@@ -47,9 +47,11 @@ pub enum Section {
     Records = 13,
     /// By country and the first three letters: how many houses have a postcode, and where.
     Postcodes = 14,
+    /// By piece: the records of the postcodes whose middle is there.
+    PostcodeRecords = 15,
 }
 
-pub const SECTIONS: [Section; 14] = [
+pub const SECTIONS: [Section; 15] = [
     Section::Objects,
     Section::Relations,
     Section::NodeCells,
@@ -64,6 +66,7 @@ pub const SECTIONS: [Section; 14] = [
     Section::Streets,
     Section::Records,
     Section::Postcodes,
+    Section::PostcodeRecords,
 ];
 
 pub type Key = (Section, u64);
@@ -314,7 +317,7 @@ impl Kv {
         Ok(fork)
     }
 
-    /// For the first pack, which is written block by block: a whole country doesn't fit into memory.
+    /// For a pack that is written block by block, in the order of the keys: a whole country doesn't fit into memory.
     pub fn start_pack(&mut self) -> io::Result<PackWriter> {
         self.lock()?;
         PackWriter::create(&self.dir, &mut self.next)
@@ -323,6 +326,12 @@ impl Kv {
     /// The store is there with the next commit.
     pub fn finish_first(&mut self, writer: PackWriter) -> io::Result<()> {
         self.packs = vec![writer.finish(&self.dir)?.0];
+        Ok(())
+    }
+
+    /// Its blocks are there from now on, and in the files with the next commit. Not for blocks written since the last.
+    pub fn add_pack(&mut self, writer: PackWriter) -> io::Result<()> {
+        self.packs.push(writer.finish(&self.dir)?.0);
         Ok(())
     }
 
