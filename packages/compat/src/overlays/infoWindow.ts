@@ -57,7 +57,12 @@ export class InfoWindowImpl extends MVCObjectImpl {
     this.set("anchor", on ?? null);
     this.set("map", map);
     state.drawing = new Drawing(this, map, on ?? undefined, focus);
-    this.set("isOpen", true);
+    this._told(true);
+  }
+
+  /** (Old libraries put a method of that name on the prototype: it stays theirs.) */
+  _told(isOpen: boolean) {
+    if (typeof this.get("isOpen") !== "function") this.set("isOpen", isOpen);
   }
 
   close() {
@@ -67,7 +72,7 @@ export class InfoWindowImpl extends MVCObjectImpl {
     state.drawing = undefined;
     drawing.remove();
     this.set("map", null);
-    this.set("isOpen", false);
+    this._told(false);
     event.trigger(this, "close");
   }
 

@@ -183,6 +183,45 @@ describe("a map in the page's HTML", () => {
   });
 });
 
+describe("a library that reaches deep", () => {
+  it("keeps its own `isOpen` on the info window's prototype", async () => {
+    const { prototype } = g.InfoWindow;
+    const isOpen = vi.fn(() => "mine");
+    prototype.isOpen = isOpen;
+    const window = new g.InfoWindow({ content: "x", position: berlin });
+    window.open(new g.Map(box(), { center: berlin, zoom: 10 }));
+    expect(window.isOpen()).toBe("mine");
+    delete prototype.isOpen;
+    window.close();
+    window.open(new g.Map(box(), { center: berlin, zoom: 10 }));
+    expect(window.isOpen).toBe(true);
+  });
+  it("finds one Settings for the page", () => {
+    g.Settings.getInstance().experienceIds = ["a"];
+    expect([...g.Settings.getInstance().experienceIds]).toEqual(["a"]);
+  });
+  it("lets visitors draw into the data layer", async () => {
+    const div = box();
+    const map = new g.Map(div, { center: berlin, zoom: 10 });
+    await settle();
+    map.data.setControls(["Point", "LineString"]);
+    const buttons = () => [...div.querySelectorAll<HTMLElement>("button[aria-pressed]")];
+    const line = buttons().find((b) => b.title === "polyline");
+    line?.click();
+    expect(map.data.getDrawingMode()).toBe("LineString");
+    for (const lng of [13.3, 13.4, 13.4])
+      g.event.trigger(map, "click", { latLng: new g.LatLng(52.5, lng) });
+    map.data.setDrawingMode(null);
+    const drawn: string[] = [];
+    map.data.forEach((f: { getGeometry(): { getType(): string } }) => {
+      drawn.push(f.getGeometry().getType());
+    });
+    expect(drawn).toEqual(["LineString"]);
+    map.data.setControls(null);
+    expect(buttons().some((b) => b.title === "polyline")).toBe(false);
+  });
+});
+
 describe("a page with old scripts", () => {
   it("may have its own `find` on every array", () => {
     const original = Array.prototype.find;

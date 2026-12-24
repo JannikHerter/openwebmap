@@ -7,6 +7,7 @@ import { encoding, poly } from "./geometry/poly.ts";
 import { spherical } from "./geometry/spherical.ts";
 import { defineMapElement, MapElement } from "./map/element.ts";
 import { GoogleMap, MapTypeRegistry } from "./map/map.ts";
+import { Settings } from "./map/settings.ts";
 import { ImageMapType, StyledMapType } from "./map/tiles.ts";
 import { AdvancedMarkerElement, defineElements, PinElement } from "./overlays/advancedMarker.ts";
 import { Data } from "./overlays/data.ts";
@@ -54,7 +55,12 @@ const marker = {
 const drawing = { DrawingManager, OverlayType };
 const visualization = { HeatmapLayer };
 
-/** Everything a site finds under `google.maps`. */
+/**
+ * Everything a site finds under `google.maps`.
+ *
+ * What we can't do isn't here, not even as an empty class: libraries look whether it is there and
+ * take another way (deck.gl without `WebGLOverlayView`), or trust it and show nothing.
+ */
 export const maps = {
   ...constants,
   version: "3.99.owm",
@@ -67,6 +73,7 @@ export const maps = {
   MVCArray,
   Map: GoogleMap,
   MapElement,
+  Settings,
   MapTypeRegistry,
   StyledMapType,
   ImageMapType,
@@ -112,6 +119,7 @@ export async function importLibrary(name: string): Promise<object> {
         "ColorScheme",
         "ControlPosition",
         "event",
+        "Settings",
         "LatLng",
         "LatLngBounds",
         "MapTypeId",

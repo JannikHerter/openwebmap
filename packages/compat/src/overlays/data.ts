@@ -4,7 +4,9 @@ import { LatLng, type LatLngLike, toLatLng } from "../base/latlng.ts";
 import { MVCObject, MVCObjectImpl } from "../base/mvc.ts";
 import { publish } from "../base/publish.ts";
 import { stateOf } from "../base/state.ts";
+import { ControlPosition } from "../constants.ts";
 import { extras, isMap, type MapImpl } from "../map/map.ts";
+import { DrawingManager } from "./layers.ts";
 import { Marker } from "./marker.ts";
 import { Polygon, Polyline } from "./shapes.ts";
 
@@ -206,6 +208,15 @@ const MOUSE = [
   "contextmenu",
 ];
 
+interface Drawn {
+  type: string;
+  overlay: {
+    getPath?(): { getArray(): LatLng[] };
+    getPosition?(): LatLng | undefined;
+    setMap(map: null): void;
+  };
+}
+
 /** `google.maps.Data`: GeoJSON features, drawn with markers and shapes. */
 export class DataImpl extends MVCObjectImpl {
   override _init(options?: Record<string, unknown> | null) {
@@ -237,6 +248,68 @@ export class DataImpl extends MVCObjectImpl {
   override _changed(key: string) {
     if (key === "map") for (const feature of this._features().keys()) this._draw(feature);
     if (key === "style") for (const feature of this._features().keys()) this._restyle(feature);
+    if (/^(map|controls|controlPosition|drawingMode)$/.test(key)) this._tools(key);
+  }
+
+  getControls(): string[] | null {
+    return (this.get("controls") as string[] | undefined) ?? null;
+  }
+  setControls(controls: string[] | null) {
+    this.set("controls", controls);
+  }
+  getControlPosition(): number {
+    return (this.get("controlPosition") as number | undefined) ?? ControlPosition.TOP_LEFT;
+  }
+  setControlPosition(position: number | null) {
+    this.set("controlPosition", position);
+  }
+  getDrawingMode(): string | null {
+    return (this.get("drawingMode") as string | undefined) ?? null;
+  }
+  setDrawingMode(mode: string | null) {
+    this.set("drawingMode", mode);
+  }
+
+  /** The drawing tools, there only while the site wants them; what they draw becomes a feature. */
+  _tools(key: string) {
+    const state = stateOf(this);
+    let tools = state.tools as InstanceType<typeof DrawingManager> | undefined;
+    const controls = this.getControls() ?? [];
+    const mode = TOOLS[this.getDrawingMode() ?? ""] ?? null;
+    const map = this.getMap();
+    if (tools && key === "drawingMode" && controls.length) {
+      if (tools.getDrawingMode() !== mode) tools.setDrawingMode(mode);
+      return;
+    }
+    tools?.setMap(null);
+    state.tools = undefined;
+    if (!isMap(map) || (!controls.length && !mode)) return;
+    tools = new DrawingManager({
+      drawingMode: mode,
+      drawingControl: controls.length > 0,
+      drawingControlOptions: {
+        position: this.getControlPosition(),
+        drawingModes: controls.flatMap((kind) => TOOLS[kind] ?? []),
+      },
+    });
+    state.tools = tools;
+    tools.addListener("drawingmode_changed", () => {
+      const now = KIND[(state.tools === tools && tools?.getDrawingMode()) || ""] ?? null;
+      if (state.tools === tools && now !== this.getDrawingMode()) this.setDrawingMode(now);
+    });
+    tools.addListener("overlaycomplete", ({ type, overlay }: Drawn) => {
+      const path = overlay.getPath?.().getArray();
+      const geometry =
+        type === "marker"
+          ? new PointKind(overlay.getPosition?.() as LatLng)
+          : type === "polygon"
+            ? new PolygonKind([path as LatLng[]])
+            : new LineString(path as LatLng[]);
+      overlay.setMap(null);
+      const make = this.get("featureFactory") as ((g: unknown) => unknown) | undefined;
+      this.add(make ? make(geometry) : new Feature({ geometry }));
+    });
+    tools.setMap(map);
   }
 
   add(feature?: unknown): FeatureImpl {
@@ -404,6 +477,14 @@ export const Data = publish(DataImpl, "Data", MVCObject, {
   MultiPolygon,
   GeometryCollection,
 });
+
+/** The shapes a visitor can draw into it, and what the drawing tools call them. */
+const TOOLS: Record<string, string> = {
+  Point: "marker",
+  LineString: "polyline",
+  Polygon: "polygon",
+};
+const KIND = Object.fromEntries(Object.entries(TOOLS).map(([kind, tool]) => [tool, kind]));
 
 /** Every map has one of its own: `map.data`. */
 extras.data = (map) => new Data({ map });

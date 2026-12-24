@@ -55,12 +55,6 @@ describe("the documented API", () => {
   it("has every member of the classes we have, but for these", () => {
     expect(missing.members).toMatchInlineSnapshot(`
       [
-        "Data#getControlPosition",
-        "Data#getControls",
-        "Data#getDrawingMode",
-        "Data#setControlPosition",
-        "Data#setControls",
-        "Data#setDrawingMode",
         "Map#getDatasetFeatureLayer",
         "Map#getHeadingInteractionEnabled",
         "Map#getInternalUsageAttributionIds",
@@ -80,7 +74,6 @@ describe("the documented API", () => {
         "MapsRequestError",
         "MapsServerError",
         "Orientation3D",
-        "Settings",
         "Vector3D",
         "WebGLOverlayView",
         "ZoomChangeEvent",
