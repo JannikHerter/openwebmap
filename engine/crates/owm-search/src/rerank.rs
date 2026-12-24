@@ -104,11 +104,11 @@ fn match_housenumber(todo: &mut String, hn: Option<&str>) -> f64 {
     }
     if let Some(sp) = hn.find(' ') {
         let pat = format!(" {} ", &hn[..sp]);
-        if let Some(i) = todo.find(&pat) {
-            if i > 0 {
-                todo.replace_range(i + 1..i + 1 + sp, "");
-                return 0.5 * sp as f64;
-            }
+        if let Some(i) = todo.find(&pat)
+            && i > 0
+        {
+            todo.replace_range(i + 1..i + 1 + sp, "");
+            return 0.5 * sp as f64;
         }
     }
     0.0
@@ -145,30 +145,30 @@ pub fn rerank(w: &Weights, q: &Query, r: &View) -> f64 {
     if query.is_empty() {
         return 0.0;
     }
-    if let Some(name) = &r.name {
-        if !q.multi_term {
-            if query == name {
-                return 1.0;
+    if let Some(name) = &r.name
+        && !q.multi_term
+    {
+        if query == name {
+            return 1.0;
+        }
+        // the query is the place's own name, the one on the map ("Museumsinsel" for
+        // "Museum Island" in English, "Hofbräuhaus" for "Hofbräuhaus am Platzl"): as exact
+        // as the name in the request language, or a station named only "Museumsinsel"
+        // would be a better match
+        if r.local.as_deref() == Some(query) {
+            return w.local_exact;
+        }
+        // … or one of its other names, whole ("Avenue Clemenceau" for "Avenue Clemenceau -
+        // Clemenceaulaan", its name in French), before the start of this one
+        if r.secondary.iter().chain(&r.others).any(|n| query == n) {
+            return 0.95;
+        }
+        if let Some(rest) = name.strip_prefix(query) {
+            if rest.starts_with(' ') {
+                return 0.9;
             }
-            // the query is the place's own name, the one on the map ("Museumsinsel" for
-            // "Museum Island" in English, "Hofbräuhaus" for "Hofbräuhaus am Platzl"): as exact
-            // as the name in the request language, or a station named only "Museumsinsel"
-            // would be a better match
-            if r.local.as_deref() == Some(query) {
-                return w.local_exact;
-            }
-            // … or one of its other names, whole ("Avenue Clemenceau" for "Avenue Clemenceau -
-            // Clemenceaulaan", its name in French), before the start of this one
-            if r.secondary.iter().chain(&r.others).any(|n| query == n) {
-                return 0.95;
-            }
-            if let Some(rest) = name.strip_prefix(query) {
-                if rest.starts_with(' ') {
-                    return 0.9;
-                }
-                if !q.full {
-                    return 0.8;
-                }
+            if !q.full {
+                return 0.8;
             }
         }
     }
@@ -283,7 +283,8 @@ mod tests {
         assert_eq!(rerank(&Query::new("Damplatz"), &v), 0.95);
         assert_eq!(rerank(&Query::new("Dampl"), &v), 0.75);
         // exactly one of them, though another starts with the query
-        let v = View { others: vec!["berlin brandenburg airport".into(), "ber".into()], ..Default::default() };
+        let v =
+            View { others: vec!["berlin brandenburg airport".into(), "ber".into()], ..Default::default() };
         assert_eq!(rerank(&Query::new("BER"), &v), 0.95);
         // … also the shown one, in a town with two languages
         let v = View {
@@ -300,9 +301,16 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(rerank(&Query::new("Museumsinsel"), &v), 0.999);
-        let v2 = View { name: Some("hofbrauhaus am platzl".into()), local: Some("hofbrauhaus".into()), ..Default::default() };
+        let v2 = View {
+            name: Some("hofbrauhaus am platzl".into()),
+            local: Some("hofbrauhaus".into()),
+            ..Default::default()
+        };
         assert_eq!(rerank(&Query::new("Hofbräuhaus"), &v2), 0.999);
-        assert_eq!(rerank(&Query::new("Museumsinsel,"), &v), rerank(&Query::new("Museumsinsel,"), &View { local: None, ..v }));
+        assert_eq!(
+            rerank(&Query::new("Museumsinsel,"), &v),
+            rerank(&Query::new("Museumsinsel,"), &View { local: None, ..v })
+        );
     }
 
     #[test]
@@ -354,7 +362,10 @@ mod tests {
             assert!(h > rerank(&Query::new(q), &street), "{q}");
         }
         // the street's number alone isn't the house's
-        assert!(rerank(&Query::new("Rue du 9 mai 1944"), &house("9")) < rerank(&Query::new("Rue du 9 mai 1944"), &street));
+        assert!(
+            rerank(&Query::new("Rue du 9 mai 1944"), &house("9"))
+                < rerank(&Query::new("Rue du 9 mai 1944"), &street)
+        );
     }
 
     #[test]

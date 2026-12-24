@@ -1,7 +1,7 @@
 //! Photon's requests: the query strings of `/api` and `/reverse`, answered as GeoJSON.
 
 use crate::format;
-use crate::index::{Index, Stop};
+use crate::index::{Answer, Index, Stop};
 use crate::model::KINDS;
 use crate::search::{self, ExtraFilter, ReverseParams, SearchParams, TagFilter};
 
@@ -159,6 +159,11 @@ fn parse_bbox(b: &str) -> Result<[f64; 4], String> {
     Ok([v[0].min(v[2]), v[1].min(v[3]), v[0].max(v[2]), v[1].max(v[3])])
 }
 
+/// The point a request is about, if it names one.
+pub fn center(query: &str) -> Option<(f64, f64)> {
+    Params::new(query).lat_lon().ok().flatten()
+}
+
 /// What a `/api` request asks for.
 pub fn search_params(e: &dyn Index, p: &Params) -> Result<SearchParams, String> {
     let q = p.get("q").unwrap_or("").to_string();
@@ -210,7 +215,9 @@ pub fn reverse(e: &dyn Index, query: &str) -> Result<String, Error> {
         extra: p
             .all("osm_extra")
             .iter()
-            .map(|t| ExtraFilter::parse(t).ok_or_else(|| "Invalid format for osm_extra parameter.".to_string()))
+            .map(|t| {
+                ExtraFilter::parse(t).ok_or_else(|| "Invalid format for osm_extra parameter.".to_string())
+            })
             .collect::<Result<_, _>>()?,
     };
     let Some(steps) = p.get("radius_steps") else {
@@ -250,6 +257,22 @@ pub fn reverse(e: &dyn Index, query: &str) -> Result<String, Error> {
     let mut answer = format::collection_value(e, &hits, &lang)?;
     answer["radius_km"] = rp.radius.into();
     Ok(answer.to_string())
+}
+
+/// The HTTP status and body of a request that this crate answers, None for any other path.
+pub fn route(e: &dyn Index, path: &str, query: &str) -> Answer<Option<(u16, String)>> {
+    let result = match path {
+        "/api" | "/api/" => search(e, query),
+        "/reverse" | "/reverse/" => reverse(e, query),
+        _ => return Ok(None),
+    };
+    match result {
+        Ok(body) => Ok(Some((200, body))),
+        Err(Error::Request(message)) => {
+            Ok(Some((400, serde_json::json!({ "message": message }).to_string())))
+        }
+        Err(Error::Stop(stop)) => Err(stop),
+    }
 }
 
 #[cfg(test)]
