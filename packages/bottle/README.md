@@ -11,6 +11,7 @@ pnpm --filter @openwebmap/bottle bottle 1-20              # twenty days
 pnpm --filter @openwebmap/bottle bottle 7 --plan --log    # what happens, what the services say
 pnpm --filter @openwebmap/bottle bottle 7 --shrink        # a bad day, made as small as possible
 pnpm --filter @openwebmap/bottle bottle --day=<file> --times=100   # that day again and again
+node packages/bottle/src/osm.ts 5 country.osm.pbf   # the country of day 5 as OSM data, for Valhalla and other engines
 pnpm --filter @openwebmap/bottle bottle 1-20 --patch=<diff>        # does it find this bug?
 ```
 
