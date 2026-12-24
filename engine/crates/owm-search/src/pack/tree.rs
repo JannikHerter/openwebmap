@@ -210,6 +210,10 @@ pub fn below(node: &Entry, bytes: &[u8]) -> Option<Vec<Entry>> {
     if node.key.len().saturating_mul(list.len()) > ROOM {
         return None;
     }
+    // (a node below itself: whoever follows a word down would never arrive)
+    if list.iter().any(|e| e.key.is_empty()) {
+        return None;
+    }
     for e in &mut list {
         e.key.insert_str(0, &node.key);
         if let Kind::Leaf { to, .. } = &mut e.kind {

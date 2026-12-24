@@ -600,3 +600,19 @@ fn the_tree_finds_what_a_look_at_every_word_finds() {
         assert!(by_nodes > 500 && large > 0 && (part > 100 || cells > 1000), "{by_nodes} {large} {cells}");
     }
 }
+
+#[test]
+fn a_node_isnt_below_itself() {
+    let node = |key: &str, at| Entry {
+        key: key.into(),
+        kind: tree::Kind::Node { pairs: 1, exact: 1, bytes: 0, small: false },
+        link: Link { at, len: 0, crc: 0 },
+    };
+    let list = |key: &str| {
+        let mut out = Vec::new();
+        tree::write_entries(&mut out, &[node(key, 100)], 100);
+        tree::below(&node("h", 100), &out)
+    };
+    assert_eq!(list("a").unwrap()[0].key, "ha");
+    assert_eq!(list(""), None);
+}
