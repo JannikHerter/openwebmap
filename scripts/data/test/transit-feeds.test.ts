@@ -42,6 +42,7 @@ interface Feed {
   rail_class?: string;
   rail_name?: string;
   trip_transfers?: "drop";
+  filler_transfer?: number;
   bus_class?: string;
   headsigns?: string;
   rt?: string[];
@@ -106,7 +107,7 @@ describe("transit-feeds.jsonl", () => {
     // (France's 376 files and their realtime apart)
     const ids = sh.trim().split("\n");
     expect(ids.filter((id) => !id.startsWith("fr-"))).toEqual(
-      "de nl lu ch cz-brno cz-pid cz-pmdp de nl nl nl".split(" ").concat("prepare 35"),
+      "de nl lu ch cz-brno cz-pid cz-pmdp de nl nl nl".split(" ").concat("prepare 36"),
     );
     expect(ids.filter((id) => id.startsWith("fr-")).length).toBeGreaterThan(300);
     for (const id of ["de", "nl", "lu", "ch"]) {
