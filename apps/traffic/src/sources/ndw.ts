@@ -423,6 +423,17 @@ function travelTimeSites() {
   };
 }
 
+/** The mean speed Valhalla plans with over a match, NaN without one. */
+function plannedSpeedKph(match: MatchResult): number {
+  let lengthM = 0;
+  let pace = 0;
+  for (const edge of match.edges) {
+    lengthM += edge.lengthM;
+    pace += edge.lengthM / edge.speedKph;
+  }
+  return lengthM / pace;
+}
+
 export function createNdwTravelTimeSource(): TrafficSource {
   const loadSites = siteTable("reistijden_configuratie_meetlocaties.xml.gz", travelTimeSites);
   return {
@@ -468,10 +479,12 @@ export function createNdwTravelTimeSource(): TrafficSource {
         for (const part of splitFlow(segment, connectedParts(match)))
           snapshot.flow.push(compactFlow(part));
 
-        // Travel times include waiting at junctions, which Valhalla models separately. So we
-        // don't write the raw speed; we scale Valhalla's own edge speed by the slow-down ratio.
-        const ratio = m.referenceS ? m.referenceS / m.durationS : undefined;
-        if (ratio === undefined || ratio >= 0.85) return;
+        // Only a stretch that is slower than usual gets a live speed: then its edges together
+        // take the time measured. Valhalla's own speeds already hold the usual waits in town,
+        // so scaling them by reference / current would count those twice.
+        if (!m.referenceS || m.referenceS / m.durationS >= 0.85) return;
+        const ratio = speedKph / plannedSpeedKph(match);
+        if (!(ratio < 1)) return;
         // Consecutive edges of this measurement often share a free-flow speed. They get
         // exactly the same slow-down and origin, so one immutable record serves the run.
         let speed: EdgeSpeed | undefined;

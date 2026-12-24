@@ -283,18 +283,19 @@ describe("NDW flow polls", () => {
     expect((await source.poll(ctx)).edgeSpeeds.size).toBe(0);
   });
 
-  it("slows a travel time's edges by its delay", async () => {
+  it("lets a slow stretch take the time measured", async () => {
     stubFetch(answer);
     const { ctx } = pollContext(START);
     const seen: MatchRequest[] = [];
+    let edges: Parameters<typeof match>[0] = [
+      [1, 100, 85],
+      [2, 230, 85],
+      [3, 400, 110],
+    ];
     Object.assign(ctx.matcher, {
       cached: (req: MatchRequest) => {
         seen.push(req);
-        return match([
-          [1, 100, 85],
-          [2, 230, 85],
-          [3, 400, 110],
-        ]);
+        return match(edges);
       },
     });
     const travel = await createNdwTravelTimeSource().poll(ctx);
@@ -314,12 +315,24 @@ describe("NDW flow polls", () => {
     expect(req?.options).toEqual({ searchRadiusM: 30, breakageDistanceM: 8000 });
     expect(travel.flow.map((f) => toPositions(f.coords))).toEqual([shape, shape]);
 
-    const ratio = slow.referenceS / slow.durationS;
     const origin = `ndw-traveltime:${slow.siteId}`;
     expect(travel.flow.map((f) => f.id)).toContain(origin);
-    expect(travel.edgeSpeeds.get(1)).toEqual({ speedKph: 85 * ratio, freeFlowKph: 85, origin });
-    expect(travel.edgeSpeeds.get(2)).toBe(travel.edgeSpeeds.get(1));
-    expect(travel.edgeSpeeds.get(3)).toEqual({ speedKph: 110 * ratio, freeFlowKph: 110, origin });
+    const speeds = travel.edgeSpeeds;
+    expect(speeds.get(1)).toMatchObject({ freeFlowKph: 85, origin });
+    expect(speeds.get(2)).toBe(speeds.get(1));
+    expect(speeds.get(3)).toMatchObject({ freeFlowKph: 110, origin });
+    // together the edges have the speed measured, each in proportion to its own
+    const pace = edges.reduce((sum, [id, m]) => sum + m / (speeds.get(id)?.speedKph ?? 0), 0);
+    const measuredKph = ((site?.lengthM ?? 0) / slow.durationS) * 3.6;
+    expect(730 / pace).toBeCloseTo(measuredKph, 6);
+    expect((speeds.get(3)?.speedKph ?? 0) / (speeds.get(1)?.speedKph ?? 1)).toBeCloseTo(
+      110 / 85,
+      6,
+    );
+
+    // a stretch we plan slower than that already, delay included, stays as it is
+    edges = [[1, 730, measuredKph - 1]];
+    expect((await createNdwTravelTimeSource().poll(ctx)).edgeSpeeds.size).toBe(0);
   });
 
   it("drops the speeds when a feed goes stale", async () => {
