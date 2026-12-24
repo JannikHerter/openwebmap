@@ -150,6 +150,9 @@
     <string name="shortest">Kürzeste</string>
     <string name="followingLocation">Folgt Ihrem Standort</string>
     <string name="forecast">Wetter</string>
+    <string name="forecastHours">Nächste Stunden</string>
+    <string name="forecastRain">Niederschlag</string>
+    <string name="forecastWind">Wind</string>
     <string name="forecastSource">Vorhersage: Deutscher Wetterdienst (CC BY 4.0), Station %1$s</string>
     <string name="forecastSourceMetno">Vorhersage: auf Grundlage von Daten von MET Norway (CC BY 4.0)</string>
     <string name="fromPoint">Startpunkt</string>
@@ -1058,6 +1061,7 @@
     <string name="causeWeather">Wetter</string>
     <string name="arriveAround">Ankunft %1$s</string>
     <string name="localTime">%1$s Ortszeit</string>
+    <string name="localTimeLabel">Ortszeit</string>
     <string name="localTimes">Zeiten in der Ortszeit der jeweiligen Haltestelle.</string>
     <string name="chooseCategory">Eine oder mehrere Kategorien wählen.</string>
     <!-- the timeline (docs/research/2026-12-timeline.md) -->

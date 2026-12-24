@@ -1027,6 +1027,8 @@
   "forecast": "Hava durumu",
   "forecastHours": "Önümüzdeki saatler",
   "forecastDays": "Önümüzdeki günler",
+  "forecastRain": "Yağış",
+  "forecastWind": "Rüzgâr",
   "forecastSource": "{station} istasyonu için tahmin ({distance} uzakta) · Deutscher Wetterdienst (CC BY 4.0)",
   "forecastSourceMetno": "Bu bölge için tahmin · MET Norway verilerine dayanır (CC BY 4.0)",
   "skyClear": "açık",

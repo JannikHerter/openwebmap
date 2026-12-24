@@ -1027,6 +1027,8 @@
   "forecast": "Weather",
   "forecastHours": "Next hours",
   "forecastDays": "Next days",
+  "forecastRain": "Precipitation",
+  "forecastWind": "Wind",
   "forecastSource": "Forecast for the station {station} ({distance} away) · Deutscher Wetterdienst (CC BY 4.0)",
   "forecastSourceMetno": "Forecast for this area · Based on data from MET Norway (CC BY 4.0)",
   "skyClear": "clear",

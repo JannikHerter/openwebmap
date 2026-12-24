@@ -150,7 +150,11 @@ time only.
   hours (temperature `TTT`, precipitation `RR1c`, wind `FF`, sky from the significant
   weather `ww` and cloud cover `N`) and up to 7 days (min/max, rain, the day's most notable
   weather between 07 and 21 h, dates on the place's clock, [time-zones.md](time-zones.md)). A value belongs to the hour before its
-  time stamp. Place cards show it under "Weather".
+  time stamp. Place cards show it under "Weather": now, on a tap each of the 24 hours with
+  its rain and wind, and the days. People read "15:00" as the hour from three to four, so the
+  apps label an hour by its beginning: rain and sky from the value at its end, temperature and
+  wind from the one at its beginning (`hoursAhead`, web `weather/hours.ts`, Android
+  `core/model/ForecastHours.kt`). Wind is in mph for those who chose miles.
 - **Which station:** the nearest, unless it lies far above or below the place. Many stations
   are on summits (Brocken 1,142 m, Großer Arber 1,446 m, Hornisgrinde 1,119 m …), and a summit
   is several degrees colder and much windier than the villages below it. So the place's
