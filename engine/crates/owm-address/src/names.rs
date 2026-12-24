@@ -76,6 +76,14 @@ pub fn extends(a: &str, b: &str) -> bool {
     !a.is_empty() && !b.is_empty() && a.len() != b.len() && a.iter().zip(&b).all(same_word)
 }
 
+/// Whether a name is another one with words shortened: "St. Jakob" for "Sankt Jakob", not the other way round.
+pub fn abbreviates(short: &str, full: &str) -> bool {
+    let (short, full) = (words(short), words(full));
+    let same = |(s, f): (&(String, bool), &(String, bool))| s.0 == f.0 || (s.1 && shortens(&s.0, &f.0));
+    let keys = |words: &[(String, bool)]| words.iter().map(|w| w.0.clone()).collect::<Vec<_>>();
+    keys(&short) != keys(&full) && short.len() == full.len() && short.iter().zip(&full).all(same)
+}
+
 /// Whether a name is another one and then a number: "Praha 4", "Praha 4 - Háje".
 pub fn numbered(name: &str, town: &str) -> bool {
     let (name, town) = (words(name), words(town));
@@ -141,6 +149,8 @@ mod tests {
         {
             assert!(!extends(a, b), "{a} and {b}");
         }
+        assert!(abbreviates("St. Jakob", "Sankt Jakob") && !abbreviates("Sankt Jakob", "St. Jakob"));
+        assert!(!abbreviates("Zell", "Zell"));
         assert!(numbered("Praha 4 - Háje", "Praha") && !numbered("Praha", "Praha"));
         assert!(!numbered("Praha-Kunratice", "Praha") && !numbered("Lyon 3", "Praha"));
         assert!(!numbered("Kostelec v Horách", "Kostelec"));

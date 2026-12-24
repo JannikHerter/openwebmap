@@ -103,7 +103,7 @@ same street say, what most of the 5 nearest say, the section, the nearest villag
 | a neighbour's town counts only if a settlement or border has that name | experiment | "Praha 5 - Radotín" isn't a place |
 | where villages have borders, a neighbour's word counts only for a village inside the same one, never for a hamlet | register | Namur, streets, town shown: 96.6 → 98.0 %; no false place 95.7 → 97.2 %. In Luxembourg, without such borders, hamlets are towns: 98.4 % without them, 99.0 % with |
 | a text is linked, within 15 km, to the settlement in the same municipality that shows this name, else to the municipality or the part of it with a border that shows it, else to a settlement that has it, here or elsewhere, else to a state or county of this name, else it stays as written | experiment | Waldviertel, houses, town shown: 97.3 → 99.8 %. The border "Katastralgemeinde Kapellerfeld" has "Kapellerfeld" only as `official_name`, and the village "St. Wolfgang" has the municipality's "St. Wolfgang im Salzkammergut". "Salzburg" written in the next village is the city, not the state around both |
-| where the municipality is the town, a settlement in it whose name is the municipality's with or without an addition or such a name that nothing on the map has, means the municipality: "Rennweg" in Rennweg am Katschberg, "Grünbach bei Freistadt" in Grünbach. The settlement stays as a part. Not "Davos Wiesen" in Davos, where another settlement within 15 km has the municipality's name | register | houses, town shown, in the part of the map that was looked at: Waldviertel 93.7 → 99.9 %, Mühlviertel 96.8 → 99.1 %. Tried and left out: names with other words missing ("Spittal/Drau") or only spelled alike, which won nothing and cost 2.4 points in the part of the Waldviertel nobody looks at |
+| where the municipality is the town, a settlement in it whose name is the municipality's with or without an addition, or with a word shortened ("St. Jakob" for Sankt Jakob, not the other way round), or such a name that no settlement within 15 km and no border around has, means the municipality: "Rennweg" in Rennweg am Katschberg, "Grünbach bei Freistadt" in Grünbach. The settlement stays as a part; what a longer name adds is lost if it isn't on the map. Not "Davos Wiesen" in Davos, where another settlement within 15 km has the municipality's name | register | houses, town shown, in the part of the map that was looked at: Waldviertel 93.7 → 99.9 %, Mühlviertel 96.8 → 99.1 %. Tried and left out: names with other words missing ("Spittal/Drau") or only spelled alike, which won nothing and cost 2.4 points in the part of the Waldviertel nobody looks at |
 | there, the municipality's name with a number after it ("Praha 4", "Praha 412") means the municipality too | register | Prague, houses, town shown: 99.86 → 99.99 % |
 | what is shown is `name` and `name:<language>`, whole | data | "Zlín - centrum" isn't Zlín, though " - " divides two languages in "Rue Neuve - Nieuwstraat" |
 
@@ -215,7 +215,7 @@ the same day.
   [data-sources/addresses.md](data-sources/addresses.md), and for judging only: Czechia's RÚIAN from ČÚZK and France's Base Adresse Nationale). A house is matched by place and number only (≤ 60 m), never by the street that is to be
   judged. A POI counts if all register addresses within 20 m agree. A road is matched by its name to register addresses ≤ 150 m away.
 - **Spelling isn't an error**: a street counts as right if it is, of all register streets within 500 m, the one most like the
-  answer. The same for both sides.
+  answer. A town or village counts with a word shortened too ("Waidhofen a.d. Thaya"). The same for both sides.
 - **Town shown**: is the town on the card the register's place or its municipality?
 - **No false place**: is one of the smaller places named *another* locality of the register? Ours are judged one by one, the dump's field by
   field.
@@ -239,6 +239,26 @@ roads, which have no address of their own, say more there than houses do.
 `Thing::looks_at()` says where an object's answer comes from: its middle, or for a road its line. `Thing::reach()` says how far a change can be felt: 500 m around the object for a house or road, 15 km for a settlement (40 km for a city), the whole area for a
 border. If something changes, the answers inside its reach (before and after the change) are computed anew, no others. `Thing::evidence()` is the object with only the tags
 the rules read: if an edit leaves that as it was, only the object itself is asked again.
+
+When somebody moves a piece of a border, that would be everything inside it. `change::felt()` knows the old and the new state and says
+where answers can really differ. An answer reads three things of a border besides its tags:
+
+- whether the object is inside: only in the strip between the old and the new line;
+- whether a house or a village near the object is inside: only within the reach of the houses and villages in the strip;
+- its middle, for finding the town it is the border of. The middle would move with every corner, so `centre()` rounds it to about 50 m, or
+  to a 64th of the outline's size if that is more (**assumed**; the scores of the eleven regions are the table's in "Results" with it too).
+  If it moves all the same: 15 km around it.
+
+An outline of a settlement works alike, but if its rounded middle moves, its whole reach is felt. Changed tags also mean the whole reach.
+`address-lab moves` moves corners of a tenth of a region's outlines and compares all answers before and after:
+
+Luxembourg (237,071 objects), 281 outlines moved in six rounds, **0 answers differ where nothing was felt**. Asked again per move:
+
+| Corners moved by up to | by `reach()` | by `felt()` |
+|---|---|---|
+| 5 m | 45,000–59,000 | 4,600–8,600 |
+| 50 m | 50,000–56,000 | 7,200–7,800 |
+| 500 m | 38,000–40,000 | 28,200–28,900 |
 
 `address-lab pieces` proves it. It cuts a country into squares, gives each square only what its reach can feel, and compares with the
 answers of the whole at once, for everything with a name or an address. Luxembourg in 46 pieces (237,071 objects), Namur in 406

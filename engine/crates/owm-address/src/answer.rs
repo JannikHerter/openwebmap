@@ -4,10 +4,10 @@ use std::cell::OnceCell;
 
 use crate::country::{self, Role};
 use crate::evidence::{
-    Area, Evidence, Fact, PART, Road, RoadUse, Settlement, Size, Witness, Word, middle, spellings,
+    Area, Evidence, Fact, PART, Road, RoadUse, Settlement, Size, Witness, Word, centre, spellings,
 };
 use crate::geo::{Bounds, Spot, distance2, inside, is_left, lines_distance2, metres_per_unit, units};
-use crate::names::{alike, extends, key, numbered};
+use crate::names::{abbreviates, alike, extends, key, numbered};
 use crate::reach::{ALONG, CITY, FAR, SEAT};
 use crate::thing::{Id, Shape, Tags, Thing, uses};
 
@@ -184,7 +184,7 @@ const STEPS: [f64; 3] = [60.0, 200.0, 500.0];
 impl Evidence {
     /// The address of an object. `home` is the country if no border says (an extract without its country's).
     pub fn ask(&self, rules: &Rules, thing: &Thing, home: &str) -> Option<Answer> {
-        let at = middle(&thing.shape)?;
+        let at = centre(thing)?;
         let around = self.around(at);
         let country = self.country(&around).map_or(home.to_string(), String::from);
         let is_road = uses(&thing.tags).road && !matches!(thing.shape, Shape::Point(_));
@@ -581,13 +581,14 @@ impl<'a> Case<'a> {
                 // in Davos, which has another settlement of its name (within [`FAR`]). "Praha 4" is a district of the post, whatever has that name
                 let whole = self.municipality.filter(|a| {
                     let its_name = a.name.map_or("", |n| self.e.words.text(n));
-                    // (nothing on the map has the written name, or only what the municipality is named after)
+                    // (no settlement near and no border around has the written name, or only what the municipality is named after)
                     let no_other = match settlement {
                         Some(t) => here(t) && self.seat(a).is_none_or(|s| s.id == t.id),
                         None => border.is_none(),
                     };
                     !country::village_is_town(&self.country)
-                        && (numbered(&name, its_name) || extends(&name, its_name) && no_other)
+                        && (numbered(&name, its_name)
+                            || no_other && (extends(&name, its_name) || abbreviates(&name, its_name)))
                 });
                 vague |= whole.is_some();
                 written = settlement.filter(|_| whole.is_some());
