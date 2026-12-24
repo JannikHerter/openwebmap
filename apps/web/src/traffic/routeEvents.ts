@@ -1,6 +1,14 @@
 import type { TrafficEvent } from "@openwebmap/shared";
 import { decodePolyline } from "@openwebmap/shared/polyline";
-import { bearingDeg, densify, distanceM, type LngLat, lineLength, snapWithin } from "../lib/geo.ts";
+import {
+  bboxOf,
+  bearingDeg,
+  densify,
+  distanceM,
+  type LngLat,
+  lineLength,
+  snapWithin,
+} from "../lib/geo.ts";
 
 const MAX_DISTANCE_M = 40;
 
@@ -11,25 +19,48 @@ const MAX_DISTANCE_M = 40;
 const SAME_ROAD_M = 3;
 /** On the closed road for this long, or for half of a shorter one: not where two roads fork. */
 const SHARED_M = 50;
+/** More than `SAME_ROAD_M`, in degrees. */
+const PAD = 1e-4;
 
 function angleDiff(a: number, b: number): number {
   const d = Math.abs(a - b) % 360;
   return d > 180 ? 360 - d : d;
 }
 
-/** Whether the route drives along a closed road (`closedRoads`), in its direction. */
-function drivesAlong(road: LngLat[], near: Near): boolean {
-  const points = densify(road, 20);
+/**
+ * Whether the route drives along a closed road (`closedRoads`), in its direction. Follows the
+ * route, not the road: a route can use the same road there and back.
+ */
+function drivesAlong(route: LngLat[], road: LngLat[]): boolean {
+  const near = snapWithin(road, SAME_ROAD_M);
   const needed = Math.min(SHARED_M, lineLength(road) / 2);
-  let shared = 0;
-  let last: { point: LngLat; alongM: number } | undefined;
-  for (const point of points) {
-    const snap = near(point);
-    const step = last ? distanceM(last.point, point) : 0;
-    const driven = snap && last ? snap.alongM - last.alongM : 0;
-    shared = snap && last && driven > step * 0.8 && driven < step * 1.2 + 1 ? shared + step : 0;
-    if (shared > 0 && shared >= needed) return true;
-    last = snap && { point, alongM: snap.alongM };
+  const [w, s, e, n] = bboxOf(road);
+  // where the route came onto the road, and how far it has driven since
+  let from: number | undefined;
+  let driven = 0;
+  for (let i = 1; i < route.length; i++) {
+    const a = route[i - 1] as LngLat;
+    const b = route[i] as LngLat;
+    if (
+      Math.max(a[0], b[0]) < w - PAD ||
+      Math.min(a[0], b[0]) > e + PAD ||
+      Math.max(a[1], b[1]) < s - PAD ||
+      Math.min(a[1], b[1]) > n + PAD
+    ) {
+      from = undefined;
+      continue;
+    }
+    const steps = Math.max(1, Math.ceil(distanceM(a, b) / 5));
+    const step = distanceM(a, b) / steps;
+    for (let k = 0; k <= steps; k++) {
+      const at = near([a[0] + ((b[0] - a[0]) * k) / steps, a[1] + ((b[1] - a[1]) * k) / steps]);
+      if (k > 0) driven += step;
+      const along = at && from !== undefined ? at.alongM - from : undefined;
+      if (along === undefined || Math.abs(along - driven) > driven * 0.2 + 1) {
+        from = at?.alongM;
+        driven = 0;
+      } else if (driven > 0 && driven >= needed) return true;
+    }
   }
   return false;
 }
@@ -44,7 +75,6 @@ function drivesAlong(road: LngLat[], near: Near): boolean {
 export function routeEventMatcher(route: LngLat[]) {
   // Build once per batch, only if there are reports to check.
   let near: Near | undefined;
-  let onRoad: Near | undefined;
   const nearLine = ({ geometry }: Pick<TrafficEvent, "geometry">): boolean => {
     near ??= snapWithin(route, MAX_DISTANCE_M);
     if (geometry.type === "Point") return !!near(geometry.coordinates);
@@ -65,14 +95,11 @@ export function routeEventMatcher(route: LngLat[]) {
     }
     return false;
   };
-  return (event: Pick<TrafficEvent, "geometry" | "closedRoads">): boolean => {
-    if (!nearLine(event)) return false;
-    if (!event.closedRoads?.length) return true;
-    onRoad ??= snapWithin(route, SAME_ROAD_M);
-    for (const road of event.closedRoads)
-      if (drivesAlong(decodePolyline(road, 6), onRoad)) return true;
-    return false;
-  };
+  // (`kind`: a GeoJSON feature has its `closedRoads` in the properties, and isn't an event)
+  return (event: Pick<TrafficEvent, "kind" | "geometry" | "closedRoads">): boolean =>
+    nearLine(event) &&
+    (!event.closedRoads?.length ||
+      event.closedRoads.some((road) => drivesAlong(route, decodePolyline(road, 6))));
 }
 
 type Near = ReturnType<typeof snapWithin>;

@@ -831,8 +831,8 @@ open one beside it. So a closure that is placed carries `closedRoads`: each dire
 closed, in the road network's own shape (polylines, from the matched edges). A route on that road has
 the same shape there, so the apps also want the route within 3 m of it for 50 m, or for half of a
 shorter road (`routeEventMatcher`, Android `eventOnRoute`). Closures that are only scheduled get it
-too (`placeScheduled`), for trips planned ahead. Without it (jams, a closure that couldn't be
-placed) the 40 m alone decide.
+too (`placeScheduled`), for trips planned ahead. Without it (jams, a closure with a line that
+couldn't be placed) the 40 m alone decide.
 
 Measured 2026-12-24 with that morning's 560 different placed closures and 2,114 routes past or over them,
 the edges of each route compared with the closed ones:

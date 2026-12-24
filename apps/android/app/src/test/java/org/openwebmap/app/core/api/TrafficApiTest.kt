@@ -271,6 +271,12 @@ class TrafficApiTest {
         // a closed exit leaves the route's road slowly (3 m after 40 m); a short one is all closed
         assertFalse(closed(listOf(road[5], LngLat(7.015, 51.00047))))
         assertTrue(closed(listOf(road[5], LngLat(7.0053, 51.0))))
+        // there and back on one road (a stop in a dead end), closed for one of the two or both
+        val part = listOf(LngLat(7.03, 51.01), LngLat(7.07, 51.013))
+        val back = listOf(LngLat(7.0, 51.0)) + part + part.first() + LngLat(7.0, 51.0)
+        for (roads in listOf(listOf(part), listOf(part.reversed()), listOf(part, part.reversed()))) {
+            assertTrue(eventOnRoute(EventGeometry.Line(part), back, *roads.toTypedArray()))
+        }
         // a closed side street drawn 10 m into the route's road
         assertFalse(closed(listOf(LngLat(7.005, 51.002), road[5], LngLat(7.00514, 51.0))))
     }

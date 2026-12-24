@@ -23,6 +23,8 @@ import {
 export interface Classified {
   event: TrafficEvent;
   lines: Position[][];
+  /** Where `lines` leaves out what isn't in force now: all of them. */
+  allLines?: Position[][];
   /** "hard" = closed in routing, "soft" = heavy penalty (still routable). */
   closure?: "hard" | "soft";
   /** Assumed speed for a reported queue (capped at the road's own speed). */

@@ -235,7 +235,7 @@ export function parseBwSituation(situation: XmlNode, now: number): NdwClosure[] 
     if (!mandatory) event.advisory = true;
     if (startsAt) event.startsAt = startsAt;
     if (endsAt) event.endsAt = endsAt;
-    out.push({ event, lines, rampOnly });
+    out.push({ event, lines, allLines, rampOnly });
   }
 
   // roadworks that don't close the road: shown, not routed

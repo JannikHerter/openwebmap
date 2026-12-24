@@ -384,9 +384,22 @@ describe("closureEdges (two-way streets)", () => {
     const planned = at({ active: false, blocking: false, routable: true });
     const shownOnly = at({ active: false, blocking: false });
     const m = fakeMatcher([edge(1, 100)], undefined);
-    await placeScheduled([planned, shownOnly], m);
+    // the feeds that leave the lines not in force out of `lines`: all of them, and one of two
+    const later = {
+      ...at({ active: false, blocking: false, routable: true }),
+      lines: [],
+      allLines: [line],
+    };
+    const half = { ...at({ routable: true }), allLines: [line, line.toReversed()] };
+    await placeScheduled([planned, shownOnly, later, half], m);
     expect(planned.event.closedRoads).toHaveLength(1);
     expect(shownOnly.event.closedRoads).toBeUndefined();
+    expect(later.event.closedRoads).toHaveLength(1);
+    // the other direction can't be placed: naming one would say that the other stays open
+    expect(half.event.closedRoads).toBeUndefined();
+    const both = fakeMatcher([edge(1, 100)], [edge(2, 200)]);
+    await placeScheduled([half], both, () => ({ oneWay: true }));
+    expect(half.event.closedRoads).toHaveLength(2);
     // Valhalla away: it goes without, the poll goes on
     const offline = at({ active: false, blocking: false, routable: true });
     await placeScheduled([offline], { match: () => Promise.reject(new Error("down")) });

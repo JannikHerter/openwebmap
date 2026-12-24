@@ -15,6 +15,7 @@ import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.geo.LineIndex
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.angleDiff
+import org.openwebmap.app.core.geo.bboxOf
 import org.openwebmap.app.core.geo.bearingDeg
 import org.openwebmap.app.core.geo.cumulative
 import org.openwebmap.app.core.geo.decodePolyline
@@ -27,6 +28,7 @@ import org.openwebmap.app.core.model.EventGeometry
 import org.openwebmap.app.core.model.TrafficEvent
 import org.openwebmap.app.core.model.TrafficEventKind
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
@@ -152,6 +154,9 @@ private const val SAME_ROAD_M = 3.0
 /** On the closed road for this long, or for half of a shorter one: not where two roads fork. */
 private const val SHARED_M = 50.0
 
+/** More than `SAME_ROAD_M`, in degrees. */
+private const val PAD = 1e-4
+
 /**
  * A closure the router applies now: blocked, or (a long one) avoided where it can be. Not a
  * recommendation, nor what is only planned.
@@ -168,25 +173,43 @@ fun closesRoad(e: TrafficEvent): Boolean =
  */
 internal fun eventOnRoute(event: TrafficEvent, route: LineIndex): Boolean =
     lineOnRoute(event.geometry, route) &&
-        (event.closedRoads.isEmpty() || event.closedRoads.any { drivesAlong(decodePolyline(it, 6), route) })
+        (event.closedRoads.isEmpty() || event.closedRoads.any { drivesAlong(route.shape, decodePolyline(it, 6)) })
 
-/** Whether the route drives along a closed road (`closedRoads`), in its direction. */
-private fun drivesAlong(road: List<LngLat>, route: LineIndex): Boolean {
+/**
+ * Whether the route drives along a closed road (`closedRoads`), in its direction. Follows the
+ * route, not the road: a route can use the same road there and back.
+ */
+private fun drivesAlong(route: List<LngLat>, road: List<LngLat>): Boolean {
+    if (road.size < 2) return false
+    val line = LineIndex(road)
     val needed = minOf(SHARED_M, lineLength(road) / 2)
-    var shared = 0.0
-    var last: Pair<LngLat, Double>? = null
-    for (point in densify(road, 20.0)) {
-        val alongM = route.near(point, SAME_ROAD_M)?.alongM
-        val from = last
-        if (alongM != null && from != null) {
-            val step = distanceM(from.first, point)
-            val driven = alongM - from.second
-            shared = if (driven > step * 0.8 && driven < step * 1.2 + 1) shared + step else 0.0
-            if (shared > 0 && shared >= needed) return true
-        } else {
-            shared = 0.0
+    val box = bboxOf(road)
+    // where the route came onto the road, and how far it has driven since
+    var from: Double? = null
+    var driven = 0.0
+    for (i in 1 until route.size) {
+        val a = route[i - 1]
+        val b = route[i]
+        if (maxOf(a.lon, b.lon) < box.west - PAD || minOf(a.lon, b.lon) > box.east + PAD ||
+            maxOf(a.lat, b.lat) < box.south - PAD || minOf(a.lat, b.lat) > box.north + PAD
+        ) {
+            from = null
+            continue
         }
-        last = alongM?.let { point to it }
+        val length = distanceM(a, b)
+        val steps = maxOf(1, ceil(length / 5).toInt())
+        for (k in 0..steps) {
+            val f = k.toDouble() / steps
+            val alongM = line.near(LngLat(a.lon + (b.lon - a.lon) * f, a.lat + (b.lat - a.lat) * f), SAME_ROAD_M)?.alongM
+            if (k > 0) driven += length / steps
+            val start = from
+            if (alongM == null || start == null || abs(alongM - start - driven) > driven * 0.2 + 1) {
+                from = alongM
+                driven = 0.0
+            } else if (driven > 0 && driven >= needed) {
+                return true
+            }
+        }
     }
     return false
 }

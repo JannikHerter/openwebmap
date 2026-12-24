@@ -10,11 +10,15 @@ describe("matching traffic reports to the route", () => {
   ];
   const matches = routeEventMatcher(road);
   const line = (...coordinates: LngLat[]) =>
-    matches({ geometry: { type: "LineString", coordinates } });
+    matches({ kind: "closure", geometry: { type: "LineString", coordinates } });
 
   it("accepts a point within 40 m and only stretches used in the same direction", () => {
-    expect(matches({ geometry: { type: "Point", coordinates: [7, 51.00035] } })).toBe(true);
-    expect(matches({ geometry: { type: "Point", coordinates: [7, 51.00037] } })).toBe(false);
+    expect(
+      matches({ kind: "closure", geometry: { type: "Point", coordinates: [7, 51.00035] } }),
+    ).toBe(true);
+    expect(
+      matches({ kind: "closure", geometry: { type: "Point", coordinates: [7, 51.00037] } }),
+    ).toBe(false);
     expect(line([6.9, 51], [7.02, 51], [7.08, 51], [7.2, 51])).toBe(true);
     expect(line([7.08, 51], [7.02, 51])).toBe(false);
     expect(line([7.02, 51], [7.02, 51.002])).toBe(false);
@@ -32,6 +36,7 @@ describe("matching traffic reports to the route", () => {
     ];
     const closed = (...roads: LngLat[][]) =>
       matches({
+        kind: "closure",
         geometry: { type: "LineString", coordinates: lane },
         closedRoads: roads.map((r) => encodePolyline(r, 6)),
       });
@@ -68,6 +73,26 @@ describe("matching traffic reports to the route", () => {
         [7.0203, 51],
       ]),
     ).toBe(true);
+    // there and back on one road (a stop in a dead end), closed for one of the two or both
+    const back = routeEventMatcher([
+      [7, 51],
+      [7.03, 51.01],
+      [7.07, 51.013],
+      [7.03, 51.01],
+      [7, 51],
+    ]);
+    const part: LngLat[] = [
+      [7.03, 51.01],
+      [7.07, 51.013],
+    ];
+    for (const roads of [[part], [part.toReversed()], [part, part.toReversed()]])
+      expect(
+        back({
+          kind: "closure",
+          geometry: { type: "LineString", coordinates: part },
+          closedRoads: roads.map((r) => encodePolyline(r, 6)),
+        }),
+      ).toBe(true);
     // a closed side street drawn 10 m into the route's road
     expect(
       closed([
