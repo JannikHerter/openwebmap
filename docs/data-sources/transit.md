@@ -423,6 +423,13 @@ downloaded daily, and the import's report calls for a look when most of its trip
   stops, and lose Switzerland's times to change and SBB's occupancy forecasts
   ([our MOTIS](../../scripts/data/transit-motis/README.md)).
   Trains across the border are also in two files, see [DELFI](#delfi-de).
+- **Eurostars to and from the Netherlands** are taken from the Dutch file only (`replaces_lines` in its line). It says
+  where NS sells no ride: within the Netherlands, and between the Netherlands and Belgium on the London trains.
+  Eurostar's file has no such rules, so MOTIS took its copy as the one that allows more, offered those rides, and
+  moved the trains to a stop 240 m away: boards at Rotterdam lost them. Of the 3,448 trains until March in
+  Eurostar's file the Dutch one has all but 35, on ten days whose changes it doesn't know yet, as today.
+  Eurostar's file still has the others: Paris, London, Brussels and Cologne. 127 times until March it has a train between Paris
+  and Brussels under two numbers (9300 and 9400), and boards list both.
 
 **What France costs the searches of today's countries** (240 searches, 60 of them near the French border, days
 from 27 December to 5 January; two servers on one GitHub runner asked in turns, each with 2 GB and 3 processors; 2026-12-24).
