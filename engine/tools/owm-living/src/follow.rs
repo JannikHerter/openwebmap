@@ -197,7 +197,7 @@ struct Curl;
 
 impl Source for Curl {
     fn get(&self, url: &str) -> io::Result<Vec<u8>> {
-        let args = ["-fsSL", "--retry", "3", "--max-time", "120", "-A", "owm-living", "--", url];
+        let args = ["-fsSL", "--retry", "3", "--max-time", "120", "-A", "osm-replication-client", "--", url];
         let out = Command::new("curl").args(args).output()?;
         if !out.status.success() {
             return Err(io::Error::other(String::from_utf8_lossy(&out.stderr).trim().to_owned() + " " + url));

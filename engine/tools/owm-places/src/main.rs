@@ -21,7 +21,7 @@ use std::process::ExitCode;
 use owm_living::apply::Delta;
 use owm_living::follow::{follow, open_base, remove, take_with};
 use owm_living::kv::Section;
-use owm_living::store::Store;
+use owm_living::store::{Store, compare};
 use serde_json::Value;
 
 const USAGE: &str =
@@ -31,6 +31,7 @@ owm-places apply <store> <changes.osc.gz>…                  takes the region's
 owm-places follow <folder> <region.poly> <daily url> [once] keeps <folder>/live up to date with OSM: `owm-living follow`, with records
 owm-places since <mark> <store> <changes.jsonl>             which records changed since <mark>, and sets it anew. It is a fork
                                                             of the store, so it takes no space
+owm-places check <store> <new store>                        makes the records anew in a fork: are they the same?
 owm-places changes <dump before> <dump.jsonl> <changes.jsonl>
 owm-places score <our dump> <dump.jsonl> <differences.tsv>";
 
@@ -115,6 +116,19 @@ fn main() -> ExitCode {
             write(out, |each| changes.iter().try_for_each(|(id, sides)| each(living::json(id, sides)?)))?;
             remove(Path::new(mark))?;
             std::fs::rename(next, mark)
+        })(),
+        ["check", dir, new] => (|| {
+            let mut store = Store::open(Path::new(dir))?;
+            let sequence = store.kv.sequence;
+            let mut fresh = Store { kv: store.kv.fork(Path::new(new), sequence)? };
+            living::build(&mut fresh, &SETTINGS)?;
+            let differ = compare(&store, &fresh)?;
+            println!("{} blocks, {} differ", differ.blocks, differ.different.len());
+            if differ.different.is_empty() {
+                Ok(())
+            } else {
+                Err(io::Error::other(format!("{:?}", differ.different)))
+            }
         })(),
         ["changes", before, after, out] => (|| {
             let (mut old, mut new) = (changes::Sums::default(), changes::Sums::default());

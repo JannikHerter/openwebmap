@@ -7,6 +7,7 @@ Makes the dump that the search index is built from, out of OSM. It is to replace
 OSM ─► compute ─► dump ─┬─► geocoder build
                         ├─► changes, with the dump before
                         └─► score, with somebody else's dump of the same second
+living store ◄─► records, apply, follow: the same records, kept up to date by the minute ─► since: what changed
 ```
 
 Which street, town and county a place belongs to is found by [`owm-address`](../../crates/owm-address). The same
@@ -17,6 +18,30 @@ input always makes the same bytes: the order is that of the OSM ids, and there a
 | `compute [--views <qrank.csv>] <country> <dump> <osm.pbf> [<changes.osc.gz> …]` | Makes a dump of an extract, brought up to date with change files. `country`: two small letters for what lies in no border, or `""` if the extract has the border of its country. `qrank.csv`: page views, see [importance](#importance) |
 | `changes <dump before> <dump> <changes>` | The objects whose records were added, changed or removed |
 | `score <our dump> <dump> <differences>` | Compares record by record: the share that is equal, by kind and field, and of those with the same street, town and postcode ("letter"). It prints which fields count. Every difference is a line in a file |
+| `records <store> [<dump>]` | The same inside a store of [`owm-living`](../owm-living): makes all records if there are none, and writes them as a dump |
+| `apply <store> <changes.osc.gz> …` | Takes the region's daily files into the store, records included |
+| `follow <folder> <region.poly> <daily url> [once]` | `owm-living follow` with records: keeps `<folder>/live` up to date with OSM |
+| `since <mark> <store> <changes>` | Which records changed since `<mark>`, with what they are now, and sets the mark anew |
+| `check <store> <new store>` | Makes all records anew in a fork of the store, and compares byte by byte |
+
+## Records that follow OSM
+
+`src/living.rs` keeps the records in the living store, in pieces of about 6 km. The address rules say how far each object
+can be felt (`Thing::reach`) and where an object's own address comes from (`Thing::looks_at`). So
+
+- a piece is made from what reaches it, never from the whole country in memory
+- after a change only the objects that look at where it is felt are asked again. A new house number is felt for 500 m, a
+  village for 15 km, a border in all of its area
+
+**What is stored is a pure function of the OSM data.** After any edits it has to be, byte for byte, what a new store gets.
+A test with random edits checks it, and `check` a real store. In Luxembourg after four days: 206,529 blocks, none differ.
+
+A reader that wants only what changed, like a search index, keeps a mark: a fork of the store (`owm-living fork <store> <mark>
+<sequence>`), which shares its files and takes no space. `since` compares the two. So nothing is lost if the reader was
+away, or if the live store started again from a new day. Each line has an object's or a postcode's id, `added`, `changed` or `removed`,
+and all the records it has now.
+
+Not in there yet: page views (they would have to be in the store for every Wikidata item).
 
 ## The dump
 
@@ -26,7 +51,8 @@ each place with all its records (a house with three numbers has three). An objec
 What differs from a downloaded dump:
 
 - `importance` is our own number, see below
-- there are no records for postcodes, and none for the houses along an `addr:interpolation`
+- a postcode is in the middle of the houses that have it, and its box is two standard deviations of theirs to each side
+- there are no records for the houses along an `addr:interpolation`
 - the header doesn't say how old the data is
 - a position is a point on the place near its middle; a town isn't shown at its label
 
@@ -45,7 +71,7 @@ QRank, and the order by page views goes with the order in the dump with a rank c
 
 ## Where the code comes from
 
-`src/tags.rs`, the shapes in `src/extract.rs` and which relations `src/compute.rs` reads are ported from Nominatim's Lua
+`src/tags.rs`, the shapes in `src/extract.rs` and which relations `src/objects.rs` reads are ported from Nominatim's Lua
 configuration, `src/records.rs` from Photon. Both are under the Apache License 2.0 (`LICENSE-APACHE`; for the Lua files
 Nominatim's README says so), named at the head of each file. The rest is ours.
 

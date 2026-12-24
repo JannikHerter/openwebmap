@@ -542,11 +542,20 @@ impl Wide {
     }
 }
 
-/// Makes all records, for a store that has none.
+/// Everything that is made here.
+const OURS: [Section; 5] =
+    [Section::Shapes, Section::Settlements, Section::Streets, Section::Records, Section::Postcodes];
+
+/// Makes all records, whatever is there.
 pub fn build(store: &mut Store, settings: &Settings) -> io::Result<()> {
     let start = std::time::Instant::now();
     let took = |what: &str| eprintln!("{:>7} ms: {what}", start.elapsed().as_millis());
     let numbers = |store: &Store, section| store.kv.numbers(section, 0, u64::MAX);
+    for section in OURS {
+        for number in numbers(store, section) {
+            store.kv.put((section, number), vec![])?;
+        }
+    }
     let mut wide = Wide::default();
     let mut reader = Reader::new(store, tiles::context());
     for block in numbers(store, Section::Relations) {
@@ -1003,7 +1012,11 @@ mod tests {
                     let (mut all, now) = (lines(&before), lines(&store));
                     for (id, sides) in since(&before, &store).unwrap() {
                         let old = all.remove(&id);
-                        assert_eq!((old.is_some(), old == now.get(&id).cloned()), (sides[0].is_some(), false), "{id}");
+                        assert_eq!(
+                            (old.is_some(), old == now.get(&id).cloned()),
+                            (sides[0].is_some(), false),
+                            "{id}"
+                        );
                         let change = json(&id, &sides).unwrap();
                         if let Some(content) = change["records"].as_array().filter(|r| !r.is_empty()) {
                             all.insert(id.clone(), json!({"type": "Place", "content": content}));
