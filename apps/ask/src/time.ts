@@ -97,6 +97,31 @@ function parse(value: string, lon: number, lat: number, h: Holidays): OpeningHou
   return hours;
 }
 
+/** Where some states have holidays the others don't, by their codes (ISO 3166-2). */
+const STATES: Record<string, string> = {
+  de: "BW BY BE BB HB HH HE MV NI NW RP SL SN ST SH TH",
+  ch: "AG AI AR BE BL BS FR GE GL GR JU LU NE NW OW SG SH SO SZ TG TI UR VD VS ZG ZH",
+};
+const regional = new Map<string, string | undefined>();
+/** A state that has a holiday on that day when the whole country doesn't: "DE-BY" on 15 August. */
+function holidayState(day: Date, { country }: Holidays): string | undefined {
+  const states = STATES[country];
+  if (!states) return undefined;
+  const noon = new Date(day.getFullYear(), day.getMonth(), day.getDate(), 12);
+  const key = `${country} ${noon.toDateString()}`;
+  if (regional.has(key)) return regional.get(key);
+  const isHoliday = (h: Holidays) => parse("PH", 10, 48, h)?.getState(noon) ?? false;
+  const found = isHoliday({ country })
+    ? undefined
+    : states
+        .split(" ")
+        .map((s) => `${country.toUpperCase()}-${s}`)
+        .find((state) => isHoliday({ country, state }));
+  if (regional.size >= KEPT) regional.clear();
+  regional.set(key, found);
+  return found;
+}
+
 const hhmm = (d: Date) =>
   `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 
@@ -112,6 +137,25 @@ const OPEN_END_MIN = 120;
 const OPEN_END = /^Specified as open end/;
 
 export function openThen(
+  value: string,
+  time: AskTime,
+  now: Date,
+  place: { lon: number; lat: number },
+  holidays: Holidays,
+): OpenThen {
+  const said = openIn(value, time, now, place, holidays);
+  // 1 November is a holiday in half of Germany: where that changes the answer and nobody told us
+  // the state, nobody knows
+  if (holidays.state || !/PH/.test(value)) return said;
+  for (const span of spansOf(time, now)) {
+    const state = holidayState(span.from, holidays);
+    if (state && openIn(value, time, now, place, { ...holidays, state }).verdict !== said.verdict)
+      return { verdict: "unknown" };
+  }
+  return said;
+}
+
+function openIn(
   value: string,
   time: AskTime,
   now: Date,

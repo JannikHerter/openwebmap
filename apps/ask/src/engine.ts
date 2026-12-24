@@ -15,6 +15,7 @@ import type {
 } from "@openwebmap/shared/ask";
 import { distanceLonLatM } from "@openwebmap/shared/geo";
 import { decodePolyline } from "@openwebmap/shared/polyline";
+import { currencyAt } from "./area.ts";
 import { fold } from "./extract/match.ts";
 import { mains } from "./extract/menu.ts";
 import type { Dish, Place, Source } from "./facts.ts";
@@ -619,7 +620,12 @@ export class Engine {
       }
       return answer;
     });
-    return { stops, area, currency: "EUR", ...(inside ? {} : { outside: true as const }) };
+    return {
+      stops,
+      area,
+      currency: currencyAt(...request.around),
+      ...(inside ? {} : { outside: true as const }),
+    };
   }
 
   private stop(
