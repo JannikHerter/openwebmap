@@ -1,6 +1,7 @@
 name: Trial - our own addresses for a large country
-# How long the records of a large country take in the living store, with how much memory, whether a day of changes
-# leads to what a new computation gives, and what a day changes. To run it: change `asked` below, or start an old run again.
+# What a day and single minutes of edits cost in a large country's store, step by step, with the memory of each step, and
+# the same day in a store without records. Keeps the store as an artifact for two days: making it takes an hour.
+# To run it: change `asked` below, or start an old run again.
 on:
   push:
     branches: [t3/address-reference]
@@ -9,11 +10,14 @@ permissions:
   contents: read
   actions: read
 env:
-  asked: 1
+  asked: 2
   EXTRACT: europe/germany-261219
   MD5: 77f19bf875ebdd64bb527f2aa1455eb7
   UPDATES: https://download.geofabrik.de/europe/germany-updates
-  DAYS: 1
+  REGION: https://download.geofabrik.de/europe/germany.poly
+  # the last minute the first day has (its state.txt says so)
+  MINUTE: 7423785
+  MINUTES: 30
 jobs:
   slots:
     uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
@@ -28,7 +32,7 @@ jobs:
         run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup; df -h /
       - uses: actions/checkout@v7
         with:
-          ref: t3/own-addresses-large
+          ref: t3/own-addresses-edits-trial
           persist-credentials: false
       - uses: actions/cache@v6
         with:
@@ -41,28 +45,51 @@ jobs:
       - run: |
           curl -fsSL -A osm-replication-client --retry 4 --retry-delay 30 --retry-all-errors -o map.osm.pbf "https://download.geofabrik.de/$EXTRACT.osm.pbf"
           echo "$MD5  map.osm.pbf" | md5sum -c
-      - name: Records in the living store
+      - name: The store and its records
         run: |
           set -o pipefail
-          mkdir -p out; b=engine/target/release; git rev-parse --short HEAD | tee out/version.txt; df -h /; free -g; nproc
+          mkdir -p out; b=engine/target/release; git rev-parse --short HEAD | tee out/version.txt; free -g; nproc
           timed() { /usr/bin/time -f "%E, %U s of all cores, %M KB: $1" -a -o out/times.txt "${@:2}"; }
           timed "the store" $b/owm-living build map.osm.pbf store 1024 | tail -12
-          rm map.osm.pbf; df -h /
+          rm map.osm.pbf
+          $b/owm-living fork store plain "$(sed -n 's/^sequence //p' store/manifest)" > /dev/null
           timed "all records" $b/owm-places records store 2>&1 | tee out/records.txt
           $b/owm-living info store | tee out/store.txt; df -h /
-          first=$(( $(sed -n 's/^sequence //p' store/manifest) + 1 ))
-          $b/owm-living fork store mark $((first - 1)) > /dev/null
-          for n in $(seq $first $((first + DAYS - 1))); do
-            p=$(printf %09d $n); curl -fsSL -A osm-replication-client -o $p.osc.gz "$UPDATES/${p:0:3}/${p:3:3}/${p:6:3}.osc.gz"
-            timed "day $n" $b/owm-places apply store $p.osc.gz | tee -a out/days.txt
+      - name: A day
+        run: |
+          set -o pipefail; b=engine/target/release
+          timed() { /usr/bin/time -f "%E, %U s of all cores, %M KB: $1" -a -o out/times.txt "${@:2}"; }
+          first=$(( $(sed -n 's/^sequence //p' store/manifest) + 1 )); p=$(printf %09d $first)
+          curl -fsSL -A osm-replication-client -o day.osc.gz "$UPDATES/${p:0:3}/${p:3:3}/${p:6:3}.osc.gz"
+          timed "day $first without records" $b/owm-living apply plain day.osc.gz | tee -a out/days.txt; rm -r plain
+          tar -cf store.tar store
+          timed "day $first" $b/owm-places apply store day.osc.gz 2> out/day-steps.txt | tee -a out/days.txt
+          grep STEP out/day-steps.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: germany-store
+          path: store.tar
+          compression-level: 0
+          retention-days: 2
+      - name: Single minutes
+        run: |
+          set -o pipefail; b=engine/target/release; rm store.tar
+          timed() { /usr/bin/time -f "%E, %U s of all cores, %M KB: $1" -a -o out/times.txt "${@:2}"; }
+          curl -fsSL -A osm-replication-client -o region.poly "$REGION"
+          $b/owm-living fork store live "$MINUTE" > /dev/null; mkdir minutes
+          for n in $(seq $((MINUTE + 1)) $((MINUTE + MINUTES))); do
+            p=$(printf %09d "$n"); curl -fsSL -A osm-replication-client -o "minutes/$p.osc.gz" "https://planet.openstreetmap.org/replication/minute/${p:0:3}/${p:3:3}/${p:6:3}.osc.gz"
           done
-          timed "what changed" $b/owm-places since mark store out/changed.jsonl; wc -l out/changed.jsonl | tee -a out/days.txt
-          zstd -10 -q --rm out/changed.jsonl
-          rm -r mark; df -h /
+          timed "$MINUTES minutes, one by one" $b/owm-places minutes live region.poly minutes/*.osc.gz 2> out/minute-steps.txt | tee out/minutes.txt
+          rm -r live
+      - name: The same as new ones?
+        run: |
+          set -o pipefail; b=engine/target/release
+          timed() { /usr/bin/time -f "%E, %U s of all cores, %M KB: $1" -a -o out/times.txt "${@:2}"; }
           timed "check" $b/owm-places check store fresh 2>&1 | tee -a out/days.txt
       - if: always()
         run: |
-          { echo '```'; cat out/times.txt out/records.txt out/days.txt out/store.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"; df -h /
+          { echo '```'; cat out/times.txt out/records.txt out/days.txt; grep -h STEP out/day-steps.txt; cat out/minutes.txt out/store.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"; df -h /
       - uses: actions/upload-artifact@v7
         if: always()
         with:
