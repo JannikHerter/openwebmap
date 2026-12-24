@@ -394,11 +394,12 @@ several of them, and main can't go red because two that are fine alone don't fit
 The commit status `merge train` on a pull request says where it is. While main is red no train departs.
 
 - **Not on a train**: a pull request that changes a workflow (GitHub doesn't let a workflow's token push one) loses
-  the label. Drafts and other bases than main are ignored without a comment.
+  the label. Drafts, forks and other bases than main are ignored without a comment.
 - **Trial builds**: one that touches the `paths:` of `region-data.yml`, `transit-import.yml` or `dev-routing.yml` first
   needs that trial build to pass (`ready-to-merge` starts it).
 - **A UI test that needs a backend change** of the same pull request fails on the train too, until the change is
-  deployed: merge that one by hand.
+  deployed: merge that one by hand and deploy it right after, because until then every train that runs the web e2e
+  suite fails.
 - **The label stays on after a push.** The push ends the train, and the new commit takes a later one once its CI is
   green. So take the label off before you change something.
 
@@ -448,7 +449,8 @@ requests' required ones wait. On 2026-12-20 a push to a pull request for the web
 
 - **The speed jobs** (`web-perf`, `android-perf`) run when a pull request gets the `perf` label, and
   once more when it gets `ready-to-merge`, not on pushes. Set it when the change could make something
-  slower or is meant to make it faster: `gh pr edit <n> --add-label perf`.
+  slower or is meant to make it faster: `gh pr edit <n> --add-label perf`. One that goes straight to the
+  merge train doesn't get `ready-to-merge`: take `perf` off and set it again on the final commit.
 - **The data builds** (`region-data.yml`, `transit-import.yml`, `dev-routing.yml`) try a change of their
   scripts with the `ready-to-merge` label only, like the UI tests below. On 2026-12-24, when every push
   started them, they and the speed jobs took as many runner minutes as all required checks together.
@@ -464,7 +466,7 @@ requests' required ones wait. On 2026-12-20 a push to a pull request for the web
   them touches their paths. On a pull request they run with the `ready-to-merge` label only: when it is
   set, and on every push after that. Set it when the change is finished and reviewed, but can't take the
   train or waits for the user's decision (`gh pr edit <n> --add-label ready-to-merge`). When they have
-  finished, the first is merged by hand. The second gets `merge-train` when the user agrees.
+  finished, the first is merged by hand. The second gets `merge-train` when the user agrees. One that only needs a trial build gets it after that.
   A push without the label leaves an older run alone. So if you take the label off to go on
   working, cancel the run yourself (`gh run cancel <id>`).
   These tests were three quarters of the runner minutes, mostly for commits that were replaced before
@@ -502,7 +504,8 @@ requests' required ones wait. On 2026-12-20 a push to a pull request for the web
   next to it (`apps/android/scripts/emulator-test.sh`). On main their build continues none either.
 - **On main, `ci.yml`, the web e2e suite and the Android UI tests** run one at a time each, and
   the next run is for the newest merge. The ones in between show as cancelled, which is no
-  failure. After a merge train only `ci.yml` runs: the UI tests ran on the train. If a run fails and the last green one is several merges back, look at all of them.
+  failure. After a merge train only `ci.yml` runs: the UI tests ran on the
+  train (they run again if somebody merged by hand meanwhile). If a run fails and the last green one is several merges back, look at all of them.
   A commit whose `ci.yml` run was cancelled has no images: `update-stack.sh` goes on with the
   newer main, a deploy takes the newest commit that has them
   ([hosting.md](hosting.md#deploying)). (On 2026-12-22 every merge still had a run of its own:
