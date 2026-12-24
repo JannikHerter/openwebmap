@@ -320,6 +320,35 @@ fn main() {
         states.all(r).chain(states.all(o)).collect()
     });
 
+    if wanted("ways") {
+        let ways = lab::Ways::new(&h, &usual, &l, roads.opposite.len(), &|s| {
+            let r = states.states[s as usize].road;
+            (roads.place(r).0, r)
+        });
+        ways.report(&h, &l);
+        let used = ways.used.iter().filter(|x| **x).count();
+        println!("roads that shortcuts above the cells use: {used} of {} ({:.1} %)", ways.used.len(), used as f64 / ways.used.len() as f64 * 100.0);
+        let mut busy = vec![0u32; roads.blocks.len()];
+        for (r, _) in ways.used.iter().enumerate().filter(|x| *x.1) {
+            busy[roads.place(r as u32).0 as usize] += 1;
+        }
+        // what a route's middle reads: whole blocks, or only the roads that shortcuts use
+        let (mut count, mut kb, mut less, mut own) = (vec![], vec![], vec![], vec![]);
+        for &(x, y) in &asked {
+            let from = begin(x, &Car::default(), &none);
+            let Some(f) = h.query(&usual, &in_tenths(&from), &finish(y), &mut work) else { continue };
+            let way = h.unpack(&usual, &f);
+            let near: std::collections::BTreeSet<u32> =
+                way.iter().map(|&s| roads.place(states.states[s as usize].road).0).collect();
+            count.push(near.len() as f64);
+            kb.push(near.iter().map(|&b| block_kb(b)).sum());
+            less.push(near.iter().map(|&b| f64::from(busy[b as usize]) * 2.9 / 1024.0).sum());
+            own.push(way.len() as f64);
+        }
+        let show = |v: &[f64]| { let p = pct(v); format!("{:.0} / {:.0} / {:.0}", p.0, p.1, p.2) };
+        println!("a way: {} roads in {} blocks of {} KB (search part), with only the used roads {} KB (estimate: 2.9 bytes a road)", show(&own), show(&count), show(&kb), show(&less));
+    }
+
     if let Some(live) = live.filter(|_| wanted("live")) {
         let known = live.iter().filter(|x| **x != Live::Unknown).count();
         let closed = live.iter().filter(|x| **x == Live::Closed).count();

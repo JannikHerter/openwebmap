@@ -444,3 +444,111 @@ impl Layout {
         );
     }
 }
+
+/// The blocks of roads behind every shortcut above the cells, in driving order.
+pub struct Ways {
+    /// Per arc and direction where its list begins in `all`; `NONE` = no search needs the arc.
+    at: Vec<[u32; 2]>,
+    length: Vec<[u32; 2]>,
+    all: Vec<u32>,
+    /// Roads that any of these shortcuts uses.
+    pub used: Vec<bool>,
+}
+
+impl Ways {
+    /// `place`: the block and the road of a node.
+    pub fn new(h: &Hierarchy, w: &Weighted, l: &Layout, roads: usize, place: &dyn Fn(u32) -> (u32, u32)) -> Self {
+        let c = &h.c;
+        let n = c.head.len();
+        let mut ways = Ways {
+            at: vec![[NONE; 2]; n],
+            length: vec![[0; 2]; n],
+            all: Vec::new(),
+            used: vec![false; roads],
+        };
+        let push = |all: &mut Vec<u32>, from: usize, b: u32| {
+            if all.len() == from || *all.last().unwrap() != b {
+                all.push(b);
+            }
+        };
+        for v in (0..c.n).filter(|&v| l.cells.of[v] == NONE) {
+            for i in c.up(v) {
+                for k in 0..2 {
+                    if w.keep[i] & 1 << k == 0 {
+                        continue;
+                    }
+                    let from = ways.all.len();
+                    // without its first node: that belongs to the arc before
+                    let mut open = vec![(i as u32, k == 0, v as u32)];
+                    while let Some((i, up, tail)) = open.pop() {
+                        let known = ways.at[i as usize][usize::from(!up)];
+                        if known != NONE {
+                            let len = ways.length[i as usize][usize::from(!up)];
+                            for x in known..known + len {
+                                let b = ways.all[x as usize];
+                                push(&mut ways.all, from, b);
+                            }
+                            continue;
+                        }
+                        match halves(c, &w.m, tail, i, up) {
+                            Some((middle, x)) => {
+                                open.push((x[1].0, x[1].1, middle));
+                                open.push((x[0].0, x[0].1, middle));
+                            }
+                            None => {
+                                let to = h.node[if up { c.head[i as usize] } else { tail } as usize];
+                                let (block, road) = place(to);
+                                push(&mut ways.all, from, block);
+                                ways.used[road as usize] = true;
+                            }
+                        }
+                    }
+                    ways.at[i][k] = from as u32;
+                    ways.length[i][k] = (ways.all.len() - from) as u32;
+                }
+            }
+        }
+        ways
+    }
+
+    pub fn report(&self, h: &Hierarchy, l: &Layout) {
+        let mut lists = [Vec::new(), Vec::new()];
+        let mut stored = 0;
+        let mut distinct = std::collections::HashSet::new();
+        let mut distinct_bytes = 0;
+        for nodes in &l.blocks.nodes {
+            let mut bytes = Vec::new();
+            for &v in nodes {
+                for i in h.c.up(v as usize) {
+                    for k in 0..2 {
+                        if self.at[i][k] == NONE {
+                            continue;
+                        }
+                        let a = self.at[i][k] as usize;
+                        let list = &self.all[a..a + self.length[i][k] as usize];
+                        lists[0].push(list.len() as f64);
+                        let from = bytes.len();
+                        put_varint(&mut bytes, list.len() as u32);
+                        let mut last = list.first().copied().unwrap_or(0) as i32;
+                        put_varint(&mut bytes, last as u32);
+                        for &b in list.iter().skip(1) {
+                            put_varint(&mut bytes, zigzag(b as i32 - last));
+                            last = b as i32;
+                        }
+                        if distinct.insert(list) {
+                            distinct_bytes += bytes.len() - from;
+                        }
+                    }
+                }
+            }
+            let z = deflate(&bytes).len();
+            stored += z;
+            lists[1].push(z as f64 / 1024.0);
+        }
+        let (a, z) = (pct(&lists[0]), pct(&lists[1]));
+        println!(
+            "blocks behind {} shortcuts: {:.0} / {:.0} / {:.0} each, all lists {:.1} MB deflated ({:.0} / {:.0} KB per search block); {} distinct lists, {:.1} MB raw",
+            lists[0].len(), a.0, a.1, a.2, stored as f64 / 1e6, z.0, z.2, distinct.len(), distinct_bytes as f64 / 1e6
+        );
+    }
+}
