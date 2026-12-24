@@ -77,6 +77,8 @@ pub struct Net {
     /// chain and place in it, per stop
     pub calls: Vec<(u32, u32)>,
     pub call_first: Vec<u32>,
+    /// least minutes from each of `places` to the next one of its chain
+    pub hops: Vec<i16>,
 }
 
 /// The times of a chain's trips at one of its stops.
@@ -178,7 +180,38 @@ impl Net {
             }
         }
         (net.walk_first, net.walks) = by_stop(n, &walks);
+        net.hops = net.chains.iter().flat_map(|c| net.shortest(c)).collect();
         net
+    }
+
+    fn shortest(&self, chain: &Chain) -> Vec<i16> {
+        let mut out = vec![i16::MAX; chain.len as usize];
+        let parts = chain.parts as usize;
+        let runs = self.runs[chain.runs as usize..].chunks(parts).take(chain.trips as usize);
+        let places = &self.places[chain.first as usize..(chain.first + chain.len) as usize];
+        let mut last: &[Run] = &[];
+        for run in runs {
+            // most run like the one before, only later
+            let shift = |a: &Run, b: &Run| (a.profile == b.profile).then(|| b.start as i32 - a.start as i32);
+            if last.len() == parts
+                && last
+                    .iter()
+                    .zip(run)
+                    .all(|(a, b)| shift(a, b).is_some() && shift(a, b) == shift(&last[0], &run[0]))
+            {
+                continue;
+            }
+            last = run;
+            let time = |c: &Place| {
+                let (a, d) = self.profiles[run[c.part as usize].profile as usize + c.column as usize];
+                let start = run[c.part as usize].start;
+                (start.saturating_add(a), start.saturating_add(d))
+            };
+            for (hop, pair) in out.iter_mut().zip(places.windows(2)) {
+                *hop = (*hop).min(time(&pair[1]).0.saturating_sub(time(&pair[0]).1).max(0));
+            }
+        }
+        out
     }
 }
 
@@ -444,7 +477,7 @@ fn short(minutes: i32) -> i16 {
 }
 
 /// Sorts pairs by their stop: where each stop's items start, and the items.
-fn by_stop<T: Copy>(n: usize, items: &[(u32, T)]) -> (Vec<u32>, Vec<T>) {
+pub fn by_stop<T: Copy>(n: usize, items: &[(u32, T)]) -> (Vec<u32>, Vec<T>) {
     let mut first = vec![0u32; n + 1];
     items.iter().for_each(|(s, _)| first[*s as usize + 1] += 1);
     (0..n).for_each(|i| first[i + 1] += first[i]);

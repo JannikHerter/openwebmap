@@ -122,7 +122,7 @@ fn main() {
         }
         println!(
             "{}",
-            json!({"journeys": journeys, "searched": [answer.searched.0, answer.searched.1],
+            json!({"journeys": journeys, "work": [answer.work.departures, answer.work.chains, answer.work.stops], "searched": [answer.searched.0, answer.searched.1],
                 "bytes": traffic.bytes, "roundTrips": traffic.round_trips, "requests": traffic.requests, "details": more,
                 "release": answer.release, "news": answer.news})
         );

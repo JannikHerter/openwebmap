@@ -207,10 +207,14 @@ impl Timetable {
 
     pub fn stops(&self, store: &Store, numbers: &[u32]) -> Result<Vec<Stop>, Halt> {
         store.prefetch(&self.data, STOP_BLOCKS, numbers.iter().map(|n| (n / STOPS) as u64));
+        // neighbours are in one block
+        let mut last = (u32::MAX, Vec::new());
         let one = |n: &u32| {
-            let block = store.block(&self.data, STOP_BLOCKS, (n / STOPS) as u64)?.ok_or(Halt::Damaged)?;
-            let list = stops::read(&block).ok_or(Halt::Damaged)?;
-            list.get((n % STOPS) as usize).cloned().ok_or(Halt::Damaged)
+            if last.0 != n / STOPS {
+                let block = store.block(&self.data, STOP_BLOCKS, (n / STOPS) as u64)?.ok_or(Halt::Damaged)?;
+                last = (n / STOPS, stops::read(&block).ok_or(Halt::Damaged)?);
+            }
+            last.1.get((n % STOPS) as usize).cloned().ok_or(Halt::Damaged)
         };
         numbers.iter().map(one).collect()
     }
@@ -352,7 +356,7 @@ fn look(
         ends.iter().filter_map(|(s, w)| Some((net.stop(*s)?, (*w).min(1440) as i16))).collect()
     };
     let (starts, ends) = (place(&query.from), place(&query.to));
-    let mut search = Search::new(&net);
+    let mut search = Search::new(&net, &ends);
     let mut found: Vec<Found> = Vec::new();
     let span = horizon as i16;
     // departures to look at: an hour, then the two after it …
@@ -367,7 +371,7 @@ fn look(
     while done < last && found.len() < query.count {
         // nothing in the last hours: perhaps nothing comes any more
         let first = if matches!(query.when, When::After(_)) { done } else { 0 };
-        if empty && !search.reaches(&starts, &ends, first, span) {
+        if empty && !search.reaches(&starts, first, span) {
             done = last;
             break;
         }
@@ -376,7 +380,7 @@ fn look(
             When::After(_) => (done, next - 1),
             _ => (last - next, last - done - 1),
         };
-        let new = search.run(&starts, &ends, a, b, span);
+        let new = search.run(&starts, a, b, span);
         empty = new.is_empty();
         found.extend(new);
         found = best(found);
@@ -392,7 +396,7 @@ fn look(
     let whole = !matches!(query.when, When::After(_))
         || left >= DAY
         || left >= longest.saturating_add(longest / 2)
-            && (left >= DAY / 6 * 5 || search.reaches(&starts, &ends, done, span));
+            && (left >= DAY / 6 * 5 || search.reaches(&starts, done, span));
     let journeys = found.iter().map(|f| journey(&net, f)).collect();
     (Answer { journeys, searched, work: search.work, ..Default::default() }, whole)
 }

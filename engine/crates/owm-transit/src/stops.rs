@@ -70,7 +70,11 @@ pub fn read(bytes: &[u8]) -> Option<Vec<Stop>> {
         let same = r.count()?;
         let more = r.count()?;
         let more = std::str::from_utf8(r.take(more)?).ok()?;
-        last.name = format!("{}{more}", last.name.get(..same)?);
+        if !last.name.is_char_boundary(same) {
+            return None;
+        }
+        last.name.truncate(same);
+        last.name.push_str(more);
         if last.name.len() > NAME {
             return None;
         }
