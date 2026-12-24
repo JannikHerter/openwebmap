@@ -168,8 +168,12 @@ def bufr_stations(body):
     at = 0
     while (at := body.find(b"BUFR", at)) >= 0:
         size = int.from_bytes(body[at + 4 : at + 7], "big")
-        message = ec.codes_new_from_message(body[at : at + size])
+        report = body[at : at + size]
         at += max(size, 4)
+        if len(report) < size or not report.endswith(b"7777"):
+            log("a cut-off german report")  # eccodes can crash on one
+            continue
+        message = ec.codes_new_from_message(report)
         try:
             ec.codes_set(message, "unpack", 1)
             for n in range(1, ec.codes_get(message, "numberOfSubsets") + 1):
@@ -306,8 +310,12 @@ def grid_size(folder, model):
 
 
 def nearest_cells(web, folder, model, run, wanted):
-    """The model's cell of each point. The grid doesn't change, so its centres are kept."""
+    """The model's cell of each point. The grid hardly ever changes, so its centres are kept."""
     path = folder / f"grid-{model}.npz"
+    first = grib_values(web.get(DWD, f"{NWP}{model}/p/T_2M/r/{quote(run)}/s/PT000H00M.grib2")[0])
+    if path.exists() and grid_size(folder, model) != len(first):
+        path.unlink()
+        grid_size.cache_clear()
     if not path.exists():
         base = f"{NWP}{model}/p/"
         grid = {}
@@ -322,14 +330,17 @@ def nearest_cells(web, folder, model, run, wanted):
         np.savez_compressed(path.with_suffix(".tmp.npz"), **grid)
         path.with_suffix(".tmp.npz").rename(path)
     grid = np.load(path)
-    lat, lon = grid["CLAT"], grid["CLON"]
+    lat, lon, height = grid["CLAT"], grid["CLON"], grid["HSURF"]
+    order = np.argsort(lat)
+    from_south = lat[order]
     chosen = []
     for name, p_lat, p_lon in wanted:
-        away = (lat - p_lat) ** 2 + ((lon - p_lon) * np.cos(np.radians(p_lat))) ** 2
-        cell = int(np.nanargmin(away))
-        if away[cell] < 0.1**2:
+        band = order[slice(*np.searchsorted(from_south, [p_lat - 0.1, p_lat + 0.1]))]
+        away = (lat[band] - p_lat) ** 2 + ((lon[band] - p_lon) * np.cos(np.radians(p_lat))) ** 2
+        if len(band) and away.min() < 0.1**2:
+            cell = int(band[np.argmin(away)])
             chosen.append([name, p_lat, p_lon, cell, round(float(lat[cell]), 4), round(float(lon[cell]), 4),
-                           round(float(grid["HSURF"][cell]), 1)])
+                           round(float(height[cell]), 1)])
     return chosen
 
 
@@ -371,13 +382,7 @@ def record_forecasts(web, store, points, state, deadline):
                         continue
                     values = grib_values(body)
                     if len(values) != grid_size(store.folder, model):
-                        # Start this run again with the new grid's cells.
-                        (store.folder / f"grid-{model}.npz").unlink()
-                        grid_size.cache_clear()
-                        with db:
-                            db.execute("delete from field where model=? and run=?", (model, run))
-                            db.execute("delete from points where model=? and run=?", (model, run))
-                        raise IOError(f"{model} has another grid now")
+                        raise IOError(f"{model} {run} {name} has another grid than its cells were chosen from")
                     values = values[cells].astype("<f4")
                     published = parsedate_to_datetime(modified).strftime("%Y-%m-%dT%H:%M:%SZ") if modified else ""
                     with db:
