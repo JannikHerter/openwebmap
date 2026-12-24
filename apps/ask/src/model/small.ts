@@ -74,7 +74,7 @@ export function withoutNulls(value: unknown): unknown {
 /** A query in the form of a schema: its fields in that order, null for the missing ones. */
 function filled(value: unknown, schema: unknown): unknown {
   const s = schema as Json & { properties?: Json; anyOf?: unknown[]; items?: unknown };
-  if (value === undefined) return null;
+  if (value === undefined) return s.type === "array" ? [] : null;
   if (s.anyOf === WHERE.anyOf) {
     const { kind } = value as { kind: string };
     const one = WHERE.anyOf.find((f) => (f.properties.kind as { enum: string[] }).enum[0] === kind);

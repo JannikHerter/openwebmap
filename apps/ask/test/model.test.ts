@@ -7,7 +7,7 @@ import { RateLimiter } from "@openwebmap/shared/limits";
 import { describe, expect, it } from "vitest";
 import { Budget } from "../src/model/budget.ts";
 import { Claude, costOf, type Messages, MODELS } from "../src/model/claude.ts";
-import { SCHEMA, SYSTEM } from "../src/model/prompt.ts";
+import { EXAMPLES, SCHEMA, SYSTEM } from "../src/model/prompt.ts";
 import { Reader } from "../src/model/reader.ts";
 import { redact, restore } from "../src/model/redact.ts";
 import { readAnswerRequest, readQuery } from "../src/query.ts";
@@ -78,6 +78,19 @@ describe("what the model doesn't get to see", () => {
       "bij Keizersgracht 100",
     ])
       expect(redact(q).text, q).toMatch(/\[address 1\]/);
+  });
+
+  it("takes out a point on the map, however it is written", () => {
+    for (const point of [
+      ...["48.3984, 9.9916", "48,3984 9,9916", "48.3984;-9.9916", "52.5200N 13.4050E"],
+      ...["48°23'54\"N 9°59'30\"E", "N 48° 23.904' E 9° 59.496'", "48° N, 9° E"],
+    ]) {
+      const { text, taken } = redact(`halal ${point}`);
+      expect(text, point).not.toMatch(/\d{2}|°/);
+      expect(restore(text, taken), point).toBe(`halal ${point}`);
+    }
+    for (const q of ["Pool über 25° warm", "unter 15,50 € um 20.30", "Tisch für 12, 3 Kinder"])
+      expect(redact(q).text).toBe(q);
   });
 
   it("puts back a link with a dollar in it as it was", () => {
@@ -165,6 +178,49 @@ function recorded(answer: () => Anthropic.Message | Promise<Anthropic.Message>) 
   };
   return { sent, claude: new Claude({ model: "claude-haiku-5-5", messages }) };
 }
+
+describe("the form of the reply", () => {
+  interface Form {
+    type: string;
+    properties?: Record<string, Form>;
+    required?: string[];
+    items?: Form;
+  }
+  const formsIn = (form: Form): Form[] => [
+    form,
+    ...[...Object.values(form.properties ?? {}), ...(form.items ? [form.items] : [])].flatMap(
+      formsIn,
+    ),
+  ];
+  const objects = formsIn(SCHEMA as Form).filter((f) => f.properties);
+
+  it("has no more optional fields than the API takes, and all of them last", () => {
+    const optional = objects.map(
+      ({ properties, required }) => Object.keys(properties ?? {}).slice(required?.length).length,
+    );
+    expect(optional.reduce((a, b) => a + b)).toBeLessThanOrEqual(24);
+    for (const { properties, required = [] } of objects)
+      expect(Object.keys(properties ?? {}).slice(0, required.length)).toEqual(required);
+  });
+
+  it("is the form of the prompt's examples, which are the queries they stand for", () => {
+    const check = (value: unknown, form: Form): void => {
+      if (Array.isArray(value)) for (const v of value) check(v, form.items as Form);
+      if (!form.properties) return;
+      const keys = Object.keys(value as object);
+      expect(keys).toEqual(Object.keys(form.properties).filter((key) => keys.includes(key)));
+      expect(keys).toEqual(expect.arrayContaining(form.required ?? []));
+      for (const key of keys)
+        check((value as Record<string, unknown>)[key], form.properties[key] as Form);
+    };
+    for (const [question, query] of EXAMPLES) {
+      const [, shown = ""] = SYSTEM.split(`${JSON.stringify(question)}\n`);
+      const json = JSON.parse(shown.split("\n")[0] as string);
+      check(json, SCHEMA as Form);
+      if (query.stops.length) expect(readQuery(json), question).toEqual(query);
+    }
+  });
+});
 
 describe("asking Claude", () => {
   it("sends the question, the fixed instructions, and nothing else", async () => {

@@ -29,8 +29,10 @@ Options looked at:
 - **A Claude model only for what is left**, behind an interface (`QuestionModel`) that a small model of our own could
   take over. It returns the same query, checked again by our code. It never sees a place, a position or a
   website, and nothing it writes is shown as a fact.
-  - *Only with a yes*, asked for when it is needed the first time. Addresses with a house number, phone numbers, e-mail
-    addresses and links stay here: the model gets "[address 1]". "My mother" is found on the device.
+  - *Only with a yes*, asked for when it is needed the first time. Addresses with a house number, coordinates, phone numbers,
+    e-mail addresses and links stay here: the model gets "[address 1]". "My mother" is found on the device.
+  - *The reply's form has 24 optional fields at most, and they come last* (`model/prompt.ts`): Claude 5.5 and earlier refuse
+    more, and can skip an optional field that stands before a required one. Not tried with a real request yet.
   - *A hard limit per day* (`model/budget.ts`): the most a request can cost is booked before it is sent, and
     the sum survives a restart. A share per visitor on top. When it is used up, the word lists go on alone.
   - No key, no model: `ANTHROPIC_API_KEY` is only on the server.
@@ -61,7 +63,10 @@ Options looked at:
 - **A price keeps its money.** "Under €15" is only held against prices in euros: nobody converts a Czech ticket.
 - **What "not", "or" and "ideally" are about is read strictly.** "Not Aldi or Rewe" means neither, "ideally" ends at the
   comma, and where a sentence can mean two things ("no music and dogs") the words are handed back. The same goes for two
-  sorts of food in one wish ("an Italian or a burger", "dinner and a bar"). "And then the cinema" adds a stop.
+  sorts of food in one wish ("an Italian or a burger", "dinner and a bar"), and for two dishes ("schnitzel with fries"): a query
+  asks for any of its dishes, so only an "or" joins them. "And then the cinema" adds a stop, and a bar "after the cinema at
+  eight" has to be open an hour later at least. A word that only looks like ours without its dots is another word: "Küchen"
+  (kitchens) aren't "Kuchen" (cake).
 - **Facts come from the places' own websites**, read slowly and with every "no" respected, by rules that keep the
   sentence they read ([website-facts.md](../data-sources/website-facts.md)).
 - **Off by default.** The service has a compose profile of its own (`ask`). Without it the app shows no sign of it.

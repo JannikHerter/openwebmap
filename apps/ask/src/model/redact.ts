@@ -14,6 +14,11 @@ const cased = (words: string) =>
 const STREET = `(?:(?:${cased("straße|strasse|weg|platz|gasse|allee|ring|damm|ufer|steig|straat|laan|plein|kade|gracht|dreef|singel")})|(?:${cased("str")})\\.?)`;
 const NUMBER = "\\d{1,4}\\s?[a-zA-Z]?(?:\\s?[-/]\\s?\\d{1,4}\\s?[a-zA-Z]?)?";
 const PATTERNS: Array<[what: string, re: RegExp]> = [
+  // "48.3984, 9.9916", "N 48° 23.904' E 9° 59.496'": a point on the map is where somebody is
+  [
+    "point",
+    /(?<![\d.,])[-+]?\d{1,3}[.,]\d{3,}\s*°?\s*[NSEWO]?\s*[,;/ ]\s*[-+]?\d{1,3}[.,]\d{3,}(?:\s*°)?(?:\s*[NSEWO](?!\p{L}))?|(?:(?<!\p{L})[NSEWO]\s*)?\d{1,3}\s*°\s*(?:\d[\d.,'’′"”″]*(?:\s+\d[\d.,'’′"”″]*)*(?:\s*[NSEWO](?!\p{L}))?|[NSEWO](?!\p{L}))/giu,
+  ],
   ["link", /\bhttps?:\/\/\S+|\bwww\.\S+/giu],
   ["mail", /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.\p{L}{2,}/giu],
   // "Hauptstr. 12a", "Lange Straße 3", "Keizersgracht 100"

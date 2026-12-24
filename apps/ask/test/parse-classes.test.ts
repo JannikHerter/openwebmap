@@ -268,3 +268,97 @@ it("takes the shop next door for no name of the place", () => {
     }
   expect(parseRules("Aldi in der Nähe", undefined, brands).query?.stops[0]?.name).toBe("Aldi");
 });
+
+it("eats somewhere to eat, whatever is beside it", () => {
+  const foods = [
+    ...["Frühstück", "Brunch", "vegan", "glutenfrei", "Kuchen", "Pizza", "Döner", "Italiener"],
+    ...["Mittagstisch", "vegan essen", "breakfast", "cake", "sushi", "ontbijt", "petit déjeuner"],
+  ];
+  const besides: Array<[words: string, find: string]> = [
+    ...["am See", "an einem See", "neben einem See", "by the lake", "near a lake"].map(
+      (w): [string, string] => [w, "water=lake"],
+    ),
+    ...["mit Spielplatz", "neben einem Spielplatz", "near a playground", "bij een speeltuin"].map(
+      (w): [string, string] => [w, "leisure=playground"],
+    ),
+    ...["near a park", "neben dem Park", "près d'un parc"].map((w): [string, string] => [
+      w,
+      "leisure=park",
+    ]),
+  ];
+  let both = 0;
+  for (const food of foods)
+    for (const [beside, find] of besides)
+      for (const question of [`${food} ${beside}`, `${beside} ${food}`]) {
+        const stop = sure(question);
+        if (!stop) continue;
+        expect(stop.find, question).toContain("amenity=restaurant");
+        expect(stop.nearby, question).toMatchObject([{ find: [find] }]);
+        both++;
+      }
+  expect(both).toBeGreaterThan(foods.length * besides.length);
+  // (a lake has no breakfast, and a museum may be a second wish)
+  for (const question of [
+    ...["See mit Frühstück", "Spielplatz mit Kuchen", "vegan im Park", "playground with brunch"],
+    ...["Frühstück, Museum", "Frühstück und Museum", "Pizza mit Eis", "vegan und ein Kino"],
+  ])
+    expect(sure(question), question).toBeUndefined();
+  for (const question of ["Kuchen im Museum", "Hotel mit Frühstück", "veganer Supermarkt"])
+    expect(sure(question)?.traits, question).toHaveLength(1);
+});
+
+it("asks for any of the dishes only where the question says or", () => {
+  const dishes = ["Schnitzel", "Pommes", "Pizza", "Salat", "Burger", "Maultaschen", "Suppe"];
+  for (const one of dishes)
+    for (const other of dishes) {
+      if (one === other) continue;
+      for (const join of [" mit ", " und ", " & ", " + ", ", ", " mit einem ", " with ", " and "])
+        expect(sure(`${one}${join}${other}`), `${one}${join}${other}`).toBeUndefined();
+      for (const join of [" oder ", "/", " or ", " oder eine "])
+        expect(sure(`${one}${join}${other}`)?.dish, `${one}${join}${other}`).toEqual(
+          expect.arrayContaining([one, other]),
+        );
+      const list = `Falafel, ${one} oder ${other}`;
+      expect(sure(list)?.dish, list).toEqual(expect.arrayContaining(["Falafel", one, other]));
+      // two words in a row are one dish, and not either of them
+      expect(sure(`${one} ${other}`)?.dish, `${one} ${other}`).toContain(`${one} ${other}`);
+      expect(sure(`${one} ${other}`)?.dish, `${one} ${other}`).not.toContain(one);
+      expect(sure(`mit ${other}`, one), `${one} > mit ${other}`).toBeUndefined();
+    }
+});
+
+it("takes no word for one that is only spelled like it without its dots", () => {
+  for (const word of ["Küchen", "Kuechen", "Bürger", "Buerger", "Bär", "thé", "Pärk"])
+    for (const question of [word, `${word} in Ulm`, `Wo gibt es ${word}`, `Restaurant mit ${word}`])
+      expect(sure(question), question).toBeUndefined();
+  for (const word of ["Kuchen", "Burger", "Baeckerei", "Bäckerei", "Backerei", "Döner", "Doener"])
+    for (const question of [word, `${word} in Ulm`, `Wo gibt es ${word}`])
+      expect(sure(question), question).toBeDefined();
+  expect(sure("warme Küche in Ulm")?.time?.kitchen).toBe(true);
+});
+
+it("looks for no place called winter", () => {
+  for (const when of [
+    ...["im Winter", "im Sommer", "im Herbst", "in den Ferien", "in den Sommerferien", "im Urlaub"],
+    ...["an Weihnachten", "im Januar", "im Schnee", "in der Mittagspause", "in der Stadt"],
+    ...["in winter", "in the summer", "in the snow", "in the city", "in de zomer", "en hiver"],
+  ]) {
+    const { query, left } = parseRules(`Museum ${when}`, undefined, lexicon);
+    expect(query?.where, when).toEqual({ kind: "map" });
+    expect(left, when).not.toEqual([]);
+  }
+});
+
+it("adds a wish after a then that names nowhere to go", () => {
+  for (const then of ["dann", "und dann", "und dann noch"])
+    for (const [wish, id] of [
+      ["mit Terrasse", "outdoorSeating"],
+      ["vegan", "vegan"],
+      ["mit WLAN", "wifi"],
+    ]) {
+      const previous = parseRules("Restaurant", undefined, lexicon).query;
+      const { query, left } = parseRules(`${then} ${wish}`, previous, lexicon);
+      expect(left, `${then} ${wish}`).toEqual([]);
+      expect(query?.stops, `${then} ${wish}`).toMatchObject([{ traits: [{ id }] }]);
+    }
+});

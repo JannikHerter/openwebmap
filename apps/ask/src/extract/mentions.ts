@@ -87,8 +87,11 @@ export function mentions(docs: Doc[], known: ReadonlySet<string>): Map<string, S
       for (const m of s.matchAll(/\p{L}+/gu)) {
         const w = fold(m[0]);
         if (!known.has(w) || !known.has(umlaut(m[0]) ?? w) || out.has(w)) continue;
-        no ??= NEGATED.test(s);
+        // ("Was ist Ihre Lieblingspizza?" says nothing about the menu)
+        no ??= NEGATED.test(s) || /\?\P{L}*$/u.test(s);
         if (no) break;
+        // "Ruff's Burger" is a name, and may be another business's
+        if (/\p{Lu}\p{L}*['’`´]s\s+$/u.test(s.slice(0, m.index))) continue;
         out.set(w, {
           url: doc.url,
           quote: shown(doc, quote(s, m.index, m.index + m[0].length)),

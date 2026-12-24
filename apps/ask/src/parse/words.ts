@@ -513,11 +513,11 @@ export const STOP =
   "|goedemiddag|goedemorgen|goedenavond|aub|alsjeblieft|graag een|svp|s il vous plaît|bonsoir|good morning|good afternoon|urgently" +
   "|krieg|krieg ich|bekommen|bekomm|wär|wäre|wären|darf|dürfen|machen|mach|kannst|ins|erst|erstmal|zuerst|gutem|schönem|schönen|sich|sie|er|ihr|unser|unsere|unserem|unseren|zusammen|zu zweit|sitzen|frisch|kaufen|holen|besuchen|hallo|hi|danke|nem|ner|nen|ne|n|s|gut unterhalten|unterhalten" +
   "|m|re|ve|t|too|one|ones|anywhere|anything|something|this|these|if|when|grab|sit|take|visit|our|your|first|so|just a cup of|cup of|or less|see|hello|thanks|fresh" +
-  "|ergens|iemand|mag|mogen|kunnen|onze|vers|verse|eerst|bezoeken|hallo" +
+  "|één|ergens|iemand|mag|mogen|kunnen|onze|vers|verse|eerst|bezoeken|hallo" +
   "|voudrait|voudrions|voir|par|aller|visiter|quelque part|frais|fraîche|notre|nos|bonjour|merci" +
   "|where|what|which|who|how|is|are|there|can|could|i|we|me|us|my|a|an|the|to|for|of|and|or|with|some|any|that|has|have|having|please|find|show|looking|look|want|need|would|like|get|good|great|nice|best|decent|place|places|spot|spots|somewhere|somebody|on|do|does|you|it|its|be|go|serves|serve|serving|offers|also|still|just|from|by|at|allowed|friendly|shop|store|option|options|buy" +
   "|waar|wat|welke|kan|kun|ik|we|wij|er|een|het|de|met|en|of|voor|van|ook|nog|mijn|zoek|zoeken|vind|goede|goed|leuke|leuk|lekker|lekkere|beste|plek|is|zijn|die|dat|te|om|aan|op|wil|graag|heeft|hebben|kopen|winkel" +
-  "|où|ou|quel|quelle|quels|quelles|est|sont|il|y|a|je|on|nous|un|une|le|la|les|l|d|du|de|des|et|avec|pour|peut|peux|puis|trouver|trouve|cherche|bon|bonne|bons|bonnes|beau|belle|meilleur|meilleure|endroit|qui|que|à|au|aux|en|mon|ma|mes|veux|voudrais|encore|aussi|ouvre|magasin|acheter";
+  "|où|là|ou|quel|quelle|quels|quelles|est|sont|il|y|a|je|on|nous|un|une|le|la|les|l|d|du|de|des|et|avec|pour|peut|peux|puis|trouver|trouve|cherche|bon|bonne|bons|bonnes|beau|belle|meilleur|meilleure|endroit|qui|que|à|au|aux|en|mon|ma|mes|veux|voudrais|encore|aussi|ouvre|magasin|acheter";
 
 /** "and with a terrace?": the start of a question that goes on from the one before. */
 export const GO_ON =

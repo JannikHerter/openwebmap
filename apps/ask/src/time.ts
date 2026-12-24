@@ -25,8 +25,14 @@ const plusDays = (day: Date, n: number) =>
 const later = (a: Date, b: Date) => (a.getTime() < b.getTime() ? b : a);
 const plusMinutes = (d: Date, n: number) => new Date(d.getTime() + n * 60_000);
 
-/** The spans a question's time can mean; open in one of them is enough. */
-export function spansOf(time: AskTime, now: Date): Span[] {
+/** Nobody is done with the stop before in less than that. */
+const STAY_MIN = 60;
+
+/**
+ * The spans a question's time can mean; open in one of them is enough. `after`: when the stop
+ * before begins ("the cinema at eight, then a bar"), for a stop that names no hour of its own.
+ */
+export function spansOf(time: AskTime, now: Date, after?: string): Span[] {
   // before five in the morning "today" is still the evening that began yesterday
   const today = plusDays(now, now.getHours() < DAY_ENDS_H ? -1 : 0);
   const days: Date[] = [];
@@ -59,8 +65,9 @@ export function spansOf(time: AskTime, now: Date): Span[] {
       return { from: plusMinutes(to, -30), to, all: true };
     }
     const from = at(day, `0${DAY_ENDS_H}:00`);
+    const before = after === undefined ? undefined : after === "now" ? now : clock(after);
     return {
-      from: later(from, now),
+      from: later(before ? plusMinutes(before, STAY_MIN) : from, now),
       to: at(plusDays(day, 1), `0${DAY_ENDS_H}:00`),
       all: false,
     };
@@ -186,14 +193,18 @@ export function openThen(
   now: Date,
   place: { lon: number; lat: number },
   holidays: Holidays,
+  after?: string,
 ): OpenThen {
-  const said = openIn(value, time, now, place, holidays);
+  const said = openIn(value, time, now, place, holidays, after);
   // 1 November is a holiday in half of Germany: where that changes the answer and nobody told us
   // the state, nobody knows
   if (holidays.state || !/PH/.test(value)) return said;
-  for (const span of spansOf(time, now)) {
+  for (const span of spansOf(time, now, after)) {
     const state = holidayState(span.from, holidays);
-    if (state && openIn(value, time, now, place, { ...holidays, state }).verdict !== said.verdict)
+    if (
+      state &&
+      openIn(value, time, now, place, { ...holidays, state }, after).verdict !== said.verdict
+    )
       return { verdict: "unknown" };
   }
   return said;
@@ -205,11 +216,12 @@ function openIn(
   now: Date,
   place: { lon: number; lat: number },
   holidays: Holidays,
+  after?: string,
 ): OpenThen {
   const oh = parse(value, place.lon, place.lat, holidays);
   if (!oh) return { verdict: "unknown" };
   let best: OpenThen = { verdict: "no" };
-  for (const span of spansOf(time, now)) {
+  for (const span of spansOf(time, now, after)) {
     // the day the span is in, for its hours and for what runs past midnight
     const day = plusDays(span.from, span.from.getHours() < DAY_ENDS_H ? -1 : 0);
     let intervals: Array<{ from: Date; to: Date; vague: boolean; openEnd: boolean }>;

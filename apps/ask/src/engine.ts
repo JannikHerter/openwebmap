@@ -34,6 +34,8 @@ import { TRAFFIC } from "./traffic-noise.ts";
 export interface Clock {
   now: Date;
   holidays: (lon: number, lat: number) => Holidays;
+  /** When the stop before begins that day: this one comes later. */
+  after?: string;
 }
 
 type Verdict = AskCheck["verdict"];
@@ -133,7 +135,14 @@ export function checkTrait(place: Known, id: TraitId, now: Date): Says {
 
 function checkOpen(place: Known, time: AskTime, clock: Clock, kitchen: boolean): Says {
   const read = (value: string, evidence: AskEvidence): Says => {
-    const then = openThen(value, time, clock.now, place, clock.holidays(place.lon, place.lat));
+    const then = openThen(
+      value,
+      time,
+      clock.now,
+      place,
+      clock.holidays(place.lon, place.lat),
+      clock.after,
+    );
     return {
       verdict: then.verdict,
       evidence,
@@ -161,6 +170,13 @@ function checkOpen(place: Known, time: AskTime, clock: Clock, kitchen: boolean):
   return { verdict: "unknown" };
 }
 
+/** When the last stop before this one that has an hour begins, on the same day. */
+function beginsBefore(stops: AskStop[], i: number): string | undefined {
+  const day = stops[i]?.time?.day;
+  const timed = stops.slice(0, i).findLast((s) => s.time?.at ?? s.time?.until)?.time;
+  return timed?.day === day ? (timed?.at ?? timed?.until) : undefined;
+}
+
 const OUTSIDE =
   /^(leisure=(playground|park|picnic_table|fitness_station|dog_park|nature_reserve|garden)|amenity=(bench|bbq|drinking_water|fountain|atm|post_box|parking|bicycle_parking)|tourism=(viewpoint|artwork|picnic_site)|historic=(memorial|monument|ruins|city_gate|citywalls))$/;
 const ALWAYS_THERE = (tags: Record<string, string>) =>
@@ -176,19 +192,28 @@ const speaks = (text: string, word: string) => {
   if (!w) return false;
   return w.length > 4 ? text.includes(w) : new RegExp(` ${w}(s|en|n|e)? `).test(text);
 };
-/** What only looks like a dish without its dots, or belongs to a town: "Bürgerstube", "Freiburger". */
+/**
+ * What only looks like a dish: without its dots ("Bürgerstube"), or because it belongs to a town
+ * or a castle ("Freiburger"). There are too many of those for a list: only a burger made of food
+ * is one.
+ */
 const LOOKALIKE =
-  /\p{L}*(bürger|küche)\p{L}*|(?<!\p{L})(frei|salz|regens|augs|würz|nürn|magde|branden|luxem|stra(ß|ss)|wolfs|olden|mar|rothen|merse|flens|lim|heidel|duis|co|quedlin|naum|lüne|siegen)burger(?!\p{L})/giu;
-const foodWords = (s: string) => words(s.replace(LOOKALIKE, " "));
-const hasDish = (d: Dish, dish: string[]) => {
-  const text = foodWords(`${d.name} ${d.text}`);
-  return dish.some((w) => speaks(text, w));
-};
+  /\p{L}*(bürger|küche)\p{L}*|(?<!\p{L})(?!(ham|cheese|käse|chicken|hähnchen|pollo|beef|rinds?|rinder|lamm|wild|hirsch|fisch|fish|lachs|bacon|chili|bbq|veggie|vegan|gemüse|halloumi|falafel|tofu|linsen|bohnen|schnitzel|maultaschen|spätzle|smash|doppel|double|mini|kinder|kids|jumbo|mega|big|haus)burgers?(?!\p{L}))\p{L}+burgers?(?!\p{L})/giu;
+/** Something else that has the dish in its name: "Pizzabrot", "Currywurst", "Mango-Curry-Dip". */
+const MADE_WITH =
+  /(?<!\p{L})(pizza|curry|burger|kebab|döner|steak|salat|suppen|nudel)(wurst|brot|brötchen|so(ß|ss)e|sauce|gewürz|teig|dressing|mayo|ketchup)\p{L}*|(?<!\p{L})curry([- ]\p{L}+)?[- ](wurst|sausage|butter|dip|dressing|so(ß|ss)e|sauce|mayo|ketchup)\p{L}*/giu;
+/** Whether a text names the dish. */
+function serves(text: string, dish: string): boolean {
+  const food = text.replace(LOOKALIKE, " ");
+  const whole = dish.replace(MADE_WITH, "") !== dish;
+  return speaks(words(whole ? food : food.replace(MADE_WITH, " ")), dish);
+}
+const hasDish = (d: Dish, dish: string[]) => dish.some((w) => serves(`${d.name} ${d.text}`, w));
 
 /** Called that, rather than served with it; not the children's portion if there is another. */
 function withDish(menu: Dish[], dish: string[]): Dish[] {
   const all = menu.filter((d) => hasDish(d, dish));
-  const named = all.filter((d) => dish.some((w) => speaks(words(d.name), w)));
+  const named = all.filter((d) => dish.some((w) => serves(d.name, w)));
   const list = named.length ? named : all;
   const grown = list.filter((d) => d.course !== "kids" && d.course !== "side");
   return grown.length ? grown : list;
@@ -200,12 +225,15 @@ function checkDish(place: Known, dish: string[], now: Date): Says {
   const found = withDish(menu, dish)[0];
   if (found) return { verdict: "yes", evidence: fromSite(found), detail: priced(found) };
   const mention = place.facts.find(
-    (f) => f.type === "mention" && dish.some((w) => speaks(foodWords(f.value), w)),
+    (f) =>
+      f.type === "mention" &&
+      // (of "Mango-Curry-Dip" the page's word alone is "curry")
+      dish.some((w) => serves(f.value, w) && (serves(f.quote, w) || !speaks(words(f.quote), w))),
   );
   if (mention) return { verdict: "yes", evidence: fromSite(mention) };
   for (const key of ["cuisine", "name", "description"]) {
     const value = place.tags[key];
-    if (value && dish.some((w) => speaks(foodWords(value), w)))
+    if (value && dish.some((w) => serves(value, w)))
       return { verdict: "yes", evidence: fromTag(place, `${key}=${value}`) };
   }
   return { verdict: "unknown" };
@@ -745,7 +773,7 @@ export class Engine {
     return out;
   }
 
-  answer(request: AskAnswerRequest, clock: Clock): AskAnswer {
+  answer(request: AskAnswerRequest, { now, holidays }: Clock): AskAnswer {
     const area = this.store.area;
     const currency = currencyAt(...request.around);
     const { query } = request;
@@ -763,6 +791,8 @@ export class Engine {
     let inside = false;
     const stops = asked.map((stop, i): AskStopAnswer => {
       const at = request.looks?.[i] ?? request;
+      const after = beginsBefore(query.stops, i);
+      const clock: Clock = { now, holidays, ...(after ? { after } : {}) };
       // (compared is the last stop, with the place that was there before)
       const last = i === asked.length - 1;
       const than = last ? { nearer: request.nearerThanM, before } : {};

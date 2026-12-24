@@ -591,6 +591,21 @@ describe("dishes a page names", () => {
     expect(found("Burger und Kuchen, Gemüsesuppe")).toEqual(["burger", "kuchen", "gemusesuppe"]);
   });
 
+  it("takes no question and no other business's name for the menu", () => {
+    const known = new Set(["pizza", "burger"]);
+    const found = (text: string) => [...mentions([doc(text)], known).keys()];
+    for (const text of [
+      "Was ist Ihre Lieblings-Pizza?",
+      "Ruff's Burger & Ciao Bella Hamburg",
+      "Joe’s Pizza in Bergedorf",
+    ])
+      expect(found(text), text).toEqual([]);
+    expect(found("Ruff's Burger ist nebenan. Bei uns gibt es Burger und Pizza")).toEqual([
+      "burger",
+      "pizza",
+    ]);
+  });
+
   it("learns dishes from menus, not what they are like", () => {
     const menu = ["Gebratene Nudeln small", "Süße Maultaschen täglich", "Weißwurst klassisch"].map(
       (name) => ({ name, course: "main" }) as Dish,

@@ -340,18 +340,27 @@ describe("answers come from stored facts only", () => {
     at("n7", { name: "Dear" }, [...plates, dish("Frühstück groß", 18, { course: "breakfast" })]);
     const eggs = [6, 7, 8].map((p) => dish(`Frühstück ${p}`, p, { course: "breakfast" }));
     at("n8", { name: "Early" }, eggs);
+    at("n9", { name: "Imbiss" }, [dish("Cheeseburger", 9)]);
+    at("n10", { name: "Weinstube" }, [
+      ...[dish("Meersburger Müller-Thurgau", 7), dish("Pizzabrot mit Käse", 9)],
+      dish("Steak mit Mango-Curry-Dip", 20),
+      dish("Currywurst", 8),
+    ]);
     const fits = (stop: Partial<AskStop>) => {
       const all = { find: ["amenity=restaurant"], traits: [], nearby: [], ...stop };
       const query = { stops: [all], where: { kind: "map" as const }, notUnderstood: [] };
       const [one] = new Engine(db).answer({ query, around: [10, 48.4] }, clock).stops;
       return one?.fits.map((p) => p.id);
     };
-    expect(fits({ dish: ["Burger"] })).toEqual(["n3"]);
+    expect(fits({ dish: ["Burger"] })).toEqual(["n3", "n9"]);
+    expect(fits({ dish: ["Pizza"] })).toEqual([]);
+    expect(fits({ dish: ["Curry"] })).toEqual([]);
+    expect(fits({ dish: ["Currywurst"] })).toEqual(["n10"]);
     expect(fits({ cuisine: ["burger"] })).toEqual(["n3"]);
     expect(fits({ cuisine: ["french"] })).toEqual(["n5"]);
     expect(fits({ cuisine: ["japanese"] })).toEqual([]);
     const price: AskPrice = { max: 10, of: "main" };
-    expect(fits({ price })).toEqual(["n7"]);
+    expect(fits({ price })).toEqual(["n7", "n10"]);
     // (whether there is breakfast is on the menu, too)
     const breakfast = fits({ price, traits: [{ id: "breakfast" }] });
     expect(breakfast).not.toContain("n7");
@@ -749,6 +758,46 @@ describe("when a question means", () => {
       1, 11, 23,
     ]);
   });
+});
+
+it("is still open after the stop before, if that has an hour", () => {
+  const evening = new Store(":memory:", true);
+  evening.setMeta("area", "[9.9,48.3,10.1,48.5]");
+  const place = (id: string, tags: Record<string, string>) =>
+    evening.add({ id, lon: 10, lat: 48.4, tags: { name: id, ...tags } }, [], []);
+  place("n1", { amenity: "cinema", opening_hours: "Mo-Su 14:00-24:00" });
+  place("n2", { amenity: "bar", opening_hours: "Mo-Su 10:00-20:00" });
+  place("n3", { amenity: "bar", opening_hours: "Mo-Su 21:00-03:00" });
+  place("n4", { amenity: "bar", opening_hours: "Mo-Su 12:00-20:30" });
+  const fits = (question: string) => {
+    const { query, left } = parseRules(question);
+    expect(left, question).toEqual([]);
+    const { stops } = new Engine(evening).answer(
+      { query: query as AskQuery, around: [10, 48.4], radiusM: 1000 },
+      clock,
+    );
+    return stops
+      .at(-1)
+      ?.fits.map((p) => p.name)
+      .sort();
+  };
+  expect(fits("Kino heute um 20 Uhr, danach eine Bar")).toEqual(["n3"]);
+  expect(fits("Kino heute Abend, danach eine Bar")).toEqual(["n3", "n4"]);
+  expect(fits("Kino heute, danach eine Bar")).toEqual(["n2", "n3", "n4"]);
+  // (another day has nothing to do with it)
+  const other: AskQuery = {
+    stops: [
+      { find: ["amenity=cinema"], traits: [], nearby: [], time: { day: "today", at: "20:00" } },
+      { find: ["amenity=bar"], traits: [], nearby: [], time: { day: "sa" } },
+    ],
+    where: { kind: "map" },
+    notUnderstood: [],
+  };
+  const { stops } = new Engine(evening).answer(
+    { query: other, around: [10, 48.4], radiusM: 1000 },
+    clock,
+  );
+  expect(stops[1]?.fits).toHaveLength(3);
 });
 
 describe("the service", () => {
