@@ -46,6 +46,7 @@ fn main() -> std::io::Result<()> {
     let mut tt = Timetable::join(feeds.collect());
     let keep: Vec<String> =
         std::env::var("KEEP").unwrap_or_default().split_whitespace().map(String::from).collect();
+    step(&format!("{} trips twice in one feed", duplicates::twice(&mut tt)));
     let twice = duplicates::merge(&mut tt, &keep);
     let longest = tt.patterns.iter().map(|p| p.stops.len()).max().unwrap_or(0);
     step(&format!("{twice} trips in two feeds; the longest one has {longest} stops"));

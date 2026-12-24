@@ -1,14 +1,53 @@
 //! The same train in the files of two countries: nigiri's rules with our patch (scripts/data/transit-motis/nigiri-merge.patch).
+//! And the same trip twice in one file, which nigiri keeps.
 
 use std::collections::HashMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
 
-use crate::model::{NONE, Part, Timetable, Trip};
+use crate::model::{NONE, Part, Pattern, Timetable, Trip};
 use crate::walks::metres;
 
 /// Minutes per ride between two stops that arrival and departure together may differ by.
 const PER_STOP: i32 = 2;
 /// Metres between the stations of two feeds that can be one station.
 const APART: f64 = 600.0;
+
+/// Takes a trip's days from it on which its feed has it twice: the same operator, line, trip number, stops and times all the way (70 a day of the
+/// Swiss PostAuto line 217). Two buses that leave together have numbers of their own, so trips without a number stay.
+pub fn twice(tt: &mut Timetable) -> usize {
+    let hash = |v: &dyn Fn(&mut DefaultHasher)| {
+        let mut h = DefaultHasher::new();
+        v(&mut h);
+        h.finish()
+    };
+    let line = |p: &Pattern| {
+        let r = &tt.routes[p.route as usize];
+        (&r.agency, &r.name, r.class, r.zone)
+    };
+    let lines: Vec<u64> =
+        tt.patterns.iter().map(|p| hash(&|h| (&p.stops, &p.flags, line(p)).hash(h))).collect();
+    let times: Vec<u64> = tt.profiles.iter().map(|p| hash(&|h| p.hash(h))).collect();
+    let number = |t: &Trip| tt.texts[t.sign as usize].split_once('\n').map_or("", |s| s.1);
+    let name = |t: &Trip| {
+        hash(&|h| (lines[t.pattern as usize], times[t.profile as usize], t.start, number(t)).hash(h))
+    };
+    let mut names: Vec<(u64, u32)> =
+        (0..).zip(&tt.trips).filter(|(_, t)| !number(t).is_empty()).map(|(i, t)| (name(t), i)).collect();
+    names.sort_unstable();
+    let mut days: Vec<u64> = tt.trips.iter().map(|t| t.days).collect();
+    let mut found = 0;
+    for same in names.chunk_by(|a, b| a.0 == b.0) {
+        let mut seen = 0;
+        for (_, i) in same {
+            let d = &mut days[*i as usize];
+            found += (*d & seen != 0) as usize;
+            *d &= !seen;
+            seen |= *d;
+        }
+    }
+    keep_days(tt, &days);
+    found
+}
 
 /// Takes the days on which a trip runs in another feed too from one of the two. `keep`: feeds that win against the others,
 /// because realtime data names their trips.
@@ -107,6 +146,12 @@ pub fn merge(tt: &mut Timetable, keep: &[String]) -> usize {
             }
         }
     }
+    keep_days(tt, &days);
+    found
+}
+
+/// Gives the trips these days. Those without any go.
+fn keep_days(tt: &mut Timetable, days: &[u64]) {
     let mut place = vec![NONE; tt.trips.len()];
     let mut kept: Vec<Trip> = Vec::with_capacity(tt.trips.len());
     for (i, t) in tt.trips.iter().enumerate().filter(|(i, _)| days[*i] != 0) {
@@ -116,13 +161,12 @@ pub fn merge(tt: &mut Timetable, keep: &[String]) -> usize {
     tt.trips = kept;
     let parts = tt.parts.iter().map(|p| Part { trip: place[p.trip as usize], ..*p });
     tt.parts = parts.filter(|p| p.trip != NONE).collect();
-    found
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{Pattern, Route, Stop};
+    use crate::model::{Route, Stop};
 
     /// One train per feed between the same two stations, 100 m apart in the two files.
     fn two(minute: i32, days: [u64; 2], flags: [[u8; 2]; 2]) -> Timetable {
@@ -154,6 +198,24 @@ mod tests {
     fn left(mut tt: Timetable, keep: &[&str]) -> Vec<(u32, u64)> {
         merge(&mut tt, &keep.iter().map(|k| k.to_string()).collect::<Vec<_>>());
         tt.trips.iter().map(|t| (t.id, t.days)).collect()
+    }
+
+    #[test]
+    fn a_trip_that_is_twice_in_a_feed_stays_once() {
+        let days = |numbers: [&str; 3], starts: [i32; 3]| {
+            let mut tt = two(0, [0, 0], [[3, 3], [3, 3]]);
+            let one = tt.trips[0].clone();
+            tt.texts = numbers.iter().map(|n| format!("Muri{n}")).collect();
+            let trip = |i: usize, days| Trip { sign: i as u32, start: starts[i], days, ..one.clone() };
+            tt.trips = vec![trip(0, 0b011), trip(1, 0b110), trip(2, 0b100)];
+            twice(&mut tt);
+            tt.trips.iter().map(|t| t.days).collect::<Vec<_>>()
+        };
+        assert_eq!(days(["\n21", "\n21", "\n21"], [600; 3]), [0b011, 0b100]);
+        // two buses, another time, no number
+        assert_eq!(days(["\n21", "\n22", "\n23"], [600; 3]), [0b011, 0b110, 0b100]);
+        assert_eq!(days(["\n21", "\n21", "\n21"], [600, 601, 602]), [0b011, 0b110, 0b100]);
+        assert_eq!(days(["", "", ""], [600; 3]), [0b011, 0b110, 0b100]);
     }
 
     #[test]
