@@ -429,23 +429,26 @@ export class Router {
   /** The roads under a line, in pieces where it breaks. */
   // biome-ignore lint/suspicious/noExplicitAny: Valhalla's request
   private under(body: any): Step[][] {
+    const mode = modeOf(body.costing);
+    const cost = this.costs(body, mode);
     const line: Spot[] = (
       body.encoded_polyline
         ? decodePolyline(body.encoded_polyline, 6)
         : body.shape.map((p: { lon: number; lat: number }): Position => [p.lon, p.lat])
     ).map(spotOf);
-    const mode = modeOf(body.costing);
     if (body.shape_match !== "map_snap") {
       const exact = this.pieces(line, 6, mode, Number.POSITIVE_INFINITY);
       const total = line.slice(1).reduce((sum, p, i) => sum + metres(line[i] as Spot, p), 0);
       const found = (exact[0] ?? []).reduce((sum, s) => sum + s.lengthM, 0);
-      if (exact.length === 1 && Math.abs(found - total) <= Math.max(5, total * 0.01)) return exact;
+      // it may run over a road that is closed now, but not begin or end on one
+      const ends = [exact[0]?.[0], exact[0]?.at(-1)].every((s) => s && cost(s.edge, 0));
+      if (exact.length === 1 && ends && Math.abs(found - total) <= Math.max(5, total * 0.01))
+        return exact;
       if (body.shape_match === "edge_walk")
         throw new Refusal(443, "Exact route match algorithm failed to find path");
     }
     const { search_radius = 40, breakage_distance = 2000 } = body.trace_options ?? {};
-    // an exact line may run over a road that is closed now, a snapped one breaks there
-    const cost = this.costs(body, mode);
+    // a snapped line breaks where a road is closed
     const open = this.pieces(line, search_radius, mode, breakage_distance).flatMap((steps) => {
       const parts: Step[][] = [[]];
       for (const s of steps)
