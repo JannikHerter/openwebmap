@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, HashMap};
 use std::fs::File;
-use std::io::{self, BufReader};
+use std::io::{self, BufRead, BufReader};
 use std::path::Path;
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -11,12 +11,13 @@ use address_lab::osm;
 use address_lab::row::{self, FIELDS, Row, Sort};
 use owm_address::Evidence;
 use owm_address::answer::Rules;
-use owm_address::thing::{Id, Thing};
+use owm_address::thing::{Id, Thing, uses};
 
 const USAGE: &str = "address-lab: addresses for an OSM extract, and how good they are
 
   score <register.tsv> <dump.jsonl>            Photon's dump against a register
   compare <register.tsv> <store> <country> <dump.jsonl>   our rules and the dump on the same objects
+  roads <store>                                which kinds of road houses name as their street
   misses <register.tsv> <store> <country> <dump.jsonl> <field> <sort>
                                                where we are wrong (never from the held-back third)";
 
@@ -25,6 +26,7 @@ fn main() -> ExitCode {
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let result = match args[..] {
         ["score", register, dump] => score(register, dump),
+        ["roads", store] => roads(store),
         ["compare", register, store, country, dump] => compare(register, store, country, dump, None),
         ["misses", register, store, country, dump, field, sort] => {
             compare(register, store, country, dump, Some((field, sort)))
@@ -43,8 +45,12 @@ fn main() -> ExitCode {
     }
 }
 
-fn open(path: &str) -> io::Result<BufReader<File>> {
-    Ok(BufReader::with_capacity(1 << 20, File::open(path)?))
+/// A file, or what is piped in ("-"): the dumps are packed with zstd.
+fn open(path: &str) -> io::Result<Box<dyn BufRead>> {
+    Ok(match path {
+        "-" => Box::new(BufReader::with_capacity(1 << 20, io::stdin())),
+        path => Box::new(BufReader::with_capacity(1 << 20, File::open(path)?)),
+    })
 }
 
 fn score(register: &str, dump: &str) -> io::Result<()> {
@@ -75,6 +81,14 @@ fn print(table: &Table) {
     }
 }
 
+fn roads(store: &str) -> io::Result<()> {
+    let (things, groups) = osm::read(Path::new(store), |_, t| uses(t).any())?;
+    for (kind, (right, all)) in Evidence::new(&things, &groups).road_kinds() {
+        println!("{kind:16} {:6.1} % of {all:7}", 100.0 * right as f64 / all as f64);
+    }
+    Ok(())
+}
+
 /// A row in one line, for reading.
 fn line(row: &Row) -> String {
     let mut out = format!("pc={}", row.postcode.as_deref().unwrap_or(""));
@@ -101,7 +115,7 @@ fn compare(register: &str, store: &str, country: &str, dump: &str, show: Option<
         }
     })?;
     eprintln!("{} rows to judge, {:.1} s", rows.len(), start.elapsed().as_secs_f64());
-    let (things, groups) = osm::read(Path::new(store), |_| true)?;
+    let (things, groups) = osm::read(Path::new(store), |id, t| uses(t).any() || rows.contains_key(&id))?;
     let evidence = Evidence::new(&things, &groups);
     eprintln!("evidence, {:.1} s", start.elapsed().as_secs_f64());
     let by_id: HashMap<Id, &Thing> = things.iter().map(|t| (t.id, t)).collect();
@@ -152,7 +166,7 @@ fn compare(register: &str, store: &str, country: &str, dump: &str, show: Option<
                     line(&ours),
                     line(theirs),
                     t.street.join("|"),
-                    t.number,
+                    t.numbers.join("/"),
                     t.postcode,
                     t.place.join("|"),
                     t.municipality.join("|")

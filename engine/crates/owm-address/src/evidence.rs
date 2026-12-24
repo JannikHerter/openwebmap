@@ -339,11 +339,20 @@ impl Evidence {
         around
     }
 
-    /// The witnesses within `metres`, nearest first. One whose outline has `p` in it is at distance 0.
-    pub fn witnesses_near(&self, p: Spot, metres: f64) -> Vec<(f64, &Witness)> {
-        let reach = units(p, metres);
+    /// The witnesses within `metres`, nearest first: to their outline if they have one, and for what is inside of it
+    /// a `share` of the distance to the centre (a small house is sure to be the address, a shopping centre isn't).
+    pub fn witnesses_near(&self, p: Spot, metres: f64, share: f64) -> Vec<(f64, &Witness)> {
+        let (reach, close) = (units(p, metres), units(p, 200.0).powi(2));
         self.nearest(self.witness_grid.near(p, reach).into_iter().map(|n| &self.witnesses[n as usize]), reach, |w| {
-            if w.bounds.has(p) && inside(&w.rings, p) { 0.0 } else { distance2(p, w.at) }
+            let centre = distance2(p, w.at);
+            // (outlines only matter close by)
+            if w.rings.is_empty() || centre > close {
+                centre
+            } else if w.bounds.has(p) && inside(&w.rings, p) {
+                centre * share * share
+            } else {
+                w.rings.iter().map(|r| line_distance2(p, r)).fold(centre, f64::min)
+            }
         })
     }
 
@@ -375,6 +384,28 @@ impl Evidence {
             n.0 = n.0.sqrt();
         }
         near
+    }
+
+    /// How often the nearest road of a kind is the street that a house beside it names: (right, all) per value of
+    /// `highway`. Shows which kinds of road give addresses.
+    pub fn road_kinds(&self) -> std::collections::BTreeMap<&str, (u64, u64)> {
+        let mut kinds = std::collections::BTreeMap::new();
+        for w in self.witnesses.iter().step_by(1 + self.witnesses.len() / 200_000) {
+            let Some(street) = w.street_key else { continue };
+            let near = self.roads_near(w.at, 60.0);
+            // the nearest one of each kind
+            let mut seen = Vec::new();
+            for (_, r) in &near {
+                if seen.contains(&r.class) {
+                    continue;
+                }
+                seen.push(r.class);
+                let k = kinds.entry(self.words.text(r.class)).or_insert((0, 0));
+                k.1 += 1;
+                k.0 += u64::from(r.keys.contains(&street));
+            }
+        }
+        kinds
     }
 
     /// The country a point is in, by its border.

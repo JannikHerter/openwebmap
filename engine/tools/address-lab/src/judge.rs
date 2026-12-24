@@ -14,7 +14,8 @@ use crate::row::{CITY, Row, STREET, Sort, spot};
 /// One address of a register. A name in several languages has several spellings.
 pub struct Truth {
     pub at: Spot,
-    pub number: String,
+    /// Reduced to letters and digits; a Czech house has several (123/4a, 4a, 123).
+    pub numbers: Vec<String>,
     pub street: Vec<String>,
     /// The village or postal town, as people write it.
     pub place: Vec<String>,
@@ -112,7 +113,7 @@ impl Register {
             let (Ok(lon), Ok(lat)) = (lon.parse(), lat.parse()) else { continue };
             let truth = Truth {
                 at: spot(lon, lat),
-                number: number(n),
+                numbers: n.split('|').map(number).collect(),
                 street: names(street),
                 place: names(place),
                 municipality: names(municipality),
@@ -147,7 +148,7 @@ impl Register {
             Sort::House => {
                 let n = number(row.number.as_deref().unwrap_or(""));
                 let same: Vec<_> =
-                    self.around(row.at, 60.0).into_iter().filter(|(_, t)| t.number == n).collect();
+                    self.around(row.at, 60.0).into_iter().filter(|(_, t)| t.numbers.contains(&n)).collect();
                 match same[..] {
                     // two streets' number 5 at the same distance: nobody knows which it is
                     [a, b, ..] if b.0 < 4.0 * a.0 && b.1.street != a.1.street => Vec::new(),

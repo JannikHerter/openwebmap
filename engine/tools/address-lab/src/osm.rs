@@ -39,7 +39,7 @@ fn is_line(t: &owm_living::model::Tags) -> bool {
 }
 
 /// Everything tagged, with its shape. `wanted` sees the tags first, so that a country fits into memory.
-pub fn read(dir: &Path, wanted: impl Fn(&Tags) -> bool) -> io::Result<(Vec<Thing>, Vec<Group>)> {
+pub fn read(dir: &Path, wanted: impl Fn(Id, &Tags) -> bool) -> io::Result<(Vec<Thing>, Vec<Group>)> {
     let store = Store::open(dir)?;
     let mut things = Vec::new();
     let mut groups = Vec::new();
@@ -51,7 +51,7 @@ pub fn read(dir: &Path, wanted: impl Fn(&Tags) -> bool) -> io::Result<(Vec<Thing
             if r.tags.is("type", &["associatedStreet", "street"]) {
                 let members = r.members.iter().map(|m| (id(m.object), m.role.as_str().into())).collect();
                 groups.push(Group { id: Id::Relation(r.id), tags: t, members });
-            } else if r.tags.is("type", &["multipolygon", "boundary"]) && wanted(&t) {
+            } else if r.tags.is("type", &["multipolygon", "boundary"]) && wanted(Id::Relation(r.id), &t) {
                 needed.extend(r.members.iter().filter(|m| m.object.kind == Kind::Way).map(|m| m.object.id));
                 areas.push((r, t));
             }
@@ -62,13 +62,13 @@ pub fn read(dir: &Path, wanted: impl Fn(&Tags) -> bool) -> io::Result<(Vec<Thing
         let objects = store.objects(Cell(cell))?;
         for n in objects.nodes.values().filter(|n| !n.tags.is_empty()) {
             let t = tags(&n.tags);
-            if wanted(&t) {
+            if wanted(Id::Node(n.id), &t) {
                 things.push(Thing { id: Id::Node(n.id), tags: t, shape: Shape::Point(spot(n.pos.into())) });
             }
         }
         for (_, w) in objects.ways {
             let t = tags(&w.tags);
-            if !w.tags.is_empty() && wanted(&t) {
+            if !w.tags.is_empty() && wanted(Id::Way(w.id), &t) {
                 let line: Vec<Spot> = geometry::line(&w).into_iter().map(spot).collect();
                 if line.is_empty() {
                     continue;

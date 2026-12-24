@@ -44,11 +44,13 @@ pub struct Rules {
     pub asked: usize,
     /// How much farther away than a house's street another street has to be to be believed less.
     pub house_ahead: f64,
+    /// How much of the distance to its centre counts for a house the object is in.
+    pub inside_share: f64,
 }
 
 impl Default for Rules {
     fn default() -> Rules {
-        Rules { asked: 5, house_ahead: 10.0 }
+        Rules { asked: 5, house_ahead: 10.0, inside_share: 0.0 }
     }
 }
 
@@ -118,7 +120,7 @@ impl<'a> Case<'a> {
             let long = line.iter().map(|p| distance2(*p, self.at)).fold(0.0, f64::max).sqrt() * self.metres;
             let mut near: Vec<(f64, &Witness)> = self
                 .e
-                .witnesses_near(self.at, reach + long.min(5000.0))
+                .witnesses_near(self.at, reach + long.min(5000.0), 1.0)
                 .into_iter()
                 .map(|(_, w)| (line_distance2(w.at, line).sqrt() * self.metres, w))
                 .filter(|w| w.0 <= reach)
@@ -126,7 +128,7 @@ impl<'a> Case<'a> {
             near.sort_by(|a, b| a.0.total_cmp(&b.0));
             return near;
         }
-        let mut near = self.e.witnesses_near(self.at, reach);
+        let mut near = self.e.witnesses_near(self.at, reach, self.rules.inside_share);
         near.iter_mut().for_each(|w| w.0 *= self.metres);
         near.retain(|w| w.1.id != self.thing.id);
         // an entrance or a shop with an address inside this building speaks for all of it
