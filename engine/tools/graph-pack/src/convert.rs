@@ -145,7 +145,10 @@ fn longer(a: &Archive, g: &Graph, o: &Order) -> (HashMap<u32, Vec<(Longer, Rule)
             && path.iter().all(|&r| g.edges[r as usize].opposite != NONE)
             && path.windows(2).all(|p| g.edges[p[0] as usize].to as usize == start_of(p[1]));
         if !joined {
-            cut_off += 1;
+            // (another area's, if none of its roads begins or ends at a junction of this one)
+            let ours =
+                |&r: &u32| r != NONE && (start_of(r) < g.own || (g.edges[r as usize].to as usize) < g.own);
+            cut_off += usize::from(path.iter().any(ours));
             continue;
         }
         let rule = [w[0] >> 46 << 46, w[1] >> 46 << 46, w[2] & !(31 << 16) & ((1 << 47) - 1)];
