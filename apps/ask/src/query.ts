@@ -229,6 +229,15 @@ export function fitting(query: AskQuery): { query: AskQuery; whole: boolean } {
     ...(s.dish ? { dish: first(s.dish, MAX.words) } : {}),
     traits: first(s.traits, MAX.traits),
     nearby: first(s.nearby, MAX.nearby),
+    ...(s.not
+      ? {
+          not: {
+            ...(s.not.find ? { find: first(s.not.find, MAX.find) } : {}),
+            ...(s.not.cuisine ? { cuisine: first(s.not.cuisine, MAX.words) } : {}),
+            ...(s.not.names ? { names: first(s.not.names, MAX.words) } : {}),
+          },
+        }
+      : {}),
   }));
   return { query: { ...query, stops }, whole };
 }
@@ -288,6 +297,7 @@ export const readAnswerRequest = (v: unknown): AskAnswerRequest | undefined =>
       ...(looks.some(Boolean) ? { looks } : {}),
       ...(r.unsure === true ? { unsure: true as const } : {}),
       ...(r.nearerThanM != null ? { nearerThanM: number(r.nearerThanM, 0, 1_000_000) } : {}),
+      ...(r.except != null ? { except: text(r.except) } : {}),
       ...(r.limit != null ? { limit: Math.round(number(r.limit, 1, 50)) } : {}),
     };
   });

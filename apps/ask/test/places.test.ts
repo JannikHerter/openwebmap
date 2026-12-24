@@ -232,4 +232,37 @@ describe("what is worth showing", () => {
     expect(place).toMatchObject({ id: "w7", name: "Langsee" });
     expect(place?.distanceM).toBeLessThan(70);
   });
+
+  it("knows that what is in a big park is at the park", () => {
+    const park = (m1: number, m2: number): [number, number][] => [
+      [10.05, north(m1)],
+      [10.07, north(m1)],
+      [10.07, north(m2)],
+      [10.05, north(m2)],
+      [10.05, north(m1)],
+    ];
+    const properties = { "@type": "way", "@id": 9, leisure: "park" };
+    const whole = osmPlace({
+      geometry: { type: "Polygon", coordinates: [park(0, 1400)] },
+      properties,
+    });
+    const [m1, m2] = [north(500), north(900)];
+    const inner = whole?.inner ?? [];
+    expect(inner.length).toBeGreaterThan(30);
+    expect(inner.some(([, y]) => y > m1 && y < m2)).toBe(true);
+    // (not in a hole)
+    const holed = osmPlace({
+      geometry: { type: "Polygon", coordinates: [park(0, 1400), park(500, 900)] },
+      properties,
+    });
+    expect(holed?.inner?.some(([, y]) => y > m1 && y < m2)).toBe(false);
+    expect(lake).not.toHaveProperty("inner");
+    // a small one is its middle, a camp site beside a road has an edge too
+    const site = (m: number) =>
+      osmPlace({
+        geometry: { type: "Polygon", coordinates: [park(0, m)] },
+        properties: { "@type": "way", "@id": 10, tourism: "camp_site" },
+      });
+    expect(site(280)?.edge?.length).toBeGreaterThan(5);
+  });
 });

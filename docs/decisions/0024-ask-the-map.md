@@ -51,7 +51,11 @@ Options looked at:
   along. The day out itself (the way there, the hours that day, the last way back) is put together on the device from
   two plans, like an Outing (ADR 0019).
 - **"Something closer" and "cheaper"** compare with the first place of the answer before; the app fills in the number,
-  the query only says which. If the price of that place isn't known, the app says so and nothing fits.
+  the query only says which, and which place it was, so the same one isn't the answer again. If the price of that place
+  isn't known, the app says so and nothing fits.
+- **One request has one budget of work** (`Lookups` in `engine.ts`): however many stops, routes and neighbours it asks
+  for, places read and distances measured are counted together, the nearest places first. What is left when it is used up is
+  *unknown*. Everybody waits for one thread, and a made-up request took 40 seconds of it before (now under 2).
 - **A price keeps its money.** "Under €15" is only held against prices in euros: nobody converts a Czech ticket.
 - **What "not", "or" and "ideally" are about is read strictly.** "Not Aldi or Rewe" means neither, "ideally" ends at the
   comma, and where a sentence can mean two things ("no music and dogs") the words are handed back.
@@ -65,7 +69,7 @@ Options looked at:
   eleven misread ones, now fixed.
 - What nobody wrote down stays *unknown*. "Quiet" is on 5 % of the sites, a changing table on almost none. More facts have
   to come from people or from other data, not from better reading.
-- The word lists alone understand 33 of the 55 questions they were built with, but only 17 of 80 written by somebody
+- The word lists alone understand 33 of the 55 questions they were built with, but only 19 of 80 written by somebody
   who didn't know them. With other words they say that they don't understand, wrongly sure once in 80.
 - **A small open model on our own server is not good enough yet** (tried 2026-12-24 on GitHub's runners, 4 cores). Qwen 3.5 4B
   read 45 of 140 blind questions right, 85 wrong and only 10 not at all, at a median of 14.5 s. Taken only where it agrees with

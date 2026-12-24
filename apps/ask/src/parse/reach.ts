@@ -139,7 +139,7 @@ export function takeReach(text: string): Reach {
 const CLOCK =
   "(?:(?<hour>\\d{1,2})(?:[:.h](?<past>\\d\\d))?\\s*(?<unit>uhr|pm|am|p\\.m\\.|a\\.m\\.|uur|heures|h|o['’]?clock)?|(?<midnight>midnight|mitternacht|middernacht|minuit))";
 const PARTS =
-  "morning|evening|afternoon|night|morgens?|früh|vormittags?|nachmittags?|abends?|nachts?|matin|soir|apr[èe]s-?midi|nuit|ochtends?|middags?|avonds?";
+  "morning|evening|afternoon|night|morgens?|früh|vormittags?|nachmittags?|mittags?|abends?|nachts?|matin|soir|apr[èe]s-?midi|nuit|ochtends?|middags?|avonds?";
 /** "6 in the evening", "abends um 6": it says which six, not when a place is open. */
 const partAs = (name: string) =>
   `(?:(?:in the|at|this|heute|am|in der|du|de la|de l['’]|['’]s|in de)\\s*)*(?<${name}>${PARTS})(?!\\p{L})`;
@@ -164,17 +164,25 @@ function hourOf(hour: string, unit: string, part: string | undefined): number {
   if (part && !/^(morn|morg|früh|vorm|matin|ocht)/i.test(part)) return h < 12 ? h + 12 : h;
   if (part) return h;
   if (/^[ap]/i.test(unit)) return h > 12 ? h : (h % 12) + (/^p/i.test(unit) ? 12 : 0);
+  // ("back by 10": in the evening. But "10 Uhr", or "by 12"?)
+  if (h > 9 && h < 13 && unit !== "") return h === 12 ? h : Number.NaN;
+  if (h === 12) return Number.NaN;
   // nobody's day out ends at seven in the morning, but "0:30" and "01:00" are in the night
-  return h < 10 && !hour.startsWith("0") ? h + 12 : h;
+  return h < 12 && !hour.startsWith("0") ? h + 12 : h;
 }
 
-export function takeBack(text: string): { rest: string; back?: string; words?: string } {
+export function takeBack(text: string): {
+  rest: string;
+  back?: string;
+  words?: string;
+  unsure?: string;
+} {
   for (const re of BACK) {
     const m = re.exec(text);
     if (!m) continue;
     const { front, middle, end, hour = "0", past = "00", unit = "", midnight } = m.groups ?? {};
     const h = midnight ? 0 : hourOf(hour, unit, front ?? middle ?? end);
-    if (h > 23) continue;
+    if (!(h <= 23)) return { rest: text.replace(m[0], ` ${TAKEN}, `), unsure: m[0].trim() };
     return {
       rest: text.replace(m[0], ` ${TAKEN}, `),
       back: `${String(h).padStart(2, "0")}:${past}`,

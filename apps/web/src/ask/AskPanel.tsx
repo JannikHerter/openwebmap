@@ -118,6 +118,7 @@ function bestOf(answer: AskAnswer | undefined): Omit<AskedBefore, "at"> | undefi
   if (!place) return undefined;
   const { wish, detail } = place.checks.find((c) => c.wish.type === "price") ?? {};
   return {
+    id: place.id,
     name: placeOf(place).name,
     distanceM: place.distanceM,
     ...(wish?.type === "price" && detail?.price !== undefined
@@ -299,6 +300,8 @@ function Question({ asked }: { asked: Asked }) {
                 }
               : {}),
             ...(query.than === "closer" && before && near ? { nearerThanM: before.distanceM } : {}),
+            // (its other dish for a euro less isn't "something cheaper")
+            ...(query.than && before ? { except: before.id } : {}),
           }
         : undefined,
     [query, at, stale, before, near, unsure, undecided],

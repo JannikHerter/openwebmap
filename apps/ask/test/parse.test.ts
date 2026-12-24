@@ -24,6 +24,8 @@ function sure(question: string, previous?: AskQuery): AskQuery {
   return query as AskQuery;
 }
 const first = (question: string) => sure(question).stops[0];
+/** The first stop of a question behind another one. */
+const next = (question: string, before: string) => sure(question, sure(before)).stops[0];
 
 describe("reading a question by word lists", () => {
   it("reads kinds, traits, prices and days in four languages", () => {
@@ -750,6 +752,10 @@ describe("reading a question by word lists", () => {
       });
     expect(sure("only open on Sunday", cafe).stops[0]).not.toHaveProperty("name");
     expect(first("Only")?.name).toBe("Only");
+    expect(first("only under €15")).not.toHaveProperty("name");
+    expect(next("only under €15", "restaurant near a playground")?.find).toEqual([
+      "amenity=restaurant",
+    ]);
     expect(sure("mit Frühstück", sure("Hotel in Ulm")).stops[0]?.find).toEqual(["tourism=hotel"]);
     expect(sure("unter 8 €", sure("Museum in Ulm")).stops[0]?.price?.of).toBe("entry");
     expect(sure("Pizza", sure("Museum in Ulm")).stops[0]?.find).toEqual(EATING);
@@ -784,12 +790,52 @@ describe("reading a question by word lists", () => {
   });
 
   it("takes a no back when the next question asks for it, and a wish when it says no", () => {
-    const stop = (question: string, before: string) => sure(question, sure(before)).stops[0];
-    expect(stop("und Griechen?", "Restaurant, kein Grieche")).toMatchObject({ cuisine: ["greek"] });
-    expect(stop("und Griechen?", "Restaurant, kein Grieche")).not.toHaveProperty("not");
-    expect(stop("und Starbucks?", "Café, nicht Starbucks")).toMatchObject({ name: "Starbucks" });
-    expect(stop("und Starbucks?", "Café, nicht Starbucks")).not.toHaveProperty("not");
-    expect(stop("aber kein Grieche", "Restaurant beim Griechen")).not.toHaveProperty("cuisine");
+    expect(next("und Griechen?", "Restaurant, kein Grieche")).toMatchObject({ cuisine: ["greek"] });
+    expect(next("und Griechen?", "Restaurant, kein Grieche")).not.toHaveProperty("not");
+    expect(next("und Starbucks?", "Café, nicht Starbucks")).toMatchObject({ name: "Starbucks" });
+    expect(next("und Starbucks?", "Café, nicht Starbucks")).not.toHaveProperty("not");
+    expect(next("aber kein Grieche", "Restaurant beim Griechen")).not.toHaveProperty("cuisine");
+  });
+
+  it("takes a price at the end for the last stop's, of three it is nobody's", () => {
+    const prices = (q: string) => read(q).query?.stops.map((s) => s.price?.max);
+    expect(prices("erst ein Museum, dann vegan essen unter 15 €")).toEqual([undefined, 15]);
+    expect(prices("vegan essen unter 15 €, dann ein Museum")).toEqual([15, undefined]);
+    expect(sure("Frühstück, dann Museum unter 5 €").stops[1]?.price).toMatchObject({
+      max: 5,
+      of: "entry",
+    });
+    expect(read("Museum, dann Café, danach Bar unter 10 €").left).toEqual(["10"]);
+  });
+
+  it("keeps where one is apart from what is close by", () => {
+    for (const q of [
+      "Restaurant near a playground, near me",
+      "Restaurant nahe einem Spielplatz in meiner Nähe",
+    ]) {
+      const query = sure(q);
+      expect(query.where).toEqual({ kind: "me" });
+      expect(query.stops[0]?.nearby).toHaveLength(1);
+    }
+  });
+
+  it("comes home in the evening, and at noon only if it says so", () => {
+    const back = (time: string) => read(`museum at most an hour by train, back home by ${time}`);
+    expect(back("9").query?.back).toBe("21:00");
+    expect(back("10").query?.back).toBe("22:00");
+    expect(back("12").left).toEqual(["back home by 12"]);
+    const zurueck = (time: string) => read(`Museum, eine Stunde mit dem Zug, zurück bis ${time}`);
+    expect(zurueck("10 Uhr").left).toEqual(["zurück bis 10 Uhr"]);
+    expect(zurueck("12 Uhr mittags").query?.back).toBe("12:00");
+    expect(zurueck("22 Uhr").query?.back).toBe("22:00");
+  });
+
+  it("looks for a bar too when it is asked for besides", () => {
+    const bar = first("Bar")?.find ?? [];
+    for (const more of ["oder eine Bar", "auch Bars", "und auch Bars"])
+      expect(next(more, "Café in Ulm")?.find, more).toEqual(["amenity=cafe", ...bar]);
+    expect(next("und Bars?", "Café in Ulm")?.find).toEqual(bar);
+    expect(next("oder Italiener", "Restaurant beim Griechen")?.cuisine).toContain("greek");
   });
 
   it("asks about one day only", () => {

@@ -219,7 +219,9 @@ test("something closer than that, and something cheaper", async () => {
   await waitFor(async () => expect(await sent(app, ANSWER)).toHaveLength(3));
   const [first, closer, cheaper] = await sent<AskAnswerRequest>(app, ANSWER);
   // (measured from where the first was)
-  expect(closer).toMatchObject({ around: first?.around, nearerThanM: 350 });
+  expect(closer).toMatchObject({ around: first?.around, nearerThanM: 350, except: "n1" });
+  expect(cheaper?.except).toBe("n1");
+  expect(first).not.toHaveProperty("except");
   expect(cheaper?.nearerThanM).toBeUndefined();
   expect(cheaper?.query.stops[0]?.price?.max).toBeCloseTo(12.49);
 });
