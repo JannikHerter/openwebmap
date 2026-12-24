@@ -438,14 +438,26 @@ from 27 December to 5 January; two servers on one GitHub runner asked in turns, 
 
 | | Processor time, city / mid / long / near | Long trips, slowest 20th | Four clients, median / slowest 20th | Over 3 s, four clients | Memory, peak |
 |---|---|---|---|---|---|
-| Today's MOTIS, without → with France | ×1.29 / 1.21 / 1.19 / 1.21 | 2.6 → 3.2 s | 1.0 / 3.9 → 1.2 / 4.9 s | 33 → 44 | 1,031 → 1,346 MiB |
-| The faster search, without → with France | ×1.18 / 1.12 / 1.13 / 1.10 | 2.8 → 3.0 s | 0.4 / 3.1 → 0.5 / 3.6 s | 14 → 23 | 404 → 518 MiB |
-| **Today's MOTIS without France → the faster search with it** | ×0.63 / 0.49 / 0.75 / 0.55 | 2.9 → 3.0 s | 1.2 / 4.6 → 0.6 / 3.8 s | 48 → 24 | 1,122 → 506 MiB |
+| Today's MOTIS, without → with France (before the rule for whose copy stays) | ×1.29 / 1.21 / 1.19 / 1.21 | 2.6 → 3.2 s | 1.0 / 3.9 → 1.2 / 4.9 s | 33 → 44 | 1,031 → 1,346 MiB |
+| The faster search, without → with France | ×1.18 / 1.11 / 1.13 / 1.10 | 2.5 → 2.7 s | 0.4 / 2.9 → 0.5 / 3.3 s | 11 → 14 | 395 → 516 MiB |
+| **Today's MOTIS without France → the faster search with it** | ×0.54 / 0.46 / 0.71 / 0.49 | 2.5 → 2.5 s | 0.9 / 3.6 → 0.4 / 2.9 s | 24 → 11 | 1,056 → 522 MiB |
 
-So France comes with the faster search or after it, not before. The slowest single search gets
-slower, with four clients from 7.5 to 9.5-10 s in the last row: Purmerend to Laterns, from a Dutch to an Austrian village. The answers: 200 the same, 32 with a better or an additional trip, 6 with another name
-for a stop, and 2 where a trip starts or arrives one minute differently, because the French file has a stop a bit
-further away. In 13 of the 32, earlier trips pushed later ones off the first list: all of those are found by paging on. No errors, never out of memory. Not measured yet: with the French realtime addresses.
+So France comes with the faster search or after it, not before. The slowest single search gets slower, with four clients
+from 5.8 to 7.4 s in the last row (on another runner 7.6 to 10 s): Purmerend to Laterns, from a Dutch to an Austrian village.
+Seven of the 240 searches cost over 10 % more processor time than today, up to 1.9 times and 0.9 s. The answers: 206 the same, 28 with a better or an additional
+trip, 5 with another name for a stop or line, and one where earlier trips push a later one off the first list. Of 1,335 trips in
+the first lists 27 are pushed off in that way: paging on finds all of them. No errors, never out of memory. Not measured yet: with the French realtime addresses.
+
+**What changes for today's countries at the border** (2026-12-24, today's timetable and the one with France side by side):
+
+- **Trips.** All 570,413 trips that stop within 700 m of a stop of the French files, on six days until 16 February: 569,567 the
+  same, 575 as another file's copy at all stops, 185 by two copies together, 86 only in part, none gone. The 86 are all of Strasbourg's tram D.
+- **Connections.** 2,100 questions near the border: of 11,469 connections 18 (0.16 %) have no equally good one within two
+  minutes any more, all 18 with tram D. 3,322 connections of the new lists beat today's.
+- **Boards.** 1,500 places near the border, two whole days, 1.12 million departures: none missing but 119 of tram D. 271 more
+  second listings than today's 287: stops over 150 m apart in the two files, loops, two French files with the same bus.
+- **Occupancy forecasts.** All 49,162 sections with one still have it.
+- **Elsewhere.** 6,101 stops more than about 20 km from France's, and around Rotterdam, Amsterdam and Schiphol, two whole days: all 249,204 departures the same.
 
 ### Occupancy forecasts at departure
 
