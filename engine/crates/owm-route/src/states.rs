@@ -6,8 +6,7 @@
 //! - a turn restriction over several roads that has begun (`carry`),
 //! - the first half of a U-turn on a short road inside a junction (`begun`),
 //! - roads only for residents, and streets that lead nowhere, may be used at the start and at the end of a way,
-//!   not in its middle: such a road has a state for the start and one for the end ([`Phase`]). Going on from
-//!   an end costs [`LAST_RESORT`].
+//!   not in its middle ([`Phase`]). Breaking that rule costs [`LAST_RESORT`].
 
 use crate::cost::{Car, Lane, Live, begins_u_turn, drive_time, junction_time, passable};
 use owm_graph::block::{ARMS, BORDER, Block, Dictionary, Edge, Node, Rule, arm};
@@ -24,12 +23,12 @@ pub const LAST_RESORT: u32 = 3_600_000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Phase {
-    /// An ordinary road.
-    Through,
-    /// Not yet out of the streets around the start.
-    Start,
-    /// In the streets around the destination: no way out of them any more.
-    End,
+    /// Out of the streets around the start and on. From here a way may not turn into a street that leads
+    /// nowhere, or one for residents, unless it is in one already.
+    Out,
+    /// Into the streets around the destination: what a search backwards from there allows. The other way round:
+    /// not out of such a street, unless into another one.
+    In,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -231,11 +230,6 @@ pub struct Graph<'a> {
     pub banned: usize,
 }
 
-/// Roads that are only for the start and the end of a way.
-fn special(lane: &Lane, e: &Edge) -> bool {
-    lane.destination_only || e.not_thru
-}
-
 /// Every state of a graph and every turn, in lists.
 pub struct Turns {
     /// The turns from state i: `first[i]..first[i + 1]`.
@@ -280,9 +274,6 @@ impl<'a> Graph<'a> {
         for road in 0..self.r.count() as u32 {
             self.base(road);
         }
-        for road in 0..self.r.count() as u32 {
-            self.fresh(road);
-        }
         let mut t = Turns { first: vec![0], head: Vec::new() };
         let mut i = 0;
         while i < self.states.len() {
@@ -293,8 +284,7 @@ impl<'a> Graph<'a> {
         t
     }
 
-    /// A road's ordinary state, or that at the end of a way for a road that isn't for passing through.
-    /// `NONE`: no car may go there.
+    /// A road's ordinary state, with which a way can also begin. `NONE`: no car may go there.
     pub fn base(&mut self, road: u32) -> u32 {
         let known = self.of_road[road as usize];
         if known != NONE {
@@ -305,19 +295,9 @@ impl<'a> Graph<'a> {
         if !lane.open || !self.r.leads_on(road) {
             return NONE;
         }
-        let phase = if special(&lane, e) { Phase::End } else { Phase::Through };
-        self.states.push(State { road, phase, begun: false, carry: 0 });
+        self.states.push(State { road, phase: Phase::Out, begun: false, carry: 0 });
         self.of_road[road as usize] = self.states.len() as u32 - 1;
         self.of_road[road as usize]
-    }
-
-    /// The state of a way that begins on this road.
-    pub fn fresh(&mut self, road: u32) -> u32 {
-        let s = self.base(road);
-        if s != NONE && self.states[s as usize].phase == Phase::End {
-            return self.state(road, Phase::Start, false, 0);
-        }
-        s
     }
 
     /// The state with this description; `NONE` if the road isn't open.
@@ -358,7 +338,7 @@ impl<'a> Graph<'a> {
             let turn = j.turn(came, slot);
             let along = car.along(&onto, e, live(road));
             let mut across = car.across(j.node, &from, before, &onto, e, came, turn, s.begun);
-            if s.phase == Phase::End && self.states[t as usize].phase == Phase::Through {
+            if s.phase == Phase::In && self.states[t as usize].phase == Phase::Out {
                 across += LAST_RESORT;
             }
             out.push(along.saturating_add(across).min(INF));
@@ -375,7 +355,7 @@ impl<'a> Graph<'a> {
     }
 
     fn state(&mut self, road: u32, phase: Phase, begun: bool, carry: u32) -> u32 {
-        if phase != Phase::Start && !begun && carry == 0 {
+        if phase == Phase::Out && !begun && carry == 0 {
             return self.base(road);
         }
         *self.extra.entry((road, phase, begun, carry)).or_insert_with(|| {
@@ -409,7 +389,7 @@ impl<'a> Graph<'a> {
         let before = live(state.road);
         self.leave(s, |t, x| {
             let across = car.across(x.node, &from, before, &x.onto, x.edge, x.came, x.turn, state.begun);
-            let last = if state.phase == Phase::End && x.phase == Phase::Through { LAST_RESORT } else { 0 };
+            let last = if state.phase == Phase::In && x.phase == Phase::Out { LAST_RESORT } else { 0 };
             out.push((t, car.along(&x.onto, x.edge, live(x.road)).saturating_add(across + last).min(INF)));
         });
     }
@@ -421,8 +401,9 @@ impl<'a> Graph<'a> {
         let Some((at, came)) = r.end(s.road) else { return };
         let j = Junction::new(r, at);
         let first = r.road(at.0, at.1);
-        let through = s.phase != Phase::Start || !e.not_thru;
-        let destination_only = r.lane(s.road).destination_only;
+        let residents = r.lane(s.road).destination_only;
+        // whether the way back leads nowhere: then we are on our way out of such a street
+        let leaves = j.block.edges[j.node.first as usize + came].not_thru;
         let mut onward = false;
         let count = j.node.count as usize;
         for slot in (0..count).filter(|&k| k != came).chain([came]) {
@@ -447,12 +428,17 @@ impl<'a> Graph<'a> {
                 self.banned += 1;
                 continue;
             };
-            onward |= (!onto.destination_only || destination_only) && !(through && next.not_thru);
-            let phase = match (s.phase, special(&onto, next)) {
-                (Phase::Start, true) => Phase::Start,
-                (_, true) => Phase::End,
-                (_, false) => Phase::Through,
+            let out = (!next.not_thru || e.not_thru) && (!onto.destination_only || residents);
+            let opposite = || Some(self.r.opposite(road)).filter(|&o| o != NONE);
+            let into = (!leaves || opposite().is_some_and(|o| r.edge(o).1.not_thru))
+                && (!residents || onto.destination_only);
+            // where both phases go on, the first is the better one: it allows everything the second does
+            let phase = match s.phase {
+                Phase::Out if !out => Phase::In,
+                Phase::In if into => Phase::In,
+                _ => Phase::Out,
             };
+            onward |= if s.phase == Phase::Out { out } else { into };
             let turn = j.turn(came, slot);
             let begun = begins_u_turn(j.node, &onto, next, turn);
             let t = self.state(road, phase, begun, carry);

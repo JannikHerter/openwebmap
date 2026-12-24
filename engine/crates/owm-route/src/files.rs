@@ -256,8 +256,7 @@ impl Links {
         put(&mut out, self.links.len() as u32);
         let (mut road, mut at) = (0, (0, 0));
         for l in &self.links {
-            let phase =
-                [Phase::Through, Phase::Start, Phase::End].iter().position(|p| *p == l.phase).unwrap();
+            let phase = [Phase::Out, Phase::In].iter().position(|p| *p == l.phase).unwrap();
             let same = l.at.0 == at.0;
             let flags = phase
                 | usize::from(l.begun) << 2
@@ -290,7 +289,7 @@ impl Links {
         let (mut road, mut at) = (0u32, (0, 0));
         for _ in 0..b.count()? {
             let flags = b.bytes(1)?[0];
-            let phase = *[Phase::Through, Phase::Start, Phase::End].get(usize::from(flags & 3))?;
+            let phase = *[Phase::Out, Phase::In].get(usize::from(flags & 3))?;
             road = road.checked_add(b.get()?)?;
             let mut carry = Vec::new();
             if flags & 8 == 0 {
@@ -452,9 +451,9 @@ mod tests {
         let l = Links {
             crc: 0xdead_beef,
             links: vec![
-                link(3, Phase::Through, false, &[], (7, 900)),
-                link(3, Phase::Start, true, &[(12, 0, 1), (12, 4, 2)], (7, 20)),
-                link(900, Phase::End, false, &[], (2, 21)),
+                link(3, Phase::Out, false, &[], (7, 900)),
+                link(3, Phase::In, true, &[(12, 0, 1), (12, 4, 2)], (7, 20)),
+                link(900, Phase::In, false, &[], (2, 21)),
             ],
             no_exit: vec![1, 2, 80],
             no_entry: vec![],

@@ -89,12 +89,11 @@ fn main() {
     let count = states.states.len();
     let phase = |p: Phase| states.states.iter().filter(|s| s.phase == p).count();
     println!(
-        "{} junctions, {} directed roads; {count} states ({} ordinary, {} for the end, {} for the start; {} remember a restriction, {} half a U-turn), {} turns, {} forbidden by signs",
+        "{} junctions, {} directed roads; {count} states ({} ordinary, {} in the streets around the destination; {} remember a restriction, {} half a U-turn), {} turns, {} forbidden by signs",
         place.len(),
         roads.count(),
-        phase(Phase::Through),
-        phase(Phase::End),
-        phase(Phase::Start),
+        phase(Phase::Out),
+        phase(Phase::In),
         states.states.iter().filter(|s| s.carry != 0).count(),
         states.states.iter().filter(|s| s.begun).count(),
         turns.head.len(),
@@ -163,7 +162,7 @@ fn main() {
             let w = car.along(&roads.lane(r), roads.edge(r).1, live(r));
             let fresh = |s: &u32| {
                 let s = &states.states[*s as usize];
-                s.phase != Phase::End && !s.begun && s.carry == 0
+                s.phase == Phase::Out && !s.begun && s.carry == 0
             };
             all.extend(states.all(r).filter(fresh).map(|s| (s, w)));
         }

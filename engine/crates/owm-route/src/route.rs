@@ -213,9 +213,9 @@ impl RouteJob {
             let along = self.ask.car.along(&g.r.lane(road), g.r.edge(road).1, Live::Unknown).min(ZERO / 2);
             let rest = ((u64::from(along) * u64::from(65536 - share)) >> 16) as u32;
             if leaving {
-                out.push((g.fresh(road), rest));
+                out.push((g.base(road), rest));
             } else {
-                g.fresh(road);
+                g.base(road);
                 out.extend(g.all(road).map(|s| (s, ZERO - rest)));
             }
         }

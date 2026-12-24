@@ -19,7 +19,7 @@ fn cpu() -> f64 {
 }
 
 /// Seconds and metres of a server's route. `None` if it leaves the box: its graph is larger than ours.
-fn valhalla(host: &str, a: Point, b: Point, bbox: &[f64]) -> Option<(f64, f64)> {
+fn valhalla(host: &str, a: Point, b: Point, bbox: &[f64]) -> Option<(f64, f64, f64)> {
     let place =
         |p: Point| format!("{{\"lon\":{:.6},\"lat\":{:.6}}}", f64::from(p.0) * 1e-6, f64::from(p.1) * 1e-6);
     let options = "\"costing\":\"auto\",\"costing_options\":{\"auto\":{\"speed_types\":[\"freeflow\",\"constrained\"]}}";
@@ -39,7 +39,7 @@ fn valhalla(host: &str, a: Point, b: Point, bbox: &[f64]) -> Option<(f64, f64)> 
         && get("max_lon")? < bbox[2]
         && get("max_lat")? < bbox[3];
     inside.then_some(())?;
-    Some((get("time")?, get("length")? * 1000.0))
+    Some((get("time")?, get("length")? * 1000.0, get("cost")?))
 }
 
 fn show(name: &str, v: &[f64]) {
@@ -172,7 +172,7 @@ fn main() {
             }
         }
         if let (Some(host), Some(r)) = (option("--valhalla"), &route)
-            && let Some((time, length)) = valhalla(&host, a, b, &bbox)
+            && let Some((time, length, cost)) = valhalla(&host, a, b, &bbox)
         {
             theirs += 1;
             let ratio = f64::from(r.time) / 1000.0 / time.max(1.0);
@@ -180,9 +180,10 @@ fn main() {
             longer.push((f64::from(r.length) / length.max(1.0) - 1.0) * 100.0);
             if !(0.95..1.05).contains(&ratio) {
                 println!(
-                    "  {a:?} → {b:?}: {} s, {} m; the server {time} s, {length} m",
+                    "  {a:?} → {b:?}: {} s, {} m; the server {time} s, {length:.0} m; cost {} and {cost:.0}",
                     r.time / 1000,
-                    r.length
+                    r.length,
+                    r.cost / 1000
                 );
             }
         }
