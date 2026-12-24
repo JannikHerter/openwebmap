@@ -83,16 +83,16 @@ twice: Valhalla's speeds there are averages that already hold them. The time Val
 turns and crossings still comes on top. Where several stretches run over an edge, the one that covers most of
 it decides, slow or not: a stretch that ends at a light would otherwise slow the whole street behind it.
 
-The number plate cameras in Rotterdam, which routing doesn't use, judged both on 2026-12-24 (36 stretches, one to
-three minutes each, on a quiet morning; edge speeds only, without Valhalla's time for turns):
+The number plate cameras in Rotterdam, which routing doesn't use, judged both on 2026-12-24 (42 stretches, one to
+four minutes each, on a quiet morning; edge speeds only, without Valhalla's time for turns):
 
 | Our time against the cameras | Bias (median) | Typical miss (median) | Off by more than 25 % |
 |---|---|---|---|
-| Without live traffic | 0 % | 22 % | 44 % |
-| Scaled by `reference / current` | +21 % | 24 % | 47 % |
-| As long as measured, only when slower than usual | +8 % | 22 % | 42 % |
+| Without live traffic | +3 % | 18 % | 40 % |
+| Scaled by `reference / current` | +24 % | 30 % | 52 % |
+| As long as measured, only when slower than usual | +6 % | 17 % | 38 % |
 
-So on a quiet morning live traffic doesn't make the time through a town better yet; a rush hour wasn't measured.
+So on a quiet morning live traffic hardly makes the time through a town better; a rush hour wasn't measured.
 
 **The old files.** Until 2026-12 we read the same data in DATEX II 2.3 (`measurement_current`,
 `trafficspeed`, `traveltime`), which NDW switches off on **9 February 2027**. Site ids, speeds and reference

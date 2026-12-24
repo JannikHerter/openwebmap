@@ -484,7 +484,9 @@ export function createNdwTravelTimeSource(): TrafficSource {
         // Only a stretch that is slower than usual gets a live speed: then its edges together
         // take the time measured. Valhalla's own speeds already hold the usual waits in town,
         // so scaling them by reference / current would count those twice.
-        const slower = m.referenceS !== undefined && m.referenceS / m.durationS < 0.85;
+        // (loops and cameras come without a usual time: they say nothing about that)
+        if (!m.referenceS) return;
+        const slower = m.referenceS / m.durationS < 0.85;
         const measuredKph = (Math.max(site.lengthM, match.lengthM) / m.durationS) * 3.6;
         const ratio = slower ? measuredKph / plannedSpeedKph(match) : 1;
         // Consecutive edges of this measurement often share a free-flow speed. They get
