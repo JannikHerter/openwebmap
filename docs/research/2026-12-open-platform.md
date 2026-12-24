@@ -4,11 +4,39 @@ The experiments behind [ADR 0027](../decisions/0027-open-platform.md). The law i
 
 ## Short answer
 
-@@SHORT@@
+**Yes, with one condition: our data has to know the site's country.** Of 45 real projects 40 work with only the script's address
+changed (we wanted 30 of 50). The other 5 run too, but ask our search or routing about Sydney, New York, London or the
+Philippines, and we only know 13 countries there. On 18 projects nobody had looked at, 10 worked at the first try: that is the
+number to expect for a site we have never seen. After correcting what they showed, 14 do.
+
+The traffic of 1,000 small sites fits into what our one server has left. 100,000 would need about four more, € 70 a month.
 
 ## Do real sites' projects run?
 
-@@RUNS@@
+The projects were drawn by a rule fixed before anybody opened one (public repositories; 20 libraries and plugins that others build on, 30
+ordinary sites and apps; 20 more kept aside). Each ran twice in a container without network: **before** with a recorder that answers like the
+documented interface and writes down what the page makes, **after** with our script in its place and nothing else changed. "Works"
+has a strict rule, fixed before the first run ([eval/README.md](../../packages/compat/eval/README.md)): no new error, no missing name, all
+objects there, every step works, and the picture looks as the code says.
+
+| | works | only our data is missing | partly or not |
+|---|---|---|---|
+| main set, 45 of 50 so far, after we corrected the layer with them | **40** | 5 | 0 |
+| kept aside, 18 of 20 so far, first try | **10** | 3 | 5 |
+| kept aside, after correcting what they showed | 14 | 3 | 1 |
+
+The first try is the honest number for a site we don't know. Its five: a class we lacked stopped the whole page (`Settings`, now there); an old
+library put its own `isOpen` on our info window (corrected) and asked for the weather library, which the original lost in 2015; deck.gl looks for
+`WebGLOverlayView`, which we don't have, and draws correctly without it; one test page of ours was wrong; one plugin hides its own box at a
+second click, and without Google's script we can't tell whether that is meant.
+
+What broke in the main set until it was corrected, because it will come again:
+- **Old pages change JavaScript itself.** Ext JS has its own `Array.prototype.find`. The layer uses its own helpers now.
+- **A site's CSS counts on how things stand on the map:** controls with `!important` sides, plugins that look for an element by its `z-index`.
+- **Order of events:** a callback defined after the script, `panTo` and `setZoom` in one breath, options read back as plain properties.
+- **An empty class is worse than none.** With a stand-in for `WebGLOverlayView`, deck.gl trusted it and drew nothing.
+
+Not tested: Safari's engine, and sites that check the script's own code (none in the set).
 
 ## Who carries the load?
 
