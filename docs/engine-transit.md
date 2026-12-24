@@ -46,7 +46,7 @@ The rules that keep it right:
 - The work beforehand is done for sample days. What one line needs on the way from one stop to the next, every line there gets: another day may have another line in its
   place. Lines that run on none of the sample days get what others at the same station have.
 - Most questions are about today or tomorrow. Those read other blocks (`soon`), with only the trips of the next days and with what is needed on exactly these days, about half
-  as large. A question that could reach further than they do reads `cells`.
+  as large. A question about somebody who may leave later than on these days reads `cells`.
 - Where nobody needs to get off the trip that was caught, but could from a later one of the same line, the later one counts. That is why delays do so little harm: every trip
   of a line that is needed at all is in the file.
 

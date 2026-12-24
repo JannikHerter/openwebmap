@@ -34,7 +34,7 @@ pub struct Days {
     pub count: u32,
     /// depth of the tree of cells
     pub depth: u32,
-    /// so many days from the first one on are in `SOON` too
+    /// so many days from the first one on are in `SOON` too, the last `ON_THE_WAY` of them for who has left before
     pub soon: u32,
     /// which numbers of lines and trips these are, for the news
     pub release: u64,
@@ -59,14 +59,25 @@ impl Days {
         (self.first + day as i32) * 1440 - ahead as i32
     }
 
+    /// In the east a day begins earlier: minutes that the easternmost zone is ahead of UTC.
+    fn ahead(&self) -> i32 {
+        self.zones.iter().flatten().max().map_or(0, |a| *a as i32)
+    }
+
     /// The service days whose trips may be on the way in the window: the first one and a mask from there on.
     pub fn around(&self, window: &Window) -> (u32, u64) {
         let day = |t: i32| t.div_euclid(1440).saturating_sub(self.first);
         let from = (day(window.from) - 2).max(0);
-        // in the east a day begins earlier
-        let ahead = self.zones.iter().flatten().max().map_or(0, |a| *a as i32);
-        let to = day(window.to + ahead).min(self.count.min(64) as i32 - 1);
+        let to = day(window.to + self.ahead()).min(self.count.min(64) as i32 - 1);
         if from > to { (0, 0) } else { (from as u32, u64::MAX >> (63 - (to - from))) }
+    }
+
+    /// Where the blocks are for these days, if nobody leaves after `last_departure`.
+    fn section(&self, (first, mask): (u32, u64), last_departure: i32) -> &'static str {
+        let last_day = first + 63u32.saturating_sub(mask.leading_zeros());
+        let leaves = (last_departure + self.ahead()).div_euclid(1440).saturating_sub(self.first);
+        // what is needed after a later departure nobody has worked out for these blocks
+        if last_day < self.soon && leaves + (ON_THE_WAY as i32) < self.soon as i32 { SOON } else { CELLS }
     }
 
     pub fn read(bytes: &[u8]) -> Option<Days> {
@@ -188,8 +199,11 @@ const DAY: i16 = 1440;
 /// How far ahead to look at first, and at most.
 const HOURS: [i32; 2] = [24, 60];
 
-/// First day and mask of days, and the blocks by key.
-type Cells = ((u32, u64), HashMap<u64, Arc<CellBlock>>);
+/// Who leaves on one of the next days may be on the way for so many more: `Days::soon` counts these too.
+pub const ON_THE_WAY: u32 = 2;
+
+/// First day and mask of days, the section, and the blocks by key.
+type Cells = ((u32, u64), &'static str, HashMap<u64, Arc<CellBlock>>);
 
 pub struct Timetable {
     pub(crate) data: Dataset,
@@ -281,7 +295,7 @@ impl Timetable {
         let mut cells = query.cells.clone();
         cells.sort_unstable();
         cells.dedup();
-        store.prefetch(&self.data, section(&days, days_of), keys(days.depth, &cells));
+        store.prefetch(&self.data, days.section(days_of, last_departure(query)), keys(days.depth, &cells));
         Ok(())
     }
 
@@ -291,13 +305,14 @@ impl Timetable {
         wanted: &[u64],
         days: &Days,
         (first, mask): (u32, u64),
+        last_departure: i32,
     ) -> Result<Vec<Arc<CellBlock>>, Halt> {
-        let (seen, read) = &mut *self.cells.borrow_mut();
-        if *seen != (first, mask) {
-            *seen = (first, mask);
+        let (seen, section, read) = &mut *self.cells.borrow_mut();
+        let now = days.section((first, mask), last_departure);
+        if (*seen, *section) != ((first, mask), now) {
+            (*seen, *section) = ((first, mask), now);
             read.clear();
         }
-        let section = section(days, (first, mask));
         // the last question's blocks are often the next one's too
         read.retain(|k, _| wanted.contains(k));
         let (mut out, mut miss) = (Vec::new(), false);
@@ -333,7 +348,8 @@ impl Timetable {
         let keys = keys(days.depth, &leaves);
         let mut out = Answer::default();
         // read once, whichever hours are looked at in the end
-        let blocks = self.cells(store, &keys, &days, days.around(&window(query, HOURS[1] * 60)))?;
+        let around = days.around(&window(query, HOURS[1] * 60));
+        let blocks = self.cells(store, &keys, &days, around, last_departure(query))?;
         for hours in HOURS {
             let window = window(query, hours * 60);
             let whole;
@@ -348,10 +364,12 @@ impl Timetable {
     }
 }
 
-/// Where the blocks for these days are.
-fn section(days: &Days, (first, mask): (u32, u64)) -> &'static str {
-    let last_day = first + 63u32.saturating_sub(mask.leading_zeros());
-    if last_day < days.soon { SOON } else { CELLS }
+/// No journey that is looked at leaves later, see `look`.
+fn last_departure(query: &Query) -> i32 {
+    match query.when {
+        When::After(t) => t + HOURS[1] * 60 - DAY as i32,
+        When::Before(t) | When::ArriveBy(t) => t,
+    }
 }
 
 /// The time in which the journeys have to take place, `horizon` minutes long.

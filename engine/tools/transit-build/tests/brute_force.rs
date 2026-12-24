@@ -1,7 +1,7 @@
 //! Small random countries: what comes out of the pack must be what trying every trip finds.
 
 use owm_store::{Dataset, Range, Store, drive, retry};
-use owm_transit::{Change, Journey, Live, Query, Step, Timetable as Reader, When};
+use owm_transit::{Change, Journey, Live, ON_THE_WAY, Query, Step, Timetable as Reader, When};
 use transit_build::basis::Basis;
 use transit_build::model::{NONE, Pattern, Route, Stop, Timetable, Trip, day_number};
 use transit_build::net::Net;
@@ -9,7 +9,8 @@ use transit_build::pack::{Need, Numbers, write};
 use transit_build::{partition, ranks, walks};
 
 const DAYS: u32 = 14;
-/// The day whose needs are worked out, and that is asked about: from the blocks of the next days, and one from those of all days.
+/// The days whose needs are worked out: for the blocks of the next days, and with the other one for those of all days. From
+/// tomorrow on some lines don't run any more, and others do.
 const TODAY: i32 = 3;
 const LATER: i32 = 9;
 const STOPS: u32 = 60;
@@ -85,7 +86,11 @@ fn country(dice: &mut Dice) -> Timetable {
                 pattern,
                 profile: 2 * line + dice.below(2),
                 start: 300 + k * every + dice.below(15) as i32,
-                days: (1 << DAYS) - 1,
+                days: match line % 5 {
+                    0 => (2 << TODAY) - 1,
+                    1 => (1 << DAYS) - (2 << TODAY),
+                    _ => (1 << DAYS) - 1,
+                },
                 id: tt.trips.len() as u32,
                 sign: 0,
                 able: 3,
@@ -106,7 +111,7 @@ type Runs = Vec<Vec<(u32, i32, i32, u8)>>;
 fn runs(tt: &Timetable, news: impl Fn(u32, i32, u16) -> Option<(i32, i32, u8, bool)>) -> Runs {
     let mut out = Vec::new();
     for (i, t) in tt.trips.iter().enumerate() {
-        for d in 0..DAYS as i32 {
+        for d in (0..DAYS as i32).filter(|d| t.days >> d & 1 != 0) {
             let p = &tt.patterns[t.pattern as usize];
             let start = (tt.first_day as i32 + d) * 1440 + tt.start(t, d);
             let mut calls = Vec::new();
@@ -191,11 +196,19 @@ fn a_pack_answers_like_trying_every_trip() {
         let walks = walks::links(&tt, 100.0);
         let cells = partition::cut(&tt, &walks, DEPTH);
         let numbers = Numbers::new(&tt, &Basis::default());
-        let net = Net::new(&tt, TODAY, &walks);
-        let mut need = Need::new(&tt, &[(&net, &ranks::compute(&net, &cells, DEPTH, ranks::DAY, 1))]);
-        need.share(&tt, &Basis::default(), &numbers, &cells);
+        let need = |days: &[i32]| {
+            let of = |day: &i32| {
+                let net = Net::new(&tt, *day, &walks);
+                Need::new(&tt, &[(&net, &ranks::compute(&net, &cells, DEPTH, ranks::DAY, 1))])
+            };
+            let mut need = Need::any(days.iter().map(of).collect());
+            need.share(&tt, &Basis::default(), &numbers, &cells);
+            need
+        };
+        let soon = (&need(&[TODAY]), TODAY as u32 + 1 + ON_THE_WAY);
         let mut file = Vec::new();
-        let built = write(&mut file, &tt, &walks, &cells, &need, Some((&need, 6)), &numbers).unwrap();
+        let built =
+            write(&mut file, &tt, &walks, &cells, &need(&[TODAY, LATER]), Some(soon), &numbers).unwrap();
         // every fifth trip runs late, some are cancelled, some between two stops only, some skip a stop
         let mut changes = Vec::new();
         for (p, trips) in numbers.trips.iter().enumerate() {
@@ -239,12 +252,13 @@ fn a_pack_answers_like_trying_every_trip() {
         let store = Store::new(1 << 24);
         let reader = Reader::new(Dataset(vec![store.open(file.len() as u64, built.root)]));
         let read = |r: Range| file.get(r.offset as usize..r.offset as usize + r.len).map(<[u8]>::to_vec);
-        for i in 0..30 {
+        for i in 0..45 {
             let (from, to) = (dice.below(STOPS), dice.below(STOPS));
             if from == to {
                 continue;
             }
-            let time = midnight + (i % 2) * (LATER - TODAY) * 1440 + 240 + dice.below(1000) as i32;
+            let time =
+                midnight + [0, LATER - TODAY, 1][i as usize % 3] * 1440 + 240 + dice.below(1000) as i32;
             let ask = |when: When, live: &Live| {
                 let query = Query {
                     from: vec![(numbers.stop[from as usize], 0)],
@@ -275,13 +289,14 @@ fn a_pack_answers_like_trying_every_trip() {
                 .collect();
             leaving.sort_unstable();
             assert_eq!(ours, leaving, "seed {seed}, from {from} at {time}");
-            for when in [When::After(time), When::Before(time)] {
+            for when in [When::After(time), When::Before(time), When::ArriveBy(time)] {
                 let answer = ask(when, &Live::default());
-                let truth = try_everything(&plan, &walks, from, to, answer.searched);
+                let mut truth = try_everything(&plan, &walks, from, to, answer.searched);
+                truth.retain(|f| !matches!(when, When::ArriveBy(t) if f.1 > t));
                 assert_eq!(short(&answer.journeys), truth, "seed {seed}, {from} to {to}, {when:?}");
                 (asked, journeys) = (asked + 1, journeys + truth.len());
             }
-            if i % 2 == 1 {
+            if i % 3 != 0 {
                 continue;
             }
             let answer = ask(When::After(time), &live);
