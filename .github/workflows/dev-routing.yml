@@ -9,6 +9,12 @@ on:
         description: Single country extract
         type: choice
         options: [luxembourg, belgium, netherlands, austria, switzerland]
+      extracts:
+        # Measured graphs of anywhere (scripts/bench/planet-region.sh) instead of the single country.
+        # e.g. "asia/japan/kanto:382313 africa/kenya:192798"
+        description: Instead, Geofabrik paths, each with the OSM relation of its country (path:relation, spaces between)
+        type: string
+        default: ""
   pull_request:
     paths:
       - .github/workflows/dev-routing.yml
@@ -20,6 +26,7 @@ permissions:
 
 jobs:
   routing:
+    if: ${{ !inputs.extracts }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
@@ -75,3 +82,97 @@ jobs:
             data/valhalla-next/lower-bounds
           retention-days: 1
           if-no-files-found: error
+
+  plan:
+    if: ${{ inputs.extracts }}
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 5
+    outputs:
+      regions: ${{ steps.regions.outputs.regions }}
+    steps:
+      - id: regions
+        env:
+          EXTRACTS: ${{ inputs.extracts }}
+        run: |
+          read -ra extracts <<<"$EXTRACTS"
+          for e in "${extracts[@]}"; do [[ $e =~ ^[a-z0-9/-]+:[0-9]+$ ]] || { echo "not path:relation: $e" >&2; exit 1; }; done
+          printf '%s\n' "${extracts[@]}" |
+            jq -Rnc '[inputs | split(":") | {path: .[0], relation: .[1], id: (.[0] | gsub("/"; "-"))}] | "regions=\(tojson)"' -r |
+            tee -a "$GITHUB_OUTPUT"
+
+  # Geofabrik refuses GitHub's runners on AWS, where a part of ubuntu-latest is, none of the Arm ones so far.
+  region-osm:
+    needs: plan
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 1 # (one download at a time from Geofabrik)
+      matrix:
+        region: ${{ fromJSON(needs.plan.outputs.regions) }}
+    name: OSM ${{ matrix.region.path }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - env:
+          EXTRACT: ${{ matrix.region.path }}
+          RELATION: ${{ matrix.region.relation }}
+        run: scripts/bench/planet-region.sh fetch "$EXTRACT" "$RELATION" osm
+      - uses: actions/upload-artifact@v7
+        with:
+          name: osm-${{ matrix.region.id }}
+          path: osm
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 2
+
+  region-graph:
+    needs: [plan, region-osm]
+    # (one failed download doesn't stop the other regions)
+    if: ${{ !cancelled() && needs.plan.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      max-parallel: 2 # (of the account's 20 runners: CI needs them too)
+      matrix:
+        region: ${{ fromJSON(needs.plan.outputs.regions) }}
+    name: graph ${{ matrix.region.path }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: osm-${{ matrix.region.id }}
+          path: osm
+      - uses: actions/cache@v6
+        with:
+          path: valhalla-build.tar.zst
+          key: valhalla-build-${{ hashFiles('infra/valhalla/Dockerfile', 'scripts/data/build-routing-valhalla.sh', 'scripts/data/valhalla-build/Dockerfile', 'scripts/data/valhalla-build/*.patch') }}
+      - name: Load or compile Valhalla
+        run: |
+          if [[ -s valhalla-build.tar.zst ]]; then
+            zstd -dc valhalla-build.tar.zst | docker load
+          else
+            image=$(scripts/data/build-routing-valhalla.sh)
+            docker save "$image" | zstd -T0 -3 >valhalla-build.tar.zst
+          fi
+      - run: sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends python3-numpy
+      - env:
+          EXTRACT: ${{ matrix.region.path }}
+        run: scripts/ci/measure.sh "graph $EXTRACT" scripts/bench/planet-region.sh build "$EXTRACT" osm out
+      - uses: actions/upload-artifact@v7
+        with:
+          name: stats-${{ matrix.region.id }}
+          path: out/stats
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v7
+        with:
+          name: graph-${{ matrix.region.id }}
+          path: out/graph
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 14
