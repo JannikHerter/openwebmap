@@ -8,8 +8,6 @@ import type { Reader } from "./model/reader.ts";
 import { readAnswerRequest, readQuery } from "./query.ts";
 import type { Box } from "./store.ts";
 
-/** The longest question that is read; the app's field stops there too. */
-
 export interface AppDeps {
   /** Without facts there is nothing to ask. */
   ask?: { area: Box; engine: Engine; reader: Reader };

@@ -246,6 +246,7 @@ describe("traits", () => {
       "Rollstuhlgerecht: ✗",
       "Rollstuhlgerecht ✗",
       "WLAN kostenlos ❌",
+      "Hunde erlaubt ✗ (Hygiene)",
       "Wickeltisch: -",
     ])
       expect(Object.values(traits(s)), s).not.toContain(true);

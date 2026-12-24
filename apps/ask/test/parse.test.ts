@@ -93,6 +93,26 @@ describe("reading a question by word lists", () => {
       { kind: "place", text: "Frankfurt am Main" },
       [],
     ]);
+    expect(where("Restaurant in Neu-Ulm romantisch")).toEqual([
+      { kind: "place", text: "Neu-Ulm" },
+      ["romantisch"],
+    ]);
+    expect(where("Café auf dem Weg nach Blaubeuren schnell erreichbar")).toEqual([
+      { kind: "route", to: "Blaubeuren" },
+      ["schnell", "erreichbar"],
+    ]);
+    for (const text of ["Rothenburg ob der Tauber", "Den Haag", "Ulm station"])
+      expect(where(`café in ${text}`), text).toEqual([{ kind: "place", text }, []]);
+    // hours and prices are no way from one place to another
+    for (const question of [
+      "Café zwischen 14 und 16 Uhr in Ulm",
+      "restaurant tussen 12 en 14 uur in Ulm",
+      "Restaurant zwischen 10 und 15 Euro in Ulm",
+    ]) {
+      const [is, left] = where(question);
+      expect(is, question).toEqual({ kind: "place", text: "Ulm" });
+      expect(left, question).not.toEqual([]);
+    }
     // a place and a way: only one of them can be looked at
     expect(where("Café in Ulm auf dem Weg nach Blaubeuren")).toEqual([
       { kind: "route", to: "Blaubeuren" },

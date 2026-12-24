@@ -250,10 +250,15 @@ const IN_NAMES = /^(d|de|du|des|der|of|van|von)$/;
 /** "Langenau über Elchingen": the way, not the place. */
 const VIA = new Set(["über", "via", "over"].map(fold));
 
+/** They belong to a name without a capital: "Ulm station". */
+const PLACE_WORDS =
+  /^(station|airport|centre|center|cathedral|university|hospital|gare|centraal|centrum)$/;
+
 /**
  * How many of the pieces are a place's name. It ends in front of what is wanted, and at a small
- * word: "Blaubeuren | mit dem Fahrrad", "my mother | by train". It goes on in "Frankfurt am
- * Main", "my mother's house" and "my mother in Blaubeuren".
+ * word: "Blaubeuren | mit dem Fahrrad", "my mother | by train", or where the capitals end:
+ * "Neu-Ulm | romantisch". It goes on in "Frankfurt am Main", "my mother's house" and "my mother
+ * in Blaubeuren".
  */
 function nameLength(parts: Piece[]): number {
   let named = false;
@@ -269,6 +274,17 @@ function nameLength(parts: Piece[]): number {
       const goesOn = has(q, "loc") && (word.text !== "a" || name.capital);
       if (!goesOn && !(IN_NAMES.test(word.text) && name.capital)) return j;
     }
+    if (
+      parts[j - 1]?.words.at(-1)?.capital &&
+      word.joint === " " &&
+      !word.capital &&
+      !small &&
+      !q.meanings.length &&
+      !PLACE_WORDS.test(word.text) &&
+      // ("Rothenburg ob der Tauber")
+      !parts.slice(j + 1).some((n) => n.words[0]?.capital && !speaks(n))
+    )
+      return j;
     named ||= word.capital || !q.meanings.length;
   }
   return parts.length;
@@ -332,7 +348,8 @@ function readStop(
       const and = parts.findIndex(
         (q, j) => j > i + 1 && /^(und|and|en|et)$/.test(q.words[0]?.text ?? ""),
       );
-      if (and > 0) {
+      // (not "zwischen 14 und 16 Uhr")
+      if (and > 0 && /^\D/.test(rawOf(parts.slice(i + 1, and)))) {
         const to = parts.slice(and + 1, and + 1 + nameLength(parts.slice(and + 1)));
         if (!to.length) left.push(word);
         if (where.is?.kind === "place") left.push(where.is.text);
@@ -415,11 +432,11 @@ function readStop(
     // "in Ulm", "am Münster": a name follows (known words are none, "in the evening")
     // ("à" is one, the English "a" isn't)
     if (has(p, "loc") && p.words[0]?.raw !== "a" && next && !speaks(next)) {
-      // "in der Friedrichsau"
+      // "in der Friedrichsau", but "in Den Haag"
       const rest = parts.slice(i + 1);
       const articles = Math.max(
         0,
-        rest.findIndex((q) => !has(q, "stop")),
+        rest.findIndex((q) => !has(q, "stop") || q.words[0]?.capital),
       );
       const from = rest.slice(articles);
       // (a dish's word in a place's name, "Alte Fischerei", has a capital in front of it)

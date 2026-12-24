@@ -179,8 +179,8 @@ const THEN_NO =
 const ONLY_NO =
   /^\P{L}*(leider\s+)?((nein|nee|non?|not|nicht|niet|kein(e|en|er|es)?)(\s+\p{L}+)?\P{L}*|[✗✘✕✖❌x–-])$/iu;
 
-/** "Rollstuhlgerecht ✗". (A dash there is only a dash: "Täglich Mittagstisch –") */
-const CROSSED = /^\P{L}*[✗✘✕✖❌]\P{L}*$/u;
+/** "Hunde erlaubt ✗ WLAN ✓". (A dash there is only a dash: "Täglich Mittagstisch –") */
+const CROSSED = /^\P{L}*[✗✘✕✖❌]/u;
 
 /** The first thing said in the affirmative. */
 function affirmed(yes: RegExp, s: string): RegExpExecArray | null {
