@@ -177,7 +177,14 @@ trap 'if [[ $BASH_COMMAND == "kill -0 \\"\\$1\\""* && \${forwarded[INT]:-} ]]; t
         child.kill("SIGINT");
         await waitForFile(interrupted);
       }
-      if (handling) await waitForStop(child.pid);
+      if (handling) {
+        // One that comes before the wrapper waits doesn't interrupt a `wait`: send another.
+        await waitUntil(() => {
+          if (readFileSync(`/proc/${child.pid}/status`, "utf8").includes("State:\tT")) return true;
+          child.kill("SIGINT");
+          return false;
+        }, "the wrapper didn't stop");
+      }
       if (target === "wrapper" || outer) child.kill("SIGTERM");
       else process.kill(job, "SIGTERM");
       if (handling) {
