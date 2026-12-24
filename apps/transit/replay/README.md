@@ -88,6 +88,28 @@ So:
 - Sealed questions: seed 3; 60 a day in Switzerland (1 to 22 December; the 23rd only gives the morning after), 100 in Germany (1 to 29 November
   without the 11th).
 
+## Frozen for good on 24 December 2026, 22:50, before opening a sealed day
+
+The program is the one of the commit that adds this section. The try-out days once more with the corrections (seed 2), trips with a change,
+minutes later than the timetable and share at most 5 minutes late:
+
+| | `foresight` | `today` | `live` | `roomy` (0.25) | `wary` | `guess` | `borrowed` | `strategy` | "95 %" was true |
+|---|---|---|---|---|---|---|---|---|---|
+| Switzerland, 557 trips | 3.0, 85 % | 17.3, 61 % | 12.0, 70 % | 12.2, 70 % | 11.4, 70 % | 10.6, 67 % | 10.6, 67 % | **6.9, 75 %** | 96.7 % (named for 98 % of the trips) |
+| Germany, 497 trips | 21.1, 50 % | 43.3, 34 % | 38.6, 37 % | 40.7, 37 % | 38.6, 37 % | 36.1, 37 % | 36.1, 37 % | **30.0, 44 %** | 94.6 % (94 %) |
+
+These rules replace the ones above:
+
+- **The rival is whichever simple rule turns out best on the sealed days**, for minutes and for punctuality apart: of `today`, `today_wary`, `naive`, `live`,
+  `buffer`, `roomy`, `wary`, `guess`. That is harder than one chosen before.
+- **Alive** if `strategy` loses at least 2 minutes less than the best of them, or is on time at least 5 points more often than the best of them. Switzerland and Germany are
+  judged each for itself. The verdict is on the average; if the interval reaches below 0 it is called unproven.
+- `borrowed`: the measured delays are worth their upkeep only if `strategy` beats it by more than 0.3 minutes or 1 point.
+- "95 % sure" may be shown if it is true for at least 93 % of the trips it is named for, and it is named for at least 90 %. Where it can't be named, the app must not say it.
+- Reported whatever they say: every traveller, the worst tenth, trips without a change, Switzerland before and from 13 December, and Switzerland with cancellations
+  known 2 hours before.
+- Sealed questions: seed 3; 60 a day in Switzerland (1 to 22 December; the 23rd only gives the morning after), 100 in Germany (1 to 29 November without the 11th).
+
 ## Data
 
 - Switzerland: [actual data](https://data.opentransportdata.swiss/en/dataset/ist-daten-v2), source: opentransportdata.swiss. The portal keeps the
