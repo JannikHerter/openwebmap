@@ -42,11 +42,11 @@ pub(crate) fn broken() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, "broken block in the store")
 }
 
-pub(crate) fn pack(data: &[u8]) -> io::Result<Vec<u8>> {
+pub fn pack(data: &[u8]) -> io::Result<Vec<u8>> {
     zstd::bulk::compress(data, ZSTD_LEVEL)
 }
 
-pub(crate) fn unpack(data: &[u8]) -> io::Result<Vec<u8>> {
+pub fn unpack(data: &[u8]) -> io::Result<Vec<u8>> {
     let size = zstd::zstd_safe::get_frame_content_size(data).ok().flatten().ok_or_else(broken)?;
     zstd::bulk::decompress(data, (size as usize).min(MOST_BLOCK))
 }

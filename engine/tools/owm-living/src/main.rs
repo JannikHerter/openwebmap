@@ -1,12 +1,12 @@
 use std::io;
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::process::ExitCode;
+use std::time::Instant;
 
 use owm_living::base::Base;
 use owm_living::build::build;
 use owm_living::draw::MAX_ZOOM;
-use owm_living::follow::{Follow, Source, open_base, take, take_minutes};
+use owm_living::follow::{follow, open_base, take, take_minutes};
 use owm_living::kv::{Section, TilesFrom};
 use owm_living::model::Object;
 use owm_living::osc;
@@ -113,60 +113,15 @@ fn run_minutes(dir: &str, region: &str, n: &str, files: &[&str]) -> io::Result<b
     let files: Vec<PathBuf> = files.iter().map(PathBuf::from).collect();
     for files in files.chunks(n.parse().unwrap_or(1).max(1)) {
         let start = Instant::now();
-        let taken = take_minutes(&mut store, base.as_ref(), &region, files)?;
+        let taken = take_minutes(&mut store, base.as_ref(), &region, files, None)?;
         println!("{}: {taken}, {} ms", store.kv.sequence, start.elapsed().as_millis());
     }
     Ok(true)
 }
 
-/// Asks once a minute, and for a new day once an hour. A failure (no network) is said, and tried again.
 fn run_follow(dir: &str, region: &str, daily: &str, once: bool) -> io::Result<bool> {
-    let region = Region::parse(&std::fs::read_to_string(region)?)?;
-    let now = || SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
-    let say = |what: String| println!("{} {what}", now());
-    let follow = Follow {
-        dir: Path::new(dir),
-        region: &region,
-        daily,
-        minutely: "https://planet.openstreetmap.org/replication/minute",
-        source: &Curl,
-        say: &say,
-    };
-    let mut next_day = 0;
-    loop {
-        let start = now();
-        if start >= next_day {
-            // the minutes go on without it
-            match follow.days() {
-                Ok(()) => next_day = start + 3600,
-                Err(e) if once => return Err(e),
-                Err(e) => say(format!("no new day, again in a minute: {e}")),
-            }
-        }
-        match follow.minutes() {
-            Ok(state) => say(format!("has all changes up to {} ({})", state.time, state.sequence)),
-            Err(e) if once => return Err(e),
-            Err(e) => say(format!("no new minutes, again in a minute: {e}")),
-        }
-        if once {
-            return Ok(true);
-        }
-        std::thread::sleep(Duration::from_secs(60u64.saturating_sub(now().saturating_sub(start)).max(5)));
-    }
-}
-
-/// The program `curl`: a client with TLS in here would be larger than all the rest.
-struct Curl;
-
-impl Source for Curl {
-    fn get(&self, url: &str) -> io::Result<Vec<u8>> {
-        let args = ["-fsSL", "--retry", "3", "--max-time", "120", "-A", "owm-living", "--", url];
-        let out = Command::new("curl").args(args).output()?;
-        if !out.status.success() {
-            return Err(io::Error::other(String::from_utf8_lossy(&out.stderr).trim().to_owned() + " " + url));
-        }
-        Ok(out.stdout)
-    }
+    follow(Path::new(dir), Path::new(region), daily, once, None)?;
+    Ok(true)
 }
 
 fn run_tiles(dir: &str, base: Option<&str>, min_zoom: u8) -> io::Result<bool> {

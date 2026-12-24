@@ -1,0 +1,100 @@
+//! The places of postcodes: in the middle of the houses that have one.
+//!
+//! Kept as sums in whole numbers, so that a house can be taken out again, and the order never matters.
+
+use owm_address::geo::{Bounds, Spot, units};
+use owm_address::postcodes::Postcodes;
+use owm_address::thing::Thing;
+use owm_living::cell::World;
+use owm_living::model::Pos;
+
+/// Country and postcode.
+pub type Key = (String, String);
+
+/// The postcode an object says it has, if it can be one in its country, and where the object is.
+pub fn stated(thing: &Thing, country: &str) -> Option<(Key, Spot)> {
+    let mut one = Postcodes::default();
+    one.add(thing, country);
+    one.iter().next().map(|(country, code, at)| ((country.into(), code.into()), at))
+}
+
+/// The houses of a postcode: their number, and the sums of their positions and of the squares of those.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub struct Sum {
+    pub count: u64,
+    pub x: u64,
+    pub y: u64,
+    pub xx: u128,
+    pub yy: u128,
+}
+
+impl Sum {
+    pub fn add(&mut self, at: Spot) {
+        let (x, y) = (at.x as u64, at.y as u64);
+        (self.count, self.x, self.y) = (self.count + 1, self.x + x, self.y + y);
+        (self.xx, self.yy) = (self.xx + (x * x) as u128, self.yy + (y * y) as u128);
+    }
+
+    /// Takes one out that was added before.
+    pub fn remove(&mut self, at: Spot) {
+        let (x, y) = (at.x as u64, at.y as u64);
+        (self.count, self.x, self.y) = (self.count - 1, self.x - x, self.y - y);
+        (self.xx, self.yy) = (self.xx - (x * x) as u128, self.yy - (y * y) as u128);
+    }
+
+    pub fn middle(&self) -> Option<Spot> {
+        (self.count > 0).then(|| Spot { x: (self.x / self.count) as u32, y: (self.y / self.count) as u32 })
+    }
+
+    /// A box with most of the houses: twice their standard deviation to each side, and at least 100 m.
+    pub fn bounds(&self) -> Option<Bounds> {
+        let at = self.middle()?;
+        let n = self.count as u128;
+        let wide = |sum: u64, squares: u128| {
+            let deviation = (n * squares - sum as u128 * sum as u128).isqrt() / n;
+            (2 * deviation).max(units(at, 100.0) as u128).min(u32::MAX as u128) as u32
+        };
+        let (x, y) = (wide(self.x, self.xx), wide(self.y, self.yy));
+        Some(Bounds {
+            min: Spot { x: at.x.saturating_sub(x), y: at.y.saturating_sub(y) },
+            max: Spot { x: at.x.saturating_add(x), y: at.y.saturating_add(y) },
+        })
+    }
+}
+
+pub fn position(at: Spot) -> Pos {
+    World { x: at.x, y: at.y }.into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_house_can_be_taken_out_again() {
+        let at = |x: u32, y: u32| Spot { x: 2_200_000_000 + x, y: 1_400_000_000 + y };
+        let mut sum = Sum::default();
+        [at(0, 0), at(200_000, 0), at(200_000, 90_000), at(0, 90_000)].into_iter().for_each(|p| sum.add(p));
+        assert_eq!(sum.middle(), Some(at(100_000, 45_000)));
+        let b = sum.bounds().unwrap();
+        assert_eq!(
+            (b.min, b.max.x - b.min.x),
+            (Spot { x: at(0, 0).x - 100_000, y: at(0, 0).y - 45_000 }, 400_000)
+        );
+        let before = sum;
+        sum.add(at(7, 9));
+        sum.remove(at(7, 9));
+        assert_eq!(sum, before);
+        assert_eq!(Sum::default().middle(), None);
+    }
+
+    #[test]
+    fn one_house_has_a_box_too() {
+        let mut sum = Sum::default();
+        sum.add(Spot { x: 2_200_000_000, y: 1_400_000_000 });
+        let b = sum.bounds().unwrap();
+        assert!(b.max.x - b.min.x > 10_000 && b.max.y > b.min.y);
+        let (a, c) = (position(b.min), position(b.max));
+        assert!(a.lon < c.lon && a.lat > c.lat);
+    }
+}

@@ -1,14 +1,17 @@
-//! Compares our records with a dump, row by row: the share that is equal, by field and by kind, and the differences.
+//! Compares two dumps, record by record: the share that is equal, by field and by kind, and the differences.
 
-use std::borrow::Cow;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::io::{self, BufRead, Write};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::io::{self, Write};
+use std::rc::Rc;
 
 use serde_json::Value;
 
-/// The last three have numbers of their own but don't count for "equal": "other" is what else a place is in, "tag" the
-/// key of its main tag.
-const FIELDS: [&str; 12] = [
+use crate::dump;
+
+const N: usize = 18;
+/// The first nine count for "equal", the others have numbers of their own. "other" is what else a place is in, "tag"
+/// its main tag, "names" all its names and "abroad" those of its street, town and so on in other languages.
+const FIELDS: [&str; N] = [
     "name",
     "address_type",
     "street",
@@ -21,11 +24,76 @@ const FIELDS: [&str; 12] = [
     "country_code",
     "other",
     "tag",
+    "names",
+    "abroad",
+    "extra",
+    "bbox",
+    "importance",
+    "position",
 ];
 const EQUAL: usize = 9;
 
 /// What is written on a letter, next to the house number.
 const LETTER: [&str; 3] = ["street", "city", "postcode"];
+
+/// Positions are equal up to this distance.
+const NEAR_METRES: f64 = 100.0;
+const NEAR_IMPORTANCE: f64 = 0.05;
+
+type Fields = [Rc<str>; N];
+
+fn fields(row: &Value) -> Fields {
+    let text = |v: &Value| v.as_str().unwrap_or("").to_string();
+    // everything below a field, in the order of its keys
+    let all = |v: &Value, wanted: fn(&str) -> bool| {
+        let map = v.as_object().into_iter().flatten();
+        let mut all: Vec<_> = map.filter(|(k, _)| wanted(k)).map(|(k, v)| format!("{k}={v}")).collect();
+        all.sort_unstable();
+        all.join(" ")
+    };
+    FIELDS.map(|f| {
+        let value = match f {
+            "name" => text(&row["name"]["name"]),
+            "address_type" | "postcode" | "country_code" => text(&row[f]),
+            "tag" => format!("{}={}", text(&row["osm_key"]), text(&row["osm_value"])),
+            "names" => all(&row["name"], |_| true),
+            "extra" => all(&row["extra"], |_| true),
+            "abroad" => all(&row["address"], |k| k.contains(':') && !k.starts_with("other")),
+            "bbox" | "importance" if !row[f].is_null() => row[f].to_string(),
+            "position" if !row["centroid"].is_null() => row["centroid"].to_string(),
+            "bbox" | "importance" | "position" => String::new(),
+            "other" => {
+                let other = &row["address"]["other"];
+                let list = other.as_array().into_iter().flatten().filter_map(Value::as_str);
+                let all: BTreeSet<_> = list.chain(other.as_str()).collect();
+                all.into_iter().collect::<Vec<_>>().join(" | ")
+            }
+            _ => text(&row["address"][f]),
+        };
+        value.into()
+    })
+}
+
+fn metres(a: &str, b: &str) -> Option<f64> {
+    let point = |s: &str| serde_json::from_str::<[f64; 2]>(s).ok();
+    let (a, b) = (point(a)?, point(b)?);
+    Some(((a[0] - b[0]) * a[1].to_radians().cos()).hypot(a[1] - b[1]) * 111_195.0)
+}
+
+fn differ(theirs: &Fields, ours: &Fields) -> [bool; N] {
+    std::array::from_fn(|f| {
+        let (theirs, ours) = (&theirs[f], &ours[f]);
+        theirs != ours
+            && match FIELDS[f] {
+                "position" => metres(theirs, ours).is_none_or(|m| m > NEAR_METRES),
+                "importance" => match (theirs.parse::<f64>(), ours.parse::<f64>()) {
+                    (Ok(a), Ok(b)) => (a - b).abs() > NEAR_IMPORTANCE,
+                    _ => true,
+                },
+                _ => true,
+            }
+    })
+}
 
 #[derive(Default)]
 struct Count {
@@ -34,97 +102,82 @@ struct Count {
     missing: u64,
     letter: u64,
     /// by field: the dump has a value and we don't, we have one and it doesn't, both have another
-    differ: [[u64; 3]; FIELDS.len()],
-    fields: [u64; FIELDS.len()],
+    differ: [[u64; 3]; N],
+    fields: [u64; N],
 }
 
-fn text<'a>(row: &'a Value, field: &str) -> Cow<'a, str> {
-    let v = match field {
-        "tag" => match row["id"].as_str().and_then(|id| id.split_once('/')) {
-            Some((_, key)) => return key.into(),
-            None => &row["osm_key"],
-        },
-        "other" => {
-            let other = &row["address"]["other"];
-            let mut all: Vec<_> = other.as_array().into_iter().flatten().filter_map(Value::as_str).collect();
-            all.extend(other.as_str());
-            all.sort_unstable();
-            all.dedup();
-            return all.join(" | ").into();
-        }
-        "name" => row["name"].get("name").unwrap_or(&row["name"]),
-        "address_type" | "postcode" | "country_code" => &row[field],
-        _ => &row["address"][field],
-    };
-    v.as_str().unwrap_or("").into()
-}
-
-fn differs(theirs: &Value, ours: &Value) -> [bool; FIELDS.len()] {
-    FIELDS.map(|f| {
-        let (theirs, ours) = (text(theirs, f), text(ours, f));
-        // (Photon says "place" for whatever has a tag for that too)
-        theirs != ours && !(f == "tag" && theirs == "place")
-    })
-}
-
+#[derive(Default)]
 pub struct Score {
     /// by object and house number
-    ours: HashMap<(String, String), Vec<Value>>,
+    ours: HashMap<(String, String), Vec<Fields>>,
+    /// Each text once: a town's names in a hundred languages stand in all of its houses.
+    texts: HashSet<Rc<str>>,
+}
+
+fn key(row: &Value) -> (String, String) {
+    (dump::id(row), row["housenumber"].as_str().unwrap_or("").to_string())
 }
 
 impl Score {
-    pub fn new(records: impl Iterator<Item = Value>) -> Score {
-        let mut ours: HashMap<_, Vec<_>> = HashMap::new();
-        for r in records {
-            let id = r["id"].as_str().unwrap_or("");
-            let object = id.split_once('/').map_or(id, |(o, _)| o).to_string();
-            ours.entry((object, r["housenumber"].as_str().unwrap_or("").to_string())).or_default().push(r);
+    /// A line of our dump, all of them come first.
+    pub fn add(&mut self, line: &Value) {
+        for row in dump::records(line) {
+            let once = fields(row).map(|text| match self.texts.get(&text) {
+                Some(there) => there.clone(),
+                None => {
+                    self.texts.insert(text.clone());
+                    text
+                }
+            });
+            self.ours.entry(key(row)).or_default().push(once);
         }
-        Score { ours }
     }
 
-    /// `dump`: the unpacked dump. Every difference goes to `out` as a line: field, kind, object, theirs, ours.
-    pub fn run(mut self, dump: impl BufRead, mut out: impl Write) -> io::Result<()> {
+    /// `each`: calls back with every line of the dump. Every difference goes to `out` as a line: field, kind, object,
+    /// theirs, ours.
+    pub fn run(
+        mut self,
+        each: impl FnOnce(&mut dyn FnMut(Value) -> io::Result<()>) -> io::Result<()>,
+        mut out: impl Write,
+    ) -> io::Result<()> {
+        let kind_at = 1;
+        let country_at = FIELDS.iter().position(|f| *f == "country_code").unwrap_or_default();
         let mut by_kind: BTreeMap<String, Count> = BTreeMap::new();
         let (mut all, mut postcodes) = (Count::default(), 0);
         let mut countries = BTreeSet::new();
-        for line in dump.lines() {
-            let line: Value = serde_json::from_str(&line?)?;
-            if line["type"] != "Place" {
-                continue;
-            }
-            for theirs in line["content"].as_array().into_iter().flatten() {
-                let Some(id) = theirs["object_id"].as_i64() else {
+        let mut away: Vec<f64> = vec![];
+        let mut missing: Vec<((String, String), Fields)> = vec![];
+        each(&mut |line| {
+            for row in dump::records(&line) {
+                if row["object_id"].is_null() {
                     postcodes += 1;
                     continue;
-                };
-                countries.insert(text(theirs, "country_code").into_owned());
-                let object = format!("{}{id}", theirs["object_type"].as_str().unwrap_or(""));
-                let number = theirs["housenumber"].as_str().unwrap_or("").to_string();
-                let kind = text(theirs, "address_type").into_owned();
+                }
+                let (id, theirs) = (key(row), fields(row));
+                countries.insert(theirs[country_at].clone());
                 let mut best = None;
-                if let Some(rows) = self.ours.get_mut(&(object.clone(), number.clone())) {
+                if let Some(rows) = self.ours.get_mut(&id) {
                     // an object with two main tags has two rows: the one that is most alike
-                    let n = (0..rows.len())
-                        .min_by_key(|n| differs(theirs, &rows[*n]).iter().filter(|d| **d).count());
+                    let far = |ours: &Fields| differ(&theirs, ours).iter().filter(|d| **d).count();
+                    let n = (0..rows.len()).min_by_key(|n| far(&rows[*n]));
                     best = n.map(|n| rows.swap_remove(n));
                 }
-                for count in [&mut all, by_kind.entry(kind.clone()).or_default()] {
+                let kind = &theirs[kind_at];
+                for count in [&mut all, by_kind.entry(kind.to_string()).or_default()] {
                     count.rows += 1;
                     let Some(ours) = &best else {
                         count.missing += 1;
                         continue;
                     };
-                    let differs = differs(theirs, ours);
-                    count.equal += u64::from(!differs[..EQUAL].contains(&true));
-                    count.letter +=
-                        u64::from((0..FIELDS.len()).all(|f| !differs[f] || !LETTER.contains(&FIELDS[f])));
-                    for (f, field) in FIELDS.iter().enumerate() {
-                        count.fields[f] += u64::from(!differs[f]);
-                        if differs[f] {
-                            let how = if text(ours, field).is_empty() {
+                    let differ = differ(&theirs, ours);
+                    count.equal += u64::from(!differ[..EQUAL].contains(&true));
+                    count.letter += u64::from((0..N).all(|f| !differ[f] || !LETTER.contains(&FIELDS[f])));
+                    for f in 0..N {
+                        count.fields[f] += u64::from(!differ[f]);
+                        if differ[f] {
+                            let how = if ours[f].is_empty() {
                                 0
-                            } else if text(theirs, field).is_empty() {
+                            } else if theirs[f].is_empty() {
                                 1
                             } else {
                                 2
@@ -134,61 +187,96 @@ impl Score {
                     }
                 }
                 match &best {
-                    None => writeln!(
-                        out,
-                        "missing\t{kind}\t{object}\t{}={}\t{number}",
-                        theirs["osm_key"], theirs["osm_value"]
-                    )?,
+                    None => missing.push((id, theirs)),
                     Some(ours) => {
-                        for (f, _) in FIELDS.iter().zip(differs(theirs, ours)).filter(|(_, d)| *d) {
-                            writeln!(out, "{f}\t{kind}\t{object}\t{}\t{}", text(theirs, f), text(ours, f))?;
+                        let object = &id.0;
+                        away.extend(metres(&theirs[N - 1], &ours[N - 1]));
+                        for (f, _) in differ(&theirs, ours).iter().enumerate().filter(|(_, d)| **d) {
+                            writeln!(out, "{}\t{kind}\t{object}\t{}\t{}", FIELDS[f], theirs[f], ours[f])?;
                         }
                     }
                 }
             }
+            Ok(())
+        })?;
+        // the object can be there with another number
+        let mut left: HashMap<&str, Vec<&str>> = HashMap::new();
+        for ((object, number), _) in self.ours.iter().filter(|(_, rows)| !rows.is_empty()) {
+            left.entry(object).or_default().push(number);
+        }
+        // the dump has a number and we don't, we have one and it doesn't, both have another
+        let mut numbers = [0; 3];
+        for ((object, number), theirs) in &missing {
+            let what = match left.get_mut(&**object) {
+                None => "missing",
+                Some(ours) => {
+                    ours.sort_unstable();
+                    let how = if ours[0].is_empty() { 0 } else { 1 + usize::from(!number.is_empty()) };
+                    numbers[how] += 1;
+                    "number"
+                }
+            };
+            let ours = left.get(&**object).map(|n| n.join(";")).unwrap_or_default();
+            writeln!(out, "{what}\t{}\t{object}\t{number}\t{ours}\t{}", theirs[kind_at], theirs[11])?;
         }
         let (mut more, mut elsewhere) = (0, 0);
         let ours: BTreeMap<_, _> = self.ours.iter().collect();
         for ((object, number), rows) in ours {
             for r in rows {
-                if !countries.contains(&*text(r, "country_code")) {
+                if !countries.contains(&r[country_at]) {
                     elsewhere += 1;
                     continue;
                 }
                 more += 1;
-                writeln!(out, "more\t{}\t{object}\t{}\t{number}", text(r, "address_type"), r["id"])?;
+                writeln!(out, "more\t{}\t{object}\t{}\t{number}", r[kind_at], r[11])?;
             }
         }
-        println!(
-            "{:<10} {:>8} {:>8} {:>8} {:>8}  {}",
-            "kind",
-            "rows",
-            "equal %",
-            "letter %",
-            "missing",
-            FIELDS.join(" ")
-        );
+        println!("{:<10} {:>8} {:>8} {:>8} {:>8}", "kind", "rows", "equal %", "letter %", "missing");
         for (kind, c) in by_kind.iter().chain([(&"all".to_string(), &all)]) {
             let share = |n: u64| format!("{:.2}", 100.0 * n as f64 / c.rows as f64);
-            let fields: Vec<_> = c.fields.iter().map(|n| share(*n)).collect();
-            let (equal, letter) = (share(c.equal), share(c.letter));
             println!(
-                "{kind:<10} {:>8} {equal:>8} {letter:>8} {:>8}  {}",
+                "{kind:<10} {:>8} {:>8} {:>8} {:>8}",
                 c.rows,
-                c.missing,
-                fields.join(" ")
+                share(c.equal),
+                share(c.letter),
+                c.missing
             );
         }
         println!("equal: {} are equal", FIELDS[..EQUAL].join(", "));
         println!("letter: {} are equal", LETTER.join(", "));
+        println!();
+        let kinds: Vec<_> = by_kind.keys().map(|k| format!("{k:>8.8}")).collect();
         println!(
-            "not compared: names in other languages, the main tag's value, positions, importance, bounds, extra tags"
+            "{:<14} {:>8} {} {:>10} {:>10} {:>10}",
+            "equal %",
+            "all",
+            kinds.join(" "),
+            "only dump",
+            "only we",
+            "both"
         );
-        println!("Where fields differ:");
-        println!("{:<14} {:>10} {:>10} {:>10}", "", "only dump", "only we", "both");
-        for (field, [dump, we, both]) in FIELDS.iter().zip(all.differ) {
-            println!("{field:<14} {dump:>10} {we:>10} {both:>10}");
+        for (f, field) in FIELDS.iter().enumerate() {
+            let share = |c: &Count| format!("{:>8.2}", 100.0 * c.fields[f] as f64 / c.rows as f64);
+            let kinds: Vec<_> = by_kind.values().map(share).collect();
+            let [dump, we, both] = all.differ[f];
+            println!("{field:<14} {} {} {dump:>10} {we:>10} {both:>10}", share(&all), kinds.join(" "));
         }
+        away.sort_by(f64::total_cmp);
+        let part = |share: f64| away.get((away.len() as f64 * share) as usize).copied().unwrap_or_default();
+        println!(
+            "position: equal within {NEAR_METRES} m; half are within {:.1} m, 90 % within {:.1} m, 99 % within {:.1} m",
+            part(0.5),
+            part(0.9),
+            part(0.99)
+        );
+        println!("importance: equal within {NEAR_IMPORTANCE}");
+        println!(
+            "of the missing rows {} are there with another number: {} only the dump has one, {} only we, {} both",
+            numbers.iter().sum::<u64>(),
+            numbers[0],
+            numbers[1],
+            numbers[2]
+        );
         println!(
             "rows only we have: {more}, and {elsewhere} in no country or one that the dump doesn't have"
         );

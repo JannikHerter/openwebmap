@@ -174,8 +174,9 @@ dependencies = [
 name = "owm-places"
 version = "0.1.0"
 dependencies = [
+ "libm",
+ "owm-address",
  "owm-living",
- "serde",
  "serde_json",
 ]
 

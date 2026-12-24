@@ -1,28 +1,24 @@
-// Which relations are read, the shapes they and ways get, and the longest line that counts are ported from
-// Nominatim 5.3.3 (https://nominatim.org), lib-lua/themes/nominatim/init.lua, licensed under the Apache License,
+// The shapes that ways and relations get are ported from Nominatim 5.3.3 (https://nominatim.org), lib-lua/themes/nominatim/init.lua, licensed under the Apache License,
 // Version 2.0 (see LICENSE-APACHE; Nominatim's README says so, the file doesn't):
 // Copyright (C) 2025 by the Nominatim developer community. For a full list of authors see its git log.
 // Changed: another language, and it reads OSM's files itself instead of being called by osm2pgsql.
-//! Which OSM objects are places, and their shapes: the first of the files between the programs.
+//! An extract of OSM, brought up to date with change files, and the shapes of its objects.
 
 use std::collections::HashMap;
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-use owm_living::model::{Kind, Node, Object, Pos, Relation, Tags, Way};
+use owm_living::model::{Kind, Node, Object, Pos, Relation, Way};
 use owm_living::osc::{self, Change};
 use owm_living::pbf;
-use serde_json::{Value, json};
-
-use crate::tags;
 
 /// One region's objects, as they are after all changes.
 #[derive(Default)]
-struct Region {
+pub struct Region {
     nodes: HashMap<i64, Pos>,
-    tagged: HashMap<i64, Node>,
-    ways: HashMap<i64, Way>,
-    relations: HashMap<i64, Relation>,
+    pub tagged: HashMap<i64, Node>,
+    pub ways: HashMap<i64, Way>,
+    pub relations: HashMap<i64, Relation>,
     /// where all of it is
     bounds: Option<Bounds>,
 }
@@ -94,19 +90,35 @@ impl Region {
         }
     }
 
-    fn line(&self, way: &Way) -> Option<Vec<Pos>> {
-        let mut line: Vec<Pos> = way.nodes.iter().filter_map(|(n, _)| self.nodes.get(n).copied()).collect();
-        line.dedup();
-        (line.len() > 1).then_some(line)
+    /// An extract, brought up to date with change files.
+    pub fn read(extract: &Path, changes: &[PathBuf]) -> io::Result<Region> {
+        let mut region = Region::default();
+        pbf::read(extract, &[Kind::Node, Kind::Way, Kind::Relation], |o| region.set(o))?;
+        region.bounds = Bounds::of(region.nodes.values());
+        for c in changes {
+            region.change(osc::read(c)?);
+        }
+        for (id, pos) in region.ways.values_mut().flat_map(|w| &mut w.nodes) {
+            *pos = region.nodes.get(id).copied();
+        }
+        Ok(region)
     }
+}
 
-    fn whole_line(&self, way: &Way) -> Option<Vec<Pos>> {
-        way.nodes.iter().all(|(n, _)| self.nodes.contains_key(n)).then(|| self.line(way))?
-    }
+/// The way as a line, without the nodes that aren't there.
+pub fn line(way: &Way) -> Option<Vec<Pos>> {
+    let mut line: Vec<Pos> = way.nodes.iter().filter_map(|(_, pos)| *pos).collect();
+    line.dedup();
+    (line.len() > 1).then_some(line)
+}
 
-    fn members<'a>(&'a self, r: &'a Relation) -> impl Iterator<Item = &'a Way> + 'a {
-        r.members.iter().filter(|m| m.object.kind == Kind::Way).filter_map(|m| self.ways.get(&m.object.id))
-    }
+pub fn is_ring(way: &Way, line: &[Pos]) -> bool {
+    is_closed(way) && line.len() > 3 && line.first() == line.last()
+}
+
+/// Whether all of it is there. A member that isn't, or a part of it, leaves a hole in a border.
+pub fn is_whole(way: &Way) -> bool {
+    line(way).is_some() && way.nodes.iter().all(|(_, pos)| pos.is_some())
 }
 
 fn is_closed(way: &Way) -> bool {
@@ -114,7 +126,7 @@ fn is_closed(way: &Way) -> bool {
 }
 
 /// Joins lines at their ends to rings. `None` if one stays open.
-fn rings(lines: Vec<Vec<Pos>>) -> Option<Vec<Vec<Pos>>> {
+pub fn rings(lines: Vec<Vec<Pos>>) -> Option<Vec<Vec<Pos>>> {
     let mut at: HashMap<Pos, Vec<usize>> = HashMap::new();
     let (mut out, mut open) = (vec![], vec![]);
     for l in lines {
@@ -157,7 +169,7 @@ fn rings(lines: Vec<Vec<Pos>>) -> Option<Vec<Vec<Pos>>> {
 }
 
 /// Joins lines where exactly two of them meet.
-fn joined(mut lines: Vec<Vec<Pos>>) -> Vec<Vec<Pos>> {
+pub fn joined(mut lines: Vec<Vec<Pos>>) -> Vec<Vec<Pos>> {
     let mut meet: HashMap<Pos, usize> = HashMap::new();
     for l in &lines {
         for end in [l[0], l[l.len() - 1]] {
@@ -181,123 +193,6 @@ fn joined(mut lines: Vec<Vec<Pos>>) -> Vec<Vec<Pos>> {
     }
     out.sort();
     out
-}
-
-fn points(line: &[Pos]) -> Value {
-    line.iter().map(|p| json!([p.lon, p.lat])).collect()
-}
-
-fn lines(all: &[Vec<Pos>]) -> Value {
-    all.iter().map(|l| points(l)).collect()
-}
-
-fn degrees(line: &[Pos]) -> f64 {
-    line.windows(2)
-        .map(|s| (s[0].lon as f64 - s[1].lon as f64).hypot(s[0].lat as f64 - s[1].lat as f64) / 1e7)
-        .sum()
-}
-
-fn places(id: &str, tags: &Tags, way: bool, relation: bool, shape: impl Fn() -> Option<Value>) -> Vec<Value> {
-    let found = tags::read(tags.iter(), way, relation);
-    let postcode = found.postcode_area.as_ref().or(found.postcode_point.as_ref());
-    if found.rows.is_empty() && postcode.is_none() && found.interpolation.is_none() {
-        return vec![];
-    }
-    let Some(shape) = shape() else { return vec![] };
-    let mut out = vec![];
-    if let Some((value, address)) = &found.interpolation {
-        out.push(
-            json!({"is": "interpolation", "id": id, "value": value, "address": address, "shape": shape}),
-        );
-    }
-    if let Some(p) = postcode {
-        let area = found.postcode_area.is_some();
-        out.push(json!({"is": "postcode", "id": id, "postcode": p, "area": area, "shape": shape}));
-    }
-    for r in found.rows {
-        let mut one = json!({
-            "is": "place", "id": format!("{id}/{}", r.key), "key": r.key, "value": r.value, "name": r.name,
-            "address": r.address, "extra": r.extra, "shape": shape,
-        });
-        if found.admin_level != 15 {
-            one["admin_level"] = found.admin_level.into();
-        }
-        out.push(one);
-    }
-    out
-}
-
-pub fn run(
-    extract: &PathBuf,
-    changes: &[PathBuf],
-    mut each: impl FnMut(Value) -> io::Result<()>,
-) -> io::Result<()> {
-    let mut region = Region::default();
-    pbf::read(extract, &[Kind::Node, Kind::Way, Kind::Relation], |o| region.set(o))?;
-    region.bounds = Bounds::of(region.nodes.values());
-    for c in changes {
-        region.change(osc::read(c)?);
-    }
-    let mut ids: Vec<i64> = region.tagged.keys().copied().collect();
-    ids.sort_unstable();
-    for id in ids {
-        let n = &region.tagged[&id];
-        let shape = || Some(json!({"point": [n.pos.lon, n.pos.lat]}));
-        places(&format!("N{id}"), &n.tags, false, false, shape).into_iter().try_for_each(&mut each)?;
-    }
-    let mut ids: Vec<i64> = region.ways.keys().copied().collect();
-    ids.sort_unstable();
-    for id in ids {
-        let w = &region.ways[&id];
-        let shape = || {
-            let line = region.line(w)?;
-            if is_closed(w) && line.len() > 3 && line.first() == line.last() {
-                return Some(json!({"area": lines(&[line])}));
-            }
-            (degrees(&line) <= 30.0).then(|| json!({"line": lines(&[line])}))
-        };
-        places(&format!("W{id}"), &w.tags, true, false, shape).into_iter().try_for_each(&mut each)?;
-    }
-    let mut ids: Vec<i64> = region.relations.keys().copied().collect();
-    ids.sort_unstable();
-    for id in ids {
-        let r = &region.relations[&id];
-        let name = format!("R{id}");
-        let of = |role: &str, kinds: &[Kind]| -> Vec<String> {
-            let all = r.members.iter().filter(|m| m.role == role && kinds.contains(&m.object.kind));
-            all.map(|m| format!("{}{}", ["N", "W", "R"][m.object.kind as usize], m.object.id)).collect()
-        };
-        match r.tags.get("type") {
-            Some("associatedStreet") => {
-                let streets = of("street", &[Kind::Way, Kind::Relation]);
-                if !streets.is_empty() {
-                    let houses = of("house", &[Kind::Node, Kind::Way, Kind::Relation]);
-                    each(json!({"is": "street", "id": name, "streets": streets, "houses": houses}))?;
-                }
-            }
-            Some("multipolygon" | "boundary") => {
-                let shape = || {
-                    // a member that isn't there, or a part of it, leaves a hole in the border
-                    let ways = r.members.iter().filter(|m| m.object.kind == Kind::Way).count();
-                    let all: Vec<_> = region.members(r).filter_map(|w| region.whole_line(w)).collect();
-                    if all.len() < ways {
-                        return None;
-                    }
-                    Some(json!({"area": lines(&rings(all)?)}))
-                };
-                places(&name, &r.tags, false, true, shape).into_iter().try_for_each(&mut each)?;
-            }
-            Some("waterway") => {
-                let shape = || {
-                    let all: Vec<_> = region.members(r).filter_map(|w| region.line(w)).collect();
-                    (!all.is_empty()).then(|| json!({"line": lines(&joined(all))}))
-                };
-                places(&name, &r.tags, false, true, shape).into_iter().try_for_each(&mut each)?;
-            }
-            _ => {}
-        }
-    }
-    Ok(())
 }
 
 #[cfg(test)]

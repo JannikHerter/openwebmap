@@ -10,6 +10,9 @@ publish.workspace = true
 [dependencies]
 # reads OSM's files and change files
 owm-living = { path = "../owm-living" }
-# reads and writes the files between the programs
-serde = { version = "1", features = ["derive"] }
+# which street, town and postcode a place belongs to
+owm-address = { path = "../../crates/owm-address" }
+# cosine and logarithm with the same result on every machine
+libm = "0.2"
+# reads and writes dumps
 serde_json = "1"

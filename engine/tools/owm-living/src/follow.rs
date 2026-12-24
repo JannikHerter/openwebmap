@@ -9,8 +9,10 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use crate::apply::apply;
+use crate::apply::{Delta, apply};
 use crate::base::Base;
 use crate::kv::Section;
 use crate::osc::{self, Change};
@@ -82,6 +84,25 @@ pub fn take(
     changes: Vec<Change>,
     sequence: u64,
 ) -> io::Result<Taken> {
+    take_with(store, base, changes, sequence, None)
+}
+
+/// Updates what another program keeps in the store. It is told what changed, and is committed with it.
+pub type More<'a> = dyn Fn(&mut Store, &Delta) -> io::Result<()> + 'a;
+
+pub fn take_with(
+    store: &mut Store,
+    base: Option<&Base>,
+    changes: Vec<Change>,
+    sequence: u64,
+    more: Option<&More>,
+) -> io::Result<Taken> {
+    if more.is_none() && store.kv.records.is_some() {
+        // they would be of older data, and nothing would show it
+        return Err(broken(
+            "the store has the search's records: use owm-places, which updates them too".into(),
+        ));
+    }
     let mut taken = Taken { changes: changes.len(), ..Taken::default() };
     if !changes.is_empty() {
         let delta = apply(store, changes)?;
@@ -90,6 +111,9 @@ pub fn take(
         if let Some(first_zoom) = store.kv.tiles.as_ref().map(|t| t.first_zoom) {
             let drawn = tiles::update(store, base, &delta, first_zoom)?;
             (taken.tiles_drawn, taken.tiles_changed) = (drawn.tiles, drawn.changed);
+        }
+        if let Some(more) = more {
+            more(store, &delta)?;
         }
     }
     store.kv.sequence = sequence;
@@ -117,6 +141,7 @@ pub fn take_minutes(
     base: Option<&Base>,
     region: &Region,
     files: &[PathBuf],
+    more: Option<&More>,
 ) -> io::Result<Taken> {
     let mut sequence = store.kv.sequence;
     let mut picked = Picked::new(store, region);
@@ -129,7 +154,7 @@ pub fn take_minutes(
         picked.add(osc::read(file)?)?;
     }
     let changes = picked.finish();
-    take(store, base, changes, sequence)
+    take_with(store, base, changes, sequence, more)
 }
 
 pub struct Follow<'a> {
@@ -142,6 +167,51 @@ pub struct Follow<'a> {
     pub source: &'a dyn Source,
     /// Says what was done.
     pub say: &'a dyn Fn(String),
+    pub more: Option<&'a More<'a>>,
+}
+
+/// Asks once a minute, and for a new day once an hour. A failure (no network) is said, and tried again.
+pub fn follow(dir: &Path, region: &Path, daily: &str, once: bool, more: Option<&More>) -> io::Result<()> {
+    let region = Region::parse(&fs::read_to_string(region)?)?;
+    let now = || SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
+    let say = |what: String| println!("{} {what}", now());
+    let minutely = "https://planet.openstreetmap.org/replication/minute";
+    let follow = Follow { dir, region: &region, daily, minutely, source: &Curl, say: &say, more };
+    let mut next_day = 0;
+    loop {
+        let start = now();
+        if start >= next_day {
+            // the minutes go on without it
+            match follow.days() {
+                Ok(()) => next_day = start + 3600,
+                Err(e) if once => return Err(e),
+                Err(e) => say(format!("no new day, again in a minute: {e}")),
+            }
+        }
+        match follow.minutes() {
+            Ok(state) => say(format!("has all changes up to {} ({})", state.time, state.sequence)),
+            Err(e) if once => return Err(e),
+            Err(e) => say(format!("no new minutes, again in a minute: {e}")),
+        }
+        if once {
+            return Ok(());
+        }
+        std::thread::sleep(Duration::from_secs(60u64.saturating_sub(now().saturating_sub(start)).max(5)));
+    }
+}
+
+/// The program `curl`: a client with TLS in here would be larger than all the rest.
+struct Curl;
+
+impl Source for Curl {
+    fn get(&self, url: &str) -> io::Result<Vec<u8>> {
+        let args = ["-fsSL", "--retry", "3", "--max-time", "120", "-A", "osm-replication-client", "--", url];
+        let out = Command::new("curl").args(args).output()?;
+        if !out.status.success() {
+            return Err(io::Error::other(String::from_utf8_lossy(&out.stderr).trim().to_owned() + " " + url));
+        }
+        Ok(out.stdout)
+    }
 }
 
 impl Follow<'_> {
@@ -155,7 +225,7 @@ impl Follow<'_> {
             let sequence = base.kv.sequence + 1;
             let file = self.source.get(&numbered(self.daily, sequence, "osc.gz"))?;
             let changes = osc::parse(&crate::blocks::gunzip(&file)?)?;
-            let taken = take(&mut base, archive.as_ref(), changes, sequence)?;
+            let taken = take_with(&mut base, archive.as_ref(), changes, sequence, self.more)?;
             (self.say)(format!("day {sequence}: {taken}"));
         }
         let name = format!("live-{}", base.kv.sequence);
@@ -220,7 +290,7 @@ impl Follow<'_> {
             let first = live.kv.sequence + 1;
             let files = (first..=newest).take(TOGETHER).map(|n| self.minute(n));
             let files = files.collect::<io::Result<Vec<_>>>()?;
-            let taken = take_minutes(live, archive.as_ref(), self.region, &files)?;
+            let taken = take_minutes(live, archive.as_ref(), self.region, &files, self.more)?;
             let behind = newest - live.kv.sequence;
             (self.say)(format!("minutes {first} to {}, {behind} behind: {taken}", live.kv.sequence));
         }
@@ -309,7 +379,7 @@ impl Follow<'_> {
     }
 }
 
-fn remove(dir: &Path) -> io::Result<()> {
+pub fn remove(dir: &Path) -> io::Result<()> {
     match fs::remove_dir_all(dir) {
         Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
         _ => Ok(()),

@@ -81,8 +81,9 @@ fn follows_and_starts_again_from_each_day() {
 
     let said = RefCell::new(Vec::new());
     let say = |what: String| said.borrow_mut().push(what);
+    let (daily, minutely) = ("daily", "minute");
     let follow =
-        Follow { dir: &dir, region: &region, daily: "daily", minutely: "minute", source: &server, say: &say };
+        Follow { dir: &dir, region: &region, daily, minutely, source: &server, say: &say, more: None };
     // looking at the live store before there is one doesn't make one
     assert!(Store::open(&dir.join("live")).unwrap().kv.keys().is_empty());
     assert!(follow.minutes().is_err() && !dir.join("live").exists());

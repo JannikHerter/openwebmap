@@ -1,24 +1,45 @@
-//! owm-places: makes the geocoder's records from OSM. It works in steps with files between them, because which
-//! street, town and county a place belongs to is found by a program of its own.
+//! owm-places: makes the dump that the geocoder's index is built from, out of OSM.
 
 mod changes;
+mod compute;
+mod dump;
 mod extract;
+mod importance;
+mod living;
+mod middle;
+mod objects;
+mod postcodes;
 mod records;
 mod score;
 mod tags;
 
-use std::collections::HashMap;
 use std::fs::File;
-use std::io::{self, BufRead, BufReader, BufWriter, Write};
-use std::path::PathBuf;
+use std::io::{self, BufRead, BufReader, BufWriter};
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use owm_living::apply::Delta;
+use owm_living::follow::{follow, open_base, remove, take_with};
+use owm_living::store::{Store, compare};
 use serde_json::Value;
 
-const USAGE: &str = "owm-places extract <places.jsonl> <osm.pbf> [<changes.osc.gz> …]
-owm-places records <places.jsonl> <addresses.jsonl> <records.jsonl>
-owm-places changes <records before> <records.jsonl> <changes.jsonl>
-owm-places score <records.jsonl> <dump.jsonl> <differences.tsv>";
+const USAGE: &str =
+    "owm-places compute [--views <qrank.csv>] <country> <dump.jsonl> <osm.pbf> [<changes.osc.gz> …]
+owm-places records <store> [<records.jsonl>]              the same inside a store of owm-living: `apply` keeps them up to date
+owm-places apply <store> <changes.osc.gz>…                  takes the region's daily files into the store
+owm-places follow <folder> <region.poly> <daily url> [once] keeps <folder>/live up to date with OSM: `owm-living follow`, with records
+owm-places since <mark> <store> <changes.jsonl>             which records changed since <mark>, and sets it anew. It is a fork
+                                                            of the store, so it takes no space
+owm-places check <store> <new store>                        makes the records anew in a fork: are they the same?
+owm-places changes <dump before> <dump.jsonl> <changes.jsonl>
+owm-places score <our dump> <dump.jsonl> <differences.tsv>";
+
+/// (page views aren't in the store yet: they'd have to be there for every Wikidata item, also for those not in OSM yet)
+const SETTINGS: living::Settings = living::Settings { home: "", views: &importance::Views::NONE };
+
+fn update(store: &mut Store, delta: &Delta) -> io::Result<()> {
+    living::update(store, delta, &SETTINGS)
+}
 
 fn read(path: &str, mut each: impl FnMut(Value) -> io::Result<()>) -> io::Result<()> {
     for line in BufReader::with_capacity(1 << 20, File::open(path)?).lines() {
@@ -34,57 +55,93 @@ fn write(
 ) -> io::Result<()> {
     let part = format!("{path}.part");
     let mut out = BufWriter::with_capacity(1 << 20, File::create(&part)?);
-    fill(&mut |v| {
-        serde_json::to_writer(&mut out, &v)?;
-        out.write_all(b"\n")
-    })?;
+    fill(&mut |v| dump::write(&v, &mut out))?;
     out.into_inner().map_err(|e| e.into_error())?.sync_all()?;
     std::fs::rename(part, path)
-}
-
-fn make_records(places: &str, addresses: &str, out: &str) -> io::Result<()> {
-    let (mut all, mut at) = (HashMap::new(), HashMap::new());
-    let mut order = vec![];
-    read(places, |p| {
-        if p["is"] == "place" {
-            let p: records::Place = serde_json::from_value(p)?;
-            order.push(p.id.clone());
-            all.insert(p.id.clone(), p);
-        }
-        Ok(())
-    })?;
-    read(addresses, |a| {
-        let a: records::Address = serde_json::from_value(a)?;
-        at.insert(a.id.clone(), a);
-        Ok(())
-    })?;
-    let maker = records::Maker::new(all, at);
-    write(out, |each| order.iter().flat_map(|id| maker.of(id)).try_for_each(each))
 }
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(|a| &**a).collect();
+    let (views, args) = match &args[..] {
+        ["compute", "--views", file, rest @ ..] => (*file, [&["compute"], rest].concat()),
+        all => ("/dev/null", all.to_vec()),
+    };
     let done = match &args[..] {
-        ["extract", out, pbf, changes @ ..] => {
+        ["compute", home, out, pbf, changes @ ..] => (|| {
             let changes: Vec<PathBuf> = changes.iter().map(PathBuf::from).collect();
-            write(out, |each| extract::run(&PathBuf::from(pbf), &changes, each))
+            let region = extract::Region::read(Path::new(pbf), &changes)?;
+            let views = BufReader::with_capacity(1 << 20, File::open(views)?);
+            write(out, |each| compute::run(&region, home, views, each))
+        })(),
+        ["records", dir, out @ ..] if out.len() < 2 => (|| {
+            let mut store = Store::open(Path::new(dir))?;
+            if store.kv.records != Some(living::VERSION) {
+                living::build(&mut store, &SETTINGS)?;
+                store.kv.commit()?;
+            }
+            out.iter().try_for_each(|out| {
+                let part = format!("{out}.part");
+                let mut file = BufWriter::with_capacity(1 << 20, File::create(&part)?);
+                living::export(&store, &mut file)?;
+                file.into_inner().map_err(|e| e.into_error())?.sync_all()?;
+                std::fs::rename(part, out)
+            })
+        })(),
+        ["apply", dir, files @ ..] if !files.is_empty() => (|| {
+            let mut store = Store::open(Path::new(dir))?;
+            let base = open_base(&store)?;
+            for file in files {
+                let start = std::time::Instant::now();
+                let changes = owm_living::osc::read(Path::new(file))?;
+                let sequence = store.kv.sequence + 1;
+                let taken = take_with(&mut store, base.as_ref(), changes, sequence, Some(&update))?;
+                println!("{file}: {taken}, {} ms", start.elapsed().as_millis());
+            }
+            Ok(())
+        })(),
+        ["follow", dir, region, daily] => {
+            follow(Path::new(dir), Path::new(region), daily, false, Some(&update))
         }
-        ["records", places, addresses, out] => make_records(places, addresses, out),
+        ["follow", dir, region, daily, "once"] => {
+            follow(Path::new(dir), Path::new(region), daily, true, Some(&update))
+        }
+        ["since", mark, dir, out] => (|| {
+            // the store can go on meanwhile: what is compared is what the next mark has
+            let (next, mut store) = (PathBuf::from(format!("{mark}.new")), Store::open(Path::new(dir))?);
+            remove(&next)?;
+            let sequence = store.kv.sequence;
+            let now = Store { kv: store.kv.fork(&next, sequence)? };
+            drop(store);
+            let changes = living::since(&Store::open(Path::new(mark))?, &now)?;
+            write(out, |each| changes.iter().try_for_each(|(id, sides)| each(living::json(id, sides)?)))?;
+            remove(Path::new(mark))?;
+            std::fs::rename(next, mark)
+        })(),
+        ["check", dir, new] => (|| {
+            let mut store = Store::open(Path::new(dir))?;
+            let sequence = store.kv.sequence;
+            let mut fresh = Store { kv: store.kv.fork(Path::new(new), sequence)? };
+            living::build(&mut fresh, &SETTINGS)?;
+            let differ = compare(&store, &fresh)?;
+            println!("{} blocks, {} differ", differ.blocks, differ.different.len());
+            if differ.different.is_empty() {
+                Ok(())
+            } else {
+                Err(io::Error::other(format!("{:?}", differ.different)))
+            }
+        })(),
         ["changes", before, after, out] => (|| {
             let (mut old, mut new) = (changes::Sums::default(), changes::Sums::default());
-            read(before, |r| old.add(&r))?;
-            read(after, |r| new.add(&r))?;
+            read(before, |l| Ok(old.add(&l)))?;
+            read(after, |l| Ok(new.add(&l)))?;
             write(out, |each| new.since(&old).into_iter().try_for_each(each))
         })(),
-        ["score", records, dump, differences] => (|| {
-            let mut ours = vec![];
-            read(records, |r| {
-                ours.push(r);
-                Ok(())
-            })?;
+        ["score", ours, dump, differences] => (|| {
+            let mut score = score::Score::default();
+            read(ours, |l| Ok(score.add(&l)))?;
             let out = BufWriter::new(File::create(differences)?);
-            score::Score::new(ours.into_iter()).run(BufReader::new(File::open(dump)?), out)
+            score.run(|each| read(dump, each), out)
         })(),
         _ => {
             eprintln!("{USAGE}");
