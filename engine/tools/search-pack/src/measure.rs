@@ -67,7 +67,18 @@ impl Host {
         let root = Trailer::parse(&tail).ok_or_else(|| io::Error::other("no pack"))?.root;
         let store = Rc::new(Store::new(budget));
         let id = store.open(len, root);
-        Ok(Host { file, len, root, store, id, pack: SearchPack::new(id, limits), by_section: BTreeMap::new(), trace: false, trips: Vec::new(), loaded: Vec::new() })
+        Ok(Host {
+            file,
+            len,
+            root,
+            store,
+            id,
+            pack: SearchPack::new(id, limits),
+            by_section: BTreeMap::new(),
+            trace: false,
+            trips: Vec::new(),
+            loaded: Vec::new(),
+        })
     }
 
     fn read(&self, r: Range) -> io::Result<Vec<u8>> {
@@ -173,11 +184,7 @@ impl Query {
             let list = v.as_array().map(|a| a.iter().filter_map(text).collect());
             (k.clone(), list.unwrap_or_else(|| text(v).into_iter().collect()))
         });
-        Some(Query {
-            id: text(&v["id"])?,
-            category: text(&v["category"])?,
-            params: params.collect(),
-        })
+        Some(Query { id: text(&v["id"])?, category: text(&v["category"])?, params: params.collect() })
     }
 
     fn get(&self, k: &str) -> &str {
@@ -225,7 +232,9 @@ pub fn queries(path: &Path, every: usize) -> io::Result<Vec<Query>> {
 
 fn percentiles(mut v: Vec<f64>) -> String {
     v.sort_by(f64::total_cmp);
-    let at = |p: f64| v.get(((v.len() as f64 * p) as usize).min(v.len().saturating_sub(1))).copied().unwrap_or(0.0);
+    let at = |p: f64| {
+        v.get(((v.len() as f64 * p) as usize).min(v.len().saturating_sub(1))).copied().unwrap_or(0.0)
+    };
     let mean = v.iter().sum::<f64>() / v.len().max(1) as f64;
     format!("p50 {:>7.1}  p95 {:>7.1}  max {:>7.1}  mean {:>7.1}", at(0.5), at(0.95), at(1.0), mean)
 }
@@ -245,7 +254,13 @@ const TYPED: [&str; 7] =
 
 /// Types every query letter by letter: cold, and if wanted (`ahead`) with
 /// the area loaded by another search before.
-pub fn typing(file: &Arc<File>, queries: &[Query], limits: Limits, worst: usize, ahead: bool) -> io::Result<()> {
+pub fn typing(
+    file: &Arc<File>,
+    queries: &[Query],
+    limits: Limits,
+    worst: usize,
+    ahead: bool,
+) -> io::Result<()> {
     let mut keys: [Vec<Traffic>; 2] = Default::default();
     let (mut first, mut pasted, mut sessions) = (Vec::new(), Vec::new(), Vec::new());
     let mut by_category: BTreeMap<&str, Vec<Traffic>> = BTreeMap::new();
@@ -281,8 +296,11 @@ pub fn typing(file: &Arc<File>, queries: &[Query], limits: Limits, worst: usize,
                 first.push(t);
             } else {
                 keys[0].push(t);
-                let trips: Vec<String> =
-                    host.trips.iter().map(|t| t.keys().map(String::as_str).collect::<Vec<_>>().join("+")).collect();
+                let trips: Vec<String> = host
+                    .trips
+                    .iter()
+                    .map(|t| t.keys().map(String::as_str).collect::<Vec<_>>().join("+"))
+                    .collect();
                 let e = chains.entry(trips.join(" > ")).or_default();
                 *e = (e.0 + 1, e.1 + t.bytes);
                 by_category.entry(&q.category).or_default().push(t);
@@ -323,7 +341,9 @@ pub fn typing(file: &Arc<File>, queries: &[Query], limits: Limits, worst: usize,
     println!("answers that depend on what was loaded: {} of {} {changed:?}", changed.len(), sessions.len());
     println!("each further letter, by category");
     for (c, list) in by_category {
-        let over = |f: &dyn Fn(&Traffic) -> bool| 100.0 * list.iter().filter(|t| f(t)).count() as f64 / list.len() as f64;
+        let over = |f: &dyn Fn(&Traffic) -> bool| {
+            100.0 * list.iter().filter(|t| f(t)).count() as f64 / list.len() as f64
+        };
         println!(
             "  {c:<14} kB {}   >1 round trip {:.1} %  >50 kB {:.1} %",
             percentiles(list.iter().map(|t| t.bytes as f64 / 1000.0).collect()),
@@ -353,9 +373,11 @@ pub fn typing(file: &Arc<File>, queries: &[Query], limits: Limits, worst: usize,
 /// query and the four nearest others, all at the map of the first.
 pub fn town(file: &Arc<File>, queries: &[Query], limits: Limits, every: usize) -> io::Result<()> {
     const SEARCHES: usize = 5;
-    let at = |q: &Query| (q.get("lon").parse::<f64>().unwrap_or(0.0), q.get("lat").parse::<f64>().unwrap_or(0.0));
+    let at =
+        |q: &Query| (q.get("lon").parse::<f64>().unwrap_or(0.0), q.get("lat").parse::<f64>().unwrap_or(0.0));
     let typed: Vec<&Query> = queries.iter().filter(|q| TYPED.contains(&q.category.as_str())).collect();
-    let (mut first, mut further, mut whole, mut pasted): ([Vec<Traffic>; SEARCHES], [Vec<Traffic>; SEARCHES], [Vec<Traffic>; SEARCHES], [Vec<Traffic>; SEARCHES]) = Default::default();
+    type Each = [Vec<Traffic>; SEARCHES];
+    let [mut first, mut further, mut whole, mut pasted]: [Each; 4] = Default::default();
     // what the first letter of a first search loads: in how many of them, and its bytes
     let mut ranges: BTreeMap<u64, (usize, usize)> = BTreeMap::new();
     let (mut towns, mut furthest) = (0, 0.0_f64);
@@ -388,7 +410,11 @@ pub fn town(file: &Arc<File>, queries: &[Query], limits: Limits, every: usize) -
                 }
                 let t = typing.round(&requests)?.1;
                 total += t;
-                if n == 1 { first[i].push(t) } else { further[i].push(t) }
+                if n == 1 {
+                    first[i].push(t)
+                } else {
+                    further[i].push(t)
+                }
                 if i == 0 && n == 1 {
                     for r in &typing.loaded {
                         let e = ranges.entry(r.offset).or_default();
@@ -522,7 +548,7 @@ fn answer(mut stream: TcpStream, host: &mut Host) -> io::Result<()> {
     let url = line.split(' ').nth(1).unwrap_or("/").to_string();
     let (status, body) = match url.as_str() {
         "/status" => (200, json!({ "status": "Ok" }).to_string()),
-        _ => host.round(&[url.clone()]).map(|(mut a, _)| a.remove(0)).unwrap_or_else(|e| {
+        _ => host.round(std::slice::from_ref(&url)).map(|(mut a, _)| a.remove(0)).unwrap_or_else(|e| {
             eprintln!("{url}: {e}");
             (500, json!({ "message": e.to_string() }).to_string())
         }),

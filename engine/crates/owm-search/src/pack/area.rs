@@ -61,7 +61,7 @@ pub fn areas(r: &mut Reader) -> Option<Vec<Area>> {
     while let Some(bounds) = open.pop() {
         let cut = r.varint()?;
         if cut > 0 {
-            let axis = (cut - 1 & 1) as usize;
+            let axis = ((cut - 1) & 1) as usize;
             let middle = (bounds[axis] as i64 + bounds[axis + 2] as i64) / 2 / STEP;
             let line = middle.checked_add(owm_store::unzigzag((cut - 1) >> 1))?.checked_mul(STEP)?;
             let line = i32::try_from(line).ok()?;
@@ -131,7 +131,8 @@ impl Header {
         let mut first_id = area.first_id;
         for _ in 0..r.count()? {
             let shared = r.count()?;
-            let from = format!("{}{}", buckets.last().map_or("", |b| &b.from).get(..shared)?, string(&mut r)?);
+            let from =
+                format!("{}{}", buckets.last().map_or("", |b| &b.from).get(..shared)?, string(&mut r)?);
             let link = link(&mut r)?;
             buckets.push(Bucket { from, link, first_id });
             first_id = first_id.checked_add(r.varint()?.try_into().ok()?)?;

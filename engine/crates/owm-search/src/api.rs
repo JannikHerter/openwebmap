@@ -215,7 +215,9 @@ pub fn reverse(e: &dyn Index, query: &str) -> Result<String, Error> {
         extra: p
             .all("osm_extra")
             .iter()
-            .map(|t| ExtraFilter::parse(t).ok_or_else(|| "Invalid format for osm_extra parameter.".to_string()))
+            .map(|t| {
+                ExtraFilter::parse(t).ok_or_else(|| "Invalid format for osm_extra parameter.".to_string())
+            })
             .collect::<Result<_, _>>()?,
     };
     let Some(steps) = p.get("radius_steps") else {

@@ -334,7 +334,8 @@ impl Branch {
         let mut in_root = true;
         loop {
             // (nodes on the way that stand in one list follow each other downwards)
-            let on_the_way = |e: &&Entry| matches!(e.kind, Kind::Node { .. }) && word.starts_with(e.key.as_str());
+            let on_the_way =
+                |e: &&Entry| matches!(e.kind, Kind::Node { .. }) && word.starts_with(e.key.as_str());
             let Some(node) = list.iter().rfind(on_the_way) else {
                 if in_root {
                     return Ok(None);
@@ -526,7 +527,8 @@ pub mod write {
 
     /// The one-letter nodes with the most places, for the root.
     pub fn top(entries: &[Entry], most: usize) -> Vec<Entry> {
-        let one = |key: &str| key.chars().count() == 1 || key.chars().count() == 2 && key.starts_with(is_group);
+        let one =
+            |key: &str| key.chars().count() == 1 || key.chars().count() == 2 && key.starts_with(is_group);
         let mut list: Vec<(u32, &Entry)> = entries
             .iter()
             .filter(|e| one(&e.key))

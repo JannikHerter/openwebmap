@@ -42,7 +42,8 @@ impl Sheet {
         let postcodes: Vec<String> = (0..r.count()?).map(|_| string(&mut r)).collect::<Option<_>>()?;
         let parts: Vec<Names> =
             (0..r.count()?).map(|_| names(&mut r, &shared.name_keys)).collect::<Option<_>>()?;
-        let mut houses: Vec<House> = streets.iter().map(|s| House { street: *s, ..House::default() }).collect();
+        let mut houses: Vec<House> =
+            streets.iter().map(|s| House { street: *s, ..House::default() }).collect();
         for h in &mut houses {
             h.number = string(&mut r)?;
         }

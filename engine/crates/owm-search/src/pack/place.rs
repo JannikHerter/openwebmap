@@ -68,7 +68,8 @@ impl Addresses {
 
     /// Whether an address has a word (or with `prefix` one that starts with it).
     pub fn has_word(&self, word: &str, prefix: bool) -> bool {
-        (0..self.list.len()).any(|i| self.has(i as u32, &|w: &String| w == word || prefix && w.starts_with(word)))
+        (0..self.list.len())
+            .any(|i| self.has(i as u32, &|w: &String| w == word || prefix && w.starts_with(word)))
     }
 
     fn has(&self, address: u32, fits: &impl Fn(&String) -> bool) -> bool {
@@ -91,7 +92,7 @@ pub(crate) fn about(typed: &str, word: &str, max: u8, typing: bool) -> Option<us
     }
     let whole = text::edit_distance(typed, word, max as usize, false);
     let start = if typing { text::edit_distance(typed, word, 1, true) } else { None };
-    whole.into_iter().chain(start).map(usize::from).min()
+    whole.into_iter().chain(start).min()
 }
 
 fn words_of(names: &Keyed) -> Vec<String> {
@@ -332,12 +333,7 @@ pub fn addresses(r: &mut Reader, shared: &Shared) -> Option<Rc<Addresses>> {
 }
 
 /// The places of a block. `first_id`, `table`: the id of the area's first place, its addresses.
-pub fn places(
-    r: &mut Reader,
-    shared: &Shared,
-    first_id: u32,
-    table: &Rc<Addresses>,
-) -> Option<Vec<Place>> {
+pub fn places(r: &mut Reader, shared: &Shared, first_id: u32, table: &Rc<Addresses>) -> Option<Vec<Place>> {
     let n = r.count()?;
     // (a place takes several bytes: a damaged count can't fill the memory)
     if n > r.0.len() {
@@ -354,9 +350,7 @@ pub fn places(
     let address = columns(n)?;
     let (lon0, lat0) = (r.signed()?, r.signed()?);
     let mut axis = |from: i64| -> Option<Vec<i32>> {
-        (0..n)
-            .map(|_| i32::try_from((from + r.varint()? as i64).checked_mul(STEP as i64)?).ok())
-            .collect()
+        (0..n).map(|_| i32::try_from((from + r.varint()? as i64).checked_mul(STEP as i64)?).ok()).collect()
     };
     let (lon, lat) = (axis(lon0)?, axis(lat0)?);
     let mut out = Vec::with_capacity(n);
@@ -493,7 +487,7 @@ pub mod write {
             }
             let mut parts = [0; 6];
             // (any key does: `info` leaves these out)
-            let more = Names::from_iter(Some(("default".into(), a.more.clone())).filter(|_| !a.more.is_empty()));
+            let more = Names::from_iter((!a.more.is_empty()).then(|| ("default".into(), a.more.clone())));
             for (i, p) in a.parts.iter().chain([&more]).enumerate().filter(|(_, p)| !p.is_empty()) {
                 parts[i] = *self.part_ids.entry(p.clone()).or_insert_with(|| {
                     self.parts.push(p.clone());
@@ -598,7 +592,7 @@ pub mod write {
             put_names(out, &p.info.x, &shared.extra_keys);
         }
         // from the place's own point as the reader has it
-        let own = |p: &Source, i: usize| step(if i % 2 == 0 { p.doc.lon } else { p.doc.lat });
+        let own = |p: &Source, i: usize| step(if i.is_multiple_of(2) { p.doc.lon } else { p.doc.lat });
         for (p, e) in all().filter_map(|p| Some((p, p.info.e?))) {
             for (i, v) in e.iter().enumerate() {
                 put_varint(out, zigzag(step(model::enc_coord(*v)) - own(p, i)));

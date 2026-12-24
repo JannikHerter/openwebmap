@@ -107,12 +107,23 @@ fn main() -> std::io::Result<()> {
                 }
                 "town" => {
                     let path = PathBuf::from(arg(&args, "--queries").expect("--queries FILE"));
-                    measure::town(&file, &measure::queries(&path, 1)?, limits, number(&args, "--every", 100))?;
+                    measure::town(
+                        &file,
+                        &measure::queries(&path, 1)?,
+                        limits,
+                        number(&args, "--every", 100),
+                    )?;
                 }
                 _ => {
                     let path = PathBuf::from(arg(&args, "--queries").expect("--queries FILE"));
                     let queries = measure::queries(&path, number(&args, "--every", 10))?;
-                    measure::typing(&file, &queries, limits, number(&args, "--worst", 20), args.iter().any(|a| a == "--ahead"))?;
+                    measure::typing(
+                        &file,
+                        &queries,
+                        limits,
+                        number(&args, "--worst", 20),
+                        args.iter().any(|a| a == "--ahead"),
+                    )?;
                 }
             }
         }

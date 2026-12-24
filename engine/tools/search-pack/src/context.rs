@@ -44,7 +44,10 @@ pub fn read(e: &Engine, docs: &[u32]) -> io::Result<Context> {
     let mut address: Vec<u32> = Vec::with_capacity(docs.len());
     let (mut street, mut ends): (Vec<u32>, Vec<u32>) = (Vec::new(), Vec::with_capacity(docs.len()));
     let mut parts: HashMap<u32, Vec<u32>> = HashMap::new();
-    let country: Vec<Vec<u32>> = e.meta.country_codes.iter()
+    let country: Vec<Vec<u32>> = e
+        .meta
+        .country_codes
+        .iter()
         .map(|cc| {
             let names = e.meta.countries.get(cc).map(|n| indexed_names(&e.meta, cc, n)).unwrap_or_default();
             names.values().chain([cc]).flat_map(|n| text::words(n)).map(|w| hash(&w)).collect()
@@ -61,10 +64,15 @@ pub fn read(e: &Engine, docs: &[u32]) -> io::Result<Context> {
             let mut all: Vec<u32> = country[*cc as usize].clone();
             all.extend(pc.iter().flat_map(|pc| postcode_words(pc)).map(|w| hash(&w)));
             for p in a.iter().filter(|p| **p != 0) {
-                all.extend(parts.entry(*p).or_insert_with(|| {
-                    let names = e.part(*p).unwrap_or_default();
-                    names.values().flat_map(|n| text::words(n)).map(|w| hash(&w)).collect()
-                }).iter());
+                all.extend(
+                    parts
+                        .entry(*p)
+                        .or_insert_with(|| {
+                            let names = e.part(*p).unwrap_or_default();
+                            names.values().flat_map(|n| text::words(n)).map(|w| hash(&w)).collect()
+                        })
+                        .iter(),
+                );
             }
             all.sort_unstable();
             all.dedup();

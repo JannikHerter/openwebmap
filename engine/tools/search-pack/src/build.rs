@@ -9,18 +9,18 @@ use std::time::Instant;
 use crate::context::Context;
 use openwebmap_geocoder::engine::Engine;
 use owm_search::model::{self, Doc, House, Info, Meta, Names, tile};
+use owm_search::pack::VERSION;
 use owm_search::pack::area::{Area, tag_word, write as area_write};
-use owm_search::pack::houses::write::{SourceHouse, sheet};
-use owm_search::pack::slips::Meant;
-use owm_search::pack::slips::write::{Slips, about};
 use owm_search::pack::houses::IN_SHEET;
+use owm_search::pack::houses::write::{SourceHouse, sheet};
 use owm_search::pack::place::write::{FullAddress, Source, Table, put_places, put_string};
 use owm_search::pack::place::{Shared, postcode_words};
+use owm_search::pack::slips::Meant;
+use owm_search::pack::slips::write::{Slips, about};
 use owm_search::pack::tree;
 use owm_search::pack::tree::write::{Builder, Pair, Shape, below, ends, link, pages, top};
 use owm_search::pack::tree::{KINDS, Pages, country_word, kind_word, write_entries};
 use owm_search::pack::words::{AREAS, Word, write as write_words};
-use owm_search::pack::VERSION;
 use owm_search::text;
 use owm_store::{Codec, Kind, Link, PackWriter, put_varint};
 
@@ -170,7 +170,13 @@ fn in_order<T: Send>(
 fn morton(x: u32, y: u32) -> u64 {
     let spread = |v: u32| {
         let mut v = v as u64;
-        for (s, m) in [(16, 0x0000_FFFF_0000_FFFFu64), (8, 0x00FF_00FF_00FF_00FF), (4, 0x0F0F_0F0F_0F0F_0F0F), (2, 0x3333_3333_3333_3333), (1, 0x5555_5555_5555_5555)] {
+        for (s, m) in [
+            (16, 0x0000_FFFF_0000_FFFFu64),
+            (8, 0x00FF_00FF_00FF_00FF),
+            (4, 0x0F0F_0F0F_0F0F_0F0F),
+            (2, 0x3333_3333_3333_3333),
+            (1, 0x5555_5555_5555_5555),
+        ] {
             v = (v | v << s) & m;
         }
         v
@@ -194,7 +200,14 @@ type At = (u64, i32, i32, u32);
 
 /// Cuts a box in two with as many places on each side, again and again, until no box has more
 /// than `most`.
-fn cut(points: &mut [At], from: usize, bounds: [i32; 4], most: usize, lines: &mut Vec<u8>, out: &mut Vec<Cell>) {
+fn cut(
+    points: &mut [At],
+    from: usize,
+    bounds: [i32; 4],
+    most: usize,
+    lines: &mut Vec<u8>,
+    out: &mut Vec<Cell>,
+) {
     let n = points.len();
     if n > most {
         // across the longer side (a degree of longitude is shorter in the north)
@@ -277,7 +290,8 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
     };
     log(&input.context.note());
     // (the others stand with their places)
-    let (kv_list, rare) = kv_list.split_at(kv_list.iter().take_while(|i| kv_count[**i] as usize >= o.kind).count());
+    let (kv_list, rare) =
+        kv_list.split_at(kv_list.iter().take_while(|i| kv_count[**i] as usize >= o.kind).count());
     log(&format!("{} kinds of places, {} rare ones", kv_list.len(), rare.len()));
     input.kv.fill(kv_list.len() as u32);
     for (new, old) in kv_list.iter().enumerate() {
@@ -348,7 +362,9 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
         }
         for j in 0..plain {
             let (w, i) = pairs[j];
-            if best[i as usize] && !names[w as usize].starts_with(|c: char| ('\u{E000}'..'\u{F900}').contains(&c)) {
+            if best[i as usize]
+                && !names[w as usize].starts_with(|c: char| ('\u{E000}'..'\u{F900}').contains(&c))
+            {
                 let c = input.countries[input.doc(i).country as usize];
                 pairs.push((words.get(&country_word(c, &names[w as usize])), i));
             }
@@ -359,7 +375,12 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
         p.0 = place[p.0 as usize];
     }
     pairs.sort_unstable();
-    log(&format!("{} words, {} pairs, {} of them of countries", words.len(), pairs.len(), pairs.len() - plain));
+    log(&format!(
+        "{} words, {} pairs, {} of them of countries",
+        words.len(),
+        pairs.len(),
+        pairs.len() - plain
+    ));
     let mut frequency = vec![0u32; words.len()];
     for p in &pairs {
         frequency[p.0 as usize] += 1;
@@ -384,7 +405,12 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
     for p in &points {
         all = [all[0].min(p.1), all[1].min(p.2), all[2].max(p.1), all[3].max(p.2)];
     }
-    let all = [area_write::line(all[0]) - 1000, area_write::line(all[1]) - 1000, area_write::line(all[2]), area_write::line(all[3])];
+    let all = [
+        area_write::line(all[0]) - 1000,
+        area_write::line(all[1]) - 1000,
+        area_write::line(all[2]),
+        area_write::line(all[3]),
+    ];
     let mut list = Vec::new();
     cut(&mut points, 0, all, o.area, &mut Vec::new(), &mut list);
     let mut plans = Vec::new();
@@ -627,8 +653,10 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
                 places += block.len() as u64;
                 bytes += e.link.len as u64;
                 // (in how many areas they are: what a list of ids would have to load)
-                let mut of: Vec<usize> =
-                    block.iter().map(|i| first_ids.partition_point(|f| *f <= input.ids[*i as usize])).collect();
+                let mut of: Vec<usize> = block
+                    .iter()
+                    .map(|i| first_ids.partition_point(|f| *f <= input.ids[*i as usize]))
+                    .collect();
                 of.sort_unstable();
                 of.dedup();
                 areas += of.len() as u64;
@@ -699,9 +727,11 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
     for word in &of_addresses {
         meant.entry(word).or_default().1 = true;
     }
-    let slips = Slips::new(
-        meant.iter().map(|(w, (n, address))| Meant { word: w.to_string(), names: about(*n), address: *address }),
-    );
+    let slips = Slips::new(meant.iter().map(|(w, (n, address))| Meant {
+        word: w.to_string(),
+        names: about(*n),
+        address: *address,
+    }));
     w.section("slips", VERSION, Kind::Sheets, Codec::Raw);
     for i in 0..slips.sheets {
         w.sheet(&slips.sheet(i))?.ok_or_else(|| io::Error::other("a sheet of slips is too long"))?;
@@ -840,9 +870,7 @@ fn plan<I: Iterator<Item = u32>>(
     // (their numbers are in the order of the words)
     vocabulary.sort_unstable();
     vocabulary.dedup();
-    let better = |a: u32, b: u32| {
-        importance[b as usize].total_cmp(&importance[a as usize]).then(a.cmp(&b))
-    };
+    let better = |a: u32, b: u32| importance[b as usize].total_cmp(&importance[a as usize]).then(a.cmp(&b));
     list.sort_unstable_by(|a, b| a.0.cmp(b.0).then(b.2.cmp(&a.2)).then(better(a.1, b.1)));
     let mut buckets: Vec<(String, Vec<(u32, bool)>)> = Vec::new();
     let mut common = Vec::new();
@@ -862,7 +890,8 @@ fn plan<I: Iterator<Item = u32>>(
         // (a word with several blocks has them for itself: `Header::with_word`)
         if group.len() > o.bucket {
             let blocks = group.len().div_ceil(o.bucket);
-            buckets.extend(group.chunks(group.len().div_ceil(blocks)).map(|c| (word.to_string(), c.to_vec())));
+            buckets
+                .extend(group.chunks(group.len().div_ceil(blocks)).map(|c| (word.to_string(), c.to_vec())));
             continue;
         }
         match buckets.last_mut() {
@@ -889,8 +918,18 @@ fn plan<I: Iterator<Item = u32>>(
 
 /// Kinds of places that "around here" asks for.
 const TAGS: [&str; 12] = [
-    "amenity=", "shop=", "tourism=", "leisure=", "historic=", "natural=", "railway=", "highway=", "aeroway=",
-    "public_transport=", "healthcare=", "craft=",
+    "amenity=",
+    "shop=",
+    "tourism=",
+    "leisure=",
+    "historic=",
+    "natural=",
+    "railway=",
+    "highway=",
+    "aeroway=",
+    "public_transport=",
+    "healthcare=",
+    "craft=",
 ];
 
 struct Written {
@@ -926,7 +965,8 @@ fn write_area(
         let s = &sources[i];
         *counts.entry(&s.address).or_default() += 1;
         *countries.entry(s.address.country).or_default() += 1;
-        let mut own: Vec<String> = s.info.s.iter().flat_map(|s| s.values()).flat_map(|n| text::words(n)).collect();
+        let mut own: Vec<String> =
+            s.info.s.iter().flat_map(|s| s.values()).flat_map(|n| text::words(n)).collect();
         own.sort_unstable();
         own.dedup();
         for w in own {
@@ -940,7 +980,8 @@ fn write_area(
     });
     for (a, n) in &counts {
         table.add(a);
-        let mut own: Vec<String> = a.parts.iter().flat_map(|p| p.values()).flat_map(|n| text::words(n)).collect();
+        let mut own: Vec<String> =
+            a.parts.iter().flat_map(|p| p.values()).flat_map(|n| text::words(n)).collect();
         own.extend(a.postcode.iter().flat_map(|p| postcode_words(p)));
         own.extend(a.more.split_whitespace().map(str::to_string));
         own.sort_unstable();
@@ -951,8 +992,10 @@ fn write_area(
     }
     let mut raw = 0u64;
     let mut block = |list: &[(u32, bool)]| -> (Vec<u8>, Link) {
-        let mut places: Vec<(u32, bool, &Source)> =
-            list.iter().map(|(i, primary)| (input.ids[*i as usize] - p.first_id, *primary, &sources[i])).collect();
+        let mut places: Vec<(u32, bool, &Source)> = list
+            .iter()
+            .map(|(i, primary)| (input.ids[*i as usize] - p.first_id, *primary, &sources[i]))
+            .collect();
         // alike ones next to each other
         places.sort_by(|a, b| a.2.info.n.cmp(&b.2.info.n).then(a.0.cmp(&b.0)));
         let mut out = Vec::new();
@@ -969,7 +1012,9 @@ fn write_area(
     // (enough to tell on which side of a border the map is)
     let at_border: Vec<(u16, i32, i32)> = match countries.len() {
         0 | 1 => Vec::new(),
-        _ => best.iter().map(|(i, _)| &sources[i]).map(|s| (s.address.country, s.doc.lon, s.doc.lat)).collect(),
+        _ => {
+            best.iter().map(|(i, _)| &sources[i]).map(|s| (s.address.country, s.doc.lon, s.doc.lat)).collect()
+        }
     };
     let country = countries.iter().max_by_key(|c| (*c.1, std::cmp::Reverse(*c.0))).map_or(0, |c| *c.0);
     let (top, top_link) = block(&best);
@@ -995,9 +1040,11 @@ fn write_area(
         .flat_map(|i| {
             let (s, id) = (&sources[i], input.ids[*i as usize] - p.first_id);
             let own = (id, s.doc.lon, s.doc.lat);
-            let more = s.info.pts.iter().map(move |p| {
-                (id, model::enc_coord(p[0] as f64), model::enc_coord(p[1] as f64))
-            });
+            let more = s
+                .info
+                .pts
+                .iter()
+                .map(move |p| (id, model::enc_coord(p[0] as f64), model::enc_coord(p[1] as f64)));
             std::iter::once(own).chain(more)
         })
         .collect();
@@ -1040,7 +1087,8 @@ fn write_area(
 
 /// A block's places, without what is below it.
 fn tree_block(input: &Input, places: &[u32], shared: &Shared) -> Vec<u8> {
-    let sources: Vec<(u32, Source)> = places.iter().map(|i| (input.ids[*i as usize], input.source(*i))).collect();
+    let sources: Vec<(u32, Source)> =
+        places.iter().map(|i| (input.ids[*i as usize], input.source(*i))).collect();
     let mut table = Table::default();
     let mut list: Vec<(u32, bool, &Source)> = sources.iter().map(|(id, s)| (*id, false, s)).collect();
     list.sort_by(|a, b| a.2.info.n.cmp(&b.2.info.n).then(a.0.cmp(&b.0)));

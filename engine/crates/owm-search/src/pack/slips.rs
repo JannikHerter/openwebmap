@@ -51,13 +51,14 @@ pub fn forms(word: &str) -> Vec<(String, u8, char)> {
 
 /// FNV-1a, its bits mixed: which sheet, and the check in it.
 fn hash(form: &str) -> u64 {
-    let h = form.bytes().fold(0xcbf2_9ce4_8422_2325, |h: u64, b| (h ^ b as u64).wrapping_mul(0x0100_0000_01b3));
+    let h =
+        form.bytes().fold(0xcbf2_9ce4_8422_2325, |h: u64, b| (h ^ b as u64).wrapping_mul(0x0100_0000_01b3));
     let h = (h ^ h >> 32).wrapping_mul(0x9e37_79b9_7f4a_7c15);
     h ^ h >> 29
 }
 
 fn sheet_of(hash: u64, sheets: u32) -> u32 {
-    ((hash >> 32) * sheets as u64 >> 32) as u32
+    (((hash >> 32) * sheets as u64) >> 32) as u32
 }
 
 /// The sheet that has a form.
@@ -247,7 +248,9 @@ mod tests {
 
     #[test]
     fn many_words_and_damaged_sheets() {
-        let word = |i: u32| (0..8).map(|k| char::from(b'a' + (i >> (k * 2) & 3) as u8 + k as u8)).collect::<String>();
+        let word = |i: u32| {
+            (0..8).map(|k| char::from(b'a' + (i >> (k * 2) & 3) as u8 + k as u8)).collect::<String>()
+        };
         let s = Slips::new((0..20_000).map(|i| Meant { word: word(i), names: 1, address: false }));
         assert!(s.sheets > 50);
         for i in (0..20_000).step_by(997) {

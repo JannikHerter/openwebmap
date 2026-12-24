@@ -5,7 +5,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use owm_search::model::{self, dec_coord, Doc, House, Info, Names};
+use owm_search::model::{self, Doc, House, Info, Names, dec_coord};
 use owm_search::pack::area::{self, Area};
 use owm_search::pack::houses::Sheet;
 use owm_search::pack::houses::write::{SourceHouse, sheet};
@@ -42,7 +42,15 @@ fn sources() -> Vec<Source> {
     };
     vec![
         Source {
-            doc: Doc { lon: 61_234_560, lat: 496_123_450, importance: 0.25, kv: 0, kind: 1, flags: 9, country: 0 },
+            doc: Doc {
+                lon: 61_234_560,
+                lat: 496_123_450,
+                importance: 0.25,
+                kv: 0,
+                kind: 1,
+                flags: 9,
+                country: 0,
+            },
             info: Info {
                 n: names(&[("default", "Rue de l'Église"), ("de", "Kirchstraße")]),
                 o: "W17".into(),
@@ -53,7 +61,15 @@ fn sources() -> Vec<Source> {
             address: address("Esch-sur-Alzette", Some("4001")),
         },
         Source {
-            doc: Doc { lon: -61_000_000, lat: 496_000_000, importance: 0.0, kv: 2, kind: 8, flags: 0, country: 0 },
+            doc: Doc {
+                lon: -61_000_000,
+                lat: 496_000_000,
+                importance: 0.0,
+                kv: 2,
+                kind: 8,
+                flags: 0,
+                country: 0,
+            },
             info: Info {
                 k: "craft".into(),
                 v: "tinsmith".into(),
@@ -109,7 +125,11 @@ fn places_come_back_as_they_were() {
     }
     assert_eq!(back[0].info(&shared, &mut parts).unwrap().r, ["4001", "esch sur alzette", "lu", "luxemburg"]);
     // found by its names, in one word too, and by its address
-    assert!(back[0].named("eglise", false) && back[0].named("kirchstr", true) && !back[0].named("kirchstr", false));
+    assert!(
+        back[0].named("eglise", false)
+            && back[0].named("kirchstr", true)
+            && !back[0].named("kirchstr", false)
+    );
     assert!(back[0].addressed("esch", false) && back[0].addressed("4001", false));
     // … and by words that no answer shows
     assert!(back[0].addressed("minett", false) && back[0].addressed("sud", false));
@@ -181,9 +201,24 @@ fn areas_are_what_the_lines_cut() {
     let all = [-20_000, 0, 60_000, 100_000];
     area::write::put_all(&mut out, all, true);
     let link = |len| Link { at: 0, len, crc: 7 };
-    let one = Area { bounds: [-20_000, 0, 11_000, 100_000], places: 5, country: 3, header: link(10), top: link(6), ..Area::default() };
-    let two = Area { bounds: [11_000, 0, 60_000, 4_000], first_id: 5, places: 2, border: true, header: link(20), ..one };
-    let three = Area { bounds: [11_000, 4_000, 60_000, 100_000], first_id: 7, places: 1, header: link(1), ..one };
+    let one = Area {
+        bounds: [-20_000, 0, 11_000, 100_000],
+        places: 5,
+        country: 3,
+        header: link(10),
+        top: link(6),
+        ..Area::default()
+    };
+    let two = Area {
+        bounds: [11_000, 0, 60_000, 4_000],
+        first_id: 5,
+        places: 2,
+        border: true,
+        header: link(20),
+        ..one
+    };
+    let three =
+        Area { bounds: [11_000, 4_000, 60_000, 100_000], first_id: 7, places: 1, header: link(1), ..one };
     area::write::put_line(&mut out, all, 0, 11_000);
     area::write::put_area(&mut out, &one, 1000);
     area::write::put_line(&mut out, [11_000, 0, 60_000, 100_000], 1, 4_000);
@@ -309,7 +344,8 @@ fn the_tree_finds_what_a_look_at_every_word_finds() {
                     }
                 }
                 // the nodes say the same as the pages, with all of them loaded
-                let load = |e: &Entry| Ok::<_, ()>(Some(Rc::new(tree::below(e, &below_of[&e.link.at]).unwrap())));
+                let load =
+                    |e: &Entry| Ok::<_, ()>(Some(Rc::new(tree::below(e, &below_of[&e.link.at]).unwrap())));
                 if let Some(b) = Branch::from_nodes(Rc::new(root.clone()), word, prefix, load).unwrap() {
                     assert_eq!(b, found, "{word:?} {prefix}");
                     by_nodes += 1;
@@ -340,7 +376,11 @@ fn the_tree_finds_what_a_look_at_every_word_finds() {
                     assert_eq!(n as usize, all, "{word:?} {prefix}");
                 }
                 if own_node && !is_large {
-                    assert_eq!(found.bytes, found.below.iter().map(|e| e.link.len as u64).sum::<u64>(), "{word:?}");
+                    assert_eq!(
+                        found.bytes,
+                        found.below.iter().map(|e| e.link.len as u64).sum::<u64>(),
+                        "{word:?}"
+                    );
                 }
             }
         }
