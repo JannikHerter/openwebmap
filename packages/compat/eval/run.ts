@@ -299,6 +299,8 @@ async function open(id: string) {
     // where the first map is, if the page is longer than the window
     await toTheMap();
     await page.screenshot({ path: join("/out", `${id}.png`) });
+    // (back, or the page's fixed header may lie over the button of the first step)
+    await page.evaluate(() => scrollTo({ top: 0, behavior: "instant" }));
 
     const steps: object[] = [];
     for (const s of spec.steps ?? []) {
