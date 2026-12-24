@@ -156,6 +156,8 @@ function meaningsOf(words: string[], raws?: string[]): Meaning[] | undefined {
       if (!stem || (/^e[rsm]$/.test(end) && stem.every((m) => m.is === "kind"))) continue;
       // (small words have no endings, the Dutch "haven" is no "have"; those of taste do)
       if (stem.every((m) => m.is === "stop") && !TASTE.test(last)) continue;
+      // ("später" and "früher" are no times of day)
+      if (end === "er" && stem.every((m) => m.is === "part")) continue;
       return stem;
     }
   return undefined;
@@ -358,8 +360,34 @@ function isLake(tokens: Token[], i: number): boolean {
     );
   return see.capital ? front.text !== "to" : AT_LAKE.test(front.text);
 }
+/** Towns that are everyday words too, typed without a capital: "restaurant in essen", "hotel in nice". */
+function withTowns(tokens: Token[]): Token[] {
+  return tokens.map((t, i) => {
+    const front = tokens[i - 1];
+    if (front?.text !== "in" || t.comma || t.capital || !t.joint.startsWith(" ")) return t;
+    const next = tokens[i + 1];
+    // ("in nice places", "in nice and quiet places")
+    const ends =
+      !next ||
+      next.comma ||
+      !!meaningsOf([next.text])?.some((m) =>
+        ["day", "part", "open", "now", "loc", "beside", "route", "not", "then"].includes(m.is),
+      );
+    if (
+      !/^(essen|regen)$/.test(t.text) &&
+      !(ends && /^(nice|best|good|great|bon|beau)$/.test(t.text))
+    )
+      return t;
+    return { ...t, capital: true, raw: t.raw.charAt(0).toUpperCase() + t.raw.slice(1) };
+  });
+}
+
+/** Out of doors, where a "Bank" is there to sit on. */
+const GREEN = /^(leisure=(park|playground|garden|nature_reserve)|natural=|water|tourism=viewpoint)/;
+
 /** The longest known phrase first, from left to right. */
-function pieces(tokens: Token[]): Piece[] {
+function pieces(asked: Token[]): Piece[] {
+  const tokens = withTowns(asked);
   const out: Piece[] = [];
   for (let i = 0; i < tokens.length; ) {
     let n = Math.min(longest, tokens.length - i);
@@ -385,7 +413,10 @@ function pieces(tokens: Token[]): Piece[] {
       [found, n] = [undefined, 1];
     if (isLake(tokens, i)) {
       // ("Haltern am See" is a town)
-      const town = front?.text === "am" && before?.capital && !meaningsOf([before.text]);
+      const town =
+        front?.text === "am" &&
+        (before?.capital || tokens[i - 3]?.text === "in") &&
+        !meaningsOf([before?.text ?? ""]);
       [found, n] = [names(front) || town ? undefined : LEXICON.get("lake"), 1];
     }
     const size = Math.max(1, n);
@@ -394,6 +425,17 @@ function pieces(tokens: Token[]): Piece[] {
     const words = other ? [{ ...first, text: spelled(first.raw) }] : tokens.slice(i, i + size);
     out.push({ words, meanings: found ?? [] });
     i += size;
+  }
+  // "Park mit Bank" is a bench, "Bank am See" may be one: nobody knows
+  const outside = out.some((p) => has(p, "kind")?.find.some((f) => GREEN.test(f)));
+  for (const [i, p] of out.entries()) {
+    if (p.words.length === 1 && /^bänken?$/.test(spelled(p.words[0]?.raw ?? "")))
+      p.meanings = [{ is: "kind", find: ["amenity=bench"] }];
+    else if (outside && p.words.length === 1 && /^bank(en)?$/.test(p.words[0]?.text ?? "")) {
+      const [front, before] = [out[i - 1]?.words[0]?.text ?? "", out[i - 2]?.words[0]?.text ?? ""];
+      const bench = WITH.test(front) || (ARTICLE.test(front) && WITH.test(before));
+      p.meanings = bench ? [{ is: "kind", find: ["amenity=bench"] }] : [];
+    }
   }
   return out;
 }
@@ -557,9 +599,12 @@ const ONE_OF =
 const ADJECTIVE = folded(
   /^((small|little|big|large|old|quiet|cheap|good|cosy|cozy|fancy)|(klein|gross|alt|ruhig|gunstig|billig)(e[mnrs]?)?|(groot|grote|oude?|rustige?|goedkope?)|(petit|grand|vieux|vieille|joli|bas|moindre)(es?)?)$/,
 );
+/** Said of what one gets or how, never the name of a place: "bar à vins", "in style". */
+const MANNER =
+  /^(style|peace|private|volonte|theme|vins?|beurre|carte|kerzenschein|kerzenlicht|candlelight)$/;
 /** "am ersten Weihnachtstag", "in two hours": a time, whatever stands around it. */
 const DAY_OR_HOURS =
-  /^((\p{L}*feier|weihnachts|sonn|mon|diens|donners|frei|sams)tage?n?s?|mittwochs?|karfreitag|heiligabend|(oster|pfingst)(sonn|mon)tag|fronleichnam|allerheiligen|xmas|pentecote|toussaint|ascension|kerstdag|pinksteren|hemelvaart|koningsdag|stunden?|minuten?|tage?n?|wochen?|monate?n?|hours?|minutes?|days?|weeks?|months?|uur|uren|dagen|weken|heures?|jours?|semaines?|mois)$/u;
+  /^((?!(reichs|bundes|land)tag)\p{L}{3,}tage?n?s?|mittwochs?|karfreitag|heiligabend|(oster|pfingst)(sonn|mon)tag|fronleichnam|allerheiligen|xmas|pentecote|toussaint|ascension|kerstdag|pinksteren|hemelvaart|koningsdag|stunden?|minuten?|tage?n?|wochen?|monate?n?|hours?|minutes?|days?|weeks?|months?|uur|uren|dagen|weken|heures?|jours?|semaines?|mois)$/u;
 const isOneOf = ({ raw, text }: Token) => raw.toLowerCase() === "a" || ONE_OF.test(text);
 const DEFINITE = /^(the|der|die|das|dem|den|des|de|het|la|le|les)$/;
 /** ... at the end of "near the", "près de la". (But "près de paris".) */
@@ -648,6 +693,24 @@ function unwantedAt(parts: Piece[], from: number, lexicon: Lexicon): Unwanted | 
 }
 const isDish = (p: Piece, lexicon: Lexicon) =>
   !!has(p, "dish") || (!p.meanings.length && lexicon.isDish(p.words[0]?.text ?? ""));
+/** Places and things that are for children anyway: "Spielplatz für Kinder". */
+const FOR_THEM = /^(leisure=(playground|indoor_play)|amenity=kindergarten|shop=toys)$/;
+const THEIR_TRAITS = new Set<TraitId>(["playArea", "kidsMenu", "highchair", "changingTable"]);
+/**
+ * "Museum für Kinder", "family friendly": a wish we have no facts for. "Mit Kindern", "mit meinen
+ * drei Kindern" only says who is coming along.
+ */
+function isForThem(parts: Piece[], i: number, find: string[]): boolean {
+  if (!CHILDREN.test(parts[i]?.words[0]?.text ?? "") || parts[i]?.words.length !== 1) return false;
+  if (find.some((f) => FOR_THEM.test(f))) return false;
+  if (parts.some((q) => THEIR_TRAITS.has(has(q, "trait")?.id as TraitId))) return false;
+  for (let j = i - 1; j >= Math.max(0, i - 3); j--) {
+    const word = parts[j]?.words[0]?.text ?? "";
+    if (WITH.test(word)) return false;
+    if (speaks(parts[j] as Piece)) break;
+  }
+  return true;
+}
 /** (Else they only say who is coming along.) */
 const CHILDREN = /^(kind|kindern?|kids|children|kinderen|enfants|famil(y|ien?|ies|les?))$/;
 const isMore = (p: Piece | undefined, lexicon: Lexicon) =>
@@ -1239,6 +1302,12 @@ function readStop(
           continue;
         }
       }
+      // "Hotel mit kostenlosem Parkplatz": the parking is to be free, not the hotel
+      const it = next && !next.words[0]?.comma && (has(next, "trait") || has(next, "kind"));
+      if (trait.id === "free" && it && stop.find.length) {
+        left.push(rawOf([p]));
+        continue;
+      }
       const target = about(trait.id, i);
       // "See mit Frühstück", "Spielplatz mit Kuchen": there is none
       if (EATEN.has(trait.id) && target.find.length && target.find.every((f) => OUTSIDE.test(f))) {
@@ -1406,6 +1475,21 @@ function readStop(
       sort = "price";
       continue;
     }
+    // "in der Stadt", "in town": the one on the map
+    const city = parts.slice(i + 1).findIndex((q) => !has(q, "stop"));
+    if (
+      /^(in|im|dans)$/.test(word) &&
+      city >= 0 &&
+      city < 2 &&
+      /^(stadt|town|city|stad|ville)$/.test(parts[i + 1 + city]?.words[0]?.text ?? "") &&
+      // (not "in der Stadt Ulm", "in the city centre")
+      (!parts[i + 2 + city] ||
+        parts[i + 2 + city]?.words[0]?.comma ||
+        !!parts[i + 2 + city]?.meanings.length)
+    ) {
+      i += 1 + city;
+      continue;
+    }
     // "in Ulm", "am Münster": a name follows (known words are none, "in the evening")
     // ("à" is one, the English "a" isn't)
     const bare = bareLoc(p);
@@ -1438,6 +1522,9 @@ function readStop(
         // (Hof is a town as well)
         (NOWHERE.test(head?.text ?? "") && !(word === "in" && !articles && head?.raw === "Hof")) ||
         from.slice(0, nameLength(from)).some((q) => DAY_OR_HOURS.test(q.words[0]?.text ?? "")) ||
+        (from.length > 0 && MANNER.test(head?.text ?? "") && !townAt(from, 0, lexicon)) ||
+        // "in zentraler Lage"
+        (small && from.slice(1, 3).some((q) => NOWHERE.test(q.words[0]?.text ?? ""))) ||
         (small &&
           ADJECTIVE.test(head?.text ?? "") &&
           !PLACE_WORDS.has(after?.words[0]?.text ?? "")) ||
@@ -1500,6 +1587,22 @@ function readStop(
       where.is = { kind: "place", text: rawOf(parts.slice(i, i + town)) };
       ease = undefined;
       i += town - 1;
+      continue;
+    }
+    // "hat sonntags zu", "Hat Rewe heute zu?": closed, and that no query can ask for
+    const shut =
+      word === "zu" &&
+      (!next ||
+        next.words[0]?.comma ||
+        /^(hat|haben|hab|ist|sind|macht)$/.test(next.words[0]?.text ?? ""));
+    if (
+      shut ||
+      isForThem(parts, i, [
+        ...(stop.find.length ? stop.find : before),
+        ...stop.nearby.flatMap((n) => n.find),
+      ])
+    ) {
+      left.push(rawOf([p]));
       continue;
     }
     if (has(p, "stop") || has(p, "loc") || has(p, "beside") || has(p, "then")) continue;

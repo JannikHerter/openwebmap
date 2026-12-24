@@ -28,6 +28,44 @@ const hours = (text: string, more: Partial<Doc> = {}) =>
   );
 
 describe("opening hours", () => {
+  it("takes one day for no weekly one, and a day without times for none with the next one's", () => {
+    const table = "Öffnungszeiten\nMo-Fr 9-18 Uhr\n";
+    // one Saturday isn't every Saturday
+    for (const said of [
+      ...["Diesen Samstag geschlossen", "Kommenden Samstag 10-14 Uhr", "Deze zaterdag gesloten"],
+      ...["This Saturday 10am-2pm", "Samedi prochain 10h-14h", "An diesem Wochenende 10-16 Uhr"],
+      ...[
+        "Nächsten Sonntag 13-18 Uhr verkaufsoffen",
+        "Ce samedi 10h-14h",
+        "Dieses Wochenende:\n10-16 Uhr",
+      ],
+    ])
+      expect(hours(table + said), said).toEqual({});
+    // and an event is none
+    for (const said of [
+      ...["Kommendes Wochenende: Flohmarkt", "Dieses Wochenende mit Live Musik"],
+      "Next week we have a sale",
+    ])
+      expect(hours(table + said).hours, said).toBe("Mo-Fr 09:00-18:00");
+    // "appointment", "rendez-vous" and "Gruppen" have an "en" in them, which joins nothing
+    for (const said of [
+      "Monday by appointment\nTuesday to Saturday 9am-5pm",
+      "Lundi sur rendez-vous\nMardi au samedi 9h-19h",
+      "Montag nur für Gruppen\nDienstag bis Sonntag 11-22 Uhr",
+      "Weekdays by appointment\nWeekends 10am-4pm",
+    ])
+      expect(hours(`Opening hours\n${said}`).hours ?? "", said).not.toMatch(/Mo/);
+    expect(
+      hours("Öffnungszeiten\nMontag nach Vereinbarung, Dienstag bis Samstag 9-17 Uhr").hours,
+    ).toBe("Tu-Sa 09:00-17:00");
+    expect(hours("Horaires\nLundi fermé\nMardi au samedi 9h-19h").hours).toBe(
+      "Mo off; Tu-Sa 09:00-19:00",
+    );
+    expect(
+      hours("Dienstags bis samstags für Sie geöffnet\nDienstag bis Samstag 9-17 Uhr").hours,
+    ).toBe("Tu-Sa 09:00-17:00");
+  });
+
   it("says every day only where the page does", () => {
     for (const said of [
       ...["Heute geöffnet 10-18 Uhr", "Opening hours today: 9am - 5pm", "Geöffnet: 10-18 Uhr"],
@@ -307,6 +345,52 @@ Gutschein 50,00 €`,
     const vegan = menu.filter((d) => d.vegan);
     expect(vegan.map((d) => d.name)).toEqual(["Vegane Currywurst", "Reisbowl"]);
     for (const d of vegan) expect(d.quote).toMatch(/vegan/i);
+  });
+
+  it("takes no opening hours, days or allergens for prices", () => {
+    const dishes = [
+      "Fish and chips",
+      "Schnitzel",
+      "Curry",
+      "Burger",
+      "Risotto",
+      "Lasagne",
+      "Salat",
+    ];
+    const others = [
+      ...["Monday to Friday 12.00 - 2.30pm", "Mittagsmenü 11.30 - 14.00 Uhr", "Sonntag: von 11.30"],
+      ...["bis 21.00 Uhr", "Samstag\n12.00", "Montag-Samstag 7.00 - 10.30", "Check-in ab 15.00"],
+      ...[
+        "Küche 11.30 Uhr",
+        "Das Lokal ist am 24.12. zu",
+        "Fr 25.12",
+        "Termin 05.12",
+        "Täglich ab 18.00",
+      ],
+      ...["Tagliatelle 10,12", "Cola 1,11", "Do-So 10.00"],
+    ];
+    // with a sign on each price, and on none but one
+    for (const [sign, more] of [
+      ["€ ", ""],
+      ["£", ""],
+      ["CHF ", ""],
+      ["", "\nAlle Preise in €"],
+    ])
+      for (const other of others) {
+        const lines = dishes.flatMap((name, i) => [
+          `${name} ${sign}${15 + i}.50`,
+          `${name} mit Brot ${sign}${16 + i}.50`,
+        ]);
+        const read = extractMenu(
+          doc([other, ...lines, other].join("\n") + more, { url: "https://pub.example/menu" }),
+        );
+        expect(read.map((d) => d.price).sort(), `${sign}: ${other}`).toEqual(
+          dishes.flatMap((_, i) => [15.5 + i, 16.5 + i]).sort(),
+        );
+      }
+    // but "ab" and "von … bis" stand in front of prices as well
+    const from = dishes.map((name, i) => `${name} ab ${8 + i}.90 €`).join("\n");
+    expect(extractMenu(doc(from))).toHaveLength(7);
   });
 
   it("takes no allergens, sizes or children's portions for prices", () => {

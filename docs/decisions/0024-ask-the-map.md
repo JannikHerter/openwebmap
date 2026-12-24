@@ -64,6 +64,10 @@ Options looked at:
   "kr" means the kroner of the country asked about. A menu that names another country's money is left out, and what counts
   as a main dish's or a coffee's price is only tried with euros, francs and pounds: menus in crowns, złoty or forints aren't
   read yet, so what a dish costs there is *unknown*.
+- **A place counts only if it has the name that was asked for.** The search always finds something: for a word we misread
+  as a name, a shop called like it. What every town has ("the station", "the old town") has to be near the map in view, what is far
+  away has to be a town or well known, and a town may have its name in another language. Else the app asks which place is
+  meant (`isMeant` in `apps/web/src/ask/ownWords.ts`).
 - **What "not", "or" and "ideally" are about is read strictly.** "Not Aldi or Rewe" means neither, "ideally" ends at the
   comma, and where a sentence can mean two things ("no music and dogs") the words are handed back. The same goes for two
   sorts of food in one wish ("an Italian or a burger", "dinner and a bar"), and for two dishes ("schnitzel with fries"): a query

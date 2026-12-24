@@ -337,11 +337,98 @@ it("takes no word for one that is only spelled like it without its dots", () => 
   expect(sure("warme Küche in Ulm")?.time?.kitchen).toBe(true);
 });
 
+it("knows that a town may be an everyday word, and that 'in town' is the map's", () => {
+  for (const what of ["restaurant", "italiener", "frühstück", "bäcker", "hotel"])
+    for (const [town, name] of [
+      ["essen", "Essen"],
+      ["nice", "Nice"],
+    ])
+      for (const more of ["", ", sonntag offen", " mit terrasse", " am sonntag"]) {
+        const { query, left } = parseRules(`${what} in ${town}${more}`, undefined, lexicon);
+        if (more === " mit terrasse" && what === "bäcker") continue;
+        expect([query?.where, left], `${what} in ${town}${more}`).toEqual([
+          { kind: "place", text: name },
+          [],
+        ]);
+      }
+  expect(sure("restaurants in nice places")).toBeDefined();
+  for (const said of [
+    "Café in der Stadt",
+    "Café in der Stadt am Sonntag",
+    "café in town",
+    "café in the city with wifi",
+    "café in de stad",
+    "café dans la ville",
+    "café en ville",
+  ]) {
+    const { query, left } = parseRules(said, undefined, lexicon);
+    expect([query?.where, left], said).toEqual([{ kind: "map" }, []]);
+  }
+});
+
+it("hands back what no query can say, in every order", () => {
+  const all = [
+    // closed
+    "Welche Museen haben montags zu?",
+    "Bäcker der sonntags zu hat",
+    "Hat das Museum heute zu?",
+    // for children
+    ...["Museum für Kinder", "Museum für die ganze Familie", "museum for kids"],
+    ...["musée pour enfants", "Zwembad voor kinderen", "family friendly pub", "kids friendly cafe"],
+    // how, and no place
+    ...["bar à vins", "restaurant à volonté", "restaurant à thème", "restaurant in style"],
+    ...["Essen bei Kerzenschein", "Hotel in zentraler Lage", "Hotel in toller Lage"],
+    // one day
+    ...["Restaurant am Muttertag", "Restaurant am Valentinstag", "Café am Neujahrstag"],
+    // the parking is to be free, not the hotel
+    ...["Hotel mit kostenlosem Parkplatz", "Bank am See"],
+  ];
+  for (const question of all) {
+    const { query, left } = parseRules(question, undefined, lexicon);
+    expect(left, question).not.toEqual([]);
+    expect(query?.where ?? { kind: "map" }, question).toEqual({ kind: "map" });
+  }
+  for (const question of [
+    ...["Museum mit Kindern", "Spielplatz für Kinder", "Café mit Spielecke für Kinder"],
+    "Biergarten mit Spielplatz für die Kinder",
+  ])
+    expect(sure(question), question).toBeDefined();
+});
+
+it("takes later and earlier for no time of day", () => {
+  const first = parseRules("Italienisches Restaurant am Freitag um 19 Uhr", undefined, lexicon);
+  for (const said of ["später", "früher", "lieber später", "etwas früher", "later", "plus tard"]) {
+    const { query, left } = parseRules(said, first.query, lexicon);
+    expect(left, said).not.toEqual([]);
+    if (said !== "plus tard") expect(query?.stops[0]?.time?.at, said).toBe("19:00");
+  }
+});
+
+it("sits on a bench and gets money from a bank", () => {
+  for (const said of [
+    "Park mit Bänken",
+    "Spielplatz mit Bänken",
+    "Park mit Bank",
+    "park with benches",
+  ])
+    expect(sure(said)?.nearby[0]?.find, said).toEqual(["amenity=bench"]);
+  for (const said of ["Bank in Ulm", "Welche Banken haben offen"])
+    expect(sure(said)?.find, said).toEqual(["amenity=bank"]);
+});
+
+it("knows the free wifi of every spelling", () => {
+  for (const said of [
+    ...["mit kostenlosem WLAN", "mit gratis WLAN", "mit freiem WLAN", "with free wifi"],
+    ...["with free wi-fi", "met gratis wifi", "avec wifi gratuit"],
+  ])
+    expect(sure(`Café ${said}`)?.traits, said).toEqual([{ id: "wifi" }]);
+});
+
 it("looks for no place called winter", () => {
   for (const when of [
     ...["im Winter", "im Sommer", "im Herbst", "in den Ferien", "in den Sommerferien", "im Urlaub"],
-    ...["an Weihnachten", "im Januar", "im Schnee", "in der Mittagspause", "in der Stadt"],
-    ...["in winter", "in the summer", "in the snow", "in the city", "in de zomer", "en hiver"],
+    ...["an Weihnachten", "im Januar", "im Schnee", "in der Mittagspause"],
+    ...["in winter", "in the summer", "in the snow", "in de zomer", "en hiver"],
   ]) {
     const { query, left } = parseRules(`Museum ${when}`, undefined, lexicon);
     expect(query?.where, when).toEqual({ kind: "map" });

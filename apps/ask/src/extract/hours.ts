@@ -27,7 +27,8 @@ const WEEKEND =
   "(?:am |an )?wochenenden?|(?:at |on )?(?:the )?weekends?|in het weekend|le week-?end";
 const HOLIDAY = "feiertags?|feiertagen?|public holidays?|holidays|feestdagen|jours f[ée]ri[ée]s";
 const TO = "\\s*(?:-|–|—|bis|to|until|till|tot|t/m|à|au)\\s*";
-const AND = "\\s*(?:&|\\+|und|and|en|et|,|/|sowie)\\s*";
+/** (as words of their own: there is an "en" in "appointment") */
+const AND = "\\s*(?:&|\\+|,|/|(?<!\\p{L})(?:und|and|en|et|sowie)(?!\\p{L}))\\s*";
 const TIME =
   "(2[0-4]|[01]?\\d)(?!\\d)(?:\\s?[:.]\\s?([0-5]\\d))?(?:\\s*h([0-5]\\d)?)?\\s*(?:uhr|h|am(?!\\s+(?:abend|nach|vor|wochen|feier|mo|di|mi|do|fr|sa|so))|pm|u)?\\.?";
 
@@ -42,7 +43,8 @@ const TOKENS = new RegExp(
     `(?<range>(?:(?:von|from|ab)\\s+)?(?<![\\d.,]|(?<!\\p{L}):)${TIME}${TO}${TIME}(?![\\d%€]))`,
     `(?<open>\\b(?:ab|from|vanaf|dès)\\s+${TIME}(?![\\d%€]))`,
     `(?<until>\\b(?:bis|until|tot|jusqu'à)\\s+${TIME}(?![\\d%€]))`,
-    "(?<off>\\b(?:geschlossen|ruhetage?|closed|gesloten|ferm[ée]|dicht)\\b)",
+    // (no \b behind an "é": it isn't a letter to it)
+    "(?<off>\\b(?:geschlossen|ruhetage?|closed|gesloten|ferm[ée]e?|dicht)(?!\\p{L}))",
     "(?<kitchen>k[üu]che(?:n(?:zeit(?:en)?|schluss))?|kitchen|keuken|cuisine)",
     `(?<and>${AND})`,
   ].join("|"),
@@ -95,9 +97,20 @@ const byNow = (text: string, day: string) =>
   });
 /** "Heute geöffnet 10-18 Uhr": today's hours are no table. */
 const TODAY = /(?<!\p{L})(heute|morgen|today|tomorrow|tonight|vandaag|aujourd['’]hui)(?!\p{L})/iu;
-/** One week, and not every one. */
-const ONCE =
-  /(?<!\p{L})(diese[ns]?|nächste[ns]?|kommende[ns]?|verlängerte[ns]?|this|next|coming|(a |the )?long|bank holiday|dit|deze|volgend|komend|lang|ce|prochain) (woche|wochenende|week|week-?end)(?!\p{L})|(?<!\p{L})(week-?end|semaine) prochaine?(?!\p{L})/iu;
+/** One week or one day, and not every one. */
+const ONCE = new RegExp(
+  `(?<!\\p{L})(?:diese[nmrs]?|(?:über)?nächste[nmrs]?|kommende[nmrs]?|verlängerte[nmrs]?|this|next|coming|(?:a |the )?long|bank holiday|dit|deze|volgende?|komende?|aanstaande|lang|cet?|cette|prochaine?) (?:woche|wochenende|week|week-?end|semaine|${DAY})(?!\\p{L})|(?<!\\p{L})(?:week-?end|semaine|${DAY}) (?:prochaine?|aanstaande)(?!\\p{L})`,
+  "iu",
+);
+/** Whether a line says from when to when, or that it is closed. */
+const saysWhen = (line: string | undefined) =>
+  [...(line ?? "").matchAll(TOKENS)].some(
+    ({ groups: g }) => g?.range || g?.open || g?.until || g?.off,
+  );
+const saysDay = (line: string | undefined) =>
+  [...(line ?? "").matchAll(TOKENS)].some(
+    ({ groups: g }) => g?.from || g?.day || g?.daily || g?.weekdays || g?.weekend || g?.holiday,
+  );
 /** Hours in words that we don't read. */
 const IN_WORDS =
   /\d|rund um die uhr|around the clock|round the clock|24\s?\/\s?7|jour et nuit|dag en nacht/i;
@@ -177,7 +190,7 @@ export function readBlock(lines: string[], read = ""): Block | "unclear" | undef
   let misses = 0;
   /** Something stood between the last times and these: "Weinstube", and then its own table. */
   let apart = false;
-  table: for (const written of lines) {
+  table: for (const [at, written] of lines.entries()) {
     // ("ab 1. Januar 2026" isn't "from one o'clock")
     const line = byNow(written, read);
     const hasTokens = [...line.matchAll(TOKENS)].filter((m) => !m.groups?.and);
@@ -195,11 +208,17 @@ export function readBlock(lines: string[], read = ""): Block | "unclear" | undef
       if (any) break;
       continue;
     }
+    if (ONCE.test(line)) {
+      // ("Dieses Wochenende mit Live-Musik" says nothing about the hours)
+      const next = lines[at + 1];
+      if (saysWhen(line) || (saysWhen(next) && !saysDay(next))) return "unclear";
+      if (any && ++misses > 1) break;
+      continue;
+    }
     if (
       EXCEPT.test(line) ||
       NOT_WEEKLY.test(line) ||
       DAY_HALF.test(line) ||
-      ONCE.test(line) ||
       (WORKDAYS.test(line) &&
         /\d/.test(line) &&
         !hasTokens.some((m) => m.groups?.from || m.groups?.day))
@@ -219,15 +238,19 @@ export function readBlock(lines: string[], read = ""): Block | "unclear" | undef
       days = open.flatMap((spans, d) => (spans?.length ? [d] : []));
     /** ... with times that we could read. */
     let hasTimes = false;
+    let end = 0;
     for (const m of line.matchAll(TOKENS)) {
       const g = m.groups ?? {};
+      // ("Montag nach Vereinbarung, Dienstag 9-17 Uhr": the comma doesn't join the two days)
+      const words = /\p{L}{3}/u.test(line.slice(end, m.index));
+      end = m.index + m[0].length;
       if (g.and) {
-        afterAnd = true;
+        afterAnd = !words;
         continue;
       }
       // days one below the other without times: their times are elsewhere (a picture, a column)
-      if (m.index === 0 && (g.daily || g.from || g.day) && days.length && !timed && !joined)
-        return undefined;
+      const isDay = g.daily || g.from || g.day || g.weekdays || g.weekend;
+      if (m.index === 0 && isDay && days.length && !timed && !joined) return undefined;
       const add = (list: number[]) => {
         // new days after times start a new row; "Mo & Di" and a day alone on its line add up
         if (timed || (!joined && !afterAnd && days.length && !lineStart)) days = [];
@@ -325,8 +348,13 @@ export function readBlock(lines: string[], read = ""): Block | "unclear" | undef
       days = [];
       continue;
     }
+    // "Dienstags bis samstags für Sie geöffnet", and then the table
+    if (hasDay && !hasTimes && !any && HEADING.test(line)) {
+      days = [];
+      continue;
+    }
     // "Montag und", then "Dienstag" on the next line
-    joined = afterAnd;
+    joined = afterAnd && !/\p{L}{3}/u.test(line.slice(end));
     used.push(written);
   }
   return any ? { open, kitchen, text: used.join(" · ") } : undefined;

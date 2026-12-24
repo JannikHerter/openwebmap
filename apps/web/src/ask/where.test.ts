@@ -106,17 +106,44 @@ test("a long way is cut down to what the service reads, with both its ends", () 
   expect(kept.at(-1)?.[0]).toBeCloseTo(line.at(-1)?.[0] ?? 0, 5);
 });
 
+const FAR = { lngLat: [13, 52] as [number, number] };
 test.each([
   // [asked for, what the search found, whether that is it]
-  ["munich", { name: "München", kind: "city" }, true],
+  ["hamburg", { name: "Hamburg", kind: "city", ...FAR }, true],
+  ["frankfurt", { name: "Frankfurt am Main", kind: "city", ...FAR }, true],
+  // (whether München is Munich, the search knows)
+  ["munich", { name: "München", kind: "city", ...FAR }, false],
+  ["volonté", { name: "Hoonte", kind: "locality", category: "place=locality", ...FAR }, false],
+  ["donau", { name: "Donauwörth", kind: "city", address: "Landkreis Donau-Ries", ...FAR }, false],
   ["main station", { name: "Ulm Hauptbahnhof", category: "railway=station" }, true],
   ["münster", { name: "Ulmer Münster", category: "amenity=place_of_worship" }, true],
   ["söflingen", { name: "Söflingen", kind: "district" }, true],
   ["lindenweg 3", { name: "Lindenweg 3", kind: "house", address: "89077 Ulm" }, true],
   ["krone", { name: "Krone", category: "amenity=restaurant" }, true],
+  // what every town has: only the one in view
+  ["hauptbahnhof", { name: "Hauptbahnhof", category: "railway=station", ...FAR }, false],
+  ["hauptbahnhof", { name: "Ulm Hauptbahnhof", category: "railway=station" }, true],
+  ["station", { name: "Berlin Central Station", category: "railway=station", ...FAR }, false],
+  ["cathedral", { name: "Lübeck Cathedral", category: "building=cathedral", ...FAR }, false],
+  ["old town", { name: "Old Town", kind: "district", category: "place=suburb", ...FAR }, false],
+  ["altstadt", { name: "Altstadt", kind: "district", category: "place=suburb" }, true],
+  ["universität", { name: "Leipzig, Universität", category: "railway=stop", ...FAR }, false],
+  ["krone", { name: "Krone", category: "amenity=restaurant", ...FAR }, false],
+  // but a sight has its name everywhere, and Münster is a town
+  [
+    "schloss neuschwanstein",
+    { name: "Schloss Neuschwanstein", tags: { wikidata: "Q4152" }, ...FAR },
+    true,
+  ],
+  ["kerzenschein", { name: "Kerzenschein", category: "tourism=chalet", ...FAR }, false],
+  ["münster", { name: "Münster", kind: "city", category: "place=city", ...FAR }, true],
+  ["altstadt", { name: "Altstadt", kind: "city", category: "place=village", ...FAR }, false],
+  ["castle", { name: "Wooden Castle", category: "leisure=playground" }, false],
+  // (a river is a point somewhere)
+  ["donau", { name: "Donau", category: "waterway=river" }, false],
   ["fancy", { name: "Fancy Nails", category: "shop=beauty" }, false],
   ["weihnachtstag", { name: "Weihnachtsgasse", kind: "street" }, false],
   ["fußnähe", { name: "Fußbergweg", kind: "street" }, false],
 ] as const)("whether the search found what was meant: %s", (words, found, meant) => {
-  expect(isMeant({ id: "1", lngLat: [10, 48], ...found }, words)).toBe(meant);
+  expect(isMeant({ id: "1", lngLat: [10, 48], ...found }, words, [10, 48.1])).toBe(meant);
 });

@@ -121,7 +121,10 @@ export const KINDS: Array<[find: string, phrases: string]> = [
     "leisure=picnic_table,tourism=picnic_site",
     "picknicktisch|picknicktische|picknickplatz|picknick|picnic|picnic table|picnic tables|picnic spot|picknicktafel|picknickplek|table de pique nique|pique nique",
   ],
-  ["amenity=bench", "bank zum sitzen|sitzbank|parkbank|bench|benches|bankje|banc"],
+  [
+    "amenity=bench",
+    "bank zum sitzen|sitzbank|sitzbänke|sitzbänken|parkbank|parkbänke|bench|benches|bankje|bankjes|banc|bancs",
+  ],
   ["historic=castle", "schloss|schlösser|château|châteaux|kasteel|kastelen"],
   ["tourism=museum", "museum|museen|museums|musea|musée|musées"],
   ["tourism=gallery", "galerie|galerien|kunstgalerie|art gallery|gallery|galleries"],
@@ -152,7 +155,7 @@ export const KINDS: Array<[find: string, phrases: string]> = [
     "amenity=atm",
     "geldautomat|geldautomaten|bankomat|geld abheben|atm|atms|cash machine|cashpoint|pinautomaat|geldautomaat|distributeur|distributeur de billets",
   ],
-  ["amenity=bank", "bankfiliale|sparkasse|banque"],
+  ["amenity=bank", "banken|bankfiliale|sparkasse|banque"],
   ["amenity=post_office", "post|postfiliale|post office|postkantoor|bureau de poste|la poste"],
   ["amenity=post_box", "briefkasten|post box|mailbox|brievenbus|boîte aux lettres"],
   [
@@ -165,7 +168,7 @@ export const KINDS: Array<[find: string, phrases: string]> = [
   ],
   [
     "amenity=parking",
-    "parkplatz|parkplätze|parkhaus|tiefgarage|parking|parking lot|car park|parkeerplaats|parkeergarage",
+    "wo kann ich parken|kann ich parken|kann man parken|wo parken|auto parken|auto abstellen|can i park|where to park|park my car|park the car|kan ik parkeren|parkeren|se garer|me garer|nous garer|garer ma voiture|garer la voiture|parkplatz|parkplätze|parkhaus|tiefgarage|parking|parking lot|car park|parkeerplaats|parkeergarage",
   ],
   ["amenity=bicycle_parking", "fahrradständer|fahrradparkplatz|bike parking|fietsenstalling"],
   [
@@ -367,7 +370,10 @@ export const TRAITS: Array<[TraitId, string]> = [
     "dogs",
     "hund|hunde|mit hund|mit meinem hund|hunde erlaubt|hundefreundlich|dog|dogs|dog friendly|with my dog|with a dog|dogs allowed|hond|honden|met hond|met mijn hond|chien|chiens|avec chien",
   ],
-  ["wifi", "wlan|w lan|wifi|wi fi|internet|kostenloses wlan|free wifi"],
+  [
+    "wifi",
+    "wlan|w lan|wifi|wi fi|internet|kostenloses wlan|kostenlosem wlan|kostenlosen wlan|kostenlos wlan|wlan kostenlos|freies wlan|freiem wlan|gratis wlan|gratis wifi|wifi gratis|wifi gratuit|free wifi|free wi fi|free internet|kostenloses internet|kostenlosem internet",
+  ],
   [
     "laptop",
     "laptop|mit laptop|arbeiten|zum arbeiten|to work|work from|working|laptop friendly|werken|om te werken|travailler",
@@ -401,7 +407,7 @@ export const TRAITS: Array<[TraitId, string]> = [
   ["parking", "mit parkplatz|mit parkplätzen|with parking|met parkeerplaats|avec parking"],
   [
     "free",
-    "kostenlos|kostenlose|gratis|umsonst|freier eintritt|eintritt frei|for free|free|free entry|free admission|gratuit|gratuite|entrée gratuite",
+    "kostenlos|kostenlose|gratis|umsonst|freier eintritt|freiem eintritt|freien eintritt|eintritt frei|for free|free|free entry|free admission|gratuit|gratuite|entrée gratuite",
   ],
   [
     "indoor",
@@ -464,7 +470,7 @@ export const DAYS: Array<
 export const DAY_PARTS: Array<[string, string]> = [
   [
     "09:00",
-    "früh|morgens|am morgen|jeden morgen|vormittag|vormittags|morning|in the morning|this morning|ochtend|s ochtends|vanochtend|vanmorgen|matin|le matin|ce matin",
+    "früh|morgens|am morgen|am frühen morgen|früh am morgen|frühmorgens|jeden morgen|vormittag|vormittags|morning|in the morning|this morning|ochtend|s ochtends|vanochtend|vanmorgen|matin|le matin|ce matin",
   ],
   ["12:30", "mittag|mittags|noon|at noon|middag|tussen de middag|midi|à midi"],
   [
@@ -499,7 +505,7 @@ export const LOC =
 export const BESIDE =
   "neben|direkt neben|gleich neben|in der nähe von|in der nähe vom|in der nähe der|in der nähe des|close to the|in de buurt van het|in de buurt van de|bij het|bij de|in der nähe|nahe|bei|beim|nebenan|daneben|near|near a|near the|next to|close to|beside|with|mit|bij|naast|vlakbij|in de buurt van|met|près de|près de la|près du|près des|près d un|près d une|à côté de|à côté d un|à côté d une|avec";
 export const ROUTE_TO =
-  "auf dem weg zu|auf dem weg zum|auf dem weg zur|auf dem weg nach|auf dem weg in|unterwegs nach|unterwegs zu|on the way to|on my way to|en route to|along the way to|onderweg naar|op weg naar|sur le chemin de|sur la route de|sur le trajet vers|en allant à|en allant chez";
+  "on the way|on my way|auf dem weg zu|auf dem weg zum|auf dem weg zur|auf dem weg nach|auf dem weg in|unterwegs nach|unterwegs zu|on the way to|on my way to|en route to|along the way to|onderweg naar|op weg naar|sur le chemin de|sur la route de|sur le trajet vers|en allant à|en allant chez";
 export const BETWEEN = "zwischen|between|tussen|entre";
 
 /** One stop after the other. */
@@ -513,6 +519,7 @@ export const NOT =
 export const STOP =
   "aber|but|sondern|maar|mais|wo|was|wer|welche|welcher|welches|wie|gibt|gibts|gibt s|es|ist|sind|kann|können|könnte|man|ich|wir|uns|mir|mich|mein|meine|meinem|meinen|meiner|ein|eine|einen|einem|einer|der|die|das|den|dem|des|zu|zum|zur|mit|und|oder|für|von|vom|auch|noch|nur|bitte|suche|such|finde|find|zeig|zeige|will|möchte|brauche|hätte|gern|gerne|haben|hat|habe|bekommt|bekomme|kriege|kriegt|gute|guter|gutes|guten|gut|schön|schöne|schönes|schöner|nett|nettes|nette|lecker|leckeres|leckere|tolle|tolles|beste|bester|bestes|besten|richtig|irgendwo|irgendein|etwas|was|wo man|gehen|geht|hin|dabei|sein|sollte|soll|muss|uhr|euro|kinder|kind|kids|children|kinderen|enfants|familie|family|um|ab|gegen|nach|am|an|im|in|so|ganz|wenn|dass|da|dort|den|mal|hier" +
   "|guten tag|vielen dank|moin|servus|grüß gott|gibts hier|leute|leuten|pls|plz|brauch|brauchen|n|rein|kriegen|super|dringend" +
+  "|gericht|gerichte|gerichten|speisen|dish|dishes|gerecht|gerechten|plats|accepte|acceptent|acceptant|d abord|en ville" +
   "|goedemiddag|goedemorgen|goedenavond|aub|alsjeblieft|graag een|svp|s il vous plaît|bonsoir|good morning|good afternoon|urgently" +
   "|krieg|krieg ich|bekommen|bekomm|wär|wäre|wären|darf|dürfen|machen|mach|kannst|ins|erst|erstmal|zuerst|gutem|schönem|schönen|sich|sie|er|ihr|unser|unsere|unserem|unseren|zusammen|zu zweit|sitzen|frisch|kaufen|holen|besuchen|hallo|hi|danke|nem|ner|nen|ne|n|s|gut unterhalten|unterhalten" +
   "|thats|whats|wheres|theres|wollen|wenns|m|re|ve|t|too|one|ones|anywhere|anything|something|this|these|if|when|grab|sit|take|visit|our|your|first|so|just a cup of|cup of|or less|see|hello|thanks|fresh" +

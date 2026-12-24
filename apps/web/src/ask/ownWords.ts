@@ -1,3 +1,4 @@
+import { distanceM, type LngLat } from "../lib/geo.ts";
 import { type SavedPlace, sameName } from "../place/saved.ts";
 import { normalize } from "../search/intent.ts";
 import type { Place } from "../search/photon.ts";
@@ -64,27 +65,79 @@ export function savedFor(
   return { among, sure: false };
 }
 
+/** What every town has one of: which one, only the map in view says. (Folded, in our languages.) */
+const EVERYWHERE = new Set(
+  (
+    "main central old new town city centre center station railway train bus airport cathedral church minster " +
+    "university hospital harbour harbor port river market square castle museum zoo park library cinema theatre hall mosque beach lake " +
+    "haupt hauptbahnhof bahnhof bhf hbf zob busbahnhof flughafen altstadt innenstadt stadtmitte mitte zentrum stadtzentrum dom münster kirche " +
+    "uni universität hochschule klinik krankenhaus hafen fluss markt marktplatz rathaus rathausplatz schloss burg messe messegelände stadtpark " +
+    "schlosspark bücherei bibliothek kino theater moschee strand see stadion freibad hallenbad schwimmbad " +
+    "centraal centrum binnenstad oude stad kathedraal kerk universiteit ziekenhuis haven rivier stadhuis kasteel luchthaven vliegveld plein " +
+    "gare centrale centre ville vieille vieux cathédrale église université hôpital rivière marché place mairie château aéroport " +
+    "istasyon gar otogar merkez şehir üniversite hastane liman çarşı kale havalimanı cami katedral " +
+    "المحطة محطة القطار المركز المدينة البلدة القديمة الجامعة المستشفى الميناء السوق المطار القلعة الكاتدرائية المسجد"
+  )
+    .split(" ")
+    .map(plain),
+);
+export const isEverywhere = (words: string) =>
+  plain(words)
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean)
+    .every((word) => EVERYWHERE.has(word) || BEFORE.test(word));
+const STATION_WORDS =
+  /^(main |central |train |railway )?(station|hauptbahnhof|bahnhof|gare|centraal|istasyon|gar)$/;
+
+/** What such a word can stand for: no hotel, car park or playground with it in its name. */
+const LANDMARK =
+  /^(railway|public_transport|aeroway|place|boundary|historic|building|natural|water|man_made|landuse)=|^highway=(platform|bus_stop|pedestrian)$|^amenity=(place_of_worship|townhall|university|college|hospital|clinic|library|cinema|theatre|marketplace|bus_station|ferry_terminal)$|^tourism=(museum|attraction|zoo|gallery)$|^leisure=(park|garden|stadium|sports_centre|swimming_pool|water_park|swimming_area|marina)$/;
+
 /** Shops and the like: somebody who means one says its name. */
 const BUSINESS =
-  /^(shop|office|craft)=|^amenity=(restaurant|cafe|fast_food|bar|pub|biergarten|ice_cream|nightclub)$/;
-/** Known by what they are, in any language: "main station" is "Ulm Hauptbahnhof". */
-const LANDMARK = /^(railway|public_transport|aeroway|place|boundary|natural|waterway)=/;
-const TOWN = /^(city|county|state|country)$/;
+  /^(shop|office|craft|healthcare)=|^amenity=(restaurant|cafe|fast_food|bar|pub|biergarten|ice_cream|nightclub)$/;
+/** Known by what it is, in any language: "main station" is "Ulm Hauptbahnhof". */
+const STATION = /^railway=(station|halt)$|^public_transport=station$/;
+export const isTown = (found: Place) =>
+  /^(city|county|state|country)$/.test(found.kind ?? "") ||
+  /^(place|boundary)=/.test(found.category ?? "");
+/** A town of some size: "Münster" is one, the village called "Altstadt" isn't meant. */
+const BIG = /^place=(city|town)$/;
+/** A river: the search knows one point of it, and that isn't where somebody means. */
+export const isRiver = (found: Place) => /^waterway=/.test(found.category ?? "");
+/** Farther than this from the map in view, "the station" is another town's. */
+const NEAR_M = 30_000;
+export const isNear = (found: Place, near: LngLat | undefined) =>
+  !!near && distanceM(near, found.lngLat) < NEAR_M;
 /**
  * The search always finds something: for a word we misread as a place's name ("somewhere fancy")
- * a nail studio. So what it found has to have that name, else we ask. (Towns have one in every
- * language: "Munich" is München.)
+ * a nail studio, for "the station" the one in Berlin. So what it found has to have that name, and
+ * what every town has must be near the map in view (`near`), else we ask. (That "Munich" is
+ * München, `calledAbroad` finds out.)
  */
-export function isMeant(found: Place, words: string): boolean {
+export function isMeant(found: Place, words: string, near?: LngLat): boolean {
   const category = found.category ?? "";
-  if (sameName(found.name, words)) return true;
+  if (isRiver(found)) return false;
+  const close = isNear(found, near);
+  const same =
+    sameName(found.name, words) || (!!found.localName && sameName(found.localName, words));
+  const big = same && BIG.test(category);
+  if (isEverywhere(words) && !big && !(close && LANDMARK.test(category))) return false;
+  // (somewhere far away nearly every word is a name: there it has to be a town, or well known)
+  if (!close && !isTown(found) && !found.tags?.wikidata) return false;
+  if (same) return true;
   if (BUSINESS.test(category)) return false;
-  if (TOWN.test(found.kind ?? "") || LANDMARK.test(category)) return true;
-  const its = ` ${normalize([found.name, found.localName, found.address].join(" "))} `.replace(
-    /[^\p{L}\p{N}]+/gu,
-    " ",
-  );
-  return normalize(words)
+  if (STATION.test(category) && STATION_WORDS.test(words)) return true;
+  const its = (...texts: (string | undefined)[]) =>
+    ` ${plain(texts.join(" ")).replace(/[^\p{L}\p{N}]+/gu, " ")} `;
+  const name = its(found.name, found.localName);
+  const all = its(found.name, found.localName, found.address);
+  const said = plain(words)
     .split(/[^\p{L}\p{N}]+/u)
-    .every((word) => its.includes(` ${word}`));
+    .filter(Boolean);
+  // (Donauwörth isn't the Donau for being in the district of Donau-Ries)
+  return (
+    said.some((word) => name.includes(` ${word} `)) &&
+    said.every((word) => all.includes(` ${word} `))
+  );
 }

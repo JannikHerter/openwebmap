@@ -63,6 +63,26 @@ const NOT_FOOD =
 
 const TIME_OR_DATE = /\buhr\b|\bjahre?\b|\btel\b|telefon|januar|februar|\bbis\b.*\d|^eur$|öffnung/i;
 
+/** Not a price but opening hours, a day or allergens: "11.30 - 14.00", "12.00 Uhr", "ab 15.00", "7.30pm", "am 24.12.". */
+const CLOCK_BEHIND =
+  /^\.?\s*(uhr|h|am|pm|a\.m|p\.m|noon|heures?|uur)(?!\p{L})|^\s*(uhr\s*)?(-|–|—|bis|to|until|till|tot|à)\s*\d{1,2}([.:]\d\d|\s?(uhr|h|am|pm)(?!\p{L}))/iu;
+const CLOCK_BEFORE =
+  /\d{1,2}([.:]\d\d)?\s*(uhr|h|am|pm)?\s*(-|–|—|bis|to|until|till|tot|à)\s*$|(?<!\p{L})(ab|von|um|bis|from|at|until|till|vanaf|tot|dès|à|check-?(in|out))\s*:?\s*$/iu;
+const DAY_NAME =
+  /(?<!\p{L})((mon|diens|donners|frei|sams|sonn|feier)tag(abend)?s?|mittwochs?|sonnabends?|(mon|tues|wednes|thurs|fri|satur|sun)days?|(maan|dins|woens|donder|vrij|zater|zon)dag|lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche|täglich|daily|dagelijks|werktags|wochenende?|weekends?|mo|di|mi|do|fr|sa|so|mon|tue|wed|thu|fri|sat|sun)\.?(?!\p{L})/giu;
+function isOther(line: string, m: RegExpExecArray, before: string): boolean {
+  if (MONEY.test(m[0]) || /eur(o)?\s*$/i.test(before)) return false;
+  const [hour, minute] = [Number(m[1]), Number(m[2])];
+  // (no price begins with a nought, but "09.30" and "03.12." do; and "Tagliatelle 10,12" are its
+  // allergens, "am 24.12" is a day: prices end in 0, 5 or 9)
+  if (/^0\d|\d[1-46-8]$/.test(m[0].trim()) && m[2]) return true;
+  if (!m[0].includes(".") || !(hour <= 24) || !(minute < 60)) return false;
+  const behind = line.slice(m.index + m[0].length);
+  if (CLOCK_BEHIND.test(behind)) return true;
+  // ("ab 8.90" is a price, "ab 15.00" is not)
+  return CLOCK_BEFORE.test(before) && (minute % 15 === 0 || /\d\s*\S*\s*$/.test(before));
+}
+
 export const VEGAN = /\bvegan(e[rnms]?)?\b|\bv[ée]g[ée]tal|\bveganistisch/i;
 export const VEGETARIAN = /\bvegetari|\bveggie|\bv[ée]g[ée]tarien/i;
 
@@ -148,10 +168,17 @@ export function extractMenu(doc: Doc): Dish[] {
   // (a line of a whole page's length is a shop's data, not a menu)
   const lines = doc.text.split("\n").map((l) => l.slice(0, 1000));
   const priced = lines.map((l) => [...l.matchAll(PRICE)]);
-  const count = priced.reduce((n, p) => n + p.length, 0);
+  const all = priced.flatMap((hits, i) =>
+    hits.filter((m) => !isOther(lines[i] as string, m, (lines[i] as string).slice(0, m.index))),
+  );
+  const count = all.length;
+  // (where nearly all have their "€", what has none is something else)
+  const signed = all.filter((m) => MONEY.test(m[0])).length;
+  const each = signed > 3 * (count - signed);
   // some price lists print no "€" at all; a page with a few numbers needs it on each
-  const list = count >= 10 && MONEY.test(doc.text + doc.url);
-  const bare = count >= 15 && /speise|karte|menu|menü|carte|kaart/i.test(`${doc.url} ${doc.title}`);
+  const list = !each && count >= 10 && MONEY.test(doc.text + doc.url);
+  const bare =
+    !each && count >= 15 && /speise|karte|menu|menü|carte|kaart/i.test(`${doc.url} ${doc.title}`);
   const out: Dish[] = [];
   const seen = new Set<string>();
   let course: Course = "other";
@@ -177,6 +204,11 @@ export function extractMenu(doc: Doc): Dish[] {
     }
     let at = 0;
     for (const m of hits) {
+      if (isOther(line, m, line.slice(0, m.index))) {
+        at = m.index + m[0].length;
+        gap = [];
+        continue;
+      }
       const before = clean(line.slice(at, m.index));
       at = m.index + m[0].length;
       const price = Number(m[1] ?? m[3] ?? m[4]) + (/\d/.test(m[2] ?? "") ? Number(m[2]) / 100 : 0);
@@ -199,7 +231,12 @@ export function extractMenu(doc: Doc): Dish[] {
       gap = [];
       if (TIME_OR_DATE.test(name)) continue;
       if (SIZE.test(name) && heading) name = `${heading} ${name}`;
-      const bareName = name.replace(VEGAN, "").replace(VEGETARIAN, "").replace(SHOP, "");
+      const bareName = name
+        .replace(VEGAN, "")
+        .replace(VEGETARIAN, "")
+        .replace(SHOP, "")
+        // ("Samstag · 12.00": when, and not what)
+        .replace(MONEY.test(m[0]) ? "" : DAY_NAME, "");
       if (bareName.replace(/[^\p{L}]/gu, "").length < 3 || !price || price > 400) continue;
       if (NOT_FOOD.test(name) || NOT_FOOD.test(line)) continue;
       const kind: Course = KIDS.test(name)
