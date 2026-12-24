@@ -228,7 +228,7 @@ index fc211bf..986a387 100644
      // Add EdgeLabel to the adjacency list. Set the predecessor edge index
      // to invalid to indicate the origin of the path. Make sure the opposing
 diff --git a/src/thor/route_action.cc b/src/thor/route_action.cc
-index b52bc51..55ae717 100644
+index b52bc51..295b29e 100644
 --- a/src/thor/route_action.cc
 +++ b/src/thor/route_action.cc
 @@ -239,6 +239,9 @@ thor::PathAlgorithm* thor_worker_t::get_path_algorithm(const std::string& routet
@@ -284,24 +284,40 @@ index b52bc51..55ae717 100644
    // Find the path.
    valhalla::sif::cost_ptr_t cost = mode_costing[static_cast<uint32_t>(mode)];
  
-@@ -329,6 +342,16 @@ std::vector<std::vector<thor::PathInfo>> thor_worker_t::get_path(PathAlgorithm*
+@@ -329,6 +342,22 @@ std::vector<std::vector<thor::PathInfo>> thor_worker_t::get_path(PathAlgorithm*
      }
    }
  
 +  // A search with a time goes one way only. Where the last stretch is a private road, or there is
 +  // no way at all, it looks at every road around before it takes that stretch or gives up: seconds
 +  // for a trip of a few kilometers. Searching from both ends, as for long trips, takes milliseconds.
-+  if (!one_way_gave_up_ && (timedep_forward.gave_up() || timedep_reverse.gave_up())) {
-+    one_way_gave_up_ = true;
-+    timedep_forward.Clear();
-+    timedep_reverse.Clear();
++  auto change_over = [&]() {
++    const bool gave_up = path_algorithm == &timedep_forward   ? timedep_forward.gave_up()
++                         : path_algorithm == &timedep_reverse ? timedep_reverse.gave_up()
++                                                              : false;
++    if (!gave_up || one_way_gave_up_)
++      return false;
++    path_algorithm->Clear();
++    return one_way_gave_up_ = true;
++  };
++  if (change_over()) {
 +    return {};
 +  }
 +
    // If path is not found try again with relaxed limits (if allowed). Use less aggressive
    // hierarchy transition limits, and retry with more candidate edges (add those filtered
    // by heading on first pass).
-@@ -538,7 +561,9 @@ void thor_worker_t::path_arrive_by(Api& api, const std::string& costing) {
+@@ -351,6 +380,9 @@ std::vector<std::vector<thor::PathInfo>> thor_worker_t::get_path(PathAlgorithm*
+     if (!relaxed_paths.empty()) {
+       return relaxed_paths;
+     }
++    if (paths.empty()) {
++      change_over();
++    }
+   }
+ 
+   return paths;
+@@ -538,7 +570,9 @@ void thor_worker_t::path_arrive_by(Api& api, const std::string& costing) {
    auto origin = ++correlated.rbegin();
    while (origin != correlated.rend()) {
      auto destination = std::prev(origin);
@@ -312,7 +328,7 @@ index b52bc51..55ae717 100644
        // if routing failed because an intermediate waypoint was snapped to the low reachability road
        // (such road lies in a small connectivity component that is not connected to other locations)
        // we should leave only high reachability candidates and try to route again
-@@ -735,7 +760,9 @@ void thor_worker_t::path_depart_at(Api& api, const std::string& costing) {
+@@ -735,7 +769,9 @@ void thor_worker_t::path_depart_at(Api& api, const std::string& costing) {
    auto destination = ++correlated.begin();
    while (destination != correlated.end()) {
      auto origin = std::prev(destination);

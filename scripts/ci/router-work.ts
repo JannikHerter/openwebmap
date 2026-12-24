@@ -44,16 +44,17 @@ if (open.status !== 200 || !answer.includes('"error_code":442'))
 
 /** The pieces in Valhalla's drawing of the search: a gigabyte of text if it looks at everything. */
 async function lookedAt(extra: object): Promise<number> {
-  const { body } = await ask("/expansion", { action: "route", ...extra });
+  const answer = await ask("/expansion", { action: "route", ...extra });
   const piece = '"LineString"';
   let [count, rest] = [0, ""];
-  for await (const chunk of (body as ReadableStream<Uint8Array>).pipeThrough(
+  for await (const chunk of (answer.body as ReadableStream<Uint8Array>).pipeThrough(
     new TextDecoderStream(),
   )) {
     const parts = (rest + chunk).split(piece);
     count += parts.length - 1;
     rest = parts.at(-1)?.slice(1 - piece.length) ?? "";
   }
+  if (!answer.ok || count === 0) throw new Error(`nothing drawn: ${answer.status}`);
   return count;
 }
 const [usual, work] = [await lookedAt({}), await lookedAt(closed)];

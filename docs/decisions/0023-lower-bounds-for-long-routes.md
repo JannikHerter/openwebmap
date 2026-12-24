@@ -37,8 +37,8 @@ Options looked at:
 - **The one-way search gives up earlier.** Where the last stretch is dear (a private road, a track) or there is no way, it
   looked at every road around, up to 1.8 million in a row that led no closer: 20 s on openwebmap.org for a trip of 14 km. Now
   it stops after 500,000 (`thor.one_way_patience` in `valhalla.json`) and takes the way it has. If it has none, the search
-  from both ends takes over, for one route as before. That one knows live speeds and closures, but limits by time of day only on
-  the part it searches from the start, as for trips over 500 km.
+  from both ends takes over, for one route as before. That one knows live speeds and closures too. It checks limits by
+  time of day with an estimated time on the part it searches from the destination, as for trips over 500 km.
 - **One file per kind of costs** (`LowerBoundsMetrics`): one for cars, trucks and motorcycles, whose costs
   hardly differ on the roads of a long route, and one for each of the apps' four kinds of bike. One file for all
   bikes would have to hold for the cheapest of them on every road, and the search looked at six times as many
