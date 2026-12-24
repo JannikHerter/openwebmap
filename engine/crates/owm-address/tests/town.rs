@@ -276,6 +276,12 @@ fn the_town_is_what_shows_the_written_name() {
         ),
         its_border
     );
+    // the settlement has the municipality's name without what is added to it
+    assert_eq!(town("Rennweg", "place=village, name=Rennweg"), Named::Object(Id::Node(1)));
+    let shop = point(9, (0.0, 0.0), "shop=bakery, addr:city=Rennweg");
+    let things = [border("Rennweg am Katschberg"), point(1, (100.0, 0.0), "place=village, name=Rennweg")];
+    assert_eq!(ask("at", &things, &[], &shop).town.unwrap().0, its_border);
+    assert_eq!(ask("be", &things, &[], &shop).town.unwrap().0, its_place);
     // (" - " stands between two languages too)
     assert_eq!(town("Zlín", "place=suburb, name=Zlín - centrum"), its_border);
     // the state has the name of the city next door: the city is meant
@@ -393,6 +399,30 @@ fn a_border_and_the_settlement_it_is_named_after_are_one_place() {
     assert_eq!([twins("at", 5).0, twins("at", 6).0], [None, None]);
     // a level that nobody writes in an address is the border of a village too
     assert_eq!((twins("lu", 2), twins("lu", 4).0), ((None, node(2), Kind::District), relation(3)));
+
+    // Vienna's 4th district is called as Vienna is in Polish
+    let vienna = [border(1, 6000.0, 4, "Wien, name:pl=Wiedeń"), border(2, 900.0, 9, "Wieden")];
+    let points = ["place=city, name=Wien, name:pl=Wiedeń", "place=suburb, name=Wieden"];
+    let vienna = [&vienna[..], &[point(1, (0.0, 0.0), points[0]), point(2, (9.0, 0.0), points[1])]].concat();
+    let row = |n: usize| ask("at", &vienna, &[], &vienna[n]).same_as;
+    assert_eq!([row(0), row(1), row(2), row(3)], [None, None, relation(1), relation(2)]);
+
+    // a section whose town is far from the middle of the larger border keeps its row
+    let large = area(
+        Id::Relation(1),
+        (-12_000.0, -8000.0),
+        (12_000.0, 8000.0),
+        "boundary=administrative, admin_level=8, name=Ort",
+    );
+    let section = area(
+        Id::Relation(2),
+        (7000.0, -2000.0),
+        (11_000.0, 2000.0),
+        "boundary=administrative, admin_level=9, name=Ort",
+    );
+    let town = [large, section, point(1, (9000.0, 0.0), "place=town, name=Ort")];
+    let answer = ask("at", &town, &[], &town[1]);
+    assert_eq!((answer.same_as, answer.seat), (None, node(1)));
 
     let line = Thing { shape: Shape::Lines(vec![vec![at(0.0, 0.0), at(50.0, 0.0)]]), ..town[0].clone() };
     assert_eq!(ask("at", &[], &[], &line).kind, Kind::Other);

@@ -45,6 +45,8 @@ pub struct Area {
     pub middle: Spot,
     pub level: u8,
     pub name: Option<Word>,
+    /// The key of `name` alone: Vienna's `name:pl` "Wiedeń" is the name of its 4th district.
+    pub called: Option<Word>,
     /// The value of a postcode's area.
     pub postcode: Option<Word>,
     /// Keys of all its names.
@@ -73,6 +75,7 @@ pub struct Settlement {
     pub rings: Vec<Vec<Spot>>,
     pub size: Size,
     /// As those of an [`Area`].
+    pub called: Option<Word>,
     pub keys: Vec<Word>,
     pub shown: Vec<Word>,
 }
@@ -409,6 +412,10 @@ impl Evidence {
         around
     }
 
+    fn called(&mut self, tags: &Tags) -> Option<Word> {
+        tags.first(&["name"]).map(key).filter(|k| !k.is_empty()).map(|k| self.words.number(&k))
+    }
+
     /// Keys of all names, and of those a map shows: `name` and its languages, whole ("Zlín - centrum" isn't "Zlín").
     fn keys(&mut self, tags: &Tags) -> [Vec<Word>; 2] {
         let names =
@@ -440,9 +447,11 @@ impl Evidence {
         let postcode = postcode.map(|p| self.words.number(p));
         let country = t.tags.first(&["ISO3166-1:alpha2", "ISO3166-1"]).filter(|_| level == 2 && !postal);
         let name = t.tags.first(&["name"]).map(|n| self.words.number(n));
+        let called = self.called(&t.tags);
         let [keys, shown] = self.keys(&t.tags);
         self.areas.push(Area {
             name,
+            called,
             id: t.id,
             outline: Outline::new(rings),
             bounds,
@@ -459,9 +468,10 @@ impl Evidence {
         let Some(size) = t.tags.get("place").and_then(size) else { return };
         let Some(at) = middle(&t.shape) else { return };
         let rings = if let Shape::Area(rings) = &t.shape { rings.clone() } else { Vec::new() };
+        let called = self.called(&t.tags);
         let [keys, shown] = self.keys(&t.tags);
         let bounds = Bounds::of(rings.iter().flatten().chain([&at])).unwrap_or(Bounds { min: at, max: at });
-        self.settlements.push(Settlement { id: t.id, at, bounds, rings, size, keys, shown });
+        self.settlements.push(Settlement { id: t.id, at, bounds, rings, size, called, keys, shown });
     }
 
     fn add_road(&mut self, t: &Thing) {

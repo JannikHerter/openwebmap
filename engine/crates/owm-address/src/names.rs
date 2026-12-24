@@ -57,15 +57,23 @@ pub fn alike(a: &str, b: &str) -> bool {
     if numbers(&a) != numbers(&b) {
         return false; // Souběžná II and III
     }
-    let same = |(a, b): (&(String, bool), &(String, bool))| {
-        a.0 == b.0 || (a.1 && shortens(&a.0, &b.0)) || (b.1 && shortens(&b.0, &a.0))
-    };
-    if a.len() == b.len() && a.iter().zip(&b).all(same) {
+    if a.len() == b.len() && a.iter().zip(&b).all(same_word) {
         return true;
     }
     let (a, b) = (pairs(&a), pairs(&b));
     let both = a.iter().filter(|p| b.contains(p)).count();
     2.0 * both as f64 >= ALIKE * (a.len() + b.len()) as f64
+}
+
+fn same_word((a, b): (&(String, bool), &(String, bool))) -> bool {
+    a.0 == b.0 || (a.1 && shortens(&a.0, &b.0)) || (b.1 && shortens(&b.0, &a.0))
+}
+
+/// Whether one name is the other with something added at the end: "Rennweg" and "Rennweg am Katschberg", "St. Jakob" and
+/// "Sankt Jakob in Defereggen".
+pub fn extends(a: &str, b: &str) -> bool {
+    let (a, b) = (words(a), words(b));
+    !a.is_empty() && !b.is_empty() && a.len() != b.len() && a.iter().zip(&b).all(same_word)
 }
 
 /// As many of their pairs of letters have two spellings of one name in common.
@@ -112,6 +120,18 @@ mod tests {
             ("Møllegade", "Moellegade"),
         ] {
             assert_eq!(key(a), key(b));
+        }
+    }
+
+    #[test]
+    fn a_name_with_an_addition() {
+        for (a, b) in [("Rennweg", "Rennweg am Katschberg"), ("Sankt Jakob in Defereggen", "St. Jakob")] {
+            assert!(extends(a, b) && extends(b, a), "{a} and {b}");
+        }
+        for (a, b) in
+            [("Wien", "Wiener Neudorf"), ("Zell am See", "Zell am Ziller"), ("Zell", "Zell"), ("", "Zell")]
+        {
+            assert!(!extends(a, b), "{a} and {b}");
         }
     }
 
