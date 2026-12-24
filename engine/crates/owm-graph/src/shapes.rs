@@ -28,7 +28,7 @@ impl Shapes {
         if edge.to & BORDER != 0 {
             return !edge.reversed;
         }
-        (b.nodes[edge.to as usize].first + u32::from(edge.back)) as usize > e
+        (b.nodes[edge.to as usize].first + u32::from(edge.back)) as usize >= e
     }
 
     /// The points between the ends in the direction of an edge. `None`: the other block has them.

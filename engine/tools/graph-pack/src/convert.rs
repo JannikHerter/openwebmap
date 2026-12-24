@@ -441,6 +441,9 @@ impl<'a> Converter<'a> {
                     }
                 } else if was.to != NONE {
                     let there = got.border[(e.to & !BORDER) as usize];
+                    if there.block == NONE {
+                        return Err(format!("block {b} junction {p} road {s} has no other direction"));
+                    }
                     if o.nodes[(o.blocks[there.block as usize] + there.node) as usize] != was.to {
                         return Err(format!("block {b} junction {p} road {s} crosses to another junction"));
                     }

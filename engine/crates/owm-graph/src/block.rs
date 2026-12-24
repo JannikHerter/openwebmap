@@ -535,17 +535,18 @@ impl Model<'_> {
                     let mut slot = u32::from(b.edges[first + s].back);
                     c.raw(7, &mut slot);
                     let slot = slot as usize;
-                    if slot <= s || slot >= degree {
+                    if slot < s || slot >= degree {
                         return Err(DAMAGED);
                     }
                     if C::DECODES {
-                        if b.edges[first + slot].to != UNSET {
+                        if slot != s && b.edges[first + slot].to != UNSET {
                             return Err(DAMAGED);
                         }
                         b.edges[first + s].to = n as u32;
                         b.edges[first + s].back = slot as u8;
                     }
-                    back = Some(b.edges[first + slot]);
+                    // Valhalla has loops with a single record: they are their own other direction
+                    back = (slot != s).then(|| b.edges[first + slot]);
                 }
                 k => {
                     let k = k as usize - 3;
@@ -1052,4 +1053,49 @@ pub fn walk<I: DoubleEndedIterator<Item = u32>>(count: u32, roads: impl Fn(u32) 
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::shapes::{self, Shapes};
+
+    /// Two junctions with a road between them; at the first one a loop with both directions and one that is its
+    /// own other direction, as Java has one.
+    fn loops() -> (Dictionary, Block, Shapes) {
+        let e = |to, back, reversed, length| Edge { to, back, reversed, length, ..Edge::default() };
+        let b = Block {
+            nodes: vec![Node { count: 4, ..Node::default() }, Node { first: 4, count: 1, ..Node::default() }],
+            edges: vec![
+                e(0, 0, false, 1),
+                e(1, 0, false, 90),
+                e(0, 3, false, 40),
+                e(0, 2, true, 40),
+                e(0, 1, true, 90),
+            ],
+            ..Block::default()
+        };
+        let shapes = Shapes {
+            positions: vec![(107_708_681, -6_918_506), (107_709_300, -6_918_100)],
+            points: vec![(107_708_685, -6_918_500), (107_708_800, -6_918_400), (107_708_900, -6_918_600)],
+            lines: vec![(0, 1), (1, 1), (1, 3), (0, 0), (0, 0)],
+        };
+        let d = Dictionary { ways: vec![Way::default()], rare: vec![0], access: vec![0], rules: vec![] };
+        (d, b, shapes)
+    }
+
+    #[test]
+    fn loops_come_back() {
+        let (d, mut b, mut s) = loops();
+        let mut c = Counter::new(CONTEXTS);
+        count(&d, &mut b, &mut c).unwrap();
+        let t = Tables::train(&c);
+        let bytes = encode(&d, &t, &mut b).unwrap();
+        assert_eq!(decode(&d, &t, &bytes).as_ref(), Ok(&b));
+        let mut c = Counter::new(shapes::CONTEXTS);
+        shapes::count(&b, &mut s, &mut c).unwrap();
+        let t = Tables::train(&c);
+        let bytes = shapes::encode(&b, &t, &mut s).unwrap();
+        assert_eq!(shapes::decode(&b, &t, &bytes), Ok(s));
+    }
 }
