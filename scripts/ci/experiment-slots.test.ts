@@ -69,6 +69,7 @@ it("every workflow is a known one or takes experiment slots", () => {
     "android-ui.yml",
     "ci.yml",
     "maplibre.yml",
+    "merge-train.yml",
     "region-data.yml",
     "transit-import.yml",
     "web-e2e.yml",

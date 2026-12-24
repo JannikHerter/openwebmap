@@ -33,7 +33,8 @@
 #   REGION_UPDATE_COUNTRIES="de nl"   default: all of regions.sh
 # Env: DISK_MARGIN_GB (10: kept free by every step), ALLOW_SHRINK=1 (accept much smaller layers
 #      or fewer search documents than the live ones: after taking a country out, or going back),
-#      TERRAIN_DAYS (90), REGION_BBOX, WIKI_USER_AGENT (build-offline.sh), WORKFLOW_REF (main),
+#      TERRAIN_DAYS (90), REGION_BBOX, WIKI_USER_AGENT and OFFLINE_WIKI (build-offline.sh; =cached: the
+#      offline regions of many new countries in hours, not days), WORKFLOW_REF (main),
 #      swap-staged.sh's (HEALTH_QUERY, HEALTH_FROM, HEALTH_TO, COMPOSE, …)
 set -euo pipefail
 
@@ -56,6 +57,8 @@ done
 CONF="${REGION_UPDATE_CONF:-$HOME/.config/openwebmap/region-update.env}"
 # shellcheck disable=SC1090
 if [[ -f $CONF ]]; then source "$CONF"; fi
+# (its step is the last one: a slip would show only hours later)
+[[ ${OFFLINE_WIKI:-1} == [01] || $OFFLINE_WIKI == cached ]] || fail "OFFLINE_WIKI is 1, cached or 0, not $OFFLINE_WIKI"
 repo="${REGION_UPDATE_REPO:-}"
 if [[ -z $repo ]]; then
   origin="$(git -C "$ROOT" remote get-url origin 2>/dev/null || true)"
@@ -357,6 +360,7 @@ offline() {
   local site
   site="$(setting OWM_SITE)"
   WIKI_USER_AGENT="${WIKI_USER_AGENT:-OpenWebMap offline-region-builder (https://${site:-openwebmap})}" \
+    OFFLINE_WIKI="${OFFLINE_WIKI:-1}" \
     "${low[@]}" bash "$SCRIPTS/build-offline.sh"
 }
 

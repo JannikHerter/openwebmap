@@ -18,8 +18,14 @@ From wave 1's code on (France, Monaco, Denmark, Czechia, Slovenia), `monthly-upd
 [section 2, step 5](#2-adding-the-next-country) for step 3, and the tables' "seven countries" and sizes no longer hold.
 From wave 2's code on ([48 countries](#which-countries)) `monthly-update.sh` has no room on the server ([disk](#disk)): only `region-update.sh` does it.
 The first offline regions of so many countries take days: `build-offline.sh` asks Wikipedia for each region's texts, one request at a time
-(~2 h for Baden-Württemberg), and lists the new regions at the end. Until then the app offers the previous ones, and the previous
-basemap stays on the disk. `OFFLINE_WIKI=0` in front of `region-update.sh` leaves the texts out (a few hours _(estimate)_). The next update without it fetches them, and takes that long then.
+(~2 h for Baden-Württemberg; Wikimedia allows a client without a contact in `WIKI_USER_AGENT` only
+[10 requests a minute](https://www.mediawiki.org/wiki/Wikimedia_APIs/Rate_limits), one with it 200), and lists the new regions at the end. Until then the app offers the previous ones, and the previous
+basemap stays on the disk. `OFFLINE_WIKI=cached` in front of `region-update.sh` (or of `build-offline.sh`) fetches nothing: regions
+whose texts are in `data/offline-wiki/cache.sqlite` have them, that is every region built before, and the new ones come without
+(a few hours _(estimate)_). It stops if a region would have clearly fewer texts than the one the app offers now. The cache can be filled
+meanwhile: `offline-wiki-texts.py` on search files cut for it alone (`geocoder offline`, outside `data/tiles/offline`). The new regions
+get these texts with the next update, because a published region's files never change.
+`OFFLINE_WIKI=0` leaves out all texts, also those of the regions people have today.
 To renew only some countries, name them: `REGION_UPDATE_COUNTRIES="de nl …" scripts/data/region-update.sh`. The others are gone from the map then.
 
 | Step | Where | Takes | Brings into service |
