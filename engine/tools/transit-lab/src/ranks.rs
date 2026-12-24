@@ -126,6 +126,17 @@ struct Local<'a> {
     searches: u64,
 }
 
+/// [`compute`], or what it said the last time for the same `name`.
+pub fn kept(name: &std::path::Path, make: impl FnOnce() -> Ranks) -> Ranks {
+    if let Ok(mut b) = std::fs::read(name) {
+        let alight = b.split_off(b.len() / 2);
+        return Ranks { board: b, alight };
+    }
+    let r = make();
+    std::fs::write(name, [&r.board[..], &r.alight[..]].concat()).unwrap();
+    r
+}
+
 pub fn compute(net: &Net, cells: &Cells, levels: u32, day: std::ops::Range<i16>, threads: usize) -> Ranks {
     let n = net.times.len();
     let board: Vec<AtomicU8> = (0..n).map(|_| AtomicU8::new(0)).collect();
@@ -518,4 +529,53 @@ impl Allow for Marked<'_> {
     fn alight(&self, _: u8, event: usize) -> bool {
         self.0.alight[event] != 0
     }
+}
+
+/// An event counts as needed too where it is for one of the `k` trips before or after it on the line.
+pub fn widen(net: &Net, ranks: &Ranks, k: usize) -> Ranks {
+    let wide = |v: &[u8]| {
+        let mut out = v.to_vec();
+        for line in &net.lines {
+            for i in 0..line.len {
+                let at = (line.times + i * line.trips) as usize..(line.times + (i + 1) * line.trips) as usize;
+                let (from, to) = (&v[at.clone()], &mut out[at]);
+                if from.iter().all(|r| *r == 0) {
+                    continue;
+                }
+                for (t, to) in to.iter_mut().enumerate() {
+                    *to = *from[t.saturating_sub(k)..(t + k + 1).min(from.len())].iter().max().unwrap();
+                }
+            }
+        }
+        out
+    };
+    if k == 0 {
+        return Ranks { board: ranks.board.clone(), alight: ranks.alight.clone() };
+    }
+    Ranks { board: wide(&ranks.board), alight: wide(&ranks.alight) }
+}
+
+/// The ranks of the plan's events for the same trips on the day as it is.
+pub fn carry(plan: &Net, ranks: &Ranks, net: &Net) -> Ranks {
+    let mut place = std::collections::HashMap::new();
+    for (l, line) in plan.lines.iter().enumerate() {
+        for t in 0..line.trips {
+            let k = (plan.first_trip[l] + t) as usize;
+            place.insert((plan.trip_of[k], plan.day_of[k]), (line.times + t, line.trips));
+        }
+    }
+    let mut out = Ranks { board: vec![0; net.times.len()], alight: vec![0; net.times.len()] };
+    for (l, line) in net.lines.iter().enumerate() {
+        for t in 0..line.trips {
+            let k = (net.first_trip[l] + t) as usize;
+            let key = (net.trip_of[k], net.day_of[k]);
+            let Some((from, trips)) = place.get(&key) else { continue };
+            for i in 0..line.len {
+                let (e, p) = ((line.times + i * line.trips + t) as usize, (from + i * trips) as usize);
+                out.board[e] = ranks.board[p];
+                out.alight[e] = ranks.alight[p];
+            }
+        }
+    }
+    out
 }

@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 
+use crate::live::Live;
 use crate::model::Timetable;
 
 pub const INF: i16 = i16::MAX;
@@ -28,6 +29,8 @@ pub struct Net {
     /// number of the trip in the timetable, per line and trip
     pub trip_of: Vec<u32>,
     pub first_trip: Vec<u32>,
+    /// the day it runs, like `trip_of`
+    pub day_of: Vec<i8>,
     pub stop_lines: Vec<(u32, u32)>,
     pub stop_first: Vec<u32>,
     pub walks: Vec<(u32, i16)>,
@@ -54,18 +57,23 @@ pub fn csr<T: Copy>(n: usize, items: &[(u32, T)]) -> (Vec<u32>, Vec<T>) {
 }
 
 impl Net {
-    pub fn new(tt: &Timetable, day: i32, (change, walks): &(Vec<i16>, Vec<(u32, u32, i16)>)) -> Net {
+    pub fn new(tt: &Timetable, day: i32, (change, walks): &(Vec<i16>, Vec<(u32, u32, i16)>), live: &Live) -> Net {
         let mut net = Net { change: change.clone(), ..Default::default() };
         // patterns with the same stops and rules are one, whatever the route
-        let mut same: HashMap<(&[u32], &[u8], u32), Vec<(i32, u32)>> = HashMap::new();
+        let mut same: HashMap<(&[u32], &[u8], u32), Vec<(i32, u32, i32)>> = HashMap::new();
         for (i, t) in tt.trips.iter().enumerate() {
             for d in (day - 1).max(0)..=day + 1 {
                 if t.days >> d & 1 == 1 {
                     let p = &tt.patterns[t.pattern as usize];
                     let kind = tt.routes[p.route as usize].kind;
-                    let start = t.start + (d - day) * 1440;
-                    if start > -1440 * 2 {
-                        same.entry((&p.stops, &p.flags, kind)).or_default().push((start, i as u32));
+                    let midnight = (d - day) * 1440;
+                    let (start, flags) = match live.0.get(&(i as u32, d)) {
+                        Some(None) => continue,
+                        Some(Some(run)) => (run.times[0].1, &run.flags),
+                        None => (t.start, &p.flags),
+                    };
+                    if start + midnight > -1440 * 2 {
+                        same.entry((&p.stops, flags, kind)).or_default().push((start + midnight, i as u32, d));
                     }
                 }
             }
@@ -74,13 +82,17 @@ impl Net {
         groups.sort_by(|a, b| a.0.cmp(&b.0));
         for ((stops, flags, _), mut trips) in groups {
             trips.sort_unstable();
-            let mut chains: Vec<Vec<(i32, u32)>> = Vec::new();
-            let time = |t: &(i32, u32), i: usize| {
+            let mut chains: Vec<Vec<(i32, u32, i32)>> = Vec::new();
+            let time = |t: &(i32, u32, i32), i: usize| {
+                if let Some(Some(run)) = live.0.get(&(t.1, t.2)) {
+                    let (a, d) = run.times[i];
+                    return (a + (t.2 - day) * 1440, d + (t.2 - day) * 1440);
+                }
                 let (a, d) = tt.profiles[tt.trips[t.1 as usize].profile as usize][i];
                 (t.0 + a as i32, t.0 + d as i32)
             };
             for t in trips {
-                let fits = |c: &Vec<(i32, u32)>| {
+                let fits = |c: &Vec<(i32, u32, i32)>| {
                     let l = c.last().unwrap();
                     (0..stops.len()).all(|i| {
                         let (a, b) = (time(l, i), time(&t, i));
@@ -111,6 +123,7 @@ impl Net {
                     f & !(((i == n - 1) as u8) | ((i == 0) as u8) << 1)
                 }));
                 net.trip_of.extend(c.iter().map(|t| t.1));
+                net.day_of.extend(c.iter().map(|t| t.2 as i8));
                 for i in 0..n {
                     net.times.extend(c.iter().map(|t| {
                         let (a, d) = time(t, i);

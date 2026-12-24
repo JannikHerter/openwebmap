@@ -1,7 +1,9 @@
+mod blocks;
 mod bounds;
 mod cache;
 mod count;
 mod csv;
+mod live;
 mod model;
 mod net;
 mod partition;
@@ -12,13 +14,14 @@ mod walks;
 use std::path::Path;
 use std::time::Instant;
 
+use live::Live;
 use model::Timetable;
 use net::{All, Net, Search};
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let clock = Instant::now();
-    let tt = cache::load(Path::new(&args[2]), 20270103, 60, -60);
+    let tt = cache::load(Path::new(&args[2]), given("FIRST", 20270103), given("DAYS", 60), -60);
     eprintln!("loaded in {:.1?}", clock.elapsed());
     match args[1].as_str() {
         "stats" => {
@@ -28,9 +31,15 @@ fn main() {
         "exact" => exact(&tt, args[3].parse().unwrap()),
         "bounds" => bounded(&tt, args[3].parse().unwrap(), args[4].parse().unwrap()),
         "ask" => ask(&tt),
+        "blocks" => blocks(&tt, args[3].parse().unwrap(), &args[4]),
+        "late" => late(&tt, args[3].parse().unwrap(), args[4].parse().unwrap(), args[5].parse().unwrap(), &args[6]),
         "ranks" => ranked(&tt, args[3].parse().unwrap(), args[4].parse().unwrap(), args[5].parse().unwrap()),
         _ => panic!("unknown command"),
     }
+}
+
+fn given(name: &str, otherwise: u32) -> u32 {
+    std::env::var(name).map_or(otherwise, |v| v.parse().unwrap())
 }
 
 /// Small random numbers that are the same in every run.
@@ -65,7 +74,7 @@ pub fn questions(tt: &Timetable, net: &Net, each: usize) -> Vec<(usize, u32, u32
 
 fn exact(tt: &Timetable, each: usize) {
     let clock = Instant::now();
-    let net = Net::new(tt, 2, &walks::links(tt, 100.0));
+    let net = Net::new(tt, 2, &walks::links(tt, 100.0), &Live::default());
     println!("{} lines with {} stops, {} times, {:.1?}", net.lines.len(), net.stops.len(), net.times.len(), clock.elapsed());
     let mut s = Search::new(&net);
     let counter = count::Instructions::start().expect("perf counters");
@@ -98,7 +107,7 @@ fn stats(tt: &Timetable) {
 }
 
 fn ranked(tt: &Timetable, depth: u32, levels: u32, each: usize) {
-    let net = Net::new(tt, 2, &walks::links(tt, 100.0));
+    let net = Net::new(tt, 2, &walks::links(tt, 100.0), &Live::default());
     let clock = Instant::now();
     let cells = partition::cut(tt, &net, depth);
     let cross = (0..=depth).map(|l| {
@@ -164,7 +173,7 @@ fn ranked(tt: &Timetable, depth: u32, levels: u32, each: usize) {
 /// Questions with our answers, for `scripts/compare.py` to ask MOTIS: stop ids, then departure, arrival (minutes UTC)
 /// and rides of each journey that leaves from 7:00 to 9:00 UTC.
 fn ask(tt: &Timetable) {
-    let net = Net::new(tt, 2, &walks::links(tt, 100.0));
+    let net = Net::new(tt, 2, &walks::links(tt, 100.0), &Live::default());
     let mut s = Search::new(&net);
     for (kind, a, b) in questions(tt, &net, 60) {
         let f = s.run(&All, &[(a, 0)], &[(b, 0)], 420, 900);
@@ -175,7 +184,7 @@ fn ask(tt: &Timetable) {
 }
 
 fn bounded(tt: &Timetable, depth: u32, each: usize) {
-    let net = Net::new(tt, 2, &walks::links(tt, 100.0));
+    let net = Net::new(tt, 2, &walks::links(tt, 100.0), &Live::default());
     let cells = partition::cut(tt, &net, depth);
     let hops = bounds::hops(&net, 400..1700);
     println!("{} hops, {} cells", hops.0.len(), 1 << depth);
@@ -215,6 +224,105 @@ fn bounded(tt: &Timetable, depth: u32, each: usize) {
         for (name, (w, found, _)) in names.iter().zip(b).take(2) {
             let per = |x: u64| x / each as u64;
             println!("{kind:12} {name:22} {found:4} journeys, per question: {:3} departures {:6} lines {:8} stops ({:8} for the first) {:7} lookups {:6} labels", per(w.departures), per(w.lines), per(w.stops), per(w.first), per(w.lookups), per(w.labels));
+        }
+    }
+}
+
+/// How well the ranks of the plan answer on a day with delays. `news`: a file of `scripts/rt.py`, or `storm`.
+fn late(tt: &Timetable, depth: u32, levels: u32, each: usize, news: &str) {
+    let walks = walks::links(tt, 100.0);
+    let plan = Net::new(tt, 1, &walks, &Live::default());
+    let cells = partition::cut(tt, &plan, depth);
+    let file = std::env::var("KEEP").expect("KEEP: where to keep the ranks");
+    let ranks = ranks::kept(Path::new(&file), || ranks::compute(&plan, &cells, levels, 300..1560, 2));
+    let live = match news {
+        "storm" => Live::storm(tt, given("SHARE", 30) as usize, given("MEAN", 8) as f64),
+        file => Live::read(tt, &std::fs::read_to_string(file).unwrap()),
+    };
+    let net = Net::new(tt, 1, &walks, &live);
+    let counter = count::Instructions::start().expect("perf counters");
+    let window = (585, 645);
+    let asked = questions(tt, &plan, each);
+    let day = |f: Vec<net::Found>| f.into_iter().filter(|f| f.arr < 1560).collect::<Vec<_>>();
+    let mut s = Search::new(&net);
+    let truth: Vec<_> = asked.iter().map(|(_, a, b)| day(s.run(&All, &[(*a, 0)], &[(*b, 0)], window.0, window.1))).collect();
+    let mut s = Search::new(&plan);
+    let changed = asked.iter().zip(&truth).filter(|((_, a, b), t)| day(s.run(&All, &[(*a, 0)], &[(*b, 0)], window.0, window.1)) != **t).count();
+    println!("{changed} of {} answers are not those of the plan", asked.len());
+    let fresh = std::env::var("FRESH").is_ok().then(|| ranks::compute(&net, &cells, levels, 300..1560, 2));
+    for (name, wide) in [("plan's ranks", 0), ("1 trip wider", 1), ("2 trips wider", 2), ("4 trips wider", 4), ("whole line", 10_000), ("fresh ranks", 0)] {
+        let carried = match (name, &fresh) {
+            ("fresh ranks", None) => continue,
+            ("fresh ranks", Some(f)) => ranks::Ranks { board: f.board.clone(), alight: f.alight.clone() },
+            _ => ranks::carry(&plan, &ranks::widen(&plan, &ranks, wide), &net),
+        };
+        let mut by = [(0usize, 0usize, 0usize, 0i64, 0f64, 0usize); 3];
+        for ((kind, a, b), truth) in asked.iter().zip(&truth) {
+            let through = ranks::Through { net: &net, cells: &cells, ranks: &carried, ends: vec![*a, *b], levels };
+            let (small, marked) = ranks::part(&through);
+            let mut quick = Search::new(&small);
+            let before = counter.now();
+            let f = day(quick.run(&ranks::Marked(&marked), &[(*a, 0)], &[(*b, 0)], window.0, window.1));
+            let by = &mut by[*kind];
+            by.4 += (counter.now() - before) as f64;
+            by.5 += small.times.len();
+            by.0 += (f != *truth) as usize;
+            by.1 += truth.len();
+            for t in truth {
+                // the best that leaves no sooner, with no more rides
+                let best = f.iter().filter(|f| f.dep >= t.dep && f.rides <= t.rides).map(|f| f.arr).min();
+                if best != Some(t.arr) {
+                    by.2 += 1;
+                    by.3 += best.map_or(120, |b| (b - t.arr) as i64);
+                }
+            }
+        }
+        for (kind, (wrong, all, lost, minutes, m, times)) in ["2-15 km", "30-100 km", "over 100 km"].iter().zip(by) {
+            println!("{name:13} {kind:12} {wrong:3} of {each} answers differ, {lost:3} of {all:4} journeys worse, by {:5.1} min; {:6.1} M instructions, {} times", minutes as f64 / lost.max(1) as f64, m / 1e6 / each as f64, times / each);
+        }
+    }
+}
+
+/// Size of the blocks and of what a question loads. `days`: the days of the timetable whose needs count, like `2,6,7`.
+fn blocks(tt: &Timetable, depth: u32, days: &str) {
+    let walks = walks::links(tt, 100.0);
+    let days: Vec<i32> = days.split(',').map(|d| d.parse().unwrap()).collect();
+    let nets: Vec<Net> = days.iter().map(|d| Net::new(tt, *d, &walks, &Live::default())).collect();
+    let cells = partition::cut(tt, &nets[0], depth);
+    let file = std::env::var("KEEP").expect("KEEP: where to keep the ranks");
+    let ranks: Vec<_> = days
+        .iter()
+        .zip(&nets)
+        .map(|(d, net)| ranks::kept(Path::new(&format!("{file}-{depth}-{d}.bin")), || ranks::compute(net, &cells, depth, 300..1560, 2)))
+        .collect();
+    let all = nets.iter().zip(&ranks).collect::<Vec<_>>();
+    let mut by_day = vec![all.clone()];
+    by_day.extend(all.iter().map(|d| vec![*d]));
+    for (i, used) in by_day.iter().enumerate() {
+        let need = blocks::Need::new(tt, used);
+        let rows: usize = need.0.iter().flatten().map(|n| n.len()).sum();
+        let share = |k: u8| 100.0 * need.0.iter().flatten().flatten().filter(|n| n.0.max(n.1) >= k).count() as f64 / rows as f64;
+        let unknown = tt.trips.iter().filter(|t| need.0[t.pattern as usize].is_none()).count();
+        println!("day {}: needed stops of lines per level {:.1?} %, {unknown} of {} trips on lines without ranks", if i == 0 { "all" } else { &"      "[..1] }, (1..=depth as u8).map(share).collect::<Vec<_>>(), tt.trips.len());
+        if i > 0 {
+            continue;
+        }
+        let clock = Instant::now();
+        let b = blocks::encode(tt, &nets[0], &cells, &need);
+        let mut levels = vec![(0, 0, 0); depth as usize + 1];
+        for ((k, _), n) in &b.size {
+            let l = &mut levels[*k as usize];
+            *l = (l.0 + 1, l.1 + n, l.2.max(*n));
+        }
+        println!("{} blocks, {} bytes in {:.1?}; columns {:?}", b.size.len(), b.size.values().sum::<usize>(), clock.elapsed(), b.columns);
+        println!("per level (blocks, bytes, biggest): {levels:?}");
+        let mut by = vec![Vec::new(); 3];
+        for (kind, a, z) in questions(tt, &nets[0], 300) {
+            by[kind].push(b.load(&cells, &[a, z]));
+        }
+        for (kind, mut b) in ["2-15 km", "30-100 km", "over 100 km"].iter().zip(by) {
+            b.sort_unstable_by_key(|x| x.1);
+            println!("{kind:12} {:.1} blocks, p50 {} KB, p95 {} KB", b.iter().map(|x| x.0).sum::<usize>() as f64 / b.len() as f64, b[b.len() / 2].1 / 1000, b[b.len() * 95 / 100].1 / 1000);
         }
     }
 }
