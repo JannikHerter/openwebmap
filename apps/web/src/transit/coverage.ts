@@ -14,15 +14,13 @@ const TIMETABLES: ReadonlySet<string> = new Set([
   "si",
   "hr",
   "rs",
-  "bg",
   "al",
-  "lt",
   "lv",
   "is",
   "cy",
 ]);
 /** Of those, the ones where the open timetables are only some regions' and cities'. */
-const PARTLY: ReadonlySet<string> = new Set(["cz", "fr", "sk", "hr", "rs", "bg", "al", "lv"]);
+const PARTLY: ReadonlySet<string> = new Set(["cz", "fr", "sk", "hr", "rs", "al", "lv"]);
 
 /**
  * The country of the first waypoint without local timetables. Neighbouring countries' feeds

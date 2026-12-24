@@ -23,7 +23,7 @@ what it changed. Eight reasons (docs/data-sources/transit.md#import-memory):
    International's ICE, Eurostar, EuroCity, Nightjet and GoVolta, Luxembourg's has CFL's
    TGV. MOTIS takes route_type 2 as regional, so "local and regional transport only" kept
    them (an ICE between Köln and Düsseldorf from the Dutch copy of the train). Their
-   routes.txt rows get the class (CLASS) instead. Two kinds of feeds don't say it in a line's
+   routes.txt rows get the class (CLASS) instead, with a number behind the name too. Two kinds of feeds don't say it in a line's
    name (--rail-class, `rail_class` in transit-feeds.jsonl):
    - an operator's own file with nothing but such trains (Eurostar's lines are named "BEBMI ->
      FRPNO"): all its plain rail gets the route_type given. And the name (--rail-name, `rail_name`)
@@ -113,6 +113,10 @@ CLASS = {
     "nightjet": "105", "nj": "105", "en": "105", "euronight": "105", "european sleeper": "105",
     "nachtzug": "105",
 }
+# the same where the name has the train's number too ("EC 114" in Slovenia's file). "IC" and
+# "IC14" are lines, of the Dutch Intercitys for one, and stay regional
+NUMBERED_CLASS = {**CLASS, "ic": "102", "ics": "102"}
+NUMBERED = re.compile(r"(\D+) \d+")
 # DELFI's line (route_short_name, route_type) for the long-distance trains of operators without
 # lines of their own: night trains, WESTbahn, charter trains. ("DRB" are the regional ones.)
 DELFI_LONG_DISTANCE = ("DRF", "106")
@@ -538,6 +542,13 @@ def filter_rows(src, dst, keep_trip, route_of=None, headsigns=None, calls_of=(),
     return rows, kept
 
 
+def class_of(name):
+    """The route_type of a plain rail line by its name, None for a regional one."""
+    name = name.strip().lower()
+    numbered = NUMBERED.fullmatch(name)
+    return CLASS.get(name) or (NUMBERED_CLASS.get(numbered[1]) if numbered else None)
+
+
 def classify_routes(src, dst, operators, rail_class=None, types=None, rail_name=None, bus_class=None):
     """routes.txt (binary files) with CLASS and DELFI_LONG_DISTANCE applied; returns the changed
     short names. Only a changed row is written anew, the others are copied byte for byte.
@@ -570,7 +581,7 @@ def classify_routes(src, dst, operators, rail_class=None, types=None, rail_name=
             dst.write(line)
             continue
         route = r[rid]
-        classes = (types or {}).get(route) or [rail_class or CLASS.get(r[name].strip().lower()) or "2"]
+        classes = (types or {}).get(route) or [rail_class or class_of(r[name]) or "2"]
         for i, cls in enumerate(classes):
             if cls == "2" and not i:
                 # (the file's last line may have no line break, and another row can follow)

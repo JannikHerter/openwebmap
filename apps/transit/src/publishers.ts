@@ -23,6 +23,16 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     url: "https://opentransportdata.swiss/en/terms-of-use/",
   },
   {
+    name: "Schedule data created and provided by Municipality of Tirana, Directorate of Transportation and Road Traffic",
+    licence: "CC BY-SA 4.0",
+    url: "https://urbani.tirana.al",
+  },
+  {
+    name: "CYNAP, Republic of Cyprus, Public Works Department",
+    licence: "CC BY 4.0",
+    url: "https://www.traffic4cyprus.org.cy/dataset/publictransportstatic",
+  },
+  {
     name: "KORDIS JMK, Data Brno",
     licence: "CC BY 4.0",
     url: "https://data.brno.cz/datasets/379d2e9a7907460c8ca7fda1f3e84328/about",
@@ -1063,9 +1073,39 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     url: "https://transport.data.gouv.fr/datasets/reseauzoom-horaires-theoriques",
   },
   {
+    name: "Zagrebački električni tramvaj d.o.o.",
+    licence: "Otvorena dozvola",
+    url: "https://www.zet.hr/odredbe/datoteke-u-gtfs-formatu/669",
+  },
+  {
+    name: "Based on data from ASHB (Strætó)",
+    licence: "Strætó open data",
+    url: "https://www.straeto.is/en/open-data",
+  },
+  {
+    name: "Autotransporta direkcija",
+    licence: "CC0",
+    url: "https://data.gov.lv/dati/lv/dataset?q=gtfs",
+  },
+  {
+    name: "Grad Beograd",
+    licence: "SODL",
+    url: "https://data.gov.rs/sr/datasets/gradski-javni-prevoz-u-beogradu-gtfs/",
+  },
+  {
+    name: "Grad Niš",
+    licence: "SODL",
+    url: "https://data.gov.rs/sr/datasets/javni-prevoz-i-gtfs/",
+  },
+  {
     name: "Družba za upravljanje javnega potniškega prometa (DUJPP), file corrected by derp-si",
     licence: "CC BY-SA 4.0",
     url: "https://nap.si/en/datasets_details?id=6fc3966a-5e3f-cf10-1df3-70d3af14d03d",
+  },
+  {
+    name: "Hlavné mesto SR Bratislava",
+    licence: "CC BY 4.0",
+    url: "https://data.bratislava.sk/datasets/aba12fd2cbac4843bc7406151bc66106/about",
   },
 ];
 
