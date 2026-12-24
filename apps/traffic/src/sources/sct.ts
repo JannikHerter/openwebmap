@@ -1,8 +1,9 @@
 import { readFileSync } from "node:fs";
 import type { Position, TrafficEvent } from "@openwebmap/shared";
 import { distanceToLineM } from "../polyline.ts";
+import { angleBetween, headingDeg } from "../stretch.ts";
 import { child, fetchStream, streamRecords, textOf, type XmlNode } from "../xml.ts";
-import { applyStretches, freshJam, type StretchItem, speedWithQueue } from "./stretches.ts";
+import { applyStretches, type StretchItem, speedWithQueue } from "./stretches.ts";
 import { reportTime, type SourceSnapshot, type TrafficSource } from "./types.ts";
 
 /**
@@ -18,7 +19,9 @@ import { reportTime, type SourceSnapshot, type TrafficSource } from "./types.ts"
  *   about the carriageway to Vic, where the kilometres rise. Works are given in driving direction,
  *   mostly. The same reports as RSS name the compass direction, which decides whether that holds:
  *   it did for 7 of 7 queues and 19 of 23 works.
- * - `data` is the time of the version. The last two digits of `identificador` count the versions.
+ * - `data` is the time of the version, for works often the planned start. The last two digits of
+ *   `identificador` count the versions.
+ * - The RSS has some reports the GML leaves out (18 of 149). They have no coordinates: not read.
  * - Works that close a road (`Calçada tallada`) say nothing reliable about when: the C-28 over the
  *   Bonaigua is closed nine hours a day and comes as closed for months. They aren't applied.
  */
@@ -26,7 +29,7 @@ import { reportTime, type SourceSnapshot, type TrafficSource } from "./types.ts"
 const REPORTS_URL = "http://www.gencat.cat/transit/opendata/incidenciesGML.xml";
 const RSS_URL = "http://www.gencat.cat/transit/opendata/incidenciesRSS.xml";
 
-/** Queues get a new version now and then; of four, three were still there after 90 minutes. */
+/** Queues get a new version now and then; of three, two were still there after 90 minutes. */
 const JAM_MAX_MS = 4 * 3600_000;
 /** After an accident a road is closed for hours. */
 const CLOSURE_MAX_MS = 12 * 3600_000;
@@ -37,8 +40,13 @@ const FREE_KPH = 80;
  * 220 m, then comes none until 430 m: another road with the same kilometres.
  */
 const MAX_OFF_M = 250;
-/** Closed for lorries only. */
-const LIMITED = /cami[oó]|pesants|\bMMA\b|\d ?t\b|tones/i;
+/** How far a stretch may point off the compass direction: across it, either way would do. */
+const MAX_TURN_DEG = 67.5;
+/** The publisher's clock may run ahead of ours. */
+const CLOCK_MS = 5 * 60_000;
+/** Closed for lorries only, at certain hours, not for residents, or only a ramp. */
+const LIMITED =
+  /cami[oó]|pesants|\bMMA\b|\d ?t\b|tones|horari|\d ?h\b|nocturn|diürn|ve[iï]n|acc[eé]s|enllaç|ramal|lateral/i;
 
 /** A route's kilometre posts, by their kilometre. */
 export type Route = ReadonlyMap<number, Position>;
@@ -170,7 +178,7 @@ export function parseSct(
   const both = field("sentit") === "Ambdos sentits";
   const rising = type === "Retenció" ? startKm > endKm : startKm < endKm;
   const compassDeg = directions.get(lastingId(id));
-  if (!both && compassDeg === undefined) return item;
+  if ((!both && compassDeg === undefined) || startKm === endKm) return item;
   const stretch = postsBetween(
     routes,
     Math.min(startKm, endKm),
@@ -180,21 +188,17 @@ export function parseSct(
   );
   if (!stretch) return item;
   const posts = both || rising ? stretch.posts : stretch.posts.toReversed();
-  item.stretch = {
-    from: posts[0] as Position,
-    to: posts.at(-1) as Position,
-    via: posts.slice(1, -1),
-    both,
-    road,
-    lengthM: stretch.km * 1000,
-    // (a stretch that runs against it isn't placed)
-    ...(both || compassDeg === undefined ? {} : { compassDeg }),
-  };
+  const [from, to] = [posts[0] as Position, posts.at(-1) as Position];
+  if (!both && !(angleBetween(headingDeg(from, to), compassDeg as number) <= MAX_TURN_DEG))
+    return item;
+  item.stretch = { from, to, via: posts.slice(1, -1), both, road, lengthM: stretch.km * 1000 };
 
   if (kind === "closure" && both) event.measure = "roadClosed";
-  if (kind === "closure" && !LIMITED.test(note) && freshJam(updatedAt, now, CLOSURE_MAX_MS))
+  const ageMs = now - Date.parse(updatedAt);
+  const within = (maxMs: number) => ageMs >= -CLOCK_MS && ageMs <= maxMs;
+  if (kind === "closure" && event.cause && !LIMITED.test(note) && within(CLOSURE_MAX_MS))
     item.closure = "hard";
-  if (kind === "jam" && freshJam(updatedAt, now, JAM_MAX_MS))
+  if (kind === "jam" && within(JAM_MAX_MS))
     item.jamKph = speedWithQueue(stretch.km, Math.abs(endKm - startKm), FREE_KPH);
   return item;
 }
@@ -226,7 +230,7 @@ export function createSctSource(): TrafficSource {
         fetchStream(RSS_URL, { userAgent }),
       ]);
       const directions = new Map<string, number>();
-      await streamRecords(rss, "item", (item) => {
+      const listed = await streamRecords(rss, "item", (item) => {
         const direction = directionOf(item);
         if (direction) directions.set(...direction);
       });
@@ -236,7 +240,7 @@ export function createSctSource(): TrafficSource {
         if (item) items.push(item);
       });
       // (there are always works somewhere)
-      if (!count) throw new Error("sct: no reports in the file");
+      if (!count || !listed) throw new Error("sct: no reports in the file");
       return applyStretches(items, ctx, "sct");
     },
   };

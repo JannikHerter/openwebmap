@@ -558,8 +558,9 @@ Rules (`src/sources/sct.ts`), from the readings of 23 and 24 December 2026:
 - **Queues and closures are given from their head to their tail**, against the traffic: "C-17, km 33 to 28,
   falling, towards Vic" is about the carriageway to Vic, where the kilometres rise. Works are given in driving
   direction, mostly. Only the RSS has the compass direction ("Sentit Nord cap a VIC"): it agrees with this for
-  all 7 queues and closures of one reading, and for 19 of 23 works. A stretch that runs against it, or a report
-  without it, isn't placed.
+  all 7 queues and closures of one reading, and for 19 of 23 works. A one-way report
+  without it isn't placed, nor is a stretch more than 67.5° off it (the coast road runs east to west for long parts,
+  where "north" fits neither way).
 - The posts have the id of a route, not the road's number. The route is the one that has both kilometres and
   passes the report's point within 250 m: 90 of 141 reports have one within 220 m, then comes none until 430 m.
   Whether it is the right road is checked by its number, as for every
@@ -567,16 +568,19 @@ Rules (`src/sources/sct.ts`), from the readings of 23 and 24 December 2026:
 - Between two posts the road isn't straight, so a stretch begins and ends at a post: queues reach out to the
   next one and get the average speed (20 km/h in the queue, 80 on the rest), closures only back to the last one.
   A closure between two posts (km 85.5 to 85) is shown, not applied.
-- A queue counts for 4 h after its last version, a closure for 12 h.
+- A queue counts for 4 h after its last version. A closed road is closed in routing for 12 h, when an accident or a
+  breakdown is the cause and its text names no hours, lorries, residents or ramp.
+- The RSS also has reports that the GML leaves out (18 of 149, a queue on the B-30 among them). They have no
+  coordinates and aren't read.
 - **Works that close a road are only shown.** The reports don't say when: the C-28 over the Bonaigua pass is
   closed for [nine hours a day](https://www.3cat.cat/3catinfo/restriccions-al-port-de-la-bonaigua-talls-de-9-hores-al-dia-des-de-dilluns-fins-a-la-primavera/noticia/3431202/)
   and comes as closed since 2 November, another one is from February 2024 and lets residents through.
 - `Circulació intensa` (busy, not queued) and fog are only shown.
 
 Measured on a graph of Catalonia (2026-12-24) with the 140 different reports of three readings between 12:30 and
-14:18: 118 have a stretch between posts, among them 10 of 11 queues. Per direction 146 of the 196 different stretches
-find their road, among them the closure and 6 of the 10 queues. None runs against the compass direction or shares an edge
-with a stretch of the other direction, and they are 0.91 to 1.04 times as long as their kilometres (5th to 95th percentile).
+14:18: 115 have a stretch between posts, among them 10 of 11 queues. Per direction 145 of the 193 different stretches
+find their road, among them the closure and 6 of the 10 queues. All run within 67.5° of the compass direction, none
+shares an edge with a stretch of the other direction, and they are 0.91 to 1.04 times as long as their kilometres (5th to 95th percentile).
 The other queues are around Barcelona, where the trace leaves the road at a post or OSM lacks its number for a while
 (514 m on the B-10). Three queues and two busy stretches had ended before the RSS was read: their compass directions were filled
 in from their destination. How long queues stay in the feed on a normal working day hasn't been seen.
