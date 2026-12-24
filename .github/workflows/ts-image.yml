@@ -10,7 +10,8 @@ concurrency: { group: ts-image, cancel-in-progress: true }
 env:
   # the reviewed commit (on main after the merge)
   COMMIT: "02845a32ec43ccb1a2a6489bc9508bb605b95ab3"
-  IMAGE: localhost/openwebmap-motis:2.11.4-mmap
+  # (its name in build-transit-motis.sh and smoke-transit-ticketing.py)
+  MOTIS_IMAGE: localhost/openwebmap-motis:2.11.4-mmap
 jobs:
   image:
     runs-on: ubuntu-latest
@@ -30,17 +31,24 @@ jobs:
             docker load -i motis.tar && rm motis.tar
           else
             scripts/data/build-transit-motis.sh
+            docker save -o motis.tar "$MOTIS_IMAGE"
           fi
-          python3 -I scripts/ci/smoke-transit-ticketing.py
+      # only this branch reads it: a mistake further down doesn't cost another compile
+      - if: steps.motis.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: motis.tar
+          key: ${{ steps.motis.outputs.cache-primary-key }}
+      - run: python3 -I scripts/ci/smoke-transit-ticketing.py
       - name: Pack it with its hashes
         run: |
           mkdir out
-          docker save "$IMAGE" | zstd -T0 -q -o out/motis-image.tar.zst
+          docker save "$MOTIS_IMAGE" | zstd -T0 -q -o out/motis-image.tar.zst
           {
             echo "commit $(git rev-parse HEAD)"
             # of the script and the patches: `patches` of the deploy steps prints the same
             echo "sources $(cat scripts/data/build-transit-motis.sh scripts/data/transit-motis/*.patch | sha256sum | cut -d' ' -f1)"
-            echo "binary $(docker run --rm --entrypoint sha256sum "$IMAGE" /motis | cut -d' ' -f1)"
+            echo "binary $(docker run --rm --entrypoint sha256sum "$MOTIS_IMAGE" /motis | cut -d' ' -f1)"
             echo "file $(sha256sum out/motis-image.tar.zst | cut -d' ' -f1)"
             echo "from-cache ${{ steps.motis.outputs.cache-hit || 'false' }}"
           } | tee out/hashes.txt | tee -a "$GITHUB_STEP_SUMMARY"
