@@ -11,9 +11,33 @@ jobs:
   slots:
     uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
     with: { jobs: 1, minutes: 350 }
-  # Two jobs, because GitHub stops one after 6 hours and its logs are lost with it (run 51633156439).
-  build:
+  # arm64, because Geofabrik refuses the x86 runners on AWS (docs/hosting.md, "Geofabrik refuses some runners")
+  inputs:
     needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 90
+    steps:
+      - name: All countries in one file, their outlines and the day's minutes
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift /opt/hostedtoolcache/CodeQL
+          df -h . | tail -1; mkdir -p data/minutes in; cd data
+          get() { curl -fsSL --retry 8 --retry-delay 20 --retry-all-errors --connect-timeout 30 -o "$2" "$1"; }
+          G=https://download.geofabrik.de/europe
+          curl -fsSL -o /dev/null $G/monaco.poly # refused? then stop at once
+          (for c in germany netherlands belgium luxembourg austria switzerland liechtenstein france monaco denmark czech-republic slovenia; do get $G/$c-261222.osm.pbf ../in/$c.osm.pbf; get $G/$c.poly ../in/$c.poly; done) & a=$!
+          for ((s=7426613;s<=7428029;s++)); do f=$(printf %09d $s); printf 'url=https://planet.openstreetmap.org/replication/minute/%s/%s/%s.osc.gz\noutput=minutes/%s.osc.gz\n' ${f:0:3} ${f:3:3} ${f:6:3} $f; done > ../list
+          curl -fsSL --rate 5/s --retry 5 --retry-all-errors -K ../list & c=$!
+          (sudo apt-get update -q > /dev/null; sudo apt-get install -y -q osmium-tool > /dev/null) & e=$!
+          for p in $a $c $e; do wait $p; done
+          ls -la ../in; [ $(ls ../in/*.osm.pbf | wc -l) = 12 ]; [ $(ls minutes | wc -l) = 1417 ]; cat ../in/*.poly > region.poly
+          /usr/bin/time -f "%e s, %M KB" osmium merge --no-progress ../in/*.osm.pbf -o old.osm.pbf
+          ls -la; df -h . | tail -1
+      - uses: actions/upload-artifact@v7
+        with: { name: inputs, path: data, compression-level: 0, if-no-files-found: error, retention-days: 3 }
+  # A job for the build and one for the day, because GitHub stops one after 6 hours and its logs are lost with it (run 51633156439).
+  build:
+    needs: [slots, inputs]
     concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
     runs-on: ubuntu-latest
     timeout-minutes: 350
@@ -21,24 +45,11 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - name: Does an artifact as large as the store work? Better to know now than after four hours
-        run: df -h . | tail -1; truncate -s 36G size-check
-      - uses: actions/upload-artifact@v7
-        with: { name: size-check, path: size-check, compression-level: 0, retention-days: 1 }
-      - name: Compile and download, side by side
-        run: |
-          rm size-check; mkdir -p data/minutes data/in logs; cd data
-          get() { curl -fsSL --retry 8 --retry-delay 20 --retry-all-errors --connect-timeout 30 -o "$2" "$1"; }
-          G=https://download.geofabrik.de/europe
-          (for c in germany netherlands belgium luxembourg austria switzerland liechtenstein france monaco denmark czech-republic slovenia; do get $G/$c/$c-261222.osm.pbf in/$c.osm.pbf; get $G/$c.poly in/$c.poly; done) & a=$!
-          for ((s=7426613;s<=7428029;s++)); do f=$(printf %09d $s); printf 'url=https://planet.openstreetmap.org/replication/minute/%s/%s/%s.osc.gz\noutput=minutes/%s.osc.gz\n' ${f:0:3} ${f:3:3} ${f:6:3} $f; done > list
-          curl -fsSL --rate 5/s --retry 5 --retry-all-errors -K list & c=$!
-          (cd ../engine; rustup update stable --no-self-update > /dev/null 2>&1; cargo build --release -p owm-living 2>&1 | tail -3) & d=$!
-          (sudo apt-get update -q > /dev/null; sudo apt-get install -y -q osmium-tool > /dev/null) & e=$!
-          for p in $a $c $d $e; do wait $p; done
-          ls -la in; ls minutes | wc -l; cat in/*.poly > region.poly
-          /usr/bin/time -f "%e s, %M KB" osmium merge --no-progress in/*.osm.pbf -o old.osm.pbf; rm in/*.osm.pbf
-          ls -la old.osm.pbf; df -h . | tail -1; nproc; free -m | head -2
+      - uses: actions/download-artifact@v8
+        with: { name: inputs, path: data }
+      - run: |
+          mkdir logs; cd engine; rustup update stable --no-self-update > /dev/null 2>&1; cargo build --release -p owm-living 2>&1 | tail -3
+          ls -la target/release/owm-living ../data; df -h . | tail -1; nproc; free -m | head -2
       - name: A store with its tiles (without the ocean, which comes from another file)
         run: |
           B=engine/target/release/owm-living; t() { /usr/bin/time -f "%e s, %U s of CPU, %M KB" "$@"; }
