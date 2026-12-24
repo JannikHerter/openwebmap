@@ -16,7 +16,7 @@
 
 use owm_store::Reader;
 
-use super::place::{Place, ROOM, STEP, Shared, addresses, fits, names, places, string};
+use super::place::{Place, STEP, Shared, addresses, fits, names, places, room, string};
 use crate::model::{House, Names};
 use crate::text;
 
@@ -62,7 +62,7 @@ impl Sheet {
         for h in &mut houses {
             h.number = string(&mut r)?;
         }
-        let mut room = ROOM;
+        let mut room = room(bytes.len());
         for h in &mut houses {
             let i = r.count()?;
             if let Some(i) = i.checked_sub(1) {

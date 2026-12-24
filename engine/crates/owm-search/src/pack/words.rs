@@ -5,7 +5,7 @@
 
 use owm_store::Reader;
 
-use super::place::{ROOM, string_after};
+use super::place::{room, string_after};
 
 /// Areas kept of a word at most, those with the most places.
 pub const AREAS: usize = 64;
@@ -24,7 +24,7 @@ pub struct Word {
 pub fn parse(bytes: &[u8]) -> Option<Vec<Word>> {
     let mut r = Reader(bytes);
     let mut out: Vec<Word> = Vec::new();
-    let mut room = ROOM;
+    let mut room = room(bytes.len());
     for _ in 0..r.count()? {
         let word = string_after(&mut r, out.last().map_or("", |w| &w.word), &mut room)?;
         let places = r.varint()?.try_into().ok()?;

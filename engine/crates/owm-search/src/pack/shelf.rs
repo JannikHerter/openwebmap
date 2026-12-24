@@ -58,7 +58,7 @@ impl Shelf {
         sort(&mut old);
         old.dedup();
         for used in old {
-            if self.bytes.get() <= KEPT / 4 * 3 {
+            if self.bytes.get() <= KEPT {
                 break;
             }
             kept.retain(|_, k| {
@@ -87,8 +87,8 @@ mod tests {
         s.put("tree", 8, Rc::new(8u64), 1);
         s.tidy();
         let there: Vec<u64> = (0..9).filter(|at| s.get::<u64>("tree", *at).is_some()).collect();
-        assert_eq!(there, [0, 4, 5, 6, 7, 8]);
-        assert_eq!(s.bytes.get(), KEPT / 8 * 5 + 1);
+        assert_eq!(there, [0, 2, 3, 4, 5, 6, 7, 8]);
+        assert_eq!(s.bytes.get(), KEPT / 8 * 7 + 1);
         // what else was made of the same block, and the same place in another section
         assert!(s.get::<u32>("tree", 0).is_none() && s.get::<u64>("areas", 0).is_none());
     }

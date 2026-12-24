@@ -42,7 +42,7 @@ pub struct Addresses {
     /// words asked for (also as the start of one), and which addresses have them: thousands of places
     /// share an address
     asked: RefCell<Vec<(String, bool, Vec<bool>)>>,
-    /// addresses looked at since `asked` is full
+    /// addresses looked at one by one since `asked` is full
     looked: Cell<usize>,
 }
 
@@ -54,6 +54,12 @@ struct PartOf {
     names: Keyed,
     /// as `text::words` makes them
     words: OnceCell<Vec<String>>,
+}
+
+impl PartOf {
+    fn words(&self) -> &[String] {
+        self.words.get_or_init(|| words_of(&self.names))
+    }
 }
 
 #[derive(Debug, Default)]
@@ -87,16 +93,20 @@ impl Addresses {
         let known = asked.iter().position(|a| a.1 == prefix && a.0 == word);
         let known = known.unwrap_or_else(|| {
             if asked.len() == ASKED {
-                // (the words of earlier letters, or a query with more words than that: to forget one
-                // for each place would cost more than to look)
+                // (the words of earlier letters, or a query with more words than that: to begin anew for
+                // each place would cost more than to look)
                 self.looked.set(self.looked.get() + 1);
-                if self.looked.get() <= self.list.len() {
+                if self.looked.get() <= ASKED * self.list.len() {
                     return ASKED;
                 }
                 self.looked.set(0);
                 asked.clear();
             }
-            let all = (0..self.list.len() as u32).map(|i| self.has(i, &fits)).collect();
+            // (many addresses share a part)
+            let parts: Vec<bool> = self.parts.iter().map(|p| p.words().iter().any(fits)).collect();
+            let part = |p: &u32| *p > 0 && parts.get(*p as usize - 1) == Some(&true);
+            let has = |a: &Address| a.parts.iter().any(part) || self.has_else(a, &fits);
+            let all = self.list.iter().map(has).collect();
             asked.push((word.to_string(), prefix, all));
             asked.len() - 1
         });
@@ -108,9 +118,13 @@ impl Addresses {
 
     fn has(&self, address: u32, fits: &impl Fn(&String) -> bool) -> bool {
         let Some(a) = self.list.get(address as usize) else { return false };
-        let words = |p: &'_ PartOf| p.words.get_or_init(|| words_of(&p.names)).iter().any(fits);
-        a.parts.iter().filter_map(|p| self.part(*p)).any(words)
-            || self.country_words.get(a.country as usize).is_some_and(|w| w.iter().any(fits))
+        let mut parts = a.parts.iter().filter_map(|p| self.part(*p));
+        parts.any(|p| p.words().iter().any(fits)) || self.has_else(a, fits)
+    }
+
+    /// … in its country or postcode.
+    fn has_else(&self, a: &Address, fits: &impl Fn(&String) -> bool) -> bool {
+        self.country_words.get(a.country as usize).is_some_and(|w| w.iter().any(fits))
             || !a.postcode.is_empty()
                 && a.postcode_words.get_or_init(|| postcode_words(&a.postcode)).iter().any(fits)
     }
@@ -339,8 +353,11 @@ pub(crate) fn string(r: &mut Reader) -> Option<String> {
 }
 
 /// Memory that the strings of one block may take which repeat another one or its beginning: a
-/// damaged block could do that with a long one for a byte or two each time.
-pub(crate) const ROOM: usize = 16 << 20;
+/// damaged block could do that with a long one for a byte or two each time. (A good one's take about
+/// ten times its bytes. The shelf counts bytes, so all that it keeps has a limit too.)
+pub(crate) fn room(bytes: usize) -> usize {
+    bytes.saturating_mul(64).min(16 << 20)
+}
 
 /// Takes the memory of a string from `room`.
 pub(crate) fn fits(s: &str, room: &mut usize) -> Option<()> {

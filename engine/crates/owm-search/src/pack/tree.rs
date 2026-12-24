@@ -27,7 +27,7 @@ use std::rc::Rc;
 
 use owm_store::{Link, Reader};
 
-use super::place::{ROOM, string_after};
+use super::place::{room, string_after};
 
 /// After a word's last letter: before every letter.
 pub const END: char = '\0';
@@ -180,7 +180,7 @@ impl Entry {
 /// further up.
 pub fn read_entries(r: &mut Reader, mut before: u64) -> Option<Vec<Entry>> {
     let mut out: Vec<Entry> = Vec::new();
-    let mut room = ROOM;
+    let mut room = room(r.0.len());
     for _ in 0..r.count()? {
         let e = Entry::read(r, out.last().map_or("", |e| &e.key), before, &mut room)?;
         before = e.link.at;
@@ -212,7 +212,7 @@ pub fn below(node: &Entry, bytes: &[u8]) -> Option<Vec<Entry>> {
         return Some(Vec::new());
     }
     let mut list = read_entries(&mut Reader(bytes), node.link.at)?;
-    if node.key.len().saturating_mul(list.len()) > ROOM {
+    if node.key.len().saturating_mul(list.len()) > room(bytes.len()) {
         return None;
     }
     // (nodes that are below themselves: whoever follows a word down would never arrive. Each has a block
@@ -266,7 +266,7 @@ impl Pages {
     pub fn parse(r: &mut Reader) -> Option<Pages> {
         let mut out: Vec<(String, Link)> = Vec::new();
         let mut at = 0u64;
-        let mut room = ROOM;
+        let mut room = room(r.0.len());
         for _ in 0..r.count()? {
             let key = string_after(r, out.last().map_or("", |p| &p.0), &mut room)?;
             let len = r.varint()?.try_into().ok()?;
