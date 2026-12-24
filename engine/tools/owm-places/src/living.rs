@@ -933,9 +933,9 @@ pub fn since(before: &Store, now: &Store) -> io::Result<Changes> {
     Ok(changes)
 }
 
-/// Writes the store's records as a dump.
-pub fn export(store: &Store, mut out: impl io::Write) -> io::Result<()> {
-    dump::write(&first_line(), &mut out)?;
+/// Writes the store's records as a dump. `time`: of its data.
+pub fn export(store: &Store, time: &str, mut out: impl io::Write) -> io::Result<()> {
+    dump::write(&first_line(time), &mut out)?;
     let mut borders: Vec<Relation> = vec![];
     for block in store.kv.numbers(Section::Relations, 0, u64::MAX) {
         borders
@@ -1122,7 +1122,7 @@ mod tests {
                 // what is said to be different is all that is, some steps later too
                 let lines = |store: &Store| {
                     let mut out = vec![];
-                    export(store, &mut out).unwrap();
+                    export(store, "", &mut out).unwrap();
                     let lines = String::from_utf8(out).unwrap();
                     let lines = lines.lines().skip(2).map(|l| serde_json::from_str::<Value>(l).unwrap());
                     lines.map(|l| (dump::id(&l["content"][0]), l)).collect::<BTreeMap<_, _>>()
